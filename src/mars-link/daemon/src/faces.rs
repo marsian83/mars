@@ -194,7 +194,7 @@ fn is_colour(text: &str) -> bool {
         && text[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn is_hash(text: &str) -> bool {
+pub(crate) fn is_hash(text: &str) -> bool {
     text.len() == HASH_BYTES * 2
         && text
             .bytes()
