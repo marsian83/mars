@@ -129,10 +129,11 @@ impl Store {
         })?)
     }
 
-    /// Each vote in a poll: (voter, '' for ours; the voter's name; the chosen options' hashes, hex).
+    /// Each vote in a poll, the newest first: (voter, '' for ours; the voter's name; the chosen
+    /// options' hashes, hex).
     pub fn votes(&self, chat: &str, poll: &str) -> Result<Vec<(String, String, Vec<String>)>> {
         let db = self.db.lock().unwrap();
-        let sql = concat!("SELECT v.voter, v.options, ", known!("v.voter"), " FROM votes v WHERE v.chat = ?1 AND v.poll = ?2");
+        let sql = concat!("SELECT v.voter, v.options, ", known!("v.voter"), " FROM votes v WHERE v.chat = ?1 AND v.poll = ?2 ORDER BY v.ts DESC");
         let mut query = db.prepare_cached(sql)?;
         let rows = query.query_map(params![chat, poll], |row| {
             let (voter, options): (String, String) = (row.get(0)?, row.get(1)?);

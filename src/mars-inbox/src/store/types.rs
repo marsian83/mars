@@ -177,11 +177,12 @@ pub struct Shown {
     pub pages: u32,
     pub people: Vec<String>,
     /// A poll (its question is `title`): its options, how many chose each, which you chose,
-    /// and who chose each (names, ", "-joined); how many one may choose (0: any number).
+    /// and who chose each (the newest first, as name and picture file, the picture empty
+    /// where none is kept); how many one may choose (0: any number).
     pub options: Vec<String>,
     pub votes: Vec<u32>,
     pub chosen: Vec<bool>,
-    pub voters: Vec<String>,
+    pub voters: Vec<Vec<(String, String)>>,
     pub selectable: u32,
     /// A text Status post's background ("#rrggbb"; empty for none) and its typeface (WhatsApp's
     /// numbering: 0 plain, 1 serif, 2 script, ...).

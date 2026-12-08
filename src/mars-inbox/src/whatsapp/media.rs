@@ -50,6 +50,11 @@ pub fn cached_picture(pictures: &Path, who: &str) -> String {
     }
 }
 
+/// `who`'s picture was looked up (it may have turned out to be none).
+pub fn picture_known(pictures: &Path, who: &str) -> bool {
+    picture_path(pictures, who).exists()
+}
+
 /// Drops what we hold of `who`'s picture: it changed.
 pub fn forget_picture(pictures: &Path, who: &str) {
     let _ = std::fs::remove_file(picture_path(pictures, who));

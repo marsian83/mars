@@ -8,7 +8,7 @@ use whatsapp_rust::PollVoteCiphertext;
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::waproto::codec;
 
-use super::{Wa, is_group, now_secs};
+use super::{Wa, is_group, media, now_secs};
 use crate::store::{Message, Shown, hex, status};
 
 type Creation = wa::message::PollCreationMessage;
@@ -71,19 +71,46 @@ pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
     let hashes: Vec<String> = shown.options.iter().map(|name| hex(&compute_option_hash(name))).collect();
     shown.votes = vec![0; hashes.len()];
     shown.chosen = vec![false; hashes.len()];
-    let mut voters: Vec<Vec<String>> = vec![Vec::new(); hashes.len()];
+    let mut voters: Vec<Vec<(String, String)>> = vec![Vec::new(); hashes.len()];
+    let own = wa.client().ok().and_then(|client| client.lid()).map(|jid| jid.to_non_ad_string()).unwrap_or_default();
+    let mut faceless = Vec::new();
     for (voter, name, chosen) in wa.store.votes(chat, &shown.id).unwrap_or_default() {
+        let id = if voter.is_empty() { own.as_str() } else { voter.as_str() };
+        if !id.is_empty() && !media::picture_known(&wa.pictures, id) {
+            faceless.push(id.to_string());
+        }
+        let picture = media::cached_picture(&wa.pictures, id);
         for hash in chosen {
             if let Some(i) = hashes.iter().position(|h| *h == hash) {
                 shown.votes[i] += 1;
-                voters[i].push(name.clone());
+                voters[i].push((name.clone(), picture.clone()));
                 if voter.is_empty() {
                     shown.chosen[i] = true;
                 }
             }
         }
     }
-    shown.voters = voters.into_iter().map(|names| names.join(", ")).collect();
+    shown.voters = voters;
+    fetch_faces(wa, chat, &shown.id, faceless);
+}
+
+/// The pictures of a poll's voters that were never looked up, fetched; the poll told again
+/// once any has come.
+fn fetch_faces(wa: &Wa, chat: &str, poll: &str, faceless: Vec<String>) {
+    if faceless.is_empty() {
+        return;
+    }
+    let (Ok(wa), Ok(client)) = (wa.arc(), wa.client().cloned()) else { return };
+    let (chat, poll) = (chat.to_string(), poll.to_string());
+    tokio::spawn(async move {
+        let mut came = false;
+        for jid in faceless.iter().filter_map(|id| id.parse::<Jid>().ok()) {
+            came |= media::picture(&wa, &client, &jid).await.is_some();
+        }
+        if came && let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(&chat, &poll)) {
+            bus.message(&chat, shown).await;
+        }
+    });
 }
 
 fn compute_option_hash(name: &str) -> [u8; 32] {

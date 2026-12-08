@@ -52,7 +52,7 @@ pub fn dress(poll: &Poll, shown: &mut Shown) {
     shown.votes = vec![0; answers.len()];
     shown.chosen = vec![false; answers.len()];
     // (Telegram tells who voted only as a few faces, not per option)
-    shown.voters = vec![String::new(); answers.len()];
+    shown.voters = vec![Vec::new(); answers.len()];
     for tl::enums::PollAnswerVoters::Voters(result) in poll.raw_results.results.iter().flatten() {
         if let Some(i) = answers.iter().position(|(_, bytes)| *bytes == result.option.as_slice()) {
             shown.votes[i] = u32::try_from(result.voters.unwrap_or(0)).unwrap_or(0);
