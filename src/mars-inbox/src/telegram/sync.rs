@@ -264,7 +264,7 @@ pub fn keep(tg: &Tg, message: &Message, live: bool) -> Result<bool> {
         tg.store.set_raw(&chat, &id, &raw)?;
     }
     // (history comes with its reactions too, not only what arrives live)
-    super::incoming::reactions_of(tg, &chat, &message.raw);
+    super::incoming::all_reactions_of(tg, &chat, &message.raw);
     Ok(added)
 }
 

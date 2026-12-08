@@ -151,6 +151,14 @@ impl Store {
         .flatten()
     }
 
+    /// The ids of a chat's newest messages we hold, the newest first.
+    pub fn newest_ids(&self, chat: &str, limit: u32) -> Result<Vec<String>> {
+        let db = self.db.lock().unwrap();
+        let mut query = db.prepare_cached("SELECT id FROM messages WHERE chat = ?1 ORDER BY ts DESC, id DESC LIMIT ?2")?;
+        let rows = query.query_map(params![chat, limit], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The newest incoming messages of a chat, as (id, sender): what a read receipt names.
     pub fn unread_messages(&self, chat: &str) -> Result<Vec<(String, String)>> {
         let db = self.db.lock().unwrap();

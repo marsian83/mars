@@ -189,6 +189,7 @@ src/telegram/voice.rs      voice messages recorded and sent (Telegram's waveform
 src/telegram/topics.rs     a forum's topics: their list, what's in each, sending into one
 src/telegram/folders.rs    the account's folders, worked out against the chats held
 src/telegram/stories.rs    stories: listed, seen, posted, deleted, posters muted; kept as the Status chat's messages
+src/telegram/reactors.rs   who reacted; a supergroup's reactions asked again when it comes on screen (Telegram doesn't send them)
 src/voice.rs               the recorder both apps' voice messages use (PipeWire, Opus), and its waveform
 telegram-app               this client's api_id and api_hash
 ```

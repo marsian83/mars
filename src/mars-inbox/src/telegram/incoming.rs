@@ -56,6 +56,16 @@ pub(super) fn reactions_of(tg: &Tg, chat: &str, raw: &tl::enums::Message) -> boo
     set_reactions(tg, chat, &message.id.to_string(), reactions)
 }
 
+/// A message as Telegram holds it (new, or fetched from history) names every reaction it
+/// has: one naming none has none left. An edit may leave them out, so it goes by `reactions_of`.
+pub(super) fn all_reactions_of(tg: &Tg, chat: &str, raw: &tl::enums::Message) -> bool {
+    let tl::enums::Message::Message(message) = raw else { return false };
+    match &message.reactions {
+        Some(tl::enums::MessageReactions::Reactions(reactions)) => set_reactions(tg, chat, &message.id.to_string(), reactions),
+        None => tg.store.set_reactions(chat, &message.id.to_string(), &[]).unwrap_or(false),
+    }
+}
+
 /// Telegram names its reactions without the emoji-style mark (U+FE0F): its heart is "❤",
 /// which draws as a plain outline. Shown with the mark ("❤️"), as the shell's own are.
 pub fn as_emoji(emoticon: &str) -> String {
@@ -100,6 +110,15 @@ fn set_reactions(tg: &Tg, chat: &str, message: &str, reactions: &tl::types::Mess
         }
     }
     tg.store.set_reactions(chat, message, &rows).unwrap_or(false)
+}
+
+pub(super) async fn on_reactions(tg: &Tg, update: tl::types::UpdateMessageReactions) {
+    let chat = chat_id(PeerId::from(update.peer));
+    let tl::enums::MessageReactions::Reactions(reactions) = update.reactions;
+    let id = update.msg_id.to_string();
+    if set_reactions(tg, &chat, &id, &reactions) {
+        tg.announce_message(&chat, &id).await;
+    }
 }
 
 async fn on_message(tg: &Arc<Tg>, message: &Message) {
@@ -188,14 +207,7 @@ async fn on_raw(tg: &Arc<Tg>, update: tl::enums::Update) {
             let chat = chat_id(PeerId::channel_unchecked(typing.channel_id));
             tg.typing(&chat, &chat_id(PeerId::from(typing.from_id)), what_doing(&typing.action)).await;
         }
-        U::MessageReactions(update) => {
-            let chat = chat_id(PeerId::from(update.peer));
-            let tl::enums::MessageReactions::Reactions(reactions) = update.reactions;
-            let id = update.msg_id.to_string();
-            if set_reactions(tg, &chat, &id, &reactions) {
-                tg.announce_message(&chat, &id).await;
-            }
-        }
+        U::MessageReactions(update) => on_reactions(tg, update).await,
         U::MessagePoll(update) => super::polls::on_update(tg, update).await,
         U::Story(update) => super::stories::on_story(tg, update.peer, update.story).await,
         U::ReadStories(update) => super::stories::on_read(tg, update.peer, update.max_id).await,

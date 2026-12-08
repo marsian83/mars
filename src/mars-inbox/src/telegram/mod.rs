@@ -390,13 +390,19 @@ impl Backend for Tg {
     }
 
     fn viewing(&self, chat: &str) {
+        let came_on_screen = !self.on_screen(chat);
         *self.viewing.lock().unwrap() = (chat.to_string(), Instant::now());
         if chat.is_empty() {
             return;
         }
         if let Ok(tg) = self.arc() {
             let chat = chat.to_string();
-            tokio::spawn(async move { tg.warm(&chat).await });
+            tokio::spawn(async move {
+                tg.warm(&chat).await;
+                if came_on_screen && let Err(e) = reactors::refresh_newest(&tg, &chat).await {
+                    warn!("{chat}'s reactions: {e}");
+                }
+            });
         }
     }
 

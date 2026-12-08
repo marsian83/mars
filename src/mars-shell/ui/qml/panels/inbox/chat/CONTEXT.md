@@ -249,7 +249,7 @@ its failures (the field's placeholder, `ChatView.complain`).
   Add people (a search on `inbox.people` opening under the row), "Leave the channel…".
 - A clip's transcript folds under its voice note; folds of a message's parts (a mail's quote, a
   transcript) live in `MailFolds.partShown` until the conversation changes.
-- A reaction pill's tip names who reacted, asked (`Reactors`) each time it is hovered, only in chats with `replies` (Slack).
+- A reaction pill's tip names who reacted, asked (`Reactors`) each time it is hovered.
 - "#" suggests the account's channels (its chats list, kinds channel and private) in chats whose
   state has `replies`; "@" shows Slack's @here/@channel ("!…") and groups ("S…") as such.
 - ":" and two letters or more offers emoji (`EmojiOffer`, core's `emoji.suggest`: the picker's
