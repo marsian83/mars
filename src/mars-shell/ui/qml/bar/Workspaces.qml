@@ -43,7 +43,7 @@ Item {
         font.pixelSize: Tokens.barText
         font.weight: Tokens.weight
         font.features: { "tnum": 1 }
-        onFontChanged: strip.frame++
+        onFontChanged: strip.remeasure()
     }
     FontMetrics {
         id: glyphMetrics
@@ -56,7 +56,7 @@ Item {
         font.family: Tokens.fontMarsIcons
         font.pixelSize: Tokens.barText
         font.weight: Tokens.weight
-        onFontChanged: strip.frame++
+        onFontChanged: strip.remeasure()
     }
 
     Component {
@@ -171,6 +171,12 @@ Item {
         leftEdge.feel = goingRight ? Feels.trail : Feels.lead
         leftEdge.target = t.x0
         rightEdge.target = t.x1
+    }
+
+    function remeasure(): void {
+        frame++
+        if (placed && !following)
+            aim(true)
     }
 
     function follow(toward: string, pages: real): void {
