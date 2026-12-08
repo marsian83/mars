@@ -893,6 +893,7 @@ hypr_pid=$(head -1 "${XDG_RUNTIME_DIR:-/run/user/$UID}/hypr/${HYPRLAND_INSTANCE_
 hyprland_files=(~/.local/share/mars/plugins/*.so hypr/.config/hypr/*.lua hypr/.config/hypr/bindings)
 browser_files=("$theme/browser.css" "$theme/zen.css" "$theme/firefox-theme/manifest.json" "$theme/browser-sites.css")
 shell_files=(~/.local/bin/mars-core ~/.local/bin/mars-ui uwsm/.config/uwsm/env
+  mars/.config/systemd/user/mars-core.service mars/.config/systemd/user/mars-ui.service
   mars/.config/systemd/user/mars-core.service.d mars/.config/systemd/user/mars-ui.service.d)
 if [ -n "$hypr_pid" ] && [ "$(readlink "/proc/$hypr_pid/exe")" = /usr/bin/Hyprland ]; then
   # Only when its config or a plugin changed: a reload re-applies the monitors, and the
@@ -916,7 +917,7 @@ if [ -n "$hypr_pid" ] && [ "$(readlink "/proc/$hypr_pid/exe")" = /usr/bin/Hyprla
     ./mars/.local/share/mars/bin/mars-theme restyle-browsers
   fi
   # The shell holds its code from when it started: when the build above installed new
-  # binaries (or the session's environment or its units' drop-ins changed: a new Slice= only
+  # binaries (or the session's environment, its units or their drop-ins changed: a new Slice= only
   # moves a running service on restart), restart it on them (a panel open right now just
   # closes).
   if changed mars-shell "${shell_files[@]}"; then
