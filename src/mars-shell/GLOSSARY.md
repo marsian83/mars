@@ -1,7 +1,250 @@
 # mars-shell
 
-The resident desktop shell (bar, panels, launcher, Settings, Files) and the apps built on its
-design system, such as the Store and the Viewer.
+The resident desktop shell (bar, panels, launcher, lock screen, Settings, Files) and the apps
+built on its design system, such as the Store and the Calculator. Words that belong to all of
+Mars (Mars, Update, Feature) are defined here too.
+
+## Mars
+
+**Mars**:
+The operating system this repo builds on Arch Linux: the desktop shell, the apps, the system
+setup and the way they update together.
+_Avoid_: the dotfiles (the repo's origin), the distro (in UI text)
+
+**Update**:
+Bringing a machine current: `git pull` plus SUPER+SHIFT+R (`setup.sh`), or `mars-update`, which
+also upgrades the system's packages first. A change reaches a machine only this way.
+_Avoid_: upgrade (that is pacman's), sync, deploy
+
+**Mars's defaults**:
+What the repo holds, which an update may replace. What is the machine's or the user's
+(`monitors.lua`, `user.lua`, `settings.toml`) is a real file an update never writes into.
+_Avoid_: config (alone), template, factory settings
+
+**Feature**:
+A part of Mars that is switched on and off as a whole with a switch in Activity, such as
+Dictation or Devices. A feature that another needs refuses to go off unless the dependents go
+off too; a feature that is off costs nothing.
+Code: its services and core modules are listed in `features.toml`.
+_Avoid_: service (a feature may have several), module (core's), plugin, add-on
+
+**Off list**:
+The features the user switched off. An update never turns them back on.
+_Avoid_: disabled list, blocklist
+
+**Optional app**:
+An app Mars installs that people may remove in the Store (an `optional:` line in
+`packages.txt`); every other package Mars installs shows in the Store as part of Mars.
+_Avoid_: extra, bundled app, bloat
+
+**Multilib**:
+Arch's repository of 32-bit packages (Steam, Wine). On by default; `mars-multilib off` turns it
+off, and is refused while anything from it is installed.
+_Avoid_: lib32, 32-bit repo
+
+**Root helper**:
+A program under `root/etc/mars/` that does one job as root for a user process (the firewall,
+the hotspot, Store installs), and trusts nothing the caller names. Rules:
+`docs/PRIVILEGE-RULES.md`.
+_Avoid_: sudo script, daemon (it is not resident unless the rules allow it), privileged process
+
+## Core
+
+**Core**:
+`mars-core`, the daemon that holds every piece of system logic, in modules. The UI, the lock
+screen and scripts talk to it; the UI shows and asks, and decides nothing about the system.
+_Avoid_: backend, server
+
+**Module**:
+One area of the system core owns, such as `audio`, `wifi` or `notify`. It fails and restarts
+on its own, and never calls another module: it reads their topics and sends them commands.
+_Avoid_: plugin, service, bar module (that is a **Bar item**)
+
+**Hub**:
+The part of core that holds every topic's current value and every client, and passes each
+change to the clients that follow it.
+_Avoid_: bus, broker, store (that is the Store app)
+
+**Topic**:
+A named value core publishes (`audio`, `notify.list`, `hypr.bar/eDP-1`): a state, a list, a
+stream that keeps only the newest value, or a series of events. A follower first receives the
+whole current value, then each change.
+_Avoid_: channel, signal, property, subject
+
+**Follow**:
+To subscribe to a topic. A topic with arguments (`calendar.events/DATE/DATE`) exists only while
+someone follows it, so nothing is worked out for a panel nobody has open.
+_Avoid_: listen, watch (that is a file watcher), subscribe (the wire's `sub`)
+
+**Command**:
+A request the UI or a script sends to a module (`wifi.connect`). One with an id
+gets exactly one reply; one without (a slider, typing) is replaced by a newer one still waiting.
+_Avoid_: request, RPC, action; command for what a person types (that is a **Typed command**)
+
+**Acting command**:
+A command that changes the system. A dev core refuses it.
+_Avoid_: write, mutation
+
+**Dev core**:
+A second core beside the live one, with its own sockets, that answers every topic and refuses
+every acting command (observe mode), so it can run without touching the live desktop.
+_Avoid_: test core (the `test` profile tests start), sandbox core
+
+**Front door**:
+The socket key bindings, `setup.sh` and scripts write plain words to (`toggle claude`);
+core turns each into a command or a UI event. `mars-shell-send` writes to it.
+_Avoid_: control socket, IPC
+
+**Prompt** (core's):
+Something core waits on the user for: an administrator prompt, a keyring password, a Wi-Fi
+passphrase, a Bluetooth pairing code. A restarted UI shows it again; it never holds a secret.
+_Avoid_: dialog (how the UI draws one), popup, request (what asks, not what is shown);
+prompt alone where the terminal's **Prompt** could be meant
+
+**Build slot**:
+A kept private copy of the repo for builds and tests (`src/mars-shell/tools/slot claim
+LABEL`), so nothing half-made lands in the tree people deploy from.
+_Avoid_: slot alone (that is a fingerprint's), worktree (it is one underneath), scratch copy
+
+**Rig**:
+A dev core and a slot's `mars-ui` running offscreen, for stills and clips. There is no
+compositor behind it, so no blur, wallpaper or frame pacing.
+_Avoid_: test harness, headless mode
+
+## Surfaces
+
+**mars-ui**:
+The one resident Qt Quick process that draws the bar, every panel, the launcher, Settings, the
+lock screen and the apps on the design system. Each of those is a surface in it, not a program.
+_Avoid_: the frontend, the GTK shell (the retired first shell)
+
+**Surface**:
+Anything mars-ui puts on a screen: a **Layer** (the bar, panels, sheets, the lock screen) or an
+ordinary window (Inbox, Files). Its window exists only while it is shown, unless it is kept warm.
+_Avoid_: window (one kind of surface)
+
+**Layer**:
+A surface the compositor draws above or below ordinary windows and keeps in place, not one the
+user moves or resizes: the bar, panels, sheets, the lock screen.
+_Avoid_: overlay, popup
+
+**Panel**:
+A card that opens from a bar item or a key and closes again (Wi-Fi, Sound, Calendar, Media,
+Devices), anchored under the item that opened it. It is made on first open and let go a minute
+after it closes.
+_Avoid_: popup, dropdown, flyout, widget, menu, popover (the design part a panel is built on)
+
+**Warm**:
+A surface kept after closing so the next open is instant, such as the launcher or the OSD.
+Panels are not warm: they are let go a minute after they close.
+_Avoid_: cached, preloaded, resident (everything in mars-ui is)
+
+**Sheet**:
+A card centred on the screen over a frost, closed by a press outside it: the Welcome, the
+password sheet, confirmations.
+_Avoid_: modal, dialog, overlay
+
+**Frost**:
+The full-screen blurred layer a sheet sits on. The sheet's card enters only once the frost is
+up.
+_Avoid_: scrim (a plain dim), backdrop (what is behind a surface), blur layer
+
+## Design system
+
+**Design system**:
+`ui/qml/design/`: every control, surface and motion the shell's panels and apps are built from.
+A panel uses only its parts.
+_Avoid_: component library, toolkit, theme (that is colours)
+
+**One place**:
+The rule that a look or a motion is written once, in the design system, and opted into; a panel
+never writes its own shadow, blur, radius, colour, fade, slide or spring. The second panel that
+wants one moves it there.
+_Avoid_: shared styles, DRY
+
+**Tokens**:
+Every size, duration, alpha and glyph a design part may use, in one place, so one change, such as
+Text size or the bar's size, applies everywhere at once.
+_Avoid_: constants, variables, theme (the colours)
+
+**Scheme**:
+A named set of colours that colours the shell, apps, terminal and browser, picked on
+Settings > Theme as "Colour scheme". The accent is a separate pick on top.
+_Avoid_: theme (the page, and the pointer's and sounds' own themes), palette (a scheme's list of
+colours), skin, dark mode (a scheme is dark or light, not a switch)
+
+**Accent**:
+The one colour the user may pick to replace a scheme's own accent, everywhere. The wallpaper
+may follow it.
+_Avoid_: highlight colour, primary, tint
+
+**mars-theme**:
+The script that writes the scheme, accent, fonts, corners and prompt into every app's own files
+and brings running apps onto them without a restart.
+_Avoid_: theme engine, restyler
+
+**Glass**:
+The material of every floating surface: see-through and blurred, with a hairline and a shadow.
+Menus and tips inside a window use it opaque, since nothing blurs there.
+_Avoid_: acrylic, blur (alone), translucent; frosted
+(Frosted is one of the window glass looks in [hypr](../hypr/GLOSSARY.md))
+
+**Hairline**:
+The one-pixel edge drawn over a glass surface's tint so its rim reads crisp.
+_Avoid_: border, stroke, outline
+
+**Corner**:
+One of four rounding sizes (window, card, control, small) set in Settings and shared with
+Hyprland, so shell and windows round alike.
+_Avoid_: radius (a corner's size), rounding, border-radius
+
+**Squircle**:
+The shape every corner has: a superellipse whose curve meets the straight edge smoothly, the
+same in the shell and in Hyprland.
+_Avoid_: rounded rectangle, smooth corners, circular corners
+
+**Concentric**:
+Corners nested so the inner corner is the outer corner minus the gap between them, which keeps
+the two edges parallel all the way round.
+_Avoid_: nested radius, inner radius
+
+## Motion
+
+**Feel**:
+A named motion preset (`ENTER`, `LEAVE`, `GLIDE`, `SNAP`, `POP`, and others in `ui/feels.json`),
+picked by what the motion means, not by looks. Each is a **Spring** with a set response and
+damping. The Hyprland plugins compile the same ones in, so a window and a card settle alike.
+_Avoid_: easing, curve, animation preset, transition
+
+**Spring**:
+The motion itself: a value pulled toward its target, which keeps its speed when the target
+changes mid-way, so a motion can be caught and turned around. A **Feel** is a named one.
+_Avoid_: tween, animation
+
+**Overshoot**:
+How far a spring passes its target before settling: quick and big enough to see, used where a
+motion has force (arriving, toggling, letting go), never on leaving.
+_Avoid_: bounce, elastic (the rubber edge of a scroll)
+
+**Presence**:
+How a surface or card enters and leaves: it starts small at where it came from (a panel at its
+bar item, a menu at the point asked), scaling up as it fades in, and can be caught mid-way.
+The opposite of **Grow**, which opens room in a layout.
+_Avoid_: transition, animator, appear
+
+**Glide**:
+A value moving to its place with no overshoot (the `GLIDE` feel), such as an item scrolled into
+view.
+_Avoid_: smooth scroll, ease; the pointer's **Pointer glide** (hypr's)
+
+**Grow**:
+Opening room in a layout on a glide, clipping what is inside as it does; one of the few motions
+allowed to change size.
+_Avoid_: expand (a page opening out of an item), accordion
+
+**Reduced motion**:
+The one switch that takes the overshoot out of every feel and makes Presence only fade.
+_Avoid_: no animations, accessibility mode
 
 ## Store
 
@@ -19,15 +262,14 @@ One pacman or AUR package. An app is installed as a package, but most packages (
 fonts, command-line tools) are not apps; search reaches them too.
 
 **System package**:
-An installed package that is not an app on the Installed page: not a catalog app's package and
-not an explicitly installed AUR or other foreign package. Installed folds its waiting updates
+An installed package that the Installed page does not list as an app: neither a catalog app's
+package nor an AUR or other foreign package installed on purpose. Installed folds its waiting updates
 into one line; Update all updates them with the apps.
 _Avoid_: library (many are tools or data), dependency (some were installed on purpose)
 
 **Variant**:
-One of several packages of the same app (`localsend`, `localsend-bin`, `localsend-git`). A
-package is a variant of an app when its name minus the suffix is the app's name and it
-provides that name. The page lists the others as "Other versions".
+One of several packages of the same app (`localsend`, `localsend-bin`, `localsend-git`). The
+app's page lists the others as "Other versions".
 _Avoid_: flavour, alternative, fork
 
 **Catalog**:
@@ -95,6 +337,11 @@ The set of keys the Calculator shows: the Simple keypad or the Scientific keypad
 flips between them.
 _Avoid_: mode, layout
 
+**Arrangement** (Calculator):
+How the keypad and display are laid out for the window's size: Stacked, Side by side or Full
+board. Not the screens' Arrangement page in Settings.
+_Avoid_: layout, shape, orientation
+
 **Stacked**:
 The Calculator's arrangement for a tall window: the display on top and one block of keys under
 it; second functions sit behind Shift.
@@ -142,13 +389,13 @@ Fingers drawn apart with the overview open: it zooms into the card under the poi
 _Avoid_: pinch out, expand
 
 **Hand-off**:
-The frame the overview first shows during a pinch: the Hyprland plugin, which drew the start,
-stops, and the shell draws the same picture on.
+The moment during a pinch when the Hyprland plugin, which drew the first frames, stops and the
+shell's overview draws the same picture and carries on.
 _Avoid_: takeover, switch-over
 
 **Pinch mode**:
-The overview while a pinch or spread drives it: its zoom, grip and the fingers' hold come from
-the plugin's shared state each frame instead of its own eases.
+The overview while a pinch or spread drives it: it follows the fingers instead of easing on
+its own.
 
 ## Pointer
 
@@ -159,7 +406,7 @@ _Avoid_: cursor, mouse cursor
 
 **Pointer theme**:
 A named set of pointer shapes drawn by one author, such as Bibata Modern Classic (the default)
-or macOS. Settings > Pointer lists the ones Mars offers; the default comes first.
+or another named theme. Settings > Pointer lists the ones Mars offers; the default comes first.
 _Avoid_: cursor theme, pointer style, cursor set
 
 **Custom colours**:
@@ -219,7 +466,7 @@ _Avoid_: bump, kick
 The parallax while something covers the desktop: near things spread out from the centre, as if
 the picture had come toward you. The lock steps it back at once, hidden; the overview's cards
 step back as they shrink into the grid and stay back while a picked one grows.
-_Avoid_: zoom (that is the overview's camera), figure-eight
+_Avoid_: zoom (that is the overview's camera)
 
 **Settle**:
 The stepped-back wallpaper coming forward to rest in one glide, when the lock or the overview
@@ -229,13 +476,13 @@ _Avoid_: snap back, return
 **Covered**:
 The desktop while the overview or the lock screen is over it. A workspace switch made while it
 is covered doesn't nudge the wallpaper; it settles when the cover goes.
-_Avoid_: hidden, obscured, cue
+_Avoid_: hidden, obscured
 
 ## VPN
 
 **Auto-Connect**:
 The VPN turning itself on when the computer joins Wi-Fi that isn't trusted, and off again on
-Wi-Fi that is. It uses its own server (Most Used, Last Used, or one chosen), never changed by
+Wi-Fi that is. It uses its own server (Most Used, Last Used, or one place chosen), never changed by
 connecting somewhere by hand.
 _Avoid_: Connect on Demand, on-demand (the old name)
 
@@ -262,14 +509,14 @@ Shortcuts feature; kept per machine, never shipped with Mars.
 _Avoid_: keyboard shortcut (that is a **Keyboard Shortcut**), routine, flow, macro, workflow
 
 **Keyboard Shortcut**:
-A key combination bound to something, listed on the Keyboard Shortcuts page.
+A key combination bound to something, listed on Settings > Shortcuts.
 _Avoid_: shortcut alone, keybind (in UI text)
 
 ## Settings
 
 **In effect**:
-What core's topic says is set now: the scheme, prompt, font or pointer look the system uses. A
-tried one is in effect until it is saved or put back.
+What the system uses now: the scheme, prompt, font or pointer look. A tried one is in effect
+until it is saved or put back.
 _Avoid_: current, settled (that is a slider let go)
 
 **Saved look**:
@@ -278,9 +525,8 @@ side of the Theme preview, drawn live beside the one in effect.
 _Avoid_: before, old theme, original (that is a wallpaper's kept picture)
 
 **Held pick**:
-What the user just picked, shown as chosen (with a spinner) from the click until it is in effect,
-the call fails, or core publishes a different value after the call succeeds. A newer pick takes
-its place.
+What the user just picked, shown as chosen (with a spinner) from the click until it is in
+effect or the pick fails. A newer pick takes its place.
 _Avoid_: pending, asked, waiting
 
 **Settings index**:
@@ -292,6 +538,16 @@ _Avoid_: search index (the Files index is another), registry, catalog
 A page plus a row's title as shown (`settings.open {page, row}`): Settings opens the page,
 scrolls the row into view and flashes it once.
 _Avoid_: deep link, anchor, URL
+
+**Page** (of Settings):
+One entry of Settings' sidebar, under one of four headings: Look & Feel, Devices, System, Learn.
+_Avoid_: tab, pane, section (a header inside a page)
+
+**Trying**:
+A Settings choice shown on the real desktop but not yet saved, with Save and Cancel. Closing
+Settings puts the saved choice back.
+_Avoid_: preview (the Theme page's picture), draft, pending; trial (a screen change's or a
+driver's, defined in their own sections)
 
 **Open at login**:
 An app the session starts when the user logs in: an XDG autostart entry
@@ -323,21 +579,28 @@ _Avoid_: place alone (that is the VPN's), side, section, zone; arrangement for w
 items sit (Arrangement is the screens' page in Settings)
 
 **Item group**:
-Bar items drawn side by side as one run. On the islands background each group is one glass pill.
+Bar items drawn side by side as one run. With the Islands bar shape each group sits on its own
+glass pill.
 _Avoid_: island (that is the pill drawn under a group), cluster, section
 
 **Item run**:
 The bar items before the workspace strip (the start run) or after it (the end run), in the
-order the user dragged them into. With the strip in the middle the two runs sit on either side of
-it; with the strip at a side they join into one item group, the start run first. The Mars logo
-and the strip are in no run.
+order the user dragged them into. With the strip at a side the two runs join into one item
+group. The Mars logo and the strip are in no run.
 _Avoid_: section, side (a run is not a bar place)
 
-**Bar background**:
-What the bar's items are drawn on: opaque (the theme's background colour), glass (that colour,
-see-through, over the blurred desktop) or islands (a glass pill under each item group, the
-wallpaper itself between them).
-_Avoid_: bar colour, material, transparency, translucent
+**Bar shape**:
+Settings > Bar's choice of how the bar is drawn: Full bar (one strip across the screen), Islands
+(a glass pill under each item group, the wallpaper itself between them) or Floating (the bar
+set apart from the screen's edges).
+_Avoid_: bar background, bar style, layout; opaque, glass, islands (the words of the saved file)
+
+**Solid bar**:
+The Settings > Bar switch that draws the bar in the scheme's plain background colour instead of
+glass, whatever its shape. The glass choices below it (Solid, Frosted, Clear, Custom, or Follow
+windows) are the window glass settings, defined in
+[hypr](../hypr/GLOSSARY.md) (see **Solid**, **Frosted**, **Clear**, **Custom**).
+_Avoid_: opaque bar
 
 **Workspace numbers**:
 Where the bar's workspace numbers start: at 0 (the first workspace is workspace 0, Super+0
@@ -354,18 +617,22 @@ _Avoid_: home workspace (the default icon is a book, not a house), zeroth worksp
 
 **Sleep culprit**:
 The one device, driver or process the kernel names as the reason a sleep failed or a wake was
-slow. Mars shows it; it never guesses one from the hardware.
+slow. Power shows it as a line such as "X wouldn't pause for sleep"; Mars never guesses one from
+the hardware. The label is a code word.
 _Avoid_: blocker, offender, blame
 
 **Sleep lock**:
 An app's request to the system not to sleep, held until the app lets go (systemd's block
-inhibitor on sleep). Mars names who holds one when it stops a sleep.
+inhibitor on sleep). Mars names who holds one when it stops a sleep. A code word: the UI shows
+the app's name. **Stay Awake** is Mars's own.
 _Avoid_: wake lock, inhibitor (in UI text)
 
 ## Firewall
 
 **Firewall**:
-ufw, denying what comes in and allowing what goes out; Settings > Firewall turns it on and off.
+The rules that decide which connections from other computers may reach this one; Settings >
+Firewall turns it on and off. Underneath it is ufw: incoming is denied unless allowed, outgoing
+is allowed.
 _Avoid_: ufw (in UI text)
 
 **Allowance**:
@@ -409,7 +676,548 @@ _Avoid_: polkit (in UI text)
 The part of an administrator prompt that waits for a touch (`touching`).
 
 **Touch offer**:
-The root side's one-time permission for the next administrator prompt conversation to have a
-fingerprint step (`offer-touch`, a flag the gate takes within 10 s). Without one the prompt
-asks the password.
+A one-time permission, given by the root side, for the next administrator prompt to have a
+fingerprint step (`offer-touch`). Without one the prompt asks the password.
 _Avoid_: password chosen (the old skip flag, turned around)
+
+## Welcome
+
+**Welcome**:
+The window a machine new to Mars opens at its first login: four keys, the setup rows, apps.
+Later it is the one page "Finish setting up".
+_Avoid_: onboarding, tour, first-run wizard
+
+**Setup row**:
+One thing to set up on the Welcome's setup page, "Make it yours" at first and "Finish setting
+up" later (Your phone, Fingerprint), listed only
+where it applies; done, hidden, or left.
+_Avoid_: task, step, checklist item
+
+**Try** ("Try it", then "Try again"):
+The Welcome stepping aside so the real launcher, overview, lens or Settings > Shortcuts
+opens; it is tried once the thing opened.
+_Avoid_: demo (that is the Shortcuts page's animation)
+
+## Files
+
+**Files**:
+The Mars file manager: windows that browse folders, drives, servers, archives, Recents and the
+Trash. The code calls it the explorer.
+_Avoid_: explorer (in UI text), file manager (the role Files fills)
+
+**File picker**:
+The window an app gets when it asks to open or save a file, drawn by the shell instead of the
+app's toolkit: the same browser as Files, with a footer to accept or cancel.
+_Avoid_: file chooser (the portal's name for the request), open dialog, save dialog
+
+**Browser** (of files):
+The one folder-browsing part both Files and the file picker are made of: the views, path bar,
+sidebar and preview pane. A new way to look at a folder goes here, not into one of the two.
+_Avoid_: file list, view (one of its three arrangements); browser alone where the web
+browser could be meant
+
+**Filter**:
+A named set of file types an app gives the file picker. Files that don't match stay listed but
+dimmed, and can't be chosen.
+_Avoid_: hide (nothing is hidden by a filter)
+
+**Choices** (in the file picker):
+Extra options an app puts in the picker's footer beside the filters, such as an encoding.
+_Avoid_: options, preferences
+
+**Sidebar**:
+The left column of the browser: Recent, Places, Pinned and Devices, with Network after them in
+Files. Pinned is always there; the others show only when they have rows.
+_Avoid_: places panel, favourites
+
+**Places**:
+The sidebar section of Home and the user's standard folders.
+_Avoid_: bookmarks (those are Pinned), locations
+
+**Standard folder**:
+One of the user's named folders (Desktop, Documents, Downloads, Music, Pictures, Videos). It has
+its own glyph and comes first in Home.
+_Avoid_: special folder (the code's key), user dir, XDG folder
+
+**Pinned** (folders):
+Folders the user put in the sidebar with "Pin to the sidebar".
+_Avoid_: bookmarks (the code's file), favourites, starred
+
+**Recents**:
+The view of files opened lately, from no folder at all. The sidebar's Recent section lists
+folders; Recents lists files.
+_Avoid_: history, recent files
+
+**List**, **Grid**, **Columns**:
+The three views the browser can show a folder in. Columns shows one column per folder down the
+path, all open at once.
+_Avoid_: icons view, details view, tree
+
+**Path bar**:
+The crumbs above the browser. A click on its empty space, Ctrl+L, or typing `/` or `~/` turns it
+into Go to Path.
+_Avoid_: address bar, location bar, breadcrumbs
+
+**Go to Path**:
+The field where a path or a server address is typed, with Tab completion.
+_Avoid_: path jump (the code's name), location entry
+
+**Preview pane**:
+The side column showing the chosen file's picture, the start of its text or its first frame,
+and its details.
+_Avoid_: details pane, inspector
+
+**Quick look**:
+The large preview of the chosen file that Space opens over the browser and Space or Escape
+closes.
+_Avoid_: preview pane (the side column), viewer, peek (the Inbox's)
+
+**Thumbnail**:
+A small picture of a file, taken from the thumbnail cache other programs fill; core never makes
+one.
+_Avoid_: icon (a glyph by file kind), preview (the pane)
+
+**File kind**:
+The class a file's type puts it in (folder, image, video, audio, pdf, document, spreadsheet,
+slides, text, code, archive, other). It picks the glyph and the Kind sort.
+_Avoid_: file type (that is the MIME type), extension
+
+**Files index**:
+The desktop's index of the home folder, used by search when it is already running; Mars never
+starts it. It doesn't cover hidden folders, drives or servers.
+_Avoid_: search index (the Settings index is another), database
+
+**Walk**:
+Searching folder by folder where the files index doesn't reach, stopped after a short time or
+a set number of entries; a list cut short says so.
+_Avoid_: crawl, scan
+
+**Open with**:
+The menu of apps that can open the chosen file: the default first, then the recommended and
+related ones, then "Other app...".
+_Avoid_: open in, send to
+
+**Default app**:
+The app a file's type opens with on a double click. A downloaded program or `.desktop` file
+has none, so it never runs from a double click.
+_Avoid_: handler (the code's module), preferred app, association
+
+**Always open with**:
+Opening a file with another app and keeping that app as the default for its type.
+_Avoid_: remember, set as default (the Settings and Properties verb)
+
+**Role**:
+A row under "Default apps" on Settings > Apps (browser, terminal, text, images...) whose default
+app covers a whole set of file types at once.
+_Avoid_: category (that is the Store's), kind
+
+**Show in folder**:
+A behaviour with no label of its own: opening a file no app can open makes Files open its folder
+with the file chosen.
+_Avoid_: reveal (the code's word for scrolling a row into view)
+
+**Job**:
+One long file operation (copy, move, trash, delete, restore, extract, compress, rename...) with
+progress, pause and cancel, listed in Files and told by a notification when it ends.
+_Avoid_: task, transfer (that is a device's, mars-link's word), operation (in UI text)
+
+**Lane**:
+The pair of drives a job reads from and writes to. One job runs per lane; the others wait,
+saying "Waiting for another job on these drives".
+_Avoid_: queue, slot
+
+**Clash**:
+A file about to land on a name already taken. Core finds every clash before writing anything and
+asks once: Replace, Keep both or Skip. A folder meeting a folder merges and is no clash.
+_Avoid_: conflict, collision, duplicate
+
+**Keep both**:
+The answer that puts the new file under a free name beside the old one. When the names clash
+only because the drive can't hold them as they are, it reads "Change names".
+_Avoid_: rename, keep
+
+**Replace**:
+The answer that puts the new file in the old one's place; the old one goes to the Trash first, so
+Undo brings it back.
+_Avoid_: overwrite
+
+**Undo** (in Files):
+Ctrl+Z in a Files window: takes back that window's last job while its items are still as the job
+left them, for a few minutes.
+_Avoid_: revert, rollback, Undo Update (mars-undo's, a whole system update)
+
+**Trash**:
+Where Delete puts a file so it can come back: the home trash and one on each drive, shown as one
+Trash. Servers have none; deleting there is Delete Forever.
+_Avoid_: bin, recycle bin, rubbish
+
+**Delete Forever**:
+Removing a file with no Trash and no Undo, always confirmed first.
+_Avoid_: permanently delete, purge (the job's name), erase
+
+**Restore**:
+Putting a trashed item back in the folder it came from.
+_Avoid_: put back, undelete
+
+**Empty Trash**:
+Deleting everything in every trash at once, confirmed first.
+_Avoid_: clear
+
+**Devices** (sidebar section):
+The sidebar section of drives, card readers and phones, each with Eject. Connected servers are
+listed apart, under Network.
+_Avoid_: volumes, mounts; a device alone (mars-link's)
+
+**Network** (sidebar section):
+The last section of the Files sidebar: the connected servers, and the "Connect to Server..." row,
+which is always there.
+_Avoid_: shares, remote places
+
+**Server**:
+A network share (`sftp://`, `smb://`...) connected from "Connect to Server..." or typed into Go to
+Path, listed under Network while connected, each with Disconnect.
+_Avoid_: remote, network drive, mount
+
+**Safely remove**:
+What the Eject button does to a drive: unmount, lock, eject and power it off, naming the apps
+that keep it busy.
+_Avoid_: unplug, unmount (one step of it); eject alone (the button's label for the whole act)
+
+**Archive**:
+A zip, 7z or tar file that Files opens like a folder. Only Extract unpacks it, and nothing inside
+it can be renamed or trashed.
+_Avoid_: compressed folder, package (the Store's)
+
+**Extract**:
+Unpacking an archive: "Extract here" beside it, or "Extract to..." somewhere chosen.
+_Avoid_: unzip, decompress
+
+**Rename many**:
+What "Rename N Items..." opens with two or more files chosen: a rule built from pieces (text, number, date,
+case...) with the new names shown live, applied as one job and one Undo.
+_Avoid_: batch rename, bulk rename
+
+**Carrying**:
+Dragging files with the pointer: the rows lift, folders and places light up as targets, and the
+drop copies or moves.
+_Avoid_: grab
+
+**Kept selection**:
+Files copied in Files that stay on the clipboard after its last window closes, until another
+app copies something.
+_Avoid_: clipboard history (that is another thing), leftover copy
+
+## Launcher
+
+**Launcher**:
+The search card opened from the keyboard. It reads what is typed (apps, windows, projects,
+settings, devices, sums, timers, colours, the web) and runs the chosen row on Enter.
+_Avoid_: run dialog, app menu, search (alone)
+
+**Row** (in the launcher):
+One answer in the launcher, saying what Enter does. Shift+Enter does its other thing (a new
+window, Open in Calculator).
+_Avoid_: result, entry, item
+
+**Thing**:
+A part of the machine the launcher offers to control in plain words: "Turn Wi-Fi Off",
+"Connect VPN to France", "Next track".
+_Avoid_: quick action, command, toggle
+
+**Confirm row**:
+A launcher row for something hard to undo (Restart, Shut down, Log out, cancelling a timer):
+the first Enter shows what it will do, the second does it.
+_Avoid_: dangerous row
+
+**Timer**:
+A countdown or reminder set by typing it in the launcher. It rings as a critical notification
+with Snooze and shows in the calendar.
+_Avoid_: alarm
+
+## Lens
+
+**Lens**:
+SUPER+A (listed as "Circle to search"): the screen holds still and the user circles or taps something on it to read its text,
+copy, translate, save or search it.
+_Avoid_: screenshot tool, OCR, snip; mars-glass's **Glass lens** (hypr's)
+
+**Choice** (in the lens):
+What the user circled or tapped in the lens: an area, or a run of words.
+_Avoid_: selection (core's name for it), region
+
+**Results sheet**:
+The sheet under the choice with its text, what was found in it (links, emails, phone numbers,
+codes) and Copy, Translate and Search. Its text can be edited.
+_Avoid_: panel, popup
+
+**Screen translation**:
+The lens laying the translated text over the held screen in place.
+_Avoid_: overlay translation, live translate
+
+## Notifications
+
+**Notification**:
+A note an app or Mars posts: summary, body, maybe actions, a picture or a one-time code.
+_Avoid_: alert, message (that is the Inbox's), popup
+
+**Toast**:
+A notification shown for a moment in the corner by the Mars logo, held while the pointer is
+over it.
+_Avoid_: banner, popup, bubble
+
+**Notification centre**:
+The panel the Mars logo opens, titled Notifications: every kept notification, grouped by app, with Do Not Disturb at
+its head.
+_Avoid_: notification panel, tray, history
+
+**Do Not Disturb**:
+The switch that keeps toasts away (critical ones still show); notifications wait in the centre.
+_Avoid_: DND (in UI text), silent mode, quiet mode
+
+**Inline reply**:
+Answering a notification by typing in its own card, in a toast or in the centre.
+_Avoid_: quick reply
+
+## Bar panels
+
+**Clawd**:
+The pixel crab on the Claude bar item. It hops when a Claude Code session asks something and
+stays orange until it is answered.
+_Avoid_: Claude icon, mascot
+
+**Claude pop-up**:
+The card that comes down from the Claude bar item when a session needs the user, naming the
+sessions that wait.
+_Avoid_: toast, notification
+
+**Stay Awake**:
+The Power panel switch that keeps the computer from dimming, locking or sleeping until it is
+turned off or its time ends. The battery shows a coffee cup while it is on.
+_Avoid_: caffeine, keep awake, inhibit (an app's is a **Sleep lock**)
+
+**Now Playing**:
+What the Media bar item and its panel show: the chosen player's track, its time, lyrics and a
+live wave.
+_Avoid_: music widget, player
+
+**Lyrics**:
+The words of the playing track, shown plain, line by line or word by word as they are sung.
+_Avoid_: karaoke, subtitles, captions
+
+**Shift** (of lyrics):
+A nudge to the lyrics' timing in half-second steps ([ and ]), saved per track.
+_Avoid_: offset (the saved file's name), sync, delay
+
+**Wave**:
+The moving bands behind the cover while a track plays.
+_Avoid_: visualiser, spectrum, equaliser
+
+**Detach**:
+Dragging the Media card off the bar so it stays where it was dropped.
+_Avoid_: pin, undock, float
+
+**Now Bar**:
+The lock screen's player: the cover, title and lyrics of what plays, shown without unlocking.
+_Avoid_: lock screen widget, mini player
+
+## Prompts
+
+**Password sheet**:
+The one sheet that asks for a password, for administrator prompts and keyrings alike, headed by
+the app that asks ("Ghostty wants administrator access").
+_Avoid_: auth dialog, polkit dialog, keyring dialog, password prompt
+
+**Keyring**:
+Where apps' saved passwords are kept, locked until the password is given.
+_Avoid_: wallet, password manager, secret service (in UI text)
+
+## Lock and idle
+
+**Lock screen**:
+Mars's own and only locker, on every screen. It is also the first screen after boot: there is no
+separate login (docs/adr/0002).
+_Avoid_: lockscreen, greeter, login screen
+
+**Veil**:
+What covers the desktop just before a lock and just after an unlock, so locking and unlocking
+can move.
+_Avoid_: cover, curtain, overlay
+
+**Idle steps**:
+The waits Settings > Lock & Sleep sets before the screen dims, locks, turns off and the
+computer sleeps.
+_Avoid_: timeouts, screensaver
+
+**Session sheet**:
+The sheet CTRL+ALT+DELETE opens: Lock, Sleep, Log out, Restart, Shut down, and Activity. Lock
+comes first so an Enter pressed at once does no harm. The shortcut list calls its binding
+"Power menu".
+_Avoid_: shutdown dialog, logout menu
+
+## Clipboard and emoji
+
+**Clipboard history**:
+The list of what was copied (text, pictures, files, colours), searched by words; Enter pastes
+into the app that was focused.
+_Avoid_: clipboard manager, clips
+
+**Emoji picker**:
+The card that opens at the caret to type an emoji or kaomoji into the focused app. Skin tones are
+remembered per emoji.
+_Avoid_: emoji panel, character map
+
+**Emoji Kitchen**:
+The picker's tab that mixes two emoji into a sticker, pasted as a picture.
+_Avoid_: mix, mashup
+
+## Theme and terminal
+
+**Prompt** (terminal):
+The look of the terminal's command line, picked on Settings > Terminal, tried like a scheme.
+_Avoid_: PS1, ZSH_THEME (the code's key), prompt theme; core's **Prompt**
+
+**Typed command**:
+A script or alias people type in a terminal, listed with its summary and usage on
+Settings > Commands.
+_Avoid_: command alone (core's **Command**), shortcut (a **Shortcut**), alias (one kind)
+
+## Sounds
+
+**Sound event**:
+One thing that can make a sound: a message arriving, a warning, a key press, a click. Each has
+one sound from the chosen sound theme, which can be changed per event.
+_Avoid_: alert (the Alerts group of events), effect
+
+**Sound theme**:
+A set of sounds for every event, picked on Settings > Sounds and downloaded when applied; GTK
+apps get it too.
+_Avoid_: sound scheme, sound pack (a variant of key or click sounds inside one theme)
+
+**Notifications volume** / **System volume**:
+The two volumes under System sounds in the Sound panel: Notifications covers messages, warnings, calls and alarms;
+System covers every other event.
+_Avoid_: master volume (the output's), alert volume
+
+## Arrangement
+
+**Arrangement**:
+The Settings page for where the screens sit and how each is used (resolution, scale, rotation,
+colour, what the lid does), drawn as a picture of the screens to drag.
+_Avoid_: Displays, monitor layout, screen layout
+
+**Screen**:
+One output the arrangement knows: the laptop's panel or an external monitor, used as the main
+screen, an extended screen, a mirror, or off.
+_Avoid_: monitor, output (the compositor's word), display
+
+**Main screen**:
+The one screen that holds the bar, chosen by dragging the bar to it.
+_Avoid_: primary, primary display
+
+**Extended screen**:
+A screen that adds space beside the main one.
+_Avoid_: secondary, second screen
+
+**Mirror**:
+A screen that shows what another screen shows instead of adding space.
+_Avoid_: clone, duplicate
+
+**Set of screens**:
+The screens connected together right now. Mars remembers an arrangement per set, so plugging in
+the same dock brings back its layout.
+_Avoid_: profile, configuration
+
+**Trial** (of a screen change):
+A screen change that goes back by itself unless the user chooses Keep; Go back returns it at
+once.
+_Avoid_: preview, test; **Trying** (a Settings choice not yet saved)
+
+**Night Light**:
+The screen warming at night, set on Settings > Arrangement; see **Night Light** in
+[mars-nightlight](../mars-nightlight/GLOSSARY.md).
+_Avoid_: blue light filter, night shift
+
+## Wi-Fi and hotspot
+
+**Hotspot**:
+The computer sharing its connection as a Wi-Fi network of its own, with a name, a password, a QR
+code and the list of devices on it.
+_Avoid_: access point, tethering; the direct group (mars-link's)
+
+**Guest pass**:
+A password for the hotspot that works for one device only, the first that joins with it;
+removing it sends that device off.
+_Avoid_: guest password, voucher, invite
+
+**Approve New Devices**:
+The hotspot setting that makes a device joining with the main password wait until the user
+allows or blocks it. Guest passes skip the wait.
+_Avoid_: approval mode, MAC filter
+
+**Doorbell**:
+The notification, with Allow and Block, for a device waiting to be approved.
+_Avoid_: join request, approval prompt
+
+## Activity
+
+**Activity**:
+The Settings page of what is running, what it costs (CPU, memory, GPU, energy) and what can be
+quit or switched off. It measures only while someone looks.
+_Avoid_: task manager, system monitor, processes (in UI text)
+
+**Row** (in Activity):
+One line of Activity: a feature, an app or a system item, with its costs and children (its
+windows and heavy processes), grouped as Mars, Apps and System.
+_Avoid_: process (a row is often several), task
+
+**Mars services**:
+Mars's own daemons, switched in Activity rather than in Open at login.
+_Avoid_: background services, startup items, daemons (in UI text)
+
+**Counted in Mars core**:
+The line under a feature with no process of its own: its work is part of core's, so its costs
+show a dash.
+_Avoid_: built in, free
+
+**Energy level**:
+Low, Medium or High, shown in a row instead of watts because a row's share of power is only an
+estimate. The measured total keeps watts.
+_Avoid_: power draw, watts (in a row)
+
+**Idle floor**:
+What the machine draws with nothing running. It belongs to no row.
+_Avoid_: baseline, base load
+
+**Quit** / **Force Quit**:
+Quit asks an app's windows to close; Force Quit ends the whole app at once, after a confirm.
+_Avoid_: kill (in UI text), end task, close (a window's own button)
+
+**Memory kill**:
+An app or task the system stopped when memory ran out, told afterwards by a notification
+naming it and what it was using.
+_Avoid_: crash, OOM (in UI text)
+
+## Drivers
+
+**Driver trial**:
+Trying a graphics or network driver until the next restart, which asks whether to keep it; if a
+session fails, the built-in driver comes back. Keep or Go back ends it.
+_Avoid_: test, preview, rollback
+
+**Built-in driver**:
+The driver that comes with Mars's kernel, the way back from any other.
+_Avoid_: default driver, open-source driver
+
+## Play
+
+**Game**:
+A Steam game: a window Steam started. While one is focused, Settings > Play's switches apply: notifications
+held, the screen kept awake, key and click sounds muted, performance mode on battery.
+_Avoid_: fullscreen app (a video is one too), game mode
+
+## Users
+
+**Administrator**:
+An account that may change the system, adding and removing people included. For anyone else
+those controls are off, with a line saying an administrator can.
+_Avoid_: admin (in UI text), root, sudo user
