@@ -81,5 +81,6 @@
         }
     ],
     "qt-core.showWelcomePageOnActivation": false,
-    "extensions.ignoreRecommendations": true
+    "extensions.ignoreRecommendations": true,
+    "go.toolsManagement.autoUpdate": true
 }
