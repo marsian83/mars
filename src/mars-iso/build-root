@@ -20,7 +20,9 @@ if [ -e "$work" ]; then
 fi
 install -d -m 0755 "$root"
 
-pacstrap -c -K "$root" base base-devel linux-zen linux-firmware mkinitcpio-archiso syslinux sudo git zsh
+# the processors' microcode: the live image starts on any machine (the microcode hook puts it
+# in the boot image)
+pacstrap -c -K "$root" base base-devel linux-zen linux-firmware amd-ucode intel-ucode mkinitcpio-archiso syslinux sudo git zsh
 
 arch-chroot "$root" useradd -m -G wheel -s /usr/bin/zsh "$user"
 # setup.sh asks for sudo when root/apply.sh has work; the build answers for it, until the end
@@ -28,7 +30,7 @@ build_sudo=$root/etc/sudoers.d/00-mars-iso-build
 echo "$user ALL=(ALL) NOPASSWD: ALL" >"$build_sudo"
 chmod 0440 "$build_sudo"
 git clone -q -b main "$bundle" "$root/home/$user/stow"
-git -C "$root/home/$user/stow" remote set-url origin https://github.com/marsian83/dotfiles.git
+git -C "$root/home/$user/stow" remote set-url origin https://github.com/marsian83/mars.git
 arch-chroot "$root" chown -R "$user:$user" "/home/$user/stow"
 
 stop() { machinectl poweroff "$machine" 2>/dev/null || machinectl terminate "$machine" 2>/dev/null || true; }
@@ -53,16 +55,51 @@ if [ "$(cat "$status" 2>/dev/null)" != 0 ]; then
   exit 1
 fi
 rm -f "$status"
+# setup.sh installed the "gpu-MAKER:" packages of the chips it saw, the build machine's (the
+# container reads its sysfs); the ISO starts on any machine, so it carries every maker's. The
+# user lists them with root/packages, the file's only reader, on a made-up sysfs with one chip
+# of each maker; root installs only what is missing, from the names it was handed. An "aur:"
+# one would need building: none exists, and the build stops if one appears
+gpu_packages=$(systemd-run -M "$machine" --uid="$user" --wait --pipe --quiet /usr/bin/bash -c '
+  set -euo pipefail
+  sys=$(mktemp -d)
+  trap "rm -rf \"\$sys\"" EXIT
+  for vendor in 0x8086 0x1002 0x10de; do
+    install -d "$sys/sys/bus/pci/devices/$vendor"
+    echo 0x030000 >"$sys/sys/bus/pci/devices/$vendor/class"
+    echo "$vendor" >"$sys/sys/bus/pci/devices/$vendor/vendor"
+  done
+  cd ~/stow
+  if [ "$(root/packages aur)" != "$(MARS_SYSROOT=$sys root/packages aur)" ]; then
+    echo "build-root: a gpu- line names an AUR package, which this build does not add" >&2
+    exit 1
+  fi
+  here=$(root/packages repo)
+  every=$(MARS_SYSROOT=$sys root/packages repo)
+  comm -13 <(sort -u <<<"$here") <(sort -u <<<"$every")')
+mapfile -t gpu_packages < <(grep . <<<"$gpu_packages" || true)
+for pkg in "${gpu_packages[@]}"; do
+  [ -n "$pkg" ] || continue
+  [[ $pkg =~ ^[a-z0-9@._+-]+([<>=]+[A-Za-z0-9.:_+~-]+)?$ ]] || { echo "build-root: odd package name: $pkg" >&2; exit 1; }
+done
+if [ -n "${gpu_packages[*]}" ]; then
+  systemd-run -M "$machine" --wait --pipe --quiet pacman -S --needed --noconfirm -- "${gpu_packages[@]}"
+fi
 stop
 while machinectl show "$machine" >/dev/null 2>&1; do sleep 1; done
 rm -f "$build_sudo"
 trap - EXIT
 
-# what the builds left: the installed programs are copies, a later setup.sh builds afresh
-home=$root/home/$user
-rm -rf "$home"/.cache/mars/*-target "$home"/.cache/mars/*-build "$home"/.cache/mars/aur \
-  "$home"/.cache/sccache "$home"/.cache/ccache "$home"/.cargo/registry "$home"/.cargo/git
-rm -f "$root"/etc/ssh/ssh_host_*
+# what the builds left (the installed programs are copies, a later setup.sh builds afresh) and
+# the ssh keys its container made, removed from inside the root, where an absolute link in it leads
+systemd-nspawn --quiet --register=no --timezone=off --resolv-conf=off --link-journal=no -D "$root" /usr/bin/bash -c '
+  set -e
+  home=/home/$1
+  rm -rf "$home"/.cache/mars/*-target "$home"/.cache/mars/*-build "$home"/.cache/mars/aur \
+    "$home"/.cache/sccache "$home"/.cache/ccache "$home"/.cargo/registry "$home"/.cargo/git
+  # a download the container was stopped in the middle of (the depth model): it starts over
+  rm -f "$home"/.local/state/mars/models/*.part
+  rm -f /etc/ssh/ssh_host_*' bash "$user"
 "$here/live-root" "$root" "$user"
 touch "$work/built-root"
 echo "build-root: done, $root"
