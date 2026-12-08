@@ -1305,7 +1305,7 @@ names compare case-insensitively with digit runs as numbers ("IMG_2" before "IMG
   pair, `tar.gz`); the ui words it. `exists` is lstat (a dangling link exists); `is_folder`
   follows a link; `writable`: `folder` is a folder this user can make files in.
 - `files.resolve {text, under?}` (the path box: `~/…` or `/…`) → `{folder: path|null, rest, target:
-  path|null, target_is_folder, folders: [{name, path}]}`: the deepest existing folder, the
+  path|null, target_is_folder, folders: [{name, path}], address: s|null}`: the deepest existing folder, the
   unmatched rest, an exact case-insensitive match for the whole text, and up to 6 folders in `folder` starting
   with `rest` (case-insensitive, hidden ones only when `rest` starts with a dot). `text` is
   what the user typed or sees: a part holding U+FFFD stands for the one entry shown that way (a
@@ -1313,7 +1313,8 @@ names compare case-insensitively with digit runs as numbers ("IMG_2" before "IMG
   answer stops at the folder holding them (`target` null) and suggests both. `under` (an exact
   path, e.g. a picked suggestion) makes `text` relative to it, so a pick is never re-read from
   its shown form. Only a first part that is exactly `~` means home (`~notes` is a name, so
-  without `under` it is no path: `folder` null). `..` and `.` fold lexically (`..` never above
+  without `under` it is no path: `folder` null; a text that starts with a share scheme,
+  `sftp://` and the others of `drives.connect`, comes back trimmed in `address`, else it is null). `..` and `.` fold lexically (`..` never above
   `/`), so `folder` and `target` never hold them.
 - `files.details {path}` → `{kind_text, mime, kind, textual: bool, size, modified, items:
   int|null, items_more: bool, width?, height?, animated?, photo?}`. `kind_text` is the `<comment>` of
@@ -1736,13 +1737,43 @@ and shares first by name, internal partitions last.
 - Refusals for the three: `busy` (`detail.apps`: names of the user's programs using the
   drive), `locked`, `not_found`, `denied`, `unavailable` (no UDisks2), `failed` (UDisks2's
   message).
-- `drives.connect {uri, user?, domain?, password?, anonymous?}` → `{path}`. Schemes `smb sftp
-  ftp dav davs nfs afp`, else `bad_request`. `needs_login` with `detail {asks:
-  user|domain|password, again: bool}` when the share asks for something not given (`again`:
-  it was given and refused); the ui asks and calls again. `timeout` after 20 s. The password
-  never reaches the log.
+- `drives.connect {uri, window?}` → `{path}`, the folder
+  the address names under `$XDG_RUNTIME_DIR/gvfs` (also when the share was connected already).
+  Schemes `smb sftp ftp dav davs nfs afp`; `bad_request` for any other, a missing server, or a
+  password inside the address. It answers once the share is connected or has failed: every
+  question on the way (a login, a new host's identity) waits as the connection's row in
+  `drives.connecting` until `drives.answer` or `drives.cancel`. Refusals: `canceled`, `denied`,
+  `not_found` (no such server or folder), `unsupported` (no gvfs backend for the scheme),
+  `timeout` (2 min without a word from gvfs, or 5 min with a question unanswered), `failed`
+  (gvfs's message), `unavailable` (no `mars-mount`). A connected address goes first in
+  `drives.servers`.
+- `drives.answer {id, ...}` → `{}` once handed on: for a `login` ask `{user?, domain?, password?,
+  remember?: never|session|forever, anonymous?: bool}` (a left-out user or domain is the ask's
+  own; `remember`, never when left out, counts only when the ask's `remember` is true: gvfs keeps
+  the password in the login keyring, or the session one); for a `question` `{choice: index}`.
+  `bad_request` when the connection asks nothing now or the answer doesn't fit the ask (a
+  `remember` that is none of the three included); `not_found` for an
+  unknown id. Passwords never reach the log.
+- `drives.cancel {id?, window?}` → `{}`: every connection with that id, or started for that
+  window, ends `canceled`, asking or not (gvfs stops mounting too). `not_found` when none
+  matches.
+- `drives.forget_server {uri}` → `{}`: drops one address from `drives.servers`.
 - `drives.disconnect {path}` → `{}`; `path` must be a share's folder (`bad_request`
   otherwise); `stalled` when even a forced unmount hangs.
+
+**`drives.connecting`** (list, one row per `drives.connect` still running; empty when none):
+```
+{id, uri, server, window: s|null, ask: null
+ | {kind: "login", title, message, asks: [user|domain|password], user, domain,
+    anonymous: bool, remember: bool, failed: int}
+ | {kind: "question", title, message, choices: [s]}}
+```
+`window` is the connect's own, so the window that asked shows the sheet. `title` is the first
+line of gvfs's message (may be empty), `message` the rest. `failed` counts the logins this
+connection already tried (a wrong password asks again with `failed` above 0).
+
+**`drives.servers`** (list, read only while followed): the last 8 connected addresses, newest
+first, `{id: uri, uri, server}`. Kept in `$XDG_STATE_HOME/mars/servers`.
 
 **Events**: none.
 

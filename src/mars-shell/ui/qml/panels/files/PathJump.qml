@@ -47,6 +47,10 @@ Item {
                 jump.go()
         })
     }
+    function connect(address: string): void {
+        hide()
+        browser.connect(address)
+    }
     function complete(): void {
         const folders = answer.folders ?? []
         const pick = folders[Math.max(0, current)]
@@ -63,6 +67,10 @@ Item {
     function go(): void {
         if (current < 0 && answeredText !== field.text) {
             goesWhenAnswered = true
+            return
+        }
+        if (answer.address && browser.canConnect) {
+            connect(answer.address)
             return
         }
         const folders = answer.folders ?? []
@@ -116,6 +124,16 @@ Item {
                     else
                         return
                     event.accepted = true
+                }
+            }
+            ListRow {
+                visible: !!jump.answer.address && jump.browser.canConnect && jump.answeredText === field.text
+                padX: Tokens.relatedGap
+                held: true
+                onClicked: jump.connect(jump.answer.address)
+                SideLabel {
+                    glyph: Tokens.placeGlyph("network")
+                    text: `Connect to ${jump.answer.address ?? ""}`
                 }
             }
             Repeater {

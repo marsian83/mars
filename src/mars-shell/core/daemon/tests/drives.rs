@@ -15,12 +15,14 @@ pub mod common;
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
 
 use common::{Bus, BusKind, Core, LONG_WAIT, calls, eventually, logging_script, snap};
+use mars_core_proto::client::Client;
 use mars_core_proto::{FromCore, Role};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -28,6 +30,8 @@ use zbus::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 const LIST: &str = "drives.list/all";
+const CONNECTING: &str = "drives.connecting";
+const SERVERS: &str = "drives.servers";
 const BLOCKS: &str = "/org/freedesktop/UDisks2/block_devices";
 const DRIVES: &str = "/org/freedesktop/UDisks2/drives";
 const SHARE: &str = "smb-share:server=nas,share=photos";
@@ -381,6 +385,8 @@ impl World {
                     "XDG_RUNTIME_DIR",
                     self.root.join("runtime").to_str().unwrap(),
                 ),
+                ("XDG_DATA_HOME", self.root.join("data").to_str().unwrap()),
+                ("XDG_STATE_HOME", self.root.join("state").to_str().unwrap()),
                 ("PATH", &path),
             ],
         )
@@ -391,22 +397,64 @@ impl World {
     }
 
     fn fake_gio(&self) {
+        logging_script(
+            &self.bin(),
+            "gio",
+            r#"if [ "$2" = "-u" ]; then rmdir "$3"; exit 0; fi
+exit 1
+"#,
+        );
+    }
+
+    fn fake_mount_helper(&self) {
         let shares = self.root.join("runtime/gvfs");
         let answers = self.root.join("answers");
+        let helpers = self.root.join("data/mars/libexec");
+        fs::create_dir_all(&helpers).unwrap();
         let body = format!(
-            r#"if [ "$2" = "-u" ]; then rmdir "$3"; exit 0; fi
-printf 'Authentication Required\nEnter user and password for share “photos” on “nas”:\nUser [me]: '
-read user
-printf 'Password: '
-read password
-echo "$user $password" >> {answers}
-mkdir "{shares}/{SHARE}"
+            r#"read -r address
+echo "$address" >> {answers}
+printf 'question\tIdentity Verification Failed\\nThe identity of “nas” is new.\tLog In Anyway\tCancel Login\n'
+read -r choice || exit 1
+echo "$choice" >> {answers}
+if [ "$choice" = cancel ]; then printf 'failed\tcanceled\tLogin dialog cancelled\n'; exit 1; fi
+printf 'password\tuser,password,saving\tme\t\tAuthentication Required\\nEnter password for “photos” on “nas”:\n'
+read -r login || exit 1
+echo "$login" >> {answers}
+mkdir -p "{shares}/{SHARE}"
+printf 'mounted\t{shares}/{SHARE}/2024\n'
 "#,
             answers = answers.display(),
             shares = shares.display(),
         );
-        logging_script(&self.bin(), "gio", &body);
+        logging_script(&helpers, "mars-mount", &body);
     }
+}
+
+fn asked(core: &Core) -> Value {
+    let mut found = Value::Null;
+    eventually(LONG_WAIT, || {
+        found = snap(&core.socket(), CONNECTING)
+            .as_array()
+            .unwrap()
+            .first()
+            .filter(|row| !row["ask"].is_null())
+            .cloned()
+            .unwrap_or_default();
+        !found.is_null()
+    });
+    found
+}
+
+fn connecting_in_background(core: &Core, uri: &str) -> thread::JoinHandle<Result<Value, String>> {
+    let mut caller = core.client(Role::Ctl);
+    let uri = uri.to_string();
+    thread::spawn(move || {
+        caller
+            .call("drives.connect", json!({"uri": uri, "window": "files-1-1"}))
+            .unwrap()
+            .map_err(|refused| refused.code)
+    })
 }
 
 impl Drop for World {
@@ -531,35 +579,68 @@ fn an_observing_core_reads_only_and_lets_the_bus_go_when_unfollowed() {
 }
 
 #[test]
-fn connects_a_share_with_the_password_on_stdin_only() {
+fn connects_a_share_by_answering_its_questions_with_the_password_on_stdin_only() {
     let world = World::new("shares");
     world.fake_gio();
+    world.fake_mount_helper();
     let core = world.core(&[]);
     let mut ctl = core.client(Role::Ctl);
-    let asked = ctl
-        .call(
-            "drives.connect",
-            json!({"uri": "smb://nas/photos", "user": "me"}),
-        )
-        .unwrap()
-        .unwrap_err();
-    assert_eq!(asked.code, "needs_login");
-    assert_eq!(asked.detail.unwrap()["asks"], "password");
 
-    let login = json!({"uri": "smb://nas/photos", "user": "me", "password": "hunter2"});
-    let connected = ctl.call("drives.connect", login).unwrap().unwrap();
+    let connecting = connecting_in_background(&core, "smb://nas/photos/2024");
+    let question = asked(&core);
+    assert_eq!(question["window"], "files-1-1");
+    assert_eq!(question["server"], "nas");
+    assert_eq!(question["ask"]["kind"], "question");
+    assert_eq!(question["ask"]["title"], "Identity Verification Failed");
+    assert_eq!(
+        question["ask"]["choices"],
+        json!(["Log In Anyway", "Cancel Login"])
+    );
+    ctl.call("drives.answer", json!({"id": question["id"], "choice": 0}))
+        .unwrap()
+        .unwrap();
+
+    let login = asked(&core);
+    assert_eq!(login["ask"]["kind"], "login");
+    let misspelled = json!({"id": login["id"], "password": "x", "remember": "always"});
+    let refused = ctl.call("drives.answer", misspelled).unwrap().unwrap_err();
+    assert_eq!(refused.code, "bad_request");
+    assert_eq!(login["ask"]["asks"], json!(["user", "password"]));
+    assert_eq!(
+        (&login["ask"]["user"], &login["ask"]["remember"]),
+        (&json!("me"), &json!(true))
+    );
+    let answer = json!({"id": login["id"], "password": "hunter2", "remember": "session"});
+    ctl.call("drives.answer", answer).unwrap().unwrap();
+
+    let connected = connecting.join().unwrap().unwrap();
     let share = world.root.join("runtime/gvfs").join(SHARE);
-    assert_eq!(connected["path"], share.to_str().unwrap());
+    assert_eq!(connected["path"], share.join("2024").to_str().unwrap());
     assert_eq!(
         fs::read_to_string(world.root.join("answers")).unwrap(),
-        "me hunter2\n"
+        "smb://nas/photos/2024\nchoice\t0\nlogin\tme\t\thunter2\tsession\n"
     );
+    let helper_calls = calls(&world.root.join("data/mars/libexec"));
     assert!(
-        calls(&world.bin())
+        helper_calls
             .iter()
-            .all(|call| !call.contains("hunter2"))
+            .all(|call| !call.contains("hunter2") && !call.contains("nas"))
     );
-    let rows = rows_once_listed(&core, 5);
+    eventually(LONG_WAIT, || snap(&core.socket(), CONNECTING) == json!([]));
+    eventually(LONG_WAIT, || {
+        snap(&core.socket(), SERVERS)
+            == json!([{"id": "smb://nas/photos/2024", "uri": "smb://nas/photos/2024", "server": "nas"}])
+    });
+
+    lists_and_disconnects_the_share(
+        &core,
+        &mut ctl,
+        &world.root.join("runtime/gvfs").join(SHARE),
+    );
+}
+
+fn lists_and_disconnects_the_share(core: &Core, ctl: &mut Client, share: &Path) {
+    let rows = rows_once_listed(core, 5);
     let share_row = rows
         .as_array()
         .unwrap()
@@ -580,4 +661,36 @@ fn connects_a_share_with_the_password_on_stdin_only() {
         .unwrap()
         .unwrap_err();
     assert_eq!(outside.code, "bad_request");
+}
+
+#[test]
+fn a_canceled_connection_ends_and_is_not_remembered() {
+    let world = World::new("cancels");
+    world.fake_mount_helper();
+    let core = world.core(&[]);
+    let mut ctl = core.client(Role::Ctl);
+    for refused in [
+        json!({"uri": "file:///"}),
+        json!({"uri": "sftp://me:pw@box/"}),
+    ] {
+        let refusal = ctl.call("drives.connect", refused).unwrap().unwrap_err();
+        assert_eq!(refusal.code, "bad_request");
+    }
+
+    let connecting = connecting_in_background(&core, "sftp://box/srv");
+    let question = asked(&core);
+    let wrong = json!({"id": question["id"], "password": "x"});
+    let refused = ctl.call("drives.answer", wrong).unwrap().unwrap_err();
+    assert_eq!(refused.code, "bad_request");
+    let elsewhere = json!({"window": "files-1-2"});
+    let refused = ctl.call("drives.cancel", elsewhere).unwrap().unwrap_err();
+    assert_eq!(refused.code, "not_found");
+    ctl.call("drives.cancel", json!({"window": "files-1-1"}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(connecting.join().unwrap().unwrap_err(), "canceled");
+    let answers = fs::read_to_string(world.root.join("answers")).unwrap();
+    assert!(answers.ends_with("cancel\n"), "{answers}");
+    eventually(LONG_WAIT, || snap(&core.socket(), CONNECTING) == json!([]));
+    assert_eq!(snap(&core.socket(), SERVERS), json!([]));
 }

@@ -10,6 +10,7 @@ Column {
     property var ejecting: ({})
     readonly property var devices: rows.filter(drive => drive.kind !== "network")
     readonly property var shares: rows.filter(drive => drive.kind === "network")
+    signal connectAsked()
 
     function go(drive: var): void {
         if (drive.mounted && drive.path)
@@ -49,12 +50,13 @@ Column {
     }
 
     Repeater {
-        model: [{ heading: "Devices", drives: drives.devices }, { heading: "Network", drives: drives.shares }]
+        model: [{ heading: "Devices", drives: drives.devices, connects: false },
+                { heading: "Network", drives: drives.shares, connects: true }]
         Column {
             id: group
             required property var modelData
             width: drives.width
-            visible: modelData.drives.length > 0
+            visible: modelData.drives.length > 0 || modelData.connects
 
             Header {
                 inset: Tokens.relatedGap
@@ -83,6 +85,14 @@ Column {
                         onClicked: drives.eject(driveRow.modelData)
                     }
                 }
+            }
+            PlaceRow {
+                visible: group.modelData.connects
+                browser: drives.browser
+                name: "Connect to Server…"
+                glyph: "connect"
+                opens: false
+                onClicked: drives.connectAsked()
             }
         }
     }

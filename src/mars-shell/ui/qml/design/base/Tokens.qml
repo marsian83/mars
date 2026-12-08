@@ -1206,7 +1206,7 @@ QtObject {
         return ({ recent: glyphClock, home: glyphHome, desktop: glyphDesktop, documents: glyphFileDocument,
                   downloads: glyphDownloads, music: glyphMusic, pictures: glyphPictures, videos: glyphVideos,
                   drive: glyphDrive, network: glyphNetworkFolder, phone: glyphPhone, trash: glyphDelete,
-                  archive: glyphFileArchive })[name]
+                  archive: glyphFileArchive, connect: glyphPlus })[name]
                ?? glyphFolderOutline
     }
 

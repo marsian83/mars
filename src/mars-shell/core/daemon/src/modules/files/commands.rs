@@ -10,6 +10,7 @@ use super::moving::{self, MoveError};
 use super::naming;
 use crate::args;
 use crate::mailbox::CmdError;
+use crate::modules::drives;
 use crate::util::wire_path::{path_from_text, wire_path};
 use crate::util::xdg;
 
@@ -161,9 +162,11 @@ pub(super) fn resolve(args: &Value) -> Result<Value, CmdError> {
         None => None,
     };
     let Some((start, typed)) = typed_from(under, text) else {
-        return Ok(
-            json!({"folder": null, "rest": text, "target": null, "target_is_folder": false, "folders": []}),
-        );
+        let address = drives::is_share_address(text).then(|| text.trim());
+        return Ok(json!({
+            "folder": null, "rest": text, "target": null, "target_is_folder": false, "folders": [],
+            "address": address,
+        }));
     };
     let (folder, rest, target) = match as_on_disk(start, &typed) {
         OnDisk::Path(asked) => {

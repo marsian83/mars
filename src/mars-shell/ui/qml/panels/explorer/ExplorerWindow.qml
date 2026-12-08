@@ -17,6 +17,7 @@ AppWindow {
     property var shownDrive: null
     property string driveNote: ""
     readonly property bool keysTaken: confirmDialog.isOpen || clashQuestion.isOpen || passwordQuestion.isOpen || renameMany.isOpen
+                                      || serverConnect.isOpen
                                       || fileBrowser.menu.open
     readonly property bool typing: fileBrowser.Window.activeFocusItem instanceof TextInput
 
@@ -111,6 +112,7 @@ AppWindow {
         windowToken: explorerWindow.token
         renamesPacked: (path, name, answered) => Core.call("fileops.rename", { path: path, name: name, window: explorerWindow.token }, answered)
         renamesMany: paths => renameMany.ask(paths)
+        connects: address => serverConnect.connect(address)
         trashes: paths => explorerWindow.trashOrPurge(paths)
         anchors.fill: parent
         focus: true
@@ -132,6 +134,7 @@ AppWindow {
                 browser: fileBrowser
                 confirm: confirmDialog
                 rows: explorerWindow.drives
+                onConnectAsked: serverConnect.choose()
             }
         ]
         side.foot: [TrashPlace { id: trashPlace; browser: fileBrowser }]
@@ -216,6 +219,12 @@ AppWindow {
         browser: fileBrowser
     }
 
+    ServerConnect {
+        id: serverConnect
+        window: explorerWindow.token
+        browser: fileBrowser
+    }
+
     RenameMany {
         id: renameMany
         window: explorerWindow.token
@@ -230,6 +239,7 @@ AppWindow {
     Shortcut { sequence: "Ctrl+C"; enabled: !explorerWindow.keysTaken; onActivated: choices.copy(fileBrowser.chosen) }
     Shortcut { sequence: "Ctrl+X"; enabled: !explorerWindow.keysTaken; onActivated: choices.cut(fileBrowser.chosen) }
     Shortcut { sequence: "Ctrl+V"; enabled: !explorerWindow.keysTaken; onActivated: choices.paste(fileBrowser.canChange ? fileBrowser.folder : "") }
+    Shortcut { sequence: "Ctrl+K"; enabled: !explorerWindow.keysTaken && !explorerWindow.typing; onActivated: serverConnect.choose() }
     Shortcut { sequence: "Ctrl+Z"; enabled: !explorerWindow.keysTaken; onActivated: undoing.undo() }
     Shortcut { sequence: "Del"; enabled: !explorerWindow.keysTaken; onActivated: fileBrowser.trashChosen() }
     Shortcut { sequence: "Shift+Del"; enabled: !explorerWindow.keysTaken; onActivated: choices.askToDeleteForever(fileBrowser.chosenFiles) }

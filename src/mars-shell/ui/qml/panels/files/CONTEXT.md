@@ -38,6 +38,8 @@ Contract: `core/INTERFACE.md` section 3.1l `files`. The picker window itself is 
   a pasted path followed at once by Enter never goes where the text before it pointed. A path
   whose end isn't there goes to the deepest folder that is and says what it couldn't find in `notice` ("Couldn't
   find", not "There's no": an unreadable folder or two names differing only by case also end here).
+  A server address (`sftp://…`, answered with `address`) shows one "Connect to" row and Enter
+  hands it to `connects`, which only the explorer sets; the picker shows no such row.
   `goToFile` reveals once the row lists and `fileCount` has caught up (`onFileCountChanged`): the
   chosen row arrives one binding before the count, and a reveal tried then is refused.
   The empty-space tap keeps the default `DragThreshold` policy: a press that moves still moves

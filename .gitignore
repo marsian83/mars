@@ -61,6 +61,9 @@ src/mars-shell-send/mars-shell-send
 src/mars-gio-launch/mars-gio-launch
 mars/.local/share/mars/libexec/mars-gio-launch
 
+# built by setup.sh (make -C src/mars-mount)
+src/mars-mount/mars-mount
+
 # Qt's compiled QML cache, written beside a .qml file by a stray qml run
 *.qmlc
 

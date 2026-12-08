@@ -109,6 +109,8 @@ FocusScope {
     property string windowToken: ""
     property var renamesPacked: null
     property var renamesMany: null
+    property var connects: null
+    readonly property bool canConnect: connects !== null
     property var trashes: paths => fileBrowser.trashPaths(paths)
     readonly property string placesMode: mode === "folder" ? "folder" : mode.startsWith("save") ? "save" : "open"
 
@@ -157,6 +159,10 @@ FocusScope {
     function focusList(): void { content.forceActiveFocus() }
     function placeName(path: string): string {
         return allPlaces.find(entry => entry.path === path)?.name ?? (Format.baseName(path) || path)
+    }
+    function connect(address: string): void {
+        if (connects)
+            connects(address)
     }
     function jump(startText: string): void { pathJump.show(startText) }
     function jumpFromHere(): void { pathJump.showHere() }

@@ -1,33 +1,45 @@
 mod acting;
+mod address;
+mod connections;
 mod free_space;
 mod holders;
+mod mount_helper;
 mod row;
+mod servers;
 mod shares;
 mod udisks;
 
+pub(crate) use address::is_share_address;
+
 use std::collections::BTreeSet;
 use std::future;
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use mars_core_proto::Kind;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::time::Instant;
 use zbus::{Connection, MatchRule, MessageStream};
 
 use crate::mailbox::{Cmd, CmdError};
-use crate::module::{BoxFuture, Ctx, Module};
+use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use crate::options::Profile;
 use crate::util::objmgr::{self, Update};
 use crate::util::{send_if_listening, sleep_until};
 use acting::{Asking, Verb};
+use address::Address;
+use connections::{Ask, Connections};
 use free_space::FreeSpace;
 use row::Row;
-use shares::Login;
+use servers::{Change, RecentServers};
 
 pub(super) struct Drives;
 
 const FAMILY: &str = "drives.list/*";
+const SERVERS: &str = "drives.servers";
+const TIMEOUT: &str = "timeout";
+const FAILED: &str = "failed";
 const MOUNT_TRACKER: &str = "org.gtk.vfs.MountTracker";
 const SHARE_SIGNAL_QUEUE: usize = 16;
 
@@ -37,7 +49,15 @@ impl Module for Drives {
     }
 
     fn topics(&self) -> Vec<(String, Kind)> {
-        vec![(FAMILY.to_string(), Kind::List)]
+        vec![
+            (FAMILY.to_string(), Kind::List),
+            (connections::TOPIC.to_string(), Kind::List),
+            (SERVERS.to_string(), Kind::List),
+        ]
+    }
+
+    fn timeout(&self, verb: &str) -> Option<Duration> {
+        (verb != "drives.connect").then_some(DEFAULT_COMMAND_TIMEOUT)
     }
 
     fn latest_key(&self, _verb: &str, _args: &Value) -> Option<String> {
@@ -50,9 +70,21 @@ impl Module for Drives {
 }
 
 enum Done {
-    Free { path: String, free: Option<u64> },
+    Free {
+        path: String,
+        free: Option<u64>,
+    },
     Shares(Vec<Row>),
     SharesMoved,
+    Asked {
+        id: String,
+        ask: Ask,
+    },
+    Ended {
+        id: String,
+        connected: Option<Address>,
+    },
+    Servers(Vec<String>),
 }
 
 struct Watch {
@@ -120,6 +152,8 @@ struct Serving {
     local: LocalDrives,
     shares: Vec<Row>,
     free: FreeSpace,
+    connections: Connections,
+    servers: RecentServers,
     done: UnboundedSender<Done>,
     finished: UnboundedReceiver<Done>,
 }
@@ -127,6 +161,10 @@ struct Serving {
 impl Serving {
     fn new(ctx: Ctx) -> Serving {
         let (done, finished) = mpsc::unbounded_channel();
+        let servers_followed = ctx
+            .hub
+            .subscribed(SERVERS)
+            .expect("the module declares its topics before it runs");
         Serving {
             ctx,
             topics: BTreeSet::new(),
@@ -134,12 +172,16 @@ impl Serving {
             local: LocalDrives::Waiting,
             shares: Vec::new(),
             free: FreeSpace::default(),
+            connections: Connections::default(),
+            servers: RecentServers::new(servers_followed),
             done,
             finished,
         }
     }
 
     async fn run(mut self) -> anyhow::Result<()> {
+        self.publish_connections();
+        self.servers_followed();
         loop {
             tokio::select! {
                 cmd = self.ctx.cmd() => self.answer(cmd).await,
@@ -148,6 +190,10 @@ impl Serving {
                     Heard::SharesMoved => self.read_shares(),
                 },
                 Some(done) = self.finished.recv() => self.finished(done),
+                changed = self.servers.followed.changed() => {
+                    changed?;
+                    self.servers_followed();
+                }
                 () = sleep_until(self.free.next_stuck(Instant::now())) => self.publish(),
             }
         }
@@ -161,6 +207,9 @@ impl Serving {
             "drives.unmount" => self.act(cmd, Verb::Unmount),
             "drives.eject" => self.act(cmd, Verb::Eject),
             "drives.connect" => self.connect(cmd),
+            "drives.answer" => self.answer_connection(cmd),
+            "drives.cancel" => self.cancel_connection(cmd),
+            "drives.forget_server" => self.forget_server(cmd),
             "drives.disconnect" => self.disconnect(cmd),
             verb => {
                 let refusal = CmdError::unknown(format!("no command {verb}"));
@@ -241,6 +290,21 @@ impl Serving {
                 }
                 return;
             }
+            Done::Asked { id, ask } => {
+                self.connections.asked(&id, ask);
+                return self.publish_connections();
+            }
+            Done::Ended { id, connected } => {
+                self.connections.ended(&id);
+                if let Some(address) = connected {
+                    self.change_servers(Change::Remember(address.as_str().to_string()), None);
+                }
+                return self.publish_connections();
+            }
+            Done::Servers(servers) => {
+                self.servers.learned(servers);
+                return self.publish_servers();
+            }
         }
         self.publish();
     }
@@ -289,19 +353,91 @@ impl Serving {
         });
     }
 
-    fn connect(&self, cmd: Cmd) {
+    fn connect(&mut self, cmd: Cmd) {
         if let Err(refused) = self.ctx.acting() {
             return cmd.reply.err(refused);
         }
-        let login: Login = match serde_json::from_value(cmd.args.clone()) {
-            Ok(login) => login,
-            Err(error) => return cmd.reply.err(CmdError::bad_request(error.to_string())),
+        let Some(typed) = cmd.args["uri"].as_str() else {
+            return cmd
+                .reply
+                .err(CmdError::bad_request("uri: the server's address".into()));
         };
+        let address = match Address::parse(typed) {
+            Ok(address) => address,
+            Err(refused) => return cmd.reply.err(refused),
+        };
+        let window = cmd.args["window"].as_str().map(String::from);
+        let (id, answers) = self.connections.add(&address, window);
+        self.publish_connections();
         let done = self.done.clone();
         self.ctx.spawn(async move {
-            cmd.reply.send(shares::connect(login).await);
+            let connected =
+                connections::connected(id.clone(), address.clone(), done.clone(), answers).await;
+            let ended = Done::Ended {
+                id,
+                connected: connected.is_ok().then_some(address),
+            };
+            send_if_listening(&done, ended);
+            cmd.reply.send(connected.map(|path| json!({"path": path})));
             send_if_listening(&done, Done::SharesMoved);
         });
+    }
+
+    fn answer_connection(&mut self, cmd: Cmd) {
+        let answered = self.connections.answer(&cmd.args);
+        if answered.is_ok() {
+            self.publish_connections();
+        }
+        cmd.reply.send(answered.map(|()| json!({})));
+    }
+
+    fn cancel_connection(&mut self, cmd: Cmd) {
+        cmd.reply
+            .send(self.connections.cancel(&cmd.args).map(|()| json!({})));
+    }
+
+    fn publish_connections(&self) {
+        self.ctx.list(connections::TOPIC, self.connections.rows());
+    }
+
+    fn servers_followed(&mut self) {
+        if *self.servers.followed.borrow_and_update() {
+            self.change_servers(Change::Read, None);
+        } else {
+            self.servers.unfollowed();
+        }
+    }
+
+    fn change_servers(&self, change: Change, reply: Option<Cmd>) {
+        let changing = self.servers.change(change, self.done.clone());
+        self.ctx.spawn(async move {
+            let changed = changing.await;
+            if let Err(error) = &changed {
+                log::warn!("drives: keeping the recent servers: {error}");
+            }
+            if let Some(cmd) = reply {
+                cmd.reply.send(
+                    changed
+                        .map(|()| json!({}))
+                        .map_err(|error| CmdError::new(FAILED, error.to_string())),
+                );
+            }
+        });
+    }
+
+    fn forget_server(&self, cmd: Cmd) {
+        let Some(address) = cmd.args["uri"].as_str().map(String::from) else {
+            return cmd
+                .reply
+                .err(CmdError::bad_request("uri: the server's address".into()));
+        };
+        self.change_servers(Change::Forget(address), Some(cmd));
+    }
+
+    fn publish_servers(&self) {
+        if let Some(rows) = self.servers.rows() {
+            self.ctx.list(SERVERS, rows);
+        }
     }
 
     fn disconnect(&self, cmd: Cmd) {

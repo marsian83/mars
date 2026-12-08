@@ -45,20 +45,37 @@ new follower's first rows are never an empty stand-in; gvfs shares join when `gi
   processes whose cwd or an open fd is under one of the mounts (`/proc`, 200 ms budget;
   `readlink` only, never a stat on the target).
 
-## Network shares: gio in a child
+## Network shares: a helper in a child
 
-`gio mount` runs as a short-lived child (no GIO in core's address space, nothing resident
-after it exits). gvfsd's own D-Bus API (`org.gtk.vfs.*` mount operations) is private and moves
-with gvfs releases; the MountTracker signals used for the list are the one stable part.
+Connecting runs `mars-mount` (src/mars-mount, built by setup.sh into
+`$XDG_DATA_HOME/mars/libexec`) as a short-lived child: no GIO in core's address space, nothing
+resident after it exits. gvfsd's own D-Bus API (`org.gtk.vfs.*` mount operations) is private
+and moves with gvfs releases; the MountTracker signals used for the list are the one stable part.
 
-- Prompts are read from its stdout with `LC_ALL=C` (they're translated otherwise): `User`,
-  `Domain`, `Password`, each ending in `": "` with no newline, `User [default]: ` when gio has a
-  default. Answers go to stdin; secrets never reach argv (`/proc/PID/cmdline` is world-readable)
-  or the log (`cmdlog.rs` redacts `drives.connect` `password`).
-- A prompt with no answer in the command, or the same prompt twice (a wrong password), is
-  `needs_login` with `detail {asks, again}`; the child is killed when the command ends
-  (`kill_on_drop`). An unknown prompt (an sftp host key question) waits until the 20 s limit.
-- The new share's path is the one new name under `$XDG_RUNTIME_DIR/gvfs` after gio exits.
+- Not `gio mount`: it never sets a mount operation's password-save, so gvfs could never keep a
+  password, and gvfs's keyring entries differ per backend (sftp adds `authtype`, dav a realm),
+  so writing them ourselves would be guessing. `mars-mount` passes the choice on and gvfs saves
+  and later looks up the password itself, as for any other GIO app. It also gives the address's
+  local folder (`g_file_get_path`), whether the mount is new or was there already.
+- One line each way, tab-separated fields with `\\`, `\t` and `\n` escaped: it says `password`,
+  `question`, `mounted` or `failed`; core answers `login`, `anonymous`, `choice` or `cancel`.
+  Plain lines, not the JSON of `util/helper.rs`: the helper links GIO alone, and a JSON library
+  in C for six kinds of line would be a second dependency for nothing. The
+  address is its first stdin line, so nothing a user typed lands in `/proc/PID/cmdline`, and a
+  password only ever goes to its stdin (`cmdlog.rs` redacts `drives.answer`).
+- The helper answers asks later, from stdin, so it stops each ask signal's emission:
+  `GMountOperation`'s own handler would otherwise reply "unhandled" from an idle first, and
+  gvfs takes that as the dialog canceled.
+- A question waits in `drives.connecting` until someone answers (the explorer window named in
+  `window` shows the sheet). gvfs blocks the mount on the answer, so the connection has two
+  limits: 2 min for each step gvfs takes, 5 min for a person. A step is that long because gvfs
+  saving a password into a locked login keyring waits on the keyring's unlock prompt (the
+  shell's sheet names gvfsd-sftp) before the mount answers. `drives.connect` gets no reply
+  timer from the mailbox for the same reason: those two limits are its bound.
+- Canceling writes `cancel`: the helper aborts a question that is up and cancels the mount
+  (`GCancellable`), so a slow server doesn't connect after all; core waits 5 s for its last
+  line, then drops it (`kill_on_drop`). Its stdin closing does the same.
+- Recent servers are only what connected, so a typo never lands there.
 - Lists read only the names under the gvfs folder (that folder is gvfsd-fuse's own root and
   answers from memory); nothing inside a share is ever stat'ed. A dead server would hang a
   stat for minutes in uninterruptible sleep. Free space is probed for UDisks mounts only, off

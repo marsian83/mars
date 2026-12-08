@@ -169,6 +169,28 @@ Contract: `core/INTERFACE.md` 3.1q `explorer`; core half: `core/daemon/src/modul
 - A window whose folder is on a drive that leaves `drives.list/all` (or stops being mounted)
   goes Home and its status line starts with "“USB” was disconnected" until the next move.
 
+## Servers
+
+- `ServerConnect` is the window's one sheet for network shares, opened three ways: Ctrl+K and
+  the sidebar's "Connect to Server…" row (always under Network) show the address page
+  (`ServerAddress`, with `drives.servers` as Recent, followed only while that page shows); an
+  address typed in the path field (`files.resolve`'s `address`, through `FileBrowser.connects`)
+  starts the connection at once.
+- One connection per window: the sheet sends `drives.connect` with the window's token and
+  follows `drives.connecting` only while it waits, showing the row whose `window` is its own.
+  The row's `ask` picks the page: `login` (`ServerLogin`: the fields the ask names, a guest
+  check when it takes guests, the Remember choice when gvfs can keep the password),
+  `question`, or the spinner while gvfs works. A rising `failed` shakes the card.
+- A `question` shows gvfs's own choices as its buttons (the first one primary), in place of
+  Cancel. Cancel, Escape and the window closing send `drives.cancel {window}`: by window, not
+  id, so a sheet dismissed before its first row arrived still ends its connection. A press
+  outside dismisses only the address and connecting pages, never one with a password or a
+  question on it.
+- Remember starts on Always (core's own default, for a caller that says nothing, is never).
+- The reply moves the window into the share's folder and closes the sheet, unless the sheet
+  was dismissed meanwhile; a refusal puts the address back in the field with core's message
+  under it; `canceled` says nothing.
+
 ## Drops
 
 - `FileDrops.actionFor` gives `""` when the drop would change nothing (onto itself, a move into
