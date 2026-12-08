@@ -172,6 +172,8 @@ fi
 # ── System half ──
 # root/apply.sh: missing packages.txt packages, root/etc files. Asks for a password only
 # when something is pending: a polkit dialog when run from the keybind, sudo in a terminal.
+# Under mars-update (MARS_PROMPTS_UNSEEN) the terminal can't show a prompt: sudo only while
+# its password is still cached, else the dialog.
 check_errors=$(mktemp)
 pending=$(root/apply.sh check "${aur_built[@]}" 2>"$check_errors")
 system_half=$?
@@ -182,7 +184,7 @@ if [ $system_half = 1 ]; then
   [ -t 0 ] && echo "setup.sh: needs your password for: $(echo "$pending" | paste -sd ' ')"
   sheet pause
   hypr_before=$(pacman -Q hyprland 2>/dev/null)
-  if [ -t 0 ]; then
+  if [ -t 0 ] && { [ -z "${MARS_PROMPTS_UNSEEN:-}" ] || sudo -n true 2>/dev/null; }; then
     sudo root/apply.sh apply "${aur_built[@]}"
     applied=$? root_output="its output is above"
   else

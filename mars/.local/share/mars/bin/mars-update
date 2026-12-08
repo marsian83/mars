@@ -79,14 +79,22 @@ run() {
 [ "$fancy" = 1 ] && printf '\e[?25l'
 printf '%smars-update%s  %s%s%s\n\n' "$b" "$n" "$d" "$HOSTNAME" "$n"
 
-# One password prompt for everything below; kept fresh while it runs, since nothing
-# below can show a prompt (their output is hidden).
-if ! sudo -n true 2>/dev/null; then
+# The password, asked where it can be seen: up front, and again before a step that needs it
+# when it has run out since (a sleep outlasts sudo's cache). Kept fresh meanwhile. The steps'
+# output is hidden, so a prompt there would go unseen: the upgrade runs sudo -n (it fails and
+# is asked for again here), and setup.sh, told so by MARS_PROMPTS_UNSEEN, shows its polkit
+# dialog instead.
+password() {
+  sudo -n true 2>/dev/null && return
   [ "$fancy" = 1 ] && printf '\e[?25h'
-  sudo -v -p "  ${b}Password for %u:${n} " || exit 1
-  [ "$fancy" = 1 ] && printf '\e[?25l\e[1A\e[K'
-fi
-(while sleep 50; do kill -0 $$ 2>/dev/null && sudo -n -v 2>/dev/null || exit; done) &
+  if ! sudo -v -p "  ${b}Password for %u:${n} "; then
+    printf '  %s✗%s %s  %s%s%s\n' "$r" "$n" "Stopped: no password" "$d" "run update again to finish" "$n"
+    exit 1
+  fi
+  [ "$fancy" != 1 ] || printf '\e[?25l\e[1A\e[K'
+}
+password
+(while sleep 50; do kill -0 $$ 2>/dev/null || exit; sudo -n -v 2>/dev/null; done) &
 keepalive=$!
 start=$SECONDS
 
@@ -113,10 +121,12 @@ fi
 t=$SECONDS
 pacman -Q >"$tmp/before"
 if command -v yay >/dev/null; then
-  upgrade=(yay -Syu --noconfirm --answerclean None --answerdiff None --answeredit None --removemake)
+  upgrade=(yay -Syu --noconfirm --answerclean None --answerdiff None --answeredit None --removemake
+    --sudoflags=-n)
 else
-  upgrade=(sudo pacman -Syu --noconfirm)
+  upgrade=(sudo -n pacman -Syu --noconfirm)
 fi
+password
 # pacman's lock left by an update the power or a crash cut off keeps pacman out; mars-undo
 # takes it away unless a process holds it, keeping the cut-off noted for the next boot's check,
 # and puts back into pacman's database what the cut-off update was writing
@@ -132,7 +142,9 @@ if [ -x /usr/lib/mars-undo/mars-undo ] && sudo -n true 2>/dev/null; then
     warn "System" "removed pacman's lock a crash left"
   fi
 fi
-if ! run "Upgrading the system" "${upgrade[@]}"; then
+# a password that ran out partway asks again, and the upgrade picks up where it stopped
+if ! run "Upgrading the system" "${upgrade[@]}" &&
+  { sudo -n true 2>/dev/null || { password; ! run "Upgrading the system" "${upgrade[@]}"; }; }; then
   printf '  %s✗%s %s  %s%s%s\n' "$r" "$n" "System upgrade failed" "$d" "$(took $t)" "$n"
   tail_of_step
   printf '\n  %sUpdate took %s%s  %sfull log: %s%s\n' "$b" "$(took $start)" "$n" "$d" "$log" "$n"
@@ -168,7 +180,8 @@ fi
 
 # 3. setup.sh (its own failures also come as notifications)
 t=$SECONDS
-if run "Running setup.sh" "$repo/setup.sh"; then
+password
+if MARS_PROMPTS_UNSEEN=1 run "Running setup.sh" "$repo/setup.sh"; then
   ok "setup.sh" "$(took $t)"
 else
   warn "setup.sh" "finished with errors · $(took $t)"
