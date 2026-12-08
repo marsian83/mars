@@ -14,8 +14,6 @@ Flow {
     signal listWanted(Item pill, var who)
     signal menuWanted(Item pill, real x, real y)
 
-    readonly property int namesAtMost: 3
-
     readonly property string reactionsKey: JSON.stringify(reactions)
     onReactionsKeyChanged: {
         who = null
@@ -52,16 +50,9 @@ Flow {
         }
     }
 
-    function namesLine(names: var, count: int): string {
-        const shown = names.slice(0, namesAtMost)
-        const others = Math.max(count, names.length) - shown.length
-        if (others > 0)
-            return `${shown.join(", ")} and ${others} ${others === 1 ? "other" : "others"}`
-        return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`
-    }
     function tipOf(pill: var): string {
         const names = (who ?? []).find(([emoji]) => emoji === pill.modelData.emoji)?.[1] ?? []
-        const named = names.length > 0 ? namesLine(names, pill.modelData.count) : ""
+        const named = names.length > 0 ? Format.names(names, pill.modelData.count) : ""
         const act = pill.mine ? "Take yours back" : `React ${pill.modelData.emoji}`
         return named !== "" ? `${named}\n${act}` : act
     }

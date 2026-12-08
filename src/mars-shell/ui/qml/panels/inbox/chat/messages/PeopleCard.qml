@@ -4,13 +4,14 @@ import QtQuick
 Column {
     id: card
 
-    property var reactors: []
+    property var groups: []
     property var yours: []
+    property bool marked: true
     property string showing: ""
-    signal takeBack(string emoji)
+    signal takeBack(string key)
 
-    readonly property var everyone: reactors.flatMap(([emoji, names]) => names.map(name => ({ emoji: emoji, name: name })))
-    readonly property var listed: showing === "" ? everyone : everyone.filter(person => person.emoji === showing)
+    readonly property var everyone: groups.flatMap(([key, people]) => people.map(person => ({ key: key, name: person.name, picture: person.picture })))
+    readonly property var listed: showing === "" ? everyone : everyone.filter(person => person.key === showing)
     readonly property int rowsInView: 6
     readonly property real rowRoom: Tokens.faceS + Tokens.rowPad
 
@@ -20,9 +21,9 @@ Column {
 
     Segmented {
         id: tabs
-        visible: card.reactors.length > 1
+        visible: card.groups.length > 1
         choices: [{ key: "", name: `All ${card.everyone.length}` }]
-            .concat(card.reactors.map(([emoji, names]) => ({ key: emoji, name: `${emoji} ${names.length}` })))
+            .concat(card.groups.map(([key, people]) => ({ key: key, name: `${key} ${people.length}` })))
         chosen: card.showing
         onPicked: key => card.showing = key
     }
@@ -34,19 +35,20 @@ Column {
             delegate: ListRow {
                 id: person
                 required property var modelData
-                readonly property bool mine: modelData.name === "You" && card.yours.includes(modelData.emoji)
+                readonly property bool mine: modelData.name === "You" && card.yours.includes(modelData.key)
                 enabled: mine
                 padX: Tokens.menuPad
-                onClicked: card.takeBack(person.modelData.emoji)
+                onClicked: card.takeBack(person.modelData.key)
                 Avatar {
                     id: face
                     size: Tokens.faceS
                     name: person.modelData.name
+                    picture: person.modelData.picture
                 }
                 Column {
                     anchors.left: face.right
                     anchors.leftMargin: Tokens.pad
-                    anchors.right: emoji.left
+                    anchors.right: mark.left
                     anchors.rightMargin: Tokens.pad
                     anchors.verticalCenter: face.verticalCenter
                     Txt {
@@ -61,10 +63,11 @@ Column {
                     }
                 }
                 Txt {
-                    id: emoji
+                    id: mark
+                    visible: card.marked
                     anchors.right: parent.right
                     anchors.verticalCenter: face.verticalCenter
-                    text: person.modelData.emoji
+                    text: card.marked ? person.modelData.key : ""
                 }
             }
         }

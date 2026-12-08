@@ -15,6 +15,7 @@ QtObject {
     readonly property real hourMs: 3600000
     readonly property real gibibyte: 1073741824
     readonly property int dateFromDays: 7
+    readonly property int namesAtMost: 3
 
     function barClock(minute: real): string {
         return Clock.format(barClockPattern, minute).trim()
@@ -210,6 +211,13 @@ QtObject {
     }
     function count(n: int, one: string, many: string): string {
         return n === 1 ? `1 ${one}` : `${number(n)} ${many}`
+    }
+    function names(people: list<string>, count: int): string {
+        const shown = people.slice(0, namesAtMost)
+        const others = Math.max(count, people.length) - shown.length
+        if (others > 0)
+            return `${shown.join(", ")} and ${others} ${others === 1 ? "other" : "others"}`
+        return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`
     }
     function failure(reply: var): string {
         return reply.msg ?? reply.code ?? ""

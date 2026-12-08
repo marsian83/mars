@@ -97,6 +97,18 @@ fn total(m: &Map<String, Value>) -> String {
     }
 }
 
+fn voter_faces(m: &Map<String, Value>) -> Vec<Value> {
+    m.get("voters")
+        .and_then(Value::as_array)
+        .map(|options| {
+            options
+                .iter()
+                .map(|voters| look::faces(Some(voters)).into())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn scheme_ends(url: &str) -> Option<usize> {
     let colon = url.find(':')?;
     let scheme = &url[..colon];
@@ -472,6 +484,7 @@ fn card_fields(m: &Map<String, Value>, card: Card, tz: &TimeZone, out: &mut Map<
                 asks(int(m.get("selectable")), options).into(),
             );
             out.insert("total".into(), total(m).into());
+            out.insert("voter_faces".into(), voter_faces(m).into());
         }
         Card::Place => place_fields(m, out),
         Card::Contact => {

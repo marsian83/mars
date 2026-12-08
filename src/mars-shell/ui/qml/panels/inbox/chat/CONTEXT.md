@@ -65,7 +65,9 @@ An empty `chatId` shows nothing and follows no topic.
 - `inbox.attend {attended, bottom}` is sent whenever the window's activity or "at the end"
   changes: core marks read and keeps the daemon's Viewing heartbeat from those two inputs.
 - A poll's choice shows at once and is sent; core's next row puts the
-  counts back if it failed.
+  counts back if it failed. Its voters' faces (`voter_faces`) are only for WhatsApp: Telegram
+  tells who voted as a few faces for the whole poll, never per option, so its options show
+  only counts.
 - Drafts live here (`Composer.drafts`) for as long as the view lives.
 - A message's quote (`quoted`) goes to the message it answers when clicked, if the row has its
   `quoted_id`: `seek(quoted_id, 0)`, older pages loaded on the way, the found one flashed.

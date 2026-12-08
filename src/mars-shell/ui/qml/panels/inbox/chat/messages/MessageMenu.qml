@@ -8,7 +8,10 @@ Item {
     property var message: ({})
     property Item anchorRow: null
     property var infoRows: []
-    property var reactors: []
+    property var people: []
+    property var peopleYours: []
+    property bool peopleMarked: true
+    property var peopleTakeBack: () => {}
 
     function prepare(about: var, row: Item): void {
         message = about
@@ -35,13 +38,21 @@ Item {
         menu.overChoices = infoCard
         menu.under(anchorRow ?? chatView, [], "")
     }
-    function showReactors(about: var, pill: Item, list: var): void {
+    function showPeople(about: var, anchor: Item, groups: var, yours: var, marked: bool, takeBack: var): void {
         message = about
         anchorRow = null
         menu.held = null
-        reactors = list
-        menu.overChoices = reactorsCard
-        menu.under(pill, [], "")
+        people = groups
+        peopleYours = yours
+        peopleMarked = marked
+        peopleTakeBack = takeBack
+        menu.overChoices = peopleCard
+        menu.under(anchor, [], "")
+    }
+    function showReactors(about: var, pill: Item, list: var): void {
+        const groups = list.map(([emoji, names]) => [emoji, names.map(name => ({ name: name, picture: "" }))])
+        const yours = (about.reaction_pills ?? []).filter(pill => pill.mine).map(pill => pill.emoji)
+        showPeople(about, pill, groups, yours, true, emoji => chatView.react(about.id, emoji))
     }
     function sendable(about: var): bool {
         const id = about.id ?? ""
@@ -168,12 +179,13 @@ Item {
         MessageInfoCard { rows: messageMenu.infoRows }
     }
     Component {
-        id: reactorsCard
-        ReactorsCard {
-            reactors: messageMenu.reactors
-            yours: (messageMenu.message.reaction_pills ?? []).filter(pill => pill.mine).map(pill => pill.emoji)
-            onTakeBack: emoji => {
-                messageMenu.chatView.react(messageMenu.message.id, emoji)
+        id: peopleCard
+        PeopleCard {
+            groups: messageMenu.people
+            yours: messageMenu.peopleYours
+            marked: messageMenu.peopleMarked
+            onTakeBack: key => {
+                messageMenu.peopleTakeBack(key)
                 menu.leave()
             }
         }

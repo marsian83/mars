@@ -11,9 +11,6 @@ Item {
     property real maxWidth: Infinity
     signal opened()
 
-    readonly property int facesShown: 3
-    readonly property int face: 20
-    readonly property int faceGap: 3
     readonly property int padX: 5
     readonly property int padY: 3
     readonly property int dot: 7
@@ -34,17 +31,8 @@ Item {
         x: strip.padX
         y: strip.padY
         spacing: Tokens.controlGap
-        Row {
-            spacing: strip.faceGap
-            Repeater {
-                model: strip.people.slice(0, strip.facesShown)
-                Avatar {
-                    required property var modelData
-                    size: strip.face
-                    name: modelData.name ?? ""
-                    picture: modelData.picture ?? ""
-                }
-            }
+        FaceRow {
+            people: strip.people
         }
         Txt {
             anchors.verticalCenter: parent.verticalCenter

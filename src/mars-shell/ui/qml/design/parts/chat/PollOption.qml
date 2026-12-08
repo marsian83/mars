@@ -8,9 +8,12 @@ Item {
     property int votes: 0
     property real share: 0
     property bool chosen: false
-    property string voters
+    property var voters: []
     property bool answerable: true
     signal clicked()
+    signal votersWanted()
+
+    readonly property bool named: voters.length > 0
 
     readonly property real padTop: 6
     readonly property real padSide: 8
@@ -48,13 +51,26 @@ Item {
         text: option.name
         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
     }
-    Txt {
+    Row {
         id: tally
-        role: "sub"
-        num: true
         x: option.width - width
         y: label.y + (label.height - height) / 2
-        text: option.votes > 0 ? String(option.votes) : ""
+        spacing: Tokens.controlGap
+        FaceRow {
+            visible: option.named
+            anchors.verticalCenter: parent.verticalCenter
+            people: option.voters
+            TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                onTapped: option.votersWanted()
+            }
+        }
+        Txt {
+            anchors.verticalCenter: parent.verticalCenter
+            role: "sub"
+            num: true
+            text: option.votes > 0 ? String(option.votes) : ""
+        }
     }
     Item {
         x: option.barIndent
@@ -77,12 +93,16 @@ Item {
     TipHover {
         id: hover
         enabled: option.answerable
-        text: option.voters
+        text: option.named ? Format.names(option.voters.map(person => person.name), option.votes) : ""
         cursorShape: Qt.PointingHandCursor
     }
     TapHandler {
         enabled: option.answerable
         gesturePolicy: TapHandler.ReleaseWithinBounds
         onTapped: option.clicked()
+    }
+    SecondaryTap {
+        enabled: option.named
+        onAsked: option.votersWanted()
     }
 }

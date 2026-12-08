@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use regex::Regex;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::mem;
 use std::sync::LazyLock;
 
@@ -154,6 +154,17 @@ pub(super) use crate::util::py::int_of as int;
 
 pub(super) fn text<'a>(m: &'a Map<String, Value>, key: &str) -> &'a str {
     m.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+pub(super) fn faces(people: Option<&Value>) -> Vec<Value> {
+    let face = |pair: &Value| {
+        let field = |i: usize| pair.get(i).and_then(Value::as_str).unwrap_or_default();
+        json!({"name": field(0), "picture": field(1)})
+    };
+    people
+        .and_then(Value::as_array)
+        .map(|people| people.iter().map(face).collect())
+        .unwrap_or_default()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

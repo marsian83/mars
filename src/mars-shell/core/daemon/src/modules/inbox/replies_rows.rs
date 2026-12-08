@@ -16,17 +16,6 @@ pub(super) fn count_line(count: i64) -> String {
     }
 }
 
-fn repliers(m: &Map<String, Value>) -> Vec<Value> {
-    let face = |pair: &Value| {
-        let field = |i: usize| pair.get(i).and_then(Value::as_str).unwrap_or_default();
-        json!({"name": field(0), "picture": field(1)})
-    };
-    m.get("repliers")
-        .and_then(Value::as_array)
-        .map(|people| people.iter().map(face).collect())
-        .unwrap_or_default()
-}
-
 pub(super) fn summary(m: &Map<String, Value>) -> Option<Value> {
     let count = int(Some(m.get("replies")?));
     if count <= 0 {
@@ -34,7 +23,7 @@ pub(super) fn summary(m: &Map<String, Value>) -> Option<Value> {
     }
     Some(json!({
         "count": count,
-        "people": repliers(m),
+        "people": look::faces(m.get("repliers")),
         "last_at": int(m.get("last_reply")) * MILLISECONDS_PER_SECOND,
         "unread": int(m.get("unread_replies")),
         "following": py::truthy_opt(m.get("following")),

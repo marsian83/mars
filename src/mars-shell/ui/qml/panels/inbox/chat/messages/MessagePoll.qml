@@ -11,6 +11,7 @@ Item {
     readonly property int selectable: message.selectable ?? 0
     property var shownVotes: message.votes ?? []
     property var shownChosen: message.chosen ?? []
+    readonly property var faces: message.voter_faces ?? []
     property bool warned: false
     readonly property int most: Math.max(0, ...shownVotes)
 
@@ -62,6 +63,7 @@ Item {
         Repeater {
             model: poll.options
             delegate: PollOption {
+                id: pollOption
                 required property string modelData
                 required property int index
                 width: poll.width
@@ -69,8 +71,10 @@ Item {
                 votes: poll.shownVotes[index] ?? 0
                 share: poll.most > 0 ? (poll.shownVotes[index] ?? 0) / poll.most : 0
                 chosen: !!poll.shownChosen[index]
-                voters: (poll.message.voters ?? [])[index] ?? ""
+                voters: poll.faces[index] ?? []
                 onClicked: poll.choose(index)
+                onVotersWanted: poll.chatView.messageMenu.showPeople(poll.message, pollOption, [[pollOption.modelData, pollOption.voters]],
+                    pollOption.chosen ? [pollOption.modelData] : [], false, () => poll.choose(pollOption.index))
             }
         }
     }
