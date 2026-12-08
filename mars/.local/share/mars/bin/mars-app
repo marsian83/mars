@@ -136,9 +136,15 @@ if [ "$1" = --login ]; then
   shift
 fi
 
+need_terminal() {
+  command -v "$terminal" >/dev/null ||
+    failed "The terminal launcher isn't installed yet. Press Super+Shift+R to finish setting up."
+}
+
 if [ "$1" = -t ]; then
   [ $# -eq 1 ] || usage
-  chosen=$("$terminal" --print-id 2>/dev/null) && [ -n "$chosen" ] || failed "no terminal installed"
+  need_terminal
+  chosen=$("$terminal" --print-id 2>/dev/null) && [ -n "$chosen" ] || failed "No terminal app is installed."
   set -- "$chosen"
 fi
 
@@ -191,5 +197,5 @@ mapfile -d '' launch < <(entry_launch "$source" "$action" "${files[@]}")
 [ ${#launch[@]} -ge 4 ] || failed "$id: no Exec line to start"
 description=${launch[0]} folder=${launch[1]} in_terminal=${launch[2]}
 argv=("${launch[@]:3}")
-[ -n "$in_terminal" ] && argv=("$terminal" -e "${argv[@]}")
+[ -n "$in_terminal" ] && { need_terminal; argv=("$terminal" -e "${argv[@]}"); }
 in_scope "${id%.desktop}" "$description" "$source" "$folder" "${argv[@]}"
