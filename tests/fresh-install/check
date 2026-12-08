@@ -153,9 +153,9 @@ boot() {
   expect "session started at boot (mars-session@$USER)" systemctl is-active "mars-session@$USER.service"
   session_up
   expect "locked at boot" poll 10 is_locked true
-  # a fresh account has no wallpaper picked, and the shell draws none until one is
-  if [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/mars/theme/wallpaper" ]; then expect "wallpaper drawn" poll 5 has_layer mars-wallpaper
-  else note "no wallpaper picked"; fi
+  # a fresh account has no wallpaper picked: the theme's own default is drawn
+  expect "the theme's default wallpaper linked" test -e "${XDG_CONFIG_HOME:-$HOME/.config}/mars/theme/wallpaper"
+  expect "wallpaper drawn" poll 5 has_layer mars-wallpaper
   errors_checked "no errors from Mars"
 
   # what the first run leaves in the home folder

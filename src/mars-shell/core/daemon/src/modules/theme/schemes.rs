@@ -44,7 +44,7 @@ const SYNTAX_ROLES: [&str; 7] = [
     "parameter",
 ];
 pub(super) const ACCENT: &str = "accent";
-const DEFAULT_SCHEME: &str = "nord";
+const DEFAULT_SCHEME: &str = "mars";
 
 #[derive(Debug, Error)]
 pub(in crate::modules) enum SchemeError {

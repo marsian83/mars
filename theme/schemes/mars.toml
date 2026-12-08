@@ -1,6 +1,11 @@
 name = "Mars"
 tags = ["warm", "vivid"]
 wallpapers = ["marsian83/mars-wallpapers"]
+# the picture before one is picked: owner/repo/path in a wallpaper repo, installed with the
+# system from that repo's commit, and refused unless it has that sha256
+default_wallpaper = "marsian83/mars-wallpapers/olympus-mons.jpg"
+default_wallpaper_commit = "c5a329513038d6c2bd958ca0d46b5ae365a6fa60"
+default_wallpaper_sha256 = "a52758dac68c1dd8f59f0ff6469b04688e4cf555a83d6ebc780f11ccd6bd01de"
 
 [colors]
 bg         = "#121212"

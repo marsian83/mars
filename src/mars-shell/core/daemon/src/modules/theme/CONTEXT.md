@@ -37,6 +37,13 @@ deleted shows at once; a file that doesn't parse or lacks a role is skipped and 
 The folder layout (`base.toml`, `schemes/*.toml`) and the two collection lists (base's
 `recolour`, a scheme's `wallpapers`) are read through `mars-wallpaper-collections`
 (`core/collections`), because the thumbnail job on GitHub reads the same files without core.
+A scheme's `default_wallpaper` (`owner/repo/path`) is the picture before one is picked:
+`root/apply.sh` downloads it to `/usr/share/mars/wallpapers/<owner/repo/path>` (an image built
+from the repo carries it, so a new machine needs no network), and mars-theme links it while
+`[wallpaper] file` is empty; a scheme without one keeps the picture shown. The download is
+pinned (`default_wallpaper_commit`, `default_wallpaper_sha256`). Core reads only the
+link: the wallpaper state's `origin` is that path. With no scheme chosen, base's `default` is in
+effect (`mars`).
 
 ## theme.set: instant, then applied once
 

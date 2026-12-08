@@ -20,6 +20,7 @@ use crate::util::xdg;
 
 const FILE_ORIGIN: &str = "file:";
 const WALLPAPER_LINK: &str = "wallpaper";
+const SHIPPED_WALLPAPERS: &str = "/usr/share/mars/wallpapers";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Busy {
@@ -60,6 +61,12 @@ fn linked_wallpaper() -> Option<PathBuf> {
     Some(link.parent()?.join(target))
 }
 
+fn shipped_origin() -> Option<String> {
+    let linked = linked_wallpaper()?;
+    let origin = linked.strip_prefix(SHIPPED_WALLPAPERS).ok()?;
+    origin.to_str().map(str::to_owned)
+}
+
 fn state_of(
     settings: &Settings,
     scheme_collections: &SchemeCollections,
@@ -67,10 +74,11 @@ fn state_of(
     depth: &Value,
 ) -> Value {
     let setting = &settings.wallpaper;
+    let origin = setting.origin.clone().or_else(shipped_origin);
     json!({
         "file": setting.file.clone().or_else(linked_wallpaper),
-        "origin": setting.origin,
-        "name": setting.origin.as_deref().map(name_of),
+        "name": origin.as_deref().map(name_of),
+        "origin": origin,
         "recolour": setting.made_for.is_some(),
         "follow": setting.follow,
         "strength": setting.strength,

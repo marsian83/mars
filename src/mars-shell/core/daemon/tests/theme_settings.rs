@@ -17,7 +17,7 @@ use mars_core_proto::{FromCore, Role};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
-const NORD: &str = r##"name = "Nord"
+const MARS: &str = r##"name = "Mars"
 tags = ["cool"]
 wallpapers = ["linuxdotexe/nordic-wallpapers"]
 
@@ -91,13 +91,13 @@ impl Home {
         )
         .unwrap();
         let schemes = root.join("repo/theme/schemes");
-        fs::write(schemes.join("nord.toml"), NORD).unwrap();
+        fs::write(schemes.join("mars.toml"), MARS).unwrap();
         for (id, name, bg) in [
             ("arctic", "Arctic", "#101820"),
             ("ember", "Ember", "#201010"),
         ] {
-            let scheme = NORD
-                .replace("\"Nord\"", &format!("\"{name}\""))
+            let scheme = MARS
+                .replace("\"Mars\"", &format!("\"{name}\""))
                 .replace("#2E3440", bg);
             fs::write(schemes.join(format!("{id}.toml")), scheme).unwrap();
         }
@@ -183,12 +183,12 @@ fn schemes_follow_their_folder_and_broken_files_are_skipped() {
     let core = home.core("theme");
     let socket = core.socket();
     eventually(SHORT_WAIT, || {
-        scheme_ids(&socket) == ["arctic", "ember", "nord"]
+        scheme_ids(&socket) == ["arctic", "ember", "mars"]
     });
     let theme = snap(&socket, "theme");
     assert_eq!(
         (theme["scheme"].clone(), theme["accent"].clone()),
-        (json!("nord"), json!(""))
+        (json!("mars"), json!(""))
     );
     let listing = snap(&socket, "theme.schemes");
     assert_eq!(listing["recolour"], json!(["dharmx/walls"]));
@@ -207,19 +207,19 @@ fn schemes_follow_their_folder_and_broken_files_are_skipped() {
     fs::write(schemes.join("broken.toml"), "name = \"Broken\n").unwrap();
     fs::write(
         schemes.join("polar.toml"),
-        NORD.replace("\"Nord\"", "\"Polar\""),
+        MARS.replace("\"Mars\"", "\"Polar\""),
     )
     .unwrap();
     eventually(SHORT_WAIT, || {
-        scheme_ids(&socket) == ["arctic", "ember", "nord", "polar"]
+        scheme_ids(&socket) == ["arctic", "ember", "mars", "polar"]
     });
     fs::remove_file(schemes.join("polar.toml")).unwrap();
     eventually(SHORT_WAIT, || {
-        scheme_ids(&socket) == ["arctic", "ember", "nord"]
+        scheme_ids(&socket) == ["arctic", "ember", "mars"]
     });
     fs::write(
         home.path("repo/theme/base.toml"),
-        "default = \"nord\"\nrecolour = []\n",
+        "default = \"mars\"\nrecolour = []\n",
     )
     .unwrap();
     eventually(SHORT_WAIT, || {
@@ -238,11 +238,11 @@ fn choosing_a_scheme_writes_settings_and_runs_mars_theme() {
     let core = home.core("theme");
     let mut client = core.client(Role::Ctl);
     let done = client
-        .call("theme.set", json!({"scheme": "nord", "accent": "green"}))
+        .call("theme.set", json!({"scheme": "mars", "accent": "green"}))
         .unwrap();
     assert_eq!(done.unwrap(), json!({}));
     let settings = home.settings();
-    assert!(settings.contains("scheme = \"nord\""), "{settings}");
+    assert!(settings.contains("scheme = \"mars\""), "{settings}");
     assert!(settings.contains("accent = \"green\""), "{settings}");
     assert!(settings.contains("limit = 1.5"), "{settings}");
     let theme = snap(&core.socket(), "theme");
@@ -267,7 +267,7 @@ fn choosing_a_scheme_writes_settings_and_runs_mars_theme() {
     assert_eq!(theme["colors"]["accent"], "#88C0D0");
     assert_eq!(theme["palette"][8], "#88C0D0");
     let unknown = client
-        .call("theme.set", json!({"scheme": "../nord"}))
+        .call("theme.set", json!({"scheme": "../mars"}))
         .unwrap();
     assert_eq!(unknown.unwrap_err().code, "not_found");
     let role = client
@@ -304,7 +304,7 @@ fn favourites_keep_references_newest_first() {
         client
             .call(
                 "wallpaper.favourite",
-                json!({"scheme": "nord", "url": url, "on": on}),
+                json!({"scheme": "mars", "url": url, "on": on}),
             )
             .unwrap()
             .unwrap();
@@ -312,7 +312,7 @@ fn favourites_keep_references_newest_first() {
     let favourites = snap(&core.socket(), "wallpaper")["favourites"].clone();
     assert_eq!(
         favourites,
-        json!({"nord": [
+        json!({"mars": [
             {
                 "url": PICTURE_URL,
                 "name": "a face in blue",
@@ -332,14 +332,14 @@ fn favourites_keep_references_newest_first() {
     client
         .call(
             "wallpaper.favourite",
-            json!({"scheme": "nord", "url": PICTURE_URL, "on": false}),
+            json!({"scheme": "mars", "url": PICTURE_URL, "on": false}),
         )
         .unwrap()
         .unwrap();
     client
         .call(
             "wallpaper.favourite",
-            json!({"scheme": "nord", "url": second, "on": false}),
+            json!({"scheme": "mars", "url": second, "on": false}),
         )
         .unwrap()
         .unwrap();
@@ -355,7 +355,7 @@ fn an_own_picture_is_never_a_favourite() {
     let own = client
         .call(
             "wallpaper.favourite",
-            json!({"scheme": "nord", "url": "/home/me/Pictures/a.png", "on": true}),
+            json!({"scheme": "mars", "url": "/home/me/Pictures/a.png", "on": true}),
         )
         .unwrap();
     assert_eq!(own.unwrap_err().code, "bad_request");
@@ -383,10 +383,10 @@ fn trying_core(home: &Home, window_seconds: &str) -> Core {
     let core = home.core("theme,wallpaper,settings");
     let mut client = core.client(Role::Ctl);
     client
-        .call("theme.set", json!({"scheme": "nord"}))
+        .call("theme.set", json!({"scheme": "mars"}))
         .unwrap()
         .unwrap();
-    eventually(LONG_WAIT, || applied_schemes(home) == ["nord"]);
+    eventually(LONG_WAIT, || applied_schemes(home) == ["mars"]);
     core
 }
 
@@ -408,7 +408,7 @@ fn closing_the_window_while_trying_puts_the_saved_choice_back() {
         .unwrap();
     assert_eq!(scheme_and_trying(&socket), (json!("arctic"), json!(true)));
     assert!(
-        home.settings().contains("scheme = \"nord\""),
+        home.settings().contains("scheme = \"mars\""),
         "{}",
         home.settings()
     );
@@ -416,10 +416,10 @@ fn closing_the_window_while_trying_puts_the_saved_choice_back() {
         applied_schemes(&home).last().map(String::as_str) == Some("arctic")
     });
     eventually(LONG_WAIT, || {
-        scheme_and_trying(&socket) == (json!("nord"), json!(false))
+        scheme_and_trying(&socket) == (json!("mars"), json!(false))
     });
     eventually(LONG_WAIT, || {
-        applied_schemes(&home).last().map(String::as_str) == Some("nord")
+        applied_schemes(&home).last().map(String::as_str) == Some("mars")
     });
     assert!(!core.dir.join("trial-settings.toml").exists());
 }
@@ -437,7 +437,7 @@ fn saving_a_tried_choice_keeps_it() {
     let saved = snap(&socket, "theme")["saved"].clone();
     assert_eq!(
         (saved["scheme"].clone(), saved["accent"].clone()),
-        (json!("nord"), json!(""))
+        (json!("mars"), json!(""))
     );
     assert!(
         saved["colors"]["bg"].is_string() && saved["palette"].is_array(),
@@ -474,17 +474,17 @@ fn reverting_after_two_tries_lands_on_the_saved_choice() {
             .unwrap();
     }
     client.call("settings.revert", json!({})).unwrap().unwrap();
-    assert_eq!(scheme_and_trying(&socket), (json!("nord"), json!(false)));
+    assert_eq!(scheme_and_trying(&socket), (json!("mars"), json!(false)));
     assert_eq!(bg_of(&socket), "#2E3440");
     eventually(LONG_WAIT, || {
-        applied_schemes(&home).last().map(String::as_str) == Some("nord")
+        applied_schemes(&home).last().map(String::as_str) == Some("mars")
     });
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(
         applied_schemes(&home).last().map(String::as_str),
-        Some("nord")
+        Some("mars")
     );
-    assert!(home.settings().contains("scheme = \"nord\""));
+    assert!(home.settings().contains("scheme = \"mars\""));
 }
 
 #[test]
@@ -569,7 +569,7 @@ fn a_window_from_before_a_core_restart_still_puts_the_trial_back() {
         "the window is still open"
     );
     eventually(LONG_WAIT, || {
-        scheme_and_trying(&socket) == (json!("nord"), json!(false))
+        scheme_and_trying(&socket) == (json!("mars"), json!(false))
     });
 }
 
@@ -605,7 +605,7 @@ fn a_command_that_finds_a_window_from_before_this_core_keeps_its_trial() {
     );
     window.wait().unwrap();
     eventually(LONG_WAIT, || {
-        scheme_and_trying(&socket) == (json!("nord"), json!(false))
+        scheme_and_trying(&socket) == (json!("mars"), json!(false))
     });
     assert_eq!(home.calls_of("mars-ui"), 0);
 }
@@ -623,7 +623,7 @@ fn opening_settings_over_a_left_over_trial_puts_it_back_first() {
     assert_eq!(scheme_and_trying(&socket).1, true);
     client.call("settings.open", json!({})).unwrap().unwrap();
     eventually(SHORT_WAIT, || {
-        scheme_and_trying(&socket) == (json!("nord"), json!(false))
+        scheme_and_trying(&socket) == (json!("mars"), json!(false))
     });
     eventually(SHORT_WAIT, || home.calls_of("mars-ui") == 1);
 }
@@ -639,7 +639,7 @@ fn saved_wallpapers_move_out_of_the_folded_data_folder() {
     fs::write(
         home.path(".config/mars/settings.toml"),
         format!(
-            "[theme]\nscheme = \"nord\"\n\n[wallpaper]\nfile = \"{0}/1.jpg\"\noriginal = \"{0}/1-original.png\"\nfollow = false\n",
+            "[theme]\nscheme = \"mars\"\n\n[wallpaper]\nfile = \"{0}/1.jpg\"\noriginal = \"{0}/1-original.png\"\nfollow = false\n",
             old.display()
         ),
     )
@@ -787,8 +787,8 @@ fn a_picture_made_for_the_scheme_is_recoloured_only_while_it_follows_a_chosen_ac
 }
 
 fn plain_scheme_added(home: &Home) {
-    let plain = NORD
-        .replace("\"Nord\"", "\"Plain\"")
+    let plain = MARS
+        .replace("\"Mars\"", "\"Plain\"")
         .replace("wallpapers = [\"linuxdotexe/nordic-wallpapers\"]\n", "");
     fs::write(home.path("repo/theme/schemes/plain.toml"), plain).unwrap();
 }
@@ -829,7 +829,7 @@ fn a_recoloured_picture_with_no_origin_stays_recoloured() {
     fs::write(
         home.path(".config/mars/settings.toml"),
         format!(
-            "[theme]\nscheme = \"nord\"\n\n[wallpaper]\nfile = \"{0}/1.jpg\"\noriginal = \"{0}/1-original.png\"\nmade_for = \"#000000@0.85\"\n",
+            "[theme]\nscheme = \"mars\"\n\n[wallpaper]\nfile = \"{0}/1.jpg\"\noriginal = \"{0}/1-original.png\"\nmade_for = \"#000000@0.85\"\n",
             old.display()
         ),
     )
@@ -907,7 +907,7 @@ fn an_observing_core_changes_nothing() {
     );
     let mut client = core.client(Role::Ctl);
     for (verb, args) in [
-        ("theme.set", json!({"scheme": "nord"})),
+        ("theme.set", json!({"scheme": "mars"})),
         ("wallpaper.set", json!({"url": PICTURE_URL})),
         ("wallpaper.follow", json!({"on": false})),
     ] {
@@ -1335,7 +1335,7 @@ fn fast_scheme_changes_end_on_the_last_one_asked_for() {
     for (scheme, bg) in [
         ("arctic", "#101820"),
         ("ember", "#201010"),
-        ("nord", "#2E3440"),
+        ("mars", "#2E3440"),
     ] {
         client
             .call("theme.set", json!({"scheme": scheme}))
@@ -1354,7 +1354,7 @@ fn fast_scheme_changes_end_on_the_last_one_asked_for() {
         "one run, then one for the latest"
     );
     assert_eq!(bg_of(&socket), "#2E3440");
-    assert_eq!(snap(&socket, "theme")["scheme"], "nord");
+    assert_eq!(snap(&socket, "theme")["scheme"], "mars");
 }
 
 #[test]
@@ -1417,7 +1417,7 @@ fn nordic_listed(home: &Home, client: &mut Client, sha: &str) {
 
 fn schemes_listed(core: &Core) {
     eventually(LONG_WAIT, || {
-        scheme_ids(&core.socket()).contains(&"nord".to_string())
+        scheme_ids(&core.socket()).contains(&"mars".to_string())
     });
 }
 
@@ -1869,7 +1869,7 @@ fn text_size_is_saved_at_once_and_a_preview_only_changes_what_is_shown() {
     let home = Home::new("text-size");
     fs::write(
         home.path(".config/mars/settings.toml"),
-        "[theme]\nscheme = \"nord\" # mine\n\n[fonts.text]\nid = \"inter\"\nfamily = \"Inter\"\n",
+        "[theme]\nscheme = \"mars\" # mine\n\n[fonts.text]\nid = \"inter\"\nfamily = \"Inter\"\n",
     )
     .unwrap();
     let _hold = held_settings_window(&home);
@@ -1909,7 +1909,7 @@ fn text_size_is_saved_at_once_and_a_preview_only_changes_what_is_shown() {
     assert_eq!(text_size(&socket), (json!(1.3), json!(1.3)));
     let settings = home.settings();
     assert!(settings.contains("size = 1.3"), "{settings}");
-    assert!(settings.contains("scheme = \"nord\" # mine"), "{settings}");
+    assert!(settings.contains("scheme = \"mars\" # mine"), "{settings}");
     assert_eq!(snap(&socket, "fonts")["text"]["family"], "Inter");
     eventually(SHORT_WAIT, || home.calls_of("mars-theme") == 1);
     client

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mars-theme: render the chosen scheme (theme/schemes/*.toml over theme/base.toml) into every
 app's color file. The choice is per machine, in ~/.config/mars/settings.toml ([theme] scheme,
-accent; [wallpaper] file; [fonts] size; [fonts.text] and [fonts.code] id, family; [browser] follow_theme, translucent, sites; [browser.site] <site>;
+accent; [wallpaper] file, else the scheme's default_wallpaper where the system ships it; [fonts] size; [fonts.text] and [fonts.code] id, family; [browser] follow_theme, translucent, sites; [browser.site] <site>;
 [terminal] prompt; [corners] each radius),
 written by the Settings app (or MARS_THEME_SETTINGS, the file of a choice the Settings app is
 trying before it is saved).
@@ -75,6 +75,8 @@ REPO = Path(os.environ.get("MARS_DOTFILES", SCRIPT.parents[5]))
 THEME_SRC = REPO / "theme"
 OUT_DIR = HOME / ".config/mars/theme"
 WALLPAPER_LINK = OUT_DIR / "wallpaper"
+# each scheme's default_wallpaper (owner/repo/path), kept at that path under here by root/apply.sh
+SHIPPED_WALLPAPERS = Path("/usr/share/mars/wallpapers")
 # The saved choice; mars-core points MARS_THEME_SETTINGS at the choice being tried in Settings.
 SETTINGS_FILE = Path(os.environ.get("MARS_THEME_SETTINGS") or HOME / ".config/mars/settings.toml")
 
@@ -239,7 +241,7 @@ def chosen() -> dict:
     browser = settings.get("browser", {})
     follows = browser.get("follow_theme", True)
     return {
-        "scheme": theme.get("scheme", base.get("default", "nord")),
+        "scheme": theme.get("scheme", base.get("default", "mars")),
         "accent": theme.get("accent", ""),
         "wallpaper": settings.get("wallpaper", {}).get("file", ""),
         "browser_follows": follows,
@@ -253,6 +255,15 @@ def chosen() -> dict:
         "corners": corners(settings),
         "base": base,
     }
+
+
+def shipped_default(scheme: dict) -> Path | None:
+    """The scheme's own first wallpaper where the system keeps it, while none is picked."""
+    picture = scheme.get("default_wallpaper", "")
+    shipped = (SHIPPED_WALLPAPERS / picture).resolve()
+    if picture and shipped.is_relative_to(SHIPPED_WALLPAPERS) and shipped.is_file():
+        return shipped
+    return None
 
 
 def load_palette() -> tuple[dict[str, Color], Path | None]:
@@ -292,7 +303,7 @@ def load_palette() -> tuple[dict[str, Color], Path | None]:
     colors = {key: resolve(key) for key in raw}
 
     if not choice["wallpaper"]:
-        return colors, None
+        return colors, shipped_default(scheme)
     wallpaper = Path(os.path.expanduser(choice["wallpaper"])).resolve()
     if not wallpaper.is_file():
         raise ThemeError(f"wallpaper not found: {wallpaper}")

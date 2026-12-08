@@ -1,4 +1,4 @@
-default = "nord"
+default = "mars"
 recolour = ["dharmx/walls"]
 
 [colors]
