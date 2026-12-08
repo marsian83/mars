@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Noting what this change removes, in case it is cut off...
+When = PreTransaction
+Exec = /usr/lib/mars-undo/mars-undo removals -
+NeedsTargets

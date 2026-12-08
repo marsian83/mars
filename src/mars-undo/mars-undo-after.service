@@ -1,0 +1,15 @@
+[Unit]
+Description=Make the restored system the normal one after an undo
+After=local-fs.target
+ConditionPathExists=|/var/lib/mars-boot/undone
+ConditionPathExists=|/var/lib/mars-boot/undo-missing
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/mars-undo/mars-undo after
+# It writes the boot partition, so it stays in the system's own mounts: a private copy would
+# hold the partition mounted through a hibernation, which mars-undo-sleep unmounts for
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

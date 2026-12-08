@@ -1,0 +1,13 @@
+[Unit]
+Description=Undo the last update
+DefaultDependencies=no
+ConditionPathExists=/etc/initrd-release
+Requires=dev-mapper-root.device
+After=dev-mapper-root.device systemd-hibernate-resume.service
+Before=sysroot.mount initrd-root-fs.target
+
+[Service]
+Type=oneshot
+# in the initrd, which has no users and whose mounts are the boot's own
+NoNewPrivileges=yes
+ExecStart=/usr/lib/mars-undo/mars-undo initrd

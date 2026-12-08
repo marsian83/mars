@@ -1,0 +1,17 @@
+[Unit]
+Description=Check that the system stays up after an update
+After=multi-user.target graphical.target
+Before=boot-complete.target
+# only a boot of a counted entry (systemd-bless-boot's generator pulls boot-complete.target in then)
+ConditionPathExists=/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+ExecStart=/usr/lib/mars-undo/mars-undo check
+# It writes the boot partition, so it stays in the system's own mounts: a private copy would
+# hold the partition mounted through a hibernation, which mars-undo-sleep unmounts for
+NoNewPrivileges=yes
+
+[Install]
+RequiredBy=boot-complete.target

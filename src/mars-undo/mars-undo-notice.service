@@ -1,0 +1,10 @@
+[Unit]
+Description=Say what update broke this boot, and offer to undo it
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+ExecStart=/usr/lib/mars-undo/mars-undo notice

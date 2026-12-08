@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Builds a test disk with the installer's layout: GPT, a 2 GiB ESP,
+# LUKS2 over the rest, flat btrfs subvolumes, systemd-boot and a UKI signed with the machine's
+# own sbctl keys, which a one-shot unit enrols on the first boot (the firmware must be in Setup
+# Mode). Run as root on an Arch machine:
+#   make-disk IMAGE AUTHORIZED_KEYS MARS_UNDO_SOURCE
+# The disk passphrase is $PASSPHRASE (default: mars-undo-test); user mars, same password.
+set -euo pipefail
+image=${1:?usage: make-disk IMAGE AUTHORIZED_KEYS MARS_UNDO_SOURCE}
+keys=${2:?usage: make-disk IMAGE AUTHORIZED_KEYS MARS_UNDO_SOURCE}
+undo_source=${3:?usage: make-disk IMAGE AUTHORIZED_KEYS MARS_UNDO_SOURCE}
+passphrase=${PASSPHRASE:-mars-undo-test}
+size=${SIZE:-16G}
+[ "$(id -u)" = 0 ] || { echo "make-disk: run as root" >&2; exit 1; }
+[ ! -e "$image" ] || { echo "make-disk: $image exists" >&2; exit 1; }
+
+pacman -S --needed --noconfirm sbctl >/dev/null
+
+work=$(mktemp -d)
+loop=
+# never removes a folder something is still mounted on: a recursive delete there would empty the
+# new system
+cleanup() {
+  gpgconf --homedir "$work/root/etc/pacman.d/gnupg" --kill all 2>/dev/null || true
+  for _ in 1 2 3 4 5; do
+    umount -R "$work/root" 2>/dev/null || true
+    findmnt -rn -o TARGET | grep "^$work/" >/dev/null || break
+    sleep 1
+  done
+  if findmnt -rn -o TARGET | grep "^$work/" >/dev/null; then
+    echo "make-disk: $work is still mounted: left as it is" >&2
+    return
+  fi
+  cryptsetup close mars-undo-root 2>/dev/null || true
+  [ -z "$loop" ] || losetup -d "$loop" 2>/dev/null || true
+  rmdir "$work/root" "$work/top" "$work" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+truncate -s "$size" "$image"
+loop=$(losetup -fP --show "$image")
+sfdisk -q "$loop" <<EOF
+label: gpt
+size=2GiB, type=uefi, name=esp
+type=linux, name=root
+EOF
+udevadm settle
+esp=${loop}p1
+part=${loop}p2
+
+mkfs.fat -F 32 -n ESP "$esp" >/dev/null
+printf '%s' "$passphrase" | cryptsetup luksFormat --batch-mode --type luks2 \
+  --pbkdf argon2id --iter-time 500 --key-file - "$part"
+printf '%s' "$passphrase" | cryptsetup open --key-file - "$part" mars-undo-root
+luks_uuid=$(cryptsetup luksUUID "$part")
+mkfs.btrfs -q -L mars /dev/mapper/mars-undo-root
+
+mkdir -p "$work/top" "$work/root"
+mount /dev/mapper/mars-undo-root "$work/top"
+for subvolume in @ @home @snapshots @log @cache @swap @boot-state; do
+  btrfs -q subvolume create "$work/top/$subvolume"
+done
+umount "$work/top"
+
+options=noatime,compress=zstd:1
+mount -o "$options,subvol=@" /dev/mapper/mars-undo-root "$work/root"
+declare -A mounts=([@home]=home [@snapshots]=.snapshots [@log]=var/log [@cache]=var/cache
+  [@swap]=swap [@boot-state]=var/lib/mars-boot)
+for subvolume in "${!mounts[@]}"; do
+  mkdir -p "$work/root/${mounts[$subvolume]}"
+  mount -o "$options,subvol=$subvolume" /dev/mapper/mars-undo-root "$work/root/${mounts[$subvolume]}"
+done
+mkdir -p "$work/root/efi"
+mount -o umask=0077 "$esp" "$work/root/efi"
+
+# this machine's package cache, so a rebuild downloads only what changed; the kernel package is
+# copied in, since the undo test reinstalls it
+pacstrap -K -c "$work/root" base linux btrfs-progs cryptsetup sbctl snapper openssh sudo \
+  qemu-guest-agent make >/dev/null
+linux_version=$(pacman --root "$work/root" -Q linux | cut -d' ' -f2)
+cp "/var/cache/pacman/pkg/linux-$linux_version-x86_64.pkg.tar.zst" "$work/root/var/cache/pacman/pkg/"
+
+# snapper's root config, with its snapshots in @snapshots rather than nested in @
+umount "$work/root/.snapshots"
+rmdir "$work/root/.snapshots"
+arch-chroot "$work/root" snapper --no-dbus -c root create-config / >/dev/null
+btrfs -q subvolume delete "$work/root/.snapshots"
+mkdir "$work/root/.snapshots"
+mount -o "$options,subvol=@snapshots" /dev/mapper/mars-undo-root "$work/root/.snapshots"
+chmod 750 "$work/root/.snapshots"
+sed -i -e 's/^TIMELINE_CREATE=.*/TIMELINE_CREATE="no"/' -e 's/^NUMBER_LIMIT=.*/NUMBER_LIMIT="5"/' \
+  -e 's/^NUMBER_LIMIT_IMPORTANT=.*/NUMBER_LIMIT_IMPORTANT="5"/' "$work/root/etc/snapper/configs/root"
+
+make -s -C "$undo_source" install DESTDIR="$work/root"
+
+fs_uuid=$(blkid -s UUID -o value /dev/mapper/mars-undo-root)
+esp_uuid=$(blkid -s UUID -o value "$esp")
+{
+  for subvolume in @ "${!mounts[@]}"; do
+    target=/${mounts[$subvolume]:-}
+    echo "UUID=$fs_uuid $target btrfs $options,subvol=$subvolume 0 0"
+  done
+  echo "UUID=$esp_uuid /efi vfat umask=0077,noauto,x-systemd.automount 0 2"
+} >"$work/root/etc/fstab"
+
+echo "rd.luks.name=$luks_uuid=root root=/dev/mapper/root rootflags=subvol=@ rw console=tty0 console=ttyS0" \
+  >"$work/root/etc/kernel/cmdline"
+sed -i 's/^HOOKS=.*/HOOKS=(base systemd microcode modconf kms keyboard sd-vconsole block sd-encrypt mars-undo filesystems fsck)/' \
+  "$work/root/etc/mkinitcpio.conf"
+touch "$work/root/etc/vconsole.conf"
+cat >"$work/root/etc/mkinitcpio.d/linux.preset" <<'EOF'
+ALL_kver="/boot/vmlinuz-linux"
+PRESETS=('default')
+default_uki="/efi/EFI/mars/mars.efi"
+EOF
+
+cat >"$work/root/etc/systemd/network/20-wired.network" <<'EOF'
+[Match]
+Name=en*
+
+[Network]
+DHCP=yes
+EOF
+echo mars-undo >"$work/root/etc/hostname"
+ln -sf /usr/share/zoneinfo/UTC "$work/root/etc/localtime"
+
+cat >"$work/root/etc/systemd/system/mars-enrol-keys.service" <<'EOF'
+[Unit]
+Description=Enrol this machine's Secure Boot keys (test disk, first boot)
+ConditionPathExists=!/var/lib/mars-boot/keys-enrolled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sbctl enroll-keys --yes-this-might-brick-my-machine
+ExecStart=/usr/bin/touch /var/lib/mars-boot/keys-enrolled
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+arch-chroot "$work/root" bash -euo pipefail <<EOF
+useradd -m -G wheel mars
+printf 'mars:%s\n' '$passphrase' | chpasswd
+echo '%wheel ALL=(ALL:ALL) NOPASSWD: ALL' >/etc/sudoers.d/wheel
+install -d -m 700 -o mars -g mars /home/mars/.ssh
+systemctl enable systemd-networkd systemd-resolved sshd qemu-guest-agent mars-enrol-keys \
+  mars-undo-check mars-undo-after >/dev/null 2>&1
+bootctl install --esp-path=/efi --no-variables >/dev/null
+sbctl create-keys >/dev/null
+sbctl sign -s /efi/EFI/systemd/systemd-bootx64.efi >/dev/null
+sbctl sign -s /efi/EFI/BOOT/BOOTX64.EFI >/dev/null
+mkdir -p /efi/EFI/mars /efi/loader/entries
+mkinitcpio -P >/dev/null
+sbctl sign -s /efi/EFI/mars/mars.efi >/dev/null
+printf 'title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n' >/efi/loader/entries/mars.conf
+EOF
+install -m 600 -o 1000 -g 1000 "$keys" "$work/root/home/mars/.ssh/authorized_keys"
+printf 'timeout 3\nconsole-mode keep\n' >"$work/root/efi/loader/loader.conf"
+echo "make-disk: $image (LUKS $luks_uuid)"

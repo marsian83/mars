@@ -117,18 +117,45 @@ if command -v yay >/dev/null; then
 else
   upgrade=(sudo pacman -Syu --noconfirm)
 fi
+# pacman's lock left by an update the power or a crash cut off keeps pacman out; mars-undo
+# takes it away unless a process holds it, keeping the cut-off noted for the next boot's check,
+# and puts back into pacman's database what the cut-off update was writing
+if [ -x /usr/lib/mars-undo/mars-undo ] && sudo -n true 2>/dev/null; then
+  locked=$([ -e /var/lib/pacman/db.lck ] && echo 1)
+  unlocked=0
+  sudo -n /usr/lib/mars-undo/mars-undo unlock --noconfirm >>"$log" 2>&1 || unlocked=$?
+  if [ "$unlocked" = 3 ]; then
+    warn "System" "another package manager is running"
+  elif [ "$unlocked" != 0 ]; then
+    warn "System" "couldn't make ready the update that was cut off (log: $log)"
+  elif [ -n "$locked" ] && [ ! -e /var/lib/pacman/db.lck ]; then
+    warn "System" "removed pacman's lock a crash left"
+  fi
+fi
 if ! run "Upgrading the system" "${upgrade[@]}"; then
   printf '  %s✗%s %s  %s%s%s\n' "$r" "$n" "System upgrade failed" "$d" "$(took $t)" "$n"
   tail_of_step
   printf '\n  %sUpdate took %s%s  %sfull log: %s%s\n' "$b" "$(took $start)" "$n" "$d" "$log" "$n"
   exit 1
 fi
+# what the cut-off update left unfinished and the upgrade didn't redo: mars-undo reinstalls it,
+# which can take as long as an upgrade
+redone=
+if [ -x /usr/lib/mars-undo/mars-undo ] && sudo -n test -e /var/lib/mars-boot/cut-off 2>/dev/null; then
+  if run "Finishing the update that was cut off" sudo -n /usr/lib/mars-undo/mars-undo redo --noconfirm; then
+    redone=1
+  else
+    warn "System" "the update that was cut off isn't finished (log: $log)"
+  fi
+fi
 pacman -Q >"$tmp/after"
 # name old new ("new" as old for a newly installed package)
 awk 'NR == FNR { old[$1] = $2; next } old[$1] != $2 { print $1, ($1 in old ? old[$1] : "new"), $2 }' \
   "$tmp/before" "$tmp/after" >"$tmp/changed"
 count=$(wc -l <"$tmp/changed")
-if [ "$count" = 0 ]; then
+if [ "$count" = 0 ] && [ -n "$redone" ]; then
+  ok "System" "finished the update that was cut off · $(took $t)"
+elif [ "$count" = 0 ]; then
   ok "System" "already up to date · $(took $t)"
 else
   ok "System" "$count package$([ "$count" = 1 ] || echo s) upgraded · $(took $t)"

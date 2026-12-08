@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Drives a Proxmox VM's serial console (serial0: socket) on the host it runs on:
+     console VMID [--answer PASSPHRASE] [--until TEXT] [--count N] [--timeout SECONDS] [--log FILE]
+Answers each disk passphrase prompt with PASSPHRASE (none: leaves the prompt waiting), and
+stops once TEXT has appeared N times (1) or after the timeout. Exit 0 when it did, 1 otherwise."""
+import argparse
+import atexit
+import os
+import signal
+import socket
+import sys
+import time
+
+parser = argparse.ArgumentParser()
+parser.add_argument("vmid")
+parser.add_argument("--answer")
+parser.add_argument("--until")
+parser.add_argument("--count", type=int, default=1)
+parser.add_argument("--timeout", type=float, default=300)
+parser.add_argument("--log")
+args = parser.parse_args()
+
+PROMPT = b"Please enter passphrase for disk"
+# the socket takes one client: one left by a test that was stopped would keep this one out
+pidfile = f"/run/undo-console-{args.vmid}.pid"
+me = os.path.realpath(sys.argv[0]).encode()
+try:
+    with open(pidfile) as f:
+        old = int(f.read())
+    with open(f"/proc/{old}/cmdline", "rb") as f:
+        argv = f.read().split(b"\0")
+    # only this script, for this VM: the pid may be someone else's by now
+    if any(os.path.realpath(a) == me for a in argv) and args.vmid.encode() in argv:
+        os.kill(old, signal.SIGTERM)
+        time.sleep(0.5)
+except (OSError, ValueError):
+    pass
+with open(pidfile, "w") as f:
+    f.write(str(os.getpid()))
+
+
+def forget():
+    try:
+        with open(pidfile) as f:
+            if f.read() == str(os.getpid()):
+                os.unlink(pidfile)
+    except OSError:
+        pass
+
+
+atexit.register(forget)
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(f"/var/run/qemu-server/{args.vmid}.serial0")
+sock.settimeout(1)
+log = open(args.log, "ab") if args.log else None
+seen = b""
+answered = 0
+found = 0
+deadline = time.monotonic() + args.timeout
+while time.monotonic() < deadline:
+    try:
+        data = sock.recv(4096)
+    except socket.timeout:
+        continue
+    if not data:
+        break
+    if log:
+        log.write(data)
+        log.flush()
+    seen += data
+    if args.answer is not None and seen.count(PROMPT) > answered:
+        answered = seen.count(PROMPT)
+        time.sleep(0.5)
+        sock.sendall(args.answer.encode() + b"\r")
+    while args.until and args.until.encode() in seen:
+        found += 1
+        if found >= args.count:
+            sys.exit(0)
+        seen = seen[seen.index(args.until.encode()) + len(args.until.encode()):]
+    seen = seen[-65536:]
+    answered = min(answered, seen.count(PROMPT))
+sys.exit(1)

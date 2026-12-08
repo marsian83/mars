@@ -1,0 +1,12 @@
+// mars-undo: the user at the seat (the active local session) may start the undo the session's
+// notice offers without a password. mars-undo-now.service takes no input and refuses unless
+// the boot check found this boot broken, on an update still being tried, so it can't take back
+// an update that proved itself. Anyone else gets systemd's admin prompt.
+polkit.addRule(function (action, subject) {
+    if (action.id !== "org.freedesktop.systemd1.manage-units") return polkit.Result.NOT_HANDLED;
+    if (action.lookup("unit") === "mars-undo-now.service" && action.lookup("verb") === "start" &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

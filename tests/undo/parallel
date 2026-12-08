@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# tests/undo/run's sections spread over several VMs, each rolled back to its snapshot "enrolled"
+# and given src/mars-undo from this tree first (run --fresh):
+#   tests/undo/parallel PVE_HOST:VMID... [-- SECTION...]
+# The longest sections go first, each to the VM with the least to do so far. Every VM runs the
+# set-up and the good update itself. A log per VM in $LOGS (a new folder when unset); the exit
+# status is 0 only when every VM passed.
+set -uo pipefail
+here=$(dirname "$(realpath "$0")")
+vms=()
+while [ $# -gt 0 ] && [ "$1" != -- ]; do vms+=("$1"); shift; done
+[ "${1:-}" = -- ] && shift
+[ ${#vms[@]} -gt 0 ] || { echo "usage: parallel PVE_HOST:VMID... [-- SECTION...]" >&2; exit 2; }
+
+# minutes each takes, about
+declare -A minutes=([broken]=25 [mount]=20 [initrd]=20 [slow]=15 [prompts]=10 [system]=10
+  [cutoff]=20 [desktop]=8 [panic]=8 [stopped]=4 [nospace]=3 [during]=6 [picked]=8 [plain]=3)
+sections=("$@")
+[ ${#sections[@]} -gt 0 ] || sections=(stopped nospace during prompts broken desktop panic system cutoff mount initrd slow picked plain)
+for section in "${sections[@]}"; do
+  [ -n "${minutes[$section]:-}" ] || { echo "parallel: no section $section" >&2; exit 2; }
+done
+mapfile -t sections < <(for s in "${sections[@]}"; do echo "${minutes[$s]} $s"; done | sort -rn | cut -d' ' -f2)
+
+declare -a load given
+for i in "${!vms[@]}"; do load[i]=0 given[i]=; done
+for section in "${sections[@]}"; do
+  least=0
+  for i in "${!vms[@]}"; do [ "${load[i]}" -lt "${load[least]}" ] && least=$i; done
+  load[least]=$((load[least] + minutes[$section]))
+  given[least]+=" $section"
+done
+
+LOGS=${LOGS:-$(mktemp -d)}
+mkdir -p "$LOGS"
+declare -a pids
+# each run in its own process group, so Ctrl-C stops its ssh and the PVE side's console with it
+set -m
+trap 'for pid in "${pids[@]}"; do kill -TERM -- "-$pid" 2>/dev/null; done; exit 130' INT TERM
+for i in "${!vms[@]}"; do
+  [ -n "${given[i]}" ] || continue
+  host=${vms[i]%:*} vmid=${vms[i]##*:}
+  echo "$vmid on $host:${given[i]} (about $((load[i] + 8)) min)"
+  # shellcheck disable=SC2086
+  "$here/run" --fresh "$host" "$vmid" ${given[i]} </dev/null >"$LOGS/$host-$vmid.log" 2>&1 &
+  pids[i]=$!
+done
+echo "logs in $LOGS"
+
+failed=0
+for i in "${!pids[@]}"; do
+  log=$LOGS/${vms[i]%:*}-${vms[i]##*:}.log
+  if wait "${pids[i]}"; then
+    echo "PASS  ${vms[i]}: $(grep -c '^PASS' "$log") checks"
+  else
+    failed=1
+    echo "FAIL  ${vms[i]}: $(grep -m1 '^FAIL' "$log" || tail -n 3 "$log")"
+  fi
+done
+exit "$failed"

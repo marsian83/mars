@@ -1,0 +1,1663 @@
+#!/bin/bash
+# Undo the last update: a snapshot of the system before each update, and a way back by itself
+# when the updated system fails to start three times. CONTEXT.md has the whole story.
+#   mars-undo prepare [-]  pacman, before an upgrade: snapshot, keep the running boot image, and
+#                       give the updated system three tries ("-": the transaction's packages on stdin)
+#   mars-undo removals -  pacman, before a transaction that removes packages: notes which
+#   mars-undo mark      early at boot: note an update that was cut off, before anything can take
+#                       pacman's lock away
+#   mars-undo arm [-]   pacman, after it: an unproven system that was updated again gets three
+#                       tries again
+#   mars-undo check     the boot is good once the watched units stayed up (boot-complete.target)
+#   mars-undo give-back in the initrd, before the disk passphrase: the boot try comes back, so a
+#                       prompt left waiting (switched off there) costs the update nothing
+#   mars-undo initrd    in the initrd, once the disk is open: take that try again; and when an
+#                       undo entry was started, put its snapshot back
+#   mars-undo after     the first boot after an undo: the restored system becomes the normal one
+#   mars-undo undo-now  "Undo Update" in the notice: start the undo entry now (mars-undo-now.service)
+#   mars-undo stuck     the emergency shell, on a boot of an update being tried: restart instead
+#   mars-undo notice    as the user, in the session: say what broke this boot and offer the undo
+#   mars-undo unlock    before "Finish Update" upgrades: pacman's lock left by the cut-off
+#                       update goes (the cut-off stays noted), and what it was writing goes back
+#                       into pacman's database; 3 when another package manager holds the lock
+#   mars-undo finish    "Finish Update", in a terminal: unlock, the upgrade, then redo
+#   mars-undo redo      after an upgrade: reinstall what the cut-off update left unfinished
+set -euo pipefail
+# root runs only the system's own programs; the notice runs as the user, in their session
+[ "${1:-}" = notice ] || export PATH=/usr/bin
+
+state=/var/lib/mars-boot
+esp=/efi
+image=$esp/EFI/mars/mars.efi
+watch=/etc/mars-undo/watch
+watch_dirs=(/usr/lib/mars-undo/watch.d /etc/mars-undo/watch.d)
+stay_up=20
+tries=3
+free_prompts=3
+vendor_guid=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+systemd_guid=8cf2644b-4b0b-428f-9387-6d876050dc67
+given_back=/run/mars-undo/given-back
+# the main entry's name when the system went to sleep (a hibernated one keeps /run)
+before_sleep=/run/mars-undo/before-sleep
+prompts_given=loader/mars-undo-prompts
+initrd_esp=/run/mars-undo/esp
+top=/run/mars-undo/top
+trouble=/run/mars-undo/trouble
+finished=$state/finished
+# the identity of pacman's lock when prepare last ran, then the size of pacman's log then (its
+# transaction's lines come after), then the boot it ran in
+started=$state/started
+# the packages of the transaction prepare last saw (its hook's NeedsTargets), in the mark's shape:
+# those it removes (the removals hook's) as -NAME
+targets=$state/targets
+# the removals hook runs before prepare: its list waits here, under the lock's identity, until
+# prepare (after noting the last transaction's cut-off with the last list) takes it
+removals_next=$state/removals.next
+removals_hook=00-mars-undo-note-removals.hook
+prepare_hook=00-mars-undo-prepare.hook
+arm_hook=zzz-mars-undo-arm.hook
+# an update prepare left without an undo point as the system was unproven: arm counts it
+unproven=$state/unproven-update
+# a cut-off update seen at boot, holding its packages still to be redone (NAME, or -NAME for one
+# it was removing): it stays one, whatever becomes of pacman's lock, until finished transactions
+# have covered them all (arm) or the undo puts the snapshot back. Changed under a lock of $state.
+cut_off_mark=$state/cut-off
+# the cut-off update's time, kept from when the mark is made: a later prepare rewrites `started`
+cut_off_when=$state/cut-off.when
+# this boot passed the check: an emergency shell later is someone's own
+good=/run/mars-undo/good
+crashes=3
+grace=30
+# the compositor's unit (see desktop_crashes)
+desktop_unit=wayland-wm@hyprland.desktop.service
+
+say() { echo "mars-undo: $*" >&2; }
+
+# a file on btrfs written whole or not at all
+put() {
+  cat >"$1.new" && sync "$1.new" && mv "$1.new" "$1" && sync "$1" || { rm -f "$1.new"; return 1; }
+}
+
+# The boot partition is vfat: a rename there is not atomic, so every file is written under a new
+# name and flushed, the old one removed, the new one renamed, and the file itself and then the
+# whole partition flushed again. A UKI is never written over in place.
+esp_put() {
+  local root=$1 target=$1/$2
+  cat >"$target.new" || { rm -f "$target.new"; return 1; }
+  [ -s "$target.new" ] || { rm -f "$target.new"; say "not writing an empty $2"; return 1; }
+  sync "$target.new" && sync -f "$root" || { rm -f "$target.new"; return 1; }
+  if [ -e "$target" ]; then rm "$target" && sync -f "$root" || return 1; fi
+  mv "$target.new" "$target" && sync "$target" && sync -f "$root"
+}
+
+esp_remove() {
+  [ -e "$1/$2" ] || return 0
+  rm "$1/$2" && sync -f "$1"
+}
+
+main_entry_text() { printf 'title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n'; }
+
+# only the main entry is ever renamed; one found empty was caught by a power cut and is written
+# again from what it always holds
+esp_rename_entry() {
+  local root=$1 from=$2 to=$3 dir=$1/loader/entries
+  [ -e "$dir/$from" ] || { say "$from is gone"; return 1; }
+  if [ -s "$dir/$from" ]; then
+    mv "$dir/$from" "$dir/$to" && sync "$dir/$to" && sync -f "$root"
+  else
+    say "$from is empty, so damaged: written again as $to"
+    main_entry_text | esp_put "$root" "loader/entries/$to" && rm -f "$dir/$from" && sync -f "$root"
+  fi
+}
+
+# the main entry's file name, with its try counter if it has one
+main_entry() {
+  local found
+  for found in "$1"/loader/entries/mars.conf "$1"/loader/entries/mars+*.conf; do
+    [ -e "$found" ] || continue
+    if [ ! -s "$found" ]; then
+      say "${found##*/} is empty, so damaged: written again"
+      main_entry_text | esp_put "$1" "loader/entries/${found##*/}" || return 1
+    fi
+    echo "${found##*/}"
+    return 0
+  done
+  return 1
+}
+
+# numbers of the undo entries (mars-undo-N.conf) on the partition, in order; with "images", of the
+# undo images (undo-N.efi) too
+undo_numbers() {
+  local file number
+  local -a files=("$1"/loader/entries/mars-undo-*.conf)
+  [ "${2:-}" != images ] || files+=("$1"/EFI/mars/undo-*.efi)
+  for file in "${files[@]}"; do
+    [ -e "$file" ] || continue
+    number=${file##*/*undo-}
+    number=${number%.*}
+    if [[ $number =~ ^[0-9]+$ ]]; then echo "$number"; fi
+  done | sort -un
+}
+
+# the entry goes first, so the menu never lists one whose image is gone
+drop_undo_point() {
+  esp_remove "$1" "loader/entries/mars-undo-$2.conf" && esp_remove "$1" "EFI/mars/undo-$2.efi"
+}
+
+drop_undo_points() {
+  local old
+  for old in $(undo_numbers "$esp" images); do
+    drop_undo_point "$esp" "$old" || say "couldn't drop the undo point $old"
+  done
+}
+
+# once no undo entry is left, the main entry has nothing to fall back to: its counter goes
+reset_main_entry() {
+  local root=$1 entry
+  [ -z "$(undo_numbers "$root")" ] || return 0
+  entry=$(main_entry "$root") || return 0
+  [ "$entry" = mars.conf ] || esp_rename_entry "$root" "$entry" mars.conf
+}
+
+drop_leftovers() {
+  rm -f "$1"/EFI/mars/*.efi.new "$1"/loader/entries/*.conf.new
+}
+
+# a loader variable's text (UTF-16 after 4 bytes of attributes)
+loader_var() {
+  local var=/sys/firmware/efi/efivars/$1-$vendor_guid
+  [ -r "$var" ] || return 1
+  tail -c +5 "$var" | tr -d '\0'
+}
+
+# a default set in the menu or by bootctl starts its entry even out of tries, so nothing falls back
+clear_default_entry() {
+  local current
+  current=$(loader_var LoaderEntryDefault) || return 0
+  if bootctl set-default "" >/dev/null 2>&1; then
+    say "cleared the default boot entry ($current): the first entry must start for an update to fall back"
+  else
+    say "couldn't clear the default boot entry ($current): a failed update won't fall back by itself"
+  fi
+}
+
+# one field of `btrfs subvolume show` ("UUID", "Parent UUID")
+subvolume_field() {
+  local out line
+  out=$(btrfs subvolume show "$1" 2>/dev/null) || return 1
+  while read -r line; do
+    if [[ $line == "$2:"* ]]; then
+      line=${line#*:}
+      echo "${line//[[:space:]]/}"
+      return 0
+    fi
+  done <<<"$out"
+  return 1
+}
+
+# an unsigned little-endian number of BYTES bytes at OFFSET in FILE; nothing past its end
+le_number() { od -An -tu"$3" -j "$2" -N"$3" "$1" 2>/dev/null | tr -d ' \n'; }
+
+# "PE TABLE COUNT" of a PE image: where its PE header and section table start, and how many
+# sections the table holds
+section_table() {
+  local file=$1 pe count optional
+  [ "$(head -c 2 "$file" 2>/dev/null)" = MZ ] || return 1
+  pe=$(le_number "$file" 60 4)
+  [[ $pe =~ ^[0-9]+$ ]] && [ "$(le_number "$file" "$pe" 4)" = 17744 ] || return 1
+  count=$(le_number "$file" $((pe + 6)) 2) optional=$(le_number "$file" $((pe + 20)) 2)
+  [[ $count =~ ^[0-9]+$ && $optional =~ ^[0-9]+$ ]] || return 1
+  echo "$pe $((pe + 24 + optional)) $count"
+}
+
+# a PE image whose every section, and signature, is in the file: not one cut short as it was written
+image_whole() {
+  local file=$1 size pe count table i at raw
+  [ -s "$file" ] || return 1
+  size=$(stat -c %s "$file") || return 1
+  read -r pe table count < <(section_table "$file") || return 1
+  for ((i = 0; i < count; i++)); do
+    raw=$(le_number "$file" $((table + 40 * i + 16)) 4) at=$(le_number "$file" $((table + 40 * i + 20)) 4)
+    [[ $raw =~ ^[0-9]+$ && $at =~ ^[0-9]+$ ]] && [ $((at + raw)) -le "$size" ] || return 1
+  done
+  # PE32+: the certificate table (the signature) is the fifth data directory
+  [ "$(le_number "$file" $((pe + 24)) 2)" = 523 ] || return 0
+  at=$(le_number "$file" $((pe + 24 + 144)) 4) raw=$(le_number "$file" $((pe + 24 + 148)) 4)
+  [[ $at =~ ^[0-9]+$ && $raw =~ ^[0-9]+$ ]] && [ $((at + raw)) -le "$size" ]
+}
+
+# the kernel version a boot image starts: its .uname section, which mkinitcpio always writes
+image_kernel() {
+  local file=$1 pe table count i entry name
+  read -r pe table count < <(section_table "$file") || return 1
+  for ((i = 0; i < count; i++)); do
+    entry=$((table + 40 * i))
+    name=$(dd if="$file" iflag=skip_bytes,count_bytes skip="$entry" count=8 status=none | tr -d '\0') || return 1
+    [ "$name" = .uname ] || continue
+    dd if="$file" iflag=skip_bytes,count_bytes skip="$(le_number "$file" $((entry + 20)) 4)" \
+      count="$(le_number "$file" $((entry + 8)) 4)" status=none | tr -d '\0'
+    return
+  done
+  return 1
+}
+
+# what is wrong with the main boot image, if anything: cut short or gone, or whole but starting a
+# kernel no installed package holds (mkinitcpio stopped before it wrote). Its modules may still
+# be there: kernel-modules-hook copies the running kernel's back after an upgrade, as no
+# package's files
+image_trouble() {
+  local kernel
+  if ! image_whole "$image"; then
+    echo "the boot image $image is missing or cut short"
+  elif kernel=$(image_kernel "$image") && [[ $kernel =~ ^[A-Za-z0-9._+-]+$ ]] &&
+    ! { [ -e "/usr/lib/modules/$kernel/pkgbase" ] && pacman -Qqo "/usr/lib/modules/$kernel/vmlinuz" >/dev/null 2>&1; }; then
+    echo "the boot image $image starts kernel $kernel, which no installed package holds"
+  else
+    return 1
+  fi
+}
+
+# the image kept for an undo must be able to do it
+
+has_undo_unit() {
+  local list
+  list=$(lsinitcpio -l "$1" 2>/dev/null) || { say "can't list the initrd of $1"; return 1; }
+  [[ $list == *initrd.target.wants/mars-undo-initrd.service* ]] && return 0
+  say "the initrd of $1 has no mars-undo-initrd.service (mkinitcpio HOOKS lacks mars-undo)"
+  return 1
+}
+
+prepare() {
+  local from=${1:-}
+  local id
+  id=$(lock_id "$(pacman_lock)")
+  # Bookkeeping that fails (a full disk) never stops the transaction: one that frees space would
+  # be refused too. It is said, and a cut-off of this transaction would go unseen.
+  # the last transaction, stopped partway with its lock taken away, is cut off: noted before its
+  # packages make way for this one's. The mark holds it from then on, so it is finished as a
+  # transaction: this one cut before it notes itself (Ctrl-C at the snapshot) is never read as
+  # that one with this one's packages, which Finish Update would then carry out
+  if interrupted; then
+    if ! mark_cut_off; then
+      say "couldn't note the packages of the update that was cut off"
+    elif ! { date -Iseconds | put "$finished" && sync -f "$state"; }; then
+      say "couldn't mark the cut-off update as noted"
+    fi
+  fi
+  # its packages first, its removals with them: a cut-off never reads another's
+  if ! { mkdir -p "$state" && { [ "$from" != - ] || cat; } | with_removals "$id" | put "$targets" &&
+    rm -f "$removals_next"; }; then
+    say "couldn't note this transaction in $state (is the disk full?): a cut-off of it would go unseen"
+    undo_point || true
+    return 0
+  fi
+  undo_point || true
+  # the removals hook ran (pacman's log says so) and left no list: a cut-off would take what this
+  # transaction removes for what it writes
+  if ! grep -q '^-' "$targets" && removals_hook_ran; then
+    say "couldn't tell what this transaction removes: a cut-off of it would go unseen"
+    return 0
+  fi
+  # Last: this transaction hasn't finished until arm says so. pacman took its lock before this, so
+  # any other lock is a later pacman's; a cut before this line (the snapshot, the boot partition)
+  # changed nothing yet, and the last transaction's `finished` still tells its lock is stale. Its
+  # log lines come after the size noted here: an older one left ending in a start (a cut-off
+  # undone since) is never taken for this one's.
+  if ! { printf '%s\n%s\n%s\n' "$id" "$(stat -c %s -- "$(pacman_log)" 2>/dev/null || echo 0)" \
+    "$(cat /proc/sys/kernel/random/boot_id)" | put "$started" &&
+    rm -f "$finished" && sync -f "$state"; }; then
+    say "couldn't note this transaction in $state (is the disk full?): a cut-off of it would go unseen"
+  fi
+  return 0
+}
+
+# the transaction's packages (on stdin) as the mark holds them: those the removals hook noted, if
+# its list is this transaction's (lock identity ID), as -NAME
+with_removals() {
+  local gone=
+  if [ -n "$1" ] && [ -e "$removals_next" ] && [ "$(head -n 1 -- "$removals_next")" = "$1" ]; then
+    gone=$(tail -n +2 -- "$removals_next") || return 1
+  fi
+  if [ -z "$gone" ]; then
+    cat
+    return
+  fi
+  { grep -vxF -f <(printf '%s\n' "$gone") || true; }
+  printf -- '-%s\n' $gone
+}
+
+# Every step checked by hand: a failure here (a full boot partition) never stops the update, which
+# goes ahead without an undo point, nor the one that would make room.
+undo_point() {
+  local entry number old
+  rm -f "$unproven"
+  drop_leftovers "$esp"
+  entry=$(main_entry "$esp") || { say "no Mars boot entry in $esp/loader/entries: no undo point"; return 0; }
+  if [[ $entry == mars+* ]]; then
+    : >"$unproven" || true
+    say "the running system hasn't proven itself yet: the undo point stays the last good one"
+    return 0
+  fi
+  # not a hook dependency: one missing would stop every transaction, the one bringing it back too
+  if ! command -v snapper >/dev/null; then
+    no_undo_point "snapper isn't installed: no undo point"
+    return 0
+  fi
+  # a snapshot now would hold the cut-off update's half-written packages, and an undo to it
+  # would take the mark away with them still there
+  if [ -e "$cut_off_mark" ]; then
+    no_undo_point "an update was cut off and isn't finished: no undo point for this one"
+    return 0
+  fi
+  if ! undo_layout; then
+    no_undo_point "the disk isn't laid out for an undo (/ on @ of /dev/mapper/root, @snapshots, @boot-state): no undo point"
+    return 0
+  fi
+  if ! has_undo_unit "$image"; then
+    no_undo_point "no undo point for this update"
+    return 0
+  fi
+  # first: a boot partition with room for two images (the main one and one undo image) takes the
+  # new one in the old one's place. A cut before the new one is whole leaves the entry uncounted
+  drop_undo_points
+  if ! number=$(make_undo_point); then
+    no_undo_point "couldn't make an undo point (is the disk or the boot partition full?): this update goes ahead without one"
+    return 0
+  fi
+  # only the current point's image is read again (after an undo, when undo-N.efi is gone)
+  for old in "$state"/images/*.efi; do
+    [ -e "$old" ] && [ "$old" != "$state/images/$number.efi" ] || continue
+    rm -f "$old"
+  done
+  tidy_snapshots "$number"
+  # last: a power cut before it leaves no try counted, so no boot taken for a cut-off update
+  count_tries "$entry" || say "couldn't count the updated system's tries: it won't fall back by itself"
+  say "undo point $number"
+}
+
+# an older undo entry would start by itself if this change leaves no main image
+no_undo_point() {
+  drop_undo_points
+  # their snapshots, and one left half-made, go to snapper's number cleanup with their images:
+  # a boot partition that stays full would otherwise keep one more each update
+  if command -v snapper >/dev/null; then tidy_snapshots ""; fi
+  say "$1"
+}
+
+# the "before update" snapshots but undo point CURRENT go back to snapper's number cleanup, which
+# runs here, and the images and points of those it drops go with them
+tidy_snapshots() {
+  release_unfinished "$1"
+  # snapper's cleanup timer may be off: the old undo points go here, within NUMBER_LIMIT
+  snapper_root cleanup number >/dev/null 2>&1 || say "snapper's number cleanup failed"
+  prune_points || say "couldn't list snapper's snapshots: old undo images kept"
+}
+
+snapper_root() { snapper --no-dbus -c root "$@"; }
+
+# what the initrd's undo takes for granted: the root on @ of /dev/mapper/root, snapper's
+# snapshots in @snapshots and this state in @boot-state, each a subvolume at the top level
+undo_layout() {
+  [ "$(findmnt -no SOURCE / 2>/dev/null)" = "/dev/mapper/root[/@]" ] &&
+    [ "$(findmnt -no SOURCE /.snapshots 2>/dev/null)" = "/dev/mapper/root[/@snapshots]" ] &&
+    [ "$(findmnt -no SOURCE "$state" 2>/dev/null)" = "/dev/mapper/root[/@boot-state]" ]
+}
+
+# the snapshot, its image and its entry; prints its number. One left half-made is the
+# next prepare's to drop (release_unfinished, prune_points, drop_leftovers, undo_numbers).
+make_undo_point() {
+  local number uuid when
+  # no cleanup algorithm: snapper's number cleanup never takes the current undo point
+  number=$(snapper_root create --type single --description "before update" --print-number) &&
+    [[ $number =~ ^[0-9]+$ ]] || return 1
+  uuid=$(subvolume_field "/.snapshots/$number/snapshot" UUID) || return 1
+  when=$(date -Iseconds)
+  mkdir -p "$state/images" "$state/points" &&
+    put "$state/images/$number.efi" <"$image" &&
+    printf '%s\t%s\n' "$uuid" "$when" | put "$state/points/$number" &&
+    record_watching &&
+    esp_put "$esp" "EFI/mars/undo-$number.efi" <"$image" &&
+    printf 'title Undo the update of %s\nsort-key mars-2-undo\nuki /EFI/mars/undo-%s.efi\n' \
+      "$(date -d "$when" '+%-d %B %Y, %H:%M')" "$number" |
+    esp_put "$esp" "loader/entries/mars-undo-$number.conf" || return 1
+  echo "$number"
+}
+
+prune_points() {
+  local kept file number
+  kept=$(snapper_root --csvout --no-headers list --columns number) || return 1
+  kept=" $(tr '\n' ' ' <<<"$kept")"
+  for file in "$state"/images/*.efi "$state"/points/*; do
+    [ -e "$file" ] || continue
+    number=${file##*/}
+    number=${number%.efi}
+    [[ $kept == *" $number "* ]] || rm -f "$file"
+  done
+}
+
+# a main entry still counted starts again from three
+recount() {
+  local entry
+  entry=$(main_entry "$esp") || return 0
+  # blessed while an update ran that took no undo point, the system being unproven at its start
+  [[ $entry == mars+* ]] || [ -e "$unproven" ] || return 0
+  count_tries "$entry"
+}
+
+count_tries() {
+  [ -n "$(undo_numbers "$esp")" ] || return 0
+  clear_default_entry
+  esp_remove "$esp" "$prompts_given" && esp_remove "$esp" "$prompts_given.new"
+  [ "$1" = "mars+$tries.conf" ] || esp_rename_entry "$esp" "$1" "mars+$tries.conf"
+}
+
+# snapshots prepare took but never finished making an undo point of (it failed, or the power
+# went) go back to snapper's number cleanup
+release_unfinished() {
+  local current=$1 number cleanup description
+  while IFS=, read -r number cleanup description; do
+    [[ $number =~ ^[0-9]+$ ]] && [ "$number" != 0 ] && [ "$number" != "$current" ] || continue
+    [ -z "$cleanup" ] && [ "$description" = "before update" ] || continue
+    snapper_root modify --cleanup-algorithm number "$number" >/dev/null 2>&1 || true
+  done < <(snapper_root --csvout --no-headers list --columns number,cleanup,description)
+}
+
+# before prepare, so prepare writes `started` only once its targets hold the removals too
+note_removals() {
+  [ "${1:-}" = - ] || return 0
+  mkdir -p "$state" && { printf '%s\n' "$(lock_id "$(pacman_lock)")"; cat; } | put "$removals_next" &&
+    sync -f "$state" || say "couldn't note what this transaction removes (is the disk full?)"
+  return 0
+}
+
+# prepare counts the tries of a system it took a snapshot of; one it skipped (still counted)
+# starts again from three
+arm() {
+  local covered= cut= problem
+  [ "${1:-}" != - ] || covered=$(cat) || true
+  # pacman's last hook: all that's left is pacman taking its lock away, which may not reach the
+  # disk before a crash that follows soon after
+  # struck first: a cut in between reads as a cut-off, which notes the packages again
+  # (a transaction that only put entries back into the database wrote no files: it strikes nothing)
+  if [ -z "${MARS_UNDO_DBONLY:-}" ]; then
+    strike "$covered" || say "couldn't strike this transaction's packages off the cut-off update's"
+  fi
+  # Ctrl-C stops the hook running then, and pacman goes on with the rest, this one too: a boot
+  # image written in this transaction may be cut short, or gone; stopped before it wrote, the
+  # image left whole starts the kernel the update took away. Every time (vfat's times are 2 s
+  # coarse, so not "written since"): only its headers are read
+  if main_entry "$esp" >/dev/null && problem=$(image_trouble); then
+    say "$problem: this update counts as cut off"
+    cut=1
+    mark_cut_off || say "couldn't note the cut-off update"
+  fi
+  { mkdir -p "$state" && date -Iseconds | put "$finished"; } || say "couldn't mark the transaction finished"
+  recount || say "couldn't count the updated system's tries: it won't fall back by itself"
+  # a cut-off's notice tells from it that the undo goes back past an earlier update too
+  [ -n "$cut" ] || rm -f "$unproven"
+}
+
+# "ACTIVESTATE INVOCATIONID RESTARTS" of a unit in the system, or in the manager of any user
+# logind lists, lingering ones too (the first where it is up, else one where it failed): what
+# counts is that the updated software stays up, not that someone is logged in. A user's
+# manager is asked as that user on its own socket: "--user -M USER@" opens a PAM login session
+# per question, which starts the manager, and its units, of a user who has just logged out.
+status_of() {
+  local scope=$1 unit=$2 uid gid line found=
+  if [ "$scope" = system ]; then
+    unit_status "$unit"
+    return
+  fi
+  while read -r uid gid <&3; do
+    [ -S "/run/user/$uid/systemd/private" ] || continue
+    line=$(unit_status "$unit" setpriv --reuid="$uid" --regid="$gid" --clear-groups \
+      env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user) || continue
+    case ${line%% *} in
+      active | reloading) echo "$line"; return 0 ;;
+      failed) found=$line ;;
+      # another user's unit that is up only now and then shows through one that never was
+      *) if [ -z "$found" ] || [[ $found == inactive* ]]; then found=$line; fi ;;
+    esac
+  done 3< <(each_user)
+  [ -n "$found" ] && echo "$found"
+}
+
+# "UID GID" of every user logind lists, lingering ones too
+each_user() {
+  local uid gid
+  for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{ print $1 }'); do
+    gid=$(getent passwd "$uid" | cut -d: -f4) || continue
+    [ -n "$gid" ] || continue
+    echo "$uid $gid"
+  done
+}
+
+# a unit's state asked with the systemctl command given (plain systemctl when none is)
+unit_status() {
+  local unit=$1 out line active= id= restarts=
+  shift
+  [ "$#" -gt 0 ] || set -- systemctl
+  out=$("$@" show -p ActiveState -p InvocationID -p NRestarts -- "$unit" 2>/dev/null) || return 1
+  while read -r line; do
+    case $line in
+      ActiveState=*) active=${line#*=} ;;
+      InvocationID=*) id=${line#*=} ;;
+      NRestarts=*) restarts=${line#*=} ;;
+    esac
+  done <<<"$out"
+  [[ $restarts =~ ^[0-9]+$ ]] || restarts=0
+  echo "${active:-unknown} ${id:--} $restarts"
+}
+
+# The watch lists in the order they are read: the *.conf of each watch.d in name order, then the
+# admin's list. A file of the same name in a later watch.d masks one in an earlier, as systemd's
+# drop-ins do, so an empty one or a link to /dev/null takes it out.
+watch_files() {
+  local i file later
+  for i in "${!watch_dirs[@]}"; do
+    for file in "${watch_dirs[i]}"/*.conf; do
+      [ -e "$file" ] || [ -L "$file" ] || continue
+      for later in "${watch_dirs[@]:i+1}"; do
+        if [ -e "$later/${file##*/}" ] || [ -L "$later/${file##*/}" ]; then continue 2; fi
+      done
+      echo "$file"
+    done
+  done
+  echo "$watch"
+}
+
+# every "SCOPE UNIT" the watch lists name, once each
+watched() {
+  local file line scope unit rest
+  local -A listed=()
+  while IFS= read -r file; do
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    [ ! "$file" -ef /dev/null ] || continue
+    if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+      say "$file: can't be read"
+      continue
+    fi
+    while IFS= read -r line || [ -n "$line" ]; do
+      line=${line%%#*}
+      line=${line//$'\r'/}
+      read -r scope unit rest <<<"$line" || true
+      [ -n "${scope:-}" ] || continue
+      if [[ $scope != system && $scope != user || -z ${unit:-} || -n ${rest:-} || $unit == -* ]]; then
+        say "$file: ignoring \"$line\" (\"system UNIT\" or \"user UNIT\")"
+        continue
+      fi
+      [ -z "${listed["$scope $unit"]:-}" ] || continue
+      listed["$scope $unit"]=1
+      echo "$scope $unit"
+    done <"$file"
+  done < <(watch_files)
+}
+
+# What an update is judged by: the watched units that were up when it started, written by
+# prepare. A unit that wasn't (one the user turned off, a session of another kind, a shell
+# already broken by something an undo can't put back) can't count against the update.
+record_watching() {
+  local scope unit active
+  watched | while read -r scope unit; do
+    read -r active _ <<<"$(status_of "$scope" "$unit" || true)"
+    case ${active:-} in active | reloading) echo "$scope $unit" ;; esac
+  done | put "$state/watching"
+}
+
+# Waits, however long it takes, until every watched unit that was up before the update has been
+# up for $stay_up seconds in one run (a restart counts again, the compositor's inside its unit too),
+# counted in the waits between looks:
+# time asleep counts for nothing, as no unit ran then. The try is
+# used either way; a boot that never gets there simply isn't blessed. A boot that came up on a
+# cut-off update, or whose watched unit gave up or crashed $crashes times, is never good.
+check() {
+  local line scope unit i id active restarts waiting last= now=0 desktop
+  local -a scopes=() units=() seen=() since=() crashed=()
+  local -A before=()
+  # asked first; a pacman someone started in this boot holds its lock
+  hold_if_cut_off "an update was cut off and isn't finished: this boot isn't good"
+  drop_stale_lock
+  if [ -r "$state/watching" ]; then
+    while read -r line; do before["$line"]=1; done <"$state/watching"
+  fi
+  while read -r scope unit; do
+    if [ -r "$state/watching" ] && [ -z "${before["$scope $unit"]:-}" ]; then
+      say "$unit wasn't up before the update: not waiting for it"
+      continue
+    fi
+    scopes+=("$scope") units+=("$unit") seen+=("") since+=(0) crashed+=("")
+  done < <(watched)
+  [ "${#units[@]}" -gt 0 ] || { good_boot; return 0; }
+  while :; do
+    waiting=
+    for i in "${!units[@]}"; do
+      read -r active id restarts <<<"$(status_of "${scopes[i]}" "${units[i]}" || true)"
+      desktop=
+      if [ "${scopes[i]} ${units[i]}" = "user $desktop_unit" ]; then
+        desktop=$(desktop_crashes)
+        restarts=$((${restarts:-0} + ${desktop%% *}))
+      fi
+      if [ "${active:-}" = failed ]; then
+        broken "${scopes[i]}" "${units[i]}" "gave up"
+      elif [ "${restarts:-0}" -ge "$crashes" ]; then
+        broken "${scopes[i]}" "${units[i]}" "crashed $restarts times"
+      fi
+      case ${active:-} in active | reloading) ;; *) id= ;; esac
+      [ "${id:-}" != - ] || id=
+      if [ -z "$id" ]; then
+        seen[i]=
+        waiting+=" ${units[i]}"
+        continue
+      fi
+      if [ "${seen[i]}" != "$id" ]; then
+        [ -z "${seen[i]}" ] || say "${units[i]} started again: counting from now"
+        seen[i]=$id since[i]=$now
+      elif [ -n "$desktop" ] && [ "$desktop" != "${crashed[i]}" ]; then
+        say "${units[i]} started again: counting from now"
+        since[i]=$now
+      fi
+      [ -z "$desktop" ] || crashed[i]=$desktop
+      [ $((now - since[i])) -ge "$stay_up" ] || waiting+=" ${units[i]}"
+    done
+    if [ -z "$waiting" ]; then
+      say "the watched units stayed up for ${stay_up}s"
+      good_boot
+      return 0
+    fi
+    [ "$waiting" = "$last" ] || say "waiting for$waiting to stay up for ${stay_up}s"
+    last=$waiting
+    # a monotonic sleep: one that spans a suspend lasts 2 s of the system running
+    sleep 2
+    now=$((now + 2))
+  done
+}
+
+# Hyprland that crashed is started again by start-hyprland inside the same unit, which systemd
+# never counts as a restart: mars-hyprland notes each crash in the session's runtime folder (the
+# last 5 minutes of them; the third there starts it in safe mode), read as that user. "MOST NOTES":
+# the most any user has, then every user's notes, which change with each crash however many
+# notes it leaves (a crash drops those older than 5 minutes) and whichever user's it was.
+desktop_crashes() {
+  local uid gid notes count most=0 all=
+  while read -r uid gid <&3; do
+    notes=$(timeout 5 setpriv --reuid="$uid" --regid="$gid" --clear-groups \
+      head -c 4096 -- "/run/user/$uid/mars/desktop-crashes" 2>/dev/null | grep -x '[0-9][0-9]*') ||
+      notes=
+    count=0
+    [ -z "$notes" ] || count=$(wc -l <<<"$notes")
+    [ "$count" -le "$most" ] || most=$count
+    all+="$uid:${notes//$'\n'/,};"
+  done 3< <(each_user)
+  echo "$most $all"
+}
+
+# A boot on a cut-off update is never good: the cut-off's targets join the mark only when it is
+# one now (a mark alone may have been struck since by a finished transaction), and the session
+# is told (MESSAGE in the journal)
+hold_if_cut_off() {
+  local cut=
+  if cut_off; then
+    cut=1
+    mark_cut_off || say "couldn't note the packages of the update that was cut off"
+  fi
+  [ -n "$cut" ] || [ -e "$cut_off_mark" ] || return 0
+  say "$1"
+  note_trouble cut-off system ""
+  exec sleep infinity
+}
+
+# a lock a crash left that cut off no update would keep every pacman out
+drop_stale_lock() {
+  local lock
+  lock=$(pacman_lock)
+  if [ -e "$lock" ] && lock_stale "$lock" && remove_lock "$lock"; then
+    say "removed pacman's lock, left by a crash that cut off no update"
+  fi
+}
+
+wait_for_pacman() {
+  local lock
+  lock=$(pacman_lock)
+  while [ -e "$lock" ] && lock_held "$lock"; do sleep 2; done
+}
+
+# Once its units stayed up: a pacman under way (an update started on this boot, which prepare
+# doesn't count, this system being unproven) is waited for, as its arm counts this entry again.
+# Renamed so, the entry is the update's to try from the next start, and this boot is left
+# unblessed rather than blessing the update untried.
+good_boot() {
+  local name
+  wait_for_pacman
+  # one stopped partway meanwhile (Ctrl-C, a failure) runs no arm: cut off on this boot
+  hold_if_cut_off "an update was cut off on this boot and isn't finished: this boot isn't good"
+  # a try the initrd gave back and couldn't take again; not once an update on this boot (its
+  # prepare wrote `started`) may have counted the entry again: that one stays as arm left it
+  if [ -e "$given_back" ]; then
+    if [ "$(sed -n 3p -- "$started" 2>/dev/null || true)" != "$(cat /proc/sys/kernel/random/boot_id)" ]; then
+      take_back_on "$esp" || say "couldn't take the boot try again"
+    fi
+    rm -f "$given_back"
+  fi
+  name=$(counted_entry) || name=
+  if [ -n "$name" ] && [ ! -e "$esp/loader/entries/$name" ]; then
+    say "an update ran on this boot: it is tried from the next start"
+    exec sleep infinity
+  fi
+  say "this boot is good"
+  mkdir -p "${good%/*}" && : >"$good"
+}
+
+# this boot used the entry's last try: the next start is the undo entry
+last_try() {
+  local name
+  name=$(counted_entry) || return 1
+  # not once an update on this boot counted the entry again
+  [[ $name == mars+0-* ]] && [ -e "$esp/loader/entries/$name" ]
+}
+
+# started from an entry with a try counter
+counted_boot() {
+  local name
+  name=$(counted_entry) || return 1
+  [[ $name == mars+* ]]
+}
+
+# the file name of the entry systemd-boot counts this boot's try on (LoaderBootCountPath)
+counted_entry() {
+  local path
+  path=$(loader_var LoaderBootCountPath) || return 1
+  echo "${path##*\\}"
+}
+
+# "LEFT DONE" of the main entry's file NAME with a try counter (DONE 0 when none is used yet)
+tries_of() {
+  [[ $1 =~ ^mars\+([0-9]+)(-([0-9]+))?\.conf$ ]] || return 1
+  echo "${BASH_REMATCH[1]} ${BASH_REMATCH[3]:-0}"
+}
+
+pacman_lock() { echo "$(pacman_dbpath "")/db.lck"; }
+
+# an update cut off, by its lock or by pacman's log; not one a running pacman (it holds its lock)
+# is in the middle of, whose log also ends in its start
+cut_off() {
+  lock_cut_off || { ! lock_held "$(pacman_lock)" && interrupted; }
+}
+
+# pacman's lock that nobody holds, of a transaction that never reached arm: pacman leaves the lock
+# when it is killed or the power goes
+lock_cut_off() {
+  local lock
+  lock=$(pacman_lock)
+  # asked again after lock_held: a pacman that finished in between took its lock with it
+  [ -e "$lock" ] && ! lock_stale "$lock" && ! lock_held "$lock" && [ -e "$lock" ]
+}
+
+# The cut-off transaction's packages join the mark (a removal as -NAME), kept before pacman's
+# lock can go ("Finish Update"), so an upgrade that then fails before it changes anything leaves
+# the cut-off as it was. Joined, not replaced: Finish Update's own upgrade can be cut off too, and
+# the first update's packages it never got to are still unfinished.
+mark_cut_off() (
+  mkdir -p "$state" && exec 9<"$state" && flock 9 || exit 1
+  marked=$({ grep -hv '^$' -- "$targets" "$cut_off_mark" 2>/dev/null || true; } | sort -u) || exit 1
+  # no packages: nothing to finish, and an empty mark would hold every boot
+  [ -n "$marked" ] || exit 0
+  if [ ! -e "$cut_off_mark" ]; then
+    { when=$(date -Iseconds -r "$started" 2>/dev/null) && printf '%s\n' "$when" | put "$cut_off_when"; } || true
+  fi
+  printf '%s\n' "$marked" | put "$cut_off_mark" && sync -f "$state"
+)
+
+# Off the mark: the cut-off update's packages that a finished transaction (COVERED, its packages)
+# has written or removed since, and those it was removing that are gone. The mark goes with the
+# last. A package it was writing stays, whatever pacman -Q says: libalpm drops the old version's
+# entry before it unpacks the new one into an entry whose desc and file list come last, so a cut
+# there leaves half its files and an entry that knows none of them; only a transaction that
+# installs it whole makes it right.
+strike() (
+  [ -e "$cut_off_mark" ] || exit 0
+  exec 9<"$state" && flock 9 || exit 1
+  [ -e "$cut_off_mark" ] || exit 0
+  installed=$(pacman -Qq) || exit 1
+  left=$(awk 'FNR == 1 { file++ }
+    file == 1 { if ($0 != "") covered[$0] = 1; next }
+    file == 2 { installed[$0] = 1; next }
+    $0 == "" { next }
+    { name = $0; sub(/^-/, "", name) }
+    name in covered { next }
+    /^-/ && !(name in installed) { next }
+    { print }' <(printf '%s\n' "$1") <(printf '%s\n' "$installed") "$cut_off_mark") || exit 1
+  if [ -n "$left" ]; then
+    printf '%s\n' "$left" | put "$cut_off_mark"
+  else
+    unmark
+  fi
+)
+
+# The cut-off is over: its transaction counts as finished first, or pacman's log (still ending in
+# its start) and its lock would tell it again at the next boot.
+unmark() {
+  mkdir -p "$state" && date -Iseconds | put "$finished" && rm -f "$cut_off_mark" "$cut_off_when" && sync -f "$state" || return 1
+  # nor is it news for a session started later in this boot
+  if [ -r "$trouble" ] && [[ $(head -c 8 "$trouble") == "cut-off"* ]]; then rm -f "$trouble"; fi
+}
+
+# early at boot (mars-undo-mark.service), before anything that takes pacman's lock away (a repair,
+# someone's rm) can start: the check sees the mark even once the lock is gone
+mark() {
+  if cut_off; then
+    if mark_cut_off; then say "an update was cut off: noted its packages"; else say "couldn't note the packages of the update that was cut off"; fi
+  fi
+  # the check, which tells the session, runs only on a boot being tried: on any other the
+  # notice offers Finish Update from here, and a lock that cut off nothing goes here
+  # (not on the undo's own boot: after drops the mark there, the update being undone)
+  if ! counted_boot; then
+    if [ -e "$cut_off_mark" ] && [ ! -e "$state/undone" ]; then note_trouble cut-off system "" || say "couldn't note the cut-off for the notice"; fi
+    drop_stale_lock
+  fi
+  return 0
+}
+
+# A transaction pacman stopped partway and took its lock away after: interrupted (Ctrl-C, a closed
+# terminal) or failed while it changed the system. Its PostTransaction hooks, arm among them, never
+# ran. Told by pacman's log: the last transaction started and never completed. One stopped before
+# it started (a hook before it refused) changed nothing. A prepare run by hand notes no packages.
+# pacman's log past its size when prepare last ran (all of it once rotated or cut short)
+log_since_prepare() {
+  local log at
+  log=$(pacman_log)
+  at=$(sed -n 2p -- "$started" 2>/dev/null) || at=0
+  [[ $at =~ ^[0-9]+$ ]] || at=0
+  [ "$(stat -c %s -- "$log" 2>/dev/null || echo 0)" -ge "$at" ] || at=0
+  tail -c +"$((at + 1))" -- "$log" 2>/dev/null || true
+}
+
+# the hook pacman ran just before this prepare, in this pacman command, was the removals hook.
+# Only that one: a pacman stopped in its PreTransaction hooks (Ctrl-C at the snapshot) logs no
+# transaction line, so its hooks' lines come after the last one too
+removals_hook_ran() {
+  local found
+  found=$({ log_since_prepare | tac || true; } |
+    awk -v prepare="running '$prepare_hook'..." -v removals="running '$removals_hook'..." '
+      /\[ALPM\] transaction (started|completed|interrupted|failed)$/ || /\[PACMAN\] Running / { exit }
+      index($0, prepare) { if (seen) exit; seen = 1; next }
+      seen && /\[ALPM\] running '\''.*'\''\.\.\.$/ { if (index($0, removals)) print "yes"; exit }')
+  [ "$found" = yes ]
+}
+
+# a transaction logged since prepare that never reached arm: stopped partway, or killed in its
+# hooks after "completed" (the mkinitcpio it never ran is run again by finishing it). One
+# completed whose arm ran is finished, though arm couldn't write so (a full disk)
+interrupted() {
+  [ ! -e "$finished" ] && [ -s "$targets" ] || return 1
+  { log_since_prepare | tac || true; } | awk -v arm="running '$arm_hook'..." '
+    index($0, arm) { armed = 1; next }
+    /\[ALPM\] transaction (started|completed|interrupted|failed)$/ {
+      found = 1; cut = !(armed && /completed$/); exit
+    }
+    END { exit !(found && cut) }'
+}
+
+# A lock that cut off no update: its transaction reached arm (its removal never reached the disk,
+# a crash seconds later), or it isn't the one the last prepare saw (a later pacman, cut off before
+# it changed anything: a refresh, a download, one that only takes the lock). Told by the file, not
+# its time: the clock may step between a lock and its prepare.
+# A prepare that saw no lock (run by hand, or pacman given another --dbpath) leaves no telling:
+# such a lock counts as the update's.
+lock_stale() {
+  local seen
+  [ ! -e "$finished" ] || return 0
+  # a transaction with no packages noted (a prepare run by hand) has nothing to finish
+  [ -s "$targets" ] || return 0
+  seen=$(head -n 1 -- "$started" 2>/dev/null) || seen=
+  [ -n "$seen" ] && [ "$(lock_id "$1")" != "$seen" ]
+}
+lock_id() { stat -c '%i %W' -- "$1" 2>/dev/null || true; }
+pacman_log() { pacman-conf LogFile 2>/dev/null || echo /var/log/pacman.log; }
+
+# The lock, unless a process holds it. Asked twice around the look: a pacman that ends between
+# closing its lock and unlinking it, followed at once by another, leaves a new lock in its place.
+remove_lock() {
+  local id
+  id=$(lock_id "$1")
+  ! lock_held "$1" && [ -n "$id" ] && [ "$(lock_id "$1")" = "$id" ] && rm -f -- "$1"
+}
+
+# A process has the lock open: libalpm keeps it open for as long as it holds it, whatever the
+# program; one that only reads the database, or uses another, doesn't.
+# Compared as the kernel shows it: the real path, its glob characters escaped for -lname.
+lock_held() {
+  local path
+  path=$(realpath -m -- "$1" | sed 's/[][*?\\]/\\&/g')
+  [ -n "$(find /proc/[0-9]*/fd -maxdepth 1 -lname "$path" -print -quit 2>/dev/null)" ]
+}
+
+# What broke this boot, for the session's notice and for undo-now: KIND (cut-off, failed),
+# the undo point, when its update was, the unit's SCOPE (system, user) and the unit.
+note_trouble() {
+  local kind=$1 scope=$2 unit=$3 number uuid when= since=
+  # only a boot being tried can be undone
+  if counted_boot; then number=$(undo_numbers "$esp" | tail -n 1); else number=; fi
+  if [ -n "$number" ] && [ -r "$state/points/$number" ]; then read -r uuid when <"$state/points/$number" || true; fi
+  # a cut-off is the last transaction's, which may have taken no undo point (one on a system
+  # still being tried): its own time, when prepare noted it. The undo then goes back to before
+  # the point's own update too (SINCE)
+  if [ "$kind" = cut-off ]; then
+    since=$when when=
+    if [ -s "$cut_off_when" ]; then
+      when=$(head -n 1 -- "$cut_off_when") || when=
+    elif [ -e "$started" ]; then
+      when=$(date -Iseconds -r "$started" 2>/dev/null) || when=
+    fi
+    # an earlier update's point: the cut-off one took none, on a system still being tried
+    [ -n "$number" ] && [ -e "$unproven" ] || since=
+  fi
+  mkdir -p "${trouble%/*}"
+  # readable by the session's notice from the moment it is there
+  printf '%s\t%s\t%s\t%s\t%s%s\n' "$kind" "${number:--}" "${when:--}" "$scope" "${unit:--}" "${since:+$'\t'$since}" |
+    { umask 022 && put "$trouble"; }
+}
+
+# A watched system unit leaves the session able to show the notice. A user unit is the session
+# itself, which then can't: the machine restarts to its next try (or the undo) after a warning
+# on whatever screen is still drawn.
+broken() {
+  local scope=$1 unit=$2 how=$3 when=-
+  say "$unit $how: this boot isn't good"
+  note_trouble failed "$scope" "$unit"
+  if [ "$scope" = user ]; then
+    read -r _ _ when _ <"$trouble" || true
+    if last_try; then
+      warn_sessions "Mars isn't starting properly since $(update_of "$when"). Restarting in $grace seconds to undo the update."
+    else
+      warn_sessions "Mars isn't starting properly since $(update_of "$when"). Restarting in $grace seconds to try again; if it keeps failing, the update is undone by itself."
+    fi
+    sleep "$grace"
+    # not in the middle of an update someone started from a console to mend it
+    wait_for_pacman
+    say "restarting: the session can't show what broke"
+    systemctl --no-block --check-inhibitors=no reboot
+  fi
+  exec sleep infinity
+}
+
+# "the update of 1 December", or "the last update" when its time isn't known ("-": no undo point)
+update_of() {
+  local day
+  if [ "$1" != - ] && day=$(date -d "$1" '+%-d %B' 2>/dev/null); then echo "the update of $day"; else echo "the last update"; fi
+}
+
+# on each user's Hyprland and on the consoles
+warn_sessions() {
+  local text=$1 uid gid
+  wall "$text" 2>/dev/null || true
+  while read -r uid gid <&3; do
+    [ -d "/run/user/$uid/hypr" ] || continue
+    timeout 5 setpriv --reuid="$uid" --regid="$gid" --clear-groups \
+      env XDG_RUNTIME_DIR="/run/user/$uid" hyprctl -i 0 notify 0 $((grace * 1000)) 0 "$text" \
+      >/dev/null 2>&1 || true
+  done 3< <(each_user)
+}
+
+# "Undo Update": the undo entry starts once, now. Only for a boot the check found broken, of an
+# update still being tried, so it can't take back an update that proved itself. Not for a user
+# unit: the user's own programs can make one fail, so that alone mustn't roll back an update
+# without an admin (the session can't show the notice then anyway; the restarts still undo it).
+undo_now() {
+  local number scope
+  [ -r "$trouble" ] || { say "nothing broke this boot: not undoing"; return 1; }
+  counted_boot || { say "this boot isn't of an update being tried: not undoing"; return 1; }
+  read -r _ number _ scope _ <"$trouble" || true
+  [ "$scope" = system ] || { say "a user unit broke this boot: undoing it takes an admin"; return 1; }
+  if ! [[ ${number:-} =~ ^[0-9]+$ ]] || [ ! -e "$esp/loader/entries/mars-undo-$number.conf" ]; then
+    say "there's no undo entry to start"
+    return 1
+  fi
+  bootctl set-oneshot "mars-undo-$number.conf" || return 1
+  say "starting mars-undo-$number.conf"
+  systemctl --no-block --check-inhibitors=no reboot
+}
+
+# A boot of an update being tried that ends at the emergency shell (in the initrd or after)
+# restarts instead, which uses its try: a one-off costs a restart, three in a row the undo.
+# Not once the check passed (the loader's variable still names the counted entry then).
+# --force: emergency.service is started irreversibly, so a reboot job conflicting with it would be
+# refused; this one skips the job queue.
+stuck() {
+  local name
+  name=$(counted_entry) || return 0
+  tries_of "$name" >/dev/null || return 0
+  # not systemd-bless-boot.service's state: isolating emergency.target stops it
+  [ ! -e "$good" ] || return 0
+  say "the boot of an update being tried stopped at the emergency shell: restarting"
+  systemctl --force reboot
+}
+
+# Before "Finish Update" upgrades (mars-update, or finish where there's none), as root: pacman's
+# lock goes unless a process holds it, a cut-off it shows kept first
+unlock() {
+  local lock cut=
+  lock=$(pacman_lock)
+  # by its lock or, stopped partway and its lock gone, by pacman's log
+  if lock_cut_off; then cut=1; fi
+  if [ -n "$cut" ] || { ! lock_held "$lock" && interrupted; }; then
+    mark_cut_off || return 1
+  fi
+  if [ -e "$lock" ]; then
+    if remove_lock "$lock"; then
+      say "removed pacman's lock, left by $([ -n "$cut" ] && echo "an update that was cut off" || echo "a crash that cut off no update")"
+    elif [ -e "$lock" ]; then
+      say "pacman's lock is held: another package manager is running"
+      return 3
+    fi
+  fi
+  mend "$@"
+}
+
+# A package the cut caught while its files were being written has an entry with no desc (libalpm
+# drops the old entry, unpacks, and writes the new one's desc and file list last): its files are
+# no package's, so any install would refuse them as another's. That entry goes, and the package
+# goes back into the database alone (--dbonly) from a repository, so the upgrade and redo write
+# its files as its own. It stays on the mark.
+mend() (
+  [ -e "$cut_off_mark" ] || exit 0
+  dbpath=$(pacman_dbpath "")
+  offered=$(pacman "$@" -Slq 2>/dev/null) || offered=
+  lost=() files=()
+  # set aside, out of local/ (pacman reads nothing else there), until what takes its place is in
+  aside=$dbpath/mars-undo-torn
+  mkdir -p -- "$aside" || exit 1
+  # back in local/: those a mend cut off left aside, and these if this one fails (offline, a
+  # conflict); never over an entry the package has there now
+  has_entry() {
+    local dir base
+    for dir in "$dbpath/local/$1"-*; do
+      base=${dir##*/}
+      [ -d "$dir" ] && [ "${base%-*-*}" = "$1" ] && return 0
+    done
+    return 1
+  }
+  restore_aside() {
+    local kept base
+    for kept in "$aside"/*; do
+      [ -e "$kept" ] || continue
+      base=${kept##*/}
+      if has_entry "${base%-*-*}"; then rm -rf -- "$kept"; else mv -T -- "$kept" "$dbpath/local/$base"; fi
+    done
+  }
+  restore_aside || exit 1
+  # never failing itself: under set -e that would be the subshell's status, a success's too
+  trap 'restore_aside || true; rmdir -- "$aside" 2>/dev/null || true' EXIT
+  while IFS= read -r name; do
+    [[ -n $name && $name != -* ]] || continue
+    # pacman -Q still lists such an entry (its name and version are its folder's): the folder
+    # tells it, not the list. It goes only once something can take its place: else its version
+    # (the folder's name alone holds it) and its claim on its files would go with it.
+    for dir in "$dbpath/local/$name"-*; do
+      base=${dir##*/}
+      [ -d "$dir" ] && [ "${base%-*-*}" = "$name" ] && [ ! -e "$dir/desc" ] || continue
+      if grep -qxF -- "$name" <<<"$offered"; then
+        mv -T -- "$dir" "$aside/$base" || exit 1
+        lost+=("$name")
+      elif file=$(cached "$name" "${base#"$name"-}" "$@"); then
+        mv -T -- "$dir" "$aside/$base" || exit 1
+        files+=("$file")
+      else
+        say "$name's entry in pacman's database was cut short, and no repository or cache has it: left as it is"
+      fi
+    done
+  done <"$cut_off_mark"
+  [ "${#lost[@]}" -gt 0 ] || [ "${#files[@]}" -gt 0 ] || exit 0
+  echo "Putting back into pacman's database what the cut-off update was writing: ${lost[*]} ${files[*]##*/}"
+  # -dd: only these, never a dependency the repository's version brought along, which would be
+  # in the database with none of its files and on no mark; redo's -S pulls those in whole
+  if [ "${#lost[@]}" -gt 0 ]; then
+    MARS_UNDO_DBONLY=1 pacman "$@" -S --dbonly -dd --noconfirm -- "${lost[@]}" || exit 1
+  fi
+  if [ "${#files[@]}" -gt 0 ]; then
+    MARS_UNDO_DBONLY=1 pacman "$@" -U --dbonly -dd --noconfirm -- "${files[@]}" || exit 1
+  fi
+  rm -rf -- "$aside"
+)
+
+# "Finish Update", as root in a terminal: unlock, the upgrade, then redo. PACMAN_OPTION... go to
+# every pacman.
+finish() {
+  unlock "$@" || return 1
+  pacman "$@" -Syu || return 1
+  redo "$@" || return 1
+  if [[ $(main_entry "$esp" 2>/dev/null) == mars+* ]]; then
+    echo "The update is finished. It counts once the computer has restarted and started properly."
+  else
+    echo "The update is finished."
+  fi
+}
+
+# After an upgrade: the cut-off update's packages that no finished transaction has covered since
+# are written again (all of them when every package had reached pacman's database before the cut,
+# and only its hooks were left, so the upgrade had nothing to do), so their files and hooks are
+# whole, and those it was removing still installed are removed. One still installed goes back at
+# its version: from a repository that offers it, else pacman's cache. One whose entry the cut
+# took (it was being written) comes from a repository at whatever version it offers. One with
+# neither (a package built here, from the AUR) is named and stays on the mark.
+redo() {
+  local line name version file
+  local -a again=() files=() drop=() missing=()
+  local -A offered=() have=()
+  # what it was removing that is gone comes off first; with nothing else on the mark no transaction
+  # runs, so no arm: the tries the cut-off boots used are counted again here
+  [ -e "$cut_off_mark" ] || return 0
+  strike "" || return 1
+  [ -e "$cut_off_mark" ] || { recount; return 0; }
+  while read -r _ name version _; do
+    [ -n "${offered[$name]+set}" ] || offered[$name]=$version
+  done < <(pacman "$@" -Sl)
+  while read -r name version; do have[$name]=$version; done < <(pacman "$@" -Q)
+  while IFS= read -r line; do
+    name=${line#-}
+    if [ -z "$name" ]; then
+      continue
+    elif [ "$line" != "$name" ]; then
+      drop+=("$name")
+    elif [ -z "${have[$name]+set}" ]; then
+      if [ -n "${offered[$name]+set}" ]; then again+=("$name"); else missing+=("$name"); fi
+    elif [ "${offered[$name]:-}" = "${have[$name]}" ]; then
+      again+=("$name")
+    elif file=$(cached "$name" "${have[$name]}" "$@"); then
+      files+=("$file")
+    else
+      missing+=("$name")
+    fi
+  done <"$cut_off_mark"
+  if [ "${#again[@]}" -gt 0 ] || [ "${#files[@]}" -gt 0 ]; then
+    echo "Reinstalling what the cut-off update left unfinished: ${again[*]} ${files[*]##*/}"
+  fi
+  # a package being removed may be one these replace: the conflict's question answered yes
+  # (--ask 4, ALPM_QUESTION_CONFLICT_PKG) removes it in the same transaction
+  local -a ask=()
+  [ "${#drop[@]}" -eq 0 ] || ask=(--ask 4)
+  if [ "${#again[@]}" -gt 0 ]; then pacman "$@" "${ask[@]}" -S -- "${again[@]}" || return 1; fi
+  if [ "${#files[@]}" -gt 0 ]; then pacman "$@" "${ask[@]}" -U -- "${files[@]}" || return 1; fi
+  [ "${#drop[@]}" -eq 0 ] || mapfile -t drop < <(pacman "$@" -Qq -- "${drop[@]}" 2>/dev/null || true)
+  if [ "${#drop[@]}" -gt 0 ]; then
+    echo "Removing what the cut-off update was removing: ${drop[*]}"
+    pacman "$@" -R -- "${drop[@]}" || return 1
+  fi
+  [ -e "$cut_off_mark" ] || return 0
+  # named only if still on the mark: a reinstall may have brought one in as a dependency
+  local -a left=()
+  local problem
+  for name in "${missing[@]}"; do
+    if grep -qxF -- "$name" "$cut_off_mark"; then left+=("$name"); fi
+  done
+  if [ "${#left[@]}" -gt 0 ]; then
+    say "not in a repository or pacman's cache at the version installed, so not finished: ${left[*]} - reinstall them from where they came from (yay -S for an AUR package)$(counted_boot && [ -n "$(undo_numbers "$esp")" ] && echo ", or undo the update")"
+  elif problem=$(image_trouble); then
+    # all reinstalled, the mark back all the same: arm found the boot image as bad as before
+    say "reinstalled, but $problem (is the boot partition full?), so not finished$(counted_boot && [ -n "$(undo_numbers "$esp")" ] && echo ": undo the update, or free room and finish it again")"
+  else
+    say "reinstalled, but couldn't take them off the note of the cut-off update (is the disk full?): finish it again"
+  fi
+  return 1
+}
+
+# NAME-VERSION's package in pacman's cache, for PACMAN_OPTION... (its --config, --cachedir)
+cached() {
+  local name=$1 version=$2 dir file rest
+  local -a config=() dirs=()
+  shift 2
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --config) config=(--config "${2:-}"); shift ;;
+      --config=*) config=(--config "${1#*=}") ;;
+      --cachedir) dirs+=("${2:-}"); shift ;;
+      --cachedir=*) dirs+=("${1#*=}") ;;
+    esac
+    [ "$#" -eq 0 ] || shift
+  done
+  [ "${#dirs[@]}" -gt 0 ] || mapfile -t dirs < <(pacman-conf "${config[@]}" CacheDir 2>/dev/null)
+  for dir in "${dirs[@]}"; do
+    for file in "${dir%/}/$name-$version"-*.pkg.tar*; do
+      # NAME-VERSION-ARCH.pkg.tar[.EXT] only: not a download cut short (.part), a signature, or
+      # another package whose name goes on past this one's version
+      rest=${file#"${dir%/}/$name-$version"-}
+      [[ -f $file && $rest =~ ^[^-/]+\.pkg\.tar(\.[a-z0-9]+)?$ ]] || continue
+      echo "$file"
+      return 0
+    done
+  done
+  return 1
+}
+
+# As the user, in the session: the notice, once a notification server is up to show it.
+notice() {
+  local kind number when scope unit since update title body picked tries description
+  local -a actions
+  IFS=$'\t' read -r kind number when scope unit since <"$trouble" || return 0
+  # a user unit is this session; undo-now refuses it
+  [ "$scope" = system ] || return 0
+  update=$(update_of "$when")
+  # with no undo entry (the update took no undo point) there is nothing to undo to
+  case $kind in
+    cut-off)
+      title="The last update didn't finish"
+      if [ "$number" = - ]; then
+        body="Your computer stopped during $update. Finish it now."
+        actions=(-A finish="Finish Update")
+      elif [ -n "${since:-}" ] && [ "$(update_of "$since")" != "$update" ]; then
+        # it started while an earlier update was still being tried: the undo takes back both
+        body="Your computer stopped during $update. Undo goes back to before $(update_of "$since"), or finish it now."
+        actions=(-A undo="Undo Update" -A finish="Finish Update")
+      else
+        body="Your computer stopped during $update. Undo it to go back to how things were, or finish it now."
+        actions=(-A undo="Undo Update" -A finish="Finish Update")
+      fi ;;
+    failed)
+      description=$(systemctl show -P Description -- "$unit" 2>/dev/null) || description=
+      title="Something broke in the last update"
+      if [ "$number" = - ]; then
+        body="${description:-$unit} keeps failing since $update."
+        actions=()
+      else
+        body="${description:-$unit} keeps failing since $update. Undo it to go back to how things were."
+        actions=(-A undo="Undo Update" -A keep="Keep Trying")
+      fi ;;
+    *) return 0 ;;
+  esac
+  for tries in $(seq 60); do
+    busctl --user status org.freedesktop.Notifications >/dev/null 2>&1 && break
+    sleep 1
+  done
+  picked=$(notify-send -a "Software Update" -u critical -i system-software-update "${actions[@]}" \
+    "$title" "$body") || return 0
+  case $picked in
+    undo) systemctl start mars-undo-now.service || say "couldn't start the undo" ;;
+    finish)
+      # open until read: the terminal would close on what went wrong
+      xdg-terminal-exec sh -c 'sudo /usr/lib/mars-undo/mars-undo finish; echo; printf "Press Enter to close. "; read -r _' ||
+        say "couldn't open a terminal to finish the update" ;;
+  esac
+  return 0
+}
+
+mount_esp() {
+  local partuuid device
+  partuuid=$(loader_var LoaderDevicePartUUID | tr '[:upper:]' '[:lower:]') || return 1
+  device=/dev/disk/by-partuuid/$partuuid
+  udevadm wait --timeout 15 "$device" || return 1
+  mkdir -p "$initrd_esp"
+  mount -t vfat "$device" "$initrd_esp"
+}
+
+# mars+LEFT-DONE.conf with one try given back: mars+(LEFT+1)-(DONE-1). Only $free_prompts per
+# update: past them a boot that stops at the prompt counts, since an update that breaks the
+# prompt itself (keyboard, dm-crypt) looks the same as someone walking away.
+give_back() {
+  local name left done_ new given=0
+  name=$(counted_entry) || return 0
+  # only once a try is used (LEFT-DONE)
+  [[ $name == *-* ]] && read -r left done_ < <(tries_of "$name") || return 0
+  # an entry started with no tries left (picked by hand) stays out of tries
+  [ $((left + done_)) -le "$tries" ] || return 0
+  # a resume from hibernation is about to start, its kernel with the boot partition mounted: a
+  # write to it now would be under that kernel's feet (the passphrase is asked first, so the
+  # swap can't be read yet: systemd-sleep's EFI variable tells it). The resumed system gives the
+  # try back (sleep_after)
+  if [ -e "/sys/firmware/efi/efivars/HibernateLocation-$systemd_guid" ]; then
+    say "resuming from hibernation: the boot partition is left alone"
+    return 0
+  fi
+  if [ "$done_" -gt 1 ]; then new=mars+$((left + 1))-$((done_ - 1)).conf; else new=mars+$((left + 1)).conf; fi
+  mount_esp || { say "can't reach the boot partition: the try stays used"; return 0; }
+  given=$(prompts_left_waiting "$initrd_esp")
+  if [ "$given" -ge "$free_prompts" ]; then
+    say "$given boots of this update stopped at the passphrase prompt already: this one counts"
+  elif [ -e "$initrd_esp/loader/entries/$name" ]; then
+    # counted before the try comes back, so a cut between the two costs a free prompt, not a try
+    if echo $((given + 1)) | esp_put "$initrd_esp" "$prompts_given" &&
+      esp_rename_entry "$initrd_esp" "$name" "$new"; then
+      printf '%s %s\n' "$new" "$name" >"$given_back"
+    fi
+  fi
+  umount "$initrd_esp"
+}
+
+# how many boots of this update were left at the prompt; a cut inside esp_put can leave only
+# the .new file
+prompts_left_waiting() {
+  local file given=
+  for file in "$1/$prompts_given" "$1/$prompts_given.new"; do
+    [ -s "$file" ] || continue
+    read -r given <"$file" || true
+    [[ $given =~ ^[0-9]+$ ]] && { echo "$given"; return 0; }
+  done
+  echo 0
+}
+
+# what isn't taken back here, the boot check takes back (given-back outlives the switch to the
+# system)
+take_back() {
+  [ -e "$given_back" ] || return 0
+  mount_esp || { say "can't reach the boot partition: the boot check takes the try again"; return 0; }
+  take_back_on "$initrd_esp" || say "couldn't take the boot try again: the boot check tries again"
+  umount "$initrd_esp"
+}
+
+# this boot got past the prompt, so it wasn't one left waiting there
+take_back_on() {
+  local root=$1 new= name= given
+  read -r new name <"$given_back" || true
+  if ! [[ $new =~ ^mars\+[0-9]+(-[0-9]+)?\.conf$ && $name =~ ^mars\+[0-9]+-[0-9]+\.conf$ ]]; then
+    say "$given_back is damaged: the try stays given back"
+    rm -f "$given_back"
+    return 0
+  fi
+  esp_rename_entry "$root" "$new" "$name" || return 1
+  given=$(prompts_left_waiting "$root")
+  if [ "$given" -gt 0 ]; then
+    echo $((given - 1)) | esp_put "$root" "$prompts_given" || say "couldn't lower the prompt count"
+  fi
+  rm -f "$given_back"
+}
+
+# A resume from hibernation is a start of the main entry, which takes one of its tries (and one
+# more for each resume left at the passphrase prompt, where give_back stays off the partition):
+# each a try of an update that never ran. Back from sleep, the tries those took come back.
+# The partition is unmounted first: what systemd-boot writes on a start (the rename, its random
+# seed) is under a kernel that hibernated with it mounted, which would see, and write back, the
+# partition as it was. Mounted again (automount, or its fstab line) it is read as it is.
+sleep_before() {
+  local entry
+  entry=$(main_entry "$esp") || entry=
+  mkdir -p "${before_sleep%/*}"
+  # the vfat mount only: under it an automount point stays
+  if findmnt -n -t vfat -M "$esp" >/dev/null && ! umount "$esp"; then
+    say "the boot partition is in use: left mounted through sleep, the tries a resume takes stay taken"
+    entry=
+  fi
+  printf '%s\n' "$entry" >"$before_sleep"
+}
+
+# only the same tries with fewer left: a sleep with no start in it changes nothing, and an arm or
+# a bless since (a pacman frozen mid-update) names the entry anew
+sleep_after() {
+  local before= now was_left was_done left done_
+  if [ -s "$before_sleep" ]; then read -r before <"$before_sleep" || true; fi
+  rm -f "$before_sleep"
+  mountpoint -q "$esp" || mount "$esp" 2>/dev/null || true
+  read -r was_left was_done < <(tries_of "$before") || return 0
+  now=$(main_entry "$esp") || return 0
+  # one with no try used (no DONE) never has fewer left with the same total
+  read -r left done_ < <(tries_of "$now") || return 0
+  [ $((left + done_)) -eq $((was_left + was_done)) ] && [ "$left" -lt "$was_left" ] || return 0
+  say "starts to resume from hibernation took $((was_left - left)) of the update's tries: given back"
+  esp_rename_entry "$esp" "$now" "$before" || say "couldn't give the tries back"
+}
+
+initrd() {
+  local selected number uuid when actual
+  take_back
+  mkdir -p "$top"
+  mount -o subvolid=5 /dev/mapper/root "$top" || { say "can't mount the system's top level"; return 0; }
+  trap 'umount /run/mars-undo/top' EXIT
+  finish_interrupted "$top"
+  if [ -d "$top/@" ] && [ ! -e "$top/@boot-state/undone.new" ]; then drop_stale_new "$top"; fi
+  selected=$(loader_var LoaderEntrySelected) || return 0
+  [[ $selected =~ ^mars-undo-([0-9]+)\.conf$ ]] || return 0
+  number=${BASH_REMATCH[1]}
+  uuid= when=
+  if [ -r "$top/@boot-state/points/$number" ]; then read -r uuid when <"$top/@boot-state/points/$number" || true; fi
+  if [ -n "$uuid" ] && [ "$(subvolume_field "$top/@" "Parent UUID" || true)" = "$uuid" ]; then
+    say "snapshot $number is the system already"
+    return 0
+  fi
+  actual=$(subvolume_field "$top/@snapshots/$number/snapshot" UUID) || actual=
+  if [ -z "$uuid" ]; then
+    undo_missing "$top" "$number" "has no record"
+    return 0
+  elif [ -z "$actual" ]; then
+    undo_missing "$top" "$number" "is gone"
+    return 0
+  elif [ "$actual" != "$uuid" ]; then
+    undo_missing "$top" "$number" "isn't the one taken before the update"
+    return 0
+  fi
+  # a failed undo would otherwise start again on every boot, each time on the old kernel
+  start_undo "$top" "$number" "$uuid" "$when" || undo_missing "$top" "$number" "couldn't be put back"
+}
+
+start_undo() {
+  local top=$1 number=$2 uuid=$3 when=$4 name
+  name=@undone-$(date '+%Y%m%d-%H%M%S')
+  if [ -e "$top/@new-$number" ]; then delete_tree "$top" "@new-$number" || return 1; fi
+  btrfs -q subvolume snapshot "$top/@snapshots/$number/snapshot" "$top/@new-$number" || return 1
+  printf '%s\t%s\t%s\t%s\n' "$number" "$uuid" "$name" "${when:-unknown}" |
+    put "$top/@boot-state/undone.new" || return 1
+  sync -f "$top" || true
+  swap "$top" "$number" "$uuid" "$name"
+}
+
+# @new-N becomes @ and @ becomes NAME. Every step looks at where it stands, so a start cut short
+# anywhere is finished by the next one. Fails unless the snapshot ends up as @.
+swap() {
+  local top=$1 number=$2 uuid=$3 name=$4 new=$1/@new-$2
+  if [ -e "$top/@" ] && [ -d "$new" ]; then
+    carry_nested "$top" @ "@new-$number" "$name"
+    drop_pacman_lock "$new"
+    sync -f "$top"
+    mv "$top/@" "$top/$name" || true
+  fi
+  if [ ! -e "$top/@" ] && [ -d "$new" ]; then
+    mv "$new" "$top/@"
+  fi
+  if [ ! -e "$top/@" ] && [ -d "$top/$name" ]; then
+    mv "$top/$name" "$top/@"
+    say "the restored snapshot is gone: the system stays as it was"
+    if [ -d "$new" ]; then carry_nested "$top" "@new-$number" @ "@new-$number"; fi
+    rm -f "$top/@boot-state/undone.new"
+  elif [ "$(subvolume_field "$top/@" "Parent UUID" || true)" = "$uuid" ]; then
+    mv "$top/@boot-state/undone.new" "$top/@boot-state/undone" && sync -f "$top" && {
+      say "snapshot $number is the system again; the update is kept as $name"
+      return 0
+    }
+  else
+    say "snapshot $number didn't become the system: nothing was undone"
+    # what was carried into @new-N goes back, before anything deletes it as a leftover
+    if [ -e "$top/@" ] && [ -d "$new" ]; then carry_nested "$top" "@new-$number" @ "@new-$number"; fi
+    rm -f "$top/@boot-state/undone.new"
+  fi
+  sync -f "$top"
+  return 1
+}
+
+finish_interrupted() {
+  local top=$1 number uuid name when
+  [ -e "$top/@boot-state/undone.new" ] || return 0
+  read -r number uuid name when <"$top/@boot-state/undone.new" || true
+  if ! [[ ${number:-} =~ ^[0-9]+$ && ${name:-} =~ ^@undone-[0-9-]+$ && -n ${uuid:-} ]]; then
+    say "undone.new is damaged: left as it is"
+    return 0
+  fi
+  say "finishing an undo that was cut short"
+  swap "$top" "$number" "$uuid" "$name" || true
+}
+
+# a snapshot from an undo that never got as far as writing undone.new
+drop_stale_new() {
+  local stale
+  for stale in "$1"/@new-*; do
+    [[ -d $stale && ${stale##*/} =~ ^@new-[0-9]+$ ]] || continue
+    if delete_tree "$1" "${stale##*/}"; then
+      say "deleted ${stale##*/}, left by an undo that stopped early"
+    else
+      say "couldn't delete ${stale##*/}, left by an undo that stopped early"
+    fi
+  done
+}
+
+# Subvolumes inside @ (machines, portables, containers) aren't in its snapshots, which hold an
+# empty folder in their place: they move into the restored @ at the same path.
+# the subvolumes nested in top/FROM, moved to the same paths in top/TO (those that can't be stay,
+# said to be kept in NAME)
+carry_nested() {
+  local top=$1 from=$2 new=$1/$3 name=$4 root list parent path rel canon
+  canon=$(realpath -- "$new")
+  root=$(btrfs inspect-internal rootid "$top/$from")
+  list=$(btrfs subvolume list -p "$top")
+  while read -r _ _ _ _ _ parent _ _ _ _ path; do
+    [ "${parent:-}" = "$root" ] && [ -n "${path:-}" ] || continue
+    rel=${path#"$from"/}
+    [ "$rel" != "$path" ] || continue
+    # only root's, and only to where it was: a folder of the snapshot a user could write may hold
+    # a link that would carry a user's subvolume into /etc or /usr
+    if [ "$(stat -c %u -- "$top/$from/$rel" 2>/dev/null)" != 0 ]; then
+      say "/$rel isn't root's: it stays in $name"
+      continue
+    fi
+    if [ "$(realpath -m -- "$new/$rel")" != "$canon/$rel" ]; then
+      say "/$rel's folder is a link in the snapshot: it stays in $name"
+      continue
+    fi
+    if [ -e "$new/$rel" ] || [ -L "$new/$rel" ]; then
+      rmdir "$new/$rel" 2>/dev/null || { say "/$rel isn't empty in the snapshot: it stays in $name"; continue; }
+    fi
+    case $rel in */*) mkdir -p "$new/${rel%/*}" ;; esac
+    if mv -T -- "$top/$from/$rel" "$new/$rel"; then
+      say "carried /$rel over to $3"
+    else
+      say "couldn't carry /$rel over: it stays in $name"
+    fi
+  done <<<"$list"
+}
+
+# pacman's database folder in the system at ROOT ("" for the running one)
+pacman_dbpath() {
+  local root=$1 dbpath=/var/lib/pacman line
+  if [ -r "$root/etc/pacman.conf" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      line=${line%%#*}
+      if [[ $line =~ ^[[:space:]]*DBPath[[:space:]]*=[[:space:]]*(/[^[:space:]]*)[[:space:]]*$ ]]; then
+        dbpath=${BASH_REMATCH[1]}
+      fi
+    done <"$root/etc/pacman.conf"
+  fi
+  [[ $dbpath != *..* ]] || dbpath=/var/lib/pacman
+  echo "$root${dbpath%/}"
+}
+
+# the snapshot was taken inside pacman's transaction, so it holds pacman's lock
+drop_pacman_lock() {
+  local dbpath
+  dbpath=$(pacman_dbpath "$1")
+  if [ -e "$dbpath/db.lck" ]; then
+    rm -f "$dbpath/db.lck"
+    say "removed pacman's lock from the restored system"
+  fi
+}
+
+# The undo entry was started but its snapshot can't be trusted: the system starts as it is, and
+# the undo entry goes now, while this initrd can still load vfat (the image it holds is the old
+# kernel, whose modules the updated system no longer has).
+undo_missing() {
+  local top=$1 number=$2 reason=$3
+  say "snapshot $number $reason: starting the system as it is, without the undo entry"
+  printf '%s\t%s\n' "$number" "$reason" | put "$top/@boot-state/undo-missing" ||
+    say "couldn't note it in @boot-state"
+  if mount_esp; then
+    { drop_undo_point "$initrd_esp" "$number" && reset_main_entry "$initrd_esp"; } ||
+      say "couldn't drop the undo entry: mars-undo-after tries again"
+    umount "$initrd_esp"
+  else
+    say "can't reach the boot partition: mars-undo-after drops the undo entry"
+  fi
+}
+
+# deletes a subvolume and every subvolume inside it, the innermost first
+delete_tree() {
+  local top=$1 rel=$2 id list child parent
+  id=$(btrfs inspect-internal rootid "$top/$rel") || return 1
+  list=$(btrfs subvolume list -p "$top") || return 1
+  while read -r _ _ _ _ _ parent _ _ _ _ child; do
+    [ "${parent:-}" = "$id" ] && [ -n "${child:-}" ] || continue
+    delete_tree "$top" "$child" || return 1
+  done <<<"$list"
+  btrfs -q subvolume delete "$top/$rel"
+}
+
+after() {
+  local number uuid kept when undone source unmarked entry failed=
+  drop_leftovers "$esp"
+  if [ -e "$state/undo-missing" ]; then
+    read -r number _ <"$state/undo-missing" || true
+    if [[ ${number:-} =~ ^[0-9]+$ ]]; then
+      drop_undo_point "$esp" "$number"
+      rm -f "$state/points/$number"
+    fi
+    reset_main_entry "$esp"
+    rm -f "$state/undo-missing"
+    sync -f "$state"
+    say "the undo entry for snapshot ${number:-?} was dropped: its snapshot couldn't be used"
+  fi
+  [ -e "$state/undone" ] || return 0
+  read -r number uuid kept when unmarked <"$state/undone" || true
+  if ! [[ ${number:-} =~ ^[0-9]+$ && ${kept:-} =~ ^@undone-[0-9-]+$ ]]; then
+    say "$state/undone is damaged: left as it is"
+    return 1
+  fi
+  # the snapshot is back: no update is cut off now (mars-undo-mark may have noted it again).
+  # Once: a run again after one that failed below may find an update cut off since, still to finish
+  if [ "${unmarked:-}" != unmarked ]; then
+    if unmark; then
+      printf '%s\t%s\t%s\t%s\tunmarked\n' "$number" "$uuid" "$kept" "${when:-unknown}" |
+        put "$state/undone" || say "couldn't note in $state/undone that the cut-off note is dropped"
+    else
+      say "couldn't drop the note of the update that was cut off: the next boot tries again"
+      failed=1
+    fi
+  fi
+  # the restored system has the modules of the kernel it was undone with. The partition is only
+  # sure to hold two images, so the undone update's goes first; meanwhile only the undo entry
+  # starts, the main one out of tries (an undo picked by hand leaves it some, or none counted)
+  source=$esp/EFI/mars/undo-$number.efi
+  image_whole "$source" || source=$state/images/$number.efi
+  if ! image_whole "$source"; then
+    say "no whole image of snapshot $number is left: $image stays as it is"
+  elif ! cmp -s "$source" "$image"; then
+    if [ -e "$esp/loader/entries/mars-undo-$number.conf" ]; then
+      entry=$(main_entry "$esp") || entry=
+      if [ -n "$entry" ]; then
+        if ! [[ $entry =~ ^mars\+0(-[0-9]+)?\.conf$ ]]; then
+          clear_default_entry
+          esp_rename_entry "$esp" "$entry" "mars+0-$tries.conf"
+        fi
+        esp_remove "$esp" EFI/mars/mars.efi
+      fi
+    fi
+    esp_put "$esp" EFI/mars/mars.efi <"$source"
+  fi
+  esp_remove "$esp" "loader/entries/mars-undo-$number.conf"
+  reset_main_entry "$esp"
+  esp_remove "$esp" "EFI/mars/undo-$number.efi"
+  snapper_root modify --cleanup-algorithm number "$number" >/dev/null 2>&1 || true
+  mkdir -p "$top"
+  mount -o subvolid=5 "$(findmnt -n -o SOURCE --target / | sed 's/\[.*//')" "$top"
+  trap 'umount /run/mars-undo/top' EXIT
+  for undone in "$top"/@undone-*; do
+    [[ -d $undone && ${undone##*/} =~ ^@undone-[0-9]{8}-[0-9]{6}$ && ${undone##*/} != "$kept" ]] || continue
+    delete_tree "$top" "${undone##*/}" || say "couldn't delete ${undone##*/}"
+  done
+  umount "$top"
+  trap - EXIT
+  printf '{"updated": "%s", "snapshot": %s, "kept": "%s"}\n' "${when:-unknown}" "$number" "$kept" |
+    put "$state/undone-notice"
+  [ -z "$failed" ] || return 1
+  mv "$state/undone" "$state/undone-handled"
+  sync -f "$state"
+  say "the update of ${when:-unknown} was undone: snapshot $number is the system, the update is kept as $kept until the next undo"
+}
+
+case ${1:-} in
+  check | initrd | after | stuck | notice | mark | give-back | undo-now | sleep-before | sleep-after) "${1//-/_}" ;;
+  removals) shift; note_removals "$@" ;;
+  prepare | arm | unlock | finish | redo) command=$1; shift; "$command" "$@" ;;
+  *) echo "usage: mars-undo prepare|arm|check|give-back|initrd|after|undo-now|stuck|notice|unlock|mark|sleep-before|sleep-after|removals -|finish|redo [PACMAN_OPTION...]" >&2; exit 2 ;;
+esac

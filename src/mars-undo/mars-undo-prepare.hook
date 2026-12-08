@@ -1,0 +1,12 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Taking a snapshot to undo this change...
+When = PreTransaction
+Exec = /usr/lib/mars-undo/mars-undo prepare -
+NeedsTargets

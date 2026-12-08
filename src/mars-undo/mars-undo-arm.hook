@@ -1,0 +1,12 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Counting the tries of a system changed before it proved itself...
+When = PostTransaction
+Exec = /usr/lib/mars-undo/mars-undo arm -
+NeedsTargets

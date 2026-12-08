@@ -1,0 +1,22 @@
+#!/bin/bash
+
+build() {
+    map add_module vfat 'nls_cp437?' 'nls_iso8859-1?' 'nls_ascii?'
+    map add_binary bash btrfs mount umount mkdir mv rm rmdir cat date sync tail tr findmnt udevadm stat realpath sort
+    add_file /usr/lib/mars-undo/mars-undo
+    add_file /usr/lib/systemd/system/emergency.service.d/mars-undo.conf
+    # kernel.panic for the initrd too
+    add_file /usr/lib/sysctl.d/50-mars-undo.conf
+    add_systemd_unit systemd-sysctl.service
+    add_symlink /etc/systemd/system/sysinit.target.wants/systemd-sysctl.service /usr/lib/systemd/system/systemd-sysctl.service
+    local unit
+    for unit in mars-undo-give-back.service mars-undo-initrd.service; do
+        add_systemd_unit "$unit"
+        add_symlink "/etc/systemd/system/initrd.target.wants/$unit" "/usr/lib/systemd/system/$unit"
+    done
+}
+
+help() {
+    echo 'Undo the last update: gives a boot try back while the disk passphrase is asked, and puts'
+    echo 'the snapshot back when the undo entry was started.'
+}

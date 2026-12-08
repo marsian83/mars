@@ -1,0 +1,13 @@
+[Unit]
+Description=Give back the boot try while the disk passphrase is asked
+DefaultDependencies=no
+ConditionPathExists=/etc/initrd-release
+After=systemd-udev-trigger.service
+Before=cryptsetup-pre.target
+Wants=cryptsetup-pre.target
+
+[Service]
+Type=oneshot
+# in the initrd, which has no users and whose mounts are the boot's own
+NoNewPrivileges=yes
+ExecStart=/usr/lib/mars-undo/mars-undo give-back

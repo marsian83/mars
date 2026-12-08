@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for an update that broke this boot
+PartOf=graphical-session.target
+
+[Path]
+PathExists=/run/mars-undo/trouble
+
+[Install]
+WantedBy=graphical-session.target

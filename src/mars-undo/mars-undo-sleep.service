@@ -1,0 +1,15 @@
+[Unit]
+Description=Give back the boot tries a resume from hibernation took
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/mars-undo/mars-undo sleep-before
+ExecStop=/usr/lib/mars-undo/mars-undo sleep-after
+# it unmounts and mounts the boot partition for the whole system, so it stays in the system's own mounts
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=hibernate.target hybrid-sleep.target suspend-then-hibernate.target

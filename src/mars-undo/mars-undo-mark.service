@@ -1,0 +1,16 @@
+[Unit]
+Description=Note an update that was cut off, before anything can take pacman's lock away
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/mars-undo/mars-undo mark
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+# its notes, a stale pacman lock, the session's notice
+ReadWritePaths=-/var/lib/mars-boot -/var/lib/pacman
+RuntimeDirectory=mars-undo
+RuntimeDirectoryPreserve=yes

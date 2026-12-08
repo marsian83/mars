@@ -1,0 +1,10 @@
+[Unit]
+Description=Undo the update this boot broke, now
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/mars-undo/mars-undo undo-now
+# reads only; the one-shot entry is an EFI variable
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes

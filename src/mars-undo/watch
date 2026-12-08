@@ -1,0 +1,4 @@
+# Units that must stay up for 20 s for a boot after an update to count as good, one per line:
+# "system UNIT" or "user UNIT" (in the manager of any user logind lists, lingering ones too).
+# The check waits as long as it takes; "#" starts a comment. Lists in
+# /usr/lib/mars-undo/watch.d/*.conf and /etc/mars-undo/watch.d/*.conf are read before this one.

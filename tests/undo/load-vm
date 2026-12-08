@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# On the Proxmox host: gives VM VMID the disk image QCOW2 and a fresh EFI store in Setup Mode,
+# so the disk's first boot enrols its own Secure Boot keys.
+#   load-vm VMID QCOW2
+set -euo pipefail
+vmid=${1:?usage: load-vm VMID QCOW2}
+qcow2=${2:?usage: load-vm VMID QCOW2}
+qm stop "$vmid" >/dev/null 2>&1 || true
+drop_unused() {
+  qm config "$vmid" | sed -n 's/^\(unused[0-9]*\): .*/\1/p' | while read -r key; do
+    qm set "$vmid" --delete "$key" >/dev/null
+  done
+}
+qm set "$vmid" --delete scsi0,efidisk0 >/dev/null 2>&1 || true
+drop_unused
+qm set "$vmid" --efidisk0 local-lvm:1,efitype=4m,pre-enrolled-keys=0 >/dev/null
+qm importdisk "$vmid" "$qcow2" local-lvm >/dev/null 2>&1
+qm set "$vmid" --scsi0 "$(qm config "$vmid" | sed -n 's/^unused0: //p')" --boot order=scsi0 >/dev/null
+drop_unused
+qm config "$vmid" | grep -E '^(scsi0|efidisk0):'

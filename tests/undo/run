@@ -1,0 +1,1098 @@
+#!/usr/bin/env bash
+# The undo, end to end, on a VM booted from make-disk's image (load-vm, then one boot to enrol
+# the keys). From the laptop:
+#   tests/undo/run PVE_HOST VMID
+# A stand-in desktop, the package mars-standin, is what the boot check watches: a system unit,
+# mars-standin, listed in /etc/mars-undo/watch, and a user unit, mars-standin-user, in the
+# manager of user mars (lingering, so it starts at boot; the test's own ssh logins start it
+# too, so linger alone isn't what's proven), listed in a drop-in,
+# /etc/mars-undo/watch.d/test.conf. Version 1 runs; an update to 2 (still runs) must be blessed
+# after one boot. Then what breaks an update, each brought back to 2:
+# - an update the power cut off in a hook (a crash just after one finished is no cut-off): the
+#   boot waits, notes it for the session's notice, and "Undo Update" (mars-undo-now.service) starts the undo entry at once; from ssh,
+#   off the seat, the user may not start it
+# - version 3, whose user unit crashes every 8 s (the session itself, in effect), with the boot
+#   image rebuilt (linux reinstalled): each boot restarts by itself after the third crash, and
+#   the fourth starts the undo entry, bringing 2 back with the image it ran on
+# - a desktop whose crashes start it again inside its own unit (start-hyprland), noted only by
+#   mars-hyprland: the boot after three restarts by itself
+# - a kernel panic restarts in 10 s and uses one try
+# - a system unit that gives up: the boot waits, no restart, the notice is noted
+# - a mount that fails: the emergency shell restarts instead, three times, then the undo
+# - the root that won't mount in the initrd: the same, from the initrd's emergency shell
+# - a good update on a slow machine (1 core, 2 GB) is blessed, never undone
+# - a boot partition too full for an undo point: the update goes ahead without one
+# - an update started on a boot still being tried: that boot isn't blessed, the update is tried
+#   from the next one
+# - the undo picked by hand after the update was blessed, the boot partition too full for a
+#   third image: the image it ran on comes back
+# The linux package pacstrap left in /var/cache/pacman/pkg is what gets reinstalled.
+#   tests/undo/run [--fresh] PVE_HOST VMID [SECTION...]
+# --fresh rolls the VM back to its snapshot "enrolled" and installs src/mars-undo from this tree
+# first. The set-up and the good update always run; then the SECTIONs given (all, in order, when
+# none), each from a blessed version 2. tests/undo/parallel spreads them over several VMs.
+set -euo pipefail
+fresh=0
+[ "${1:-}" = --fresh ] && { fresh=1; shift; }
+host=${1:?usage: run [--fresh] PVE_HOST VMID [SECTION...]}
+vmid=${2:?usage: run [--fresh] PVE_HOST VMID [SECTION...]}
+shift 2
+all_sections=(stopped nospace during prompts broken desktop panic system cutoff mount initrd slow picked plain)
+sections=("$@")
+[ ${#sections[@]} -gt 0 ] || sections=("${all_sections[@]}")
+for section in "${sections[@]}"; do
+  [[ " ${all_sections[*]} " == *" $section "* ]] || { echo "run: no section $section (${all_sections[*]})" >&2; exit 2; }
+done
+passphrase=${PASSPHRASE:-mars-undo-test}
+here=$(dirname "$(realpath "$0")")
+known=$(mktemp)
+
+known_address=$(mktemp)
+# what the VM's serial console showed since the last reboot_vm, kept on the host
+serial=/var/lib/vz/undo/serial-$vmid.log
+trap 'rm -f "$known" "$known_address"' EXIT
+# stopped (parallel's Ctrl-C): the EXIT trap still runs
+trap 'exit 143' TERM
+
+# ssh exits 255 when it can't connect (the link to the lab drops now and then): try again
+# for a minute; a command that ran keeps its own exit status
+retry_ssh() {
+  local status
+  for _ in $(seq 12); do
+    status=0
+    "$@" || status=$?
+    [ "$status" = 255 ] || return "$status"
+    sleep 5
+  done
+  return 255
+}
+pve() { retry_ssh ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$host" "$@"; }
+# the VM's address, from its guest agent; the last one found if the agent can't be asked
+address() {
+  local found
+  found=$(pve "qm guest cmd $vmid network-get-interfaces" </dev/null 2>/dev/null | python3 -c '
+import json, sys
+print([a["ip-address"] for i in json.load(sys.stdin) if i["name"] != "lo"
+       for a in i.get("ip-addresses", []) if a["ip-address-type"] == "ipv4"][0])' 2>/dev/null) || found=
+  if [ -n "$found" ]; then echo "$found" | tee "$known_address"; else cat "$known_address"; fi
+}
+vm_once() {
+  ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 \
+    -o UserKnownHostsFile="$known" \
+    -o StrictHostKeyChecking=accept-new "mars@$(address)" "$@"
+}
+vm() { retry_ssh vm_once "$@"; }
+pass() { printf 'PASS  %s\n' "$*"; }
+# COMMAND ran on the VM and failed (255: ssh never got there). Not tried again: one that wrongly
+# went through may have dropped the link on its way (a reboot)
+refused() {
+  local status=0
+  vm_once "$@" 2>/dev/null || status=$?
+  [ "$status" != 0 ] && [ "$status" != 255 ]
+}
+# to stderr: a FAIL inside $(...) still shows
+fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
+
+# reboots (or runs COMMAND, which does) and waits for the login prompt, or for COUNT of them
+# when the VM is to restart by itself in between, within SECONDS; the disk passphrase goes in
+# over the serial console, which listens before the reboot starts so no prompt goes by unseen
+reboot_vm() {
+  local command=${1:-sudo systemctl reboot} count=${2:-1} seconds=${3:-300} listener
+  # not tried again: a second listener would start the log and the count over
+  ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$host" "rm -f $serial; /var/lib/vz/undo/console $vmid --answer '$passphrase' --until 'login:' \
+    --count $count --timeout $seconds --log $serial" </dev/null &
+  listener=$!
+  sleep 3
+  vm_once "$command" 2>/dev/null || true
+  wait "$listener" || fail "no login prompt after a reboot"
+  for _ in $(seq 30); do vm_once true 2>/dev/null && return 0; sleep 2; done
+  fail "no ssh after a reboot"
+}
+# powers the VM off at the disk passphrase prompt, as someone who walks away would
+abandon_prompt() {
+  pve "qm start $vmid && /var/lib/vz/undo/console $vmid --until 'Please enter passphrase' --timeout 120 &&
+    qm stop $vmid" >/dev/null || fail "no passphrase prompt to abandon"
+}
+power_off() {
+  vm_once 'sudo systemctl poweroff' 2>/dev/null || true
+  for _ in $(seq 60); do
+    pve "qm status $vmid" | grep stopped >/dev/null && return 0
+    sleep 2
+  done
+  fail "the VM didn't power off"
+}
+start_vm() {
+  pve "qm start $vmid && /var/lib/vz/undo/console $vmid --answer '$passphrase' --until 'login:' --timeout 300" ||
+    fail "no login prompt"
+  for _ in $(seq 30); do vm_once true 2>/dev/null && return 0; sleep 2; done
+  fail "no ssh after starting"
+}
+entries() { vm 'sudo ls /efi/loader/entries' | tr '\n' ' '; }
+# the number of the one undo entry (mars-undo-N.conf); fails unless there is exactly one
+undo_point() {
+  local numbers
+  numbers=$(vm 'sudo ls /efi/loader/entries' | sed -n 's/^mars-undo-\([0-9]*\)\.conf$/\1/p')
+  [ -n "$numbers" ] && [ "$(wc -l <<<"$numbers")" = 1 ] || fail "not one undo entry: $(entries)"
+  echo "$numbers"
+}
+counted() {
+  local listed
+  listed=$(entries)
+  [[ $listed =~ mars\+3\.conf ]] && [ "$(grep -o 'mars-undo-[0-9]*\.conf' <<<"$listed" | wc -l)" = 1 ]
+}
+blessed() { [[ $(entries) == *"mars.conf"* && $(entries) != *"mars+"* ]]; }
+standin_version() { vm "pacman -Q mars-standin | cut -d' ' -f2 | cut -d- -f1"; }
+image_sum() { vm "sudo sha256sum $1" | cut -d' ' -f1; }
+# a variable the boot loader set for this boot (UTF-16 text after the 4 bytes of attributes)
+efi_var() {
+  vm "cat /sys/firmware/efi/efivars/$1-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f" | tail -c +5 | tr -d '\0'
+}
+# microseconds from a unit's last start to the boot check's exit, in this boot
+up_before_check() {
+  vm "echo \$((\$(systemctl show -P ExecMainExitTimestampMonotonic mars-undo-check.service) -
+    \$(${*:2} show -P ActiveEnterTimestampMonotonic $1)))"
+}
+# what the boot check made of this boot: good (it ran in this boot, passed, and
+# boot-complete.target was reached), waiting (it ran in this boot and still waits 90 s in),
+# failed, or none
+check_result() {
+  local state started
+  field() { sed -n "s/^$1=//p" <<<"$state"; }
+  for _ in $(seq 60); do
+    state=$(vm 'systemctl show -p InvocationID -p ExecMainStartTimestampMonotonic -p ActiveState \
+        -p Result mars-undo-check.service
+      echo "Uptime=$(cut -d. -f1 /proc/uptime)"
+      echo "BootComplete=$(systemctl is-active boot-complete.target)"') || state=
+    started=$(field ExecMainStartTimestampMonotonic)
+    if [ -n "$(field InvocationID)" ] && [ "${started:-0}" != 0 ]; then
+      case $(field ActiveState)/$(field Result) in
+        inactive/success)
+          [ "$(field BootComplete)" = active ] && { echo good; return; } ;;
+        activating/*)
+          [ "$(field Uptime)" -lt 90 ] || { echo waiting; return; } ;;
+        failed/* | */exit-code | */signal | */timeout)
+          echo failed; return ;;
+      esac
+    fi
+    sleep 5
+  done
+  echo none
+}
+# the boot check's lines in the boot given (0 this one, -1 the one before...)
+check_log() { vm "sudo journalctl -b $1 -u mars-undo-check -o cat --no-pager"; }
+# COMMAND run with the btrfs top level mounted at /run/mars-test-top
+top_level() {
+  vm "sudo mkdir -p /run/mars-test-top && sudo mount -o subvolid=5 \"\$(findmnt -n -o SOURCE --target / | sed 's/\\[.*//')\" /run/mars-test-top &&
+    { $1; s=\$?; sudo umount /run/mars-test-top; exit \$s; }"
+}
+# the note the check left for the session's notice: KIND NUMBER WHEN SCOPE UNIT
+trouble() { vm 'cat /run/mars-undo/trouble 2>/dev/null' | tr '\t' ' '; }
+# waits for the undo-after unit of a boot started from the undo entry
+await_after() {
+  for _ in $(seq 30); do
+    [ "$(vm 'systemctl show -P ActiveState mars-undo-after.service; systemctl show -P Result mars-undo-after.service' |
+      tr '\n' ' ')" = "inactive success " ] && vm 'sudo test -e /var/lib/mars-boot/undone-handled' && return 0
+    sleep 2
+  done
+  fail "mars-undo-after didn't finish: $(vm 'sudo journalctl -b -u mars-undo-after -o cat --no-pager')"
+}
+# the units named by the boot check's first (1) or last ($) "waiting for" line in this boot
+check_waiting() {
+  vm 'sudo journalctl -b -u mars-undo-check -o cat --no-pager' |
+    sed -n 's/^mars-undo: waiting for \(.*\) to stay up for .*/\1/p' | sed -n "$1p"
+}
+# the files in the initrd of the main boot image (lsinitcpio doesn't read a UKI itself)
+initrd_files() {
+  vm 'sudo objcopy -O binary --only-section=.initrd /efi/EFI/mars/mars.efi /tmp/initrd.img &&
+    sudo lsinitcpio -l /tmp/initrd.img; sudo rm -f /tmp/initrd.img'
+}
+# reboots until the update on trial is blessed, so the next section starts from a proven system
+settle() {
+  blessed && return 0
+  reboot_vm
+  [ "$(check_result)" = good ] && sleep 3 && blessed || fail "couldn't settle on a blessed system: $(entries)"
+}
+
+if [ "$fresh" = 1 ]; then
+  pve "qm stop $vmid >/dev/null 2>&1; qm rollback $vmid enrolled" >/dev/null || fail "no snapshot enrolled"
+  start_vm
+  tar -C "$here/../../src/mars-undo" -c . |
+    vm 'rm -rf ~/mars-undo && mkdir ~/mars-undo && tar -x -C ~/mars-undo && cd ~/mars-undo &&
+      sudo make install >/dev/null 2>&1' || fail "installing mars-undo (it rebuilds the boot images too)"
+  listed=$(initrd_files)
+  [[ $listed == *emergency.service.d/mars-undo.conf* && $listed == *sysctl.d/50-mars-undo.conf* &&
+    $listed == *sysinit.target.wants/systemd-sysctl.service* ]] ||
+    fail "the boot image's initrd has no emergency drop-in or panic sysctl: $(grep -c . <<<"$listed") files"
+  # the install alone enables the check and the after-undo unit (make-disk also enables them)
+  vm 'test -L /usr/lib/systemd/system/boot-complete.target.requires/mars-undo-check.service &&
+    test -L /usr/lib/systemd/system/multi-user.target.wants/mars-undo-after.service &&
+    test -L /usr/lib/systemd/system/sysinit.target.wants/mars-undo-mark.service &&
+    systemctl show -P Wants hibernate.target | grep -qw mars-undo-sleep.service' ||
+    fail "make install doesn't enable the check, after, mark or sleep unit"
+  echo "fresh: rolled back and installed mars-undo from this tree"
+fi
+
+# the stand-in desktop, versions 1 to 3, built on the VM
+vm 'sudo pacman -S --needed --noconfirm fakeroot >/dev/null 2>&1; rm -rf ~/standin && mkdir -p ~/standin'
+# 4 runs like 1 and carries a pacman hook that hangs while /run/mars-test-hang exists, so an update
+# to it can be cut off in a hook: a package file, so it comes after the update's snapshot and the
+# undo takes it away
+for version in 1 2 3 4; do
+  exec_line='/usr/bin/sleep infinity'
+  user_exec_line=$exec_line
+  in_initrd=
+  [ "$version" != 4 ] || in_initrd='install -d "$pkgdir/usr/share/libalpm/hooks"
+  printf "[Trigger]\\nOperation = Install\\nOperation = Upgrade\\nType = Package\\nTarget = mars-standin\\n\\n[Action]\\nDescription = hangs\\nWhen = PostTransaction\\nExec = /bin/sh -c '"'"'test ! -e /run/mars-test-hang || exec /usr/bin/sleep 7777'"'"'\\n" >"$pkgdir/usr/share/libalpm/hooks/50-mars-test-hang.hook"'
+  if [ "$version" = 3 ]; then
+    # the user unit: up 8 s at a time, then down and started again, never long enough to hit a
+    # start limit
+    user_exec_line='/usr/bin/sh -c "sleep 8; exit 1"\nRestart=always\nRestartSec=1'
+    in_initrd='install -Dm644 /dev/null "$pkgdir/usr/share/mars-standin/3"
+  install -d "$pkgdir/etc/mkinitcpio.conf.d"
+  echo "FILES+=(/usr/share/mars-standin/3)" >"$pkgdir/etc/mkinitcpio.conf.d/mars-standin.conf"'
+  fi
+  vm "mkdir -p ~/standin/$version && cat > ~/standin/$version/PKGBUILD" <<EOF
+pkgname=mars-standin
+pkgver=$version
+pkgrel=1
+pkgdesc='stands in for the desktop in the undo test'
+arch=(any)
+options=(!debug !strip)
+package() {
+  install -d "\$pkgdir/usr/lib/systemd/system" "\$pkgdir/usr/lib/systemd/user"
+  printf '[Service]\nExecStart=$exec_line\n\n[Install]\nWantedBy=multi-user.target\n' \\
+    >"\$pkgdir/usr/lib/systemd/system/mars-standin.service"
+  printf '[Service]\nExecStart=$user_exec_line\n\n[Install]\nWantedBy=default.target\n' \\
+    >"\$pkgdir/usr/lib/systemd/user/mars-standin-user.service"
+  $in_initrd
+}
+EOF
+  vm "cd ~/standin/$version && makepkg -f >/dev/null 2>&1 && ls *.pkg.tar.zst" >/dev/null
+done
+vm 'sudo pacman -U --noconfirm ~/standin/1/*.pkg.tar.zst >/dev/null && sudo systemctl enable --now mars-standin' \
+  >/dev/null 2>&1
+vm 'sudo systemctl --global enable mars-standin-user && sudo loginctl enable-linger mars &&
+  systemctl --user daemon-reload && systemctl --user start mars-standin-user' >/dev/null 2>&1
+vm 'systemctl --user is-active --quiet mars-standin-user' || fail "the user stand-in doesn't run"
+vm 'test -d /usr/lib/mars-undo/watch.d && test -d /etc/mars-undo/watch.d' ||
+  fail "mars-undo's install left out its watch.d folders"
+vm 'printf "system mars-standin.service  # the stand-in desktop\n# nothing else" |
+  sudo tee /etc/mars-undo/watch >/dev/null
+  printf "user mars-standin-user.service  # the stand-in session\nsystem mars-standin.service" |
+  sudo tee /etc/mars-undo/watch.d/test.conf >/dev/null'
+vm 'sudo rm -rf /etc/systemd/system/mars-undo-check.service.d && sudo systemctl daemon-reload'
+linux_package=$(vm 'echo /var/cache/pacman/pkg/linux-$(pacman -Q linux | cut -d" " -f2)-x86_64.pkg.tar.zst')
+vm "test -f $linux_package" || fail "no $linux_package to reinstall"
+# the set-up's own installs (fakeroot, version 1) are changes too: one boot proves them
+if ! blessed; then
+  reboot_vm
+  [ "$(check_result)" = good ] && sleep 3 && blessed || fail "the set-up wasn't blessed: $(entries)"
+fi
+
+echo "== a good update"
+# an older point's image: only the current one is ever read again
+vm 'sudo mkdir -p /var/lib/mars-boot/images && sudo touch /var/lib/mars-boot/images/999999.efi'
+vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null
+counted || fail "entries after the update: $(entries)"
+pass "the update took an undo point and gave the system three tries: $(entries)"
+point=$(undo_point)
+vm "sudo test -d /.snapshots/$point/snapshot && sudo test -f /var/lib/mars-boot/images/$point.efi &&
+  sudo test -f /efi/EFI/mars/undo-$point.efi" ||
+  fail "snapshot $point or its boot images are missing"
+[ "$(vm 'sudo ls /var/lib/mars-boot/images')" = "$point.efi" ] ||
+  fail "images kept besides the current point's: $(vm 'sudo ls /var/lib/mars-boot/images' | tr '\n' ' ')"
+pass "snapshot $point and its boot images are kept, and no older image"
+[ "$(vm 'sudo sort /var/lib/mars-boot/watching' | tr '\n' ' ')" = \
+  "system mars-standin.service user mars-standin-user.service " ] ||
+  fail "prepare didn't record both stand-ins as up: $(vm 'sudo cat /var/lib/mars-boot/watching')"
+pass "prepare recorded the units that were up before the update"
+reboot_vm
+[ "$(check_result)" = good ] || fail "the boot check didn't pass on the good update"
+[ "$(check_waiting 1)" = "mars-standin-user.service mars-standin.service" ] ||
+  fail "the check didn't watch the drop-in's user unit and the system one, each once: $(check_waiting 1)"
+pass "the check watched the user unit from its drop-in and the system unit, each once"
+for unit in 'mars-standin.service systemctl' 'mars-standin-user.service systemctl --user'; do
+  # shellcheck disable=SC2086
+  waited=$(up_before_check $unit)
+  [ "$waited" -ge 20000000 ] || fail "the check passed ${waited}us after ${unit%% *} came up, not 20 s"
+done
+pass "the check passed only once both units had stayed up 20 s"
+sleep 3
+blessed || fail "not blessed: $(entries)"
+pass "the good update was blessed: $(entries)"
+[ "$(vm 'sudo cat /efi/loader/mars-undo-prompts')" = 0 ] ||
+  fail "a boot that got past the prompt still counts as one left waiting"
+pass "a boot that got past the prompt doesn't count as one left waiting"
+
+section_stopped() {
+  echo "== a transaction that stops after the snapshot"
+  local before
+  before=$(vm 'sudo ls /efi/loader/entries' | sed -n 's/^mars-undo-\([0-9]*\)\.conf$/\1/p')
+  vm 'sudo /usr/lib/mars-undo/mars-undo prepare </dev/null' 2>/dev/null
+  counted || fail "entries after prepare alone: $(entries)"
+  [ "$(undo_point)" != "$before" ] || fail "prepare alone took no new undo point"
+  [ -z "$before" ] || vm "sudo test ! -e /efi/EFI/mars/undo-$before.efi" ||
+    fail "the previous undo image is still there"
+  pass "prepare alone counts the tries, with a new undo point in place of the old one: $(entries)"
+  reboot_vm
+  [ "$(check_result)" = good ] || fail "the boot check didn't pass after prepare alone"
+  sleep 3
+  blessed || fail "not blessed: $(entries)"
+  pass "the unchanged system was blessed: $(entries)"
+}
+
+# no room on the boot partition for the undo image: the update goes ahead without an undo point,
+# never refused (the one that would make room among them)
+section_nospace() {
+  echo "== a boot partition too full for an undo point"
+  local out listed status=0
+  # the old undo image dropped first frees no room for the new one
+  vm 'sudo find /efi/EFI/mars -name "undo-*.efi" -exec truncate -s 4K {} + &&
+    sudo dd if=/dev/zero of=/efi/mars-test-fill bs=1M status=none; sync' 2>/dev/null || true
+  out=$(vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst 2>&1') || status=$?
+  vm 'sudo rm -f /efi/mars-test-fill && sync'
+  [ "$status" = 0 ] || fail "the update was refused with the boot partition full: $(tail -n 5 <<<"$out")"
+  [[ $out == *"couldn't make an undo point"* ]] || fail "no word of the missing undo point: $(tail -n 5 <<<"$out")"
+  listed=$(vm 'sudo ls /efi/EFI/mars') || fail "can't list /efi/EFI/mars"
+  [[ $(entries) != *mars-undo-* ]] && blessed && [[ $listed != *undo-* ]] ||
+    fail "after an update with no undo point: $(entries), $(vm 'sudo ls /efi/EFI/mars' | tr '\n' ' ')"
+  listed=$(vm 'sudo snapper --no-dbus --csvout --no-headers -c root list --columns cleanup,description') ||
+    fail "can't list snapper's snapshots"
+  ! grep -qx ',before update' <<<"$listed" ||
+    fail "a snapshot of the failed undo point is kept out of snapper's cleanup: $listed"
+  pass "with the boot partition full the update goes ahead, with no undo entry left to start by itself"
+}
+
+# An update started on a boot being tried takes no undo point (that system is unproven) and counts
+# the entry again: the check waits for it, and this boot is left unblessed. A gate unit the check
+# waits on, down at boot, holds the check open until the update is under way.
+section_during() {
+  echo "== an update started on a boot being tried"
+  vm 'printf "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/bin/true\n" |
+      sudo tee /etc/systemd/system/mars-test-gate.service >/dev/null &&
+    sudo systemctl daemon-reload && sudo systemctl start mars-test-gate &&
+    echo "system mars-test-gate.service" | sudo tee /etc/mars-undo/watch.d/gate.conf >/dev/null &&
+    sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null 2>&1 || fail "couldn't set up the gate"
+  counted && vm 'sudo grep -qx "system mars-test-gate.service" /var/lib/mars-boot/watching' ||
+    fail "after the update: $(entries), watching $(vm 'sudo cat /var/lib/mars-boot/watching' | tr '\n' ' ')"
+  reboot_vm
+  # the check starts after graphical.target, which may come after ssh does
+  for _ in $(seq 30); do
+    [ "$(vm 'systemctl is-active mars-undo-check' || true)" = activating ] && break
+    sleep 2
+  done
+  [ "$(vm 'systemctl is-active mars-undo-check' || true)" = activating ] ||
+    fail "the check isn't waiting for the gate: $(check_log 0)"
+  vm 'sudo touch /run/mars-test-hang &&
+    sudo systemd-run --quiet --unit=mars-test-pacman sh -c "pacman -U --noconfirm /home/mars/standin/4/*.pkg.tar.zst"'
+  for _ in $(seq 60); do vm 'pgrep -fx "/usr/bin/sleep 7777"' >/dev/null && break; sleep 2; done
+  vm 'pgrep -fx "/usr/bin/sleep 7777"' >/dev/null || fail "the update never reached its hanging hook"
+  vm 'sudo systemctl start mars-test-gate'
+  sleep 30
+  log=$(check_log 0)
+  [[ $log == *"stayed up"* && $log != *"this boot is good"* ]] &&
+    [ "$(vm 'systemctl is-active mars-undo-check' || true)" = activating ] ||
+    fail "the check didn't wait for the update under way: $log"
+  pass "the check waits for an update under way on the boot it judges"
+  vm 'sudo rm /run/mars-test-hang && sudo pkill -fx "/usr/bin/sleep 7777"'
+  for _ in $(seq 60); do vm 'systemctl is-active --quiet mars-test-pacman' || break; sleep 2; done
+  sleep 5
+  [[ $(check_log 0) == *"an update ran on this boot: it is tried from the next start"* ]] && counted &&
+    [ "$(standin_version)" = 4 ] || fail "after the update on the tried boot: $(entries), $(check_log 0)"
+  pass "that boot isn't blessed, and the update counts its own tries: $(entries)"
+  vm 'sudo rm /etc/mars-undo/watch.d/gate.conf /etc/systemd/system/mars-test-gate.service &&
+    sudo systemctl daemon-reload'
+  reboot_vm
+  [ "$(check_result)" = good ] && sleep 3 && blessed ||
+    fail "the update wasn't tried and blessed on its own boot: $(entries), $(check_log 0)"
+  pass "the next boot tried the update and blessed it"
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null
+}
+
+section_prompts() {
+  echo "== passphrase prompts left waiting"
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null
+  counted || fail "entries after reinstalling: $(entries)"
+  power_off
+  # the first three are given back; the fourth counts, as would a prompt the update broke
+  for _ in 1 2 3 4; do abandon_prompt; done
+  start_vm
+  initrd_log=$(vm 'sudo journalctl -b -u mars-undo-initrd -o cat --no-pager') || fail "no initrd log"
+  [[ $initrd_log != *"is the system again"* ]] || fail "the abandoned prompts started the undo"
+  give_back_log=$(vm 'sudo journalctl -b -u mars-undo-give-back -o cat --no-pager') || fail "no give-back log"
+  [[ $give_back_log == *"this one counts"* ]] ||
+    fail "past three prompts left waiting, this boot's try was given back again"
+  [ "$(efi_var LoaderBootCountPath)" = '\loader\entries\mars+1-2.conf' ] ||
+    fail "after three free prompts, one counted prompt and this boot, the entry isn't at two tries used"
+  pass "three prompts left waiting cost no tries; the fourth and this boot each used one"
+  [ "$(check_result)" = good ] || fail "the boot after the abandoned prompts failed its check"
+  sleep 3
+  blessed || fail "not blessed: $(entries)"
+  pass "that boot was blessed, no undo"
+}
+
+section_broken() {
+  echo "== a broken update"
+  proven=$(image_sum /efi/EFI/mars/mars.efi)
+  vm "sudo pacman -U --noconfirm ~/standin/3/*.pkg.tar.zst $linux_package" >/dev/null
+  [ "$(standin_version)" = 3 ] || fail "the broken version isn't installed"
+  counted || fail "entries after the broken update: $(entries)"
+  point=$(undo_point)
+  [ "$(image_sum /efi/EFI/mars/mars.efi)" != "$proven" ] ||
+    fail "the boot image wasn't rebuilt by the broken update"
+  [ "$(image_sum /efi/EFI/mars/undo-$point.efi)" = "$proven" ] ||
+    fail "undo-$point.efi isn't the image the system ran on before the update"
+  vm "sudo grep -qx 'uki /EFI/mars/undo-$point.efi' /efi/loader/entries/mars-undo-$point.conf" ||
+    fail "mars-undo-$point.conf doesn't boot undo-$point.efi: $(vm "sudo cat /efi/loader/entries/mars-undo-$point.conf")"
+  pass "the broken update rebuilt the boot image; the undo entry boots the one the system ran on"
+  # subvolumes made since the snapshot: root's is carried over to the restored system, a user's
+  # (one could have linked its folder into /etc in the snapshot) stays behind
+  vm 'sudo btrfs -q subvolume create /var/lib/mars-test-nested &&
+    echo kept | sudo tee /var/lib/mars-test-nested/file >/dev/null &&
+    mkdir -p /var/tmp/mars-test-user && btrfs -q subvolume create /var/tmp/mars-test-user/sub' ||
+    fail "couldn't make the test subvolumes"
+  # an admin's own subvolumes at the top level, named like the undo's
+  top_level 'sudo btrfs -q subvolume create /run/mars-test-top/@new-home /run/mars-test-top/@undone-mine' ||
+    fail "couldn't make the admin's subvolumes"
+  # the boot partition holds the two images and not a third: the undo puts its image back anyway
+  vm 'free=$(df --output=avail -B1 /efi | tail -n 1) size=$(sudo stat -c %s /efi/EFI/mars/mars.efi) &&
+    sudo dd if=/dev/zero of=/efi/mars-test-fill bs=1M count=$(( (free - size / 2) / 1048576 )) status=none && sync' ||
+    fail "couldn't fill the boot partition"
+  # boot 1 is started here; it, 2 and 3 restart by themselves, and 4 starts the undo entry
+  reboot_vm 'sudo systemctl reboot' 4 1500
+  for back in -1 -2 -3; do
+    log=$(check_log $back)
+    [[ $log == *"mars-standin-user.service crashed 3 times: this boot isn't good"* &&
+      $log == *"restarting: the session can't show what broke"* ]] ||
+      fail "boot $((4 + back)) of the broken update didn't restart itself after three crashes: $log"
+  done
+  pass "boots 1 to 3 of the broken update each restarted by themselves after the third crash"
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$point.conf" ] ||
+    fail "the fourth boot started $(efi_var LoaderEntrySelected), not mars-undo-$point.conf"
+  initrd_log=$(vm 'sudo journalctl -b -u mars-undo-initrd -o cat --no-pager') || fail "no initrd log"
+  [ "$(grep -c "is the system again" <<<"$initrd_log")" = 1 ] || fail "the undo didn't run in the initrd"
+  pass "the fourth boot started mars-undo-$point.conf by itself and put snapshot $point back"
+  # the snapshot was taken inside pacman's transaction, so it holds pacman's lock: the initrd
+  # takes it away, before any check could
+  [[ $initrd_log == *"removed pacman's lock from the restored system"* ]] ||
+    fail "the initrd didn't take pacman's lock out of the restored system"
+  pass "the initrd took pacman's lock out of the restored system"
+  [[ $initrd_log == *"carried /var/lib/mars-test-nested over"* &&
+    $initrd_log == *"/var/tmp/mars-test-user/sub isn't root's"* ]] &&
+    [ "$(vm 'sudo cat /var/lib/mars-test-nested/file')" = kept ] && vm 'test ! -e /var/tmp/mars-test-user/sub' ||
+    fail "the subvolumes made since the snapshot: $(grep -E 'carried|root.s|link' <<<"$initrd_log")"
+  vm 'sudo btrfs -q subvolume delete /var/lib/mars-test-nested'
+  pass "root's subvolume made since the snapshot was carried over; a user's stayed behind"
+  [ "$(standin_version)" = 2 ] || fail "after the undo mars-standin is $(standin_version), not 2"
+  pass "mars-standin is back at version 2"
+  # the undo entry has no try counter, so this boot is never assessed: mars-undo-after does the rest
+  await_after
+  [ "$(entries)" = "mars.conf " ] || fail "entries after the undo: $(entries)"
+  pass "the restored system is the normal entry again: $(entries)"
+  [ "$(image_sum /efi/EFI/mars/mars.efi)" = "$proven" ] ||
+    fail "the main boot image isn't the one snapshot $point ran on"
+  vm "sudo test ! -e /efi/EFI/mars/undo-$point.efi" || fail "the undo image is still there"
+  vm 'sudo rm -f /efi/mars-test-fill && sync'
+  pass "the main boot image is the one snapshot $point ran on, with no room for a third image"
+  top_level 'sudo test -d /run/mars-test-top/@new-home && sudo test -d /run/mars-test-top/@undone-mine &&
+    sudo btrfs -q subvolume delete /run/mars-test-top/@new-home /run/mars-test-top/@undone-mine' ||
+    fail "an admin's @new-home or @undone-mine was deleted"
+  pass "an admin's @new-home and @undone-mine outlived the undo"
+  [ "$(vm 'cat /proc/sys/kernel/panic')" = 10 ] || fail "kernel.panic is $(vm 'cat /proc/sys/kernel/panic'), not 10"
+  pass "a kernel panic restarts in 10 s"
+  verify=$(vm 'sudo sbctl verify' 2>&1) || fail "sbctl verify failed: $verify"
+  [[ $verify == *"/efi/EFI/mars/mars.efi is signed"* && $verify != *"not signed"* ]] ||
+    fail "sbctl verify: $verify"
+  vm 'sudo sbctl status' | grep 'Secure Boot:.*Enabled' >/dev/null || fail "Secure Boot is off"
+  pass "every boot file is signed and Secure Boot stayed on"
+  vm "sudo grep -q '\"snapshot\": $point,' /var/lib/mars-boot/undone-notice" ||
+    fail "no notice of the undo for the shell: $(vm 'sudo cat /var/lib/mars-boot/undone-notice')"
+  pass "the shell has its notice: $(vm 'sudo cat /var/lib/mars-boot/undone-notice')"
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null ||
+    fail "pacman can't run on the restored system (its lock came back with the snapshot?)"
+  counted || fail "entries after an update on the restored system: $(entries)"
+  pass "pacman runs on the restored system and the update took a new undo point: $(entries)"
+}
+
+section_desktop() {
+  echo "== a desktop that crashed three times inside its own unit"
+  local log
+  # Hyprland's stand-in, kept up by start-hyprland through its crashes: one run of the unit, the
+  # crashes only in mars-hyprland's note. The boot after the flag is set takes the flag away and
+  # notes a crash every 15 s once the check is looking, three in all: each comes before the unit
+  # has been up 20 s since the last, and the third (safe mode) only after 20 s in all
+  vm 'mkdir -p ~/.config/systemd/user && cat >~/.config/systemd/user/wayland-wm@.service' <<'EOF'
+[Service]
+ExecStart=/usr/bin/sh -c 'if rm /var/tmp/mars-test-desktop 2>/dev/null; then mkdir -p %t/mars; until [ "$$(systemctl is-active mars-undo-check.service)" = activating ]; do sleep 1; done; for i in 1 2 3; do sleep 15; date +%%s >>%t/mars/desktop-crashes; done; fi; exec sleep infinity'
+
+[Install]
+WantedBy=default.target
+EOF
+  vm 'systemctl --user daemon-reload && systemctl --user enable --now wayland-wm@hyprland.desktop.service &&
+    echo "user wayland-wm@hyprland.desktop.service" | sudo tee /etc/mars-undo/watch.d/desktop.conf >/dev/null' \
+    >/dev/null 2>&1 || fail "couldn't start the desktop stand-in"
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null
+  counted || fail "entries after the update: $(entries)"
+  vm 'sudo grep -qx "user wayland-wm@hyprland.desktop.service" /var/lib/mars-boot/watching' ||
+    fail "prepare didn't record the desktop stand-in as up: $(vm 'sudo cat /var/lib/mars-boot/watching')"
+  vm 'touch /var/tmp/mars-test-desktop'
+  # boot 1 is started here and restarts by itself; boot 2 has no crash
+  reboot_vm 'sudo systemctl reboot' 2 600
+  log=$(check_log -1)
+  [[ $log == *"wayland-wm@hyprland.desktop.service started again: counting from now"* &&
+    $log == *"wayland-wm@hyprland.desktop.service crashed 3 times: this boot isn't good"* &&
+    $log == *"restarting: the session can't show what broke"* && $log != *"stayed up"* ]] ||
+    fail "a desktop that crashed three times inside its unit wasn't found broken: $log"
+  pass "a desktop that crashed every 15 s inside its own unit was never counted up and made the boot restart by itself"
+  [ "$(check_result)" = good ] || fail "the boot after the crashes didn't pass: $(check_log 0)"
+  sleep 3
+  blessed || fail "not blessed: $(entries)"
+  pass "the next boot, with no crash, was blessed: $(entries)"
+  vm 'systemctl --user disable --now wayland-wm@hyprland.desktop.service && rm ~/.config/systemd/user/wayland-wm@.service &&
+    systemctl --user daemon-reload && sudo rm /etc/mars-undo/watch.d/desktop.conf' >/dev/null 2>&1 ||
+    fail "couldn't take the desktop stand-in away"
+}
+
+section_panic() {
+  echo "== a kernel panic"
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null
+  counted || fail "entries after reinstalling: $(entries)"
+  # the update's first try panics early in its boot, before any login prompt, once
+  vm 'printf "[Unit]\nDefaultDependencies=no\nAfter=local-fs.target\nConditionPathExists=/var/lib/mars-panic-once\n[Service]\nType=oneshot\nExecStart=/usr/bin/sh -c \"rm /var/lib/mars-panic-once; sync; echo c >/proc/sysrq-trigger\"\n[Install]\nWantedBy=sysinit.target\n" |
+    sudo tee /etc/systemd/system/mars-panic.service >/dev/null && sudo systemctl enable mars-panic &&
+    sudo touch /var/lib/mars-panic-once' >/dev/null 2>&1
+  reboot_vm 'sudo systemctl reboot' 1 600
+  [ "$(efi_var LoaderBootCountPath)" = '\loader\entries\mars+1-2.conf' ] ||
+    fail "the boot after the panic isn't the update's second try: $(efi_var LoaderBootCountPath)"
+  pass "the first try panicked and restarted by itself; this is the second try"
+  vm 'sudo systemctl disable mars-panic && sudo rm /etc/systemd/system/mars-panic.service' >/dev/null 2>&1
+  [ "$(standin_version)" = 2 ] && [ "$(check_result)" = good ] || fail "the boot after the panic isn't good"
+  sleep 3
+  blessed || fail "not blessed: $(entries)"
+  pass "the next boot was blessed: $(entries)"
+}
+
+section_system() {
+  echo "== a system unit that gives up"
+  vm 'sudo pacman -U --noconfirm ~/standin/1/*.pkg.tar.zst' >/dev/null
+  counted || fail "entries after the update: $(entries)"
+  point=$(undo_point)
+  vm 'sudo mkdir -p /etc/systemd/system/mars-standin.service.d &&
+    printf "[Service]\nExecStart=\nExecStart=/usr/bin/false\n" |
+    sudo tee /etc/systemd/system/mars-standin.service.d/fail.conf >/dev/null'
+  reboot_vm
+  [ "$(check_result)" = waiting ] || fail "the check didn't keep waiting with its system unit failed"
+  [[ $(trouble) == "failed $point "*" system mars-standin.service" ]] || fail "the note for the notice: $(trouble)"
+  [[ $(check_log 0) != *restarting* ]] || fail "a broken system unit restarted the machine"
+  pass "a system unit that gave up keeps the boot unproven, no restart, and the session's notice is noted"
+  refused 'systemctl start --no-ask-password mars-undo-now.service' ||
+    fail "the user started the undo from ssh, off the seat"
+  pass "off the seat, the user can't start the undo"
+  # the same boot, as if a user unit had broken it: that alone takes an admin
+  vm 'sudo cp /run/mars-undo/trouble /run/mars-undo/trouble.real &&
+    sudo sed -i "s/\tsystem\t/\tuser\t/" /run/mars-undo/trouble'
+  [[ $(trouble) == "failed $point "*" user mars-standin.service" ]] || fail "couldn't fake a user unit's trouble: $(trouble)"
+  refused 'sudo systemctl start mars-undo-now.service' || fail "the undo started for a user unit's trouble"
+  [[ $(vm 'sudo journalctl -b -u mars-undo-now -o cat --no-pager') == *"a user unit broke this boot"* ]] ||
+    fail "mars-undo-now refused for another reason: $(vm 'sudo journalctl -b -u mars-undo-now -o cat --no-pager')"
+  vm 'sudo mv /run/mars-undo/trouble.real /run/mars-undo/trouble'
+  pass "a user unit's trouble doesn't let even root's start of the undo through"
+  reboot_vm 'sudo systemctl start mars-undo-now.service'
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$point.conf" ] ||
+    fail "Undo Update started $(efi_var LoaderEntrySelected), not mars-undo-$point.conf"
+  await_after
+  [ "$(standin_version)" = 2 ] && vm 'test ! -e /etc/systemd/system/mars-standin.service.d/fail.conf' ||
+    fail "the undo didn't bring back 2 without the broken drop-in"
+  [ "$(entries)" = "mars.conf " ] || fail "entries after the undo: $(entries)"
+  pass "Undo Update started the undo entry at once and brought 2 back: $(entries)"
+}
+
+section_cutoff() {
+  echo "== an update cut off"
+  # finished, then a crash seconds later, before pacman's taking its lock away reached the disk:
+  # a hook after arm links the lock aside, put back once pacman is done (the same file)
+  vm 'sudo mkdir -p /etc/pacman.d/hooks &&
+    printf "[Trigger]\nOperation = Install\nOperation = Upgrade\nType = Package\nTarget = mars-standin\n\n[Action]\nDescription = keeps the lock\nWhen = PostTransaction\nExec = /usr/bin/ln -f /var/lib/pacman/db.lck /var/lib/pacman/db.lck.keep\n" |
+    sudo tee /etc/pacman.d/hooks/zzzz-mars-test-keep-lock.hook >/dev/null &&
+    sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst && sudo rm /etc/pacman.d/hooks/zzzz-mars-test-keep-lock.hook &&
+    sudo mv /var/lib/pacman/db.lck.keep /var/lib/pacman/db.lck && sync' >/dev/null
+  counted || fail "entries after reinstalling: $(entries)"
+  [ "$(vm 'sudo stat -c "%i %W" /var/lib/pacman/db.lck')" = "$(vm 'sudo head -n 1 /var/lib/mars-boot/started')" ] ||
+    fail "the lock put back isn't the update's own"
+  reboot_vm "sudo systemd-run --quiet --on-active=1 sh -c 'echo c >/proc/sysrq-trigger'"
+  [ "$(check_result)" = good ] || fail "a crash just after a finished update was taken for a cut-off one: $(check_log 0)"
+  [[ $(check_log 0) == *"removed pacman's lock, left by a crash that cut off no update"* ]] &&
+    vm 'test ! -e /var/lib/pacman/db.lck' || fail "the lock a finished update left is still there: $(check_log 0)"
+  sleep 3
+  blessed || fail "not blessed: $(entries)"
+  pass "a crash just after an update finished isn't a cut-off; its leftover lock is taken away"
+  # another lock than the last update's, with that update never finished: a later pacman cut
+  # off before it changed anything (a refresh, a download)
+  # (on a counted boot: a hook after prepare stopped the update, so it never finished)
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null
+  counted || fail "entries after reinstalling: $(entries)"
+  # (stopped before it started, it logged no transaction line past where prepare read the log)
+  vm 'sudo rm /var/lib/mars-boot/finished &&
+    sudo sed -i "2s/.*/$(stat -c %s /var/log/pacman.log)/" /var/lib/mars-boot/started &&
+    sudo touch /var/lib/pacman/db.lck && sync'
+  reboot_vm "sudo systemd-run --quiet --on-active=1 sh -c 'echo c >/proc/sysrq-trigger'"
+  [ "$(check_result)" = good ] || fail "a later pacman's lock was taken for a cut-off: $(check_log 0)"
+  [[ $(check_log 0) == *"removed pacman's lock, left by a crash that cut off no update"* ]] &&
+    vm 'test ! -e /var/lib/pacman/db.lck' || fail "the lock a later pacman left is still there: $(check_log 0)"
+  sleep 3
+  blessed || fail "not blessed: $(entries)"
+  pass "a later pacman's lock isn't a cut-off either; it is taken away"
+  # the power goes while a hook of the transaction runs: version 4's own
+  vm 'sudo touch /run/mars-test-hang &&
+    sudo systemd-run --quiet --unit=mars-test-pacman sh -c "pacman -U --noconfirm /home/mars/standin/4/*.pkg.tar.zst"'
+  for _ in $(seq 60); do vm 'pgrep -fx "/usr/bin/sleep 7777"' >/dev/null && break; sleep 2; done
+  vm 'pgrep -fx "/usr/bin/sleep 7777"' >/dev/null || fail "the update never reached its hanging hook"
+  # what tells a held lock from a left one
+  [ -n "$(vm 'sudo find /proc/[0-9]*/fd -maxdepth 1 -lname /var/lib/pacman/db.lck -print -quit 2>/dev/null')" ] ||
+    fail "no process has pacman's lock open while it runs a hook"
+  counted || fail "entries while the update runs: $(entries)"
+  # its own lock, held: pacman is still in it, nothing is cut off
+  vm 'sudo /usr/lib/mars-undo/mars-undo mark && sudo test ! -e /var/lib/mars-boot/cut-off' >/dev/null 2>&1 ||
+    fail "an update still running was noted as cut off"
+  point=$(undo_point)
+  # pacman's log reaches the disk: the mark, not a log ending in the start, keeps the cut-off
+  vm sync
+  pve "qm stop $vmid" >/dev/null
+  start_vm
+  [ "$(check_result)" = waiting ] || fail "a boot on a cut-off update didn't keep waiting"
+  [[ $(trouble) == "cut-off $point "*" system -" ]] || fail "the note for the notice: $(trouble)"
+  pass "a boot on an update the power cut off stays unproven and notes it for the session's notice"
+  [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off')" = mars-standin ] ||
+    fail "the boot noted $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1'), not mars-standin"
+  # Finish Update takes the lock away first, noting the cut-off itself; an upgrade that then
+  # fails changes nothing
+  vm 'sudo rm /var/lib/mars-boot/cut-off && sudo /usr/lib/mars-undo/mars-undo unlock' 2>/dev/null ||
+    fail "unlock failed on a lock nobody holds"
+  vm 'test ! -e /var/lib/pacman/db.lck' && [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off')" = mars-standin ] ||
+    fail "unlock left the lock, or noted $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  # the log read from here on: only the mark is left to keep the cut-off
+  vm 'sudo sed -i "2s/.*/$(stat -c %s /var/log/pacman.log)/" /var/lib/mars-boot/started && sync'
+  # and as if it had taken no undo point, started on a boot still being tried: the note names the
+  # earlier update the undo goes back past
+  vm 'sudo touch /var/lib/mars-boot/unproven-update && sync'
+  reboot_vm
+  since=$(vm "sudo cut -f2 /var/lib/mars-boot/points/$point")
+  [ "$(check_result)" = waiting ] && [[ $(trouble) == "cut-off $point "*" system - $since" ]] ||
+    fail "with its lock gone, the cut-off update was taken for a good one: $(check_log 0), noted $(trouble)"
+  vm 'sudo rm /var/lib/mars-boot/unproven-update'
+  pass "the cut-off stays noted once pacman's lock is gone, with the update the undo goes back past"
+  # as a cut while files were written leaves it: pacman's log (kept apart from the root, so not
+  # undone) ends in the transaction's start
+  vm 'echo "[2026-12-08T00:00:00+0000] [ALPM] transaction started" | sudo tee -a /var/log/pacman.log >/dev/null &&
+    sync'
+  reboot_vm 'sudo systemctl start mars-undo-now.service'
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$point.conf" ] ||
+    fail "Undo Update started $(efi_var LoaderEntrySelected), not mars-undo-$point.conf"
+  await_after
+  [ "$(standin_version)" = 2 ] || fail "after the undo mars-standin is $(standin_version), not 2"
+  vm 'test ! -e /var/lib/pacman/db.lck && test ! -e /usr/share/libalpm/hooks/50-mars-test-hang.hook &&
+    sudo test ! -e /var/lib/mars-boot/cut-off' ||
+    fail "pacman's lock, the hanging hook or the cut-off note outlived the undo"
+  vm 'sudo /usr/lib/mars-undo/mars-undo mark && sudo test ! -e /var/lib/mars-boot/cut-off &&
+    test ! -e /run/mars-undo/trouble' ||
+    fail "the undone update was taken for a cut-off again: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1'), $(trouble)"
+  pass "Undo Update brought 2 back, without pacman's lock, and the cut-off stays over"
+  # Finish Update after an update cut off in its last hook: every package is in pacman's database
+  # already, so the upgrade has nothing to do and the reinstall runs the hooks again. From a
+  # repository of the stand-in alone, so nothing else is upgraded.
+  vm 'sudo touch /run/mars-test-hang &&
+    sudo systemd-run --quiet --unit=mars-test-pacman sh -c "pacman -U --noconfirm /home/mars/standin/4/*.pkg.tar.zst"'
+  for _ in $(seq 60); do vm 'pgrep -fx "/usr/bin/sleep 7777"' >/dev/null && break; sleep 2; done
+  vm 'pgrep -fx "/usr/bin/sleep 7777"' >/dev/null || fail "the second update never reached its hanging hook"
+  counted || fail "entries while the second update runs: $(entries)"
+  # on disk before the cut, as the power going later would leave it: pacman's database has
+  # version 4 already, so only a reinstall runs its hooks again
+  vm sync
+  pve "qm stop $vmid" >/dev/null
+  start_vm
+  [ "$(check_result)" = waiting ] && [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off')" = mars-standin ] ||
+    fail "the second cut-off: $(check_result), noting $(vm 'sudo cat /var/lib/mars-boot/cut-off')"
+  [[ $(vm 'sudo journalctl -b -o cat -u mars-undo-mark.service') == *"an update was cut off: noted its packages"* ]] ||
+    fail "mars-undo-mark.service didn't note the cut-off early in the boot"
+  reinstalls() { vm 'grep -c "reinstalled mars-standin " /var/log/pacman.log || true'; }
+  # in no repository and not in pacman's cache: named, and still noted
+  vm 'printf "[options]\nArchitecture = auto\nSigLevel = Never\n" >~/standin/bare.conf'
+  vm '! ls /var/cache/pacman/pkg/mars-standin-4-* 2>/dev/null' || fail "version 4 is in pacman's cache already"
+  out=$(vm 'sudo /usr/lib/mars-undo/mars-undo redo --noconfirm --config /home/mars/standin/bare.conf 2>&1') &&
+    fail "redo said it finished a package it had nowhere to get"
+  [[ $out == *"not finished: mars-standin "* ]] && vm 'sudo test -e /var/lib/mars-boot/cut-off' ||
+    fail "redo without the package: $out"
+  pass "a package no repository or cache has is named, and the cut-off stays noted"
+  # from a repository of the stand-in alone, so nothing else is upgraded
+  vm 'mkdir -p ~/standin/repo && cp ~/standin/4/*.pkg.tar.zst ~/standin/repo/ &&
+    repo-add -q ~/standin/repo/standin.db.tar.gz ~/standin/repo/*.pkg.tar.zst &&
+    printf "[options]\nArchitecture = auto\nSigLevel = Never\n\n[standin]\nServer = file:///home/mars/standin/repo\n" >~/standin/pacman.conf'
+  before=$(reinstalls)
+  [[ $(trouble) == "cut-off "* ]] || fail "the boot told no session of the cut-off: $(trouble)"
+  out=$(vm 'sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf 2>&1') ||
+    fail "Finish Update failed: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'sudo test ! -e /var/lib/mars-boot/cut-off && test ! -e /var/lib/pacman/db.lck' && [ "$(standin_version)" = 4 ] ||
+    fail "after Finish Update: still noted, locked, or mars-standin $(standin_version)"
+  [ "$(reinstalls)" = $((before + 1)) ] || fail "Finish Update never reinstalled mars-standin"
+  [ -z "$(trouble)" ] && [[ $out != *"couldn't strike"* ]] ||
+    fail "after Finish Update a later session is still told of the cut-off ($(trouble)): $out"
+  pass "Finish Update reinstalled the cut-off package from a repository, and no later session is told of it"
+  # from pacman's cache when no repository has the version installed (the mark as a cut-off leaves it)
+  vm 'echo mars-standin | sudo tee /var/lib/mars-boot/cut-off >/dev/null &&
+    sudo cp ~/standin/4/*.pkg.tar.zst /var/cache/pacman/pkg/'
+  before=$(reinstalls)
+  vm 'sudo /usr/lib/mars-undo/mars-undo redo --noconfirm --config /home/mars/standin/bare.conf' >/dev/null 2>&1 ||
+    fail "redo from the cache failed: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'sudo test ! -e /var/lib/mars-boot/cut-off && sudo rm /var/cache/pacman/pkg/mars-standin-4-*' &&
+    [ "$(reinstalls)" = $((before + 1)) ] || fail "redo didn't reinstall mars-standin from pacman's cache"
+  pass "redo reinstalled it from pacman's cache when no repository had it"
+  # cut while its files were being written: libalpm writes the entry's desc and file list last,
+  # so its files are no package's (pacman -Q still lists it, by the folder's name). unlock puts
+  # it back whole (the mark stays), and Finish Update writes it whole
+  vm 'echo mars-standin | sudo tee /var/lib/mars-boot/cut-off >/dev/null &&
+    sudo rm /var/lib/pacman/local/mars-standin-4-1/desc /var/lib/pacman/local/mars-standin-4-1/files &&
+    ! pacman -Qo /usr/lib/systemd/system/mars-standin.service' >/dev/null 2>&1 ||
+    fail "couldn't take mars-standin's files out of pacman's database"
+  vm 'sudo /usr/lib/mars-undo/mars-undo unlock --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 ||
+    fail "unlock couldn't put mars-standin back into pacman's database"
+  [ "$(standin_version)" = 4 ] && vm 'pacman -Qo /usr/lib/systemd/system/mars-standin.service' >/dev/null 2>&1 &&
+    [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off')" = mars-standin ] ||
+    fail "after unlock: mars-standin $(standin_version), noted $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  before=$(reinstalls)
+  vm 'sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/cut-off' && [ "$(reinstalls)" = $((before + 1)) ] ||
+    fail "Finish Update didn't write the half-written mars-standin again"
+  pass "a package cut while being written goes back into pacman's database and is written whole"
+  # the same, with the mend that set its entry aside cut off before putting it back
+  vm 'echo mars-standin | sudo tee /var/lib/mars-boot/cut-off >/dev/null &&
+    sudo rm /var/lib/pacman/local/mars-standin-4-1/desc /var/lib/pacman/local/mars-standin-4-1/files &&
+    sudo mkdir -p /var/lib/pacman/mars-undo-torn &&
+    sudo mv /var/lib/pacman/local/mars-standin-4-1 /var/lib/pacman/mars-undo-torn/ && ! pacman -Q mars-standin' \
+    >/dev/null 2>&1 || fail "couldn't leave mars-standin's entry set aside"
+  vm 'sudo /usr/lib/mars-undo/mars-undo unlock --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'pacman -Qo /usr/lib/systemd/system/mars-standin.service && sudo test ! -e /var/lib/pacman/mars-undo-torn' \
+      >/dev/null 2>&1 && [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off')" = mars-standin ] ||
+    fail "the entry a cut-off mend set aside wasn't put back: $(vm 'sudo ls /var/lib/pacman/mars-undo-torn 2>&1')"
+  vm 'sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/cut-off' || fail "Finish Update after a cut-off mend didn't finish"
+  pass "an entry a cut-off mend set aside comes back, and Finish Update puts it right"
+  # interrupted (Ctrl-C, a closed terminal) or failed partway: pacman took its lock away, and its
+  # log says the transaction started and never completed
+  vm 'sudo rm /var/lib/mars-boot/finished &&
+    echo "[2026-12-08T00:00:00+0000] [ALPM] transaction started" | sudo tee -a /var/log/pacman.log >/dev/null'
+  # while a pacman still holds its lock, that log is its own transaction's, under way
+  vm 'sudo systemd-run --quiet --unit=mars-test-holder sh -c "exec 3>/var/lib/pacman/db.lck; exec sleep 600" &&
+    for i in $(seq 50); do
+      sudo find /proc/[0-9]*/fd -lname /var/lib/pacman/db.lck 2>/dev/null | grep -q . && break; sleep 0.2
+    done && sudo /usr/lib/mars-undo/mars-undo mark' >/dev/null 2>&1
+  vm 'sudo test ! -e /var/lib/mars-boot/cut-off' ||
+    fail "a transaction pacman is still in was noted as cut off"
+  vm 'sudo systemctl stop mars-test-holder && sudo rm -f /var/lib/pacman/db.lck'
+  pass "a transaction pacman is still in isn't taken for one cut off"
+  vm 'sudo /usr/lib/mars-undo/mars-undo mark' >/dev/null 2>&1
+  [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')" = mars-standin ] ||
+    fail "an interrupted transaction wasn't noted: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/cut-off && sudo test -e /var/lib/mars-boot/finished' ||
+    fail "Finish Update didn't finish the interrupted transaction"
+  pass "a transaction stopped partway with its lock gone is a cut-off too, and Finish Update finishes it"
+  # the next one cancelled after noting its packages, before noting itself (an rm that hangs
+  # there, killed) while that cut-off is still pending: the mark holds the cut-off's packages
+  # only, never the cancelled one's
+  local status
+  status=$(vm 'sudo rm /var/lib/mars-boot/finished && echo mars-standin | sudo tee /var/lib/mars-boot/targets >/dev/null &&
+    echo "[2026-12-08T00:00:00+0000] [ALPM] transaction started" | sudo tee -a /var/log/pacman.log >/dev/null &&
+    sudo mkdir -p /run/mars-test-bin && sudo cp /usr/bin/rm /run/mars-test-bin/rm.real &&
+    printf "#!/bin/sh\ncase \"\$*\" in *removals.next*) exec sleep 60 ;; esac\nexec /run/mars-test-bin/rm.real \"\$@\"\n" |
+      sudo tee /run/mars-test-bin/rm >/dev/null && sudo chmod 755 /run/mars-test-bin/rm &&
+    sudo mount --bind /run/mars-test-bin/rm /usr/bin/rm &&
+    { echo mars-cancelled | sudo timeout -s KILL 15 /usr/lib/mars-undo/mars-undo prepare - >/dev/null 2>&1; echo $?; }
+    sudo umount /usr/bin/rm; sudo /usr/bin/rm -r /run/mars-test-bin; sudo /usr/lib/mars-undo/mars-undo mark >/dev/null 2>&1 || true')
+  [ "$status" = 137 ] || fail "the prepare meant to hang after noting its packages ended with $status"
+  vm 'sudo grep -qx mars-cancelled /var/lib/mars-boot/targets' ||
+    fail "the cancelled prepare hung before noting its packages: $(vm 'sudo cat /var/lib/mars-boot/targets 2>&1')"
+  [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')" = mars-standin ] ||
+    fail "a transaction cancelled before noting itself joined the pending cut-off: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/cut-off' || fail "Finish Update didn't finish the pending cut-off"
+  pass "a transaction cancelled before noting itself, while a cut-off is pending, doesn't join it"
+  # killed in its hooks after "completed" (its mkinitcpio never ran), the lock then taken away by hand
+  vm 'sudo rm /var/lib/mars-boot/finished &&
+    echo "[2026-12-08T00:00:00+0000] [ALPM] transaction completed" | sudo tee -a /var/log/pacman.log >/dev/null &&
+    sudo /usr/lib/mars-undo/mars-undo mark' >/dev/null 2>&1
+  [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')" = mars-standin ] ||
+    fail "a transaction killed in its hooks wasn't noted: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/cut-off && sudo test -e /var/lib/mars-boot/finished' ||
+    fail "Finish Update didn't finish the transaction killed in its hooks"
+  pass "a transaction killed in its hooks, its lock gone, is a cut-off too, and Finish Update finishes it"
+  # its arm ran but couldn't write that it finished (a full disk): finished all the same
+  vm "sudo rm /var/lib/mars-boot/finished &&
+    printf '%s\n' '[2026-12-08T00:00:00+0000] [ALPM] transaction completed' \"[2026-12-08T00:00:00+0000] [ALPM] running 'zzz-mars-undo-arm.hook'...\" |
+      sudo tee -a /var/log/pacman.log >/dev/null && sudo /usr/lib/mars-undo/mars-undo mark" >/dev/null 2>&1
+  vm 'sudo test ! -e /var/lib/mars-boot/cut-off' ||
+    fail "a transaction whose arm ran was noted as cut off: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'date -Iseconds | sudo tee /var/lib/mars-boot/finished >/dev/null'
+  pass "a completed transaction whose arm ran isn't a cut-off, though arm couldn't write so"
+  # Ctrl-C in a hook (mkinitcpio writing the image): pacman runs the rest, arm too, and logs it
+  # completed; the image it left cut short makes it a cut-off all the same
+  vm 'sudo cp /efi/EFI/mars/mars.efi /var/tmp/mars-test-image && sudo mkdir -p /etc/pacman.d/hooks &&
+    printf "[Trigger]\nOperation = Install\nOperation = Upgrade\nType = Package\nTarget = mars-standin\n[Action]\nWhen = PostTransaction\nExec = /usr/bin/truncate -s 1M /efi/EFI/mars/mars.efi\n" |
+      sudo tee /etc/pacman.d/hooks/50-mars-test-cut-image.hook >/dev/null &&
+    sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null 2>&1 || fail "couldn't run the update whose image is cut short"
+  [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')" = mars-standin ] ||
+    fail "an update that left its boot image cut short wasn't noted: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  # finished while the image still comes out cut short: the packages are back, the image is why
+  local out
+  out=$(vm 'sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf 2>&1 || true')
+  [[ $out == *"reinstalled, but the boot image /efi/EFI/mars/mars.efi is missing or cut short"* && $out != *"not in a repository"* ]] ||
+    fail "Finish Update with the image still cut short said: $out"
+  vm 'sudo rm /etc/pacman.d/hooks/50-mars-test-cut-image.hook &&
+    sudo cp /var/tmp/mars-test-image /efi/EFI/mars/mars.efi && sudo rm /var/tmp/mars-test-image && sync &&
+    sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/cut-off' || fail "Finish Update didn't finish the update with its image cut short"
+  pass "an update whose boot image a hook left cut short is a cut-off, though pacman logged it completed"
+  # Ctrl-C in mkinitcpio before it wrote: the image is whole, but its kernel's modules are gone
+  vm 'printf "[Trigger]\nOperation = Install\nOperation = Upgrade\nType = Package\nTarget = mars-standin\n[Action]\nWhen = PostTransaction\nExec = /usr/bin/mv /usr/lib/modules/%s/pkgbase /var/tmp/mars-test-pkgbase\n" "$(uname -r)" |
+      sudo tee /etc/pacman.d/hooks/50-mars-test-old-kernel.hook >/dev/null &&
+    sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null 2>&1 || fail "couldn't run the update whose image starts a kernel gone"
+  [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')" = mars-standin ] ||
+    fail "an update that left the image of a kernel gone wasn't noted: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'sudo rm /etc/pacman.d/hooks/50-mars-test-old-kernel.hook &&
+    sudo mv /var/tmp/mars-test-pkgbase "/usr/lib/modules/$(uname -r)/pkgbase" &&
+    sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/cut-off' || fail "Finish Update didn't finish the update whose image starts a kernel gone"
+  pass "an update stopped before its boot image was written (the image's kernel is gone) is a cut-off"
+  # the same with that kernel's modules kept, as no package's files (kernel-modules-hook copies the
+  # running kernel's back after an upgrade): here its folder moved and linked back, which
+  # pacman -Qo follows to where no package has it
+  vm 'printf "[Trigger]\nOperation = Install\nOperation = Upgrade\nType = Package\nTarget = mars-standin\n[Action]\nWhen = PostTransaction\nExec = /bin/sh -c \"mv /usr/lib/modules/%s /usr/lib/modules/mars-test-kept && ln -s mars-test-kept /usr/lib/modules/%s\"\n" "$(uname -r)" "$(uname -r)" |
+      sudo tee /etc/pacman.d/hooks/50-mars-test-kept-kernel.hook >/dev/null &&
+    sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null 2>&1 || fail "couldn't run the update whose image starts a kernel kept as no package's"
+  vm 'test -L "/usr/lib/modules/$(uname -r)" && test -e "/usr/lib/modules/$(uname -r)/pkgbase"' ||
+    fail "the test hook didn't keep the kernel's modules as no package's"
+  [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')" = mars-standin ] ||
+    fail "an update that left the image of a kernel no package holds wasn't noted: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'sudo rm /etc/pacman.d/hooks/50-mars-test-kept-kernel.hook "/usr/lib/modules/$(uname -r)" &&
+    sudo mv /usr/lib/modules/mars-test-kept "/usr/lib/modules/$(uname -r)" &&
+    sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/cut-off' || fail "Finish Update didn't finish the update whose image starts a kernel kept"
+  pass "an update stopped before its boot image was written is a cut-off though the old kernel's modules were kept"
+  # a removal stopped at the snapshot (Ctrl-C there logs no transaction line): the next update,
+  # removing nothing, is still noted as this one
+  local out
+  out=$(vm 'printf "[2026-12-08T00:00:00+0000] [PACMAN] Running \047pacman -R mars-standin\047\n[2026-12-08T00:00:00+0000] [ALPM] running \04700-mars-undo-note-removals.hook\047...\n[2026-12-08T00:00:00+0000] [ALPM] running \04700-mars-undo-prepare.hook\047...\n" |
+      sudo tee -a /var/log/pacman.log >/dev/null && sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst 2>&1') ||
+    fail "couldn't run the update after a removal stopped at the snapshot: $out"
+  [[ $out != *"couldn't tell what this transaction removes"* ]] ||
+    fail "a removal stopped at the snapshot made the next update go unnoted: $out"
+  pass "a removal stopped at the snapshot doesn't keep the next update from being noted"
+  # a package being written when the cut came is out of pacman's database: it stays noted; one
+  # being removed that is gone comes off
+  vm 'printf "%s\n" mars-gone -mars-removed | sudo tee /var/lib/mars-boot/cut-off >/dev/null'
+  vm 'sudo /usr/lib/mars-undo/mars-undo redo --noconfirm --config /home/mars/standin/bare.conf' >/dev/null 2>&1 &&
+    fail "redo said it finished a package it had nowhere to get"
+  [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off')" = mars-gone ] ||
+    fail "redo left $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1'), not mars-gone"
+  vm 'sudo rm /var/lib/mars-boot/cut-off'
+  pass "a package the cut took out of the database stays noted; a finished removal comes off"
+  # a mark of finished removals alone runs no transaction, so no arm: redo counts the tries the
+  # cut-off boots used again itself (here the last one)
+  vm 'sudo sh -c "cd /efi/loader/entries && mv mars+*.conf mars+0-3.conf" &&
+    echo -mars-removed | sudo tee /var/lib/mars-boot/cut-off >/dev/null &&
+    sudo /usr/lib/mars-undo/mars-undo redo --noconfirm' >/dev/null 2>&1 &&
+    [[ $(entries) == *"mars+3.conf"* ]] && vm 'sudo test ! -e /var/lib/mars-boot/cut-off' ||
+    fail "redo with only finished removals left: $(entries)"
+  pass "Finish Update with nothing left to install counts the tries again"
+  # a removal the power cut off in a hook: the removals hook (before prepare) notes it as one,
+  # and Finish Update has nothing to install
+  vm 'mkdir -p ~/standin/extra && cat > ~/standin/extra/PKGBUILD' <<'EOF'
+pkgname=mars-extra
+pkgver=1
+pkgrel=1
+pkgdesc='removed in the undo test'
+arch=(any)
+options=(!debug !strip)
+package() { install -Dm644 /dev/null "$pkgdir/usr/share/mars-extra/1"; }
+EOF
+  vm 'cd ~/standin/extra && makepkg -f >/dev/null 2>&1 && sudo pacman -U --noconfirm ~/standin/extra/*.pkg.tar.zst' \
+    >/dev/null 2>&1 || fail "couldn't install mars-extra"
+  vm 'sudo mkdir -p /etc/pacman.d/hooks &&
+    printf "[Trigger]\nOperation = Remove\nType = Package\nTarget = mars-extra\n\n[Action]\nDescription = hangs\nWhen = PostTransaction\nExec = /bin/sh -c \"test ! -e /run/mars-test-hang || exec /usr/bin/sleep 7777\"\n" |
+      sudo tee /etc/pacman.d/hooks/50-mars-test-hang-remove.hook >/dev/null &&
+    sudo touch /run/mars-test-hang &&
+    sudo systemd-run --quiet --unit=mars-test-remove pacman -R --noconfirm mars-extra'
+  for _ in $(seq 60); do vm 'pgrep -fx "/usr/bin/sleep 7777"' >/dev/null && break; sleep 2; done
+  vm 'pgrep -fx "/usr/bin/sleep 7777"' >/dev/null || fail "the removal never reached its hanging hook"
+  vm sync
+  pve "qm stop $vmid" >/dev/null
+  start_vm
+  [ "$(check_result)" = waiting ] && [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off')" = -mars-extra ] ||
+    fail "the cut-off removal: $(check_result), noting $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'sudo /usr/lib/mars-undo/mars-undo finish --noconfirm --config /home/mars/standin/pacman.conf' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/cut-off && ! pacman -Q mars-extra' >/dev/null 2>&1 &&
+    [[ $(entries) == *"mars+3.conf"* ]] || fail "Finish Update didn't end the cut-off removal: $(entries)"
+  vm 'sudo rm /etc/pacman.d/hooks/50-mars-test-hang-remove.hook'
+  pass "a removal cut off is noted as one by the removals hook, and Finish Update ends it"
+  reboot_vm
+  [ "$(check_result)" = good ] || fail "the finished update's boot isn't good: $(check_log 0)"
+  sleep 3
+  blessed || fail "the finished update wasn't blessed: $(entries)"
+  pass "Finish Update reinstalled what the cut-off update left, and the next boot proved it"
+  # a lock another package manager holds is no cut-off: unlock leaves it and says so (exit 3)
+  local held=0
+  vm 'sudo touch /var/lib/pacman/db.lck &&
+    sudo systemd-run -q --unit=mars-test-holder sh -c "exec 9</var/lib/pacman/db.lck; exec sleep 7778" &&
+    for _ in $(seq 20); do pgrep -fx "sleep 7778" >/dev/null && break; sleep 0.5; done' >/dev/null 2>&1
+  vm 'sudo /usr/lib/mars-undo/mars-undo unlock --noconfirm' >/dev/null 2>&1 || held=$?
+  [ "$held" = 3 ] && vm 'test -e /var/lib/pacman/db.lck && sudo test ! -e /var/lib/mars-boot/cut-off' ||
+    fail "unlock on a held lock: exit $held, cut-off $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'sudo systemctl stop mars-test-holder && sudo rm /var/lib/pacman/db.lck' >/dev/null 2>&1 ||
+    fail "couldn't let the held lock go"
+  pass "unlock leaves a lock another package manager holds, notes no cut-off, and exits 3"
+  # the standin repository has only version 4: the next section starts from 2
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null
+}
+
+section_mount() {
+  echo "== a mount that fails"
+  vm 'sudo pacman -U --noconfirm ~/standin/1/*.pkg.tar.zst' >/dev/null
+  counted || fail "entries after the update: $(entries)"
+  point=$(undo_point)
+  vm 'echo "UUID=00000000-0000-0000-0000-000000000000 /mnt/gone ext4 x-systemd.device-timeout=5s 0 2" |
+    sudo tee -a /etc/fstab >/dev/null'
+  # three boots end at the emergency shell and restart; the fourth starts the undo entry
+  reboot_vm 'sudo systemctl reboot' 1 1500
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$point.conf" ] ||
+    fail "the fourth boot started $(efi_var LoaderEntrySelected), not mars-undo-$point.conf"
+  # the emergency boots never flush their journal to disk; the shell's own console is the serial one
+  restarts=$(pve "grep -c 'stopped at the emergency shell: restarting' $serial" || true)
+  [ "$restarts" = 3 ] || fail "$restarts boots restarted from the emergency shell, not 3"
+  await_after
+  [ "$(standin_version)" = 2 ] && ! vm 'grep -q /mnt/gone /etc/fstab' || fail "the undo didn't bring back 2 and its fstab"
+  pass "three boots restarted from the emergency shell, then the undo brought 2 back"
+}
+
+section_initrd() {
+  echo "== a root that won't mount in the initrd"
+  vm 'sudo pacman -U --noconfirm ~/standin/1/*.pkg.tar.zst' >/dev/null
+  counted || fail "entries after the update: $(entries)"
+  point=$(undo_point)
+  # after the update's snapshot, so the undo takes it away: the initrd mounts a subvolume that
+  # isn't there, and stops at its emergency shell
+  vm 'sudo mkdir -p /etc/systemd/system/sysroot.mount.d &&
+    printf "[Mount]\nOptions=subvol=@gone\n" | sudo tee /etc/systemd/system/sysroot.mount.d/gone.conf >/dev/null &&
+    echo "FILES+=(/etc/systemd/system/sysroot.mount.d/gone.conf)" |
+    sudo tee /etc/mkinitcpio.conf.d/gone.conf >/dev/null && sudo mkinitcpio -P >/dev/null 2>&1' ||
+    fail "rebuilding the boot image with a root that won't mount"
+  [[ $(initrd_files) == *sysroot.mount.d/gone.conf* ]] ||
+    fail "the boot image doesn't carry the broken mount"
+  reboot_vm 'sudo systemctl reboot' 1 1500
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$point.conf" ] ||
+    fail "the fourth boot started $(efi_var LoaderEntrySelected), not mars-undo-$point.conf"
+  restarts=$(pve "grep -c 'stopped at the emergency shell: restarting' $serial" || true)
+  [ "$restarts" = 3 ] || fail "$restarts boots restarted from the initrd's emergency shell, not 3"
+  await_after
+  [ "$(standin_version)" = 2 ] && vm 'test ! -e /etc/mkinitcpio.conf.d/gone.conf' ||
+    fail "the undo didn't bring back 2 without the broken mount"
+  pass "three boots restarted from the initrd's emergency shell, then the undo brought 2 back"
+}
+
+section_slow() {
+  echo "== a good update on a slow machine"
+  local cores memory
+  cores=$(pve "qm config $vmid" | sed -n 's/^cores: //p')
+  memory=$(pve "qm config $vmid" | sed -n 's/^memory: //p')
+  power_off
+  pve "qm set $vmid --cores 1 --memory 2048" >/dev/null
+  start_vm
+  # the boot image rebuilt too, and a loop that keeps the one core busy from early in the boot
+  vm "sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst $linux_package" >/dev/null
+  counted || fail "entries after the update: $(entries)"
+  vm 'printf "[Service]\nExecStart=/usr/bin/sh -c \"while :; do :; done\"\n[Install]\nWantedBy=sysinit.target\n" |
+    sudo tee /etc/systemd/system/mars-busy.service >/dev/null && sudo systemctl enable mars-busy' >/dev/null 2>&1
+  reboot_vm 'sudo systemctl reboot' 1 900
+  [ "$(vm nproc)" = 1 ] || fail "the VM didn't come up with one core"
+  [ "$(check_result)" = good ] || fail "a good update on a slow machine wasn't found good: $(check_log 0)"
+  sleep 3
+  blessed || fail "not blessed: $(entries)"
+  [[ $(efi_var LoaderEntrySelected) != mars-undo-* ]] || fail "the slow machine undid a good update"
+  pass "on one busy core and 2 GB, the good update was blessed: $(entries)"
+  vm 'sudo systemctl disable --now mars-busy && sudo rm /etc/systemd/system/mars-busy.service' >/dev/null 2>&1
+  power_off
+  pve "qm set $vmid --cores $cores --memory $memory" >/dev/null
+  start_vm
+}
+
+section_picked() {
+  echo "== an undo picked by hand after the update was blessed"
+  proven=$(image_sum /efi/EFI/mars/mars.efi)
+  vm "sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst $linux_package" >/dev/null
+  counted || fail "entries after the update: $(entries)"
+  point=$(undo_point)
+  [ "$(image_sum /efi/EFI/mars/mars.efi)" != "$proven" ] || fail "the boot image wasn't rebuilt by the update"
+  settle
+  [[ $(entries) == *"mars-undo-$point.conf"* ]] || fail "the blessed update's undo entry is gone: $(entries)"
+  # room for the two images and not a third
+  vm 'free=$(df --output=avail -B1 /efi | tail -n 1) size=$(sudo stat -c %s /efi/EFI/mars/mars.efi) &&
+    sudo dd if=/dev/zero of=/efi/mars-test-fill bs=1M count=$(( (free - size / 2) / 1048576 )) status=none && sync' ||
+    fail "couldn't fill the boot partition"
+  reboot_vm "sudo bootctl set-oneshot mars-undo-$point.conf && sudo systemctl reboot"
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$point.conf" ] ||
+    fail "the boot picked by hand started $(efi_var LoaderEntrySelected)"
+  await_after
+  [ "$(entries)" = "mars.conf " ] && [ "$(image_sum /efi/EFI/mars/mars.efi)" = "$proven" ] ||
+    fail "after an undo picked by hand: $(entries), $(vm 'sudo journalctl -b -u mars-undo-after -o cat --no-pager')"
+  vm 'sudo rm -f /efi/mars-test-fill && sync'
+  pass "an undo picked by hand after the update was blessed puts its boot image back, with no room for a third"
+}
+
+section_plain() {
+  echo "== a good boot"
+  reboot_vm
+  refused 'sudo systemctl start mars-undo-now.service' || fail "the undo started on a boot nothing broke"
+  [ "$(efi_var LoaderEntrySelected)" = mars.conf ] && blessed ||
+    fail "the plain boot: $(efi_var LoaderEntrySelected), $(entries)"
+  pass "on a boot nothing broke, Undo Update refuses"
+  # the check doesn't run on a boot not being tried: mark tells the session of a cut-off there
+  # (Finish Update only: no undo entry is this boot's) and takes a lock that cut off nothing away
+  # its time is the one kept when the mark was made, not a later prepare's
+  vm 'echo mars-standin | sudo tee /var/lib/mars-boot/cut-off >/dev/null &&
+    echo 2026-12-01T00:00:00+00:00 | sudo tee /var/lib/mars-boot/cut-off.when >/dev/null &&
+    sudo touch /var/lib/pacman/db.lck && sudo /usr/lib/mars-undo/mars-undo mark' >/dev/null 2>&1
+  [[ $(trouble) == "cut-off - 2026-12-01T00:00:00+00:00 system -" ]] && vm 'test ! -e /var/lib/pacman/db.lck' ||
+    fail "mark on a boot not being tried: noted $(trouble), lock $(vm 'ls /var/lib/pacman/db.lck 2>&1')"
+  vm 'sudo rm /var/lib/mars-boot/cut-off /var/lib/mars-boot/cut-off.when /run/mars-undo/trouble'
+  pass "on a boot not being tried, mark tells the session of a cut-off and takes a stale lock away"
+  # after drops the cut-off note once per undo: run again (one that failed partway), it keeps the
+  # note of an update cut off since
+  vm 'cd /var/lib/mars-boot && { sudo cp -a undone-handled /run/mars-test-handled || true; } &&
+    { sudo cp -a undone-notice /run/mars-test-notice || true; } &&
+    printf "999999\t-\t@undone-20000101-000000\t-\tunmarked\n" | sudo tee undone >/dev/null &&
+    echo mars-standin | sudo tee cut-off >/dev/null && sudo /usr/lib/mars-undo/mars-undo after' >/dev/null 2>&1
+  [ "$(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')" = mars-standin ] ||
+    fail "after run again dropped a later cut-off: $(vm 'sudo cat /var/lib/mars-boot/cut-off 2>&1')"
+  vm 'cd /var/lib/mars-boot && sudo rm -f cut-off undone undone-handled undone-notice &&
+    { ! sudo test -e /run/mars-test-handled || sudo mv /run/mars-test-handled undone-handled; } &&
+    { ! sudo test -e /run/mars-test-notice || sudo mv /run/mars-test-notice undone-notice; }'
+  pass "after run again for the same undo keeps the note of an update cut off since"
+  # two starts to resume from hibernation took tries of an update: back from sleep they come
+  # back; a sleep with no start in it changes nothing
+  local main='sudo sh -c "cd /efi/loader/entries && ls mars.conf mars+*.conf 2>/dev/null || true"'
+  vm 'sudo sh -c "cd /efi/loader/entries && mv mars.conf mars+3.conf" && sync &&
+    sudo /usr/lib/mars-undo/mars-undo sleep-before && ! findmnt -t vfat -M /efi &&
+    sudo sh -c "cd /efi/loader/entries && mv mars+3.conf mars+1-2.conf" && sync &&
+    sudo /usr/lib/mars-undo/mars-undo sleep-after' >/dev/null 2>&1
+  [ "$(vm "$main")" = mars+3.conf ] || fail "tries taken by resumes (or the partition stayed mounted): $(entries)"
+  vm 'sudo /usr/lib/mars-undo/mars-undo sleep-before && sudo /usr/lib/mars-undo/mars-undo sleep-after' >/dev/null 2>&1
+  [ "$(vm "$main")" = mars+3.conf ] || fail "a sleep with no start changed the entries: $(entries)"
+  vm 'sudo sh -c "cd /efi/loader/entries && mv mars+3.conf mars.conf" && sync'
+  [ "$(vm "$main")" = mars.conf ] || fail "couldn't put mars.conf back: $(entries)"
+  pass "hibernation unmounts the boot partition; the tries resumes took come back; a sleep with no start changes nothing"
+}
+
+for section in "${sections[@]}"; do
+  settle
+  "section_$section"
+done
+echo "PASSED: good ${sections[*]}"
