@@ -20,6 +20,8 @@ Appear {
 
     Glass {
         pill: true
+        blurred: false
+        ground: 1
         inset: bottomPill.around
         Row {
             spacing: bottomPill.gap

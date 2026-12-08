@@ -58,6 +58,8 @@ Appear {
 
     Glass {
         width: sheet.sheetWidth
+        blurred: false
+        ground: 1
         Column {
             width: sheet.sheetWidth - 2 * sheet.padX - 2
             x: sheet.padX

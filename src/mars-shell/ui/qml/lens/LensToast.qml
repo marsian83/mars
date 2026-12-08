@@ -21,6 +21,8 @@ Appear {
     Glass {
         pill: true
         packed: true
+        blurred: false
+        ground: 1
         Txt {
             text: toast.text
             leftPadding: toast.padX

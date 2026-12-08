@@ -19,6 +19,8 @@ Appear {
         Glass {
             id: closeGlass
             pill: true
+            blurred: false
+            ground: 1
             GlyphButton {
                 objectName: "lens.close"
                 activeFocusOnTab: false
@@ -35,6 +37,8 @@ Appear {
             id: hintGlass
             anchors.right: parent.right
             pill: true
+            blurred: false
+            ground: 1
             Item {
                 implicitWidth: hints.implicitWidth + 2 * bar.hintPad
                 implicitHeight: Math.max(bar.hintHeight, hints.implicitHeight)

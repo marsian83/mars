@@ -27,6 +27,9 @@ Everything chosen is in "doc" coordinates: logical px of the frozen shot. The ca
 
 - `lowLatency` (`src/shell/CONTEXT.md`, "Frame pacing"): the stroke is drawn under the pointer,
   and without it each frame waits a refresh while the wash and envelopes animate.
+- Every lens surface is opaque glass (`ground: 1`, not `blurred`): it sits over the frozen shot
+  in its own window, where the compositor's blur can't reach, so a see-through ground showed the
+  shot's text sharp through the search field.
 - Pills: the top bar only fades (it spans the screen); the search pill grows from 0.7 at the
   bottom, the sheet from 0.96, the context pill and chips from 0.92 toward their selection.
 - A loop smaller than 16 px past its 8 px pad is a tap: a word, else core's section under the

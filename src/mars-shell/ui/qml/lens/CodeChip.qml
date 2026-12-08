@@ -11,6 +11,8 @@ PlacedPill {
     Glass {
         pill: true
         packed: true
+        blurred: false
+        ground: 1
         inset: chip.inset
         CodeRow {
             lens: chip.lens
