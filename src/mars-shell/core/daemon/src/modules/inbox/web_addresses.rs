@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::fmt::Write;
+use std::fs;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -6,55 +8,36 @@ use regex::Regex;
 use super::look;
 use crate::util::py;
 
+#[cfg(not(test))]
+const SUFFIX_LIST: &str = "/usr/share/publicsuffix/public_suffix_list.dat";
+#[cfg(test)]
+const SUFFIX_LIST: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/inbox/public_suffix_list.dat"
+);
+const SUFFIX_LIST_NOTE: &str = "//";
 const SCHEME: &str = "https://";
 const ESCAPED_AMPERSAND: &str = "&amp;";
-const WEB_LABEL: &str = "www";
 const LONGEST_LABEL: usize = 63;
 const LONGEST_HOST: usize = 253;
 const LONGEST_PORT: usize = 5;
 const LONGEST_ENTITY: usize = 10;
-const SUBDOMAIN_LABELS: usize = 3;
-const SHORTEST_OWNER: usize = 2;
-const SHORTEST_SUBDOMAIN_OWNER: usize = 4;
 const UNLINKED_ELEMENTS: [&str; 2] = ["a", "code"];
 const PATH_STARTS: [char; 3] = ['/', '?', '#'];
 const JOINERS: &str = ".@-=+&%$\\/~*`|^#:";
 const CALL_OPENER: char = '(';
-const REGISTRY_LEVELS: [&str; 7] = ["ac", "co", "com", "edu", "gov", "net", "org"];
 
-const STANDALONE_ENDINGS: [&str; 5] = ["com", "edu", "gov", "io", "org"];
-const SUBDOMAIN_ENDINGS: [&str; 239] = [
-    "ac", "ad", "ae", "af", "ag", "ai", "al", "am", "ao", "app", "aq", "ar", "as", "at", "au",
-    "aw", "ax", "az", "ba", "bb", "bd", "be", "bf", "bg", "bh", "bi", "biz", "bj", "blog", "bm",
-    "bn", "bo", "br", "bs", "bt", "bw", "by", "bz", "ca", "cd", "cf", "cg", "ch", "ci", "ck", "cl",
-    "cloud", "cm", "cn", "co", "cr", "cu", "cv", "cw", "cx", "cy", "cz", "de", "dev", "dj", "dk",
-    "dm", "do", "dz", "ec", "ee", "eg", "es", "et", "eu", "fi", "fj", "fk", "fm", "fo", "fr", "ga",
-    "ge", "gf", "gg", "gh", "gi", "gl", "gm", "gn", "gp", "gq", "gr", "gs", "gt", "gu", "gw", "gy",
-    "hk", "hm", "hn", "hr", "ht", "hu", "ie", "il", "im", "info", "int", "iq", "ir", "is", "it",
-    "je", "jm", "jo", "jp", "ke", "kg", "kh", "ki", "km", "kn", "kr", "kw", "ky", "kz", "la", "lb",
-    "lc", "li", "lk", "lr", "ls", "lt", "lu", "lv", "ly", "ma", "mc", "me", "mg", "mh", "mil",
-    "mm", "mn", "mo", "mp", "mq", "mr", "mt", "mu", "mv", "mw", "mx", "my", "mz", "na", "nc", "ne",
-    "net", "nf", "ng", "ni", "nl", "no", "np", "nr", "nu", "nz", "om", "online", "pa", "pe", "pf",
-    "pg", "ph", "pn", "pr", "pw", "qa", "re", "ro", "ru", "rw", "sa", "sb", "sd", "se", "sg",
-    "shop", "si", "site", "sk", "sl", "sm", "sn", "sr", "ss", "st", "store", "su", "sv", "sx",
-    "sy", "sz", "tc", "td", "tech", "tg", "th", "tj", "tk", "tl", "tm", "tn", "to", "tr", "tt",
-    "tv", "tw", "tz", "ua", "ug", "uk", "us", "uy", "uz", "va", "vc", "ve", "vg", "vi", "vn", "vu",
-    "wf", "wiki", "ws", "xyz", "ye", "yt", "za", "zm", "zw",
-];
-const CODE_ENDINGS: [&str; 19] = [
-    "cc", "gd", "id", "in", "md", "mk", "ml", "ms", "pk", "pl", "pm", "ps", "pt", "py", "rs", "sc",
-    "sh", "so", "tf",
-];
+static WEB_ENDINGS: LazyLock<HashSet<Box<str>>> =
+    LazyLock::new(|| match fs::read_to_string(SUFFIX_LIST) {
+        Ok(list) => endings_in(&list),
+        Err(error) => {
+            log::warn!("inbox: no bare address is linked, {SUFFIX_LIST}: {error}");
+            HashSet::new()
+        }
+    });
 
 static COMBINING_MARK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A\p{M}").expect("the combining mark pattern is valid"));
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Ending {
-    Standalone,
-    NeedsSubdomain,
-    Code,
-}
 
 #[derive(Clone, Copy)]
 struct ScannedPath {
@@ -161,11 +144,19 @@ fn opens_address(before: Option<char>) -> bool {
     before.is_none_or(|c| !joins(c))
 }
 
+fn endings_in(list: &str) -> HashSet<Box<str>> {
+    list.lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|rule| !rule.starts_with(SUFFIX_LIST_NOTE))
+        .map(|rule| rule.rsplit_once('.').map_or(rule, |(_, ending)| ending))
+        .filter(|ending| ending.is_ascii())
+        .map(|ending| ending.to_ascii_lowercase().into_boxed_str())
+        .collect()
+}
+
 fn address_end(made: &str, at: usize, last_path: &mut Option<ScannedPath>) -> Option<usize> {
     let rest = &made[at..];
     let host = host_at(rest)?;
-    let labels: Vec<&str> = host.split('.').collect();
-    let ending = ending_of(&labels)?;
     let after_host = at + host.len() + port_length(&rest[host.len()..]);
     let (end, clean) = if made[after_host..].starts_with(PATH_STARTS) {
         let path = match *last_path {
@@ -176,12 +167,7 @@ fn address_end(made: &str, at: usize, last_path: &mut Option<ScannedPath>) -> Op
     } else {
         (after_host, ends_cleanly(&made[after_host..]))
     };
-    let has_path = made[after_host..end].starts_with('/');
-    let stands_alone = has_path
-        || under_a_registry(&labels)
-        || on_the_web(&labels)
-        || named_enough(ending, &labels);
-    (stands_alone && clean).then_some(end)
+    clean.then_some(end)
 }
 
 fn host_at(rest: &str) -> Option<&str> {
@@ -193,57 +179,16 @@ fn host_at(rest: &str) -> Option<&str> {
         .take_while(|&b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
         .count();
     let host = rest[..run].trim_end_matches('.');
-    (host.contains('.') && host.len() <= LONGEST_HOST).then_some(host)
-}
-
-fn ending_of(labels: &[&str]) -> Option<Ending> {
-    let &ending = labels.last()?;
-    let owner = owner(labels)?;
-    let well_formed = labels.iter().all(|label| {
+    let (_, ending) = host.rsplit_once('.')?;
+    let well_formed = host.split('.').all(|label| {
         (1..=LONGEST_LABEL).contains(&label.len())
             && !label.starts_with('-')
             && !label.ends_with('-')
     });
-    if !well_formed || !owner.bytes().any(|b| b.is_ascii_alphabetic()) {
-        return None;
-    }
-    let listed = |endings: &[&str]| endings.binary_search(&ending).is_ok();
-    if listed(&STANDALONE_ENDINGS) {
-        Some(Ending::Standalone)
-    } else if listed(&SUBDOMAIN_ENDINGS) {
-        Some(Ending::NeedsSubdomain)
-    } else if listed(&CODE_ENDINGS) {
-        Some(Ending::Code)
-    } else {
-        None
-    }
-}
-
-fn owner<'made>(labels: &[&'made str]) -> Option<&'made str> {
-    labels.iter().rev().nth(1).copied()
-}
-
-fn named_enough(ending: Ending, labels: &[&str]) -> bool {
-    let owner_length = owner(labels).map_or(0, str::len);
-    match ending {
-        Ending::Standalone => owner_length >= SHORTEST_OWNER,
-        Ending::NeedsSubdomain => {
-            labels.len() == SUBDOMAIN_LABELS && owner_length >= SHORTEST_SUBDOMAIN_OWNER
-        }
-        Ending::Code => false,
-    }
-}
-
-fn under_a_registry(labels: &[&str]) -> bool {
-    labels.len() >= SUBDOMAIN_LABELS
-        && owner(labels).is_some_and(|level| REGISTRY_LEVELS.contains(&level))
-}
-
-fn on_the_web(labels: &[&str]) -> bool {
-    labels.len() >= SUBDOMAIN_LABELS
-        && labels
-            .first()
-            .is_some_and(|first| first.eq_ignore_ascii_case(WEB_LABEL))
+    (well_formed
+        && host.len() <= LONGEST_HOST
+        && WEB_ENDINGS.contains(ending.to_ascii_lowercase().as_str()))
+    .then_some(host)
 }
 
 fn port_length(rest: &str) -> usize {
@@ -309,24 +254,41 @@ mod tests {
     }
 
     #[test]
-    fn the_endings_are_lower_case_sorted_and_apart() {
-        for endings in [
-            &STANDALONE_ENDINGS[..],
-            &SUBDOMAIN_ENDINGS[..],
-            &CODE_ENDINGS[..],
+    fn the_endings_are_the_last_label_of_every_rule_in_the_list() {
+        let endings = endings_in(
+            "// ===BEGIN ICANN DOMAINS===\ncom\nco.UK\n*.ck\n!www.ck\nрф\n\n// a note.org\n",
+        );
+        let mut found: Vec<_> = endings.iter().map(AsRef::as_ref).collect();
+        found.sort_unstable();
+        assert_eq!(found, ["ck", "com", "uk"]);
+        assert!(endings_in("").is_empty());
+    }
+
+    #[test]
+    fn a_name_with_a_real_ending_is_linked_in_any_case() {
+        for text in [
+            "n.alicedoe.me",
+            "alicedoe.me",
+            "x.com",
+            "1.com",
+            "README.md",
+            "ok.so",
+            "B.COM",
+            "ASP.NET",
+            "done.Now",
+            "irctc.co.in",
+            "docs.rs/serde",
+            "self.user.id",
+            "main.rs:42",
+            "www.example.so",
         ] {
-            assert!(endings.is_sorted());
-            assert!(endings.iter().all(|e| *e == e.to_ascii_lowercase()));
+            assert_eq!(linked(text), link(text), "{text}");
         }
-        let elsewhere = |e: &&str| SUBDOMAIN_ENDINGS.contains(e) || CODE_ENDINGS.contains(e);
-        assert!(!STANDALONE_ENDINGS.iter().any(elsewhere));
-        assert!(!SUBDOMAIN_ENDINGS.iter().any(|e| CODE_ENDINGS.contains(e)));
     }
 
     #[test]
     fn a_bare_address_is_linked_without_what_ends_its_sentence() {
         let cases = [
-            ("n.alicedoe.me", link("n.alicedoe.me")),
             ("see example.com.", format!("see {}.", link("example.com"))),
             ("(example.com)", format!("({})", link("example.com"))),
             ("“example.com”!", format!("“{}”!", link("example.com"))),
@@ -335,14 +297,17 @@ mod tests {
                 "x.com/a?b=1&c=2, ok",
                 format!("{}, ok", link("x.com/a?b=1&amp;c=2")),
             ),
-            ("t.me/somebody", link("t.me/somebody")),
             ("“x.com/a”", format!("“{}”", link("x.com/a"))),
             ("x.com/a…", format!("{}…", link("x.com/a"))),
-            ("ok.so?(x.com/a b", format!("ok.so?({} b", link("x.com/a"))),
+            ("ok.so?(x.com/a b", format!("{} b", link("ok.so?(x.com/a"))),
             ("my-site.co.uk:8080/x", link("my-site.co.uk:8080/x")),
             (
                 "\"example.com\"",
                 format!("&quot;{}&quot;", link("example.com")),
+            ),
+            (
+                "print(self.user.id)",
+                format!("print({})", link("self.user.id")),
             ),
         ];
         for (text, expected) in cases {
@@ -351,102 +316,27 @@ mod tests {
     }
 
     #[test]
-    fn a_name_with_a_path_registry_or_web_label_is_linked_whatever_its_ending() {
+    fn a_name_without_a_real_ending_or_joined_to_words_stays_words() {
         for text in [
-            "docs.rs/serde",
-            "notion.so/page",
-            "irctc.co.in",
-            "bbc.co.uk",
-            "www.example.so",
-            "blog.example.me",
-            "alicedoe.me/notes",
-            "mail.google.de",
-            "tokopedia.co.id",
-            "daraz.com.pk",
-            "socket.io",
-        ] {
-            assert_eq!(linked(text), link(text), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_name_that_reads_as_words_code_or_a_file_stays_words() {
-        for text in [
-            "README.md",
-            "main.rs:42",
-            "setup.py?",
-            "config.h.in",
-            "notion.so",
-            "ok.so",
-            "tell.me",
-            "thik.hu",
-            "abhi.kr",
-            "self.app",
-            "look.at",
-            "x.com",
-            "b.com",
-            "B.COM",
-            "ASP.NET",
-            "COMMAND.COM",
-            "London.UK",
-            "Gen.AI",
-            "LG.TV",
-            "EXAMPLE.COM",
-            "sorry.im late",
-            "pls.dm me",
-            "send.ss",
-            "nice.gg",
-            "bro.fr",
-            "the.PR",
-            "self.net",
-            "np.int",
-            "torch.mm",
-            "env.dev",
-            "duration.ms",
-            "hh.mm.ss",
-            "logo.ai",
-            "configure.ac",
-            "main.mm",
-            "Code.gs",
-            "messages.mo",
-            "top.sv",
-            "kernel.cl",
-            "data.nc",
-            "water.xyz",
-            "emacs.info",
-            "just.do.it",
-            "works.for.me",
-            "let.it.be",
-            "sounds.good.to.me",
-            "you.are.good.at",
-            "(df.info)",
-            "print(self.user.id)",
-            "event.target.id",
-            "request.user.pk",
-            "event.time.ms",
-        ] {
-            assert_eq!(linked(text), escape(text), "{text}");
-        }
-    }
-
-    #[test]
-    fn what_only_looks_like_an_address_stays_words() {
-        for text in [
-            "done.Now we go",
+            "foo.bar.baz",
+            "hello.wurld",
+            "v1.2.3",
+            "192.168.1.1",
+            "e.g. this, i.e. that",
             "bob@example.com",
             "src/main.rs",
             "~/notes.com",
-            "e.g. this, i.e. that",
-            "v1.2.3 and 3.5.in",
             "foo_bar.com",
             "df.info()",
             "AT&T.com",
             "example.com's page",
             "veo.co\u{301}mo",
             "x.com-ish",
+            "x.comfoo",
             "#tag.com",
             "a..com",
             "-x.com",
+            "x-.com",
             "mailto:x.com",
             "example.com:42:10",
             "example.com.au1",
@@ -480,8 +370,8 @@ mod tests {
             "<code>&#x2009;example.com&#x2009;</code>"
         );
         assert_eq!(
-            markup("```\nexample.com\n``` then x.com/a", &[]),
-            format!("<code>example.com</code> then {}", link("x.com/a"))
+            markup("```\nexample.com\n``` then x.com", &[]),
+            format!("<code>example.com</code> then {}", link("x.com"))
         );
         assert_eq!(
             markup("@bob.com hi", &["bob.com".to_string()]),

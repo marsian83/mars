@@ -159,6 +159,9 @@ dkms v4l2loopback-dkms jsoncpp gst-plugin-libcamera
 # clipboard pictures WebP, and the Inbox's viewer plays video
 qt6-base>=6.12 qt6-declarative>=6.12 qt6-wayland qt6-shadertools qt6-svg qt6-imageformats
 qt6-multimedia qt6-multimedia-ffmpeg layer-shell-qt
+# the Inbox links an address typed without https:// when its ending is a real one: mars-core
+# reads the endings from the Public Suffix List
+publicsuffix-list
 # Settings > Shortcuts: mars-core names a recorded key from the keyboard layout, as Hyprland does
 libxkbcommon
 # the file picker's PDF previews: the first page drawn by pdftoppm

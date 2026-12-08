@@ -1,0 +1,31 @@
+// A few rules of the Public Suffix List (https://publicsuffix.org/list/), in its format.
+
+// ===BEGIN ICANN DOMAINS===
+
+com
+info
+net
+org
+io
+id
+co.id
+in
+co.in
+md
+me
+rs
+so
+uk
+co.uk
+now
+
+// ck : https://www.iana.org/domains/root/db/ck.html
+*.ck
+!www.ck
+
+// ===END ICANN DOMAINS===
+// ===BEGIN PRIVATE DOMAINS===
+
+github.io
+
+// ===END PRIVATE DOMAINS===
