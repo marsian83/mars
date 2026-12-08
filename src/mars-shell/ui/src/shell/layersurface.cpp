@@ -294,6 +294,9 @@ void LayerSurface::sync()
             destroyWindow();
         return;
     }
+    QScreen *wanted = targetScreen();
+    if (m_window && !m_window->isVisible() && wanted && wanted != m_screen)
+        destroyWindow();
     if (!m_window) {
         createWindow();
     } else if (!m_window->isVisible()) {

@@ -7,7 +7,8 @@ Windows, layer surfaces, frame pacing and measuring: what QML can't do itself.
 - `LayerSurface` (wlr-layer-shell through LayerShellQt) and `AppSurface` (an xdg toplevel, for the Inbox and Dictation) hold their items for their whole
   life. Their QQuickWindow (GL context, render thread, scene graph) exists only while `shown`,
   unless `keepWindow` (PanelSlot sets it on warm key-driven panels: an open ~20 ms sooner for
-  ~4.7 MB).
+  ~4.7 MB). A kept window is made again when it opens while another screen has focus: a layer
+  surface's output is fixed when it is made.
 - `Shell::scheduleTrim`: 500 ms after the last window closes, `malloc_trim(0)` gives back the
   heap a destroyed window left. Deleting a
   QQuickWindow waits for its render thread, so nothing of it is in use by then; every close
