@@ -390,6 +390,7 @@ fn pages_rank_below_apps(ui: &mut Client, results: &mut Results) {
         rows_seen(&shown),
         [
             seen("Firefox", "", "Application"),
+            seen("Browsers", "", "Settings › Apps"),
             seen(
                 "Firefox tips",
                 "firefox-tips.example.net · visited 2 days ago",
@@ -539,7 +540,13 @@ fn an_unreadable_history_gives_no_pages() {
     let shown = typed(&mut ui, &mut results, 1, "example");
     assert_eq!(rows_seen(&shown), [seen("example", "Search Google", "Web")]);
     let shown = typed(&mut ui, &mut results, 2, "firefox");
-    assert_eq!(rows_seen(&shown), [seen("Firefox", "", "Application")]);
+    assert_eq!(
+        rows_seen(&shown),
+        [
+            seen("Firefox", "", "Application"),
+            seen("Browsers", "", "Settings › Apps"),
+        ]
+    );
     drop(core);
     remove_dir_if_present(&world.dir);
 }

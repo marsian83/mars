@@ -208,10 +208,15 @@ pub fn eventually(within: Duration, mut holds: impl FnMut() -> bool) {
     }
 }
 
-#[must_use]
-pub fn snap(socket: &Path, topic: &str) -> serde_json::Value {
+fn subscribed(socket: &Path, topic: &str) -> Client {
     let mut client = Client::connect(socket, Role::Ctl).unwrap();
     client.sub(&[topic]).unwrap().unwrap();
+    client
+}
+
+#[must_use]
+pub fn snap(socket: &Path, topic: &str) -> serde_json::Value {
+    let mut client = subscribed(socket, topic);
     let mut mirror = Mirror::new();
     let first = until(&mut client, LONG_WAIT, is_published_snap);
     let mut whole = mirror.apply(&first).expect("a snapshot always applies");
@@ -222,6 +227,15 @@ pub fn snap(socket: &Path, topic: &str) -> serde_json::Value {
         whole = mirror.apply(&part).expect("a snapshot's parts follow it");
     }
     mirror.get(topic).cloned().unwrap_or_default()
+}
+
+#[must_use]
+pub fn published(socket: &Path, topic: &str) -> bool {
+    let mut client = subscribed(socket, topic);
+    let first = until(&mut client, LONG_WAIT, |msg| {
+        matches!(msg, FromCore::Snap { .. })
+    });
+    is_published_snap(&first)
 }
 
 #[must_use]

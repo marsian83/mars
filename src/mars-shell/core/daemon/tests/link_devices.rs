@@ -6,7 +6,7 @@
 pub mod common;
 
 use common::link::{Fake, SENT_ID, State, device};
-use common::{Bus, BusKind, Core, LONG_WAIT, eventually, snap};
+use common::{Bus, BusKind, Core, LONG_WAIT, eventually, published, snap};
 use mars_core_proto::Role;
 use serde_json::{Value, json};
 
@@ -135,7 +135,7 @@ fn the_devices_topic_is_built_only_while_the_panel_or_shelf_shows() {
     eventually(LONG_WAIT, || {
         snap(&core.socket(), "link.bar")["glyph"] == "phone"
     });
-    assert!(devices()["devices"].is_null());
+    assert!(!published(&core.socket(), "link.devices"));
     let mut ui = core.client(Role::Ui);
     ui.call("ui.shown", json!({"surfaces": ["bar", "devices.shelf"]}))
         .unwrap()
