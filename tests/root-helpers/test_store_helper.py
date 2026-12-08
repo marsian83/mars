@@ -30,6 +30,8 @@ class StoreRig:
         helper.REMOVED = helper.STATE / "removed"
         helper.HOOK = base / "00-mars-store-lock.hook"
         helper.DB_LOCK = base / "db.lck"
+        helper.UNDO = base / "mars-undo"
+        helper.CUT_OFF = base / "cut-off"
         outputs = dict(outputs or {})
         outputs.setdefault(("pacman-conf", "CacheDir"), f"{self.cache}\n")
         self.sub = FakeSubprocess(outputs, popen)
@@ -70,6 +72,7 @@ class PacmanHook:
         self.writing = threading.Event()
         self.go_on = threading.Event()
         self.hook.os = os_proxy(getppid=lambda: pacman_pid, pwrite=self.pwrite)
+        self.hook.parent_of = no_parent
         rig.helper.RUN.mkdir(exist_ok=True)
         rig.helper.PACMAN_PID.write_text(f"{pacman_pid}\n")
         self.result = None
@@ -84,6 +87,10 @@ class PacmanHook:
         with contextlib.redirect_stdout(out):
             code = self.hook.main()
         self.result = (code, out.getvalue())
+
+
+def no_parent(pid):
+    raise OSError(f"no /proc/{pid}")
 
 
 def job(rig, verb, args):
@@ -394,6 +401,137 @@ class Repair(StoreCase):
             ["pacman", "-Swu", "--noconfirm"],
             ["pacman", "-Su", "--needed", "--noconfirm"],
             ["pacman", "-S", "--noconfirm", "--", "alice", "bob"]])
+
+    def undo_rig(self, **kwargs):
+        rig = self.rig(**kwargs)
+        rig.helper.UNDO.write_text("")
+        rig.helper.DB_LOCK.write_text("")
+        rig.helper.pacman_running = lambda: self.fail("mars-undo looks for a running pacman itself")
+        return rig
+
+    def test_with_mars_undo_its_unlock_takes_the_lock_away_before_the_upgrade(self):
+        rig = self.undo_rig()
+        self.assertEqual(job(rig, "repair", []), 0)
+        self.assertTrue(rig.helper.DB_LOCK.exists())
+        self.assertEqual(rig.pacman_calls(), [
+            [str(rig.helper.UNDO), "unlock", "--noconfirm"],
+            ["pacman", "-Sy", "--noconfirm"],
+            ["pacman", "-Swu", "--noconfirm"],
+            ["pacman", "-Su", "--needed", "--noconfirm"]])
+
+    def test_a_cut_off_update_is_redone_after_the_upgrade_and_before_missing_files(self):
+        rig = self.undo_rig(outputs={("pacman", "-Qqn"): "alice\n", ("pacman", "-Qkq"): "alice /usr/bin/alice\n"})
+        rig.helper.CUT_OFF.write_text("alice\n")
+        self.assertEqual(job(rig, "repair", []), 0)
+        self.assertEqual(rig.pacman_calls(), [
+            [str(rig.helper.UNDO), "unlock", "--noconfirm"],
+            ["pacman", "-Sy", "--noconfirm"],
+            ["pacman", "-Swu", "--noconfirm"],
+            ["pacman", "-Su", "--needed", "--noconfirm"],
+            [str(rig.helper.UNDO), "redo", "--noconfirm"],
+            ["pacman", "-S", "--noconfirm", "--", "alice"]])
+
+    def test_a_lock_another_package_manager_holds_stops_before_the_upgrade(self):
+        rig = self.undo_rig()
+        unlock = (str(rig.helper.UNDO), "unlock", "--noconfirm")
+        rig.sub.popen_script[unlock] = (
+            ["mars-undo: pacman's lock is held: another package manager is running"], 3)
+        self.assertEqual(job(rig, "repair", []), 1)
+        self.assertEqual(rig.said[-1]["failed"]["code"], "busy")
+        self.assertTrue(rig.said[-1]["failed"]["unchanged"])
+        self.assertEqual(rig.pacman_calls(), [list(unlock)])
+
+    def test_a_failed_redo_still_puts_back_missing_files_then_fails_as_not_finished(self):
+        rig = self.undo_rig(outputs={("pacman", "-Qqn"): "alice\n", ("pacman", "-Qkq"): "alice /usr/bin/alice\n"})
+        rig.helper.CUT_OFF.write_text("bob\n")
+        redo = (str(rig.helper.UNDO), "redo", "--noconfirm")
+        rig.sub.popen_script[redo] = (["mars-store: changing", "mars-undo: not in a repository or pacman's cache"], 1)
+        self.assertEqual(job(rig, "repair", []), 1)
+        self.assertEqual(rig.pacman_calls()[-2:], [list(redo), ["pacman", "-S", "--noconfirm", "--", "alice"]])
+        failed = rig.said[-1]["failed"]
+        self.assertEqual(failed["code"], "pacman_failed")
+        self.assertEqual(failed["msg"], "Couldn't finish the update that was cut off: the log says what's left.")
+
+    def test_a_redo_that_failed_before_changing_anything_says_the_system_is_unchanged(self):
+        rig = self.undo_rig()
+        rig.helper.CUT_OFF.write_text("bob\n")
+        rig.sub.popen_script[(str(rig.helper.UNDO), "redo", "--noconfirm")] = ([], 1)
+        self.assertEqual(job(rig, "repair", []), 1)
+        self.assertEqual(rig.said[-1]["failed"]["msg"],
+                         "Couldn't finish the update that was cut off: the log says what's left. Your system is unchanged.")
+
+    def test_a_redo_that_fails_for_a_known_reason_says_that_reason(self):
+        rig = self.undo_rig()
+        rig.helper.CUT_OFF.write_text("bob\n")
+        redo = (str(rig.helper.UNDO), "redo", "--noconfirm")
+        rig.sub.popen_script[redo] = (["error: Partition / too full: 1 blocks needed"], 1)
+        self.assertEqual(job(rig, "repair", []), 1)
+        self.assertEqual(rig.said[-1]["failed"]["code"], "no_space")
+
+    def test_a_failed_redo_then_failed_missing_files_says_the_later_and_logs_the_redo(self):
+        rig = self.undo_rig(outputs={("pacman", "-Qqn"): "alice\n", ("pacman", "-Qkq"): "alice /usr/bin/alice\n"})
+        rig.helper.CUT_OFF.write_text("bob\n")
+        rig.sub.popen_script[(str(rig.helper.UNDO), "redo", "--noconfirm")] = ([], 1)
+        rig.sub.popen_script[("pacman", "-S", "--noconfirm", "--", "alice")] = (["error: failed retrieving file"], 1)
+        self.assertEqual(job(rig, "repair", []), 1)
+        self.assertIn({"log": "the update that was cut off isn't finished"}, rig.said)
+        self.assertEqual(rig.said[-1]["failed"]["code"], "download_failed")
+
+    def canceled_at(self, rig, verb):
+        run = rig.helper.Job.run
+        def canceling(job, argv, *args, **kwargs):
+            if argv[:2] == [str(rig.helper.UNDO), verb]:
+                raise rig.helper.Failed("canceled")
+            return run(job, argv, *args, **kwargs)
+        rig.helper.Job.run = canceling
+
+    def test_a_cancel_during_the_unlock_ends_the_repair_there(self):
+        rig = self.undo_rig()
+        self.canceled_at(rig, "unlock")
+        self.assertEqual(job(rig, "repair", []), 1)
+        self.assertEqual(rig.said[-1]["failed"]["code"], "canceled")
+        self.assertEqual(rig.pacman_calls(), [])
+
+    def test_a_cancel_during_the_redo_skips_the_missing_files(self):
+        rig = self.undo_rig(outputs={("pacman", "-Qqn"): "alice\n", ("pacman", "-Qkq"): "alice /usr/bin/alice\n"})
+        rig.helper.CUT_OFF.write_text("bob\n")
+        self.canceled_at(rig, "redo")
+        self.assertEqual(job(rig, "repair", []), 1)
+        self.assertEqual(rig.said[-1]["failed"]["code"], "canceled")
+        self.assertNotIn(["pacman", "-S", "--noconfirm", "--", "alice"], rig.pacman_calls())
+
+    def test_an_unlock_that_fails_and_leaves_the_lock_stops_before_the_upgrade(self):
+        rig = self.undo_rig()
+        unlock = (str(rig.helper.UNDO), "unlock", "--noconfirm")
+        rig.sub.popen_script[unlock] = (["mars-undo: couldn't note the cut-off update"], 1)
+        self.assertEqual(job(rig, "repair", []), 1)
+        self.assertEqual(rig.said[-1]["failed"]["code"], "pacman_failed")
+        self.assertEqual(rig.pacman_calls(), [list(unlock)])
+
+    def test_the_pid_of_a_program_that_ended_is_not_left_for_the_hook_to_match(self):
+        rig = self.undo_rig()
+        seen = []
+        run = rig.sub.run
+        def looking(argv, **kwargs):
+            if argv[:2] == ["pacman", "-Qkq"]:
+                seen.append(rig.helper.PACMAN_PID.exists())
+            return run(argv, **kwargs)
+        rig.sub.run = looking
+        self.assertEqual(job(rig, "repair", []), 0)
+        self.assertEqual(seen, [False])
+
+    def test_an_unlock_that_took_the_lock_but_failed_after_goes_on_to_the_upgrade(self):
+        rig = self.undo_rig()
+        unlock = (str(rig.helper.UNDO), "unlock", "--noconfirm")
+        rig.sub.popen_script[unlock] = (["mars-undo: couldn't set aside a torn entry"], 1)
+        rig.helper.DB_LOCK.unlink()
+        self.assertEqual(job(rig, "repair", []), 0)
+        self.assertEqual(rig.pacman_calls(), [
+            list(unlock),
+            ["pacman", "-Sy", "--noconfirm"],
+            ["pacman", "-Swu", "--noconfirm"],
+            ["pacman", "-Su", "--needed", "--noconfirm"]])
+        self.assertIn({"log": "mars-undo couldn't make ready the update that was cut off"}, rig.said)
 
 
 class Cancel(StoreCase):

@@ -2,7 +2,9 @@ import contextlib
 import fcntl
 import io
 import os
+import shutil
 import signal
+import subprocess
 import threading
 import unittest
 
@@ -42,8 +44,15 @@ class LockCheck(unittest.TestCase):
         self.hook.PACMAN_PID = str(self.pid_file)
         self.hook.CHANGING = str(self.changing)
         self.hook.os = os_proxy(getppid=lambda: PACMAN)
+        self.parents = {}
+        self.hook.parent_of = self.parent_of
         self.clock = Clock()
         self.hook.time = namespace(monotonic=self.clock.monotonic, sleep=self.clock.sleep)
+
+    def parent_of(self, pid):
+        if pid not in self.parents:
+            raise OSError(f"no /proc/{pid}")
+        return self.parents[pid]
 
     def hold_job_lock(self):
         fd = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o600)
@@ -80,6 +89,42 @@ class LockCheck(unittest.TestCase):
         self.pid_file.write_text(f"{PACMAN}\n")
         self.assertEqual(self.run_hook(), (0, "mars-store: changing\n"))
         self.assertEqual(self.changing.read_text(), f"{PACMAN}\n")
+
+    def test_a_pacman_a_program_of_the_store_started_is_marked_with_that_programs_pid(self):
+        self.hold_job_lock()
+        self.parents = {PACMAN: 700, 700: 600, 600: 1}
+        self.pid_file.write_text("600\n")
+        self.assertEqual(self.run_hook(), (0, "mars-store: changing\n"))
+        self.assertEqual(self.changing.read_text(), "600\n")
+
+    def test_a_pacman_the_store_did_not_start_is_stopped_whoever_its_parents_are(self):
+        self.hold_job_lock()
+        self.parents = {PACMAN: 700, 700: 1}
+        self.pid_file.write_text("600\n")
+        self.assertEqual(self.run_hook()[0], 1)
+        self.assertFalse(self.changing.exists())
+
+    def test_a_pacman_under_the_store_by_more_generations_than_it_looks_through_is_stopped(self):
+        self.hold_job_lock()
+        self.parents = {pid: pid + 1 for pid in range(PACMAN, PACMAN + 40)}
+        self.pid_file.write_text(f"{PACMAN + 30}\n")
+        self.assertEqual(self.run_hook()[0], 1)
+
+    def test_an_unreadable_parent_ends_the_look_without_letting_pacman_through(self):
+        self.hold_job_lock()
+        self.parents = {PACMAN: 700}
+        self.pid_file.write_text("600\n")
+        self.assertEqual(self.run_hook()[0], 1)
+
+    def test_the_parent_is_read_past_a_program_name_with_a_bracket_and_spaces(self):
+        hook = support.load("store-lock-check")
+        program = self.base / "a) b c"
+        shutil.copy("/usr/bin/sleep", program)
+        child = subprocess.Popen([program, "30"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.assertEqual(hook.parent_of(child.pid), os.getpid())
+        self.assertEqual(hook.lineage(child.pid)[:3], [child.pid, os.getpid(), os.getppid()])
 
     def test_the_mark_replaces_an_older_longer_pid(self):
         self.hold_job_lock()

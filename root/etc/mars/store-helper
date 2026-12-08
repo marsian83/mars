@@ -5,8 +5,8 @@
   store-helper remove PKG...    remove, with the dependencies nothing else needs
   store-helper update [PKG...]  sync, the keyring first, upgrade everything (and install PKG...),
                                 then trim pacman's package cache
-  store-helper repair           finish a half-done job: a stale lock, the upgrade, then packages
-                                with files missing
+  store-helper repair           finish a half-done job: a stale lock, the upgrade, what an update
+                                cut off left unfinished, then packages with files missing
   store-helper install-built BASE@COMMIT/PKG[,PKG]... [--repo PKG...] --target PKG... [--system-first]
                                 the upgrade (and cache trim) if --system-first, the repo PKGs as
                                 dependencies, each AUR build in order (--target PKGs explicit, other
@@ -32,6 +32,13 @@ The job runs in a scope of its own (SCOPE-PID, so nothing in the session can end
 and shutdown held off, and holds a flock on JOB_LOCK until it ends: a second job is refused, and
 the pacman hook stops any other pacman while it is held. "cancel" on stdin stops it while nothing
 has changed yet; after that it's ignored, and stdin closing never cancels.
+
+Where mars-undo is installed, repair runs its unlock before the upgrade (pacman's lock goes, the
+cut-off stays noted, and what the cut-off update was writing goes back into pacman's database)
+and its redo after it, as mars-update does; mars-undo's own pacman counts as the Store's. An unlock
+that fails stops the repair only when another package manager holds the lock or the lock is still
+there; a redo that fails, unless canceled, still lets the missing files be put back before the
+repair fails.
 
 Changing starts in pacman's PreTransaction hook (/etc/mars/store-lock-check), which writes the
 pid of the pacman it ran for to CHANGING under a flock. A cancel takes that flock before it
@@ -73,6 +80,8 @@ BUILD_UNIT = "mars-store-build"
 AUR = "https://aur.archlinux.org"
 HOOK = Path("/etc/pacman.d/hooks/00-mars-store-lock.hook")
 DB_LOCK = Path("/var/lib/pacman/db.lck")
+UNDO = Path("/usr/lib/mars-undo/mars-undo")
+CUT_OFF = Path("/var/lib/mars-boot/cut-off")
 MARKER = "mars-store: changing"
 NAME = re.compile(r"[a-z0-9@._+][a-z0-9@._+-]{0,127}")
 MAX_NAMES = 500
@@ -85,7 +94,7 @@ LINE_LIMIT = 65536
 WHY = {"install": "Installing apps", "remove": "Removing apps", "update": "Updating the system",
        "repair": "Repairing the system", "install-built": "Installing apps"}
 FAILURES = [
-    ("busy", ("unable to lock database",)),
+    ("busy", ("unable to lock database", "another package manager is running")),
     ("no_space", ("not enough free disk space", "no space left on device", "too full")),
     ("conflict", ("conflicting files", "are in conflict", "conflicting dependencies",
                   "unresolvable package conflicts")),
@@ -161,10 +170,12 @@ def stop_unit(unit: str) -> None:
 
 
 class Failed(Exception):
-    def __init__(self, code: str, msg: str | None = None):
+    def __init__(self, code: str, msg: str | None = None, whole: bool = False):
+        """whole: msg says all there is, with no promise that repair finishes the job"""
         super().__init__(code)
         self.code = code
         self.msg = msg
+        self.whole = whole
 
 
 class Job:
@@ -271,6 +282,7 @@ class Job:
         code = self.proc.wait()
         stop.set()
         with self.lock:
+            PACMAN_PID.unlink(missing_ok=True)
             if transaction and not self.changing and not quiet and self.changed_by(self.proc.pid):
                 self.changing = True
                 say(changing=True)
@@ -539,19 +551,44 @@ def remove_unneeded(job: Job, added: set[str]) -> None:
         added -= set(unneeded)
 
 
-def repair(job: Job, call: Call) -> dict:
+def remove_stale_lock() -> None:
     if DB_LOCK.exists():
         if pacman_running():
             raise Failed("busy")
         DB_LOCK.unlink(missing_ok=True)
         say(log=f"removed a stale {DB_LOCK}")
+
+
+def repair(job: Job, call: Call) -> dict:
+    undo = UNDO.is_file()
+    if undo:
+        try:
+            job.run([str(UNDO), "unlock", "--noconfirm"], "install", True)
+        except Failed as e:
+            if e.code in ("busy", "canceled") or DB_LOCK.exists():
+                raise
+            say(log="mars-undo couldn't make ready the update that was cut off")
+    else:
+        remove_stale_lock()
     upgrade(job, [])
+    unfinished = None
+    if undo and CUT_OFF.exists():
+        try:
+            job.run([str(UNDO), "redo", "--noconfirm"], "install", True)
+        except Failed as e:
+            if e.code == "canceled":
+                raise
+            say(log="the update that was cut off isn't finished")
+            unfinished = e if e.code != "pacman_failed" else Failed(
+                e.code, "Couldn't finish the update that was cut off: the log says what's left.", whole=True)
     native = set(query(["-Qqn"]).split())
     broken = sorted({line.split()[0] for line in query(["-Qkq"]).splitlines() if line.strip()}
                     & native)
     broken = [n for n in broken if NAME.fullmatch(n)]
     if broken:
         job.run(["pacman", "-S", "--noconfirm", "--", *broken], "install", True)
+    if unfinished:
+        raise unfinished
     return {}
 
 
@@ -611,11 +648,11 @@ def job_locked() -> bool:
     return True
 
 
-def finish(job: Job, code: str, msg: str | None = None) -> int:
+def finish(job: Job, code: str, msg: str | None = None, whole: bool = False) -> int:
     unchanged = job.unchanged()
     if unchanged:
         JOB.unlink(missing_ok=True)
-    tail = " Your system is unchanged." if unchanged else " Repair finishes the job."
+    tail = " Your system is unchanged." if unchanged else "" if whole else " Repair finishes the job."
     say(failed={"code": code, "msg": (msg or MESSAGES[code]) + tail, "unchanged": unchanged})
     return 1
 
@@ -633,7 +670,7 @@ def run_job(call: Call) -> int:
     try:
         extra = VERBS[call.verb][0](job, call)
     except Failed as e:
-        return finish(job, e.code, e.msg)
+        return finish(job, e.code, e.msg, e.whole)
     except Exception as e:
         say(log=f"store-helper: {e!r}")
         return finish(job, "pacman_failed")

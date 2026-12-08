@@ -180,7 +180,10 @@ empty undo entry is refused.
     unlock` as root, which also adds to the mark, a cut-off told by the log too), so an upgrade that then fails before it
     changes anything still leaves the boot cut off. `mars-update` does the same with `sudo -n`
     when mars-undo is installed: `unlock` before its upgrade and `redo` after it (`unlock`
-    exits 3 when another package manager holds the lock, so it says that instead). A prepare that saw no lock (run by hand, another `--dbpath`) records none, and
+    exits 3 when another package manager holds the lock, so it says that instead). So does the
+    Store's repair (`root/etc/mars/store-helper`), as root: there a held lock stops it, and the
+    Store's pacman hook (`store-lock-check`) lets through a pacman started, up to 16 generations
+    down, by the program the Store started, which for these is mars-undo. A prepare that saw no lock (run by hand, another `--dbpath`) records none, and
     any lock then counts as the update's. Not a lock that cut off no update, which the check removes: one of a
     transaction `arm`, pacman's last hook, marked finished (`/var/lib/mars-boot/finished`,
     removed by `prepare`; a crash seconds after an update can leave a lock whose removal never
@@ -402,7 +405,5 @@ and `ProtectHome=yes`; the initrd's units have no users to keep out. Every verb 
 - Restoring an older snapshot from Settings (arms the same entry with that snapshot's number and
   saved image), and the ISO's Repair mode.
 - Packaging (mars-packages).
-- The Store's repair: it takes pacman's lock away itself and runs no `unlock` or `redo`, so an
-  update cut off in its hooks stays marked. It should call both, as mars-update does.
 - The mkinitcpio hook goes into `HOOKS` only on the installer's layout: `mars-undo-initrd`
   needs `/dev/mapper/root`, and waits 90 s for it on any other.

@@ -3,13 +3,15 @@
 Store is installing software, only its own pacman changes anything.
 
 /etc/mars/store-helper holds a flock on JOB_LOCK (root's alone, so no other account can hold
-pacman off) for a whole job and writes the pid of each pacman it starts to PACMAN_PID. Any other
-pacman is stopped with a message while the lock is held. The Store's own pacman is marked as
-changing the system: its pid goes in CHANGING, under the flock the helper takes before it
+pacman off) for a whole job and writes the pid of each program it starts to PACMAN_PID: a pacman,
+or mars-undo, which runs pacman itself. Any pacman that isn't that program or started by it is
+stopped with a message while the lock is held. The Store's own pacman is marked as changing the
+system: the pid in PACMAN_PID goes in CHANGING, under the flock the helper takes before it
 cancels, and MARKER goes to pacman's output. Anything unexpected lets pacman go on: this must
 never be why software can't be installed.
 """
 
+import contextlib
 import fcntl
 import os
 import sys
@@ -20,14 +22,29 @@ PACMAN_PID = "/run/mars-store/pacman.pid"
 CHANGING = "/run/mars-store/changing"
 MARKER = "mars-store: changing"
 REFUSAL = "The Store is installing software. Try again when it's done."
+MAX_GENERATIONS = 16
 
 
-def ours(pid: int) -> bool:
+def parent_of(pid: int) -> int:
+    with open(f"/proc/{pid}/stat") as f:
+        return int(f.read().rsplit(")", 1)[1].split()[1])
+
+
+def lineage(pid: int) -> list[int]:
+    found = [pid]
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        while len(found) < MAX_GENERATIONS and found[-1] > 1:
+            found.append(parent_of(found[-1]))
+    return found
+
+
+def ours(pid: int) -> int | None:
     try:
         with open(PACMAN_PID) as f:
-            return f.read().strip() == str(pid)
+            stores = f.read().strip()
     except (OSError, ValueError):
-        return False
+        return None
+    return next((p for p in lineage(pid) if str(p) == stores), None)
 
 
 def held() -> bool:
@@ -57,16 +74,17 @@ def mark(pid: int) -> None:
 def main() -> int:
     pacman = os.getppid()
     try:
-        if not ours(pacman) and held():
-            # the helper writes the pid just after pacman starts: give it a moment
+        store = ours(pacman)
+        if store is None and held():
+            # the helper writes the pid just after its program starts: give it a moment
             deadline = time.monotonic() + 2
-            while not ours(pacman):
+            while (store := ours(pacman)) is None:
                 if time.monotonic() > deadline:
                     print(REFUSAL, flush=True)
                     return 1
                 time.sleep(0.1)
-        if ours(pacman):
-            mark(pacman)
+        if store is not None:
+            mark(store)
             print(MARKER, flush=True)
     except Exception:
         return 0
