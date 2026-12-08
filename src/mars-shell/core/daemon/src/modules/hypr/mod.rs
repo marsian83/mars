@@ -14,6 +14,7 @@ mod shortcuts;
 mod slots;
 pub(super) mod socket;
 mod swipe;
+mod window_opacity;
 
 use std::collections::BTreeSet;
 use std::str;

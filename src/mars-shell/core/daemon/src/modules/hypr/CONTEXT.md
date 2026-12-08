@@ -25,7 +25,11 @@ plus the active one, then one `new` card numbered one past the last. A card's `l
 bar's, and `key` the digit the overview takes for it (null past workspace 10; `+` on `new`). Each carries its windows
 (mapped, not hidden: a group's background tabs are hidden) at monitor-relative logical
 positions, bottom to top: tiled under floating, older under newer (focusHistoryID), a
-fullscreen one over the rest. `stable_id` is the window's ext-foreign-toplevel identifier.
+fullscreen one over the rest. `stable_id` is the window's ext-foreign-toplevel identifier. `opacity`
+is how see-through Hyprland draws the window, which a capture of it leaves out: the Glass number
+for its state (fullscreen, focused, the others) times the window rule's factor, or the rule's
+factor alone when it says `override`, and 1 for a window toggled `opaque` (one batched `getprop` per read; when that fails the
+windows keep the Glass number, the overview still opens).
 
 ## Bindings
 

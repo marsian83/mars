@@ -17,6 +17,8 @@ const RAN: &str = "ok";
 const RUN_AGAIN_FUNCTION: &str = "mars_run_again";
 const QUERY_SOCKET: &str = ".socket.sock";
 const EVENT_SOCKET: &str = ".socket2.sock";
+const BATCH: &str = "[[BATCH]]";
+const BATCH_ANSWERS_APART: &str = "\n\n\n";
 
 fn instance_dir() -> io::Result<PathBuf> {
     let signature = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")
@@ -58,6 +60,26 @@ async fn request_within(text: &str, limit: Duration) -> io::Result<Vec<u8>> {
 pub(crate) async fn query(what: &str) -> io::Result<Value> {
     let answer = request(&json_request(what)).await?;
     parse_answer(what, &answer)
+}
+
+pub(super) async fn query_each(whats: &[String]) -> io::Result<Vec<Option<Value>>> {
+    if whats.is_empty() {
+        return Ok(Vec::new());
+    }
+    let asks: Vec<String> = whats.iter().map(|what| json_request(what)).collect();
+    let answer = request(&format!("{BATCH}{}", asks.join(";"))).await?;
+    let answers: Vec<Option<Value>> = String::from_utf8_lossy(&answer)
+        .split(BATCH_ANSWERS_APART)
+        .map(|one| serde_json::from_str(one).ok())
+        .collect();
+    if answers.len() == whats.len() {
+        Ok(answers)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} answers to {} asks", answers.len(), whats.len()),
+        ))
+    }
 }
 
 pub(super) async fn lua(verb: LuaVerb, code: &str) -> io::Result<String> {

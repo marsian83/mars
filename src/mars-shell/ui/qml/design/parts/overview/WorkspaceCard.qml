@@ -100,6 +100,7 @@ Item {
             }
             LivePicture {
                 anchors.fill: parent
+                opacity: shown.modelData.opacity
                 capture: card.capture
                 key: shown.modelData.stable_id
                 radius: card.rounding * card.shrink

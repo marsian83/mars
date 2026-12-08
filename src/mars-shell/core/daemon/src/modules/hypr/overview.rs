@@ -11,6 +11,7 @@ use super::rows::PERSISTENT;
 use super::rows::key;
 use super::rows::label;
 use super::socket::query;
+use super::window_opacity::WindowOpacities;
 use crate::modules::bar::Numbering;
 use crate::util::py;
 
@@ -21,6 +22,7 @@ pub(super) struct Answers {
     pub monitors: Value,
     pub workspaces: Value,
     pub clients: Value,
+    pub opacities: WindowOpacities,
     pub rounding: i64,
 }
 
@@ -31,10 +33,12 @@ pub(super) async fn read(monitor: Option<&str>, numbering: Numbering) -> io::Res
         query("clients"),
         query("getoption decoration:rounding"),
     );
+    let clients = clients?;
     let answers = Answers {
         monitors: monitors?,
         workspaces: workspaces?,
-        clients: clients?,
+        opacities: WindowOpacities::read(&clients).await,
+        clients,
         rounding: py::int_of(rounding.ok().as_ref().and_then(|r| r.get("int"))),
     };
     Ok(model(&answers, monitor, numbering))
@@ -60,7 +64,7 @@ pub(super) fn model(
     let origin = (f64::from(monitor.x), f64::from(monitor.y));
     let active = monitor.active_workspace?;
     let mut spaces = workspace_ids(&answers.workspaces, name, active);
-    place_windows(&mut spaces, &answers.clients, origin);
+    place_windows(&mut spaces, answers, origin);
     let new_num = spaces.keys().next_back().copied().unwrap_or(0) + 1;
     let mut rows: Vec<Value> = spaces
         .into_iter()
@@ -116,12 +120,11 @@ struct Stacking {
     recency: i64,
 }
 
-fn place_windows(spaces: &mut BTreeMap<i64, Vec<Value>>, clients: &Value, origin: (f64, f64)) {
+fn place_windows(spaces: &mut BTreeMap<i64, Vec<Value>>, answers: &Answers, origin: (f64, f64)) {
     let mut placed: BTreeMap<i64, Vec<(Value, Stacking)>> = BTreeMap::new();
-    for client in clients.as_array().into_iter().flatten() {
+    for client in answers.clients.as_array().into_iter().flatten() {
         let num = py::int_of(client.pointer("/workspace/id"));
-        let shown = py::flag(client.get("mapped"), true) && !py::flag(client.get("hidden"), false);
-        if !spaces.contains_key(&num) || !shown {
+        if !spaces.contains_key(&num) || !shown(client) {
             continue;
         }
         let floating = py::flag(client.get("floating"), false);
@@ -140,6 +143,7 @@ fn place_windows(spaces: &mut BTreeMap<i64, Vec<Value>>, clients: &Value, origin
             "h": py::number(client["size"].get(1), 0.0),
             "floating": floating,
             "fullscreen": fullscreen,
+            "opacity": answers.opacities.of(client),
         });
         placed.entry(num).or_default().push((
             window,
@@ -158,6 +162,10 @@ fn place_windows(spaces: &mut BTreeMap<i64, Vec<Value>>, clients: &Value, origin
     }
 }
 
+pub(super) fn shown(client: &Value) -> bool {
+    py::flag(client.get("mapped"), true) && !py::flag(client.get("hidden"), false)
+}
+
 fn stable_id(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -168,6 +176,8 @@ fn stable_id(value: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::window_opacity::Glass;
+    use super::super::window_opacity::RuleOpacity;
     use super::*;
 
     fn answers() -> Answers {
@@ -203,8 +213,48 @@ mod tests {
                  "at": [0, 0], "size": [800, 600], "floating": false, "fullscreen": 0,
                  "focusHistoryID": 4, "mapped": true, "hidden": false},
             ]),
+            opacities: WindowOpacities {
+                glass: Glass {
+                    focused: 0.9,
+                    others: 0.8,
+                    fullscreen: 1.0,
+                },
+                rules: BTreeMap::from([
+                    (
+                        "0xa".to_string(),
+                        RuleOpacity {
+                            factor: 0.5,
+                            alone: false,
+                        },
+                    ),
+                    (
+                        "0xb".to_string(),
+                        RuleOpacity {
+                            factor: 1.0,
+                            alone: true,
+                        },
+                    ),
+                ]),
+            },
             rounding: 5,
         }
+    }
+
+    #[test]
+    fn a_window_is_as_see_through_as_hyprland_draws_it() {
+        let m = model(&answers(), None, Numbering::default()).unwrap();
+        let seven = &m["workspaces"][4]["windows"];
+        let opacity = |class: &str| {
+            let window = seven
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|w| w["class"] == class);
+            window.unwrap()["opacity"].as_f64().unwrap()
+        };
+        assert!((opacity("new") - 0.9).abs() < 1e-9);
+        assert!((opacity("old") - 0.4).abs() < 1e-9);
+        assert!((opacity("float") - 1.0).abs() < 1e-9);
     }
 
     #[test]

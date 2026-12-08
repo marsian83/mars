@@ -2224,7 +2224,8 @@ placeholder. Nothing runs while the list is empty.
 - **As built:** `hypr.bar/CONNECTOR` (a family, 2.3), the bar's workspace slots on that output
   `{id: s(num), num, label, active: b, …}` (golden-tested; labels follow `bar.numbering`, 3.1y).
   `hypr.overview {monitor?}` cards carry `label` and `key` (what is typed to pick the card:
-  its digit, `+` for the new card, null past 10).
+  its digit, `+` for the new card, null past 10); a window's `opacity` (0-1) is what Hyprland
+  draws it at (Glass and window rules), which its capture leaves out.
   **Acting:** `hypr.focus_window {address}` (`dispatch hl.dsp.focus({
   window = 'address:0x…' })`; an address that isn't `0x` + hex is `bad_request`),
   `hypr.focus_workspace {num}` (`… workspace = 'N' …`), `hypr.run_binding {keys}` (`eval
