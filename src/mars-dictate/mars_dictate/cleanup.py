@@ -209,6 +209,8 @@ class Cleaner:
     VLMPipeline, which loads the vision models too.
     - The language model (int4) runs on the GPU, and its last layer only for the last
       position: the loop needs nothing else, and the whole prompt's logits would be ~600 MB.
+    - Every prompt starts with the same 517 tokens (SYSTEM and SHOTS): the model's state
+      after them (85 MB) is kept, so a cleanup reads only its own dictation (~30 tokens).
     - The word table (int8, 636 MB) is a lookup: it runs on the CPU straight from the
       file (mmap), so its pages are cache the kernel can take back, not memory held.
     3.4 GB → ~2.3 GB, the same output (tests/cases.txt)."""
@@ -230,6 +232,7 @@ class Cleaner:
         i64 = lambda v: ops.constant(np.array([v], np.int64))
         last = ops.slice(head.input(0).get_source_output(), i64(-1), i64(np.iinfo(np.int64).max), i64(1), i64(1))
         head.input(0).replace_source_output(last.output(0))
+        self.ov = ov
         self.lm = core.compile_model(lm, device).create_infer_request()
         self.embed = core.compile_model(str(QWEN / "openvino_text_embeddings_model.xml"), "CPU",
                                         {"ENABLE_MMAP": True}).create_infer_request()
@@ -239,6 +242,8 @@ class Cleaner:
             if len(ids) == 1:
                 self.stop.add(int(ids[0]))
         self.lock = threading.Lock()  # the background warm-up and a dictation share it
+        self.fixed = None  # (its token ids, the model's state after them, by name)
+        self.told_unfixed = False
 
     def prompt(self, text):
         messages = [{"role": "system", "content": SYSTEM}]
@@ -249,27 +254,62 @@ class Cleaner:
         return self.tokenizer.apply_chat_template(messages, add_generation_prompt=True,
                                                   extra_context={"enable_thinking": False})
 
-    def generate(self, prompt, max_new=400):
-        """Greedy: the prompt in one pass, then a token at a time (the model keeps its own
-        cache, reset per prompt)."""
+    def _ids(self, text):
+        return self.tokenizer.encode(text, add_special_tokens=False).input_ids.data.astype(self.np.int64)
+
+    def _run(self, feed, start):
+        """The model on feed, placed after `start` tokens already read; the last position's logits."""
         np = self.np
-        feed = self.tokenizer.encode(prompt, add_special_tokens=False).input_ids.data.astype(np.int64)
+        n = feed.shape[1]
+        return self.lm.infer({
+            "inputs_embeds": self.embed.infer({0: feed})[0],
+            "attention_mask": np.ones((1, start + n), np.int64),
+            # text only: the same position in all four rotary rows
+            "position_ids": np.broadcast_to(np.arange(start, start + n, dtype=np.int64), (4, 1, n)).copy(),
+            "beam_idx": np.zeros(1, np.int32),
+        })["logits"][0, -1]
+
+    def _fixed_part(self):
+        """Read the part every prompt starts with once (up to the dictation's user turn,
+        a special token, so it tokenizes the same alone) and keep the state after it."""
+        text = self.prompt("")
+        ids = self._ids(text[: text.rindex("<|im_start|>user")])
         self.lm.reset_state()
-        out, start = [], 0
+        self._run(ids, 0)
+        self.fixed = ids[0], {s.name: s.state.data.copy() for s in self.lm.query_state()}
+
+    def _resume(self, feed):
+        """The model's state set to just after the fixed part when feed starts with it;
+        how many of feed's tokens that covers (0: a fresh state)."""
+        if self.fixed is None:
+            self._fixed_part()
+        ids, saved = self.fixed
+        n = len(ids)
+        if feed.shape[1] <= n or not self.np.array_equal(feed[0, :n], ids):
+            if not self.told_unfixed:
+                print("cleanup: the prompt doesn't start with the kept part: read whole", flush=True)
+                self.told_unfixed = True
+            self.lm.reset_state()
+            return 0
+        # every state set (Tensor copies), none reset: a reset is only done at the next run,
+        # over these
+        for state in self.lm.query_state():
+            state.state = self.ov.Tensor(saved[state.name])
+        return n
+
+    def generate(self, prompt, max_new=400):
+        """Greedy: the prompt in one pass (after the kept fixed part), then a token at a time."""
+        np = self.np
+        feed = self._ids(prompt)
+        start = self._resume(feed)
+        feed = feed[:, start:]
+        out = []
         while len(out) < max_new:
-            n = feed.shape[1]
-            logits = self.lm.infer({
-                "inputs_embeds": self.embed.infer({0: feed})[0],
-                "attention_mask": np.ones((1, start + n), np.int64),
-                # text only: the same position in all four rotary rows
-                "position_ids": np.broadcast_to(np.arange(start, start + n, dtype=np.int64), (4, 1, n)).copy(),
-                "beam_idx": np.zeros(1, np.int32),
-            })["logits"]
-            token = int(logits[0, -1].argmax())
+            token = int(self._run(feed, start).argmax())
             if token in self.stop:
                 break
             out.append(token)
-            start += n
+            start += feed.shape[1]
             feed = np.array([[token]], np.int64)
         return self.tokenizer.decode(out, skip_special_tokens=True)
 
