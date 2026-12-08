@@ -84,6 +84,12 @@ it whenever they like.
   (`git commit -- PATH...`), never `git commit -a` or `git add -A`.
 - Builds and test hooks go in a private copy (`src/mars-shell/tools/slot claim LABEL`), never
   in the shared tree or its build folders, so nothing half-made gets deployed.
+- Builds take turns: `cargo build`/`test`/`clippy`, `cmake --build`, `make` and `ninja` not
+  started from a terminal run two at a time (the shims in `mars/.local/share/mars/shims`). A
+  third prints that it is waiting and starts when one ends, or after 10 minutes regardless. So
+  give a build command a timeout that allows for the wait, and never call the tools by full
+  path to get around it. `cargo test` holds its turn only while it compiles, so a long test run
+  blocks nobody. `setup.sh`'s builds don't wait.
 - Subagents don't build. They sweep, review and change code; the session that spawned them
   builds once per batch, in one slot, and runs the functional and bug checks there. Look and
   feel is checked by the user on the live desktop, not by agents.
