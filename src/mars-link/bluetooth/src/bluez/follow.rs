@@ -4,6 +4,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use futures_lite::StreamExt;
+use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use zbus::Connection;
 use zbus::MatchRule;
@@ -80,33 +81,50 @@ pub(crate) async fn run(
             return;
         }
     };
+    let restarted = Arc::new(Notify::new());
+    tokio::spawn(listen(streams, Arc::clone(&shared), Arc::clone(&restarted)));
+    keep_in_step(&system, &shared, &restarted).await;
+}
+
+async fn listen(streams: Streams, shared: Arc<Shared>, restarted: Arc<Notify>) {
     let Streams {
         mut owners,
         mut changes,
         mut added,
         mut removed,
     } = streams;
-    let mut doing = Doing::default();
-    sync(&system, &shared, &mut doing).await;
-    let mut tick = tokio::time::interval(CHECK_EVERY);
     loop {
         tokio::select! {
             Some(_) = owners.next() => {
                 log::info!("bluetoothd changed hands; the Bluetooth pointer starts over");
                 shared.hub().bluez_restarted();
                 shared.changed(&shared.hub());
-                doing = Doing::default();
-                sync(&system, &shared, &mut doing).await;
+                restarted.notify_one();
             }
             Some(Ok(message)) = changes.next() => device_changed(&shared, &message),
             Some(Ok(message)) = added.next() => device_added(&shared, &message),
             Some(Ok(message)) = removed.next() => device_removed(&shared, &message),
-            () = shared.wake.notified() => reconcile(&system, &shared, &mut doing).await,
+            else => return,
+        }
+    }
+}
+
+async fn keep_in_step(system: &Connection, shared: &Shared, restarted: &Notify) {
+    let mut doing = Doing::default();
+    sync(system, shared, &mut doing).await;
+    let mut tick = tokio::time::interval(CHECK_EVERY);
+    loop {
+        tokio::select! {
+            () = restarted.notified() => {
+                doing = Doing::default();
+                sync(system, shared, &mut doing).await;
+            }
+            () = shared.wake.notified() => reconcile(system, shared, &mut doing).await,
             _ = tick.tick() => {
                 if !shared.hub().registered {
-                    sync(&system, &shared, &mut doing).await;
+                    sync(system, shared, &mut doing).await;
                 }
-                reconcile(&system, &shared, &mut doing).await;
+                reconcile(system, shared, &mut doing).await;
             }
         }
     }

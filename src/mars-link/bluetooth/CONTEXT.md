@@ -67,6 +67,11 @@ Constraints found by testing the Bluetooth LE keyboard-and-mouse and edge-crossi
   registers again), Device1 changes, devices added and removed, a 1 s check that registers the
   agent and the advertisement as wanted and removes unclaimed or forgotten bonds. Nothing is
   called while org.bluez has no owner, so bluetoothd is never started by D-Bus activation.
+  The signal streams are read by their own task, never by the one that calls BlueZ: zbus
+  stops reading the socket once a stream holds 64 unread messages, so a call awaited while
+  Device1 changes pile up (RSSI from every device nearby, a bond being removed) never gets
+  its reply, and the system connection, shared with systemd and the group unit, stops for
+  good.
 - `port.rs`: `Port`, the sending side (sync, from the pointer thread): a report goes to the
   device's socket with `MSG_DONTWAIT`, or as a broadcast (the characteristic's `Value`
   changes, BlueZ notifies every subscriber), or nowhere (false: the crossing hands back).
