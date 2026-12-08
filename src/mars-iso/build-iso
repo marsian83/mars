@@ -2,7 +2,8 @@
 # Packs the root build-root made into a bootable ISO with mkarchiso. The root is used as it
 # is: mkarchiso's own steps that would install packages into it are marked done, so it only
 # copies the boot files out, makes the squashfs and writes the ISO.
-#   build-iso [WORK] [OUT]     as root, after build-root
+#   build-iso [WORK] [OUT]     as root, after build-root, with archiso, systemd-ukify and
+#                              shim-signed (AUR) installed
 set -euo pipefail
 work=${1:-/var/lib/mars-iso/work}
 out=${2:-/var/lib/mars-iso/out}
@@ -11,14 +12,46 @@ profile=$work/profile
 releng=/usr/share/archiso/configs/releng
 
 [ "$EUID" = 0 ] || { echo "build-iso: run as root" >&2; exit 1; }
+# mkarchiso takes the signing certificate and key as one space-separated argument
+[[ $work != *[[:space:]]* ]] || { echo "build-iso: WORK can't contain spaces: $work" >&2; exit 1; }
 [ -e "$work/built-root" ] || { echo "build-iso: no finished root in $work (run build-root)" >&2; exit 1; }
+shim=/usr/share/shim-signed
+stub=$root/usr/lib/systemd/boot/efi/linuxx64.efi.stub
+# mcopy for mtools, which edits the EFI partition
+for tool in mkarchiso ukify mcopy openssl; do
+  command -v "$tool" >/dev/null || { echo "build-iso: $tool missing" >&2; exit 1; }
+done
+for file in "$shim/shimx64.efi" "$shim/mmx64.efi" "$stub"; do
+  [ -f "$file" ] || { echo "build-iso: $file missing" >&2; exit 1; }
+done
+# What this script runs in the root or copies into it does so in a container, where an
+# absolute link in it leads (a guard against mistakes, not a hostile root: see live-root)
+in_root() { systemd-nspawn --quiet --register=no --timezone=off --resolv-conf=off --link-journal=no -D "$root" "$@"; }
 # mkarchiso empties the root's /boot once it has copied the kernel out: the copy kept here
 # lets a later pack of the same root find it
+boot_copy() { in_root --bind="$work/boot:/run/mars-boot" /usr/bin/cp -a "$@"; }
 if [ -d "$work/boot" ]; then
-  cp -a "$work/boot/." "$root/boot/"
+  boot_copy /run/mars-boot/. /boot/
 else
-  cp -a "$root/boot" "$work/boot"
+  install -d "$work/boot"
+  boot_copy /boot/. /run/mars-boot/
 fi
+
+# The squashfs is signed with a key made for this pack alone and deleted when the pack ends. The
+# initramfs carries the certificate and mounts no squashfs it doesn't match (cms_verify), so the
+# boot image Secure Boot trusts (below) mounts this root and no other.
+signing=$work/signing
+rm -rf "$signing"
+install -d -m 0700 "$signing"
+trap 'rm -rf "$signing"' EXIT
+openssl req -quiet -x509 -newkey rsa:3072 -nodes -days 36500 -subj "/CN=Mars live image" \
+  -keyout "$signing/key.pem" -out "$signing/cert.pem"
+# mkinitcpio and its hooks are the root's own, run in a container that sees the certificate
+kernel=$(basename "$(dirname "$(echo "$root"/usr/lib/modules/*/vmlinuz)")")
+in_root --bind-ro="$signing/cert.pem:/run/codesign.pem" /usr/bin/bash -c \
+  'exec 3</run/codesign.pem && ARCHISO_TLS_FD=3 exec mkinitcpio -k "$1" -g /boot/initramfs-linux-zen.img' \
+  bash "$kernel"
+boot_copy /boot/initramfs-linux-zen.img /run/mars-boot/
 
 rm -rf "$profile"
 install -d "$profile"
@@ -31,31 +64,76 @@ sed -i 's/^timeout .*/timeout 3/' "$profile/efiboot/loader/loader.conf"
 sed -i 's/^TIMEOUT .*/TIMEOUT 30/' "$profile/syslinux/archiso_sys.cfg"
 for f in "$profile/efiboot/loader/entries/01-archiso-linux.conf" "$profile/syslinux/archiso_sys-linux.cfg"; do
   sed -i -e 's/vmlinuz-linux$/vmlinuz-linux-zen/' -e 's/initramfs-linux\.img/initramfs-linux-zen.img/' \
-    -e 's/Arch Linux install medium/Mars (live)/' -e 's/%KERNEL_PARAMS%/quiet %KERNEL_PARAMS%/' "$f"
+    -e 's/Arch Linux install medium/Mars (live)/' -e 's/%KERNEL_PARAMS%/quiet cms_verify=y %KERNEL_PARAMS%/' "$f"
 done
 sed -i -e '/^Boot the Arch Linux/,/^It allows/c\Start Mars from this disk, without installing it.' "$profile/syslinux/archiso_sys-linux.cfg"
 pacman -Qq --root "$root" >"$profile/packages.x86_64"
 
+install_dir=mars
+# the squashfs in zstd at its highest level: only packing gets slower, not reading it. Not xz,
+# which packs smaller: the live desktop runs from it, and xz reads several times slower
 cat >"$profile/profiledef.sh" <<'EOF'
 iso_name="mars"
 iso_label="MARS_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
 iso_publisher="Mars"
 iso_application="Mars live"
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
-install_dir="mars"
 bootmodes=('bios.syslinux' 'uefi.systemd-boot')
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
-airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M')
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '19' '-b' '1M')
 EOF
+echo "install_dir=\"$install_dir\"" >>"$profile/profiledef.sh"
 
 # mkarchiso skips each step it left a stamp for: a pack of a changed root runs them all again
 # (the squashfs and the boot files with them), except the three that would install into the
 # root, which is ready: copying a custom airootfs, pacstrap and skel. build_date too: mkarchiso
-# keeps the first pack's date in it, and so its version and file name
+# keeps the first pack's date in it, and so its version and file name. The ISO itself waits for
+# the EFI partition below: its step is marked done until then
 rm -f "$work"/base.* "$work"/build.* "$work"/iso.* "$work/build_date"
-for step in _make_custom_airootfs _make_packages _make_customize_airootfs; do
-  touch "$work/base.$step"
+for step in base._make_custom_airootfs base._make_packages base._make_customize_airootfs iso._build_iso_image; do
+  touch "$work/$step"
 done
 install -d "$out"
-mkarchiso -v -w "$work" -o "$out" "$profile"
+pack() { mkarchiso -v -w "$work" -o "$out" -c "$signing/cert.pem $signing/key.pem" "$profile"; }
+pack
+
+# Secure Boot. The firmware trusts shim through Microsoft's signature on it (Fedora's build,
+# from shim-signed), and shim starts the one file next to it named grubx64.efi: here a UKI, the
+# kernel, initramfs and command line as one image, so all of it is what gets trusted. The UKI
+# isn't signed: the first start with Secure Boot on stops in MokManager, where the person
+# enrolls its hash, which trusts this image and nothing else. Firmware without Secure Boot
+# starts it through shim the same way. lockdown keeps a trusted kernel from loading unsigned
+# code (kexec, unsigned modules: v4l2loopback, built by DKMS, stays out of this session).
+# The UKI takes the place of systemd-boot, its entry, the kernel files, the shell and memtest on
+# the EFI partition (32-bit UEFI loses its way in: Mars needs 64-bit firmware); the ISO 9660
+# side keeps them, for BIOS and for media made by copying files.
+uki=$work/mars-live.efi
+esp=$work/efiboot.img
+# the command line mkarchiso wrote for systemd-boot, which finds and checks this pack's squashfs
+entry=$work/loader/entries/01-archiso-linux.conf
+cmdline=
+[ -f "$entry" ] && cmdline=$(sed -n 's/^options *//p' "$entry")
+for file in "$work/boot/vmlinuz-linux-zen" "$work/boot/initramfs-linux-zen.img" "$root/etc/os-release" "$stub"; do
+  [[ -f $file && ! -L $file ]] || { echo "build-iso: $file is not a plain file" >&2; exit 1; }
+done
+if [[ ! -f $esp || $cmdline != *archisosearchuuid=* || $cmdline != *cms_verify=y* ]]; then
+  echo "build-iso: mkarchiso left no EFI partition or boot entry to build on" >&2
+  exit 1
+fi
+ukify build --linux "$work/boot/vmlinuz-linux-zen" --initrd "$work/boot/initramfs-linux-zen.img" \
+  --cmdline "$cmdline lockdown=integrity" \
+  --stub "$stub" --os-release "@$root/etc/os-release" \
+  --output "$uki"
+for dir in loader "$install_dir" boot; do
+  if mdir -i "$esp" "::/$dir" >/dev/null 2>&1; then mdeltree -i "$esp" "::/$dir"; fi
+done
+for file in EFI/BOOT/BOOTIA32.EFI shellx64.efi shellia32.efi; do
+  if mdir -i "$esp" "::/$file" >/dev/null 2>&1; then mdel -i "$esp" "::/$file"; fi
+done
+mcopy -o -i "$esp" "$shim/shimx64.efi" ::/EFI/BOOT/BOOTx64.EFI
+mcopy -o -i "$esp" "$shim/mmx64.efi" ::/EFI/BOOT/mmx64.efi
+mcopy -o -i "$esp" "$uki" ::/EFI/BOOT/grubx64.efi
+mlabel -i "$esp" ::MARS_EFI
+rm -f "$uki" "$work"/build.* "$work"/iso.*
+pack

@@ -1,30 +1,48 @@
 #!/usr/bin/env bash
-# Makes a built Mars root boot from the ISO: archiso's initramfs (it finds and mounts the
-# squashfs), a live machine name, and a desktop that opens unlocked.
+# Makes a built Mars root boot from the ISO: archiso's initramfs hooks (it finds, checks and
+# mounts the squashfs; build-iso makes the image, with the certificate of the pack it belongs
+# to), a live machine name, and a desktop that opens unlocked.
 #   live-root ROOT USER     as root
 set -euo pipefail
 root=${1:?usage: live-root ROOT USER}
 user=${2:?usage: live-root ROOT USER}
 
-echo mars-live >"$root/etc/hostname"
+# Everything below runs inside the root, in a container, so a link in it (/etc/localtime,
+# an absolute one) resolves there and not on the build machine. Not a boundary against a
+# hostile root: its code ran as root on this machine while setup.sh did; the build machine is
+# what holds a build, and a release starts from a fresh one
+systemd-nspawn --quiet --register=no --timezone=off --resolv-conf=off --link-journal=no --pipe -D "$root" /usr/bin/bash -s -- "$user" <<'LIVE'
+set -euo pipefail
+user=$1
+echo mars-live >/etc/hostname
 # the build's container kept the host's time zone out; without one, the first boot stops to ask
-ln -sf /usr/share/zoneinfo/UTC "$root/etc/localtime"
-# Mars's own mkinitcpio.conf.d file sets HOOKS too: this one is read after it
-cat >"$root/etc/mkinitcpio.conf.d/zz-mars-live.conf" <<'EOF'
-HOOKS=(base udev microcode modconf kms memdisk archiso archiso_loop_mnt block filesystems keyboard)
+ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+# Mars's own mkinitcpio.conf.d file sets HOOKS too: this one is read after it. No kms: the
+# graphics drivers and their firmware (most of the image, NVIDIA's above all) load from the
+# squashfs once it is mounted; finding, checking and mounting it needs none, and until then
+# the kernel draws on the screen the firmware set up
+cat >/etc/mkinitcpio.conf.d/zz-mars-live.conf <<'EOF'
+HOOKS=(base udev microcode modconf memdisk archiso archiso_loop_mnt block filesystems keyboard)
 COMPRESSION="zstd"
 EOF
+# The session waits for the display's driver; here it loads from the stick, after the root is
+# mounted, which a slow stick and a large firmware (NVIDIA's) can make longer than the
+# installed system's wait
+install -d /etc/systemd/system/dev-mars-display.device.d
+cat >/etc/systemd/system/dev-mars-display.device.d/zz-mars-live.conf <<'EOF'
+[Unit]
+JobRunningTimeoutSec=90
+EOF
 # one image, without the fallback one: the ISO carries every image in /boot
-rm -f "$root"/boot/initramfs-*-fallback.img
-kernel=$(basename "$(dirname "$(echo "$root"/usr/lib/modules/*/vmlinuz)")")
-arch-chroot "$root" mkinitcpio -k "$kernel" -g /boot/initramfs-linux-zen.img
+rm -f /boot/initramfs-*-fallback.img
 
 # The desktop opens unlocked: nobody installed it, there is no password to type yet. The
 # lock screen and admin prompts take "mars".
-install -d "$root/etc/systemd/system/mars-session@$user.service.d"
-cat >"$root/etc/systemd/system/mars-session@$user.service.d/live.conf" <<'EOF'
+install -d "/etc/systemd/system/mars-session@$user.service.d"
+cat >"/etc/systemd/system/mars-session@$user.service.d/live.conf" <<'EOF'
 [Service]
 ExecStart=
 ExecStart=/usr/bin/uwsm start -g -1 -- hyprland.desktop
 EOF
-echo "$user:mars" | arch-chroot "$root" chpasswd
+echo "$user:mars" | chpasswd
+LIVE
