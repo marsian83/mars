@@ -159,7 +159,7 @@ Item {
     CardLabel {
         visible: card.zoom > 0.01
         x: card.width / 2
-        y: card.height + (Tokens.overviewLabel / 2 + card.labelDrop) * card.lens
+        y: card.height + (PinchMath.label / 2 + card.labelDrop) * card.lens
         scale: card.lens
         text: card.workspace.new ? "new" : card.workspace.label
         filled: card.current

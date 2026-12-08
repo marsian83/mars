@@ -108,7 +108,7 @@ LayerSurface {
         if (!shown)
             return
         arrival = ""
-        camera.ease(1, Math.max(Tokens.overviewShortestMs, Tokens.overviewOpenMs * Math.min(1, Math.abs(1 - progress) * Tokens.overviewPace)), Zoom.EaseOut)
+        camera.ease(1, PinchMath.openMs(progress), Zoom.EaseOut)
     }
 
     function closeTo(num: int, ms: int, curve: int): void {
@@ -130,9 +130,9 @@ LayerSurface {
             return
         }
         if (released)
-            closeTo(model.active, Math.max(Tokens.overviewShortestMs, Tokens.overviewCloseMs * Math.min(1, progress * Tokens.overviewPace)), Zoom.EaseOut)
+            closeTo(model.active, PinchMath.closeMs(progress), Zoom.EaseOut)
         else
-            closeTo(model.active, Tokens.overviewCloseMs, Zoom.EaseInOut)
+            closeTo(model.active, PinchMath.fullCloseMs, Zoom.EaseInOut)
     }
 
     function choose(num: int, address: string): void {
@@ -142,7 +142,7 @@ LayerSurface {
             Core.call("hypr.focus_window", { address: address }, Core.logged("overview: focus window"))
         else if (num !== model.active)
             Core.call("hypr.focus_workspace", { num: num }, Core.logged("overview: focus workspace"))
-        closeTo(num, Tokens.overviewCloseMs, Zoom.EaseInOut)
+        closeTo(num, PinchMath.fullCloseMs, Zoom.EaseInOut)
     }
 
     function pinchAt(zoom: real): void {
@@ -179,14 +179,13 @@ LayerSurface {
     function track(p: real): void {
         if (closing)
             return
-        const stretched = p > 1 ? 1 + (p - 1) * Tokens.overviewStretch : p
-        camera.follow(Math.max(0, Math.min(Tokens.overviewStretchMost, stretched)))
+        camera.follow(PinchMath.stretched(p))
     }
 
     onFirstFrame: {
         if (!tracking && !closing && !pinching) {
             arrival = ""
-            camera.ease(1, Tokens.overviewOpenMs, Zoom.EaseOut)
+            camera.ease(1, PinchMath.fullOpenMs, Zoom.EaseOut)
         }
     }
 

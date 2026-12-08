@@ -55,11 +55,11 @@ QtObject {
         const p = overview.progress
         if (was === "shot" && travel <= -Tokens.overviewShotMm)
             Core.call("spawn.cmd", { argv: ["mars-screenshot", "screen"] }, Core.logged("overview: screenshot"))
-        else if (was === "open" && (speed > flick || (p >= Tokens.overviewOpenAt && speed > -flick)))
+        else if (was === "open" && (speed > flick || (p >= PinchMath.openAt && speed > -flick)))
             overview.settle()
         else if (was === "open")
             overview.cancel(true)
-        else if (was === "close" && (speed < -flick || (p <= Tokens.overviewCloseAt && speed < flick)))
+        else if (was === "close" && (speed < -flick || (p <= PinchMath.closeAt && speed < flick)))
             overview.cancel(true)
         else if (was === "close")
             overview.settle()

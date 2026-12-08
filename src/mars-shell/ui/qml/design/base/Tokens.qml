@@ -679,11 +679,6 @@ QtObject {
     readonly property int lyricsPlainInset: 6
     readonly property real lyricsPlainAlpha: 0.8
 
-    readonly property int overviewLabel: 40
-    readonly property int overviewOpenMs: 260
-    readonly property int overviewCloseMs: 240
-    readonly property int overviewShortestMs: 120
-    readonly property real overviewPace: 1.5
     readonly property real overviewFollowRate: 25
     readonly property int overviewShotWaitMs: 300
     readonly property int overviewLiveFps: 30
@@ -693,12 +688,7 @@ QtObject {
     readonly property int overviewMovedReadMs: 120
     readonly property real overviewTravelMm: 30
     readonly property real overviewFlickMmS: 100
-    readonly property real overviewOpenAt: 0.35
-    readonly property real overviewCloseAt: 0.65
     readonly property real overviewShotMm: 10
-    readonly property real overviewStretch: 0.25
-    readonly property real overviewStretchMost: 1.12
-    readonly property real overviewHeldBack: 0.85
     readonly property real lockTravelMm: 36
     readonly property real lockFlickMmS: 100
     readonly property real lockCommitAt: 0.5

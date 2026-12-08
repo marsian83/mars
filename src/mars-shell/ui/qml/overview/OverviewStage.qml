@@ -17,11 +17,8 @@ Item {
     readonly property int columns: grid.columns
     readonly property int zoomIndex: spaces.findIndex(w => w.num === overview.zoomWs)
     readonly property rect target: zoomIndex >= 0 && zoomIndex < rects.length ? rects[zoomIndex] : Qt.rect(0, 0, width, height)
-    readonly property real lens: (width + (target.width - width) * zoom) / Math.max(1, target.width)
-    readonly property real shiftX: target.x * zoom - target.x * lens
-    readonly property real slotDrop: target.y + target.height / 2 - height / 2
-    readonly property real heldAbove: Math.max(0, slotDrop) * Tokens.overviewHeldBack * zoom * grip
-    readonly property real shiftY: target.y * zoom - target.y * lens - heldAbove
+    readonly property real lens: PinchMath.lens(target, Qt.size(width, height), zoom)
+    readonly property point shift: PinchMath.shift(target, Qt.size(width, height), zoom, grip)
     readonly property var activeSpace: spaces.find(s => s.num === model?.active) ?? null
     readonly property bool shotShown: !overview.composed && capture.framed.includes("screen")
     readonly property bool activeLive: (activeSpace?.windows ?? []).every(w => capture.framed.includes(w.stable_id))
@@ -36,7 +33,7 @@ Item {
     property point pointer
 
     function placed(r: rect): rect {
-        return Qt.rect(r.x * lens + shiftX + offset.x, r.y * lens + shiftY + offset.y, r.width * lens, r.height * lens)
+        return Qt.rect(r.x * lens + shift.x + offset.x, r.y * lens + shift.y + offset.y, r.width * lens, r.height * lens)
     }
 
     function windowRect(card: rect, w: var): rect {
@@ -51,7 +48,7 @@ Item {
     function hit(x: real, y: real): var {
         for (let i = 0; i < spaces.length && i < rects.length; ++i) {
             const card = rects[i]
-            const label = Qt.rect(card.x, card.y + card.height, card.width, Tokens.overviewLabel)
+            const label = Qt.rect(card.x, card.y + card.height, card.width, PinchMath.label)
             if (!within(x, y, card) && !within(x, y, label))
                 continue
             let found = null

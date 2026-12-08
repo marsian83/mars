@@ -149,6 +149,7 @@ qt_add_qml_module(mars-ui
         src/overview/livepicture.h src/overview/livepicture.cpp
         src/overview/cardgrid.h src/overview/cardgrid.cpp
         src/overview/pinchstate.h src/overview/pinchstate.cpp
+        src/overview/pinchmath.h
         src/video/camerawant.h src/video/camerawant.cpp
         src/video/videostream.h src/video/videostream.cpp
         src/video/videonode.h src/video/videonode.cpp

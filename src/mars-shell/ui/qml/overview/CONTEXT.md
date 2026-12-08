@@ -47,7 +47,7 @@ instead was lost under the zoom: a few percent of depth against a card growing t
 
 A four-finger swipe goes up, so the screen must not sink under it. In a grid the slot of a
 lower row is below the middle of the screen, and the straight way into it sinks. So while an
-opening swipe is held, the camera is raised by `overviewHeldBack` of the way the slot's centre
+opening swipe is held, the camera is raised by `pinch::HELD_BACK` of the way the slot's centre
 lies below the screen's: the card nearly shrinks in place instead of sinking, and the whole
 grid is raised with it, the upper rows partly off the top. A slot above the middle is not
 held back (the top row moves as before), and each row further down is held a little lower
@@ -115,8 +115,9 @@ Everything else is in the plugin's shared memory, read through `PinchState` (src
   ends pinch mode by the last phase read before the new one is handled, so a gesture whose end
   never came can't hold the overview.
 - The grid, camera and settle maths are `mars_hypr/pinch.hpp`
-  (`src/hypr/plugins/shared`), compiled into `CardGrid` and `PinchState`: the plugin and the
-  shell must place every card identically. The stage's camera in QML is the same formula as
-  `pinch::camera`, and `Tokens.overviewLabel`, `overviewCorner`, `overviewHeldBack`, the
-  open/close ms, pace and stretch tokens equal the header's constants: change them together.
+  (`src/hypr/plugins/shared`), compiled into `CardGrid`, `PinchState` and the `PinchMath` singleton
+  (the stage's camera, the label, open and close thresholds, ease lengths and stretch): the
+  plugin and the shell must place every card identically, so no overview number or formula the
+  plugin also uses is written in QML or `Tokens`. The plugin's card corner (`pinch::CORNER`) is still its own number, while the
+  cards here take `Concentric.largest` from the theme.
 
