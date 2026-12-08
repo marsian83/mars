@@ -1,14 +1,16 @@
 """Speech to text: Parakeet TDT 0.6B v3.
 
 Three parts: the mel features (nemo128.onnx, onnxruntime, CPU), the encoder (8-bit weights
-from quantize.py, OpenVINO, GPU) and the token-by-token decoder (int8, onnxruntime, CPU).
-40–90 ms for 4–12 s of speech.
+from quantize.py, OpenVINO, the GPU or the CPU: device.py) and the token-by-token decoder
+(int8, onnxruntime, CPU). 40–90 ms for 4–12 s of speech on an Arc GPU; a third of the
+speech's length on a 2-core CPU.
 
 The decoder is steered toward the user's own words (words.steering(): "Judy", "Hyprland"):
 see Steer. It hears them right in the first place, a mishearing it never made before too.
 """
 import re
 import threading
+import time
 
 import numpy as np
 import onnxruntime as rt
@@ -107,7 +109,7 @@ class Steer:
 
 
 class Transcriber:
-    def __init__(self, core, device="GPU"):
+    def __init__(self, core, device):
         # The decoder runs once or twice per word with tiny inputs: two threads beat
         # many (less hand-off), and the int8 one transcribes the same as fp32.
         opts = rt.SessionOptions()
@@ -116,6 +118,8 @@ class Transcriber:
         self.features = rt.InferenceSession(str(PARAKEET / "nemo128.onnx"), opts, providers=cpu)
         self.decoder = rt.InferenceSession(str(PARAKEET / "decoder_joint-model.int8.onnx"), opts, providers=cpu)
         self.encoder = core.compile_model(str(PARAKEET / "encoder-int8.xml"), device)
+        self.padded = device != "CPU"  # a GPU prepares each input length: keep them few
+        self.speed = 0.0  # seconds of work per second of speech, as measured
         self.request = self.encoder.create_infer_request()
         self.lock = threading.Lock()  # the background warm-up and a dictation share the request
         self.steer, self.steering = None, None  # Steer for the phrases in self.steering
@@ -131,14 +135,17 @@ class Transcriber:
 
     def warm(self, upto=WARM_UPTO, start=STEP):
         """The GPU spends ~1 s preparing for each input length it hasn't seen: run every
-        2 s step once, so a real recording never waits for that."""
+        2 s step once, so a real recording never waits for that. A CPU doesn't need it."""
+        if not self.padded:
+            return
         for frames in range(start, upto + 1, STEP):
             self._encode(np.zeros((1, 128, frames), np.float32), np.array([frames], np.int64))
 
     def _encode(self, feats, lens):
-        frames = feats.shape[2]
-        padded = -(-frames // STEP) * STEP  # the length input masks the padding
-        feats = np.pad(feats, ((0, 0), (0, 0), (0, padded - frames)))
+        if self.padded:
+            frames = feats.shape[2]
+            padded = -(-frames // STEP) * STEP  # the length input masks the padding
+            feats = np.pad(feats, ((0, 0), (0, 0), (0, padded - frames)))
         with self.lock:
             out = self.request.infer({"audio_signal": feats, "length": lens})
             enc = out[self.encoder.output("outputs")].copy()
@@ -147,7 +154,15 @@ class Transcriber:
 
     def __call__(self, audio):
         """audio: float32 mono at 16 kHz. Returns the text, punctuated, the user's words
-        steered toward (Steer)."""
+        steered toward (Steer). Each one of a second or more updates `speed`."""
+        started = time.monotonic()
+        text = self._hear(audio)
+        if len(audio) >= RATE:
+            took = (time.monotonic() - started) / (len(audio) / RATE)
+            self.speed = took if not self.speed else 0.7 * self.speed + 0.3 * took
+        return text
+
+    def _hear(self, audio):
         enc = self._features_encoded(audio)
         if enc is None:
             return ""

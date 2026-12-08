@@ -14,7 +14,7 @@ import threading
 from difflib import SequenceMatcher
 
 from . import commands
-from .paths import CACHE, QWEN
+from .paths import QWEN
 
 SYSTEM = """You clean up dictated text. The user spoke it; a speech recognizer transcribed it. The dictation is inside <dictation> tags. Output the text they meant to write, nothing else.
 Rules:
@@ -207,23 +207,22 @@ def unexplained(raw, cleaned):
 class Cleaner:
     """Qwen3.5-4B, text only, with our own generation loop rather than openvino-genai's
     VLMPipeline, which loads the vision models too.
-    - The language model (int4) runs on the GPU, and its last layer only for the last
-      position: the loop needs nothing else, and the whole prompt's logits would be ~600 MB.
+    - The language model (int4) runs on the GPU (or, where that's quick enough, the CPU:
+      device.py), and its last layer only for the last position: the loop needs nothing
+      else, and the whole prompt's logits would be ~600 MB.
     - Every prompt starts with the same 517 tokens (SYSTEM and SHOTS): the model's state
       after them (85 MB) is kept, so a cleanup reads only its own dictation (~30 tokens).
     - The word table (int8, 636 MB) is a lookup: it runs on the CPU straight from the
       file (mmap), so its pages are cache the kernel can take back, not memory held.
     3.4 GB → ~2.3 GB, the same output (tests/cases.txt)."""
 
-    def __init__(self, device="GPU"):
+    def __init__(self, core, device):
         import numpy as np
         import openvino as ov
         import openvino.opset13 as ops
         import openvino_genai as og
 
         self.np = np
-        core = ov.Core()
-        core.set_property({"CACHE_DIR": str(CACHE)})
         self.tokenizer = og.Tokenizer(str(QWEN))
         lm = core.read_model(str(QWEN / "openvino_language_model.xml"))
         head = lm.outputs[0].get_node().input(0).get_source_output().get_node()
@@ -313,6 +312,26 @@ class Cleaner:
             feed = np.array([[token]], np.int64)
         return self.tokenizer.decode(out, skip_special_tokens=True)
 
+    def probe(self):
+        """Seconds a typical cleanup would take here (device.py): the time to read a token
+        and to write one, measured after a first run, which may still be preparing."""
+        import time
+        np = self.np
+        with self.lock:
+            sample = self._ids(" ".join(["the meeting moved to Wednesday at ten"] * 8))[:, :32]
+            one = np.array([[int(sample[0, 0])]], np.int64)
+            for _ in range(2):
+                self.lm.reset_state()
+                began = time.monotonic()
+                self._run(sample, 0)
+                read = (time.monotonic() - began) / sample.shape[1]
+                began = time.monotonic()
+                for i in range(4):
+                    self._run(one, sample.shape[1] + i)
+                written = (time.monotonic() - began) / 4
+        from .device import TYPICAL_READ, TYPICAL_WRITTEN
+        return TYPICAL_READ * read + TYPICAL_WRITTEN * written
+
     def __call__(self, text):
         with self.lock:
             out = self.generate(self.prompt(text))
@@ -320,6 +339,23 @@ class Cleaner:
 
     def warm(self):
         self("hello")
+
+
+def load_cleaner(core, device):
+    """(the cleanup model on device, warmed, None), or (None, why it can't run here):
+    measured the first time on this device, then known without loading (device.py)."""
+    from .device import cleanup_off, keep, measured
+    seconds = measured(core, device)
+    if seconds is not None and cleanup_off(seconds):
+        return None, cleanup_off(seconds)
+    cleaner = Cleaner(core, device)
+    if seconds is None:
+        seconds = cleaner.probe()
+        keep(core, device, seconds)
+        if cleanup_off(seconds):
+            return None, cleanup_off(seconds)
+    cleaner.warm()
+    return cleaner, None
 
 
 def clean(raw, get_cleaner):

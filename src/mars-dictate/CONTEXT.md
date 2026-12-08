@@ -17,6 +17,28 @@ the code can't show.
 - The GPU spends ~1 s on each input length it hasn't seen, so features are padded to 2 s steps
   and each step is warmed at load.
 
+## Machines without a GPU OpenVINO can use (device.py)
+
+OpenVINO's GPU plugin needs an Intel GPU with Intel's compute runtime, and the one Mars installs
+(intel-compute-runtime) covers Gen12 and newer only: Gen8-Gen11 (2014-2020 laptops) need the
+AUR's -legacy build, which conflicts with intel-media-driver. AMD and NVIDIA GPUs are never
+seen. All of these run on the CPU. Measured on a 2-core i5-7Y54 (4.5 W, the slowest AVX2 chip
+at hand), 2026-12-09:
+
+- Speech to text: a third of the speech's length (6 s for 18 s), no word wrong on LibriSpeech
+  samples, 2.4 GB at peak (vs 1.0-1.3 GB on the GPU). Live, with the words in progress read
+  only where that's quick (session.py LIVE_BUDGET_S): 0.74 cores while talking (1.95 reading
+  them every pass), done 0.8-3.4 s after key up, mostly waiting for the pass under way.
+- Cleanup: 70 s to the first word with the whole prompt, 0.62 s per word written, 5.9 GB at
+  peak: the probe puts a correction at ~17 s, so it stays off there.
+- Vulkan (llama.cpp) is the one route to AMD, NVIDIA and old Intel GPUs; not taken yet.
+
+## Silence
+
+What's left at key up is heard only if some of it is louder than the pause threshold: the
+recognizer makes up a word ("Yeah.") from a stretch of silence. Seen replaying clips joined by
+exact zeros, on the GPU too.
+
 ## Typing into apps
 
 - Electron apps (VS Code) give no surrounding text over text-input v1/v3. Accessibility can read

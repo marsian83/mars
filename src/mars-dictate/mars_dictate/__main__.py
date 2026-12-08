@@ -25,15 +25,17 @@ def read_wav(path):
 def load():
     import openvino as ov
     from .asr import Transcriber
-    from .cleanup import Cleaner
+    from .cleanup import load_cleaner
+    from .device import pick
     from .paths import CACHE
 
     core = ov.Core()
     core.set_property({"CACHE_DIR": str(CACHE)})
-    asr = Transcriber(core)
+    device = pick(core)
+    asr = Transcriber(core, device)
     asr.warm()
-    cleaner = Cleaner()
-    cleaner.warm()
+    cleaner, off = load_cleaner(core, device)
+    print(f"speech to text on the {device}; cleanup " + (f"off: {off}" if off else f"on the {device}"))
     return asr, cleaner
 
 
@@ -110,7 +112,12 @@ def cases():
             said = line[5:].strip()
         elif line.startswith("want:"):
             pairs.append((said, line[5:].strip().replace("\\n", "\n")))
-    cleaner = Cleaner()
+    import openvino as ov
+    from .device import pick
+    from .paths import CACHE
+    core = ov.Core()
+    core.set_property({"CACHE_DIR": str(CACHE)})
+    cleaner = Cleaner(core, pick(core))  # however slow: this tests the prompt, not the machine
     cleaner.warm()
     failed = 0
     for said, want in pairs:

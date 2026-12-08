@@ -3,7 +3,11 @@
 About every PASS_S, the audio is looked at for pauses: stretches where the mic level drops
 to the room's noise (found in the audio itself; the recognizer's word timings are too rough
 to cut by). The speech before a pause is transcribed on its own; if it ends a sentence, or
-the pause is long, it's final: a unit, cleaned in the background right away. Cuts always
+the pause is long, it's final: a unit, cleaned in the background right away. The words after
+the last pause are read again each pass for the preedit, only where that's quick
+(LIVE_BUDGET_S, from the recognizer's measured speed). On a slow CPU the preedit shows what
+was heard up to the latest pause instead, and a pass hears only up to that pause: its passes
+take seconds, and several pauses come in one, each of which would be heard from the last cut. Cuts always
 fall in silence, so no word is clipped or heard twice. When the key comes up, only the last
 sentence is left to do, however long the dictation was.
 
@@ -26,6 +30,9 @@ PASS_S = 0.7  # how often the audio is looked at while recording
 FRAME = RATE // 50  # 20 ms: the level is measured per frame
 PAUSE_S = 0.4  # this much quiet after a finished sentence ends it
 LONG_PAUSE_S = 0.9  # this much ends one anyway (cutting mid-sentence is harmless)
+# The words in progress are read again each pass only while that takes at most this long: a
+# slow CPU would spend the whole dictation re-reading the same sentence.
+LIVE_BUDGET_S = 0.35
 FORCE_S = 18  # a window this long is cut at its longest quiet: windows stay short (asr WARM_UPTO)
 SILENCE_S = 3  # a window this long with no speech is dropped (keeping its last second)
 
@@ -114,6 +121,9 @@ class Session:
         window = level[self.cut // FRAME:]
         offset = self.cut // FRAME
         pauses = quiet_runs(window, threshold, int(PAUSE_S * 50))
+        if not self._quick(len(window) / 50):
+            pauses = pauses[-1:]
+        pending = ""  # heard up to a pause, not final yet
         for first, end in pauses:
             if first == 0:
                 continue  # quiet at the very start: nothing said before it
@@ -129,6 +139,9 @@ class Session:
             if text.rstrip().endswith((".", "?", "!")) or pause_s >= LONG_PAUSE_S or final:
                 self._add(text)
                 self.cut = mid * FRAME
+                pending = ""
+            else:
+                pending = text
         rest = audio[self.cut:]
         if not final and len(rest) > FORCE_S * RATE:
             # one long run without a pause: cut at its quietest stretch, away from the end
@@ -139,33 +152,46 @@ class Session:
             self._add(asr(rest[:mid]))
             self.cut += mid
             rest = audio[self.cut:]
+        spoke = bool((levels(rest) >= threshold).any())  # by the same measure as the pauses
         if final:
-            self._add(asr(rest))
+            if spoke:
+                self._add(asr(rest))
             self.partial = self.steady = ""
-        else:
+        elif not spoke and len(rest) > SILENCE_S * RATE:
+            self.cut = len(audio) - RATE  # only silence: drop it, keeping the last second
+        elif self._quick(len(rest) / RATE):
             heard = words.apply(asr(rest)) if len(rest) > RATE // 10 else ""
-            if needs_model(heard):
-                self._want_cleaner()
             if not heard and len(rest) > SILENCE_S * RATE:
-                self.cut = len(audio) - RATE  # only silence: drop it, keeping the last second
-            # Each pass reads the words in progress again and may change its mind: show only
-            # the words two passes agree on (punctuation and capitals aside), without fillers,
-            # and without the full stop at the end, which is a guess until the pause comes.
-            before, now = self.partial.split(), heard.split()
-            same = 0
-            while same < min(len(before), len(now)) and bare(before[same]) == bare(now[same]):
-                same += 1
-            steady = strip_fillers(" ".join(now[:same])).rstrip(".?!")
-            shown = [bare(w) for w in self.steady.split()]
-            agreed = [bare(w) for w in steady.split()]
-            # Fewer words agreed than last time, none of them different: only the newest
-            # pass doubts the rest, and the two before it agreed on them. Keep them until two
-            # passes agree on something else.
-            if not (len(agreed) < len(shown) and shown[:len(agreed)] == agreed):
-                self.steady = steady
-            self.partial = heard
+                self.cut = len(audio) - RATE
+            self._show(heard)
+        elif pending:
+            self._show(words.apply(pending))
         if self.on_live:
             self.on_live(self)
+
+    def _quick(self, seconds):
+        return self.models.asr.speed * seconds <= LIVE_BUDGET_S
+
+    def _show(self, heard):
+        """The words in progress, as the preedit gets them."""
+        if needs_model(heard):
+            self._want_cleaner()
+        # Each pass reads the words in progress again and may change its mind: show only
+        # the words two passes agree on (punctuation and capitals aside), without fillers,
+        # and without the full stop at the end, which is a guess until the pause comes.
+        before, now = self.partial.split(), heard.split()
+        same = 0
+        while same < min(len(before), len(now)) and bare(before[same]) == bare(now[same]):
+            same += 1
+        steady = strip_fillers(" ".join(now[:same])).rstrip(".?!")
+        shown = [bare(w) for w in self.steady.split()]
+        agreed = [bare(w) for w in steady.split()]
+        # Fewer words agreed than last time, none of them different: only the newest
+        # pass doubts the rest, and the two before it agreed on them. Keep them until two
+        # passes agree on something else.
+        if not (len(agreed) < len(shown) and shown[:len(agreed)] == agreed):
+            self.steady = steady
+        self.partial = heard
 
     def _add(self, raw):
         raw = words.apply(raw)  # the user's own words, before anything reads it

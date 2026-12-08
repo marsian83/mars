@@ -87,13 +87,19 @@ class Models:
         self.asr = self.cleaner = None
         self.loading = self.cleaner_loading = None
         self.error = None
+        self.cleanup_off = None  # why cleanup can't run on this machine (device.py)
         self.core = None
+        self.device = None
 
     def _core(self):
         if self.core is None:
             import openvino as ov
-            self.core = ov.Core()
-            self.core.set_property({"CACHE_DIR": str(CACHE)})
+            from .device import pick
+            core = ov.Core()
+            core.set_property({"CACHE_DIR": str(CACHE)})
+            self.device = pick(core)
+            self.core = core
+            log(f"models run on the {self.device}")
         return self.core
 
     def ensure(self):
@@ -109,7 +115,8 @@ class Models:
         started = time.monotonic()
         try:
             from .asr import Transcriber
-            asr = Transcriber(self._core())
+            core = self._core()
+            asr = Transcriber(core, self.device)
             asr.warm()  # every window length a session uses: none waits for the GPU to prepare
         except Exception as e:  # missing models, no GPU runtime: say so, keep running
             self.error = str(e)
@@ -122,7 +129,7 @@ class Models:
     def want_cleaner(self):
         """Start loading the cleanup model if it isn't loaded or loading (and the user wants
         it, and there's room: not below LOW). Doesn't wait."""
-        if not settings.get("cleanup") or available() < LOW:
+        if not settings.get("cleanup") or available() < LOW or self.cleanup_off:
             return
         with self.lock:
             if self.cleaner_ready.is_set() or (self.cleaner_loading and self.cleaner_loading.is_alive()):
@@ -133,11 +140,14 @@ class Models:
     def _load_cleaner(self):
         started = time.monotonic()
         try:
-            from .cleanup import Cleaner
-            cleaner = Cleaner()
-            cleaner.warm()
+            from .cleanup import load_cleaner
+            cleaner, off = load_cleaner(self._core(), self.device)
         except Exception as e:
             log(f"loading the cleanup model failed: {e}")
+            return
+        if off:
+            self.cleanup_off = off
+            log(f"cleanup is off: {off}")
             return
         self.cleaner = cleaner
         self.cleaner_ready.set()

@@ -1,7 +1,7 @@
 #!/bin/bash
 # mars-dictate's install; setup.sh runs it detached, as it can take a while the first time.
-# The venv, the models (~5 GB), and one compile of both for the GPU, so the first dictation
-# doesn't wait ~40 s. Each part is skipped when already done, so a rerun takes a second.
+# The venv, the models (~5 GB), and one compile of both for the GPU (or the CPU), so the
+# first dictation doesn't wait ~40 s. Each part is skipped when already done, so a rerun takes a second.
 # Failures come as a notification; everything is logged to ~/.cache/mars-dictate/install.log.
 set -uo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
@@ -10,8 +10,11 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}/mars-dictate
 venv=$data/venv
 # Switched off in Settings: nothing is installed (the next setup.sh run after it is switched
 # on does). And not at all under 8 GB of RAM: its two models hold about 3 GB while it runs.
+# Nor on a CPU without AVX2: the slowest AVX2 chip tried (a 2-core i5-7Y54) hears in a third
+# of the time it took to say, and one without would fall behind.
 feature_off dictation 2>/dev/null && exit 0
 [ "$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)" -ge 7 ] || exit 0
+grep -qw avx2 /proc/cpuinfo || exit 0
 mkdir -p "$data/models" "$cache"
 exec 9>"$cache/install.lock"
 flock -n 9 || exit 0 # one at a time; the one running finishes the job
@@ -75,11 +78,11 @@ rm -f "$parakeet/encoder-model.onnx" "$parakeet/encoder-model.onnx.data" \
 # the cleanup model runs text-only (cleanup.py): an older install's vision parts can go
 rm -f "$data"/models/qwen3.5-4b-int4/openvino_vision_* "$data"/models/qwen3.5-4b-int4/openvino_mtp_*
 
-# Compile both for the GPU once (cached in ~/.cache/mars-dictate), on first install and
-# when the venv (OpenVINO) changed
+# Compile both once (cached in ~/.cache/mars-dictate) and measure whether cleanup is quick
+# enough here (mars_dictate/device.py): on first install, and when the venv (OpenVINO) changed
 if [ $first = 1 ] || [ $rebuilt = 1 ]; then
-  echo "compiling for the GPU"
-  PYTHONPATH=$here "$venv/bin/python" -m mars_dictate prepare || fail "couldn't load its models on the GPU"
+  echo "compiling the models"
+  PYTHONPATH=$here "$venv/bin/python" -m mars_dictate prepare || fail "couldn't load its models"
 fi
 
 touch "$data/ready"
