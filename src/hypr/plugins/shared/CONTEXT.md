@@ -20,8 +20,8 @@ other calling unmapped code. So every header here:
 
 `spring_shape.hpp`, `throw.hpp`, `release_speed.hpp` and `pinch.hpp` include nothing of
 Hyprland's. The shell's `Throw` (`src/mars-shell/ui/src/motion`) compiles the first three in, so a
-thrown Now Playing card and a thrown window land and move by one rule; its `CardGrid` and
-`PinchState` (`src/mars-shell/ui/src/overview`) compile `pinch.hpp`, so the overview's cards and
+thrown Now Playing card and a thrown window land and move by one rule; its `CardGrid`,
+`PinchState` and `PinchMath` (`src/mars-shell/ui/src/overview`) compile `pinch.hpp`, so the overview's cards and
 the plugin's shrinking desktop sit at the same rectangles on every frame. Keep them free of
 Hyprland and hyprutils headers.
 
@@ -47,7 +47,7 @@ every error message.
 | `mars_hypr/pinch.hpp` | pinching into the overview: `grid` (the cards), `camera` + `holdOffset` + `placed` (where a card is drawn), `zoomAt`/`gripAt`/`fadeAt` and `settle` (the state over time), `slotOf` (the active card), `SShared` + `publish`/`read` (the state file); std only |
 | `test/throw_test.cpp` | `make -C ../mars-fling2snap test`: every branch of `aim()` and `restFor()`, and release speeds |
 | `test/pinch_test.cpp` | `make -C ../mars-pinch test`: the grid against the shell's former `CardGrid`, zoom, grip and fade across every phase change, the hold at both ends, the state's round trip, `slotOf` against core's list |
-| `feels.py` | `python3 -I ../shared/feels.py FEELS_JSON NAME...` prints a header of the shell's feels (`src/mars-shell/ui/feels.json`): `SFeel FEEL_<NAME>` for a spring, `double <NAME>` for a number; include it where `SFeel {response, damping}` is declared |
+| `feels.py` | `python3 -I ../shared/feels.py FEELS_JSON NAME...` prints a header of the shell's feels (`src/mars-shell/ui/feels.json`): `struct SFeel {response, damping}`, then `SFeel FEEL_<NAME>` for a spring, `double <NAME>` for a number; include it inside the plugin's namespace. A plugin's Makefile sets `FEEL_NAMES` and includes `feels.mk` |
 | `rig/` | a private headless Hyprland that loads the plugins named on its command line, test clients (foot) and a scripted virtual pointer (`rig/README.md`) |
 
 ## Pinching into the overview (`pinch.hpp`)

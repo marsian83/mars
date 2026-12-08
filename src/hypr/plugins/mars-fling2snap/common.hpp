@@ -49,11 +49,6 @@ namespace mars_fling2snap {
     using mars_hypr::SRect;
     using mars_hypr::SVec;
 
-    struct SFeel {
-        double response;
-        double damping;
-    };
-
 #include "feels.hpp"
 
     using Clock = std::chrono::steady_clock;

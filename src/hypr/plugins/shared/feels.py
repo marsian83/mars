@@ -1,10 +1,10 @@
-# The shell's motion feels named on the command line, from feels.json, as a C++ header: a spring is SFeel FEEL_<NAME>, a number is <NAME>.
+# The shell's motion feels named on the command line, from feels.json, as a C++ header: a spring is SFeel FEEL_<NAME>, a number is <NAME>. Include it inside the plugin's namespace.
 import json
 import sys
 
 path, names = sys.argv[1], sys.argv[2:]
 feels = json.load(open(path))
-lines = ["#pragma once"]
+lines = ["#pragma once", "struct SFeel {", "    double response;", "    double damping;", "};"]
 for name in names:
     if name in feels["springs"]:
         spring = feels["springs"][name]

@@ -37,7 +37,7 @@ hl.config({
     plugin = {
         mars_pinch = {
             enabled = kept("off") == nil,
-            reach = tonumber(kept("reach")) or 0.45, -- how far the pinch scale falls for the whole zoom
+            reach = tonumber(kept("reach")), -- how far the pinch scale falls for the whole zoom; nil keeps the plugin's
             dim = "rgba(" .. bg .. "8C)", -- the theme's background at 0.55 over the blurred desktop
         },
     },

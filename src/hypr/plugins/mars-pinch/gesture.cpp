@@ -18,7 +18,7 @@ namespace mars_pinch {
 
         mars_hypr::CReleaseSpeed g_speed;
         bool                     g_taking = false;
-        double                   g_reach  = 0.45;
+        double                   g_reach;
         SP<CEventLoopTimer>      g_handOffWait;
 
         void post(const std::string& data) {

@@ -53,6 +53,8 @@ using Hyprutils::Animation::SAnimationPropertyConfig;
 
 namespace mars_swipe {
 
+#include "feels.hpp"
+
 constexpr const char* SPRING_NAME     = "mars_swipe";
 constexpr const char* SPRING_CURVE    = "spring:mars_swipe";
 constexpr double      RUBBER          = 0.55;

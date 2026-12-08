@@ -66,11 +66,6 @@
 
 namespace mars_hyprskeleton {
 
-struct SFeel {
-    double response;
-    double damping;
-};
-
 #include "feels.hpp"
 
 inline HANDLE PHANDLE = nullptr;

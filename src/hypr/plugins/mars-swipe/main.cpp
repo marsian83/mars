@@ -38,8 +38,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     using namespace Config::Values;
     g_enabled      = makeShared<CBoolValue>("plugin:mars_swipe:enabled", "follow the fingers and settle workspace swipes with a spring", true);
-    g_response     = makeShared<CFloatValue>("plugin:mars_swipe:response", "spring response in seconds", 0.32F, SFloatValueOptions{.min = 0.05F, .max = 2.F});
-    g_dampingRatio = makeShared<CFloatValue>("plugin:mars_swipe:damping_ratio", "spring damping ratio, 1 = no overshoot", 0.83F, SFloatValueOptions{.min = 0.1F, .max = 3.F});
+    g_response     = makeShared<CFloatValue>("plugin:mars_swipe:response", "spring response in seconds (default: the shell's slide feel)", float(FEEL_SLIDE.response), SFloatValueOptions{.min = 0.05F, .max = 2.F});
+    g_dampingRatio = makeShared<CFloatValue>("plugin:mars_swipe:damping_ratio", "spring damping ratio, 1 = no overshoot (default: the shell's slide feel)", float(FEEL_SLIDE.damping), SFloatValueOptions{.min = 0.1F, .max = 3.F});
     g_projection   = makeShared<CFloatValue>("plugin:mars_swipe:projection", "seconds of release velocity added before deciding to switch", 0.15F,
                                              SFloatValueOptions{.min = 0.F, .max = 1.F});
     g_stretch      = makeShared<CFloatValue>("plugin:mars_swipe:stretch", "farthest a swipe can pull past its end, as a share of the screen", 0.05F,

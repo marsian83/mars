@@ -9,9 +9,8 @@ PKGS      = pixman-1 libdrm hyprland libinput libudev wayland-server xkbcommon
 DEST      = $(HOME)/.local/share/mars/plugins
 
 SRC    := $(wildcard *.cpp)
-HDR    := $(filter-out feels.hpp,$(wildcard *.hpp))
+HDR    := $(wildcard *.hpp)
 SHARED := $(wildcard ../shared/mars_hypr/*.hpp)
-FEELS   = ../../../mars-shell/ui/feels.json
 
 all: mars-fling2snap.so
 
@@ -19,8 +18,8 @@ HYPR_VERSION_H = /usr/include/hyprland/src/version.h
 HYPR_STAMP     = .hyprland-version.h
 $(shell cmp -s $(HYPR_VERSION_H) $(HYPR_STAMP) 2>/dev/null || cp $(HYPR_VERSION_H) $(HYPR_STAMP) 2>/dev/null)
 
-feels.hpp: $(FEELS) ../shared/feels.py Makefile
-	python3 -I ../shared/feels.py $< THROW > $@
+FEEL_NAMES = THROW
+include ../shared/feels.mk
 
 mars-fling2snap.so: $(SRC) $(HDR) feels.hpp $(SHARED) Makefile $(wildcard $(HYPR_STAMP))
 	$(CXX) $(CXXFLAGS) $(SRC) -o $@ `pkg-config --cflags $(PKGS)`

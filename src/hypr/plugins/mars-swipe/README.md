@@ -68,7 +68,7 @@ its deltas (libinput doesn't apply natural scrolling to gestures, so neither doe
 
 ## Options
 
-`hypr/.config/hypr/mars-swipe.lua` loads it and sets these under `plugin:mars_swipe:`:
+`hypr/.config/hypr/mars-swipe.lua` loads it. Its options sit under `plugin:mars_swipe:` (set one in `~/.config/hypr/user.lua`); the spring's two default to the shell's `SLIDE` feel in `src/mars-shell/ui/feels.json`, so the wallpaper's depth settles with the windows:
 
 | option | default | meaning |
 |---|---|---|

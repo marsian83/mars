@@ -22,7 +22,7 @@
     "REVEAL":  {"response": 0.30,  "damping": 0.55, "means": "a chosen region's box growing from where it was to where it is: quick, a visible overshoot and back"},
     "TRAIL":   {"response": 0.38,  "damping": 1.0,  "means": "...and its back edge, behind it: it stretches as it goes, then gathers"},
     "THROW":   {"response": 0.36,  "damping": 0.88, "means": "a window let go of with speed: on with the hand's speed, a little past its place and back"},
-    "SLIDE":   {"response": 0.32,  "damping": 0.83, "means": "the wallpaper's depth let go of after a three-finger workspace swipe: mars-swipe's slide spring (hypr's mars-swipe.lua), so it settles with the windows"}
+    "SLIDE":   {"response": 0.32,  "damping": 0.83, "means": "the wallpaper's depth let go of after a three-finger workspace swipe: mars-swipe's slide spring (its default comes from here), so it settles with the windows"}
   },
   "envelopes": {
     "VOICE":    {"attack": 0.025, "release": 0.22, "means": "a voice's loudness: up with each syllable, down between words"},

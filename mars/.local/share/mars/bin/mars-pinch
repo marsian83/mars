@@ -6,7 +6,7 @@
 #   mars-pinch           say whether it is on and its reach
 #   mars-pinch on        turn it on
 #   mars-pinch off       turn it off: pinches go to apps again
-#   mars-pinch reach N   how far the fingers pinch for the whole zoom (0.1 to 1, 0.45 by default)
+#   mars-pinch reach N   how far the fingers pinch for the whole zoom (0.1 to 1)
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/mars
 OFF=$STATE/pinch-off
 REACH_FILE=$STATE/pinch-reach
@@ -15,14 +15,18 @@ set_option() {
   hyprctl -q eval "hl.config({ plugin = { mars_pinch = { $1 = $2 } } })"
 }
 
-kept() {
-  [ -s "$1" ] && head -n 1 "$1" || echo "$2"
+reach() {
+  if [ -s "$REACH_FILE" ]; then
+    head -n 1 "$REACH_FILE"
+  else
+    hyprctl getoption plugin:mars_pinch:reach | awk '$1 == "float:" { printf "%g\n", $2; found = 1 } END { if (!found) print "unknown" }'
+  fi
 }
 
 case "$1 $#" in
   " 0")
     [ -e "$OFF" ] && echo off || echo on
-    echo "reach $(kept "$REACH_FILE" 0.45)"
+    echo "reach $(reach)"
     ;;
   "on 1") rm -f "$OFF" && set_option enabled true && echo on ;;
   "off 1") mkdir -p "$STATE" && touch "$OFF" && set_option enabled false && echo off ;;
