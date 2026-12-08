@@ -4,6 +4,7 @@
 #include "lens.hpp"
 #include "look.hpp"
 #include "mars_hypr/version.hpp"
+#include "mars_hypr/status.hpp"
 
 using namespace mars_glass;
 
@@ -34,10 +35,11 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     PHANDLE = handle;
 
     mars_hypr::requireSameHyprland(PLUGIN);
+    mars_hypr::status::add(PHANDLE, PLUGIN, luaStatus);
 
     try {
         // compiled first, not in the middle of a frame; without the lens the load fails, so no option
-        // exists, hl.plugin.mars_glass is missing and window-choices.lua leaves the darkening to Hyprland's blur
+        // exists, status() is gone and window-choices.lua leaves the darkening to Hyprland's blur
         Render::GL::g_pHyprOpenGL->makeEGLCurrent();
         if (!compileShader())
             throw std::runtime_error("[mars-glass] the lens shader failed to compile, see the Hyprland log");
@@ -45,7 +47,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         registerOptions();
         createHooks();
 
-        // hl.plugin.mars_glass exists only once a function is in it; without it window-choices.lua never sets the options
         if (!HyprlandAPI::addLuaFunction(PHANDLE, "mars_glass", "look", luaLook))
             throw std::runtime_error("[mars-glass] registering hl.plugin.mars_glass.look failed");
         g_luaIn = true;

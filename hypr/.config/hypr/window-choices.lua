@@ -9,6 +9,12 @@ local spacings = {
 }
 local spacing = spacings[chosen.spacing] or spacings.compact
 
+-- a plugin's options exist only once it is loaded
+local loaded = {}
+for _, plugin in pairs(hl.get_loaded_plugins()) do
+    loaded[plugin.name] = true
+end
+
 hl.config({
     general = {
         gaps_in = spacing.inner,
@@ -19,14 +25,13 @@ hl.config({
     },
 })
 
--- the plugin's options exist only once it is loaded (mars-press.lua)
-if hl.plugin.mars_press then
+if loaded["mars-press"] then
     hl.config({ plugin = { mars_press = { enabled = chosen.press ~= false } } })
 end
 
 local carries = { short = 0.18, medium = 0.30, far = 0.45 }
 
-if hl.plugin.mars_fling2snap then
+if loaded["mars-fling2snap"] then
     hl.config({
         plugin = {
             mars_fling2snap = {
@@ -73,9 +78,8 @@ end
 
 -- Hyprland's own blur defaults, squeezed as the glass darkens so the desk's range is
 -- narrowed under it instead of greyed; with mars-glass the plugin squeezes it instead
-local lens = hl.plugin.mars_glass and hl.plugin.mars_glass.look()
-local lens_draws = lens and lens.shader
-local squeeze = lens_draws and 0 or darken / 100
+local glass = loaded["mars-glass"]
+local squeeze = glass and 0 or darken / 100
 
 hl.config({
     decoration = {
@@ -94,11 +98,8 @@ hl.config({
 
 -- Settings > Bar & Panels > Glass. Core writes the numbers in effect, those of the windows'
 -- glass while the panels follow it; a missing key reads as the windows' number.
-if lens then
+if glass then
     hl.config({ plugin = { mars_glass = { bend = bend, rim = rim, darken = darken } } })
-end
--- a plugin built before the panel options has no panel_bend in look()
-if lens and lens.panel_bend ~= nil then
     local panel_rim = rim
     if type(chosen.panel_rim) == "boolean" then
         panel_rim = chosen.panel_rim
@@ -113,10 +114,8 @@ if lens and lens.panel_bend ~= nil then
         },
     })
     -- core works out how much of the edge the panels' thin face should show, as a window's shows
-    if lens.panel_edge ~= nil then
-        local edge = type(chosen.panel_edge) == "number" and chosen.panel_edge or 100
-        hl.config({ plugin = { mars_glass = { panel_edge = edge } } })
-    end
+    local edge = type(chosen.panel_edge) == "number" and chosen.panel_edge or 100
+    hl.config({ plugin = { mars_glass = { panel_edge = edge } } })
 end
 
 -- Always solid: windows.lua declares this rule once with its effect. A named rule declared

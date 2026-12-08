@@ -94,6 +94,14 @@ impl Hub {
             .map(|entry| Value::clone(&entry.value))
     }
 
+    pub(crate) fn published(&self, topic: &str) -> Option<Value> {
+        self.lock()
+            .topics
+            .get(topic)
+            .filter(|entry| entry.published)
+            .map(|entry| Value::clone(&entry.value))
+    }
+
     #[must_use]
     pub(crate) fn follow(&self, topics: &[&str]) -> Follower {
         let (changes, receiver) = mpsc::unbounded_channel();

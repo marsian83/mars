@@ -249,7 +249,7 @@ does too and the recording shows the lens.
 ## 0.57 quirks
 
 - `hl.plugin.mars_glass` only exists once a Lua function is registered under it
-  (`registerPluginLuaFunctionInState`), hence `look()`.
+  (`registerPluginLuaFunctionInState`); `look()` and `status()` are both there.
 - Integer options refuse a Lua float (`60.0`): `CLuaConfigInt::parse` takes only integers and
   booleans.
 - `renderRect` tail-jumps into `renderRectWithBlurInternal`; `renderTexture` calls both
@@ -259,7 +259,7 @@ does too and the recording shows the lens.
   the real radius.
 - Load: the shader is compiled first; if it fails the load throws, so the options and
   `hl.plugin.mars_glass` never exist and `window-choices.lua` keeps Hyprland's own blur
-  darkening (it zeroes that squeeze only while `look().shader` is true, which now means loaded).
+  darkening (it zeroes that squeeze only while `hl.get_loaded_plugins()` lists the plugin).
   A throw later in `PLUGIN_INIT` runs the same `teardown` as `PLUGIN_EXIT` before rethrowing:
   Hyprland ejects a plugin that threw without calling `PLUGIN_EXIT` (`PluginSystem.cpp`).
 - Unload (`teardown`): the options listener goes first, so no refresh can hook back in, then

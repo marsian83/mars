@@ -4,6 +4,7 @@
 #include "region.hpp"
 #include "sharp.hpp"
 #include "mars_hypr/hooks.hpp"
+#include "mars_hypr/status.hpp"
 
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
@@ -486,6 +487,8 @@ namespace mars_glass {
                 unhookAll();
             else if (!hookAll())
                 HyprlandAPI::addNotification(PHANDLE, "[mars-glass] hooking Hyprland's blur draws failed; blur stays plain", CHyprColor{1.0, 0.2, 0.2, 1.0}, 5000);
+            if (WANT == g_hooked)
+                mars_hypr::status::announce(PLUGIN);
         }
         if (LOOKS == g_lastLooks)
             return;

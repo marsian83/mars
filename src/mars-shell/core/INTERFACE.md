@@ -888,18 +888,16 @@ Glyphs are sent as Nerd Font code points.
   clear: {ground, darken, bend, rim}}}, lens_draws: b, solid_apps: [{class: s, name: s, icon:
   s}]}`.
   `ground`/`others_ground`: the ground the shell's own windows draw at that opacity (the panel
-  formula above); `least_ground`: the floor. `bend_installed`: Hyprland has the
-  mars-glass plugin's `plugin:mars_glass:bend` option. `lens_draws`: the plugin's lens is drawing
-  (its `look()` says the shader compiled and its hooks are in), so it lights the rims; false
-  while it falls back to Hyprland's plain blur, also read again on each config reload. `presets`: the numbers each preset choice
+  formula above); `least_ground`: the floor. `bend_installed`: `hypr.plugins` lists
+  mars-glass. `lens_draws`: the plugin's lens is drawing (its status says `drawing`: its hooks are
+  in), so it lights the rims; false while it falls back to Hyprland's plain blur. `presets`: the numbers each preset choice
   writes (the UI draws its samples from them). A `solid_apps` row is named as `apps` names a
   window class: `name` the desktop entry's (else the class), `icon` its icon name ("" when none).
   `shake` is the mars-shake plugin's pointer that grows when shaken
   (src/hypr/plugins/mars-shake); its choice is not in settings.toml but the file
   `$XDG_STATE_HOME/mars/shake-off` (present = off), which mars-shake.lua and the `mars-shake`
-  script read too; `installed`: Hyprland has `plugin:mars_shake:enabled`.
-  `installed`: Hyprland has the plugin's `plugin:mars_press:enabled`
-  (`plugin:mars_fling2snap:enabled` for `throw`) option; `carry_seconds`: Hyprland's
+  script read too. Each `installed`: `hypr.plugins` lists the plugin (mars-shake, mars-press,
+  mars-fling2snap for `throw`), published again when that changes; `carry_seconds`: Hyprland's
   `plugin:mars_fling2snap:carry`, the seconds of release speed a throw carries;
   `inner`/`outer`: Hyprland's `general:gaps_in`/`gaps_out` in px (null when they can't be
   asked). All are asked each time the state is published.
@@ -2210,6 +2208,9 @@ placeholder. Nothing runs while the list is empty.
   workspaces without an id skipped), `hypr.clients` (subscribed only while needed: launcher, claude
   jump) `{id: address, class, initial_class, title, pid: i, workspace: s, focus_history: i,
   fullscreen: i, mapped: b}`. State `hypr.active {window: address?, class, title, fullscreen: i, pid: i?, opaque: b}` (`opaque`: Hyprland's prop, read again on `custom>>mars-opaque`).
+  State `hypr.plugins {NAME: {FIELD: b}}`: each loaded Hyprland plugin by the name Hyprland lists,
+  with what its `status()` says (mars-glass: `drawing`, its lens hooks are in); read again on each
+  config reload and each `marsstatus>>NAME` line, `{}` while Hyprland can't be reached.
   State `hypr.pinch {serial: i, kind: "pinch"|"spread", monitor: s, down: b}` from the
   mars-pinch plugin's `marspinch>>` lines (not ready until the first gesture; a new `serial` is a
   new gesture even when it already arrives with `down: false`).

@@ -1,4 +1,4 @@
-// mars-glass: the options turned into the material's numbers, and hl.plugin.mars_glass.look().
+// mars-glass: the options turned into the material's numbers, and hl.plugin.mars_glass.look() and status().
 #pragma once
 
 #include "common.hpp"
@@ -29,5 +29,7 @@ namespace mars_glass {
     double reachPx(double scale);
     double largestScale();
     int    luaLook(lua_State* L);
+    // drawing: the hooks are in (some glass is on and hooking worked), so the lens draws
+    int    luaStatus(lua_State* L);
 
 } // namespace mars_glass

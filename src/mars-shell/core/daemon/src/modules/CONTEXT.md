@@ -426,14 +426,15 @@ reads as the windows' own number there). Panels have no blur of their own: they 
 `panel_glass.ground`) is derived here once, from the opacity, never in QML: below Frosted it falls
 fast to a floor of 10 with the mars-glass lens (it darkens what is behind) and 45 without it,
 where a light ground over little blur can't be read; a panel ground under the floor reads at it.
-`lens_draws` is the plugin's `look()` (shader compiled, hooks in), read with the socket's `repl`
-verb (`eval` answers only "ok" or an error): installed is not drawing, as hooks stay out while no
-option is on or when hooking failed. Read on each publish: after `windows.set` (the plugin's hook
-sync is a `doLater` idle callback, run before Hyprland reads the next request) and on each
-`configreloaded` or event-socket reconnect, which the hypr module hears and tells windows
-(`windows.hyprland_reloaded`, internal only; setup.sh reloads after loading a plugin). Per-frame
-fallbacks (a colour-managed draw goes plain) are out of its reach. At start core catches up a
-settings file whose `panel_edge` is missing or out of step with the panels' ground in effect,
+Loaded plugins and `lens_draws` (mars-glass's status `drawing`: hooks in, which stay out while no
+option is on or hooking failed) come from the `hypr.plugins` registry, followed and published again
+on each change; windows publishes nothing before its first value, so the floor never starts wrong. A glass change
+from `windows.set` publishes with the old value until the plugin's `marsstatus` line is read.
+Gaps and carry are read on each publish and on `windows.hyprland_reloaded` (internal; the hypr
+module tells it on `configreloaded` or reconnect). Per-frame fallbacks (a colour-managed draw goes
+plain) are out of the registry's reach. Whenever mars-glass's loaded state is first known or
+changes (Hyprland may list it only after its own reload), core catches up a settings file whose
+`panel_edge` is missing or out of step with the panels' ground in effect,
 in the file in effect only, so a trial's ground never reaches the saved file.
 Not part of `hypr`: that module reads Hyprland, this one keeps saved choices.
 

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
+use crate::modules::hypr::plugins;
 use crate::modules::hypr::socket;
 use crate::modules::theme::choice::Choice;
 use crate::modules::theme::settings_file::{
@@ -40,14 +41,7 @@ const CARRIES: Choice = Choice {
 };
 const SHAKE: &str = "shake";
 const SHAKE_OFF_FILE: &str = "mars/shake-off";
-const SHAKE_OPTION: &str = "getoption plugin:mars_shake:enabled";
-const PRESS_OPTION: &str = "getoption plugin:mars_press:enabled";
-const THROW_OPTION: &str = "getoption plugin:mars_fling2snap:enabled";
 const CARRY_OPTION: &str = "getoption plugin:mars_fling2snap:carry";
-const BEND_OPTION: &str = "getoption plugin:mars_glass:bend";
-const LENS_DRAWS: &str = "local lens = hl.plugin.mars_glass and hl.plugin.mars_glass.look(); \
-                          return lens ~= nil and lens.shader and lens.hooked";
-const LUA_TRUE: &str = "true";
 pub(super) const MODULE: &str = "windows";
 pub(super) const HYPRLAND_RELOADED: &str = "windows.hyprland_reloaded";
 const INNER_GAP_OPTION: &str = "getoption general:gaps_in";
@@ -77,24 +71,20 @@ impl Module for Windows {
             let saved = files.clone();
             let chosen =
                 tokio::task::spawn_blocking(move || saved.in_effect_or_default().windows).await?;
-            let mut windows = Choices { files, chosen };
+            let mut plugin_changes = ctx.hub.follow(&[plugins::TOPIC]);
+            let mut windows = Choices {
+                files,
+                chosen,
+                plugins: None,
+            };
             if ctx.acting().is_ok() {
                 windows.terminal_follows().await;
             }
-            windows.publish(&ctx).await;
-            windows.edge_caught_up().await;
+            windows.plugins_changed(&ctx).await;
             loop {
-                let cmd = ctx.cmd().await;
-                match cmd.verb.as_str() {
-                    "windows.set" => windows.set(&ctx, cmd).await,
-                    "windows.open_apps" => cmd.reply.send(windows.open_apps().await),
-                    HYPRLAND_RELOADED if cmd.from.role.is_none() => {
-                        windows.publish(&ctx).await;
-                        cmd.reply.send(Ok(json!({})));
-                    }
-                    verb => cmd
-                        .reply
-                        .err(CmdError::unknown(format!("no command {verb}"))),
+                tokio::select! {
+                    cmd = ctx.cmd() => windows.answer(&ctx, cmd).await,
+                    _ = plugin_changes.changed_topics() => windows.plugins_changed(&ctx).await,
                 }
             }
         })
@@ -104,47 +94,80 @@ impl Module for Windows {
 struct Choices {
     files: SettingsFiles,
     chosen: WindowsSetting,
+    plugins: Option<Value>,
 }
 
 impl Choices {
+    async fn answer(&mut self, ctx: &Ctx, cmd: Cmd) {
+        match cmd.verb.as_str() {
+            "windows.set" => self.set(ctx, cmd).await,
+            "windows.open_apps" => cmd.reply.send(self.open_apps().await),
+            HYPRLAND_RELOADED if cmd.from.role.is_none() => {
+                self.publish(ctx).await;
+                cmd.reply.send(Ok(json!({})));
+            }
+            verb => cmd
+                .reply
+                .err(CmdError::unknown(format!("no command {verb}"))),
+        }
+    }
+
+    async fn plugins_changed(&mut self, ctx: &Ctx) {
+        let Some(known) = ctx.hub.published(plugins::TOPIC) else {
+            return;
+        };
+        let glass_before = self.plugins.is_some().then(|| self.bend_installed());
+        self.plugins = Some(known);
+        self.publish(ctx).await;
+        if glass_before != Some(self.bend_installed()) {
+            self.edge_caught_up().await;
+        }
+    }
+
+    fn has(&self, plugin: &str) -> bool {
+        self.plugins
+            .as_ref()
+            .is_some_and(|known| plugins::loaded(known, plugin))
+    }
+
+    fn bend_installed(&self) -> bool {
+        self.has(plugins::GLASS)
+    }
+
+    fn lens_draws(&self) -> bool {
+        self.plugins
+            .as_ref()
+            .is_some_and(|known| plugins::says(known, plugins::GLASS, plugins::GLASS_DRAWING))
+    }
+
     async fn publish(&self, ctx: &Ctx) {
-        let (
-            press_option,
-            throw_option,
-            shake_option,
-            bend_option,
-            lens_draws,
-            carry_seconds,
-            inner,
-            outer,
-            shake_off,
-            solid_apps,
-        ) = tokio::join!(
-            socket::query(PRESS_OPTION),
-            socket::query(THROW_OPTION),
-            socket::query(SHAKE_OPTION),
-            socket::query(BEND_OPTION),
-            lens_draws(),
+        if self.plugins.is_none() {
+            return;
+        }
+        let (carry_seconds, inner, outer, shake_off, solid_apps) = tokio::join!(
             seconds(CARRY_OPTION),
             gap(INNER_GAP_OPTION),
             gap(OUTER_GAP_OPTION),
             tokio::fs::try_exists(shake_off_file()),
             self.solid_apps()
         );
-        let bend_installed = bend_option.is_ok();
+        let bend_installed = self.bend_installed();
         ctx.state(
             TOPIC,
             json!({
-                "press": { "on": self.chosen.press, "installed": press_option.is_ok() },
+                "press": {
+                    "on": self.chosen.press,
+                    "installed": self.has(plugins::PRESS),
+                },
                 "throw": {
                     "on": self.chosen.throw,
-                    "installed": throw_option.is_ok(),
+                    "installed": self.has(plugins::THROW),
                     "carry": CARRIES.in_effect(self.chosen.throw_carry.as_deref()),
                     "carry_seconds": carry_seconds,
                 },
                 "shake": {
                     "on": !shake_off.unwrap_or(false),
-                    "installed": shake_option.is_ok(),
+                    "installed": self.has(plugins::SHAKE),
                 },
                 "focus_follows_pointer": self.chosen.focus_follows_pointer,
                 "spacing": {
@@ -155,7 +178,7 @@ impl Choices {
                 "glass": Look::in_effect(&self.chosen).published(&self.chosen, bend_installed),
                 "panel_glass": PanelLook::in_effect(&self.chosen, bend_installed)
                     .published(&self.chosen, bend_installed),
-                "lens_draws": lens_draws,
+                "lens_draws": self.lens_draws(),
                 "solid_apps": solid_apps,
             }),
         );
@@ -205,7 +228,7 @@ impl Choices {
         let glass_entries = glass::entries(args, &self.chosen)?;
         let windows_glass = WindowsGlass {
             look: Look::after(&self.chosen, &glass_entries),
-            bend_installed: socket::query(BEND_OPTION).await.is_ok(),
+            bend_installed: self.bend_installed(),
         };
         entries.extend(glass_entries);
         entries.extend(panel_look::entries(args, &self.chosen, &windows_glass)?);
@@ -219,7 +242,7 @@ impl Choices {
             )));
         }
         if let Some(on) = shake {
-            shake_set(on).await?;
+            shake_set(on, self.has(plugins::SHAKE)).await?;
         }
         if entries.is_empty() {
             return Ok(());
@@ -242,7 +265,7 @@ impl Choices {
     }
 
     async fn edge_caught_up(&mut self) {
-        let bend_installed = socket::query(BEND_OPTION).await.is_ok();
+        let bend_installed = self.bend_installed();
         let Some(edge) = panel_look::edge_out_of_step(&self.chosen, bend_installed) else {
             return;
         };
@@ -301,7 +324,7 @@ fn shake_asked(args: &Value) -> Result<Option<bool>, CmdError> {
     }
 }
 
-async fn shake_set(on: bool) -> Result<(), CmdError> {
+async fn shake_set(on: bool, plugin_loaded: bool) -> Result<(), CmdError> {
     let off_file = shake_off_file();
     let kept = if on {
         removed_if_there(&off_file).await
@@ -309,7 +332,7 @@ async fn shake_set(on: bool) -> Result<(), CmdError> {
         made_if_missing(&off_file).await
     };
     kept.map_err(|error| CmdError::new("failed", format!("{}: {error}", off_file.display())))?;
-    if socket::query(SHAKE_OPTION).await.is_err() {
+    if !plugin_loaded {
         return Ok(());
     }
     let code = format!("hl.config({{ plugin = {{ mars_shake = {{ enabled = {on} }} }} }})");
@@ -359,13 +382,6 @@ async fn gap(option: &str) -> Option<i64> {
 
 async fn seconds(option: &str) -> Option<f64> {
     socket::query(option).await.ok()?["float"].as_f64()
-}
-
-async fn lens_draws() -> bool {
-    matches!(
-        socket::lua_returned(LENS_DRAWS).await.as_deref(),
-        Ok(LUA_TRUE)
-    )
 }
 
 #[cfg(test)]

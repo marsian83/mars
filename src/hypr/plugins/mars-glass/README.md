@@ -34,8 +34,10 @@ All read each frame. With every option of both sets off the plugin has no hook i
 the blur is Hyprland's, pixel for pixel, at no cost; turning one on hooks in at the next config
 refresh (a reload or a run-time `hl.config`).
 
-`window-choices.lua` sets them when `hl.plugin.mars_glass` exists, so the plugin must be
-loaded before that file runs.
+`window-choices.lua` sets them when `hl.get_loaded_plugins()` lists mars-glass, so the plugin
+must be loaded before that file runs. `hl.plugin.mars_glass.status()` returns `{drawing}`: whether
+the hooks are in (mars-core's `lens_draws`); the plugin posts `marsstatus>>mars-glass` when it
+changes.
 `hl.plugin.mars_glass.look()` returns `{bend, rim, darken, panel_bend, panel_rim, panel_darken,
 active, hooked, shader}`: the options as clamped and in effect, whether any is on, whether the hooks
 are in, and whether the lens shader compiled (always true while loaded: a shader that fails to

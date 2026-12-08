@@ -8,6 +8,7 @@ mod key_combo;
 pub(super) mod monitor;
 mod overview;
 mod pinch;
+pub(super) mod plugins;
 mod rows;
 mod shortcuts;
 mod slots;
@@ -103,6 +104,7 @@ impl Module for Hypr {
             ("hypr.bar/*".into(), Kind::List),
             (drag::TOPIC.into(), Kind::State),
             (pinch::TOPIC.into(), Kind::State),
+            (plugins::TOPIC.into(), Kind::State),
             (swipe::TOPIC.into(), Kind::Stream),
         ]
     }
@@ -126,6 +128,7 @@ impl Module for Hypr {
                         log::info!("Hyprland's event socket closed; trying again in 2 s");
                     }
                     Err(error) => {
+                        ctx.state(plugins::TOPIC, json!({}));
                         let error = error.to_string();
                         if error != last_error {
                             log::warn!("Hyprland: {error}");
@@ -157,6 +160,7 @@ struct Changed {
     swipe_events: Vec<SwipeEvent>,
     window_events: Vec<WindowEvent>,
     config_loads: usize,
+    status_changes: usize,
 }
 
 impl Changed {
@@ -170,6 +174,7 @@ impl Changed {
         swipe_events: Vec::new(),
         window_events: Vec::new(),
         config_loads: 1,
+        status_changes: 0,
     };
 
     fn add_event(&mut self, line: &[u8]) {
@@ -177,6 +182,7 @@ impl Changed {
         let name = str::from_utf8(name).unwrap_or("");
         self.layout |= LAYOUT_EVENTS.contains(&name);
         self.config_loads += usize::from(name == CONFIG_RELOADED);
+        self.status_changes += usize::from(name == plugins::STATUS_CHANGED);
         self.active_window |=
             ACTIVE_WINDOW_EVENTS.contains(&name) || line.trim_ascii_end() == OPAQUE_TOGGLED;
         if let Some(event) = WindowEvent::heard(line) {
@@ -303,6 +309,15 @@ impl Layout {
         for event in &changed.window_events {
             event.tell(&ctx.hub);
         }
+        if changed.config_loads + changed.status_changes > 0 {
+            match plugins::read().await {
+                Ok(loaded) => ctx.state(plugins::TOPIC, loaded),
+                Err(error) => {
+                    log::warn!("Hyprland: {error}");
+                    none_known_yet(ctx);
+                }
+            }
+        }
         if changed.config_loads > 0 {
             ctx.hub
                 .tell(windows::MODULE, windows::HYPRLAND_RELOADED, json!({}));
@@ -349,6 +364,12 @@ impl Layout {
             }
         }
         publish_swipes(ctx, swipe_over_and_after);
+    }
+}
+
+fn none_known_yet(ctx: &Ctx) {
+    if ctx.hub.published(plugins::TOPIC).is_none() {
+        ctx.state(plugins::TOPIC, json!({}));
     }
 }
 

@@ -1,5 +1,6 @@
-// mars-glass: the options turned into the material's numbers, and hl.plugin.mars_glass.look().
+// mars-glass: the options turned into the material's numbers, and hl.plugin.mars_glass.look() and status().
 #include "look.hpp"
+#include "mars_hypr/status.hpp"
 #include "hooks.hpp"
 #include "lens.hpp"
 
@@ -111,6 +112,10 @@ namespace mars_glass {
         lua_pushboolean(L, shaderReady());
         lua_setfield(L, -2, "shader");
         return 1;
+    }
+
+    int luaStatus(lua_State* L) {
+        return mars_hypr::status::pushed(L, {{"drawing", hooksIn()}});
     }
 
 } // namespace mars_glass

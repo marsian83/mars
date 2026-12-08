@@ -139,6 +139,14 @@ modifiers, added }` that hypr/shortcuts.lua reads with `loadfile(path, "t", {})`
 - Queries (`j/workspaces`, `j/monitors`, `j/activewindow`) go on `.socket.sock`, one connection
   per request, as hyprctl does. Events are the lines of `.socket2.sock`. Several readers are
   allowed, so a dev core reads beside the live shell.
+- `hypr.plugins` (plugins.rs) is every loaded Hyprland plugin by the name Hyprland lists, each with
+  what its `status()` says (`src/hypr/plugins/shared/mars_hypr/status.hpp`; `{}` for a plugin
+  without one, which is most). One `repl` call reads them all, through `hl.get_loaded_plugins()`,
+  at each connect, on each `configreloaded` (Hyprland reloads its config after every plugin load
+  and unload, `PluginSystem.cpp`) and on each `marsstatus>>NAME` line, which a plugin posts when a
+  status field changes. Lines start with `plugin `, so an error answer is never taken for a list.
+  It is `{}` while Hyprland can't be reached, and when the first read fails, so windows, which
+  publishes nothing before its first value, never stays silent.
 - `drag` (drag.rs) comes from the `mars-drag` plugin (`src/hypr/plugins/mars-drag`): `marsdrag>>start,<mimes>`,
   `marsdrag>>move,<x>,<y>` (layout logical px, ~60 Hz, only during a drag; the shelf measures
   proximity from it instead of an input zone that swallowed drops) and
