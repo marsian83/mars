@@ -29,6 +29,14 @@ RoundedBox {
         opacity: tile.covered ? tile.coveredAlpha : 1
         Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
     }
+    Pending { id: making; active: tile.rows.length === 0 && !tile.covered }
+    Spinner {
+        anchors.centerIn: parent
+        width: Tokens.display
+        height: Tokens.display
+        spinning: making.shown
+        color: Theme.alpha(code.color, 0.55)
+    }
     Column {
         anchors.centerIn: parent
         visible: tile.covered
