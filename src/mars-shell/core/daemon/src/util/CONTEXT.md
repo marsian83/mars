@@ -407,22 +407,32 @@ pid-reuse race).
   core restart. It ends when `close_input` closes its stdin; replies are read until it exits.
 - Tests run the test binary itself as the child (`util::helper_child::tests::child`), which
   prints libtest's banner first; the core ignores lines that aren't JSON. `dead_mount.rs`
-  mounts a FUSE file system (through the setuid fusermount3) whose server, `fuse_holder.rs`,
-  answers `INIT` and then holds every request from this process and its children unanswered:
-  any stat on it hangs the calling thread until the mount goes. Requests from any other
-  process (another test run, a running core scanning every mount) fail at once with `EIO`, so
-  they neither hang nor count. Code under test must never touch it on a thread it waits on; a
-  test may touch it on purpose only from a thread it leaves behind (empty_tests' 2 s probe).
-  Its tests take turns (one dead mount at a time). `stuck_threads` is the check that nothing
-  waits on it: the held requests whose sender (the header's thread id) is a thread of this
-  process. It sees nothing else, needs no root, and doesn't rest on `wchan` names or `D` states
-  (kernel-dependent, and they see waits on other mounts). An interrupt (a killed helper) fails
-  the held request with `EINTR`, so a held helper still dies to `SIGKILL`. The `/dev/fuse` fd
-  arrives `CLOEXEC`. Leaving (Drop, or `stuck_after_leaving`) looks the mount up in mountinfo
-  again and, only when it is still the `fuse.marsdead` mount on the device it was made with,
-  writes `/sys/fs/fuse/connections/<minor>/abort`; it stops the server, waits up to 2 s for the
-  connection's `waiting` count to reach 0 (returned while the one-at-a-time lock is held), and
-  unmounts lazily, again only when still its own. `files/trash_places_tests`,
+  starts a holder process (`fuse_holder.rs`, the test binary again, in its own process group)
+  that mounts a FUSE file system through the setuid fusermount3, answers `INIT` and then holds
+  every request from the test process and its children unanswered: any stat on it hangs the
+  calling thread until the mount goes. Requests from any other process (another test run, a
+  running core scanning every mount) fail at once with `EIO`, so they neither hang nor count.
+  Code under test must never touch it on a thread it waits on; a test may touch it on purpose
+  only from a thread it leaves behind (empty_tests' 2 s probe). Its tests take turns (one dead
+  mount at a time). `stuck_threads` is the check that nothing waits on it: the held requests
+  whose sender (the header's thread id) is a thread of the test process. It sees nothing else,
+  needs no root, and doesn't rest on `wchan` names or `D` states (kernel-dependent, and they
+  see waits on other mounts). An interrupt (a killed helper) fails the held request with
+  `EINTR`, so a held helper still dies to `SIGKILL`. The holder is a process of its own
+  because of that: the kernel waits for the answer to an interrupt without a way out, so a
+  server that died with a killed test process left the test's stuck thread unkillable, the
+  process a zombie that kept `/dev/fuse` open, and the mount hanging every process that
+  looked at it. The test and the holder talk over a socket pair that is the holder's stdin
+  (one byte asked, a `u32` answered); when the test process is gone the socket ends and the
+  holder leaves. The holder refuses its own requests, so it can't hold itself. A holder that
+  never says whether it mounted fails the test (a renamed holder test would otherwise skip
+  every dead-mount test), and after any unanswered question the test drops the socket, so a
+  late answer is never read as the next one and the holder unmounts by itself. Leaving (asked by Drop or `stuck_after_leaving`, or the socket's end) looks
+  the mount up in mountinfo again and, only when it is still the `fuse.marsdead` mount on the
+  device it was made with, writes `/sys/fs/fuse/connections/<minor>/abort`; it closes
+  `/dev/fuse`, waits up to 2 s for the connection's `waiting` count to reach 0 (answered
+  while the one-at-a-time lock is held), and unmounts lazily, again only when still its own.
+  `files/trash_places_tests`,
   `fileops/empty_tests` and `fileops/admission_tests` use a real dead mount.
 
 ## Windows names (windows_names.rs)

@@ -488,15 +488,8 @@ pub(crate) const TEST_CHILD: &str = "MARS_CORE_TEST_HELPER";
 
 #[cfg(test)]
 fn helper_command() -> Command {
-    let mut command = Command::new("/proc/self/exe");
-    command
-        .args([
-            "util::helper_child::tests::child",
-            "--exact",
-            "--nocapture",
-            "-q",
-        ])
-        .env(TEST_CHILD, "1");
+    let mut command = super::test_process::running_only("util::helper_child::tests::child");
+    command.env(TEST_CHILD, "1");
     command
 }
 
