@@ -11,7 +11,6 @@ use mars_fetch::http::HttpErr;
 use mars_fetch::http::Request;
 use thiserror::Error;
 
-use crate::pacman::PACMAN_CONF;
 use crate::pacman::PACMAN_DB_FOLDER;
 use crate::pacman::configured_repos;
 
@@ -40,6 +39,8 @@ pub(crate) enum SyncError {
     },
     #[error("{MIRRORLIST} names no Server")]
     NoMirror,
+    #[error("listing pacman's repositories: {0}")]
+    Repos(io::Error),
     #[error("offline")]
     Offline,
     #[error("downloading {repo}{DB_SUFFIX}: {source}")]
@@ -87,12 +88,12 @@ impl PrivateSync {
         fs::create_dir_all(&sync).map_err(failed("making", &sync))?;
         let mirrorlist = read(Path::new(MIRRORLIST))?;
         let server = first_server(&mirrorlist).ok_or(SyncError::NoMirror)?;
-        let conf = read(Path::new(PACMAN_CONF))?;
+        let repos = configured_repos().map_err(SyncError::Repos)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(failed("starting downloads into", &sync))?;
-        for repo in configured_repos(&conf) {
+        for repo in &repos {
             let url = repo_db_url(server, repo);
             let copy = sync.join(format!("{repo}{DB_SUFFIX}"));
             runtime.block_on(downloaded_if_changed(repo, &url, &copy))?;

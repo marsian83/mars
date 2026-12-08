@@ -42,7 +42,6 @@ const DAY: Duration = Duration::from_hours(24);
 const FIREFIX: usize = 0;
 const GIMP: usize = 1;
 const FIREFOX: usize = 2;
-const PACMAN_CONF: &str = "/etc/pacman.conf";
 const TAR_BLOCK_BYTES: usize = 512;
 const INSTALLED_PACKAGES: &[(&str, &str)] = &[
     (
@@ -197,10 +196,14 @@ fn catalog_bytes() -> Vec<u8> {
 }
 
 fn first_configured_repo() -> String {
-    let conf = fs::read_to_string(PACMAN_CONF).unwrap();
-    conf.lines()
-        .filter_map(|line| line.trim().strip_prefix('[')?.strip_suffix(']'))
-        .find(|section| *section != "options")
+    let output = Command::new("pacman-conf")
+        .arg("--repo-list")
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .next()
         .unwrap()
         .to_string()
 }

@@ -1,17 +1,17 @@
-use std::fs;
 use std::fs::File;
 use std::io;
 use std::io::{BufRead, BufReader, Read};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use thiserror::Error;
 
 use super::desc::{self, DamagedDesc, Span, TextPool};
 
 pub(super) const SYNC_FOLDER: &str = "sync";
-pub(crate) const PACMAN_CONF: &str = "/etc/pacman.conf";
-const OPTIONS_SECTION: &str = "options";
+const PACMAN_CONF_TOOL: &str = "pacman-conf";
+const REPO_LIST_ARG: &str = "--repo-list";
 const DB_SUFFIX: &str = ".db";
 const READ_BUFFER_BYTES: usize = 64 * 1024;
 const GZIP_MAGIC: &[u8] = &[0x1f, 0x8b];
@@ -166,12 +166,12 @@ impl SyncDb {
 }
 
 pub(super) fn read_configured_repos(folder: &Path) -> Result<Vec<SyncDb>, SyncDbError> {
-    let conf = fs::read_to_string(PACMAN_CONF).map_err(|error| SyncDbError {
-        path: PathBuf::from(PACMAN_CONF),
+    let repos = configured_repos().map_err(|error| SyncDbError {
+        path: PathBuf::from(PACMAN_CONF_TOOL),
         source: error.into(),
     })?;
     let mut dbs = Vec::new();
-    for repo in configured_repos(&conf) {
+    for repo in &repos {
         let path = folder.join(format!("{repo}{DB_SUFFIX}"));
         match SyncDb::read(&path, repo) {
             Ok(db) => dbs.push(db),
@@ -182,10 +182,24 @@ pub(super) fn read_configured_repos(folder: &Path) -> Result<Vec<SyncDb>, SyncDb
     Ok(dbs)
 }
 
-pub(crate) fn configured_repos(conf: &str) -> impl Iterator<Item = &str> {
-    conf.lines()
-        .filter_map(|line| line.trim().strip_prefix('[')?.strip_suffix(']'))
-        .filter(|section| *section != OPTIONS_SECTION)
+pub(crate) fn configured_repos() -> io::Result<Vec<String>> {
+    let output = Command::new(PACMAN_CONF_TOOL).arg(REPO_LIST_ARG).output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "{PACMAN_CONF_TOOL} {REPO_LIST_ARG}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    let mut repos: Vec<String> = Vec::new();
+    for repo in String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+    {
+        if !repo.is_empty() && !repos.iter().any(|known| known == repo) {
+            repos.push(repo.to_owned());
+        }
+    }
+    Ok(repos)
 }
 
 impl SyncDbError {
@@ -319,13 +333,5 @@ pub(super) mod tests {
             SyncDb::from_archive("core", not_tar.as_slice()),
             Err(DamagedArchive::Header)
         ));
-    }
-
-    #[test]
-    fn repos_come_in_pacman_conf_order_without_options() {
-        let conf = "[options]\nHoldPkg = pacman\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\
-            #[testing]\n  [extra]  \n[multilib]\n";
-        let repos: Vec<&str> = configured_repos(conf).collect();
-        assert_eq!(repos, ["core", "extra", "multilib"]);
     }
 }
