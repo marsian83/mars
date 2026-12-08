@@ -1,0 +1,17 @@
+#!/bin/sh
+# learn: System: Turn Arch's 32-bit repository (Steam, Wine) off or on
+#   mars-multilib        whether it is on
+#   mars-multilib off    off, once nothing from it is installed
+#   mars-multilib on     on again
+# Off and on ask for an admin's password.
+case ${1:-status} in
+  status) exec /etc/mars/repos multilib ;;
+  off | on)
+    [ "$(id -u)" = 0 ] && exec /etc/mars/repos multilib "$1"
+    exec pkexec /etc/mars/repos multilib "$1"
+    ;;
+  *)
+    echo "usage: mars-multilib [off|on]" >&2
+    exit 2
+    ;;
+esac

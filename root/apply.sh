@@ -419,6 +419,7 @@ if [ "$mode" = check ]; then
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/vscode-patch check)
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/firewall check)
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/browser-hook check)
+  mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/repos check)
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/fingerprint check)
   [ ${#pending[@]} -eq 0 ] && exit 0
   printf '%s\n' "${pending[@]}"
@@ -454,6 +455,9 @@ once() {
   shift
   if "$@"; then install -Dm644 /dev/null "$marker"; else pkg_failed=1; fi
 }
+# Mars's pacman.conf (multilib on unless turned off, the machine's own lines in
+# /etc/pacman.d/local.conf), before the installs below read it
+/etc/mars/repos || pkg_failed=1
 for f in $(old_camera_build); do
   rm "$f"
 done

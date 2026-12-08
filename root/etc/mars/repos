@@ -1,0 +1,284 @@
+#!/usr/bin/python3 -I
+"""Mars's pacman repositories: /etc/pacman.conf is Mars's, put back by every update.
+
+It lists Arch's core and extra, then includes two files:
+  /etc/pacman.d/multilib.conf   Arch's 32-bit repository (Steam, Wine): on unless turned off
+  /etc/pacman.d/local.conf      this machine's own options and repositories, only added to
+
+Whenever pacman.conf isn't Mars's (the first time, or edited by hand since), what it has
+beyond Mars's (an IgnorePkg, another repository) moves to local.conf, and what can't move as
+it was is printed. The first one replaced is kept as /etc/pacman.conf.before-mars.
+Multilib turns off only while nothing from it is installed: those packages would stop
+getting updates and fall behind the system they run on.
+
+  repos check            print what's pending, exit 1 if anything is (any user)
+  repos                  apply it (root: root/apply.sh)
+  repos multilib         on or off
+  repos multilib on|off  turn it on or off (root: mars-multilib)
+"""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+CONF = Path("/etc/pacman.conf")
+BACKUP = Path("/etc/pacman.conf.before-mars")
+LOCAL = Path("/etc/pacman.d/local.conf")
+MULTILIB = Path("/etc/pacman.d/multilib.conf")
+
+MARS_OPTIONS = """\
+HoldPkg = pacman glibc
+Architecture = auto
+CheckSpace
+ParallelDownloads = 5
+DownloadUser = alpm
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+"""
+
+MARS_CONF = f"""\
+# Mars's pacman settings. Every Mars update puts this file back as it is: this machine's own
+# options and repositories go in /etc/pacman.d/local.conf, read last.
+# Multilib (32-bit: Steam, Wine): mars-multilib on|off
+
+[options]
+{MARS_OPTIONS}
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
+
+Include = /etc/pacman.d/multilib.conf
+Include = /etc/pacman.d/local.conf
+"""
+
+MULTILIB_ON = """\
+[multilib]
+Include = /etc/pacman.d/mirrorlist
+"""
+
+MULTILIB_OFF = """\
+# Multilib is off. mars-multilib on turns it back on.
+"""
+
+LOCAL_HEAD = """\
+# This machine's own pacman options and repositories, read after Mars's /etc/pacman.conf.
+# Mars only adds to this file: what is put in /etc/pacman.conf by hand moves here.
+"""
+
+ARCH_REPOS = {"core", "extra", "multilib"}
+OPTIONS = "options"
+FIRST_ARCH_REPO = "core"
+
+
+def directive(line: str) -> str:
+    key, sep, value = line.partition("=")
+    return f"{key.strip()} = {value.strip()}" if sep else key.strip()
+
+
+def key(line: str) -> str:
+    return line.partition("=")[0].strip()
+
+
+def lines_by_section(text: str) -> list[tuple[str, str]]:
+    """Each active line of a pacman.conf with its section, written the one way pacman reads."""
+    found = []
+    section = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            found.append((section, ""))
+        elif section is not None:
+            found.append((section, directive(line)))
+    return found
+
+
+def sections(text: str) -> dict[str, list[str]]:
+    """The machine's own part of a pacman.conf: options beyond Mars's, repos beyond Arch's."""
+    ours = {directive(line) for line in MARS_OPTIONS.splitlines()}
+    found: dict[str, list[str]] = {OPTIONS: []}
+    for section, line in lines_by_section(text):
+        if section in ARCH_REPOS or (section == OPTIONS and line in ours):
+            continue
+        lines = found.setdefault(section, [])
+        if line and line not in lines:
+            lines.append(line)
+    return found
+
+
+def render(found: dict[str, list[str]]) -> str:
+    return "\n".join(f"[{name}]\n" + "".join(f"{line}\n" for line in lines)
+                     for name, lines in found.items())
+
+
+def local_with(local: str | None, old: str) -> str | None:
+    """local.conf holding what OLD had beyond Mars's, or None when it already does.
+    A line OLD adds to a repo local.conf already has stays out: pacman reads a repo once."""
+    extra = sections(old)
+    if local is None:
+        return LOCAL_HEAD + "\n" + render(extra)
+    have = sections(local)
+    added = {name: lines for name, lines in extra.items() if name not in have}
+    in_effect = {key(line): line for line in have[OPTIONS]}
+    options = [line for line in extra[OPTIONS] if in_effect.get(key(line)) != line]
+    if options:
+        added = {OPTIONS: options, **added}
+    if not added:
+        return None
+    return local.rstrip("\n") + "\n\n" + render(added)
+
+
+def notes(old: str, local: str | None) -> list[str]:
+    """What moving OLD's lines to local.conf can't keep as it was."""
+    found = lines_by_section(old)
+    marss = set(lines_by_section(MARS_CONF))
+    said = []
+    before_arch = []
+    for section, _ in found:
+        if section == FIRST_ARCH_REPO:
+            break
+        if section != OPTIONS and section not in before_arch:
+            before_arch.append(section)
+    said += [f"[{name}] now comes after Arch's repositories, not before core" for name in before_arch]
+    old_keys = {key(line) for section, line in found if section == OPTIONS and line}
+    said += [f"{line} is on again (Mars's default)" for line in MARS_OPTIONS.splitlines()
+             if key(line) not in old_keys]
+    said += [f"[{section}] {line} is gone (Arch's mirrors serve {section})" for section, line in found
+             if section in ARCH_REPOS and line and (section, line) not in marss]
+    if local is not None:
+        have = sections(local)
+        said += [f"[{name}] stays as local.conf has it: change it there" for name, lines in sections(old).items()
+                 if name != OPTIONS and name in have and have[name] != lines]
+    return said
+
+
+def read(path: Path) -> str | None:
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        return None
+
+
+def changes() -> list[tuple[Path, str, str]]:
+    """Each file to write, in an order that never leaves pacman.conf including a missing file."""
+    todo = []
+    conf = read(CONF)
+    local = read(LOCAL)
+    old = conf if conf is not None and conf != MARS_CONF else ""
+    moved = local_with(local, old)
+    if moved is not None:
+        todo.append((LOCAL, moved, "this machine's own pacman options and repositories"))
+    if read(MULTILIB) not in (MULTILIB_ON, MULTILIB_OFF):
+        todo.append((MULTILIB, MULTILIB_ON, "multilib on: Steam, Wine and other 32-bit apps"))
+    if conf != MARS_CONF:
+        todo.append((CONF, MARS_CONF, "Mars's repositories: core, extra, multilib"))
+    return todo
+
+
+def pending() -> list[str]:
+    return [f"{path} ({why})" for path, _, why in changes()]
+
+
+def write(path: Path, text: str) -> None:
+    part = path.with_name(path.name + ".mars-new")
+    with open(part, "w") as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    part.chmod(0o644)
+    part.replace(path)
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def apply() -> None:
+    conf = read(CONF)
+    if conf is not None and conf != MARS_CONF:
+        for note in notes(conf, read(LOCAL)):
+            print(f"{CONF}: {note}", file=sys.stderr)
+        if not BACKUP.exists():
+            write(BACKUP, conf)
+    multilib_now = read(MULTILIB)
+    if multilib_now is not None and multilib_now not in (MULTILIB_ON, MULTILIB_OFF):
+        print(f"{MULTILIB}: changed by hand, so multilib is on again (mars-multilib off turns it off)",
+              file=sys.stderr)
+    for path, text, _ in changes():
+        write(path, text)
+
+
+def pacman(*args: str) -> list[str] | None:
+    done = subprocess.run(["pacman", *args], capture_output=True, text=True, check=False)
+    return done.stdout.split() if done.returncode == 0 else None
+
+
+def multilib_on() -> bool | None:
+    done = subprocess.run(["pacman-conf", "--repo-list"], capture_output=True, text=True, check=False)
+    return "multilib" in done.stdout.split() if done.returncode == 0 else None
+
+
+def installed_from_multilib() -> list[str] | None:
+    from_repo = pacman("-Slq", "multilib")
+    installed = pacman("-Qq")
+    if from_repo is None or installed is None:
+        return None
+    return sorted(name for name in installed if name in from_repo or name.startswith("lib32-"))
+
+
+def multilib(state: str) -> int:
+    on = multilib_on()
+    if state == "off" and on is None:
+        print("Multilib stays on: pacman can't read its settings (pacman-conf fails).", file=sys.stderr)
+        return 1
+    if state == "off" and on:
+        held = installed_from_multilib()
+        if held is None:
+            print("Multilib stays on: its package list can't be read yet. Update first.",
+                  file=sys.stderr)
+            return 1
+        if held:
+            print("Multilib stays on while these are installed (remove them first): "
+                  + " ".join(held), file=sys.stderr)
+            return 1
+    write(MULTILIB, MULTILIB_ON if state == "on" else MULTILIB_OFF)
+    apply()
+    if state == "on":
+        print("Multilib is on. The next update or Store refresh downloads its package list.")
+    else:
+        print("Multilib is off.")
+    return 0
+
+
+def main() -> int:
+    os.environ["PATH"] = "/usr/bin"
+    args = sys.argv[1:]
+    if args == ["check"]:
+        todo = pending()
+        for line in todo:
+            print(line)
+        return 1 if todo else 0
+    if args == ["multilib"]:
+        on = multilib_on()
+        if on is None:
+            sys.exit("repos: pacman can't read its settings (pacman-conf fails)")
+        print("on" if on else "off")
+        return 0
+    if os.geteuid() != 0:
+        sys.exit("repos: run as root (root/apply.sh, mars-multilib)")
+    if args == []:
+        apply()
+        return 0
+    if len(args) == 2 and args[0] == "multilib" and args[1] in ("on", "off"):
+        return multilib(args[1])
+    sys.exit("usage: repos [check | multilib [on|off]]")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
