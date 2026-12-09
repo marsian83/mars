@@ -243,6 +243,10 @@ the keys, under the row's middle.
   the dialog is modal, so only window shortcuts can queue one. Every question answers through
   one channel, `askWithAnswer(heading, words, action, answered)`: `answered(false)` on Cancel,
   Escape, a scrim press or a withdraw; `ask` and `askBeforeDestroying` run `then` only on yes.
+  `askWithAlternative` adds a second way to say yes (Update History's At Next Restart) between
+  Cancel and the action; it runs `otherwise` instead of `then`, and the card widens to a window
+  dialog's width for the third button. The alternative is the gentler yes, so it is primary and
+  takes focus (Enter takes it), and the action is plain: Enter never runs Undo and Restart.
   `InlineConfirm` is the third case: a yes/no taking over a footer or bar in place (the picker's
   permanent delete and save-over). It owns the question, as ConfirmDialog does: `ask(words,
   action, then, back)`, `answer(confirmed)`, `withdraw()`, `forget()`, `asking`; `back` puts the

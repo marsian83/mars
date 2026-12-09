@@ -6,6 +6,7 @@ Item {
 
     property string name
     property string version
+    property string updated
     property Component trail: null
     readonly property int markSize: 64
     readonly property int lineGap: 4
@@ -36,6 +37,12 @@ Item {
             role: "meta"
             num: true
             text: hero.version
+        }
+        Txt {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: text !== ""
+            role: "meta"
+            text: hero.updated
         }
     }
     Loader {

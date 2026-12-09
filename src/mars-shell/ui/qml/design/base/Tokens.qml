@@ -1074,6 +1074,8 @@ QtObject {
     readonly property int sizeScreen: 104
     readonly property int sizeScreenGap: 14
     readonly property int windowDialogWidth: 480
+    readonly property int updateHistoryWidth: 560
+    readonly property int updateHistoryListMost: 400
     readonly property int padKeyLeast: 44
     readonly property int padKeyInset: 4
     readonly property int padKeyText: textSized(20)

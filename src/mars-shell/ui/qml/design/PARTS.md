@@ -190,7 +190,8 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
   `diameter` sizes the disc and the glyph with it.
 - `Format` (singleton) is where text for a time comes from: `clock` (m:ss, h:mm:ss from an hour),
   `duration` ("30 min", "2 h 5 min", "7 days"), `ago`, `day` (Today / Tomorrow / Yesterday, else
-  "ddd d MMM"), `timeOfDay`, `dateTime`. Time of day is 24-hour unless the `region` topic's
+  "ddd d MMM"), `timeOfDay`, `dateTime`, `longDate` ("3 December", the year only when
+  it isn't this one) and `longDateTime` ("3 December, 14:20"). Time of day is 24-hour unless the `region` topic's
   `hours24` is off (`Format.hours24`, `timePattern`); the bar and lock clocks (`Clock.format`)
   take `clockPattern`; the bar's own time is `barClock` (AM/PM in 12-hour, the lock never shows it:
   the lock's copy of the bar text uses it, and the glass clock grows from the digits' centre). The

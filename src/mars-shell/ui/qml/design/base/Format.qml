@@ -130,6 +130,12 @@ QtObject {
     function shortDate(when: date, otherYear: string): string {
         return Qt.formatDate(when, when.getFullYear() === new Date().getFullYear() ? "d MMM" : otherYear)
     }
+    function longDate(when: date): string {
+        return Qt.formatDate(when, when.getFullYear() === new Date().getFullYear() ? "d MMMM" : "d MMMM yyyy")
+    }
+    function longDateTime(when: date): string {
+        return `${longDate(when)}, ${timeOfDay(when)}`
+    }
     function ago(seconds: real): string {
         if (seconds < 60)
             return "just now"
