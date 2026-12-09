@@ -34,6 +34,10 @@ for p in $(root/packages gone); do
   fi
 done
 changed() { [ -f "$1" ] && ! cmp -s "$1" "/${1#root/}"; }  # files only: not a stray __pycache__
+# sbctl's keys, GUID and lists of files to sign (root/etc/sbctl/sbctl.conf) live on the
+# installer's @boot-state subvolume, which an undo never rolls back, so they keep matching the
+# firmware's platform key (root/etc/mars/sbctl-home, which moves sbctl's earlier state there)
+sbctl_conf=root/etc/sbctl/sbctl.conf
 # The touch-offered flags' folder (root/etc/tmpfiles.d/mars-fingerprint.conf) as it must be,
 # tested the same way by check and apply
 fingerprint_dir_ready() { [ "$(stat -c '%F %a %u' /run/mars-fingerprint 2>/dev/null)" = "directory 700 0" ]; }
@@ -423,6 +427,7 @@ if [ "$mode" = check ]; then
   changed root/etc/xdg/fastfetch/config.jsonc && pending+=("/etc/xdg/fastfetch/config.jsonc (fastfetch shows the Mars logo)")
   changed root/etc/xdg/xdg-terminals.list && pending+=("/etc/xdg/xdg-terminals.list (Ghostty is the terminal until one is chosen)")
   changed root/etc/pinentry/preexec && pending+=("/etc/pinentry/preexec (GnuPG asks for passphrases and PINs in pinentry-qt)")
+  mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/sbctl-home check $sbctl_conf)
   mimeapps_changed && pending+=("$mimeapps_dest (Files opens folders and archives, mpv video and music, until other apps are chosen)")
   [ -e /run/mars-store/lock ] || pending+=("/run/mars-store (the Store's lock)")
   [ -e /run/ufw.lock ] && [ -e /run/xtables.lock ] || pending+=("/run/ufw.lock, /run/xtables.lock (the firewall's locks, for Settings > Firewall)")
@@ -474,7 +479,7 @@ if [ "$mode" = check ]; then
   [ -d /var/lib/mars-drivers ] || pending+=("/var/lib/mars-drivers (Settings > Drivers: a driver trial and the way back)")
   systemctl is-enabled -q mars-drivers-boot.service 2>/dev/null ||
     pending+=("enable mars-drivers-boot (a driver trial not kept goes back to the built-in driver)")
-  for socket in "mars-energy.socket (CPU energy readings for Activity, the power panel and the camera)" "mars-power.socket (power mode and charge limit)" "mars-locale.socket (language and formats)" "mars-firewall.socket (Settings > Firewall)" "mars-wifi-network.socket (a Wi-Fi network's address, password and DNS)" "mars-fingerprint.socket (Settings > Fingerprint, administrator prompts)"; do
+  for socket in "mars-energy.socket (CPU energy readings for Activity, the power panel and the camera)" "mars-power.socket (power mode and charge limit)" "mars-locale.socket (language and formats)" "mars-firewall.socket (Settings > Firewall)" "mars-wifi-network.socket (a Wi-Fi network's address, password and DNS)" "mars-fingerprint.socket (Settings > Fingerprint, administrator prompts)" "mars-secureboot.socket (turning Secure Boot on)"; do
     systemctl is-enabled -q "${socket%% *}" 2>/dev/null || pending+=("enable $socket")
     systemctl is-active -q "${socket%% *}" 2>/dev/null || pending+=("start $socket")
   done
@@ -553,6 +558,10 @@ once() {
   shift
   if "$@"; then install -Dm644 /dev/null "$marker"; else pkg_failed=1; fi
 }
+# sbctl's home, before any pacman run below: mars-undo's snapshot of this run's own update then
+# holds /etc/sbctl/sbctl.conf, and the Secure Boot helper enrols only while every kept undo
+# point does
+/etc/mars/sbctl-home apply $sbctl_conf || pkg_failed=1
 # Mars's pacman.conf (multilib on unless turned off, the machine's own lines in
 # /etc/pacman.d/local.conf), before the installs below read it
 /etc/mars/repos || pkg_failed=1
@@ -790,7 +799,7 @@ changed_sockets=" "
 for f in "${old_oomd_files[@]}"; do
   [ -e "$f" ] && rm -f "$f" && units=1
 done
-for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-wifi-network.socket $tidy_path; do
+for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket $tidy_path; do
   changed root/etc/systemd/system/$socket && changed_sockets+="$socket "
 done
 camera_restart=0
@@ -839,9 +848,11 @@ fi
 # $tidy_path, which runs the same helper as root when iwd's saved networks change, is kept
 # running the same way. mars-fingerprint.socket: fingerprint for administrator prompts on (an
 # admin's password) and off (the seat), and the one-shot offer of the fingerprint step
-# (/etc/mars/fingerprint), for Settings > Fingerprint and the administrator prompts. A changed
+# (/etc/mars/fingerprint), for Settings > Fingerprint and the administrator prompts.
+# mars-secureboot.socket: Secure Boot's state for anyone, and enrolling sbctl's keys for an
+# admin's password (/etc/mars/secureboot), for the Welcome and Settings > Firewall. A changed
 # socket file takes effect once the socket restarts.
-for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-wifi-network.socket $tidy_path; do
+for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket $tidy_path; do
   systemctl is-enabled -q $socket || systemctl enable -q $socket
   if [[ $changed_sockets == *" $socket "* ]] || ! systemctl is-active -q $socket; then
     systemctl restart $socket || pkg_failed=1

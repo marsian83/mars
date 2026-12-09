@@ -93,6 +93,18 @@ class Asking(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(pkcheck, 0)
 
+    def test_an_ask_not_answered_within_its_deadline_is_denied_and_ended(self):
+        os.environ["MARS_TEST_PKCHECK_SLEEP"] = "30"
+        started = time.monotonic()
+        self.assertFalse(mars_socket.authorized("a.b.c", self.me, within=0.5))
+        self.assertLess(time.monotonic() - started, 10)
+        pkcheck = int(self.log.read_text().split()[0])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pkcheck, 0)
+
+    def test_an_ask_answered_within_its_deadline_stands(self):
+        self.assertTrue(mars_socket.authorized("a.b.c", self.me, within=10))
+
     def test_a_caller_that_is_gone_is_denied_without_asking(self):
         pid = os.fork()
         if pid == 0:

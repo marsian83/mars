@@ -1,0 +1,67 @@
+[Unit]
+Description=mars secureboot: one request
+Documentation=file:///etc/mars/secureboot
+CollectMode=inactive-or-failed
+RequiresMountsFor=/efi /.snapshots /var/lib/mars-boot
+
+[Service]
+Type=oneshot
+ExecStart=/etc/mars/secureboot serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# an enroll may wait on a person typing an admin's password (polkit's ask, which the helper
+# ends after 3 min); the helper's one deadline starts as it reads the request and ends 5.5 min
+# later (SERVICE_WITHIN_SECONDS), every sbctl run stops by it and none starts without 30 s of
+# it left (enroll-keys without 60 s, and it stops 30 s early), so this never kills one
+# mid-write and the pacman lock the helper holds is always removed; mars-core waits a little
+# past this (PASSWORD_ASK_WITHIN in util/root_socket.rs, the same as the firewall's)
+TimeoutStartSec=6min
+# sbctl keeps its keys, GUID and list of files to sign again in /var/lib/mars-boot/sbctl (Mars's
+# /etc/sbctl/sbctl.conf puts them on the @boot-state subvolume, which an undo never rolls back;
+# apply.sh makes the folder where that subvolume is). Signing writes beside the files on the
+# ESP (/efi, the installer's automount: RequiresMountsFor mounts it before the namespace is set
+# up, readable under ProtectSystem=strict, writable through ReadWritePaths), beside mars-undo's
+# copies of the image in /var/lib/mars-boot/images, and systemd-boot's .signed copy beside its
+# own; enrolling writes the key variables in efivarfs (writable through ReadWritePaths under
+# ProtectKernelTunables), after this clears their immutable flag (CAP_LINUX_IMMUTABLE,
+# CAP_FOWNER); this boot's id goes to /var/lib/mars-secureboot/enrolled at an enroll; the lock
+# is /run/mars-secureboot/lock, kept between requests (RuntimeDirectoryPreserve) so one request
+# ending never removes it under another that holds it. While it signs and enrols the helper
+# holds pacman's lock, /var/lib/pacman/db.lck, which it makes and removes: a file that doesn't
+# exist yet can't be a ReadWritePaths entry, so /var/lib/pacman is writable and its two
+# folders, the package database, are read-only again (the deeper path wins, and a mount point
+# can't be renamed or removed), leaving only entries beside them, such as the lock; nothing may hide
+# /var/lib/pacman. Before an enroll it reads which undo points mars-undo keeps
+# (/var/lib/mars-boot/points) and their snapshots (/.snapshots, snapper's, mounted first by
+# RequiresMountsFor; readable under ProtectSystem=strict, CAP_DAC_READ_SEARCH past its 0750).
+# pkcheck reads the caller's /proc entry (no ProtectProc) and asks polkit over
+# the system bus; sbctl fences itself in with landlock, beyond @system-service
+ProtectSystem=strict
+StateDirectory=mars-secureboot
+StateDirectoryMode=0700
+RuntimeDirectory=mars-secureboot
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ReadWritePaths=-/var/lib/mars-boot/sbctl -/var/lib/mars-boot/images -/efi -/usr/lib/systemd/boot/efi -/sys/firmware/efi/efivars -/var/lib/pacman
+ReadOnlyPaths=-/var/lib/pacman/local -/var/lib/pacman/sync
+ProtectKernelTunables=yes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_LINUX_IMMUTABLE CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service landlock_create_ruleset landlock_add_rule landlock_restrict_self

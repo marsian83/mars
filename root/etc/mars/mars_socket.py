@@ -18,7 +18,9 @@ its process lives, so what was read was the caller's. pkcheck asks polkit about 
 start time and uid, and polkit's ask goes to the caller's session agent (mars-core's own). A
 caller that can't be named so is denied. While pkcheck waits (on a password), the caller's
 pidfd is watched too: a caller that exits first is denied and pkcheck is ended, so polkit
-takes its ask down instead of leaving it up until the unit times out.
+takes its ask down instead of leaving it up until the unit times out. A helper that has work
+to finish after the ask gives it a deadline (within): an ask still open then is denied and
+ended the same way.
 """
 
 import os
@@ -101,14 +103,15 @@ def subject(caller: Caller) -> str | None:
     return f"{caller.pid},{start},{caller.uid}"
 
 
-def answered_first(check: subprocess.Popen, caller_pidfd: int) -> bool:
-    """Waits until pkcheck or the caller exits: True when pkcheck did (its answer stands)."""
+def answered_first(check: subprocess.Popen, caller_pidfd: int, within: float | None) -> bool:
+    """Waits until pkcheck or the caller exits, or within seconds pass: True when pkcheck
+    exited first (its answer stands)."""
     own = os.pidfd_open(check.pid)
     try:
         poller = select.poll()
         poller.register(own, select.POLLIN)
         poller.register(caller_pidfd, select.POLLIN)
-        ready = {fd for fd, _ in poller.poll()}
+        ready = {fd for fd, _ in poller.poll(None if within is None else within * 1000)}
     finally:
         os.close(own)
     if own in ready:
@@ -117,8 +120,10 @@ def answered_first(check: subprocess.Popen, caller_pidfd: int) -> bool:
     return False
 
 
-def authorized(action: str, caller: Caller, interactive: bool = True) -> bool:
-    """polkit's answer for the caller; interactive lets it ask for a password."""
+def authorized(action: str, caller: Caller, interactive: bool = True,
+               within: float | None = None) -> bool:
+    """polkit's answer for the caller; interactive lets it ask for a password, which is
+    denied when not answered within seconds (None: as long as the unit lives)."""
     named = subject(caller)
     if named is None:
         return False
@@ -127,7 +132,7 @@ def authorized(action: str, caller: Caller, interactive: bool = True) -> bool:
         argv.append("--allow-user-interaction")
     with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL) as check:
-        if not answered_first(check, caller.pidfd):
+        if not answered_first(check, caller.pidfd, within):
             check.terminate()
             return False
         return check.returncode == 0

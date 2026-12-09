@@ -1,0 +1,872 @@
+#!/usr/bin/python3 -IB
+"""Secure Boot: the root half of the Welcome's and Settings > Firewall's Secure Boot row.
+
+  secureboot serve   mars-secureboot.socket runs this once per connection; anyone may connect.
+                     It reads one line, a verb, and answers one line:
+                       status   "ok " and {"image", "enrolled", "other_os", "sbctl",
+                                "finished"} as JSON, for anyone
+                       enroll   this machine's keys into the firmware, or, once they are in,
+                                its boot files signed and kept signed: polkit's
+                                com.marslinux.secureboot.enroll decides (an admin's password,
+                                every time)
+                     enroll answers "ok", "denied" (polkit said no, the ask was dismissed or
+                     timed out, or the caller couldn't be named for certain), "refused: why"
+                     (not now, or NOT_INSTALLED without sbctl) or "failed: why" (sbctl's own
+                     words). Any other line is refused and runs nothing; neither verb takes an
+                     argument.
+
+It serves the installer's layout only: systemd-boot on the ESP at ESP, the boot image at IMAGE
+signed by sbctl's pacman hook, and mars-undo's copies of it (undo-N.efi beside it, and N.efi in
+UNDO_IMAGES). sbctl is not in packages.txt: a machine set up any other way has no such layout,
+and without sbctl enroll answers NOT_INSTALLED while status still answers. sbctl's keys and its
+list of files to sign again (files_db) are where sbctl itself finds them (sbctl_settings):
+Mars's SBCTL_CONF puts them on the @boot-state subvolume (/var/lib/mars-boot/sbctl), which an
+undo never rolls back, so they always match the platform key in the firmware. sbctl is told the
+ESP (SYSTEMD_ESP_PATH) rather than looking for it through lsblk.
+
+  image               IMAGE is there: the machine has the installer's layout. Its keys are made
+                      and its files signed when enroll runs, so neither is needed beforehand
+  enrolled            "no"; "earlier": the firmware's PK variable holds sbctl's PK certificate:
+                      the keys went in, and Secure Boot is on, or comes on with the firmware's
+                      switch; "this_boot": they went in from here during this boot (ENROLLED_IN
+                      holds this boot's id), so it comes on with the next start. ENROLLED_IN
+                      means nothing after a restart, so it needn't survive an undo, which
+                      restarts
+  other_os            the ESP holds Windows (EFI/Microsoft): a new platform key changes what
+                      the TPM measures (PCR 7), so BitLocker asks for its recovery key once
+  sbctl               sbctl is installed: without it updates sign nothing again, and enroll
+                      can't run
+  finished            only while enrolled isn't "no" (else false): every file Mars signs
+                      carries this machine's db signature and files_db lists each one updates
+                      sign again (all_finished), so restarting starts. False with the keys in
+                      means restarting now might not start
+
+A file counts as signed when its PE certificate table (data directory 4) holds this machine's
+db certificate: sbctl puts the certificate it signs with in the PKCS#7 of the WIN_CERTIFICATE it
+adds (signed_by). The helper reads the files itself rather than through `sbctl verify`, which
+landlock fences into the ESP, so it couldn't read systemd-boot's .signed copy or UNDO_IMAGES.
+Whether the signature still matches the file is the firmware's to check.
+
+The files sbctl's hook must sign again after updates (the image, systemd-boot on the ESP and as
+the fallback loader where it is that, and systemd-boot's own copy, signed to
+SYSTEMD_BOOT.signed as sbctl does it, which `bootctl update` installs in its place) are written
+into files_db by the helper ({FILE: {"file": FILE, "output_file": OUTPUT}}, as sbctl keeps it;
+other entries stay), beside it, synced and renamed over it. `sbctl sign -s` won't do it: on a
+file our key has signed already it says "File has already been signed" and records nothing.
+mars-undo's copies are signed once and never listed: it makes them from a signed image.
+
+enroll with the keys not in yet runs only in Setup Mode (the SetupMode variable is 1: the
+firmware's keys were cleared) and not in Audit Mode (writing the platform key there goes
+straight to Deployed Mode), both checked again once the polkit ask is answered. It is refused at
+once, before any ask, when another enroll holds LOCK, when mars-undo keeps an undo point
+(UNDO_POINTS) whose snapshot (SNAPSHOTS/N/snapshot) has no SBCTL_CONF (undone to it, sbctl would
+look for its keys on @ again, where none match the firmware's PK; apply.sh installs SBCTL_CONF
+before its own pacman runs, so the next update's undo point has it), when an entry of the boot
+menu (ENTRIES' uki, linux and efi lines, and the images systemd-boot lists from EFI/Linux by
+itself) starts a file that isn't Mars's and carries no signature at all, and when another loader
+on the ESP carries none (the .efi files in EFI's folders but Microsoft's, Mars's, systemd's and
+BOOT, the shell at the ESP's root, and EFI/BOOT/BOOTX64.EFI unless it is systemd-boot, told by
+its .sdmagic section): it would stop starting, and Mars signs no other system's files. Under
+LOCK it is refused while pacman holds its lock (PACMAN_LOCK: an update's hooks sign and replace
+these files), checked before polkit's ask; once polkit allows it, the helper makes PACMAN_LOCK
+itself (O_EXCL: one there already is the same refusal) and holds it until it answers, so no
+update starts meanwhile, and, holding it, checks Setup Mode, the loaders and the undo points
+again before it writes anything. Then sbctl's keys are made if the machine has none (`sbctl
+create-keys`, its folder made 0700 first; a keydir that holds only some of them, which
+create-keys calls made already, is HALF_MADE_KEYS, naming the folder). Each boot file not yet
+signed is signed, and mars-undo's copies, so an undo made before now still starts. Each is
+signed to a file beside its target, synced, and renamed over it, so a kill mid-sign never leaves
+a cut-off loader. Unless every one then verifies as signed nothing is enrolled: a firmware that
+turns Secure Boot on as soon as keys are enrolled must find them all signed. Then the files
+updates sign again are listed in files_db. Then the immutable flag the kernel puts on the key
+variables (KEY_VARIABLES) is cleared, as sbctl won't write them otherwise, and `sbctl
+enroll-keys --microsoft` enrols the keys with the certificates other systems and graphics cards'
+option ROMs are signed with, plus the firmware's own default db and KEK lists where it has them
+as volatile variables (`--firmware-builtin`; sbctl refuses non-volatile ones, which anyone could
+have written). enroll-keys writes PK, KEK and db only (neither flag touches dbx), so the
+firmware's revocation list stays as it is and keeps its flag. Whenever enroll-keys stops, timed
+out or failed, the PK is read again: ours there, the keys count as in. Last, the boot files are
+finished as below. Enrolling and finishing sign, verify and list through one step
+(signed_and_listed); only what they answer differs.
+
+enroll with the firmware's PK already ours (pending, switch_off, or on) finishes instead and
+never runs enroll-keys, whatever Setup Mode says: before the ask it answers "ok" at once when
+every file verifies and files_db lists those updates sign again; otherwise, after polkit and
+under both locks, whatever isn't signed is signed beside and renamed, files_db is completed, and
+every file is verified again. Another loader's missing signature doesn't stop it: those files
+are not Mars's to sign, and Mars's own must be signed now that the keys are in. Once the keys
+are in, every failure says so (KEYS_IN): the state is then pending, and restarting with an
+unsigned file wouldn't start. sbctl's words reach the answer as its last line said, without its
+marks. An OSError anywhere in enroll is answered as failed in its own words.
+
+Time: one deadline, SERVICE_WITHIN_SECONDS from when the request starts being read, ends
+before the unit's TimeoutStartSec. Every sbctl run writes: it starts only with
+SBCTL_WITHIN_SECONDS of it left and stops by it, so systemd never kills one mid-write.
+enroll-keys starts only with twice that left and stops with SBCTL_WITHIN_SECONDS still to go;
+stopped after the keys went in, it counts as done. polkit's ask has ASK_WITHIN_SECONDS.
+
+The request is read, the caller named and polkit asked about it as mars_socket.py (beside this
+file) says: a caller that can't be named for certain is denied.
+"""
+
+import array
+import base64
+import binascii
+import contextlib
+import fcntl
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from typing import NamedTuple
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from mars_socket import Caller, authorized, peer, serve  # noqa: E402
+
+EFIVARS = "/sys/firmware/efi/efivars"
+GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+IMAGE_SECURITY = "d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+SETUP_MODE = f"SetupMode-{GLOBAL}"
+AUDIT_MODE = f"AuditMode-{GLOBAL}"
+PLATFORM_KEY = f"PK-{GLOBAL}"
+KEY_VARIABLES = (PLATFORM_KEY, f"KEK-{GLOBAL}", f"db-{IMAGE_SECURITY}")
+FIRMWARE_DEFAULTS = (("db", f"dbDefault-{GLOBAL}"), ("KEK", f"KEKDefault-{GLOBAL}"))
+EFI_VARIABLE_NON_VOLATILE = 0x1
+SBCTL_CONF = "/etc/sbctl/sbctl.conf"
+SBCTL_DIR = "/var/lib/sbctl"
+SBCTL_OLD_DIR = "/usr/share/secureboot"
+KEY_NAMES = ("PK", "KEK", "db")
+KEYS_FOLDER_MODE = 0o700
+FILES_DB_MODE = 0o644
+ESP = "/efi"
+IMAGE = f"{ESP}/EFI/mars/mars.efi"
+UNDO_COPIES = "undo-*.efi"
+UNDO_IMAGES = "/var/lib/mars-boot/images"
+UNDO_POINTS = "/var/lib/mars-boot/points"
+SNAPSHOTS = "/.snapshots"
+LOADER = f"{ESP}/EFI/systemd/systemd-bootx64.efi"
+FALLBACK = f"{ESP}/EFI/BOOT/BOOTX64.EFI"
+SYSTEMD_BOOT_SECTION = b".sdmagic"
+EFI_FOLDERS = "EFI"
+FOLDERS_NOT_CHECKED = ("microsoft", "mars", "systemd", "boot")
+SHELL = "shellx64.efi"
+EFI_SUFFIX = ".efi"
+ENTRIES = "loader/entries"
+LISTED_BY_ITSELF = "EFI/Linux"
+STARTS = ("uki", "linux", "efi")
+OTHER_OS = "EFI/Microsoft"
+SYSTEMD_BOOT = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+SIGNED_COPY = ".signed"
+BESIDE = ".mars-new"
+ENROLLED_IN = "/var/lib/mars-secureboot/enrolled"
+PACMAN_LOCK = "/var/lib/pacman/db.lck"
+PACMAN_LOCK_MODE = 0o000
+BOOT_ID = "/proc/sys/kernel/random/boot_id"
+LOCK = "/run/mars-secureboot/lock"
+ENROLL = "com.marslinux.secureboot.enroll"
+REQUEST_BYTES = 16
+ASK_WITHIN_SECONDS = 180
+SERVICE_WITHIN_SECONDS = 330
+SBCTL_WITHIN_SECONDS = 30
+CERTIFICATE_BEGIN = "-----BEGIN CERTIFICATE-----"
+CERTIFICATE_END = "-----END CERTIFICATE-----"
+PE_HEADER_BYTES = 4096
+PE_SIGNATURE = b"PE\0\0"
+PE_SECURITY_DIRECTORY = {0x10B: 96 + 4 * 8, 0x20B: 112 + 4 * 8}
+PE_CERTIFICATE_TABLE_MOST_BYTES = 1 << 20
+PE_SECTION_BYTES = 40
+PE_SECTION_NAME_BYTES = 8
+FS_IOC_GETFLAGS = 0x80086601
+FS_IOC_SETFLAGS = 0x40086602
+FS_IMMUTABLE_FL = 0x10
+OK = "ok"
+DENIED = "denied"
+NOT_A_REQUEST = "refused: not a Secure Boot request"
+NOT_INSTALLED = "refused: sbctl isn't installed"
+UNREADABLE_SETTINGS = f"refused: {SBCTL_CONF} can't be read"
+NO_KEYS = "refused: this computer has no Secure Boot keys of its own"
+HALF_MADE_KEYS = ("failed: {} holds only some of this computer's Secure Boot keys. Move that "
+                  "folder away, then try again.")
+SBCTL_KEYS_EXIST = "already been created"
+UNDO_BEFORE_READY = ("refused: an undo point from before this computer was ready for Secure Boot "
+                     "is still kept; try again after the next update")
+NO_IMAGE = "refused: the boot image isn't where Mars puts it"
+NOT_SETUP_MODE = "refused: the firmware isn't in Setup Mode"
+IN_AUDIT_MODE = ("refused: the firmware is in Audit Mode, where adding keys turns Secure Boot on "
+                 "at once; leave Audit Mode in the firmware's settings first")
+BUSY = "refused: Secure Boot is already being turned on"
+UPDATING = "refused: an update is running; try again when it finishes"
+SBCTL_SILENT = "failed: sbctl stopped without saying why"
+SBCTL_SLOW = "failed: sbctl took too long"
+KEYS_IN = "failed: the keys went in, but "
+KEYS_IN_UNSIGNED = KEYS_IN + "{} isn't signed. Don't restart until it is."
+KEYS_IN_ALL_UNSIGNED = KEYS_IN + "{} aren't signed. Don't restart until they are."
+KEYS_IN_UNREGISTERED = (KEYS_IN + "updates wouldn't sign the boot files again ({}). "
+                        "Try again before the next update.")
+UNREADABLE_FILES_DB = "{} can't be read"
+SBCTL_MARKS = "✓✗‼! \t"
+os.environ.update(PATH="/usr/bin", LC_ALL="C", SYSTEMD_ESP_PATH=ESP)
+
+
+class Sbctl(NamedTuple):
+    keydir: str
+    files_db: str
+
+
+def variable(name: str) -> bytes | None:
+    try:
+        with open(f"{EFIVARS}/{name}", "rb") as value:
+            return value.read()
+    except FileNotFoundError:
+        return None
+
+
+def switched_on(name: str) -> bool:
+    value = variable(name)
+    return value is not None and len(value) == 5 and value[4] == 1
+
+
+def volatile(name: str) -> bool:
+    value = variable(name)
+    return (value is not None and len(value) > 4
+            and not int.from_bytes(value[:4], "little") & EFI_VARIABLE_NON_VOLATILE)
+
+
+def sbctl_settings() -> Sbctl | None:
+    """Where sbctl keeps its keys and files_db, found as sbctl finds them: its old folder when
+    that exists and SBCTL_CONF doesn't, else SBCTL_CONF's top-level keydir and files_db over
+    SBCTL_DIR's defaults. None when one of those isn't a plain absolute path."""
+    if os.path.exists(SBCTL_OLD_DIR) and not os.path.exists(SBCTL_CONF):
+        return Sbctl(f"{SBCTL_OLD_DIR}/keys", f"{SBCTL_OLD_DIR}/files.db")
+    found = {"keydir": f"{SBCTL_DIR}/keys", "files_db": f"{SBCTL_DIR}/files.json"}
+    try:
+        with open(SBCTL_CONF, encoding="utf-8") as conf:
+            lines = conf.read().splitlines()
+    except FileNotFoundError:
+        lines = []
+    except (OSError, UnicodeDecodeError):
+        return None
+    for line in lines:
+        key, colon, value = line.partition(":")
+        if not colon or key.rstrip() not in found:
+            continue
+        value = value.split(" #", 1)[0].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        if not value.startswith("/"):
+            return None
+        found[key.rstrip()] = os.path.normpath(value)
+    return Sbctl(**found)
+
+
+def have_keys(keydir: str) -> bool:
+    return all(os.path.isfile(f"{keydir}/{name}/{name}.{part}")
+               for name in KEY_NAMES for part in ("key", "pem"))
+
+
+def certificate(pem: str) -> bytes:
+    """The DER bytes of the first certificate in a PEM file, or b"" when it holds none."""
+    try:
+        with open(pem, encoding="ascii") as text:
+            body = text.read().partition(CERTIFICATE_BEGIN)[2].partition(CERTIFICATE_END)[0]
+        return base64.b64decode("".join(body.split()), validate=True)
+    except (OSError, UnicodeDecodeError, binascii.Error):
+        return b""
+
+
+def signing_certificate(settings: Sbctl) -> bytes:
+    return certificate(f"{settings.keydir}/db/db.pem")
+
+
+def enrolled(keydir: str) -> bool:
+    platform_key = variable(PLATFORM_KEY)
+    own = certificate(f"{keydir}/PK/PK.pem")
+    return platform_key is not None and own != b"" and own in platform_key
+
+
+def boot_id() -> str:
+    with open(BOOT_ID, encoding="ascii") as told:
+        return told.read().strip()
+
+
+def enrolled_this_boot() -> bool:
+    try:
+        with open(ENROLLED_IN, encoding="ascii") as kept:
+            return kept.read().strip() == boot_id()
+    except OSError:
+        return False
+
+
+def synced_over(beside: str, target: str) -> None:
+    """beside, on disk, renamed over target, and the rename on disk too."""
+    held = os.open(beside, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.fsync(held)
+    finally:
+        os.close(held)
+    os.replace(beside, target)
+    folder = os.open(os.path.dirname(target), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def remember_enrolled() -> None:
+    """Best effort: the keys are in either way, and status then says "earlier"."""
+    try:
+        with open(ENROLLED_IN + BESIDE, "w", encoding="ascii") as kept:
+            kept.write(boot_id() + "\n")
+        synced_over(ENROLLED_IN + BESIDE, ENROLLED_IN)
+    except OSError as error:
+        print(f"secureboot: keeping this boot's id: {error}", file=sys.stderr)
+
+
+def sbctl(args: list[str], ends: float) -> subprocess.CompletedProcess:
+    """sbctl, which starts only with SBCTL_WITHIN_SECONDS left before ends and stops by it."""
+    left = ends - time.monotonic()
+    if left <= SBCTL_WITHIN_SECONDS:
+        raise subprocess.TimeoutExpired(["sbctl", *args], max(left, 0))
+    return subprocess.run(["sbctl", *args], stdin=subprocess.DEVNULL, capture_output=True,
+                          encoding="utf-8", errors="replace", timeout=left)
+
+
+def status() -> dict:
+    told = {"image": os.path.isfile(IMAGE), "enrolled": "no",
+            "other_os": os.path.isdir(f"{ESP}/{OTHER_OS}"),
+            "sbctl": shutil.which("sbctl") is not None, "finished": False}
+    settings = sbctl_settings()
+    if settings is not None and enrolled(settings.keydir):
+        told["enrolled"] = "this_boot" if enrolled_this_boot() else "earlier"
+        told["finished"] = all_finished(settings)
+    return told
+
+
+def sbctl_failure(said: subprocess.CompletedProcess) -> str:
+    lines = [line.strip(SBCTL_MARKS) for line in (said.stderr + said.stdout).splitlines()]
+    words = [line for line in lines if line]
+    return f"failed: {words[-1]}" if words else SBCTL_SILENT
+
+
+def not_signed(paths: list[str]) -> str:
+    return f"failed: still not signed: {', '.join(paths)}"
+
+
+def keys_in_unsigned(paths: list[str]) -> str:
+    said = KEYS_IN_UNSIGNED if len(paths) == 1 else KEYS_IN_ALL_UNSIGNED
+    return said.format(", ".join(paths))
+
+
+def clear_immutable() -> None:
+    for name in KEY_VARIABLES:
+        try:
+            held = os.open(f"{EFIVARS}/{name}", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except FileNotFoundError:
+            continue
+        try:
+            flags = array.array("i", [0])
+            fcntl.ioctl(held, FS_IOC_GETFLAGS, flags, True)
+            if flags[0] & FS_IMMUTABLE_FL:
+                flags[0] &= ~FS_IMMUTABLE_FL
+                fcntl.ioctl(held, FS_IOC_SETFLAGS, flags)
+        except OSError:
+            pass
+        finally:
+            os.close(held)
+
+
+def loaders() -> list[str]:
+    """systemd-boot's copies on the ESP: its own, and the fallback loader where that is it."""
+    return [LOADER, *([FALLBACK] if is_systemd_boot(FALLBACK) else [])]
+
+
+def boot_files() -> list[tuple[str, str]]:
+    """(source, signed file) for each file sbctl's hook must sign again after updates."""
+    on_esp = [(path, path) for path in (IMAGE, *loaders()) if os.path.isfile(path)]
+    if not os.path.isfile(SYSTEMD_BOOT):
+        return on_esp
+    return [(SYSTEMD_BOOT, SYSTEMD_BOOT + SIGNED_COPY), *on_esp]
+
+
+def undo_copies() -> list[str]:
+    """mars-undo's copies of the image, signed once: an undo puts one back over IMAGE."""
+    found = (*glob.glob(f"{os.path.dirname(IMAGE)}/{UNDO_COPIES}"),
+             *glob.glob(f"{UNDO_IMAGES}/*.efi"))
+    return sorted(path for path in found if os.path.isfile(path))
+
+
+def to_sign() -> list[tuple[str, str]]:
+    """(source, signed file) for every file Mars signs: the boot files and the undo copies."""
+    return [*boot_files(), *((path, path) for path in undo_copies())]
+
+
+def pe_head(path: str) -> tuple[bytes, int] | None:
+    """The first PE_HEADER_BYTES of the PE file at path and where its PE header starts, or None
+    when it isn't one."""
+    try:
+        with open(path, "rb") as image:
+            head = image.read(PE_HEADER_BYTES)
+    except OSError:
+        return None
+    if head[:2] != b"MZ" or len(head) < 64:
+        return None
+    header = int.from_bytes(head[60:64], "little")
+    return (head, header) if head[header:header + 4] == PE_SIGNATURE else None
+
+
+def certificate_table(path: str) -> tuple[int, int] | None:
+    """Where in the PE file at path its certificate table (data directory 4) starts and how
+    long it is, or None when it isn't a PE file."""
+    found = pe_head(path)
+    if found is None:
+        return None
+    head, header = found
+    optional = header + 24
+    magic = int.from_bytes(head[optional:optional + 2], "little")
+    if magic not in PE_SECURITY_DIRECTORY:
+        return None
+    entry = optional + PE_SECURITY_DIRECTORY[magic]
+    if len(head) < entry + 8:
+        return None
+    return (int.from_bytes(head[entry:entry + 4], "little"),
+            int.from_bytes(head[entry + 4:entry + 8], "little"))
+
+
+def carries_signature(path: str) -> bool:
+    """The PE file at path has an Authenticode signature, whoever's (its certificate table
+    isn't empty)."""
+    table = certificate_table(path)
+    return table is not None and table[1] > 0
+
+
+def signed_by(path: str, der: bytes) -> bool:
+    """The PE file at path has an Authenticode signature whose certificates include der."""
+    table = certificate_table(path)
+    if not der or table is None:
+        return False
+    start, size = table
+    if not 0 < size <= PE_CERTIFICATE_TABLE_MOST_BYTES:
+        return False
+    try:
+        with open(path, "rb") as image:
+            image.seek(start)
+            held = image.read(size)
+    except OSError:
+        return False
+    return len(held) == size and der in held
+
+
+def unsigned(paths: list[str], der: bytes) -> list[str]:
+    """Those of paths that der's key hasn't signed."""
+    return [path for path in paths if not signed_by(path, der)]
+
+
+def is_systemd_boot(path: str) -> bool:
+    """The PE file at path has systemd-boot's SYSTEMD_BOOT_SECTION, signed or not."""
+    found = pe_head(path)
+    if found is None:
+        return False
+    head, header = found
+    count = int.from_bytes(head[header + 6:header + 8], "little")
+    table = header + 24 + int.from_bytes(head[header + 20:header + 22], "little")
+    names = [head[at:at + PE_SECTION_NAME_BYTES].rstrip(b"\0")
+             for at in range(table, table + count * PE_SECTION_BYTES, PE_SECTION_BYTES)]
+    return SYSTEMD_BOOT_SECTION in names
+
+
+def on_esp(written: str) -> str:
+    return os.path.normpath(f"{ESP}/{written.replace(chr(92), '/').lstrip('/')}")
+
+
+def menu_files() -> list[tuple[str, str]]:
+    """(entry, file) for each file the boot menu can start: the uki, linux and efi lines of
+    ENTRIES (paths from the ESP's root, with either slash), named by their title, and the
+    images systemd-boot lists from EFI/Linux by itself."""
+    found = []
+    for entry in sorted(glob.glob(f"{ESP}/{ENTRIES}/*.conf")):
+        try:
+            with open(entry, encoding="utf-8", errors="replace") as text:
+                lines = [line.split(None, 1) for line in text.read().splitlines()]
+        except OSError:
+            continue
+        pairs = [(line[0], line[1].strip()) for line in lines if len(line) == 2]
+        title = next((value for key, value in pairs if key == "title"), os.path.basename(entry))
+        found += [(title, on_esp(value)) for key, value in pairs if key in STARTS]
+    found += [(os.path.basename(path), path)
+              for path in sorted(glob.glob(f"{ESP}/{LISTED_BY_ITSELF}/*.efi"))]
+    return [(title, path) for title, path in found if os.path.isfile(path)]
+
+
+def menu_refusal() -> str | None:
+    """Why not, when an entry starts a file not Mars's that carries no signature at all."""
+    ours = {path.lower() for path in (IMAGE, *loaders(), *undo_copies())}
+    for title, path in menu_files():
+        if path.lower() not in ours and not carries_signature(path):
+            shown = os.path.relpath(path, ESP)
+            return (f"refused: \"{title}\" in the boot menu starts {shown}, which isn't signed, "
+                    f"so it wouldn't start with Secure Boot on")
+    return None
+
+
+def other_loaders() -> list[str]:
+    """Files the firmware or its boot menu may start that aren't Mars's or systemd-boot's: the
+    .efi files in each EFI folder but those FOLDERS_NOT_CHECKED names, the shell at the ESP's
+    root, and the fallback loader where it isn't systemd-boot."""
+    found = []
+    for folder in sorted(glob.glob(f"{ESP}/{EFI_FOLDERS}/*/")):
+        if os.path.basename(folder.rstrip("/")).lower() in FOLDERS_NOT_CHECKED:
+            continue
+        found += sorted(path for path in glob.glob(f"{folder}*")
+                        if path.lower().endswith(EFI_SUFFIX))
+    found += [f"{ESP}/{SHELL}", *([] if is_systemd_boot(FALLBACK) else [FALLBACK])]
+    return [path for path in found if os.path.isfile(path)]
+
+
+def other_loader_refusal() -> str | None:
+    """Why not, when a loader not Mars's carries no signature at all. Mars never signs one."""
+    for path in other_loaders():
+        if not carries_signature(path):
+            shown = os.path.relpath(path, ESP)
+            return f"refused: {shown} has no signature, so it wouldn't start with Secure Boot on"
+    return None
+
+
+def boot_refusal() -> str | None:
+    return menu_refusal() or other_loader_refusal()
+
+
+def undo_points() -> list[str]:
+    """The numbers of the undo points mars-undo keeps, each a snapper snapshot of the system."""
+    try:
+        return sorted(name for name in os.listdir(UNDO_POINTS) if name.isdigit())
+    except FileNotFoundError:
+        return []
+
+
+def undo_refusal() -> str | None:
+    """Why not, while an undo point's snapshot has no SBCTL_CONF: undone to it, sbctl would look
+    for its keys on the system's own subvolume again, where none match the firmware's."""
+    for number in undo_points():
+        if not os.path.isfile(f"{SNAPSHOTS}/{number}/snapshot{SBCTL_CONF}"):
+            return UNDO_BEFORE_READY
+    return None
+
+
+def enrol_refusal() -> str | None:
+    """Why the keys can't go in now, checked before polkit's ask and again under pacman's lock."""
+    return not_now() or boot_refusal() or undo_refusal()
+
+
+def signed_beside(source: str, target: str, ends: float) -> str | None:
+    """Signs source to a file beside target and renames it over target, synced. A failure's
+    answer, or None."""
+    beside = target + BESIDE
+    try:
+        said = sbctl(["sign", "-o", beside, source], ends)
+        if said.returncode != 0:
+            return sbctl_failure(said)
+        try:
+            synced_over(beside, target)
+        except OSError as error:
+            return f"failed: {target}: {error.strerror}"
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(beside)
+    return None
+
+
+def signed(signing: list[tuple[str, str]], waiting: list[str], ends: float) -> str | None:
+    """Each of signing whose target is waiting, signed beside it and renamed over it. The first
+    failure's answer, or None."""
+    for source, target in signing:
+        failure = signed_beside(source, target, ends) if target in waiting else None
+        if failure:
+            return failure
+    return None
+
+
+def files_listed(files_db: str) -> dict:
+    """files_db as sbctl reads it: missing or empty, it lists nothing. ValueError when it isn't
+    a JSON object."""
+    try:
+        with open(files_db, encoding="utf-8") as kept:
+            text = kept.read()
+    except FileNotFoundError:
+        return {}
+    if not text:
+        return {}
+    listed = json.loads(text)
+    if not isinstance(listed, dict):
+        raise ValueError(f"{files_db} isn't a JSON object")
+    return listed
+
+
+def lists(listed: dict, source: str, target: str) -> bool:
+    entry = listed.get(source)
+    return (isinstance(entry, dict) and entry.get("file") == source
+            and entry.get("output_file") == target)
+
+
+def unregistered(files: list[tuple[str, str]], listed: dict) -> list[tuple[str, str]]:
+    return [(source, target) for source, target in files if not lists(listed, source, target)]
+
+
+def written_beside(path: str, text: str, mode: int) -> None:
+    """text in a file beside path, synced and renamed over it."""
+    beside = path + BESIDE
+    try:
+        held = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+                       | os.O_CLOEXEC, mode)
+        with open(held, "w", encoding="utf-8") as kept:
+            kept.write(text)
+        synced_over(beside, path)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(beside)
+
+
+def registered(files: list[tuple[str, str]], files_db: str) -> str | None:
+    """Each of files that files_db doesn't list as signed from source to target added to it,
+    its other entries kept. Why not, or None."""
+    try:
+        listed = files_listed(files_db)
+    except ValueError:
+        return UNREADABLE_FILES_DB.format(files_db)
+    except OSError as error:
+        return f"{files_db}: {error.strerror}"
+    missing = unregistered(files, listed)
+    if not missing:
+        return None
+    listed.update({source: {"file": source, "output_file": target} for source, target in missing})
+    try:
+        written_beside(files_db, json.dumps(listed, indent=4), FILES_DB_MODE)
+    except OSError as error:
+        return f"{files_db}: {error.strerror}"
+    return None
+
+
+def enroll_flags() -> list[str]:
+    defaults = [name for name, default in FIRMWARE_DEFAULTS if volatile(default)]
+    builtin = [f"--firmware-builtin={','.join(defaults)}"] if defaults else []
+    return ["--microsoft", *builtin]
+
+
+def keys_went_in(settings: Sbctl, ends: float) -> str | None:
+    """sbctl enroll-keys, stopped SBCTL_WITHIN_SECONDS before ends so what follows still has
+    its time. None once the keys are in, even when sbctl was stopped or failed after it put
+    them there; else why not."""
+    try:
+        said = sbctl(["enroll-keys", *enroll_flags()], ends - SBCTL_WITHIN_SECONDS)
+    except subprocess.TimeoutExpired:
+        if enrolled(settings.keydir):
+            return None
+        raise
+    if said.returncode == 0:
+        return None
+    failure = sbctl_failure(said)
+    if not enrolled(settings.keydir):
+        return failure
+    print(f"secureboot: enroll-keys failed once the keys were in: {failure}", file=sys.stderr)
+    return None
+
+
+def all_finished(settings: Sbctl) -> bool:
+    """Every file Mars signs carries this machine's signature, and files_db lists each one
+    updates sign again."""
+    if unsigned([target for _, target in to_sign()], signing_certificate(settings)):
+        return False
+    try:
+        return not unregistered(boot_files(), files_listed(settings.files_db))
+    except (OSError, ValueError):
+        return False
+
+
+class Signing(NamedTuple):
+    failure: str | None
+    unsigned: list[str]
+    unregistered: str | None
+
+
+def signed_and_listed(settings: Sbctl, ends: float) -> Signing:
+    """Each file Mars signs that this machine's key hasn't signed, signed beside and renamed,
+    then all of them verified again and, once every one is signed, files_db completed. The
+    first signing failure, what is still unsigned, and why files_db wasn't completed."""
+    signing = to_sign()
+    targets = [target for _, target in signing]
+    der = signing_certificate(settings)
+    try:
+        failure = signed(signing, unsigned(targets, der), ends)
+    except subprocess.TimeoutExpired:
+        failure = SBCTL_SLOW
+    except OSError as error:
+        failure = in_plain_words(error)
+    still = unsigned(targets, der)
+    return Signing(failure, still, None if still else registered(boot_files(), settings.files_db))
+
+
+def finished(settings: Sbctl, ends: float) -> str:
+    """With the keys in: signed and listed, and any failure says the keys went in."""
+    done = signed_and_listed(settings, ends)
+    if done.failure:
+        print(f"secureboot: signing once the keys were in: {done.failure}", file=sys.stderr)
+    if done.unsigned:
+        return keys_in_unsigned(done.unsigned)
+    return KEYS_IN_UNREGISTERED.format(done.unregistered) if done.unregistered else OK
+
+
+def signed_then_enrolled(settings: Sbctl, ends: float) -> str:
+    done = signed_and_listed(settings, ends)
+    if done.failure:
+        return done.failure
+    if done.unsigned:
+        return not_signed(done.unsigned)
+    if done.unregistered:
+        return f"failed: {done.unregistered}"
+    clear_immutable()
+    failure = keys_went_in(settings, ends)
+    if failure:
+        return failure
+    remember_enrolled()
+    return finished(settings, ends)
+
+
+def keys_made(settings: Sbctl, ends: float) -> str | None:
+    if have_keys(settings.keydir):
+        return None
+    os.makedirs(os.path.dirname(settings.keydir), mode=KEYS_FOLDER_MODE, exist_ok=True)
+    said = sbctl(["create-keys"], ends)
+    if said.returncode != 0:
+        return sbctl_failure(said)
+    if have_keys(settings.keydir):
+        return None
+    if SBCTL_KEYS_EXIST in said.stdout + said.stderr:
+        return HALF_MADE_KEYS.format(settings.keydir)
+    return NO_KEYS
+
+
+def not_now() -> str | None:
+    if not switched_on(SETUP_MODE):
+        return NOT_SETUP_MODE
+    return IN_AUDIT_MODE if switched_on(AUDIT_MODE) else None
+
+
+def updating() -> str | None:
+    """pacman holds its lock while it installs, and its hooks sign and replace boot files."""
+    return UPDATING if os.path.lexists(PACMAN_LOCK) else None
+
+
+def in_plain_words(error: OSError) -> str:
+    return f"failed: {error.strerror or error}"
+
+
+def enroll(caller: Callable[[], Caller], ends: float) -> str:
+    try:
+        return enrolled_if_allowed(caller, ends)
+    except OSError as error:
+        return in_plain_words(error)
+
+
+def enrolled_if_allowed(caller: Callable[[], Caller], ends: float) -> str:
+    settings = sbctl_settings()
+    if settings is None:
+        return UNREADABLE_SETTINGS
+    if not os.path.isfile(IMAGE):
+        return NO_IMAGE
+    if enrolled(settings.keydir):
+        if all_finished(settings):
+            return OK
+    else:
+        early = enrol_refusal()
+        if early:
+            return early
+    with locked() as held:
+        if not held:
+            return BUSY
+        if updating():
+            return UPDATING
+        try:
+            allowed = authorized(ENROLL, caller(), within=ASK_WITHIN_SECONDS)
+        except OSError:
+            allowed = False
+        if not allowed:
+            return DENIED
+        return allowed_now(settings, ends)
+
+
+def allowed_now(settings: Sbctl, ends: float) -> str:
+    with pacman_held() as held:
+        if not held:
+            return UPDATING
+        finishing = enrolled(settings.keydir)
+        early = None if finishing else enrol_refusal()
+        if early:
+            return early
+        try:
+            if finishing:
+                return finished(settings, ends)
+            return keys_made(settings, ends) or signed_then_enrolled(settings, ends)
+        except subprocess.TimeoutExpired:
+            return SBCTL_SLOW
+
+
+def answer(request: str, caller: Callable[[], Caller], ends: float) -> str:
+    verb = request.strip()
+    if verb == "status":
+        return "ok " + json.dumps(status(), separators=(",", ":"))
+    if verb == "enroll":
+        return enroll(caller, ends) if shutil.which("sbctl") else NOT_INSTALLED
+    return NOT_A_REQUEST
+
+
+@contextlib.contextmanager
+def locked():
+    """True while LOCK is held, False at once when another request holds it."""
+    held = os.open(LOCK, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+    finally:
+        os.close(held)
+
+
+@contextlib.contextmanager
+def pacman_held():
+    """True while this request holds pacman's lock, made here as pacman makes it so no update
+    starts meanwhile; False at once when it is there already. Removed after, if still ours."""
+    try:
+        held = os.open(PACMAN_LOCK, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                       | os.O_CLOEXEC, PACMAN_LOCK_MODE)
+    except FileExistsError:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        try:
+            if os.path.samestat(os.fstat(held), os.lstat(PACMAN_LOCK)):
+                os.unlink(PACMAN_LOCK)
+        except FileNotFoundError:
+            pass
+        finally:
+            os.close(held)
+
+
+def main(args: list[str]) -> int:
+    if args == ["serve"]:
+        ends = time.monotonic() + SERVICE_WITHIN_SECONDS
+        serve(lambda line: answer(line, peer, ends), REQUEST_BYTES)
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,21 @@
+[Unit]
+Description=mars secureboot: Secure Boot's state for anyone, turning it on as polkit allows
+Documentation=file:///etc/mars/secureboot
+
+[Socket]
+ListenStream=/run/mars/secureboot.sock
+# anyone reads the state; /etc/mars/secureboot asks polkit about the caller of each enroll
+SocketMode=0666
+DirectoryMode=0755
+Accept=yes
+# Twenty requests in any 10 s: the Welcome and Settings read the state when they start
+# following it and after turning it on, so a person never meets it, while a runaway client
+# can't keep root busy. Four at once, as mars-firewall.socket has, so reads still answer while
+# an enroll waits on a password. mars-core's secureboot module waits a read out past this
+# interval (READ_WITHIN in util/root_socket.rs, the same as mars-firewall.socket's).
+PollLimitIntervalSec=10s
+PollLimitBurst=20
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

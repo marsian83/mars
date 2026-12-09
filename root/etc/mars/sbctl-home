@@ -1,0 +1,183 @@
+#!/usr/bin/python3 -IB
+"""sbctl's home on the @boot-state subvolume: Mars's /etc/sbctl/sbctl.conf names HOME for its
+keys, GUID and lists of files to sign, so an undo, which rolls back @, never brings back keys
+the firmware's platform key no longer matches. Only where BOOT_STATE is (the installer's
+layout); elsewhere sbctl keeps its own defaults and this does nothing.
+
+  sbctl-home check CONF   print what's pending, exit 1 if anything is (any user)
+  sbctl-home apply CONF   apply it (root: root/apply.sh, before any pacman run, so the undo
+                          point of the run's own update already holds CONF)
+
+CONF is Mars's sbctl.conf (root/etc/sbctl/sbctl.conf in the checkout). Applying makes HOME
+root's alone (0700), then, while HOME holds no keys of its own, copies the state sbctl kept
+before CONF moved it (OLD_PLACES, in the order sbctl itself prefers them: the first that holds
+a whole set of keys) into HOME, modes kept, each piece beside its place and renamed in, the keys
+last, so a copy cut off midway is made again by the next apply. The old copy stays where it
+was: taking CONF away gives sbctl back the state it had. files_db names the files to sign,
+normally on the ESP or in /usr; an entry that names a file in the old folder is moved to HOME's.
+Last, CONF is written to SBCTL_CONF beside it and renamed in.
+"""
+
+import json
+import os
+import shutil
+import sys
+from typing import NamedTuple
+
+BOOT_STATE = "/var/lib/mars-boot"
+HOME = f"{BOOT_STATE}/sbctl"
+HOME_MODE = 0o700
+OWNER = 0
+SBCTL_CONF = "/etc/sbctl/sbctl.conf"
+CONF_MODE = 0o644
+FOLDER_MODE = 0o755
+KEY_NAMES = ("PK", "KEK", "db")
+BESIDE = ".mars-new"
+
+
+class Place(NamedTuple):
+    folder: str
+    files_db: str
+    bundles_db: str
+
+
+OLD_PLACES = (Place("/usr/share/secureboot", "files.db", "bundles.db"),
+              Place("/var/lib/sbctl", "files.json", "bundles.json"))
+HOME_PLACE = Place(HOME, "files.json", "bundles.json")
+
+
+def have_keys(folder: str) -> bool:
+    return all(os.path.isfile(f"{folder}/keys/{name}/{name}.{part}")
+               for name in KEY_NAMES for part in ("key", "pem"))
+
+
+def home_ready() -> bool:
+    try:
+        held = os.stat(HOME, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return (os.path.isdir(HOME) and not os.path.islink(HOME)
+            and held.st_mode & 0o7777 == HOME_MODE and held.st_uid == OWNER)
+
+
+def conf_installed(conf: str) -> bool:
+    try:
+        with open(conf, "rb") as wanted, open(SBCTL_CONF, "rb") as there:
+            return wanted.read() == there.read()
+    except FileNotFoundError:
+        return False
+
+
+def pending(conf: str) -> list[str]:
+    if not os.path.isdir(BOOT_STATE):
+        return []
+    found = []
+    if not home_ready():
+        found.append(f"{HOME} (Secure Boot's keys stay on the subvolume an undo never rolls back)")
+    if not conf_installed(conf):
+        found.append(f"{SBCTL_CONF} (sbctl keeps its keys in {HOME})")
+    return found
+
+
+def old_place() -> Place | None:
+    return next((place for place in OLD_PLACES if have_keys(place.folder)), None)
+
+
+def moved_into_home(path: str, old: str) -> str:
+    if path == old or path.startswith(f"{old}/"):
+        return HOME + path[len(old):]
+    return path
+
+
+def files_db_for_home(text: str, old: str) -> str:
+    """files_db with each entry that names a file in old naming it in HOME; as it was when
+    none does or it isn't sbctl's JSON object."""
+    try:
+        listed = json.loads(text)
+    except ValueError:
+        return text
+    if not isinstance(listed, dict):
+        return text
+    moved = {}
+    for name, entry in listed.items():
+        if isinstance(entry, dict):
+            entry = {key: moved_into_home(value, old) if isinstance(value, str) else value
+                     for key, value in entry.items()}
+        moved[moved_into_home(name, old)] = entry
+    return text if moved == listed else json.dumps(moved, indent=4)
+
+
+def copied_in(source: str, target: str, text: str | None = None) -> None:
+    beside = target + BESIDE
+    shutil.rmtree(beside, ignore_errors=True)
+    if os.path.isdir(source):
+        shutil.copytree(source, beside, symlinks=True)
+    else:
+        shutil.copy2(source, beside, follow_symlinks=False)
+        if text is not None:
+            with open(beside, "w", encoding="utf-8") as kept:
+                kept.write(text)
+    os.replace(beside, target)
+
+
+def migrated(old: Place) -> None:
+    """old's state copied into HOME, the keys last."""
+    pieces = ((old.files_db, HOME_PLACE.files_db), (old.bundles_db, HOME_PLACE.bundles_db),
+              ("GUID", "GUID"))
+    for name, home_name in pieces:
+        source = f"{old.folder}/{name}"
+        if not os.path.isfile(source):
+            continue
+        text = None
+        if name == old.files_db:
+            with open(source, encoding="utf-8", errors="surrogateescape") as kept:
+                original = kept.read()
+            moved = files_db_for_home(original, old.folder)
+            text = None if moved == original else moved
+        copied_in(source, f"{HOME}/{home_name}", text)
+    copied_in(f"{old.folder}/keys", f"{HOME}/keys")
+
+
+def made_home() -> None:
+    os.makedirs(HOME, mode=HOME_MODE, exist_ok=True)
+    os.chown(HOME, OWNER, OWNER, follow_symlinks=False)
+    os.chmod(HOME, HOME_MODE, follow_symlinks=False)
+
+
+def installed(conf: str) -> None:
+    os.makedirs(os.path.dirname(SBCTL_CONF), mode=FOLDER_MODE, exist_ok=True)
+    beside = SBCTL_CONF + BESIDE
+    shutil.copyfile(conf, beside)
+    os.chmod(beside, CONF_MODE)
+    os.replace(beside, SBCTL_CONF)
+
+
+def applied(conf: str) -> int:
+    if not pending(conf):
+        return 0
+    made_home()
+    old = old_place()
+    if not os.path.exists(f"{HOME}/keys") and old is not None:
+        migrated(old)
+    elif old is not None and not have_keys(HOME):
+        print(f"sbctl-home: {HOME}/keys holds only some keys: sbctl's keys in {old.folder} "
+              "were not copied over it", file=sys.stderr)
+    if not conf_installed(conf):
+        installed(conf)
+    return 0
+
+
+def main(args: list[str]) -> int:
+    if len(args) == 2 and args[0] == "check":
+        found = pending(args[1])
+        for line in found:
+            print(line)
+        return 1 if found else 0
+    if len(args) == 2 and args[0] == "apply":
+        return applied(args[1])
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
