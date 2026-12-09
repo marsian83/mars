@@ -71,7 +71,7 @@ async fn show_once(ctx: &Ctx, watch: &StateFileWatch) {
     if !undone.is_new(seen.as_deref()) {
         return;
     }
-    let held = read_text(&watch.folder().join(HELD_FILE)).await;
+    let held = read_text(&watch.path().with_file_name(HELD_FILE)).await;
     let (summary, body) = undone.words(notice::held_count(held.as_deref().unwrap_or("")));
     if ctx.acting().is_err() {
         log::info!("undone (observing): would notify {summary}: {body}");
