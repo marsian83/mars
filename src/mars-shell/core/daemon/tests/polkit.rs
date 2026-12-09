@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use common::fprintd::{self, Reader};
 use common::{Bus, BusKind, Core, LONG_WAIT, calls, eventually, logging_script, snap};
 use mars_core_proto::Role;
 use mars_core_proto::client::Client;
@@ -127,7 +128,7 @@ struct World {
     helper_dir: PathBuf,
     sysroot: PathBuf,
     core: Core,
-    _bus: Bus,
+    bus: Bus,
 }
 
 fn uid() -> u32 {
@@ -218,7 +219,7 @@ impl World {
             helper_dir,
             sysroot,
             core,
-            _bus: bus,
+            bus,
         }
     }
 
@@ -693,6 +694,7 @@ fn a_prompt_right_after_the_announce_is_a_plain_password_ask() {
 #[test]
 fn with_the_switch_off_the_fingerprint_socket_is_never_asked() {
     let world = World::start("switch-off", &[]);
+    let (reader, _fprintd) = serve_fprintd(&world);
     let heard = world.serve_fingerprint_root("ok");
     let mut ui = world.core.client(Role::Ui);
     let begun = world.begin("cookie-switch-off");
@@ -700,6 +702,27 @@ fn with_the_switch_off_the_fingerprint_socket_is_never_asked() {
     answer(&mut ui, &asking, RIGHT_PASSWORD);
     assert_eq!(world.verdict(begun), Ok(()));
     assert!(heard.lock().unwrap().is_empty());
+    assert!(reader.calls().is_empty());
+}
+
+fn serve_fprintd(world: &World) -> (Arc<Reader>, Connection) {
+    let reader = Reader::with_prints(&["right-index-finger"]);
+    let served = fprintd::serve(&world.bus.address, Arc::clone(&reader));
+    (reader, world.runtime.block_on(served))
+}
+
+#[test]
+fn fprintd_is_woken_while_the_offer_is_still_unanswered() {
+    let world = World::start("wake-fprintd", &[]);
+    let (reader, _fprintd) = serve_fprintd(&world);
+    world.switch_on_after("ok", Some("offer-answers"));
+    let _ui = world.core.client(Role::Ui);
+    world.script(1, &after_the_touch_step(&["SUCCESS"]));
+    let begun = world.begin("cookie-wake-fprintd");
+    eventually(LONG_WAIT, || reader.calls() == ["GetDefaultDevice"]);
+    assert!(world.cookies().is_empty());
+    world.go("offer-answers");
+    assert_eq!(world.verdict(begun), Ok(()));
 }
 
 #[test]
