@@ -82,6 +82,9 @@ module, as Settings is. Words: `src/mars-shell/GLOSSARY.md`, "Store". Topics and
 
 ## Plans and jobs
 
+- The flow and its sheets (`PlanFlow`, `PlanSheet`, `AurSheet`, `PackageFold`, `PlanPackage`,
+  `NewsNote`) live in design/parts/store: Settings > Drivers and the Welcome's apps page run the
+  same copy.
 - Every install, remove and Update all goes through `PlanFlow.ask` (StoreApp's `planAsked`):
   `store.plan`, then the plan sheet when there is something to read or decide (Update all and
   repair always; an install or remove only with `system_first`, any Arch news, or too little
@@ -95,6 +98,8 @@ module, as Settings is. Words: `src/mars-shell/GLOSSARY.md`, "Store". Topics and
 - Settings > Drivers uses the same flow through `askWith` (another verb that answers a plan,
   `drivers.plan`), with `follows` holding `store.job` while the page needs it and `dropped` when a
   sheet is dismissed (settings/devices/CONTEXT.md).
+- In the Welcome the sheets are `WindowDialog`s too: they land in the Welcome's own full-screen
+  layer, over its card.
 - `store.dismiss`: a done job with nothing to read (no restart, hook errors or new settings
   files) and a canceled one go as soon as the window is active; a failed job, or a done one
   with something to say, stays until the next ask, so its words stay where they were shown.

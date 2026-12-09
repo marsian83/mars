@@ -6,6 +6,7 @@ Item {
     id: demo
 
     required property var binding
+    property bool inputs: true
 
     readonly property var shownCombos: binding.combos.length > 0 ? binding.combos : (binding.defaults ?? [])
     readonly property list<string> caps: shownCombos.length > 0 ? Array.from(shownCombos[0]) : []
@@ -84,6 +85,7 @@ Item {
     Spring { id: zooming; feel: Feels.glide; target: demo.scene.zoom }
 
     Column {
+        visible: demo.inputs
         x: Tokens.pad
         width: stage.x - 2 * Tokens.pad
         anchors.verticalCenter: stage.verticalCenter
@@ -115,8 +117,10 @@ Item {
 
     DemoStage {
         id: stage
-        x: demo.width - width - Tokens.pad
-        y: Tokens.pad
+        x: demo.inputs ? demo.width - width - Tokens.pad : 0
+        y: demo.inputs ? Tokens.pad : 0
+        width: demo.inputs ? Tokens.demoWidth : demo.width
+        height: demo.inputs ? Tokens.demoHeight : demo.height
         zoom: zooming.value
         zoomOrigin: scenery.item ? (scenery.item as DemoScreen).zoomOrigin : Qt.point(0, 0)
 

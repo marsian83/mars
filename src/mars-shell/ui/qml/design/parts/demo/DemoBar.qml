@@ -22,7 +22,6 @@ Item {
     readonly property real pitch: bar.dot + 2 * bar.margin
     readonly property real total: workspaces * pitch + extra
     readonly property real stripX: (width - total) / 2
-    property int was: workspace
 
     function slotX(index: int, at: real): real {
         let x = stripX + margin
@@ -34,19 +33,24 @@ Item {
         return dot + extra * Math.max(0, 1 - Math.abs(index - at))
     }
 
-    onWorkspaceChanged: {
-        const rightward = workspace > was
-        rightEnd.feel = rightward ? Feels.lead : Feels.trail
-        leftEnd.feel = rightward ? Feels.trail : Feels.lead
-        leftEnd.target = slotX(workspace, workspace)
-        rightEnd.target = slotX(workspace, workspace) + slotWidth(workspace, workspace)
-        wide.target = workspace
-        was = workspace
+    function place(jump: bool): void {
+        const left = slotX(workspace, workspace)
+        const right = left + slotWidth(workspace, workspace)
+        if (jump)
+            ends.jumpTo(left, right)
+        else
+            ends.slideTo(left, right)
     }
 
+    onWorkspaceChanged: {
+        place(false)
+        wide.target = workspace
+    }
+    onStripXChanged: place(true)
+    Component.onCompleted: place(true)
+
     Spring { id: wide; feel: Feels.glide; target: bar.workspace }
-    Spring { id: leftEnd; feel: Feels.lead; target: bar.slotX(bar.workspace, bar.workspace) }
-    Spring { id: rightEnd; feel: Feels.lead; target: bar.slotX(bar.workspace, bar.workspace) + bar.slotWidth(bar.workspace, bar.workspace) }
+    PillEdges { id: ends }
 
     Rectangle {
         anchors.fill: parent
@@ -91,8 +95,8 @@ Item {
     }
     RoundedBox {
         id: pill
-        readonly property real startX: Math.min(leftEnd.value, rightEnd.value) - bar.margin
-        readonly property real endX: Math.max(leftEnd.value, rightEnd.value) + bar.margin
+        readonly property real startX: Math.min(ends.left, ends.right) - bar.margin
+        readonly property real endX: Math.max(ends.left, ends.right) + bar.margin
         x: startX
         width: endX - startX
         height: bar.dot + 2 * bar.margin

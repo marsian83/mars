@@ -80,14 +80,16 @@ Item {
     readonly property int tickSize: Tokens.title
     readonly property int valueMaxChars: 22
     readonly property real averageCharWidth: 0.6
-    readonly property bool first: Positioner.isFirstItem
+    property Item groupItem: row
+    readonly property bool first: groupItem.Positioner.isFirstItem
+    readonly property bool last: groupItem.Positioner.isLastItem
     readonly property bool pickable: pickOptions !== null && pickMenu !== null
     readonly property string shownValue: value !== "" || !pickable ? value
         : pickOptions.find(option => option !== null && option[1] === pickChosen)?.[0] ?? ""
     readonly property Item belowItem: belowLoader.item as Item
     readonly property Item detailItem: detailLoader.item as Item
     property bool detailMade: false
-    readonly property var groupHost: parent ? parent.parent : null
+    readonly property var groupHost: groupItem.parent ? groupItem.parent.parent : null
     readonly property real groupCorner: groupHost && groupHost.radius !== undefined ? groupHost.radius : 0
     readonly property bool hasMark: mark.a > 0
     readonly property bool emojiLead: leadClass === "flag" && lead.codePointAt(0) >= 0x1F1E6 && lead.codePointAt(0) <= 0x1F1FF
@@ -125,8 +127,8 @@ Item {
         height: row.bodyHeight + (row.clickable && row.belowItem ? row.belowItem.implicitHeight + row.belowGap : 0)
         topLeftRadius: row.first && !row.nested ? row.groupCorner : 0
         topRightRadius: row.first && !row.nested ? row.groupCorner : 0
-        bottomLeftRadius: row.Positioner.isLastItem && !row.expanded ? row.groupCorner : 0
-        bottomRightRadius: row.Positioner.isLastItem && !row.expanded ? row.groupCorner : 0
+        bottomLeftRadius: row.last && !row.expanded ? row.groupCorner : 0
+        bottomRightRadius: row.last && !row.expanded ? row.groupCorner : 0
         color: row.pending ? Theme.alpha(Theme.fg, Tokens.selected)
              : (row.clickable || row.pickable) && (mouse.containsMouse || row.held) ? Theme.alpha(Theme.fg, Tokens.hover)
              : Theme.alpha(Theme.fg, 0)
@@ -376,7 +378,7 @@ Item {
         feel: row.growFeel
         Loader {
             id: detailLoader
-            readonly property real radius: row.Positioner.isLastItem ? row.groupCorner : 0
+            readonly property real radius: row.last ? row.groupCorner : 0
             width: detailBox.width
             active: row.detailMade
             sourceComponent: row.detail

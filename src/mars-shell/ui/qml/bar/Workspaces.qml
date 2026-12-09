@@ -64,8 +64,11 @@ Item {
         Spring { feel: Feels.glide }
     }
 
-    Spring { id: leftEdge; feel: Feels.trail; onValueChanged: strip.frame++ }
-    Spring { id: rightEdge; feel: Feels.lead; onValueChanged: strip.frame++ }
+    PillEdges {
+        id: edges
+        onLeftChanged: strip.frame++
+        onRightChanged: strip.frame++
+    }
 
     function slotWidth(s: var, settled: bool): real {
         const sp = widenings[s.id]
@@ -161,16 +164,11 @@ Item {
         if (!t)
             return
         if (jump) {
-            leftEdge.jump(t.x0)
-            rightEdge.jump(t.x1)
+            edges.jumpTo(t.x0, t.x1)
             placed = true
             return
         }
-        const goingRight = t.x0 > leftEdge.value
-        rightEdge.feel = goingRight ? Feels.lead : Feels.trail
-        leftEdge.feel = goingRight ? Feels.trail : Feels.lead
-        leftEdge.target = t.x0
-        rightEdge.target = t.x1
+        edges.slideTo(t.x0, t.x1)
     }
 
     function remeasure(): void {
@@ -197,10 +195,7 @@ Item {
         const a = list.find(s => s.id === active), b = list.find(s => s.id === toward)
         const width = (plainWidth(a) + Tokens.workspaceActiveExtra) * (1 - amount) + (plainWidth(b) + Tokens.workspaceActiveExtra) * amount
         const centre = (here.x0 + here.x1) / 2 * (1 - amount) + (there.x0 + there.x1) / 2 * amount
-        leftEdge.feel = Feels.track
-        rightEdge.feel = Feels.track
-        leftEdge.target = centre - width / 2
-        rightEdge.target = centre + width / 2
+        edges.track(centre - width / 2, centre + width / 2)
     }
 
     function release(): void {
@@ -292,8 +287,8 @@ Item {
         visible: strip.active !== "" && strip.placed
         PixelSnap.active: visible
         property variant source: labelMask
-        property vector4d pill: Qt.vector4d(strip.cx + leftEdge.value, Tokens.workspaceMargin,
-                                            strip.cx + rightEdge.value, strip.height - Tokens.workspaceMargin)
+        property vector4d pill: Qt.vector4d(strip.cx + edges.left, Tokens.workspaceMargin,
+                                            strip.cx + edges.right, strip.height - Tokens.workspaceMargin)
         property size size: Qt.size(width, height)
         property color fill: Theme.fg
         property color ink: Theme.bg

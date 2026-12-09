@@ -106,6 +106,9 @@ caption never moves the row.
 
 The Settings-only parts (`FlowTile`, `ScreenPreview`, `Desk*`, shortcut demos, `PromptRow`):
 qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/settings/devices/CONTEXT.md.
+`ShortcutDemo.inputs: false` drops the keys and touchpad and lets the stage fill the demo's box
+(the Welcome's key pages): the scene lays out at that size, so a wide box is a wide desktop.
+`DemoStage` loads the wallpaper only while on screen (`OnScreen.shown`): pages hold many demos.
 - `PageNote` is a page's line of words between groups: `Tokens.pad` in from the column, wrapping,
   `sub` (or `empty`/`caption`). `ListOrSegmented` shows `choices` as a `ChoiceList` under a
   `Header` (`label`) while `listed`, else as a `Segmented` strip; it fills `room` as a list and
@@ -266,7 +269,11 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
   for words over art) is inside every `AppRow` (hover tint, sinks, the row-size `AppButton`) and
   every `AppCard` (`wide` for App of the Day, else a half card: brand colour, the screenshot
   fading in over its BlurHash once decoded, a gradient from the art under the words). `ListCard`
-  is a title over `AppRow`s. Rows and cards emit `aimed(source, parts, corner, id)` on press (the page is made
+  is a title (and an optional `sub`) over `AppRow`s; `iconSize` and `lines` (the summary under
+  each name) let a smaller card drop to name and button. An `AppRow` narrower than
+  `storeRowLeast` puts its button on a line of its own under the name, so the name keeps two
+  lines; a row with no `state` yet (only `id` and `name`) is still coming: faded words and a
+  `Spinner` where the button goes, turning while the Store is online. Rows and cards emit `aimed(source, parts, corner, id)` on press (the page is made
   then, for `Expand.prepare`; `parts` is icon, name, summary, button, the order `AppHeader.parts`
   keeps), `picked(...)` on release or Enter (card corner for cards, the
   row tint's concentric corner for rows) and `installAsked(id)`; Open and Cancel they do themselves. `BrandArt` is the one
@@ -399,9 +406,21 @@ Made for Settings > Activity; any page showing levels or a table of rows can opt
 - `Resorted`: a Translate for a repeated row that glides (`GLIDE`) from its old place when its
   model index changes. A move caused by a size change above it (a `Grow`) doesn't glide.
 
+## The planet (parts/welcome)
+
+- `Planet` is the Welcome's globe: a shader over the whole card, the dome rising from below
+  (`planetDomeShare` of the width as its radius). The two maps load only while `live` (and
+  while it fades out), from the folder the owner gives. It turns westward once per
+  `planetTurnMs` on a `UniformAnimator`, only while on screen and not under reduced motion.
+  A drag on the dome turns it 1:1 (the angle is the drag over the radius); letting go carries the
+  hand's speed of the last `planetSpeedMs`, capped at `planetFastestTurn`, and `COAST` slows it
+  to rest. `turn` (the animator's) and `spin` (the hand's) add up in the shader, so neither
+  ever reads the other.
+
 ## Turning dictation on (parts/dictation)
 
-`DictationState` is what a surface offering dictation (the Dictation window's turn-on page)
-says and does over `dictate.setup`: the words for each state, the one button's text (Turn on,
-Stop, Try again) and `act()`, so every such surface says the same; why it can't run here is
-the core's `message`. A refused turn-on shows the core's words until the state moves.
+`DictationState` is what the Dictation window's turn-on page and the Welcome's dictation row
+say and do over `dictate.setup`: the words for each state, the one button's text (Turn on,
+Stop, Try again) and `act()`. Both show the same thing in their own frame (an `EmptyState`, an
+`OptionalRow`); why it can't run here is the core's `message`. A refused turn-on shows the core's words until
+the state moves.

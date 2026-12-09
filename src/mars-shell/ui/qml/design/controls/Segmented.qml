@@ -27,22 +27,15 @@ Item {
     function place(): void {
         if (!chosenItem)
             return
-        const rightward = chosenLeft > leftEdge.target
-        leftEdge.feel = rightward ? Feels.trail : Feels.lead
-        rightEdge.feel = rightward ? Feels.lead : Feels.trail
-        if (!mapped || leftEdge.target === rightEdge.target) {
-            leftEdge.jump(chosenLeft)
-            rightEdge.jump(chosenRight)
-            return
-        }
-        leftEdge.target = chosenLeft
-        rightEdge.target = chosenRight
+        if (!mapped || !edges.placed)
+            edges.jumpTo(chosenLeft, chosenRight)
+        else
+            edges.slideTo(chosenLeft, chosenRight)
     }
     onChosenLeftChanged: place()
     onChosenRightChanged: place()
 
-    Spring { id: leftEdge }
-    Spring { id: rightEdge }
+    PillEdges { id: edges }
 
     function reveal(): void {
         if (!chosenItem || !strip.interactive)
@@ -76,9 +69,9 @@ Item {
         RoundedBox {
             id: thumb
             visible: segmented.chosenItem !== null
-            x: leftEdge.value
+            x: edges.left
             y: segmented.inset
-            width: rightEdge.value - leftEdge.value
+            width: edges.right - edges.left
             height: row.height
             radius: Tokens.control - segmented.inset
             color: segmented.onStage ? Qt.rgba(1, 1, 1, segmented.stageThumbAlpha) : Theme.surface

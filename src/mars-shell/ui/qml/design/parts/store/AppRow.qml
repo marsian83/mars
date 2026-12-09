@@ -8,12 +8,17 @@ Nudge {
     property string line: row.summary ?? ""
     property bool selected: false
     property bool held: false
+    property alias iconSize: lockup.iconSize
     signal aimed(Item source, list<Item> parts, real corner, string id)
     signal picked(Item source, list<Item> parts, real corner, string id)
     signal installAsked(string id)
     signal menuAsked(real x, real y)
     readonly property list<Item> parts: [lockup.iconItem, lockup.nameItem, lockup.summaryItem, button]
     readonly property string appId: row.id
+    readonly property bool loaded: (row.state ?? "") !== ""
+    readonly property bool narrow: width < Tokens.storeRowLeast
+    readonly property real trailTop: narrow ? Tokens.storeRowPad + lockup.implicitHeight + Tokens.gap : Tokens.storeRowPad
+    readonly property real trailHeight: narrow ? button.implicitHeight : height - 2 * Tokens.storeRowPad
 
     function aim(): void {
         aimed(appRow, parts, ground.radius, row.id)
@@ -28,7 +33,7 @@ Nudge {
     }
 
     pressed: tap.pressed
-    implicitHeight: Math.max(lockup.implicitHeight, button.implicitHeight) + 2 * Tokens.storeRowPad
+    implicitHeight: (narrow ? lockup.implicitHeight + Tokens.gap + button.implicitHeight : Math.max(lockup.implicitHeight, button.implicitHeight)) + 2 * Tokens.storeRowPad
     activeFocusOnTab: true
     Keys.onPressed: event => {
         if (ListKeys.activates(event)) {
@@ -56,11 +61,13 @@ Nudge {
     AppLockup {
         id: lockup
         x: Tokens.storeRowPad
-        width: (button.visible ? button.x - Tokens.storeLockupGap : appRow.width - Tokens.storeRowPad) - x
-        anchors.verticalCenter: parent.verticalCenter
+        y: appRow.narrow ? Tokens.storeRowPad : Math.round((appRow.height - height) / 2)
+        width: (button.visible && !appRow.narrow ? button.x - Tokens.storeLockupGap : appRow.width - Tokens.storeRowPad) - x
+        height: implicitHeight
         icon: appRow.row.icon ?? ""
         glyph: appRow.row.glyph ?? ""
         name: appRow.row.name
+        ink: appRow.loaded ? Theme.fg : Theme.alpha(Theme.fg, Tokens.secondaryAlpha)
         summary: button.note !== "" ? button.note : appRow.line
         summaryError: button.failure !== ""
     }
@@ -68,15 +75,23 @@ Nudge {
     AppButton {
         id: button
         x: appRow.width - width - Tokens.storeRowPad
-        anchors.verticalCenter: parent.verticalCenter
+        y: appRow.trailTop + Math.round((appRow.trailHeight - height) / 2)
         row: appRow.row
         onInstallAsked: id => appRow.installAsked(id)
     }
+    Spinner {
+        x: appRow.width - width - Tokens.storeRowPad
+        y: appRow.trailTop + Math.round((appRow.trailHeight - height) / 2)
+        visible: !appRow.loaded
+        spinning: !appRow.loaded && waitingTopic.data.online !== false
+    }
+    Topic { id: waitingTopic; name: appRow.loaded ? "" : "store" }
 
     TipHover { id: hover; parent: appRow.hits }
     TapHandler {
         id: tap
         parent: appRow.hits
+        enabled: appRow.loaded
         gesturePolicy: TapHandler.ReleaseWithinBounds
         onPressedChanged: if (pressed) appRow.aim()
         onTapped: appRow.pick()

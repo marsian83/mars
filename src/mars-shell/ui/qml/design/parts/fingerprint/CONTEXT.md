@@ -38,3 +38,8 @@ The fingerprint parts: Settings > Fingerprint, the lock screen and the administr
   `emptyAbove`, so the ring sits where the empty page's print did.
 - `QuietPrint` is the empty page's picture (in an `EmptyState`); `NameSuggestions` the quiet
   name choices under the naming field (`PillButton`s, left-aligned: `Flow` has no centring).
+- `Enrolment` is the adding words and the last step, shared by Settings' adding view and the
+  Welcome's fingerprint row: the heading and message for each `enrol` phase (the ring's
+  `share` decides the edges guidance), and `finishByDefault`, which saves the new print under its
+  default name (`fingerprint.name` with ""). A view that doesn't ask for a name calls it as soon
+  as `naming` begins; `enrol_stop` there would leave the print without its naming step.

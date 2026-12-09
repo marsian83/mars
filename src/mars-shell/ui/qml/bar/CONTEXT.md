@@ -108,7 +108,7 @@ registering panel anchors.
 - The CPU tooltip is asked of core as the pointer comes (`power.cpu_now`).
 - Workspaces in the middle sit centred and are pushed aside if the ends would overlap them.
 - Three-finger swipes move the workspace pill only on the swiped monitor's bar (`hypr.swipe`).
-- Workspaces: one pill under the active label. Its front edge
+- Workspaces: one pill under the active label (`PillEdges`). Its front edge
   leads (`LEAD`) and its back edge trails (`TRAIL`), so it stretches while it goes and gathers
   when it arrives; the active slot widens by `workspaceActiveExtra` and the slot it left narrows (`GLIDE`).
   The label's colour turns exactly where the pill is (`pill.frag`).

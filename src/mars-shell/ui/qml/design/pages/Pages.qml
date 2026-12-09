@@ -56,6 +56,9 @@ Item {
     function home(): void {
         _go("main", false)
     }
+    function step(name: string, forward: bool): void {
+        _go(name, forward)
+    }
     function startAt(name: string): void {
         if (name !== "main")
             find(name).backTo = "main"

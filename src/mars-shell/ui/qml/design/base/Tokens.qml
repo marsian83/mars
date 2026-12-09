@@ -233,7 +233,7 @@ QtObject {
     readonly property int pickerJumpSuggestions: 6
     readonly property int pickerTypeAheadMs: 800
     readonly property int searchSettleMs: 160
-    readonly property int undoToastMs: 6000
+    readonly property int noticeMs: 6000
     readonly property int doneNoteMs: 2000
     readonly property int pickerPeekLines: 14
     readonly property int pickerSaveBox: 470
@@ -551,6 +551,7 @@ QtObject {
     readonly property int statusFootBelow: 12
     readonly property string glyphPlay: "\u{F040A}"
     readonly property string glyphPause: "\u{F03E4}"
+    readonly property string glyphStop: "\u{F04DB}"
     readonly property string glyphMore: "\u{F01D8}"
     readonly property string glyphSeen: "\u{F0208}"
     readonly property string glyphDelete: "\u{F01B4}"
@@ -969,6 +970,7 @@ QtObject {
     readonly property int storeGap: 16
     readonly property int storeRowPad: 8
     readonly property int storeLockupGap: 12
+    readonly property int storeRowIcon: 44
     readonly property int storeShotGap: 12
     readonly property int storeShotDecodeHeight: 336
     readonly property int storeFactX: 14
@@ -1126,6 +1128,41 @@ QtObject {
     readonly property int calculatorLetterGap: 3
     readonly property int calculatorTakenDot: 3
     readonly property real shakeKickText: 260
+    readonly property int welcomeWidth: 720
+    readonly property int welcomeHeight: 540
+    readonly property int welcomeInset: 32
+    readonly property int welcomeHelloAbove: 56
+    readonly property int welcomeTitleAbove: 24
+    readonly property int welcomeHeroAbove: 56
+    readonly property real welcomeHeroAspect: 2.4
+    readonly property int welcomeHeroTitleAbove: 22
+    readonly property int welcomeLineAbove: 8
+    readonly property int welcomeLineWidth: 560
+    readonly property int welcomeHelloLineWidth: 400
+    readonly property int welcomeActionsAbove: 20
+    readonly property int welcomeListAbove: 16
+    readonly property int welcomeFactWidth: 240
+    readonly property int welcomeFactBelow: 16
+    readonly property int welcomeCardGap: 10
+    readonly property int welcomeAppIcon: 32
+    readonly property real welcomePictureShare: 0.56
+    readonly property int welcomePictureMost: 760
+    readonly property real welcomePictureAspect: 960 / 634
+    readonly property int stepFooterHeight: 54
+    readonly property int pageDot: 6
+    readonly property int pageDotSlot: 14
+    readonly property int pageDotHeight: 22
+    readonly property int pageDotCurrent: 16
+    readonly property real pageDotAlpha: 0.22
+    readonly property real pageDotHoverAlpha: 0.45
+    readonly property int planetTurnMs: 150000
+    readonly property real planetDomeShare: 0.62
+    readonly property vector3d planetSun: Qt.vector3d(-0.9, 0.4, 0.12)
+    readonly property real planetBump: 0.7
+    readonly property real planetSoft: 1
+    readonly property real planetFastestTurn: 5
+    readonly property int planetSpeedMs: 80
+    readonly property real planetFacing: 4.2
 
     property bool reducedMotion: false
     readonly property real noOvershoot: 1

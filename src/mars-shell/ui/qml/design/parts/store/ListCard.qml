@@ -6,6 +6,9 @@ RoundedBox {
 
     required property string title
     required property var rows
+    property string sub
+    property int iconSize: Tokens.storeRowIcon
+    property bool lines: true
     signal aimed(Item source, list<Item> parts, real corner, string id)
     signal picked(Item source, list<Item> parts, real corner, string id)
     signal installAsked(string id)
@@ -28,12 +31,21 @@ RoundedBox {
         Txt {
             x: listCard.titleInset
             width: parent.width - 2 * listCard.titleInset
-            bottomPadding: Tokens.gap
+            bottomPadding: listCard.sub !== "" ? 0 : Tokens.gap
             role: "headline"
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
             text: listCard.title
+        }
+        Txt {
+            x: listCard.titleInset
+            width: parent.width - 2 * listCard.titleInset
+            visible: listCard.sub !== ""
+            bottomPadding: Tokens.gap
+            role: "sub"
+            wrapMode: Text.Wrap
+            text: listCard.sub
         }
         Repeater {
             model: listCard.rows
@@ -41,6 +53,8 @@ RoundedBox {
                 required property var modelData
                 width: column.width
                 row: modelData
+                iconSize: listCard.iconSize
+                line: listCard.lines ? modelData.summary ?? "" : ""
                 onAimed: (source, parts, corner, id) => listCard.aimed(source, parts, corner, id)
                 onPicked: (source, parts, corner, id) => listCard.picked(source, parts, corner, id)
                 onInstallAsked: id => listCard.installAsked(id)

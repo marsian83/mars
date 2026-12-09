@@ -46,7 +46,12 @@
   or a fallback timer. Hyprland fades both layers on the way out (animate_leave False). Sheet
   closes on a press outside its card and hands keys out as `keyPressed`, as Popover.
   `Tokens.layerFadeMs` is Hyprland's fade of a layer: what must not be drawn under a fading
-  sheet waits that long.
+  sheet waits that long. `keyboard` is exclusive unless the sheet must leave other windows and
+  prompts typeable (the Welcome: on demand, taken once when it shows). `away` sends the card and
+  the frost off while the sheet stays open (a Try in the Welcome): the card trips toward
+  `awayTo` (an offset from its centre; null fades it in place) and the layer unmaps; `away`
+  false brings both back. Closing settles the card (`Presence.settle` ends a trip under way), so
+  the next open enters from the middle, not from where a trip was headed.
 - Lightbox: the fixed point mapping the hero's rect b onto the source's rect s is
   o = (s - r b) / (1 - r), r = s.width / b.width, so Presence can grow it out of a point.
   A key other than Escape, Return, Enter and Space is handed to `keyPressed` (and still swallowed).

@@ -141,6 +141,7 @@ const scripts = {
     "group-previous": { scene: scene(grouped, { group: { tile: "full", members: [0, 1, 2], active: 2 }, focus: 2 }), taps: [[null, { group: { tile: "full", members: [0, 1, 2], active: 1 }, focus: 1 }], [null, { group: { tile: "full", members: [0, 1, 2], active: 0 }, focus: 0 }]] },
     "group-pick": { scene: scene(grouped), taps: [["3", { group: { tile: "full", members: [0, 1, 2], active: 2 }, focus: 2 }], ["2", { group: { tile: "full", members: [0, 1, 2], active: 1 }, focus: 1 }]] },
     "launcher": { scene: scene(two), taps: [[null, { panel: "launcher" }]], after: typing(0, 4).map(step => ({ wait: step.wait, set: { query: step.set.typed } })).concat([{ wait: beat.linger }]) },
+    "shortcuts": { scene: scene(two), taps: [[null, { panel: "shortcuts" }]], after: typing(0, 3).map(step => ({ wait: step.wait, set: { query: step.set.typed } })).concat([{ wait: beat.linger }]) },
     "power": { scene: scene(two), taps: [[null, { panel: "power" }]] },
     "activity": { scene: scene(two), taps: [[null, { panel: "activity" }]] },
     "transparency": { scene: scene(two), taps: [[null, at(0, { solid: true })], [null, at(0, { solid: false })]] },
@@ -194,6 +195,7 @@ const scripts = {
     "swipe-fullscreen": gestured(scene(two), [swipe(3, [0.5, 0.75], [0.5, 0.25], also(at(0, { tile: "fullscreen" }), { cover: true }))]),
     "pinch-zoom": gestured(scene(two, { pointer: [0.3, 0.3] }), [swipe(2, [0.5, 0.5, 0.08], [0.5, 0.5, 0.3], { zoom: 2 }), swipe(2, [0.5, 0.5, 0.3], [0.5, 0.5, 0.08], { zoom: 1 })]),
     "swipe-overview": gestured(scene(spread), [swipe(4, [0.5, 0.75], [0.5, 0.25], { overview: true }), swipe(4, [0.5, 0.25], [0.5, 0.75], { overview: false })]),
+    "pinch-overview": gestured(scene(spread), [swipe(4, [0.5, 0.5, 0.3], [0.5, 0.5, 0.08], { overview: true }), swipe(4, [0.5, 0.5, 0.08], [0.5, 0.5, 0.3], { overview: false })]),
     "swipe-screenshot": gestured(scene(two), [swipe(3, [0.5, 0.25], [0.5, 0.75], { flash: true }), [{ wait: beat.tap, set: { flash: false, thumb: "picture" } }]])
 }
 

@@ -27,9 +27,9 @@ never changes how it is used. New parts go in the folder whose first line fits t
 - `calls/`: no pixels; what a control or page asked core, what is out and what came back
   (`HeldPick`, `NewestCall`, `InFlight`, `CoreReplies`): `calls/CONTEXT.md`.
 - `parts/<surface>/`: the parts only one big surface draws (media, chat, call, voice, lock,
-  lens, overview, devices, settings, demo); PARTS.md has their notes, `parts/fingerprint/`
-  (Settings, lock, administrator prompt) its own CONTEXT.md. `parts/dictation/` is what any
-  surface offering dictation says (PARTS.md). A part a second surface
+  lens, overview, devices, settings, demo, store, welcome); PARTS.md has their notes, `parts/fingerprint/`
+  (Settings, lock, administrator prompt) its own CONTEXT.md. `parts/dictation/` is shared by
+  the Dictation window and the Welcome's row (PARTS.md). A part a second surface
   starts using moves up to the shared folder it fits.
 
 ## Tokens
@@ -249,8 +249,16 @@ the keys, under the row's middle.
   drops the question and moves nothing. `askBeforeDestroying(heading, words, action, then)`
   matches ConfirmDialog's (one line, back to `focusHome`). Its questions are destructive: Keep is primary and takes
   the keyboard on `ask` (Enter keeps), the action is red, the question wraps (the owner sizes to
-  `implicitHeight`). `UndoToast` is the in-window pill after an undoable action: an `Appear`
-  rising from its bottom edge as SaveBar does, gone after `undoToastMs`.
+  `implicitHeight`). `Toast` is the in-window pill of passing words: an `Appear` rising from its
+  bottom edge as SaveBar does, gone after `noticeMs`; `UndoToast` is a `Toast` with Undo, after
+  an undoable action.
+- `OptionalRow` is a settings row someone may decline: one action and a × ("Not for me") at its
+  end. The × asks the owner to hide it (`hideAsked`); the same row then says "X hidden" with Undo
+  for `noticeMs`, folds away on its `Grow` and, folded, is invisible, so the row after it is a
+  group's first. The owner's `hidden` says whether it is hidden. Its `SettingsRow` takes its
+  place in the group from the `Grow` (`SettingsRow.groupItem`: corners, hairline, first, last).
+  `done` puts the accent check in the lead and drops the action and the ×. `subLead` goes
+  before its sub line, as SettingsRow's does (the GitHub row's one-time code).
 - `WrappedName`: a file name over `lines` lines, cut in the middle (the extension stays).
   `Format.stemLength` (`.tar.gz` is one extension) backs `Field.selectStem`.
 - Tip: 500 ms, or 60 ms while browsing within 500 ms of the last tip. The anchor is the widget
@@ -341,6 +349,11 @@ the keys, under the row's middle.
   query) and then returns `pages.stepBack()`. State a page shows is cleared on `pageLeft(name)`, once
   that page is off screen, not when the move starts. A `Page.trail` is the one control at the nav
   bar's right end; the title stays centred and gives way to the wider of Back and the trail.
+- A paged card that walks through a fixed list of pages (the Welcome) moves with
+  `step(name, forward)` instead: no nav bar, no `backTo`, and `StepFooter` under it (a hairline,
+  `PageDots` in the middle, Back and Continue on the right). `PageDots` moves its current pill on
+  `PillEdges` (motion): the edge going ahead on `LEAD`, the other on `TRAIL`, as `Segmented`, the
+  bar's workspace pill and the demo bar do.
 
 ## Blocked tiles, disclosure lines, stacked glyphs
 

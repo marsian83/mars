@@ -11,6 +11,7 @@ Item {
 
     readonly property url wallpaper: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/mars/theme/wallpaper"
     readonly property real dpr: Window.window ? Window.window.devicePixelRatio : 1
+    readonly property bool mapped: OnScreen.shown
 
     width: Tokens.demoWidth
     height: Tokens.demoHeight
@@ -29,7 +30,7 @@ Item {
             }
             Image {
                 anchors.fill: parent
-                source: stage.wallpaper
+                source: stage.mapped ? stage.wallpaper : ""
                 sourceSize: Qt.size(Math.ceil(width * stage.dpr), Math.ceil(height * stage.dpr))
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true

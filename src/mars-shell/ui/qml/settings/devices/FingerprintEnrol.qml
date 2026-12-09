@@ -13,7 +13,11 @@ EnrolStage {
     readonly property bool stoppable: phase === "starting" || phase === "authorizing" || phase === "scanning" || (failed && canRetry)
     property bool saving: false
     property bool refused: false
-    readonly property Pending gettingReady: Pending { active: enrolView.phase === "starting" }
+    readonly property Enrolment enrolment: Enrolment {
+        enrol: enrolView.enrol
+        swipes: enrolView.swipes
+        share: enrolView.share
+    }
 
     function follow(): void {
         if (!liveEnrol) {
@@ -26,19 +30,24 @@ EnrolStage {
         if (fresh)
             Qt.callLater(enrolView.settle)
     }
+    function answer(typed: string): var {
+        return owner.nameAnswered(enrol.slot, typed !== "" ? typed : enrolment.defaultName)
+    }
     function saveName(): void {
         if (saving || !enrol)
             return
         const typed = nameField.text.trim()
         saving = true
         refused = false
-        owner.nameNew(enrol.slot, typed, typed !== "" ? typed : enrol.default_name ?? "")
+        enrolment.save(typed, answer(typed))
     }
     function nameByDefault(): void {
-        if (saving)
+        if (saving || !enrol)
             return
         nameField.clear()
-        saveName()
+        saving = true
+        refused = false
+        enrolment.finishByDefault(answer(""))
     }
     function leave(): void {
         if (phase === "naming")
@@ -50,46 +59,13 @@ EnrolStage {
         if (phase === "naming")
             nameField.focusField()
     }
-    function atEdges(): bool {
-        return phase === "scanning" && share >= Tokens.ringEdgeShare
-    }
-    function headingNow(): string {
-        if (phase === "starting")
-            return gettingReady.shown ? "Getting the reader ready" : ""
-        if (phase === "authorizing")
-            return "Enter your password"
-        if (failed)
-            return enrol?.failure?.title ?? ""
-        if (phase === "naming")
-            return "Fingerprint ready"
-        if (atEdges())
-            return "Adjust your grip"
-        return swipes ? "Swipe your finger" : "Place your finger"
-    }
-    function messageNow(): string {
-        if (phase === "starting")
-            return ""
-        if (phase === "authorizing")
-            return "Adding a fingerprint needs your password."
-        if (failed)
-            return enrol?.failure?.detail ?? ""
-        if (phase === "naming")
-            return "Give it a name you’ll recognise."
-        if (enrol?.hint)
-            return enrol.hint
-        if (atEdges())
-            return swipes ? "Swipe a little to the left or right of centre" : "Now rest the edges of your fingertip"
-        if (done === 0)
-            return swipes ? "Swipe down the reader, from the crease to the tip" : "Rest your finger on the reader, then lift it"
-        return swipes ? "Lift and swipe again, the same way" : "Lift your finger, then rest it on the reader again"
-    }
 
     touches: enrol?.touches ?? 0
     done: enrol?.done ?? 0
     phase: enrol?.phase ?? ""
     reading: !!enrol?.reading
-    heading: headingNow()
-    message: messageNow()
+    heading: enrolment.heading
+    message: enrolment.naming ? "Give it a name you’ll recognise." : enrolment.message
 
     onLiveEnrolChanged: follow()
     Component.onCompleted: {

@@ -40,8 +40,8 @@ SettingsPage {
     function stopEnrol(): void {
         run("fingerprint.enrol_stop", {}, null)
     }
-    function nameNew(slot: string, name: string, shownName: string): void {
-        runFor("fingerprint.naming", "fingerprint.name", { slot: slot, name: name }, ok => {
+    function nameAnswered(slot: string, shownName: string): var {
+        return replyCallback("fingerprint.naming", ok => {
             fingerprintPage.named(slot, ok)
             if (ok)
                 fingerprintPage.reveal(shownName)

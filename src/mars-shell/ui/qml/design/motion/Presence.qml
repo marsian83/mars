@@ -107,6 +107,12 @@ Item {
     function settle(): void {
         limit.stop()
         ticker.running = false
+        _then = null
+        if (tripping) {
+            tripping = false
+            hasHome = false
+            trip.jump(0)
+        }
         scaling.jump(1)
         rise.jump(0)
         alpha.jump(1)

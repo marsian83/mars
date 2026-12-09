@@ -8,7 +8,7 @@ Item {
     property string glyph
     property int size: rowSize
     property color ink: Theme.fg
-    readonly property int rowSize: 44
+    readonly property int rowSize: Tokens.storeRowIcon
     readonly property real tileCorner: 0.22
     readonly property real glyphShare: 0.5
     readonly property bool missing: source.toString() === "" || picture.status === Image.Error

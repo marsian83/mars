@@ -9,11 +9,15 @@ Item {
     property point origin: Qt.point(0.5, 0.5)
     property bool cache: true
     property bool backdropCloses: true
+    property int keyboard: LayerSurface.KeyboardExclusive
+    property bool away: false
+    property var awayTo: null
     property real openedHeight: 0
     default property alias card: cardPresence.content
     readonly property alias presence: cardPresence
     readonly property var window: sheetLayer.window
     readonly property var surfaces: [sheetLayer]
+    readonly property real screenHeight: sheetLayer.height
     signal opening(var args)
     signal gone()
     signal keyPressed(var event)
@@ -25,13 +29,30 @@ Item {
         isOpen = true
         opening(a ?? [])
         Shell.setShown(name, true)
+        if (!away)
+            appear()
+    }
+    function appear(): void {
         frost.show(() => {
-            if (!sheet.isOpen)
+            if (!sheet.isOpen || sheet.away)
                 return
             sheetLayer.shown = true
             sheet.openedHeight = cardPresence.implicitHeight
             cardPresence.enter()
             scope.forceActiveFocus()
+            if (sheet.keyboard === LayerSurface.KeyboardOnDemand)
+                sheetLayer.takeKeyboard()
+        })
+    }
+    function stepAside(): void {
+        frost.hide()
+        if (!sheetLayer.shown)
+            return
+        if (awayTo !== null)
+            cardPresence.setHome(awayTo.x, awayTo.y)
+        cardPresence.leave(() => {
+            if (sheet.away)
+                sheetLayer.shown = false
         })
     }
     function close(): void {
@@ -45,6 +66,15 @@ Item {
         gone()
     }
 
+    onAwayChanged: {
+        if (!isOpen)
+            return
+        if (away)
+            stepAside()
+        else
+            appear()
+    }
+
     Frost { id: frost }
 
     LayerSurface {
@@ -53,7 +83,7 @@ Item {
         layer: LayerSurface.Overlay
         anchors: LayerSurface.AnchorTop | LayerSurface.AnchorBottom | LayerSurface.AnchorLeft | LayerSurface.AnchorRight
         exclusiveZone: -1
-        keyboard: LayerSurface.KeyboardExclusive
+        keyboard: sheet.keyboard
 
         MouseArea {
             width: sheetLayer.width

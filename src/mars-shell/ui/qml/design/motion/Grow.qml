@@ -8,6 +8,7 @@ Item {
     property point feel: Feels.glide
     default property alias content: holder.data
     readonly property real natural: open ? holder.childrenRect.height : 0
+    readonly property bool folded: !open && implicitHeight === 0
     readonly property bool mapped: visible && Window.window !== null && Window.window.visible
 
     implicitWidth: holder.childrenRect.width
