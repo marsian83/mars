@@ -106,7 +106,7 @@ Item {
         }
         return false
     }
-    readonly property real bodyHeight: Math.max(roomy && size !== "short" ? Tokens.roomyRow : size === "tall" ? heightTall : size === "short" ? heightShort : heightNormal, texts.implicitHeight + (roomy ? 2 * Tokens.roomyRowRoom : titleLines > 1 ? wrappedTitleRoom : 0), fitsTrail ? trailLoader.height + 2 * Tokens.roomyRowRoom : 0)
+    readonly property real bodyHeight: Math.max(roomy && size !== "short" ? Tokens.roomyRow : size === "tall" ? heightTall : size === "short" ? heightShort : heightNormal, texts.implicitHeight + (roomy ? 2 * Tokens.roomyRowRoom : titleLines > 1 ? wrappedTitleRoom : 0), fitsTrail ? tail.trailHeight + 2 * Tokens.roomyRowRoom : 0)
     width: parent ? parent.width : implicitWidth
     implicitHeight: bodyHeight + sep + (belowItem ? belowItem.implicitHeight + belowGap : 0) + detailBox.implicitHeight
     opacity: faded && fadeTrail ? fadedOpacity : 1
@@ -135,7 +135,7 @@ Item {
         Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
     }
 
-    Item {
+    SettingsRowLead {
         id: leadBox
         opacity: row.partsOpacity
         x: row.nested ? Tokens.textIndent : Tokens.pad
@@ -143,131 +143,43 @@ Item {
         width: visible ? row.leadWidth : 0
         height: row.bodyHeight
         visible: row.lead !== "" || row.leadPicture !== "" || row.icon.toString() !== "" || row.hasMark || !!row.iconNames || row.leadControl !== null
-        Loader {
-            anchors.centerIn: parent
-            sourceComponent: row.leadControl
-            active: row.leadControl !== null
-        }
-        AccountPicture {
-            id: leadPictured
-            anchors.centerIn: parent
-            visible: row.leadPicture !== ""
-            size: row.leadWidth
-            picture: row.leadPicture
-        }
-        Badge {
-            anchors.centerIn: parent
-            visible: row.leadClass.indexOf("badge") >= 0 && leadPictured.status !== Image.Ready
-            glyph: row.lead
-            tone: row.leadClass.indexOf(" on") >= 0 ? "on" : row.leadClass.indexOf("alert") >= 0 ? "danger" : row.leadClass.indexOf("attention") >= 0 ? "attention" : ""
-            tint: row.leadTint
-        }
-        Glyph {
-            anchors.centerIn: parent
-            anchors.verticalCenterOffset: row.evenRowNudge
-            visible: row.lead !== "" && leadPictured.status !== Image.Ready && row.leadClass.indexOf("badge") < 0 && !row.emojiLead && !leadIcon.visible
-            text: row.lead
-            color: row.leadClass === "flag" ? Theme.fg : Theme.alpha(Theme.fg, row.leadGlyphAlpha)
-            font.pixelSize: row.leadClass === "flag" ? row.flagSize : Tokens.glyph
-        }
-        Txt {
-            anchors.centerIn: parent
-            anchors.horizontalCenterOffset: row.evenRowNudge
-            visible: row.emojiLead
-            text: row.lead
-            font.family: Tokens.fontEmoji
-            size: row.flagSize * Tokens.emojiScale
-        }
-        Icon {
-            id: leadIcon
-            anchors.centerIn: parent
-            visible: !!row.iconNames && row.icon.toString() === "" && !missing
-            names: row.iconNames
-            symbolic: false
-            size: Tokens.leadIcon
-        }
-        RoundedBox {
-            visible: row.hasMark
-            readonly property bool dot: row.markShape === "dot"
-            readonly property int dotSize: 10
-            readonly property int barWidth: 4
-            readonly property int barHeight: 28
-            x: dot ? 9 : 12
-            anchors.verticalCenter: parent.verticalCenter
-            width: dot ? dotSize : barWidth
-            height: dot ? dotSize : barHeight
-            radius: width / 2
-            color: row.mark
-        }
-        Image {
-            anchors.centerIn: parent
-            visible: row.icon.toString() !== ""
-            source: row.icon
-            sourceSize: Qt.size(Tokens.leadIcon, Tokens.leadIcon)
-        }
+        lead: row.lead
+        leadClass: row.leadClass
+        leadTint: row.leadTint
+        leadPicture: row.leadPicture
+        icon: row.icon
+        iconNames: row.iconNames
+        leadControl: row.leadControl
+        emojiLead: row.emojiLead
+        hasMark: row.hasMark
+        mark: row.mark
+        markShape: row.markShape
+        leadWidth: row.leadWidth
+        flagSize: row.flagSize
+        leadGlyphAlpha: row.leadGlyphAlpha
+        evenRowNudge: row.evenRowNudge
     }
 
-    Column {
+    SettingsRowWords {
         id: texts
         opacity: row.titleGivenUp ? 0 : row.wordsOpacity * row.partsOpacity
         x: leadBox.visible ? leadBox.x + row.leadWidth + Tokens.pad : row.nested ? Tokens.textIndent : Tokens.pad
         readonly property real editLabelMost: (tail.x - x) / 2
-        width: !row.editing || row.editReplacesTitle ? tail.x - x : row.editAligned ? editLabelMost : Math.min(Math.ceil(titleMetrics.advanceWidth), editLabelMost)
-        TextMetrics { id: titleMetrics; font: titleText.font; text: row.title }
+        width: !row.editing || row.editReplacesTitle ? tail.x - x : row.editAligned ? editLabelMost : Math.min(Math.ceil(titleAdvance), editLabelMost)
         y: row.sep + (row.bodyHeight - height) / 2 + row.evenRowNudge
-        Item {
-            width: parent.width
-            height: titleText.height
-            Txt {
-                id: titleText
-                width: row.titleTrail !== null ? Math.min(implicitWidth, parent.width - titleTrailSlot.width - Tokens.chatMarkGap) : parent.width
-                text: row.title
-                elide: row.titleLines > 1 ? Text.ElideRight : row.titleElide
-                wrapMode: row.titleLines > 1 ? Text.Wrap : Text.NoWrap
-                maximumLineCount: row.titleLines
-                color: row.titleColor
-                role: row.titleStrong ? "strong" : ""
-                font.family: row.face !== "" ? row.face : Tokens.fontText
-                lineHeightMode: row.face !== "" ? Text.FixedHeight : Text.ProportionalHeight
-                lineHeight: row.face !== "" ? Math.round(font.pixelSize * Tokens.faceLineHeight) : 1
-                height: row.face !== "" ? lineCount * lineHeight : implicitHeight
-            }
-            Loader {
-                id: titleTrailSlot
-                x: titleText.width + Tokens.chatMarkGap
-                anchors.verticalCenter: titleText.verticalCenter
-                sourceComponent: row.titleTrail
-                active: row.titleTrail !== null
-            }
-        }
-        Row {
-            width: parent.width
-            visible: row.sub !== ""
-            Loader {
-                sourceComponent: row.subLead
-                active: row.subLead !== null
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Item {
-                visible: row.subDot !== ""
-                width: subDotMark.width + row.subDotGap
-                height: subDotMark.height
-                anchors.verticalCenter: parent.verticalCenter
-                StateDot { id: subDotMark; tone: row.subDot }
-            }
-            Txt {
-                width: parent.width - x
-                text: row.sub
-                elide: Text.ElideRight
-                num: row.subNum
-                font.family: row.face !== "" ? row.face : Tokens.fontText
-                lineHeightMode: row.face !== "" ? Text.FixedHeight : Text.ProportionalHeight
-                lineHeight: row.face !== "" ? Math.round(font.pixelSize * Tokens.faceLineHeight) : 1
-                height: row.face !== "" ? lineCount * lineHeight : implicitHeight
-                size: Tokens.secondary
-                color: Tokens.tone(row.subTone, Theme.alpha(Theme.fg, Tokens.secondaryAlpha))
-            }
-        }
+        title: row.title
+        titleColor: row.titleColor
+        titleStrong: row.titleStrong
+        titleLines: row.titleLines
+        titleElide: row.titleElide
+        titleTrail: row.titleTrail
+        face: row.face
+        sub: row.sub
+        subLead: row.subLead
+        subDot: row.subDot
+        subDotGap: row.subDotGap
+        subNum: row.subNum
+        subTone: row.subTone
     }
 
     Item {
@@ -279,85 +191,29 @@ Item {
         height: row.bodyHeight
     }
 
-    Row {
+    SettingsRowTail {
         id: tail
         x: row.width - Tokens.pad - width
         y: row.sep
         height: row.bodyHeight
-        Txt {
-            id: valueText
-            visible: row.shownValue !== "" && !row.editing
-            opacity: row.wordsOpacity
-            height: parent.height
-            leftPadding: Tokens.markGap
-            text: row.shownValue
-            num: row.valueNum
-            elide: Text.ElideRight
-            width: Math.min(implicitWidth, row.valueMaxChars * font.pixelSize * row.averageCharWidth + leftPadding)
-            color: Theme.alpha(Theme.fg, Tokens.secondaryAlpha)
-            topPadding: row.valueLineDrop
-        }
-        Glyph {
-            visible: row.check || row.choice
-            opacity: row.check ? 1 : 0
-            height: parent.height
-            width: Tokens.glyph + Tokens.markGap
-            leftPadding: Tokens.markGap
-            text: Tokens.glyphCheck
-            color: Theme.accent
-            font.pixelSize: row.tickSize
-        }
-        Item {
-            visible: row.busy
-            width: Tokens.markGap + busySpinner.width
-            height: parent.height
-            Spinner { id: busySpinner; x: Tokens.markGap; anchors.verticalCenter: parent.verticalCenter; spinning: row.busy }
-        }
-        Loader {
-            sourceComponent: row.extra
-            active: row.extra !== null
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: valueText.visible ? row.valueLineDrop : 0
-        }
-        Item {
-            visible: row.trail !== null
-            width: Tokens.markGap + trailLoader.width
-            height: parent.height
-            Loader {
-                id: trailLoader
-                x: Tokens.markGap
-                anchors.verticalCenter: parent.verticalCenter
-                sourceComponent: row.trail
-                active: row.trail !== null
-            }
-        }
-        Item {
-            visible: row.detail !== null && row.detailChevron
-            opacity: row.partsOpacity
-            width: Tokens.chevronWidth + Tokens.chevronGap
-            height: parent.height
-            Glyph {
-                x: Tokens.chevronGap
-                width: Tokens.chevronWidth
-                height: parent.height
-                horizontalAlignment: Text.AlignHCenter
-                text: Tokens.glyphNext
-                color: Theme.alpha(Theme.fg, Tokens.tertiaryAlpha)
-                font.pixelSize: Tokens.secondary
-                renderType: Text.QtRendering
-                rotation: 90 * turn.value
-            }
-            Spring { id: turn; feel: Tokens.springy(Feels.fit); target: row.expanded ? 1 : 0 }
-        }
-        Glyph {
-            visible: row.chevron || row.pickable
-            height: parent.height
-            width: Tokens.chevronWidth + Tokens.chevronGap
-            leftPadding: Tokens.chevronGap
-            text: row.pickable ? Tokens.glyphChoices : Tokens.glyphNext
-            color: Theme.alpha(Theme.fg, Tokens.tertiaryAlpha)
-            font.pixelSize: Tokens.secondary
-        }
+        shownValue: row.shownValue
+        editing: row.editing
+        wordsOpacity: row.wordsOpacity
+        partsOpacity: row.partsOpacity
+        valueNum: row.valueNum
+        valueMaxChars: row.valueMaxChars
+        averageCharWidth: row.averageCharWidth
+        valueLineDrop: row.valueLineDrop
+        check: row.check
+        choice: row.choice
+        tickSize: row.tickSize
+        busy: row.busy
+        extra: row.extra
+        trail: row.trail
+        detailChevronShown: row.detail !== null && row.detailChevron
+        expanded: row.expanded
+        chevron: row.chevron
+        pickable: row.pickable
     }
 
     Loader {
