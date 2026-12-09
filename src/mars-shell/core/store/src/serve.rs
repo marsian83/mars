@@ -583,7 +583,7 @@ impl Server {
             Report::Ended { job, live } => {
                 self.runner_running = false;
                 if let Some(read) = live {
-                    self.live_read(read)?;
+                    self.live_read(*read)?;
                 }
                 job
             }

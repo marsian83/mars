@@ -39,7 +39,7 @@ pub(crate) enum Report {
     Progress(Value),
     Ended {
         job: Value,
-        live: Option<Result<Live, PackageDbsError>>,
+        live: Option<Box<Result<Live, PackageDbsError>>>,
     },
 }
 
@@ -213,7 +213,7 @@ impl<R: Fn(Report)> Run<R> {
         self.reached = Reached::ReportingEnd;
         (self.report)(Report::Ended {
             job: self.progress.to_json(),
-            live,
+            live: live.map(Box::new),
         });
         self.reached = Reached::EndReported;
     }

@@ -139,7 +139,7 @@ fn a_hostile_name_has_control_and_bidi_characters_stripped_and_is_capped() {
     let request = JoinRequest::read(&laptop, &secret, &hello).unwrap();
     let shown = request.device_name();
     assert!(
-        !shown.chars().any(|c| c.is_control()),
+        !shown.chars().any(char::is_control),
         "no control characters"
     );
     assert!(!shown.contains('\u{202e}'), "no bidi override");
