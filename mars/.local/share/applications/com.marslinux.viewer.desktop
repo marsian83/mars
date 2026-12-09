@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Viewer
+GenericName=Image Viewer
+Comment=View pictures and PDF documents
+Exec=mars-shell open viewer %F
+Icon=image-x-generic
+Terminal=false
+Categories=Graphics;Viewer;
+Keywords=picture;photo;image;pdf;viewer;
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;image/svg+xml;image/avif;image/heif;image/heic;image/jxl;image/x-icon;image/vnd.microsoft.icon;image/x-portable-anymap;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/x-tga;image/x-exr;image/x-canon-cr2;image/x-canon-crw;image/x-nikon-nef;image/x-sony-arw;image/x-adobe-dng;image/x-fuji-raf;image/x-panasonic-rw2;image/x-olympus-orf;application/pdf;
+NoDisplay=true
+StartupNotify=false

@@ -165,9 +165,10 @@ missing_wallpapers() {
 # the boot menu settings (root/etc/default/grub.d), only where GRUB is the bootloader
 grub_here() { command -v grub-mkconfig >/dev/null && [ -f /boot/grub/grub.cfg ]; }
 # The Hyprland session's default apps, below any pick of the user's: Files for the folders and
-# archives its own entry declares, and mpv, when installed, for the video and audio types its
+# archives its own entry declares, the viewer for the pictures and PDFs its entry declares, and mpv, when installed, for the video and audio types its
 # entry declares (both read now, so the list follows each entry's updates)
 files_entry=mars/.local/share/applications/com.marslinux.files.desktop
+viewer_entry=mars/.local/share/applications/com.marslinux.viewer.desktop
 mpv_entry=/usr/share/applications/mpv.desktop
 mimeapps_dest=/etc/xdg/hyprland-mimeapps.list
 # entry_defaults ENTRY ID [TYPES]: a default line naming ID for each type ENTRY declares that
@@ -180,6 +181,7 @@ entry_defaults() {
 mimeapps_wanted() {
   echo '[Default Applications]'
   entry_defaults $files_entry com.marslinux.files.desktop
+  entry_defaults $viewer_entry com.marslinux.viewer.desktop
   entry_defaults $mpv_entry mpv.desktop '^(video|audio)/'
 }
 mimeapps_changed() { ! cmp -s <(mimeapps_wanted) $mimeapps_dest; }
@@ -460,7 +462,7 @@ if [ "$mode" = check ]; then
   changed root/etc/pinentry/preexec && pending+=("/etc/pinentry/preexec (GnuPG asks for passphrases and PINs in pinentry-qt)")
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/sbctl-home check $sbctl_conf)
   snapper_limits_pending && pending+=("$snapper_conf: ${snapper_limits[*]} (how many undo points are kept, fewer when the disk runs short)")
-  mimeapps_changed && pending+=("$mimeapps_dest (Files opens folders and archives, mpv video and music, until other apps are chosen)")
+  mimeapps_changed && pending+=("$mimeapps_dest (Files opens folders and archives, the viewer pictures and PDFs, mpv video and music, until other apps are chosen)")
   [ -e /run/mars-store/lock ] || pending+=("/run/mars-store (the Store's lock)")
   [ -e /run/ufw.lock ] && [ -e /run/xtables.lock ] || pending+=("/run/ufw.lock, /run/xtables.lock (the firewall's locks, for Settings > Firewall)")
   [ -d /run/mars-hotspot ] && [ -d /run/mars-link-setup ] && [ -d /run/mars-link-group ] ||

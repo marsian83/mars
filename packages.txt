@@ -158,7 +158,7 @@ dkms v4l2loopback-dkms jsoncpp gst-plugin-libcamera
 # the shell (src/mars-shell): mars-core is Rust (above); mars-ui is Qt Quick (its CMake asks
 # for Qt 6.12), its bar and panels layer-shell-qt surfaces, theme icons SVG, stickers and
 # clipboard pictures WebP, and the Inbox's viewer plays video
-qt6-base>=6.12 qt6-declarative>=6.12 qt6-wayland qt6-shadertools qt6-svg qt6-imageformats
+qt6-base>=6.12 qt6-declarative>=6.12 qt6-wayland qt6-shadertools qt6-svg qt6-imageformats kimageformats
 qt6-multimedia qt6-multimedia-ffmpeg layer-shell-qt
 # the Inbox links an address typed without https:// when its ending is a real one: mars-core
 # reads the endings from the Public Suffix List

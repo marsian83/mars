@@ -86,6 +86,9 @@ hl.window_rule({ match = { class = "^com\\.marslinux\\.settings$" }, float = tru
 -- Calculator: its own process, closed = gone; it sizes itself from the last size used.
 hl.window_rule({ match = { class = "^com\\.marslinux\\.calculator$" }, float = true, center = true })
 
+-- Viewer: one window per folder, shaped to the picture or page it opened on.
+hl.window_rule({ match = { class = "^com\\.marslinux\\.viewer(\\.next-dev)?$" }, float = true, center = true })
+
 -- Picture-in-picture overlays
 hl.window_rule({ match = { title = "(Picture.?in.?[Pp]icture)" }, tag = "+pip" })
 hl.window_rule({
