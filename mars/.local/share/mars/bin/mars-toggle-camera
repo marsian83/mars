@@ -1,30 +1,69 @@
 #!/usr/bin/env bash
-# Switch the camera off and back on (Fn+F11, via mars-fn-keys; the camera key elsewhere).
+# learn: Everyday: Turn every camera off, or back on, as the camera key does
+#   mars-toggle-camera         off when on, on when off
+#   mars-toggle-camera off     every camera off: apps reading one get black, mid-call included
+#   mars-toggle-camera on      the cameras back on
 #
-# The switch is a file mars-camera (src/mars-camera) looks for: while it's there the
-# sensor stays off and apps that read the camera get black, mid-call included. It lives
-# in the runtime directory, so like mic mute the camera is back on after a reboot.
-# Only the camera behind /dev/mars-camera (IPU7 machines) has the switch; any other
-# camera (a USB webcam) stays live, so there it says so instead of claiming "off".
+# The camera key runs it (XF86WebCam and the camera-access keys in bindings/media.lua; Fn+F11
+# on the Galaxy Book through mars-fn-keys). The switch is the system camera service's
+# (src/mars-camera, /run/mars-camera/control), kept across reboots until turned back on.
+# The service answers `ok<TAB>0|1` (1: off after the change) or `err<TAB>why`; without an
+# answer there is nothing here to switch, so it says so instead of claiming "off".
 
-if [[ ! -e /dev/mars-camera ]]; then
-  mars-osd show camera-photo-symbolic "This camera can't be switched off here"
-  exit 1
-fi
+asked=${1:-toggle}
+case $asked in
+  on | off | toggle) ;;
+  *)
+    echo "usage: mars-toggle-camera [on|off|toggle]" >&2
+    exit 2
+    ;;
+esac
 
-dir=${XDG_RUNTIME_DIR:-/run/user/$UID}/mars-camera
-switch=$dir/switched-off
+answer=$(python3 -I - "$asked" <<'PYTHON'
+import socket
+import sys
 
-mkdir -p "$dir"
-if [[ -e $switch ]]; then
-  rm -f "$switch"
-  state=on
-else
-  : >"$switch"
-  state=off
-fi
+CONTROL = "/run/mars-camera/control"
+ANSWER_WITHIN = 2
+LONGEST_LINE = 4096
 
-mars-osd switch camera-photo-symbolic "$state" "Camera $state" &
+try:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as control:
+        control.settimeout(ANSWER_WITHIN)
+        control.connect(CONTROL)
+        control.sendall(sys.argv[1].encode() + b"\n")
+        with control.makefile("rb") as lines:
+            reply = lines.readline(LONGEST_LINE)
+except OSError:
+    sys.exit(1)
+fields = reply.decode("utf-8", "replace").rstrip("\n").split("\t")
+if fields[0] == "ok" and fields[1:] in (["0"], ["1"]):
+    print("off" if fields[1] == "1" else "on")
+elif fields[0] == "err":
+    words = " ".join(fields[1:])
+    words = "".join(letter if letter.isprintable() else " " for letter in words).strip()
+    if not words:
+        sys.exit(1)
+    print("err:" + words[:1].upper() + words[1:])
+else:
+    sys.exit(1)
+PYTHON
+)
 
-systemctl --user kill --kill-whom=main --signal=USR1 mars-camera.service 2>/dev/null
-wait
+case $answer in
+  on | off)
+    mars-osd switch camera-photo-symbolic "$answer" "Camera $answer"
+    ;;
+  err:*)
+    mars-osd show camera-photo-symbolic "${answer#err:}"
+    exit 1
+    ;;
+  *)
+    case $asked in
+      toggle) failed="The camera can't be switched on or off here" ;;
+      *) failed="The camera can't be switched $asked here" ;;
+    esac
+    mars-osd show camera-photo-symbolic "$failed"
+    exit 1
+    ;;
+esac

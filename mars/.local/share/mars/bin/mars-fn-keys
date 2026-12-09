@@ -8,7 +8,7 @@
 # binds them (bindings/media.lua); mars-fn-keys.service only starts on a Galaxy Book.
 #
 #   F1      0x7c         open or close Settings, when the top row is media keys (Fn lock off)
-#   Fn+F11  0x6f         toggle the camera (mars-toggle-camera)
+#   Fn+F11  0x6f         the camera key: every camera off or back on (mars-toggle-camera)
 #   Fn+F12  0x7f / 0x80  Fn lock off (top row: media keys) / on (F1-F12). The
 #                        keyboard controller flips it by itself and only then reports
 #                        the new state; nothing in the firmware can turn that off, so

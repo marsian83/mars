@@ -42,10 +42,13 @@ key("touchpad.on", "XF86TouchpadOn", "Touchpad on", "osd-touchpad", "mars-toggle
 key("touchpad.off", "XF86TouchpadOff", "Touchpad off", "osd-touchpad", "mars-toggle-touchpad off", { locked = true })
 hl.exec_cmd("mars-toggle-touchpad restore")
 
--- The camera key turns the camera apps see (mars-camera) off and on, as the Galaxy Book's
--- Fn+F11 does through mars-fn-keys. Without mars-camera (no /dev/mars-camera) it only says
--- the camera can't be switched off: a webcam it doesn't run stays live.
-key("media.camera", "XF86WebCam", "Toggle camera", "", "mars-toggle-camera", { locked = true })
+-- The camera key turns every camera off and on (the system camera service, src/mars-camera),
+-- as the Galaxy Book's Fn+F11 does through mars-fn-keys; the camera-access keys that say on or
+-- off set it so. Without the service it only says the camera can't be switched off.
+key("media.camera", { "XF86WebCam", "XF86CameraAccessToggle" }, "Toggle camera", "", "mars-toggle-camera",
+    { locked = true })
+key("media.camera-on", "XF86CameraAccessEnable", "Camera on", "", "mars-toggle-camera on", { locked = true })
+key("media.camera-off", "XF86CameraAccessDisable", "Camera off", "", "mars-toggle-camera off", { locked = true })
 
 -- The screens key (Fn+F7 on many laptops, a picture of a screen) opens how the screens are
 -- arranged.
