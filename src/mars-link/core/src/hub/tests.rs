@@ -1,5 +1,5 @@
-
 use super::*;
+use crate::carrier::LinkKind;
 
 fn view(link: Option<LinkKind>) -> DeviceView {
     DeviceView {
