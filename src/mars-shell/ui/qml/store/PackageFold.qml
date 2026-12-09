@@ -5,6 +5,7 @@ Column {
     id: fold
 
     property string text
+    property string note
     property bool open: false
     property var model
     property Component delegate
@@ -24,13 +25,25 @@ Column {
         keepRoom: false
         open: fold.open
 
-        ScrollList {
-            id: lines
+        Column {
             width: fold.width
-            height: Math.min(contentHeight, Tokens.storeSheetScroll)
-            spacing: Tokens.controlGap
-            model: fold.model
-            delegate: fold.delegate
+            spacing: Tokens.fieldGap
+
+            Txt {
+                width: fold.width
+                visible: fold.note !== ""
+                role: "caption"
+                wrapMode: Text.Wrap
+                text: fold.note
+            }
+            ScrollList {
+                id: lines
+                width: fold.width
+                height: Math.min(contentHeight, Tokens.storeSheetScroll)
+                spacing: Tokens.controlGap
+                model: fold.model
+                delegate: fold.delegate
+            }
         }
     }
 }

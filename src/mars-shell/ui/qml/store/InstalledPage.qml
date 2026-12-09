@@ -16,6 +16,8 @@ FocusScope {
     readonly property int appUpdates: installed.updates?.apps ?? 0
     readonly property int systemUpdates: installed.updates?.system ?? 0
     property bool systemOpen: false
+    readonly property var held: installed.held ?? []
+    property bool heldOpen: false
     readonly property var job: jobTopic.data
     readonly property bool updatingAll: job.kind === "update_all" && !["done", "failed", "canceled"].includes(job.stage)
     readonly property bool updateAllFailed: job.kind === "update_all" && job.stage === "failed"
@@ -115,6 +117,21 @@ FocusScope {
                 role: "danger"
                 wrapMode: Text.Wrap
                 text: installedPage.job.error?.msg ?? ""
+            }
+            PackageFold {
+                id: heldFold
+                width: parent.width
+                visible: installedPage.held.length > 0
+                text: Format.count(installedPage.held.length, "package waits for a newer version", "packages wait for a newer version")
+                note: "These versions came in an update that kept your computer from starting right, so it was undone. Each can update again once a newer version is out."
+                open: installedPage.heldOpen
+                model: installedPage.held
+                onToggled: installedPage.heldOpen = !installedPage.heldOpen
+                delegate: PlanPackage {
+                    required property var modelData
+                    width: heldFold.lineWidth
+                    piece: ({ name: modelData.name, to: modelData.undone })
+                }
             }
             EmptyState {
                 visible: rowsTopic.ready && rowsTopic.rows.count === 0

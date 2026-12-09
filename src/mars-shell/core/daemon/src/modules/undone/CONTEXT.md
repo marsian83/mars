@@ -17,4 +17,4 @@ verbs: it posts one ordinary notification through `notify.post` (app "Software U
   than never. A later undo has another `kept` and shows again.
 - A dev or test core that may not act only logs what it would post and remembers nothing.
 - The notification is normal urgency: it toasts for the usual time and stays in the center. It
-  has no action: the Store doesn't list held packages, so there is nothing to open.
+  has no action; the Store's Installed page lists the held packages.

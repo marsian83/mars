@@ -48,9 +48,20 @@ impl HeldPackages {
 
     #[must_use]
     pub(crate) fn holds_back(&self, name: &str, offered_version: &str) -> bool {
+        self.undone_version_holding_back(name, offered_version)
+            .is_some()
+    }
+
+    #[must_use]
+    pub(crate) fn undone_version_holding_back(
+        &self,
+        name: &str,
+        offered_version: &str,
+    ) -> Option<&str> {
         self.versions
             .get(name)
-            .is_some_and(|held| vercmp(offered_version, held) != Ordering::Greater)
+            .map(String::as_str)
+            .filter(|&undone| vercmp(offered_version, undone) != Ordering::Greater)
     }
 }
 
@@ -67,6 +78,16 @@ mod tests {
         assert!(held.holds_back("bob", "1:1.0-1"));
         assert!(!held.holds_back("bob", "2:0.1-1"));
         assert!(!held.holds_back("carol", "1.0-1"));
+    }
+
+    #[test]
+    fn a_held_package_names_the_undone_version() {
+        let held = HeldPackages::parse("alice\t2.0-1\n");
+        assert_eq!(
+            held.undone_version_holding_back("alice", "1.9-3"),
+            Some("2.0-1")
+        );
+        assert_eq!(held.undone_version_holding_back("alice", "2.0-2"), None);
     }
 
     #[test]

@@ -46,7 +46,10 @@ module, as Settings is. Words: `src/mars-shell/GLOSSARY.md`, "Store". Topics and
   (`store.installed.system`) are one folded line, "N system packages", under the app updates
   (in the delegate that starts "All apps", so the page keeps one list); the summary and Update
   all still count every package. The fold is `PackageFold`, the plan sheet's package list too:
-  its lines are a `ScrollList`, so a long list makes only the lines in view. Update all becomes the job's progress bar while
+  its lines are a `ScrollList`, so a long list makes only the lines in view. The packages an
+  undone update brought (`store.installed.held`) are a second `PackageFold` in the page header,
+  under the summary, so it shows whether or not updates wait: "N packages wait for a newer
+  version", opening to a `note` on why and one line per package with the undone version. Update all becomes the job's progress bar while
   an `update_all` job runs. Remove sits in a row's menu (right click, Menu key) and asks again
   with `Menu.confirm`; it is offered only for rows with `removable` true. Both go out as
   `StoreApp.planAsked(kind, id)`.

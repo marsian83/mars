@@ -44,6 +44,7 @@ pub(crate) struct PackageDbs {
 pub(crate) struct HeldPackage<'db> {
     pub(crate) installed: LocalPackage<'db>,
     pub(crate) offered: &'db str,
+    pub(crate) undone: &'db str,
 }
 
 impl PackageDbs {
@@ -130,12 +131,14 @@ impl PackageDbs {
         self.all_installed()
             .filter_map(|installed| {
                 let candidate = self.offered_over(&installed)?;
-                self.held
-                    .holds_back(installed.name, candidate.version)
-                    .then_some(HeldPackage {
-                        installed,
-                        offered: candidate.version,
-                    })
+                let undone = self
+                    .held
+                    .undone_version_holding_back(installed.name, candidate.version)?;
+                Some(HeldPackage {
+                    installed,
+                    offered: candidate.version,
+                    undone,
+                })
             })
             .collect()
     }
@@ -222,13 +225,20 @@ mod tests {
     #[test]
     fn a_held_package_is_no_update_until_a_newer_version_is_offered() {
         let mut dbs = package_dbs("a_held_package_is_no_update_until_a_newer_version_is_offered");
-        dbs.held = HeldPackages::parse("firefox\t146.0-1\n");
+        dbs.held = HeldPackages::parse("firefox\t147.0-1\n");
         assert!(dbs.updates().is_empty());
         assert_eq!(
             dbs.state("firefox"),
             PackageState::Installed { version: "145.0-1" }
         );
-        assert_eq!(dbs.held().len(), 1);
+        assert_eq!(
+            dbs.held(),
+            [HeldPackage {
+                installed: dbs.installed("firefox").unwrap(),
+                offered: "146.0-1",
+                undone: "147.0-1",
+            }]
+        );
         dbs.held = HeldPackages::parse("firefox\t145.5-1\n");
         assert_eq!(dbs.updates().len(), 1);
         assert!(dbs.held().is_empty());

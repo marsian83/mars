@@ -2681,8 +2681,10 @@ placeholder. Nothing runs while the list is empty.
   `{plan}` (may take seconds). `store.plan {kind: packages, title, install: [name] | remove:
   [name]}` plans named packages (Settings > Drivers): its plan's `kind` is `install` or
   `remove`, and an install is always `system_first`.
-- State `store.installed {count, updates: {count, apps, system, bytes, restart}, summary}`
-  (`count`, `bytes`, `restart` and `summary` cover everything Update all does); list
+- State `store.installed {count, updates: {count, apps, system, bytes, restart}, held,
+  summary}` (`count`, `bytes`, `restart` and `summary` cover everything Update all does; `held`
+  is `[{id, name, version, offered, undone}]`, the packages an undone update brought, kept back
+  until a repo offers a version newer than `undone`); list
   `store.installed.rows` (the `updates.apps` waiting app updates first with `to`, then all apps
   by name with `size`); list `store.installed.system` (the `updates.system` other waiting
   packages: `{id, name, from, to}`, by name).
