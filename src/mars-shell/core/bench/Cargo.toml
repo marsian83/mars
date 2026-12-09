@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 mars-core-proto.workspace = true
+mars-prefix.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 zbus.workspace = true

@@ -7,13 +7,14 @@ use thiserror::Error;
 use toml_edit::{DocumentMut, Item, TomlError};
 
 use super::settings_file::ThemeChoice;
-use crate::util;
 use crate::util::colour::Rgba;
 use mars_wallpaper_collections::{
     COLLECTION_FORMS, SCHEME_EXTENSION, recolour_collections, scheme_collections, string_list,
 };
 
 pub(super) use mars_wallpaper_collections::{BASE_FILE, schemes_dir};
+
+const SOURCE_FOLDER: &str = "theme";
 
 pub(in crate::modules) const ROLES: [&str; 17] = [
     "bg",
@@ -62,7 +63,7 @@ pub(in crate::modules) enum SchemeError {
 
 #[must_use]
 pub(in crate::modules) fn source_dir() -> Option<PathBuf> {
-    Some(util::repo_dir()?.join("theme"))
+    Some(mars_prefix::share().join(SOURCE_FOLDER)).filter(|folder| folder.is_dir())
 }
 
 #[must_use]

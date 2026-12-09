@@ -1,8 +1,8 @@
 # sounds (INTERFACE 3.1c)
 
 System sounds for the shell's events and for GTK apps. The catalog is tracked data, one file
-per theme in the repo's `theme/sounds/` (found as theme/schemes are: `MARS_DOTFILES`, else
-mars-theme's link). The choice is `[sounds]` in settings.toml (theme/settings_file.rs owns the
+per theme in the repo's `theme/sounds/`, installed as `$MARS_PREFIX/share/mars/theme/sounds/`
+(found as theme/schemes are). The choice is `[sounds]` in settings.toml (theme/settings_file.rs owns the
 file). Other modules ask for a sound with `sounds.play {event}` (a note's own file:
 `{file}`); scripts with the front door's `send sounds play EVENT`.
 

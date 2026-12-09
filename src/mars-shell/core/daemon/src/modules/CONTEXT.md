@@ -60,8 +60,8 @@ scope's weight is left at the default (it ran inside mars-core's 1000 before).
 `settings.commands` lists the terminal commands worth learning (the Learn > Commands page). A
 command is listed only when its own file says so, so its words live beside it and nothing else
 names it:
-- A script in `mars/bin` has a line `learn: GROUP: SUMMARY` (in a `#` comment or its docstring),
-  and the lines right under it indented by two spaces or more (after the `#`) are its usages:
+- A script in `mars/bin` (installed as `$MARS_PREFIX/lib/mars/bin`) has a line
+  `learn: GROUP: SUMMARY` (in a `#` comment or its docstring), and the lines right under it indented by two spaces or more (after the `#`) are its usages:
   `NAME ARGS`, two spaces, then what it does; an indented line not starting with the command's
   name carries on the one above. The block ends at the first line less indented, so a script
   keeps internal subcommands below a line like `# Also:`. Only the first tag in a file counts.
@@ -260,7 +260,7 @@ launches gave two windows. A name nobody can take runs Exec once instead; any ot
 for the URI's default app (handlers/uri_opener.rs: a file's type, or `x-scheme-handler/SCHEME`)
 and starts it as `spawn.app {files: [URI]}`, so a link or file gets the entry's scope and a
 launch placeholder. Only without a default it runs `xdg-open URI` as an app, the first one on
-PATH outside `~/.local/share/mars/shims` (`util::which_outside`, folders compared canonically):
+PATH outside `$MARS_PREFIX/lib/mars/shims` (`util::which_outside`, folders compared canonically):
 core's PATH starts with that folder, whose `xdg-open` sends `spawn.open` back here. The shim
 strips its own folder from PATH the same way before handing anything over (options, no core,
 `not_found`), so neither calls back into the other. Not an absolute `/usr/bin/xdg-open`: tests put

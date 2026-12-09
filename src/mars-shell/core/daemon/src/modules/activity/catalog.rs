@@ -7,9 +7,7 @@ use thiserror::Error;
 use toml_edit::DocumentMut;
 use toml_edit::Table;
 
-use crate::util::xdg;
-
-const FILE: &str = "mars/features.toml";
+const FILE: &str = "features.toml";
 const FEATURES: &str = "feature";
 const INSTANCES: &str = "instances";
 const TEMPLATE_INSTANCE: &str = "@*.";
@@ -115,7 +113,7 @@ pub(super) fn instance_unit(pattern: &str, instance: &str) -> Option<String> {
 
 #[must_use]
 pub(super) fn catalog_path() -> PathBuf {
-    xdg::data().join(FILE)
+    mars_prefix::share().join(FILE)
 }
 
 pub(super) fn read_catalog(path: &Path) -> Result<Vec<Feature>, CatalogError> {

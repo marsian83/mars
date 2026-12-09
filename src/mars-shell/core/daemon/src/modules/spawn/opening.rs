@@ -7,10 +7,8 @@ use crate::mailbox::CmdError;
 use crate::modules::handlers::{self, AppOpening, Opening};
 use crate::util;
 use crate::util::file_manager::{self, ShowError};
-use crate::util::xdg;
 
 const XDG_OPEN: &str = "xdg-open";
-const SHIMS: &str = ".local/share/mars/shims";
 
 pub(super) async fn open(hub: &Hub, uri: String, token: Option<String>) -> Result<(), CmdError> {
     let opening = tokio::task::spawn_blocking(move || handlers::default_opening(&uri))
@@ -43,7 +41,7 @@ pub(super) async fn open(hub: &Hub, uri: String, token: Option<String>) -> Resul
 }
 
 fn real_xdg_open() -> Option<PathBuf> {
-    util::which_outside(XDG_OPEN, &xdg::home().join(SHIMS))
+    util::which_outside(XDG_OPEN, &mars_prefix::shims())
 }
 
 pub(super) fn app_program(AppOpening { app, argument }: AppOpening) -> Program {

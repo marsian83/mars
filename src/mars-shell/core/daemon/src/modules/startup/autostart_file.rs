@@ -8,6 +8,7 @@ pub(super) const ENTRY_GROUP: &str = "Desktop Entry";
 pub(super) const HIDDEN: &str = "Hidden";
 pub(super) const SKIP: &str = "X-systemd-skip";
 pub(super) const ADDED_BY_MARS: &str = "X-Mars-Added";
+pub(super) const EXEC: &str = "Exec";
 const BOOLEAN_KEYS: [&str; 2] = [HIDDEN, SKIP];
 const STRING_KEYS: [&str; 8] = [
     "Name",

@@ -33,7 +33,7 @@ fn main() -> ExitCode {
         report("HOME isn't set, so there is no config, cache or state folder to use");
         return ExitCode::FAILURE;
     };
-    let config = match config::read(&config_dir) {
+    let config = match config::read(&mars_prefix::share(), &config_dir) {
         Ok(config) => config,
         Err(error) => {
             report(&error.to_string());

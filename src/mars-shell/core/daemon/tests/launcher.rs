@@ -781,12 +781,12 @@ fn copy_web_shell_and_timer_rows_act() {
         common::logging_script(&bin, program, "");
     }
     common::logging_script(&bin, "systemctl", "");
-    let sounds = dir.join("dotfiles/theme/sounds");
+    let sounds = dir.join("prefix/share/mars/theme/sounds");
     fs::create_dir_all(&sounds).unwrap();
     fs::write(sounds.join("freedesktop.toml"), FREEDESKTOP_SOUNDS).unwrap();
     variables.push((
-        "MARS_DOTFILES".into(),
-        dir.join("dotfiles").display().to_string(),
+        "MARS_PREFIX".into(),
+        dir.join("prefix").display().to_string(),
     ));
     let user_manager = FakeUserManager::start();
     variables.push((

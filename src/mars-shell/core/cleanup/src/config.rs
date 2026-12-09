@@ -12,7 +12,7 @@ use crate::limits::Limits;
 use crate::relative_folder::{FolderError, RelativeFolder};
 use crate::unused_file::UnusedFile;
 
-const DEFAULTS_FILE: &str = "mars/cleanup.toml";
+const DEFAULTS_FILE: &str = "cleanup.toml";
 const SETTINGS_FILE: &str = "mars/settings.toml";
 const CACHE_JOBS: &str = "job";
 const UNUSED_FILES: &str = "unused_file";
@@ -108,8 +108,8 @@ enum Problem {
     OverrideNotATable,
 }
 
-pub(crate) fn read(config_dir: &Path) -> Result<Config, ConfigError> {
-    let defaults_path = config_dir.join(DEFAULTS_FILE);
+pub(crate) fn read(share_dir: &Path, config_dir: &Path) -> Result<Config, ConfigError> {
+    let defaults_path = share_dir.join(DEFAULTS_FILE);
     let settings_path = config_dir.join(SETTINGS_FILE);
     let defaults = read_document(&defaults_path)?.ok_or_else(|| ConfigError::Missing {
         path: defaults_path.clone(),

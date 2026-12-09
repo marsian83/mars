@@ -5,7 +5,7 @@ recorded over the repo's real data files.
 
 ## Files
 
-- `~/.local/share/mars/data/emoji.tsv` and `kaomoji.tsv` are stowed from the repo; emoji.tsv is
+- `$MARS_PREFIX/share/mars/data/emoji.tsv` and `kaomoji.tsv` are installed from the repo; emoji.tsv is
   built by hand with `mars-emoji-data --build-data`. A `#` line in kaomoji.tsv is a comment.
 - emoji.tsv is the whole list. Which emoji a machine can show is a fact about its emoji font,
   so fontconfig's `emoji` family (what apps resolve emoji to) is asked once at start: a font

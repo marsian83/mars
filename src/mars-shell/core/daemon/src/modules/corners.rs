@@ -60,7 +60,7 @@ impl Module for Corners {
 
 #[derive(Debug, Error)]
 enum DefaultsError {
-    #[error("no theme folder: mars-theme isn't linked from the repo")]
+    #[error("no theme folder in MARS_PREFIX's share/mars")]
     NoThemeFolder,
     #[error("{}: {source}", path.display())]
     Unreadable { path: PathBuf, source: io::Error },

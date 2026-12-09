@@ -258,8 +258,8 @@ impl Home {
         let dir =
             std::env::temp_dir().join(format!("mars-core-slack-{tag}-{}", std::process::id()));
         remove_dir_if_present(&dir);
-        fs::create_dir_all(dir.join(".local/bin")).unwrap();
-        fs::write(dir.join(".local/bin/mars-inbox"), "").unwrap();
+        fs::create_dir_all(dir.join("prefix/bin")).unwrap();
+        fs::write(dir.join("prefix/bin/mars-inbox"), "").unwrap();
         Home { dir }
     }
 
@@ -275,11 +275,13 @@ impl Home {
             args.push("--observe");
         }
         let state = self.dir.join(".local/state");
+        let prefix = self.dir.join("prefix");
         Core::start_with(
             &args,
             &[
                 ("DBUS_SESSION_BUS_ADDRESS", setup.bus.address.as_str()),
                 ("HOME", self.dir.to_str().unwrap()),
+                ("MARS_PREFIX", prefix.to_str().unwrap()),
                 ("XDG_STATE_HOME", state.to_str().unwrap()),
             ],
         )

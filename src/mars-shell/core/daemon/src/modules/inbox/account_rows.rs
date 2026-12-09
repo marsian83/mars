@@ -8,10 +8,10 @@ use super::accounts::{KNOWN, KnownApp, free_unit, known_app, unit_id};
 use super::chats::{self, CONNECTED};
 use super::view::Service;
 use super::{Ev, Reader, look, markup, workspaces};
-use crate::util::xdg;
 use crate::util::{qr, send_if_listening};
 
 pub(super) const ADD_TIMEOUT: Duration = Duration::from_secs(30);
+const BINARY: &str = "mars-inbox";
 const PAIRING: &str = "pairing";
 const PASSWORD: &str = "password";
 const SIGN_IN: &str = "sign-in";
@@ -57,7 +57,7 @@ fn ask_of(state: &str, code: &str) -> &'static str {
 }
 
 fn binary() -> PathBuf {
-    xdg::home().join(".local/bin/mars-inbox")
+    mars_prefix::bin().join(BINARY)
 }
 
 impl Reader {

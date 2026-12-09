@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtCore
 
 Item {
     id: panel
@@ -25,7 +24,7 @@ Item {
     readonly property bool away: trying !== "" || handingOff !== ""
     readonly property bool thingOpen: trying === "shortcuts" ? settingsWindow.data.open === true && tried.includes("shortcuts")
                                                              : Shell.shown.indexOf(trying) >= 0
-    readonly property string folder: String(StandardPaths.writableLocation(StandardPaths.GenericDataLocation)) + "/mars/welcome/"
+    readonly property string folder: told.pictures ? `file://${told.pictures}/` : ""
     readonly property list<string> facts: [
         "A day on Mars is 24 hours and 39 minutes.",
         "Sunsets on Mars are blue.",

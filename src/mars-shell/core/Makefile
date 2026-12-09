@@ -1,4 +1,3 @@
-BIN    = $(HOME)/.local/bin
 TARGET = $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/mars/core-target
 
 all:

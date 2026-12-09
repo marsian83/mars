@@ -110,7 +110,7 @@ UI reaches the daemons only through core.
 - `inbox.accounts` (account_rows.rs): rebuilt on every service change and verb.
   "Starting…" for an added unit lasts until its daemon shows up or 30 s; a failure stands on the row
   (key: unit, or the account's name) until the next try. The scan code's modules come from
-  `qrencode` once per code. `installed` is `~/.local/bin/mars-inbox` existing.
+  `qrencode` once per code. `installed` is `$MARS_PREFIX/bin/mars-inbox` existing.
 - `inbox.view_status` only for a post of someone else's not yet seen; `inbox.mute_status` changes the strip once the daemon said yes.
 
 ## A message as the bubble shows it (bubble.rs, markup.rs)

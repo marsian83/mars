@@ -244,8 +244,9 @@ fn two_accounts_of_one_app_are_told_apart() {
         .build()
         .unwrap();
     let home = env::temp_dir().join(format!("mars-core-test-home-{}", process::id()));
-    fs::create_dir_all(home.join(".local/bin")).unwrap();
-    fs::write(home.join(".local/bin/mars-inbox"), "").unwrap();
+    let prefix = home.join("prefix");
+    fs::create_dir_all(prefix.join("bin")).unwrap();
+    fs::write(prefix.join("bin/mars-inbox"), "").unwrap();
     let log: Log = Arc::default();
     let _first = rt.block_on(serve(
         &bus.address,
@@ -262,6 +263,7 @@ fn two_accounts_of_one_app_are_told_apart() {
         &[
             ("DBUS_SESSION_BUS_ADDRESS", bus.address.as_str()),
             ("HOME", home.to_str().unwrap()),
+            ("MARS_PREFIX", prefix.to_str().unwrap()),
         ],
     );
 
@@ -408,8 +410,9 @@ fn gmail_signs_in_and_shows_mail_read_only() {
         .build()
         .unwrap();
     let home = env::temp_dir().join(format!("mars-core-test-gmail-{}", process::id()));
-    fs::create_dir_all(home.join(".local/bin")).unwrap();
-    fs::write(home.join(".local/bin/mars-inbox"), "").unwrap();
+    let prefix = home.join("prefix");
+    fs::create_dir_all(prefix.join("bin")).unwrap();
+    fs::write(prefix.join("bin/mars-inbox"), "").unwrap();
     let log: Log = Arc::default();
     let mut gmail = fake(&log, "sign-in", 0, "");
     gmail.pairing_code = ADDRESS.into();
@@ -421,6 +424,7 @@ fn gmail_signs_in_and_shows_mail_read_only() {
         &[
             ("DBUS_SESSION_BUS_ADDRESS", bus.address.as_str()),
             ("HOME", home.to_str().unwrap()),
+            ("MARS_PREFIX", prefix.to_str().unwrap()),
             ("MARS_CORE_LOG", "info,mars_core::cmd=debug"),
         ],
     );

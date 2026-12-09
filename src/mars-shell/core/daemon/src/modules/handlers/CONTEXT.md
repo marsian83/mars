@@ -71,7 +71,7 @@ The answer is an `Opening`, so what may reach the real xdg-open is a matter of t
 
 Text that is neither an absolute path nor a link (a relative path, a `file:` URI of another
 host) is refused with `bad_request`: xdg-open would read it as a file and pick by content. The
-xdg-open shim (mars/.local/share/mars/shims) keeps the same rule: it runs the real xdg-open only
+xdg-open shim (`$MARS_PREFIX/lib/mars/shims`) keeps the same rule: it runs the real xdg-open only
 when the core can't be reached or the arguments aren't one path or link, never because the core
 refused. The shell's own QML opens links with `spawn.open`, never `spawn.cmd ["xdg-open", ...]`,
 which runs whichever xdg-open core's PATH finds first.

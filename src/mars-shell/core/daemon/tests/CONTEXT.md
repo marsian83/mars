@@ -353,8 +353,8 @@ Runs `standins/fake_slack.py` (`org.mars.Inbox.Slack`, a made-up workspace) on a
 private bus with the same monitor as the Demo tests (`Setup::with(SLACK)`). Its message ids are
 made from the start time, so rows are found by their words. It sends a reply's Message 500 ms
 after SendReply answers. `common::demo::Home` is a folder of the test's own holding an empty
-`.local/bin/mars-inbox`, so `inbox.accounts` lists accounts; it is the core's `HOME` and
-`XDG_STATE_HOME` too. A test-profile core reads and writes the user's own state dir for
+`prefix/bin/mars-inbox` (the core's `MARS_PREFIX`), so `inbox.accounts` lists accounts; it is the
+core's `HOME` and `XDG_STATE_HOME` too. A test-profile core reads and writes the user's own state dir for
 `inbox.json` (`options::user_dir`), so without that a test would write into the real file.
 
 ## inbox_slack_statuses.rs

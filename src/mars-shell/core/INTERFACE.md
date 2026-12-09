@@ -438,9 +438,9 @@ Glyphs are sent as Nerd Font code points.
   `spawn.app {desktop_id, files: [PATH or URI]}` would (scope named after the entry, launch
   placeholder). A path that doesn't exist is `not_found`. With no default app (or a relative path,
   or text that is no URI) `xdg-open URI` runs as an app, as before, found on PATH past
-  `~/.local/share/mars/shims` (no xdg-open there is `failed`), because the shim there asks this
+  `$MARS_PREFIX/lib/mars/shims` (no xdg-open there is `failed`), because the shim there asks this
   command. The `xdg-open` shim
-  (mars/.local/share/mars/shims, first on every app's PATH) sends `spawn.open` for one link or path
+  (`$MARS_PREFIX/lib/mars/shims`, first on every app's PATH) sends `spawn.open` for one link or path
   (relative paths made absolute, `XDG_ACTIVATION_TOKEN` as `token`) and runs the xdg-open past
   its own folder when the core is down, answers `not_found`, or the arguments aren't one link or
   path; a core refusal other than `not_found` is exit 4 with the reason, as xdg-open's "action
@@ -546,7 +546,7 @@ Glyphs are sent as Nerd Font code points.
   trial, a pairing) undo it when `generation` changes, or when `open` reads false at their start.
 - `settings.commands {}` → `{groups: [{name, commands: [{name, summary, runs, usages: [{usage,
   description}]}]}]}`, reading: the terminal commands for the Learn > Commands page, read each
-  time from the scripts in `$XDG_DATA_HOME/mars/bin` and the aliases in
+  time from the scripts in `$MARS_PREFIX/lib/mars/bin` and the aliases in
   `~/.oh-my-zsh/custom/*.zsh` (modules/CONTEXT.md, "settings").
 
 ### 3.1c `sounds`
@@ -2678,7 +2678,7 @@ placeholder. Nothing runs while the list is empty.
 - The Store window and its backend. Core starts `mars-ui --app store` (app id
   `com.marslinux.store`, lock `store.pid`) as `settings` starts Settings, and while the window
   runs (started or adopted after a core restart) or anyone follows `store.job` (Settings >
-  Drivers) runs `~/.local/bin/mars-store serve` as its child on the child wire (`mars_core_proto::child`; a dev or test core runs
+  Drivers) runs `$MARS_PREFIX/bin/mars-store serve` as its child on the child wire (`mars_core_proto::child`; a dev or test core runs
   `MARS_STORE_PROGRAM` instead, `tests/standins/fake_store.py`). Opening a window changes nothing,
   so a dev core does it too. modules/store/CONTEXT.md has the relay rules.
 - Commands `store.open {page?}`, `store.close`, `store.toggle` → `{}`, as `settings.*` (3.1a); the
@@ -3198,7 +3198,7 @@ placeholder. Nothing runs while the list is empty.
   password out of clipboard history and the command log).
 
 ### 3.22 `emoji`
-- Owns: `~/.local/share/mars/data/emoji.tsv`, `kaomoji.tsv`, usage and tones
+- Reads `$MARS_PREFIX/share/mars/data/emoji.tsv` and `kaomoji.tsv`; owns usage and tones
   `~/.local/state/mars/emoji.json` (shared with the inbox composer), the Kitchen list
   `~/.cache/mars/emoji-kitchen-v2.tsv` (one-time download, held only while used) and stickers
   `~/.cache/mars/emoji-kitchen/`, placement (`hypr.caret`, then pointer/window fallbacks, clamped to
@@ -3565,13 +3565,13 @@ State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_
 - The state survives a ui restart in the middle of setup.sh.
 
 ### 3.25a `about`
-- No topic. Command `about.read {}` → `{os: {name, version}, mars: {commit, changes: b, deployed?: ms,
-  committed?: ms}|null,
+- No topic. Command `about.read {}` → `{os: {name, version}, mars: {version, changes: b,
+  deployed?: ms},
   device: s|null, processor, cores: i, graphics: [s], memory_bytes: i, disk: {total, free}
   (bytes), kernel: s|null, hyprland: s|null}`, read when asked (modules/about/CONTEXT.md).
-  `os` comes from os-release, `mars` from what setup.sh last deployed (`deployed`, its time;
-  `changes` when the tree had uncommitted ones), else the dotfiles repo's last commit
-  (`committed`, the commit's time), `device` from DMI
+  `os` comes from os-release, `mars` from what setup.sh last deployed (`version` its commit,
+  `deployed` its time, `changes` when the tree had uncommitted ones), else core's build id
+  (`MARS_BUILD` at compile time) as `version`, `device` from DMI
   without placeholder strings, `graphics` names each GPU from pci.ids. Never a serial number.
   Not acting: a dev core answers it too.
 
@@ -3683,7 +3683,8 @@ setup.sh writes `{"stage": "first"}` on a run that found no `$XDG_STATE_HOME/mar
 or unreadable file is `finished` (never shown).
 - State `welcome {stage: "first"|"after"|"finished", open: b, trying: null|"launcher"|"overview"|
   "lens"|"shortcuts", tried: [key], rows: [{id: "secureboot"|"github"|"dictation"|"phone"|"fingerprint", state:
-  "todo"|"busy"|"done"|"hidden", detail: s?}], left: i}`. `open` is `welcome` in `ui.shown`.
+  "todo"|"busy"|"done"|"hidden", detail: s?}], left: i, pictures: path}`. `open` is `welcome` in
+  `ui.shown`. `pictures` is the folder of the window's pictures, `$MARS_PREFIX/share/mars/welcome`.
   `left` counts rows `todo` or `busy`; rows are kept current while the stage isn't `finished`
   or the welcome is open.
   A row is listed only where it applies, in this order: `secureboot` while `secureboot.applies`

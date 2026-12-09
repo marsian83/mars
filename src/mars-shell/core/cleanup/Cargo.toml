@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+mars-prefix.workspace = true
 thiserror.workspace = true
 toml_edit.workspace = true
 

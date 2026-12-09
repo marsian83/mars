@@ -212,7 +212,7 @@ struct SourceWatches {
 impl SourceWatches {
     fn added(inotify: &Inotify, source: Option<&Path>) -> SourceWatches {
         let Some(source) = source else {
-            log::warn!("no theme folder: neither MARS_DOTFILES nor mars-theme's repo is there");
+            log::warn!("no theme folder in {}", mars_prefix::share().display());
             return SourceWatches {
                 source: None,
                 schemes: None,

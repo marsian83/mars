@@ -12,6 +12,7 @@ jiff.workspace = true
 log.workspace = true
 mars-core-proto.workspace = true
 mars-fetch.workspace = true
+mars-prefix.workspace = true
 mars-store-catalog.workspace = true
 mars-textmatch.workspace = true
 quick-xml.workspace = true

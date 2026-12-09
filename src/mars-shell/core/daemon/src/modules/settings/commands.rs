@@ -7,7 +7,6 @@ use tokio::fs;
 
 use crate::util::xdg;
 
-const SCRIPTS: &str = "mars/bin";
 const ALIASES: &str = ".oh-my-zsh/custom";
 const ALIASES_EXTENSION: &str = "zsh";
 const TAG: &str = "learn:";
@@ -123,10 +122,8 @@ fn starts_with_word(text: &str, word: &str) -> bool {
 }
 
 pub(super) async fn read() -> io::Result<Vec<Group>> {
-    let home = xdg::home();
-    let data = xdg::data();
-    let alias_folder = home.join(ALIASES);
-    let script_folder = data.join(SCRIPTS);
+    let alias_folder = xdg::home().join(ALIASES);
+    let script_folder = mars_prefix::scripts();
     let (alias_files, scripts) = tokio::join!(
         texts_in(&alias_folder, Some(ALIASES_EXTENSION)),
         texts_in(&script_folder, None)

@@ -31,6 +31,7 @@ impl Home {
         let root = env::temp_dir().join(format!("mars-cleanup-{}-{test}", process::id()));
         fs::remove_dir_all(&root).ok();
         fs::create_dir_all(root.join("config/mars")).unwrap();
+        fs::create_dir_all(root.join("prefix/share/mars")).unwrap();
         fs::create_dir_all(root.join("cache")).unwrap();
         Home { root }
     }
@@ -42,7 +43,11 @@ impl Home {
     }
 
     fn jobs(&self, jobs: &[String]) {
-        fs::write(self.root.join("config/mars/cleanup.toml"), jobs.concat()).unwrap();
+        fs::write(
+            self.root.join("prefix/share/mars/cleanup.toml"),
+            jobs.concat(),
+        )
+        .unwrap();
     }
 
     fn settings(&self, text: &str) {
@@ -74,6 +79,7 @@ impl Home {
     fn cleanup(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_mars-cleanup"))
             .args(args)
+            .env("MARS_PREFIX", self.root.join("prefix"))
             .env("XDG_CONFIG_HOME", self.root.join("config"))
             .env("XDG_CACHE_HOME", self.root.join("cache"))
             .env("XDG_STATE_HOME", self.root.join("state"))

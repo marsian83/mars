@@ -44,9 +44,10 @@ works it out when nothing is kept and hands it back to the loop.
   `systemctl --user import-environment` (uwsm) adds later never reaches it. `generator_env.rs`
   rebuilds that from `/proc/$MANAGERPID/environ` (core's own environment when core wasn't
   started by the manager) and takes PATH, `XDG_CONFIG_HOME` and `XDG_CONFIG_DIRS` from it. That
-  PATH holds neither Mars's bin nor `~/.local/bin`, which is why entries Mars writes name
-  programs by absolute path. `would_start` takes the PATH and the desktops as arguments, so
-  the parity test can hand it the generator's.
+  PATH is `/usr/bin` and the like plus what environment.d adds (a dev prefix puts its `bin/`
+  there), so it finds `mars-app` in `$MARS_PREFIX/bin` and never `~/.local/bin`.
+  `would_start` takes the PATH and the desktops as arguments, so the parity test can hand it
+  the generator's.
 - The generator runs when the user manager starts or reloads, and a manager can outlive a
   logout (another session, the stop delay), so after every set/add/remove core calls the user
   manager's `Reload` (D-Bus, `util/user_manager.rs`): it only regenerates units and starts
@@ -78,8 +79,11 @@ skipped with a message when the generator isn't installed.
   change): autostart links usually point at a launcher entry or a package file, which must not
   change. A file gone before the write is `not_found`; nothing is written (an empty file would
   mask the system entry).
-- Added entries: `Exec=~/.local/share/mars/bin/mars-app --login ID` (absolute) so the app starts
-  the way the launcher starts it, from its current desktop entry. No `TryExec`: an app's first
+- Added entries: `Exec=mars-app --login ID` (by name, so a changed `MARS_PREFIX` keeps them
+  working) so the app starts the way the launcher starts it, from its current desktop entry.
+  Entries written before named it by path (`~/.local/share/mars/bin/mars-app`): when the module
+  starts (acting cores only), `mars_app_by_name.rs` rewrites every `X-Mars-Added` entry whose
+  Exec is `/ANY/PATH/mars-app --login ID` to the name. No `TryExec`: an app's first
   Exec word (`flatpak`, `env`, `sh`) often outlives the app. Once the desktop id is gone,
   `mars-app --login` exits quietly with a journal line, and the list shows the entry as not
   installed (from the app index, not the file). Not a link to the app's file: switching it off

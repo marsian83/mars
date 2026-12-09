@@ -108,7 +108,7 @@ fn cases() -> anyhow::Result<Vec<Case>> {
         data: Value::Array(rows),
         sent: Sent::Snapshot,
     };
-    let data_dir = PathBuf::from(env::var("HOME")?).join(".local/share/mars/data");
+    let data_dir = mars_prefix::share().join("data");
     Ok(vec![
         snapshot("clipboard-real", clipboard_history()?),
         snapshot("clipboard-1000", synthetic_clipboard()),

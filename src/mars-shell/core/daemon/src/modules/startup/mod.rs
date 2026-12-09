@@ -5,6 +5,7 @@ mod entries_watch;
 mod found;
 mod generator_env;
 mod listed;
+mod mars_app_by_name;
 mod places;
 #[cfg(test)]
 mod tests;
@@ -26,6 +27,7 @@ use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::desktop;
 use crate::util::sleep_until;
 use crate::util::user_manager::UserManager;
+use crate::util::xdg;
 use entries_watch::{EntriesWatch, QUIET};
 use places::Places;
 
@@ -44,6 +46,13 @@ impl Module for Startup {
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
         Box::pin(async move {
+            if ctx.acting().is_ok() {
+                let user = xdg::config().join(places::AUTOSTART);
+                tokio::task::spawn_blocking(move || {
+                    mars_app_by_name::added_entries_name_mars_app_by_name(&user);
+                })
+                .await?;
+            }
             let writes = Arc::new(Mutex::new(()));
             let (back, mut backs) = mpsc::unbounded_channel();
             let mut followed = ctx

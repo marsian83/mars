@@ -14,9 +14,8 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::hub::Hub;
-use crate::util;
 
-const INDEX_IN_REPO: &str = "src/mars-shell/ui/qml/settings/index.json";
+const INDEX_FILE: &str = "settings-index.json";
 const TITLE_WEIGHT: f64 = 1.0;
 const WORDS_WEIGHT: f64 = 0.9;
 const PAGE_NAME_WEIGHT: f64 = 0.6;
@@ -25,7 +24,7 @@ const LISTED: &str = "listed";
 pub(in crate::modules) type IndexRead = Result<Arc<SettingsIndex>, Arc<IndexError>>;
 
 struct LastRead {
-    path: Option<PathBuf>,
+    path: PathBuf,
     changed_at: Option<SystemTime>,
     read: IndexRead,
 }
@@ -44,8 +43,6 @@ struct Listed {
 
 #[derive(Debug, Error)]
 pub(in crate::modules) enum IndexError {
-    #[error("no repo: neither MARS_DOTFILES nor mars-theme's repo is there")]
-    NoRepo,
     #[error("{}: {source}", path.display())]
     Unreadable { path: PathBuf, source: io::Error },
     #[error("{} isn't a settings index: {source}", path.display())]
@@ -143,10 +140,8 @@ pub(in crate::modules) struct SettingsIndex {
 
 impl SettingsIndex {
     pub(in crate::modules) fn current() -> IndexRead {
-        let path = util::repo_dir().map(|repo| repo.join(INDEX_IN_REPO));
-        let changed_at = path
-            .as_deref()
-            .and_then(|path| fs::metadata(path).and_then(|file| file.modified()).ok());
+        let path = mars_prefix::share().join(INDEX_FILE);
+        let changed_at = fs::metadata(&path).and_then(|file| file.modified()).ok();
         let mut last_read = LAST_READ.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(last) = last_read
             .as_ref()
@@ -154,14 +149,10 @@ impl SettingsIndex {
         {
             return last.read.clone();
         }
-        let read = path
-            .as_deref()
-            .map_or(Err(IndexError::NoRepo), SettingsIndex::read)
-            .map(Arc::new)
-            .map_err(|error| {
-                log::warn!("settings index: {error}");
-                Arc::new(error)
-            });
+        let read = SettingsIndex::read(&path).map(Arc::new).map_err(|error| {
+            log::warn!("settings index: {error}");
+            Arc::new(error)
+        });
         *last_read = Some(LastRead {
             path,
             changed_at,

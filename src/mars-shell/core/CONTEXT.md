@@ -29,6 +29,10 @@ outside the repo: run cargo through the Makefile, or with
   the theme files. Not `toml`: a write must keep the tables, keys and comments core doesn't own.
 - `mars-picture` (our own, `picture/`): the PNG and JPEG decoding, box resize, cover and
   encoding that `mars-recolour`, `mars-depth` and `mars-wallpaper-thumbs` share.
+- `mars-prefix` (our own, `prefix/`): where Mars is installed, `MARS_PREFIX` (default `/usr`)
+  read once, and the folders under it (`share/mars`, `lib/mars/{bin,libexec,plugins,shims}`,
+  `bin`). Its own crate because core, `mars-store`, `mars-cleanup` and the bench all read it,
+  and `mars-cleanup` has no other crate of ours to share.
 - `mars-wallpaper-collections` (our own, `collections/`): what a wallpaper collection is, the
   pictures a GitHub tree holds, made-ahead thumbnail names and the default collections, shared
   by core and `mars-wallpaper-thumbs` (`wallthumbs/`, built and run only by the thumbs repo's

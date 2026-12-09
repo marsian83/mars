@@ -1,7 +1,7 @@
 # mars-cleanup
 
 The one program that deletes what other programs leave behind. Producers only write; a daily user
-timer runs this at idle priority (`~/.config/mars/cleanup.toml`, per-machine overrides in
+timer runs this at idle priority (`$MARS_PREFIX/share/mars/cleanup.toml`, per-machine overrides in
 settings.toml `[cleanup.<name>]`). Two kinds of job share one name space, one override table and
 the same summary line:
 

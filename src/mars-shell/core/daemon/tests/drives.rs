@@ -386,6 +386,7 @@ impl World {
                     self.root.join("runtime").to_str().unwrap(),
                 ),
                 ("XDG_DATA_HOME", self.root.join("data").to_str().unwrap()),
+                ("MARS_PREFIX", self.root.join("prefix").to_str().unwrap()),
                 ("XDG_STATE_HOME", self.root.join("state").to_str().unwrap()),
                 ("PATH", &path),
             ],
@@ -409,7 +410,7 @@ exit 1
     fn fake_mount_helper(&self) {
         let shares = self.root.join("runtime/gvfs");
         let answers = self.root.join("answers");
-        let helpers = self.root.join("data/mars/libexec");
+        let helpers = self.root.join("prefix/lib/mars/libexec");
         fs::create_dir_all(&helpers).unwrap();
         let body = format!(
             r#"read -r address
@@ -620,7 +621,7 @@ fn connects_a_share_by_answering_its_questions_with_the_password_on_stdin_only()
         fs::read_to_string(world.root.join("answers")).unwrap(),
         "smb://nas/photos/2024\nchoice\t0\nlogin\tme\t\thunter2\tsession\n"
     );
-    let helper_calls = calls(&world.root.join("data/mars/libexec"));
+    let helper_calls = calls(&world.root.join("prefix/lib/mars/libexec"));
     assert!(
         helper_calls
             .iter()
