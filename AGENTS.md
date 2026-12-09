@@ -17,8 +17,9 @@ Every machine that runs this repo gets each change by **`git pull` + SUPER+SHIFT
   Commands lists it (format: `src/mars-shell/core/daemon/src/modules/CONTEXT.md`, "settings").
 - **Built things** (Hyprland plugins, C helpers) → build them from `setup.sh`, and
   gitignore the outputs. A Hyprland plugin is `src/hypr/plugins/mars-<name>/` with a Makefile whose
-  `install` puts `mars-<name>.so` in `~/.local/share/mars/plugins`: `mars-hypr-plugins`
-  finds and builds it, for setup.sh and again after every Hyprland update. Its code lives in
+  `install` puts `mars-<name>.so` in `$(DESTDIR)$(PREFIX)/lib/mars/plugins` (PREFIX `/usr`
+  unless given; the Lua loads it from `mars_plugin_dir`): `mars-hypr-plugins` finds and builds
+  it into the dev prefix, for setup.sh and again after every Hyprland update. Its code lives in
   `namespace mars_<name>` (plugins share one process with default visibility), split into
   `common.hpp`, one `.hpp`/`.cpp` pair per part and a `main.cpp` with the hooks and
   `PLUGIN_*`; shared globals are `inline` in their header, and of a named type (an unnamed
@@ -33,15 +34,20 @@ Every machine that runs this repo gets each change by **`git pull` + SUPER+SHIFT
   those files changed since the last run), so a run with nothing new doesn't blink the
   screens or close panels. Slow builds go through `build` (parallel, waited on before the
   reload) or run detached if nothing needs them right away.
+- **Install paths** → `MARS_PREFIX` (default `/usr`): binaries in `bin/`, scripts in
+  `lib/mars/bin/`, internal helpers in `lib/mars/libexec/`, data in `share/mars/`. Shell reads
+  `${MARS_PREFIX:-/usr}`, Lua `mars_prefix`; a Makefile's `install` honours `PREFIX` and
+  `DESTDIR`. A unit, D-Bus service or env file that names a program is a `NAME.in` template
+  with `@MARS_PREFIX@`, rendered at install.
 - **New autostart daemon** → a user unit in `mars/.config/systemd/user/` (copy
-  `mars-nightlight.service`: `PartOf`/`After`/`WantedBy=graphical-session.target`,
+  `mars-nightlight.service.in`: `PartOf`/`After`/`WantedBy=graphical-session.target`,
   `Slice=app-mars\x2d<feature>.slice`, `Restart=on-failure`), enabled in `setup.sh`
   (`feature_off FEATURE ||` for a switchable one) and listed under its feature's `units` in
   `features.toml`, so Settings > Activity can switch it. Not `hl.exec_cmd`: that is only for
   what needs Hyprland's own process or runs once per login (`autostart.lua`).
 - **Mars's defaults vs the machine's and the user's files.** The repo holds only Mars's
   defaults; an update never writes into a user's file. Hyprland's settings are read in place
-  from `~/.local/share/mars/config/hypr` (linked by `setup.sh` to `hypr/.config/hypr`):
+  from `$MARS_PREFIX/share/mars/hypr` (`hypr/.config/hypr`; a dev prefix links it there):
   Hyprland through `~/.config/hypr/hyprland.lua`, a file that only requires them, and hypridle
   through its unit's drop-in (`--config`). What is the machine's or the user's is a real file in
   `~/.config/hypr` (`monitors.lua`, `idle-steps.conf`, `user.lua`, loaded last), created by
