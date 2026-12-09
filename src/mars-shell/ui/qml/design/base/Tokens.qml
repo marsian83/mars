@@ -1063,6 +1063,7 @@ QtObject {
     readonly property string glyphHotspot: "\u{F0003}"
     readonly property string glyphVpnOff: "\u{F0499}"
     readonly property string glyphFirewall: "\u{F1A11}"
+    readonly property string glyphSecureBoot: "\u{F0999}"
     readonly property string glyphWaiting: "\u{F0780}"
     readonly property string glyphRefresh: "\u{F0450}"
     readonly property real barStripAlpha: 0.78

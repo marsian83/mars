@@ -26,7 +26,31 @@ SettingsPage {
                            : "The firewall is off, so every connection can come in."
     }
 
+    readonly property SecureBootState secureBoot: SecureBootState {
+        told: secureBootTopic.data
+        menu: pageMenu
+    }
+    readonly property bool secureBootShown: secureBoot.applies || secureBoot.unreadable !== ""
+    property bool secureBootLooked: false
+
+    function readSecureBootAgainIfFailed(): void {
+        if (secureBootLooked || !secureBootTopic.ready)
+            return
+        secureBootLooked = true
+        if (secureBoot.unreadable !== "")
+            run("secureboot.read", {}, null)
+    }
+
+    Component.onCompleted: readSecureBootAgainIfFailed()
+
     Topic { id: firewallTopic; name: "firewall" }
+    Topic {
+        id: secureBootTopic
+        name: "secureboot"
+        onReadyChanged: page.readSecureBootAgainIfFailed()
+    }
+
+    aside: Menu { id: pageMenu }
 
     component FirewallSwitch: SwitchRow {
         id: switchRow
@@ -48,6 +72,19 @@ SettingsPage {
             enabled: page.switchable && !!page.firewall.on
             title: "Block all incoming connections"
             sub: "Shuts out everything allowed below, Mars Link included"
+        }
+    }
+
+    Gap { visible: page.secureBootShown }
+    SettingsGroup {
+        visible: page.secureBootShown
+        SettingsRow {
+            title: "Secure Boot"
+            sub: page.secureBoot.words
+            subTone: page.secureBoot.troubled ? "danger" : ""
+            busy: page.secureBoot.enrolling
+            below: page.secureBoot.below
+            trail: page.secureBoot.trail
         }
     }
 

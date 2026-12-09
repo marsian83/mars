@@ -21,4 +21,9 @@ About and Play are in `../CONTEXT.md`.
   While `changing` names keys, both switches wait and the named ones spin, whoever sent the
   change; Block all waits too while the firewall is off. A row's sub line carries core's
   `place` ("On the hotspot"). The allowances are read-only, `faded` while the firewall is off
-  or Block all is on.
+  or Block all is on. Its Secure Boot row (core `secureboot`, INTERFACE 3.25g) shows where it
+  `applies`, or while a read failed (`unavailable`: a first read that failed would otherwise hide
+  it, so the page sends `secureboot.read` once when it opens and the topic shows that), between
+  the switches and the allowances: the Welcome's row in a Settings frame
+  (design/parts/secureboot). It lives here because this is Settings' security page
+  (its search words name security); there is no page of its own for one row.

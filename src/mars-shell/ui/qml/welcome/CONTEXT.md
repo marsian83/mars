@@ -32,7 +32,14 @@ core/daemon/src/modules/welcome/CONTEXT.md). Facts the code can't show:
   for as long as an add runs: core cancels an add once nobody follows. It asks for no name: at
   `naming` it saves the print under its default name (`Enrolment.finishByDefault`, as Settings'
   Escape does), and its words are `Enrolment`'s.
-- The rows go GitHub, Dictation, phone, fingerprint, core's order.
+- The rows go Secure Boot, GitHub, Dictation, phone, fingerprint, core's order.
+- The Secure Boot row follows `secureboot` while it shows and isn't hidden; its words, note,
+  button and `busy` are `SecureBootState`'s (design/parts/secureboot), the same as Settings >
+  Firewall's row. It finishes in place: Turn on asks core, which brings the password ask. Both restarts
+  (into the firmware settings with `session.reboot_firmware`, and the pending one with
+  `session.reboot`) ask first through the page's `Menu` under the button, as they restart the
+  computer. Its sub line is always `SecureBootState`'s words, done too: core sends no `detail`
+  for it.
 - The GitHub row follows `github.account` while it shows and isn't hidden, as its siblings do;
   core reads the account at its own start, so the row is listed without a follow (a `gh`
   installed after core started shows from core's next start or follow). While a sign-in runs

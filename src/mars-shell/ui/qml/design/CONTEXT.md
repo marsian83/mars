@@ -29,7 +29,8 @@ never changes how it is used. New parts go in the folder whose first line fits t
 - `parts/<surface>/`: the parts only one big surface draws (media, chat, call, voice, lock,
   lens, overview, devices, settings, demo, store, welcome); PARTS.md has their notes, `parts/fingerprint/`
   (Settings, lock, administrator prompt) its own CONTEXT.md. `parts/dictation/` is shared by
-  the Dictation window and the Welcome's row (PARTS.md). A part a second surface
+  the Dictation window and the Welcome's row, `parts/secureboot/` by Settings > Firewall and
+  the Welcome's row (PARTS.md). A part a second surface
   starts using moves up to the shared folder it fits.
 
 ## Tokens
@@ -258,7 +259,9 @@ the keys, under the row's middle.
   group's first. The owner's `hidden` says whether it is hidden. Its `SettingsRow` takes its
   place in the group from the `Grow` (`SettingsRow.groupItem`: corners, hairline, first, last).
   `done` puts the accent check in the lead and drops the action and the ×. `subLead` goes
-  before its sub line, as SettingsRow's does (the GitHub row's one-time code).
+  before its sub line, as SettingsRow's does (the GitHub row's one-time code); `below` goes
+  under the words, as SettingsRow's does, while the row is neither done nor hidden, and so does
+  `busy` (SettingsRow's spinner before the action).
 - `WrappedName`: a file name over `lines` lines, cut in the middle (the extension stays).
   `Format.stemLength` (`.tar.gz` is one extension) backs `Field.selectStem`.
 - Tip: 500 ms, or 60 ms while browsing within 500 ms of the last tip. The anchor is the widget

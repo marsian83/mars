@@ -426,3 +426,27 @@ say and do over `dictate.setup`: the words for each state, the one button's text
 Stop, Try again) and `act()`. Both show the same thing in their own frame (an `EmptyState`, an
 `OptionalRow`); why it can't run here is the core's `message`. A refused turn-on shows the core's words until
 the state moves.
+
+## Turning Secure Boot on (parts/secureboot)
+
+`SecureBootState` is what Settings > Firewall's Secure Boot row and the Welcome's row say and do
+over `secureboot`: the words for each state (the only copy of them: core's welcome row has no
+`detail` for Secure Boot), the numbered steps under them while it is off (how to clear the keys
+in the firmware) or switched off (where to turn it on), the one button's text (Restart to
+firmware settings, Turn on, Try again, Restart) and `act(button)`. It also hands out the row's
+pieces, so both surfaces show the one copy: `below` (the steps in a `RowNote`, or null) and
+`trail` (the button, or null); each row sets its own `busy` from `enrolling` (SettingsRow's and
+OptionalRow's spinner). Where the firmware can't be asked to open its settings
+(`firmware_setup` false) there is no restart button there, and the first step says to press the
+firmware's key while the computer starts. Both restarts go through session
+(`session.reboot_firmware`, `session.reboot`), which answer once systemctl did, and ask first
+with `menu.confirm` under the button; the owner hands over the `Menu` its surface has. A failed
+turn-on shows the core's `message`, a failed read its `unavailable` (with no steps and no button
+while it doesn't apply). Pending with a `message` offers no Restart. Pending, switched off or
+on with `unfinished` (the helper's status: the keys are in but a boot file isn't signed or
+listed for re-signing, so restarting might not start) says files still need signing (or shows
+the failure's `message`) and offers Try again, which sends `secureboot.enroll` to finish it,
+and no steps. With `sbctl` false (keys in, sbctl removed) it says updates won't be signed until
+sbctl is installed again, with no button and no steps. A refusal only the reply
+carries (another session acting, one already running, no answer) and a restart that didn't
+start show the reply until the state moves.

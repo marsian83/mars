@@ -159,6 +159,7 @@
   {"page": "firewall", "title": "Firewall", "words": ["ufw", "security", "incoming connections", "ports", "network protection"]},
   {"page": "firewall", "title": "Block all incoming connections", "words": ["block incoming", "shut out", "deny all", "stealth"]},
   {"page": "firewall", "title": "Allowed in", "words": ["allowed apps", "open ports", "exceptions", "rules", "mars link", "localsend", "ssh"]},
+  {"page": "firewall", "title": "Secure Boot", "words": ["secureboot", "uefi", "boot security", "firmware keys", "setup mode", "signed boot"]},
   {"page": "shortcuts", "title": "Shortcuts", "words": ["keyboard shortcuts", "keybindings", "hotkeys", "keybinds", "change shortcut", "rebind", "remap keys", "turn off shortcut"]},
   {"page": "shortcuts", "title": "Your shortcuts", "words": ["custom shortcut", "add keybind", "new hotkey", "my shortcuts"]},
   {"page": "shortcuts", "title": "Reset all shortcuts", "words": ["reset keybindings", "default shortcuts", "restore hotkeys"]},

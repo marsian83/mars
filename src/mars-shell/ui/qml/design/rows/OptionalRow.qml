@@ -8,12 +8,14 @@ Grow {
     property string sub
     property string subTone
     property Component subLead: null
+    property Component below: null
     property string lead
     property Component leadControl: null
     property bool done: false
     property bool hidden: false
     property string hiddenWords
     property Component action: null
+    property bool busy: false
     property bool undoOffered: false
     readonly property bool leadDrawn: leadControl !== null && !done && !hidden
     signal hideAsked()
@@ -54,6 +56,8 @@ Grow {
         sub: optional.hidden ? "" : optional.sub
         subTone: optional.subTone
         subLead: optional.hidden ? null : optional.subLead
+        below: optional.hidden || optional.done ? null : optional.below
+        busy: optional.busy && !optional.hidden && !optional.done
         trail: optional.hidden ? optional.undoing : optional.choosing
     }
 

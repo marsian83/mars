@@ -33,6 +33,11 @@ Item {
         }
         Group {
             width: parent.width
+            SecureBootRow {
+                welcome: setupPage.welcome
+                watching: setupPage.watching
+                menu: rowMenu
+            }
             GitHubRow {
                 welcome: setupPage.welcome
                 watching: setupPage.watching
@@ -55,4 +60,6 @@ Item {
             text: setupPage.welcome.fact
         }
     }
+
+    Menu { id: rowMenu }
 }
