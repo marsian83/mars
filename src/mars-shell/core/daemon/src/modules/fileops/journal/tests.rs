@@ -1,7 +1,11 @@
-
+use super::record::{modified_s, recorded};
 use super::*;
 use crate::modules::fileops::job::JobKind;
+use crate::modules::fileops::job::ProblemCode;
+use crate::modules::fileops::mounts::MountKind;
+use crate::modules::fileops::placing::Placer;
 use crate::modules::fileops::tests::{Scratch, work};
+use std::ffi::OsStr;
 
 #[test]
 fn a_dead_jobs_pieces_go_and_what_was_cut_off_is_named() {

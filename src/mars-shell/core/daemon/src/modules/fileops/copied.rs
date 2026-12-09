@@ -1,18 +1,22 @@
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{
-    AtFlags, FileType, Mode, OFlags, RenameFlags, Stat, Statx, StatxFlags, StatxTimestamp,
-};
+use rustix::fs::{AtFlags, Stat, StatxFlags};
 use rustix::io::Errno;
 
 use super::super::files::trash::MountTable;
-use super::job::{ItemError, ProblemCode};
+use super::job::ItemError;
 use super::mounts::{self, MountKind};
 use super::placing::Placer;
-use super::walking::{self, Folder};
+use super::walking::Folder;
 use super::work::Work;
+
+mod entry;
+mod removal;
+
+use entry::{Entry, Key, Moment, Version};
+use removal::Removal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Leftover {
@@ -53,113 +57,6 @@ impl Source {
             Lookup::Cached
         };
         Source { matching, lookup }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Key {
-    Inode { device: u64, inode: u64 },
-    Place(Box<Path>),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Moment {
-    seconds: i64,
-    nanos: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Version {
-    size: u64,
-    modified_seconds: i64,
-    changed_seconds: i64,
-    modified_nanos: u32,
-    changed_nanos: u32,
-    kind: FileType,
-}
-
-impl Version {
-    fn still(&self, now: &Version, checks_changed: bool) -> bool {
-        if self.kind != now.kind {
-            return false;
-        }
-        if self.kind == FileType::Directory {
-            return true;
-        }
-        self.size == now.size
-            && self.modified() == now.modified()
-            && (!checks_changed || self.changed() == now.changed())
-    }
-
-    fn modified(&self) -> Moment {
-        Moment {
-            seconds: self.modified_seconds,
-            nanos: self.modified_nanos,
-        }
-    }
-
-    fn changed(&self) -> Moment {
-        Moment {
-            seconds: self.changed_seconds,
-            nanos: self.changed_nanos,
-        }
-    }
-
-    fn set_changed(&mut self, changed: Moment) {
-        self.changed_seconds = changed.seconds;
-        self.changed_nanos = changed.nanos;
-    }
-
-    fn of(size: u64, modified: Moment, changed: Moment, kind: FileType) -> Version {
-        Version {
-            size,
-            modified_seconds: modified.seconds,
-            changed_seconds: changed.seconds,
-            modified_nanos: modified.nanos,
-            changed_nanos: changed.nanos,
-            kind,
-        }
-    }
-}
-
-struct Entry {
-    device: u64,
-    inode: u64,
-    has_other_names: bool,
-    version: Version,
-}
-
-impl Entry {
-    fn of(stat: &Stat) -> Entry {
-        Entry {
-            device: stat.st_dev,
-            inode: stat.st_ino,
-            has_other_names: stat.st_nlink > 1,
-            version: Version::of(
-                walking::size_of(stat),
-                moment(stat.st_mtime, stat.st_mtime_nsec),
-                moment(stat.st_ctime, stat.st_ctime_nsec),
-                walking::file_type(stat),
-            ),
-        }
-    }
-
-    fn looked_up(looked: &Statx) -> Entry {
-        Entry {
-            device: rustix::fs::makedev(looked.stx_dev_major, looked.stx_dev_minor),
-            inode: looked.stx_ino,
-            has_other_names: looked.stx_nlink > 1,
-            version: Version::of(
-                looked.stx_size,
-                looked_moment(looked.stx_mtime),
-                looked_moment(looked.stx_ctime),
-                FileType::from_raw_mode(u32::from(looked.stx_mode)),
-            ),
-        }
-    }
-
-    fn is_folder(&self) -> bool {
-        self.version.kind == FileType::Directory
     }
 }
 
@@ -298,201 +195,5 @@ impl Copied {
                 Key::Place(path.strip_prefix(&self.item).unwrap_or(&path).into())
             }
         }
-    }
-}
-
-struct Removal<'work> {
-    copied: Copied,
-    placer: Placer,
-    work: &'work Work,
-    device: u64,
-}
-
-impl Removal<'_> {
-    fn removed(&mut self, folder: &Folder, name: &OsStr) -> Result<Leftover, ItemError> {
-        self.work.checkpoint()?;
-        let Some(entry) = self.copied.found(folder, name)? else {
-            return Ok(Leftover::Gone);
-        };
-        if entry.device != self.device {
-            return Ok(Leftover::Stayed);
-        }
-        self.removed_entry(folder, name, &entry)
-    }
-
-    fn removed_entry(
-        &mut self,
-        folder: &Folder,
-        name: &OsStr,
-        entry: &Entry,
-    ) -> Result<Leftover, ItemError> {
-        let key = self.copied.key(folder, name, entry);
-        match self.copied.unchanged(&key, &entry.version) {
-            None => return Ok(Leftover::Untouched),
-            Some(false) => return Ok(Leftover::Stayed),
-            Some(true) => {}
-        }
-        if !entry.is_folder() {
-            return self.unlinked(folder, name, &key, entry);
-        }
-        let inside = match folder.child(name) {
-            Ok(inside) => inside,
-            Err(Errno::NOENT) => return Ok(Leftover::Gone),
-            Err(error) => return Err(error.into()),
-        };
-        for child in inside.names()? {
-            self.removed(&inside, &child)?;
-        }
-        left_by(rustix::fs::unlinkat(folder, name, AtFlags::REMOVEDIR))
-    }
-
-    fn unlinked(
-        &mut self,
-        folder: &Folder,
-        name: &OsStr,
-        key: &Key,
-        checked: &Entry,
-    ) -> Result<Leftover, ItemError> {
-        let set_aside = SetAside {
-            folder,
-            name,
-            aside: self.placer.aside_name(name),
-        };
-        self.work.journal_aside_folder(&folder.path);
-        match rustix::fs::renameat_with(
-            folder,
-            name,
-            folder,
-            &set_aside.aside,
-            RenameFlags::NOREPLACE,
-        ) {
-            Ok(()) => self.unlinked_aside(&set_aside, key, checked),
-            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
-                self.unlinked_by_name(folder, name, key, checked)
-            }
-            Err(Errno::NOENT) => Ok(Leftover::Gone),
-            Err(Errno::EXIST | Errno::NAMETOOLONG) => Ok(Leftover::Stayed),
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    fn unlinked_aside(
-        &mut self,
-        set_aside: &SetAside<'_>,
-        key: &Key,
-        checked: &Entry,
-    ) -> Result<Leftover, ItemError> {
-        let &SetAside {
-            folder, ref aside, ..
-        } = set_aside;
-        let inode = match opened(folder, aside) {
-            Ok(inode) => inode,
-            Err(error) => {
-                let why = format!("It couldn't be checked again before it was removed ({error})");
-                return Ok(self.put_back(set_aside, &why));
-            }
-        };
-        let unchanged = self
-            .copied
-            .look_up(&inode, "", AtFlags::EMPTY_PATH)
-            .is_ok_and(|now| self.copied.same_one(checked, &now));
-        if !unchanged {
-            return Ok(self.put_back(set_aside, "It changed while it was being removed from here"));
-        }
-        match rustix::fs::unlinkat(folder, aside, AtFlags::empty()) {
-            Ok(()) | Err(Errno::NOENT) => {}
-            Err(error) => {
-                self.put_back(
-                    set_aside,
-                    &format!("It couldn't be removed from here ({error})"),
-                );
-                return Err(error.into());
-            }
-        }
-        self.copied.follow_other_names(&inode, key, checked);
-        Ok(Leftover::Gone)
-    }
-
-    fn unlinked_by_name(
-        &mut self,
-        folder: &Folder,
-        name: &OsStr,
-        key: &Key,
-        checked: &Entry,
-    ) -> Result<Leftover, ItemError> {
-        let inode = match opened(folder, name) {
-            Ok(inode) => inode,
-            Err(Errno::NOENT) => return Ok(Leftover::Gone),
-            Err(error) => return Err(error.into()),
-        };
-        let leftover = left_by(rustix::fs::unlinkat(folder, name, AtFlags::empty()))?;
-        self.copied.follow_other_names(&inode, key, checked);
-        Ok(leftover)
-    }
-
-    fn put_back(&self, set_aside: &SetAside<'_>, why: &str) -> Leftover {
-        let &SetAside {
-            folder,
-            name,
-            ref aside,
-        } = set_aside;
-        let back =
-            match rustix::fs::renameat_with(folder, aside, folder, name, RenameFlags::NOREPLACE) {
-                Ok(()) => return Leftover::Stayed,
-                Err(Errno::NOENT) => return Leftover::Gone,
-                Err(Errno::EXIST) => self.placer.kept_both(folder, aside, folder, name),
-                Err(error) => Err(error),
-            };
-        let (code, msg) = match back {
-            Ok(kept) => (
-                ProblemCode::KeptBoth,
-                format!(
-                    "{why}, and another file took its name; kept both, this one as {}",
-                    kept.to_string_lossy()
-                ),
-            ),
-            Err(error) => (
-                ProblemCode::Failed,
-                format!(
-                    "{why}, and couldn't go back under its name; it is at {} ({error})",
-                    folder.path_of(aside).display()
-                ),
-            ),
-        };
-        self.work.problem(&folder.path_of(name), code, msg);
-        Leftover::Stayed
-    }
-}
-
-struct SetAside<'folder> {
-    folder: &'folder Folder,
-    name: &'folder OsStr,
-    aside: OsString,
-}
-
-fn opened(folder: &Folder, name: &OsStr) -> Result<OwnedFd, Errno> {
-    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    rustix::fs::openat(folder, name, flags, Mode::empty())
-}
-
-fn moment(seconds: i64, nanoseconds: u64) -> Moment {
-    Moment {
-        seconds,
-        nanos: u32::try_from(nanoseconds).unwrap_or(u32::MAX),
-    }
-}
-
-fn looked_moment(timestamp: StatxTimestamp) -> Moment {
-    Moment {
-        seconds: timestamp.tv_sec,
-        nanos: timestamp.tv_nsec,
-    }
-}
-
-fn left_by(removal: Result<(), Errno>) -> Result<Leftover, ItemError> {
-    match removal {
-        Ok(()) | Err(Errno::NOENT) => Ok(Leftover::Gone),
-        Err(Errno::NOTEMPTY) => Ok(Leftover::Stayed),
-        Err(error) => Err(error.into()),
     }
 }
