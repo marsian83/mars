@@ -60,6 +60,7 @@ mod terminal;
 mod test;
 pub(super) mod theme;
 mod trash;
+mod undone;
 mod users;
 mod vpn;
 pub(super) mod wallpaper;
@@ -100,6 +101,7 @@ fn every_module() -> Vec<Arc<dyn Module>> {
         Arc::new(hypr::Hypr),
         Arc::new(claude::Claude),
         Arc::new(notify::Notify),
+        Arc::new(undone::UndoneNotice),
         Arc::new(launcher::Launcher),
         Arc::new(lens::Lens),
         Arc::new(media::Media),
