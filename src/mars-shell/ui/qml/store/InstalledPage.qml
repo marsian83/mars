@@ -9,27 +9,38 @@ FocusScope {
     signal installAsked(string id)
     signal updateAllAsked()
     signal removeAsked(string id)
+    signal installAnywayAsked(string id)
 
     property int cursor: -1
     readonly property var installed: installedTopic.data
     readonly property int updatesCount: installed.updates?.count ?? 0
     readonly property int appUpdates: installed.updates?.apps ?? 0
     readonly property int systemUpdates: installed.updates?.system ?? 0
+    readonly property int heldApps: installed.held?.apps ?? 0
+    readonly property int heldSystem: installed.held?.system ?? 0
+    readonly property int updatesSection: appUpdates + heldApps
+    readonly property bool systemShown: systemUpdates + heldSystem > 0
+    readonly property bool updatesShown: updatesSection > 0 || systemShown
     property bool systemOpen: false
-    readonly property var held: installed.held ?? []
-    property bool heldOpen: false
     readonly property var job: jobTopic.data
     readonly property bool updatingAll: job.kind === "update_all" && !["done", "failed", "canceled"].includes(job.stage)
     readonly property bool updateAllFailed: job.kind === "update_all" && job.stage === "failed"
-    readonly property string summaryLine: updatesCount > 0 ? installed.summary ?? "" : (installed.count ?? 0) > 0 ? "Everything is up to date" : ""
+    readonly property string summaryLine: updatesCount + heldApps + heldSystem > 0 ? installed.summary ?? ""
+                                          : (installed.count ?? 0) > 0 ? "Everything is up to date" : ""
     readonly property real columnWidth: Math.min(Tokens.storePageWidth, width - 2 * Tokens.storePageX)
     readonly property real columnX: (width - columnWidth) / 2
 
     function headingAt(index: int): string {
-        return updatesCount > 0 && index === 0 ? "Updates" : ""
+        return updatesShown && index === 0 ? "Updates" : ""
     }
     function headingAfterFoldAt(index: int): string {
-        return updatesCount > 0 && index === appUpdates ? "All apps" : ""
+        return updatesShown && index === updatesSection ? "All apps" : ""
+    }
+    function systemFoldText(): string {
+        if (systemUpdates === 0)
+            return Format.count(heldSystem, "system package skipped", "system packages skipped")
+        const updates = Format.count(systemUpdates, "system package", "system packages")
+        return heldSystem > 0 ? `${updates} · ${heldSystem} skipped` : updates
     }
     function moveCursor(to: int): void {
         if (rowsTopic.rows.count === 0)
@@ -40,10 +51,18 @@ FocusScope {
         line?.appRow.forceActiveFocus()
     }
     function offerChoices(shownRow: AppRow, x: real, y: real): void {
-        if (shownRow.row.removable !== true)
+        const choices = []
+        const held = shownRow.row.held ?? null
+        if (held !== null) {
+            const id = shownRow.row.id
+            choices.push([[Tokens.glyphUpdated, `Install ${held.offered} Anyway…`], () => installedPage.installAnywayAsked(id)])
+        }
+        if (shownRow.row.removable === true)
+            choices.push([[Tokens.glyphDelete, "Remove"], () => Qt.callLater(() => installedPage.askRemove(shownRow)), "danger"])
+        if (choices.length === 0)
             return
         rowMenu.held = shownRow
-        rowMenu.popup(shownRow, x, y, [[[Tokens.glyphDelete, "Remove"], () => Qt.callLater(() => installedPage.askRemove(shownRow)), "danger"]], "")
+        rowMenu.popup(shownRow, x, y, choices, "")
     }
     function askRemove(shownRow: AppRow): void {
         const id = shownRow.row.id
@@ -118,21 +137,6 @@ FocusScope {
                 wrapMode: Text.Wrap
                 text: installedPage.job.error?.msg ?? ""
             }
-            PackageFold {
-                id: heldFold
-                width: parent.width
-                visible: installedPage.held.length > 0
-                text: Format.count(installedPage.held.length, "package waits for a newer version", "packages wait for a newer version")
-                note: "These versions came in an update that kept your computer from starting right, so it was undone. Each can update again once a newer version is out."
-                open: installedPage.heldOpen
-                model: installedPage.held
-                onToggled: installedPage.heldOpen = !installedPage.heldOpen
-                delegate: PlanPackage {
-                    required property var modelData
-                    width: heldFold.lineWidth
-                    piece: ({ name: modelData.name, to: modelData.undone })
-                }
-            }
             EmptyState {
                 visible: rowsTopic.ready && rowsTopic.rows.count === 0
                 glyph: Tokens.glyphApps
@@ -145,7 +149,7 @@ FocusScope {
             width: installedPage.columnWidth
             waiting: shownLine.index < installedPage.appUpdates
             heading: installedPage.headingAt(shownLine.index)
-            fold: shownLine.index === installedPage.appUpdates && installedPage.systemUpdates > 0 ? systemFold : null
+            fold: shownLine.index === installedPage.updatesSection && installedPage.systemShown ? systemFold : null
             headingAfterFold: installedPage.headingAfterFoldAt(shownLine.index)
             onReached: installedPage.cursor = shownLine.index
             onAimed: (source, parts, corner, id) => installedPage.aimed(source, parts, corner, id)
@@ -161,7 +165,7 @@ FocusScope {
             id: shownFold
             topPadding: Tokens.pad
             bottomPadding: Tokens.pad
-            text: Format.count(installedPage.systemUpdates, "system package", "system packages")
+            text: installedPage.systemFoldText()
             open: installedPage.systemOpen
             model: systemTopic.rows
             onToggled: installedPage.systemOpen = !installedPage.systemOpen

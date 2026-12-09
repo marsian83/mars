@@ -376,6 +376,8 @@ the keys, under the row's middle.
 - `Badge` places its glyph by the font's own line box (ascent + descent), not `centerIn`: Qt
   rounds a Text's height up (14.28 → 15 at 11 px), so centring lands on a half pixel and the
   glyph sits about 1 px high. The glyph turns about its centre while `turning`.
+- `StatusPill`: a word saying a state, drawn quiet as a chip and taking no press (the Store row's
+  "Skipped", where a button would be). Anything that acts is a button, never this.
 - `DropCover` turns any area into a drop target while `live`: an accent tint and edge, a pill
   naming the target, and "Drop to send to NAME" while the drag is over it.
   A bar icon that takes drags through a shelf sets `BarModule.dropReady`.

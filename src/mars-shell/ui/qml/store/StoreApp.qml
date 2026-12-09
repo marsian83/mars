@@ -18,6 +18,8 @@ AppWindow {
     property url openedIcon
     property string openedGlyph
     property string openedName
+    property real pageOpens: 0
+    property string pageSession: ""
 
     onQueryChanged: expand.leave()
 
@@ -99,6 +101,22 @@ AppWindow {
     Topic { id: categoriesTopic; name: "store.categories" }
     Topic { id: installedTopic; name: "store.installed" }
     Topic {
+        name: "store.page"
+        onChanged: {
+            const opens = data.opens ?? 0
+            if (opens === app.pageOpens && Core.session === app.pageSession)
+                return
+            app.pageOpens = opens
+            app.pageSession = Core.session
+            const page = data.page ?? ""
+            if (page === "")
+                return
+            Core.call("store.page_taken", { opens: opens }, Core.logged("store: take the page asked for"))
+            if (["today", "installed"].includes(page))
+                app.go(page)
+        }
+    }
+    Topic {
         name: "store.events"
         onEvent: name => {
             if (name === "store.raise")
@@ -142,6 +160,7 @@ AppWindow {
             onPicked: (source, parts, corner, id) => app.pick(source, parts, corner, id)
             onUpdateAllAsked: app.planAsked("update_all", "")
             onRemoveAsked: id => app.planAsked("remove", id)
+            onInstallAnywayAsked: id => app.planAsked("install_anyway", id)
         }
     }
 

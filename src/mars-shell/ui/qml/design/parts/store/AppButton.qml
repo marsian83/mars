@@ -5,6 +5,7 @@ ProgressButton {
     id: appButton
 
     required property var row
+    property bool replaced: false
     signal installAsked(string id)
 
     readonly property var job: jobTopic.data
@@ -16,7 +17,7 @@ ProgressButton {
                                       ? job.error?.msg ?? "" : ""
     readonly property string note: stageLine !== "" ? stageLine : failure
 
-    visible: openable || row.state === "available" || busy
+    visible: replaced ? busy : openable || row.state === "available" || busy
     label: installed ? "Open" : "Install"
     busy: joined || row.state === "working" || planWait.shown
     progress: joined && job.fraction !== null && job.fraction !== undefined ? job.fraction : -1

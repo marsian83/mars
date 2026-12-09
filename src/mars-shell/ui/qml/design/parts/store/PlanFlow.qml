@@ -23,7 +23,7 @@ Item {
     signal dropped()
 
     function ask(kind: string, id: string): void {
-        StorePlanning.id = kind === "install" ? id : ""
+        StorePlanning.id = ["install", "install_anyway"].includes(kind) ? id : ""
         if (kind === "update_all" || kind === "repair")
             planSheet.wait(kind)
         askWith("store.plan", id === "" ? { kind: kind } : { kind: kind, id: id }, kind, "")
@@ -53,7 +53,8 @@ Item {
             installedDelta: given.installed_delta ?? 0, free: given.free ?? 0,
             enoughSpace: given.enough_space !== false, restart: given.restart === true,
             systemFirst: first === null ? null : { count: first.count, download: first.download, restart: first.restart === true },
-            firstAur: given.first_aur ?? [], news: given.news ?? [], newsChecked: given.news_checked !== false
+            firstAur: given.first_aur ?? [], news: given.news ?? [], newsChecked: given.news_checked !== false,
+            endsHolds: given.ends_holds === true, held: given.held ?? null
         }
     }
     function needsPlanSheet(): bool {
@@ -61,6 +62,36 @@ Item {
             || plan.news.length > 0 || !plan.enoughSpace
     }
     function planned(): void {
+        if (plan.endsHolds)
+            askPastHolds()
+        else
+            showPlanned()
+    }
+    function askPastHolds(): void {
+        const mine = asked
+        const version = plan.held?.version ?? ""
+        holdsDialog.askWithAnswer(`Install ${[plan.title, version].filter(part => part !== "").join(" ")} anyway?`,
+                                  pastHoldsWords(plan.title, plan.held?.also ?? []), "Install Anyway", confirmed => {
+            if (mine !== flow.asked)
+                return
+            if (confirmed) {
+                flow.showPlanned()
+                return
+            }
+            StorePlanning.id = ""
+            flow.asked++
+            flow.dropped()
+        })
+    }
+    function pastHoldsWords(title: string, also: var): string {
+        const words = `Your computer didn't start the last time it had this version. If ${title} wasn't the cause, it's safe to install. If it fails again, your computer goes back by itself.`
+        if (also.length === 0)
+            return words
+        const named = Format.names(also.map(skipped => `${skipped.name} ${skipped.version ?? ""}`.trim()), also.length)
+        const together = also.length === 1 ? "skipped too" : also.length === 2 ? "both skipped too" : "all skipped too"
+        return `${words} It also installs ${named}, ${together}.`
+    }
+    function showPlanned(): void {
         if (needsPlanSheet()) {
             StorePlanning.id = ""
             planSheet.show(plan)
@@ -110,6 +141,7 @@ Item {
 
     Topic { id: jobTopic; name: flow.follows ? "store.job" : "" }
 
+    ConfirmDialog { id: holdsDialog }
     PlanSheet {
         id: planSheet
         onContinued: flow.afterPlanSheet()

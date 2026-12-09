@@ -10,6 +10,7 @@ Column {
     property Component fold: null
     property string headingAfterFold
     property bool waiting: false
+    readonly property var heldVersions: row.held ?? null
     readonly property AppRow appRow: shownRow
     signal aimed(Item source, list<Item> parts, real corner, string id)
     signal picked(Item source, list<Item> parts, real corner, string id)
@@ -19,6 +20,8 @@ Column {
 
     function versionLine(): string {
         const version = row.version ?? ""
+        if (heldVersions !== null)
+            return `${heldVersions.undone} came in an update that was undone · ${heldVersions.installed} installed`
         if (waiting)
             return `${version} → ${row.to ?? ""}`
         const size = row.size ?? 0
@@ -51,6 +54,7 @@ Column {
         width: installedLine.width
         row: installedLine.row
         line: installedLine.versionLine()
+        pill: installedLine.heldVersions !== null ? "Skipped" : ""
         onActiveFocusChanged: if (activeFocus) installedLine.reached()
         onAimed: (source, parts, corner, id) => installedLine.aimed(source, parts, corner, id)
         onPicked: (source, parts, corner, id) => installedLine.picked(source, parts, corner, id)

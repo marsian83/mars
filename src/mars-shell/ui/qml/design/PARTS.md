@@ -276,7 +276,9 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
   `Spinner` where the button goes, turning while the Store is online. Rows and cards emit `aimed(source, parts, corner, id)` on press (the page is made
   then, for `Expand.prepare`; `parts` is icon, name, summary, button, the order `AppHeader.parts`
   keeps), `picked(...)` on release or Enter (card corner for cards, the
-  row tint's concentric corner for rows) and `installAsked(id)`; Open and Cancel they do themselves. `BrandArt` is the one
+  row tint's concentric corner for rows) and `installAsked(id)`; Open and Cancel they do themselves.
+  `AppRow.pill` puts a `StatusPill` where the button would be (Installed's "Skipped"): the
+  button is `replaced`, though its job words still take the summary line while a job runs. `BrandArt` is the one
   brand colour to art and ink rule (cards, the app header): it takes the wire's `brand`
   (`{light, dark}`) and uses the one for the theme showing. Buttons over the band (back,
   Remove) take its `ink`, as the words do: a filled button in the theme's fg vanishes on a pale

@@ -5,7 +5,6 @@ Column {
     id: fold
 
     property string text
-    property string note
     property bool open: false
     property var model
     property Component delegate
@@ -29,13 +28,6 @@ Column {
             width: fold.width
             spacing: Tokens.fieldGap
 
-            Txt {
-                width: fold.width
-                visible: fold.note !== ""
-                role: "caption"
-                wrapMode: Text.Wrap
-                text: fold.note
-            }
             ScrollList {
                 id: lines
                 width: fold.width

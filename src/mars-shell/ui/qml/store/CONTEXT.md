@@ -41,18 +41,34 @@ module, as Settings is. Words: `src/mars-shell/GLOSSARY.md`, "Store". Topics and
   another app jumps its motion to rest (`AppRow.appId`), so a reused line never plays the last
   app's install ring.
 - `InstalledPage` lists `store.installed.rows` in one list: the first `updates.apps` rows are the
-  waiting app updates ("1.2 → 1.3"), then every installed app by name (version · size), with a
-  heading over each part only while updates wait. The other waiting packages
-  (`store.installed.system`) are one folded line, "N system packages", under the app updates
-  (in the delegate that starts "All apps", so the page keeps one list); the summary and Update
-  all still count every package. The fold is `PackageFold`, the plan sheet's package list too:
-  its lines are a `ScrollList`, so a long list makes only the lines in view. The packages an
-  undone update brought (`store.installed.held`) are a second `PackageFold` in the page header,
-  under the summary, so it shows whether or not updates wait: "N packages wait for a newer
-  version", opening to a `note` on why and one line per package with the undone version. Update all becomes the job's progress bar while
-  an `update_all` job runs. Remove sits in a row's menu (right click, Menu key) and asks again
-  with `Menu.confirm`; it is offered only for rows with `removable` true. Both go out as
-  `StoreApp.planAsked(kind, id)`.
+  waiting app updates ("1.2 → 1.3"), then the `held.apps` skipped apps (the packages an undone
+  update brought, word "Skipped" in GLOSSARY.md), then every installed app by name (version ·
+  size), with a heading over each part only while updates wait or something is skipped. A
+  skipped row says "UNDONE came in an update that was undone · INSTALLED installed" (core's
+  versions without epoch or pkgrel; it never blames the package) and wears a
+  "Skipped" `StatusPill` instead of its button (`AppRow.pill`); it is an ordinary row for the
+  keyboard cursor and still opens the app. The other waiting packages
+  (`store.installed.system`, skipped system packages last, with `held: true`) are one folded
+  line under the Updates part: "2 system packages · 1 skipped", or "1 system package skipped"
+  when only skipped ones are left (in the delegate that starts "All apps", so the page keeps one
+  list). The summary is core's (`installed.summary`) whenever anything waits or is skipped, so
+  it never says up to date with a package skipped; Update all and the badge count only real
+  updates. The fold is `PackageFold`, the plan sheet's package list too: its lines are a
+  `ScrollList`, so a long list makes only the lines in view. Update all becomes the job's
+  progress bar while an `update_all` job runs.
+- A row's menu (right click, Menu key) holds "Install OFFERED Anyway…" for a skipped row (the
+  version pacman would install, which may be below the undone one) and Remove for rows with
+  `removable` true, skipped or not. Remove asks again with `Menu.confirm`. Install Anyway asks
+  only once the plan is back (`PlanFlow`, its `ConfirmDialog`), because only the plan knows the
+  other skipped packages it needs ("It also installs icu 78.1, skipped too."); `Menu.confirm`
+  can't hold it either: its heading is one unwrapped line and its one choice is red, and this
+  puts a version back rather than destroying anything, so the dialog's button is the primary
+  one. Both go out as `StoreApp.planAsked(kind, id)`: `remove`, `install_anyway`.
+- The window opens on the page `store.page {page, opens}` names (`today` or `installed`) and
+  follows it while open, as Settings does with `settings.page` (`ui/qml/settings/CONTEXT.md`
+  for why a topic, why `opens` and the core session). Unlike Settings it answers
+  `store.page_taken {opens}`, and core names no page again, so a Store started later without a
+  `store.open` (mars-ui restarted, a toggle) never jumps to it. The undo notification uses it.
 - The search pane's `AppPage` has no Back (`backShown: false`): the result list is beside it.
 - A click on a screenshot (`AppPage.shotPicked`, from the Expand page and the search pane alike)
   opens `ShotViewer` over the whole window: Inbox's viewer built again from the shared parts
