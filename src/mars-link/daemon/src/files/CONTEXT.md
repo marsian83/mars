@@ -16,7 +16,8 @@ The daemon's side of `../../../files` (see its CONTEXT.md for the wire and flow 
 - `mars-link send [--to NAME] FILE...` (`send_command.rs`, the same binary): finds the one
   linked device (or NAME, case-insensitive, or a key prefix), calls `SendFiles`, shows progress
   on a terminal, prints the end; Ctrl+C cancels. Exit 0 sent, 1 not, 2 usage, 130 interrupted.
-  `mars/.local/share/mars/bin/mars-link` carries its `learn:` line.
+  The binary is installed as `lib/mars/libexec/mars-link`; the `mars-link` people type is the
+  script `mars/.local/share/mars/bin/mars-link` (its `learn:` line), which hands it the words.
 
 ## Updating the app (`app_update.rs`)
 

@@ -1,4 +1,6 @@
-BIN    = $(HOME)/.local/bin
+# `make install PREFIX=... DESTDIR=...` puts mars-inbox in $(PREFIX)/bin (PREFIX /usr unless given).
+PREFIX ?= /usr
+BIN     = $(DESTDIR)$(PREFIX)/bin
 TARGET = $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/mars/inbox-target
 
 all:

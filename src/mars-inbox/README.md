@@ -46,7 +46,7 @@ video pipes and echo canceller, so two accounts of one app run side by side.
 Normally it is `mars-inbox@whatsapp.service` (or `@telegram`) (mars/.config/systemd/user), which nothing
 enables by default: adding the account in the Inbox window does, and removing it there
 signs out and disables it. `setup.sh` runs `install.sh` detached: `make install` (cargo,
-release) into `~/.local/bin/mars-inbox`, minutes the first time and nothing when the
+release) into `$MARS_PREFIX/bin/mars-inbox` (a package: `make install PREFIX=/usr DESTDIR=...`), minutes the first time and nothing when the
 source didn't change; daemons that are running move onto the new binary.
 
 A second daemon for the same service takes the bus name and the first steps down, so

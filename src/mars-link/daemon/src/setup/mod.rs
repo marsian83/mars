@@ -39,8 +39,9 @@ use crate::systemd::Systemd;
 const SETUP_OPEN_FOR: Duration = Duration::from_mins(10);
 const ROOT_STATE: &str = "/run/mars-link-setup/state.json";
 const SETUP_FILE: &str = "setup.json";
-const APP_FILE: &str = "mars/link/mars-link.apk";
-const DATA_HOME_IN_HOME: &str = ".local/share";
+const APP_FILE: &str = "share/mars/link/mars-link.apk";
+const PREFIX_KEY: &str = "MARS_PREFIX";
+const DEFAULT_PREFIX: &str = "/usr";
 const STATE_POLL: Duration = Duration::from_secs(1);
 const UNIT_START_GRACE: Duration = Duration::from_secs(20);
 
@@ -426,12 +427,10 @@ async fn tear_down(shared: Arc<Shared>, cancel_pairing: bool) {
 }
 
 pub(crate) fn app_path() -> PathBuf {
-    let data_home = env::var_os("XDG_DATA_HOME")
-        .filter(|folder| !folder.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(DATA_HOME_IN_HOME)))
-        .unwrap_or_default();
-    data_home.join(APP_FILE)
+    env::var_os(PREFIX_KEY)
+        .filter(|prefix| !prefix.is_empty())
+        .map_or_else(|| PathBuf::from(DEFAULT_PREFIX), PathBuf::from)
+        .join(APP_FILE)
 }
 
 fn app_size(app: &Path) -> Option<u64> {

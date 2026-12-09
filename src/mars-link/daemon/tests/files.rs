@@ -48,7 +48,7 @@ fn start(test: &str) -> (Running, String, PathBuf) {
                 .arg("--state")
                 .arg(state)
                 .env("XDG_DOWNLOAD_DIR", &downloads)
-                .env("XDG_DATA_HOME", state.join("data"));
+                .env("MARS_PREFIX", state.join("prefix"));
         },
     );
     (running, address, downloads.join("mars-link"))
@@ -381,7 +381,7 @@ async fn hears_no_offer(device: &mut Device) {
 }
 
 fn place_app(running: &Running) -> (Vec<u8>, String) {
-    let folder = running.state.join("data/mars/link");
+    let folder = running.state.join("prefix/share/mars/link");
     std::fs::create_dir_all(&folder).unwrap();
     let app = generated(APP_BYTES);
     let sha256: String = Sha256::digest(&app)

@@ -1,5 +1,6 @@
 #!/bin/bash
-# mars-inbox's build; setup.sh runs it detached, as the first one compiles ~450 crates
+# mars-inbox's build in dev mode (a package runs `make install` itself), into MARS_PREFIX (the dev
+# prefix); setup.sh runs it detached, as the first one compiles ~450 crates
 # (several minutes, ~1.7 GB of build tree in ~/.cache/mars/inbox-target). After that it's
 # seconds when the source changed and nothing when it didn't. Daemons that are running
 # move onto the new binary. Failures come as a notification; everything is logged to
@@ -7,7 +8,8 @@
 set -uo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/mars
-bin=$HOME/.local/bin/mars-inbox
+prefix=${MARS_PREFIX:-/usr}
+bin=$prefix/bin/mars-inbox
 mkdir -p "$cache"
 exec 9>"$cache/inbox-install.lock"
 flock -n 9 || exit 0 # one at a time; the one running finishes the job
@@ -30,7 +32,7 @@ if [ $first = 1 ] && [ "$(df --output=avail -BM "$cache" | tail -1 | tr -dc 0-9)
   fail "needs about 3 GB free to build"
 fi
 # quietly: it shares the machine with whatever you're doing
-nice -n 15 make -s -C "$here" install || fail "couldn't build"
+nice -n 15 make -s -C "$here" install PREFIX="$prefix" || fail "couldn't build"
 echo "$want" >"$cache/inbox.stamp"
 
 # A running daemon holds the binary it started from: move each onto the new one.

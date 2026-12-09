@@ -17,9 +17,10 @@ Android's "Sign in to network" sheet. The root half is `/etc/mars/hotspot setup 
   `{{pairing_link}}` (the current pairing code, a `mars-link:` link the app opens), swapped
   whole when the page is redesigned. Plain HTML and CSS, nothing fetched, light or dark from
   the phone's setting. The app's version isn't shown: nothing reads it from the APK.
-- The app is `$XDG_DATA_HOME/mars/link/mars-link.apk` (with `mars-link.apk.version` beside it);
-  `install.sh` copies both from `../../../app/`, where they are committed (`../../../app/CONTEXT.md`), so
-  every laptop has the app after a pull. Missing: `StartSetup` fails with "the app isn't
+- The app is `$MARS_PREFIX/share/mars/link/mars-link.apk` (`MARS_PREFIX` unset: `/usr`), with
+  `mars-link.apk.version` beside it. `make install` (and `install.sh` in dev mode) installs both
+  from `../../../app/`, where they are committed (`../../../app/CONTEXT.md`), so every laptop has
+  the app after an update. Missing: `StartSetup` fails with "the app isn't
   available on this laptop".
 - `mod.rs`: a run. `StartSetup` refuses while the user's hotspot runs, keeps or opens a pairing
   window (and keeps one open for as long as setup runs: a window that ends without a new pair is

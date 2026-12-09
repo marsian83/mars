@@ -25,7 +25,7 @@ fn start() -> (Running, String) {
             daemon
                 .arg("--state")
                 .arg(folder.join("state"))
-                .env("XDG_DATA_HOME", folder.join("data"));
+                .env("MARS_PREFIX", folder.join("prefix"));
         },
     )
 }
@@ -51,7 +51,7 @@ async fn setup_says_why_it_cannot_start_and_pairing_answers_at_once() {
         refusal(&proxy, "StartSetup").await,
         "the app isn't available on this laptop"
     );
-    let app = running.state.join("data/mars/link/mars-link.apk");
+    let app = running.state.join("prefix/share/mars/link/mars-link.apk");
     std::fs::create_dir_all(app.parent().unwrap()).unwrap();
     std::fs::write(&app, b"PK not really an app").unwrap();
     assert_eq!(

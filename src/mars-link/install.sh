@@ -1,5 +1,6 @@
 #!/bin/bash
-# mars-link's build; setup.sh runs it detached, as the first one compiles ~200 crates (a few
+# mars-link's build in dev mode (a package runs `make install` itself), into MARS_PREFIX (the dev
+# prefix); setup.sh runs it detached, as the first one compiles ~200 crates (a few
 # minutes, build tree in ~/.cache/mars/link-target). After that it's seconds when the source
 # changed and nothing when it didn't. Then the daemon runs (mars-link.service), on the new
 # binary when there is one. Failures come as a notification; everything is logged to
@@ -7,7 +8,8 @@
 set -uo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/mars
-bin=$HOME/.local/bin/mars-link
+prefix=${MARS_PREFIX:-/usr}
+bin=$prefix/lib/mars/libexec/mars-link
 mkdir -p "$cache"
 exec 9>"$cache/link-install.lock"
 flock -n 9 || exit 0 # one at a time; the one running finishes the job
@@ -22,12 +24,7 @@ fail() {
 # The app: the daemon's setup network serves this copy to phones that don't have it yet, and
 # pushes it to linked phones running an older build (it reads the .version file on each link).
 # Both are committed in app/ (app/build.sh makes them); without them, setup says the app isn't here.
-app=${XDG_DATA_HOME:-$HOME/.local/share}/mars/link/mars-link.apk
-for file in mars-link.apk mars-link.apk.version; do
-  if [ -f "$here/app/$file" ] && ! cmp -s "$here/app/$file" "${app%/*}/$file"; then
-    install -Dm644 "$here/app/$file" "${app%/*}/$file.new" && mv -f "${app%/*}/$file.new" "${app%/*}/$file"
-  fi
-done
+make -s -C "$here" install-app PREFIX="$prefix" || fail "couldn't install the app"
 
 # Built already from exactly this source? Then it only has to be running.
 want=$(cd "$here" && find Cargo.toml Cargo.lock Makefile proto core files pointer bluetooth display audio daemon -type f -print0 |
@@ -42,7 +39,7 @@ if [ ! -x "$bin" ] && [ "$(df --output=avail -BM "$cache" | tail -1 | tr -dc 0-9
   fail "needs about 1.5 GB free to build"
 fi
 # quietly: it shares the machine with whatever you're doing
-nice -n 15 make -s -C "$here" install || fail "couldn't build"
+nice -n 15 make -s -C "$here" install PREFIX="$prefix" || fail "couldn't build"
 echo "$want" >"$cache/link.stamp"
 
 # the running daemon holds the binary it started from
