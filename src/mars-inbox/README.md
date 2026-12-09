@@ -105,93 +105,35 @@ $XDG_RUNTIME_DIR/mars-inbox/whatsapp/            a call's video pipes, for the s
 
 ```
 src/main.rs            the command line; where state and cache live
-src/bus.rs             the interface, and Backend: what a service implements
-src/store.rs           chats, messages, names on disk; its tests
-src/notify.rs          desktop notifications
-src/chat_notes.rs      a chat's notification: one per chat, its buttons, a reply typed into it
 src/audio.rs           the microphone and speakers as a call wants them (pw-record, pacat), the echo canceller; the ring
+src/chat_notes.rs      a chat's notification: one per chat, its buttons, a reply typed into it
+src/notify.rs          desktop notifications
 src/screen.rs          a screen or window to share in a call, chosen through the ScreenCast portal
-src/whatsapp/mod.rs    the daemon: session, state, what the shell can ask of it
-src/whatsapp/incoming.rs   messages, receipts, history, what other devices changed
-src/whatsapp/notes.rs      its notifications: a chat's (chat_notes), a call's buttons
-src/whatsapp/media.rs      pictures, and a message's photo or file
-src/whatsapp/calls.rs      calls: voice, video, groups (who's in it, hands, reactions, adding someone)
-src/whatsapp/actions.rs    a sent message changed, deleted, sent on
-src/whatsapp/presence.rs   who is online or typing, and saying so of us
-src/gmail/mod.rs       the Gmail daemon: signing in, the two connections, what the shell can ask of it
-src/gmail/imap.rs      IMAP to All Mail, with Gmail's thread ids, labels and searches
-src/gmail/sync.rs      threads into the store: the newest at first, then what changed (CONDSTORE)
-src/gmail/mail.rs      a mail read out of its RFC 5322 form; its HTML cleaned for the shell
-src/gmail/quote.rs     where a mail's own words end and its quoted history begins
-src/gmail/send.rs      answers and new mails through Gmail's SMTP
-src/gmail/drafts.rs    drafts kept in Gmail: read, saved, replaced and dropped for good
-src/gmail/find.rs      Gmail's search and folders, threads brought in shallow, whole once opened
-src/gmail/labels.rs    labels as folders: their ids, counts, putting one on a thread
-src/gmail/people.rs    whom a new mail may go to: kept mails, and the sent mail read daily
-src/gmail/layout.rs    mail laid out in tables read as blocks, so Qt's rich text keeps it readable
-src/gmail/files.rs     attachments and originals fetched into the cache
-src/gmail/login.rs     the address and app password on disk
-src/gmail/notes.rs     its notifications (chat_notes)
-src/slack/mod.rs       the Slack daemon: the workspace chosen, the session's life, what the shell can ask of it
-src/slack/session.rs   signing in with Zen's session: its profile, cookie and the web client's config, checked
-src/slack/snappy.rs    raw Snappy, as Firefox keeps a large localStorage value
-src/slack/api.rs       Slack's web API as the browser calls it, behind one limiter; files in and out
-src/slack/socket.rs    the live socket: its address, pings, reconnecting, catching up
-src/slack/sync.rs      chats, counts, sections, emoji and history into the store
-src/slack/events.rs    what the socket says, into the store and onto the bus
-src/slack/text.rs      Slack's formatting to the shell's marks and back; mentions, links, emoji
-src/slack/emoji.rs     emoji by Slack's names (shortcodes.tsv, made by shortcodes.py from iamcal/emoji-data)
-src/slack/replies.rs   replies: fetched, answered, followed, read; the Threads row
-src/slack/reactions.rs reactions, several per person, kept in the message's JSON
-src/slack/files.rs     files sent (Slack's upload flow) and fetched from files.slack.com
-src/slack/people.rs    people fetched as they're needed, their pictures and custom statuses
-src/slack/availability.rs  active or away, paused, huddles, statuses: for the people on screen only
-src/slack/me.rs        your own: presence, pause, custom status, the statuses offered
-src/slack/activity.rs  active only while you use the laptop (ext-idle-notify-v1), else Slack's idle rule
-src/slack/notes.rs     what counts and notifies, by Slack's own settings (chat_notes)
-src/slack/channels.rs  (above) and browsing, joining, leaving, making, renaming, topics, inviting; @here, @channel, user groups
-src/slack/scheduled.rs scheduled messages: drafts with a time (`drafts.*`), the `~scheduled` chat
-src/slack/rich.rs      a text sent as Slack's rich_text blocks, where only blocks are taken
-src/slack/search.rs    Slack's own search, brought into the store before the store is searched
-src/slack/pins.rs      pins, and Save for later
-src/slack/clips.rs     audio clips recorded here and sent
-src/slack/unfurls.rs   link and message previews from a message's attachments
-src/slack/orgs.rs      Slack Connect: the other company's name on its people and channels
-src/slack/huddles.rs   which chats have a huddle on; the address to open it at
-src/whatsapp/voice.rs      recording a voice message (ffmpeg) and sending it
-src/whatsapp/chats.rs      a chat pinned, muted, archived, marked unread; one started by number
-src/whatsapp/mentions.rs   a group's members to mention; whom a text names; whether one names you
-src/whatsapp/stream.rs     a file checked as it comes (the streaming sidecar), to play before it's whole
-src/whatsapp/details.rs    what a message shows besides its line: a link's preview, a place, a contact, a document
-src/whatsapp/polls.rs      polls: asked, voted in, votes decrypted and counted (each voter's latest)
-src/whatsapp/info.rs       a chat's details; block, leave, invite link, disappearing messages, admins' changes
-src/whatsapp/links.rs      link previews made as the phone makes them (og: tags; the large picture uploaded)
-src/whatsapp/pins.rs       messages pinned in a chat
-src/whatsapp/share.rs      sharing a contact (a vCard) or a place
-src/whatsapp/stories.rs    Status: posts kept a day, seen, posted (to whom Status privacy says), deleted
-src/whatsapp/video.rs      a call's video: the camera or a shared screen (GStreamer, OpenH264) out, theirs in, both piped to the shell
-src/telegram/mod.rs        the Telegram daemon: sign-in, start-up, what the shell can ask of it
-src/telegram/session.rs    grammers' session kept in our own SQLite (no second SQLite library)
-src/telegram/login.rs      QR sign-in, moving to the account's home data centre, the two-step password
-src/telegram/sync.rs       ids, the chat list, messages into the store, history pages
-src/telegram/incoming.rs   new, edited and deleted messages; read state, typing, reactions, mutes, folders
-src/telegram/media.rs      pictures, thumbnails, a message's photo or file (fetched again by id: file references expire)
-src/telegram/notes.rs      its notifications (chat_notes)
-src/telegram/format.rs     bold, italic, struck, code both ways (entities to the marks the shell draws, and back); mentions sent as Telegram's
-src/telegram/buttons.rs    a bot's buttons: shown under its message, pressed (an answer, a link, a text sent)
-src/telegram/polls.rs      polls shown with their counts, voted in, asked
-src/telegram/share.rs      sharing a contact or a place; link previews of what's being written
-src/telegram/usernames.rs  "@name" and t.me links in the search, found as the chat to start
-src/telegram/info.rs       a chat's details; members, block, leave, invite link, auto-delete, admins' changes
-src/telegram/pins.rs       pinned messages; starring (kept here: Telegram has no stars)
-src/telegram/search.rs     searching a chat, or every chat, on Telegram's side too
-src/telegram/voice.rs      voice messages recorded and sent (Telegram's waveform), played receipts
-src/telegram/topics.rs     a forum's topics: their list, what's in each, sending into one
-src/telegram/folders.rs    the account's folders, worked out against the chats held
-src/telegram/stories.rs    stories: listed, seen, posted, deleted, posters muted; kept as the Status chat's messages
-src/telegram/reactors.rs   who reacted; a supergroup's reactions asked again when it comes on screen (Telegram doesn't send them)
-src/voice.rs               the recorder both apps' voice messages use (PipeWire, Opus), and its waveform
-telegram-app               this client's api_id and api_hash
+src/voice.rs           the recorder the voice messages use (ffmpeg, Opus), and its waveform
+src/mime.rs            a file's type, from how it starts
+src/lock.rs            locking a mutex
+src/clock.rs           seconds since the epoch, and Durations as the services count them
+src/bus/               the interface, and Backend: what a service implements
+src/store/             chats, messages, names on disk; its tests are in store/tests/
+src/whatsapp/          the WhatsApp daemon: session, state, what the shell can ask of it
+src/whatsapp/incoming/ messages, receipts, history, what other devices changed
+src/whatsapp/media/    pictures, and a message's photo or file, fetched into the cache
+src/whatsapp/calls/    calls: voice, video, groups (who's in it, hands, reactions, adding someone)
+src/whatsapp/video/    a call's video: the camera or a shared screen out, theirs in, piped to the shell
+src/gmail/             the Gmail daemon: signing in, the two connections, mail, drafts, labels, search
+src/gmail/imap/        IMAP to All Mail, with Gmail's thread ids, labels and searches
+src/gmail/sync/        threads into the store: the newest at first, then what changed (CONDSTORE)
+src/slack/             the Slack daemon: the workspace chosen, the session, replies, files, search
+src/slack/api/         Slack's web API as the browser calls it, behind one limiter; files in and out
+src/slack/sync/        chats, counts, sections, emoji and history into the store
+src/slack/events/      what the socket says, into the store and onto the bus
+src/slack/text/        Slack's formatting to the shell's marks and back; mentions, links, emoji
+src/slack/people/      people fetched as they're needed, and their pictures
+src/slack/availability/ active or away, paused, huddles, statuses: for the people on screen only
+src/telegram/          the Telegram daemon: sign-in, session, chats, updates, what the shell can ask of it
+src/telegram/format/   bold, italic, struck, code both ways (entities and marks); mentions
+src/telegram/stories/  stories: listed, seen, posted, deleted; kept as the Status chat's messages
+telegram-app           this client's api_id and api_hash
 ```
 
 `make test` runs the unit tests (no account, no network).
