@@ -1,8 +1,10 @@
-# mars-shell-send: the ~1 ms way to talk to the running shell, either one (send.c). setup.sh runs `make install`.
+# mars-shell-send: the ~1 ms way to talk to the running shell, either one (send.c).
+# `make install PREFIX=... DESTDIR=...` puts it in $(PREFIX)/bin (PREFIX /usr unless given).
 CC     ?= cc
 CFLAGS ?= -O2
 CFLAGS += -std=c11 -Wall -Wextra -D_DEFAULT_SOURCE
-BIN     = $(HOME)/.local/bin
+PREFIX ?= /usr
+BIN     = $(DESTDIR)$(PREFIX)/bin
 
 all: mars-shell-send
 

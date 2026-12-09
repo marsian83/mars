@@ -922,7 +922,7 @@ static GstPadProbeReturn on_clean_frame(GstPad *pad, GstPadProbeInfo *info, gpoi
 		if (!caps)
 			return GST_PAD_PROBE_OK;
 		s->frame_info_known = true;
-		if (gst_video_info_from_caps(&s->frame_info, caps) &&
+		if (__builtin_cpu_supports("x86-64-v3") && gst_video_info_from_caps(&s->frame_info, caps) &&
 		    GST_VIDEO_INFO_FORMAT(&s->frame_info) == GST_VIDEO_FORMAT_NV12)
 			s->denoiser = denoiser_new(GST_VIDEO_INFO_WIDTH(&s->frame_info), GST_VIDEO_INFO_HEIGHT(&s->frame_info));
 		gst_caps_unref(caps);
@@ -1419,7 +1419,8 @@ int main(int argc, char **argv)
 	}
 	g_main_loop_run(s.loop);
 	gst_element_set_state(s.pipeline, GST_STATE_NULL);
-	denoiser_free(s.denoiser);
+	if (s.denoiser)
+		denoiser_free(s.denoiser);
 	if (options.preview && still_ours(options.preview, &made))
 		unlink(options.preview);
 	if (sink_folder)

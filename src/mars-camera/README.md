@@ -104,7 +104,8 @@ where it can and libcamera where it can't.
   move the submodule here to the new commit.
 
 setup.sh runs `make` (both binaries into `build/`, built with stack protection, `_FORTIFY_SOURCE=3`,
-PIE and full RELRO); `root/apply.sh` installs them into `/usr/lib/mars-camera/` in its password
+PIE and full RELRO); `make install PREFIX=/usr DESTDIR=...` puts them in
+`$(PREFIX)/lib/mars-camera/` for a package. Today `root/apply.sh` installs them into `/usr/lib/mars-camera/` in its password
 prompt, with the unit, the sysusers entry, the udev rule and `v4l2loopback` loaded at boot with
 no devices. It installs only plain files the owner owns (no links), read as the owner, and
 copies Intel's stack again when its stamp (`.built` and a list of the folder's files, kept in
@@ -357,9 +358,11 @@ low-light colour noise is blotchy. Thresholds follow a noise level measured ever
   (a lone-pixel clamp on the input changed nothing, so they aren't hot pixels).
 - Measured on 60 frames of the dark room at full gain: frame-to-frame luma noise 8.6 → 1.0,
   chroma 4.4 → 1.1. A still scene; motion is the part to judge by eye.
-- About 6 ms a 1080p frame on one core, built `-O3 -march=native` (the loops are written so
+- About 6 ms a 1080p frame on one core, built `-O3 -march=x86-64-v3` (the loops are written so
   GCC vectorizes them: `restrict` rows in helpers, min/max not branches, a float reciprocal
-  for 1/(age+1)). Without AVX2 it was ~25 ms.
+  for 1/(age+1)). Without AVX2 it was ~25 ms. Only `denoise.c` is built for x86-64-v3, so one
+  build runs everywhere: on a processor without it (`__builtin_cpu_supports`) mars-camera-stream
+  makes no denoiser, and `denoise` does nothing.
 - Running it on the GPU's copy instead (VA → system memory and back) cost ~7 ms more a frame
   in the download alone: VA's mapped memory is slow for the CPU to read.
 

@@ -6,12 +6,14 @@
 # dates, TZ and the zone files in tests/zoneinfo.
 # hyprland-ctm-control-v1.xml is vendored from hyprland-protocols (only a build dependency of
 # Hyprland, so not installed).
-# setup.sh runs `make install`; install -C keeps an unchanged binary, so the running daemon
+# `make install PREFIX=... DESTDIR=...` puts it in $(PREFIX)/bin (PREFIX /usr unless given);
+# install -C keeps an unchanged binary, so the running daemon
 # isn't restarted (a restart shows the screen untinted for a moment).
 CC     ?= cc
 CFLAGS ?= -O2
 CFLAGS += -std=c11 -Wall -Wextra -D_GNU_SOURCE
-BIN     = $(HOME)/.local/bin
+PREFIX ?= /usr
+BIN     = $(DESTDIR)$(PREFIX)/bin
 PROTO   = hyprland-ctm-control-v1
 CORE    = sun.c zone.c schedule.c
 HEADERS = sun.h zone.h schedule.h
