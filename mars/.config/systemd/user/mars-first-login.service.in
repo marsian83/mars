@@ -1,0 +1,12 @@
+[Unit]
+Description=First login: makes this account's own Hyprland files and Welcome state where missing (lib/mars/libexec/mars-first-login)
+# before uwsm starts the session: Hyprland, hypridle and the shell read what this makes
+Before=graphical-session-pre.target
+
+[Service]
+Type=oneshot
+Environment=MARS_PREFIX=@MARS_PREFIX@
+ExecStart=@MARS_PREFIX@/lib/mars/libexec/mars-first-login
+
+[Install]
+WantedBy=default.target
