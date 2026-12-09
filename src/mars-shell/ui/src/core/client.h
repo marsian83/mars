@@ -1,6 +1,5 @@
 #pragma once
 
-#include <QAbstractListModel>
 #include <QHash>
 #include <QLocalSocket>
 #include <QObject>
@@ -13,42 +12,7 @@
 #include <functional>
 #include <optional>
 
-
-class RowModel : public QAbstractListModel
-{
-    Q_OBJECT
-    QML_ELEMENT
-    QML_UNCREATABLE("a Topic's rows")
-    Q_PROPERTY(int count READ count NOTIFY countChanged)
-public:
-    enum Roles { RowRole = Qt::UserRole + 1, IdRole };
-    explicit RowModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
-
-    int rowCount(const QModelIndex &parent = {}) const override;
-    QVariant data(const QModelIndex &index, int role) const override;
-    QHash<int, QByteArray> roleNames() const override;
-
-    int count() const { return int(m_rows.size()); }
-    Q_INVOKABLE QVariantMap get(int i) const;
-    Q_INVOKABLE int indexOf(const QString &id) const;
-    Q_INVOKABLE QVariantList all() const;
-
-    void reset(const QVariantList &rows);
-    bool apply(const QVariantMap &op);
-
-Q_SIGNALS:
-    void countChanged();
-
-private:
-    bool insert(const QVariantMap &op);
-    bool remove(const QVariantMap &op);
-    bool update(const QVariantMap &op);
-    bool move(const QVariantMap &op);
-    void indexIds() const;
-
-    QList<QVariantMap> m_rows;
-    mutable QHash<QString, int> m_indexOfId;
-};
+#include "rowmodel.h"
 
 class TopicData : public QObject
 {

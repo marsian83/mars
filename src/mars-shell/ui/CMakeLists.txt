@@ -74,11 +74,14 @@ qt_add_qml_module(mars-ui
     ${qml_cachegen}
     SOURCES
         src/core/client.h src/core/client.cpp
+        src/core/rowmodel.h src/core/rowmodel.cpp
+        src/core/clienttopics.cpp src/core/clientlog.h
         src/core/corehandle.h src/core/corehandle.cpp
         src/core/patch.h src/core/patch.cpp
         src/core/topic.h src/core/topic.cpp
         src/core/replylog.h src/core/replylog.cpp
         src/shell/shell.h src/shell/shell.cpp
+        src/shell/shellfiles.cpp
         src/shell/qmlhotreload.h src/shell/qmlhotreload.cpp
         src/shell/enginesetup.h src/shell/enginesetup.cpp
         src/shell/arguments.h src/shell/arguments.cpp
@@ -105,6 +108,9 @@ qt_add_qml_module(mars-ui
         src/shell/sessionlock.h src/shell/sessionlock.cpp
         src/shell/locksurface.h src/shell/locksurface.cpp
         src/motion/spring.h src/motion/spring.cpp
+        src/motion/frameclock.cpp
+        src/motion/frameticker.cpp
+        src/motion/feels.cpp
         src/motion/springmath.h src/motion/springmath.cpp
         src/motion/throw.h src/motion/throw.cpp
         src/design/theme.h src/design/theme.cpp
