@@ -567,6 +567,8 @@ section_held() {
   vm "sudo cp $conf $conf.held-test && printf '[options]\\nHoldPkg = pacman glibc\\nArchitecture = auto\\nSigLevel = Never\\n\\n[standin]\\nServer = file://$repo\\nInclude = /etc/pacman.d/mars-undo-held.conf\\n' |
     sudo tee $conf >/dev/null" || fail "couldn't write the test pacman.conf"
   [ "$(standin_version)" = 2 ] || fail "mars-standin is $(standin_version), not 2"
+  # this repository's database, not one an earlier section left under the same name
+  vm 'sudo pacman -Syy >/dev/null 2>&1' || fail "couldn't sync the local repository"
   vm 'printf "mars-standin\t3-1\n" | sudo tee /var/lib/mars-boot/held >/dev/null &&
     sudo /usr/lib/mars-undo/mars-undo held-release' >/dev/null 2>&1 || fail "held-release failed"
   [ "$(vm 'sudo cat /var/lib/mars-boot/held')" = "$(printf 'mars-standin\t3-1')" ] &&
