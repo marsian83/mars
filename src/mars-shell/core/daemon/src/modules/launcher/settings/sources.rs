@@ -122,4 +122,7 @@ pub(crate) trait Sources {
     fn chats(&self) -> Vec<(String, Vec<Chat>)> {
         Vec::new()
     }
+    fn setup_left(&self) -> Option<usize> {
+        None
+    }
 }

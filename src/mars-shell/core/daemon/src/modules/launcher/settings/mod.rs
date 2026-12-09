@@ -10,6 +10,7 @@ mod sound;
 mod sources;
 mod toggle;
 mod vpn;
+mod welcome;
 mod wifi;
 
 #[cfg(test)]
@@ -45,9 +46,10 @@ pub(super) enum Source {
     Session,
     Inbox,
     Panels,
+    Welcome,
 }
 
-const SOURCE_ORDER: [Source; 11] = [
+const SOURCE_ORDER: [Source; 12] = [
     Source::Wifi,
     Source::Bluetooth,
     Source::Sound,
@@ -59,6 +61,7 @@ const SOURCE_ORDER: [Source; 11] = [
     Source::Session,
     Source::Inbox,
     Source::Panels,
+    Source::Welcome,
 ];
 
 pub(super) const SOURCES: usize = SOURCE_ORDER.len();
@@ -82,6 +85,7 @@ impl Source {
             Source::Session => session::things(),
             Source::Inbox => inbox::things(sources),
             Source::Panels => panels::things(),
+            Source::Welcome => welcome::things(sources),
         }
     }
 }

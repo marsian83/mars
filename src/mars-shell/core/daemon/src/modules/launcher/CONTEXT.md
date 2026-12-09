@@ -290,9 +290,10 @@ Arithmetic is worked out here with CPython's number rules, which the goldens pin
 - Both Night Light rows' sub text is display's `stated` ("On until 07:00", "Off until sunset
   (18:02)", "Off"), empty while the daemon isn't running.
 - Sources go in this order (wifi, bluetooth, sound, display, vpn, power + hotspot,
-  notifications, media, session, inbox, panels); `live::TOPICS` maps topics to them, and the
+  notifications, media, session, inbox, panels, welcome); `live::TOPICS` maps topics to them, and the
   hotspot belongs to the power source. A source that answers None gives no
-  rows.
+  rows. "Finish setting up" (welcome) shows only while `welcome`'s stage is `after` with rows
+  left.
 - "Activity" (panels.rs) is not in the goldens' world: its Thing runs `settings.open {page: "activity"}`
   through the act runner, and the goldens' world leaves it out (`settings::things` under test).
   "quit <app>" is not offered: the launcher has no verb on a running app besides focusing it.

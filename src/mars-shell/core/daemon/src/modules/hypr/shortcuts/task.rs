@@ -20,6 +20,7 @@ use crate::module::Ctx;
 use crate::modules::arrangement::files::written_if_changed;
 use crate::modules::hypr::bindings;
 use crate::modules::hypr::bindings::{Group, Registry};
+use crate::modules::hypr::key_combo::Combo;
 use crate::modules::hypr::socket;
 use crate::modules::input::layout_switch_combos;
 use crate::modules::theme::settings_file;
@@ -40,6 +41,8 @@ const KB_MODEL: &str = "input:kb_model";
 const KB_LAYOUT: &str = "input:kb_layout";
 const KB_VARIANT: &str = "input:kb_variant";
 const KB_OPTIONS: &str = "input:kb_options";
+const COPILOT_ESCAPE: &str =
+    "return ((mars_copilot_key and mars_copilot_key.escape or ''):gsub('%s', ''))";
 
 pub(crate) struct Shortcuts {
     asks: mpsc::UnboundedSender<Asked>,
@@ -236,6 +239,7 @@ impl Owner {
                 judged(&registry, &names, |rules| {
                     answers::named(&registry, rules, id.as_deref(), chord)
                 })
+                .await
             }
             Ask::Edit(edit) => self.edited(edit).await,
         }
@@ -255,7 +259,8 @@ impl Owner {
             let added = answers::edited(edit, &mut mine, &registry, rules)?;
             answers::respell(&mut mine, rules);
             Ok(added)
-        })?;
+        })
+        .await?;
         if let Some(field) = mine.outside_limits() {
             return Err(CmdError::bad_request(format!(
                 "This change can't be saved: {field} would be past what Hyprland reads."
@@ -364,7 +369,8 @@ async fn respelled_if_hyprland_answers(mut mine: Mine) -> Mine {
     let respelled = judged(&registry, &names, |rules| {
         answers::respell(&mut mine, rules);
         Ok(())
-    });
+    })
+    .await;
     if let Err(error) = respelled {
         log::warn!("shortcuts: {}", error.msg);
     }
@@ -406,18 +412,31 @@ async fn layout_names() -> Result<LayoutNames, CmdError> {
     })
 }
 
-fn judged<T>(
+async fn copilot_escape() -> Option<String> {
+    socket::lua_returned(COPILOT_ESCAPE)
+        .await
+        .ok()
+        .filter(|escape| Combo::parsed(escape).is_some())
+}
+
+async fn judged<T>(
     registry: &Registry,
     names: &LayoutNames,
     judge: impl FnOnce(&Rules<'_>) -> Result<T, CmdError>,
 ) -> Result<T, CmdError> {
+    let escape = copilot_escape().await;
     let keymap = Keymap::of(names).ok_or_else(|| {
         CmdError::new(
             "failed",
             format!("the keyboard layout \"{}\" can't be read", names.layout),
         )
     })?;
-    let rules = Rules::new(registry, &keymap, layout_switch_combos(&names.options));
+    let rules = Rules::new(
+        registry,
+        &keymap,
+        layout_switch_combos(&names.options),
+        escape.as_deref(),
+    );
     judge(&rules)
 }
 

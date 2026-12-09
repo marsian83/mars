@@ -1,0 +1,268 @@
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::followed::Followed;
+use super::note;
+use super::progress::{Greeting, Progress, Stage};
+use super::rows::{self, Found, Row, RowId};
+use super::showing::{self, Showing};
+use super::trying::{self, TryKey, Trying};
+use crate::hub::Hub;
+use crate::mailbox::{Cmd, CmdError};
+use crate::module::Ctx;
+use crate::modules::input::CopilotKey;
+use crate::util;
+use crate::util::xdg;
+
+pub(super) const TOPIC: &str = "welcome";
+const PROGRESS_FILE: &str = "mars/welcome.json";
+const GREETED_MARK: &str = "welcome-greeted";
+const OPEN: &str = "welcome.open";
+const CLOSE: &str = "welcome.close";
+const TOGGLE: &str = "welcome.toggle";
+const HIDE: &str = "welcome.hide";
+const UNHIDE: &str = "welcome.unhide";
+const TRY: &str = "welcome.try";
+const UI_OPEN: &str = "ui.open";
+const UI_CLOSE: &str = "ui.close";
+
+pub(super) struct Runner {
+    progress: Progress,
+    saved: Progress,
+    file: PathBuf,
+    greeting_due: bool,
+    asked_open: bool,
+    trying: Option<Trying>,
+    showing: Showing,
+    showing_topics: Followed,
+    copilot_key: Option<CopilotKey>,
+    found: Vec<Found>,
+    rows: Vec<Row>,
+    row_topics: Followed,
+}
+
+enum Heard {
+    Command(Cmd),
+    Showing,
+    Rows,
+}
+
+impl Runner {
+    pub(super) async fn start(ctx: &Ctx) -> Runner {
+        let file = xdg::state().join(PROGRESS_FILE);
+        let progress = Progress::load(&file).await;
+        let mut runner = Runner {
+            greeting_due: progress.stage != Stage::Finished,
+            saved: progress.clone(),
+            progress,
+            file,
+            asked_open: false,
+            trying: None,
+            showing: Showing::default(),
+            showing_topics: Followed::idle(&showing::TOPICS),
+            copilot_key: CopilotKey::recorded().await,
+            found: Vec::new(),
+            rows: Vec::new(),
+            row_topics: Followed::idle(&rows::TOPICS),
+        };
+        runner.follow_what_matters(&ctx.hub);
+        runner.settle(ctx).await;
+        runner
+    }
+
+    pub(super) async fn next(&mut self, ctx: &Ctx) {
+        let heard = tokio::select! {
+            cmd = ctx.cmd() => Heard::Command(cmd),
+            () = self.showing_topics.changed() => Heard::Showing,
+            () = self.row_topics.changed() => Heard::Rows,
+        };
+        match heard {
+            Heard::Command(cmd) => self.answer(ctx, cmd).await,
+            Heard::Showing => {
+                self.showing_changed(ctx);
+                self.settle(ctx).await;
+            }
+            Heard::Rows => {
+                self.read_rows(&ctx.hub);
+                self.settle(ctx).await;
+            }
+        }
+    }
+
+    async fn answer(&mut self, ctx: &Ctx, cmd: Cmd) {
+        match cmd.verb.as_str() {
+            CLOSE => self.close_welcome(ctx),
+            TOGGLE if self.asked_open || self.showing.welcome_shows() => self.close_welcome(ctx),
+            OPEN | TOGGLE | note::ANSWERED => self.open_welcome(ctx),
+            HIDE | UNHIDE => {
+                let row = match row_of(&cmd.args) {
+                    Ok(row) => row,
+                    Err(error) => return cmd.reply.err(error),
+                };
+                if cmd.verb == HIDE {
+                    self.progress.hidden.insert(row);
+                } else {
+                    self.progress.hidden.remove(&row);
+                }
+                self.list_rows();
+            }
+            TRY => match key_of(&cmd.args) {
+                Ok(key) => self.start_try(key),
+                Err(error) => return cmd.reply.err(error),
+            },
+            verb => {
+                return cmd
+                    .reply
+                    .err(CmdError::unknown(format!("no command {verb}")));
+            }
+        }
+        self.settle(ctx).await;
+        cmd.reply.ok(json!({}));
+    }
+
+    fn open_welcome(&mut self, ctx: &Ctx) {
+        self.asked_open = true;
+        tell_the_panel(ctx, UI_OPEN);
+    }
+
+    fn close_welcome(&mut self, ctx: &Ctx) {
+        self.asked_open = false;
+        self.trying = None;
+        self.progress.closed(rows::left(&self.rows));
+        tell_the_panel(ctx, UI_CLOSE);
+    }
+
+    fn start_try(&mut self, key: Option<TryKey>) {
+        self.trying = key.map(|key| Trying::asked(key, &self.showing));
+        if let Some(Trying { key, opened: true }) = self.trying {
+            self.progress.tried.insert(key);
+        }
+    }
+
+    fn showing_changed(&mut self, ctx: &Ctx) {
+        let now = Showing::of(&ctx.hub);
+        let change = self.showing.change_to(&now);
+        let step = trying::after_change(self.trying, now.welcome_shows(), &change);
+        self.trying = step.trying;
+        if let Some(key) = step.tried {
+            self.progress.tried.insert(key);
+        }
+        let ui_came = now.ui_connected() && !self.showing.ui_connected();
+        let ui_left = self.showing.ui_connected() && !now.ui_connected();
+        if ui_left {
+            self.trying = None;
+            self.asked_open |= self.showing.welcome_shows();
+        }
+        if ui_came && self.asked_open {
+            tell_the_panel(ctx, UI_OPEN);
+        }
+        self.see(now);
+    }
+
+    fn see(&mut self, showing: Showing) {
+        if showing.welcome_shows() {
+            self.asked_open = false;
+        }
+        self.showing = showing;
+    }
+
+    fn read_rows(&mut self, hub: &Hub) {
+        self.found = rows::found_in(hub, self.copilot_key.as_ref());
+        for row in rows::done_now(&self.found) {
+            self.progress.remember_done(row);
+        }
+        self.list_rows();
+    }
+
+    fn list_rows(&mut self) {
+        self.rows = rows::rows(&self.found, &self.progress.hidden, &self.progress.done);
+    }
+
+    fn follow_what_matters(&mut self, hub: &Hub) {
+        let welcome_wanted = self.asked_open || self.showing.welcome_shows();
+        let showing_wanted = self.greeting_due
+            || self.progress.stage == Stage::First
+            || self.trying.is_some()
+            || welcome_wanted;
+        if self.showing_topics.newly_followed(hub, showing_wanted) {
+            self.see(Showing::of(hub));
+        }
+        let rows_wanted = self.progress.stage != Stage::Finished || welcome_wanted;
+        if self.row_topics.newly_followed(hub, rows_wanted) {
+            self.read_rows(hub);
+        }
+    }
+
+    async fn settle(&mut self, ctx: &Ctx) {
+        if self.greeting_due && self.showing.ui_connected() {
+            self.greet(ctx).await;
+        }
+        self.follow_what_matters(&ctx.hub);
+        self.save_if_changed().await;
+        self.publish(ctx);
+    }
+
+    async fn greet(&mut self, ctx: &Ctx) {
+        self.greeting_due = false;
+        if !util::first_this_login(&ctx.opts.dir, GREETED_MARK).await {
+            return;
+        }
+        match self.progress.greeting(rows::left(&self.rows)) {
+            Greeting::OpenWelcome => self.open_welcome(ctx),
+            Greeting::Note { left } => self.post_note(ctx, left),
+            Greeting::Quiet => {}
+        }
+    }
+
+    fn post_note(&mut self, ctx: &Ctx, left: usize) {
+        if ctx
+            .hub
+            .tell("notify", "notify.post", note::finish_setting_up(left))
+        {
+            self.progress.notes += 1;
+        } else {
+            log::info!("welcome: {left} left to set up, and notify isn't running");
+        }
+    }
+
+    async fn save_if_changed(&mut self) {
+        if self.progress == self.saved {
+            return;
+        }
+        match self.progress.save(&self.file).await {
+            Ok(()) => self.saved = self.progress.clone(),
+            Err(error) => log::warn!("welcome: saving {}: {error}", self.file.display()),
+        }
+    }
+
+    fn publish(&self, ctx: &Ctx) {
+        ctx.state(
+            TOPIC,
+            json!({
+                "stage": self.progress.stage,
+                "open": self.showing.welcome_shows(),
+                "trying": self.trying.map(|trying| trying.key),
+                "tried": self.progress.tried,
+                "rows": self.rows,
+                "left": rows::left(&self.rows),
+            }),
+        );
+    }
+}
+
+fn tell_the_panel(ctx: &Ctx, verb: &str) {
+    ctx.event("ui", verb, json!({"panel": showing::PANEL, "args": []}));
+}
+
+fn row_of(args: &Value) -> Result<RowId, CmdError> {
+    RowId::deserialize(args.get("row").unwrap_or(&Value::Null))
+        .map_err(|_| CmdError::bad_request("row: github, dictation, phone or fingerprint".into()))
+}
+
+fn key_of(args: &Value) -> Result<Option<TryKey>, CmdError> {
+    Option::<TryKey>::deserialize(args.get("key").unwrap_or(&Value::Null)).map_err(|_| {
+        CmdError::bad_request("key: launcher, overview, lens, shortcuts or null".into())
+    })
+}

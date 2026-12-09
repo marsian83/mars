@@ -109,6 +109,7 @@ QtObject {
         PanelSlot { name: "overview"; warm: true; Overview {} },
         PanelSlot { name: "session"; Session {} },
         PanelSlot { id: setupSlot; name: "setup"; Setup {} },
+        PanelSlot { name: "welcome"; Welcome {} },
         PanelSlot { id: polkitSlot; name: "polkit"; Polkit {} },
         PanelSlot { id: pickerSlot; name: "picker"; releaseMs: 0; onReleased: prompts.pickNext(); Picker {} },
         Topic {

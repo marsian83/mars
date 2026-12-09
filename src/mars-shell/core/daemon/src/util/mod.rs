@@ -64,6 +64,7 @@ pub(super) mod xdg;
 mod clock;
 mod detached;
 mod fd;
+mod first_this_login;
 mod held_or_restart;
 mod placed_in_background;
 mod random;
@@ -79,6 +80,7 @@ pub(super) use clock::{
 };
 pub(super) use detached::{reaped_when_done, spawn_detached, spawn_in_own_session};
 pub(super) use fd::{process_exit, readable_fd};
+pub(super) use first_this_login::first_this_login;
 pub(super) use held_or_restart::held_or_restart;
 pub(super) use placed_in_background::placed_in_background;
 pub(super) use random::random_hex;

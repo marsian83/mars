@@ -109,6 +109,14 @@ batch's z order, so a material's vertex shader uses locations 0-6 only.
   `textureGrad` and the unshifted coordinate's derivatives: a mipmapped picture (the overview's
   cards) would otherwise pick a blurry mip along every depth edge, where the shifted coordinate
   jumps between neighbouring pixels.
+- `planet.frag`: the Welcome's globe. Each pixel inside the dome is a point on a unit sphere,
+  turned into the planet's frame (a fixed roll and tilt, then `turn + spin` about its axis),
+  read from the equirectangular colour map and the relief normal map. The seam: of the
+  longitude and the same longitude shifted half a turn, the one with the smaller `fwidth` is
+  read (with `fract`) through `textureGrad`, so the mip level never jumps at the wrap. The
+  colour map is graded (saturation, contrast, gamma, a dust tint), lit by `sun` with a soft
+  terminator, a little light on the night side, a warm rim toward the sun, and outside the
+  dome a two-falloff halo on the lit side. The card's rounded corner cuts it (`radius`).
 - `flow.frag`: the Settings hero tile: two sine fields mixing bg, accent and green, and a white
   glow orbiting once per `time` cycle of 6 s; every term is periodic in it, so time can run on.
 - `glassdigits.frag`: the lock clock's glass (`GlassClock`): `mask` is the digits' stencil,

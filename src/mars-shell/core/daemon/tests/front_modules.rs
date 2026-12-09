@@ -9,8 +9,9 @@ use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use common::{Core, SHORT_WAIT, eventually, snap};
-use mars_core_proto::Role;
+use common::{Core, SHORT_WAIT, eventually, snap, until};
+use mars_core_proto::client::Client;
+use mars_core_proto::{FromCore, Role};
 use serde_json::json;
 
 fn scratch(name: &str) -> PathBuf {
@@ -184,4 +185,90 @@ fn dictation_pill_and_its_undo() {
         .unwrap_err();
     assert_eq!(e.code, "not_found", "taken once");
     common::remove_dir_if_present(&data);
+}
+
+fn welcome_core() -> Core {
+    Core::start(&["--modules", "welcome"])
+}
+
+fn connected_ui(core: &Core) -> Client {
+    let mut ui = core.client(Role::Ui);
+    ui.sub(&["ui"]).unwrap().unwrap();
+    ui
+}
+
+fn the_panel_is_told(ui: &mut Client, verb: &str) {
+    until(
+        ui,
+        SHORT_WAIT,
+        |m| matches!(m, FromCore::Ev { ev, data, .. } if ev == verb && data["panel"] == "welcome"),
+    );
+}
+
+fn welcome_shows(ui: &mut Client, shows: bool) {
+    let surfaces: &[&str] = if shows { &["welcome"] } else { &[] };
+    ui.call("ui.shown", json!({ "surfaces": surfaces }))
+        .unwrap()
+        .unwrap();
+}
+
+#[test]
+fn the_front_door_opens_and_closes_the_welcome() {
+    let core = welcome_core();
+    let send = door(&core);
+    eventually(SHORT_WAIT, || {
+        snap(&core.socket(), "welcome")["stage"] == "finished"
+    });
+    let mut ui = connected_ui(&core);
+    send(&["open", "welcome"]);
+    the_panel_is_told(&mut ui, "ui.open");
+    welcome_shows(&mut ui, true);
+    eventually(SHORT_WAIT, || {
+        snap(&core.socket(), "welcome")["open"] == true
+    });
+    send(&["close", "welcome"]);
+    the_panel_is_told(&mut ui, "ui.close");
+    welcome_shows(&mut ui, false);
+    eventually(SHORT_WAIT, || {
+        snap(&core.socket(), "welcome")["open"] == false
+    });
+    assert_eq!(snap(&core.socket(), "welcome")["stage"], "finished");
+}
+
+#[test]
+fn a_first_login_opens_the_welcome_once_and_closing_it_with_nothing_left_finishes_it() {
+    let mut core = welcome_core();
+    let state = core.dir.join("state/mars");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("welcome.json"), r#"{"stage":"first"}"#).unwrap();
+    core.restart();
+    let mut ui = connected_ui(&core);
+    the_panel_is_told(&mut ui, "ui.open");
+    welcome_shows(&mut ui, true);
+    eventually(SHORT_WAIT, || {
+        snap(&core.socket(), "welcome")["open"] == true
+    });
+    core.restart();
+    let mut ui = connected_ui(&core);
+    welcome_shows(&mut ui, true);
+    eventually(SHORT_WAIT, || {
+        snap(&core.socket(), "welcome")["open"] == true
+    });
+    ui.call("welcome.close", json!({})).unwrap().unwrap();
+    let mut opened_again = false;
+    until(&mut ui, SHORT_WAIT, |m| match m {
+        FromCore::Ev { ev, .. } if ev == "ui.open" => {
+            opened_again = true;
+            false
+        }
+        FromCore::Ev { ev, .. } => ev == "ui.close",
+        _ => false,
+    });
+    assert!(
+        !opened_again,
+        "a core restart in the same login doesn't greet again"
+    );
+    assert_eq!(snap(&core.socket(), "welcome")["stage"], "finished");
+    let saved = std::fs::read_to_string(state.join("welcome.json")).unwrap();
+    assert!(saved.contains(r#""stage":"finished""#), "{saved}");
 }

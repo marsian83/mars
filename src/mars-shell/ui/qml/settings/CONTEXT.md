@@ -41,6 +41,9 @@ Facts the code can't show:
   only while that topic's `listed` is true (`needsMet`) or it is the page shown. The sidebar
   makes a row for every section and hides the unlisted ones (`listed`), so a section coming or
   going never rebuilds the list or loses its scroll.
+- "Finish setting up" with its count sits above the sections while the `welcome` state's stage is
+  `after` and rows are left (a machine set up before the Welcome is `finished` and shows none).
+  It is not a page: it asks core `welcome.open`, which opens the Welcome's one page in the shell.
 - `settings.page` may carry `row`, a row's or header's title as shown (`SettingsPage.reveal`).
   Each tick after layout it looks for the first visible item with that title; found, it scrolls
   there and flashes it once, then keeps it in view while the content's height still changes

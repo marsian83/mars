@@ -5,7 +5,7 @@
 #   mars-shell toggle|open|close PANEL   a panel: launcher, session, power, clipboard, emoji,
 #                                        media, wifi, bluetooth, sound, vpn, notifications,
 #                                        calendar, claude, dictation, inbox, messages, lens,
-#                                        overview
+#                                        overview, welcome
 #   mars-shell open settings [PAGE]      Settings, on a page: activity, game, theme, fonts,
 #                                        sounds, windows, apps, arrangement, camera, phones,
 #                                        shortcuts, commands

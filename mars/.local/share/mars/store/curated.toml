@@ -43,6 +43,10 @@ app = "org.onlyoffice.desktopeditors"
 package = "onlyoffice-bin"
 
 [[link]]
+app = "org.libreoffice.LibreOffice"
+package = "libreoffice-fresh"
+
+[[link]]
 app = "com.bitwarden.desktop"
 package = "bitwarden"
 

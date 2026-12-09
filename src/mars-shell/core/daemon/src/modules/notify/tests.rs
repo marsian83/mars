@@ -592,6 +592,35 @@ fn a_modules_post_tells_it_which_action_was_taken() {
 }
 
 #[test]
+fn a_posts_default_action_is_a_click_on_its_body() {
+    let t0 = Instant::now();
+    let mut c = Center::new(false);
+    let actions = [
+        ("default".to_string(), "Open".to_string()),
+        ("open".to_string(), "Open".to_string()),
+    ];
+    let asked = Post {
+        actions: &actions,
+        answer_to: Some("welcome.note"),
+        ..vpn_post("Finish setting up")
+    };
+    let posted = c.post(&asked, 0.0);
+    let id = posted.id;
+    assert!(posted.default);
+    assert_eq!(
+        posted.actions_but_default,
+        [("open".to_string(), "Open".to_string())]
+    );
+    c.notify(posted, Asking::First, Verdict::NotShown, t0);
+    let out = c.invoke(id, "default", None).unwrap();
+    assert!(out.contains(&Out::Answered {
+        verb: "welcome.note".into(),
+        id,
+        key: "default".into()
+    }));
+}
+
+#[test]
 fn do_not_disturb_says_so_and_keeps_toasts_away_but_critical() {
     let t0 = Instant::now();
     let mut c = Center::new(false);

@@ -17,7 +17,7 @@ const APP_SEPARATOR: char = '\u{2063}';
 const LOW_TIMEOUT: Duration = Duration::from_secs(4);
 const NORMAL_TIMEOUT: Duration = Duration::from_secs(6);
 const UNNAMED_APP: &str = "Notification";
-const DEFAULT_ACTION: &str = "default";
+pub(super) const DEFAULT_ACTION: &str = "default";
 pub(super) const INLINE_REPLY_ACTION: &str = "inline-reply";
 const REPLY_ERROR_HINT: &str = "x-mars-reply-error";
 const SYNC_HINTS: [&str; 3] = [
@@ -119,6 +119,24 @@ pub(crate) enum NoteError {
     UrgencyType,
 }
 
+pub(super) struct Actions {
+    pub(super) default: bool,
+    pub(super) but_default: Vec<(String, String)>,
+}
+
+#[must_use]
+pub(super) fn split_default(actions: Vec<(String, String)>) -> Actions {
+    let default = actions.iter().any(|(key, _)| key == DEFAULT_ACTION);
+    let but_default = actions
+        .into_iter()
+        .filter(|(key, _)| key != DEFAULT_ACTION)
+        .collect();
+    Actions {
+        default,
+        but_default,
+    }
+}
+
 impl Note {
     #[must_use]
     pub(super) fn reply_label(&self) -> Option<&str> {
@@ -182,7 +200,7 @@ pub(super) fn parse(
     let app_info = apps.app_for(entry).or_else(|| apps.app_for(&call.app_name));
     let urgency = urgency(hints)?;
     let names = names(&call, entry, app_info.as_ref());
-    let actions = action_pairs(&call.actions);
+    let actions = split_default(action_pairs(&call.actions));
     let note = Note {
         id,
         theme_icon: theme_icon(&call, app_info.as_ref()),
@@ -191,11 +209,8 @@ pub(super) fn parse(
         app_id: names.app_id,
         summary: names.summary,
         body_as_sent: call.body,
-        default: actions.iter().any(|(key, _)| key == DEFAULT_ACTION),
-        actions_but_default: actions
-            .into_iter()
-            .filter(|(key, _)| key != DEFAULT_ACTION)
-            .collect(),
+        default: actions.default,
+        actions_but_default: actions.but_default,
         urgency,
         timeout: match u64::try_from(call.timeout) {
             Ok(0) => None,

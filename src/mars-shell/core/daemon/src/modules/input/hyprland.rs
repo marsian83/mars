@@ -1,14 +1,23 @@
 use serde_json::{Value, json};
 
 use super::asked::in_hundredths;
+use super::copilot_key::CopilotKeyUse;
 use super::keyboard::Keyboard;
 use crate::mailbox::CmdError;
 use crate::modules::hypr::socket;
 
 const KEYMAP_FILE: &str = "input.lua";
 const FEEL_FILE: &str = "input-feel.lua";
+const COPILOT_KEY_FILE: &str = "copilot-key.lua";
 const SENSITIVITY_DEFAULT: &str = "return mars_input_defaults.sensitivity";
 const SCROLL_SPEED_DEFAULT: &str = "return mars_input_defaults.scroll_speed";
+const COPILOT_KEY_IN_USE: &str = "local key = mars_copilot_key \
+    if not key or not key.recorded then return 'none' end \
+    local plugin = hl.plugin and hl.plugin.mars_copilot \
+    local said, status = pcall(function() return plugin.status() end) \
+    local rewrites = said and type(status) == 'table' and status.rewriting == true \
+    return table.concat({ key.choice, key.wanted, key.default, tostring(key.holds), \
+    tostring(key.installed), tostring(rewrites) }, ' ')";
 const DEVICES_QUERY: &str = "devices";
 const TOUCHPAD_WORD: &str = "touchpad";
 
@@ -16,6 +25,7 @@ const TOUCHPAD_WORD: &str = "touchpad";
 pub(super) enum Part {
     Keymap,
     Feel,
+    CopilotKey,
 }
 
 impl Part {
@@ -23,6 +33,7 @@ impl Part {
         match self {
             Part::Keymap => KEYMAP_FILE,
             Part::Feel => FEEL_FILE,
+            Part::CopilotKey => COPILOT_KEY_FILE,
         }
     }
 }
@@ -105,6 +116,13 @@ pub(super) async fn sensitivity_default() -> Value {
 
 pub(super) async fn scroll_speed_default() -> Value {
     feel_default(SCROLL_SPEED_DEFAULT).await
+}
+
+pub(super) async fn copilot_key_in_effect() -> Value {
+    let Ok(said) = socket::lua_returned(COPILOT_KEY_IN_USE).await else {
+        return Value::Null;
+    };
+    CopilotKeyUse::of(&said).map_or(Value::Null, |in_use| json!(in_use))
 }
 
 pub(super) async fn keyboard_in_effect() -> Option<Keyboard> {

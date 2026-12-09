@@ -45,4 +45,7 @@ ExecStart=
 ExecStart=/usr/bin/uwsm start -g -1 -- hyprland.desktop
 EOF
 echo "$user:mars" | chpasswd
+# setup.sh ran in a fresh home, so it marked the Welcome for the first login; a live session is
+# not one (no welcome.json is a machine the Welcome is done with)
+rm -f "/home/$user/.local/state/mars/welcome.json"
 LIVE

@@ -45,11 +45,17 @@ modifiers, added }` that hypr/shortcuts.lua reads with `loadfile(path, "t", {})`
   numbering change). An id keys the user's changes, so once shipped it is never renamed. Kept:
   `shell.apply-updates`, `shell.power-menu`, `media.sleep` and every `dictation.*` (listed, not
   editable, their combos refused). Dictation is refused because mars-dictate binds and
-  `hl.unbind`s Escape and Super+Shift+Escape by text, and the Copilot key (`code:201`, with any
-  modifiers: `j/binds` JSON has no `ignore_mods`) is its hold key; a user-set dictation key
-  belongs to its own setting. The list of kept ids lives in the Lua only; core reads it from the
-  groups file's KEPT field. The refusals that aren't ids (Ctrl+Alt+F1-F12, the Copilot key,
-  Escape and Super+Shift+Escape, the layout switch key) stay in shortcuts/rules.rs.
+  `hl.unbind`s Escape and the Copilot key's modifiers + Escape by text, and the Copilot key's
+  trigger (with any modifiers: `j/binds` JSON has no `ignore_mods`) is its hold key; a user-set
+  dictation key belongs to its own setting. The Copilot key's refusals hold only while
+  `dictation.hold` is bound (copilot-key.lua binds it from the key record, and forgets it while
+  the key is Right Ctrl or Super+Shift): its trigger with any modifiers, bare Escape, and `mars_copilot_key.escape` (the
+  key's modifiers + Escape, none for a key that can't hold), read by `repl` at each judgement.
+  Nothing is cached: `j/binds` and that `repl` are read on every ask, and Settings asks
+  `hypr.bindings` each time the Shortcuts page opens, so a rerun of copilot-key.lua needs no
+  republish. The list of kept ids lives in the Lua only; core reads it from the groups file's
+  KEPT field. The refusals that aren't ids (Ctrl+Alt+F1-F12, the Copilot key and its Escapes,
+  the layout switch key) stay in shortcuts/rules.rs.
 - Not `hl.unbind`: it removes every bind on a key string in every submap, other modules' too.
   The Lua wrapper keeps each id's bind handles and `:remove()`s exactly those, then binds the
   id's effective combos. `hl.bind` with a known id defines it again (`mars_bind_workspace_keys`
@@ -134,7 +140,8 @@ modifiers, added }` that hypr/shortcuts.lua reads with `loadfile(path, "t", {})`
   1 SHIFT; X keycodes 10-19 are the digit row by position (10 is 1, 19 is 0), 20 `-`, 21 `=`;
   XF86 keys not in the name table split into words at capitals and digits. A labelled key that
   sends modifiers with it is shown as its label without them: the Copilot key reaches Hyprland as
-  Super+Shift+code:201 (F23, which xkb names XF86TouchpadOff); touchpad keys sent as a chord as
+  Super+Shift+code:201 (F23, which xkb names XF86TouchpadOff); the label is fixed to that
+  sequence, so a key record with another one shows its keys by name (KeyCombo has no record); touchpad keys sent as a chord as
   Ctrl+Super+XF86TouchpadToggle or Ctrl+Super+F24 (the firmware holds Ctrl+Super).
 
 ## Sockets

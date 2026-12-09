@@ -207,6 +207,9 @@ optional: fastfetch
 optional: aur: fetch-git
 # what is running, in the terminal (the bar's CPU icon opens Activity instead)
 optional: btop
+# GitHub's command line: the Welcome's GitHub row signs in through it, so git push over
+# https just works
+optional: github-cli
 # lyrics, SponsorBlock, covers, map tiles and place search: mars-core fetches through curl
 curl
 # after a kernel update (the Store's updates), the running kernel's modules stay until the

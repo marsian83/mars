@@ -17,7 +17,9 @@ use super::settings::VpnPlace;
 use super::settings::Wifi;
 use crate::modules::display::NightLightNow;
 
-pub(super) const TOPICS: [(&str, usize); 15] = [
+const WELCOME_AFTER: &str = "after";
+
+pub(super) const TOPICS: [(&str, usize); 16] = [
     ("wifi", Source::Wifi.index()),
     ("wifi.bar", Source::Wifi.index()),
     ("wifi.networks", Source::Wifi.index()),
@@ -33,6 +35,7 @@ pub(super) const TOPICS: [(&str, usize); 15] = [
     ("notify", Source::Notifications.index()),
     ("media.now", Source::Media.index()),
     ("inbox.recent", Source::Inbox.index()),
+    ("welcome", Source::Welcome.index()),
 ];
 
 #[derive(Default, Debug, Clone)]
@@ -290,6 +293,14 @@ impl Sources for Topics {
             }
         }
         out
+    }
+
+    fn setup_left(&self) -> Option<usize> {
+        let welcome = self
+            .get("welcome")
+            .filter(|welcome| text_of(welcome, "stage") == WELCOME_AFTER)?;
+        let left = welcome.get("left").and_then(Value::as_u64)?;
+        usize::try_from(left).ok()
     }
 }
 

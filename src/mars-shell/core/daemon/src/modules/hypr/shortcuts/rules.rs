@@ -9,7 +9,7 @@ use crate::modules::hypr::key_combo::{Combo, Modifier, Modifiers};
 const NEEDS_MODIFIER: &str = "Add Super, or two of Ctrl, Alt and Shift, to this key.";
 const LEAST_HELD_WITHOUT_SUPER: usize = 2;
 const CONSOLE_FUNCTION_KEYS: RangeInclusive<u32> = 1..=12;
-const COPILOT_KEY: &str = "code:201";
+const DICTATION_HOLD: &str = "dictation.hold";
 const ESCAPE_KEY: &str = "escape";
 const SWITCH_TO_CONSOLE: &str = "Switch to a text console";
 const DICTATION: &str = "Dictation";
@@ -79,24 +79,40 @@ impl Reserved {
     }
 }
 
-fn reserved(layout_switch: &[&str]) -> Vec<Reserved> {
+fn copilot_trigger(registry: &Registry) -> Option<&str> {
+    let hold = registry
+        .shortcuts
+        .iter()
+        .find(|shortcut| shortcut.id.as_deref() == Some(DICTATION_HOLD))?;
+    let combo = Combo::parsed(hold.keys.first()?)?;
+    Some(combo.key)
+}
+
+fn reserved(
+    registry: &Registry,
+    layout_switch: &[&str],
+    copilot_escape: Option<&str>,
+) -> Vec<Reserved> {
     let consoles = CONSOLE_FUNCTION_KEYS.map(|number| Reserved {
         held: Held::Exactly(Modifiers::of(&[Modifier::Ctrl, Modifier::Alt])),
         key: format!("f{number}"),
         by: SWITCH_TO_CONSOLE,
     });
-    let dictation = [
-        (Held::Any, COPILOT_KEY),
-        (Held::Exactly(Modifiers::default()), ESCAPE_KEY),
-        (
-            Held::Exactly(Modifiers::of(&[Modifier::Super, Modifier::Shift])),
-            ESCAPE_KEY,
-        ),
-    ]
-    .map(|(held, key)| Reserved {
-        held,
-        key: key.to_string(),
-        by: DICTATION,
+    let dictation = copilot_trigger(registry).map_or_else(Vec::new, |trigger| {
+        let escapes = [Some(ESCAPE_KEY), copilot_escape]
+            .into_iter()
+            .flatten()
+            .filter_map(Combo::parsed)
+            .map(|escape| (Held::Exactly(escape.modifiers), escape.key));
+        [(Held::Any, trigger)]
+            .into_iter()
+            .chain(escapes)
+            .map(|(held, key)| Reserved {
+                held,
+                key: key.to_string(),
+                by: DICTATION,
+            })
+            .collect()
     });
     let switch = layout_switch
         .iter()
@@ -131,11 +147,16 @@ pub(super) struct Rules<'a> {
 
 impl<'a> Rules<'a> {
     #[must_use]
-    pub(super) fn new(registry: &'a Registry, keymap: &'a Keymap, layout_switch: &[&str]) -> Self {
+    pub(super) fn new(
+        registry: &'a Registry,
+        keymap: &'a Keymap,
+        layout_switch: &[&str],
+        copilot_escape: Option<&str>,
+    ) -> Self {
         Rules {
             registry,
             keymap,
-            reserved: reserved(layout_switch),
+            reserved: reserved(registry, layout_switch, copilot_escape),
         }
     }
 
@@ -391,7 +412,8 @@ mod tests {
 
     fn verdict(held: &[Modifier], keycode: u32) -> Verdict {
         let (registry, keymap) = (registry(), us());
-        Rules::new(&registry, &keymap, &["ALT+space"]).verdict(chord(held, keycode), "window.close")
+        Rules::new(&registry, &keymap, &["ALT+space"], None)
+            .verdict(chord(held, keycode), "window.close")
     }
 
     #[test]
@@ -447,17 +469,52 @@ mod tests {
             Some("Super+Shift+R is kept for Apply updates.")
         );
         assert_eq!(verdict(&[Ctrl, Alt], F1).by(), Some(SWITCH_TO_CONSOLE));
-        assert_eq!(verdict(&[Super, Alt, Shift], COPILOT).by(), Some(DICTATION));
-        assert_eq!(verdict(&[], ESCAPE).by(), Some(DICTATION));
-        assert_eq!(verdict(&[Super, Shift], ESCAPE).by(), Some(DICTATION));
         assert_eq!(verdict(&[Alt], SPACE).by(), Some(SWITCH_LAYOUT));
         assert_eq!(verdict(&[Alt], SPACE).refusal(), Some("kept"));
     }
 
     #[test]
+    fn the_copilot_key_is_kept_for_dictation_only_while_its_binds_name_it() {
+        const OTHER_TRIGGER: u32 = 202;
+        let keymap = us();
+        let unbound = registry();
+        let mut bound = registry();
+        let mut hold = shortcut(DICTATION_HOLD, "Dictate", &["CTRL+SHIFT+code:202"], None);
+        hold.kept = true;
+        bound.shortcuts.push(hold);
+        let holding = Rules::new(&bound, &keymap, &[], Some("CTRL+SHIFT+Escape"));
+        let tapped = Rules::new(&bound, &keymap, &[], None);
+        let off = Rules::new(&unbound, &keymap, &[], Some("CTRL+SHIFT+Escape"));
+        let judged = |rules: &Rules<'_>, held: &[Modifier], keycode| {
+            rules.verdict(chord(held, keycode), "window.close")
+        };
+        assert_eq!(
+            judged(&holding, &[Super, Alt, Shift], OTHER_TRIGGER).by(),
+            Some(DICTATION)
+        );
+        assert_eq!(
+            judged(&holding, &[Ctrl, Shift], ESCAPE).by(),
+            Some(DICTATION)
+        );
+        assert_eq!(judged(&holding, &[], ESCAPE).by(), Some(DICTATION));
+        assert_eq!(judged(&holding, &[Super, Shift], ESCAPE), Verdict::Free);
+        assert_eq!(
+            judged(&holding, &[Super, Alt, Shift], COPILOT),
+            Verdict::Free
+        );
+        assert_eq!(judged(&tapped, &[Ctrl, Shift], ESCAPE), Verdict::Free);
+        assert_eq!(judged(&tapped, &[], ESCAPE).by(), Some(DICTATION));
+        assert_eq!(judged(&off, &[Ctrl, Shift], ESCAPE), Verdict::Free);
+        assert_eq!(
+            judged(&off, &[Super, Alt, Shift], OTHER_TRIGGER),
+            Verdict::Free
+        );
+    }
+
+    #[test]
     fn a_family_is_checked_member_by_member() {
         let (registry, keymap) = (registry(), us());
-        let rules = Rules::new(&registry, &keymap, &[]);
+        let rules = Rules::new(&registry, &keymap, &[], None);
         assert_eq!(
             rules.family_verdict(Modifiers::of(&[Super, Shift]), "workspace.go"),
             Verdict::Used {
@@ -482,7 +539,7 @@ mod tests {
     #[test]
     fn a_key_a_default_uses_keeps_that_spelling() {
         let (registry, keymap) = (registry(), us());
-        let rules = Rules::new(&registry, &keymap, &[]);
+        let rules = Rules::new(&registry, &keymap, &[], None);
         assert_eq!(
             rules.spelling(chord(&[Super, Shift], SLASH)),
             "SUPER+SHIFT+slash"
@@ -495,7 +552,7 @@ mod tests {
     #[test]
     fn a_stored_combo_is_respelled_the_way_its_key_is_named_now() {
         let (registry, keymap) = (registry(), us());
-        let rules = Rules::new(&registry, &keymap, &[]);
+        let rules = Rules::new(&registry, &keymap, &[], None);
         assert_eq!(rules.respelled("SUPER+ALT+1"), "SUPER+ALT+code:10");
         assert_eq!(rules.respelled("SUPER+code:61"), "SUPER+slash");
         assert_eq!(rules.respelled("SUPER+mouse:272"), "SUPER+mouse:272");
@@ -507,7 +564,7 @@ mod tests {
         for shortcut in &mut registry.shortcuts {
             shortcut.kept = false;
         }
-        let rules = Rules::new(&registry, &keymap, &[]);
+        let rules = Rules::new(&registry, &keymap, &[], None);
         assert_eq!(
             rules.verdict(chord(&[Super, Shift], R), "window.close"),
             Verdict::Used {

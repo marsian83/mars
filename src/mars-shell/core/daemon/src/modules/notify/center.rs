@@ -1,7 +1,7 @@
 use std::mem;
 use std::time::{Duration, Instant};
 
-use super::note::{self, CRITICAL, Note, Reply, Sound, default_timeout};
+use super::note::{self, CRITICAL, DEFAULT_ACTION, Note, Reply, Sound, default_timeout};
 use super::note_ids::NoteIds;
 use super::quiet::Verdict;
 use super::toasts::Toasts;
@@ -11,7 +11,6 @@ const TOASTS_MAX: usize = 3;
 const MAYBE_ASKED_AGAIN_AFTER: Duration = Duration::from_millis(300);
 const SENT_SHOWN_FOR: Duration = Duration::from_millis(1500);
 const POST_SYNC_HINT: &str = "x-canonical-private-synchronous";
-const DEFAULT_ACTION: &str = "default";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CloseReason {
@@ -157,6 +156,7 @@ impl Center {
     pub(super) fn post(&mut self, post: &Post, arrived_epoch_s: f64) -> Note {
         let sync_key = post.key.map(|key| format!("{POST_SYNC_HINT}:{key}"));
         let id = self.ids.assign_live(sync_key);
+        let actions = note::split_default(post.actions.to_vec());
         Note {
             id,
             app: post.app.into(),
@@ -164,8 +164,8 @@ impl Center {
             theme_icon: post.icon.into(),
             summary: post.summary.into(),
             body_as_sent: post.body.into(),
-            actions_but_default: post.actions.to_vec(),
-            default: false,
+            actions_but_default: actions.but_default,
+            default: actions.default,
             urgency: post.urgency,
             timeout: default_timeout(post.urgency),
             transient: post.transient,

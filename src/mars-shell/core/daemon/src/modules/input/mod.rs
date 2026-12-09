@@ -1,5 +1,6 @@
 mod asked;
 mod catalog;
+mod copilot_key;
 mod hyprland;
 mod keyboard;
 
@@ -13,15 +14,17 @@ use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::gesture;
 use crate::modules::theme::settings_file::Entry;
 use crate::modules::theme::trial::{Mode, SettingsFiles};
-use asked::{Asked, KB_LAYOUT, KB_OPTIONS, KB_VARIANT};
+use asked::{Asked, COPILOT_KEY, KB_LAYOUT, KB_OPTIONS, KB_VARIANT};
 use catalog::{NamedLayout, RULES_LIST};
+use copilot_key::CopilotChoice;
 use hyprland::{
     NATURAL_SCROLL_OPTION, REPEAT_DELAY_OPTION, REPEAT_RATE_OPTION, SCROLL_FACTOR_OPTION,
-    SENSITIVITY_OPTION, TAP_TO_CLICK_OPTION, TOUCHPAD_NATURAL_SCROLL_OPTION, has_touchpad,
-    keyboard_in_effect, run_again, scroll_speed_default, sensitivity_default,
+    SENSITIVITY_OPTION, TAP_TO_CLICK_OPTION, TOUCHPAD_NATURAL_SCROLL_OPTION, copilot_key_in_effect,
+    has_touchpad, keyboard_in_effect, run_again, scroll_speed_default, sensitivity_default,
 };
 use keyboard::{Keyboard, KeyboardAsk, SwitchKey};
 
+pub(super) use copilot_key::CopilotKey;
 pub(super) use keyboard::layout_switch_combos;
 
 const TOPIC: &str = "input";
@@ -107,6 +110,7 @@ async fn publish(ctx: &Ctx) {
         sensitivity_from,
         scroll_speed_from,
         touchpad_found,
+        copilot_key,
     ) = tokio::join!(
         keyboard_in_effect(),
         REPEAT_RATE_OPTION.value(),
@@ -118,7 +122,8 @@ async fn publish(ctx: &Ctx) {
         SCROLL_FACTOR_OPTION.hundredths(),
         sensitivity_default(),
         scroll_speed_default(),
-        has_touchpad()
+        has_touchpad(),
+        copilot_key_in_effect()
     );
     let keyboard = keyboard.unwrap_or_default();
     let layouts = named_layouts(&keyboard).await;
@@ -141,6 +146,7 @@ async fn publish(ctx: &Ctx) {
             "scroll_speed": scroll_speed,
             "scroll_speed_default": scroll_speed_from,
             "has_touchpad": touchpad_found,
+            "copilot_key": copilot_key,
         }),
     );
 }
@@ -173,9 +179,13 @@ async fn applied(ctx: &Ctx, files: &SettingsFiles, args: &Value) -> Result<(), C
         keyboard,
         mut entries,
         sensitivity,
+        copilot_key,
     } = asked;
     if !keyboard.is_empty() {
         entries.extend(keyboard_entries(&keyboard).await?);
+    }
+    if let Some(choice) = copilot_key {
+        entries.push(copilot_key_entry(choice).await?);
     }
     let files = files.clone();
     tokio::task::spawn_blocking(move || files.written(Mode::Save, TABLE, &entries))
@@ -191,6 +201,11 @@ async fn applied(ctx: &Ctx, files: &SettingsFiles, args: &Value) -> Result<(), C
         );
     }
     ran
+}
+
+async fn copilot_key_entry(choice: CopilotChoice) -> Result<(&'static str, Entry), CmdError> {
+    let recorded = CopilotKey::recorded().await;
+    Ok((COPILOT_KEY, choice.written_for(recorded.as_ref())?))
 }
 
 async fn keyboard_entries(ask: &KeyboardAsk) -> Result<Vec<(&'static str, Entry)>, CmdError> {

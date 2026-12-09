@@ -27,6 +27,7 @@ mod focus;
 mod fonts;
 mod gamemode;
 mod gesture;
+mod github;
 mod handlers;
 pub(super) mod helper_ops;
 mod hypr;
@@ -64,6 +65,7 @@ mod undone;
 mod users;
 mod vpn;
 pub(super) mod wallpaper;
+mod welcome;
 mod wifi;
 mod windows;
 
@@ -109,6 +111,7 @@ fn every_module() -> Vec<Arc<dyn Module>> {
         Arc::new(record::Record),
         Arc::new(setup::Setup),
         Arc::new(dictate::Dictate),
+        Arc::new(github::GitHub),
         Arc::new(wifi::Wifi),
         Arc::new(bluetooth::Bluetooth),
         Arc::new(audio::Audio),
@@ -144,6 +147,7 @@ fn every_module() -> Vec<Arc<dyn Module>> {
         Arc::new(spawn::Spawn),
         Arc::new(polkit::Polkit),
         Arc::new(keyring::Keyring),
+        Arc::new(welcome::Welcome),
     ];
     modules.extend(machine_modules());
     modules.extend(file_modules());

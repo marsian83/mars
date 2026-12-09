@@ -33,12 +33,15 @@ fi
 unset MARS_SETUP_LOCKED # (or a daemon started below would hand it to a later run)
 echo $$ >"$running"
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
-# A machine new to Mars has no state folder yet: checked before anything below makes one. It
-# starts with dictation off: nothing of it downloads until it is turned on (its window or
+# A machine new to Mars has no state folder yet: checked before anything below makes one. Its
+# first login opens the Welcome; with no welcome.json (every machine set up before it) it never
+# shows. Written here, so a first run stopped part way still has it. It also starts with
+# dictation off: nothing of it downloads until it is turned on (the Welcome, its window, or
 # Settings > Activity). A settings.toml that already has a [features] table keeps its own.
 mars_state=${XDG_STATE_HOME:-$HOME/.local/state}/mars
 if [ ! -d "$mars_state" ]; then
   mkdir -p "$mars_state"
+  echo '{"stage":"first"}' >"$mars_state/welcome.json"
   mars_settings=~/.config/mars/settings.toml
   if ! grep -qx '\[features\]' "$mars_settings" 2>/dev/null; then
     mkdir -p "${mars_settings%/*}"

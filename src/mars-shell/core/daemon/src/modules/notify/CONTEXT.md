@@ -60,7 +60,8 @@ is what lets `tests.rs` drive the timing with made-up instants.
   without it "Battery critical" was still up long after the charger went in.
 - `notify.post` with `actions` ([[key, label]]) and, from a module only (a caller without a
   role), `answer_to` (a verb): invoking one of its actions also tells that verb `{id, key}`, so
-  the module hears the answer without a bus round trip to our own server.
+  the module hears the answer without a bus round trip to our own server. A `default` key is
+  a click on the note's body, as over D-Bus, not a button.
 
 ## Toast timing
 

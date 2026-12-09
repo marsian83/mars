@@ -236,8 +236,10 @@ only, answering `DownloadError` (`TooLarge`, `Offline`, `Failed`); `downloaded_w
 limit, for a file too large to fetch in 120 s on a slow link (depth's 99 MB model). Both give
 up when fewer than 1 KiB/s arrive for a minute (`Request::given_up_when_stalled_for`; curl's
 timeout, so `Offline`), rather than holding a dead transfer until the limit. `quote` is the one
-percent-encoder. `remove_if_present` removes a file that may already be gone. `atomic_file` is
-the one file replacer (fsynced, old mode's 0777 bits kept past the umask; `Link`: target or link).
+percent-encoder. `remove_if_present` removes a file that may already be gone;
+`first_this_login` makes a mark in core's folder (emptied at logout) and is true only for the
+call that made it. `atomic_file` is the one file replacer (fsynced, old mode's 0777 bits kept
+past the umask; `Link`: target or link).
 
 ## Colours (colour.rs)
 

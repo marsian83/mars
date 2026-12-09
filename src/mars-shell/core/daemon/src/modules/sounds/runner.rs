@@ -164,16 +164,8 @@ impl Runner {
     }
 
     async fn greet_the_login(&mut self) {
-        let mark = self.ctx.opts.dir.join(LOGIN_MARK);
-        let made = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&mark)
-            .await;
-        match made {
-            Ok(_) => self.play(EventId::named(LOGIN)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => log::warn!("{}: {error}", mark.display()),
+        if util::first_this_login(&self.ctx.opts.dir, LOGIN_MARK).await {
+            self.play(EventId::named(LOGIN));
         }
     }
 

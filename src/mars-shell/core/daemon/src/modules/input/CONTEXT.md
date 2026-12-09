@@ -7,10 +7,11 @@ Settings > Keyboard & Mouse (core/INTERFACE.md 3.1i2). Facts the code can't show
   Hyprland keeps that in one place. So a change is written, then the Lua file of each part it
   touches is run again (`mars_run_again` in hyprland.lua, through `socket::config_file_runs_again`), then the topic is asked
   again.
-- Two parts: hypr/input.lua the keymap (kb_* only), hypr/input-feel.lua key repeat, the pointer
-  and the touchpad. Only a layout, switch key or Caps Lock change runs input.lua: setting the
-  keymap again resets the active layout group. A change touching both runs both, and a failure in
-  one still runs the other (the first failure is the answer). Each file is run again whole, so it
+- Three parts: hypr/input.lua the keymap (kb_* only), hypr/input-feel.lua key repeat, the pointer
+  and the touchpad, hypr/copilot-key.lua the Copilot key. Only a layout, switch key or Caps Lock
+  change runs input.lua: setting the keymap again resets the active layout group. A change runs
+  every part it touches, and a failure in one still runs the rest (the first failure is the
+  answer). Each file is run again whole, so it
   holds only `hl.config` calls and plain values; a window rule there would be added once more on
   each change (the per-app scroll speeds live in windows.lua for that reason).
 - input-feel.lua's starting pointer and scroll speeds are its global `mars_input_defaults`,
@@ -33,3 +34,14 @@ Settings > Keyboard & Mouse (core/INTERFACE.md 3.1i2). Facts the code can't show
 - Hyprland has one pointer speed (`input:sensitivity`) for every pointer, touchpad included, and
   `gesture`'s own libinput context must use the same speed for its distances to be Hyprland's,
   hence `gesture.pointer_speed` after each change.
+- The Copilot key: the key record is written by the installer, which presses the key and
+  decides the `default` (dictation needs memory and a processor this machine may lack).
+  copilot-key.lua reads it and decides everything the topic shows (`mars_copilot_key`, read
+  back in one `repl` like the speeds, with mars-copilot's `status().rewriting`: after
+  `input.set` the topic is asked at once, before the hypr module may have read the plugin's
+  `marsstatus` line). Core's own `CopilotKey` (copilot_key.rs) only says whether a record exists,
+  for refusing `input.set` and for the Welcome, and gives its default; it accepts what the Lua's
+  pattern reads (a version of 1.x, an unknown default as dictation) so the two never disagree on
+  whether there is a key.
+- Picking the record's default removes `copilot_key` from settings.toml (`Entry::Absent`), so a
+  record written later with another default still applies.

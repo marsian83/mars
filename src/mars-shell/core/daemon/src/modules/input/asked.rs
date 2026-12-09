@@ -3,6 +3,7 @@ use std::str::FromStr;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::copilot_key::CopilotChoice;
 use super::hyprland::Part;
 use super::keyboard::{KeyboardAsk, Layout, MOST_LAYOUTS};
 use crate::mailbox::CmdError;
@@ -14,6 +15,7 @@ pub(super) const KB_OPTIONS: &str = "kb_options";
 const LAYOUTS: &str = "layouts";
 const SWITCH_WITH: &str = "switch_with";
 const CAPS: &str = "caps";
+pub(super) const COPILOT_KEY: &str = "copilot_key";
 const FLAGS: [&str; 3] = [
     "natural_scroll_mouse",
     "natural_scroll_touchpad",
@@ -100,6 +102,7 @@ pub(super) struct Asked {
     pub keyboard: KeyboardAsk,
     pub entries: Vec<(&'static str, Entry)>,
     pub sensitivity: Option<f64>,
+    pub copilot_key: Option<CopilotChoice>,
 }
 
 impl Asked {
@@ -110,6 +113,7 @@ impl Asked {
             caps: picked(args, CAPS)?,
         };
         let sensitivity = POINTER_SPEED.asked(args)?;
+        let copilot_key = picked(args, COPILOT_KEY)?;
         let mut entries = Vec::new();
         for whole in [REPEAT_RATE, REPEAT_DELAY] {
             if let Some(asked) = whole.asked(args)? {
@@ -129,9 +133,9 @@ impl Asked {
                 Some(_) => return Err(CmdError::bad_request(format!("{key}: true or false"))),
             }
         }
-        if keyboard.is_empty() && entries.is_empty() {
+        if keyboard.is_empty() && entries.is_empty() && copilot_key.is_none() {
             return Err(CmdError::bad_request(format!(
-                "{LAYOUTS}, {SWITCH_WITH}, {CAPS}, {}, {}, {}, {} or {}",
+                "{LAYOUTS}, {SWITCH_WITH}, {CAPS}, {}, {}, {}, {}, {} or {COPILOT_KEY}",
                 REPEAT_RATE.key,
                 REPEAT_DELAY.key,
                 POINTER_SPEED.key,
@@ -143,6 +147,7 @@ impl Asked {
             keyboard,
             entries,
             sensitivity,
+            copilot_key,
         })
     }
 
@@ -151,6 +156,7 @@ impl Asked {
         [
             (!self.keyboard.is_empty(), Part::Keymap),
             (!self.entries.is_empty(), Part::Feel),
+            (self.copilot_key.is_some(), Part::CopilotKey),
         ]
         .into_iter()
         .filter_map(|(touched, part)| touched.then_some(part))
@@ -208,6 +214,9 @@ mod tests {
         assert_eq!(asked.keyboard.caps, Some(CapsLockActs::Ctrl));
         let switch = Asked::from_args(&json!({"switch_with": "ctrl_shift"})).unwrap();
         assert_eq!(switch.keyboard.switch_with, Some(SwitchKey::CtrlShift));
+        let copilot = Asked::from_args(&json!({"copilot_key": "super_shift"})).unwrap();
+        assert_eq!(copilot.copilot_key, Some(CopilotChoice::SuperShift));
+        assert!(copilot.entries.is_empty());
     }
 
     #[test]
@@ -217,6 +226,14 @@ mod tests {
         assert_eq!(parts(json!({"tap_to_click": true})), [Part::Feel]);
         assert_eq!(parts(json!({"repeat_rate": 30})), [Part::Feel]);
         assert_eq!(parts(json!({"caps": "escape"})), [Part::Keymap]);
+        assert_eq!(
+            parts(json!({"copilot_key": "dictation"})),
+            [Part::CopilotKey]
+        );
+        assert_eq!(
+            parts(json!({"copilot_key": "right_ctrl", "repeat_rate": 30})),
+            [Part::Feel, Part::CopilotKey]
+        );
         assert_eq!(
             parts(json!({"layouts": [{"layout": "us"}], "repeat_delay": 300})),
             [Part::Keymap, Part::Feel]
@@ -234,6 +251,8 @@ mod tests {
             json!({"scroll_speed": "fast"}),
             json!({"tap_to_click": 1}),
             json!({"caps": "shift"}),
+            json!({"copilot_key": "left_ctrl"}),
+            json!({"copilot_key": true}),
             json!({"layouts": []}),
             json!({"layouts": [{"layout": "us"}, {"layout": "us"}]}),
             json!({"layouts": [{"layout": "us"}, {"layout": "de"}, {"layout": "fr"},

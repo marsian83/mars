@@ -68,7 +68,7 @@ fn route(hub: &Hub, words: &[String]) -> String {
         [] | ["" | "ping" | "--daemon"] => "nothing".into(),
         [
             verb @ ("toggle" | "open" | "close"),
-            app @ ("settings" | "store"),
+            app @ ("settings" | "store" | "welcome"),
             rest @ ..,
         ] => {
             let args = match rest {

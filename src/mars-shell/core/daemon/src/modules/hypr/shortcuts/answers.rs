@@ -310,7 +310,7 @@ mod tests {
 
     fn edit(edit: Edit, mine: &mut Mine) -> Result<Option<String>, CmdError> {
         let (registry, keymap) = (registry(), us());
-        let rules = Rules::new(&registry, &keymap, &[]);
+        let rules = Rules::new(&registry, &keymap, &[], None);
         edited(edit, mine, &registry, &rules)
     }
 
@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn stored_combos_are_respelled_by_key_and_kept_once() {
         let (registry, keymap) = (registry(), us());
-        let rules = Rules::new(&registry, &keymap, &[]);
+        let rules = Rules::new(&registry, &keymap, &[], None);
         let mut mine = Mine::default();
         mine.set_keys(
             "window.close",
@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn a_new_shortcut_is_named_and_judged_without_an_owner() {
         let (registry, keymap) = (registry(), us());
-        let rules = Rules::new(&registry, &keymap, &[]);
+        let rules = Rules::new(&registry, &keymap, &[], None);
         let chord = Chord {
             modifiers: "SUPER".parse().unwrap(),
             keycode: W,

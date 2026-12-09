@@ -99,6 +99,7 @@
   {"page": "input", "title": "Keyboard", "words": ["keyboard layout", "language", "input method", "add layout", "keymap"]},
   {"page": "input", "title": "Switch layouts with", "words": ["switch language", "change keyboard language", "layout shortcut"]},
   {"page": "input", "title": "Caps Lock acts as", "words": ["caps lock", "caps as ctrl", "caps as escape", "disable caps lock"]},
+  {"page": "input", "title": "Copilot key acts as", "words": ["copilot", "copilot key", "ai key", "copilot as ctrl", "right ctrl", "dictation key", "remap copilot"]},
   {"page": "input", "title": "Delay until repeat", "words": ["key repeat delay", "repeat delay", "hold key"]},
   {"page": "input", "title": "Key repeat rate", "words": ["repeat speed", "typematic", "key repeat"]},
   {"page": "input", "title": "Try it here", "words": ["test keyboard", "test repeat"]},

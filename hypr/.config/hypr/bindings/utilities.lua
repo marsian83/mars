@@ -16,6 +16,7 @@ hl.bind("SUPER + SPACE", dsp.exec_cmd("mars-shell toggle launcher"), { id = "she
 
 hl.bind("CTRL + ALT + DELETE", dsp.exec_cmd("mars-shell toggle session"), { id = "shell.power-menu", description = "Power menu", demo = "power" })
 hl.bind("CTRL + SHIFT + ESCAPE", dsp.exec_cmd("mars-shell open settings activity"), { id = "shell.activity", description = "What is running (Activity)", demo = "activity" })
+hl.bind("SUPER + K", dsp.exec_cmd("mars-shell open settings shortcuts"), { id = "shell.shortcuts", description = "Keyboard Shortcuts", demo = "shortcuts" })
 
 -- The event tells mars-core to read the window's opaque prop again: shell app windows draw
 -- their own see-through ground and follow it

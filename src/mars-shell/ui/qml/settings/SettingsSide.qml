@@ -14,6 +14,7 @@ Item {
     property bool answered: false
     property string failure: ""
     property int cursor: 0
+    readonly property int setupLeft: welcomeTopic.data.stage === "after" ? welcomeTopic.data.left ?? 0 : 0
     signal picked(string key)
     signal pickedRow(string key, string rowTitle)
 
@@ -53,6 +54,8 @@ Item {
         return sections.find(section => section.key === key)?.glyph ?? ""
     }
 
+    Topic { id: welcomeTopic; name: "welcome" }
+
     NewestCall {
         id: searchCall
         act: (text, done) => Core.call("settings.search", { query: text }, done)
@@ -88,6 +91,19 @@ Item {
         y: query.y + query.height + Tokens.settingsHeroBelow
         width: side.width - 2 * Tokens.settingsSideX
         height: side.height - y - Tokens.settingsSideY
+        ListRow {
+            padX: Tokens.pad
+            visible: !side.searching && side.setupLeft > 0
+            onClicked: Core.call("welcome.open", {}, Core.logged("settings: finish setting up"))
+            SideLabel {
+                glyph: Tokens.glyphStar
+                text: "Finish setting up"
+                Count {
+                    value: side.setupLeft
+                    accent: true
+                }
+            }
+        }
         Repeater {
             model: side.sections
             Column {

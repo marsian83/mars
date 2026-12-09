@@ -345,6 +345,7 @@ bindings, setup.sh and mars-dictate send to.
 | `send sounds play EVENT` | core `sounds` | plays |
 | `open setup` | core clears `setup.dismissed`, then ui | as `open` |
 | `toggle\|open\|close settings` | core `settings` (starts, raises or closes the Settings process) | same |
+| `toggle\|open\|close welcome` | core `welcome` (`welcome.toggle\|open\|close`, which sends the ui `ui.open\|ui.close {panel: "welcome"}`) | as `open` |
 | `send polkit preview` | ui | dropped |
 | anything else | logged `unknown message` | |
 
@@ -963,26 +964,38 @@ Glyphs are sent as Nerd Font code points.
 - Kept in settings.toml's `[input]`: `kb_layout`, `kb_variant`, `kb_options` (xkb lists, comma
   separated), `kb_model` (never written here), `repeat_rate` (keys a second), `repeat_delay` (ms),
   `sensitivity` (-1..1, every pointer), `natural_scroll_mouse`, `natural_scroll_touchpad`,
-  `tap_to_click`, `scroll_speed` (the touchpad's `scroll_factor`). `hypr/.config/hypr/input.lua`
-  (keymap) and `input-feel.lua` (repeat, pointer) read them; a key missing is that file's default
-  (repeat 40/600, touchpad natural scrolling and tap on, factor 0.4, the system's keyboard from
-  vconsole.conf / the X11 file).
+  `tap_to_click`, `scroll_speed` (the touchpad's `scroll_factor`), `copilot_key` ("dictation",
+  "right_ctrl" or "super_shift"). `hypr/.config/hypr/input.lua` (keymap), `input-feel.lua`
+  (repeat, pointer) and `copilot-key.lua` (the Copilot key) read them; a key missing is that
+  file's default (repeat 40/600, touchpad natural scrolling and tap on, factor 0.4, the system's
+  keyboard from vconsole.conf / the X11 file, the key record's `default` for the Copilot key).
 - State `input {layouts: [{layout, variant, name}], options: [s], switch_with: s?, caps: s,
   repeat_rate: i?, repeat_delay: i?, sensitivity: f?, natural_scroll_mouse: b?,
   natural_scroll_touchpad: b?, tap_to_click: b?, scroll_speed: f?, sensitivity_default: f?,
-  scroll_speed_default: f?, has_touchpad: b}`: what Hyprland
+  scroll_speed_default: f?, has_touchpad: b, copilot_key: {choice, default, wanted, holds: b,
+  installed: b, rewrites: b}?}`: what Hyprland
   has (`getoption`, asked while followed: at follow, after each `input.set` and after each config
   load), so null when it can't be asked. `layouts` in Hyprland's order (the first is the one in use at login),
   named from `/usr/share/X11/xkb/rules/base.lst` (a variant missing there takes its layout's name,
   an unknown layout its code in capitals). `switch_with` is "alt_space", "alt_shift", "ctrl_shift"
   or "caps" (`grp:*_toggle`), null for none or another `grp:` option; `caps` is "caps", "ctrl",
   "escape" or "off" (`ctrl:nocaps`, `caps:escape`, `caps:none`). `has_touchpad`: a pointer in
-  `hyprctl devices` whose name has "touchpad".
+  `hyprctl devices` whose name has "touchpad". `copilot_key` is copilot-key.lua's
+  `mars_copilot_key`, null while it has no key record (`$XDG_STATE_HOME/mars/copilot-key.json
+  {version: 1, device, press: [code], holds: b, burst_ms, default?: "dictation"|"right_ctrl"}`):
+  `choice` what the key does now, `wanted` the stored choice or else the record's `default`
+  (dictation when missing or unknown), `holds` the record's, `installed` whether mars-copilot is
+  loaded. `choice` and `wanted` differ while mars-copilot isn't loaded or refused the key: the key
+  stays on dictation's binds meanwhile. `rewrites`: mars-copilot's `status().rewriting`.
 - Command `input.set {layouts?: [{layout, variant?}], switch_with?: s, caps?: s, repeat_rate?: i,
   repeat_delay?: i, sensitivity?: f, natural_scroll_mouse?: b, natural_scroll_touchpad?: b,
-  tap_to_click?: b, scroll_speed?: f}` → `{}` once settings.toml has them and Hyprland has run
-  again the part they touch (`eval dofile`): input.lua for keymap keys (layouts, switch_with,
-  caps), input-feel.lua for the rest; both run even if the first fails. At least one key; anything else is
+  tap_to_click?: b, scroll_speed?: f, copilot_key?: s}` → `{}` once settings.toml has them and
+  Hyprland has run again the part they touch (`eval dofile`): input.lua for keymap keys (layouts,
+  switch_with, caps), copilot-key.lua for `copilot_key`, input-feel.lua for the rest; each runs
+  even if one before it fails. `copilot_key` is "dictation", "right_ctrl" or "super_shift", and
+  `bad_request` on a machine with no key record (core reads it as leniently as the Lua: any
+  number from 1 up to 2 is version 1, an unknown `default` is dictation); the record's
+  default removes the key from settings.toml instead of writing it, so a later default applies. At least one key; anything else is
   `bad_request`. `layouts`: 1 to 4 different pairs, each listed in base.lst. `repeat_rate` 10..80, `repeat_delay` 150..1000
   (whole numbers), `sensitivity` -1..1, `scroll_speed` 0.1..2 (kept to hundredths). Any keyboard
   key writes `kb_options`: Hyprland's options with the switch and Caps Lock ones replaced; two or
@@ -1553,7 +1566,7 @@ OnlyShowIn/NotShowIn), except a NoDisplay app the user named as default or added
   with no text type (an ELF executable) answers `default: null`. `related` are apps for its
   parent types (`text/x-python` → `text/plain`).
 - `handlers.all {}` → `{stamp: s, apps: [app]}`: every offered app, by name, for "Other app…".
-- `handlers.open {paths: [s], app?: id, token?, remember?: b}` *acts* → `{launched: [{app,
+- `handlers.open {paths: [s], app?: id, token?, remember?: b, order?}` *acts* → `{launched: [{app,
   count}]}`. Without `app` each path opens with its type's default (as `list` answers), grouped
   per app; types without one fail the whole call with `no_app`, `detail: {mimes: [s]}`.
   `remember` (only with `app`) puts the app first in `[Added Associations]` for the paths'
@@ -2384,7 +2397,8 @@ placeholder. Nothing runs while the list is empty.
   DND and copy_code act on the name served.
 - **As built:** `notify.post {app, summary, body, icon, urgency, key, transient,
   suppress_sound, actions: [[key, label]], answer_to}`: `answer_to` (a verb, from a module
-  only) is told `{id, key}` when one of the note's actions is invoked.
+  only) is told `{id, key}` when one of the note's actions is invoked. A `default` key is a
+  click on the note's body, not a button.
 - **As built:** `notify.withdraw {key}` closes the live note posted under that
   key, as its app would; nothing under the key is not an error. `power` withdraws its
   low-battery warning when the charger goes in.
@@ -2647,7 +2661,8 @@ placeholder. Nothing runs while the list is empty.
   and `msg`. `store.run` and `store.cancel` are acting: `denied` in observe mode before
   anything goes down; the rest are reads or touch only the Store's own cache and state. No
   backend (no window and `store.job` not followed, or it died) → `unavailable`. The catalog is
-  refreshed only while the window runs.
+  refreshed only while the window runs, and on `store.catalog` (the welcome's apps page asks
+  once while no catalog is ready).
 - Row `{id (app id or "pkg:NAME"), name, summary, icon: url|"", glyph, package, source:
   repo|aur, desktop: s|null, state: available|installed|update|working|unavailable, version?,
   to?}`; `working` rows join `store.job`. Open is `spawn.app` with `desktop`. `icon` fills in
@@ -3612,6 +3627,71 @@ other row is the person's own rule: shown, never changed here.
   `denied` or `failed` second step leaves the first one done (the state shows it). A second
   `firewall.set` while one runs is `busy`. No timeout (a password ask can wait); `denied` on a
   dev core.
+
+### 3.25e `welcome`
+The Welcome window's state (modules/welcome/CONTEXT.md). Its file is
+`$XDG_STATE_HOME/mars/welcome.json {stage, hidden: [row], tried: [key], notes: i, done: [row]}`;
+setup.sh writes `{"stage": "first"}` on a run that found no `$XDG_STATE_HOME/mars`, and a missing
+or unreadable file is `finished` (never shown).
+- State `welcome {stage: "first"|"after"|"finished", open: b, trying: null|"launcher"|"overview"|
+  "lens"|"shortcuts", tried: [key], rows: [{id: "github"|"dictation"|"phone"|"fingerprint", state:
+  "todo"|"busy"|"done"|"hidden", detail: s?}], left: i}`. `open` is `welcome` in `ui.shown`.
+  `left` counts rows `todo` or `busy`; rows are kept current while the stage isn't `finished`
+  or the welcome is open.
+  A row is listed only where it applies, in this order: `github` while `github.account` is
+  `installed`, done once `signed_in` ("Signed in as LOGIN."), busy while `signing_in`, todo
+  otherwise (failed too); `dictation` while `dictate.setup`'s
+  state isn't `unsupported` and the machine has a Copilot key (a key record that parses, 3.1i2;
+  read once at start), done when `ready` ("Ready. Hold the Copilot
+  key and talk."), busy when `installing`, todo when `off` or `failed`; `phone` while `link.present`, done once `link.devices`
+  has one ("Linked to NAME."), busy while a pairing code or the setup network is up;
+  `fingerprint` while `fingerprint.reader` is `supported`, done once a read `fingerprint` page
+  lists a print ("NAME added."), busy while an enrol runs (not `failed`). A row once seen done
+  stays done (`done` in the file, with no `detail`): prints are read only while someone follows
+  `fingerprint`, so the panel follows it while the row shows. Done wins over hidden, hidden over
+  busy. No `touchpad` here: the panel reads `input.has_touchpad`.
+- Once a login, when the ui first connects: stage `first` opens the welcome; stage `after` with
+  something left and under 3 notes so far posts the note "Finish setting up" / "N things left,
+  about a minute." (app "Mars", a click on it or its "Open" opens the welcome, `answer_to`
+  `welcome.note`), counted only once `notify` was told. A core restart in the same login does
+  neither again. A stage never finishes at a login: rows from a source that publishes late
+  would be lost for good.
+- `trying`: set by `welcome.try {key}`, or by the thing opening (the `launcher`, `overview` or
+  `lens` surface appearing in `ui.shown`, or `settings.page` naming `shortcuts` again) while
+  the welcome is open and nothing is tried. When the thing opens, its key joins `tried`; when it
+  closes again (the surface leaves `ui.shown`, the Settings window ends) `trying` turns null and
+  the card comes back. A key asked while its surface already shows is tried at once.
+- Commands, each `{}` once the state shows the result: `welcome.open {}` (sends the ui
+  `ui.open {panel: "welcome"}`), `welcome.close {}` (`ui.close`; with nothing left the stage
+  becomes `finished`, else `first` becomes `after`), `welcome.toggle {}` (the front door's),
+  `welcome.hide {row}`, `welcome.unhide {row}`, `welcome.try {key: key|null}` (null cancels),
+  `welcome.note {id, key}` (the note's answer: opens the welcome). Not acting: a dev core keeps its file in its own state folder.
+
+### 3.25f `github`
+Signs in to GitHub through `gh` (package `github-cli`, optional) so `git push` over https works;
+the Welcome's row (modules/github/CONTEXT.md). No Settings page.
+- State `github.account {installed: b, signed_in: b, login: s?, signing_in: {code: s?, url: s?,
+  copied: b?, finishing: b?}?, failed: s?}`. `installed` is a PATH lookup for `gh` at each read. `login` is
+  `gh config get -h github.com user` (a local read, no network; `signed_in` when it exits 0 with
+  a name), read when the module starts (so the first state is already read), each time a client
+  starts following the topic, and after a sign-in. `signing_in` is there while a sign-in runs:
+  `{}` until gh has said the code and then the github.com URL, then `{code, url, copied}`
+  ("ABCD-1234", "https://github.com/login/device"; `copied` when gh said it put the code on
+  the clipboard), and `{finishing: true}` from an approved login or a stop until gh is gone,
+  git set up and the account read again (nothing to cancel, `sign_in` is `busy`). `failed` after
+  a sign-in that ended badly: "The code ran out. Try again." when gh says it timed out, else
+  "Couldn't sign in to GitHub."; cleared by the next sign-in.
+- `github.sign_in {}` → `{}` once gh runs: `gh auth login --hostname github.com --git-protocol
+  https --web --skip-ssh-key` with no terminal and without `GH_TOKEN`/`GITHUB_TOKEN` (gh
+  refuses to log in while one is set; it copies the code to the clipboard itself); core opens
+  the URL in the default browser (`spawn.open`) once it is known. Approved, core runs
+  `gh auth setup-git --hostname github.com`, so git asks gh for the token. `busy` while one
+  runs, `unavailable` without `gh`, `failed` if gh can't start. Acting. The token stays in
+  gh's keeping; core never reads it.
+- `github.sign_in_stop {}` → `{}`: ends a running sign-in (no `failed`); nothing while finishing.
+  Acting. The last client to stop following the topic ends it too. A stop kills and reaps gh,
+  then reads the account: a login gh saved just before (approved as it was stopped) counts,
+  and gets `setup-git` as an approved one does.
 
 ### 3.26 Command lines (ctl)
 `mars-core-ctl` (Rust, std only, fast start): `sub TOPIC…` (prints JSON lines), `call CMD [k=v…|JSON]`,

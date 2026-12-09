@@ -188,6 +188,15 @@ record, setup and dictate driven through the front door the way mars-toggle-scre
 setup.sh and mars-dictate drive them (datagrams of words). PATH is an empty directory so
 `record.toggle` can't find the real script (it would record).
 
+## github_account.rs
+
+PATH holds only a fake `gh`: `config get` answers "alice" while its folder has `signed-in`;
+`auth login` writes its pid to `login-pid`, says gh's two lines on stderr, then waits for
+`approved` (writes `signed-in`, and stays while `lingers` is there), or with `runs-out` says
+the timeout and fails; `auth setup-git` waits while `slow-setup` is there, holding `finishing`. A stopped login is gone once `/proc/PID` is (core kills and reaps it).
+Only `github` runs, so nothing takes `spawn.open` and no browser opens. A sign-in test keeps a
+follower: core ends a sign-in when its last follower leaves.
+
 ## launcher.rs
 
 - Each core gets a world of its own in the temp dir: two desktop entries, `XDG_DATA_DIRS` at
