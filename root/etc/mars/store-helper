@@ -414,11 +414,20 @@ def sweep_cache(job: Job) -> int:
     return freed
 
 
-def pacman_running() -> bool:
+def points_at(fd: os.DirEntry, target: str) -> bool:
+    try:
+        return os.readlink(fd.path) == target
+    except OSError:
+        return False
+
+
+def lock_held(lock: Path) -> bool:
+    target = os.path.realpath(lock)
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
-            if Path(f"/proc/{pid}/comm").read_text().strip() == "pacman":
-                return True
+            with os.scandir(f"/proc/{pid}/fd") as fds:
+                if any(points_at(fd, target) for fd in fds):
+                    return True
         except OSError:
             pass
     return False
@@ -595,7 +604,7 @@ def remove_unneeded(job: Job, added: set[str]) -> None:
 
 def remove_stale_lock() -> None:
     if DB_LOCK.exists():
-        if pacman_running():
+        if lock_held(DB_LOCK):
             raise Failed("busy")
         DB_LOCK.unlink(missing_ok=True)
         say(log=f"removed a stale {DB_LOCK}")

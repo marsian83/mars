@@ -398,10 +398,11 @@ class Jobs(StoreCase):
 
 
 class Repair(StoreCase):
-    def test_a_lock_held_by_a_running_pacman_is_left_alone(self):
+    def test_a_lock_some_process_holds_open_is_left_alone(self):
         rig = self.rig()
         rig.helper.DB_LOCK.write_text("")
-        rig.helper.pacman_running = lambda: True
+        held = rig.helper.DB_LOCK.open()
+        self.addCleanup(held.close)
         self.assertEqual(job(rig, "repair", []), 1)
         self.assertTrue(rig.helper.DB_LOCK.exists())
         self.assertEqual(rig.said[-1]["failed"]["code"], "busy")
@@ -412,7 +413,6 @@ class Repair(StoreCase):
             ("pacman", "-Qqn"): "alice\nbob\n-evil\n",
             ("pacman", "-Qkq"): "alice /usr/bin/alice\n-evil /x\ncharlie /usr/lib/c\nbob /usr/share/b\n"})
         rig.helper.DB_LOCK.write_text("")
-        rig.helper.pacman_running = lambda: False
         self.assertEqual(job(rig, "repair", []), 0)
         self.assertFalse(rig.helper.DB_LOCK.exists())
         self.assertEqual(rig.pacman_calls(), [
@@ -425,7 +425,7 @@ class Repair(StoreCase):
         rig = self.rig(**kwargs)
         rig.helper.UNDO.write_text("")
         rig.helper.DB_LOCK.write_text("")
-        rig.helper.pacman_running = lambda: self.fail("mars-undo looks for a running pacman itself")
+        rig.helper.lock_held = lambda _: self.fail("mars-undo looks for the lock's holder itself")
         return rig
 
     def test_with_mars_undo_its_unlock_takes_the_lock_away_before_the_upgrade(self):
