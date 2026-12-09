@@ -48,8 +48,9 @@ class Repos(unittest.TestCase):
         self.conf = self.root / "pacman.conf"
         self.local = self.root / "pacman.d/local.conf"
         self.multilib = self.root / "pacman.d/multilib.conf"
+        self.held = self.root / "pacman.d/mars-undo-held.conf"
         self.backup = self.root / "pacman.conf.before-mars"
-        for name, path in (("CONF", self.conf), ("LOCAL", self.local),
+        for name, path in (("CONF", self.conf), ("LOCAL", self.local), ("HELD", self.held),
                            ("MULTILIB", self.multilib), ("BACKUP", self.backup)):
             patcher = mock.patch.object(repos, name, path)
             patcher.start()
@@ -71,6 +72,7 @@ class Repos(unittest.TestCase):
     def pacman_conf(self, *args):
         text = self.conf.read_text().replace("/etc/pacman.d/multilib.conf", str(self.multilib))
         text = text.replace("/etc/pacman.d/local.conf", str(self.local))
+        text = text.replace("/etc/pacman.d/mars-undo-held.conf", str(self.held))
         moved = self.root / "moved.conf"
         moved.write_text(text)
         done = subprocess.run(["pacman-conf", "--config", str(moved), *args],
@@ -204,6 +206,22 @@ class Repos(unittest.TestCase):
             repos.multilib("on")
         self.assertEqual(self.multilib.read_text(), repos.MULTILIB_ON)
         self.assertEqual(self.pacman_conf("--repo-list"), ["core", "extra", "multilib", "custom"])
+
+    def test_the_held_file_is_made_when_missing_and_never_overwritten(self):
+        repos.apply()
+        self.assertEqual(self.held.read_text(), repos.HELD_NONE)
+        self.assertEqual(self.pacman_conf("IgnorePkg"), [])
+        self.held.write_text("[options]\nIgnorePkg = alice bob\n")
+        self.assertEqual(repos.pending(), [])
+        repos.apply()
+        self.assertEqual(self.held.read_text(), "[options]\nIgnorePkg = alice bob\n")
+        self.assertEqual(self.pacman_conf("IgnorePkg"), ["alice", "bob"])
+
+    def test_the_held_file_is_pending_before_pacman_conf_includes_it(self):
+        self.conf.write_text(repos.MARS_CONF)
+        self.multilib.write_text(repos.MULTILIB_ON)
+        self.local.write_text(repos.LOCAL_HEAD + "\n[options]\n")
+        self.assertEqual([str(path) for path, _, _ in repos.changes()], [str(self.held)])
 
     def test_a_stale_multilib_file_is_replaced(self):
         self.multilib.write_text("[multilib]\nServer = http://old/\n")

@@ -39,8 +39,19 @@ system again, with the kernel it was running.
   mark, and renames `undone` to `undone-handled` when it is done.
 - `@boot-state/undo-missing`: `N<TAB>reason`, the undo entry was started but its snapshot was
   gone or not the recorded one.
-- `@boot-state/undone-notice`: for the shell, after an undo:
-  `{"updated": "<ISO date of the undone update>", "snapshot": N, "kept": "@undone-..."}`.
+- `@boot-state/held`: `NAME<TAB>VERSION` per line (mode 644, the session reads it): the packages
+  the undone update brought, VERSION the undone one. Written by `after` before `undone-notice`,
+  replaced by a later undo, shortened by `held-release`; absent when nothing is held.
+- `/etc/pacman.d/mars-undo-held.conf` (in `@`, not the state folder): `[options]` and
+  `IgnorePkg = NAMES` for the held packages that are installed, kept in step with `held`.
+  Mars's `/etc/pacman.conf` includes it (`root/etc/mars/repos` makes it empty when missing:
+  pacman refuses an `Include` of a file that isn't there, so it stays a file when empty, and
+  `uninstall` empties it rather than deleting it).
+- `@boot-state/undone-notice`: for the shell, after an undo, mode 644 (the user's session reads
+  it): `{"updated": "<ISO date of the undone update>", "snapshot": N, "kept": "@undone-..."}`.
+  mars-core's `undone` module posts it once per `kept` as a notification (it reads the file at
+  start and on change, and remembers it in the user's state), with the count of `held` lines if
+  that file is there; `held` is written before this one.
 
 ## The boot partition
 
@@ -349,11 +360,29 @@ empty undo entry is refused.
     `number` cleanup back, every `@undone-<YYYYmmdd-HHMMSS>` but the one just kept is deleted
     with the subvolumes inside it (innermost first; other `@undone-*` names are someone
     else's), `undone-notice` is written and logged, and `undone` becomes `undone-handled`.
+  - The held packages: while `$top` is mounted, the undone `@undone-*`'s pacman database
+    (`packages_brought_by`) is compared with the restored system's: a package at a newer version
+    there, or one the restored system lacks, goes in `held` (written before `undone-notice`,
+    which the session reacts to). A later undo replaces the file. If the comparison fails no
+    package is held and it says so.
   The "Undo the update" entry of a blessed update stays in the menu by design until the next
   update replaces it.
+- `held-release [PACMAN_OPTION...]` (also `zzz-mars-undo-held.hook`, PostTransaction on any
+  change): ends the hold on a package (drops its line, then rewrites the IgnorePkg file) once a
+  sync database offers a version newer than the held one, offers none at all (an AUR package is
+  never held for long: the repositories can't say when a newer one is out), or the system has it
+  at the held version or later. A package is held while the repositories offer a version `vercmp`
+  says is at most the held one. It runs where the databases were just refreshed: the Store's
+  update (`store-helper`, after `-Sy`) and `mars-update` (after a `pacman -Sy`, only when `held`
+  exists) call it before the upgrade, so a newer version is installed by that same update; the
+  hook covers `pacman -Syu` typed by hand, where pacman has already read its IgnorePkg when it
+  syncs, so the hold ends after that run and the next one brings the package. No timer: the hold
+  does nothing between updates. A sync database that lists nothing ends no hold. The held
+  package can still be upgraded when another upgrade
+  needs a newer version of it: pacman asks, and --noconfirm says yes.
 - `uninstall`: the package's `pre_remove`. Drops every undo entry and image and the main
   entry's counter, gives the undo points' snapshots back to snapper's number cleanup and empties
-  `/var/lib/mars-boot`, so the menu offers no undo once nothing would finish it and a later
+  `/var/lib/mars-boot` (`held` with it, and `mars-undo-held.conf` is emptied), so the menu offers no undo once nothing would finish it and a later
   install starts clean. Not when an undo entry may be the only one that starts (an undo `after`
   hasn't finished, no main entry, or `image_trouble`), when the ESP can't be mounted (its
   entries would stay out of sight), or when one couldn't be dropped: then the state stays (and
@@ -368,7 +397,7 @@ empty undo entry is refused.
 
 ## Installed files
 
-`make install`: the script in `/usr/lib/mars-undo/`, the three pacman hooks, the seven system
+`make install`: the script in `/usr/lib/mars-undo/`, the four pacman hooks, the seven system
 units, enabled by links in `/usr/lib` (no `systemctl enable` needed: `mars-undo-mark` wanted by
 `sysinit.target`, `mars-undo-check` required by `boot-complete.target`, `mars-undo-after`
 wanted by `multi-user.target`, `mars-undo-sleep` wanted by `hibernate.target`,
@@ -418,8 +447,6 @@ and `ProtectHome=yes`; the initrd's units have no users to keep out. Every verb 
 
 ## Not yet
 
-- Holding the undone packages until newer versions are out, and showing `undone-notice` in the
-  shell.
 - Restoring an older snapshot from Settings (arms the same entry with that snapshot's number and
   saved image), and the ISO's Repair mode.
 - The mkinitcpio hook goes into `HOOKS` only on the installer's layout: `mars-undo-initrd`

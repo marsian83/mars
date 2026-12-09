@@ -1,8 +1,11 @@
 #!/usr/bin/python3 -I
 """Mars's pacman repositories: /etc/pacman.conf is Mars's, put back by every update.
 
-It lists Arch's core and extra, then includes two files:
+It lists Arch's core and extra, then includes three files:
   /etc/pacman.d/multilib.conf   Arch's 32-bit repository (Steam, Wine): on unless turned off
+  /etc/pacman.d/mars-undo-held.conf  the IgnorePkg of the packages an undone update brought
+                                (mars-undo writes it; this makes it when it is missing, as pacman
+                                refuses an Include that isn't there)
   /etc/pacman.d/local.conf      this machine's own options and repositories, only added to
 
 Whenever pacman.conf isn't Mars's (the first time, or edited by hand since), what it has
@@ -26,6 +29,7 @@ CONF = Path("/etc/pacman.conf")
 BACKUP = Path("/etc/pacman.conf.before-mars")
 LOCAL = Path("/etc/pacman.d/local.conf")
 MULTILIB = Path("/etc/pacman.d/multilib.conf")
+HELD = Path("/etc/pacman.d/mars-undo-held.conf")
 
 MARS_OPTIONS = """\
 HoldPkg = pacman glibc
@@ -51,6 +55,7 @@ Include = /etc/pacman.d/mirrorlist
 Include = /etc/pacman.d/mirrorlist
 
 Include = /etc/pacman.d/multilib.conf
+Include = /etc/pacman.d/mars-undo-held.conf
 Include = /etc/pacman.d/local.conf
 """
 
@@ -61,6 +66,10 @@ Include = /etc/pacman.d/mirrorlist
 
 MULTILIB_OFF = """\
 # Multilib is off. mars-multilib on turns it back on.
+"""
+
+HELD_NONE = """\
+# Written by mars-undo: the packages an undone update brought are held back here.
 """
 
 LOCAL_HEAD = """\
@@ -175,6 +184,8 @@ def changes() -> list[tuple[Path, str, str]]:
         todo.append((LOCAL, moved, "this machine's own pacman options and repositories"))
     if read(MULTILIB) not in (MULTILIB_ON, MULTILIB_OFF):
         todo.append((MULTILIB, MULTILIB_ON, "multilib on: Steam, Wine and other 32-bit apps"))
+    if read(HELD) is None:
+        todo.append((HELD, HELD_NONE, "the packages mars-undo holds back (none yet)"))
     if conf != MARS_CONF:
         todo.append((CONF, MARS_CONF, "Mars's repositories: core, extra, multilib"))
     return todo

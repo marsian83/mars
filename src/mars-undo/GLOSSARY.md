@@ -110,3 +110,10 @@ The single signed file (kernel, initramfs and command line) the machine starts f
 main one is `EFI/mars/mars.efi`; an undo point keeps a copy of the one it ran on.
 _Avoid_: kernel image, UKI (in text for people; fine for the file format), initrd (that is
 only the part inside it)
+
+## After an undo
+
+**Held package**:
+A package the undone update brought, kept out of every update (pacman skips it) until the
+repositories offer a version newer than the one that was undone.
+_Avoid_: pinned, frozen, blocked

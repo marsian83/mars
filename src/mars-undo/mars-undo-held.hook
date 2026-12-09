@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Ending the hold on packages the repositories have newer versions of...
+When = PostTransaction
+Exec = /usr/lib/mars-undo/mars-undo held-release

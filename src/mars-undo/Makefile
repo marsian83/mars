@@ -5,6 +5,7 @@ install:
 	install -Dm644 mars-undo-prepare.hook $(DESTDIR)/usr/share/libalpm/hooks/00-mars-undo-prepare.hook
 	install -Dm644 mars-undo-arm.hook $(DESTDIR)/usr/share/libalpm/hooks/zzz-mars-undo-arm.hook
 	install -Dm644 mars-undo-removals.hook $(DESTDIR)/usr/share/libalpm/hooks/00-mars-undo-note-removals.hook
+	install -Dm644 mars-undo-held.hook $(DESTDIR)/usr/share/libalpm/hooks/zzz-mars-undo-held.hook
 	install -Dm644 -t $(DESTDIR)/usr/lib/systemd/system mars-undo-check.service mars-undo-after.service mars-undo-mark.service mars-undo-give-back.service mars-undo-initrd.service mars-undo-sleep.service
 	for target in hibernate hybrid-sleep suspend-then-hibernate; do \
 		install -dm755 $(DESTDIR)/usr/lib/systemd/system/$$target.target.wants && \

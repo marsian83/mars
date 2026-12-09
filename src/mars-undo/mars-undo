@@ -67,6 +67,10 @@ cut_off_mark=$state/cut-off
 cut_off_when=$state/cut-off.when
 # in pacman's database folder: the entries a mend set aside until what takes their place is in
 torn=mars-undo-torn
+# the packages the last undone update brought, NAME<TAB>VERSION (the undone version), for the
+# session to show and for held_release; and the pacman.conf piece that makes pacman skip them
+held=$state/held
+held_conf=/etc/pacman.d/mars-undo-held.conf
 # this boot passed the check: an emergency shell later is someone's own
 good=/run/mars-undo/good
 crashes=3
@@ -1411,6 +1415,99 @@ sleep_before() {
   printf '%s\n' "$entry" >"$before_sleep"
 }
 
+# The packages the undone update brought, as NAME<TAB>VERSION: those the undone system's pacman
+# database holds at a version newer than the restored system's, or that the restored one lacks
+packages_brought_by() {
+  local undone_db=$1 name version
+  local -A installed=()
+  [ -d "$undone_db/local" ] || return 1
+  while read -r name version; do installed[$name]=$version; done < <(pacman -Q)
+  pacman --dbpath "$undone_db" -Q | while read -r name version; do
+    [ -n "${installed[$name]:-}" ] && [ "$(vercmp "$version" "${installed[$name]}")" -le 0 ] && continue
+    printf '%s\t%s\n' "$name" "$version"
+  done
+}
+
+# pacman.conf's piece for the hold: IgnorePkg for the held packages that are installed (pacman
+# asks before installing an ignored name that isn't). A file of its own, as pacman skips only
+# what its configuration names; written only when it changes, and a file even when empty, as
+# pacman refuses an Include of one that is missing
+held_conf_sync() {
+  local text name names=()
+  if [ -s "$held" ]; then
+    while IFS=$'\t' read -r name _; do
+      [ -z "$name" ] || ! pacman -Qq -- "$name" >/dev/null 2>&1 || names+=("$name")
+    done <"$held"
+  fi
+  text='# Written by mars-undo: the packages an undone update brought are held back here.
+'
+  if [ "${#names[@]}" -gt 0 ]; then
+    text+="[options]
+IgnorePkg = ${names[*]}
+"
+  fi
+  if [ -e "$held_conf" ] && [ "$(cat "$held_conf")" = "${text%$'\n'}" ]; then return 0; fi
+  { umask 022 && printf '%s' "$text" | put "$held_conf"; } || { say "couldn't write $held_conf"; return 1; }
+}
+
+# The hold on a package ends once the repositories offer a version newer than the one the undone
+# update brought (it is dropped from $held, and pacman updates it again), or no longer offer it at
+# all, or the system has it at that version or later. It is decided here, from the sync databases
+# as they are: at each update (the Store's and mars-update's, once they have refreshed the
+# databases) and after each pacman transaction, which covers one typed by hand. Never by a timer:
+# the hold has nothing to do between updates, and a database that wasn't refreshed holds nothing
+# back wrongly, it only ends the hold later. An empty answer from pacman (no database yet) ends
+# nothing.
+held_release() {
+  local offers name version line repo kept=() ended=0 every_repo=1
+  local -A offered=() installed=() listed=()
+  # one writer of $held at a time: after's, the hook's, the Store's and mars-update's
+  # (no state folder yet, no hold: the pacman.conf piece is still written)
+  [ ! -d "$state" ] || { exec 8<"$state" && flock 8; } || return 1
+  if [ -s "$held" ]; then
+    offers=$(pacman "$@" -Sl 2>/dev/null) && [ -n "$offers" ] || {
+      say "pacman lists no packages: the hold stays as it is"
+      held_conf_sync
+      return 0
+    }
+    while read -r repo name version _; do
+      listed[$repo]=1
+      [ -n "${offered[$name]:-}" ] || offered[$name]=$version
+    done <<<"$offers"
+    # a repository whose database is missing or empty (a sync that failed) isn't "no longer offered"
+    while read -r repo; do
+      [ -z "$repo" ] || [ -n "${listed[$repo]:-}" ] || every_repo=
+    done < <(pacman-conf --repo-list 2>/dev/null || echo -)
+    while read -r name version; do installed[$name]=$version; done < <(pacman "$@" -Q)
+    while IFS= read -r line || [ -n "$line" ]; do
+      IFS=$'\t' read -r name version <<<"$line"
+      [ -n "$name" ] || continue
+      if [ -z "${offered[$name]:-}" ] && [ -z "$every_repo" ]; then
+        kept+=("$name"$'\t'"$version")
+        continue
+      elif [ -z "${offered[$name]:-}" ]; then
+        say "$name is in no repository: no longer held"
+      elif [ "$(vercmp "${offered[$name]}" "$version")" -gt 0 ]; then
+        say "${offered[$name]} of $name is out, newer than $version: no longer held"
+      elif [ -n "${installed[$name]:-}" ] && [ "$(vercmp "${installed[$name]}" "$version")" -ge 0 ]; then
+        say "$name is at $version or later: no longer held"
+      else
+        kept+=("$name"$'\t'"$version")
+        continue
+      fi
+      ended=1
+    done <"$held"
+    if [ "$ended" = 1 ]; then
+      if [ "${#kept[@]}" -gt 0 ]; then
+        { umask 022 && printf '%s\n' "${kept[@]}" | put "$held"; } || { say "couldn't write $held"; return 1; }
+      else
+        rm -f "$held" && sync -f "$state"
+      fi
+    fi
+  fi
+  held_conf_sync
+}
+
 # only the same tries with fewer left: a sleep with no start in it changes nothing, and an arm or
 # a bless since (a pacman frozen mid-update) names the entry anew
 sleep_after() {
@@ -1618,7 +1715,7 @@ delete_tree() {
 }
 
 after() {
-  local number uuid kept when undone source unmarked entry failed=
+  local number uuid kept when undone source unmarked entry failed= brought= brought_ok=
   drop_leftovers "$esp"
   if [ -e "$state/undo-missing" ]; then
     read -r number _ <"$state/undo-missing" || true
@@ -1675,14 +1772,26 @@ after() {
   mkdir -p "$top"
   mount -o subvolid=5 "$(findmnt -n -o SOURCE --target / | sed 's/\[.*//')" "$top"
   trap 'umount /run/mars-undo/top' EXIT
+  if brought=$(packages_brought_by "$top/$kept$(pacman_dbpath "")"); then brought_ok=1; fi
   for undone in "$top"/@undone-*; do
     [[ -d $undone && ${undone##*/} =~ ^@undone-[0-9]{8}-[0-9]{6}$ && ${undone##*/} != "$kept" ]] || continue
     delete_tree "$top" "${undone##*/}" || say "couldn't delete ${undone##*/}"
   done
   umount "$top"
   trap - EXIT
+  # before the notice: the session reads the hold when the notice appears
+  if [ -n "$brought_ok" ]; then
+    (
+      exec 8<"$state" && flock 8 || exit 1
+      { umask 022 && printf '%s' "${brought:+$brought$'\n'}" | put "$held"; } || say "couldn't write $held"
+      [ -s "$held" ] || rm -f "$held"
+      held_conf_sync || true
+    ) || say "couldn't write $held"
+  else
+    say "couldn't tell which packages the undone update brought: none are held"
+  fi
   printf '{"updated": "%s", "snapshot": %s, "kept": "%s"}\n' "${when:-unknown}" "$number" "$kept" |
-    put "$state/undone-notice"
+    { umask 022 && put "$state/undone-notice"; }
   [ -z "$failed" ] || return 1
   mv "$state/undone" "$state/undone-handled"
   sync -f "$state"
@@ -1736,6 +1845,7 @@ uninstall() {
   else
     if command -v snapper >/dev/null; then release_unfinished ""; fi
     find "$state" -mindepth 1 -delete 2>/dev/null || say "couldn't empty $state"
+    held_conf_sync || true
   fi
   # read the way mkinitcpio reads them: its config, then each drop-in in version order, as shell
   if (
@@ -1756,6 +1866,7 @@ uninstall() {
 case ${1:-} in
   check | initrd | after | stuck | notice | mark | give-back | undo-now | sleep-before | sleep-after | uninstall) "${1//-/_}" ;;
   removals) shift; note_removals "$@" ;;
+  held-release) shift; held_release "$@" ;;
   prepare | arm | unlock | finish | redo) command=$1; shift; "$command" "$@" ;;
-  *) echo "usage: mars-undo prepare|arm|check|give-back|initrd|after|undo-now|stuck|notice|unlock|mark|sleep-before|sleep-after|uninstall|removals -|finish|redo [PACMAN_OPTION...]" >&2; exit 2 ;;
+  *) echo "usage: mars-undo prepare|arm|check|give-back|initrd|after|undo-now|stuck|notice|unlock|held-release|mark|sleep-before|sleep-after|uninstall|removals -|finish|redo [PACMAN_OPTION...]" >&2; exit 2 ;;
 esac
