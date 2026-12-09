@@ -313,14 +313,21 @@ class Cleaner:
         return self.tokenizer.decode(out, skip_special_tokens=True)
 
     def probe(self):
-        """Seconds a typical cleanup would take here (device.py): the time to read a token
-        and to write one, measured after a first run, which may still be preparing."""
+        """(seconds a typical cleanup would take here, the share of the processor other
+        programs used meanwhile) (device.py). From the time to read a token and to write
+        one: the best of three runs, the first of which may still be preparing, so a
+        moment's slowness doesn't turn cleanup off; two where that's hopeless already."""
         import time
+        from .device import LIMIT_S, TYPICAL_READ, TYPICAL_WRITTEN, others_meter
         np = self.np
+        best = float("inf")
+        others = others_meter()
         with self.lock:
             sample = self._ids(" ".join(["the meeting moved to Wednesday at ten"] * 8))[:, :32]
             one = np.array([[int(sample[0, 0])]], np.int64)
-            for _ in range(2):
+            for run in range(3):
+                if run == 2 and best > 4 * LIMIT_S:
+                    break
                 self.lm.reset_state()
                 began = time.monotonic()
                 self._run(sample, 0)
@@ -329,8 +336,8 @@ class Cleaner:
                 for i in range(4):
                     self._run(one, sample.shape[1] + i)
                 written = (time.monotonic() - began) / 4
-        from .device import TYPICAL_READ, TYPICAL_WRITTEN
-        return TYPICAL_READ * read + TYPICAL_WRITTEN * written
+                best = min(best, TYPICAL_READ * read + TYPICAL_WRITTEN * written)
+        return best, others()
 
     def __call__(self, text):
         with self.lock:
@@ -344,16 +351,20 @@ class Cleaner:
 def load_cleaner(core, device):
     """(the cleanup model on device, warmed, None), or (None, why it can't run here):
     measured the first time on this device, then known without loading (device.py)."""
-    from .device import cleanup_off, keep, measured
+    from .device import cleanup_off, keep, measured, verdict
     seconds = measured(core, device)
     if seconds is not None and cleanup_off(seconds):
         return None, cleanup_off(seconds)
+    if not QWEN.is_dir():  # install.sh downloads it, as no kept verdict says off
+        return None, "its model isn't downloaded yet"
     cleaner = Cleaner(core, device)
     if seconds is None:
-        seconds = cleaner.probe()
-        keep(core, device, seconds)
-        if cleanup_off(seconds):
-            return None, cleanup_off(seconds)
+        seconds, others = cleaner.probe()
+        off, sure = verdict(seconds, others)
+        if sure:
+            keep(core, device, seconds)
+        if off:
+            return None, off  # with it kept, install.sh deletes the model
     cleaner.warm()
     return cleaner, None
 

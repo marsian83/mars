@@ -52,10 +52,38 @@ if [ $first = 1 ] && [ "$(df --output=avail -BM "$data" | tail -1 | tr -dc 0-9)"
   fail "needs about 9 GB free to download its models"
 fi
 # Asks the model host only when something's missing or fetch.py's pins changed, so a
-# setup.sh run (which runs this every time) doesn't need the network
+# setup.sh run (which runs this every time) doesn't need the network. A model's folder is
+# there only once all of it is (fetch.py).
+# The cleanup model goes where a kept measurement says it's too slow (mars_dictate/device.py:
+# by prepare below, or by the daemon since): deleted here only, under the lock, not fetched
+# again while that holds, and fetched again once it doesn't (`mars-dictate retest`, another
+# GPU). kept-off: 0 off, 1 not, 2 couldn't tell (then neither).
+qwen_name=qwen3.5-4b-int4
+qwen=$data/models/$qwen_name
+kept_off() {
+  PYTHONPATH=$here "$venv/bin/python" -m mars_dictate kept-off
+}
+drop_cleanup_model() {
+  [ -e "$qwen" ] || [ -e "$qwen.part" ] || return 0
+  echo "cleanup is too slow on this machine: its model goes"
+  rm -rf "$qwen" "$qwen.part"
+}
+kept_off
+cleanup=$?
+[ $cleanup = 0 ] && drop_cleanup_model
+without=()
+[ $cleanup = 1 ] || without=("$qwen_name")
 models_want=$(sha1sum <"$here/fetch.py")
-if [ $first = 1 ] || [ "$(cat "$data/models.stamp" 2>/dev/null)" != "$models_want" ]; then
-  python3 "$here/fetch.py" "$data/models" || fail "couldn't download its models"
+fetched=0
+if [ $first = 1 ] || [ "$(cat "$data/models.stamp" 2>/dev/null)" != "$models_want" ] ||
+  { [ ! -d "$qwen" ] && [ $cleanup = 1 ]; }; then
+  python3 "$here/fetch.py" "$data/models" "${without[@]}"
+  case $? in
+    0) fetched=1 ;;
+    4) ;; # nothing was missing
+    3) fail "needs more free space to download its models" ;;
+    *) fail "couldn't download its models" ;;
+  esac
   echo "$models_want" >"$data/models.stamp"
 fi
 
@@ -76,20 +104,22 @@ fi
 rm -f "$parakeet/encoder-model.onnx" "$parakeet/encoder-model.onnx.data" \
   "$parakeet/encoder-fp16.xml" "$parakeet/encoder-fp16.bin"
 # the cleanup model runs text-only (cleanup.py): an older install's vision parts can go
-rm -f "$data"/models/qwen3.5-4b-int4/openvino_vision_* "$data"/models/qwen3.5-4b-int4/openvino_mtp_*
+rm -f "$qwen"/openvino_vision_* "$qwen"/openvino_mtp_*
 
 # Compile both once (cached in ~/.cache/mars-dictate) and measure whether cleanup is quick
-# enough here (mars_dictate/device.py): on first install, and when the venv (OpenVINO) changed
-if [ $first = 1 ] || [ $rebuilt = 1 ]; then
+# enough here (mars_dictate/device.py): on first install, when the venv (OpenVINO) changed,
+# and when models came
+if [ $first = 1 ] || [ $rebuilt = 1 ] || [ $fetched = 1 ]; then
   echo "compiling the models"
   PYTHONPATH=$here "$venv/bin/python" -m mars_dictate prepare || fail "couldn't load its models"
+  kept_off && drop_cleanup_model
 fi
 
 touch "$data/ready"
 # The service waits for "ready". One already running restarts if it's on an old venv's
 # libraries, or a model changed under it: setup.sh restarts it for new code at once, and
 # that code may want a model this run only now made.
-if [ $rebuilt = 1 ] || [ $converted = 1 ]; then
+if [ $rebuilt = 1 ] || [ $converted = 1 ] || [ $fetched = 1 ]; then
   systemctl --user restart mars-dictate.service
 else
   systemctl --user start mars-dictate.service

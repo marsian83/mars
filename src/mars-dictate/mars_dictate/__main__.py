@@ -1,5 +1,5 @@
-"""mars-dictate daemon | file WAV... | cases | prepare | words [add HEARD MEANT | forget HEARD]
-| snippets [add PHRASE TEXT | forget PHRASE]
+"""mars-dictate daemon | file WAV... | cases | prepare | kept-off | retest
+| words [add HEARD MEANT | forget HEARD] | snippets [add PHRASE TEXT | forget PHRASE]
 (start/stop/cancel: bin/mars-dictate)"""
 import sys
 import time
@@ -169,6 +169,27 @@ def snippet_list(args):
     return 0
 
 
+def retest():
+    """Forget whether cleanup is quick enough here (device.py): the daemon starts again and
+    measures at the next cleanup, and the install downloads the cleanup model if it was
+    deleted (and measures it once it's there)."""
+    import subprocess
+    from .device import forget
+    from .paths import RUNTIME
+    forget()
+    if (RUNTIME / "mars" / "dictate-off").exists():  # Activity's switch: nothing may download
+        print("forgotten: measured again once dictation is switched on")
+        return 0
+    failed = False
+    for verb, unit in (("try-restart", "mars-dictate.service"), ("start", "mars-dictate-install.service")):
+        failed |= subprocess.run(["systemctl", "--user", verb, "--no-block", unit]).returncode != 0
+    if failed:
+        print("forgotten, but systemctl failed: it's measured again at the next login", file=sys.stderr)
+        return 1
+    print("measuring again; where the cleanup model was deleted, it downloads first")
+    return 0
+
+
 def main():
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
     if cmd == "daemon":
@@ -187,6 +208,18 @@ def main():
         load()
         print(f"compiled and warmed in {time.monotonic() - t:.0f} s")
         return 0
+    if cmd == "kept-off":  # install.sh: 0 when the cleanup model can go (device.py), 1 not, 2 unsure
+        from .device import any_kept_off, kept_off
+        if not any_kept_off():
+            return 1
+        try:
+            import openvino as ov
+            return 0 if kept_off(ov.Core()) else 1
+        except Exception as e:  # neither delete the model nor download it on a broken venv
+            print(f"kept-off: {e}", file=sys.stderr)
+            return 2
+    if cmd == "retest":
+        return retest()
     print(__doc__, file=sys.stderr)
     return 2
 

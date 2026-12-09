@@ -7,6 +7,7 @@
 #   mars-dictate again               type the last dictation again (Ctrl + the key)
 #   mars-dictate learn               the selected words fix the last dictation: learn them (Ctrl+Alt + the key)
 #   mars-dictate file WAV...         transcribe and clean recordings, print what would be typed
+#   mars-dictate retest              measure again whether cleanup is quick enough on this machine
 # Also:
 #   mars-dictate start|stop|cancel   key down / key up / Esc (hypr bindings/dictate.lua; Esc is bound by the daemon)
 #   mars-dictate daemon              the daemon (mars-dictate.service)

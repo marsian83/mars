@@ -2,8 +2,13 @@
 
 Each model is pinned to a revision. A file is fetched only when it's missing or has the
 wrong size, and resumes where a cut-off download stopped, so running this again is cheap.
+Models named after MODELS are left out: the cleanup model where a kept measurement says it's
+too slow (mars_dictate/device.py). A model not there yet is fetched into NAME.part and renamed
+once whole, so a folder named after a model always holds all of it: install.sh and the daemon
+go by that.
 """
 import json
+import shutil
 import sys
 import urllib.request
 from pathlib import Path
@@ -21,6 +26,9 @@ MODELS = {
 SKIP = ("openvino_vision_", "openvino_mtp_")
 # Already converted, so the fp32 encoder isn't needed again
 DONE_WITHOUT = {"encoder-model.onnx", "encoder-model.onnx.data"}
+# exit codes besides 0 (something was downloaded) and 1 (failed)
+NO_ROOM = 3  # what's missing doesn't fit
+NOTHING = 4  # nothing was missing
 
 
 def listing(repo, rev):
@@ -40,11 +48,18 @@ def fetch(url, dest, size):
     part.rename(dest)
 
 
-def main(root):
-    root = Path(root)
+def missing(root, without):
+    """(url, dest, size) of each file still to fetch, every listing asked first so the whole
+    download's size is known before the first byte, and the (NAME.part, NAME) folders to
+    rename after; none of the models named in without"""
+    wanted, new = [], []
     for name, (repo, rev, files) in MODELS.items():
+        if name in without:
+            continue
         target = root / name
-        target.mkdir(parents=True, exist_ok=True)
+        if not target.is_dir():
+            new.append((root / f"{name}.part", target))
+            target = new[-1][0]
         converted = (target / "encoder-int8.xml").exists() or (target / "encoder-fp16.xml").exists()
         sizes = listing(repo, rev)
         for path in files or [p for p in sizes if p not in (".gitattributes", "README.md") and not p.startswith(SKIP)]:
@@ -53,9 +68,31 @@ def main(root):
             dest = target / path
             if dest.exists() and dest.stat().st_size == sizes[path]:
                 continue
-            print(f"downloading {name}/{path} ({sizes[path] / 1e6:.0f} MB)", flush=True)
-            fetch(f"https://huggingface.co/{repo}/resolve/{rev}/{path}", dest, sizes[path])
+            wanted.append((f"https://huggingface.co/{repo}/resolve/{rev}/{path}", dest, sizes[path]))
+    return wanted, new
+
+
+def main(root, without=()):
+    root = Path(root)
+    wanted, new = missing(root, without)
+    have = 0
+    for _, dest, _ in wanted:
+        part = dest.with_name(dest.name + ".part")
+        have += part.stat().st_size if part.exists() else 0
+    need = sum(size for _, _, size in wanted) - have
+    if shutil.disk_usage(root).free < need + (500 << 20):
+        print(f"not enough room: {need / 1e9:.1f} GB to download", file=sys.stderr)
+        sys.exit(NO_ROOM)
+    for url, dest, size in wanted:
+        print(f"downloading {dest.relative_to(root)} ({size / 1e6:.0f} MB)", flush=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fetch(url, dest, size)
+    for part, target in new:
+        part.mkdir(parents=True, exist_ok=True)  # one whose files were all there already
+        part.rename(target)
+    if not wanted:
+        sys.exit(NOTHING)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2:])

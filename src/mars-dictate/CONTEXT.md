@@ -30,7 +30,11 @@ at hand), 2026-12-09:
   only where that's quick (session.py LIVE_BUDGET_S): 0.74 cores while talking (1.95 reading
   them every pass), done 0.8-3.4 s after key up, mostly waiting for the pass under way.
 - Cleanup: 70 s to the first word with the whole prompt, 0.62 s per word written, 5.9 GB at
-  peak: the probe puts a correction at ~17 s, so it stays off there.
+  peak: the probe puts a correction at ~17 s, so it stays off there and its model is deleted.
+- The probe tracks real cleanups, but load moves both: under a build the Arc GPU measured
+  ~3 s (140 ms a word written, real cleanups 1.5-1.9 s) where idle it does ~1 s. Hence
+  device.py's margins, and "busy" measured as other programs' share of the processor during
+  the probe: the load average counted the probe's own 3 GB read and compute.
 - Vulkan (llama.cpp) is the one route to AMD, NVIDIA and old Intel GPUs; not taken yet.
 
 ## Silence
