@@ -41,7 +41,6 @@ Memory (measured: speech to text ~1.0–1.3 GB, cleanup 2.3 GB; the GPU uses sys
   out of the way early: cleanup goes below LOW, everything below CRITICAL. Speech to text
   comes back once there's room again (RELOAD).
 """
-import gc
 import json
 import queue
 import signal
@@ -54,139 +53,18 @@ import time
 from . import history, indicator, insert, lower, settings, words
 from .audio import Recorder, mic_muted
 from .device import any_kept_off, tell_off
+from .escape import esc, esc_left_bound
+from .models import CRITICAL, LOW, RELOAD, Models, available, log
+from .paths import SOCKET
 from .session import Session, lead, settle, trail
-from .paths import CACHE, SOCKET
 
 CLEANUP_IDLE = 3 * 60  # seconds without a dictation before the cleanup model goes
-LOW, CRITICAL, RELOAD = 0.12, 0.06, 0.20  # shares of RAM available (MemAvailable)
 TAP = 0.3  # a press shorter than this is a slip, not a dictation
 DOUBLE_TAP = 0.4  # a press this soon after a tap starts hands-free
 HEAR_WAIT = 60  # s a hear request waits for a dictation to end, or the model to load
 HANDS_FREE_MIN = 0.5  # a press sooner than this after hands-free started doesn't end it (a bounce)
 LEARN_S = 60  # how long after a dictation the user's fixes to it are learned
 LOOK_S = 1  # how often the field is looked at meanwhile
-
-
-def log(*parts):
-    print(*parts, flush=True)
-
-
-def available():
-    """Share of RAM available, 0..1. MemTotal and MemAvailable are /proc/meminfo's first and
-    third lines: no need to read the other fifty."""
-    with open("/proc/meminfo") as f:
-        total, _, avail = (int(f.readline().split()[1]) for _ in range(3))
-    return avail / total
-
-
-class Models:
-    """Speech to text and cleanup, each loaded and dropped on its own."""
-
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.ready = threading.Event()  # speech to text
-        self.cleaner_ready = threading.Event()
-        self.asr = self.cleaner = None
-        self.loading = self.cleaner_loading = None
-        self.error = None
-        self.cleanup_off = None  # why cleanup can't run on this machine (device.py)
-        self.core = None
-        self.device = None
-
-    def _core(self):
-        if self.core is None:
-            import openvino as ov
-            from .device import pick
-            core = ov.Core()
-            core.set_property({"CACHE_DIR": str(CACHE)})
-            self.device = pick(core)
-            self.core = core
-            log(f"models run on the {self.device}")
-        return self.core
-
-    def ensure(self):
-        """Start loading speech to text if it isn't loaded or loading. Doesn't wait."""
-        with self.lock:
-            if self.ready.is_set() or (self.loading and self.loading.is_alive()):
-                return
-            self.error = None
-            self.loading = threading.Thread(target=self._load_asr, daemon=True)
-            self.loading.start()
-
-    def _load_asr(self):
-        started = time.monotonic()
-        try:
-            from .asr import Transcriber
-            core = self._core()
-            asr = Transcriber(core, self.device)
-            asr.warm()  # every window length a session uses: none waits for the GPU to prepare
-        except Exception as e:  # missing models, no GPU runtime: say so, keep running
-            self.error = str(e)
-            log(f"loading speech to text failed: {e}")
-            return
-        self.asr = asr
-        self.ready.set()
-        log(f"speech to text ready in {time.monotonic() - started:.1f} s")
-
-    def want_cleaner(self):
-        """Start loading the cleanup model if it isn't loaded or loading (and the user wants
-        it, and there's room: not below LOW). Doesn't wait."""
-        if not settings.get("cleanup") or available() < LOW or self.cleanup_off:
-            return
-        with self.lock:
-            if self.cleaner_ready.is_set() or (self.cleaner_loading and self.cleaner_loading.is_alive()):
-                return
-            self.cleaner_loading = threading.Thread(target=self._load_cleaner, daemon=True)
-            self.cleaner_loading.start()
-
-    def _load_cleaner(self):
-        started = time.monotonic()
-        try:
-            from .cleanup import load_cleaner
-            cleaner, off = load_cleaner(self._core(), self.device)
-        except Exception as e:
-            log(f"loading the cleanup model failed: {e}")
-            return
-        tell_off(off)
-        if off:
-            self.cleanup_off = off
-            log(f"cleanup is off: {off}")
-            return
-        self.cleaner = cleaner
-        self.cleaner_ready.set()
-        log(f"cleanup ready in {time.monotonic() - started:.1f} s")
-
-    def get_cleaner(self, until=None):
-        """The cleanup model, or None (the rules alone): it's turned off, or not loaded.
-        Not loaded, it starts loading for next time (want_cleaner), and a load under way is
-        waited for only until `until` (an Event: key up) is set. Never waits without one."""
-        if not settings.get("cleanup"):
-            return None
-        self.want_cleaner()
-        while until is not None and not until.is_set() and not self.cleaner_ready.is_set():
-            loading = self.cleaner_loading
-            if not (loading and loading.is_alive()):
-                break
-            self.cleaner_ready.wait(0.05)
-        return self.cleaner if self.cleaner_ready.is_set() else None
-
-    def drop_cleaner(self, why):
-        with self.lock:
-            if not self.cleaner_ready.is_set():
-                return
-            self.cleaner_ready.clear()
-            self.cleaner = None
-        gc.collect()
-        log(f"cleanup model dropped ({why})")
-
-    def drop_asr(self, why):
-        with self.lock:
-            if not self.ready.is_set():
-                return
-            self.ready.clear()
-            self.asr = None
-        gc.collect()
-        log(f"speech to text dropped ({why})")
 
 
 class Daemon:
@@ -506,45 +384,6 @@ class Daemon:
             self.dropped_for_memory = False
             log(f"{free:.0%} of RAM free again: loading speech to text")
             self.models.ensure()
-
-
-_esc_calls = queue.Queue()
-
-
-_ESC_ON = ('mars_dictate_esc = mars_copilot_key == nil and "SUPER + SHIFT + Escape" or mars_copilot_key.escape'
-           ' hl.bind("Escape", hl.dsp.exec_cmd("mars-dictate cancel"), { description = "Cancel dictation" })'
-           ' if mars_dictate_esc then hl.bind(mars_dictate_esc, hl.dsp.exec_cmd("mars-dictate cancel")) end')
-_ESC_OFF = ('hl.unbind("Escape")'
-            ' if mars_dictate_esc then hl.unbind(mars_dictate_esc) end mars_dictate_esc = nil')
-
-
-def esc(on):
-    """Esc cancels while a dictation is on, and is the app's again after. Done by one thread,
-    in order (a tap binds and unbinds within ms), so the key press isn't held up by hyprctl.
-    While the Copilot key is held the firmware holds its modifiers too (Super+Shift), so Esc
-    arrives as Super+Shift+Esc then: that chord is bound as well, as copilot-key.lua names it
-    (mars_copilot_key.escape), and kept in Hyprland's mars_dictate_esc for the unbind. No other
-    Esc chord (Super+Esc and the like keep their own binds)."""
-    _esc_calls.put(_ESC_ON if on else _ESC_OFF)
-
-
-def _esc_worker():
-    while True:
-        subprocess.run(["hyprctl", "eval", _esc_calls.get()], stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, env=insert.ENV)
-
-
-threading.Thread(target=_esc_worker, daemon=True).start()
-
-
-def esc_left_bound():
-    """Whether a daemon before this one died with Esc bound (it's never bound otherwise)."""
-    try:
-        import json
-        out = subprocess.run(["hyprctl", "binds", "-j"], capture_output=True, text=True, timeout=2, env=insert.ENV)
-        return any(b.get("key") == "Escape" and b.get("description") == "Cancel dictation" for b in json.loads(out.stdout))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return False
 
 
 def bind():
