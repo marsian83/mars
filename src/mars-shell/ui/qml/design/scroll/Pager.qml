@@ -11,8 +11,9 @@ Item {
     property alias before: beforePage.data
     property alias after: afterPage.data
     signal stepped(int by)
-    signal scrolled(point pixels, point angle, bool phased, point at)
+    signal scrolled(point pixels, point angle, bool phased, point at, bool zooms)
     signal tapped(point at)
+    signal lifted()
 
     readonly property real turnShare: 0.25
     readonly property real flick: 400
@@ -115,7 +116,7 @@ Item {
         samples = samples.map(sample => [sample[0], sample[1] + by * page])
     }
 
-    function strokeMoved(pixels: point, angle: point, at: point): void {
+    function strokeMoved(pixels: point, angle: point, at: point, zooms: bool): void {
         silence.restart()
         const moved = Qt.point(unclaimed.x + pixels.x, unclaimed.y + pixels.y)
         if (stroke === "") {
@@ -130,22 +131,24 @@ Item {
         if (stroke === "pages")
             follow(raw + moved.x)
         else
-            scrolled(moved, angle, true, at)
+            scrolled(moved, angle, true, at, zooms)
     }
-    function wheeled(pixels: point, angle: point, phase: int, at: point): void {
+    function wheeled(pixels: point, angle: point, phase: int, at: point, zooms: bool): void {
         if (phase === Qt.NoScrollPhase && angle.x !== 0 && angle.y === 0)
             turn(angle.x > 0 ? -1 : 1)
         else if (phase === Qt.NoScrollPhase)
-            scrolled(pixels, angle, false, at)
+            scrolled(pixels, angle, false, at, zooms)
         else if (phase === Qt.ScrollEnd)
             strokeEnded()
         else
-            strokeMoved(pixels, angle, at)
+            strokeMoved(pixels, angle, at, zooms)
     }
     function strokeEnded(): void {
         silence.stop()
         if (stroke === "pages")
             letGo()
+        else if (stroke === "content")
+            lifted()
         stroke = ""
         unclaimed = Qt.point(0, 0)
     }
@@ -188,7 +191,8 @@ Item {
             target: null
             orientation: Qt.Horizontal | Qt.Vertical
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: event => pager.wheeled(event.pixelDelta, event.angleDelta, event.phase, fingersWheel.point.position)
+            onWheel: event => pager.wheeled(event.pixelDelta, event.angleDelta, event.phase, fingersWheel.point.position,
+                                            (event.modifiers & Qt.ControlModifier) !== 0)
         }
         DragHandler {
             target: null

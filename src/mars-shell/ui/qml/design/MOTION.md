@@ -96,7 +96,9 @@ A stroke is decided once it has moved 8 px in all (the first event of a sideways
 vertical, and deciding on it lost the whole swipe): sideways (and `fingersTurn`) pages, anything
 else goes on as `scrolled` to the page, with the held pixels, where `Zoomable` zooms on a vertical
 stroke (1.25 per 20 px) or pans once zoomed (from the first event on: without `fingersTurn` there
-is nothing to decide).
+is nothing to decide). The end of a stroke passed on that way comes as `lifted()`, so a page that
+scrolls through Elastic (a PDF) coasts from the lift: a lift seen only after `letGoMs` of silence
+would measure no speed.
 The Pager owns the only wheel there, on an item above the pages; it takes every event (see
 "Wheels"). A mouse wheel has no scroll phase: tilted sideways it turns, rolled it zooms at the
 pointer. Zoom keeps the point under the pointer (or pinch centre) still; a zoomed picture never

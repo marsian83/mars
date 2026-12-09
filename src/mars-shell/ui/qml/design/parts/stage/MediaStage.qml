@@ -12,6 +12,7 @@ FocusScope {
     property int count: 0
     property bool fingersTurn: true
     property bool keptOpen: false
+    property bool chromeShown: true
     property var actions: []
     property Item strip: null
     property rect media
@@ -21,8 +22,9 @@ FocusScope {
     readonly property alias stripPlace: stripRoom
     readonly property real towardNext: pager.towardNext
     signal stepped(int by)
-    signal scrolled(point pixels, point angle, bool phased, point at)
+    signal scrolled(point pixels, point angle, bool phased, point at, bool zooms)
     signal dismissed()
+    signal lifted()
 
     function turn(by: int): void {
         pager.turn(by)
@@ -67,6 +69,9 @@ FocusScope {
     }
     Item {
         id: topBar
+        opacity: stage.chromeShown ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
         width: stage.width
         height: Math.max(words.implicitHeight, buttons.height) + 2 * stage.barPadY
         Column {
@@ -112,7 +117,8 @@ FocusScope {
             count: stage.count
             fingersTurn: stage.fingersTurn
             onStepped: by => stage.stepped(by)
-            onScrolled: (pixels, angle, phased, at) => stage.scrolled(pixels, angle, phased, at)
+            onScrolled: (pixels, angle, phased, at, zooms) => stage.scrolled(pixels, angle, phased, at, zooms)
+            onLifted: stage.lifted()
             onTapped: at => stage.tappedInRoom(at)
         }
     }
@@ -122,7 +128,9 @@ FocusScope {
         delegate: RoundedBox {
             id: step
             required property var modelData
-            visible: modelData.shown
+            visible: modelData.shown && opacity > 0
+            opacity: stage.chromeShown ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
             x: modelData.left ? stage.stepGap : stage.width - width - stage.stepGap
             y: room.y + (room.height - height) / 2
             width: stage.stepSize
@@ -177,6 +185,8 @@ FocusScope {
     }
     Item {
         id: stripRoom
+        opacity: stage.chromeShown ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
         y: stage.height - height
         width: stage.width
         height: stage.strip && stage.strip.visible ? stage.strip.height + stage.stripBelow : stage.roomGap
