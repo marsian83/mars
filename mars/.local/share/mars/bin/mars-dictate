@@ -10,17 +10,18 @@
 #   mars-dictate retest              measure again whether cleanup is quick enough on this machine
 # Also:
 #   mars-dictate start|stop|cancel   key down / key up / Esc (hypr bindings/dictate.lua; Esc is bound by the daemon)
+#   mars-dictate toggle              a tap of a key that can't be held: hands-free on, or typed
 #   mars-dictate daemon              the daemon (mars-dictate.service)
 #   mars-dictate install             its venv, models and GPU compile (mars-dictate-install.service)
 #   mars-dictate cases               run the cleanup test sentences (src/mars-dictate/tests)
 # The code is ~/stow/src/mars-dictate; it runs from the venv its install.sh builds.
 data=${XDG_DATA_HOME:-$HOME/.local/share}/mars-dictate
 case $1 in
-  start | stop | cancel | again | learn)
+  start | stop | toggle | cancel | again | learn)
     if [ ! -S "${XDG_RUNTIME_DIR:-/tmp}/mars-dictate.sock" ]; then
-      # not running (off, or not set up yet): a hold opens the Dictation window, which asks
-      # to turn it on or shows how far its install is; the let-go and Esc have nothing to stop
-      [ "$1" = start ] && exec mars-shell open dictation
+      # not running (off, or not set up yet): a hold or a tap opens the Dictation window, which
+      # asks to turn it on or shows how far its install is; the let-go and Esc have nothing to stop
+      [ "$1" = start ] || [ "$1" = toggle ] && exec mars-shell open dictation
       [ "$1" = stop ] || [ "$1" = cancel ] && exit 0
     fi
     # straight to the daemon's socket: Python's stdlib starts in ~20 ms, the venv's

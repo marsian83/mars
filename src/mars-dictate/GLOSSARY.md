@@ -11,8 +11,9 @@ Double-tapping the key makes it Hands-free.
 _Avoid_: recording, voice typing, session (a session is the code's object for one dictation)
 
 **Hands-free**:
-Dictation started by double-tapping the key: it keeps listening until the next press types
-what was said or Esc drops it. The pill reads "Hands-free · press to finish".
+Dictation started by double-tapping the key, or by a tap where the Copilot key can't be held
+(its firmware sends the press and the release at once): it keeps listening until the next press
+types what was said or Esc drops it. The pill reads "Hands-free · press to finish".
 _Avoid_: toggle mode, continuous
 
 **Pill**:

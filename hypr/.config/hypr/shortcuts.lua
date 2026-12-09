@@ -6,6 +6,8 @@
 -- user's changes. An id may list several keys (hl.bind({ "SUPER + RETURN", "SUPER + T" }, ...)),
 -- and hl.bind with an id already known defines it again (its old binds go first), which is how
 -- mars-core re-runs mars_bind_workspace_keys(). Binds without an id work as plain hl.bind.
+-- mars_bind_forget(id) unbinds an id and drops it from the list (bindings/dictate.lua, when the
+-- Copilot key is given to something else).
 --
 -- The user's changes: $XDG_CONFIG_HOME/mars/shortcuts.lua, data only, written by mars-core from
 -- shortcuts.toml next to it, read here with loadfile in an empty environment (never source()d,
@@ -412,6 +414,14 @@ hl.bind = function(keys, action, opts, ...)
         opts = passed(opts, "demo")
     end
     return bind(keys, action, opts, ...)
+end
+
+function mars_bind_forget(id)
+    local entry = entries[id]
+    if not entry then return end
+    released(entry)
+    entries[id] = nil
+    without(order, id)
 end
 
 function mars_gesture_note(opts)

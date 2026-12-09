@@ -17,7 +17,8 @@ make -C ../../mars-swipe                       # build the plugin(s) first
 ```
 
 - A plugin is a folder name under `src/hypr/plugins` (`mars-swipe` loads `mars-swipe/mars-swipe.so`)
-  or a path to a `.so`. A `rig.lua` next to the `.so` is run after `hyprland.lua` (the plugin's own
+  or a path to a `.so` (a plugin's own test plugin: mars-copilot's scripted keyboard, run by
+  `make -C ../../mars-copilot rig-test`). A `rig.lua` next to the `.so` is run after `hyprland.lua` (the plugin's own
   test window rules, say; `mars-hyprskeleton/rig.lua`).
 - `RIG_SLOW=20 ./rig start ...` slows Hyprland's own animations 20x (a plugin's own clocks keep real time).
 - `RIG_ANIM=0` turns animations off; `RIG_MODE=2880x1800 RIG_SCALE=1.6` sets HEADLESS-1.

@@ -12,6 +12,10 @@ SettingsPage {
     readonly property int mostLayouts: 4
     readonly property real defaultSensitivity: input.sensitivity_default ?? 0
     readonly property real defaultScrollSpeed: input.scroll_speed_default ?? 1
+    readonly property var copilot: input.copilot_key ?? null
+    readonly property var dictation: dictationTopic.data
+    readonly property bool dictationSupported: dictation.state !== "unsupported"
+    readonly property var copilotChoices: [["Dictation", "dictation"], ["Right Ctrl", "right_ctrl"], ["Super + Shift", "super_shift"]]
 
     function set(change: var, then: var): void {
         run("input.set", change, then)
@@ -25,12 +29,28 @@ SettingsPage {
     function percent(fraction: real): string {
         return `${Math.round(fraction * 100)}%`
     }
+    function copilotOptions(): var {
+        return copilotChoices.filter(option => option[1] !== "dictation" || dictationSupported || copilot.wanted === "dictation")
+    }
+    function copilotNote(): string {
+        const wanted = copilotChoices.find(option => option[1] === copilot.wanted)?.[0] ?? ""
+        const meanwhile = dictationSupported ? "Until then the key dictates." : "Until then the key does nothing."
+        if (copilot.choice !== copilot.wanted)
+            return copilot.installed ? `The key couldn't be set up as ${wanted}. ${meanwhile}`
+                                     : `${wanted} needs the mars-copilot plugin, which isn't loaded in Hyprland. ${meanwhile}`
+        if (copilot.wanted === "dictation" && !dictationSupported)
+            return dictation.message ?? ""
+        if (!copilot.holds && copilot.wanted !== "dictation")
+            return "This key can't be held: tap it, then press the other key."
+        return ""
+    }
     function fromDefault(speed: real): string {
         const whole = Math.round((speed - defaultSensitivity) * 100)
         return whole > 0 ? `+${whole}%` : whole < 0 ? `−${-whole}%` : "Default"
     }
 
     Topic { id: inputTopic; name: "input" }
+    Topic { id: dictationTopic; name: page.copilot ? "dictate.setup" : "" }
     aside: [
         Menu { id: rowMenu },
         AddLayoutDialog {
@@ -98,6 +118,15 @@ SettingsPage {
             pickOptions: [["Caps Lock", "caps"], ["Ctrl", "ctrl"], ["Escape", "escape"], ["Nothing", "off"]]
             pickChosen: page.input.caps ?? "caps"
             onPickMade: key => page.set({ caps: key }, null)
+        }
+        SettingsRow {
+            visible: page.copilot !== null
+            title: "Copilot key acts as"
+            sub: page.copilot ? page.copilotNote() : ""
+            pickMenu: rowMenu
+            pickOptions: page.copilot ? page.copilotOptions() : []
+            pickChosen: page.copilot ? page.copilot.wanted : ""
+            onPickMade: key => page.set({ copilot_key: key }, null)
         }
         SliderRow {
             id: delayRow

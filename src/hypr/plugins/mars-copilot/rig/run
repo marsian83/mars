@@ -1,0 +1,121 @@
+#!/bin/bash
+# mars-copilot's rig test (make rig-test builds both plugins first): a private headless Hyprland
+# (../../shared/rig) with mars-copilot and a scripted keyboard (fake_keyboard.cpp). Each case sends
+# the Copilot key's sequence and compares the keys Hyprland went on with, and the keyboard's
+# modifiers after (Hyprland's mask: Shift 1, Ctrl 4, Super 64) of keyboard 1, or of the one check's
+# third argument names. The keys of one burst go in one
+# eval: a hyprctl call takes longer than the hold-back window.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+RIG=$HERE/../../shared/rig/rig
+export RIG_RT=${RIG_RT:-/tmp/mars-copilot-rig-$(id -u)}
+SEEN=$RIG_RT/mars-copilot-rig.seen
+failures=0
+
+h() {
+  local out
+  out=$("$RIG" h eval "$1")
+  [ "$out" = ok ] || echo "eval: $out" >&2
+}
+keys() { h "local k = hl.plugin.mars_copilot_rig.key $1"; }
+set_key() { h "hl.plugin.mars_copilot.set({ device = \"mars-copilot-test\", press = { 125, 42, 193 }, burst_ms = 3, $1 })"; }
+check() {
+  h "hl.plugin.mars_copilot_rig.seen(${3:-1})"
+  local got
+  got=$(cat "$SEEN" 2>/dev/null)
+  if [ "$got" = "$2" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: got '$got', wanted '$2'"
+    failures=$((failures + 1))
+  fi
+}
+
+"$RIG" start mars-copilot "$HERE/fake-keyboard.so" >/dev/null || exit 1
+trap '"$RIG" stop' EXIT
+
+set_key 'holds = true, act = "right_ctrl"'
+check "right ctrl, holding: set" "mods=0"
+keys 'k(125, true, 1000) k(42, true, 1001) k(193, true, 1002)'
+check "right ctrl, holding: the key down is Ctrl_R" "97+ mods=4"
+keys 'k(46, true, 1100) k(46, false, 1150)'
+check "right ctrl, holding: C goes on with Ctrl" "46+ 46- mods=4"
+keys 'k(193, false, 1200) k(42, false, 1201) k(125, false, 1202)'
+check "right ctrl, holding: the key up lets go of Ctrl" "97- mods=0"
+
+h 'local k = hl.plugin.mars_copilot_rig.key k(125, true, 2000) hl.plugin.mars_copilot_rig.seen()'
+got=$(cat "$SEEN" 2>/dev/null)
+if [ "$got" = "mods=0" ]; then echo "ok   lone Super: held back"; else echo "FAIL lone Super: held back: got '$got', wanted 'mods=0'"; failures=$((failures + 1)); fi
+sleep 0.2
+check "lone Super: goes on when the window runs out" "125+ mods=64"
+keys 'k(125, false, 2300)'
+check "lone Super: its release" "125- mods=0"
+
+keys 'k(125, true, 2400) k(20, true, 2402) k(20, false, 2450) k(125, false, 2500)'
+check "Super+T: Super flushed before T" "125+ 20+ 20- 125- mods=0"
+
+set_key 'holds = false, act = "super_shift"'
+keys 'k(125, true, 3000) k(42, true, 3001) k(193, true, 3002) k(193, false, 3003) k(42, false, 3003) k(125, false, 3004)'
+check "super+shift, one-shot: stays down after the tap" "125+ 42+ mods=65"
+keys 'k(20, true, 3500) k(20, false, 3550)'
+check "super+shift, one-shot: let go after the next key" "20+ 20- 42- 125- mods=0"
+
+set_key 'holds = false, act = "right_ctrl"'
+keys 'k(125, true, 4000) k(42, true, 4001) k(193, true, 4002) k(193, false, 4003) k(42, false, 4003) k(125, false, 4004)'
+check "right ctrl, one-shot: Ctrl_R down after the tap" "97+ mods=4"
+keys 'k(125, true, 4500) k(42, true, 4501) k(193, true, 4502) k(193, false, 4503) k(42, false, 4503) k(125, false, 4504)'
+check "right ctrl, one-shot: a second tap takes it back" "97- mods=0"
+keys 'k(125, true, 4600) k(42, true, 4601) k(193, true, 4602) k(193, false, 4603) k(42, false, 4603) k(125, false, 4604)'
+check "right ctrl, one-shot: down again" "97+ mods=4"
+printf 'a 300 300\nd\nu\n' | "$RIG" pointer
+sleep 0.1
+check "right ctrl, one-shot: a click lets go after it" "97- mods=0"
+keys 'k(125, true, 4700) k(42, true, 4701) k(193, true, 4702) k(193, false, 4703) k(42, false, 4703) k(125, false, 4704)'
+sleep 5.3
+check "right ctrl, one-shot: 5 s unused lets go" "97+ 97- mods=0"
+
+set_key 'holds = true, act = "right_ctrl"'
+keys 'k(125, true, 4800) k(42, true, 4801) k(193, true, 4802)'
+set_key 'holds = true, act = "super_shift"'
+keys 'k(193, false, 4900) k(42, false, 4901) k(125, false, 4902)'
+check "another setup mid-press: still swallows the old one's releases" "97+ 97- mods=0"
+
+h 'hl.plugin.mars_copilot_rig.note(tostring(hl.plugin.mars_copilot.status().rewriting))'
+check "status: rewriting" "true mods=0"
+h 'hl.plugin.mars_copilot.set({ act = "none" })'
+h 'hl.plugin.mars_copilot_rig.note(tostring(hl.plugin.mars_copilot.status().rewriting))'
+keys 'k(125, true, 5000) k(42, true, 5001) k(193, true, 5002) k(193, false, 5003) k(42, false, 5003) k(125, false, 5004)'
+check "none: hooks out, the sequence goes on as sent" "false 125+ 42+ 193+ 193- 42- 125- mods=0"
+
+set_key 'holds = true, act = "right_ctrl"'
+h 'hl.plugin.mars_copilot_rig.make(2)'
+keys 'k(125, true, 5500, 2)'
+keys 'k(125, true, 5600) k(42, true, 5601) k(193, true, 5602)'
+keys 'k(125, false, 5700, 2)'
+keys 'k(193, false, 5800) k(42, false, 5801) k(125, false, 5802)'
+h 'hl.plugin.mars_copilot_rig.seat()'
+check "Super held on another keyboard too: the seat lets go of it once both have" "125+ 97+ 125- 97- 125- seat= mods=0"
+
+keys 'k(125, true, 5900) k(42, true, 5901) k(193, true, 5902)'
+h 'hl.plugin.mars_copilot_rig.drop(1)'
+sleep 0.1
+h 'hl.plugin.mars_copilot_rig.seat()'
+check "keyboard gone while holding: Ctrl_R let go through the other one" "97+ 97- seat= mods=0" 2
+h 'hl.plugin.mars_copilot_rig.make(1)'
+h 'hl.plugin.mars_copilot_rig.drop(2)'
+
+h 'hl.plugin.mars_copilot.set({ device = "mars-copilot-test", press = { 125, 42, 193 }, burst_ms = 1000, holds = true, act = "right_ctrl" })'
+keys 'k(125, true, 6500)'
+check "click while Super is held back: still held" "mods=0"
+printf 'a 300 300\nd\nu\n' | "$RIG" pointer
+check "click while Super is held back: Super goes on before it" "125+ mods=64"
+keys 'k(125, false, 6600)'
+check "click while Super is held back: its release" "125- mods=0"
+
+set_key 'holds = true, act = "right_ctrl"'
+keys 'k(125, true, 7000) k(42, true, 7001) k(193, true, 7002)'
+"$RIG" h plugin unload "$(cd "$HERE/.." && pwd)/mars-copilot.so" >/dev/null
+check "unload while held: Ctrl_R let go" "97+ 97- mods=0"
+
+echo "$failures failed"
+[ "$failures" = 0 ]

@@ -10,8 +10,8 @@
 - [mars-inbox](src/mars-inbox/GLOSSARY.md): the Inbox: accounts, views, chats, messages,
   replies, reactions, polls, Status posts and mail.
 - [hypr](src/hypr/GLOSSARY.md): the Hyprland plugins: swipe, throw and park, morph, shake,
-  pointer glide, the click dent, drag reports, the placeholder card, the caret and window glass
-  with all its presets.
+  pointer glide, the click dent, drag reports, the placeholder card, the caret, window glass
+  with all its presets, and the Copilot key.
 - [mars-nightlight](src/mars-nightlight/GLOSSARY.md): the Night Light: schedule, warmth, ramps
   and holds.
 - [mars-dictate](src/mars-dictate/GLOSSARY.md): hold-to-talk dictation: the pill, units of

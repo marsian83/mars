@@ -40,6 +40,8 @@ source("hdr")
 source_users("monitors")
 source("input")
 source("input-feel")
+-- what the Copilot key sends and what it is for, for the dictation binds and mars-copilot
+source("copilot-key")
 -- before the bindings: lets the launcher find a binding by what it does, and run it
 source("shortcuts")
 source("bindings")

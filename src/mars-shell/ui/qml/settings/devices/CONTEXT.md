@@ -157,6 +157,14 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
   keeps the catalog until Settings closes; the search filters it by name or exact code, Enter
   takes the first match. Layouts already in use are not offered.
 - Caps Lock's row hides while Caps Lock switches layouts (core drops its other use then).
+- "Copilot key acts as" shows only while the topic has `copilot_key` (a key record, read by
+  Hyprland). It shows `wanted`, what was asked, not `choice`, what the key does now: when they
+  differ (mars-copilot not loaded, or it refused the key) the sub line says why, in the words
+  Pointer uses for a missing plugin, and what the key does meanwhile: copilot-key.lua leaves it
+  on dictation's binds, which do nothing where dictation is `unsupported`. Dictation is left out
+  of the choices while `dictate.setup` is `unsupported`, unless it is the one asked (then its
+  `message` is the sub line): pick menus have no disabled choice with a reason. `dictate.setup` is followed only while the
+  row can show.
 - Touchpad's rows show only while the topic's `has_touchpad`; Pointer speed is Hyprland's one
   speed for every pointer, the touchpad's too.
 - Speeds read from the default the topic publishes (`sensitivity_default`, `scroll_speed_default`,
@@ -180,7 +188,9 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
   and settles at once when a new run starts on its way back, so it never plays the last run's
   ending on its way in.
 - The adding view's heading and message are the only words the ui adds (the progress
-  guidance; core's `hint` replaces the message while set, failures are core's own words).
+  guidance; core's `hint` replaces the message while set, failures are core's own words). They
+  are `Enrolment`'s (design/parts/fingerprint), shared with the Welcome's fingerprint row; only
+  the naming line is this view's.
   `starting` says "Getting the reader ready" only past `pendingShownAfterMs` (`Pending`), so a
   quick start shows no words; `authorizing` (fprintd's password sheet is up) asks for the
   password, the ring at rest. Past `ringEdgeShare` of the lit share it asks for the
@@ -192,7 +202,8 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
   double click sends one `fingerprint.enrol`.
 - Naming is in the adding view under the ring (`EnrolStage.naming`): `default_name` as the
   placeholder, core's `suggestions` as quiet buttons that fill the field. Save and Enter send
-  `fingerprint.name` themselves (an empty field sends "", keeping the default). Field focus is
+  `fingerprint.name` themselves through `Enrolment.save` (an empty field is
+  `Enrolment.finishByDefault`: "", keeping the default). Field focus is
   taken a turn later (`Qt.callLater`): the naming block's `Grow` is enabled by the same phase
   change, and a disabled field can't take focus. On success the list flashes the new row
   (`SettingsPage.reveal`), as search does, and the list made after the run takes focus itself
@@ -205,8 +216,9 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
 - Every other command goes through the page's `run`, so a refusal is the page's banner (the field
   turns red, as Users' rename does) and a reply never reaches a row or view that is gone: the
   rename's `InlineEdit` is the page's, set on the row being renamed (the row unloading ends the
-  edit); the naming reply is the page's `named` signal. Rename and naming are separate `runFor`
-  things, so one's reply never clears the other's failure; a rename's leaves when the edit ends.
+  edit); the naming reply is the page's `named` signal (`nameAnswered`). Rename and naming are
+  separate reply things, so one's reply never clears the other's failure; a rename's leaves when
+  the edit ends.
   The banner is about the last action only: leaving the page, starting an add, a rename or a
   remove clears it.
 - A print's row opens a Menu at the click (design/CONTEXT.md, `clickedX`): Rename (`InlineEdit` on the row, Enter saves, Escape cancels; no
@@ -233,7 +245,7 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
   Tags are `Chip`s beside the title, one style: In use, Recommended, Restart to use or to
   finish, Part of Mars. Recommended is core's `waits_to_be_chosen` (recommended, not installed,
   not unavailable); a closed row shows it or the restart its choices carry.
-- Use, Install and Remove go through the Store's own flow (`store/PlanFlow`, `askWith` on
+- Use, Install and Remove go through the Store's own flow (`PlanFlow` in design/parts/store, `askWith` on
   `drivers.plan`): its plan sheet (always for an install, which is `system_first`), the password,
   then `store.job` on the choice's `ProgressButton` with the Store's stage words
   (`Format.storeStage`). `store.job` is followed while the page is on screen, from a click until

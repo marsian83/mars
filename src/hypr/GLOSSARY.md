@@ -163,3 +163,28 @@ through; Clear lets much more of the backdrop show through a focused window; Cus
 sliders, chosen when any of them is moved by hand. Panels and the bar have the same four plus
 **Follow windows**, which uses whatever the windows have.
 _Avoid_: transparent, opaque
+
+## Keys
+
+**Copilot key**:
+The laptop key whose firmware sends a fixed sequence of keys, modifiers then a trigger
+(Super+Shift+F23), instead of a key of its own. A **holding** key keeps the sequence down while
+the key is; other firmware sends the press and the release at once. Settings gives it to
+Dictation, Right Ctrl or Super+Shift; mars-copilot makes it the last two.
+_Avoid_: AI key, F23 (only its trigger)
+
+**Key record**:
+What the Copilot key sends on this machine: the keyboard, the sequence, whether it holds and the
+largest gap inside it, and what the key is for until Settings says otherwise (the installer's
+call: Right Ctrl where dictation can't run). `$XDG_STATE_HOME/mars/copilot-key.json`.
+_Avoid_: profile, map
+
+**Hold back**:
+Keeping a key of the sequence from Hyprland for a few milliseconds, until the rest shows whether
+it is the Copilot key (then it is dropped) or a key of its own (then it goes on, in order).
+_Avoid_: take back (a key that went on is never undone), buffer, delay
+
+**One-shot**:
+What a non-holding Copilot key is as a modifier: down from its tap until the next non-modifier
+key or mouse button is let go, or 5 s pass without either. A second tap takes it back.
+_Avoid_: sticky, latch (xkb's own words for its own feature)

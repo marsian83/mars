@@ -2,7 +2,8 @@
 types the result when the key comes up.
 
 Messages arrive as datagrams on $XDG_RUNTIME_DIR/mars-dictate.sock: "start" (key down),
-"stop" (key up), "cancel" (Esc, bound only while a dictation is on: esc()), "again" (Ctrl + the key: the
+"stop" (key up), "toggle" (a press of a key that can't be held: hands-free on, or typed it),
+"cancel" (Esc, bound only while a dictation is on: esc()), "again" (Ctrl + the key: the
 last dictation that typed something, typed again where the user is now; kept in memory only),
 "learn" (Ctrl+Alt + the key: the selected words are a fix to the last dictation, see learn()).
 And for other programs, "hear ID PATH": the words in a recording and when each was said
@@ -216,6 +217,8 @@ class Daemon:
             self.start()
         elif msg == "stop":
             self.stop()
+        elif msg == "toggle":
+            self.toggle()
         elif msg == "cancel":
             self.cancel()
         elif msg == "learn":
@@ -223,13 +226,13 @@ class Daemon:
         elif msg == "again":
             threading.Thread(target=self.again, daemon=True).start()
 
-    def start(self):
+    def start(self, hands_free=False):
         if self.session:
             if self.session.hands_free and self.session.rec.held() > HANDS_FREE_MIN:
                 self.ending = True
                 self._finish()
             return
-        hands_free = time.monotonic() - self.tapped < DOUBLE_TAP and settings.get("hands_free")
+        hands_free = hands_free or (time.monotonic() - self.tapped < DOUBLE_TAP and settings.get("hands_free"))
         self.tapped = 0.0
         self.models.ensure()
         session = Session(self.models, Recorder(on_level=indicator.level), on_live=self._live)
@@ -246,6 +249,15 @@ class Daemon:
         # whether the mic is muted (wpctl, ~10 ms) is asked while it already records
         threading.Thread(target=self._check_mic, args=(session,), daemon=True).start()
         self._keep_showing(session)
+
+    def toggle(self):
+        """A press of a Copilot key whose firmware sends the press and the release at once
+        (copilot-key.lua): with no key up to wait for, every dictation is hands-free, and the
+        next press types it."""
+        if not self.session:
+            self.start(hands_free=True)
+        elif self.session.rec.held() > HANDS_FREE_MIN:
+            self._finish()
 
     def _check_mic(self, session):
         if mic_muted() and self.session is session:
@@ -499,16 +511,21 @@ class Daemon:
 _esc_calls = queue.Queue()
 
 
+_ESC_ON = ('mars_dictate_esc = mars_copilot_key == nil and "SUPER + SHIFT + Escape" or mars_copilot_key.escape'
+           ' hl.bind("Escape", hl.dsp.exec_cmd("mars-dictate cancel"), { description = "Cancel dictation" })'
+           ' if mars_dictate_esc then hl.bind(mars_dictate_esc, hl.dsp.exec_cmd("mars-dictate cancel")) end')
+_ESC_OFF = ('hl.unbind("Escape")'
+            ' if mars_dictate_esc then hl.unbind(mars_dictate_esc) end mars_dictate_esc = nil')
+
+
 def esc(on):
     """Esc cancels while a dictation is on, and is the app's again after. Done by one thread,
     in order (a tap binds and unbinds within ms), so the key press isn't held up by hyprctl.
-    While the Copilot key is held the firmware holds Super+Shift too, so Esc arrives as
-    Super+Shift+Esc then: both are bound, and no other Esc chord (Super+Esc and the like
-    keep their own binds)."""
-    _esc_calls.put('hl.bind("Escape", hl.dsp.exec_cmd("mars-dictate cancel"),'
-                   ' { description = "Cancel dictation" })'
-                   ' hl.bind("SUPER + SHIFT + Escape", hl.dsp.exec_cmd("mars-dictate cancel"))'
-                   if on else 'hl.unbind("Escape") hl.unbind("SUPER + SHIFT + Escape")')
+    While the Copilot key is held the firmware holds its modifiers too (Super+Shift), so Esc
+    arrives as Super+Shift+Esc then: that chord is bound as well, as copilot-key.lua names it
+    (mars_copilot_key.escape), and kept in Hyprland's mars_dictate_esc for the unbind. No other
+    Esc chord (Super+Esc and the like keep their own binds)."""
+    _esc_calls.put(_ESC_ON if on else _ESC_OFF)
 
 
 def _esc_worker():

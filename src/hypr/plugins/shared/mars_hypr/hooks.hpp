@@ -9,6 +9,7 @@
 
 #include <cstdlib>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -53,15 +54,32 @@ namespace mars_hypr {
         return hook;
     }
 
-    inline bool hookAll(HANDLE handle, std::initializer_list<CFunctionHook*> hooks) {
-        for (auto* hook : hooks) {
-            if (hook->hook())
+    // A set a plugin hooks in and out while it runs: all of them in order, or, when one fails, none
+    // (those before it are unhooked again, and all stay created to try again later).
+    inline bool hookSet(std::initializer_list<CFunctionHook*> hooks) {
+        for (auto it = hooks.begin(); it != hooks.end(); ++it) {
+            if ((*it)->hook())
                 continue;
-            for (auto* each : hooks)
-                HyprlandAPI::removeFunctionHook(handle, each);
+            while (it != hooks.begin())
+                (*--it)->unhook();
             return false;
         }
         return true;
+    }
+
+    // a set hooked once for the plugin's life: on failure every one of them is removed
+    inline bool hookAll(HANDLE handle, std::initializer_list<CFunctionHook*> hooks) {
+        if (hookSet(hooks))
+            return true;
+        for (auto* hook : hooks)
+            HyprlandAPI::removeFunctionHook(handle, hook);
+        return false;
+    }
+
+    // unhooks a set, last first
+    inline void unhookSet(std::initializer_list<CFunctionHook*> hooks) {
+        for (auto it = std::rbegin(hooks); it != std::rend(hooks); ++it)
+            (*it)->unhook();
     }
 
 }
