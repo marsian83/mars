@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Keeping the running kernel's modules...
+When = PreTransaction
+Exec = /bin/sh -c 'k=$(uname -r); if [ -d "/usr/lib/modules/$k" ]; then rm -rf /usr/lib/modules/backup && mkdir -p /usr/lib/modules/backup && cp -a "/usr/lib/modules/$k" /usr/lib/modules/backup/; fi'

@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Putting the running kernel's modules back...
+When = PostTransaction
+Exec = /bin/sh -c 'k=$(uname -r); if [ -d "/usr/lib/modules/backup/$k" ]; then cp -an "/usr/lib/modules/backup/$k" /usr/lib/modules/; fi; rm -rf /usr/lib/modules/backup'

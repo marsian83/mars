@@ -220,6 +220,15 @@ tmp_units=(mars-tmp.service mars-tmp-old.timer)
 # in root/etc/ufw/applications.d/mars), ufw turned on the first time only, the rules naming a
 # changed profile updated, and ufw.service enabled so its rules come back at every boot.
 ufw_profiles=root/etc/ufw/applications.d/mars
+# one of Mars's repositories (/etc/mars/repos) whose package list was never downloaded
+lists_incomplete() {
+  local repo dbpath
+  dbpath=$(pacman-conf DBPath) || return 1
+  for repo in $(pacman-conf --repo-list); do
+    case $repo in core | extra | multilib) [ -e "${dbpath%/}/sync/$repo.db" ] || return 0 ;; esac
+  done
+  return 1
+}
 address_kept=/var/lib/mars/wifi-address-kept
 networkd_mark=/var/lib/mars/networkd-ours
 tidy_path=mars-wifi-network-tidy.path
@@ -523,6 +532,7 @@ if [ "$mode" = check ]; then
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/firewall check)
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/browser-hook check)
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/repos check)
+  lists_incomplete && pending+=("download a repository's package list and upgrade (pacman -Syu)")
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/fingerprint check)
   [ ${#pending[@]} -eq 0 ] && exit 0
   printf '%s\n' "${pending[@]}"
@@ -586,6 +596,24 @@ if [ -n "${gone// }" ]; then
   # shellcheck disable=SC2086
   missing=$(pacman -T $packages | tr '\n' ' ')
 fi
+# An upgrade removes the running kernel's modules, and nothing that needs one it hasn't loaded
+# yet (the firewall's netfilter, v4l2loopback) loads until the restart. kernel-modules-hook
+# keeps them, but only from the transaction after its own install: until then pacman gets the
+# same two hooks from root/pacman-hooks (the same names, so they stand in for the package's,
+# and a same-named hook in /etc/pacman.d/hooks still overrides them)
+upgrade() {
+  local dir hookdirs=(--hookdir "$PWD/root/pacman-hooks")
+  for dir in $(pacman-conf HookDir); do hookdirs+=(--hookdir "$dir"); done
+  pacman "${hookdirs[@]}" "$@"
+}
+# a repository just turned on (multilib) has no package list yet, and pacman refuses every
+# transaction until it has: sync and upgrade together, never -Sy alone
+if lists_incomplete; then
+  echo "a repository's package list is missing (one was just turned on): syncing and upgrading first" >&2
+  upgrade -Syu --noconfirm || pkg_failed=1
+  # shellcheck disable=SC2086
+  missing=$(pacman -T $packages | tr '\n' ' ')
+fi
 # setup.sh is a refresh, not an update (that's mars-update): it installs what's missing
 # against the package lists as they are, and leaves everything else at its version. Only
 # when that can't work does it sync and upgrade, the one way Arch supports (-Sy alone is a
@@ -612,7 +640,7 @@ if [ -n "${missing// }" ]; then
     echo "installing ${known[*]} needs a system upgrade first (the package lists are out of date)" >&2
     pacman -Sy --noconfirm || pkg_failed=1
     sort_missing
-    pacman -Su --needed --noconfirm "${known[@]}" || pkg_failed=1
+    upgrade -Su --needed --noconfirm "${known[@]}" || pkg_failed=1
   fi
   [ ${#unknown[@]} -gt 0 ] && { echo "not in the repos: ${unknown[*]}" >&2; pkg_failed=1; }
 fi
