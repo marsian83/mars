@@ -26,7 +26,8 @@
 #   from the next one
 # - the packages the undone update brought are held: `held` names the stand-in at the broken
 #   version, pacman skips it while the repository offers no newer one (and leaves it at 2), and
-#   the hold ends once a newer one is out, by mars-undo held-release or by the next transaction
+#   the hold ends once a newer one is out, by mars-undo held-release or by the next transaction,
+#   or at once by held-drop (the Store's Install Anyway)
 # - the undo picked by hand after the update was blessed, the boot partition too full for a
 #   third image: the image it ran on comes back
 # - the power cut with no sync while pacman unpacks, between two packages, just after it ends
@@ -543,6 +544,8 @@ section_broken() {
   pass "every boot file is signed and Secure Boot stayed on"
   vm "sudo grep -q '\"snapshot\": $point,' /var/lib/mars-boot/undone-notice" ||
     fail "no notice of the undo for the shell: $(vm 'sudo cat /var/lib/mars-boot/undone-notice')"
+  vm "sudo grep -q '\"waiting\": 1}' /var/lib/mars-boot/undone-notice" ||
+    fail "the notice doesn't count the one held package installed: $(vm 'sudo cat /var/lib/mars-boot/undone-notice')"
   pass "the shell has its notice: $(vm 'sudo cat /var/lib/mars-boot/undone-notice')"
   [ "$(vm 'sudo cat /var/lib/mars-boot/held')" = "$(printf 'mars-standin\t3-1')" ] &&
     [ "$(vm 'stat -c %a /var/lib/mars-boot/held')" = 644 ] ||
@@ -587,6 +590,15 @@ section_held() {
   vm 'sudo pacman -Su --noconfirm' >/dev/null 2>&1 || fail "pacman -Su failed"
   [ "$(standin_version)" = 4 ] || fail "the next update didn't bring version 4: $(standin_version)"
   pass "the next update brings the newer version"
+  vm 'printf "mars-standin\t5-1\n" | sudo tee /var/lib/mars-boot/held >/dev/null &&
+    sudo /usr/lib/mars-undo/mars-undo held-release' >/dev/null 2>&1 &&
+    vm 'grep -qx "IgnorePkg = mars-standin" /etc/pacman.d/mars-undo-held.conf' || fail "couldn't hold version 5"
+  ! vm 'sudo /usr/lib/mars-undo/mars-undo held-drop "mars-standin;true"' >/dev/null 2>&1 &&
+    vm 'sudo test -s /var/lib/mars-boot/held' || fail "held-drop took something that isn't a package name"
+  vm 'sudo /usr/lib/mars-undo/mars-undo held-drop mars-standin' >/dev/null 2>&1 &&
+    vm 'sudo test ! -e /var/lib/mars-boot/held && ! grep -q IgnorePkg /etc/pacman.d/mars-undo-held.conf' ||
+    fail "held-drop didn't end the hold: $(vm 'sudo cat /var/lib/mars-boot/held /etc/pacman.d/mars-undo-held.conf')"
+  pass "held-drop (the Store's Install Anyway) ends the hold on the package it names, and takes only package names"
   vm "sudo mv $conf.held-test $conf && rm -rf $repo" || fail "couldn't put pacman.conf back"
   vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null 2>&1 || fail "couldn't put version 2 back"
 }

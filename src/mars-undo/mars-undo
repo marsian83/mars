@@ -1428,17 +1428,22 @@ packages_brought_by() {
   done
 }
 
+# the held packages that are installed, one name per line: those an update would otherwise bring
+held_installed() {
+  local name
+  [ -s "$held" ] || return 0
+  while IFS=$'\t' read -r name _; do
+    [ -z "$name" ] || ! pacman -Qq -- "$name" >/dev/null 2>&1 || echo "$name"
+  done <"$held"
+}
+
 # pacman.conf's piece for the hold: IgnorePkg for the held packages that are installed (pacman
 # asks before installing an ignored name that isn't). A file of its own, as pacman skips only
 # what its configuration names; written only when it changes, and a file even when empty, as
 # pacman refuses an Include of one that is missing
 held_conf_sync() {
-  local text name names=()
-  if [ -s "$held" ]; then
-    while IFS=$'\t' read -r name _; do
-      [ -z "$name" ] || ! pacman -Qq -- "$name" >/dev/null 2>&1 || names+=("$name")
-    done <"$held"
-  fi
+  local text names=()
+  mapfile -t names < <(held_installed)
   text='# Written by mars-undo: the packages an undone update brought are held back here.
 '
   if [ "${#names[@]}" -gt 0 ]; then
@@ -1504,6 +1509,40 @@ held_release() {
         rm -f "$held" && sync -f "$state"
       fi
     fi
+  fi
+  held_conf_sync
+}
+
+# "Install Anyway" in the Store (store-helper update --anyway, as root): the hold on the named
+# packages ends once the Store's upgrade installed them, whatever the repositories offer.
+# Anything but package names is refused before the lock is taken
+held_drop() {
+  local name line kept=() ended=0 LC_ALL=C
+  local -A named=()
+  [ "$#" -gt 0 ] || { say "held-drop: name the packages whose hold ends"; return 2; }
+  for name in "$@"; do
+    [[ $name =~ ^[a-z0-9@._+][a-z0-9@._+-]{0,127}$ ]] || { say "held-drop: not a package name: $name"; return 2; }
+    named[$name]=1
+  done
+  [ -d "$state" ] || return 0
+  # one writer of $held at a time, as in held_release
+  exec 8<"$state" && flock 8 || return 1
+  [ -s "$held" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    IFS=$'\t' read -r name _ <<<"$line"
+    [ -n "$name" ] || continue
+    if [ -n "${named[$name]:-}" ]; then
+      say "$name is no longer held: installed anyway"
+      ended=1
+      continue
+    fi
+    kept+=("$line")
+  done <"$held"
+  [ "$ended" = 1 ] || return 0
+  if [ "${#kept[@]}" -gt 0 ]; then
+    { umask 022 && printf '%s\n' "${kept[@]}" | put "$held"; } || { say "couldn't write $held"; return 1; }
+  else
+    rm -f "$held" && sync -f "$state"
   fi
   held_conf_sync
 }
@@ -1715,7 +1754,7 @@ delete_tree() {
 }
 
 after() {
-  local number uuid kept when undone source unmarked entry failed= brought= brought_ok=
+  local number uuid kept when undone source unmarked entry failed= brought= brought_ok= waiting
   drop_leftovers "$esp"
   if [ -e "$state/undo-missing" ]; then
     read -r number _ <"$state/undo-missing" || true
@@ -1790,8 +1829,10 @@ after() {
   else
     say "couldn't tell which packages the undone update brought: none are held"
   fi
-  printf '{"updated": "%s", "snapshot": %s, "kept": "%s"}\n' "${when:-unknown}" "$number" "$kept" |
-    { umask 022 && put "$state/undone-notice"; }
+  # the notice counts what the Store shows as skipped: the held packages this system has
+  waiting=$(held_installed | wc -l)
+  printf '{"updated": "%s", "snapshot": %s, "kept": "%s", "waiting": %s}\n' "${when:-unknown}" "$number" \
+    "$kept" "$waiting" | { umask 022 && put "$state/undone-notice"; }
   [ -z "$failed" ] || return 1
   mv "$state/undone" "$state/undone-handled"
   sync -f "$state"
@@ -1867,6 +1908,7 @@ case ${1:-} in
   check | initrd | after | stuck | notice | mark | give-back | undo-now | sleep-before | sleep-after | uninstall) "${1//-/_}" ;;
   removals) shift; note_removals "$@" ;;
   held-release) shift; held_release "$@" ;;
+  held-drop) shift; held_drop "$@" ;;
   prepare | arm | unlock | finish | redo) command=$1; shift; "$command" "$@" ;;
-  *) echo "usage: mars-undo prepare|arm|check|give-back|initrd|after|undo-now|stuck|notice|unlock|held-release|mark|sleep-before|sleep-after|uninstall|removals -|finish|redo [PACMAN_OPTION...]" >&2; exit 2 ;;
+  *) echo "usage: mars-undo prepare|arm|check|give-back|initrd|after|undo-now|stuck|notice|unlock|held-release|held-drop NAME...|mark|sleep-before|sleep-after|uninstall|removals -|finish|redo [PACMAN_OPTION...]" >&2; exit 2 ;;
 esac

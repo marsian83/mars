@@ -115,5 +115,13 @@ only the part inside it)
 
 **Held package**:
 A package the undone update brought, kept out of every update (pacman skips it) until the
-repositories offer a version newer than the one that was undone.
+repositories offer a version newer than the one that was undone, or the person installs it
+anyway from the Store. "Held" is the code's word; people read **Skipped** (the Store's
+Installed page: "Firefox 146.0 is skipped").
 _Avoid_: pinned, frozen, blocked
+
+**Install Anyway**:
+The Store's way to end the hold on one held package (and the held packages it needs) and
+update it now, after a confirm that says the last start with that version failed. If it fails again, the undo takes the computer
+back as for any update.
+_Avoid_: force install, override

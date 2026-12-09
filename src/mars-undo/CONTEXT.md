@@ -48,10 +48,12 @@ system again, with the kernel it was running.
   pacman refuses an `Include` of a file that isn't there, so it stays a file when empty, and
   `uninstall` empties it rather than deleting it).
 - `@boot-state/undone-notice`: for the shell, after an undo, mode 644 (the user's session reads
-  it): `{"updated": "<ISO date of the undone update>", "snapshot": N, "kept": "@undone-..."}`.
+  it): `{"updated": "<ISO date of the undone update>", "snapshot": N, "kept": "@undone-...",
+  "waiting": N}`, `waiting` the held packages the restored system has installed (the ones the
+  Store can show as skipped; one the system lacks is only kept from being installed again).
   mars-core's `undone` module posts it once per `kept` as a notification (it reads the file at
-  start and on change, and remembers it in the user's state), with the count of `held` lines if
-  that file is there; `held` is written before this one.
+  start and on change, and remembers it in the user's state), with `waiting` (a notice written
+  before it existed: the count of `held` lines); `held` is written before this one.
 
 ## The boot partition
 
@@ -383,6 +385,14 @@ empty undo entry is refused.
   does nothing between updates. A sync database that lists nothing ends no hold. The held
   package can still be upgraded when another upgrade
   needs a newer version of it: pacman asks, and --noconfirm says yes.
+- `held-drop NAME...`: the Store's "Install Anyway" (`store-helper update --anyway NAME...`, as
+  root, once the upgrade has succeeded, so a cancel or failure before keeps every hold): ends
+  the hold on the named packages whatever the repositories offer, under the same lock of the
+  state folder as `held-release`, and rewrites the IgnorePkg file. Anything but a package name
+  exits 2 before the lock. It gives nothing the Store's `update NAME` didn't: pacman installs a
+  named package even while IgnorePkg lists it (--noconfirm says yes). The hook already ends the
+  hold when the version installed reaches the undone one; `held-drop` ends it too when the
+  repositories offered only an older one.
 - `uninstall`: the package's `pre_remove`. Drops every undo entry and image and the main
   entry's counter, gives the undo points' snapshots back to snapper's number cleanup and empties
   `/var/lib/mars-boot` (`held` with it, and `mars-undo-held.conf` is emptied), so the menu offers no undo once nothing would finish it and a later
