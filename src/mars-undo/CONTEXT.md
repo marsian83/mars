@@ -233,8 +233,12 @@ empty undo entry is refused.
   Update (only with an undo entry: the trouble's number isn't `-`; a `failed` notice without
   one just says what failed) / Finish Update (a terminal running `sudo mars-undo finish`, open until Enter: `unlock`,
   `pacman -Syu`, then `redo`). `unlock` also mends the database: a package the cut caught
-  being written (a folder in `local/` with no `desc`, which `pacman -Q` still lists by the
-  folder's name, though it knows none of its files) would be refused by any install as another's files,
+  being written (a folder in `local/` that isn't whole: a `desc` without `%NAME%` and
+  `%VERSION%`, no `files`, either not ending in the empty line that ends each section, an empty
+  `mtree`, or `files` listing fewer paths than the `mtree`, written before both; pacman syncs
+  none of them, so a power cut soon after leaves them empty or cut short;
+  `pacman -Q` still lists it by the folder's name, though it knows none of its files) would be
+  refused by any install as another's files,
   so its folder goes and it goes back in alone (`pacman -S --dbonly -dd` from a repository, else
   `pacman -U --dbonly -dd` of its file in pacman's cache at the folder's version; the folder is
   set aside in `DBPath/mars-undo-torn` meanwhile and put back if that fails (or, when a

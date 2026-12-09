@@ -1062,6 +1062,24 @@ unlock() {
   mend "$@"
 }
 
+# A package's entry in pacman's database as libalpm leaves it whole: a desc with its name and
+# version, and a file list of every path its mtree lists (the mtree comes from the package, written
+# before them; the file list is there even for a package with no files). pacman syncs none of them,
+# so a power cut soon after can leave any of them empty or cut short.
+entry_whole() {
+  local dir=$1 listed
+  grep -qx '%NAME%' "$dir/desc" 2>/dev/null && grep -qx '%VERSION%' "$dir/desc" && ends_section "$dir/desc" &&
+    [ -e "$dir/files" ] && { [ ! -s "$dir/files" ] || ends_section "$dir/files"; } || return 1
+  [ -e "$dir/mtree" ] || return 0
+  # never empty when the package had one; one not compressed (not built by makepkg) is read as it is
+  [ -s "$dir/mtree" ] || return 1
+  listed=$(gzip -dcf -- "$dir/mtree" 2>/dev/null | grep -c '^\./[^.]' || true)
+  [ "$listed" = "$(awk '/^%FILES%$/ { on = 1; next } /^%/ { on = 0 } on && NF' "$dir/files" | wc -l)" ]
+}
+
+# libalpm ends each section of an entry's files with an empty line: one cut short almost never does
+ends_section() { [ "$(tail -c 2 -- "$1" | od -An -tx1 | tr -d ' \n')" = 0a0a ]; }
+
 # whether pacman's database (DBPATH) has an entry for package NAME
 has_entry() {
   local dir base
@@ -1083,11 +1101,11 @@ restore_aside() {
   done
 }
 
-# A package the cut caught while its files were being written has an entry with no desc (libalpm
-# drops the old entry, unpacks, and writes the new one's desc and file list last): its files are
-# no package's, so any install would refuse them as another's. That entry goes, and the package
-# goes back into the database alone (--dbonly) from a repository, so the upgrade and redo write
-# its files as its own. It stays on the mark.
+# A package the cut caught while its files were being written has an entry that isn't whole
+# (libalpm drops the old entry, unpacks, and writes the new one's desc and file list last; or the
+# power went before they were flushed): its files are no package's, so any install would refuse
+# them as another's. That entry goes, and the package goes back into the database alone (--dbonly)
+# from a repository, so the upgrade and redo write its files as its own. It stays on the mark.
 mend() (
   [ -e "$cut_off_mark" ] || exit 0
   dbpath=$(pacman_dbpath "")
@@ -1108,7 +1126,7 @@ mend() (
     # (the folder's name alone holds it) and its claim on its files would go with it.
     for dir in "$dbpath/local/$name"-*; do
       base=${dir##*/}
-      [ -d "$dir" ] && [ "${base%-*-*}" = "$name" ] && [ ! -e "$dir/desc" ] || continue
+      [ -d "$dir" ] && [ "${base%-*-*}" = "$name" ] && ! entry_whole "$dir" || continue
       if grep -qxF -- "$name" <<<"$offered"; then
         mv -T -- "$dir" "$aside/$base" || exit 1
         lost+=("$name")
@@ -1130,6 +1148,8 @@ mend() (
   if [ "${#files[@]}" -gt 0 ]; then
     MARS_UNDO_DBONLY=1 pacman "$@" -U --dbonly -dd --noconfirm -- "${files[@]}" || exit 1
   fi
+  # on the disk before the entries set aside go: these have no mtree to tell them cut short by
+  sync -f -- "$dbpath/local" || exit 1
   rm -rf -- "$aside"
 )
 
