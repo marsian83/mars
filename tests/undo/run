@@ -1168,8 +1168,9 @@ section_plain() {
 
 # --- power cuts with no sync --------------------------------------------------------------------
 # Each point an update can be cut at: something on the VM reaches the point and writes
-# "mars-test: cut here: WHAT [the process chain above it]" to the serial console, where the host,
-# listening since before the update, cuts the power at once (qm stop; no sync first). What then
+# "mars-test at: WHAT [the process chain above it] -- mars-test: cut here" to the serial console
+# (what comes first: the host's log stops where it reads "cut here"), where the host, listening
+# since before the update, cuts the power at once (qm stop; no sync first). What then
 # comes up is noted, the update is finished (Finish Update), and the boots go on until it is
 # blessed or undone; the system must then be whole. A ROW line per point, for the report.
 
@@ -1177,7 +1178,7 @@ section_plain() {
 cut_tools() {
   # the image stops wrap objcopy, which mkinitcpio uses only without ukify
   ! vm 'command -v ukify' >/dev/null 2>&1 || fail "ukify is installed: mkinitcpio would bypass the objcopy stops"
-  vm 'test -x /usr/local/bin/mars-test-cut-here && test -e ~/standin/cutrepo/cut.db.tar.gz' 2>/dev/null && return 0
+  vm 'grep -q "mars-test at" /usr/local/bin/mars-test-cut-here && test -e ~/standin/cutrepo/cut.db.tar.gz' 2>/dev/null && return 0
   vm 'sudo tee /usr/local/bin/mars-test-cut-here >/dev/null && sudo chmod 755 /usr/local/bin/mars-test-cut-here' <<'EOF'
 #!/bin/sh
 # mars-test-cut-here WHAT [PID]: the test host cuts the power when it reads this (test only)
@@ -1186,7 +1187,7 @@ while [ "${p:-0}" -gt 1 ] 2>/dev/null; do
   chain="$chain <- $(tr '\0' ' ' </proc/$p/cmdline 2>/dev/null | cut -c1-60)"
   p=$(awk '/^PPid:/ { print $2 }' /proc/$p/status 2>/dev/null)
 done
-echo "mars-test: cut here: $1 [${chain# <- }]" >/dev/ttyS0
+echo "mars-test at: $1 [${chain# <- }] -- mars-test: cut here" >/dev/ttyS0
 EOF
   # mars-bulk: 2 is 6000 files of 64 KiB (no compression helps), long enough to be cut while
   # unpacked; it waits in its post_upgrade while /run/mars-test-pause-bulk is there. Version 5 of the
@@ -1233,8 +1234,10 @@ cut_during() {
   vm "sudo systemd-run --quiet --expand-environment=no --unit=mars-test-update sh -c '$command'" ||
     fail "couldn't start the update"
   wait "$listener" || fail "the update never came to the point to cut at: $(pve "tail -c 2000 $serial" | tr -d '\r' | tail -n 8)"
-  line=$(pve "tr -d '\\r' <$serial | grep -a -o 'mars-test: cut here: .*' | tail -n 1")
-  echo "${line#mars-test: cut here: }"
+  # from its start: a kernel line written into the middle of it leaves the marker apart
+  line=$(pve "tr -d '\\r' <$serial | grep -a -o 'mars-test at: .*' | tail -n 1")
+  line=${line#mars-test at: }
+  echo "${line%% -- mars-test: cut here*}"
 }
 
 # the start after a cut, through any restarts it makes by itself, to the login prompt; the boots it
@@ -1324,6 +1327,13 @@ cut_reset() {
   settle
 }
 
+# the end of a cut section: back to standin 2 without mars-bulk, blessed, as the other sections start
+cut_done() {
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst && { ! pacman -Q mars-bulk || sudo pacman -R --noconfirm mars-bulk; }' \
+    >/dev/null 2>&1 || fail "couldn't go back to standin 2 without mars-bulk"
+  settle
+}
+
 standin5='pacman -U --noconfirm /home/mars/standin/5/*.pkg.tar.zst'
 bulk2='/home/mars/standin/bulk2/*.pkg.tar.zst'
 
@@ -1347,6 +1357,7 @@ section_cutwrite() {
   # f: pacman done, arm's writes maybe not on the disk yet
   cut_point "f just after pacman" "pacman's own command line: the line once it exits" \
     "$standin5 $linux_package; /usr/local/bin/mars-test-cut-here \"pacman finished, exit \$?\""
+  cut_done
 }
 
 # b, c: while the boot image is written and signed
@@ -1375,6 +1386,7 @@ EOF
   # c: sbctl about to sign the image mkinitcpio wrote
   pause_at sbctl '[ "$1" = sign ] && [ "${@: -1}" = /efi/EFI/mars/mars.efi ]'
   cut_point "c sbctl signing" "an sbctl wrapper waits as mkinitcpio's post hook starts it" "$standin5 $linux_package"
+  cut_done
 }
 
 # d: inside prepare's writes to the boot partition (esp_put, esp_rename_entry)
@@ -1390,6 +1402,7 @@ section_cutesp() {
   cut_reset
   pause_at sync '[ "$#" = 1 ] && [ "$1" = /efi/loader/entries/mars+3.conf ]'
   cut_point "d3 main entry renamed to counted" "a sync wrapper waits before mars+3.conf is flushed after its rename" "$standin5"
+  cut_done
 }
 
 # the undo's after, if this boot runs it, done
@@ -1425,7 +1438,7 @@ selected=$(tail -c +5 /sys/firmware/efi/efivars/LoaderEntrySelected-4a67b082-0a4
 if [[ $selected == mars-undo-* ]]; then
   case $step:$1:$2 in
     "e1:$top/@:$top/@undone-"* | "e2:$top/@new-"*":$top/@" | "e3:$top/@boot-state/undone.new:"*)
-      echo "mars-test: cut here: the initrd's swap, before mv $* [$(ls $top | tr '\n' ' ')]" >/dev/ttyS0
+      echo "mars-test at: the initrd's swap, before mv $* [$(ls $top | tr '\n' ' ')] -- mars-test: cut here" >/dev/ttyS0
       exec /usr/bin/sleep 7777 ;;
   esac
 fi
@@ -1465,6 +1478,7 @@ EOF
   vm 'rm -rf ~/mars-test-swap-step ~/mars-test && sudo rm -rf /etc/mars-test /etc/mkinitcpio.conf.d/mars-test.conf \
     /etc/systemd/system/mars-undo-initrd.service.d /etc/systemd/system/mars-undo-after.service.d &&
     sudo systemctl daemon-reload && sudo mkinitcpio -P >/dev/null 2>&1' || fail "couldn't take the stops away"
+  cut_done
 }
 
 # a real version bump: the linux package before the installed one, from the Arch archive, and the
@@ -1579,6 +1593,7 @@ EOF
     fail "couldn't go back to $new"
   vm 'sudo systemctl disable linux-modules-cleanup.service && sudo pacman -R --noconfirm kernel-modules-hook' >/dev/null 2>&1 ||
     fail "couldn't take kernel-modules-hook away"
+  cut_done
 }
 
 
