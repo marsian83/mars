@@ -1,4 +1,6 @@
+use serde_json::json;
 
+use super::super::view::Service;
 use super::*;
 
 const GOLDENS: &str = include_str!("../../../../../goldens/inbox_chats.jsonl");

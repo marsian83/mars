@@ -1,4 +1,3 @@
-
 use super::*;
 
 const GOLDENS: &str = include_str!("../../../../../goldens/inbox_status.jsonl");

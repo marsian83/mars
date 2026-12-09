@@ -1,4 +1,6 @@
+use serde_json::json;
 
+use super::super::view::Service;
 use super::*;
 
 fn connected(name: &str) -> Service {

@@ -1,4 +1,6 @@
-
+use super::document::{DocKind, kind_of};
+use super::link::site;
+use super::stamp::counted;
 use super::*;
 
 const LOOK: &str = include_str!("../../../../../goldens/inbox_look.jsonl");
