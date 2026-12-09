@@ -7,6 +7,7 @@ Viewfinder {
     required property ChatView chatView
     required property Item covered
     readonly property var cameraState: cameraTopic.data
+    readonly property var selectedCamera: (cameraState.cameras ?? []).find(entry => entry.key === cameraState.selected) ?? null
     property string failure
     signal taken(string path)
 
@@ -17,9 +18,13 @@ Viewfinder {
     width: covered.width
     height: covered.height
     behind: covered
+    cameraKey: cameraState.selected ?? ""
     recording: !!cameraState.recording
     said: failure !== "" ? failure
-        : cameraState.switched_off ? "The camera is switched off. Fn+F11 switches it back on."
+        : cameraState.off ? "The camera is off. Press the camera key to turn it on."
+        : cameraState.cameras !== undefined && !cameraState.service ? "The camera service isn’t running, so cameras can’t be shown."
+        : cameraState.cameras !== undefined && !selectedCamera ? "No camera is connected."
+        : selectedCamera?.engine === "failed" ? "The camera didn’t start. Trying again…"
         : showing ? "" : "Starting the camera…"
 
     function open(): void {
@@ -64,6 +69,6 @@ Viewfinder {
 
     Topic {
         id: cameraTopic
-        name: camera.shown ? "camera" : ""
+        name: camera.visible ? "camera" : ""
     }
 }

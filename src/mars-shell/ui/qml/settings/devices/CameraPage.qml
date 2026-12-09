@@ -5,6 +5,11 @@ SettingsPage {
     id: page
 
     readonly property var camera: cameraTopic.data
+    readonly property var cameras: camera.cameras ?? []
+    readonly property var selected: cameras.find(entry => entry.key === camera.selected) ?? null
+    readonly property bool hasCamera: selected !== null
+    readonly property bool effectsOn: !!selected?.effects
+    readonly property bool powerKnown: camera.usage?.watts !== null && camera.usage?.watts !== undefined
     readonly property var presets: camera.presets ?? []
     readonly property var ranges: camera.ranges ?? ({})
     readonly property var values: camera.values ?? ({})
@@ -39,9 +44,11 @@ SettingsPage {
         return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
     }
     function status(): string {
-        if (camera.switched_off)
-            return "The camera is switched off. Fn+F11 switches it back on."
-        const others = camera.apps ?? []
+        if (camera.off)
+            return "The camera is off. Press the camera key to turn it on."
+        if (selected?.engine === "failed")
+            return "The camera didn’t start. Trying again…"
+        const others = selected?.apps ?? []
         if (others.length > 0)
             return `${listed(others)} ${others.length === 1 ? "is" : "are"} also using the camera`
         return preview.showing ? "" : "Starting the camera…"
@@ -67,14 +74,16 @@ SettingsPage {
         VideoCompare {
             id: preview
             width: Math.min(parent.width, Math.round(page.height * Tokens.previewShare * Tokens.cameraAspect))
-            height: Math.round(width / Tokens.cameraAspect)
+            height: page.hasCamera ? Math.round(width / Tokens.cameraAspect) : 0
             x: Math.round((parent.width - width) / 2)
-            source: "camera"
+            visible: page.hasCamera
+            source: page.hasCamera ? `camera:${page.selected.key}` : ""
             before: "Camera"
             after: "With your look"
         },
         PageNote {
             y: preview.y + preview.height
+            visible: page.hasCamera
             topPadding: Tokens.pad
             horizontalAlignment: Text.AlignHCenter
             text: page.status()
@@ -84,14 +93,47 @@ SettingsPage {
     listShown: page.known
 
     Gap {}
+    EmptyState {
+        visible: !page.hasCamera
+        glyph: Tokens.glyphCamera
+        text: page.camera.service ? "No camera is connected." : "The camera service isn’t running, so cameras can’t be shown."
+    }
     SettingsGroup {
+        visible: page.hasCamera
+        SettingsRow {
+            visible: page.cameras.length > 1
+            title: "Camera"
+            below: Component {
+                PillRow {
+                    choices: page.cameras.map(entry => ({ key: entry.key, name: entry.name }))
+                    chosen: page.selected?.key ?? null
+                    act: (key, done) => page.runFor("camera.select", "camera.select", { key: key }, done)
+                }
+            }
+        }
+        SettingsRow {
+            title: "Effects"
+            sub: page.effectsOn ? "Your look and noise reduction, for every app" : "Off: apps get the camera’s own picture"
+            trail: Component {
+                Switch {
+                    checked: !!page.selected?.effects
+                    act: (on, done) => page.runFor("camera.effects", "camera.set", { effects: on }, done)
+                }
+            }
+        }
+    }
+    Gap { visible: page.hasCamera }
+    SettingsGroup {
+        visible: page.hasCamera
+        enabled: page.effectsOn
         SettingsRow {
             title: "Preset"
-            sub: page.camera.edited ? `Edited from ${page.preset}. Pick it again to go back.` : ""
+            sub: page.camera.edited && page.preset !== "" ? `Edited from ${page.preset}. Pick it again to go back.` : ""
             below: Component {
                 PillRow {
                     choices: page.presets.map(entry => ({ key: entry.name, name: entry.name }))
                     chosen: page.preset !== "" ? page.preset : null
+                    unchosenShowsNone: true
                     reorderable: true
                     act: (name, done) => presetRows.pick(name, done)
                     onMoved: (from, to) => presetRows.arrange(from, to)
@@ -109,8 +151,9 @@ SettingsPage {
             onFailed: why => page.showFailure("camera.save", why)
         }
     }
-    Gap {}
+    Gap { visible: page.hasCamera }
     SettingsGroup {
+        visible: page.hasCamera
         SettingsRow {
             title: "Frame rate"
             sub: "Fewer frames let each one take in more light. Saves little power."
@@ -124,8 +167,10 @@ SettingsPage {
         }
     }
 
-    Header { text: "Camera"; above: Tokens.groupGap }
+    Header { text: "Camera"; above: Tokens.groupGap; visible: page.hasCamera }
     SettingsGroup {
+        visible: page.hasCamera
+        enabled: page.effectsOn
         SettingsRow {
             title: "Mirror"
             sub: "Flips the picture left to right, for every app"
@@ -143,6 +188,7 @@ SettingsPage {
                 PillRow {
                     choices: page.warmths
                     chosen: page.warmths.some(entry => entry.key === page.values.warmth) ? page.values.warmth : null
+                    unchosenShowsNone: true
                     act: (warmth, done) => page.runFor("camera.warmth", "camera.set", { values: { warmth: warmth } }, done)
                 }
             }
@@ -153,29 +199,20 @@ SettingsPage {
         }
     }
 
-    Header { text: "Look"; above: Tokens.groupGap }
+    Header { text: "Look"; above: Tokens.groupGap; visible: page.hasCamera }
     SettingsGroup {
+        visible: page.hasCamera
+        enabled: page.effectsOn
         Repeater {
             model: page.lookKeys
             ValueRow {}
         }
     }
 
-    Header { text: "Usage"; above: Tokens.groupGap; visible: !!page.camera.usage }
+    Header { text: "Usage"; above: Tokens.groupGap; visible: page.powerKnown }
     SettingsGroup {
-        visible: !!page.camera.usage
+        visible: page.powerKnown
         SettingsRow {
-            title: "Processor"
-            value: `${Math.round(page.camera.usage?.cpu ?? 0)}% of one core`
-            valueNum: true
-        }
-        SettingsRow {
-            title: "Memory"
-            value: `${Math.round(page.camera.usage?.memory_mb ?? 0)} MB`
-            valueNum: true
-        }
-        SettingsRow {
-            visible: page.camera.usage?.watts !== null && page.camera.usage?.watts !== undefined
             title: "Laptop power"
             value: `${(page.camera.usage?.watts ?? 0).toFixed(1)} W`
             valueNum: true
@@ -183,7 +220,7 @@ SettingsPage {
     }
     PageNote {
         topPadding: Tokens.pad
-        visible: !!page.camera.usage
+        visible: page.powerKnown
         text: "Noise reduction runs on the processor. The rest of your look runs on the graphics chip and adds no processor time you can measure."
     }
 }

@@ -7,12 +7,15 @@ Flickable {
     property var chosen: null
     property var act: null
     property bool reorderable: false
+    property bool unchosenShowsNone: false
     property var laid: []
     property real pressedAt: 0
     property real pointerAt: 0
     readonly property int edgePx: 24
+    readonly property real disabledOpacity: 0.5
     readonly property var asked: hold.shown
-    readonly property var shown: !choices.length || choices.some(c => c.key === asked) ? asked : choices[0].key
+    readonly property var shown: unchosenShowsNone && asked === null ? null
+        : !choices.length || choices.some(c => c.key === asked) ? asked : choices[0].key
     signal picked(var key)
     signal moved(int from, int to)
 
@@ -22,6 +25,9 @@ Flickable {
     flickableDirection: Flickable.HorizontalFlick
     boundsBehavior: Flickable.StopAtBounds
     clip: true
+    opacity: enabled ? 1 : disabledOpacity
+    layer.enabled: !enabled
+    PixelSnap.active: layer.enabled
 
     onChoicesChanged: lay()
     function pick(key: var): void {

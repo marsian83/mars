@@ -136,15 +136,17 @@ Discard asks first when anything is written or a draft exists.
 
 - "Camera…" is the paperclip menu's second entry; mail and the replies pane attach files only,
   so they have no menu and no camera. It opens design `Viewfinder` over `viewerHost ??` the view,
-  laid and blurred exactly as the viewer is, and follows `camera` only while open.
-- The picture is mars-camera's preview (`VideoFeed { source: "camera" }`, which holds the camera
-  on while it plays): the half with the look, the one `camera.snap` and `camera.record` capture.
+  laid and blurred exactly as the viewer is, and follows `camera` only while visible: through its
+  closing motion too, so the key (and the picture) stays until it is gone.
+- The picture is mars-camera's preview of the selected camera (`camera.selected`, passed as
+  `Viewfinder.cameraKey`; `VideoFeed { source: "camera:KEY" }`, which holds that camera on while
+  it plays): the half with the look, the one `camera.snap` and `camera.record` capture.
   It is not mirrored here: the stream applies Settings > Camera's Mirror to both, so what shows is
   what is sent.
 - Photo: `camera.snap {}` -> `{path}`. Video: `camera.record {on: true}`, then `{on: false, keep:
   true}` -> `{path}`; `recording` comes from the topic. The path goes to `Composer.attach`, as a
   chosen file does. Closing while recording sends `{on: false, keep: false}`; core also drops a
-  clip once the preview isn't wanted, so a UI that dies can't leave one running.
+  clip once nothing but the clip reads the camera, so a UI that dies can't leave one running.
 - A failure's words (`msg`) stay in the stage's middle until the next press; an answer that
   comes after the viewfinder closed is dropped. While recording, a click beside the picture
   doesn't close it (`MediaStage.keptOpen`): a stray click would lose the clip.

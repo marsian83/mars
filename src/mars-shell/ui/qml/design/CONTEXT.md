@@ -185,7 +185,10 @@ the keys, under the row's middle.
   A switch with no state elsewhere keeps its own: `onToggled: on => checked = on`.
 - PillRow is controlled the same way: a pick holds through a HeldPick on `chosen`. A
   command-backed row sets `act: (key, done) => ...` and hands `done` to its Core call. `picked`
-  still fires on every pick.
+  still fires on every pick. A `chosen` not among `choices` lights the first pill, unless
+  `unchosenShowsNone`: then a null `chosen` lights none (a preset or warmth the values match no
+  longer). Disabled (its own `enabled` or a row's) it fades as one picture, as
+  Slider and Switch do.
 - SettingsPage: the skeleton of a Settings page. SettingsApp sets its `title` and `glyph` from the section list and the page draws the one `PageTitle` above `head` (`titled: false` for Theme, whose preview carries it). It owns `contentWidth`/`inset`, `error` with the
   one red banner (under `head`, above the list), `run(verb, args, then)`, `runFor(thing, verb,
   args, then)` for rows that share a verb, and `launch(...)` (the same through `Launch.call`):

@@ -60,7 +60,7 @@ private:
     void frameArrived(QSize size);
     void setShowing(bool showing);
     VideoStream::Direction direction() const;
-    bool stacked() const { return m_source == VideoStream::kCameraSource; }
+    bool stacked() const { return m_source.startsWith(VideoStream::kCameraSource); }
     qreal splitWithin(const QRectF &picture) const;
 
     VideoStream m_stream;

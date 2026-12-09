@@ -56,17 +56,26 @@ frames the scene graph draws.
 - A real `.gif` file is no video: GStreamer has no GIF decoder here; Qt's `AnimatedImage` plays
   those (design `RoundImage.animated`, the viewer's `ViewerPicture`).
 
-## The camera preview (source `camera`)
+## The camera preview (source `camera:KEY`)
 
-- Settings > Camera shows `mars-camera`'s preview (src/mars-camera/README.md).
-  While the feed plays, `CameraWant` holds a connection to `$XDG_RUNTIME_DIR/mars-camera/want`;
-  each open connection counts as someone using the camera, so the camera runs exactly as long as
-  the preview is shown (the feed stops when hidden, like every feed). Nothing is sent either way.
-  A monitor that starts or restarts later is reached through a watch on the folder.
-- The frames come over `shmsrc` from the stream's `shmsink` at `.../mars-camera/preview`: raw NV12,
-  960x1080, two 960x540 pictures stacked (top: the camera alone; bottom: with the look). That
-  socket exists only while the stream runs and goes away when it restarts (an fps change), so it
-  is waited for like a missing FIFO, and a read error retries after `kRetryAfterError`.
+- Settings > Camera and the Inbox's viewfinder show the preview of one camera, KEY being its
+  camera key (`camera.selected`). While the feed plays, `CameraWant` holds a connection to the
+  camera service's `/run/mars-camera/control`, sends `preview\tKEY` and is answered
+  `preview\tPATH`; the camera stays live and counts as in use while that connection is open, so
+  it runs exactly as long as the preview is shown (the feed stops when hidden, like every feed).
+- The service's folder comes and goes with it: `/run/mars-camera` is watched while it exists,
+  else `/run` (for the folder to come), so a service that starts or restarts later is reached
+  again. A connection refused, closed before any answer (the service refusing this user: an
+  inactive session, too many clients) or answered `err` is tried again on a timer, 1 s doubling
+  to 30 s, and folder changes don't cut that wait short, except the control socket appearing,
+  which stops the wait, resets it and connects at once; an answered preview resets it. Each
+  ending withdraws the picture.
+- The frames come over `shmsrc` from the stream's `shmsink` at PATH (a socket the service made
+  for this connection, readable by this user only): raw NV12, 960x1080, two 960x540 pictures
+  stacked (top: the camera alone; bottom: with the look). That socket exists only while the
+  stream runs and goes away when it restarts (an fps change), so it is waited for like a missing
+  FIFO (with `kRetryAfterError` polling where its folder can't be watched), and a read error
+  retries after `kRetryAfterError`.
 - A stacked source reports one picture as `frameSize`. `PictureMaterial`'s `split` uniform picks
   the half per fragment: left of it the top picture, right of it the bottom one, the sampled y
   halved and offset. `VideoFeed.split` is a share of the item's width (-1, the default, shows only

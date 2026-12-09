@@ -7,12 +7,26 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
 - Everything goes through core's `camera` topic and commands (core/INTERFACE.md); a dev core
   answers `denied`, which shows in the line under the preview. The page shows nothing but the
   preview until the topic has `ranges`.
-- The preview is `VideoCompare` on `VideoFeed`'s `camera` source (src/video/CONTEXT.md, "The camera
-  preview"): left of the divider the camera alone, right of it with the look. It plays only while
-  the page shows; holding it is what keeps the camera on, so leaving the page or closing Settings
-  lets the camera go about 1.5 s later unless an app uses it. No pause, no buttons on it.
-- The line under it says which apps also use the camera (`apps`), or "Starting the camera…" until
-  the first frame, or a failed call.
+- Everything on the page is about the selected camera (`camera.selected`). With more than one
+  camera a `PillRow` at the top picks it (`camera.select`); presets are shared, everything else
+  (values, frame rate, mirror, Effects) is that camera's own. Effects (`camera.set {effects}`) is
+  the look and noise reduction together, run in that camera's stream for every app.
+- With no selected camera (none connected, or `camera.service` false: core can't reach the
+  service) the page is the shared `EmptyState` and nothing else: every row would fail. With
+  Effects off the stream passes the camera's picture through untouched (only the frame rate
+  applies: src/mars-camera), so Preset, Camera and Look are disabled (`enabled: false`, the shared
+  faded look of rows, sliders, switches and pills) and Effects' sub line says so.
+- The preview is `VideoCompare` on `VideoFeed`'s `camera:KEY` source (src/video/CONTEXT.md, "The
+  camera preview"): left of the divider the camera alone, right of it with the look. It plays
+  only while the page shows; holding it is what keeps the camera on, so leaving the page or
+  closing Settings lets the camera go about 1.5 s later unless an app uses it. No pause, no
+  buttons on it.
+- The line under it says the camera is off (the camera key), or that it didn't start (its
+  `engine` "failed": the service is trying it again), or which apps also use the selected camera
+  (its `apps`), or "Starting the camera…" until the first frame, or a failed call. The Inbox's
+  viewfinder (`ComposeCamera`) uses the same words for off, didn't start and no service.
+- Preset and Warmth light no pill when the values match none (`PillRow.unchosenShowsNone`), and
+  "Edited from …" shows only while there is a preset to name.
 - Presets use `design/PresetRows` (Save as Preset row, Forget row, `pick`, `arrange`) as Sound's tuning presets do: built-ins and own ones in one reorderable `PillRow`
   (`camera.arrange`), "Save as Preset…" names the current values (`camera.save`, an `InlineEdit`
   that waits for core's answer: a built-in's name is refused), "Forget" asks in a Menu heading.
@@ -24,7 +38,8 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
 - Groups follow where a setting runs: Camera (Intel's processing and the stream's noise
   reduction, both sides of the split) and Look (the GPU's `vapostproc`, the right side only). Warmth is pills, not a slider: 0 is the
   camera's auto white balance and any other value a fixed colour temperature
-  (src/mars-camera/README.md), so the values next to 0 aren't close to it. Usage shows while the stream runs.
+  (src/mars-camera/README.md), so the values next to 0 aren't close to it. Usage (the laptop's power only: the stream runs as another user, so its CPU and memory
+  can't be read) shows while the selected camera is on.
 
 ## Arrangement
 

@@ -5,6 +5,7 @@ FocusScope {
     id: viewfinder
 
     required property Item behind
+    property string cameraKey
     property bool shown: false
     property bool recording: false
     property bool busy: false
@@ -81,7 +82,7 @@ FocusScope {
                     VideoFeed {
                         id: feed
                         anchors.fill: parent
-                        source: viewfinder.visible ? "camera" : ""
+                        source: viewfinder.visible && viewfinder.cameraKey !== "" ? `camera:${viewfinder.cameraKey}` : ""
                         fill: true
                         Concentric.minimum: Tokens.control
                         radius: Concentric.largest

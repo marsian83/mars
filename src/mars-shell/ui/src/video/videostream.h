@@ -19,7 +19,7 @@ class VideoStream : public QObject
     Q_OBJECT
 public:
     enum class Direction { Upright, TurnedLeft, UpsideDown, TurnedRight, Mirrored };
-    static constexpr QLatin1StringView kCameraSource{"camera"};
+    static constexpr QLatin1StringView kCameraSource{"camera:"};
 
     explicit VideoStream(QObject *parent = nullptr);
     ~VideoStream() override;
@@ -37,10 +37,12 @@ Q_SIGNALS:
 private:
     void open();
     bool openPipe();
-    bool previewOffered();
+    bool previewThere();
     QByteArray sourceElements(bool file) const;
     void close();
     void waitForPipe();
+    void previewOffered(const QString &path);
+    void previewWithdrawn();
     void failed(quint64 generation, const QString &why);
     void playAgain(quint64 generation);
     void keep(GstSample *sample);
@@ -50,6 +52,7 @@ private:
     static gboolean allocationAsked(GstAppSink *sink, GstQuery *query, gpointer self);
     static GstBusSyncReply busMessage(GstBus *bus, GstMessage *message, gpointer self);
 
+    QString m_source;
     QString m_path;
     bool m_camera = false;
     CameraWant m_want;
