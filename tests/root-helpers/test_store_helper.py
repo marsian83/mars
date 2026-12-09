@@ -116,7 +116,7 @@ class ParseArguments(StoreCase):
         helper = self.rig().helper
         for verb in ("install", "remove", "update"):
             for name in GOOD_NAMES:
-                self.assertEqual(helper.parse([verb, name]), (verb, [name], [], [], False), (verb, name))
+                self.assertEqual(helper.parse([verb, name]), (verb, [name], [], [], False, False), (verb, name))
 
     def test_every_verb_refuses_each_bad_name(self):
         helper = self.rig().helper
@@ -139,18 +139,36 @@ class ParseArguments(StoreCase):
 
     def test_update_and_repair_take_no_name(self):
         helper = self.rig().helper
-        self.assertEqual(helper.parse(["update"]), ("update", [], [], [], False))
-        self.assertEqual(helper.parse(["repair"]), ("repair", [], [], [], False))
+        self.assertEqual(helper.parse(["update"]), ("update", [], [], [], False, False))
+        self.assertEqual(helper.parse(["repair"]), ("repair", [], [], [], False, False))
 
     def test_repair_refuses_any_name(self):
         helper = self.rig().helper
         self.assertIsNone(helper.parse(["repair", "alice"]))
         self.assertIsNone(helper.parse(["repair", "-alice"]))
 
+    def test_update_anyway_names_the_packages_whose_hold_ends(self):
+        helper = self.rig().helper
+        self.assertEqual(helper.parse(["update", "--anyway", "alice", "bob"]),
+                         ("update", ["alice", "bob"], [], [], False, True))
+        for name in GOOD_NAMES:
+            self.assertEqual(helper.parse(["update", "--anyway", name]).names, [name], name)
+
+    def test_update_anyway_refuses_no_name_bad_names_and_the_flag_anywhere_else(self):
+        helper = self.rig().helper
+        for args in (["update", "--anyway"], ["update", "alice", "--anyway"], ["update", "--anyway", "--anyway"],
+                     ["update", "--anyway", "--", "alice"], ["update", "--anyway=alice"], ["update", "--Anyway", "alice"],
+                     ["install", "--anyway", "alice"], ["remove", "--anyway", "alice"], ["repair", "--anyway"],
+                     ["update", "--anyway", "alice", "--anyway", "bob"]):
+            self.assertIsNone(helper.parse(args), args)
+        for name in BAD_NAMES:
+            self.assertIsNone(helper.parse(["update", "--anyway", name]), name)
+            self.assertIsNone(helper.parse(["update", "--anyway", "alice", name]), name)
+
     def test_at_most_500_names(self):
         helper = self.rig().helper
         names = [f"pkg{i}" for i in range(500)]
-        self.assertEqual(helper.parse(["install", *names]), ("install", names, [], [], False))
+        self.assertEqual(helper.parse(["install", *names]), ("install", names, [], [], False, False))
         self.assertIsNone(helper.parse(["install", *names, "pkg500"]))
 
 
@@ -204,7 +222,7 @@ class Main(StoreCase):
         ran = []
         rig.helper.run_job = lambda call: ran.append(call) or 0
         self.assertEqual(rig.helper.main(["remove", "alice", "bob"]), 0)
-        self.assertEqual(ran, [("remove", ["alice", "bob"], [], [], False)])
+        self.assertEqual(ran, [("remove", ["alice", "bob"], [], [], False, False)])
         self.assertEqual(rig.execs, [])
 
     def test_environment_is_cleared_to_path_and_locale(self):
@@ -562,6 +580,85 @@ class Repair(StoreCase):
             ["pacman", "-Swu", "--noconfirm"],
             ["pacman", "-Su", "--needed", "--noconfirm"]])
         self.assertIn({"log": "mars-undo couldn't make ready the update that was cut off"}, rig.said)
+
+
+class InstallAnyway(StoreCase):
+    def held_rig(self, **kwargs):
+        rig = self.rig(**kwargs)
+        rig.helper.UNDO.write_text("")
+        rig.helper.HELD.write_text("alice\t2-1\nbob\t3-1\n")
+        return rig
+
+    def test_the_hold_ends_only_after_the_upgrade_succeeded(self):
+        rig = self.held_rig()
+        self.assertEqual(job(rig, "update", ["--anyway", "alice"]), 0)
+        self.assertEqual(rig.pacman_calls(), [
+            ["pacman", "-Sy", "--noconfirm"],
+            [str(rig.helper.UNDO), "held-release"],
+            ["pacman", "-Swu", "--noconfirm", "--", "alice"],
+            ["pacman", "-Su", "--needed", "--noconfirm", "--", "alice"],
+            [str(rig.helper.UNDO), "held-drop", "alice"]])
+
+    def test_every_named_package_goes_to_mars_undo_as_its_own_argument(self):
+        rig = self.held_rig()
+        job(rig, "update", ["--anyway", "alice", "bob"])
+        self.assertIn([str(rig.helper.UNDO), "held-drop", "alice", "bob"], rig.pacman_calls())
+
+    def test_an_update_without_the_flag_ends_no_hold(self):
+        rig = self.held_rig()
+        job(rig, "update", ["alice"])
+        self.assertNotIn("held-drop", [argv[1] for argv in rig.pacman_calls() if len(argv) > 1])
+
+    def test_without_mars_undo_or_a_hold_nothing_is_dropped(self):
+        no_undo = self.rig()
+        no_undo.helper.HELD.write_text("alice\t2-1\n")
+        no_hold = self.rig()
+        no_hold.helper.UNDO.write_text("")
+        for rig in (no_undo, no_hold):
+            self.assertEqual(job(rig, "update", ["--anyway", "alice"]), 0)
+            self.assertEqual(rig.pacman_calls()[-1], ["pacman", "-Su", "--needed", "--noconfirm", "--", "alice"])
+            self.assertNotIn("held-drop", [argv[1] for argv in rig.pacman_calls() if len(argv) > 1])
+
+    def test_a_drop_that_fails_still_reports_the_install_done(self):
+        rig = self.held_rig()
+        rig.sub.popen_script[(str(rig.helper.UNDO), "held-drop", "alice")] = (["mars-undo: couldn't write"], 1)
+        self.assertEqual(job(rig, "update", ["--anyway", "alice"]), 0)
+        self.assertIn(["pacman", "-Su", "--needed", "--noconfirm", "--", "alice"], rig.pacman_calls())
+        self.assertIn({"log": "mars-undo couldn't end the hold on the packages installed anyway"}, rig.said)
+        self.assertIn("done", rig.said[-1])
+
+    def test_a_cancel_before_the_upgrade_keeps_the_hold(self):
+        rig = self.held_rig()
+        run = rig.helper.Job.run
+        def canceling(job, argv, *args, **kwargs):
+            if argv[:2] == ["pacman", "-Swu"]:
+                raise rig.helper.Failed("canceled")
+            return run(job, argv, *args, **kwargs)
+        rig.helper.Job.run = canceling
+        self.assertEqual(job(rig, "update", ["--anyway", "alice"]), 1)
+        self.assertEqual(rig.said[-1]["failed"]["code"], "canceled")
+        self.assertNotIn("held-drop", [argv[1] for argv in rig.pacman_calls() if len(argv) > 1])
+
+    def test_a_failed_download_keeps_the_hold(self):
+        rig = self.held_rig()
+        rig.sub.popen_script[("pacman", "-Swu", "--noconfirm", "--", "alice")] = (["error: failed retrieving file"], 1)
+        self.assertEqual(job(rig, "update", ["--anyway", "alice"]), 1)
+        self.assertNotIn([str(rig.helper.UNDO), "held-drop", "alice"], rig.pacman_calls())
+
+    def test_a_failed_upgrade_keeps_the_hold(self):
+        rig = self.held_rig()
+        rig.sub.popen_script[("pacman", "-Su", "--needed", "--noconfirm", "--", "alice")] = (["error: failed to commit transaction"], 1)
+        self.assertEqual(job(rig, "update", ["--anyway", "alice"]), 1)
+        self.assertNotIn([str(rig.helper.UNDO), "held-drop", "alice"], rig.pacman_calls())
+
+    def test_main_execs_the_update_with_the_flag_unchanged(self):
+        rig = self.rig()
+        rig.helper.in_scope = lambda: False
+        rig.helper.main(["update", "--anyway", "alice"])
+        argv = rig.execs[0][1]
+        self.assertEqual(argv[argv.index("--why=Updating the system"):],
+                         ["--why=Updating the system", "--", "/usr/bin/python3", "-I", "/etc/mars/store-helper",
+                          "update", "--anyway", "alice"])
 
 
 class Cancel(StoreCase):

@@ -5,6 +5,8 @@
   store-helper remove PKG...    remove, with the dependencies nothing else needs
   store-helper update [PKG...]  sync, the keyring first, upgrade everything (and install PKG...),
                                 then trim pacman's package cache
+  store-helper update --anyway PKG...
+                                the same, with the hold on each PKG ended first ("Install Anyway")
   store-helper repair           finish a half-done job: a stale lock, the upgrade, what an update
                                 cut off left unfinished, then packages with files missing
   store-helper install-built BASE@COMMIT/PKG[,PKG]... [--repo PKG...] --target PKG... [--system-first]
@@ -36,7 +38,11 @@ has changed yet; after that it's ignored, and stdin closing never cancels.
 Where mars-undo is installed, the packages an undone update brought stay out of every upgrade
 until the repositories offer a newer version: pacman skips them (mars-undo's IgnorePkg file, which
 Mars's pacman.conf includes), and each upgrade, once it has synced, has mars-undo drop the holds
-that have ended.
+that have ended. update --anyway has mars-undo end the hold on each PKG once the upgrade has
+succeeded, so a cancel or a failure anywhere before keeps every hold and the IgnorePkg file as
+they were. PKG is named to pacman either way, and pacman installs a named package even while
+IgnorePkg lists it (--noconfirm takes its question's yes), so the flag only ends the hold: it lets
+through nothing update PKG doesn't.
 
 Where mars-undo is installed, repair runs its unlock before the upgrade (pacman's lock goes, the
 cut-off stays noted, and what the cut-off update was writing goes back into pacman's database)
@@ -92,7 +98,7 @@ MARKER = "mars-store: changing"
 NAME = re.compile(r"[a-z0-9@._+][a-z0-9@._+-]{0,127}")
 MAX_NAMES = 500
 BUILD = re.compile(rf"({NAME.pattern})@([0-9a-f]{{40}})/({NAME.pattern}(?:,{NAME.pattern})*)")
-Call = collections.namedtuple("Call", "verb names builds targets system_first")
+Call = collections.namedtuple("Call", "verb names builds targets system_first anyway")
 STEP = re.compile(r"\((\d+)/(\d+)\) (?:installing|upgrading|reinstalling|downgrading|removing) (\S+)")
 PKGFILE = re.compile(r"(.+)-([^-]+-[^-]+)-[^-]+\.pkg\.tar(?:\.\w+)?")
 KEEP = 2
@@ -433,7 +439,19 @@ def end_holds(job: Job) -> None:
         say(log="mars-undo couldn't tell whether the held packages have newer versions")
 
 
-def upgrade(job: Job, names: list[str]) -> None:
+def drop_holds(job: Job, names: list[str]) -> None:
+    """Install Anyway: once the named packages are installed, their holds end, so a later upgrade
+    no longer skips them even where the version installed is older than the one undone. A
+    failure leaves them held; the install itself has already succeeded."""
+    if not (UNDO.is_file() and HELD.is_file()):
+        return
+    try:
+        job.run([str(UNDO), "held-drop", *names], "install")
+    except Failed:
+        say(log="mars-undo couldn't end the hold on the packages installed anyway")
+
+
+def upgrade(job: Job, names: list[str], anyway: bool = False) -> None:
     targets = ["--", *names] if names else []
     job.run(["pacman", "-Sy", "--noconfirm"], "download")
     end_holds(job)
@@ -441,6 +459,8 @@ def upgrade(job: Job, names: list[str]) -> None:
         job.run(["pacman", "-S", "--needed", "--noconfirm", "--", "archlinux-keyring"], "install", True)
     job.run(["pacman", "-Swu", "--noconfirm", *targets], "download")
     job.run(["pacman", "-Su", "--needed", "--noconfirm", *targets], "install", True)
+    if anyway:
+        drop_holds(job, names)
 
 
 def install(job: Job, call: Call) -> dict:
@@ -457,7 +477,7 @@ def remove(job: Job, call: Call) -> dict:
 
 
 def update(job: Job, call: Call) -> dict:
-    upgrade(job, call.names)
+    upgrade(job, call.names, call.anyway)
     note_removed(call.names, False)
     return {"freed": sweep_cache(job)}
 
@@ -622,7 +642,11 @@ def parse(args: list[str]) -> Call | None:
     if not args or args[0] not in VERBS:
         return None
     verb, names = args[0], args[1:]
-    builds, targets, system_first = [], [], False
+    builds, targets, system_first, anyway = [], [], False, False
+    if verb == "update" and names[:1] == ["--anyway"]:
+        anyway, names = True, names[1:]
+        if not names:
+            return None
     if verb == "install-built":
         if names and names[-1] == "--system-first":
             system_first, names = True, names[:-1]
@@ -649,7 +673,7 @@ def parse(args: list[str]) -> Call | None:
         return None
     if len(names) < VERBS[verb][1] or total > MAX_NAMES or not all(NAME.fullmatch(n) for n in names):
         return None
-    return Call(verb, names, builds, targets, system_first)
+    return Call(verb, names, builds, targets, system_first, anyway)
 
 
 def in_scope() -> bool:
