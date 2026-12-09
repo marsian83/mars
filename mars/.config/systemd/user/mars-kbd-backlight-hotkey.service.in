@@ -9,7 +9,7 @@ Slice=app-mars\x2dlaptop.slice
 Type=simple
 Restart=always
 RestartSec=2
-ExecStart=%h/.local/share/mars/bin/mars-kbd-backlight-hotkey
+ExecStart=@MARS_PREFIX@/lib/mars/bin/mars-kbd-backlight-hotkey
 StandardOutput=journal
 StandardError=journal
 

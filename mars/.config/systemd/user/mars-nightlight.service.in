@@ -1,5 +1,5 @@
 [Unit]
-Description=Lid and external monitors: suspend, lock or keep awake (mars-clamshell watch)
+Description=Night light: fades the screen warmer on a schedule (src/mars-nightlight)
 # graphical-session.target, not -pre: only then has uwsm exported WAYLAND_DISPLAY and
 # HYPRLAND_INSTANCE_SIGNATURE
 After=graphical-session.target
@@ -7,9 +7,9 @@ PartOf=graphical-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
-Slice=app-mars\x2dlaptop.slice
+Slice=app-mars\x2dnightlight.slice
 Type=simple
-ExecStart=%h/.local/share/mars/bin/mars-clamshell watch
+ExecStart=@MARS_PREFIX@/bin/mars-nightlight --daemon
 Restart=on-failure
 RestartSec=2
 

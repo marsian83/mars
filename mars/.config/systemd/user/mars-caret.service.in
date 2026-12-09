@@ -9,7 +9,7 @@ ConditionEnvironment=WAYLAND_DISPLAY
 [Service]
 Slice=app-mars\x2dlaptop.slice
 Type=simple
-ExecStart=%h/.local/bin/mars-caret
+ExecStart=@MARS_PREFIX@/bin/mars-caret
 Restart=on-failure
 RestartSec=2
 

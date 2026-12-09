@@ -1,10 +1,10 @@
 [Unit]
 Description=Cleanup: keeps each cache folder inside its budget, deletes files left unused (src/mars-shell/core/cleanup)
-ConditionFileIsExecutable=%h/.local/bin/mars-cleanup
+ConditionFileIsExecutable=@MARS_PREFIX@/bin/mars-cleanup
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/bin/mars-cleanup
+ExecStart=@MARS_PREFIX@/bin/mars-cleanup
 Slice=background.slice
 Nice=19
 IOSchedulingClass=idle

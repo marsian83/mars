@@ -12,7 +12,7 @@ StartLimitBurst=4
 
 [Service]
 Type=notify
-ExecStart=%h/.local/bin/mars-core --profile live
+ExecStart=@MARS_PREFIX@/bin/mars-core --profile live
 Restart=always
 RestartSec=1
 WatchdogSec=15

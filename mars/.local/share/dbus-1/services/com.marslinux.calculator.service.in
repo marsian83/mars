@@ -1,7 +1,7 @@
 # The Calculator (mars-ui --app calculator) holds this name while its window is open and serves
 # org.freedesktop.Application on it. Nothing runs while it is closed: a call to the name (the
 # launcher, mars-app, XF86Calculator, through com.marslinux.calculator.desktop's
-# DBusActivatable) starts it here. The shell keeps the user's mars-ui in ~/.local/bin.
+# DBusActivatable) starts it here.
 [D-BUS Service]
 Name=com.marslinux.calculator
-Exec=/bin/sh -c 'exec "$HOME/.local/bin/mars-ui" --app calculator'
+Exec=@MARS_PREFIX@/bin/mars-ui --app calculator

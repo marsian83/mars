@@ -1,5 +1,5 @@
 # theme colors
-# colors: rendered by mars-theme from the chosen scheme (~/stow/theme/schemes)
+# colors: rendered by mars-theme from the chosen scheme (theme/schemes in the repo)
 config-file = ?~/.config/mars/theme/ghostty
 # the background's opacity: written by mars-core from Settings > Windows > Glass (Hyprland
 # fades only an unfocused window)

@@ -5,5 +5,5 @@ Description=Calculator: build its engine plugin for the libqalculate and jkqtplo
 [Service]
 Type=oneshot
 Slice=background.slice
-ExecStart=%h/.local/share/mars/libexec/mars-calculator-rebuild
+ExecStart=@MARS_PREFIX@/lib/mars/libexec/mars-calculator-rebuild
 TimeoutStartSec=30min

@@ -1,0 +1,4 @@
+# Mars's idle settings, read from share/mars/hypr under the prefix, whatever the session's environment
+[Service]
+ExecStart=
+ExecStart=/usr/bin/hypridle --config @MARS_PREFIX@/share/mars/hypr/hypridle.conf

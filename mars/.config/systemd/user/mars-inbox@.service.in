@@ -14,7 +14,7 @@ StartLimitBurst=5
 Slice=app-mars\x2dinbox.slice
 Type=simple
 Environment=MARS_INBOX_UNIT=%n
-ExecStart=%h/.local/bin/mars-inbox %i
+ExecStart=@MARS_PREFIX@/bin/mars-inbox %i
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=3 4

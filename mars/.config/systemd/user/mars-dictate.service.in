@@ -11,7 +11,7 @@ Slice=app-mars\x2ddictation.slice
 Type=simple
 Restart=always
 RestartSec=2
-ExecStart=%h/.local/share/mars/bin/mars-dictate daemon
+ExecStart=@MARS_PREFIX@/lib/mars/bin/mars-dictate daemon
 StandardOutput=journal
 StandardError=journal
 

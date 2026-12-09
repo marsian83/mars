@@ -9,7 +9,8 @@ PartOf=pipewire.service
 [Service]
 Slice=app-mars\x2dmicrophone.slice
 Type=simple
-ExecStart=/usr/bin/pipewire -c %h/.config/pipewire/mars-microphone.conf
+# by name: PipeWire looks in ~/.config/pipewire, then /etc/pipewire and /usr/share/pipewire
+ExecStart=/usr/bin/pipewire -c mars-microphone.conf
 Restart=on-failure
 RestartSec=2
 

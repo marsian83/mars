@@ -12,7 +12,7 @@ Slice=app-mars\x2dlaptop.slice
 Type=simple
 Restart=on-failure
 RestartSec=2
-ExecStart=%h/.local/share/mars/bin/mars-fn-keys
+ExecStart=@MARS_PREFIX@/lib/mars/bin/mars-fn-keys
 StandardOutput=journal
 StandardError=journal
 

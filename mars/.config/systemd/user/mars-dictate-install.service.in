@@ -9,7 +9,7 @@ PartOf=graphical-session.target
 [Service]
 Type=oneshot
 Slice=app-mars\x2ddictation.slice
-ExecStart=%h/.local/share/mars/bin/mars-dictate install
+ExecStart=@MARS_PREFIX@/lib/mars/bin/mars-dictate install
 # The first download is ~5 GB and the compile ~40 s
 TimeoutStartSec=infinity
 

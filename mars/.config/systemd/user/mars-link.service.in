@@ -10,7 +10,7 @@ PartOf=graphical-session.target
 Slice=app-mars\x2ddevices.slice
 Type=dbus
 BusName=org.mars.Link
-ExecStart=%h/.local/bin/mars-link
+ExecStart=@MARS_PREFIX@/lib/mars/libexec/mars-link
 Restart=on-failure
 RestartSec=5
 
