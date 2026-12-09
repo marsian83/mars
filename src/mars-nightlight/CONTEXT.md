@@ -55,7 +55,10 @@ content, such as the old `on|off WARM SET_AT` line, is dropped on load.
 
 ## How it works
 
-- `main.c`: the Wayland client (`hyprland_ctm_control_manager_v1`), socket, files, timers.
+- The daemon: `main.c` (commands), `daemon.c` (the loop and its signals), `control.c` (what the
+  daemon is told), `ctm.c` (the Wayland client, `hyprland_ctm_control_manager_v1`), `fade.c`,
+  `hypr.c` (Hyprland's damage tracking), `ipc.c` (the socket), `settings.c`, `state.c` (the
+  hold and state files), `timers.c`; `nightlight.h` holds the state they share.
   `sun.c`, `zone.c`, `schedule.c` hold all the timing and take no clock reads: each takes `now`
   or a date, so `tests/test.c` runs them on fixed dates.
 - **Edges.** Each local date gives at most two edges (`day_edges`): Custom = off at `to`, on at
