@@ -1,0 +1,92 @@
+use super::*;
+
+const FEED: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel><title>Arch Linux: Recent news updates</title>
+<link>https://archlinux.org/news/</link>
+<item><title>Mkinitcpio &gt;=42 requires manual intervention for TPM2 unlocking</title>
+<link>https://archlinux.org/news/mkinitcpio-42/</link>
+<description>&lt;p&gt;Run &lt;code&gt;systemd-pcrlock-make-policy.service&lt;/code&gt; first.&lt;/p&gt;</description>
+<pubDate>Tue, 22 Sep 2026 09:09:27 +0000</pubDate></item>
+<item><title>NVIDIA 590 driver drops Pascal support</title>
+<link>https://archlinux.org/news/nvidia-590/</link>
+<description>&lt;p&gt;Replace &lt;code&gt;nvidia&lt;/code&gt; with &lt;a href="https://archlinux.org/packages/extra/x86_64/nvidia-open/"&gt;open&lt;/a&gt;.&lt;/p&gt;</description>
+<pubDate>Mon, 03 Aug 2026 10:00:00 +0000</pubDate></item>
+<item><title>Breaking changes for all users of `varnish`, which is renamed</title>
+<link>https://archlinux.org/news/varnish/</link>
+<description>&lt;p&gt;Users need manual intervention.&lt;/p&gt;</description>
+<pubDate>Wed, 21 Oct 2026 13:52:37 +0000</pubDate></item>
+</channel></rss>"#;
+
+fn items() -> Vec<NewsItem> {
+    parsed_feed(FEED.as_bytes()).unwrap()
+}
+
+fn ids(notes: &[Value]) -> Vec<&str> {
+    notes
+        .iter()
+        .map(|note| note["id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn items_name_packages_from_the_title_code_and_package_links() {
+    let items = items();
+    assert_eq!(items.len(), 3);
+    assert!(items[0].manual);
+    assert!(items[0].named.contains("mkinitcpio"));
+    assert!(
+        items[0]
+            .named
+            .contains("systemd-pcrlock-make-policy.service")
+    );
+    assert!(!items[1].manual);
+    assert!(items[1].named.contains("nvidia"));
+    assert!(items[1].named.contains("nvidia-open"));
+    assert!(items[2].manual);
+    assert!(items[2].named.contains("varnish"));
+}
+
+#[test]
+fn only_news_since_the_last_upgrade_naming_an_installed_package_shows() {
+    let installed = ["mkinitcpio", "nvidia-open"];
+    let since = "2026-09-01T00:00:00Z".parse().ok();
+    let notes = relevant_notes(
+        &items(),
+        since,
+        |name| installed.contains(&name),
+        &HashSet::new(),
+    );
+    assert_eq!(ids(&notes), ["https://archlinux.org/news/mkinitcpio-42/"]);
+    let all = relevant_notes(
+        &items(),
+        None,
+        |name| installed.contains(&name),
+        &HashSet::new(),
+    );
+    assert_eq!(all.len(), 2);
+}
+
+#[test]
+fn unread_manual_intervention_blocks_and_reading_it_unblocks() {
+    let installed = |name: &str| name == "varnish" || name == "nvidia";
+    let unread = relevant_notes(&items(), None, installed, &HashSet::new());
+    let blocking: Vec<bool> = unread
+        .iter()
+        .map(|note| note["blocking"].as_bool().unwrap())
+        .collect();
+    assert_eq!(blocking, [false, true]);
+    let read = HashSet::from(["https://archlinux.org/news/varnish/".to_string()]);
+    let opened = relevant_notes(&items(), None, installed, &read);
+    assert!(opened.iter().all(|note| note["blocking"] == false));
+    assert_eq!(opened.len(), 2);
+}
+
+#[test]
+fn the_last_full_upgrade_comes_from_the_newest_upgrade_line() {
+    let log = "[2026-11-20T10:00:00+0530] [PACMAN] starting full system upgrade\n\
+            [2026-11-26T05:09:09+0530] [PACMAN] starting full system upgrade\n\
+            [2026-11-27T08:00:00+0530] [ALPM] installed zip (3.0-14)\n";
+    let expected: Timestamp = "2026-11-25T23:39:09Z".parse().unwrap();
+    assert_eq!(last_full_upgrade_in(log), Some(expected));
+    assert_eq!(last_full_upgrade_in("[ALPM] nothing here\n"), None);
+}
