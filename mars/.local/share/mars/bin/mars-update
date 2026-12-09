@@ -142,6 +142,15 @@ if [ -x /usr/lib/mars-undo/mars-undo ] && sudo -n true 2>/dev/null; then
     warn "System" "removed pacman's lock a crash left"
   fi
 fi
+# packages an undone update brought stay held until the repositories offer a newer version
+# (pacman skips them through /etc/pacman.d/mars-undo-held.conf): with the databases refreshed,
+# the holds that have ended are dropped before the upgrade, so it brings those packages now
+held=/var/lib/mars-boot/held
+if [ -x /usr/lib/mars-undo/mars-undo ] && [ -s "$held" ] && sudo -n true 2>/dev/null; then
+  if ! { sudo -n pacman -Sy --noconfirm && sudo -n /usr/lib/mars-undo/mars-undo held-release; } >>"$log" 2>&1; then
+    warn "System" "couldn't tell whether the held packages have newer versions (log: $log)"
+  fi
+fi
 # a password that ran out partway asks again, and the upgrade picks up where it stopped
 if ! run "Upgrading the system" "${upgrade[@]}" &&
   { sudo -n true 2>/dev/null || { password; ! run "Upgrading the system" "${upgrade[@]}"; }; }; then
@@ -161,6 +170,7 @@ if [ -x /usr/lib/mars-undo/mars-undo ] && sudo -n test -e /var/lib/mars-boot/cut
   fi
 fi
 pacman -Q >"$tmp/after"
+held_names=$([ -s "$held" ] && cut -f1 "$held" | paste -sd' ')
 # name old new ("new" as old for a newly installed package)
 awk 'NR == FNR { old[$1] = $2; next } old[$1] != $2 { print $1, ($1 in old ? old[$1] : "new"), $2 }' \
   "$tmp/before" "$tmp/after" >"$tmp/changed"
@@ -176,6 +186,10 @@ else
   done
   ((count > 12)) && detail "… and $((count - 12)) more (all in $log)"
   { echo; echo "== Upgraded"; cat "$tmp/changed"; } >>"$log"
+fi
+
+if [ -n "$held_names" ]; then
+  detail "held until newer versions are out: $held_names (the undone update brought them)"
 fi
 
 # 3. setup.sh (its own failures also come as notifications)

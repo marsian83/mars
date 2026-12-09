@@ -33,6 +33,11 @@ and shutdown held off, and holds a flock on JOB_LOCK until it ends: a second job
 the pacman hook stops any other pacman while it is held. "cancel" on stdin stops it while nothing
 has changed yet; after that it's ignored, and stdin closing never cancels.
 
+Where mars-undo is installed, the packages an undone update brought stay out of every upgrade
+until the repositories offer a newer version: pacman skips them (mars-undo's IgnorePkg file, which
+Mars's pacman.conf includes), and each upgrade, once it has synced, has mars-undo drop the holds
+that have ended.
+
 Where mars-undo is installed, repair runs its unlock before the upgrade (pacman's lock goes, the
 cut-off stays noted, and what the cut-off update was writing goes back into pacman's database)
 and its redo after it, as mars-update does; mars-undo's own pacman counts as the Store's. An unlock
@@ -82,6 +87,7 @@ HOOK = Path("/etc/pacman.d/hooks/00-mars-store-lock.hook")
 DB_LOCK = Path("/var/lib/pacman/db.lck")
 UNDO = Path("/usr/lib/mars-undo/mars-undo")
 CUT_OFF = Path("/var/lib/mars-boot/cut-off")
+HELD = Path("/var/lib/mars-boot/held")
 MARKER = "mars-store: changing"
 NAME = re.compile(r"[a-z0-9@._+][a-z0-9@._+-]{0,127}")
 MAX_NAMES = 500
@@ -412,9 +418,25 @@ def pacman_running() -> bool:
     return False
 
 
+def end_holds(job: Job) -> None:
+    """Packages an undone update brought stay out of the upgrade (pacman skips them through
+    mars-undo's IgnorePkg file) until the repositories offer a newer version: with the databases
+    just refreshed, the holds that have ended are dropped before pacman reads that file. A failure
+    only leaves the holds as they were."""
+    if not (UNDO.is_file() and HELD.is_file()):
+        return
+    try:
+        job.run([str(UNDO), "held-release"], "download")
+    except Failed as e:
+        if e.code == "canceled":
+            raise
+        say(log="mars-undo couldn't tell whether the held packages have newer versions")
+
+
 def upgrade(job: Job, names: list[str]) -> None:
     targets = ["--", *names] if names else []
     job.run(["pacman", "-Sy", "--noconfirm"], "download")
+    end_holds(job)
     if query(["-Qu", "archlinux-keyring"]).strip():
         job.run(["pacman", "-S", "--needed", "--noconfirm", "--", "archlinux-keyring"], "install", True)
     job.run(["pacman", "-Swu", "--noconfirm", *targets], "download")

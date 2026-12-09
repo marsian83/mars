@@ -32,6 +32,7 @@ class StoreRig:
         helper.DB_LOCK = base / "db.lck"
         helper.UNDO = base / "mars-undo"
         helper.CUT_OFF = base / "cut-off"
+        helper.HELD = base / "held"
         outputs = dict(outputs or {})
         outputs.setdefault(("pacman-conf", "CacheDir"), f"{self.cache}\n")
         self.sub = FakeSubprocess(outputs, popen)
@@ -418,6 +419,35 @@ class Repair(StoreCase):
             ["pacman", "-Sy", "--noconfirm"],
             ["pacman", "-Swu", "--noconfirm"],
             ["pacman", "-Su", "--needed", "--noconfirm"]])
+
+    def test_with_held_packages_the_holds_that_ended_are_dropped_after_the_sync(self):
+        rig = self.undo_rig()
+        rig.helper.DB_LOCK.unlink()
+        rig.helper.HELD.write_text("alice\t2-1\n")
+        self.assertEqual(job(rig, "update", []), 0)
+        self.assertEqual(rig.pacman_calls(), [
+            ["pacman", "-Sy", "--noconfirm"],
+            [str(rig.helper.UNDO), "held-release"],
+            ["pacman", "-Swu", "--noconfirm"],
+            ["pacman", "-Su", "--needed", "--noconfirm"]])
+
+    def test_without_held_packages_no_release_runs(self):
+        rig = self.undo_rig()
+        rig.helper.DB_LOCK.unlink()
+        self.assertEqual(job(rig, "update", []), 0)
+        self.assertEqual(rig.pacman_calls(), [
+            ["pacman", "-Sy", "--noconfirm"],
+            ["pacman", "-Swu", "--noconfirm"],
+            ["pacman", "-Su", "--needed", "--noconfirm"]])
+
+    def test_a_release_that_fails_still_lets_the_upgrade_run(self):
+        rig = self.undo_rig()
+        rig.helper.DB_LOCK.unlink()
+        rig.helper.HELD.write_text("alice\t2-1\n")
+        rig.sub.popen_script[(str(rig.helper.UNDO), "held-release")] = (["mars-undo: couldn't write"], 1)
+        self.assertEqual(job(rig, "update", []), 0)
+        self.assertIn(["pacman", "-Su", "--needed", "--noconfirm"], rig.pacman_calls())
+        self.assertIn({"log": "mars-undo couldn't tell whether the held packages have newer versions"}, rig.said)
 
     def test_a_cut_off_update_is_redone_after_the_upgrade_and_before_missing_files(self):
         rig = self.undo_rig(outputs={("pacman", "-Qqn"): "alice\n", ("pacman", "-Qkq"): "alice /usr/bin/alice\n"})
