@@ -38,6 +38,28 @@ changed() { [ -f "$1" ] && ! cmp -s "$1" "/${1#root/}"; }  # files only: not a s
 # installer's @boot-state subvolume, which an undo never rolls back, so they keep matching the
 # firmware's platform key (root/etc/mars/sbctl-home, which moves sbctl's earlier state there)
 sbctl_conf=root/etc/sbctl/sbctl.conf
+# Undo points (src/mars-undo) are snapshots of snapper's root config: it keeps 2 to 10 of them,
+# down to 2 while the disk runs short (src/mars-undo/CONTEXT.md, "Undo points and disk space").
+# Only where that config exists, and once: $snapper_limits_set notes it (readable by check, which
+# may not read snapper's root-only config), so an admin's later values and the config's other
+# settings stay. Other values take a new marker name, to be set once more.
+snapper_conf=/etc/snapper/configs/root
+snapper_limits=(NUMBER_LIMIT=2-10 SPACE_LIMIT=0.3 FREE_LIMIT=0.2)
+snapper_limits_set=/var/lib/mars/snapper-limits-1
+system_bus=/run/dbus/system_bus_socket
+snapper_limits_pending() { [ -e $snapper_conf ] && [ ! -e $snapper_limits_set ]; }
+# through snapperd, which D-Bus starts when it isn't running, so its copy of the config is the
+# one changed; into the file itself only without a system bus (a chroot), and no snapperd to miss it
+set_snapper_limits() {
+  if [ -S $system_bus ] && ! systemd-detect-virt -q --chroot; then
+    snapper -c root set-config "${snapper_limits[@]}"
+  elif ! pgrep -x snapperd >/dev/null; then
+    snapper --no-dbus -c root set-config "${snapper_limits[@]}"
+  else
+    echo "snapper's limits: snapperd runs but can't be reached over D-Bus" >&2
+    return 1
+  fi
+}
 # The touch-offered flags' folder (root/etc/tmpfiles.d/mars-fingerprint.conf) as it must be,
 # tested the same way by check and apply
 fingerprint_dir_ready() { [ "$(stat -c '%F %a %u' /run/mars-fingerprint 2>/dev/null)" = "directory 700 0" ]; }
@@ -437,6 +459,7 @@ if [ "$mode" = check ]; then
   changed root/etc/xdg/xdg-terminals.list && pending+=("/etc/xdg/xdg-terminals.list (Ghostty is the terminal until one is chosen)")
   changed root/etc/pinentry/preexec && pending+=("/etc/pinentry/preexec (GnuPG asks for passphrases and PINs in pinentry-qt)")
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/sbctl-home check $sbctl_conf)
+  snapper_limits_pending && pending+=("$snapper_conf: ${snapper_limits[*]} (how many undo points are kept, fewer when the disk runs short)")
   mimeapps_changed && pending+=("$mimeapps_dest (Files opens folders and archives, mpv video and music, until other apps are chosen)")
   [ -e /run/mars-store/lock ] || pending+=("/run/mars-store (the Store's lock)")
   [ -e /run/ufw.lock ] && [ -e /run/xtables.lock ] || pending+=("/run/ufw.lock, /run/xtables.lock (the firewall's locks, for Settings > Firewall)")
@@ -572,6 +595,8 @@ once() {
 # holds /etc/sbctl/sbctl.conf, and the Secure Boot helper enrols only while every kept undo
 # point does
 /etc/mars/sbctl-home apply $sbctl_conf || pkg_failed=1
+# snapper's limits for the undo points, before this run's own update makes one and cleans up
+snapper_limits_pending && once $snapper_limits_set set_snapper_limits
 # Mars's pacman.conf (multilib on unless turned off, the machine's own lines in
 # /etc/pacman.d/local.conf), before the installs below read it
 /etc/mars/repos || pkg_failed=1
