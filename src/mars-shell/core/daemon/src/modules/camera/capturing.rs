@@ -11,23 +11,15 @@ use tokio::task;
 use super::capture::{self, CaptureError};
 use super::capture_folder::Capture;
 use super::clip::Clip;
-use super::loopback_users;
+use super::commands::{Answer, KEEP_ARG, ON_ARG, failed};
+use super::finishing::Capturing;
 use super::runner::Runner;
+use crate::args;
 use crate::mailbox::CmdError;
 
 struct Ready {
     device: PathBuf,
     file: PathBuf,
-}
-
-fn failed(error: &CaptureError) -> CmdError {
-    CmdError::new("failed", error.to_string())
-}
-
-fn switch(args: &Value, key: &str) -> Result<bool, CmdError> {
-    args.get(key)
-        .and_then(Value::as_bool)
-        .ok_or_else(|| CmdError::bad_request(format!("{key}: true or false")))
 }
 
 pub(super) async fn clip_exit(clip: Option<&mut Clip>) -> io::Result<ExitStatus> {
@@ -37,51 +29,58 @@ pub(super) async fn clip_exit(clip: Option<&mut Clip>) -> io::Result<ExitStatus>
     }
 }
 
+const CLIP_ITSELF: u32 = 1;
+
 impl Runner {
-    fn picture_given(&self) -> Result<(), CmdError> {
-        if self.stream.switched_off {
+    fn picture_given(&self) -> Result<PathBuf, CmdError> {
+        if self.snapshot.off {
             return Err(CmdError::unavailable(
-                "the camera is switched off (Fn+F11)".into(),
+                "the camera is off (the camera key)".into(),
             ));
         }
-        if !self.stream.on {
+        let camera = self
+            .selected()
+            .ok_or_else(|| CmdError::unavailable("there's no camera".into()))?;
+        if !camera.live {
             return Err(CmdError::unavailable("the camera isn't on".into()));
         }
-        Ok(())
+        Ok(camera.device.clone())
     }
 
-    async fn ready_for(&self, capture: Capture) -> Result<Ready, CmdError> {
-        let root = self.root.clone();
+    async fn ready_for(&self, capture: Capture, device: PathBuf) -> Result<Ready, CmdError> {
         let folder = self.captures.clone();
         let readied = task::spawn_blocking(move || {
-            let device = loopback_users::loopback_device(&root);
             folder.made_and_pruned(SystemTime::now())?;
-            Ok::<_, CaptureError>(device.map(|device| Ready {
-                device,
+            Ok::<_, CaptureError>(Ready {
                 file: folder.free_path(capture, &Zoned::now()),
-            }))
+                device,
+            })
         });
-        let ready = readied
+        readied
             .await
             .map_err(|error| CmdError::new("internal", error.to_string()))?
-            .map_err(|error| failed(&error))?;
-        ready.ok_or_else(|| CmdError::unavailable("the camera's device isn't there".into()))
+            .map_err(|error| failed(&error))
     }
 
-    pub(super) async fn snapped(&mut self) -> Result<Value, CmdError> {
-        self.picture_given()?;
-        let ready = self.ready_for(Capture::Photo).await?;
-        capture::still_taken(&ready.device, &ready.file)
-            .await
-            .map_err(|error| failed(&error))?;
-        Ok(json!({"path": ready.file}))
+    pub(super) async fn snapped(&mut self) -> Result<Capturing, CmdError> {
+        let device = self.picture_given()?;
+        let Ready { device, file } = self.ready_for(Capture::Photo, device).await?;
+        let still = capture::still_started(&device, &file).map_err(|error| failed(&error))?;
+        let pid = still.id();
+        let finish = Box::pin(async move {
+            capture::still_finished(still, &file)
+                .await
+                .map_err(|error| failed(&error))?;
+            Ok::<_, CmdError>(json!({"path": file}))
+        });
+        Ok(Capturing { pid, finish })
     }
 
-    pub(super) async fn recorded(&mut self, args: &Value) -> Result<Value, CmdError> {
-        if switch(args, "on")? {
-            self.clip_started().await
+    pub(super) async fn recorded(&mut self, args: &Value) -> Result<Answer, CmdError> {
+        if args::flag(args, ON_ARG)? {
+            self.clip_started().await.map(Answer::Now)
         } else {
-            self.clip_ended(switch(args, "keep")?).await
+            self.clip_ended(args::flag(args, KEEP_ARG)?).await
         }
     }
 
@@ -89,18 +88,15 @@ impl Runner {
         if self.clip.is_some() {
             return Err(CmdError::new("busy", "a clip is already recording".into()));
         }
-        self.picture_given()?;
-        if !self.stream.preview {
-            return Err(CmdError::unavailable("the viewfinder isn't open".into()));
-        }
-        let ready = self.ready_for(Capture::Video).await?;
+        let device = self.picture_given()?;
+        let ready = self.ready_for(Capture::Video, device).await?;
         let clip = Clip::start(&ready.device, ready.file).map_err(|error| failed(&error))?;
         self.clip = Some(clip);
         self.publish();
         Ok(json!({}))
     }
 
-    async fn clip_ended(&mut self, keep: bool) -> Result<Value, CmdError> {
+    async fn clip_ended(&mut self, keep: bool) -> Result<Answer, CmdError> {
         let clip = self
             .clip
             .take()
@@ -108,16 +104,37 @@ impl Runner {
         if !keep {
             clip.discarded().await;
             self.publish();
-            return Ok(json!({}));
+            return Ok(Answer::Now(json!({})));
         }
-        let finished = clip.finished().await;
         self.publish();
-        let video = finished.map_err(|error| failed(&error))?;
-        Ok(json!({"path": video}))
+        let pid = clip.pid();
+        let finish = Box::pin(async move {
+            let video = clip.finished().await.map_err(|error| failed(&error))?;
+            Ok::<_, CmdError>(json!({"path": video}))
+        });
+        Ok(Answer::Capturing(Capturing { pid, finish }))
     }
 
     pub(super) async fn clip_dropped_unless_watched(&mut self) {
-        if self.stream.on && self.stream.preview {
+        let Some(clip) = self.clip.as_mut() else {
+            return;
+        };
+        let readers = self
+            .snapshot
+            .cameras
+            .iter()
+            .find(|camera| camera.live && camera.device == clip.device())
+            .filter(|_| !self.snapshot.off)
+            .map(|camera| camera.readers);
+        let watched = match readers {
+            None => false,
+            Some(readers) if readers > CLIP_ITSELF => {
+                clip.others_seen = true;
+                true
+            }
+            Some(_) => !clip.others_seen,
+        };
+        if watched {
             return;
         }
         if let Some(clip) = self.clip.take() {

@@ -13,6 +13,7 @@ use zbus::{Connection, MatchRule, Message, MessageStream};
 use super::devices::Row;
 use super::group::GroupState;
 use super::info::Row as InfoRow;
+use super::panel::CameraRow;
 use super::setup::SetupStatus;
 use super::sound::{Row as SoundRow, Together};
 use super::transfers::Row as TransferRow;
@@ -168,12 +169,17 @@ impl Service {
         self.call("AskDeviceInfo", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn camera_source(&self) -> Result<(String, String), CallError> {
-        self.call("CameraSource", &(), ANSWER_LIMIT).await
+    pub(in crate::modules) async fn cameras(&self) -> Result<Vec<CameraRow>, CallError> {
+        self.call("Cameras", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn set_camera_source(&self, key: &str) -> Result<(), CallError> {
-        self.call("SetCameraSource", &(key, ""), ANSWER_LIMIT).await
+    pub(in crate::modules) async fn set_camera_offered(
+        &self,
+        key: &str,
+        on: bool,
+    ) -> Result<(), CallError> {
+        self.call("SetCameraOffered", &(key, on), ANSWER_LIMIT)
+            .await
     }
 
     pub(in crate::modules) async fn microphone_source(&self) -> Result<String, CallError> {

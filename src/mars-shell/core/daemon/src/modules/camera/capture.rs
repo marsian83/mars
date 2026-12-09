@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use thiserror::Error;
 use tokio::fs;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::time;
 
 pub(super) const PROGRAM: &str = "gst-launch-1.0";
@@ -151,9 +151,14 @@ pub(super) async fn remove_if_present(path: &Path) {
     }
 }
 
-pub(super) async fn still_taken(device: &Path, photo: &Path) -> Result<(), CaptureError> {
-    let running = capture_command(still_arguments(device, photo)).output();
-    let Ok(ran) = time::timeout(STILL_LIMIT, running).await else {
+pub(super) fn still_started(device: &Path, photo: &Path) -> Result<Child, CaptureError> {
+    capture_command(still_arguments(device, photo))
+        .spawn()
+        .map_err(CaptureError::Program)
+}
+
+pub(super) async fn still_finished(still: Child, photo: &Path) -> Result<(), CaptureError> {
+    let Ok(ran) = time::timeout(STILL_LIMIT, still.wait_with_output()).await else {
         remove_if_present(photo).await;
         return Err(CaptureError::NoPicture);
     };

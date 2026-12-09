@@ -62,8 +62,18 @@ fn vpn(vpn: &Value) -> Option<String> {
 }
 
 fn camera(camera: &Value) -> Option<String> {
-    let on = camera.get("on")?.as_bool()?;
-    Some(if on { "In use" } else { "Not in use" }.to_string())
+    if !camera.get("service")?.as_bool()? {
+        return Some("Not running".to_string());
+    }
+    if camera.get("off")?.as_bool()? {
+        return Some("Off".to_string());
+    }
+    let live = camera
+        .get("cameras")?
+        .as_array()?
+        .iter()
+        .any(|camera| camera.get("live").and_then(Value::as_bool) == Some(true));
+    Some(if live { "In use" } else { "Not in use" }.to_string())
 }
 
 fn dictation(pill: &Value) -> Option<String> {
@@ -122,8 +132,18 @@ mod tests {
             Some("Not connected")
         );
         assert_eq!(vpn(&Value::Null), None);
-        assert_eq!(camera(&json!({"on": true})).as_deref(), Some("In use"));
-        assert_eq!(camera(&json!({"on": false})).as_deref(), Some("Not in use"));
+        let cameras = |off: bool, live: bool| json!({"service": true, "off": off, "cameras": [{"live": false}, {"live": live}]});
+        assert_eq!(camera(&cameras(false, true)).as_deref(), Some("In use"));
+        assert_eq!(
+            camera(&cameras(false, false)).as_deref(),
+            Some("Not in use")
+        );
+        assert_eq!(camera(&cameras(true, false)).as_deref(), Some("Off"));
+        assert_eq!(
+            camera(&json!({"service": false, "off": false, "cameras": []})).as_deref(),
+            Some("Not running")
+        );
+        assert_eq!(camera(&Value::Null), None);
         assert_eq!(
             dictation(&json!({"mode": "hands-free"})).as_deref(),
             Some("Listening")

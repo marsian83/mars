@@ -14,6 +14,8 @@ use super::capture_folder;
 
 pub(super) struct Clip {
     child: Child,
+    device: PathBuf,
+    pub others_seen: bool,
     video: PathBuf,
     unfinished: PathBuf,
     complaint: JoinSet<Complaint>,
@@ -40,10 +42,17 @@ impl Clip {
         }
         Ok(Clip {
             child,
+            device: device.to_path_buf(),
+            others_seen: false,
             video,
             unfinished,
             complaint,
         })
+    }
+
+    #[must_use]
+    pub(super) fn device(&self) -> &Path {
+        &self.device
     }
 
     #[must_use]

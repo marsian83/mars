@@ -213,7 +213,8 @@ fn feature_row(feature: &Feature, units: &Units<'_>, lookup: &Lookup<'_>) -> Row
     row.page.clone_from(&feature.page);
     row.requires.clone_from(&feature.requires);
     row.switchable = feature.switch;
-    row.counted_in = feature.slice.is_none().then_some(CORE_ROW);
+    row.counted_in =
+        (feature.slice.is_none() && feature.system_units.is_empty()).then_some(CORE_ROW);
     row.state = match (feature.switch, off.is_off(&feature.id)) {
         (false, _) => State::Always,
         (true, true) => State::Off,
@@ -433,7 +434,7 @@ mod tests {
     const UNITS: [&str; 22] = [
         "user/app.slice/app-mars\\x2ddictation.slice/mars-dictate.service",
         "user/app.slice/app-mars\\x2dinbox.slice/mars-inbox@gmail.service",
-        "user/app.slice/mars-camera.service",
+        "system/mars-camera.service",
         "user/session.slice/mars-core.service",
         "user/session.slice/mars-ui.service",
         "user/app.slice/app-Hyprland-com.marslinux.settings-0a1b2c3d.scope",
@@ -519,11 +520,10 @@ mod tests {
                     &["mars-inbox@*.service"],
                 )
             },
-            feature(
-                "camera",
-                Some("app-mars\\x2dcamera.slice"),
-                &["mars-camera.service"],
-            ),
+            Feature {
+                system_units: vec!["mars-camera.service".into()],
+                ..feature("camera", None, &[])
+            },
             Feature {
                 system_units: vec!["mars-vpn-killswitch@*.service".into()],
                 ..feature("vpn", Some("app-mars\\x2dvpn.slice"), &[])
@@ -616,6 +616,7 @@ mod tests {
             ["app-mars\\x2ddictation.slice"]
         );
         assert_eq!(folders(row(&rows, "camera")), ["mars-camera.service"]);
+        assert_eq!(row(&rows, "camera").counted_in, None);
         assert_eq!(
             folders(row(&rows, "vpn")),
             ["mars-vpn-killswitch@wg0.service"]
@@ -710,7 +711,7 @@ mod tests {
         assert_eq!(folders(services), ["system"]);
         assert_eq!(
             names(&services.counted_elsewhere),
-            ["mars-vpn-killswitch@wg0.service"]
+            ["mars-camera.service", "mars-vpn-killswitch@wg0.service"]
         );
         assert_eq!(services.busy_units_of, services.cgroups.first().cloned());
         let other = row(&rows, "other");

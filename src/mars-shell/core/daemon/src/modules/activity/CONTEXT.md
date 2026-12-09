@@ -149,11 +149,14 @@ counters of what the last layout found.
 
 A feature row's `detail` comes from the topics core already holds (`Hub::get` each tick), never
 from asking a service: devices from `link` (linked devices, the noun from `link.bar`'s glyph),
-VPN from `vpn.kind`, camera from `camera.on`, dictation from `dictate.pill.mode`, inbox from
+VPN from `vpn.kind`, camera from `camera.service` ("Not running" while core can't reach the service), `camera.off` and whether any of `camera.cameras` is `live`,
+dictation from `dictate.pill.mode`, inbox from
 the `inbox.services` rows, Depth effects from `depth.model` ("Connection needed" while
 `offline`, nothing while it downloads: that ends on its own). A topic no module publishes (a dev
 core running only `activity`) leaves it null. The page shows `detail` ahead of "Counted in Mars
-core", so a feature without a slice (Depth effects) can still say it.
+core", so a feature without a slice (Depth effects) can still say it. A feature with neither a
+slice nor `system_units` is counted in Mars core; one that is only a system service (the
+camera's `mars-camera.service`, run as its own user) is measured from that unit's cgroup.
 
 ## Quitting
 

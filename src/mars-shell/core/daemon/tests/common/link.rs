@@ -27,6 +27,7 @@ pub type SoundRow = (String, String, String, String, String, String);
 pub type TogetherRow = (Vec<String>, String);
 
 pub type DisplayRow = (String, bool, String, String);
+pub type CameraRow = (String, String, String, String, Vec<String>);
 pub type TransferRow = (u64, String, bool, String, u64, u64, String);
 pub const SENT_ID: u64 = 41;
 
@@ -66,6 +67,7 @@ pub struct State {
     pub bluetooth_audio: Option<Vec<String>>,
     pub bluetooth_audio_claimed: Vec<String>,
     pub pointer_withheld: Option<Vec<String>>,
+    pub cameras: Option<Vec<CameraRow>>,
     pub sound: Vec<SoundRow>,
     pub together: TogetherRow,
     pub transfers: Vec<TransferRow>,
@@ -271,9 +273,21 @@ impl LinkIface {
         true
     }
 
-    fn set_camera_source(&self, device: &str, lens: &str) {
-        self.called(format!("SetCameraSource {device}|{lens}"));
+    fn set_camera_offered(&self, device: &str, on: bool) {
+        self.called(format!("SetCameraOffered {device} {on}"));
     }
+
+    fn cameras(&self) -> fdo::Result<Vec<CameraRow>> {
+        self.state
+            .lock()
+            .unwrap()
+            .cameras
+            .clone()
+            .ok_or_else(|| fdo::Error::UnknownMethod("no Cameras here".into()))
+    }
+
+    #[zbus(signal)]
+    async fn cameras_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     fn set_microphone_source(&self, device: &str) {
         self.called(format!("SetMicrophoneSource {device}|"));
@@ -543,6 +557,11 @@ impl Fake {
     pub async fn set_screens(&self, screens: Vec<(String, ScreenRow)>) {
         self.state.lock().unwrap().screens = screens;
         LinkIface::pointers_changed(&self.emitter()).await.unwrap();
+    }
+
+    pub async fn set_cameras(&self, rows: Vec<CameraRow>) {
+        self.state.lock().unwrap().cameras = Some(rows);
+        LinkIface::cameras_changed(&self.emitter()).await.unwrap();
     }
 
     pub async fn set_displays(&self, displays: Vec<DisplayRow>) {

@@ -322,7 +322,7 @@ mod tests {
             "app-com.microsoft.VSCode-2498-work-1696809.scope",
             "app-Hyprland-steam-27d90c5d-work-429835.scope",
             "app-graphical.slice",
-            "app-mars\\x2dcamera.slice",
+            "app-mars\\x2dvpn.slice",
             "app-com.mitchellh.ghostty.service",
             "app-zen.scope",
             "app-zen-.scope",

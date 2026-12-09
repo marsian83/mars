@@ -112,8 +112,8 @@ new sessions. Its `[pointer]` table is tried and saved with the theme's.
 
 ## camera (camera/, its own CONTEXT.md, INTERFACE 3.1g)
 
-The camera's picture choices (settings.toml `[camera]`, rendered into `camera.conf` for
-`mars-camera-stream`) and what the camera is doing, from mars-camera's state file.
+Each camera's picture choices (settings.toml `[camera]`, handed to the system camera service
+with `set`) and what the cameras are doing, from the service's control socket.
 
 ## arrangement (arrangement/, its own CONTEXT.md, INTERFACE 3.1h)
 

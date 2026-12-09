@@ -684,72 +684,108 @@ Glyphs are sent as Nerd Font code points.
   has the why.
 
 ### 3.1g `camera`
-- The Settings > Camera page's choices and the camera's live facts. The camera is
-  `src/mars-camera`: core neither starts nor stops it (camera/CONTEXT.md).
-- settings.toml `[camera]`: `preset` (a name; absent = `Natural`), `fps`, `[camera.values]`
-  (integers), own presets `[camera.presets."NAME"]` (the values and `fps`), `order` (preset
-  names as arranged; names missing from it follow, built-ins first in their own order, then
-  own ones by name). Values missing read as neutral, out of range as clamped.
-- `~/.config/mars/camera.conf`: `key = value` per line, every key of `values` then `fps`,
-  written atomically after each command and at start when its text differs (never by a dev
-  core). `mars-camera-stream` reads it live.
-- State `camera {on: b, source: "intel"|"libcamera"|null, apps: [s], preview: b, switched_off: b, recording: b, preset: s|null,
-  edited: b, values: {exposure, shadows, warmth, saturation, contrast, brightness, skin, denoise,
-  sharpness: i}, fps: i, mirror: b, presets: [{name, own: b, values: {...}, fps: i}], ranges: {KEY: {min,
-  max, neutral, step}}, fps_choices: [30, 24, 15], usage: {cpu: f, memory_mb: f, watts: f|null}|null}`.
-  - `on`, `source`, `preview`, `switched_off` from `$XDG_RUNTIME_DIR/mars-camera/state` (the
-    monitor's; no file is off). `source` is null while off. `switched_off`: the camera key
-    (Fn+F11, `mars-toggle-camera`) has it off for every app, and `on` stays false.
-  - `preset`: the chosen one while it exists, `edited` when the values or fps differ from it;
-    else the first preset (arranged order) with exactly these values and fps (`edited` false);
-    else null (`edited` true).
-  - `presets`: built-ins and own ones in the arranged order.
+- The Settings > Camera page's choices and the cameras' live facts. The cameras belong to the
+  system service `mars-camera.service` (`src/mars-camera`), reached on `/run/mars-camera/control`
+  (`watch`, reconnected when the socket comes back and, after a loss or refusal, every 1 s
+  doubling to 5 s; a missing socket is waited for, not polled); core neither starts nor stops it
+  (camera/CONTEXT.md).
+- settings.toml `[camera]`: own presets `[camera.presets."NAME"]` (the
+  values and `fps`), `order` (preset names as arranged; names missing from it follow, built-ins
+  first in their own order, then own ones by name); per camera `[camera.cameras."KEY"]`:
+  `preset` (a name; absent = `Natural`; "" once its preset was forgotten), `fps`, `mirror`,
+  `effects` (absent: the service's
+  default), `[...values]` (integers). Values missing read as neutral, out of range as clamped.
+  The old flat `preset`, `fps`, `mirror`, `effects`, `[camera.values]` move, once, to the builtin
+  camera (else the selected one, else the first; unless it has a table) in one write that removes
+  them. An old `selected` goes to the service as `select` once its camera is in a snapshot, and
+  is removed only when the service answered `ok` (or already had it selected).
+- Each camera's choices go to the service as `set KEY name=value…` (every value, `fps`,
+  `mirror`, `effects` when chosen): for every camera with a table, whenever it shows in a
+  snapshot it wasn't in, on every (re)connection, and after each command that changes them; a
+  refused or failed one is sent again with the next snapshot (never by a dev core).
+- State `camera {service: b, off: b, cameras: [{key, kind: "builtin"|"usb"|"link", name, device, live: b,
+  readers: i, effects: b, engine: "intel"|"libcamera"|"v4l2"|"remote"|"failed"|null, apps: [s]}],
+  selected: s|null, on: b, source: s|null, recording: b, preset: s|null, edited: b, values:
+  {exposure, shadows, warmth, saturation, contrast, brightness, skin, denoise, sharpness: i},
+  fps: i, mirror: b, presets: [{name, own: b, values: {...}, fps: i}], ranges: {KEY: {min, max,
+  neutral, step}}, fps_choices: [30, 24, 15], usage: {watts: f|null}|null}`.
+  - `service`: core has the service's snapshot (false before the first, while it is unreachable
+    or refusing this session).
+  - `off`, and each camera but `apps`, from the service's latest snapshot; no service: no
+    cameras, `off` false. `engine` "failed": the camera's stream ended with an error and the
+    service is trying it again; null: no stream. `off`: the camera key (or `camera.switch`) has
+    every camera off. Camera `name`s are unique.
+  - `selected`: the camera Settings edits and the Inbox captures from, the service's (its
+    snapshot's `selected`; its default the builtin one, else the first); null with no camera.
+  - `on`: the selected camera is `live` and not `off`; `source` its `engine` while on (never
+    "failed"), else null.
+  - `preset`, `edited`, `values`, `fps`, `mirror` are the selected camera's. `preset`: the
+    chosen one while it exists, `edited` when the values or fps differ from it; else the first
+    preset (arranged order) with exactly these values and fps (`edited` false); else null
+    (`edited` true).
+  - `presets`: built-ins and own ones in the arranged order, shared by every camera.
   - `ranges`: exposure -3..3, shadows / warmth / sharpness -100..100, saturation 0..200 (neutral
     100), contrast 50..150 (100), brightness -50..50, skin / denoise 0..100; neutral 0 unless
     given; step 1.
-  - `apps`: programs other than mars-camera's with the loopback (the lowest
-    `/sys/devices/virtual/video4linux/video*`) open, named by a Hyprland window of the process or
-    an ancestor (its desktop entry's name, else its class), else `comm`; deduplicated.
-  - `usage`: while `on`, every 2 s: `cpu` the stream's % of one core (utime + stime), `memory_mb`
-    its VmRSS, `watts` the package's (RAPL through `mars-energy.socket`; null when unreadable). Null while off
-    and until two samples of the same stream pid exist.
-- Commands, each acting (a dev core answers `denied`), each `{}` once settings.toml and
-  camera.conf are written and the state shows it:
-  - `camera.set {values?: {KEY: n}, fps?: i, mirror?: b}`: numbers rounded and clamped to
-    `ranges`; none of the keys, an unknown key, a non-number, a non-boolean mirror or an fps not
-    in `fps_choices` is `bad_request`. `mirror` (settings.toml `camera.mirror`, camera.conf
-    `mirror = 0|1`) is no preset's: presets neither set nor compare it. The chosen
-    preset stays (so `edited` turns true). Fire-and-forget calls are latest-wins per set of keys.
-  - `camera.preset {name}`: values and fps become the preset's, and it is the chosen one;
-    `not_found`.
-  - `camera.save {name}` (trimmed): an own preset from the current values and fps, replacing an
-    own one of that name, and it becomes the chosen one. A built-in's name (any case) is
-    `exists`; empty is `bad_request`.
+  - `apps` per camera, only while someone follows `camera` (else empty): programs other than
+    mars-camera's and core's own captures with the camera's `device` open (a
+    `/proc/PID/fd` link to it), named by a Hyprland window of the process or an ancestor (its
+    desktop entry's name, else its class), else `comm`; deduplicated.
+  - `usage`: while `on` and someone follows `camera`, every 2 s, `watts` the package's (RAPL
+    through `mars-energy.socket`; null when unreadable). Null while not on and until two samples of the same camera exist.
+    The stream's own CPU and memory are not shown: it runs as the `mars-camera` user, whose
+    `/proc` core can't read.
+- `notice blocked KEY` from the service (an app opened a camera while `off`) posts a
+  notification, "Camera is off" / "Press the camera key to turn it on." ("An app opened NAME.
+  …" with several cameras), once per notice, by an acting core only.
+- Commands, each acting (a dev core answers `denied`). The choice commands answer `{}` once
+  settings.toml is written and the state shows it; the choice goes to the service after the
+  reply (a service that isn't there gets it when it comes; its refusal is logged and tried again
+  with the next snapshot):
+  - `camera.set {values?: {KEY: n}, fps?: i, mirror?: b, effects?: b}`: the selected camera's;
+    numbers rounded and clamped to `ranges`; none of the keys, an unknown key, a non-number, a
+    non-boolean mirror or effects or an fps not in `fps_choices` is `bad_request`; no camera is
+    `unavailable` "there's no camera". `mirror` and `effects` are no preset's: presets neither
+    set nor compare them. The chosen preset stays (so `edited` turns true). Fire-and-forget
+    calls are latest-wins per set of keys.
+  - `camera.preset {name}`: the selected camera's values and fps become the preset's, and it is
+    its chosen one; `not_found`.
+  - `camera.save {name}` (trimmed): an own preset from the selected camera's values and fps,
+    replacing an own one of that name, and it becomes that camera's chosen one. A built-in's
+    name (any case) is `exists`; empty is `bad_request`.
   - `camera.forget {name}`: own only; a built-in is `bad_request`, else `not_found`. Its place in
-    `order` goes too.
+    `order` goes too, and every camera that had it chosen gets `preset = ""`.
   - `camera.arrange {preset, before?}`: the preset's place among all; no `before`: last. An
     unknown preset or `before` is `not_found`.
-- Capture, for the Inbox's camera: the ui holds the camera on (the monitor's
-  `want` socket, so `preview`) while its viewfinder shows and attaches the answered `path`
-  (`inbox.send_file`). Both read the loopback (1920x1080, look and mirror applied), each acting
-  (`denied` in a dev core). Files are in `$XDG_CACHE_HOME/mars/camera/`, named "Photo
+  - `camera.select {key}`: `select KEY` to the service; `{}` once it took it, `selected` already
+    the key. A key not among `cameras` is `not_found`; no service `unavailable`; its refusal
+    `failed`.
+  - `camera.switch {on: b}`: `on` / `off` to the service; `{off: b}` once it took it (the switch
+    after it), the state follows with its next snapshot. No service: `unavailable`; its
+    refusal `failed`.
+- Capture, for the Inbox's camera: the ui holds the selected camera live (its `preview`
+  connection to the service) while its viewfinder shows and attaches the answered `path`
+  (`inbox.send_file`). Both read the selected camera's `device` (look and mirror applied), each
+  acting (`denied` in a dev core). Files are in `$XDG_CACHE_HOME/mars/camera/`, named "Photo
   YYYY-MM-DD HH.MM.SS.jpg" / "Video ….mp4" (" 2", " 3" on a clash); files there older than a
   day are deleted before each capture.
-  - `camera.snap {}` → `{path}`: the current frame as a JPEG.
+  - `camera.snap {}` → `{path}`: the current frame as a JPEG. A photo and a kept clip's finish
+    run beside other commands; their answers come when they are done.
   - `camera.record {on: true}` → `{}` once `recording` is true: a 720p H.264 + AAC MP4 (about
     20 MB a minute) with sound from the default microphone. While one runs: `busy`
-    "a clip is already recording". Needs `preview` too: else `unavailable` "the viewfinder
-    isn't open".
+    "a clip is already recording".
   - `camera.record {on: false, keep: true}` → `{path}` once finished; `{on: false, keep: false}`
     → `{}`, the file deleted. None running: `not_found` "no clip is recording". `on` or `keep`
     missing or not a boolean: `bad_request`.
-  - A photo or a clip while `switched_off`: `unavailable` "the camera is switched off
-    (Fn+F11)"; while not `on`: `unavailable` "the camera isn't on". The program failing:
-    `failed` with gst's own words (its first element error, else its last stderr line); a photo
-    with no frame in 5 s, or a clip not finished 10 s after the stop: `failed`.
-  - A clip is dropped (stopped, file deleted, `recording` false) when the monitor's state stops
-    saying `on` and `preview`, when it stops by itself, and when the module restarts. The
-    running clip is not in `apps`.
+  - A photo or a clip while `off`: `unavailable` "the camera is off (the camera key)"; with no
+    camera: `unavailable` "there's no camera"; while the selected camera isn't live:
+    `unavailable` "the camera isn't on". The program failing: `failed` with gst's own words
+    (its first element error, else its last stderr line); a photo with no frame in 5 s, or a
+    clip not finished 10 s after the stop: `failed`.
+  - A clip is dropped (stopped, file deleted, `recording` false) when the camera it reads goes
+    off, stops being live or leaves; once its camera has shown more readers than the clip
+    alone, when it falls back to the clip alone (the viewfinder gone); when it stops by itself,
+    and when the module restarts. The running clip is not in `apps`.
 
 ### 3.1h `arrangement`
 - Where the screens sit and how each is used: the core of Settings > Arrangement (replaces
@@ -1063,7 +1099,10 @@ Glyphs are sent as Nerd Font code points.
   `webcam`, `microphone`, `pointer`, `blocked` or `used`. `seen`: unix seconds the device was
   last linked or unlinked (mars-link keeps it across restarts; null when never). `temperature`:
   the battery's, °C, one decimal; `hot` from 40 °C (`util::charge::HOT_AT_CELSIUS`).
-  `pointer`: `arrangement`'s `pointer` for the device (false with no row there). `blocked`: per control,
+  `webcam`: the device's camera is offered to the laptop's apps as a camera of its own (false
+  until mars-link's `Cameras` has answered, then true unless its row for the device says
+  `withheld`; mars-link lists every withheld paired device, so a device with no row is offered). `pointer`: `arrangement`'s `pointer`
+  for the device (false with no row there). `blocked`: per control,
   null when it can be used, else why not: `"app"` (the device's Mars Link is too old to do it;
   for `extend` and `pointer` also a device that never told its screen), `"route"` (pointer only: neither a
   cable nor Bluetooth carries input to it, `arrangement`'s `pointer_able` false). The ui words every code, naming the
@@ -1090,7 +1129,7 @@ Glyphs are sent as Nerd Font code points.
     (several files) and `SendFiles` of the pick; `{}` when cancelled. `bad_request` when nothing
     in it can be sent; `failed` "NAME isn't connected" or the service's words. No timeout.
   - `link.extend {key, on}` (`SetDisplay`), `link.sound {key, on}` (`SetSpeaker`),
-    `link.webcam {key, on}` (`SetCameraSource(key or "", "")`), `link.microphone {key, on}`
+    `link.webcam {key, on}` (`SetCameraOffered(key, on)`), `link.microphone {key, on}`
     (`SetMicrophoneSource(key or "")`). The pointer has no `link` verb: it is
     `arrangement.device {id, pointer}`.
   - `link.cancel_transfer {id}`: `CancelTransfer`; `not_found` unless it is running.

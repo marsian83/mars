@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fmt::Write;
 
 use serde_json::{Map, Value};
 
@@ -91,16 +90,5 @@ impl Picture {
             .map(|(key, value)| (key, Value::from(value)))
             .collect();
         Value::Object(values)
-    }
-
-    #[must_use]
-    pub(super) fn conf_text(&self, mirror: bool) -> String {
-        let mut text = String::new();
-        for (key, value) in self.values_with_fps() {
-            writeln!(text, "{key} = {value}").expect("writing to a String never fails");
-        }
-        writeln!(text, "{MIRROR_KEY} = {}", i64::from(mirror))
-            .expect("writing to a String never fails");
-        text
     }
 }

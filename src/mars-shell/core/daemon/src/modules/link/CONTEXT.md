@@ -129,8 +129,11 @@ and the service's owner, and passes on the signals and verbs that are its.
   topic is followed only while a device is linked or the panel shows. `link.devices` is built only
   while `ui.shown` has the surface `devices` (the panel) or `devices.shelf` (the shelf): either
   one keeps it live, so closing one doesn't starve the other. Becoming shown publishes at once
-  from what is held, then sends `AskDeviceInfo` and reads `DeviceInfo`, `CameraSource`,
-  `MicrophoneSource`; while hidden their signals are dropped. The hot
+  from what is held, then sends `AskDeviceInfo` and reads `DeviceInfo`, `Cameras`,
+  `MicrophoneSource`; while hidden their signals are dropped. The withheld cameras are unknown
+  (every `webcam` false) until `Cameras` answers, and again after mars-link's owner changes (an
+  answer asked of an earlier owner is dropped, by an owner generation); a failed read keeps what
+  was known. The hot
   battery line is `util::charge::HOT_AT_CELSIUS` (40 °C), beside the low (Lock & Sleep's
   `warn_at`, idle/CONTEXT.md) and critical levels. The panel's
   value stays as last built while hidden (no flash of empty rows on open).
@@ -167,3 +170,5 @@ and the service's owner, and passes on the signals and verbs that are its.
 `tests/link.rs` against a stand-in `org.mars.Link` (`tests/common/link.rs`) on a private bus.
 Never against the real service: `StartPairing` raises a system Wi-Fi group, `StartSetup` takes
 the Wi-Fi card for an access point, and `Forget` unpairs a real phone.
+`tests/link_devices.rs` (bar, panel, shelf) on the same stand-in: among others, the panel's `webcam`
+is false until `Cameras` answers, true for a device with no row, false for a `withheld` row.

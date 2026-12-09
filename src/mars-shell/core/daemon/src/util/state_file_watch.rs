@@ -1,5 +1,5 @@
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::util::inotify::{self, Inotify, Watch};
 
@@ -30,11 +30,6 @@ impl StateFileWatch {
         };
         watch.rewatch_folder();
         Ok(watch)
-    }
-
-    #[must_use]
-    pub(crate) fn folder(&self) -> &Path {
-        &self.folder
     }
 
     #[must_use]

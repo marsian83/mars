@@ -1,15 +1,19 @@
 mod capture;
 mod capture_folder;
 mod capturing;
+mod choice;
 mod clip;
 mod commands;
-mod conf_file;
+mod control;
+mod finishing;
 mod knob;
 mod loopback_users;
+mod old_settings;
 mod picture;
 mod presets;
+mod requests;
 mod runner;
-mod stream_state;
+mod snapshot;
 mod usage;
 
 use mars_core_proto::Kind;
@@ -34,11 +38,11 @@ impl Module for Camera {
             return None;
         }
         let mut keys: Vec<&str> = args
-            .get("values")
+            .get(commands::VALUES_ARG)
             .and_then(Value::as_object)
             .map(|values| values.keys().map(String::as_str).collect())
             .unwrap_or_default();
-        for key in ["fps", "mirror"] {
+        for key in commands::SET_ARGS_BESIDE_VALUES {
             if args.get(key).is_some() {
                 keys.push(key);
             }

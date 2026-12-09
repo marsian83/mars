@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -5,8 +6,6 @@ use serde_json::Value;
 
 use crate::util::desktop;
 
-const VIDEO_DEVICES: &str = "sys/devices/virtual/video4linux";
-const VIDEO_PREFIX: &str = "video";
 const OWN_PROGRAM_PREFIX: &str = "mars-camera";
 const PARENT_FIELD: usize = 1;
 const FIRST_USER_PID: u32 = 1;
@@ -15,20 +14,7 @@ const FIRST_USER_PID: u32 = 1;
 pub(super) struct Holder {
     program: String,
     lineage: Vec<u32>,
-}
-
-fn device_number(name: &str) -> Option<u32> {
-    name.strip_prefix(VIDEO_PREFIX)?.parse().ok()
-}
-
-#[must_use]
-pub(super) fn loopback_device(root: &Path) -> Option<PathBuf> {
-    let first = fs::read_dir(root.join(VIDEO_DEVICES))
-        .ok()?
-        .flatten()
-        .filter_map(|entry| device_number(&entry.file_name().to_string_lossy()))
-        .min()?;
-    Some(PathBuf::from("/dev").join(format!("{VIDEO_PREFIX}{first}")))
+    device: PathBuf,
 }
 
 fn parent(process: &Path) -> Option<u32> {
@@ -54,20 +40,16 @@ fn lineage(proc: &Path, pid: u32) -> Vec<u32> {
     lineage
 }
 
-fn holds(process: &Path, device: &Path) -> bool {
-    let Ok(descriptors) = fs::read_dir(process.join("fd")) else {
-        return false;
-    };
+fn held_device(process: &Path, devices: &[PathBuf]) -> Option<PathBuf> {
+    let descriptors = fs::read_dir(process.join("fd")).ok()?;
     descriptors
         .flatten()
-        .any(|descriptor| fs::read_link(descriptor.path()).is_ok_and(|target| target == device))
+        .filter_map(|descriptor| fs::read_link(descriptor.path()).ok())
+        .find(|target| devices.contains(target))
 }
 
 #[must_use]
-pub(super) fn holders(root: &Path, own_capture: Option<u32>) -> Vec<Holder> {
-    let Some(device) = loopback_device(root) else {
-        return Vec::new();
-    };
+pub(super) fn holders(root: &Path, devices: &[PathBuf], own_captures: &[u32]) -> Vec<Holder> {
     let proc = root.join("proc");
     let Ok(processes) = fs::read_dir(&proc) else {
         return Vec::new();
@@ -77,7 +59,7 @@ pub(super) fn holders(root: &Path, own_capture: Option<u32>) -> Vec<Holder> {
         let Ok(pid) = process.file_name().to_string_lossy().parse::<u32>() else {
             continue;
         };
-        if Some(pid) == own_capture {
+        if own_captures.contains(&pid) {
             continue;
         }
         let folder = process.path();
@@ -85,12 +67,16 @@ pub(super) fn holders(root: &Path, own_capture: Option<u32>) -> Vec<Holder> {
             continue;
         };
         let program = program.trim_end().to_string();
-        if program.starts_with(OWN_PROGRAM_PREFIX) || !holds(&folder, &device) {
+        if program.starts_with(OWN_PROGRAM_PREFIX) {
             continue;
         }
+        let Some(device) = held_device(&folder, devices) else {
+            continue;
+        };
         found.push(Holder {
             program,
             lineage: lineage(&proc, pid),
+            device,
         });
     }
     found
@@ -112,16 +98,17 @@ fn app_name(window: &Value) -> Option<String> {
 }
 
 #[must_use]
-pub(super) fn app_names(holders: &[Holder], windows: &[Value]) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
+pub(super) fn app_names(holders: &[Holder], windows: &[Value]) -> BTreeMap<PathBuf, Vec<String>> {
+    let mut names: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
     for holder in holders {
         let name = holder
             .lineage
             .iter()
             .find_map(|&pid| app_name(window_with_pid(windows, pid)?))
             .unwrap_or_else(|| holder.program.clone());
-        if !names.contains(&name) {
-            names.push(name);
+        let on_device = names.entry(holder.device.clone()).or_default();
+        if !on_device.contains(&name) {
+            on_device.push(name);
         }
     }
     names
@@ -139,9 +126,6 @@ mod tests {
     fn fake_root() -> PathBuf {
         let root = env::temp_dir().join(format!("mars-camera-users-{}", std::process::id()));
         fs::remove_dir_all(&root).ok();
-        for video in ["video3", "video12"] {
-            fs::create_dir_all(root.join(VIDEO_DEVICES).join(video)).unwrap();
-        }
         root
     }
 
@@ -158,23 +142,25 @@ mod tests {
     }
 
     #[test]
-    fn apps_are_named_by_their_window_else_by_program_and_ours_are_left_out() {
+    fn apps_are_named_by_their_window_else_by_program_per_camera_and_ours_are_left_out() {
         let root = fake_root();
         add_process(&root, 500, 1, "zen", None);
         add_process(&root, 510, 500, "RDD Process", Some("/dev/video3"));
         add_process(&root, 520, 500, "Isolated Web Co", Some("/dev/video3"));
-        add_process(&root, 600, 1, "mars-camera", Some("/dev/video3"));
+        add_process(&root, 600, 1, "mars-camerad", Some("/dev/video3"));
         add_process(&root, 601, 600, "mars-camera-str", Some("/dev/video3"));
         add_process(&root, 700, 1, "ffmpeg", Some("/dev/video3"));
         add_process(&root, 800, 1, "obs", Some("/dev/video12"));
+        add_process(&root, 850, 1, "cheese", Some("/dev/video40"));
         add_process(&root, 900, 1, "gst-launch-1.0", Some("/dev/video3"));
-        let mut found = holders(&root, Some(900));
+        let devices = [PathBuf::from("/dev/video3"), PathBuf::from("/dev/video12")];
+        let mut found = holders(&root, &devices, &[900]);
         found.sort_by_key(|holder| holder.lineage[0]);
         let windows = [json!({"pid": 500, "class": "no-such-app-anywhere"})];
-        assert_eq!(
-            app_names(&found, &windows),
-            ["no-such-app-anywhere", "ffmpeg"]
-        );
+        let names = app_names(&found, &windows);
+        assert_eq!(names[&devices[0]], ["no-such-app-anywhere", "ffmpeg"]);
+        assert_eq!(names[&devices[1]], ["obs"]);
+        assert_eq!(names.len(), 2);
         fs::remove_dir_all(&root).unwrap();
     }
 }

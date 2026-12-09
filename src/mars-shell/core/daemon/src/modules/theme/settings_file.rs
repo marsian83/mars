@@ -49,7 +49,11 @@ pub(in crate::modules) const CAMERA_FPS: &str = "fps";
 pub(in crate::modules) const CAMERA_VALUES: &str = "values";
 pub(in crate::modules) const CAMERA_ORDER: &str = "order";
 pub(in crate::modules) const CAMERA_MIRROR: &str = "mirror";
+pub(in crate::modules) const CAMERA_EFFECTS: &str = "effects";
+pub(in crate::modules) const CAMERA_SELECTED: &str = "selected";
+pub(in crate::modules) const CAMERA_CAMERAS: &str = "camera.cameras";
 const CAMERA_OWN_PRESETS: &str = "presets";
+pub(in crate::modules) const CAMERA_EACH: &str = "cameras";
 pub(in crate::modules) const WINDOWS: &str = "windows";
 pub(in crate::modules) const PRESS: &str = "press";
 pub(in crate::modules) const THROW: &str = "throw";
@@ -248,13 +252,28 @@ pub(in crate::modules) struct FontsSetting {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct CameraSetting {
+pub(in crate::modules) struct CameraChoice {
     pub preset: Option<String>,
     pub fps: Option<i64>,
     pub values: BTreeMap<String, i64>,
+    pub mirror: Option<bool>,
+    pub effects: Option<bool>,
+}
+
+impl CameraChoice {
+    #[must_use]
+    pub(in crate::modules) fn is_empty(&self) -> bool {
+        *self == CameraChoice::default()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::modules) struct CameraSetting {
+    pub flat: CameraChoice,
+    pub cameras: BTreeMap<String, CameraChoice>,
+    pub selected: Option<String>,
     pub presets: BTreeMap<String, BTreeMap<String, i64>>,
     pub order: Vec<String>,
-    pub mirror: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -665,6 +684,16 @@ fn integers_in(table: Option<&Table>) -> BTreeMap<String, i64> {
         .collect()
 }
 
+fn camera_choice_in(table: Option<&Table>) -> CameraChoice {
+    CameraChoice {
+        preset: text_in(table, CAMERA_PRESET),
+        fps: integer_in(table, CAMERA_FPS),
+        values: integers_in(table.and_then(|table| table.get(CAMERA_VALUES)?.as_table())),
+        mirror: flag_in(table, CAMERA_MIRROR),
+        effects: flag_in(table, CAMERA_EFFECTS),
+    }
+}
+
 fn camera_in(camera: Option<&Table>) -> CameraSetting {
     let subtable = |key: &str| camera?.get(key)?.as_table();
     let presets = subtable(CAMERA_OWN_PRESETS).map_or_else(BTreeMap::new, |presets| {
@@ -675,15 +704,20 @@ fn camera_in(camera: Option<&Table>) -> CameraSetting {
             })
             .collect()
     });
+    let cameras = subtable(CAMERA_EACH).map_or_else(BTreeMap::new, |cameras| {
+        cameras
+            .iter()
+            .filter_map(|(key, choice)| {
+                Some((key.to_string(), camera_choice_in(Some(choice.as_table()?))))
+            })
+            .collect()
+    });
     CameraSetting {
-        preset: text_in(camera, CAMERA_PRESET),
-        fps: camera
-            .and_then(|table| table.get(CAMERA_FPS))
-            .and_then(Item::as_integer),
-        values: integers_in(subtable(CAMERA_VALUES)),
+        flat: camera_choice_in(camera),
+        cameras,
+        selected: text_in(camera, CAMERA_SELECTED),
         presets,
         order: texts_in(camera, CAMERA_ORDER),
-        mirror: flag_in(camera, CAMERA_MIRROR).unwrap_or(false),
     }
 }
 
@@ -761,7 +795,45 @@ pub(in crate::modules) enum Entry {
     Integer(i64),
     Integers(Vec<(String, i64)>),
     TextTable(Vec<(String, String)>),
+    Table(Vec<(String, Entry)>),
     Absent,
+}
+
+fn entry_item(entry: &Entry) -> Option<Item> {
+    Some(match entry {
+        Entry::Text(text) => toml_edit::value(text.as_str()),
+        Entry::Flag(flag) => toml_edit::value(*flag),
+        Entry::Number(number) => toml_edit::value(*number),
+        Entry::Texts(texts) => {
+            let list: toml_edit::Array = texts.iter().map(String::as_str).collect();
+            toml_edit::value(list)
+        }
+        Entry::Integer(integer) => toml_edit::value(*integer),
+        Entry::Integers(integers) => {
+            let mut numbers = Table::new();
+            for (name, integer) in integers {
+                numbers.insert(name, toml_edit::value(*integer));
+            }
+            Item::Table(numbers)
+        }
+        Entry::TextTable(texts) => {
+            let mut named = Table::new();
+            for (name, text) in texts {
+                named.insert(name, toml_edit::value(text.as_str()));
+            }
+            Item::Table(named)
+        }
+        Entry::Table(entries) => {
+            let mut nested = Table::new();
+            for (name, entry) in entries {
+                if let Some(item) = entry_item(entry) {
+                    nested.insert(name, item);
+                }
+            }
+            Item::Table(nested)
+        }
+        Entry::Absent => return None,
+    })
 }
 
 pub(in crate::modules) fn update_table(
@@ -855,30 +927,9 @@ pub(in crate::modules) fn edited(
             .ok_or_else(not_a_table)?;
     }
     for (key, entry) in entries {
-        match entry {
-            Entry::Text(text) => table.insert(key, toml_edit::value(text.as_str())),
-            Entry::Flag(flag) => table.insert(key, toml_edit::value(*flag)),
-            Entry::Number(number) => table.insert(key, toml_edit::value(*number)),
-            Entry::Texts(texts) => {
-                let list: toml_edit::Array = texts.iter().map(String::as_str).collect();
-                table.insert(key, toml_edit::value(list))
-            }
-            Entry::Integer(integer) => table.insert(key, toml_edit::value(*integer)),
-            Entry::Integers(integers) => {
-                let mut numbers = Table::new();
-                for (name, integer) in integers {
-                    numbers.insert(name, toml_edit::value(*integer));
-                }
-                table.insert(key, Item::Table(numbers))
-            }
-            Entry::TextTable(texts) => {
-                let mut named = Table::new();
-                for (name, text) in texts {
-                    named.insert(name, toml_edit::value(text.as_str()));
-                }
-                table.insert(key, Item::Table(named))
-            }
-            Entry::Absent => table.remove(key),
+        match entry_item(entry) {
+            Some(item) => table.insert(key, item),
+            None => table.remove(key),
         };
     }
     replace_atomically(path, &document.to_string())?;

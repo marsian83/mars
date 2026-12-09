@@ -97,8 +97,8 @@ fn the_panels_commands_become_the_services_calls() {
             "OpenUrl phone-key https://example.org/",
             "SendText phone-key hi",
             "SetSpeaker phone-key true",
-            "SetCameraSource phone-key|",
-            "SetCameraSource |",
+            "SetCameraOffered phone-key true",
+            "SetCameraOffered phone-key false",
             "SetMicrophoneSource phone-key|",
         ]
     );
@@ -212,4 +212,33 @@ fn a_look_shows_in_the_list_and_the_panel_and_ends_when_the_device_is_reached() 
     eventually(LONG_WAIT, || pictured()["reachable"] == true);
     assert_eq!(pictured()["look"], "");
     assert_eq!(listed()["look"], "");
+}
+
+#[test]
+fn the_panels_webcam_is_off_until_the_service_answers_and_on_for_a_device_with_no_row() {
+    let bus = Bus::start(BusKind::Session);
+    let rt = runtime();
+    let fake = rt.block_on(Fake::start(&bus.address, phone_and_tablet("wifi")));
+    let core = link_core(&bus);
+    let phone = || snap(&core.socket(), "link.devices")["devices"][0].clone();
+    eventually(LONG_WAIT, || {
+        snap(&core.socket(), "link.bar")["glyph"] == "phone"
+    });
+    let mut ui = core.client(Role::Ui);
+    ui.call("ui.shown", json!({"surfaces": ["bar", "devices"]}))
+        .unwrap()
+        .unwrap();
+    eventually(LONG_WAIT, || phone()["key"] == "phone-key");
+    assert_eq!(phone()["webcam"], false);
+    rt.block_on(fake.set_cameras(Vec::new()));
+    eventually(LONG_WAIT, || phone()["webcam"] == true);
+    let withheld = (
+        "phone-key".to_string(),
+        "withheld".to_string(),
+        String::new(),
+        String::new(),
+        Vec::new(),
+    );
+    rt.block_on(fake.set_cameras(vec![withheld]));
+    eventually(LONG_WAIT, || phone()["webcam"] == false);
 }

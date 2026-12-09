@@ -10,7 +10,7 @@ const THE_LAPTOP: &str = "";
 pub(super) enum Switch {
     Display { key: String, on: bool },
     Speaker { key: String, on: bool },
-    CameraSource(String),
+    CameraOffered { key: String, on: bool },
     MicrophoneSource(String),
     CancelTransfer(u64),
 }
@@ -19,7 +19,7 @@ pub(super) fn switch_for(verb: &str, args: &Value) -> Option<Result<Switch, CmdE
     let switch = match verb {
         "link.extend" => keyed(args).map(|(key, on)| Switch::Display { key, on }),
         "link.sound" => keyed(args).map(|(key, on)| Switch::Speaker { key, on }),
-        "link.webcam" => keyed(args).map(|(key, on)| Switch::CameraSource(source(key, on))),
+        "link.webcam" => keyed(args).map(|(key, on)| Switch::CameraOffered { key, on }),
         "link.microphone" => keyed(args).map(|(key, on)| Switch::MicrophoneSource(source(key, on))),
         "link.cancel_transfer" => args
             .get("id")
@@ -75,12 +75,11 @@ mod tests {
             }
         );
         assert_eq!(
-            switched("link.webcam", &on),
-            Switch::CameraSource("k".into())
-        );
-        assert_eq!(
             switched("link.webcam", &off),
-            Switch::CameraSource(String::new())
+            Switch::CameraOffered {
+                key: "k".into(),
+                on: false
+            }
         );
         assert_eq!(
             switched("link.microphone", &on),

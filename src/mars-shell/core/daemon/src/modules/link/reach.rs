@@ -9,7 +9,7 @@ use super::device_kind::{self, DeviceKind};
 use super::devices::Device;
 use super::info::{self, Info};
 use super::linking::{NOT_RUNNING, refused};
-use super::panel::{self, DEVICES_TOPIC, Seen};
+use super::panel::{self, CameraRow, DEVICES_TOPIC, Seen};
 use super::send::{self, Delivery, Offered};
 use super::service::Service;
 use super::switches::{self, Switch};
@@ -44,9 +44,15 @@ const CHOOSER_KEY: &str = "link";
 pub(super) enum Came {
     Transfers(Result<Vec<transfers::Row>, CallError>),
     Info(Result<Vec<info::Row>, CallError>),
-    Camera(Result<(String, String), CallError>),
+    Cameras {
+        owner: u64,
+        rows: Result<Vec<CameraRow>, CallError>,
+    },
     Microphone(Result<String, CallError>),
-    Named { id: u64, name: String },
+    Named {
+        id: u64,
+        name: String,
+    },
 }
 
 pub(super) struct Reach {
@@ -57,7 +63,8 @@ pub(super) struct Reach {
     speakers_on: Vec<String>,
     transfers: Transfers,
     info: HashMap<String, Info>,
-    camera: String,
+    cameras_withheld: Option<Vec<String>>,
+    owner: u64,
     microphone: String,
     used: HashMap<String, u64>,
     warn_at: i64,
@@ -75,7 +82,8 @@ impl Reach {
             speakers_on: Vec::new(),
             transfers: Transfers::default(),
             info: HashMap::new(),
-            camera: String::new(),
+            cameras_withheld: None,
+            owner: 0,
             microphone: String::new(),
             used: HashMap::new(),
             warn_at: Levels::default().warn_at,
@@ -102,8 +110,9 @@ impl Reach {
 
     pub(super) fn owner_changed(&mut self, present: bool) {
         self.present = present;
+        self.owner += 1;
         self.info.clear();
-        self.camera.clear();
+        self.cameras_withheld = None;
         self.microphone.clear();
         if present {
             self.ask_transfers();
@@ -142,7 +151,11 @@ impl Reach {
 
     pub(super) fn cameras_changed(&self) {
         if self.shown {
-            self.ask(|service| async move { Came::Camera(service.camera_source().await) });
+            let owner = self.owner;
+            self.ask(move |service| async move {
+                let rows = service.cameras().await;
+                Came::Cameras { owner, rows }
+            });
         }
     }
 
@@ -220,10 +233,7 @@ impl Reach {
                 self.info = info::by_key(rows);
                 self.publish_panel();
             }
-            Came::Camera(Ok((key, _lens))) => {
-                self.camera = key;
-                self.publish_panel();
-            }
+            Came::Cameras { owner, rows } => self.cameras_came(owner, rows),
             Came::Microphone(Ok(key)) => {
                 self.microphone = key;
                 self.publish_panel();
@@ -232,12 +242,22 @@ impl Reach {
                 self.transfers.name(id, name);
                 self.publish_panel();
             }
-            Came::Transfers(Err(error))
-            | Came::Info(Err(error))
-            | Came::Camera(Err(error))
-            | Came::Microphone(Err(error)) => {
+            Came::Transfers(Err(error)) | Came::Info(Err(error)) | Came::Microphone(Err(error)) => {
                 log::info!("link: reading what the devices panel shows: {error}");
             }
+        }
+    }
+
+    fn cameras_came(&mut self, owner: u64, rows: Result<Vec<CameraRow>, CallError>) {
+        if owner != self.owner {
+            return;
+        }
+        match rows {
+            Ok(rows) => {
+                self.cameras_withheld = Some(panel::withheld_cameras(rows));
+                self.publish_panel();
+            }
+            Err(error) => log::info!("link: reading what the devices panel shows: {error}"),
         }
     }
 
@@ -279,7 +299,7 @@ impl Reach {
             info: &self.info,
             arrangement: &arrangement,
             speakers_on: &self.speakers_on,
-            camera: &self.camera,
+            cameras_withheld: self.cameras_withheld.as_deref(),
             microphone: &self.microphone,
             used: &self.used,
             warn_at: self.warn_at,
@@ -406,11 +426,9 @@ impl Reach {
                 let name = named(&key)?;
                 Box::pin(async move { reached(service.set_speaker(&key, on).await, &name) })
             }
-            Switch::CameraSource(key) => {
-                if !key.is_empty() {
-                    named(&key)?;
-                }
-                Box::pin(async move { done(service.set_camera_source(&key).await) })
+            Switch::CameraOffered { key, on } => {
+                named(&key)?;
+                Box::pin(async move { done(service.set_camera_offered(&key, on).await) })
             }
             Switch::MicrophoneSource(key) => {
                 if !key.is_empty() {

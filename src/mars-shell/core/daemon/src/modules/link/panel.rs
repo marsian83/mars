@@ -11,13 +11,16 @@ pub(super) const DEVICES_TOPIC: &str = "link.devices";
 const APP_TOO_OLD: &str = "app";
 const NO_ROUTE: &str = "route";
 const CONTROLS: [&str; 5] = ["sound", "webcam", "microphone", "pointer", "extend"];
+const CAMERA_WITHHELD: &str = "withheld";
+
+pub(super) type CameraRow = (String, String, String, String, Vec<String>);
 
 pub(super) struct Seen<'a> {
     pub devices: &'a [Device],
     pub info: &'a HashMap<String, Info>,
     pub arrangement: &'a Value,
     pub speakers_on: &'a [String],
-    pub camera: &'a str,
+    pub cameras_withheld: Option<&'a [String]>,
     pub microphone: &'a str,
     pub used: &'a HashMap<String, u64>,
     pub warn_at: i64,
@@ -31,6 +34,13 @@ impl Seen<'_> {
     fn last_linked(&self, device: &Device) -> Option<u64> {
         self.info.get(&device.key).and_then(Info::last_linked)
     }
+}
+
+pub(super) fn withheld_cameras(rows: Vec<CameraRow>) -> Vec<String> {
+    rows.into_iter()
+        .filter(|(_, state, ..)| state == CAMERA_WITHHELD)
+        .map(|(key, ..)| key)
+        .collect()
 }
 
 pub(super) fn devices_json(seen: &Seen<'_>) -> Vec<Value> {
@@ -69,7 +79,7 @@ fn reachable_json(seen: &Seen<'_>, device: &Device) -> Value {
     for (field, value) in [
         ("extend", extend(arranged, &blocked)),
         ("sound", json!(seen.speakers_on.contains(&device.key))),
-        ("webcam", json!(seen.camera == device.key)),
+        ("webcam", json!(offers_camera(seen, device))),
         ("microphone", json!(seen.microphone == device.key)),
         (
             "pointer",
@@ -81,6 +91,11 @@ fn reachable_json(seen: &Seen<'_>, device: &Device) -> Value {
         shown[field] = value;
     }
     shown
+}
+
+fn offers_camera(seen: &Seen<'_>, device: &Device) -> bool {
+    seen.cameras_withheld
+        .is_some_and(|withheld| !withheld.contains(&device.key))
 }
 
 fn blocked(info: &Info, arranged: Option<&Value>) -> Value {
@@ -155,13 +170,22 @@ mod tests {
         used: &HashMap<String, u64>,
         info: &HashMap<String, Info>,
     ) -> Vec<Value> {
+        shown_seeing(arrangement, used, info, Some(&["tab".to_string()][..]))
+    }
+
+    fn shown_seeing(
+        arrangement: &Value,
+        used: &HashMap<String, u64>,
+        info: &HashMap<String, Info>,
+        cameras_withheld: Option<&[String]>,
+    ) -> Vec<Value> {
         let devices = linked();
         devices_json(&Seen {
             devices: &devices,
             info,
             arrangement,
             speakers_on: &["tab".to_string()],
-            camera: "phone",
+            cameras_withheld,
             microphone: "",
             used,
             warn_at: Levels::default().warn_at,
@@ -181,6 +205,41 @@ mod tests {
             })
             .collect();
         Info::from_fields(&fields)
+    }
+
+    #[test]
+    fn a_camera_is_withheld_only_when_its_row_says_so() {
+        let row = |key: &str, state: &str| {
+            let lenses = vec!["back".to_string()];
+            (
+                key.into(),
+                state.into(),
+                String::new(),
+                "back".into(),
+                lenses,
+            )
+        };
+        let rows = vec![
+            row("tab", "withheld"),
+            row("phone", "on"),
+            row("old", "off"),
+        ];
+        assert_eq!(withheld_cameras(rows), ["tab"]);
+    }
+
+    #[test]
+    fn a_camera_is_off_until_the_service_answers_and_on_without_a_row() {
+        let webcams = |withheld: Option<&[String]>| -> Vec<Value> {
+            let shown = shown_seeing(&json!({}), &HashMap::new(), &HashMap::new(), withheld);
+            ["phone", "tab"]
+                .iter()
+                .map(|key| shown.iter().find(|d| d["key"] == *key).unwrap()["webcam"].clone())
+                .collect()
+        };
+        assert_eq!(webcams(None), [json!(false), json!(false)]);
+        assert_eq!(webcams(Some(&[][..])), [json!(true), json!(true)]);
+        let withheld = ["phone".to_string()];
+        assert_eq!(webcams(Some(&withheld[..])), [json!(false), json!(true)]);
     }
 
     #[test]
