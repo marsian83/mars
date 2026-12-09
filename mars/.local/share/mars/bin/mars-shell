@@ -15,6 +15,10 @@
 #   mars-shell open viewer PATH...       pictures and PDFs, a window each
 #   mars-shell send PANEL ARGS...        a panel's command (osd, notifications, bluetooth,
 #                                        bar toggle)
+#   mars-shell screenshot [region|window|screen] [--clipboard]
+#                                        a screenshot, as the PRINT keys take it
+#   mars-shell record [--clipboard]      start or stop a screen recording (SHIFT+PRINT)
+#   mars-shell pick-color                pick a color off the screen, or stop picking
 # Also:
 #   mars-shell --daemon                  start it with nothing open
 # Keys and scripts reach it through mars-shell-send in about a millisecond

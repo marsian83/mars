@@ -191,7 +191,7 @@ half (odd seconds).
 - A start time of 0 counts as recording but never ticks (the pill shows
   0:00); pid 0 is the caller's own process group, so it's alive; -1 always includes ourselves.
 - A start time of nan or ±inf counts as 0 seconds. A pid past a C int is not recording.
-- `record.toggle` starts the script in its own session; its own
+- The capture module runs the script (`capture.record`, INTERFACE 3.17a); its own
   `send bar recording` brings the change.
 
 ## setup (setup.rs, INTERFACE 3.25)

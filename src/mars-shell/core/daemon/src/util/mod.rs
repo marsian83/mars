@@ -39,6 +39,7 @@ pub(super) mod name_owner;
 pub(super) mod objmgr;
 pub(super) mod package_energy;
 pub(super) mod process_name;
+pub(super) mod process_stat;
 pub(super) mod py;
 pub(super) mod qr;
 pub(super) mod recently_used;

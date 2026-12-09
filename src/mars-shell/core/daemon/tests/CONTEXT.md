@@ -185,8 +185,8 @@ local. Bindings come back lowercased ("SUPER+q").
 ## front_modules.rs
 
 record, setup and dictate driven through the front door the way mars-toggle-screen-record,
-setup.sh and mars-dictate drive them (datagrams of words). PATH is an empty directory so
-`record.toggle` can't find the real script (it would record).
+setup.sh and mars-dictate drive them (datagrams of words). The capture tools run with PATH an
+empty directory, so `capture.record` can't find the real script (it would record).
 
 ## github_account.rs
 

@@ -12,6 +12,7 @@ use crate::util::objmgr;
 const SERVICE: &str = "org.freedesktop.systemd1";
 const PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+const SERVICE_UNIT: &str = "org.freedesktop.systemd1.Service";
 const FAIL_IF_TAKEN: &str = "fail";
 const LASTS_UNTIL_REBOOT: bool = true;
 const JOB_REMOVED: &str = "JobRemoved";
@@ -174,6 +175,18 @@ impl UserManager {
         let signals = self.proxy.receive_all_signals().await?;
         self.proxy.call::<_, _, ()>("Subscribe", &()).await?;
         Ok(signals.filter_map(|signal| std::future::ready(UnitChange::of(&signal))))
+    }
+
+    pub(crate) async fn main_pid(&self, unit: &str) -> zbus::Result<u32> {
+        let path: OwnedObjectPath = self.proxy.call("GetUnit", &(unit,)).await?;
+        let service = objmgr::plain(
+            self.proxy.connection(),
+            SERVICE,
+            path.as_str(),
+            SERVICE_UNIT,
+        )
+        .await?;
+        service.get_property("MainPID").await
     }
 
     pub(crate) async fn first_process_of(&self, unit: &str) -> zbus::Result<Option<u32>> {

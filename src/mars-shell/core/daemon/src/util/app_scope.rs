@@ -19,11 +19,11 @@ use thiserror::Error;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
+use tokio::process::Child;
 use zbus::zvariant::Value;
 
 use super::desktop;
 use super::random_hex;
-use super::reaped_when_done;
 use super::user_manager::ScopeError;
 use super::user_manager::UserManager;
 
@@ -183,7 +183,7 @@ pub(crate) async fn spawn_in_new_scope(
     mut command: Command,
     scope: &AppScope,
     manager: &UserManager,
-) -> Result<(), AppStartError> {
+) -> Result<Child, AppStartError> {
     let (core_end, child_end) = rustix::net::socketpair(
         AddressFamily::UNIX,
         SocketType::STREAM,
@@ -219,8 +219,7 @@ pub(crate) async fn spawn_in_new_scope(
     if let Some(Err(error)) = placed {
         return Err(error.into());
     }
-    reaped_when_done(spawned?);
-    Ok(())
+    Ok(spawned?)
 }
 
 fn async_stream(end: OwnedFd) -> io::Result<UnixStream> {

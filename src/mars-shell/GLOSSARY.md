@@ -1058,6 +1058,23 @@ _Avoid_: quick reply
 
 ## Bar panels
 
+**Privacy indicator**:
+The bar item that shows while an app uses the screen, and its panel, which names each app, what
+it uses, and stops it. Only apps light it; Mars's own captures never do. The camera and the
+microphone are meant to join it.
+_Avoid_: recording dot, screen share icon, privacy dot
+
+**Screen capture**:
+An app reading the screen's pixels through the compositor: a picture (one frame) or a recording
+or share (frames until it stops).
+_Avoid_: screencast (Hyprland's word for its event), screenshare, screen grab
+
+**Mars's own capture**:
+A screen capture by a process mars-core started for it (the PRINT keys, the color picker,
+Lens's shot) or by a child of one, or by mars-ui's own process (the overview's cards). Told by
+who started the process, never by its name or its unit's.
+_Avoid_: system capture, trusted capture
+
 **Clawd**:
 The pixel crab on the Claude bar item. It hops when a Claude Code session asks something and
 stays orange until it is answered.

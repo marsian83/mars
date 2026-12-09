@@ -63,10 +63,33 @@ fn recording_follows_the_pidfile_and_counts() {
     eventually(Duration::from_secs(3), || {
         snap(&core.socket(), "record")["on"] == false
     });
-    let mut c = core.client(Role::Ctl);
-    let e = c.call("record.toggle", json!({})).unwrap().unwrap_err();
-    assert_eq!(e.code, "unavailable", "{e:?}");
     common::remove_dir_if_present(&dir);
+    common::remove_dir_if_present(&bin);
+}
+
+#[test]
+fn mars_capture_tools_are_only_what_core_runs_itself() {
+    let bin = scratch("capture-bin");
+    let core = Core::start_with(
+        &["--modules", "capture"],
+        &[("PATH", bin.to_str().unwrap())],
+    );
+    let mut c = core.client(Role::Ctl);
+    let e = c.call("capture.record", json!({})).unwrap().unwrap_err();
+    assert_eq!(e.code, "unavailable", "{e:?}");
+    let e = c
+        .call("capture.screenshot", json!({"area": "everything"}))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(e.code, "bad_request", "{e:?}");
+    let e = c
+        .call(
+            "capture.shot",
+            json!({"output": "eDP-1", "path": "/tmp/x.ppm"}),
+        )
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(e.code, "denied", "{e:?}");
     common::remove_dir_if_present(&bin);
 }
 

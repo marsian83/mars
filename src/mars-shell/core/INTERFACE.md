@@ -3063,8 +3063,28 @@ placeholder. Nothing runs while the list is empty.
 - Owns: `/tmp/wf-recorder.pid` and `.start` (re-read on `send bar recording`, checked with
   `kill(pid, 0)` every 1 s only while recording).
 - State `record {on: b, since: ts?, seconds: n}` (whole seconds, 1 s while on; the pill words it with Format.clock). **As built:** + `beat: b`
-  (the glyph's dim half-second); `since` is float seconds as the pid file has it. Command `record.toggle`
-  (runs `mars-toggle-screen-record`).
+  (the glyph's dim half-second); `since` is float seconds as the pid file has it. Starting and
+  stopping is `capture.record` (3.17a).
+
+### 3.17a `capture`
+- Owns: nothing on disk. Follows socket2 (`marscapture>>` from the mars-capture plugin, else
+  Hyprland's `screencastv2>>`), asks `hl.plugin.mars_capture.list()` on connect and on
+  `configreloaded`, runs `pw-dump` once per capture through xdg-desktop-portal-hyprland.
+- State `capture {apps: [{key, name: s?, icon: s?, shares: [{kind: "screen"|"window"|"area"|
+  "workspace", target}], since: ts, live: b, picture: b, portal: b, stoppable: b}], recent:
+  [{key, name: s?, icon: s?, at: ts, picture: b}], named: b}`. `name` null is an app that can't
+  be told ("An app"). A capture that ends stays 3 s (`live` false); `picture` is one that lasted
+  under 1.5 s. Mars's own captures (GLOSSARY) are never listed.
+- Command `capture.stop {key}` -> `{stopped: n}`; `not_found` when nothing of that app can be
+  stopped.
+- Mars's capture tools, run by this module so their captures are known as its own (all `{}`,
+  `unavailable` when the program can't start, `--allow capture` in a dev core):
+  `capture.screenshot {area: "region"|"window"|"screen" = region, clipboard: b}`
+  (`mars-screenshot`), `capture.record {clipboard: b}` (`mars-toggle-screen-record`: starts a
+  recording, or stops the one going), `capture.pick_color` (`hyprpicker -a`, or closes the one
+  open). Front door: `screenshot [AREA] [--clipboard]`, `record [--clipboard]`, `pick-color`.
+- `capture.shot {output, path}` -> `{}` once grim has written the PPM: Lens's shot. Only core's
+  own modules (hub.ask) may; a client gets `denied`.
 
 ### 3.18 `claude`
 - Owns: inotify on `~/.claude/sessions/` (or `$CLAUDE_CONFIG_DIR`; created if missing; 40 ms settle),

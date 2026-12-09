@@ -6,6 +6,9 @@
 # - Pick a region, and it records until the next press (or a click on the bar's pill).
 # - Pressing again while picking cancels the pick, like mars-screenshot; so does Esc.
 # - Saved to ~/Videos/Recordings; with --clipboard the file is also copied.
+# - The keys and the bar run it through mars-core (mars-shell record), and it stays until the
+#   recording ends: the recorder is a child of what core started, so the privacy indicator
+#   knows it as Mars's own.
 
 DIR="$HOME/Videos/Recordings"
 mkdir -p "$DIR"
@@ -93,3 +96,4 @@ if ! kill -0 "$WF_PID" 2>/dev/null; then
     exit 1
 fi
 # No "started" notification: the pill in the bar shows it (and a popup would be in the video).
+wait "$WF_PID"

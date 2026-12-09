@@ -1,15 +1,14 @@
 use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use thiserror::Error;
 use tokio::fs;
-use tokio::process::Command;
 
 use super::picture::{Picture, PictureError, PixelArea, whole};
+use crate::hub::Hub;
 use crate::modules::hypr::monitor;
 use crate::modules::hypr::monitor::Monitor as HyprMonitor;
 use crate::modules::hypr::socket::query;
@@ -62,27 +61,19 @@ async fn focused_monitor() -> Result<Monitor, ShotError> {
     })
 }
 
-async fn grim(output: &str) -> Result<Vec<u8>, ShotError> {
-    let finished = Command::new("grim")
-        .args(["-o", output, "-t", "ppm", "-"])
-        .env_remove("LD_PRELOAD")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .output()
-        .await
-        .map_err(ShotError::Grim)?;
-    if !finished.status.success() {
-        let said = String::from_utf8_lossy(&finished.stderr).trim().to_string();
-        return Err(ShotError::GrimFailed(said));
+async fn grim(hub: &Hub, output: &str, path: &Path) -> Result<Vec<u8>, ShotError> {
+    let asked = hub.ask("capture.shot", json!({"output": output, "path": path}));
+    match asked.await {
+        Ok(Ok(_)) => fs::read(path).await.map_err(ShotError::Grim),
+        Ok(Err(error)) => Err(ShotError::GrimFailed(error.msg)),
+        Err(_) => Err(ShotError::GrimFailed("the capture module stopped".into())),
     }
-    Ok(finished.stdout)
 }
 
-async fn screen() -> Result<(Vec<u8>, Monitor), ShotError> {
-    if let Some(path) = env::var_os(TEST_PICTURE).filter(|p| !p.is_empty()) {
-        let bytes = fs::read(&path).await.map_err(ShotError::Grim)?;
+async fn screen(hub: &Hub, path: &Path) -> Result<(Vec<u8>, Monitor), ShotError> {
+    if let Some(test) = env::var_os(TEST_PICTURE).filter(|p| !p.is_empty()) {
+        let bytes = fs::read(&test).await.map_err(ShotError::Grim)?;
+        fs::write(path, &bytes).await.map_err(ShotError::Keep)?;
         let whole = Monitor {
             name: String::new(),
             scale: 1.0,
@@ -90,12 +81,11 @@ async fn screen() -> Result<(Vec<u8>, Monitor), ShotError> {
         return Ok((bytes, whole));
     }
     let monitor = focused_monitor().await?;
-    Ok((grim(&monitor.name).await?, monitor))
+    Ok((grim(hub, &monitor.name, path).await?, monitor))
 }
 
-pub(super) async fn take(path: &Path) -> Result<Shot, ShotError> {
-    let (bytes, monitor) = screen().await?;
-    fs::write(path, &bytes).await.map_err(ShotError::Keep)?;
+pub(super) async fn take(hub: &Hub, path: &Path) -> Result<Shot, ShotError> {
+    let (bytes, monitor) = screen(hub, path).await?;
     let picture = tokio::task::spawn_blocking(move || Picture::from_ppm(bytes))
         .await
         .map_err(|e| ShotError::Keep(io::Error::other(e)))??;

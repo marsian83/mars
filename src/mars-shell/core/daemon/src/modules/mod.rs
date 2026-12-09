@@ -7,6 +7,7 @@ mod bar;
 mod bluetooth;
 mod calendar;
 mod camera;
+mod capture;
 mod claude;
 mod clicks;
 mod clipboard;
@@ -112,6 +113,7 @@ fn every_module() -> Vec<Arc<dyn Module>> {
         Arc::new(media::Media),
         Arc::new(power::Power),
         Arc::new(record::Record),
+        Arc::new(capture::Capture),
         Arc::new(setup::Setup),
         Arc::new(dictate::Dictate),
         Arc::new(github::GitHub),

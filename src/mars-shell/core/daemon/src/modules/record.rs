@@ -1,7 +1,6 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use mars_core_proto::Kind;
@@ -11,13 +10,11 @@ use rustix::process::{
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use crate::mailbox::{Cmd, CmdError};
+use crate::mailbox::CmdError;
 use crate::module::{BoxFuture, Ctx, Module};
-use crate::util;
 use crate::util::{now_s, py, sleep_until};
 
 const TICK: Duration = Duration::from_secs(1);
-const TOGGLE: &str = "mars-toggle-screen-record";
 const DEFAULT_DIR: &str = "/tmp";
 
 pub(super) struct Record;
@@ -56,7 +53,6 @@ impl Module for Record {
                                 tick = Some(Instant::now() + TICK);
                             }
                         }
-                        "record.toggle" => toggle(&ctx, cmd),
                         other => cmd.reply.err(CmdError::unknown(format!("no command {other}"))),
                     },
                 }
@@ -67,23 +63,6 @@ impl Module for Record {
 
 fn ticking(since: Option<f64>) -> bool {
     since.is_some_and(|start| start != 0.0)
-}
-
-fn toggle(ctx: &Ctx, cmd: Cmd) {
-    if let Err(error) = ctx.acting() {
-        return cmd.reply.err(error);
-    }
-    let mut command = Command::new(TOGGLE);
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    match util::spawn_detached(command) {
-        Ok(()) => cmd.reply.ok(json!({})),
-        Err(error) => cmd
-            .reply
-            .err(CmdError::unavailable(format!("{TOGGLE}: {error}"))),
-    }
 }
 
 #[must_use]
@@ -146,6 +125,8 @@ fn seconds(since: Option<f64>, now: f64) -> i64 {
 
 #[cfg(test)]
 mod goldens {
+    use std::process::Command;
+
     use super::*;
 
     const GOLDENS: &str = include_str!("../../../goldens/record.jsonl");
