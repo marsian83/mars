@@ -4,10 +4,8 @@ use std::path::PathBuf;
 use super::generator_env::generator_env;
 use super::would_start::Session;
 use crate::util::desktop;
-use crate::util::xdg;
 
-const AUTOSTART: &str = "autostart";
-const MARS_APP_FROM_HOME: &str = ".local/share/mars/bin/mars-app";
+pub(super) const AUTOSTART: &str = "autostart";
 
 #[derive(Debug)]
 pub(super) struct Places {
@@ -16,7 +14,6 @@ pub(super) struct Places {
     pub desktops: Vec<String>,
     pub generator_path: Vec<PathBuf>,
     pub languages: Vec<String>,
-    pub mars_app: PathBuf,
 }
 
 impl Places {
@@ -32,7 +29,6 @@ impl Places {
             desktops: desktop::current_desktops(),
             generator_path: generator.path,
             languages: desktop::languages(),
-            mars_app: xdg::home().join(MARS_APP_FROM_HOME),
         })
     }
 

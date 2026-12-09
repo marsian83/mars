@@ -1,12 +1,11 @@
 use std::path::PathBuf;
 
-use super::autostart_file::{AutostartFile, SKIP};
+use super::autostart_file::{AutostartFile, EXEC, SKIP};
 use crate::util::desktop;
 use crate::util::shell_words::shell_argv;
 
 const TYPE: &str = "Type";
 const APPLICATION: &str = "Application";
-const EXEC: &str = "Exec";
 const TRY_EXEC: &str = "TryExec";
 const ONLY_SHOW_IN: &str = "OnlyShowIn";
 const NOT_SHOW_IN: &str = "NotShowIn";

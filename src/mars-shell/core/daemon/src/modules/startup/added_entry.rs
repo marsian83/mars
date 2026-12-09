@@ -1,7 +1,6 @@
 use std::fmt::Write;
-use std::path::Path;
 
-use super::autostart_file::{ADDED_BY_MARS, ENTRY_GROUP};
+use super::autostart_file::{ADDED_BY_MARS, ENTRY_GROUP, EXEC};
 use crate::util::desktop::Entry;
 
 const RESERVED_IN_EXEC: [char; 19] = [
@@ -9,10 +8,11 @@ const RESERVED_IN_EXEC: [char; 19] = [
     '`',
 ];
 const ESCAPED_IN_QUOTES: [char; 4] = ['"', '`', '$', '\\'];
-const LOGIN: &str = "--login";
+pub(super) const MARS_APP: &str = "mars-app";
+pub(super) const LOGIN: &str = "--login";
 
 #[must_use]
-pub(super) fn added_entry_text(app: &Entry, mars_app: &Path) -> String {
+pub(super) fn added_entry_text(app: &Entry) -> String {
     let mut text = format!("[{ENTRY_GROUP}]\nType=Application\n");
     let mut line = |key: &str, value: &str| {
         writeln!(text, "{key}={value}").expect("writing to a String never fails");
@@ -21,14 +21,14 @@ pub(super) fn added_entry_text(app: &Entry, mars_app: &Path) -> String {
     if let Some(icon) = &app.icon {
         line("Icon", &escaped(icon));
     }
-    let exec = format!(
-        "{} {LOGIN} {}",
-        exec_word(&mars_app.to_string_lossy()),
-        exec_word(&app.id)
-    );
-    line("Exec", &escaped(&exec));
+    line(EXEC, &login_exec(&app.id));
     line(ADDED_BY_MARS, "true");
     text
+}
+
+#[must_use]
+pub(super) fn login_exec(app_id: &str) -> String {
+    escaped(&format!("{MARS_APP} {LOGIN} {}", exec_word(app_id)))
 }
 
 fn exec_word(word: &str) -> String {

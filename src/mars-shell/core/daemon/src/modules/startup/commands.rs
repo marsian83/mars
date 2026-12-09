@@ -104,7 +104,7 @@ pub(super) fn add(places: &Places, apps: &AppIndex, app_id: &str) -> Result<Valu
             format!("{} already has an entry at login", app.name),
         ));
     }
-    let text = added_entry_text(app, &places.mars_app);
+    let text = added_entry_text(app);
     write_atomically(&path, text.as_bytes(), Link::Replace)
         .map_err(|error| failed_on(&path, &error))?;
     Ok(json!({"id": app.id}))

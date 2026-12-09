@@ -13,6 +13,7 @@ use super::entries_watch::Change;
 use super::found::found;
 use super::generator_env::assignment;
 use super::listed::starts_at_login;
+use super::mars_app_by_name::added_entries_name_mars_app_by_name;
 use super::places::Places;
 use crate::util::desktop::{AppIndex, Entry};
 use crate::util::inotify::{Event, Happened};
@@ -39,7 +40,6 @@ impl World {
             desktops: vec!["Hyprland".into()],
             generator_path: vec![root.join("bin")],
             languages: vec!["C".into()],
-            mars_app: root.join("home/.local/share/mars/bin/mars-app"),
         };
         for dir in [&places.user, &places.system[0], &places.system[1]] {
             fs::create_dir_all(dir).unwrap();
@@ -431,14 +431,10 @@ fn an_added_app_starts_through_mars_app_until_its_desktop_id_is_gone() {
 
     commands::add(&world.places, &world.apps, "chat.desktop").unwrap();
     let text = fs::read_to_string(world.places.user.join("chat.desktop")).unwrap();
-    let mars_app = world.places.mars_app.display();
-    assert!(
-        text.contains(&format!("Exec={mars_app} --login chat.desktop\n")),
-        "{text}"
-    );
+    assert!(text.contains("Exec=mars-app --login chat.desktop\n"), "{text}");
     assert!(!text.contains("TryExec"), "{text}");
     assert!(text.contains("X-Mars-Added=true\n"), "{text}");
-    world.program("home/.local/share/mars/bin/mars-app");
+    world.program("bin/mars-app");
     let added = world.entry("chat.desktop").unwrap();
     assert_eq!(added["origin"], "you");
     assert_eq!(added["on"], true);
@@ -594,4 +590,25 @@ fn the_watch_counts_entries_and_a_new_autostart_folder_but_not_temporaries() {
             folders: true
         }
     );
+}
+
+#[test]
+fn an_added_entry_naming_mars_app_by_path_is_rewritten_to_its_name_and_others_stay() {
+    let world = World::new("by-name");
+    let old = "[Desktop Entry]\nType=Application\nName=Chat\n\
+               Exec=/home/alice/.local/share/mars/bin/mars-app --login chat.desktop\n\
+               X-Mars-Added=true\n";
+    let written_by_the_app = "[Desktop Entry]\nType=Application\nName=Mail\n\
+                              Exec=/opt/mail/mars-app --login mail.desktop\n";
+    let chat = world.user("chat.desktop", old);
+    let mail = world.user("mail.desktop", written_by_the_app);
+
+    added_entries_name_mars_app_by_name(&world.places.user);
+
+    assert_eq!(
+        fs::read_to_string(&chat).unwrap(),
+        "[Desktop Entry]\nType=Application\nName=Chat\n\
+         Exec=mars-app --login chat.desktop\nX-Mars-Added=true\n"
+    );
+    assert_eq!(fs::read_to_string(&mail).unwrap(), written_by_the_app);
 }
