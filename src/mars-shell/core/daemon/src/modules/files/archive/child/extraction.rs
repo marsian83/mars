@@ -1,0 +1,217 @@
+use std::ffi::{CStr, OsStr};
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::super::names::{Legacy, is_within, shown_path};
+use super::super::note::{ArchiveNote, Ticker, fraction_of};
+use super::super::sevenzip;
+use super::refusal::{Refusal, refusal};
+use super::{archive_arg, loaded, password_arg, size_of};
+use crate::util::helper_child::Request;
+use crate::util::libarchive::{DiskWriter, EXTRACT_SAFELY, EntryKind, Header, Reader, c_text};
+use crate::util::wire_path::path_from_wire;
+
+const COPY_BYTES: usize = 256 * 1024;
+
+pub(in super::super) struct Picks {
+    pub inner: Vec<String>,
+    pub strip: String,
+}
+
+impl Picks {
+    fn of(args: &Value) -> Picks {
+        let texts = |value: &Value| -> Vec<String> {
+            value
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        Picks {
+            inner: texts(&args["picks"]),
+            strip: args["strip"].as_str().unwrap_or_default().to_string(),
+        }
+    }
+
+    fn wants(&self, shown: &str) -> bool {
+        self.inner.is_empty() || self.inner.iter().any(|pick| is_within(shown, pick))
+    }
+
+    pub(in super::super) fn landing(&self, shown: &str) -> Option<String> {
+        if self.strip.is_empty() {
+            return Some(shown.to_string());
+        }
+        shown
+            .strip_prefix(self.strip.as_str())
+            .and_then(|rest| rest.strip_prefix('/'))
+            .map(str::to_string)
+    }
+}
+
+struct Budget {
+    limit: u64,
+    written: u64,
+}
+
+impl Budget {
+    fn admits(&self, header: &Header) -> Result<(), Refusal> {
+        if header
+            .size
+            .is_some_and(|declared| self.written.saturating_add(declared) > self.limit)
+        {
+            return Err(refusal("bomb", "The archive unpacks to more than it says"));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn extracted(request: &Request) -> Result<Value, Refusal> {
+    let args = &request.args;
+    let archive = archive_arg(args)?;
+    std::env::set_current_dir(
+        path_from_wire(&args["into"]).ok_or_else(|| refusal("bad_request", "into: a folder"))?,
+    )?;
+    let picks = Picks::of(args);
+    let budget = Budget {
+        limit: args["limit"].as_u64().unwrap_or(u64::MAX),
+        written: 0,
+    };
+    let done = match by_the_tool(request, &archive, &picks, budget.limit) {
+        Some(done) => done,
+        None => library_extracted(request, &archive, &picks, budget),
+    }?;
+    request.note(ArchiveNote::progress(1.0).wire());
+    Ok(done)
+}
+
+fn library_extracted(
+    request: &Request,
+    archive: &CStr,
+    picks: &Picks,
+    mut budget: Budget,
+) -> Result<Value, Refusal> {
+    let lib = loaded()?;
+    let mut reader = Reader::open(&lib, archive, password_arg(&request.args).as_deref())?;
+    let legacy = Legacy::for_format(&reader.format());
+    let mut writer = DiskWriter::new(&lib, EXTRACT_SAFELY)?;
+    let mut entries = 0_u64;
+    let mut refused = 0_u64;
+    let mut unpacking = Unpacking {
+        request,
+        archive_size: size_of(archive),
+        ticker: Ticker::new(),
+        buffer: vec![0_u8; COPY_BYTES],
+    };
+    while let Some(header) = reader.next()? {
+        unpacking.tick(&reader);
+        let Some(shown) = shown_path(&header.name, legacy)
+            .filter(|shown| !shown.is_empty() && picks.wants(shown))
+        else {
+            continue;
+        };
+        let Some(landing) = picks.landing(&shown) else {
+            continue;
+        };
+        let hard_link = match &header.kind {
+            EntryKind::HardLink(target) => match shown_path(target, legacy)
+                .filter(|target| picks.wants(target))
+                .and_then(|target| picks.landing(&target))
+            {
+                Some(target) => Some(target),
+                None => continue,
+            },
+            _ => None,
+        };
+        let (Some(landing), hard_link) = (
+            c_text(landing.as_bytes()),
+            hard_link.and_then(|target| c_text(target.as_bytes())),
+        ) else {
+            continue;
+        };
+        budget.admits(&header)?;
+        reader.rename_entry(&landing, hard_link.as_deref());
+        if !writer.begin(&reader)? {
+            refused += 1;
+            continue;
+        }
+        if header.kind == EntryKind::File {
+            unpacking.copied(&mut reader, &mut writer, &header, &mut budget)?;
+        }
+        writer.finish()?;
+        entries += 1;
+    }
+    Ok(json!({"bytes": budget.written, "entries": entries, "refused": refused}))
+}
+
+fn by_the_tool(
+    request: &Request,
+    archive: &CStr,
+    picks: &Picks,
+    limit: u64,
+) -> Option<Result<Value, Refusal>> {
+    let password = request.args["password"].as_str()?;
+    let path = Path::new(OsStr::from_bytes(archive.to_bytes()));
+    sevenzip::is_seven_zip(path).then(|| {
+        let mut ticker = Ticker::new();
+        let mut noted = |fraction| {
+            if ticker.due(fraction) {
+                request.note(ArchiveNote::progress(fraction).wire());
+            }
+        };
+        sevenzip::extracted(path, password, picks, limit, &mut noted)
+    })
+}
+
+struct Unpacking<'request> {
+    request: &'request Request,
+    archive_size: u64,
+    ticker: Ticker,
+    buffer: Vec<u8>,
+}
+
+impl Unpacking<'_> {
+    fn tick(&mut self, reader: &Reader<'_>) {
+        let fraction = fraction_of(reader.consumed(), self.archive_size);
+        if self.ticker.due(fraction) {
+            self.request.note(ArchiveNote::progress(fraction).wire());
+        }
+    }
+
+    fn copied(
+        &mut self,
+        reader: &mut Reader<'_>,
+        writer: &mut DiskWriter<'_>,
+        header: &Header,
+        budget: &mut Budget,
+    ) -> Result<(), Refusal> {
+        let mut entry_bytes = 0_u64;
+        loop {
+            let read = reader.read(&mut self.buffer).map_err(|error| {
+                if header.encrypted {
+                    refusal("encrypted", error.message)
+                } else {
+                    Refusal::from(error)
+                }
+            })?;
+            if read == 0 {
+                return Ok(());
+            }
+            entry_bytes += read as u64;
+            budget.written += read as u64;
+            if header.size.is_some_and(|declared| entry_bytes > declared)
+                || budget.written > budget.limit
+            {
+                return Err(refusal("bomb", "The archive unpacks to more than it says"));
+            }
+            writer.write(&self.buffer[..read])?;
+            self.tick(reader);
+        }
+    }
+}

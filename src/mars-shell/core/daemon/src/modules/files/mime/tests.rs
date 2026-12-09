@@ -1,4 +1,3 @@
-
 use super::*;
 
 const GIO_SAYS: &str = include_str!("../../../../tests/fixtures/files/gio_content_types.tsv");
