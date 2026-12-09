@@ -107,7 +107,10 @@ empty undo entry is refused.
   can't tell what this transaction wrote), and that the kernel it starts (its `.uname` section,
   which mkinitcpio always writes) still has `/usr/lib/modules/VERSION/pkgbase` and an installed
   package holds its `vmlinuz` (`pacman -Qqo`): mkinitcpio stopped before it wrote leaves the old
-  image whole, starting a kernel the update took away. Its modules may still be there, as no
+  image whole, starting a kernel the update took away, when the kernel's version didn't change;
+  with a new version mkinitcpio's `60-mkinitcpio-remove` hook has already deleted `mars.efi`
+  (before the transaction, after `prepare`), so the image is missing, and a start falls through
+  to the undo entry. Its modules may still be there, as no
   package's files: kernel-modules-hook copies the running kernel's back after an upgrade. If not, the update is marked cut off (`mark_cut_off`), and Finish Update
   installs it again. An unsigned image (sbctl's hook stopped) isn't checked: under Secure Boot
   it fails to start, and its failed tries end in the undo.
