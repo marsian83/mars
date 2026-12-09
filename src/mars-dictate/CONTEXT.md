@@ -43,6 +43,23 @@ What's left at key up is heard only if some of it is louder than the pause thres
 recognizer makes up a word ("Yeah.") from a stretch of silence. Seen replaying clips joined by
 exact zeros, on the GPU too.
 
+## Install (install.sh)
+
+- Opt-in: it runs as `mars-dictate-install.service` (the dictation slice), one of the
+  feature's units: enabled and started when dictation is switched on, at each login and by
+  setup.sh while it is on, never before. Switching off stops it; the TERM trap marks the run
+  failed (no notification), and the next run resumes the download. Under 7 GiB or without AVX2
+  it does nothing and writes nothing: mars-core already says dictation isn't supported.
+- The first progress line is written as it starts. A venv rebuild removes `ready` first, so a
+  run killed part way never leaves `ready` over a broken venv.
+- `~/.cache/mars-dictate/install.json` is mars-core's `dictate.setup` (INTERFACE 3.23):
+  `{phase, done, total, message}`, written whole and renamed. fetch.py asks every listing
+  first so `total` is the whole download, counts `.part` bytes already there as done, and
+  writes at most 4 times a second. Failure messages are shown as they are, so they are
+  sentences.
+- A failure notifies only while `ready` is there (new model pins); otherwise the Dictation
+  window shows it.
+
 ## Typing into apps
 
 - Electron apps (VS Code) give no surrounding text over text-input v1/v3. Accessibility can read

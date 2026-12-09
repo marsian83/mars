@@ -1,0 +1,17 @@
+[Unit]
+Description=Dictation: its Python packages, ~5 GB of models and one GPU compile (src/mars-dictate/install.sh)
+# Enabled while dictation is switched on (features.toml), so each login runs it again: a
+# second when nothing changed, and an install cut off part way resumes. Switching dictation
+# off stops it, which ends a download part way.
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+Slice=app-mars\x2ddictation.slice
+ExecStart=%h/.local/share/mars/bin/mars-dictate install
+# The first download is ~5 GB and the compile ~40 s
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=graphical-session.target

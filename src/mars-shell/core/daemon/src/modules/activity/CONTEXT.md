@@ -168,7 +168,8 @@ core", so a feature without a slice (Depth effects) can still say it.
 ## Switching features
 
 - The off list (`[features] off` in settings.toml) is written by core only, read by setup.sh
-  and autostart.lua.
+  and autostart.lua. The one exception: setup.sh's first run on a machine new to Mars writes
+  `off = ["dictation"]` when settings.toml has no `[features]` yet (dictation is opt-in).
 - Off: `DisableUnitFiles` + `StopUnit` over the user manager's D-Bus for the feature's units;
   a templated unit (`mars-inbox@*.service`) means every loaded instance
   (`ListUnitsByPatterns`), and each of those is put on the off list as `inbox/<name>` too, so

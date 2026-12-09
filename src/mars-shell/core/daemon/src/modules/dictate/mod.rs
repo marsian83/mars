@@ -3,6 +3,7 @@ mod goldens;
 mod history;
 mod pill;
 mod settings;
+mod setup;
 mod snippets;
 mod store;
 mod view;
@@ -19,6 +20,7 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::{mono, sleep_until};
 use pill::{Out, Pill};
+use setup::Setup;
 use window::Window;
 
 pub(super) struct Dictate;
@@ -36,11 +38,12 @@ impl Module for Dictate {
             ("dictate.words".into(), Kind::List),
             ("dictate.snippets".into(), Kind::List),
             ("dictate.settings".into(), Kind::State),
+            (setup::TOPIC.into(), Kind::State),
         ]
     }
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
-        Box::pin(async move { run(ctx).await })
+        Box::pin(run(ctx))
     }
 }
 
@@ -86,11 +89,28 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
     ctx.val("dictate.level", json!(0.0));
     let mut window = Window::new(ctx.clone(), store::data_dir());
     window.publish_all();
+    let mut setup = Setup::new(ctx.clone(), window.dir());
+    let mut setup_followed = ctx
+        .hub
+        .subscribed(setup::TOPIC)
+        .expect("the module declares its topics before it runs");
+    setup.set_followed(*setup_followed.borrow_and_update());
     let mut timers = Timers::default();
     loop {
         tokio::select! {
             events = window.events(), if window.is_watching() => {
-                window.files_changed(&events?);
+                let events = events?;
+                window.files_changed(&events);
+                if window.saw_file(&events, setup::READY_FILE) {
+                    setup.ready_changed();
+                }
+            }
+            followed = setup_followed.changed() => {
+                followed?;
+                setup.set_followed(*setup_followed.borrow_and_update());
+            }
+            events = setup.events(), if setup.is_watching() => {
+                setup.progress_changed(&events?);
             }
             () = sleep_until(window.settles_at()) => window.settled(),
             () = sleep_until(timers.next_due()) => {
@@ -102,7 +122,7 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
                 }
             }
             cmd = ctx.cmd() => {
-                for out in command(&ctx, &mut pill, &mut window, cmd).await {
+                for out in command(&ctx, &mut pill, &mut window, &mut setup, cmd).await {
                     match out {
                         Out::DoneTimer => timers.start(pill::DONE_STAYS, Timer::Done),
                         Out::MessageTimer(stays, key) => timers.start(stays, Timer::Message(key)),
@@ -119,7 +139,13 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
     }
 }
 
-async fn command(ctx: &Ctx, pill: &mut Pill, window: &mut Window, cmd: Cmd) -> Vec<Out> {
+async fn command(
+    ctx: &Ctx,
+    pill: &mut Pill,
+    window: &mut Window,
+    setup: &mut Setup,
+    cmd: Cmd,
+) -> Vec<Out> {
     use serde::Deserialize;
 
     let args = &cmd.args;
@@ -142,6 +168,18 @@ async fn command(ctx: &Ctx, pill: &mut Pill, window: &mut Window, cmd: Cmd) -> V
         "dictate.undo_learned" => undo_learned(ctx, pill, window, cmd),
         verb if window::VERBS.contains(&verb) => {
             window.command(cmd).await;
+            Vec::new()
+        }
+        setup::TURN_ON => {
+            setup.turn_on(cmd);
+            Vec::new()
+        }
+        setup::TURN_OFF => {
+            setup.turn_off(cmd);
+            Vec::new()
+        }
+        setup::SWITCHED => {
+            setup.switched(cmd);
             Vec::new()
         }
         other => {

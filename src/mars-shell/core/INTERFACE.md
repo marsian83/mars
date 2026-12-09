@@ -3150,6 +3150,21 @@ placeholder. Nothing runs while the list is empty.
   `bad_request`, a failed write or `wl-copy` is `failed`. `word_remove` and `snippet_remove`
   answer `{removed}`; the setting's key must be one of settings.json's eight and its value of
   that key's kind.
+- Setting up (opt-in: nothing of dictation downloads before it is turned on). State
+  `dictate.setup {state: "unsupported"|"off"|"installing"|"failed"|"ready", share: f|null,
+  message: s|null}`, the first that holds: `unsupported` when MemTotal is under 7 GiB (an 8 GB
+  machine reports ~7.5) or the CPU has no AVX2, `off` while the `dictation` feature is
+  switched off (installed or not), `ready` once `~/.local/share/mars-dictate/ready` exists,
+  `failed` when `~/.cache/mars-dictate/install.json` (install.sh and fetch.py write it) says
+  so, else `installing`. `share` (0..1) only while installing a download of known size;
+  `message` only when unsupported (what is missing: "Dictation needs 8 GB of memory." or
+  "...a newer processor.") or failed, in plain words. The file is read at every publish; it
+  is watched only while someone follows the topic.
+- `dictate.turn_on {}`: `unavailable` when `unsupported`; otherwise switches the `dictation`
+  feature on (`activity.feature`, which enables and starts `mars-dictate-install.service`),
+  answering `{}` once it has, or its error. `dictate.turn_off {}`: switches it off (the install
+  unit stops, ending a download part way). Both act. `dictate.switched {}` is Activity's word
+  that the switch moved.
 
 ### 3.24 `inbox` (bridge to the separate Rust daemons)
 - Owns: discovery of `org.mars.Inbox.*` (`ListNames` + `NameOwnerChanged`, Demo hidden unless the

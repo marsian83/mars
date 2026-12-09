@@ -28,7 +28,8 @@ never changes how it is used. New parts go in the folder whose first line fits t
   (`HeldPick`, `NewestCall`, `InFlight`, `CoreReplies`): `calls/CONTEXT.md`.
 - `parts/<surface>/`: the parts only one big surface draws (media, chat, call, voice, lock,
   lens, overview, devices, settings, demo); PARTS.md has their notes, `parts/fingerprint/`
-  (Settings, lock, administrator prompt) its own CONTEXT.md. A part a second surface
+  (Settings, lock, administrator prompt) its own CONTEXT.md. `parts/dictation/` is what any
+  surface offering dictation says (PARTS.md). A part a second surface
   starts using moves up to the shared folder it fits.
 
 ## Tokens

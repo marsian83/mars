@@ -7,10 +7,10 @@ name = "Dictation"
 glyph = "transcript"
 slice = "app-mars\\x2ddictation.slice"
 weight = 1000
-units = ["mars-dictate.service"]
+units = ["mars-dictate.service", "mars-dictate-install.service"]
 system_units = []
 start = []
-core_modules = []
+core_modules = ["dictate"]
 requires = ["microphone"]
 switch = true
 

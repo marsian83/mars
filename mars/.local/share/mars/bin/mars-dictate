@@ -11,10 +11,18 @@
 # Also:
 #   mars-dictate start|stop|cancel   key down / key up / Esc (hypr bindings/dictate.lua; Esc is bound by the daemon)
 #   mars-dictate daemon              the daemon (mars-dictate.service)
+#   mars-dictate install             its venv, models and GPU compile (mars-dictate-install.service)
 #   mars-dictate cases               run the cleanup test sentences (src/mars-dictate/tests)
 # The code is ~/stow/src/mars-dictate; it runs from the venv its install.sh builds.
+data=${XDG_DATA_HOME:-$HOME/.local/share}/mars-dictate
 case $1 in
   start | stop | cancel | again | learn)
+    if [ ! -S "${XDG_RUNTIME_DIR:-/tmp}/mars-dictate.sock" ]; then
+      # not running (off, or not set up yet): a hold opens the Dictation window, which asks
+      # to turn it on or shows how far its install is; the let-go and Esc have nothing to stop
+      [ "$1" = start ] && exec mars-shell open dictation
+      [ "$1" = stop ] || [ "$1" = cancel ] && exit 0
+    fi
     # straight to the daemon's socket: Python's stdlib starts in ~20 ms, the venv's
     # imports would take seconds
     exec python3 -c 'import os, socket, sys
@@ -29,9 +37,10 @@ except OSError:
     ;;
 esac
 repo=${MARS_DOTFILES:-$(cd "$(dirname "$(readlink -f "$0")")/../../../../.." && pwd)}
-venv=${XDG_DATA_HOME:-$HOME/.local/share}/mars-dictate/venv
+[ "$1" = install ] && exec "$repo/src/mars-dictate/install.sh"
+venv=$data/venv
 if [ ! -x "$venv/bin/python" ]; then
-  echo "mars-dictate: not installed yet (setup.sh runs src/mars-dictate/install.sh)" >&2
+  echo "mars-dictate: not set up yet (turn it on in its window: mars-dictate settings)" >&2
   exit 1
 fi
 export PYTHONPATH="$repo/src/mars-dictate${PYTHONPATH:+:$PYTHONPATH}"

@@ -33,6 +33,19 @@ fi
 unset MARS_SETUP_LOCKED # (or a daemon started below would hand it to a later run)
 echo $$ >"$running"
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
+# A machine new to Mars has no state folder yet: checked before anything below makes one. It
+# starts with dictation off: nothing of it downloads until it is turned on (its window or
+# Settings > Activity). A settings.toml that already has a [features] table keeps its own.
+mars_state=${XDG_STATE_HOME:-$HOME/.local/state}/mars
+if [ ! -d "$mars_state" ]; then
+  mkdir -p "$mars_state"
+  mars_settings=~/.config/mars/settings.toml
+  if ! grep -qx '\[features\]' "$mars_settings" 2>/dev/null; then
+    mkdir -p "${mars_settings%/*}"
+    [ -s "$mars_settings" ] && echo >>"$mars_settings"
+    printf '[features]\noff = ["dictation"]\n' >>"$mars_settings"
+  fi
+fi
 
 # Keeping a second machine current is `git pull` + SUPER+SHIFT+R (this script), so
 # everything a change needs has to happen here: packages, system files, builds,
@@ -295,10 +308,6 @@ rm -rf ~/.local/share/mars/plugins/hyprlock "${XDG_CACHE_HOME:-$HOME/.cache}/mar
 # Now Playing covers left beside plays.json before they moved to mars-media/covers
 find "${XDG_CACHE_HOME:-$HOME/.cache}/mars-media" -maxdepth 1 -type f -regextype posix-extended \
     -regex '.*/[0-9a-f]{40}(\.part)?' -delete 2>/dev/null
-# Dictation: its venv and ~5 GB of models the first time (minutes), then one GPU compile;
-# a second when nothing changed. Detached; it reports its own failures and says when it's
-# ready, then starts mars-dictate.service.
-setsid -f src/mars-dictate/install.sh >/dev/null 2>&1 </dev/null
 # The inbox daemons (src/mars-inbox, Rust): several minutes the first time, nothing
 # when its source didn't change. Detached; it reports its own failures and moves running
 # daemons onto the new binary. No unit is enabled here: adding an account in the Inbox
@@ -631,7 +640,6 @@ systemctl --user enable --now mars-hypr-plugins.path
 # A libqalculate or jkqtplotter update without setup.sh (mars-calculator.hook): the Calculator's
 # engine plugin rebuilt for the new libraries
 systemctl --user enable --now mars-calculator-rebuild.path
-# (mars-dictate.service waits for its install.sh to finish: it starts it then)
 systemctl --user enable --now mars-kbd-backlight-hotkey.service mars-fn-keys.service
 # The session's helpers are user units (they used to be lines in hypr/autostart.lua): started
 # with graphical-session.target, in their feature's slice, restarted if they crash. A copy an
@@ -659,7 +667,13 @@ feature_off clipboard || systemctl --user enable --now mars-clipboard.service
 systemctl --user enable app-com.mitchellh.ghostty.service 2>/dev/null
 # hypridle reads its config at start
 changed hypridle hypr/.config/hypr/hypridle.conf mars/.config/systemd/user/hypridle.service.d && systemctl --user try-restart hypridle.service
+# mars-dictate.service waits for its install (src/mars-dictate/install.sh, a unit so that
+# switching dictation off stops it and each login resumes it): its venv and ~5 GB of models
+# the first time (minutes), then one GPU compile; a second when nothing changed. Its progress
+# shows in the Dictation window, and it starts mars-dictate.service once ready. --no-block:
+# the run doesn't wait for a download; on one still running, the start changes nothing.
 feature_off dictation || systemctl --user enable --now mars-dictate.service
+feature_off dictation || systemctl --user enable --now --no-block mars-dictate-install.service
 # it reads its key table at start
 if changed mars-fn-keys mars/.local/share/mars/bin/mars-fn-keys; then
   systemctl --user try-restart mars-fn-keys.service

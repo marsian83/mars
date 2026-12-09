@@ -398,3 +398,10 @@ Made for Settings > Activity; any page showing levels or a table of rows can opt
   the card under it reads as a separate card.
 - `Resorted`: a Translate for a repeated row that glides (`GLIDE`) from its old place when its
   model index changes. A move caused by a size change above it (a `Grow`) doesn't glide.
+
+## Turning dictation on (parts/dictation)
+
+`DictationState` is what a surface offering dictation (the Dictation window's turn-on page)
+says and does over `dictate.setup`: the words for each state, the one button's text (Turn on,
+Stop, Try again) and `act()`, so every such surface says the same; why it can't run here is
+the core's `message`. A refused turn-on shows the core's words until the state moves.

@@ -49,12 +49,16 @@ fn ids(topic: &Value) -> Vec<String> {
 struct Window {
     core: Core,
     data: PathBuf,
+    cache: PathBuf,
 }
 
 impl Window {
     fn start(allowing: bool) -> Window {
         let root = scratch();
         let data = root.join("data");
+        let config = root.join("config");
+        let run = root.join("run");
+        fs::create_dir_all(&run).unwrap();
         fs::create_dir_all(data.join("mars-dictate")).unwrap();
         let bin = root.join("bin");
         fs::create_dir_all(&bin).unwrap();
@@ -67,12 +71,16 @@ impl Window {
             &args,
             &[
                 ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+                ("XDG_RUNTIME_DIR", run.to_str().unwrap()),
                 ("PATH", bin.to_str().unwrap()),
             ],
         );
+        let cache = core.dir.join("cache").join("mars-dictate");
         Window {
             core,
             data: data.join("mars-dictate"),
+            cache,
         }
     }
 
@@ -302,6 +310,7 @@ fn an_observing_core_lists_but_changes_nothing() {
         ("dictate.forget", json!({"t": 1.0})),
         ("dictate.history_clear", json!({})),
         ("dictate.copy", json!({"text": "x"})),
+        ("dictate.turn_off", json!({})),
     ];
     for (verb, args) in calls_made {
         let refused = window.call(verb, args).unwrap_err();
@@ -312,4 +321,36 @@ fn an_observing_core_lists_but_changes_nothing() {
         "judie\tJudy\n"
     );
     assert!(!window.data.join("settings.json").exists());
+}
+
+#[test]
+fn setting_up_shows_the_install_and_ready_once_it_is() {
+    let window = Window::start(true);
+    fs::create_dir_all(&window.cache).unwrap();
+    let progress = window.cache.join("install.json");
+    fs::write(
+        &progress,
+        r#"{"phase": "download", "done": 250, "total": 1000, "message": ""}"#,
+    )
+    .unwrap();
+    window.call("dictate.switched", json!({})).unwrap();
+    assert_eq!(
+        window.topic("dictate.setup"),
+        json!({"state": "installing", "share": 0.25})
+    );
+    let mut follower = window.core.client(Role::Ctl);
+    follower.sub(&["dictate.setup"]).unwrap().unwrap();
+    fs::write(
+        &progress,
+        r#"{"phase": "failed", "done": 0, "total": 0, "message": "No network."}"#,
+    )
+    .unwrap();
+    eventually(LONG_WAIT, || {
+        window.topic("dictate.setup")["state"] == "failed"
+    });
+    assert_eq!(window.topic("dictate.setup")["message"], "No network.");
+    fs::write(window.data.join("ready"), "").unwrap();
+    eventually(LONG_WAIT, || {
+        window.topic("dictate.setup")["state"] == "ready"
+    });
 }

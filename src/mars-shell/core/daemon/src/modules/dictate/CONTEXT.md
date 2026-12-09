@@ -12,6 +12,7 @@ bars are the ui's.
   and `dictate.undo_learned {heard, meant}` (the Undo chip: takes the word out of words.tsv;
   acting, so `denied` in observe mode).
 - The Dictation window (window.rs): see "The window's files" below.
+- Setting up (setup.rs): see "Turning it on" below.
 
 ## Pill behaviour
 
@@ -33,6 +34,27 @@ bars are the ui's.
 - The clamp is `min(1.0, max(0.0, x))` in that order, so a NaN x (inf - inf) is 0.
 - A NaN level is taken as silence and not learned (learning it would order the floor by
   chance); the goldens send no NaN.
+
+## Turning it on (setup.rs)
+
+- Dictation is opt-in: "off" is Activity's `dictation` feature switch, the one switch. New
+  machines start with it off (setup.sh's first run). The feature's `core_modules` is
+  `["dictate"]`, so Activity keeps `$XDG_RUNTIME_DIR/mars/dictate-off` (what `on` reads,
+  `activity::module_switched_off`) and tells `dictate.switched` when the switch moves.
+- The topic is one derived `state`, so the window, the Welcome's row and its core side never
+  derive it apart. `off` beats `ready`: an installed but switched-off dictation offers Turn On.
+- `dictate.turn_on`/`turn_off` ask `activity.feature` rather than switching anything here, so
+  the Activity page, the Dictation window and the Welcome do one thing. The answer is awaited
+  in a task of its own: the pill keeps answering meanwhile. `mars-dictate-install.service` is
+  one of the feature's `units`: on enables and starts it (StartUnit returns once queued, not
+  when the oneshot ends), off stops it, and being enabled it runs again at each login, which
+  resumes a download cut off by a shutdown.
+- `lacking` (`Lack`), read once: memory when MemTotal is under 7 GiB (an 8 GB machine reports
+  about 7.5), else the processor when `/proc/cpuinfo` has no `avx2` flag (the CPU fallback
+  would fall behind the speech). install.sh checks the same and quietly does nothing then.
+- `install.json` (`~/.cache/mars-dictate`) is read at every publish, followed or not, so
+  `hub.get` readers (the Welcome) see it too; only the inotify watch waits for a follower.
+  `ready` is seen through the window's watch on the data folder, which is always on.
 
 ## The window's files (window.rs)
 

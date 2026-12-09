@@ -2,14 +2,17 @@
 
 Each model is pinned to a revision. A file is fetched only when it's missing or has the
 wrong size, and resumes where a cut-off download stopped, so running this again is cheap.
-Models named after MODELS are left out: the cleanup model where a kept measurement says it's
-too slow (mars_dictate/device.py). A model not there yet is fetched into NAME.part and renamed
-once whole, so a folder named after a model always holds all of it: install.sh and the daemon
-go by that.
+The bytes done of all that's missing go to PROGRESS (install.sh's install.json, which the
+Dictation window shows), at most a few times a second. Models named after PROGRESS are left
+out: the cleanup model where a kept measurement says it's too slow (mars_dictate/device.py).
+A model not there yet is fetched into NAME.part and renamed once whole, so a folder named
+after a model always holds all of it: install.sh and the daemon go by that.
 """
 import json
+import os
 import shutil
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -26,9 +29,11 @@ MODELS = {
 SKIP = ("openvino_vision_", "openvino_mtp_")
 # Already converted, so the fp32 encoder isn't needed again
 DONE_WITHOUT = {"encoder-model.onnx", "encoder-model.onnx.data"}
+CHUNK = 1 << 20
 # exit codes besides 0 (something was downloaded) and 1 (failed)
 NO_ROOM = 3  # what's missing doesn't fit
 NOTHING = 4  # nothing was missing
+TOLD_EVERY = 0.25  # seconds between two progress writes
 
 
 def listing(repo, rev):
@@ -36,13 +41,40 @@ def listing(repo, rev):
         return {f["path"]: f["size"] for f in json.load(r) if f["type"] == "file"}
 
 
-def fetch(url, dest, size):
+class Progress:
+    """Bytes done of the whole download, written whole to a file at most every TOLD_EVERY."""
+
+    def __init__(self, file, total):
+        self.file = Path(file)
+        self.total = total
+        self.done = 0
+        self.told = 0.0
+
+    def add(self, count):
+        self.done += count
+        now = time.monotonic()
+        if now - self.told >= TOLD_EVERY or self.done >= self.total:
+            self.told = now
+            self.write()
+
+    def write(self):
+        new = self.file.with_name(self.file.name + ".new")
+        new.write_text(json.dumps({"phase": "download", "done": self.done, "total": self.total}))
+        os.replace(new, self.file)
+
+
+def fetch(url, dest, size, progress):
     part = dest.with_name(dest.name + ".part")
     have = part.stat().st_size if part.exists() else 0
     req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
-    with urllib.request.urlopen(req) as r, open(part, "ab" if have and r.status == 206 else "wb") as f:
-        while chunk := r.read(1 << 20):
-            f.write(chunk)
+    with urllib.request.urlopen(req) as r:
+        resumed = have and r.status == 206
+        if not resumed:
+            progress.add(-have)  # the server sends it all again
+        with open(part, "ab" if resumed else "wb") as f:
+            while chunk := r.read(CHUNK):
+                f.write(chunk)
+                progress.add(len(chunk))
     if part.stat().st_size != size:
         raise SystemExit(f"{dest.name}: got {part.stat().st_size} bytes, expected {size}")
     part.rename(dest)
@@ -72,27 +104,28 @@ def missing(root, without):
     return wanted, new
 
 
-def main(root, without=()):
+def main(root, progress_file, without=()):
     root = Path(root)
     wanted, new = missing(root, without)
-    have = 0
+    progress = Progress(progress_file, sum(size for _, _, size in wanted))
     for _, dest, _ in wanted:
         part = dest.with_name(dest.name + ".part")
-        have += part.stat().st_size if part.exists() else 0
-    need = sum(size for _, _, size in wanted) - have
-    if shutil.disk_usage(root).free < need + (500 << 20):
-        print(f"not enough room: {need / 1e9:.1f} GB to download", file=sys.stderr)
+        progress.done += part.stat().st_size if part.exists() else 0
+    if shutil.disk_usage(root).free < progress.total - progress.done + (500 << 20):
+        print(f"not enough room: {(progress.total - progress.done) / 1e9:.1f} GB to download", file=sys.stderr)
         sys.exit(NO_ROOM)
+    progress.write()
     for url, dest, size in wanted:
         print(f"downloading {dest.relative_to(root)} ({size / 1e6:.0f} MB)", flush=True)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        fetch(url, dest, size)
+        fetch(url, dest, size, progress)
     for part, target in new:
         part.mkdir(parents=True, exist_ok=True)  # one whose files were all there already
         part.rename(target)
+    progress.write()
     if not wanted:
         sys.exit(NOTHING)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2:])
+    main(sys.argv[1], sys.argv[2], sys.argv[3:])

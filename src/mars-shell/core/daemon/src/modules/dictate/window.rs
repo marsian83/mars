@@ -141,6 +141,15 @@ impl Window {
         }
     }
 
+    pub(super) fn saw_file(&self, events: &[Event], name: &str) -> bool {
+        let Some(watch) = &self.watch else {
+            return false;
+        };
+        events
+            .iter()
+            .any(|event| event.wd == watch.dir && event.name_text() == Some(name))
+    }
+
     pub(super) fn settled(&mut self) {
         self.settle_at = None;
         for topic in std::mem::take(&mut self.changed) {
