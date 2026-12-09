@@ -262,4 +262,27 @@ QtObject {
                   document: "Document", spreadsheet: "Spreadsheet", slides: "Presentation", text: "Text",
                   code: "Code", archive: "Archive" })[kind] ?? "File"
     }
+    function inUseName(app: var): string {
+        return app.name ?? "An app"
+    }
+    function inUseWhat(share: var): string {
+        return share.kind === "window" ? `the window “${share.target}”`
+             : share.kind === "workspace" ? `workspace ${share.target}`
+             : "your screen"
+    }
+    function inUseDoing(app: var): string {
+        const shares = app.shares ?? []
+        const what = shares.length === 0 ? "your screen"
+                   : inUseWhat(shares[0]) + (shares.length > 1 ? ` and ${shares.length - 1} more` : "")
+        if (app.picture)
+            return `Took a picture of ${what}`
+        const verb = app.portal ? "sharing" : "recording"
+        return app.live ? `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${what}` : `Stopped ${verb} ${what}`
+    }
+    function inUseSentence(app: var): string {
+        return `${inUseName(app)} · ${inUseDoing(app)}`
+    }
+    function inUseRecently(entry: var): string {
+        return `${entry.picture ? "Took a picture of your screen" : "Used your screen"} · ${since(entry.at * 1000)}`
+    }
 }

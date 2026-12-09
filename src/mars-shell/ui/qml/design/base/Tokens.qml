@@ -314,6 +314,7 @@ QtObject {
     readonly property int workingMark: 18
     readonly property int subLeadGap: 4
     readonly property color clawdColour: "#D97757"
+    readonly property color inUseScreen: Theme.purple
     readonly property int heroAbove: 4
     readonly property int heroBelow: 12
     readonly property int heroCompactAbove: 2

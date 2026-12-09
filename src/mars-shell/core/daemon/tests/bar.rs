@@ -386,10 +386,11 @@ fn only_a_listed_place_for_the_workspaces_or_end_for_the_logo_is_taken() {
     common::remove_dir_if_present(&home);
 }
 
-const EVERY_ITEM: [&str; 13] = [
+const EVERY_ITEM: [&str; 14] = [
     "claude",
     "calendar",
     "media",
+    "privacy",
     "recording",
     "inbox",
     "fileops",
@@ -490,7 +491,7 @@ fn a_hand_edited_order_still_shows_every_item_once() {
         json!(["wifi", "claude", "calendar"])
     );
     assert_eq!(state["items"]["end"][0], "media");
-    assert_eq!(state["items"]["end"].as_array().unwrap().len(), 10);
+    assert_eq!(state["items"]["end"].as_array().unwrap().len(), 11);
     common::remove_dir_if_present(&home);
 }
 

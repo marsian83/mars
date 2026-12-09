@@ -57,6 +57,16 @@
 
 The Devices panel, its bar icon and the drag-to-send shelf: `devices/CONTEXT.md`.
 
+## Privacy (capture)
+
+`privacy/Privacy` is the privacy indicator's panel: one `InUseRow` per app in core's `capture`
+topic (icon, name or "An app", what it does with which share, Stop while `stoppable`), then
+"Recently". The words are `Format.inUse*`, shared with the bar item's tooltip. The bar item
+(`bar/PrivacyModule`) shows only while `apps` has a row; the glyph's colour is
+`Tokens.inUseScreen`. Stop waits for core's answer and shows a refusal in the row's sub. The
+camera and microphone are meant to join this item and panel as more kinds, not as items of
+their own.
+
 ## File jobs (fileops)
 
 `fileops/FileJobs` is the bar's panel of running copies, moves and deletes; `JobRow` and

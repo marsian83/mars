@@ -6,6 +6,7 @@ use crate::modules::theme::settings_file::{BAR_END, BAR_START, Entry};
 pub(super) const ITEMS: &str = "items";
 const START: &[&str] = &["claude", "calendar", "media"];
 const END: &[&str] = &[
+    "privacy",
     "recording",
     "inbox",
     "fileops",
@@ -171,6 +172,7 @@ mod tests {
                         "media",
                         "power",
                         "cpu",
+                        "privacy",
                         "recording",
                         "inbox",
                         "fileops",
@@ -204,6 +206,7 @@ mod tests {
                     &["media", "wifi", "calendar"],
                     &[
                         "claude",
+                        "privacy",
                         "recording",
                         "inbox",
                         "fileops",
@@ -268,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_taken_order_is_saved_as_asked() {
-        let asked = json!({"start": ["media"], "end": ["power", "claude", "calendar", "recording",
+        let asked = json!({"start": ["media"], "end": ["power", "claude", "calendar", "privacy", "recording",
             "inbox", "fileops", "devices", "vpn", "wifi", "sound", "bluetooth", "cpu"]});
         assert_eq!(
             ItemRuns::entries(&asked).unwrap(),
@@ -280,6 +283,7 @@ mod tests {
                         "power",
                         "claude",
                         "calendar",
+                        "privacy",
                         "recording",
                         "inbox",
                         "fileops",

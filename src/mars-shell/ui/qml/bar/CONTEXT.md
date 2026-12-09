@@ -7,7 +7,7 @@ registering panel anchors.
 ## Items, groups and places
 
 - `BarItems` defines every item once, under its id (a `DelegateChoice` per id): notifications
-  (the logo), claude, calendar, media, workspaces, recording, inbox, fileops, devices, vpn, wifi,
+  (the logo), claude, calendar, media, workspaces, privacy, recording, inbox, fileops, devices, vpn, wifi,
   sound, bluetooth, cpu, power. An item owns its topics, so an id left out of the layout costs
   nothing: no object, no subscription. `of(id)` hands out one item's component, for a place that
   is not a view (Settings > Bar's pieces).

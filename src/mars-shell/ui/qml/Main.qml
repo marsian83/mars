@@ -95,6 +95,7 @@ QtObject {
         PanelSlot { name: "vpn"; Vpn {} },
         PanelSlot { name: "devices"; Devices {} },
         PanelSlot { name: "fileops"; FileJobs {} },
+        PanelSlot { name: "privacy"; Privacy {} },
         ShelfWhileDragging {},
         PanelSlot { name: "claude"; Claude {} },
         PanelSlot { name: "claude-popup"; warm: true; ClaudePopup {} },
