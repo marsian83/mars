@@ -72,7 +72,7 @@ fi
 exec 9>&- # done: the next press can start a new one
 
 wl-copy --type image/png <"$file"
-~/.local/bin/mars-shell-send send sounds play screen-capture 2>/dev/null
+"${MARS_PREFIX:-/usr}/bin/mars-shell-send" send sounds play screen-capture 2>/dev/null
 quiet=(-h boolean:suppress-sound:true) # the shutter sound above is this note's sound
 if [ "$clipboard" = 1 ]; then
   notify-send -a Screenshot "${quiet[@]}" -i "$file" "Screenshot copied" "In the clipboard"

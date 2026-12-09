@@ -1,5 +1,5 @@
 # Build:   make
-# Install: make install   (copies to ~/.local/share/mars/plugins, safe while loaded)
+# Install: make install   (to $(DESTDIR)$(PREFIX)/lib/mars/plugins, PREFIX /usr unless given; safe while loaded)
 # Rebuild after every Hyprland update; a stale build refuses to load (no crash).
 
 CXX      ?= g++
@@ -13,7 +13,8 @@ CXXFLAGS += -shared -fPIC -std=c++2b -Wall -Wextra -s -I../shared
 ifeq ($(CXX),g++)
     CXXFLAGS += --no-gnu-unique
 endif
-DEST     = $(HOME)/.local/share/mars/plugins
+PREFIX  ?= /usr
+DEST     = $(DESTDIR)$(PREFIX)/lib/mars/plugins
 PKGS     = pixman-1 libdrm hyprland pangocairo libinput libudev wayland-server xkbcommon
 
 SRC := $(wildcard *.cpp)

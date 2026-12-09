@@ -11,4 +11,4 @@ case ${1:-} in
     exit 2
     ;;
 esac
-exec ~/.local/bin/mars-core-ctl call media.control cmd="$1" >/dev/null
+exec "${MARS_PREFIX:-/usr}/bin/mars-core-ctl" call media.control cmd="$1" >/dev/null

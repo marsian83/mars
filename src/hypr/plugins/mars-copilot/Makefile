@@ -1,5 +1,5 @@
 # Build:     make
-# Install:   make install   (copies to ~/.local/share/mars/plugins, safe while loaded)
+# Install:   make install   (to $(DESTDIR)$(PREFIX)/lib/mars/plugins, PREFIX /usr unless given; safe while loaded)
 # Test:      make test      (the sequence, without Hyprland)
 # Rig test:  make rig-test  (a private headless Hyprland and a scripted keyboard: rig/run)
 # Rebuild after every Hyprland update; a stale build refuses to load (no crash).
@@ -14,7 +14,8 @@ ifeq ($(CXX),g++)
 endif
 TESTFLAGS = -O1 -std=c++2b -Wall -Wextra
 PKGS      = pixman-1 libdrm hyprland libinput libudev wayland-server xkbcommon
-DEST      = $(HOME)/.local/share/mars/plugins
+PREFIX   ?= /usr
+DEST      = $(DESTDIR)$(PREFIX)/lib/mars/plugins
 
 SRC    := $(wildcard *.cpp)
 HDR    := $(wildcard *.hpp)

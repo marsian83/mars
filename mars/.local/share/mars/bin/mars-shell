@@ -21,7 +21,7 @@
 # ($XDG_RUNTIME_DIR/mars-shell.sock). With nothing listening (a restart, a crash), this
 # starts the shell and hands it the message once it's up.
 here=$(dirname "$(readlink -f "$0")")
-send=~/.local/bin/mars-shell-send
+send=${MARS_PREFIX:-/usr}/bin/mars-shell-send
 words=("$@")
 if [ $# -eq 0 ] || [ "$1" = --daemon ]; then words=(ping); fi
 "$send" "${words[@]}" 2>/dev/null && exit 0

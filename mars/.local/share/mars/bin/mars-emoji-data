@@ -23,7 +23,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-DATA = Path.home() / ".local/share/mars/data/emoji.tsv"  # (stowed from mars/.local/share/mars/data)
+# share/mars/data, a link into the checkout (mars/.local/share/mars/data) under a dev prefix
+DATA = Path(os.environ.get("MARS_PREFIX") or "/usr") / "share/mars/data/emoji.tsv"
 GROUPS = {"smileys-emotion", "people-body", "animals-nature", "food-drink", "travel-places",
           "activities", "objects", "symbols", "flags"}
 KITCHEN_SRC = "https://raw.githubusercontent.com/xsalazar/emoji-kitchen-backend/main/app/metadata.json"

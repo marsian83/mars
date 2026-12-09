@@ -2,8 +2,10 @@
 # Runs at login (autostart.lua). A plugin is built for one Hyprland build, libraries included:
 # after an update that skipped setup.sh (a plain pacman -Syu), each one refuses to load. Rebuild
 # those for this Hyprland and reload the config, which loads them and sets their options.
-plugins=~/.local/share/mars/plugins
-repo=$(readlink -f "$(dirname "$(readlink -f "$0")")/../../../../..")
+# Dev mode only (plugins built from the checkout into the dev prefix); a package ships none of it.
+prefix=${MARS_PREFIX:-/usr}
+plugins=$prefix/lib/mars/plugins
+repo=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel 2>/dev/null) || exit 0
 log=${XDG_CACHE_HOME:-$HOME/.cache}/mars-plugins-repair.log
 
 missing() {
@@ -34,7 +36,7 @@ notify-send -a Mars -h string:x-canonical-private-synchronous:mars-plugins \
 : >"$log"
 pids=()
 for name in $names; do
-  nice -n 10 make -s -C "$repo/src/$name" install >>"$log" 2>&1 &
+  nice -n 10 make -s -C "$repo/src/$name" install PREFIX="$prefix" >>"$log" 2>&1 &
   pids+=($!)
 done
 for pid in "${pids[@]}"; do wait "$pid"; done

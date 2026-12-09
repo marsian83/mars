@@ -8,7 +8,7 @@
 #   mars-power full-once    charge to 100% this time; the limit comes back on unplug
 here="$(dirname "$(readlink -f "$0")")"
 [ $# -eq 0 ] && exec "$here/mars-shell" toggle power
-call() { ~/.local/bin/mars-core-ctl call "$@" >/dev/null; }
+call() { "${MARS_PREFIX:-/usr}/bin/mars-core-ctl" call "$@" >/dev/null; }
 case "$1 $#" in
   "mode 2") call power.mode name="$2" ;;
   "limit 2") call power.limit value="$2" ;;

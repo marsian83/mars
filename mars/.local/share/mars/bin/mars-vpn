@@ -10,7 +10,7 @@
 #   mars-vpn status             one line
 here="$(dirname "$(readlink -f "$0")")"
 [ $# -eq 0 ] && exec "$here/mars-shell" toggle vpn
-ctl=~/.local/bin/mars-core-ctl
+ctl=${MARS_PREFIX:-/usr}/bin/mars-core-ctl
 call() { "$ctl" call "$@" >/dev/null; }
 usage() {
   sed -n '4,10p' "$0" | sed 's/^# *//' >&2

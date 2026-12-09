@@ -4,8 +4,8 @@
 # sleep waits for the lock). A ui that isn't running is started first. If no lock comes, a
 # critical notification says so and the exit status is 1.
 XDG_CONFIG_HOME="$HOME/.config"
-ctl=$HOME/.local/bin/mars-core-ctl
-send=$HOME/.local/bin/mars-shell-send
+ctl=${MARS_PREFIX:-/usr}/bin/mars-core-ctl
+send=${MARS_PREFIX:-/usr}/bin/mars-shell-send
 
 locked() { "$ctl" snap session 2>/dev/null | grep -q '"compositor_locked":true'; }
 

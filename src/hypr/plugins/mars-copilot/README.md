@@ -64,7 +64,7 @@ without the key, or with it on Dictation, never loads it.
 ## Build, test, remove
 
 ```sh
-make install     # ~/.local/share/mars/plugins/mars-copilot.so; mars-hypr-plugins does this on setup
+make install     # $(PREFIX)/lib/mars/plugins/mars-copilot.so (PREFIX /usr unless given); mars-hypr-plugins does this on setup
 make test        # the sequence, without Hyprland (test/sequence_test.cpp)
 make rig-test    # a private headless Hyprland and a scripted keyboard (rig/run)
 ```

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Builds the Hyprland plugins (every src/hypr/plugins/*/Makefile that installs into
-# ~/.local/share/mars/plugins) for the Hyprland that's installed. A plugin built for another
-# Hyprland refuses to load, so after a Hyprland update they're rebuilt even when nobody runs
+# Dev mode only: builds the Hyprland plugins (every src/hypr/plugins/*/Makefile that installs into
+# lib/mars/plugins) into $MARS_PREFIX/lib/mars/plugins (the dev prefix) for the Hyprland that's
+# installed. A package ships them built for one Hyprland and is rebuilt with it, so it ships none
+# of this (this script, mars-hypr-plugins.{path,service}, the pacman hook, mars-plugins-repair).
+# A plugin built for another Hyprland refuses to load, so after a Hyprland update they're rebuilt even when nobody runs
 # setup.sh, while the old session still runs, so the next login has them:
 #   setup.sh                    mars-hypr-plugins build
 #   mars-hypr-plugins.path      mars-hypr-plugins after-update, when pacman's mars-hyprland.hook
@@ -15,7 +17,8 @@
 set -u
 mode=${1:-build}
 repo=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel) || exit 1
-plugins=$HOME/.local/share/mars/plugins
+prefix=${MARS_PREFIX:-/usr}
+plugins=$prefix/lib/mars/plugins
 headers=/usr/include/hyprland/src/version.h
 built_for=$plugins/.hyprland-version.h
 tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/mars-hypr-plugins.XXXXXX")
@@ -48,11 +51,11 @@ reap() {
   running=$((running - 1))
 }
 for mk in "$repo"/src/hypr/plugins/*/Makefile; do
-  grep -q 'mars/plugins' "$mk" || continue
+  grep -q 'lib/mars/plugins' "$mk" || continue
   dir=${mk%/Makefile}
   names+=("${dir##*/}")
   [ "$running" -ge "$at_once" ] && reap
-  make -s -C "$dir" install >"$tmp/${dir##*/}.log" 2>&1 &
+  make -s -C "$dir" install PREFIX="$prefix" >"$tmp/${dir##*/}.log" 2>&1 &
   pids+=($!)
   running=$((running + 1))
 done

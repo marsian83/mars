@@ -3,8 +3,9 @@
 # /run/mars/calculator-updated: builds the Calculator's engine plugin (src/mars-shell/ui/calculator)
 # against the libqalculate and jkqtplotter now installed, and installs it. setup.sh builds the
 # shell in the same tree while it holds its lock, so this waits for a run in progress.
+# Dev mode only (into the dev prefix, MARS_PREFIX); a package is rebuilt instead.
 set -eu
-repo=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel)
+repo=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel 2>/dev/null) || exit 0
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/mars-setup.lock"
 flock 9
-exec make -s -C "$repo/src/mars-shell" install-calculator
+exec make -s -C "$repo/src/mars-shell" install-calculator PREFIX="${MARS_PREFIX:-/usr}"

@@ -46,7 +46,7 @@ compile fails the load).
 ## Build, load, remove
 
 ```sh
-make install     # ~/.local/share/mars/plugins/mars-glass.so; mars-hypr-plugins does this on setup
+make install     # $(PREFIX)/lib/mars/plugins/mars-glass.so (PREFIX /usr unless given); mars-hypr-plugins does this on setup
 ```
 
 To remove: unload it (`hl.plugin.unload`), delete this folder and its two lines in `.gitignore`.

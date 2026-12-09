@@ -6,7 +6,8 @@ ifeq ($(CXX),g++)
 endif
 TESTFLAGS = -O1 -std=c++2b -Wall -Wextra
 PKGS      = pixman-1 libdrm hyprland libinput libudev wayland-server xkbcommon
-DEST      = $(HOME)/.local/share/mars/plugins
+PREFIX   ?= /usr
+DEST      = $(DESTDIR)$(PREFIX)/lib/mars/plugins
 
 SRC := $(wildcard *.cpp)
 HDR := $(wildcard *.hpp)

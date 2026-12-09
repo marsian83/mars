@@ -45,7 +45,7 @@ done
 ((${#failed[@]} + ${#running[@]})) && systemctl --user restart "${failed[@]}" "${running[@]}"
 if [[ -e $was_locked ]]; then
     rm -f "$was_locked"
-    "$HOME/.local/share/mars/bin/mars-screen-lock" now &
+    "${MARS_PREFIX:-/usr}/lib/mars/bin/mars-screen-lock" now &
 fi
 
 report=$(find "${XDG_CACHE_HOME:-$HOME/.cache}/hyprland" -maxdepth 1 -name 'hyprlandCrashReport*.txt' \

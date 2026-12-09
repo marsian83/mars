@@ -14,7 +14,8 @@
 #   mars-dictate daemon              the daemon (mars-dictate.service)
 #   mars-dictate install             its venv, models and GPU compile (mars-dictate-install.service)
 #   mars-dictate cases               run the cleanup test sentences (src/mars-dictate/tests)
-# The code is ~/stow/src/mars-dictate; it runs from the venv its install.sh builds.
+# The code (src/mars-dictate) is in lib/mars/dictate under MARS_PREFIX; it runs from the venv its
+# install.sh builds.
 data=${XDG_DATA_HOME:-$HOME/.local/share}/mars-dictate
 case $1 in
   start | stop | toggle | cancel | again | learn)
@@ -37,14 +38,14 @@ except OSError:
     exec mars-shell open dictation "${@:2}"
     ;;
 esac
-repo=${MARS_DOTFILES:-$(cd "$(dirname "$(readlink -f "$0")")/../../../../.." && pwd)}
-[ "$1" = install ] && exec "$repo/src/mars-dictate/install.sh"
+code=${MARS_PREFIX:-/usr}/lib/mars/dictate
+[ "$1" = install ] && exec "$code/install.sh"
 venv=$data/venv
 if [ ! -x "$venv/bin/python" ]; then
   echo "mars-dictate: not set up yet (turn it on in its window: mars-dictate settings)" >&2
   exit 1
 fi
-export PYTHONPATH="$repo/src/mars-dictate${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$code${PYTHONPATH:+:$PYTHONPATH}"
 # UTF-8 whatever the locale: a service started before the session's LANG is in systemd's
 # environment gets the C locale, and pw-dump's output (a device named with a "—") then
 # crashed the sound-lowering thread with a UnicodeDecodeError

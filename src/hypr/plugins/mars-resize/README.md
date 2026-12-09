@@ -78,4 +78,4 @@ In `hypr/.config/hypr/mars-resize.lua`:
 1. Delete `source("mars-resize")` and its comment from `hypr/.config/hypr/hyprland.lua`.
 2. Delete `hypr/.config/hypr/mars-resize.lua` and this folder.
 3. Delete the two `mars-resize.so` lines from `.gitignore`.
-4. `hyprctl plugin unload ~/.local/share/mars/plugins/mars-resize.so`, then delete that file.
+4. `hyprctl plugin unload $MARS_PREFIX/lib/mars/plugins/mars-resize.so`, then delete that file.

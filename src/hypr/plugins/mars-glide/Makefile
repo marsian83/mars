@@ -6,7 +6,8 @@ ifeq ($(CXX),g++)
     CXXFLAGS += --no-gnu-unique
 endif
 PKGS     = pixman-1 libdrm hyprland libinput libudev wayland-server xkbcommon
-DEST     = $(HOME)/.local/share/mars/plugins
+PREFIX  ?= /usr
+DEST     = $(DESTDIR)$(PREFIX)/lib/mars/plugins
 SHARED   = $(wildcard ../shared/mars_hypr/*.hpp)
 
 all: mars-glide.so

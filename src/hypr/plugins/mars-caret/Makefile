@@ -1,8 +1,8 @@
 # mars-caret: where the text caret is, for mars-emoji (see main.c and plugin.cpp).
-#   mars-caret      tiny input method that makes apps report their caret (~/.local/bin, mars-caret.service)
-#   mars-caret.so   Hyprland plugin: `hyprctl marscaret` (~/.local/share/mars/plugins, hypr mars-caret.lua)
+#   mars-caret      tiny input method that makes apps report their caret ($(PREFIX)/bin, mars-caret.service)
+#   mars-caret.so   Hyprland plugin: `hyprctl marscaret` ($(PREFIX)/lib/mars/plugins, hypr mars-caret.lua)
 # Build:   make
-# Install: make install   (safe while loaded)
+# Install: make install [PREFIX=/usr] [DESTDIR=...]   (safe while loaded)
 # Rebuild after every Hyprland update; a stale plugin refuses to load (no crash).
 # input-method-unstable-v2.xml is vendored: wayland-protocols doesn't ship it (it's from wlroots/Purism).
 
@@ -17,8 +17,9 @@ ifeq ($(CXX),g++)
     CXXFLAGS += --no-gnu-unique
 endif
 PKGS      = pixman-1 libdrm hyprland pangocairo libinput libudev wayland-server xkbcommon
-BIN       = $(HOME)/.local/bin
-PLUGINS   = $(HOME)/.local/share/mars/plugins
+PREFIX   ?= /usr
+BIN       = $(DESTDIR)$(PREFIX)/bin
+PLUGINS   = $(DESTDIR)$(PREFIX)/lib/mars/plugins
 SHARED   = $(wildcard ../shared/mars_hypr/*.hpp)
 
 all: mars-caret mars-caret.so

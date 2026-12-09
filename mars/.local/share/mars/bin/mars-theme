@@ -69,10 +69,9 @@ import tomllib
 from pathlib import Path
 
 HOME = Path.home()
-SCRIPT = Path(__file__).resolve()
-# <repo>/mars/.local/share/mars/bin/mars-theme  ->  <repo>
-REPO = Path(os.environ.get("MARS_DOTFILES", SCRIPT.parents[5]))
-THEME_SRC = REPO / "theme"
+# Mars's own files: /usr/share/mars, or a dev prefix's (MARS_PREFIX) linked into the checkout
+MARS_SHARE = Path(os.environ.get("MARS_PREFIX") or "/usr") / "share/mars"
+THEME_SRC = MARS_SHARE / "theme"
 OUT_DIR = HOME / ".config/mars/theme"
 WALLPAPER_LINK = OUT_DIR / "wallpaper"
 # each scheme's default_wallpaper (owner/repo/path), kept at that path under here by root/apply.sh
@@ -126,7 +125,7 @@ ZED_FIRST_SETTINGS = '{\n  "theme": "System Theme"\n}\n'
 # Mars's hyprland.lua runs one of its parts again
 HYPR_LOOK = "mars_run_again([[looknfeel.lua]])"
 # The Firefox family (Zen, Firefox, LibreWolf...) reads these through its startup hook
-# (~/.local/share/mars/browser/startup.sys.mjs, loaded by the mars.cfg /etc/mars/browser-hook
+# (share/mars/browser/startup.sys.mjs under MARS_PREFIX, loaded by the mars.cfg /etc/mars/browser-hook
 # puts in each one's folder): the prefs when it starts, the rest then and again whenever it is
 # asked on its socket (restyle_browsers). BROWSER_SHEET is the pages a browser draws itself,
 # ZEN_SHEET Zen's own windows and FIREFOX_THEME the others' (a theme they can switch away
@@ -310,8 +309,9 @@ def load_palette() -> tuple[dict[str, Color], Path | None]:
     return colors, wallpaper
 
 
-# mars-shell's springs (ui/feels.json), so CSS elsewhere (VS Code) moves the way the panels do
-FEELS_JSON = REPO / "src/mars-shell/ui/feels.json"
+# mars-shell's springs (src/mars-shell/ui/feels.json, installed as share/mars/feels.json), so CSS
+# elsewhere (VS Code) moves the way the panels do
+FEELS_JSON = MARS_SHARE / "feels.json"
 
 
 def load_feels() -> dict[str, tuple[str, int]]:

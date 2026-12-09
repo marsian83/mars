@@ -61,17 +61,17 @@ Until that login the running Hyprland keeps its old copy loaded.
 To swap in a new build without logging out, `hyprctl reload` isn't enough because
 Hyprland keeps the already-loaded copy. Run:
 
-    make -C ~/stow/src/hypr/plugins/mars-press install
-    hyprctl plugin unload ~/.local/share/mars/plugins/mars-press.so
-    hyprctl plugin load ~/.local/share/mars/plugins/mars-press.so
+    make -C src/hypr/plugins/mars-press install PREFIX="$MARS_PREFIX"
+    hyprctl plugin unload "$MARS_PREFIX/lib/mars/plugins/mars-press.so"
+    hyprctl plugin load "$MARS_PREFIX/lib/mars/plugins/mars-press.so"
 
 ## Everything it touches (to remove it)
 
 New files:
 - `src/hypr/plugins/mars-press/` (this folder)
 - `hypr/.config/hypr/mars-press.lua`
-- `~/.local/share/mars/plugins/mars-press.so` (the built plugin). That folder is stowed, so it
-  lands in `mars/.local/share/mars/plugins/` in the repo, git-ignored
+- `$MARS_PREFIX/lib/mars/plugins/mars-press.so` (the built plugin; `/usr/lib/mars/plugins` from
+  a package)
 
 Lines added to existing files:
 - `hypr/.config/hypr/hyprland.lua`: the `-- experimental: windows dent ...` comment and

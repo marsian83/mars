@@ -17,5 +17,5 @@ if [ $# -eq 0 ]; then
   sed -n '4,13s/^# //p' "$0" >&2
   exit 2
 fi
-~/.local/bin/mars-shell-send send osd "$@" 2>/dev/null && exit 0
+"${MARS_PREFIX:-/usr}/bin/mars-shell-send" send osd "$@" 2>/dev/null && exit 0
 exec "$(dirname "$(readlink -f "$0")")/mars-shell" send osd "$@"

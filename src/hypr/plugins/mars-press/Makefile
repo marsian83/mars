@@ -1,6 +1,6 @@
 # Build:   make
-# Install: make install   (copies to ~/.local/share/mars/plugins, safe while loaded)
-# Load:    hyprctl plugin load ~/.local/share/mars/plugins/mars-press.so
+# Install: make install   (to $(DESTDIR)$(PREFIX)/lib/mars/plugins, PREFIX /usr unless given; safe while loaded)
+# Load:    hyprctl plugin load $MARS_PREFIX/lib/mars/plugins/mars-press.so
 # Rebuild after every Hyprland update; a stale build refuses to load (no crash).
 
 CXX      ?= g++
@@ -15,7 +15,8 @@ ifeq ($(CXX),g++)
     CXXFLAGS += --no-gnu-unique
 endif
 PKGS     = pixman-1 libdrm hyprland pangocairo libinput libudev wayland-server xkbcommon
-DEST     = $(HOME)/.local/share/mars/plugins
+PREFIX  ?= /usr
+DEST     = $(DESTDIR)$(PREFIX)/lib/mars/plugins
 SRC     := $(wildcard *.cpp)
 HDR     := $(wildcard *.hpp)
 SHARED   = $(wildcard ../shared/mars_hypr/*.hpp)

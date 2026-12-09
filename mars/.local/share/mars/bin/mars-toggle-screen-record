@@ -18,7 +18,7 @@ CLIPBOARD_FLAG="/tmp/wf-recorder.clipboard"
 # The bar's recording pill is mars-shell's (panels/bar): pill() tells it when a recording
 # starts or stops.
 pill() {
-    ~/.local/bin/mars-shell-send send bar recording 2>/dev/null
+    "${MARS_PREFIX:-/usr}/bin/mars-shell-send" send bar recording 2>/dev/null
 }
 
 if [[ -f "$PIDFILE" ]]; then
