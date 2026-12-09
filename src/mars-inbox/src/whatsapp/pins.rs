@@ -1,18 +1,14 @@
-//! Messages pinned in a chat (WhatsApp keeps up to three, each for a day, a week or a
-//! month): told by whoever pins one, kept with when it runs out, and pinned from here too.
-
+use crate::clock::unix_now;
 use anyhow::{Result, anyhow};
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::{MessageId, MessageRef, PinDuration};
 
-use super::{Wa, is_group, now_secs};
+use super::{Wa, is_group};
+use crate::clock::whole_secs;
 use crate::store::{Message, status};
+use std::time::Duration;
 
-/// How long a pin lasts when it doesn't say (WhatsApp's default).
-pub const DEFAULT_S: i64 = 7 * 86400;
-
-/// A line in the chat saying so, and the chat told again (its pinned bar).
-pub async fn tell(wa: &Wa, chat: &str, id: &str, ts: i64, text: &str) {
+pub(super) async fn tell(wa: &Wa, chat: &str, id: &str, ts: i64, text: &str) {
     let notice = Message {
         chat,
         id,
@@ -27,7 +23,7 @@ pub async fn tell(wa: &Wa, chat: &str, id: &str, ts: i64, text: &str) {
         status: status::SENT,
         raw: None,
     };
-    let _ = wa.store.add_message(&notice, is_group(chat), true);
+    wa.store.add_message(notice, is_group(chat), true).ok();
     if let Some(bus) = wa.bus() {
         if let Ok(Some(shown)) = wa.store.message(chat, id) {
             bus.message(chat, shown).await;
@@ -36,28 +32,54 @@ pub async fn tell(wa: &Wa, chat: &str, id: &str, ts: i64, text: &str) {
     }
 }
 
-/// Stars a message, or unstars it (WhatsApp keeps that with the account: the phone follows).
-pub async fn star(wa: &Wa, chat: &str, id: &str, starred: bool) -> Result<()> {
+const DAY: Duration = Duration::from_hours(24);
+pub(super) const WEEK: Duration = Duration::from_hours(7 * 24);
+const MONTH: Duration = Duration::from_hours(30 * 24);
+
+struct Target {
+    chat: Jid,
+    id: String,
+    sender: Option<Jid>,
+    from_me: bool,
+}
+
+impl Target {
+    fn of(wa: &Wa, chat: &str, id: &str) -> Result<Self> {
+        let chat_jid: Jid = chat
+            .parse()
+            .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+        let shown = wa
+            .store
+            .message(chat, id)?
+            .ok_or_else(|| anyhow!("no such message"))?;
+        let sender: Option<Jid> = if shown.me {
+            None
+        } else {
+            shown.sender.parse().ok()
+        };
+        Ok(Self {
+            chat: chat_jid,
+            id: id.to_string(),
+            sender,
+            from_me: shown.me,
+        })
+    }
+
+    fn reference(&self) -> Result<MessageRef<'_>> {
+        MessageRef::new(
+            &self.chat,
+            MessageId::new(&self.id).map_err(|e| anyhow!("{e}"))?,
+            self.sender.as_ref(),
+            self.from_me,
+        )
+        .map_err(|e| anyhow!("{e}"))
+    }
+}
+
+pub(super) async fn star(wa: &Wa, chat: &str, id: &str, starred: bool) -> Result<()> {
     let client = wa.client()?;
-    let chat_jid: Jid = chat
-        .parse()
-        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
-    let shown = wa
-        .store
-        .message(chat, id)?
-        .ok_or_else(|| anyhow!("no such message"))?;
-    let sender: Option<Jid> = if shown.me {
-        None
-    } else {
-        shown.sender.parse().ok()
-    };
-    let target = MessageRef::new(
-        &chat_jid,
-        MessageId::new(id).map_err(|e| anyhow!("{e}"))?,
-        sender.as_ref(),
-        shown.me,
-    )
-    .map_err(|e| anyhow!("{e}"))?;
+    let message = Target::of(wa, chat, id)?;
+    let target = message.reference()?;
     if starred {
         client
             .chat_actions()
@@ -79,29 +101,11 @@ pub async fn star(wa: &Wa, chat: &str, id: &str, starred: bool) -> Result<()> {
     Ok(())
 }
 
-/// Pins a message for `seconds` (a day, a week or 30 days), or (0) unpins it.
-pub async fn pin(wa: &Wa, chat: &str, id: &str, seconds: u32) -> Result<()> {
+pub(super) async fn pin(wa: &Wa, chat: &str, id: &str, seconds: u32) -> Result<()> {
     let client = wa.client()?;
-    let chat_jid: Jid = chat
-        .parse()
-        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
-    let shown = wa
-        .store
-        .message(chat, id)?
-        .ok_or_else(|| anyhow!("no such message"))?;
-    let sender: Option<Jid> = if shown.me {
-        None
-    } else {
-        shown.sender.parse().ok()
-    };
-    let target = MessageRef::new(
-        &chat_jid,
-        MessageId::new(id).map_err(|e| anyhow!("{e}"))?,
-        sender.as_ref(),
-        shown.me,
-    )
-    .map_err(|e| anyhow!("{e}"))?;
-    let now = now_secs();
+    let message = Target::of(wa, chat, id)?;
+    let target = message.reference()?;
+    let now = unix_now();
     if seconds == 0 {
         client
             .unpin_message(&target)
@@ -118,16 +122,7 @@ pub async fn pin(wa: &Wa, chat: &str, id: &str, seconds: u32) -> Result<()> {
         .await;
         return Ok(());
     }
-    let duration = match seconds {
-        s if s <= 86400 => PinDuration::Hours24,
-        s if s <= 7 * 86400 => PinDuration::Days7,
-        _ => PinDuration::Days30,
-    };
-    let lasts = match duration {
-        PinDuration::Hours24 => 86400,
-        PinDuration::Days7 => 7 * 86400,
-        _ => 30 * 86400,
-    };
+    let (duration, lasts) = pin_duration(seconds);
     client
         .pin_message(&target, duration)
         .await
@@ -142,4 +137,16 @@ pub async fn pin(wa: &Wa, chat: &str, id: &str, seconds: u32) -> Result<()> {
     )
     .await;
     Ok(())
+}
+
+fn pin_duration(seconds: u32) -> (PinDuration, i64) {
+    let asked = Duration::from_secs(u64::from(seconds));
+    let (pinned, lasts) = if asked <= DAY {
+        (PinDuration::Hours24, DAY)
+    } else if asked <= WEEK {
+        (PinDuration::Days7, WEEK)
+    } else {
+        (PinDuration::Days30, MONTH)
+    };
+    (pinned, whole_secs(lasts))
 }

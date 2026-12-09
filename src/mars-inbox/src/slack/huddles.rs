@@ -1,27 +1,21 @@
-//! Huddles: which chats have one going on, from the socket's `sh_room_join`, `sh_room_leave`
-//! and `sh_room_update` and from `huddle_thread` messages (whose `room` says who is there and
-//! whether it ended). Joining is the web client's: the shell opens the huddle's address.
-
+use crate::lock::lock;
 use std::collections::HashMap;
 
 use serde_json::Value;
 
 use super::Sl;
+use crate::clock::whole_secs;
+use std::time::Duration;
 
-/// A `huddle_thread` message older than this isn't taken to mean a huddle is on (its end
-/// may have been missed).
-const STALE_AFTER: i64 = 12 * 3600;
+const STALE_AFTER: Duration = Duration::from_hours(12);
 
-/// The chats with a huddle on, each with its room's id.
-pub type Rooms = HashMap<String, String>;
+pub(super) type Rooms = HashMap<String, String>;
 
-/// Where a huddle opens in the browser (the web client joins it there).
-pub fn link(team: &str, chat: &str) -> String {
+pub(super) fn link(team: &str, chat: &str) -> String {
     format!("https://app.slack.com/huddle/{team}/{chat}")
 }
 
-/// Whether a room is going on now: someone is in it and it hasn't ended.
-pub fn is_on(room: &Value) -> bool {
+pub(super) fn is_on(room: &Value) -> bool {
     let ended = room
         .get("has_ended")
         .and_then(Value::as_bool)
@@ -34,7 +28,6 @@ pub fn is_on(room: &Value) -> bool {
     !ended && present
 }
 
-/// The chats a room is in: its own list, else the one it was told about.
 fn chats_of(room: &Value, told: &str) -> Vec<String> {
     let mut chats: Vec<String> = room
         .get("channels")
@@ -50,8 +43,7 @@ fn chats_of(room: &Value, told: &str) -> Vec<String> {
     chats
 }
 
-/// A room as it is now, into `rooms`; the chats whose huddle came or went.
-pub fn take_room(rooms: &mut Rooms, room: &Value, told: &str) -> Vec<String> {
+pub(super) fn take_room(rooms: &mut Rooms, room: &Value, told: &str) -> Vec<String> {
     let id = room.get("id").and_then(Value::as_str).unwrap_or_default();
     let on = is_on(room);
     let mut moved = Vec::new();
@@ -72,9 +64,7 @@ pub fn take_room(rooms: &mut Rooms, room: &Value, told: &str) -> Vec<String> {
     moved
 }
 
-/// A message in `chat` that may be a huddle's (`huddle_thread`): the chats whose huddle
-/// came or went. One from long ago is only believed when it says the huddle ended.
-pub fn from_message(sl: &Sl, chat: &str, message: &Value, now: i64) -> Vec<String> {
+pub(super) fn from_message(sl: &Sl, chat: &str, message: &Value, now: i64) -> Vec<String> {
     if message.get("subtype").and_then(Value::as_str) != Some("huddle_thread") {
         return Vec::new();
     }
@@ -82,14 +72,13 @@ pub fn from_message(sl: &Sl, chat: &str, message: &Value, now: i64) -> Vec<Strin
         return Vec::new();
     };
     let started = room.get("date_start").and_then(Value::as_i64).unwrap_or(0);
-    if is_on(room) && now - started > STALE_AFTER {
+    if is_on(room) && now - started > whole_secs(STALE_AFTER) {
         return Vec::new();
     }
-    take_room(&mut sl.huddles.lock().unwrap(), room, chat)
+    take_room(&mut lock(&sl.huddles), room, chat)
 }
 
-/// The socket's `sh_room_*`: the chats whose huddle came or went.
-pub fn from_event(sl: &Sl, event: &Value) -> Vec<String> {
+pub(super) fn from_event(sl: &Sl, event: &Value) -> Vec<String> {
     let Some(room) = event.get("room") else {
         return Vec::new();
     };
@@ -98,7 +87,7 @@ pub fn from_event(sl: &Sl, event: &Value) -> Vec<String> {
         .and_then(Value::as_str)
         .or_else(|| event.get("channel_id").and_then(Value::as_str))
         .unwrap_or_default();
-    take_room(&mut sl.huddles.lock().unwrap(), room, told)
+    take_room(&mut lock(&sl.huddles), room, told)
 }
 
 #[cfg(test)]

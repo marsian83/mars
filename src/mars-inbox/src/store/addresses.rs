@@ -1,12 +1,18 @@
+use crate::lock::lock;
 use anyhow::Result;
 use rusqlite::params;
 
 use super::Store;
 
 impl Store {
-    /// Someone mail went to or came from, at `ts` (s); `written` when it was yours to them.
-    pub fn note_address(&self, address: &str, name: &str, written: bool, ts: i64) -> Result<()> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn note_address(
+        &self,
+        address: &str,
+        name: &str,
+        written: bool,
+        ts: i64,
+    ) -> Result<()> {
+        let db = lock(&self.db);
         db.execute(
             "INSERT INTO addresses (address, name, written, last) VALUES (lower(?1), ?2, ?3, ?4)
              ON CONFLICT (address) DO UPDATE SET
@@ -18,10 +24,8 @@ impl Store {
         Ok(())
     }
 
-    /// How many mails you sent each address, counted again from your sent mail as
-    /// (address, name, mails, newest): the counts replace the ones noted one by one.
-    pub fn set_written(&self, written: &[(String, String, u32, i64)]) -> Result<()> {
-        let mut db = self.db.lock().unwrap();
+    pub(crate) fn set_written(&self, written: &[(String, String, u32, i64)]) -> Result<()> {
+        let mut db = lock(&self.db);
         let tx = db.transaction()?;
         tx.execute("UPDATE addresses SET written = 0", [])?;
         for (address, name, count, last) in written {
@@ -38,10 +42,13 @@ impl Store {
         Ok(())
     }
 
-    /// (name, address) of those whose name or address holds `query` (any case), the ones
-    /// written to most first, then the latest; never `me`.
-    pub fn addresses(&self, query: &str, limit: u32, me: &str) -> Result<Vec<(String, String)>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn addresses(
+        &self,
+        query: &str,
+        limit: u32,
+        me: &str,
+    ) -> Result<Vec<(String, String)>> {
+        let db = lock(&self.db);
         let pattern = format!(
             "%{}%",
             query

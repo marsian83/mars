@@ -1,17 +1,14 @@
-//! A chat's details (a person's about and number, a group's description and members) and
-//! what can be done to it from there: block, leave, the invite link, disappearing
-//! messages, and a group admin's changes.
-
+use crate::clock::unix_now;
 use anyhow::{Result, anyhow, bail};
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::wacore_binary::JidExt;
 use whatsapp_rust::{
-    GroupDescription, GroupSubject, ParticipantType, PreviousDescription, ProfilePictureRequest,
-    ProfilePictureTarget, ProfilePictureType,
+    GroupDescription, GroupParticipant, GroupSubject, ParticipantType, PreviousDescription,
+    ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType,
 };
 
 use super::media::cached_picture;
-use super::{LOOKUP, Wa, is_group, now_secs};
+use super::{LOOKUP, Wa, is_group};
 use crate::store::{ChatInfo, Message, phone};
 
 fn parse(chat: &str) -> Result<Jid> {
@@ -20,7 +17,7 @@ fn parse(chat: &str) -> Result<Jid> {
 
 async fn timed<T, E: std::fmt::Display>(
     what: &str,
-    f: impl std::future::Future<Output = Result<T, E>>,
+    f: impl Future<Output = Result<T, E>>,
 ) -> Result<T> {
     tokio::time::timeout(LOOKUP, f)
         .await
@@ -28,8 +25,6 @@ async fn timed<T, E: std::fmt::Display>(
         .map_err(|e| anyhow!("{e}"))
 }
 
-/// The picture at full size, as a file beside the small one (fetched each time it's asked
-/// for: the details are opened rarely, and a picture changes).
 async fn full_picture(wa: &Wa, client: &Client, who: &Jid) -> String {
     let path = wa.pictures.join(format!(
         "{}.full.jpg",
@@ -59,7 +54,7 @@ async fn full_picture(wa: &Wa, client: &Client, who: &Jid) -> String {
     }
 }
 
-pub async fn info(wa: &Wa, chat: &str) -> Result<ChatInfo> {
+pub(super) async fn info(wa: &Wa, chat: &str) -> Result<ChatInfo> {
     let jid = parse(chat)?;
     let client = wa.client()?;
     let known = wa.store.chat(chat)?.unwrap_or_default();
@@ -71,40 +66,53 @@ pub async fn info(wa: &Wa, chat: &str) -> Result<ChatInfo> {
         ..ChatInfo::default()
     };
     out.picture = full_picture(wa, client, &jid).await;
-    if !out.group {
-        if let Ok(mut found) = timed(
-            "their details",
-            client.contacts().get_user_info(std::slice::from_ref(&jid)),
-        )
-        .await
-            && let Some(user) = found.remove(&jid).or_else(|| found.into_values().next())
-        {
-            out.about = user.status.unwrap_or_default();
-            out.business = user.is_business;
-            if let Some(pn) = user.pn_jid {
-                out.number = phone(&pn.to_non_ad_string());
-            }
-        }
-        if out.number.is_empty() {
-            let canon = wa.canon_str(client, chat).await;
-            if canon.ends_with("@s.whatsapp.net") {
-                out.number = phone(&canon);
-            }
-        }
-        if out.number.is_empty() && out.name.starts_with('+') {
-            out.number = out.name.clone();
-        }
-        out.blocked = client.blocking().is_blocked(&jid).await.unwrap_or(false);
-        return Ok(out);
+    if out.group {
+        group_details(wa, client, &jid, &mut out).await?;
+    } else {
+        person_details(wa, client, &jid, &mut out).await;
     }
-    let meta = timed("the group's details", client.groups().fetch_metadata(&jid)).await?;
-    out.about = meta.description.clone().unwrap_or_default();
-    out.created = meta.creation_time.unwrap_or(0) as i64;
-    let own: Vec<String> = [client.pn(), client.lid()]
+    Ok(out)
+}
+
+async fn person_details(wa: &Wa, client: &Client, jid: &Jid, out: &mut ChatInfo) {
+    if let Ok(mut found) = timed(
+        "their details",
+        client.contacts().get_user_info(std::slice::from_ref(jid)),
+    )
+    .await
+        && let Some(user) = found.remove(jid).or_else(|| found.into_values().next())
+    {
+        out.about = user.status.unwrap_or_default();
+        out.business = user.is_business;
+        if let Some(pn) = user.pn_jid {
+            out.number = phone(&pn.to_non_ad_string());
+        }
+    }
+    if out.number.is_empty() {
+        let canon = wa.canon_str(client, &out.id).await;
+        if canon.ends_with("@s.whatsapp.net") {
+            out.number = phone(&canon);
+        }
+    }
+    if out.number.is_empty() && out.name.starts_with('+') {
+        out.number.clone_from(&out.name);
+    }
+    out.blocked = client.blocking().is_blocked(jid).await.unwrap_or(false);
+}
+
+fn own_ids(client: &Client) -> Vec<String> {
+    [client.pn(), client.lid()]
         .into_iter()
         .flatten()
         .map(|j| j.user_base().to_string())
-        .collect();
+        .collect()
+}
+
+async fn group_details(wa: &Wa, client: &Client, jid: &Jid, out: &mut ChatInfo) -> Result<()> {
+    let meta = timed("the group's details", client.groups().fetch_metadata(jid)).await?;
+    out.about = meta.description.clone().unwrap_or_default();
+    out.created = i64::try_from(meta.creation_time.unwrap_or(0)).unwrap_or(i64::MAX);
+    let own = own_ids(client);
     if let Some(creator) = meta.creator.as_ref() {
         out.creator = if own.iter().any(|o| o == creator.user_base()) {
             "you".to_string()
@@ -120,33 +128,11 @@ pub async fn info(wa: &Wa, chat: &str) -> Result<ChatInfo> {
     out.locked = meta.is_locked;
     if let Some(ephemeral) = meta.ephemeral.as_ref() {
         out.expiration = ephemeral.expiration.unwrap_or(0);
-        let _ = wa.store.set_expiration(chat, true, out.expiration);
+        wa.store.set_expiration(&out.id, true, out.expiration).ok();
     }
     for member in &meta.participants {
-        let id = member.jid.to_non_ad_string();
-        if member.jid.is_lid()
-            && let Some(number) = &member.phone_number
-        {
-            let _ = wa.store.set_alias(&number.to_non_ad_string(), &id);
-        }
-        let role = match member.participant_type {
-            ParticipantType::SuperAdmin => "owner",
-            ParticipantType::Admin => "admin",
-            _ => "member",
-        };
-        if own.iter().any(|o| o == member.jid.user_base()) {
-            out.admin = role != "member";
-            let picture = cached_picture(&wa.pictures, &id);
-            out.members
-                .push((id, "You".to_string(), format!("you {role}"), picture));
-            continue;
-        }
-        let canon = wa.canon_str(client, &id).await;
-        let name = wa.store.name_of(&canon, "", true);
-        let picture = cached_picture(&wa.pictures, &canon);
-        out.members.push((id, name, role.to_string(), picture));
+        add_member(wa, client, &own, member, out).await;
     }
-    // admins first, then by name (saved names before "~ their own" and numbers)
     out.members.sort_by_key(|(_, name, role, _)| {
         (
             role == "member",
@@ -154,10 +140,41 @@ pub async fn info(wa: &Wa, chat: &str) -> Result<ChatInfo> {
             name.to_lowercase(),
         )
     });
-    Ok(out)
+    Ok(())
 }
 
-pub async fn block(wa: &Wa, chat: &str, blocked: bool) -> Result<()> {
+async fn add_member(
+    wa: &Wa,
+    client: &Client,
+    own: &[String],
+    member: &GroupParticipant,
+    out: &mut ChatInfo,
+) {
+    let id = member.jid.to_non_ad_string();
+    if member.jid.is_lid()
+        && let Some(number) = &member.phone_number
+    {
+        wa.store.set_alias(&number.to_non_ad_string(), &id).ok();
+    }
+    let role = match member.participant_type {
+        ParticipantType::SuperAdmin => "owner",
+        ParticipantType::Admin => "admin",
+        ParticipantType::Member => "member",
+    };
+    if own.iter().any(|o| o == member.jid.user_base()) {
+        out.admin = role != "member";
+        let picture = cached_picture(&wa.pictures, &id);
+        out.members
+            .push((id, "You".to_string(), format!("you {role}"), picture));
+        return;
+    }
+    let canon = wa.canon_str(client, &id).await;
+    let name = wa.store.name_of(&canon, "", true);
+    let picture = cached_picture(&wa.pictures, &canon);
+    out.members.push((id, name, role.to_string(), picture));
+}
+
+pub(super) async fn block(wa: &Wa, chat: &str, blocked: bool) -> Result<()> {
     let jid = parse(chat)?;
     if jid.is_group() {
         bail!("a group can't be blocked");
@@ -170,7 +187,7 @@ pub async fn block(wa: &Wa, chat: &str, blocked: bool) -> Result<()> {
     }
 }
 
-pub async fn leave(wa: &Wa, chat: &str) -> Result<()> {
+pub(super) async fn leave(wa: &Wa, chat: &str) -> Result<()> {
     let jid = parse(chat)?;
     if !jid.is_group() {
         bail!("only a group can be left");
@@ -178,7 +195,7 @@ pub async fn leave(wa: &Wa, chat: &str) -> Result<()> {
     timed("leaving", wa.client()?.groups().leave(jid)).await
 }
 
-pub async fn invite_link(wa: &Wa, chat: &str, reset: bool) -> Result<String> {
+pub(super) async fn invite_link(wa: &Wa, chat: &str, reset: bool) -> Result<String> {
     timed(
         "the link",
         wa.client()?.groups().get_invite_link(parse(chat)?, reset),
@@ -186,8 +203,7 @@ pub async fn invite_link(wa: &Wa, chat: &str, reset: bool) -> Result<String> {
     .await
 }
 
-/// An id for a line of our own about a chat (a notice): unique even for two in a second.
-pub fn notice_id(what: &str) -> String {
+pub(super) fn notice_id(what: &str) -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let nanos = std::time::SystemTime::now()
@@ -199,8 +215,7 @@ pub fn notice_id(what: &str) -> String {
     )
 }
 
-/// The line a chat shows when its disappearing messages change.
-pub fn timer_notice(who: &str, seconds: u32) -> String {
+pub(super) fn timer_notice(who: &str, seconds: u32) -> String {
     if seconds == 0 {
         return format!("{who} turned off disappearing messages");
     }
@@ -212,9 +227,7 @@ pub fn timer_notice(who: &str, seconds: u32) -> String {
     format!("{who} turned on disappearing messages: {length}")
 }
 
-/// Disappearing messages for the chat: after `seconds` (0: off), as WhatsApp offers them
-/// (a day, a week, 90 days).
-pub async fn set_expiration(wa: &Wa, chat: &str, seconds: u32) -> Result<()> {
+pub(super) async fn set_expiration(wa: &Wa, chat: &str, seconds: u32) -> Result<()> {
     let jid = parse(chat)?;
     let client = wa.client()?;
     if jid.is_group() {
@@ -227,8 +240,7 @@ pub async fn set_expiration(wa: &Wa, chat: &str, seconds: u32) -> Result<()> {
         .await?;
     }
     wa.store.set_expiration(chat, is_group(chat), seconds)?;
-    // the line the chat shows for it (our own change doesn't come back to us)
-    let ts = now_secs();
+    let ts = unix_now();
     let id = notice_id("timer");
     let text = timer_notice("You", seconds);
     let notice = Message {
@@ -245,15 +257,14 @@ pub async fn set_expiration(wa: &Wa, chat: &str, seconds: u32) -> Result<()> {
         status: crate::store::status::SENT,
         raw: None,
     };
-    wa.store.add_message(&notice, is_group(chat), true)?;
+    wa.store.add_message(notice, is_group(chat), true)?;
     if let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, &id)) {
         bus.message(chat, shown).await;
     }
     Ok(())
 }
 
-/// A group admin's change to a member: "remove", "admin" (make one), "member" (no longer one).
-pub async fn change_member(wa: &Wa, chat: &str, member: &str, what: &str) -> Result<()> {
+pub(super) async fn change_member(wa: &Wa, chat: &str, member: &str, what: &str) -> Result<()> {
     let jid = parse(chat)?;
     let who = [parse(member)?];
     let groups = wa.client()?.groups();
@@ -271,8 +282,12 @@ pub async fn change_member(wa: &Wa, chat: &str, member: &str, what: &str) -> Res
     }
 }
 
-/// A group's name and description (empty: none), changed by one who may.
-pub async fn describe_group(wa: &Wa, chat: &str, subject: &str, description: &str) -> Result<()> {
+pub(super) async fn describe_group(
+    wa: &Wa,
+    chat: &str,
+    subject: &str,
+    description: &str,
+) -> Result<()> {
     let jid = parse(chat)?;
     let groups = wa.client()?.groups();
     let subject = subject.trim();

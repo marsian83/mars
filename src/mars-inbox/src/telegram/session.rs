@@ -1,11 +1,4 @@
-//! The signed-in session: which datacenter is home, the keys to each, the peers we may
-//! address (id and access hash), and how far we have read the update sequence. grammers
-//! asks for these through its `Session` trait; we keep them in SQLite with the rusqlite the
-//! store already uses (grammers' own SQLite session would bring a second SQLite, libsql).
-//!
-//! Everything is held in memory too: grammers asks for the home DC and DC options on every
-//! request, synchronously. Every change is written through at once.
-
+use crate::lock::lock;
 use std::net::{SocketAddrV4, SocketAddrV6};
 use std::path::Path;
 use std::sync::Mutex;
@@ -41,13 +34,13 @@ CREATE TABLE IF NOT EXISTS state (
 CREATE TABLE IF NOT EXISTS channels (id INTEGER PRIMARY KEY, pts INTEGER NOT NULL);
 ";
 
-pub struct SqlSession {
+pub(super) struct SqlSession {
     db: Mutex<Connection>,
     data: Mutex<SessionData>,
 }
 
 #[derive(Debug)]
-pub struct SessionError(String);
+pub(super) struct SessionError(String);
 
 impl std::fmt::Display for SessionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -82,7 +75,6 @@ fn kind_of(number: Option<i64>) -> Option<ChannelKind> {
     }
 }
 
-/// A row of `peers` back into what grammers knows of a peer.
 fn peer_of(
     id: i64,
     hash: Option<i64>,
@@ -110,8 +102,95 @@ fn peer_of(
     })
 }
 
+fn load_home(db: &Connection, data: &mut SessionData) -> Result<()> {
+    if let Some(dc) = db
+        .query_row("SELECT dc FROM home", [], |row| row.get::<_, i32>(0))
+        .optional()?
+    {
+        data.home_dc = dc;
+    }
+    Ok(())
+}
+
+fn load_dcs(db: &Connection, data: &mut SessionData) -> Result<()> {
+    let mut query = db.prepare("SELECT id, ipv4, ipv6, auth_key FROM dcs")?;
+    let rows = query.query_map([], |row| {
+        Ok((
+            row.get::<_, i32>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, Option<Vec<u8>>>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, ipv4, ipv6, key) = row?;
+        let (Ok(ipv4), Ok(ipv6)) = (ipv4.parse::<SocketAddrV4>(), ipv6.parse::<SocketAddrV6>())
+        else {
+            continue;
+        };
+        let auth_key = key.and_then(|key| <[u8; 256]>::try_from(key.as_slice()).ok());
+        data.dc_options.insert(
+            id,
+            DcOption {
+                id,
+                ipv4,
+                ipv6,
+                auth_key,
+            },
+        );
+    }
+    Ok(())
+}
+
+fn load_peers(db: &Connection, data: &mut SessionData) -> Result<()> {
+    let mut query = db.prepare("SELECT id, hash, bot, is_self, kind FROM peers")?;
+    let rows = query.query_map([], |row| {
+        Ok(peer_of(
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ))
+    })?;
+    for peer in rows.flatten().flatten() {
+        data.peer_infos.insert(peer.id(), peer);
+    }
+    Ok(())
+}
+
+fn load_updates_state(db: &Connection, data: &mut SessionData) -> Result<()> {
+    if let Some((pts, qts, date, seq)) = db
+        .query_row("SELECT pts, qts, date, seq FROM state", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .optional()?
+    {
+        data.updates_state = UpdatesState {
+            pts,
+            qts,
+            date,
+            seq,
+            channels: Vec::new(),
+        };
+    }
+    Ok(())
+}
+
+fn load_channels(db: &Connection, data: &mut SessionData) -> Result<()> {
+    let mut query = db.prepare("SELECT id, pts FROM channels")?;
+    let rows = query.query_map([], |row| {
+        Ok(ChannelState {
+            id: row.get(0)?,
+            pts: row.get(1)?,
+        })
+    })?;
+    data.updates_state.channels = rows.collect::<rusqlite::Result<_>>()?;
+    Ok(())
+}
+
 impl SqlSession {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub(super) fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path)?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "NORMAL")?;
@@ -121,89 +200,19 @@ impl SqlSession {
     fn prepare(db: Connection) -> Result<Self> {
         db.execute_batch(SCHEMA)?;
         let mut data = SessionData::default();
-        if let Some(dc) = db
-            .query_row("SELECT dc FROM home", [], |row| row.get::<_, i32>(0))
-            .optional()?
-        {
-            data.home_dc = dc;
-        }
-        {
-            let mut query = db.prepare("SELECT id, ipv4, ipv6, auth_key FROM dcs")?;
-            let rows = query.query_map([], |row| {
-                Ok((
-                    row.get::<_, i32>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, Option<Vec<u8>>>(3)?,
-                ))
-            })?;
-            for row in rows {
-                let (id, ipv4, ipv6, key) = row?;
-                let (Ok(ipv4), Ok(ipv6)) =
-                    (ipv4.parse::<SocketAddrV4>(), ipv6.parse::<SocketAddrV6>())
-                else {
-                    continue;
-                };
-                let auth_key = key.and_then(|key| <[u8; 256]>::try_from(key.as_slice()).ok());
-                data.dc_options.insert(
-                    id,
-                    DcOption {
-                        id,
-                        ipv4,
-                        ipv6,
-                        auth_key,
-                    },
-                );
-            }
-        }
-        {
-            let mut query = db.prepare("SELECT id, hash, bot, is_self, kind FROM peers")?;
-            let rows = query.query_map([], |row| {
-                Ok(peer_of(
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            })?;
-            for peer in rows.flatten().flatten() {
-                data.peer_infos.insert(peer.id(), peer);
-            }
-        }
-        if let Some((pts, qts, date, seq)) = db
-            .query_row("SELECT pts, qts, date, seq FROM state", [], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })
-            .optional()?
-        {
-            data.updates_state = UpdatesState {
-                pts,
-                qts,
-                date,
-                seq,
-                channels: Vec::new(),
-            };
-        }
-        {
-            let mut query = db.prepare("SELECT id, pts FROM channels")?;
-            let rows = query.query_map([], |row| {
-                Ok(ChannelState {
-                    id: row.get(0)?,
-                    pts: row.get(1)?,
-                })
-            })?;
-            data.updates_state.channels = rows.collect::<rusqlite::Result<_>>()?;
-        }
+        load_home(&db, &mut data)?;
+        load_dcs(&db, &mut data)?;
+        load_peers(&db, &mut data)?;
+        load_updates_state(&db, &mut data)?;
+        load_channels(&db, &mut data)?;
         Ok(Self {
             db: Mutex::new(db),
             data: Mutex::new(data),
         })
     }
 
-    /// Whether a user is signed in here (the self user is only cached once one is).
-    pub fn signed_in(&self) -> bool {
-        self.data.lock().unwrap().peer_infos.values().any(|peer| {
+    pub(super) fn signed_in(&self) -> bool {
+        lock(&self.data).peer_infos.values().any(|peer| {
             matches!(
                 peer,
                 PeerInfo::User {
@@ -214,22 +223,21 @@ impl SqlSession {
         })
     }
 
-    /// Forgets the account (signed out): keys, peers, state. Static DC addresses come back.
-    pub fn wipe(&self) -> Result<()> {
-        self.db.lock().unwrap().execute_batch("DELETE FROM home; DELETE FROM dcs; DELETE FROM peers; DELETE FROM state; DELETE FROM channels;")?;
-        *self.data.lock().unwrap() = SessionData::default();
+    pub(super) fn wipe(&self) -> Result<()> {
+        lock(&self.db).execute_batch("DELETE FROM home; DELETE FROM dcs; DELETE FROM peers; DELETE FROM state; DELETE FROM channels;")?;
+        *lock(&self.data) = SessionData::default();
         Ok(())
     }
 
     fn write_peer(&self, peer: &PeerInfo) -> Result<(), SessionError> {
         let id = peer.id().bot_api_dialog_id_unchecked();
-        let hash = peer.auth().map(|auth| auth.hash());
+        let hash = peer.auth().map(PeerAuth::hash);
         let (bot, is_self, kind) = match peer {
             PeerInfo::User { bot, is_self, .. } => (*bot, *is_self, None),
             PeerInfo::Chat { .. } => (None, None, None),
             PeerInfo::Channel { kind, .. } => (None, None, kind_number(*kind)),
         };
-        self.db.lock().unwrap().execute(
+        lock(&self.db).execute(
             "INSERT INTO peers (id, hash, bot, is_self, kind) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (id) DO UPDATE SET hash = excluded.hash, bot = excluded.bot,
                 is_self = excluded.is_self, kind = excluded.kind",
@@ -250,13 +258,13 @@ impl Session for SqlSession {
     type Error = SessionError;
 
     fn home_dc_id(&self) -> Result<i32, SessionError> {
-        Ok(self.data.lock().unwrap().home_dc)
+        Ok(lock(&self.data).home_dc)
     }
 
     fn set_home_dc_id(&self, dc_id: i32) -> BoxFuture<'_, Result<(), SessionError>> {
         Box::pin(async move {
-            self.data.lock().unwrap().home_dc = dc_id;
-            let written = self.db.lock().unwrap().execute(
+            lock(&self.data).home_dc = dc_id;
+            let written = lock(&self.db).execute(
                 "INSERT INTO home (one, dc) VALUES (1, ?1) ON CONFLICT (one) DO UPDATE SET dc = excluded.dc",
                 params![dc_id],
             );
@@ -268,21 +276,17 @@ impl Session for SqlSession {
     }
 
     fn dc_option(&self, dc_id: i32) -> Result<Option<DcOption>, SessionError> {
-        Ok(self.data.lock().unwrap().dc_options.get(&dc_id).cloned())
+        Ok(lock(&self.data).dc_options.get(&dc_id).cloned())
     }
 
     fn set_dc_option(&self, dc_option: &DcOption) -> BoxFuture<'_, Result<(), SessionError>> {
         let dc = dc_option.clone();
         Box::pin(async move {
-            self.data
-                .lock()
-                .unwrap()
-                .dc_options
-                .insert(dc.id, dc.clone());
-            let written = self.db.lock().unwrap().execute(
+            lock(&self.data).dc_options.insert(dc.id, dc.clone());
+            let written = lock(&self.db).execute(
                 "INSERT INTO dcs (id, ipv4, ipv6, auth_key) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (id) DO UPDATE SET ipv4 = excluded.ipv4, ipv6 = excluded.ipv6, auth_key = excluded.auth_key",
-                params![dc.id, dc.ipv4.to_string(), dc.ipv6.to_string(), dc.auth_key.as_ref().map(|key| key.as_slice())],
+                params![dc.id, dc.ipv4.to_string(), dc.ipv6.to_string(), dc.auth_key.as_ref().map(<[u8; 256]>::as_slice)],
             );
             logged(
                 "saving a DC",
@@ -293,8 +297,7 @@ impl Session for SqlSession {
 
     fn peer(&self, peer: PeerId) -> BoxFuture<'_, Result<Option<PeerInfo>, SessionError>> {
         Box::pin(async move {
-            let data = self.data.lock().unwrap();
-            // (the signed-in user, asked for before its id is known)
+            let data = lock(&self.data);
             if peer == PeerId::self_user() {
                 return Ok(data
                     .peer_infos
@@ -320,13 +323,12 @@ impl Session for SqlSession {
                 return Ok(());
             }
             let changed = {
-                let mut data = self.data.lock().unwrap();
-                match data.peer_infos.get_mut(&peer.id()) {
-                    Some(known) => known.extend_info(&peer).then(|| known.clone()),
-                    None => {
-                        data.peer_infos.insert(peer.id(), peer.clone());
-                        Some(peer)
-                    }
+                let mut data = lock(&self.data);
+                if let Some(known) = data.peer_infos.get_mut(&peer.id()) {
+                    known.extend_info(&peer).then(|| known.clone())
+                } else {
+                    data.peer_infos.insert(peer.id(), peer.clone());
+                    Some(peer)
                 }
             };
             match changed {
@@ -337,13 +339,13 @@ impl Session for SqlSession {
     }
 
     fn updates_state(&self) -> BoxFuture<'_, Result<UpdatesState, SessionError>> {
-        Box::pin(async move { Ok(self.data.lock().unwrap().updates_state.clone()) })
+        Box::pin(async move { Ok(lock(&self.data).updates_state.clone()) })
     }
 
     fn set_update_state(&self, update: UpdateState) -> BoxFuture<'_, Result<(), SessionError>> {
         Box::pin(async move {
             let state = {
-                let mut data = self.data.lock().unwrap();
+                let mut data = lock(&self.data);
                 let state = &mut data.updates_state;
                 match &update {
                     UpdateState::All(all) => *state = all.clone(),
@@ -359,7 +361,7 @@ impl Session for SqlSession {
                 state.clone()
             };
             let written = (|| -> Result<(), SessionError> {
-                let mut db = self.db.lock().unwrap();
+                let mut db = lock(&self.db);
                 let tx = db.transaction()?;
                 tx.execute(
                     "INSERT INTO state (one, pts, qts, date, seq) VALUES (1, ?1, ?2, ?3, ?4)
@@ -397,66 +399,52 @@ impl Session for SqlSession {
 mod tests {
     use super::*;
 
-    #[test]
-    fn keeps_what_it_is_told() {
-        let dir = std::env::temp_dir().join(format!("mars-tg-session-{}", std::process::id()));
-        let _ = std::fs::remove_file(&dir);
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
-        {
-            let session = SqlSession::open(&dir).unwrap();
-            assert!(!session.signed_in());
-            rt.block_on(async {
-                session.set_home_dc_id(4).await.unwrap();
-                let mut dc = session.dc_option(4).unwrap().unwrap();
-                dc.auth_key = Some([7; 256]);
-                session.set_dc_option(&dc).await.unwrap();
-                let me = PeerInfo::User {
-                    id: 42,
-                    auth: Some(PeerAuth::from_hash(99)),
-                    bot: Some(false),
-                    is_self: Some(true),
-                };
-                session.cache_peer(me).await.unwrap();
-                let channel = PeerInfo::Channel {
-                    id: 5,
-                    auth: Some(PeerAuth::from_hash(-3)),
-                    kind: Some(ChannelKind::Megagroup),
-                };
-                session.cache_peer(channel).await.unwrap();
-                session.cache_peer(PeerInfo::Chat { id: 6 }).await.unwrap();
-                session
-                    .set_update_state(UpdateState::All(UpdatesState {
-                        pts: 1,
-                        qts: 2,
-                        date: 3,
-                        seq: 4,
-                        channels: vec![],
-                    }))
-                    .await
-                    .unwrap();
-                session
-                    .set_update_state(UpdateState::Channel { id: 5, pts: 77 })
-                    .await
-                    .unwrap();
-                session
-                    .set_update_state(UpdateState::Primary {
-                        pts: 10,
-                        date: 11,
-                        seq: 12,
-                    })
-                    .await
-                    .unwrap();
-            });
-        }
-        let session = SqlSession::open(&dir).unwrap();
-        assert!(session.signed_in());
-        assert_eq!(session.home_dc_id().unwrap(), 4);
-        assert_eq!(
-            session.dc_option(4).unwrap().unwrap().auth_key,
-            Some([7; 256])
-        );
+    fn fill(session: &SqlSession, rt: &tokio::runtime::Runtime) {
+        rt.block_on(async {
+            session.set_home_dc_id(4).await.unwrap();
+            let mut dc = session.dc_option(4).unwrap().unwrap();
+            dc.auth_key = Some([7; 256]);
+            session.set_dc_option(&dc).await.unwrap();
+            let me = PeerInfo::User {
+                id: 42,
+                auth: Some(PeerAuth::from_hash(99)),
+                bot: Some(false),
+                is_self: Some(true),
+            };
+            session.cache_peer(me).await.unwrap();
+            let channel = PeerInfo::Channel {
+                id: 5,
+                auth: Some(PeerAuth::from_hash(-3)),
+                kind: Some(ChannelKind::Megagroup),
+            };
+            session.cache_peer(channel).await.unwrap();
+            session.cache_peer(PeerInfo::Chat { id: 6 }).await.unwrap();
+            session
+                .set_update_state(UpdateState::All(UpdatesState {
+                    pts: 1,
+                    qts: 2,
+                    date: 3,
+                    seq: 4,
+                    channels: vec![],
+                }))
+                .await
+                .unwrap();
+            session
+                .set_update_state(UpdateState::Channel { id: 5, pts: 77 })
+                .await
+                .unwrap();
+            session
+                .set_update_state(UpdateState::Primary {
+                    pts: 10,
+                    date: 11,
+                    seq: 12,
+                })
+                .await
+                .unwrap();
+        });
+    }
+
+    fn check_updates_state(session: &SqlSession, rt: &tokio::runtime::Runtime) {
         rt.block_on(async {
             let state = session.updates_state().await.unwrap();
             assert_eq!(
@@ -464,12 +452,17 @@ mod tests {
                 (10, 2, 11, 12)
             );
             assert_eq!(state.channels, vec![ChannelState { id: 5, pts: 77 }]);
+        });
+    }
+
+    fn check_peers(session: &SqlSession, rt: &tokio::runtime::Runtime) {
+        rt.block_on(async {
             let channel = session
                 .peer(PeerId::channel_unchecked(5))
                 .await
                 .unwrap()
                 .unwrap();
-            assert_eq!(channel.auth().map(|a| a.hash()), Some(-3));
+            assert_eq!(channel.auth().map(PeerAuth::hash), Some(-3));
             assert!(
                 session
                     .peer(PeerId::chat_unchecked(6))
@@ -493,8 +486,31 @@ mod tests {
                 Some(PeerId::user_unchecked(42))
             );
         });
+    }
+
+    #[test]
+    fn keeps_what_it_is_told() {
+        let dir = std::env::temp_dir().join(format!("mars-tg-session-{}", std::process::id()));
+        std::fs::remove_file(&dir).ok();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        {
+            let session = SqlSession::open(&dir).unwrap();
+            assert!(!session.signed_in());
+            fill(&session, &rt);
+        }
+        let session = SqlSession::open(&dir).unwrap();
+        assert!(session.signed_in());
+        assert_eq!(session.home_dc_id().unwrap(), 4);
+        assert_eq!(
+            session.dc_option(4).unwrap().unwrap().auth_key,
+            Some([7; 256])
+        );
+        check_updates_state(&session, &rt);
+        check_peers(&session, &rt);
         session.wipe().unwrap();
         assert!(!SqlSession::open(&dir).unwrap().signed_in());
-        let _ = std::fs::remove_file(&dir);
+        std::fs::remove_file(&dir).ok();
     }
 }

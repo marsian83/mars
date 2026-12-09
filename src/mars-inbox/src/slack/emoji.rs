@@ -1,7 +1,3 @@
-//! Emoji by Slack's names, both ways: ":smile:" is 😄 (shortcodes.tsv, made from
-//! iamcal/emoji-data by shortcodes.py beside it), and a reaction goes to Slack by name. A
-//! workspace's own emoji stay ":name:" with their picture, fetched into the cache once.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -9,8 +5,8 @@ use std::sync::LazyLock;
 use serde_json::Value;
 
 const TABLE: &str = include_str!("shortcodes.tsv");
-/// The variation selector some emoji carry and the shell's picker may leave out.
 const VS16: char = '\u{fe0f}';
+const ALIAS_DEPTH: usize = 5;
 
 struct Names {
     by_name: HashMap<&'static str, &'static str>,
@@ -25,7 +21,6 @@ static NAMES: LazyLock<Names> = LazyLock::new(|| {
             continue;
         };
         by_name.entry(name).or_insert(character);
-        // (the first name of each is the one it's sent as)
         by_character.entry(character.to_string()).or_insert(name);
         by_character
             .entry(character.replace(VS16, ""))
@@ -37,13 +32,11 @@ static NAMES: LazyLock<Names> = LazyLock::new(|| {
     }
 });
 
-/// The character Slack's name stands for: "smile", "+1::skin-tone-3".
-pub fn character(name: &str) -> Option<&'static str> {
+pub(super) fn character(name: &str) -> Option<&'static str> {
     NAMES.by_name.get(name).copied()
 }
 
-/// Slack's name for a character ("👍" is "+1"), with or without its variation selector.
-pub fn name_of(character: &str) -> Option<&'static str> {
+pub(super) fn name_of(character: &str) -> Option<&'static str> {
     let names = &*NAMES;
     names
         .by_character
@@ -52,20 +45,17 @@ pub fn name_of(character: &str) -> Option<&'static str> {
         .copied()
 }
 
-/// What a workspace's own emoji name stands for: its picture, or a standard emoji it is
-/// another name for.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Custom {
+pub(super) enum Custom {
     Picture(String),
     Standard(&'static str),
 }
 
-/// `emoji.list`'s `emoji` (name: address, or "alias:other") with every alias followed.
-pub fn resolve(listed: &serde_json::Map<String, Value>) -> HashMap<String, Custom> {
+pub(super) fn resolve(listed: &serde_json::Map<String, Value>) -> HashMap<String, Custom> {
     let mut out = HashMap::new();
     for name in listed.keys() {
         let mut at = name.as_str();
-        for _ in 0..5 {
+        for _ in 0..ALIAS_DEPTH {
             match listed.get(at).and_then(Value::as_str) {
                 Some(value) if value.starts_with("alias:") => {
                     let other = &value["alias:".len()..];
@@ -88,8 +78,7 @@ pub fn resolve(listed: &serde_json::Map<String, Value>) -> HashMap<String, Custo
     out
 }
 
-/// Where a workspace emoji's picture is kept: named after it and its address's ending.
-pub fn file(dir: &Path, name: &str, url: &str) -> PathBuf {
+pub(super) fn file(dir: &Path, name: &str, url: &str) -> PathBuf {
     let ext = url
         .rsplit('/')
         .next()
@@ -125,7 +114,6 @@ mod tests {
         assert_eq!(character("no_such_emoji"), None);
         assert_eq!(name_of("👍"), Some("+1"));
         assert_eq!(name_of("👍🏼"), Some("+1::skin-tone-3"));
-        // with and without the variation selector
         assert_eq!(name_of("❤️"), Some("heart"));
         assert_eq!(name_of("❤"), Some("heart"));
     }

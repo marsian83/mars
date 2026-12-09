@@ -1,7 +1,3 @@
-//! What a service knows, on disk: its chats, their messages, and people's names. The
-//! daemon keeps the connection; history lives here, so nothing has to stay in memory to be
-//! shown later.
-
 #[macro_use]
 mod names;
 mod account;
@@ -10,6 +6,7 @@ mod chat_list;
 mod chats;
 mod history;
 mod messages;
+mod migrations;
 mod replies;
 mod responses;
 mod schema;
@@ -23,19 +20,23 @@ use std::sync::atomic::AtomicBool;
 
 use rusqlite::Connection;
 
-pub use names::{fallback_name, phone};
-pub use text::{hex, labelled, preview};
-pub use types::{Chat, ChatInfo, Message, Receipt, STATUS_CHAT, Shown, status};
+pub(crate) use chats::ChatFacts;
+pub(crate) use messages::Rewrite;
+pub(crate) use names::{fallback_name, phone};
+pub(crate) use replies::{Thread, ThreadSummary};
+pub(crate) use responses::{ReceiptMark, Vote};
+pub(crate) use text::{hex, labelled, preview};
+pub(crate) use types::{Chat, ChatInfo, Message, Receipt, STATUS_CHAT, Shown, status};
 
-pub struct Store {
+pub(crate) struct Store {
     db: Mutex<Connection>,
-    /// Groups count as unread only when they name you (Telegram: big groups and channels
-    /// are mostly read in passing). WhatsApp counts every unmuted one.
     quiet_groups: AtomicBool,
 }
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
 }

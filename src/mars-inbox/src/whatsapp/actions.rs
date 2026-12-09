@@ -1,17 +1,16 @@
-//! What can be done to a message after it was sent: change it, delete it, send it on.
-
+use crate::clock::unix_now;
 use anyhow::{Result, anyhow, bail};
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::waproto::codec;
 use whatsapp_rust::{EditRequest, RevokeType};
 
-use super::{Wa, incoming, is_group, now_secs};
+use super::{Wa, incoming, is_group, mentions, send_in};
+use crate::clock::whole_secs;
 use crate::store::{Message, Shown, status};
+use std::time::Duration;
 
-/// WhatsApp takes a change to a message for this long after it was sent.
-const EDIT_FOR_SECS: i64 = 15 * 60;
+const EDIT_FOR: Duration = Duration::from_mins(15);
 
-/// Messages that exist only here (a call's line): nothing to tell WhatsApp about them.
 fn local_only(id: &str) -> bool {
     id.starts_with("call-")
 }
@@ -22,16 +21,14 @@ fn found(wa: &Wa, chat: &str, message: &str) -> Result<Shown> {
         .ok_or_else(|| anyhow!("no such message"))
 }
 
-/// The message as WhatsApp had it, where we kept that; else its text.
-fn content(wa: &Wa, chat: &str, shown: &Shown) -> Result<wa::Message> {
+pub(super) fn content(wa: &Wa, chat: &str, shown: &Shown) -> Result<wa::Message> {
     let raw = wa.store.raw(chat, &shown.id)?.and_then(|(raw, _)| raw);
     Ok(raw
         .and_then(|raw| codec::message_decode(&raw).ok())
         .unwrap_or_else(|| wa::Message::text(shown.text.clone())))
 }
 
-/// Changes the text of one of our own messages, for everyone.
-pub async fn edit(wa: &Wa, chat: &str, message: &str, text: &str) -> Result<()> {
+pub(super) async fn edit(wa: &Wa, chat: &str, message: &str, text: &str) -> Result<()> {
     let jid: Jid = chat
         .parse()
         .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
@@ -40,13 +37,12 @@ pub async fn edit(wa: &Wa, chat: &str, message: &str, text: &str) -> Result<()> 
     if !target.me || target.kind != "text" {
         bail!("only your own text messages can be changed");
     }
-    if now_secs() - target.ts > EDIT_FOR_SECS {
+    if unix_now() - target.ts > whole_secs(EDIT_FOR) {
         bail!("too late to change it: WhatsApp allows 15 minutes");
     }
     if text.trim().is_empty() {
         bail!("nothing to change it to");
     }
-    // An answer stays an answer: the same message, with other words.
     let mut changed = content(wa, chat, &target)?;
     match changed.extended_text_message.as_option_mut() {
         Some(extended) => extended.text = Some(text.to_string()),
@@ -55,11 +51,10 @@ pub async fn edit(wa: &Wa, chat: &str, message: &str, text: &str) -> Result<()> 
     if let Some(extended) = changed.extended_text_message.as_option_mut()
         && let Some(context) = extended.context_info.as_option_mut()
     {
-        // whom it named before is marked again from the new words
         context.mentioned_jid.clear();
         context.non_jid_mentions = None;
     }
-    super::mentions::mark(client, &jid, &mut changed, text).await;
+    mentions::mark(client, &jid, &mut changed, text).await;
     let id = MessageId::new(message).map_err(|e| anyhow!("{e}"))?;
     let to = MessageRef::new(&jid, id, None, true).map_err(|e| anyhow!("{e}"))?;
     let raw = codec::message_to_vec(&changed);
@@ -75,9 +70,7 @@ pub async fn edit(wa: &Wa, chat: &str, message: &str, text: &str) -> Result<()> 
     Ok(())
 }
 
-/// Removes a message: for everyone (ours, or anyone's where we run the group), or from
-/// our own devices only.
-pub async fn delete(wa: &Wa, chat: &str, message: &str, everyone: bool) -> Result<()> {
+pub(super) async fn delete(wa: &Wa, chat: &str, message: &str, everyone: bool) -> Result<()> {
     let target = found(wa, chat, message)?;
     if everyone && target.kind == "deleted" {
         bail!("it is deleted already");
@@ -123,8 +116,7 @@ pub async fn delete(wa: &Wa, chat: &str, message: &str, everyone: bool) -> Resul
     Ok(())
 }
 
-/// The message was deleted for everyone: it stays, as a line saying so.
-pub async fn revoked(wa: &Wa, chat: &str, message: &str) {
+pub(super) async fn revoked(wa: &Wa, chat: &str, message: &str) {
     if wa.store.revoke_message(chat, message).unwrap_or(false)
         && let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, message))
     {
@@ -132,8 +124,7 @@ pub async fn revoked(wa: &Wa, chat: &str, message: &str) {
     }
 }
 
-/// The message is no more (deleted for us alone): out of the store, off the screen.
-pub async fn gone(wa: &Wa, chat: &str, message: &str) {
+pub(super) async fn gone(wa: &Wa, chat: &str, message: &str) {
     if wa.store.delete_message(chat, message).unwrap_or(false)
         && let Some(bus) = wa.bus()
     {
@@ -142,7 +133,6 @@ pub async fn gone(wa: &Wa, chat: &str, message: &str) {
     }
 }
 
-/// `message` marked as sent on, without what it was an answer to.
 fn forwarded(mut message: wa::Message) -> Result<wa::Message> {
     let mut context = wa::ContextInfo::default();
     context.is_forwarded = Some(true);
@@ -169,8 +159,7 @@ fn forwarded(mut message: wa::Message) -> Result<wa::Message> {
     bail!("this kind of message can't be forwarded from here yet")
 }
 
-/// Sends a message on to another chat; returns the new message's id.
-pub async fn forward(wa: &Wa, chat: &str, message: &str, to: &str) -> Result<String> {
+pub(super) async fn forward(wa: &Wa, chat: &str, message: &str, to: &str) -> Result<String> {
     let jid: Jid = to.parse().map_err(|e| anyhow!("bad chat id {to}: {e}"))?;
     let client = wa.client()?;
     let original = found(wa, chat, message)?;
@@ -181,7 +170,7 @@ pub async fn forward(wa: &Wa, chat: &str, message: &str, to: &str) -> Result<Str
     let (kind, text) =
         incoming::summary(&outgoing).ok_or_else(|| anyhow!("nothing to forward in that"))?;
     let raw = codec::message_to_vec(&outgoing);
-    let sent = super::send_in(wa, client, to, jid, outgoing).await?;
+    let sent = send_in(wa, client, to, jid, outgoing).await?;
     let id = sent.message_id.to_string();
     let stored = Message {
         chat: to,
@@ -189,7 +178,7 @@ pub async fn forward(wa: &Wa, chat: &str, message: &str, to: &str) -> Result<Str
         sender: "",
         sender_name: "",
         from_me: true,
-        ts: now_secs(),
+        ts: unix_now(),
         kind,
         text: &text,
         quoted: "",
@@ -197,7 +186,7 @@ pub async fn forward(wa: &Wa, chat: &str, message: &str, to: &str) -> Result<Str
         status: status::SENT,
         raw: Some(&raw),
     };
-    wa.store.add_message(&stored, is_group(to), true)?;
+    wa.store.add_message(stored, is_group(to), true)?;
     if !original.media.is_empty() {
         wa.store.set_media(to, &id, &original.media)?;
     }
@@ -236,7 +225,6 @@ mod tests {
             .context_info
             .as_option()
             .unwrap();
-        // sent on as itself, not as the answer it once was
         assert_eq!(
             (context.is_forwarded, context.stanza_id.as_deref()),
             (Some(true), None)

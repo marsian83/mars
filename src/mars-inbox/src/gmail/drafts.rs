@@ -1,13 +1,4 @@
-//! Drafts: the answer being written in a thread, or a new mail not sent yet, kept in Gmail
-//! as a mail in Drafts (so it is there on the phone and the web too). A thread holds one
-//! here: saving again replaces it, sending drops it. A draft is never one of a thread's
-//! mails; the thread's `draft` holds its text, and a mail that is only a draft so far is a
-//! thread of its own (kind "mail-draft").
-//!
-//! Gmail keeps a mail expunged from Drafts (or from All Mail) archived, or in the bin, as the
-//! account's IMAP settings say: a draft replaced or dropped is moved to the bin and deleted
-//! from there, so no copy of it is left anywhere.
-
+use crate::lock::lock;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -19,13 +10,12 @@ use super::send::{self, Outgoing};
 use super::sync::{Arrival, look_at_thread};
 use super::{Gm, files};
 use crate::bus::Draft;
+use crate::store::ChatFacts;
 
-/// Gmail files a mail appended to Drafts in All Mail at once, mostly: when it isn't the
-/// newest there, it's searched for this many times, a second apart.
 const FIND_TRIES: usize = 5;
+const FIND_EVERY: Duration = Duration::from_secs(1);
 
-/// Where the store notes which of Gmail's mails a thread's draft was read from.
-pub fn meta_key(chat: &str) -> String {
+pub(super) fn meta_key(chat: &str) -> String {
     format!("draft:{chat}")
 }
 
@@ -33,8 +23,7 @@ fn in_thread(chat: &str) -> String {
     format!("X-GM-THRID {chat} {}", imap::DRAFTS)
 }
 
-/// The thread has a draft, as far as the store knows.
-pub fn has(gm: &Gm, chat: &str) -> bool {
+pub(super) fn has(gm: &Gm, chat: &str) -> bool {
     gm.store
         .chat(chat)
         .ok()
@@ -46,14 +35,11 @@ pub fn has(gm: &Gm, chat: &str) -> bool {
             .is_some_and(|id| !id.is_empty())
 }
 
-/// Every draft in the account, against the drafts the store holds: a thread whose draft is
-/// new, changed or gone (written, sent or thrown away on the phone or the web) is looked at
-/// again. Two exchanges at most.
-pub async fn check(gm: &Gm, session: &mut Session, arrival: Arrival) -> Result<()> {
+pub(super) async fn check(gm: &Gm, session: &mut Session, arrival: Arrival) -> Result<()> {
     let uids = imap::search(session, imap::DRAFTS).await?;
     let rows = imap::fetch(session, &uid_set(&uids), "UID X-GM-THRID X-GM-MSGID", "").await?;
-    let count = rows.len() as u32;
-    let counted = std::mem::replace(&mut *gm.drafts.lock().unwrap(), count);
+    let count = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+    let counted = std::mem::replace(&mut *lock(&gm.drafts), count);
     let mut newest: HashMap<u64, &Row> = HashMap::new();
     for row in &rows {
         if newest
@@ -98,9 +84,7 @@ pub async fn check(gm: &Gm, session: &mut Session, arrival: Arrival) -> Result<(
     Ok(())
 }
 
-/// The thread's draft as Gmail has it (`newest`, of the thread's drafts), read when it
-/// changed; none, and the thread's draft is gone. `alone`: the thread has no other mail.
-pub async fn look_at_draft(
+pub(super) async fn look_at_draft(
     gm: &Gm,
     session: &mut Session,
     chat: &str,
@@ -129,19 +113,19 @@ pub async fn look_at_draft(
     gm.store.set_meta(&key, &row.gmail_id.to_string())
 }
 
-/// Keeps a thread's draft: its text on the chat; and while the store holds nothing else of
-/// the thread, the chat as its draft shows it (`alone`: a new mail, not an answer).
-pub fn keep(gm: &Gm, chat: &str, draft: &Mail, alone: bool) -> Result<()> {
+pub(super) fn keep(gm: &Gm, chat: &str, draft: &Mail, alone: bool) -> Result<()> {
     gm.store.set_draft(chat, true, &draft.text)?;
     if gm.store.messages(chat, 0, 1)?.is_empty() {
         let archived = alone.then_some(true);
         gm.store.describe_chat(
             chat,
             true,
-            Some(mail::thread_name(&draft.subject)),
-            Some(0),
-            None,
-            archived,
+            ChatFacts {
+                name: Some(mail::thread_name(&draft.subject)),
+                unread: Some(0),
+                archived,
+                ..ChatFacts::default()
+            },
         )?;
         gm.store
             .set_kind(chat, if alone { "mail-draft" } else { "mail" }, false)?;
@@ -151,8 +135,7 @@ pub fn keep(gm: &Gm, chat: &str, draft: &Mail, alone: bool) -> Result<()> {
     Ok(())
 }
 
-/// The thread's draft as written, its attachments fetched as files.
-pub async fn draft(gm: &Gm, chat: &str) -> Result<Option<Draft>> {
+pub(super) async fn draft(gm: &Gm, chat: &str) -> Result<Option<Draft>> {
     let found = gm
         .with_session(async |session, _| {
             let uids = imap::search(session, &in_thread(chat)).await?;
@@ -191,65 +174,16 @@ pub async fn draft(gm: &Gm, chat: &str) -> Result<Option<Draft>> {
     }))
 }
 
-/// Makes or replaces the thread's draft (`chat` empty: a new mail's first save), and
-/// answers the thread it lives in. An answer's To, Cc and subject are the answer's own (as
-/// Reply makes them) unless given; addresses that aren't (yet) are left out.
-pub async fn save(gm: &Gm, chat: &str, draft: &Draft) -> Result<String> {
+pub(super) async fn save(gm: &Gm, chat: &str, draft: &Draft) -> Result<String> {
     if draft.is_empty() {
         if !chat.is_empty() {
             drop(gm, chat).await?;
         }
         return Ok(chat.to_string());
     }
-    let me = gm.address();
-    let answers = (!chat.is_empty())
-        .then(|| send::answered(gm, chat, &draft.message).ok())
-        .flatten();
-    let typed = |lines: &[String]| -> Vec<mail::Person> {
-        lines
-            .iter()
-            .filter_map(|line| send::person(line).ok())
-            .collect()
-    };
-    let (mut to, mut cc) = (typed(&draft.to), typed(&draft.cc));
-    let mut subject = draft.subject.trim().to_string();
-    if let Some(answered) = &answers {
-        if draft.to.is_empty() && draft.cc.is_empty() {
-            (to, cc) = send::recipients(answered, &me, draft.everyone);
-        }
-        if subject.is_empty() {
-            subject = send::subject_of(answered);
-        }
-    }
-    let outgoing = Outgoing {
-        from: me,
-        to,
-        cc,
-        bcc: typed(&draft.bcc),
-        subject,
-        answers,
-        body: draft.text.clone(),
-        files: send::attachments(&draft.files).await?,
-    };
+    let outgoing = outgoing_of(gm, chat, draft).await?;
     let (built, id) = outgoing.build(true)?;
-    let bytes = built.formatted();
-    let (thread, gmail_id) = gm
-        .with_session(async |session, folders| {
-            if folders.drafts.is_empty() {
-                bail!("this account has no Drafts folder");
-            }
-            let before = if chat.is_empty() {
-                Vec::new()
-            } else {
-                imap::search(session, &in_thread(chat)).await?
-            };
-            imap::append(session, &folders.drafts, "(\\Draft \\Seen)", &bytes).await?;
-            let made = appended(session, &id).await?;
-            let replaced: Vec<u32> = before.into_iter().filter(|uid| *uid != made.uid).collect();
-            for_good(session, folders, &replaced).await?;
-            Ok((made.thread, made.gmail_id))
-        })
-        .await?;
+    let (thread, gmail_id) = file_in_drafts(gm, chat, &built.formatted(), &id).await?;
     let lives_in = thread.to_string();
     let kept = Mail {
         subject: outgoing.subject,
@@ -272,8 +206,59 @@ pub async fn save(gm: &Gm, chat: &str, draft: &Draft) -> Result<String> {
     Ok(lives_in)
 }
 
-/// Throws the thread's draft away (from Gmail, for good).
-pub async fn drop(gm: &Gm, chat: &str) -> Result<()> {
+async fn outgoing_of(gm: &Gm, chat: &str, draft: &Draft) -> Result<Outgoing> {
+    let me = gm.address();
+    let answers = (!chat.is_empty())
+        .then(|| send::mail_to_answer(gm, chat, &draft.message).ok())
+        .flatten();
+    let typed = |lines: &[String]| -> Vec<mail::Person> {
+        lines
+            .iter()
+            .filter_map(|line| send::person(line).ok())
+            .collect()
+    };
+    let (mut to, mut cc) = (typed(&draft.to), typed(&draft.cc));
+    let mut subject = draft.subject.trim().to_string();
+    if let Some(answered) = &answers {
+        if draft.to.is_empty() && draft.cc.is_empty() {
+            (to, cc) = send::recipients(answered, &me, draft.everyone);
+        }
+        if subject.is_empty() {
+            subject = send::subject_of(answered);
+        }
+    }
+    Ok(Outgoing {
+        from: me,
+        to,
+        cc,
+        bcc: typed(&draft.bcc),
+        subject,
+        answers,
+        body: draft.text.clone(),
+        files: send::attachments(&draft.files).await?,
+    })
+}
+
+async fn file_in_drafts(gm: &Gm, chat: &str, bytes: &[u8], id: &str) -> Result<(u64, u64)> {
+    gm.with_session(async |session, folders| {
+        if folders.drafts.is_empty() {
+            bail!("this account has no Drafts folder");
+        }
+        let before = if chat.is_empty() {
+            Vec::new()
+        } else {
+            imap::search(session, &in_thread(chat)).await?
+        };
+        imap::append(session, &folders.drafts, "(\\Draft \\Seen)", bytes).await?;
+        let made = appended(session, id).await?;
+        let replaced: Vec<u32> = before.into_iter().filter(|uid| *uid != made.uid).collect();
+        for_good(session, folders, &replaced).await?;
+        Ok((made.thread, made.gmail_id))
+    })
+    .await
+}
+
+pub(super) async fn drop(gm: &Gm, chat: &str) -> Result<()> {
     gm.with_session(async |session, folders| {
         let uids = imap::search(session, &in_thread(chat)).await?;
         for_good(session, folders, &uids).await
@@ -282,11 +267,10 @@ pub async fn drop(gm: &Gm, chat: &str) -> Result<()> {
     forget(gm, chat).await
 }
 
-/// The thread's draft gone from the store too; a mail that was only a draft goes with it.
 async fn forget(gm: &Gm, chat: &str) -> Result<()> {
     gm.store.set_meta(&meta_key(chat), "")?;
     if gm.store.kind(chat) == "mail-draft" {
-        gm.fresh.lock().unwrap().remove(chat);
+        lock(&gm.fresh).remove(chat);
         gm.store.delete_chat(chat)?;
         if let Some(bus) = gm.bus.get() {
             bus.history("").await;
@@ -298,17 +282,14 @@ async fn forget(gm: &Gm, chat: &str) -> Result<()> {
     Ok(())
 }
 
-/// A mail just appended, as All Mail has it.
 struct Appended {
     uid: u32,
     thread: u64,
     gmail_id: u64,
 }
 
-const FOUND: &str = "UID X-GM-THRID X-GM-MSGID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]";
+const APPENDED_FIELDS: &str = "UID X-GM-THRID X-GM-MSGID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]";
 
-/// The draft just appended (by its Message-ID, `id`): the newest mail in All Mail, else
-/// searched for.
 async fn appended(session: &mut Session, id: &str) -> Result<Appended> {
     imap::noop(session).await?;
     let is_it = |row: &Row| mail::id_in_header(&row.data, row.gmail_id) == id;
@@ -317,7 +298,7 @@ async fn appended(session: &mut Session, id: &str) -> Result<Appended> {
         thread: row.thread,
         gmail_id: row.gmail_id,
     };
-    if let Some(row) = imap::fetch(session, "*", FOUND, "")
+    if let Some(row) = imap::fetch(session, "*", APPENDED_FIELDS, "")
         .await?
         .iter()
         .find(|row| is_it(row))
@@ -327,19 +308,18 @@ async fn appended(session: &mut Session, id: &str) -> Result<Appended> {
     for _ in 0..FIND_TRIES {
         let uids =
             imap::search(session, &format!("HEADER Message-ID {}", imap::quoted(id))).await?;
-        if let Some(row) = imap::fetch(session, &uid_set(&uids), FOUND, "")
+        if let Some(row) = imap::fetch(session, &uid_set(&uids), APPENDED_FIELDS, "")
             .await?
             .iter()
             .find(|row| is_it(row))
         {
             return Ok(found(row));
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        tokio::time::sleep(FIND_EVERY).await;
     }
     bail!("Gmail didn't file the draft")
 }
 
-/// Deletes mails (All Mail's `uids`) for good: into the bin, then out of it, only those.
 async fn for_good(session: &mut Session, folders: &Folders, uids: &[u32]) -> Result<()> {
     if uids.is_empty() {
         return Ok(());

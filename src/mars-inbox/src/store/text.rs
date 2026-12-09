@@ -1,9 +1,8 @@
-/// A chat's last line is one line, and short: a forwarded essay must not ride along in
-/// every list.
+use std::fmt::Write;
+
 const PREVIEW_CHARS: usize = 140;
 
-/// A media message's text: what it is, then its caption after ": " when it has one.
-pub fn labelled(label: &str, caption: &str) -> String {
+pub(crate) fn labelled(label: &str, caption: &str) -> String {
     if caption.trim().is_empty() {
         label.to_string()
     } else {
@@ -11,8 +10,7 @@ pub fn labelled(label: &str, caption: &str) -> String {
     }
 }
 
-/// `text` as one short line.
-pub fn preview(text: &str) -> String {
+pub(crate) fn preview(text: &str) -> String {
     let mut line = String::with_capacity(PREVIEW_CHARS + 4);
     let mut count = 0;
     for word in text.split_whitespace() {
@@ -32,10 +30,13 @@ pub fn preview(text: &str) -> String {
     line
 }
 
-/// What stands for a chat we have no name for: the number, or the id's first part.
-/// Bytes as lowercase hex.
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
+            write!(out, "{byte:02x}").ok();
+            out
+        })
 }
 
 #[cfg(test)]

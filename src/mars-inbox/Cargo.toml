@@ -4,50 +4,35 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# One binary, one process per account: `mars-inbox whatsapp`, `telegram`, `gmail`, `slack`.
 [dependencies]
 anyhow = "1"
 log = "0.4"
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
-# Rides on the SQLite that whatsapp-rust already builds in (libsqlite3-sys 0.40).
 rusqlite = "0.42"
 serde = { version = "1", features = ["derive"] }
-# reading PipeWire's graph (pw-dump) for the camera; the version whatsapp-rust already builds
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "time"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
-# Same version and features as whatsapp-rust uses, so it is one copy in the binary.
 ureq = { version = "3.3", default-features = false, features = ["rustls"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
-# Pre-1.0 with breaking releases: pinned to a commit, moved deliberately.
-# calls: its own codec (MLOW) and the native relay; Opus (built in) for peers that offer only that
 whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "941404c15364854fc040c290246209d276d851c6", features = ["voip"] }
-# a video checked as it arrives (its streaming sidecar), so it can play before it's whole:
-# the versions whatsapp-rust already builds
 aes = "0.9"
 cbc = "0.2"
 hmac = "0.13"
 sha2 = "0.11"
-# Telegram: grammers (pure Rust MTProto), its session kept in our own SQLite (no libsql)
 grammers-client = { version = "0.12", default-features = false, features = ["fs"] }
 grammers-session = { version = "0.12", default-features = false }
 grammers-mtsender = "0.12"
 grammers-tl-types = "0.12"
-# frames to and from a call (the microphone and the speakers are PipeWire's pw-record, pw-play)
 async-channel = "2"
-# Gmail: IMAP over the rustls (ring) already built in, mail read with mail-parser (1.0 wants a
-# newer Rust), answers sent with lettre, HTML cleaned for the shell with ammonia
 async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 webpki-roots = "1"
 mail-parser = { version = "0.11", features = ["full_encoding"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "hostname"] }
 ammonia = "4"
-# the date an answer quotes, in local time
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
-# Slack's live socket: the version and features whatsapp-rust already builds, so it is one copy
 tokio-websockets = { version = "0.13.3", features = ["client", "rustls-bring-your-own-connector", "rand", "ring"] }
-# whether you are at the laptop (ext-idle-notify-v1), so Slack shows you active only then
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
@@ -62,3 +47,32 @@ opt-level = "s"
 lto = "thin"
 strip = true
 incremental = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_qualifications = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+doc_markdown = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+cast_precision_loss = "allow"
+similar_names = "allow"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+unwrap_used = "warn"
+undocumented_unsafe_blocks = "warn"
+clone_on_ref_ptr = "warn"
+redundant_clone = "warn"
+string_add = "warn"
+let_underscore_must_use = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+rc_buffer = "warn"
+

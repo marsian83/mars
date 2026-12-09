@@ -1,10 +1,5 @@
-//! Channels: whom a message can mention (`conversations.members` up to 1000, named from the
-//! people kept, and @here, @channel and the workspace's user groups), a chat's details, and
-//! what you do with channels: browse the public ones you aren't in (`conversations.list`,
-//! a page per ask), join, leave, make one, rename it, set its topic, invite someone.
-//! Mentionable people are kept 10 minutes per chat, since the composer asks each time "@"
-//! is typed; user groups 15 minutes.
-
+use crate::clock::unix_now;
+use crate::lock::lock;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,46 +9,37 @@ use serde_json::{Value, json};
 
 use super::api::is_code;
 use super::{Sl, people, sync};
-use crate::store::{Chat, ChatInfo};
+use crate::store::{Chat, ChatFacts, ChatInfo};
 
 const PAGES: usize = 5;
-const KEPT_FOR: Duration = Duration::from_secs(600);
-const GROUPS_KEPT_FOR: Duration = Duration::from_secs(900);
-/// User groups Slack didn't give are asked again after this long.
-const GROUPS_AGAIN: Duration = Duration::from_secs(60);
-/// A browsed page of channels is kept this long; a later ask within it reads on from it.
-const BROWSED_FOR: Duration = Duration::from_secs(300);
+const MEMBERS_KEPT_FOR: Duration = Duration::from_mins(10);
+const GROUPS_KEPT_FOR: Duration = Duration::from_mins(15);
+const GROUPS_AGAIN: Duration = Duration::from_mins(1);
+const BROWSED_FOR: Duration = Duration::from_mins(5);
 const BROWSE_PAGE: &str = "200";
-/// Members a chat's details show, at most.
 const DETAILS_MEMBERS: usize = 100;
-/// Slack's longest channel name.
 const NAME_CHARS: usize = 80;
 
-/// The public channels read so far for Browse: when the first page came, where the next one
-/// starts ("" none left), and the channels.
 #[derive(Default)]
-pub struct Browsed {
+pub(super) struct Browsed {
     at: Option<Instant>,
     cursor: String,
     channels: Vec<Value>,
 }
 
-/// The workspace's user groups, as (id, handle), kept a little while.
 #[derive(Default)]
-pub struct Groups {
+pub(super) struct Groups {
     at: Option<Instant>,
-    groups: Vec<(String, String)>,
+    found: Vec<(String, String)>,
     failed: bool,
 }
 
 impl Groups {
-    /// Read again when next asked (a group was made or changed).
-    pub fn forget(&mut self) {
+    pub(super) fn forget(&mut self) {
         self.at = None;
     }
 }
 
-/// A conversation's members' ids (up to a few pages).
 async fn member_ids(sl: &Sl, chat: &str, pages: usize) -> Result<Vec<String>> {
     let api = sl.api()?;
     let mut ids = Vec::new();
@@ -84,22 +70,20 @@ async fn member_ids(sl: &Sl, chat: &str, pages: usize) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-/// The workspace's user groups, as (id, handle): none where Slack won't say.
 async fn groups(sl: &Sl) -> Vec<(String, String)> {
     {
-        let kept = sl.groups.lock().unwrap();
+        let kept = lock(&sl.groups);
         let kept_for = if kept.failed {
             GROUPS_AGAIN
         } else {
             GROUPS_KEPT_FOR
         };
         if kept.at.is_some_and(|at| at.elapsed() < kept_for) {
-            return kept.groups.clone();
+            return kept.found.clone();
         }
     }
-    let api = match sl.api() {
-        Ok(api) => api,
-        Err(_) => return Vec::new(),
+    let Ok(api) = sl.api() else {
+        return Vec::new();
     };
     let (found, failed) = match api
         .call(
@@ -114,15 +98,14 @@ async fn groups(sl: &Sl) -> Vec<(String, String)> {
             (Vec::new(), true)
         }
     };
-    *sl.groups.lock().unwrap() = Groups {
+    *lock(&sl.groups) = Groups {
         at: Some(Instant::now()),
-        groups: found.clone(),
+        found: found.clone(),
         failed,
     };
     found
 }
 
-/// The groups `usergroups.list` gives, by handle.
 fn groups_of(answer: &Value) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = answer
         .get("usergroups")
@@ -143,24 +126,16 @@ fn groups_of(answer: &Value) -> Vec<(String, String)> {
     found
 }
 
-/// Whom a message in `chat` can mention, as (id, name): you left out; "!here", "!channel" and
-/// the user groups ("S…", their handle) first in a channel.
-pub async fn members(sl: &Arc<Sl>, chat: &str) -> Result<Vec<(String, String)>> {
-    if let Some((at, kept)) = sl.members.lock().unwrap().get(chat)
-        && at.elapsed() < KEPT_FOR
+pub(super) async fn members(sl: &Arc<Sl>, chat: &str) -> Result<Vec<(String, String)>> {
+    if let Some((at, kept)) = lock(&sl.members).get(chat)
+        && at.elapsed() < MEMBERS_KEPT_FOR
     {
         return Ok(kept.clone());
     }
     let kind = sl.store.kind(chat);
     let me = sl.me_id();
     let ids: Vec<String> = if kind == "dm" {
-        sl.dm_people
-            .lock()
-            .unwrap()
-            .get(chat)
-            .cloned()
-            .into_iter()
-            .collect()
+        lock(&sl.dm_people).get(chat).cloned().into_iter().collect()
     } else {
         member_ids(sl, chat, PAGES).await?
     };
@@ -184,14 +159,10 @@ pub async fn members(sl: &Arc<Sl>, chat: &str) -> Result<Vec<(String, String)>> 
         first.append(&mut named);
         named = first;
     }
-    sl.members
-        .lock()
-        .unwrap()
-        .insert(chat.to_string(), (Instant::now(), named.clone()));
+    lock(&sl.members).insert(chat.to_string(), (Instant::now(), named.clone()));
     Ok(named)
 }
 
-/// A public channel as Browse lists it.
 fn browsed_chat(channel: &Value) -> Option<Chat> {
     let text = |path: &str| {
         channel
@@ -207,16 +178,18 @@ fn browsed_chat(channel: &Value) -> Option<Chat> {
         group: true,
         kind: "channel".into(),
         about: text("/purpose/value"),
-        members: channel
-            .get("num_members")
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as u32,
+        members: u32::try_from(
+            channel
+                .get("num_members")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+        )
+        .unwrap_or(u32::MAX),
         ts: channel.get("created").and_then(Value::as_i64).unwrap_or(0),
         ..Chat::default()
     })
 }
 
-/// Of the channels read, those you could join that `query` finds (in a name or purpose).
 fn joinable(channels: &[Value], query: &str) -> Vec<Chat> {
     let query = query.trim().trim_start_matches('#').to_lowercase();
     channels
@@ -232,11 +205,9 @@ fn joinable(channels: &[Value], query: &str) -> Vec<Chat> {
         .collect()
 }
 
-/// Public channels you aren't in, `query` in a name or purpose; a page more is read when the
-/// ones read so far find fewer than `limit`.
-pub async fn browse(sl: &Arc<Sl>, query: &str, limit: u32) -> Result<Vec<Chat>> {
+pub(super) async fn browse(sl: &Arc<Sl>, query: &str, limit: u32) -> Result<Vec<Chat>> {
     let (fresh, cursor, mut found) = {
-        let browsed = sl.browsed.lock().unwrap();
+        let browsed = lock(&sl.browsed);
         let fresh = browsed.at.is_some_and(|at| at.elapsed() < BROWSED_FOR);
         (
             fresh,
@@ -269,7 +240,7 @@ pub async fn browse(sl: &Arc<Sl>, query: &str, limit: u32) -> Result<Vec<Chat>> 
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let mut browsed = sl.browsed.lock().unwrap();
+        let mut browsed = lock(&sl.browsed);
         if !fresh {
             *browsed = Browsed {
                 at: Some(Instant::now()),
@@ -287,7 +258,6 @@ pub async fn browse(sl: &Arc<Sl>, query: &str, limit: u32) -> Result<Vec<Chat>> 
     Ok(found)
 }
 
-/// A conversation Slack answered with, into the store as one you're in.
 async fn take(sl: &Arc<Sl>, answer: &Value) -> Result<String> {
     let mut channel = answer
         .get("channel")
@@ -297,26 +267,25 @@ async fn take(sl: &Arc<Sl>, answer: &Value) -> Result<String> {
     let id = sync::describe(sl, &channel).ok_or_else(|| anyhow!("Slack's channel is archived"))?;
     sync::apply_prefs(sl);
     if sl.store.chat(&id)?.is_some_and(|chat| chat.ts == 0) {
-        sl.store.set_last(&id, super::now(), "")?;
+        sl.store.set_last(&id, unix_now(), "")?;
     }
-    sl.browsed.lock().unwrap().at = None;
+    lock(&sl.browsed).at = None;
     sl.chat_changed(&id).await;
     Ok(id)
 }
 
-pub async fn join(sl: &Arc<Sl>, chat: &str) -> Result<()> {
+pub(super) async fn join(sl: &Arc<Sl>, chat: &str) -> Result<()> {
     let answer = sl
         .api()?
         .call("conversations.join", &[("channel", chat)])
         .await?;
     let id = take(sl, &answer).await?;
-    sl.warm.lock().unwrap().remove(&id);
+    lock(&sl.warm).remove(&id);
     sl.warm(&id);
     Ok(())
 }
 
-/// Leaves a channel; a DM or a group DM is closed.
-pub async fn leave(sl: &Arc<Sl>, chat: &str) -> Result<()> {
+pub(super) async fn leave(sl: &Arc<Sl>, chat: &str) -> Result<()> {
     let method = match sl.store.kind(chat).as_str() {
         "channel" | "private" => "conversations.leave",
         "dm" | "group-dm" => "conversations.close",
@@ -341,8 +310,7 @@ pub async fn leave(sl: &Arc<Sl>, chat: &str) -> Result<()> {
     Ok(())
 }
 
-/// A name as Slack takes one: lowercase, no spaces, letters, digits, "-" and "_".
-pub fn channel_name(name: &str) -> String {
+pub(super) fn channel_name(name: &str) -> String {
     let mut out = String::new();
     for c in name
         .trim()
@@ -362,8 +330,7 @@ pub fn channel_name(name: &str) -> String {
     out.trim_matches('-').chars().take(NAME_CHARS).collect()
 }
 
-/// Makes a channel (`about` its purpose); its chat's id.
-pub async fn create(sl: &Arc<Sl>, name: &str, private: bool, about: &str) -> Result<String> {
+pub(super) async fn create(sl: &Arc<Sl>, name: &str, private: bool, about: &str) -> Result<String> {
     let name = channel_name(name);
     if name.is_empty() {
         bail!("a channel needs a name");
@@ -400,8 +367,7 @@ pub async fn create(sl: &Arc<Sl>, name: &str, private: bool, about: &str) -> Res
     Ok(id)
 }
 
-/// Renames a channel (`name` "": as it is) and sets its topic ("": none), each only if it changed.
-pub async fn describe(sl: &Arc<Sl>, chat: &str, name: &str, topic: &str) -> Result<()> {
+pub(super) async fn describe(sl: &Arc<Sl>, chat: &str, name: &str, topic: &str) -> Result<()> {
     let api = sl.api()?;
     let info = api.call("conversations.info", &[("channel", chat)]).await?;
     let now = |path: &str| {
@@ -430,7 +396,7 @@ pub async fn describe(sl: &Arc<Sl>, chat: &str, name: &str, topic: &str) -> Resu
             .and_then(Value::as_str)
             .unwrap_or(&name);
         sl.store
-            .describe_chat(chat, true, Some(name), None, None, None)?;
+            .describe_chat(chat, true, ChatFacts::named(Some(name)))?;
     }
     if topic.trim() != now("/channel/topic/value") {
         api.call(
@@ -443,8 +409,12 @@ pub async fn describe(sl: &Arc<Sl>, chat: &str, name: &str, topic: &str) -> Resu
     Ok(())
 }
 
-/// Invites someone into a channel; nothing else is changed of its members here.
-pub async fn change_member(sl: &Arc<Sl>, chat: &str, person: &str, what: &str) -> Result<()> {
+pub(super) async fn change_member(
+    sl: &Arc<Sl>,
+    chat: &str,
+    person: &str,
+    what: &str,
+) -> Result<()> {
     if what != "add" {
         bail!("Slack's members can only be added from here");
     }
@@ -460,13 +430,11 @@ pub async fn change_member(sl: &Arc<Sl>, chat: &str, person: &str, what: &str) -
         Err(e) if is_code(&e, "already_in_channel") => {}
         Err(e) => return Err(e),
     }
-    sl.members.lock().unwrap().remove(chat);
+    lock(&sl.members).remove(chat);
     Ok(())
 }
 
-/// A chat's details: a channel's topic, when and by whom it was made, its first members; a
-/// DM's person and their status.
-pub async fn info(sl: &Arc<Sl>, chat: &str) -> Result<ChatInfo> {
+pub(super) async fn info(sl: &Arc<Sl>, chat: &str) -> Result<ChatInfo> {
     let me = sl.me_id();
     let kind = sl.store.kind(chat);
     let name = sl.chat_title(chat);
@@ -478,47 +446,14 @@ pub async fn info(sl: &Arc<Sl>, chat: &str) -> Result<ChatInfo> {
     };
     let ids: Vec<String> = match kind.as_str() {
         "dm" => {
-            let person = sl
-                .dm_people
-                .lock()
-                .unwrap()
-                .get(chat)
-                .cloned()
-                .unwrap_or_default();
-            let known = sl.people.get(&person);
-            info.about = known
-                .as_ref()
-                .map(|p| p.status_text.clone())
-                .unwrap_or_default();
-            info.picture = people::picture(sl, &person);
+            describe_person(sl, chat, &mut info);
             return Ok(info);
         }
-        "group-dm" => sl
-            .group_dms
-            .lock()
-            .unwrap()
+        "group-dm" => lock(&sl.group_dms)
             .get(chat)
             .map(|(members, _)| members.clone())
             .unwrap_or_default(),
-        "channel" | "private" => {
-            let answer = sl
-                .api()?
-                .call("conversations.info", &[("channel", chat)])
-                .await?;
-            let channel = &answer["channel"];
-            info.about = channel
-                .pointer("/topic/value")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            info.created = channel.get("created").and_then(Value::as_i64).unwrap_or(0);
-            info.creator = channel
-                .get("creator")
-                .and_then(Value::as_str)
-                .map(|id| sl.person_name(id))
-                .unwrap_or_default();
-            member_ids(sl, chat, 1).await?
-        }
+        "channel" | "private" => describe_channel(sl, chat, &mut info).await?,
         _ => bail!("this chat has no details"),
     };
     let ids: Vec<String> = ids.into_iter().take(DETAILS_MEMBERS).collect();
@@ -536,6 +471,36 @@ pub async fn info(sl: &Arc<Sl>, chat: &str) -> Result<ChatInfo> {
         })
         .collect();
     Ok(info)
+}
+
+fn describe_person(sl: &Arc<Sl>, chat: &str, info: &mut ChatInfo) {
+    let person = lock(&sl.dm_people).get(chat).cloned().unwrap_or_default();
+    let known = sl.people.get(&person);
+    info.about = known
+        .as_ref()
+        .map(|p| p.status_text.clone())
+        .unwrap_or_default();
+    info.picture = people::picture(sl, &person);
+}
+
+async fn describe_channel(sl: &Arc<Sl>, chat: &str, info: &mut ChatInfo) -> Result<Vec<String>> {
+    let answer = sl
+        .api()?
+        .call("conversations.info", &[("channel", chat)])
+        .await?;
+    let channel = &answer["channel"];
+    info.about = channel
+        .pointer("/topic/value")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    info.created = channel.get("created").and_then(Value::as_i64).unwrap_or(0);
+    info.creator = channel
+        .get("creator")
+        .and_then(Value::as_str)
+        .map(|id| sl.person_name(id))
+        .unwrap_or_default();
+    member_ids(sl, chat, 1).await
 }
 
 #[cfg(test)]
@@ -581,7 +546,7 @@ mod tests {
         let answer = json!({"ok": true, "usergroups": [
             {"id": "S2", "handle": "Eng", "name": "Engineering", "date_delete": 0},
             {"id": "S1", "handle": "design", "date_delete": 0},
-            {"id": "S3", "handle": "gone", "date_delete": 1700000000},
+            {"id": "S3", "handle": "gone", "date_delete": 1_700_000_000},
             {"id": "S4", "handle": ""},
         ]});
         assert_eq!(

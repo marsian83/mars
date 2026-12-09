@@ -1,7 +1,3 @@
-//! A mail as the daemon keeps it: read out of its RFC 5322 form once, the body as text in
-//! the store's message, the rest (whom it went to, its HTML cleaned for the shell, its
-//! attachments, what it answers) as the message's raw JSON.
-
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -11,14 +7,13 @@ use serde::{Deserialize, Serialize};
 use super::{layout, quote};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Person {
+pub(super) struct Person {
     pub name: String,
     pub address: String,
 }
 
 impl Person {
-    /// "Alice Smith <alice@example.com>", or the address alone.
-    pub fn line(&self) -> String {
+    pub(super) fn line(&self) -> String {
         if self.name.is_empty() {
             return self.address.clone();
         }
@@ -37,8 +32,7 @@ impl Person {
         }
     }
 
-    /// What to call them: their name, else their address.
-    pub fn called(&self) -> &str {
+    pub(super) fn called(&self) -> &str {
         if self.name.is_empty() {
             &self.address
         } else {
@@ -46,53 +40,39 @@ impl Person {
         }
     }
 
-    pub fn is(&self, address: &str) -> bool {
+    pub(super) fn is(&self, address: &str) -> bool {
         self.address.eq_ignore_ascii_case(address)
     }
 }
 
-/// How mails are read now: a mail kept from an older reading (before the quote was cut
-/// off, before layout tables were read as blocks) is read again.
-pub const SHAPE: u32 = 2;
+pub(super) const SHAPE: u32 = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Mail {
+pub(super) struct Mail {
     pub id: String,
-    /// Gmail's own id for it; 0 for an answer sent from here that Gmail hasn't filed yet.
     pub gmail_id: u64,
     pub subject: String,
     pub from: Person,
     pub reply_to: Vec<Person>,
     pub to: Vec<Person>,
     pub cc: Vec<Person>,
-    /// Whom it went to unseen (only your own mail, or a draft, says).
     pub bcc: Vec<Person>,
     pub ts: i64,
-    /// The readable body above its quote (text/plain, else the HTML as text); kept in the
-    /// store's text.
     #[serde(skip)]
     pub text: String,
-    /// The HTML part above its quote, cleaned (`clean_html`); empty for a plain mail.
     pub html: String,
-    /// The history it quotes, as text and as cleaned HTML; empty when nothing was cut off.
     pub quote: String,
     pub quote_html: String,
-    /// (file name, type, bytes)
     pub attachments: Vec<(String, String, u64)>,
-    /// What it answers, oldest first: an answer to it names these and it.
     pub references: Vec<String>,
-    /// How it was read (SHAPE when read as mails are now).
     pub shape: u32,
-    /// Brought in alone by a search or a folder: the rest of its thread wasn't looked at.
     pub shallow: bool,
-    /// Only the start of it was fetched (a search brings in a mail's first PARTIAL bytes).
     pub partial: bool,
 }
 
 impl Mail {
-    /// The body as written, its quote below its own words.
-    pub fn whole_text(&self) -> String {
+    pub(super) fn whole_text(&self) -> String {
         if self.quote.is_empty() {
             self.text.clone()
         } else {
@@ -100,25 +80,21 @@ impl Mail {
         }
     }
 
-    /// Kept from before mails were read as they are now, or only a part of it.
-    pub fn stale(&self) -> bool {
+    pub(super) fn stale(&self) -> bool {
         self.shape < SHAPE || self.partial
     }
 }
 
-/// A mail's id: its Message-ID, else Gmail's own id for it (an old mail sent without one).
-pub fn id_of(message_id: Option<&str>, gmail_id: u64) -> String {
+pub(super) fn id_of(message_id: Option<&str>, gmail_id: u64) -> String {
     match message_id.map(str::trim).filter(|id| !id.is_empty()) {
         Some(id) => id.to_string(),
         None => format!("{GMAIL_ID}{gmail_id}"),
     }
 }
 
-/// How an id made by `id_of` from Gmail's own id starts.
-pub const GMAIL_ID: &str = "gmail-";
+pub(super) const GMAIL_ID: &str = "gmail-";
 
-/// The id a mail's header gives it (the header fetched alone).
-pub fn id_in_header(header: &[u8], gmail_id: u64) -> String {
+pub(super) fn id_in_header(header: &[u8], gmail_id: u64) -> String {
     id_of(
         MessageParser::default()
             .parse_headers(header)
@@ -128,7 +104,7 @@ pub fn id_in_header(header: &[u8], gmail_id: u64) -> String {
     )
 }
 
-pub fn people(address: Option<&Address>) -> Vec<Person> {
+pub(super) fn people(address: Option<&Address>) -> Vec<Person> {
     address.map_or_else(Vec::new, |address| {
         address
             .iter()
@@ -150,8 +126,7 @@ fn texts(value: &HeaderValue) -> Vec<String> {
     }
 }
 
-/// Reads a whole mail; `gmail_id` and `arrived` stand in for a missing Message-ID and Date.
-pub fn read(raw: &[u8], gmail_id: u64, arrived: i64) -> Option<Mail> {
+pub(super) fn read(raw: &[u8], gmail_id: u64, arrived: i64) -> Option<Mail> {
     let message = MessageParser::default().parse(raw)?;
     let id = id_of(message.message_id(), gmail_id);
     let html = message
@@ -214,8 +189,7 @@ pub fn read(raw: &[u8], gmail_id: u64, arrived: i64) -> Option<Mail> {
     })
 }
 
-/// One attachment's bytes, read out of the whole mail again.
-pub fn attachment(raw: &[u8], index: u32) -> Option<Vec<u8>> {
+pub(super) fn attachment(raw: &[u8], index: u32) -> Option<Vec<u8>> {
     let message = MessageParser::default().parse(raw)?;
     Some(
         message
@@ -226,9 +200,7 @@ pub fn attachment(raw: &[u8], index: u32) -> Option<Vec<u8>> {
     )
 }
 
-/// The mail as its sender wrote it, as a page: its HTML untouched but for scripts (which
-/// a page from a mail never runs), or its text kept as it is.
-pub fn original(raw: &[u8]) -> Option<String> {
+pub(super) fn original(raw: &[u8]) -> Option<String> {
     let message = MessageParser::default().parse(raw)?;
     let guard = "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'none'\">";
     if let Some(html) = message
@@ -245,9 +217,6 @@ pub fn original(raw: &[u8]) -> Option<String> {
     ))
 }
 
-/// What Qt's rich text draws of HTML, and nothing that reaches out: no images, no styles
-/// (but whether something is hidden, for `layout`), no scripts, links only to the web and
-/// to mail.
 static CLEANER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     let mut cleaner = ammonia::Builder::empty();
     cleaner
@@ -291,20 +260,18 @@ static CLEANER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     cleaner
 });
 
-pub fn clean_html(html: &str) -> String {
+pub(super) fn clean_html(html: &str) -> String {
     layout::untable(&CLEANER.clean(html).to_string())
 }
 
-/// A thread's name: its subject without the answers' marks, "(no subject)" for none.
-pub fn thread_name(subject: &str) -> &str {
+pub(super) fn thread_name(subject: &str) -> &str {
     match topic(subject) {
         "" => "(no subject)",
         topic => topic,
     }
 }
 
-/// A subject as a thread is named: without the "Re:" and "Fwd:" answers put before it.
-pub fn topic(subject: &str) -> &str {
+pub(super) fn topic(subject: &str) -> &str {
     let mut rest = subject.trim();
     loop {
         let lower = rest.to_ascii_lowercase();

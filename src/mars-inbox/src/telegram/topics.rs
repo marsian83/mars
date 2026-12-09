@@ -1,9 +1,3 @@
-//! Forum topics: a big group split into threads, each with its own messages. A message
-//! belongs to the topic its reply header names (the topic's id is the id of the message
-//! that opened it); one with no header is in General (id 1). The shell shows the topics as
-//! a row over the conversation and only the chosen one's messages; while one is chosen
-//! (`viewing`), the history fetched and what's sent without a reply go to it.
-
 use anyhow::Result;
 use grammers_client::Client;
 use grammers_tl_types as tl;
@@ -11,15 +5,14 @@ use grammers_tl_types as tl;
 use super::Tg;
 use super::sync::{self, peer_ref};
 
-/// General: the topic every forum has, of messages that name no other.
-pub const GENERAL: u32 = 1;
+pub(super) const GENERAL: u32 = 1;
+const GENERAL_ID: i32 = 1;
+const TOPICS_LISTED: i32 = 100;
 
-/// The topic a message of a forum is in.
-pub fn topic_of(raw: &tl::enums::Message) -> u32 {
+pub(super) fn topic_of(raw: &tl::enums::Message) -> u32 {
     let reply_to = match raw {
         tl::enums::Message::Message(m) => &m.reply_to,
         tl::enums::Message::Service(m) => {
-            // (the message that opened a topic is its first, and its id is the topic's)
             if matches!(m.action, tl::enums::MessageAction::TopicCreate(_)) {
                 return u32::try_from(m.id).unwrap_or(GENERAL);
             }
@@ -28,15 +21,17 @@ pub fn topic_of(raw: &tl::enums::Message) -> u32 {
         tl::enums::Message::Empty(_) => return 0,
     };
     match reply_to {
-        Some(tl::enums::MessageReplyHeader::Header(h)) if h.forum_topic => {
-            u32::try_from(h.reply_to_top_id.or(h.reply_to_msg_id).unwrap_or(1)).unwrap_or(GENERAL)
-        }
+        Some(tl::enums::MessageReplyHeader::Header(h)) if h.forum_topic => u32::try_from(
+            h.reply_to_top_id
+                .or(h.reply_to_msg_id)
+                .unwrap_or(GENERAL_ID),
+        )
+        .unwrap_or(GENERAL),
         _ => GENERAL,
     }
 }
 
-/// Fills in a message's topic, in a forum.
-pub fn dress(tg: &Tg, chat: &str, shown: &mut crate::store::Shown) {
+pub(super) fn dress(tg: &Tg, chat: &str, shown: &mut crate::store::Shown) {
     if tg.store.kind(chat) != "forum" {
         return;
     }
@@ -52,9 +47,7 @@ pub fn dress(tg: &Tg, chat: &str, shown: &mut crate::store::Shown) {
     }
 }
 
-/// A forum's topics, General first, then as Telegram orders them (pinned, then the
-/// latest active): (id, title, unread). Hidden and deleted ones are left out.
-pub async fn list(tg: &Tg, client: &Client, chat: &str) -> Result<Vec<(u32, String, u32)>> {
+pub(super) async fn list(tg: &Tg, client: &Client, chat: &str) -> Result<Vec<(u32, String, u32)>> {
     let peer = peer_ref(tg, chat).await?;
     let tl::enums::messages::ForumTopics::Topics(found) = client
         .invoke(&tl::functions::messages::GetForumTopics {
@@ -63,14 +56,14 @@ pub async fn list(tg: &Tg, client: &Client, chat: &str) -> Result<Vec<(u32, Stri
             offset_date: 0,
             offset_id: 0,
             offset_topic: 0,
-            limit: 100,
+            limit: TOPICS_LISTED,
         })
         .await?;
     let mut out: Vec<(u32, String, u32)> = found
         .topics
         .into_iter()
         .filter_map(|topic| match topic {
-            tl::enums::ForumTopic::Topic(t) if !t.hidden || t.id == GENERAL as i32 => Some((
+            tl::enums::ForumTopic::Topic(t) if !t.hidden || t.id == GENERAL_ID => Some((
                 u32::try_from(t.id).ok()?,
                 if t.title.is_empty() {
                     "General".to_string()
@@ -89,21 +82,24 @@ pub async fn list(tg: &Tg, client: &Client, chat: &str) -> Result<Vec<(u32, Stri
     Ok(out)
 }
 
-/// A page of a topic's messages, older than `before` (0: the newest), into the store.
-/// How many there were.
-pub async fn page(
-    tg: &Tg,
-    client: &Client,
-    chat: &str,
-    topic: u32,
-    before: i32,
-    limit: i32,
-) -> Result<usize> {
+#[derive(Clone, Copy)]
+pub(super) struct TopicPage {
+    pub(super) topic: u32,
+    pub(super) before: i32,
+    pub(super) limit: i32,
+}
+
+pub(super) async fn page(tg: &Tg, client: &Client, chat: &str, wanted: TopicPage) -> Result<usize> {
+    let TopicPage {
+        topic,
+        before,
+        limit,
+    } = wanted;
     let peer = peer_ref(tg, chat).await?;
     let found = client
         .invoke(&tl::functions::messages::GetReplies {
             peer: peer.into(),
-            msg_id: topic as i32,
+            msg_id: topic.cast_signed(),
             offset_id: before,
             offset_date: 0,
             add_offset: 0,
@@ -130,7 +126,6 @@ pub async fn page(
     if ids.is_empty() {
         return Ok(0);
     }
-    // (fetched again by id: that's how the library gives them whole, with their senders)
     let mut count = 0;
     for message in client
         .get_messages_by_id(peer, &ids)
@@ -231,14 +226,11 @@ mod tests {
     #[test]
     fn a_message_is_in_the_topic_its_header_names() {
         assert_eq!(topic_of(&message(None)), GENERAL);
-        // straight into a topic: the header names the topic itself
         assert_eq!(topic_of(&message(Some(header(true, Some(12), None)))), 12);
-        // a reply inside a topic: the topic is the top
         assert_eq!(
             topic_of(&message(Some(header(true, Some(40), Some(12))))),
             12
         );
-        // a reply in General names no topic
         assert_eq!(
             topic_of(&message(Some(header(false, Some(40), None)))),
             GENERAL

@@ -1,9 +1,4 @@
-//! Link and message previews: Slack unfurls a link into the message's `attachments`; the
-//! first one fills the same fields a link's preview has elsewhere (`url`, `title`,
-//! `description`, `thumb`). A message's unfurl (a link to another Slack message) is titled
-//! with its author. The picture is fetched once into the cache, and the message comes again
-//! once it's here.
-
+use crate::lock::lock;
 use log::debug;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -13,8 +8,7 @@ use crate::store::Shown;
 
 const PICTURE_BYTES: u64 = 4 << 20;
 
-/// What a message's first unfurl shows: (address, title, description, picture's address).
-pub fn unfurl(raw: &Value) -> Option<(String, String, String, String)> {
+pub(super) fn unfurl(raw: &Value) -> Option<(String, String, String, String)> {
     let attachment = raw
         .get("attachments")
         .and_then(Value::as_array)?
@@ -57,7 +51,6 @@ pub fn unfurl(raw: &Value) -> Option<(String, String, String, String)> {
     Some((url, title, description, picture))
 }
 
-/// Where a preview's picture is kept: named after its address.
 fn picture_file(sl: &Sl, url: &str) -> std::path::PathBuf {
     let digest = Sha256::digest(url.as_bytes());
     emoji::file(
@@ -67,14 +60,12 @@ fn picture_file(sl: &Sl, url: &str) -> std::path::PathBuf {
     )
 }
 
-/// A preview's picture as a file, or "" (fetched in the background the first time; the
-/// message is told again once it's here).
 fn picture(sl: &Sl, chat: &str, message: &str, url: &str) -> String {
     let file = picture_file(sl, url);
     if let Some(cached) = super::cached(&file) {
         return cached;
     }
-    if !url.starts_with("https://") || !sl.previews_asked.lock().unwrap().insert(url.to_string()) {
+    if !url.starts_with("https://") || !lock(&sl.previews_asked).insert(url.to_string()) {
         return String::new();
     }
     let Ok(sl) = sl.arc() else {
@@ -99,8 +90,7 @@ fn picture(sl: &Sl, chat: &str, message: &str, url: &str) -> String {
     String::new()
 }
 
-/// Fills a text message's preview from its first unfurl.
-pub fn dress(sl: &Sl, chat: &str, raw: &Value, shown: &mut Shown) {
+pub(super) fn dress(sl: &Sl, chat: &str, raw: &Value, shown: &mut Shown) {
     if shown.kind != "text" {
         return;
     }

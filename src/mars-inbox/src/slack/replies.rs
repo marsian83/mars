@@ -1,9 +1,4 @@
-//! Replies (Slack calls them a thread): the conversation under one message, fetched whole
-//! when it's opened (`conversations.replies`, a few pages at most), answered (`thread_ts`,
-//! and `reply_broadcast` to send it to the chat too), followed or not
-//! (`subscriptions.thread.add`/`remove`), read (`subscriptions.thread.mark`). The ones you
-//! follow are the Threads row (`subscriptions.thread.getView`).
-
+use crate::lock::lock;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,13 +11,10 @@ use super::sync::{self, THREADS};
 use super::{Sl, notes, people};
 
 const PAGES: usize = 5;
-/// Followed replies read at start: the newest ones, a page or two.
 const FOLLOWED_PAGES: usize = 2;
-/// A message's replies aren't fetched again sooner than this.
 const AGAIN_AFTER: Duration = Duration::from_secs(30);
 
-/// A message's replies, all of them (up to a few pages), into the store.
-pub async fn fetch(sl: &Arc<Sl>, chat: &str, parent: &str) -> Result<()> {
+pub(super) async fn fetch(sl: &Arc<Sl>, chat: &str, parent: &str) -> Result<()> {
     let api = sl.api()?;
     let mut cursor = String::new();
     let mut wanted = Vec::new();
@@ -54,14 +46,12 @@ pub async fn fetch(sl: &Arc<Sl>, chat: &str, parent: &str) -> Result<()> {
             break;
         }
     }
-    let sl = sl.clone();
+    let sl = Arc::clone(sl);
     tokio::spawn(async move { people::want(&sl, wanted).await });
     Ok(())
 }
 
-/// The shell asks for a message's replies: when the store holds fewer than Slack said
-/// there are (or not the message itself), they are fetched first.
-pub async fn listing(sl: &Arc<Sl>, chat: &str, parent: &str, before: i64) -> Result<()> {
+pub(super) async fn listing(sl: &Arc<Sl>, chat: &str, parent: &str, before: i64) -> Result<()> {
     if before > 0 || chat.starts_with('~') {
         return Ok(());
     }
@@ -71,7 +61,7 @@ pub async fn listing(sl: &Arc<Sl>, chat: &str, parent: &str, before: i64) -> Res
         return Ok(());
     }
     {
-        let mut fetched = sl.replies_fetched.lock().unwrap();
+        let mut fetched = lock(&sl.replies_fetched);
         let key = (chat.to_string(), parent.to_string());
         if fetched
             .get(&key)
@@ -84,8 +74,7 @@ pub async fn listing(sl: &Arc<Sl>, chat: &str, parent: &str, before: i64) -> Res
     fetch(sl, chat, parent).await
 }
 
-/// Sends `text` among `parent`'s replies (and to the chat too with `in_chat`); its id.
-pub async fn send(
+pub(super) async fn send(
     sl: &Arc<Sl>,
     chat: &str,
     parent: &str,
@@ -123,7 +112,6 @@ pub async fn send(
         }
     }
     if !parent.is_empty() {
-        // (Slack follows a message's replies for whoever answers among them)
         sl.store.set_following(chat, parent, true)?;
         sl.announce(chat, parent).await;
         sync::threads_changed(sl).await;
@@ -133,7 +121,7 @@ pub async fn send(
     Ok(ts)
 }
 
-pub async fn follow(sl: &Arc<Sl>, chat: &str, parent: &str, on: bool) -> Result<()> {
+pub(super) async fn follow(sl: &Arc<Sl>, chat: &str, parent: &str, on: bool) -> Result<()> {
     let method = if on {
         "subscriptions.thread.add"
     } else {
@@ -157,13 +145,11 @@ pub async fn follow(sl: &Arc<Sl>, chat: &str, parent: &str, on: bool) -> Result<
     Ok(())
 }
 
-/// Marks a message's replies read up to the newest held, on Slack too where they're followed.
-pub async fn mark_read(sl: &Arc<Sl>, chat: &str, parent: &str) -> Result<()> {
+pub(super) async fn mark_read(sl: &Arc<Sl>, chat: &str, parent: &str) -> Result<()> {
     let newest = sl
         .store
         .newest_reply(chat, parent)
-        .map(|(id, _)| id)
-        .unwrap_or_else(|| parent.to_string());
+        .map_or_else(|| parent.to_string(), |(id, _)| id);
     let following = sl
         .store
         .replies_of(chat, parent)
@@ -195,9 +181,7 @@ pub async fn mark_read(sl: &Arc<Sl>, chat: &str, parent: &str) -> Result<()> {
     Ok(())
 }
 
-/// The replies you follow, the newest first (a page or two), into the store and the
-/// Threads row.
-pub async fn followed(sl: &Arc<Sl>) -> Result<()> {
+pub(super) async fn followed(sl: &Arc<Sl>) -> Result<()> {
     let api = sl.api()?;
     let mut current = String::new();
     for _ in 0..FOLLOWED_PAGES {
@@ -227,7 +211,6 @@ pub async fn followed(sl: &Arc<Sl>) -> Result<()> {
     Ok(())
 }
 
-/// One followed message from the Threads view: it, its newest replies, how many are unread.
 fn take_thread(sl: &Arc<Sl>, thread: &Value) {
     let Some(root) = thread.get("root_msg") else {
         return;
@@ -258,8 +241,12 @@ fn take_thread(sl: &Arc<Sl>, thread: &Value) {
         }
         if let Some(unread) = thread.get("unread_replies").and_then(Value::as_array) {
             let read = text(root.get("last_read"));
-            sl.store
-                .set_replies_read(&chat, &parent, &read, unread.len() as u32)?;
+            sl.store.set_replies_read(
+                &chat,
+                &parent,
+                &read,
+                u32::try_from(unread.len()).unwrap_or(u32::MAX),
+            )?;
         }
         Ok(())
     })();
@@ -268,9 +255,7 @@ fn take_thread(sl: &Arc<Sl>, thread: &Value) {
     }
 }
 
-/// Slack says replies were followed, unfollowed or read elsewhere (`thread_subscribed`,
-/// `thread_unsubscribed`, `thread_marked`).
-pub async fn on_subscription(sl: &Arc<Sl>, subscription: &Value, following: Option<bool>) {
+pub(super) async fn on_subscription(sl: &Arc<Sl>, subscription: &Value, following: Option<bool>) {
     let text = |key: &str| {
         subscription
             .get(key)
@@ -293,13 +278,9 @@ pub async fn on_subscription(sl: &Arc<Sl>, subscription: &Value, following: Opti
                 .newest_reply(&chat, &parent)
                 .map(|(id, _)| id)
                 .unwrap_or_default();
-            let last = sl
-                .store
-                .replies_of(&chat, &parent)
-                .map(|r| r.last_ts)
-                .unwrap_or(0);
+            let last = sl.store.replies_of(&chat, &parent).map_or(0, |r| r.last_ts);
             unread = match subscription.get("unread_count").and_then(Value::as_u64) {
-                Some(n) => n as u32,
+                Some(n) => u32::try_from(n).unwrap_or(u32::MAX),
                 None if sync::later(&newest, &read) || last > sync::seconds(&read) => unread.max(1),
                 None => 0,
             };
@@ -317,10 +298,7 @@ pub async fn on_subscription(sl: &Arc<Sl>, subscription: &Value, following: Opti
     sl.chat_changed(&chat).await;
 }
 
-/// The Threads row as a conversation: the messages whose replies you follow, the ones with
-/// something new last (at the bottom, where a conversation's newest is), each with the
-/// chat it's in.
-pub fn threads_list(sl: &Sl, before: i64, limit: u32) -> Vec<crate::store::Shown> {
+pub(super) fn threads_list(sl: &Sl, before: i64, limit: u32) -> Vec<crate::store::Shown> {
     if before > 0 {
         return Vec::new();
     }
@@ -338,7 +316,6 @@ pub fn threads_list(sl: &Sl, before: i64, limit: u32) -> Vec<crate::store::Shown
     shown
 }
 
-/// Whether `chat` is the Threads row.
-pub fn is_threads(chat: &str) -> bool {
+pub(super) fn is_threads(chat: &str) -> bool {
     chat == THREADS
 }

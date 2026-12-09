@@ -1,10 +1,3 @@
-//! Slack's notifications, as its own settings say: DMs and group DMs always count and
-//! notify; a channel only for a mention of you, @here or @channel (unless the channel
-//! silences them), one of your groups or one of your keywords, unless it is set to
-//! everything; nothing at all from a muted one. Other channel messages make it unread without
-//! a count (the store's quiet groups). Followed replies count on the Threads row and notify.
-//! A notification's Reply answers where the message was: in the chat, or among the replies.
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,9 +9,8 @@ use super::Sl;
 use crate::chat_notes;
 use crate::notify::Outcome;
 
-/// What a chat notifies for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Level {
+pub(super) enum Level {
     Everything,
     Mentions,
     Nothing,
@@ -36,17 +28,14 @@ impl Level {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct ChannelPrefs {
-    /// Its own level (`desktop`), where it has one.
+pub(super) struct ChannelPrefs {
     pub level: Option<Level>,
     pub muted: bool,
-    /// @here and @channel don't count as mentions here.
     pub quiet_here: bool,
 }
 
-/// The account's notification settings (`all_notifications_prefs`, `muted_channels`).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Prefs {
+pub(super) struct Prefs {
     pub channels: HashMap<String, ChannelPrefs>,
     pub level: Level,
     pub group_dm_level: Level,
@@ -65,9 +54,7 @@ impl Default for Prefs {
 }
 
 impl Prefs {
-    /// From `all_notifications_prefs` (a JSON string, as Slack keeps it) and the older
-    /// `muted_channels` list.
-    pub fn parse(all: &str, muted_channels: &str) -> Prefs {
+    pub(super) fn parse(all: &str, muted_channels: &str) -> Prefs {
         let mut prefs = Prefs::default();
         let json: Value = serde_json::from_str(all).unwrap_or(Value::Null);
         let global = json.get("global");
@@ -128,12 +115,11 @@ impl Prefs {
         prefs
     }
 
-    pub fn muted(&self, chat: &str) -> bool {
+    pub(super) fn muted(&self, chat: &str) -> bool {
         self.channels.get(chat).is_some_and(|c| c.muted)
     }
 
-    /// What a chat of this kind notifies for.
-    pub fn level(&self, chat: &str, kind: &str) -> Level {
+    pub(super) fn level(&self, chat: &str, kind: &str) -> Level {
         let own = self.channels.get(chat).and_then(|c| c.level);
         own.unwrap_or(match kind {
             "dm" => Level::Everything,
@@ -143,29 +129,33 @@ impl Prefs {
     }
 }
 
-/// What a message is to you.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Judged {
-    /// It names you (or @here, one of your groups, a keyword): the chat shows "@" and counts.
+pub(super) struct Judged {
     pub for_you: bool,
     pub notifies: bool,
 }
 
-/// Whom and what a message names, for judging it.
-pub struct Naming<'a> {
+pub(super) struct Naming<'a> {
     pub ids: &'a [String],
     pub text: &'a str,
 }
 
-/// What a message of someone else's in `chat` (of `kind`) is to you.
-pub fn judge(
+pub(super) struct Myself<'a> {
+    pub(super) id: &'a str,
+    pub(super) groups: &'a HashSet<String>,
+}
+
+pub(super) fn judge(
     prefs: &Prefs,
     chat: &str,
     kind: &str,
     naming: &Naming,
-    me: &str,
-    my_groups: &HashSet<String>,
+    myself: &Myself,
 ) -> Judged {
+    let Myself {
+        id: me,
+        groups: my_groups,
+    } = *myself;
     if prefs.muted(chat) {
         return Judged::default();
     }
@@ -186,15 +176,13 @@ pub fn judge(
         Level::Mentions => kind == "dm" || for_you,
         Level::Nothing => false,
     };
-    // (a DM or group DM counts by being one: only a channel needs to be named in)
     Judged {
         for_you: for_you && !matches!(kind, "dm" | "group-dm"),
         notifies,
     }
 }
 
-/// `words` in `text` as whole words, in any case.
-pub fn has_words(text: &str, words: &str) -> bool {
+pub(super) fn has_words(text: &str, words: &str) -> bool {
     let text = text.to_lowercase();
     let words = words.to_lowercase();
     if words.is_empty() {
@@ -207,11 +195,9 @@ pub fn has_words(text: &str, words: &str) -> bool {
     })
 }
 
-/// How a notification's key names replies: the chat and the parent, apart.
 const BETWEEN: char = '/';
 
-/// The key of a reply's notification ("C1/1700000000.000100"), and back.
-pub fn key(chat: &str, parent: &str) -> String {
+pub(super) fn key(chat: &str, parent: &str) -> String {
     if parent.is_empty() {
         chat.to_string()
     } else {
@@ -219,26 +205,28 @@ pub fn key(chat: &str, parent: &str) -> String {
     }
 }
 
-pub fn split(key: &str) -> (&str, &str) {
+pub(super) fn split(key: &str) -> (&str, &str) {
     key.split_once(BETWEEN).unwrap_or((key, ""))
 }
 
-/// Shows a message (`line`) in its chat's notification, or its replies' (`parent`).
-pub async fn show(
-    sl: &Sl,
-    chat: &str,
-    parent: &str,
-    title: &str,
-    line: String,
-    picture: Option<PathBuf>,
-) {
+pub(super) struct Note<'a> {
+    pub(super) title: &'a str,
+    pub(super) line: String,
+    pub(super) picture: Option<PathBuf>,
+}
+
+pub(super) async fn show(sl: &Sl, chat: &str, parent: &str, note: Note<'_>) {
+    let Note {
+        title,
+        line,
+        picture,
+    } = note;
     sl.notes
         .show(&key(chat, parent), title, line, picture.as_deref())
         .await;
 }
 
-/// A notification's button or reply: a reply's goes among its replies; Open opens the chat.
-pub async fn on_outcome(sl: &Arc<Sl>, outcome: Outcome) {
+pub(super) async fn on_outcome(sl: &Arc<Sl>, outcome: Outcome) {
     if let Outcome::Action(id, action) = &outcome
         && matches!(action.as_str(), "default" | "reply")
         && let Some(key) = sl.notes.chat_of(*id)
@@ -277,15 +265,17 @@ mod tests {
     }
 
     fn judged(chat: &str, kind: &str, ids: &[&str], text: &str) -> Judged {
-        let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+        let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
         let groups: HashSet<String> = ["S_MINE".to_string()].into();
         judge(
             &prefs(),
             chat,
             kind,
             &Naming { ids: &ids, text },
-            "U_ME",
-            &groups,
+            &Myself {
+                id: "U_ME",
+                groups: &groups,
+            },
         )
     }
 
@@ -305,13 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn what_counts_and_notifies() {
-        let no = Judged::default();
-        let named = Judged {
-            for_you: true,
-            notifies: true,
-        };
-        // DMs and group DMs notify; their count comes from being one
+    fn what_counts_and_notifies_in_direct_messages() {
         assert_eq!(
             judged("D1", "dm", &[], "hi"),
             Judged {
@@ -340,7 +324,15 @@ mod tests {
                 notifies: true
             }
         );
-        // a channel: only what's for you
+    }
+
+    #[test]
+    fn what_counts_and_notifies_in_channels() {
+        let no = Judged::default();
+        let named = Judged {
+            for_you: true,
+            notifies: true,
+        };
         assert_eq!(judged("C1", "channel", &[], "hello all"), no);
         assert_eq!(judged("C1", "channel", &["U_ME"], "@Me hi"), named);
         assert_eq!(judged("C1", "channel", &["U_OTHER"], "@Frank hi"), no);
@@ -353,7 +345,6 @@ mod tests {
             named
         );
         assert_eq!(judged("C1", "channel", &[], "redeployed"), no);
-        // the channel's own settings
         assert_eq!(
             judged("C_ALL", "channel", &[], "hello"),
             Judged {

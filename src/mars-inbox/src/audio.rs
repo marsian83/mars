@@ -1,16 +1,3 @@
-//! The microphone and the speakers, as a call wants them: 16 kHz mono, over channels (the
-//! microphone in 60 ms frames; the speakers take what the call gives, 20 ms at a time). Each
-//! is a PipeWire stream of its own (pw-record, pacat: PipeWire converts the rate and the
-//! channels), open only while its channel lives, so no device is held between calls. The
-//! speakers go through pacat, not pw-play: pw-play waits on its input when a frame is a
-//! moment late and has nothing held to cover it (a hole in the sound each time), where
-//! PipeWire's Pulse server holds SPEAKER_AHEAD_MS of the stream and fills it again by
-//! itself after it has run dry. While a call lasts, EchoCancel puts PipeWire's echo
-//! canceller between it and the devices, so the other side doesn't hear themselves back
-//! from the laptop's speakers; the call's streams are aimed at it as they open (one moved
-//! there after it opened would be taken back by whatever moves new streams, such as an
-//! equaliser).
-
 use std::f32::consts::TAU;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -22,20 +9,14 @@ use log::warn;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
-pub const RATE: u32 = 16_000;
-/// 60 ms.
-pub const FRAME: usize = 960;
+pub(crate) const RATE: u32 = 16_000;
+pub(crate) const FRAME: usize = 960;
 
-/// Named for what it is wherever streams are listed.
 const STREAM_NAME: &str = "WhatsApp call";
-/// What the speakers' stream holds ahead of what is playing.
-const SPEAKER_AHEAD_MS: u32 = 60;
-/// The speakers are fed this much at a time (the call's own step, and so the ring's: a
-/// bigger step would use up all the stream holds ahead between two of them).
-const SPEAKER_STEP_MS: u64 = 20;
+const SPEAKER_AHEAD: Duration = Duration::from_millis(60);
+const SPEAKER_STEP: Duration = Duration::from_millis(20);
+const RING_PERIOD_S: f32 = 3.0;
 
-/// The microphone's stream: pw-record, raw on stdout, from `target` (a source's name) or
-/// wherever PipeWire puts new streams.
 fn pw_record(target: Option<&str>) -> Command {
     let mut command = Command::new("pw-record");
     command.args([
@@ -48,7 +29,6 @@ fn pw_record(target: Option<&str>) -> Command {
         "s16",
     ]);
     command.args(["--latency", "20ms"]);
-    // (a call's role: others may duck)
     command.args([
         "-P",
         &format!("{{ media.role = \"Communication\" application.name = \"{STREAM_NAME}\" }}"),
@@ -60,13 +40,11 @@ fn pw_record(target: Option<&str>) -> Command {
     command
 }
 
-/// The speakers' stream: pacat, raw on stdin, to `target` (a sink's name) or wherever
-/// PipeWire puts new streams.
 fn pacat(target: Option<&str>) -> Command {
     let mut command = Command::new("pacat");
     command.args(["--playback", "--raw", "--channels=1", "--format=s16le"]);
     command.arg(format!("--rate={RATE}"));
-    command.arg(format!("--latency-msec={SPEAKER_AHEAD_MS}"));
+    command.arg(format!("--latency-msec={}", SPEAKER_AHEAD.as_millis()));
     command.arg(format!("--client-name={STREAM_NAME}"));
     command.arg(format!("--stream-name={STREAM_NAME}"));
     command.arg("--property=media.role=Communication");
@@ -77,19 +55,12 @@ fn pacat(target: Option<&str>) -> Command {
     command
 }
 
-/// A stream that ended while its channel lives is opened again after this, doubling up to
-/// REOPEN_AT_MOST while it keeps ending: PipeWire's session manager restarting ends
-/// pw-record and pacat, and the call would go on deaf and mute.
 const REOPEN_FIRST: Duration = Duration::from_millis(200);
 const REOPEN_AT_MOST: Duration = Duration::from_secs(2);
-/// A stream that lasted this long had settled: its next end starts from REOPEN_FIRST.
 const SETTLED: Duration = Duration::from_secs(10);
-/// Reopenings logged per stream (one that can't stay open would fill the log).
 const REOPENS_LOGGED: u32 = 5;
 
-/// Opens the microphone (`target`: a source's name, else the default): frames of it arrive
-/// on the channel until the receiver is dropped.
-pub fn microphone(target: Option<&str>) -> Result<async_channel::Receiver<Vec<i16>>> {
+pub(crate) fn microphone(target: Option<&str>) -> Result<async_channel::Receiver<Vec<i16>>> {
     let target = target.map(str::to_string);
     recording(move || {
         pw_record(target.as_deref())
@@ -99,10 +70,8 @@ pub fn microphone(target: Option<&str>) -> Result<async_channel::Receiver<Vec<i1
     })
 }
 
-/// Frames read from what `open` starts (raw 16-bit samples on its stdout), opened again
-/// whenever it ends, until the receiver is dropped.
 fn recording(
-    open: impl Fn() -> std::io::Result<Child> + Send + 'static,
+    mut open: impl FnMut() -> std::io::Result<Child> + Send + 'static,
 ) -> Result<async_channel::Receiver<Vec<i16>>> {
     let mut child = open().map_err(|e| anyhow!("microphone: {e}"))?;
     let (frames, out) = async_channel::bounded::<Vec<i16>>(3);
@@ -116,17 +85,12 @@ fn recording(
             };
             while !frames.is_closed() {
                 if let Err(e) = stdout.read_exact(&mut bytes).await {
-                    let _ = child.start_kill();
-                    child = loop {
-                        reopen.wait("microphone", &e).await;
-                        if frames.is_closed() {
-                            break 'streams;
-                        }
-                        match open() {
-                            Ok(child) => break child,
-                            Err(e) => warn!("microphone: {e}"),
-                        }
+                    child.start_kill().ok();
+                    let Some(opened) = microphone_again(&mut open, &mut reopen, &frames, &e).await
+                    else {
+                        break 'streams;
                     };
+                    child = opened;
                     continue 'streams;
                 }
                 let frame: Vec<i16> = bytes
@@ -135,8 +99,7 @@ fn recording(
                     .collect();
                 count += 1;
                 peak = peak.max(frame.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0));
-                // A full channel means the call can't keep up: this frame is lost, not queued.
-                let _ = frames.try_send(frame);
+                frames.try_send(frame).ok();
             }
         }
         log::info!("microphone: {count} frames, loudest {peak}");
@@ -144,9 +107,25 @@ fn recording(
     Ok(out)
 }
 
-/// Opens the speakers (`target`: a sink's name, else the default): frames sent on the
-/// channel play until the sender is dropped.
-pub fn speaker(target: Option<&str>) -> Result<async_channel::Sender<Vec<i16>>> {
+async fn microphone_again(
+    open: &mut impl FnMut() -> std::io::Result<Child>,
+    reopen: &mut Reopen,
+    frames: &async_channel::Sender<Vec<i16>>,
+    why: &std::io::Error,
+) -> Option<Child> {
+    loop {
+        reopen.wait("microphone", why).await;
+        if frames.is_closed() {
+            return None;
+        }
+        match open() {
+            Ok(child) => return Some(child),
+            Err(e) => warn!("microphone: {e}"),
+        }
+    }
+}
+
+pub(crate) fn speaker(target: Option<&str>) -> Result<async_channel::Sender<Vec<i16>>> {
     let target = target.map(str::to_string);
     playing(move || {
         pacat(target.as_deref())
@@ -156,10 +135,8 @@ pub fn speaker(target: Option<&str>) -> Result<async_channel::Sender<Vec<i16>>> 
     })
 }
 
-/// Frames sent on the channel written to what `open` starts (on its stdin), opened again
-/// whenever it ends, until the sender is dropped.
 fn playing(
-    open: impl Fn() -> std::io::Result<Child> + Send + 'static,
+    mut open: impl FnMut() -> std::io::Result<Child> + Send + 'static,
 ) -> Result<async_channel::Sender<Vec<i16>>> {
     let mut child = open().map_err(|e| anyhow!("speakers: {e}"))?;
     let (frames, incoming) = async_channel::bounded::<Vec<i16>>(64);
@@ -178,8 +155,7 @@ fn playing(
                 None => Err(std::io::ErrorKind::BrokenPipe.into()),
             };
             if let Err(e) = written {
-                let _ = child.start_kill();
-                // (the frames that come meanwhile are dropped: a gap, not a delay)
+                child.start_kill().ok();
                 reopen.wait("speakers", &e).await;
                 if incoming.is_closed() {
                     break;
@@ -202,7 +178,6 @@ fn playing(
     Ok(frames)
 }
 
-/// When a stream that ended is opened again (see REOPEN_FIRST).
 struct Reopen {
     pause: Duration,
     opened: std::time::Instant,
@@ -220,7 +195,6 @@ impl Default for Reopen {
 }
 
 impl Reopen {
-    /// Waits before the next opening.
     async fn wait(&mut self, what: &str, why: &std::io::Error) {
         if self.opened.elapsed() >= SETTLED {
             self.pause = REOPEN_FIRST;
@@ -235,41 +209,35 @@ impl Reopen {
     }
 }
 
-/// One period of the ring, as frames: two soft notes, then quiet.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the level is scaled to stay well inside the 16-bit range"
+)]
 fn ring_frames() -> Vec<Vec<i16>> {
-    const PERIOD_S: f32 = 3.0;
-    const NOTES: [(f32, f32, f32); 2] = [(0.0, 0.42, 784.0), (0.5, 0.55, 987.8)]; // (start, length, Hz)
-    let total = (PERIOD_S * RATE as f32) as usize / FRAME * FRAME;
-    let mut samples = vec![0i16; total];
+    const NOTES: [(f32, f32, f32); 2] = [(0.0, 0.42, 784.0), (0.5, 0.55, 987.8)];
+    let mut samples = silent_period();
     for (start, length, hz) in NOTES {
-        let (first, count) = (
-            (start * RATE as f32) as usize,
-            (length * RATE as f32) as usize,
-        );
+        let (first, count) = (sample_count(start), sample_count(length));
         for i in 0..count {
             let t = i as f32 / RATE as f32;
-            // A quick rise and a long fall: a struck note, not a beep.
             let envelope = (t / 0.012).min(1.0) * (-4.5 * t / length).exp();
             let tone = (TAU * hz * t).sin() + 0.35 * (TAU * hz * 2.0 * t).sin();
             samples[first + i] = (tone * envelope * 5200.0) as i16;
         }
     }
-    samples.chunks(FRAME).map(<[i16]>::to_vec).collect()
+    whole_frames(&samples)
 }
 
-/// One period of the ringback the caller hears while the other side rings, as frames: two
-/// short buzzes of 400 and 450 Hz together, then quiet.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the level is scaled to stay well inside the 16-bit range"
+)]
 fn ringback_frames() -> Vec<Vec<i16>> {
-    const PERIOD_S: f32 = 3.0;
-    const BUZZES: [(f32, f32); 2] = [(0.0, 0.4), (0.6, 0.4)]; // (start, length)
+    const BUZZES: [(f32, f32); 2] = [(0.0, 0.4), (0.6, 0.4)];
     const EDGE_S: f32 = 0.01;
-    let total = (PERIOD_S * RATE as f32) as usize / FRAME * FRAME;
-    let mut samples = vec![0i16; total];
+    let mut samples = silent_period();
     for (start, length) in BUZZES {
-        let (first, count) = (
-            (start * RATE as f32) as usize,
-            (length * RATE as f32) as usize,
-        );
+        let (first, count) = (sample_count(start), sample_count(length));
         for i in 0..count {
             let t = i as f32 / RATE as f32;
             let envelope = (t / EDGE_S).min((length - t) / EDGE_S).clamp(0.0, 1.0);
@@ -277,11 +245,27 @@ fn ringback_frames() -> Vec<Vec<i16>> {
             samples[first + i] = (tone * envelope * 3500.0) as i16;
         }
     }
+    whole_frames(&samples)
+}
+
+fn silent_period() -> Vec<i16> {
+    vec![0i16; sample_count(RING_PERIOD_S) / FRAME * FRAME]
+}
+
+fn whole_frames(samples: &[i16]) -> Vec<Vec<i16>> {
     samples.chunks(FRAME).map(<[i16]>::to_vec).collect()
 }
 
-/// Plays over and over until the returned guard is dropped.
-pub struct Ring(Arc<AtomicBool>);
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a span of a few seconds is a few tens of thousands of samples"
+)]
+fn sample_count(seconds: f32) -> usize {
+    (seconds * RATE as f32) as usize
+}
+
+pub(crate) struct Ring(Arc<AtomicBool>);
 
 impl Drop for Ring {
     fn drop(&mut self) {
@@ -289,24 +273,30 @@ impl Drop for Ring {
     }
 }
 
-/// An incoming call's ring, on the speakers.
-pub fn ring() -> Result<Ring> {
-    looped(ring_frames(), None)
+pub(crate) fn ring() -> Result<Ring> {
+    looped(&ring_frames(), None)
 }
 
-/// An outgoing call's ringback, on `target` (the call's own speaker).
-pub fn ringback(target: Option<&str>) -> Result<Ring> {
-    looped(ringback_frames(), target)
+pub(crate) fn ringback(target: Option<&str>) -> Result<Ring> {
+    looped(&ringback_frames(), target)
 }
 
-fn looped(frames: Vec<Vec<i16>>, target: Option<&str>) -> Result<Ring> {
+fn speaker_step_samples() -> usize {
+    usize::try_from(u128::from(RATE) * SPEAKER_STEP.as_millis() / 1000)
+        .expect("a speaker step is a few hundred samples")
+}
+
+fn looped(frames: &[Vec<i16>], target: Option<&str>) -> Result<Ring> {
     let out = speaker(target)?;
-    let step = RATE as usize * SPEAKER_STEP_MS as usize / 1000;
-    let frames: Vec<Vec<i16>> = frames.concat().chunks(step).map(<[i16]>::to_vec).collect();
+    let frames: Vec<Vec<i16>> = frames
+        .concat()
+        .chunks(speaker_step_samples())
+        .map(<[i16]>::to_vec)
+        .collect();
     let stop = Arc::new(AtomicBool::new(false));
-    let stopped = stop.clone();
+    let stopped = Arc::clone(&stop);
     tokio::spawn(async move {
-        let mut every = tokio::time::interval(Duration::from_millis(SPEAKER_STEP_MS));
+        let mut every = tokio::time::interval(SPEAKER_STEP);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         'ringing: loop {
             for frame in &frames {
@@ -320,20 +310,12 @@ fn looped(frames: Vec<Vec<i16>>, target: Option<&str>) -> Result<Ring> {
     Ok(Ring(stop))
 }
 
-/// PipeWire's echo canceller (WebRTC's), for as long as this lives: a microphone
-/// (`microphone`) and a speaker (`speaker`) of its own in front of the session's, for the
-/// call's streams to open on, named for the account (one account's call never takes
-/// another's). The session's defaults are never changed: whatever follows them (an
-/// equaliser such as EasyEffects) would follow them into the canceller and around in a
-/// loop, leaving the real speaker and microphone out. Dropped, it goes. One a crash left
-/// behind is cleared by the next (and at start). MARS_INBOX_ECHO_CANCEL=off: never.
-pub struct EchoCancel {
+pub(crate) struct EchoCancel {
     module: String,
     pub speaker: String,
     pub microphone: String,
 }
 
-/// The canceller's (speaker, microphone) for one account.
 fn canceller_names(account: &str) -> (String, String) {
     (
         format!("mars_call_out_{account}"),
@@ -342,7 +324,7 @@ fn canceller_names(account: &str) -> (String, String) {
 }
 
 impl EchoCancel {
-    pub fn start(account: &str) -> Option<EchoCancel> {
+    pub(crate) fn start(account: &str) -> Option<EchoCancel> {
         clear_left_behind(account);
         if std::env::var("MARS_INBOX_ECHO_CANCEL").is_ok_and(|v| v == "off") {
             return None;
@@ -389,8 +371,7 @@ fn pactl(args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// The account's echo canceller a crash left loaded: gone.
-pub fn clear_left_behind(account: &str) {
+pub(crate) fn clear_left_behind(account: &str) {
     let Some(modules) = pactl(&["list", "short", "modules"]) else {
         return;
     };
@@ -421,7 +402,6 @@ mod tests {
             .max()
             .unwrap();
         assert!(peak > 2000 && peak < 9000, "peak {peak}");
-        // it ends in quiet
         assert!(frames.last().unwrap().iter().all(|&s| s == 0));
     }
 
@@ -462,8 +442,7 @@ mod tests {
     #[tokio::test]
     async fn a_microphone_that_ends_is_opened_again() {
         let opened = Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let counted = opened.clone();
-        // each one gives two frames, then ends (as PipeWire's session manager restarting does)
+        let counted = Arc::clone(&opened);
         let frames = recording(move || {
             counted.fetch_add(1, Ordering::Relaxed);
             sh(
@@ -486,8 +465,7 @@ mod tests {
     #[tokio::test]
     async fn speakers_that_end_are_opened_again() {
         let opened = Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let counted = opened.clone();
-        // each one takes a frame, then ends
+        let counted = Arc::clone(&opened);
         let frames = playing(move || {
             counted.fetch_add(1, Ordering::Relaxed);
             sh(
@@ -499,7 +477,7 @@ mod tests {
         .unwrap();
         let until = std::time::Instant::now() + Duration::from_secs(5);
         while opened.load(Ordering::Relaxed) < 3 && std::time::Instant::now() < until {
-            let _ = frames.try_send(vec![0; FRAME]);
+            frames.try_send(vec![0; FRAME]).ok();
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(opened.load(Ordering::Relaxed) >= 3);

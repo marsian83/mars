@@ -1,20 +1,16 @@
-//! Polls: what one asks, and who chose what. A vote travels encrypted with the poll's own
-//! secret, which comes inside the poll (kept with it, as it came); ours goes the same way.
-//! Each voter's latest choice is the one that counts.
-
+use crate::clock::unix_now;
 use anyhow::{Result, anyhow};
 use log::warn;
 use whatsapp_rust::PollVoteCiphertext;
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::waproto::codec;
 
-use super::{Wa, is_group, media, now_secs};
-use crate::store::{Message, Shown, hex, status};
+use super::{Wa, is_group, media};
+use crate::store::{Message, Shown, Vote, hex, status};
 
 type Creation = wa::message::PollCreationMessage;
 
-/// The poll a message asks, whichever of WhatsApp's versions it came as.
-pub fn creation(message: &wa::Message) -> Option<&Creation> {
+pub(super) fn creation(message: &wa::Message) -> Option<&Creation> {
     let base = message.get_base_message();
     for poll in [
         &base.poll_creation_message,
@@ -40,7 +36,6 @@ fn option_names(poll: &Creation) -> Vec<String> {
         .collect()
 }
 
-/// A poll as it is kept: (what it asks, its secret).
 fn kept(wa: &Wa, chat: &str, id: &str) -> Option<(wa::Message, Vec<u8>)> {
     let raw = wa.store.raw(chat, id).ok().flatten()?.0?;
     let message = codec::message_decode(&raw).ok()?;
@@ -53,9 +48,6 @@ fn kept(wa: &Wa, chat: &str, id: &str) -> Option<(wa::Message, Vec<u8>)> {
     Some((message, secret))
 }
 
-/// Who made a poll, as the poll's encryption names them. Ours: the id we use where it was
-/// asked (the hidden one in a chat kept under hidden ids); either way the decryption also
-/// tries the other one.
 fn creator(wa: &Wa, client: &Client, chat: &str, poll: &Shown) -> Option<Jid> {
     if !poll.me {
         return poll.sender.parse().ok();
@@ -72,7 +64,7 @@ fn creator(wa: &Wa, client: &Client, chat: &str, poll: &Shown) -> Option<Jid> {
     own.map(|jid| jid.to_non_ad())
 }
 
-pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
+pub(super) fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
     if shown.kind != "poll" {
         return;
     }
@@ -133,8 +125,6 @@ pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
     fetch_faces(wa, chat, &shown.id, faceless);
 }
 
-/// The pictures of a poll's voters that were never looked up, fetched; the poll told again
-/// once any has come.
 fn fetch_faces(wa: &Wa, chat: &str, poll: &str, faceless: Vec<String>) {
     if faceless.is_empty() {
         return;
@@ -158,17 +148,15 @@ fn compute_option_hash(name: &str) -> [u8; 32] {
     whatsapp_rust::wacore::poll::compute_option_hash(name)
 }
 
-/// Someone voted (`voter` is who; ours from another device of ours too): kept, and the
-/// poll told again with its new count.
-pub async fn on_vote(
-    wa: &Wa,
-    client: &Client,
-    chat: &str,
-    voter: &Jid,
-    from_me: bool,
-    update: &wa::message::PollUpdateMessage,
-    ts_ms: i64,
-) {
+pub(super) struct Ballot<'a> {
+    pub(super) voter: &'a Jid,
+    pub(super) from_me: bool,
+    pub(super) update: &'a wa::message::PollUpdateMessage,
+    pub(super) ts_ms: i64,
+}
+
+pub(super) async fn on_vote(wa: &Wa, client: &Client, chat: &str, ballot: &Ballot<'_>) {
+    let Ballot { voter, update, .. } = *ballot;
     let Some(key) = update.poll_creation_message_key.as_option() else {
         return;
     };
@@ -200,16 +188,23 @@ pub async fn on_vote(
         Ok(chosen) => chosen,
         Err(e) => return warn!("a vote in a poll: {e}"),
     };
-    // (kept under the id history keeps them by, so one person is one voter)
-    let who = if from_me {
+    let who = if ballot.from_me {
         String::new()
     } else {
         wa.canon(client, voter).await
     };
-    let ts = update.sender_timestamp_ms.unwrap_or(ts_ms);
+    let ts = update.sender_timestamp_ms.unwrap_or(ballot.ts_ms);
     if wa
         .store
-        .set_vote(chat, id, &who, &chosen, ts)
+        .set_vote(
+            chat,
+            id,
+            Vote {
+                voter: &who,
+                options: &chosen,
+                ts,
+            },
+        )
         .unwrap_or(false)
         && let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, id))
     {
@@ -217,8 +212,7 @@ pub async fn on_vote(
     }
 }
 
-/// The votes that came with a poll from the phone's history (there already readable).
-pub async fn from_history(
+pub(super) async fn from_history(
     wa: &Wa,
     client: &Client,
     chat: &str,
@@ -244,14 +238,21 @@ pub async fn from_history(
             .sender_timestamp_ms
             .or(update.server_timestamp_ms)
             .unwrap_or(0);
-        let _ = wa
-            .store
-            .set_vote(chat, id, &who, &vote.selected_options, ts);
+        wa.store
+            .set_vote(
+                chat,
+                id,
+                Vote {
+                    voter: &who,
+                    options: &vote.selected_options,
+                    ts,
+                },
+            )
+            .ok();
     }
 }
 
-/// A poll from the history, kept with its secret (which history carries beside it).
-pub fn with_secret(message: &wa::Message, secret: Option<&[u8]>) -> Vec<u8> {
+pub(super) fn with_secret(message: &wa::Message, secret: Option<&[u8]>) -> Vec<u8> {
     let mut message = message.clone();
     if let Some(secret) = secret.filter(|s| !s.is_empty()) {
         let mut context = message
@@ -262,13 +263,12 @@ pub fn with_secret(message: &wa::Message, secret: Option<&[u8]>) -> Vec<u8> {
         if context.message_secret.is_none() {
             context.message_secret = Some(secret.to_vec());
         }
-        message.message_context_info = whatsapp_rust::buffa::MessageField::some(context);
+        message.message_context_info = MessageField::some(context);
     }
     codec::message_to_vec(&message)
 }
 
-/// Chooses `options` in a poll (none: takes the vote back).
-pub async fn vote(wa: &Wa, chat: &str, id: &str, options: &[String]) -> Result<()> {
+pub(super) async fn vote(wa: &Wa, chat: &str, id: &str, options: &[String]) -> Result<()> {
     let client = wa.client()?;
     let jid: Jid = chat
         .parse()
@@ -293,16 +293,22 @@ pub async fn vote(wa: &Wa, chat: &str, id: &str, options: &[String]) -> Result<(
         .iter()
         .map(|name| compute_option_hash(name).to_vec())
         .collect();
-    wa.store
-        .set_vote(chat, id, "", &hashes, now_secs() * 1000)?;
+    wa.store.set_vote(
+        chat,
+        id,
+        Vote {
+            voter: "",
+            options: &hashes,
+            ts: unix_now() * 1000,
+        },
+    )?;
     if let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, id)) {
         bus.message(chat, shown).await;
     }
     Ok(())
 }
 
-/// Asks a poll: `selectable` how many may be chosen (0: any number). Returns its id.
-pub async fn send(
+pub(super) async fn send(
     wa: &Wa,
     chat: &str,
     question: &str,
@@ -313,9 +319,8 @@ pub async fn send(
     let jid: Jid = chat
         .parse()
         .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
-    // (any number, to the library, is as many as there are options)
     let selectable = if selectable == 0 {
-        options.len() as u32
+        u32::try_from(options.len()).unwrap_or(u32::MAX)
     } else {
         selectable
     };
@@ -325,7 +330,6 @@ pub async fn send(
         .await
         .map_err(|e| anyhow!("{e}"))?;
     let id = created.send_result().message_id.to_string();
-    // kept with its secret, for the votes to come
     let mut kept = (*created.send_result().message).clone();
     let mut context = kept
         .message_context_info
@@ -333,7 +337,7 @@ pub async fn send(
         .cloned()
         .unwrap_or_default();
     context.message_secret = Some(created.secret().as_bytes().to_vec());
-    kept.message_context_info = whatsapp_rust::buffa::MessageField::some(context);
+    kept.message_context_info = MessageField::some(context);
     let raw = codec::message_to_vec(&kept);
     wa.store.set_meta(
         &format!("poll-creator:{chat}:{id}"),
@@ -346,7 +350,7 @@ pub async fn send(
         sender: "",
         sender_name: "",
         from_me: true,
-        ts: now_secs(),
+        ts: unix_now(),
         kind: "poll",
         text: &text,
         quoted: "",
@@ -354,7 +358,7 @@ pub async fn send(
         status: status::SENT,
         raw: Some(&raw),
     };
-    wa.store.add_message(&message, is_group(chat), true)?;
+    wa.store.add_message(message, is_group(chat), true)?;
     if let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, &id)) {
         bus.message(chat, shown).await;
     }

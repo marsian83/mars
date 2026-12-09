@@ -1,7 +1,4 @@
-//! Gmail's own search, and its folders (labels): threads found are brought into the store
-//! shallow, the newest found mail of each, in a few exchanges however many there are (a
-//! thread looked at whole takes four). A thread is looked at whole once it's opened.
-
+use crate::lock::lock;
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
@@ -11,23 +8,19 @@ use super::imap::{self, Folders, Row, Session, uid_set};
 use super::mail;
 use super::sync::{Arrival, keep, look_at_thread};
 use super::{Gm, drafts, labels};
-use crate::store::Chat;
+use crate::store::{Chat, ChatFacts};
 
-/// The most threads one search or folder brings.
-const MOST: usize = 100;
-/// Mails looked at per thread wanted: a search finds every mail of a long thread.
+const MOST_THREADS: usize = 100;
 const MAILS_PER_THREAD: usize = 4;
 
-/// The threads Gmail's search (as typed in its search box) finds, the newest first.
-pub async fn find_chats(gm: &Gm, query: &str, limit: u32) -> Result<Vec<Chat>> {
+pub(super) async fn find_chats(gm: &Gm, query: &str, limit: u32) -> Result<Vec<Chat>> {
     if query.trim().is_empty() {
         return Ok(Vec::new());
     }
     threads(gm, &imap::gmail_search(query.trim()), limit).await
 }
 
-/// A folder's threads (Starred, Sent, Drafts, Important, a label), the newest first.
-pub async fn folder_chats(gm: &Gm, folder: u32, limit: u32) -> Result<Vec<Chat>> {
+pub(super) async fn folder_chats(gm: &Gm, folder: u32, limit: u32) -> Result<Vec<Chat>> {
     let Some(criteria) = labels::criteria(&gm.folders(), folder) else {
         return Ok(Vec::new());
     };
@@ -35,7 +28,7 @@ pub async fn folder_chats(gm: &Gm, folder: u32, limit: u32) -> Result<Vec<Chat>>
 }
 
 async fn threads(gm: &Gm, criteria: &str, limit: u32) -> Result<Vec<Chat>> {
-    let limit = (limit as usize).clamp(1, MOST);
+    let limit = (limit as usize).clamp(1, MOST_THREADS);
     let found = gm
         .with_session(async |session, folders| {
             bring_in(gm, session, folders, criteria, limit).await
@@ -50,9 +43,6 @@ async fn threads(gm: &Gm, criteria: &str, limit: u32) -> Result<Vec<Chat>> {
     Ok(chats)
 }
 
-/// Searches, and brings in the threads the store lacks: one search, one fetch of where the
-/// newest found mails are, one fetch of the newest of each new thread, one search of which
-/// are in Primary.
 async fn bring_in(
     gm: &Gm,
     session: &mut Session,
@@ -96,8 +86,6 @@ async fn bring_in(
     Ok(threads.into_iter().map(|(thread, _)| thread).collect())
 }
 
-/// The found mails' threads, the one with the newest mail first, each with its found mails
-/// (the newest first); at most `limit` threads.
 fn by_thread(rows: &[Row], limit: usize) -> Vec<(u64, Vec<&Row>)> {
     let mut newest_first: Vec<&Row> = rows.iter().collect();
     newest_first.sort_by_key(|row| std::cmp::Reverse(row.uid));
@@ -112,8 +100,6 @@ fn by_thread(rows: &[Row], limit: usize) -> Vec<(u64, Vec<&Row>)> {
     threads
 }
 
-/// Keeps a thread found, as far as its found mails tell: the newest (`whole`, its start),
-/// whether it's read, starred, in the inbox, in Primary, its labels; or its draft.
 fn keep_shallow(
     gm: &Gm,
     whole: &Row,
@@ -137,9 +123,17 @@ fn keep_shallow(
         let mine = found.from.is(&gm.address());
         keep(gm, &chat, &found, mine)?;
         gm.store.set_starred(&chat, &found.id, whole.flagged)?;
-        let unread = thread.iter().filter(|row| !row.seen && !row.draft).count() as u32;
-        gm.store
-            .describe_chat(&chat, true, None, Some(unread), None, Some(!in_inbox))?;
+        let unread = u32::try_from(thread.iter().filter(|row| !row.seen && !row.draft).count())
+            .unwrap_or(u32::MAX);
+        gm.store.describe_chat(
+            &chat,
+            true,
+            ChatFacts {
+                unread: Some(unread),
+                archived: Some(!in_inbox),
+                ..ChatFacts::default()
+            },
+        )?;
         gm.store.set_kind(&chat, "mail", false)?;
     }
     gm.store.set_stranger(&chat, !primary)?;
@@ -149,19 +143,14 @@ fn keep_shallow(
     Ok(())
 }
 
-/// The thread opened (or listed) is one the store holds only a part of: it's looked at
-/// whole as soon as the working connection is free (each thread asked about once a run: a
-/// thread the store holds whole stays so, the changes look sees to that).
-pub fn want(gm: &Gm, chat: &str) {
-    let first_time = !chat.is_empty() && gm.looked.lock().unwrap().insert(chat.to_string());
+pub(super) fn want(gm: &Gm, chat: &str) {
+    let first_time = !chat.is_empty() && lock(&gm.looked).insert(chat.to_string());
     if first_time && partly_here(gm, chat) {
-        gm.wanted.lock().unwrap().push(chat.to_string());
+        lock(&gm.wanted).push(chat.to_string());
         gm.want.notify_one();
     }
 }
 
-/// Some of the thread's mails came from a search (or only its start did, or they were read
-/// before mails were read as now), or only its draft is here.
 fn partly_here(gm: &Gm, chat: &str) -> bool {
     let Ok(messages) = gm.store.messages(chat, 0, u32::MAX) else {
         return false;
@@ -175,9 +164,8 @@ fn partly_here(gm: &Gm, chat: &str) -> bool {
     })
 }
 
-/// Looks at the threads wanted whole; each announces History(chat) when it's in.
-pub async fn look_wanted(gm: &Gm) {
-    let wanted = std::mem::take(&mut *gm.wanted.lock().unwrap());
+pub(super) async fn look_wanted(gm: &Gm) {
+    let wanted = std::mem::take(&mut *lock(&gm.wanted));
     for chat in wanted {
         let Ok(thread) = chat.parse::<u64>() else {
             continue;
@@ -189,7 +177,7 @@ pub async fn look_wanted(gm: &Gm) {
             .await;
         if let Err(e) = looked {
             warn!("looking at thread {chat} whole: {e:#}");
-            gm.looked.lock().unwrap().remove(&chat);
+            lock(&gm.looked).remove(&chat);
             continue;
         }
         if let Some(bus) = gm.bus.get() {

@@ -1,8 +1,3 @@
-//! A message's files: sent the way Slack's current uploads go (`files.getUploadURLExternal`,
-//! the bytes posted to the address it gives, `files.completeUploadExternal` sharing it into
-//! the chat or the replies), and fetched from files.slack.com into the cache when opened,
-//! with Progress as they come.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,15 +7,11 @@ use serde_json::{Value, json};
 use super::{Sl, text};
 use crate::store::Shown;
 
-/// Files bigger than this aren't sent (Slack's own limit is 1 GB).
-const LARGEST: u64 = 1 << 30;
-/// Progress is told every this many bytes (and at the end).
-const STEP: u64 = 256 * 1024;
-/// What a clip is called as it is uploaded (Slack's own client names its WebM so).
+const LARGEST_UPLOAD_BYTES: u64 = 1 << 30;
+const PROGRESS_STEP_BYTES: u64 = 256 * 1024;
 const CLIP_NAME: &str = "audio_message.m4a";
 
-/// A message's first file still there (not deleted, not hidden by the plan's limits).
-pub fn first_file(raw: &Value) -> Option<&Value> {
+pub(super) fn first_file(raw: &Value) -> Option<&Value> {
     raw.get("files")
         .and_then(Value::as_array)?
         .iter()
@@ -32,8 +23,7 @@ pub fn first_file(raw: &Value) -> Option<&Value> {
         })
 }
 
-/// What a message's file shows before it's fetched: its name, type, size, shape, length.
-pub fn dress(raw: &Value, shown: &mut Shown) {
+pub(super) fn dress(raw: &Value, shown: &mut Shown) {
     let Some(file) = first_file(raw) else { return };
     let text = |key: &str| {
         file.get(key)
@@ -42,21 +32,21 @@ pub fn dress(raw: &Value, shown: &mut Shown) {
             .to_string()
     };
     let number = |key: &str| file.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let small = |key: &str| u32::try_from(number(key)).unwrap_or(u32::MAX);
     shown.title = [text("title"), text("name")]
         .into_iter()
         .find(|t| !t.is_empty())
         .unwrap_or_default();
     shown.mime = text("mimetype");
     shown.size = number("size");
-    shown.width = number("original_w") as u32;
-    shown.height = number("original_h") as u32;
-    shown.seconds = (number("duration_ms") / 1000) as u32;
+    shown.width = small("original_w");
+    shown.height = small("original_h");
+    shown.seconds = u32::try_from(number("duration_ms") / 1000).unwrap_or(u32::MAX);
     shown.clip = matches!(text("subtype").as_str(), "slack_audio" | "slack_video");
     shown.transcript = transcript(file);
 }
 
-/// The words Slack heard in a clip, where it has them.
-pub fn transcript(file: &Value) -> String {
+pub(super) fn transcript(file: &Value) -> String {
     let Some(heard) = file.get("transcription") else {
         return String::new();
     };
@@ -71,10 +61,7 @@ pub fn transcript(file: &Value) -> String {
         .to_string()
 }
 
-/// Sends a recording (Opus in Ogg) as a clip, the way Slack's own client uploads one: as
-/// WebM named `.m4a` with the `slack_audio` subtype (Slack makes it an m4a and draws it as a
-/// clip), then shared into the chat or among `parent`'s replies. The message's id.
-pub async fn send_clip(
+pub(super) async fn send_clip(
     sl: &Arc<Sl>,
     chat: &str,
     parent: &str,
@@ -95,11 +82,11 @@ pub async fn send_clip(
     .await?
     .context("ffmpeg didn't start")?;
     if !remuxed.success() {
-        let _ = std::fs::remove_file(&webm);
+        std::fs::remove_file(&webm).ok();
         bail!("the recording couldn't be made ready for Slack");
     }
     let bytes = tokio::fs::read(&webm).await?;
-    let _ = std::fs::remove_file(&webm);
+    std::fs::remove_file(&webm).ok();
     let api = sl.api()?;
     let length = bytes.len().to_string();
     let asked = api
@@ -138,7 +125,6 @@ pub async fn send_clip(
     Ok(text_of(&shared, "file_msg_ts"))
 }
 
-/// Where a message's file is kept: `media/<chat>/<ts>-<its name>`.
 fn file_for(media: &Path, chat: &str, message: &str, name: &str) -> PathBuf {
     let safe: String = name
         .chars()
@@ -152,8 +138,7 @@ fn file_for(media: &Path, chat: &str, message: &str, name: &str) -> PathBuf {
     media.join(chat).join(format!("{message}-{safe}"))
 }
 
-/// Fetches a message's file (once) and returns where it is.
-pub async fn fetch(sl: &Arc<Sl>, chat: &str, message: &str) -> Result<String> {
+pub(super) async fn fetch(sl: &Arc<Sl>, chat: &str, message: &str) -> Result<String> {
     let (raw, media) = sl
         .store
         .raw(chat, message)?
@@ -177,7 +162,7 @@ pub async fn fetch(sl: &Arc<Sl>, chat: &str, message: &str) -> Result<String> {
     let forward = async {
         let mut last = 0;
         while let Some((done, total)) = told.recv().await {
-            if done >= last + STEP || done == total {
+            if done >= last + PROGRESS_STEP_BYTES || done == total {
                 last = done;
                 if let Some(bus) = sl.bus.get() {
                     bus.progress(chat, message, done, total).await;
@@ -202,9 +187,7 @@ pub async fn fetch(sl: &Arc<Sl>, chat: &str, message: &str) -> Result<String> {
     Ok(path)
 }
 
-/// Sends a file from disk into a chat (or among `parent`'s replies), with a caption; the
-/// message's id when Slack says it, else "" (it comes over the socket either way).
-pub async fn send(
+pub(super) async fn send(
     sl: &Arc<Sl>,
     chat: &str,
     parent: &str,
@@ -218,7 +201,7 @@ pub async fn send(
         bail!("{path} isn't a file");
     }
     let size = meta.len();
-    if size > LARGEST {
+    if size > LARGEST_UPLOAD_BYTES {
         bail!("Slack takes files up to 1 GB");
     }
     let file = std::fs::File::open(path).with_context(|| format!("reading {path}"))?;
@@ -259,7 +242,6 @@ pub async fn send(
     Ok(shared_at(&done, chat).unwrap_or_default())
 }
 
-/// Where a completed upload was shared in `chat`, if Slack says.
 fn shared_at(done: &Value, chat: &str) -> Option<String> {
     let file = done.get("files")?.as_array()?.first()?;
     ["public", "private"].iter().find_map(|kind| {

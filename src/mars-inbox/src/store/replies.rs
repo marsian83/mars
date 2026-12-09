@@ -1,26 +1,36 @@
+use crate::lock::lock;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 
 use super::types::Replies;
 use super::{Message, Store};
 
-/// At most this many repliers are kept per message.
 const REPLIERS: usize = 5;
 
+#[derive(Clone, Copy)]
+pub(crate) struct Thread<'a> {
+    pub(crate) parent: &'a str,
+    pub(crate) in_chat: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ThreadSummary<'a> {
+    pub(crate) count: u32,
+    pub(crate) last_ts: i64,
+    pub(crate) repliers: &'a [String],
+    pub(crate) following: Option<bool>,
+}
+
 impl Store {
-    /// Adds a reply to `parent`'s replies (`in_chat`: sent to the chat too). Only one sent to
-    /// the chat moves the chat's last line or counts toward its unread; a `live` one counts
-    /// toward the replies' own unread while they're followed (ours reads them). False when
-    /// we already had it.
-    pub fn add_reply(
+    pub(crate) fn add_reply(
         &self,
-        m: &Message,
-        parent: &str,
-        in_chat: bool,
+        m: Message<'_>,
+        thread: Thread<'_>,
         is_group: bool,
         live: bool,
     ) -> Result<bool> {
-        let db = self.db.lock().unwrap();
+        let Thread { parent, in_chat } = thread;
+        let db = lock(&self.db);
         Self::chat_exists(&db, m.chat, is_group)?;
         let added = db.execute(
             "INSERT INTO messages (chat, id, sender, sender_name, from_me, ts, kind, text, quoted, quoted_id, status, raw, parent, in_chat)
@@ -67,18 +77,19 @@ impl Store {
         Ok(true)
     }
 
-    /// What the service says of a message's replies: how many, the last one's time (s), who
-    /// answered (the newest first), and (`None`: as it is) whether you follow them.
-    pub fn set_replies(
+    pub(crate) fn set_replies(
         &self,
         chat: &str,
         parent: &str,
-        count: u32,
-        last_ts: i64,
-        repliers: &[String],
-        following: Option<bool>,
+        summary: ThreadSummary<'_>,
     ) -> Result<()> {
-        let db = self.db.lock().unwrap();
+        let ThreadSummary {
+            count,
+            last_ts,
+            repliers,
+            following,
+        } = summary;
+        let db = lock(&self.db);
         let repliers: Vec<&str> = repliers.iter().map(String::as_str).take(REPLIERS).collect();
         db.execute(
             "INSERT INTO replies (chat, parent, count, last_ts, repliers, following) VALUES (?1, ?2, ?3, ?4, ?5, COALESCE(?6, 0))
@@ -95,9 +106,8 @@ impl Store {
         Ok(())
     }
 
-    /// You follow a message's replies, or no longer.
-    pub fn set_following(&self, chat: &str, parent: &str, following: bool) -> Result<()> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn set_following(&self, chat: &str, parent: &str, following: bool) -> Result<()> {
+        let db = lock(&self.db);
         db.execute(
             "INSERT INTO replies (chat, parent, following) VALUES (?1, ?2, ?3)
              ON CONFLICT (chat, parent) DO UPDATE SET following = excluded.following",
@@ -112,16 +122,14 @@ impl Store {
         Ok(())
     }
 
-    /// How far a message's replies were read (the service's mark), and how many are left
-    /// unread; none left clears their mention.
-    pub fn set_replies_read(
+    pub(crate) fn set_replies_read(
         &self,
         chat: &str,
         parent: &str,
         read_ts: &str,
         unread: u32,
     ) -> Result<()> {
-        let db = self.db.lock().unwrap();
+        let db = lock(&self.db);
         db.execute(
             "INSERT INTO replies (chat, parent, read_ts, unread) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (chat, parent) DO UPDATE SET read_ts = excluded.read_ts, unread = excluded.unread,
@@ -131,9 +139,8 @@ impl Store {
         Ok(())
     }
 
-    /// How many of a message's replies we hold.
-    pub fn held_replies(&self, chat: &str, parent: &str) -> u32 {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn held_replies(&self, chat: &str, parent: &str) -> u32 {
+        let db = lock(&self.db);
         db.query_row(
             "SELECT COUNT(*) FROM messages WHERE chat = ?1 AND parent = ?2",
             params![chat, parent],
@@ -142,9 +149,8 @@ impl Store {
         .unwrap_or(0)
     }
 
-    /// Something unread among a message's replies names you.
-    pub fn set_replies_mentioned(&self, chat: &str, parent: &str) -> Result<()> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn set_replies_mentioned(&self, chat: &str, parent: &str) -> Result<()> {
+        let db = lock(&self.db);
         db.execute(
             "UPDATE replies SET mentioned = 1 WHERE chat = ?1 AND parent = ?2",
             params![chat, parent],
@@ -152,9 +158,8 @@ impl Store {
         Ok(())
     }
 
-    /// What is kept of a message's replies, if anything.
-    pub fn replies_of(&self, chat: &str, parent: &str) -> Option<Replies> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn replies_of(&self, chat: &str, parent: &str) -> Option<Replies> {
+        let db = lock(&self.db);
         db.query_row(
             "SELECT count, last_ts, repliers, following, unread, mentioned, read_ts FROM replies WHERE chat = ?1 AND parent = ?2",
             params![chat, parent],
@@ -175,10 +180,8 @@ impl Store {
         .flatten()
     }
 
-    /// The replies you follow, as (chat, parent): those with something unread first, then
-    /// the latest answered.
-    pub fn followed_replies(&self, limit: u32) -> Result<Vec<(String, String)>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn followed_replies(&self, limit: u32) -> Result<Vec<(String, String)>> {
+        let db = lock(&self.db);
         let mut query = db.prepare_cached(
             "SELECT chat, parent FROM replies WHERE following = 1 ORDER BY unread > 0 DESC, last_ts DESC LIMIT ?1",
         )?;
@@ -186,9 +189,8 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Replies you follow and haven't read, in all; and whether one of them names you.
-    pub fn unread_replies(&self) -> (u32, bool) {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn unread_replies(&self) -> (u32, bool) {
+        let db = lock(&self.db);
         db.query_row(
             "SELECT COALESCE(SUM(unread), 0), COALESCE(MAX(mentioned), 0) FROM replies WHERE following = 1",
             [],
@@ -197,10 +199,8 @@ impl Store {
         .unwrap_or((0, false))
     }
 
-    /// Of the replies you follow in a chat, how many you haven't read, and the message whose
-    /// unread replies came last (its parent's id, and the newest reply held: id and time).
-    pub fn unread_replies_in(&self, chat: &str) -> (u32, Option<(String, String, i64)>) {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn unread_replies_in(&self, chat: &str) -> (u32, Option<(String, String, i64)>) {
+        let db = lock(&self.db);
         let total: u32 = db
             .query_row(
                 "SELECT COALESCE(SUM(unread), 0) FROM replies WHERE chat = ?1 AND following = 1 AND unread > 0",
@@ -224,9 +224,8 @@ impl Store {
         (total, newest)
     }
 
-    /// The newest of a message's replies we hold, as (id, time).
-    pub fn newest_reply(&self, chat: &str, parent: &str) -> Option<(String, i64)> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn newest_reply(&self, chat: &str, parent: &str) -> Option<(String, i64)> {
+        let db = lock(&self.db);
         db.query_row(
             "SELECT id, ts FROM messages WHERE chat = ?1 AND parent = ?2 ORDER BY ts DESC, id DESC LIMIT 1",
             params![chat, parent],

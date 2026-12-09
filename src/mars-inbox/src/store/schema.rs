@@ -3,9 +3,9 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use anyhow::Result;
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 
-use super::Store;
+use super::{Store, migrations};
 
 const VERSION: i32 = 15;
 
@@ -121,19 +121,8 @@ CREATE TABLE IF NOT EXISTS reasked (
 ) WITHOUT ROWID;
 ";
 
-/// From the first store, which kept a person's names on their chat and no status or media.
-const FROM_1: &str = "
-INSERT OR IGNORE INTO people (id, name, push_name) SELECT id, name, push_name FROM chats WHERE is_group = 0;
-UPDATE chats SET name = '' WHERE is_group = 0;
-ALTER TABLE chats DROP COLUMN push_name;
-ALTER TABLE messages ADD COLUMN quoted TEXT NOT NULL DEFAULT '';
-ALTER TABLE messages ADD COLUMN status INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE messages ADD COLUMN raw BLOB;
-ALTER TABLE messages ADD COLUMN media TEXT NOT NULL DEFAULT '';
-";
-
 impl Store {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub(crate) fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path)?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "NORMAL")?;
@@ -141,7 +130,7 @@ impl Store {
     }
 
     #[cfg(test)]
-    pub fn in_memory() -> Result<Self> {
+    pub(crate) fn in_memory() -> Result<Self> {
         Self::prepare(Connection::open_in_memory()?)
     }
 
@@ -153,196 +142,8 @@ impl Store {
             |row| row.get(0),
         )?;
         db.execute_batch(SCHEMA)?;
-        if has_chats && version < 2 {
-            db.execute_batch(FROM_1)?;
-        }
-        if has_chats && version < 3 {
-            // (a store carried over from the first version has just made `people`, whole)
-            let has_alias: bool = db.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('people') WHERE name = 'alias_of'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !has_alias {
-                db.execute_batch(
-                    "ALTER TABLE people ADD COLUMN alias_of TEXT NOT NULL DEFAULT ''",
-                )?;
-            }
-            // Which of a person's two ids is the other's alias comes with the contacts: ask again.
-            db.execute_batch(
-                "DELETE FROM meta WHERE key = 'synced';
-                 DELETE FROM people WHERE id LIKE '%@newsletter';
-                 UPDATE messages SET sender = substr(sender, 1, instr(sender, ':') - 1) || substr(sender, instr(sender, '@'))
-                    WHERE instr(sender, ':') > 0 AND instr(sender, ':') < instr(sender, '@');",
-            )?;
-        }
-        if has_chats && version < 4 {
-            let has_edited: bool = db.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'edited'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !has_edited {
-                db.execute_batch(
-                    "ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0",
-                )?;
-            }
-        }
-        if has_chats && version < 5 {
-            for (column, sql) in [
-                (
-                    "pinned",
-                    "ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
-                ),
-                (
-                    "marked",
-                    "ALTER TABLE chats ADD COLUMN marked INTEGER NOT NULL DEFAULT 0",
-                ),
-            ] {
-                let has: bool = db.query_row(
-                    "SELECT COUNT(*) FROM pragma_table_info('chats') WHERE name = ?1",
-                    params![column],
-                    |row| row.get(0),
-                )?;
-                if !has {
-                    db.execute_batch(sql)?;
-                }
-            }
-            // Pins come with the chat settings: ask for them again.
-            db.execute_batch("DELETE FROM meta WHERE key = 'synced'")?;
-        }
-        if has_chats && version < 6 {
-            let has: bool = db.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('chats') WHERE name = 'mentioned'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !has {
-                db.execute_batch(
-                    "ALTER TABLE chats ADD COLUMN mentioned INTEGER NOT NULL DEFAULT 0",
-                )?;
-            }
-        }
-        if has_chats && version < 7 {
-            let has: bool = db.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('chats') WHERE name = 'expiration'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !has {
-                db.execute_batch(
-                    "ALTER TABLE chats ADD COLUMN expiration INTEGER NOT NULL DEFAULT 0",
-                )?;
-            }
-        }
-        if has_chats && version < 8 {
-            let has: bool = db.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'starred'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !has {
-                db.execute_batch(
-                    "ALTER TABLE messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0",
-                )?;
-            }
-        }
-        if has_chats && version < 10 {
-            // Contacts past the event queue's first 256 were lost: ask for them again.
-            db.execute_batch("DELETE FROM meta WHERE key = 'synced'")?;
-        }
-        if has_chats && version < 11 {
-            let has: bool = db.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('chats') WHERE name = 'stranger'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !has {
-                db.execute_batch(
-                    "ALTER TABLE chats ADD COLUMN stranger INTEGER NOT NULL DEFAULT 0",
-                )?;
-            }
-        }
-        if has_chats && version < 12 {
-            let has: bool = db.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('chats') WHERE name = 'kind'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !has {
-                db.execute_batch(
-                    "ALTER TABLE chats ADD COLUMN kind TEXT NOT NULL DEFAULT '';
-                     ALTER TABLE chats ADD COLUMN readonly INTEGER NOT NULL DEFAULT 0",
-                )?;
-            }
-        }
-        if has_chats && version < 13 {
-            let has: bool = db.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('chats') WHERE name = 'labels'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !has {
-                db.execute_batch(
-                    "ALTER TABLE chats ADD COLUMN labels TEXT NOT NULL DEFAULT '';
-                     ALTER TABLE chats ADD COLUMN draft TEXT NOT NULL DEFAULT ''",
-                )?;
-            }
-        }
-        if has_chats && version < 14 {
-            for (table, column, sql) in [
-                (
-                    "chats",
-                    "person",
-                    "ALTER TABLE chats ADD COLUMN person TEXT NOT NULL DEFAULT ''",
-                ),
-                (
-                    "chats",
-                    "org",
-                    "ALTER TABLE chats ADD COLUMN org TEXT NOT NULL DEFAULT ''",
-                ),
-                (
-                    "chats",
-                    "members",
-                    "ALTER TABLE chats ADD COLUMN members INTEGER NOT NULL DEFAULT 0",
-                ),
-                (
-                    "chats",
-                    "loud",
-                    "ALTER TABLE chats ADD COLUMN loud INTEGER NOT NULL DEFAULT 0",
-                ),
-                (
-                    "messages",
-                    "parent",
-                    "ALTER TABLE messages ADD COLUMN parent TEXT NOT NULL DEFAULT ''",
-                ),
-                (
-                    "messages",
-                    "in_chat",
-                    "ALTER TABLE messages ADD COLUMN in_chat INTEGER NOT NULL DEFAULT 0",
-                ),
-            ] {
-                let has: bool = db.query_row(
-                    "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
-                    params![table, column],
-                    |row| row.get(0),
-                )?;
-                if !has {
-                    db.execute_batch(sql)?;
-                }
-            }
-        }
-        if has_chats && version < 15 {
-            let has: bool = db.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'quoted_id'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !has {
-                db.execute_batch(
-                    "ALTER TABLE messages ADD COLUMN quoted_id TEXT NOT NULL DEFAULT ''",
-                )?;
-            }
+        if has_chats {
+            migrations::migrate(&db, version)?;
         }
         db.execute_batch(
             "CREATE INDEX IF NOT EXISTS messages_by_parent ON messages (chat, parent, ts)",

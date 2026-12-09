@@ -1,7 +1,3 @@
-//! Polls: shown with their options and counts from the kept message, voted on by an
-//! option's name (Telegram knows each by a few bytes the poll gave it), asked with
-//! one choice or many. New counts (ours, others') are written into the kept message.
-
 use anyhow::{Result, anyhow, bail};
 use grammers_client::media::Poll;
 use grammers_client::message::InputMessage;
@@ -16,7 +12,6 @@ fn text(text: &tl::enums::TextWithEntities) -> &str {
     &text.text
 }
 
-/// Each option's name and the bytes Telegram knows it by.
 fn answers(poll: &tl::types::Poll) -> Vec<(&str, &[u8])> {
     poll.answers
         .iter()
@@ -24,12 +19,11 @@ fn answers(poll: &tl::types::Poll) -> Vec<(&str, &[u8])> {
             tl::enums::PollAnswer::Answer(answer) => {
                 Some((text(&answer.text), answer.option.as_slice()))
             }
-            _ => None,
+            tl::enums::PollAnswer::InputPollAnswer(_) => None,
         })
         .collect()
 }
 
-/// The bytes of the options named; an error names one the poll doesn't have.
 fn chosen_bytes(poll: &tl::types::Poll, names: &[String]) -> Result<Vec<Vec<u8>>> {
     let answers = answers(poll);
     names
@@ -44,16 +38,13 @@ fn chosen_bytes(poll: &tl::types::Poll, names: &[String]) -> Result<Vec<Vec<u8>>
         .collect()
 }
 
-/// The question (as title), the options, how many chose each, which you chose, and how many
-/// may be chosen (1, or 0 for any number).
-pub fn dress(poll: &Poll, shown: &mut Shown) {
+pub(super) fn dress(poll: &Poll, shown: &mut Shown) {
     let answers = answers(&poll.raw);
     shown.title = text(&poll.raw.question).to_string();
     shown.options = answers.iter().map(|(name, _)| name.to_string()).collect();
-    shown.selectable = if poll.raw.multiple_choice { 0 } else { 1 };
+    shown.selectable = u32::from(!poll.raw.multiple_choice);
     shown.votes = vec![0; answers.len()];
     shown.chosen = vec![false; answers.len()];
-    // (Telegram tells who voted only as a few faces, not per option)
     shown.voters = vec![Vec::new(); answers.len()];
     for tl::enums::PollAnswerVoters::Voters(result) in poll.raw_results.results.iter().flatten() {
         if let Some(i) = answers
@@ -66,8 +57,6 @@ pub fn dress(poll: &Poll, shown: &mut Shown) {
     }
 }
 
-/// New counts into a kept poll. "min" counts leave out which you chose: those stay as kept.
-/// True when it changed.
 fn apply(
     raw: &mut tl::types::Message,
     poll: Option<tl::enums::Poll>,
@@ -97,9 +86,7 @@ fn apply(
     changed
 }
 
-/// A poll's new counts (Telegram's update for it, or its answer to a vote) into the kept
-/// message, and to the shell.
-pub async fn on_update(tg: &Tg, update: tl::types::UpdateMessagePoll) {
+pub(super) async fn on_update(tg: &Tg, update: tl::types::UpdateMessagePoll) {
     let (Some(peer), Some(id)) = (update.peer, update.msg_id) else {
         return;
     };
@@ -127,7 +114,6 @@ pub async fn on_update(tg: &Tg, update: tl::types::UpdateMessagePoll) {
     }
 }
 
-/// The poll updates among Telegram's answer to something.
 fn poll_updates(updates: tl::enums::Updates) -> Vec<tl::types::UpdateMessagePoll> {
     let all = match updates {
         tl::enums::Updates::Updates(u) => u.updates,
@@ -143,8 +129,7 @@ fn poll_updates(updates: tl::enums::Updates) -> Vec<tl::types::UpdateMessagePoll
         .collect()
 }
 
-/// Chooses `options` (by name) in a poll; none takes the vote back.
-pub async fn vote(tg: &Tg, chat: &str, message: &str, options: &[String]) -> Result<()> {
+pub(super) async fn vote(tg: &Tg, chat: &str, message: &str, options: &[String]) -> Result<()> {
     let kept = tg
         .store
         .raw(chat, message)?
@@ -172,7 +157,6 @@ pub async fn vote(tg: &Tg, chat: &str, message: &str, options: &[String]) -> Res
         })
         .await?;
     for mut update in poll_updates(updates) {
-        // (the answer's update may leave out where the poll is: it is this one)
         update.peer.get_or_insert_with(|| peer.id.into());
         update.msg_id.get_or_insert(msg_id);
         on_update(tg, update).await;
@@ -180,15 +164,15 @@ pub async fn vote(tg: &Tg, chat: &str, message: &str, options: &[String]) -> Res
     Ok(())
 }
 
-/// An id for a new poll (Telegram gives it its own; this one only has to be unlikely to repeat).
 fn new_id() -> i64 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    (nanos as i64 ^ i64::from(std::process::id()).rotate_left(32)) & i64::MAX
+    let low_bits = u64::try_from(nanos & u128::from(u64::MAX)).unwrap_or(0);
+    let nanos = i64::from_ne_bytes(low_bits.to_ne_bytes());
+    (nanos ^ i64::from(std::process::id()).rotate_left(32)) & i64::MAX
 }
 
-/// The poll as Telegram takes it: `selectable` 1 is one choice, anything else as many as you like.
 fn input_poll(
     question: &str,
     options: &[String],
@@ -251,8 +235,7 @@ fn input_poll(
     })
 }
 
-/// Asks a poll in a chat; returns its id.
-pub async fn send(
+pub(super) async fn send(
     tg: &Tg,
     chat: &str,
     question: &str,
@@ -366,10 +349,8 @@ mod tests {
         assert!(input_poll(" ", &["a".into(), "b".into()], 1).is_err());
     }
 
-    #[test]
-    fn min_counts_keep_your_choice() {
-        let p = poll();
-        let mut raw = tl::types::Message {
+    fn poll_message(media: tl::enums::MessageMedia) -> tl::types::Message {
+        tl::types::Message {
             out: false,
             mentioned: false,
             media_unread: false,
@@ -398,14 +379,7 @@ mod tests {
             reply_to: None,
             date: 0,
             message: String::new(),
-            media: Some(
-                tl::types::MessageMediaPoll {
-                    poll: p.raw.clone().into(),
-                    results: (*p.raw_results).clone().into(),
-                    attached_media: None,
-                }
-                .into(),
-            ),
+            media: Some(media),
             reply_markup: None,
             entities: None,
             views: None,
@@ -426,7 +400,18 @@ mod tests {
             schedule_repeat_period: None,
             summary_from_language: None,
             rich_message: None,
+        }
+    }
+
+    #[test]
+    fn min_counts_keep_your_choice() {
+        let p = poll();
+        let media = tl::types::MessageMediaPoll {
+            poll: p.raw.clone().into(),
+            results: (*p.raw_results).clone().into(),
+            attached_media: None,
         };
+        let mut raw = poll_message(media.into());
         let newer = results(vec![voters(b"0", 4, false), voters(b"1", 5, false)], true);
         assert!(apply(&mut raw, None, newer.into()));
         let Some(tl::enums::MessageMedia::Poll(media)) = raw.media else {

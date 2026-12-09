@@ -1,19 +1,29 @@
-//! WhatsApp's notifications: a chat's are crate::chat_notes'; a call's buttons are answered here.
+use std::sync::Arc;
 
 use log::error;
 
-use super::Wa;
+use super::{Wa, calls};
 use crate::chat_notes;
-use crate::notify::Outcome;
+use crate::notify::{self, Outcome};
 
-pub async fn on_outcome(wa: &Wa, outcome: Outcome) {
+pub(super) fn watch(wa: &Arc<Wa>) {
+    let wa = Arc::clone(wa);
+    tokio::spawn(async move {
+        let watched = notify::watch(|outcome| on_outcome(&wa, outcome)).await;
+        if let Err(e) = watched {
+            error!("notification buttons: {e}");
+        }
+    });
+}
+
+async fn on_outcome(wa: &Wa, outcome: Outcome) {
     if let Outcome::Action(id, key) = &outcome
         && let Some(button) = wa.calls.button(*id, key)
     {
         let Ok(wa) = wa.arc() else { return };
         let done = match button {
-            "answer" => super::calls::answer(&wa).await,
-            _ => super::calls::hang_up(&wa).await,
+            "answer" => calls::answer(&wa).await,
+            _ => calls::hang_up(&wa).await,
         };
         if let Err(e) = done {
             error!("call: {e}");

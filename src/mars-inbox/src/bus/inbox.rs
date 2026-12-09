@@ -1,3 +1,4 @@
+use crate::lock::lock;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -10,6 +11,7 @@ use super::availability::{Availability, Me};
 use super::backend::Backend;
 use super::draft::Draft;
 use super::landing::Landing;
+use super::outgoing::{MailReply, Place, ReplyFile};
 use super::reactions::unmarked_emoji;
 use super::state::Said;
 use crate::store::{Chat, Shown, Store};
@@ -23,20 +25,35 @@ pub(super) struct Inbox {
     pub(super) landings: Mutex<HashMap<(String, String), Arc<Landing>>>,
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "it is the map_err callback, which hands the error over"
+)]
 fn failed(e: anyhow::Error) -> fdo::Error {
     fdo::Error::Failed(e.to_string())
 }
 
-/// A chat as it goes to the shell: its picture, and what else only the service knows.
 pub(super) fn dressed(backend: &dyn Backend, chat: &mut Chat) {
     chat.picture = backend.picture(&chat.id);
     backend.dress_chat(chat);
 }
 
+impl Inbox {
+    fn dressed_messages(&self, found: Vec<(String, String)>) -> Vec<(String, Shown)> {
+        let mut messages = Vec::with_capacity(found.len());
+        for (chat, id) in found {
+            if let Ok(Some(mut shown)) = self.store.message(&chat, &id) {
+                self.backend.dress(&chat, &mut shown);
+                messages.push((chat, shown));
+            }
+        }
+        messages
+    }
+}
+
 #[zbus::interface(name = "org.mars.Inbox1")]
 impl Inbox {
-    /// Chats, most recent first; `search` narrows them to names holding it.
-    async fn list_chats(&self, limit: u32, search: &str) -> fdo::Result<Vec<Chat>> {
+    fn list_chats(&self, limit: u32, search: &str) -> fdo::Result<Vec<Chat>> {
         let mut chats = self.store.chats(limit, search).map_err(failed)?;
         if let Some(new) = self.backend.address(search)
             && !chats.iter().any(|chat| chat.id == new.id)
@@ -49,8 +66,7 @@ impl Inbox {
         Ok(chats)
     }
 
-    /// The archived chats, most recent first.
-    async fn list_archived(&self, limit: u32) -> fdo::Result<Vec<Chat>> {
+    fn list_archived(&self, limit: u32) -> fdo::Result<Vec<Chat>> {
         let mut chats = self.store.archived(limit).map_err(failed)?;
         for chat in &mut chats {
             dressed(&*self.backend, chat);
@@ -78,8 +94,7 @@ impl Inbox {
         self.backend.mark_unread(chat).await.map_err(failed)
     }
 
-    /// One chat; an empty dict if there is none by that id.
-    async fn get_chat(&self, chat: &str) -> fdo::Result<Chat> {
+    fn get_chat(&self, chat: &str) -> fdo::Result<Chat> {
         let mut found = self.store.chat(chat).map_err(failed)?.unwrap_or_default();
         if !found.id.is_empty() {
             dressed(&*self.backend, &mut found);
@@ -87,8 +102,7 @@ impl Inbox {
         Ok(found)
     }
 
-    /// Up to `limit` messages before `before` (seconds; 0 for the newest), oldest first.
-    async fn list_messages(&self, chat: &str, before: i64, limit: u32) -> fdo::Result<Vec<Shown>> {
+    fn list_messages(&self, chat: &str, before: i64, limit: u32) -> fdo::Result<Vec<Shown>> {
         if let Some(listed) = self.backend.list_messages(chat, before, limit) {
             return Ok(listed);
         }
@@ -160,7 +174,6 @@ impl Inbox {
             .map_err(failed)
     }
 
-    /// Messages whose text has `query` in it, the newest first (`chat` empty: in every chat).
     async fn search(
         &self,
         chat: &str,
@@ -174,14 +187,7 @@ impl Inbox {
             .store
             .search(chat, query, limit.min(200))
             .map_err(failed)?;
-        let mut out = Vec::with_capacity(found.len());
-        for (chat, id) in found {
-            if let Ok(Some(mut shown)) = self.store.message(&chat, &id) {
-                self.backend.dress(&chat, &mut shown);
-                out.push((chat, shown));
-            }
-        }
-        Ok(out)
+        Ok(self.dressed_messages(found))
     }
 
     async fn star(&self, chat: &str, message: &str, starred: bool) -> fdo::Result<()> {
@@ -191,17 +197,9 @@ impl Inbox {
             .map_err(failed)
     }
 
-    /// The starred messages, the newest first: [(chat, message)].
-    async fn starred(&self, limit: u32) -> fdo::Result<Vec<(String, Shown)>> {
+    fn starred(&self, limit: u32) -> fdo::Result<Vec<(String, Shown)>> {
         let found = self.store.starred(limit.min(500)).map_err(failed)?;
-        let mut out = Vec::with_capacity(found.len());
-        for (chat, id) in found {
-            if let Ok(Some(mut shown)) = self.store.message(&chat, &id) {
-                self.backend.dress(&chat, &mut shown);
-                out.push((chat, shown));
-            }
-        }
-        Ok(out)
+        Ok(self.dressed_messages(found))
     }
 
     async fn pin_message(&self, chat: &str, message: &str, seconds: u32) -> fdo::Result<()> {
@@ -222,6 +220,10 @@ impl Inbox {
             .map_err(failed)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a D-Bus method's arguments are its wire signature"
+    )]
     async fn send_place(
         &self,
         chat: &str,
@@ -231,7 +233,15 @@ impl Inbox {
         address: &str,
     ) -> fdo::Result<String> {
         self.backend
-            .send_place(chat, latitude, longitude, name, address)
+            .send_place(
+                chat,
+                Place {
+                    latitude,
+                    longitude,
+                    name,
+                    address,
+                },
+            )
             .await
             .map_err(failed)
     }
@@ -372,7 +382,7 @@ impl Inbox {
         self.backend.mark_read(chat).await.map_err(failed)
     }
 
-    async fn viewing(&self, chat: &str) {
+    fn viewing(&self, chat: &str) {
         self.backend.viewing(chat);
     }
 
@@ -388,7 +398,7 @@ impl Inbox {
         self.backend.stream(chat, message).await.map_err(failed)
     }
 
-    async fn cancel_media(&self, chat: &str, message: &str) {
+    fn cancel_media(&self, chat: &str, message: &str) {
         self.stop_landing(chat, message);
         self.backend.cancel_media(chat, message);
     }
@@ -397,7 +407,6 @@ impl Inbox {
         self.backend.more_history(chat).await.map_err(failed)
     }
 
-    /// A forum's topics, General first: [(id, title, unread)].
     async fn topics(&self, chat: &str) -> fdo::Result<Vec<(u32, String, u32)>> {
         self.backend.topics(chat).await.map_err(failed)
     }
@@ -426,8 +435,6 @@ impl Inbox {
         Ok(chats)
     }
 
-    /// Chats the service's own search finds, the newest first (archived ones too); the
-    /// store's ListChats search where the service has none.
     async fn find_chats(&self, query: &str, limit: u32) -> fdo::Result<Vec<Chat>> {
         let limit = limit.min(100);
         let mut chats = match self
@@ -449,12 +456,14 @@ impl Inbox {
         self.backend.label(chat, label, on).await.map_err(failed)
     }
 
-    /// The chat's unsent answer; an empty dict for none.
     async fn draft(&self, chat: &str) -> fdo::Result<HashMap<String, OwnedValue>> {
         Ok(Draft::dict(self.backend.draft(chat).await.map_err(failed)?))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a D-Bus method's arguments are its wire signature"
+    )]
     async fn save_draft(
         &self,
         chat: &str,
@@ -484,7 +493,10 @@ impl Inbox {
         self.backend.drop_draft(chat).await.map_err(failed)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a D-Bus method's arguments are its wire signature"
+    )]
     async fn compose(
         &self,
         to: Vec<String>,
@@ -524,6 +536,10 @@ impl Inbox {
             .await
             .map_err(failed)
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a D-Bus method's arguments are its wire signature"
+    )]
     async fn reply(
         &self,
         chat: &str,
@@ -533,7 +549,15 @@ impl Inbox {
         files: Vec<String>,
     ) -> fdo::Result<String> {
         self.backend
-            .reply(chat, message, text, everyone, &files)
+            .reply(
+                chat,
+                MailReply {
+                    message,
+                    text,
+                    everyone,
+                    files: &files,
+                },
+            )
             .await
             .map_err(failed)
     }
@@ -587,8 +611,6 @@ impl Inbox {
         self.backend.mute(muted).await.map_err(failed)
     }
 
-    /// Up to `limit` of a message's replies before `before` (s; 0 for the newest), oldest
-    /// first; the message itself first when the page reaches its first reply.
     async fn list_replies(
         &self,
         chat: &str,
@@ -599,8 +621,6 @@ impl Inbox {
         if let Err(e) = self.backend.listing_replies(chat, parent, before).await {
             warn!("fetching the replies to {chat} {parent}: {e:#}");
         }
-        // (one more than asked for says whether older ones are held: if not, the page
-        // reaches the first reply, and the message itself goes first)
         let mut replies = self
             .store
             .replies(chat, parent, before, limit.saturating_add(1))
@@ -629,6 +649,14 @@ impl Inbox {
             .map_err(failed)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a D-Bus method's arguments are its wire signature"
+    )]
+    #[expect(
+        unused_variables,
+        reason = "no service sends a file into the chat as well; the argument stays in the wire signature"
+    )]
     async fn send_reply_file(
         &self,
         chat: &str,
@@ -638,7 +666,14 @@ impl Inbox {
         in_chat: bool,
     ) -> fdo::Result<String> {
         self.backend
-            .send_reply_file(chat, parent, path, caption, in_chat)
+            .send_reply_file(
+                chat,
+                ReplyFile {
+                    parent,
+                    path,
+                    caption,
+                },
+            )
             .await
             .map_err(failed)
     }
@@ -654,16 +689,14 @@ impl Inbox {
         self.backend.follow(chat, parent, on).await.map_err(failed)
     }
 
-    async fn viewing_replies(&self, chat: &str, parent: &str) {
+    fn viewing_replies(&self, chat: &str, parent: &str) {
         self.backend.viewing_replies(chat, parent);
     }
 
-    /// Who answered a message with each emoji: [(emoji, [names])].
     async fn reactors(&self, chat: &str, message: &str) -> fdo::Result<Vec<(String, Vec<String>)>> {
         self.backend.reactors(chat, message).await.map_err(failed)
     }
 
-    /// The workspaces one could sign in to: [(id, name, domain, icon file)].
     async fn workspaces(&self) -> fdo::Result<Vec<(String, String, String, String)>> {
         self.backend.workspaces().await.map_err(failed)
     }
@@ -672,13 +705,20 @@ impl Inbox {
         self.backend.choose_workspace(id).await.map_err(failed)
     }
 
-    async fn watch(&self, people: Vec<String>) {
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "zbus hands a method its D-Bus arguments owned"
+    )]
+    fn watch(&self, people: Vec<String>) {
         self.backend.watch(&people);
     }
 
-    /// What is known now of each one's availability: {person: availability}.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "zbus hands a method its D-Bus arguments owned"
+    )]
     #[zbus(name = "Availability")]
-    async fn availability_of(&self, people: Vec<String>) -> HashMap<String, Availability> {
+    fn availability_of(&self, people: Vec<String>) -> HashMap<String, Availability> {
         self.backend.availability(&people)
     }
 
@@ -700,16 +740,14 @@ impl Inbox {
             .map_err(failed)
     }
 
-    /// Statuses to pick from: [(emoji, text, when it clears in words, seconds)].
     async fn status_choices(&self) -> fdo::Result<Vec<(String, String, String, i64)>> {
         self.backend.status_choices().await.map_err(failed)
     }
 
-    async fn emoji_file(&self, name: &str) -> String {
+    fn emoji_file(&self, name: &str) -> String {
         self.backend.custom_emoji(name)
     }
 
-    /// Channels you could join: [chat].
     async fn browse(&self, query: &str, limit: u32) -> fdo::Result<Vec<Chat>> {
         let mut chats = self
             .backend
@@ -759,47 +797,43 @@ impl Inbox {
             .map_err(failed)
     }
 
-    /// Your own availability; {} for a service without one.
     #[zbus(property)]
-    async fn me(&self) -> HashMap<String, OwnedValue> {
+    fn me(&self) -> HashMap<String, OwnedValue> {
         Me::dict(self.backend.me())
     }
 
-    /// What the account shows itself as where it isn't just the app (a workspace's name);
-    /// "" for the app's own.
     #[zbus(property)]
-    async fn title(&self) -> String {
-        self.said.lock().unwrap().title.clone()
-    }
-
-    /// The picture that goes with `Title` (a workspace's icon), as a file; "" for none.
-    #[zbus(property)]
-    async fn picture(&self) -> String {
-        self.said.lock().unwrap().picture.clone()
+    fn title(&self) -> String {
+        lock(&self.said).title.clone()
     }
 
     #[zbus(property)]
-    async fn call(&self) -> HashMap<String, OwnedValue> {
+    fn picture(&self) -> String {
+        lock(&self.said).picture.clone()
+    }
+
+    #[zbus(property)]
+    fn call(&self) -> HashMap<String, OwnedValue> {
         self.backend.call().dict()
     }
 
     #[zbus(property)]
-    async fn state(&self) -> String {
-        self.said.lock().unwrap().state.as_str().to_string()
+    fn state(&self) -> String {
+        lock(&self.said).state.as_str().to_string()
     }
 
     #[zbus(property)]
-    async fn pairing_code(&self) -> String {
-        self.said.lock().unwrap().pairing_code.clone()
+    fn pairing_code(&self) -> String {
+        lock(&self.said).pairing_code.clone()
     }
 
     #[zbus(property)]
-    async fn account(&self) -> String {
-        self.said.lock().unwrap().account.clone()
+    fn account(&self) -> String {
+        lock(&self.said).account.clone()
     }
 
     #[zbus(property)]
-    async fn unread(&self) -> u32 {
+    fn unread(&self) -> u32 {
         self.store.unread()
     }
 
@@ -845,7 +879,6 @@ impl Inbox {
         message: &str,
     ) -> zbus::Result<()>;
 
-    /// Someone in a group call reacted (their name, the emoji): shown a moment over the call.
     #[zbus(signal)]
     pub(super) async fn call_reaction(
         emitter: &SignalEmitter<'_>,
@@ -859,7 +892,6 @@ impl Inbox {
     #[zbus(signal)]
     pub(super) async fn open(emitter: &SignalEmitter<'_>, chat: &str) -> zbus::Result<()>;
 
-    /// A notification of a reply was clicked (Open(chat) comes too): the shell shows those replies.
     #[zbus(signal)]
     pub(super) async fn open_replies(
         emitter: &SignalEmitter<'_>,

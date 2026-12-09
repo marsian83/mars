@@ -1,10 +1,8 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum State {
+pub(crate) enum State {
     Starting,
     Pairing,
-    /// Scanned, and the account asks for its two-step verification password.
     Password,
-    /// No account yet, or its password stopped working: an address and password are asked for.
     SignIn,
     Connecting,
     Connected,

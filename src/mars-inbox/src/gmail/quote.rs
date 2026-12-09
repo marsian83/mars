@@ -1,30 +1,16 @@
-//! Where a mail's own words end and the history it quotes begins, so the history can fold
-//! away under them. Read off the mail as its program wrote it: an HTML mail by the marks
-//! each program leaves on the quote (Gmail's `gmail_quote`, a `blockquote type="cite"`,
-//! Outlook's header block), a plain one by its "On … wrote:" line and the `>` lines after.
-//!
-//! Nothing is cut where the cut would leave nothing above it, or where the answer is written
-//! between pieces of the quote (or under it): all of that is the mail's own.
-
 use mail_parser::decoders::html::html_to_text;
 
 use super::mail::clean_html;
 
-/// A mail's body, cut where its quote starts.
 #[derive(Debug, Default, PartialEq)]
-pub struct Body {
-    /// Its own words, as text, and as cleaned HTML ("" for a plain mail).
+pub(super) struct Body {
     pub text: String,
     pub html: String,
-    /// What it quotes, as text, and as cleaned HTML ("" for a plain mail): "" when nothing is cut.
     pub quote: String,
     pub quote_html: String,
 }
 
-/// Cuts a mail's body: its HTML part (if it has one, as sent), its text (the text/plain
-/// part when `plain`, else the HTML as text). A mail with HTML is cut where its HTML is,
-/// so the two halves always show the same thing; a plain one by its text.
-pub fn split(html: Option<&str>, text: &str, plain: bool) -> Body {
+pub(super) fn split(html: Option<&str>, text: &str, plain: bool) -> Body {
     let whole = |text: &str, html: &str| Body {
         text: text.to_string(),
         html: html.to_string(),
@@ -62,8 +48,6 @@ pub fn split(html: Option<&str>, text: &str, plain: bool) -> Body {
     }
 }
 
-/// One tag as found in HTML: where it starts and ends, its name (lowercase), whether it
-/// closes, and its attributes as written.
 #[derive(Debug)]
 struct Tag<'a> {
     start: usize,
@@ -74,7 +58,6 @@ struct Tag<'a> {
 }
 
 impl Tag<'_> {
-    /// An attribute's value (any case of its name), entities left as written.
     fn attribute(&self, wanted: &str) -> Option<&str> {
         let mut rest = self.attributes;
         loop {
@@ -90,16 +73,13 @@ impl Tag<'_> {
             let mut value = "";
             if let Some(after) = rest.strip_prefix('=') {
                 let after = after.trim_start();
-                let (found, left) = match after.chars().next() {
-                    Some(quote @ ('"' | '\'')) => {
-                        let inner = &after[1..];
-                        let end = inner.find(quote).unwrap_or(inner.len());
-                        (&inner[..end], inner.get(end + 1..).unwrap_or(""))
-                    }
-                    _ => {
-                        let end = after.find(char::is_whitespace).unwrap_or(after.len());
-                        (&after[..end], &after[end..])
-                    }
+                let (found, left) = if let Some(quote @ ('"' | '\'')) = after.chars().next() {
+                    let inner = &after[1..];
+                    let end = inner.find(quote).unwrap_or(inner.len());
+                    (&inner[..end], inner.get(end + 1..).unwrap_or(""))
+                } else {
+                    let end = after.find(char::is_whitespace).unwrap_or(after.len());
+                    (&after[..end], &after[end..])
                 };
                 value = found;
                 rest = left;
@@ -116,8 +96,6 @@ impl Tag<'_> {
     }
 }
 
-/// The tags of an HTML document in order, comments and what's inside style and script
-/// left out.
 fn tags(html: &str) -> Vec<Tag<'_>> {
     let mut found = Vec::new();
     let bytes = html.as_bytes();
@@ -168,7 +146,6 @@ fn tags(html: &str) -> Vec<Tag<'_>> {
     found
 }
 
-/// Where a tag whose attributes start at `from` ends (just past its `>`), quotes respected.
 fn tag_end(html: &str, from: usize) -> usize {
     let mut quote = None;
     for (offset, c) in html[from..].char_indices() {
@@ -182,15 +159,14 @@ fn tag_end(html: &str, from: usize) -> usize {
     html.len()
 }
 
-/// What a tag starting a quote is: a quote of its own (whatever follows it is the mail's
-/// again), or a header (what follows it to the end is the quoted mail).
+const HEADER_WINDOW: usize = 600;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Mark {
     Quote,
     Header,
 }
 
-/// Outlook (web, desktop, Mac): the block that starts the quoted mail.
 const OUTLOOK_IDS: [&str; 7] = [
     "divrplyfwdmsg",
     "x_divrplyfwdmsg",
@@ -234,18 +210,17 @@ fn mark(tags: &[Tag], index: usize, html: &str) -> Option<Mark> {
         && header_follows(&text_from(
             &html[..element_end(tags, index, html)],
             tag.end,
-            600,
+            HEADER_WINDOW,
         ))
     {
         return Some(Mark::Header);
     }
-    if tag.name == "hr" && header_follows(&text_from(html, tag.end, 600)) {
+    if tag.name == "hr" && header_follows(&text_from(html, tag.end, HEADER_WINDOW)) {
         return Some(Mark::Header);
     }
     None
 }
 
-/// The text of HTML from `from` on, tags left out, at most `chars` of it.
 fn text_from(html: &str, from: usize, chars: usize) -> String {
     let mut text = String::new();
     let mut in_tag = false;
@@ -272,8 +247,6 @@ fn text_from(html: &str, from: usize, chars: usize) -> String {
         .collect()
 }
 
-/// A quoted mail's header starts here: "From: … Sent: … To: …" (in a few languages), or
-/// "-----Original Message-----".
 fn header_follows(text: &str) -> bool {
     if text.starts_with("-----Original Message-----")
         || text.starts_with("----- Original Message -----")
@@ -310,7 +283,6 @@ fn header_follows(text: &str) -> bool {
         && rest.iter().any(|field| text.contains(field))
 }
 
-/// Where the element opened by `tags[open]` ends (just past its closing tag), else the end.
 fn element_end(tags: &[Tag], open: usize, html: &str) -> usize {
     let name = &tags[open].name;
     let mut depth = 0;
@@ -330,7 +302,6 @@ fn element_end(tags: &[Tag], open: usize, html: &str) -> usize {
     html.len()
 }
 
-/// The byte where the HTML's quote starts, where there is one to fold.
 fn html_cut(html: &str) -> Option<usize> {
     let tags = tags(html);
     let mut regions: Vec<(usize, usize)> = Vec::new();
@@ -361,13 +332,10 @@ fn html_cut(html: &str) -> Option<usize> {
     has_words(&html[..start]).then_some(start)
 }
 
-/// HTML that shows some words (not only space, line breaks and empty blocks).
 fn has_words(html: &str) -> bool {
     !html_to_text(html).trim().is_empty()
 }
 
-/// The words before a reply's quote, in the languages mail is mostly written in: "On … wrote:",
-/// "Am … schrieb …:", "Le … a écrit :", "El … escribió:", "Il … ha scritto:", "Op … schreef …:".
 fn introduces_quote(line: &str) -> bool {
     let line = line.trim();
     let says = |start: &str, ends: &[&str]| {
@@ -387,14 +355,12 @@ fn quoted(line: &str) -> bool {
     line.trim_start().starts_with('>')
 }
 
-/// A forwarded mail starts here.
 fn forwards(line: &str) -> bool {
     let line = line.trim();
     (line.starts_with("-----") && line.contains("Forwarded message"))
         || line == "Begin forwarded message:"
 }
 
-/// The byte where a plain mail's quote starts, where there is one to fold.
 fn text_cut(text: &str) -> Option<usize> {
     let mut lines: Vec<(usize, &str)> = Vec::new();
     let mut at = 0;
@@ -453,7 +419,6 @@ fn text_cut(text: &str) -> Option<usize> {
     None
 }
 
-/// "From: …" followed within a few lines by "Sent:" or "Date:", and "To:" or "Subject:".
 fn outlook_header(lines: &[(usize, &str)]) -> bool {
     let near: Vec<&str> = lines
         .iter()
@@ -491,7 +456,7 @@ mod tests {
         assert!(body.quote.ends_with("> Lunch on Friday?\r\n>"));
         assert_eq!(
             body.html,
-            r#"<div>Friday works.<div><br></div><div>Frank</div></div><br>"#
+            r"<div>Friday works.<div><br></div><div>Frank</div></div><br>"
         );
         assert!(body.quote_html.starts_with("<div><div>On Tue, 17 Nov 2026"));
         assert!(

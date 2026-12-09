@@ -1,7 +1,4 @@
-//! Gmail's labels as the Inbox's folders: Starred, Sent, Drafts and Important first, then
-//! the account's own labels by name. A label's id is made from its name, so it stays the
-//! same across runs (and the shell can keep it) without being written down anywhere.
-
+use crate::lock::lock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
@@ -9,27 +6,22 @@ use anyhow::{Result, anyhow};
 use super::Gm;
 use super::imap::{self, Folders, Row, Session};
 
-pub const STARRED: u32 = 1;
-pub const SENT: u32 = 2;
-pub const DRAFTS: u32 = 3;
-pub const IMPORTANT: u32 = 4;
-/// The account's own labels have ids from here up.
-pub const FIRST_LABEL: u32 = 1000;
-/// How often the account's labels are listed again (a label made on the web shows within it).
-const LIST_EVERY: Duration = Duration::from_secs(10 * 60);
+pub(super) const STARRED: u32 = 1;
+pub(super) const SENT: u32 = 2;
+pub(super) const DRAFTS: u32 = 3;
+pub(super) const IMPORTANT: u32 = 4;
+pub(super) const FIRST_LABEL: u32 = 1000;
+const LIST_EVERY: Duration = Duration::from_mins(10);
 
-/// A label's id: a hash of its name (FNV-1a) above FIRST_LABEL.
-pub fn id_of(label: &str) -> u32 {
+pub(super) fn id_of(label: &str) -> u32 {
     let hash = label.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
     });
     FIRST_LABEL + hash % (u32::MAX - FIRST_LABEL)
 }
 
-/// The folders as the shell lists them: (id, name, count). Drafts counts the drafts, a
-/// label its threads with something unread that the store holds; no IMAP on the way.
-pub fn list(gm: &Gm) -> Vec<(u32, String, u32)> {
-    let drafts = *gm.drafts.lock().unwrap();
+pub(super) fn list(gm: &Gm) -> Vec<(u32, String, u32)> {
+    let drafts = *lock(&gm.drafts);
     let mut folders = vec![
         (STARRED, "Starred".to_string(), 0),
         (SENT, "Sent".to_string(), 0),
@@ -46,8 +38,7 @@ pub fn list(gm: &Gm) -> Vec<(u32, String, u32)> {
     folders
 }
 
-/// How IMAP searches a folder's mails.
-pub fn criteria(folders: &Folders, folder: u32) -> Option<String> {
+pub(super) fn criteria(folders: &Folders, folder: u32) -> Option<String> {
     match folder {
         STARRED => Some(imap::gmail_search("is:starred")),
         SENT => Some(imap::gmail_search("in:sent")),
@@ -61,9 +52,10 @@ pub fn criteria(folders: &Folders, folder: u32) -> Option<String> {
     }
 }
 
-/// A thread's own labels (not Gmail's \Inbox, \Sent…), by name, sorted: the ones the
-/// account lists, when it's known what those are.
-pub fn of_thread<'a>(rows: impl IntoIterator<Item = &'a Row>, folders: &Folders) -> Vec<String> {
+pub(super) fn of_thread<'a>(
+    rows: impl IntoIterator<Item = &'a Row>,
+    folders: &Folders,
+) -> Vec<String> {
     let mut labels: Vec<String> = rows
         .into_iter()
         .flat_map(|row| row.labels.iter())
@@ -78,20 +70,15 @@ pub fn of_thread<'a>(rows: impl IntoIterator<Item = &'a Row>, folders: &Folders)
     labels
 }
 
-/// The account's labels listed again, at most every LIST_EVERY; a change is announced.
-pub async fn refresh(gm: &Gm, session: &mut Session) -> Result<()> {
-    let due = gm
-        .labels_listed
-        .lock()
-        .unwrap()
-        .is_none_or(|at| at.elapsed() >= LIST_EVERY);
+pub(super) async fn refresh(gm: &Gm, session: &mut Session) -> Result<()> {
+    let due = lock(&gm.labels_listed).is_none_or(|at| at.elapsed() >= LIST_EVERY);
     if !due {
         return Ok(());
     }
     let found = Folders::find(session).await?;
-    *gm.labels_listed.lock().unwrap() = Some(Instant::now());
+    *lock(&gm.labels_listed) = Some(Instant::now());
     let changed = {
-        let mut folders = gm.folders.lock().unwrap();
+        let mut folders = lock(&gm.folders);
         let changed = folders.labels != found.labels;
         folders.labels = found.labels;
         changed
@@ -102,7 +89,6 @@ pub async fn refresh(gm: &Gm, session: &mut Session) -> Result<()> {
     Ok(())
 }
 
-/// The account's label by name (or by its id, as the folders list it).
 fn named(folders: &Folders, label: &str) -> Result<String> {
     let id = label.parse::<u32>().ok();
     folders
@@ -113,8 +99,7 @@ fn named(folders: &Folders, label: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("Gmail has no label “{label}”"))
 }
 
-/// Puts a label on every mail of a thread, or takes it off.
-pub async fn label(gm: &Gm, chat: &str, label: &str, on: bool) -> Result<()> {
+pub(super) async fn label(gm: &Gm, chat: &str, label: &str, on: bool) -> Result<()> {
     let label = named(&gm.folders(), label)?;
     let change = format!(
         "{}X-GM-LABELS ({})",

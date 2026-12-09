@@ -1,12 +1,4 @@
-//! Mentions: who can be named in a chat (a group's members, or the person of a chat with
-//! one), marking whom a text names as WhatsApp does as it goes, and whether a message that
-//! came names you.
-//!
-//! WhatsApp writes a mention into the text as "@" and the digits of the person's id, and
-//! lists whom it means beside the text; "@all" in a group is everyone, marked apart (as a
-//! mention that isn't anyone's id). The store turns the digits back into names as it shows
-//! a message; here they are matched to members as a message goes.
-
+use crate::lock::lock;
 use anyhow::{Result, anyhow};
 use whatsapp_rust::Client;
 use whatsapp_rust::prelude::*;
@@ -14,8 +6,7 @@ use whatsapp_rust::wacore_binary::JidExt;
 
 use super::{LOOKUP, Wa};
 
-/// The digits of each "@123…" standing alone in `text`.
-pub fn tokens(text: &str) -> Vec<&str> {
+pub(super) fn tokens(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut rest = text;
     let mut before: Option<char> = None;
@@ -37,7 +28,6 @@ pub fn tokens(text: &str) -> Vec<&str> {
     found
 }
 
-/// The account's own ids' digits (number and hidden id).
 fn own(client: &Client) -> Vec<String> {
     [client.pn(), client.lid()]
         .into_iter()
@@ -50,8 +40,7 @@ fn digits_of(jid: &str) -> &str {
     jid.split(['@', ':']).next().unwrap_or(jid)
 }
 
-/// "@all" standing alone in `text`: everyone in a group.
-pub fn names_everyone(text: &str) -> bool {
+pub(super) fn names_everyone(text: &str) -> bool {
     let mut rest = text;
     let mut before: Option<char> = None;
     while let Some(at) = rest.find("@all") {
@@ -68,8 +57,7 @@ pub fn names_everyone(text: &str) -> bool {
     false
 }
 
-/// The message names you, or (in a group) everyone, or answers one of yours.
-pub fn names_you(client: &Client, message: &wa::Message, group: bool) -> bool {
+pub(super) fn names_you(client: &Client, message: &wa::Message, group: bool) -> bool {
     let Some(context) = message.get_base_message().context_info() else {
         return false;
     };
@@ -82,10 +70,7 @@ pub fn names_you(client: &Client, message: &wa::Message, group: bool) -> bool {
             && context.participant.as_deref().is_some_and(is_mine))
 }
 
-/// Marks whom `text` (the message's text or caption) names, as WhatsApp lists them beside
-/// it: a group's members by the digits after "@", "@all" as everyone; in a chat with one
-/// person, that person.
-pub async fn mark(client: &Client, chat: &Jid, message: &mut wa::Message, text: &str) {
+pub(super) async fn mark(client: &Client, chat: &Jid, message: &mut wa::Message, text: &str) {
     let wanted = tokens(text);
     let everyone = chat.is_group() && names_everyone(text);
     if wanted.is_empty() && !everyone {
@@ -104,7 +89,6 @@ pub async fn mark(client: &Client, chat: &Jid, message: &mut wa::Message, text: 
             _ => Vec::new(),
         }
     } else {
-        // the person of the chat, by either of their ids' digits
         let mut ids = vec![chat.to_non_ad()];
         if chat.is_lid()
             && let Ok(Some(entry)) = client.get_lid_pn_entry(chat).await
@@ -113,7 +97,7 @@ pub async fn mark(client: &Client, chat: &Jid, message: &mut wa::Message, text: 
         }
         ids.iter()
             .filter(|id| wanted.contains(&id.user_base()))
-            .map(|id| id.to_string())
+            .map(ToString::to_string)
             .collect()
     };
     if tagged.is_empty() && !everyone {
@@ -142,30 +126,23 @@ pub async fn mark(client: &Client, chat: &Jid, message: &mut wa::Message, text: 
     );
 }
 
-/// How many others are in a group (its members but you), kept ten minutes: for whether all
-/// of them have read a message. None if it can't be found out now.
-pub async fn group_size(wa: &Wa, chat: &str) -> Option<usize> {
+pub(super) async fn group_size(wa: &Wa, chat: &str) -> Option<usize> {
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
     use std::time::{Duration, Instant};
     static SIZES: LazyLock<Mutex<HashMap<String, (usize, Instant)>>> =
         LazyLock::new(Default::default);
-    if let Some((size, at)) = SIZES.lock().unwrap().get(chat)
-        && at.elapsed() < Duration::from_secs(600)
+    if let Some((size, at)) = lock(&SIZES).get(chat)
+        && at.elapsed() < Duration::from_mins(10)
     {
         return Some(*size);
     }
     let size = members(wa, chat).await.ok()?.len();
-    SIZES
-        .lock()
-        .unwrap()
-        .insert(chat.to_string(), (size, Instant::now()));
+    lock(&SIZES).insert(chat.to_string(), (size, Instant::now()));
     Some(size)
 }
 
-/// Whom a message in `chat` can mention, as (id, what to call them): a group's members but
-/// you (the ones with saved names first, then by name), or the person of a chat with one.
-pub async fn members(wa: &Wa, chat: &str) -> Result<Vec<(String, String)>> {
+pub(super) async fn members(wa: &Wa, chat: &str) -> Result<Vec<(String, String)>> {
     let jid: Jid = chat
         .parse()
         .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
@@ -184,16 +161,14 @@ pub async fn members(wa: &Wa, chat: &str) -> Result<Vec<(String, String)>> {
             continue;
         }
         let id = member.jid.to_non_ad_string();
-        // (learnt in passing: a hidden id's number, for its name)
         if member.jid.is_lid()
             && let Some(number) = &member.phone_number
         {
-            let _ = wa.store.set_alias(&number.to_non_ad_string(), &id);
+            wa.store.set_alias(&number.to_non_ad_string(), &id).ok();
         }
         let named = wa.store.name_of(&wa.canon_str(client, &id).await, "", true);
         found.push((id, named));
     }
-    // "~ their own" and bare numbers after the names you saved
     found.sort_by_key(|(_, name)| (name.starts_with(['~', '+']), name.to_lowercase()));
     Ok(found)
 }

@@ -1,7 +1,4 @@
-//! Searching what Telegram holds: the store has only the pages of each chat read so far,
-//! so a search first asks Telegram for its matches and keeps them; the store's own search
-//! then finds them among the rest.
-
+use crate::lock::lock;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -9,27 +6,19 @@ use anyhow::{Result, anyhow};
 
 use super::{Tg, sync};
 
-/// The most matches asked of Telegram per search.
 const MATCHES: usize = 50;
-/// A search on screen doesn't wait for Telegram longer than this (the store's matches
-/// show anyway).
+const MIN_QUERY_CHARS: usize = 2;
 const WAIT: Duration = Duration::from_secs(5);
-/// The same search asked again within this long (the list shown again) isn't asked of
-/// Telegram again: its matches are kept already.
-const AGAIN_AFTER: Duration = Duration::from_secs(60);
-/// The last search asked of Telegram: (chat, query, when).
+const AGAIN_AFTER: Duration = Duration::from_mins(1);
 static LAST: Mutex<Option<(String, String, Instant)>> = Mutex::new(None);
 
-/// Fetches Telegram's matches for `query` in a chat (empty: in every chat) into the store,
-/// not as new.
-pub async fn fetch(tg: &Tg, chat: &str, query: &str) -> Result<()> {
+pub(super) async fn fetch(tg: &Tg, chat: &str, query: &str) -> Result<()> {
     let query = query.trim();
-    // (one letter matches nearly everything: nothing worth asking for)
-    if query.chars().count() < 2 {
+    if query.chars().count() < MIN_QUERY_CHARS {
         return Ok(());
     }
     {
-        let mut last = LAST.lock().unwrap();
+        let mut last = lock(&LAST);
         if last
             .as_ref()
             .is_some_and(|(c, q, at)| c == chat && q == query && at.elapsed() < AGAIN_AFTER)

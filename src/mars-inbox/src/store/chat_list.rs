@@ -1,10 +1,10 @@
+use crate::lock::lock;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::names::title;
+use super::names::{Names, person_title_and_about};
 use super::{Chat, Store, fallback_name, now_ms};
 
-// id, a group's subject, (saved, their own, number), ..., and what to sort a search by
 const CHAT: &str = concat!(
     "SELECT c.id, c.name, ",
     known!("c.id"),
@@ -15,9 +15,8 @@ const CHAT: &str = concat!(
 );
 
 impl Store {
-    /// Every chat, archived ones too, most recent first.
-    pub fn every_chat(&self) -> Result<Vec<Chat>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn every_chat(&self) -> Result<Vec<Chat>> {
+        let db = lock(&self.db);
         let me = Self::me(&db);
         let sql = format!("{CHAT} WHERE c.last_ts > 0 ORDER BY c.last_ts DESC");
         let mut query = db.prepare_cached(&sql)?;
@@ -25,10 +24,8 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The archived chats, most recent first (a mail thread that is only a draft isn't one:
-    /// it lists among the drafts).
-    pub fn archived(&self, limit: u32) -> Result<Vec<Chat>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn archived(&self, limit: u32) -> Result<Vec<Chat>> {
+        let db = lock(&self.db);
         let me = Self::me(&db);
         let sql = format!(
             "{CHAT} WHERE c.last_ts > 0 AND c.archived = 1 AND c.kind != 'mail-draft' ORDER BY c.last_ts DESC LIMIT ?2"
@@ -43,32 +40,21 @@ impl Store {
     fn chat_row(db: &Connection, row: &rusqlite::Row, me: &str) -> rusqlite::Result<Chat> {
         let id: String = row.get(0)?;
         let subject: String = row.get(1)?;
-        let (saved, own, number): (String, String, String) =
-            (row.get(2)?, row.get(3)?, row.get(4)?);
+        let names = Names {
+            saved: row.get(2)?,
+            own: row.get(3)?,
+            number: row.get(4)?,
+        };
         let group: bool = row.get(5)?;
         let (name, about) = if group {
-            (
-                if subject.is_empty() {
-                    fallback_name(&id)
-                } else {
-                    subject
-                },
-                String::new(),
-            )
-        } else {
-            let is_me = !me.is_empty() && (number == me || id == me);
-            let name = title(&saved, &own, &number, &id, false, is_me);
-            // their own name beside a title that isn't it, as WhatsApp shows
-            let about = if saved.is_empty()
-                && !is_me
-                && !own.trim().is_empty()
-                && !name.contains(own.trim())
-            {
-                format!("~\u{202f}{}", own.trim())
+            let name = if subject.is_empty() {
+                fallback_name(&id)
             } else {
-                String::new()
+                subject
             };
-            (name, about)
+            (name, String::new())
+        } else {
+            person_title_and_about(&names, &id, me)
         };
         Ok(Chat {
             id,
@@ -102,8 +88,8 @@ impl Store {
         })
     }
 
-    pub fn chat(&self, chat: &str) -> Result<Option<Chat>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn chat(&self, chat: &str) -> Result<Option<Chat>> {
+        let db = lock(&self.db);
         let me = Self::me(&db);
         let sql = format!("{CHAT} WHERE c.id = ?2");
         Ok(db
@@ -113,15 +99,11 @@ impl Store {
             .optional()?)
     }
 
-    /// Most recent first; archived chats are left out. With `search` (a part of a name,
-    /// any case) it's everyone and every group by that name instead: archived chats too,
-    /// and contacts and groups with no messages yet (time 0), to start one.
-    pub fn chats(&self, limit: u32, search: &str) -> Result<Vec<Chat>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn chats(&self, limit: u32, search: &str) -> Result<Vec<Chat>> {
+        let db = lock(&self.db);
         let search = search.trim();
         let me = Self::me(&db);
         if search.is_empty() {
-            // pinned ones first, the last pinned at the top
             let sql = format!(
                 "{CHAT} WHERE c.last_ts > 0 AND c.archived = 0 ORDER BY c.pinned DESC, c.last_ts DESC LIMIT ?2"
             );

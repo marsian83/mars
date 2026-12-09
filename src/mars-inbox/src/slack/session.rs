@@ -1,10 +1,4 @@
-//! Signing in with the Slack session the browser already has: Zen's `d` cookie and the
-//! web client's token for each workspace, read from copies of Zen's profile databases (with
-//! their WAL, which holds what the browser hasn't written back yet). No browser runs.
-//!
-//! The chosen workspace is kept in `session.json` (readable by you alone); Zen is read again
-//! only when Slack ends that session.
-
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -16,42 +10,37 @@ use serde_json::Value;
 use super::api::{self, Api};
 use super::snappy;
 
-/// One workspace the browser is signed in to, as its local config tells.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Team {
+pub(super) struct Team {
     pub id: String,
     pub name: String,
-    /// "https://vectorshift.slack.com/"
     pub url: String,
-    /// "vectorshift"
     pub domain: String,
-    /// The workspace's icon, as an address.
     pub icon: String,
     pub token: String,
     pub user_id: String,
 }
 
+fn host_or_domain(url: &str, domain: &str) -> String {
+    api::host_of(url).map_or_else(|| format!("{domain}.slack.com"), str::to_string)
+}
+
 impl Team {
-    /// "vectorshift.slack.com": where its API is, and what the account is called.
-    pub fn host(&self) -> String {
-        api::host_of(&self.url)
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("{}.slack.com", self.domain))
+    pub(super) fn host(&self) -> String {
+        host_or_domain(&self.url, &self.domain)
     }
 }
 
-/// The workspace chosen, kept between runs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Session {
+pub(super) struct Session {
     pub team: String,
     pub domain: String,
     pub name: String,
     pub url: String,
     pub user_id: String,
     pub token: String,
-    /// The `d` cookie as Zen stores it.
     pub d: String,
     pub icon: String,
 }
@@ -59,7 +48,7 @@ pub struct Session {
 const FILE: &str = "session.json";
 
 impl Session {
-    pub fn of(team: &Team, d: &str) -> Self {
+    pub(super) fn of(team: &Team, d: &str) -> Self {
         Self {
             team: team.id.clone(),
             domain: team.domain.clone(),
@@ -72,25 +61,21 @@ impl Session {
         }
     }
 
-    pub fn host(&self) -> String {
-        api::host_of(&self.url)
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("{}.slack.com", self.domain))
+    pub(super) fn host(&self) -> String {
+        host_or_domain(&self.url, &self.domain)
     }
 
-    pub fn load(dir: &Path) -> Option<Self> {
-        let text = std::fs::read_to_string(dir.join(FILE)).ok()?;
+    pub(super) fn load(dir: &Path) -> Option<Self> {
+        let text = fs::read_to_string(dir.join(FILE)).ok()?;
         serde_json::from_str(&text)
             .ok()
             .filter(|s: &Session| !s.token.is_empty() && !s.d.is_empty())
     }
-
-    /// Kept readable by you alone, written whole or not at all.
-    pub fn save(&self, dir: &Path) -> Result<()> {
+    pub(super) fn save(&self, dir: &Path) -> Result<()> {
         use std::io::Write as _;
         use std::os::unix::fs::OpenOptionsExt as _;
         let part = dir.join(format!("{FILE}.part"));
-        let mut file = std::fs::OpenOptions::new()
+        let mut file = fs::OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
@@ -98,22 +83,20 @@ impl Session {
             .open(&part)?;
         file.write_all(serde_json::to_string_pretty(self)?.as_bytes())?;
         file.sync_all()?;
-        std::fs::rename(part, dir.join(FILE))?;
+        fs::rename(part, dir.join(FILE))?;
         Ok(())
     }
 
-    pub fn forget(dir: &Path) -> Result<()> {
-        match std::fs::remove_file(dir.join(FILE)) {
+    pub(super) fn forget(dir: &Path) -> Result<()> {
+        match fs::remove_file(dir.join(FILE)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
         }
     }
 }
 
-/// Zen's default profile under `root` (`~/.zen`): the one its `[Install…]` section names,
-/// else the profile marked `Default=1`.
-pub fn zen_profile(root: &Path) -> Option<PathBuf> {
-    let ini = std::fs::read_to_string(root.join("profiles.ini")).ok()?;
+pub(super) fn zen_profile(root: &Path) -> Option<PathBuf> {
+    let ini = fs::read_to_string(root.join("profiles.ini")).ok()?;
     let path = default_profile(&ini)?;
     let path = Path::new(&path);
     Some(if path.is_absolute() {
@@ -161,31 +144,27 @@ fn default_profile(ini: &str) -> Option<String> {
         .or_else(|| (profiles.len() == 1).then(|| profiles.remove(0)))
 }
 
-/// A live database copied (with its WAL) into `dir` to be read there: the browser keeps
-/// writing the original, and what's in its WAL isn't in the main file yet.
 fn copied(database: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
+    fs::create_dir_all(dir)?;
     let copy = dir.join(name);
     for suffix in ["-wal", "-shm"] {
-        let _ = std::fs::remove_file(dir.join(format!("{name}{suffix}")));
+        fs::remove_file(dir.join(format!("{name}{suffix}"))).ok();
     }
-    std::fs::copy(database, &copy).with_context(|| format!("copying {}", database.display()))?;
+    fs::copy(database, &copy).with_context(|| format!("copying {}", database.display()))?;
     let wal = PathBuf::from(format!("{}-wal", database.display()));
     if wal.exists() {
-        std::fs::copy(&wal, dir.join(format!("{name}-wal")))?;
+        fs::copy(&wal, dir.join(format!("{name}-wal")))?;
     }
     Ok(copy)
 }
 
 fn open(copy: &Path) -> Result<Connection> {
-    // (read-write on our own copy, so SQLite takes in what its WAL holds)
     Ok(Connection::open_with_flags(
         copy,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?)
 }
 
-/// The `d` cookie (as stored: percent-encoded), outside container tabs.
 fn cookie(copy: &Path) -> Result<Option<String>> {
     let db = open(copy)?;
     Ok(db
@@ -198,8 +177,6 @@ fn cookie(copy: &Path) -> Result<Option<String>> {
         .optional()?)
 }
 
-/// The web client's `localConfig_v2` (JSON), as Firefox keeps it in its local storage:
-/// raw Snappy when `compression_type` is 1, UTF-8 when `conversion_type` is 1 (else UTF-16).
 fn local_config(copy: &Path) -> Result<Option<Value>> {
     let db = open(copy)?;
     let row: Option<(i64, i64, Vec<u8>)> = db
@@ -227,8 +204,7 @@ fn local_config(copy: &Path) -> Result<Option<Value>> {
     Ok(Some(serde_json::from_str(&text)?))
 }
 
-/// The workspaces in the web client's config, an enterprise's own entry (`E…`) left out.
-pub fn teams_of(config: &Value) -> Vec<Team> {
+pub(super) fn teams_of(config: &Value) -> Vec<Team> {
     let Some(teams) = config.get("teams").and_then(Value::as_object) else {
         return Vec::new();
     };
@@ -271,7 +247,6 @@ pub fn teams_of(config: &Value) -> Vec<Team> {
     found
 }
 
-/// A workspace's icon address: the string itself, or the largest of Slack's sizes.
 fn icon_of(icon: Option<&Value>) -> String {
     match icon {
         Some(Value::String(url)) => url.clone(),
@@ -291,22 +266,19 @@ fn icon_of(icon: Option<&Value>) -> String {
     }
 }
 
-/// The copies of Zen's databases (they hold the cookie and the tokens), removed however
-/// reading them ends.
 struct Copies<'a>(&'a Path);
 
 impl Drop for Copies<'_> {
     fn drop(&mut self) {
         for name in ["cookies.sqlite", "data.sqlite"] {
             for suffix in ["", "-wal", "-shm"] {
-                let _ = std::fs::remove_file(self.0.join(format!("{name}{suffix}")));
+                fs::remove_file(self.0.join(format!("{name}{suffix}"))).ok();
             }
         }
     }
 }
 
-/// What Zen's profile holds: the `d` cookie, and the workspaces with their tokens.
-pub fn read_zen(profile: &Path, scratch: &Path) -> Result<(String, Vec<Team>)> {
+pub(super) fn read_zen(profile: &Path, scratch: &Path) -> Result<(String, Vec<Team>)> {
     let _copies = Copies(scratch);
     let cookies = copied(&profile.join("cookies.sqlite"), scratch, "cookies.sqlite")?;
     let d = cookie(&cookies)?.filter(|d| !d.is_empty());
@@ -322,18 +294,14 @@ pub fn read_zen(profile: &Path, scratch: &Path) -> Result<(String, Vec<Team>)> {
     Ok((d, config.as_ref().map(teams_of).unwrap_or_default()))
 }
 
-/// The web client's token in a workspace's page (`ssb/redirect`): `"api_token":"xoxc-…"`.
-pub fn token_in_page(html: &str) -> Option<String> {
+pub(super) fn token_in_page(html: &str) -> Option<String> {
     let at = html.find("\"api_token\":\"xoxc-")? + "\"api_token\":\"".len();
     let token: String = html[at..].chars().take_while(|c| *c != '"').collect();
     (token.len() > 10 && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
         .then_some(token)
 }
 
-/// The workspace signed in with this cookie, its token checked (`auth.test`); a token that
-/// no longer works is fetched again from the workspace's page once. None when it isn't
-/// signed in at all.
-pub async fn checked(team: &Team, d: &str, ua: &str) -> Option<Team> {
+pub(super) async fn checked(team: &Team, d: &str, ua: &str) -> Option<Team> {
     let mut team = team.clone();
     let host = team.host();
     if !team.token.is_empty() {
@@ -396,17 +364,14 @@ mod tests {
     fn scratch(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("mars-inbox-slack-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&dir).ok();
+        fs::create_dir_all(&dir).unwrap();
         dir
     }
-
-    /// A made-up profile: a cookies.sqlite with Slack's `d` (and a container tab's, and
-    /// another site's), and the app's local storage holding `localConfig_v2` compressed.
     fn made_up_profile(root: &Path, compressed: bool) -> PathBuf {
         let profile = root.join("Profiles/abc.Default (release)");
-        std::fs::create_dir_all(profile.join("storage/default/https+++app.slack.com/ls")).unwrap();
-        std::fs::write(
+        fs::create_dir_all(profile.join("storage/default/https+++app.slack.com/ls")).unwrap();
+        fs::write(
             root.join("profiles.ini"),
             "[Profile1]\nName=Other\nIsRelative=1\nPath=Profiles/zzz.other\n\n\
              [Profile0]\nName=Default (release)\nIsRelative=1\nPath=Profiles/abc.Default (release)\nDefault=1\n\n\
@@ -426,7 +391,6 @@ mod tests {
                     ('', 'd-s', '1700000000', '.slack.com', '/', 50);",
             )
             .unwrap();
-        // (kept open: what it wrote is still in its WAL when the profile is read)
         std::mem::forget(cookies);
         let config = serde_json::json!({
             "teams": {
@@ -460,13 +424,11 @@ mod tests {
             .unwrap();
         profile
     }
-
-    /// Snappy of only literals (a valid stream, as a compressor might write for short text).
     fn literal_snappy(bytes: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut n = bytes.len();
         loop {
-            let low = (n & 0x7f) as u8;
+            let low = u8::try_from(n & 0x7f).unwrap();
             n >>= 7;
             if n == 0 {
                 out.push(low);
@@ -475,7 +437,7 @@ mod tests {
             out.push(low | 0x80);
         }
         for chunk in bytes.chunks(60) {
-            out.push(((chunk.len() - 1) as u8) << 2);
+            out.push(u8::try_from(chunk.len() - 1).unwrap() << 2);
             out.extend_from_slice(chunk);
         }
         out
@@ -507,26 +469,15 @@ mod tests {
                 (teams[0].domain.as_str(), teams[0].icon.as_str()),
                 ("another", "https://b/i.png")
             );
-            // the copies are gone again, also when reading fails
-            assert!(
-                std::fs::read_dir(root.join("copies"))
-                    .unwrap()
-                    .next()
-                    .is_none()
-            );
-            std::fs::write(
+            assert!(fs::read_dir(root.join("copies")).unwrap().next().is_none());
+            fs::write(
                 profile.join("storage/default/https+++app.slack.com/ls/data.sqlite"),
                 b"not a database",
             )
             .unwrap();
             assert!(read_zen(&profile, &root.join("copies")).is_err());
-            assert!(
-                std::fs::read_dir(root.join("copies"))
-                    .unwrap()
-                    .next()
-                    .is_none()
-            );
-            let _ = std::fs::remove_dir_all(&root);
+            assert!(fs::read_dir(root.join("copies")).unwrap().next().is_none());
+            fs::remove_dir_all(&root).ok();
         }
     }
 
@@ -568,17 +519,13 @@ mod tests {
         session.save(&dir).unwrap();
         assert_eq!(Session::load(&dir), Some(session.clone()));
         assert_eq!(
-            std::fs::metadata(dir.join(FILE))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
+            fs::metadata(dir.join(FILE)).unwrap().permissions().mode() & 0o777,
             0o600
         );
         assert_eq!(session.host(), "w.slack.com");
         Session::forget(&dir).unwrap();
         assert_eq!(Session::load(&dir), None);
         Session::forget(&dir).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
+        fs::remove_dir_all(&dir).ok();
     }
 }

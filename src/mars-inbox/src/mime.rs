@@ -1,7 +1,4 @@
-//! What a file is, for a service that has to say so when it sends one.
-
-/// What a file is, from how it starts, else from its name.
-pub fn mime_of(name: &str, bytes: &[u8]) -> &'static str {
+pub(crate) fn mime_of(name: &str, bytes: &[u8]) -> &'static str {
     let starts = |magic: &[u8]| bytes.starts_with(magic);
     if starts(b"\xFF\xD8\xFF") {
         return "image/jpeg";
@@ -54,9 +51,9 @@ mod tests {
     use super::mime_of;
 
     #[test]
-    fn kinds_of_files() {
+    fn a_file_is_known_by_how_it_starts_then_by_its_name() {
         assert_eq!(mime_of("a.bin", b"\xFF\xD8\xFF\xE0rest"), "image/jpeg");
-        assert_eq!(mime_of("photo.jpg", b"\x89PNG\r\n\x1a\nrest"), "image/png"); // what it is, not what it's called
+        assert_eq!(mime_of("photo.jpg", b"\x89PNG\r\n\x1a\nrest"), "image/png");
         assert_eq!(mime_of("a", b"RIFF\0\0\0\0WEBPVP8 "), "image/webp");
         assert_eq!(mime_of("a.m4a", b"\0\0\0\x20ftypM4A "), "audio/mp4");
         assert_eq!(mime_of("a.mp4", b"\0\0\0\x20ftypisom"), "video/mp4");

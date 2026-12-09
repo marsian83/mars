@@ -1,14 +1,13 @@
-//! Sending a contact (a vCard, as a phone shares one) or a place.
-
+use crate::clock::unix_now;
 use anyhow::{Result, anyhow, bail};
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::waproto::codec;
 
-use super::{Wa, is_group, now_secs, send_in};
+use super::{Wa, is_group, send_in};
+use crate::bus::Place;
 use crate::store::{Message, phone, status};
 
-/// The vCard a phone sends for someone: their name, and their number marked as WhatsApp's.
-pub fn vcard(name: &str, number_id: &str) -> String {
+pub(super) fn vcard(name: &str, number_id: &str) -> String {
     let digits = number_id.split(['@', ':']).next().unwrap_or(number_id);
     let name = name.replace(['\r', '\n'], " ");
     let escaped = name
@@ -21,8 +20,7 @@ pub fn vcard(name: &str, number_id: &str) -> String {
     )
 }
 
-/// Shares `person` (a chat's id: someone you have a chat with or a contact) in `chat`.
-pub async fn contact(wa: &Wa, chat: &str, person: &str) -> Result<String> {
+pub(super) async fn contact(wa: &Wa, chat: &str, person: &str) -> Result<String> {
     let Some(number) = wa.store.number_of(person) else {
         bail!("their number isn't known here, so they can't be shared from here");
     };
@@ -31,20 +29,18 @@ pub async fn contact(wa: &Wa, chat: &str, person: &str) -> Result<String> {
     card.display_name = Some(name.clone());
     card.vcard = Some(vcard(&name, &number));
     let mut message = wa::Message::default();
-    message.contact_message = whatsapp_rust::buffa::MessageField::some(card);
+    message.contact_message = MessageField::some(card);
     sent(wa, chat, message, "contact", &format!("Contact: {name}")).await
 }
 
-/// Shares a place in `chat`: where it is, and what it's called (both may be empty).
-pub async fn place(
-    wa: &Wa,
-    chat: &str,
-    latitude: f64,
-    longitude: f64,
-    name: &str,
-    address: &str,
-) -> Result<String> {
-    if !(-90.0..=90.0).contains(&latitude) || !(-180.0..=180.0).contains(&longitude) {
+pub(super) async fn place(wa: &Wa, chat: &str, at: &Place<'_>) -> Result<String> {
+    let Place {
+        latitude,
+        longitude,
+        name,
+        address,
+    } = *at;
+    if !at.on_earth() {
         bail!("that isn't a place on Earth");
     }
     let mut place = wa::message::LocationMessage::default();
@@ -53,7 +49,7 @@ pub async fn place(
     place.name = Some(name.to_string()).filter(|n| !n.is_empty());
     place.address = Some(address.to_string()).filter(|a| !a.is_empty());
     let mut message = wa::Message::default();
-    message.location_message = whatsapp_rust::buffa::MessageField::some(place);
+    message.location_message = MessageField::some(place);
     let line = if name.is_empty() {
         "Location".to_string()
     } else {
@@ -62,7 +58,6 @@ pub async fn place(
     sent(wa, chat, message, "location", &line).await
 }
 
-/// Sends `message` and keeps it as ours, shown as its kind is.
 async fn sent(wa: &Wa, chat: &str, message: wa::Message, kind: &str, text: &str) -> Result<String> {
     let client = wa.client()?;
     let to: Jid = chat
@@ -77,7 +72,7 @@ async fn sent(wa: &Wa, chat: &str, message: wa::Message, kind: &str, text: &str)
         sender: "",
         sender_name: "",
         from_me: true,
-        ts: now_secs(),
+        ts: unix_now(),
         kind,
         text,
         quoted: "",
@@ -85,7 +80,7 @@ async fn sent(wa: &Wa, chat: &str, message: wa::Message, kind: &str, text: &str)
         status: status::SENT,
         raw: Some(&raw),
     };
-    wa.store.add_message(&kept, is_group(chat), true)?;
+    wa.store.add_message(kept, is_group(chat), true)?;
     if let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, &id)) {
         bus.message(chat, shown).await;
     }

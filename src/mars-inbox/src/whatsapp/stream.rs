@@ -1,18 +1,3 @@
-//! A message's file fetched straight to disk, and how far it can be trusted as it comes,
-//! so a video plays before it is whole.
-//!
-//! WhatsApp checks a file whole: a MAC over all of it, at its end. A video or a voice
-//! message may also carry a "streaming sidecar": a 10-byte HMAC for every 64 KiB window
-//! of its encrypted form, each window starting with the 16 bytes before it (the first
-//! with the starting block, the IV), so it carries the cipher's chaining. (Worked out
-//! against WhatsApp's own videos, 2026-11-13: whatsapp-rust's uploads put the 16 bytes
-//! after the window instead, which WhatsApp's don't match.) whatsapp-rust hands us the file decrypted, as it comes; encrypting
-//! it again is the same bytes WhatsApp encrypted (the key and the starting block are the
-//! message's), so each window is checked against the sidecar as soon as it is here. What
-//! the shell is told it may play (`checked`) is only ever what has passed. A window that
-//! doesn't match stops the fetch. The end, past the last whole window, is checked by the
-//! whole-file MAC whatsapp-rust checks anyway.
-
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
@@ -30,16 +15,14 @@ const WINDOW: usize = 64 * 1024;
 const OVERLAP: usize = 16;
 const TAG: usize = 10;
 
-/// How far a fetch has got: bytes written, and of those, checked.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Got {
+pub(super) struct Got {
     pub written: u64,
     pub checked: u64,
 }
 
-/// The keys and the sidecar to check against.
 #[derive(Clone)]
-pub struct Sidecar {
+pub(super) struct Sidecar {
     key: [u8; 32],
     iv: [u8; 16],
     mac_key: [u8; 32],
@@ -47,7 +30,7 @@ pub struct Sidecar {
 }
 
 impl Sidecar {
-    pub fn new(media_key: &[u8], media_type: MediaType, tags: &[u8]) -> Option<Self> {
+    pub(super) fn new(media_key: &[u8], media_type: MediaType, tags: &[u8]) -> Option<Self> {
         if tags.is_empty() || !tags.len().is_multiple_of(TAG) {
             return None;
         }
@@ -61,16 +44,11 @@ impl Sidecar {
     }
 }
 
-/// The checking under way: the file encrypted again, a window at a time.
 struct Check {
     sidecar: Sidecar,
     cbc: cbc::Encryptor<Aes256>,
-    /// What came that isn't a whole block yet.
     loose: Vec<u8>,
-    /// The encrypted bytes from the start of the window being checked (its 16 bytes of
-    /// what came before first).
     window: Vec<u8>,
-    /// Which window that is.
     index: usize,
 }
 
@@ -88,8 +66,6 @@ impl Check {
         }
     }
 
-    /// Takes what came; gives how far from the start is checked now (None: unchanged),
-    /// or an error if a window isn't what was sent.
     fn take(&mut self, data: &[u8]) -> std::io::Result<Option<u64>> {
         self.loose.extend_from_slice(data);
         let whole = self.loose.len() / 16 * 16;
@@ -98,8 +74,6 @@ impl Check {
         }
         let start = self.window.len();
         self.window.extend(self.loose.drain(..whole));
-        // (window i is the encrypted bytes [i*64K - 16, (i+1)*64K): once checked, the
-        // file is good up to (i+1)*64K)
         let (blocks, _) = Block::<Aes256>::slice_as_chunks_mut(&mut self.window[start..]);
         self.cbc.encrypt_blocks(blocks);
         let mut moved = None;
@@ -126,8 +100,7 @@ impl Check {
     }
 }
 
-/// A file being fetched into: written as it comes, and told (`Got`) as it goes.
-pub struct Checked {
+pub(super) struct Checked {
     file: File,
     got: Got,
     told: watch::Sender<Got>,
@@ -136,7 +109,10 @@ pub struct Checked {
 }
 
 impl Checked {
-    pub fn create(path: &Path, sidecar: Option<Sidecar>) -> Result<(Self, watch::Receiver<Got>)> {
+    pub(super) fn create(
+        path: &Path,
+        sidecar: Option<Sidecar>,
+    ) -> Result<(Self, watch::Receiver<Got>)> {
         let (told, heard) = watch::channel(Got::default());
         let check = sidecar.clone().map(Check::new);
         Ok((
@@ -159,7 +135,6 @@ impl Write for Checked {
         if let Some(check) = self.check.as_mut()
             && let Some(upto) = check.take(&buf[..n])?
         {
-            // (the file on disk has it: the shell reads it from there)
             self.file.flush()?;
             self.got.checked = upto.min(self.got.written);
         }
@@ -176,7 +151,6 @@ impl Seek for Checked {
     fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
         let at = self.file.seek(to)?;
         if at != self.got.written {
-            // a retry starts over: so does the checking
             self.got = Got {
                 written: at,
                 checked: 0,
@@ -205,15 +179,16 @@ impl whatsapp_rust::download::DownloadWriter for Checked {
 mod tests {
     use super::*;
 
-    /// A video as WhatsApp sends one: its key, and its sidecar made the way theirs is.
     fn video(len: usize) -> (Vec<u8>, [u8; 32], Vec<u8>) {
-        let plain: Vec<u8> = (0..len).map(|i| (i * 7 % 251) as u8).collect();
+        let plain: Vec<u8> = (0..len)
+            .map(|i| u8::try_from(i * 7 % 251).unwrap())
+            .collect();
         let key = [5u8; 32];
         let (iv, cipher_key, mac_key) =
             DownloadUtils::get_media_keys(&key, MediaType::Video).unwrap();
         let mut sealed = plain.clone();
         let pad = 16 - sealed.len() % 16;
-        sealed.extend(std::iter::repeat_n(pad as u8, pad));
+        sealed.extend(std::iter::repeat_n(u8::try_from(pad).unwrap(), pad));
         let mut cbc = cbc::Encryptor::<Aes256>::new(&cipher_key.into(), &iv.into());
         let (blocks, _) = Block::<Aes256>::slice_as_chunks_mut(&mut sealed);
         cbc.encrypt_blocks(blocks);
@@ -242,7 +217,6 @@ mod tests {
                 checked = upto;
             }
         }
-        // four whole windows are in 300 000 bytes
         assert_eq!(checked, 4 * WINDOW as u64);
     }
 
@@ -251,7 +225,7 @@ mod tests {
         let (mut plain, key, tags) = video(200_000);
         plain[70_000] ^= 1;
         let mut check = Check::new(Sidecar::new(&key, MediaType::Video, &tags).unwrap());
-        assert_eq!(check.take(&plain[..66_000]).unwrap(), Some(WINDOW as u64)); // (the first is good)
+        assert_eq!(check.take(&plain[..66_000]).unwrap(), Some(WINDOW as u64));
         assert!(check.take(&plain[66_000..]).is_err());
     }
 }

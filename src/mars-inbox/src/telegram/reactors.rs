@@ -12,10 +12,11 @@ const LISTED_AT_MOST: i32 = 100;
 const REFRESHED_AT_MOST: u32 = 50;
 const DELETED: &str = "Deleted Account";
 
-/// Who answered a message with each emoji, newest first ("You" for you). A channel keeps its
-/// readers' reactions to itself: there, nobody. Telegram calls a message without reactions
-/// (or deleted) an invalid one: what is held of its reactions is out of date, so asked again.
-pub async fn reactors(tg: &Tg, chat: &str, message: &str) -> Result<Vec<(String, Vec<String>)>> {
+pub(super) async fn reactors(
+    tg: &Tg,
+    chat: &str,
+    message: &str,
+) -> Result<Vec<(String, Vec<String>)>> {
     let client = tg.client()?;
     let peer = sync::peer_ref(tg, chat).await?;
     let asked = tl::functions::messages::GetMessageReactionsList {
@@ -53,9 +54,7 @@ pub async fn reactors(tg: &Tg, chat: &str, message: &str) -> Result<Vec<(String,
     Ok(reactors_by_emoji(pairs))
 }
 
-/// A supergroup's or channel's reactions aren't told as they change, only asked for: as
-/// Telegram's own apps do, its newest messages' are asked again each time it comes on screen.
-pub async fn refresh_newest(tg: &Tg, chat: &str) -> Result<()> {
+pub(super) async fn refresh_newest(tg: &Tg, chat: &str) -> Result<()> {
     if !sync::peer_id(chat).is_some_and(|peer| peer.kind() == PeerKind::Channel) {
         return Ok(());
     }

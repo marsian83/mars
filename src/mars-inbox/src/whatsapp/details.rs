@@ -1,6 +1,3 @@
-//! What a message shows besides its line, read from the kept message each time it is
-//! shown: a link's preview, a place, a contact card, a document's name and pages.
-
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::waproto::codec;
 use whatsapp_rust::waproto::whatsapp as wa;
@@ -9,50 +6,44 @@ use super::Wa;
 use super::media::keep_thumb;
 use crate::store::Shown;
 
-pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
+pub(super) fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
     if !matches!(
         shown.kind.as_str(),
         "text" | "location" | "contact" | "document"
     ) {
         return;
     }
-    let Some(raw) = wa
+    let Some(message) = kept_message(wa, chat, &shown.id) else {
+        return;
+    };
+    let thumb = describe(wa, chat, shown, &message);
+    strip_nul_bytes(shown);
+    if let Some(thumb) = thumb.filter(|t| !t.is_empty()) {
+        shown.thumb = keep_thumb(wa, chat, &shown.id, thumb);
+    }
+}
+
+fn kept_message(wa: &Wa, chat: &str, id: &str) -> Option<wa::Message> {
+    let raw = wa
         .store
-        .raw(chat, &shown.id)
+        .raw(chat, id)
         .ok()
         .flatten()
-        .and_then(|(raw, _)| raw)
-    else {
-        return;
-    };
-    let Ok(message) = codec::message_decode(&raw) else {
-        return;
-    };
+        .and_then(|(raw, _)| raw)?;
+    codec::message_decode(&raw).ok()
+}
+
+fn describe<'a>(
+    wa: &Wa,
+    chat: &str,
+    shown: &mut Shown,
+    message: &'a wa::Message,
+) -> Option<&'a [u8]> {
     let base = message.get_base_message();
-    let mut thumb: Option<&[u8]> = None;
     if let Some(text) = base.extended_text_message.as_option() {
-        // a Status post's colour and typeface
-        if let Some(argb) = text
-            .background_argb
-            .filter(|_| chat == crate::store::STATUS_CHAT)
-        {
-            shown.background = format!("#{:06x}", argb & 0x00FF_FFFF);
-            shown.font = text.font.map_or(0, |font| font as u32);
-        }
-        // a preview only where the sender's app made one (a title); a bare link is just text
-        let title = text.title.as_deref().unwrap_or("");
-        if !title.is_empty() {
-            shown.url = text.matched_text.clone().unwrap_or_default();
-            shown.title = title.to_string();
-            shown.description = text.description.clone().unwrap_or_default();
-            thumb = text.jpeg_thumbnail.as_deref();
-            // the big card's picture, as the poster (fetched once)
-            if let Some((large, width, height)) = super::links::large(wa, chat, &shown.id, text) {
-                shown.poster = large;
-                (shown.width, shown.height) = (width, height);
-            }
-        }
-    } else if let Some(place) = base.location_message.as_option() {
+        return describe_link(wa, chat, shown, text);
+    }
+    if let Some(place) = base.location_message.as_option() {
         shown.latitude = place.degrees_latitude.unwrap_or(0.0);
         shown.longitude = place.degrees_longitude.unwrap_or(0.0);
         shown.title = place.name.clone().unwrap_or_default();
@@ -62,48 +53,78 @@ pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
             .clone()
             .filter(|url| !url.is_empty())
             .unwrap_or_else(|| map_url(shown.latitude, shown.longitude));
-        thumb = place.jpeg_thumbnail.as_deref();
-    } else if let Some(place) = base.live_location_message.as_option() {
+        return place.jpeg_thumbnail.as_deref();
+    }
+    if let Some(place) = base.live_location_message.as_option() {
         shown.latitude = place.degrees_latitude.unwrap_or(0.0);
         shown.longitude = place.degrees_longitude.unwrap_or(0.0);
         shown.title = "Live location".to_string();
         shown.description = place.caption.clone().unwrap_or_default();
         shown.url = map_url(shown.latitude, shown.longitude);
-        thumb = place.jpeg_thumbnail.as_deref();
-    } else if let Some(contact) = base.contact_message.as_option() {
+        return place.jpeg_thumbnail.as_deref();
+    }
+    if let Some(contact) = base.contact_message.as_option() {
         shown.title = contact.display_name.clone().unwrap_or_default();
         shown.people = people(contact);
-    } else if let Some(contacts) = base.contacts_array_message.as_option() {
+        return None;
+    }
+    if let Some(contacts) = base.contacts_array_message.as_option() {
         shown.title = contacts.display_name.clone().unwrap_or_default();
         shown.people = contacts.contacts.iter().flat_map(people).collect();
-    } else if let Some(document) = base.document_message.as_option() {
-        shown.title = document
-            .file_name
-            .clone()
-            .or_else(|| document.title.clone())
-            .unwrap_or_default();
-        shown.mime = document.mimetype.clone().unwrap_or_default();
-        shown.pages = document.page_count.unwrap_or(0);
-        thumb = document.jpeg_thumbnail.as_deref();
+        return None;
     }
+    let document = base.document_message.as_option()?;
+    shown.title = document
+        .file_name
+        .clone()
+        .or_else(|| document.title.clone())
+        .unwrap_or_default();
+    shown.mime = document.mimetype.clone().unwrap_or_default();
+    shown.pages = document.page_count.unwrap_or(0);
+    document.jpeg_thumbnail.as_deref()
+}
+
+fn describe_link<'a>(
+    wa: &Wa,
+    chat: &str,
+    shown: &mut Shown,
+    text: &'a wa::message::ExtendedTextMessage,
+) -> Option<&'a [u8]> {
+    if let Some(argb) = text
+        .background_argb
+        .filter(|_| chat == crate::store::STATUS_CHAT)
+    {
+        shown.background = format!("#{:06x}", argb & 0x00FF_FFFF);
+        shown.font = text.font.map_or(0, |font| font as u32);
+    }
+    let title = text.title.as_deref().unwrap_or("");
+    if title.is_empty() {
+        return None;
+    }
+    shown.url = text.matched_text.clone().unwrap_or_default();
+    shown.title = title.to_string();
+    shown.description = text.description.clone().unwrap_or_default();
+    if let Some((large, width, height)) = super::links::large(wa, chat, &shown.id, text) {
+        shown.poster = large;
+        (shown.width, shown.height) = (width, height);
+    }
+    text.jpeg_thumbnail.as_deref()
+}
+
+fn strip_nul_bytes(shown: &mut Shown) {
     for field in [&mut shown.title, &mut shown.description, &mut shown.url] {
         if field.contains('\0') {
-            *field = field.replace('\0', ""); // (D-Bus strings can't hold them)
+            *field = field.replace('\0', "");
         }
-    }
-    if let Some(thumb) = thumb.filter(|t| !t.is_empty()) {
-        shown.thumb = keep_thumb(wa, chat, &shown.id, thumb);
     }
 }
 
-/// Where a place opens: OpenStreetMap, at a street's zoom.
-pub fn map_url(latitude: f64, longitude: f64) -> String {
+pub(super) fn map_url(latitude: f64, longitude: f64) -> String {
     format!(
         "https://www.openstreetmap.org/?mlat={latitude:.6}&mlon={longitude:.6}#map=17/{latitude:.6}/{longitude:.6}"
     )
 }
 
-/// The people a contact card holds: "name\tnumber\twhatsapp id" for each number.
 fn people(contact: &wa::message::ContactMessage) -> Vec<String> {
     let name = contact.display_name.clone().unwrap_or_default();
     let card = contact.vcard.as_deref().unwrap_or("");
@@ -122,7 +143,6 @@ fn people(contact: &wa::message::ContactMessage) -> Vec<String> {
     out
 }
 
-/// A vCard's lines, folded ones joined again (a line that starts with a space goes on the one before).
 fn lines(card: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for line in card.split('\n').map(|l| l.trim_end_matches('\r')) {
@@ -137,7 +157,6 @@ fn lines(card: &str) -> Vec<String> {
     out
 }
 
-/// The value of a vCard property ("FN"), its parameters and any group ("item1.") aside.
 fn field(card: &str, name: &str) -> Option<String> {
     lines(card).into_iter().find_map(|line| {
         let (key, value) = line.split_once(':')?;
@@ -147,7 +166,6 @@ fn field(card: &str, name: &str) -> Option<String> {
     })
 }
 
-/// Each telephone number on the card, with the WhatsApp number it is (waid=) if it says.
 fn numbers(card: &str) -> Vec<(String, Option<String>)> {
     lines(card)
         .into_iter()

@@ -1,8 +1,3 @@
-//! A chat's details (a person's about and number, a group's description and members) and
-//! what can be done to it from there: block, leave, the invite link, auto-delete, and a
-//! group admin's changes. What Telegram itself says about a change (its "… renamed the
-//! group" line) comes back as an update, like any message.
-
 use std::future::Future;
 use std::time::Duration;
 
@@ -15,11 +10,9 @@ use grammers_tl_types as tl;
 use log::warn;
 
 use super::{Tg, media, sync};
-use crate::store::{ChatInfo, phone};
+use crate::store::{ChatFacts, ChatInfo, phone};
 
-/// Details asked of Telegram stop being waited for after this long.
 const LOOKUP: Duration = Duration::from_secs(15);
-/// The most members listed for a group (a big one's first), and offered to mention.
 const MEMBERS: usize = 200;
 
 async fn timed<T>(what: &str, f: impl Future<Output = Result<T, InvocationError>>) -> Result<T> {
@@ -29,13 +22,10 @@ async fn timed<T>(what: &str, f: impl Future<Output = Result<T, InvocationError>
         .map_err(|e| anyhow!("{e}"))
 }
 
-/// Telegram refuses a change to what is so already; that's no failure here.
 fn unchanged(e: &InvocationError) -> bool {
     matches!(e, InvocationError::Rpc(rpc) if rpc.name.ends_with("_NOT_MODIFIED"))
 }
 
-/// The picture at full size, as a file beside the small one (fetched each time it's asked
-/// for: the details are opened rarely, and a picture changes).
 async fn full_picture(
     tg: &Tg,
     client: &Client,
@@ -55,13 +45,12 @@ async fn full_picture(
     {
         Ok(Ok(())) if std::fs::rename(&part, &path).is_ok() => path.to_string_lossy().into_owned(),
         _ => {
-            let _ = std::fs::remove_file(&part);
+            std::fs::remove_file(&part).ok();
             String::new()
         }
     }
 }
 
-/// A group's or a channel's full description, as Telegram keeps it.
 async fn full_chat(client: &Client, peer: PeerRef) -> Result<tl::types::messages::ChatFull> {
     let full = match peer.id.kind() {
         PeerKind::Chat => {
@@ -88,8 +77,6 @@ async fn full_chat(client: &Client, peer: PeerRef) -> Result<tl::types::messages
     Ok(full)
 }
 
-/// A member's role as the details show it: "owner", "admin" or "member"; None for one who
-/// isn't in it (left, or taken out).
 fn role(participant: &Participant) -> Option<&'static str> {
     match participant.role {
         Role::Creator(_) => Some("owner"),
@@ -99,7 +86,6 @@ fn role(participant: &Participant) -> Option<&'static str> {
     }
 }
 
-/// A group's members (the first `MEMBERS` of a big one), each one remembered by name.
 async fn participants(
     tg: &Tg,
     client: &Client,
@@ -124,7 +110,7 @@ fn is_me(tg: &Tg, user: &User) -> bool {
     user.is_self() || sync::chat_id(user.id()) == tg.me()
 }
 
-pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
+pub(super) async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
     let client = tg.client()?;
     let peer = sync::peer_ref(tg, chat).await?;
     let known = tg.store.chat(chat)?.unwrap_or_default();
@@ -136,80 +122,106 @@ pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
         expiration: tg.store.expiration(chat),
         ..ChatInfo::default()
     };
-    if !group {
-        let tl::enums::users::UserFull::Full(full) = timed(
-            "their details",
-            client.invoke(&tl::functions::users::GetFullUser { id: peer.into() }),
-        )
-        .await?;
-        let tl::enums::UserFull::Full(about) = full.full_user;
-        out.about = about.about.unwrap_or_default();
-        out.blocked = about.blocked;
-        out.expiration = about
-            .ttl_period
-            .map_or(0, |s| u32::try_from(s).unwrap_or(0));
-        let _ = tg.store.set_expiration(chat, false, out.expiration);
-        for raw in full.users {
-            let user = User::from_raw(client, raw);
-            if sync::chat_id(user.id()) != chat {
-                continue;
-            }
-            if let Some(number) = user.phone().filter(|n| !n.is_empty()) {
-                out.number = phone(number.trim_start_matches('+'));
-            }
-            sync::remember(tg, &Peer::User(user));
-        }
-        // (the picture you gave them yourself comes first, as Telegram shows it)
-        let photo = about
-            .personal_photo
-            .or(about.profile_photo)
-            .or(about.fallback_photo);
-        out.picture = full_picture(tg, client, chat, photo).await;
-        return Ok(out);
+    if group {
+        fill_group(tg, client, chat, peer, &mut out).await?;
+    } else {
+        fill_person(tg, client, chat, peer, &mut out).await?;
     }
+    Ok(out)
+}
 
+fn period_seconds(period: Option<i32>) -> u32 {
+    period.map_or(0, |s| u32::try_from(s).unwrap_or(0))
+}
+
+async fn fill_person(
+    tg: &Tg,
+    client: &Client,
+    chat: &str,
+    peer: PeerRef,
+    out: &mut ChatInfo,
+) -> Result<()> {
+    let tl::enums::users::UserFull::Full(full) = timed(
+        "their details",
+        client.invoke(&tl::functions::users::GetFullUser { id: peer.into() }),
+    )
+    .await?;
+    let tl::enums::UserFull::Full(about) = full.full_user;
+    out.about = about.about.unwrap_or_default();
+    out.blocked = about.blocked;
+    out.expiration = period_seconds(about.ttl_period);
+    tg.store.set_expiration(chat, false, out.expiration).ok();
+    for raw in full.users {
+        let user = User::from_raw(client, raw);
+        if sync::chat_id(user.id()) != chat {
+            continue;
+        }
+        if let Some(number) = user.phone().filter(|n| !n.is_empty()) {
+            out.number = phone(number.trim_start_matches('+'));
+        }
+        sync::remember(tg, &Peer::User(user));
+    }
+    let photo = about
+        .personal_photo
+        .or(about.profile_photo)
+        .or(about.fallback_photo);
+    out.picture = full_picture(tg, client, chat, photo).await;
+    Ok(())
+}
+
+async fn fill_group(
+    tg: &Tg,
+    client: &Client,
+    chat: &str,
+    peer: PeerRef,
+    out: &mut ChatInfo,
+) -> Result<()> {
     let full = full_chat(client, peer).await?;
     let photo = match full.full_chat {
         tl::enums::ChatFull::Full(c) => {
             out.about = c.about;
-            out.expiration = c.ttl_period.map_or(0, |s| u32::try_from(s).unwrap_or(0));
+            out.expiration = period_seconds(c.ttl_period);
             c.chat_photo
         }
         tl::enums::ChatFull::ChannelFull(c) => {
             out.about = c.about;
-            out.expiration = c.ttl_period.map_or(0, |s| u32::try_from(s).unwrap_or(0));
+            out.expiration = period_seconds(c.ttl_period);
             Some(c.chat_photo)
         }
         tl::enums::ChatFull::CommunityFull(_) => None,
     };
-    let _ = tg.store.set_expiration(chat, true, out.expiration);
-    for raw in full.chats {
-        match &raw {
-            tl::enums::Chat::Chat(c) if sync::chat_id(PeerRef::from(&raw).id) == chat => {
-                out.created = i64::from(c.date);
-                out.admin = c.creator || c.admin_rights.is_some();
-                if let Some(tl::enums::ChatBannedRights::Rights(rights)) = &c.default_banned_rights
-                {
-                    (out.announce, out.locked) = (rights.send_messages, rights.change_info);
-                }
-            }
-            tl::enums::Chat::Channel(c) if sync::chat_id(PeerRef::from(&raw).id) == chat => {
-                // (a channel's date is when you joined it: the day it was made only for its maker)
-                out.created = if c.creator { i64::from(c.date) } else { 0 };
-                out.admin = c.creator || c.admin_rights.is_some();
-                out.announce = c.broadcast;
-                if let Some(tl::enums::ChatBannedRights::Rights(rights)) = &c.default_banned_rights
-                {
-                    out.announce |= rights.send_messages;
-                    out.locked = rights.change_info;
-                }
-            }
-            _ => {}
-        }
+    tg.store.set_expiration(chat, true, out.expiration).ok();
+    for raw in &full.chats {
+        read_group_chat(chat, raw, out);
     }
     out.picture = full_picture(tg, client, chat, photo).await;
+    add_members(tg, client, chat, peer, out).await;
+    Ok(())
+}
 
-    // (a channel shows its members to its admins only)
+fn read_group_chat(chat: &str, raw: &tl::enums::Chat, out: &mut ChatInfo) {
+    match raw {
+        tl::enums::Chat::Chat(c) if sync::chat_id(PeerRef::from(raw).id) == chat => {
+            out.created = i64::from(c.date);
+            out.admin = c.creator || c.admin_rights.is_some();
+            if let Some(tl::enums::ChatBannedRights::Rights(rights)) = &c.default_banned_rights {
+                (out.announce, out.locked) = (rights.send_messages, rights.change_info);
+            }
+        }
+        tl::enums::Chat::Channel(c) if sync::chat_id(PeerRef::from(raw).id) == chat => {
+            out.created = if c.creator { i64::from(c.date) } else { 0 };
+            out.admin = c.creator || c.admin_rights.is_some();
+            out.announce = c.broadcast;
+            if let Some(tl::enums::ChatBannedRights::Rights(rights)) = &c.default_banned_rights {
+                out.announce |= rights.send_messages;
+                out.locked = rights.change_info;
+            }
+        }
+        _ => {}
+    }
+}
+
+async fn add_members(tg: &Tg, client: &Client, chat: &str, peer: PeerRef, out: &mut ChatInfo) {
     let found = match participants(tg, client, peer).await {
         Ok(found) => found,
         Err(e) => {
@@ -231,11 +243,10 @@ pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
         }
         let name = tg.store.name_of(&id, "", true);
         if role == "owner" {
-            out.creator = name.clone();
+            out.creator.clone_from(&name);
         }
         out.members.push((id, name, role.to_string(), picture));
     }
-    // admins first, then by name
     out.members.sort_by_key(|(_, name, role, _)| {
         (
             role == "member",
@@ -243,12 +254,9 @@ pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
             name.to_lowercase(),
         )
     });
-    Ok(out)
 }
 
-/// Whom a message in `chat` can mention, as (id, what to call them): a group's members but
-/// you (the first `MEMBERS` of a big one), or the person of a chat with one.
-pub async fn members(tg: &Tg, chat: &str) -> Result<Vec<(String, String)>> {
+pub(super) async fn members(tg: &Tg, chat: &str) -> Result<Vec<(String, String)>> {
     let peer = sync::peer_ref(tg, chat).await?;
     if !sync::is_group(peer.id) {
         return Ok(vec![(chat.to_string(), tg.store.name_of(chat, "", true))]);
@@ -268,7 +276,7 @@ pub async fn members(tg: &Tg, chat: &str) -> Result<Vec<(String, String)>> {
     Ok(found)
 }
 
-pub async fn block(tg: &Tg, chat: &str, blocked: bool) -> Result<()> {
+pub(super) async fn block(tg: &Tg, chat: &str, blocked: bool) -> Result<()> {
     let peer = sync::peer_ref(tg, chat).await?;
     if sync::is_group(peer.id) {
         bail!("a group can't be blocked");
@@ -292,7 +300,7 @@ pub async fn block(tg: &Tg, chat: &str, blocked: bool) -> Result<()> {
     Ok(())
 }
 
-pub async fn leave(tg: &Tg, chat: &str) -> Result<()> {
+pub(super) async fn leave(tg: &Tg, chat: &str) -> Result<()> {
     let peer = sync::peer_ref(tg, chat).await?;
     let client = tg.client()?;
     match peer.id.kind() {
@@ -318,8 +326,7 @@ pub async fn leave(tg: &Tg, chat: &str) -> Result<()> {
     Ok(())
 }
 
-/// The group's invite link (an admin's to ask for); `reset` revokes it for a new one.
-pub async fn invite_link(tg: &Tg, chat: &str, reset: bool) -> Result<String> {
+pub(super) async fn invite_link(tg: &Tg, chat: &str, reset: bool) -> Result<String> {
     let peer = sync::peer_ref(tg, chat).await?;
     if !sync::is_group(peer.id) {
         bail!("only a group has an invite link");
@@ -337,7 +344,6 @@ pub async fn invite_link(tg: &Tg, chat: &str, reset: bool) -> Result<String> {
         {
             return Ok(invite.link);
         }
-        // (a public group's link is its name: anyone in it may hand that on)
         let public = full.chats.iter().find_map(|raw| match raw {
             tl::enums::Chat::Channel(c) if sync::chat_id(PeerRef::from(raw).id) == chat => {
                 c.username.clone()
@@ -348,7 +354,6 @@ pub async fn invite_link(tg: &Tg, chat: &str, reset: bool) -> Result<String> {
             return Ok(format!("https://t.me/{name}"));
         }
     }
-    // (the group's main link, made anew: the one before it stops working)
     let made = timed(
         "the link",
         client.invoke(&tl::functions::messages::ExportChatInvite {
@@ -364,12 +369,13 @@ pub async fn invite_link(tg: &Tg, chat: &str, reset: bool) -> Result<String> {
     .await?;
     match made {
         tl::enums::ExportedChatInvite::ChatInviteExported(invite) => Ok(invite.link),
-        _ => bail!("Telegram gave no link"),
+        tl::enums::ExportedChatInvite::ChatInvitePublicJoinRequests => {
+            bail!("Telegram gave no link")
+        }
     }
 }
 
-/// Auto-delete for the chat: messages go after `seconds` (0: they stay).
-pub async fn set_expiration(tg: &Tg, chat: &str, seconds: u32) -> Result<()> {
+pub(super) async fn set_expiration(tg: &Tg, chat: &str, seconds: u32) -> Result<()> {
     let peer = sync::peer_ref(tg, chat).await?;
     let period = i32::try_from(seconds).map_err(|_| anyhow!("too long: {seconds} s"))?;
     let client = tg.client()?;
@@ -385,8 +391,7 @@ pub async fn set_expiration(tg: &Tg, chat: &str, seconds: u32) -> Result<()> {
     Ok(())
 }
 
-/// A group admin's change to a member: "remove", "admin" (make one), "member" (no longer one).
-pub async fn change_member(tg: &Tg, chat: &str, member: &str, what: &str) -> Result<()> {
+pub(super) async fn change_member(tg: &Tg, chat: &str, member: &str, what: &str) -> Result<()> {
     let peer = sync::peer_ref(tg, chat).await?;
     if !sync::is_group(peer.id) {
         bail!("only a group has members");
@@ -410,17 +415,20 @@ pub async fn change_member(tg: &Tg, chat: &str, member: &str, what: &str) -> Res
                 .invite_users(true)
                 .pin_messages(true)
                 .manage_call(true)
-                .await?
+                .await?;
         }
-        // (no rights at all: an admin no more)
         "member" => client.set_admin_rights(peer, who).await?,
         _ => bail!("unknown change {what:?}"),
     }
     Ok(())
 }
 
-/// A group's name (empty: as it is) and description (empty: none), changed by one who may.
-pub async fn describe_group(tg: &Tg, chat: &str, subject: &str, description: &str) -> Result<()> {
+pub(super) async fn describe_group(
+    tg: &Tg,
+    chat: &str,
+    subject: &str,
+    description: &str,
+) -> Result<()> {
     let peer = sync::peer_ref(tg, chat).await?;
     if !sync::is_group(peer.id) {
         bail!("only a group can be changed");
@@ -449,7 +457,7 @@ pub async fn describe_group(tg: &Tg, chat: &str, subject: &str, description: &st
             Err(e) if !unchanged(&e) => return Err(e.into()),
             _ => tg
                 .store
-                .describe_chat(chat, true, Some(subject), None, None, None)?,
+                .describe_chat(chat, true, ChatFacts::named(Some(subject)))?,
         }
     }
     let about = tl::functions::messages::EditChatAbout {

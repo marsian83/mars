@@ -1,12 +1,10 @@
-//! What is sent as Slack's rich text, where a method takes only blocks (a scheduled
-//! message is a draft, and drafts are blocks): the mrkdwn `text::write` makes, as one
-//! `rich_text` block. Lines go into sections, "> " lines into quotes, "- " lines into a
-//! bulleted list, ``` into preformatted; within a line `*bold*`, `_italic_`, `~strike~` and
-//! `` `code` ``, people, channels, @here, groups, links and `:emoji:` become their elements.
-
 use serde_json::{Map, Value, json};
 
 #[derive(Clone, Copy, Default, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the four marks Slack's style object has, each on or off"
+)]
 struct Style {
     bold: bool,
     italic: bool,
@@ -41,41 +39,13 @@ impl Style {
     }
 }
 
-/// mrkdwn (as `text::write` makes it) as one `rich_text` block.
-pub fn blocks(mrkdwn: &str) -> Value {
-    let mut parts: Vec<Value> = Vec::new();
-    let mut section: Vec<&str> = Vec::new();
-    let mut quote: Vec<&str> = Vec::new();
-    let mut list: Vec<&str> = Vec::new();
+pub(super) fn blocks(mrkdwn: &str) -> Value {
+    let mut draft = Draft::default();
     let mut code: Option<Vec<&str>> = None;
-    let flush = |parts: &mut Vec<Value>,
-                 section: &mut Vec<&str>,
-                 quote: &mut Vec<&str>,
-                 list: &mut Vec<&str>| {
-        if !section.is_empty() {
-            parts.push(
-                json!({"type": "rich_text_section", "elements": inline(&section.join("\n"))}),
-            );
-            section.clear();
-        }
-        if !quote.is_empty() {
-            parts.push(json!({"type": "rich_text_quote", "elements": inline(&quote.join("\n"))}));
-            quote.clear();
-        }
-        if !list.is_empty() {
-            let items: Vec<Value> = list
-                .iter()
-                .map(|item| json!({"type": "rich_text_section", "elements": inline(item)}))
-                .collect();
-            parts.push(json!({"type": "rich_text_list", "style": "bullet", "indent": 0, "elements": items}));
-            list.clear();
-        }
-    };
     for line in mrkdwn.split('\n') {
         if let Some(lines) = code.as_mut() {
             if line.trim_end() == "```" {
-                let words = unescape(&lines.join("\n"));
-                parts.push(json!({"type": "rich_text_preformatted", "elements": [{"type": "text", "text": words}]}));
+                draft.preformatted(lines);
                 code = None;
             } else {
                 lines.push(line);
@@ -83,41 +53,88 @@ pub fn blocks(mrkdwn: &str) -> Value {
             continue;
         }
         if line.trim_end() == "```" {
-            flush(&mut parts, &mut section, &mut quote, &mut list);
+            draft.flush();
             code = Some(Vec::new());
-        } else if let Some(quoted) = line.strip_prefix("&gt; ") {
-            if !section.is_empty() || !list.is_empty() {
-                flush(&mut parts, &mut section, &mut quote, &mut list);
-            }
-            quote.push(quoted);
-        } else if let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("• ")) {
-            if !section.is_empty() || !quote.is_empty() {
-                flush(&mut parts, &mut section, &mut quote, &mut list);
-            }
-            list.push(item);
         } else {
-            if !quote.is_empty() || !list.is_empty() {
-                flush(&mut parts, &mut section, &mut quote, &mut list);
-            }
-            section.push(line);
+            draft.line(line);
         }
     }
     if let Some(lines) = code {
-        section.push("```");
-        section.extend(lines);
+        draft.section.push("```");
+        draft.section.extend(lines);
     }
-    flush(&mut parts, &mut section, &mut quote, &mut list);
-    json!([{"type": "rich_text", "elements": parts}])
+    draft.flush();
+    json!([{"type": "rich_text", "elements": draft.parts}])
 }
 
-/// `&amp;`, `&lt;`, `&gt;` as the characters.
+#[derive(Default)]
+struct Draft<'a> {
+    parts: Vec<Value>,
+    section: Vec<&'a str>,
+    quote: Vec<&'a str>,
+    list: Vec<&'a str>,
+}
+
+impl<'a> Draft<'a> {
+    fn line(&mut self, line: &'a str) {
+        if let Some(quoted) = line.strip_prefix("&gt; ") {
+            if !self.section.is_empty() || !self.list.is_empty() {
+                self.flush();
+            }
+            self.quote.push(quoted);
+        } else if let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("• ")) {
+            if !self.section.is_empty() || !self.quote.is_empty() {
+                self.flush();
+            }
+            self.list.push(item);
+        } else {
+            if !self.quote.is_empty() || !self.list.is_empty() {
+                self.flush();
+            }
+            self.section.push(line);
+        }
+    }
+
+    fn preformatted(&mut self, lines: &[&str]) {
+        let words = unescape(&lines.join("\n"));
+        self.parts.push(
+            json!({"type": "rich_text_preformatted", "elements": [{"type": "text", "text": words}]}),
+        );
+    }
+
+    fn flush(&mut self) {
+        if !self.section.is_empty() {
+            self.parts.push(
+                json!({"type": "rich_text_section", "elements": inline(&self.section.join("\n"))}),
+            );
+            self.section.clear();
+        }
+        if !self.quote.is_empty() {
+            self.parts.push(
+                json!({"type": "rich_text_quote", "elements": inline(&self.quote.join("\n"))}),
+            );
+            self.quote.clear();
+        }
+        if !self.list.is_empty() {
+            let items: Vec<Value> = self
+                .list
+                .iter()
+                .map(|item| json!({"type": "rich_text_section", "elements": inline(item)}))
+                .collect();
+            self.parts.push(
+                json!({"type": "rich_text_list", "style": "bullet", "indent": 0, "elements": items}),
+            );
+            self.list.clear();
+        }
+    }
+}
+
 fn unescape(text: &str) -> String {
     text.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&")
 }
 
-/// Where the marker that opens at `at` (just past it) closes, in `line`.
 fn closing(line: &str, at: usize, marker: char) -> Option<usize> {
     let rest = &line[at..];
     if rest.starts_with(char::is_whitespace) || rest.starts_with(marker) {
@@ -137,7 +154,6 @@ fn closing(line: &str, at: usize, marker: char) -> Option<usize> {
     None
 }
 
-/// One line (or a run of them) as rich text elements.
 fn inline(text: &str) -> Vec<Value> {
     let mut out = Vec::new();
     styled(text, Style::default(), &mut out);
@@ -171,7 +187,6 @@ fn with_style(mut element: Value, style: Style) -> Value {
     element
 }
 
-/// What a Slack `<…>` names, as its element.
 fn entity(inner: &str, style: Style) -> Option<Value> {
     let (target, label) = inner
         .split_once('|')
@@ -200,78 +215,137 @@ fn entity(inner: &str, style: Style) -> Option<Value> {
     Some(with_style(element, style))
 }
 
-fn styled(text: &str, style: Style, out: &mut Vec<Value>) {
-    let mut plain_from = 0;
-    let mut at = 0;
-    while at < text.len() {
-        let rest = &text[at..];
-        let character = rest.chars().next().unwrap_or_default();
-        let starts_word = text[..at]
-            .chars()
-            .next_back()
-            .is_none_or(|c| !c.is_alphanumeric());
-        if character == '<'
-            && let Some(len) = rest.find('>')
-            && let Some(element) = entity(&rest[1..len], style)
-        {
-            push_text(out, &text[plain_from..at], style);
-            out.push(element);
-            at += len + 1;
-            plain_from = at;
-            continue;
-        }
-        if !style.code
-            && starts_word
-            && (rest.starts_with("https://") || rest.starts_with("http://"))
-        {
-            let len = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            let url = rest[..len].trim_end_matches(['.', ',', ')', '!', '?']);
-            push_text(out, &text[plain_from..at], style);
-            out.push(with_style(
-                json!({"type": "link", "url": unescape(url)}),
-                style,
-            ));
-            at += url.len();
-            plain_from = at;
-            continue;
-        }
-        if !style.code
-            && character == ':'
-            && let Some(len) = rest[1..].find(':')
-            && len > 0
-            && rest[1..1 + len]
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+'))
-            && rest[1..1 + len].chars().any(|c| c.is_ascii_alphabetic())
-        {
-            push_text(out, &text[plain_from..at], style);
-            out.push(with_style(
-                json!({"type": "emoji", "name": &rest[1..1 + len]}),
-                style,
-            ));
-            at += len + 2;
-            plain_from = at;
-            continue;
-        }
-        if matches!(character, '*' | '_' | '~' | '`')
-            && starts_word
-            && (!style.code || character == '`')
-            && let Some(end) = closing(text, at + 1, character)
-        {
-            push_text(out, &text[plain_from..at], style);
-            let inner = &text[at + 1..end];
-            if character == '`' {
-                push_text(out, inner, style.with('`'));
-            } else {
-                styled(inner, style.with(character), out);
-            }
-            at = end + 1;
-            plain_from = at;
-            continue;
-        }
-        at += character.len_utf8();
+fn starts_word(text: &str, at: usize) -> bool {
+    text[..at]
+        .chars()
+        .next_back()
+        .is_none_or(|c| !c.is_alphanumeric())
+}
+
+struct Cursor<'a> {
+    text: &'a str,
+    at: usize,
+    plain_from: usize,
+}
+
+impl Cursor<'_> {
+    fn plain(&self) -> &str {
+        &self.text[self.plain_from..self.at]
     }
-    push_text(out, &text[plain_from..], style);
+
+    fn skip_to(&mut self, at: usize) {
+        self.at = at;
+        self.plain_from = at;
+    }
+}
+
+fn styled(text: &str, style: Style, out: &mut Vec<Value>) {
+    let mut cursor = Cursor {
+        text,
+        at: 0,
+        plain_from: 0,
+    };
+    while cursor.at < text.len() {
+        let rest = &text[cursor.at..];
+        let character = rest.chars().next().unwrap_or_default();
+        let found = entity_element(&mut cursor, rest, character, style, out)
+            || bare_link(&mut cursor, rest, style, out)
+            || emoji_element(&mut cursor, rest, character, style, out)
+            || marked_run(&mut cursor, character, style, out);
+        if !found {
+            cursor.at += character.len_utf8();
+        }
+    }
+    push_text(out, &text[cursor.plain_from..], style);
+}
+
+fn entity_element(
+    cursor: &mut Cursor<'_>,
+    rest: &str,
+    character: char,
+    style: Style,
+    out: &mut Vec<Value>,
+) -> bool {
+    if character == '<'
+        && let Some(len) = rest.find('>')
+        && let Some(element) = entity(&rest[1..len], style)
+    {
+        push_text(out, cursor.plain(), style);
+        out.push(element);
+        cursor.skip_to(cursor.at + len + 1);
+        return true;
+    }
+    false
+}
+
+fn bare_link(cursor: &mut Cursor<'_>, rest: &str, style: Style, out: &mut Vec<Value>) -> bool {
+    if !style.code
+        && starts_word(cursor.text, cursor.at)
+        && (rest.starts_with("https://") || rest.starts_with("http://"))
+    {
+        let len = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let url = rest[..len].trim_end_matches(['.', ',', ')', '!', '?']);
+        push_text(out, cursor.plain(), style);
+        out.push(with_style(
+            json!({"type": "link", "url": unescape(url)}),
+            style,
+        ));
+        cursor.skip_to(cursor.at + url.len());
+        return true;
+    }
+    false
+}
+
+fn emoji_element(
+    cursor: &mut Cursor<'_>,
+    rest: &str,
+    character: char,
+    style: Style,
+    out: &mut Vec<Value>,
+) -> bool {
+    if !style.code
+        && character == ':'
+        && let Some(len) = rest[1..].find(':')
+        && len > 0
+        && rest[1..=len]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+'))
+        && rest[1..=len].chars().any(|c| c.is_ascii_alphabetic())
+    {
+        push_text(out, cursor.plain(), style);
+        out.push(with_style(
+            json!({"type": "emoji", "name": &rest[1..=len]}),
+            style,
+        ));
+        cursor.skip_to(cursor.at + len + 2);
+        return true;
+    }
+    false
+}
+
+fn marked_run(
+    cursor: &mut Cursor<'_>,
+    character: char,
+    style: Style,
+    out: &mut Vec<Value>,
+) -> bool {
+    let at = cursor.at;
+    if matches!(character, '*' | '_' | '~' | '`')
+        && starts_word(cursor.text, at)
+        && (!style.code || character == '`')
+        && let Some(end) = closing(cursor.text, at + 1, character)
+    {
+        push_text(out, cursor.plain(), style);
+        let inner = &cursor.text[at + 1..end];
+        if character == '`' {
+            push_text(out, inner, style.with('`'));
+        } else {
+            styled(inner, style.with(character), out);
+        }
+        cursor.skip_to(end + 1);
+        return true;
+    }
+    false
 }
 
 #[cfg(test)]

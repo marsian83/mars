@@ -1,12 +1,3 @@
-//! Mail laid out with tables (nearly every newsletter) read as blocks instead. Qt's rich
-//! text gives nested tables only the width their words need, so a cell nine tables deep
-//! ends up one letter wide. A table stays a table only when it holds data: a row with two
-//! or more cells and no table inside it. What's left with nothing to read (the links
-//! around images, spacer cells) and what the sender hid goes.
-//!
-//! Works on ammonia's output, which is well formed: every element closed, text escaped,
-//! attribute values in double quotes.
-
 enum Node {
     Element {
         name: String,
@@ -17,7 +8,6 @@ enum Node {
 }
 
 const VOID: [&str; 2] = ["br", "hr"];
-/// What's dropped when it holds nothing to read; inline spacing (a span of spaces) stays.
 const BLOCKS: [&str; 14] = [
     "div",
     "p",
@@ -36,7 +26,7 @@ const BLOCKS: [&str; 14] = [
 ];
 const INVISIBLE: [&str; 5] = ["&nbsp;", "\u{200b}", "\u{034f}", "\u{00ad}", "\u{200c}"];
 
-pub fn untable(html: &str) -> String {
+pub(super) fn untable(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     for node in blocks(parse(html), false) {
         write(&node, &mut out);
@@ -80,7 +70,7 @@ fn parse(html: &str) -> Vec<Node> {
         }
     }
     while open.len() > 1 {
-        let node = open.pop().unwrap();
+        let node = open.pop().expect("the loop runs only while open has nodes");
         push(&mut open, node);
     }
     match open.pop() {
@@ -89,7 +79,6 @@ fn parse(html: &str) -> Vec<Node> {
     }
 }
 
-/// A start tag's name, its attributes, and what follows it.
 fn tag(rest: &str) -> (String, Vec<(String, String)>, &str) {
     let name_end = rest
         .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
@@ -134,7 +123,7 @@ fn close(open: &mut Vec<Node>, name: &str) {
         return;
     };
     while open.len() > depth.max(1) {
-        let node = open.pop().unwrap();
+        let node = open.pop().expect("the loop runs only while open has nodes");
         push(open, node);
     }
 }
@@ -147,8 +136,6 @@ fn is_void(node: &Node) -> bool {
     matches!(node, Node::Element { name, .. } if VOID.contains(&name.as_str()))
 }
 
-/// The nodes as they'll be drawn: layout tables turned into blocks, empty and hidden ones
-/// left out. `in_data` is set inside a table that stays, whose empty cells keep columns.
 fn blocks(nodes: Vec<Node>, in_data: bool) -> Vec<Node> {
     let mut out = Vec::new();
     for node in nodes {
@@ -182,7 +169,6 @@ fn blocks(nodes: Vec<Node>, in_data: bool) -> Vec<Node> {
     out
 }
 
-/// A layout table's rows and cells as plain blocks, a cell keeping its alignment.
 fn as_blocks(kids: Vec<Node>) -> Vec<Node> {
     let mut out = Vec::new();
     for node in kids {
@@ -277,7 +263,11 @@ fn write(node: &Node, out: &mut String) {
             out.push('<');
             out.push_str(name);
             for (key, value) in attrs {
-                out.push_str(&format!(" {key}=\"{value}\""));
+                out.push(' ');
+                out.push_str(key);
+                out.push_str("=\"");
+                out.push_str(value);
+                out.push('"');
             }
             out.push('>');
             if is_void(node) {
@@ -286,7 +276,9 @@ fn write(node: &Node, out: &mut String) {
             for kid in kids {
                 write(kid, out);
             }
-            out.push_str(&format!("</{name}>"));
+            out.push_str("</");
+            out.push_str(name);
+            out.push('>');
         }
     }
 }

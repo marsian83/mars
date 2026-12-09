@@ -1,12 +1,6 @@
-//! Status: what people post for a day (a line on a colour, a photo, a video, a voice note),
-//! and ours. Kept as messages of their own chat (STATUS_CHAT, in no chat list), so they are
-//! fetched, shown and deleted as messages are; gone a day after they were posted.
-//!
-//! Seen: one of theirs is marked seen when it's looked at (here, or on the phone), and they
-//! are told, unless your read receipts are off (as WhatsApp does: then neither side learns
-//! who saw what). Ours: posted to whom the phone's Status privacy says (the people in the
-//! address book, all or some), and who saw it comes back as receipts (MessageInfo).
-
+use crate::clock::unix_now;
+use crate::lock::lock;
+use std::fs;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,30 +12,20 @@ use whatsapp_rust::prelude::*;
 use whatsapp_rust::waproto::codec;
 use whatsapp_rust::waproto::whatsapp as wa;
 
-use super::{Wa, incoming, media, now_secs};
-use crate::store::{Message, STATUS_CHAT, status};
+use super::{Wa, incoming, media};
+use crate::store::{Message, ReceiptMark, STATUS_CHAT, status};
 
-/// How long a post lasts.
-pub const LASTS: i64 = 24 * 3600;
-/// How often the ones past it are cleared away.
-const SWEEP: Duration = Duration::from_secs(30 * 60);
-/// How long the read receipts setting is trusted before it's asked again.
-const RECEIPTS_FOR: Duration = Duration::from_secs(10 * 60);
+pub(super) const LASTS: i64 = 24 * 3600;
+const SWEEP: Duration = Duration::from_mins(30);
+const RECEIPTS_FOR: Duration = Duration::from_mins(10);
 
-/// Only what Status shows is kept of it.
 fn shown(kind: &str) -> bool {
     matches!(kind, "text" | "image" | "video" | "voice" | "audio")
 }
 
-/// A post (or a post's deletion) as it arrives.
-pub async fn on_post(
-    wa: &Arc<Wa>,
-    client: &Arc<Client>,
-    info: &MessageInfo,
-    message: &wa::Message,
-) {
+pub(super) async fn on_post(wa: &Arc<Wa>, info: &MessageInfo, message: &wa::Message) {
     let ts = info.timestamp.timestamp();
-    if now_secs() - ts > LASTS {
+    if unix_now() - ts > LASTS {
         return;
     }
     let base = message.get_base_message();
@@ -65,40 +49,48 @@ pub async fn on_post(
         .as_ref()
         .filter(|alt| alt.is_pn() && source.sender.is_lid())
     {
-        let _ = wa.store.set_alias(&alt.to_non_ad_string(), &sender);
+        wa.store.set_alias(&alt.to_non_ad_string(), &sender).ok();
     }
-    if keep(
-        wa,
-        info.id.as_ref(),
-        &sender,
-        &info.push_name,
-        source.is_from_me,
+    let post = Post {
+        id: info.id.as_ref(),
+        sender: &sender,
+        push_name: &info.push_name,
+        from_me: source.is_from_me,
         ts,
-        message,
-    ) {
+    };
+    if keep(wa, &post, message) {
         let id = info.id.to_string();
-        // a photo is fetched now, as the phone does: there when the post is looked at
         if media::fetch_unasked(message) {
-            let (wa, id) = (wa.clone(), id.clone());
+            let (wa, id) = (Arc::clone(wa), id.clone());
             tokio::spawn(async move {
-                let _ = media::fetch(&wa, STATUS_CHAT, &id, media::Ask::Unasked).await;
+                media::fetch(&wa, STATUS_CHAT, &id, media::Ask::Unasked)
+                    .await
+                    .ok();
             });
         }
-        let _ = client; // (the client is the caller's; nothing more is asked of it here)
         told(wa, &id).await;
     }
 }
 
-/// Keeps a post; false when it isn't one Status shows, or we had it.
-fn keep(
-    wa: &Wa,
-    id: &str,
-    sender: &str,
-    push_name: &str,
+struct Post<'a> {
+    id: &'a str,
+    sender: &'a str,
+    push_name: &'a str,
     from_me: bool,
     ts: i64,
-    message: &wa::Message,
-) -> bool {
+}
+
+fn own_post(id: &str) -> Post<'_> {
+    Post {
+        id,
+        sender: "",
+        push_name: "",
+        from_me: true,
+        ts: unix_now(),
+    }
+}
+
+fn keep(wa: &Wa, post: &Post, message: &wa::Message) -> bool {
     let Some((kind, text)) = incoming::summary(message) else {
         return false;
     };
@@ -108,11 +100,11 @@ fn keep(
     let raw = codec::message_to_vec(message);
     let kept = Message {
         chat: STATUS_CHAT,
-        id,
-        sender,
-        sender_name: push_name,
-        from_me,
-        ts,
+        id: post.id,
+        sender: post.sender,
+        sender_name: post.push_name,
+        from_me: post.from_me,
+        ts: post.ts,
         kind,
         text: &text,
         quoted: "",
@@ -120,18 +112,16 @@ fn keep(
         status: status::SENT,
         raw: Some(&raw),
     };
-    wa.store.add_message(&kept, true, false).unwrap_or(false)
+    wa.store.add_message(kept, true, false).unwrap_or(false)
 }
 
-/// The shell is told of a post (new, or changed: seen, fetched).
 async fn told(wa: &Wa, id: &str) {
     if let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(STATUS_CHAT, id)) {
         bus.message(STATUS_CHAT, shown).await;
     }
 }
 
-/// A post is no more (deleted by whoever posted it).
-pub async fn gone(wa: &Wa, id: &str) {
+pub(super) async fn gone(wa: &Wa, id: &str) {
     if wa.store.delete_message(STATUS_CHAT, id).unwrap_or(false)
         && let Some(bus) = wa.bus()
     {
@@ -139,8 +129,8 @@ pub async fn gone(wa: &Wa, id: &str) {
     }
 }
 
-/// The posts history brought (the day's, as the phone has them).
-pub async fn from_history(wa: &Wa, client: &Client, posts: &[wa::WebMessageInfo]) {
+pub(super) async fn from_history(wa: &Wa, client: &Client, posts: &[wa::WebMessageInfo]) {
+    use wa::web_message_info::Status;
     let mut kept = 0;
     for post in posts {
         let (Some(key), Some(message)) = (post.key.as_option(), post.message.as_option()) else {
@@ -149,8 +139,8 @@ pub async fn from_history(wa: &Wa, client: &Client, posts: &[wa::WebMessageInfo]
         let Some(id) = key.id.as_deref() else {
             continue;
         };
-        let ts = post.message_timestamp.unwrap_or(0) as i64;
-        if now_secs() - ts > LASTS {
+        let ts = i64::try_from(post.message_timestamp.unwrap_or(0)).unwrap_or(i64::MAX);
+        if unix_now() - ts > LASTS {
             continue;
         }
         let from_me = key.from_me == Some(true);
@@ -159,24 +149,21 @@ pub async fn from_history(wa: &Wa, client: &Client, posts: &[wa::WebMessageInfo]
             Some(sender) => wa.canon_str(client, sender).await,
             None => continue,
         };
-        if keep(
-            wa,
+        let kept_post = Post {
             id,
-            &sender,
-            post.push_name.as_deref().unwrap_or(""),
+            sender: &sender,
+            push_name: post.push_name.as_deref().unwrap_or(""),
             from_me,
             ts,
-            message,
-        ) {
+        };
+        if keep(wa, &kept_post, message) {
             kept += 1;
-            // (seen on the phone already: the history says so)
-            use wa::web_message_info::Status;
             if !from_me
                 && post
                     .status
                     .is_some_and(|s| matches!(s, Status::READ | Status::PLAYED))
             {
-                let _ = wa.store.set_seen(STATUS_CHAT, id);
+                wa.store.set_seen(STATUS_CHAT, id).ok();
             }
         }
     }
@@ -185,8 +172,7 @@ pub async fn from_history(wa: &Wa, client: &Client, posts: &[wa::WebMessageInfo]
     }
 }
 
-/// Their post was seen on the phone (or another of your devices).
-pub async fn seen_elsewhere(wa: &Wa, ids: &[String]) {
+pub(super) async fn seen_elsewhere(wa: &Wa, ids: &[String]) {
     for id in ids {
         if wa.store.set_seen(STATUS_CHAT, id).unwrap_or(false) {
             told(wa, id).await;
@@ -194,15 +180,23 @@ pub async fn seen_elsewhere(wa: &Wa, ids: &[String]) {
     }
 }
 
-/// Someone saw (or played) a post of ours.
-pub fn saw_ours(wa: &Wa, viewer: &str, ids: &[String], what: u32, at: i64) {
+pub(super) fn saw_ours(wa: &Wa, viewer: &str, ids: &[String], what: u32, at: i64) {
     for id in ids {
-        let _ = wa.store.add_receipt(STATUS_CHAT, id, viewer, what, at);
+        wa.store
+            .add_receipt(
+                STATUS_CHAT,
+                id,
+                ReceiptMark {
+                    who: viewer,
+                    what,
+                    ts: at,
+                },
+            )
+            .ok();
     }
 }
 
-/// Their post looked at here: kept as seen, and they're told (unless read receipts are off).
-pub async fn view(wa: &Wa, id: &str) -> Result<()> {
+pub(super) async fn view(wa: &Wa, id: &str) -> Result<()> {
     let post = wa
         .store
         .message(STATUS_CHAT, id)?
@@ -225,11 +219,10 @@ pub async fn view(wa: &Wa, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Your read receipts are off (asked of the server, then trusted a while).
 async fn receipts_off(client: &Client) -> bool {
     use whatsapp_rust::wacore::iq::privacy::{PrivacyCategory, PrivacyValue};
     static KNOWN: LazyLock<Mutex<Option<(bool, Instant)>>> = LazyLock::new(|| Mutex::new(None));
-    if let Some((off, when)) = *KNOWN.lock().unwrap()
+    if let Some((off, when)) = *lock(&KNOWN)
         && when.elapsed() < RECEIPTS_FOR
     {
         return off;
@@ -239,16 +232,14 @@ async fn receipts_off(client: &Client) -> bool {
             .get(&PrivacyCategory::ReadReceipts)
             .is_some_and(|s| s.value == PrivacyValue::None),
         Err(e) => {
-            // not known: as if off (nobody is told something you may have chosen not to tell)
             warn!("privacy settings: {e}");
             return true;
         }
     };
-    *KNOWN.lock().unwrap() = Some((off, Instant::now()));
+    *lock(&KNOWN) = Some((off, Instant::now()));
     off
 }
 
-/// Whom a post of ours goes to, as the phone's Status privacy says.
 fn audience(wa: &Wa, client: &Client) -> Result<(Vec<Jid>, StatusPrivacySetting)> {
     use wa::sync_action_value::status_privacy_action::StatusDistributionMode as Mode;
     let Some(chosen) = client.status().audience() else {
@@ -259,7 +250,6 @@ fn audience(wa: &Wa, client: &Client) -> Result<(Vec<Jid>, StatusPrivacySetting)
     let mode = chosen.modes.first().copied().or(chosen.mode);
     let is = |wanted: Mode| mode.is_some_and(|m| m == wanted);
     let listed: std::collections::HashSet<String> = chosen.user_jid.iter().cloned().collect();
-    // a listed person may be listed by either of their ids
     let named = |id: &str| {
         listed.contains(id)
             || wa
@@ -296,8 +286,7 @@ fn audience(wa: &Wa, client: &Client) -> Result<(Vec<Jid>, StatusPrivacySetting)
     Ok((people, setting))
 }
 
-/// Posts a line on a colour (background: 0xRRGGBB). Returns its id.
-pub async fn post_text(wa: &Wa, text: &str, background: u32) -> Result<String> {
+pub(super) async fn post_text(wa: &Wa, text: &str, background: u32) -> Result<String> {
     use wa::message::extended_text_message::FontType;
     let text = text.trim();
     if text.is_empty() {
@@ -324,14 +313,13 @@ pub async fn post_text(wa: &Wa, text: &str, background: u32) -> Result<String> {
     extended.background_argb = Some(argb);
     extended.font = Some(FontType::SYSTEM);
     message.extended_text_message = extended.into();
-    keep(wa, &id, "", "", true, now_secs(), &message);
+    keep(wa, &own_post(&id), &message);
     info!("posted a Status ({} people)", people.len());
     told(wa, &id).await;
     Ok(id)
 }
 
-/// Posts a photo or a video from disk, with a caption. Returns its id.
-pub async fn post_file(wa: &Wa, path: &str, caption: &str) -> Result<String> {
+pub(super) async fn post_file(wa: &Wa, path: &str, caption: &str) -> Result<String> {
     let client = wa.client()?;
     let (people, setting) = audience(wa, client)?;
     let (message, kind, _name) = media::file_message(client, path, caption).await?;
@@ -348,16 +336,14 @@ pub async fn post_file(wa: &Wa, path: &str, caption: &str) -> Result<String> {
         .await
         .map_err(|e| anyhow!("{e}"))?;
     let id = sent.message_id.to_string();
-    keep(wa, &id, "", "", true, now_secs(), &message);
-    // it's on disk already: shown from where it is
+    keep(wa, &own_post(&id), &message);
     wa.store.set_media(STATUS_CHAT, &id, path)?;
     info!("posted a Status {kind} ({} people)", people.len());
     told(wa, &id).await;
     Ok(id)
 }
 
-/// Deletes a post of ours, for everyone it went to.
-pub async fn delete(wa: &Wa, id: &str) -> Result<()> {
+pub(super) async fn delete(wa: &Wa, id: &str) -> Result<()> {
     let post = wa
         .store
         .message(STATUS_CHAT, id)?
@@ -370,7 +356,7 @@ pub async fn delete(wa: &Wa, id: &str) -> Result<()> {
     client
         .status()
         .revoke(
-            whatsapp_rust::MessageId::new(id).map_err(|e| anyhow!("{e}"))?,
+            MessageId::new(id).map_err(|e| anyhow!("{e}"))?,
             &people,
             StatusSendOptions::default().with_privacy(setting),
         )
@@ -380,17 +366,16 @@ pub async fn delete(wa: &Wa, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Clears away what's past a day, now and every so often.
-pub fn sweep(wa: Arc<Wa>) {
+pub(super) fn sweep(wa: Arc<Wa>) {
     tokio::spawn(async move {
         loop {
-            match wa.store.forget_before(STATUS_CHAT, now_secs() - LASTS) {
+            match wa.store.forget_before(STATUS_CHAT, unix_now() - LASTS) {
                 Ok(files) => {
                     for file in files
                         .iter()
                         .filter(|f| f.starts_with(&*wa.media.to_string_lossy()))
                     {
-                        let _ = std::fs::remove_file(file);
+                        fs::remove_file(file).ok();
                     }
                 }
                 Err(e) => warn!("clearing old Status posts: {e}"),
@@ -400,24 +385,19 @@ pub fn sweep(wa: Arc<Wa>) {
     });
 }
 
-// ── muted: someone's Status kept out of the list (WhatsApp's "Mute status updates") ──
-
 const MUTED_KEY: &str = "status_muted";
 
-/// Whose Status is muted, by id.
-pub fn muted(wa: &Wa) -> Vec<String> {
+pub(super) fn muted(wa: &Wa) -> Vec<String> {
     wa.store
         .meta(MUTED_KEY)
         .map(|kept| kept.lines().map(str::to_string).collect())
         .unwrap_or_default()
 }
 
-static MUTING: Mutex<()> = Mutex::new(()); // (one change to the list at a time: none lost)
+static MUTING: Mutex<()> = Mutex::new(());
 
-/// Kept here: someone's Status muted, or not (as the phone or this computer said), under
-/// each of their ids: their posts may come under either (a number, or the hidden one).
-pub fn set_muted(wa: &Wa, ids: &[String], muted: bool) {
-    let _one = MUTING.lock().unwrap();
+pub(super) fn set_muted(wa: &Wa, ids: &[String], muted: bool) {
+    let _one = lock(&MUTING);
     let mut all = self::muted(wa);
     all.retain(|one| !ids.contains(one));
     if muted {
@@ -430,8 +410,7 @@ pub fn set_muted(wa: &Wa, ids: &[String], muted: bool) {
     }
 }
 
-/// Both of someone's ids (as given, and the other where the account knows it).
-pub async fn ids_of(client: &Client, jid: &Jid) -> Vec<String> {
+pub(super) async fn ids_of(client: &Client, jid: &Jid) -> Vec<String> {
     let jid = jid.to_non_ad();
     let mut ids = vec![jid.to_string()];
     if let Ok(Some(entry)) = client.get_lid_pn_entry(&jid).await {
@@ -444,8 +423,7 @@ pub async fn ids_of(client: &Client, jid: &Jid) -> Vec<String> {
     ids
 }
 
-/// `sender`'s Status muted or shown again, on every device.
-pub async fn mute(wa: &Wa, sender: &str, muted: bool) -> Result<()> {
+pub(super) async fn mute(wa: &Wa, sender: &str, muted: bool) -> Result<()> {
     let jid: Jid = sender
         .parse()
         .map_err(|e| anyhow!("bad id {sender}: {e}"))?;

@@ -2,25 +2,20 @@ use std::collections::HashMap;
 
 use zbus::zvariant::{OwnedValue, Value};
 
-/// A mail not sent yet: a thread's answer being written, or a new mail.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Draft {
-    /// The mail it answers ("" for a new mail, or the thread's newest from someone else).
+pub(crate) struct Draft {
     pub message: String,
-    /// It answers everyone the answered mail went to, not only its sender.
     pub everyone: bool,
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub bcc: Vec<String>,
     pub subject: String,
     pub text: String,
-    /// Its attachments, as files.
     pub files: Vec<String>,
 }
 
 impl Draft {
-    /// Nothing written in it at all: saving it drops it.
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         [&self.to, &self.cc, &self.bcc, &self.files]
             .iter()
             .all(|list| list.is_empty())
@@ -28,7 +23,6 @@ impl Draft {
             && self.text.trim().is_empty()
     }
 
-    /// As the bus carries it: a dict, empty for none.
     pub(super) fn dict(found: Option<Self>) -> HashMap<String, OwnedValue> {
         let Some(draft) = found else {
             return HashMap::new();

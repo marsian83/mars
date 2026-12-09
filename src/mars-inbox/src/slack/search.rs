@@ -1,7 +1,3 @@
-//! Slack's own search (`search.messages`, the 20 newest matches), brought into the store
-//! before the store is searched, so what was said long ago is found too. The account view's
-//! find lists the chats those matches are in.
-
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -13,8 +9,7 @@ use crate::store::Chat;
 
 const MATCHES: &str = "20";
 
-/// A match as a message of its chat: (chat, the message as history gives it).
-pub fn message_of(found: &Value) -> Option<(String, Value)> {
+pub(super) fn message_of(found: &Value) -> Option<(String, Value)> {
     let chat = found
         .pointer("/channel/id")
         .and_then(Value::as_str)?
@@ -50,20 +45,33 @@ pub fn message_of(found: &Value) -> Option<(String, Value)> {
     Some((chat, message))
 }
 
-/// Asks Slack's search (in `chat`, or everywhere); what it finds in chats here is kept.
-/// The chats it was found in, the newest match first.
-pub async fn search(sl: &Arc<Sl>, chat: &str, query: &str) -> Result<Vec<String>> {
+pub(super) async fn search(sl: &Arc<Sl>, chat: &str, query: &str) -> Result<Vec<String>> {
     let query = query.trim();
     if query.is_empty() || chat.starts_with('~') {
         return Ok(Vec::new());
     }
+    let answer = ask(sl, chat, query).await?;
+    let mut chats = Vec::new();
+    let mut wanted = Vec::new();
+    for found in answer
+        .pointer("/messages/matches")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        keep_match(sl, found, &mut chats, &mut wanted);
+    }
+    want_people(sl, wanted);
+    Ok(chats)
+}
+
+async fn ask(sl: &Sl, chat: &str, query: &str) -> Result<Value> {
     let asked = if chat.is_empty() {
         query.to_string()
     } else {
         format!("{query} in:<#{chat}>")
     };
-    let answer = sl
-        .api()?
+    sl.api()?
         .call(
             "search.messages",
             &[
@@ -74,45 +82,38 @@ pub async fn search(sl: &Arc<Sl>, chat: &str, query: &str) -> Result<Vec<String>
                 ("highlight", "false"),
             ],
         )
-        .await?;
-    let mut chats = Vec::new();
-    let mut wanted = Vec::new();
-    for found in answer
-        .pointer("/messages/matches")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let Some((chat, message)) = message_of(found) else {
-            continue;
-        };
-        if sl.store.kind(&chat).is_empty() {
-            continue;
-        }
-        let held = message
-            .get("ts")
-            .and_then(Value::as_str)
-            .is_some_and(|ts| sl.store.message(&chat, ts).ok().flatten().is_some());
-        if held {
-            if !chats.contains(&chat) {
-                chats.push(chat);
-            }
-            continue;
-        }
+        .await
+}
+
+fn keep_match(sl: &Arc<Sl>, found: &Value, chats: &mut Vec<String>, wanted: &mut Vec<String>) {
+    let Some((chat, message)) = message_of(found) else {
+        return;
+    };
+    if sl.store.kind(&chat).is_empty() {
+        return;
+    }
+    let held = message
+        .get("ts")
+        .and_then(Value::as_str)
+        .is_some_and(|ts| sl.store.message(&chat, ts).ok().flatten().is_some());
+    if !held {
         match sync::keep(sl, &chat, &message, false) {
             Ok(Some((incoming, _))) => wanted.push(incoming.sender),
-            Ok(None) => continue,
+            Ok(None) => return,
             Err(e) => {
                 warn!("keeping what search found in {chat}: {e:#}");
-                continue;
+                return;
             }
         }
         super::emoji_wanted(sl, &message);
-        if !chats.contains(&chat) {
-            chats.push(chat);
-        }
     }
-    let sl = sl.clone();
+    if !chats.contains(&chat) {
+        chats.push(chat);
+    }
+}
+
+fn want_people(sl: &Arc<Sl>, wanted: Vec<String>) {
+    let sl = Arc::clone(sl);
     tokio::spawn(async move {
         people::want(
             &sl,
@@ -121,14 +122,11 @@ pub async fn search(sl: &Arc<Sl>, chat: &str, query: &str) -> Result<Vec<String>
                 .filter(|id| id.starts_with(['U', 'W']))
                 .collect(),
         )
-        .await
+        .await;
     });
-    Ok(chats)
 }
 
-/// The account view's find: the chats Slack's search finds `query` in, the newest match
-/// first, then the chats whose name holds it.
-pub async fn find_chats(sl: &Arc<Sl>, query: &str, limit: u32) -> Result<Vec<Chat>> {
+pub(super) async fn find_chats(sl: &Arc<Sl>, query: &str, limit: u32) -> Result<Vec<Chat>> {
     let mut found: Vec<Chat> = Vec::new();
     for id in search(sl, "", query).await? {
         if let Some(chat) = sl.store.chat(&id)? {

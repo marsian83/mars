@@ -1,5 +1,3 @@
-//! Desktop notifications, straight to the notification daemon on the session bus.
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -15,7 +13,10 @@ use zbus::zvariant::Value;
     default_path = "/org/freedesktop/Notifications"
 )]
 trait Notifications {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a D-Bus method's arguments are its wire signature"
+    )]
     fn notify(
         &self,
         app_name: &str,
@@ -42,9 +43,7 @@ trait Notifications {
     fn notification_replied(&self, id: u32, text: String) -> zbus::Result<()>;
 }
 
-/// The action that asks the server for a text field instead of a button press; the text
-/// comes back as NotificationReplied.
-pub const INLINE_REPLY: &str = "inline-reply";
+pub(crate) const INLINE_REPLY: &str = "inline-reply";
 const REPLY_ERROR_HINT: &str = "x-mars-reply-error";
 
 static PROXY: OnceCell<NotificationsProxy<'static>> = OnceCell::const_new();
@@ -59,35 +58,26 @@ async fn proxy() -> Result<&'static NotificationsProxy<'static>> {
 }
 
 #[derive(Default)]
-pub struct Notification<'a> {
-    /// The service, shown as the app: "WhatsApp".
+pub(crate) struct Notification<'a> {
     pub app: &'a str,
     pub icon: &'a str,
     pub title: &'a str,
-    /// Plain text; escaped here, since the daemon reads the body as markup.
     pub body: &'a str,
-    /// The sender's picture, when we have one.
     pub image: Option<&'a Path>,
-    /// (key, label) pairs; the key "default" is what a click on it does.
     pub actions: &'a [(&'a str, &'a str)],
-    /// The notification this one takes the place of (0 for none).
     pub replaces: u32,
-    /// Needs you now and stays until dismissed (a call, being signed out).
     pub critical: bool,
-    /// "im.received", "call.incoming", ...
     pub category: &'a str,
-    /// Why the reply typed into this notification didn't go (it shows on it, the text kept).
     pub reply_error: Option<&'a str>,
 }
 
-pub fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
 }
 
-/// Shows it and returns the id the daemon gave it.
-pub async fn send(n: Notification<'_>) -> Result<u32> {
+pub(crate) async fn send(n: Notification<'_>) -> Result<u32> {
     let mut hints: HashMap<&str, Value> = HashMap::new();
     if !n.category.is_empty() {
         hints.insert("category", Value::from(n.category));
@@ -122,9 +112,7 @@ pub async fn send(n: Notification<'_>) -> Result<u32> {
     Ok(id)
 }
 
-/// Whether the server takes a reply typed into a notification (asked each time: the shell
-/// that serves notifications can change).
-pub async fn replies_inline() -> bool {
+pub(crate) async fn replies_inline() -> bool {
     match proxy().await {
         Ok(proxy) => proxy
             .get_capabilities()
@@ -134,19 +122,16 @@ pub async fn replies_inline() -> bool {
     }
 }
 
-/// Takes one back (it was read elsewhere).
-pub async fn close(id: u32) {
+pub(crate) async fn close(id: u32) {
     if let Ok(proxy) = proxy().await {
-        let _ = proxy.close_notification(id).await;
+        proxy.close_notification(id).await.ok();
     }
 }
 
-pub enum Outcome {
+pub(crate) enum Outcome {
     Action(u32, String),
-    /// Text typed into the notification's reply field.
     Replied(u32, String),
     Closed(u32),
-    /// Another daemon serves notifications now (or none): the ids the last one gave mean nothing.
     ServerChanged,
 }
 
@@ -163,11 +148,7 @@ fn outcome(signal: zbus::Message) -> Option<Outcome> {
     Some(Outcome::Closed(closed.args().ok()?.id))
 }
 
-/// Runs until the bus goes away, handing each button press, each close and each change of
-/// daemon to `on`. Presses and closes come in the order the daemon sent them: a pressed
-/// button closes its notification right after, and the press must be seen while its
-/// notification is still known.
-pub async fn watch<F, Fut>(on: F) -> Result<()>
+pub(crate) async fn watch<F, Fut>(on: F) -> Result<()>
 where
     F: Fn(Outcome) -> Fut,
     Fut: Future<Output = ()>,

@@ -1,11 +1,4 @@
-//! The live socket, as the web client opens it: its address from `client.getWebSocketURL`
-//! (else `rtm.connect`, else Slack's primary gateway), with the web client's parameters,
-//! Origin app.slack.com and the `d` cookie. A ping every 30 s; nothing heard for 120 s is a
-//! dead connection. Slack's `reconnect_url` is used for the next connect; `goodbye` and
-//! errors reconnect after 2 s, doubling to 5 minutes. A reconnect that wasn't quick (Slack's
-//! `fast_reconnect`, or more than a minute down) catches up on what moved. After `hello`,
-//! `presence_sub` names whom the shell watches (nobody until it does).
-
+use crate::lock::lock;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -19,19 +12,22 @@ use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use tokio_websockets::{ClientBuilder, Connector, Message as Frame};
 use ureq::http::{HeaderName, HeaderValue, Uri};
 
-use super::api::{Api, encode};
+use super::api::{Api, DEAD, encode};
 use super::{Sl, availability, events, sync};
 use crate::bus::State;
 
 const PING_EVERY: Duration = Duration::from_secs(30);
-const DEAD_AFTER: Duration = Duration::from_secs(120);
+const DEAD_AFTER: Duration = Duration::from_mins(2);
+
 const FIRST_WAIT: Duration = Duration::from_secs(2);
-const LONGEST_WAIT: Duration = Duration::from_secs(300);
-/// Down longer than this, a reconnect catches up even when Slack calls it quick.
-const QUICK: Duration = Duration::from_secs(60);
+const LONGEST_WAIT: Duration = Duration::from_mins(5);
+
+const QUICK_RECONNECT: Duration = Duration::from_mins(1);
 const CONNECT_FOR: Duration = Duration::from_secs(30);
+
+const RECONNECT_URL_EXPIRED: i64 = 1;
+
 const PRIMARY: &str = "wss://wss-primary.slack.com/";
-/// What the web client says of itself when it connects (as slaq sends it).
 const START_ARGS: &str = "?agent=client&org_wide_aware=true&agent_version=1695088041&eac_cache_ts=true&cache_ts=0\
     &name_tagging=true&only_self_subteams=true&connect_only=true&ms_latest=true";
 
@@ -46,8 +42,7 @@ static TLS: LazyLock<Connector> = LazyLock::new(|| {
     )))
 });
 
-/// The socket's address with the web client's parameters.
-pub fn with_params(base: &str, token: &str, gateway: &str) -> String {
+pub(super) fn with_params(base: &str, token: &str, gateway: &str) -> String {
     let params = [
         ("token", token),
         ("sync_desync", "1"),
@@ -67,9 +62,8 @@ pub fn with_params(base: &str, token: &str, gateway: &str) -> String {
     format!("{base}{joiner}{}", query.join("&"))
 }
 
-/// Where to connect: the address Slack gave for reconnecting, else a fresh one.
 async fn address(sl: &Sl, api: &Api) -> String {
-    if let Some(url) = sl.reconnect_url.lock().unwrap().take() {
+    if let Some(url) = lock(&sl.reconnect_url).take() {
         return url;
     }
     let gateway = format!("{}-1", api.team);
@@ -126,8 +120,7 @@ async fn connect(url: &str, api: &Api) -> Result<Socket> {
     Ok(socket)
 }
 
-/// Keeps the socket up until the session dies.
-pub async fn run(sl: &Arc<Sl>) {
+pub(super) async fn run(sl: &Arc<Sl>) {
     let Ok(api) = sl.api() else { return };
     let mut wait = FIRST_WAIT;
     let mut first = true;
@@ -143,7 +136,13 @@ pub async fn run(sl: &Arc<Sl>) {
         match connect(&url, &api).await {
             Ok(socket) => {
                 let mut hello = false;
-                let ended = serve(sl, &api, socket, first, down_since, &mut hello).await;
+                let connection = Connection {
+                    sl,
+                    api: &api,
+                    first,
+                    down_since,
+                };
+                let ended = connection.serve(socket, &mut hello).await;
                 if hello {
                     wait = FIRST_WAIT;
                     first = false;
@@ -158,7 +157,7 @@ pub async fn run(sl: &Arc<Sl>) {
             }
             Err(e) => warn!("connecting to Slack's socket: {e:#}"),
         }
-        *sl.outbox.lock().unwrap() = None;
+        *lock(&sl.outbox) = None;
         if api.is_dead() {
             return;
         }
@@ -171,89 +170,128 @@ pub async fn run(sl: &Arc<Sl>) {
     }
 }
 
-/// One connection, until it ends; `hello` turns true once Slack says hello on it.
-async fn serve(
-    sl: &Arc<Sl>,
-    api: &Api,
-    socket: Socket,
+struct Connection<'a> {
+    sl: &'a Arc<Sl>,
+    api: &'a Api,
     first: bool,
     down_since: Option<Instant>,
-    hello: &mut bool,
-) -> Result<()> {
-    let (tx, mut outgoing) = mpsc::unbounded_channel::<String>();
-    *sl.outbox.lock().unwrap() = Some(tx);
-    let (mut sink, mut stream) = socket.split();
-    let mut ping = tokio::time::interval(PING_EVERY);
-    ping.tick().await;
-    let mut heard = Instant::now();
-    loop {
-        tokio::select! {
-            next = tokio::time::timeout_at((heard + DEAD_AFTER).into(), stream.next()) => {
-                let Ok(next) = next else { bail!("nothing from Slack for {} s", DEAD_AFTER.as_secs()) };
-                let Some(frame) = next else { return Ok(()) };
-                let frame = frame?;
-                heard = Instant::now();
-                if frame.is_close() {
-                    return Ok(());
-                }
-                let Some(text) = frame.as_text() else { continue };
-                let Ok(event) = serde_json::from_str::<Value>(text) else { continue };
-                match event.get("type").and_then(Value::as_str).unwrap_or_default() {
-                    "hello" => {
-                        *hello = true;
-                        info!("connected to Slack");
-                        sl.set_state(State::Connected, "").await;
-                        availability::connected(sl);
-                        let quick = event.get("fast_reconnect").and_then(Value::as_bool) == Some(true)
-                            && down_since.is_some_and(|at| at.elapsed() < QUICK);
-                        if !first && !quick {
-                            let sl = sl.clone();
-                            tokio::spawn(async move {
-                                if let Err(e) = sync::catch_up(&sl).await {
-                                    warn!("catching up: {e:#}");
-                                }
-                            });
-                        }
-                    }
-                    "goodbye" => {
-                        info!("Slack said goodbye; connecting again");
+}
+
+enum Reaction {
+    Carry,
+    Pong,
+    End,
+}
+
+impl Connection<'_> {
+    async fn serve(&self, socket: Socket, hello: &mut bool) -> Result<()> {
+        let (tx, mut outgoing) = mpsc::unbounded_channel::<String>();
+        *lock(&self.sl.outbox) = Some(tx);
+        let (mut sink, mut stream) = socket.split();
+        let mut ping = tokio::time::interval(PING_EVERY);
+        ping.tick().await;
+        let mut last_heard = Instant::now();
+        loop {
+            tokio::select! {
+                next = tokio::time::timeout_at((last_heard + DEAD_AFTER).into(), stream.next()) => {
+                    let Ok(next) = next else { bail!("nothing from Slack for {} s", DEAD_AFTER.as_secs()) };
+                    let Some(frame) = next else { return Ok(()) };
+                    let frame = frame?;
+                    last_heard = Instant::now();
+                    if frame.is_close() {
                         return Ok(());
                     }
-                    "reconnect_url" => {
-                        if let Some(url) = event.get("url").and_then(Value::as_str) {
-                            *sl.reconnect_url.lock().unwrap() = Some(url.to_string());
+                    let Some(text) = frame.as_text() else { continue };
+                    let Ok(event) = serde_json::from_str::<Value>(text) else { continue };
+                    match self.react(&event, hello).await {
+                        Reaction::Carry => {}
+                        Reaction::Pong => {
+                            sink.send(Frame::text(json!({"type": "pong"}).to_string())).await?;
                         }
+                        Reaction::End => return Ok(()),
                     }
-                    "error" => {
-                        let code = event.pointer("/error/code").and_then(Value::as_i64).unwrap_or(0);
-                        let said = event.pointer("/error/msg").and_then(Value::as_str).unwrap_or_default().to_string();
-                        if code == 1 {
-                            // (the address for reconnecting ran out)
-                            sl.reconnect_url.lock().unwrap().take();
-                            return Ok(());
-                        }
-                        if ["invalid_auth", "not_authed", "token_revoked", "account_inactive"].iter().any(|dead| said.contains(dead)) {
-                            api.die(&said);
-                            return Ok(());
-                        }
-                        warn!("Slack's socket said: {code} {said}");
-                    }
-                    "ping" => {
-                        sink.send(Frame::text(json!({"type": "pong"}).to_string())).await?;
-                    }
-                    "pong" => {}
-                    _ => events::on_event(sl, &event).await,
                 }
+                _ = ping.tick() => {
+                    let id = self.sl.next_id();
+                    sink.send(Frame::text(json!({"type": "ping", "id": id}).to_string())).await?;
+                }
+                Some(text) = outgoing.recv() => {
+                    sink.send(Frame::text(text)).await?;
+                }
+                () = self.api.died.notified() => return Ok(()),
             }
-            _ = ping.tick() => {
-                let id = sl.next_id();
-                sink.send(Frame::text(json!({"type": "ping", "id": id}).to_string())).await?;
-            }
-            Some(text) = outgoing.recv() => {
-                sink.send(Frame::text(text)).await?;
-            }
-            () = api.died.notified() => return Ok(()),
         }
+    }
+
+    async fn react(&self, event: &Value, hello: &mut bool) -> Reaction {
+        match event
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+        {
+            "hello" => {
+                *hello = true;
+                self.said_hello(event).await;
+                Reaction::Carry
+            }
+            "goodbye" => {
+                info!("Slack said goodbye; connecting again");
+                Reaction::End
+            }
+            "reconnect_url" => {
+                if let Some(url) = event.get("url").and_then(Value::as_str) {
+                    *lock(&self.sl.reconnect_url) = Some(url.to_string());
+                }
+                Reaction::Carry
+            }
+            "error" => self.said_error(event),
+            "ping" => Reaction::Pong,
+            "pong" => Reaction::Carry,
+            _ => {
+                events::on_event(self.sl, event).await;
+                Reaction::Carry
+            }
+        }
+    }
+
+    async fn said_hello(&self, event: &Value) {
+        info!("connected to Slack");
+        self.sl.set_state(State::Connected, "").await;
+        availability::connected(self.sl);
+        let quick = event.get("fast_reconnect").and_then(Value::as_bool) == Some(true)
+            && self
+                .down_since
+                .is_some_and(|at| at.elapsed() < QUICK_RECONNECT);
+        if !self.first && !quick {
+            let sl = Arc::clone(self.sl);
+            tokio::spawn(async move {
+                if let Err(e) = sync::catch_up(&sl).await {
+                    warn!("catching up: {e:#}");
+                }
+            });
+        }
+    }
+
+    fn said_error(&self, event: &Value) -> Reaction {
+        let code = event
+            .pointer("/error/code")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let said = event
+            .pointer("/error/msg")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if code == RECONNECT_URL_EXPIRED {
+            lock(&self.sl.reconnect_url).take();
+            return Reaction::End;
+        }
+        if DEAD.iter().any(|dead| said.contains(dead)) {
+            self.api.die(&said);
+            return Reaction::End;
+        }
+        warn!("Slack's socket said: {code} {said}");
+        Reaction::Carry
     }
 }
 

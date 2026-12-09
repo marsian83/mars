@@ -1,20 +1,33 @@
+use crate::lock::lock;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 
-use super::names::title;
+use super::names::{Names, title};
 use super::{Receipt, Store, hex, now_ms, preview, status};
 
+#[derive(Clone, Copy)]
+pub(crate) struct Vote<'a> {
+    pub(crate) voter: &'a str,
+    pub(crate) options: &'a [Vec<u8>],
+    pub(crate) ts: i64,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ReceiptMark<'a> {
+    pub(crate) who: &'a str,
+    pub(crate) what: u32,
+    pub(crate) ts: i64,
+}
+
 impl Store {
-    /// `sender` ('' for us) answered a message with `emoji`, or took that back (empty).
-    /// True if the message is one we hold.
-    pub fn set_reaction(
+    pub(crate) fn set_reaction(
         &self,
         chat: &str,
         message: &str,
         sender: &str,
         emoji: &str,
     ) -> Result<bool> {
-        let db = self.db.lock().unwrap();
+        let db = lock(&self.db);
         if emoji.is_empty() {
             db.execute(
                 "DELETE FROM reactions WHERE chat = ?1 AND message = ?2 AND sender = ?3",
@@ -34,9 +47,8 @@ impl Store {
         )?)
     }
 
-    /// The emoji we answered a message with, if we did (our row: sender '').
-    pub fn own_reaction(&self, chat: &str, message: &str) -> Option<String> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn own_reaction(&self, chat: &str, message: &str) -> Option<String> {
+        let db = lock(&self.db);
         db.query_row(
             "SELECT emoji FROM reactions WHERE chat = ?1 AND message = ?2 AND sender = ''",
             params![chat, message],
@@ -47,10 +59,8 @@ impl Store {
         .flatten()
     }
 
-    /// A message's reactions as (sender, emoji), ours first: for a service that keeps who
-    /// sent each.
-    pub fn reactions_by(&self, chat: &str, message: &str) -> Result<Vec<(String, String)>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn reactions_by(&self, chat: &str, message: &str) -> Result<Vec<(String, String)>> {
+        let db = lock(&self.db);
         let mut query = db.prepare(
             "SELECT sender, emoji FROM reactions WHERE chat = ?1 AND message = ?2 ORDER BY sender <> '', sender",
         )?;
@@ -58,15 +68,13 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// All of a message's reactions at once, as (sender, emoji), for a service that tells
-    /// them as a whole (Telegram: counts, and who only in small chats). True if we have it.
-    pub fn set_reactions(
+    pub(crate) fn set_reactions(
         &self,
         chat: &str,
         message: &str,
         reactions: &[(String, String)],
     ) -> Result<bool> {
-        let mut db = self.db.lock().unwrap();
+        let mut db = lock(&self.db);
         let tx = db.transaction()?;
         tx.execute(
             "DELETE FROM reactions WHERE chat = ?1 AND message = ?2",
@@ -87,18 +95,16 @@ impl Store {
         Ok(have)
     }
 
-    /// A message starred, or not any more. True if we have it.
-    pub fn set_starred(&self, chat: &str, id: &str, starred: bool) -> Result<bool> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn set_starred(&self, chat: &str, id: &str, starred: bool) -> Result<bool> {
+        let db = lock(&self.db);
         Ok(db.execute(
             "UPDATE messages SET starred = ?3 WHERE chat = ?1 AND id = ?2",
             params![chat, id, starred],
         )? > 0)
     }
 
-    /// The starred messages, the newest first: (chat, id).
-    pub fn starred(&self, limit: u32) -> Result<Vec<(String, String)>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn starred(&self, limit: u32) -> Result<Vec<(String, String)>> {
+        let db = lock(&self.db);
         let mut q = db.prepare_cached(
             "SELECT chat, id FROM messages WHERE starred = 1 ORDER BY ts DESC LIMIT ?1",
         )?;
@@ -106,9 +112,8 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// A message pinned in its chat until `until` (s), or (until 0) no longer.
-    pub fn set_pin(&self, chat: &str, message: &str, until: i64, ts: i64) -> Result<()> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn set_pin(&self, chat: &str, message: &str, until: i64, ts: i64) -> Result<()> {
+        let db = lock(&self.db);
         if until <= 0 {
             db.execute(
                 "DELETE FROM pins WHERE chat = ?1 AND message = ?2",
@@ -124,9 +129,8 @@ impl Store {
         Ok(())
     }
 
-    /// The messages pinned in a chat now, the latest pinned first: (id, its line).
-    pub fn pins(&self, chat: &str) -> Result<Vec<(String, String)>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn pins(&self, chat: &str) -> Result<Vec<(String, String)>> {
+        let db = lock(&self.db);
         let now = now_ms() / 1000;
         let mut query = db.prepare_cached(
             "SELECT p.message, COALESCE(m.text, '') FROM pins p LEFT JOIN messages m ON m.chat = p.chat AND m.id = p.message
@@ -144,18 +148,9 @@ impl Store {
             .collect())
     }
 
-    /// Someone's choice in a poll (`voter` '' for ours; `options` the chosen options' hashes,
-    /// none: they took their vote back), unless a later one of theirs is kept already. True
-    /// if we have the poll.
-    pub fn set_vote(
-        &self,
-        chat: &str,
-        poll: &str,
-        voter: &str,
-        options: &[Vec<u8>],
-        ts: i64,
-    ) -> Result<bool> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn set_vote(&self, chat: &str, poll: &str, vote: Vote<'_>) -> Result<bool> {
+        let Vote { voter, options, ts } = vote;
+        let db = lock(&self.db);
         let options: Vec<String> = options.iter().map(|hash| hex(hash)).collect();
         db.execute(
             "INSERT INTO votes (chat, poll, voter, options, ts) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -170,10 +165,12 @@ impl Store {
         )?)
     }
 
-    /// Each vote in a poll, the newest first: (voter, '' for ours; the voter's name; the chosen
-    /// options' hashes, hex).
-    pub fn votes(&self, chat: &str, poll: &str) -> Result<Vec<(String, String, Vec<String>)>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn votes(
+        &self,
+        chat: &str,
+        poll: &str,
+    ) -> Result<Vec<(String, String, Vec<String>)>> {
+        let db = lock(&self.db);
         let sql = concat!(
             "SELECT v.voter, v.options, ",
             known!("v.voter"),
@@ -182,12 +179,15 @@ impl Store {
         let mut query = db.prepare_cached(sql)?;
         let rows = query.query_map(params![chat, poll], |row| {
             let (voter, options): (String, String) = (row.get(0)?, row.get(1)?);
-            let (saved, own, number): (String, String, String) =
-                (row.get(2)?, row.get(3)?, row.get(4)?);
+            let names = Names {
+                saved: row.get(2)?,
+                own: row.get(3)?,
+                number: row.get(4)?,
+            };
             let name = if voter.is_empty() {
                 "You".to_string()
             } else {
-                title(&saved, &own, &number, &voter, true, false)
+                title(&names, &voter, true, false)
             };
             let options = options
                 .split(',')
@@ -199,22 +199,19 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// `who` got one of our messages (status::DELIVERED), read it (READ) or played it
-    /// (PLAYED) at `ts` (s). Reading is getting it too; the first time of each is kept.
-    pub fn add_receipt(
+    pub(crate) fn add_receipt(
         &self,
         chat: &str,
         message: &str,
-        who: &str,
-        what: u32,
-        ts: i64,
+        mark: ReceiptMark<'_>,
     ) -> Result<()> {
+        let ReceiptMark { who, what, ts } = mark;
         let (delivered, read, played) = match what {
             status::PLAYED => (ts, ts, ts),
             status::READ => (ts, ts, 0),
             _ => (ts, 0, 0),
         };
-        let db = self.db.lock().unwrap();
+        let db = lock(&self.db);
         db.execute(
             "INSERT INTO receipts (chat, message, who, delivered, read, played) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (chat, message, who) DO UPDATE SET
@@ -226,10 +223,8 @@ impl Store {
         Ok(())
     }
 
-    /// Who got one of our messages: (id, name, delivered, read, played; s, 0 not yet), the
-    /// latest readers first.
-    pub fn receipts(&self, chat: &str, message: &str) -> Result<Vec<Receipt>> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn receipts(&self, chat: &str, message: &str) -> Result<Vec<Receipt>> {
+        let db = lock(&self.db);
         let sql = concat!(
             "SELECT r.who, r.delivered, r.read, r.played, ",
             known!("r.who"),
@@ -238,11 +233,14 @@ impl Store {
         let mut query = db.prepare_cached(sql)?;
         let rows = query.query_map(params![chat, message], |row| {
             let who: String = row.get(0)?;
-            let (saved, own, number): (String, String, String) =
-                (row.get(4)?, row.get(5)?, row.get(6)?);
+            let names = Names {
+                saved: row.get(4)?,
+                own: row.get(5)?,
+                number: row.get(6)?,
+            };
             Ok((
                 who.clone(),
-                title(&saved, &own, &number, &who, true, false),
+                title(&names, &who, true, false),
                 row.get(1)?,
                 row.get(2)?,
                 row.get(3)?,
@@ -251,14 +249,13 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// How many have read one of our messages.
-    pub fn readers(&self, chat: &str, message: &str) -> Result<usize> {
-        let db = self.db.lock().unwrap();
-        let n: i64 = db.query_row(
+    pub(crate) fn readers(&self, chat: &str, message: &str) -> Result<usize> {
+        let db = lock(&self.db);
+        let count: i64 = db.query_row(
             "SELECT COUNT(*) FROM receipts WHERE chat = ?1 AND message = ?2 AND read > 0",
             params![chat, message],
             |row| row.get(0),
         )?;
-        Ok(n as usize)
+        Ok(usize::try_from(count).unwrap_or(0))
     }
 }

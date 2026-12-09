@@ -1,12 +1,10 @@
+use crate::lock::lock;
 use std::sync::Arc;
 
 use zbus::fdo;
 
 use super::inbox::Inbox;
 
-/// A message's file on its way, shared by everyone who asks for it meanwhile: a second ask
-/// (opened while it was fetched as it came, copied or saved while it is opened) waits for
-/// the one download instead of starting its own into the same file. `stop` ends it for all.
 pub(super) struct Landing {
     file: tokio::sync::OnceCell<Result<String, String>>,
     stop: tokio::sync::watch::Sender<bool>,
@@ -24,8 +22,6 @@ impl Default for Landing {
 const STOPPED: &str = "stopped";
 
 impl Inbox {
-    /// The message's file, fetched once however many ask for it while it comes; `asked`
-    /// when you opened it (see `Backend::media_asked`), and the first ask decides that.
     pub(super) async fn landed(
         &self,
         chat: &str,
@@ -33,13 +29,7 @@ impl Inbox {
         asked: bool,
     ) -> fdo::Result<String> {
         let key = (chat.to_string(), message.to_string());
-        let landing = self
-            .landings
-            .lock()
-            .unwrap()
-            .entry(key.clone())
-            .or_default()
-            .clone();
+        let landing = Arc::clone(lock(&self.landings).entry(key.clone()).or_default());
         let landed = landing
             .file
             .get_or_init(|| async {
@@ -58,7 +48,7 @@ impl Inbox {
             })
             .await
             .clone();
-        let mut landings = self.landings.lock().unwrap();
+        let mut landings = lock(&self.landings);
         if landings
             .get(&key)
             .is_some_and(|held| Arc::ptr_eq(held, &landing))
@@ -70,7 +60,7 @@ impl Inbox {
 
     pub(super) fn stop_landing(&self, chat: &str, message: &str) {
         let key = (chat.to_string(), message.to_string());
-        if let Some(landing) = self.landings.lock().unwrap().get(&key) {
+        if let Some(landing) = lock(&self.landings).get(&key) {
             landing.stop.send_replace(true);
         }
     }
@@ -114,7 +104,7 @@ mod tests {
             String::new()
         }
         fn media<'a>(&'a self, _: &'a str, _: &'a str) -> Reply<'a, String> {
-            let held = Held(self.dropped.clone());
+            let held = Held(Arc::clone(&self.dropped));
             Box::pin(async move {
                 let _held = held;
                 std::future::pending().await
@@ -142,7 +132,7 @@ mod tests {
         let inbox = Inbox {
             store: Arc::new(Store::in_memory().unwrap()),
             backend: Arc::new(Endless {
-                dropped: dropped.clone(),
+                dropped: Arc::clone(&dropped),
             }),
             said: Arc::new(Mutex::new(said)),
             landings: Mutex::default(),

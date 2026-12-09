@@ -1,30 +1,19 @@
-//! A bot's buttons under its messages: shown as rows of (label, address), the address only
-//! for a button that opens a link; the others are pressed (`Press`). Buttons under the
-//! message (inline) answer through the bot; a keyboard's buttons send their label as a text.
-
 use anyhow::{Result, anyhow, bail};
 use grammers_client::message::InputMessage;
 use grammers_tl_types::{self as tl, Serializable};
 
 use super::{Tg, sync};
 
-/// What pressing a button does.
 #[derive(Debug, PartialEq)]
 enum Press {
-    /// The bot is asked, with the button's data.
     Callback(Vec<u8>),
-    /// The label goes to the chat as a text (a keyboard's plain button).
     Say(String),
-    /// It is a link: there is nothing to press.
     Open(String),
-    /// Something to copy: given back to show.
     Copy(String),
-    /// What only Telegram's own apps do, said in a few words.
     Cannot(&'static str),
 }
 
-/// A message's buttons, in rows of (label, address).
-pub fn rows(markup: Option<&tl::enums::ReplyMarkup>) -> Vec<Vec<(String, String)>> {
+pub(super) fn rows(markup: Option<&tl::enums::ReplyMarkup>) -> Vec<Vec<(String, String)>> {
     use tl::enums::{
         InlineButtonType as I, KeyboardButton, KeyboardButtonRow, KeyboardInlineButton,
         KeyboardInlineButtonRow,
@@ -61,7 +50,6 @@ pub fn rows(markup: Option<&tl::enums::ReplyMarkup>) -> Vec<Vec<(String, String)
     }
 }
 
-/// What pressing the button at `row`, `col` does; None where there is no such button.
 fn press_of(markup: &tl::enums::ReplyMarkup, row: usize, col: usize) -> Option<Press> {
     use tl::enums::{
         ButtonType as B, InlineButtonType as I, KeyboardButton, KeyboardButtonRow,
@@ -102,9 +90,13 @@ fn press_of(markup: &tl::enums::ReplyMarkup, row: usize, col: usize) -> Option<P
     }
 }
 
-/// Presses a button under a kept message: what the bot answered, to show a moment (empty
-/// for nothing). A link's button gives back its address.
-pub async fn press(tg: &Tg, chat: &str, message: &str, row: u32, col: u32) -> Result<String> {
+pub(super) async fn press(
+    tg: &Tg,
+    chat: &str,
+    message: &str,
+    row: u32,
+    col: u32,
+) -> Result<String> {
     let raw = tg
         .store
         .raw(chat, message)?
@@ -136,7 +128,6 @@ pub async fn press(tg: &Tg, chat: &str, message: &str, row: u32, col: u32) -> Re
                     .filter(|m| !m.is_empty())
                     .or(answer.url)
                     .unwrap_or_default()),
-                // (a bot that does its work without a word back)
                 Err(e) if e.is("BOT_RESPONSE_TIMEOUT") => Ok(String::new()),
                 Err(e) => Err(e.into()),
             }
@@ -160,9 +151,7 @@ pub async fn press(tg: &Tg, chat: &str, message: &str, row: u32, col: u32) -> Re
     }
 }
 
-/// An edited message kept as it is now (a bot changes its buttons by editing). True when
-/// its buttons or its media changed.
-pub fn refresh(tg: &Tg, chat: &str, id: &str, now: &tl::enums::Message) -> bool {
+pub(super) fn refresh(tg: &Tg, chat: &str, id: &str, now: &tl::enums::Message) -> bool {
     let tl::enums::Message::Message(new) = now else {
         return false;
     };

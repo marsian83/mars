@@ -1,7 +1,3 @@
-//! Whom a new mail may go to: everyone kept mail came from or went to, and everyone the
-//! account wrote to (the headers of its newest sent mail, read once a day), the ones written
-//! to most first. Asked for as an address is typed, so answered from the store alone.
-
 use std::collections::HashMap;
 
 use anyhow::Result;
@@ -10,15 +6,14 @@ use mail_parser::MessageParser;
 use super::Gm;
 use super::imap::{self, uid_set};
 use super::mail::{self, Mail, Person};
+use crate::clock::whole_secs;
+use std::time::Duration;
 
-/// When the sent mail was last read (s), and how often it's read again.
-const HARVESTED: &str = "people";
-const HARVEST_EVERY: i64 = 24 * 60 * 60;
-/// The newest sent mails read.
-const SENT_MAILS: usize = 2000;
-const HEADERS: &str = "UID X-GM-THRID BODY.PEEK[HEADER.FIELDS (TO CC BCC DATE)]";
+const HARVESTED_META_KEY: &str = "people";
+const HARVEST_EVERY: Duration = Duration::from_hours(24);
+const SENT_MAILS_READ: usize = 2000;
+const SENT_HEADER_FIELDS: &str = "UID X-GM-THRID BODY.PEEK[HEADER.FIELDS (TO CC BCC DATE)]";
 
-/// An address that sends and takes no answers: not someone to write to.
 fn automated(address: &str) -> bool {
     let local = address
         .split('@')
@@ -39,9 +34,7 @@ fn automated(address: &str) -> bool {
     .any(|word| local.contains(word))
 }
 
-/// The people of a mail just kept: whom it went to, if it's yours; else who sent it and
-/// who else had it.
-pub fn note(gm: &Gm, mail: &Mail, mine: bool) -> Result<()> {
+pub(super) fn note(gm: &Gm, mail: &Mail, mine: bool) -> Result<()> {
     let me = gm.address();
     let everyone: Vec<&Person> = if mine {
         mail.to.iter().chain(&mail.cc).chain(&mail.bcc).collect()
@@ -60,37 +53,33 @@ pub fn note(gm: &Gm, mail: &Mail, mine: bool) -> Result<()> {
     Ok(())
 }
 
-/// (name, address) whose name or address holds `query`; never you.
-pub fn find(gm: &Gm, query: &str, limit: u32) -> Result<Vec<(String, String)>> {
+pub(super) fn find(gm: &Gm, query: &str, limit: u32) -> Result<Vec<(String, String)>> {
     gm.store.addresses(query, limit.clamp(1, 50), &gm.address())
 }
 
-/// Reads whom the newest sent mails went to, once a day.
-pub async fn harvest_if_due(gm: &Gm) -> Result<()> {
+pub(super) async fn harvest_if_due(gm: &Gm) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     let last = gm
         .store
-        .meta(HARVESTED)
+        .meta(HARVESTED_META_KEY)
         .and_then(|at| at.parse::<i64>().ok());
-    if last.is_some_and(|at| now - at < HARVEST_EVERY) {
+    if last.is_some_and(|at| now - at < whole_secs(HARVEST_EVERY)) {
         return Ok(());
     }
     let rows = gm
         .with_session(async |session, _| {
             let sent = imap::search(session, &imap::gmail_search("in:sent")).await?;
-            let newest = &sent[sent.len().saturating_sub(SENT_MAILS)..];
-            imap::fetch(session, &uid_set(newest), HEADERS, "").await
+            let newest = &sent[sent.len().saturating_sub(SENT_MAILS_READ)..];
+            imap::fetch(session, &uid_set(newest), SENT_HEADER_FIELDS, "").await
         })
         .await?;
     gm.store.set_written(&tally(
         rows.iter().map(|row| row.data.as_slice()),
         &gm.address(),
     ))?;
-    gm.store.set_meta(HARVESTED, &now.to_string())
+    gm.store.set_meta(HARVESTED_META_KEY, &now.to_string())
 }
 
-/// How many of these mails (their headers) went to each address, but `me`, and the newest:
-/// (address, name, mails, newest).
 fn tally<'a>(headers: impl Iterator<Item = &'a [u8]>, me: &str) -> Vec<(String, String, u32, i64)> {
     let mut counted: HashMap<String, (String, u32, i64)> = HashMap::new();
     for header in headers {

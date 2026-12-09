@@ -1,8 +1,4 @@
-//! A chat service's notifications: one per chat, growing as messages come (the last few
-//! lines), gone when the chat is read anywhere. A click opens the chat in the shell; Reply
-//! answers from the notification where its server can take the text (inline reply), and opens
-//! the chat where it can't.
-
+use crate::lock::lock;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -17,29 +13,36 @@ const MARK_READ: &str = "mark-read";
 const REPLY: &str = "reply";
 const DEFAULT: &str = "default";
 const COPY: &str = "copy:";
-/// Lines of one chat a notification holds; older ones scroll off.
 const LINES: usize = 4;
+const CODE_WORDS: [&str; 12] = [
+    "otp",
+    "code",
+    "passcode",
+    "password",
+    "verification",
+    "verify",
+    "one-time",
+    "one time",
+    "2fa",
+    "login",
+    "sign in",
+    "sign-in",
+];
+const MONEY_MARKS: [&str; 7] = ["₹", "rs", "rs.", "inr", "$", "€", "£"];
 
-/// A one-time code in a message ("Your OTP is 482913", "123-456 is your code"): its digits.
-/// Only where the words say it's a code; amounts and years aren't.
-pub fn one_time_code(text: &str) -> Option<String> {
-    let lower = text.to_lowercase();
-    // ("pin" only as PIN: a location pin, a pinned message aren't codes)
-    const WORDS: [&str; 12] = [
-        "otp",
-        "code",
-        "passcode",
-        "password",
-        "verification",
-        "verify",
-        "one-time",
-        "one time",
-        "2fa",
-        "login",
-        "sign in",
-        "sign-in",
-    ];
-    let pin = text.match_indices("PIN").any(|(at, _)| {
+pub(crate) fn one_time_code(text: &str) -> Option<String> {
+    if !says_code(text) {
+        return None;
+    }
+    first_code_number(text)
+}
+
+fn says_code(text: &str) -> bool {
+    is_pin_word(text) || has_code_word(&text.to_lowercase())
+}
+
+fn is_pin_word(text: &str) -> bool {
+    text.match_indices("PIN").any(|(at, _)| {
         !text[..at]
             .chars()
             .next_back()
@@ -48,25 +51,24 @@ pub fn one_time_code(text: &str) -> Option<String> {
                 .chars()
                 .next()
                 .is_some_and(char::is_alphanumeric)
-    });
-    let worded = pin
-        || WORDS.iter().any(|w| {
-            lower.match_indices(w).any(|(at, _)| {
-                let before = lower[..at].chars().next_back();
-                let after = lower[at + w.len()..].chars().next();
-                !before.is_some_and(char::is_alphanumeric)
-                    && !after.is_some_and(char::is_alphanumeric)
-            })
-        });
-    if !worded {
-        return None;
-    }
+    })
+}
+
+fn has_code_word(lower: &str) -> bool {
+    CODE_WORDS.iter().any(|word| {
+        lower.match_indices(word).any(|(at, _)| {
+            let before = lower[..at].chars().next_back();
+            let after = lower[at + word.len()..].chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        })
+    })
+}
+
+fn first_code_number(text: &str) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
     while i < chars.len() {
-        // (a number's part after its point or comma isn't one: 28.6129, 1,250)
-        let joined = i > 1 && matches!(chars[i - 1], '.' | ',') && chars[i - 2].is_ascii_digit();
-        if !chars[i].is_ascii_digit() || (i > 0 && chars[i - 1].is_alphanumeric()) || joined {
+        if !starts_whole_number(&chars, i) {
             i += 1;
             continue;
         }
@@ -75,42 +77,57 @@ pub fn one_time_code(text: &str) -> Option<String> {
             i += 1;
         }
         let mut digits: String = chars[start..i].iter().collect();
-        // "123 456" and "123-456": one code
-        if digits.len() == 3
-            && i + 3 < chars.len()
-            && (chars[i] == ' ' || chars[i] == '-')
-            && chars[i + 1..]
-                .iter()
-                .take(3)
-                .filter(|c| c.is_ascii_digit())
-                .count()
-                == 3
-            && !chars.get(i + 4).is_some_and(|c| c.is_alphanumeric())
-        {
+        if has_second_group(&chars, i, &digits) {
             digits.extend(&chars[i + 1..i + 4]);
             i += 4;
         }
-        let decimal = matches!(chars.get(i), Some('.' | ','))
-            && chars.get(i + 1).is_some_and(char::is_ascii_digit);
-        if chars.get(i).is_some_and(|c| c.is_alphanumeric())
-            || decimal
-            || !(4..=8).contains(&digits.len())
-        {
+        if !ends_a_4_to_8_digit_code(&chars, i, &digits) {
             continue;
         }
-        let before: String = chars[start.saturating_sub(5)..start]
-            .iter()
-            .collect::<String>()
-            .to_lowercase();
-        let money = ["₹", "rs", "rs.", "inr", "$", "€", "£"]
-            .iter()
-            .any(|m| before.trim_end().ends_with(m));
-        let year = digits.len() == 4 && (digits.starts_with("19") || digits.starts_with("20"));
-        if !money && !year {
+        if !is_amount_or_year(&chars, start, &digits) {
             return Some(digits);
         }
     }
     None
+}
+
+fn starts_whole_number(chars: &[char], i: usize) -> bool {
+    let after_decimal_point =
+        i > 1 && matches!(chars[i - 1], '.' | ',') && chars[i - 2].is_ascii_digit();
+    chars[i].is_ascii_digit() && !(i > 0 && chars[i - 1].is_alphanumeric()) && !after_decimal_point
+}
+
+fn has_second_group(chars: &[char], end: usize, digits: &str) -> bool {
+    digits.len() == 3
+        && end + 3 < chars.len()
+        && (chars[end] == ' ' || chars[end] == '-')
+        && chars[end + 1..]
+            .iter()
+            .take(3)
+            .filter(|c| c.is_ascii_digit())
+            .count()
+            == 3
+        && !chars.get(end + 4).is_some_and(|c| c.is_alphanumeric())
+}
+
+fn ends_a_4_to_8_digit_code(chars: &[char], end: usize, digits: &str) -> bool {
+    let decimal = matches!(chars.get(end), Some('.' | ','))
+        && chars.get(end + 1).is_some_and(char::is_ascii_digit);
+    !(chars.get(end).is_some_and(|c| c.is_alphanumeric())
+        || decimal
+        || !(4..=8).contains(&digits.len()))
+}
+
+fn is_amount_or_year(chars: &[char], start: usize, digits: &str) -> bool {
+    let before: String = chars[start.saturating_sub(5)..start]
+        .iter()
+        .collect::<String>()
+        .to_lowercase();
+    let money = MONEY_MARKS
+        .iter()
+        .any(|mark| before.trim_end().ends_with(mark));
+    let year = digits.len() == 4 && (digits.starts_with("19") || digits.starts_with("20"));
+    money || year
 }
 
 struct Note {
@@ -120,8 +137,7 @@ struct Note {
     lines: Vec<String>,
 }
 
-/// The notifications on screen (or in the center), by chat.
-pub struct Notes {
+pub(crate) struct Notes {
     app: &'static str,
     icon: &'static str,
     by_chat: Mutex<HashMap<String, Note>>,
@@ -129,7 +145,7 @@ pub struct Notes {
 }
 
 impl Notes {
-    pub fn new(app: &'static str, icon: &'static str) -> Self {
+    pub(crate) fn new(app: &'static str, icon: &'static str) -> Self {
         Self {
             app,
             icon,
@@ -138,10 +154,9 @@ impl Notes {
         }
     }
 
-    /// Shows `line` for `chat`, on top of what its notification already says.
-    pub async fn show(&self, chat: &str, title: &str, line: String, picture: Option<&Path>) {
+    pub(crate) async fn show(&self, chat: &str, title: &str, line: String, picture: Option<&Path>) {
         {
-            let mut notes = self.by_chat.lock().unwrap();
+            let mut notes = lock(&self.by_chat);
             let note = notes.entry(chat.to_string()).or_insert(Note {
                 id: 0,
                 title: String::new(),
@@ -159,9 +174,8 @@ impl Notes {
         self.post(chat, None).await;
     }
 
-    /// Shows the chat's notification again, as it was, saying why the reply didn't go.
     async fn reply_failed(&self, chat: &str, error: &str) {
-        if !self.by_chat.lock().unwrap().contains_key(chat) {
+        if !lock(&self.by_chat).contains_key(chat) {
             error!("a reply that didn't go, to a chat whose notification is gone: {error}");
             return;
         }
@@ -169,24 +183,16 @@ impl Notes {
     }
 
     async fn post(&self, chat: &str, reply_error: Option<&str>) {
-        let turn = self
-            .posting
-            .lock()
-            .unwrap()
-            .entry(chat.to_string())
-            .or_default()
-            .clone();
+        let turn = Arc::clone(lock(&self.posting).entry(chat.to_string()).or_default());
         let _turn = turn.lock().await;
-        let Some((replaces, title, picture, body)) =
-            self.by_chat.lock().unwrap().get(chat).map(|note| {
-                (
-                    note.id,
-                    note.title.clone(),
-                    note.picture.clone(),
-                    note.lines.join("\n"),
-                )
-            })
-        else {
+        let Some((replaces, title, picture, body)) = lock(&self.by_chat).get(chat).map(|note| {
+            (
+                note.id,
+                note.title.clone(),
+                note.picture.clone(),
+                note.lines.join("\n"),
+            )
+        }) else {
             return;
         };
         let reply = if notify::replies_inline().await {
@@ -199,7 +205,6 @@ impl Notes {
             (reply.into(), "Reply".into()),
             (MARK_READ.into(), "Mark as read".into()),
         ];
-        // a one-time code in what just came: a button copies it (the newest line's)
         if let Some(code) = body.lines().last().and_then(one_time_code) {
             actions.insert(1, (format!("{COPY}{code}"), format!("Copy {code}")));
         }
@@ -221,7 +226,7 @@ impl Notes {
         .await;
         match sent {
             Ok(id) => {
-                if let Some(note) = self.by_chat.lock().unwrap().get_mut(chat) {
+                if let Some(note) = lock(&self.by_chat).get_mut(chat) {
                     note.id = id;
                 }
             }
@@ -229,9 +234,8 @@ impl Notes {
         }
     }
 
-    /// The chat was read or answered: its notification has nothing left to say.
-    pub async fn forget(&self, chat: &str) {
-        let note = self.by_chat.lock().unwrap().remove(chat);
+    pub(crate) async fn forget(&self, chat: &str) {
+        let note = lock(&self.by_chat).remove(chat);
         if let Some(note) = note
             && note.id != 0
         {
@@ -239,9 +243,8 @@ impl Notes {
         }
     }
 
-    /// The chat (as notes were shown for it) a notification of ours is about.
-    pub fn chat_of(&self, id: u32) -> Option<String> {
-        let notes = self.by_chat.lock().unwrap();
+    pub(crate) fn chat_of(&self, id: u32) -> Option<String> {
+        let notes = lock(&self.by_chat);
         notes
             .iter()
             .find(|(_, note)| note.id == id)
@@ -249,16 +252,14 @@ impl Notes {
     }
 
     fn closed(&self, id: u32) {
-        self.by_chat.lock().unwrap().retain(|_, note| note.id != id);
+        lock(&self.by_chat).retain(|_, note| note.id != id);
     }
 
     fn all_gone(&self) {
-        self.by_chat.lock().unwrap().clear();
+        lock(&self.by_chat).clear();
     }
 }
 
-/// Sends a reply typed into a chat's notification, as the shell's message box sends one, and
-/// marks the chat read, as answering in the app does.
 async fn reply(service: &impl Backend, chat: &str, text: &str) -> Result<()> {
     service.send_text(chat, text, "", true).await?;
     if let Err(e) = service.mark_read(chat).await {
@@ -267,8 +268,7 @@ async fn reply(service: &impl Backend, chat: &str, text: &str) -> Result<()> {
     Ok(())
 }
 
-/// What became of a chat's notification: a press, a reply typed into it, its end.
-pub async fn on_outcome(
+pub(crate) async fn on_outcome(
     service: &impl Backend,
     notes: &Notes,
     bus: Option<&Bus>,
@@ -303,10 +303,11 @@ async fn press(service: &impl Backend, bus: Option<&Bus>, chat: &str, key: &str)
         }
         copy if copy.starts_with(COPY) => {
             let code = copy[COPY.len()..].to_string();
-            let _ = std::process::Command::new("wl-copy")
+            std::process::Command::new("wl-copy")
                 .arg("--")
                 .arg(code)
-                .status();
+                .status()
+                .ok();
         }
         REPLY | DEFAULT => {
             if let Some(bus) = bus {
@@ -432,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn codes() {
+    fn a_code_is_found_only_where_the_words_say_it_is_one() {
         assert_eq!(
             one_time_code("Your OTP is 482913. Do not share it.").as_deref(),
             Some("482913")

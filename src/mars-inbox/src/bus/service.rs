@@ -1,3 +1,4 @@
+use crate::lock::lock;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
@@ -12,9 +13,8 @@ use super::inbox::{Inbox, PATH, dressed};
 use super::state::{Said, State};
 use crate::store::{Shown, Store};
 
-/// The service's seat on the bus, and how it announces what happened.
-pub struct Bus {
-    bus: Connection,
+pub(crate) struct Bus {
+    connection: Connection,
     store: Arc<Store>,
     backend: Arc<dyn Backend>,
     said: Arc<Mutex<Said>>,
@@ -24,7 +24,7 @@ macro_rules! tell {
     ($self:ident, |$inbox:ident| $body:expr) => {{
         let told = async {
             let $inbox = $self
-                .bus
+                .connection
                 .object_server()
                 .interface::<_, Inbox>(PATH)
                 .await?;
@@ -38,8 +38,7 @@ macro_rules! tell {
 }
 
 impl Bus {
-    /// `service` as the bus name ends: "WhatsApp", "WhatsApp2" for a second account.
-    pub async fn start(
+    pub(crate) async fn start(
         service: &str,
         store: Arc<Store>,
         backend: Arc<dyn Backend>,
@@ -52,23 +51,23 @@ impl Bus {
             picture: String::new(),
         }));
         let inbox = Inbox {
-            store: store.clone(),
-            backend: backend.clone(),
-            said: said.clone(),
+            store: Arc::clone(&store),
+            backend: Arc::clone(&backend),
+            said: Arc::clone(&said),
             landings: Mutex::default(),
         };
-        let bus = zbus::connection::Builder::session()?
+        let connection = zbus::connection::Builder::session()?
             .serve_at(PATH, inbox)?
             .build()
             .await?;
-        // One daemon per service: a new one takes the name, and the one that had it steps
-        // down (a unit starting while a hand-started one runs, a restart that overlaps).
         let name = format!("org.mars.Inbox.{service}");
         let flags = RequestNameFlags::AllowReplacement
             | RequestNameFlags::ReplaceExisting
             | RequestNameFlags::DoNotQueue;
-        bus.request_name_with_flags(name.as_str(), flags).await?;
-        let dbus = fdo::DBusProxy::new(&bus).await?;
+        connection
+            .request_name_with_flags(name.as_str(), flags)
+            .await?;
+        let dbus = fdo::DBusProxy::new(&connection).await?;
         let mut lost = dbus.receive_name_lost().await?;
         tokio::spawn(async move {
             while let Some(signal) = lost.next().await {
@@ -79,17 +78,16 @@ impl Bus {
             }
         });
         Ok(Self {
-            bus,
+            connection,
             store,
             backend,
             said,
         })
     }
 
-    /// Where the service stands; `code` is what to scan while pairing.
-    pub async fn set_state(&self, state: State, code: &str) {
+    pub(crate) async fn set_state(&self, state: State, code: &str) {
         {
-            let mut said = self.said.lock().unwrap();
+            let mut said = lock(&self.said);
             if said.state == state && said.pairing_code == code {
                 return;
             }
@@ -103,9 +101,9 @@ impl Bus {
         });
     }
 
-    pub async fn set_account(&self, account: &str) {
+    pub(crate) async fn set_account(&self, account: &str) {
         {
-            let mut said = self.said.lock().unwrap();
+            let mut said = lock(&self.said);
             if said.account == account {
                 return;
             }
@@ -118,10 +116,9 @@ impl Bus {
             .await);
     }
 
-    /// What the account shows itself as (a workspace's name), and its picture as a file.
-    pub async fn set_title(&self, title: &str, picture: &str) {
+    pub(crate) async fn set_title(&self, title: &str, picture: &str) {
         {
-            let mut said = self.said.lock().unwrap();
+            let mut said = lock(&self.said);
             if said.title == title && said.picture == picture {
                 return;
             }
@@ -135,8 +132,7 @@ impl Bus {
         });
     }
 
-    /// A message was added to `chat`: say so, and say what the chat looks like now.
-    pub async fn message(&self, chat: &str, mut message: Shown) {
+    pub(crate) async fn message(&self, chat: &str, mut message: Shown) {
         self.backend.dress(chat, &mut message);
         tell!(self, |inbox| Inbox::message(
             inbox.signal_emitter(),
@@ -147,8 +143,7 @@ impl Bus {
         self.chat_changed(chat).await;
     }
 
-    /// One of our messages got further (or a message's text or media changed: `status` as it is).
-    pub async fn status(&self, chat: &str, message: &str, status: u32) {
+    pub(crate) async fn status(&self, chat: &str, message: &str, status: u32) {
         tell!(self, |inbox| Inbox::status(
             inbox.signal_emitter(),
             chat,
@@ -158,8 +153,7 @@ impl Bus {
         .await);
     }
 
-    /// Something about `chat` changed (unread, name, last line).
-    pub async fn chat_changed(&self, chat: &str) {
+    pub(crate) async fn chat_changed(&self, chat: &str) {
         let Ok(Some(mut row)) = self.store.chat(chat) else {
             return self.unread_changed().await;
         };
@@ -174,7 +168,7 @@ impl Bus {
         });
     }
 
-    pub async fn unread_changed(&self) {
+    pub(crate) async fn unread_changed(&self) {
         tell!(self, |inbox| inbox
             .get()
             .await
@@ -182,8 +176,7 @@ impl Bus {
             .await);
     }
 
-    /// So much of a message's media has come (bytes, of `total`).
-    pub async fn progress(&self, chat: &str, message: &str, done: u64, total: u64) {
+    pub(crate) async fn progress(&self, chat: &str, message: &str, done: u64, total: u64) {
         tell!(self, |inbox| Inbox::progress(
             inbox.signal_emitter(),
             chat,
@@ -194,8 +187,7 @@ impl Bus {
         .await);
     }
 
-    /// So much of a message's file (from its start) is checked: it may be played.
-    pub async fn checked(&self, chat: &str, message: &str, upto: u64) {
+    pub(crate) async fn checked(&self, chat: &str, message: &str, upto: u64) {
         tell!(self, |inbox| Inbox::checked(
             inbox.signal_emitter(),
             chat,
@@ -205,8 +197,7 @@ impl Bus {
         .await);
     }
 
-    /// A message is gone (deleted for everyone).
-    pub async fn deleted(&self, chat: &str, message: &str) {
+    pub(crate) async fn deleted(&self, chat: &str, message: &str) {
         tell!(self, |inbox| Inbox::deleted(
             inbox.signal_emitter(),
             chat,
@@ -215,7 +206,7 @@ impl Bus {
         .await);
     }
 
-    pub async fn call_reaction(&self, who: &str, emoji: &str) {
+    pub(crate) async fn call_reaction(&self, who: &str, emoji: &str) {
         tell!(self, |inbox| Inbox::call_reaction(
             inbox.signal_emitter(),
             who,
@@ -224,14 +215,12 @@ impl Bus {
         .await);
     }
 
-    /// Older messages of `chat` arrived (empty: of many chats; lists are worth reloading).
-    pub async fn history(&self, chat: &str) {
+    pub(crate) async fn history(&self, chat: &str) {
         tell!(self, |inbox| Inbox::history(inbox.signal_emitter(), chat)
             .await);
     }
 
-    /// The call began, changed or ended.
-    pub async fn call_changed(&self) {
+    pub(crate) async fn call_changed(&self) {
         tell!(self, |inbox| inbox
             .get()
             .await
@@ -239,8 +228,7 @@ impl Bus {
             .await);
     }
 
-    /// Someone in `chat` started typing or recording, or stopped (`what` empty).
-    pub async fn activity(&self, chat: &str, who: &str, what: &str) {
+    pub(crate) async fn activity(&self, chat: &str, who: &str, what: &str) {
         tell!(self, |inbox| Inbox::activity(
             inbox.signal_emitter(),
             chat,
@@ -250,8 +238,7 @@ impl Bus {
         .await);
     }
 
-    /// The person of `chat` is online, or was last at `last_seen` (s; 0 when they don't say).
-    pub async fn presence(&self, chat: &str, online: bool, last_seen: i64) {
+    pub(crate) async fn presence(&self, chat: &str, online: bool, last_seen: i64) {
         tell!(self, |inbox| Inbox::presence(
             inbox.signal_emitter(),
             chat,
@@ -261,8 +248,7 @@ impl Bus {
         .await);
     }
 
-    /// Someone's availability changed.
-    pub async fn availability(&self, person: &str, availability: Availability) {
+    pub(crate) async fn availability(&self, person: &str, availability: Availability) {
         tell!(self, |inbox| Inbox::availability_changed(
             inbox.signal_emitter(),
             person,
@@ -271,8 +257,7 @@ impl Bus {
         .await);
     }
 
-    /// Your own availability changed.
-    pub async fn me_changed(&self) {
+    pub(crate) async fn me_changed(&self) {
         tell!(self, |inbox| inbox
             .get()
             .await
@@ -280,14 +265,12 @@ impl Bus {
             .await);
     }
 
-    /// Ask whatever shows the inbox to show this chat.
-    pub async fn open(&self, chat: &str) {
+    pub(crate) async fn open(&self, chat: &str) {
         tell!(self, |inbox| Inbox::open(inbox.signal_emitter(), chat)
             .await);
     }
 
-    /// Ask it to show a message's replies (after `open` of their chat).
-    pub async fn open_replies(&self, chat: &str, parent: &str) {
+    pub(crate) async fn open_replies(&self, chat: &str, parent: &str) {
         tell!(self, |inbox| Inbox::open_replies(
             inbox.signal_emitter(),
             chat,

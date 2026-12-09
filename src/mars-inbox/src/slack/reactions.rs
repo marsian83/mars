@@ -1,8 +1,3 @@
-//! Reactions. Slack lets one person answer a message with several emoji, so they are kept
-//! in the message's own JSON as Slack sends them (`reactions`: name, users, count) rather
-//! than the store's one-per-person table, and read from there when it is shown. Sent by
-//! name (`reactions.add`/`remove`); a workspace's own emoji read as ":name:".
-
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
@@ -10,15 +5,11 @@ use serde_json::{Value, json};
 
 use super::{Sl, emoji};
 
-/// How a reaction's name is shown: the character, else ":name:" (a workspace's own emoji,
-/// or one we have no character for).
-pub fn shown_as(name: &str) -> String {
+pub(super) fn shown_as(name: &str) -> String {
     emoji::character(name).map_or_else(|| format!(":{name}:"), str::to_string)
 }
 
-/// The name an emoji from the shell goes to Slack as: a character's Slack name, or a
-/// ":name:" without its colons.
-pub fn name_for(emoji: &str) -> Option<String> {
+pub(super) fn name_for(emoji: &str) -> Option<String> {
     let emoji = emoji.trim();
     if let Some(name) = emoji
         .strip_prefix(':')
@@ -30,16 +21,14 @@ pub fn name_for(emoji: &str) -> Option<String> {
     emoji::name_of(emoji).map(str::to_string)
 }
 
-/// What a message's reactions show: the line ("👍 2 ❤️", the most first), the emoji you
-/// answered with (in that order), and the workspace's own emoji among them (by name).
 #[derive(Debug, Default, PartialEq)]
-pub struct Seen {
+pub(super) struct Seen {
     pub line: String,
     pub yours: Vec<String>,
     pub custom: Vec<String>,
 }
 
-pub fn seen(raw: &Value, me: &str, is_custom: impl Fn(&str) -> bool) -> Seen {
+pub(super) fn seen(raw: &Value, me: &str, is_custom: impl Fn(&str) -> bool) -> Seen {
     let mut counted: Vec<(String, u64, bool, String)> = raw
         .get("reactions")
         .and_then(Value::as_array)
@@ -72,7 +61,6 @@ pub fn seen(raw: &Value, me: &str, is_custom: impl Fn(&str) -> bool) -> Seen {
         .filter(|r| is_custom(&r.3))
         .map(|r| r.3.clone())
         .collect();
-    // (the most first; ties in the order they were first added, as Slack shows them)
     counted.sort_by_key(|r| std::cmp::Reverse(r.1));
     let line = counted
         .iter()
@@ -92,8 +80,7 @@ pub fn seen(raw: &Value, me: &str, is_custom: impl Fn(&str) -> bool) -> Seen {
     }
 }
 
-/// Someone's reaction added or taken back, in a message's kept JSON. True if it changed.
-pub fn apply(raw: &mut Value, name: &str, user: &str, added: bool) -> bool {
+pub(super) fn apply(raw: &mut Value, name: &str, user: &str, added: bool) -> bool {
     if !raw.get("reactions").is_some_and(Value::is_array) {
         if !added {
             return false;
@@ -154,16 +141,19 @@ pub fn apply(raw: &mut Value, name: &str, user: &str, added: bool) -> bool {
     }
 }
 
-/// A reaction (by Slack's name) added or taken back, in a message we hold: kept, and the
-/// message shown again. True if it changed.
-pub async fn changed(
+pub(super) struct ReactionChange<'a> {
+    pub(super) name: &'a str,
+    pub(super) user: &'a str,
+    pub(super) added: bool,
+}
+
+pub(super) async fn changed(
     sl: &Sl,
     chat: &str,
     message: &str,
-    name: &str,
-    user: &str,
-    added: bool,
+    change: &ReactionChange<'_>,
 ) -> bool {
+    let ReactionChange { name, user, added } = *change;
     let Ok(Some((Some(raw), _))) = sl.store.raw(chat, message) else {
         return false;
     };
@@ -184,28 +174,28 @@ pub async fn changed(
     true
 }
 
-/// Answers a message with `emoji`, or takes it back if it's one of yours already; an empty
-/// one takes all of yours back.
-pub async fn react(sl: &Arc<Sl>, chat: &str, message: &str, emoji: &str) -> Result<()> {
-    let me = sl.me_id();
-    let raw = sl
-        .store
-        .raw(chat, message)?
-        .and_then(|(raw, _)| raw)
-        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
-    let mine: Vec<String> = raw
-        .as_ref()
-        .and_then(|raw| raw.get("reactions"))
+fn my_reactions(raw: Option<&Value>, me: &str) -> Vec<String> {
+    raw.and_then(|raw| raw.get("reactions"))
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter(|r| {
             r.get("users")
                 .and_then(Value::as_array)
-                .is_some_and(|u| u.iter().any(|id| id.as_str() == Some(&me)))
+                .is_some_and(|u| u.iter().any(|id| id.as_str() == Some(me)))
         })
         .filter_map(|r| r.get("name").and_then(Value::as_str).map(str::to_string))
-        .collect();
+        .collect()
+}
+
+pub(super) async fn react(sl: &Arc<Sl>, chat: &str, message: &str, emoji: &str) -> Result<()> {
+    let me = sl.me_id();
+    let raw = sl
+        .store
+        .raw(chat, message)?
+        .and_then(|(raw, _)| raw)
+        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
+    let mine = my_reactions(raw.as_ref(), &me);
     let changes: Vec<(String, bool)> = if emoji.trim().is_empty() {
         mine.into_iter().map(|name| (name, false)).collect()
     } else {
@@ -235,13 +225,22 @@ pub async fn react(sl: &Arc<Sl>, chat: &str, message: &str, emoji: &str) -> Resu
                     || super::api::is_code(&e, "no_reaction") => {}
             Err(e) => return Err(e),
         }
-        changed(sl, chat, message, &name, &me, on).await;
+        changed(
+            sl,
+            chat,
+            message,
+            &ReactionChange {
+                name: &name,
+                user: &me,
+                added: on,
+            },
+        )
+        .await;
     }
     Ok(())
 }
 
-/// Who answered a message with each emoji, as names ("You" for you).
-pub fn reactors(sl: &Sl, chat: &str, message: &str) -> Vec<(String, Vec<String>)> {
+pub(super) fn reactors(sl: &Sl, chat: &str, message: &str) -> Vec<(String, Vec<String>)> {
     let me = sl.me_id();
     let Ok(Some((Some(raw), _))) = sl.store.raw(chat, message) else {
         return Vec::new();

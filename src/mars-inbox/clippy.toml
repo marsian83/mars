@@ -1,0 +1,9 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
+too-many-lines-threshold = 60
+too-many-arguments-threshold = 5
+disallowed-types = [
+    { path = "std::rc::Rc", reason = "own or borrow; Arc only for state shared between tasks" },
+]
+future-size-threshold = 24576

@@ -1,8 +1,3 @@
-//! Voice messages of our own, for any service: recorded from the microphone as Opus in
-//! Ogg (what WhatsApp and Telegram both play), and how loud the recording is along its
-//! length (the bars drawn for it). The recording is ffmpeg's; it ends when told so on its
-//! input. Each service sends the file its own way.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -11,13 +6,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, anyhow};
 use log::warn;
 
-/// A recording nobody ended is ended for them.
-pub const LONGEST: Duration = Duration::from_secs(10 * 60);
-/// Shorter than this was a slip of the finger.
-pub const SHORTEST: Duration = Duration::from_millis(700);
+pub(crate) const LONGEST: Duration = Duration::from_mins(10);
+pub(crate) const SHORTEST: Duration = Duration::from_millis(700);
 
-/// The recording under way: the chat it is for and the file it goes to.
-pub struct Recording {
+pub(crate) struct Recording {
     pub chat: String,
     pub file: PathBuf,
     recorder: Child,
@@ -26,14 +18,13 @@ pub struct Recording {
 
 impl Drop for Recording {
     fn drop(&mut self) {
-        let _ = self.recorder.kill();
-        let _ = self.recorder.wait();
+        self.recorder.kill().ok();
+        self.recorder.wait().ok();
     }
 }
 
 impl Recording {
-    /// Starts recording the default microphone into `file`.
-    pub fn start(chat: &str, file: PathBuf) -> Result<Self> {
+    pub(crate) fn start(chat: &str, file: PathBuf) -> Result<Self> {
         let recorder = Command::new("ffmpeg")
             .args([
                 "-hide_banner",
@@ -71,20 +62,17 @@ impl Recording {
         })
     }
 
-    /// Ends the recording. To be sent: how long it lasted, its file finished properly.
-    /// Dropped (not to be sent, or too short to mean it): None, and the file is gone.
-    pub async fn stop(mut self, send: bool) -> Result<Option<Duration>> {
+    pub(crate) async fn stop(mut self, send: bool) -> Result<Option<Duration>> {
         let lasted = self.since.elapsed();
         if !send || lasted < SHORTEST {
             let file = self.file.clone();
             drop(self);
-            let _ = std::fs::remove_file(&file);
+            std::fs::remove_file(&file).ok();
             return Ok(None);
         }
-        // "q" is how ffmpeg is asked to finish the file properly.
         let finished = tokio::task::spawn_blocking(move || {
             if let Some(mut input) = self.recorder.stdin.take() {
-                let _ = input.write_all(b"q");
+                input.write_all(b"q").ok();
             }
             self.recorder.wait().map(|status| status.success())
         })
@@ -96,8 +84,7 @@ impl Recording {
     }
 }
 
-/// How loud the recording is along its length: `count` values 0..=100, the loudest 100.
-pub fn waveform(file: &Path, count: usize) -> Option<Vec<u8>> {
+pub(crate) fn waveform(file: &Path, count: usize) -> Option<Vec<u8>> {
     let heard = Command::new("ffmpeg")
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(file)
@@ -114,9 +101,7 @@ pub fn waveform(file: &Path, count: usize) -> Option<Vec<u8>> {
     Some(bars(&samples, count))
 }
 
-/// The samples' loudness (root mean square) in `count` even parts, scaled so the loudest
-/// is 100 (all 0 for silence).
-pub fn bars(samples: &[i16], count: usize) -> Vec<u8> {
+pub(crate) fn bars(samples: &[i16], count: usize) -> Vec<u8> {
     if samples.is_empty() {
         return vec![0; count];
     }
@@ -127,7 +112,7 @@ pub fn bars(samples: &[i16], count: usize) -> Vec<u8> {
                 ((bar + 1) * samples.len() / count).max(bar * samples.len() / count + 1),
             );
             let part = &samples[from.min(samples.len() - 1)..to.min(samples.len())];
-            let sum: f32 = part.iter().map(|&s| (s as f32 / 32768.0).powi(2)).sum();
+            let sum: f32 = part.iter().map(|&s| (f32::from(s) / 32768.0).powi(2)).sum();
             (sum / part.len().max(1) as f32).sqrt()
         })
         .collect();
@@ -135,9 +120,16 @@ pub fn bars(samples: &[i16], count: usize) -> Vec<u8> {
     if most <= f32::EPSILON {
         return vec![0; count];
     }
-    loud.iter()
-        .map(|level| (level / most * 100.0).round() as u8)
-        .collect()
+    loud.iter().map(|level| percent(level / most)).collect()
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a share of the loudest is rounded into 0..=100"
+)]
+fn percent(share: f32) -> u8 {
+    (share * 100.0).round() as u8
 }
 
 #[cfg(test)]
@@ -147,17 +139,15 @@ mod tests {
     const BARS: usize = 64;
 
     #[test]
-    fn draws_bars() {
+    fn bars_follow_the_loudness_with_the_loudest_at_100() {
         assert_eq!(bars(&[], BARS), vec![0; BARS]);
         assert_eq!(bars(&[0; 800], BARS), vec![0; BARS]);
-        // quiet, then loud: the bars follow, the loudest at 100
         let mut samples = vec![1000_i16; 4000];
         samples.extend(vec![20000_i16; 4000]);
         let drawn = bars(&samples, BARS);
         assert_eq!(drawn.len(), BARS);
         assert_eq!(drawn[BARS - 1], 100);
         assert!(drawn[0] > 0 && drawn[0] < 10);
-        // fewer samples than bars still draws
         assert_eq!(bars(&[5000; 10], BARS).len(), BARS);
     }
 }

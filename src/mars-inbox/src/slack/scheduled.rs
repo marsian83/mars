@@ -1,13 +1,4 @@
-//! Scheduled messages, the `~scheduled` chat. A session's token may not use
-//! `chat.scheduleMessage`; the web client schedules a draft instead (`drafts.create` with
-//! `date_scheduled`, `is_from_composer`), and Slack sends it then. So: the drafts with a time
-//! are listed (`drafts.list`), made, moved and rewritten (`drafts.update`), dropped
-//! (`drafts.delete`), and sent at once by dropping the draft and posting its blocks.
-//!
-//! A row's id is the draft's ("Dr…"), its time when it goes, its text the draft's blocks as
-//! they read; its kept JSON has `_origin` (the chat), `_parent` (the replies it goes among)
-//! and `_draft` (what `drafts.update` needs back).
-
+use crate::clock::unix_now;
 use std::io::Read as _;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -19,16 +10,13 @@ use serde_json::{Value, json};
 
 use super::sync::{self, SCHEDULED};
 use super::{Sl, rich, text};
-use crate::store::{Message, status};
+use crate::clock::whole_secs;
+use crate::store::{Message, Rewrite, status};
 
-/// After the soonest goes, the list is read again this much later (it went, or failed).
-const AFTER_SENDING: i64 = 10;
-/// One due this soon (s) is left for Slack to send, not sent now as well.
-const ABOUT_TO_GO: i64 = 5;
-/// One that couldn't be sent now goes back on the schedule at least this much later (s).
-const PUT_BACK_FOR: i64 = 60;
+const AFTER_SENDING: Duration = Duration::from_secs(10);
+const ABOUT_TO_GO: Duration = Duration::from_secs(5);
+const PUT_BACK_FOR: Duration = Duration::from_mins(1);
 
-/// A new draft's `client_msg_id`: a random UUID, lowercase.
 fn new_id() -> String {
     let mut bytes = [0u8; 16];
     if std::fs::File::open("/dev/urandom")
@@ -53,14 +41,12 @@ fn new_id() -> String {
     )
 }
 
-/// A draft's `last_updated_ts` as `drafts.delete` wants it back: seven decimals.
 fn padded(ts: &str) -> String {
     let (seconds, fraction) = ts.split_once('.').unwrap_or((ts, ""));
-    format!("{seconds}.{:0<7}", fraction)
+    format!("{seconds}.{fraction:0<7}")
 }
 
-/// A draft that is a scheduled message, as (its id, the chat, the parent, when) or None.
-pub fn scheduled_of(draft: &Value) -> Option<(String, String, String, i64)> {
+pub(super) fn scheduled_of(draft: &Value) -> Option<(String, String, String, i64)> {
     let flag = |key: &str| draft.get(key).and_then(Value::as_bool).unwrap_or(false);
     let at = draft
         .get("date_scheduled")
@@ -85,8 +71,6 @@ pub fn scheduled_of(draft: &Value) -> Option<(String, String, String, i64)> {
     (!chat.is_empty()).then(|| (id, chat, field("thread_ts"), at))
 }
 
-/// A draft's destinations as `drafts.update` takes them back: the chat, the replies, whether
-/// to the chat too (it refuses the people Slack adds to a DM's).
 fn destinations(draft: &Value) -> Value {
     let kept: Vec<Value> = draft
         .get("destinations")
@@ -106,7 +90,6 @@ fn destinations(draft: &Value) -> Value {
     Value::Array(kept)
 }
 
-/// What is kept of a draft: the row's JSON.
 fn kept(draft: &Value, chat: &str, parent: &str) -> Value {
     let pick = |key: &str| draft.get(key).cloned().unwrap_or(Value::Null);
     json!({
@@ -124,7 +107,6 @@ fn kept(draft: &Value, chat: &str, parent: &str) -> Value {
     })
 }
 
-/// A draft into the `~scheduled` chat (new, or what changed of it); whether it is a scheduled one.
 fn keep(sl: &Sl, draft: &Value) -> Result<bool> {
     let Some((id, chat, parent, at)) = scheduled_of(draft) else {
         return Ok(false);
@@ -147,13 +129,20 @@ fn keep(sl: &Sl, draft: &Value) -> Result<bool> {
         status: status::SENT,
         raw: Some(&raw),
     };
-    if !sl.store.add_message(&row, true, false)? {
-        sl.store.rewrite(SCHEDULED, &id, at, &words, &raw)?;
+    if !sl.store.add_message(row, true, false)? {
+        sl.store.rewrite(
+            SCHEDULED,
+            &id,
+            Rewrite {
+                ts: at,
+                text: &words,
+                raw: &raw,
+            },
+        )?;
     }
     Ok(true)
 }
 
-/// The `~scheduled` chat's time and line: the soonest to go, and listed only while there is one.
 fn retitle(sl: &Sl) -> Result<()> {
     let rows = sl.store.messages(SCHEDULED, 0, 200)?;
     match rows.iter().min_by_key(|row| row.ts) {
@@ -169,8 +158,7 @@ fn retitle(sl: &Sl) -> Result<()> {
     }
 }
 
-/// Reads the scheduled messages again (the list is Slack's, whole).
-pub async fn refresh(sl: &Arc<Sl>) -> Result<()> {
+pub(super) async fn refresh(sl: &Arc<Sl>) -> Result<()> {
     let answer = sl
         .api()?
         .call("drafts.list", &[("is_active", "true"), ("limit", "100")])
@@ -203,19 +191,19 @@ pub async fn refresh(sl: &Arc<Sl>) -> Result<()> {
     Ok(())
 }
 
-/// Reads the list again once the soonest has gone.
 fn wake_after_soonest(sl: &Arc<Sl>) {
     let turn = sl.scheduled_wake.fetch_add(1, Ordering::Relaxed) + 1;
-    let now = super::now();
+    let now = unix_now();
+    let after_sending = whole_secs(AFTER_SENDING);
     let soonest = sl.store.messages(SCHEDULED, 0, 200).ok().and_then(|rows| {
         rows.iter()
             .map(|row| row.ts)
-            .filter(|ts| ts + AFTER_SENDING > now)
+            .filter(|ts| ts + after_sending > now)
             .min()
     });
     let Some(soonest) = soonest else { return };
-    let wait = (soonest + AFTER_SENDING - now).max(1) as u64;
-    let sl = sl.clone();
+    let wait = u64::try_from((soonest + after_sending - now).max(1)).unwrap_or(1);
+    let sl = Arc::clone(sl);
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(wait)).await;
         if sl.scheduled_wake.load(Ordering::Relaxed) == turn
@@ -226,7 +214,6 @@ fn wake_after_soonest(sl: &Arc<Sl>) {
     });
 }
 
-/// The draft a row keeps.
 fn draft_of(sl: &Sl, id: &str) -> Result<Value> {
     let (raw, _) = sl
         .store
@@ -238,7 +225,6 @@ fn draft_of(sl: &Sl, id: &str) -> Result<Value> {
         .ok_or_else(|| anyhow!("no such scheduled message"))
 }
 
-/// Takes in what Slack answered about a draft, and tells the shell.
 async fn changed(sl: &Arc<Sl>, answer: &Value) -> Result<String> {
     let draft = answer
         .get("draft")
@@ -258,15 +244,14 @@ async fn changed(sl: &Arc<Sl>, answer: &Value) -> Result<String> {
     Ok(id)
 }
 
-/// Sends `text` at `at` (s), in `chat` or among `parent`'s replies; the row's id.
-pub async fn schedule(
+pub(super) async fn schedule(
     sl: &Arc<Sl>,
     chat: &str,
     parent: &str,
     text: &str,
     at: i64,
 ) -> Result<String> {
-    if at <= super::now() {
+    if at <= unix_now() {
         bail!("that time has passed");
     }
     if chat.starts_with('~') {
@@ -280,7 +265,6 @@ pub async fn schedule(
     create(sl, &blocks, &json!([destination]), at).await
 }
 
-/// A new draft with a time; the row's id.
 async fn create(sl: &Arc<Sl>, blocks: &Value, destinations: &Value, at: i64) -> Result<String> {
     let (blocks, destinations) = (blocks.to_string(), destinations.to_string());
     let (at, client) = (at.to_string(), new_id());
@@ -296,7 +280,6 @@ async fn create(sl: &Arc<Sl>, blocks: &Value, destinations: &Value, at: i64) -> 
     changed(sl, &answer).await
 }
 
-/// A draft changed: its blocks, its time.
 async fn update(sl: &Arc<Sl>, draft: &Value, blocks: &Value, at: i64) -> Result<()> {
     let text = |key: &str| {
         draft
@@ -324,7 +307,6 @@ async fn update(sl: &Arc<Sl>, draft: &Value, blocks: &Value, at: i64) -> Result<
     changed(sl, &answer).await.map(|_| ())
 }
 
-/// Drops a draft, and its row.
 async fn drop_draft(sl: &Arc<Sl>, draft: &Value) -> Result<()> {
     let id = draft
         .get("id")
@@ -357,10 +339,9 @@ async fn drop_draft(sl: &Arc<Sl>, draft: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Goes at `at` (s) instead; at or before now, it is sent now.
-pub async fn reschedule(sl: &Arc<Sl>, id: &str, at: i64) -> Result<()> {
+pub(super) async fn reschedule(sl: &Arc<Sl>, id: &str, at: i64) -> Result<()> {
     let draft = draft_of(sl, id)?;
-    let now = super::now();
+    let now = unix_now();
     if at > now {
         return update(sl, &draft, &draft["blocks"], at).await;
     }
@@ -368,9 +349,13 @@ pub async fn reschedule(sl: &Arc<Sl>, id: &str, at: i64) -> Result<()> {
         .get("date_scheduled")
         .and_then(Value::as_i64)
         .unwrap_or(0);
-    if (now - AFTER_SENDING..=now + ABOUT_TO_GO).contains(&goes) {
+    if (now - whole_secs(AFTER_SENDING)..=now + whole_secs(ABOUT_TO_GO)).contains(&goes) {
         bail!("it's being sent already");
     }
+    send_now(sl, id, &draft, goes, now).await
+}
+
+fn origin_of(sl: &Sl, id: &str) -> Result<(String, String)> {
     let (raw, _) = sl
         .store
         .raw(SCHEDULED, id)?
@@ -382,7 +367,11 @@ pub async fn reschedule(sl: &Arc<Sl>, id: &str, at: i64) -> Result<()> {
             .unwrap_or_default()
             .to_string()
     };
-    let (chat, parent) = (field("_origin"), field("_parent"));
+    Ok((field("_origin"), field("_parent")))
+}
+
+async fn send_now(sl: &Arc<Sl>, id: &str, draft: &Value, goes: i64, now: i64) -> Result<()> {
+    let (chat, parent) = origin_of(sl, id)?;
     let broadcast = draft
         .pointer("/destinations/0/broadcast")
         .and_then(Value::as_bool)
@@ -405,39 +394,59 @@ pub async fn reschedule(sl: &Arc<Sl>, id: &str, at: i64) -> Result<()> {
             form.push(("reply_broadcast", "true"));
         }
     }
-    drop_draft(sl, &draft).await?;
+    drop_draft(sl, draft).await?;
     let sent = match sl.api()?.call("chat.postMessage", &form).await {
         Ok(sent) => sent,
         Err(e) => {
-            let back = goes.max(now + PUT_BACK_FOR);
-            return match create(sl, &draft["blocks"], &draft["destinations"], back).await {
-                Ok(_) => Err(e.context("it couldn't be sent now, so it stays scheduled")),
-                Err(again) => {
-                    warn!("scheduling again what couldn't be sent: {again:#}");
-                    Err(e.context(format!(
-                        "it couldn't be sent, and is no longer scheduled: \"{words}\""
-                    )))
-                }
-            };
+            return Err(put_back(
+                sl,
+                draft,
+                e,
+                goes.max(now + whole_secs(PUT_BACK_FOR)),
+                &words,
+            )
+            .await);
         }
     };
-    if let Some(message) = sent.get("message") {
-        let mut message = message.clone();
-        if message.get("ts").is_none() {
-            message["ts"] = sent.get("ts").cloned().unwrap_or(Value::Null);
+    keep_sent(sl, &chat, &parent, &sent).await
+}
+
+async fn put_back(
+    sl: &Arc<Sl>,
+    draft: &Value,
+    error: anyhow::Error,
+    back: i64,
+    words: &str,
+) -> anyhow::Error {
+    match create(sl, &draft["blocks"], &draft["destinations"], back).await {
+        Ok(_) => error.context("it couldn't be sent now, so it stays scheduled"),
+        Err(again) => {
+            warn!("scheduling again what couldn't be sent: {again:#}");
+            error.context(format!(
+                "it couldn't be sent, and is no longer scheduled: \"{words}\""
+            ))
         }
-        if !parent.is_empty() && message.get("thread_ts").is_none() {
-            message["thread_ts"] = json!(parent);
-        }
-        if let Some((incoming, true)) = sync::keep(sl, &chat, &message, true)? {
-            sl.announce(&chat, &incoming.id).await;
-        }
+    }
+}
+
+async fn keep_sent(sl: &Arc<Sl>, chat: &str, parent: &str, sent: &Value) -> Result<()> {
+    let Some(message) = sent.get("message") else {
+        return Ok(());
+    };
+    let mut message = message.clone();
+    if message.get("ts").is_none() {
+        message["ts"] = sent.get("ts").cloned().unwrap_or(Value::Null);
+    }
+    if !parent.is_empty() && message.get("thread_ts").is_none() {
+        message["thread_ts"] = json!(parent);
+    }
+    if let Some((incoming, true)) = sync::keep(sl, chat, &message, true)? {
+        sl.announce(chat, &incoming.id).await;
     }
     Ok(())
 }
 
-/// Rewrites a scheduled message (it keeps its time).
-pub async fn edit(sl: &Arc<Sl>, id: &str, words: &str) -> Result<()> {
+pub(super) async fn edit(sl: &Arc<Sl>, id: &str, words: &str) -> Result<()> {
     let draft = draft_of(sl, id)?;
     let at = draft
         .get("date_scheduled")
@@ -447,8 +456,7 @@ pub async fn edit(sl: &Arc<Sl>, id: &str, words: &str) -> Result<()> {
     update(sl, &draft, &blocks, at).await
 }
 
-/// No longer goes.
-pub async fn delete(sl: &Arc<Sl>, id: &str) -> Result<()> {
+pub(super) async fn delete(sl: &Arc<Sl>, id: &str) -> Result<()> {
     let draft = draft_of(sl, id)?;
     drop_draft(sl, &draft).await
 }

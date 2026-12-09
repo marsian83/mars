@@ -1,5 +1,4 @@
-//! Sharing a person (as a contact card) or a place, and the preview a link would get.
-
+use crate::lock::lock;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -13,16 +12,14 @@ use grammers_tl_types as tl;
 use log::warn;
 
 use super::{Tg, sync};
+use crate::bus::Place;
 use crate::store::Shown;
 
-/// How long a link's preview is waited for, all told (Telegram may still be fetching it).
 const PREVIEW_FOR: Duration = Duration::from_secs(3);
-/// Previews kept in memory, so typing on past a link doesn't ask again.
 const PREVIEWS_KEPT: usize = 32;
+const CLEAR_SIDE_MIN: i32 = 160;
 
-/// Shares a person (a chat's id) as a contact card: their number and name as this account
-/// sees them. Someone whose number is hidden from you can't be shared.
-pub async fn send_contact(tg: &Tg, chat: &str, person: &str) -> Result<String> {
+pub(super) async fn send_contact(tg: &Tg, chat: &str, person: &str) -> Result<String> {
     let client = tg.client()?;
     let who = sync::peer_ref(tg, person).await?;
     if who.id.kind() != PeerKind::User {
@@ -63,8 +60,13 @@ pub async fn send_contact(tg: &Tg, chat: &str, person: &str) -> Result<String> {
     Ok(tg.sent(&sent).await)
 }
 
-/// The place as Telegram takes it: a venue where it has a name, else a point on the map.
-fn place(latitude: f64, longitude: f64, name: &str, address: &str) -> tl::enums::InputMedia {
+fn place(at: &Place<'_>) -> tl::enums::InputMedia {
+    let Place {
+        latitude,
+        longitude,
+        name,
+        address,
+    } = *at;
     let geo_point: tl::enums::InputGeoPoint = tl::types::InputGeoPoint {
         lat: latitude,
         long: longitude,
@@ -86,15 +88,8 @@ fn place(latitude: f64, longitude: f64, name: &str, address: &str) -> tl::enums:
     }
 }
 
-pub async fn send_place(
-    tg: &Tg,
-    chat: &str,
-    latitude: f64,
-    longitude: f64,
-    name: &str,
-    address: &str,
-) -> Result<String> {
-    if !(-90.0..=90.0).contains(&latitude) || !(-180.0..=180.0).contains(&longitude) {
+pub(super) async fn send_place(tg: &Tg, chat: &str, at: &Place<'_>) -> Result<String> {
+    if !at.on_earth() {
         bail!("that isn't a place on the map");
     }
     let client = tg.client()?;
@@ -103,7 +98,7 @@ pub async fn send_place(
         .send_message(
             peer,
             InputMessage::new()
-                .media(place(latitude, longitude, name, address))
+                .media(place(at))
                 .reply_to(tg.reply_in(chat, "")),
         )
         .await?;
@@ -116,14 +111,12 @@ fn previews() -> &'static Mutex<HashMap<String, Shown>> {
     PREVIEWS.get_or_init(Mutex::default)
 }
 
-/// A short name for a link, for its picture's file.
 fn hash(text: &str) -> u64 {
-    text.bytes().fold(0xcbf29ce484222325u64, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
-/// A link's page as the shell shows it (its picture aside).
 fn shown(page: &tl::types::WebPage) -> Shown {
     Shown {
         kind: "text".to_string(),
@@ -138,8 +131,6 @@ fn shown(page: &tl::types::WebPage) -> Shown {
     }
 }
 
-/// The page's picture as a small file: its smallest size that is still clear (fetched, a few
-/// kilobytes), else the blurry one that came along.
 async fn picture(tg: &Tg, url: &str, photo: tl::enums::Photo) -> String {
     let path: PathBuf = tg.media.join(format!("preview_{:x}.jpg", hash(url)));
     if path.exists() {
@@ -152,7 +143,7 @@ async fn picture(tg: &Tg, url: &str, photo: tl::enums::Photo) -> String {
             PhotoSize::Size(s) => Some((s.width.min(s.height), size)),
             _ => None,
         })
-        .filter(|(side, _)| *side >= 160)
+        .filter(|(side, _)| *side >= CLEAR_SIDE_MIN)
         .min_by_key(|(side, _)| *side)
         .map(|(_, size)| size);
     if let (Some(size), Ok(client)) = (clear, tg.client()) {
@@ -164,7 +155,7 @@ async fn picture(tg: &Tg, url: &str, photo: tl::enums::Photo) -> String {
             Ok(Err(e)) => warn!("a link preview's picture: {e}"),
             _ => {}
         }
-        let _ = std::fs::remove_file(&part);
+        std::fs::remove_file(&part).ok();
     }
     let blurry = sizes
         .iter()
@@ -176,14 +167,12 @@ async fn picture(tg: &Tg, url: &str, photo: tl::enums::Photo) -> String {
     }
 }
 
-/// The preview a link would go with (title empty: none). Telegram fetches the page; while it
-/// is still at it, it is asked again a moment later, for a few seconds at most.
-pub async fn link_preview(tg: &Tg, url: &str) -> Result<Shown> {
+pub(super) async fn link_preview(tg: &Tg, url: &str) -> Result<Shown> {
     let url = url.trim();
     if url.is_empty() {
         return Ok(Shown::default());
     }
-    if let Some(kept) = previews().lock().unwrap().get(url) {
+    if let Some(kept) = lock(previews()).get(url) {
         return Ok(kept.clone());
     }
     let client = tg.client()?;
@@ -217,7 +206,7 @@ pub async fn link_preview(tg: &Tg, url: &str) -> Result<Shown> {
     if let Some(photo) = page.photo {
         preview.thumb = picture(tg, url, photo).await;
     }
-    let mut kept = previews().lock().unwrap();
+    let mut kept = lock(previews());
     if kept.len() >= PREVIEWS_KEPT {
         kept.clear();
     }
@@ -231,11 +220,17 @@ mod tests {
 
     #[test]
     fn places_with_a_name_are_venues() {
+        let at = |name: &'static str, address: &'static str| Place {
+            latitude: 12.97,
+            longitude: 77.59,
+            name,
+            address,
+        };
         assert!(matches!(
-            place(12.97, 77.59, "", "ignored"),
+            place(&at("", "ignored")),
             tl::enums::InputMedia::GeoPoint(_)
         ));
-        match place(12.97, 77.59, " Cubbon Park ", "Bengaluru") {
+        match place(&at(" Cubbon Park ", "Bengaluru")) {
             tl::enums::InputMedia::Venue(venue) => {
                 assert_eq!(venue.title, "Cubbon Park");
                 assert_eq!(venue.address, "Bengaluru");

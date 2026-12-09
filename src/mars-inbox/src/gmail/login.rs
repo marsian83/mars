@@ -1,5 +1,3 @@
-//! The account's address and app password, kept in its state folder, readable by you alone.
-
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -10,14 +8,13 @@ use anyhow::Result;
 const FILE: &str = "login";
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Login {
+pub(super) struct Login {
     pub address: String,
     pub password: String,
 }
 
 impl Login {
-    /// As typed: an app password is shown in groups of four, and works without the spaces.
-    pub fn typed(address: &str, password: &str) -> Self {
+    pub(super) fn typed(address: &str, password: &str) -> Self {
         Self {
             address: address.trim().to_string(),
             password: password.chars().filter(|c| !c.is_whitespace()).collect(),
@@ -28,13 +25,13 @@ impl Login {
         dir.join(FILE)
     }
 
-    pub fn load(dir: &Path) -> Option<Self> {
+    pub(super) fn load(dir: &Path) -> Option<Self> {
         let kept = fs::read_to_string(Self::file(dir)).ok()?;
         let (address, password) = kept.split_once('\n')?;
         Some(Self::typed(address, password))
     }
 
-    pub fn save(&self, dir: &Path) -> Result<()> {
+    pub(super) fn save(&self, dir: &Path) -> Result<()> {
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create(true)
@@ -45,7 +42,7 @@ impl Login {
         Ok(())
     }
 
-    pub fn forget(dir: &Path) -> Result<()> {
+    pub(super) fn forget(dir: &Path) -> Result<()> {
         match fs::remove_file(Self::file(dir)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),

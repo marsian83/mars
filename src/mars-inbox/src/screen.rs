@@ -1,9 +1,3 @@
-//! A screen (or a window) to share in a call, chosen the desktop's way: the ScreenCast
-//! portal asks (on Hyprland its share picker) and hands back a PipeWire stream of it, which
-//! a GStreamer pipeline reads (`pipewiresrc path=<node>`). The stream lasts as long as the
-//! portal session does: as long as this `Screen` lives (dropped, its connection goes, and
-//! the portal ends the session with it).
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -15,13 +9,10 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const DESKTOP: &str = "/org/freedesktop/portal/desktop";
 const SCREENCAST: &str = "org.freedesktop.portal.ScreenCast";
-/// Source types: a monitor, a window.
 const MONITOR_OR_WINDOW: u32 = 1 | 2;
-/// The pointer drawn into the picture.
 const CURSOR_EMBEDDED: u32 = 2;
 
-pub struct Screen {
-    /// The PipeWire node the picture comes from.
+pub(crate) struct Screen {
     pub node: u32,
     session: OwnedObjectPath,
     connection: Connection,
@@ -38,8 +29,7 @@ fn token() -> String {
 }
 
 impl Screen {
-    /// Asks which screen or window to share. Ok(None): the asking was put away (nothing chosen).
-    pub async fn pick() -> Result<Option<Screen>> {
+    pub(crate) async fn pick() -> Result<Option<Screen>> {
         let connection = Connection::session().await?;
         let cast = zbus::Proxy::new(&connection, PORTAL, DESKTOP, SCREENCAST).await?;
 
@@ -58,7 +48,7 @@ impl Screen {
             .ok_or_else(|| anyhow!("the portal gave no session"))?;
         let session = OwnedObjectPath::try_from(session)?;
 
-        let cursor = cursor_mode(&cast).await;
+        let cursor = embedded_cursor_mode(&cast).await;
         let handle = token();
         let mut wanted = vec![
             ("handle_token", Value::from(handle.as_str())),
@@ -112,7 +102,7 @@ impl Drop for Screen {
                 )
                 .await
                 {
-                    let _ = it.call_method("Close", &()).await;
+                    it.call_method("Close", &()).await.ok();
                 }
             });
         }
@@ -126,14 +116,11 @@ fn options<'a>(pairs: &[(&'a str, Value<'a>)]) -> HashMap<&'a str, Value<'a>> {
         .collect()
 }
 
-/// Embedded, where the portal can draw the pointer in.
-async fn cursor_mode(cast: &zbus::Proxy<'_>) -> Option<u32> {
+async fn embedded_cursor_mode(cast: &zbus::Proxy<'_>) -> Option<u32> {
     let modes: u32 = cast.get_property("AvailableCursorModes").await.ok()?;
     (modes & CURSOR_EMBEDDED != 0).then_some(CURSOR_EMBEDDED)
 }
 
-/// One of the portal's asks: the call, then its answer (a Response signal on a request
-/// object of its own, listened for before asking). Ok(None): put away, nothing chosen.
 async fn request<B>(
     connection: &Connection,
     cast: &zbus::Proxy<'_>,

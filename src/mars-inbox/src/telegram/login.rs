@@ -1,11 +1,5 @@
-//! Signing in by QR code, as Telegram Desktop does: the phone app scans
-//! "tg://login?token=…" (Settings, Devices, Link Desktop Device) and accepts it; the account
-//! may then ask for its two-step verification password.
-//!
-//! auth.exportLoginToken gives a token for ~30 s; when the phone accepts it, an
-//! updateLoginToken arrives and the next export answers with the authorization (or with
-//! the datacenter the account lives in, where the token is imported).
-
+use crate::clock::unix_now;
+use crate::lock::lock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
@@ -19,16 +13,24 @@ use grammers_tl_types as tl;
 use log::{info, warn};
 use tokio::sync::mpsc;
 
-use super::{Tg, app};
+use super::Tg;
+use super::credentials::app;
 use crate::bus::State;
 
-/// How long the code is shown before the daemon gives up (exit 4: nobody scanned it).
-const PATIENCE: Duration = Duration::from_secs(5 * 60);
+const PATIENCE: Duration = Duration::from_mins(5);
+const MIN_WAIT: Duration = Duration::from_secs(5);
+const MAX_WAIT: Duration = Duration::from_mins(1);
+const UPDATES_GONE_PAUSE: Duration = Duration::from_secs(2);
 
-pub enum Outcome {
+pub(super) enum Outcome {
     SignedIn,
-    /// Nobody scanned the code in time.
     GaveUp,
+}
+
+enum Step {
+    SignedIn,
+    Again,
+    Wait(Duration),
 }
 
 fn base64url(bytes: &[u8]) -> String {
@@ -46,8 +48,6 @@ fn base64url(bytes: &[u8]) -> String {
     out
 }
 
-/// Remembers who signed in, as grammers does after its own sign-in methods: the user as
-/// "self" (that's how the session knows it is signed in) and where the updates stand.
 async fn signed_in_as(
     tg: &Tg,
     client: &Client,
@@ -86,7 +86,6 @@ async fn signed_in_as(
     Ok(())
 }
 
-/// The password step: waits for `Password(text)` on the bus (tries again on a wrong one).
 async fn with_password(tg: &Tg, client: &Client) -> Result<()> {
     let tl::enums::account::Password::Password(info) = client
         .invoke(&tl::functions::account::GetPassword {})
@@ -96,21 +95,21 @@ async fn with_password(tg: &Tg, client: &Client) -> Result<()> {
         let hint = token.hint().unwrap_or_default().to_string();
         tg.set_state(State::Password, &hint).await;
         let (tx, rx) = tokio::sync::oneshot::channel();
-        *tg.password.lock().unwrap() = Some(tx);
+        *lock(&tg.password) = Some(tx);
         let (password, answer) = rx
             .await
             .map_err(|_| anyhow!("stopped while asking for the password"))?;
         match client.check_password(token, password.as_bytes()).await {
             Ok(_) => {
-                let _ = answer.send(Ok(()));
+                answer.send(Ok(())).ok();
                 return Ok(());
             }
             Err(SignInError::InvalidPassword(again)) => {
-                let _ = answer.send(Err("That password isn't it".to_string()));
+                answer.send(Err("That password isn't it".to_string())).ok();
                 token = again;
             }
             Err(e) => {
-                let _ = answer.send(Err(e.to_string()));
+                answer.send(Err(e.to_string())).ok();
                 return Err(anyhow!("password: {e}"));
             }
         }
@@ -121,8 +120,7 @@ fn wants_password(e: &InvocationError) -> bool {
     matches!(e, InvocationError::Rpc(rpc) if rpc.name == "SESSION_PASSWORD_NEEDED")
 }
 
-/// Shows codes until one is scanned (and the password given, if the account has one).
-pub async fn by_qr(
+pub(super) async fn by_qr(
     tg: &Tg,
     client: &Client,
     updates: &mut mpsc::Receiver<UpdatesLike>,
@@ -132,81 +130,97 @@ pub async fn by_qr(
         if started.elapsed() > PATIENCE {
             return Ok(Outcome::GaveUp);
         }
-        let (api_id, api_hash) = app()?;
-        let export = tl::functions::auth::ExportLoginToken {
-            api_id,
-            api_hash: api_hash.to_string(),
-            except_ids: Vec::new(),
-        };
-        let token = match client.invoke(&export).await {
-            Ok(token) => token,
-            Err(e) if wants_password(&e) => {
-                with_password(tg, client).await?;
-                return Ok(Outcome::SignedIn);
-            }
-            Err(e) => return Err(e.into()),
-        };
-        let wait = match token {
-            tl::enums::auth::LoginToken::Token(token) => {
-                let code = format!("tg://login?token={}", base64url(&token.token));
-                tg.set_state(State::Pairing, &code).await;
-                if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
-                    let _ = std::process::Command::new("qrencode")
-                        .args(["-t", "ANSIUTF8", &code])
-                        .status();
-                }
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs() as i64);
-                Duration::from_secs((i64::from(token.expires) - now).clamp(5, 60) as u64)
-            }
-            tl::enums::auth::LoginToken::MigrateTo(to) => {
-                info!(
-                    "the account lives in datacenter {}: signing in there",
-                    to.dc_id
-                );
-                tg.session
-                    .set_home_dc_id(to.dc_id)
-                    .await
-                    .map_err(|e| anyhow!("{e}"))?;
-                match client
-                    .invoke(&tl::functions::auth::ImportLoginToken { token: to.token })
-                    .await
-                {
-                    Ok(tl::enums::auth::LoginToken::Success(done)) => {
-                        signed_in_as(tg, client, done.authorization).await?;
-                        return Ok(Outcome::SignedIn);
-                    }
-                    Ok(_) => continue,
-                    Err(e) if wants_password(&e) => {
-                        with_password(tg, client).await?;
-                        return Ok(Outcome::SignedIn);
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
-            tl::enums::auth::LoginToken::Success(done) => {
-                signed_in_as(tg, client, done.authorization).await?;
-                return Ok(Outcome::SignedIn);
-            }
-        };
-        // Until the code runs out, or something comes (updateLoginToken: it was scanned).
-        tokio::select! {
-            got = updates.recv() => {
-                if got.is_none() {
-                    warn!("the connection's updates stopped while signing in");
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                }
-            }
-            _ = tokio::time::sleep(wait) => {}
+        match export_token(tg, client).await? {
+            Step::SignedIn => return Ok(Outcome::SignedIn),
+            Step::Again => {}
+            Step::Wait(wait) => wait_for_scan(updates, wait).await,
         }
+    }
+}
+
+async fn export_token(tg: &Tg, client: &Client) -> Result<Step> {
+    let (api_id, api_hash) = app()?;
+    let export = tl::functions::auth::ExportLoginToken {
+        api_id,
+        api_hash: api_hash.to_string(),
+        except_ids: Vec::new(),
+    };
+    let token = match client.invoke(&export).await {
+        Ok(token) => token,
+        Err(e) if wants_password(&e) => return password_step(tg, client).await,
+        Err(e) => return Err(e.into()),
+    };
+    match token {
+        tl::enums::auth::LoginToken::Token(token) => Ok(Step::Wait(show_code(tg, &token).await)),
+        tl::enums::auth::LoginToken::MigrateTo(to) => import_token(tg, client, to).await,
+        tl::enums::auth::LoginToken::Success(done) => {
+            signed_in_as(tg, client, done.authorization).await?;
+            Ok(Step::SignedIn)
+        }
+    }
+}
+
+async fn password_step(tg: &Tg, client: &Client) -> Result<Step> {
+    with_password(tg, client).await?;
+    Ok(Step::SignedIn)
+}
+
+async fn show_code(tg: &Tg, token: &tl::types::auth::LoginToken) -> Duration {
+    let code = format!("tg://login?token={}", base64url(&token.token));
+    tg.set_state(State::Pairing, &code).await;
+    if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        std::process::Command::new("qrencode")
+            .args(["-t", "ANSIUTF8", &code])
+            .status()
+            .ok();
+    }
+    let lifetime = i64::from(token.expires) - unix_now();
+    Duration::from_secs(u64::try_from(lifetime).unwrap_or(0)).clamp(MIN_WAIT, MAX_WAIT)
+}
+
+async fn import_token(
+    tg: &Tg,
+    client: &Client,
+    to: tl::types::auth::LoginTokenMigrateTo,
+) -> Result<Step> {
+    info!(
+        "the account lives in datacenter {}: signing in there",
+        to.dc_id
+    );
+    tg.session
+        .set_home_dc_id(to.dc_id)
+        .await
+        .map_err(|e| anyhow!("{e}"))?;
+    match client
+        .invoke(&tl::functions::auth::ImportLoginToken { token: to.token })
+        .await
+    {
+        Ok(tl::enums::auth::LoginToken::Success(done)) => {
+            signed_in_as(tg, client, done.authorization).await?;
+            Ok(Step::SignedIn)
+        }
+        Ok(_) => Ok(Step::Again),
+        Err(e) if wants_password(&e) => password_step(tg, client).await,
+        Err(e) => Err(e.into()),
+    }
+}
+
+async fn wait_for_scan(updates: &mut mpsc::Receiver<UpdatesLike>, wait: Duration) {
+    tokio::select! {
+        got = updates.recv() => {
+            if got.is_none() {
+                warn!("the connection's updates stopped while signing in");
+                tokio::time::sleep(UPDATES_GONE_PAUSE).await;
+            }
+        }
+        () = tokio::time::sleep(wait) => {}
     }
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn base64url() {
+    fn base64url_encodes_without_padding() {
         assert_eq!(super::base64url(b""), "");
         assert_eq!(super::base64url(b"f"), "Zg");
         assert_eq!(super::base64url(b"fo"), "Zm8");

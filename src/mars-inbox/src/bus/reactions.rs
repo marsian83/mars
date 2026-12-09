@@ -1,11 +1,8 @@
-/// An emoji without the emoji-style mark (U+FE0F): one spelling for "❤" and "❤️".
-pub fn unmarked_emoji(emoji: &str) -> String {
+pub(crate) fn unmarked_emoji(emoji: &str) -> String {
     emoji.chars().filter(|&c| c != '\u{fe0f}').collect()
 }
 
-/// (emoji, name) pairs as `reactors` answers them: each emoji once, in the order first met,
-/// with everyone who used it.
-pub fn reactors_by_emoji(
+pub(crate) fn reactors_by_emoji(
     pairs: impl IntoIterator<Item = (String, String)>,
 ) -> Vec<(String, Vec<String>)> {
     let mut by_emoji: Vec<(String, Vec<String>)> = Vec::new();

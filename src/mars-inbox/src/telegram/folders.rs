@@ -1,9 +1,4 @@
-//! Folders: the account's own groupings of chats ("Work", "Family"), made in Telegram. A
-//! folder is rules (contacts, groups, channels, bots; leave out the muted, the read, the
-//! archived) plus chats named in or out by hand, some of them pinned at its top. The rules
-//! are fetched now and then and worked out against the chats the store holds, so a folder
-//! follows its chats' unread counts and mutes as they change.
-
+use crate::lock::lock;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -17,11 +12,14 @@ use super::Tg;
 use super::sync::chat_id;
 use crate::store::Chat;
 
-/// How long fetched folders are taken as they are (they change only in another app).
-const FRESH: Duration = Duration::from_secs(60);
+const FRESH: Duration = Duration::from_mins(1);
 
 #[derive(Debug, Clone, Default)]
-pub struct Folder {
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a folder's rules are Telegram's own flags"
+)]
+pub(super) struct Folder {
     pub id: u32,
     pub title: String,
     contacts: bool,
@@ -32,7 +30,6 @@ pub struct Folder {
     no_muted: bool,
     no_read: bool,
     no_archived: bool,
-    /// Pinned at its top, in this order (they're in it whatever the rules say).
     pinned: Vec<String>,
     include: HashSet<String>,
     exclude: HashSet<String>,
@@ -40,7 +37,6 @@ pub struct Folder {
 
 static FETCHED: Mutex<Option<(Instant, Vec<Folder>)>> = Mutex::new(None);
 
-/// A chat named in a folder, as the store knows it ("" for one it can't be).
 fn named(peer: &tl::enums::InputPeer, me: &str) -> String {
     use tl::enums::InputPeer as P;
     match peer {
@@ -88,7 +84,6 @@ fn folder(raw: tl::enums::DialogFilter, me: &str) -> Option<Folder> {
             pinned: names(&f.pinned_peers, me),
             exclude: names(&f.exclude_peers, me).into_iter().collect(),
         }),
-        // a folder shared by a link: only the chats it names
         tl::enums::DialogFilter::Chatlist(f) => Some(Folder {
             id: u32::try_from(f.id).ok()?,
             title: title(&f.title),
@@ -96,13 +91,12 @@ fn folder(raw: tl::enums::DialogFilter, me: &str) -> Option<Folder> {
             pinned: names(&f.pinned_peers, me),
             ..Folder::default()
         }),
-        tl::enums::DialogFilter::Default => None, // ("All chats": the whole list already)
+        tl::enums::DialogFilter::Default => None,
     }
 }
 
 impl Folder {
-    /// Whether a chat is in it.
-    pub fn holds(&self, chat: &Chat) -> bool {
+    pub(super) fn holds(&self, chat: &Chat) -> bool {
         if self.pinned.contains(&chat.id) || self.include.contains(&chat.id) {
             return true;
         }
@@ -120,17 +114,16 @@ impl Folder {
         };
         by_rule
             && !(self.no_muted && chat.muted)
-            && !(self.no_read && chat.unread == 0 && !chat.marked && !chat.mentioned)
+            && (!self.no_read || chat.unread > 0 || chat.marked || chat.mentioned)
             && !(self.no_archived && chat.archived)
     }
 
-    /// Its chats out of these (newest first): the pinned ones at the top, in their order.
-    pub fn chats(&self, all: Vec<Chat>) -> Vec<Chat> {
+    pub(super) fn chats(&self, all: Vec<Chat>) -> Vec<Chat> {
         let mut out: Vec<Chat> = all
             .into_iter()
             .filter(|c| self.holds(c))
             .map(|mut c| {
-                c.pinned = self.pinned.contains(&c.id); // (a folder's own pins, not the list's)
+                c.pinned = self.pinned.contains(&c.id);
                 c
             })
             .collect();
@@ -145,9 +138,8 @@ impl Folder {
     }
 }
 
-/// The account's folders, in its order (fetched again after a minute).
-pub async fn list(tg: &Tg, client: &Client) -> Result<Vec<Folder>> {
-    if let Some((when, folders)) = &*FETCHED.lock().unwrap()
+pub(super) async fn list(tg: &Tg, client: &Client) -> Result<Vec<Folder>> {
+    if let Some((when, folders)) = &*lock(&FETCHED)
         && when.elapsed() < FRESH
     {
         return Ok(folders.clone());
@@ -161,18 +153,15 @@ pub async fn list(tg: &Tg, client: &Client) -> Result<Vec<Folder>> {
         .into_iter()
         .filter_map(|f| folder(f, &me))
         .collect();
-    *FETCHED.lock().unwrap() = Some((Instant::now(), folders.clone()));
+    *lock(&FETCHED) = Some((Instant::now(), folders.clone()));
     Ok(folders)
 }
 
-/// Fetched again next time (a folder changed in another app).
-pub fn forget() {
-    *FETCHED.lock().unwrap() = None;
+pub(super) fn forget() {
+    *lock(&FETCHED) = None;
 }
 
-/// How many of a folder's chats wait to be read (muted and stranger ones aside, as the
-/// unread count leaves them out).
-pub fn waiting(folder: &Folder, all: &[Chat]) -> u32 {
+pub(super) fn waiting(folder: &Folder, all: &[Chat]) -> u32 {
     let n = all
         .iter()
         .filter(|c| {

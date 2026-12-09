@@ -1,3 +1,4 @@
+use crate::lock::lock;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -15,7 +16,6 @@ impl Store {
         .flatten()
     }
 
-    /// The id of the account's own chat with itself, as a phone number id.
     pub(super) fn me(db: &Connection) -> String {
         let account: Option<String> = db
             .query_row("SELECT value FROM meta WHERE key = 'account'", [], |row| {
@@ -29,9 +29,8 @@ impl Store {
         })
     }
 
-    /// Something the service wants remembered about itself (whose account this is).
-    pub fn meta(&self, key: &str) -> Option<String> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn meta(&self, key: &str) -> Option<String> {
+        let db = lock(&self.db);
         db.query_row(
             "SELECT value FROM meta WHERE key = ?1",
             params![key],
@@ -42,8 +41,8 @@ impl Store {
         .flatten()
     }
 
-    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        let db = lock(&self.db);
         db.execute(
             "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             params![key, value],
@@ -51,9 +50,8 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets everything: another account is about to use this store.
-    pub fn wipe(&self) -> Result<()> {
-        let db = self.db.lock().unwrap();
+    pub(crate) fn wipe(&self) -> Result<()> {
+        let db = lock(&self.db);
         db.execute_batch(
             "DELETE FROM messages; DELETE FROM reactions; DELETE FROM chats; DELETE FROM people; DELETE FROM meta;
              DELETE FROM addresses; DELETE FROM replies;",

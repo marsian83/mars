@@ -1,15 +1,4 @@
-//! You look active on Slack only while you use the laptop. ext-idle-notify-v1, on the
-//! Wayland display the session gives the unit, says when nothing was touched for 5 minutes
-//! and when you're back (its input form where the compositor has it, so a video keeping the
-//! screen awake isn't you). It says nothing of the moment it starts, so you count as here
-//! only once input is seen: a second notification of a second's idleness, dropped at its
-//! first `resumed`. Nothing goes while Slack hasn't said whether you set yourself away.
-//! While you're at the laptop and not away by hand, a `tickle` goes
-//! over the socket at once on coming back and every 4 minutes; while idle nothing goes, and
-//! Slack's own idle rule turns you away. Without a Wayland display, or without the protocol,
-//! nothing is ever sent. `users.setPresence auto` is never sent on its own (it would undo an
-//! away set on the phone).
-
+use crate::lock::lock;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -28,13 +17,10 @@ use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notifier_v1::ExtId
 
 use super::Sl;
 
-const IDLE_AFTER_MS: u32 = 5 * 60 * 1000;
-/// Idle this long, then touched: input was seen.
-const FIRST_INPUT_MS: u32 = 1000;
-const TICKLE_EVERY: Duration = Duration::from_secs(4 * 60);
+const IDLE_AFTER: Duration = Duration::from_mins(5);
+const FIRST_INPUT: Duration = Duration::from_secs(1);
+const TICKLE_EVERY: Duration = Duration::from_mins(4);
 
-/// What the compositor says: None before it has said anything (or when it can't), else
-/// whether you're idle.
 type Idle = Option<bool>;
 
 struct Watcher {
@@ -42,7 +28,6 @@ struct Watcher {
     first_input: Option<ExtIdleNotificationV1>,
 }
 
-/// Which of the two notifications an event is of.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Notice {
     Idle,
@@ -75,7 +60,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for Watcher {
         _: &mut Self,
         _: &wl_seat::WlSeat,
         _: wl_seat::Event,
-        _: &(),
+        (): &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
@@ -87,7 +72,7 @@ impl Dispatch<ExtIdleNotifierV1, ()> for Watcher {
         _: &mut Self,
         _: &ExtIdleNotifierV1,
         _: <ExtIdleNotifierV1 as Proxy>::Event,
-        _: &(),
+        (): &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
@@ -111,7 +96,6 @@ impl Dispatch<ExtIdleNotificationV1, Notice> for Watcher {
     }
 }
 
-/// Listens to the compositor for as long as it is there.
 fn watch_idle(idle: watch::Sender<Idle>) -> Result<()> {
     if std::env::var_os("WAYLAND_DISPLAY").is_none_or(|display| display.is_empty()) {
         bail!("no Wayland display");
@@ -121,23 +105,23 @@ fn watch_idle(idle: watch::Sender<Idle>) -> Result<()> {
     let handle = queue.handle();
     let seat: wl_seat::WlSeat = globals.bind(&handle, 1..=1, ())?;
     let notifier: ExtIdleNotifierV1 = globals.bind(&handle, 1..=2, ())?;
-    let notify = |timeout: u32, notice: Notice| {
+    let notify = |timeout: Duration, notice: Notice| {
+        let timeout = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
         if notifier.version() >= 2 {
             notifier.get_input_idle_notification(timeout, &seat, &handle, notice)
         } else {
             notifier.get_idle_notification(timeout, &seat, &handle, notice)
         }
     };
-    let _idle = notify(IDLE_AFTER_MS, Notice::Idle);
-    let first_input = Some(notify(FIRST_INPUT_MS, Notice::FirstInput));
+    let _idle = notify(IDLE_AFTER, Notice::Idle);
+    let first_input = Some(notify(FIRST_INPUT, Notice::FirstInput));
     let mut watcher = Watcher { idle, first_input };
     loop {
         queue.blocking_dispatch(&mut watcher)?;
     }
 }
 
-/// Starts telling Slack you're here while you are, if the compositor can say so.
-pub fn start(sl: &Arc<Sl>) {
+pub(super) fn start(sl: &Arc<Sl>) {
     let (tx, mut rx) = watch::channel::<Idle>(None);
     let started = std::thread::Builder::new().name("idle".into()).spawn(move || {
         if let Err(e) = watch_idle(tx) {
@@ -176,12 +160,10 @@ pub fn start(sl: &Arc<Sl>) {
     });
 }
 
-/// Tells Slack you're here, if you are and aren't away by hand (and the socket is up).
-pub fn tickle(sl: &Sl) {
-    if sl.at_laptop.load(Ordering::Relaxed)
-        && sl.availability.lock().unwrap().away_by_hand() == Some(false)
+pub(super) fn tickle(sl: &Sl) {
+    if sl.at_laptop.load(Ordering::Relaxed) && lock(&sl.availability).away_by_hand() == Some(false)
     {
-        sl.send_frame(json!({"type": "tickle"}));
+        sl.send_frame(&json!({"type": "tickle"}));
     }
 }
 

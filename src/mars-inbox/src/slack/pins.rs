@@ -1,7 +1,4 @@
-//! Pins (`pins.add`/`remove`/`list`; Slack's never run out) and Save for later, which is the
-//! shell's Star (`saved.add`/`delete`, or the older `stars.*` where saved isn't open to the
-//! workspace). What you saved is marked on the messages held at start (`saved.list`).
-
+use crate::clock::unix_now;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -11,12 +8,10 @@ use serde_json::Value;
 use super::api::{Unavailable, is_code};
 use super::{Sl, sync};
 
-/// Pins are kept as running out then (s): never, in practice.
 const PINNED_UNTIL: i64 = i64::MAX / 2;
 const SAVED_ASKED: &str = "100";
 
-/// Pins a message in its chat (`seconds` > 0; Slack's pins don't run out), or unpins it.
-pub async fn pin(sl: &Arc<Sl>, chat: &str, message: &str, seconds: u32) -> Result<()> {
+pub(super) async fn pin(sl: &Arc<Sl>, chat: &str, message: &str, seconds: u32) -> Result<()> {
     let method = if seconds > 0 {
         "pins.add"
     } else {
@@ -32,12 +27,11 @@ pub async fn pin(sl: &Arc<Sl>, chat: &str, message: &str, seconds: u32) -> Resul
         Err(e) => return Err(e),
     }
     let until = if seconds > 0 { PINNED_UNTIL } else { 0 };
-    sl.store.set_pin(chat, message, until, super::now())?;
+    sl.store.set_pin(chat, message, until, unix_now())?;
     Ok(())
 }
 
-/// What `pins.list` gives: (message, when it was pinned) of the messages, each kept.
-pub fn pinned_of(sl: &Sl, chat: &str, answer: &Value) -> Vec<(String, i64)> {
+pub(super) fn pinned_of(sl: &Sl, chat: &str, answer: &Value) -> Vec<(String, i64)> {
     let mut pinned = Vec::new();
     for item in answer
         .get("items")
@@ -62,8 +56,7 @@ pub fn pinned_of(sl: &Sl, chat: &str, answer: &Value) -> Vec<(String, i64)> {
     pinned
 }
 
-/// The messages pinned in a chat now, the latest pinned first: (id, its line).
-pub async fn pins(sl: &Arc<Sl>, chat: &str) -> Result<Vec<(String, String)>> {
+pub(super) async fn pins(sl: &Arc<Sl>, chat: &str) -> Result<Vec<(String, String)>> {
     if chat.starts_with('~') {
         return Ok(Vec::new());
     }
@@ -80,8 +73,7 @@ pub async fn pins(sl: &Arc<Sl>, chat: &str) -> Result<Vec<(String, String)>> {
     sl.store.pins(chat)
 }
 
-/// Slack says a message was pinned or unpinned (`pin_added`, `pin_removed`).
-pub fn on_pin(sl: &Sl, event: &Value, added: bool) {
+pub(super) fn on_pin(sl: &Sl, event: &Value, added: bool) {
     let item = &event["item"];
     let chat = [event.get("channel_id"), item.get("channel")]
         .into_iter()
@@ -98,14 +90,13 @@ pub fn on_pin(sl: &Sl, event: &Value, added: bool) {
     let at = event
         .get("event_ts")
         .and_then(Value::as_str)
-        .map_or_else(super::now, sync::seconds);
+        .map_or_else(unix_now, sync::seconds);
     if let Err(e) = sl.store.set_pin(chat, ts, until, at) {
         debug!("a pin in {chat}: {e}");
     }
 }
 
-/// Saves a message for later (the shell's Star), or no longer.
-pub async fn star(sl: &Arc<Sl>, chat: &str, message: &str, starred: bool) -> Result<()> {
+pub(super) async fn star(sl: &Arc<Sl>, chat: &str, message: &str, starred: bool) -> Result<()> {
     let api = sl.api()?;
     let saved = if starred { "saved.add" } else { "saved.delete" };
     let done = api
@@ -138,8 +129,7 @@ pub async fn star(sl: &Arc<Sl>, chat: &str, message: &str, starred: bool) -> Res
     Ok(())
 }
 
-/// The saved messages `saved.list` names: (chat, message).
-pub fn saved_of(answer: &Value) -> Vec<(String, String)> {
+pub(super) fn saved_of(answer: &Value) -> Vec<(String, String)> {
     answer
         .get("saved_items")
         .and_then(Value::as_array)
@@ -161,8 +151,7 @@ pub fn saved_of(answer: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Marks the saved messages held here as starred.
-pub async fn load_saved(sl: &Arc<Sl>) {
+pub(super) async fn load_saved(sl: &Arc<Sl>) {
     let answer = match sl.api() {
         Ok(api) => api.call("saved.list", &[("count", SAVED_ASKED)]).await,
         Err(_) => return,
@@ -170,7 +159,7 @@ pub async fn load_saved(sl: &Arc<Sl>) {
     match answer {
         Ok(answer) => {
             for (chat, ts) in saved_of(&answer) {
-                let _ = sl.store.set_starred(&chat, &ts, true);
+                sl.store.set_starred(&chat, &ts, true).ok();
             }
         }
         Err(e) => info!("saved for later: {e:#}"),

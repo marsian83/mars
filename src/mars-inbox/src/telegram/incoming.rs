@@ -1,55 +1,51 @@
-//! What Telegram tells us as it happens: messages new, changed and deleted, read up to
-//! where (here and by them), typing, reactions, and chat settings changed elsewhere.
-
+use crate::clock::unix_now;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
 use grammers_client::message::Message;
-use grammers_client::update::Update;
+use grammers_client::update::{MessageDeletion, Update};
 use grammers_session::types::PeerId;
 use grammers_tl_types as tl;
 use log::warn;
 
-use super::Tg;
 use super::sync::{self, chat_id};
-use crate::store::{preview, status};
+use super::{Tg, summary};
+use crate::clock::whole_secs;
+use crate::store::{ChatFacts, preview, status};
 
-/// Older than this when it reaches us (caught up after being away): kept, not announced.
-const STALE: Duration = Duration::from_secs(10 * 60);
-/// Telegram repeats "typing" every few seconds while it lasts and says nothing when it ends.
-pub const TYPING_FOR: Duration = Duration::from_secs(6);
+const STALE_AFTER: Duration = Duration::from_mins(10);
+pub(super) const TYPING_FOR: Duration = Duration::from_secs(6);
+const MAX_STAND_INS: i32 = 99;
+const EMOJI_MARK: char = '\u{fe0f}';
+const TEXT_STYLE_SYMBOLS: RangeInclusive<char> = '\u{2100}'..='\u{33ff}';
+const RECENT_MESSAGES: u32 = 100;
 
-fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
-
-pub async fn on_update(tg: &Arc<Tg>, update: Update) {
+pub(super) async fn on_update(tg: &Arc<Tg>, update: Update) {
     match update {
         Update::NewMessage(message) => on_message(tg, &message).await,
         Update::MessageEdited(message) => on_edit(tg, &message).await,
-        Update::MessageDeleted(deletion) => {
-            let ids: Vec<String> = deletion.messages().iter().map(i32::to_string).collect();
-            for id in ids {
-                let chats = match deletion.channel_id() {
-                    Some(channel) => vec![chat_id(PeerId::channel_unchecked(channel))],
-                    // (outside channels a message's number is the account's own: one chat holds it)
-                    None => tg.store.chats_with(&id, "-100").unwrap_or_default(),
-                };
-                for chat in chats {
-                    if tg.store.delete_message(&chat, &id).unwrap_or(false) {
-                        tg.deleted(&chat, &id).await;
-                    }
-                }
-            }
-        }
+        Update::MessageDeleted(deletion) => on_deleted(tg, &deletion).await,
         Update::Raw(raw) => on_raw(tg, raw.raw).await,
         _ => {}
     }
 }
 
-/// A message's reactions from the message itself, into the store.
+async fn on_deleted(tg: &Tg, deletion: &MessageDeletion) {
+    let ids: Vec<String> = deletion.messages().iter().map(i32::to_string).collect();
+    for id in ids {
+        let chats = match deletion.channel_id() {
+            Some(channel) => vec![chat_id(PeerId::channel_unchecked(channel))],
+            None => tg.store.chats_with(&id, "-100").unwrap_or_default(),
+        };
+        for chat in chats {
+            if tg.store.delete_message(&chat, &id).unwrap_or(false) {
+                tg.deleted(&chat, &id).await;
+            }
+        }
+    }
+}
+
 pub(super) fn reactions_of(tg: &Tg, chat: &str, raw: &tl::enums::Message) -> bool {
     let tl::enums::Message::Message(message) = raw else {
         return false;
@@ -60,8 +56,6 @@ pub(super) fn reactions_of(tg: &Tg, chat: &str, raw: &tl::enums::Message) -> boo
     set_reactions(tg, chat, &message.id.to_string(), reactions)
 }
 
-/// A message as Telegram holds it (new, or fetched from history) names every reaction it
-/// has: one naming none has none left. An edit may leave them out, so it goes by `reactions_of`.
 pub(super) fn all_reactions_of(tg: &Tg, chat: &str, raw: &tl::enums::Message) -> bool {
     let tl::enums::Message::Message(message) = raw else {
         return false;
@@ -77,16 +71,13 @@ pub(super) fn all_reactions_of(tg: &Tg, chat: &str, raw: &tl::enums::Message) ->
     }
 }
 
-/// Telegram names its reactions without the emoji-style mark (U+FE0F): its heart is "❤",
-/// which draws as a plain outline. Shown with the mark ("❤️"), as the shell's own are.
-pub fn as_emoji(emoticon: &str) -> String {
+pub(super) fn as_emoji(emoticon: &str) -> String {
     let mut out = String::new();
     let mut chars = emoticon.chars().peekable();
     while let Some(c) = chars.next() {
         out.push(c);
-        // (symbols and dingbats draw as text unless marked; later emoji are emoji anyway)
-        if ('\u{2100}'..='\u{33ff}').contains(&c) && chars.peek() != Some(&'\u{fe0f}') {
-            out.push('\u{fe0f}');
+        if TEXT_STYLE_SYMBOLS.contains(&c) && chars.peek() != Some(&EMOJI_MARK) {
+            out.push(EMOJI_MARK);
         }
     }
     out
@@ -96,15 +87,11 @@ pub(super) fn emoji_of(reaction: &tl::enums::Reaction) -> Option<String> {
     match reaction {
         tl::enums::Reaction::Emoji(emoji) => Some(as_emoji(&emoji.emoticon)),
         tl::enums::Reaction::Paid => Some("⭐".to_string()),
-        // (a custom emoji is a sticker of its own: shown as the plain heart it stands in for)
         tl::enums::Reaction::CustomEmoji(_) => Some("❤️".to_string()),
-        _ => None,
+        tl::enums::Reaction::Empty => None,
     }
 }
 
-/// Telegram tells reactions as counts (and who, only in small chats): each becomes a row,
-/// ours under "" and the others' under stand-in senders, so the store counts them as told.
-/// A "min" update (big channels) doesn't say which is ours: the one we hold stays ours.
 fn set_reactions(
     tg: &Tg,
     chat: &str,
@@ -131,7 +118,7 @@ fn set_reactions(
             rows.push((String::new(), emoji.clone()));
             others -= 1;
         }
-        for i in 0..others.clamp(0, 99) {
+        for i in 0..others.clamp(0, MAX_STAND_INS) {
             rows.push((format!("#{emoji}#{i}"), emoji.clone()));
         }
     }
@@ -149,7 +136,7 @@ pub(super) async fn on_reactions(tg: &Tg, update: tl::types::UpdateMessageReacti
     }
 }
 
-async fn on_message(tg: &Arc<Tg>, message: &Message) {
+async fn on_message(tg: &Tg, message: &Message) {
     let chat = chat_id(message.peer_id());
     let added = match sync::keep(tg, message, true) {
         Ok(added) => added,
@@ -163,30 +150,28 @@ async fn on_message(tg: &Arc<Tg>, message: &Message) {
     }
     tg.announce_message(&chat, &message.id().to_string()).await;
     if sync::mine(tg, message) {
-        // (answered from another device: its notification has nothing left to say)
         tg.notes.forget(&chat).await;
         return;
     }
     if message.mentioned() {
-        let _ = tg.store.set_mentioned(&chat);
+        tg.store.set_mentioned(&chat).ok();
     }
     tg.chat_changed(&chat).await;
-    let fresh = now() - message.date().as_second() <= STALE.as_secs() as i64;
+    let fresh = unix_now() - message.date().as_second() <= whole_secs(STALE_AFTER);
     let calls_for_you = message.mentioned() || !tg.store.muted(&chat);
     if fresh && calls_for_you && !tg.on_screen(&chat) && !message.silent() {
-        let (_, text) = sync::summary(message);
+        let (_, text) = summary::summary(message);
         tg.notify(&chat, message, text).await;
     }
 }
 
-async fn on_edit(tg: &Arc<Tg>, message: &Message) {
+async fn on_edit(tg: &Tg, message: &Message) {
     let chat = chat_id(message.peer_id());
     let id = message.id().to_string();
     let mut changed = reactions_of(tg, &chat, &message.raw);
     changed |= super::buttons::refresh(tg, &chat, &id, &message.raw);
-    // (an edit without an edit date is Telegram filling something in: a link's preview)
     if message.edit_date().is_some() && !message.edit_hide() {
-        let (_, text) = sync::summary(message);
+        let (_, text) = summary::summary(message);
         changed |= tg.store.edit_message(&chat, &id, &text).unwrap_or(false);
     }
     if changed {
@@ -200,127 +185,46 @@ fn what_doing(action: &tl::enums::SendMessageAction) -> &'static str {
     match action {
         A::SendMessageTypingAction => "typing",
         A::SendMessageRecordAudioAction | A::SendMessageRecordRoundAction => "recording",
-        A::SendMessageCancelAction => "",
         _ => "",
+    }
+}
+
+fn presence(status: &tl::enums::UserStatus) -> (bool, i64) {
+    match status {
+        tl::enums::UserStatus::Online(_) => (true, 0),
+        tl::enums::UserStatus::Offline(offline) => (false, i64::from(offline.was_online)),
+        _ => (false, 0),
     }
 }
 
 async fn on_raw(tg: &Arc<Tg>, update: tl::enums::Update) {
     use tl::enums::Update as U;
     match update {
-        // (a folder changed in another app: fetched again when next asked)
         U::DialogFilter(_) | U::DialogFilters | U::DialogFilterOrder(_) => super::folders::forget(),
-        // (pinned or unpinned, here or on another device: the shell asks for the pins again)
         U::PinnedMessages(pinned) => tg.chat_changed(&chat_id(PeerId::from(pinned.peer))).await,
         U::PinnedChannelMessages(pinned) => {
             tg.chat_changed(&chat_id(PeerId::channel_unchecked(pinned.channel_id)))
-                .await
+                .await;
         }
-        U::ReadHistoryInbox(read) => {
-            read_here(
-                tg,
-                &chat_id(PeerId::from(read.peer)),
-                read.still_unread_count,
-            )
-            .await;
-        }
-        U::ReadChannelInbox(read) => {
-            read_here(
-                tg,
-                &chat_id(PeerId::channel_unchecked(read.channel_id)),
-                read.still_unread_count,
-            )
-            .await;
-        }
-        U::ReadHistoryOutbox(read) => {
-            read_there(tg, &chat_id(PeerId::from(read.peer)), read.max_id).await
-        }
-        U::ReadChannelOutbox(read) => {
-            read_there(
-                tg,
-                &chat_id(PeerId::channel_unchecked(read.channel_id)),
-                read.max_id,
-            )
-            .await;
-        }
-        U::UserTyping(typing) => {
-            let who = chat_id(PeerId::user_unchecked(typing.user_id));
-            tg.typing(&who, &who, what_doing(&typing.action)).await;
-        }
-        U::ChatUserTyping(typing) => {
-            let chat = chat_id(PeerId::chat_unchecked(typing.chat_id));
-            tg.typing(
-                &chat,
-                &chat_id(PeerId::from(typing.from_id)),
-                what_doing(&typing.action),
-            )
-            .await;
-        }
-        U::ChannelUserTyping(typing) => {
-            let chat = chat_id(PeerId::channel_unchecked(typing.channel_id));
-            tg.typing(
-                &chat,
-                &chat_id(PeerId::from(typing.from_id)),
-                what_doing(&typing.action),
-            )
-            .await;
-        }
+        U::ReadHistoryInbox(read) => on_read_inbox(tg, read).await,
+        U::ReadChannelInbox(read) => on_read_channel_inbox(tg, read).await,
+        U::ReadHistoryOutbox(read) => on_read_outbox(tg, read).await,
+        U::ReadChannelOutbox(read) => on_read_channel_outbox(tg, read).await,
+        U::UserTyping(typing) => on_user_typing(tg, typing).await,
+        U::ChatUserTyping(typing) => on_chat_typing(tg, typing).await,
+        U::ChannelUserTyping(typing) => on_channel_typing(tg, typing).await,
         U::MessageReactions(update) => on_reactions(tg, update).await,
         U::MessagePoll(update) => super::polls::on_update(tg, update).await,
         U::Story(update) => super::stories::on_story(tg, update.peer, update.story).await,
         U::ReadStories(update) => super::stories::on_read(tg, update.peer, update.max_id).await,
-        U::NotifySettings(update) => {
-            if let tl::enums::NotifyPeer::Peer(peer) = update.peer {
-                let peer = PeerId::from(peer.peer);
-                let (chat, group) = (chat_id(peer), sync::is_group(peer));
-                let until = sync::muted_until(&update.notify_settings);
-                let _ = tg
-                    .store
-                    .describe_chat(&chat, group, None, None, Some(until), None);
-                tg.chat_changed(&chat).await;
-            }
-        }
-        U::FolderPeers(update) => {
-            for tl::enums::FolderPeer::Peer(folder) in update.folder_peers {
-                let peer = PeerId::from(folder.peer);
-                let chat = chat_id(peer);
-                let _ = tg.store.describe_chat(
-                    &chat,
-                    sync::is_group(peer),
-                    None,
-                    None,
-                    None,
-                    Some(folder.folder_id == 1),
-                );
-                tg.chat_changed(&chat).await;
-            }
-        }
-        U::DialogPinned(update) => {
-            if let tl::enums::DialogPeer::Peer(peer) = update.peer {
-                let peer = PeerId::from(peer.peer);
-                let chat = chat_id(peer);
-                let _ = tg.store.set_pinned(
-                    &chat,
-                    sync::is_group(peer),
-                    if update.pinned { now() } else { 0 },
-                );
-                tg.chat_changed(&chat).await;
-            }
-        }
-        U::DialogUnreadMark(update) => {
-            if let tl::enums::DialogPeer::Peer(peer) = update.peer {
-                let peer = PeerId::from(peer.peer);
-                let chat = chat_id(peer);
-                let _ = tg
-                    .store
-                    .set_marked(&chat, sync::is_group(peer), update.unread);
-                tg.chat_changed(&chat).await;
-            }
-        }
+        U::NotifySettings(update) => on_notify_settings(tg, update).await,
+        U::FolderPeers(update) => on_folder_peers(tg, update).await,
+        U::DialogPinned(update) => on_dialog_pinned(tg, update).await,
+        U::DialogUnreadMark(update) => on_dialog_unread_mark(tg, update).await,
         U::UserStatus(update) => {
             let chat = chat_id(PeerId::user_unchecked(update.user_id));
             if tg.on_screen(&chat) {
-                let (online, last_seen) = super::presence(&update.status);
+                let (online, last_seen) = presence(&update.status);
                 if let Some(bus) = tg.bus.get() {
                     bus.presence(&chat, online, last_seen).await;
                 }
@@ -330,24 +234,106 @@ async fn on_raw(tg: &Arc<Tg>, update: tl::enums::Update) {
     }
 }
 
-/// Read here or on another device, up to where `unread` are left.
-async fn read_here(tg: &Arc<Tg>, chat: &str, unread: i32) {
-    if unread <= 0 {
-        let _ = tg.store.set_read(chat);
-        tg.notes.forget(chat).await;
+async fn on_read_inbox(tg: &Tg, read: tl::types::UpdateReadHistoryInbox) {
+    let chat = chat_id(PeerId::from(read.peer));
+    read_here(tg, &chat, read.still_unread_count).await;
+}
+
+async fn on_read_channel_inbox(tg: &Tg, read: tl::types::UpdateReadChannelInbox) {
+    let chat = chat_id(PeerId::channel_unchecked(read.channel_id));
+    read_here(tg, &chat, read.still_unread_count).await;
+}
+
+async fn on_read_outbox(tg: &Tg, read: tl::types::UpdateReadHistoryOutbox) {
+    read_there(tg, &chat_id(PeerId::from(read.peer)), read.max_id).await;
+}
+
+async fn on_read_channel_outbox(tg: &Tg, read: tl::types::UpdateReadChannelOutbox) {
+    let chat = chat_id(PeerId::channel_unchecked(read.channel_id));
+    read_there(tg, &chat, read.max_id).await;
+}
+
+async fn on_user_typing(tg: &Tg, typing: tl::types::UpdateUserTyping) {
+    let who = chat_id(PeerId::user_unchecked(typing.user_id));
+    tg.typing(&who, &who, what_doing(&typing.action)).await;
+}
+
+async fn on_chat_typing(tg: &Tg, typing: tl::types::UpdateChatUserTyping) {
+    let chat = chat_id(PeerId::chat_unchecked(typing.chat_id));
+    let who = chat_id(PeerId::from(typing.from_id));
+    tg.typing(&chat, &who, what_doing(&typing.action)).await;
+}
+
+async fn on_channel_typing(tg: &Tg, typing: tl::types::UpdateChannelUserTyping) {
+    let chat = chat_id(PeerId::channel_unchecked(typing.channel_id));
+    let who = chat_id(PeerId::from(typing.from_id));
+    tg.typing(&chat, &who, what_doing(&typing.action)).await;
+}
+
+async fn on_notify_settings(tg: &Tg, update: tl::types::UpdateNotifySettings) {
+    if let tl::enums::NotifyPeer::Peer(peer) = update.peer {
+        let peer = PeerId::from(peer.peer);
+        let (chat, group) = (chat_id(peer), sync::is_group(peer));
+        let until = sync::muted_until(&update.notify_settings);
+        let facts = ChatFacts::muted_until(until);
+        tg.store.describe_chat(&chat, group, facts).ok();
+        tg.chat_changed(&chat).await;
+    }
+}
+
+async fn on_folder_peers(tg: &Tg, update: tl::types::UpdateFolderPeers) {
+    for tl::enums::FolderPeer::Peer(folder) in update.folder_peers {
+        let peer = PeerId::from(folder.peer);
+        let chat = chat_id(peer);
+        let facts = ChatFacts::archived(folder.folder_id == sync::ARCHIVE_FOLDER);
+        tg.store
+            .describe_chat(&chat, sync::is_group(peer), facts)
+            .ok();
+        tg.chat_changed(&chat).await;
+    }
+}
+
+async fn on_dialog_pinned(tg: &Tg, update: tl::types::UpdateDialogPinned) {
+    if let tl::enums::DialogPeer::Peer(peer) = update.peer {
+        let peer = PeerId::from(peer.peer);
+        let chat = chat_id(peer);
+        let pinned_at = if update.pinned { unix_now() } else { 0 };
+        tg.store
+            .set_pinned(&chat, sync::is_group(peer), pinned_at)
+            .ok();
+        tg.chat_changed(&chat).await;
+    }
+}
+
+async fn on_dialog_unread_mark(tg: &Tg, update: tl::types::UpdateDialogUnreadMark) {
+    if let tl::enums::DialogPeer::Peer(peer) = update.peer {
+        let peer = PeerId::from(peer.peer);
+        let chat = chat_id(peer);
+        tg.store
+            .set_marked(&chat, sync::is_group(peer), update.unread)
+            .ok();
+        tg.chat_changed(&chat).await;
+    }
+}
+
+async fn read_here(tg: &Tg, chat: &str, unread: i32) {
+    if let Ok(unread) = u32::try_from(unread)
+        && unread > 0
+    {
+        let group = sync::is_group_chat(chat);
+        tg.store
+            .describe_chat(chat, group, ChatFacts::unread(unread))
+            .ok();
     } else {
-        let group = sync::peer_id(chat).is_some_and(sync::is_group);
-        let _ = tg
-            .store
-            .describe_chat(chat, group, None, Some(unread as u32), None, None);
+        tg.store.set_read(chat).ok();
+        tg.notes.forget(chat).await;
     }
     tg.chat_changed(chat).await;
 }
 
-/// They read ours up to `max_id`: those of ours turn read.
-async fn read_there(tg: &Arc<Tg>, chat: &str, max_id: i32) {
+async fn read_there(tg: &Tg, chat: &str, max_id: i32) {
     tg.set_read_outbox(chat, max_id);
-    let Ok(messages) = tg.store.messages(chat, 0, 100) else {
+    let Ok(messages) = tg.store.messages(chat, 0, RECENT_MESSAGES) else {
         return;
     };
     for message in messages {
@@ -368,8 +354,7 @@ async fn read_there(tg: &Arc<Tg>, chat: &str, max_id: i32) {
     }
 }
 
-/// The line a notification gets: who said it, in a group.
-pub fn line(group: bool, who: &str, text: &str) -> String {
+pub(super) fn line(group: bool, who: &str, text: &str) -> String {
     let text = preview(text);
     match who.split_whitespace().next() {
         Some(first) if group => format!("{first}: {text}"),
@@ -393,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn lines() {
+    fn a_group_line_starts_with_the_first_name_of_the_sender() {
         assert_eq!(
             super::line(true, "Alice Smith", "hi  there"),
             "Alice: hi there"
