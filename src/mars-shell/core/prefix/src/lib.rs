@@ -2,7 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub const VARIABLE: &str = "MARS_PREFIX";
+const VARIABLE: &str = "MARS_PREFIX";
 const DEFAULT: &str = "/usr";
 
 static PREFIX: LazyLock<PathBuf> = LazyLock::new(|| {
