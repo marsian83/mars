@@ -2,6 +2,7 @@ mod commands;
 mod settings_index;
 mod settings_window;
 pub(super) mod watched;
+pub(super) mod window_process;
 
 use mars_core_proto::Kind;
 use mars_textmatch::Typos;

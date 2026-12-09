@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::hub::Follower;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
-use crate::modules::settings::watched::{self, Watched};
+use crate::modules::settings::window_process::{Window, WindowProcess};
 use file_manager1::Served;
 pub(crate) use file_manager1::{gvfs_mounts, is_share, local_path};
 use files_offer::{FilesOffer, HandOvers, Types};
@@ -33,7 +33,16 @@ const KEEP_FILES: &str = "ui.keep_files";
 const DROP_FILES: &str = "ui.drop_files";
 const JOBS: &str = "fileops.jobs";
 const WINDOWS_PREFIX: &str = "files-";
-const HELD_LIMIT: usize = 16;
+
+const WINDOW: Window = Window {
+    label: "explorer",
+    app: APP,
+    desktop_id: DESKTOP_ID,
+    lock_file: LOCK_FILE,
+    events: EVENTS,
+    show: SHOW,
+    close_all: CLOSE_ALL,
+};
 
 pub(super) struct Explorer;
 
@@ -53,14 +62,18 @@ impl Module for Explorer {
                 .await
                 .unwrap_or_default();
             let mut explorer = Process {
+                window: WindowProcess::new(&WINDOW),
                 bus,
+                windows: None,
                 last: LastFolder::new(saved),
-                ..Process::default()
+                pasting: BTreeMap::new(),
+                jobs: None,
+                hand_overs: HandOvers::default(),
             };
             explorer.publish(&ctx);
             loop {
                 tokio::select! {
-                    ended = ended(&mut explorer.watched), if explorer.watched.is_some() => {
+                    ended = explorer.window.ended(), if explorer.window.is_watching() => {
                         log::info!("explorer ended: {ended}");
                         explorer.gone(&ctx);
                     }
@@ -74,13 +87,6 @@ impl Module for Explorer {
                 }
             }
         })
-    }
-}
-
-async fn ended(watched: &mut Option<Watched>) -> String {
-    match watched {
-        Some(watched) => watched.ended().await,
-        None => std::future::pending().await,
     }
 }
 
@@ -98,14 +104,10 @@ async fn changed(follower: &mut Option<Follower>) {
     }
 }
 
-#[derive(Default)]
 struct Process {
+    window: WindowProcess<Request>,
     bus: Option<Served>,
-    watched: Option<Watched>,
-    starting: bool,
-    ready: bool,
     windows: Option<String>,
-    held: Vec<Request>,
     last: LastFolder,
     pasting: BTreeMap<String, Types>,
     jobs: Option<Follower>,
@@ -114,7 +116,7 @@ struct Process {
 
 impl Process {
     fn leaving(&mut self, ctx: &Ctx, args: &Value) -> Result<(), CmdError> {
-        self.ready = false;
+        self.window.left();
         self.windows_gone(ctx);
         if let Some(offer) = files_offer::leaving(args)? {
             self.hand_over(ctx, offer);
@@ -161,30 +163,17 @@ impl Process {
             .bus
             .as_ref()
             .map_or(("", false), |bus| (bus.name, bus.owned));
-        ctx.state(
-            STATE,
-            json!({
-                "name": name,
-                "owned": owned,
-                "running": self.watched.is_some(),
-                "ready": self.ready,
-                "held": self.held.len(),
-            }),
-        );
+        let mut state = self.window.state();
+        state.insert("name".into(), json!(name));
+        state.insert("owned".into(), json!(owned));
+        ctx.state(STATE, Value::Object(state));
     }
 
     fn running(&mut self, ctx: &Ctx) -> bool {
-        if self
-            .watched
-            .as_mut()
-            .is_some_and(|watched| !watched.alive())
-        {
-            self.lost(ctx);
+        if self.window.dead() {
+            self.windows_gone(ctx);
         }
-        if self.watched.is_none() {
-            self.watched = Watched::adopted(&watched::lock_path(ctx, LOCK_FILE));
-        }
-        self.watched.is_some()
+        self.window.running(ctx)
     }
 
     fn handle(&mut self, ctx: &Ctx, cmd: Cmd) {
@@ -212,9 +201,7 @@ impl Process {
             self.windows_gone(ctx);
         }
         self.windows = windows;
-        self.starting = false;
-        self.ready = true;
-        self.flush(ctx);
+        self.window.announced(ctx);
         Ok(())
     }
 
@@ -223,13 +210,6 @@ impl Process {
             ctx.hub
                 .tell("fileops", "fileops.windows_gone", json!({"prefix": prefix}));
         }
-    }
-
-    fn lost(&mut self, ctx: &Ctx) {
-        self.watched = None;
-        self.starting = false;
-        self.ready = false;
-        self.windows_gone(ctx);
     }
 
     fn asked(&mut self, ctx: &Ctx, args: &Value) -> Result<(), CmdError> {
@@ -255,7 +235,7 @@ impl Process {
                 Ok(())
             }
             Some(Front::Open(request)) => self.show(ctx, request),
-            Some(Front::Toggle) if self.running(ctx) && self.ready => {
+            Some(Front::Toggle) if self.running(ctx) && self.window.is_ready() => {
                 ctx.event(EVENTS, RAISE, json!({}));
                 Ok(())
             }
@@ -288,52 +268,13 @@ impl Process {
     }
 
     fn show(&mut self, ctx: &Ctx, request: Request) -> Result<(), CmdError> {
-        if self.running(ctx) && self.ready {
-            ctx.event(EVENTS, SHOW, json!(request));
-            return Ok(());
-        }
-        let token = request.token.clone();
-        self.hold(request);
-        if self.watched.is_none() {
-            self.start(ctx, token.as_deref())?;
-        }
-        Ok(())
-    }
-
-    fn hold(&mut self, request: Request) {
-        if self.held.len() == HELD_LIMIT {
-            log::warn!("explorer: {HELD_LIMIT} requests wait already: the oldest is dropped");
-            self.held.remove(0);
-        }
-        self.held.push(request);
-    }
-
-    fn start(&mut self, ctx: &Ctx, token: Option<&str>) -> Result<(), CmdError> {
-        self.ready = false;
-        match Watched::started(ctx, APP, DESKTOP_ID, token) {
-            Ok(started) => {
-                self.watched = Some(started);
-                self.starting = true;
-                Ok(())
-            }
-            Err(error) => {
-                self.held.clear();
-                Err(error)
-            }
-        }
-    }
-
-    fn flush(&mut self, ctx: &Ctx) {
-        for request in self.held.drain(..) {
-            ctx.event(EVENTS, SHOW, json!(request));
-        }
+        self.running(ctx);
+        self.window.show(ctx, request)
     }
 
     fn close_all(&mut self, ctx: &Ctx) {
-        self.held.clear();
-        if self.running(ctx) {
-            ctx.event(EVENTS, CLOSE_ALL, json!({}));
-        }
+        self.running(ctx);
+        self.window.close_all(ctx);
     }
 
     fn went(&mut self, ctx: &Ctx, args: &Value) -> Result<(), CmdError> {
@@ -359,21 +300,8 @@ impl Process {
     }
 
     fn gone(&mut self, ctx: &Ctx) {
-        let never_ready = std::mem::take(&mut self.starting);
-        self.lost(ctx);
-        if never_ready && !self.held.is_empty() {
-            log::warn!(
-                "explorer: the window process ended before it was ready: {} requests dropped",
-                self.held.len()
-            );
-            self.held.clear();
-        }
-        if !self.held.is_empty() {
-            let token = self.held.last().and_then(|request| request.token.clone());
-            if let Err(error) = self.start(ctx, token.as_deref()) {
-                log::warn!("explorer: starting again: {}", error.msg);
-            }
-        }
+        self.windows_gone(ctx);
+        self.window.gone(ctx);
         self.publish(ctx);
     }
 }

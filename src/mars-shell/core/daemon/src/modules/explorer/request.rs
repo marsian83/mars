@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::modules::settings::window_process;
 use crate::util::file_uri;
 use crate::util::wire_path::{path_from_text, wire_path};
 
@@ -23,6 +24,12 @@ pub(super) enum Front {
     Open(Request),
     Toggle,
     Close,
+}
+
+impl window_process::Requested for Request {
+    fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
 }
 
 impl Request {
@@ -64,7 +71,7 @@ pub(super) fn location(text: &str) -> Option<String> {
 }
 
 #[must_use]
-pub(super) fn local_path(text: &str) -> Option<String> {
+pub(in crate::modules) fn local_path(text: &str) -> Option<String> {
     let path = if text.starts_with(FILE_SCHEME) {
         file_uri::uri_path_buf(text)?
     } else {
