@@ -23,6 +23,11 @@
 #   mars-undo finish    "Finish Update", in a terminal: unlock, the upgrade, then redo
 #   mars-undo redo      after an upgrade: reinstall what the cut-off update left unfinished
 #   mars-undo uninstall the package's pre_remove: drop the undo entries, images and this state
+#   mars-undo sign-images  as root, once sbctl's keys are made (the Secure Boot helper): sign the
+#                       undo points' images that aren't signed with them yet
+#   mars-undo undo-to N Update History (pkexec, an admin's password): the next start undoes every
+#                       update since undo point N; 3 and one line when it is refused
+#   mars-undo undo-cancel  "Don't Undo" (mars-undo-cancel.service): take back what undo-to armed
 set -euo pipefail
 # root runs only the system's own programs; the notice runs as the user, in their session
 [ "${1:-}" = notice ] || export PATH=/usr/bin
@@ -71,6 +76,27 @@ torn=mars-undo-torn
 # session to show and for held_release; and the pacman.conf piece that makes pacman skip them
 held=$state/held
 held_conf=/etc/pacman.d/mars-undo-held.conf
+# Update History for the session: the undo points it may offer, and when the system was updated
+history=$state/history.json
+# an undo to an older point, armed for the next start: N<TAB>B<TAB>BOOT<TAB>CLEANUP[<TAB>done]: B
+# the point "Before you undid it", BOOT the start it was armed in, CLEANUP N's cleanup algorithm
+# before (- for none), done once after has finished it but for this file
+undoing=$state/undoing
+# undo-to and every take-back take turns on it
+undo_lock=/run/mars-undo/undo-to.lock
+# the Store's job holds it (root/etc/mars/store-helper)
+job_lock=/run/mars-store/job.lock
+# the undo entry whose one-shot sleep-before cleared, for sleep-after to set again
+oneshot_off=/run/mars-undo/oneshot-off
+platform_key=/sys/firmware/efi/efivars/PK-8be4df61-93ca-11d2-aa0d-00e098032b8c
+# The undo-to contract this mars-undo finishes: an undo to a chosen point, swapped by the initrd of
+# that point's own image and ended by its snapshot's own mars-undo (contract 1: the initrd puts
+# the main entry out of tries right after the swap, and after ends what undo-to armed). prepare
+# stamps a point with it only when the image it keeps has an initrd built with it too (mkinitcpio
+# marks the image with the contract of the mars-undo it took in: initcpio-install).
+undo_to=1
+# prepare noted this transaction's packages, so a point's changes can be told from them
+targets_noted=
 # this boot passed the check: an emergency shell later is someone's own
 good=/run/mars-undo/good
 crashes=3
@@ -264,11 +290,16 @@ image_trouble() {
   fi
 }
 
-# the image kept for an undo must be able to do it
-
+# the image kept for an undo must be able to do it. Also sets image_undo_to: the undo-to contract
+# of the mars-undo its initrd holds (0 for one built before there was any)
+image_undo_to=0
 has_undo_unit() {
-  local list
+  local list marker
+  image_undo_to=0
   list=$(lsinitcpio -l "$1" 2>/dev/null) || { say "can't list the initrd of $1"; return 1; }
+  marker=$(grep -oE '(^|/)usr/lib/mars-undo/undo-to-[0-9]{1,3}/?$' <<<"$list" | head -n 1) || true
+  marker=${marker%/}
+  [ -z "$marker" ] || image_undo_to=$((10#${marker##*-}))
   [[ $list == *initrd.target.wants/mars-undo-initrd.service* ]] && return 0
   say "the initrd of $1 has no mars-undo-initrd.service (mkinitcpio HOOKS lacks mars-undo)"
   return 1
@@ -276,8 +307,28 @@ has_undo_unit() {
 
 prepare() {
   local from=${1:-}
-  local id
+  local id armed_was
   id=$(lock_id "$(pacman_lock)")
+  # an undo armed for the next start would take this change away with the rest: taken back, under
+  # the lock every take-back holds (undo-to can't hold it now: it would hold pacman's lock too)
+  lock_undo_to 120 || say "can't take undo-to's lock: an undo set up for the next start is taken back without it"
+  # One whose one-shot can't be cleared stays noted for after to take back at the next start (this
+  # transaction drops its entry, so that start keeps the update); this transaction lays out the
+  # boot partition from here, so that take-back puts no undo entry back. Written again only while it
+  # is still the same arming: without the lock, a take-back running now may have removed it
+  armed_was=-
+  ! read_undoing || armed_was=$armed_id
+  if ! cancel_pending notice "the system changed after the undo was set up"; then
+    say "the undo set up for the next start couldn't be taken back now: the next start keeps this update and takes it back then"
+    if read_undoing && [ "$armed_id" = "$armed_was" ]; then
+      armed_entry=-
+      write_undoing "$armed_state" || say "couldn't note in $undoing that no undo entry comes back"
+    fi
+  fi
+  exec 6>&-
+  # @ changes now: an undo to the point it was swapped in from is no longer one it has done already
+  [ ! -e "$state/swapped-from" ] || { rm -f "$state/swapped-from" && sync -f "$state"; } ||
+    say "couldn't remove $state/swapped-from: an undo to that point is refused until the next transaction"
   # Bookkeeping that fails (a full disk) never stops the transaction: one that frees space would
   # be refused too. It is said, and a cut-off of this transaction would go unseen.
   # the last transaction, stopped partway with its lock taken away, is cut off: noted before its
@@ -287,7 +338,7 @@ prepare() {
   if interrupted; then
     if ! mark_cut_off; then
       say "couldn't note the packages of the update that was cut off"
-    elif ! { date -Iseconds | put "$finished" && sync -f "$state"; }; then
+    elif ! { echo cut-off | put "$finished" && sync -f "$state"; }; then
       say "couldn't mark the cut-off update as noted"
     fi
   fi
@@ -296,8 +347,10 @@ prepare() {
     rm -f "$removals_next"; }; then
     say "couldn't note this transaction in $state (is the disk full?): a cut-off of it would go unseen"
     undo_point || true
+    write_history || say "couldn't write $history"
     return 0
   fi
+  targets_noted=1
   # the package going: an undo point now would never be armed, and its entry would stay in the
   # menu for good (uninstall, its pre_remove, drops the last ones)
   if grep -qxF -- -mars-undo "$targets"; then
@@ -305,6 +358,8 @@ prepare() {
     return 0
   fi
   undo_point || true
+  # `finished` is still the last transaction's here: the history's "updated" stays its time
+  write_history || say "couldn't write $history"
   # the removals hook ran (pacman's log says so) and left no list: a cut-off would take what this
   # transaction removes for what it writes
   if ! grep -q '^-' "$targets" && removals_hook_ran; then
@@ -342,7 +397,7 @@ with_removals() {
 # Every step checked by hand: a failure here (a full boot partition) never stops the update, which
 # goes ahead without an undo point, nor the one that would make room.
 undo_point() {
-  local entry number old
+  local entry number
   rm -f "$unproven"
   drop_leftovers "$esp"
   entry=$(main_entry "$esp") || { say "no Mars boot entry in $esp/loader/entries: no undo point"; return 0; }
@@ -377,11 +432,8 @@ undo_point() {
     no_undo_point "couldn't make an undo point (is the disk or the boot partition full?): this update goes ahead without one"
     return 0
   fi
-  # only the current point's image is read again (after an undo, when undo-N.efi is gone)
-  for old in "$state"/images/*.efi; do
-    [ -e "$old" ] && [ "$old" != "$state/images/$number.efi" ] || continue
-    rm -f "$old"
-  done
+  # every point snapper keeps keeps its image too (Update History undoes to any of them): only
+  # those of the snapshots it drops go
   tidy_snapshots "$number"
   # last: a power cut before it leaves no try counted, so no boot taken for a cut-off update
   count_tries "$entry" || say "couldn't count the updated system's tries: it won't fall back by itself"
@@ -419,33 +471,364 @@ undo_layout() {
 # the snapshot, its image and its entry; prints its number. One left half-made is the
 # next prepare's to drop (release_unfinished, prune_points, drop_leftovers, undo_numbers).
 make_undo_point() {
-  local number uuid when
+  local number uuid when stamp
   # no cleanup algorithm: snapper's number cleanup never takes the current undo point
   number=$(snapper_root create --type single --description "before update" --print-number) &&
     [[ $number =~ ^[0-9]+$ ]] || return 1
   uuid=$(subvolume_field "/.snapshots/$number/snapshot" UUID) || return 1
   when=$(date -Iseconds)
+  # an undo to this point is finished by its image's initrd and its snapshot's mars-undo (this
+  # one): the contract both keep, none when the image's initrd is older than any
+  stamp=$((image_undo_to < undo_to ? image_undo_to : undo_to))
+  [ "$stamp" -gt 0 ] || stamp=
+  # its changes before the point itself: a point listed always has them
   mkdir -p "$state/images" "$state/points" &&
-    put "$state/images/$number.efi" <"$image" &&
-    printf '%s\t%s\n' "$uuid" "$when" | put "$state/points/$number" &&
+    store_image "$number" &&
+    point_changes | put "$state/points/$number.changes" &&
+    printf '%s\t%s%s\n' "$uuid" "$when" "${stamp:+$'\t'undo-to $stamp}" | put "$state/points/$number" &&
     record_watching &&
-    esp_put "$esp" "EFI/mars/undo-$number.efi" <"$image" &&
-    printf 'title Undo the update of %s\nsort-key mars-2-undo\nuki /EFI/mars/undo-%s.efi\n' \
-      "$(date -d "$when" '+%-d %B %Y, %H:%M')" "$number" |
-    esp_put "$esp" "loader/entries/mars-undo-$number.conf" || return 1
+    put_undo_entry "$number" || return 1
   echo "$number"
 }
 
-prune_points() {
-  local kept file number
-  kept=$(snapper_root --csvout --no-headers list --columns number) || return 1
+# Point N's undo entry, from its stored image: the image first (unless it is there already), then
+# the entry, "Undo the update of <date>", or "Redo updates of <date>" for a point Before you undid
+# it. prepare, after and a take-back of undo-to all write it so.
+put_undo_entry() {
+  local number=$1 when title="Undo the update of"
+  image_whole "$state/images/$number.efi" && [ -r "$state/points/$number" ] || return 1
+  IFS=$'\t' read -r _ when _ <"$state/points/$number" || true
+  ! point_to "$number" >/dev/null || title="Redo updates of"
+  { cmp -s "$state/images/$number.efi" "$esp/EFI/mars/undo-$number.efi" 2>/dev/null ||
+    esp_put "$esp" "EFI/mars/undo-$number.efi" <"$state/images/$number.efi"; } &&
+    printf 'title %s %s\nsort-key mars-2-undo\nuki /EFI/mars/undo-%s.efi\n' "$title" \
+      "$(date -d "$when" '+%-d %B %Y, %H:%M' 2>/dev/null || echo "$when")" "$number" |
+    esp_put "$esp" "loader/entries/mars-undo-$number.conf"
+}
+
+# The running image, kept for point N as images/N.efi: a link of images/by-sum/SUM.efi, SUM the
+# image's as it was read (before it is signed here), so the points of updates that didn't rebuild
+# it share one file, whatever signature it gets later. Signed with sbctl's keys when the machine
+# has them; without them it is kept as it is.
+store_image() (
+  local number=$1 sum file keys cert=
+  exec 9<"$state" && flock 9 || exit 1
+  read -r sum _ < <(sha256sum <"$image") && [[ $sum =~ ^[0-9a-f]{64}$ ]] || exit 1
+  file=$state/images/by-sum/$sum.efi
+  mkdir -p "$state/images/by-sum" || exit 1
+  if ! image_whole "$file"; then
+    rm -f "$file"
+    put "$file" <"$image" || exit 1
+    # the image is read twice: it must not have changed in between
+    [ "$(sha256sum <"$file")" = "$sum  -" ] || { rm -f "$file"; exit 1; }
+  fi
+  if keys=$(sbctl_keys); then cert=$(db_certificate "$keys") || cert=; fi
+  if [ -n "$cert" ] && ! sign_stored "$file" "$cert"; then
+    say "couldn't sign the image of undo point $number with sbctl's keys: it is kept as it was"
+  fi
+  ln -fT "$file" "$state/images/$number.efi.new" && mv -T "$state/images/$number.efi.new" "$state/images/$number.efi" &&
+    sync -f "$state"
+)
+
+# What this transaction changes, for Update History: NAME<TAB>OLD for a package it writes (OLD
+# "-" when it isn't installed yet), -NAME for one it removes. From its targets (when prepare noted
+# them) and one pacman -Q; a line that isn't a package name, or a version that isn't one, is left
+# out, so whatever reads it reads only those.
+point_changes() {
+  local installed
+  installed=$(pacman -Q 2>/dev/null) || return 1
+  LC_ALL=C awk 'FNR == 1 { file++ }
+    file == 1 { if (NF == 2 && $2 ~ /^[[:alnum:]._+:~-]+$/) version[$1] = $2; next }
+    !/^-?[[:alnum:]@_+][[:alnum:]@._+-]*$/ { next }
+    /^-/ { print; next }
+    { print $0 "\t" (($0 in version) ? version[$0] : "-") }' <(printf '%s\n' "$installed") \
+    <(if [ -n "$targets_noted" ] && [ -r "$targets" ]; then cat -- "$targets"; fi)
+}
+
+# The images, changes and points of the snapshots snapper has dropped (or that a point never
+# finished), and the stored images (any of their names, a half-signed one beside them too) no
+# point's image is any more. Under the lock of $state: sign-images relinks them.
+prune_points() (
+  local kept file number inodes
+  kept=$(snapper_root --csvout --no-headers list --columns number) || exit 1
   kept=" $(tr '\n' ' ' <<<"$kept")"
+  exec 9<"$state" && flock 9 || exit 1
+  # what a cut left half-written
+  rm -f "$state"/images/*.efi.new "$state"/images/by-sum/*.efi.new
   for file in "$state"/images/*.efi "$state"/points/*; do
     [ -e "$file" ] || continue
     number=${file##*/}
-    number=${number%.efi}
+    number=${number%%.*}
     [[ $kept == *" $number "* ]] || rm -f "$file"
   done
+  # by inode, as a stored file may have two names (its signed sum's too) and a half-signed one
+  # beside it: whatever no point's image is
+  inodes=" $(stat -c %i -- "$state"/images/*.efi 2>/dev/null | tr '\n' ' ')"
+  for file in "$state"/images/by-sum/*.efi "$state"/images/by-sum/*.efi.signing; do
+    [ -f "$file" ] || continue
+    [[ $inodes == *" $(stat -c %i -- "$file") "* ]] || rm -f "$file"
+  done
+)
+
+# sbctl's keys folder, found as sbctl finds it (its old folder when that exists and its settings
+# don't, else the settings' keydir, Mars's on @boot-state), when every key is there and sbctl is
+# installed. A keydir that isn't a plain absolute path counts as none.
+sbctl_keys() {
+  local conf=/etc/sbctl/sbctl.conf keydir=/var/lib/sbctl/keys line value name part
+  if [ -e /usr/share/secureboot ] && [ ! -e "$conf" ]; then
+    keydir=/usr/share/secureboot/keys
+  elif [ -e "$conf" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      [[ $line =~ ^keydir[[:space:]]*: ]] || continue
+      value=${line#*:}
+      value=${value%% #*}
+      value=${value#"${value%%[![:space:]]*}"}
+      value=${value%"${value##*[![:space:]]}"}
+      if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
+      [[ $value == /* && $value != *..* ]] || return 1
+      keydir=$value
+    done <"$conf"
+  fi
+  command -v sbctl >/dev/null || return 1
+  for name in PK KEK db; do
+    for part in key pem; do [ -f "$keydir/$name/$name.$part" ] || return 1; done
+  done
+  echo "$keydir"
+}
+
+# the DER bytes of sbctl's db certificate (in KEYDIR), in hex: sbctl puts the certificate it signs
+# with in the signature it adds
+db_certificate() { certificate_hex "$1/db/db.pem"; }
+
+# the DER bytes of the first certificate in a PEM file, in hex
+certificate_hex() {
+  local hex
+  hex=$(awk '/-----BEGIN CERTIFICATE-----/ { on = 1; next } /-----END CERTIFICATE-----/ { exit } on' "$1" |
+    base64 -d 2>/dev/null | od -An -v -tx1 | tr -d ' \n') || return 1
+  [ -n "$hex" ] && echo "$hex"
+}
+
+# sbctl's keys folder when Secure Boot is enrolled with them: the firmware's platform key holds
+# sbctl's PK certificate (as root/etc/mars/secureboot tells it)
+enrolled_keys() {
+  local keys own
+  keys=$(sbctl_keys) && [ -r "$platform_key" ] && own=$(certificate_hex "$keys/PK/PK.pem") || return 1
+  [[ $(od -An -v -tx1 "$platform_key" | tr -d ' \n') == *"$own"* ]] && echo "$keys"
+}
+
+# FILE carries a signature made with the certificate CERT (hex): it is in the certificate table
+# (data directory 4) of a PE32+ image. Whether the signature still matches the file is the
+# firmware's to check.
+signed_by() {
+  local file=$1 cert=$2 pe table count at raw
+  read -r pe table count < <(section_table "$file") || return 1
+  [ "$(le_number "$file" $((pe + 24)) 2)" = 523 ] || return 1
+  at=$(le_number "$file" $((pe + 24 + 144)) 4) raw=$(le_number "$file" $((pe + 24 + 148)) 4)
+  [[ $at =~ ^[0-9]+$ && $raw =~ ^[0-9]+$ ]] && [ "$raw" -gt 0 ] || return 1
+  [[ $(od -An -v -tx1 -j "$at" -N "$raw" -- "$file" | tr -d ' \n') == *"$cert"* ]]
+}
+
+# A stored image (images/by-sum/SUM.efi) signed in place with the certificate CERT's key, unless
+# it is already: signed to SUM.efi.signing beside it, every point's image that is a link of it
+# linked to that one, then renamed over it, so images/N.efi stays a link of its stored image and
+# reads signed. Each step looks at where it stands: a run after a cut finishes it.
+sign_stored() {
+  local file=$1 cert=$2 beside=$1.signing point out
+  if [ -e "$beside" ] && ! { image_whole "$beside" && signed_by "$beside" "$cert"; }; then rm -f "$beside"; fi
+  if [ ! -e "$beside" ]; then
+    ! signed_by "$file" "$cert" || { signed_name "$file"; return 0; }
+    if ! out=$(sbctl sign -o "$beside" "$file" 2>&1) || ! sync "$beside" ||
+      ! image_whole "$beside" || ! signed_by "$beside" "$cert"; then
+      rm -f "$beside"
+      say "sbctl couldn't sign $file: $(tail -n 1 <<<"$out")"
+      return 1
+    fi
+  fi
+  # the points first: a cut before the rename leaves none of them on the unsigned file
+  for point in "$state"/images/*.efi; do
+    [ "$point" -ef "$file" ] || continue
+    ln -fT "$beside" "$point.new" && mv -T "$point.new" "$point" || return 1
+  done
+  sync -f "$state" && mv -T "$beside" "$file" && sync -f "$state" && signed_name "$file"
+}
+
+# A stored image signed here is named by its unsigned sum; mars.efi made from it (an undo puts it
+# back) reads with the signed one. A second name, its signed sum, lets store_image find it.
+signed_name() {
+  local sum
+  read -r sum _ < <(sha256sum <"$1") && [[ $sum =~ ^[0-9a-f]{64}$ ]] || return 1
+  [ "$1" -ef "${1%/*}/$sum.efi" ] || ln -fT "$1" "${1%/*}/$sum.efi"
+}
+
+# sign-images: every stored image not yet signed with sbctl's db key is signed, in place, and its
+# points' images linked to it again; an image of a point made before images were stored by sum
+# (a copy, no link) is stored first. A run after a cut picks up where it stopped, and one with
+# nothing left to sign changes nothing. 1 when there are no keys or one couldn't be signed.
+sign_images() (
+  local keys cert point sum file failed=0
+  keys=$(sbctl_keys) || { say "sbctl or its keys aren't there: nothing signed"; exit 1; }
+  cert=$(db_certificate "$keys") || { say "can't read sbctl's db certificate in $keys"; exit 1; }
+  [ -d "$state/images" ] || exit 0
+  exec 9<"$state" && flock 9 || exit 1
+  mkdir -p "$state/images/by-sum" || exit 1
+  for point in "$state"/images/*.efi; do
+    [[ -f $point && ${point##*/} =~ ^[0-9]+\.efi$ ]] || continue
+    [ "$(stat -c %h -- "$point")" = 1 ] || continue
+    read -r sum _ < <(sha256sum <"$point") && [[ $sum =~ ^[0-9a-f]{64}$ ]] || { failed=1; continue; }
+    file=$state/images/by-sum/$sum.efi
+    if image_whole "$file"; then
+      ln -fT "$file" "$point.new" && mv -T "$point.new" "$point" || failed=1
+    else
+      rm -f "$file" && ln -T "$point" "$file" || failed=1
+    fi
+  done
+  for file in "$state"/images/by-sum/*.efi.signing; do
+    # half-signed by a run a cut stopped, its stored image gone since (prune_points keeps it)
+    [ ! -e "$file" ] || [ -e "${file%.signing}" ] || mv -T "$file" "${file%.signing}" || failed=1
+  done
+  for file in "$state"/images/by-sum/*.efi; do
+    [[ -f $file && ${file##*/} =~ ^[0-9a-f]{64}\.efi$ ]] || continue
+    sign_stored "$file" "$cert" || failed=1
+  done
+  sync -f "$state"
+  exit "$failed"
+)
+
+# Update History, for the session (it reads this, as /.snapshots is root's alone), mode 644:
+#   {"updated": SECONDS|null, "points": [{"n", "when", "kind", "changes", "kernel"[, "to"]}...],
+#    "undoing": {"n", "before"}|null}
+# Times are Unix seconds. "updated" is when the last transaction finished (arm's `finished`; kept
+# from the last history while none is told). The points, newest first, are those stamped with an
+# undo-to contract, each with its image; under Secure Boot with this machine's keys, only those
+# whose image they signed. "kind" update when its transaction upgraded a package, else install
+# when it added one, else remove, and undid for a point Before you undid it, with "to" the point
+# that undo went back to; "changes" the lines of its points/N.changes as strings ("NAME\tOLD",
+# "NAME\t-", "-NAME"); "kernel" the one its image starts, or null. "undoing" is the undo armed for
+# the next start, whose point B is left out until it is done. Every value is checked against what
+# it may hold, so nothing in it needs escaping but the tab. With "none" it lists no points
+# (uninstall: nothing would finish an undo). Written whole, under the lock of $state.
+write_history() (
+  exec 9<"$state" && flock 9 || exit 1
+  { umask 022 && rm -f "$history.new" && history_json "${1:-}" | put "$history"; } && sync -f "$state"
+)
+
+history_json() {
+  local updated= n uuid when stamp contract kernel kind changes to sep= undo= before= undone=null keys cert=
+  local number='^(0|[1-9][0-9]{0,11})$'
+  # an undo armed and not done yet, or still being set up: its point B isn't offered until it is
+  if [ "$1" != none ] && read_undoing && [ -z "$armed_done" ]; then
+    undo=$armed before=$armed_before
+    [ "$armed_state" != armed ] || undone="{\"n\": $undo, \"before\": $before}"
+  fi
+  if [ -r "$finished" ]; then
+    read -r updated <"$finished" || true
+    updated=$(seconds "$updated") || updated=
+  fi
+  if [ -z "$updated" ] && [ -r "$history" ]; then
+    updated=$(sed -n '1s/^{"updated": \([0-9]*\),.*/\1/p' "$history") || updated=
+  fi
+  [[ $updated =~ $number ]] || updated=null
+  printf '{"updated": %s, "points": [' "$updated"
+  # under Secure Boot with this machine's keys, an image they didn't sign (its signing failed)
+  # would never start: not offered
+  if [ "$1" != none ] && keys=$(enrolled_keys); then cert=$(db_certificate "$keys") || cert=none; fi
+  if [ "$1" != none ]; then
+    for n in $(point_numbers); do
+      uuid= when= stamp= contract=
+      IFS=$'\t' read -r uuid when stamp <"$state/points/$n" || true
+      contract=${stamp#undo-to }
+      [ "$stamp" = "undo-to $contract" ] && [[ $contract =~ ^[1-9][0-9]{0,2}$ && $n =~ $number ]] &&
+        [ "$n" != "$before" ] && when=$(seconds "$when") && [ -f "$state/images/$n.efi" ] || continue
+      [ -z "$cert" ] || signed_by "$state/images/$n.efi" "$cert" || continue
+      if kernel=$(image_kernel "$state/images/$n.efi") && [[ $kernel =~ ^[A-Za-z0-9._+-]+$ ]]; then
+        kernel=\"$kernel\"
+      else
+        kernel=null
+      fi
+      if to=$(point_to "$n"); then
+        kind=undid changes= to=", \"to\": $to"
+      else
+        IFS=$'\t' read -r kind changes < <(changes_json "$state/points/$n.changes") || true
+        to=
+      fi
+      printf '%s{"n": %s, "when": %s, "kind": "%s", "changes": [%s], "kernel": %s%s}' \
+        "$sep" "$n" "$when" "${kind:-update}" "$changes" "$kernel" "$to"
+      sep=', '
+    done
+  fi
+  printf '], "undoing": %s}\n' "$undone"
+}
+
+# the point an undid point N (Before you undid it) was undone to: its points/N.to
+point_to() {
+  local to=
+  [ -r "$state/points/$1.to" ] && read -r to <"$state/points/$1.to" && [[ $to =~ ^[1-9][0-9]{0,8}$ ]] && echo "$to"
+}
+
+# The undo armed by undo-to: sets armed (N), armed_before (B; - while arming hadn't made it yet),
+# armed_boot (the start it was armed in), armed_cleanup (N's cleanup algorithm before, - for none),
+# armed_state (arming until N's entry is written, then armed, then done once after finished it, all
+# but taking this file away; an older after writes only the first four and done), armed_done (set
+# when done), armed_entry (the undo entry's point the boot partition had before, - for none),
+# armed_default (the default boot entry arming cleared, - for none), armed_id (when it was armed,
+# in nanoseconds) and armed_newest (the newest point then, B aside, - for none or unknown). Fails
+# when there is none, or it is damaged.
+read_undoing() {
+  local n= b= boot= cleanup= state_= entry= default= id= newest=
+  armed= armed_before= armed_boot= armed_cleanup= armed_state= armed_done= armed_entry=- armed_default=- armed_id=-
+  armed_newest=-
+  [ -r "$undoing" ] || return 1
+  IFS=$'\t' read -r n b boot cleanup state_ entry default id newest _ <"$undoing" || true
+  state_=${state_:-armed}
+  [[ $n =~ ^[1-9][0-9]{0,8}$ ]] && [[ $b =~ ^[1-9][0-9]{0,8}$ || ( $b == - && $state_ == arming ) ]] &&
+    [[ $state_ =~ ^(arming|armed|done)$ ]] || return 1
+  armed=$n armed_before=$b armed_boot=$boot armed_cleanup=$cleanup armed_state=$state_
+  [ "$state_" != done ] || armed_done=1
+  [[ ! $entry =~ ^[1-9][0-9]{0,8}$ ]] || armed_entry=$entry
+  ! default_shape "$default" || armed_default=$default
+  [[ ! $id =~ ^[0-9]{1,20}$ ]] || armed_id=$id
+  [[ ! $newest =~ ^[1-9][0-9]{0,8}$ ]] || armed_newest=$newest
+}
+
+# `undoing` written again in STATE, from what read_undoing sets
+write_undoing() {
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$armed" "${armed_before:--}" "${armed_boot:--}" "${armed_cleanup:--}" \
+    "$1" "${armed_entry:--}" "${armed_default:--}" "${armed_id:--}" "${armed_newest:--}" | put "$undoing" && sync -f "$state"
+}
+
+# a boot entry's id as a take-back may set it as the default again
+default_shape() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._+@:~-]{0,254}$ ]]; }
+
+# the numbers of the points, newest first
+point_numbers() {
+  local file
+  for file in "$state"/points/*; do
+    if [[ ${file##*/} =~ ^[0-9]+$ ]]; then echo "${file##*/}"; fi
+  done | sort -rn
+}
+
+# the newest point but EXCEPT (none: nothing)
+newest_point() {
+  point_numbers | awk -v but="$1" '$0 != but && !found { print; found = 1 }'
+}
+
+# an ISO date (as `date -Iseconds` writes them) in Unix seconds
+seconds() {
+  [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([+-][0-9]{2}:[0-9]{2}|Z)$ ]] || return 1
+  date -d "$1" +%s
+}
+
+# KIND<TAB>the JSON strings of a point's changes (CHANGES, its points/N.changes), one per line:
+# only lines in the shapes point_changes writes, each value checked again
+changes_json() {
+  [ -r "$1" ] || { printf 'update\t\n'; return 0; }
+  LC_ALL=C awk -F '\t' '
+    function add(line) { out = out sep "\"" line "\""; sep = ", " }
+    NF == 1 && /^-[[:alnum:]@_+][[:alnum:]@._+-]*$/ { removed = 1; add($0); next }
+    NF != 2 || $1 !~ /^[[:alnum:]@_+][[:alnum:]@._+-]*$/ { next }
+    $2 == "-" { installed = 1; add($1 "\\t-"); next }
+    $2 ~ /^[[:alnum:]._+:~-]+$/ { upgraded = 1; add($1 "\\t" $2) }
+    END { print (upgraded ? "update" : installed ? "install" : removed ? "remove" : "update") "\t" out }' "$1"
 }
 
 # a main entry still counted starts again from three
@@ -459,18 +842,23 @@ recount() {
 
 count_tries() {
   [ -n "$(undo_numbers "$esp")" ] || return 0
+  give_tries "$1"
+}
+
+# the main entry ENTRY gets three tries, whatever undo entry there is to fall back to
+give_tries() {
   clear_default_entry
   esp_remove "$esp" "$prompts_given" && esp_remove "$esp" "$prompts_given.new"
   [ "$1" = "mars+$tries.conf" ] || esp_rename_entry "$esp" "$1" "mars+$tries.conf"
 }
 
 # snapshots prepare took but never finished making an undo point of (it failed, or the power
-# went) go back to snapper's number cleanup
+# went), and the point an undo-to kept before it, go back to snapper's number cleanup
 release_unfinished() {
   local current=$1 number cleanup description
   while IFS=, read -r number cleanup description; do
     [[ $number =~ ^[0-9]+$ ]] && [ "$number" != 0 ] && [ "$number" != "$current" ] || continue
-    [ -z "$cleanup" ] && [ "$description" = "before update" ] || continue
+    [ -z "$cleanup" ] && [[ $description == "before update" || $description == "before undo" ]] || continue
     snapper_root modify --cleanup-algorithm number "$number" >/dev/null 2>&1 || true
   done < <(snapper_root --csvout --no-headers list --columns number,cleanup,description)
 }
@@ -505,6 +893,8 @@ arm() {
     mark_cut_off || say "couldn't note the cut-off update"
   fi
   { mkdir -p "$state" && date -Iseconds | put "$finished"; } || say "couldn't mark the transaction finished"
+  # "Updated <date>" in Settings is this transaction's
+  write_history || say "couldn't write $history"
   recount || say "couldn't count the updated system's tries: it won't fall back by itself"
   # a cut-off's notice tells from it that the undo goes back past an earlier update too
   [ -n "$cut" ] || rm -f "$unproven"
@@ -847,9 +1237,10 @@ strike() (
 )
 
 # The cut-off is over: its transaction counts as finished first, or pacman's log (still ending in
-# its start) and its lock would tell it again at the next boot.
+# its start) and its lock would tell it again at the next boot. `finished` holds no time then: only
+# a transaction that finished (arm) is when the system was updated.
 unmark() {
-  mkdir -p "$state" && date -Iseconds | put "$finished" && rm -f "$cut_off_mark" "$cut_off_when" && sync -f "$state" || return 1
+  mkdir -p "$state" && echo cut-off | put "$finished" && rm -f "$cut_off_mark" "$cut_off_when" && sync -f "$state" || return 1
   # nor is it news for a session started later in this boot
   if [ -r "$trouble" ] && [[ $(head -c 8 "$trouble") == "cut-off"* ]]; then rm -f "$trouble"; fi
 }
@@ -950,7 +1341,8 @@ note_trouble() {
   local kind=$1 scope=$2 unit=$3 number uuid when= since=
   # only a boot being tried can be undone
   if counted_boot; then number=$(undo_numbers "$esp" | tail -n 1); else number=; fi
-  if [ -n "$number" ] && [ -r "$state/points/$number" ]; then read -r uuid when <"$state/points/$number" || true; fi
+  # (a point's third field is its undo-to stamp)
+  if [ -n "$number" ] && [ -r "$state/points/$number" ]; then read -r uuid when _ <"$state/points/$number" || true; fi
   # a cut-off is the last transaction's, which may have taken no undo point (one on a system
   # still being tried): its own time, when prepare noted it. The undo then goes back to before
   # the point's own update too (SINCE)
@@ -1029,6 +1421,325 @@ undo_now() {
   say "starting mars-undo-$number.conf"
   systemctl --no-block --check-inhibitors=no reboot
 }
+
+refuse() { say "$1"; exit 3; }
+
+# "Undo N Updates" in Update History (pkexec, an admin's password): the next start undoes every
+# update since undo point N, through an undo entry started once, as undo-now's. One argument, a
+# number, checked against root's own list; a refusal is one line and exit 3. Under undo-to's lock,
+# the Store's job lock and pacman's own lock (made here as pacman makes it, held open), so no
+# update starts while it arms.
+undo_to() {
+  local number=${1:-} uuid when stamp kernel keys cert= entry contract own cleanup default
+  [ "$#" = 1 ] && [[ $number =~ ^[1-9][0-9]{0,8}$ ]] || refuse "not an undo point's number"
+  [ "$(id -u)" = 0 ] || refuse "only root can undo to an older point"
+  lock_undo_to now || refuse "an undo is being set up or taken back already"
+  lock_store_job || refuse "the Store is changing the system: try again once it is done"
+  trap drop_made_pacman_lock EXIT
+  make_pacman_lock || refuse "a package manager is changing the system: try again once it is done"
+  entry=$(main_entry "$esp" 2>/dev/null) || refuse "can't read Mars's boot entry on $esp"
+  [[ $entry != mars+* ]] || refuse "the last update is still being tried: wait until this start has been checked"
+  [ ! -e "$trouble" ] || refuse "this start found trouble: undo or finish the last update from its notice"
+  [ ! -e "$state/undone" ] && [ ! -e "$state/undone.new" ] && [ ! -e "$state/undo-missing" ] ||
+    refuse "the last undo isn't finished yet"
+  # one a cut or a kill stopped while it was being set up (this lock is held while one is): taken back
+  if read_undoing && [ "$armed_state" = arming ]; then
+    cancel_pending quiet "" >/dev/null 2>&1 || refuse "an undo stopped while it was being set up, and couldn't be taken back"
+  fi
+  [ ! -e "$undoing" ] || refuse "an undo is set up for the next start already"
+  [ -f "$state/points/$number" ] || refuse "there is no undo point $number"
+  IFS=$'\t' read -r uuid when stamp <"$state/points/$number" || true
+  contract=${stamp#undo-to }
+  [ "$stamp" = "undo-to $contract" ] && [[ $contract =~ ^[1-9][0-9]{0,2}$ ]] ||
+    refuse "undo point $number was made before an update could be undone to it"
+  [ -n "$uuid" ] && [ "$(subvolume_field "/.snapshots/$number/snapshot" UUID 2>/dev/null || true)" = "$uuid" ] ||
+    refuse "undo point $number's snapshot is gone"
+  ! swapped_in "$state" / "$number" "$uuid" || refuse "the system is undo point $number already"
+  image_whole "$state/images/$number.efi" && has_undo_unit "$state/images/$number.efi" 2>/dev/null &&
+    [ "$image_undo_to" -ge 1 ] || refuse "undo point $number's boot image is missing or can't undo"
+  kernel=$(image_kernel "$state/images/$number.efi") && [[ $kernel =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] &&
+    [ -e "/.snapshots/$number/snapshot/usr/lib/modules/$kernel/vmlinuz" ] ||
+    refuse "undo point $number's boot image starts a kernel its snapshot doesn't hold"
+  # the firmware starts only what sbctl's db key signed: keys made again since would leave it dead
+  if keys=$(enrolled_keys); then
+    cert=$(db_certificate "$keys") && signed_by "$state/images/$number.efi" "$cert" ||
+      refuse "undo point $number's boot image isn't signed with this computer's Secure Boot keys"
+  fi
+  # the point kept before it needs the running image: whole, and able to undo
+  ! image_trouble >/dev/null && has_undo_unit "$image" 2>/dev/null || refuse "the running system's boot image is damaged"
+  own=$image_undo_to
+  cleanup=$(snapper_root --csvout --no-headers list --columns number,cleanup,description 2>/dev/null |
+    awk -F, -v n="$number" '$1 == n { print ($2 ~ /^[a-z]+$/ ? $2 : "-") }') || refuse "snapper can't list the snapshots"
+  [ -n "$cleanup" ] || refuse "undo point $number's snapshot is gone"
+  # 1. noted before anything changes, so whatever a cut leaves from here on, the next after, prepare
+  # or undo-to takes back as a cancel does: with the undo entry the boot partition has now and the
+  # default boot entry, which a take-back puts back, and the newest point (no entry is put back once
+  # a transaction made one since)
+  default=$(loader_var LoaderEntryDefault) && default_shape "$default" || default=-
+  armed=$number armed_state=arming armed_before=- armed_boot=$(boot_id) armed_cleanup=$cleanup
+  armed_entry=$(undo_numbers "$esp" | tail -n 1) armed_newest=$(newest_point "")
+  armed_entry=${armed_entry:--} armed_newest=${armed_newest:--} armed_default=$default armed_id=$(date +%s%N)
+  write_undoing arming || { say "couldn't note the undo in $state (is the disk full?)"; exit 1; }
+  # 2. Before you undid it: the system as it is, its image, and the units up now, which the older
+  # system's tries are judged by
+  make_before_point "$number" "$own" || undo_to_failed "couldn't keep the system as it is (is the disk full?)"
+  # its image is the older system's way back: under Secure Boot it must start as N's must
+  [ -z "$cert" ] || signed_by "$state/images/$armed_before.efi" "$cert" ||
+    undo_to_failed "the running system's boot image couldn't be signed with this computer's Secure Boot keys"
+  # 3. snapper's cleanup must not take N meanwhile
+  snapper_root modify --cleanup-algorithm "" "$number" >/dev/null 2>&1 &&
+    [ "$(subvolume_field "/.snapshots/$number/snapshot" UUID 2>/dev/null || true)" = "$uuid" ] ||
+    undo_to_failed "undo point $number's snapshot couldn't be kept"
+  # 4. the boot partition is only sure to hold two images
+  drop_undo_points
+  [ -z "$(undo_numbers "$esp" images)" ] || undo_to_failed "couldn't make room on the boot partition"
+  # 5. its image and entry, last of the two; it sorts after the main entry, which has no tries to use
+  esp_put "$esp" "EFI/mars/undo-$number.efi" <"$state/images/$number.efi" &&
+    printf 'title Undo updates since %s\nsort-key mars-2-undo\nuki /EFI/mars/undo-%s.efi\n' \
+      "$(date -d "$when" '+%-d %B %Y, %H:%M' 2>/dev/null || echo "$when")" "$number" |
+    esp_put "$esp" "loader/entries/mars-undo-$number.conf" ||
+    undo_to_failed "couldn't write the undo entry (is the boot partition full?)"
+  # 6. armed: Update History says so
+  write_undoing armed || undo_to_failed "couldn't note the undo in $state"
+  write_history || undo_to_failed "couldn't write $history"
+  # the initrd can't clear a default entry (no bootctl there): pinned, it would start the main
+  # entry out of tries between the swap and after, the newer kernel on the older system
+  clear_default_entry
+  # a hibernation on its way: sleep-before may have run already, and a resume would start the undo
+  # entry in its place. Under this lock, so one asked for from now on clears the one-shot itself
+  if sleep_coming; then
+    unarm >/dev/null 2>&1 || true
+    refuse "the computer is going to sleep: try again after it wakes"
+  fi
+  # 7. last: only now does a restart undo
+  bootctl set-oneshot "mars-undo-$number.conf" >/dev/null 2>&1 ||
+    undo_to_failed "couldn't set the undo entry for the next start"
+  say "the next start undoes every update since undo point $number; point $armed_before keeps the system as it is"
+}
+
+# what undo-to did is taken back as a cancel does (the undo entry it dropped comes back), then the
+# one line, and exit 1
+undo_to_failed() {
+  unarm >/dev/null 2>&1 || true
+  say "$1"
+  exit 1
+}
+
+# a hibernation queued or under way: a job for one of the targets that hibernate stays queued
+# until the resume (sleep.target is up for a plain suspend too, which resumes the same kernel)
+sleep_coming() {
+  systemctl list-jobs --no-legend 2>/dev/null |
+    awk '$2 ~ /^(hibernate|hybrid-sleep|suspend-then-hibernate)\.target$/ { found = 1 } END { exit !found }'
+}
+
+# Point B, "Before you undid it" (sets armed_before, and notes it in `undoing` right after its
+# snapshot, which carries the arming's id so a take-back finds it when a cut came between): a
+# snapshot of the system as it is, its image, points/B with its stamp (the running
+# image's contract OWN), and points/B.to naming N. Its changes are none. Hidden from Update History
+# until the undo is done.
+make_before_point() {
+  local number=$1 own=$2 uuid when stamp before
+  before=$(snapper_root create --type single --description "before undo" --userdata "arming=$armed_id" \
+    --print-number 2>/dev/null) &&
+    [[ $before =~ ^[0-9]+$ ]] || return 1
+  armed_before=$before
+  write_undoing arming || return 1
+  uuid=$(subvolume_field "/.snapshots/$before/snapshot" UUID) || return 1
+  when=$(date -Iseconds)
+  stamp=$((own < undo_to ? own : undo_to))
+  [ "$stamp" -gt 0 ] || stamp=
+  mkdir -p "$state/images" "$state/points" &&
+    store_image "$before" &&
+    : | put "$state/points/$before.changes" &&
+    echo "$number" | put "$state/points/$before.to" &&
+    printf '%s\t%s%s\n' "$uuid" "$when" "${stamp:+$'\t'undo-to $stamp}" | put "$state/points/$before" &&
+    record_watching
+}
+
+# Takes back the undo `undoing` notes (read_undoing's armed_*): the one-shot first, so no start from
+# here on undoes; N's entry and image, N's cleanup; the undo entry arming dropped, written again as
+# prepare made it, and the default boot entry it cleared (neither once an undo has run, which takes
+# their place); B; `undoing` last. Each step looks at where it stands: what a cut leaves is the next
+# take-back's to finish, and with no `undoing` there is nothing to do. Fails only when the one-shot
+# can't be cleared.
+unarm() {
+  local restore=
+  [ -e "$undoing" ] || return 0
+  clear_undo_oneshot "$armed" || return 1
+  # only while no transaction made a point since: the boot partition is laid out as it left it
+  if [ ! -e "$state/undone" ] && [[ $armed_entry =~ ^[0-9]+$ ]] && [ "$armed_newest" != - ] &&
+    [ "$(newest_point "$armed_before")" = "$armed_newest" ]; then
+    restore=$armed_entry
+  fi
+  # (N's entry an undo to N started from is after's to take away, once mars.efi is its image)
+  if [ -n "$armed" ] && ! undo_ran "$armed"; then
+    [ "$armed" = "$restore" ] || drop_undo_point "$esp" "$armed" || say "couldn't drop the undo entry $armed"
+    give_cleanup_back "$armed" "$armed_cleanup"
+  fi
+  if [ -n "$restore" ]; then
+    put_undo_entry "$restore" || say "couldn't put back the undo entry of point $restore"
+  fi
+  if [[ $armed_before =~ ^[0-9]+$ ]]; then
+    drop_before_point "$armed_before"
+  elif [ "$armed_state" = arming ] && [ "$armed_id" != - ]; then
+    drop_unnamed_before_point "$armed_id"
+  fi
+  [ -e "$state/undone" ] || restore_default_entry
+  { rm -f "$undoing" && sync -f "$state"; } || say "couldn't remove $undoing"
+  write_history || say "couldn't write $history"
+}
+
+# the one-shot boot entry taken away when it is undo entry N's (any undo entry's with no N)
+clear_undo_oneshot() {
+  local oneshot
+  oneshot=$(loader_var LoaderEntryOneShot) || return 0
+  [[ $oneshot == "mars-undo-$1.conf" || ( -z $1 && $oneshot == mars-undo-* ) ]] || return 0
+  bootctl set-oneshot "" >/dev/null 2>&1 && return 0
+  say "couldn't clear the one-shot boot entry $oneshot: the next start still undoes"
+  return 1
+}
+
+# the default boot entry arming cleared, set again unless one was set since
+restore_default_entry() {
+  [ "$armed_default" != - ] && ! loader_var LoaderEntryDefault >/dev/null || return 0
+  if bootctl set-default "$armed_default" >/dev/null 2>&1; then
+    say "the default boot entry is $armed_default again"
+  else
+    say "couldn't make $armed_default the default boot entry again"
+  fi
+}
+
+give_cleanup_back() {
+  if [[ $2 =~ ^[a-z]+$ ]]; then snapper_root modify --cleanup-algorithm "$2" "$1" >/dev/null 2>&1 || true; fi
+}
+
+# B made by the arming ID before `undoing` could name it (a cut right after snapper's create): the
+# "before undo" snapshot that arming marked, none when there is none
+drop_unnamed_before_point() {
+  local found n
+  found=$(snapper_root --csvout --no-headers list --columns number,description,userdata 2>/dev/null |
+    awk -F, -v mark="arming=$1" '$1 ~ /^[0-9]+$/ && $2 == "before undo" && $3 == mark { print $1 }') || return 0
+  for n in $found; do drop_before_point "$n"; done
+}
+
+# point B of an undo taken back: its snapshot (only one undo-to made, "before undo"), its records
+# and its image (the stored file goes with the next prune)
+drop_before_point() {
+  local before=$1 description
+  description=$(snapper_root --csvout --no-headers list --columns number,cleanup,description 2>/dev/null |
+    awk -F, -v n="$before" '$1 == n { print $3 }') || description=
+  if [ "$description" = "before undo" ] && ! snapper_root delete "$before" >/dev/null 2>&1; then
+    say "couldn't delete snapshot $before: snapper's number cleanup takes it"
+    snapper_root modify --cleanup-algorithm number "$before" >/dev/null 2>&1 || true
+  fi
+  (
+    exec 9<"$state" && flock 9 || exit 1
+    rm -f "$state/points/$before" "$state/points/$before.changes" "$state/points/$before.to" "$state/images/$before.efi"
+  ) || say "couldn't drop the records of point $before"
+}
+
+# The system ROOT is point N's snapshot (UUID) as an undo swapped it in, with no transaction since:
+# the initrd noted it swapped N in last (DIR/swapped-from, which every prepare takes away, or an
+# `undone` after hasn't finished), and ROOT is a snapshot of it. @'s parent alone can't tell: it
+# stays N's through every update on top of an undo to N.
+swapped_in() {
+  local dir=$1 root=$2 number=$3 uuid=$4 file n u
+  [ -n "$uuid" ] && [ "$(subvolume_field "$root" "Parent UUID" 2>/dev/null || true)" = "$uuid" ] || return 1
+  for file in "$dir/swapped-from" "$dir/undone"; do
+    n= u=
+    if [ -r "$file" ]; then IFS=$'\t' read -r n u _ <"$file" || true; fi
+    [ "$n" != "$number" ] || [ "$u" != "$uuid" ] || return 0
+  done
+  return 1
+}
+
+# an undo to N started: the initrd swapped it in, and after hasn't finished
+undo_ran() {
+  local n=
+  [ -r "$state/undone" ] && read -r n _ <"$state/undone" && [ "$n" = "$1" ]
+}
+
+# Takes back an undo armed and not yet started, with the reason REASON; with "notice" the session
+# is told as for an undo that didn't happen. One a cut stopped while it was being set up goes as
+# quietly as a cancel; a damaged `undoing` takes only the one-shot with it. Called under undo-to's
+# lock, so a second take-back finds nothing and does nothing.
+cancel_pending() {
+  local how=$1 reason=$2
+  if ! read_undoing; then
+    [ ! -e "$undoing" ] || { say "$undoing is damaged: taken away"; unarm; }
+    return
+  fi
+  [ -z "$armed_done" ] && ! undo_ran "$armed" || return 0
+  if [ "$armed_state" = arming ]; then
+    say "an undo to snapshot $armed stopped while it was being set up: taken back"
+    unarm
+    return
+  fi
+  say "$reason: the undo to snapshot $armed is taken back"
+  if [ "$how" = notice ]; then not_undone; else unarm; fi
+}
+
+# the undo read_undoing found didn't happen: taken back, and the session told (kind not-undone,
+# "kept" new for each undo armed, as the session tells one notice once per "kept"). The notice
+# comes before the take-back, so one a cut stopped is finished with the same "kept".
+not_undone() {
+  local when= id=$armed_id
+  if [ -r "$state/points/$armed" ]; then IFS=$'\t' read -r _ when _ <"$state/points/$armed" || true; fi
+  [[ $when =~ ^[0-9T:+-]+$ ]] || when=unknown
+  [ "$id" != - ] || id=$(date +%s%N)
+  clear_undo_oneshot "$armed" || return 1
+  printf '{"updated": "%s", "snapshot": %s, "kept": "not-undone-%s-%s", "waiting": 0, "kind": "not-undone", "before": %s}\n' \
+    "$when" "$armed" "$armed_before" "$id" "$armed_before" | { umask 022 && put "$state/undone-notice"; } ||
+    say "couldn't write $state/undone-notice"
+  unarm
+}
+
+# "Don't Undo" (mars-undo-cancel.service, at the seat with no password): no input; it waits for an
+# undo-to still arming. With nothing set up (a cancel took it back already) it changes nothing, and
+# says so in one line with exit 3 (a success to its unit); once the undo has happened, exit 4.
+undo_cancel() {
+  lock_undo_to wait || { say "can't take undo-to's lock"; return 1; }
+  [ -e "$undoing" ] || { say "nothing is waiting to be undone"; return 3; }
+  if read_undoing && [ "$armed_state" != arming ] && { [ -n "$armed_done" ] || undo_ran "$armed"; }; then
+    say "the undo has happened already"
+    return 4
+  fi
+  cancel_pending quiet "Don't Undo"
+}
+
+# Both locks are root's alone (0600): anyone who could open one could hold it against root. HOW is
+# now (no wait), wait, or the seconds to wait.
+lock_undo_to() {
+  mkdir -p "${undo_lock%/*}" && (umask 077 && : >>"$undo_lock") && exec 6>>"$undo_lock" || return 1
+  case $1 in
+    now) flock -n 6 ;;
+    wait) flock 6 ;;
+    *) flock -w "$1" 6 ;;
+  esac
+}
+
+lock_store_job() {
+  mkdir -p -m 755 "${job_lock%/*}" && (umask 077 && : >>"$job_lock") && exec 7>>"$job_lock" && flock -n 7
+}
+
+# pacman's lock, made as pacman makes it (O_EXCL: one there already fails) and held open, as libalpm
+# holds it, so a repair never takes it for a stale one
+pacman_lock_made=
+make_pacman_lock() {
+  local lock
+  lock=$(pacman_lock)
+  (umask 077 && set -C && : >"$lock") 2>/dev/null || return 1
+  exec 8<"$lock"
+  pacman_lock_made=$(lock_id "$lock")
+}
+
+drop_made_pacman_lock() {
+  local lock
+  lock=$(pacman_lock)
+  if [ -n "$pacman_lock_made" ] && [ "$(lock_id "$lock")" = "$pacman_lock_made" ]; then rm -f -- "$lock"; fi
+}
+
+boot_id() { cat /proc/sys/kernel/random/boot_id; }
 
 # A boot of an update being tried that ends at the emergency shell (in the initrd or after)
 # restarts instead, which uses its try: a one-off costs a restart, three in a row the undo.
@@ -1317,6 +2028,9 @@ notice() {
   return 0
 }
 
+# a boot partition that won't unmount (a write still going) stops nothing the initrd has left to do
+release_esp() { umount "$initrd_esp" || say "couldn't unmount the boot partition at $initrd_esp"; }
+
 mount_esp() {
   local partuuid device
   partuuid=$(loader_var LoaderDevicePartUUID | tr '[:upper:]' '[:lower:]') || return 1
@@ -1356,7 +2070,7 @@ give_back() {
       printf '%s %s\n' "$new" "$name" >"$given_back"
     fi
   fi
-  umount "$initrd_esp"
+  release_esp
 }
 
 # how many boots of this update were left at the prompt; a cut inside esp_put can leave only
@@ -1377,7 +2091,7 @@ take_back() {
   [ -e "$given_back" ] || return 0
   mount_esp || { say "can't reach the boot partition: the boot check takes the try again"; return 0; }
   take_back_on "$initrd_esp" || say "couldn't take the boot try again: the boot check tries again"
-  umount "$initrd_esp"
+  release_esp
 }
 
 # this boot got past the prompt, so it wasn't one left waiting there
@@ -1404,9 +2118,28 @@ take_back_on() {
 # seed) is under a kernel that hibernated with it mounted, which would see, and write back, the
 # partition as it was. Mounted again (automount, or its fstab line) it is read as it is.
 sleep_before() {
-  local entry
+  local entry oneshot
   entry=$(main_entry "$esp") || entry=
   mkdir -p "${before_sleep%/*}"
+  # an undo armed for the next start: a resume is a start too, and must never be the older kernel's.
+  # Under undo-to's lock, so none is armed meanwhile; when it can't be had, whatever undo entry the
+  # one-shot names is taken off all the same. Read once the wait is over: an undo-to that held the
+  # lock may have set it meanwhile
+  rm -f "$oneshot_off"
+  if lock_undo_to 5; then
+    oneshot=$(loader_var LoaderEntryOneShot || true)
+    read_undoing && [ "$armed_state" = armed ] && [ "$oneshot" = "mars-undo-$armed.conf" ] || oneshot=
+  else
+    say "can't take undo-to's lock before sleep: any undo entry's one-shot is cleared"
+    oneshot=$(loader_var LoaderEntryOneShot || true)
+  fi
+  if [[ $oneshot =~ ^mars-undo-([0-9]+)\.conf$ ]]; then
+    if bootctl set-oneshot "" >/dev/null 2>&1; then
+      echo "${BASH_REMATCH[1]}" >"$oneshot_off"
+    else
+      say "couldn't clear the undo's one-shot before sleep: a resume could start the older system"
+    fi
+  fi
   # the vfat mount only: under it an automount point stays
   if findmnt -n -t vfat -M "$esp" >/dev/null && ! umount "$esp"; then
     say "the boot partition is in use: left mounted through sleep, the tries a resume takes stay taken"
@@ -1554,6 +2287,12 @@ sleep_after() {
   if [ -s "$before_sleep" ]; then read -r before <"$before_sleep" || true; fi
   rm -f "$before_sleep"
   mountpoint -q "$esp" || mount "$esp" 2>/dev/null || true
+  if lock_undo_to 5; then
+    rearm_after_sleep || say "couldn't set the undo's one-shot again: the next start doesn't undo"
+  elif [ -s "$oneshot_off" ]; then
+    rm -f "$oneshot_off"
+    say "can't take undo-to's lock after sleep: the undo's one-shot isn't set again, so the next start doesn't undo"
+  fi
   read -r was_left was_done < <(tries_of "$before") || return 0
   now=$(main_entry "$esp") || return 0
   # one with no try used (no DONE) never has fewer left with the same total
@@ -1561,6 +2300,17 @@ sleep_after() {
   [ $((left + done_)) -eq $((was_left + was_done)) ] && [ "$left" -lt "$was_left" ] || return 0
   say "starts to resume from hibernation took $((was_left - left)) of the update's tries: given back"
   esp_rename_entry "$esp" "$now" "$before" || say "couldn't give the tries back"
+}
+
+# the one-shot sleep-before cleared, set again while that undo is still armed
+rearm_after_sleep() {
+  local number=
+  [ -s "$oneshot_off" ] || return 0
+  read -r number <"$oneshot_off" || true
+  rm -f "$oneshot_off"
+  read_undoing && [ "$armed_state" = armed ] && [ "$armed" = "$number" ] &&
+    [ -e "$esp/loader/entries/mars-undo-$number.conf" ] || return 0
+  bootctl set-oneshot "mars-undo-$number.conf" >/dev/null 2>&1
 }
 
 initrd() {
@@ -1575,8 +2325,8 @@ initrd() {
   [[ $selected =~ ^mars-undo-([0-9]+)\.conf$ ]] || return 0
   number=${BASH_REMATCH[1]}
   uuid= when=
-  if [ -r "$top/@boot-state/points/$number" ]; then read -r uuid when <"$top/@boot-state/points/$number" || true; fi
-  if [ -n "$uuid" ] && [ "$(subvolume_field "$top/@" "Parent UUID" || true)" = "$uuid" ]; then
+  if [ -r "$top/@boot-state/points/$number" ]; then read -r uuid when _ <"$top/@boot-state/points/$number" || true; fi
+  if swapped_in "$top/@boot-state" "$top/@" "$number" "$uuid"; then
     say "snapshot $number is the system already"
     return 0
   fi
@@ -1592,7 +2342,27 @@ initrd() {
     return 0
   fi
   # a failed undo would otherwise start again on every boot, each time on the old kernel
-  start_undo "$top" "$number" "$uuid" "$when" || undo_missing "$top" "$number" "couldn't be put back"
+  if start_undo "$top" "$number" "$uuid" "$when"; then
+    main_out_of_tries
+  else
+    undo_missing "$top" "$number" "couldn't be put back"
+  fi
+}
+
+# The restored @ has the modules of the undo image's kernel, not of the one the main entry starts
+# (across a kernel update, none of its). Right after the swap the main entry goes out of tries
+# (mars+0-3.conf), so a start cut short before `after` has put the undo image in its place starts
+# the undo entry again, whose initrd finds the snapshot is @ already: never the main entry, which
+# an undo started at once (undo-now, one picked by hand) leaves with tries. `after` takes the
+# counter off once mars.efi is the undo image.
+main_out_of_tries() {
+  local entry
+  mount_esp || { say "can't reach the boot partition: the main entry keeps its tries until mars-undo-after"; return 0; }
+  if entry=$(main_entry "$initrd_esp") && ! [[ $entry =~ ^mars\+0(-[0-9]+)?\.conf$ ]]; then
+    esp_rename_entry "$initrd_esp" "$entry" "mars+0-$tries.conf" ||
+      say "couldn't put the main entry out of tries: mars-undo-after does"
+  fi
+  release_esp
 }
 
 start_undo() {
@@ -1625,6 +2395,10 @@ swap() {
     if [ -d "$new" ]; then carry_nested "$top" "@new-$number" @ "@new-$number"; fi
     rm -f "$top/@boot-state/undone.new"
   elif [ "$(subvolume_field "$top/@" "Parent UUID" || true)" = "$uuid" ]; then
+    # before `undone`: from here on a start of N's entry finds N is the system already, until a
+    # transaction changes it
+    printf '%s\t%s\n' "$number" "$uuid" | put "$top/@boot-state/swapped-from" ||
+      say "couldn't note that snapshot $number is the system now"
     mv "$top/@boot-state/undone.new" "$top/@boot-state/undone" && sync -f "$top" && {
       say "snapshot $number is the system again; the update is kept as $name"
       return 0
@@ -1648,7 +2422,7 @@ finish_interrupted() {
     return 0
   fi
   say "finishing an undo that was cut short"
-  swap "$top" "$number" "$uuid" "$name" || true
+  if swap "$top" "$number" "$uuid" "$name"; then main_out_of_tries; fi
 }
 
 # a snapshot from an undo that never got as far as writing undone.new
@@ -1735,7 +2509,7 @@ undo_missing() {
   if mount_esp; then
     { drop_undo_point "$initrd_esp" "$number" && reset_main_entry "$initrd_esp"; } ||
       say "couldn't drop the undo entry: mars-undo-after tries again"
-    umount "$initrd_esp"
+    release_esp
   else
     say "can't reach the boot partition: mars-undo-after drops the undo entry"
   fi
@@ -1754,24 +2528,52 @@ delete_tree() {
 }
 
 after() {
-  local number uuid kept when undone source unmarked entry failed= brought= brought_ok= waiting
+  local number uuid kept when undone source unmarked entry failed= brought= brought_ok= waiting to_point=
+  local extra=
   drop_leftovers "$esp"
+  lock_undo_to wait || say "can't take undo-to's lock"
   if [ -e "$state/undo-missing" ]; then
     read -r number _ <"$state/undo-missing" || true
     if [[ ${number:-} =~ ^[0-9]+$ ]]; then
       drop_undo_point "$esp" "$number"
-      rm -f "$state/points/$number"
+      # (its stored image goes with the next prune, once no point is a link of it)
+      rm -f "$state/points/$number" "$state/points/$number.changes" "$state/points/$number.to" "$state/images/$number.efi"
     fi
     reset_main_entry "$esp"
     rm -f "$state/undo-missing"
     sync -f "$state"
     say "the undo entry for snapshot ${number:-?} was dropped: its snapshot couldn't be used"
+    write_history || say "couldn't write $history"
   fi
-  [ -e "$state/undone" ] || return 0
+  # an undo-to after finished, all but taking `undoing` away
+  if read_undoing && [ -n "$armed_done" ] && [ ! -e "$state/undone" ]; then
+    rm -f "$undoing" && sync -f "$state"
+    write_history || say "couldn't write $history"
+  fi
+  if [ ! -e "$state/undone" ]; then
+    # armed in an earlier start, and none since was its undo (a cut before the one-shot, the main
+    # entry picked by hand, an image the firmware refused): its one-shot is spent either way. One
+    # stopped while it was being set up goes whatever start it was in: this lock is held then
+    if ! read_undoing || [ "$armed_state" = arming ] || [ "$armed_boot" != "$(boot_id)" ]; then
+      cancel_pending notice "the undo set up for this start didn't happen" ||
+        say "couldn't take back the undo set up for the next start: the next start tries again"
+    fi
+    return 0
+  fi
   read -r number uuid kept when unmarked <"$state/undone" || true
   if ! [[ ${number:-} =~ ^[0-9]+$ && ${kept:-} =~ ^@undone-[0-9-]+$ ]]; then
     say "$state/undone is damaged: left as it is"
     return 1
+  fi
+  # an undo armed by undo-to: this one, or one another undo got ahead of, taken back with nothing put
+  # back (this undo takes the place of its entries)
+  if read_undoing; then
+    if [ "$armed" = "$number" ] && [[ $armed_before =~ ^[0-9]+$ ]]; then
+      to_point=$armed_before
+    elif [ -z "$armed_done" ]; then
+      say "another undo came first: the undo to snapshot $armed is taken back"
+      unarm || say "couldn't take back the undo to snapshot $armed"
+    fi
   fi
   # the snapshot is back: no update is cut off now (mars-undo-mark may have noted it again).
   # Once: a run again after one that failed below may find an update cut off since, still to finish
@@ -1805,8 +2607,24 @@ after() {
     esp_put "$esp" EFI/mars/mars.efi <"$source"
   fi
   esp_remove "$esp" "loader/entries/mars-undo-$number.conf"
-  reset_main_entry "$esp"
   esp_remove "$esp" "EFI/mars/undo-$number.efi"
+  # after an undo-to, point B is the undo entry, and the older system has three tries to prove
+  # itself: three failed ones start B's entry, which redoes the updates. The tries come first: while
+  # the main entry has none, B's entry would start by default and redo them unasked
+  if [ -n "$to_point" ]; then
+    entry=$(main_entry "$esp") || entry=
+    if [[ $entry =~ ^mars(\+0(-[0-9]+)?)?\.conf$ ]]; then
+      give_tries "$entry" || say "couldn't give the older system its tries"
+      entry=$(main_entry "$esp") || entry=
+    fi
+    if ! [[ $entry =~ ^mars\+[1-9][0-9]*(-[0-9]+)?\.conf$ ]]; then
+      say "the older system has no tries counted (${entry:-no main entry}): no entry redoes the updates, so it won't fall back by itself"
+    elif ! put_undo_entry "$to_point"; then
+      say "couldn't write the entry that redoes the updates: the older system won't fall back by itself"
+    fi
+  fi
+  # no undo entry left: the main entry has nothing to fall back to
+  reset_main_entry "$esp"
   snapper_root modify --cleanup-algorithm number "$number" >/dev/null 2>&1 || true
   mkdir -p "$top"
   mount -o subvolid=5 "$(findmnt -n -o SOURCE --target / | sed 's/\[.*//')" "$top"
@@ -1818,6 +2636,17 @@ after() {
   done
   umount "$top"
   trap - EXIT
+  # after an undo-to only the update right after N is held, so later security fixes aren't kept
+  # out: the packages points/N.changes names, at their undone versions
+  if [ -n "$brought_ok" ] && [ -n "$to_point" ]; then
+    if [ -r "$state/points/$number.changes" ]; then
+      brought=$(LC_ALL=C awk -F '\t' 'FNR == NR { if (NF == 2) wrote[$1] = 1; next } $1 in wrote' \
+        "$state/points/$number.changes" <(printf '%s\n' "$brought")) || brought_ok=
+    else
+      say "the changes of undo point $number are gone: none are held"
+      brought=
+    fi
+  fi
   # before the notice: the session reads the hold when the notice appears
   if [ -n "$brought_ok" ]; then
     (
@@ -1831,12 +2660,37 @@ after() {
   fi
   # the notice counts what the Store shows as skipped: the held packages this system has
   waiting=$(held_installed | wc -l)
-  printf '{"updated": "%s", "snapshot": %s, "kept": "%s", "waiting": %s}\n' "${when:-unknown}" "$number" \
-    "$kept" "$waiting" | { umask 022 && put "$state/undone-notice"; }
+  if [ -n "$to_point" ]; then
+    extra=", \"kind\": \"undid\", \"count\": $(undone_count "$number" "$to_point"), \"before\": $to_point"
+    # undone to a point Before you undid it: the updates that undo took back are back
+    if point_to "$number" >/dev/null; then extra+=', "redo": true'; fi
+  fi
+  printf '{"updated": "%s", "snapshot": %s, "kept": "%s", "waiting": %s%s}\n' "${when:-unknown}" "$number" \
+    "$kept" "$waiting" "$extra" | { umask 022 && put "$state/undone-notice"; }
+  # B is offered from now on, with what it undid
+  if [ -n "$to_point" ] && [ -z "$failed" ]; then
+    write_undoing done || say "couldn't note in $undoing that the undo is done"
+  fi
+  write_history || say "couldn't write $history"
   [ -z "$failed" ] || return 1
   mv "$state/undone" "$state/undone-handled"
   sync -f "$state"
+  [ -z "$to_point" ] || { rm -f "$undoing" && sync -f "$state"; }
   say "the update of ${when:-unknown} was undone: snapshot $number is the system, the update is kept as $kept until the next undo"
+}
+
+# How many updates an undo to N from before B took back: the points from N up to B, newest first,
+# but those an undid point among them had taken back already (the points from its own `to` up to
+# it), and the undid points themselves
+undone_count() {
+  local number=$1 before=$2 n to floor= count=0
+  for n in $(point_numbers); do
+    [ "$n" -lt "$before" ] || continue
+    [ "$n" -ge "$number" ] || break
+    if [ -n "$floor" ] && [ "$n" -ge "$floor" ]; then continue; fi
+    if to=$(point_to "$n"); then floor=$to; else count=$((count + 1)); fi
+  done
+  echo "$count"
 }
 
 # pacman, as the package goes (its pre_remove): no undo entry, image or counted boot is left for
@@ -1847,6 +2701,9 @@ uninstall() {
   by_hand="delete loader/entries/mars-undo-*.conf and EFI/mars/undo-*.efi on $esp"
   # an open notice would offer what is gone
   rm -f "$trouble"
+  # nothing would finish an undo armed for the next start
+  lock_undo_to 120 || say "can't take undo-to's lock: an undo set up for the next start is taken back without it"
+  cancel_pending quiet "mars-undo is being removed" || true
   if [ -e "$cut_off_mark" ]; then
     while IFS= read -r name; do
       if [[ $name == -* ]]; then remove+=("${name#-}"); elif [ -n "$name" ]; then redo+=("$name"); fi
@@ -1883,9 +2740,12 @@ uninstall() {
   fi
   if [ -n "$problem" ]; then
     say "the undo entries and $state are kept: $problem. Picking one in the boot menu undoes the update, and this removal with it. Once Mars starts from its own entry, $by_hand"
+    # nothing would finish an undo to a point from Update History now
+    if [ -d "$state" ]; then write_history none || say "couldn't empty $history"; fi
   else
     if command -v snapper >/dev/null; then release_unfinished ""; fi
-    find "$state" -mindepth 1 -delete 2>/dev/null || say "couldn't empty $state"
+    # sbctl's keys live here too (Mars's sbctl settings): the firmware's own keys, kept
+    find "$state" -mindepth 1 -maxdepth 1 ! -name sbctl -exec rm -rf -- {} + 2>/dev/null || say "couldn't empty $state"
     held_conf_sync || true
   fi
   # read the way mkinitcpio reads them: its config, then each drop-in in version order, as shell
@@ -1905,10 +2765,11 @@ uninstall() {
 }
 
 case ${1:-} in
-  check | initrd | after | stuck | notice | mark | give-back | undo-now | sleep-before | sleep-after | uninstall) "${1//-/_}" ;;
+  check | initrd | after | stuck | notice | mark | give-back | undo-now | undo-cancel | sleep-before | sleep-after | uninstall | sign-images) "${1//-/_}" ;;
+  undo-to) shift; undo_to "$@" ;;
   removals) shift; note_removals "$@" ;;
   held-release) shift; held_release "$@" ;;
   held-drop) shift; held_drop "$@" ;;
   prepare | arm | unlock | finish | redo) command=$1; shift; "$command" "$@" ;;
-  *) echo "usage: mars-undo prepare|arm|check|give-back|initrd|after|undo-now|stuck|notice|unlock|held-release|held-drop NAME...|mark|sleep-before|sleep-after|uninstall|removals -|finish|redo [PACMAN_OPTION...]" >&2; exit 2 ;;
+  *) echo "usage: mars-undo prepare|arm|check|give-back|initrd|after|undo-now|stuck|notice|unlock|held-release|held-drop NAME...|mark|sleep-before|sleep-after|uninstall|sign-images|undo-to N|undo-cancel|removals -|finish|redo [PACMAN_OPTION...]" >&2; exit 2 ;;
 esac

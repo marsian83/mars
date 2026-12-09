@@ -32,13 +32,21 @@
 #   third image: the image it ran on comes back
 # - the power cut with no sync while pacman unpacks, between two packages, just after it ends
 #   (cutwrite), while the boot image is written and signed (cutimage), and inside prepare's writes
-#   to the boot partition (cutesp), and during an undo's swap and its copy of the image back
-#   (cutswap): each next boot ends blessed, waiting on the cut-off, or undone, and Finish Update
+#   to the boot partition (cutesp), and during an undo's swap and its copy of the image back, and
+#   across a kernel bump between the swap and after, where the next start must be the undo entry's
+#   old kernel (cutswap): each next boot ends blessed, waiting on the cut-off, or undone, and Finish Update
 #   then leaves a whole system that is blessed
 # - a real kernel version bump (kernel): the linux before the installed one, from the Arch archive,
 #   updated to the installed one is blessed; stopped before its image was written it is cut off and
 #   finished; the power cut while its image is written; broken, it is undone to the old kernel,
 #   which boots its own modules (with kernel-modules-hook keeping the running kernel's)
+# - an undo to an older point from Update History (undo-to, run as root: pkexec needs the seat):
+#   two of three updates undone across a kernel bump, only the first one's packages held, then
+#   redone (undoto); taken back by Don't Undo, a package change, the main entry picked (undocancel);
+#   the power cut before the one-shot, between the swap and after across a kernel bump, and inside
+#   after (undotocut); the older system failing its three tries, which start the redo entry
+#   (undotofail); its refusals, ssh off the seat and an image the keys didn't sign among them
+#   (undotorefuse); hibernating while it is armed resumes the newer system (undotosleep)
 # The linux package pacstrap left in /var/cache/pacman/pkg is what gets reinstalled.
 #   tests/undo/run [--fresh] PVE_HOST VMID [SECTION...]
 # --fresh rolls the VM back to its snapshot "enrolled" and installs src/mars-undo from this tree
@@ -51,7 +59,7 @@ host=${1:?usage: run [--fresh] PVE_HOST VMID [SECTION...]}
 vmid=${2:?usage: run [--fresh] PVE_HOST VMID [SECTION...]}
 shift 2
 all_sections=(stopped nospace during prompts broken held desktop panic system cutoff mount initrd slow picked plain
-  cutwrite cutimage cutesp cutswap kernel)
+  cutwrite cutimage cutesp cutswap kernel undoto undocancel undotocut undotofail undotorefuse undotosleep)
 sections=("$@")
 [ ${#sections[@]} -gt 0 ] || sections=("${all_sections[@]}")
 for section in "${sections[@]}"; do
@@ -220,6 +228,21 @@ initrd_files() {
   vm 'sudo objcopy -O binary --only-section=.initrd /efi/EFI/mars/mars.efi /tmp/initrd.img &&
     sudo lsinitcpio -l /tmp/initrd.img; sudo rm -f /tmp/initrd.img'
 }
+# the kernel version a boot image on the VM starts (its .uname section)
+image_uname() { vm "sudo objcopy -O binary --only-section=.uname $1 /tmp/mars-test-uname && tr -d '\\0' </tmp/mars-test-uname"; }
+# the linux package before NEW (another kernel version), from the Arch archive
+older_linux() {
+  local new=$1
+  vm 'curl -fsS https://archive.archlinux.org/packages/l/linux/' |
+    grep -o 'linux-[0-9][^"]*-x86_64\.pkg\.tar\.zst"' | tr -d '"' | sed 's/^linux-//; s/-x86_64\.pkg\.tar\.zst$//' |
+    { while read -r v; do if [ "${v%-*}" != "${new%-*}" ] && [ "$(vercmp "$v" "$new")" -lt 0 ]; then echo "$v"; fi; done; } | sort -V | tail -n 1
+}
+# linux VERSION's package (and its signature) in the VM's pacman cache, from the archive if missing
+fetch_linux() {
+  local package=/var/cache/pacman/pkg/linux-$1-x86_64.pkg.tar.zst
+  vm "test -f $package || { sudo curl -fsSL -o $package https://archive.archlinux.org/packages/l/linux/linux-$1-x86_64.pkg.tar.zst &&
+      sudo curl -fsSL -o $package.sig https://archive.archlinux.org/packages/l/linux/linux-$1-x86_64.pkg.tar.zst.sig; }"
+}
 # reboots until the update on trial is blessed, so the next section starts from a proven system
 settle() {
   blessed && return 0
@@ -327,7 +350,7 @@ if ! blessed; then
 fi
 
 echo "== a good update"
-# an older point's image: only the current one is ever read again
+# the image of a point snapper doesn't have: pruned
 vm 'sudo mkdir -p /var/lib/mars-boot/images && sudo touch /var/lib/mars-boot/images/999999.efi'
 vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null
 counted || fail "entries after the update: $(entries)"
@@ -336,9 +359,9 @@ point=$(undo_point)
 vm "sudo test -d /.snapshots/$point/snapshot && sudo test -f /var/lib/mars-boot/images/$point.efi &&
   sudo test -f /efi/EFI/mars/undo-$point.efi" ||
   fail "snapshot $point or its boot images are missing"
-[ "$(vm 'sudo ls /var/lib/mars-boot/images')" = "$point.efi" ] ||
-  fail "images kept besides the current point's: $(vm 'sudo ls /var/lib/mars-boot/images' | tr '\n' ' ')"
-pass "snapshot $point and its boot images are kept, and no older image"
+vm "sudo test ! -e /var/lib/mars-boot/images/999999.efi && sudo test \"\$(sudo find /var/lib/mars-boot/images/by-sum -samefile /var/lib/mars-boot/images/$point.efi)\"" ||
+  fail "the image of a point snapper doesn't have is kept, or $point's isn't stored: $(vm 'sudo ls -R /var/lib/mars-boot/images' | tr '\n' ' ')"
+pass "snapshot $point and its boot images are kept, stored by sum, and an image no snapshot has is gone"
 [ "$(vm 'sudo sort /var/lib/mars-boot/watching' | tr '\n' ' ')" = \
   "system mars-standin.service user mars-standin-user.service " ] ||
   fail "prepare didn't record both stand-ins as up: $(vm 'sudo cat /var/lib/mars-boot/watching')"
@@ -1431,7 +1454,10 @@ after_settled() {
 
 # e, d4: an undo cut while the initrd swaps the subvolumes, and while after copies the image back.
 # The undo is started at once (bootctl set-oneshot), so the main entry keeps its tries and the start
-# after the cut is the updated image's, whose initrd must finish the swap.
+# after the cut is the updated image's, whose initrd must finish the swap. e4: across a kernel
+# bump, cut once the swap is done and before after: the initrd put the main entry out of tries
+# right after the swap, so the start after the cut is the undo entry's old kernel again, never the
+# bumped one on a system without its modules.
 section_cutswap() {
   echo "== power cuts during an undo"
   cut_tools
@@ -1461,11 +1487,14 @@ EOF
     fail "couldn't put the stop into the boot image's initrd"
   [[ $(initrd_files) == *etc/mars-test/mv* ]] || fail "the boot image's initrd has no stop"
   # after's copy of the image back: a sync that stops once, before mars.efi.new is flushed, while
-  # ~/mars-test/after-pause is there (a drop-in the snapshot holds too)
+  # ~/mars-test/after-pause is there; and after's start, which stops once while
+  # ~/mars-test/after-start is there (e4) (a drop-in the snapshot holds too)
   vm 'mkdir -p ~/mars-test && cp /usr/bin/sync ~/mars-test/sync.real && cat >~/mars-test/sync && chmod 755 ~/mars-test/sync &&
     sudo mkdir -p /etc/systemd/system/mars-undo-after.service.d &&
     printf "[Service]\nExecStartPre=+/usr/bin/sh -c \"test ! -e /home/mars/mars-test/after-pause || mount --bind /home/mars/mars-test/sync /usr/bin/sync\"\n" |
-      sudo tee /etc/systemd/system/mars-undo-after.service.d/mars-test.conf >/dev/null && sudo systemctl daemon-reload' <<'EOF' ||
+      sudo tee /etc/systemd/system/mars-undo-after.service.d/mars-test.conf >/dev/null &&
+    printf "ExecStartPre=+/usr/bin/sh -c \"test ! -e /home/mars/mars-test/after-start || { rm /home/mars/mars-test/after-start && sync -f /home/mars/mars-test && /usr/local/bin/mars-test-cut-here after-start && exec sleep 7777; }\"\n" |
+      sudo tee -a /etc/systemd/system/mars-undo-after.service.d/mars-test.conf >/dev/null && sudo systemctl daemon-reload' <<'EOF' ||
 #!/bin/bash
 if [ -e /home/mars/mars-test/after-pause ] && [ "$#" = 1 ] && [ "$1" = /efi/EFI/mars/mars.efi.new ]; then
   rm /home/mars/mars-test/after-pause && /home/mars/mars-test/sync.real /home/mars/mars-test
@@ -1489,6 +1518,38 @@ EOF
       d4) cut_point "d4 after: mars.efi removed, mars.efi.new written" "a sync wrapper bound into after (drop-in, test only) waits" "bootctl set-oneshot mars-undo-$point.conf && systemctl reboot" ;;
     esac
   done
+  # e4: from the linux before the installed one, proven on it, a bump with standin 5, undone at once
+  local new old uname_old where boot final
+  new=$(vm 'pacman -Q linux | cut -d" " -f2')
+  old=$(older_linux "$new") || fail "couldn't list the Arch archive's linux packages"
+  [ -n "$old" ] || fail "no linux before $new in the archive"
+  fetch_linux "$old" || fail "couldn't download linux $old"
+  uname_old=$(vm "bsdtar -tf /var/cache/pacman/pkg/linux-$old-x86_64.pkg.tar.zst 'usr/lib/modules/*/pkgbase'" | cut -d/ -f4)
+  cut_reset
+  vm "sudo pacman -U --noconfirm /var/cache/pacman/pkg/linux-$old-x86_64.pkg.tar.zst" >/dev/null 2>&1 && settle ||
+    fail "couldn't go down to linux $old"
+  [ "$(vm 'uname -r')" = "$uname_old" ] || fail "not running $uname_old after going down to it: $(vm 'uname -r')"
+  vm "rm -f ~/mars-test-swap-step ~/mars-test/after-pause && touch ~/mars-test/after-start"
+  vm "sudo pacman -U --noconfirm ~/standin/5/*.pkg.tar.zst $linux_package" >/dev/null 2>&1 || fail "the bump before the undo failed"
+  counted || fail "entries after the bump: $(entries)"
+  point=$(undo_point)
+  [ "$(image_uname /efi/EFI/mars/undo-$point.efi)" = "$uname_old" ] && [ "$(image_uname /efi/EFI/mars/mars.efi)" != "$uname_old" ] ||
+    fail "undo-$point.efi starts $(image_uname /efi/EFI/mars/undo-$point.efi), mars.efi $(image_uname /efi/EFI/mars/mars.efi)"
+  echo "== a power cut: e4 swap done across a kernel bump, before after"
+  where=$(cut_during "bootctl set-oneshot mars-undo-$point.conf && systemctl reboot")
+  [[ $where == after-start* ]] || fail "e4: the cut was at $where, not at after's start"
+  boot_after_cut
+  boot=$(cut_boot_state)
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$point.conf" ] && [ "$(vm 'uname -r')" = "$uname_old" ] ||
+    fail "e4: the start after the cut is $(efi_var LoaderEntrySelected) on $(vm 'uname -r'), not the undo entry on $uname_old: $boot"
+  [[ $(vm 'sudo journalctl -b -u mars-undo-initrd -o cat --no-pager') == *"is the system already"* ]] ||
+    fail "e4: the initrd didn't find the snapshot was @ already: $(vm 'sudo journalctl -b -u mars-undo-initrd -o cat --no-pager')"
+  final=$(end_cut)
+  [ "$(image_uname /efi/EFI/mars/mars.efi)" = "$uname_old" ] && [ "$(vm 'uname -r')" = "$uname_old" ] ||
+    fail "e4: after it all mars.efi starts $(image_uname /efi/EFI/mars/mars.efi), running $(vm 'uname -r')"
+  printf 'ROW | %s | %s | %s | %s | %s | PASS\n' "e4 swap done across a kernel bump, before after" \
+    "after's start waits (drop-in, test only); the initrd put the main entry out of tries" "$where" "$boot" "$final"
+  vm "sudo pacman -U --noconfirm $linux_package" >/dev/null 2>&1 && settle || fail "couldn't go back to linux $new"
   vm 'rm -rf ~/mars-test-swap-step ~/mars-test && sudo rm -rf /etc/mars-test /etc/mkinitcpio.conf.d/mars-test.conf \
     /etc/systemd/system/mars-undo-initrd.service.d /etc/systemd/system/mars-undo-after.service.d &&
     sudo systemctl daemon-reload && sudo mkinitcpio -P >/dev/null 2>&1' || fail "couldn't take the stops away"
@@ -1503,10 +1564,7 @@ section_kernel() {
   local new old old_package new_package out uname_old uname_new point before
   cut_tools
   new=$(vm 'pacman -Q linux | cut -d" " -f2')
-  old=$(vm 'curl -fsS https://archive.archlinux.org/packages/l/linux/' |
-    grep -o 'linux-[0-9][^"]*-x86_64\.pkg\.tar\.zst"' | tr -d '"' | sed 's/^linux-//; s/-x86_64\.pkg\.tar\.zst$//' |
-    { while read -r v; do if [ "${v%-*}" != "${new%-*}" ] && [ "$(vercmp "$v" "$new")" -lt 0 ]; then echo "$v"; fi; done; } | sort -V | tail -n 1) ||
-    fail "couldn't list the Arch archive's linux packages"
+  old=$(older_linux "$new") || fail "couldn't list the Arch archive's linux packages"
   [ -n "$old" ] || fail "no linux before $new in the archive"
   old_package=/var/cache/pacman/pkg/linux-$old-x86_64.pkg.tar.zst
   new_package=$linux_package
@@ -1515,16 +1573,13 @@ section_kernel() {
     repo-add -q ~/standin/kernelrepo/kernel.db.tar.gz ~/standin/kernelrepo/*.pkg.tar.zst &&
     printf '[options]\\nArchitecture = auto\\nSigLevel = Never\\n\\n[kernel]\\nServer = file:///home/mars/standin/kernelrepo\\n' >~/standin/kernel.conf" ||
     fail "couldn't make a repository of $new_package"
-  vm "test -f $old_package || { sudo curl -fsSL -o $old_package https://archive.archlinux.org/packages/l/linux/linux-$old-x86_64.pkg.tar.zst &&
-      sudo curl -fsSL -o $old_package.sig https://archive.archlinux.org/packages/l/linux/linux-$old-x86_64.pkg.tar.zst.sig; }" ||
-    fail "couldn't download linux $old"
+  fetch_linux "$old" || fail "couldn't download linux $old"
   uname_old=$(vm "bsdtar -tf $old_package 'usr/lib/modules/*/pkgbase'" | cut -d/ -f4)
   uname_new=$(vm "bsdtar -tf $new_package 'usr/lib/modules/*/pkgbase'" | cut -d/ -f4)
   echo "kernels: old $old ($uname_old), new $new ($uname_new)"
   vm 'sudo pacman -S --needed --noconfirm kernel-modules-hook && sudo systemctl enable linux-modules-cleanup.service' >/dev/null 2>&1 ||
     fail "couldn't install kernel-modules-hook"
   settle
-  image_uname() { vm "sudo objcopy -O binary --only-section=.uname $1 /tmp/mars-test-uname && tr -d '\\0' </tmp/mars-test-uname"; }
   # down to the old kernel, proven on it
   vm "sudo pacman -U --noconfirm $old_package" >/dev/null 2>&1 || fail "couldn't install linux $old"
   settle
@@ -1610,6 +1665,323 @@ EOF
   cut_done
 }
 
+# --- undo to an older point (Update History) -------------------------------------------------------
+undo_mars=/usr/lib/mars-undo/mars-undo
+# the entry the boot loader starts once at the next start, or none
+oneshot() {
+  vm 'f=/sys/firmware/efi/efivars/LoaderEntryOneShot-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+    if test -e $f; then tail -c +5 $f | tr -d "\0"; else echo none; fi'
+}
+# Update History's points, newest first, one "N KIND TO" per line (TO only for an undid point)
+history_rows() {
+  vm 'cat /var/lib/mars-boot/history.json' |
+    python3 -c 'import json, sys; [print(p["n"], p["kind"], p.get("to", "")) for p in json.load(sys.stdin)["points"]]'
+}
+# the undo history.json says is armed, "N B", or none
+history_undoing() {
+  vm 'cat /var/lib/mars-boot/history.json' |
+    python3 -c 'import json, sys; u = json.load(sys.stdin)["undoing"]; print(f"{u["n"]} {u["before"]}" if u else "none")'
+}
+# the Nth listed point (1 the newest) that isn't an undid one
+history_point() { history_rows | awk '$2 != "undid"' | sed -n "$1p" | cut -d' ' -f1; }
+# snapper's cleanup algorithm of snapshot N ("-" for none, "gone" when snapper hasn't it)
+cleanup_of() {
+  vm 'sudo snapper --no-dbus -c root --csvout --no-headers list --columns number,cleanup' |
+    awk -F, -v n="$1" '$1 == n { print ($2 == "" ? "-" : $2); found = 1 } END { if (!found) print "gone" }'
+}
+notice_field() { vm 'sudo cat /var/lib/mars-boot/undone-notice' | python3 -c "import json, sys; print(json.load(sys.stdin).get('$1', ''))"; }
+# arms the undo to N as root (the sheet's pkexec asks an admin at the seat); prints B
+arm_undo() {
+  local out
+  out=$(vm "sudo $undo_mars undo-to $1 2>&1") || fail "undo-to $1: $out"
+  [ "$(oneshot)" = "mars-undo-$1.conf" ] || fail "undo-to $1 left the one-shot at $(oneshot)"
+  history_undoing | cut -d' ' -f2
+}
+# an armed undo taken back: no one-shot, no undoing, B gone, N's cleanup as it was, and the boot
+# entries as they were before it was armed (ENTRIES, when given: the newest point's undo entry back)
+taken_back() {
+  local number=$1 before=$2 cleanup=$3 was=${4:-}
+  [ "$(oneshot)" = none ] && [ "$(history_undoing)" = none ] && vm 'sudo test ! -e /var/lib/mars-boot/undoing' &&
+    { [ -n "$was" ] || [[ $(entries) != *"mars-undo-$number.conf"* ]]; } && { [ -z "$was" ] || [ "$(entries)" = "$was" ]; } &&
+    [ "$(cleanup_of "$before")" = gone ] &&
+    vm "sudo test ! -e /var/lib/mars-boot/points/$before" && [ "$(cleanup_of "$number")" = "$cleanup" ] ||
+    fail "the undo to $number wasn't taken back: one-shot $(oneshot), undoing $(history_undoing), entries $(entries) (was ${was:-?}), B $before $(cleanup_of "$before"), $number's cleanup $(cleanup_of "$number") (was $cleanup)"
+}
+
+section_undoto() {
+  echo "== undo two updates from Update History, then redo them"
+  local new old uname_old uname_new p2 before sum rows out
+  new=$(vm 'pacman -Q linux | cut -d" " -f2')
+  old=$(older_linux "$new") || fail "couldn't list the Arch archive's linux packages"
+  [ -n "$old" ] || fail "no linux before $new in the archive"
+  fetch_linux "$old" || fail "couldn't download linux $old"
+  uname_old=$(vm "bsdtar -tf /var/cache/pacman/pkg/linux-$old-x86_64.pkg.tar.zst 'usr/lib/modules/*/pkgbase'" | cut -d/ -f4)
+  uname_new=$(vm 'uname -r')
+  # update 1: down to the older kernel; 2: the stand-in to 4; 3: up to the newer kernel again
+  vm "sudo pacman -U --noconfirm /var/cache/pacman/pkg/linux-$old-x86_64.pkg.tar.zst" >/dev/null 2>&1 && settle ||
+    fail "couldn't go down to linux $old"
+  vm 'sudo pacman -U --noconfirm ~/standin/4/*.pkg.tar.zst' >/dev/null 2>&1 || fail "the stand-in's update to 4 failed"
+  p2=$(undo_point)
+  settle
+  vm "sudo pacman -U --noconfirm $linux_package" >/dev/null 2>&1 && settle || fail "couldn't go up to linux $new"
+  [ "$(vm 'uname -r')" = "$uname_new" ] && [ "$(standin_version)" = 4 ] || fail "not on $uname_new with standin 4"
+  # what only the newer system has in /etc, for the redo to bring back
+  vm 'echo newer | sudo tee /etc/mars-test-undoto >/dev/null'
+  rows=$(history_rows | cut -d' ' -f1 | tr '\n' ' ')
+  [[ " $rows" == *" $p2 "* ]] || fail "point $p2 isn't offered: $rows"
+  pass "three updates, a kernel bump among them; point $p2 (before the stand-in's update) is offered"
+  before=$(arm_undo "$p2")
+  [[ $(vm 'sudo cat /efi/loader/entries/mars-undo-'"$p2"'.conf') == "title Undo updates since "* ]] ||
+    fail "the undo entry: $(vm "sudo cat /efi/loader/entries/mars-undo-$p2.conf")"
+  [[ " $(history_rows | cut -d' ' -f1 | tr '\n' ' ')" != *" $before "* ]] || fail "point $before is offered while armed"
+  pass "undo-to $p2 armed the one-shot, with point $before kept before it and not offered yet"
+  sum=$(image_sum "/var/lib/mars-boot/images/$p2.efi")
+  reboot_vm
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$p2.conf" ] || fail "the restart started $(efi_var LoaderEntrySelected)"
+  await_after
+  [ "$(vm 'uname -r')" = "$uname_old" ] && [ "$(standin_version)" = 2 ] && [ "$(image_sum /efi/EFI/mars/mars.efi)" = "$sum" ] &&
+    vm 'test ! -e /etc/mars-test-undoto' ||
+    fail "after the undo: uname $(vm 'uname -r'), standin $(standin_version), mars.efi $(image_sum /efi/EFI/mars/mars.efi) (not $sum?)"
+  pass "two updates were undone: $uname_old, standin 2, mars.efi is point $p2's image"
+  out=$(vm 'sudo sbctl verify 2>&1') && [[ $out != *"not signed"* ]] || fail "sbctl verify: $out"
+  [ "$(vm 'sudo cat /var/lib/mars-boot/held')" = "$(printf 'mars-standin\t4-1')" ] ||
+    fail "only the stand-in (point $p2's update) should be held: $(vm 'sudo cat /var/lib/mars-boot/held')"
+  pass "every boot file is signed, and only the stand-in is held, not the kernel the later update brought"
+  [[ $(entries) == *"mars+3.conf"* && $(entries) == *"mars-undo-$before.conf"* ]] &&
+    [[ $(vm "sudo cat /efi/loader/entries/mars-undo-$before.conf") == "title Redo updates of "* ]] ||
+    fail "the older system's tries and redo entry: $(entries)"
+  [ "$(notice_field kind) $(notice_field before) $(notice_field count)" = "undid $before 2" ] ||
+    fail "the notice: $(vm 'sudo cat /var/lib/mars-boot/undone-notice')"
+  [[ $(history_rows) == *"$before undid $p2"* ]] && [ "$(history_undoing)" = none ] ||
+    fail "Update History after the undo: $(history_rows | tr '\n' ';') undoing $(history_undoing)"
+  pass "the older system has three tries with point $before as its redo entry; the notice and Update History say so"
+  settle
+  # the redo: undo-to B
+  arm_undo "$before" >/dev/null
+  reboot_vm
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$before.conf" ] || fail "the redo started $(efi_var LoaderEntrySelected)"
+  await_after
+  [ "$(vm 'uname -r')" = "$uname_new" ] && [ "$(standin_version)" = 4 ] && [ "$(vm 'cat /etc/mars-test-undoto')" = newer ] ||
+    fail "after the redo: uname $(vm 'uname -r'), standin $(standin_version), /etc $(vm 'cat /etc/mars-test-undoto 2>&1')"
+  [ "$(notice_field redo)" = True ] && vm 'sudo test ! -e /var/lib/mars-boot/held' ||
+    fail "the redo's notice or hold: $(vm 'sudo cat /var/lib/mars-boot/undone-notice /var/lib/mars-boot/held 2>&1')"
+  pass "the redo brought back $uname_new, standin 4 and /etc as point $before held it; nothing is held"
+  settle
+  vm "sudo rm /etc/mars-test-undoto && sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst" >/dev/null 2>&1 && settle ||
+    fail "couldn't go back to standin 2"
+}
+
+section_undocancel() {
+  echo "== an undo armed and taken back: Don't Undo, a package change, the main entry picked"
+  local number before cleanup was said
+  number=$(history_point 2)
+  [ -n "$number" ] || fail "no second point offered: $(history_rows | tr '\n' ';')"
+  cleanup=$(cleanup_of "$number")
+  was=$(entries)
+  before=$(arm_undo "$number")
+  vm 'sudo systemctl start mars-undo-cancel.service' || fail "Don't Undo failed: $(vm 'sudo journalctl -b -u mars-undo-cancel -o cat --no-pager')"
+  taken_back "$number" "$before" "$cleanup" "$was"
+  # a second Don't Undo finds nothing: it says only that, and the unit doesn't fail
+  said=$(vm 'sudo journalctl -b -u mars-undo-cancel -o cat --no-pager' | grep -c '^mars-undo:' || true)
+  vm 'sudo systemctl start mars-undo-cancel.service' &&
+    [ "$(vm 'sudo journalctl -b -u mars-undo-cancel -o cat --no-pager' | grep -c '^mars-undo:' || true)" = $((said + 1)) ] &&
+    [ "$(vm 'sudo journalctl -b -u mars-undo-cancel -o cat --no-pager' | grep '^mars-undo:' | tail -n 1)" = "mars-undo: nothing is waiting to be undone" ] ||
+    fail "the second Don't Undo: $(vm 'sudo journalctl -b -u mars-undo-cancel -o cat --no-pager')"
+  reboot_vm
+  [ "$(efi_var LoaderEntrySelected)" = mars.conf ] && [ "$(standin_version)" = 2 ] || fail "the start after Don't Undo: $(efi_var LoaderEntrySelected)"
+  pass "Don't Undo took it back: no one-shot, point $before deleted, $number's cleanup as it was ($cleanup); the restart undid nothing"
+  before=$(arm_undo "$number")
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null 2>&1 || fail "the update while armed failed"
+  taken_back "$number" "$before" "$cleanup"
+  [ "$(notice_field kind)" = not-undone ] || fail "no notice that it wasn't undone: $(vm 'sudo cat /var/lib/mars-boot/undone-notice')"
+  counted || fail "the update while armed took no undo point: $(entries)"
+  pass "a package change while armed took it back, said so, and took its own undo point"
+  settle
+  cleanup=$(cleanup_of "$number")
+  was=$(entries)
+  before=$(arm_undo "$number")
+  # the main entry picked in the menu instead
+  reboot_vm 'sudo bootctl set-oneshot mars.conf && sudo systemctl reboot'
+  [ "$(efi_var LoaderEntrySelected)" = mars.conf ] || fail "the main entry wasn't started: $(efi_var LoaderEntrySelected)"
+  after_settled
+  taken_back "$number" "$before" "$cleanup" "$was"
+  [ "$(notice_field kind) $(notice_field before)" = "not-undone $before" ] ||
+    fail "no notice that it wasn't undone: $(vm 'sudo cat /var/lib/mars-boot/undone-notice')"
+  pass "the main entry started instead: after took it back and said so"
+}
+
+section_undotocut() {
+  echo "== power cuts around an undo to an older point"
+  local number before where boot new old uname_old point out
+  cut_tools
+  # before the one-shot: the undo doesn't happen, and pacman's lock undo-to held is no cut-off
+  number=$(history_point 2)
+  pause_at bootctl '[ "$1" = set-oneshot ] && [[ $2 == mars-undo-* ]]'
+  where=$(cut_during "$undo_mars undo-to $number")
+  [[ $where == "bootctl set-oneshot mars-undo-$number.conf"* ]] || fail "the cut was at $where"
+  boot_after_cut
+  after_settled
+  [ "$(efi_var LoaderEntrySelected)" = mars.conf ] && [ "$(notice_field kind)" = not-undone ] &&
+    vm 'sudo test ! -e /var/lib/mars-boot/undoing && sudo test ! -e /var/lib/mars-boot/cut-off && test ! -e /var/lib/pacman/db.lck' ||
+    fail "the start after a cut before the one-shot: $(cut_boot_state), notice $(notice_field kind)"
+  pass "cut before the one-shot: the next start undid nothing, took it back and said so; pacman's lock went as no cut-off"
+  # between the swap and after, across a kernel bump: the next start is the undo entry's old kernel
+  new=$(vm 'pacman -Q linux | cut -d" " -f2')
+  old=$(older_linux "$new") && [ -n "$old" ] || fail "no linux before $new in the archive"
+  fetch_linux "$old" || fail "couldn't download linux $old"
+  uname_old=$(vm "bsdtar -tf /var/cache/pacman/pkg/linux-$old-x86_64.pkg.tar.zst 'usr/lib/modules/*/pkgbase'" | cut -d/ -f4)
+  # after's start waits once while ~/mars-test/after-start is there; after's sync of mars.efi.new
+  # once while ~/mars-test/after-pause is (drop-ins every snapshot from here on holds)
+  vm 'mkdir -p ~/mars-test && cp /usr/bin/sync ~/mars-test/sync.real && cat >~/mars-test/sync && chmod 755 ~/mars-test/sync &&
+    sudo mkdir -p /etc/systemd/system/mars-undo-after.service.d &&
+    printf "[Service]\nExecStartPre=+/usr/bin/sh -c \"test ! -e /home/mars/mars-test/after-pause || mount --bind /home/mars/mars-test/sync /usr/bin/sync\"\n" |
+      sudo tee /etc/systemd/system/mars-undo-after.service.d/mars-test.conf >/dev/null &&
+    printf "ExecStartPre=+/usr/bin/sh -c \"test ! -e /home/mars/mars-test/after-start || { rm /home/mars/mars-test/after-start && sync -f /home/mars/mars-test && /usr/local/bin/mars-test-cut-here after-start && exec sleep 7777; }\"\n" |
+      sudo tee -a /etc/systemd/system/mars-undo-after.service.d/mars-test.conf >/dev/null && sudo systemctl daemon-reload' <<'EOF' ||
+#!/bin/bash
+if [ -e /home/mars/mars-test/after-pause ] && [ "$#" = 1 ] && [ "$1" = /efi/EFI/mars/mars.efi.new ]; then
+  rm /home/mars/mars-test/after-pause && /home/mars/mars-test/sync.real /home/mars/mars-test
+  /usr/local/bin/mars-test-cut-here "after: sync $* [$(ls /efi/EFI/mars | tr '\n' ' ')]" $$
+  exec /usr/bin/sleep 7777
+fi
+exec /home/mars/mars-test/sync.real "$@"
+EOF
+    fail "couldn't put the stops into after"
+  vm "sudo pacman -U --noconfirm /var/cache/pacman/pkg/linux-$old-x86_64.pkg.tar.zst" >/dev/null 2>&1 && settle ||
+    fail "couldn't go down to linux $old"
+  vm "sudo pacman -U --noconfirm $linux_package" >/dev/null 2>&1 || fail "the bump failed"
+  point=$(undo_point)
+  settle
+  [ "$(image_uname "/var/lib/mars-boot/images/$point.efi")" = "$uname_old" ] || fail "point $point's image isn't $uname_old's"
+  vm 'touch ~/mars-test/after-start'
+  arm_undo "$point" >/dev/null
+  where=$(cut_during "systemctl reboot")
+  [[ $where == after-start* ]] || fail "the cut was at $where, not at after's start"
+  boot_after_cut
+  boot=$(cut_boot_state)
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$point.conf" ] && [ "$(vm 'uname -r')" = "$uname_old" ] ||
+    fail "the start after the cut is $(efi_var LoaderEntrySelected) on $(vm 'uname -r'): $boot"
+  await_after
+  [[ $(entries) == *"mars+3.conf"* ]] && [ "$(notice_field kind)" = undid ] || fail "after finished: $(entries), $(notice_field kind)"
+  pass "cut between the swap and after, across a kernel bump: the next start was the undo entry on $uname_old, and after finished"
+  # inside after, while it copies the image back: undoing the update just made
+  vm "sudo pacman -U --noconfirm $linux_package" >/dev/null 2>&1 || fail "couldn't go up to linux $new"
+  number=$(undo_point)
+  settle
+  vm 'touch ~/mars-test/after-pause'
+  arm_undo "$number" >/dev/null
+  where=$(cut_during "systemctl reboot")
+  [[ $where == "after: sync"* ]] || fail "the cut was at $where, not in after's copy of the image"
+  boot_after_cut
+  boot=$(cut_boot_state)
+  [[ $(efi_var LoaderEntrySelected) == mars-undo-* ]] || fail "the start after a cut inside after: $boot"
+  await_after
+  [[ $(entries) == *"mars+3.conf"* && $(entries) == *mars-undo-* ]] && [ "$(notice_field kind)" = undid ] &&
+    [ "$(image_sum /efi/EFI/mars/mars.efi)" = "$(image_sum "/var/lib/mars-boot/images/$number.efi")" ] ||
+    fail "after a cut inside after: $(entries), $(notice_field kind)"
+  pass "cut inside after: the undo entry started again and after finished, with the redo entry and three tries"
+  vm 'rm -rf ~/mars-test && sudo rm -rf /etc/systemd/system/mars-undo-after.service.d && sudo systemctl daemon-reload'
+  settle
+  vm "sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst $linux_package" >/dev/null 2>&1 && settle ||
+    fail "couldn't go back to standin 2 and linux $new"
+}
+
+section_undotofail() {
+  echo "== the older system fails its tries: the redo entry brings the newer one back"
+  local point before
+  # the user stand-in crashes in a system that lacks /etc/mars-test-newer, once ~/mars-test-crash is
+  # there: so only the older system, after the undo
+  vm 'sudo mkdir -p /etc/systemd/user/mars-standin-user.service.d &&
+    printf "[Service]\nExecStart=\nExecStart=/usr/bin/sh -c \"if test -e /home/mars/mars-test-crash && test ! -e /etc/mars-test-newer; then sleep 8; exit 1; fi; exec sleep infinity\"\nRestart=always\nRestartSec=1\n" |
+      sudo tee /etc/systemd/user/mars-standin-user.service.d/crash.conf >/dev/null &&
+    systemctl --user daemon-reload && systemctl --user restart mars-standin-user' || fail "couldn't put the crash in place"
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null 2>&1 || fail "the update failed"
+  point=$(undo_point)
+  settle
+  vm 'sudo touch /etc/mars-test-newer && touch ~/mars-test-crash'
+  before=$(arm_undo "$point")
+  reboot_vm
+  await_after
+  [[ $(entries) == *"mars+3.conf"* && $(entries) == *"mars-undo-$before.conf"* ]] || fail "the older system's tries: $(entries)"
+  # its three tries each restart by themselves, and the fourth start is the redo entry
+  reboot_vm 'sudo systemctl reboot' 4 1500
+  [ "$(efi_var LoaderEntrySelected)" = "mars-undo-$before.conf" ] || fail "the fourth start was $(efi_var LoaderEntrySelected)"
+  await_after
+  vm 'test -e /etc/mars-test-newer' && [ "$(entries)" = "mars.conf " ] ||
+    fail "after the redo entry: $(entries), /etc/mars-test-newer $(vm 'ls /etc/mars-test-newer 2>&1')"
+  pass "the older system crashed through its three tries, and point $before's entry brought the newer system back"
+  vm 'rm -f ~/mars-test-crash && sudo rm -rf /etc/mars-test-newer /etc/systemd/user/mars-standin-user.service.d &&
+    systemctl --user daemon-reload && systemctl --user restart mars-standin-user' || fail "couldn't take the crash away"
+  settle
+}
+
+section_undotorefuse() {
+  echo "== undo-to refuses"
+  local number status stored out
+  number=$(history_point 2)
+  refuse_undo() {
+    status=0
+    out=$(vm_once "sudo $undo_mars undo-to $1 2>&1") || status=$?
+    [ "$status" = 3 ] && [ "$(grep -c . <<<"$out")" = 1 ] && [ "$(oneshot)" = none ] && vm 'sudo test ! -e /var/lib/mars-boot/undoing' ||
+      fail "undo-to $1 $2: exit $status, $out"
+    pass "refused $2: $out"
+  }
+  vm 'sudo pacman -U --noconfirm ~/standin/2/*.pkg.tar.zst' >/dev/null 2>&1 && counted || fail "the update failed"
+  refuse_undo "$number" "while the update is being tried"
+  settle
+  vm 'sudo mkdir -p /run/mars-undo && sudo touch /run/mars-undo/trouble'
+  refuse_undo "$number" "with trouble noted"
+  vm 'sudo rm /run/mars-undo/trouble && sudo touch /var/lib/mars-boot/undone'
+  refuse_undo "$number" "with an undo not finished"
+  vm 'sudo rm /var/lib/mars-boot/undone'
+  refused "pkexec $undo_mars undo-to $number" && refused 'systemctl start --no-ask-password mars-undo-cancel.service' ||
+    fail "the user armed or took back an undo from ssh, off the seat"
+  [ "$(oneshot)" = none ] || fail "ssh left a one-shot: $(oneshot)"
+  pass "off the seat, the user can neither arm an undo nor take one back"
+  vm "sudo cp -a /var/lib/mars-boot/points/$number /run/mars-test-point && sudo sed -i 's/\tundo-to [0-9]*\$//' /var/lib/mars-boot/points/$number"
+  refuse_undo "$number" "for a point without the contract stamp"
+  vm "sudo mv /run/mars-test-point /var/lib/mars-boot/points/$number"
+  # an image the keys don't sign (as after they were made again): objcopy leaves the signature out
+  stored=$(vm "sudo find /var/lib/mars-boot/images/by-sum -samefile /var/lib/mars-boot/images/$number.efi | head -n 1")
+  [ -n "$stored" ] || fail "point $number's image isn't stored by sum"
+  vm "sudo objcopy /var/lib/mars-boot/images/$number.efi /run/mars-test.efi && sudo mv /run/mars-test.efi /var/lib/mars-boot/images/$number.efi"
+  out=$(vm "sudo sbctl verify /var/lib/mars-boot/images/$number.efi 2>&1" || true)
+  [[ $out == *"not signed"* ]] || fail "objcopy kept the signature: $out"
+  refuse_undo "$number" "for an image this computer's Secure Boot keys didn't sign"
+  # the history written again (arm does on a blessed system) leaves it out
+  vm "sudo $undo_mars arm - </dev/null" >/dev/null 2>&1
+  [[ " $(history_rows | cut -d' ' -f1 | tr '\n' ' ')" != *" $number "* ]] || fail "point $number with an unsigned image is still offered"
+  vm "sudo ln -fT $stored /var/lib/mars-boot/images/$number.efi && sudo $undo_mars arm - </dev/null" >/dev/null 2>&1
+  pass "a point whose image the keys didn't sign is neither offered nor armed"
+}
+
+section_undotosleep() {
+  echo "== hibernating while an undo is armed"
+  local number before
+  number=$(history_point 2)
+  before=$(arm_undo "$number")
+  # sleep-before takes the one-shot off, sleep-after puts it back
+  vm "sudo $undo_mars sleep-before" >/dev/null 2>&1
+  [ "$(oneshot)" = none ] || fail "sleep-before left the one-shot: $(oneshot)"
+  vm "sudo $undo_mars sleep-after" >/dev/null 2>&1
+  [ "$(oneshot)" = "mars-undo-$number.conf" ] || fail "sleep-after didn't set the one-shot again: $(oneshot)"
+  pass "sleep-before clears the undo's one-shot and sleep-after sets it again"
+  [[ $(vm 'busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate') == *'"yes"'* ]] ||
+    fail "the VM can't hibernate: $(vm 'busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate')"
+  # not tried again: the link drops as the VM goes down
+  vm_once 'sudo touch /run/mars-test-resumed && sudo systemctl hibernate' 2>/dev/null || true
+  for _ in $(seq 90); do pve "qm status $vmid" | grep -q stopped && break; sleep 2; done
+  pve "qm status $vmid" | grep -q stopped || fail "the VM didn't power off to hibernate"
+  start_vm
+  vm 'test -e /run/mars-test-resumed' || fail "the start after hibernating was no resume: $(efi_var LoaderEntrySelected)"
+  [ "$(efi_var LoaderEntrySelected)" = mars.conf ] && [ "$(standin_version)" = 2 ] ||
+    fail "the resume started $(efi_var LoaderEntrySelected)"
+  for _ in $(seq 30); do [ "$(oneshot)" = "mars-undo-$number.conf" ] && break; sleep 2; done
+  [ "$(oneshot)" = "mars-undo-$number.conf" ] && [ "$(history_undoing)" = "$number $before" ] ||
+    fail "after the resume: one-shot $(oneshot), undoing $(history_undoing)"
+  pass "the resume was the newer system's, and the undo is armed again for the next start"
+  vm 'sudo systemctl start mars-undo-cancel.service' || fail "Don't Undo failed"
+}
 
 for section in "${sections[@]}"; do
   settle

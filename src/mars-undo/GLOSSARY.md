@@ -6,9 +6,42 @@ gets three tries to start, and if they all fail the snapshot becomes the system 
 ## The point and its boot entry
 
 **Undo point**:
-The snapshot of the system taken just before an update, with the boot image the system ran on
-and a boot entry that starts it. Only the newest one is kept.
+The snapshot of the system taken just before an update, an install or a removal, with the boot
+image the system ran on. The newest has the undo entry; older ones stay (as many as snapper
+keeps) for Update History.
 _Avoid_: restore point, backup, rollback point, checkpoint
+
+**Contract stamp**:
+The `undo-to C` field of an undo point's record: an undo to that point can be finished under
+contract C by the point's own boot image and snapshot. Only stamped points are offered in Update
+History.
+_Avoid_: version, compatibility flag
+
+**Update History**:
+Settings > About's list of the undo points, newest first, each with what its update changed. A
+row undoes its update, or every update since it; the system as it was just before is kept as
+**Before you undid it**. Its file is `history.json`.
+_Avoid_: restore, rollback, revert, go back, snapshots (people read updates, not snapshots)
+
+**Before you undid it**:
+The undo point taken of the system just before an undo from Update History, offered with Redo
+once the undo is done. Its boot entry, "Redo updates of <date>", is the older system's undo
+entry: three failed tries of the older system bring this one back. **Redo** there is not the
+`redo` step of Finish Update.
+_Avoid_: restore, rollback, revert, go back
+
+**Armed**:
+An undo from Update History set up for the next start (`undo-to`): its undo entry is the one-shot
+boot entry, and nothing has changed in the system yet. It stays armed until the restart, Don't
+Undo, or a package change takes it back. Before that it is **arming** (`undoing` says so before
+anything changes): one a cut stops there is taken back quietly by whatever finds it next.
+_Avoid_: scheduled, pending, queued
+
+**Don't Undo**:
+Taking back an armed undo before the restart (`undo-cancel`): the system stays as it is. An undo
+taken back by anything else (a package change, a start that wasn't the undo) is said as "not
+undone".
+_Avoid_: cancel (in text for people), abort
 
 **Undo entry**:
 The boot-menu line "Undo the update of <date>" that starts an undo point's boot image. It sorts
@@ -107,7 +140,8 @@ _Avoid_: state dir, cache
 
 **Boot image**:
 The single signed file (kernel, initramfs and command line) the machine starts from. The
-main one is `EFI/mars/mars.efi`; an undo point keeps a copy of the one it ran on.
+main one is `EFI/mars/mars.efi`; an undo point keeps a copy of the one it ran on, stored once
+per distinct image (by its sum) however many points share it.
 _Avoid_: kernel image, UKI (in text for people; fine for the file format), initrd (that is
 only the part inside it)
 

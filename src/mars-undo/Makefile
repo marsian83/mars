@@ -22,11 +22,13 @@ install:
 	install -Dm644 -t $(DESTDIR)/usr/lib/mars-undo/watch.d watch.d/mars.conf
 	install -dm755 $(DESTDIR)/etc/mars-undo/watch.d
 	install -Dm644 mars-undo-now.service $(DESTDIR)/usr/lib/systemd/system/mars-undo-now.service
+	install -Dm644 mars-undo-cancel.service $(DESTDIR)/usr/lib/systemd/system/mars-undo-cancel.service
 	install -Dm644 emergency.service.d/mars-undo.conf $(DESTDIR)/usr/lib/systemd/system/emergency.service.d/mars-undo.conf
 	install -Dm644 -t $(DESTDIR)/usr/lib/systemd/user mars-undo-notice.path mars-undo-notice.service
 	install -dm755 $(DESTDIR)/usr/lib/systemd/user/graphical-session.target.wants
 	ln -sf ../mars-undo-notice.path $(DESTDIR)/usr/lib/systemd/user/graphical-session.target.wants/mars-undo-notice.path
 	install -Dm644 50-mars-undo.rules $(DESTDIR)/usr/share/polkit-1/rules.d/50-mars-undo.rules
+	install -Dm644 com.marslinux.undo.policy $(DESTDIR)/usr/share/polkit-1/actions/com.marslinux.undo.policy
 	install -Dm644 sysctl.conf $(DESTDIR)/usr/lib/sysctl.d/50-mars-undo.conf
 	[ -n "$(DESTDIR)" ] || systemctl daemon-reload
 	[ -n "$(DESTDIR)" ] || mkinitcpio -P

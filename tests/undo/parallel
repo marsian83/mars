@@ -15,10 +15,11 @@ while [ $# -gt 0 ] && [ "$1" != -- ]; do vms+=("$1"); shift; done
 # minutes each takes, about
 declare -A minutes=([broken]=25 [mount]=20 [initrd]=20 [slow]=15 [prompts]=10 [system]=10
   [cutoff]=20 [desktop]=8 [panic]=8 [stopped]=4 [nospace]=3 [during]=6 [picked]=8 [plain]=3 [held]=4
-  [cutwrite]=30 [cutimage]=25 [cutesp]=30 [cutswap]=45 [kernel]=45)
+  [cutwrite]=30 [cutimage]=25 [cutesp]=30 [cutswap]=45 [kernel]=45
+  [undoto]=15 [undocancel]=15 [undotocut]=15 [undotofail]=8 [undotorefuse]=8 [undotosleep]=10)
 sections=("$@")
 [ ${#sections[@]} -gt 0 ] || sections=(stopped nospace during prompts broken held desktop panic system cutoff mount initrd slow picked plain
-  cutwrite cutimage cutesp cutswap kernel)
+  cutwrite cutimage cutesp cutswap kernel undoto undocancel undotocut undotofail undotorefuse undotosleep)
 for section in "${sections[@]}"; do
   [ -n "${minutes[$section]:-}" ] || { echo "parallel: no section $section" >&2; exit 2; }
 done

@@ -1,8 +1,9 @@
 [Unit]
-Description=Make the restored system the normal one after an undo
+Description=Make the restored system the normal one after an undo, or take back one that didn't happen
 After=local-fs.target
 ConditionPathExists=|/var/lib/mars-boot/undone
 ConditionPathExists=|/var/lib/mars-boot/undo-missing
+ConditionPathExists=|/var/lib/mars-boot/undoing
 
 [Service]
 Type=oneshot

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# mars-undo's unlock, redo and mend of pacman's database, in a throwaway Arch container: no VM,
-# and no network once the image is built. From the laptop, as your user:
+# mars-undo's unlock, redo and mend of pacman's database, and what prepare keeps of an undo point
+# (its image stored by sum and signed, its changes, Update History's file, pruning), in a
+# throwaway Arch container: no VM, and no network once the image is built. From the laptop, as
+# your user:
 #   tests/undo/container [--rebuild] [CASE...]
 # The image (archlinux with fakeroot and make, tagged mars-undo-test) is built once, with the
 # network; --rebuild builds it again. The cases then run offline, as root in the container, with
@@ -63,6 +65,14 @@ mkdir -p /home/build/empty && printf "pkgname=empty\npkgver=1\npkgrel=1\narch=(a
   chown -R build: /home/build/empty && runuser -u build -- sh -c "cd /home/build/empty && makepkg -f >/dev/null 2>&1" &&
   pacman -U --noconfirm /home/build/empty/empty-1-1-any.pkg.tar.zst >/dev/null 2>&1 && pacman -Q empty >/dev/null ||
   { echo "container: couldn't install the package with no files" >&2; exit 1; }
+# the kernel the stand-in boot image starts (undo_stubs), its modules held by a package as linux's are
+mkdir -p /home/build/kernel-test &&
+  printf '%s\n' pkgname=kernel-test pkgver=1 pkgrel=1 'arch=(any)' 'options=(!debug !strip)' \
+    'package() { install -d "$pkgdir/usr/lib/modules/6.1.0-test" && echo kernel-test >"$pkgdir/usr/lib/modules/6.1.0-test/pkgbase" && : >"$pkgdir/usr/lib/modules/6.1.0-test/vmlinuz"; }' \
+    >/home/build/kernel-test/PKGBUILD && chown -R build: /home/build/kernel-test &&
+  runuser -u build -- sh -c "cd /home/build/kernel-test && makepkg -f >/dev/null 2>&1" &&
+  pacman -U --noconfirm /home/build/kernel-test/kernel-test-1-1-any.pkg.tar.zst >/dev/null 2>&1 ||
+  { echo "container: couldn't install the stand-in kernel's package" >&2; exit 1; }
 mkdir -p /srv/repo
 cp "$pkgs"/{alpha-2,beta-2,gamma-1,delta-1}-1-any.pkg.tar.zst /srv/repo/
 repo-add -q /srv/repo/test.db.tar.gz /srv/repo/*.pkg.tar.zst
@@ -99,8 +109,674 @@ hold_lock() {
   for _ in $(seq 50); do find /proc/$holder/fd -lname "$lock" 2>/dev/null | grep -q . && return; sleep 0.1; done
 }
 
+# --- undo points: prepare with stand-ins for what the disk layout gives it ------------------------
+# snapper (its root config a list in /srv/snapper/list: NUMBER,CLEANUP,DESCRIPTION; the test drops
+# a snapshot by taking its line away), btrfs (a snapshot's UUID), lsinitcpio (an initrd with the
+# undo unit, marked with the undo-to contract in /srv/initrd-contract when that is there), findmnt
+# (the installer's layout, and the boot partition mounted when /srv/esp-mounted is there) and sbctl
+# (sign -o OUT IN: a stand-in signature, a certificate table at the end holding the db
+# certificate, as sbctl's holds the one it signs with). Only for the cases that ask: pacman's
+# hooks run prepare in every case. reset takes them away.
+# undo_efi is mars-undo reading the loader's variables in /srv/efivars (where the stand-in bootctl
+# sets the one-shot); systemctl answers list-jobs from /srv/jobs, and sleep.target is up while
+# /srv/sleep-active is there
+stubs=(snapper btrfs lsinitcpio sbctl)
+undo_efi=/srv/mars-undo-efi
+oneshot_var=/srv/efivars/LoaderEntryOneShot-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+undo_stubs() {
+  mkdir -p /srv/snapper /.snapshots
+  : >/srv/snapper/list
+  echo 1 >/srv/snapper/next
+  cat >/usr/bin/snapper <<'EOF'
+#!/bin/bash
+list=/srv/snapper/list
+case " $* " in
+  *" create "*)
+    n=$(cat /srv/snapper/next) && echo $((n + 1)) >/srv/snapper/next
+    description="before update" userdata=
+    while [ $# -gt 0 ]; do
+      [ "$1" != --description ] || description=$2
+      [ "$1" != --userdata ] || userdata=$2
+      shift
+    done
+    # it holds the kernel the stand-in image starts
+    mkdir -p "/.snapshots/$n/snapshot/usr/lib/modules/6.1.0-test" && : >"/.snapshots/$n/snapshot/usr/lib/modules/6.1.0-test/vmlinuz" &&
+      echo "$n,,$description,$userdata" >>"$list" || exit 1
+    # a power cut right after the snapshot: undo-to killed while /srv/snapper/cut-create is there
+    [ ! -e /srv/snapper/cut-create ] || { rm -f /srv/snapper/cut-create; pkill -9 -f 'mars-undo[^ ]* undo-to'; exit 1; }
+    echo "$n" ;;
+  *" list "*number,cleanup,description*) echo "0,,current"; cat "$list" ;;
+  *" list "*number,description,userdata*) echo "0,current,"; cut -d, -f1,3,4 "$list" ;;
+  *" list "*) echo 0; cut -d, -f1 "$list" ;;
+  *" modify "*)
+    n=${*: -1} cleanup=
+    while [ $# -gt 0 ]; do [ "$1" != --cleanup-algorithm ] || cleanup=$2; shift; done
+    # a power cut where undo-to takes the cleanup off: the caller killed while /srv/snapper/cut is there
+    [ -n "$cleanup" ] || [ ! -e /srv/snapper/cut ] || { rm -f /srv/snapper/cut; kill -9 "$PPID"; exit 1; }
+    sed -i "s/^$n,[^,]*,/$n,$cleanup,/" "$list" ;;
+  *" delete "*) n=${*: -1}; grep -q "^$n," "$list" && sed -i "/^$n,/d" "$list" && rm -rf "/.snapshots/$n" ;;
+  *" cleanup "*) : ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat >/usr/bin/btrfs <<'EOF'
+#!/bin/bash
+[ "$1 $2" = "subvolume show" ] && [ -d "$3" ] || exit 1
+printf 'Name: \t\tsnapshot\nUUID: \t\t%s-0000-0000-0000-000000000000\n' "$(echo "$3" | sha256sum | cut -c1-8)"
+# the system's: the snapshot it was made of, when the test names one
+[ "$3" != / ] || [ ! -e /srv/parent ] || printf 'Parent UUID: \t\t%s\n' "$(cat /srv/parent)"
+EOF
+  cat >/usr/bin/lsinitcpio <<'EOF'
+#!/bin/bash
+echo etc/systemd/system/initrd.target.wants/mars-undo-initrd.service
+[ ! -e /srv/initrd-contract ] || echo "usr/lib/mars-undo/undo-to-$(cat /srv/initrd-contract)"
+EOF
+  cat >/usr/bin/sbctl <<'EOF'
+#!/bin/bash
+[ "$1" = sign ] && [ "$2" = -o ] && [ -n "$3" ] && [ -f "$4" ] || exit 1
+out=$3 in=$4 cert=/srv/keys/db.der
+echo "$in" >>/srv/sbctl-signed
+le32() { printf "$(printf '\\x%02x\\x%02x\\x%02x\\x%02x' $(($1 & 255)) $(($1 >> 8 & 255)) $(($1 >> 16 & 255)) $(($1 >> 24 & 255)))"; }
+cp "$in" "$out"
+size=$(stat -c %s "$out") len=$((8 + $(stat -c %s "$cert")))
+pe=$(od -An -tu4 -j 60 -N 4 "$out" | tr -d ' ')
+{ le32 "$len"; printf '\x00\x02\x02\x00'; cat "$cert"; } >>"$out"
+{ le32 "$size"; le32 "$len"; } | dd of="$out" bs=1 seek=$((pe + 24 + 144)) conv=notrunc status=none
+EOF
+  # bootctl notes what it is asked; it fails while /srv/bootctl-fails is there
+  [ -e /usr/bin/bootctl.real ] || mv /usr/bin/bootctl /usr/bin/bootctl.real
+  cat >/usr/bin/bootctl <<'STUB'
+#!/bin/bash
+echo "$*" >>/srv/bootctl.log
+[ ! -e /srv/bootctl-fails ] || exit 1
+var=/srv/efivars/LoaderEntryOneShot-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+if [ "$1" = set-oneshot ]; then
+  if [ -n "$2" ]; then printf '\7\0\0\0%s' "$2" >"$var"; else rm -f "$var"; fi
+fi
+STUB
+  [ -e /usr/bin/systemctl.real ] || mv /usr/bin/systemctl /usr/bin/systemctl.real
+  cat >/usr/bin/systemctl <<'STUB'
+#!/bin/bash
+case "$*" in
+  "list-jobs --no-legend") cat /srv/jobs 2>/dev/null || true ;;
+  "is-active --quiet sleep.target") [ -e /srv/sleep-active ] ;;
+  *) exec /usr/bin/systemctl.real "$@" ;;
+esac
+STUB
+  chmod 755 "${stubs[@]/#//usr/bin/}" /usr/bin/bootctl /usr/bin/systemctl
+  mkdir -p /srv/efivars
+  sed 's|/sys/firmware/efi/efivars|/srv/efivars|g' "$undo" >"$undo_efi" && chmod 755 "$undo_efi"
+  [ -e /usr/bin/findmnt.real ] || mv /usr/bin/findmnt /usr/bin/findmnt.real
+  cat >/usr/bin/findmnt <<'EOF'
+#!/bin/bash
+case "$*" in
+  "-no SOURCE /") echo "/dev/mapper/root[/@]" ;;
+  "-no SOURCE /.snapshots") echo "/dev/mapper/root[/@snapshots]" ;;
+  "-no SOURCE /var/lib/mars-boot") echo "/dev/mapper/root[/@boot-state]" ;;
+  "-n -t vfat -M /efi") [ -e /srv/esp-mounted ] ;;
+  *) exec /usr/bin/findmnt.real "$@" ;;
+esac
+EOF
+  chmod 755 /usr/bin/findmnt
+  echo 1 >/srv/initrd-contract
+  # the image starts the kernel the stand-in package kernel-test holds (and every snapshot)
+  printf 6.1.0-test >/srv/uname
+  objcopy --add-section .uname=/srv/uname --set-section-flags .uname=data,readonly \
+    --change-section-vma .uname=0x14e000000 /efi/EFI/mars/mars.efi /srv/mars.efi && mv /srv/mars.efi /efi/EFI/mars/mars.efi
+}
+
+undo_stubs_off() {
+  rm -f "${stubs[@]/#//usr/bin/}" /srv/initrd-contract /srv/esp-mounted /srv/sbctl-signed /srv/parent /srv/bootctl.log \
+    /srv/bootctl-fails /srv/jobs /srv/sleep-active "$undo_efi"
+  [ ! -e /usr/bin/findmnt.real ] || mv -f /usr/bin/findmnt.real /usr/bin/findmnt
+  [ ! -e /usr/bin/bootctl.real ] || mv -f /usr/bin/bootctl.real /usr/bin/bootctl
+  [ ! -e /usr/bin/systemctl.real ] || mv -f /usr/bin/systemctl.real /usr/bin/systemctl
+  rm -rf /srv/snapper /.snapshots /etc/sbctl /srv/keys /srv/efivars
+}
+
+# sbctl's keys where Mars's settings put them (on @boot-state), the db certificate 400 random bytes
+sbctl_keys_here() {
+  local keys=$state/sbctl/keys name
+  mkdir -p /srv/keys /etc/sbctl
+  head -c 400 /dev/urandom >/srv/keys/db.der
+  for name in PK KEK db; do
+    mkdir -p "$keys/$name" && echo key >"$keys/$name/$name.key" &&
+      { echo '-----BEGIN CERTIFICATE-----'; base64 /srv/keys/db.der; echo '-----END CERTIFICATE-----'; } >"$keys/$name/$name.pem"
+  done
+  printf 'landlock: true\nkeydir: %s\n' "$keys" >/etc/sbctl/sbctl.conf
+}
+
+# a transaction's prepare, its packages (one per argument) on stdin; the system then proven, so
+# the next one takes a point too. Prints the point's number
+point() {
+  printf '%s\n' "$@" | "$undo" prepare - 2>>/srv/prepare.log
+  mv /efi/loader/entries/mars+3.conf /efi/loader/entries/mars.conf 2>/dev/null || true
+  sed -n "s/^\([0-9]*\),.*/\1/p" /srv/snapper/list | tail -n 1
+}
+by_sum() { echo "$state/images/by-sum/$(sha256sum <"${1:-/efi/EFI/mars/mars.efi}" | cut -d' ' -f1).efi"; }
+same() { [ "$1" -ef "$2" ] && echo linked || echo apart; }
+# the file ends in the stand-in signature of the db certificate
+signed() {
+  [ "$(tail -c "$(stat -c %s /srv/keys/db.der)" "$1" | sha256sum)" = "$(sha256sum </srv/keys/db.der)" ] && echo signed || echo unsigned
+}
+# (the image has no cmp)
+alike() { [ "$(sha256sum <"$1")" = "$(sha256sum <"$2")" ] && echo same || echo differs; }
+kinds() { { grep -o '"kind": "[a-z]*"' "$state/history.json" || true; } | cut -d'"' -f4 | tr '\n' ' ' | sed 's/ $//'; }
+# the points history.json lists, none: "none"
+listed() {
+  local got
+  got=$({ sed 's/"undoing": .*//' "$state/history.json" | grep -o '{"n": [0-9]*' || true; } | cut -d' ' -f2 | tr '\n' ' ' | sed 's/ $//')
+  echo "${got:-none}"
+}
+field() { cut -f"$2" <"$state/points/$1"; }
+
+case_history_shape() {
+  undo_stubs
+  local n when updated
+  # the last transaction's: prepare takes `finished` away once the history is written
+  updated=$(date -d "$(cat "$state/finished")" +%s)
+  # one upgrade (alpha, at the same version), one at another, one new, one removed, and lines no
+  # package is named
+  n=$(point alpha beta delta -gamma 'x"y' '../z' 'a\b')
+  expect "1 undo-to 1" "$n $(field "$n" 3)"
+  expect "$(printf 'alpha\t2-1\nbeta\t1-1\ndelta\t-\n-gamma')" "$(cat "$state/points/$n.changes")"
+  when=$(date -d "$(field "$n" 2)" +%s)
+  expect "{\"updated\": $updated, \"points\": [{\"n\": 1, \"when\": $when, \"kind\": \"update\", \"changes\": [\"alpha\\t2-1\", \"beta\\t1-1\", \"delta\\t-\", \"-gamma\"], \"kernel\": \"6.1.0-test\"}], \"undoing\": null}" \
+    "$(cat "$state/history.json")"
+  expect 644 "$(stat -c %a "$state/history.json")"
+  # with no `finished` (a transaction under way), "updated" stays the last history's
+  printf '99\tis gone\n' >"$state/undo-missing"
+  "$undo" after 2>/dev/null
+  expect "\"updated\": $updated," "$(grep -o '"updated": [0-9]*,' "$state/history.json")"
+  # arm: "updated" is the time the transaction finished; an armed undo to an older point is listed
+  printf '1\t7\n' >"$state/undoing"
+  sleep 1
+  "$undo" arm - </dev/null 2>/dev/null
+  expect "\"updated\": $(date -d "$(cat "$state/finished")" +%s), {\"n\": 1, \"before\": 7}" \
+    "$(grep -o '"updated": [0-9]*,' "$state/history.json") $(grep -o '"undoing": {.*}' "$state/history.json" | sed 's/^"undoing": //; s/}$//')"
+  # what root didn't write in its shapes is left out, never copied into the JSON
+  printf '1\t7"\n' >"$state/undoing"
+  printf 'alpha\t2-1\nbad"name\t1\nbeta\t1"x\n-ok\nback\\slash\t1\n' >"$state/points/$n.changes"
+  "$undo" arm - </dev/null 2>/dev/null
+  expect '"changes": ["alpha\t2-1", "-ok"] "undoing": null' \
+    "$(grep -o '"changes": \[[^]]*\]' "$state/history.json") $(grep -o '"undoing": null' "$state/history.json")"
+}
+
+case_history_cut_off() {
+  undo_stubs
+  local updated
+  point alpha >/dev/null
+  updated=$(grep -o '"updated": [0-9]*' "$state/history.json")
+  # that transaction stopped partway, its lock taken away: the next prepare notes it cut off, which
+  # is no update finished
+  echo "[2026-12-09T00:00:00+0000] [ALPM] transaction started" >>"$log"
+  sleep 1
+  point beta >/dev/null
+  expect "$updated alpha" "$(grep -o '"updated": [0-9]*' "$state/history.json") $(marked)"
+}
+
+case_history_labels() {
+  undo_stubs
+  # a new package; a removal; an upgrade; a new one and a removal; prepare with nothing noted
+  point delta >/dev/null
+  point -gamma >/dev/null
+  point beta >/dev/null
+  point delta -gamma >/dev/null
+  "$undo" prepare 2>/dev/null </dev/null
+  mv /efi/loader/entries/mars+3.conf /efi/loader/entries/mars.conf
+  # newest first
+  expect "5 4 3 2 1" "$(listed)"
+  expect "update install update remove install" "$(kinds)"
+  expect "" "$(cat "$state/points/5.changes")"
+}
+
+case_history_unstamped() {
+  undo_stubs
+  # an image whose initrd holds a mars-undo with no undo-to: no stamp, not offered
+  rm /srv/initrd-contract
+  point alpha >/dev/null
+  expect "2 none" "$(awk -F '\t' '{ print NF }' "$state/points/1") $(listed)"
+  # a contract newer than this mars-undo's: stamped with this one's
+  echo 2 >/srv/initrd-contract
+  point beta >/dev/null
+  expect "undo-to 1 2" "$(field 2 3) $(listed)"
+}
+
+case_images_dedup() {
+  undo_stubs
+  point alpha >/dev/null
+  point beta >/dev/null
+  # the same image twice: one stored file, both points links of it, named by its sum
+  expect "linked linked 1" "$(same "$state/images/1.efi" "$state/images/2.efi") $(same "$state/images/2.efi" "$(by_sum)") $(ls "$state/images/by-sum" | wc -l)"
+  # the undo entry's image is the stored one
+  expect same "$(alike /efi/EFI/mars/undo-2.efi "$state/images/2.efi")"
+  # a rebuilt image: stored apart
+  head -c 512 /dev/urandom >>/efi/EFI/mars/mars.efi
+  point delta >/dev/null
+  expect "apart linked 2" "$(same "$state/images/2.efi" "$state/images/3.efi") $(same "$state/images/3.efi" "$(by_sum)") $(ls "$state/images/by-sum" | wc -l)"
+}
+
+case_images_prune() {
+  undo_stubs
+  local first
+  point alpha >/dev/null
+  first=$(by_sum)
+  point beta >/dev/null
+  head -c 512 /dev/urandom >>/efi/EFI/mars/mars.efi
+  point delta >/dev/null
+  # snapper drops 1: its image, changes and point go; the stored image stays, 2 is a link of it
+  sed -i '/^1,/d' /srv/snapper/list
+  : >"$state/images/9.efi.new"
+  point gamma >/dev/null
+  expect "gone gone gone kept no-leftover" "$([ -e "$state/images/1.efi" ] && echo kept || echo gone) $([ -e "$state/points/1" ] && echo kept || echo gone) $([ -e "$state/points/1.changes" ] && echo kept || echo gone) $([ -e "$first" ] && echo kept || echo gone) $([ -e "$state/images/9.efi.new" ] && echo leftover || echo no-leftover)"
+  # and 2: no point is a link of the first image any more
+  sed -i '/^2,/d' /srv/snapper/list
+  point alpha >/dev/null
+  expect "gone 3 3 4 5" "$([ -e "$first" ] && echo kept || echo gone) $(ls "$state/images" | grep -c '^[0-9]*\.efi$') $(listed | tr ' ' '\n' | sort -n | tr '\n' ' ' | sed 's/ $//')"
+}
+
+case_sign_at_prepare() {
+  undo_stubs
+  sbctl_keys_here
+  point alpha >/dev/null
+  # named by the image as read, signed, the point a link of it, the undo entry's image the same
+  expect "linked signed same" "$(same "$state/images/1.efi" "$(by_sum)") $(signed "$(by_sum)") $(alike /efi/EFI/mars/undo-1.efi "$state/images/1.efi")"
+  # the same image again: signed once
+  point beta >/dev/null
+  expect "linked 1" "$(same "$state/images/2.efi" "$(by_sum)") $(wc -l </srv/sbctl-signed)"
+}
+
+case_sign_images() {
+  undo_stubs
+  local stored inode n
+  point alpha >/dev/null
+  point beta >/dev/null
+  # a point from before images were stored by sum: a copy, no link
+  head -c 512 /dev/urandom >>/efi/EFI/mars/mars.efi
+  cp /efi/EFI/mars/mars.efi "$state/images/9.efi"
+  printf 'uuid\t2026-12-01T10:00:00+00:00\n' >"$state/points/9"
+  echo "9,number,before update" >>/srv/snapper/list
+  "$undo" sign-images 2>/dev/null && status=0 || status=$?
+  expect 1 "$status"
+  sbctl_keys_here
+  stored=$(by_sum "$state/images/1.efi")
+  "$undo" sign-images 2>/dev/null && status=0 || status=$?
+  expect "0 signed linked linked" "$status $(signed "$stored") $(same "$state/images/1.efi" "$stored") $(same "$state/images/2.efi" "$stored")"
+  expect "linked signed" "$(same "$state/images/9.efi" "$(by_sum)") $(signed "$state/images/9.efi")"
+  # again: nothing left to sign, nothing changes
+  inode=$(stat -c %i "$stored")
+  "$undo" sign-images 2>/dev/null && status=0 || status=$?
+  expect "0 $inode 2" "$status $(stat -c %i "$stored") $(wc -l </srv/sbctl-signed)"
+  # cut between linking the points to the signed file and renaming it over the stored one
+  head -c 512 /dev/urandom >>/efi/EFI/mars/mars.efi
+  rm -rf /etc/sbctl
+  n=$(point gamma)
+  stored=$(by_sum)
+  sbctl_keys_here
+  /usr/bin/sbctl sign -o "$stored.signing" "$stored"
+  ln -f "$stored.signing" "$state/images/$n.efi"
+  "$undo" sign-images 2>/dev/null && status=0 || status=$?
+  expect "0 signed linked no-signing" "$status $(signed "$stored") $(same "$state/images/$n.efi" "$stored") $([ -e "$stored.signing" ] && echo signing || echo no-signing)"
+}
+
+case_dedup_after_undo() {
+  undo_stubs
+  sbctl_keys_here
+  # stored by the sum it was read with, then signed here
+  point alpha >/dev/null
+  # an undo puts the signed image back as mars.efi: the next point finds it stored, by its signed sum
+  cp "$state/images/1.efi" /efi/EFI/mars/mars.efi
+  point beta >/dev/null
+  expect "linked 1 1" "$(same "$state/images/1.efi" "$state/images/2.efi") $(stat -c %i "$state"/images/by-sum/*.efi | sort -u | wc -l) $(wc -l </srv/sbctl-signed)"
+}
+
+case_prune_half_signed() {
+  undo_stubs
+  local first
+  point alpha >/dev/null
+  first=$(by_sum)
+  # signed beside it by a sign-images a cut stopped, then snapper drops its point: both go at once
+  cp "$first" "$first.signing"
+  head -c 512 /dev/urandom >>/efi/EFI/mars/mars.efi
+  sed -i '/^1,/d' /srv/snapper/list
+  point beta >/dev/null
+  expect "gone" "$(gone "$first" "$first.signing")"
+}
+
+case_uninstall_keeps_keys() {
+  undo_stubs
+  sbctl_keys_here
+  point alpha >/dev/null
+  # the boot partition can't be seen: the state stays, with an empty history
+  "$undo" uninstall 2>/dev/null
+  expect '"points": [] present' "$(grep -o '"points": \[\]' "$state/history.json") $([ -e "$state/points/1" ] && echo present || echo gone)"
+  # it can: emptied, but for sbctl's keys
+  touch /srv/esp-mounted
+  "$undo" uninstall 2>/dev/null
+  expect "sbctl keys" "$(ls "$state") $([ -f "$state/sbctl/keys/db/db.pem" ] && echo keys || echo no-keys)"
+}
+
+# --- undo-to: Update History's undo to an older point, and taking it back ---------------------------
+# `undo-to ARG...` as pkexec runs it: its exit status and how many lines it said
+undo_to() {
+  local out status=0
+  out=$("$undo" undo-to "$@" 2>&1) || status=$?
+  echo "$status $(grep -c . <<<"$out")"
+}
+# points 1, 2 and 3, each update blessed after: 3 is the current one (no cleanup), 1 and 2 snapper's
+three_points() { undo_stubs; point alpha >/dev/null; point beta >/dev/null; point delta >/dev/null; }
+snapshots() { cut -d, -f1,2 /srv/snapper/list | tr '\n' ' ' | sed 's/ $//'; }
+# what undo-to arms: `undoing` (N, B, N's cleanup before), the boot entries, snapper's snapshots
+# (NUMBER,CLEANUP), and what bootctl was asked
+armed_state() {
+  local undoing=none
+  [ ! -e "$state/undoing" ] || undoing=$(cut -f1,2,4 "$state/undoing" | tr '\t' ' ')
+  echo "$undoing | $(entries) | $(snapshots) | $(tr '\n' ';' 2>/dev/null </srv/bootctl.log)"
+}
+gone() { local file; for file in "$@"; do [ ! -e "$file" ] || { echo "$file is there"; return; }; done; echo gone; }
+
+case_undo_to_hostile() {
+  three_points
+  local before arg
+  before=$(armed_state)
+  # not a number root lists: refused before anything is looked at or changed
+  for arg in ../1 '1;x' 01 18446744073709551616 1234567890 0 -1 ' 1' '1 ' '' 9; do
+    expect "[$arg] 3 1 $before" "[$arg] $(undo_to "$arg") $(armed_state)"
+  done
+  expect "3 1" "$(undo_to 1 2)"
+  # @ is 2 already: an undo swapped it in, and nothing changed since
+  field 2 1 >/srv/parent
+  printf '2\t%s\n' "$(field 2 1)" >"$state/swapped-from"
+  expect "3 1 $before" "$(undo_to 2) $(armed_state)"
+  rm /srv/parent "$state/swapped-from"
+  # 2's snapshot doesn't hold the kernel its image starts
+  rm /.snapshots/2/snapshot/usr/lib/modules/6.1.0-test/vmlinuz
+  expect "3 1" "$(undo_to 2)"
+  # 1's image is gone, or isn't whole
+  head -c 100 "$state/images/1.efi" >"$state/images/1.efi.cut" && mv "$state/images/1.efi.cut" "$state/images/1.efi"
+  expect "3 1" "$(undo_to 1)"
+  # a point made by a mars-undo that can't finish an undo to it: no stamp
+  rm /srv/initrd-contract
+  point gamma >/dev/null
+  expect "3 1 no-stamp" "$(undo_to 4) $([ -z "$(field 4 3)" ] && echo no-stamp || echo stamp)"
+  expect "no-lock" "$([ -e "$lock" ] && echo lock || echo no-lock)"
+}
+
+case_undo_to_refuse() {
+  three_points
+  local before
+  before=$(armed_state)
+  # the last update is still being tried
+  mv /efi/loader/entries/mars.conf /efi/loader/entries/mars+3.conf
+  expect "3 1" "$(undo_to 1)"
+  mv /efi/loader/entries/mars+3.conf /efi/loader/entries/mars.conf
+  # this start found trouble; the last undo isn't finished
+  mkdir -p /run/mars-undo && touch /run/mars-undo/trouble
+  expect "3 1" "$(undo_to 1)"
+  rm /run/mars-undo/trouble
+  touch "$state/undone"
+  expect "3 1" "$(undo_to 1)"
+  rm "$state/undone"
+  # another package manager holds pacman's lock: refused, and the lock left as it is
+  hold_lock
+  expect "3 1 lock" "$(undo_to 1) $([ -e "$lock" ] && echo lock || echo no-lock)"
+  kill "$holder" && wait "$holder" 2>/dev/null || true
+  holder=
+  rm -f "$lock"
+  # the Store runs a job
+  mkdir -p /run/mars-store
+  sh -c 'exec 9>/run/mars-store/job.lock && flock 9 && exec sleep 600' &
+  holder=$!
+  for _ in $(seq 50); do flock -n /run/mars-store/job.lock true || break; sleep 0.1; done
+  expect "3 1" "$(undo_to 1)"
+  expect "$before" "$(armed_state)"
+}
+
+case_undo_to_arms() {
+  three_points
+  expect "0 1" "$(undo_to 1)"
+  # B is 4: N's cleanup off, the current point's entry gone, N's entry and image, the one-shot last
+  expect "1 4 number | mars-undo-1.conf mars.conf | 1, 2,number 3, 4, | set-oneshot mars-undo-1.conf;" "$(armed_state)"
+  expect "title Undo updates since same no-lock" \
+    "$(head -n 1 /efi/loader/entries/mars-undo-1.conf | cut -d' ' -f1-4) $(alike /efi/EFI/mars/undo-1.efi "$state/images/1.efi") $([ -e "$lock" ] && echo lock || echo no-lock)"
+  # B: stamped, undid to 1, no changes, its image the stored one, armed in this start
+  expect "undo-to 1 1 0 linked $(cat /proc/sys/kernel/random/boot_id)" \
+    "$(field 4 3) $(cat "$state/points/4.to") $(wc -c <"$state/points/4.changes") $(same "$state/images/4.efi" "$(by_sum)") $(cut -f3 "$state/undoing")"
+  # B isn't offered while armed
+  expect '3 2 1 "undoing": {"n": 1, "before": 4}' "$(listed) $(grep -o '"undoing": {[^}]*}' "$state/history.json")"
+  expect "3 1" "$(undo_to 2)"
+  # once after has done it, B is offered with what it undid
+  awk -F '\t' -v OFS='\t' '{ $5 = "done" } 1' "$state/undoing" >/srv/undoing && mv /srv/undoing "$state/undoing"
+  "$undo" arm - </dev/null 2>/dev/null
+  expect '4 3 2 1 {"n": 4, "when": X, "kind": "undid", "changes": [], "kernel": "6.1.0-test", "to": 1} "undoing": null' \
+    "$(listed) $(grep -o '{"n": 4, [^}]*}' "$state/history.json" | sed 's/"when": [0-9]*/"when": X/') $(grep -o '"undoing": null' "$state/history.json")"
+}
+
+case_undo_to_fails() {
+  three_points
+  # the one-shot can't be set: everything undo-to did is taken back, the entry it dropped put back
+  touch /srv/bootctl-fails
+  expect "1 1" "$(undo_to 1)"
+  expect "none | mars-undo-3.conf mars.conf | 1,number 2,number 3, | set-oneshot mars-undo-1.conf;" "$(armed_state)"
+  expect "gone" "$(gone "$state"/points/4* "$state/images/4.efi" /efi/EFI/mars/undo-1.efi "$lock")"
+  expect '3 2 1 "undoing": null' "$(listed) $(grep -o '"undoing": null' "$state/history.json")"
+}
+
+case_undo_cancel() {
+  three_points
+  local title out
+  title=$(head -n 1 /efi/loader/entries/mars-undo-3.conf)
+  undo_to 1 >/dev/null
+  cp "$state/undoing" /srv/snapper/undoing
+  "$undo" undo-cancel 2>/dev/null && status=0 || status=$?
+  # the newest update's undo entry, which arming dropped, is back as prepare wrote it
+  expect "0 none | mars-undo-3.conf mars.conf | 1,number 2,number 3, | set-oneshot mars-undo-1.conf;" "$status $(armed_state)"
+  expect "$title same" "$(head -n 1 /efi/loader/entries/mars-undo-3.conf) $(alike /efi/EFI/mars/undo-3.efi "$state/images/3.efi")"
+  expect "gone" "$(gone "$state"/points/4* "$state/images/4.efi" /efi/EFI/mars/undo-1.efi)"
+  expect '3 2 1 "undoing": null' "$(listed) $(grep -o '"undoing": null' "$state/history.json")"
+  # B after a cancel isn't a point
+  expect "3 1" "$(undo_to 4)"
+  # a take-back a cut stopped before its last step, done again: what is gone stays gone, and nothing fails
+  cp /srv/snapper/undoing "$state/undoing"
+  out=$("$undo" undo-cancel 2>&1) && status=0 || status=$?
+  expect "0 0 none | mars-undo-3.conf mars.conf | 1,number 2,number 3," \
+    "$status $(grep -c "couldn't" <<<"$out") $(armed_state | sed 's/ | [^|]*$//')"
+  # nothing armed: a second cancel changes nothing, and says so
+  out=$("$undo" undo-cancel 2>&1) && status=0 || status=$?
+  expect "3 [mars-undo: nothing is waiting to be undone] none | mars-undo-3.conf mars.conf" \
+    "$status [$out] $(armed_state | cut -d'|' -f1,2 | sed 's/ $//')"
+}
+
+case_undo_cancel_newest() {
+  three_points
+  local title
+  title=$(head -n 1 /efi/loader/entries/mars-undo-3.conf)
+  # undoing the newest update: its entry becomes undo-to's, and Don't Undo puts back prepare's
+  undo_to 3 >/dev/null
+  expect "Undo updates since" "$(head -n 1 /efi/loader/entries/mars-undo-3.conf | cut -d' ' -f2-4)"
+  "$undo" undo-cancel 2>/dev/null
+  expect "$title | mars-undo-3.conf mars.conf | same | none" \
+    "$(head -n 1 /efi/loader/entries/mars-undo-3.conf) | $(entries) | $(alike /efi/EFI/mars/undo-3.efi "$state/images/3.efi") | $(armed_state | cut -d' ' -f1)"
+}
+
+case_undo_to_cut_arming() {
+  three_points
+  # a cut once `undoing` and B are written, before N's cleanup comes off or the boot partition changes
+  touch /srv/snapper/cut
+  expect "137 arming 4" "$(undo_to 1 | cut -d' ' -f1) $(cut -f5,2 --output-delimiter=' ' "$state/undoing" | awk '{ print $2, $1 }')"
+  rm -f "$lock"
+  # Update History written meanwhile leaves B out, and says no undo is armed
+  "$undo" arm - </dev/null 2>/dev/null
+  expect '3 2 1 "undoing": null' "$(listed) $(grep -o '"undoing": null' "$state/history.json")"
+  # the next start's after takes it back as a cancel does, with no notice
+  "$undo" after 2>/dev/null
+  expect "none | mars-undo-3.conf mars.conf | 1,number 2,number 3, gone" \
+    "$(armed_state | sed 's/ | [^|]*$//') $(gone "$state"/points/4* "$state/undone-notice")"
+  # cut there again: the next undo-to takes it back itself, then arms
+  touch /srv/snapper/cut
+  undo_to 1 >/dev/null
+  rm -f "$lock"
+  expect "0 1" "$(undo_to 1)"
+  expect "1 6 number | mars-undo-1.conf mars.conf | 1, 2,number 3, 6, gone" \
+    "$(armed_state | sed 's/ | [^|]*$//') $(gone "$state"/points/5*)"
+}
+
+# a cut right after B's snapshot, before `undoing` names it: the take-back finds it by the arming's mark
+case_undo_to_cut_create() {
+  three_points
+  touch /srv/snapper/cut-create
+  expect "137 arming - 4,before undo" \
+    "$(undo_to 1 | cut -d' ' -f1) $(cut -f5 "$state/undoing") $(cut -f2 "$state/undoing") $(grep '^4,' /srv/snapper/list | cut -d, -f1,3)"
+  rm -f "$lock"
+  "$undo" after 2>/dev/null
+  expect "none | mars-undo-3.conf mars.conf | 1,number 2,number 3, gone" \
+    "$(armed_state | sed 's/ | [^|]*$//') $(gone /.snapshots/4 "$state"/points/4*)"
+  # a "before undo" snapshot another arming marked is left alone
+  echo "9,,before undo,arming=1" >>/srv/snapper/list
+  touch /srv/snapper/cut-create
+  undo_to 1 >/dev/null
+  rm -f "$lock"
+  "$undo" after 2>/dev/null
+  expect "none 9,before undo 1" \
+    "$(armed_state | cut -d' ' -f1) $(grep '^9,' /srv/snapper/list | cut -d, -f1,3) $(grep -c ',before undo,' /srv/snapper/list)"
+}
+
+# the one-shot (in /srv/efivars) read by sleep-before once it has undo-to's lock, and set again
+# after only while that undo is still armed
+case_undo_sleep_lock() {
+  three_points
+  local undo=$undo_efi
+  undo_to 1 >/dev/null
+  # cleared, as by a sleep before; an undo-to holding the lock sets it while sleep-before waits
+  rm -f "$oneshot_var" /srv/held
+  mkdir -p /run/mars-undo
+  (exec 9>>/run/mars-undo/undo-to.lock && flock 9 && touch /srv/held && sleep 1 &&
+    printf '\7\0\0\0mars-undo-1.conf' >"$oneshot_var") &
+  holder=$!
+  for _ in $(seq 50); do [ ! -e /srv/held ] || break; sleep 0.1; done
+  "$undo" sleep-before 2>/dev/null
+  wait "$holder" || true
+  holder=
+  expect "gone 1" "$(gone "$oneshot_var") $(cat /run/mars-undo/oneshot-off 2>/dev/null)"
+  "$undo" sleep-after 2>/dev/null
+  expect "mars-undo-1.conf gone" "$(tail -c +5 "$oneshot_var" | tr -d '\0') $(gone /run/mars-undo/oneshot-off)"
+  # taken back while asleep: not set again
+  "$undo" sleep-before 2>/dev/null
+  "$undo" undo-cancel 2>/dev/null
+  "$undo" sleep-after 2>/dev/null
+  expect "gone none" "$(gone "$oneshot_var") $(armed_state | cut -d' ' -f1)"
+  rm -f /srv/held
+}
+
+# a hibernation queued or under way: undo-to takes its arming back and refuses
+case_undo_to_sleep() {
+  three_points
+  local undo=$undo_efi before
+  before=$(armed_state)
+  echo '42 hibernate.target start waiting' >/srv/jobs
+  expect "3 1 $before gone" "$(undo_to 1) $(armed_state) $(gone "$oneshot_var" "$state"/points/4* /efi/EFI/mars/undo-1.efi)"
+  echo '43 suspend-then-hibernate.target start waiting' >/srv/jobs
+  expect "3 1" "$(undo_to 1)"
+  # a suspend alone resumes the same kernel, sleep.target up or not: it arms
+  echo '44 suspend.target start waiting' >/srv/jobs
+  touch /srv/sleep-active
+  expect "0 1 mars-undo-1.conf" "$(undo_to 1) $(tail -c +5 "$oneshot_var" | tr -d '\0')"
+  rm /srv/sleep-active
+}
+
+# a transaction while armed whose take-back can't clear the one-shot: said, `undoing` stays armed,
+# and a later take-back leaves the boot partition as the transaction left it
+case_undo_cancel_after_failed() {
+  three_points
+  local undo=$undo_efi
+  undo_to 1 >/dev/null
+  rm -f /srv/prepare.log
+  touch /srv/bootctl-fails
+  point gamma >/dev/null
+  rm /srv/bootctl-fails
+  expect "armed - 2" "$(cut -f5,6 --output-delimiter=' ' "$state/undoing") $(grep -c "couldn't clear the one-shot\|couldn't be taken back" /srv/prepare.log)"
+  expect "mars-undo-5.conf mars.conf" "$(entries)"
+  # its entry noted all the same (a prepare that couldn't write it): point 5 is newer than the one
+  # armed with, so 3's entry still stays away
+  awk -F '\t' -v OFS='\t' '{ $6 = 3 } 1' "$state/undoing" >/srv/undoing && mv /srv/undoing "$state/undoing"
+  "$undo" undo-cancel 2>/dev/null
+  expect "none | mars-undo-5.conf mars.conf | 1,number 2,number 3,number 5," "$(armed_state | sed 's/ | [^|]*$//')"
+}
+
+# the same with a transaction that made no point and dropped the undo entries (an update cut off)
+case_undo_cancel_after_no_point() {
+  three_points
+  local undo=$undo_efi
+  undo_to 1 >/dev/null
+  touch /srv/bootctl-fails
+  echo alpha >"$state/cut-off"
+  point gamma >/dev/null
+  rm /srv/bootctl-fails "$state/cut-off"
+  expect "armed - | mars.conf" "$(cut -f5,6 --output-delimiter=' ' "$state/undoing") | $(entries)"
+  "$undo" undo-cancel 2>/dev/null
+  expect "none | mars.conf" "$(armed_state | cut -d'|' -f1,2 | sed 's/ $//')"
+}
+
+case_undo_to_again() {
+  three_points
+  # an undo swapped 2 in, and nothing changed since: undo-to 2 is refused
+  field 2 1 >/srv/parent
+  printf '2\t%s\n' "$(field 2 1)" >"$state/swapped-from"
+  expect "3 1" "$(undo_to 2)"
+  # an update on top of it (@'s parent is still 2's): undoing to 2 again is allowed
+  point gamma >/dev/null
+  expect "gone 0 1" "$(gone "$state/swapped-from") $(undo_to 2)"
+}
+
+case_undo_cancel_update() {
+  three_points
+  undo_to 1 >/dev/null
+  # a package change while armed: taken back, said, and the change gets its own undo point (5)
+  point gamma >/dev/null
+  expect "none | mars-undo-5.conf mars.conf | 1,number 2,number 3,number 5," "$(armed_state | sed 's/ | [^|]*$//')"
+  expect '"kind": "not-undone" "snapshot": 1, gone' \
+    "$(grep -o '"kind": "[a-z-]*"' "$state/undone-notice") $(grep -o '"snapshot": [0-9]*,' "$state/undone-notice") $(gone "$state"/points/4*)"
+}
+
+# the undo was armed in another start than this one
+earlier_start() { awk -F '\t' -v OFS='\t' '{ $3 = "earlier" } 1' "$state/undoing" >/srv/undoing && mv /srv/undoing "$state/undoing"; }
+
+case_undo_not_undone() {
+  three_points
+  local first
+  undo_to 1 >/dev/null
+  # in the start that armed it, after leaves it be
+  "$undo" after 2>/dev/null
+  expect "1 4 number" "$(armed_state | cut -d'|' -f1 | sed 's/ $//')"
+  # a later start that wasn't its undo: taken back and said, each time with a new "kept"
+  earlier_start
+  "$undo" after 2>/dev/null
+  first=$(grep -o '"kept": "[^"]*"' "$state/undone-notice")
+  expect "none | mars-undo-3.conf mars.conf | 1,number 2,number 3, \"kind\": \"not-undone\"" \
+    "$(armed_state | sed 's/ | [^|]*$//') $(grep -o '"kind": "[a-z-]*"' "$state/undone-notice")"
+  undo_to 1 >/dev/null
+  earlier_start
+  "$undo" after 2>/dev/null
+  expect "none new" "$(armed_state | cut -d'|' -f1 | sed 's/ $//') $([ "$(grep -o '"kept": "[^"]*"' "$state/undone-notice")" != "$first" ] && echo new || echo same)"
+  # taken back already: another after, or a package change, tells nothing again
+  first=$(cat "$state/undone-notice")
+  "$undo" after 2>/dev/null
+  point gamma >/dev/null
+  expect same "$([ "$(cat "$state/undone-notice")" = "$first" ] && echo same || echo new)"
+}
+
+case_undo_cancel_uninstall() {
+  three_points
+  undo_to 1 >/dev/null
+  touch /srv/esp-mounted
+  "$undo" uninstall 2>/dev/null
+  # B deleted, N's cleanup back, every point back to snapper's cleanup, the state emptied
+  expect "1,number 2,number 3,number | mars.conf | empty" "$(snapshots) | $(entries) | $(ls -A "$state" | wc -l | sed 's/^0$/empty/')"
+}
+
 # every case starts here
 reset() {
+  undo_stubs_off
   [ -z "$holder" ] || { kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; holder=; }
   rm -f "$lock" /etc/pacman.d/hooks/*.hook /run/mars-test-hang
   rm -rf "$db/mars-undo-torn"
@@ -108,7 +784,7 @@ reset() {
   rm -rf "$db"/local/{alpha,beta,built,gamma,delta}-[0-9]*
   pacman -U --noconfirm --overwrite '*' "$pkgs"/{alpha-2,beta-1,built-1,gamma-1}-1-any.pkg.tar.zst >/dev/null 2>&1 ||
     { echo "container: couldn't reset the stand-ins before ${case:-the first case}" >&2; exit 1; }
-  rm -rf "$state" /efi /run/mars-undo
+  rm -rf "$state" /efi /run/mars-undo /run/mars-store
   mkdir -p "$state" /efi/loader/entries /efi/EFI/mars
   cp /usr/lib/systemd/boot/efi/linuxx64.efi.stub /efi/EFI/mars/mars.efi
   printf 'title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n' >/efi/loader/entries/mars.conf
