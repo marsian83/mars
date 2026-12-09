@@ -1,5 +1,8 @@
-
-use super::*;
+use super::browse::joinable;
+use super::groups::groups_of;
+use super::manage::{NAME_CHARS, channel_name};
+use crate::store::Chat;
+use serde_json::json;
 
 #[test]
 fn names_as_slack_takes_them() {
