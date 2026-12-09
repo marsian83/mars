@@ -19,6 +19,17 @@
   Spring ids in `design/parts/voice/VoicePill.qml` and the properties that take their values are named
   apart for that reason (`workingAmount`, `armedAmount`, `auraAmount`, `checkAmount`).
 
+## Installed layout
+
+`cmake --install` (`src/mars-shell/Makefile`'s `install`, with `PREFIX` and `DESTDIR`) puts
+`mars-ui` in `PREFIX/bin` and the Calculator plugin (component `calculator`, alone for
+`install-calculator`) in `PREFIX/lib/mars/qml/Mars/Calculator`. `mars-ui` adds
+`<its folder>/../lib/mars/qml` as an import path (`src/shell/enginesetup.cpp`) rather than
+reading `MARS_PREFIX`: the plugin it loads is always the one built with it, and a build folder's
+`mars-ui` finds its own `Mars/Calculator` beside it. The build id sent in `hello` is
+`MARS_BUILD` from the environment at configure time (a package sets it), else the checkout's
+short hash.
+
 ## Every call passes every argument
 
 Qt 6.12.1 (QTBUG-152699) does not run an AOT-compiled typed function at all when a call leaves

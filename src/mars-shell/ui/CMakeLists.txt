@@ -29,8 +29,11 @@ pkg_get_variable(WL_PROTOCOLS wayland-protocols pkgdatadir)
 qt_standard_project_setup(REQUIRES 6.12)
 qt_policy(SET QTP0006 NEW)
 
-execute_process(COMMAND git -C ${CMAKE_SOURCE_DIR} rev-parse --short HEAD
-                OUTPUT_VARIABLE MARS_UI_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+set(MARS_UI_BUILD "$ENV{MARS_BUILD}")
+if(NOT MARS_UI_BUILD)
+    execute_process(COMMAND git -C ${CMAKE_SOURCE_DIR} rev-parse --short HEAD
+                    OUTPUT_VARIABLE MARS_UI_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
 if(NOT MARS_UI_BUILD)
     set(MARS_UI_BUILD "dev")
 endif()
@@ -257,6 +260,9 @@ target_link_libraries(mars-ui PRIVATE
     Qt6::Core Qt6::DBus Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::WaylandClient Qt6::WaylandClientPrivate
     LayerShellQt::Interface PkgConfig::WAYLAND PkgConfig::CAPTURE PkgConfig::VIDEO PkgConfig::POPPLER)
 target_link_options(mars-ui PRIVATE -Wl,--export-dynamic-symbol=wl_proxy_get_listener)
+
+set(MARS_QML_INSTALL_DIR lib/mars/qml)
+install(TARGETS mars-ui RUNTIME DESTINATION bin)
 
 add_subdirectory(calculator)
 add_dependencies(mars-ui mars-calculator)

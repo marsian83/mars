@@ -67,6 +67,12 @@ target_link_libraries(mars-calculator PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt
     PkgConfig::QALCULATE
     JKQTPlotter6::JKQTMathText6)
 
+set(calculator_module_dir ${PROJECT_BINARY_DIR}/Mars/Calculator)
+set(calculator_install_dir ${MARS_QML_INSTALL_DIR}/Mars/Calculator)
+install(TARGETS mars-calculator LIBRARY DESTINATION ${calculator_install_dir} COMPONENT calculator)
+install(FILES ${calculator_module_dir}/qmldir ${calculator_module_dir}/mars-calculator.qmltypes
+    DESTINATION ${calculator_install_dir} COMPONENT calculator)
+
 qt_add_executable(mars-calculator-check
     enginecheck.h enginecheck.cpp
     requestcheck.cpp
