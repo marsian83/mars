@@ -29,8 +29,18 @@ not `session` as INTERFACE 2.5 had it).
 
 ## Acting
 
-`session.lock|sleep|logout|reboot|poweroff|hibernate` run a program, detached (own session,
+`session.lock|sleep|logout|poweroff|hibernate` run a program, detached (own session,
 stdio on /dev/null, reaped by core) and answer `{}` once it started: `mars-screen-lock`, `mars-sleep`, `uwsm stop`,
-`systemctl reboot`, `systemctl poweroff`, `systemctl hibernate` (no panel button). No
+`systemctl poweroff`, `systemctl hibernate` (no panel button). No
 confirmation step: the menu is the confirmation, and the ui sends after its 160 ms fade.
 `denied` in observe mode; `--allow session` lets them act.
+
+The two restarts, `session.reboot` (`systemctl reboot`) and `session.reboot_firmware`
+(`systemctl reboot --firmware-setup`, for Secure Boot's rows), wait for systemctl's answer, so
+a firmware that can't be asked to open its settings, or an inhibitor, comes back as systemctl's
+words instead of nothing happening. Secure Boot's row shows that answer, and one model for both
+keeps its two restart buttons alike. With another session logged in, logind asks polkit for a
+password first, so the wait is the time a person has to type it (`PASSWORD_TYPED_WITHIN`, 5
+min; not the root sockets' wait, which follows their units' timeouts), and the two verbs have
+no command timeout. Each wait is its own task (`ctx.spawn`), as the followers
+are, so the command loop never waits on one.

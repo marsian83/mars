@@ -7,12 +7,14 @@ use crate::args;
 use crate::hub::Hub;
 use crate::modules::input::CopilotKey;
 
+pub(super) const SECURE_BOOT: &str = "secureboot";
 const GITHUB_ACCOUNT: &str = "github.account";
 const DICTATION_SETUP: &str = "dictate.setup";
 const LINK: &str = "link";
 const FINGERPRINT_READER: &str = "fingerprint.reader";
 const FINGERPRINT: &str = "fingerprint";
-pub(super) const TOPICS: [&str; 5] = [
+pub(super) const TOPICS: [&str; 6] = [
+    SECURE_BOOT,
     GITHUB_ACCOUNT,
     DICTATION_SETUP,
     LINK,
@@ -24,6 +26,7 @@ const DICTATION_INSTALLING: &str = "installing";
 const DICTATION_OFF: &str = "off";
 const DICTATION_FAILED: &str = "failed";
 const DICTATION_READY_DETAIL: &str = "Ready. Hold the Copilot key and talk.";
+const SECURE_BOOT_ON: &str = "on";
 const SUPPORTED_READER: &str = "supported";
 const FAILED_ENROL: &str = "failed";
 const SETUP_NETWORK_UP: [&str; 2] = ["starting", "on"];
@@ -31,6 +34,7 @@ const SETUP_NETWORK_UP: [&str; 2] = ["starting", "on"];
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum RowId {
+    SecureBoot,
     GitHub,
     Dictation,
     Phone,
@@ -50,7 +54,7 @@ pub(super) enum RowState {
 pub(super) enum Now {
     Todo,
     Busy,
-    Done { detail: String },
+    Done { detail: Option<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +73,7 @@ pub(super) struct Row {
 
 #[must_use]
 pub(super) fn found_in(hub: &Hub, copilot_key: Option<&CopilotKey>) -> Vec<Found> {
+    let secure_boot = secure_boot_found(hub.get(SECURE_BOOT).as_ref());
     let github = github_found(hub.get(GITHUB_ACCOUNT).as_ref());
     let dictation = dictation_found(hub.get(DICTATION_SETUP).as_ref(), copilot_key);
     let others = found(
@@ -76,7 +81,32 @@ pub(super) fn found_in(hub: &Hub, copilot_key: Option<&CopilotKey>) -> Vec<Found
         hub.get(FINGERPRINT_READER).as_ref(),
         hub.get(FINGERPRINT).as_ref(),
     );
-    github.into_iter().chain(dictation).chain(others).collect()
+    secure_boot
+        .into_iter()
+        .chain(github)
+        .chain(dictation)
+        .chain(others)
+        .collect()
+}
+
+#[must_use]
+pub(super) fn secure_boot_found(told: Option<&Value>) -> Option<Found> {
+    let told = told?;
+    if told.get("applies").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let state = args::lenient_text(told, "state")?;
+    let now = if told.get("enrolling").and_then(Value::as_bool) == Some(true) {
+        Now::Busy
+    } else if state == SECURE_BOOT_ON {
+        Now::Done { detail: None }
+    } else {
+        Now::Todo
+    };
+    Some(Found {
+        id: RowId::SecureBoot,
+        now,
+    })
 }
 
 #[must_use]
@@ -88,10 +118,10 @@ pub(super) fn github_found(account: Option<&Value>) -> Option<Found> {
     let signed_in = account.get("signed_in").and_then(Value::as_bool) == Some(true);
     let now = if signed_in {
         Now::Done {
-            detail: format!(
+            detail: Some(format!(
                 "Signed in as {}.",
                 args::lenient_text(account, "login").unwrap_or_default()
-            ),
+            )),
         }
     } else if account.get("signing_in").is_some_and(Value::is_object) {
         Now::Busy
@@ -112,7 +142,7 @@ pub(super) fn dictation_found(
     copilot_key?;
     let now = match args::lenient_text(setup?, "state")? {
         DICTATION_READY => Now::Done {
-            detail: DICTATION_READY_DETAIL.into(),
+            detail: Some(DICTATION_READY_DETAIL.into()),
         },
         DICTATION_INSTALLING => Now::Busy,
         DICTATION_OFF | DICTATION_FAILED => Now::Todo,
@@ -145,7 +175,7 @@ pub(super) fn rows(
         .iter()
         .map(|found| {
             let (state, detail) = match &found.now {
-                Now::Done { detail } => (RowState::Done, Some(detail.clone())),
+                Now::Done { detail } => (RowState::Done, detail.clone()),
                 _ if remembered_done.contains(&found.id) => (RowState::Done, None),
                 _ if hidden.contains(&found.id) => (RowState::Hidden, None),
                 Now::Busy => (RowState::Busy, None),
@@ -184,10 +214,10 @@ fn phone_row(link: &Value) -> Option<Found> {
         .and_then(|devices| devices.first());
     let now = match newest_device {
         Some(device) => Now::Done {
-            detail: format!(
+            detail: Some(format!(
                 "Linked to {}.",
                 args::lenient_text(device, "name").unwrap_or_default()
-            ),
+            )),
         },
         None if pairing_open(link) => Now::Busy,
         None => Now::Todo,
@@ -221,10 +251,10 @@ fn fingerprint_row(reader: &Value, fingerprint: Option<&Value>) -> Option<Found>
         .and_then(|prints| prints.first());
     let now = match first_print {
         Some(print) => Now::Done {
-            detail: format!(
+            detail: Some(format!(
                 "{} added.",
                 args::lenient_text(print, "name").unwrap_or_default()
-            ),
+            )),
         },
         None if adding_a_fingerprint(fingerprint) => Now::Busy,
         None => Now::Todo,

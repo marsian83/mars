@@ -3010,8 +3010,8 @@ placeholder. Nothing runs while the list is empty.
 
 ### 3.16 `session`
 - Owns: logind on the system bus (`PrepareForSleep`; `LockedHint` if useful), the session actions
-  (`mars-screen-lock`, `mars-sleep`, `uwsm stop`, `systemctl reboot|poweroff|hibernate`,
-  detached), the locker's presence.
+  (`mars-screen-lock`, `mars-sleep`, `uwsm stop`, `systemctl poweroff|hibernate`, detached;
+  `systemctl reboot`, waited on), the locker's presence.
 - State `session {locked: b, sleeping: b, resumed: ts?}`. Events `session.resumed` (the bar clock
   resyncs).
 - **As built:** `session {ready, locked, sleeping, resumed?, compositor:
@@ -3020,9 +3020,16 @@ placeholder. Nothing runs while the list is empty.
   `PrepareForSleep` (`LockedHint` is never set here). The event is
   `session.resumed {ts}` on the channel `session.events`. The bar's clock doesn't need it (the
   ui uses a CLOCK_REALTIME timerfd).
-- Commands: `session.lock|sleep|logout|reboot|poweroff|hibernate` act now (`--allow session`), each
+- Commands: `session.lock|sleep|logout|poweroff|hibernate` act now (`--allow session`), each
   starting its program detached and answering `{}`. The ui sends them after its
   160 ms fade (that delay is view timing).
+- The restarts, `session.reboot {}` (`systemctl reboot`) and `session.reboot_firmware {}`
+  (`systemctl reboot --firmware-setup`, into the firmware's settings), *act* → `{}` once
+  systemctl has accepted the restart; `failed` with systemctl's words (a firmware that can't be
+  asked to, an inhibitor), or "The computer didn't restart." when it said nothing or gave no
+  answer within 5 min, the time a person has to type the password logind may ask for when
+  another session is logged in. No command timeout; other verbs answer while one waits. Ask the person first: they restart the computer (Secure Boot's rows,
+  3.25g).
 
 ### 3.17 `record`
 - Owns: `/tmp/wf-recorder.pid` and `.start` (re-read on `send bar recording`, checked with
@@ -3647,11 +3654,14 @@ The Welcome window's state (modules/welcome/CONTEXT.md). Its file is
 setup.sh writes `{"stage": "first"}` on a run that found no `$XDG_STATE_HOME/mars`, and a missing
 or unreadable file is `finished` (never shown).
 - State `welcome {stage: "first"|"after"|"finished", open: b, trying: null|"launcher"|"overview"|
-  "lens"|"shortcuts", tried: [key], rows: [{id: "github"|"dictation"|"phone"|"fingerprint", state:
+  "lens"|"shortcuts", tried: [key], rows: [{id: "secureboot"|"github"|"dictation"|"phone"|"fingerprint", state:
   "todo"|"busy"|"done"|"hidden", detail: s?}], left: i}`. `open` is `welcome` in `ui.shown`.
   `left` counts rows `todo` or `busy`; rows are kept current while the stage isn't `finished`
   or the welcome is open.
-  A row is listed only where it applies, in this order: `github` while `github.account` is
+  A row is listed only where it applies, in this order: `secureboot` while `secureboot.applies`
+  (3.25g), done once its state is `on` (no `detail`: the ui's words), busy while `enrolling`,
+  todo for any other state (`off`, `setup_mode`, `pending`, `switch_off`, and one added later);
+  `github` while `github.account` is
   `installed`, done once `signed_in` ("Signed in as LOGIN."), busy while `signing_in`, todo
   otherwise (failed too); `dictation` while `dictate.setup`'s
   state isn't `unsupported` and the machine has a Copilot key (a key record that parses, 3.1i2;
@@ -3705,6 +3715,91 @@ the Welcome's row (modules/github/CONTEXT.md). No Settings page.
   Acting. The last client to stop following the topic ends it too. A stop kills and reaps gh,
   then reads the account: a login gh saved just before (approved as it was stopped) counts,
   and gets `setup-git` as an approved one does.
+
+### 3.25g `secureboot` (the Welcome's row, Settings > Firewall)
+Turning Secure Boot on for the installer's layout: systemd-boot, the boot image
+`/efi/EFI/mars/mars.efi`, re-signed by sbctl's hook after updates; the machine's own keys,
+made by the installer or else by the helper when it enrols, kept with sbctl's list of files to
+sign on the `@boot-state` subvolume (`/var/lib/mars-boot/sbctl`, `/etc/sbctl/sbctl.conf`) so an
+undo never brings back keys the firmware no longer holds (modules/secureboot/CONTEXT.md). `SecureBoot` and `SetupMode` are read from
+efivarfs as the user when the module starts and with every read (a firmware that couldn't be
+read at start is a failed read, `unavailable`, never "no Secure Boot", and is read again on the
+next follow, `secureboot.read` or `secureboot.enroll`); whether the image is there, the firmware's platform
+key is sbctl's, whether sbctl is installed, whether every boot file is signed and listed, and
+whether Windows shares the ESP come from the root helper `/etc/mars/secureboot`
+(`status`, over `/run/mars/secureboot.sock`, which answers with or without sbctl), asked only where the firmware has a `SecureBoot`
+variable, and only when a client starts following the topic or `secureboot.read` asks (the
+Welcome's module, while its stage isn't `finished`). Nothing polls.
+- State `secureboot {read: b, applies: b, state: "off"|"setup_mode"|"pending"|"switch_off"|"on",
+  enrolling: b, message: s|null, unfinished: b, sbctl: b, unavailable: s|null, firmware_setup: b,
+  other_os: b}`. `read` once a read
+  finished, or at start where the firmware has no `SecureBoot` variable or couldn't be read.
+  `firmware_setup`, from the last firmware read, is bit 0 of the firmware's `OsIndicationsSupported` (it can be asked to open its
+  settings at the next start): while false, offer no restart into the firmware settings and say to
+  open them with the key the firmware names while it starts. `other_os`: Windows is on the ESP; a new
+  platform key changes what the TPM measures, so BitLocker asks for its recovery key once: say so
+  before turning on. `applies` only where the firmware has one and the boot image is there, and
+  sbctl is installed or the firmware's platform key is already the machine's own: show no row
+  while it is false, and ignore `state`. `sbctl` false (only with the keys in) means updates
+  won't sign the boot files again until sbctl is installed again: say so, with no button and no
+  steps. `on`: `SecureBoot` is 1. `setup_mode`: `SetupMode` is 1 (the firmware's keys
+  were cleared). `pending`: the keys went in during this boot and Secure Boot isn't on yet (it
+  turns on at the next start, or with the firmware's switch); it wins over `setup_mode`, which
+  some firmware still reports until the next start. `switch_off`: the firmware's
+  platform key is sbctl's from an earlier boot and Secure Boot is still off: only the firmware's
+  own switch turns it on. `off`: none of these. `enrolling` while `secureboot.enroll` runs (it
+  may be waiting on a password). `message` the last enrolment's failure as a sentence ("Secure
+  Boot wasn't turned on: WHY."), null after a dismissed password, from the next
+  `secureboot.enroll` on, once nobody follows, and when `state` changes; "Secure Boot wasn't
+  turned on: it stopped before it finished." when the enrolment ended without an answer, which
+  reads the state again. `unfinished` from the helper's status: the platform key is the machine's
+  own and a boot file Mars signs isn't signed by its key or isn't listed for re-signing after
+  updates, so restarting might not start, whatever this core remembers. An enrolment that put
+  the keys in and left it so ("… the keys went in, but …") keeps that sentence in `message`
+  (under a later failure, and back once that one goes) while `unfinished` stays, until a later
+  `secureboot.enroll` succeeds; neither nobody following nor a dismissed password clears it.
+  Without such a sentence (a core started since) the ui words it itself. `unavailable` why the last read failed (the helper, or a firmware
+  variable that couldn't be read), a sentence, while the state stays the last one read; null once
+  a read works. A first read that failed shows `read` and `unavailable` with `applies` false: the
+  Welcome sends `secureboot.read` again once each time it opens while it shows so, and Settings >
+  Firewall shows the row with that reason (no button, no steps) and sends it once when it opens.
+- `secureboot.read {}` → `{}` at once: reads the state again (nothing where the firmware has no
+  `SecureBoot` variable, nor while an enrolment runs).
+- `secureboot.enroll {}` *acts* → `{}` once the state shows the result. The helper asks polkit
+  `com.marslinux.secureboot.enroll` (an admin's password every time, given up after 3 min),
+  refuses while an update runs ("an update is running; try again when it finishes"; once
+  allowed it holds pacman's lock itself until it answers, so none starts meanwhile), without
+  sbctl ("sbctl isn't installed"), and, while the keys aren't in (checked before the password
+  and again under pacman's lock), outside Setup Mode, while mars-undo keeps an undo point whose
+  snapshot has no `/etc/sbctl/sbctl.conf` ("an undo point from before this computer was ready
+  for Secure Boot is still kept; try again after the next update") and where a loader on the ESP that isn't Mars's carries
+  no signature at all (a boot menu entry's file, another system's `.efi` in `EFI/*/`,
+  `shellx64.efi`, or `EFI/BOOT/BOOTX64.EFI` when it isn't systemd-boot: "… has no signature, so
+  it wouldn't start with Secure Boot on"; Mars never signs those). It signs whichever of the
+  boot image, systemd-boot on the ESP (and as `BOOTX64.EFI` where that is it), its `.signed`
+  copy and mars-undo's copies is unsigned (signed means the file's certificate table holds this
+  machine's db certificate, read by the helper itself), enrols nothing unless all of them are
+  then signed, lists the first four in sbctl's files_db so its hook signs them again after
+  updates, enrols the keys with the certificates other systems and graphics cards' option ROMs
+  are signed with kept (`sbctl enroll-keys --microsoft`, plus the firmware's own default db and
+  KEK lists where it has them), and checks all of them are still signed, signing any that isn't
+  once more. With the firmware's platform key already the machine's own (`pending`,
+  `switch_off`, `on`) it finishes instead and never enrols again: `{}` at once, without a
+  password, when every file is signed and listed; otherwise, after the password, it signs and
+  lists what is missing. A failure once the keys went in says so ("… the keys went in, but FILE
+  isn't signed. Don't restart until it is.", "FILE, FILE aren't signed. Don't restart until
+  they are.", or "… updates wouldn't sign the boot files again (WHY). Try again before the next
+  update."); the state is then `pending` (or whatever it was) with that `message` and
+  `unfinished`. `denied` for a refused,
+  dismissed or timed-out password, `failed` with the sentence `message` shows, `unavailable`
+  when the helper's socket isn't installed yet ("Secure Boot can't be turned on from here until
+  the next update."; also, before any helper is asked, where the firmware has no `SecureBoot`
+  variable), `busy` while one runs. No timeout; `denied` on a dev core.
+- The restarts: `off` and `switch_off` restart into the firmware's settings with
+  `session.reboot_firmware` (3.16) where `firmware_setup` is true, `pending` with
+  `session.reboot` unless `message` is set; both answer once systemctl did. `pending`,
+  `switch_off` or `on` with `unfinished` offers "Try again" (`secureboot.enroll`, which finishes)
+  and no restart and no firmware steps: restarting then might not start.
 
 ### 3.26 Command lines (ctl)
 `mars-core-ctl` (Rust, std only, fast start): `sub TOPIC…` (prints JSON lines), `call CMD [k=v…|JSON]`,

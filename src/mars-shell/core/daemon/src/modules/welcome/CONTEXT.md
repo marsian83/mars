@@ -37,8 +37,8 @@ can't show:
   closes, and a ui that comes back reopens it.
 - Zero idle cost: the showing topics (`ui.shown`, `settings.window`, `settings.page`) are
   followed only until the login's step is done, through the first stage, while the welcome is
-  asked or shows, and while a try runs. The row topics (`github.account`, `dictate.setup`,
-  `link`, `fingerprint.reader`, `fingerprint`) only while the stage isn't `finished` (the launcher and Settings read `left`)
+  asked or shows, and while a try runs. The row topics (`secureboot`, `github.account`,
+  `dictate.setup`, `link`, `fingerprint.reader`, `fingerprint`) only while the stage isn't `finished` (the launcher and Settings read `left`)
   or the welcome is open; rows are rebuilt only when one of them changed, or a row was hidden.
   A finished machine follows nothing after start. Starting to follow reads the topics at once,
   so a change made before the follower existed isn't missed.
@@ -58,6 +58,17 @@ can't show:
   record that doesn't parse is no key. Read once at start.
   The row maps `dictate.setup`'s one `state` (todo for off and failed, busy for installing,
   done for ready, no row for unsupported) and derives nothing itself.
+
+- Secure Boot's row is `secureboot`'s `applies`, its `state` mapped as it stands (todo for
+  every state but on, so a state added later still shows; busy while `enrolling`; done when on,
+  with no `detail`: the row's words are the ui part's, `SecureBootState`): pending is left, as
+  only a restart finishes it. The secureboot module asks its root helper only when followed or told,
+  so while the rows are followed and its topic says `read: false`, this sends it
+  `secureboot.read` (internal follows don't count as followers). Seeing the unread topic rather
+  than telling once at follow time also covers a secureboot module that starts after this one.
+  A read that failed shows `read` with `unavailable` and no row; that is asked again once each
+  time the welcome opens (`SecureBootAsks`), never on its own answer, so a helper that keeps
+  failing can't start a loop.
 
 ## Tries
 

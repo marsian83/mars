@@ -1,4 +1,7 @@
 mod lock_notifier;
+mod restart;
+#[cfg(test)]
+mod restart_tests;
 
 use std::io::ErrorKind;
 use std::process::Command;
@@ -22,19 +25,20 @@ use crate::mailbox::Cmd;
 use crate::mailbox::CmdError;
 use crate::module::BoxFuture;
 use crate::module::Ctx;
+use crate::module::DEFAULT_COMMAND_TIMEOUT;
 use crate::module::Module;
 use crate::util::now_ms;
 use crate::util::send_if_listening;
 use crate::util::spawn_detached;
+use restart::Restart;
 
 const FOLLOW_AGAIN_AFTER: Duration = Duration::from_secs(5);
 const ASK_NOTIFIER_AGAIN_AFTER: Duration = Duration::from_mins(5);
 const QUEUED_SIGNALS: usize = 16;
-const ACTIONS: [(&str, &str, &[&str]); 6] = [
+const ACTIONS: [(&str, &str, &[&str]); 5] = [
     ("session.lock", "mars-screen-lock", &[]),
     ("session.sleep", "mars-sleep", &[]),
     ("session.logout", "uwsm", &["stop"]),
-    ("session.reboot", "systemctl", &["reboot"]),
     ("session.poweroff", "systemctl", &["poweroff"]),
     ("session.hibernate", "systemctl", &["hibernate"]),
 ];
@@ -51,6 +55,12 @@ impl Module for Session {
             ("session".into(), Kind::State),
             ("session.events".into(), Kind::Events),
         ]
+    }
+
+    fn timeout(&self, verb: &str) -> Option<Duration> {
+        Restart::asked_by(verb)
+            .is_none()
+            .then_some(DEFAULT_COMMAND_TIMEOUT)
     }
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
@@ -181,6 +191,12 @@ fn act(name: &str, args: &[&str]) -> Result<(), CmdError> {
 }
 
 fn answer(ctx: &Ctx, cmd: Cmd) {
+    if let Some(restart) = Restart::asked_by(&cmd.verb) {
+        return match ctx.acting() {
+            Ok(()) => answer_once_restarting(ctx, restart, cmd),
+            Err(error) => cmd.reply.err(error),
+        };
+    }
     let reply = match ACTIONS.iter().find(|(verb, ..)| *verb == cmd.verb) {
         Some((_, name, args)) => ctx
             .acting()
@@ -189,6 +205,13 @@ fn answer(ctx: &Ctx, cmd: Cmd) {
         None => Err(CmdError::unknown(format!("no command {}", cmd.verb))),
     };
     cmd.reply.send(reply);
+}
+
+fn answer_once_restarting(ctx: &Ctx, restart: Restart, cmd: Cmd) {
+    let reply = cmd.reply;
+    ctx.spawn(async move {
+        reply.send(restart.started().await.map(|()| json!({})));
+    });
 }
 
 async fn run(ctx: Ctx) -> anyhow::Result<()> {

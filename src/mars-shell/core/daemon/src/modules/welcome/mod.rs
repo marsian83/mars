@@ -3,6 +3,9 @@ mod note;
 mod progress;
 mod rows;
 mod runner;
+mod secure_boot_asks;
+#[cfg(test)]
+mod secure_boot_tests;
 mod showing;
 #[cfg(test)]
 mod tests;

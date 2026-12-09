@@ -652,6 +652,39 @@ _Avoid_: exception, hole, open port
 without removing them; turning it off brings them back as they were.
 _Avoid_: shields up, lockdown
 
+## Secure Boot
+
+**Secure Boot**:
+The firmware starting only boot images signed with keys it trusts. Mars's keys are made by the
+installer and put into the firmware from the Welcome or Settings > Firewall; turning it on is
+`secureboot` in code.
+_Avoid_: UEFI security, verified boot
+
+**Setup Mode**:
+The firmware's state with its keys cleared, the only one in which new keys can go in. The
+person reaches it in the firmware's own settings; Mars only restarts into them.
+_Avoid_: key reset (in UI text, except to quote the firmware's own option)
+
+**Restart pending**:
+Mars's keys went into the firmware during this boot and Secure Boot isn't on yet: a restart
+finishes it, on firmware that turns it on by itself; on the rest it becomes Almost on. Never
+shown as done. `pending` in code; enrolling keys is `enroll`
+in code only.
+_Avoid_: enrolled, enrol (in UI text)
+
+**Almost on**:
+Mars's keys went into the firmware in an earlier boot, and Secure Boot is still off: the
+firmware didn't turn it on by itself, so the person turns it on in the firmware settings.
+`switch_off` in code. Never shown as done.
+_Avoid_: pending (for this state), enrolled
+
+**Unfinished**:
+Mars's keys went into the firmware, but a boot file Mars signs isn't signed, or isn't listed for
+sbctl to sign again after updates: restarting then wouldn't start, or the next update would
+leave it unsigned. Try again finishes it without putting the keys in again. `unfinished` in
+code; finishing is `enroll` too.
+_Avoid_: half-enrolled, partial
+
 ## Fingerprint
 
 **Fingerprint**:

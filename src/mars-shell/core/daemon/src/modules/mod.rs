@@ -50,6 +50,7 @@ mod power;
 mod props;
 mod record;
 mod region;
+mod secureboot;
 mod session;
 mod settings;
 mod setup;
@@ -159,6 +160,7 @@ fn machine_modules() -> Vec<Arc<dyn Module>> {
         Arc::new(users::Users),
         Arc::new(region::Region),
         Arc::new(firewall::Firewall),
+        Arc::new(secureboot::SecureBoot),
         Arc::new(about::About),
         Arc::new(startup::Startup),
         Arc::new(drivers::Drivers),

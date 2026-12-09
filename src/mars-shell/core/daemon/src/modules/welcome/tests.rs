@@ -146,13 +146,13 @@ fn a_paired_device_or_a_print_is_done_with_its_name() {
             Found {
                 id: RowId::Phone,
                 now: Now::Done {
-                    detail: "Linked to Alice's phone.".into()
+                    detail: Some("Linked to Alice's phone.".into())
                 }
             },
             Found {
                 id: RowId::Fingerprint,
                 now: Now::Done {
-                    detail: "Right thumb added.".into()
+                    detail: Some("Right thumb added.".into())
                 }
             },
         ]
@@ -216,7 +216,7 @@ fn dictation_is_busy_while_it_installs_and_done_once_ready() {
     assert_eq!(
         dictation(&ready),
         Some(Now::Done {
-            detail: "Ready. Hold the Copilot key and talk.".into()
+            detail: Some("Ready. Hold the Copilot key and talk.".into())
         })
     );
 }
@@ -250,7 +250,7 @@ fn github_is_busy_while_signing_in_and_done_once_signed_in() {
     assert_eq!(
         github(&signed_in),
         Some(Now::Done {
-            detail: "Signed in as alice.".into()
+            detail: Some("Signed in as alice.".into())
         })
     );
 }
@@ -312,7 +312,7 @@ fn a_row_done_now_wins_over_hidden_and_says_how() {
     let found = [Found {
         id: RowId::Phone,
         now: Now::Done {
-            detail: "Linked to Bob's tablet.".into(),
+            detail: Some("Linked to Bob's tablet.".into()),
         },
     }];
     let hidden = BTreeSet::from([RowId::Phone]);

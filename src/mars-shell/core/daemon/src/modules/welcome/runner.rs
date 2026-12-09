@@ -7,6 +7,7 @@ use super::followed::Followed;
 use super::note;
 use super::progress::{Greeting, Progress, Stage};
 use super::rows::{self, Found, Row, RowId};
+use super::secure_boot_asks::SecureBootAsks;
 use super::showing::{self, Showing};
 use super::trying::{self, TryKey, Trying};
 use crate::hub::Hub;
@@ -27,6 +28,7 @@ const UNHIDE: &str = "welcome.unhide";
 const TRY: &str = "welcome.try";
 const UI_OPEN: &str = "ui.open";
 const UI_CLOSE: &str = "ui.close";
+const SECURE_BOOT_READ: &str = "secureboot.read";
 
 pub(super) struct Runner {
     progress: Progress,
@@ -41,6 +43,7 @@ pub(super) struct Runner {
     found: Vec<Found>,
     rows: Vec<Row>,
     row_topics: Followed,
+    secure_boot_asks: SecureBootAsks,
 }
 
 enum Heard {
@@ -66,6 +69,7 @@ impl Runner {
             found: Vec::new(),
             rows: Vec::new(),
             row_topics: Followed::idle(&rows::TOPICS),
+            secure_boot_asks: SecureBootAsks::default(),
         };
         runner.follow_what_matters(&ctx.hub);
         runner.settle(ctx).await;
@@ -159,16 +163,32 @@ impl Runner {
             tell_the_panel(ctx, UI_OPEN);
         }
         self.see(now);
+        if self.showing.welcome_shows() {
+            self.ask_secure_boot(&ctx.hub);
+        }
     }
 
     fn see(&mut self, showing: Showing) {
         if showing.welcome_shows() {
             self.asked_open = false;
+            if !self.showing.welcome_shows() {
+                self.secure_boot_asks.welcome_opened();
+            }
         }
         self.showing = showing;
     }
 
+    fn ask_secure_boot(&mut self, hub: &Hub) {
+        if self
+            .secure_boot_asks
+            .read_now(hub.get(rows::SECURE_BOOT).as_ref())
+        {
+            hub.tell(rows::SECURE_BOOT, SECURE_BOOT_READ, json!({}));
+        }
+    }
+
     fn read_rows(&mut self, hub: &Hub) {
+        self.ask_secure_boot(hub);
         self.found = rows::found_in(hub, self.copilot_key.as_ref());
         for row in rows::done_now(&self.found) {
             self.progress.remember_done(row);
@@ -257,8 +277,9 @@ fn tell_the_panel(ctx: &Ctx, verb: &str) {
 }
 
 fn row_of(args: &Value) -> Result<RowId, CmdError> {
-    RowId::deserialize(args.get("row").unwrap_or(&Value::Null))
-        .map_err(|_| CmdError::bad_request("row: github, dictation, phone or fingerprint".into()))
+    RowId::deserialize(args.get("row").unwrap_or(&Value::Null)).map_err(|_| {
+        CmdError::bad_request("row: secureboot, github, dictation, phone or fingerprint".into())
+    })
 }
 
 fn key_of(args: &Value) -> Result<Option<TryKey>, CmdError> {
