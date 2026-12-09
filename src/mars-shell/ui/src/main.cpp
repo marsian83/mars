@@ -58,6 +58,8 @@ Process processOf(const Arguments &arguments)
                 u"SettingsApp"_s};
     if (arguments.app == u"files")
         return {u"files.pid"_s, kAppIdPrefix + u"files"_s + devSuffix, u"ctl"_s, u"ExplorerApp"_s};
+    if (arguments.app == u"viewer")
+        return {u"viewer.pid"_s, kAppIdPrefix + u"viewer"_s + devSuffix, u"ctl"_s, u"ViewerApp"_s};
     if (arguments.app == u"store")
         return {u"store.pid"_s, kAppIdPrefix + u"store"_s + devSuffix, u"ctl"_s, u"StoreApp"_s};
     if (arguments.app == u"calculator")

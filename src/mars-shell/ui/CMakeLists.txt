@@ -43,6 +43,7 @@ set_source_files_properties(
     qml/panels/explorer/ExplorerApp.qml
     qml/store/StoreApp.qml
     qml/calculator/CalculatorApp.qml
+    qml/viewer/ViewerApp.qml
     PROPERTIES QT_QML_SINGLETON_TYPE FALSE)
 set_source_files_properties(
     qml/design/base/Tokens.qml
@@ -60,7 +61,7 @@ file(GLOB MARS_QML RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS
      qml/*.qml qml/design/*/*.qml qml/design/parts/*/*.qml qml/design/parts/*/*.js qml/bar/*.qml qml/dev/*.qml
      qml/osd/*.qml qml/sound/*.qml qml/notifications/*.qml qml/calendar/*.qml qml/bluetooth/*.qml
      qml/emoji/*.qml qml/launcher/*.qml qml/power/*.qml qml/lock/*.qml qml/panels/*/*.qml
-     qml/panels/*/*/*.qml qml/panels/*/*/*/*.qml qml/clipboard/*.qml qml/session/*.qml qml/polkit/*.qml qml/lens/*.qml qml/overview/*.qml qml/settings/*.qml qml/settings/*/*.qml qml/settings/*/*/*.qml qml/setup/*.qml qml/store/*.qml qml/welcome/*.qml qml/wallpaper/*.qml qml/calculator/*.qml)
+     qml/panels/*/*/*.qml qml/panels/*/*/*/*.qml qml/clipboard/*.qml qml/session/*.qml qml/polkit/*.qml qml/lens/*.qml qml/overview/*.qml qml/settings/*.qml qml/settings/*/*.qml qml/settings/*/*/*.qml qml/setup/*.qml qml/store/*.qml qml/welcome/*.qml qml/wallpaper/*.qml qml/calculator/*.qml qml/viewer/*.qml)
 
 set(MARS_UI_QML_CACHEGEN "$ENV{MARS_UI_QML_CACHEGEN}" CACHE STRING "off: QML is not compiled to C++")
 set(MARS_UI_RIG "$ENV{MARS_UI_RIG}" CACHE STRING "on: the build can run offscreen and hot reload its QML")

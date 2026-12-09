@@ -10,7 +10,7 @@ namespace {
 bool knownApp(const QString &name)
 {
     return name.isEmpty() || name == u"settings" || name == u"files" || name == u"store"
-           || name == u"calculator";
+           || name == u"calculator" || name == u"viewer";
 }
 
 }
@@ -18,7 +18,7 @@ bool knownApp(const QString &name)
 void printUsage()
 {
     std::fprintf(stderr, "usage: mars-ui [--profile dev|live] [--output NAME] [--bar-of CONNECTOR] "
-                         "[--socket PATH] [--gallery] [--app settings|files|store|calculator]\n");
+                         "[--socket PATH] [--gallery] [--app settings|files|store|calculator|viewer]\n");
 }
 
 std::optional<Arguments> parseArguments(int argc, char **argv)

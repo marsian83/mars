@@ -34,7 +34,7 @@ QtObject {
         if (files.length === 1 && browser.opensAsFolder(files[0]))
             browser.goTo(files[0].path)
         else if (opened.length > 0)
-            browser.unpacked(opened, paths => browser.run("handlers.open", { paths: paths }, null))
+            browser.unpacked(opened, paths => browser.run("handlers.open", { paths: paths, order: browser.order }, null))
     }
     function openIn(paths: list<string>, app: string, remember: bool): void {
         browser.unpacked(paths, local => browser.run("handlers.open", { paths: local, app: app, remember: remember }, null))
