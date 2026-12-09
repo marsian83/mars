@@ -304,10 +304,11 @@ under `--state`, for an unknown or unlinked device), `MicrophoneSource() -> s`, 
 `--state` only kept, nothing aimed) and the signal `SoundChanged`; the meanings are in
 `../audio/CONTEXT.md`.
 
-Camera: `Cameras() -> a(sssas)` (key, state, detail, lenses), `CameraSource() -> (ss)` (key or
-"" for the laptop's own, lens), `SetCameraSource(s device, s lens)` (refused with words under
-`--state` without a test feed, when mars-camera isn't running, for a lens the device lacks) and
-the signal `CamerasChanged`; the meanings are in `../camera/CONTEXT.md`.
+Camera: `Cameras() -> a(ssssas)` (key, state, detail, lens, lenses; withheld paired devices
+have a row even while unlinked), `SetCameraLens(s device, s lens)` (refused with words for a
+device that isn't paired or a lens it lacks), `SetCameraOffered(s device, b on)` (refused for a
+device that isn't paired; answers once applied) and the signal `CamerasChanged`; none of them starts a camera (only the camera service's `want`
+does); the meanings are in `../camera/CONTEXT.md`.
 
 Device info (`device_info.rs` reads it, the registry keeps it): `DeviceInfo() -> a(sa{sv})`
 (key; battery u 0-100, charging b, fullIn i (-1 = not charging), temperature d (the battery's,
@@ -393,9 +394,15 @@ is ignored, `Forget` drops it.
 screen is listed by `Displays` as able and off; the display packets are in the capabilities
 answer; `SetDisplay` is refused under `--state` (on and off); `Forget` drops the row.
 
-`tests/camera.rs`: a fake mars-camera monitor on a Unix socket (`MARS_LINK_CAMERA_FEED`) and the
-device by hand: its state brings the offer and a `ready` row, `SetCameraSource` sends `use` and
-keeps the lens, the monitor's `want` sends `start` with that lens, 15 records reach the monitor
-byte for byte and bring one `ack`, the monitor's `state` turns the row `on`, its `keyframe` and
-`want` off reach the device, and the device dropping its link sends `gone`. Without a feed under
-`--state`, `SetCameraSource` is refused.
+`tests/camera.rs`: a fake camera service on a Unix socket (`MARS_LINK_CAMERA_FEED`) and the
+device by hand: its state brings the offer and a `ready` row, `SetCameraLens` keeps the lens and
+sends nothing, the service's `want` sends `start` with that lens, 15 records reach the service
+byte for byte, bring one `ack` and turn the row `on`, its `keyframe` and `want` off reach the
+device, `SetCameraOffered` off sends `gone` and shows `withheld`, on offers again, the device
+dropping its link sends `gone`, and withholding it then gives a `withheld` row with no lenses.
+Withheld while streaming, it is sent `stop`, its frames go nowhere, and offered again it starts
+only on a new `want`. A feed that closes as it opens is opened again 1 s, then 2 s later (2 to
+4 opens in 3.5 s), and the next one that stays gets the offer. 120 frames of 32 KiB into a feed
+that isn't read bring a `keyframe`; once the feed is drained, a frame more than a second later
+brings another, and the keyframe after it is the next thing the feed hears. Without a feed,
+lens and offer choices need a paired device's key (a key that isn't one is invalid arguments).

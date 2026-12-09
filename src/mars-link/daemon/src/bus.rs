@@ -18,7 +18,6 @@ use zbus::zvariant::Type;
 
 use crate::cameras::CameraRow;
 use crate::cameras::Cameras;
-use crate::cameras::SourceRow;
 use crate::clipboard::text_packet;
 use crate::device_info;
 use crate::device_info::DeviceInfoRow;
@@ -50,6 +49,7 @@ use crate::sound::TogetherRow;
 pub(crate) const BUS_NAME: &str = "org.mars.Link";
 pub(crate) const OBJECT_PATH: &str = "/org/mars/Link";
 const CANT_OPEN_LINKS: &str = "has an app that can't open links yet";
+const NOT_PAIRED: &str = "isn't a paired device";
 const SETUP_SIGNAL_GAP: Duration = Duration::from_millis(250);
 
 #[derive(Serialize, Type)]
@@ -286,16 +286,18 @@ impl LinkService {
         self.cameras.rows()
     }
 
-    fn camera_source(&self) -> SourceRow {
-        self.cameras.source()
+    async fn set_camera_lens(&self, device: String, lens: String) -> fdo::Result<()> {
+        self.paired_device(&device).await?;
+        self.cameras
+            .set_lens(device, lens)
+            .await
+            .map_err(fdo::Error::Failed)
     }
 
-    async fn set_camera_source(&self, device: String, lens: String) -> fdo::Result<()> {
-        if !device.is_empty() {
-            device_key(&device)?;
-        }
+    async fn set_camera_offered(&self, device: String, on: bool) -> fdo::Result<()> {
+        self.paired_device(&device).await?;
         self.cameras
-            .set_source(device, lens)
+            .set_offered(device, on)
             .await
             .map_err(fdo::Error::Failed)
     }
@@ -486,6 +488,14 @@ impl LinkService {
         Ok(devices.into_iter().map(|device| device.key).collect())
     }
 
+    async fn paired_device(&self, device: &str) -> fdo::Result<()> {
+        device_key(device)?;
+        if self.paired().await?.iter().any(|key| key == device) {
+            return Ok(());
+        }
+        Err(fdo::Error::Failed(format!("{device} {NOT_PAIRED}")))
+    }
+
     async fn send_to_linked(&self, device: &str, packet: Vec<u8>) -> fdo::Result<bool> {
         let sent = self
             .node
@@ -525,6 +535,10 @@ mod tests {
         assert_eq!(
             DisplayRow::SIGNATURE,
             <(String, bool, String, String)>::SIGNATURE
+        );
+        assert_eq!(
+            <CameraRow>::SIGNATURE,
+            <(String, String, String, String, Vec<String>)>::SIGNATURE
         );
     }
 }

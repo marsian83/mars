@@ -1,6 +1,7 @@
 mod device;
 mod monitor;
 
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::env;
@@ -27,6 +28,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
+use tokio::sync::watch;
 use zbus::Connection;
 use zbus::object_server::SignalEmitter;
 
@@ -41,16 +43,15 @@ use crate::devices::Devices;
 use crate::packet::Packet;
 use crate::state_files;
 
-pub(crate) type SourceRow = (String, String);
-
 const FEED_FOR_TESTS: &str = "MARS_LINK_CAMERA_FEED";
-const RUNTIME_DIR: &str = "XDG_RUNTIME_DIR";
 const CHOICES_FILE: &str = "camera.json";
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(30);
+const HEALTHY_AFTER: Duration = Duration::from_secs(5);
+const RECORDS_QUEUED: usize = 30;
 const KNOWN_LENSES: [&str; 2] = ["back", "front"];
 const OFF_IN_THIS_MODE: &str = "the camera is off in this mode";
-const NOT_RUNNING: &str = "mars-camera isn't running";
+const NOT_RUNNING: &str = "the camera service isn't running";
 const STOPPING: &str = "mars-link is stopping";
 
 enum Event {
@@ -59,39 +60,40 @@ enum Event {
         device: PublicKey,
         body: Value,
     },
-    Record {
-        device: PublicKey,
-        message: Vec<u8>,
-    },
+    RecordsDropped,
     Monitor {
         generation: u64,
         heard: Option<FromMonitor>,
     },
-    SetSource {
+    SetLens {
         key: String,
         lens: String,
         reply: oneshot::Sender<Result<(), String>>,
+    },
+    SetOffered {
+        key: String,
+        on: bool,
+        reply: oneshot::Sender<()>,
     },
     Forget {
         device: PublicKey,
     },
 }
 
-#[derive(Default)]
-struct Shown {
-    rows: Vec<CameraRow>,
-    source: SourceRow,
-}
-
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Choices {
+    #[serde(default)]
     lenses: HashMap<String, String>,
+    #[serde(default)]
+    withheld: BTreeSet<String>,
 }
 
 #[derive(Clone)]
 pub(crate) struct Cameras {
     events: mpsc::UnboundedSender<Event>,
-    shown: Arc<Mutex<Shown>>,
+    records: mpsc::Sender<(PublicKey, Vec<u8>)>,
+    dropped: Arc<Mutex<HashSet<PublicKey>>>,
+    shown: Arc<Mutex<Vec<CameraRow>>>,
 }
 
 impl Cameras {
@@ -102,15 +104,20 @@ impl Cameras {
         devices: &Devices,
     ) -> (Self, Pending) {
         let (events, heard) = mpsc::unbounded_channel();
-        let shown = Arc::new(Mutex::new(Shown::default()));
+        let (records, recorded) = mpsc::channel(RECORDS_QUEUED);
+        let dropped = Arc::new(Mutex::new(HashSet::new()));
+        let shown = Arc::new(Mutex::new(Vec::new()));
         let choices_file = state_dir.join(CHOICES_FILE);
         let choices = state_files::read_json::<Choices>(&choices_file)
             .inspect_err(|error| log::warn!("the camera choices weren't read: {error}"))
             .ok()
             .flatten()
             .unwrap_or_default();
+        let (saving, saved) = watch::channel(choices.clone());
         let cameras = Self {
             events: events.clone(),
+            records,
+            dropped: Arc::clone(&dropped),
             shown: Arc::clone(&shown),
         };
         let actor = Actor {
@@ -121,13 +128,15 @@ impl Cameras {
             names: HashMap::new(),
             wanted: HashSet::new(),
             choices,
-            choices_file,
+            saving,
+            dropped,
             monitor: None,
             generation: 0,
+            opened_at: None,
+            healthy: false,
+            quiet: false,
             retry_at: None,
             backoff: FIRST_RETRY,
-            source: String::new(),
-            showing: String::new(),
             shown,
             bus: None,
         };
@@ -137,7 +146,14 @@ impl Cameras {
                 forgetting.forget(key);
             }
         });
-        (cameras, Pending { actor, heard })
+        let pending = Pending {
+            actor,
+            heard,
+            recorded,
+            saved,
+            choices_file,
+        };
+        (cameras, pending)
     }
 
     fn tell(&self, event: Event) {
@@ -145,17 +161,19 @@ impl Cameras {
     }
 
     pub(crate) fn rows(&self) -> Vec<CameraRow> {
-        lock(&self.shown).rows.clone()
+        lock(&self.shown).clone()
     }
 
-    pub(crate) fn source(&self) -> SourceRow {
-        lock(&self.shown).source.clone()
-    }
-
-    pub(crate) async fn set_source(&self, key: String, lens: String) -> Result<(), String> {
+    pub(crate) async fn set_lens(&self, key: String, lens: String) -> Result<(), String> {
         let (reply, answer) = oneshot::channel();
-        self.tell(Event::SetSource { key, lens, reply });
+        self.tell(Event::SetLens { key, lens, reply });
         answer.await.unwrap_or_else(|_| Err(STOPPING.to_owned()))
+    }
+
+    pub(crate) async fn set_offered(&self, key: String, on: bool) -> Result<(), String> {
+        let (reply, answer) = oneshot::channel();
+        self.tell(Event::SetOffered { key, on, reply });
+        answer.await.map_err(|_| STOPPING.to_owned())
     }
 
     pub(crate) fn devices_changed(&self) {
@@ -177,10 +195,10 @@ impl Cameras {
         if !record::is_camera(message) {
             return false;
         }
-        self.tell(Event::Record {
-            device: peer,
-            message: message.to_vec(),
-        });
+        let queued = self.records.try_send((peer, message.to_vec())).is_ok();
+        if !queued && lock(&self.dropped).insert(peer) {
+            self.tell(Event::RecordsDropped);
+        }
         true
     }
 
@@ -193,26 +211,35 @@ fn feed_path(radios: Radios) -> Option<PathBuf> {
     if !radios.on() {
         return env::var_os(FEED_FOR_TESTS).map(PathBuf::from);
     }
-    let Some(runtime) = env::var_os(RUNTIME_DIR) else {
-        log::warn!("no camera feed: {RUNTIME_DIR} is not set");
-        return None;
-    };
-    Some(
-        PathBuf::from(runtime)
-            .join(feed::SOCKET_DIR)
-            .join(feed::SOCKET_NAME),
-    )
+    Some(PathBuf::from(feed::SOCKET))
 }
 
 pub(crate) struct Pending {
     actor: Actor,
     heard: mpsc::UnboundedReceiver<Event>,
+    recorded: mpsc::Receiver<(PublicKey, Vec<u8>)>,
+    saved: watch::Receiver<Choices>,
+    choices_file: PathBuf,
 }
 
 impl Pending {
     pub(crate) fn run(mut self, bus: Connection) -> tokio::task::JoinHandle<()> {
         self.actor.bus = Some(bus);
-        tokio::spawn(self.actor.run(self.heard))
+        tokio::spawn(save_in_turn(self.choices_file, self.saved));
+        tokio::spawn(self.actor.run(self.heard, self.recorded))
+    }
+}
+
+async fn save_in_turn(path: PathBuf, mut choices: watch::Receiver<Choices>) {
+    while choices.changed().await.is_ok() {
+        let latest = choices.borrow_and_update().clone();
+        let path = path.clone();
+        let saved =
+            tokio::task::spawn_blocking(move || state_files::write_private_json(&path, &latest))
+                .await;
+        if let Ok(Err(error)) = saved {
+            log::warn!("the camera choices weren't saved: {error}");
+        }
     }
 }
 
@@ -224,19 +251,25 @@ struct Actor {
     names: HashMap<String, String>,
     wanted: HashSet<String>,
     choices: Choices,
-    choices_file: PathBuf,
+    saving: watch::Sender<Choices>,
+    dropped: Arc<Mutex<HashSet<PublicKey>>>,
     monitor: Option<MonitorLink>,
     generation: u64,
+    opened_at: Option<Instant>,
+    healthy: bool,
+    quiet: bool,
     retry_at: Option<Instant>,
     backoff: Duration,
-    source: String,
-    showing: String,
-    shown: Arc<Mutex<Shown>>,
+    shown: Arc<Mutex<Vec<CameraRow>>>,
     bus: Option<Connection>,
 }
 
 impl Actor {
-    async fn run(mut self, mut heard: mpsc::UnboundedReceiver<Event>) {
+    async fn run(
+        mut self,
+        mut heard: mpsc::UnboundedReceiver<Event>,
+        mut recorded: mpsc::Receiver<(PublicKey, Vec<u8>)>,
+    ) {
         if self.feed.is_some() {
             self.connect().await;
         }
@@ -246,11 +279,13 @@ impl Actor {
             let retry_at = self.retry_at;
             let woke = tokio::select! {
                 event = heard.recv() => Woke::from(event),
+                Some((device, message)) = recorded.recv() => Woke::Record(device, message),
                 () = sleep_until(retry_at) => Woke::Timer,
             };
             let changed = match woke {
                 Woke::Closed => return,
                 Woke::Event(event) => self.handle(event).await,
+                Woke::Record(device, message) => self.record(&device.to_string(), &message).await,
                 Woke::Timer => {
                     self.retry_at = None;
                     self.follow().await;
@@ -274,7 +309,10 @@ impl Actor {
                 let key = device.to_string();
                 if !self.devices.contains_key(&key) {
                     self.follow_devices().await;
-                    let name = self.names.get(&key).cloned().unwrap_or_default();
+                    let Some(name) = self.names.get(&key).cloned() else {
+                        log::debug!("a camera state from a device that isn't linked was dropped");
+                        return false;
+                    };
                     self.devices
                         .insert(key.clone(), CameraDevice::new(device, name));
                 }
@@ -284,8 +322,8 @@ impl Actor {
                 self.follow().await;
                 true
             }
-            Event::Record { device, message } => {
-                self.record(&device.to_string(), &message).await;
+            Event::RecordsDropped => {
+                self.records_dropped().await;
                 false
             }
             Event::Monitor { generation, heard } => {
@@ -295,36 +333,103 @@ impl Actor {
                 self.heard(heard).await;
                 true
             }
-            Event::SetSource { key, lens, reply } => {
-                let answer = self.set_source(key, lens).await;
+            Event::SetLens { key, lens, reply } => {
+                let answer = self.set_lens(key, lens).await;
+                self.publish().await;
                 reply.send(answer).ok();
-                true
+                false
+            }
+            Event::SetOffered { key, on, reply } => {
+                self.set_offered(key, on).await;
+                self.publish().await;
+                reply.send(()).ok();
+                false
             }
             Event::Forget { device } => {
-                let key = device.to_string();
-                self.unlinked(&key);
-                self.wanted.remove(&key);
-                if self.choices.lenses.remove(&key).is_some() {
-                    self.save_choices();
-                }
+                self.forget(&device.to_string());
                 true
             }
+        }
+    }
+
+    async fn set_offered(&mut self, key: String, on: bool) {
+        let changed = if on {
+            self.choices.withheld.remove(&key)
+        } else {
+            self.choices.withheld.insert(key)
+        };
+        if changed {
+            self.save_choices();
+            self.follow().await;
+        }
+    }
+
+    async fn records_dropped(&mut self) {
+        let dropped: Vec<PublicKey> = lock(&self.dropped).drain().collect();
+        let now = Instant::now();
+        let mut asked = Vec::new();
+        for peer in dropped {
+            if let Some(camera) = self.devices.get_mut(&peer.to_string())
+                && camera.started.is_some()
+            {
+                camera.waits_for_keyframe = true;
+                if camera.keyframe_due(now) {
+                    asked.push(peer);
+                }
+            }
+        }
+        for peer in asked {
+            self.send(peer, packets::KEYFRAME, json!({})).await;
+        }
+    }
+
+    fn forget(&mut self, key: &str) {
+        self.unlinked(key);
+        let lens = self.choices.lenses.remove(key).is_some();
+        let withheld = self.choices.withheld.remove(key);
+        if lens || withheld {
+            self.save_choices();
         }
     }
 
     async fn heard(&mut self, heard: Option<FromMonitor>) {
         match heard {
             None => {
-                log::info!("the camera feed closed");
-                self.monitor = None;
-                self.wanted.clear();
-                self.showing.clear();
-                for camera in self.devices.values_mut() {
-                    camera.offered = None;
-                }
+                self.closed();
                 self.follow().await;
             }
-            Some(FromMonitor::Want { on, key }) => {
+            Some(heard) => {
+                self.healthy = true;
+                self.heard_from_monitor(heard).await;
+            }
+        }
+    }
+
+    fn closed(&mut self) {
+        let lasted = self
+            .opened_at
+            .is_some_and(|opened| opened.elapsed() >= HEALTHY_AFTER);
+        if self.healthy || lasted {
+            log::info!("the camera feed closed");
+            self.backoff = FIRST_RETRY;
+            self.quiet = false;
+        } else {
+            log::debug!("the camera feed closed as it opened");
+        }
+        self.monitor = None;
+        self.opened_at = None;
+        self.healthy = false;
+        self.wanted.clear();
+        for camera in self.devices.values_mut() {
+            camera.offered = None;
+        }
+        self.retry_at = Some(Instant::now() + self.backoff);
+        self.backoff = (self.backoff * 2).min(LAST_RETRY);
+    }
+
+    async fn heard_from_monitor(&mut self, heard: FromMonitor) {
+        match heard {
+            FromMonitor::Want { on, key } => {
                 if on {
                     self.wanted.insert(key);
                 } else {
@@ -332,17 +437,13 @@ impl Actor {
                 }
                 self.follow().await;
             }
-            Some(FromMonitor::Keyframe { key }) => {
+            FromMonitor::Keyframe { key } => {
                 if let Some(camera) = self.devices.get(&key)
                     && camera.started.is_some()
                 {
                     let peer = camera.peer;
                     self.send(peer, packets::KEYFRAME, json!({})).await;
                 }
-            }
-            Some(FromMonitor::State { source, showing }) => {
-                self.source = source;
-                self.showing = showing;
             }
         }
     }
@@ -373,6 +474,7 @@ impl Actor {
     }
 
     fn unlinked(&mut self, key: &str) {
+        self.wanted.remove(key);
         let Some(camera) = self.devices.remove(key) else {
             return;
         };
@@ -392,9 +494,8 @@ impl Actor {
         };
         let mut packets = Vec::new();
         for (key, camera) in &mut self.devices {
-            let offer = camera
-                .offerable()
-                .then(|| (camera.name.clone(), camera.lenses.clone()));
+            let offerable = camera.offerable() && !self.choices.withheld.contains(key);
+            let offer = offerable.then(|| (camera.name.clone(), camera.lenses.clone()));
             if offer != camera.offered {
                 let key = key.clone();
                 match &offer {
@@ -407,7 +508,10 @@ impl Actor {
                 }
                 camera.offered = offer;
             }
-            let lens = (camera.offerable() && self.wanted.contains(key))
+            if camera.offered.is_none() {
+                self.wanted.remove(key);
+            }
+            let lens = (offerable && self.wanted.contains(key))
                 .then(|| camera.lens_for(self.choices.lenses.get(key)));
             if lens != camera.started {
                 packets.push((camera.peer, start_or_stop(lens.as_deref())));
@@ -433,9 +537,13 @@ impl Actor {
     }
 
     async fn connect_if_wanted(&mut self) {
-        let wanted = self.feed.is_some()
-            && self.monitor.is_none()
-            && self.devices.values().any(CameraDevice::offerable);
+        if self.feed.is_none() || self.monitor.is_some() {
+            return;
+        }
+        let wanted = self
+            .devices
+            .iter()
+            .any(|(key, camera)| camera.offerable() && !self.choices.withheld.contains(key));
         if !wanted {
             self.retry_at = None;
             self.backoff = FIRST_RETRY;
@@ -446,32 +554,33 @@ impl Actor {
         }
     }
 
-    async fn connect(&mut self) -> bool {
+    async fn connect(&mut self) {
         let Some(path) = &self.feed else {
-            return false;
+            return;
         };
         self.generation += 1;
         match MonitorLink::connect(path, self.generation, &self.events).await {
             Ok(monitor) => {
-                log::info!("the camera feed is open");
+                if self.quiet {
+                    log::debug!("the camera feed is open again");
+                } else {
+                    log::info!("the camera feed is open");
+                }
+                self.quiet = true;
                 self.monitor = Some(monitor);
+                self.opened_at = Some(Instant::now());
+                self.healthy = false;
                 self.retry_at = None;
-                self.backoff = FIRST_RETRY;
-                true
             }
             Err(error) => {
                 log::debug!("the camera feed didn't open: {error}");
                 self.retry_at = Some(Instant::now() + self.backoff);
                 self.backoff = (self.backoff * 2).min(LAST_RETRY);
-                false
             }
         }
     }
 
-    async fn set_source(&mut self, key: String, lens: String) -> Result<(), String> {
-        if self.feed.is_none() {
-            return Err(OFF_IN_THIS_MODE.to_owned());
-        }
+    async fn set_lens(&mut self, key: String, lens: String) -> Result<(), String> {
         if !lens.is_empty() && !KNOWN_LENSES.contains(&lens.as_str()) {
             return Err(format!("there is no {lens} camera"));
         }
@@ -481,61 +590,65 @@ impl Actor {
         {
             return Err(format!("{} has no {lens} camera", camera.name));
         }
-        if self.monitor.is_none() && !self.connect().await {
-            return Err(NOT_RUNNING.to_owned());
+        let chosen = (!lens.is_empty()).then_some(lens);
+        let before = match &chosen {
+            Some(lens) => self.choices.lenses.insert(key, lens.clone()),
+            None => self.choices.lenses.remove(&key),
+        };
+        if before != chosen {
+            self.save_choices();
         }
-        if let Some(monitor) = &self.monitor {
-            monitor.tell(&ToMonitor::Use { key: key.clone() });
-        }
-        if !key.is_empty() && !lens.is_empty() {
-            let before = self.choices.lenses.insert(key.clone(), lens);
-            if before != self.choices.lenses.get(&key).cloned() {
-                self.save_choices();
-            }
-        }
-        self.source = key;
         self.follow().await;
         Ok(())
     }
 
     fn save_choices(&self) {
-        if let Err(error) = state_files::write_private_json(&self.choices_file, &self.choices) {
-            log::warn!("the camera choices weren't saved: {error}");
-        }
+        self.saving.send_replace(self.choices.clone());
     }
 
-    async fn record(&mut self, key: &str, message: &[u8]) {
+    async fn record(&mut self, key: &str, message: &[u8]) -> bool {
         let Some((frame, access_unit)) = CameraFrame::read(message) else {
-            return;
+            return false;
         };
         let Some(camera) = self.devices.get_mut(key) else {
-            return;
+            return false;
         };
         if camera.started.is_none() {
-            return;
+            return false;
         }
         let peer = camera.peer;
-        let ack = camera.frame_arrived();
+        let arrived = camera.frame_arrived();
         let mut ask_keyframe = false;
-        if let Some(monitor) = &self.monitor
-            && (frame.keyframe || !camera.waits_for_keyframe)
-        {
-            let message = feed::frame_message(
-                frame.keyframe,
-                frame.rotation,
-                frame.captured_us,
-                access_unit,
-            );
-            camera.waits_for_keyframe = !monitor.frame(message);
-            ask_keyframe = camera.waits_for_keyframe;
+        if let Some(monitor) = &self.monitor {
+            let forwarded = if !feed::frame_fits(key, access_unit.len()) {
+                log::debug!("a camera frame too large for the feed was dropped");
+                false
+            } else if frame.keyframe || !camera.waits_for_keyframe {
+                monitor.frame(feed::frame_message(
+                    key,
+                    frame.keyframe,
+                    frame.rotation,
+                    frame.captured_us,
+                    access_unit,
+                ))
+            } else {
+                false
+            };
+            if forwarded && frame.keyframe {
+                camera.keyframe_came();
+            } else if !forwarded {
+                camera.waits_for_keyframe = true;
+                ask_keyframe = camera.keyframe_due(Instant::now());
+            }
         }
-        if ack {
+        if arrived.ack {
             self.send(peer, packets::ACK, json!({ "frame": frame.frame }))
                 .await;
         }
         if ask_keyframe {
             self.send(peer, packets::KEYFRAME, json!({})).await;
         }
+        arrived.first
     }
 
     async fn send(&self, peer: PublicKey, kind: &str, body: Value) {
@@ -553,33 +666,33 @@ impl Actor {
         }
     }
 
-    fn source_row(&self) -> SourceRow {
-        let lens = self
-            .devices
-            .get(&self.source)
-            .map(|camera| camera.lens_for(self.choices.lenses.get(&self.source)))
-            .or_else(|| self.choices.lenses.get(&self.source).cloned())
-            .unwrap_or_default();
-        (self.source.clone(), lens)
-    }
-
     async fn publish(&mut self) {
         let feed = self.feed_state();
         let mut rows: Vec<CameraRow> = self
             .devices
             .iter()
             .filter(|(_, camera)| camera.offerable())
-            .map(|(key, camera)| camera.row(key, feed, &self.showing))
+            .map(|(key, camera)| {
+                let lens = camera.lens_for(self.choices.lenses.get(key));
+                let withheld = self.choices.withheld.contains(key);
+                camera.row(key, feed, lens, withheld)
+            })
             .collect();
+        let withheld_only: Vec<CameraRow> = self
+            .choices
+            .withheld
+            .iter()
+            .filter(|key| !rows.iter().any(|row| row.key == **key))
+            .map(|key| CameraRow::withheld(key))
+            .collect();
+        rows.extend(withheld_only);
         rows.sort();
-        let source = self.source_row();
         {
             let mut shown = lock(&self.shown);
-            if shown.rows == rows && shown.source == source {
+            if *shown == rows {
                 return;
             }
-            shown.rows = rows;
-            shown.source = source;
+            *shown = rows;
         }
         let Some(bus) = &self.bus else {
             return;
@@ -593,6 +706,7 @@ impl Actor {
 
 enum Woke {
     Event(Event),
+    Record(PublicKey, Vec<u8>),
     Timer,
     Closed,
 }

@@ -75,7 +75,7 @@ async fn read_monitor(
     loop {
         match feed.next_message() {
             Ok(Some((kind, payload))) => {
-                match FromMonitor::read(kind, &payload) {
+                match FromMonitor::read(kind, payload) {
                     Some(heard) => {
                         let heard = Some(heard);
                         if events.send(Event::Monitor { generation, heard }).is_err() {
