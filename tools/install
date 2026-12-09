@@ -1,0 +1,364 @@
+#!/usr/bin/env bash
+# Lays Mars's desktop out under a prefix (docs/INSTALL-LAYOUT.md). The top-level Makefile runs it:
+#   install desktop        copies the desktop's files into $DESTDIR$PREFIX (PREFIX /usr), the
+#                          templates (NAME.in) rendered with @MARS_PREFIX@ = PREFIX
+#   install projects       make -C src/P install for each P in $PROJECTS ("all": every project
+#                          whose Makefile installs under PREFIX)
+#   install dev-install    the same tree in a dev prefix (PREFIX, ~/.local/share/mars/dev unless
+#                          given): links into this checkout for files and scripts, links to the
+#                          builds for programs, plus what the session reads from home (rendered
+#                          units, the D-Bus file, environment.d). Run again, it adds what is new
+#                          and drops what it made before that has no source any more.
+#   install dev-uninstall  removes what dev-install made, nothing else
+# A dev prefix keeps the list of what it made in share/mars/dev-installed.
+set -euo pipefail
+shopt -s nullglob
+
+repo=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)
+mode=${1:-}
+
+die() {
+  echo "install: $*" >&2
+  exit 1
+}
+warn() { echo "install: $*" >&2; }
+
+case $mode in
+  desktop | projects) PREFIX=${PREFIX:-/usr} ;;
+  dev-install | dev-uninstall)
+    PREFIX=${PREFIX:-$HOME/.local/share/mars/dev}
+    [ -z "${DESTDIR:-}" ] || die "a dev prefix is used where it is made: no DESTDIR"
+    ;;
+  *) die "usage: install desktop|projects|dev-install|dev-uninstall" ;;
+esac
+PREFIX=${PREFIX%/}
+# Rendered with sed and written into unit files: an absolute path of plain characters only
+[[ $PREFIX =~ ^/[[:alnum:]._/+-]+$ ]] || die "PREFIX must be an absolute path of letters, digits and ._/+- ($PREFIX)"
+if [[ $mode == dev-* ]] && [[ $PREFIX == /usr || $PREFIX == /usr/local ]]; then
+  die "a dev prefix of its own, not $PREFIX"
+fi
+if [ -z "${SYSCONFDIR:-}" ]; then
+  if [ "$PREFIX" = /usr ]; then SYSCONFDIR=/etc; else SYSCONFDIR=$PREFIX/etc; fi
+fi
+destdir=${DESTDIR:-}
+destdir=${destdir%/}
+P=$destdir$PREFIX
+E=$destdir$SYSCONFDIR
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+data_home=${XDG_DATA_HOME:-$HOME/.local/share}
+manifest=$P/share/mars/dev-installed
+
+# What only a checkout uses: rebuilding plugins and the Calculator's engine on this machine, a
+# git tool, the build queue's shims. A package ships none of it; a dev prefix has all of it.
+is_dev_only() { # is_dev_only PATH (under the prefix)
+  case ${1#"$P"/} in
+    lib/mars/shims/xdg-open) return 1 ;;
+    lib/mars/shims/*) return 0 ;;
+    lib/mars/bin/mars-hypr-plugins | lib/mars/bin/mars-helper-git-date-commit) return 0 ;;
+    lib/mars/libexec/mars-plugins-repair | lib/mars/libexec/mars-calculator-rebuild) return 0 ;;
+    lib/systemd/user/mars-hypr-plugins.* | lib/systemd/user/mars-calculator-rebuild.*) return 0 ;;
+  esac
+  return 1
+}
+left_out() { [ "$mode" = desktop ] && is_dev_only "$1"; }
+
+# tracked_files DIR: the files under DIR (relative to the checkout) that git keeps or would
+# (new, not ignored), relative to DIR, NUL-separated. Outside git (a source tarball): all of them.
+tracked_files() {
+  local dir=$1 f
+  if git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git -C "$repo" ls-files -z --cached --others --exclude-standard -- "$dir" |
+      while IFS= read -r -d '' f; do
+        if [ -f "$repo/$f" ]; then printf '%s\0' "${f#"$dir"/}"; fi
+      done
+  else
+    (cd "$repo/$dir" && find . -type f ! -path '*/__pycache__/*' ! -name '*.pyc' -printf '%P\0')
+  fi
+}
+
+# ── What a dev prefix made: KIND<TAB>PATH lines, L a link, F a written file, D a folder ──
+declare -A was=() now=()
+was_order=() now_order=()
+load_manifest() {
+  local kind path
+  [ -f "$manifest" ] || return 0
+  while IFS=$'\t' read -r kind path; do
+    was[$path]=$kind
+    was_order+=("$path")
+  done <"$manifest"
+}
+note() { # note KIND PATH
+  [ -n "${now[$2]:-}" ] || now_order+=("$2")
+  now[$2]=$1
+}
+# forget KIND PATH: undo what an earlier run made at PATH, if it is still what it made
+forget() {
+  case $1 in
+    L) if [ -L "$2" ]; then rm -f "$2"; fi ;;
+    F) if [ -f "$2" ] && [ ! -L "$2" ]; then rm -f "$2"; fi ;;
+    D) rmdir "$2" 2>/dev/null || true ;;
+  esac
+}
+inside_prefix() { [[ $1 == "$P"/* ]]; }
+# may_replace PATH: true when what is at PATH is this tool's to change: nothing, what an earlier
+# run made, a link to nothing or into this checkout (stow's), or any link inside the prefix. A
+# real file inside the prefix is a build's (make install PREFIX=...) and stays.
+may_replace() {
+  local path=$1
+  [ -e "$path" ] || [ -L "$path" ] || return 0
+  case ${was[$path]:-} in
+    L) [ -L "$path" ] && return 0 ;;
+    F) [ -f "$path" ] && [ ! -L "$path" ] && return 0 ;;
+  esac
+  [ -L "$path" ] || return 1
+  [ -e "$path" ] || return 0
+  [[ $(readlink -f "$path") == "$repo"/* ]] && return 0
+  inside_prefix "$path"
+}
+refuse() { # refuse PATH: say so, outside the prefix (inside, a build's file is expected)
+  inside_prefix "$1" || warn "left ${1/#$HOME/\~} alone: it isn't one this made"
+}
+# make_dirs DIR: DIR and its missing parents, each noted after its parent (so undone before it)
+make_dirs() {
+  local dir=$1
+  [ -n "$dir" ] || return 0
+  if [ -d "$dir" ] && [ "${was[$dir]:-}" != D ]; then
+    return 0
+  fi
+  make_dirs "${dir%/*}"
+  [ -d "$dir" ] || mkdir "$dir"
+  note D "$dir"
+}
+dev_link() { # dev_link TARGET PATH SOURCE: PATH a link to TARGET, while SOURCE (what it reaches) exists
+  local target=$1 path=$2 source=$3
+  [ -e "$source" ] || return 0
+  if [ -L "$path" ] && [ "$(readlink "$path")" = "$target" ]; then
+    note L "$path"
+    return 0
+  fi
+  if ! may_replace "$path"; then
+    refuse "$path"
+    return 0
+  fi
+  make_dirs "${path%/*}"
+  ln -sfnT "$target" "$path"
+  note L "$path"
+}
+dev_write() { # dev_write PATH: stdin into PATH, left untouched when it already holds that
+  local path=$1 tmp
+  if ! may_replace "$path"; then
+    cat >/dev/null
+    refuse "$path"
+    return 0
+  fi
+  make_dirs "${path%/*}"
+  tmp=$(mktemp "${path%/*}/.${path##*/}.XXXXXX")
+  cat >"$tmp"
+  if [ -f "$path" ] && [ ! -L "$path" ] && cmp -s "$tmp" "$path"; then
+    rm -f "$tmp"
+  else
+    chmod 644 "$tmp"
+    mv -fT "$tmp" "$path"
+  fi
+  note F "$path"
+}
+
+# ── The steps both modes share: copies for a package, links for a dev prefix ──
+place() { # place SRC PATH: one file
+  left_out "$2" && return 0
+  if [ "$mode" = desktop ]; then
+    if [ -x "$repo/$1" ]; then install -Dm755 "$repo/$1" "$2"; else install -Dm644 "$repo/$1" "$2"; fi
+  else
+    dev_link "$repo/$1" "$2" "$repo/$1"
+  fi
+}
+files() { # files SRC DIR: every file under SRC, one by one
+  local f
+  while IFS= read -r -d '' f; do
+    place "$1/$f" "$2/$f"
+  done < <(tracked_files "$1")
+}
+tree() { # tree SRC DIR: a folder: copied file by file, or one link to it
+  if [ "$mode" = desktop ]; then
+    files "$1" "$2"
+  else
+    dev_link "$repo/$1" "$2" "$repo/$1"
+  fi
+}
+write_file() { # write_file PATH: stdin into PATH
+  if [ "$mode" = desktop ]; then
+    mkdir -p "${1%/*}"
+    cat >"$1"
+    chmod 644 "$1"
+  else
+    dev_write "$1"
+  fi
+}
+rendered() { sed "s|@MARS_PREFIX@|$PREFIX|g" "$repo/$1"; }
+render() { # render SRC PATH [HOME_PATH]: a template, and in a dev prefix also where home reads it
+  left_out "$2" && return 0
+  write_file "$2" < <(rendered "$1")
+  if [ "$mode" = dev-install ] && [ -n "${3:-}" ]; then
+    write_file "$3" < <(rendered "$1")
+  fi
+}
+units() { # units SRC: every unit, slice and drop-in under SRC
+  local f
+  while IFS= read -r -d '' f; do
+    if [[ $f == *.in ]]; then
+      render "$1/$f" "$P/lib/systemd/user/${f%.in}" "$config/systemd/user/${f%.in}"
+    else
+      place "$1/$f" "$P/lib/systemd/user/$f"
+    fi
+  done < <(tracked_files "$1")
+}
+# Activation files for names other packages serve too (a notification daemon's, gcr's password
+# prompters) would clash with theirs in share/dbus-1/services: they wait in share/mars/dbus,
+# beside FileManager1's, for whatever puts them in front per account.
+dbus_services() { # dbus_services SRC
+  local f path
+  while IFS= read -r -d '' f; do
+    case $f in
+      org.freedesktop.Notifications.service | org.gnome.keyring.*) path=$P/share/mars/dbus/$f ;;
+      *) path=$P/share/dbus-1/services/${f%.in} ;;
+    esac
+    if [[ $f == *.in ]]; then
+      render "$1/$f" "$path" "$data_home/dbus-1/services/${f%.in}"
+    else
+      place "$1/$f" "$path"
+    fi
+  done < <(tracked_files "$1")
+}
+command_links() { # command_links SRC: bin/NAME for each script with a learn: line (Settings > Commands)
+  local f
+  while IFS= read -r -d '' f; do
+    grep -qE '^(#[[:space:]]*)?learn: ' "$repo/$1/$f" || continue
+    left_out "$P/lib/mars/bin/$f" && continue
+    if [ "$mode" = desktop ]; then
+      mkdir -p "$P/bin"
+      ln -sfnT "../lib/mars/bin/$f" "$P/bin/$f"
+    else
+      dev_link "../lib/mars/bin/$f" "$P/bin/$f" "$repo/$1/$f"
+    fi
+  done < <(tracked_files "$1")
+}
+
+lay_out() {
+  local share=mars/.local/share d
+  tree hypr/.config/hypr "$P/share/mars/hypr"
+  tree theme "$P/share/mars/theme"
+  for d in brand browser data store welcome; do
+    tree "$share/mars/$d" "$P/share/mars/$d"
+  done
+  files "$share/mars/dbus" "$P/share/mars/dbus"
+  place "$share/mars/features.toml" "$P/share/mars/features.toml"
+  place mars/.config/mars/cleanup.toml "$P/share/mars/cleanup.toml"
+  place src/mars-shell/ui/feels.json "$P/share/mars/feels.json"
+  place src/mars-shell/ui/qml/settings/index.json "$P/share/mars/settings-index.json"
+
+  tree "$share/mars/bin" "$P/lib/mars/bin"
+  command_links "$share/mars/bin"
+  files "$share/mars/libexec" "$P/lib/mars/libexec"
+  files "$share/mars/shims" "$P/lib/mars/shims"
+
+  units mars/.config/systemd/user
+  units ghostty/.config/systemd/user
+  place tools/90-mars.preset "$P/lib/systemd/user-preset/90-mars.preset"
+  dbus_services "$share/dbus-1/services"
+  files "$share/applications" "$P/share/applications"
+  files "$share/xdg-desktop-portal/portals" "$P/share/xdg-desktop-portal/portals"
+  files mars/.config/pipewire "$P/share/pipewire"
+  files mars/.config/wireplumber "$P/share/wireplumber"
+  files "$share/wireplumber/scripts" "$P/share/wireplumber/scripts"
+  # xdg-desktop-portal-hyprland owns share/xdg-desktop-portal/hyprland-portals.conf
+  place mars/.config/xdg-desktop-portal/hyprland-portals.conf "$E/xdg/xdg-desktop-portal/hyprland-portals.conf"
+  # uwsm sources uwsm/env-DESKTOP.d/* from every XDG config and data folder, /usr/share first
+  # and ~/.config last, so the person's own env files win
+  render uwsm/.config/uwsm/env.in "$P/share/uwsm/env-hyprland.d/50-mars"
+}
+
+# A dev prefix's programs are the copies setup.sh installs in home (~/.local/bin and
+# ~/.local/share/mars), never the build trees: an install is when a build goes live. One a
+# build has installed into the prefix itself (a real file) is used instead.
+dev_builds() {
+  local bin=$HOME/.local/bin home_mars=$HOME/.local/share/mars name so
+  for name in mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-store mars-ui \
+    mars-shell-send mars-nightlight mars-caret mars-inbox; do
+    dev_link "$bin/$name" "$P/bin/$name" "$bin/$name"
+  done
+  dev_link "$bin/mars-link" "$P/lib/mars/libexec/mars-link" "$bin/mars-link"
+  for name in mars-gio-launch mars-mount; do
+    dev_link "$home_mars/libexec/$name" "$P/lib/mars/libexec/$name" "$home_mars/libexec/$name"
+  done
+  for so in "$home_mars"/plugins/*.so; do
+    dev_link "$so" "$P/lib/mars/plugins/${so##*/}" "$so"
+  done
+  dev_link "$HOME/.local/lib/mars/qml" "$P/lib/mars/qml" "$HOME/.local/lib/mars/qml"
+}
+dev_extras() {
+  local f
+  dev_link "$repo/src/mars-dictate" "$P/lib/mars/dictate" "$repo/src/mars-dictate"
+  for f in mars-link.apk mars-link.apk.version; do
+    dev_link "$repo/src/mars-link/app/$f" "$P/share/mars/link/$f" "$repo/src/mars-link/app/$f"
+  done
+  dev_builds
+  write_file "$P/share/mars/dev-checkout" <<<"$repo"
+  write_file "$config/environment.d/50-mars.conf" <<EOF
+# Mars from a dev prefix (make dev-install in $repo): its programs and files ahead of /usr's
+MARS_PREFIX=$PREFIX
+PATH=$PREFIX/lib/mars/shims:$PREFIX/lib/mars/bin:$PREFIX/bin:\${PATH}
+XDG_DATA_DIRS=$PREFIX/share:\${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
+EOF
+}
+
+write_manifest() {
+  local path tmp
+  make_dirs "${manifest%/*}"
+  tmp=$(mktemp "$manifest.XXXXXX")
+  for path in "${now_order[@]}"; do
+    printf '%s\t%s\n' "${now[$path]}" "$path"
+  done >"$tmp"
+  mv -fT "$tmp" "$manifest"
+}
+prune() { # what an earlier run made that this one didn't: deepest first
+  local i path
+  for ((i = ${#was_order[@]} - 1; i >= 0; i--)); do
+    path=${was_order[i]}
+    [ -n "${now[$path]:-}" ] || forget "${was[$path]}" "$path"
+  done
+}
+
+projects() {
+  local list=() p mk
+  if [ "${PROJECTS:-}" = all ]; then
+    for mk in "$repo"/src/*/Makefile "$repo"/src/hypr/plugins/*/Makefile; do
+      grep -q '^install:' "$mk" && grep -q 'PREFIX' "$mk" || continue
+      mk=${mk%/Makefile}
+      list+=("${mk#"$repo"/src/}")
+    done
+  else
+    read -ra list <<<"${PROJECTS:-}"
+  fi
+  for p in "${list[@]}"; do
+    [ -f "$repo/src/$p/Makefile" ] || die "no project src/$p"
+    "${MAKE:-make}" -C "$repo/src/$p" install PREFIX="$PREFIX" DESTDIR="$destdir"
+  done
+}
+
+case $mode in
+  desktop) lay_out ;;
+  projects) projects ;;
+  dev-install)
+    load_manifest
+    lay_out
+    dev_extras
+    write_manifest
+    prune
+    ;;
+  dev-uninstall)
+    [ -f "$manifest" ] || exit 0
+    load_manifest
+    rm -f "$manifest"
+    prune
+    ;;
+esac

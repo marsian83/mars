@@ -1,0 +1,19 @@
+# Mars's user units, on for every account (systemctl --global preset). A feature switched off in
+# Settings > Activity is disabled per account; dictation starts off and is enabled when turned on.
+enable mars-first-login.service
+enable mars-core.service
+enable mars-ui.service
+enable mars-cleanup.timer
+enable xdg-user-dirs.service
+enable gnome-keyring-daemon.socket
+enable hypridle.service
+enable mars-clamshell.service
+enable mars-caret.service
+enable mars-kbd-backlight-hotkey.service
+enable mars-fn-keys.service
+enable mars-nightlight.service
+enable mars-clipboard.service
+enable app-com.mitchellh.ghostty.service
+enable mars-sound-chain@.service output output-a output-b input input-a input-b input-hear
+enable mars-microphone.service
+enable mars-link.service
