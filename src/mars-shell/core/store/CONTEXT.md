@@ -77,7 +77,7 @@
   page keeps catalog data. The thread starts with the first app page.
 - Re-check (contract Q12b): an AUR-linked app is installable only if the live `URL` normalizes
   (storecat's `normalized_homepage`, never a generic forge host) to the catalog homepage and
-  `package_matches_app` holds, or this machine's `~/.local/share/mars/store/curated.toml`
+  `package_matches_app` holds, or Mars's `$MARS_PREFIX/share/mars/store/curated.toml`
   `[[link]]` names the pair. Otherwise the page has `button: null`, no variants, and search
   lists the package under Other packages.
 - Variants use storecat's `is_variant` (shared with the builder) plus the catalog's variant

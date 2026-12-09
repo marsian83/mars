@@ -948,6 +948,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "mars-cleanup"
 version = "0.1.0"
 dependencies = [
+ "mars-prefix",
  "thiserror",
  "toml_edit",
 ]
@@ -971,6 +972,7 @@ dependencies = [
  "mars-core-proto",
  "mars-fetch",
  "mars-picture",
+ "mars-prefix",
  "mars-textmatch",
  "mars-wallpaper-collections",
  "md-5",
@@ -1060,6 +1062,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-prefix"
+version = "0.1.0"
+
+[[package]]
 name = "mars-recolour"
 version = "0.1.0"
 dependencies = [
@@ -1079,6 +1085,7 @@ dependencies = [
  "log",
  "mars-core-proto",
  "mars-fetch",
+ "mars-prefix",
  "mars-store-catalog",
  "mars-textmatch",
  "quick-xml",

@@ -13,9 +13,8 @@ use mars_store_catalog::stripped_name;
 use toml_edit::DocumentMut;
 
 use super::rpc::AurRecord;
-use crate::plan::user_folder;
 
-const CURATED_FILE: &str = "mars/store/curated.toml";
+const CURATED_FILE: &str = "store/curated.toml";
 const LINK_TABLE: &str = "link";
 
 #[derive(Clone, Copy, Debug)]
@@ -161,7 +160,7 @@ fn install_rank(variant: &Variant) -> Option<u8> {
 impl CuratedLinks {
     #[must_use]
     pub(crate) fn read() -> CuratedLinks {
-        let path = user_folder("XDG_DATA_HOME", ".local/share").join(CURATED_FILE);
+        let path = mars_prefix::share().join(CURATED_FILE);
         match fs::read_to_string(&path) {
             Ok(text) => CuratedLinks::parsed(&text).unwrap_or_else(|error| {
                 log::warn!("reading {}: {error}", path.display());

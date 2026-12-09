@@ -9,6 +9,7 @@ publish.workspace = true
 mars-core-proto.workspace = true
 mars-fetch.workspace = true
 mars-picture.workspace = true
+mars-prefix.workspace = true
 mars-textmatch.workspace = true
 mars-wallpaper-collections.workspace = true
 serde.workspace = true
