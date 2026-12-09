@@ -14,6 +14,8 @@ Item {
     readonly property bool here: file !== null && looked.path !== "" && looked.path === (file?.path ?? "")
     readonly property string peek: here ? looked.peek : ""
     readonly property alias shownPicture: picture
+    readonly property bool paged: quick && here && (looked.details?.kind ?? file?.kind) === "pdf" && !looked.packed
+    readonly property FilePdf shownPdf: pdf.item as FilePdf
     readonly property string played: here && live && looked.plays ? looked.source : ""
 
     implicitWidth: size
@@ -43,7 +45,7 @@ Item {
         height: show.size / Math.max(1, show.pictureRatio)
         enabled: show.quick
         ownsWheel: true
-        visible: show.played === "" && show.peek === ""
+        visible: show.played === "" && show.peek === "" && !show.paged
         size: show.size
         depth: picture.zoom > 1 ? Tokens.viewerDeepest : 1
         nearby: show.live && !show.looked.packed ? show.nearby : []
@@ -96,6 +98,17 @@ Item {
             visible: show.looked.peekMore
             role: "caption"
             text: "Only the beginning of this file is shown"
+        }
+    }
+    Loader {
+        id: pdf
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: picture.width
+        height: picture.height
+        active: show.paged
+        sourceComponent: FilePdf {
+            path: show.looked.path
+            standIn: show.looked.page
         }
     }
     Loader {

@@ -9,7 +9,9 @@ Lightbox {
     property list<var> nearby: []
     readonly property bool lookedHere: showing && looked.path === (file.path ?? "")
     readonly property var details: lookedHere ? looked.details : null
-    readonly property string facts: [details?.kind_text ?? Format.fileKind(file.kind ?? ""),
+    readonly property FilePdf pdf: fileShow.shownPdf
+    readonly property string facts: [pdf && pdf.document.count > 1 ? `Page ${pdf.pages.current + 1} of ${pdf.document.count}` : "",
+                                     details?.kind_text ?? Format.fileKind(file.kind ?? ""),
                                      file.size === null || file.size === undefined ? "" : Format.bytes(file.size),
                                      lookedHere ? looked.dimensions : ""]
                                     .filter(part => part !== "").join(" · ")
@@ -22,9 +24,9 @@ Lightbox {
     function shape(): void {
         if (!details)
             return
-        const ratio = details.width && details.height && !looked.plays ? details.width / details.height : 0
+        const ratio = pdf ? pdf.ratio : details.width && details.height && !looked.plays ? details.width / details.height : 0
         pictureRatio = ratio || 1
-        size = ratio === 0 ? Tokens.pickerQuickLook : Math.max(Tokens.pickerQuickLook, Math.min(ownLongSide(), longSideFitting(ratio)))
+        size = ratio === 0 ? Tokens.pickerQuickLook : Math.max(Tokens.pickerQuickLook, Math.min(pdf ? Infinity : ownLongSide(), longSideFitting(ratio)))
     }
     function ownLongSide(): real {
         return Math.max(details.width, details.height) / Shell.devicePixelRatio(fileShow)
@@ -36,6 +38,8 @@ Lightbox {
     }
     onDetailsChanged: shape()
     onRoomChanged: shape()
+    readonly property real pdfRatio: pdf?.ratio ?? 0
+    onPdfRatioChanged: shape()
 
     function show(chosen: var, source: Item): void {
         file = chosen

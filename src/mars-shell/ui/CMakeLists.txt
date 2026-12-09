@@ -22,6 +22,7 @@ find_package(LayerShellQt REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(CAPTURE REQUIRED IMPORTED_TARGET gbm libdrm egl)
+pkg_check_modules(POPPLER REQUIRED IMPORTED_TARGET poppler-cpp)
 pkg_check_modules(VIDEO REQUIRED IMPORTED_TARGET gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 gstreamer-allocators-1.0)
 pkg_get_variable(WL_PROTOCOLS wayland-protocols pkgdatadir)
 
@@ -162,6 +163,9 @@ qt_add_qml_module(mars-ui
         src/video/videofeed.h src/video/videofeed.cpp
         src/arrangement/snapmath.h src/arrangement/snapmath.cpp
         src/arrangement/snap.h src/arrangement/snap.cpp
+        src/pdf/pdfshelf.h src/pdf/pdfshelf.cpp
+        src/pdf/pdfdocument.h src/pdf/pdfdocument.cpp
+        src/pdf/pdfpageimage.h src/pdf/pdfpageimage.cpp
     QML_FILES ${MARS_QML}
 )
 
@@ -238,7 +242,7 @@ foreach(protocol
     target_sources(mars-ui PRIVATE ${header} ${code})
 endforeach()
 
-target_include_directories(mars-ui PRIVATE src src/core src/shell src/motion src/design src/overview src/video src/arrangement)
+target_include_directories(mars-ui PRIVATE src src/core src/shell src/motion src/design src/overview src/video src/arrangement src/pdf)
 target_include_directories(mars-ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../hypr/plugins/shared)
 target_compile_definitions(mars-ui PRIVATE QT_NO_KEYWORDS)
 if(MARS_UI_RIG STREQUAL "on")
@@ -250,7 +254,7 @@ set_source_files_properties(src/core/client.cpp PROPERTIES COMPILE_DEFINITIONS M
 set_source_files_properties(src/design/cornermath.cpp PROPERTIES COMPILE_DEFINITIONS "${corner_shape}")
 target_link_libraries(mars-ui PRIVATE
     Qt6::Core Qt6::DBus Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::WaylandClient Qt6::WaylandClientPrivate
-    LayerShellQt::Interface PkgConfig::WAYLAND PkgConfig::CAPTURE PkgConfig::VIDEO)
+    LayerShellQt::Interface PkgConfig::WAYLAND PkgConfig::CAPTURE PkgConfig::VIDEO PkgConfig::POPPLER)
 target_link_options(mars-ui PRIVATE -Wl,--export-dynamic-symbol=wl_proxy_get_listener)
 
 add_subdirectory(calculator)

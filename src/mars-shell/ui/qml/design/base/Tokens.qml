@@ -448,6 +448,7 @@ QtObject {
     readonly property int backdropPhotoPx: 12
     readonly property string glyphClose: "\u{F0156}"
     readonly property string glyphPlus: "\u{F0415}"
+    readonly property string glyphMinus: "\u{F0374}"
     readonly property string glyphTune: "\u{F062E}"
     readonly property string glyphHistory: "\u{F02DA}"
     readonly property int inboxPeekWidth: 380
@@ -642,6 +643,23 @@ QtObject {
     readonly property real viewerDeepest: 4
     readonly property real viewerZoomStep: 1.25
     readonly property real viewerOneToOne: 2
+    readonly property real viewerOfOutput: 0.85
+    readonly property int viewerSmallest: 480
+    readonly property int viewerChromeRoom: 160
+    readonly property int viewerSideRoom: 144
+    readonly property int viewerChromeRestMs: 1800
+    readonly property color pdfPaper: "white"
+    readonly property int pdfPageGap: 16
+    readonly property int pdfSide: 32
+    readonly property int pdfLineStep: 64
+    readonly property real pdfMostZoom: 4
+    readonly property real pdfLeastZoom: 0.5
+    readonly property int pdfListWidth: 148
+    readonly property int pdfListGap: 12
+    readonly property int pdfRailDot: 6
+    readonly property int pdfRailGap: 5
+    readonly property int pdfRailInset: 8
+    readonly property int pdfRailMostDots: 30
 
     readonly property int mediaWidth: 360
     readonly property int mediaArt: 72

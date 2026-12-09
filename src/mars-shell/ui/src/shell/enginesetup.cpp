@@ -6,6 +6,7 @@
 #include "design/blurhashimage.h"
 #include "design/icons.h"
 #include "design/paletteimage.h"
+#include "pdf/pdfpageimage.h"
 
 using namespace Qt::StringLiterals;
 
@@ -21,4 +22,5 @@ void setUpEngine(QQmlEngine &engine)
     engine.addImageProvider(u"icon"_s, new IconProvider);
     engine.addImageProvider(u"palette"_s, new PaletteImageProvider);
     engine.addImageProvider(u"blurhash"_s, new BlurHashImageProvider);
+    engine.addImageProvider(PdfPageImageProvider::providerId(), new PdfPageImageProvider);
 }
