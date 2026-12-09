@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# The install layout (docs/INSTALL-LAYOUT.md), laid out in a scratch folder: `make install` (a
+# package's tree), `make dev-install` (links into this checkout, run twice, then with a build
+# gone), `make dev-uninstall`, and mars-first-login on an empty home. Builds nothing, needs no
+# root, touches nothing outside the scratch folder.
+# Prints "ok" and "FAIL" lines; exits 1 on any FAIL.
+set -uo pipefail
+repo=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd -P)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/mars-install-test.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME PREFIX DESTDIR SYSCONFDIR PROJECTS MAKEFLAGS MARS_PREFIX
+failed=0
+ok() { printf 'ok    %s\n' "$1"; }
+fail() { printf 'FAIL  %s%s\n' "$1" "${2:+: $2}"; failed=1; }
+expect() { # NAME COMMAND...: ok when the command succeeds
+  local name=$1
+  shift
+  if "$@" >/dev/null 2>&1; then ok "$name"; else fail "$name"; fi
+}
+lines() { # NAME TEXT: ok when TEXT is empty, else FAIL with its lines
+  if [ -z "$2" ]; then ok "$1"; else fail "$1" "$(printf '\n%s' "$2" | head -20 | sed 's/^/      /')"; fi
+}
+missing() { # ROOT PATH...: the PATHs not under ROOT
+  local root=$1 f
+  shift
+  for f; do [ -e "$root/$f" ] || echo "$f"; done
+}
+run_make() { # LOG ARGS...: make in the checkout, its output in LOG
+  local log=$1
+  shift
+  make -s -C "$repo" "$@" >"$log" 2>&1
+}
+learn_scripts() {
+  grep -lE '^(#[[:space:]]*)?learn: ' "$repo"/mars/.local/share/mars/bin/* | sed 's|.*/||' | sort
+}
+templates() { (cd "$repo" && find mars uwsm ghostty -name '*.in' | sort); }
+dev_only_units='mars-hypr-plugins.path mars-hypr-plugins.service mars-calculator-rebuild.path mars-calculator-rebuild.service'
+
+# ── make install: a package's tree ──
+dest=$tmp/dest
+u=$dest/usr
+if run_make "$tmp/install.log" install DESTDIR="$dest"; then ok "make install"; else fail "make install" "$(cat "$tmp/install.log")"; fi
+
+lines "packaged layout" "$(
+  missing "$u" share/mars/hypr/hyprland.lua share/mars/hypr/hypridle.conf \
+  share/mars/hypr/bindings/utilities.lua share/mars/theme/base.toml share/mars/theme/schemes \
+  share/mars/features.toml share/mars/cleanup.toml share/mars/feels.json share/mars/settings-index.json \
+  share/mars/data/emoji.tsv share/mars/brand/mars-mark.svg share/mars/browser/startup.sys.mjs \
+  share/mars/store/curated.toml share/mars/welcome/curiosity.webp \
+  share/mars/dbus/org.freedesktop.FileManager1.service share/mars/dbus/org.freedesktop.Notifications.service \
+  lib/mars/bin/mars-theme lib/mars/bin/mars-shell lib/mars/libexec/mars-first-login \
+  lib/mars/libexec/mars-desktop-recover lib/mars/libexec/mars-hyprland lib/mars/shims/xdg-open \
+  lib/systemd/user/mars-core.service lib/systemd/user/mars-first-login.service \
+  'lib/systemd/user/app-mars\x2dclipboard.slice' lib/systemd/user/hypridle.service.d/settings.conf \
+  lib/systemd/user/app-com.mitchellh.ghostty.service.d/override.conf \
+  lib/systemd/user-preset/90-mars.preset \
+  share/dbus-1/services/com.marslinux.calculator.service \
+  share/dbus-1/services/org.freedesktop.impl.portal.desktop.mars.service \
+  share/applications/com.marslinux.settings.desktop share/xdg-desktop-portal/portals/mars.portal \
+  share/pipewire/mars-microphone.conf share/pipewire/client.conf.d/mars-core.conf \
+  share/wireplumber/wireplumber.conf.d/50-mars-camera.conf \
+  share/wireplumber/scripts/mars/bt-switch-on-connect.lua share/uwsm/env-hyprland.d/50-mars
+  missing "$dest" etc/xdg/xdg-desktop-portal/hyprland-portals.conf
+)"
+expect "scripts stay executable" test -x "$u/lib/mars/bin/mars-theme" -a -x "$u/lib/mars/libexec/mars-first-login"
+expect "data is not executable" test ! -x "$u/share/mars/features.toml"
+
+dev_found=$(
+  for f in lib/mars/bin/mars-hypr-plugins lib/mars/bin/mars-helper-git-date-commit \
+    lib/mars/libexec/mars-plugins-repair lib/mars/libexec/mars-calculator-rebuild; do
+    [ -e "$u/$f" ] && echo "$f"
+  done
+  for f in $dev_only_units; do
+    [ -e "$u/lib/systemd/user/$f" ] && echo "lib/systemd/user/$f"
+  done
+  (cd "$u/lib/mars/shims" && ls -A | grep -vx xdg-open)
+)
+lines "nothing dev-only in a package" "$dev_found"
+
+unrendered=$(templates | while read -r t; do
+  case $t in
+    mars/.config/systemd/user/*)
+      name=${t#mars/.config/systemd/user/}
+      name=${name%.in}
+      case " $dev_only_units " in *" $name "*) continue ;; esac
+      [ -f "$u/lib/systemd/user/$name" ] || echo "$t"
+      ;;
+    mars/.local/share/dbus-1/services/*)
+      name=${t##*/}
+      [ -f "$u/share/dbus-1/services/${name%.in}" ] || echo "$t"
+      ;;
+    uwsm/.config/uwsm/env.in) [ -f "$u/share/uwsm/env-hyprland.d/50-mars" ] || echo "$t" ;;
+    *) echo "$t (no place for it)" ;;
+  esac
+done)
+lines "every template rendered" "$unrendered"
+lines "no @MARS_PREFIX@ left" "$(grep -rl '@MARS_PREFIX@' "$dest")"
+lines "no .in file installed" "$(find "$dest" -name '*.in')"
+expect "units name /usr" grep -qx 'ExecStart=/usr/bin/mars-core --profile live' "$u/lib/systemd/user/mars-core.service"
+expect "hypridle reads share/mars/hypr" grep -q -- '--config /usr/share/mars/hypr/hypridle.conf' \
+  "$u/lib/systemd/user/hypridle.service.d/settings.conf"
+expect "the env file is valid sh" sh -n "$u/share/uwsm/env-hyprland.d/50-mars"
+expect "the env file names /usr" grep -qF 'MARS_PREFIX=${MARS_PREFIX:-/usr}' "$u/share/uwsm/env-hyprland.d/50-mars"
+lines "links resolve" "$(find "$dest" -xtype l)"
+
+bin_links=$(cd "$u/bin" && for f in *; do
+  [ "$(readlink "$f")" = "../lib/mars/bin/$f" ] && echo "$f"
+done | sort)
+lines "bin/ links exactly the learn: scripts" "$(diff <(learn_scripts | grep -vx mars-helper-git-date-commit) <(echo "$bin_links"))"
+
+preset_missing=$(awk '$1 == "enable" && $2 ~ /^mars-/ { print $2 }' "$u/lib/systemd/user-preset/90-mars.preset" |
+  while read -r unit; do [ -e "$u/lib/systemd/user/$unit" ] || echo "$unit"; done)
+lines "the preset names units that are there" "$preset_missing"
+
+# ── another prefix ──
+if run_make "$tmp/opt.log" install-desktop PREFIX=/opt/mars DESTDIR="$tmp/opt"; then
+  expect "PREFIX=/opt/mars renders /opt/mars" grep -qx 'ExecStart=/opt/mars/bin/mars-core --profile live' \
+    "$tmp/opt/opt/mars/lib/systemd/user/mars-core.service"
+  expect "its /etc file under the prefix" test -f "$tmp/opt/opt/mars/etc/xdg/xdg-desktop-portal/hyprland-portals.conf"
+else
+  fail "make install-desktop PREFIX=/opt/mars" "$(cat "$tmp/opt.log")"
+fi
+
+# ── make dev-install ──
+home=$tmp/home dev=$tmp/dev
+units=$home/.config/systemd/user
+mkdir -p "$units" "$home/.local/bin" "$home/.local/share/mars/plugins" "$home/.local/share/dbus-1/services" "$dev/bin"
+# stow's link to a unit that is a template now: dangling, replaced by the rendered unit
+ln -s "$repo/mars/.config/systemd/user/mars-core.service" "$units/mars-core.service"
+# the person's own file where dev-install would write: left alone
+echo mine >"$home/.local/share/dbus-1/services/com.marslinux.calculator.service"
+# setup.sh's builds in home, and one a build installed into the prefix itself
+printf '#!/bin/sh\n' >"$home/.local/bin/mars-core"
+printf '#!/bin/sh\n' >"$home/.local/bin/mars-ui"
+chmod +x "$home/.local/bin/mars-core" "$home/.local/bin/mars-ui"
+: >"$home/.local/share/mars/plugins/mars-glass.so"
+printf '#!/bin/sh\n' >"$dev/bin/mars-ui"
+dev_make() { run_make "$1" "${@:2}" PREFIX="$dev" HOME="$home"; }
+
+if dev_make "$tmp/dev1.log" dev-install; then ok "make dev-install"; else fail "make dev-install" "$(cat "$tmp/dev1.log")"; fi
+links_to() { [ -L "$1" ] && [ "$(readlink -f "$1")" = "$2" ]; }
+expect "share/mars/hypr links to the checkout" links_to "$dev/share/mars/hypr" "$repo/hypr/.config/hypr"
+expect "share/mars/theme links to the checkout" links_to "$dev/share/mars/theme" "$repo/theme"
+expect "lib/mars/bin links to the checkout" links_to "$dev/lib/mars/bin" "$repo/mars/.local/share/mars/bin"
+expect "bin/mars-theme reaches the script" links_to "$dev/bin/mars-theme" "$repo/mars/.local/share/mars/bin/mars-theme"
+expect "lib/mars/dictate links to the checkout" links_to "$dev/lib/mars/dictate" "$repo/src/mars-dictate"
+expect "the build shims are there" links_to "$dev/lib/mars/shims/cargo" "$repo/mars/.local/share/mars/shims/cargo"
+expect "dev-only helpers are there" test -L "$dev/lib/mars/libexec/mars-plugins-repair"
+expect "bin/mars-core links to the home build" links_to "$dev/bin/mars-core" "$home/.local/bin/mars-core"
+expect "plugins link to the home build" links_to "$dev/lib/mars/plugins/mars-glass.so" "$home/.local/share/mars/plugins/mars-glass.so"
+expect "a build in the prefix stays" test -f "$dev/bin/mars-ui" -a ! -L "$dev/bin/mars-ui"
+expect "the checkout is recorded" test "$(cat "$dev/share/mars/dev-checkout")" = "$repo"
+expect "the stale stow link became the rendered unit" test -f "$units/mars-core.service" -a ! -L "$units/mars-core.service"
+expect "home units name the dev prefix" grep -qx "ExecStart=$dev/bin/mars-core --profile live" "$units/mars-core.service"
+expect "home has the first-login unit" grep -qx "ExecStart=$dev/lib/mars/libexec/mars-first-login" "$units/mars-first-login.service"
+expect "home has the dev-only units" test -f "$units/mars-hypr-plugins.service"
+expect "hypridle's drop-in in home" grep -q -- "--config $dev/share/mars/hypr/hypridle.conf" "$units/hypridle.service.d/settings.conf"
+expect "the person's own file is untouched" test "$(cat "$home/.local/share/dbus-1/services/com.marslinux.calculator.service")" = mine
+expect "environment.d names the prefix" grep -qx "MARS_PREFIX=$dev" "$home/.config/environment.d/50-mars.conf"
+expect "the env file names the prefix" grep -qF "MARS_PREFIX=\${MARS_PREFIX:-$dev}" "$dev/share/uwsm/env-hyprland.d/50-mars"
+lines "no @MARS_PREFIX@ left (dev)" "$(grep -rl '@MARS_PREFIX@' "$dev" "$home")"
+lines "links resolve (dev)" "$(find "$dev" "$home" -xtype l)"
+
+snapshot() {
+  find "$dev" "$home" ! -type d ! -name dev-installed -printf '%p %y %l %T@\n' | sort
+  find "$dev" "$home" -type d -printf '%p\n' | sort
+}
+snapshot >"$tmp/before"
+if dev_make "$tmp/dev2.log" dev-install; then
+  lines "a second dev-install changes nothing" "$(diff "$tmp/before" <(snapshot))"
+else
+  fail "second make dev-install" "$(cat "$tmp/dev2.log")"
+fi
+
+rm "$home/.local/bin/mars-core" "$home/.local/share/mars/plugins/mars-glass.so"
+if dev_make "$tmp/dev3.log" dev-install; then
+  expect "a link whose build went is removed" test ! -e "$dev/bin/mars-core" -a ! -L "$dev/bin/mars-core"
+  expect "and the folder it made for it" test ! -e "$dev/lib/mars/plugins"
+else
+  fail "third make dev-install" "$(cat "$tmp/dev3.log")"
+fi
+
+# ── make dev-uninstall ──
+if dev_make "$tmp/undev.log" dev-uninstall; then ok "make dev-uninstall"; else fail "make dev-uninstall" "$(cat "$tmp/undev.log")"; fi
+left=$(find "$dev" "$home" ! -type d | sort)
+want=$(printf '%s\n' "$dev/bin/mars-ui" "$home/.local/bin/mars-ui" \
+  "$home/.local/share/dbus-1/services/com.marslinux.calculator.service" | sort)
+lines "dev-uninstall leaves only what it didn't make" "$(diff <(echo "$want") <(echo "$left"))"
+lines "and none of its folders" "$(for d in "$dev/share" "$dev/lib" "$home/.config/environment.d" \
+  "$units/hypridle.service.d"; do [ -e "$d" ] && echo "$d"; done)"
+expect "dev-uninstall again does nothing" dev_make "$tmp/undev2.log" dev-uninstall
+
+# ── mars-first-login on an empty home ──
+fl=$tmp/first
+mkdir -p "$fl"
+first_login() { env HOME="$fl" MARS_PREFIX="$tmp/no-prefix" "$repo/mars/.local/share/mars/libexec/mars-first-login"; }
+expect "mars-first-login runs" first_login
+expect "hyprland.lua requires Mars's settings under MARS_PREFIX" grep -qF '"/share/mars/hypr/hyprland")' "$fl/.config/hypr/hyprland.lua"
+expect "hyprland.lua reads MARS_PREFIX at load" grep -qF 'os.getenv("MARS_PREFIX")' "$fl/.config/hypr/hyprland.lua"
+lines "its files are made" "$(missing "$fl" .config/hypr/user.lua .config/hypr/monitors.lua \
+  .config/hypr/idle-steps.conf .local/state/mars/welcome.json)"
+expect "dictation starts off" grep -qx 'off = \["dictation"\]' "$fl/.config/mars/settings.toml"
+echo '-- mine' >>"$fl/.config/hypr/user.lua"
+echo '-- mine' >"$fl/.config/hypr/hyprland.lua"
+cp "$fl/.config/mars/settings.toml" "$tmp/settings-before"
+first_login
+expect "a second run never writes over them" grep -qx -- '-- mine' "$fl/.config/hypr/user.lua"
+expect "nor over a hyprland.lua of the person's" test "$(cat "$fl/.config/hypr/hyprland.lua")" = '-- mine'
+expect "nor adds to settings.toml" cmp -s "$tmp/settings-before" "$fl/.config/mars/settings.toml"
+printf '# AUTOGENERATED HYPRLAND CONFIG\n' >"$fl/.config/hypr/hyprland.lua"
+first_login
+expect "Hyprland's stock file is replaced" grep -qF 'os.getenv("MARS_PREFIX")' "$fl/.config/hypr/hyprland.lua"
+
+exit $failed
