@@ -112,8 +112,16 @@ def hands_answer(rig):
 
 def session():
     rig = Path(os.environ["XDG_RUNTIME_DIR"])
+    qml = Path(os.environ["TREE"]) / "src" / "mars-shell" / "ui" / "qml"
+    env = {
+        **os.environ,
+        **OFFSCREEN,
+        "QT_QPA_PLATFORM": f"offscreen:configfile={rig / 'screens.json'}",
+        "MARS_UI_QML_DIR": str(qml),
+    }
     core = subprocess.Popen(
         [os.environ["MARS_RIG_CORE"], "--profile", "dev", "--dir", str(rig / "core")],
+        env=env,
         stdout=open(rig / "core.log", "w"),
         stderr=subprocess.STDOUT,
     )
@@ -122,13 +130,6 @@ def session():
         if core.poll() is not None:
             sys.exit("mars-core stopped while starting")
         time.sleep(0.1)
-    qml = Path(os.environ["TREE"]) / "src" / "mars-shell" / "ui" / "qml"
-    env = {
-        **os.environ,
-        **OFFSCREEN,
-        "QT_QPA_PLATFORM": f"offscreen:configfile={rig / 'screens.json'}",
-        "MARS_UI_QML_DIR": str(qml),
-    }
     ui = subprocess.Popen(
         [os.environ["MARS_RIG_UI"], "--profile", "dev", "--socket", str(sock)],
         env=env,
