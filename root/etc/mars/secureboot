@@ -17,7 +17,7 @@
 
 It serves the installer's layout only: systemd-boot on the ESP at ESP, the boot image at IMAGE
 signed by sbctl's pacman hook, and mars-undo's copies of it (undo-N.efi beside it, and N.efi in
-UNDO_IMAGES). sbctl is not in packages.txt: a machine set up any other way has no such layout,
+UNDO_IMAGES, which mars-undo signs itself: MARS_UNDO sign-images). sbctl is not in packages.txt: a machine set up any other way has no such layout,
 and without sbctl enroll answers NOT_INSTALLED while status still answers. sbctl's keys and its
 list of files to sign again (files_db) are where sbctl itself finds them (sbctl_settings):
 Mars's SBCTL_CONF puts them on the @boot-state subvolume (/var/lib/mars-boot/sbctl), which an
@@ -53,7 +53,10 @@ SYSTEMD_BOOT.signed as sbctl does it, which `bootctl update` installs in its pla
 into files_db by the helper ({FILE: {"file": FILE, "output_file": OUTPUT}}, as sbctl keeps it;
 other entries stay), beside it, synced and renamed over it. `sbctl sign -s` won't do it: on a
 file our key has signed already it says "File has already been signed" and records nothing.
-mars-undo's copies are signed once and never listed: it makes them from a signed image.
+mars-undo's copies are signed once and never listed: it makes them from a signed image. Its
+images in UNDO_IMAGES are links of the files it stores by sum, so the helper never signs them
+beside and renames: `MARS_UNDO sign-images` signs them in place under mars-undo's own lock, and
+the helper verifies them as it verifies the rest.
 
 enroll with the keys not in yet runs only in Setup Mode (the SetupMode variable is 1: the
 firmware's keys were cleared) and not in Audit Mode (writing the platform key there goes
@@ -118,6 +121,7 @@ import glob
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -146,6 +150,7 @@ ESP = "/efi"
 IMAGE = f"{ESP}/EFI/mars/mars.efi"
 UNDO_COPIES = "undo-*.efi"
 UNDO_IMAGES = "/var/lib/mars-boot/images"
+MARS_UNDO = "/usr/lib/mars-undo/mars-undo"
 UNDO_POINTS = "/var/lib/mars-boot/points"
 SNAPSHOTS = "/.snapshots"
 LOADER = f"{ESP}/EFI/systemd/systemd-bootx64.efi"
@@ -201,6 +206,7 @@ IN_AUDIT_MODE = ("refused: the firmware is in Audit Mode, where adding keys turn
 BUSY = "refused: Secure Boot is already being turned on"
 UPDATING = "refused: an update is running; try again when it finishes"
 SBCTL_SILENT = "failed: sbctl stopped without saying why"
+UNDO_SILENT = "failed: mars-undo couldn't sign the undo points' images"
 SBCTL_SLOW = "failed: sbctl took too long"
 KEYS_IN = "failed: the keys went in, but "
 KEYS_IN_UNSIGNED = KEYS_IN + "{} isn't signed. Don't restart until it is."
@@ -346,10 +352,10 @@ def status() -> dict:
     return told
 
 
-def sbctl_failure(said: subprocess.CompletedProcess) -> str:
+def sbctl_failure(said: subprocess.CompletedProcess, silent: str = SBCTL_SILENT) -> str:
     lines = [line.strip(SBCTL_MARKS) for line in (said.stderr + said.stdout).splitlines()]
     words = [line for line in lines if line]
-    return f"failed: {words[-1]}" if words else SBCTL_SILENT
+    return f"failed: {words[-1]}" if words else silent
 
 
 def not_signed(paths: list[str]) -> str:
@@ -393,15 +399,29 @@ def boot_files() -> list[tuple[str, str]]:
 
 
 def undo_copies() -> list[str]:
-    """mars-undo's copies of the image, signed once: an undo puts one back over IMAGE."""
-    found = (*glob.glob(f"{os.path.dirname(IMAGE)}/{UNDO_COPIES}"),
-             *glob.glob(f"{UNDO_IMAGES}/*.efi"))
+    """mars-undo's copies of the image on the ESP, signed once: an undo puts one back over
+    IMAGE."""
+    found = glob.glob(f"{os.path.dirname(IMAGE)}/{UNDO_COPIES}")
     return sorted(path for path in found if os.path.isfile(path))
 
 
+def undo_images() -> list[str]:
+    """mars-undo's images of its undo points (N.efi), which it signs itself (MARS_UNDO
+    sign-images); anything else there is none of them."""
+    found = glob.glob(f"{UNDO_IMAGES}/*.efi")
+    return sorted(path for path in found
+                  if os.path.basename(path)[:-len(EFI_SUFFIX)].isdigit() and os.path.isfile(path))
+
+
 def to_sign() -> list[tuple[str, str]]:
-    """(source, signed file) for every file Mars signs: the boot files and the undo copies."""
+    """(source, signed file) for every file the helper signs: the boot files and the undo
+    copies on the ESP."""
     return [*boot_files(), *((path, path) for path in undo_copies())]
+
+
+def to_verify() -> list[str]:
+    """Every file Mars signs: what the helper signs, and mars-undo's images."""
+    return [*(target for _, target in to_sign()), *undo_images()]
 
 
 def pe_head(path: str) -> tuple[bytes, int] | None:
@@ -677,7 +697,7 @@ def keys_went_in(settings: Sbctl, ends: float) -> str | None:
 def all_finished(settings: Sbctl) -> bool:
     """Every file Mars signs carries this machine's signature, and files_db lists each one
     updates sign again."""
-    if unsigned([target for _, target in to_sign()], signing_certificate(settings)):
+    if unsigned(to_verify(), signing_certificate(settings)):
         return False
     try:
         return not unregistered(boot_files(), files_listed(settings.files_db))
@@ -691,15 +711,47 @@ class Signing(NamedTuple):
     unregistered: str | None
 
 
+def undo_images_signed(waiting: list[str], ends: float) -> str | None:
+    """mars-undo's images signed by mars-undo, when one of them is waiting. Without MARS_UNDO
+    they stay as they are, and verifying says so. A failure's answer, or None."""
+    if not set(undo_images()) & set(waiting) or not os.path.isfile(MARS_UNDO):
+        return None
+    left = ends - time.monotonic()
+    if left <= SBCTL_WITHIN_SECONDS:
+        raise subprocess.TimeoutExpired([MARS_UNDO, "sign-images"], max(left, 0))
+    said = run_whole([MARS_UNDO, "sign-images"], left)
+    return sbctl_failure(said, UNDO_SILENT) if said.returncode != 0 else None
+
+
+def run_whole(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
+    """argv in a process group of its own, all of it killed when it outlasts timeout: mars-undo
+    signs in a subshell, which outlives a kill of its parent alone."""
+    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+                          start_new_session=True) as child:
+        try:
+            out, err = child.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.communicate()
+            raise
+    return subprocess.CompletedProcess(argv, child.returncode, out, err)
+
+
 def signed_and_listed(settings: Sbctl, ends: float) -> Signing:
-    """Each file Mars signs that this machine's key hasn't signed, signed beside and renamed,
-    then all of them verified again and, once every one is signed, files_db completed. The
-    first signing failure, what is still unsigned, and why files_db wasn't completed."""
+    """Each file Mars signs that this machine's key hasn't signed, signed (mars-undo's images
+    by mars-undo, the rest beside and renamed), then all of them verified again and, once every
+    one is signed, files_db completed. The first signing failure, what is still unsigned, and
+    why files_db wasn't completed."""
     signing = to_sign()
-    targets = [target for _, target in signing]
+    targets = to_verify()
     der = signing_certificate(settings)
     try:
-        failure = signed(signing, unsigned(targets, der), ends)
+        waiting = unsigned(targets, der)
+        failure = signed(signing, waiting, ends)
+        undo_failure = undo_images_signed(waiting, ends)
+        failure = failure or undo_failure
     except subprocess.TimeoutExpired:
         failure = SBCTL_SLOW
     except OSError as error:

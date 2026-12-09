@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -106,6 +107,9 @@ class SecureBootCase(unittest.TestCase):
         self.sbctl_conf = root / "sbctl.conf"
         self.esp = root / "efi"
         self.undo_images = root / "mars-boot/images"
+        self.mars_undo = root / "usr/lib/mars-undo/mars-undo"
+        self.mars_undo.parent.mkdir(parents=True)
+        self.mars_undo.write_text("")
         self.image = self.esp / "EFI/mars/mars.efi"
         self.loaders = (self.esp / "EFI/systemd/systemd-bootx64.efi",
                         self.esp / "EFI/BOOT/BOOTX64.EFI")
@@ -130,6 +134,7 @@ class SecureBootCase(unittest.TestCase):
                             ("ESP", str(self.esp)),
                             ("IMAGE", str(self.image)),
                             ("UNDO_IMAGES", str(self.undo_images)),
+                            ("MARS_UNDO", str(self.mars_undo)),
                             ("UNDO_POINTS", str(root / "mars-boot/points")),
                             ("SNAPSHOTS", str(root / "snapshots")),
                             ("LOADER", str(self.loaders[0])),
@@ -154,11 +159,14 @@ class SecureBootCase(unittest.TestCase):
         self.enrol_words = ""
         self.enrol_takes = 0
         self.sign_code = 0
+        self.undo_code = 0
+        self.undo_words = ""
         self.create_code = 0
         self.create_words = ""
         self.timeouts = []
         self.commands = Commands({
             ("sbctl", "sign"): (self.signing, ""),
+            (str(self.mars_undo), "sign-images"): (self.undo_signing, lambda argv: self.undo_words),
             ("sbctl", "enroll-keys"): (self.enrolling, lambda argv: self.enrol_words),
             ("sbctl", "create-keys"): (self.creating, lambda argv: self.create_words),
             ("pkcheck", "--action-id"): (lambda argv: 0 if self.authorized else 3, ""),
@@ -166,6 +174,9 @@ class SecureBootCase(unittest.TestCase):
         installed = self.commands.installed(answered=True)
         installed.__enter__()
         self.addCleanup(installed.__exit__, None, None, None)
+        whole = mock.patch.object(secureboot, "run_whole", self.run_whole)
+        whole.start()
+        self.addCleanup(whole.stop)
         self.addCleanup(self.never_verified_nor_saved_through_sbctl)
 
         def timed(argv, *args, timeout=None, **kwargs):
@@ -204,6 +215,21 @@ class SecureBootCase(unittest.TestCase):
         if self.sign_code == 0:
             Path(output).write_bytes(signed_pe(Path(source).read_bytes(), DB_CERTIFICATE))
         return self.sign_code
+
+    def undo_signing(self, argv):
+        """mars-undo sign-images: each of its images signed in place, the rest left alone."""
+        if self.undo_code == 0:
+            for path in self.undo_images.glob("*.efi"):
+                if not is_signed(path):
+                    path.write_bytes(signed_pe(path.read_bytes(), DB_CERTIFICATE))
+        return self.undo_code
+
+    def run_whole(self, argv, timeout):
+        self.timeouts.append((argv[1], timeout))
+        return self.commands.run(argv)
+
+    def undo_runs(self):
+        return [argv[1:] for argv in self.commands.argvs if argv[0] == str(self.mars_undo)]
 
     def enrolling(self, argv):
         self.now += self.enrol_takes
@@ -606,9 +632,14 @@ class EnrollingMore(SecureBootCase):
         self.firmware(True)
         self.undo_esp = [self.image.with_name("undo-3.efi"), self.image.with_name("undo-4.efi")]
         self.undo_kept = [self.undo_images / "3.efi", self.undo_images / "4.efi"]
-        self.undo_images.mkdir(parents=True)
-        for path in (*self.undo_esp, *self.undo_kept):
+        self.by_sum = self.undo_images / "by-sum"
+        self.by_sum.mkdir(parents=True)
+        for path in self.undo_esp:
             path.write_bytes(UNSIGNED)
+        for number, path in enumerate(self.undo_kept):
+            stored = self.by_sum / f"{number:064x}.efi"
+            stored.write_bytes(UNSIGNED)
+            path.hardlink_to(stored)
         self.undo_esp[1].write_bytes(signed_pe(UNSIGNED, DB_CERTIFICATE))
         self.entries = self.esp / "loader/entries"
         self.entries.mkdir(parents=True)
@@ -617,33 +648,91 @@ class EnrollingMore(SecureBootCase):
             (self.entries / f"mars-undo-{number}.conf").write_text(
                 f"title Undo the update of today\nuki /EFI/mars/undo-{number}.efi\n")
 
-    def test_undo_copies_are_signed_beside_and_renamed_but_never_registered(self):
+    def test_undo_copies_are_signed_but_never_registered_and_mars_undo_signs_its_images(self):
         self.assertEqual(self.asked("enroll\n"), "ok")
         self.assertTrue(all(is_signed(path) for path in (*self.undo_esp, *self.undo_kept)))
         beside = self.signs()
-        self.assertEqual(beside[-3:], [str(self.undo_esp[0]), *map(str, self.undo_kept)])
+        self.assertEqual(beside[-1:], [str(self.undo_esp[0])])
         self.assertNotIn(str(self.undo_esp[1]), beside)
+        self.assertFalse({str(path) for path in self.undo_kept} & set(beside))
+        self.assertEqual(self.undo_runs(), [["sign-images"]])
+        for number, path in enumerate(self.undo_kept):
+            self.assertTrue(path.samefile(self.by_sum / f"{number:064x}.efi"))
         copies = {str(path) for path in (*self.undo_esp, *self.undo_kept)}
         self.assertFalse(copies & set(self.registered()))
         self.assertEqual([path.name for path in Path(self.tmp.name).rglob(f"*{secureboot.BESIDE}")], [])
 
-    def test_undo_copies_outside_the_esp_are_verified_by_the_helper_itself(self):
+    def test_undo_images_are_verified_by_the_helper_and_signed_again_by_mars_undo(self):
         self.assertEqual(self.asked("enroll\n"), "ok")
         self.commands.argvs.clear()
         self.undo_kept[0].write_bytes(UNSIGNED)
         self.firmware(False, OWN_CERTIFICATE)
+        self.assertFalse(self.status()["finished"])
         self.assertEqual(self.asked("enroll\n"), "ok")
-        self.assertEqual(self.signs(), [str(self.undo_kept[0])])
+        self.assertEqual(self.signs(), [])
+        self.assertEqual(self.undo_runs(), [["sign-images"]])
+        self.assertTrue(self.status()["finished"])
+
+    def test_mars_undo_gets_the_time_left(self):
+        self.assertEqual(self.asked("enroll\n"), "ok")
+        self.assertIn(("sign-images", secureboot.SERVICE_WITHIN_SECONDS), self.timeouts)
+
+    def test_mars_undo_isnt_started_without_enough_time_left(self):
+        def slow(argv):
+            if argv[-1] == str(self.undo_esp[0]):
+                self.now += secureboot.SERVICE_WITHIN_SECONDS - secureboot.SBCTL_WITHIN_SECONDS
+            return self.signing(argv)
+        self.commands.answers[("sbctl", "sign")] = (slow, "")
+        self.assertEqual(self.asked("enroll\n"), secureboot.SBCTL_SLOW)
+        self.assertEqual(self.undo_runs(), [])
+        self.assertEqual(self.enrolments(), [])
+
+    def test_only_numbered_images_are_mars_undos(self):
+        (self.undo_images / "old.efi").write_bytes(UNSIGNED)
+        self.assertEqual(self.asked("enroll\n"), "ok")
+        self.assertTrue(self.status()["finished"])
+
+    def test_mars_undo_isnt_asked_when_its_images_are_signed(self):
+        for path in self.undo_kept:
+            path.write_bytes(signed_pe(UNSIGNED, DB_CERTIFICATE))
+        self.assertEqual(self.asked("enroll\n"), "ok")
+        self.assertEqual(self.undo_runs(), [])
+
+    def test_images_mars_undo_wont_sign_stop_it_before_enrolling_in_its_words(self):
+        self.undo_code = 1
+        self.undo_words = "mars-undo: sbctl couldn't sign it: no space\n"
+        self.assertEqual(self.asked("enroll\n"), "failed: mars-undo: sbctl couldn't sign it: no space")
+        self.assertEqual(self.enrolments(), [])
+        self.assertEqual(self.undo_kept[1].read_bytes(), UNSIGNED)
+        self.assertTrue(is_signed(self.image))
+
+    def test_mars_undo_failing_silently_is_said_so(self):
+        self.undo_code = 1
+        self.assertEqual(self.asked("enroll\n"), secureboot.UNDO_SILENT)
+
+    def test_without_mars_undo_its_images_stay_unsigned_and_nothing_is_enrolled(self):
+        self.mars_undo.unlink()
+        self.assertEqual(self.asked("enroll\n"),
+                         secureboot.not_signed([str(path) for path in self.undo_kept]))
+        self.assertEqual(self.undo_runs(), [])
+        self.assertEqual(self.enrolments(), [])
+
+    def test_with_the_keys_in_a_failing_mars_undo_still_lets_the_boot_files_be_signed(self):
+        self.firmware(False, OWN_CERTIFICATE)
+        self.undo_code = 1
+        told = self.asked("enroll\n")
+        self.assertEqual(told, secureboot.keys_in_unsigned([str(path) for path in self.undo_kept]))
+        self.assertTrue(all(is_signed(path) for path in (*self.all_boot_files(), *self.undo_esp)))
 
     def test_a_copy_that_wont_sign_stops_before_enrolling(self):
         def refused(argv):
-            if argv[-1] == str(self.undo_kept[1]):
+            if argv[-1] == str(self.undo_esp[0]):
                 return 1
             return self.signing(argv)
         self.commands.answers[("sbctl", "sign")] = (refused, "")
         self.assertEqual(self.asked("enroll\n"), secureboot.SBCTL_SILENT)
         self.assertEqual(self.enrolments(), [])
-        self.assertEqual(self.undo_kept[1].read_bytes(), UNSIGNED)
+        self.assertEqual(self.undo_esp[0].read_bytes(), UNSIGNED)
 
     def test_an_entry_starting_an_unsigned_file_not_ours_is_refused_before_any_ask(self):
         (self.esp / "vmlinuz-linux").write_bytes(pe(0))
@@ -1539,6 +1628,27 @@ class HalfMadeKeys(SecureBootCase):
         self.assertEqual(self.asked("enroll\n"), secureboot.HALF_MADE_KEYS.format(self.keys))
         self.assertTrue(secureboot.HALF_MADE_KEYS.startswith("failed: "))
         self.assertEqual(self.changes(), [["create-keys"]])
+
+
+class RunWhole(unittest.TestCase):
+    def test_a_child_that_outlasts_its_time_is_killed_with_its_subshells(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        pid_file = Path(tmp.name) / "pid"
+        script = f"( echo $BASHPID >{pid_file}.new; mv {pid_file}.new {pid_file}; sleep 60 ) & wait"
+        with self.assertRaises(subprocess.TimeoutExpired):
+            secureboot.run_whole(["/bin/bash", "-c", script], 3)
+        if not pid_file.exists():
+            self.skipTest("the subshell didn't start within its time")
+        pid = int(pid_file.read_text())
+        with self.assertRaises(ProcessLookupError):
+            for _ in range(50):
+                os.kill(pid, 0)
+                time.sleep(0.02)
+
+    def test_its_words_and_code_come_back(self):
+        said = secureboot.run_whole(["/bin/sh", "-c", "echo out; echo err >&2; exit 3"], 10)
+        self.assertEqual((said.returncode, said.stdout, said.stderr), (3, "out\n", "err\n"))
 
 
 if __name__ == "__main__":
