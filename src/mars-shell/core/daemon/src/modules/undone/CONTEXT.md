@@ -24,3 +24,13 @@ posts one ordinary notification through `notify.post` (app "Software Update"), a
 - The notification is normal urgency: it toasts for the usual time and stays in the center. Its
   only action is the default one (a click on it, no button): `store.open {page: installed}`,
   where the skipped packages are listed and Install Anyway is offered.
+- `kind` tells undos from Update History (the `history` module) apart; a notice without one is
+  the automatic undo after a failed start. `undid`: "3 updates were undone" / "The update was
+  undone", with `count` the updates undone, and "…redone" when `redo` is true (the point undone
+  to was a "Before you undid it" one). A redo brings the newer packages back, so it holds none
+  and its notice has no held-packages line. `not-undone`: the computer started without undoing (a
+  cut before the one-shot, the main entry picked by hand, an image the firmware refused), so
+  nothing is held. Both open Settings > About at the Update History row
+  (`settings.open {page: about, row: "Update History"}`, through `undone.history_answered`).
+  Every kind is shown once per `kept`, so a `not-undone` notice, which keeps no snapshot, still
+  carries a `kept` that names that one attempt.

@@ -3801,6 +3801,48 @@ Welcome's module, while its stage isn't `finished`). Nothing polls.
   `switch_off` or `on` with `unfinished` offers "Try again" (`secureboot.enroll`, which finishes)
   and no restart and no firmware steps: restarting then might not start.
 
+### 3.25h `history` (Settings > About > Update History)
+The undo points mars-undo keeps, read from root's `/var/lib/mars-boot/history.json` only while
+a client follows the topic, and re-read on a change of that file, of `undone`, `undone.new` or
+`undo-missing` beside it, pacman's lock, `/run/mars-undo/trouble` or `/run/mars-undo/good`, and
+after `history.undo_to` or `history.cancel` finishes; nothing polls (modules/history/CONTEXT.md).
+- State `history {updated: s|null, points: [{n: i, when: s, kind:
+  "update"|"install"|"remove"|"undid", changes_summary: s, kernel_changes: b, undoes: i |
+  redoes: i}], undoing: {n: i, before: i}|null, blocked:
+  null|"old-system"|"trouble"|"undo-pending"|"counted"|"busy"}`.
+  `updated` is the last finished transaction's time and `when` the point's, both in unix seconds.
+  Points come newest first; `undid` is "Before you undid it" (offer Redo). `changes_summary`
+  ("12 changes, including a new kernel and Firefox", "" with no changes) names a new kernel,
+  then apps, else packages; for `install` and `remove` it is only the names ("Steam"). `kernel_changes`: undoing to it starts another
+  kernel. A point a listed undo reverted (root's `undid` point B carries `to: N`, the point it
+  went back to: N up to B−1) isn't listed; an undo that is itself reverted (redone) hides
+  nothing. An `undid` row has `redoes`: the reverted points that weren't `undid` and were listed
+  when it ran, which its Redo brings back (1 when root didn't say `to`). Every other row has `undoes`: the listed points that aren't `undid` from this one to
+  the newest, the number the button names ("Undo 3 Updates…"). One bad point is left out, not
+  the whole list. `undoing` while an undo waits for the restart (N, and B,
+  the "Before you undid it" point made for it): show Restart Now and Don't Undo. `blocked`
+  says why no undo can start now: `old-system` the running mars-undo has no `undo-to` (after
+  undoing to an older system, or without mars-undo), `trouble` this start failed its check or
+  an update was cut off, `undo-pending` an undo isn't finished, `counted` the system hasn't
+  proven itself since its last update (restart, and wait for the check), `busy` an update is
+  running. Until the first follow it is `{updated: null, points: [], undoing: null, blocked:
+  null}`.
+- `history.undo_to {n}` *acts* → `{}` once mars-undo armed the undo (it happens at the next
+  restart: `session.reboot` for Undo and Restart). `n` a positive integer, else `bad_request`.
+  Runs `pkexec /usr/lib/mars-undo/mars-undo undo-to N` (polkit `com.marslinux.undo.undo-to`, an
+  admin's password every time). `busy` ("An undo is already being set up") while another
+  `history.undo_to` hasn't answered. `refused` with mars-undo's line when it refuses (counted,
+  trouble, an undo pending, an update running, a point it doesn't list or can't start),
+  `canceled` for a dismissed or refused password, `failed` with its line otherwise. No timeout;
+  `denied` on an observing core.
+- `history.cancel {}` *acts* → `{}`: Don't Undo, `systemctl start mars-undo-cancel.service`
+  (allowed without a password at the active seat). `failed` with systemctl's line; `denied` on
+  an observing core.
+- The `undone` notification (no topic) also tells of undos from this list: "3 updates were
+  undone" / "The update was undone" / "The update was redone" (a redo names no held packages),
+  or "Nothing was undone" when the computer started without undoing; a click opens Settings >
+  About at "Update History" (`undone.history_answered`).
+
 ### 3.26 Command lines (ctl)
 `mars-core-ctl` (Rust, std only, fast start): `sub TOPIC…` (prints JSON lines), `call CMD [k=v…|JSON]`,
 `snap TOPIC`, `topics`, plus the old command lines as subcommands so the shims become one line each:

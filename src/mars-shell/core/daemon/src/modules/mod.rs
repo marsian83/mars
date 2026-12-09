@@ -30,6 +30,7 @@ mod gesture;
 mod github;
 mod handlers;
 pub(super) mod helper_ops;
+mod history;
 mod hypr;
 pub(super) mod idle;
 mod inbox;
@@ -161,6 +162,7 @@ fn machine_modules() -> Vec<Arc<dyn Module>> {
         Arc::new(region::Region),
         Arc::new(firewall::Firewall),
         Arc::new(secureboot::SecureBoot),
+        Arc::new(history::History),
         Arc::new(about::About),
         Arc::new(startup::Startup),
         Arc::new(drivers::Drivers),

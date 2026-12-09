@@ -13,7 +13,7 @@ use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::atomic_file::{Link, write_atomically};
 use crate::util::state_file_watch::StateFileWatch;
 use crate::util::xdg;
-use notice::Undone;
+use notice::{NoticeKind, Undone};
 
 const BOOT_STATE: &str = "/var/lib/mars-boot";
 const BOOT_STATE_VAR: &str = "MARS_BOOT_STATE_DIR";
@@ -22,8 +22,11 @@ const HELD_FILE: &str = "held";
 const APP: &str = "Software Update";
 const ICON: &str = "system-software-update";
 const ANSWERED: &str = "undone.note_answered";
+const HISTORY_ANSWERED: &str = "undone.history_answered";
 const OPEN_ACTION: &str = "default";
 const STORE_PAGE: &str = "installed";
+const SETTINGS_PAGE: &str = "about";
+const HISTORY_ROW: &str = "Update History";
 
 pub(super) struct UndoneNotice;
 
@@ -50,13 +53,31 @@ impl Module for UndoneNotice {
 }
 
 fn answer(ctx: &Ctx, cmd: Cmd) {
-    if cmd.verb != ANSWERED {
-        let error = CmdError::unknown(format!("no command {}", cmd.verb));
-        return cmd.reply.err(error);
+    match cmd.verb.as_str() {
+        ANSWERED => {
+            ctx.hub
+                .tell("store", "store.open", json!({"page": STORE_PAGE}));
+        }
+        HISTORY_ANSWERED => {
+            ctx.hub.tell(
+                "settings",
+                "settings.open",
+                json!({"page": SETTINGS_PAGE, "row": HISTORY_ROW}),
+            );
+        }
+        verb => {
+            let error = CmdError::unknown(format!("no command {verb}"));
+            return cmd.reply.err(error);
+        }
     }
-    ctx.hub
-        .tell("store", "store.open", json!({"page": STORE_PAGE}));
     cmd.reply.send(Ok(json!({})));
+}
+
+fn open_action(kind: NoticeKind) -> (&'static str, &'static str) {
+    match kind {
+        NoticeKind::Rescued => ("Open Store", ANSWERED),
+        NoticeKind::Undid | NoticeKind::NotUndone => ("Open Update History", HISTORY_ANSWERED),
+    }
 }
 
 fn boot_state() -> PathBuf {
@@ -91,23 +112,26 @@ async fn show_once(ctx: &Ctx, watch: &StateFileWatch) {
     if !undone.is_new(seen.as_deref()) {
         return;
     }
-    let waiting = if let Some(waiting) = undone.waiting() {
-        waiting
-    } else {
-        let held = read_text(&watch.path().with_file_name(HELD_FILE)).await;
-        notice::held_count(held.as_deref().unwrap_or(""))
+    let waiting = match undone.waiting() {
+        Some(waiting) => waiting,
+        None if undone.holds_packages() => {
+            let held = read_text(&watch.path().with_file_name(HELD_FILE)).await;
+            notice::held_count(held.as_deref().unwrap_or(""))
+        }
+        None => 0,
     };
     let (summary, body) = undone.words(waiting);
     if ctx.acting().is_err() {
         log::info!("undone (observing): would notify {summary}: {body}");
         return;
     }
+    let (open_label, answer_to) = open_action(undone.kind);
     let posted = ctx.hub.tell(
         "notify",
         "notify.post",
         json!({"app": APP, "summary": summary, "body": body, "icon": ICON,
                "key": format!("undone:{}", undone.kept),
-               "actions": [[OPEN_ACTION, "Open Store"]], "answer_to": ANSWERED}),
+               "actions": [[OPEN_ACTION, open_label]], "answer_to": answer_to}),
     );
     if !posted {
         log::info!("undone: no notifications here to tell {}", undone.kept);

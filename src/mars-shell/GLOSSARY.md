@@ -562,6 +562,19 @@ An app the session starts when the user logs in: an XDG autostart entry
 Apps. Mars's own daemons are not; they are switched in Activity.
 _Avoid_: startup apps, autostart, login items (search words only)
 
+**Update History**:
+Settings > About's list of the undo points mars-undo keeps (see **Undo point** in
+[mars-undo](../mars-undo/GLOSSARY.md)), newest first. A row undoes its update, or every update
+since it, at the next restart; only the system changes, never the home folder. Its Undo and
+Redo are the words of the automatic "Your update was undone". **Redo** here is undoing to the
+point **Before you undid it**, not Finish Update's last step.
+_Avoid_: restore, rollback, revert, go back (search words only)
+
+**Before you undid it**:
+The undo point taken just before an undo from Update History, so the system as it was can come
+back: its row offers "Redo Update…" / "Redo N Updates…".
+_Avoid_: restore point, backup, previous state
+
 ## Bar
 
 **Bar item**:
@@ -684,6 +697,31 @@ sbctl to sign again after updates: restarting then wouldn't start, or the next u
 leave it unsigned. Try again finishes it without putting the keys in again. `unfinished` in
 code; finishing is `enroll` too.
 _Avoid_: half-enrolled, partial
+
+## Update History
+
+**Update History**:
+Settings > About's list of the undo points mars-undo keeps, newest first, each the system as it
+was before an update, an install or a removal. A row undoes its update, or every update since
+it, at the next restart. `history` in code; the newest point has the undo entry (see **Undo
+point** in [mars-undo](../mars-undo/GLOSSARY.md)).
+_Avoid_: restore, rollback, revert, go back, snapshots (in UI text)
+
+**Before you undid it**:
+The point taken just before an undo from Update History: the system as it was then. Its row
+offers Redo. `undid` in code (a point's kind), `before` in `undoing`.
+_Avoid_: backup, restore point
+
+**Redo** (in Update History):
+Undoing to a Before you undid it point, which brings back what an undo took away. It is not
+mars-undo's `redo` verb, which is Finish Update's last step. `redo` in an `undone` notice.
+_Avoid_: reapply, roll forward
+
+**Blocked** (Update History):
+Why no undo can start now, one reason at a time: an older system, a start that failed its check,
+an undo not finished, a system not yet proven since its last update, an update running. The
+list shows the reason with no buttons. `blocked` in code.
+_Avoid_: disabled, unavailable (in UI text)
 
 ## Fingerprint
 
