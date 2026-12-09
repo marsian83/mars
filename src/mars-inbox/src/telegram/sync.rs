@@ -22,7 +22,8 @@ use super::Tg;
 use crate::store::{self, preview};
 
 pub fn chat_id(peer: PeerId) -> String {
-    peer.bot_api_dialog_id().map_or_else(String::new, |id| id.to_string())
+    peer.bot_api_dialog_id()
+        .map_or_else(String::new, |id| id.to_string())
 }
 
 pub fn peer_id(chat: &str) -> Option<PeerId> {
@@ -33,11 +34,16 @@ pub fn peer_id(chat: &str) -> Option<PeerId> {
 pub async fn peer_ref(tg: &Tg, chat: &str) -> Result<PeerRef> {
     let peer = peer_id(chat).ok_or_else(|| anyhow!("not a Telegram chat: {chat}"))?;
     use grammers_session::Session;
-    tg.session.peer_ref(peer).await.map_err(|e| anyhow!("{e}"))?.ok_or_else(|| anyhow!("unknown chat {chat}"))
+    tg.session
+        .peer_ref(peer)
+        .await
+        .map_err(|e| anyhow!("{e}"))?
+        .ok_or_else(|| anyhow!("unknown chat {chat}"))
 }
 
 pub fn message_id(id: &str) -> Result<i32> {
-    id.parse().map_err(|_| anyhow!("not a Telegram message id: {id}"))
+    id.parse()
+        .map_err(|_| anyhow!("not a Telegram message id: {id}"))
 }
 
 /// Shown with sender names: groups, supergroups, and channels (a channel's posts are its own).
@@ -53,13 +59,25 @@ pub fn remember(tg: &Tg, peer: &Peer) {
     }
     let done = match peer {
         Peer::User(user) => {
-            let name = if user.is_self() { "Saved Messages".to_string() } else { user.full_name() };
-            let name = if user.deleted() && name.trim().is_empty() { "Deleted Account".to_string() } else { name };
+            let name = if user.is_self() {
+                "Saved Messages".to_string()
+            } else {
+                user.full_name()
+            };
+            let name = if user.deleted() && name.trim().is_empty() {
+                "Deleted Account".to_string()
+            } else {
+                name
+            };
             // (their chat, where there is one: someone you haven't saved, or a bot, never counts)
-            let _ = tg.store.set_stranger(&id, !user.is_self() && (user.is_bot() || !user.contact()));
+            let _ = tg
+                .store
+                .set_stranger(&id, !user.is_self() && (user.is_bot() || !user.contact()));
             tg.store.set_person(&id, Some(name.trim()), user.username())
         }
-        _ => tg.store.describe_chat(&id, true, peer.name(), None, None, None),
+        _ => tg
+            .store
+            .describe_chat(&id, true, peer.name(), None, None, None),
     };
     if let Err(e) = done {
         warn!("keeping {id}'s name: {e}");
@@ -68,7 +86,11 @@ pub fn remember(tg: &Tg, peer: &Peer) {
 
 fn duration(seconds: Option<f64>) -> String {
     let s = seconds.unwrap_or(0.0).round() as u64;
-    if s == 0 { String::new() } else { format!(" ({}:{:02})", s / 60, s % 60) }
+    if s == 0 {
+        String::new()
+    } else {
+        format!(" ({}:{:02})", s / 60, s % 60)
+    }
 }
 
 /// Ours: sent by this account from any device. (Telegram leaves the "outgoing" flag off
@@ -84,10 +106,15 @@ pub fn summary(message: &Message) -> (&'static str, String) {
     }
     let text = super::format::text_of(message);
     let with = |what: &str| store::labelled(what, &text);
-    let Some(media) = message.media() else { return ("text", text) };
+    let Some(media) = message.media() else {
+        return ("text", text);
+    };
     match media {
         Media::Photo(_) => ("image", with("Photo")),
-        Media::Sticker(sticker) => ("sticker", format!("{} Sticker", sticker.emoji()).trim().to_string()),
+        Media::Sticker(sticker) => (
+            "sticker",
+            format!("{} Sticker", sticker.emoji()).trim().to_string(),
+        ),
         Media::Document(document) => {
             let attributes = document_attributes(&document);
             if let Some(audio) = attributes.iter().find_map(|a| match a {
@@ -95,7 +122,13 @@ pub fn summary(message: &Message) -> (&'static str, String) {
                 _ => None,
             }) {
                 if audio.voice {
-                    return ("voice", with(&format!("Voice message{}", duration(Some(f64::from(audio.duration))))));
+                    return (
+                        "voice",
+                        with(&format!(
+                            "Voice message{}",
+                            duration(Some(f64::from(audio.duration)))
+                        )),
+                    );
                 }
                 let title = match (audio.performer.as_deref(), audio.title.as_deref()) {
                     (Some(who), Some(title)) => format!("{who} – {title}"),
@@ -108,12 +141,23 @@ pub fn summary(message: &Message) -> (&'static str, String) {
                 tl::enums::DocumentAttribute::Video(video) => Some(video),
                 _ => None,
             });
-            let animated = attributes.iter().any(|a| matches!(a, tl::enums::DocumentAttribute::Animated));
+            let animated = attributes
+                .iter()
+                .any(|a| matches!(a, tl::enums::DocumentAttribute::Animated));
             match video {
                 Some(_) if animated => ("video", with("GIF")),
-                Some(video) if video.round_message => ("video", with(&format!("Video message{}", duration(Some(video.duration))))),
-                Some(video) => ("video", with(&format!("Video{}", duration(Some(video.duration))))),
-                None => ("document", with(document.name().filter(|n| !n.is_empty()).unwrap_or("File"))),
+                Some(video) if video.round_message => (
+                    "video",
+                    with(&format!("Video message{}", duration(Some(video.duration)))),
+                ),
+                Some(video) => (
+                    "video",
+                    with(&format!("Video{}", duration(Some(video.duration)))),
+                ),
+                None => (
+                    "document",
+                    with(document.name().filter(|n| !n.is_empty()).unwrap_or("File")),
+                ),
             }
         }
         Media::Contact(contact) => {
@@ -134,7 +178,9 @@ pub fn summary(message: &Message) -> (&'static str, String) {
     }
 }
 
-pub fn document_attributes(document: &grammers_client::media::Document) -> Vec<tl::enums::DocumentAttribute> {
+pub fn document_attributes(
+    document: &grammers_client::media::Document,
+) -> Vec<tl::enums::DocumentAttribute> {
     match &document.raw.document {
         Some(tl::enums::Document::Document(d)) => d.attributes.clone(),
         _ => Vec::new(),
@@ -142,12 +188,19 @@ pub fn document_attributes(document: &grammers_client::media::Document) -> Vec<t
 }
 
 /// A line about the chat ("Alice joined"), for the service messages people see.
-fn action_line(message: &Message, action: &tl::enums::MessageAction, ours: bool) -> (&'static str, String) {
+fn action_line(
+    message: &Message,
+    action: &tl::enums::MessageAction,
+    ours: bool,
+) -> (&'static str, String) {
     use tl::enums::MessageAction as A;
     let who = if ours {
         "You".to_string()
     } else {
-        message.sender().and_then(|s| s.name().map(str::to_string)).unwrap_or_else(|| "Someone".to_string())
+        message
+            .sender()
+            .and_then(|s| s.name().map(str::to_string))
+            .unwrap_or_else(|| "Someone".to_string())
     };
     let line = match action {
         A::ChatCreate(c) => format!("{who} created the group “{}”", c.title),
@@ -185,21 +238,40 @@ fn action_line(message: &Message, action: &tl::enums::MessageAction, ours: bool)
 /// The message it answers: its id when it is in this chat, and it as one line (the part
 /// quoted, else what we hold of it).
 fn quoted(tg: &Tg, chat: &str, message: &Message) -> (String, String) {
-    if let Some(tl::enums::MessageReplyHeader::MessageReplyStoryHeader(story)) = message.reply_header() {
-        return (String::new(), super::stories::quoted(tg, PeerId::from(story.peer), story.story_id));
+    if let Some(tl::enums::MessageReplyHeader::MessageReplyStoryHeader(story)) =
+        message.reply_header()
+    {
+        return (
+            String::new(),
+            super::stories::quoted(tg, PeerId::from(story.peer), story.story_id),
+        );
     }
-    let Some(tl::enums::MessageReplyHeader::Header(header)) = message.reply_header() else { return Default::default() };
+    let Some(tl::enums::MessageReplyHeader::Header(header)) = message.reply_header() else {
+        return Default::default();
+    };
     // (a forum topic's message that answers nothing points at the topic's first message)
     if header.forum_topic && header.reply_to_top_id.is_none() && header.quote_text.is_none() {
         return Default::default();
     }
-    let Some(id) = header.reply_to_msg_id.filter(|_| header.reply_to_peer_id.is_none()) else {
-        return (String::new(), header.quote_text.map(|q| preview(&q)).unwrap_or_default());
+    let Some(id) = header
+        .reply_to_msg_id
+        .filter(|_| header.reply_to_peer_id.is_none())
+    else {
+        return (
+            String::new(),
+            header.quote_text.map(|q| preview(&q)).unwrap_or_default(),
+        );
     };
     let id = id.to_string();
     let text = match header.quote_text.filter(|q| !q.is_empty()) {
         Some(quote) => preview(&quote),
-        None => tg.store.message(chat, &id).ok().flatten().map(|shown| preview(&shown.text)).unwrap_or_default(),
+        None => tg
+            .store
+            .message(chat, &id)
+            .ok()
+            .flatten()
+            .map(|shown| preview(&shown.text))
+            .unwrap_or_default(),
     };
     (id, text)
 }
@@ -210,10 +282,15 @@ fn sender(tg: &Tg, message: &Message) -> (String, String) {
     }
     match message.sender() {
         // (a channel's own post: no one in particular)
-        Some(peer) if peer.id() == message.peer_id() && is_group(peer.id()) => (String::new(), String::new()),
+        Some(peer) if peer.id() == message.peer_id() && is_group(peer.id()) => {
+            (String::new(), String::new())
+        }
         Some(peer) => {
             remember(tg, peer);
-            (chat_id(peer.id()), peer.name().unwrap_or_default().to_string())
+            (
+                chat_id(peer.id()),
+                peer.name().unwrap_or_default().to_string(),
+            )
         }
         None => match message.sender_id() {
             Some(id) => (chat_id(id), String::new()),
@@ -295,7 +372,9 @@ pub fn muted_until(settings: &tl::enums::PeerNotifySettings) -> i64 {
 fn describe(tg: &Tg, dialog: &Dialog) -> Result<()> {
     let chat = chat_id(dialog.peer_id());
     remember(tg, dialog.peer());
-    let tl::enums::Dialog::Dialog(raw) = &dialog.raw else { return Ok(()) };
+    let tl::enums::Dialog::Dialog(raw) = &dialog.raw else {
+        return Ok(());
+    };
     tg.set_read_outbox(&chat, raw.read_outbox_max_id);
     let group = is_group(dialog.peer_id());
     if let Some(message) = &dialog.last_message {
@@ -303,17 +382,38 @@ fn describe(tg: &Tg, dialog: &Dialog) -> Result<()> {
     }
     let mut unread = u32::try_from(raw.unread_count).unwrap_or(0);
     // "Alice joined Telegram" alone is nothing to read (live notices never count either)
-    if unread == 1 && dialog.last_message.as_ref().is_some_and(|m| summary(m).0 == "notice") {
+    if unread == 1
+        && dialog
+            .last_message
+            .as_ref()
+            .is_some_and(|m| summary(m).0 == "notice")
+    {
         unread = 0;
     }
     let archived = raw.folder_id == Some(1);
-    tg.store.describe_chat(&chat, group, None, Some(unread), Some(muted_until(&raw.notify_settings)), Some(archived))?;
+    tg.store.describe_chat(
+        &chat,
+        group,
+        None,
+        Some(unread),
+        Some(muted_until(&raw.notify_settings)),
+        Some(archived),
+    )?;
     if let Peer::User(user) = dialog.peer() {
-        tg.store.set_stranger(&chat, !user.is_self() && (user.is_bot() || !user.contact()))?;
+        tg.store
+            .set_stranger(&chat, !user.is_self() && (user.is_bot() || !user.contact()))?;
     }
     let (kind, readonly) = kind_of(dialog.peer());
     tg.store.set_kind(&chat, kind, readonly)?;
-    tg.store.set_pinned(&chat, group, if raw.pinned { i64::from(raw.top_message.max(1)) } else { 0 })?;
+    tg.store.set_pinned(
+        &chat,
+        group,
+        if raw.pinned {
+            i64::from(raw.top_message.max(1))
+        } else {
+            0
+        },
+    )?;
     tg.store.set_marked(&chat, group, raw.unread_mark)?;
     if raw.unread_mentions_count > 0 {
         tg.store.set_mentioned(&chat)?;
@@ -339,7 +439,10 @@ pub fn kind_of(peer: &Peer) -> (&'static str, bool) {
 }
 
 fn kind_of_channel(c: &tl::types::Channel) -> (&'static str, bool) {
-    let posts = c.creator || c.admin_rights.as_ref().is_some_and(|tl::enums::ChatAdminRights::Rights(r)| r.post_messages);
+    let posts = c.creator
+        || c.admin_rights
+            .as_ref()
+            .is_some_and(|tl::enums::ChatAdminRights::Rights(r)| r.post_messages);
     if c.broadcast {
         ("channel", !posts)
     } else if c.forum {
@@ -365,7 +468,13 @@ pub async fn dialogs(tg: &Tg, client: &Client) -> Result<Vec<(String, Peer)>> {
 }
 
 /// A page of a chat's history: the newest (`before` 0) or the one before a message.
-pub async fn page(tg: &Tg, client: &Client, chat: &str, before: i32, limit: usize) -> Result<usize> {
+pub async fn page(
+    tg: &Tg,
+    client: &Client,
+    chat: &str,
+    before: i32,
+    limit: usize,
+) -> Result<usize> {
     let peer = peer_ref(tg, chat).await?;
     let mut messages = client.iter_messages(peer).limit(limit);
     if before > 0 {
@@ -385,11 +494,17 @@ pub fn picture_path(pictures: &Path, chat: &str) -> std::path::PathBuf {
 }
 
 /// The people and channels a listing names: kept where they can be addressed, and by name.
-pub async fn remember_peers(tg: &Tg, client: &Client, users: Vec<tl::enums::User>, chats: Vec<tl::enums::Chat>) -> HashMap<String, String> {
+pub async fn remember_peers(
+    tg: &Tg,
+    client: &Client,
+    users: Vec<tl::enums::User>,
+    chats: Vec<tl::enums::Chat>,
+) -> HashMap<String, String> {
     let mut names = HashMap::new();
     let mut usable = Vec::new();
     for raw in users {
-        let whole = matches!(&raw, tl::enums::User::User(user) if !user.min && user.access_hash.is_some());
+        let whole =
+            matches!(&raw, tl::enums::User::User(user) if !user.min && user.access_hash.is_some());
         let peer = Peer::User(User::from_raw(client, raw));
         if let Peer::User(user) = &peer
             && !user.is_self()
@@ -404,7 +519,10 @@ pub async fn remember_peers(tg: &Tg, client: &Client, users: Vec<tl::enums::User
     for raw in chats {
         let whole = matches!(&raw, tl::enums::Chat::Channel(channel) if !channel.min && channel.access_hash.is_some());
         let peer = Peer::from_raw(client, raw);
-        names.insert(chat_id(peer.id()), peer.name().unwrap_or_default().to_string());
+        names.insert(
+            chat_id(peer.id()),
+            peer.name().unwrap_or_default().to_string(),
+        );
         if whole {
             remember(tg, &peer);
             usable.push(PeerInfo::from(&peer));

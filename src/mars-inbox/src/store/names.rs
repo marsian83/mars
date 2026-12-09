@@ -8,12 +8,30 @@ use super::{Shown, Store};
 macro_rules! known {
     ($who:literal) => {
         concat!(
-            "COALESCE((SELECT k.name FROM people k WHERE (k.id = ", $who, " OR k.alias_of = ", $who, ") AND k.name != ''
-                ORDER BY k.id = ", $who, " DESC LIMIT 1), ''),
-             COALESCE((SELECT k.push_name FROM people k WHERE (k.id = ", $who, " OR k.alias_of = ", $who, ") AND k.push_name != ''
-                ORDER BY k.id = ", $who, " DESC LIMIT 1), ''),
-             CASE WHEN ", $who, " LIKE '%@s.whatsapp.net' THEN ", $who, " ELSE COALESCE((SELECT k.id FROM people k
-                WHERE k.alias_of = ", $who, " AND k.id LIKE '%@s.whatsapp.net' LIMIT 1), '') END"
+            "COALESCE((SELECT k.name FROM people k WHERE (k.id = ",
+            $who,
+            " OR k.alias_of = ",
+            $who,
+            ") AND k.name != ''
+                ORDER BY k.id = ",
+            $who,
+            " DESC LIMIT 1), ''),
+             COALESCE((SELECT k.push_name FROM people k WHERE (k.id = ",
+            $who,
+            " OR k.alias_of = ",
+            $who,
+            ") AND k.push_name != ''
+                ORDER BY k.id = ",
+            $who,
+            " DESC LIMIT 1), ''),
+             CASE WHEN ",
+            $who,
+            " LIKE '%@s.whatsapp.net' THEN ",
+            $who,
+            " ELSE COALESCE((SELECT k.id FROM people k
+                WHERE k.alias_of = ",
+            $who,
+            " AND k.id LIKE '%@s.whatsapp.net' LIMIT 1), '') END"
         )
     };
 }
@@ -29,7 +47,14 @@ pub(super) struct Named {
 /// else their number, else the name they gave themselves, marked as theirs ("~ Alice").
 /// As a group's member (`member`), their own name comes before their number. Yourself:
 /// your name and "(You)".
-pub(super) fn title(saved: &str, own: &str, number: &str, id: &str, member: bool, me: bool) -> String {
+pub(super) fn title(
+    saved: &str,
+    own: &str,
+    number: &str,
+    id: &str,
+    member: bool,
+    me: bool,
+) -> String {
     let theirs = (!own.trim().is_empty()).then(|| format!("~\u{202f}{}", own.trim()));
     let number = (!number.is_empty()).then(|| phone(number));
     let saved = (!saved.trim().is_empty()).then(|| saved.trim().to_string());
@@ -37,7 +62,11 @@ pub(super) fn title(saved: &str, own: &str, number: &str, id: &str, member: bool
         let name = saved.or_else(|| (!own.trim().is_empty()).then(|| own.trim().to_string()));
         return name.map_or_else(|| "You".to_string(), |name| format!("{name} (You)"));
     }
-    let found = if member { saved.or(theirs).or(number) } else { saved.or(number).or(theirs) };
+    let found = if member {
+        saved.or(theirs).or(number)
+    } else {
+        saved.or(number).or(theirs)
+    };
     found.unwrap_or_else(|| fallback_name(id))
 }
 
@@ -119,10 +148,19 @@ impl Store {
         let db = self.db.lock().unwrap();
         let me = Self::me(&db);
         let sql = format!("SELECT {}", known!("?1"));
-        let found: Option<(String, String, String)> =
-            db.query_row(&sql, params![id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).optional().ok().flatten();
+        let found: Option<(String, String, String)> = db
+            .query_row(&sql, params![id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .optional()
+            .ok()
+            .flatten();
         let (saved, own, number) = found.unwrap_or_default();
-        let own = if own.is_empty() { pushed.to_string() } else { own };
+        let own = if own.is_empty() {
+            pushed.to_string()
+        } else {
+            own
+        };
         let is_me = !me.is_empty() && (number == me || id == me);
         title(&saved, &own, &number, id, member, is_me)
     }
@@ -134,14 +172,17 @@ impl Store {
         }
         let db = self.db.lock().unwrap();
         let sql = format!("SELECT {}", known!("?1"));
-        db.query_row(&sql, params![id], |row| row.get::<_, String>(2)).ok().filter(|number| !number.is_empty())
+        db.query_row(&sql, params![id], |row| row.get::<_, String>(2))
+            .ok()
+            .filter(|number| !number.is_empty())
     }
 
     /// Whether we know their number.
     pub fn has_number(&self, id: &str) -> bool {
         let db = self.db.lock().unwrap();
         let sql = format!("SELECT {}", known!("?1"));
-        db.query_row(&sql, params![id], |row| row.get::<_, String>(2)).is_ok_and(|number| !number.is_empty())
+        db.query_row(&sql, params![id], |row| row.get::<_, String>(2))
+            .is_ok_and(|number| !number.is_empty())
     }
 
     /// `text` with the people it mentions by name (see `with_names`).
@@ -154,7 +195,8 @@ impl Store {
         let (text, named) = Self::with_names(db, &shown.text, me, group);
         shown.text = text;
         shown.for_you = !shown.me && named.iter().any(|one| one.mine);
-        (shown.mentions, shown.mention_ids) = named.into_iter().map(|one| (one.name, one.id)).unzip();
+        (shown.mentions, shown.mention_ids) =
+            named.into_iter().map(|one| (one.name, one.id)).unzip();
         shown.quoted = Self::with_names(db, &shown.quoted, me, group).0;
     }
 
@@ -162,7 +204,12 @@ impl Store {
     /// first part of an id (a person's number, their hidden id's digits, a group's), and
     /// says whom it means beside the text, which we needn't keep: the digits find them.
     /// "@all" in a group is everyone. Gives the text as it reads, and whom it names.
-    pub(super) fn with_names(db: &Connection, text: &str, me: &str, group: bool) -> (String, Vec<Named>) {
+    pub(super) fn with_names(
+        db: &Connection,
+        text: &str,
+        me: &str,
+        group: bool,
+    ) -> (String, Vec<Named>) {
         if !text.contains('@') {
             return (text.to_string(), Vec::new());
         }
@@ -172,8 +219,16 @@ impl Store {
         while let Some(at) = rest.find('@') {
             out.push_str(&rest[..at]);
             let after = &rest[at + 1..];
-            let before_ok = out.chars().last().is_none_or(|c| !c.is_alphanumeric() && c != '@');
-            let ends_ok = |len: usize| after[len..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+            let before_ok = out
+                .chars()
+                .last()
+                .is_none_or(|c| !c.is_alphanumeric() && c != '@');
+            let ends_ok = |len: usize| {
+                after[len..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| !c.is_alphanumeric())
+            };
             let digits = after.bytes().take_while(u8::is_ascii_digit).count();
             out.push('@');
             if before_ok && (5..=20).contains(&digits) && ends_ok(digits) {
@@ -183,7 +238,11 @@ impl Store {
                 rest = &after[digits..];
             } else if before_ok && group && after.starts_with("all") && ends_ok(3) {
                 out.push_str("all");
-                named.push(Named { name: "all".to_string(), id: String::new(), mine: true });
+                named.push(Named {
+                    name: "all".to_string(),
+                    id: String::new(),
+                    mine: true,
+                });
                 rest = &after[3..];
             } else {
                 rest = after;
@@ -202,19 +261,35 @@ impl Store {
         for id in [format!("{user}@lid"), format!("{user}@s.whatsapp.net")] {
             let found: (String, String, String) = db
                 .prepare_cached(&sql)
-                .and_then(|mut query| query.query_row(params![id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))))
+                .and_then(|mut query| {
+                    query.query_row(params![id], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })
+                })
                 .unwrap_or_default();
             let (saved, own, number) = found;
             if (!me.is_empty() && (number == me || id == me)) || own_lid.as_deref() == Some(user) {
-                return Named { name: "You".to_string(), id, mine: true };
+                return Named {
+                    name: "You".to_string(),
+                    id,
+                    mine: true,
+                };
             }
             if !saved.is_empty() || !own.is_empty() {
-                return Named { name: title(&saved, &own, &number, &id, true, false), id, mine: false };
+                return Named {
+                    name: title(&saved, &own, &number, &id, true, false),
+                    id,
+                    mine: false,
+                };
             }
             // a number we know is theirs; digits that could be a phone number at all
             let plausible = id.ends_with("@lid") || user.len() <= 13;
             if fallback.is_none() && !number.is_empty() && plausible {
-                fallback = Some(Named { name: phone(&number), id, mine: false });
+                fallback = Some(Named {
+                    name: phone(&number),
+                    id,
+                    mine: false,
+                });
             }
         }
         if let Some(found) = fallback {
@@ -223,14 +298,26 @@ impl Store {
         // a group (a community's, mentioned in another of its groups)
         let group = format!("{user}@g.us");
         let subject: Option<String> = db
-            .query_row("SELECT NULLIF(name, '') FROM chats WHERE id = ?1", params![group], |row| row.get(0))
+            .query_row(
+                "SELECT NULLIF(name, '') FROM chats WHERE id = ?1",
+                params![group],
+                |row| row.get(0),
+            )
             .optional()
             .ok()
             .flatten()
             .flatten();
         match subject {
-            Some(subject) => Named { name: subject, id: group, mine: false },
-            None => Named { name: user.to_string(), id: String::new(), mine: false },
+            Some(subject) => Named {
+                name: subject,
+                id: group,
+                mine: false,
+            },
+            None => Named {
+                name: user.to_string(),
+                id: String::new(),
+                mine: false,
+            },
         }
     }
 
@@ -243,7 +330,11 @@ impl Store {
         for (who, _) in &mut shown.repliers {
             let found: (String, String, String) = db
                 .prepare_cached(&sql)
-                .and_then(|mut query| query.query_row(params![&*who], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))))
+                .and_then(|mut query| {
+                    query.query_row(params![&*who], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })
+                })
                 .unwrap_or_default();
             *who = title(&found.0, &found.1, &found.2, who, true, false);
         }

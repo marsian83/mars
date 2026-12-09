@@ -5,20 +5,41 @@ use super::Store;
 
 impl Store {
     pub(super) fn meta_in(db: &Connection, key: &str) -> Option<String> {
-        db.query_row("SELECT value FROM meta WHERE key = ?1", params![key], |row| row.get(0)).optional().ok().flatten()
+        db.query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
     }
 
     /// The id of the account's own chat with itself, as a phone number id.
     pub(super) fn me(db: &Connection) -> String {
-        let account: Option<String> =
-            db.query_row("SELECT value FROM meta WHERE key = 'account'", [], |row| row.get(0)).optional().ok().flatten();
-        account.map_or_else(String::new, |account| format!("{}@s.whatsapp.net", account.trim_start_matches('+')))
+        let account: Option<String> = db
+            .query_row("SELECT value FROM meta WHERE key = 'account'", [], |row| {
+                row.get(0)
+            })
+            .optional()
+            .ok()
+            .flatten();
+        account.map_or_else(String::new, |account| {
+            format!("{}@s.whatsapp.net", account.trim_start_matches('+'))
+        })
     }
 
     /// Something the service wants remembered about itself (whose account this is).
     pub fn meta(&self, key: &str) -> Option<String> {
         let db = self.db.lock().unwrap();
-        db.query_row("SELECT value FROM meta WHERE key = ?1", params![key], |row| row.get(0)).optional().ok().flatten()
+        db.query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {

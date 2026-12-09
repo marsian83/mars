@@ -28,7 +28,11 @@ pub async fn sync(wa: &Wa) {
     let _turn = wa.presence_turn.lock().await;
     let chat = {
         let viewing = wa.viewing.lock().unwrap();
-        if viewing.1.elapsed() < super::VIEWING_FOR { viewing.0.clone() } else { String::new() }
+        if viewing.1.elapsed() < super::VIEWING_FOR {
+            viewing.0.clone()
+        } else {
+            String::new()
+        }
     };
     let Ok(client) = wa.client() else { return };
     let was_online = *wa.online.lock().unwrap();
@@ -57,7 +61,8 @@ pub async fn sync(wa: &Wa) {
         {
             warn!("presence of {chat}: {e}");
         }
-        if !asked.is_empty() && asked != chat
+        if !asked.is_empty()
+            && asked != chat
             && let Ok(old) = asked.parse::<Jid>()
         {
             let _ = client.presence().unsubscribe(&old).await;
@@ -86,14 +91,20 @@ pub fn watch(wa: &Arc<Wa>) {
 
 /// Tells the chat what we are doing: "typing", "recording", or "" for neither.
 pub async fn typing(wa: &Wa, chat: &str, what: &str) -> Result<()> {
-    let jid: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+    let jid: Jid = chat
+        .parse()
+        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
     let client = wa.client()?;
     let state = match what {
         "typing" => ChatActivity::Typing,
         "recording" => ChatActivity::RecordingAudio,
         _ => ChatActivity::Idle,
     };
-    client.chatstate().send(&jid, state).await.map_err(|e| anyhow!("{e}"))
+    client
+        .chatstate()
+        .send(&jid, state)
+        .await
+        .map_err(|e| anyhow!("{e}"))
 }
 
 /// Someone started typing or recording, or stopped.

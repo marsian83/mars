@@ -75,19 +75,27 @@ const ZEN_INI: &str = "/opt/zen-browser-bin/application.ini";
 
 /// Now, in seconds.
 pub fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// An event as a short line for the log.
 /// A fetched file kept in the cache, as a path to show; an empty one (left by a failed
 /// fetch) is not kept.
 pub fn cached(file: &Path) -> Option<String> {
-    file.metadata().is_ok_and(|m| m.len() > 0).then(|| file.to_string_lossy().into_owned())
+    file.metadata()
+        .is_ok_and(|m| m.len() > 0)
+        .then(|| file.to_string_lossy().into_owned())
 }
 
 pub fn shortened(value: &Value) -> String {
     let text = value.to_string();
-    if text.len() <= 300 { text } else { format!("{}…", &text[..text.floor_char_boundary(300)]) }
+    if text.len() <= 300 {
+        text
+    } else {
+        format!("{}…", &text[..text.floor_char_boundary(300)])
+    }
 }
 
 /// Someone who may be mentioned: (id, name).
@@ -186,7 +194,10 @@ pub struct Channels<'a>(&'a Sl);
 impl text::Channels for Channels<'_> {
     fn by_name(&self, name: &str) -> Option<String> {
         let found = self.0.store.chats(50, name).ok()?;
-        found.into_iter().find(|chat| chat.name == name && matches!(chat.kind.as_str(), "channel" | "private")).map(|chat| chat.id)
+        found
+            .into_iter()
+            .find(|chat| chat.name == name && matches!(chat.kind.as_str(), "channel" | "private"))
+            .map(|chat| chat.id)
     }
     fn is_channel(&self, id: &str) -> bool {
         matches!(self.0.store.kind(id).as_str(), "channel" | "private")
@@ -255,16 +266,27 @@ impl Sl {
     }
 
     fn arc(&self) -> Result<Arc<Sl>> {
-        self.me.get().and_then(Weak::upgrade).ok_or_else(|| anyhow!("shutting down"))
+        self.me
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| anyhow!("shutting down"))
     }
 
     fn api(&self) -> Result<Arc<Api>> {
-        self.api.read().unwrap().clone().ok_or_else(|| anyhow!("not signed in to Slack yet"))
+        self.api
+            .read()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| anyhow!("not signed in to Slack yet"))
     }
 
     fn me_id(&self) -> String {
         let user = self.user.lock().unwrap().clone();
-        if user.is_empty() { self.store.meta("me").unwrap_or_default() } else { user }
+        if user.is_empty() {
+            self.store.meta("me").unwrap_or_default()
+        } else {
+            user
+        }
     }
 
     fn names(&self) -> Names<'_> {
@@ -280,25 +302,46 @@ impl Sl {
     }
 
     fn is_custom(&self, name: &str) -> bool {
-        matches!(self.custom.lock().unwrap().get(name), Some(emoji::Custom::Picture(_)))
+        matches!(
+            self.custom.lock().unwrap().get(name),
+            Some(emoji::Custom::Picture(_))
+        )
     }
 
     /// What to call someone: their name in the workspace, else what the store has.
     fn person_name(&self, id: &str) -> String {
-        self.people.name(id).unwrap_or_else(|| self.store.name_of(id, "", true))
+        self.people
+            .name(id)
+            .unwrap_or_else(|| self.store.name_of(id, "", true))
     }
 
     /// A chat's name as the list shows it.
     fn chat_title(&self, chat: &str) -> String {
-        self.store.chat(chat).ok().flatten().map_or_else(|| chat.to_string(), |c| c.name)
+        self.store
+            .chat(chat)
+            .ok()
+            .flatten()
+            .map_or_else(|| chat.to_string(), |c| c.name)
     }
 
     fn chats_with_person(&self, id: &str) -> Vec<String> {
-        self.dm_people.lock().unwrap().iter().filter(|(_, person)| *person == id).map(|(chat, _)| chat.clone()).collect()
+        self.dm_people
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, person)| *person == id)
+            .map(|(chat, _)| chat.clone())
+            .collect()
     }
 
     fn group_dms_with(&self, id: &str) -> Vec<String> {
-        self.group_dms.lock().unwrap().iter().filter(|(_, (people, _))| people.iter().any(|p| p == id)).map(|(chat, _)| chat.clone()).collect()
+        self.group_dms
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, (people, _))| people.iter().any(|p| p == id))
+            .map(|(chat, _)| chat.clone())
+            .collect()
     }
 
     fn on_screen(&self, chat: &str) -> bool {
@@ -323,7 +366,11 @@ impl Sl {
 
     /// A frame for the socket; false while it's down.
     fn send_frame(&self, frame: Value) -> bool {
-        self.outbox.lock().unwrap().as_ref().is_some_and(|tx| tx.send(frame.to_string()).is_ok())
+        self.outbox
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|tx| tx.send(frame.to_string()).is_ok())
     }
 
     async fn set_state(&self, state: State, code: &str) {
@@ -348,7 +395,10 @@ impl Sl {
     /// A workspace emoji's picture as a file, or "" (fetched in the background the first
     /// time; lists are reloaded once it's here).
     fn emoji_file(&self, name: &str) -> String {
-        let Some(emoji::Custom::Picture(url)) = self.custom.lock().unwrap().get(name).cloned() else { return String::new() };
+        let Some(emoji::Custom::Picture(url)) = self.custom.lock().unwrap().get(name).cloned()
+        else {
+            return String::new();
+        };
         let file = emoji::file(&self.emoji_dir, name, &url);
         if let Some(cached) = cached(&file) {
             return cached;
@@ -356,15 +406,19 @@ impl Sl {
         if !self.emoji_asked.lock().unwrap().insert(name.to_string()) {
             return String::new();
         }
-        let Ok(sl) = self.arc() else { return String::new() };
+        let Ok(sl) = self.arc() else {
+            return String::new();
+        };
         tokio::spawn(async move {
-            let fetched = api::fetch_public(&url, &sl.ua, EMOJI_BYTES).await.and_then(|bytes| {
-                std::fs::create_dir_all(&sl.emoji_dir)?;
-                let part = file.with_extension("part");
-                std::fs::write(&part, bytes)?;
-                std::fs::rename(&part, &file)?;
-                Ok(())
-            });
+            let fetched = api::fetch_public(&url, &sl.ua, EMOJI_BYTES)
+                .await
+                .and_then(|bytes| {
+                    std::fs::create_dir_all(&sl.emoji_dir)?;
+                    let part = file.with_extension("part");
+                    std::fs::write(&part, bytes)?;
+                    std::fs::rename(&part, &file)?;
+                    Ok(())
+                });
             match fetched {
                 Ok(()) => {
                     // (one reload for a batch of them)
@@ -386,10 +440,19 @@ impl Sl {
     /// reads (names as they are now), mentions, links, emoji, reactions, its file, who
     /// answered among its replies; on the Activity row, where it is and what happened.
     fn dress_in(&self, chat: &str, shown: &mut Shown) {
-        let Ok(Some((Some(raw), _))) = self.store.raw(chat, &shown.id) else { return };
-        let Ok(raw) = serde_json::from_slice::<Value>(&raw) else { return };
+        let Ok(Some((Some(raw), _))) = self.store.raw(chat, &shown.id) else {
+            return;
+        };
+        let Ok(raw) = serde_json::from_slice::<Value>(&raw) else {
+            return;
+        };
         if chat == SCHEDULED {
-            let text = |key: &str| raw.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+            let text = |key: &str| {
+                raw.get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            };
             let origin = text("_origin");
             self.dress_message(&origin, shown, &raw);
             shown.scheduled = shown.ts;
@@ -399,7 +462,12 @@ impl Sl {
             return;
         }
         if chat == ACTIVITY {
-            let text = |key: &str| raw.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+            let text = |key: &str| {
+                raw.get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            };
             let origin = text("_origin");
             self.dress_message(&origin, shown, &raw);
             shown.origin_name = self.chat_title(&origin);
@@ -411,7 +479,9 @@ impl Sl {
                 if self.is_custom(&reacted) {
                     shown.reactions = format!(":{reacted}:");
                     if !shown.emoji.iter().any(|(name, _)| *name == shown.reactions) {
-                        shown.emoji.push((shown.reactions.clone(), self.emoji_file(&reacted)));
+                        shown
+                            .emoji
+                            .push((shown.reactions.clone(), self.emoji_file(&reacted)));
                     }
                 } else {
                     shown.reactions = reactions::shown_as(&reacted);
@@ -428,18 +498,29 @@ impl Sl {
         let me = self.me_id();
         let read = text::read_message(raw, &self.names());
         if shown.kind != "deleted" {
-            if matches!(shown.kind.as_str(), "image" | "video" | "voice" | "audio" | "document") || !read.text.trim().is_empty() {
+            if matches!(
+                shown.kind.as_str(),
+                "image" | "video" | "voice" | "audio" | "document"
+            ) || !read.text.trim().is_empty()
+            {
                 shown.text = read.text.clone();
             }
             let groups = self.my_groups.lock().unwrap().clone();
             shown.for_you = !shown.me
-                && read.mention_ids.iter().any(|id| *id == me || groups.contains(id) || matches!(id.as_str(), "!here" | "!channel" | "!everyone"));
+                && read.mention_ids.iter().any(|id| {
+                    *id == me
+                        || groups.contains(id)
+                        || matches!(id.as_str(), "!here" | "!channel" | "!everyone")
+                });
             shown.mentions = read.mentions.clone();
             shown.mention_ids = read.mention_ids.clone();
             shown.links = read.links.clone();
         }
         if !shown.sender.is_empty() && !shown.me {
-            let own = raw.get("username").and_then(Value::as_str).filter(|n| !n.is_empty());
+            let own = raw
+                .get("username")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty());
             shown.name = match (own, self.people.name(&shown.sender)) {
                 (Some(own), _) => own.to_string(),
                 (None, Some(name)) => name,
@@ -449,7 +530,11 @@ impl Sl {
         if raw.get("edited").is_some() {
             shown.edited = true;
         }
-        let sender_emoji = self.people.get(&shown.sender).map(|person| person.status_emoji).unwrap_or_default();
+        let sender_emoji = self
+            .people
+            .get(&shown.sender)
+            .map(|person| person.status_emoji)
+            .unwrap_or_default();
         let seen = reactions::seen(raw, &me, |name| self.is_custom(name));
         shown.reactions = seen.line;
         shown.reacted = seen.yours.first().cloned().unwrap_or_default();
@@ -462,7 +547,11 @@ impl Sl {
         if shown.replies > 0
             && let Some(replies) = self.store.replies_of(chat, &shown.id)
         {
-            shown.repliers = replies.repliers.iter().map(|id| (self.person_name(id), people::picture(self, id))).collect();
+            shown.repliers = replies
+                .repliers
+                .iter()
+                .map(|id| (self.person_name(id), people::picture(self, id)))
+                .collect();
         }
         let mut custom: Vec<String> = read.emoji;
         for name in seen.custom {
@@ -470,11 +559,21 @@ impl Sl {
                 custom.push(name);
             }
         }
-        shown.emoji = custom.iter().map(|name| (format!(":{name}:"), self.emoji_file(name))).collect();
+        shown.emoji = custom
+            .iter()
+            .map(|name| (format!(":{name}:"), self.emoji_file(name)))
+            .collect();
         if !sender_emoji.is_empty() {
             let status = availability::of(self, &shown.sender, now());
-            if status.status_emoji.starts_with(':') && !shown.emoji.iter().any(|(name, _)| *name == status.status_emoji) {
-                shown.emoji.push((status.status_emoji.clone(), status.status_emoji_file));
+            if status.status_emoji.starts_with(':')
+                && !shown
+                    .emoji
+                    .iter()
+                    .any(|(name, _)| *name == status.status_emoji)
+            {
+                shown
+                    .emoji
+                    .push((status.status_emoji.clone(), status.status_emoji_file));
             }
             shown.sender_emoji = status.status_emoji;
         }
@@ -482,11 +581,20 @@ impl Sl {
 
     /// A chat with nothing held of it, or older than Slack's newest: its newest page.
     fn warm(&self, chat: &str) {
-        if chat.is_empty() || chat.starts_with('~') || !self.warm.lock().unwrap().insert(chat.to_string()) {
+        if chat.is_empty()
+            || chat.starts_with('~')
+            || !self.warm.lock().unwrap().insert(chat.to_string())
+        {
             return;
         }
         let newest = self.store.newest(chat).map(|(id, _)| id);
-        let latest = self.marks.lock().unwrap().get(chat).map(|(_, latest)| latest.clone()).unwrap_or_default();
+        let latest = self
+            .marks
+            .lock()
+            .unwrap()
+            .get(chat)
+            .map(|(_, latest)| latest.clone())
+            .unwrap_or_default();
         let behind = match &newest {
             None => true,
             Some(newest) => !latest.is_empty() && sync::later(&latest, newest),
@@ -521,11 +629,13 @@ impl Sl {
         if let Some(cached) = cached(&file) {
             return cached;
         }
-        let fetched = api::fetch_public(url, &self.ua, ICON_BYTES).await.and_then(|bytes| {
-            std::fs::create_dir_all(&dir)?;
-            std::fs::write(&file, bytes)?;
-            Ok(())
-        });
+        let fetched = api::fetch_public(url, &self.ua, ICON_BYTES)
+            .await
+            .and_then(|bytes| {
+                std::fs::create_dir_all(&dir)?;
+                std::fs::write(&file, bytes)?;
+                Ok(())
+            });
         match fetched {
             Ok(()) => file.to_string_lossy().into_owned(),
             Err(e) => {
@@ -543,10 +653,15 @@ impl Sl {
             return (found.d.clone(), found.teams.clone());
         }
         found.at = Some(Instant::now());
-        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Default::default() };
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            return Default::default();
+        };
         let Some(profile) = session::zen_profile(&home.join(".zen")) else {
             info!("no Zen profile found");
-            *found = Found { at: found.at, ..Found::default() };
+            *found = Found {
+                at: found.at,
+                ..Found::default()
+            };
             return Default::default();
         };
         let scratch = self.cache_dir.join("zen");
@@ -555,7 +670,10 @@ impl Sl {
             Ok(Ok(read)) => read,
             Ok(Err(e)) => {
                 info!("Zen's Slack session: {e:#}");
-                *found = Found { at: found.at, ..Found::default() };
+                *found = Found {
+                    at: found.at,
+                    ..Found::default()
+                };
                 return Default::default();
             }
             Err(e) => {
@@ -569,7 +687,11 @@ impl Sl {
                 signed_in.push(team);
             }
         }
-        *found = Found { at: found.at, d: d.clone(), teams: signed_in.clone() };
+        *found = Found {
+            at: found.at,
+            d: d.clone(),
+            teams: signed_in.clone(),
+        };
         (d, signed_in)
     }
 
@@ -596,7 +718,11 @@ impl Sl {
 
     /// Takes up a session: the store follows the workspace, and the bus says who it is.
     async fn begin(&self, session: &Session) -> Result<()> {
-        if self.store.meta("team").is_some_and(|team| team != session.team) {
+        if self
+            .store
+            .meta("team")
+            .is_some_and(|team| team != session.team)
+        {
             info!("another workspace than before: starting afresh");
             self.store.wipe()?;
             self.people.wipe();
@@ -605,7 +731,13 @@ impl Sl {
         self.store.set_meta("team", &session.team)?;
         self.store.set_meta("me", &session.user_id)?;
         *self.user.lock().unwrap() = session.user_id.clone();
-        let api = Api::new(&session.host(), &session.team, &session.token, &session.d, &self.ua);
+        let api = Api::new(
+            &session.host(),
+            &session.team,
+            &session.token,
+            &session.d,
+            &self.ua,
+        );
         *self.api.write().unwrap() = Some(Arc::new(api));
         *self.reconnect_url.lock().unwrap() = None;
         self.warm.lock().unwrap().clear();
@@ -640,11 +772,17 @@ impl Sl {
     /// time, "Name: text", its parent).
     fn unread_replies(&self, chat: &str) -> (u32, i64, String, String) {
         let (count, newest) = self.store.unread_replies_in(chat);
-        let Some((parent, id, ts)) = newest else { return (count, 0, String::new(), String::new()) };
+        let Some((parent, id, ts)) = newest else {
+            return (count, 0, String::new(), String::new());
+        };
         let line = match self.store.message(chat, &id).ok().flatten() {
             Some(mut reply) => {
                 self.dress_in(chat, &mut reply);
-                let who = if reply.me { "You".to_string() } else { self.person_name(&reply.sender) };
+                let who = if reply.me {
+                    "You".to_string()
+                } else {
+                    self.person_name(&reply.sender)
+                };
                 let first = who.split_whitespace().next().unwrap_or(&who).to_string();
                 format!("{first}: {}", crate::store::preview(&reply.text))
             }
@@ -677,8 +815,17 @@ impl Sl {
             return (chat.to_string(), parent.to_string());
         }
         // (Slack has no quoting: answering a message answers among its replies)
-        let parent = self.store.message(chat, reply_to).ok().flatten().map(|m| m.parent).filter(|p| !p.is_empty());
-        (chat.to_string(), parent.unwrap_or_else(|| reply_to.to_string()))
+        let parent = self
+            .store
+            .message(chat, reply_to)
+            .ok()
+            .flatten()
+            .map(|m| m.parent)
+            .filter(|p| !p.is_empty());
+        (
+            chat.to_string(),
+            parent.unwrap_or_else(|| reply_to.to_string()),
+        )
     }
 }
 
@@ -688,7 +835,12 @@ pub fn emoji_wanted(sl: &Sl, message: &Value) {
     for name in read.emoji {
         sl.emoji_file(&name);
     }
-    for reaction in message.get("reactions").and_then(Value::as_array).into_iter().flatten() {
+    for reaction in message
+        .get("reactions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         if let Some(name) = reaction.get("name").and_then(Value::as_str)
             && sl.is_custom(name)
         {
@@ -705,7 +857,12 @@ impl Backend for Sl {
         })
     }
 
-    fn send_file<'a>(&'a self, chat: &'a str, path: &'a str, caption: &'a str) -> Reply<'a, String> {
+    fn send_file<'a>(
+        &'a self,
+        chat: &'a str,
+        path: &'a str,
+        caption: &'a str,
+    ) -> Reply<'a, String> {
         Box::pin(async move { files::send(&self.arc()?, chat, "", path, caption).await })
     }
 
@@ -719,12 +876,33 @@ impl Backend for Sl {
                 return Ok(());
             }
             if !chat.starts_with('~') {
-                let latest = self.marks.lock().unwrap().get(chat).map(|(_, latest)| latest.clone()).unwrap_or_default();
-                let newest = self.store.newest(chat).map(|(id, _)| id).unwrap_or_default();
-                let ts = if sync::later(&latest, &newest) { latest } else { newest };
+                let latest = self
+                    .marks
+                    .lock()
+                    .unwrap()
+                    .get(chat)
+                    .map(|(_, latest)| latest.clone())
+                    .unwrap_or_default();
+                let newest = self
+                    .store
+                    .newest(chat)
+                    .map(|(id, _)| id)
+                    .unwrap_or_default();
+                let ts = if sync::later(&latest, &newest) {
+                    latest
+                } else {
+                    newest
+                };
                 if !ts.is_empty() {
-                    self.api()?.call("conversations.mark", &[("channel", chat), ("ts", &ts)]).await?;
-                    self.marks.lock().unwrap().entry(chat.to_string()).or_default().0 = ts;
+                    self.api()?
+                        .call("conversations.mark", &[("channel", chat), ("ts", &ts)])
+                        .await?;
+                    self.marks
+                        .lock()
+                        .unwrap()
+                        .entry(chat.to_string())
+                        .or_default()
+                        .0 = ts;
                 }
             }
             self.store.set_read(chat)?;
@@ -736,14 +914,24 @@ impl Backend for Sl {
 
     fn mark_unread<'a>(&'a self, chat: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
-            let Some((newest, _)) = self.store.newest(chat) else { bail!("nothing here to mark unread") };
+            let Some((newest, _)) = self.store.newest(chat) else {
+                bail!("nothing here to mark unread")
+            };
             if !chat.starts_with('~') {
                 let before = sync::just_before(&newest);
-                self.api()?.call("conversations.mark", &[("channel", chat), ("ts", &before)]).await?;
-                self.marks.lock().unwrap().entry(chat.to_string()).or_default().0 = before;
+                self.api()?
+                    .call("conversations.mark", &[("channel", chat), ("ts", &before)])
+                    .await?;
+                self.marks
+                    .lock()
+                    .unwrap()
+                    .entry(chat.to_string())
+                    .or_default()
+                    .0 = before;
             }
             let kind = self.store.kind(chat);
-            self.store.describe_chat(chat, kind != "dm", None, Some(1), None, None)?;
+            self.store
+                .describe_chat(chat, kind != "dm", None, Some(1), None, None)?;
             self.store.set_marked(chat, kind != "dm", true)?;
             self.chat_changed(chat).await;
             Ok(())
@@ -824,7 +1012,15 @@ impl Backend for Sl {
             let written = text::write(text, &self.channels());
             let answer = self
                 .api()?
-                .call("chat.update", &[("channel", chat), ("ts", message), ("text", &written), ("link_names", "true")])
+                .call(
+                    "chat.update",
+                    &[
+                        ("channel", chat),
+                        ("ts", message),
+                        ("text", &written),
+                        ("link_names", "true"),
+                    ],
+                )
                 .await?;
             if let Some(changed) = answer.get("message") {
                 let mut changed = changed.clone();
@@ -849,9 +1045,18 @@ impl Backend for Sl {
             if chat == SCHEDULED {
                 return scheduled::delete(&self.arc()?, message).await;
             }
-            self.api()?.call("chat.delete", &[("channel", chat), ("ts", message)]).await?;
-            let has_replies = self.store.replies_of(chat, message).is_some_and(|r| r.count > 0);
-            let gone = if has_replies { self.store.revoke_message(chat, message)? } else { self.store.delete_message(chat, message)? };
+            self.api()?
+                .call("chat.delete", &[("channel", chat), ("ts", message)])
+                .await?;
+            let has_replies = self
+                .store
+                .replies_of(chat, message)
+                .is_some_and(|r| r.count > 0);
+            let gone = if has_replies {
+                self.store.revoke_message(chat, message)?
+            } else {
+                self.store.delete_message(chat, message)?
+            };
             if gone && let Some(bus) = self.bus.get() {
                 if has_replies {
                     self.announce(chat, message).await;
@@ -909,8 +1114,14 @@ impl Backend for Sl {
     fn folder_chats<'a>(&'a self, folder: u32, limit: u32) -> Reply<'a, Vec<Chat>> {
         Box::pin(async move {
             let folders = sync::folders(self);
-            let Some((_, ids)) = folders.into_iter().nth(folder.saturating_sub(1) as usize) else { return Ok(Vec::new()) };
-            let mut chats: Vec<Chat> = ids.iter().filter_map(|id| self.store.chat(id).ok().flatten()).filter(|c| c.ts > 0).collect();
+            let Some((_, ids)) = folders.into_iter().nth(folder.saturating_sub(1) as usize) else {
+                return Ok(Vec::new());
+            };
+            let mut chats: Vec<Chat> = ids
+                .iter()
+                .filter_map(|id| self.store.chat(id).ok().flatten())
+                .filter(|c| c.ts > 0)
+                .collect();
             chats.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.ts.cmp(&a.ts)));
             chats.truncate(limit as usize);
             Ok(chats)
@@ -925,11 +1136,24 @@ impl Backend for Sl {
         Box::pin(async move { replies::listing(&self.arc()?, chat, parent, before).await })
     }
 
-    fn send_reply<'a>(&'a self, chat: &'a str, parent: &'a str, text: &'a str, in_chat: bool) -> Reply<'a, String> {
+    fn send_reply<'a>(
+        &'a self,
+        chat: &'a str,
+        parent: &'a str,
+        text: &'a str,
+        in_chat: bool,
+    ) -> Reply<'a, String> {
         Box::pin(async move { replies::send(&self.arc()?, chat, parent, text, in_chat).await })
     }
 
-    fn send_reply_file<'a>(&'a self, chat: &'a str, parent: &'a str, path: &'a str, caption: &'a str, _in_chat: bool) -> Reply<'a, String> {
+    fn send_reply_file<'a>(
+        &'a self,
+        chat: &'a str,
+        parent: &'a str,
+        path: &'a str,
+        caption: &'a str,
+        _in_chat: bool,
+    ) -> Reply<'a, String> {
         Box::pin(async move { files::send(&self.arc()?, chat, parent, path, caption).await })
     }
 
@@ -942,10 +1166,15 @@ impl Backend for Sl {
     }
 
     fn viewing_replies(&self, chat: &str, parent: &str) {
-        *self.viewing_replies.lock().unwrap() = (chat.to_string(), parent.to_string(), Instant::now());
+        *self.viewing_replies.lock().unwrap() =
+            (chat.to_string(), parent.to_string(), Instant::now());
     }
 
-    fn reactors<'a>(&'a self, chat: &'a str, message: &'a str) -> Reply<'a, Vec<(String, Vec<String>)>> {
+    fn reactors<'a>(
+        &'a self,
+        chat: &'a str,
+        message: &'a str,
+    ) -> Reply<'a, Vec<(String, Vec<String>)>> {
         Box::pin(async move { Ok(reactions::reactors(self, chat, message)) })
     }
 
@@ -965,7 +1194,12 @@ impl Backend for Sl {
         if !sync::KINDS.contains(&chat.kind.as_str()) {
             return;
         }
-        (chat.replies_unread, chat.replies_ts, chat.replies_line, chat.replies_parent) = self.unread_replies(&chat.id);
+        (
+            chat.replies_unread,
+            chat.replies_ts,
+            chat.replies_line,
+            chat.replies_parent,
+        ) = self.unread_replies(&chat.id);
         chat.huddle = self.huddles.lock().unwrap().contains_key(&chat.id);
         let shared = self.shared_with.lock().unwrap().get(&chat.id).cloned();
         if let Some(team) = shared {
@@ -975,8 +1209,15 @@ impl Backend for Sl {
             return;
         }
         chat.org = orgs::of_person(self, &chat.person);
-        let Availability { presence, paused, huddling, status_emoji, status_emoji_file, status_text, status_until } =
-            availability::of(self, &chat.person, now());
+        let Availability {
+            presence,
+            paused,
+            huddling,
+            status_emoji,
+            status_emoji_file,
+            status_text,
+            status_until,
+        } = availability::of(self, &chat.person, now());
         chat.presence = presence;
         chat.paused = paused;
         chat.huddling = huddling;
@@ -994,7 +1235,10 @@ impl Backend for Sl {
 
     fn availability(&self, people: &[String]) -> HashMap<String, Availability> {
         let at = now();
-        people.iter().map(|id| (id.clone(), availability::of(self, id, at))).collect()
+        people
+            .iter()
+            .map(|id| (id.clone(), availability::of(self, id, at)))
+            .collect()
     }
 
     fn me(&self) -> Option<Me> {
@@ -1019,7 +1263,11 @@ impl Backend for Sl {
 
     fn custom_emoji(&self, name: &str) -> String {
         let name = name.trim().trim_matches(':');
-        if self.is_custom(name) { self.emoji_file(name) } else { String::new() }
+        if self.is_custom(name) {
+            self.emoji_file(name)
+        } else {
+            String::new()
+        }
     }
 
     fn search<'a>(&'a self, chat: &'a str, query: &'a str) -> Reply<'a, ()> {
@@ -1027,7 +1275,11 @@ impl Backend for Sl {
     }
 
     fn find_chats<'a>(&'a self, query: &'a str, limit: u32) -> Reply<'a, Option<Vec<Chat>>> {
-        Box::pin(async move { search::find_chats(&self.arc()?, query, limit).await.map(Some) })
+        Box::pin(async move {
+            search::find_chats(&self.arc()?, query, limit)
+                .await
+                .map(Some)
+        })
     }
 
     fn star<'a>(&'a self, chat: &'a str, message: &'a str, starred: bool) -> Reply<'a, ()> {
@@ -1054,7 +1306,12 @@ impl Backend for Sl {
         Box::pin(async move { channels::change_member(&self.arc()?, chat, member, what).await })
     }
 
-    fn describe_group<'a>(&'a self, chat: &'a str, subject: &'a str, description: &'a str) -> Reply<'a, ()> {
+    fn describe_group<'a>(
+        &'a self,
+        chat: &'a str,
+        subject: &'a str,
+        description: &'a str,
+    ) -> Reply<'a, ()> {
         Box::pin(async move { channels::describe(&self.arc()?, chat, subject, description).await })
     }
 
@@ -1066,11 +1323,22 @@ impl Backend for Sl {
         Box::pin(async move { channels::join(&self.arc()?, chat).await })
     }
 
-    fn create_channel<'a>(&'a self, name: &'a str, private: bool, about: &'a str) -> Reply<'a, String> {
+    fn create_channel<'a>(
+        &'a self,
+        name: &'a str,
+        private: bool,
+        about: &'a str,
+    ) -> Reply<'a, String> {
         Box::pin(async move { channels::create(&self.arc()?, name, private, about).await })
     }
 
-    fn schedule_send<'a>(&'a self, chat: &'a str, parent: &'a str, text: &'a str, at: i64) -> Reply<'a, String> {
+    fn schedule_send<'a>(
+        &'a self,
+        chat: &'a str,
+        parent: &'a str,
+        text: &'a str,
+        at: i64,
+    ) -> Reply<'a, String> {
         Box::pin(async move { scheduled::schedule(&self.arc()?, chat, parent, text, at).await })
     }
 
@@ -1080,7 +1348,10 @@ impl Backend for Sl {
 
     fn huddle_link<'a>(&'a self, chat: &'a str) -> Reply<'a, String> {
         Box::pin(async move {
-            let team = self.store.meta("team").ok_or_else(|| anyhow!("not signed in to Slack yet"))?;
+            let team = self
+                .store
+                .meta("team")
+                .ok_or_else(|| anyhow!("not signed in to Slack yet"))?;
             if chat.is_empty() || chat.starts_with('~') {
                 bail!("a huddle is in a channel or a DM");
             }
@@ -1105,7 +1376,12 @@ impl Backend for Sl {
 
     fn choose_workspace<'a>(&'a self, id: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
-            let waiting = self.choosing.lock().unwrap().take().ok_or_else(|| anyhow!("not waiting for a workspace"))?;
+            let waiting = self
+                .choosing
+                .lock()
+                .unwrap()
+                .take()
+                .ok_or_else(|| anyhow!("not waiting for a workspace"))?;
             let (d, teams) = self.look_in_zen(false).await;
             let Some(team) = teams.into_iter().find(|team| team.id == id) else {
                 *self.choosing.lock().unwrap() = Some(waiting);
@@ -1123,7 +1399,10 @@ impl Backend for Sl {
 
 /// Says Slack signed this workspace out, in a notification that stays.
 async fn signed_out(session: &Session) {
-    let body = format!("Slack ended the session for {}. Sign in to it in Zen, then open Inbox to choose it again.", session.name);
+    let body = format!(
+        "Slack ended the session for {}. Sign in to it in Zen, then open Inbox to choose it again.",
+        session.name
+    );
     let told = crate::notify::send(crate::notify::Notification {
         app: APP,
         icon: "dialog-warning",
@@ -1158,7 +1437,8 @@ pub async fn run(account: crate::Account) -> Result<()> {
 
     let for_buttons = sl.clone();
     tokio::spawn(async move {
-        let watched = crate::notify::watch(|outcome| notes::on_outcome(&for_buttons, outcome)).await;
+        let watched =
+            crate::notify::watch(|outcome| notes::on_outcome(&for_buttons, outcome)).await;
         if let Err(e) = watched {
             error!("notification buttons: {e}");
         }
@@ -1193,7 +1473,10 @@ pub async fn run(account: crate::Account) -> Result<()> {
                     }
                 }
                 None => {
-                    info!("Slack ended the session and Zen has none for {}: asking", session.host());
+                    info!(
+                        "Slack ended the session and Zen has none for {}: asking",
+                        session.host()
+                    );
                     if let Err(e) = Session::forget(&working.state_dir) {
                         warn!("forgetting the session: {e:#}");
                     }

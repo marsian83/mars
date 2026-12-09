@@ -30,7 +30,9 @@ pub fn start(sl: &Sl, chat: &str, parent: &str, in_chat: bool) -> Result<()> {
 
 /// Ends the recording; sends it, or drops it. The new message's id, empty when dropped.
 pub async fn stop(sl: &Arc<Sl>, send: bool) -> Result<String> {
-    let Some((recording, parent, in_chat)) = sl.recording.lock().unwrap().take() else { bail!("nothing is being recorded") };
+    let Some((recording, parent, in_chat)) = sl.recording.lock().unwrap().take() else {
+        bail!("nothing is being recorded")
+    };
     let (chat, file) = (recording.chat.clone(), recording.file.clone());
     if recording.stop(send).await?.is_none() {
         return Ok(String::new());

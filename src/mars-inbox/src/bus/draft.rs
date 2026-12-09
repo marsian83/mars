@@ -21,14 +21,18 @@ pub struct Draft {
 impl Draft {
     /// Nothing written in it at all: saving it drops it.
     pub fn is_empty(&self) -> bool {
-        [&self.to, &self.cc, &self.bcc, &self.files].iter().all(|list| list.is_empty())
+        [&self.to, &self.cc, &self.bcc, &self.files]
+            .iter()
+            .all(|list| list.is_empty())
             && self.subject.trim().is_empty()
             && self.text.trim().is_empty()
     }
 
     /// As the bus carries it: a dict, empty for none.
     pub(super) fn dict(found: Option<Self>) -> HashMap<String, OwnedValue> {
-        let Some(draft) = found else { return HashMap::new() };
+        let Some(draft) = found else {
+            return HashMap::new();
+        };
         let fields: [(&str, Value); 8] = [
             ("message", draft.message.into()),
             ("everyone", draft.everyone.into()),

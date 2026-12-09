@@ -16,7 +16,13 @@ pub trait Backend: Send + Sync + 'static {
     /// Sends a text (answering `reply_to`, a message id, unless empty); returns the new message's id.
     fn send<'a>(&'a self, chat: &'a str, text: &'a str, reply_to: &'a str) -> Reply<'a, String>;
     /// The same, with a link's preview (`preview`: when the text has a link) or without.
-    fn send_text<'a>(&'a self, chat: &'a str, text: &'a str, reply_to: &'a str, _preview: bool) -> Reply<'a, String> {
+    fn send_text<'a>(
+        &'a self,
+        chat: &'a str,
+        text: &'a str,
+        reply_to: &'a str,
+        _preview: bool,
+    ) -> Reply<'a, String> {
         self.send(chat, text, reply_to)
     }
     /// The preview a link in a message would go with (title empty: none).
@@ -24,7 +30,8 @@ pub trait Backend: Send + Sync + 'static {
         Box::pin(async { Ok(Shown::default()) })
     }
     /// Sends a file from disk (a photo with `caption`, a document under its name); returns the new message's id.
-    fn send_file<'a>(&'a self, chat: &'a str, path: &'a str, caption: &'a str) -> Reply<'a, String>;
+    fn send_file<'a>(&'a self, chat: &'a str, path: &'a str, caption: &'a str)
+    -> Reply<'a, String>;
     /// Tells the service the chat has been read.
     fn mark_read<'a>(&'a self, chat: &'a str) -> Reply<'a, ()>;
     /// The chat's picture as a file, or empty.
@@ -87,11 +94,23 @@ pub trait Backend: Send + Sync + 'static {
     }
     /// Answers a mail (`message`; empty: the thread's newest from someone else) to its
     /// sender, or with `everyone` to all it went to; returns the answer's id.
-    fn reply<'a>(&'a self, _chat: &'a str, _message: &'a str, _text: &'a str, _everyone: bool, _files: &'a [String]) -> Reply<'a, String> {
+    fn reply<'a>(
+        &'a self,
+        _chat: &'a str,
+        _message: &'a str,
+        _text: &'a str,
+        _everyone: bool,
+        _files: &'a [String],
+    ) -> Reply<'a, String> {
         Box::pin(async { bail!("this service has no mail to answer") })
     }
     /// A mail's attachment (counted from 0) as a file.
-    fn attachment<'a>(&'a self, _chat: &'a str, _message: &'a str, _index: u32) -> Reply<'a, String> {
+    fn attachment<'a>(
+        &'a self,
+        _chat: &'a str,
+        _message: &'a str,
+        _index: u32,
+    ) -> Reply<'a, String> {
         Box::pin(async { bail!("this service has no attachments") })
     }
     /// A mail as it was sent, as a page for the browser.
@@ -144,16 +163,33 @@ pub trait Backend: Send + Sync + 'static {
         Box::pin(async { Ok(Vec::new()) })
     }
     /// Chooses `options` (by name) in a poll; none takes the vote back.
-    fn vote<'a>(&'a self, _chat: &'a str, _message: &'a str, _options: &'a [String]) -> Reply<'a, ()> {
+    fn vote<'a>(
+        &'a self,
+        _chat: &'a str,
+        _message: &'a str,
+        _options: &'a [String],
+    ) -> Reply<'a, ()> {
         Box::pin(async { bail!("this service has no polls") })
     }
     /// Asks a poll (`selectable`: how many may be chosen, 0 any number); returns its id.
-    fn send_poll<'a>(&'a self, _chat: &'a str, _question: &'a str, _options: &'a [String], _selectable: u32) -> Reply<'a, String> {
+    fn send_poll<'a>(
+        &'a self,
+        _chat: &'a str,
+        _question: &'a str,
+        _options: &'a [String],
+        _selectable: u32,
+    ) -> Reply<'a, String> {
         Box::pin(async { bail!("this service has no polls") })
     }
     /// Presses a bot's button under a message (`row`, `col` of its `buttons`): what the bot
     /// answered, to show a moment (empty for nothing).
-    fn press<'a>(&'a self, _chat: &'a str, _message: &'a str, _row: u32, _col: u32) -> Reply<'a, String> {
+    fn press<'a>(
+        &'a self,
+        _chat: &'a str,
+        _message: &'a str,
+        _row: u32,
+        _col: u32,
+    ) -> Reply<'a, String> {
         Box::pin(async { bail!("this service has no buttons") })
     }
     /// Stars a message (keeps it among your starred ones), or unstars it.
@@ -161,7 +197,12 @@ pub trait Backend: Send + Sync + 'static {
         Box::pin(async { bail!("this service has no starred messages") })
     }
     /// Pins a message in its chat for `seconds` (a day, a week or 30 days), or (0) unpins it.
-    fn pin_message<'a>(&'a self, _chat: &'a str, _message: &'a str, _seconds: u32) -> Reply<'a, ()> {
+    fn pin_message<'a>(
+        &'a self,
+        _chat: &'a str,
+        _message: &'a str,
+        _seconds: u32,
+    ) -> Reply<'a, ()> {
         Box::pin(async { bail!("this service can't pin messages") })
     }
     /// The messages pinned in a chat now, the latest pinned first: (id, its line).
@@ -234,11 +275,21 @@ pub trait Backend: Send + Sync + 'static {
         Box::pin(async { bail!("this service has no disappearing messages") })
     }
     /// A group admin's change to a member: "remove", "admin", "member".
-    fn change_member<'a>(&'a self, _chat: &'a str, _member: &'a str, _what: &'a str) -> Reply<'a, ()> {
+    fn change_member<'a>(
+        &'a self,
+        _chat: &'a str,
+        _member: &'a str,
+        _what: &'a str,
+    ) -> Reply<'a, ()> {
         Box::pin(async { bail!("this service can't change a group's members") })
     }
     /// A group's name (empty: as it is) and description (empty: none).
-    fn describe_group<'a>(&'a self, _chat: &'a str, _subject: &'a str, _description: &'a str) -> Reply<'a, ()> {
+    fn describe_group<'a>(
+        &'a self,
+        _chat: &'a str,
+        _subject: &'a str,
+        _description: &'a str,
+    ) -> Reply<'a, ()> {
         Box::pin(async { bail!("this service can't change a group") })
     }
     fn pin<'a>(&'a self, _chat: &'a str, _pinned: bool) -> Reply<'a, ()> {
@@ -339,11 +390,22 @@ pub trait Backend: Send + Sync + 'static {
     }
     /// The shell asks for a message's replies (up to `before`, s; 0 the newest): ones the
     /// store doesn't hold yet are fetched before it is read.
-    fn listing_replies<'a>(&'a self, _chat: &'a str, _parent: &'a str, _before: i64) -> Reply<'a, ()> {
+    fn listing_replies<'a>(
+        &'a self,
+        _chat: &'a str,
+        _parent: &'a str,
+        _before: i64,
+    ) -> Reply<'a, ()> {
         Box::pin(async { Ok(()) })
     }
     /// Sends a text among a message's replies (`in_chat`: to the chat too); its id.
-    fn send_reply<'a>(&'a self, _chat: &'a str, _parent: &'a str, _text: &'a str, _in_chat: bool) -> Reply<'a, String> {
+    fn send_reply<'a>(
+        &'a self,
+        _chat: &'a str,
+        _parent: &'a str,
+        _text: &'a str,
+        _in_chat: bool,
+    ) -> Reply<'a, String> {
         Box::pin(async { bail!("this service has no replies") })
     }
     /// Sends a file among a message's replies, with a caption; its id.
@@ -367,7 +429,11 @@ pub trait Backend: Send + Sync + 'static {
     /// The replies on screen right now (`parent` empty: none), beside `viewing`.
     fn viewing_replies(&self, _chat: &str, _parent: &str) {}
     /// Who answered a message with each emoji: (emoji, names; yours as "You").
-    fn reactors<'a>(&'a self, _chat: &'a str, _message: &'a str) -> Reply<'a, Vec<(String, Vec<String>)>> {
+    fn reactors<'a>(
+        &'a self,
+        _chat: &'a str,
+        _message: &'a str,
+    ) -> Reply<'a, Vec<(String, Vec<String>)>> {
         Box::pin(async { Ok(Vec::new()) })
     }
     /// While State is "sign-in", the workspaces one could be signed in to: (id, name,
@@ -424,11 +490,22 @@ pub trait Backend: Send + Sync + 'static {
         Box::pin(async { bail!("this service can't join channels") })
     }
     /// Makes a channel (`about` its purpose, "" none); its chat's id.
-    fn create_channel<'a>(&'a self, _name: &'a str, _private: bool, _about: &'a str) -> Reply<'a, String> {
+    fn create_channel<'a>(
+        &'a self,
+        _name: &'a str,
+        _private: bool,
+        _about: &'a str,
+    ) -> Reply<'a, String> {
         Box::pin(async { bail!("this service can't make channels") })
     }
     /// Sends `text` at `at` (s), in the chat or among `parent`'s replies; the scheduled one's id.
-    fn schedule_send<'a>(&'a self, _chat: &'a str, _parent: &'a str, _text: &'a str, _at: i64) -> Reply<'a, String> {
+    fn schedule_send<'a>(
+        &'a self,
+        _chat: &'a str,
+        _parent: &'a str,
+        _text: &'a str,
+        _at: i64,
+    ) -> Reply<'a, String> {
         Box::pin(async { bail!("this service can't schedule messages") })
     }
     /// A scheduled message goes at `at` (s) instead; at or before now, it goes now.
@@ -440,7 +517,12 @@ pub trait Backend: Send + Sync + 'static {
         Box::pin(async { bail!("this service has no huddles") })
     }
     /// Starts recording a voice message among a message's replies (`in_chat`: to the chat too).
-    fn record_reply<'a>(&'a self, _chat: &'a str, _parent: &'a str, _in_chat: bool) -> Reply<'a, ()> {
+    fn record_reply<'a>(
+        &'a self,
+        _chat: &'a str,
+        _parent: &'a str,
+        _in_chat: bool,
+    ) -> Reply<'a, ()> {
         Box::pin(async { bail!("this service has no voice messages among replies") })
     }
 }

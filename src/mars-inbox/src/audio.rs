@@ -38,10 +38,21 @@ const SPEAKER_STEP_MS: u64 = 20;
 /// wherever PipeWire puts new streams.
 fn pw_record(target: Option<&str>) -> Command {
     let mut command = Command::new("pw-record");
-    command.args(["--raw", "--rate", &RATE.to_string(), "--channels", "1", "--format", "s16"]);
+    command.args([
+        "--raw",
+        "--rate",
+        &RATE.to_string(),
+        "--channels",
+        "1",
+        "--format",
+        "s16",
+    ]);
     command.args(["--latency", "20ms"]);
     // (a call's role: others may duck)
-    command.args(["-P", &format!("{{ media.role = \"Communication\" application.name = \"{STREAM_NAME}\" }}")]);
+    command.args([
+        "-P",
+        &format!("{{ media.role = \"Communication\" application.name = \"{STREAM_NAME}\" }}"),
+    ]);
     if let Some(target) = target {
         command.args(["--target", target]);
     }
@@ -80,7 +91,12 @@ const REOPENS_LOGGED: u32 = 5;
 /// on the channel until the receiver is dropped.
 pub fn microphone(target: Option<&str>) -> Result<async_channel::Receiver<Vec<i16>>> {
     let target = target.map(str::to_string);
-    recording(move || pw_record(target.as_deref()).stdin(Stdio::null()).stdout(Stdio::piped()).spawn())
+    recording(move || {
+        pw_record(target.as_deref())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+    })
 }
 
 /// Frames read from what `open` starts (raw 16-bit samples on its stdout), opened again
@@ -95,7 +111,9 @@ fn recording(
         let (mut count, mut peak) = (0u64, 0u16);
         let mut reopen = Reopen::default();
         'streams: while !frames.is_closed() {
-            let Some(mut stdout) = child.stdout.take() else { break };
+            let Some(mut stdout) = child.stdout.take() else {
+                break;
+            };
             while !frames.is_closed() {
                 if let Err(e) = stdout.read_exact(&mut bytes).await {
                     let _ = child.start_kill();
@@ -111,7 +129,10 @@ fn recording(
                     };
                     continue 'streams;
                 }
-                let frame: Vec<i16> = bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+                let frame: Vec<i16> = bytes
+                    .chunks_exact(2)
+                    .map(|b| i16::from_le_bytes([b[0], b[1]]))
+                    .collect();
                 count += 1;
                 peak = peak.max(frame.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0));
                 // A full channel means the call can't keep up: this frame is lost, not queued.
@@ -127,12 +148,19 @@ fn recording(
 /// channel play until the sender is dropped.
 pub fn speaker(target: Option<&str>) -> Result<async_channel::Sender<Vec<i16>>> {
     let target = target.map(str::to_string);
-    playing(move || pacat(target.as_deref()).stdin(Stdio::piped()).stdout(Stdio::null()).spawn())
+    playing(move || {
+        pacat(target.as_deref())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+    })
 }
 
 /// Frames sent on the channel written to what `open` starts (on its stdin), opened again
 /// whenever it ends, until the sender is dropped.
-fn playing(open: impl Fn() -> std::io::Result<Child> + Send + 'static) -> Result<async_channel::Sender<Vec<i16>>> {
+fn playing(
+    open: impl Fn() -> std::io::Result<Child> + Send + 'static,
+) -> Result<async_channel::Sender<Vec<i16>>> {
     let mut child = open().map_err(|e| anyhow!("speakers: {e}"))?;
     let (frames, incoming) = async_channel::bounded::<Vec<i16>>(64);
     tokio::spawn(async move {
@@ -183,7 +211,11 @@ struct Reopen {
 
 impl Default for Reopen {
     fn default() -> Self {
-        Reopen { pause: REOPEN_FIRST, opened: std::time::Instant::now(), times: 0 }
+        Reopen {
+            pause: REOPEN_FIRST,
+            opened: std::time::Instant::now(),
+            times: 0,
+        }
     }
 }
 
@@ -210,7 +242,10 @@ fn ring_frames() -> Vec<Vec<i16>> {
     let total = (PERIOD_S * RATE as f32) as usize / FRAME * FRAME;
     let mut samples = vec![0i16; total];
     for (start, length, hz) in NOTES {
-        let (first, count) = ((start * RATE as f32) as usize, (length * RATE as f32) as usize);
+        let (first, count) = (
+            (start * RATE as f32) as usize,
+            (length * RATE as f32) as usize,
+        );
         for i in 0..count {
             let t = i as f32 / RATE as f32;
             // A quick rise and a long fall: a struck note, not a beep.
@@ -231,7 +266,10 @@ fn ringback_frames() -> Vec<Vec<i16>> {
     let total = (PERIOD_S * RATE as f32) as usize / FRAME * FRAME;
     let mut samples = vec![0i16; total];
     for (start, length) in BUZZES {
-        let (first, count) = ((start * RATE as f32) as usize, (length * RATE as f32) as usize);
+        let (first, count) = (
+            (start * RATE as f32) as usize,
+            (length * RATE as f32) as usize,
+        );
         for i in 0..count {
             let t = i as f32 / RATE as f32;
             let envelope = (t / EDGE_S).min((length - t) / EDGE_S).clamp(0.0, 1.0);
@@ -297,7 +335,10 @@ pub struct EchoCancel {
 
 /// The canceller's (speaker, microphone) for one account.
 fn canceller_names(account: &str) -> (String, String) {
-    (format!("mars_call_out_{account}"), format!("mars_call_mic_{account}"))
+    (
+        format!("mars_call_out_{account}"),
+        format!("mars_call_mic_{account}"),
+    )
 }
 
 impl EchoCancel {
@@ -322,7 +363,11 @@ impl EchoCancel {
             &format!("sink_master={sink}"),
         ])?;
         log::info!("echo cancelling on ({source} / {sink})");
-        Some(EchoCancel { module, speaker, microphone })
+        Some(EchoCancel {
+            module,
+            speaker,
+            microphone,
+        })
     }
 }
 
@@ -334,15 +379,26 @@ impl Drop for EchoCancel {
 }
 
 fn pactl(args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("pactl").args(args).stdin(Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let out = std::process::Command::new("pactl")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// The account's echo canceller a crash left loaded: gone.
 pub fn clear_left_behind(account: &str) {
-    let Some(modules) = pactl(&["list", "short", "modules"]) else { return };
+    let Some(modules) = pactl(&["list", "short", "modules"]) else {
+        return;
+    };
     let ours = format!("sink_name={}", canceller_names(account).0);
-    for line in modules.lines().filter(|l| l.contains("module-echo-cancel") && l.split_whitespace().any(|arg| arg == ours)) {
+    for line in modules
+        .lines()
+        .filter(|l| l.contains("module-echo-cancel") && l.split_whitespace().any(|arg| arg == ours))
+    {
         if let Some(id) = line.split_whitespace().next() {
             pactl(&["unload-module", id]);
         }
@@ -358,7 +414,12 @@ mod tests {
         let frames = ring_frames();
         assert_eq!(frames.len(), 50);
         assert!(frames.iter().all(|frame| frame.len() == FRAME));
-        let peak = frames.iter().flatten().map(|s| s.unsigned_abs()).max().unwrap();
+        let peak = frames
+            .iter()
+            .flatten()
+            .map(|s| s.unsigned_abs())
+            .max()
+            .unwrap();
         assert!(peak > 2000 && peak < 9000, "peak {peak}");
         // it ends in quiet
         assert!(frames.last().unwrap().iter().all(|&s| s == 0));
@@ -369,16 +430,33 @@ mod tests {
         let frames = ringback_frames();
         assert_eq!(frames.len(), 50);
         assert!(frames.iter().all(|frame| frame.len() == FRAME));
-        let peak = frames.iter().flatten().map(|s| s.unsigned_abs()).max().unwrap();
+        let peak = frames
+            .iter()
+            .flatten()
+            .map(|s| s.unsigned_abs())
+            .max()
+            .unwrap();
         assert!(peak > 2000 && peak < 5000, "peak {peak}");
-        let sounding: Vec<bool> = frames.iter().map(|frame| frame.iter().any(|&s| s != 0)).collect();
-        let starts = sounding.windows(2).filter(|pair| !pair[0] && pair[1]).count() + usize::from(sounding[0]);
+        let sounding: Vec<bool> = frames
+            .iter()
+            .map(|frame| frame.iter().any(|&s| s != 0))
+            .collect();
+        let starts = sounding
+            .windows(2)
+            .filter(|pair| !pair[0] && pair[1])
+            .count()
+            + usize::from(sounding[0]);
         assert_eq!(starts, 2);
         assert!(!sounding.last().unwrap());
     }
 
     fn sh(script: &str, stdin: Stdio, stdout: Stdio) -> std::io::Result<Child> {
-        Command::new("sh").args(["-c", script]).stdin(stdin).stdout(stdout).kill_on_drop(true).spawn()
+        Command::new("sh")
+            .args(["-c", script])
+            .stdin(stdin)
+            .stdout(stdout)
+            .kill_on_drop(true)
+            .spawn()
     }
 
     #[tokio::test]
@@ -388,11 +466,18 @@ mod tests {
         // each one gives two frames, then ends (as PipeWire's session manager restarting does)
         let frames = recording(move || {
             counted.fetch_add(1, Ordering::Relaxed);
-            sh(&format!("head -c {} /dev/zero", FRAME * 4), Stdio::null(), Stdio::piped())
+            sh(
+                &format!("head -c {} /dev/zero", FRAME * 4),
+                Stdio::null(),
+                Stdio::piped(),
+            )
         })
         .unwrap();
         for _ in 0..7 {
-            let frame = tokio::time::timeout(Duration::from_secs(3), frames.recv()).await.unwrap().unwrap();
+            let frame = tokio::time::timeout(Duration::from_secs(3), frames.recv())
+                .await
+                .unwrap()
+                .unwrap();
             assert_eq!(frame.len(), FRAME);
         }
         assert!(opened.load(Ordering::Relaxed) >= 4);
@@ -405,7 +490,11 @@ mod tests {
         // each one takes a frame, then ends
         let frames = playing(move || {
             counted.fetch_add(1, Ordering::Relaxed);
-            sh(&format!("head -c {} >/dev/null", FRAME * 2), Stdio::piped(), Stdio::null())
+            sh(
+                &format!("head -c {} >/dev/null", FRAME * 2),
+                Stdio::piped(),
+                Stdio::null(),
+            )
         })
         .unwrap();
         let until = std::time::Instant::now() + Duration::from_secs(5);

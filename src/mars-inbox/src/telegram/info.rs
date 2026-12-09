@@ -23,7 +23,10 @@ const LOOKUP: Duration = Duration::from_secs(15);
 const MEMBERS: usize = 200;
 
 async fn timed<T>(what: &str, f: impl Future<Output = Result<T, InvocationError>>) -> Result<T> {
-    tokio::time::timeout(LOOKUP, f).await.map_err(|_| anyhow!("{what} didn't come"))?.map_err(|e| anyhow!("{e}"))
+    tokio::time::timeout(LOOKUP, f)
+        .await
+        .map_err(|_| anyhow!("{what} didn't come"))?
+        .map_err(|e| anyhow!("{e}"))
 }
 
 /// Telegram refuses a change to what is so already; that's no failure here.
@@ -33,11 +36,23 @@ fn unchanged(e: &InvocationError) -> bool {
 
 /// The picture at full size, as a file beside the small one (fetched each time it's asked
 /// for: the details are opened rarely, and a picture changes).
-async fn full_picture(tg: &Tg, client: &Client, chat: &str, photo: Option<tl::enums::Photo>) -> String {
-    let Some(photo @ tl::enums::Photo::Photo(_)) = photo else { return String::new() };
+async fn full_picture(
+    tg: &Tg,
+    client: &Client,
+    chat: &str,
+    photo: Option<tl::enums::Photo>,
+) -> String {
+    let Some(photo @ tl::enums::Photo::Photo(_)) = photo else {
+        return String::new();
+    };
     let path = tg.pictures.join(format!("{chat}.full.jpg"));
     let part = path.with_extension("part");
-    match tokio::time::timeout(LOOKUP, client.download_media(&Photo::from_raw(photo), &part)).await {
+    match tokio::time::timeout(
+        LOOKUP,
+        client.download_media(&Photo::from_raw(photo), &part),
+    )
+    .await
+    {
         Ok(Ok(())) if std::fs::rename(&part, &path).is_ok() => path.to_string_lossy().into_owned(),
         _ => {
             let _ = std::fs::remove_file(&part);
@@ -50,11 +65,22 @@ async fn full_picture(tg: &Tg, client: &Client, chat: &str, photo: Option<tl::en
 async fn full_chat(client: &Client, peer: PeerRef) -> Result<tl::types::messages::ChatFull> {
     let full = match peer.id.kind() {
         PeerKind::Chat => {
-            timed("the group's details", client.invoke(&tl::functions::messages::GetFullChat { chat_id: peer.into() })).await?
+            timed(
+                "the group's details",
+                client.invoke(&tl::functions::messages::GetFullChat {
+                    chat_id: peer.into(),
+                }),
+            )
+            .await?
         }
         PeerKind::Channel => {
-            timed("the group's details", client.invoke(&tl::functions::channels::GetFullChannel { channel: peer.into() }))
-                .await?
+            timed(
+                "the group's details",
+                client.invoke(&tl::functions::channels::GetFullChannel {
+                    channel: peer.into(),
+                }),
+            )
+            .await?
         }
         PeerKind::User => bail!("a person's chat isn't a group"),
     };
@@ -74,12 +100,20 @@ fn role(participant: &Participant) -> Option<&'static str> {
 }
 
 /// A group's members (the first `MEMBERS` of a big one), each one remembered by name.
-async fn participants(tg: &Tg, client: &Client, peer: PeerRef) -> Result<Vec<(Participant, &'static str)>> {
+async fn participants(
+    tg: &Tg,
+    client: &Client,
+    peer: PeerRef,
+) -> Result<Vec<(Participant, &'static str)>> {
     let mut found = Vec::new();
     let mut members = client.iter_participants(peer);
     while found.len() < MEMBERS {
-        let Some(participant) = timed("the members", members.next()).await? else { break };
-        let Some(role) = role(&participant) else { continue };
+        let Some(participant) = timed("the members", members.next()).await? else {
+            break;
+        };
+        let Some(role) = role(&participant) else {
+            continue;
+        };
         sync::remember(tg, &Peer::User(participant.user.clone()));
         found.push((participant, role));
     }
@@ -103,12 +137,17 @@ pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
         ..ChatInfo::default()
     };
     if !group {
-        let tl::enums::users::UserFull::Full(full) =
-            timed("their details", client.invoke(&tl::functions::users::GetFullUser { id: peer.into() })).await?;
+        let tl::enums::users::UserFull::Full(full) = timed(
+            "their details",
+            client.invoke(&tl::functions::users::GetFullUser { id: peer.into() }),
+        )
+        .await?;
         let tl::enums::UserFull::Full(about) = full.full_user;
         out.about = about.about.unwrap_or_default();
         out.blocked = about.blocked;
-        out.expiration = about.ttl_period.map_or(0, |s| u32::try_from(s).unwrap_or(0));
+        out.expiration = about
+            .ttl_period
+            .map_or(0, |s| u32::try_from(s).unwrap_or(0));
         let _ = tg.store.set_expiration(chat, false, out.expiration);
         for raw in full.users {
             let user = User::from_raw(client, raw);
@@ -121,7 +160,10 @@ pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
             sync::remember(tg, &Peer::User(user));
         }
         // (the picture you gave them yourself comes first, as Telegram shows it)
-        let photo = about.personal_photo.or(about.profile_photo).or(about.fallback_photo);
+        let photo = about
+            .personal_photo
+            .or(about.profile_photo)
+            .or(about.fallback_photo);
         out.picture = full_picture(tg, client, chat, photo).await;
         return Ok(out);
     }
@@ -146,7 +188,8 @@ pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
             tl::enums::Chat::Chat(c) if sync::chat_id(PeerRef::from(&raw).id) == chat => {
                 out.created = i64::from(c.date);
                 out.admin = c.creator || c.admin_rights.is_some();
-                if let Some(tl::enums::ChatBannedRights::Rights(rights)) = &c.default_banned_rights {
+                if let Some(tl::enums::ChatBannedRights::Rights(rights)) = &c.default_banned_rights
+                {
                     (out.announce, out.locked) = (rights.send_messages, rights.change_info);
                 }
             }
@@ -155,7 +198,8 @@ pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
                 out.created = if c.creator { i64::from(c.date) } else { 0 };
                 out.admin = c.creator || c.admin_rights.is_some();
                 out.announce = c.broadcast;
-                if let Some(tl::enums::ChatBannedRights::Rights(rights)) = &c.default_banned_rights {
+                if let Some(tl::enums::ChatBannedRights::Rights(rights)) = &c.default_banned_rights
+                {
                     out.announce |= rights.send_messages;
                     out.locked = rights.change_info;
                 }
@@ -181,7 +225,8 @@ pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
             if role == "owner" {
                 out.creator = "you".to_string();
             }
-            out.members.push((id, "You".to_string(), format!("you {role}"), picture));
+            out.members
+                .push((id, "You".to_string(), format!("you {role}"), picture));
             continue;
         }
         let name = tg.store.name_of(&id, "", true);
@@ -191,7 +236,13 @@ pub async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
         out.members.push((id, name, role.to_string(), picture));
     }
     // admins first, then by name
-    out.members.sort_by_key(|(_, name, role, _)| (role == "member", name.starts_with(['~', '+']), name.to_lowercase()));
+    out.members.sort_by_key(|(_, name, role, _)| {
+        (
+            role == "member",
+            name.starts_with(['~', '+']),
+            name.to_lowercase(),
+        )
+    });
     Ok(out)
 }
 
@@ -224,9 +275,19 @@ pub async fn block(tg: &Tg, chat: &str, blocked: bool) -> Result<()> {
     }
     let client = tg.client()?;
     if blocked {
-        client.invoke(&tl::functions::contacts::Block { my_stories_from: false, id: peer.into() }).await?;
+        client
+            .invoke(&tl::functions::contacts::Block {
+                my_stories_from: false,
+                id: peer.into(),
+            })
+            .await?;
     } else {
-        client.invoke(&tl::functions::contacts::Unblock { my_stories_from: false, id: peer.into() }).await?;
+        client
+            .invoke(&tl::functions::contacts::Unblock {
+                my_stories_from: false,
+                id: peer.into(),
+            })
+            .await?;
     }
     Ok(())
 }
@@ -236,7 +297,11 @@ pub async fn leave(tg: &Tg, chat: &str) -> Result<()> {
     let client = tg.client()?;
     match peer.id.kind() {
         PeerKind::Channel => {
-            client.invoke(&tl::functions::channels::LeaveChannel { channel: peer.into() }).await?;
+            client
+                .invoke(&tl::functions::channels::LeaveChannel {
+                    channel: peer.into(),
+                })
+                .await?;
         }
         PeerKind::Chat => {
             client
@@ -274,7 +339,9 @@ pub async fn invite_link(tg: &Tg, chat: &str, reset: bool) -> Result<String> {
         }
         // (a public group's link is its name: anyone in it may hand that on)
         let public = full.chats.iter().find_map(|raw| match raw {
-            tl::enums::Chat::Channel(c) if sync::chat_id(PeerRef::from(raw).id) == chat => c.username.clone(),
+            tl::enums::Chat::Channel(c) if sync::chat_id(PeerRef::from(raw).id) == chat => {
+                c.username.clone()
+            }
             _ => None,
         });
         if let Some(name) = public {
@@ -306,8 +373,14 @@ pub async fn set_expiration(tg: &Tg, chat: &str, seconds: u32) -> Result<()> {
     let peer = sync::peer_ref(tg, chat).await?;
     let period = i32::try_from(seconds).map_err(|_| anyhow!("too long: {seconds} s"))?;
     let client = tg.client()?;
-    client.invoke(&tl::functions::messages::SetHistoryTtl { peer: peer.into(), period }).await?;
-    tg.store.set_expiration(chat, sync::is_group(peer.id), seconds)?;
+    client
+        .invoke(&tl::functions::messages::SetHistoryTtl {
+            peer: peer.into(),
+            period,
+        })
+        .await?;
+    tg.store
+        .set_expiration(chat, sync::is_group(peer.id), seconds)?;
     tg.chat_changed(chat).await;
     Ok(())
 }
@@ -323,7 +396,10 @@ pub async fn change_member(tg: &Tg, chat: &str, member: &str, what: &str) -> Res
     match what {
         "remove" => client.kick_participant(peer, who).await?,
         "admin" => {
-            let channel = tg.store.chat(chat)?.is_some_and(|known| known.kind == "channel");
+            let channel = tg
+                .store
+                .chat(chat)?
+                .is_some_and(|known| known.kind == "channel");
             client
                 .set_admin_rights(peer, who)
                 .change_info(true)
@@ -354,21 +430,32 @@ pub async fn describe_group(tg: &Tg, chat: &str, subject: &str, description: &st
     if !subject.is_empty() {
         let renamed = match peer.id.kind() {
             PeerKind::Chat => client
-                .invoke(&tl::functions::messages::EditChatTitle { chat_id: peer.into(), title: subject.to_string() })
+                .invoke(&tl::functions::messages::EditChatTitle {
+                    chat_id: peer.into(),
+                    title: subject.to_string(),
+                })
                 .await
                 .map(drop),
             PeerKind::Channel => client
-                .invoke(&tl::functions::channels::EditTitle { channel: peer.into(), title: subject.to_string() })
+                .invoke(&tl::functions::channels::EditTitle {
+                    channel: peer.into(),
+                    title: subject.to_string(),
+                })
                 .await
                 .map(drop),
             PeerKind::User => bail!("only a group can be renamed"),
         };
         match renamed {
             Err(e) if !unchanged(&e) => return Err(e.into()),
-            _ => tg.store.describe_chat(chat, true, Some(subject), None, None, None)?,
+            _ => tg
+                .store
+                .describe_chat(chat, true, Some(subject), None, None, None)?,
         }
     }
-    let about = tl::functions::messages::EditChatAbout { peer: peer.into(), about: description.trim().to_string() };
+    let about = tl::functions::messages::EditChatAbout {
+        peer: peer.into(),
+        about: description.trim().to_string(),
+    };
     match client.invoke(&about).await {
         Err(e) if !unchanged(&e) => return Err(e.into()),
         _ => {}

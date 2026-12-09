@@ -35,8 +35,27 @@ impl Recording {
     /// Starts recording the default microphone into `file`.
     pub fn start(chat: &str, file: PathBuf) -> Result<Self> {
         let recorder = Command::new("ffmpeg")
-            .args(["-hide_banner", "-loglevel", "error", "-f", "pulse", "-i", "default"])
-            .args(["-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-application", "voip"])
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "pulse",
+                "-i",
+                "default",
+            ])
+            .args([
+                "-ac",
+                "1",
+                "-ar",
+                "48000",
+                "-c:a",
+                "libopus",
+                "-b:a",
+                "32k",
+                "-application",
+                "voip",
+            ])
             .args(["-t", &LONGEST.as_secs().to_string(), "-y"])
             .arg(&file)
             .stdin(Stdio::piped())
@@ -44,7 +63,12 @@ impl Recording {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| anyhow!("the recorder (ffmpeg) didn't start: {e}"))?;
-        Ok(Recording { chat: chat.to_string(), file, recorder, since: Instant::now() })
+        Ok(Recording {
+            chat: chat.to_string(),
+            file,
+            recorder,
+            since: Instant::now(),
+        })
     }
 
     /// Ends the recording. To be sent: how long it lasted, its file finished properly.
@@ -82,7 +106,11 @@ pub fn waveform(file: &Path, count: usize) -> Option<Vec<u8>> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    let samples: Vec<i16> = heard.stdout.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]])).collect();
+    let samples: Vec<i16> = heard
+        .stdout
+        .chunks_exact(2)
+        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
     Some(bars(&samples, count))
 }
 
@@ -94,7 +122,10 @@ pub fn bars(samples: &[i16], count: usize) -> Vec<u8> {
     }
     let loud: Vec<f32> = (0..count)
         .map(|bar| {
-            let (from, to) = (bar * samples.len() / count, ((bar + 1) * samples.len() / count).max(bar * samples.len() / count + 1));
+            let (from, to) = (
+                bar * samples.len() / count,
+                ((bar + 1) * samples.len() / count).max(bar * samples.len() / count + 1),
+            );
             let part = &samples[from.min(samples.len() - 1)..to.min(samples.len())];
             let sum: f32 = part.iter().map(|&s| (s as f32 / 32768.0).powi(2)).sum();
             (sum / part.len().max(1) as f32).sqrt()
@@ -104,7 +135,9 @@ pub fn bars(samples: &[i16], count: usize) -> Vec<u8> {
     if most <= f32::EPSILON {
         return vec![0; count];
     }
-    loud.iter().map(|level| (level / most * 100.0).round() as u8).collect()
+    loud.iter()
+        .map(|level| (level / most * 100.0).round() as u8)
+        .collect()
 }
 
 #[cfg(test)]

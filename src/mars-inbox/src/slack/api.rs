@@ -26,9 +26,19 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// How often a refused or rate-limited call is tried again, at most, after waiting as told.
 const TRIES: usize = 3;
 /// Slack's answers that mean the session is over.
-const DEAD: [&str; 4] = ["invalid_auth", "not_authed", "token_revoked", "account_inactive"];
+const DEAD: [&str; 4] = [
+    "invalid_auth",
+    "not_authed",
+    "token_revoked",
+    "account_inactive",
+];
 /// Its answers that mean a web-client method isn't for this workspace (or this token).
-const REFUSED: [&str; 4] = ["team_is_restricted", "not_allowed_token_type", "unknown_method", "enterprise_is_restricted"];
+const REFUSED: [&str; 4] = [
+    "team_is_restricted",
+    "not_allowed_token_type",
+    "unknown_method",
+    "enterprise_is_restricted",
+];
 /// The Firefox Zen 1.x was built on when its own isn't found.
 const FIREFOX: u32 = 144;
 
@@ -73,7 +83,8 @@ impl std::error::Error for Unavailable {}
 
 /// The error is Slack's `code` for that call.
 pub fn is_code(e: &anyhow::Error, code: &str) -> bool {
-    e.downcast_ref::<Failed>().is_some_and(|failed| failed.code == code)
+    e.downcast_ref::<Failed>()
+        .is_some_and(|failed| failed.code == code)
 }
 
 /// The methods only Slack's own clients call (and the old socket's `rtm.connect`, which
@@ -82,7 +93,10 @@ fn web_client_only(method: &str) -> bool {
     method.starts_with("client.")
         || method.starts_with("subscriptions.thread.")
         || method.starts_with("saved.")
-        || matches!(method, "users.channelSections.list" | "blocks.actions" | "rtm.connect")
+        || matches!(
+            method,
+            "users.channelSections.list" | "blocks.actions" | "rtm.connect"
+        )
 }
 
 /// The Firefox user agent of the Zen whose session this is, from its application.ini
@@ -93,8 +107,17 @@ pub fn user_agent(application_ini: &str) -> String {
     for line in application_ini.lines().map(str::trim) {
         if line.starts_with('[') {
             in_gecko = line == "[Gecko]";
-        } else if in_gecko && let Some(version) = line.strip_prefix("MinVersion=").or_else(|| line.strip_prefix("MaxVersion=")) {
-            major = major.or_else(|| version.split('.').next().and_then(|n| n.parse::<u32>().ok()));
+        } else if in_gecko
+            && let Some(version) = line
+                .strip_prefix("MinVersion=")
+                .or_else(|| line.strip_prefix("MaxVersion="))
+        {
+            major = major.or_else(|| {
+                version
+                    .split('.')
+                    .next()
+                    .and_then(|n| n.parse::<u32>().ok())
+            });
         }
     }
     let major = major.unwrap_or(FIREFOX);
@@ -132,7 +155,9 @@ const BURST: f64 = 4.0;
 fn spacing(method: &str) -> Option<(&'static str, Duration)> {
     let slow = Duration::from_secs(3);
     match method {
-        "conversations.history" | "conversations.replies" => Some(("history", Duration::from_millis(1200))),
+        "conversations.history" | "conversations.replies" => {
+            Some(("history", Duration::from_millis(1200)))
+        }
         "conversations.list" => Some(("conversations.list", slow)),
         "conversations.members" => Some(("conversations.members", slow)),
         "users.conversations" => Some(("users.conversations", slow)),
@@ -148,7 +173,12 @@ fn spacing(method: &str) -> Option<(&'static str, Duration)> {
 
 impl Bucket {
     pub fn new(now: Instant) -> Self {
-        Self { tokens: BURST, at: now, hold: None, last: HashMap::new() }
+        Self {
+            tokens: BURST,
+            at: now,
+            hold: None,
+            last: HashMap::new(),
+        }
     }
 
     /// A call of `method` now: None if it may go (and it is counted), else how long to wait.
@@ -211,7 +241,11 @@ pub struct Api {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(TIMEOUT)).http_status_as_error(false).build().new_agent()
+    ureq::Agent::config_builder()
+        .timeout_global(Some(TIMEOUT))
+        .http_status_as_error(false)
+        .build()
+        .new_agent()
 }
 
 fn public_agent() -> ureq::Agent {
@@ -236,11 +270,18 @@ fn host_is_internal(url: &str) -> bool {
     };
     match host.parse::<IpAddr>() {
         Ok(IpAddr::V4(ip)) => {
-            ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast()
+            ip.is_loopback()
+                || ip.is_private()
+                || ip.is_link_local()
+                || ip.is_unspecified()
+                || ip.is_broadcast()
         }
         Ok(IpAddr::V6(ip)) => {
             let octets = ip.octets();
-            ip.is_loopback() || ip.is_unspecified() || octets[0] & 0xfe == 0xfc || (octets[0] == 0xfe && octets[1] & 0xc0 == 0x80)
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || octets[0] & 0xfe == 0xfc
+                || (octets[0] == 0xfe && octets[1] & 0xc0 == 0x80)
         }
         Err(_) => false,
     }
@@ -265,8 +306,16 @@ fn answer(mut response: ureq::http::Response<ureq::Body>) -> Result<Answer> {
         .get("retry-after")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse().ok());
-    let body = response.body_mut().with_config().limit(ANSWER_LIMIT).read_to_string()?;
-    Ok(Answer { status, retry_after, body })
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(ANSWER_LIMIT)
+        .read_to_string()?;
+    Ok(Answer {
+        status,
+        retry_after,
+        body,
+    })
 }
 
 impl Api {
@@ -323,7 +372,10 @@ impl Api {
     fn hold_for(&self, seconds: u64) {
         let seconds = seconds.clamp(1, 600);
         info!("Slack asked to wait {seconds} s");
-        self.bucket.lock().unwrap().hold(Instant::now() + Duration::from_secs(seconds));
+        self.bucket
+            .lock()
+            .unwrap()
+            .hold(Instant::now() + Duration::from_secs(seconds));
     }
 
     /// Calls `method` with `form` (the token is added); its answer when `ok`.
@@ -336,7 +388,13 @@ impl Api {
         fields.extend(form.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         for _ in 0..TRIES {
             self.wait_turn(method).await?;
-            let (agent, url, fields, ua, cookie) = (self.agent.clone(), url.clone(), fields.clone(), self.ua.clone(), self.cookie());
+            let (agent, url, fields, ua, cookie) = (
+                self.agent.clone(),
+                url.clone(),
+                fields.clone(),
+                self.ua.clone(),
+                self.cookie(),
+            );
             let got = tokio::task::spawn_blocking(move || -> Result<Answer> {
                 let response = agent
                     .post(&url)
@@ -368,7 +426,11 @@ impl Api {
         if value.get("ok").and_then(Value::as_bool) == Some(true) {
             return Ok(Some(value));
         }
-        let code = value.get("error").and_then(Value::as_str).unwrap_or("unknown").to_string();
+        let code = value
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .to_string();
         if code == "ratelimited" {
             self.hold_for(got.retry_after.unwrap_or(30));
             return Ok(None);
@@ -383,7 +445,10 @@ impl Api {
             bail!(Unavailable(method.to_string()));
         }
         debug!("{method}: {code}");
-        bail!(Failed { method: method.to_string(), code })
+        bail!(Failed {
+            method: method.to_string(),
+            code
+        })
     }
 
     /// Slack's edge cache (`users/info` and the like), JSON in and out.
@@ -396,7 +461,13 @@ impl Api {
         let url = format!("https://edgeapi.slack.com/cache/{}/{path}", self.team);
         for _ in 0..TRIES {
             self.wait_turn(&method).await?;
-            let (agent, url, ua, cookie, body) = (self.agent.clone(), url.clone(), self.ua.clone(), self.cookie(), body.to_string());
+            let (agent, url, ua, cookie, body) = (
+                self.agent.clone(),
+                url.clone(),
+                self.ua.clone(),
+                self.cookie(),
+                body.to_string(),
+            );
             let got = tokio::task::spawn_blocking(move || -> Result<Answer> {
                 let response = agent
                     .post(&url)
@@ -412,11 +483,16 @@ impl Api {
                 self.hold_for(got.retry_after.unwrap_or(30));
                 continue;
             }
-            let value: Value = serde_json::from_str(&got.body).map_err(|e| anyhow!("{method}: {e}"))?;
+            let value: Value =
+                serde_json::from_str(&got.body).map_err(|e| anyhow!("{method}: {e}"))?;
             if value.get("ok").and_then(Value::as_bool) == Some(true) {
                 return Ok(value);
             }
-            let code = value.get("error").and_then(Value::as_str).unwrap_or("unknown").to_string();
+            let code = value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string();
             if DEAD.contains(&code.as_str()) {
                 self.die(&format!("{method}: {code}"));
                 bail!(Dead(code));
@@ -435,9 +511,20 @@ impl Api {
             bail!("not this workspace's page: {url}");
         }
         self.wait_turn("page").await?;
-        let (agent, url, ua, cookie) = (self.agent.clone(), url.to_string(), self.ua.clone(), self.cookie());
+        let (agent, url, ua, cookie) = (
+            self.agent.clone(),
+            url.to_string(),
+            self.ua.clone(),
+            self.cookie(),
+        );
         let got = tokio::task::spawn_blocking(move || -> Result<Answer> {
-            answer(agent.get(&url).header("user-agent", &ua).header("cookie", &cookie).call()?)
+            answer(
+                agent
+                    .get(&url)
+                    .header("user-agent", &ua)
+                    .header("cookie", &cookie)
+                    .call()?,
+            )
         })
         .await??;
         if got.status >= 400 {
@@ -449,13 +536,24 @@ impl Api {
     /// A file of a message (`url_private`), from files.slack.com only, into `to`; `progress`
     /// hears (bytes so far, of all) as it comes, and once it answers false (nobody wants the
     /// file any more) the download stops and leaves no half file.
-    pub async fn download(&self, url: &str, to: &Path, progress: impl Fn(u64, u64) -> bool + Send + 'static) -> Result<()> {
+    pub async fn download(
+        &self,
+        url: &str,
+        to: &Path,
+        progress: impl Fn(u64, u64) -> bool + Send + 'static,
+    ) -> Result<()> {
         if host_of(url) != Some("files.slack.com") {
             bail!("a file from somewhere other than files.slack.com: {url}");
         }
         self.wait_turn("files").await?;
-        let (agent, url, ua, cookie, token, to) =
-            (self.transfers.clone(), url.to_string(), self.ua.clone(), self.cookie(), self.token.clone(), to.to_path_buf());
+        let (agent, url, ua, cookie, token, to) = (
+            self.transfers.clone(),
+            url.to_string(),
+            self.ua.clone(),
+            self.cookie(),
+            self.token.clone(),
+            to.to_path_buf(),
+        );
         let held = tokio::task::spawn_blocking(move || -> Result<Option<u64>> {
             let mut response = agent
                 .get(&url)
@@ -465,13 +563,20 @@ impl Api {
                 .call()?;
             let status = response.status().as_u16();
             if status == 429 {
-                let wait = response.headers().get("retry-after").and_then(|v| v.to_str().ok()?.trim().parse().ok());
+                let wait = response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|v| v.to_str().ok()?.trim().parse().ok());
                 return Ok(Some(wait.unwrap_or(30)));
             }
             if status >= 400 {
                 bail!("HTTP {status}");
             }
-            let total = response.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
+            let total = response
+                .headers()
+                .get("content-length")
+                .and_then(|v| v.to_str().ok()?.parse().ok())
+                .unwrap_or(0);
             let part = to.with_extension("part");
             let mut file = std::fs::File::create(&part)?;
             let mut reader = response.body_mut().with_config().limit(u64::MAX).reader();
@@ -503,12 +608,21 @@ impl Api {
     }
 
     /// Posts a file's bytes to the address `files.getUploadURLExternal` gave.
-    pub async fn upload<B: ureq::AsSendBody + Send + 'static>(&self, url: &str, body: B) -> Result<()> {
+    pub async fn upload<B: ureq::AsSendBody + Send + 'static>(
+        &self,
+        url: &str,
+        body: B,
+    ) -> Result<()> {
         if !host_of(url).is_some_and(|host| host.ends_with(".slack.com")) {
             bail!("an upload address outside Slack: {url}");
         }
         self.wait_turn("files").await?;
-        let (agent, url, ua, cookie) = (self.transfers.clone(), url.to_string(), self.ua.clone(), self.cookie());
+        let (agent, url, ua, cookie) = (
+            self.transfers.clone(),
+            url.to_string(),
+            self.ua.clone(),
+            self.cookie(),
+        );
         let got = tokio::task::spawn_blocking(move || -> Result<Answer> {
             answer(
                 agent
@@ -544,7 +658,11 @@ pub async fn fetch_public(url: &str, ua: &str, limit: u64) -> Result<Vec<u8>> {
         if status >= 300 {
             bail!("HTTP {status}");
         }
-        let bytes = response.body_mut().with_config().limit(limit).read_to_vec()?;
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_vec()?;
         if bytes.is_empty() {
             bail!("HTTP {status} with nothing in it");
         }
@@ -573,8 +691,15 @@ mod tests {
         }
         let wait = bucket.take(start, "chat.postMessage").unwrap();
         assert_eq!(wait, Duration::from_millis(400));
-        assert_eq!(bucket.take(start + Duration::from_millis(400), "chat.postMessage"), None);
-        assert!(bucket.take(start + Duration::from_millis(500), "users.info").is_some());
+        assert_eq!(
+            bucket.take(start + Duration::from_millis(400), "chat.postMessage"),
+            None
+        );
+        assert!(
+            bucket
+                .take(start + Duration::from_millis(500), "users.info")
+                .is_some()
+        );
         // a while later the burst is back, but never more than four
         let later = start + Duration::from_secs(60);
         for _ in 0..4 {
@@ -588,14 +713,23 @@ mod tests {
         let start = Instant::now();
         let mut bucket = Bucket::new(start);
         assert_eq!(bucket.take(start, "conversations.history"), None);
-        assert_eq!(bucket.take(start, "conversations.replies"), Some(Duration::from_millis(1200)));
+        assert_eq!(
+            bucket.take(start, "conversations.replies"),
+            Some(Duration::from_millis(1200))
+        );
         // (other calls aren't held up by them)
         assert_eq!(bucket.take(start, "chat.postMessage"), None);
         let next = start + Duration::from_millis(1200);
         assert_eq!(bucket.take(next, "conversations.replies"), None);
         assert_eq!(bucket.take(next, "emoji.list"), None);
-        assert_eq!(bucket.take(next + Duration::from_secs(2), "emoji.list"), Some(Duration::from_secs(1)));
-        assert_eq!(bucket.take(next + Duration::from_secs(2), "conversations.list"), None);
+        assert_eq!(
+            bucket.take(next + Duration::from_secs(2), "emoji.list"),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(
+            bucket.take(next + Duration::from_secs(2), "conversations.list"),
+            None
+        );
     }
 
     #[test]
@@ -604,31 +738,83 @@ mod tests {
         let mut bucket = Bucket::new(start);
         bucket.hold(start + Duration::from_secs(30));
         bucket.hold(start + Duration::from_secs(10));
-        assert_eq!(bucket.take(start + Duration::from_secs(5), "auth.test"), Some(Duration::from_secs(25)));
-        assert_eq!(bucket.take(start + Duration::from_secs(30), "auth.test"), None);
+        assert_eq!(
+            bucket.take(start + Duration::from_secs(5), "auth.test"),
+            Some(Duration::from_secs(25))
+        );
+        assert_eq!(
+            bucket.take(start + Duration::from_secs(30), "auth.test"),
+            None
+        );
     }
 
     #[test]
     fn answers_and_what_they_mean() {
         let api = Api::new("t.slack.com", "T1", "xoxc-1", "d%2B", "ua");
-        let ok = |body: &str| Answer { status: 200, retry_after: None, body: body.into() };
-        assert!(api.judge("auth.test", ok(r#"{"ok":true,"user_id":"U1"}"#)).unwrap().is_some());
+        let ok = |body: &str| Answer {
+            status: 200,
+            retry_after: None,
+            body: body.into(),
+        };
+        assert!(
+            api.judge("auth.test", ok(r#"{"ok":true,"user_id":"U1"}"#))
+                .unwrap()
+                .is_some()
+        );
         // waited out, then tried again
-        assert!(api.judge("chat.postMessage", ok(r#"{"ok":false,"error":"ratelimited"}"#)).unwrap().is_none());
-        assert!(api.judge("x", Answer { status: 429, retry_after: Some(2), body: String::new() }).unwrap().is_none());
+        assert!(
+            api.judge(
+                "chat.postMessage",
+                ok(r#"{"ok":false,"error":"ratelimited"}"#)
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            api.judge(
+                "x",
+                Answer {
+                    status: 429,
+                    retry_after: Some(2),
+                    body: String::new()
+                }
+            )
+            .unwrap()
+            .is_none()
+        );
         // an ordinary refusal
-        let e = api.judge("chat.postMessage", ok(r#"{"ok":false,"error":"channel_not_found"}"#)).unwrap_err();
+        let e = api
+            .judge(
+                "chat.postMessage",
+                ok(r#"{"ok":false,"error":"channel_not_found"}"#),
+            )
+            .unwrap_err();
         assert!(is_code(&e, "channel_not_found"));
         // a web-client method refused: not asked again
-        let e = api.judge("client.counts", ok(r#"{"ok":false,"error":"team_is_restricted"}"#)).unwrap_err();
+        let e = api
+            .judge(
+                "client.counts",
+                ok(r#"{"ok":false,"error":"team_is_restricted"}"#),
+            )
+            .unwrap_err();
         assert!(e.is::<Unavailable>());
         assert!(!api.allows("client.counts"));
         // the same refusal of an ordinary method is only a refusal
-        let e = api.judge("conversations.history", ok(r#"{"ok":false,"error":"not_allowed_token_type"}"#)).unwrap_err();
+        let e = api
+            .judge(
+                "conversations.history",
+                ok(r#"{"ok":false,"error":"not_allowed_token_type"}"#),
+            )
+            .unwrap_err();
         assert!(e.is::<Failed>());
         // a dead session stops everything
         assert!(!api.is_dead());
-        let e = api.judge("conversations.history", ok(r#"{"ok":false,"error":"invalid_auth"}"#)).unwrap_err();
+        let e = api
+            .judge(
+                "conversations.history",
+                ok(r#"{"ok":false,"error":"invalid_auth"}"#),
+            )
+            .unwrap_err();
         assert!(e.is::<Dead>());
         assert!(api.is_dead());
     }
@@ -636,10 +822,16 @@ mod tests {
     #[test]
     fn the_user_agent_is_zens_firefox() {
         let ini = "[App]\nVendor=Zen\nVersion=1.17.3b\n\n[Gecko]\nMinVersion=146.0.1\nMaxVersion=146.0.1\n";
-        assert_eq!(user_agent(ini), "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0");
+        assert_eq!(
+            user_agent(ini),
+            "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0"
+        );
         assert!(user_agent("").contains(&format!("Firefox/{FIREFOX}.0")));
         assert_eq!(encode("?a=b&c d/é"), "%3Fa%3Db%26c%20d%2F%C3%A9");
-        assert_eq!(host_of("https://files.slack.com/files-pri/T1-F1/x.png"), Some("files.slack.com"));
+        assert_eq!(
+            host_of("https://files.slack.com/files-pri/T1-F1/x.png"),
+            Some("files.slack.com")
+        );
         assert_eq!(host_of("https://evil.com@files.slack.com/"), None);
         assert_eq!(host_of("http://files.slack.com/"), None);
     }

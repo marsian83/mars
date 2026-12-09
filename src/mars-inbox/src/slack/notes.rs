@@ -55,7 +55,12 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { channels: HashMap::new(), level: Level::Mentions, group_dm_level: Level::Everything, keywords: Vec::new() }
+        Self {
+            channels: HashMap::new(),
+            level: Level::Mentions,
+            group_dm_level: Level::Everything,
+            keywords: Vec::new(),
+        }
     }
 }
 
@@ -66,22 +71,58 @@ impl Prefs {
         let mut prefs = Prefs::default();
         let json: Value = serde_json::from_str(all).unwrap_or(Value::Null);
         let global = json.get("global");
-        let word = |key: &str| global.and_then(|g| g.get(key)).and_then(Value::as_str).and_then(Level::of);
+        let word = |key: &str| {
+            global
+                .and_then(|g| g.get(key))
+                .and_then(Value::as_str)
+                .and_then(Level::of)
+        };
         if let Some(level) = word("global_desktop") {
             prefs.level = level;
         }
         if let Some(level) = word("global_mpdm_desktop") {
             prefs.group_dm_level = level;
         }
-        if let Some(keywords) = global.and_then(|g| g.get("global_keywords")).and_then(Value::as_str) {
-            prefs.keywords = keywords.split(',').map(str::trim).filter(|k| !k.is_empty()).map(str::to_lowercase).collect();
+        if let Some(keywords) = global
+            .and_then(|g| g.get("global_keywords"))
+            .and_then(Value::as_str)
+        {
+            prefs.keywords = keywords
+                .split(',')
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+                .map(str::to_lowercase)
+                .collect();
         }
-        for (id, channel) in json.get("channels").and_then(Value::as_object).into_iter().flatten() {
-            let flag = |key: &str| channel.get(key).is_some_and(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1));
-            let level = channel.get("desktop").and_then(Value::as_str).and_then(Level::of);
-            prefs.channels.insert(id.clone(), ChannelPrefs { level, muted: flag("muted"), quiet_here: flag("suppress_at_channel") });
+        for (id, channel) in json
+            .get("channels")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            let flag = |key: &str| {
+                channel
+                    .get(key)
+                    .is_some_and(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1))
+            };
+            let level = channel
+                .get("desktop")
+                .and_then(Value::as_str)
+                .and_then(Level::of);
+            prefs.channels.insert(
+                id.clone(),
+                ChannelPrefs {
+                    level,
+                    muted: flag("muted"),
+                    quiet_here: flag("suppress_at_channel"),
+                },
+            );
         }
-        for id in muted_channels.split(',').map(str::trim).filter(|id| !id.is_empty()) {
+        for id in muted_channels
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
             prefs.channels.entry(id.to_string()).or_default().muted = true;
         }
         prefs
@@ -117,23 +158,39 @@ pub struct Naming<'a> {
 }
 
 /// What a message of someone else's in `chat` (of `kind`) is to you.
-pub fn judge(prefs: &Prefs, chat: &str, kind: &str, naming: &Naming, me: &str, my_groups: &HashSet<String>) -> Judged {
+pub fn judge(
+    prefs: &Prefs,
+    chat: &str,
+    kind: &str,
+    naming: &Naming,
+    me: &str,
+    my_groups: &HashSet<String>,
+) -> Judged {
     if prefs.muted(chat) {
         return Judged::default();
     }
     let level = prefs.level(chat, kind);
     let quiet_here = prefs.channels.get(chat).is_some_and(|c| c.quiet_here);
     let named = naming.ids.iter().any(|id| {
-        id == me || my_groups.contains(id) || (!quiet_here && matches!(id.as_str(), "!here" | "!channel" | "!everyone"))
+        id == me
+            || my_groups.contains(id)
+            || (!quiet_here && matches!(id.as_str(), "!here" | "!channel" | "!everyone"))
     });
-    let for_you = named || prefs.keywords.iter().any(|keyword| has_words(naming.text, keyword));
+    let for_you = named
+        || prefs
+            .keywords
+            .iter()
+            .any(|keyword| has_words(naming.text, keyword));
     let notifies = match level {
         Level::Everything => true,
         Level::Mentions => kind == "dm" || for_you,
         Level::Nothing => false,
     };
     // (a DM or group DM counts by being one: only a channel needs to be named in)
-    Judged { for_you: for_you && !matches!(kind, "dm" | "group-dm"), notifies }
+    Judged {
+        for_you: for_you && !matches!(kind, "dm" | "group-dm"),
+        notifies,
+    }
 }
 
 /// `words` in `text` as whole words, in any case.
@@ -155,7 +212,11 @@ const BETWEEN: char = '/';
 
 /// The key of a reply's notification ("C1/1700000000.000100"), and back.
 pub fn key(chat: &str, parent: &str) -> String {
-    if parent.is_empty() { chat.to_string() } else { format!("{chat}{BETWEEN}{parent}") }
+    if parent.is_empty() {
+        chat.to_string()
+    } else {
+        format!("{chat}{BETWEEN}{parent}")
+    }
 }
 
 pub fn split(key: &str) -> (&str, &str) {
@@ -163,8 +224,17 @@ pub fn split(key: &str) -> (&str, &str) {
 }
 
 /// Shows a message (`line`) in its chat's notification, or its replies' (`parent`).
-pub async fn show(sl: &Sl, chat: &str, parent: &str, title: &str, line: String, picture: Option<PathBuf>) {
-    sl.notes.show(&key(chat, parent), title, line, picture.as_deref()).await;
+pub async fn show(
+    sl: &Sl,
+    chat: &str,
+    parent: &str,
+    title: &str,
+    line: String,
+    picture: Option<PathBuf>,
+) {
+    sl.notes
+        .show(&key(chat, parent), title, line, picture.as_deref())
+        .await;
 }
 
 /// A notification's button or reply: a reply's goes among its replies; Open opens the chat.
@@ -209,13 +279,23 @@ mod tests {
     fn judged(chat: &str, kind: &str, ids: &[&str], text: &str) -> Judged {
         let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
         let groups: HashSet<String> = ["S_MINE".to_string()].into();
-        judge(&prefs(), chat, kind, &Naming { ids: &ids, text }, "U_ME", &groups)
+        judge(
+            &prefs(),
+            chat,
+            kind,
+            &Naming { ids: &ids, text },
+            "U_ME",
+            &groups,
+        )
     }
 
     #[test]
     fn prefs_are_read_as_slack_keeps_them() {
         let prefs = prefs();
-        assert_eq!((prefs.level, prefs.group_dm_level), (Level::Mentions, Level::Everything));
+        assert_eq!(
+            (prefs.level, prefs.group_dm_level),
+            (Level::Mentions, Level::Everything)
+        );
         assert_eq!(prefs.keywords, ["deploy", "release notes"]);
         assert!(prefs.muted("C_MUTED") && prefs.muted("C_OLD") && !prefs.muted("C_ALL"));
         assert_eq!(prefs.level("C_ALL", "channel"), Level::Everything);
@@ -227,12 +307,39 @@ mod tests {
     #[test]
     fn what_counts_and_notifies() {
         let no = Judged::default();
-        let named = Judged { for_you: true, notifies: true };
+        let named = Judged {
+            for_you: true,
+            notifies: true,
+        };
         // DMs and group DMs notify; their count comes from being one
-        assert_eq!(judged("D1", "dm", &[], "hi"), Judged { for_you: false, notifies: true });
-        assert_eq!(judged("G1", "group-dm", &[], "hi"), Judged { for_you: false, notifies: true });
-        assert_eq!(judged("G_ONE", "group-dm", &[], "hi"), Judged { for_you: false, notifies: false });
-        assert_eq!(judged("G_ONE", "group-dm", &["U_ME"], "@Me"), Judged { for_you: false, notifies: true });
+        assert_eq!(
+            judged("D1", "dm", &[], "hi"),
+            Judged {
+                for_you: false,
+                notifies: true
+            }
+        );
+        assert_eq!(
+            judged("G1", "group-dm", &[], "hi"),
+            Judged {
+                for_you: false,
+                notifies: true
+            }
+        );
+        assert_eq!(
+            judged("G_ONE", "group-dm", &[], "hi"),
+            Judged {
+                for_you: false,
+                notifies: false
+            }
+        );
+        assert_eq!(
+            judged("G_ONE", "group-dm", &["U_ME"], "@Me"),
+            Judged {
+                for_you: false,
+                notifies: true
+            }
+        );
         // a channel: only what's for you
         assert_eq!(judged("C1", "channel", &[], "hello all"), no);
         assert_eq!(judged("C1", "channel", &["U_ME"], "@Me hi"), named);
@@ -241,11 +348,26 @@ mod tests {
         assert_eq!(judged("C1", "channel", &["S_MINE"], "@eng"), named);
         assert_eq!(judged("C1", "channel", &["S_THEIRS"], "@ops"), no);
         assert_eq!(judged("C1", "channel", &[], "Deploy done"), named);
-        assert_eq!(judged("C1", "channel", &[], "the release notes are up"), named);
+        assert_eq!(
+            judged("C1", "channel", &[], "the release notes are up"),
+            named
+        );
         assert_eq!(judged("C1", "channel", &[], "redeployed"), no);
         // the channel's own settings
-        assert_eq!(judged("C_ALL", "channel", &[], "hello"), Judged { for_you: false, notifies: true });
-        assert_eq!(judged("C_QUIET", "channel", &["U_ME"], "@Me"), Judged { for_you: true, notifies: false });
+        assert_eq!(
+            judged("C_ALL", "channel", &[], "hello"),
+            Judged {
+                for_you: false,
+                notifies: true
+            }
+        );
+        assert_eq!(
+            judged("C_QUIET", "channel", &["U_ME"], "@Me"),
+            Judged {
+                for_you: true,
+                notifies: false
+            }
+        );
         assert_eq!(judged("C_HERE", "channel", &["!channel"], "@channel"), no);
         assert_eq!(judged("C_HERE", "channel", &["U_ME"], "@Me"), named);
         assert_eq!(judged("C_MUTED", "channel", &["U_ME"], "@Me"), no);

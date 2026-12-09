@@ -48,7 +48,9 @@ const SLACKS_OWN: [(&str, &str, &str, i64); 5] = [
 
 /// The end of today, local time (s).
 fn end_of_today(now: i64) -> i64 {
-    let Some(today) = Local.timestamp_opt(now, 0).single() else { return now };
+    let Some(today) = Local.timestamp_opt(now, 0).single() else {
+        return now;
+    };
     today
         .date_naive()
         .succ_opt()
@@ -77,12 +79,35 @@ pub fn clear_words(until: i64, now: i64) -> (String, i64) {
 
 /// Slack's statuses, then yours (none twice): (emoji, text, when it clears, seconds).
 pub fn choices(recent: &[Recent], now: i64) -> Vec<(String, String, String, i64)> {
-    let seconds = |clear: &str, seconds: i64| if clear == TODAY { end_of_today(now) - now } else { seconds };
-    let mut out: Vec<(String, String, String, i64)> =
-        SLACKS_OWN.iter().map(|(emoji, text, clear, s)| (emoji.to_string(), text.to_string(), clear.to_string(), seconds(clear, *s))).collect();
+    let seconds = |clear: &str, seconds: i64| {
+        if clear == TODAY {
+            end_of_today(now) - now
+        } else {
+            seconds
+        }
+    };
+    let mut out: Vec<(String, String, String, i64)> = SLACKS_OWN
+        .iter()
+        .map(|(emoji, text, clear, s)| {
+            (
+                emoji.to_string(),
+                text.to_string(),
+                clear.to_string(),
+                seconds(clear, *s),
+            )
+        })
+        .collect();
     for kept in recent {
-        if !out.iter().any(|(emoji, text, _, _)| *emoji == kept.emoji && *text == kept.text) {
-            out.push((kept.emoji.clone(), kept.text.clone(), kept.clear.clone(), seconds(&kept.clear, kept.seconds)));
+        if !out
+            .iter()
+            .any(|(emoji, text, _, _)| *emoji == kept.emoji && *text == kept.text)
+        {
+            out.push((
+                kept.emoji.clone(),
+                kept.text.clone(),
+                kept.clear.clone(),
+                seconds(&kept.clear, kept.seconds),
+            ));
         }
     }
     out
@@ -93,7 +118,10 @@ fn recent_file(state_dir: &Path) -> std::path::PathBuf {
 }
 
 pub fn recent(state_dir: &Path) -> Vec<Recent> {
-    std::fs::read_to_string(recent_file(state_dir)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    std::fs::read_to_string(recent_file(state_dir))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
 }
 
 /// A status set here goes first among the ones offered again.
@@ -116,8 +144,20 @@ pub async fn load_presence(sl: &Arc<Sl>) -> bool {
     let Ok(api) = sl.api() else { return false };
     match api.call("users.getPresence", &[]).await {
         Ok(answer) => {
-            availability::set_away_by_hand(sl, answer.get("manual_away").and_then(Value::as_bool).unwrap_or(false));
-            availability::set_own_presence(sl, answer.get("presence").and_then(Value::as_str).unwrap_or_default());
+            availability::set_away_by_hand(
+                sl,
+                answer
+                    .get("manual_away")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            );
+            availability::set_own_presence(
+                sl,
+                answer
+                    .get("presence")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
             availability::changed(sl, &sl.me_id()).await;
             true
         }
@@ -152,7 +192,12 @@ pub async fn load(sl: &Arc<Sl>, boot_dnd: Option<&Value>) {
 
 /// Away by hand, or (`auto`) active whenever you use the laptop.
 pub async fn set_presence(sl: &Arc<Sl>, away: bool) -> Result<()> {
-    sl.api()?.call("users.setPresence", &[("presence", if away { "away" } else { "auto" })]).await?;
+    sl.api()?
+        .call(
+            "users.setPresence",
+            &[("presence", if away { "away" } else { "auto" })],
+        )
+        .await?;
     availability::set_away_by_hand(sl, away);
     availability::changed(sl, &sl.me_id()).await;
     if !away {
@@ -168,7 +213,9 @@ pub async fn pause(sl: &Arc<Sl>, minutes: u32) -> Result<()> {
     let me = sl.me_id();
     let mut dnd = availability::dnd_of(sl, &me);
     if minutes > 0 {
-        let answer = api.call("dnd.setSnooze", &[("num_minutes", &minutes.to_string())]).await?;
+        let answer = api
+            .call("dnd.setSnooze", &[("num_minutes", &minutes.to_string())])
+            .await?;
         let until = match Dnd::of(&answer).snoozed_until {
             0 => now() + i64::from(minutes) * 60,
             until => until,
@@ -178,7 +225,12 @@ pub async fn pause(sl: &Arc<Sl>, minutes: u32) -> Result<()> {
         let at = now();
         if dnd.snoozed_until > at || !dnd.scheduled_now(at) {
             match api.call("dnd.endSnooze", &[]).await {
-                Ok(answer) if answer.get("dnd_enabled").is_some() => dnd = Dnd { snoozed_until: 0, ..Dnd::of(&answer) },
+                Ok(answer) if answer.get("dnd_enabled").is_some() => {
+                    dnd = Dnd {
+                        snoozed_until: 0,
+                        ..Dnd::of(&answer)
+                    }
+                }
                 Ok(_) => dnd.snoozed_until = 0,
                 Err(e) if is_code(&e, "snooze_not_active") => dnd.snoozed_until = 0,
                 Err(e) => return Err(e),
@@ -187,7 +239,10 @@ pub async fn pause(sl: &Arc<Sl>, minutes: u32) -> Result<()> {
         if dnd.scheduled_now(at) {
             api.call("dnd.endDnd", &[]).await?;
             dnd = match api.call("dnd.info", &[]).await {
-                Ok(answer) => Dnd { snoozed_until: 0, ..Dnd::of(&answer) },
+                Ok(answer) => Dnd {
+                    snoozed_until: 0,
+                    ..Dnd::of(&answer)
+                },
                 Err(e) => {
                     debug!("dnd.info: {e:#}");
                     Dnd { to: at, ..dnd }
@@ -204,18 +259,34 @@ pub async fn pause(sl: &Arc<Sl>, minutes: u32) -> Result<()> {
 pub async fn set_status(sl: &Arc<Sl>, emoji: &str, text: &str, until: i64) -> Result<()> {
     let name = match emoji.trim() {
         "" => String::new(),
-        given => reactions::name_for(given).ok_or_else(|| anyhow!("Slack has no name for {given}"))?,
+        given => {
+            reactions::name_for(given).ok_or_else(|| anyhow!("Slack has no name for {given}"))?
+        }
     };
-    let slack_emoji = if name.is_empty() { String::new() } else { format!(":{name}:") };
+    let slack_emoji = if name.is_empty() {
+        String::new()
+    } else {
+        format!(":{name}:")
+    };
     let until = until.max(0);
     let profile = json!({"status_text": text.trim(), "status_emoji": slack_emoji, "status_expiration": until});
-    sl.api()?.call("users.profile.set", &[("profile", &profile.to_string())]).await?;
+    sl.api()?
+        .call("users.profile.set", &[("profile", &profile.to_string())])
+        .await?;
     let me = sl.me_id();
     sl.people.set_status(&me, &slack_emoji, text.trim(), until);
     if !slack_emoji.is_empty() || !text.trim().is_empty() {
         let at = now();
         let (clear, seconds) = clear_words(until, at);
-        remember(&sl.state_dir, Recent { emoji: emoji.trim().to_string(), text: text.trim().to_string(), clear, seconds });
+        remember(
+            &sl.state_dir,
+            Recent {
+                emoji: emoji.trim().to_string(),
+                text: text.trim().to_string(),
+                clear,
+                seconds,
+            },
+        );
     }
     availability::changed(sl, &me).await;
     Ok(())
@@ -229,42 +300,107 @@ mod tests {
     fn when_a_status_clears_in_words() {
         let now = 1_700_000_000;
         assert_eq!(clear_words(0, now), (NEVER.to_string(), 0));
-        assert_eq!(clear_words(now + 1800, now), ("30 minutes".to_string(), 1800));
+        assert_eq!(
+            clear_words(now + 1800, now),
+            ("30 minutes".to_string(), 1800)
+        );
         assert_eq!(clear_words(now + 3600, now), ("1 hour".to_string(), 3600));
         assert_eq!(clear_words(now + 4 * 3600 + 5, now).0, "4 hours");
         assert_eq!(clear_words(now + 5400, now).0, "1 h 30 min");
         let midnight = end_of_today(now);
         assert!(midnight > now && midnight - now <= 86_400 + 3600);
-        assert_eq!(clear_words(midnight, now), (TODAY.to_string(), midnight - now));
+        assert_eq!(
+            clear_words(midnight, now),
+            (TODAY.to_string(), midnight - now)
+        );
     }
 
     #[test]
     fn slacks_statuses_then_yours() {
         let now = 1_700_000_000;
         let mine = [
-            Recent { emoji: ":partyparrot:".into(), text: "Shipping".into(), clear: "1 hour".into(), seconds: 3600 },
-            Recent { emoji: "🚌".into(), text: "Commuting".into(), clear: "1 hour".into(), seconds: 3600 },
-            Recent { emoji: "🎧".into(), text: "Focus".into(), clear: TODAY.into(), seconds: 10 },
+            Recent {
+                emoji: ":partyparrot:".into(),
+                text: "Shipping".into(),
+                clear: "1 hour".into(),
+                seconds: 3600,
+            },
+            Recent {
+                emoji: "🚌".into(),
+                text: "Commuting".into(),
+                clear: "1 hour".into(),
+                seconds: 3600,
+            },
+            Recent {
+                emoji: "🎧".into(),
+                text: "Focus".into(),
+                clear: TODAY.into(),
+                seconds: 10,
+            },
         ];
         let offered = choices(&mine, now);
         assert_eq!(offered.len(), 7);
-        assert_eq!(offered[0], ("🗓️".to_string(), "In a meeting".to_string(), "1 hour".to_string(), 3600));
-        assert_eq!(offered[3], ("🌴".to_string(), "Vacationing".to_string(), NEVER.to_string(), 0));
+        assert_eq!(
+            offered[0],
+            (
+                "🗓️".to_string(),
+                "In a meeting".to_string(),
+                "1 hour".to_string(),
+                3600
+            )
+        );
+        assert_eq!(
+            offered[3],
+            (
+                "🌴".to_string(),
+                "Vacationing".to_string(),
+                NEVER.to_string(),
+                0
+            )
+        );
         assert_eq!(offered[2].3, end_of_today(now) - now);
         assert_eq!(offered[5].1, "Shipping");
-        assert_eq!(offered[6], ("🎧".to_string(), "Focus".to_string(), TODAY.to_string(), end_of_today(now) - now));
+        assert_eq!(
+            offered[6],
+            (
+                "🎧".to_string(),
+                "Focus".to_string(),
+                TODAY.to_string(),
+                end_of_today(now) - now
+            )
+        );
     }
 
     #[test]
     fn the_statuses_you_set_are_kept_newest_first() {
-        let dir = std::env::temp_dir().join(format!("mars-inbox-slack-statuses-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("mars-inbox-slack-statuses-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for n in 0..7 {
-            remember(&dir, Recent { emoji: "🎧".into(), text: format!("Focus {n}"), clear: NEVER.into(), seconds: 0 });
+            remember(
+                &dir,
+                Recent {
+                    emoji: "🎧".into(),
+                    text: format!("Focus {n}"),
+                    clear: NEVER.into(),
+                    seconds: 0,
+                },
+            );
         }
-        remember(&dir, Recent { emoji: "🎧".into(), text: "Focus 3".into(), clear: "1 hour".into(), seconds: 3600 });
+        remember(
+            &dir,
+            Recent {
+                emoji: "🎧".into(),
+                text: "Focus 3".into(),
+                clear: "1 hour".into(),
+                seconds: 3600,
+            },
+        );
         let kept = recent(&dir);
-        assert_eq!(kept.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["Focus 3", "Focus 6", "Focus 5", "Focus 4", "Focus 2"]);
+        assert_eq!(
+            kept.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(),
+            ["Focus 3", "Focus 6", "Focus 5", "Focus 4", "Focus 2"]
+        );
         assert_eq!(kept[0].seconds, 3600);
         let _ = std::fs::remove_dir_all(&dir);
     }

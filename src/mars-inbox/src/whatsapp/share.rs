@@ -11,7 +11,10 @@ use crate::store::{Message, phone, status};
 pub fn vcard(name: &str, number_id: &str) -> String {
     let digits = number_id.split(['@', ':']).next().unwrap_or(number_id);
     let name = name.replace(['\r', '\n'], " ");
-    let escaped = name.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,");
+    let escaped = name
+        .replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,");
     format!(
         "BEGIN:VCARD\nVERSION:3.0\nN:;{escaped};;;\nFN:{escaped}\nTEL;type=CELL;type=VOICE;waid={digits}:{}\nEND:VCARD",
         phone(number_id)
@@ -33,7 +36,14 @@ pub async fn contact(wa: &Wa, chat: &str, person: &str) -> Result<String> {
 }
 
 /// Shares a place in `chat`: where it is, and what it's called (both may be empty).
-pub async fn place(wa: &Wa, chat: &str, latitude: f64, longitude: f64, name: &str, address: &str) -> Result<String> {
+pub async fn place(
+    wa: &Wa,
+    chat: &str,
+    latitude: f64,
+    longitude: f64,
+    name: &str,
+    address: &str,
+) -> Result<String> {
     if !(-90.0..=90.0).contains(&latitude) || !(-180.0..=180.0).contains(&longitude) {
         bail!("that isn't a place on Earth");
     }
@@ -44,14 +54,20 @@ pub async fn place(wa: &Wa, chat: &str, latitude: f64, longitude: f64, name: &st
     place.address = Some(address.to_string()).filter(|a| !a.is_empty());
     let mut message = wa::Message::default();
     message.location_message = whatsapp_rust::buffa::MessageField::some(place);
-    let line = if name.is_empty() { "Location".to_string() } else { format!("Location: {name}") };
+    let line = if name.is_empty() {
+        "Location".to_string()
+    } else {
+        format!("Location: {name}")
+    };
     sent(wa, chat, message, "location", &line).await
 }
 
 /// Sends `message` and keeps it as ours, shown as its kind is.
 async fn sent(wa: &Wa, chat: &str, message: wa::Message, kind: &str, text: &str) -> Result<String> {
     let client = wa.client()?;
-    let to: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+    let to: Jid = chat
+        .parse()
+        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
     let raw = codec::message_to_vec(&message);
     let result = send_in(wa, client, chat, to, message).await?;
     let id = result.message_id.to_string();

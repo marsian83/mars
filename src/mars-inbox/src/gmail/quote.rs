@@ -25,20 +25,41 @@ pub struct Body {
 /// part when `plain`, else the HTML as text). A mail with HTML is cut where its HTML is,
 /// so the two halves always show the same thing; a plain one by its text.
 pub fn split(html: Option<&str>, text: &str, plain: bool) -> Body {
-    let whole = |text: &str, html: &str| Body { text: text.to_string(), html: html.to_string(), ..Body::default() };
+    let whole = |text: &str, html: &str| Body {
+        text: text.to_string(),
+        html: html.to_string(),
+        ..Body::default()
+    };
     let Some(html) = html else {
         return match text_cut(text) {
-            Some(at) => Body { text: text[..at].trim_end().to_string(), quote: text[at..].trim_end().to_string(), ..Body::default() },
+            Some(at) => Body {
+                text: text[..at].trim_end().to_string(),
+                quote: text[at..].trim_end().to_string(),
+                ..Body::default()
+            },
             None => whole(text, ""),
         };
     };
-    let Some(at) = html_cut(html) else { return whole(text, &clean_html(html)) };
+    let Some(at) = html_cut(html) else {
+        return whole(text, &clean_html(html));
+    };
     let (above, below) = html.split_at(at);
     let (text, quote) = match text_cut(text).filter(|_| plain) {
-        Some(cut) => (text[..cut].trim_end().to_string(), text[cut..].trim_end().to_string()),
-        None => (html_to_text(above).trim().to_string(), html_to_text(below).trim().to_string()),
+        Some(cut) => (
+            text[..cut].trim_end().to_string(),
+            text[cut..].trim_end().to_string(),
+        ),
+        None => (
+            html_to_text(above).trim().to_string(),
+            html_to_text(below).trim().to_string(),
+        ),
     };
-    Body { text, html: clean_html(above), quote, quote_html: clean_html(below) }
+    Body {
+        text,
+        html: clean_html(above),
+        quote,
+        quote_html: clean_html(below),
+    }
 }
 
 /// One tag as found in HTML: where it starts and ends, its name (lowercase), whether it
@@ -61,7 +82,9 @@ impl Tag<'_> {
             if rest.is_empty() {
                 return None;
             }
-            let name_end = rest.find(|c: char| c.is_whitespace() || c == '=' || c == '/').unwrap_or(rest.len());
+            let name_end = rest
+                .find(|c: char| c.is_whitespace() || c == '=' || c == '/')
+                .unwrap_or(rest.len());
             let name = &rest[..name_end];
             rest = rest[name_end..].trim_start();
             let mut value = "";
@@ -88,7 +111,8 @@ impl Tag<'_> {
     }
 
     fn has_class(&self, class: &str) -> bool {
-        self.attribute("class").is_some_and(|classes| classes.split_whitespace().any(|one| one == class))
+        self.attribute("class")
+            .is_some_and(|classes| classes.split_whitespace().any(|one| one == class))
     }
 }
 
@@ -107,7 +131,9 @@ fn tags(html: &str) -> Vec<Tag<'_>> {
         }
         let closing = rest.starts_with("</");
         let name_start = start + if closing { 2 } else { 1 };
-        let name_len = html[name_start..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == ':')).unwrap_or(0);
+        let name_len = html[name_start..]
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == ':'))
+            .unwrap_or(0);
         if name_len == 0 || !bytes[name_start].is_ascii_alphabetic() {
             at = rest.find('>').map_or(html.len(), |end| start + end + 1);
             if !closing && !rest.starts_with("<!") && !rest.starts_with("<?") {
@@ -120,11 +146,24 @@ fn tags(html: &str) -> Vec<Tag<'_>> {
         let end = tag_end(html, attributes_start);
         let attributes = &html[attributes_start..end.saturating_sub(1).max(attributes_start)];
         at = end;
-        if !closing && matches!(name.as_str(), "style" | "script" | "title" | "textarea" | "xmp") {
+        if !closing
+            && matches!(
+                name.as_str(),
+                "style" | "script" | "title" | "textarea" | "xmp"
+            )
+        {
             let lower = html[end..].to_ascii_lowercase();
-            at = lower.find(&format!("</{name}")).map_or(html.len(), |close| end + close);
+            at = lower
+                .find(&format!("</{name}"))
+                .map_or(html.len(), |close| end + close);
         }
-        found.push(Tag { start, end, name, closing, attributes });
+        found.push(Tag {
+            start,
+            end,
+            name,
+            closing,
+            attributes,
+        });
     }
     found
 }
@@ -167,19 +206,37 @@ fn mark(tags: &[Tag], index: usize, html: &str) -> Option<Mark> {
     if tag.closing {
         return None;
     }
-    let quoting_class = ["gmail_quote", "gmail_quote_container", "moz-cite-prefix", "yahoo_quoted", "protonmail_quote"];
+    let quoting_class = [
+        "gmail_quote",
+        "gmail_quote_container",
+        "moz-cite-prefix",
+        "yahoo_quoted",
+        "protonmail_quote",
+    ];
     if quoting_class.iter().any(|class| tag.has_class(class)) {
         return Some(Mark::Quote);
     }
-    if tag.name == "blockquote" && tag.attribute("type").is_some_and(|kind| kind.eq_ignore_ascii_case("cite")) {
+    if tag.name == "blockquote"
+        && tag
+            .attribute("type")
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("cite"))
+    {
         return Some(Mark::Quote);
     }
-    if tag.attribute("id").is_some_and(|id| OUTLOOK_IDS.contains(&id.to_ascii_lowercase().as_str()))
+    if tag
+        .attribute("id")
+        .is_some_and(|id| OUTLOOK_IDS.contains(&id.to_ascii_lowercase().as_str()))
         || tag.has_class("OutlookMessageHeader")
     {
         return Some(Mark::Header);
     }
-    if matches!(tag.name.as_str(), "div" | "p") && header_follows(&text_from(&html[..element_end(tags, index, html)], tag.end, 600)) {
+    if matches!(tag.name.as_str(), "div" | "p")
+        && header_follows(&text_from(
+            &html[..element_end(tags, index, html)],
+            tag.end,
+            600,
+        ))
+    {
         return Some(Mark::Header);
     }
     if tag.name == "hr" && header_follows(&text_from(html, tag.end, 600)) {
@@ -207,18 +264,47 @@ fn text_from(html: &str, from: usize, chars: usize) -> String {
         }
     }
     let text = text.replace("&nbsp;", " ");
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(chars).collect()
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(chars)
+        .collect()
 }
 
 /// A quoted mail's header starts here: "From: … Sent: … To: …" (in a few languages), or
 /// "-----Original Message-----".
 fn header_follows(text: &str) -> bool {
-    if text.starts_with("-----Original Message-----") || text.starts_with("----- Original Message -----") {
+    if text.starts_with("-----Original Message-----")
+        || text.starts_with("----- Original Message -----")
+    {
         return true;
     }
     let froms = ["From:", "De :", "De:", "Von:", "Van:", "Da:"];
-    let dates = ["Sent:", "Date:", "Envoyé :", "Gesendet:", "Verzonden:", "Inviato:", "Enviado:", "Fecha:"];
-    let rest = ["To:", "Subject:", "À :", "An:", "Aan:", "A:", "Para:", "Betreff:", "Objet :", "Onderwerp:", "Oggetto:", "Asunto:"];
+    let dates = [
+        "Sent:",
+        "Date:",
+        "Envoyé :",
+        "Gesendet:",
+        "Verzonden:",
+        "Inviato:",
+        "Enviado:",
+        "Fecha:",
+    ];
+    let rest = [
+        "To:",
+        "Subject:",
+        "À :",
+        "An:",
+        "Aan:",
+        "A:",
+        "Para:",
+        "Betreff:",
+        "Objet :",
+        "Onderwerp:",
+        "Oggetto:",
+        "Asunto:",
+    ];
     froms.iter().any(|from| text.starts_with(from))
         && dates.iter().any(|date| text.contains(date))
         && rest.iter().any(|field| text.contains(field))
@@ -265,7 +351,9 @@ fn html_cut(html: &str) -> Option<usize> {
     }
     let (start, _) = *regions.first()?;
     if !header {
-        let between = regions.windows(2).any(|pair| has_words(&html[pair[0].1..pair[1].0]));
+        let between = regions
+            .windows(2)
+            .any(|pair| has_words(&html[pair[0].1..pair[1].0]));
         if between {
             return None;
         }
@@ -282,7 +370,9 @@ fn has_words(html: &str) -> bool {
 /// "Am … schrieb …:", "Le … a écrit :", "El … escribió:", "Il … ha scritto:", "Op … schreef …:".
 fn introduces_quote(line: &str) -> bool {
     let line = line.trim();
-    let says = |start: &str, ends: &[&str]| line.starts_with(start) && ends.iter().any(|end| line.ends_with(end));
+    let says = |start: &str, ends: &[&str]| {
+        line.starts_with(start) && ends.iter().any(|end| line.ends_with(end))
+    };
     says("On ", &["wrote:"])
         || says("Am ", &["schrieb:"])
         || (line.starts_with("Am ") && line.contains(" schrieb ") && line.ends_with(':'))
@@ -300,7 +390,8 @@ fn quoted(line: &str) -> bool {
 /// A forwarded mail starts here.
 fn forwards(line: &str) -> bool {
     let line = line.trim();
-    (line.starts_with("-----") && line.contains("Forwarded message")) || line == "Begin forwarded message:"
+    (line.starts_with("-----") && line.contains("Forwarded message"))
+        || line == "Begin forwarded message:"
 }
 
 /// The byte where a plain mail's quote starts, where there is one to fold.
@@ -323,20 +414,31 @@ fn text_cut(text: &str) -> Option<usize> {
             None
         };
         if let Some(after) = attribution {
-            let first_quoted = lines[after.min(lines.len())..].iter().position(|(_, line)| !blank(line));
-            let Some(first) = first_quoted.map(|skip| after + skip) else { continue };
+            let first_quoted = lines[after.min(lines.len())..]
+                .iter()
+                .position(|(_, line)| !blank(line));
+            let Some(first) = first_quoted.map(|skip| after + skip) else {
+                continue;
+            };
             if !quoted(lines[first].1) {
                 continue;
             }
-            let run_end = lines[first..].iter().position(|(_, line)| !quoted(line) && !blank(line)).map_or(lines.len(), |n| first + n);
+            let run_end = lines[first..]
+                .iter()
+                .position(|(_, line)| !quoted(line) && !blank(line))
+                .map_or(lines.len(), |n| first + n);
             let after_run = &lines[run_end..];
-            let signature = after_run.first().is_some_and(|(_, line)| line.trim_end() == "--" || *line == "-- ");
+            let signature = after_run
+                .first()
+                .is_some_and(|(_, line)| line.trim_end() == "--" || *line == "-- ");
             if !after_run.is_empty() && !signature {
                 return None;
             }
             return above_has_words(&lines, index).then_some(*start);
         }
-        if line.trim_start().starts_with("-----") && line.contains("Original Message") || forwards(line) {
+        if line.trim_start().starts_with("-----") && line.contains("Original Message")
+            || forwards(line)
+        {
             return above_has_words(&lines, index).then_some(*start);
         }
         if line.starts_with("From:") && outlook_header(&lines[index..]) {
@@ -353,13 +455,22 @@ fn text_cut(text: &str) -> Option<usize> {
 
 /// "From: …" followed within a few lines by "Sent:" or "Date:", and "To:" or "Subject:".
 fn outlook_header(lines: &[(usize, &str)]) -> bool {
-    let near: Vec<&str> = lines.iter().take(6).map(|(_, line)| line.trim_start()).collect();
-    near.iter().any(|line| line.starts_with("Sent:") || line.starts_with("Date:"))
-        && near.iter().any(|line| line.starts_with("To:") || line.starts_with("Subject:"))
+    let near: Vec<&str> = lines
+        .iter()
+        .take(6)
+        .map(|(_, line)| line.trim_start())
+        .collect();
+    near.iter()
+        .any(|line| line.starts_with("Sent:") || line.starts_with("Date:"))
+        && near
+            .iter()
+            .any(|line| line.starts_with("To:") || line.starts_with("Subject:"))
 }
 
 fn above_has_words(lines: &[(usize, &str)], before: usize) -> bool {
-    lines[..before].iter().any(|(_, line)| !line.trim().is_empty())
+    lines[..before]
+        .iter()
+        .any(|(_, line)| !line.trim().is_empty())
 }
 
 #[cfg(test)]
@@ -378,9 +489,15 @@ mod tests {
         assert_eq!(body.text, "Friday works.\r\n\r\nFrank");
         assert!(body.quote.starts_with("On Tue, 17 Nov 2026"));
         assert!(body.quote.ends_with("> Lunch on Friday?\r\n>"));
-        assert_eq!(body.html, r#"<div>Friday works.<div><br></div><div>Frank</div></div><br>"#);
+        assert_eq!(
+            body.html,
+            r#"<div>Friday works.<div><br></div><div>Frank</div></div><br>"#
+        );
         assert!(body.quote_html.starts_with("<div><div>On Tue, 17 Nov 2026"));
-        assert!(body.quote_html.contains("<blockquote><div>Lunch on Friday?</div></blockquote>"));
+        assert!(
+            body.quote_html
+                .contains("<blockquote><div>Lunch on Friday?</div></blockquote>")
+        );
     }
 
     #[test]
@@ -437,7 +554,8 @@ mod tests {
         let text = "Approved.\r\n\r\n________________________________\r\nFrom: Alice Smith <alice@example.com>\r\nSent: Tuesday, November 17, 2026 10:00\r\nTo: Frank\r\nSubject: Budget\r\n\r\nCan you approve it?\r\n";
         let at = text_cut(text).unwrap();
         assert!(text[at..].starts_with("_____"));
-        let old = "Fine.\n\n-----Original Message-----\nFrom: Alice\nSent: Monday\nTo: Frank\n\nHi\n";
+        let old =
+            "Fine.\n\n-----Original Message-----\nFrom: Alice\nSent: Monday\nTo: Frank\n\nHi\n";
         assert!(text[..text_cut(text).unwrap()].ends_with("Approved.\r\n\r\n"));
         assert!(old[text_cut(old).unwrap()..].starts_with("-----Original"));
         let forwarded = "See below.\n\n---------- Forwarded message ---------\nFrom: Alice <alice@example.com>\nDate: Tue, 17 Nov 2026\nSubject: Menu\n\nThe menu.\n";
@@ -460,8 +578,15 @@ mod tests {
         assert_eq!(html_cut(plain_html), None);
         let mentions = r#"<style>.gmail_quote{color:grey}</style><!-- <div class="gmail_quote"> --><p>Nothing quoted here.</p>"#;
         assert_eq!(html_cut(mentions), None);
-        let body = split(Some("<p>Hello</p>"), "Hello\n\nOn Tue, Alice wrote:\n> hi\n", true);
-        assert_eq!((body.text.as_str(), body.quote.as_str()), ("Hello\n\nOn Tue, Alice wrote:\n> hi\n", ""));
+        let body = split(
+            Some("<p>Hello</p>"),
+            "Hello\n\nOn Tue, Alice wrote:\n> hi\n",
+            true,
+        );
+        assert_eq!(
+            (body.text.as_str(), body.quote.as_str()),
+            ("Hello\n\nOn Tue, Alice wrote:\n> hi\n", "")
+        );
     }
 
     #[test]

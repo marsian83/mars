@@ -30,12 +30,17 @@ pub async fn fetch(tg: &Tg, chat: &str, query: &str) -> Result<()> {
     }
     {
         let mut last = LAST.lock().unwrap();
-        if last.as_ref().is_some_and(|(c, q, at)| c == chat && q == query && at.elapsed() < AGAIN_AFTER) {
+        if last
+            .as_ref()
+            .is_some_and(|(c, q, at)| c == chat && q == query && at.elapsed() < AGAIN_AFTER)
+        {
             return Ok(());
         }
         *last = Some((chat.to_string(), query.to_string(), Instant::now()));
     }
-    tokio::time::timeout(WAIT, matches(tg, chat, query)).await.map_err(|_| anyhow!("Telegram's matches didn't come"))?
+    tokio::time::timeout(WAIT, matches(tg, chat, query))
+        .await
+        .map_err(|_| anyhow!("Telegram's matches didn't come"))?
 }
 
 async fn matches(tg: &Tg, chat: &str, query: &str) -> Result<()> {

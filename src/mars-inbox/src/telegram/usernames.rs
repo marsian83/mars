@@ -22,9 +22,14 @@ fn username_in(search: &str) -> Option<&str> {
     let name = if let Some(name) = typed.strip_prefix('@') {
         name
     } else {
-        let link = typed.strip_prefix("https://").or_else(|| typed.strip_prefix("http://")).unwrap_or(typed);
+        let link = typed
+            .strip_prefix("https://")
+            .or_else(|| typed.strip_prefix("http://"))
+            .unwrap_or(typed);
         let link = link.strip_prefix("www.").unwrap_or(link);
-        let path = ["t.me/", "telegram.me/", "telegram.dog/"].iter().find_map(|host| link.strip_prefix(host))?;
+        let path = ["t.me/", "telegram.me/", "telegram.dog/"]
+            .iter()
+            .find_map(|host| link.strip_prefix(host))?;
         let path = path.split(['?', '#']).next().unwrap_or_default();
         let mut parts = path.split('/').filter(|p| !p.is_empty());
         match parts.next()? {
@@ -60,7 +65,14 @@ pub fn address(tg: &Tg, search: &str) -> Option<Chat> {
         }
     };
     // (a chat held already, as the store has it now)
-    found.map(|chat| tg.store.chat(&chat.id).ok().flatten().filter(|held| held.ts > 0).unwrap_or(chat))
+    found.map(|chat| {
+        tg.store
+            .chat(&chat.id)
+            .ok()
+            .flatten()
+            .filter(|held| held.ts > 0)
+            .unwrap_or(chat)
+    })
 }
 
 /// Asks Telegram who `name` is. None when it couldn't say (not connected, too slow): asked
@@ -73,12 +85,16 @@ fn resolve(tg: &Tg, name: &str) -> Option<Option<Chat>> {
     }
     let client = tg.client().ok()?.clone();
     let asked = tokio::task::block_in_place(|| {
-        handle.block_on(async { tokio::time::timeout(RESOLVE_FOR, client.resolve_username(name)).await })
+        handle.block_on(async {
+            tokio::time::timeout(RESOLVE_FOR, client.resolve_username(name)).await
+        })
     });
     let peer = match asked {
         Ok(Ok(Some(peer))) => peer,
         Ok(Ok(None)) => return Some(None),
-        Ok(Err(e)) if e.is("USERNAME_INVALID") || e.is("USERNAME_NOT_OCCUPIED") => return Some(None),
+        Ok(Err(e)) if e.is("USERNAME_INVALID") || e.is("USERNAME_NOT_OCCUPIED") => {
+            return Some(None);
+        }
         Ok(Err(e)) => {
             warn!("who @{name} is: {e}");
             return None;
@@ -93,7 +109,9 @@ fn resolve(tg: &Tg, name: &str) -> Option<Option<Chat>> {
     let (kind, readonly) = sync::kind_of(&peer);
     let _ = tg.store.set_kind(&id, kind, readonly);
     let chat = Chat {
-        name: peer.name().map_or_else(|| format!("@{name}"), str::to_string),
+        name: peer
+            .name()
+            .map_or_else(|| format!("@{name}"), str::to_string),
         group: sync::is_group(peer.id()),
         about: format!("@{}", peer.username().unwrap_or(name)),
         kind: kind.to_string(),

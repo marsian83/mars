@@ -25,19 +25,39 @@ const LINES: usize = 4;
 pub fn one_time_code(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
     // ("pin" only as PIN: a location pin, a pinned message aren't codes)
-    const WORDS: [&str; 12] = ["otp", "code", "passcode", "password", "verification", "verify", "one-time",
-                               "one time", "2fa", "login", "sign in", "sign-in"];
+    const WORDS: [&str; 12] = [
+        "otp",
+        "code",
+        "passcode",
+        "password",
+        "verification",
+        "verify",
+        "one-time",
+        "one time",
+        "2fa",
+        "login",
+        "sign in",
+        "sign-in",
+    ];
     let pin = text.match_indices("PIN").any(|(at, _)| {
-        !text[..at].chars().next_back().is_some_and(char::is_alphanumeric)
-            && !text[at + 3..].chars().next().is_some_and(char::is_alphanumeric)
+        !text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric)
+            && !text[at + 3..]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric)
     });
-    let worded = pin || WORDS.iter().any(|w| {
-        lower.match_indices(w).any(|(at, _)| {
-            let before = lower[..at].chars().next_back();
-            let after = lower[at + w.len()..].chars().next();
-            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
-        })
-    });
+    let worded = pin
+        || WORDS.iter().any(|w| {
+            lower.match_indices(w).any(|(at, _)| {
+                let before = lower[..at].chars().next_back();
+                let after = lower[at + w.len()..].chars().next();
+                !before.is_some_and(char::is_alphanumeric)
+                    && !after.is_some_and(char::is_alphanumeric)
+            })
+        });
     if !worded {
         return None;
     }
@@ -59,18 +79,32 @@ pub fn one_time_code(text: &str) -> Option<String> {
         if digits.len() == 3
             && i + 3 < chars.len()
             && (chars[i] == ' ' || chars[i] == '-')
-            && chars[i + 1..].iter().take(3).filter(|c| c.is_ascii_digit()).count() == 3
+            && chars[i + 1..]
+                .iter()
+                .take(3)
+                .filter(|c| c.is_ascii_digit())
+                .count()
+                == 3
             && !chars.get(i + 4).is_some_and(|c| c.is_alphanumeric())
         {
             digits.extend(&chars[i + 1..i + 4]);
             i += 4;
         }
-        let decimal = matches!(chars.get(i), Some('.' | ',')) && chars.get(i + 1).is_some_and(char::is_ascii_digit);
-        if chars.get(i).is_some_and(|c| c.is_alphanumeric()) || decimal || !(4..=8).contains(&digits.len()) {
+        let decimal = matches!(chars.get(i), Some('.' | ','))
+            && chars.get(i + 1).is_some_and(char::is_ascii_digit);
+        if chars.get(i).is_some_and(|c| c.is_alphanumeric())
+            || decimal
+            || !(4..=8).contains(&digits.len())
+        {
             continue;
         }
-        let before: String = chars[start.saturating_sub(5)..start].iter().collect::<String>().to_lowercase();
-        let money = ["₹", "rs", "rs.", "inr", "$", "€", "£"].iter().any(|m| before.trim_end().ends_with(m));
+        let before: String = chars[start.saturating_sub(5)..start]
+            .iter()
+            .collect::<String>()
+            .to_lowercase();
+        let money = ["₹", "rs", "rs.", "inr", "$", "€", "£"]
+            .iter()
+            .any(|m| before.trim_end().ends_with(m));
         let year = digits.len() == 4 && (digits.starts_with("19") || digits.starts_with("20"));
         if !money && !year {
             return Some(digits);
@@ -96,7 +130,12 @@ pub struct Notes {
 
 impl Notes {
     pub fn new(app: &'static str, icon: &'static str) -> Self {
-        Self { app, icon, by_chat: Mutex::default(), posting: Mutex::default() }
+        Self {
+            app,
+            icon,
+            by_chat: Mutex::default(),
+            posting: Mutex::default(),
+        }
     }
 
     /// Shows `line` for `chat`, on top of what its notification already says.
@@ -130,16 +169,36 @@ impl Notes {
     }
 
     async fn post(&self, chat: &str, reply_error: Option<&str>) {
-        let turn = self.posting.lock().unwrap().entry(chat.to_string()).or_default().clone();
+        let turn = self
+            .posting
+            .lock()
+            .unwrap()
+            .entry(chat.to_string())
+            .or_default()
+            .clone();
         let _turn = turn.lock().await;
-        let Some((replaces, title, picture, body)) = self.by_chat.lock().unwrap().get(chat).map(|note| {
-            (note.id, note.title.clone(), note.picture.clone(), note.lines.join("\n"))
-        }) else {
+        let Some((replaces, title, picture, body)) =
+            self.by_chat.lock().unwrap().get(chat).map(|note| {
+                (
+                    note.id,
+                    note.title.clone(),
+                    note.picture.clone(),
+                    note.lines.join("\n"),
+                )
+            })
+        else {
             return;
         };
-        let reply = if notify::replies_inline().await { notify::INLINE_REPLY } else { REPLY };
-        let mut actions: Vec<(String, String)> =
-            vec![(DEFAULT.into(), "Open".into()), (reply.into(), "Reply".into()), (MARK_READ.into(), "Mark as read".into())];
+        let reply = if notify::replies_inline().await {
+            notify::INLINE_REPLY
+        } else {
+            REPLY
+        };
+        let mut actions: Vec<(String, String)> = vec![
+            (DEFAULT.into(), "Open".into()),
+            (reply.into(), "Reply".into()),
+            (MARK_READ.into(), "Mark as read".into()),
+        ];
         // a one-time code in what just came: a button copies it (the newest line's)
         if let Some(code) = body.lines().last().and_then(one_time_code) {
             actions.insert(1, (format!("{COPY}{code}"), format!("Copy {code}")));
@@ -150,7 +209,10 @@ impl Notes {
             title: &title,
             body: &body,
             image: picture.as_deref(),
-            actions: &actions.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(),
+            actions: &actions
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect::<Vec<_>>(),
             replaces,
             category: "im.received",
             reply_error,
@@ -180,7 +242,10 @@ impl Notes {
     /// The chat (as notes were shown for it) a notification of ours is about.
     pub fn chat_of(&self, id: u32) -> Option<String> {
         let notes = self.by_chat.lock().unwrap();
-        notes.iter().find(|(_, note)| note.id == id).map(|(chat, _)| chat.clone())
+        notes
+            .iter()
+            .find(|(_, note)| note.id == id)
+            .map(|(chat, _)| chat.clone())
     }
 
     fn closed(&self, id: u32) {
@@ -203,7 +268,12 @@ async fn reply(service: &impl Backend, chat: &str, text: &str) -> Result<()> {
 }
 
 /// What became of a chat's notification: a press, a reply typed into it, its end.
-pub async fn on_outcome(service: &impl Backend, notes: &Notes, bus: Option<&Bus>, outcome: Outcome) {
+pub async fn on_outcome(
+    service: &impl Backend,
+    notes: &Notes,
+    bus: Option<&Bus>,
+    outcome: Outcome,
+) {
     match outcome {
         Outcome::Action(id, key) => {
             if let Some(chat) = notes.chat_of(id) {
@@ -211,7 +281,9 @@ pub async fn on_outcome(service: &impl Backend, notes: &Notes, bus: Option<&Bus>
             }
         }
         Outcome::Replied(id, text) => {
-            let Some(chat) = notes.chat_of(id) else { return };
+            let Some(chat) = notes.chat_of(id) else {
+                return;
+            };
             match reply(service, &chat, &text).await {
                 Ok(()) => notes.forget(&chat).await,
                 Err(e) => notes.reply_failed(&chat, &format!("Not sent: {e}")).await,
@@ -231,7 +303,10 @@ async fn press(service: &impl Backend, bus: Option<&Bus>, chat: &str, key: &str)
         }
         copy if copy.starts_with(COPY) => {
             let code = copy[COPY.len()..].to_string();
-            let _ = std::process::Command::new("wl-copy").arg("--").arg(code).status();
+            let _ = std::process::Command::new("wl-copy")
+                .arg("--")
+                .arg(code)
+                .status();
         }
         REPLY | DEFAULT => {
             if let Some(bus) = bus {
@@ -267,9 +342,17 @@ mod tests {
         fn send<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> Reply<'a, String> {
             Box::pin(async { bail!("only send_text is expected") })
         }
-        fn send_text<'a>(&'a self, chat: &'a str, text: &'a str, reply_to: &'a str, preview: bool) -> Reply<'a, String> {
+        fn send_text<'a>(
+            &'a self,
+            chat: &'a str,
+            text: &'a str,
+            reply_to: &'a str,
+            preview: bool,
+        ) -> Reply<'a, String> {
             Box::pin(async move {
-                self.did(format!("send_text {chat} {text:?} reply_to={reply_to:?} preview={preview}"));
+                self.did(format!(
+                    "send_text {chat} {text:?} reply_to={reply_to:?} preview={preview}"
+                ));
                 if self.refuses {
                     bail!("not connected");
                 }
@@ -303,8 +386,17 @@ mod tests {
     fn notes_of(chats: &[(&str, u32)]) -> Notes {
         let notes = Notes::new("Chat", "chat");
         for (chat, id) in chats {
-            let note = Note { id: *id, title: String::new(), picture: None, lines: vec!["a made-up line".into()] };
-            notes.by_chat.lock().unwrap().insert((*chat).to_string(), note);
+            let note = Note {
+                id: *id,
+                title: String::new(),
+                picture: None,
+                lines: vec!["a made-up line".into()],
+            };
+            notes
+                .by_chat
+                .lock()
+                .unwrap()
+                .insert((*chat).to_string(), note);
         }
         notes
     }
@@ -317,29 +409,53 @@ mod tests {
         reply(&service, &chat, "on my way\nsee you").await.unwrap();
         assert_eq!(
             *service.did.lock().unwrap(),
-            [r#"send_text chat-b "on my way\nsee you" reply_to="" preview=true"#, "mark_read chat-b"]
+            [
+                r#"send_text chat-b "on my way\nsee you" reply_to="" preview=true"#,
+                "mark_read chat-b"
+            ]
         );
         assert_eq!(notes.chat_of(9), None);
     }
 
     #[tokio::test]
     async fn a_reply_that_didnt_go_leaves_the_chat_unread_and_says_why() {
-        let service = Service { refuses: true, ..Service::default() };
+        let service = Service {
+            refuses: true,
+            ..Service::default()
+        };
         let refused = reply(&service, "chat-a", "on my way").await.unwrap_err();
         assert_eq!(refused.to_string(), "not connected");
-        assert_eq!(*service.did.lock().unwrap(), [r#"send_text chat-a "on my way" reply_to="" preview=true"#]);
+        assert_eq!(
+            *service.did.lock().unwrap(),
+            [r#"send_text chat-a "on my way" reply_to="" preview=true"#]
+        );
     }
 
     #[test]
     fn codes() {
-        assert_eq!(one_time_code("Your OTP is 482913. Do not share it.").as_deref(), Some("482913"));
-        assert_eq!(one_time_code("Use code 123-456 to sign in").as_deref(), Some("123456"));
-        assert_eq!(one_time_code("123456 is your verification code").as_deref(), Some("123456"));
-        assert_eq!(one_time_code("Rs 5000 paid. OTP 7781 for txn").as_deref(), Some("7781"));
+        assert_eq!(
+            one_time_code("Your OTP is 482913. Do not share it.").as_deref(),
+            Some("482913")
+        );
+        assert_eq!(
+            one_time_code("Use code 123-456 to sign in").as_deref(),
+            Some("123456")
+        );
+        assert_eq!(
+            one_time_code("123456 is your verification code").as_deref(),
+            Some("123456")
+        );
+        assert_eq!(
+            one_time_code("Rs 5000 paid. OTP 7781 for txn").as_deref(),
+            Some("7781")
+        );
         assert_eq!(one_time_code("Meeting in 2026 about the code"), None);
         assert_eq!(one_time_code("call me at 9876543210"), None);
         assert_eq!(one_time_code("pinned 482913 opinion"), None);
-        assert_eq!(one_time_code("a location pin for India Gate (28.6129, 77.2295)"), None);
+        assert_eq!(
+            one_time_code("a location pin for India Gate (28.6129, 77.2295)"),
+            None
+        );
         assert_eq!(one_time_code("Your PIN is 4821").as_deref(), Some("4821"));
         assert_eq!(one_time_code("code: total 1,25000.50 due"), None);
     }

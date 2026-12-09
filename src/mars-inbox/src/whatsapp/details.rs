@@ -10,16 +10,32 @@ use super::media::keep_thumb;
 use crate::store::Shown;
 
 pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
-    if !matches!(shown.kind.as_str(), "text" | "location" | "contact" | "document") {
+    if !matches!(
+        shown.kind.as_str(),
+        "text" | "location" | "contact" | "document"
+    ) {
         return;
     }
-    let Some(raw) = wa.store.raw(chat, &shown.id).ok().flatten().and_then(|(raw, _)| raw) else { return };
-    let Ok(message) = codec::message_decode(&raw) else { return };
+    let Some(raw) = wa
+        .store
+        .raw(chat, &shown.id)
+        .ok()
+        .flatten()
+        .and_then(|(raw, _)| raw)
+    else {
+        return;
+    };
+    let Ok(message) = codec::message_decode(&raw) else {
+        return;
+    };
     let base = message.get_base_message();
     let mut thumb: Option<&[u8]> = None;
     if let Some(text) = base.extended_text_message.as_option() {
         // a Status post's colour and typeface
-        if let Some(argb) = text.background_argb.filter(|_| chat == crate::store::STATUS_CHAT) {
+        if let Some(argb) = text
+            .background_argb
+            .filter(|_| chat == crate::store::STATUS_CHAT)
+        {
             shown.background = format!("#{:06x}", argb & 0x00FF_FFFF);
             shown.font = text.font.map_or(0, |font| font as u32);
         }
@@ -41,7 +57,11 @@ pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
         shown.longitude = place.degrees_longitude.unwrap_or(0.0);
         shown.title = place.name.clone().unwrap_or_default();
         shown.description = place.address.clone().unwrap_or_default();
-        shown.url = place.url.clone().filter(|url| !url.is_empty()).unwrap_or_else(|| map_url(shown.latitude, shown.longitude));
+        shown.url = place
+            .url
+            .clone()
+            .filter(|url| !url.is_empty())
+            .unwrap_or_else(|| map_url(shown.latitude, shown.longitude));
         thumb = place.jpeg_thumbnail.as_deref();
     } else if let Some(place) = base.live_location_message.as_option() {
         shown.latitude = place.degrees_latitude.unwrap_or(0.0);
@@ -57,7 +77,11 @@ pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
         shown.title = contacts.display_name.clone().unwrap_or_default();
         shown.people = contacts.contacts.iter().flat_map(people).collect();
     } else if let Some(document) = base.document_message.as_option() {
-        shown.title = document.file_name.clone().or_else(|| document.title.clone()).unwrap_or_default();
+        shown.title = document
+            .file_name
+            .clone()
+            .or_else(|| document.title.clone())
+            .unwrap_or_default();
         shown.mime = document.mimetype.clone().unwrap_or_default();
         shown.pages = document.page_count.unwrap_or(0);
         thumb = document.jpeg_thumbnail.as_deref();
@@ -74,7 +98,9 @@ pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
 
 /// Where a place opens: OpenStreetMap, at a street's zoom.
 pub fn map_url(latitude: f64, longitude: f64) -> String {
-    format!("https://www.openstreetmap.org/?mlat={latitude:.6}&mlon={longitude:.6}#map=17/{latitude:.6}/{longitude:.6}")
+    format!(
+        "https://www.openstreetmap.org/?mlat={latitude:.6}&mlon={longitude:.6}#map=17/{latitude:.6}/{longitude:.6}"
+    )
 }
 
 /// The people a contact card holds: "name\tnumber\twhatsapp id" for each number.
@@ -85,7 +111,9 @@ fn people(contact: &wa::message::ContactMessage) -> Vec<String> {
     let name = if name.is_empty() { card_name } else { name };
     let mut out = Vec::new();
     for (number, waid) in numbers(card) {
-        let id = waid.map(|digits| format!("{digits}@s.whatsapp.net")).unwrap_or_default();
+        let id = waid
+            .map(|digits| format!("{digits}@s.whatsapp.net"))
+            .unwrap_or_default();
         out.push(format!("{name}\t{number}\t{id}"));
     }
     if out.is_empty() {
@@ -98,7 +126,10 @@ fn people(contact: &wa::message::ContactMessage) -> Vec<String> {
 fn lines(card: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for line in card.split('\n').map(|l| l.trim_end_matches('\r')) {
-        match (line.strip_prefix(' ').or_else(|| line.strip_prefix('\t')), out.last_mut()) {
+        match (
+            line.strip_prefix(' ').or_else(|| line.strip_prefix('\t')),
+            out.last_mut(),
+        ) {
             (Some(more), Some(last)) => last.push_str(more),
             _ => out.push(line.to_string()),
         }
@@ -111,7 +142,8 @@ fn field(card: &str, name: &str) -> Option<String> {
     lines(card).into_iter().find_map(|line| {
         let (key, value) = line.split_once(':')?;
         let key = key.split(';').next()?.rsplit('.').next()?;
-        key.eq_ignore_ascii_case(name).then(|| value.trim().replace("\\,", ",").replace("\\;", ";"))
+        key.eq_ignore_ascii_case(name)
+            .then(|| value.trim().replace("\\,", ",").replace("\\;", ";"))
     })
 }
 
@@ -146,15 +178,24 @@ mod tests {
         assert_eq!(field(card, "FN").as_deref(), Some("Alice"));
         assert_eq!(
             numbers(card),
-            vec![("+1 5555550102".to_string(), Some("15555550102".to_string())), ("+1 555 0103".to_string(), None)]
+            vec![
+                ("+1 5555550102".to_string(), Some("15555550102".to_string())),
+                ("+1 555 0103".to_string(), None)
+            ]
         );
         let mut contact = wa::message::ContactMessage::default();
         contact.vcard = Some(card.to_string());
-        assert_eq!(people(&contact)[0], "Alice\t+1 5555550102\t15555550102@s.whatsapp.net");
+        assert_eq!(
+            people(&contact)[0],
+            "Alice\t+1 5555550102\t15555550102@s.whatsapp.net"
+        );
     }
 
     #[test]
     fn maps() {
-        assert!(map_url(12.5, 77.25).starts_with("https://www.openstreetmap.org/?mlat=12.500000&mlon=77.250000"));
+        assert!(
+            map_url(12.5, 77.25)
+                .starts_with("https://www.openstreetmap.org/?mlat=12.500000&mlon=77.250000")
+        );
     }
 }

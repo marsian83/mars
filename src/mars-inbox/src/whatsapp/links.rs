@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use log::warn;
+use whatsapp_rust::UploadOptions;
 use whatsapp_rust::download::{DownloadLimits, DownloadParams, MediaType};
 use whatsapp_rust::prelude::*;
-use whatsapp_rust::UploadOptions;
 
 use super::Wa;
 use super::media::{file_name, keep_thumb};
@@ -21,8 +21,8 @@ use crate::store::Shown;
 
 const FETCH: Duration = Duration::from_secs(5);
 const KEEP: Duration = Duration::from_secs(30 * 60);
-const PAGE_BYTES: u64 = 512 * 1024;    // the head is near the start; nobody needs the rest
-const PICTURE_BYTES: u64 = 10 << 20;  // (a page's picture is often a large PNG)
+const PAGE_BYTES: u64 = 512 * 1024; // the head is near the start; nobody needs the rest
+const PICTURE_BYTES: u64 = 10 << 20; // (a page's picture is often a large PNG)
 const AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) mars-inbox link preview";
 
 #[derive(Clone, Default)]
@@ -40,14 +40,21 @@ pub struct Preview {
 /// Previews made lately, by address (None: the page had none, or didn't answer); and the
 /// large pictures of previews that came, being fetched now (by file).
 #[derive(Default)]
-pub struct Previews(Mutex<HashMap<String, (Instant, Option<Preview>)>>, Mutex<std::collections::HashSet<String>>);
+pub struct Previews(
+    Mutex<HashMap<String, (Instant, Option<Preview>)>>,
+    Mutex<std::collections::HashSet<String>>,
+);
 
 /// The first web address in a text, as written there.
 pub fn first_url(text: &str) -> Option<&str> {
-    let start = ["https://", "http://", "www."].iter().filter_map(|p| find_word_start(text, p)).min()?;
+    let start = ["https://", "http://", "www."]
+        .iter()
+        .filter_map(|p| find_word_start(text, p))
+        .min()?;
     let rest = &text[start..];
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let url = rest[..end].trim_end_matches(['.', ',', '!', '?', ':', ';', ')', ']', '}', '\'', '"', '>']);
+    let url =
+        rest[..end].trim_end_matches(['.', ',', '!', '?', ':', ';', ')', ']', '}', '\'', '"', '>']);
     (url.len() > 8 && url.contains('.')).then_some(url)
 }
 
@@ -56,7 +63,12 @@ fn find_word_start(text: &str, prefix: &str) -> Option<usize> {
     let mut from = 0;
     while let Some(i) = lower[from..].find(prefix) {
         let at = from + i;
-        if at == 0 || !text[..at].chars().last().is_some_and(|c| c.is_alphanumeric()) {
+        if at == 0
+            || !text[..at]
+                .chars()
+                .last()
+                .is_some_and(|c| c.is_alphanumeric())
+        {
             return Some(at);
         }
         from = at + prefix.len();
@@ -71,20 +83,48 @@ pub async fn preview(wa: &Wa, url: &str) -> Option<Preview> {
     {
         return kept.clone();
     }
-    let address = if url.contains("://") { url.to_string() } else { format!("https://{url}") };
+    let address = if url.contains("://") {
+        url.to_string()
+    } else {
+        format!("https://{url}")
+    };
     let written = url.to_string();
-    let made = tokio::task::spawn_blocking(move || make(&address, written)).await.ok().flatten();
-    wa.previews.0.lock().unwrap().insert(url.to_string(), (Instant::now(), made.clone()));
+    let made = tokio::task::spawn_blocking(move || make(&address, written))
+        .await
+        .ok()
+        .flatten();
+    wa.previews
+        .0
+        .lock()
+        .unwrap()
+        .insert(url.to_string(), (Instant::now(), made.clone()));
     made
 }
 
 fn get(url: &str, limit: u64) -> Option<(Vec<u8>, String)> {
-    let agent = ureq::Agent::config_builder().timeout_global(Some(FETCH)).build().new_agent();
-    let mut answer = agent.get(url).header("User-Agent", AGENT).header("Accept-Language", "en").call().ok()?;
-    let kind = answer.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(FETCH))
+        .build()
+        .new_agent();
+    let mut answer = agent
+        .get(url)
+        .header("User-Agent", AGENT)
+        .header("Accept-Language", "en")
+        .call()
+        .ok()?;
+    let kind = answer
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     // (only the start: a limit on the whole body would refuse a long page outright)
     let mut body = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(answer.body_mut().as_reader(), limit), &mut body).ok()?;
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(answer.body_mut().as_reader(), limit),
+        &mut body,
+    )
+    .ok()?;
     Some((body, kind))
 }
 
@@ -95,11 +135,25 @@ fn make(address: &str, written: String) -> Option<Preview> {
     }
     let html = String::from_utf8_lossy(&page);
     let metas = metas(&html);
-    let pick = |keys: &[&str]| keys.iter().find_map(|k| metas.get(*k).filter(|v| !v.trim().is_empty()).cloned());
+    let pick = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|k| metas.get(*k).filter(|v| !v.trim().is_empty()).cloned())
+    };
     let title = pick(&["og:title", "twitter:title"]).or_else(|| title_tag(&html))?;
-    let description = pick(&["og:description", "twitter:description", "description"]).unwrap_or_default();
-    let mut preview = Preview { url: written, title: tidy(&title, 200), description: tidy(&description, 300), ..Preview::default() };
-    if let Some(picture) = pick(&["og:image:secure_url", "og:image", "twitter:image", "twitter:image:src"]) {
+    let description =
+        pick(&["og:description", "twitter:description", "description"]).unwrap_or_default();
+    let mut preview = Preview {
+        url: written,
+        title: tidy(&title, 200),
+        description: tidy(&description, 300),
+        ..Preview::default()
+    };
+    if let Some(picture) = pick(&[
+        "og:image:secure_url",
+        "og:image",
+        "twitter:image",
+        "twitter:image:src",
+    ]) {
         let picture = absolute(address, &picture);
         if let Some((bytes, _)) = get(&picture, PICTURE_BYTES) {
             preview.small = jpeg(&bytes, 100);
@@ -172,7 +226,11 @@ fn absolute(page: &str, picture: &str) -> String {
 
 fn tidy(text: &str, most: usize) -> String {
     // (no NULs: D-Bus strings can't hold them)
-    let text = text.replace('\0', "").split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text
+        .replace('\0', "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     match text.char_indices().nth(most) {
         Some((cut, _)) => format!("{}…", text[..cut].trim_end()),
         None => text,
@@ -187,9 +245,14 @@ fn metas(html: &str) -> HashMap<String, String> {
     let mut from = 0;
     while let Some(i) = head[from..].find("<meta") {
         let start = from + i;
-        let Some(end) = head[start..].find('>') else { break };
+        let Some(end) = head[start..].find('>') else {
+            break;
+        };
         let attrs = attributes(&html[start + 5..start + end]);
-        let key = attrs.get("property").or_else(|| attrs.get("name")).map(|k| k.to_ascii_lowercase());
+        let key = attrs
+            .get("property")
+            .or_else(|| attrs.get("name"))
+            .map(|k| k.to_ascii_lowercase());
         if let (Some(key), Some(content)) = (key, attrs.get("content")) {
             out.entry(key).or_insert_with(|| content.clone());
         }
@@ -228,7 +291,9 @@ fn attributes(tag: &str) -> HashMap<String, String> {
         let value = if i < b.len() && (b[i] == b'"' || b[i] == b'\'') {
             let quote = b[i];
             let start = i + 1;
-            let end = tag[start..].find(quote as char).map_or(tag.len(), |e| start + e);
+            let end = tag[start..]
+                .find(quote as char)
+                .map_or(tag.len(), |e| start + e);
             i = end + 1;
             &tag[start..end.min(tag.len())]
         } else {
@@ -273,7 +338,9 @@ fn unescape(text: &str) -> String {
             "apos" => Some('\''),
             "nbsp" => Some(' '),
             _ if entity.starts_with("#x") || entity.starts_with("#X") => {
-                u32::from_str_radix(&entity[2..], 16).ok().and_then(char::from_u32)
+                u32::from_str_radix(&entity[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
             }
             _ if entity.starts_with('#') => entity[1..].parse().ok().and_then(char::from_u32),
             _ => None,
@@ -297,19 +364,30 @@ fn unescape(text: &str) -> String {
 /// without it the small one alone still makes a card).
 pub async fn attach(client: &Client, message: &mut wa::Message, preview: &Preview) -> Result<()> {
     let base_text = message.text_content().unwrap_or_default().to_string();
-    let mut text = message.extended_text_message.as_option().cloned().unwrap_or_else(|| {
-        let mut text = wa::message::ExtendedTextMessage::default();
-        text.text = Some(base_text);
-        text
-    });
+    let mut text = message
+        .extended_text_message
+        .as_option()
+        .cloned()
+        .unwrap_or_else(|| {
+            let mut text = wa::message::ExtendedTextMessage::default();
+            text.text = Some(base_text);
+            text
+        });
     text.matched_text = Some(preview.url.clone());
     text.title = Some(preview.title.clone());
     text.description = Some(preview.description.clone()).filter(|d| !d.is_empty());
     text.preview_type = Some(wa::message::extended_text_message::PreviewType::NONE);
     text.jpeg_thumbnail = preview.small.clone();
     if let Some((large, width, height)) = &preview.large {
-        let upload = client.upload(large.clone(), MediaType::LinkThumbnail, UploadOptions::default());
-        match tokio::time::timeout(FETCH * 2, upload).await.unwrap_or_else(|_| Err(anyhow::anyhow!("timed out"))) {
+        let upload = client.upload(
+            large.clone(),
+            MediaType::LinkThumbnail,
+            UploadOptions::default(),
+        );
+        match tokio::time::timeout(FETCH * 2, upload)
+            .await
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out")))
+        {
             Ok(up) => {
                 text.thumbnail_direct_path = Some(up.direct_path);
                 text.thumbnail_sha256 = Some(up.file_sha256.to_vec());
@@ -329,7 +407,12 @@ pub async fn attach(client: &Client, message: &mut wa::Message, preview: &Previe
 
 /// A preview's large picture (the big card a phone shows) as a file, with its size; if it
 /// isn't here yet, starts fetching it (the message is told again once it is) and says None.
-pub fn large(wa: &Wa, chat: &str, id: &str, text: &wa::message::ExtendedTextMessage) -> Option<(String, u32, u32)> {
+pub fn large(
+    wa: &Wa,
+    chat: &str,
+    id: &str,
+    text: &wa::message::ExtendedTextMessage,
+) -> Option<(String, u32, u32)> {
     let (Some(path), Some(key), Some(sha), Some(enc)) = (
         text.thumbnail_direct_path.clone(),
         text.media_key.clone(),
@@ -338,25 +421,37 @@ pub fn large(wa: &Wa, chat: &str, id: &str, text: &wa::message::ExtendedTextMess
     ) else {
         return None;
     };
-    let size = (text.thumbnail_width.unwrap_or(0), text.thumbnail_height.unwrap_or(0));
-    let file = wa.media.join(file_name(chat)).join(format!("{}.link.jpg", file_name(id)));
+    let size = (
+        text.thumbnail_width.unwrap_or(0),
+        text.thumbnail_height.unwrap_or(0),
+    );
+    let file = wa
+        .media
+        .join(file_name(chat))
+        .join(format!("{}.link.jpg", file_name(id)));
     if file.exists() {
         return Some((file.to_string_lossy().into_owned(), size.0, size.1));
     }
     let key_of = file.to_string_lossy().into_owned();
     if !wa.previews.1.lock().unwrap().insert(key_of.clone()) {
-        return None;  // (being fetched)
+        return None; // (being fetched)
     }
-    let (Ok(wa), chat, id) = (wa.arc(), chat.to_string(), id.to_string()) else { return None };
+    let (Ok(wa), chat, id) = (wa.arc(), chat.to_string(), id.to_string()) else {
+        return None;
+    };
     tokio::spawn(async move {
         let fetched = async {
             let client = wa.client()?;
-            let params = DownloadParams::encrypted(path, &key, &sha, &enc, 0, MediaType::LinkThumbnail)
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
-            let bytes = tokio::time::timeout(FETCH * 3, client.download(&params, DownloadLimits::default()))
-                .await
-                .map_err(|_| anyhow::anyhow!("timed out"))?
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            let params =
+                DownloadParams::encrypted(path, &key, &sha, &enc, 0, MediaType::LinkThumbnail)
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+            let bytes = tokio::time::timeout(
+                FETCH * 3,
+                client.download(&params, DownloadLimits::default()),
+            )
+            .await
+            .map_err(|_| anyhow::anyhow!("timed out"))?
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
             let _ = std::fs::create_dir_all(file.parent().unwrap_or(&wa.media));
             std::fs::write(&file, bytes)?;
             anyhow::Ok(())
@@ -378,16 +473,33 @@ pub fn large(wa: &Wa, chat: &str, id: &str, text: &wa::message::ExtendedTextMess
 
 /// What the Inbox shows of a preview while you type (its picture as a file).
 pub fn shown(wa: &Wa, preview: &Preview) -> Shown {
-    let mut shown = Shown { kind: "text".to_string(), url: preview.url.clone(), title: preview.title.clone(),
-                            description: preview.description.clone(), ..Shown::default() };
-    if let Some(small) = preview.large.as_ref().map(|(l, _, _)| l.as_slice()).or(preview.small.as_deref()) {
-        shown.thumb = keep_thumb(wa, "previews", &format!("{:x}", fxhash(&preview.url)), small);
+    let mut shown = Shown {
+        kind: "text".to_string(),
+        url: preview.url.clone(),
+        title: preview.title.clone(),
+        description: preview.description.clone(),
+        ..Shown::default()
+    };
+    if let Some(small) = preview
+        .large
+        .as_ref()
+        .map(|(l, _, _)| l.as_slice())
+        .or(preview.small.as_deref())
+    {
+        shown.thumb = keep_thumb(
+            wa,
+            "previews",
+            &format!("{:x}", fxhash(&preview.url)),
+            small,
+        );
     }
     shown
 }
 
 fn fxhash(text: &str) -> u64 {
-    text.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+    text.bytes().fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x100000001b3)
+    })
 }
 
 #[cfg(test)]
@@ -396,8 +508,14 @@ mod tests {
 
     #[test]
     fn addresses_in_text() {
-        assert_eq!(first_url("look https://example.com/a?b=1, nice"), Some("https://example.com/a?b=1"));
-        assert_eq!(first_url("(see www.example.org/x)."), Some("www.example.org/x"));
+        assert_eq!(
+            first_url("look https://example.com/a?b=1, nice"),
+            Some("https://example.com/a?b=1")
+        );
+        assert_eq!(
+            first_url("(see www.example.org/x)."),
+            Some("www.example.org/x")
+        );
         assert_eq!(first_url("no link here"), None);
         assert_eq!(first_url("mailto:awww.x"), None);
     }
@@ -412,8 +530,14 @@ mod tests {
         assert_eq!(m["og:title"], "The \"real\" title");
         assert_eq!(m["description"], "About it");
         assert_eq!(title_tag(html).as_deref(), Some("Plain & simple"));
-        assert_eq!(absolute("https://a.com/x/y", "/pic.jpg"), "https://a.com/pic.jpg");
-        assert_eq!(absolute("https://a.com/x", "//cdn.b.com/p.png"), "https://cdn.b.com/p.png");
+        assert_eq!(
+            absolute("https://a.com/x/y", "/pic.jpg"),
+            "https://a.com/pic.jpg"
+        );
+        assert_eq!(
+            absolute("https://a.com/x", "//cdn.b.com/p.png"),
+            "https://cdn.b.com/p.png"
+        );
         assert_eq!(tidy("a  b\n c", 10), "a b c");
     }
 }

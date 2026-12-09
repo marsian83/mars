@@ -147,8 +147,11 @@ impl Store {
 
     fn prepare(db: Connection) -> Result<Self> {
         let version: i32 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        let has_chats: bool =
-            db.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'chats'", [], |row| row.get(0))?;
+        let has_chats: bool = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name = 'chats'",
+            [],
+            |row| row.get(0),
+        )?;
         db.execute_batch(SCHEMA)?;
         if has_chats && version < 2 {
             db.execute_batch(FROM_1)?;
@@ -161,7 +164,9 @@ impl Store {
                 |row| row.get(0),
             )?;
             if !has_alias {
-                db.execute_batch("ALTER TABLE people ADD COLUMN alias_of TEXT NOT NULL DEFAULT ''")?;
+                db.execute_batch(
+                    "ALTER TABLE people ADD COLUMN alias_of TEXT NOT NULL DEFAULT ''",
+                )?;
             }
             // Which of a person's two ids is the other's alias comes with the contacts: ask again.
             db.execute_batch(
@@ -178,13 +183,21 @@ impl Store {
                 |row| row.get(0),
             )?;
             if !has_edited {
-                db.execute_batch("ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")?;
+                db.execute_batch(
+                    "ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0",
+                )?;
             }
         }
         if has_chats && version < 5 {
             for (column, sql) in [
-                ("pinned", "ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"),
-                ("marked", "ALTER TABLE chats ADD COLUMN marked INTEGER NOT NULL DEFAULT 0"),
+                (
+                    "pinned",
+                    "ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+                ),
+                (
+                    "marked",
+                    "ALTER TABLE chats ADD COLUMN marked INTEGER NOT NULL DEFAULT 0",
+                ),
             ] {
                 let has: bool = db.query_row(
                     "SELECT COUNT(*) FROM pragma_table_info('chats') WHERE name = ?1",
@@ -205,7 +218,9 @@ impl Store {
                 |row| row.get(0),
             )?;
             if !has {
-                db.execute_batch("ALTER TABLE chats ADD COLUMN mentioned INTEGER NOT NULL DEFAULT 0")?;
+                db.execute_batch(
+                    "ALTER TABLE chats ADD COLUMN mentioned INTEGER NOT NULL DEFAULT 0",
+                )?;
             }
         }
         if has_chats && version < 7 {
@@ -215,7 +230,9 @@ impl Store {
                 |row| row.get(0),
             )?;
             if !has {
-                db.execute_batch("ALTER TABLE chats ADD COLUMN expiration INTEGER NOT NULL DEFAULT 0")?;
+                db.execute_batch(
+                    "ALTER TABLE chats ADD COLUMN expiration INTEGER NOT NULL DEFAULT 0",
+                )?;
             }
         }
         if has_chats && version < 8 {
@@ -225,7 +242,9 @@ impl Store {
                 |row| row.get(0),
             )?;
             if !has {
-                db.execute_batch("ALTER TABLE messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")?;
+                db.execute_batch(
+                    "ALTER TABLE messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0",
+                )?;
             }
         }
         if has_chats && version < 10 {
@@ -239,7 +258,9 @@ impl Store {
                 |row| row.get(0),
             )?;
             if !has {
-                db.execute_batch("ALTER TABLE chats ADD COLUMN stranger INTEGER NOT NULL DEFAULT 0")?;
+                db.execute_batch(
+                    "ALTER TABLE chats ADD COLUMN stranger INTEGER NOT NULL DEFAULT 0",
+                )?;
             }
         }
         if has_chats && version < 12 {
@@ -270,12 +291,36 @@ impl Store {
         }
         if has_chats && version < 14 {
             for (table, column, sql) in [
-                ("chats", "person", "ALTER TABLE chats ADD COLUMN person TEXT NOT NULL DEFAULT ''"),
-                ("chats", "org", "ALTER TABLE chats ADD COLUMN org TEXT NOT NULL DEFAULT ''"),
-                ("chats", "members", "ALTER TABLE chats ADD COLUMN members INTEGER NOT NULL DEFAULT 0"),
-                ("chats", "loud", "ALTER TABLE chats ADD COLUMN loud INTEGER NOT NULL DEFAULT 0"),
-                ("messages", "parent", "ALTER TABLE messages ADD COLUMN parent TEXT NOT NULL DEFAULT ''"),
-                ("messages", "in_chat", "ALTER TABLE messages ADD COLUMN in_chat INTEGER NOT NULL DEFAULT 0"),
+                (
+                    "chats",
+                    "person",
+                    "ALTER TABLE chats ADD COLUMN person TEXT NOT NULL DEFAULT ''",
+                ),
+                (
+                    "chats",
+                    "org",
+                    "ALTER TABLE chats ADD COLUMN org TEXT NOT NULL DEFAULT ''",
+                ),
+                (
+                    "chats",
+                    "members",
+                    "ALTER TABLE chats ADD COLUMN members INTEGER NOT NULL DEFAULT 0",
+                ),
+                (
+                    "chats",
+                    "loud",
+                    "ALTER TABLE chats ADD COLUMN loud INTEGER NOT NULL DEFAULT 0",
+                ),
+                (
+                    "messages",
+                    "parent",
+                    "ALTER TABLE messages ADD COLUMN parent TEXT NOT NULL DEFAULT ''",
+                ),
+                (
+                    "messages",
+                    "in_chat",
+                    "ALTER TABLE messages ADD COLUMN in_chat INTEGER NOT NULL DEFAULT 0",
+                ),
             ] {
                 let has: bool = db.query_row(
                     "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
@@ -294,14 +339,21 @@ impl Store {
                 |row| row.get(0),
             )?;
             if !has {
-                db.execute_batch("ALTER TABLE messages ADD COLUMN quoted_id TEXT NOT NULL DEFAULT ''")?;
+                db.execute_batch(
+                    "ALTER TABLE messages ADD COLUMN quoted_id TEXT NOT NULL DEFAULT ''",
+                )?;
             }
         }
-        db.execute_batch("CREATE INDEX IF NOT EXISTS messages_by_parent ON messages (chat, parent, ts)")?;
+        db.execute_batch(
+            "CREATE INDEX IF NOT EXISTS messages_by_parent ON messages (chat, parent, ts)",
+        )?;
         if version != VERSION {
             db.pragma_update(None, "user_version", VERSION)?;
         }
-        Ok(Self { db: Mutex::new(db), quiet_groups: AtomicBool::new(false) })
+        Ok(Self {
+            db: Mutex::new(db),
+            quiet_groups: AtomicBool::new(false),
+        })
     }
 }
 
@@ -327,8 +379,14 @@ mod tests {
         .unwrap();
         let store = Store::prepare(db).unwrap();
         let chats = store.chats(10, "").unwrap();
-        assert_eq!(chats.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["~\u{202f}Judy", "Family"]);
+        assert_eq!(
+            chats.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["~\u{202f}Judy", "Family"]
+        );
         let shown = store.messages("1@lid", 0, 10).unwrap();
-        assert_eq!((shown[0].name.as_str(), shown[0].status), ("~\u{202f}Judy", status::SENT));
+        assert_eq!(
+            (shown[0].name.as_str(), shown[0].status),
+            ("~\u{202f}Judy", status::SENT)
+        );
     }
 }

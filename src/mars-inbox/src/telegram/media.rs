@@ -25,14 +25,20 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 /// The chat's picture if we have one (fetched while syncing).
 pub fn cached_picture(pictures: &Path, chat: &str) -> String {
     let path = sync::picture_path(pictures, chat);
-    if path.exists() { path.to_string_lossy().into_owned() } else { String::new() }
+    if path.exists() {
+        path.to_string_lossy().into_owned()
+    } else {
+        String::new()
+    }
 }
 
 /// Fetches a chat's small picture unless a recent one is kept. None: it has none.
 pub async fn picture(tg: &Tg, peer: &Peer) -> Option<PathBuf> {
     let chat = sync::chat_id(peer.id());
     let path = sync::picture_path(&tg.pictures, &chat);
-    let recent = std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age < PICTURE_FOR));
+    let recent = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < PICTURE_FOR));
     if recent {
         return Some(path);
     }
@@ -121,8 +127,18 @@ pub fn dress(tg: &Tg, chat: &str, shown: &mut Shown) {
         super::stories::dress(tg, shown);
         return;
     }
-    let Some(raw) = tg.store.raw(chat, &shown.id).ok().flatten().and_then(|(raw, _)| raw) else { return };
-    let Some(tl::enums::Message::Message(message)) = sync::decode(&raw) else { return };
+    let Some(raw) = tg
+        .store
+        .raw(chat, &shown.id)
+        .ok()
+        .flatten()
+        .and_then(|(raw, _)| raw)
+    else {
+        return;
+    };
+    let Some(tl::enums::Message::Message(message)) = sync::decode(&raw) else {
+        return;
+    };
     shown.buttons = super::buttons::rows(message.reply_markup.as_ref());
     shown.views = message.views.map_or(0, |views| views.max(0) as u32);
     if let Some(media) = &message.media {
@@ -132,16 +148,22 @@ pub fn dress(tg: &Tg, chat: &str, shown: &mut Shown) {
 
 /// Fills in what a photo, file, place, contact, link or poll says beyond the line.
 pub(super) fn dress_media(tg: &Tg, chat: &str, shown: &mut Shown, raw: &tl::enums::MessageMedia) {
-    let Some(media) = Media::from_raw(raw.clone()) else { return };
+    let Some(media) = Media::from_raw(raw.clone()) else {
+        return;
+    };
     match media {
         Media::Photo(photo) => {
             shown.size = photo.size().unwrap_or(0) as u64;
             if let Some(tl::enums::Photo::Photo(raw)) = &photo.raw.photo
-                && let Some((w, h)) = raw.sizes.iter().filter_map(|s| match s {
-                    tl::enums::PhotoSize::Size(s) => Some((s.w, s.h)),
-                    tl::enums::PhotoSize::Progressive(s) => Some((s.w, s.h)),
-                    _ => None,
-                }).max_by_key(|(w, h)| w * h)
+                && let Some((w, h)) = raw
+                    .sizes
+                    .iter()
+                    .filter_map(|s| match s {
+                        tl::enums::PhotoSize::Size(s) => Some((s.w, s.h)),
+                        tl::enums::PhotoSize::Progressive(s) => Some((s.w, s.h)),
+                        _ => None,
+                    })
+                    .max_by_key(|(w, h)| w * h)
             {
                 (shown.width, shown.height) = (w as u32, h as u32);
             }
@@ -158,7 +180,9 @@ pub(super) fn dress_media(tg: &Tg, chat: &str, shown: &mut Shown, raw: &tl::enum
                         shown.seconds = video.duration.round() as u32;
                         shown.streams = video.supports_streaming;
                     }
-                    tl::enums::DocumentAttribute::Audio(audio) => shown.seconds = audio.duration as u32,
+                    tl::enums::DocumentAttribute::Audio(audio) => {
+                        shown.seconds = audio.duration as u32
+                    }
                     tl::enums::DocumentAttribute::Animated => shown.gif = true,
                     _ => {}
                 }
@@ -190,12 +214,20 @@ pub(super) fn dress_media(tg: &Tg, chat: &str, shown: &mut Shown, raw: &tl::enum
         Media::Contact(contact) => {
             let name = format!("{} {}", contact.first_name(), contact.last_name());
             shown.title = name.trim().to_string();
-            shown.people = vec![format!("{}\t+{}\t", name.trim(), contact.phone_number().trim_start_matches('+'))];
+            shown.people = vec![format!(
+                "{}\t+{}\t",
+                name.trim(),
+                contact.phone_number().trim_start_matches('+')
+            )];
         }
         Media::WebPage(page) => {
             if let tl::enums::WebPage::Page(page) = &page.raw.webpage {
                 shown.url = page.url.clone();
-                shown.title = page.title.clone().or_else(|| page.site_name.clone()).unwrap_or_default();
+                shown.title = page
+                    .title
+                    .clone()
+                    .or_else(|| page.site_name.clone())
+                    .unwrap_or_default();
                 shown.description = page.description.clone().unwrap_or_default();
             }
         }
@@ -211,9 +243,15 @@ pub async fn fetch(tg: &Tg, chat: &str, id: &str) -> Result<String> {
     }
     let client = tg.client()?;
     let peer = sync::peer_ref(tg, chat).await?;
-    let found = client.get_messages_by_id(peer, &[sync::message_id(id)?]).await?;
-    let Some(Some(message)) = found.into_iter().next() else { bail!("the message is gone") };
-    let media = message.media().ok_or_else(|| anyhow!("the message has nothing to fetch"))?;
+    let found = client
+        .get_messages_by_id(peer, &[sync::message_id(id)?])
+        .await?;
+    let Some(Some(message)) = found.into_iter().next() else {
+        bail!("the message is gone")
+    };
+    let media = message
+        .media()
+        .ok_or_else(|| anyhow!("the message has nothing to fetch"))?;
     let (kind, _) = sync::summary(&message);
     save(tg, client, &media, kind, chat, id).await
 }
@@ -225,10 +263,23 @@ pub(super) fn held_file(tg: &Tg, chat: &str, id: &str) -> Option<String> {
 }
 
 /// Downloads a message's media to the cache, keeps where it is, and tells the shell.
-pub(super) async fn save(tg: &Tg, client: &Client, media: &Media, kind: &str, chat: &str, id: &str) -> Result<String> {
+pub(super) async fn save(
+    tg: &Tg,
+    client: &Client,
+    media: &Media,
+    kind: &str,
+    chat: &str,
+    id: &str,
+) -> Result<String> {
     let (mime, name) = match media {
-        Media::Document(d) => (d.mime_type().unwrap_or_default().to_string(), d.name().unwrap_or_default().to_string()),
-        Media::Sticker(s) => (s.document.mime_type().unwrap_or_default().to_string(), String::new()),
+        Media::Document(d) => (
+            d.mime_type().unwrap_or_default().to_string(),
+            d.name().unwrap_or_default().to_string(),
+        ),
+        Media::Sticker(s) => (
+            s.document.mime_type().unwrap_or_default().to_string(),
+            String::new(),
+        ),
         _ => (String::new(), String::new()),
     };
     let path = file_path(tg, chat, id, &extension(kind, &mime, &name));
@@ -260,7 +311,14 @@ impl Drop for Part {
 
 /// Downloads a message's media into `part` a piece at a time, telling the shell how far it
 /// has come (Progress) a few times a second at most.
-async fn download(tg: &Tg, client: &Client, media: &Media, part: &Path, chat: &str, id: &str) -> Result<()> {
+async fn download(
+    tg: &Tg,
+    client: &Client,
+    media: &Media,
+    part: &Path,
+    chat: &str,
+    id: &str,
+) -> Result<()> {
     let total = media.size().unwrap_or(0) as u64;
     let bus = tg.bus.get();
     if let Some(bus) = bus {
@@ -302,10 +360,16 @@ pub async fn fetch_small(tg: &Tg, message: &Message) {
 mod tests {
     #[test]
     fn extensions() {
-        assert_eq!(super::extension("document", "application/pdf", "Report.PDF"), "pdf");
+        assert_eq!(
+            super::extension("document", "application/pdf", "Report.PDF"),
+            "pdf"
+        );
         assert_eq!(super::extension("image", "", ""), "jpg");
         assert_eq!(super::extension("voice", "audio/ogg", ""), "ogg");
         assert_eq!(super::extension("document", "", "noext"), "bin");
-        assert_eq!(super::extension("sticker", "application/x-tgsticker", ""), "tgs");
+        assert_eq!(
+            super::extension("sticker", "application/x-tgsticker", ""),
+            "tgs"
+        );
     }
 }

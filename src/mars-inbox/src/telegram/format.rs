@@ -13,7 +13,10 @@ use super::{Tg, sync};
 
 /// A message's text (or caption) with its styles written as marks.
 pub fn text_of(message: &Message) -> String {
-    marked(message.text(), message.fmt_entities().map_or(&[][..], Vec::as_slice))
+    marked(
+        message.text(),
+        message.fmt_entities().map_or(&[][..], Vec::as_slice),
+    )
 }
 
 /// A text typed in the shell, as Telegram takes it: plain text and its entities.
@@ -23,13 +26,21 @@ pub fn input(text: &str) -> InputMessage {
 }
 
 /// Sends a text typed in the shell, styled; returns the new message's id.
-pub async fn send(tg: &Tg, chat: &str, text: &str, reply_to: &str, preview: bool) -> Result<String> {
+pub async fn send(
+    tg: &Tg,
+    chat: &str,
+    text: &str,
+    reply_to: &str,
+    preview: bool,
+) -> Result<String> {
     let client = tg.client()?;
     let peer = sync::peer_ref(tg, chat).await?;
     let (plain, mut entities) = parse(text);
     let plain = mention(tg, &plain, &mut entities).await;
     let mut sent = match super::stories::answered(tg, chat, reply_to).await {
-        Some(story) => super::stories::reply(client, peer, plain, entities.clone(), story, preview).await?,
+        Some(story) => {
+            super::stories::reply(client, peer, plain, entities.clone(), story, preview).await?
+        }
         None => {
             let message = InputMessage::new()
                 .text(plain)
@@ -57,19 +68,33 @@ async fn mention(tg: &Tg, plain: &str, entities: &mut Vec<tl::enums::MessageEnti
     // (from the end, so what's before a change stays where it was)
     for (start, end) in mention_spans(plain).into_iter().rev() {
         let id = &plain[start + 1..end];
-        let Ok(peer) = sync::peer_ref(tg, id).await else { continue };
+        let Ok(peer) = sync::peer_ref(tg, id).await else {
+            continue;
+        };
         if sync::is_group(peer.id) {
             continue;
         }
         let name = tg.store.name_of(id, "", true);
-        if name.trim().is_empty() || name.trim_start_matches('+').chars().all(|c| c.is_ascii_digit() || c == ' ') {
+        if name.trim().is_empty()
+            || name
+                .trim_start_matches('+')
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == ' ')
+        {
             continue;
         }
         let at = utf16(&out[..start]);
         let (was, now) = (utf16(&out[start..end]), utf16(&name));
         shift(entities, at, was, now);
         out.replace_range(start..end, &name);
-        entities.push(tl::types::InputMessageEntityMentionName { offset: at, length: now, user_id: peer.into() }.into());
+        entities.push(
+            tl::types::InputMessageEntityMentionName {
+                offset: at,
+                length: now,
+                user_id: peer.into(),
+            }
+            .into(),
+        );
     }
     entities.sort_by_key(|e| span(e).map_or(0, |(offset, _)| offset));
     out
@@ -79,9 +104,15 @@ async fn mention(tg: &Tg, plain: &str, entities: &mut Vec<tl::enums::MessageEnti
 fn mention_spans(text: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     for (start, _) in text.match_indices('@') {
-        let digits = text[start + 1..].bytes().take_while(u8::is_ascii_digit).count();
+        let digits = text[start + 1..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
         let end = start + 1 + digits;
-        let alone = text[..start].chars().next_back().is_none_or(|c| !is_word(c))
+        let alone = text[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !is_word(c))
             && text[end..].chars().next().is_none_or(|c| !is_word(c));
         if digits >= 5 && alone {
             found.push((start, end));
@@ -153,7 +184,11 @@ fn byte_offsets(text: &str) -> Vec<usize> {
 fn same_address(shown: &str, url: &str) -> bool {
     let bare = |s: &str| {
         let s = s.trim().to_lowercase();
-        let s = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).map(str::to_string).unwrap_or(s);
+        let s = s
+            .strip_prefix("https://")
+            .or_else(|| s.strip_prefix("http://"))
+            .map(str::to_string)
+            .unwrap_or(s);
         s.trim_end_matches('/').to_string()
     };
     bare(shown) == bare(url)
@@ -162,7 +197,13 @@ fn same_address(shown: &str, url: &str) -> bool {
 /// The parts of `start..end` to mark: without line breaks (a mark ends with its line),
 /// without `holes` (code, links: the shell marks nothing inside those), cut where a link's
 /// address is written in (`cuts`); each trimmed of spaces (marks hug their text).
-fn pieces(text: &str, start: usize, end: usize, holes: &[(usize, usize)], cuts: &[usize]) -> Vec<(usize, usize)> {
+fn pieces(
+    text: &str,
+    start: usize,
+    end: usize,
+    holes: &[(usize, usize)],
+    cuts: &[usize],
+) -> Vec<(usize, usize)> {
     let mut points = vec![start, end];
     for &(a, b) in holes {
         if a < end && b > start {
@@ -194,7 +235,9 @@ fn pieces(text: &str, start: usize, end: usize, holes: &[(usize, usize)], cuts: 
 /// no letter (nor the same mark) right outside it.
 fn hugs(text: &str, a: usize, b: usize, mark: char) -> bool {
     let apart = |c: Option<char>| c.is_none_or(|c| !is_word(c) && c != mark);
-    !text[a..b].contains(mark) && apart(text[..a].chars().next_back()) && apart(text[b..].chars().next())
+    !text[a..b].contains(mark)
+        && apart(text[..a].chars().next_back())
+        && apart(text[b..].chars().next())
 }
 
 /// The text with its entities written in as marks. Styles the shell has no mark for
@@ -209,7 +252,9 @@ pub fn marked(text: &str, entities: &[tl::enums::MessageEntity]) -> String {
     let last = at.len() - 1;
     let range = |offset: i32, length: i32| {
         let start = usize::try_from(offset).unwrap_or(0).min(last);
-        let end = start.saturating_add(usize::try_from(length).unwrap_or(0)).min(last);
+        let end = start
+            .saturating_add(usize::try_from(length).unwrap_or(0))
+            .min(last);
         (at[start], at[end])
     };
     // Code and blocks first: nothing inside them is marked.
@@ -224,7 +269,15 @@ pub fn marked(text: &str, entities: &[tl::enums::MessageEntity]) -> String {
             E::Strike(e) => styled.push((range(e.offset, e.length), '~')),
             E::Code(e) => {
                 let (a, b) = range(e.offset, e.length);
-                code.push((a, b, if text[a..b].contains('\n') { "```" } else { "`" }));
+                code.push((
+                    a,
+                    b,
+                    if text[a..b].contains('\n') {
+                        "```"
+                    } else {
+                        "`"
+                    },
+                ));
             }
             E::Pre(e) => {
                 let (a, b) = range(e.offset, e.length);
@@ -245,8 +298,19 @@ pub fn marked(text: &str, entities: &[tl::enums::MessageEntity]) -> String {
     let mut kept: Vec<(usize, usize)> = Vec::new();
     for (i, &(a, b, fence)) in code.iter().enumerate() {
         let inner = &text[a..b];
-        let (a, b) = if fence == "`" { (a + inner.len() - inner.trim_start().len(), b - (inner.len() - inner.trim_end().len())) } else { (a, b) };
-        let fits = if fence == "`" { a < b && hugs(text, a, b, '`') } else { a < b && !text[a..b].contains("```") };
+        let (a, b) = if fence == "`" {
+            (
+                a + inner.len() - inner.trim_start().len(),
+                b - (inner.len() - inner.trim_end().len()),
+            )
+        } else {
+            (a, b)
+        };
+        let fits = if fence == "`" {
+            a < b && hugs(text, a, b, '`')
+        } else {
+            a < b && !text[a..b].contains("```")
+        };
         if !fits || kept.iter().any(|&(x, y)| a < y && b > x) {
             continue;
         }
@@ -326,7 +390,12 @@ fn pairs(toks: &[Tok], mark: char) -> Vec<(usize, usize)> {
             while j < toks.len() && toks[j] != Tok::C(mark) && toks[j] != Tok::C('\n') {
                 j += 1;
             }
-            if j < toks.len() && toks[j] == Tok::C(mark) && j >= i + 2 && !is_space(toks.get(j - 1)) && !wordish(toks.get(j + 1)) {
+            if j < toks.len()
+                && toks[j] == Tok::C(mark)
+                && j >= i + 2
+                && !is_space(toks.get(j - 1))
+                && !wordish(toks.get(j + 1))
+            {
                 found.push((i, j));
                 i = j + 1;
                 continue;
@@ -348,7 +417,9 @@ fn blocks(chars: &[char]) -> Vec<(bool, &[char])> {
             i += 1;
             continue;
         }
-        let Some(close) = (i + 4..chars.len()).find(|&k| fence(k)) else { break };
+        let Some(close) = (i + 4..chars.len()).find(|&k| fence(k)) else {
+            break;
+        };
         out.push((false, &chars[from..i]));
         let mut inner = &chars[i + 3..close];
         while let [first, rest @ ..] = inner
@@ -375,7 +446,11 @@ fn links(chars: &[char]) -> Vec<(bool, &[char])> {
     let allowed = |c: char| !c.is_whitespace() && !"<>\"'".contains(c);
     let ends = |c: char| allowed(c) && !".,;:!?)]".contains(c);
     let starts = |i: usize| {
-        let at = |s: &str| chars.get(i..i + s.len()).is_some_and(|w| w.iter().copied().eq(s.chars()));
+        let at = |s: &str| {
+            chars
+                .get(i..i + s.len())
+                .is_some_and(|w| w.iter().copied().eq(s.chars()))
+        };
         if at("https://") {
             Some(i + 8)
         } else if at("http://") {
@@ -419,7 +494,12 @@ fn entity(style: Style, offset: i32, length: i32) -> tl::enums::MessageEntity {
         Style::Italic => tl::types::MessageEntityItalic { offset, length }.into(),
         Style::Strike => tl::types::MessageEntityStrike { offset, length }.into(),
         Style::Code => tl::types::MessageEntityCode { offset, length }.into(),
-        Style::Pre => tl::types::MessageEntityPre { offset, length, language: String::new() }.into(),
+        Style::Pre => tl::types::MessageEntityPre {
+            offset,
+            length,
+            language: String::new(),
+        }
+        .into(),
     }
 }
 
@@ -453,7 +533,13 @@ fn entities_of(toks: &[Tok]) -> Option<(String, Vec<tl::enums::MessageEntity>)> 
         return None;
     }
     found.sort_by_key(|&(offset, length, order, _)| (offset, -length, order));
-    Some((text, found.into_iter().map(|(offset, length, _, style)| entity(style, offset, length)).collect()))
+    Some((
+        text,
+        found
+            .into_iter()
+            .map(|(offset, length, _, style)| entity(style, offset, length))
+            .collect(),
+    ))
 }
 
 /// A text typed with marks, as plain text and Telegram's entities (offsets in UTF-16).
@@ -491,7 +577,11 @@ pub fn parse(text: &str) -> (String, Vec<tl::enums::MessageEntity>) {
                     continue;
                 }
                 let mut bit = bit.to_vec();
-                for (m, style) in [('*', Style::Bold), ('_', Style::Italic), ('~', Style::Strike)] {
+                for (m, style) in [
+                    ('*', Style::Bold),
+                    ('_', Style::Italic),
+                    ('~', Style::Strike),
+                ] {
                     bit = mark(bit, m, style);
                 }
                 toks.extend(bit);
@@ -507,7 +597,10 @@ mod tests {
 
     #[test]
     fn a_mention_given_by_the_shell_is_found_and_the_styles_around_it_follow() {
-        assert_eq!(mention_spans("hi @123456789, and @12 or mail@99999 @555555x"), vec![(3, 13)]);
+        assert_eq!(
+            mention_spans("hi @123456789, and @12 or mail@99999 @555555x"),
+            vec![(3, 13)]
+        );
         // "*hi @123456789* ok" → "hi Alice ok", bold over "hi Alice"
         let (plain, mut entities) = parse("*hi @123456789* there *x*");
         let (start, end) = mention_spans(&plain)[0];
@@ -528,29 +621,60 @@ mod tests {
         tl::types::MessageEntityCode { offset, length }.into()
     }
     fn pre(offset: i32, length: i32) -> E {
-        tl::types::MessageEntityPre { offset, length, language: String::new() }.into()
+        tl::types::MessageEntityPre {
+            offset,
+            length,
+            language: String::new(),
+        }
+        .into()
     }
     fn strike(offset: i32, length: i32) -> E {
         tl::types::MessageEntityStrike { offset, length }.into()
     }
     fn link(offset: i32, length: i32, url: &str) -> E {
-        tl::types::MessageEntityTextUrl { offset, length, url: url.to_string() }.into()
+        tl::types::MessageEntityTextUrl {
+            offset,
+            length,
+            url: url.to_string(),
+        }
+        .into()
     }
 
     #[test]
     fn marks_become_entities() {
         assert_eq!(parse("*bold*"), ("bold".to_string(), vec![bold(0, 4)]));
-        assert_eq!(parse("a *b* _c_ ~d~"), ("a b c d".to_string(), vec![bold(2, 1), italic(4, 1), strike(6, 1)]));
-        assert_eq!(parse("*_both_*"), ("both".to_string(), vec![bold(0, 4), italic(0, 4)]));
-        assert_eq!(parse("say `x = *1*`"), ("say x = *1*".to_string(), vec![code(4, 7)]));
-        assert_eq!(parse("```\nfn main() {}\n```"), ("fn main() {}".to_string(), vec![pre(0, 12)]));
-        assert_eq!(parse("a ```*b*``` c"), ("a *b* c".to_string(), vec![pre(2, 3)]));
+        assert_eq!(
+            parse("a *b* _c_ ~d~"),
+            (
+                "a b c d".to_string(),
+                vec![bold(2, 1), italic(4, 1), strike(6, 1)]
+            )
+        );
+        assert_eq!(
+            parse("*_both_*"),
+            ("both".to_string(), vec![bold(0, 4), italic(0, 4)])
+        );
+        assert_eq!(
+            parse("say `x = *1*`"),
+            ("say x = *1*".to_string(), vec![code(4, 7)])
+        );
+        assert_eq!(
+            parse("```\nfn main() {}\n```"),
+            ("fn main() {}".to_string(), vec![pre(0, 12)])
+        );
+        assert_eq!(
+            parse("a ```*b*``` c"),
+            ("a *b* c".to_string(), vec![pre(2, 3)])
+        );
     }
 
     #[test]
     fn offsets_are_utf16() {
         // 👋 is two UTF-16 units, é one
-        assert_eq!(parse("hi 👋 *you*"), ("hi 👋 you".to_string(), vec![bold(6, 3)]));
+        assert_eq!(
+            parse("hi 👋 *you*"),
+            ("hi 👋 you".to_string(), vec![bold(6, 3)])
+        );
         assert_eq!(parse("é👋*🎉x*"), ("é👋🎉x".to_string(), vec![bold(3, 3)]));
         assert_eq!(parse("👍`👎`"), ("👍👎".to_string(), vec![code(2, 2)]));
     }
@@ -585,7 +709,11 @@ mod tests {
         // inside a word the shell wouldn't draw it: left plain
         assert_eq!(marked("unbelievable", &[bold(2, 6)]), "unbelievable");
         // underline and spoilers have no mark
-        let underline: E = tl::types::MessageEntityUnderline { offset: 0, length: 2 }.into();
+        let underline: E = tl::types::MessageEntityUnderline {
+            offset: 0,
+            length: 2,
+        }
+        .into();
         assert_eq!(marked("hi", &[underline]), "hi");
     }
 
@@ -599,8 +727,14 @@ mod tests {
 
     #[test]
     fn links_under_words_are_written_after_them() {
-        assert_eq!(marked("see site now", &[link(4, 4, "https://e.com")]), "see site (https://e.com) now");
-        assert_eq!(marked("https://e.com/", &[link(0, 14, "https://e.com")]), "https://e.com/");
+        assert_eq!(
+            marked("see site now", &[link(4, 4, "https://e.com")]),
+            "see site (https://e.com) now"
+        );
+        assert_eq!(
+            marked("https://e.com/", &[link(0, 14, "https://e.com")]),
+            "https://e.com/"
+        );
         assert_eq!(marked("e.com", &[link(0, 5, "http://e.com/")]), "e.com");
         // (a style around it ends before the address and goes on after it)
         assert_eq!(

@@ -12,7 +12,14 @@ impl Store {
     /// the chat moves the chat's last line or counts toward its unread; a `live` one counts
     /// toward the replies' own unread while they're followed (ours reads them). False when
     /// we already had it.
-    pub fn add_reply(&self, m: &Message, parent: &str, in_chat: bool, is_group: bool, live: bool) -> Result<bool> {
+    pub fn add_reply(
+        &self,
+        m: &Message,
+        parent: &str,
+        in_chat: bool,
+        is_group: bool,
+        live: bool,
+    ) -> Result<bool> {
         let db = self.db.lock().unwrap();
         Self::chat_exists(&db, m.chat, is_group)?;
         let added = db.execute(
@@ -38,7 +45,10 @@ impl Store {
             )?;
             if live && m.kind != "notice" {
                 let unread = if m.from_me { "0" } else { "unread + 1" };
-                db.execute(&format!("UPDATE chats SET unread = {unread} WHERE id = ?1"), params![m.chat])?;
+                db.execute(
+                    &format!("UPDATE chats SET unread = {unread} WHERE id = ?1"),
+                    params![m.chat],
+                )?;
             }
         }
         if live && m.kind != "notice" {
@@ -48,7 +58,10 @@ impl Store {
                 params![m.chat, parent],
             )?;
             if m.from_me {
-                db.execute("UPDATE replies SET mentioned = 0 WHERE chat = ?1 AND parent = ?2", params![m.chat, parent])?;
+                db.execute(
+                    "UPDATE replies SET mentioned = 0 WHERE chat = ?1 AND parent = ?2",
+                    params![m.chat, parent],
+                )?;
             }
         }
         Ok(true)
@@ -74,7 +87,10 @@ impl Store {
             params![chat, parent, count, last_ts, repliers.join("\n"), following],
         )?;
         if following == Some(false) {
-            db.execute("UPDATE replies SET unread = 0, mentioned = 0 WHERE chat = ?1 AND parent = ?2", params![chat, parent])?;
+            db.execute(
+                "UPDATE replies SET unread = 0, mentioned = 0 WHERE chat = ?1 AND parent = ?2",
+                params![chat, parent],
+            )?;
         }
         Ok(())
     }
@@ -88,14 +104,23 @@ impl Store {
             params![chat, parent, following],
         )?;
         if !following {
-            db.execute("UPDATE replies SET unread = 0, mentioned = 0 WHERE chat = ?1 AND parent = ?2", params![chat, parent])?;
+            db.execute(
+                "UPDATE replies SET unread = 0, mentioned = 0 WHERE chat = ?1 AND parent = ?2",
+                params![chat, parent],
+            )?;
         }
         Ok(())
     }
 
     /// How far a message's replies were read (the service's mark), and how many are left
     /// unread; none left clears their mention.
-    pub fn set_replies_read(&self, chat: &str, parent: &str, read_ts: &str, unread: u32) -> Result<()> {
+    pub fn set_replies_read(
+        &self,
+        chat: &str,
+        parent: &str,
+        read_ts: &str,
+        unread: u32,
+    ) -> Result<()> {
         let db = self.db.lock().unwrap();
         db.execute(
             "INSERT INTO replies (chat, parent, read_ts, unread) VALUES (?1, ?2, ?3, ?4)
@@ -109,14 +134,21 @@ impl Store {
     /// How many of a message's replies we hold.
     pub fn held_replies(&self, chat: &str, parent: &str) -> u32 {
         let db = self.db.lock().unwrap();
-        db.query_row("SELECT COUNT(*) FROM messages WHERE chat = ?1 AND parent = ?2", params![chat, parent], |row| row.get(0))
-            .unwrap_or(0)
+        db.query_row(
+            "SELECT COUNT(*) FROM messages WHERE chat = ?1 AND parent = ?2",
+            params![chat, parent],
+            |row| row.get(0),
+        )
+        .unwrap_or(0)
     }
 
     /// Something unread among a message's replies names you.
     pub fn set_replies_mentioned(&self, chat: &str, parent: &str) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE replies SET mentioned = 1 WHERE chat = ?1 AND parent = ?2", params![chat, parent])?;
+        db.execute(
+            "UPDATE replies SET mentioned = 1 WHERE chat = ?1 AND parent = ?2",
+            params![chat, parent],
+        )?;
         Ok(())
     }
 

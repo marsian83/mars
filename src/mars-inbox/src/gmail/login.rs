@@ -18,7 +18,10 @@ pub struct Login {
 impl Login {
     /// As typed: an app password is shown in groups of four, and works without the spaces.
     pub fn typed(address: &str, password: &str) -> Self {
-        Self { address: address.trim().to_string(), password: password.chars().filter(|c| !c.is_whitespace()).collect() }
+        Self {
+            address: address.trim().to_string(),
+            password: password.chars().filter(|c| !c.is_whitespace()).collect(),
+        }
     }
 
     fn file(dir: &Path) -> PathBuf {
@@ -32,7 +35,12 @@ impl Login {
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
-        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(Self::file(dir))?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(Self::file(dir))?;
         file.write_all(format!("{}\n{}\n", self.address, self.password).as_bytes())?;
         Ok(())
     }
@@ -58,7 +66,14 @@ mod tests {
         let login = Login::typed(" you@example.com ", "abcd efgh ijkl mnop");
         assert_eq!(login.password, "abcdefghijklmnop");
         login.save(&dir).unwrap();
-        assert_eq!(std::fs::metadata(dir.join("login")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(dir.join("login"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
         assert_eq!(Login::load(&dir), Some(login));
         Login::forget(&dir).unwrap();
         assert_eq!(Login::load(&dir), None);

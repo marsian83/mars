@@ -39,9 +39,9 @@ use anyhow::{Result, anyhow, bail};
 use log::{error, info, warn};
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::proto_helpers::{build_quote_context, build_quote_context_with_info};
-use whatsapp_rust::wacore_binary::JidExt;
 use whatsapp_rust::wacore::store::DevicePropsOverride;
 use whatsapp_rust::wacore::store::device::default_history_sync_config;
+use whatsapp_rust::wacore_binary::JidExt;
 use whatsapp_rust::waproto::codec;
 use whatsapp_rust::{AppStateResyncMode, Client, EventDelivery, PresencePolicy, WAPatchName};
 
@@ -63,7 +63,9 @@ const EXIT_LOGGED_OUT: i32 = 3;
 const EXIT_NOT_PAIRED: i32 = 4;
 
 fn now_secs() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 fn is_group(chat: &str) -> bool {
@@ -72,7 +74,9 @@ fn is_group(chat: &str) -> bool {
 
 /// Chats we don't keep: channels, status updates, broadcast lists.
 fn kept(chat: &Jid) -> bool {
-    !(chat.is_status_broadcast() || chat.is_broadcast_list() || chat.to_string().ends_with("@newsletter"))
+    !(chat.is_status_broadcast()
+        || chat.is_broadcast_list()
+        || chat.to_string().ends_with("@newsletter"))
 }
 
 struct Wa {
@@ -111,7 +115,10 @@ struct Wa {
 
 impl Wa {
     fn client(&self) -> Result<&Arc<Client>> {
-        let client = self.client.get().ok_or_else(|| anyhow!("not connected yet"))?;
+        let client = self
+            .client
+            .get()
+            .ok_or_else(|| anyhow!("not connected yet"))?;
         if !client.is_logged_in() {
             bail!("WhatsApp isn't connected right now");
         }
@@ -119,7 +126,10 @@ impl Wa {
     }
 
     fn arc(&self) -> Result<Arc<Wa>> {
-        self.me.get().and_then(Weak::upgrade).ok_or_else(|| anyhow!("shutting down"))
+        self.me
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| anyhow!("shutting down"))
     }
 
     /// Whether `chat` is on screen right now, as far as the shell has told us.
@@ -167,7 +177,9 @@ impl Wa {
 
     /// The account's other ids for a chat seen under `alt`: fold them into `chat`.
     async fn fold(&self, chat: &str, alt: Option<&Jid>) {
-        let Some(alt) = alt.map(|jid| jid.to_non_ad_string()) else { return };
+        let Some(alt) = alt.map(|jid| jid.to_non_ad_string()) else {
+            return;
+        };
         if alt != chat
             && !is_group(chat)
             && let Err(e) = self.store.merge_chat(&alt, chat)
@@ -181,7 +193,10 @@ impl Wa {
     async fn more_history(&self, chat: &str) -> Result<()> {
         {
             let mut asked = self.asked.lock().unwrap();
-            if asked.get(chat).is_some_and(|at| at.elapsed() < HISTORY_EVERY) {
+            if asked
+                .get(chat)
+                .is_some_and(|at| at.elapsed() < HISTORY_EVERY)
+            {
                 return Ok(());
             }
             asked.insert(chat.to_string(), Instant::now());
@@ -190,8 +205,12 @@ impl Wa {
         let (_count, Some((id, from_me, ts))) = self.store.oldest(chat)? else {
             return Ok(()); // nothing to ask from: the phone wants a message to start at
         };
-        let jid: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
-        client.fetch_message_history(&jid, &id, from_me, ts * 1000, HISTORY_COUNT).await?;
+        let jid: Jid = chat
+            .parse()
+            .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+        client
+            .fetch_message_history(&jid, &id, from_me, ts * 1000, HISTORY_COUNT)
+            .await?;
         Ok(())
     }
 
@@ -205,7 +224,14 @@ impl Wa {
             Ok(groups) => {
                 for group in &groups {
                     let id = group.id.to_string();
-                    let _ = self.store.describe_chat(&id, true, group.subject.as_deref(), None, None, None);
+                    let _ = self.store.describe_chat(
+                        &id,
+                        true,
+                        group.subject.as_deref(),
+                        None,
+                        None,
+                        None,
+                    );
                 }
                 info!("groups: {}", groups.len());
             }
@@ -219,11 +245,16 @@ impl Wa {
             WAPatchName::RegularLow,
             WAPatchName::Regular,
         ];
-        match client.resync_app_state(all, AppStateResyncMode::Snapshot).await {
+        match client
+            .resync_app_state(all, AppStateResyncMode::Snapshot)
+            .await
+        {
             Ok(report) if report.all_synced() => {
                 let dropped = client.stats().events_dropped;
                 if dropped > 0 {
-                    return warn!("{dropped} events didn't fit the queue; syncing again next start");
+                    return warn!(
+                        "{dropped} events didn't fit the queue; syncing again next start"
+                    );
                 }
                 let _ = self.store.set_meta("synced", "1");
                 info!("contacts and chat settings synced");
@@ -245,11 +276,18 @@ impl Wa {
 
 /// Sends a message to a chat as the chat's disappearing messages say (the library keeps
 /// no timer of its own: one sent without it would stay where the others go).
-async fn send_in(wa: &Wa, client: &Client, chat: &str, to: Jid, message: wa::Message) -> Result<whatsapp_rust::SendResult> {
+async fn send_in(
+    wa: &Wa,
+    client: &Client,
+    chat: &str,
+    to: Jid,
+    message: wa::Message,
+) -> Result<whatsapp_rust::SendResult> {
     let mut request = whatsapp_rust::SendRequest::new(&to, message);
     let seconds = wa.store.expiration(chat);
     if seconds > 0 {
-        request = request.with_options(whatsapp_rust::SendOptions::default().with_ephemeral_expiration(seconds));
+        request = request
+            .with_options(whatsapp_rust::SendOptions::default().with_ephemeral_expiration(seconds));
     }
     client.send(request).await.map_err(|e| anyhow!("{e}"))
 }
@@ -257,7 +295,9 @@ async fn send_in(wa: &Wa, client: &Client, chat: &str, to: Jid, message: wa::Mes
 /// Under systemd, stop being started at login: nobody is signed in any more.
 fn disable_unit() {
     if let Ok(unit) = std::env::var("MARS_INBOX_UNIT") {
-        let _ = std::process::Command::new("systemctl").args(["--user", "disable", &unit]).status();
+        let _ = std::process::Command::new("systemctl")
+            .args(["--user", "disable", &unit])
+            .status();
     }
 }
 
@@ -273,9 +313,17 @@ impl Backend for Wa {
         })
     }
 
-    fn send_text<'a>(&'a self, chat: &'a str, text: &'a str, reply_to: &'a str, preview: bool) -> Reply<'a, String> {
+    fn send_text<'a>(
+        &'a self,
+        chat: &'a str,
+        text: &'a str,
+        reply_to: &'a str,
+        preview: bool,
+    ) -> Reply<'a, String> {
         Box::pin(async move {
-            let to: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+            let to: Jid = chat
+                .parse()
+                .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
             let client = self.client()?;
             let mut quoted = String::new();
             let mut quoted_id = "";
@@ -288,27 +336,48 @@ impl Backend for Wa {
                         .and_then(|raw| codec::message_decode(&raw).ok())
                         .unwrap_or_else(|| wa::Message::text(original.text.clone()));
                     let sender = if original.me {
-                        client.pn().map(|jid| jid.to_non_ad_string()).unwrap_or_default()
+                        client
+                            .pn()
+                            .map(|jid| jid.to_non_ad_string())
+                            .unwrap_or_default()
                     } else {
                         original.sender.clone()
                     };
                     quoted = crate::store::preview(&original.text);
                     quoted_id = reply_to;
-                    let answer = wa::Message::text_with_context(text, build_quote_context(reply_to, sender, &content));
+                    let answer = wa::Message::text_with_context(
+                        text,
+                        build_quote_context(reply_to, sender, &content),
+                    );
                     // Kept as sent, so a later change to it stays an answer.
                     kept = Some(codec::message_to_vec(&answer));
                     answer
                 }
                 // an answer to someone's Status: quoted from there, sent to them
-                _ if !reply_to.is_empty() && let Some(post) = self.store.message(crate::store::STATUS_CHAT, reply_to)? => {
-                    let raw = self.store.raw(crate::store::STATUS_CHAT, reply_to)?.and_then(|(raw, _)| raw);
+                _ if !reply_to.is_empty()
+                    && let Some(post) =
+                        self.store.message(crate::store::STATUS_CHAT, reply_to)? =>
+                {
+                    let raw = self
+                        .store
+                        .raw(crate::store::STATUS_CHAT, reply_to)?
+                        .and_then(|(raw, _)| raw);
                     let content = raw
                         .and_then(|raw| codec::message_decode(&raw).ok())
                         .unwrap_or_else(|| wa::Message::text(post.text.clone()));
-                    let poster: Jid = post.sender.parse().map_err(|e| anyhow!("bad status sender {}: {e}", post.sender))?;
-                    let status: Jid = crate::store::STATUS_CHAT.parse().map_err(|e| anyhow!("{e}"))?;
+                    let poster: Jid = post
+                        .sender
+                        .parse()
+                        .map_err(|e| anyhow!("bad status sender {}: {e}", post.sender))?;
+                    let status: Jid = crate::store::STATUS_CHAT
+                        .parse()
+                        .map_err(|e| anyhow!("{e}"))?;
                     let said = crate::store::preview(&post.text);
-                    quoted = if said.is_empty() { "Status".to_string() } else { format!("Status · {said}") };
+                    quoted = if said.is_empty() {
+                        "Status".to_string()
+                    } else {
+                        format!("Status · {said}")
+                    };
                     let answer = wa::Message::text_with_context(
                         text,
                         build_quote_context_with_info(reply_to, &poster, &status, &to, &content),
@@ -324,7 +393,8 @@ impl Backend for Wa {
             // a link's preview, as the phone sends it (made while it was typed, mostly)
             if preview
                 && let Some(url) = links::first_url(text)
-                && let Ok(Some(made)) = tokio::time::timeout(LOOKUP, links::preview(self, url)).await
+                && let Ok(Some(made)) =
+                    tokio::time::timeout(LOOKUP, links::preview(self, url)).await
             {
                 links::attach(client, &mut message, &made).await?;
                 kept = Some(codec::message_to_vec(&message));
@@ -354,20 +424,38 @@ impl Backend for Wa {
         })
     }
 
-    fn send_file<'a>(&'a self, chat: &'a str, path: &'a str, caption: &'a str) -> Reply<'a, String> {
+    fn send_file<'a>(
+        &'a self,
+        chat: &'a str,
+        path: &'a str,
+        caption: &'a str,
+    ) -> Reply<'a, String> {
         Box::pin(async move { media::send_file(self, chat, path, caption).await })
     }
 
     fn react<'a>(&'a self, chat: &'a str, message: &'a str, emoji: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
-            let jid: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+            let jid: Jid = chat
+                .parse()
+                .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
             let client = self.client()?;
-            let target = self.store.message(chat, message)?.ok_or_else(|| anyhow!("no such message"))?;
+            let target = self
+                .store
+                .message(chat, message)?
+                .ok_or_else(|| anyhow!("no such message"))?;
             // A reaction names its message by who sent it, wherever that isn't plain from the chat.
-            let sender: Option<Jid> = if target.me { None } else { target.sender.parse().ok() };
+            let sender: Option<Jid> = if target.me {
+                None
+            } else {
+                target.sender.parse().ok()
+            };
             let id = MessageId::new(message).map_err(|e| anyhow!("{e}"))?;
-            let to = MessageRef::new(&jid, id, sender.as_ref(), target.me).map_err(|e| anyhow!("{e}"))?;
-            client.send_reaction(&to, emoji).await.map_err(|e| anyhow!("{e}"))?;
+            let to = MessageRef::new(&jid, id, sender.as_ref(), target.me)
+                .map_err(|e| anyhow!("{e}"))?;
+            client
+                .send_reaction(&to, emoji)
+                .await
+                .map_err(|e| anyhow!("{e}"))?;
             self.store.set_reaction(chat, message, "", emoji)?;
             if let (Some(bus), Ok(Some(shown))) = (self.bus(), self.store.message(chat, message)) {
                 bus.message(chat, shown).await;
@@ -376,19 +464,33 @@ impl Backend for Wa {
         })
     }
 
-    fn reactors<'a>(&'a self, chat: &'a str, message: &'a str) -> Reply<'a, Vec<(String, Vec<String>)>> {
+    fn reactors<'a>(
+        &'a self,
+        chat: &'a str,
+        message: &'a str,
+    ) -> Reply<'a, Vec<(String, Vec<String>)>> {
         Box::pin(async move {
-            let named = self.store.reactions_by(chat, message)?.into_iter().map(|(sender, emoji)| {
-                let name = if sender.is_empty() { "You".to_string() } else { self.store.name_of(&sender, "", is_group(chat)) };
-                (emoji, name)
-            });
+            let named =
+                self.store
+                    .reactions_by(chat, message)?
+                    .into_iter()
+                    .map(|(sender, emoji)| {
+                        let name = if sender.is_empty() {
+                            "You".to_string()
+                        } else {
+                            self.store.name_of(&sender, "", is_group(chat))
+                        };
+                        (emoji, name)
+                    });
             Ok(reactors_by_emoji(named))
         })
     }
 
     fn mark_read<'a>(&'a self, chat: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
-            let jid: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+            let jid: Jid = chat
+                .parse()
+                .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
             let client = self.client()?;
             // A group's receipt names the sender, so one receipt per sender.
             let mut by_sender: HashMap<String, Vec<String>> = HashMap::new();
@@ -397,7 +499,11 @@ impl Backend for Wa {
             }
             for (sender, ids) in &by_sender {
                 let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-                let sender: Option<Jid> = if is_group(chat) { sender.parse().ok() } else { None };
+                let sender: Option<Jid> = if is_group(chat) {
+                    sender.parse().ok()
+                } else {
+                    None
+                };
                 client.mark_as_read(&jid, sender.as_ref(), &ids).await?;
             }
             chats::unmark(self, chat).await;
@@ -449,7 +555,13 @@ impl Backend for Wa {
         Box::pin(async move { polls::vote(self, chat, message, options).await })
     }
 
-    fn send_poll<'a>(&'a self, chat: &'a str, question: &'a str, options: &'a [String], selectable: u32) -> Reply<'a, String> {
+    fn send_poll<'a>(
+        &'a self,
+        chat: &'a str,
+        question: &'a str,
+        options: &'a [String],
+        selectable: u32,
+    ) -> Reply<'a, String> {
         Box::pin(async move { polls::send(self, chat, question, options, selectable).await })
     }
 
@@ -480,7 +592,11 @@ impl Backend for Wa {
         Box::pin(async move { share::place(self, chat, latitude, longitude, name, address).await })
     }
 
-    fn message_info<'a>(&'a self, chat: &'a str, message: &'a str) -> Reply<'a, Vec<(String, String, i64, i64, i64)>> {
+    fn message_info<'a>(
+        &'a self,
+        chat: &'a str,
+        message: &'a str,
+    ) -> Reply<'a, Vec<(String, String, i64, i64, i64)>> {
         Box::pin(async move { self.store.receipts(chat, message) })
     }
 
@@ -510,15 +626,26 @@ impl Backend for Wa {
 
     fn played<'a>(&'a self, chat: &'a str, message: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
-            let jid: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+            let jid: Jid = chat
+                .parse()
+                .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
             let client = self.client()?;
-            let Some(shown) = self.store.message(chat, message)? else { return Ok(()) };
+            let Some(shown) = self.store.message(chat, message)? else {
+                return Ok(());
+            };
             if shown.me {
                 return Ok(());
             }
             // in a group, the receipt names whose message it was
-            let sender: Option<Jid> = if is_group(chat) { shown.sender.parse().ok() } else { None };
-            client.mark_as_played(&jid, sender.as_ref(), &[message]).await.map_err(|e| anyhow!("{e}"))
+            let sender: Option<Jid> = if is_group(chat) {
+                shown.sender.parse().ok()
+            } else {
+                None
+            };
+            client
+                .mark_as_played(&jid, sender.as_ref(), &[message])
+                .await
+                .map_err(|e| anyhow!("{e}"))
         })
     }
 
@@ -546,7 +673,12 @@ impl Backend for Wa {
         Box::pin(async move { info::change_member(self, chat, member, what).await })
     }
 
-    fn describe_group<'a>(&'a self, chat: &'a str, subject: &'a str, description: &'a str) -> Reply<'a, ()> {
+    fn describe_group<'a>(
+        &'a self,
+        chat: &'a str,
+        subject: &'a str,
+        description: &'a str,
+    ) -> Reply<'a, ()> {
         Box::pin(async move { info::describe_group(self, chat, subject, description).await })
     }
 
@@ -644,7 +776,11 @@ impl Backend for Wa {
 
     fn logout(&self) -> Reply<'_, ()> {
         Box::pin(async move {
-            let client = self.client.get().ok_or_else(|| anyhow!("not started yet"))?.clone();
+            let client = self
+                .client
+                .get()
+                .ok_or_else(|| anyhow!("not started yet"))?
+                .clone();
             *self.leaving.lock().unwrap() = true;
             let report = client.logout().await;
             info!("signed out: {:?}", report.deregistration);
@@ -722,12 +858,19 @@ async fn on_logged_out(wa: &Wa, info: whatsapp_rust::types::events::LoggedOut) {
         "This computer was unlinked. Open Inbox to link it again.".to_string()
     } else {
         error!("WhatsApp refused the connection: {:?}", info.reason);
-        format!("WhatsApp refused the connection ({:?}). It will be tried again at the next login.", info.reason)
+        format!(
+            "WhatsApp refused the connection ({:?}). It will be tried again at the next login.",
+            info.reason
+        )
     };
     let _ = notify::send(Notification {
         app: APP,
         icon: "dialog-warning",
-        title: if unlinked { "WhatsApp signed out" } else { "WhatsApp isn't connecting" },
+        title: if unlinked {
+            "WhatsApp signed out"
+        } else {
+            "WhatsApp isn't connecting"
+        },
         body: &body,
         critical: true,
         ..Default::default()
@@ -791,8 +934,12 @@ pub async fn run(account: crate::Account) -> Result<()> {
     }
 
     let session = state_dir.join("whatsapp.db");
-    let session = session.to_str().ok_or_else(|| anyhow!("state path is not UTF-8"))?;
-    let session = SqliteStore::open(session).await.map_err(|e| anyhow!("session: {e}"))?;
+    let session = session
+        .to_str()
+        .ok_or_else(|| anyhow!("state path is not UTF-8"))?;
+    let session = SqliteStore::open(session)
+        .await
+        .map_err(|e| anyhow!("session: {e}"))?;
 
     let (for_qr, for_connect, for_logout, for_events, for_messages) =
         (wa.clone(), wa.clone(), wa.clone(), wa.clone(), wa.clone());

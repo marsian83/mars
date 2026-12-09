@@ -52,7 +52,12 @@ impl Sidecar {
             return None;
         }
         let (iv, key, mac_key) = DownloadUtils::get_media_keys(media_key, media_type).ok()?;
-        Some(Self { key, iv, mac_key, tags: tags.to_vec() })
+        Some(Self {
+            key,
+            iv,
+            mac_key,
+            tags: tags.to_vec(),
+        })
     }
 }
 
@@ -74,7 +79,13 @@ impl Check {
         let cbc = cbc::Encryptor::<Aes256>::new(&sidecar.key.into(), &sidecar.iv.into());
         let mut window = Vec::with_capacity(WINDOW + OVERLAP + 16);
         window.extend_from_slice(&sidecar.iv);
-        Self { sidecar, cbc, loose: Vec::new(), window, index: 0 }
+        Self {
+            sidecar,
+            cbc,
+            loose: Vec::new(),
+            window,
+            index: 0,
+        }
     }
 
     /// Takes what came; gives how far from the start is checked now (None: unchanged),
@@ -93,9 +104,13 @@ impl Check {
         self.cbc.encrypt_blocks(blocks);
         let mut moved = None;
         while self.window.len() >= WINDOW + OVERLAP {
-            let wanted = self.sidecar.tags.get(self.index * TAG..(self.index + 1) * TAG);
+            let wanted = self
+                .sidecar
+                .tags
+                .get(self.index * TAG..(self.index + 1) * TAG);
             let Some(wanted) = wanted else { break };
-            let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&self.sidecar.mac_key).expect("any key length");
+            let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&self.sidecar.mac_key)
+                .expect("any key length");
             mac.update(&self.window[..WINDOW + OVERLAP]);
             if &mac.finalize().into_bytes()[..TAG] != wanted {
                 return Err(std::io::Error::new(
@@ -124,7 +139,16 @@ impl Checked {
     pub fn create(path: &Path, sidecar: Option<Sidecar>) -> Result<(Self, watch::Receiver<Got>)> {
         let (told, heard) = watch::channel(Got::default());
         let check = sidecar.clone().map(Check::new);
-        Ok((Self { file: File::create(path)?, got: Got::default(), told, sidecar, check }, heard))
+        Ok((
+            Self {
+                file: File::create(path)?,
+                got: Got::default(),
+                told,
+                sidecar,
+                check,
+            },
+            heard,
+        ))
     }
 }
 
@@ -153,8 +177,15 @@ impl Seek for Checked {
         let at = self.file.seek(to)?;
         if at != self.got.written {
             // a retry starts over: so does the checking
-            self.got = Got { written: at, checked: 0 };
-            self.check = if at == 0 { self.sidecar.clone().map(Check::new) } else { None };
+            self.got = Got {
+                written: at,
+                checked: 0,
+            };
+            self.check = if at == 0 {
+                self.sidecar.clone().map(Check::new)
+            } else {
+                None
+            };
             self.told.send_replace(self.got);
         }
         Ok(at)
@@ -178,7 +209,8 @@ mod tests {
     fn video(len: usize) -> (Vec<u8>, [u8; 32], Vec<u8>) {
         let plain: Vec<u8> = (0..len).map(|i| (i * 7 % 251) as u8).collect();
         let key = [5u8; 32];
-        let (iv, cipher_key, mac_key) = DownloadUtils::get_media_keys(&key, MediaType::Video).unwrap();
+        let (iv, cipher_key, mac_key) =
+            DownloadUtils::get_media_keys(&key, MediaType::Video).unwrap();
         let mut sealed = plain.clone();
         let pad = 16 - sealed.len() % 16;
         sealed.extend(std::iter::repeat_n(pad as u8, pad));

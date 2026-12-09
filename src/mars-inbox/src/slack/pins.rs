@@ -17,8 +17,16 @@ const SAVED_ASKED: &str = "100";
 
 /// Pins a message in its chat (`seconds` > 0; Slack's pins don't run out), or unpins it.
 pub async fn pin(sl: &Arc<Sl>, chat: &str, message: &str, seconds: u32) -> Result<()> {
-    let method = if seconds > 0 { "pins.add" } else { "pins.remove" };
-    match sl.api()?.call(method, &[("channel", chat), ("timestamp", message)]).await {
+    let method = if seconds > 0 {
+        "pins.add"
+    } else {
+        "pins.remove"
+    };
+    match sl
+        .api()?
+        .call(method, &[("channel", chat), ("timestamp", message)])
+        .await
+    {
         Ok(_) => {}
         Err(e) if is_code(&e, "already_pinned") || is_code(&e, "no_pin") => {}
         Err(e) => return Err(e),
@@ -31,13 +39,25 @@ pub async fn pin(sl: &Arc<Sl>, chat: &str, message: &str, seconds: u32) -> Resul
 /// What `pins.list` gives: (message, when it was pinned) of the messages, each kept.
 pub fn pinned_of(sl: &Sl, chat: &str, answer: &Value) -> Vec<(String, i64)> {
     let mut pinned = Vec::new();
-    for item in answer.get("items").and_then(Value::as_array).into_iter().flatten() {
-        let Some(message) = item.get("message") else { continue };
-        let Some(ts) = message.get("ts").and_then(Value::as_str) else { continue };
+    for item in answer
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(message) = item.get("message") else {
+            continue;
+        };
+        let Some(ts) = message.get("ts").and_then(Value::as_str) else {
+            continue;
+        };
         if let Err(e) = sync::keep(sl, chat, message, false) {
             debug!("a pinned message of {chat}: {e:#}");
         }
-        pinned.push((ts.to_string(), item.get("created").and_then(Value::as_i64).unwrap_or(0)));
+        pinned.push((
+            ts.to_string(),
+            item.get("created").and_then(Value::as_i64).unwrap_or(0),
+        ));
     }
     pinned
 }
@@ -63,13 +83,22 @@ pub async fn pins(sl: &Arc<Sl>, chat: &str) -> Result<Vec<(String, String)>> {
 /// Slack says a message was pinned or unpinned (`pin_added`, `pin_removed`).
 pub fn on_pin(sl: &Sl, event: &Value, added: bool) {
     let item = &event["item"];
-    let chat = [event.get("channel_id"), item.get("channel")].into_iter().flatten().find_map(Value::as_str).unwrap_or_default();
-    let Some(ts) = item.pointer("/message/ts").and_then(Value::as_str) else { return };
+    let chat = [event.get("channel_id"), item.get("channel")]
+        .into_iter()
+        .flatten()
+        .find_map(Value::as_str)
+        .unwrap_or_default();
+    let Some(ts) = item.pointer("/message/ts").and_then(Value::as_str) else {
+        return;
+    };
     if chat.is_empty() {
         return;
     }
     let until = if added { PINNED_UNTIL } else { 0 };
-    let at = event.get("event_ts").and_then(Value::as_str).map_or_else(super::now, sync::seconds);
+    let at = event
+        .get("event_ts")
+        .and_then(Value::as_str)
+        .map_or_else(super::now, sync::seconds);
     if let Err(e) = sl.store.set_pin(chat, ts, until, at) {
         debug!("a pin in {chat}: {e}");
     }
@@ -79,18 +108,29 @@ pub fn on_pin(sl: &Sl, event: &Value, added: bool) {
 pub async fn star(sl: &Arc<Sl>, chat: &str, message: &str, starred: bool) -> Result<()> {
     let api = sl.api()?;
     let saved = if starred { "saved.add" } else { "saved.delete" };
-    let done = api.call(saved, &[("item_type", "message"), ("item_id", chat), ("ts", message)]).await;
+    let done = api
+        .call(
+            saved,
+            &[("item_type", "message"), ("item_id", chat), ("ts", message)],
+        )
+        .await;
     match done {
         Ok(_) => {}
         Err(e) if e.is::<Unavailable>() => {
             let stars = if starred { "stars.add" } else { "stars.remove" };
-            match api.call(stars, &[("channel", chat), ("timestamp", message)]).await {
+            match api
+                .call(stars, &[("channel", chat), ("timestamp", message)])
+                .await
+            {
                 Ok(_) => {}
                 Err(e) if is_code(&e, "already_starred") || is_code(&e, "not_starred") => {}
                 Err(e) => return Err(e),
             }
         }
-        Err(e) if is_code(&e, "already_saved") || is_code(&e, "not_saved") || (is_code(&e, "item_not_found") && !starred) => {}
+        Err(e)
+            if is_code(&e, "already_saved")
+                || is_code(&e, "not_saved")
+                || (is_code(&e, "item_not_found") && !starred) => {}
         Err(e) => return Err(e),
     }
     sl.store.set_starred(chat, message, starred)?;
@@ -106,7 +146,12 @@ pub fn saved_of(answer: &Value) -> Vec<(String, String)> {
         .into_iter()
         .flatten()
         .filter(|item| item.get("item_type").and_then(Value::as_str) == Some("message"))
-        .filter(|item| !matches!(item.get("state").and_then(Value::as_str), Some("completed" | "archived")))
+        .filter(|item| {
+            !matches!(
+                item.get("state").and_then(Value::as_str),
+                Some("completed" | "archived")
+            )
+        })
         .filter(|item| item.get("is_archived").and_then(Value::as_bool) != Some(true))
         .filter_map(|item| {
             let chat = item.get("item_id").and_then(Value::as_str)?;
@@ -147,19 +192,41 @@ mod tests {
             {"item_id": "D1", "item_type": "message", "ts": "102.000001"},
             {"item_id": "D1", "item_type": "message", "ts": "103.000001", "state": "in_progress", "is_archived": true},
         ]});
-        assert_eq!(saved_of(&answer), [("C1".to_string(), "100.000001".to_string()), ("D1".to_string(), "102.000001".to_string())]);
+        assert_eq!(
+            saved_of(&answer),
+            [
+                ("C1".to_string(), "100.000001".to_string()),
+                ("D1".to_string(), "102.000001".to_string())
+            ]
+        );
     }
 
     #[test]
     fn pins_from_the_list_and_the_socket() {
         let sl = Sl::for_tests(Store::in_memory().unwrap());
-        sync::describe(&sl, &json!({"id": "C1", "name": "general", "is_member": true, "created": 10})).unwrap();
+        sync::describe(
+            &sl,
+            &json!({"id": "C1", "name": "general", "is_member": true, "created": 10}),
+        )
+        .unwrap();
         let answer = json!({"ok": true, "items": [{"type": "message", "created": 300, "created_by": "U1", "channel": "C1",
             "message": {"type": "message", "user": "U1", "text": "the plan", "ts": "100.000001"}}]});
-        assert_eq!(pinned_of(&sl, "C1", &answer), [("100.000001".to_string(), 300)]);
-        sl.store.set_pin("C1", "100.000001", PINNED_UNTIL, 300).unwrap();
-        assert_eq!(sl.store.pins("C1").unwrap(), [("100.000001".to_string(), "the plan".to_string())]);
-        on_pin(&sl, &json!({"type": "pin_removed", "channel_id": "C1", "item": {"type": "message", "message": {"ts": "100.000001"}}}), false);
+        assert_eq!(
+            pinned_of(&sl, "C1", &answer),
+            [("100.000001".to_string(), 300)]
+        );
+        sl.store
+            .set_pin("C1", "100.000001", PINNED_UNTIL, 300)
+            .unwrap();
+        assert_eq!(
+            sl.store.pins("C1").unwrap(),
+            [("100.000001".to_string(), "the plan".to_string())]
+        );
+        on_pin(
+            &sl,
+            &json!({"type": "pin_removed", "channel_id": "C1", "item": {"type": "message", "message": {"ts": "100.000001"}}}),
+            false,
+        );
         assert!(sl.store.pins("C1").unwrap().is_empty());
     }
 }

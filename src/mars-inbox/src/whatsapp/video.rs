@@ -16,8 +16,8 @@ use std::io::{ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -84,7 +84,12 @@ impl Pipe {
     }
 }
 
-fn write_pipe(path: &Path, rx: Receiver<(Vec<u8>, bool)>, on_reader: Option<Box<dyn Fn() + Send>>, gap: &AtomicBool) {
+fn write_pipe(
+    path: &Path,
+    rx: Receiver<(Vec<u8>, bool)>,
+    on_reader: Option<Box<dyn Fn() + Send>>,
+    gap: &AtomicBool,
+) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -99,7 +104,11 @@ fn write_pipe(path: &Path, rx: Receiver<(Vec<u8>, bool)>, on_reader: Option<Box<
         }
         if out.is_none() {
             // a reader there? (no reader: ENXIO, and the frame goes nowhere)
-            match std::fs::OpenOptions::new().write(true).custom_flags(O_NONBLOCK).open(path) {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(O_NONBLOCK)
+                .open(path)
+            {
                 Ok(file) => {
                     out = Some(file);
                     need_key = true;
@@ -148,7 +157,10 @@ pub struct Video {
     /// Our picture began to flow, or stopped flowing, or the camera key switched it off:
     /// what the call is told of our video may have to follow.
     on_flow: Arc<dyn Fn() + Send + Sync>,
-    to_call: (async_channel::Sender<Vec<u8>>, async_channel::Receiver<Vec<u8>>),
+    to_call: (
+        async_channel::Sender<Vec<u8>>,
+        async_channel::Receiver<Vec<u8>>,
+    ),
     from_call: async_channel::Sender<VideoFrame>,
     ours: Mutex<Option<Pipe>>,
     sending: Mutex<Option<Sending>>,
@@ -193,7 +205,15 @@ impl Video {
         on_flow: Arc<dyn Fn() + Send + Sync>,
         on_group: OnGroup,
     ) -> Arc<Video> {
-        Self::with_keys(dir, on_theirs_opened, on_theirs, on_note, on_flow, on_group, Keys::Switch)
+        Self::with_keys(
+            dir,
+            on_theirs_opened,
+            on_theirs,
+            on_note,
+            on_flow,
+            on_group,
+            Keys::Switch,
+        )
     }
 
     fn with_keys(
@@ -221,16 +241,31 @@ impl Video {
                         None if people.len() < GROUP_PICTURES => {
                             let path = group_pipe_path(&group_dir, people.len());
                             let shown = path.to_string_lossy().into_owned();
-                            people.push((who.clone(), Pipe::open(path, None), frame.orientation, shown));
+                            people.push((
+                                who.clone(),
+                                Pipe::open(path, None),
+                                frame.orientation,
+                                shown,
+                            ));
                             info!("a picture in the group call: {who}");
-                            on_group(people.iter().map(|(id, _, t, path)| (id.clone(), path.clone(), *t)).collect());
+                            on_group(
+                                people
+                                    .iter()
+                                    .map(|(id, _, t, path)| (id.clone(), path.clone(), *t))
+                                    .collect(),
+                            );
                             people.len() - 1
                         }
                         None => continue, // (more than are shown)
                     };
                     if people[at].2 != frame.orientation {
                         people[at].2 = frame.orientation;
-                        on_group(people.iter().map(|(id, _, t, path)| (id.clone(), path.clone(), *t)).collect());
+                        on_group(
+                            people
+                                .iter()
+                                .map(|(id, _, t, path)| (id.clone(), path.clone(), *t))
+                                .collect(),
+                        );
                     }
                     people[at].1.send(&frame.data, frame.keyframe);
                     continue;
@@ -286,7 +321,10 @@ impl Video {
     pub fn share(self: &Arc<Self>, screen: Screen) -> bool {
         self.wanted.store(false, Ordering::Relaxed);
         self.blocked.store(false, Ordering::Relaxed);
-        let source = format!("pipewiresrc path={} do-timestamp=true keepalive-time=500 always-copy=true", screen.node);
+        let source = format!(
+            "pipewiresrc path={} do-timestamp=true keepalive-time=500 always-copy=true",
+            screen.node
+        );
         self.launch(Some(screen), source)
     }
 
@@ -295,11 +333,15 @@ impl Video {
     fn launch(self: &Arc<Self>, screen: Option<Screen>, source: String) -> bool {
         let mut slot = self.sending.lock().unwrap();
         let sharing = screen.is_some();
-        if !sharing && (!self.wanted.load(Ordering::Relaxed) || self.closed.load(Ordering::Relaxed)) {
+        if !sharing && (!self.wanted.load(Ordering::Relaxed) || self.closed.load(Ordering::Relaxed))
+        {
             return false;
         }
-        let (width, height, bitrate, usage) =
-            if sharing { (SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_BITRATE, "screen") } else { (WIDTH, HEIGHT, BITRATE, "camera") };
+        let (width, height, bitrate, usage) = if sharing {
+            (SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_BITRATE, "screen")
+        } else {
+            (WIDTH, HEIGHT, BITRATE, "camera")
+        };
         let what = if sharing { "the screen" } else { "the camera" };
         let pipeline = format!(
             "{source} ! videoconvert ! videoscale add-borders=true ! videorate ! \
@@ -323,7 +365,9 @@ impl Video {
                 return false;
             }
         };
-        let Some(mut stdout) = child.stdout.take() else { return false };
+        let Some(mut stdout) = child.stdout.take() else {
+            return false;
+        };
         // what GStreamer says went wrong, into the log (its first few lines)
         if let Some(stderr) = child.stderr.take() {
             tokio::spawn(async move {
@@ -340,7 +384,12 @@ impl Video {
         }
         let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let flowing = Arc::new(AtomicBool::new(sharing));
-        *slot = Some(Sending { _pipeline: child, screen, generation, flowing: flowing.clone() }); // (the one before stops: killed as it's dropped)
+        *slot = Some(Sending {
+            _pipeline: child,
+            screen,
+            generation,
+            flowing: flowing.clone(),
+        }); // (the one before stops: killed as it's dropped)
         drop(slot);
         info!("{what} on ({source})");
         let video: Weak<Video> = Arc::downgrade(self);
@@ -350,7 +399,11 @@ impl Video {
             on_flow();
         }
         tokio::spawn(async move {
-            let current = |video: &Weak<Video>| video.upgrade().is_some_and(|v| v.generation.load(Ordering::Relaxed) == generation);
+            let current = |video: &Weak<Video>| {
+                video
+                    .upgrade()
+                    .is_some_and(|v| v.generation.load(Ordering::Relaxed) == generation)
+            };
             let mut splitter = AnnexBAuSplitter::default();
             let mut chunk = vec![0u8; 64 * 1024];
             let mut units = Vec::new();
@@ -417,7 +470,9 @@ impl Video {
         }
         let was = slot.take();
         drop(slot);
-        let flowed = was.as_ref().is_some_and(|was| was.flowing.load(Ordering::Relaxed));
+        let flowed = was
+            .as_ref()
+            .is_some_and(|was| was.flowing.load(Ordering::Relaxed));
         drop(was);
         if sharing {
             info!("the shared screen's stream ended");
@@ -451,7 +506,14 @@ impl Video {
         self.blocked.store(false, Ordering::Relaxed);
         self.generation.fetch_add(1, Ordering::Relaxed);
         if let Some(was) = self.sending.lock().unwrap().take() {
-            info!("{} off", if was.screen.is_some() { "screen sharing" } else { "camera" });
+            info!(
+                "{} off",
+                if was.screen.is_some() {
+                    "screen sharing"
+                } else {
+                    "camera"
+                }
+            );
         }
         self.nudge.notify_one();
         (self.on_note)("");
@@ -469,12 +531,20 @@ impl Video {
 
     /// A screen is being shared.
     pub fn sharing(&self) -> bool {
-        self.sending.lock().unwrap().as_ref().is_some_and(|now| now.screen.is_some())
+        self.sending
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|now| now.screen.is_some())
     }
 
     /// Our picture is flowing: the camera's (a picture has come), or a shared screen's.
     pub fn flowing(&self) -> bool {
-        self.sending.lock().unwrap().as_ref().is_some_and(|now| now.flowing.load(Ordering::Relaxed))
+        self.sending
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|now| now.flowing.load(Ordering::Relaxed))
     }
 
     /// The camera is asked for, and the camera key has it switched off.
@@ -607,10 +677,13 @@ fn camera_source() -> String {
 }
 
 fn loopback_camera() -> Option<PathBuf> {
-    std::fs::read_dir("/sys/class/video4linux").ok()?.flatten().find_map(|entry| {
-        let name = std::fs::read_to_string(entry.path().join("name")).ok()?;
-        (name.trim() == CAMERA_LABEL).then(|| Path::new("/dev").join(entry.file_name()))
-    })
+    std::fs::read_dir("/sys/class/video4linux")
+        .ok()?
+        .flatten()
+        .find_map(|entry| {
+            let name = std::fs::read_to_string(entry.path().join("name")).ok()?;
+            (name.trim() == CAMERA_LABEL).then(|| Path::new("/dev").join(entry.file_name()))
+        })
 }
 
 /// What the call reads our video from.
@@ -643,8 +716,14 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     /// Waits up to `seconds` for our next access unit to the call.
-    async fn next_frame(frames: &async_channel::Receiver<Vec<u8>>, seconds: u64) -> Option<Vec<u8>> {
-        tokio::time::timeout(Duration::from_secs(seconds), frames.recv()).await.ok()?.ok()
+    async fn next_frame(
+        frames: &async_channel::Receiver<Vec<u8>>,
+        seconds: u64,
+    ) -> Option<Vec<u8>> {
+        tokio::time::timeout(Duration::from_secs(seconds), frames.recv())
+            .await
+            .ok()?
+            .ok()
     }
 
     async fn settle() {
@@ -660,8 +739,11 @@ mod tests {
     fn preview_start(dir: &Path, seconds: u64) -> Vec<u8> {
         use std::io::Read;
         let path = pipe_paths(dir).1;
-        let mut pipe =
-            std::fs::OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(&path).expect("no preview pipe");
+        let mut pipe = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(O_NONBLOCK)
+            .open(&path)
+            .expect("no preview pipe");
         let until = Instant::now() + Duration::from_secs(seconds);
         let mut got = Vec::new();
         let mut chunk = [0u8; 4096];
@@ -681,7 +763,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "runs GStreamer for about 20 s"]
     async fn the_camera_follows_the_camera_key() {
-        let runtime_dir = std::env::temp_dir().join(format!("mars-inbox-test-{}", std::process::id()));
+        let runtime_dir =
+            std::env::temp_dir().join(format!("mars-inbox-test-{}", std::process::id()));
         std::fs::create_dir_all(&runtime_dir).unwrap();
         // SAFETY: set before anything here reads the environment; this test runs alone (ignored)
         unsafe {
@@ -715,7 +798,9 @@ mod tests {
 
         // the key on: the picture comes by itself, a keyframe first
         *key.lock().unwrap() = Key::On;
-        let first = next_frame(&frames, 8).await.expect("no picture after the key came on");
+        let first = next_frame(&frames, 8)
+            .await
+            .expect("no picture after the key came on");
         assert!(au_has_idr(&first));
         assert!(video.flowing() && !video.blocked());
         assert_eq!(last_note(), Some(""));
@@ -723,8 +808,14 @@ mod tests {
 
         // our own picture reaches the shell's preview whether or not the call is told of it
         let preview_dir = runtime_dir.clone();
-        let preview = tokio::task::spawn_blocking(move || preview_start(&preview_dir, 8)).await.unwrap();
-        assert!(preview.starts_with(&[0, 0, 0, 1]) || preview.starts_with(&[0, 0, 1]), "no preview: {} bytes", preview.len());
+        let preview = tokio::task::spawn_blocking(move || preview_start(&preview_dir, 8))
+            .await
+            .unwrap();
+        assert!(
+            preview.starts_with(&[0, 0, 0, 1]) || preview.starts_with(&[0, 0, 1]),
+            "no preview: {} bytes",
+            preview.len()
+        );
 
         // the key off mid-call: the picture stops at once
         *key.lock().unwrap() = Key::Off;
@@ -734,18 +825,33 @@ mod tests {
         assert_eq!(flows.load(Ordering::Relaxed), 3);
         drain(&frames);
         tokio::time::sleep(Duration::from_millis(800)).await;
-        assert!(frames.try_recv().is_err(), "a picture went out with the camera switched off");
+        assert!(
+            frames.try_recv().is_err(),
+            "a picture went out with the camera switched off"
+        );
 
         // back on: back
         *key.lock().unwrap() = Key::On;
-        let again = next_frame(&frames, 8).await.expect("no picture after the key came back on");
+        let again = next_frame(&frames, 8)
+            .await
+            .expect("no picture after the key came back on");
         assert!(au_has_idr(&again));
 
         // the pipeline ended by itself (the camera taken away a moment): started again
-        video.sending.lock().unwrap().as_mut().unwrap()._pipeline.start_kill().unwrap();
+        video
+            .sending
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            ._pipeline
+            .start_kill()
+            .unwrap();
         settle().await;
         drain(&frames);
-        let restarted = next_frame(&frames, 8).await.expect("not started again after it ended");
+        let restarted = next_frame(&frames, 8)
+            .await
+            .expect("not started again after it ended");
         assert!(au_has_idr(&restarted) || next_frame(&frames, 4).await.is_some());
         assert!(video.flowing());
 

@@ -31,7 +31,8 @@ const PORT: u16 = 993;
 /// answers on). A whole job may take far longer: the first look is hundreds of exchanges.
 pub const LONGEST: Duration = Duration::from_secs(60);
 /// What a fetch asks of every mail it looks at: enough to place it, not its body.
-pub const OUTLINE: &str = "UID X-GM-THRID X-GM-MSGID FLAGS X-GM-LABELS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]";
+pub const OUTLINE: &str =
+    "UID X-GM-THRID X-GM-MSGID FLAGS X-GM-LABELS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]";
 /// The same, and the whole mail.
 pub const WHOLE: &str = "UID X-GM-THRID X-GM-MSGID FLAGS X-GM-LABELS BODY.PEEK[]";
 /// Which threads a change touched (each row comes with its MODSEQ).
@@ -42,14 +43,21 @@ pub const CHANGES: &str = "UID X-GM-THRID FLAGS X-GM-LABELS";
 /// is opened.
 pub const PARTIAL: usize = 64 * 1024;
 /// A mail as a search brings it in.
-pub static SHALLOW: LazyLock<String> =
-    LazyLock::new(|| format!("UID X-GM-THRID X-GM-MSGID FLAGS X-GM-LABELS BODY.PEEK[]<0.{PARTIAL}>"));
+pub static SHALLOW: LazyLock<String> = LazyLock::new(|| {
+    format!("UID X-GM-THRID X-GM-MSGID FLAGS X-GM-LABELS BODY.PEEK[]<0.{PARTIAL}>")
+});
 /// The drafts, wherever Gmail keeps them (\Draft is a flag in Drafts, a label in All Mail).
 pub const DRAFTS: &str = "OR DRAFT X-GM-LABELS \"\\\\Draft\"";
 
 static TLS: LazyLock<TlsConnector> = LazyLock::new(|| {
-    let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-    TlsConnector::from(Arc::new(ClientConfig::builder().with_root_certificates(roots).with_no_client_auth()))
+    let roots = RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    TlsConnector::from(Arc::new(
+        ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    ))
 });
 
 /// Google said no to the address and password (not the network, not a busy server): what
@@ -69,11 +77,17 @@ impl std::error::Error for Refused {}
 /// Error", too many connections, "log in via your web browser") pass, and are tried again.
 fn refusal(said: &str) -> Option<Refused> {
     if said.contains("not enabled for IMAP") {
-        Some(Refused("IMAP is off for this account: turn it on in Gmail's settings, under Forwarding and POP/IMAP."))
+        Some(Refused(
+            "IMAP is off for this account: turn it on in Gmail's settings, under Forwarding and POP/IMAP.",
+        ))
     } else if said.contains("Application-specific password required") {
-        Some(Refused("Google wants an app password here, not the account's own password."))
+        Some(Refused(
+            "Google wants an app password here, not the account's own password.",
+        ))
     } else if said.contains("[AUTHENTICATIONFAILED]") {
-        Some(Refused("Google didn't accept that address and app password."))
+        Some(Refused(
+            "Google didn't accept that address and app password.",
+        ))
     } else {
         None
     }
@@ -85,12 +99,16 @@ const NOOP_WITHIN: Duration = Duration::from_secs(10);
 /// Whether the connection still answers: one that sat quiet may have been dropped on the way
 /// without a word, and would only show it after LONGEST.
 pub async fn answers(session: &mut Session) -> bool {
-    tokio::time::timeout(NOOP_WITHIN, session.noop()).await.is_ok_and(|done| done.is_ok())
+    tokio::time::timeout(NOOP_WITHIN, session.noop())
+        .await
+        .is_ok_and(|done| done.is_ok())
 }
 
 /// `exchange`, given up on after LONGEST.
 pub async fn bounded<T>(exchange: impl Future<Output = Result<T>>) -> Result<T> {
-    tokio::time::timeout(LONGEST, exchange).await.map_err(|_| ImapError::ConnectionLost)?
+    tokio::time::timeout(LONGEST, exchange)
+        .await
+        .map_err(|_| ImapError::ConnectionLost)?
 }
 
 /// The connection can't be used any more (as opposed to Gmail saying no to one command).
@@ -108,7 +126,9 @@ pub fn broken(e: &anyhow::Error) -> bool {
 /// connection that can't is taken for broken (the next job opens a fresh one).
 pub async fn back_to_all(session: &mut Session, folders: &Folders) -> Result<()> {
     let opened = bounded(async { Ok(session.select_condstore(&folders.all).await?) }).await;
-    opened.map(|_| ()).map_err(|e| anyhow!(ImapError::ConnectionLost).context(format!("opening All Mail again: {e:#}")))
+    opened.map(|_| ()).map_err(|e| {
+        anyhow!(ImapError::ConnectionLost).context(format!("opening All Mail again: {e:#}"))
+    })
 }
 
 /// Runs `job` with `folder` open instead of All Mail, and opens All Mail again after it,
@@ -131,11 +151,19 @@ pub async fn in_folder<T>(
 /// Signs in and opens All Mail (with CONDSTORE, so changes can be asked for since a point).
 pub async fn connect(address: &str, password: &str) -> Result<(Session, Folders)> {
     bounded(async {
-        let tcp = TcpStream::connect((HOST, PORT)).await.context("reaching Gmail")?;
+        let tcp = TcpStream::connect((HOST, PORT))
+            .await
+            .context("reaching Gmail")?;
         tcp.set_nodelay(true)?;
-        let tls = TLS.connect(ServerName::try_from(HOST)?, tcp).await.context("Gmail's certificate")?;
+        let tls = TLS
+            .connect(ServerName::try_from(HOST)?, tcp)
+            .await
+            .context("Gmail's certificate")?;
         let mut client = async_imap::Client::new(tls);
-        client.read_response().await?.ok_or(ImapError::ConnectionLost)?;
+        client
+            .read_response()
+            .await?
+            .ok_or(ImapError::ConnectionLost)?;
         let mut session = match client.login(address, password).await {
             Ok(session) => session,
             Err((ImapError::No(said), _)) => match refusal(&said) {
@@ -146,8 +174,11 @@ pub async fn connect(address: &str, password: &str) -> Result<(Session, Folders)
         };
         let folders = Folders::find(&mut session).await?;
         let opened = session.select_condstore(&folders.all).await?;
-        let folders =
-            Folders { validity: opened.uid_validity.unwrap_or(0), modseq: opened.highest_modseq.unwrap_or(0), ..folders };
+        let folders = Folders {
+            validity: opened.uid_validity.unwrap_or(0),
+            modseq: opened.highest_modseq.unwrap_or(0),
+            ..folders
+        };
         Ok((session, folders))
     })
     .await
@@ -169,12 +200,20 @@ pub struct Folders {
 
 impl Folders {
     pub async fn find(session: &mut Session) -> Result<Self> {
-        let names: Vec<_> = bounded(async { Ok(session.list(None, Some("*")).await?.try_collect().await?) }).await?;
+        let names: Vec<_> =
+            bounded(async { Ok(session.list(None, Some("*")).await?.try_collect().await?) })
+                .await?;
         let named = |what: NameAttribute<'static>| {
-            names.iter().find(|name| name.attributes().contains(&what)).map(|name| name.name().to_string())
+            names
+                .iter()
+                .find(|name| name.attributes().contains(&what))
+                .map(|name| name.name().to_string())
         };
-        let all = named(NameAttribute::All).ok_or_else(|| anyhow!("this account has no All Mail folder"))?;
-        let system = all.rsplit_once('/').map_or(String::new(), |(parent, _)| format!("{parent}/"));
+        let all = named(NameAttribute::All)
+            .ok_or_else(|| anyhow!("this account has no All Mail folder"))?;
+        let system = all
+            .rsplit_once('/')
+            .map_or(String::new(), |(parent, _)| format!("{parent}/"));
         let mut labels: Vec<String> = names
             .iter()
             .filter(|name| {
@@ -230,10 +269,15 @@ impl Row {
                     row.draft |= flags.iter().any(|flag| flag == "\\Draft");
                 }
                 AttributeValue::GmailLabels(labels) => {
-                    row.labels = labels.iter().map(|label| from_utf7(&unquoted(label))).collect();
+                    row.labels = labels
+                        .iter()
+                        .map(|label| from_utf7(&unquoted(label)))
+                        .collect();
                     row.draft |= row.labels.iter().any(|label| label == "\\Draft");
                 }
-                AttributeValue::BodySection { data: Some(data), .. } => row.data = data.to_vec(),
+                AttributeValue::BodySection {
+                    data: Some(data), ..
+                } => row.data = data.to_vec(),
                 _ => {}
             }
         }
@@ -249,7 +293,12 @@ fn unquoted(label: &str) -> String {
 
 /// `items` (OUTLINE, WHOLE, THREADS) of the mails `uids` names ("4,9,12", "1:*"), and
 /// `modifier` after them ("(CHANGEDSINCE 812)", or nothing).
-pub async fn fetch(session: &mut Session, uids: &str, items: &str, modifier: &str) -> Result<Vec<Row>> {
+pub async fn fetch(
+    session: &mut Session,
+    uids: &str,
+    items: &str,
+    modifier: &str,
+) -> Result<Vec<Row>> {
     if uids.is_empty() {
         return Ok(Vec::new());
     }
@@ -260,7 +309,9 @@ pub async fn fetch(session: &mut Session, uids: &str, items: &str, modifier: &st
     let asked = bounded(async { Ok(session.run_command(command).await?) }).await?;
     let mut rows = Vec::new();
     loop {
-        let response = bounded(async { Ok(session.read_response().await?) }).await?.ok_or(ImapError::ConnectionLost)?;
+        let response = bounded(async { Ok(session.read_response().await?) })
+            .await?
+            .ok_or(ImapError::ConnectionLost)?;
         match response.parsed() {
             Response::Fetch(_, attributes) => {
                 let row = Row::of(attributes);
@@ -270,9 +321,16 @@ pub async fn fetch(session: &mut Session, uids: &str, items: &str, modifier: &st
                     rows.push(row);
                 }
             }
-            Response::Done { tag, status, outcome } if *tag == asked => {
+            Response::Done {
+                tag,
+                status,
+                outcome,
+            } if *tag == asked => {
                 if *status != Status::Ok {
-                    bail!("fetching: {}", outcome.information.as_deref().unwrap_or("refused"));
+                    bail!(
+                        "fetching: {}",
+                        outcome.information.as_deref().unwrap_or("refused")
+                    );
                 }
                 return Ok(rows);
             }
@@ -308,7 +366,11 @@ pub fn uid_set(uids: &[u32]) -> String {
         while end + 1 < uids.len() && uids[end + 1] == uids[end].wrapping_add(1) {
             end += 1;
         }
-        parts.push(if end > at { format!("{}:{}", uids[at], uids[end]) } else { uids[at].to_string() });
+        parts.push(if end > at {
+            format!("{}:{}", uids[at], uids[end])
+        } else {
+            uids[at].to_string()
+        });
         at = end + 1;
     }
     parts.join(",")
@@ -317,7 +379,10 @@ pub fn uid_set(uids: &[u32]) -> String {
 /// IMAP criteria for any of these mails, by Gmail's ids.
 pub fn any_of(gmail_ids: &[u64]) -> String {
     let ors = "OR ".repeat(gmail_ids.len().saturating_sub(1));
-    let each: Vec<String> = gmail_ids.iter().map(|id| format!("X-GM-MSGID {id}")).collect();
+    let each: Vec<String> = gmail_ids
+        .iter()
+        .map(|id| format!("X-GM-MSGID {id}"))
+        .collect();
     format!("{ors}{}", each.join(" "))
 }
 
@@ -333,7 +398,11 @@ pub async fn store(session: &mut Session, uids: &[u32], change: &str) -> Result<
         return Ok(());
     }
     bounded(async {
-        let _: Vec<_> = session.uid_store(uid_set(uids), change).await?.try_collect().await?;
+        let _: Vec<_> = session
+            .uid_store(uid_set(uids), change)
+            .await?
+            .try_collect()
+            .await?;
         Ok(())
     })
     .await
@@ -356,7 +425,11 @@ pub async fn expunge(session: &mut Session, uids: &[u32]) -> Result<()> {
     }
     store(session, uids, "+FLAGS.SILENT (\\Deleted)").await?;
     bounded(async {
-        let _: Vec<_> = session.uid_expunge(uid_set(uids)).await?.try_collect().await?;
+        let _: Vec<_> = session
+            .uid_expunge(uid_set(uids))
+            .await?
+            .try_collect()
+            .await?;
         Ok(())
     })
     .await
@@ -385,7 +458,10 @@ pub fn from_utf7(name: &str) -> String {
             read.push('&');
         } else {
             let bytes = from_base64(encoded);
-            let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
+            let units: Vec<u16> = bytes
+                .chunks_exact(2)
+                .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                .collect();
             read.push_str(&String::from_utf16_lossy(&units));
         }
         rest = &after[end + 1..];
@@ -428,7 +504,10 @@ const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 fn to_base64(bytes: &[u8]) -> String {
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, byte)| n | u32::from(*byte) << (16 - 8 * i));
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, byte)| n | u32::from(*byte) << (16 - 8 * i));
         for i in 0..=chunk.len() {
             out.push(BASE64[(n >> (18 - 6 * i) & 63) as usize] as char);
         }
@@ -440,7 +519,9 @@ fn from_base64(text: &str) -> Vec<u8> {
     let mut bytes = Vec::new();
     let (mut bits, mut count) = (0u32, 0);
     for c in text.bytes() {
-        let Some(value) = BASE64.iter().position(|b| *b == c) else { continue };
+        let Some(value) = BASE64.iter().position(|b| *b == c) else {
+            continue;
+        };
         bits = bits << 6 | value as u32;
         count += 6;
         if count >= 8 {
@@ -453,7 +534,9 @@ fn from_base64(text: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Refused, any_of, from_utf7, gmail_search, labelled, refusal, to_utf7, unquoted, uid_set};
+    use super::{
+        Refused, any_of, from_utf7, gmail_search, labelled, refusal, to_utf7, uid_set, unquoted,
+    };
 
     #[test]
     fn a_label_reads_as_its_name_and_goes_back_as_imap_spells_it() {
@@ -470,7 +553,10 @@ mod tests {
 
     #[test]
     fn a_search_is_quoted_as_one_argument() {
-        assert_eq!(gmail_search(r#"from:"Alice" in:inbox"#), r#"X-GM-RAW "from:\"Alice\" in:inbox""#);
+        assert_eq!(
+            gmail_search(r#"from:"Alice" in:inbox"#),
+            r#"X-GM-RAW "from:\"Alice\" in:inbox""#
+        );
     }
 
     #[test]
@@ -483,7 +569,10 @@ mod tests {
     #[test]
     fn mails_are_searched_together() {
         assert_eq!(any_of(&[7]), "X-GM-MSGID 7");
-        assert_eq!(any_of(&[7, 8, 9]), "OR OR X-GM-MSGID 7 X-GM-MSGID 8 X-GM-MSGID 9");
+        assert_eq!(
+            any_of(&[7, 8, 9]),
+            "OR OR X-GM-MSGID 7 X-GM-MSGID 8 X-GM-MSGID 9"
+        );
     }
 
     #[test]
@@ -494,14 +583,21 @@ mod tests {
 
     #[test]
     fn only_a_wrong_login_is_refused_and_says_what_to_change() {
-        let Some(Refused(said)) = refusal("[ALERT] Your account is not enabled for IMAP use.") else { panic!() };
+        let Some(Refused(said)) = refusal("[ALERT] Your account is not enabled for IMAP use.")
+        else {
+            panic!()
+        };
         assert!(said.starts_with("IMAP is off"));
-        let Some(Refused(said)) = refusal("[ALERT] Application-specific password required: https://support.google.com/")
+        let Some(Refused(said)) =
+            refusal("[ALERT] Application-specific password required: https://support.google.com/")
         else {
             panic!()
         };
         assert!(said.contains("app password"));
-        let Some(Refused(said)) = refusal("[AUTHENTICATIONFAILED] Invalid credentials (Failure)") else { panic!() };
+        let Some(Refused(said)) = refusal("[AUTHENTICATIONFAILED] Invalid credentials (Failure)")
+        else {
+            panic!()
+        };
         assert!(said.starts_with("Google didn't accept"));
         assert!(refusal("[UNAVAILABLE] Temporary System Error").is_none());
         assert!(refusal("[ALERT] Too many simultaneous connections. (Failure)").is_none());

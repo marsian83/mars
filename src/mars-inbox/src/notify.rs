@@ -81,7 +81,9 @@ pub struct Notification<'a> {
 }
 
 pub fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Shows it and returns the id the daemon gave it.
@@ -99,10 +101,23 @@ pub async fn send(n: Notification<'_>) -> Result<u32> {
     if let Some(error) = n.reply_error {
         hints.insert(REPLY_ERROR_HINT, Value::from(error));
     }
-    let actions: Vec<&str> = n.actions.iter().flat_map(|(key, label)| [*key, *label]).collect();
+    let actions: Vec<&str> = n
+        .actions
+        .iter()
+        .flat_map(|(key, label)| [*key, *label])
+        .collect();
     let id = proxy()
         .await?
-        .notify(n.app, n.replaces, n.icon, n.title, &escape(n.body), &actions, hints, -1)
+        .notify(
+            n.app,
+            n.replaces,
+            n.icon,
+            n.title,
+            &escape(n.body),
+            &actions,
+            hints,
+            -1,
+        )
         .await?;
     Ok(id)
 }
@@ -111,7 +126,10 @@ pub async fn send(n: Notification<'_>) -> Result<u32> {
 /// that serves notifications can change).
 pub async fn replies_inline() -> bool {
     match proxy().await {
-        Ok(proxy) => proxy.get_capabilities().await.is_ok_and(|can| can.iter().any(|c| c == INLINE_REPLY)),
+        Ok(proxy) => proxy
+            .get_capabilities()
+            .await
+            .is_ok_and(|can| can.iter().any(|c| c == INLINE_REPLY)),
         Err(_) => false,
     }
 }

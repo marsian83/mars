@@ -19,7 +19,11 @@ pub fn mime_of(name: &str, bytes: &[u8]) -> &'static str {
         return "application/pdf";
     }
     if bytes.get(4..8) == Some(b"ftyp") {
-        return if name.to_ascii_lowercase().ends_with(".m4a") { "audio/mp4" } else { "video/mp4" };
+        return if name.to_ascii_lowercase().ends_with(".m4a") {
+            "audio/mp4"
+        } else {
+            "video/mp4"
+        };
     }
     if starts(b"OggS") {
         return "audio/ogg";
@@ -27,7 +31,11 @@ pub fn mime_of(name: &str, bytes: &[u8]) -> &'static str {
     if starts(b"ID3") || starts(b"\xFF\xFB") {
         return "audio/mpeg";
     }
-    match name.rsplit_once('.').map(|(_, end)| end.to_ascii_lowercase()).as_deref() {
+    match name
+        .rsplit_once('.')
+        .map(|(_, end)| end.to_ascii_lowercase())
+        .as_deref()
+    {
         Some("txt" | "md" | "log") => "text/plain",
         Some("zip") => "application/zip",
         Some("webm") => "video/webm",

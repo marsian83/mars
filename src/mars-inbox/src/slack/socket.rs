@@ -36,8 +36,14 @@ const START_ARGS: &str = "?agent=client&org_wide_aware=true&agent_version=169508
     &name_tagging=true&only_self_subteams=true&connect_only=true&ms_latest=true";
 
 static TLS: LazyLock<Connector> = LazyLock::new(|| {
-    let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-    Connector::Rustls(TlsConnector::from(Arc::new(ClientConfig::builder().with_root_certificates(roots).with_no_client_auth())))
+    let roots = RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    Connector::Rustls(TlsConnector::from(Arc::new(
+        ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    )))
 });
 
 /// The socket's address with the web client's parameters.
@@ -53,7 +59,10 @@ pub fn with_params(base: &str, token: &str, gateway: &str) -> String {
         ("gateway_server", gateway),
         ("batch_presence_aware", "1"),
     ];
-    let query: Vec<String> = params.iter().map(|(k, v)| format!("{k}={}", encode(v))).collect();
+    let query: Vec<String> = params
+        .iter()
+        .map(|(k, v)| format!("{k}={}", encode(v)))
+        .collect();
     let joiner = if base.contains('?') { '&' } else { '?' };
     format!("{base}{joiner}{}", query.join("&"))
 }
@@ -64,10 +73,17 @@ async fn address(sl: &Sl, api: &Api) -> String {
         return url;
     }
     let gateway = format!("{}-1", api.team);
-    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let text = |v: &Value, key: &str| {
+        v.get(key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
     match api.call("client.getWebSocketURL", &[]).await {
         Ok(answer) => {
-            if let Some(url) = text(&answer, "primary_websocket_url").or_else(|| text(&answer, "url")) {
+            if let Some(url) =
+                text(&answer, "primary_websocket_url").or_else(|| text(&answer, "url"))
+            {
                 let gateway = text(&answer, "routing_context").unwrap_or(gateway);
                 return with_params(&url, &api.token, &gateway);
             }
@@ -85,17 +101,28 @@ async fn address(sl: &Sl, api: &Api) -> String {
     with_params(PRIMARY, &api.token, &gateway)
 }
 
-type Socket = tokio_websockets::WebSocketStream<tokio_websockets::MaybeTlsStream<tokio::net::TcpStream>>;
+type Socket =
+    tokio_websockets::WebSocketStream<tokio_websockets::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn connect(url: &str, api: &Api) -> Result<Socket> {
-    let uri: Uri = url.parse().map_err(|e| anyhow!("the socket's address: {e}"))?;
+    let uri: Uri = url
+        .parse()
+        .map_err(|e| anyhow!("the socket's address: {e}"))?;
     let header = |value: &str| HeaderValue::from_str(value).map_err(|e| anyhow!("{e}"));
     let builder = ClientBuilder::from_uri(uri)
         .connector(&TLS)
-        .add_header(HeaderName::from_static("origin"), HeaderValue::from_static("https://app.slack.com"))?
-        .add_header(HeaderName::from_static("cookie"), header(&format!("d={}", api.d))?)?
+        .add_header(
+            HeaderName::from_static("origin"),
+            HeaderValue::from_static("https://app.slack.com"),
+        )?
+        .add_header(
+            HeaderName::from_static("cookie"),
+            header(&format!("d={}", api.d))?,
+        )?
         .add_header(HeaderName::from_static("user-agent"), header(&api.ua)?)?;
-    let (socket, _) = tokio::time::timeout(CONNECT_FOR, builder.connect()).await.map_err(|_| anyhow!("Slack's socket didn't answer"))??;
+    let (socket, _) = tokio::time::timeout(CONNECT_FOR, builder.connect())
+        .await
+        .map_err(|_| anyhow!("Slack's socket didn't answer"))??;
     Ok(socket)
 }
 
@@ -145,7 +172,14 @@ pub async fn run(sl: &Arc<Sl>) {
 }
 
 /// One connection, until it ends; `hello` turns true once Slack says hello on it.
-async fn serve(sl: &Arc<Sl>, api: &Api, socket: Socket, first: bool, down_since: Option<Instant>, hello: &mut bool) -> Result<()> {
+async fn serve(
+    sl: &Arc<Sl>,
+    api: &Api,
+    socket: Socket,
+    first: bool,
+    down_since: Option<Instant>,
+    hello: &mut bool,
+) -> Result<()> {
     let (tx, mut outgoing) = mpsc::unbounded_channel::<String>();
     *sl.outbox.lock().unwrap() = Some(tx);
     let (mut sink, mut stream) = socket.split();
@@ -233,7 +267,13 @@ mod tests {
         assert!(url.starts_with("wss://wss-primary.slack.com/?token=xoxc-1-2&sync_desync=1&slack_client=desktop&start_args=%3Fagent%3Dclient%26"));
         assert!(url.ends_with("&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=T1-1&batch_presence_aware=1"));
         assert!(url.parse::<Uri>().is_ok());
-        let given = with_params("wss://wss-primary.slack.com/websocket/abc?ticket=1", "xoxc-1", "T1-1");
-        assert!(given.starts_with("wss://wss-primary.slack.com/websocket/abc?ticket=1&token=xoxc-1&"));
+        let given = with_params(
+            "wss://wss-primary.slack.com/websocket/abc?ticket=1",
+            "xoxc-1",
+            "T1-1",
+        );
+        assert!(
+            given.starts_with("wss://wss-primary.slack.com/websocket/abc?ticket=1&token=xoxc-1&")
+        );
     }
 }

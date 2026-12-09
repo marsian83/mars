@@ -88,11 +88,20 @@ pub struct Gm {
 
 impl Gm {
     fn login(&self) -> Result<Login> {
-        self.login.lock().unwrap().clone().ok_or_else(|| anyhow!("not signed in"))
+        self.login
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| anyhow!("not signed in"))
     }
 
     fn address(&self) -> String {
-        self.login.lock().unwrap().as_ref().map(|login| login.address.clone()).unwrap_or_default()
+        self.login
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|login| login.address.clone())
+            .unwrap_or_default()
     }
 
     fn folders(&self) -> Folders {
@@ -134,13 +143,19 @@ impl Gm {
     /// Runs `job` on the working connection (each exchange in it given up on after
     /// imap::LONGEST). A connection that broke on the way is let go: the next job opens a
     /// fresh one.
-    async fn with_session<T>(&self, job: impl AsyncFnOnce(&mut Session, &Folders) -> Result<T>) -> Result<T> {
+    async fn with_session<T>(
+        &self,
+        job: impl AsyncFnOnce(&mut Session, &Folders) -> Result<T>,
+    ) -> Result<T> {
         let mut work = self.work.lock().await;
         let mut session = self.alive_or_fresh(work.take()).await?;
         let folders = self.folders();
         let done = job(&mut session, &folders).await;
         if !matches!(&done, Err(e) if imap::broken(e)) {
-            *work = Some(Kept { session, used: Instant::now() });
+            *work = Some(Kept {
+                session,
+                used: Instant::now(),
+            });
         }
         done
     }
@@ -148,7 +163,9 @@ impl Gm {
     /// The kept connection, unless it sat quiet long enough to have been dropped on the way
     /// and doesn't answer a NOOP: then a fresh one.
     async fn alive_or_fresh(&self, kept: Option<Kept>) -> Result<Session> {
-        let Some(mut kept) = kept else { return self.open().await };
+        let Some(mut kept) = kept else {
+            return self.open().await;
+        };
         if kept.used.elapsed() < QUIET_FOR || imap::answers(&mut kept.session).await {
             return Ok(kept.session);
         }
@@ -158,9 +175,16 @@ impl Gm {
 
     /// The mail kept as `message` in `chat`, and its text.
     fn kept(&self, chat: &str, message: &str) -> Result<Mail> {
-        let (raw, _) = self.store.raw(chat, message)?.ok_or_else(|| anyhow!("no such mail"))?;
+        let (raw, _) = self
+            .store
+            .raw(chat, message)?
+            .ok_or_else(|| anyhow!("no such mail"))?;
         let mut mail: Mail = serde_json::from_slice(&raw.unwrap_or_default())?;
-        mail.text = self.store.message(chat, message)?.map(|shown| shown.text).unwrap_or_default();
+        mail.text = self
+            .store
+            .message(chat, message)?
+            .map(|shown| shown.text)
+            .unwrap_or_default();
         Ok(mail)
     }
 
@@ -215,7 +239,9 @@ impl Gm {
     /// there is, and trying again later while Gmail can't be reached.
     async fn connect(&self) -> Result<()> {
         loop {
-            let Err(e) = self.with_session(async |_, _| Ok(())).await else { return Ok(()) };
+            let Err(e) = self.with_session(async |_, _| Ok(())).await else {
+                return Ok(());
+            };
             match e.downcast_ref::<Refused>() {
                 Some(why) => self.refused(why).await?,
                 None => {
@@ -233,11 +259,25 @@ impl Backend for Gm {
         Box::pin(async move { send::reply(self, chat, reply_to, text, false, &[]).await })
     }
 
-    fn send_file<'a>(&'a self, chat: &'a str, path: &'a str, caption: &'a str) -> Reply<'a, String> {
-        Box::pin(async move { send::reply(self, chat, "", caption, false, &[path.to_string()]).await })
+    fn send_file<'a>(
+        &'a self,
+        chat: &'a str,
+        path: &'a str,
+        caption: &'a str,
+    ) -> Reply<'a, String> {
+        Box::pin(
+            async move { send::reply(self, chat, "", caption, false, &[path.to_string()]).await },
+        )
     }
 
-    fn reply<'a>(&'a self, chat: &'a str, message: &'a str, text: &'a str, everyone: bool, files: &'a [String]) -> Reply<'a, String> {
+    fn reply<'a>(
+        &'a self,
+        chat: &'a str,
+        message: &'a str,
+        text: &'a str,
+        everyone: bool,
+        files: &'a [String],
+    ) -> Reply<'a, String> {
         Box::pin(async move { send::reply(self, chat, message, text, everyone, files).await })
     }
 
@@ -254,7 +294,8 @@ impl Backend for Gm {
     fn mark_unread<'a>(&'a self, chat: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
             sync::change_newest(self, chat, "-FLAGS.SILENT (\\Seen)").await?;
-            self.store.describe_chat(chat, true, None, Some(1), None, None)?;
+            self.store
+                .describe_chat(chat, true, None, Some(1), None, None)?;
             self.chat_changed(chat).await;
             Ok(())
         })
@@ -262,9 +303,14 @@ impl Backend for Gm {
 
     fn archive<'a>(&'a self, chat: &'a str, archived: bool) -> Reply<'a, ()> {
         Box::pin(async move {
-            let change = if archived { "-X-GM-LABELS (\\Inbox)" } else { "+X-GM-LABELS (\\Inbox)" };
+            let change = if archived {
+                "-X-GM-LABELS (\\Inbox)"
+            } else {
+                "+X-GM-LABELS (\\Inbox)"
+            };
             sync::change_thread(self, chat, change).await?;
-            self.store.describe_chat(chat, true, None, None, None, Some(archived))?;
+            self.store
+                .describe_chat(chat, true, None, None, None, Some(archived))?;
             if archived {
                 self.notes.forget(chat).await;
             }
@@ -275,7 +321,11 @@ impl Backend for Gm {
 
     fn star<'a>(&'a self, chat: &'a str, message: &'a str, starred: bool) -> Reply<'a, ()> {
         Box::pin(async move {
-            let change = if starred { "+FLAGS.SILENT (\\Flagged)" } else { "-FLAGS.SILENT (\\Flagged)" };
+            let change = if starred {
+                "+FLAGS.SILENT (\\Flagged)"
+            } else {
+                "-FLAGS.SILENT (\\Flagged)"
+            };
             sync::change_mail(self, message, change).await?;
             if self.store.set_starred(chat, message, starred)? {
                 self.announce(chat, message).await;
@@ -389,7 +439,12 @@ impl Backend for Gm {
 
     fn sign_in<'a>(&'a self, address: &'a str, password: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
-            let waiting = self.signing_in.lock().unwrap().take().ok_or_else(|| anyhow!("not waiting for a sign-in"))?;
+            let waiting = self
+                .signing_in
+                .lock()
+                .unwrap()
+                .take()
+                .ok_or_else(|| anyhow!("not waiting for a sign-in"))?;
             let login = Login::typed(address, password);
             let (session, folders) = match imap::connect(&login.address, &login.password).await {
                 Ok(opened) => opened,
@@ -400,7 +455,10 @@ impl Backend for Gm {
             };
             login.save(&self.state_dir)?;
             *self.folders.lock().unwrap() = folders;
-            *self.work.lock().await = Some(Kept { session, used: Instant::now() });
+            *self.work.lock().await = Some(Kept {
+                session,
+                used: Instant::now(),
+            });
             *self.login.lock().unwrap() = Some(login);
             self.signed_in.notify_one();
             if waiting.send(()).is_err() {
@@ -411,7 +469,9 @@ impl Backend for Gm {
     }
 
     fn dress(&self, chat: &str, message: &mut Shown) {
-        let Ok(mail) = self.kept(chat, &message.id) else { return };
+        let Ok(mail) = self.kept(chat, &message.id) else {
+            return;
+        };
         message.name = mail.from.called().to_string();
         message.title = mail.subject;
         message.html = mail.html;
@@ -485,7 +545,8 @@ pub async fn run(account: crate::Account) -> Result<()> {
 
     let for_buttons = gm.clone();
     tokio::spawn(async move {
-        let watched = crate::notify::watch(|outcome| notes::on_outcome(&for_buttons, outcome)).await;
+        let watched =
+            crate::notify::watch(|outcome| notes::on_outcome(&for_buttons, outcome)).await;
         if let Err(e) = watched {
             error!("notification buttons: {e}");
         }
@@ -493,7 +554,10 @@ pub async fn run(account: crate::Account) -> Result<()> {
 
     match Login::load(&gm.state_dir) {
         Some(login) => *gm.login.lock().unwrap() = Some(login),
-        None => gm.wait_for_sign_in(gm.store.meta("account").as_deref().unwrap_or_default()).await,
+        None => {
+            gm.wait_for_sign_in(gm.store.meta("account").as_deref().unwrap_or_default())
+                .await
+        }
     }
     gm.set_state(State::Connecting, "").await;
     gm.connect().await?;

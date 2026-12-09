@@ -32,7 +32,12 @@ pub async fn fetch(sl: &Arc<Sl>, chat: &str, parent: &str) -> Result<()> {
             form.push(("cursor", &cursor));
         }
         let page = api.call("conversations.replies", &form).await?;
-        for message in page.get("messages").and_then(Value::as_array).into_iter().flatten() {
+        for message in page
+            .get("messages")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             match sync::keep(sl, chat, message, false) {
                 Ok(Some((incoming, _))) => wanted.push(incoming.sender),
                 Ok(None) => {}
@@ -40,7 +45,11 @@ pub async fn fetch(sl: &Arc<Sl>, chat: &str, parent: &str) -> Result<()> {
             }
             super::emoji_wanted(sl, message);
         }
-        cursor = page.pointer("/response_metadata/next_cursor").and_then(Value::as_str).unwrap_or_default().to_string();
+        cursor = page
+            .pointer("/response_metadata/next_cursor")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         if cursor.is_empty() {
             break;
         }
@@ -64,7 +73,10 @@ pub async fn listing(sl: &Arc<Sl>, chat: &str, parent: &str, before: i64) -> Res
     {
         let mut fetched = sl.replies_fetched.lock().unwrap();
         let key = (chat.to_string(), parent.to_string());
-        if fetched.get(&key).is_some_and(|at| at.elapsed() < AGAIN_AFTER) {
+        if fetched
+            .get(&key)
+            .is_some_and(|at| at.elapsed() < AGAIN_AFTER)
+        {
             return Ok(());
         }
         fetched.insert(key, Instant::now());
@@ -73,9 +85,20 @@ pub async fn listing(sl: &Arc<Sl>, chat: &str, parent: &str, before: i64) -> Res
 }
 
 /// Sends `text` among `parent`'s replies (and to the chat too with `in_chat`); its id.
-pub async fn send(sl: &Arc<Sl>, chat: &str, parent: &str, text: &str, in_chat: bool) -> Result<String> {
+pub async fn send(
+    sl: &Arc<Sl>,
+    chat: &str,
+    parent: &str,
+    text: &str,
+    in_chat: bool,
+) -> Result<String> {
     let written = super::text::write(text, &sl.channels());
-    let mut form = vec![("channel", chat), ("text", written.as_str()), ("link_names", "true"), ("unfurl_links", "true")];
+    let mut form = vec![
+        ("channel", chat),
+        ("text", written.as_str()),
+        ("link_names", "true"),
+        ("unfurl_links", "true"),
+    ];
     if !parent.is_empty() {
         form.push(("thread_ts", parent));
         if in_chat {
@@ -83,7 +106,11 @@ pub async fn send(sl: &Arc<Sl>, chat: &str, parent: &str, text: &str, in_chat: b
         }
     }
     let sent = sl.api()?.call("chat.postMessage", &form).await?;
-    let ts = sent.get("ts").and_then(Value::as_str).unwrap_or_default().to_string();
+    let ts = sent
+        .get("ts")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     if let Some(mut message) = sent.get("message").cloned() {
         if message.get("ts").is_none() {
             message["ts"] = Value::String(ts.clone());
@@ -107,10 +134,20 @@ pub async fn send(sl: &Arc<Sl>, chat: &str, parent: &str, text: &str, in_chat: b
 }
 
 pub async fn follow(sl: &Arc<Sl>, chat: &str, parent: &str, on: bool) -> Result<()> {
-    let method = if on { "subscriptions.thread.add" } else { "subscriptions.thread.remove" };
-    match sl.api()?.call(method, &[("channel", chat), ("thread_ts", parent)]).await {
+    let method = if on {
+        "subscriptions.thread.add"
+    } else {
+        "subscriptions.thread.remove"
+    };
+    match sl
+        .api()?
+        .call(method, &[("channel", chat), ("thread_ts", parent)])
+        .await
+    {
         Ok(_) => {}
-        Err(e) if e.is::<Unavailable>() => bail!("this workspace doesn't let replies be followed from here"),
+        Err(e) if e.is::<Unavailable>() => {
+            bail!("this workspace doesn't let replies be followed from here")
+        }
         Err(e) => return Err(e),
     }
     sl.store.set_following(chat, parent, on)?;
@@ -122,10 +159,28 @@ pub async fn follow(sl: &Arc<Sl>, chat: &str, parent: &str, on: bool) -> Result<
 
 /// Marks a message's replies read up to the newest held, on Slack too where they're followed.
 pub async fn mark_read(sl: &Arc<Sl>, chat: &str, parent: &str) -> Result<()> {
-    let newest = sl.store.newest_reply(chat, parent).map(|(id, _)| id).unwrap_or_else(|| parent.to_string());
-    let following = sl.store.replies_of(chat, parent).is_some_and(|r| r.following);
+    let newest = sl
+        .store
+        .newest_reply(chat, parent)
+        .map(|(id, _)| id)
+        .unwrap_or_else(|| parent.to_string());
+    let following = sl
+        .store
+        .replies_of(chat, parent)
+        .is_some_and(|r| r.following);
     if following {
-        let marked = sl.api()?.call("subscriptions.thread.mark", &[("channel", chat), ("thread_ts", parent), ("ts", &newest), ("read", "1")]).await;
+        let marked = sl
+            .api()?
+            .call(
+                "subscriptions.thread.mark",
+                &[
+                    ("channel", chat),
+                    ("thread_ts", parent),
+                    ("ts", &newest),
+                    ("read", "1"),
+                ],
+            )
+            .await;
         match marked {
             Ok(_) => {}
             Err(e) if e.is::<Unavailable>() => info!("replies are read here only: {e}"),
@@ -151,11 +206,18 @@ pub async fn followed(sl: &Arc<Sl>) -> Result<()> {
             form.push(("current_ts", &current));
         }
         let page = api.call("subscriptions.thread.getView", &form).await?;
-        let threads = page.get("threads").and_then(Value::as_array).cloned().unwrap_or_default();
+        let threads = page
+            .get("threads")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         for thread in &threads {
             take_thread(sl, thread);
         }
-        let last = threads.last().and_then(|t| t.pointer("/root_msg/latest_reply")).and_then(Value::as_str);
+        let last = threads
+            .last()
+            .and_then(|t| t.pointer("/root_msg/latest_reply"))
+            .and_then(Value::as_str);
         match (last, page.get("has_more").and_then(Value::as_bool)) {
             (Some(last), Some(true)) => current = last.to_string(),
             _ => break,
@@ -167,12 +229,18 @@ pub async fn followed(sl: &Arc<Sl>) -> Result<()> {
 
 /// One followed message from the Threads view: it, its newest replies, how many are unread.
 fn take_thread(sl: &Arc<Sl>, thread: &Value) {
-    let Some(root) = thread.get("root_msg") else { return };
+    let Some(root) = thread.get("root_msg") else {
+        return;
+    };
     let text = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or_default().to_string();
-    let chat = [text(root.get("channel")), text(thread.get("channel_id")), text(thread.get("channel"))]
-        .into_iter()
-        .find(|c| !c.is_empty())
-        .unwrap_or_default();
+    let chat = [
+        text(root.get("channel")),
+        text(thread.get("channel_id")),
+        text(thread.get("channel")),
+    ]
+    .into_iter()
+    .find(|c| !c.is_empty())
+    .unwrap_or_default();
     let parent = text(root.get("ts"));
     if chat.is_empty() || parent.is_empty() {
         return;
@@ -180,12 +248,18 @@ fn take_thread(sl: &Arc<Sl>, thread: &Value) {
     let kept = (|| -> Result<()> {
         sync::keep(sl, &chat, root, false)?;
         sl.store.set_following(&chat, &parent, true)?;
-        for reply in thread.get("latest_replies").and_then(Value::as_array).into_iter().flatten() {
+        for reply in thread
+            .get("latest_replies")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             sync::keep(sl, &chat, reply, false)?;
         }
         if let Some(unread) = thread.get("unread_replies").and_then(Value::as_array) {
             let read = text(root.get("last_read"));
-            sl.store.set_replies_read(&chat, &parent, &read, unread.len() as u32)?;
+            sl.store
+                .set_replies_read(&chat, &parent, &read, unread.len() as u32)?;
         }
         Ok(())
     })();
@@ -197,7 +271,13 @@ fn take_thread(sl: &Arc<Sl>, thread: &Value) {
 /// Slack says replies were followed, unfollowed or read elsewhere (`thread_subscribed`,
 /// `thread_unsubscribed`, `thread_marked`).
 pub async fn on_subscription(sl: &Arc<Sl>, subscription: &Value, following: Option<bool>) {
-    let text = |key: &str| subscription.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let text = |key: &str| {
+        subscription
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
     let (chat, parent, read) = (text("channel"), text("thread_ts"), text("last_read"));
     if chat.is_empty() || parent.is_empty() {
         return;
@@ -208,8 +288,16 @@ pub async fn on_subscription(sl: &Arc<Sl>, subscription: &Value, following: Opti
         }
         let mut unread = sl.store.replies_of(&chat, &parent).map_or(0, |r| r.unread);
         if !read.is_empty() {
-            let newest = sl.store.newest_reply(&chat, &parent).map(|(id, _)| id).unwrap_or_default();
-            let last = sl.store.replies_of(&chat, &parent).map(|r| r.last_ts).unwrap_or(0);
+            let newest = sl
+                .store
+                .newest_reply(&chat, &parent)
+                .map(|(id, _)| id)
+                .unwrap_or_default();
+            let last = sl
+                .store
+                .replies_of(&chat, &parent)
+                .map(|r| r.last_ts)
+                .unwrap_or(0);
             unread = match subscription.get("unread_count").and_then(Value::as_u64) {
                 Some(n) => n as u32,
                 None if sync::later(&newest, &read) || last > sync::seconds(&read) => unread.max(1),
@@ -239,7 +327,9 @@ pub fn threads_list(sl: &Sl, before: i64, limit: u32) -> Vec<crate::store::Shown
     let followed = sl.store.followed_replies(limit).unwrap_or_default();
     let mut shown = Vec::with_capacity(followed.len());
     for (chat, parent) in followed.into_iter().rev() {
-        let Ok(Some(mut message)) = sl.store.message(&chat, &parent) else { continue };
+        let Ok(Some(mut message)) = sl.store.message(&chat, &parent) else {
+            continue;
+        };
         sl.dress_in(&chat, &mut message);
         message.origin_name = sl.chat_title(&chat);
         message.origin = chat;

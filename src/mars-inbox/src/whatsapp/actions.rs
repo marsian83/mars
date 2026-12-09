@@ -17,18 +17,24 @@ fn local_only(id: &str) -> bool {
 }
 
 fn found(wa: &Wa, chat: &str, message: &str) -> Result<Shown> {
-    wa.store.message(chat, message)?.ok_or_else(|| anyhow!("no such message"))
+    wa.store
+        .message(chat, message)?
+        .ok_or_else(|| anyhow!("no such message"))
 }
 
 /// The message as WhatsApp had it, where we kept that; else its text.
 fn content(wa: &Wa, chat: &str, shown: &Shown) -> Result<wa::Message> {
     let raw = wa.store.raw(chat, &shown.id)?.and_then(|(raw, _)| raw);
-    Ok(raw.and_then(|raw| codec::message_decode(&raw).ok()).unwrap_or_else(|| wa::Message::text(shown.text.clone())))
+    Ok(raw
+        .and_then(|raw| codec::message_decode(&raw).ok())
+        .unwrap_or_else(|| wa::Message::text(shown.text.clone())))
 }
 
 /// Changes the text of one of our own messages, for everyone.
 pub async fn edit(wa: &Wa, chat: &str, message: &str, text: &str) -> Result<()> {
-    let jid: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+    let jid: Jid = chat
+        .parse()
+        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
     let client = wa.client()?;
     let target = found(wa, chat, message)?;
     if !target.me || target.kind != "text" {
@@ -57,7 +63,10 @@ pub async fn edit(wa: &Wa, chat: &str, message: &str, text: &str) -> Result<()> 
     let id = MessageId::new(message).map_err(|e| anyhow!("{e}"))?;
     let to = MessageRef::new(&jid, id, None, true).map_err(|e| anyhow!("{e}"))?;
     let raw = codec::message_to_vec(&changed);
-    client.edit_message(EditRequest::new(to, changed)).await.map_err(|e| anyhow!("{e}"))?;
+    client
+        .edit_message(EditRequest::new(to, changed))
+        .await
+        .map_err(|e| anyhow!("{e}"))?;
     wa.store.edit_message(chat, message, text)?;
     wa.store.set_raw(chat, message, &raw)?;
     if let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, message)) {
@@ -74,19 +83,31 @@ pub async fn delete(wa: &Wa, chat: &str, message: &str, everyone: bool) -> Resul
         bail!("it is deleted already");
     }
     if !local_only(message) {
-        let jid: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+        let jid: Jid = chat
+            .parse()
+            .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
         let client = wa.client()?;
-        let sender: Option<Jid> = if target.me { None } else { target.sender.parse().ok() };
+        let sender: Option<Jid> = if target.me {
+            None
+        } else {
+            target.sender.parse().ok()
+        };
         if everyone {
             let kind = match (&sender, is_group(chat)) {
                 (None, _) => RevokeType::Sender,
-                (Some(sender), true) => RevokeType::Admin { original_sender: sender.clone() },
+                (Some(sender), true) => RevokeType::Admin {
+                    original_sender: sender.clone(),
+                },
                 (Some(_), false) => bail!("someone else's message can only be deleted for you"),
             };
-            client.revoke_message_raw(jid, message, kind).await.map_err(|e| anyhow!("{e}"))?;
+            client
+                .revoke_message_raw(jid, message, kind)
+                .await
+                .map_err(|e| anyhow!("{e}"))?;
         } else {
             let id = MessageId::new(message).map_err(|e| anyhow!("{e}"))?;
-            let to = MessageRef::new(&jid, id, sender.as_ref(), target.me).map_err(|e| anyhow!("{e}"))?;
+            let to = MessageRef::new(&jid, id, sender.as_ref(), target.me)
+                .map_err(|e| anyhow!("{e}"))?;
             client
                 .chat_actions()
                 .delete_message_for_me(&to, true, Some(target.ts))
@@ -137,7 +158,14 @@ fn forwarded(mut message: wa::Message) -> Result<wa::Message> {
             })*
         };
     }
-    mark!(extended_text_message, image_message, video_message, audio_message, document_message, sticker_message);
+    mark!(
+        extended_text_message,
+        image_message,
+        video_message,
+        audio_message,
+        document_message,
+        sticker_message
+    );
     bail!("this kind of message can't be forwarded from here yet")
 }
 
@@ -150,7 +178,8 @@ pub async fn forward(wa: &Wa, chat: &str, message: &str, to: &str) -> Result<Str
         bail!("there is nothing to forward in that");
     }
     let outgoing = forwarded(content(wa, chat, &original)?.into_base_message())?;
-    let (kind, text) = incoming::summary(&outgoing).ok_or_else(|| anyhow!("nothing to forward in that"))?;
+    let (kind, text) =
+        incoming::summary(&outgoing).ok_or_else(|| anyhow!("nothing to forward in that"))?;
     let raw = codec::message_to_vec(&outgoing);
     let sent = super::send_in(wa, client, to, jid, outgoing).await?;
     let id = sent.message_id.to_string();
@@ -187,7 +216,10 @@ mod tests {
         let text = forwarded(wa::Message::text("hi")).unwrap();
         let extended = text.extended_text_message.as_option().unwrap();
         assert_eq!(extended.text.as_deref(), Some("hi"));
-        assert_eq!(extended.context_info.as_option().unwrap().is_forwarded, Some(true));
+        assert_eq!(
+            extended.context_info.as_option().unwrap().is_forwarded,
+            Some(true)
+        );
 
         let mut image = wa::message::ImageMessage::default();
         image.caption = Some("the hills".to_string());
@@ -197,9 +229,18 @@ mod tests {
         let mut photo = wa::Message::default();
         *photo.image_message.get_or_insert_default() = image;
         let photo = forwarded(photo).unwrap();
-        let context = photo.image_message.as_option().unwrap().context_info.as_option().unwrap();
+        let context = photo
+            .image_message
+            .as_option()
+            .unwrap()
+            .context_info
+            .as_option()
+            .unwrap();
         // sent on as itself, not as the answer it once was
-        assert_eq!((context.is_forwarded, context.stanza_id.as_deref()), (Some(true), None));
+        assert_eq!(
+            (context.is_forwarded, context.stanza_id.as_deref()),
+            (Some(true), None)
+        );
 
         assert!(forwarded(wa::Message::default()).is_err());
         assert!(local_only("call-1") && !local_only("3EB0"));

@@ -37,7 +37,10 @@ impl Store {
     pub fn set_pinned(&self, chat: &str, is_group: bool, since: i64) -> Result<()> {
         let db = self.db.lock().unwrap();
         Self::chat_exists(&db, chat, is_group)?;
-        db.execute("UPDATE chats SET pinned = ?2 WHERE id = ?1", params![chat, since.max(0)])?;
+        db.execute(
+            "UPDATE chats SET pinned = ?2 WHERE id = ?1",
+            params![chat, since.max(0)],
+        )?;
         Ok(())
     }
 
@@ -45,7 +48,10 @@ impl Store {
     pub fn set_marked(&self, chat: &str, is_group: bool, marked: bool) -> Result<()> {
         let db = self.db.lock().unwrap();
         Self::chat_exists(&db, chat, is_group)?;
-        db.execute("UPDATE chats SET marked = ?2 WHERE id = ?1", params![chat, marked])?;
+        db.execute(
+            "UPDATE chats SET marked = ?2 WHERE id = ?1",
+            params![chat, marked],
+        )?;
         Ok(())
     }
 
@@ -53,27 +59,41 @@ impl Store {
     /// Only a chat there is already (a group's members aren't made chats by it).
     pub fn set_stranger(&self, chat: &str, stranger: bool) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE chats SET stranger = ?2 WHERE id = ?1", params![chat, stranger])?;
+        db.execute(
+            "UPDATE chats SET stranger = ?2 WHERE id = ?1",
+            params![chat, stranger],
+        )?;
         Ok(())
     }
 
     /// What kind of chat it is: "channel", "forum", ... (set_kind), or empty.
     pub fn kind(&self, chat: &str) -> String {
         let db = self.db.lock().unwrap();
-        db.query_row("SELECT kind FROM chats WHERE id = ?1", params![chat], |row| row.get(0)).unwrap_or_default()
+        db.query_row(
+            "SELECT kind FROM chats WHERE id = ?1",
+            params![chat],
+            |row| row.get(0),
+        )
+        .unwrap_or_default()
     }
 
     /// What kind of chat it is ("channel", "forum", ...), and whether you can write in it.
     pub fn set_kind(&self, chat: &str, kind: &str, readonly: bool) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE chats SET kind = ?2, readonly = ?3 WHERE id = ?1", params![chat, kind, readonly])?;
+        db.execute(
+            "UPDATE chats SET kind = ?2, readonly = ?3 WHERE id = ?1",
+            params![chat, kind, readonly],
+        )?;
         Ok(())
     }
 
     /// A mail thread's own labels, by name.
     pub fn set_labels(&self, chat: &str, labels: &[String]) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE chats SET labels = ?2 WHERE id = ?1", params![chat, labels.join("\n")])?;
+        db.execute(
+            "UPDATE chats SET labels = ?2 WHERE id = ?1",
+            params![chat, labels.join("\n")],
+        )?;
         Ok(())
     }
 
@@ -81,7 +101,10 @@ impl Store {
     pub fn set_draft(&self, chat: &str, is_group: bool, draft: &str) -> Result<()> {
         let db = self.db.lock().unwrap();
         Self::chat_exists(&db, chat, is_group)?;
-        db.execute("UPDATE chats SET draft = ?2 WHERE id = ?1", params![chat, draft])?;
+        db.execute(
+            "UPDATE chats SET draft = ?2 WHERE id = ?1",
+            params![chat, draft],
+        )?;
         Ok(())
     }
 
@@ -89,7 +112,10 @@ impl Store {
     /// that is only a draft so far).
     pub fn set_last(&self, chat: &str, ts: i64, line: &str) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE chats SET last_ts = ?2, last_text = ?3 WHERE id = ?1", params![chat, ts, preview(line)])?;
+        db.execute(
+            "UPDATE chats SET last_ts = ?2, last_text = ?3 WHERE id = ?1",
+            params![chat, ts, preview(line)],
+        )?;
         Ok(())
     }
 
@@ -113,19 +139,37 @@ impl Store {
         }
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        let exists: bool =
-            tx.query_row("SELECT COUNT(*) FROM chats WHERE id = ?1", params![from], |row| row.get(0))?;
+        let exists: bool = tx.query_row(
+            "SELECT COUNT(*) FROM chats WHERE id = ?1",
+            params![from],
+            |row| row.get(0),
+        )?;
         if exists {
             Self::chat_exists(&tx, into, false)?;
-            tx.execute("UPDATE OR IGNORE messages SET chat = ?2 WHERE chat = ?1", params![from, into])?;
+            tx.execute(
+                "UPDATE OR IGNORE messages SET chat = ?2 WHERE chat = ?1",
+                params![from, into],
+            )?;
             tx.execute("DELETE FROM messages WHERE chat = ?1", params![from])?;
-            tx.execute("UPDATE OR IGNORE reactions SET chat = ?2 WHERE chat = ?1", params![from, into])?;
+            tx.execute(
+                "UPDATE OR IGNORE reactions SET chat = ?2 WHERE chat = ?1",
+                params![from, into],
+            )?;
             tx.execute("DELETE FROM reactions WHERE chat = ?1", params![from])?;
-            tx.execute("UPDATE OR IGNORE votes SET chat = ?2 WHERE chat = ?1", params![from, into])?;
-            tx.execute("UPDATE OR IGNORE pins SET chat = ?2 WHERE chat = ?1", params![from, into])?;
+            tx.execute(
+                "UPDATE OR IGNORE votes SET chat = ?2 WHERE chat = ?1",
+                params![from, into],
+            )?;
+            tx.execute(
+                "UPDATE OR IGNORE pins SET chat = ?2 WHERE chat = ?1",
+                params![from, into],
+            )?;
             tx.execute("DELETE FROM pins WHERE chat = ?1", params![from])?;
             tx.execute("DELETE FROM votes WHERE chat = ?1", params![from])?;
-            tx.execute("UPDATE OR IGNORE reasked SET chat = ?2 WHERE chat = ?1", params![from, into])?;
+            tx.execute(
+                "UPDATE OR IGNORE reasked SET chat = ?2 WHERE chat = ?1",
+                params![from, into],
+            )?;
             tx.execute("DELETE FROM reasked WHERE chat = ?1", params![from])?;
             tx.execute(
                 "UPDATE chats SET
@@ -150,7 +194,10 @@ impl Store {
                 push_name = COALESCE(NULLIF(people.push_name, ''), excluded.push_name)",
             params![from, into],
         )?;
-        tx.execute("UPDATE people SET alias_of = ?2 WHERE id = ?1", params![from, into])?;
+        tx.execute(
+            "UPDATE people SET alias_of = ?2 WHERE id = ?1",
+            params![from, into],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -170,18 +217,25 @@ impl Store {
 
     pub fn set_read(&self, chat: &str) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE chats SET unread = 0, marked = 0, mentioned = 0 WHERE id = ?1", params![chat])?;
+        db.execute(
+            "UPDATE chats SET unread = 0, marked = 0, mentioned = 0 WHERE id = ?1",
+            params![chat],
+        )?;
         Ok(())
     }
 
     /// A group's subject, if we have it.
     pub fn group_name(&self, chat: &str) -> Option<String> {
         let db = self.db.lock().unwrap();
-        db.query_row("SELECT NULLIF(name, '') FROM chats WHERE id = ?1", params![chat], |row| row.get(0))
-            .optional()
-            .ok()
-            .flatten()
-            .flatten()
+        db.query_row(
+            "SELECT NULLIF(name, '') FROM chats WHERE id = ?1",
+            params![chat],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .flatten()
     }
 
     pub fn muted(&self, chat: &str) -> bool {
@@ -224,31 +278,51 @@ impl Store {
     pub fn set_expiration(&self, chat: &str, is_group: bool, seconds: u32) -> Result<()> {
         let db = self.db.lock().unwrap();
         Self::chat_exists(&db, chat, is_group)?;
-        db.execute("UPDATE chats SET expiration = ?2 WHERE id = ?1", params![chat, seconds])?;
+        db.execute(
+            "UPDATE chats SET expiration = ?2 WHERE id = ?1",
+            params![chat, seconds],
+        )?;
         Ok(())
     }
 
     pub fn expiration(&self, chat: &str) -> u32 {
         let db = self.db.lock().unwrap();
-        db.query_row("SELECT expiration FROM chats WHERE id = ?1", params![chat], |row| row.get(0)).unwrap_or(0)
+        db.query_row(
+            "SELECT expiration FROM chats WHERE id = ?1",
+            params![chat],
+            |row| row.get(0),
+        )
+        .unwrap_or(0)
     }
 
     pub fn set_mentioned(&self, chat: &str) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE chats SET mentioned = 1 WHERE id = ?1", params![chat])?;
+        db.execute(
+            "UPDATE chats SET mentioned = 1 WHERE id = ?1",
+            params![chat],
+        )?;
         Ok(())
     }
 
     /// Something unread names you, or (no longer) nothing does: as the service counts it.
     pub fn set_mention(&self, chat: &str, mentioned: bool) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE chats SET mentioned = ?2 WHERE id = ?1", params![chat, mentioned])?;
+        db.execute(
+            "UPDATE chats SET mentioned = ?2 WHERE id = ?1",
+            params![chat, mentioned],
+        )?;
         Ok(())
     }
 
     /// The one person a one-to-one chat is with, a chat's company and how many are in it.
     /// `None` leaves one as it is.
-    pub fn set_details(&self, chat: &str, person: Option<&str>, org: Option<&str>, members: Option<u32>) -> Result<()> {
+    pub fn set_details(
+        &self,
+        chat: &str,
+        person: Option<&str>,
+        org: Option<&str>,
+        members: Option<u32>,
+    ) -> Result<()> {
         let db = self.db.lock().unwrap();
         db.execute(
             "UPDATE chats SET person = COALESCE(?2, person), org = COALESCE(?3, org), members = COALESCE(?4, members)
@@ -262,7 +336,10 @@ impl Store {
     /// notifications are for everything), or only those naming you again.
     pub fn set_loud(&self, chat: &str, loud: bool) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE chats SET loud = ?2 WHERE id = ?1", params![chat, loud])?;
+        db.execute(
+            "UPDATE chats SET loud = ?2 WHERE id = ?1",
+            params![chat, loud],
+        )?;
         Ok(())
     }
 

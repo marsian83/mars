@@ -5,8 +5,8 @@ use grammers_tl_types as tl;
 use crate::bus::reactors_by_emoji;
 
 use super::Tg;
-use super::sync::{self, chat_id};
 use super::incoming;
+use super::sync::{self, chat_id};
 
 const LISTED_AT_MOST: i32 = 100;
 const REFRESHED_AT_MOST: u32 = 50;
@@ -35,15 +35,21 @@ pub async fn reactors(tg: &Tg, chat: &str, message: &str) -> Result<Vec<(String,
         Err(e) => return Err(e.into()),
     };
     let names = sync::remember_peers(tg, client, list.users, list.chats).await;
-    let pairs = list.reactions.iter().filter_map(|tl::enums::MessagePeerReaction::Reaction(reaction)| {
-        let emoji = incoming::emoji_of(&reaction.reaction)?;
-        let name = if reaction.my {
-            "You".to_string()
-        } else {
-            names.get(&chat_id(PeerId::from(reaction.peer_id.clone()))).cloned().unwrap_or_else(|| DELETED.to_string())
-        };
-        Some((emoji, name))
-    });
+    let pairs =
+        list.reactions
+            .iter()
+            .filter_map(|tl::enums::MessagePeerReaction::Reaction(reaction)| {
+                let emoji = incoming::emoji_of(&reaction.reaction)?;
+                let name = if reaction.my {
+                    "You".to_string()
+                } else {
+                    names
+                        .get(&chat_id(PeerId::from(reaction.peer_id.clone())))
+                        .cloned()
+                        .unwrap_or_else(|| DELETED.to_string())
+                };
+                Some((emoji, name))
+            });
     Ok(reactors_by_emoji(pairs))
 }
 
@@ -53,7 +59,12 @@ pub async fn refresh_newest(tg: &Tg, chat: &str) -> Result<()> {
     if !sync::peer_id(chat).is_some_and(|peer| peer.kind() == PeerKind::Channel) {
         return Ok(());
     }
-    let messages: Vec<i32> = tg.store.newest_ids(chat, REFRESHED_AT_MOST)?.iter().filter_map(|id| id.parse().ok()).collect();
+    let messages: Vec<i32> = tg
+        .store
+        .newest_ids(chat, REFRESHED_AT_MOST)?
+        .iter()
+        .filter_map(|id| id.parse().ok())
+        .collect();
     if messages.is_empty() {
         return Ok(());
     }
@@ -63,7 +74,10 @@ pub async fn refresh_newest(tg: &Tg, chat: &str) -> Result<()> {
 async fn refresh(tg: &Tg, chat: &str, messages: Vec<i32>) -> Result<()> {
     let client = tg.client()?;
     let peer = sync::peer_ref(tg, chat).await?;
-    let asked = tl::functions::messages::GetMessagesReactions { peer: peer.into(), id: messages };
+    let asked = tl::functions::messages::GetMessagesReactions {
+        peer: peer.into(),
+        id: messages,
+    };
     let updates = match client.invoke(&asked).await? {
         tl::enums::Updates::Updates(updates) => updates.updates,
         tl::enums::Updates::Combined(updates) => updates.updates,

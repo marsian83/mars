@@ -59,7 +59,9 @@ pub fn parse_id(id: &str) -> Option<(&str, i32)> {
 }
 
 fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// A story as the store keeps it.
@@ -77,7 +79,11 @@ struct Story {
 
 impl Story {
     fn status(&self) -> u32 {
-        if self.seen { status::READ } else { status::SENT }
+        if self.seen {
+            status::READ
+        } else {
+            status::SENT
+        }
     }
 }
 
@@ -87,7 +93,10 @@ fn kind_of(media: &tl::enums::MessageMedia) -> Option<&'static str> {
         tl::enums::MessageMedia::Photo(photo) if photo.photo.is_some() => Some("image"),
         tl::enums::MessageMedia::Document(document) => match &document.document {
             Some(tl::enums::Document::Document(document))
-                if document.attributes.iter().any(|a| matches!(a, tl::enums::DocumentAttribute::Video(_))) =>
+                if document
+                    .attributes
+                    .iter()
+                    .any(|a| matches!(a, tl::enums::DocumentAttribute::Video(_))) =>
             {
                 Some("video")
             }
@@ -136,7 +145,11 @@ fn shape(poster: &str, me: &str, read_up_to: i32, item: &tl::types::StoryItem) -
 /// shell should hear of it.
 fn keep(tg: &Tg, story: &Story, item: &tl::enums::StoryItem, name: &str) -> Result<bool> {
     let raw = item.to_bytes();
-    tg.stories.expiries.lock().unwrap().insert(story.id.clone(), story.expires);
+    tg.stories
+        .expiries
+        .lock()
+        .unwrap()
+        .insert(story.id.clone(), story.expires);
     tg.stories.expiry_added.notify_one();
     let added = tg.store.add_message(
         &store::Message {
@@ -159,7 +172,10 @@ fn keep(tg: &Tg, story: &Story, item: &tl::enums::StoryItem, name: &str) -> Resu
     if added {
         return Ok(true);
     }
-    let held = tg.store.raw(STATUS_CHAT, &story.id)?.and_then(|(raw, _)| raw);
+    let held = tg
+        .store
+        .raw(STATUS_CHAT, &story.id)?
+        .and_then(|(raw, _)| raw);
     let mut changed = held.as_deref() != Some(raw.as_slice());
     if let tl::enums::StoryItem::Item(new) = item
         && let Some(old) = held.as_deref().and_then(decode)
@@ -171,7 +187,11 @@ fn keep(tg: &Tg, story: &Story, item: &tl::enums::StoryItem, name: &str) -> Resu
     if story.seen {
         changed |= tg.store.set_seen(STATUS_CHAT, &story.id)?;
     }
-    if tg.store.message(STATUS_CHAT, &story.id)?.is_some_and(|held| held.text != story.text) {
+    if tg
+        .store
+        .message(STATUS_CHAT, &story.id)?
+        .is_some_and(|held| held.text != story.text)
+    {
         changed |= tg.store.edit_message(STATUS_CHAT, &story.id, &story.text)?;
     }
     Ok(changed)
@@ -189,7 +209,10 @@ async fn gone(tg: &Tg, id: &str) {
 
 /// The ids of the stories held.
 fn held(tg: &Tg) -> Vec<String> {
-    tg.store.messages(STATUS_CHAT, 0, HELD_AT_MOST).map(|rows| rows.into_iter().map(|shown| shown.id).collect()).unwrap_or_default()
+    tg.store
+        .messages(STATUS_CHAT, 0, HELD_AT_MOST)
+        .map(|rows| rows.into_iter().map(|shown| shown.id).collect())
+        .unwrap_or_default()
 }
 
 fn decode(raw: &[u8]) -> Option<tl::types::StoryItem> {
@@ -207,7 +230,9 @@ fn kept_item(tg: &Tg, id: &str) -> Option<tl::types::StoryItem> {
 /// Fills in a story's photo or video: size, shape, length, preview; and, for one of ours,
 /// how many have seen it.
 pub fn dress(tg: &Tg, shown: &mut Shown) {
-    let Some(item) = kept_item(tg, &shown.id) else { return };
+    let Some(item) = kept_item(tg, &shown.id) else {
+        return;
+    };
     media::dress_media(tg, STATUS_CHAT, shown, &item.media);
     if shown.me
         && let Some(tl::enums::StoryViews::Views(views)) = &item.views
@@ -217,10 +242,20 @@ pub fn dress(tg: &Tg, shown: &mut Shown) {
 }
 
 /// Full stories of `poster` by number (a listing leaves some out, "skipped").
-async fn by_number(tg: &Tg, client: &Client, poster: &str, numbers: Vec<i32>) -> Result<Vec<tl::enums::StoryItem>> {
-    let peer = if poster == tg.me() { tl::enums::InputPeer::PeerSelf } else { sync::peer_ref(tg, poster).await?.into() };
-    let tl::enums::stories::Stories::Stories(found) =
-        client.invoke(&tl::functions::stories::GetStoriesById { peer, id: numbers }).await?;
+async fn by_number(
+    tg: &Tg,
+    client: &Client,
+    poster: &str,
+    numbers: Vec<i32>,
+) -> Result<Vec<tl::enums::StoryItem>> {
+    let peer = if poster == tg.me() {
+        tl::enums::InputPeer::PeerSelf
+    } else {
+        sync::peer_ref(tg, poster).await?.into()
+    };
+    let tl::enums::stories::Stories::Stories(found) = client
+        .invoke(&tl::functions::stories::GetStoriesById { peer, id: numbers })
+        .await?;
     sync::remember_peers(tg, client, found.users, found.chats).await;
     Ok(found.stories)
 }
@@ -236,7 +271,12 @@ async fn take_poster(
     let tl::enums::PeerStories::Stories(stories) = stories;
     let poster = sync::chat_id(PeerId::from(stories.peer));
     let read_up_to = stories.max_read_id.unwrap_or(0);
-    let listed = stories.stories.iter().filter_map(number_of).map(|n| story_id(&poster, n)).collect();
+    let listed = stories
+        .stories
+        .iter()
+        .filter_map(number_of)
+        .map(|n| story_id(&poster, n))
+        .collect();
     let skipped: Vec<i32> = stories
         .stories
         .iter()
@@ -255,8 +295,12 @@ async fn take_poster(
     let name = names.get(&poster).map_or("", String::as_str);
     let mut changed = Vec::new();
     for item in &items {
-        let tl::enums::StoryItem::Item(whole) = item else { continue };
-        let Some(story) = shape(&poster, &tg.me(), read_up_to, whole) else { continue };
+        let tl::enums::StoryItem::Item(whole) = item else {
+            continue;
+        };
+        let Some(story) = shape(&poster, &tg.me(), read_up_to, whole) else {
+            continue;
+        };
         match keep(tg, &story, item, name) {
             Ok(true) => changed.push(story.id),
             Ok(false) => {}
@@ -287,9 +331,15 @@ pub async fn list(tg: &Tg) -> Result<()> {
         let mut state = None;
         loop {
             let answer = client
-                .invoke(&tl::functions::stories::GetAllStories { next: state.is_some(), hidden: hidden_ones, state: state.clone() })
+                .invoke(&tl::functions::stories::GetAllStories {
+                    next: state.is_some(),
+                    hidden: hidden_ones,
+                    state: state.clone(),
+                })
                 .await?;
-            let tl::enums::stories::AllStories::Stories(all) = answer else { break };
+            let tl::enums::stories::AllStories::Stories(all) = answer else {
+                break;
+            };
             let names = sync::remember_peers(tg, client, all.users, all.chats).await;
             for stories in all.peer_stories {
                 let (poster, ids, news) = take_poster(tg, client, stories, &names).await;
@@ -307,8 +357,11 @@ pub async fn list(tg: &Tg) -> Result<()> {
             state = Some(all.state);
         }
     }
-    let tl::enums::stories::PeerStories::Stories(ours) =
-        client.invoke(&tl::functions::stories::GetPeerStories { peer: tl::enums::InputPeer::PeerSelf }).await?;
+    let tl::enums::stories::PeerStories::Stories(ours) = client
+        .invoke(&tl::functions::stories::GetPeerStories {
+            peer: tl::enums::InputPeer::PeerSelf,
+        })
+        .await?;
     let names = sync::remember_peers(tg, client, ours.users, ours.chats).await;
     let (_, ids, news) = take_poster(tg, client, ours.stories, &names).await;
     listed.extend(ids);
@@ -327,13 +380,22 @@ pub async fn list(tg: &Tg) -> Result<()> {
         dropped += 1;
     }
     *tg.stories.listed_at.lock().unwrap() = Some(Instant::now());
-    info!("stories: {} listed, {} new or changed, {dropped} gone", listed.len(), changed.len());
+    info!(
+        "stories: {} listed, {} new or changed, {dropped} gone",
+        listed.len(),
+        changed.len()
+    );
     Ok(())
 }
 
 /// Lists the stories again unless that was done lately (or is under way).
 pub fn list_if_old(tg: &Arc<Tg>) {
-    let recent = tg.stories.listed_at.lock().unwrap().is_some_and(|at| at.elapsed() < REFRESH_AFTER);
+    let recent = tg
+        .stories
+        .listed_at
+        .lock()
+        .unwrap()
+        .is_some_and(|at| at.elapsed() < REFRESH_AFTER);
     if recent || tg.stories.listing.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -341,7 +403,8 @@ pub fn list_if_old(tg: &Arc<Tg>) {
     tokio::spawn(async move {
         if let Err(e) = list(&tg).await {
             warn!("listing stories: {e}");
-            *tg.stories.listed_at.lock().unwrap() = Instant::now().checked_sub(REFRESH_AFTER - RETRY_AFTER);
+            *tg.stories.listed_at.lock().unwrap() =
+                Instant::now().checked_sub(REFRESH_AFTER - RETRY_AFTER);
         }
         tg.stories.listing.store(false, Ordering::SeqCst);
     });
@@ -351,23 +414,35 @@ pub fn list_if_old(tg: &Arc<Tg>) {
 pub async fn on_story(tg: &Arc<Tg>, peer: tl::enums::Peer, item: tl::enums::StoryItem) {
     let poster = sync::chat_id(PeerId::from(peer));
     let items = match item {
-        tl::enums::StoryItem::Deleted(deleted) => return gone(tg, &story_id(&poster, deleted.id)).await,
+        tl::enums::StoryItem::Deleted(deleted) => {
+            return gone(tg, &story_id(&poster, deleted.id)).await;
+        }
         tl::enums::StoryItem::Skipped(skipped) => match tg.client() {
-            Ok(client) => by_number(tg, client, &poster, vec![skipped.id]).await.unwrap_or_else(|e| {
-                warn!("{poster}'s new story: {e}");
-                Vec::new()
-            }),
+            Ok(client) => by_number(tg, client, &poster, vec![skipped.id])
+                .await
+                .unwrap_or_else(|e| {
+                    warn!("{poster}'s new story: {e}");
+                    Vec::new()
+                }),
             Err(_) => return,
         },
         whole => vec![whole],
     };
     let name = tg.store.group_name(&poster).unwrap_or_else(|| {
         let known = tg.store.name_of(&poster, "", false);
-        if known == crate::store::fallback_name(&poster) { String::new() } else { known }
+        if known == crate::store::fallback_name(&poster) {
+            String::new()
+        } else {
+            known
+        }
     });
     for item in &items {
-        let tl::enums::StoryItem::Item(whole) = item else { continue };
-        let Some(story) = shape(&poster, &tg.me(), 0, whole) else { continue };
+        let tl::enums::StoryItem::Item(whole) = item else {
+            continue;
+        };
+        let Some(story) = shape(&poster, &tg.me(), 0, whole) else {
+            continue;
+        };
         if !keep(tg, &story, item, &name).unwrap_or(false) {
             continue;
         }
@@ -390,7 +465,9 @@ pub async fn on_read(tg: &Tg, peer: tl::enums::Peer, up_to: i32) {
 
 async fn read_up_to(tg: &Tg, poster: &str, up_to: i32) {
     for id in held(tg) {
-        let Some((of, number)) = parse_id(&id) else { continue };
+        let Some((of, number)) = parse_id(&id) else {
+            continue;
+        };
         if of == poster && number <= up_to && tg.store.set_seen(STATUS_CHAT, &id).unwrap_or(false) {
             tg.announce_message(STATUS_CHAT, &id).await;
         }
@@ -399,7 +476,11 @@ async fn read_up_to(tg: &Tg, poster: &str, up_to: i32) {
 
 /// The held stories whose time is up at `now`.
 fn due(expiries: &HashMap<String, i64>, now: i64) -> Vec<String> {
-    expiries.iter().filter(|(_, at)| **at <= now).map(|(id, _)| id.clone()).collect()
+    expiries
+        .iter()
+        .filter(|(_, at)| **at <= now)
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 /// Clears each story away when it expires, from now on.
@@ -451,31 +532,50 @@ pub async fn fetch(tg: &Tg, id: &str) -> Result<String> {
         }
     };
     if let Some(item) = &fresh {
-        tg.store.set_raw(STATUS_CHAT, id, &tl::enums::StoryItem::from(item.clone()).to_bytes())?;
+        tg.store.set_raw(
+            STATUS_CHAT,
+            id,
+            &tl::enums::StoryItem::from(item.clone()).to_bytes(),
+        )?;
     }
-    let item = fresh.or_else(|| kept_item(tg, id)).ok_or_else(|| anyhow!("no such story"))?;
+    let item = fresh
+        .or_else(|| kept_item(tg, id))
+        .ok_or_else(|| anyhow!("no such story"))?;
     let kind = kind_of(&item.media).ok_or_else(|| anyhow!("the story has nothing to fetch"))?;
-    let found = Media::from_raw(item.media).ok_or_else(|| anyhow!("the story has nothing to fetch"))?;
+    let found =
+        Media::from_raw(item.media).ok_or_else(|| anyhow!("the story has nothing to fetch"))?;
     media::save(tg, client, &found, kind, STATUS_CHAT, id).await
 }
 
 /// Their story looked at here: read up to it on Telegram (the poster sees you saw it) and
 /// kept as seen.
 pub async fn view(tg: &Tg, id: &str) -> Result<()> {
-    let post = tg.store.message(STATUS_CHAT, id)?.ok_or_else(|| anyhow!("no such story"))?;
+    let post = tg
+        .store
+        .message(STATUS_CHAT, id)?
+        .ok_or_else(|| anyhow!("no such story"))?;
     if post.me || post.status >= status::READ {
         return Ok(());
     }
     let (poster, number) = parse_id(id).ok_or_else(|| anyhow!("not a story: {id}"))?;
     let peer = sync::peer_ref(tg, poster).await?;
-    tg.client()?.invoke(&tl::functions::stories::ReadStories { peer: peer.into(), max_id: number }).await?;
+    tg.client()?
+        .invoke(&tl::functions::stories::ReadStories {
+            peer: peer.into(),
+            max_id: number,
+        })
+        .await?;
     read_up_to(tg, poster, number).await;
     Ok(())
 }
 
 fn random_id() -> i64 {
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    hasher.write_u128(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
     hasher.finish() as i64
 }
 
@@ -483,18 +583,31 @@ fn random_id() -> i64 {
 #[derive(Debug, PartialEq)]
 enum Posting {
     Photo,
-    Video { width: i32, height: i32, seconds: f64 },
+    Video {
+        width: i32,
+        height: i32,
+        seconds: f64,
+    },
 }
 
 fn posting(path: &str) -> Result<Posting> {
     let mut start = [0u8; 16];
-    let read = std::fs::File::open(path).and_then(|mut file| std::io::Read::read(&mut file, &mut start))?;
-    let name = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let read = std::fs::File::open(path)
+        .and_then(|mut file| std::io::Read::read(&mut file, &mut start))?;
+    let name = Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     match crate::mime::mime_of(&name, &start[..read]) {
         "image/jpeg" | "image/png" | "image/webp" => Ok(Posting::Photo),
         "video/mp4" => {
-            let (width, height, seconds) = video_shape(path).ok_or_else(|| anyhow!("the video's size couldn't be read (ffprobe)"))?;
-            Ok(Posting::Video { width, height, seconds })
+            let (width, height, seconds) = video_shape(path)
+                .ok_or_else(|| anyhow!("the video's size couldn't be read (ffprobe)"))?;
+            Ok(Posting::Video {
+                width,
+                height,
+                seconds,
+            })
         }
         _ => bail!("a story is a photo or a video (JPEG, PNG or MP4)"),
     }
@@ -504,7 +617,11 @@ fn posting(path: &str) -> Result<Posting> {
 fn video_shape(path: &str) -> Option<(i32, i32, f64)> {
     let probed = Command::new("ffprobe")
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries"])
-        .args(["stream=width,height:stream_side_data=rotation:format=duration", "-of", "default=nw=1"])
+        .args([
+            "stream=width,height:stream_side_data=rotation:format=duration",
+            "-of",
+            "default=nw=1",
+        ])
         .arg(path)
         .stdin(Stdio::null())
         .output()
@@ -519,7 +636,12 @@ fn probed_shape(probed: &str) -> Option<(i32, i32, f64)> {
             Some(("width", v)) => width = v.parse().unwrap_or(0),
             Some(("height", v)) => height = v.parse().unwrap_or(0),
             Some(("duration", v)) => seconds = v.parse().unwrap_or(0.0),
-            Some(("rotation", v)) => turned = v.trim().parse::<f64>().is_ok_and(|turn| turn.abs().round() as i64 % 180 == 90),
+            Some(("rotation", v)) => {
+                turned = v
+                    .trim()
+                    .parse::<f64>()
+                    .is_ok_and(|turn| turn.abs().round() as i64 % 180 == 90)
+            }
             _ => {}
         }
     }
@@ -540,7 +662,11 @@ fn input_media(posting: &Posting, file: tl::enums::InputFile) -> tl::enums::Inpu
             video: None,
         }
         .into(),
-        Posting::Video { width, height, seconds } => tl::types::InputMediaUploadedDocument {
+        Posting::Video {
+            width,
+            height,
+            seconds,
+        } => tl::types::InputMediaUploadedDocument {
             nosound_video: false,
             force_file: false,
             spoiler: false,
@@ -581,14 +707,19 @@ fn updates_in(updates: &tl::enums::Updates) -> Vec<&tl::enums::Update> {
 
 /// The story a post made: its number (by the random id it was sent with), and the story
 /// itself when Telegram's answer holds it.
-fn posted(updates: &tl::enums::Updates, random_id: i64) -> Option<(i32, Option<tl::enums::StoryItem>)> {
+fn posted(
+    updates: &tl::enums::Updates,
+    random_id: i64,
+) -> Option<(i32, Option<tl::enums::StoryItem>)> {
     let updates = updates_in(updates);
     let number = updates.iter().find_map(|update| match update {
         tl::enums::Update::StoryId(posted) if posted.random_id == random_id => Some(posted.id),
         _ => None,
     })?;
     let item = updates.into_iter().find_map(|update| match update {
-        tl::enums::Update::Story(story) if number_of(&story.story) == Some(number) => Some(story.story.clone()),
+        tl::enums::Update::Story(story) if number_of(&story.story) == Some(number) => {
+            Some(story.story.clone())
+        }
         _ => None,
     });
     Some((number, item))
@@ -621,11 +752,16 @@ pub async fn post(tg: &Tg, path: &str, caption: &str) -> Result<String> {
             music: None,
         })
         .await?;
-    let (number, item) = posted(&updates, random_id).ok_or_else(|| anyhow!("Telegram didn't say which story it made"))?;
+    let (number, item) = posted(&updates, random_id)
+        .ok_or_else(|| anyhow!("Telegram didn't say which story it made"))?;
     let me = tg.me();
     let item = match item {
         Some(item) => item,
-        None => by_number(tg, client, &me, vec![number]).await?.into_iter().next().ok_or_else(|| anyhow!("the new story is gone"))?,
+        None => by_number(tg, client, &me, vec![number])
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow!("the new story is gone"))?,
     };
     let id = story_id(&me, number);
     if let tl::enums::StoryItem::Item(whole) = &item
@@ -641,13 +777,19 @@ pub async fn post(tg: &Tg, path: &str, caption: &str) -> Result<String> {
 
 /// Deletes a story of ours, for everyone.
 pub async fn delete(tg: &Tg, id: &str) -> Result<()> {
-    let post = tg.store.message(STATUS_CHAT, id)?.ok_or_else(|| anyhow!("no such story"))?;
+    let post = tg
+        .store
+        .message(STATUS_CHAT, id)?
+        .ok_or_else(|| anyhow!("no such story"))?;
     if !post.me {
         bail!("only your own story can be deleted");
     }
     let (_, number) = parse_id(id).ok_or_else(|| anyhow!("not a story: {id}"))?;
     tg.client()?
-        .invoke(&tl::functions::stories::DeleteStories { peer: tl::enums::InputPeer::PeerSelf, id: vec![number] })
+        .invoke(&tl::functions::stories::DeleteStories {
+            peer: tl::enums::InputPeer::PeerSelf,
+            id: vec![number],
+        })
         .await?;
     gone(tg, id).await;
     Ok(())
@@ -655,7 +797,10 @@ pub async fn delete(tg: &Tg, id: &str) -> Result<()> {
 
 /// Whose stories are hidden, by id.
 pub fn muted(tg: &Tg) -> Vec<String> {
-    tg.store.meta(MUTED_KEY).map(|kept| kept.lines().map(str::to_string).collect()).unwrap_or_default()
+    tg.store
+        .meta(MUTED_KEY)
+        .map(|kept| kept.lines().map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 fn set_muted(tg: &Tg, posters: &[String]) {
@@ -670,7 +815,12 @@ fn set_muted(tg: &Tg, posters: &[String]) {
 /// `poster`'s stories hidden (muted) or shown again, on every device.
 pub async fn mute(tg: &Tg, poster: &str, hidden: bool) -> Result<()> {
     let peer = sync::peer_ref(tg, poster).await?;
-    tg.client()?.invoke(&tl::functions::stories::TogglePeerStoriesHidden { peer: peer.into(), hidden }).await?;
+    tg.client()?
+        .invoke(&tl::functions::stories::TogglePeerStoriesHidden {
+            peer: peer.into(),
+            hidden,
+        })
+        .await?;
     let mut all = muted(tg);
     all.retain(|one| one != poster);
     if hidden {
@@ -694,13 +844,24 @@ pub async fn answered(tg: &Tg, chat: &str, reply_to: &str) -> Option<(PeerRef, i
 /// The line a message answering a story quotes.
 fn quote_line(caption: &str) -> String {
     let said = preview(caption);
-    if said.is_empty() { "Story".to_string() } else { format!("Story · {said}") }
+    if said.is_empty() {
+        "Story".to_string()
+    } else {
+        format!("Story · {said}")
+    }
 }
 
 /// The line quoted by a message answering `poster`'s story `number`.
 pub fn quoted(tg: &Tg, poster: PeerId, number: i32) -> String {
     let id = story_id(&sync::chat_id(poster), number);
-    quote_line(&tg.store.message(STATUS_CHAT, &id).ok().flatten().map(|held| held.text).unwrap_or_default())
+    quote_line(
+        &tg.store
+            .message(STATUS_CHAT, &id)
+            .ok()
+            .flatten()
+            .map(|held| held.text)
+            .unwrap_or_default(),
+    )
 }
 
 /// Sends a text to `to` answering a story (`story`: its poster and number).
@@ -721,7 +882,13 @@ pub async fn reply(
             background: false,
             clear_draft: false,
             peer: to.into(),
-            reply_to: Some(tl::types::InputReplyToStory { peer: poster.into(), story_id: number }.into()),
+            reply_to: Some(
+                tl::types::InputReplyToStory {
+                    peer: poster.into(),
+                    story_id: number,
+                }
+                .into(),
+            ),
             message: plain.clone(),
             random_id,
             reply_markup: None,
@@ -740,9 +907,17 @@ pub async fn reply(
             rich_message: None,
         })
         .await?;
-    let header = tl::types::MessageReplyStoryHeader { peer: poster.id.into(), story_id: number };
+    let header = tl::types::MessageReplyStoryHeader {
+        peer: poster.id.into(),
+        story_id: number,
+    };
     if let tl::enums::Updates::UpdateShortSentMessage(short) = answer {
-        let mut sent = Message::from_raw_short_updates(client, short, InputMessage::new().text(plain).fmt_entities(entities), to);
+        let mut sent = Message::from_raw_short_updates(
+            client,
+            short,
+            InputMessage::new().text(plain).fmt_entities(entities),
+            to,
+        );
         if let tl::enums::Message::Message(raw) = &mut sent.raw {
             raw.reply_to = Some(header.into());
         }
@@ -756,7 +931,11 @@ pub async fn reply(
         })
         .ok_or_else(|| anyhow!("Telegram didn't say which message it sent"))?;
     let found = client.get_messages_by_id(to, &[number]).await?;
-    found.into_iter().flatten().next().ok_or_else(|| anyhow!("the answer is gone"))
+    found
+        .into_iter()
+        .flatten()
+        .next()
+        .ok_or_else(|| anyhow!("the answer is gone"))
 }
 
 #[cfg(test)]
@@ -815,7 +994,11 @@ mod tests {
         .into()
     }
 
-    fn item(id: i32, media: tl::enums::MessageMedia, caption: Option<&str>) -> tl::types::StoryItem {
+    fn item(
+        id: i32,
+        media: tl::enums::MessageMedia,
+        caption: Option<&str>,
+    ) -> tl::types::StoryItem {
         tl::types::StoryItem {
             pinned: false,
             public: false,
@@ -888,15 +1071,30 @@ mod tests {
     #[test]
     fn captions_keep_their_styles_as_marks() {
         let mut styled = item(1, photo(), Some("big news"));
-        styled.entities = Some(vec![tl::types::MessageEntityBold { offset: 0, length: 3 }.into()]);
-        assert_eq!(shape("1", "2", 0, &styled).unwrap().text, "Photo: *big* news");
+        styled.entities = Some(vec![
+            tl::types::MessageEntityBold {
+                offset: 0,
+                length: 3,
+            }
+            .into(),
+        ]);
+        assert_eq!(
+            shape("1", "2", 0, &styled).unwrap().text,
+            "Photo: *big* news"
+        );
     }
 
     #[test]
     fn what_the_strip_cant_show_is_left_out() {
         let unsupported = item(1, tl::enums::MessageMedia::Unsupported, None);
         assert!(shape("1", "2", 0, &unsupported).is_none());
-        let no_photo = tl::types::MessageMediaPhoto { spoiler: false, live_photo: false, photo: None, ttl_seconds: None, video: None };
+        let no_photo = tl::types::MessageMediaPhoto {
+            spoiler: false,
+            live_photo: false,
+            photo: None,
+            ttl_seconds: None,
+            video: None,
+        };
         assert!(shape("1", "2", 0, &item(1, no_photo.into(), None)).is_none());
     }
 
@@ -905,14 +1103,28 @@ mod tests {
         let kept = tl::enums::StoryItem::from(item(9, photo(), Some("hi"))).to_bytes();
         let back = decode(&kept).unwrap();
         assert_eq!((back.id, back.caption.as_deref()), (9, Some("hi")));
-        assert!(decode(&tl::enums::StoryItem::Deleted(tl::types::StoryItemDeleted { id: 9 }).to_bytes()).is_none());
+        assert!(
+            decode(
+                &tl::enums::StoryItem::Deleted(tl::types::StoryItemDeleted { id: 9 }).to_bytes()
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn listed_numbers_include_the_skipped_but_not_the_deleted() {
-        let skipped = tl::types::StoryItemSkipped { close_friends: false, live: false, id: 3, date: 0, expire_date: 0 };
+        let skipped = tl::types::StoryItemSkipped {
+            close_friends: false,
+            live: false,
+            id: 3,
+            date: 0,
+            expire_date: 0,
+        };
         assert_eq!(number_of(&skipped.into()), Some(3));
-        assert_eq!(number_of(&tl::types::StoryItemDeleted { id: 4 }.into()), None);
+        assert_eq!(
+            number_of(&tl::types::StoryItemDeleted { id: 4 }.into()),
+            None
+        );
         assert_eq!(number_of(&item(5, photo(), None).into()), Some(5));
     }
 
@@ -931,9 +1143,21 @@ mod tests {
         let ours = tl::enums::StoryItem::from(item(11, photo(), None));
         let updates: tl::enums::Updates = tl::types::Updates {
             updates: vec![
-                tl::types::UpdateStoryId { id: 10, random_id: 1 }.into(),
-                tl::types::UpdateStoryId { id: 11, random_id: 2 }.into(),
-                tl::types::UpdateStory { peer: tl::types::PeerUser { user_id: 999 }.into(), story: ours.clone() }.into(),
+                tl::types::UpdateStoryId {
+                    id: 10,
+                    random_id: 1,
+                }
+                .into(),
+                tl::types::UpdateStoryId {
+                    id: 11,
+                    random_id: 2,
+                }
+                .into(),
+                tl::types::UpdateStory {
+                    peer: tl::types::PeerUser { user_id: 999 }.into(),
+                    story: ours.clone(),
+                }
+                .into(),
             ],
             users: Vec::new(),
             chats: Vec::new(),
@@ -960,10 +1184,22 @@ mod tests {
 
     #[test]
     fn a_turned_video_is_measured_the_right_way_up() {
-        assert_eq!(probed_shape("width=1920\nheight=1080\nrotation=-90\nduration=7.5\n"), Some((1080, 1920, 7.5)));
-        assert_eq!(probed_shape("width=720\nheight=1280\nduration=3.0\n"), Some((720, 1280, 3.0)));
-        assert_eq!(probed_shape("width=1920\nheight=1080\nrotation=-90.000000\n"), Some((1080, 1920, 0.0)));
-        assert_eq!(probed_shape("width=1920\nheight=1080\nrotation=180\n"), Some((1920, 1080, 0.0)));
+        assert_eq!(
+            probed_shape("width=1920\nheight=1080\nrotation=-90\nduration=7.5\n"),
+            Some((1080, 1920, 7.5))
+        );
+        assert_eq!(
+            probed_shape("width=720\nheight=1280\nduration=3.0\n"),
+            Some((720, 1280, 3.0))
+        );
+        assert_eq!(
+            probed_shape("width=1920\nheight=1080\nrotation=-90.000000\n"),
+            Some((1080, 1920, 0.0))
+        );
+        assert_eq!(
+            probed_shape("width=1920\nheight=1080\nrotation=180\n"),
+            Some((1920, 1080, 0.0))
+        );
         assert_eq!(probed_shape(""), None);
     }
 

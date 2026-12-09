@@ -24,8 +24,8 @@ use super::video::{self, Video};
 use super::{APP, Wa, media, now_secs};
 use crate::audio::{self, Ring};
 use crate::bus::Call;
-use crate::screen::Screen;
 use crate::notify::{self, Notification};
+use crate::screen::Screen;
 use crate::store::{Message, status};
 
 const ANSWER: &str = "answer";
@@ -70,11 +70,20 @@ enum End {
 
 impl Calls {
     pub fn info(&self) -> Call {
-        self.live.lock().unwrap().as_ref().map(|live| live.info.clone()).unwrap_or_default()
+        self.live
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|live| live.info.clone())
+            .unwrap_or_default()
     }
 
     fn is(&self, id: &str) -> bool {
-        self.live.lock().unwrap().as_ref().is_some_and(|live| live.info.id == id)
+        self.live
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|live| live.info.id == id)
     }
 
     fn set_state(&self, id: &str, state: &str) -> bool {
@@ -99,7 +108,9 @@ impl Calls {
     /// The notification's button, if `note` is the call's.
     pub fn button(&self, note: u32, key: &str) -> Option<&'static str> {
         let live = self.live.lock().unwrap();
-        let live = live.as_ref().filter(|live| live.note == note && note != 0)?;
+        let live = live
+            .as_ref()
+            .filter(|live| live.note == note && note != 0)?;
         match key {
             ANSWER | "default" if live.info.state == "ringing" => Some(ANSWER),
             DECLINE => Some(DECLINE),
@@ -116,8 +127,11 @@ async fn changed(wa: &Wa) {
 
 /// Do Not Disturb is the shell's (its notifications' state file): no ringing then.
 fn do_not_disturb() -> bool {
-    let Ok(root) = crate::state_root() else { return false };
-    std::fs::read_to_string(root.join("notifications.json")).is_ok_and(|text| text.contains("\"dnd\": true"))
+    let Ok(root) = crate::state_root() else {
+        return false;
+    };
+    std::fs::read_to_string(root.join("notifications.json"))
+        .is_ok_and(|text| text.contains("\"dnd\": true"))
 }
 
 fn length(seconds: i64) -> String {
@@ -129,14 +143,22 @@ fn length(seconds: i64) -> String {
 }
 
 fn action_name(action: &CallAction) -> String {
-    format!("{action:?}").split([' ', '{', '(']).next().unwrap_or("").to_string()
+    format!("{action:?}")
+        .split([' ', '{', '('])
+        .next()
+        .unwrap_or("")
+        .to_string()
 }
 
 /// The call is over, however it ended: forget it, and leave a line in its chat.
 async fn finish(wa: &Wa, id: &str, end: End) {
     let Some(live) = ({
         let mut slot = wa.calls.live.lock().unwrap();
-        if slot.as_ref().is_some_and(|live| live.info.id == id) { slot.take() } else { None }
+        if slot.as_ref().is_some_and(|live| live.info.id == id) {
+            slot.take()
+        } else {
+            None
+        }
     }) else {
         return;
     };
@@ -155,7 +177,11 @@ async fn finish(wa: &Wa, id: &str, end: End) {
         End::Declined if incoming => format!("Declined {kind} call"),
         End::Declined => "Call declined".to_string(),
         End::Over if live.connected > 0 => {
-            format!("{} call · {}", if live.info.video { "Video" } else { "Voice" }, length(now_secs() - live.connected))
+            format!(
+                "{} call · {}",
+                if live.info.video { "Video" } else { "Voice" },
+                length(now_secs() - live.connected)
+            )
         }
         End::Over if incoming => format!("Missed {kind} call"),
         End::Over => "No answer".to_string(),
@@ -178,7 +204,10 @@ async fn finish(wa: &Wa, id: &str, end: End) {
         raw: None,
     };
     // A missed call waits for you like a message; any other is only history.
-    if wa.store.add_message(&message, false, missed).unwrap_or(false)
+    if wa
+        .store
+        .add_message(&message, false, missed)
+        .unwrap_or(false)
         && let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, &message_id))
     {
         bus.message(chat, shown).await;
@@ -186,7 +215,9 @@ async fn finish(wa: &Wa, id: &str, end: End) {
     if missed && !wa.store.muted(chat) {
         let picture = media::cached_picture(&wa.pictures, chat);
         let picture = (!picture.is_empty()).then(|| std::path::PathBuf::from(picture));
-        wa.notes.show(chat, &live.info.name, text, picture.as_deref()).await;
+        wa.notes
+            .show(chat, &live.info.name, text, picture.as_deref())
+            .await;
     }
     info!("call {id} over");
     changed(wa).await;
@@ -330,32 +361,75 @@ fn watch(wa: Arc<Wa>, handle: CallHandle) {
 pub async fn on_event(wa: &Arc<Wa>, client: &Arc<Client>, event: &Event) {
     match event {
         Event::IncomingCall(call) => match &call.action {
-            action if !matches!(action, CallAction::Offer { .. } | CallAction::Terminate { .. } | CallAction::Reject { .. })
-                && log::log_enabled!(log::Level::Debug) =>
+            action
+                if !matches!(
+                    action,
+                    CallAction::Offer { .. }
+                        | CallAction::Terminate { .. }
+                        | CallAction::Reject { .. }
+                ) && log::log_enabled!(log::Level::Debug) =>
             {
-                log::debug!("call {}: {} from {}", action.call_id(), action_name(action), call.from);
+                log::debug!(
+                    "call {}: {} from {}",
+                    action.call_id(),
+                    action_name(action),
+                    call.from
+                );
             }
-            CallAction::Offer { call_id, is_video, group_jid, .. } => {
+            CallAction::Offer {
+                call_id,
+                is_video,
+                group_jid,
+                ..
+            } => {
                 let group = group_jid.is_some() || call.group.is_some();
-                on_offer(wa, client, call, call_id, *is_video, group, group_jid.as_ref()).await;
+                on_offer(
+                    wa,
+                    client,
+                    call,
+                    call_id,
+                    *is_video,
+                    group,
+                    group_jid.as_ref(),
+                )
+                .await;
             }
             // Before it was answered this is the caller giving up; after, the end of the call.
-            CallAction::Terminate { call_id, reason, .. } => {
-                info!("call {call_id}: ended ({})", reason.as_deref().unwrap_or("no reason"));
+            CallAction::Terminate {
+                call_id, reason, ..
+            } => {
+                info!(
+                    "call {call_id}: ended ({})",
+                    reason.as_deref().unwrap_or("no reason")
+                );
                 log::debug!("call {call_id}: ended by {}", call.from);
-                let unanswered = wa.calls.live.lock().unwrap().as_ref().is_some_and(|live| live.handle.is_none());
+                let unanswered = wa
+                    .calls
+                    .live
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|live| live.handle.is_none());
                 if wa.calls.is(call_id) && unanswered {
                     finish(wa, call_id, End::Missed).await;
                 }
             }
             // A reason ("busy", "enc") is one of their devices that can't take it (a linked one
             // without calls, one already in a call): their others ring on. None is a decline.
-            CallAction::Reject { call_id, reason, .. } => {
+            CallAction::Reject {
+                call_id, reason, ..
+            } => {
                 if let Some(why) = reason {
                     info!("call {call_id}: one of their devices can't take it ({why})");
                     log::debug!("call {call_id}: rejected by {}", call.from);
                 } else if wa.calls.is(call_id) {
-                    let handle = wa.calls.live.lock().unwrap().as_ref().and_then(|live| live.handle.clone());
+                    let handle = wa
+                        .calls
+                        .live
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .and_then(|live| live.handle.clone());
                     if let Some(handle) = handle {
                         handle.hangup_local().await;
                     }
@@ -373,7 +447,10 @@ pub async fn on_event(wa: &Arc<Wa>, client: &Arc<Client>, event: &Event) {
         Event::CallEndedElsewhere(elsewhere) => {
             let ours = {
                 let mut slot = wa.calls.live.lock().unwrap();
-                if slot.as_ref().is_some_and(|live| live.info.id == elsewhere.call_id && live.handle.is_none()) {
+                if slot
+                    .as_ref()
+                    .is_some_and(|live| live.info.id == elsewhere.call_id && live.handle.is_none())
+                {
                     slot.take()
                 } else {
                     None
@@ -401,10 +478,14 @@ async fn on_offer(
     group_jid: Option<&Jid>,
 ) {
     let chat = wa.canon(client, &call.from).await;
-    let name = wa.store.name_of(&chat, call.notify.as_deref().unwrap_or(""), false);
+    let name = wa
+        .store
+        .name_of(&chat, call.notify.as_deref().unwrap_or(""), false);
     let kind = if video { "video" } else { "voice" };
     let old = call.offline
-        || call.timestamp.is_some_and(|at| now_secs() - at.timestamp() > STALE.as_secs() as i64);
+        || call
+            .timestamp
+            .is_some_and(|at| now_secs() - at.timestamp() > STALE.as_secs() as i64);
     if old {
         return; // it rang on the phone while we were away; the phone has its missed call
     }
@@ -412,8 +493,15 @@ async fn on_offer(
     let (chat, name, body) = match group_jid {
         Some(group_jid) => {
             let group_chat = group_jid.to_non_ad_string();
-            let group_name = wa.store.group_name(&group_chat).unwrap_or_else(|| "a group".to_string());
-            (group_chat, group_name, format!("{name} · group {kind} call"))
+            let group_name = wa
+                .store
+                .group_name(&group_chat)
+                .unwrap_or_else(|| "a group".to_string());
+            (
+                group_chat,
+                group_name,
+                format!("{name} · group {kind} call"),
+            )
         }
         None if group => (chat, name.clone(), format!("Group {kind} call with {name}")),
         None => (chat, name, format!("Incoming {kind} call")),
@@ -429,12 +517,20 @@ async fn on_offer(
         None => None,
     };
     let muted = wa.store.muted(&chat) || do_not_disturb();
-    let ring = if muted { None } else { audio::ring().map_err(|e| warn!("can't ring: {e}")).ok() };
+    let ring = if muted {
+        None
+    } else {
+        audio::ring().map_err(|e| warn!("can't ring: {e}")).ok()
+    };
     let info = Call {
         id: id.to_string(),
         chat: chat.clone(),
         name: name.clone(),
-        picture: picture.as_deref().and_then(|path| path.to_str()).unwrap_or("").to_string(),
+        picture: picture
+            .as_deref()
+            .and_then(|path| path.to_str())
+            .unwrap_or("")
+            .to_string(),
         state: "ringing".to_string(),
         incoming: true,
         video,
@@ -443,8 +539,18 @@ async fn on_offer(
         group,
         ..Call::default()
     };
-    *wa.calls.live.lock().unwrap() =
-        Some(Live { info, offer: Some(call.clone()), handle: None, ring, note: 0, connected: 0, echo: None, video: None, camera_before_share: false, pictured: false });
+    *wa.calls.live.lock().unwrap() = Some(Live {
+        info,
+        offer: Some(call.clone()),
+        handle: None,
+        ring,
+        note: 0,
+        connected: 0,
+        echo: None,
+        video: None,
+        camera_before_share: false,
+        pictured: false,
+    });
     changed(wa).await;
     info!("call {id}: ringing");
     let note = notify::send(Notification {
@@ -466,7 +572,13 @@ async fn on_offer(
     let (wa, id) = (wa.clone(), id.to_string());
     tokio::spawn(async move {
         tokio::time::sleep(RING_FOR).await;
-        let ringing = wa.calls.live.lock().unwrap().as_ref().is_some_and(|live| live.info.id == id && live.handle.is_none());
+        let ringing = wa
+            .calls
+            .live
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|live| live.info.id == id && live.handle.is_none());
         if ringing {
             finish(&wa, &id, End::Missed).await;
         }
@@ -478,12 +590,20 @@ pub async fn answer(wa: &Arc<Wa>) -> Result<()> {
         let mut slot = wa.calls.live.lock().unwrap();
         let live = slot.as_mut().ok_or_else(|| anyhow!("no call is ringing"))?;
         live.ring = None;
-        live.offer.take().ok_or_else(|| anyhow!("that call is answered already"))?
+        live.offer
+            .take()
+            .ok_or_else(|| anyhow!("that call is answered already"))?
     };
     let id = offer.action.call_id().to_string();
     let client = wa.client()?;
     let echo = audio::EchoCancel::start(&wa.account.id);
-    let wanted_video = wa.calls.live.lock().unwrap().as_ref().is_some_and(|live| live.info.video);
+    let wanted_video = wa
+        .calls
+        .live
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|live| live.info.video);
     let pictures = wanted_video.then(|| new_video(wa));
     let started = async {
         let (mic, speaker) = (
@@ -502,7 +622,10 @@ pub async fn answer(wa: &Arc<Wa>) -> Result<()> {
             // a video call is answered with the camera on, as a phone does
             Some(pictures) => {
                 pictures.camera_on();
-                accept.video(video::Source(pictures.clone()), video::Sink(pictures.clone()))
+                accept.video(
+                    video::Source(pictures.clone()),
+                    video::Sink(pictures.clone()),
+                )
             }
             None => accept,
         };
@@ -553,16 +676,24 @@ pub async fn answer(wa: &Arc<Wa>) -> Result<()> {
 pub async fn start(wa: &Arc<Wa>, chat: &str, with_video: bool) -> Result<()> {
     let group = super::is_group(chat);
     let client = wa.client()?;
-    let peer: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+    let peer: Jid = chat
+        .parse()
+        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
     if wa.calls.live.lock().unwrap().is_some() {
         bail!("already on a call");
     }
-    let name = if group { wa.store.group_name(chat).unwrap_or_else(|| "Group call".to_string()) } else { wa.store.name_of(chat, "", false) };
+    let name = if group {
+        wa.store
+            .group_name(chat)
+            .unwrap_or_else(|| "Group call".to_string())
+    } else {
+        wa.store.name_of(chat, "", false)
+    };
     let echo = audio::EchoCancel::start(&wa.account.id);
     let (mic, speaker) = (
-            audio::microphone(echo.as_ref().map(|echo| echo.microphone.as_str()))?,
-            audio::speaker(echo.as_ref().map(|echo| echo.speaker.as_str()))?,
-        );
+        audio::microphone(echo.as_ref().map(|echo| echo.microphone.as_str()))?,
+        audio::speaker(echo.as_ref().map(|echo| echo.speaker.as_str()))?,
+    );
     let pictures = with_video.then(|| new_video(wa));
     let voip = client.voip();
     let placed = if group {
@@ -571,7 +702,13 @@ pub async fn start(wa: &Arc<Wa>, chat: &str, with_video: bool) -> Result<()> {
         match &pictures {
             Some(pictures) => {
                 pictures.camera_on();
-                placed.video(video::Source(pictures.clone()), video::Sink(pictures.clone())).start().await
+                placed
+                    .video(
+                        video::Source(pictures.clone()),
+                        video::Sink(pictures.clone()),
+                    )
+                    .start()
+                    .await
             }
             None => placed.start().await,
         }
@@ -581,7 +718,13 @@ pub async fn start(wa: &Arc<Wa>, chat: &str, with_video: bool) -> Result<()> {
         match &pictures {
             Some(pictures) => {
                 pictures.camera_on();
-                placed.video(video::Source(pictures.clone()), video::Sink(pictures.clone())).start().await
+                placed
+                    .video(
+                        video::Source(pictures.clone()),
+                        video::Sink(pictures.clone()),
+                    )
+                    .start()
+                    .await
             }
             None => placed.start().await,
         }
@@ -612,8 +755,18 @@ pub async fn start(wa: &Arc<Wa>, chat: &str, with_video: bool) -> Result<()> {
     let ring = audio::ringback(echo.as_ref().map(|echo| echo.speaker.as_str()))
         .map_err(|e| warn!("can't play the ringback: {e}"))
         .ok();
-    *wa.calls.live.lock().unwrap() =
-        Some(Live { info, offer: None, handle: Some(handle.clone()), ring, note: 0, connected: 0, echo, video: None, camera_before_share: false, pictured: false });
+    *wa.calls.live.lock().unwrap() = Some(Live {
+        info,
+        offer: None,
+        handle: Some(handle.clone()),
+        ring,
+        note: 0,
+        connected: 0,
+        echo,
+        video: None,
+        camera_before_share: false,
+        pictured: false,
+    });
     if let Some(pictures) = pictures
         && let Some(live) = wa.calls.live.lock().unwrap().as_mut()
     {
@@ -645,7 +798,13 @@ pub async fn hang_up(wa: &Arc<Wa>) -> Result<()> {
 }
 
 pub async fn mute(wa: &Arc<Wa>, muted: bool) -> Result<()> {
-    let handle = wa.calls.live.lock().unwrap().as_ref().and_then(|live| live.handle.clone());
+    let handle = wa
+        .calls
+        .live
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|live| live.handle.clone());
     let handle = handle.ok_or_else(|| anyhow!("no call"))?;
     handle.set_muted(muted).await.map_err(|e| anyhow!("{e}"))?;
     if let Some(live) = wa.calls.live.lock().unwrap().as_mut() {
@@ -685,8 +844,14 @@ mod tests {
         assert_eq!(to_tell(Enabled, Enabled, true, false), Tell::Nothing);
         assert_eq!(to_tell(Stopped, Enabled, false, true), Tell::Nothing);
         // an asking under way, either way
-        assert_eq!(to_tell(UpgradeRequestV2, Disabled, true, false), Tell::Nothing);
-        assert_eq!(to_tell(Disabled, UpgradeRequestV2, true, false), Tell::Nothing);
+        assert_eq!(
+            to_tell(UpgradeRequestV2, Disabled, true, false),
+            Tell::Nothing
+        );
+        assert_eq!(
+            to_tell(Disabled, UpgradeRequestV2, true, false),
+            Tell::Nothing
+        );
     }
 }
 
@@ -705,13 +870,24 @@ impl Live {
 
 /// A call's video, its "the shell began to show theirs" asking them for a picture to start on.
 fn new_video(wa: &Arc<Wa>) -> Arc<Video> {
-    let (weak, theirs, noted, grouped) = (Arc::downgrade(wa), Arc::downgrade(wa), Arc::downgrade(wa), Arc::downgrade(wa));
+    let (weak, theirs, noted, grouped) = (
+        Arc::downgrade(wa),
+        Arc::downgrade(wa),
+        Arc::downgrade(wa),
+        Arc::downgrade(wa),
+    );
     let flowed = Arc::downgrade(wa);
     Video::new(
         wa.account.runtime_dir(),
         Box::new(move || {
             let Some(wa) = weak.upgrade() else { return };
-            let handle = wa.calls.live.lock().unwrap().as_ref().and_then(|live| live.handle.clone());
+            let handle = wa
+                .calls
+                .live
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|live| live.handle.clone());
             if let Some(handle) = handle {
                 handle.request_peer_keyframe(whatsapp_rust::voip::KeyframeUrgency::Immediate);
             }
@@ -729,7 +905,10 @@ fn new_video(wa: &Arc<Wa>) -> Arc<Video> {
         }),
         // (from a task: it may be told while the call's lock is held, a video being dropped)
         Arc::new(move |note: &'static str| {
-            let (Some(wa), Ok(runtime)) = (noted.upgrade(), tokio::runtime::Handle::try_current()) else { return };
+            let (Some(wa), Ok(runtime)) = (noted.upgrade(), tokio::runtime::Handle::try_current())
+            else {
+                return;
+            };
             runtime.spawn(async move {
                 if note == "share-ended" {
                     // (the shared window closed, or the desktop stopped it: as if Stop Sharing)
@@ -751,7 +930,10 @@ fn new_video(wa: &Arc<Wa>) -> Arc<Video> {
             });
         }),
         Arc::new(move || {
-            let (Some(wa), Ok(runtime)) = (flowed.upgrade(), tokio::runtime::Handle::try_current()) else { return };
+            let (Some(wa), Ok(runtime)) = (flowed.upgrade(), tokio::runtime::Handle::try_current())
+            else {
+                return;
+            };
             runtime.spawn(async move {
                 if let Err(e) = tell_ours(&wa).await {
                     warn!("telling them of our video: {e}");
@@ -776,7 +958,10 @@ async fn their_picture(wa: &Arc<Wa>) {
         Some(live) if live.pictured => live.handle.clone(),
         _ => None,
     };
-    if handle.and_then(|handle| handle.video_states()).is_some_and(|(_, theirs)| theirs == VideoState::Enabled) {
+    if handle
+        .and_then(|handle| handle.video_states())
+        .is_some_and(|(_, theirs)| theirs == VideoState::Enabled)
+    {
         set_their_video(wa, true).await;
     }
 }
@@ -793,9 +978,18 @@ async fn on_their_video(
     match state {
         VideoState::UpgradeRequest | VideoState::UpgradeRequestV2 => {
             let Some(token) = token else { return };
-            let Some(pictures) = existing_or_new_video(wa) else { return };
+            let Some(pictures) = existing_or_new_video(wa) else {
+                return;
+            };
             // (our direction is on, with nothing in it until the camera is)
-            if let Err(e) = handle.accept_video(token, video::Source(pictures.clone()), video::Sink(pictures)).await {
+            if let Err(e) = handle
+                .accept_video(
+                    token,
+                    video::Source(pictures.clone()),
+                    video::Sink(pictures),
+                )
+                .await
+            {
                 warn!("call {id}: taking their video: {e}");
             }
             set_their_video(wa, true).await;
@@ -806,7 +1000,9 @@ async fn on_their_video(
                 set_their_video(wa, true).await;
             }
         }
-        state if state.is_inactive_for_call_mode() || state == VideoState::Paused => set_their_video(wa, false).await,
+        state if state.is_inactive_for_call_mode() || state == VideoState::Paused => {
+            set_their_video(wa, false).await
+        }
         _ => {}
     }
 }
@@ -851,7 +1047,9 @@ pub async fn share_screen(wa: &Arc<Wa>, on: bool) -> Result<()> {
     {
         let live = wa.calls.live.lock().unwrap();
         let live = live.as_ref().ok_or_else(|| anyhow!("no call"))?;
-        live.handle.as_ref().ok_or_else(|| anyhow!("the call isn't on yet"))?;
+        live.handle
+            .as_ref()
+            .ok_or_else(|| anyhow!("the call isn't on yet"))?;
     }
     if on {
         let Some(screen) = Screen::pick().await? else {
@@ -859,7 +1057,14 @@ pub async fn share_screen(wa: &Arc<Wa>, on: bool) -> Result<()> {
             return Ok(());
         };
         info!("sharing a screen (PipeWire node {})", screen.node);
-        let camera_was = wa.calls.live.lock().unwrap().as_ref().and_then(|l| l.video.clone()).is_some_and(|v| v.camera());
+        let camera_was = wa
+            .calls
+            .live
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|l| l.video.clone())
+            .is_some_and(|v| v.camera());
         picture(wa, Picture::Screen(screen)).await?;
         if let Some(live) = wa.calls.live.lock().unwrap().as_mut() {
             live.camera_before_share = camera_was;
@@ -867,7 +1072,10 @@ pub async fn share_screen(wa: &Arc<Wa>, on: bool) -> Result<()> {
         return Ok(());
     }
     let (sharing, back) = match wa.calls.live.lock().unwrap().as_ref() {
-        Some(live) => (live.video.as_ref().is_some_and(|v| v.sharing()), live.camera_before_share),
+        Some(live) => (
+            live.video.as_ref().is_some_and(|v| v.sharing()),
+            live.camera_before_share,
+        ),
         None => return Ok(()),
     };
     if !sharing {
@@ -890,11 +1098,19 @@ async fn picture(wa: &Arc<Wa>, want: Picture) -> Result<()> {
     {
         let live = wa.calls.live.lock().unwrap();
         let live = live.as_ref().ok_or_else(|| anyhow!("no call"))?;
-        live.handle.as_ref().ok_or_else(|| anyhow!("the call isn't on yet"))?;
+        live.handle
+            .as_ref()
+            .ok_or_else(|| anyhow!("the call isn't on yet"))?;
     }
     match want {
         Picture::Off => {
-            let had = wa.calls.live.lock().unwrap().as_ref().and_then(|live| live.video.clone());
+            let had = wa
+                .calls
+                .live
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|live| live.video.clone());
             if let Some(pictures) = had {
                 pictures.camera_off();
             }
@@ -906,7 +1122,9 @@ async fn picture(wa: &Arc<Wa>, want: Picture) -> Result<()> {
             }
         }
         // (switched off with the camera key, it comes on with the key: the call is told then)
-        Picture::Camera => existing_or_new_video(wa).ok_or_else(|| anyhow!("the call is over"))?.camera_on(),
+        Picture::Camera => existing_or_new_video(wa)
+            .ok_or_else(|| anyhow!("the call is over"))?
+            .camera_on(),
     }
     let told = tell_ours(wa).await;
     if let Some(live) = wa.calls.live.lock().unwrap().as_mut() {
@@ -958,13 +1176,18 @@ async fn tell_ours(wa: &Arc<Wa>) -> Result<()> {
     let (handle, pictures) = {
         let live = wa.calls.live.lock().unwrap();
         match live.as_ref() {
-            Some(Live { handle: Some(handle), video: Some(pictures), info, .. }) if info.state == "active" => {
-                (handle.clone(), pictures.clone())
-            }
+            Some(Live {
+                handle: Some(handle),
+                video: Some(pictures),
+                info,
+                ..
+            }) if info.state == "active" => (handle.clone(), pictures.clone()),
             _ => return Ok(()),
         }
     };
-    let Some((ours, theirs)) = handle.video_states() else { return Ok(()) };
+    let Some((ours, theirs)) = handle.video_states() else {
+        return Ok(());
+    };
     let flowing = pictures.flowing();
     let none_wanted = pictures.blocked() || (!pictures.camera() && !pictures.sharing());
     let tell = to_tell(ours, theirs, flowing, none_wanted);
@@ -973,7 +1196,10 @@ async fn tell_ours(wa: &Arc<Wa>) -> Result<()> {
     }
     let id = handle.call_id().to_string();
     info!("call {id}: our video: {tell:?} (ours {ours:?}, theirs {theirs:?})");
-    let (source, sink) = (video::Source(pictures.clone()), video::Sink(pictures.clone()));
+    let (source, sink) = (
+        video::Source(pictures.clone()),
+        video::Sink(pictures.clone()),
+    );
     let told = match tell {
         Tell::Start => handle.start_video(source, sink).await,
         Tell::Resume => handle.resume_video(source, sink).await,
@@ -1013,27 +1239,49 @@ async fn give_up(id: &str, handle: &CallHandle) {
 fn me(wa: &Wa) -> Vec<String> {
     wa.client()
         .ok()
-        .map(|client| [client.lid(), client.pn()].into_iter().flatten().map(|jid| jid.to_non_ad_string()).collect())
+        .map(|client| {
+            [client.lid(), client.pn()]
+                .into_iter()
+                .flatten()
+                .map(|jid| jid.to_non_ad_string())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 /// Someone besides us is in the group call (connected, not just rung).
 fn others_in(wa: &Wa, handle: &CallHandle) -> bool {
     let me = me(wa);
-    let Some(state) = handle.group_state() else { return false };
+    let Some(state) = handle.group_state() else {
+        return false;
+    };
     state.snapshot().is_some_and(|snapshot| {
-        snapshot.participants.iter().any(|p| p.is_connected() && !me.contains(&p.jid.to_non_ad_string()))
+        snapshot
+            .participants
+            .iter()
+            .any(|p| p.is_connected() && !me.contains(&p.jid.to_non_ad_string()))
     })
 }
 
 /// A group call's roster as it stands, us included: who is in what state, on which devices.
 fn log_roster(id: &str, handle: &CallHandle) {
-    let Some(state) = handle.group_state() else { return };
-    let Some(snapshot) = state.snapshot() else { return };
+    let Some(state) = handle.group_state() else {
+        return;
+    };
+    let Some(snapshot) = state.snapshot() else {
+        return;
+    };
     let people: Vec<String> = snapshot
         .participants
         .iter()
-        .map(|p| format!("{} {} {:?}", p.jid, p.state.as_deref().unwrap_or("?"), p.devices))
+        .map(|p| {
+            format!(
+                "{} {} {:?}",
+                p.jid,
+                p.state.as_deref().unwrap_or("?"),
+                p.devices
+            )
+        })
         .collect();
     log::debug!("call {id}: roster {}", people.join(" | "));
 }
@@ -1054,10 +1302,18 @@ fn names_of(people: &[(String, String, String, bool, String)]) -> String {
 /// told again once any has come.
 fn fetch_faces(wa: &Arc<Wa>, handle: &CallHandle) {
     let faceless: Vec<Jid> = match wa.calls.live.lock().unwrap().as_ref() {
-        Some(live) => live.info.people.iter().filter(|p| p.4.is_empty()).filter_map(|p| p.0.parse().ok()).collect(),
+        Some(live) => live
+            .info
+            .people
+            .iter()
+            .filter(|p| p.4.is_empty())
+            .filter_map(|p| p.0.parse().ok())
+            .collect(),
         None => return,
     };
-    let Ok(client) = wa.client().cloned() else { return };
+    let Ok(client) = wa.client().cloned() else {
+        return;
+    };
     let (wa, handle) = (wa.clone(), handle.clone());
     tokio::spawn(async move {
         let mut came = false;
@@ -1074,9 +1330,15 @@ fn fetch_faces(wa: &Arc<Wa>, handle: &CallHandle) {
 /// A call that began between two is named after everyone in it from then on. True if it
 /// changed.
 fn people(wa: &Wa, handle: &CallHandle) -> bool {
-    let Some(state) = handle.group_state() else { return false };
+    let Some(state) = handle.group_state() else {
+        return false;
+    };
     let me = me(wa);
-    let raised: Vec<String> = state.raised_hands().iter().map(|jid| jid.to_non_ad_string()).collect();
+    let raised: Vec<String> = state
+        .raised_hands()
+        .iter()
+        .map(|jid| jid.to_non_ad_string())
+        .collect();
     let mut people = Vec::new();
     let mut hand = false;
     if let Some(snapshot) = state.snapshot() {
@@ -1089,11 +1351,19 @@ fn people(wa: &Wa, handle: &CallHandle) -> bool {
             }
             let name = wa.store.name_of(&id, "", true);
             let picture = media::cached_picture(&wa.pictures, &id);
-            people.push((id, name, person.state.clone().unwrap_or_default(), up, picture));
+            people.push((
+                id,
+                name,
+                person.state.clone().unwrap_or_default(),
+                up,
+                picture,
+            ));
         }
     }
     let mut slot = wa.calls.live.lock().unwrap();
-    let Some(live) = slot.as_mut() else { return false };
+    let Some(live) = slot.as_mut() else {
+        return false;
+    };
     let moved = live.info.people != people || live.info.hand != hand || !live.info.group;
     if !super::is_group(&live.info.chat) && !people.is_empty() {
         live.info.name = names_of(&people);
@@ -1107,13 +1377,18 @@ fn people(wa: &Wa, handle: &CallHandle) -> bool {
 fn on_handle(wa: &Wa) -> Result<CallHandle> {
     let live = wa.calls.live.lock().unwrap();
     let live = live.as_ref().ok_or_else(|| anyhow!("no call"))?;
-    live.handle.clone().ok_or_else(|| anyhow!("the call isn't on yet"))
+    live.handle
+        .clone()
+        .ok_or_else(|| anyhow!("the call isn't on yet"))
 }
 
 /// Your hand up or down, for everyone in the group call to see.
 pub async fn raise_hand(wa: &Arc<Wa>, raised: bool) -> Result<()> {
     let handle = on_handle(wa)?;
-    handle.set_hand_raised(raised).await.map_err(|e| anyhow!("{e}"))?;
+    handle
+        .set_hand_raised(raised)
+        .await
+        .map_err(|e| anyhow!("{e}"))?;
     if let Some(live) = wa.calls.live.lock().unwrap().as_mut() {
         live.info.hand = raised;
     }
@@ -1133,11 +1408,29 @@ pub async fn react(wa: &Arc<Wa>, emoji: &str) -> Result<()> {
 pub async fn add_person(wa: &Arc<Wa>, person: &str) -> Result<()> {
     let handle = on_handle(wa)?;
     let jid: Jid = person.parse().map_err(|e| anyhow!("{person}: {e}"))?;
-    let listed = wa.calls.live.lock().unwrap().as_ref().is_some_and(|live| live.info.people.iter().any(|p| p.0 == person));
-    let done = if listed { handle.ring_participant(&jid).await } else { handle.invite_participant(&jid).await };
+    let listed = wa
+        .calls
+        .live
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|live| live.info.people.iter().any(|p| p.0 == person));
+    let done = if listed {
+        handle.ring_participant(&jid).await
+    } else {
+        handle.invite_participant(&jid).await
+    };
     done.map_err(|e| anyhow!("{e}"))?;
-    info!("call {}: {} someone", handle.call_id(), if listed { "rang again" } else { "invited" });
-    log::debug!("call {}: {} {person}", handle.call_id(), if listed { "rang again" } else { "invited" });
+    info!(
+        "call {}: {} someone",
+        handle.call_id(),
+        if listed { "rang again" } else { "invited" }
+    );
+    log::debug!(
+        "call {}: {} {person}",
+        handle.call_id(),
+        if listed { "rang again" } else { "invited" }
+    );
     if let Some(live) = wa.calls.live.lock().unwrap().as_mut() {
         live.info.group = true;
     }

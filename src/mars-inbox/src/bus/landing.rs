@@ -14,7 +14,10 @@ pub(super) struct Landing {
 
 impl Default for Landing {
     fn default() -> Self {
-        Self { file: tokio::sync::OnceCell::new(), stop: tokio::sync::watch::channel(false).0 }
+        Self {
+            file: tokio::sync::OnceCell::new(),
+            stop: tokio::sync::watch::channel(false).0,
+        }
     }
 }
 
@@ -23,15 +26,30 @@ const STOPPED: &str = "stopped";
 impl Inbox {
     /// The message's file, fetched once however many ask for it while it comes; `asked`
     /// when you opened it (see `Backend::media_asked`), and the first ask decides that.
-    pub(super) async fn landed(&self, chat: &str, message: &str, asked: bool) -> fdo::Result<String> {
+    pub(super) async fn landed(
+        &self,
+        chat: &str,
+        message: &str,
+        asked: bool,
+    ) -> fdo::Result<String> {
         let key = (chat.to_string(), message.to_string());
-        let landing = self.landings.lock().unwrap().entry(key.clone()).or_default().clone();
+        let landing = self
+            .landings
+            .lock()
+            .unwrap()
+            .entry(key.clone())
+            .or_default()
+            .clone();
         let landed = landing
             .file
             .get_or_init(|| async {
                 let mut stop = landing.stop.subscribe();
                 let fetch = async {
-                    if asked { self.backend.media_asked(chat, message).await } else { self.backend.media(chat, message).await }
+                    if asked {
+                        self.backend.media_asked(chat, message).await
+                    } else {
+                        self.backend.media(chat, message).await
+                    }
                 };
                 tokio::select! {
                     fetched = fetch => fetched.map_err(|e| e.to_string()),
@@ -41,7 +59,10 @@ impl Inbox {
             .await
             .clone();
         let mut landings = self.landings.lock().unwrap();
-        if landings.get(&key).is_some_and(|held| Arc::ptr_eq(held, &landing)) {
+        if landings
+            .get(&key)
+            .is_some_and(|held| Arc::ptr_eq(held, &landing))
+        {
             landings.remove(&key);
         }
         landed.map_err(fdo::Error::Failed)
@@ -120,7 +141,9 @@ mod tests {
         };
         let inbox = Inbox {
             store: Arc::new(Store::in_memory().unwrap()),
-            backend: Arc::new(Endless { dropped: dropped.clone() }),
+            backend: Arc::new(Endless {
+                dropped: dropped.clone(),
+            }),
             said: Arc::new(Mutex::new(said)),
             landings: Mutex::default(),
         };
@@ -128,7 +151,11 @@ mod tests {
             tokio::task::yield_now().await;
             inbox.stop_landing("chat", "m1");
         };
-        let (opened, shown, ()) = tokio::join!(inbox.landed("chat", "m1", true), inbox.landed("chat", "m1", false), stop);
+        let (opened, shown, ()) = tokio::join!(
+            inbox.landed("chat", "m1", true),
+            inbox.landed("chat", "m1", false),
+            stop
+        );
         let stopped = |answer: fdo::Result<String>| matches!(answer, Err(fdo::Error::Failed(why)) if why == STOPPED);
         assert!(stopped(opened) && stopped(shown));
         assert!(dropped.load(Ordering::SeqCst));

@@ -16,7 +16,7 @@ impl Store {
     pub(super) fn last_line(db: &Connection, m: &Message, is_group: bool) -> String {
         let text = preview(m.text);
         if m.kind == "notice" {
-            return text;  // (it says who already: "You pinned a message")
+            return text; // (it says who already: "You pinned a message")
         }
         if m.from_me {
             return format!("You: {text}");
@@ -71,7 +71,10 @@ impl Store {
         if live && m.kind != "notice" {
             // Our own message from any device means the chat has been looked at.
             let unread = if m.from_me { "0" } else { "unread + 1" };
-            db.execute(&format!("UPDATE chats SET unread = {unread} WHERE id = ?1"), params![m.chat])?;
+            db.execute(
+                &format!("UPDATE chats SET unread = {unread} WHERE id = ?1"),
+                params![m.chat],
+            )?;
         }
         Ok(true)
     }
@@ -91,12 +94,19 @@ impl Store {
     pub fn edit_message(&self, chat: &str, id: &str, text: &str) -> Result<bool> {
         let db = self.db.lock().unwrap();
         let was: Option<(String, i64)> = db
-            .query_row("SELECT text, ts FROM messages WHERE chat = ?1 AND id = ?2", params![chat, id], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
+            .query_row(
+                "SELECT text, ts FROM messages WHERE chat = ?1 AND id = ?2",
+                params![chat, id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .optional()?;
-        let Some((was, ts)) = was else { return Ok(false) };
-        db.execute("UPDATE messages SET text = ?3, edited = 1 WHERE chat = ?1 AND id = ?2", params![chat, id, text])?;
+        let Some((was, ts)) = was else {
+            return Ok(false);
+        };
+        db.execute(
+            "UPDATE messages SET text = ?3, edited = 1 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, text],
+        )?;
         // The chat's last line follows when this is the message it shows.
         db.execute(
             "UPDATE chats SET last_text = substr(last_text, 1, length(last_text) - length(?3)) || ?4
@@ -116,7 +126,10 @@ impl Store {
              WHERE chat = ?1 AND id = ?2 AND kind != 'deleted'",
             params![chat, id],
         )? > 0;
-        db.execute("DELETE FROM reactions WHERE chat = ?1 AND message = ?2", params![chat, id])?;
+        db.execute(
+            "DELETE FROM reactions WHERE chat = ?1 AND message = ?2",
+            params![chat, id],
+        )?;
         if gone {
             db.execute(
                 "UPDATE chats SET last_text = 'Message deleted' WHERE id = ?1
@@ -141,13 +154,19 @@ impl Store {
     /// had fetched, to delete.
     pub fn forget_before(&self, chat: &str, ts: i64) -> Result<Vec<String>> {
         let db = self.db.lock().unwrap();
-        let mut query = db.prepare("SELECT media FROM messages WHERE chat = ?1 AND ts < ?2 AND media != ''")?;
-        let files = query.query_map(params![chat, ts], |row| row.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+        let mut query =
+            db.prepare("SELECT media FROM messages WHERE chat = ?1 AND ts < ?2 AND media != ''")?;
+        let files = query
+            .query_map(params![chat, ts], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
         db.execute(
             "DELETE FROM receipts WHERE chat = ?1 AND message IN (SELECT id FROM messages WHERE chat = ?1 AND ts < ?2)",
             params![chat, ts],
         )?;
-        db.execute("DELETE FROM messages WHERE chat = ?1 AND ts < ?2", params![chat, ts])?;
+        db.execute(
+            "DELETE FROM messages WHERE chat = ?1 AND ts < ?2",
+            params![chat, ts],
+        )?;
         Ok(files)
     }
 
@@ -155,9 +174,18 @@ impl Store {
     /// The chat's last line follows when it was the last.
     pub fn delete_message(&self, chat: &str, id: &str) -> Result<bool> {
         let db = self.db.lock().unwrap();
-        let gone = db.execute("DELETE FROM messages WHERE chat = ?1 AND id = ?2", params![chat, id])? > 0;
-        db.execute("DELETE FROM reactions WHERE chat = ?1 AND message = ?2", params![chat, id])?;
-        db.execute("DELETE FROM reasked WHERE chat = ?1 AND message = ?2", params![chat, id])?;
+        let gone = db.execute(
+            "DELETE FROM messages WHERE chat = ?1 AND id = ?2",
+            params![chat, id],
+        )? > 0;
+        db.execute(
+            "DELETE FROM reactions WHERE chat = ?1 AND message = ?2",
+            params![chat, id],
+        )?;
+        db.execute(
+            "DELETE FROM reasked WHERE chat = ?1 AND message = ?2",
+            params![chat, id],
+        )?;
         if gone {
             db.execute(
                 "UPDATE chats SET last_text = 'Message deleted' WHERE id = ?1
@@ -181,13 +209,19 @@ impl Store {
     /// Replaces what the service kept of a message (it was changed).
     pub fn set_raw(&self, chat: &str, id: &str, raw: &[u8]) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE messages SET raw = ?3 WHERE chat = ?1 AND id = ?2", params![chat, id, raw])?;
+        db.execute(
+            "UPDATE messages SET raw = ?3 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, raw],
+        )?;
         Ok(())
     }
 
     pub fn set_media(&self, chat: &str, id: &str, path: &str) -> Result<()> {
         let db = self.db.lock().unwrap();
-        db.execute("UPDATE messages SET media = ?3 WHERE chat = ?1 AND id = ?2", params![chat, id, path])?;
+        db.execute(
+            "UPDATE messages SET media = ?3 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, path],
+        )?;
         Ok(())
     }
 
@@ -195,7 +229,10 @@ impl Store {
     /// first time, false if it was asked before.
     pub fn reask(&self, chat: &str, id: &str) -> Result<bool> {
         let db = self.db.lock().unwrap();
-        let first = db.execute("INSERT OR IGNORE INTO reasked (chat, message) VALUES (?1, ?2)", params![chat, id])?;
+        let first = db.execute(
+            "INSERT OR IGNORE INTO reasked (chat, message) VALUES (?1, ?2)",
+            params![chat, id],
+        )?;
         Ok(first > 0)
     }
 
@@ -203,16 +240,19 @@ impl Store {
     pub fn raw(&self, chat: &str, id: &str) -> Result<Option<(Option<Vec<u8>>, String)>> {
         let db = self.db.lock().unwrap();
         Ok(db
-            .query_row("SELECT raw, media FROM messages WHERE chat = ?1 AND id = ?2", params![chat, id], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
+            .query_row(
+                "SELECT raw, media FROM messages WHERE chat = ?1 AND id = ?2",
+                params![chat, id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .optional()?)
     }
 
     /// Messages with something to fetch that hasn't been, as (chat, id, what was kept).
     pub fn unfetched(&self) -> Result<Vec<(String, String, Vec<u8>)>> {
         let db = self.db.lock().unwrap();
-        let mut query = db.prepare("SELECT chat, id, raw FROM messages WHERE raw IS NOT NULL AND media = ''")?;
+        let mut query =
+            db.prepare("SELECT chat, id, raw FROM messages WHERE raw IS NOT NULL AND media = ''")?;
         let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -220,8 +260,11 @@ impl Store {
     /// What the service kept of every message of a kind, as (chat, id, kept).
     pub fn kept_of_kind(&self, kind: &str) -> Result<Vec<(String, String, Vec<u8>)>> {
         let db = self.db.lock().unwrap();
-        let mut query = db.prepare("SELECT chat, id, raw FROM messages WHERE kind = ?1 AND raw IS NOT NULL")?;
-        let rows = query.query_map(params![kind], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        let mut query =
+            db.prepare("SELECT chat, id, raw FROM messages WHERE kind = ?1 AND raw IS NOT NULL")?;
+        let rows = query.query_map(params![kind], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -241,8 +284,10 @@ impl Store {
     /// line follows. True if we had it.
     pub fn reread(&self, chat: &str, id: &str, text: &str, raw: &[u8]) -> Result<bool> {
         let db = self.db.lock().unwrap();
-        let had =
-            db.execute("UPDATE messages SET text = ?3, raw = ?4 WHERE chat = ?1 AND id = ?2", params![chat, id, text, raw])? > 0;
+        let had = db.execute(
+            "UPDATE messages SET text = ?3, raw = ?4 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, text, raw],
+        )? > 0;
         if had {
             Self::last_from_newest(&db, chat)?;
         }
@@ -252,7 +297,10 @@ impl Store {
     /// A message's text and kept form changed (a scheduled message rewritten), not as an edit.
     pub fn rewrite(&self, chat: &str, id: &str, ts: i64, text: &str, raw: &[u8]) -> Result<bool> {
         let db = self.db.lock().unwrap();
-        Ok(db.execute("UPDATE messages SET ts = ?3, text = ?4, raw = ?5 WHERE chat = ?1 AND id = ?2", params![chat, id, ts, text, raw])? > 0)
+        Ok(db.execute(
+            "UPDATE messages SET ts = ?3, text = ?4, raw = ?5 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, ts, text, raw],
+        )? > 0)
     }
 
     /// Forgets the messages of `chat` but those in `keep` (a list the service gives whole);
@@ -260,10 +308,15 @@ impl Store {
     pub fn keep_only(&self, chat: &str, keep: &[String]) -> Result<Vec<String>> {
         let db = self.db.lock().unwrap();
         let mut query = db.prepare("SELECT id FROM messages WHERE chat = ?1")?;
-        let held: Vec<String> = query.query_map(params![chat], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let held: Vec<String> = query
+            .query_map(params![chat], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         let gone: Vec<String> = held.into_iter().filter(|id| !keep.contains(id)).collect();
         for id in &gone {
-            db.execute("DELETE FROM messages WHERE chat = ?1 AND id = ?2", params![chat, id])?;
+            db.execute(
+                "DELETE FROM messages WHERE chat = ?1 AND id = ?2",
+                params![chat, id],
+            )?;
         }
         Ok(gone)
     }
@@ -284,9 +337,17 @@ impl Store {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)),
             )
             .optional()?;
-        let Some((id, sender, sender_name, from_me, ts, kind, text)) = newest else { return Ok(()) };
-        let is_group: bool =
-            db.query_row("SELECT is_group FROM chats WHERE id = ?1", params![chat], |row| row.get(0)).optional()?.unwrap_or(false);
+        let Some((id, sender, sender_name, from_me, ts, kind, text)) = newest else {
+            return Ok(());
+        };
+        let is_group: bool = db
+            .query_row(
+                "SELECT is_group FROM chats WHERE id = ?1",
+                params![chat],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
         let message = Message {
             chat,
             id: &id,
@@ -302,7 +363,10 @@ impl Store {
             raw: None,
         };
         let line = Self::last_line(db, &message, is_group);
-        db.execute("UPDATE chats SET last_ts = ?2, last_text = ?3 WHERE id = ?1", params![chat, ts, line])?;
+        db.execute(
+            "UPDATE chats SET last_ts = ?2, last_text = ?3 WHERE id = ?1",
+            params![chat, ts, line],
+        )?;
         Ok(())
     }
 }

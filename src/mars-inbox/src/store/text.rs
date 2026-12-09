@@ -4,7 +4,11 @@ const PREVIEW_CHARS: usize = 140;
 
 /// A media message's text: what it is, then its caption after ": " when it has one.
 pub fn labelled(label: &str, caption: &str) -> String {
-    if caption.trim().is_empty() { label.to_string() } else { format!("{label}: {caption}") }
+    if caption.trim().is_empty() {
+        label.to_string()
+    } else {
+        format!("{label}: {caption}")
+    }
 }
 
 /// `text` as one short line.

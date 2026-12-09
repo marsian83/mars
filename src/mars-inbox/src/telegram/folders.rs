@@ -47,15 +47,23 @@ fn named(peer: &tl::enums::InputPeer, me: &str) -> String {
         P::PeerSelf => me.to_string(),
         P::User(u) => PeerId::user(u.user_id).map(chat_id).unwrap_or_default(),
         P::Chat(c) => PeerId::chat(c.chat_id).map(chat_id).unwrap_or_default(),
-        P::Channel(c) => PeerId::channel(c.channel_id).map(chat_id).unwrap_or_default(),
+        P::Channel(c) => PeerId::channel(c.channel_id)
+            .map(chat_id)
+            .unwrap_or_default(),
         P::UserFromMessage(u) => PeerId::user(u.user_id).map(chat_id).unwrap_or_default(),
-        P::ChannelFromMessage(c) => PeerId::channel(c.channel_id).map(chat_id).unwrap_or_default(),
+        P::ChannelFromMessage(c) => PeerId::channel(c.channel_id)
+            .map(chat_id)
+            .unwrap_or_default(),
         P::Empty => String::new(),
     }
 }
 
 fn names(peers: &[tl::enums::InputPeer], me: &str) -> Vec<String> {
-    peers.iter().map(|p| named(p, me)).filter(|id| !id.is_empty()).collect()
+    peers
+        .iter()
+        .map(|p| named(p, me))
+        .filter(|id| !id.is_empty())
+        .collect()
 }
 
 fn title(text: &tl::enums::TextWithEntities) -> String {
@@ -126,7 +134,12 @@ impl Folder {
                 c
             })
             .collect();
-        let at = |c: &Chat| self.pinned.iter().position(|p| *p == c.id).unwrap_or(usize::MAX);
+        let at = |c: &Chat| {
+            self.pinned
+                .iter()
+                .position(|p| *p == c.id)
+                .unwrap_or(usize::MAX)
+        };
         out.sort_by(|a, b| at(a).cmp(&at(b)).then(b.ts.cmp(&a.ts)));
         out
     }
@@ -139,10 +152,15 @@ pub async fn list(tg: &Tg, client: &Client) -> Result<Vec<Folder>> {
     {
         return Ok(folders.clone());
     }
-    let tl::enums::messages::DialogFilters::Filters(found) =
-        client.invoke(&tl::functions::messages::GetDialogFilters {}).await?;
+    let tl::enums::messages::DialogFilters::Filters(found) = client
+        .invoke(&tl::functions::messages::GetDialogFilters {})
+        .await?;
     let me = tg.me();
-    let folders: Vec<Folder> = found.filters.into_iter().filter_map(|f| folder(f, &me)).collect();
+    let folders: Vec<Folder> = found
+        .filters
+        .into_iter()
+        .filter_map(|f| folder(f, &me))
+        .collect();
     *FETCHED.lock().unwrap() = Some((Instant::now(), folders.clone()));
     Ok(folders)
 }
@@ -157,7 +175,12 @@ pub fn forget() {
 pub fn waiting(folder: &Folder, all: &[Chat]) -> u32 {
     let n = all
         .iter()
-        .filter(|c| folder.holds(c) && (c.unread > 0 || c.marked || c.mentioned) && (!c.muted || c.mentioned) && !c.stranger)
+        .filter(|c| {
+            folder.holds(c)
+                && (c.unread > 0 || c.marked || c.mentioned)
+                && (!c.muted || c.mentioned)
+                && !c.stranger
+        })
         .count();
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -167,7 +190,13 @@ mod tests {
     use super::*;
 
     fn chat(id: &str, kind: &str, group: bool) -> Chat {
-        Chat { id: id.into(), kind: kind.into(), group, ts: 1, ..Chat::default() }
+        Chat {
+            id: id.into(),
+            kind: kind.into(),
+            group,
+            ts: 1,
+            ..Chat::default()
+        }
     }
 
     #[test]
@@ -187,10 +216,19 @@ mod tests {
         assert!(!work.holds(&chat("-8", "channel", true)));
         assert!(!work.holds(&chat("-7", "group", true)), "named out");
         assert!(work.holds(&chat("42", "", false)), "named in");
-        assert!(!work.holds(&chat("43", "", false)), "a person, and no rule for people");
-        let muted = Chat { muted: true, ..chat("-5", "group", true) };
+        assert!(
+            !work.holds(&chat("43", "", false)),
+            "a person, and no rule for people"
+        );
+        let muted = Chat {
+            muted: true,
+            ..chat("-5", "group", true)
+        };
         assert!(!work.holds(&muted));
-        let pinned = Chat { ts: 0, ..chat("-9", "channel", true) };
+        let pinned = Chat {
+            ts: 0,
+            ..chat("-9", "channel", true)
+        };
         let shown = work.chats(vec![chat("-5", "group", true), pinned]);
         assert_eq!(shown[0].id, "-9", "its pins at the top");
         assert!(shown[0].pinned && !shown[1].pinned);
@@ -198,13 +236,27 @@ mod tests {
 
     #[test]
     fn contacts_and_strangers_are_told_apart() {
-        let people = Folder { contacts: true, no_read: true, ..Folder::default() };
+        let people = Folder {
+            contacts: true,
+            no_read: true,
+            ..Folder::default()
+        };
         let read = chat("1", "", false);
-        let waiting = Chat { unread: 2, ..chat("1", "", false) };
-        let stranger = Chat { unread: 2, stranger: true, ..chat("2", "", false) };
+        let waiting = Chat {
+            unread: 2,
+            ..chat("1", "", false)
+        };
+        let stranger = Chat {
+            unread: 2,
+            stranger: true,
+            ..chat("2", "", false)
+        };
         assert!(!people.holds(&read), "read ones left out");
         assert!(people.holds(&waiting));
         assert!(!people.holds(&stranger));
-        assert!(!people.holds(&Chat { unread: 1, ..chat("3", "bot", false) }));
+        assert!(!people.holds(&Chat {
+            unread: 1,
+            ..chat("3", "bot", false)
+        }));
     }
 }

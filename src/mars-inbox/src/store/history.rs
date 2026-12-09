@@ -12,10 +12,15 @@ impl Store {
             sender: row.get(1)?,
             name: {
                 let (sender, pushed): (String, String) = (row.get(1)?, row.get(2)?);
-                let (saved, own, number): (String, String, String) = (row.get(12)?, row.get(13)?, row.get(14)?);
+                let (saved, own, number): (String, String, String) =
+                    (row.get(12)?, row.get(13)?, row.get(14)?);
                 // (the name it came with, where we have kept none of theirs)
                 let own = if own.is_empty() { pushed } else { own };
-                if sender.is_empty() { String::new() } else { title(&saved, &own, &number, &sender, true, false) }
+                if sender.is_empty() {
+                    String::new()
+                } else {
+                    title(&saved, &own, &number, &sender, true, false)
+                }
             },
             me: row.get(3)?,
             ts: row.get(4)?,
@@ -33,7 +38,11 @@ impl Store {
             replies: row.get(19)?,
             last_reply: row.get(20)?,
             // (ids for now: `name_repliers` names them)
-            repliers: row.get::<_, String>(21)?.lines().map(|id| (id.to_string(), String::new())).collect(),
+            repliers: row
+                .get::<_, String>(21)?
+                .lines()
+                .map(|id| (id.to_string(), String::new()))
+                .collect(),
             following: row.get(22)?,
             unread_replies: row.get(23)?,
             quoted_id: row.get(24)?,
@@ -102,7 +111,9 @@ impl Store {
     pub fn message(&self, chat: &str, id: &str) -> Result<Option<Shown>> {
         let db = self.db.lock().unwrap();
         let sql = format!("{} WHERE m.chat = ?1 AND m.id = ?2", Self::SHOWN);
-        let mut shown = db.query_row(&sql, params![chat, id], Self::shown).optional()?;
+        let mut shown = db
+            .query_row(&sql, params![chat, id], Self::shown)
+            .optional()?;
         if let Some(shown) = shown.as_mut() {
             Self::name_mentions(&db, shown, &Self::me(&db), chat.ends_with("@g.us"));
             Self::name_repliers(&db, shown);
@@ -118,12 +129,20 @@ impl Store {
             return Ok(Vec::new());
         }
         let db = self.db.lock().unwrap();
-        let pattern = format!("%{}%", query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let pattern = format!(
+            "%{}%",
+            query
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
         let mut q = db.prepare_cached(
             "SELECT chat, id FROM messages WHERE (?1 = '' OR chat = ?1) AND kind NOT IN ('notice', 'deleted')
              AND text LIKE ?2 ESCAPE '\\' ORDER BY ts DESC LIMIT ?3",
         )?;
-        let rows = q.query_map(params![chat, pattern, limit], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = q.query_map(params![chat, pattern, limit], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -154,7 +173,9 @@ impl Store {
     /// The ids of a chat's newest messages we hold, the newest first.
     pub fn newest_ids(&self, chat: &str, limit: u32) -> Result<Vec<String>> {
         let db = self.db.lock().unwrap();
-        let mut query = db.prepare_cached("SELECT id FROM messages WHERE chat = ?1 ORDER BY ts DESC, id DESC LIMIT ?2")?;
+        let mut query = db.prepare_cached(
+            "SELECT id FROM messages WHERE chat = ?1 ORDER BY ts DESC, id DESC LIMIT ?2",
+        )?;
         let rows = query.query_map(params![chat, limit], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -173,7 +194,11 @@ impl Store {
     /// How many messages of a chat we hold, and the oldest as (id, from me, time).
     pub fn oldest(&self, chat: &str) -> Result<(u32, Option<Oldest>)> {
         let db = self.db.lock().unwrap();
-        let count = db.query_row("SELECT COUNT(*) FROM messages WHERE chat = ?1", params![chat], |row| row.get(0))?;
+        let count = db.query_row(
+            "SELECT COUNT(*) FROM messages WHERE chat = ?1",
+            params![chat],
+            |row| row.get(0),
+        )?;
         let oldest = db
             .query_row(
                 "SELECT id, from_me, ts FROM messages WHERE chat = ?1 ORDER BY ts ASC, id ASC LIMIT 1",
@@ -200,14 +225,21 @@ impl Store {
 
     /// The oldest message we hold of one thread in a chat (a forum's topic), by number: what
     /// `topic_of` (read from its raw form) says it's in. 0 when we hold none.
-    pub fn oldest_in_topic(&self, chat: &str, topic: u32, topic_of: impl Fn(&[u8]) -> Option<u32>) -> i32 {
+    pub fn oldest_in_topic(
+        &self,
+        chat: &str,
+        topic: u32,
+        topic_of: impl Fn(&[u8]) -> Option<u32>,
+    ) -> i32 {
         let db = self.db.lock().unwrap();
-        let Ok(mut query) = db.prepare("SELECT id, raw FROM messages WHERE chat = ?1 AND raw IS NOT NULL ORDER BY ts ASC")
-        else {
+        let Ok(mut query) = db.prepare(
+            "SELECT id, raw FROM messages WHERE chat = ?1 AND raw IS NOT NULL ORDER BY ts ASC",
+        ) else {
             return 0;
         };
-        let Ok(rows) = query.query_map(params![chat], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?)))
-        else {
+        let Ok(rows) = query.query_map(params![chat], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+        }) else {
             return 0;
         };
         rows.flatten()

@@ -21,7 +21,9 @@ use tokio::sync::watch;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_registry, wl_seat};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
-use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::{self, ExtIdleNotificationV1};
+use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::{
+    self, ExtIdleNotificationV1,
+};
 use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notifier_v1::ExtIdleNotifierV1;
 
 use super::Sl;
@@ -57,11 +59,27 @@ impl Watcher {
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Watcher {
-    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<wl_seat::WlSeat, ()> for Watcher {
-    fn event(_: &mut Self, _: &wl_seat::WlSeat, _: wl_seat::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &wl_seat::WlSeat,
+        _: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<ExtIdleNotifierV1, ()> for Watcher {
@@ -160,7 +178,9 @@ pub fn start(sl: &Arc<Sl>) {
 
 /// Tells Slack you're here, if you are and aren't away by hand (and the socket is up).
 pub fn tickle(sl: &Sl) {
-    if sl.at_laptop.load(Ordering::Relaxed) && sl.availability.lock().unwrap().away_by_hand() == Some(false) {
+    if sl.at_laptop.load(Ordering::Relaxed)
+        && sl.availability.lock().unwrap().away_by_hand() == Some(false)
+    {
         sl.send_frame(json!({"type": "tickle"}));
     }
 }
@@ -177,10 +197,16 @@ mod tests {
         let (tx, mut rx) = mpsc::unbounded_channel();
         *sl.outbox.lock().unwrap() = Some(tx);
         tickle(&sl);
-        assert!(rx.try_recv().is_err(), "nothing said yet of whether you're here");
+        assert!(
+            rx.try_recv().is_err(),
+            "nothing said yet of whether you're here"
+        );
         sl.at_laptop.store(true, Ordering::Relaxed);
         tickle(&sl);
-        assert!(rx.try_recv().is_err(), "nor while Slack hasn't said whether you set yourself away");
+        assert!(
+            rx.try_recv().is_err(),
+            "nor while Slack hasn't said whether you set yourself away"
+        );
         super::super::availability::set_away_by_hand(&sl, false);
         tickle(&sl);
         assert_eq!(rx.try_recv().unwrap(), r#"{"type":"tickle"}"#);

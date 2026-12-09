@@ -30,7 +30,11 @@ pub struct Screen {
 static TOKENS: AtomicU32 = AtomicU32::new(0);
 
 fn token() -> String {
-    format!("mars_inbox_{}_{}", std::process::id(), TOKENS.fetch_add(1, Ordering::Relaxed))
+    format!(
+        "mars_inbox_{}_{}",
+        std::process::id(),
+        TOKENS.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 impl Screen {
@@ -66,19 +70,30 @@ impl Screen {
         }
         let asked = (ObjectPath::from(&session), options(&wanted));
         let selected = request(&connection, &cast, "SelectSources", &handle, &asked).await?;
-        let mut screen = Screen { node: 0, session: session.clone(), connection: connection.clone() };
+        let mut screen = Screen {
+            node: 0,
+            session: session.clone(),
+            connection: connection.clone(),
+        };
         if selected.is_none() {
             return Ok(None);
         }
         let handle = token();
-        let asked = (ObjectPath::from(&session), "", options(&[("handle_token", Value::from(handle.as_str()))]));
-        let Some(started) = request(&connection, &cast, "Start", &handle, &asked).await?
-        else {
+        let asked = (
+            ObjectPath::from(&session),
+            "",
+            options(&[("handle_token", Value::from(handle.as_str()))]),
+        );
+        let Some(started) = request(&connection, &cast, "Start", &handle, &asked).await? else {
             return Ok(None);
         };
-        let streams = started.get("streams").ok_or_else(|| anyhow!("the portal gave no stream"))?;
+        let streams = started
+            .get("streams")
+            .ok_or_else(|| anyhow!("the portal gave no stream"))?;
         let streams = <Vec<(u32, HashMap<String, OwnedValue>)>>::try_from(streams.try_clone()?)?;
-        let Some((node, _)) = streams.into_iter().next() else { bail!("the portal gave no stream") };
+        let Some((node, _)) = streams.into_iter().next() else {
+            bail!("the portal gave no stream")
+        };
         screen.node = node;
         Ok(Some(screen))
     }
@@ -89,7 +104,14 @@ impl Drop for Screen {
         let (connection, session) = (self.connection.clone(), self.session.clone());
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
-                if let Ok(it) = zbus::Proxy::new(&connection, PORTAL, session.as_str(), "org.freedesktop.portal.Session").await {
+                if let Ok(it) = zbus::Proxy::new(
+                    &connection,
+                    PORTAL,
+                    session.as_str(),
+                    "org.freedesktop.portal.Session",
+                )
+                .await
+                {
                     let _ = it.call_method("Close", &()).await;
                 }
             });
@@ -98,7 +120,10 @@ impl Drop for Screen {
 }
 
 fn options<'a>(pairs: &[(&'a str, Value<'a>)]) -> HashMap<&'a str, Value<'a>> {
-    pairs.iter().map(|(k, v)| (*k, v.try_clone().expect("plain values"))).collect()
+    pairs
+        .iter()
+        .map(|(k, v)| (*k, v.try_clone().expect("plain values")))
+        .collect()
 }
 
 /// Embedded, where the portal can draw the pointer in.
@@ -119,13 +144,24 @@ async fn request<B>(
 where
     B: serde::Serialize + zbus::zvariant::DynamicType,
 {
-    let sender = connection.unique_name().ok_or_else(|| anyhow!("no bus name"))?;
+    let sender = connection
+        .unique_name()
+        .ok_or_else(|| anyhow!("no bus name"))?;
     let sender = sender.trim_start_matches(':').replace('.', "_");
     let path = format!("{DESKTOP}/request/{sender}/{handle}");
-    let answer = zbus::Proxy::new(connection, PORTAL, path.as_str(), "org.freedesktop.portal.Request").await?;
+    let answer = zbus::Proxy::new(
+        connection,
+        PORTAL,
+        path.as_str(),
+        "org.freedesktop.portal.Request",
+    )
+    .await?;
     let mut responses = answer.receive_signal("Response").await?;
     cast.call_method(method, body).await?;
-    let response = responses.next().await.ok_or_else(|| anyhow!("the portal went away"))?;
+    let response = responses
+        .next()
+        .await
+        .ok_or_else(|| anyhow!("the portal went away"))?;
     let (code, results): (u32, HashMap<String, OwnedValue>) = response.body().deserialize()?;
     match code {
         0 => Ok(Some(results)),

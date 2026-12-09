@@ -27,18 +27,28 @@ pub fn creation(message: &wa::Message) -> Option<&Creation> {
             return Some(poll);
         }
     }
-    base.poll_creation_message_v4.as_option().and_then(|wrapped| wrapped.message.as_option()).and_then(creation)
+    base.poll_creation_message_v4
+        .as_option()
+        .and_then(|wrapped| wrapped.message.as_option())
+        .and_then(creation)
 }
 
 fn option_names(poll: &Creation) -> Vec<String> {
-    poll.options.iter().filter_map(|option| option.option_name.clone()).collect()
+    poll.options
+        .iter()
+        .filter_map(|option| option.option_name.clone())
+        .collect()
 }
 
 /// A poll as it is kept: (what it asks, its secret).
 fn kept(wa: &Wa, chat: &str, id: &str) -> Option<(wa::Message, Vec<u8>)> {
     let raw = wa.store.raw(chat, id).ok().flatten()?.0?;
     let message = codec::message_decode(&raw).ok()?;
-    let secret = message.message_context_info.as_option()?.message_secret.clone()?;
+    let secret = message
+        .message_context_info
+        .as_option()?
+        .message_secret
+        .clone()?;
     creation(&message)?;
     Some((message, secret))
 }
@@ -54,7 +64,11 @@ fn creator(wa: &Wa, client: &Client, chat: &str, poll: &Shown) -> Option<Jid> {
         return kept.parse().ok();
     }
     let hidden = chat.ends_with("@lid") || is_group(chat);
-    let own = if hidden { client.lid().or_else(|| client.pn()) } else { client.pn() };
+    let own = if hidden {
+        client.lid().or_else(|| client.pn())
+    } else {
+        client.pn()
+    };
     own.map(|jid| jid.to_non_ad())
 }
 
@@ -62,20 +76,45 @@ pub fn dress(wa: &Wa, chat: &str, shown: &mut Shown) {
     if shown.kind != "poll" {
         return;
     }
-    let Some(raw) = wa.store.raw(chat, &shown.id).ok().flatten().and_then(|(raw, _)| raw) else { return };
-    let Ok(message) = codec::message_decode(&raw) else { return };
-    let Some(poll) = creation(&message) else { return };
+    let Some(raw) = wa
+        .store
+        .raw(chat, &shown.id)
+        .ok()
+        .flatten()
+        .and_then(|(raw, _)| raw)
+    else {
+        return;
+    };
+    let Ok(message) = codec::message_decode(&raw) else {
+        return;
+    };
+    let Some(poll) = creation(&message) else {
+        return;
+    };
     shown.title = poll.name.clone().unwrap_or_default();
     shown.options = option_names(poll);
     shown.selectable = poll.selectable_options_count.unwrap_or(0);
-    let hashes: Vec<String> = shown.options.iter().map(|name| hex(&compute_option_hash(name))).collect();
+    let hashes: Vec<String> = shown
+        .options
+        .iter()
+        .map(|name| hex(&compute_option_hash(name)))
+        .collect();
     shown.votes = vec![0; hashes.len()];
     shown.chosen = vec![false; hashes.len()];
     let mut voters: Vec<Vec<(String, String)>> = vec![Vec::new(); hashes.len()];
-    let own = wa.client().ok().and_then(|client| client.lid()).map(|jid| jid.to_non_ad_string()).unwrap_or_default();
+    let own = wa
+        .client()
+        .ok()
+        .and_then(|client| client.lid())
+        .map(|jid| jid.to_non_ad_string())
+        .unwrap_or_default();
     let mut faceless = Vec::new();
     for (voter, name, chosen) in wa.store.votes(chat, &shown.id).unwrap_or_default() {
-        let id = if voter.is_empty() { own.as_str() } else { voter.as_str() };
+        let id = if voter.is_empty() {
+            own.as_str()
+        } else {
+            voter.as_str()
+        };
         if !id.is_empty() && !media::picture_known(&wa.pictures, id) {
             faceless.push(id.to_string());
         }
@@ -100,7 +139,9 @@ fn fetch_faces(wa: &Wa, chat: &str, poll: &str, faceless: Vec<String>) {
     if faceless.is_empty() {
         return;
     }
-    let (Ok(wa), Ok(client)) = (wa.arc(), wa.client().cloned()) else { return };
+    let (Ok(wa), Ok(client)) = (wa.arc(), wa.client().cloned()) else {
+        return;
+    };
     let (chat, poll) = (chat.to_string(), poll.to_string());
     tokio::spawn(async move {
         let mut came = false;
@@ -119,23 +160,57 @@ fn compute_option_hash(name: &str) -> [u8; 32] {
 
 /// Someone voted (`voter` is who; ours from another device of ours too): kept, and the
 /// poll told again with its new count.
-pub async fn on_vote(wa: &Wa, client: &Client, chat: &str, voter: &Jid, from_me: bool, update: &wa::message::PollUpdateMessage, ts_ms: i64) {
-    let Some(key) = update.poll_creation_message_key.as_option() else { return };
+pub async fn on_vote(
+    wa: &Wa,
+    client: &Client,
+    chat: &str,
+    voter: &Jid,
+    from_me: bool,
+    update: &wa::message::PollUpdateMessage,
+    ts_ms: i64,
+) {
+    let Some(key) = update.poll_creation_message_key.as_option() else {
+        return;
+    };
     let Some(id) = key.id.as_deref() else { return };
-    let Some(vote) = update.vote.as_option() else { return };
-    let (Some(payload), Some(iv)) = (vote.enc_payload.as_deref(), vote.enc_iv.as_deref()) else { return };
-    let Some(poll) = wa.store.message(chat, id).ok().flatten() else { return };
-    let Some((_, secret)) = kept(wa, chat, id) else { return };
-    let Some(creator) = creator(wa, client, chat, &poll) else { return };
-    let ciphertext = PollVoteCiphertext { enc_payload: payload, enc_iv: iv };
-    let chosen = match client.polls().decrypt_vote_raw(ciphertext, &secret, id, &creator, voter).await {
+    let Some(vote) = update.vote.as_option() else {
+        return;
+    };
+    let (Some(payload), Some(iv)) = (vote.enc_payload.as_deref(), vote.enc_iv.as_deref()) else {
+        return;
+    };
+    let Some(poll) = wa.store.message(chat, id).ok().flatten() else {
+        return;
+    };
+    let Some((_, secret)) = kept(wa, chat, id) else {
+        return;
+    };
+    let Some(creator) = creator(wa, client, chat, &poll) else {
+        return;
+    };
+    let ciphertext = PollVoteCiphertext {
+        enc_payload: payload,
+        enc_iv: iv,
+    };
+    let chosen = match client
+        .polls()
+        .decrypt_vote_raw(ciphertext, &secret, id, &creator, voter)
+        .await
+    {
         Ok(chosen) => chosen,
         Err(e) => return warn!("a vote in a poll: {e}"),
     };
     // (kept under the id history keeps them by, so one person is one voter)
-    let who = if from_me { String::new() } else { wa.canon(client, voter).await };
+    let who = if from_me {
+        String::new()
+    } else {
+        wa.canon(client, voter).await
+    };
     let ts = update.sender_timestamp_ms.unwrap_or(ts_ms);
-    if wa.store.set_vote(chat, id, &who, &chosen, ts).unwrap_or(false)
+    if wa
+        .store
+        .set_vote(chat, id, &who, &chosen, ts)
+        .unwrap_or(false)
         && let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, id))
     {
         bus.message(chat, shown).await;
@@ -143,10 +218,20 @@ pub async fn on_vote(wa: &Wa, client: &Client, chat: &str, voter: &Jid, from_me:
 }
 
 /// The votes that came with a poll from the phone's history (there already readable).
-pub async fn from_history(wa: &Wa, client: &Client, chat: &str, id: &str, updates: &[wa::PollUpdate]) {
+pub async fn from_history(
+    wa: &Wa,
+    client: &Client,
+    chat: &str,
+    id: &str,
+    updates: &[wa::PollUpdate],
+) {
     for update in updates {
-        let Some(key) = update.poll_update_message_key.as_option() else { continue };
-        let Some(vote) = update.vote.as_option() else { continue };
+        let Some(key) = update.poll_update_message_key.as_option() else {
+            continue;
+        };
+        let Some(vote) = update.vote.as_option() else {
+            continue;
+        };
         let who = if key.from_me == Some(true) {
             String::new()
         } else {
@@ -155,8 +240,13 @@ pub async fn from_history(wa: &Wa, client: &Client, chat: &str, id: &str, update
                 _ => continue,
             }
         };
-        let ts = update.sender_timestamp_ms.or(update.server_timestamp_ms).unwrap_or(0);
-        let _ = wa.store.set_vote(chat, id, &who, &vote.selected_options, ts);
+        let ts = update
+            .sender_timestamp_ms
+            .or(update.server_timestamp_ms)
+            .unwrap_or(0);
+        let _ = wa
+            .store
+            .set_vote(chat, id, &who, &vote.selected_options, ts);
     }
 }
 
@@ -164,7 +254,11 @@ pub async fn from_history(wa: &Wa, client: &Client, chat: &str, id: &str, update
 pub fn with_secret(message: &wa::Message, secret: Option<&[u8]>) -> Vec<u8> {
     let mut message = message.clone();
     if let Some(secret) = secret.filter(|s| !s.is_empty()) {
-        let mut context = message.message_context_info.as_option().cloned().unwrap_or_default();
+        let mut context = message
+            .message_context_info
+            .as_option()
+            .cloned()
+            .unwrap_or_default();
         if context.message_secret.is_none() {
             context.message_secret = Some(secret.to_vec());
         }
@@ -176,17 +270,31 @@ pub fn with_secret(message: &wa::Message, secret: Option<&[u8]>) -> Vec<u8> {
 /// Chooses `options` in a poll (none: takes the vote back).
 pub async fn vote(wa: &Wa, chat: &str, id: &str, options: &[String]) -> Result<()> {
     let client = wa.client()?;
-    let jid: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
-    let poll = wa.store.message(chat, id)?.ok_or_else(|| anyhow!("no such poll"))?;
-    let (message, secret) = kept(wa, chat, id).ok_or_else(|| anyhow!("this poll can't be answered here"))?;
+    let jid: Jid = chat
+        .parse()
+        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+    let poll = wa
+        .store
+        .message(chat, id)?
+        .ok_or_else(|| anyhow!("no such poll"))?;
+    let (message, secret) =
+        kept(wa, chat, id).ok_or_else(|| anyhow!("this poll can't be answered here"))?;
     let asked = creation(&message).map(option_names).unwrap_or_default();
     if let Some(stranger) = options.iter().find(|o| !asked.contains(o)) {
         return Err(anyhow!("the poll has no option {stranger:?}"));
     }
     let creator = creator(wa, client, chat, &poll).ok_or_else(|| anyhow!("not signed in"))?;
-    client.polls().vote_raw(jid, id, &creator, &secret, options).await.map_err(|e| anyhow!("{e}"))?;
-    let hashes: Vec<Vec<u8>> = options.iter().map(|name| compute_option_hash(name).to_vec()).collect();
-    wa.store.set_vote(chat, id, "", &hashes, now_secs() * 1000)?;
+    client
+        .polls()
+        .vote_raw(jid, id, &creator, &secret, options)
+        .await
+        .map_err(|e| anyhow!("{e}"))?;
+    let hashes: Vec<Vec<u8>> = options
+        .iter()
+        .map(|name| compute_option_hash(name).to_vec())
+        .collect();
+    wa.store
+        .set_vote(chat, id, "", &hashes, now_secs() * 1000)?;
     if let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(chat, id)) {
         bus.message(chat, shown).await;
     }
@@ -194,20 +302,43 @@ pub async fn vote(wa: &Wa, chat: &str, id: &str, options: &[String]) -> Result<(
 }
 
 /// Asks a poll: `selectable` how many may be chosen (0: any number). Returns its id.
-pub async fn send(wa: &Wa, chat: &str, question: &str, options: &[String], selectable: u32) -> Result<String> {
+pub async fn send(
+    wa: &Wa,
+    chat: &str,
+    question: &str,
+    options: &[String],
+    selectable: u32,
+) -> Result<String> {
     let client = wa.client()?;
-    let jid: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+    let jid: Jid = chat
+        .parse()
+        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
     // (any number, to the library, is as many as there are options)
-    let selectable = if selectable == 0 { options.len() as u32 } else { selectable };
-    let created = client.polls().create(jid, question, options, selectable).await.map_err(|e| anyhow!("{e}"))?;
+    let selectable = if selectable == 0 {
+        options.len() as u32
+    } else {
+        selectable
+    };
+    let created = client
+        .polls()
+        .create(jid, question, options, selectable)
+        .await
+        .map_err(|e| anyhow!("{e}"))?;
     let id = created.send_result().message_id.to_string();
     // kept with its secret, for the votes to come
     let mut kept = (*created.send_result().message).clone();
-    let mut context = kept.message_context_info.as_option().cloned().unwrap_or_default();
+    let mut context = kept
+        .message_context_info
+        .as_option()
+        .cloned()
+        .unwrap_or_default();
     context.message_secret = Some(created.secret().as_bytes().to_vec());
     kept.message_context_info = whatsapp_rust::buffa::MessageField::some(context);
     let raw = codec::message_to_vec(&kept);
-    wa.store.set_meta(&format!("poll-creator:{chat}:{id}"), &created.creator().to_non_ad_string())?;
+    wa.store.set_meta(
+        &format!("poll-creator:{chat}:{id}"),
+        &created.creator().to_non_ad_string(),
+    )?;
     let text = format!("Poll: {question}");
     let message = Message {
         chat,

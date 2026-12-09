@@ -31,10 +31,14 @@ pub async fn start(wa: &Wa, chat: &str) -> Result<()> {
 
 /// Ends the recording; sends it, or drops it. The new message's id, empty when dropped.
 pub async fn stop(wa: &Wa, send: bool) -> Result<String> {
-    let Some(recording) = wa.recording.lock().unwrap().take() else { bail!("nothing is being recorded") };
+    let Some(recording) = wa.recording.lock().unwrap().take() else {
+        bail!("nothing is being recorded")
+    };
     let (chat, file) = (recording.chat.clone(), recording.file.clone());
     let _ = presence::typing(wa, &chat, "").await;
-    let Some(lasted) = recording.stop(send).await? else { return Ok(String::new()) };
+    let Some(lasted) = recording.stop(send).await? else {
+        return Ok(String::new());
+    };
     let sent = send_voice(wa, &chat, &file, lasted).await;
     if sent.is_err() {
         let _ = std::fs::remove_file(&file);
@@ -43,16 +47,21 @@ pub async fn stop(wa: &Wa, send: bool) -> Result<String> {
 }
 
 async fn send_voice(wa: &Wa, chat: &str, file: &Path, lasted: Duration) -> Result<String> {
-    let to: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+    let to: Jid = chat
+        .parse()
+        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
     let client = wa.client()?;
     let read = file.to_path_buf();
-    let (bytes, drawn) = tokio::task::spawn_blocking(move || (std::fs::read(&read), waveform(&read, BARS))).await?;
+    let (bytes, drawn) =
+        tokio::task::spawn_blocking(move || (std::fs::read(&read), waveform(&read, BARS))).await?;
     let bytes = bytes?;
     if bytes.is_empty() {
         bail!("nothing was recorded: is there a microphone?");
     }
-    let uploaded =
-        client.upload(bytes, MediaType::Audio, UploadOptions::default()).await.map_err(|e| anyhow!("upload: {e}"))?;
+    let uploaded = client
+        .upload(bytes, MediaType::Audio, UploadOptions::default())
+        .await
+        .map_err(|e| anyhow!("upload: {e}"))?;
     let mut options = AudioOptions::default()
         .with_mimetype("audio/ogg; codecs=opus")
         .with_ptt(true)

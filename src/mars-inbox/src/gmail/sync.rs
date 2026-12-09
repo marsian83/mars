@@ -45,9 +45,19 @@ pub enum Arrival {
 pub async fn look(gm: &Gm, arrival: Arrival) -> Result<()> {
     gm.with_session(async |session, folders| {
         imap::noop(session).await?;
-        let since = gm.store.meta(MODSEQ).and_then(|modseq| modseq.parse::<u64>().ok());
-        let same_folder = gm.store.meta(VALIDITY).is_some_and(|validity| validity == folders.validity.to_string());
-        let newest = match gm.store.meta(NEWEST_UID).and_then(|uid| uid.parse::<u32>().ok()) {
+        let since = gm
+            .store
+            .meta(MODSEQ)
+            .and_then(|modseq| modseq.parse::<u64>().ok());
+        let same_folder = gm
+            .store
+            .meta(VALIDITY)
+            .is_some_and(|validity| validity == folders.validity.to_string());
+        let newest = match gm
+            .store
+            .meta(NEWEST_UID)
+            .and_then(|uid| uid.parse::<u32>().ok())
+        {
             Some(uid) if same_folder => uid,
             _ => newest_uid(session).await?,
         };
@@ -73,13 +83,23 @@ async fn inbox_threads(gm: &Gm, session: &mut Session) -> Result<(Vec<u64>, Hash
     let tail = &inbox[inbox.len().saturating_sub(INBOX_TAIL)..];
     let unknown: Vec<u32> = {
         let known = gm.inbox.lock().unwrap();
-        tail.iter().filter(|uid| !known.contains_key(uid)).copied().collect()
+        tail.iter()
+            .filter(|uid| !known.contains_key(uid))
+            .copied()
+            .collect()
     };
     let found = imap::fetch(session, &uid_set(&unknown), THREADS, "").await?;
     let mut known = gm.inbox.lock().unwrap();
     known.extend(found.iter().map(|row| (row.uid, row.thread)));
-    let now: HashMap<u32, u64> = tail.iter().filter_map(|uid| Some((*uid, *known.get(uid)?))).collect();
-    let left = known.iter().filter(|(uid, _)| !now.contains_key(uid)).map(|(_, thread)| *thread).collect();
+    let now: HashMap<u32, u64> = tail
+        .iter()
+        .filter_map(|uid| Some((*uid, *known.get(uid)?)))
+        .collect();
+    let left = known
+        .iter()
+        .filter(|(uid, _)| !now.contains_key(uid))
+        .map(|(_, thread)| *thread)
+        .collect();
     let mut threads = Vec::new();
     for uid in tail.iter().rev() {
         if let Some(thread) = now.get(uid)
@@ -118,15 +138,26 @@ async fn first_look(gm: &Gm, session: &mut Session, folders: &Folders) -> Result
     }
     gm.store.set_meta(VALIDITY, &folders.validity.to_string())?;
     gm.store.set_meta(MODSEQ, &folders.modseq.to_string())?;
-    gm.store.set_meta(NEWEST_UID, &newest_uid(session).await?.to_string())?;
+    gm.store
+        .set_meta(NEWEST_UID, &newest_uid(session).await?.to_string())?;
     Ok(())
 }
 
 async fn newest_uid(session: &mut Session) -> Result<u32> {
-    Ok(imap::fetch(session, "*", THREADS, "").await?.iter().map(|row| row.uid).max().unwrap_or(0))
+    Ok(imap::fetch(session, "*", THREADS, "")
+        .await?
+        .iter()
+        .map(|row| row.uid)
+        .max()
+        .unwrap_or(0))
 }
 
-async fn changed_threads(gm: &Gm, session: &mut Session, since: u64, arrival: Arrival) -> Result<()> {
+async fn changed_threads(
+    gm: &Gm,
+    session: &mut Session,
+    since: u64,
+    arrival: Arrival,
+) -> Result<()> {
     let tracked = !gm.inbox.lock().unwrap().is_empty();
     let (inbox, left) = inbox_threads(gm, session).await?;
     let rows = imap::fetch(session, "1:*", THREADS, &format!("(CHANGEDSINCE {since})")).await?;
@@ -156,10 +187,20 @@ async fn changed_threads(gm: &Gm, session: &mut Session, since: u64, arrival: Ar
     for thread in threads {
         look_at_thread(gm, session, thread, arrival).await?;
     }
-    let newest = rows.iter().map(|row| row.modseq).max().unwrap_or(since).max(since);
+    let newest = rows
+        .iter()
+        .map(|row| row.modseq)
+        .max()
+        .unwrap_or(since)
+        .max(since);
     gm.store.set_meta(MODSEQ, &newest.to_string())?;
     let arrived_after = gm.arrived_after.load(Ordering::Relaxed);
-    let newest_uid = rows.iter().map(|row| row.uid).max().unwrap_or(arrived_after).max(arrived_after);
+    let newest_uid = rows
+        .iter()
+        .map(|row| row.uid)
+        .max()
+        .unwrap_or(arrived_after)
+        .max(arrived_after);
     gm.store.set_meta(NEWEST_UID, &newest_uid.to_string())?;
     Ok(())
 }
@@ -167,7 +208,12 @@ async fn changed_threads(gm: &Gm, session: &mut Session, since: u64, arrival: Ar
 /// Brings one thread into the store as Gmail has it now: its mails (whole, those kept
 /// from a search too), which are read, starred, in the inbox, in Primary, its labels, and
 /// the answer being written in it (a draft is never one of its mails).
-pub(super) async fn look_at_thread(gm: &Gm, session: &mut Session, thread: u64, arrival: Arrival) -> Result<()> {
+pub(super) async fn look_at_thread(
+    gm: &Gm,
+    session: &mut Session,
+    thread: u64,
+    arrival: Arrival,
+) -> Result<()> {
     let chat = thread.to_string();
     let uids = imap::search(session, &format!("X-GM-THRID {thread}")).await?;
     if uids.is_empty() {
@@ -180,23 +226,48 @@ pub(super) async fn look_at_thread(gm: &Gm, session: &mut Session, thread: u64, 
         }
         return Ok(());
     }
-    let (unsent, rows): (Vec<Row>, Vec<Row>) =
-        imap::fetch(session, &uid_set(&uids), OUTLINE, "").await?.into_iter().partition(|row| row.draft);
+    let (unsent, rows): (Vec<Row>, Vec<Row>) = imap::fetch(session, &uid_set(&uids), OUTLINE, "")
+        .await?
+        .into_iter()
+        .partition(|row| row.draft);
     let primary = !rows.is_empty()
-        && !imap::search(session, &format!("X-GM-THRID {thread} {}", imap::gmail_search("category:primary"))).await?.is_empty();
+        && !imap::search(
+            session,
+            &format!(
+                "X-GM-THRID {thread} {}",
+                imap::gmail_search("category:primary")
+            ),
+        )
+        .await?
+        .is_empty();
     let in_inbox = rows.iter().any(Row::in_inbox);
-    let ids: Vec<(String, &Row)> = rows.iter().map(|row| (mail::id_in_header(&row.data, row.gmail_id), row)).collect();
-    let kept: HashMap<String, Shown> =
-        gm.store.messages(&chat, 0, u32::MAX)?.into_iter().map(|shown| (shown.id.clone(), shown)).collect();
+    let ids: Vec<(String, &Row)> = rows
+        .iter()
+        .map(|row| (mail::id_in_header(&row.data, row.gmail_id), row))
+        .collect();
+    let kept: HashMap<String, Shown> = gm
+        .store
+        .messages(&chat, 0, u32::MAX)?
+        .into_iter()
+        .map(|shown| (shown.id.clone(), shown))
+        .collect();
     let mut stale = HashSet::new();
-    let known = gm.fresh.lock().unwrap().get(&chat).cloned().unwrap_or_default();
+    let known = gm
+        .fresh
+        .lock()
+        .unwrap()
+        .get(&chat)
+        .cloned()
+        .unwrap_or_default();
     let mut fresh = HashSet::new();
     for id in kept.keys() {
         if known.contains(id) {
             fresh.insert(id.clone());
             continue;
         }
-        let Ok(mut mail) = gm.kept(&chat, id) else { continue };
+        let Ok(mut mail) = gm.kept(&chat, id) else {
+            continue;
+        };
         if mail.stale() {
             stale.insert(id.clone());
         } else {
@@ -208,12 +279,19 @@ pub(super) async fn look_at_thread(gm: &Gm, session: &mut Session, thread: u64, 
         }
     }
     gm.fresh.lock().unwrap().insert(chat.clone(), fresh);
-    let missing: Vec<u32> =
-        ids.iter().filter(|(id, _)| !kept.contains_key(id) || stale.contains(id)).map(|(_, row)| row.uid).collect();
+    let missing: Vec<u32> = ids
+        .iter()
+        .filter(|(id, _)| !kept.contains_key(id) || stale.contains(id))
+        .map(|(_, row)| row.uid)
+        .collect();
     for whole in imap::fetch(session, &uid_set(&missing), WHOLE, "").await? {
-        let Some(mail) = mail::read(&whole.data, whole.gmail_id, chrono::Utc::now().timestamp()) else { continue };
+        let Some(mail) = mail::read(&whole.data, whole.gmail_id, chrono::Utc::now().timestamp())
+        else {
+            continue;
+        };
         if kept.contains_key(&mail.id) {
-            gm.store.reread(&chat, &mail.id, &mail.text, &serde_json::to_vec(&mail)?)?;
+            gm.store
+                .reread(&chat, &mail.id, &mail.text, &serde_json::to_vec(&mail)?)?;
             if arrival == Arrival::Live {
                 gm.announce(&chat, &mail.id).await;
             }
@@ -228,13 +306,23 @@ pub(super) async fn look_at_thread(gm: &Gm, session: &mut Session, thread: u64, 
             gm.announce(&chat, &mail.id).await;
         }
         let arrived = whole.uid > gm.arrived_after.load(Ordering::Relaxed);
-        if arrival == Arrival::Live && arrived && !mine && !whole.seen && primary && in_inbox && !gm.on_screen(&chat) {
+        if arrival == Arrival::Live
+            && arrived
+            && !mine
+            && !whole.seen
+            && primary
+            && in_inbox
+            && !gm.on_screen(&chat)
+        {
             notes::show(gm, &chat, &mail).await;
         }
     }
     for (id, row) in &ids {
         let Some(shown) = kept.get(id) else { continue };
-        if shown.starred != row.flagged && gm.store.set_starred(&chat, id, row.flagged)? && arrival == Arrival::Live {
+        if shown.starred != row.flagged
+            && gm.store.set_starred(&chat, id, row.flagged)?
+            && arrival == Arrival::Live
+        {
             gm.announce(&chat, id).await;
         }
         if shown.me {
@@ -242,11 +330,20 @@ pub(super) async fn look_at_thread(gm: &Gm, session: &mut Session, thread: u64, 
         }
     }
     forget_gone(gm, &chat, &ids, &kept, arrival).await?;
-    drafts::look_at_draft(gm, session, &chat, unsent.iter().max_by_key(|row| row.uid), rows.is_empty()).await?;
-    gm.store.set_labels(&chat, &labels::of_thread(&rows, &gm.folders()))?;
+    drafts::look_at_draft(
+        gm,
+        session,
+        &chat,
+        unsent.iter().max_by_key(|row| row.uid),
+        rows.is_empty(),
+    )
+    .await?;
+    gm.store
+        .set_labels(&chat, &labels::of_thread(&rows, &gm.folders()))?;
     if !rows.is_empty() {
         let unread = rows.iter().filter(|row| !row.seen).count() as u32;
-        gm.store.describe_chat(&chat, true, None, Some(unread), None, Some(!in_inbox))?;
+        gm.store
+            .describe_chat(&chat, true, None, Some(unread), None, Some(!in_inbox))?;
         gm.store.set_kind(&chat, "mail", false)?;
         gm.store.set_stranger(&chat, !primary)?;
         gm.store.refresh_last(&chat)?;
@@ -287,7 +384,14 @@ pub(super) fn keep(gm: &Gm, chat: &str, mail: &Mail, mine: bool) -> Result<bool>
         false,
     )?;
     if kept && gm.store.group_name(chat).is_none() {
-        gm.store.describe_chat(chat, true, Some(mail::thread_name(&mail.subject)), None, None, None)?;
+        gm.store.describe_chat(
+            chat,
+            true,
+            Some(mail::thread_name(&mail.subject)),
+            None,
+            None,
+            None,
+        )?;
     }
     if kept {
         people::note(gm, mail, mine)?;
@@ -308,7 +412,13 @@ fn note_gmail_id(gm: &Gm, chat: &str, id: &str, gmail_id: u64) -> Result<()> {
 
 /// Mails the store holds that Gmail had and the thread no longer has (deleted, or in the
 /// bin). An answer sent from here that Gmail hasn't filed yet stays.
-async fn forget_gone(gm: &Gm, chat: &str, ids: &[(String, &Row)], kept: &HashMap<String, Shown>, arrival: Arrival) -> Result<()> {
+async fn forget_gone(
+    gm: &Gm,
+    chat: &str,
+    ids: &[(String, &Row)],
+    kept: &HashMap<String, Shown>,
+    arrival: Arrival,
+) -> Result<()> {
     let here: HashSet<&str> = ids.iter().map(|(id, _)| id.as_str()).collect();
     for id in kept.keys().filter(|id| !here.contains(id.as_str())) {
         if gm.kept(chat, id)?.gmail_id == 0 {
@@ -329,12 +439,18 @@ async fn forget_gone(gm: &Gm, chat: &str, ids: &[(String, &Row)], kept: &HashMap
 /// off), a few dozen per exchange, each batch its own job (whatever the shell asks goes in
 /// between); a thread opened meanwhile is read again whole as it opens.
 pub async fn reread(gm: &Gm) -> Result<()> {
-    if gm.store.meta(READ_AS).is_some_and(|shape| shape == SHAPE.to_string()) {
+    if gm
+        .store
+        .meta(READ_AS)
+        .is_some_and(|shape| shape == SHAPE.to_string())
+    {
         return Ok(());
     }
     let mut stale: HashMap<u64, (String, Mail)> = HashMap::new();
     for (chat, _, raw) in gm.store.kept_of_kind("mail")? {
-        let Ok(mail) = serde_json::from_slice::<Mail>(&raw) else { continue };
+        let Ok(mail) = serde_json::from_slice::<Mail>(&raw) else {
+            continue;
+        };
         if mail.shape < SHAPE && mail.gmail_id != 0 {
             stale.insert(mail.gmail_id, (chat, mail));
         }
@@ -345,18 +461,37 @@ pub async fn reread(gm: &Gm) -> Result<()> {
         let rows = gm
             .with_session(async |session, _| {
                 let uids = imap::search(session, &imap::any_of(batch)).await?;
-                imap::fetch(session, &uid_set(&uids), &format!("UID X-GM-THRID X-GM-MSGID BODY.PEEK[]<0.{REREAD_BYTES}>"), "").await
+                imap::fetch(
+                    session,
+                    &uid_set(&uids),
+                    &format!("UID X-GM-THRID X-GM-MSGID BODY.PEEK[]<0.{REREAD_BYTES}>"),
+                    "",
+                )
+                .await
             })
             .await?;
         let mut chats = HashSet::new();
         for row in rows {
-            let Some((chat, was)) = stale.get(&row.gmail_id) else { continue };
-            let mut mail = Mail { text: gm.kept(chat, &was.id).map(|kept| kept.text).unwrap_or_default(), ..was.clone() };
-            let read = mail::read(&row.data, row.gmail_id, mail.ts).filter(|_| row.data.len() < REREAD_BYTES);
+            let Some((chat, was)) = stale.get(&row.gmail_id) else {
+                continue;
+            };
+            let mut mail = Mail {
+                text: gm
+                    .kept(chat, &was.id)
+                    .map(|kept| kept.text)
+                    .unwrap_or_default(),
+                ..was.clone()
+            };
+            let read = mail::read(&row.data, row.gmail_id, mail.ts)
+                .filter(|_| row.data.len() < REREAD_BYTES);
             if let Some(read) = read {
-                (mail.text, mail.html, mail.quote, mail.quote_html) = (read.text, read.html, read.quote, read.quote_html);
+                (mail.text, mail.html, mail.quote, mail.quote_html) =
+                    (read.text, read.html, read.quote, read.quote_html);
                 mail.shape = SHAPE;
-                if gm.store.reread(chat, &mail.id, &mail.text, &serde_json::to_vec(&mail)?)? {
+                if gm
+                    .store
+                    .reread(chat, &mail.id, &mail.text, &serde_json::to_vec(&mail)?)?
+                {
                     chats.insert(chat.clone());
                 }
             }
@@ -436,7 +571,10 @@ mod tests {
 
     #[test]
     fn a_mail_is_found_by_its_message_id_or_by_gmail_s() {
-        assert_eq!(criteria("a1@example.com"), "HEADER Message-ID \"a1@example.com\"");
+        assert_eq!(
+            criteria("a1@example.com"),
+            "HEADER Message-ID \"a1@example.com\""
+        );
         assert_eq!(criteria("gmail-1782"), "X-GM-MSGID 1782");
     }
 }

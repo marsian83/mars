@@ -42,7 +42,9 @@ pub struct Me {
 impl Me {
     /// As the bus carries it: a dict, empty for a service without one.
     pub(super) fn dict(found: Option<Self>) -> HashMap<String, OwnedValue> {
-        let Some(me) = found else { return HashMap::new() };
+        let Some(me) = found else {
+            return HashMap::new();
+        };
         let fields: [(&str, Value); 9] = [
             ("name", me.name.into()),
             ("picture", me.picture.into()),

@@ -20,7 +20,12 @@ const ASK_AGAIN: Duration = Duration::from_secs(900);
 /// The other company a channel is shared with, from how Slack describes it: the first of
 /// its teams that isn't `ours`.
 pub fn shared_with(conversation: &Value, ours: &str) -> Option<String> {
-    let flag = |key: &str| conversation.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let flag = |key: &str| {
+        conversation
+            .get(key)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
     if !flag("is_ext_shared") {
         return None;
     }
@@ -36,8 +41,15 @@ pub fn shared_with(conversation: &Value, ours: &str) -> Option<String> {
 
 /// Workspaces' names as the store keeps them.
 pub fn load(sl: &Sl) {
-    let kept: Names = sl.store.meta(KEPT_AS).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    sl.orgs.lock().unwrap().extend(kept.into_iter().filter(|(_, name)| !name.is_empty()));
+    let kept: Names = sl
+        .store
+        .meta(KEPT_AS)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    sl.orgs
+        .lock()
+        .unwrap()
+        .extend(kept.into_iter().filter(|(_, name)| !name.is_empty()));
 }
 
 /// The company of workspace `team`, "" for yours (or until `team.info` answers).
@@ -53,7 +65,9 @@ pub fn name(sl: &Sl, team: &str) -> String {
         }
         known.insert(team.to_string(), String::new());
     }
-    let Ok(sl) = sl.arc() else { return String::new() };
+    let Ok(sl) = sl.arc() else {
+        return String::new();
+    };
     let team = team.to_string();
     tokio::spawn(async move {
         let asked = match sl.api() {
@@ -61,7 +75,11 @@ pub fn name(sl: &Sl, team: &str) -> String {
             Err(e) => Err(e),
         };
         let name = match asked {
-            Ok(answer) => answer.pointer("/team/name").and_then(Value::as_str).unwrap_or_default().to_string(),
+            Ok(answer) => answer
+                .pointer("/team/name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
             Err(e) => {
                 debug!("the workspace {team}: {e:#}");
                 String::new()

@@ -40,7 +40,12 @@ pub fn dress(tg: &Tg, chat: &str, shown: &mut crate::store::Shown) {
     if tg.store.kind(chat) != "forum" {
         return;
     }
-    if let Some(raw) = tg.store.raw(chat, &shown.id).ok().flatten().and_then(|(raw, _)| raw)
+    if let Some(raw) = tg
+        .store
+        .raw(chat, &shown.id)
+        .ok()
+        .flatten()
+        .and_then(|(raw, _)| raw)
         && let Some(message) = sync::decode(&raw)
     {
         shown.topic = topic_of(&message);
@@ -67,7 +72,11 @@ pub async fn list(tg: &Tg, client: &Client, chat: &str) -> Result<Vec<(u32, Stri
         .filter_map(|topic| match topic {
             tl::enums::ForumTopic::Topic(t) if !t.hidden || t.id == GENERAL as i32 => Some((
                 u32::try_from(t.id).ok()?,
-                if t.title.is_empty() { "General".to_string() } else { t.title },
+                if t.title.is_empty() {
+                    "General".to_string()
+                } else {
+                    t.title
+                },
                 u32::try_from(t.unread_count).unwrap_or(0),
             )),
             _ => None,
@@ -82,7 +91,14 @@ pub async fn list(tg: &Tg, client: &Client, chat: &str) -> Result<Vec<(u32, Stri
 
 /// A page of a topic's messages, older than `before` (0: the newest), into the store.
 /// How many there were.
-pub async fn page(tg: &Tg, client: &Client, chat: &str, topic: u32, before: i32, limit: i32) -> Result<usize> {
+pub async fn page(
+    tg: &Tg,
+    client: &Client,
+    chat: &str,
+    topic: u32,
+    before: i32,
+    limit: i32,
+) -> Result<usize> {
     let peer = peer_ref(tg, chat).await?;
     let found = client
         .invoke(&tl::functions::messages::GetReplies {
@@ -116,7 +132,12 @@ pub async fn page(tg: &Tg, client: &Client, chat: &str, topic: u32, before: i32,
     }
     // (fetched again by id: that's how the library gives them whole, with their senders)
     let mut count = 0;
-    for message in client.get_messages_by_id(peer, &ids).await?.into_iter().flatten() {
+    for message in client
+        .get_messages_by_id(peer, &ids)
+        .await?
+        .into_iter()
+        .flatten()
+    {
         sync::keep(tg, &message, false)?;
         count += 1;
     }
@@ -183,7 +204,11 @@ mod tests {
         tl::enums::Message::Message(m)
     }
 
-    fn header(forum_topic: bool, msg: Option<i32>, top: Option<i32>) -> tl::types::MessageReplyHeader {
+    fn header(
+        forum_topic: bool,
+        msg: Option<i32>,
+        top: Option<i32>,
+    ) -> tl::types::MessageReplyHeader {
         tl::types::MessageReplyHeader {
             reply_to_scheduled: false,
             forum_topic,
@@ -209,8 +234,14 @@ mod tests {
         // straight into a topic: the header names the topic itself
         assert_eq!(topic_of(&message(Some(header(true, Some(12), None)))), 12);
         // a reply inside a topic: the topic is the top
-        assert_eq!(topic_of(&message(Some(header(true, Some(40), Some(12))))), 12);
+        assert_eq!(
+            topic_of(&message(Some(header(true, Some(40), Some(12))))),
+            12
+        );
         // a reply in General names no topic
-        assert_eq!(topic_of(&message(Some(header(false, Some(40), None)))), GENERAL);
+        assert_eq!(
+            topic_of(&message(Some(header(false, Some(40), None)))),
+            GENERAL
+        );
     }
 }

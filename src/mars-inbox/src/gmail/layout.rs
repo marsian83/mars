@@ -8,13 +8,32 @@
 //! attribute values in double quotes.
 
 enum Node {
-    Element { name: String, attrs: Vec<(String, String)>, kids: Vec<Node> },
+    Element {
+        name: String,
+        attrs: Vec<(String, String)>,
+        kids: Vec<Node>,
+    },
     Text(String),
 }
 
 const VOID: [&str; 2] = ["br", "hr"];
 /// What's dropped when it holds nothing to read; inline spacing (a span of spaces) stays.
-const BLOCKS: [&str; 14] = ["div", "p", "a", "blockquote", "pre", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6"];
+const BLOCKS: [&str; 14] = [
+    "div",
+    "p",
+    "a",
+    "blockquote",
+    "pre",
+    "ul",
+    "ol",
+    "li",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+];
 const INVISIBLE: [&str; 5] = ["&nbsp;", "\u{200b}", "\u{034f}", "\u{00ad}", "\u{200c}"];
 
 pub fn untable(html: &str) -> String {
@@ -26,7 +45,11 @@ pub fn untable(html: &str) -> String {
 }
 
 fn parse(html: &str) -> Vec<Node> {
-    let mut open: Vec<Node> = vec![Node::Element { name: String::new(), attrs: Vec::new(), kids: Vec::new() }];
+    let mut open: Vec<Node> = vec![Node::Element {
+        name: String::new(),
+        attrs: Vec::new(),
+        kids: Vec::new(),
+    }];
     let mut rest = html;
     while !rest.is_empty() {
         let Some(at) = rest.find('<') else {
@@ -45,7 +68,11 @@ fn parse(html: &str) -> Vec<Node> {
         }
         let (name, attrs, after) = tag(rest);
         rest = after;
-        let node = Node::Element { name, attrs, kids: Vec::new() };
+        let node = Node::Element {
+            name,
+            attrs,
+            kids: Vec::new(),
+        };
         if is_void(&node) {
             push(&mut open, node);
         } else {
@@ -64,7 +91,9 @@ fn parse(html: &str) -> Vec<Node> {
 
 /// A start tag's name, its attributes, and what follows it.
 fn tag(rest: &str) -> (String, Vec<(String, String)>, &str) {
-    let name_end = rest.find(|c: char| c.is_whitespace() || c == '>' || c == '/').unwrap_or(rest.len());
+    let name_end = rest
+        .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+        .unwrap_or(rest.len());
     let name = rest[..name_end].to_ascii_lowercase();
     let mut rest = &rest[name_end..];
     let mut attrs = Vec::new();
@@ -76,7 +105,9 @@ fn tag(rest: &str) -> (String, Vec<(String, String)>, &str) {
         if let Some(after) = rest.strip_prefix('>') {
             return (name, attrs, after);
         }
-        let key_end = rest.find(|c: char| c.is_whitespace() || c == '=' || c == '>').unwrap_or(rest.len());
+        let key_end = rest
+            .find(|c: char| c.is_whitespace() || c == '=' || c == '>')
+            .unwrap_or(rest.len());
         let key = rest[..key_end].to_ascii_lowercase();
         rest = &rest[key_end..];
         let mut value = String::new();
@@ -96,7 +127,9 @@ fn push(open: &mut [Node], node: Node) {
 }
 
 fn close(open: &mut Vec<Node>, name: &str) {
-    let Some(depth) = open.iter().rposition(|node| matches!(node, Node::Element { name: open, .. } if open == name))
+    let Some(depth) = open
+        .iter()
+        .rposition(|node| matches!(node, Node::Element { name: open, .. } if open == name))
     else {
         return;
     };
@@ -126,15 +159,21 @@ fn blocks(nodes: Vec<Node>, in_data: bool) -> Vec<Node> {
         if hidden(&attrs) {
             continue;
         }
-        let attrs: Vec<_> = attrs.into_iter().filter(|(key, _)| key != "style").collect();
+        let attrs: Vec<_> = attrs
+            .into_iter()
+            .filter(|(key, _)| key != "style")
+            .collect();
         if name == "table" && !holds_data(&kids) {
             out.extend(as_blocks(kids));
             continue;
         }
         let in_data = in_data || name == "table";
         let kids = blocks(kids, in_data);
-        let keeps_place =
-            in_data && matches!(name.as_str(), "table" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th");
+        let keeps_place = in_data
+            && matches!(
+                name.as_str(),
+                "table" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th"
+            );
         let node = Node::Element { name, attrs, kids };
         if keeps_place || !is_block(&node) || shows_something(&node) {
             out.push(node);
@@ -154,8 +193,18 @@ fn as_blocks(kids: Vec<Node>) -> Vec<Node> {
         match name.as_str() {
             "thead" | "tbody" | "tfoot" | "tr" => out.extend(as_blocks(kids)),
             "td" | "th" => {
-                let attrs = attrs.into_iter().filter(|(key, _)| key == "align" || key == "style").collect();
-                out.extend(blocks(vec![Node::Element { name: "div".into(), attrs, kids }], false));
+                let attrs = attrs
+                    .into_iter()
+                    .filter(|(key, _)| key == "align" || key == "style")
+                    .collect();
+                out.extend(blocks(
+                    vec![Node::Element {
+                        name: "div".into(),
+                        attrs,
+                        kids,
+                    }],
+                    false,
+                ));
             }
             _ => out.extend(blocks(vec![Node::Element { name, attrs, kids }], false)),
         }
@@ -189,16 +238,22 @@ fn rows(kids: &[Node]) -> Vec<&Node> {
 }
 
 fn cells(row: &Node) -> usize {
-    let Node::Element { kids, .. } = row else { return 0 };
-    kids.iter().filter(|kid| matches!(kid, Node::Element { name, .. } if name == "td" || name == "th")).count()
+    let Node::Element { kids, .. } = row else {
+        return 0;
+    };
+    kids.iter()
+        .filter(|kid| matches!(kid, Node::Element { name, .. } if name == "td" || name == "th"))
+        .count()
 }
 
 fn hidden(attrs: &[(String, String)]) -> bool {
     attrs.iter().any(|(key, value)| {
         key == "style"
-            && value
-                .split(';')
-                .any(|rule| rule.replace(char::is_whitespace, "").to_ascii_lowercase().starts_with("display:none"))
+            && value.split(';').any(|rule| {
+                rule.replace(char::is_whitespace, "")
+                    .to_ascii_lowercase()
+                    .starts_with("display:none")
+            })
     })
 }
 
@@ -243,7 +298,10 @@ mod tests {
     #[test]
     fn layout_tables_read_as_blocks() {
         let nested = "<table align=\"center\"><tbody><tr><td><table><tbody><tr><td align=\"center\"><a href=\"https://x.com\">Shop now</a></td></tr></tbody></table></td></tr></tbody></table>";
-        assert_eq!(untable(nested), "<div><div align=\"center\"><a href=\"https://x.com\">Shop now</a></div></div>");
+        assert_eq!(
+            untable(nested),
+            "<div><div align=\"center\"><a href=\"https://x.com\">Shop now</a></div></div>"
+        );
     }
 
     #[test]
@@ -264,6 +322,9 @@ mod tests {
     #[test]
     fn empty_and_hidden_things_go() {
         let html = "<div style=\"display: none\">preview text</div><p><a href=\"https://x.com\">\n</a></p><p>&nbsp;\u{200b}</p><p>hi<br></p><br><p><a>a</a><span>&nbsp; </span><a>b</a></p>";
-        assert_eq!(untable(html), "<p>hi<br></p><br><p><a>a</a><span>&nbsp; </span><a>b</a></p>");
+        assert_eq!(
+            untable(html),
+            "<p>hi<br></p><br><p><a>a</a><span>&nbsp; </span><a>b</a></p>"
+        );
     }
 }

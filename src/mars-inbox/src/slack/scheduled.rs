@@ -31,14 +31,26 @@ const PUT_BACK_FOR: i64 = 60;
 /// A new draft's `client_msg_id`: a random UUID, lowercase.
 fn new_id() -> String {
     let mut bytes = [0u8; 16];
-    if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).is_err() {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    if std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .is_err()
+    {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
         bytes = nanos.to_le_bytes();
     }
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex = crate::store::hex(&bytes);
-    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
 }
 
 /// A draft's `last_updated_ts` as `drafts.delete` wants it back: seven decimals.
@@ -50,13 +62,25 @@ fn padded(ts: &str) -> String {
 /// A draft that is a scheduled message, as (its id, the chat, the parent, when) or None.
 pub fn scheduled_of(draft: &Value) -> Option<(String, String, String, i64)> {
     let flag = |key: &str| draft.get(key).and_then(Value::as_bool).unwrap_or(false);
-    let at = draft.get("date_scheduled").and_then(Value::as_i64).unwrap_or(0);
+    let at = draft
+        .get("date_scheduled")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     if at <= 0 || flag("is_sent") || flag("is_deleted") {
         return None;
     }
     let id = draft.get("id").and_then(Value::as_str)?.to_string();
-    let destination = draft.get("destinations").and_then(Value::as_array).and_then(|d| d.first())?;
-    let field = |key: &str| destination.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let destination = draft
+        .get("destinations")
+        .and_then(Value::as_array)
+        .and_then(|d| d.first())?;
+    let field = |key: &str| {
+        destination
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
     let chat = field("channel_id");
     (!chat.is_empty()).then(|| (id, chat, field("thread_ts"), at))
 }
@@ -102,7 +126,9 @@ fn kept(draft: &Value, chat: &str, parent: &str) -> Value {
 
 /// A draft into the `~scheduled` chat (new, or what changed of it); whether it is a scheduled one.
 fn keep(sl: &Sl, draft: &Value) -> Result<bool> {
-    let Some((id, chat, parent, at)) = scheduled_of(draft) else { return Ok(false) };
+    let Some((id, chat, parent, at)) = scheduled_of(draft) else {
+        return Ok(false);
+    };
     let raw = kept(draft, &chat, &parent);
     let words = text::read_message(&raw, &sl.names()).text;
     let raw = serde_json::to_vec(&raw)?;
@@ -132,7 +158,11 @@ fn retitle(sl: &Sl) -> Result<()> {
     let rows = sl.store.messages(SCHEDULED, 0, 200)?;
     match rows.iter().min_by_key(|row| row.ts) {
         Some(soonest) => {
-            let line = if rows.len() == 1 { soonest.text.clone() } else { format!("{} scheduled · {}", rows.len(), soonest.text) };
+            let line = if rows.len() == 1 {
+                soonest.text.clone()
+            } else {
+                format!("{} scheduled · {}", rows.len(), soonest.text)
+            };
             sl.store.set_last(SCHEDULED, soonest.ts, &line)
         }
         None => sl.store.set_last(SCHEDULED, 0, ""),
@@ -141,9 +171,17 @@ fn retitle(sl: &Sl) -> Result<()> {
 
 /// Reads the scheduled messages again (the list is Slack's, whole).
 pub async fn refresh(sl: &Arc<Sl>) -> Result<()> {
-    let answer = sl.api()?.call("drafts.list", &[("is_active", "true"), ("limit", "100")]).await?;
+    let answer = sl
+        .api()?
+        .call("drafts.list", &[("is_active", "true"), ("limit", "100")])
+        .await?;
     let mut ids = Vec::new();
-    for draft in answer.get("drafts").and_then(Value::as_array).into_iter().flatten() {
+    for draft in answer
+        .get("drafts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         match keep(sl, draft) {
             Ok(true) => ids.extend(draft.get("id").and_then(Value::as_str).map(str::to_string)),
             Ok(false) => {}
@@ -169,7 +207,12 @@ pub async fn refresh(sl: &Arc<Sl>) -> Result<()> {
 fn wake_after_soonest(sl: &Arc<Sl>) {
     let turn = sl.scheduled_wake.fetch_add(1, Ordering::Relaxed) + 1;
     let now = super::now();
-    let soonest = sl.store.messages(SCHEDULED, 0, 200).ok().and_then(|rows| rows.iter().map(|row| row.ts).filter(|ts| ts + AFTER_SENDING > now).min());
+    let soonest = sl.store.messages(SCHEDULED, 0, 200).ok().and_then(|rows| {
+        rows.iter()
+            .map(|row| row.ts)
+            .filter(|ts| ts + AFTER_SENDING > now)
+            .min()
+    });
     let Some(soonest) = soonest else { return };
     let wait = (soonest + AFTER_SENDING - now).max(1) as u64;
     let sl = sl.clone();
@@ -185,15 +228,26 @@ fn wake_after_soonest(sl: &Arc<Sl>) {
 
 /// The draft a row keeps.
 fn draft_of(sl: &Sl, id: &str) -> Result<Value> {
-    let (raw, _) = sl.store.raw(SCHEDULED, id)?.ok_or_else(|| anyhow!("no such scheduled message"))?;
+    let (raw, _) = sl
+        .store
+        .raw(SCHEDULED, id)?
+        .ok_or_else(|| anyhow!("no such scheduled message"))?;
     let raw: Value = serde_json::from_slice(&raw.unwrap_or_default())?;
-    raw.get("_draft").cloned().ok_or_else(|| anyhow!("no such scheduled message"))
+    raw.get("_draft")
+        .cloned()
+        .ok_or_else(|| anyhow!("no such scheduled message"))
 }
 
 /// Takes in what Slack answered about a draft, and tells the shell.
 async fn changed(sl: &Arc<Sl>, answer: &Value) -> Result<String> {
-    let draft = answer.get("draft").ok_or_else(|| anyhow!("Slack didn't say what was scheduled"))?;
-    let id = draft.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+    let draft = answer
+        .get("draft")
+        .ok_or_else(|| anyhow!("Slack didn't say what was scheduled"))?;
+    let id = draft
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     if !keep(sl, draft)? {
         bail!("Slack didn't keep it scheduled");
     }
@@ -205,7 +259,13 @@ async fn changed(sl: &Arc<Sl>, answer: &Value) -> Result<String> {
 }
 
 /// Sends `text` at `at` (s), in `chat` or among `parent`'s replies; the row's id.
-pub async fn schedule(sl: &Arc<Sl>, chat: &str, parent: &str, text: &str, at: i64) -> Result<String> {
+pub async fn schedule(
+    sl: &Arc<Sl>,
+    chat: &str,
+    parent: &str,
+    text: &str,
+    at: i64,
+) -> Result<String> {
     if at <= super::now() {
         bail!("that time has passed");
     }
@@ -238,8 +298,18 @@ async fn create(sl: &Arc<Sl>, blocks: &Value, destinations: &Value, at: i64) -> 
 
 /// A draft changed: its blocks, its time.
 async fn update(sl: &Arc<Sl>, draft: &Value, blocks: &Value, at: i64) -> Result<()> {
-    let text = |key: &str| draft.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-    let (blocks, destinations, files) = (blocks.to_string(), draft["destinations"].to_string(), draft["file_ids"].to_string());
+    let text = |key: &str| {
+        draft
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (blocks, destinations, files) = (
+        blocks.to_string(),
+        draft["destinations"].to_string(),
+        draft["file_ids"].to_string(),
+    );
     let (id, last, at) = (text("id"), padded(&text("last_updated_ts")), at.to_string());
     let form = [
         ("draft_id", id.as_str()),
@@ -256,9 +326,26 @@ async fn update(sl: &Arc<Sl>, draft: &Value, blocks: &Value, at: i64) -> Result<
 
 /// Drops a draft, and its row.
 async fn drop_draft(sl: &Arc<Sl>, draft: &Value) -> Result<()> {
-    let id = draft.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-    let last = padded(draft.get("last_updated_ts").and_then(Value::as_str).unwrap_or_default());
-    sl.api()?.call("drafts.delete", &[("draft_id", id.as_str()), ("client_last_updated_ts", last.as_str())]).await?;
+    let id = draft
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let last = padded(
+        draft
+            .get("last_updated_ts")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+    sl.api()?
+        .call(
+            "drafts.delete",
+            &[
+                ("draft_id", id.as_str()),
+                ("client_last_updated_ts", last.as_str()),
+            ],
+        )
+        .await?;
     if sl.store.delete_message(SCHEDULED, &id)?
         && let Some(bus) = sl.bus.get()
     {
@@ -277,18 +364,41 @@ pub async fn reschedule(sl: &Arc<Sl>, id: &str, at: i64) -> Result<()> {
     if at > now {
         return update(sl, &draft, &draft["blocks"], at).await;
     }
-    let goes = draft.get("date_scheduled").and_then(Value::as_i64).unwrap_or(0);
+    let goes = draft
+        .get("date_scheduled")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     if (now - AFTER_SENDING..=now + ABOUT_TO_GO).contains(&goes) {
         bail!("it's being sent already");
     }
-    let (raw, _) = sl.store.raw(SCHEDULED, id)?.ok_or_else(|| anyhow!("no such scheduled message"))?;
+    let (raw, _) = sl
+        .store
+        .raw(SCHEDULED, id)?
+        .ok_or_else(|| anyhow!("no such scheduled message"))?;
     let raw: Value = serde_json::from_slice(&raw.unwrap_or_default())?;
-    let field = |key: &str| raw.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let field = |key: &str| {
+        raw.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
     let (chat, parent) = (field("_origin"), field("_parent"));
-    let broadcast = draft.pointer("/destinations/0/broadcast").and_then(Value::as_bool).unwrap_or(false);
-    let words = sl.store.message(SCHEDULED, id)?.map(|row| row.text).unwrap_or_default();
+    let broadcast = draft
+        .pointer("/destinations/0/broadcast")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let words = sl
+        .store
+        .message(SCHEDULED, id)?
+        .map(|row| row.text)
+        .unwrap_or_default();
     let blocks = draft["blocks"].to_string();
-    let mut form = vec![("channel", chat.as_str()), ("blocks", blocks.as_str()), ("text", words.as_str()), ("unfurl_links", "true")];
+    let mut form = vec![
+        ("channel", chat.as_str()),
+        ("blocks", blocks.as_str()),
+        ("text", words.as_str()),
+        ("unfurl_links", "true"),
+    ];
     if !parent.is_empty() {
         form.push(("thread_ts", parent.as_str()));
         if broadcast {
@@ -304,7 +414,9 @@ pub async fn reschedule(sl: &Arc<Sl>, id: &str, at: i64) -> Result<()> {
                 Ok(_) => Err(e.context("it couldn't be sent now, so it stays scheduled")),
                 Err(again) => {
                     warn!("scheduling again what couldn't be sent: {again:#}");
-                    Err(e.context(format!("it couldn't be sent, and is no longer scheduled: \"{words}\"")))
+                    Err(e.context(format!(
+                        "it couldn't be sent, and is no longer scheduled: \"{words}\""
+                    )))
                 }
             };
         }
@@ -327,7 +439,10 @@ pub async fn reschedule(sl: &Arc<Sl>, id: &str, at: i64) -> Result<()> {
 /// Rewrites a scheduled message (it keeps its time).
 pub async fn edit(sl: &Arc<Sl>, id: &str, words: &str) -> Result<()> {
     let draft = draft_of(sl, id)?;
-    let at = draft.get("date_scheduled").and_then(Value::as_i64).unwrap_or(0);
+    let at = draft
+        .get("date_scheduled")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let blocks = rich::blocks(&text::write(words, &sl.channels()));
     update(sl, &draft, &blocks, at).await
 }
@@ -353,7 +468,10 @@ mod tests {
 
     #[test]
     fn a_scheduled_draft_and_what_is_kept_of_it() {
-        assert_eq!(scheduled_of(&draft("Dr1", 500, false)), Some(("Dr1".into(), "C1".into(), "100.000001".into(), 500)));
+        assert_eq!(
+            scheduled_of(&draft("Dr1", 500, false)),
+            Some(("Dr1".into(), "C1".into(), "100.000001".into(), 500))
+        );
         assert_eq!(scheduled_of(&draft("Dr1", 500, true)), None);
         assert_eq!(scheduled_of(&draft("Dr1", 0, false)), None);
         assert_eq!(padded("1795038700.928637"), "1795038700.9286370");
@@ -367,19 +485,50 @@ mod tests {
     async fn the_scheduled_row_lists_and_reads_its_drafts() {
         let sl = Sl::for_tests(Store::in_memory().unwrap());
         sync::listed_elsewhere(&sl).unwrap();
-        sync::describe(&sl, &json!({"id": "C1", "name": "general", "is_member": true, "created": 10})).unwrap();
-        assert!(sl.store.chats(10, "").unwrap().iter().all(|chat| chat.id != SCHEDULED), "nothing scheduled: not listed");
+        sync::describe(
+            &sl,
+            &json!({"id": "C1", "name": "general", "is_member": true, "created": 10}),
+        )
+        .unwrap();
+        assert!(
+            sl.store
+                .chats(10, "")
+                .unwrap()
+                .iter()
+                .all(|chat| chat.id != SCHEDULED),
+            "nothing scheduled: not listed"
+        );
         assert!(keep(&sl, &draft("Dr1", 5000, false)).unwrap());
         assert!(!keep(&sl, &draft("Dr2", 5000, true)).unwrap());
         retitle(&sl).unwrap();
         let chat = sl.store.chat(SCHEDULED).unwrap().unwrap();
-        assert_eq!((chat.ts, chat.last.as_str(), chat.kind.as_str(), chat.unread), (5000, "standup *notes*", "scheduled", 0));
+        assert_eq!(
+            (chat.ts, chat.last.as_str(), chat.kind.as_str(), chat.unread),
+            (5000, "standup *notes*", "scheduled", 0)
+        );
         let mut row = sl.store.messages(SCHEDULED, 0, 10).unwrap().remove(0);
         sl.dress_in(SCHEDULED, &mut row);
-        assert_eq!((row.id.as_str(), row.scheduled, row.origin.as_str(), row.origin_name.as_str()), ("Dr1", 5000, "C1", "general"));
-        assert_eq!((row.parent.as_str(), row.text.as_str(), row.me), ("100.000001", "standup *notes*", true));
-        assert_eq!(draft_of(&sl, "Dr1").unwrap()["last_updated_ts"], "1795038700.928637");
-        assert_eq!(draft_of(&sl, "Dr1").unwrap()["destinations"], json!([{"channel_id": "C1", "thread_ts": "100.000001"}]));
+        assert_eq!(
+            (
+                row.id.as_str(),
+                row.scheduled,
+                row.origin.as_str(),
+                row.origin_name.as_str()
+            ),
+            ("Dr1", 5000, "C1", "general")
+        );
+        assert_eq!(
+            (row.parent.as_str(), row.text.as_str(), row.me),
+            ("100.000001", "standup *notes*", true)
+        );
+        assert_eq!(
+            draft_of(&sl, "Dr1").unwrap()["last_updated_ts"],
+            "1795038700.928637"
+        );
+        assert_eq!(
+            draft_of(&sl, "Dr1").unwrap()["destinations"],
+            json!([{"channel_id": "C1", "thread_ts": "100.000001"}])
+        );
         assert_eq!(sl.store.keep_only(SCHEDULED, &[]).unwrap(), ["Dr1"]);
         retitle(&sl).unwrap();
         assert_eq!(sl.store.chat(SCHEDULED).unwrap().unwrap().ts, 0);

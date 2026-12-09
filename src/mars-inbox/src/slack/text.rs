@@ -55,7 +55,10 @@ impl Read {
 
 /// A message (its JSON) as it reads: from its rich text where it has some, else its mrkdwn.
 pub fn read_message(message: &Value, names: &dyn Names) -> Read {
-    let text = message.get("text").and_then(Value::as_str).unwrap_or_default();
+    let text = message
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let labels = Labels::of(text);
     if let Some(blocks) = message.get("blocks").and_then(Value::as_array)
         && let Some(read) = read_blocks(blocks, names, &labels)
@@ -76,10 +79,14 @@ impl Labels {
         let mut found = HashMap::new();
         let mut rest = text;
         while let Some(start) = rest.find('<') {
-            let Some(len) = rest[start..].find('>') else { break };
+            let Some(len) = rest[start..].find('>') else {
+                break;
+            };
             let inner = &rest[start + 1..start + len];
             if let Some((target, label)) = inner.split_once('|') {
-                let id = target.trim_start_matches("!subteam^").trim_start_matches(['#', '@']);
+                let id = target
+                    .trim_start_matches("!subteam^")
+                    .trim_start_matches(['#', '@']);
                 found.insert(id.to_string(), label.trim_start_matches('@').to_string());
             }
             rest = &rest[start + len + 1..];
@@ -153,7 +160,9 @@ fn unescape_at(rest: &str) -> (char, usize) {
 }
 
 fn unescape(text: &str) -> String {
-    text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 /// One `<…>`: a person, a channel, a special mention, a date, or a link.
@@ -166,13 +175,18 @@ fn entity(inner: &str, names: &dyn Names, read: &mut Read) {
         let name = names.person(id).or(label).unwrap_or_else(|| id.to_string());
         read.mention('@', name.trim_start_matches('@'), id);
     } else if let Some(id) = target.strip_prefix('#') {
-        let name = label.or_else(|| names.channel(id)).unwrap_or_else(|| id.to_string());
+        let name = label
+            .or_else(|| names.channel(id))
+            .unwrap_or_else(|| id.to_string());
         read.mention('#', &name, id);
     } else if let Some(special) = target.strip_prefix('!') {
         if let Some(group) = special.strip_prefix("subteam^") {
             let name = label.unwrap_or_else(|| group.to_string());
             read.mention('@', name.trim_start_matches('@'), group);
-        } else if let Some(word) = ["here", "channel", "everyone"].iter().find(|w| special == **w) {
+        } else if let Some(word) = ["here", "channel", "everyone"]
+            .iter()
+            .find(|w| special == **w)
+        {
             read.mention('@', word, &format!("!{word}"));
         } else if let Some(label) = label {
             // a date (`!date^…|fallback`) and the like: its words
@@ -186,7 +200,9 @@ fn entity(inner: &str, names: &dyn Names, read: &mut Read) {
                 read.text.push_str(&words);
                 read.links.push((words, url));
             }
-            _ => read.text.push_str(url.strip_prefix("mailto:").unwrap_or(&url)),
+            _ => read
+                .text
+                .push_str(url.strip_prefix("mailto:").unwrap_or(&url)),
         }
     }
 }
@@ -217,7 +233,11 @@ fn emoji_at<'a>(rest: &'a str, names: &dyn Names) -> Option<(Shortcode<'a>, usiz
         return Some((Shortcode::Custom(name), len + 2));
     }
     let character = emoji::character(&full).or_else(|| emoji::character(name))?;
-    let used = if emoji::character(&full).is_some() { used } else { len + 2 };
+    let used = if emoji::character(&full).is_some() {
+        used
+    } else {
+        len + 2
+    };
     Some((Shortcode::Character(character), used))
 }
 
@@ -225,9 +245,17 @@ fn emoji_at<'a>(rest: &'a str, names: &dyn Names) -> Option<(Shortcode<'a>, usiz
 fn read_blocks(blocks: &[Value], names: &dyn Names, labels: &Labels) -> Option<Read> {
     let mut read = Read::default();
     let mut any = false;
-    for block in blocks.iter().filter(|b| b.get("type").and_then(Value::as_str) == Some("rich_text")) {
+    for block in blocks
+        .iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("rich_text"))
+    {
         any = true;
-        for element in block.get("elements").and_then(Value::as_array).into_iter().flatten() {
+        for element in block
+            .get("elements")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             rich(element, names, labels, &mut read);
         }
     }
@@ -245,8 +273,17 @@ fn on_new_line(read: &mut Read) {
 }
 
 fn rich(element: &Value, names: &dyn Names, labels: &Labels, read: &mut Read) {
-    let kind = element.get("type").and_then(Value::as_str).unwrap_or_default();
-    let children = || element.get("elements").and_then(Value::as_array).into_iter().flatten();
+    let kind = element
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let children = || {
+        element
+            .get("elements")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
     match kind {
         "rich_text_section" => {
             for inline in children() {
@@ -265,7 +302,12 @@ fn rich(element: &Value, names: &dyn Names, labels: &Labels, read: &mut Read) {
                 } else {
                     read.text.push_str("- ");
                 }
-                for inline in item.get("elements").and_then(Value::as_array).into_iter().flatten() {
+                for inline in item
+                    .get("elements")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
                     inline_element(inline, names, labels, read, false);
                 }
                 read.text.push('\n');
@@ -308,12 +350,22 @@ fn rich(element: &Value, names: &dyn Names, labels: &Labels, read: &mut Read) {
 
 /// Words with their marks around them, each line on its own: "*a b*", never "*a *".
 fn marked(words: &str, style: Option<&Value>) -> String {
-    let on = |key: &str| style.and_then(|s| s.get(key)).and_then(Value::as_bool).unwrap_or(false);
-    let marks: String = [("code", '`'), ("bold", '*'), ("italic", '_'), ("strike", '~')]
-        .iter()
-        .filter(|(key, _)| on(key))
-        .map(|(_, mark)| *mark)
-        .collect();
+    let on = |key: &str| {
+        style
+            .and_then(|s| s.get(key))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    let marks: String = [
+        ("code", '`'),
+        ("bold", '*'),
+        ("italic", '_'),
+        ("strike", '~'),
+    ]
+    .iter()
+    .filter(|(key, _)| on(key))
+    .map(|(_, mark)| *mark)
+    .collect();
     if marks.is_empty() {
         return words.to_string();
     }
@@ -326,13 +378,23 @@ fn marked(words: &str, style: Option<&Value>) -> String {
                 return line.to_string();
             }
             let start = line.find(core).unwrap_or(0);
-            format!("{}{marks}{core}{closing}{}", &line[..start], &line[start + core.len()..])
+            format!(
+                "{}{marks}{core}{closing}{}",
+                &line[..start],
+                &line[start + core.len()..]
+            )
         })
         .collect();
     lines.join("\n")
 }
 
-fn inline_element(element: &Value, names: &dyn Names, labels: &Labels, read: &mut Read, code: bool) {
+fn inline_element(
+    element: &Value,
+    names: &dyn Names,
+    labels: &Labels,
+    read: &mut Read,
+    code: bool,
+) {
     let field = |key: &str| element.get(key).and_then(Value::as_str).unwrap_or_default();
     let style = element.get("style");
     match field("type") {
@@ -360,7 +422,10 @@ fn inline_element(element: &Value, names: &dyn Names, labels: &Labels, read: &mu
         }
         "channel" => {
             let id = field("channel_id");
-            let name = names.channel(id).or_else(|| labels.0.get(id).cloned()).unwrap_or_else(|| id.to_string());
+            let name = names
+                .channel(id)
+                .or_else(|| labels.0.get(id).cloned())
+                .unwrap_or_else(|| id.to_string());
             read.mention('#', &name, id);
         }
         "broadcast" => {
@@ -398,7 +463,9 @@ fn unicode(hex: &str) -> Option<String> {
     if hex.is_empty() {
         return None;
     }
-    hex.split('-').map(|part| u32::from_str_radix(part, 16).ok().and_then(char::from_u32)).collect()
+    hex.split('-')
+        .map(|part| u32::from_str_radix(part, 16).ok().and_then(char::from_u32))
+        .collect()
 }
 
 /// What a channel's name or id is, for what's sent: `#name` and `#C…` become Slack's link
@@ -412,7 +479,9 @@ pub trait Channels {
 /// Is `id` written like a Slack id: a letter, then capitals and digits.
 fn slack_id(id: &str, first: &[char]) -> bool {
     let mut chars = id.chars();
-    chars.next().is_some_and(|c| first.contains(&c)) && id.len() >= 2 && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    chars.next().is_some_and(|c| first.contains(&c))
+        && id.len() >= 2
+        && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
 /// What the shell sends, as mrkdwn: `&`, `<`, `>` escaped; a mention as the shell writes it
@@ -434,7 +503,11 @@ pub fn write(text: &str, channels: &dyn Channels) -> String {
         let character = rest.chars().next().unwrap_or_default();
         let starts_word = out.chars().next_back().is_none_or(|c| !c.is_alphanumeric());
         let word_len = |from: usize| {
-            rest[from..].find(|c: char| !(c.is_alphanumeric() || c == '!' || c == '_' || c == '-' || c == '.')).unwrap_or(rest.len() - from)
+            rest[from..]
+                .find(|c: char| {
+                    !(c.is_alphanumeric() || c == '!' || c == '_' || c == '-' || c == '.')
+                })
+                .unwrap_or(rest.len() - from)
         };
         match character {
             '`' => {
@@ -477,7 +550,9 @@ pub fn write(text: &str, channels: &dyn Channels) -> String {
                 let word = rest[1..1 + len].trim_end_matches(['.', '!']);
                 if slack_id(word, &['C', 'G']) && channels.is_channel(word) {
                     out.push_str(&format!("<#{word}>"));
-                } else if let Some(id) = (!word.is_empty()).then(|| channels.by_name(word)).flatten() {
+                } else if let Some(id) =
+                    (!word.is_empty()).then(|| channels.by_name(word)).flatten()
+                {
                     out.push_str(&format!("<#{id}|{word}>"));
                 } else {
                     out.push('#');
@@ -540,9 +615,15 @@ mod tests {
             "hey @Alice, see #general and #random; @here @eng & 1 < 2 > 0 😄 :partyparrot: 👍🏼 at 10:30:45 the doc \
              https://y.io a@b.co Feb 18 *bold* _it_ ~gone~ `@Alice :smile:`"
         );
-        assert_eq!(read.mentions, ["Alice", "general", "random", "here", "eng", "Alice"]);
+        assert_eq!(
+            read.mentions,
+            ["Alice", "general", "random", "here", "eng", "Alice"]
+        );
         assert_eq!(read.mention_ids, ["U1", "C1", "C9", "!here", "S7", "U1"]);
-        assert_eq!(read.links, [("the doc".to_string(), "https://x.io/a?b=1&c=2".to_string())]);
+        assert_eq!(
+            read.links,
+            [("the doc".to_string(), "https://x.io/a?b=1&c=2".to_string())]
+        );
         assert_eq!(read.emoji, ["partyparrot"]);
         // someone not known yet reads as their id, or the name Slack wrote beside it
         assert_eq!(read_mrkdwn("<@U9> <@U8|bo>", &Known).text, "@U9 @bo");
@@ -585,7 +666,10 @@ mod tests {
         );
         assert_eq!(read.mention_ids, ["U2", "S7", "!channel", "C1"]);
         assert_eq!(read.mentions, ["Frank Brown", "eng", "channel", "general"]);
-        assert_eq!(read.links, [("here".to_string(), "https://x.io".to_string())]);
+        assert_eq!(
+            read.links,
+            [("here".to_string(), "https://x.io".to_string())]
+        );
         assert_eq!(read.emoji, ["partyparrot"]);
         // only layout blocks: the text is read instead
         let app = json!({"text": "Deploy *done*", "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "x"}}]});
@@ -595,13 +679,22 @@ mod tests {
     #[test]
     fn what_is_sent_is_mrkdwn() {
         assert_eq!(
-            write("hi @U0123ABC & @!here, @channel and @S07ENG in #C1 #general #nope <3", &Known),
+            write(
+                "hi @U0123ABC & @!here, @channel and @S07ENG in #C1 #general #nope <3",
+                &Known
+            ),
             "hi <@U0123ABC> &amp; <!here>, <!channel> and <!subteam^S07ENG> in <#C1> <#C1|general> #nope &lt;3"
         );
         // as words only, never inside code, never mid-word
-        assert_eq!(write("`@U0123ABC` a@U0123ABC.com email#C1", &Known), "`@U0123ABC` a@U0123ABC.com email#C1");
+        assert_eq!(
+            write("`@U0123ABC` a@U0123ABC.com email#C1", &Known),
+            "`@U0123ABC` a@U0123ABC.com email#C1"
+        );
         assert_eq!(write("```\n@here\n```", &Known), "```\n@here\n```");
-        assert_eq!(write("*bold* _it_ ~gone~ @Alice. #C3PO", &Known), "*bold* _it_ ~gone~ @Alice. #C3PO");
+        assert_eq!(
+            write("*bold* _it_ ~gone~ @Alice. #C3PO", &Known),
+            "*bold* _it_ ~gone~ @Alice. #C3PO"
+        );
         assert_eq!(write("ping @U0123ABC.", &Known), "ping <@U0123ABC>.");
     }
 }

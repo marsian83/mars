@@ -21,13 +21,20 @@ static NAMES: LazyLock<Names> = LazyLock::new(|| {
     let mut by_name = HashMap::new();
     let mut by_character = HashMap::new();
     for line in TABLE.lines().filter(|line| !line.starts_with('#')) {
-        let Some((name, character)) = line.split_once('\t') else { continue };
+        let Some((name, character)) = line.split_once('\t') else {
+            continue;
+        };
         by_name.entry(name).or_insert(character);
         // (the first name of each is the one it's sent as)
         by_character.entry(character.to_string()).or_insert(name);
-        by_character.entry(character.replace(VS16, "")).or_insert(name);
+        by_character
+            .entry(character.replace(VS16, ""))
+            .or_insert(name);
     }
-    Names { by_name, by_character }
+    Names {
+        by_name,
+        by_character,
+    }
 });
 
 /// The character Slack's name stands for: "smile", "+1::skin-tone-3".
@@ -38,7 +45,11 @@ pub fn character(name: &str) -> Option<&'static str> {
 /// Slack's name for a character ("👍" is "+1"), with or without its variation selector.
 pub fn name_of(character: &str) -> Option<&'static str> {
     let names = &*NAMES;
-    names.by_character.get(character).or_else(|| names.by_character.get(&character.replace(VS16, ""))).copied()
+    names
+        .by_character
+        .get(character)
+        .or_else(|| names.by_character.get(&character.replace(VS16, "")))
+        .copied()
 }
 
 /// What a workspace's own emoji name stands for: its picture, or a standard emoji it is
@@ -84,9 +95,20 @@ pub fn file(dir: &Path, name: &str, url: &str) -> PathBuf {
         .next()
         .and_then(|last| last.split('?').next())
         .and_then(|last| last.rsplit_once('.').map(|(_, ext)| ext))
-        .filter(|ext| (1..=4).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .filter(|ext| {
+            (1..=4).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
         .unwrap_or("png");
-    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || "-_+".contains(c) { c } else { '_' }).collect();
+    let safe: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || "-_+".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     dir.join(format!("{safe}.{ext}"))
 }
 
@@ -124,7 +146,13 @@ mod tests {
         assert_eq!(found.get("loop"), None);
         assert_eq!(found.get("gone"), None);
         let dir = Path::new("/c");
-        assert_eq!(file(dir, "partyparrot", "https://e/x/abc.gif"), Path::new("/c/partyparrot.gif"));
-        assert_eq!(file(dir, "a/b", "https://e/x/noext"), Path::new("/c/a_b.png"));
+        assert_eq!(
+            file(dir, "partyparrot", "https://e/x/abc.gif"),
+            Path::new("/c/partyparrot.gif")
+        );
+        assert_eq!(
+            file(dir, "a/b", "https://e/x/noext"),
+            Path::new("/c/a_b.png")
+        );
     }
 }

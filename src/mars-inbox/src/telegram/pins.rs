@@ -33,12 +33,17 @@ pub async fn pin(tg: &Tg, chat: &str, id: &str, seconds: u32) -> Result<()> {
 pub async fn list(tg: &Tg, chat: &str) -> Result<Vec<(String, String)>> {
     let client = tg.client()?;
     let peer = sync::peer_ref(tg, chat).await?;
-    let mut found =
-        client.search_messages(peer).filter(tl::enums::MessagesFilter::InputMessagesFilterPinned).limit(PINS_SHOWN);
+    let mut found = client
+        .search_messages(peer)
+        .filter(tl::enums::MessagesFilter::InputMessagesFilterPinned)
+        .limit(PINS_SHOWN);
     let mut pins = Vec::new();
     while let Some(message) = found.next().await? {
         sync::keep(tg, &message, false)?;
-        pins.push((message.id().to_string(), preview(&sync::summary(&message).1)));
+        pins.push((
+            message.id().to_string(),
+            preview(&sync::summary(&message).1),
+        ));
     }
     Ok(pins)
 }

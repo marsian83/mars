@@ -41,13 +41,22 @@ pub const KINDS: [&str; 4] = ["channel", "private", "dm", "group-dm"];
 
 /// Slack's time ("1700000000.000100") in seconds.
 pub fn seconds(ts: &str) -> i64 {
-    ts.split('.').next().and_then(|s| s.parse().ok()).unwrap_or(0)
+    ts.split('.')
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
 }
 
 /// Slack's time as (seconds, microseconds), to put times in order.
 pub fn ts_key(ts: &str) -> (i64, i64) {
     let (s, us) = ts.split_once('.').unwrap_or((ts, "0"));
-    (s.parse().unwrap_or(0), format!("{us:0<6}").get(..6).and_then(|us| us.parse().ok()).unwrap_or(0))
+    (
+        s.parse().unwrap_or(0),
+        format!("{us:0<6}")
+            .get(..6)
+            .and_then(|us| us.parse().ok())
+            .unwrap_or(0),
+    )
 }
 
 /// `a` is after `b`.
@@ -90,10 +99,30 @@ pub struct Incoming {
 
 /// Messages about the chat (joins, topics, pins): lines, never unread.
 const NOTICES: [&str; 25] = [
-    "channel_join", "channel_leave", "channel_topic", "channel_purpose", "channel_name", "channel_archive",
-    "channel_unarchive", "group_join", "group_leave", "group_topic", "group_purpose", "group_name", "group_archive",
-    "group_unarchive", "pinned_item", "unpinned_item", "bot_add", "bot_remove", "channel_convert_to_private",
-    "channel_convert_to_public", "channel_posting_permissions", "huddle_thread", "sh_room_created", "reminder_add",
+    "channel_join",
+    "channel_leave",
+    "channel_topic",
+    "channel_purpose",
+    "channel_name",
+    "channel_archive",
+    "channel_unarchive",
+    "group_join",
+    "group_leave",
+    "group_topic",
+    "group_purpose",
+    "group_name",
+    "group_archive",
+    "group_unarchive",
+    "pinned_item",
+    "unpinned_item",
+    "bot_add",
+    "bot_remove",
+    "channel_convert_to_private",
+    "channel_convert_to_public",
+    "channel_posting_permissions",
+    "huddle_thread",
+    "sh_room_created",
+    "reminder_add",
     "app_conversation_join",
 ];
 
@@ -109,8 +138,15 @@ fn file_label(files: &[Value], kind: &str) -> String {
         _ => return String::new(),
     };
     let file = files.first();
-    let name = |key: &str| file.and_then(|f| f.get(key)).and_then(Value::as_str).filter(|n| !n.is_empty());
-    name("title").or_else(|| name("name")).unwrap_or(fallback).to_string()
+    let name = |key: &str| {
+        file.and_then(|f| f.get(key))
+            .and_then(Value::as_str)
+            .filter(|n| !n.is_empty())
+    };
+    name("title")
+        .or_else(|| name("name"))
+        .unwrap_or(fallback)
+        .to_string()
 }
 
 /// A message with no words of its own, as its first attachment reads.
@@ -120,9 +156,12 @@ fn attachment_words(message: &Value, names: &dyn text::Names) -> String {
         .and_then(Value::as_array)
         .and_then(|a| a.first())
         .and_then(|attachment| {
-            ["fallback", "text", "title"]
-                .iter()
-                .find_map(|key| attachment.get(*key).and_then(Value::as_str).filter(|t| !t.is_empty()))
+            ["fallback", "text", "title"].iter().find_map(|key| {
+                attachment
+                    .get(*key)
+                    .and_then(Value::as_str)
+                    .filter(|t| !t.is_empty())
+            })
         })
         .map(|t| text::read_mrkdwn(t, names).text)
         .unwrap_or_default()
@@ -130,36 +169,92 @@ fn attachment_words(message: &Value, names: &dyn text::Names) -> String {
 
 /// Of a message's files, what the store's kind is: by the first that is still there.
 fn kind_of_files(files: &[Value]) -> Option<&'static str> {
-    let file = files.iter().find(|f| !matches!(f.get("mode").and_then(Value::as_str), Some("tombstone" | "hidden_by_limit")))?;
-    let mime = file.get("mimetype").and_then(Value::as_str).unwrap_or_default();
-    Some(if file.get("subtype").and_then(Value::as_str) == Some("slack_audio") {
-        "voice"
-    } else if mime.starts_with("image/") {
-        "image"
-    } else if mime.starts_with("video/") {
-        "video"
-    } else if mime.starts_with("audio/") {
-        "audio"
-    } else {
-        "document"
-    })
+    let file = files.iter().find(|f| {
+        !matches!(
+            f.get("mode").and_then(Value::as_str),
+            Some("tombstone" | "hidden_by_limit")
+        )
+    })?;
+    let mime = file
+        .get("mimetype")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    Some(
+        if file.get("subtype").and_then(Value::as_str) == Some("slack_audio") {
+            "voice"
+        } else if mime.starts_with("image/") {
+            "image"
+        } else if mime.starts_with("video/") {
+            "video"
+        } else if mime.starts_with("audio/") {
+            "audio"
+        } else {
+            "document"
+        },
+    )
 }
 
 /// What of a message's JSON is kept: what is shown, and what fetches its files. A file's
 /// many thumbnail sizes, an unfurl's extras and the like are left out.
 pub fn trim(message: &Value) -> Value {
     const KEPT: [&str; 22] = [
-        "type", "subtype", "ts", "thread_ts", "user", "bot_id", "username", "text", "blocks", "reactions", "edited",
-        "reply_count", "reply_users", "latest_reply", "subscribed", "last_read", "bot_profile", "icons", "files",
-        "attachments", "user_profile", "app_id",
+        "type",
+        "subtype",
+        "ts",
+        "thread_ts",
+        "user",
+        "bot_id",
+        "username",
+        "text",
+        "blocks",
+        "reactions",
+        "edited",
+        "reply_count",
+        "reply_users",
+        "latest_reply",
+        "subscribed",
+        "last_read",
+        "bot_profile",
+        "icons",
+        "files",
+        "attachments",
+        "user_profile",
+        "app_id",
     ];
     const FILE: [&str; 17] = [
-        "id", "name", "title", "mimetype", "filetype", "size", "url_private", "url_private_download", "original_w",
-        "original_h", "duration_ms", "subtype", "mode", "thumb_360", "thumb_360_w", "thumb_360_h", "transcription",
+        "id",
+        "name",
+        "title",
+        "mimetype",
+        "filetype",
+        "size",
+        "url_private",
+        "url_private_download",
+        "original_w",
+        "original_h",
+        "duration_ms",
+        "subtype",
+        "mode",
+        "thumb_360",
+        "thumb_360_w",
+        "thumb_360_h",
+        "transcription",
     ];
     const ATTACHMENT: [&str; 14] = [
-        "fallback", "title", "title_link", "text", "pretext", "author_name", "from_url", "original_url", "image_url",
-        "thumb_url", "service_name", "footer", "is_msg_unfurl", "image_width",
+        "fallback",
+        "title",
+        "title_link",
+        "text",
+        "pretext",
+        "author_name",
+        "from_url",
+        "original_url",
+        "image_url",
+        "thumb_url",
+        "service_name",
+        "footer",
+        "is_msg_unfurl",
+        "image_width",
     ];
     let pick = |from: &Value, keys: &[&str]| -> Value {
         let mut out = serde_json::Map::new();
@@ -175,7 +270,13 @@ pub fn trim(message: &Value) -> Value {
         kept["files"] = Value::Array(files.iter().map(|f| pick(f, &FILE)).collect());
     }
     if let Some(attachments) = message.get("attachments").and_then(Value::as_array) {
-        kept["attachments"] = Value::Array(attachments.iter().take(5).map(|a| pick(a, &ATTACHMENT)).collect());
+        kept["attachments"] = Value::Array(
+            attachments
+                .iter()
+                .take(5)
+                .map(|a| pick(a, &ATTACHMENT))
+                .collect(),
+        );
     }
     if let Some(profile) = message.get("user_profile") {
         kept["user_profile"] = pick(profile, &["display_name", "real_name", "image_72"]);
@@ -187,7 +288,11 @@ pub fn trim(message: &Value) -> Value {
 /// came with).
 fn sender_name(message: &Value) -> String {
     let text = |path: &[&str]| {
-        path.iter().try_fold(message, |at, key| at.get(*key)).and_then(Value::as_str).unwrap_or_default().to_string()
+        path.iter()
+            .try_fold(message, |at, key| at.get(*key))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
     };
     [
         text(&["username"]),
@@ -209,13 +314,27 @@ pub fn read(message: &Value, me: &str, names: &dyn text::Names) -> Option<Incomi
         return None;
     }
     let subtype = field("subtype");
-    if matches!(subtype, "message_replied" | "message_changed" | "message_deleted") {
+    if matches!(
+        subtype,
+        "message_replied" | "message_changed" | "message_deleted"
+    ) {
         return None;
     }
     let thread = field("thread_ts");
-    let parent = if thread.is_empty() || thread == id { String::new() } else { thread.to_string() };
-    let sender = [field("user"), field("bot_id")].into_iter().find(|s| !s.is_empty()).unwrap_or_default().to_string();
-    let files: &[Value] = message.get("files").and_then(Value::as_array).map_or(&[], Vec::as_slice);
+    let parent = if thread.is_empty() || thread == id {
+        String::new()
+    } else {
+        thread.to_string()
+    };
+    let sender = [field("user"), field("bot_id")]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+        .to_string();
+    let files: &[Value] = message
+        .get("files")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice);
     let kind = if subtype == "tombstone" {
         "deleted"
     } else if NOTICES.contains(&subtype) {
@@ -234,18 +353,31 @@ pub fn read(message: &Value, me: &str, names: &dyn text::Names) -> Option<Incomi
     } else {
         said
     };
-    let count = message.get("reply_count").and_then(Value::as_u64).unwrap_or(0) as u32;
-    let summary = (parent.is_empty() && (count > 0 || message.get("latest_reply").is_some())).then(|| Summary {
-        count,
-        last: field("latest_reply").to_string(),
-        repliers: message
-            .get("reply_users")
-            .and_then(Value::as_array)
-            .map(|users| users.iter().rev().filter_map(Value::as_str).map(str::to_string).collect())
-            .unwrap_or_default(),
-        following: message.get("subscribed").and_then(Value::as_bool),
-        last_read: field("last_read").to_string(),
-    });
+    let count = message
+        .get("reply_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32;
+    let summary =
+        (parent.is_empty() && (count > 0 || message.get("latest_reply").is_some())).then(|| {
+            Summary {
+                count,
+                last: field("latest_reply").to_string(),
+                repliers: message
+                    .get("reply_users")
+                    .and_then(Value::as_array)
+                    .map(|users| {
+                        users
+                            .iter()
+                            .rev()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                following: message.get("subscribed").and_then(Value::as_bool),
+                last_read: field("last_read").to_string(),
+            }
+        });
     Some(Incoming {
         ts: seconds(&id),
         from_me: !me.is_empty() && field("user") == me,
@@ -266,7 +398,9 @@ pub fn read(message: &Value, me: &str, names: &dyn text::Names) -> Option<Incomi
 /// reactions, its replies' count).
 pub fn keep(sl: &Sl, chat: &str, message: &Value, live: bool) -> Result<Option<(Incoming, bool)>> {
     let me = sl.me_id();
-    let Some(incoming) = read(message, &me, &sl.names()) else { return Ok(None) };
+    let Some(incoming) = read(message, &me, &sl.names()) else {
+        return Ok(None);
+    };
     super::huddles::from_message(sl, chat, message, super::now());
     let is_group = sl.store.kind(chat) != "dm";
     let kept = Message {
@@ -286,7 +420,8 @@ pub fn keep(sl: &Sl, chat: &str, message: &Value, live: bool) -> Result<Option<(
     let added = if incoming.parent.is_empty() {
         sl.store.add_message(&kept, is_group, live)?
     } else {
-        sl.store.add_reply(&kept, &incoming.parent, incoming.in_chat, is_group, live)?
+        sl.store
+            .add_reply(&kept, &incoming.parent, incoming.in_chat, is_group, live)?
     };
     if !added {
         sl.store.set_raw(chat, &incoming.id, &incoming.raw)?;
@@ -299,15 +434,29 @@ pub fn keep(sl: &Sl, chat: &str, message: &Value, live: bool) -> Result<Option<(
 
 /// A message's replies as the message tells them; followed ones read up to `last_read`.
 pub fn keep_summary(sl: &Sl, chat: &str, parent: &str, summary: &Summary) -> Result<()> {
-    sl.store.set_replies(chat, parent, summary.count, seconds(&summary.last), &summary.repliers, summary.following)?;
-    let following = summary.following.unwrap_or_else(|| sl.store.replies_of(chat, parent).is_some_and(|r| r.following));
+    sl.store.set_replies(
+        chat,
+        parent,
+        summary.count,
+        seconds(&summary.last),
+        &summary.repliers,
+        summary.following,
+    )?;
+    let following = summary.following.unwrap_or_else(|| {
+        sl.store
+            .replies_of(chat, parent)
+            .is_some_and(|r| r.following)
+    });
     if following && !summary.last_read.is_empty() {
         let unread = if later(&summary.last, &summary.last_read) {
-            sl.store.replies_of(chat, parent).map_or(1, |r| r.unread.max(1))
+            sl.store
+                .replies_of(chat, parent)
+                .map_or(1, |r| r.unread.max(1))
         } else {
             0
         };
-        sl.store.set_replies_read(chat, parent, &summary.last_read, unread)?;
+        sl.store
+            .set_replies_read(chat, parent, &summary.last_read, unread)?;
     }
     Ok(())
 }
@@ -326,10 +475,14 @@ fn bump(sl: &Sl, chat: &Chat, ts: i64) {
 pub fn describe(sl: &Sl, conversation: &Value) -> Option<String> {
     let id = conversation.get("id").and_then(Value::as_str)?.to_string();
     let flag = |key: &str| conversation.get(key).and_then(Value::as_bool);
-    let user = conversation.get("user").and_then(Value::as_str).unwrap_or_default();
+    let user = conversation
+        .get("user")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let is_im = flag("is_im") == Some(true) || (id.starts_with('D') && !user.is_empty());
     let is_mpim = flag("is_mpim") == Some(true);
-    if flag("is_archived") == Some(true) || (!is_im && !is_mpim && flag("is_member") == Some(false)) {
+    if flag("is_archived") == Some(true) || (!is_im && !is_mpim && flag("is_member") == Some(false))
+    {
         if sl.store.chat(&id).ok().flatten().is_some() {
             let _ = sl.store.delete_chat(&id);
         }
@@ -344,9 +497,19 @@ pub fn describe(sl: &Sl, conversation: &Value) -> Option<String> {
     } else {
         "channel"
     };
-    let name = conversation.get("name").and_then(Value::as_str).unwrap_or_default();
+    let name = conversation
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let result = (|| -> Result<()> {
-        sl.store.describe_chat(&id, kind != "dm", (kind != "dm").then_some(name), None, None, None)?;
+        sl.store.describe_chat(
+            &id,
+            kind != "dm",
+            (kind != "dm").then_some(name),
+            None,
+            None,
+            None,
+        )?;
         sl.store.set_kind(&id, kind, false)?;
         if let Some(n) = conversation.get("num_members").and_then(Value::as_u64) {
             sl.store.set_details(&id, None, None, Some(n as u32))?;
@@ -357,7 +520,10 @@ pub fn describe(sl: &Sl, conversation: &Value) -> Option<String> {
         }
         if is_im {
             sl.store.set_details(&id, Some(user), None, None)?;
-            sl.dm_people.lock().unwrap().insert(id.clone(), user.to_string());
+            sl.dm_people
+                .lock()
+                .unwrap()
+                .insert(id.clone(), user.to_string());
             match sl.people.name(user) {
                 Some(name) => sl.store.set_person(&id, Some(&name), None)?,
                 None if user == "USLACKBOT" => sl.store.set_person(&id, Some("Slackbot"), None)?,
@@ -368,14 +534,28 @@ pub fn describe(sl: &Sl, conversation: &Value) -> Option<String> {
             let members: Vec<String> = conversation
                 .get("members")
                 .and_then(Value::as_array)
-                .map(|m| m.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .map(|m| {
+                    m.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
                 .unwrap_or_default();
-            sl.group_dms.lock().unwrap().insert(id.clone(), (members, name.to_string()));
+            sl.group_dms
+                .lock()
+                .unwrap()
+                .insert(id.clone(), (members, name.to_string()));
             name_group_dm(sl, &id);
         }
         if let Ok(Some(chat)) = sl.store.chat(&id) {
-            let created = conversation.get("created").and_then(Value::as_i64).unwrap_or(0);
-            let updated = conversation.get("updated").and_then(Value::as_i64).map_or(0, |ms| ms / 1000);
+            let created = conversation
+                .get("created")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let updated = conversation
+                .get("updated")
+                .and_then(Value::as_i64)
+                .map_or(0, |ms| ms / 1000);
             bump(sl, &chat, created.max(updated).max(1));
         }
         Ok(())
@@ -389,7 +569,9 @@ pub fn describe(sl: &Sl, conversation: &Value) -> Option<String> {
 /// A group DM's name: its people's first names (you left out), else the handles in Slack's
 /// own name for it ("mpdm-alice--frank--you-1").
 pub fn name_group_dm(sl: &Sl, chat: &str) {
-    let Some((members, slack_name)) = sl.group_dms.lock().unwrap().get(chat).cloned() else { return };
+    let Some((members, slack_name)) = sl.group_dms.lock().unwrap().get(chat).cloned() else {
+        return;
+    };
     let me = sl.me_id();
     let firsts: Vec<String> = members
         .iter()
@@ -399,13 +581,23 @@ pub fn name_group_dm(sl: &Sl, chat: &str) {
     let name = if !firsts.is_empty() && firsts.len() + 1 >= members.len() {
         firsts.join(", ")
     } else {
-        let my_handle = sl.people.get(&me).map(|p| p.name.to_lowercase()).unwrap_or_default();
+        let my_handle = sl
+            .people
+            .get(&me)
+            .map(|p| p.name.to_lowercase())
+            .unwrap_or_default();
         let handles = slack_name.trim_start_matches("mpdm-");
         let handles = handles.rsplit_once('-').map_or(handles, |(rest, _)| rest);
-        handles.split("--").filter(|h| !h.is_empty() && h.to_lowercase() != my_handle).collect::<Vec<_>>().join(", ")
+        handles
+            .split("--")
+            .filter(|h| !h.is_empty() && h.to_lowercase() != my_handle)
+            .collect::<Vec<_>>()
+            .join(", ")
     };
     if !name.is_empty() {
-        let _ = sl.store.describe_chat(chat, true, Some(&name), None, None, None);
+        let _ = sl
+            .store
+            .describe_chat(chat, true, Some(&name), None, None, None);
     }
 }
 
@@ -418,7 +610,8 @@ pub fn listed_elsewhere(sl: &Sl) -> Result<()> {
         (SCHEDULED, "Scheduled", "scheduled", SCHEDULED_PINNED),
     ];
     for (id, name, kind, pinned) in chats {
-        sl.store.describe_chat(id, true, Some(name), None, Some(0), Some(false))?;
+        sl.store
+            .describe_chat(id, true, Some(name), None, Some(0), Some(false))?;
         sl.store.set_kind(id, kind, true)?;
         sl.store.set_pinned(id, true, pinned)?;
         if id != SCHEDULED && sl.store.chat(id)?.is_some_and(|chat| chat.ts == 0) {
@@ -437,7 +630,9 @@ pub async fn threads_changed(sl: &Sl) {
     let done = if unread == 0 {
         sl.store.set_read(THREADS)
     } else {
-        sl.store.describe_chat(THREADS, true, None, Some(unread), None, None).and_then(|()| sl.store.set_mention(THREADS, mentioned))
+        sl.store
+            .describe_chat(THREADS, true, None, Some(unread), None, None)
+            .and_then(|()| sl.store.set_mention(THREADS, mentioned))
     };
     if let Err(e) = done {
         warn!("counting Threads: {e}");
@@ -451,10 +646,20 @@ fn take_self(sl: &Sl, boot: &Value) {
         let _ = sl.store.set_person(&id, Some(&person.name), None);
     }
     if let Some(groups) = boot.pointer("/subteams/self").and_then(Value::as_array) {
-        *sl.my_groups.lock().unwrap() = groups.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        *sl.my_groups.lock().unwrap() = groups
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
     }
     if let Some(prefs) = boot.get("prefs") {
-        let text = |key: &str| prefs.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let text = |key: &str| {
+            prefs
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
         let (all, muted) = (text("all_notifications_prefs"), text("muted_channels"));
         *sl.prefs.lock().unwrap() = Prefs::parse(&all, &muted);
         *sl.prefs_text.lock().unwrap() = (all, muted);
@@ -470,8 +675,16 @@ pub fn apply_prefs(sl: &Sl) {
             continue;
         }
         let muted = prefs.muted(&chat);
-        let loud = kind != "dm" && !muted && prefs.level(&chat, &kind) == super::notes::Level::Everything;
-        let _ = sl.store.describe_chat(&chat, kind != "dm", None, None, Some(if muted { -1 } else { 0 }), None);
+        let loud =
+            kind != "dm" && !muted && prefs.level(&chat, &kind) == super::notes::Level::Everything;
+        let _ = sl.store.describe_chat(
+            &chat,
+            kind != "dm",
+            None,
+            None,
+            Some(if muted { -1 } else { 0 }),
+            None,
+        );
         let _ = sl.store.set_loud(&chat, loud);
     }
 }
@@ -482,7 +695,10 @@ pub fn apply_prefs(sl: &Sl) {
 fn take_chats(sl: &Sl, conversations: &[Value], open: &HashSet<String>) {
     for conversation in conversations {
         let is_open = conversation.get("is_open").and_then(Value::as_bool);
-        let id = conversation.get("id").and_then(Value::as_str).unwrap_or_default();
+        let id = conversation
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let is_im = conversation.get("is_im").and_then(Value::as_bool) == Some(true);
         if is_im && is_open == Some(false) && !open.contains(id) {
             continue;
@@ -499,7 +715,12 @@ pub async fn boot(sl: &Arc<Sl>) -> Result<()> {
     let booted = api
         .call(
             "client.userBoot",
-            &[("_x_reason", "initial-data"), ("version_all_channels", "false"), ("omit_channels", "false"), ("include_min_version_bump_check", "0")],
+            &[
+                ("_x_reason", "initial-data"),
+                ("version_all_channels", "false"),
+                ("omit_channels", "false"),
+                ("include_min_version_bump_check", "0"),
+            ],
         )
         .await;
     let mut own_dnd = None;
@@ -507,13 +728,31 @@ pub async fn boot(sl: &Arc<Sl>) -> Result<()> {
         Ok(boot) => {
             take_self(sl, &boot);
             own_dnd = boot.get("dnd").filter(|dnd| dnd.is_object()).cloned();
-            if let Some((id, person)) = boot.get("self").and_then(|me| people::person_of(me, super::now())) {
+            if let Some((id, person)) = boot
+                .get("self")
+                .and_then(|me| people::person_of(me, super::now()))
+            {
                 people::learn(sl, &id, person).await;
             }
-            let open: HashSet<String> =
-                boot.get("is_open").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-            let mut conversations: Vec<Value> = boot.get("channels").and_then(Value::as_array).cloned().unwrap_or_default();
-            conversations.extend(boot.get("ims").and_then(Value::as_array).cloned().unwrap_or_default());
+            let open: HashSet<String> = boot
+                .get("is_open")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            let mut conversations: Vec<Value> = boot
+                .get("channels")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            conversations.extend(
+                boot.get("ims")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
             take_chats(sl, &conversations, &open);
         }
         Err(e) if e.is::<Unavailable>() => {
@@ -524,7 +763,13 @@ pub async fn boot(sl: &Arc<Sl>) -> Result<()> {
     apply_prefs(sl);
     let mut wanted: Vec<String> = vec![sl.me_id()];
     wanted.extend(sl.dm_people.lock().unwrap().values().cloned());
-    wanted.extend(sl.group_dms.lock().unwrap().values().flat_map(|(members, _)| members.clone()));
+    wanted.extend(
+        sl.group_dms
+            .lock()
+            .unwrap()
+            .values()
+            .flat_map(|(members, _)| members.clone()),
+    );
     let unread = match counts(sl).await {
         Ok(counted) => counted,
         Err(e) => {
@@ -549,7 +794,11 @@ pub async fn boot(sl: &Arc<Sl>) -> Result<()> {
     super::me::load(sl, own_dnd.as_ref()).await;
     forget_old_activity(sl);
     let known = |id: &str| sl.store.chat(id).ok().flatten().is_some();
-    for count in unread.iter().filter(|c| c.has_unreads && known(&c.id)).take(WARM_CHATS) {
+    for count in unread
+        .iter()
+        .filter(|c| c.has_unreads && known(&c.id))
+        .take(WARM_CHATS)
+    {
         match history(sl, &count.id, None, None, WARM_PAGE).await {
             Ok(_) => {
                 sl.warm.lock().unwrap().insert(count.id.clone());
@@ -580,8 +829,17 @@ async fn plain_boot(sl: &Arc<Sl>) -> Result<()> {
             form.push(("cursor", &cursor));
         }
         let page = api.call("users.conversations", &form).await?;
-        conversations.extend(page.get("channels").and_then(Value::as_array).cloned().unwrap_or_default());
-        cursor = page.pointer("/response_metadata/next_cursor").and_then(Value::as_str).unwrap_or_default().to_string();
+        conversations.extend(
+            page.get("channels")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        );
+        cursor = page
+            .pointer("/response_metadata/next_cursor")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         if cursor.is_empty() {
             break;
         }
@@ -606,11 +864,24 @@ pub struct Count {
 pub async fn counts(sl: &Sl) -> Result<Vec<Count>> {
     let api = sl.api()?;
     let answer = api
-        .call("client.counts", &[("thread_counts_by_channel", "true"), ("org_wide_aware", "true"), ("include_file_channels", "true")])
+        .call(
+            "client.counts",
+            &[
+                ("thread_counts_by_channel", "true"),
+                ("org_wide_aware", "true"),
+                ("include_file_channels", "true"),
+            ],
+        )
         .await?;
     let mut found: Vec<Count> = ["channels", "mpims", "ims"]
         .iter()
-        .flat_map(|key| answer.get(*key).and_then(Value::as_array).cloned().unwrap_or_default())
+        .flat_map(|key| {
+            answer
+                .get(*key)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        })
         .filter_map(|c| serde_json::from_value(c).ok())
         .collect();
     found.sort_by_key(|count| std::cmp::Reverse(ts_key(&count.latest)));
@@ -621,16 +892,27 @@ pub async fn counts(sl: &Sl) -> Result<Vec<Count>> {
 }
 
 pub fn apply_count(sl: &Sl, count: &Count) {
-    sl.marks.lock().unwrap().insert(count.id.clone(), (count.last_read.clone(), count.latest.clone()));
-    let Ok(Some(chat)) = sl.store.chat(&count.id) else { return };
+    sl.marks.lock().unwrap().insert(
+        count.id.clone(),
+        (count.last_read.clone(), count.latest.clone()),
+    );
+    let Ok(Some(chat)) = sl.store.chat(&count.id) else {
+        return;
+    };
     bump(sl, &chat, seconds(&count.latest));
     let kind = sl.store.kind(&count.id);
     let done = if count.has_unreads {
         let unread = count.mention_count.max(1);
-        sl.store.describe_chat(&count.id, kind != "dm", None, Some(unread), None, None).and_then(|()| {
-            let named = count.mention_count > 0 && matches!(kind.as_str(), "channel" | "private");
-            sl.store.set_mention(&count.id, named && !sl.prefs.lock().unwrap().muted(&count.id))
-        })
+        sl.store
+            .describe_chat(&count.id, kind != "dm", None, Some(unread), None, None)
+            .and_then(|()| {
+                let named =
+                    count.mention_count > 0 && matches!(kind.as_str(), "channel" | "private");
+                sl.store.set_mention(
+                    &count.id,
+                    named && !sl.prefs.lock().unwrap().muted(&count.id),
+                )
+            })
     } else {
         sl.store.set_read(&count.id)
     };
@@ -642,13 +924,23 @@ pub fn apply_count(sl: &Sl, count: &Count) {
 /// A chat's messages into the store: the page before `before` (Slack's time), or the
 /// newest; or, with `after`, those since then (a few pages, so no gap is left where it
 /// can be helped). How many came.
-pub async fn history(sl: &Arc<Sl>, chat: &str, before: Option<&str>, after: Option<&str>, limit: u32) -> Result<usize> {
+pub async fn history(
+    sl: &Arc<Sl>,
+    chat: &str,
+    before: Option<&str>,
+    after: Option<&str>,
+    limit: u32,
+) -> Result<usize> {
     let api = sl.api()?;
     let limit = limit.to_string();
     let mut messages = Vec::new();
     let mut cursor = String::new();
     for _ in 0..if after.is_some() { AFTER_PAGES } else { 1 } {
-        let mut form = vec![("channel", chat), ("limit", limit.as_str()), ("inclusive", "false")];
+        let mut form = vec![
+            ("channel", chat),
+            ("limit", limit.as_str()),
+            ("inclusive", "false"),
+        ];
         if let Some(before) = before {
             form.push(("latest", before));
         }
@@ -659,8 +951,17 @@ pub async fn history(sl: &Arc<Sl>, chat: &str, before: Option<&str>, after: Opti
             form.push(("cursor", &cursor));
         }
         let page = api.call("conversations.history", &form).await?;
-        messages.extend(page.get("messages").and_then(Value::as_array).cloned().unwrap_or_default());
-        cursor = page.pointer("/response_metadata/next_cursor").and_then(Value::as_str).unwrap_or_default().to_string();
+        messages.extend(
+            page.get("messages")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        );
+        cursor = page
+            .pointer("/response_metadata/next_cursor")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         if cursor.is_empty() || page.get("has_more").and_then(Value::as_bool) != Some(true) {
             break;
         }
@@ -678,7 +979,16 @@ pub async fn history(sl: &Arc<Sl>, chat: &str, before: Option<&str>, after: Opti
         super::emoji_wanted(sl, message);
     }
     let sl = sl.clone();
-    tokio::spawn(async move { people::want(&sl, wanted.into_iter().filter(|id| id.starts_with(['U', 'W'])).collect()).await });
+    tokio::spawn(async move {
+        people::want(
+            &sl,
+            wanted
+                .into_iter()
+                .filter(|id| id.starts_with(['U', 'W']))
+                .collect(),
+        )
+        .await
+    });
     Ok(messages.len())
 }
 
@@ -730,11 +1040,20 @@ pub struct Section {
 
 /// The sections in Slack's order, which is a list linked by `next_channel_section_id`.
 pub fn sections_of(answer: &Value) -> Vec<Section> {
-    let listed = answer.get("channel_sections").and_then(Value::as_array).cloned().unwrap_or_default();
+    let listed = answer
+        .get("channel_sections")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut by_id: HashMap<String, (Section, String)> = HashMap::new();
     let mut order = Vec::new();
     for s in &listed {
-        let text = |key: &str| s.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let text = |key: &str| {
+            s.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
         let id = text("channel_section_id");
         let kind = text("type");
         let name = match text("name") {
@@ -752,10 +1071,26 @@ pub fn sections_of(answer: &Value) -> Vec<Section> {
         let chats = s
             .pointer("/channel_ids_page/channel_ids")
             .and_then(Value::as_array)
-            .map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .map(|ids| {
+                ids.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default();
         order.push(id.clone());
-        by_id.insert(id.clone(), (Section { id, name, kind, chats }, text("next_channel_section_id")));
+        by_id.insert(
+            id.clone(),
+            (
+                Section {
+                    id,
+                    name,
+                    kind,
+                    chats,
+                },
+                text("next_channel_section_id"),
+            ),
+        );
     }
     let pointed: HashSet<&String> = by_id.values().map(|(_, next)| next).collect();
     let mut at = order.iter().find(|id| !pointed.contains(id)).cloned();
@@ -783,7 +1118,8 @@ pub fn sections_of(answer: &Value) -> Vec<Section> {
 async fn sections(sl: &Sl) -> Result<()> {
     let answer = sl.api()?.call("users.channelSections.list", &[]).await?;
     let found = sections_of(&answer);
-    sl.store.set_meta("sections", &serde_json::to_string(&found)?)?;
+    sl.store
+        .set_meta("sections", &serde_json::to_string(&found)?)?;
     *sl.sections.lock().unwrap() = found;
     Ok(())
 }
@@ -793,21 +1129,46 @@ async fn sections(sl: &Sl) -> Result<()> {
 pub fn folders(sl: &Sl) -> Vec<(Section, Vec<String>)> {
     let mut sections = sl.sections.lock().unwrap().clone();
     if sections.is_empty() {
-        sections = sl.store.meta("sections").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        sections = sl
+            .store
+            .meta("sections")
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
     }
     if sections.is_empty() {
         sections = vec![
-            Section { id: "channels".into(), name: "Channels".into(), kind: "channels".into(), chats: Vec::new() },
-            Section { id: "dms".into(), name: "Direct messages".into(), kind: "direct_messages".into(), chats: Vec::new() },
+            Section {
+                id: "channels".into(),
+                name: "Channels".into(),
+                kind: "channels".into(),
+                chats: Vec::new(),
+            },
+            Section {
+                id: "dms".into(),
+                name: "Direct messages".into(),
+                kind: "direct_messages".into(),
+                chats: Vec::new(),
+            },
         ];
     }
-    if let Some(at) = sections.iter().position(|s| s.kind == "stars" && !s.chats.is_empty()) {
+    if let Some(at) = sections
+        .iter()
+        .position(|s| s.kind == "stars" && !s.chats.is_empty())
+    {
         let stars = sections.remove(at);
         sections.insert(0, stars);
     }
     let named: HashSet<String> = sections.iter().flat_map(|s| s.chats.clone()).collect();
-    let every: Vec<(String, String)> =
-        sl.store.chat_ids().unwrap_or_default().into_iter().map(|id| { let kind = sl.store.kind(&id); (id, kind) }).collect();
+    let every: Vec<(String, String)> = sl
+        .store
+        .chat_ids()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|id| {
+            let kind = sl.store.kind(&id);
+            (id, kind)
+        })
+        .collect();
     sections
         .into_iter()
         .filter(|s| !(s.kind == "stars" && s.chats.is_empty()))
@@ -815,12 +1176,16 @@ pub fn folders(sl: &Sl) -> Vec<(Section, Vec<String>)> {
             let chats = match section.kind.as_str() {
                 "channels" => every
                     .iter()
-                    .filter(|(id, kind)| matches!(kind.as_str(), "channel" | "private") && !named.contains(id))
+                    .filter(|(id, kind)| {
+                        matches!(kind.as_str(), "channel" | "private") && !named.contains(id)
+                    })
                     .map(|(id, _)| id.clone())
                     .collect(),
                 "direct_messages" => every
                     .iter()
-                    .filter(|(id, kind)| matches!(kind.as_str(), "dm" | "group-dm") && !named.contains(id))
+                    .filter(|(id, kind)| {
+                        matches!(kind.as_str(), "dm" | "group-dm") && !named.contains(id)
+                    })
                     .map(|(id, _)| id.clone())
                     .collect(),
                 _ => section.chats.clone(),
@@ -883,27 +1248,59 @@ mod tests {
             "blocks": [{"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [
                 {"type": "text", "text": "lunch "}, {"type": "user", "user_id": "U_ME"}, {"type": "text", "text": "?"}]}]}]});
         let read = read(&parent, "U_ME", &NoNames).unwrap();
-        assert_eq!((read.id.as_str(), read.ts, read.sender.as_str(), read.from_me), ("1700000000.000100", 1_700_000_000, "U1", false));
-        assert_eq!((read.kind, read.text.as_str(), read.parent.as_str()), ("text", "lunch @U_ME?", ""));
+        assert_eq!(
+            (
+                read.id.as_str(),
+                read.ts,
+                read.sender.as_str(),
+                read.from_me
+            ),
+            ("1700000000.000100", 1_700_000_000, "U1", false)
+        );
+        assert_eq!(
+            (read.kind, read.text.as_str(), read.parent.as_str()),
+            ("text", "lunch @U_ME?", "")
+        );
         let summary = read.summary.unwrap();
-        assert_eq!((summary.count, summary.repliers.clone(), summary.following), (3, vec!["U3".to_string(), "U2".to_string()], Some(true)));
+        assert_eq!(
+            (summary.count, summary.repliers.clone(), summary.following),
+            (3, vec!["U3".to_string(), "U2".to_string()], Some(true))
+        );
         let kept: Value = serde_json::from_slice(&read.raw).unwrap();
         assert!(kept.get("client_msg_id").is_none() && kept.get("blocks").is_some());
 
         let reply = json!({"type": "message", "subtype": "thread_broadcast", "user": "U_ME", "text": "sure", "ts": "1700000300.000100", "thread_ts": "1700000000.000100"});
         let reply = super::read(&reply, "U_ME", &NoNames).unwrap();
-        assert_eq!((reply.parent.as_str(), reply.in_chat, reply.from_me, reply.summary.is_none()), ("1700000000.000100", true, true, true));
+        assert_eq!(
+            (
+                reply.parent.as_str(),
+                reply.in_chat,
+                reply.from_me,
+                reply.summary.is_none()
+            ),
+            ("1700000000.000100", true, true, true)
+        );
 
         let bot = json!({"type": "message", "subtype": "bot_message", "bot_id": "B1", "username": "Deploys", "text": "", "ts": "5.0",
             "attachments": [{"fallback": "Deployed *main*", "color": "good", "fields": [1, 2]}]});
         let bot = super::read(&bot, "U_ME", &NoNames).unwrap();
-        assert_eq!((bot.sender.as_str(), bot.sender_name.as_str(), bot.text.as_str()), ("B1", "Deploys", "Deployed *main*"));
+        assert_eq!(
+            (
+                bot.sender.as_str(),
+                bot.sender_name.as_str(),
+                bot.text.as_str()
+            ),
+            ("B1", "Deploys", "Deployed *main*")
+        );
         let kept: Value = serde_json::from_slice(&bot.raw).unwrap();
         assert!(kept["attachments"][0].get("fields").is_none());
 
         let joined = json!({"type": "message", "subtype": "channel_join", "user": "U1", "text": "<@U1> has joined the channel", "ts": "6.0"});
         let joined = super::read(&joined, "U_ME", &NoNames).unwrap();
-        assert_eq!((joined.kind, joined.text.as_str()), ("notice", "@Alice has joined the channel"));
+        assert_eq!(
+            (joined.kind, joined.text.as_str()),
+            ("notice", "@Alice has joined the channel")
+        );
 
         let photo = json!({"type": "message", "user": "U1", "text": "", "ts": "7.0", "files": [
             {"id": "F1", "name": "IMG_1.jpg", "title": "IMG_1.jpg", "mimetype": "image/jpeg", "size": 1000, "url_private": "https://files.slack.com/x",
@@ -911,15 +1308,35 @@ mod tests {
         let photo = super::read(&photo, "U_ME", &NoNames).unwrap();
         assert_eq!((photo.kind, photo.text.as_str()), ("image", "IMG_1.jpg"));
         let kept: Value = serde_json::from_slice(&photo.raw).unwrap();
-        assert!(kept["files"][0].get("thumb_64").is_none() && kept["files"][0].get("original_w").is_some());
+        assert!(
+            kept["files"][0].get("thumb_64").is_none()
+                && kept["files"][0].get("original_w").is_some()
+        );
 
         let clip = json!({"type": "message", "user": "U1", "text": "", "ts": "8.0", "files": [{"id": "F2", "subtype": "slack_audio", "mimetype": "audio/webm"}]});
         assert_eq!(super::read(&clip, "U_ME", &NoNames).unwrap().kind, "voice");
         let gone = json!({"type": "message", "subtype": "tombstone", "text": "This message was deleted.", "ts": "9.0", "reply_count": 2});
-        assert_eq!(super::read(&gone, "U_ME", &NoNames).unwrap().kind, "deleted");
+        assert_eq!(
+            super::read(&gone, "U_ME", &NoNames).unwrap().kind,
+            "deleted"
+        );
         // the socket's notes about a message aren't one
-        assert!(super::read(&json!({"type": "message", "subtype": "message_changed", "ts": "1.0"}), "U_ME", &NoNames).is_none());
-        assert!(super::read(&json!({"type": "message", "text": "no ts"}), "U_ME", &NoNames).is_none());
+        assert!(
+            super::read(
+                &json!({"type": "message", "subtype": "message_changed", "ts": "1.0"}),
+                "U_ME",
+                &NoNames
+            )
+            .is_none()
+        );
+        assert!(
+            super::read(
+                &json!({"type": "message", "text": "no ts"}),
+                "U_ME",
+                &NoNames
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -933,7 +1350,10 @@ mod tests {
         ]});
         let sections = sections_of(&answer);
         let names: Vec<&str> = sections.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["Starred", "Team", "Channels", "Direct messages", "Loose"]);
+        assert_eq!(
+            names,
+            ["Starred", "Team", "Channels", "Direct messages", "Loose"]
+        );
         assert_eq!(sections[1].chats, ["C1", "C2"]);
     }
 }

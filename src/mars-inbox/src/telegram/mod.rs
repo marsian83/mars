@@ -57,12 +57,20 @@ const EXIT_NOT_PAIRED: i32 = 4;
 /// `telegram-app` beside Cargo.toml, built in.
 fn app() -> Result<(i32, &'static str)> {
     const FILE: &str = include_str!("../../telegram-app");
-    let mut lines = FILE.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#'));
-    let id = lines.next().and_then(|id| id.parse::<i32>().ok()).filter(|id| *id > 0);
+    let mut lines = FILE
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let id = lines
+        .next()
+        .and_then(|id| id.parse::<i32>().ok())
+        .filter(|id| *id > 0);
     let hash = lines.next().filter(|hash| hash.len() == 32);
     match (id, hash) {
         (Some(id), Some(hash)) => Ok((id, hash)),
-        _ => bail!("no Telegram app id: put its api_id and api_hash in src/mars-inbox/telegram-app"),
+        _ => {
+            bail!("no Telegram app id: put its api_id and api_hash in src/mars-inbox/telegram-app")
+        }
     }
 }
 
@@ -106,11 +114,16 @@ fn presence(status: &tl::enums::UserStatus) -> (bool, i64) {
 
 impl Tg {
     fn arc(&self) -> Result<Arc<Tg>> {
-        self.me.get().and_then(Weak::upgrade).ok_or_else(|| anyhow!("shutting down"))
+        self.me
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| anyhow!("shutting down"))
     }
 
     fn client(&self) -> Result<&Client> {
-        self.client.get().ok_or_else(|| anyhow!("not connected yet"))
+        self.client
+            .get()
+            .ok_or_else(|| anyhow!("not connected yet"))
     }
 
     fn me(&self) -> String {
@@ -193,16 +206,27 @@ impl Tg {
     /// the group's, each line then saying who.
     async fn notify(&self, chat: &str, message: &Message, text: String) {
         let group = sync::peer_id(chat).is_some_and(sync::is_group);
-        let who = message.sender().and_then(|s| s.name().map(str::to_string)).unwrap_or_default();
+        let who = message
+            .sender()
+            .and_then(|s| s.name().map(str::to_string))
+            .unwrap_or_default();
         let title = if group {
-            self.store.group_name(chat).unwrap_or_else(|| "Group".to_string())
+            self.store
+                .group_name(chat)
+                .unwrap_or_else(|| "Group".to_string())
         } else {
             self.store.name_of(chat, &who, false)
         };
-        let line = incoming::line(group && message.sender_id() != Some(message.peer_id()), &who, &text);
+        let line = incoming::line(
+            group && message.sender_id() != Some(message.peer_id()),
+            &who,
+            &text,
+        );
         let picture = media::cached_picture(&self.pictures, chat);
         let picture = (!picture.is_empty()).then(|| PathBuf::from(picture));
-        self.notes.show(chat, &title, line, picture.as_deref()).await;
+        self.notes
+            .show(chat, &title, line, picture.as_deref())
+            .await;
     }
 
     /// The chat's newest page, once per run, unless the store holds enough of it already.
@@ -286,7 +310,13 @@ impl Backend for Tg {
         Box::pin(async move { format::send(self, chat, text, reply_to, false).await })
     }
 
-    fn send_text<'a>(&'a self, chat: &'a str, text: &'a str, reply_to: &'a str, preview: bool) -> Reply<'a, String> {
+    fn send_text<'a>(
+        &'a self,
+        chat: &'a str,
+        text: &'a str,
+        reply_to: &'a str,
+        preview: bool,
+    ) -> Reply<'a, String> {
         Box::pin(async move { format::send(self, chat, text, reply_to, preview).await })
     }
 
@@ -298,7 +328,13 @@ impl Backend for Tg {
         usernames::address(self, search)
     }
 
-    fn press<'a>(&'a self, chat: &'a str, message: &'a str, row: u32, col: u32) -> Reply<'a, String> {
+    fn press<'a>(
+        &'a self,
+        chat: &'a str,
+        message: &'a str,
+        row: u32,
+        col: u32,
+    ) -> Reply<'a, String> {
         Box::pin(async move { buttons::press(self, chat, message, row, col).await })
     }
 
@@ -306,7 +342,13 @@ impl Backend for Tg {
         Box::pin(async move { polls::vote(self, chat, message, options).await })
     }
 
-    fn send_poll<'a>(&'a self, chat: &'a str, question: &'a str, options: &'a [String], selectable: u32) -> Reply<'a, String> {
+    fn send_poll<'a>(
+        &'a self,
+        chat: &'a str,
+        question: &'a str,
+        options: &'a [String],
+        selectable: u32,
+    ) -> Reply<'a, String> {
         Box::pin(async move { polls::send(self, chat, question, options, selectable).await })
     }
 
@@ -314,19 +356,39 @@ impl Backend for Tg {
         Box::pin(async move { share::send_contact(self, chat, person).await })
     }
 
-    fn send_place<'a>(&'a self, chat: &'a str, latitude: f64, longitude: f64, name: &'a str, address: &'a str) -> Reply<'a, String> {
-        Box::pin(async move { share::send_place(self, chat, latitude, longitude, name, address).await })
+    fn send_place<'a>(
+        &'a self,
+        chat: &'a str,
+        latitude: f64,
+        longitude: f64,
+        name: &'a str,
+        address: &'a str,
+    ) -> Reply<'a, String> {
+        Box::pin(
+            async move { share::send_place(self, chat, latitude, longitude, name, address).await },
+        )
     }
 
-    fn send_file<'a>(&'a self, chat: &'a str, path: &'a str, caption: &'a str) -> Reply<'a, String> {
+    fn send_file<'a>(
+        &'a self,
+        chat: &'a str,
+        path: &'a str,
+        caption: &'a str,
+    ) -> Reply<'a, String> {
         Box::pin(async move {
             let client = self.client()?;
             let peer = sync::peer_ref(self, chat).await?;
             let uploaded = client.upload_file(path).await?;
             let lower = path.to_lowercase();
-            let photo = [".jpg", ".jpeg", ".png", ".webp"].iter().any(|ext| lower.ends_with(ext));
+            let photo = [".jpg", ".jpeg", ".png", ".webp"]
+                .iter()
+                .any(|ext| lower.ends_with(ext));
             let message = format::input(caption).reply_to(self.reply_in(chat, ""));
-            let message = if photo { message.photo(uploaded) } else { message.document(uploaded) };
+            let message = if photo {
+                message.photo(uploaded)
+            } else {
+                message.document(uploaded)
+            };
             let sent = client.send_message(peer, message).await?;
             Ok(self.sent(&sent).await)
         })
@@ -370,7 +432,9 @@ impl Backend for Tg {
     }
 
     fn post_status<'a>(&'a self, _text: &'a str, _background: u32) -> Reply<'a, String> {
-        Box::pin(async { bail!("Telegram can't post text on a colour: a story is a photo or a video") })
+        Box::pin(async {
+            bail!("Telegram can't post text on a colour: a story is a photo or a video")
+        })
     }
 
     fn post_status_file<'a>(&'a self, path: &'a str, caption: &'a str) -> Reply<'a, String> {
@@ -410,7 +474,9 @@ impl Backend for Tg {
         Box::pin(async move {
             let client = self.client()?;
             if let Some(topic) = self.topic_in(chat) {
-                let before = self.store.oldest_in_topic(chat, topic, |raw| sync::decode(raw).map(|m| topics::topic_of(&m)));
+                let before = self.store.oldest_in_topic(chat, topic, |raw| {
+                    sync::decode(raw).map(|m| topics::topic_of(&m))
+                });
                 if topics::page(self, client, chat, topic, before, PAGE as i32).await? > 0
                     && let Some(bus) = self.bus.get()
                 {
@@ -419,7 +485,9 @@ impl Backend for Tg {
                 return Ok(());
             }
             let (_, oldest) = self.store.oldest(chat)?;
-            let before = oldest.and_then(|(id, _, _)| id.parse::<i32>().ok()).unwrap_or(0);
+            let before = oldest
+                .and_then(|(id, _, _)| id.parse::<i32>().ok())
+                .unwrap_or(0);
             let count = sync::page(self, client, chat, before, PAGE).await?;
             if count > 0
                 && let Some(bus) = self.bus.get()
@@ -449,10 +517,18 @@ impl Backend for Tg {
 
     fn password<'a>(&'a self, password: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
-            let ask = self.password.lock().unwrap().take().ok_or_else(|| anyhow!("no password is being asked for"))?;
+            let ask = self
+                .password
+                .lock()
+                .unwrap()
+                .take()
+                .ok_or_else(|| anyhow!("no password is being asked for"))?;
             let (tx, rx) = oneshot::channel();
-            ask.send((password.to_string(), tx)).map_err(|_| anyhow!("signing in stopped"))?;
-            rx.await.map_err(|_| anyhow!("signing in stopped"))?.map_err(|e| anyhow!(e))
+            ask.send((password.to_string(), tx))
+                .map_err(|_| anyhow!("signing in stopped"))?;
+            rx.await
+                .map_err(|_| anyhow!("signing in stopped"))?
+                .map_err(|e| anyhow!(e))
         })
     }
 
@@ -460,7 +536,12 @@ impl Backend for Tg {
         media::dress(self, chat, message);
         topics::dress(self, chat, message);
         if matches!(message.kind.as_str(), "image" | "video")
-            && let Some(raw) = self.store.raw(chat, &message.id).ok().flatten().and_then(|(raw, _)| raw)
+            && let Some(raw) = self
+                .store
+                .raw(chat, &message.id)
+                .ok()
+                .flatten()
+                .and_then(|(raw, _)| raw)
             && let Some(decoded) = sync::decode(&raw)
         {
             message.album = sync::album_of(&decoded);
@@ -475,14 +556,19 @@ impl Backend for Tg {
         Box::pin(async move {
             let all = self.store.every_chat()?;
             let found = folders::list(self, self.client()?).await?;
-            Ok(found.iter().map(|f| (f.id, f.title.clone(), folders::waiting(f, &all))).collect())
+            Ok(found
+                .iter()
+                .map(|f| (f.id, f.title.clone(), folders::waiting(f, &all)))
+                .collect())
         })
     }
 
     fn folder_chats<'a>(&'a self, folder: u32, _limit: u32) -> Reply<'a, Vec<crate::store::Chat>> {
         Box::pin(async move {
             let found = folders::list(self, self.client()?).await?;
-            let Some(folder) = found.into_iter().find(|f| f.id == folder) else { return Ok(Vec::new()) };
+            let Some(folder) = found.into_iter().find(|f| f.id == folder) else {
+                return Ok(Vec::new());
+            };
             Ok(folder.chats(self.store.every_chat()?))
         })
     }
@@ -511,16 +597,25 @@ impl Backend for Tg {
             } else {
                 grammers_client::message::InputReactions::from(unmarked_emoji(emoji))
             };
-            client.send_reactions(peer, sync::message_id(message)?, reactions).await?;
+            client
+                .send_reactions(peer, sync::message_id(message)?, reactions)
+                .await?;
             // (Telegram's update with the new counts follows; ours shows at once)
-            if self.store.set_reaction(chat, message, "", &incoming::as_emoji(emoji))? {
+            if self
+                .store
+                .set_reaction(chat, message, "", &incoming::as_emoji(emoji))?
+            {
                 self.announce_message(chat, message).await;
             }
             Ok(())
         })
     }
 
-    fn reactors<'a>(&'a self, chat: &'a str, message: &'a str) -> Reply<'a, Vec<(String, Vec<String>)>> {
+    fn reactors<'a>(
+        &'a self,
+        chat: &'a str,
+        message: &'a str,
+    ) -> Reply<'a, Vec<(String, Vec<String>)>> {
         Box::pin(async move { reactors::reactors(self, chat, message).await })
     }
 
@@ -528,7 +623,9 @@ impl Backend for Tg {
         Box::pin(async move {
             let client = self.client()?;
             let peer = sync::peer_ref(self, chat).await?;
-            client.edit_message(peer, sync::message_id(message)?, format::input(text)).await?;
+            client
+                .edit_message(peer, sync::message_id(message)?, format::input(text))
+                .await?;
             if self.store.edit_message(chat, message, text)? {
                 self.announce_message(chat, message).await;
                 self.chat_changed(chat).await;
@@ -547,7 +644,10 @@ impl Backend for Tg {
             } else {
                 // (only from this account's own view of the chat)
                 client
-                    .invoke(&tl::functions::messages::DeleteMessages { revoke: false, id: vec![id] })
+                    .invoke(&tl::functions::messages::DeleteMessages {
+                        revoke: false,
+                        id: vec![id],
+                    })
                     .await?;
             }
             if self.store.delete_message(chat, message)? {
@@ -560,8 +660,13 @@ impl Backend for Tg {
     fn forward<'a>(&'a self, chat: &'a str, message: &'a str, to: &'a str) -> Reply<'a, String> {
         Box::pin(async move {
             let client = self.client()?;
-            let (from, dest) = (sync::peer_ref(self, chat).await?, sync::peer_ref(self, to).await?);
-            let sent = client.forward_messages(dest, &[sync::message_id(message)?], from).await?;
+            let (from, dest) = (
+                sync::peer_ref(self, chat).await?,
+                sync::peer_ref(self, to).await?,
+            );
+            let sent = client
+                .forward_messages(dest, &[sync::message_id(message)?], from)
+                .await?;
             match sent.into_iter().flatten().next() {
                 Some(sent) => Ok(self.sent(&sent).await),
                 None => Ok(String::new()),
@@ -575,8 +680,16 @@ impl Backend for Tg {
             let peer = sync::peer_ref(self, chat).await?;
             let action = client.action(peer);
             match what {
-                "typing" => action.oneshot(tl::enums::SendMessageAction::SendMessageTypingAction).await?,
-                "recording" => action.oneshot(tl::enums::SendMessageAction::SendMessageRecordAudioAction).await?,
+                "typing" => {
+                    action
+                        .oneshot(tl::enums::SendMessageAction::SendMessageTypingAction)
+                        .await?
+                }
+                "recording" => {
+                    action
+                        .oneshot(tl::enums::SendMessageAction::SendMessageRecordAudioAction)
+                        .await?
+                }
                 _ => action.cancel().await?,
             }
             Ok(())
@@ -595,8 +708,11 @@ impl Backend for Tg {
                 })
                 .await?;
             let group = sync::peer_id(chat).is_some_and(sync::is_group);
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-            self.store.set_pinned(chat, group, if pinned { now } else { 0 })?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64);
+            self.store
+                .set_pinned(chat, group, if pinned { now } else { 0 })?;
             self.chat_changed(chat).await;
             Ok(())
         })
@@ -615,20 +731,23 @@ impl Backend for Tg {
             client
                 .invoke(&tl::functions::account::UpdateNotifySettings {
                     peer: tl::enums::InputNotifyPeer::Peer(tl::types::InputNotifyPeer { peer }),
-                    settings: tl::enums::InputPeerNotifySettings::Settings(tl::types::InputPeerNotifySettings {
-                        show_previews: None,
-                        silent: None,
-                        mute_until: Some(mute_until),
-                        sound: None,
-                        stories_muted: None,
-                        stories_hide_sender: None,
-                        stories_sound: None,
-                    }),
+                    settings: tl::enums::InputPeerNotifySettings::Settings(
+                        tl::types::InputPeerNotifySettings {
+                            show_previews: None,
+                            silent: None,
+                            mute_until: Some(mute_until),
+                            sound: None,
+                            stories_muted: None,
+                            stories_hide_sender: None,
+                            stories_sound: None,
+                        },
+                    ),
                 })
                 .await?;
             let group = sync::peer_id(chat).is_some_and(sync::is_group);
             let stored = if until < 0 { -1 } else { until * 1000 };
-            self.store.describe_chat(chat, group, None, None, Some(stored), None)?;
+            self.store
+                .describe_chat(chat, group, None, None, Some(stored), None)?;
             self.chat_changed(chat).await;
             Ok(())
         })
@@ -641,14 +760,17 @@ impl Backend for Tg {
             let peer: tl::enums::InputPeer = peer.into();
             client
                 .invoke(&tl::functions::folders::EditPeerFolders {
-                    folder_peers: vec![tl::enums::InputFolderPeer::Peer(tl::types::InputFolderPeer {
-                        peer,
-                        folder_id: i32::from(archived),
-                    })],
+                    folder_peers: vec![tl::enums::InputFolderPeer::Peer(
+                        tl::types::InputFolderPeer {
+                            peer,
+                            folder_id: i32::from(archived),
+                        },
+                    )],
                 })
                 .await?;
             let group = sync::peer_id(chat).is_some_and(sync::is_group);
-            self.store.describe_chat(chat, group, None, None, None, Some(archived))?;
+            self.store
+                .describe_chat(chat, group, None, None, None, Some(archived))?;
             self.chat_changed(chat).await;
             Ok(())
         })
@@ -729,7 +851,12 @@ impl Backend for Tg {
         Box::pin(async move { info::change_member(self, chat, member, what).await })
     }
 
-    fn describe_group<'a>(&'a self, chat: &'a str, subject: &'a str, description: &'a str) -> Reply<'a, ()> {
+    fn describe_group<'a>(
+        &'a self,
+        chat: &'a str,
+        subject: &'a str,
+        description: &'a str,
+    ) -> Reply<'a, ()> {
         Box::pin(async move { info::describe_group(self, chat, subject, description).await })
     }
 }
@@ -770,7 +897,11 @@ pub async fn run(account: crate::Account) -> Result<()> {
         bus.set_account(&account).await;
     }
 
-    let SenderPool { runner, handle, mut updates } = SenderPool::new(tg.session.clone(), api_id);
+    let SenderPool {
+        runner,
+        handle,
+        mut updates,
+    } = SenderPool::new(tg.session.clone(), api_id);
     let client = Client::new(handle);
     tokio::spawn(runner.run());
     let _ = tg.client.set(client.clone());
@@ -802,7 +933,10 @@ pub async fn run(account: crate::Account) -> Result<()> {
 
     let me = client.get_me().await?;
     *tg.self_id.lock().unwrap() = sync::chat_id(me.id());
-    let account = me.phone().map_or_else(|| me.full_name(), |phone| format!("+{}", phone.trim_start_matches('+')));
+    let account = me.phone().map_or_else(
+        || me.full_name(),
+        |phone| format!("+{}", phone.trim_start_matches('+')),
+    );
     // Another account on this store would mix two people's chats.
     if tg.store.meta("account").is_some_and(|was| was != account) {
         tg.store.wipe()?;
@@ -832,7 +966,9 @@ pub async fn run(account: crate::Account) -> Result<()> {
         for (chat, peer) in &chats {
             if behind.fetch_picture(chat, peer).await {
                 fetched += 1;
-                if fetched % 25 == 0 && let Some(bus) = behind.bus.get() {
+                if fetched % 25 == 0
+                    && let Some(bus) = behind.bus.get()
+                {
                     bus.history("").await;
                 }
             }

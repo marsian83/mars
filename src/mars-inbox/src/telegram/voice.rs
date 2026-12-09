@@ -19,7 +19,9 @@ const BARS: usize = 100;
 const SAY_AGAIN: Duration = Duration::from_secs(5);
 
 fn now_secs() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 pub async fn start(tg: &Tg, chat: &str) -> Result<()> {
@@ -33,9 +35,18 @@ pub async fn start(tg: &Tg, chat: &str) -> Result<()> {
     let client = client.clone();
     let Ok(tg) = tg.arc() else { return Ok(()) };
     tokio::spawn(async move {
-        while tg.recording.lock().unwrap().as_ref().is_some_and(|r| r.file == file) {
+        while tg
+            .recording
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|r| r.file == file)
+        {
             let action = client.action(peer);
-            if let Err(e) = action.oneshot(tl::enums::SendMessageAction::SendMessageRecordAudioAction).await {
+            if let Err(e) = action
+                .oneshot(tl::enums::SendMessageAction::SendMessageRecordAudioAction)
+                .await
+            {
                 warn!("saying we're recording: {e}");
             }
             tokio::time::sleep(SAY_AGAIN).await;
@@ -46,12 +57,16 @@ pub async fn start(tg: &Tg, chat: &str) -> Result<()> {
 
 /// Ends the recording; sends it, or drops it. The new message's id, empty when dropped.
 pub async fn stop(tg: &Tg, send: bool) -> Result<String> {
-    let Some(recording) = tg.recording.lock().unwrap().take() else { bail!("nothing is being recorded") };
+    let Some(recording) = tg.recording.lock().unwrap().take() else {
+        bail!("nothing is being recorded")
+    };
     let (chat, file) = (recording.chat.clone(), recording.file.clone());
     if let (Ok(client), Ok(peer)) = (tg.client(), sync::peer_ref(tg, &chat).await) {
         let _ = client.action(peer).cancel().await;
     }
-    let Some(lasted) = recording.stop(send).await? else { return Ok(String::new()) };
+    let Some(lasted) = recording.stop(send).await? else {
+        return Ok(String::new());
+    };
     let sent = send_voice(tg, &chat, &file, lasted).await;
     if sent.is_err() {
         let _ = std::fs::remove_file(&file);
@@ -63,8 +78,13 @@ async fn send_voice(tg: &Tg, chat: &str, file: &Path, lasted: Duration) -> Resul
     let client = tg.client()?;
     let peer = sync::peer_ref(tg, chat).await?;
     let read = file.to_path_buf();
-    let (size, drawn) =
-        tokio::task::spawn_blocking(move || (std::fs::metadata(&read).map(|m| m.len()), waveform(&read, BARS))).await?;
+    let (size, drawn) = tokio::task::spawn_blocking(move || {
+        (
+            std::fs::metadata(&read).map(|m| m.len()),
+            waveform(&read, BARS),
+        )
+    })
+    .await?;
     if size? == 0 {
         bail!("nothing was recorded: is there a microphone?");
     }
@@ -89,7 +109,14 @@ async fn send_voice(tg: &Tg, chat: &str, file: &Path, lasted: Duration) -> Resul
         video_timestamp: None,
         ttl_seconds: None,
     };
-    let sent = client.send_message(peer, InputMessage::new().media(media).reply_to(tg.reply_in(chat, ""))).await?;
+    let sent = client
+        .send_message(
+            peer,
+            InputMessage::new()
+                .media(media)
+                .reply_to(tg.reply_in(chat, "")),
+        )
+        .await?;
     let id = sent.id().to_string();
     // kept with its file (ours already: nothing to fetch), then shown
     sync::keep(tg, &sent, true)?;
@@ -102,7 +129,10 @@ async fn send_voice(tg: &Tg, chat: &str, file: &Path, lasted: Duration) -> Resul
 
 /// Levels 0..=100 as Telegram's 0..=31.
 fn fifths(levels: &[u8]) -> Vec<u8> {
-    levels.iter().map(|&level| ((u16::from(level.min(100)) * 31 + 50) / 100) as u8).collect()
+    levels
+        .iter()
+        .map(|&level| ((u16::from(level.min(100)) * 31 + 50) / 100) as u8)
+        .collect()
 }
 
 /// Telegram's waveform: each bar (0..=31) in 5 bits, one after another from the lowest bit
@@ -122,7 +152,9 @@ fn pack(bars: &[u8]) -> Vec<u8> {
 
 /// A voice message of theirs was played here: Telegram tells them (its dot goes).
 pub async fn played(tg: &Tg, chat: &str, id: &str) -> Result<()> {
-    let Some(shown) = tg.store.message(chat, id)? else { return Ok(()) };
+    let Some(shown) = tg.store.message(chat, id)? else {
+        return Ok(());
+    };
     if shown.me {
         return Ok(());
     }
@@ -130,9 +162,16 @@ pub async fn played(tg: &Tg, chat: &str, id: &str) -> Result<()> {
     let peer = sync::peer_ref(tg, chat).await?;
     let id = vec![sync::message_id(id)?];
     if peer.id.kind() == PeerKind::Channel {
-        client.invoke(&tl::functions::channels::ReadMessageContents { channel: peer.into(), id }).await?;
+        client
+            .invoke(&tl::functions::channels::ReadMessageContents {
+                channel: peer.into(),
+                id,
+            })
+            .await?;
     } else {
-        client.invoke(&tl::functions::messages::ReadMessageContents { id }).await?;
+        client
+            .invoke(&tl::functions::messages::ReadMessageContents { id })
+            .await?;
     }
     Ok(())
 }

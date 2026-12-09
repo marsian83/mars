@@ -80,11 +80,16 @@ fn app_and_number(id: &str) -> (&str, &str) {
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<()> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,mars_inbox=info"))
-        .init();
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("warn,mars_inbox=info"),
+    )
+    .init();
     let id = std::env::args().nth(1).unwrap_or_default();
     let (app, number) = app_and_number(&id);
-    let account = |name: &str| Account { id: id.clone(), service: format!("{name}{number}") };
+    let account = |name: &str| Account {
+        id: id.clone(),
+        service: format!("{name}{number}"),
+    };
     match app {
         "whatsapp" => whatsapp::run(account(whatsapp::APP)).await,
         "telegram" => telegram::run(account(telegram::APP)).await,

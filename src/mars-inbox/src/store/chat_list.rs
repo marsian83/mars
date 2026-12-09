@@ -34,22 +34,36 @@ impl Store {
             "{CHAT} WHERE c.last_ts > 0 AND c.archived = 1 AND c.kind != 'mail-draft' ORDER BY c.last_ts DESC LIMIT ?2"
         );
         let mut query = db.prepare_cached(&sql)?;
-        let rows = query.query_map(params![now_ms(), limit], |row| Self::chat_row(&db, row, &me))?;
+        let rows = query.query_map(params![now_ms(), limit], |row| {
+            Self::chat_row(&db, row, &me)
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     fn chat_row(db: &Connection, row: &rusqlite::Row, me: &str) -> rusqlite::Result<Chat> {
         let id: String = row.get(0)?;
         let subject: String = row.get(1)?;
-        let (saved, own, number): (String, String, String) = (row.get(2)?, row.get(3)?, row.get(4)?);
+        let (saved, own, number): (String, String, String) =
+            (row.get(2)?, row.get(3)?, row.get(4)?);
         let group: bool = row.get(5)?;
         let (name, about) = if group {
-            (if subject.is_empty() { fallback_name(&id) } else { subject }, String::new())
+            (
+                if subject.is_empty() {
+                    fallback_name(&id)
+                } else {
+                    subject
+                },
+                String::new(),
+            )
         } else {
             let is_me = !me.is_empty() && (number == me || id == me);
             let name = title(&saved, &own, &number, &id, false, is_me);
             // their own name beside a title that isn't it, as WhatsApp shows
-            let about = if saved.is_empty() && !is_me && !own.trim().is_empty() && !name.contains(own.trim()) {
+            let about = if saved.is_empty()
+                && !is_me
+                && !own.trim().is_empty()
+                && !name.contains(own.trim())
+            {
                 format!("~\u{202f}{}", own.trim())
             } else {
                 String::new()
@@ -74,7 +88,11 @@ impl Store {
             stranger: row.get(16)?,
             kind: row.get(17)?,
             readonly: row.get(18)?,
-            labels: row.get::<_, String>(19)?.lines().map(str::to_string).collect(),
+            labels: row
+                .get::<_, String>(19)?
+                .lines()
+                .map(str::to_string)
+                .collect(),
             draft: row.get(20)?,
             person: row.get(21)?,
             org: row.get(22)?,
@@ -88,7 +106,11 @@ impl Store {
         let db = self.db.lock().unwrap();
         let me = Self::me(&db);
         let sql = format!("{CHAT} WHERE c.id = ?2");
-        Ok(db.query_row(&sql, params![now_ms(), chat], |row| Self::chat_row(&db, row, &me)).optional()?)
+        Ok(db
+            .query_row(&sql, params![now_ms(), chat], |row| {
+                Self::chat_row(&db, row, &me)
+            })
+            .optional()?)
     }
 
     /// Most recent first; archived chats are left out. With `search` (a part of a name,
@@ -104,10 +126,18 @@ impl Store {
                 "{CHAT} WHERE c.last_ts > 0 AND c.archived = 0 ORDER BY c.pinned DESC, c.last_ts DESC LIMIT ?2"
             );
             let mut query = db.prepare_cached(&sql)?;
-            let rows = query.query_map(params![now_ms(), limit], |row| Self::chat_row(&db, row, &me))?;
+            let rows = query.query_map(params![now_ms(), limit], |row| {
+                Self::chat_row(&db, row, &me)
+            })?;
             return Ok(rows.collect::<rusqlite::Result<_>>()?);
         }
-        let pattern = format!("%{}%", search.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let pattern = format!(
+            "%{}%",
+            search
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
         let sql = format!(
             "{CHAT} WHERE (c.last_ts > 0 OR c.is_group) AND
                 (c.name LIKE ?3 ESCAPE '\\' OR p.name LIKE ?3 ESCAPE '\\' OR p.push_name LIKE ?3 ESCAPE '\\')
@@ -119,7 +149,9 @@ impl Store {
             known!("p.id")
         );
         let mut query = db.prepare_cached(&sql)?;
-        let rows = query.query_map(params![now_ms(), limit, pattern], |row| Self::chat_row(&db, row, &me))?;
+        let rows = query.query_map(params![now_ms(), limit, pattern], |row| {
+            Self::chat_row(&db, row, &me)
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }

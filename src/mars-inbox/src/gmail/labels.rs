@@ -20,7 +20,9 @@ const LIST_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// A label's id: a hash of its name (FNV-1a) above FIRST_LABEL.
 pub fn id_of(label: &str) -> u32 {
-    let hash = label.bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193));
+    let hash = label.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
     FIRST_LABEL + hash % (u32::MAX - FIRST_LABEL)
 }
 
@@ -35,7 +37,11 @@ pub fn list(gm: &Gm) -> Vec<(u32, String, u32)> {
         (IMPORTANT, "Important".to_string(), 0),
     ];
     for label in gm.folders().labels {
-        folders.push((id_of(&label), label.clone(), gm.store.unread_labelled(&label)));
+        folders.push((
+            id_of(&label),
+            label.clone(),
+            gm.store.unread_labelled(&label),
+        ));
     }
     folders
 }
@@ -47,7 +53,11 @@ pub fn criteria(folders: &Folders, folder: u32) -> Option<String> {
         SENT => Some(imap::gmail_search("in:sent")),
         DRAFTS => Some(imap::DRAFTS.to_string()),
         IMPORTANT => Some(imap::gmail_search("is:important")),
-        _ => folders.labels.iter().find(|label| id_of(label) == folder).map(|label| imap::labelled(label)),
+        _ => folders
+            .labels
+            .iter()
+            .find(|label| id_of(label) == folder)
+            .map(|label| imap::labelled(label)),
     }
 }
 
@@ -57,7 +67,10 @@ pub fn of_thread<'a>(rows: impl IntoIterator<Item = &'a Row>, folders: &Folders)
     let mut labels: Vec<String> = rows
         .into_iter()
         .flat_map(|row| row.labels.iter())
-        .filter(|label| !label.starts_with('\\') && (folders.labels.is_empty() || folders.labels.contains(label)))
+        .filter(|label| {
+            !label.starts_with('\\')
+                && (folders.labels.is_empty() || folders.labels.contains(label))
+        })
         .cloned()
         .collect();
     labels.sort_by_key(|label| label.to_lowercase());
@@ -67,7 +80,11 @@ pub fn of_thread<'a>(rows: impl IntoIterator<Item = &'a Row>, folders: &Folders)
 
 /// The account's labels listed again, at most every LIST_EVERY; a change is announced.
 pub async fn refresh(gm: &Gm, session: &mut Session) -> Result<()> {
-    let due = gm.labels_listed.lock().unwrap().is_none_or(|at| at.elapsed() >= LIST_EVERY);
+    let due = gm
+        .labels_listed
+        .lock()
+        .unwrap()
+        .is_none_or(|at| at.elapsed() >= LIST_EVERY);
     if !due {
         return Ok(());
     }
@@ -99,13 +116,21 @@ fn named(folders: &Folders, label: &str) -> Result<String> {
 /// Puts a label on every mail of a thread, or takes it off.
 pub async fn label(gm: &Gm, chat: &str, label: &str, on: bool) -> Result<()> {
     let label = named(&gm.folders(), label)?;
-    let change = format!("{}X-GM-LABELS ({})", if on { "+" } else { "-" }, imap::quoted(&imap::to_utf7(&label)));
+    let change = format!(
+        "{}X-GM-LABELS ({})",
+        if on { "+" } else { "-" },
+        imap::quoted(&imap::to_utf7(&label))
+    );
     gm.with_session(async |session, _| {
         let uids = imap::search(session, &format!("X-GM-THRID {chat}")).await?;
         imap::store(session, &uids, &change).await
     })
     .await?;
-    let mut labels = gm.store.chat(chat)?.map(|found| found.labels).unwrap_or_default();
+    let mut labels = gm
+        .store
+        .chat(chat)?
+        .map(|found| found.labels)
+        .unwrap_or_default();
     labels.retain(|known| *known != label);
     if on {
         labels.push(label);
@@ -121,7 +146,10 @@ mod tests {
     use super::{FIRST_LABEL, Folders, Row, criteria, id_of, named, of_thread};
 
     fn folders() -> Folders {
-        Folders { labels: vec!["Notes".into(), "Work/Clients".into()], ..Folders::default() }
+        Folders {
+            labels: vec!["Notes".into(), "Work/Clients".into()],
+            ..Folders::default()
+        }
     }
 
     #[test]
@@ -135,25 +163,48 @@ mod tests {
     #[test]
     fn each_folder_is_searched_as_gmail_searches_it() {
         assert_eq!(criteria(&folders(), 1).unwrap(), "X-GM-RAW \"is:starred\"");
-        assert_eq!(criteria(&folders(), 3).unwrap(), "OR DRAFT X-GM-LABELS \"\\\\Draft\"");
-        assert_eq!(criteria(&folders(), id_of("Work/Clients")).unwrap(), "X-GM-LABELS \"Work/Clients\"");
+        assert_eq!(
+            criteria(&folders(), 3).unwrap(),
+            "OR DRAFT X-GM-LABELS \"\\\\Draft\""
+        );
+        assert_eq!(
+            criteria(&folders(), id_of("Work/Clients")).unwrap(),
+            "X-GM-LABELS \"Work/Clients\""
+        );
         assert_eq!(criteria(&folders(), 999), None);
     }
 
     #[test]
     fn a_thread_s_labels_are_the_account_s_own() {
         let rows = [
-            Row { labels: vec!["\\Inbox".into(), "Work/Clients".into()], ..Row::default() },
-            Row { labels: vec!["Notes".into(), "\\Important".into(), "Work/Clients".into(), "Gone".into()], ..Row::default() },
+            Row {
+                labels: vec!["\\Inbox".into(), "Work/Clients".into()],
+                ..Row::default()
+            },
+            Row {
+                labels: vec![
+                    "Notes".into(),
+                    "\\Important".into(),
+                    "Work/Clients".into(),
+                    "Gone".into(),
+                ],
+                ..Row::default()
+            },
         ];
         assert_eq!(of_thread(&rows, &folders()), ["Notes", "Work/Clients"]);
-        assert_eq!(of_thread(&rows, &Folders::default()), ["Gone", "Notes", "Work/Clients"]);
+        assert_eq!(
+            of_thread(&rows, &Folders::default()),
+            ["Gone", "Notes", "Work/Clients"]
+        );
     }
 
     #[test]
     fn a_label_is_named_or_given_by_its_id() {
         assert_eq!(named(&folders(), "Notes").unwrap(), "Notes");
-        assert_eq!(named(&folders(), &id_of("Work/Clients").to_string()).unwrap(), "Work/Clients");
+        assert_eq!(
+            named(&folders(), &id_of("Work/Clients").to_string()).unwrap(),
+            "Work/Clients"
+        );
         assert!(named(&folders(), "Elsewhere").is_err());
     }
 }

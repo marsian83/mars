@@ -27,7 +27,12 @@ impl Style {
 
     fn as_json(self) -> Option<Value> {
         let mut style = Map::new();
-        for (on, name) in [(self.bold, "bold"), (self.italic, "italic"), (self.strike, "strike"), (self.code, "code")] {
+        for (on, name) in [
+            (self.bold, "bold"),
+            (self.italic, "italic"),
+            (self.strike, "strike"),
+            (self.code, "code"),
+        ] {
             if on {
                 style.insert(name.into(), Value::Bool(true));
             }
@@ -43,9 +48,14 @@ pub fn blocks(mrkdwn: &str) -> Value {
     let mut quote: Vec<&str> = Vec::new();
     let mut list: Vec<&str> = Vec::new();
     let mut code: Option<Vec<&str>> = None;
-    let flush = |parts: &mut Vec<Value>, section: &mut Vec<&str>, quote: &mut Vec<&str>, list: &mut Vec<&str>| {
+    let flush = |parts: &mut Vec<Value>,
+                 section: &mut Vec<&str>,
+                 quote: &mut Vec<&str>,
+                 list: &mut Vec<&str>| {
         if !section.is_empty() {
-            parts.push(json!({"type": "rich_text_section", "elements": inline(&section.join("\n"))}));
+            parts.push(
+                json!({"type": "rich_text_section", "elements": inline(&section.join("\n"))}),
+            );
             section.clear();
         }
         if !quote.is_empty() {
@@ -53,7 +63,10 @@ pub fn blocks(mrkdwn: &str) -> Value {
             quote.clear();
         }
         if !list.is_empty() {
-            let items: Vec<Value> = list.iter().map(|item| json!({"type": "rich_text_section", "elements": inline(item)})).collect();
+            let items: Vec<Value> = list
+                .iter()
+                .map(|item| json!({"type": "rich_text_section", "elements": inline(item)}))
+                .collect();
             parts.push(json!({"type": "rich_text_list", "style": "bullet", "indent": 0, "elements": items}));
             list.clear();
         }
@@ -99,7 +112,9 @@ pub fn blocks(mrkdwn: &str) -> Value {
 
 /// `&amp;`, `&lt;`, `&gt;` as the characters.
 fn unescape(text: &str) -> String {
-    text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 /// Where the marker that opens at `at` (just past it) closes, in `line`.
@@ -113,7 +128,8 @@ fn closing(line: &str, at: usize, marker: char) -> Option<usize> {
         let end = from + found;
         let before = rest[..end].chars().next_back();
         let after = rest[end + marker.len_utf8()..].chars().next();
-        if before.is_some_and(|c| !c.is_whitespace()) && after.is_none_or(|c| !c.is_alphanumeric()) {
+        if before.is_some_and(|c| !c.is_whitespace()) && after.is_none_or(|c| !c.is_alphanumeric())
+        {
             return Some(at + end);
         }
         from = end + marker.len_utf8();
@@ -157,7 +173,9 @@ fn with_style(mut element: Value, style: Style) -> Value {
 
 /// What a Slack `<…>` names, as its element.
 fn entity(inner: &str, style: Style) -> Option<Value> {
-    let (target, label) = inner.split_once('|').map_or((inner, None), |(t, l)| (t, Some(l)));
+    let (target, label) = inner
+        .split_once('|')
+        .map_or((inner, None), |(t, l)| (t, Some(l)));
     let element = if let Some(user) = target.strip_prefix('@') {
         json!({"type": "user", "user_id": user})
     } else if let Some(channel) = target.strip_prefix('#') {
@@ -166,9 +184,14 @@ fn entity(inner: &str, style: Style) -> Option<Value> {
         json!({"type": "usergroup", "usergroup_id": group})
     } else if let Some(range) = target.strip_prefix('!') {
         json!({"type": "broadcast", "range": range})
-    } else if target.starts_with("http://") || target.starts_with("https://") || target.starts_with("mailto:") {
+    } else if target.starts_with("http://")
+        || target.starts_with("https://")
+        || target.starts_with("mailto:")
+    {
         match label {
-            Some(words) => json!({"type": "link", "url": unescape(target), "text": unescape(words)}),
+            Some(words) => {
+                json!({"type": "link", "url": unescape(target), "text": unescape(words)})
+            }
             None => json!({"type": "link", "url": unescape(target)}),
         }
     } else {
@@ -183,7 +206,10 @@ fn styled(text: &str, style: Style, out: &mut Vec<Value>) {
     while at < text.len() {
         let rest = &text[at..];
         let character = rest.chars().next().unwrap_or_default();
-        let starts_word = text[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+        let starts_word = text[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
         if character == '<'
             && let Some(len) = rest.find('>')
             && let Some(element) = entity(&rest[1..len], style)
@@ -194,11 +220,17 @@ fn styled(text: &str, style: Style, out: &mut Vec<Value>) {
             plain_from = at;
             continue;
         }
-        if !style.code && starts_word && (rest.starts_with("https://") || rest.starts_with("http://")) {
+        if !style.code
+            && starts_word
+            && (rest.starts_with("https://") || rest.starts_with("http://"))
+        {
             let len = rest.find(char::is_whitespace).unwrap_or(rest.len());
             let url = rest[..len].trim_end_matches(['.', ',', ')', '!', '?']);
             push_text(out, &text[plain_from..at], style);
-            out.push(with_style(json!({"type": "link", "url": unescape(url)}), style));
+            out.push(with_style(
+                json!({"type": "link", "url": unescape(url)}),
+                style,
+            ));
             at += url.len();
             plain_from = at;
             continue;
@@ -207,11 +239,16 @@ fn styled(text: &str, style: Style, out: &mut Vec<Value>) {
             && character == ':'
             && let Some(len) = rest[1..].find(':')
             && len > 0
-            && rest[1..1 + len].chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+'))
+            && rest[1..1 + len]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+'))
             && rest[1..1 + len].chars().any(|c| c.is_ascii_alphabetic())
         {
             push_text(out, &text[plain_from..at], style);
-            out.push(with_style(json!({"type": "emoji", "name": &rest[1..1 + len]}), style));
+            out.push(with_style(
+                json!({"type": "emoji", "name": &rest[1..1 + len]}),
+                style,
+            ));
             at += len + 2;
             plain_from = at;
             continue;
@@ -247,7 +284,8 @@ mod tests {
 
     #[test]
     fn marks_and_names_become_elements() {
-        let got = elements("hi *there* <@U1>, see <#C1|general> &amp; <https://x.io|this> :tada: `a*b`");
+        let got =
+            elements("hi *there* <@U1>, see <#C1|general> &amp; <https://x.io|this> :tada: `a*b`");
         assert_eq!(
             got[0]["elements"],
             json!([
@@ -269,20 +307,62 @@ mod tests {
 
     #[test]
     fn nested_marks_broadcasts_groups_and_bare_links() {
-        let got = elements("*bold _both_* <!here> <!subteam^S1> at https://a.io/x. 2*3*4 snake_case_name");
-        assert_eq!(got[0]["elements"][0], json!({"type": "text", "text": "bold ", "style": {"bold": true}}));
-        assert_eq!(got[0]["elements"][1], json!({"type": "text", "text": "both", "style": {"bold": true, "italic": true}}));
-        assert!(got[0]["elements"].as_array().unwrap().contains(&json!({"type": "broadcast", "range": "here"})));
-        assert!(got[0]["elements"].as_array().unwrap().contains(&json!({"type": "usergroup", "usergroup_id": "S1"})));
-        assert!(got[0]["elements"].as_array().unwrap().contains(&json!({"type": "link", "url": "https://a.io/x"})));
-        assert_eq!(got[0]["elements"].as_array().unwrap().last().unwrap(), &json!({"type": "text", "text": ". 2*3*4 snake_case_name"}));
+        let got = elements(
+            "*bold _both_* <!here> <!subteam^S1> at https://a.io/x. 2*3*4 snake_case_name",
+        );
+        assert_eq!(
+            got[0]["elements"][0],
+            json!({"type": "text", "text": "bold ", "style": {"bold": true}})
+        );
+        assert_eq!(
+            got[0]["elements"][1],
+            json!({"type": "text", "text": "both", "style": {"bold": true, "italic": true}})
+        );
+        assert!(
+            got[0]["elements"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"type": "broadcast", "range": "here"}))
+        );
+        assert!(
+            got[0]["elements"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"type": "usergroup", "usergroup_id": "S1"}))
+        );
+        assert!(
+            got[0]["elements"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"type": "link", "url": "https://a.io/x"}))
+        );
+        assert_eq!(
+            got[0]["elements"].as_array().unwrap().last().unwrap(),
+            &json!({"type": "text", "text": ". 2*3*4 snake_case_name"})
+        );
     }
 
     #[test]
     fn quotes_lists_and_code_are_their_own_parts() {
-        let got = elements("first\nsecond\n&gt; quoted\n- one\n- two\n```\nlet a = &lt;b&gt;;\n```\nlast");
-        let kinds: Vec<&str> = got.as_array().unwrap().iter().map(|part| part["type"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["rich_text_section", "rich_text_quote", "rich_text_list", "rich_text_preformatted", "rich_text_section"]);
+        let got = elements(
+            "first\nsecond\n&gt; quoted\n- one\n- two\n```\nlet a = &lt;b&gt;;\n```\nlast",
+        );
+        let kinds: Vec<&str> = got
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|part| part["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "rich_text_section",
+                "rich_text_quote",
+                "rich_text_list",
+                "rich_text_preformatted",
+                "rich_text_section"
+            ]
+        );
         assert_eq!(got[0]["elements"][0]["text"], "first\nsecond");
         assert_eq!(got[2]["elements"].as_array().unwrap().len(), 2);
         assert_eq!(got[3]["elements"][0]["text"], "let a = <b>;");

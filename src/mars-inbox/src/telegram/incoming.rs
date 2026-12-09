@@ -20,7 +20,9 @@ const STALE: Duration = Duration::from_secs(10 * 60);
 pub const TYPING_FOR: Duration = Duration::from_secs(6);
 
 fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 pub async fn on_update(tg: &Arc<Tg>, update: Update) {
@@ -49,7 +51,9 @@ pub async fn on_update(tg: &Arc<Tg>, update: Update) {
 
 /// A message's reactions from the message itself, into the store.
 pub(super) fn reactions_of(tg: &Tg, chat: &str, raw: &tl::enums::Message) -> bool {
-    let tl::enums::Message::Message(message) = raw else { return false };
+    let tl::enums::Message::Message(message) = raw else {
+        return false;
+    };
     let Some(tl::enums::MessageReactions::Reactions(reactions)) = &message.reactions else {
         return false;
     };
@@ -59,10 +63,17 @@ pub(super) fn reactions_of(tg: &Tg, chat: &str, raw: &tl::enums::Message) -> boo
 /// A message as Telegram holds it (new, or fetched from history) names every reaction it
 /// has: one naming none has none left. An edit may leave them out, so it goes by `reactions_of`.
 pub(super) fn all_reactions_of(tg: &Tg, chat: &str, raw: &tl::enums::Message) -> bool {
-    let tl::enums::Message::Message(message) = raw else { return false };
+    let tl::enums::Message::Message(message) = raw else {
+        return false;
+    };
     match &message.reactions {
-        Some(tl::enums::MessageReactions::Reactions(reactions)) => set_reactions(tg, chat, &message.id.to_string(), reactions),
-        None => tg.store.set_reactions(chat, &message.id.to_string(), &[]).unwrap_or(false),
+        Some(tl::enums::MessageReactions::Reactions(reactions)) => {
+            set_reactions(tg, chat, &message.id.to_string(), reactions)
+        }
+        None => tg
+            .store
+            .set_reactions(chat, &message.id.to_string(), &[])
+            .unwrap_or(false),
     }
 }
 
@@ -94,13 +105,28 @@ pub(super) fn emoji_of(reaction: &tl::enums::Reaction) -> Option<String> {
 /// Telegram tells reactions as counts (and who, only in small chats): each becomes a row,
 /// ours under "" and the others' under stand-in senders, so the store counts them as told.
 /// A "min" update (big channels) doesn't say which is ours: the one we hold stays ours.
-fn set_reactions(tg: &Tg, chat: &str, message: &str, reactions: &tl::types::MessageReactions) -> bool {
-    let held = if reactions.min { tg.store.own_reaction(chat, message) } else { None };
+fn set_reactions(
+    tg: &Tg,
+    chat: &str,
+    message: &str,
+    reactions: &tl::types::MessageReactions,
+) -> bool {
+    let held = if reactions.min {
+        tg.store.own_reaction(chat, message)
+    } else {
+        None
+    };
     let mut rows = Vec::new();
     for tl::enums::ReactionCount::Count(count) in &reactions.results {
-        let Some(emoji) = emoji_of(&count.reaction) else { continue };
+        let Some(emoji) = emoji_of(&count.reaction) else {
+            continue;
+        };
         let mut others = count.count;
-        let ours = if reactions.min { held.as_deref() == Some(emoji.as_str()) } else { count.chosen_order.is_some() };
+        let ours = if reactions.min {
+            held.as_deref() == Some(emoji.as_str())
+        } else {
+            count.chosen_order.is_some()
+        };
         if ours && others > 0 {
             rows.push((String::new(), emoji.clone()));
             others -= 1;
@@ -109,7 +135,9 @@ fn set_reactions(tg: &Tg, chat: &str, message: &str, reactions: &tl::types::Mess
             rows.push((format!("#{emoji}#{i}"), emoji.clone()));
         }
     }
-    tg.store.set_reactions(chat, message, &rows).unwrap_or(false)
+    tg.store
+        .set_reactions(chat, message, &rows)
+        .unwrap_or(false)
 }
 
 pub(super) async fn on_reactions(tg: &Tg, update: tl::types::UpdateMessageReactions) {
@@ -184,16 +212,36 @@ async fn on_raw(tg: &Arc<Tg>, update: tl::enums::Update) {
         U::DialogFilter(_) | U::DialogFilters | U::DialogFilterOrder(_) => super::folders::forget(),
         // (pinned or unpinned, here or on another device: the shell asks for the pins again)
         U::PinnedMessages(pinned) => tg.chat_changed(&chat_id(PeerId::from(pinned.peer))).await,
-        U::PinnedChannelMessages(pinned) => tg.chat_changed(&chat_id(PeerId::channel_unchecked(pinned.channel_id))).await,
+        U::PinnedChannelMessages(pinned) => {
+            tg.chat_changed(&chat_id(PeerId::channel_unchecked(pinned.channel_id)))
+                .await
+        }
         U::ReadHistoryInbox(read) => {
-            read_here(tg, &chat_id(PeerId::from(read.peer)), read.still_unread_count).await;
+            read_here(
+                tg,
+                &chat_id(PeerId::from(read.peer)),
+                read.still_unread_count,
+            )
+            .await;
         }
         U::ReadChannelInbox(read) => {
-            read_here(tg, &chat_id(PeerId::channel_unchecked(read.channel_id)), read.still_unread_count).await;
+            read_here(
+                tg,
+                &chat_id(PeerId::channel_unchecked(read.channel_id)),
+                read.still_unread_count,
+            )
+            .await;
         }
-        U::ReadHistoryOutbox(read) => read_there(tg, &chat_id(PeerId::from(read.peer)), read.max_id).await,
+        U::ReadHistoryOutbox(read) => {
+            read_there(tg, &chat_id(PeerId::from(read.peer)), read.max_id).await
+        }
         U::ReadChannelOutbox(read) => {
-            read_there(tg, &chat_id(PeerId::channel_unchecked(read.channel_id)), read.max_id).await;
+            read_there(
+                tg,
+                &chat_id(PeerId::channel_unchecked(read.channel_id)),
+                read.max_id,
+            )
+            .await;
         }
         U::UserTyping(typing) => {
             let who = chat_id(PeerId::user_unchecked(typing.user_id));
@@ -201,11 +249,21 @@ async fn on_raw(tg: &Arc<Tg>, update: tl::enums::Update) {
         }
         U::ChatUserTyping(typing) => {
             let chat = chat_id(PeerId::chat_unchecked(typing.chat_id));
-            tg.typing(&chat, &chat_id(PeerId::from(typing.from_id)), what_doing(&typing.action)).await;
+            tg.typing(
+                &chat,
+                &chat_id(PeerId::from(typing.from_id)),
+                what_doing(&typing.action),
+            )
+            .await;
         }
         U::ChannelUserTyping(typing) => {
             let chat = chat_id(PeerId::channel_unchecked(typing.channel_id));
-            tg.typing(&chat, &chat_id(PeerId::from(typing.from_id)), what_doing(&typing.action)).await;
+            tg.typing(
+                &chat,
+                &chat_id(PeerId::from(typing.from_id)),
+                what_doing(&typing.action),
+            )
+            .await;
         }
         U::MessageReactions(update) => on_reactions(tg, update).await,
         U::MessagePoll(update) => super::polls::on_update(tg, update).await,
@@ -216,7 +274,9 @@ async fn on_raw(tg: &Arc<Tg>, update: tl::enums::Update) {
                 let peer = PeerId::from(peer.peer);
                 let (chat, group) = (chat_id(peer), sync::is_group(peer));
                 let until = sync::muted_until(&update.notify_settings);
-                let _ = tg.store.describe_chat(&chat, group, None, None, Some(until), None);
+                let _ = tg
+                    .store
+                    .describe_chat(&chat, group, None, None, Some(until), None);
                 tg.chat_changed(&chat).await;
             }
         }
@@ -224,7 +284,14 @@ async fn on_raw(tg: &Arc<Tg>, update: tl::enums::Update) {
             for tl::enums::FolderPeer::Peer(folder) in update.folder_peers {
                 let peer = PeerId::from(folder.peer);
                 let chat = chat_id(peer);
-                let _ = tg.store.describe_chat(&chat, sync::is_group(peer), None, None, None, Some(folder.folder_id == 1));
+                let _ = tg.store.describe_chat(
+                    &chat,
+                    sync::is_group(peer),
+                    None,
+                    None,
+                    None,
+                    Some(folder.folder_id == 1),
+                );
                 tg.chat_changed(&chat).await;
             }
         }
@@ -232,7 +299,11 @@ async fn on_raw(tg: &Arc<Tg>, update: tl::enums::Update) {
             if let tl::enums::DialogPeer::Peer(peer) = update.peer {
                 let peer = PeerId::from(peer.peer);
                 let chat = chat_id(peer);
-                let _ = tg.store.set_pinned(&chat, sync::is_group(peer), if update.pinned { now() } else { 0 });
+                let _ = tg.store.set_pinned(
+                    &chat,
+                    sync::is_group(peer),
+                    if update.pinned { now() } else { 0 },
+                );
                 tg.chat_changed(&chat).await;
             }
         }
@@ -240,7 +311,9 @@ async fn on_raw(tg: &Arc<Tg>, update: tl::enums::Update) {
             if let tl::enums::DialogPeer::Peer(peer) = update.peer {
                 let peer = PeerId::from(peer.peer);
                 let chat = chat_id(peer);
-                let _ = tg.store.set_marked(&chat, sync::is_group(peer), update.unread);
+                let _ = tg
+                    .store
+                    .set_marked(&chat, sync::is_group(peer), update.unread);
                 tg.chat_changed(&chat).await;
             }
         }
@@ -264,7 +337,9 @@ async fn read_here(tg: &Arc<Tg>, chat: &str, unread: i32) {
         tg.notes.forget(chat).await;
     } else {
         let group = sync::peer_id(chat).is_some_and(sync::is_group);
-        let _ = tg.store.describe_chat(chat, group, None, Some(unread as u32), None, None);
+        let _ = tg
+            .store
+            .describe_chat(chat, group, None, Some(unread as u32), None, None);
     }
     tg.chat_changed(chat).await;
 }
@@ -272,12 +347,20 @@ async fn read_here(tg: &Arc<Tg>, chat: &str, unread: i32) {
 /// They read ours up to `max_id`: those of ours turn read.
 async fn read_there(tg: &Arc<Tg>, chat: &str, max_id: i32) {
     tg.set_read_outbox(chat, max_id);
-    let Ok(messages) = tg.store.messages(chat, 0, 100) else { return };
+    let Ok(messages) = tg.store.messages(chat, 0, 100) else {
+        return;
+    };
     for message in messages {
-        if !message.me || message.status >= status::READ || message.id.parse::<i32>().map_or(true, |id| id > max_id) {
+        if !message.me
+            || message.status >= status::READ
+            || message.id.parse::<i32>().map_or(true, |id| id > max_id)
+        {
             continue;
         }
-        if tg.store.set_status(chat, &message.id, status::READ).unwrap_or(false)
+        if tg
+            .store
+            .set_status(chat, &message.id, status::READ)
+            .unwrap_or(false)
             && let Some(bus) = tg.bus.get()
         {
             bus.status(chat, &message.id, status::READ).await;
@@ -311,7 +394,10 @@ mod tests {
 
     #[test]
     fn lines() {
-        assert_eq!(super::line(true, "Alice Smith", "hi  there"), "Alice: hi there");
+        assert_eq!(
+            super::line(true, "Alice Smith", "hi  there"),
+            "Alice: hi there"
+        );
         assert_eq!(super::line(false, "Alice Smith", "hi"), "hi");
         assert_eq!(super::line(true, "", "hi"), "hi");
     }

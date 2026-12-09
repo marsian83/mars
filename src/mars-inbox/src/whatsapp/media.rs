@@ -13,14 +13,14 @@ use whatsapp_rust::download::{ClientDownloadError, DownloadLimits, Downloadable,
 use whatsapp_rust::media::{AudioOptions, DocumentOptions, ImageOptions, VideoOptions};
 use whatsapp_rust::media::{audio_message, document_message, image_message, video_message};
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::wacore::download::MediaDecryptionError;
+use whatsapp_rust::wacore::media_retry::MediaRetryResult;
 use whatsapp_rust::wacore_binary::JidExt;
 use whatsapp_rust::waproto::codec;
 use whatsapp_rust::{
-    Client, MediaReuploadRequest, MessageId, MessageRef, ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType,
-    UploadOptions,
+    Client, MediaReuploadRequest, MessageId, MessageRef, ProfilePictureRequest,
+    ProfilePictureTarget, ProfilePictureType, UploadOptions,
 };
-use whatsapp_rust::wacore::download::MediaDecryptionError;
-use whatsapp_rust::wacore::media_retry::MediaRetryResult;
 
 use super::{LOOKUP, Wa, is_group, now_secs, stream};
 use crate::store::{Message, Store, status};
@@ -34,7 +34,9 @@ const MAX_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_SEND_BYTES: u64 = 64 * 1024 * 1024;
 
 pub fn file_name(id: &str) -> String {
-    id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
+    id.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
 }
 
 fn picture_path(pictures: &Path, who: &str) -> PathBuf {
@@ -68,11 +70,20 @@ pub async fn picture(wa: &Wa, client: &Client, who: &Jid) -> Option<PathBuf> {
         .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < PICTURE_AGE));
     if fresh {
         // An empty file is "has no picture, or we may not see it": remembered too.
-        return std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 0).then_some(path);
+        return std::fs::metadata(&path)
+            .is_ok_and(|meta| meta.len() > 0)
+            .then_some(path);
     }
-    let target = if who.is_group() { ProfilePictureTarget::Group(who) } else { ProfilePictureTarget::Contact(who) };
+    let target = if who.is_group() {
+        ProfilePictureTarget::Group(who)
+    } else {
+        ProfilePictureTarget::Contact(who)
+    };
     let request = ProfilePictureRequest::new(target, ProfilePictureType::Preview);
-    let found = tokio::time::timeout(LOOKUP, client.pictures().lookup(request)).await.ok()?.ok()?;
+    let found = tokio::time::timeout(LOOKUP, client.pictures().lookup(request))
+        .await
+        .ok()?
+        .ok()?;
     let Some(url) = found.found().map(|picture| picture.url.clone()) else {
         let _ = std::fs::write(&path, b"");
         return None;
@@ -93,11 +104,24 @@ pub fn dress(wa: &Wa, chat: &str, shown: &mut crate::store::Shown) {
     if !shown.media.is_empty() && !Path::new(&shown.media).exists() {
         shown.media.clear();
     }
-    if !matches!(shown.kind.as_str(), "image" | "video" | "sticker" | "voice" | "audio" | "document") {
+    if !matches!(
+        shown.kind.as_str(),
+        "image" | "video" | "sticker" | "voice" | "audio" | "document"
+    ) {
         return;
     }
-    let Some(raw) = wa.store.raw(chat, &shown.id).ok().flatten().and_then(|(raw, _)| raw) else { return };
-    let Ok(message) = codec::message_decode(&raw) else { return };
+    let Some(raw) = wa
+        .store
+        .raw(chat, &shown.id)
+        .ok()
+        .flatten()
+        .and_then(|(raw, _)| raw)
+    else {
+        return;
+    };
+    let Ok(message) = codec::message_decode(&raw) else {
+        return;
+    };
     let base = message.get_base_message();
     if let Some((_, _, size)) = downloadable(&message) {
         shown.size = size;
@@ -140,7 +164,10 @@ pub fn dress(wa: &Wa, chat: &str, shown: &mut crate::store::Shown) {
 /// The small preview that came with a message, as a file beside where its media goes
 /// (written once): its path.
 pub fn keep_thumb(wa: &Wa, chat: &str, id: &str, preview: &[u8]) -> String {
-    let path = wa.media.join(file_name(chat)).join(format!("{}.thumb", file_name(id)));
+    let path = wa
+        .media
+        .join(file_name(chat))
+        .join(format!("{}.thumb", file_name(id)));
     if !path.exists() {
         let _ = std::fs::create_dir_all(path.parent().unwrap_or(&wa.media));
         let _ = std::fs::write(&path, preview);
@@ -164,7 +191,11 @@ fn look_at(path: &str) -> Looked {
     let mut looked = Looked::default();
     let probed = Command::new("ffprobe")
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries"])
-        .args(["stream=width,height:stream_side_data=rotation:format=duration", "-of", "default=nw=1"])
+        .args([
+            "stream=width,height:stream_side_data=rotation:format=duration",
+            "-of",
+            "default=nw=1",
+        ])
         .arg(path)
         .stdin(Stdio::null())
         .output();
@@ -174,7 +205,9 @@ fn look_at(path: &str) -> Looked {
             match line.split_once('=') {
                 Some(("width", v)) => looked.width = v.parse().unwrap_or(0),
                 Some(("height", v)) => looked.height = v.parse().unwrap_or(0),
-                Some(("duration", v)) => looked.seconds = v.parse::<f64>().map_or(0, |s| s.round() as u32),
+                Some(("duration", v)) => {
+                    looked.seconds = v.parse::<f64>().map_or(0, |s| s.round() as u32)
+                }
                 Some(("rotation", v)) => turned = matches!(v.trim_start_matches('-'), "90" | "270"),
                 _ => {}
             }
@@ -184,18 +217,36 @@ fn look_at(path: &str) -> Looked {
         }
     }
     let preview = Command::new("ffmpeg")
-        .args(["-v", "error", "-i", path, "-frames:v", "1", "-vf", "scale=100:-2", "-f", "image2", "-c:v", "mjpeg"])
+        .args([
+            "-v",
+            "error",
+            "-i",
+            path,
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=100:-2",
+            "-f",
+            "image2",
+            "-c:v",
+            "mjpeg",
+        ])
         .args(["-q:v", "6", "pipe:1"])
         .stdin(Stdio::null())
         .output();
-    looked.preview = preview.ok().map(|out| out.stdout).filter(|jpeg| jpeg.starts_with(b"\xFF\xD8"));
+    looked.preview = preview
+        .ok()
+        .map(|out| out.stdout)
+        .filter(|jpeg| jpeg.starts_with(b"\xFF\xD8"));
     looked
 }
 
 /// Where a video's first frame goes, beside where a fetched one is kept (a sent one stays
 /// where it was, often somewhere of the user's own).
 fn poster_path(wa: &Wa, chat: &str, id: &str) -> PathBuf {
-    wa.media.join(file_name(chat)).join(format!("{}.poster.jpg", file_name(id)))
+    wa.media
+        .join(file_name(chat))
+        .join(format!("{}.poster.jpg", file_name(id)))
 }
 
 /// A video's first frame, sharp, for its place in the conversation (the preview that comes
@@ -208,7 +259,14 @@ async fn make_poster(video: PathBuf, poster: PathBuf) {
         std::process::Command::new("ffmpeg")
             .args(["-v", "error", "-threads", "1", "-y", "-i"])
             .arg(&video)
-            .args(["-frames:v", "1", "-vf", "scale='min(720,iw)':-2", "-q:v", "4"])
+            .args([
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(720,iw)':-2",
+                "-q:v",
+                "4",
+            ])
             .arg(&poster)
             .stdin(std::process::Stdio::null())
             .status()
@@ -236,22 +294,46 @@ fn downloadable(message: &wa::Message) -> Option<(&dyn Downloadable, String, u64
         .to_string()
     };
     if let Some(m) = base.image_message.as_option() {
-        return Some((m, ext(m.mimetype.as_deref(), "jpg"), m.file_length.unwrap_or(0)));
+        return Some((
+            m,
+            ext(m.mimetype.as_deref(), "jpg"),
+            m.file_length.unwrap_or(0),
+        ));
     }
     if let Some(m) = base.sticker_message.as_option() {
-        return Some((m, ext(m.mimetype.as_deref(), "webp"), m.file_length.unwrap_or(0)));
+        return Some((
+            m,
+            ext(m.mimetype.as_deref(), "webp"),
+            m.file_length.unwrap_or(0),
+        ));
     }
     if let Some(m) = base.video_message.as_option() {
-        return Some((m, ext(m.mimetype.as_deref(), "mp4"), m.file_length.unwrap_or(0)));
+        return Some((
+            m,
+            ext(m.mimetype.as_deref(), "mp4"),
+            m.file_length.unwrap_or(0),
+        ));
     }
     if let Some(m) = base.audio_message.as_option() {
-        return Some((m, ext(m.mimetype.as_deref(), "ogg"), m.file_length.unwrap_or(0)));
+        return Some((
+            m,
+            ext(m.mimetype.as_deref(), "ogg"),
+            m.file_length.unwrap_or(0),
+        ));
     }
     if let Some(m) = base.document_message.as_option() {
         // A document keeps the ending its sender gave it.
-        let named = m.file_name.as_deref().and_then(|name| name.rsplit_once('.')).map(|(_, end)| end);
+        let named = m
+            .file_name
+            .as_deref()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(_, end)| end);
         let end = match named {
-            Some(end) if !end.is_empty() && end.len() <= 5 && end.chars().all(|c| c.is_ascii_alphanumeric()) => {
+            Some(end)
+                if !end.is_empty()
+                    && end.len() <= 5
+                    && end.chars().all(|c| c.is_ascii_alphanumeric()) =>
+            {
                 end.to_ascii_lowercase()
             }
             _ => ext(m.mimetype.as_deref(), "bin"),
@@ -264,7 +346,10 @@ fn downloadable(message: &wa::Message) -> Option<(&dyn Downloadable, String, u64
 /// Whether a message's media is small enough, and of a kind, to fetch unasked.
 pub fn fetch_unasked(message: &wa::Message) -> bool {
     let base = message.get_base_message();
-    let gif = base.video_message.as_option().is_some_and(|video| video.gif_playback == Some(true));
+    let gif = base
+        .video_message
+        .as_option()
+        .is_some_and(|video| video.gif_playback == Some(true));
     (base.image_message.as_option().is_some() || base.sticker_message.as_option().is_some() || gif)
         && downloadable(message).is_some_and(|(_, _, size)| size > 0 && size <= AUTO_FETCH_BYTES)
 }
@@ -295,18 +380,21 @@ impl Flight {
 /// What checks a video or voice message as it comes, if it came with that.
 fn sidecar_of(message: &wa::Message) -> Option<stream::Sidecar> {
     let base = message.get_base_message();
-    let (part, tags): (&dyn Downloadable, Option<&[u8]>) = if let Some(m) = base.video_message.as_option() {
-        (m, m.streaming_sidecar.as_deref())
-    } else {
-        let m = base.audio_message.as_option()?;
-        (m, m.streaming_sidecar.as_deref())
-    };
+    let (part, tags): (&dyn Downloadable, Option<&[u8]>) =
+        if let Some(m) = base.video_message.as_option() {
+            (m, m.streaming_sidecar.as_deref())
+        } else {
+            let m = base.audio_message.as_option()?;
+            (m, m.streaming_sidecar.as_deref())
+        };
     stream::Sidecar::new(part.media_key()?, part.app_info(), tags?)
 }
 
 /// The message's file, if it is here already.
 fn have(wa: &Wa, chat: &str, id: &str) -> Result<Option<String>> {
-    let Some((_raw, have)) = wa.store.raw(chat, id)? else { bail!("no such message") };
+    let Some((_raw, have)) = wa.store.raw(chat, id)? else {
+        bail!("no such message")
+    };
     Ok((!have.is_empty() && Path::new(&have).exists()).then_some(have))
 }
 
@@ -333,7 +421,12 @@ pub async fn fetch(wa: &Wa, chat: &str, id: &str, ask: Ask) -> Result<String> {
     if let Some(path) = have(wa, chat, id)? {
         return Ok(path);
     }
-    let under_way = wa.fetches.lock().unwrap().get(&flight_key(chat, id)).cloned();
+    let under_way = wa
+        .fetches
+        .lock()
+        .unwrap()
+        .get(&flight_key(chat, id))
+        .cloned();
     match under_way {
         Some(flight) => flight.landed().await,
         None => run(wa, chat, id, None, ask).await,
@@ -347,9 +440,18 @@ pub async fn stream(wa: &Wa, chat: &str, id: &str) -> Result<(String, bool, bool
     if let Some(path) = have(wa, chat, id)? {
         return Ok((path, true, true));
     }
-    let under_way = wa.fetches.lock().unwrap().get(&flight_key(chat, id)).cloned();
+    let under_way = wa
+        .fetches
+        .lock()
+        .unwrap()
+        .get(&flight_key(chat, id))
+        .cloned();
     if let Some(flight) = under_way {
-        return Ok((flight.partial.to_string_lossy().into_owned(), false, flight.checks));
+        return Ok((
+            flight.partial.to_string_lossy().into_owned(),
+            false,
+            flight.checks,
+        ));
     }
     let (owned, chat_id, message_id) = (wa.arc()?, chat.to_string(), id.to_string());
     let (started, start) = tokio::sync::oneshot::channel();
@@ -361,7 +463,11 @@ pub async fn stream(wa: &Wa, chat: &str, id: &str) -> Result<(String, bool, bool
     match start.await {
         Ok(flight) => {
             *flight.task.lock().unwrap() = Some(task.abort_handle());
-            Ok((flight.partial.to_string_lossy().into_owned(), false, flight.checks))
+            Ok((
+                flight.partial.to_string_lossy().into_owned(),
+                false,
+                flight.checks,
+            ))
         }
         // (over before it began: it was here already, or it couldn't start)
         Err(_) => match have(wa, chat, id)? {
@@ -374,7 +480,12 @@ pub async fn stream(wa: &Wa, chat: &str, id: &str) -> Result<(String, bool, bool
 /// Stops a streamed fetch of the message's file (one asked for through Media stops when
 /// that ask is dropped).
 pub fn cancel(wa: &Wa, chat: &str, id: &str) {
-    let flight = wa.fetches.lock().unwrap().get(&flight_key(chat, id)).cloned();
+    let flight = wa
+        .fetches
+        .lock()
+        .unwrap()
+        .get(&flight_key(chat, id))
+        .cloned();
     if let Some(task) = flight.and_then(|flight| flight.task.lock().unwrap().take()) {
         task.abort();
     }
@@ -391,10 +502,14 @@ async fn run(
     started: Option<tokio::sync::oneshot::Sender<Arc<Flight>>>,
     ask: Ask,
 ) -> Result<String> {
-    let Some((raw, _)) = wa.store.raw(chat, id)? else { bail!("no such message") };
+    let Some((raw, _)) = wa.store.raw(chat, id)? else {
+        bail!("no such message")
+    };
     let raw = raw.ok_or_else(|| anyhow!("this message has nothing to fetch"))?;
     let message = codec::message_decode(&raw).map_err(|e| anyhow!("stored message: {e}"))?;
-    let Some((_, ext, size)) = downloadable(&message) else { bail!("this message has nothing to fetch") };
+    let Some((_, ext, size)) = downloadable(&message) else {
+        bail!("this message has nothing to fetch")
+    };
     if size > MAX_BYTES {
         bail!("too big to fetch here ({} MB)", size / (1024 * 1024));
     }
@@ -410,11 +525,26 @@ async fn run(
         task: Mutex::new(None),
     });
     let key = flight_key(chat, id);
-    wa.fetches.lock().unwrap().insert(key.clone(), flight.clone());
+    wa.fetches
+        .lock()
+        .unwrap()
+        .insert(key.clone(), flight.clone());
     if let Some(started) = started {
         let _ = started.send(flight.clone());
     }
-    let courier = Network { wa, client, chat, id, partial, path, ext, size, flight, key, told: AtomicBool::new(false) };
+    let courier = Network {
+        wa,
+        client,
+        chat,
+        id,
+        partial,
+        path,
+        ext,
+        size,
+        flight,
+        key,
+        told: AtomicBool::new(false),
+    };
     deliver(&wa.store, chat, id, message, ask, &courier).await
 }
 
@@ -487,7 +617,10 @@ async fn deliver(
         Ok(()) => courier.finish().await,
         Err(missed) => {
             courier.discard();
-            Err(anyhow!("couldn't fetch it (the phone may need to send it again): {}", missed.why))
+            Err(anyhow!(
+                "couldn't fetch it (the phone may need to send it again): {}",
+                missed.why
+            ))
         }
     };
     courier.tell(&landed).await;
@@ -498,7 +631,14 @@ async fn deliver(
 /// always when it was opened; for a photo or a sticker on screen, only when the server no
 /// longer has it, and once (kept in the store: not again after a restart either); never for
 /// one nobody asked for.
-fn may_reask(store: &Store, chat: &str, id: &str, message: &wa::Message, ask: Ask, gone: bool) -> bool {
+fn may_reask(
+    store: &Store,
+    chat: &str,
+    id: &str,
+    message: &wa::Message,
+    ask: Ask,
+    gone: bool,
+) -> bool {
     let first = || {
         store.reask(chat, id).unwrap_or_else(|e| {
             warn!("noting that {id} is asked for again: {e}");
@@ -509,7 +649,8 @@ fn may_reask(store: &Store, chat: &str, id: &str, message: &wa::Message, ask: As
         Ask::Unasked => false,
         Ask::Shown => {
             let base = message.get_base_message();
-            let picture = base.image_message.as_option().is_some() || base.sticker_message.as_option().is_some();
+            let picture = base.image_message.as_option().is_some()
+                || base.sticker_message.as_option().is_some();
             gone && picture && first()
         }
         Ask::Opened => {
@@ -543,7 +684,9 @@ impl Drop for Network<'_> {
         }
         self.discard();
         self.wa.fetches.lock().unwrap().remove(&self.key);
-        self.flight.over.send_replace(Some(Err("stopped".to_string())));
+        self.flight
+            .over
+            .send_replace(Some(Err("stopped".to_string())));
         let Ok(wa) = self.wa.arc() else { return };
         let (chat, id) = (self.chat.to_string(), self.id.to_string());
         tokio::spawn(async move {
@@ -556,7 +699,16 @@ impl Drop for Network<'_> {
 
 impl Courier for Network<'_> {
     async fn transfer(&self, message: &wa::Message) -> Result<(), Missed> {
-        transfer(self.wa, self.client, self.chat, self.id, message, &self.partial, self.size).await
+        transfer(
+            self.wa,
+            self.client,
+            self.chat,
+            self.id,
+            message,
+            &self.partial,
+            self.size,
+        )
+        .await
     }
 
     async fn resend(&self, message: &wa::Message) -> Option<wa::Message> {
@@ -564,7 +716,15 @@ impl Courier for Network<'_> {
     }
 
     async fn finish(&self) -> Result<String> {
-        finish(self.wa, self.chat, self.id, &self.partial, &self.path, &self.ext).await
+        finish(
+            self.wa,
+            self.chat,
+            self.id,
+            &self.partial,
+            &self.path,
+            &self.ext,
+        )
+        .await
     }
 
     fn discard(&self) {
@@ -609,7 +769,8 @@ async fn transfer(
     let bus = wa.bus();
     let download = client.download_to_writer(part, writer, DownloadLimits::default());
     tokio::pin!(download);
-    let (mut said, mut when, mut checked, mut checked_when) = (0u64, Instant::now(), 0u64, Instant::now());
+    let (mut said, mut when, mut checked, mut checked_when) =
+        (0u64, Instant::now(), 0u64, Instant::now());
     let fetched = loop {
         tokio::select! {
             fetched = &mut download => break fetched,
@@ -634,12 +795,21 @@ async fn transfer(
             }
         }
     };
-    fetched.map(|_| ()).map_err(|e| Missed { gone: gone(&e), why: anyhow!("{e}") })
+    fetched.map(|_| ()).map_err(|e| Missed {
+        gone: gone(&e),
+        why: anyhow!("{e}"),
+    })
 }
 
 /// Media the server no longer has, asked of the phone again (it uploads it anew): the
 /// message as it now is, pointing at the new copy; None if that didn't work out.
-async fn reuploaded(wa: &Wa, client: &Client, chat: &str, id: &str, message: &wa::Message) -> Option<wa::Message> {
+async fn reuploaded(
+    wa: &Wa,
+    client: &Client,
+    chat: &str,
+    id: &str,
+    message: &wa::Message,
+) -> Option<wa::Message> {
     log::info!("{id} isn't on the server as it was: asking the phone to send it again");
     let Some(key) = media_key(message).and_then(|k| <[u8; 32]>::try_from(k).ok()) else {
         warn!("asking the phone for {id} again: it has no media key");
@@ -653,18 +823,31 @@ async fn reuploaded(wa: &Wa, client: &Client, chat: &str, id: &str, message: &wa
         warn!("asking the phone for {id} again: bad chat {chat}");
         return None;
     };
-    let sender: Option<Jid> = if shown.me { None } else { shown.sender.parse().ok() };
-    let target = match MessageId::new(id).map_err(|e| e.to_string()).and_then(|mid| {
-        MessageRef::new(&chat_jid, mid, sender.as_ref(), shown.me).map_err(|e| e.to_string())
-    }) {
+    let sender: Option<Jid> = if shown.me {
+        None
+    } else {
+        shown.sender.parse().ok()
+    };
+    let target = match MessageId::new(id)
+        .map_err(|e| e.to_string())
+        .and_then(|mid| {
+            MessageRef::new(&chat_jid, mid, sender.as_ref(), shown.me).map_err(|e| e.to_string())
+        }) {
         Ok(target) => target,
         Err(e) => {
             warn!("asking the phone for {id} again: {e}");
             return None;
         }
     };
-    let request = MediaReuploadRequest { target, media_key: &key };
-    let answer = tokio::time::timeout(Duration::from_secs(40), client.media_reupload().request(&request)).await;
+    let request = MediaReuploadRequest {
+        target,
+        media_key: &key,
+    };
+    let answer = tokio::time::timeout(
+        Duration::from_secs(40),
+        client.media_reupload().request(&request),
+    )
+    .await;
     match answer {
         Ok(Ok(MediaRetryResult::Success { direct_path })) => {
             log::info!("the phone sent {id} again");
@@ -690,21 +873,49 @@ async fn reuploaded(wa: &Wa, client: &Client, chat: &str, id: &str, message: &wa
 macro_rules! each_media {
     ($message:expr, $m:ident => $body:expr) => {{
         let base: &mut wa::Message = $message;
-        if let Some($m) = base.image_message.as_option_mut() { $body }
-        if let Some($m) = base.video_message.as_option_mut() { $body }
-        if let Some($m) = base.audio_message.as_option_mut() { $body }
-        if let Some($m) = base.document_message.as_option_mut() { $body }
-        if let Some($m) = base.sticker_message.as_option_mut() { $body }
+        if let Some($m) = base.image_message.as_option_mut() {
+            $body
+        }
+        if let Some($m) = base.video_message.as_option_mut() {
+            $body
+        }
+        if let Some($m) = base.audio_message.as_option_mut() {
+            $body
+        }
+        if let Some($m) = base.document_message.as_option_mut() {
+            $body
+        }
+        if let Some($m) = base.sticker_message.as_option_mut() {
+            $body
+        }
     }};
 }
 
 fn media_key(message: &wa::Message) -> Option<Vec<u8>> {
     let base = message.get_base_message();
-    base.image_message.as_option().and_then(|m| m.media_key.clone())
-        .or_else(|| base.video_message.as_option().and_then(|m| m.media_key.clone()))
-        .or_else(|| base.audio_message.as_option().and_then(|m| m.media_key.clone()))
-        .or_else(|| base.document_message.as_option().and_then(|m| m.media_key.clone()))
-        .or_else(|| base.sticker_message.as_option().and_then(|m| m.media_key.clone()))
+    base.image_message
+        .as_option()
+        .and_then(|m| m.media_key.clone())
+        .or_else(|| {
+            base.video_message
+                .as_option()
+                .and_then(|m| m.media_key.clone())
+        })
+        .or_else(|| {
+            base.audio_message
+                .as_option()
+                .and_then(|m| m.media_key.clone())
+        })
+        .or_else(|| {
+            base.document_message
+                .as_option()
+                .and_then(|m| m.media_key.clone())
+        })
+        .or_else(|| {
+            base.sticker_message
+                .as_option()
+                .and_then(|m| m.media_key.clone())
+        })
 }
 
 /// Points the message's file at a new copy (its own place on the server), wherever in its
@@ -719,8 +930,18 @@ fn set_direct_path(message: &mut wa::Message, path: String) {
 fn base_mut(message: &mut wa::Message) -> &mut wa::Message {
     macro_rules! into {
         ($current:ident, $field:ident) => {
-            if $current.$field.as_option().is_some_and(|w| w.message.as_option().is_some()) {
-                $current = $current.$field.as_option_mut().unwrap().message.as_option_mut().unwrap();
+            if $current
+                .$field
+                .as_option()
+                .is_some_and(|w| w.message.as_option().is_some())
+            {
+                $current = $current
+                    .$field
+                    .as_option_mut()
+                    .unwrap()
+                    .message
+                    .as_option_mut()
+                    .unwrap();
             }
         };
     }
@@ -736,7 +957,14 @@ fn base_mut(message: &mut wa::Message) -> &mut wa::Message {
 }
 
 /// A fetch that came whole: in its place, and a video's first frame made its poster.
-async fn finish(wa: &Wa, chat: &str, id: &str, partial: &Path, path: &Path, ext: &str) -> Result<String> {
+async fn finish(
+    wa: &Wa,
+    chat: &str,
+    id: &str,
+    partial: &Path,
+    path: &Path,
+    ext: &str,
+) -> Result<String> {
     std::fs::rename(partial, path)?;
     if ext == "mp4" {
         make_poster(path.to_path_buf(), poster_path(wa, chat, id)).await;
@@ -748,8 +976,14 @@ async fn finish(wa: &Wa, chat: &str, id: &str, partial: &Path, path: &Path, ext:
 
 /// A file from disk as a message to send: a photo or a video as one (with `caption`),
 /// anything else as a document under its own name, uploaded. (message, kind, file name)
-pub async fn file_message(client: &Client, path: &str, caption: &str) -> Result<(wa::Message, &'static str, String)> {
-    let size = std::fs::metadata(path).map_err(|e| anyhow!("{path}: {e}"))?.len();
+pub async fn file_message(
+    client: &Client,
+    path: &str,
+    caption: &str,
+) -> Result<(wa::Message, &'static str, String)> {
+    let size = std::fs::metadata(path)
+        .map_err(|e| anyhow!("{path}: {e}"))?
+        .len();
     if size == 0 {
         bail!("that file is empty");
     }
@@ -758,33 +992,48 @@ pub async fn file_message(client: &Client, path: &str, caption: &str) -> Result<
     }
     let read = path.to_string();
     let bytes = tokio::task::spawn_blocking(move || std::fs::read(read)).await??;
-    let name = Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or("file").to_string();
+    let name = Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("file")
+        .to_string();
     let mime = crate::mime::mime_of(&name, &bytes);
     // A GIF or a WebP goes as a document: as a photo the phone would show a still, or nothing.
     let (kind, media_type) = match mime {
         "image/jpeg" | "image/png" => ("image", MediaType::Image),
         "video/mp4" => ("video", MediaType::Video),
-        "audio/ogg" | "audio/mpeg" | "audio/mp4" | "audio/wav" | "audio/flac" => ("audio", MediaType::Audio),
+        "audio/ogg" | "audio/mpeg" | "audio/mp4" | "audio/wav" | "audio/flac" => {
+            ("audio", MediaType::Audio)
+        }
         _ => ("document", MediaType::Document),
     };
     // what the other side shows before it fetches it: its shape, its length, a preview
     let looked = if matches!(kind, "image" | "video") {
         let at = path.to_string();
-        tokio::task::spawn_blocking(move || look_at(&at)).await.unwrap_or_default()
+        tokio::task::spawn_blocking(move || look_at(&at))
+            .await
+            .unwrap_or_default()
     } else {
         Looked::default()
     };
-    let uploaded = client.upload(bytes, media_type, UploadOptions::default()).await.map_err(|e| anyhow!("upload: {e}"))?;
+    let uploaded = client
+        .upload(bytes, media_type, UploadOptions::default())
+        .await
+        .map_err(|e| anyhow!("upload: {e}"))?;
     let message = match kind {
         "image" => {
-            let mut options = ImageOptions::default().with_caption(caption).with_mimetype(mime);
+            let mut options = ImageOptions::default()
+                .with_caption(caption)
+                .with_mimetype(mime);
             if let Some(preview) = looked.preview.clone() {
                 options = options.with_jpeg_thumbnail(preview);
             }
             image_message(uploaded, options)
         }
         "video" => {
-            let mut options = VideoOptions::default().with_caption(caption).with_mimetype(mime);
+            let mut options = VideoOptions::default()
+                .with_caption(caption)
+                .with_mimetype(mime);
             if let Some(preview) = looked.preview.clone() {
                 options = options.with_jpeg_thumbnail(preview);
             }
@@ -796,7 +1045,11 @@ pub async fn file_message(client: &Client, path: &str, caption: &str) -> Result<
         "audio" => audio_message(uploaded, AudioOptions::default().with_mimetype(mime)),
         _ => document_message(
             uploaded,
-            DocumentOptions::default().with_file_name(name.as_str()).with_title(name.as_str()).with_caption(caption).with_mimetype(mime),
+            DocumentOptions::default()
+                .with_file_name(name.as_str())
+                .with_title(name.as_str())
+                .with_caption(caption)
+                .with_mimetype(mime),
         ),
     };
     let mut message = message;
@@ -826,7 +1079,9 @@ pub async fn file_message(client: &Client, path: &str, caption: &str) -> Result<
 /// Sends a file from disk: a photo or a video as one (with `caption`), anything else as a
 /// document under its own name. Returns the new message's id.
 pub async fn send_file(wa: &Wa, chat: &str, path: &str, caption: &str) -> Result<String> {
-    let to: Jid = chat.parse().map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
+    let to: Jid = chat
+        .parse()
+        .map_err(|e| anyhow!("bad chat id {chat}: {e}"))?;
     let client = wa.client()?;
     let (mut message, kind, name) = file_message(client, path, caption).await?;
     super::mentions::mark(client, &to, &mut message, caption).await;
@@ -889,18 +1144,40 @@ mod tests {
     impl<'a> Fake<'a> {
         fn new(store: &'a Store, id: &'a str, gone: bool, answers: bool) -> Self {
             let (tried, resent, told) = Default::default();
-            Self { store, id, gone, answers, tried, resent, told }
+            Self {
+                store,
+                id,
+                gone,
+                answers,
+                tried,
+                resent,
+                told,
+            }
         }
     }
 
     impl Courier for Fake<'_> {
         async fn transfer(&self, message: &wa::Message) -> Result<(), Missed> {
             let base = message.get_base_message();
-            let at = base.image_message.as_option().map(|m| m.direct_path.clone());
-            let at = at.or_else(|| base.video_message.as_option().map(|m| m.direct_path.clone()));
+            let at = base
+                .image_message
+                .as_option()
+                .map(|m| m.direct_path.clone());
+            let at = at.or_else(|| {
+                base.video_message
+                    .as_option()
+                    .map(|m| m.direct_path.clone())
+            });
             let at = at.flatten().unwrap_or_default();
             self.tried.borrow_mut().push(at.clone());
-            if at == NEW { Ok(()) } else { Err(Missed { gone: self.gone, why: anyhow!("refused") }) }
+            if at == NEW {
+                Ok(())
+            } else {
+                Err(Missed {
+                    gone: self.gone,
+                    why: anyhow!("refused"),
+                })
+            }
         }
 
         async fn resend(&self, message: &wa::Message) -> Option<wa::Message> {
@@ -931,11 +1208,13 @@ mod tests {
         let mut message = wa::Message::default();
         if video {
             let video = message.video_message.get_or_insert_default();
-            (video.direct_path, video.url) = (Some("/v/t62/old".into()), Some("https://old".into()));
+            (video.direct_path, video.url) =
+                (Some("/v/t62/old".into()), Some("https://old".into()));
             video.media_key = Some(vec![7; 32]);
         } else {
             let image = message.image_message.get_or_insert_default();
-            (image.direct_path, image.url) = (Some("/v/t62/old".into()), Some("https://old".into()));
+            (image.direct_path, image.url) =
+                (Some("/v/t62/old".into()), Some("https://old".into()));
             image.media_key = Some(vec![7; 32]);
         }
         message
@@ -943,7 +1222,11 @@ mod tests {
 
     fn keep(store: &Store, id: &str, message: &wa::Message) {
         let raw = codec::message_to_vec(message);
-        let kind = if message.video_message.as_option().is_some() { "video" } else { "image" };
+        let kind = if message.video_message.as_option().is_some() {
+            "video"
+        } else {
+            "image"
+        };
         let stored = Message {
             chat: CHAT,
             id,
@@ -977,16 +1260,25 @@ mod tests {
 
         // on screen and gone from the server: asked once, kept where it now is, published
         let fake = Fake::new(&store, "album-1", true, true);
-        assert_eq!(shown(&store, "album-1", Ask::Shown, &fake).await.unwrap(), "/media/album-1.jpg");
+        assert_eq!(
+            shown(&store, "album-1", Ask::Shown, &fake).await.unwrap(),
+            "/media/album-1.jpg"
+        );
         assert_eq!(*fake.tried.borrow(), ["/v/t62/old", NEW]);
         assert_eq!(fake.resent.get(), 1);
         let (raw, _) = store.raw(CHAT, "album-1").unwrap().unwrap();
         let kept = codec::message_decode(&raw.unwrap()).unwrap();
         let image = kept.image_message.as_option().unwrap();
-        assert_eq!((image.direct_path.as_deref(), image.url.as_deref()), (Some(NEW), None));
+        assert_eq!(
+            (image.direct_path.as_deref(), image.url.as_deref()),
+            (Some(NEW), None)
+        );
         let told = fake.told.take();
         assert_eq!(told.len(), 1);
-        assert_eq!((told[0].id.as_str(), told[0].media.as_str()), ("album-1", "/media/album-1.jpg"));
+        assert_eq!(
+            (told[0].id.as_str(), told[0].media.as_str()),
+            ("album-1", "/media/album-1.jpg")
+        );
 
         // the phone didn't answer: not asked again on screen, even after a restart
         let fake = Fake::new(&store, "album-2", true, false);
