@@ -80,7 +80,7 @@ The rows and their processes (`cgroup.procs`, the app scopes, the catalog and of
 laid out again every 3 s and after each command, not each tick; a tick reads only the
 counters of what the last layout found.
 
-- Features come from the catalog `~/.local/share/mars/features.toml`: the feature's slice, plus
+- Features come from the catalog `$MARS_PREFIX/share/mars/features.toml`: the feature's slice, plus
   any of its `units` found elsewhere under `app.slice` (a unit not yet moved into its slice
   still counts as the feature, not as an app), plus any app scope whose program (identifier
   without its random suffix) is one its `start` commands run: helpers Hyprland started before

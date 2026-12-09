@@ -10,11 +10,10 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::Ctx;
 use crate::options::Profile;
 use crate::util::helper::{Call, Helper, HelperError, Reply};
-use crate::util::xdg;
 
 use super::{BADGE, EVENTS, PAGE, STATE};
 
-const PROGRAM: &str = ".local/bin/mars-store";
+const PROGRAM: &str = "mars-store";
 const STAND_IN_PROGRAM: &str = "MARS_STORE_PROGRAM";
 const SERVE: &str = "serve";
 const FOLLOW: &str = "follow";
@@ -128,7 +127,7 @@ fn program(ctx: &Ctx) -> PathBuf {
         Profile::Live => None,
         Profile::Dev | Profile::Test => env::var_os(STAND_IN_PROGRAM),
     };
-    stand_in.map_or_else(|| xdg::home().join(PROGRAM), PathBuf::from)
+    stand_in.map_or_else(|| mars_prefix::bin().join(PROGRAM), PathBuf::from)
 }
 
 async fn applied_until_gone(hub: Hub, mut follow: Call) -> String {

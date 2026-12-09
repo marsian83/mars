@@ -9,9 +9,8 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use super::address::Address;
 use super::{FAILED, TIMEOUT};
 use crate::mailbox::{CANCELED, CmdError};
-use crate::util::xdg;
 
-const HELPER: &str = "mars/libexec/mars-mount";
+const HELPER: &str = "mars-mount";
 const FIELD_GAP: char = '\t';
 const FAILURE_CODES: &[&str] = &[CANCELED, "denied", "not_found", "unsupported", TIMEOUT];
 
@@ -194,7 +193,7 @@ impl Said {
 
 #[must_use]
 fn helper() -> PathBuf {
-    xdg::data().join(HELPER)
+    mars_prefix::libexec().join(HELPER)
 }
 
 fn talk_failed(error: &std::io::Error) -> CmdError {

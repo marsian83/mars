@@ -546,7 +546,7 @@ Glyphs are sent as Nerd Font code points.
   trial, a pairing) undo it when `generation` changes, or when `open` reads false at their start.
 - `settings.commands {}` → `{groups: [{name, commands: [{name, summary, runs, usages: [{usage,
   description}]}]}]}`, reading: the terminal commands for the Learn > Commands page, read each
-  time from the scripts in `$XDG_DATA_HOME/mars/bin` and the aliases in
+  time from the scripts in `$MARS_PREFIX/lib/mars/bin` and the aliases in
   `~/.oh-my-zsh/custom/*.zsh` (modules/CONTEXT.md, "settings").
 
 ### 3.1c `sounds`
@@ -2678,7 +2678,7 @@ placeholder. Nothing runs while the list is empty.
 - The Store window and its backend. Core starts `mars-ui --app store` (app id
   `com.marslinux.store`, lock `store.pid`) as `settings` starts Settings, and while the window
   runs (started or adopted after a core restart) or anyone follows `store.job` (Settings >
-  Drivers) runs `~/.local/bin/mars-store serve` as its child on the child wire (`mars_core_proto::child`; a dev or test core runs
+  Drivers) runs `$MARS_PREFIX/bin/mars-store serve` as its child on the child wire (`mars_core_proto::child`; a dev or test core runs
   `MARS_STORE_PROGRAM` instead, `tests/standins/fake_store.py`). Opening a window changes nothing,
   so a dev core does it too. modules/store/CONTEXT.md has the relay rules.
 - Commands `store.open {page?}`, `store.close`, `store.toggle` → `{}`, as `settings.*` (3.1a); the
@@ -3198,7 +3198,7 @@ placeholder. Nothing runs while the list is empty.
   password out of clipboard history and the command log).
 
 ### 3.22 `emoji`
-- Owns: `~/.local/share/mars/data/emoji.tsv`, `kaomoji.tsv`, usage and tones
+- Reads `$MARS_PREFIX/share/mars/data/emoji.tsv` and `kaomoji.tsv`; owns usage and tones
   `~/.local/state/mars/emoji.json` (shared with the inbox composer), the Kitchen list
   `~/.cache/mars/emoji-kitchen-v2.tsv` (one-time download, held only while used) and stickers
   `~/.cache/mars/emoji-kitchen/`, placement (`hypr.caret`, then pointer/window fallbacks, clamped to
@@ -3683,7 +3683,8 @@ setup.sh writes `{"stage": "first"}` on a run that found no `$XDG_STATE_HOME/mar
 or unreadable file is `finished` (never shown).
 - State `welcome {stage: "first"|"after"|"finished", open: b, trying: null|"launcher"|"overview"|
   "lens"|"shortcuts", tried: [key], rows: [{id: "secureboot"|"github"|"dictation"|"phone"|"fingerprint", state:
-  "todo"|"busy"|"done"|"hidden", detail: s?}], left: i}`. `open` is `welcome` in `ui.shown`.
+  "todo"|"busy"|"done"|"hidden", detail: s?}], left: i, pictures: path}`. `open` is `welcome` in
+  `ui.shown`. `pictures` is the folder of the window's pictures, `$MARS_PREFIX/share/mars/welcome`.
   `left` counts rows `todo` or `busy`; rows are kept current while the stage isn't `finished`
   or the welcome is open.
   A row is listed only where it applies, in this order: `secureboot` while `secureboot.applies`

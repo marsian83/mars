@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use crate::util::xdg;
 
 pub(super) fn data_dir() -> PathBuf {
-    xdg::home().join(".local/share/mars/data")
+    mars_prefix::share().join("data")
 }
 
 pub(super) fn state_file() -> PathBuf {

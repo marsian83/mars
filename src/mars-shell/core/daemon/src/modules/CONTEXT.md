@@ -60,8 +60,8 @@ scope's weight is left at the default (it ran inside mars-core's 1000 before).
 `settings.commands` lists the terminal commands worth learning (the Learn > Commands page). A
 command is listed only when its own file says so, so its words live beside it and nothing else
 names it:
-- A script in `mars/bin` has a line `learn: GROUP: SUMMARY` (in a `#` comment or its docstring),
-  and the lines right under it indented by two spaces or more (after the `#`) are its usages:
+- A script in `mars/bin` (installed as `$MARS_PREFIX/lib/mars/bin`) has a line
+  `learn: GROUP: SUMMARY` (in a `#` comment or its docstring), and the lines right under it indented by two spaces or more (after the `#`) are its usages:
   `NAME ARGS`, two spaces, then what it does; an indented line not starting with the command's
   name carries on the one above. The block ends at the first line less indented, so a script
   keeps internal subcommands below a line like `# Also:`. Only the first tag in a file counts.

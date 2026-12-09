@@ -47,8 +47,8 @@ new follower's first rows are never an empty stand-in; gvfs shares join when `gi
 
 ## Network shares: a helper in a child
 
-Connecting runs `mars-mount` (src/mars-mount, built by setup.sh into
-`$XDG_DATA_HOME/mars/libexec`) as a short-lived child: no GIO in core's address space, nothing
+Connecting runs `mars-mount` (src/mars-mount, installed into
+`$MARS_PREFIX/lib/mars/libexec`) as a short-lived child: no GIO in core's address space, nothing
 resident after it exits. gvfsd's own D-Bus API (`org.gtk.vfs.*` mount operations) is private
 and moves with gvfs releases; the MountTracker signals used for the list are the one stable part.
 

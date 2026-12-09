@@ -19,6 +19,7 @@ use crate::util::xdg;
 
 pub(super) const TOPIC: &str = "welcome";
 const PROGRESS_FILE: &str = "mars/welcome.json";
+const PICTURES_FOLDER: &str = "welcome";
 const GREETED_MARK: &str = "welcome-greeted";
 const OPEN: &str = "welcome.open";
 const CLOSE: &str = "welcome.close";
@@ -267,6 +268,7 @@ impl Runner {
                 "tried": self.progress.tried,
                 "rows": self.rows,
                 "left": rows::left(&self.rows),
+                "pictures": mars_prefix::share().join(PICTURES_FOLDER),
             }),
         );
     }
