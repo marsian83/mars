@@ -4,6 +4,7 @@ use std::path::Path;
 use mars_store_catalog::package_name_of;
 use thiserror::Error;
 
+use super::held::HeldPackages;
 use super::local_db::{LOCAL_FOLDER, LocalDb, LocalDbError, LocalPackage};
 use super::sync_db::{self, SYNC_FOLDER, SyncDb, SyncDbError, SyncPackage};
 use super::vercmp::vercmp;
@@ -36,6 +37,13 @@ pub(crate) struct Update<'db> {
 pub(crate) struct PackageDbs {
     local: LocalDb,
     repos: Vec<SyncDb>,
+    held: HeldPackages,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct HeldPackage<'db> {
+    pub(crate) installed: LocalPackage<'db>,
+    pub(crate) offered: &'db str,
 }
 
 impl PackageDbs {
@@ -43,6 +51,7 @@ impl PackageDbs {
         Ok(PackageDbs {
             local: LocalDb::read(&db_folder.join(LOCAL_FOLDER))?,
             repos: sync_db::read_configured_repos(&db_folder.join(SYNC_FOLDER))?,
+            held: HeldPackages::read_now(),
         })
     }
 
@@ -116,7 +125,27 @@ impl PackageDbs {
             .collect()
     }
 
+    #[must_use]
+    pub(crate) fn held(&self) -> Vec<HeldPackage<'_>> {
+        self.all_installed()
+            .filter_map(|installed| {
+                let candidate = self.offered_over(&installed)?;
+                self.held
+                    .holds_back(installed.name, candidate.version)
+                    .then_some(HeldPackage {
+                        installed,
+                        offered: candidate.version,
+                    })
+            })
+            .collect()
+    }
+
     fn newer_than(&self, installed: &LocalPackage<'_>) -> Option<SyncPackage<'_>> {
+        self.offered_over(installed)
+            .filter(|candidate| !self.held.holds_back(installed.name, candidate.version))
+    }
+
+    fn offered_over(&self, installed: &LocalPackage<'_>) -> Option<SyncPackage<'_>> {
         self.available(installed.name)
             .filter(|candidate| vercmp(candidate.version, installed.version) == Ordering::Greater)
     }
@@ -165,6 +194,7 @@ mod tests {
                 SyncDb::from_archive("core", core.as_slice()).unwrap(),
                 SyncDb::from_archive("extra", extra.as_slice()).unwrap(),
             ],
+            held: HeldPackages::default(),
         }
     }
 
@@ -187,6 +217,21 @@ mod tests {
         assert!(dbs.is_foreign("localsend-bin"));
         assert!(!dbs.is_foreign("firefox"));
         assert!(!dbs.is_foreign("not-installed"));
+    }
+
+    #[test]
+    fn a_held_package_is_no_update_until_a_newer_version_is_offered() {
+        let mut dbs = package_dbs("a_held_package_is_no_update_until_a_newer_version_is_offered");
+        dbs.held = HeldPackages::parse("firefox\t146.0-1\n");
+        assert!(dbs.updates().is_empty());
+        assert_eq!(
+            dbs.state("firefox"),
+            PackageState::Installed { version: "145.0-1" }
+        );
+        assert_eq!(dbs.held().len(), 1);
+        dbs.held = HeldPackages::parse("firefox\t145.5-1\n");
+        assert_eq!(dbs.updates().len(), 1);
+        assert!(dbs.held().is_empty());
     }
 
     #[test]

@@ -28,6 +28,17 @@
 - `MARS_STORE_PACMAN_DB` replaces `/var/lib/pacman` (pacman's `--dbpath`); the tests point it
   at an empty folder so a test's rows don't depend on what the machine has installed.
 
+## Held packages
+
+- After an undo, mars-undo lists the packages the undone update brought in
+  `/var/lib/mars-boot/held` (`NAME<TAB>VERSION`, readable by everyone; `MARS_STORE_HELD` replaces
+  it in tests). A package whose newest repo version is at or below its held version is not an
+  update: `updates()` and `state()` leave it out, and `store.installed` lists it in `held` and
+  counts it in the summary ("N held"). The rule is the same `vercmp` one mars-undo applies, so
+  the Store agrees with what pacman skips (IgnorePkg in `/etc/pacman.d/mars-undo-held.conf`)
+  even before mars-undo has dropped an ended hold. Planning needs nothing of its own: pacman's
+  `-Sup` skips the ignored names.
+
 ## Part of Mars
 
 - `$XDG_STATE_HOME/mars/store/part-of-mars` is written by `setup.sh` from `packages.txt`

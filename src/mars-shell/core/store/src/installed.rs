@@ -5,6 +5,7 @@ use mars_store_catalog::CatalogError;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::pacman::HeldPackage;
 use crate::pacman::InstallReason;
 use crate::pacman::LocalPackage;
 use crate::pacman::Update;
@@ -15,6 +16,7 @@ const MB_PER_TENTH_GB: u64 = 100;
 const TENTHS_PER_GB: u64 = 10;
 const MB_PER_GB: u64 = MB_PER_TENTH_GB * TENTHS_PER_GB;
 const UP_TO_DATE: &str = "Up to date";
+const HELD_REASON: &str = "Held: the undone update brought it, and it waits for a newer version";
 
 pub(crate) struct InstalledPage {
     pub(crate) state: Value,
@@ -26,6 +28,7 @@ struct WaitingUpdates {
     count: usize,
     bytes: u64,
     restart: bool,
+    held: usize,
 }
 
 impl Pages<'_> {
@@ -33,12 +36,14 @@ impl Pages<'_> {
         let packages = &self.live.packages;
         let apps = self.installed_apps_by_package()?;
         let updates = packages.updates();
+        let held = packages.held();
         let waiting = WaitingUpdates {
             count: updates.len(),
             bytes: updates.iter().map(|update| update.download_size).sum(),
             restart: updates
                 .iter()
                 .any(|update| self.live.restart.needs_restart(update.installed.name)),
+            held: held.len(),
         };
         let (app_updates, system_updates): (Vec<&Update<'_>>, Vec<&Update<'_>>) = updates
             .iter()
@@ -60,6 +65,7 @@ impl Pages<'_> {
                 "bytes": waiting.bytes,
                 "restart": waiting.restart,
             },
+            "held": held.iter().map(held_row).collect::<Vec<_>>(),
             "summary": waiting.summary(),
         });
         rows.extend(listed);
@@ -121,8 +127,26 @@ fn system_update_row(update: &Update<'_>) -> Value {
     })
 }
 
+fn held_row(held: &HeldPackage<'_>) -> Value {
+    json!({
+        "id": held.installed.name,
+        "name": held.installed.name,
+        "version": held.installed.version,
+        "offered": held.offered,
+        "text": HELD_REASON,
+    })
+}
+
 impl WaitingUpdates {
     fn summary(&self) -> String {
+        let waiting = self.waiting_summary();
+        match self.held {
+            0 => waiting,
+            held => format!("{waiting} · {held} held"),
+        }
+    }
+
+    fn waiting_summary(&self) -> String {
         if self.count == 0 {
             return UP_TO_DATE.to_string();
         }
@@ -159,8 +183,20 @@ mod tests {
             count,
             bytes,
             restart,
+            held: 0,
         }
         .summary()
+    }
+
+    #[test]
+    fn summary_says_how_many_packages_are_held() {
+        let waiting = WaitingUpdates {
+            count: 0,
+            bytes: 0,
+            restart: false,
+            held: 2,
+        };
+        assert_eq!(waiting.summary(), "Up to date · 2 held");
     }
 
     #[test]

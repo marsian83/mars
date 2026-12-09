@@ -264,6 +264,7 @@ impl Store {
             .env("XDG_CACHE_HOME", &cache)
             .env("XDG_STATE_HOME", &cache)
             .env("MARS_STORE_PACMAN_DB", &pacman)
+            .env("MARS_STORE_HELD", cache.join("held"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
