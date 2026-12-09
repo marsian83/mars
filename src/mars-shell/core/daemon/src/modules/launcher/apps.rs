@@ -1,13 +1,6 @@
-use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::fs;
-use std::io;
-use std::path::Path;
-use std::path::PathBuf;
-use std::time::Duration;
 
 use serde_json::Value;
-use serde_json::json;
 
 use super::act::Act;
 use super::row::Row;
@@ -16,197 +9,30 @@ use super::text::Letters;
 use super::text::Text;
 use super::text::Typos;
 use crate::util::desktop::Entry;
-use crate::util::shell_words::shell_argv;
+
+mod app;
+mod uses;
+mod windows;
+
+pub(super) use uses::Uses;
+pub(super) use uses::record_use;
+pub(super) use uses::uses_file;
+pub(super) use windows::windows_of;
+
+use app::App;
+use app::action_row;
+use app::by_window_class;
+use app::names_action;
+use app::opening;
+use windows::Window;
 
 const USED_WEIGHT: f64 = 12.0;
 const USED_MAX: f64 = 25.0;
 const WINDOW_WEIGHT: f64 = 0.92;
 const ACTION_WEIGHT: f64 = 0.9;
 const GLYPH_WINDOW: &str = "\u{f2d0}";
-const USE_HALF_LIFE: Duration = Duration::from_hours(72);
-const STAMPS_KEPT_PER_APP: usize = 20;
 const SUGGESTION_CANDIDATES: usize = 8;
 const SUGGESTIONS_SHOWN: usize = 5;
-const FOCUS_HISTORY_UNKNOWN: i64 = 99;
-const NAME_LENGTH_TIEBREAK: f64 = 100.0;
-
-#[derive(Clone, Debug, Default)]
-pub(super) struct Uses {
-    stamps_by_key: Vec<(String, Vec<f64>)>,
-}
-
-impl Uses {
-    #[must_use]
-    pub(super) fn load(path: &Path) -> Uses {
-        Uses {
-            stamps_by_key: read_stamps(path).unwrap_or_default(),
-        }
-    }
-
-    fn score(&self, key: &str, now: f64) -> f64 {
-        self.stamps_by_key
-            .iter()
-            .find(|(k, _)| k == key)
-            .map_or(0.0, |(_, stamps)| frecency(stamps, now))
-    }
-
-    fn most_used(&self, count: usize, now: f64) -> Vec<String> {
-        let mut ranked: Vec<(f64, &str)> = self
-            .stamps_by_key
-            .iter()
-            .map(|(key, stamps)| (frecency(stamps, now), key.as_str()))
-            .collect();
-        ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
-        ranked
-            .into_iter()
-            .take(count)
-            .map(|(_, key)| key.to_string())
-            .collect()
-    }
-}
-
-fn read_stamps(path: &Path) -> Option<Vec<(String, Vec<f64>)>> {
-    let file: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    let uses = file.get("uses")?.as_object()?;
-    let mut stamps_by_key = Vec::new();
-    for (key, list) in uses {
-        let Some(list) = list.as_array() else {
-            continue;
-        };
-        let stamps: Vec<f64> = list.iter().map(py_float).collect::<Option<_>>()?;
-        let start = stamps.len().saturating_sub(STAMPS_KEPT_PER_APP);
-        stamps_by_key.push((key.clone(), stamps[start..].to_vec()));
-    }
-    Some(stamps_by_key)
-}
-
-#[must_use]
-pub(super) fn uses_file(state_home: &Path) -> PathBuf {
-    state_home.join("mars/launcher.json")
-}
-
-pub(super) fn record_use(file: &Path, app_id: &str, now: f64) -> io::Result<()> {
-    let mut stamps_by_key = read_stamps(file).unwrap_or_default();
-    match stamps_by_key.iter_mut().find(|(key, _)| key == app_id) {
-        Some((_, stamps)) => stamps.push(now),
-        None => stamps_by_key.push((app_id.to_string(), vec![now])),
-    }
-    let uses: serde_json::Map<String, Value> = stamps_by_key
-        .into_iter()
-        .map(|(key, stamps)| {
-            let start = stamps.len().saturating_sub(STAMPS_KEPT_PER_APP);
-            (key, json!(stamps[start..]))
-        })
-        .collect();
-    if let Some(folder) = file.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let tmp = file.with_extension("tmp");
-    fs::write(&tmp, json!({"uses": uses}).to_string())?;
-    fs::rename(&tmp, file)
-}
-
-fn py_float(value: &Value) -> Option<f64> {
-    match value {
-        Value::Number(n) => n.as_f64(),
-        Value::Bool(b) => Some(f64::from(u8::from(*b))),
-        Value::String(s) => s.trim().parse().ok(),
-        _ => None,
-    }
-}
-
-fn frecency(stamps: &[f64], now: f64) -> f64 {
-    let half_life = USE_HALF_LIFE.as_secs_f64();
-    stamps
-        .iter()
-        .map(|stamp| 0.5f64.powf((now - stamp) / half_life))
-        .sum()
-}
-
-struct AppAction {
-    id: String,
-    label: String,
-    label_text: Text,
-    fields: Vec<(Text, f64)>,
-}
-
-struct App {
-    entry: Entry,
-    fields: Vec<(Text, f64)>,
-    actions: Vec<AppAction>,
-}
-
-impl App {
-    fn new(entry: Entry) -> App {
-        let name = entry.name.clone();
-        let fields = vec![
-            (Text::new(&name), 1.0),
-            (Text::new(&entry.generic_name), 0.85),
-            (Text::new(&entry.keywords.join(" ")), 0.85),
-            (
-                Text::new(entry.executable.rsplit('/').next().unwrap_or("")),
-                0.8,
-            ),
-            (Text::new(id_stem(&entry.id)), 0.75),
-        ];
-        let actions = entry
-            .actions
-            .iter()
-            .map(|action| AppAction {
-                id: action.id.clone(),
-                label: action.label.clone(),
-                label_text: Text::new(&action.label),
-                fields: vec![(Text::new(&action.label), 1.0), (Text::new(&name), 0.9)],
-            })
-            .collect();
-        App {
-            entry,
-            fields,
-            actions,
-        }
-    }
-
-    fn name_tiebreak(&self) -> f64 {
-        let length = u32::try_from(self.entry.name.chars().count()).unwrap_or(u32::MAX);
-        f64::from(length) / NAME_LENGTH_TIEBREAK
-    }
-}
-
-fn id_stem(desktop_id: &str) -> &str {
-    desktop_id.strip_suffix(".desktop").unwrap_or(desktop_id)
-}
-
-#[must_use]
-pub(super) fn windows_of(clients: &Value) -> Vec<Value> {
-    let mut list: Vec<Value> = clients
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|c| c.get("mapped").and_then(Value::as_bool).unwrap_or(true))
-        .filter(|c| {
-            c.get("title")
-                .and_then(Value::as_str)
-                .is_some_and(|t| !t.is_empty())
-        })
-        .cloned()
-        .collect();
-    list.sort_by_key(|c| {
-        c.get("focusHistoryID")
-            .and_then(Value::as_i64)
-            .unwrap_or(FOCUS_HISTORY_UNKNOWN)
-    });
-    list
-}
-
-struct Window {
-    address: String,
-    pid: Option<u32>,
-    title: String,
-    workspace: String,
-    app: Option<usize>,
-    name: String,
-    fields: Vec<(Text, f64)>,
-}
 
 pub(super) struct Apps {
     installed: Vec<App>,
@@ -417,63 +243,6 @@ impl Apps {
         };
         row.act = Some(Act::focus_window(&window.address));
         row
-    }
-}
-
-fn by_window_class(installed: &[App]) -> HashMap<String, usize> {
-    let mut by_class: HashMap<String, usize> = HashMap::new();
-    for (index, app) in installed.iter().enumerate() {
-        let stem = text::lower(id_stem(&app.entry.id));
-        let last_part = stem.rsplit('.').next().unwrap_or("").to_string();
-        by_class.entry(stem).or_insert(index);
-        by_class.entry(last_part).or_insert(index);
-        if let Some(wm_class) = &app.entry.wm_class {
-            by_class.insert(text::lower(wm_class), index);
-        }
-    }
-    by_class
-}
-
-fn names_action(words: &[String], action: &AppAction) -> bool {
-    words.iter().any(|w| {
-        text::text_score(w, &action.label_text, Letters::MayScatter, Typos::Refused).is_some()
-    })
-}
-
-fn action_row(app: &App, action: &AppAction, score: f64) -> Row {
-    let mut row = Row::new(
-        action.label.clone(),
-        &app.entry.name,
-        score,
-        format!("action:{}:{}", app.entry.id, action.id),
-    );
-    row.icon.clone_from(&app.entry.icon);
-    row.app_used = Some(app.entry.id.clone());
-    row.act = Some(opening(&app.entry, Some(&action.id)));
-    row
-}
-
-fn terminal_argv(entry: &Entry) -> Option<Vec<String>> {
-    let argv: Vec<String> = shell_argv(&entry.exec)?
-        .into_iter()
-        .filter(|word| !word.starts_with('%'))
-        .collect();
-    (!argv.is_empty()).then_some(argv)
-}
-
-fn opening(entry: &Entry, action: Option<&str>) -> Act {
-    if entry.terminal
-        && action.is_none()
-        && let Some(argv) = terminal_argv(entry)
-    {
-        return Act::command("spawn.cmd", json!({"argv": argv, "terminal": true}));
-    }
-    match action {
-        Some(action) => Act::command(
-            "spawn.app",
-            json!({"desktop_id": entry.id, "action": action}),
-        ),
-        None => Act::command("spawn.app", json!({"desktop_id": entry.id})),
     }
 }
 
