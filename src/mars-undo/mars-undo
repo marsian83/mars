@@ -22,6 +22,7 @@
 #                       into pacman's database; 3 when another package manager holds the lock
 #   mars-undo finish    "Finish Update", in a terminal: unlock, the upgrade, then redo
 #   mars-undo redo      after an upgrade: reinstall what the cut-off update left unfinished
+#   mars-undo uninstall the package's pre_remove: drop the undo entries, images and this state
 set -euo pipefail
 # root runs only the system's own programs; the notice runs as the user, in their session
 [ "${1:-}" = notice ] || export PATH=/usr/bin
@@ -64,6 +65,8 @@ unproven=$state/unproven-update
 cut_off_mark=$state/cut-off
 # the cut-off update's time, kept from when the mark is made: a later prepare rewrites `started`
 cut_off_when=$state/cut-off.when
+# in pacman's database folder: the entries a mend set aside until what takes their place is in
+torn=mars-undo-torn
 # this boot passed the check: an emergency shell later is someone's own
 good=/run/mars-undo/good
 crashes=3
@@ -289,6 +292,12 @@ prepare() {
     rm -f "$removals_next"; }; then
     say "couldn't note this transaction in $state (is the disk full?): a cut-off of it would go unseen"
     undo_point || true
+    return 0
+  fi
+  # the package going: an undo point now would never be armed, and its entry would stay in the
+  # menu for good (uninstall, its pre_remove, drops the last ones)
+  if grep -qxF -- -mars-undo "$targets"; then
+    say "mars-undo is being removed: no undo point"
     return 0
   fi
   undo_point || true
@@ -1053,6 +1062,27 @@ unlock() {
   mend "$@"
 }
 
+# whether pacman's database (DBPATH) has an entry for package NAME
+has_entry() {
+  local dir base
+  for dir in "$1/local/$2"-*; do
+    base=${dir##*/}
+    [ -d "$dir" ] && [ "${base%-*-*}" = "$2" ] && return 0
+  done
+  return 1
+}
+
+# the entries a mend set aside go back into pacman's database (DBPATH), never over an entry the
+# package has there now
+restore_aside() {
+  local kept base
+  for kept in "$1/$torn"/*; do
+    [ -e "$kept" ] || continue
+    base=${kept##*/}
+    if has_entry "$1" "${base%-*-*}"; then rm -rf -- "$kept"; else mv -T -- "$kept" "$1/local/$base"; fi
+  done
+}
+
 # A package the cut caught while its files were being written has an entry with no desc (libalpm
 # drops the old entry, unpacks, and writes the new one's desc and file list last): its files are
 # no package's, so any install would refuse them as another's. That entry goes, and the package
@@ -1064,29 +1094,13 @@ mend() (
   offered=$(pacman "$@" -Slq 2>/dev/null) || offered=
   lost=() files=()
   # set aside, out of local/ (pacman reads nothing else there), until what takes its place is in
-  aside=$dbpath/mars-undo-torn
+  aside=$dbpath/$torn
   mkdir -p -- "$aside" || exit 1
   # back in local/: those a mend cut off left aside, and these if this one fails (offline, a
-  # conflict); never over an entry the package has there now
-  has_entry() {
-    local dir base
-    for dir in "$dbpath/local/$1"-*; do
-      base=${dir##*/}
-      [ -d "$dir" ] && [ "${base%-*-*}" = "$1" ] && return 0
-    done
-    return 1
-  }
-  restore_aside() {
-    local kept base
-    for kept in "$aside"/*; do
-      [ -e "$kept" ] || continue
-      base=${kept##*/}
-      if has_entry "${base%-*-*}"; then rm -rf -- "$kept"; else mv -T -- "$kept" "$dbpath/local/$base"; fi
-    done
-  }
-  restore_aside || exit 1
+  # conflict)
+  restore_aside "$dbpath" || exit 1
   # never failing itself: under set -e that would be the subshell's status, a success's too
-  trap 'restore_aside || true; rmdir -- "$aside" 2>/dev/null || true' EXIT
+  trap 'restore_aside "$dbpath" || true; rmdir -- "$aside" 2>/dev/null || true' EXIT
   while IFS= read -r name; do
     [[ -n $name && $name != -* ]] || continue
     # pacman -Q still lists such an entry (its name and version are its folder's): the folder
@@ -1655,9 +1669,73 @@ after() {
   say "the update of ${when:-unknown} was undone: snapshot $number is the system, the update is kept as $kept until the next undo"
 }
 
+# pacman, as the package goes (its pre_remove): no undo entry, image or counted boot is left for
+# the menu to offer, the undo points' snapshots go back to snapper's number cleanup, and nothing
+# of this state is left for a later install to take as its own
+uninstall() {
+  local problem= dbpath name by_hand redo=() remove=()
+  by_hand="delete loader/entries/mars-undo-*.conf and EFI/mars/undo-*.efi on $esp"
+  # an open notice would offer what is gone
+  rm -f "$trouble"
+  if [ -e "$cut_off_mark" ]; then
+    while IFS= read -r name; do
+      if [[ $name == -* ]]; then remove+=("${name#-}"); elif [ -n "$name" ]; then redo+=("$name"); fi
+    done <"$cut_off_mark"
+    say "the update that was cut off is left unfinished: reinstall ${redo[*]:-nothing}; remove ${remove[*]:-nothing}"
+  fi
+  # (a package this transaction also installs, replacing this one, would get a second entry: that
+  # needs a mend cut off first)
+  dbpath=$(pacman_dbpath "")
+  if [ -d "$dbpath/$torn" ]; then
+    restore_aside "$dbpath" && rmdir -- "$dbpath/$torn" 2>/dev/null ||
+      say "couldn't put back the entries of pacman's database in $dbpath/$torn"
+  fi
+  # an undo entry may be the only one that starts, or one out of sight may still be picked: kept,
+  # with what its undo reads
+  # an automount is a mount point even when the partition behind it didn't mount: a look starts it
+  ls "$esp/" >/dev/null 2>&1 || true
+  findmnt -n -t vfat -M "$esp" >/dev/null || mount "$esp" 2>/dev/null || true
+  if ! findmnt -n -t vfat -M "$esp" >/dev/null; then
+    problem="the boot partition isn't mounted at $esp"
+  elif [ -e "$state/undone" ]; then
+    [ -z "$(undo_numbers "$esp" images)" ] || problem="the last undo isn't finished ($state/undone)"
+  elif ! main_entry "$esp" >/dev/null; then
+    [ -z "$(undo_numbers "$esp" images)" ] || problem="there's no main boot entry on $esp"
+  elif [ -n "$(undo_numbers "$esp" images)" ]; then
+    problem=$(image_trouble) || problem=
+  fi
+  if [ -z "$problem" ]; then
+    drop_leftovers "$esp" || true
+    drop_undo_points
+    reset_main_entry "$esp" || say "couldn't take the counter off the main boot entry"
+    rm -f "$esp/$prompts_given" "$esp/$prompts_given.new" || true
+    [ -z "$(undo_numbers "$esp" images)" ] || problem="some couldn't be dropped"
+  fi
+  if [ -n "$problem" ]; then
+    say "the undo entries and $state are kept: $problem. Picking one in the boot menu undoes the update, and this removal with it. Once Mars starts from its own entry, $by_hand"
+  else
+    if command -v snapper >/dev/null; then release_unfinished ""; fi
+    find "$state" -mindepth 1 -delete 2>/dev/null || say "couldn't empty $state"
+  fi
+  # read the way mkinitcpio reads them: its config, then each drop-in in version order, as shell
+  if (
+    set +eu
+    HOOKS=()
+    mapfile -d '' drop_ins < <(LC_ALL=C.UTF-8 find /etc/mkinitcpio.conf.d -maxdepth 1 -xtype f \
+      -name '*.conf' -print0 2>/dev/null | LC_ALL=C.UTF-8 sort -zV)
+    for conf in /etc/mkinitcpio.conf "${drop_ins[@]}"; do
+      [ -r "$conf" ] && . "$conf"
+    done </dev/null >/dev/null 2>&1
+    [[ " ${HOOKS[*]} " == *" mars-undo "* ]]
+  ); then
+    say "take mars-undo out of HOOKS (/etc/mkinitcpio.conf or /etc/mkinitcpio.conf.d): the boot image can't have it once it's gone"
+  fi
+  return 0
+}
+
 case ${1:-} in
-  check | initrd | after | stuck | notice | mark | give-back | undo-now | sleep-before | sleep-after) "${1//-/_}" ;;
+  check | initrd | after | stuck | notice | mark | give-back | undo-now | sleep-before | sleep-after | uninstall) "${1//-/_}" ;;
   removals) shift; note_removals "$@" ;;
   prepare | arm | unlock | finish | redo) command=$1; shift; "$command" "$@" ;;
-  *) echo "usage: mars-undo prepare|arm|check|give-back|initrd|after|undo-now|stuck|notice|unlock|mark|sleep-before|sleep-after|removals -|finish|redo [PACMAN_OPTION...]" >&2; exit 2 ;;
+  *) echo "usage: mars-undo prepare|arm|check|give-back|initrd|after|undo-now|stuck|notice|unlock|mark|sleep-before|sleep-after|uninstall|removals -|finish|redo [PACMAN_OPTION...]" >&2; exit 2 ;;
 esac

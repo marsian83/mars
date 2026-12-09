@@ -347,6 +347,20 @@ empty undo entry is refused.
     else's), `undone-notice` is written and logged, and `undone` becomes `undone-handled`.
   The "Undo the update" entry of a blessed update stays in the menu by design until the next
   update replaces it.
+- `uninstall`: the package's `pre_remove`. Drops every undo entry and image and the main
+  entry's counter, gives the undo points' snapshots back to snapper's number cleanup and empties
+  `/var/lib/mars-boot`, so the menu offers no undo once nothing would finish it and a later
+  install starts clean. Not when an undo entry may be the only one that starts (an undo `after`
+  hasn't finished, no main entry, or `image_trouble`), when the ESP can't be mounted (its
+  entries would stay out of sight), or when one couldn't be dropped: then the state stays (and
+  in the first two the ESP too), and it says how to delete the undo entries by hand once Mars
+  starts from its own. It
+  names what a cut-off mark still held (nothing finishes it after this), puts entries a `mend`
+  set aside back into pacman's database, and says when `mars-undo` is still in mkinitcpio's
+  `HOOKS`. `prepare` makes no undo point for the transaction that removes `mars-undo`
+  (`-mars-undo` among its targets): its `arm` would never run. A package that replaces or
+  conflicts with `mars-undo` goes through the same path. The `@undone-*` subvolume an undo kept
+  stays.
 
 ## Installed files
 
@@ -404,6 +418,5 @@ and `ProtectHome=yes`; the initrd's units have no users to keep out. Every verb 
   shell.
 - Restoring an older snapshot from Settings (arms the same entry with that snapshot's number and
   saved image), and the ISO's Repair mode.
-- Packaging (mars-packages).
 - The mkinitcpio hook goes into `HOOKS` only on the installer's layout: `mars-undo-initrd`
   needs `/dev/mapper/root`, and waits 90 s for it on any other.
