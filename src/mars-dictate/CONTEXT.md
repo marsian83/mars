@@ -47,6 +47,10 @@ exact zeros, on the GPU too.
 
 ## Install (install.sh)
 
+- This folder (`mars_dictate/`, `install.sh` and what it reads) is installed as
+  `$MARS_PREFIX/lib/mars/dictate` (`/usr` from a package; a dev prefix links it to the
+  checkout). The `mars-dictate` script runs `install.sh` from there and puts it on `PYTHONPATH`;
+  the venv and models stay per user in `~/.local/share/mars-dictate`.
 - Opt-in: it runs as `mars-dictate-install.service` (the dictation slice), one of the
   feature's units: enabled and started when dictation is switched on, at each login and by
   setup.sh while it is on, never before. Switching off stops it; the TERM trap marks the run

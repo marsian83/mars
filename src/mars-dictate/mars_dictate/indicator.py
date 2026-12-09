@@ -19,7 +19,7 @@ from pathlib import Path
 from . import settings
 
 SOCKET = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "mars-shell.sock"
-SEND = Path.home() / ".local/bin/mars-shell-send"
+SEND = Path(os.environ.get("MARS_PREFIX") or "/usr") / "bin/mars-shell-send"
 ENV = {k: v for k, v in os.environ.items() if k != "LD_PRELOAD"}
 MAX_TEXT = 3000  # bytes of live text per message (the socket's reads are 4096)
 
