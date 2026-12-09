@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep the system as it is: take back the undo set up for the next start
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/mars-undo/mars-undo undo-cancel
+# 3: nothing was set up, or the undo has run: there is nothing to take back, and no failure
+SuccessExitStatus=3
+# It writes the boot partition, so it stays in the system's own mounts (as mars-undo-after)
+NoNewPrivileges=yes

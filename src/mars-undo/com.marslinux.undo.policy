@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<!-- Settings > About > Update History: pkexec /usr/lib/mars-undo/mars-undo undo-to N arms the
+     restart into undo point N (or redoes, to the point an undo left). It takes the system back
+     for everyone, so an admin's password every time, everywhere; no rule says yes to it. -->
+<policyconfig>
+  <action id="com.marslinux.undo.undo-to">
+    <description>Undo or redo system updates</description>
+    <message>Settings needs an administrator's password to undo or redo updates.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mars-undo/mars-undo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">undo-to</annotate>
+  </action>
+</policyconfig>
