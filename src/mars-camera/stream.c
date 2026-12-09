@@ -1,3 +1,4 @@
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
@@ -8,7 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 #include <gio/gio.h>
@@ -19,9 +23,7 @@
 #include "camera.h"
 #include "denoise.h"
 
-#define EXIT_RESTART_NOW 75
 #define FPS_DEFAULT 30
-#define FPS_LOWEST 5
 #define KELVIN_AT_NO_WARMTH 4000
 #define KELVIN_PER_WARMTH 15
 #define KELVIN_SPREAD 200
@@ -32,30 +34,62 @@
 #define SHARPEN_OFF 44
 #define SHARPEN_MOST 64
 #define HAL_BUFFERS 10
-#define HOLD_INTERVAL_MS 25
+#define STALL_TICK_MS 25
 #define HOLD_AFTER_US 50000
 #define FEED_READ_SIZE (256 << 10)
+#define FEED_INBOX_KEEP (1 << 20)
 #define MOST_UNIT (16 << 20)
-
-enum key { EXPOSURE, SHADOWS, WARMTH, SATURATION, CONTRAST, BRIGHTNESS, SKIN, DENOISE, SHARPNESS, KEY_COUNT };
-
-static const struct {
-	const char *name;
-	double neutral;
-} keys[KEY_COUNT] = {
-	[EXPOSURE] = { "exposure", 0 },	    [SHADOWS] = { "shadows", 0 },	[WARMTH] = { "warmth", 0 },
-	[SATURATION] = { "saturation", 100 }, [CONTRAST] = { "contrast", 100 }, [BRIGHTNESS] = { "brightness", 0 },
-	[SKIN] = { "skin", 0 },		    [DENOISE] = { "denoise", 0 },	[SHARPNESS] = { "sharpness", 0 },
-};
+#define SMOOTH_FPS 23.9
+#define PREVIEW_PERMS 0660
+#define PREVIEW_HELD_MOST 16
+#define PREVIEW_KNOCKS 16
+#define RELAY_CHUNK 4096
+#define SHM_AREA_PREFIX "/dev/shm/shmpipe."
+#define ACPI_PREFIX "acpi:"
+#define CPU_BRIGHTNESS_SCALE 255.0
+#define VA_TRIAL_TIMEOUT (3 * GST_SECOND)
+#define VA_TRIAL                                                                                                         \
+	"videotestsrc num-buffers=2 ! video/x-raw,format=NV12,width=64,height=64,framerate=30/1 ! "                      \
+	"vapostproc video-direction=horiz ! video/x-raw(memory:VAMemory),format=NV12,width=32,height=32 ! tee name=t "  \
+	"t. ! queue ! vapostproc ! video/x-raw,format=YUY2,width=32,height=32 ! fakesink sync=false "                    \
+	"t. ! queue ! vacompositor start-time-selection=first ! "                                                        \
+	"video/x-raw,format=NV12,width=32,height=32,framerate=30/1 ! fakesink sync=false"
 
 struct stream;
 
 static void finish(struct stream *s, int exit_code);
 
 struct choices {
-	double value[KEY_COUNT];
+	double value[SETTING_COUNT];
 	int fps;
 	bool mirror;
+	bool effects;
+};
+
+struct options {
+	const char *camera;
+	const char *conf;
+	const char *device;
+	const char *preview;
+	enum kind kind;
+	bool kind_known;
+};
+
+struct mode {
+	guint32 format;
+	int width;
+	int height;
+	guint32 interval_num;
+	guint32 interval_den;
+	double fps;
+};
+
+struct pick {
+	struct mode best;
+	bool found;
+	int width;
+	int height;
+	bool effects;
 };
 
 struct stream {
@@ -65,18 +99,27 @@ struct stream {
 	GstElement *post;
 	GstElement *turn;
 	GstElement *feed;
-	bool remote;
+	enum kind kind;
 	int rotation;
+	int width;
+	int height;
+	gsize frame_size;
 	GstElement *plain_gate;
 	GstElement *look_gate;
+	GPtrArray *preview_parts;
+	gint preview_broken;
+	bool gpu;
 	struct denoiser *denoiser;
 	GstVideoInfo frame_info;
 	bool frame_info_known;
 	gint denoise_percent;
-	char *config_path;
+	const char *config_path;
+	const char *preview_path;
+	char *preview_sink;
+	GFile *config_file;
 	const char *source_name;
 	struct choices choices;
-	gint preview_clients;
+	int preview_clients;
 	int exit_code;
 	GMutex gate_lock;
 	bool gate_open;
@@ -103,6 +146,9 @@ static void set_number(GstElement *element, const char *property, double value)
 	} else if (G_IS_PARAM_SPEC_FLOAT(spec)) {
 		GParamSpecFloat *range = G_PARAM_SPEC_FLOAT(spec);
 		g_object_set(element, property, (float)CLAMP(value, range->minimum, range->maximum), NULL);
+	} else if (G_IS_PARAM_SPEC_DOUBLE(spec)) {
+		GParamSpecDouble *range = G_PARAM_SPEC_DOUBLE(spec);
+		g_object_set(element, property, CLAMP(value, range->minimum, range->maximum), NULL);
 	}
 }
 
@@ -141,60 +187,67 @@ static const char *direction(int rotation, bool mirror)
 	}
 }
 
-static void apply_choices(struct stream *s)
+static const char *turn_direction(const struct stream *s)
 {
-	const double *v = s->choices.value;
-	if (s->turn)
-		gst_util_set_object_arg(G_OBJECT(s->turn), "video-direction", direction(s->rotation, s->choices.mirror));
-	set_number(s->hal, "ev", v[EXPOSURE]);
-	set_number(s->hal, "wdr-level", WDR_NEUTRAL + v[SHADOWS]);
-	apply_warmth(s->hal, v[WARMTH]);
-	set_number(s->post, "saturation", v[SATURATION] / 100);
-	set_number(s->post, "contrast", v[CONTRAST] / 100);
-	set_number(s->post, "brightness", v[BRIGHTNESS]);
-	set_number(s->post, "skin-tone", SKIN_TONE_OFF + SKIN_TONE_SPAN * v[SKIN] / 100);
-	g_atomic_int_set(&s->denoise_percent, (gint)v[DENOISE]);
-	set_number(s->post, "sharpen", sharpen_for(v[SHARPNESS]));
+	return direction(s->rotation, s->choices.effects && s->choices.mirror);
 }
 
-static struct choices read_choices(const char *path)
+static struct choices in_effect(const struct choices *chosen)
 {
-	struct choices choices = { .fps = FPS_DEFAULT };
-	for (int k = 0; k < KEY_COUNT; k++)
-		choices.value[k] = keys[k].neutral;
-	FILE *file = fopen(path, "r");
-	if (!file)
+	struct choices choices = *chosen;
+	if (choices.effects)
 		return choices;
-	char line[256];
-	while (fgets(line, sizeof(line), file)) {
-		char name[64];
-		double value;
-		if (sscanf(line, " %63[a-z_] = %lf", name, &value) != 2)
-			continue;
-		if (strcmp(name, "fps") == 0)
-			choices.fps = CLAMP((int)value, FPS_LOWEST, FPS_DEFAULT);
-		if (strcmp(name, "mirror") == 0)
-			choices.mirror = value != 0;
-		for (int k = 0; k < KEY_COUNT; k++)
-			if (strcmp(name, keys[k].name) == 0)
-				choices.value[k] = value;
-	}
-	fclose(file);
+	for (int k = SETTING_FIRST_PICTURE; k < SETTING_COUNT; k++)
+		choices.value[k] = settings[k].neutral;
+	choices.mirror = false;
+	return choices;
+}
+
+static void apply_choices(struct stream *s)
+{
+	struct choices choices = in_effect(&s->choices);
+	const double *v = choices.value;
+	if (s->turn)
+		gst_util_set_object_arg(G_OBJECT(s->turn), "video-direction", turn_direction(s));
+	set_number(s->hal, "ev", v[SETTING_EXPOSURE]);
+	set_number(s->hal, "wdr-level", WDR_NEUTRAL + v[SETTING_SHADOWS]);
+	apply_warmth(s->hal, v[SETTING_WARMTH]);
+	set_number(s->post, "saturation", v[SETTING_SATURATION] / 100);
+	set_number(s->post, "contrast", v[SETTING_CONTRAST] / 100);
+	set_number(s->post, "brightness", s->gpu ? v[SETTING_BRIGHTNESS] : v[SETTING_BRIGHTNESS] / CPU_BRIGHTNESS_SCALE);
+	set_number(s->post, "skin-tone", SKIN_TONE_OFF + SKIN_TONE_SPAN * v[SETTING_SKIN] / 100);
+	g_atomic_int_set(&s->denoise_percent, (gint)v[SETTING_DENOISE]);
+	set_number(s->post, "sharpen", sharpen_for(v[SETTING_SHARPNESS]));
+}
+
+static struct choices read_choices(const char *path, enum kind kind)
+{
+	struct choices choices;
+	bool have[SETTING_COUNT];
+	read_settings(path, kind, choices.value, have);
+	const struct setting *fps = &settings[SETTING_FPS];
+	choices.fps = (int)CLAMP(choices.value[SETTING_FPS], fps->lowest, fps->highest);
+	choices.mirror = choices.value[SETTING_MIRROR] != 0;
+	choices.effects = choices.value[SETTING_EFFECTS] != 0;
 	return choices;
 }
 
 static void on_config_changed(GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEvent event, gpointer data)
 {
 	(void)monitor;
-	(void)file;
-	(void)other;
 	struct stream *s = data;
 	if (event != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT && event != G_FILE_MONITOR_EVENT_CREATED &&
-	    event != G_FILE_MONITOR_EVENT_MOVED_IN && event != G_FILE_MONITOR_EVENT_RENAMED)
+	    event != G_FILE_MONITOR_EVENT_MOVED_IN && event != G_FILE_MONITOR_EVENT_RENAMED &&
+	    event != G_FILE_MONITOR_EVENT_DELETED && event != G_FILE_MONITOR_EVENT_MOVED_OUT)
 		return;
-	struct choices choices = read_choices(s->config_path);
-	if (choices.fps != s->choices.fps && !s->remote) {
-		finish(s, EXIT_RESTART_NOW);
+	GFile *changed = event == G_FILE_MONITOR_EVENT_RENAMED ? other : file;
+	if (!changed || !g_file_equal(changed, s->config_file))
+		return;
+	struct choices choices = read_choices(s->config_path, s->kind);
+	bool new_rate = s->kind == BUILTIN && choices.fps != s->choices.fps;
+	bool new_pipeline = s->kind == USB && choices.effects != s->choices.effects;
+	if (new_rate || new_pipeline) {
+		finish(s, CAMERA_EXIT_RESTART_NOW);
 		return;
 	}
 	s->choices = choices;
@@ -227,21 +280,66 @@ static int sensor_rotation(void)
 	return rotation;
 }
 
-static bool hal_available(void)
+static bool element_exists(const char *name)
 {
-	if (access("/dev/ipu7-psys0", R_OK | W_OK) != 0)
-		return false;
-	GstElementFactory *factory = gst_element_factory_find("icamerasrc");
+	GstElementFactory *factory = gst_element_factory_find(name);
 	if (!factory)
 		return false;
 	gst_object_unref(factory);
 	return true;
 }
 
+static bool va_works(void)
+{
+	if (!element_exists("vapostproc") || !element_exists("vacompositor"))
+		return false;
+	GError *error = NULL;
+	GstElement *trial = gst_parse_launch(VA_TRIAL, &error);
+	if (error) {
+		g_error_free(error);
+		if (trial)
+			gst_object_unref(trial);
+		return false;
+	}
+	bool works = false;
+	if (gst_element_set_state(trial, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE) {
+		GstBus *bus = gst_element_get_bus(trial);
+		GstMessage *end = gst_bus_timed_pop_filtered(bus, VA_TRIAL_TIMEOUT, GST_MESSAGE_EOS | GST_MESSAGE_ERROR);
+		works = end && GST_MESSAGE_TYPE(end) == GST_MESSAGE_EOS;
+		if (end)
+			gst_message_unref(end);
+		gst_object_unref(bus);
+	}
+	gst_element_set_state(trial, GST_STATE_NULL);
+	gst_object_unref(trial);
+	return works;
+}
+
+static bool hal_available(void)
+{
+	int fd = open(CAMERA_PSYS, O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	close(fd);
+	return element_exists("icamerasrc");
+}
+
+static char *firmware_path(const char *camera)
+{
+	if (!g_str_has_prefix(camera, ACPI_PREFIX))
+		return NULL;
+	char *file = g_build_filename("/sys/bus/acpi/devices", camera + strlen(ACPI_PREFIX), "path", NULL);
+	char *path = NULL;
+	if (g_file_get_contents(file, &path, NULL, NULL))
+		g_strstrip(path);
+	g_free(file);
+	return path;
+}
+
 static char *camera_source(bool hal, int fps)
 {
 	if (!hal)
-		return g_strdup_printf("libcamerasrc ! video/x-raw,width=%d,height=%d,framerate=%d/1 ! identity name=clean",
+		return g_strdup_printf("libcamerasrc name=lib ! video/x-raw,width=%d,height=%d,framerate=%d/1 ! identity name=clean",
 				       CAMERA_WIDTH, CAMERA_HEIGHT, fps);
 	return g_strdup_printf("icamerasrc name=hal buffer-count=%d blc-area-mode=on ae-region=\"%d,%d,%d,%d,1;\" ! "
 			       "video/x-raw,format=NV12,width=%d,height=%d,framerate=%d/1 ! identity name=clean",
@@ -250,36 +348,326 @@ static char *camera_source(bool hal, int fps)
 			       CAMERA_HEIGHT, fps);
 }
 
-static char *remote_source(void)
+static char *remote_source(bool gpu)
 {
-	return g_strdup("appsrc name=feed is-live=true do-timestamp=true format=time "
-			"caps=\"video/x-h264,stream-format=byte-stream,alignment=au\" ! h264parse ! vah264dec");
+	const char *decoder = gpu && element_exists("vah264dec") ? "vah264dec"
+			      : element_exists("avdec_h264")       ? "avdec_h264"
+							   : "openh264dec";
+	return g_strdup_printf("appsrc name=feed is-live=true do-timestamp=true format=time "
+			       "caps=\"video/x-h264,stream-format=byte-stream,alignment=au\" ! h264parse ! %s",
+			       decoder);
 }
 
-static char *pipeline_description(const char *source, const char *turn_options, const char *turn,
-				  const char *preview_socket)
+static bool is_jpeg(guint32 format)
+{
+	return format == V4L2_PIX_FMT_MJPEG || format == V4L2_PIX_FMT_JPEG;
+}
+
+static int format_rank(guint32 format, bool effects)
+{
+	switch (format) {
+	case V4L2_PIX_FMT_YUYV:
+		return effects ? 2 : 3;
+	case V4L2_PIX_FMT_NV12:
+		return effects ? 3 : 2;
+	case V4L2_PIX_FMT_MJPEG:
+	case V4L2_PIX_FMT_JPEG:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+static int rate_rank(double fps)
+{
+	if (fps >= SMOOTH_FPS && fps <= FPS_DEFAULT + 0.5)
+		return 2;
+	return fps > FPS_DEFAULT ? 1 : 0;
+}
+
+static bool rate_better(double a, double b)
+{
+	int rank_a = rate_rank(a), rank_b = rate_rank(b);
+	if (rank_a != rank_b)
+		return rank_a > rank_b;
+	return rank_a == 1 ? a < b : a > b;
+}
+
+static void consider_interval(struct mode *mode, guint32 num, guint32 den)
+{
+	if (!num || !den)
+		return;
+	double fps = (double)den / num;
+	if (mode->fps > 0 && !rate_better(fps, mode->fps))
+		return;
+	mode->interval_num = num;
+	mode->interval_den = den;
+	mode->fps = fps;
+}
+
+static void find_rate(int fd, struct mode *mode)
+{
+	struct v4l2_frmivalenum interval = {
+		.pixel_format = mode->format,
+		.width = (guint32)mode->width,
+		.height = (guint32)mode->height,
+	};
+	for (interval.index = 0; ioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &interval) == 0; interval.index++) {
+		if (interval.type == V4L2_FRMIVAL_TYPE_DISCRETE) {
+			consider_interval(mode, interval.discrete.numerator, interval.discrete.denominator);
+			continue;
+		}
+		struct v4l2_fract shortest = interval.stepwise.min, longest = interval.stepwise.max;
+		consider_interval(mode, shortest.numerator, shortest.denominator);
+		if (shortest.denominator && longest.denominator &&
+			(double)shortest.numerator / shortest.denominator <= 1.0 / FPS_DEFAULT &&
+			(double)longest.numerator / longest.denominator >= 1.0 / FPS_DEFAULT)
+			consider_interval(mode, 1, FPS_DEFAULT);
+		break;
+	}
+}
+
+static bool mode_fits(const struct mode *mode)
+{
+	return mode->width <= CAMERA_WIDTH && mode->height <= CAMERA_HEIGHT;
+}
+
+static bool better_mode(const struct mode *a, const struct mode *b, const struct pick *pick)
+{
+	bool smooth_a = a->fps >= SMOOTH_FPS, smooth_b = b->fps >= SMOOTH_FPS;
+	bool exact_a = smooth_a && a->width == pick->width && a->height == pick->height;
+	bool exact_b = smooth_b && b->width == pick->width && b->height == pick->height;
+	if (exact_a != exact_b)
+		return exact_a;
+	bool fits_a = mode_fits(a), fits_b = mode_fits(b);
+	if (fits_a != fits_b)
+		return fits_a;
+	if (smooth_a != smooth_b)
+		return smooth_a;
+	if (!smooth_a && a->fps != b->fps)
+		return a->fps > b->fps;
+	long area_a = (long)a->width * a->height, area_b = (long)b->width * b->height;
+	if (area_a != area_b)
+		return fits_a ? area_a > area_b : area_a < area_b;
+	int rank_a = format_rank(a->format, pick->effects), rank_b = format_rank(b->format, pick->effects);
+	if (rank_a != rank_b)
+		return rank_a > rank_b;
+	return rate_better(a->fps, b->fps);
+}
+
+static void consider_size(int fd, guint32 format, int width, int height, struct pick *pick)
+{
+	if (width <= 0 || height <= 0)
+		return;
+	struct mode mode = { .format = format, .width = width, .height = height };
+	find_rate(fd, &mode);
+	if (!pick->found || better_mode(&mode, &pick->best, pick)) {
+		pick->best = mode;
+		pick->found = true;
+	}
+}
+
+static int on_step(guint32 wanted, guint32 least, guint32 most, guint32 step)
+{
+	if (wanted < least)
+		return -1;
+	if (wanted > most)
+		wanted = most;
+	if (step > 1)
+		wanted = least + (wanted - least) / step * step;
+	return (int)wanted;
+}
+
+static void consider_range(int fd, guint32 format, const struct v4l2_frmsize_stepwise *range, struct pick *pick)
+{
+	int width = on_step((guint32)pick->width, range->min_width, range->max_width, range->step_width);
+	int height = on_step((guint32)pick->height, range->min_height, range->max_height, range->step_height);
+	if (width == pick->width && height == pick->height)
+		consider_size(fd, format, width, height, pick);
+	consider_size(fd, format, on_step(CAMERA_WIDTH, range->min_width, range->max_width, range->step_width),
+			  on_step(CAMERA_HEIGHT, range->min_height, range->max_height, range->step_height), pick);
+}
+
+static bool pick_mode(const char *device, struct pick *pick)
+{
+	int fd = open(device, O_RDWR | O_CLOEXEC);
+	if (fd < 0) {
+		fprintf(stderr, "mars-camera-stream: %s: %s\n", device, strerror(errno));
+		return false;
+	}
+	struct v4l2_fmtdesc format = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE };
+	for (format.index = 0; ioctl(fd, VIDIOC_ENUM_FMT, &format) == 0; format.index++) {
+		if (!format_rank(format.pixelformat, pick->effects))
+			continue;
+		struct v4l2_frmsizeenum size = { .pixel_format = format.pixelformat };
+		for (size.index = 0; ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &size) == 0; size.index++) {
+			if (size.type == V4L2_FRMSIZE_TYPE_DISCRETE) {
+				consider_size(fd, format.pixelformat, (int)size.discrete.width, (int)size.discrete.height, pick);
+				continue;
+			}
+			consider_range(fd, format.pixelformat, &size.stepwise, pick);
+			break;
+		}
+	}
+	close(fd);
+	return pick->found;
+}
+
+static char *mode_caps(const struct mode *mode)
+{
+	const char *media = is_jpeg(mode->format) ? "image/jpeg" : "video/x-raw";
+	const char *format = is_jpeg(mode->format)                ? ""
+				 : mode->format == V4L2_PIX_FMT_NV12 ? ",format=NV12"
+									 : ",format=YUY2";
+	if (!mode->interval_num)
+		return g_strdup_printf("%s%s,width=%d,height=%d", media, format, mode->width, mode->height);
+	return g_strdup_printf("%s%s,width=%d,height=%d,framerate=%u/%u", media, format, mode->width, mode->height,
+				   mode->interval_den, mode->interval_num);
+}
+
+static char *usb_source(const char *device, const struct mode *mode, int width, int height, bool effects, bool gpu)
+{
+	bool jpeg = is_jpeg(mode->format);
+	bool va = gpu && jpeg && element_exists("vajpegdec");
+	char *caps = mode_caps(mode);
+	char *source;
+	if (effects) {
+		const char *to_nv12 = mode->format == V4L2_PIX_FMT_NV12 ? ""
+					  : !jpeg ? " ! videoconvert ! video/x-raw,format=NV12"
+					  : va    ? " ! jpegparse ! vajpegdec ! vapostproc ! video/x-raw,format=NV12"
+						  : " ! jpegparse ! jpegdec ! videoconvert ! video/x-raw,format=NV12";
+		source = g_strdup_printf("v4l2src device=\"%s\" ! %s%s ! identity name=clean", device, caps, to_nv12);
+	} else if (mode->format == V4L2_PIX_FMT_YUYV && mode->width == width && mode->height == height) {
+		source = g_strdup_printf("v4l2src device=\"%s\" ! %s", device, caps);
+	} else {
+		const char *to_yuy2 = !jpeg ? "videoconvertscale add-borders=true"
+					  : va  ? "jpegparse ! vajpegdec ! vapostproc add-borders=true"
+						: "jpegparse ! jpegdec ! videoconvertscale add-borders=true";
+		source = g_strdup_printf("v4l2src device=\"%s\" ! %s ! %s ! video/x-raw,format=YUY2,width=%d,height=%d", device,
+					 caps, to_yuy2, width, height);
+	}
+	g_free(caps);
+	return source;
+}
+
+static char *pipeline_description(const char *source, bool effects, bool gpu, const char *turn_options,
+				  const char *turn, int width, int height, const char *rate, const char *preview_socket)
 {
 	const char *branch = "queue max-size-buffers=2";
-	char *picture = g_strdup_printf("video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d", PREVIEW_WIDTH,
-					PREVIEW_HEIGHT);
-	char *description = g_strdup_printf(
-		"%s ! vapostproc name=turn %svideo-direction=%s ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d ! tee name=camera "
-		"camera. ! %s ! vapostproc name=post ! video/x-raw(memory:VAMemory),format=NV12 ! tee name=looked "
-		"looked. ! %s ! vapostproc ! video/x-raw,format=YUY2,width=%d,height=%d ! fakesink name=out signal-handoffs=true sync=false "
-		"camera. ! %s ! valve name=plain_gate drop=true ! vapostproc ! %s ! stack.sink_0 "
-		"looked. ! %s ! valve name=look_gate drop=true ! vapostproc ! %s ! stack.sink_1 "
-		"vacompositor name=stack sink_1::ypos=%d ! "
-		"video/x-raw,format=NV12,width=%d,height=%d ! shmsink socket-path=%s wait-for-connection=false sync=false async=false",
-		source, turn_options, turn, CAMERA_WIDTH, CAMERA_HEIGHT, branch, branch, CAMERA_WIDTH, CAMERA_HEIGHT,
-		branch, picture, branch, picture, PREVIEW_HEIGHT, PREVIEW_WIDTH, 2 * PREVIEW_HEIGHT, preview_socket);
-	g_free(picture);
-	return description;
+	const char *out = "fakesink name=out signal-handoffs=true sync=false";
+	const char *plain = "camera";
+	GString *description = g_string_new(source);
+	if (effects && gpu) {
+		g_string_append_printf(description,
+			" ! vapostproc name=turn %svideo-direction=%s ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d ! tee name=camera "
+			"camera. ! %s ! vapostproc name=post ! video/x-raw(memory:VAMemory),format=NV12 ! tee name=looked "
+			"looked. ! %s ! vapostproc ! video/x-raw,format=YUY2,width=%d,height=%d ! %s",
+			turn_options, turn, width, height, branch, branch, width, height, out);
+	} else if (effects) {
+		g_string_append_printf(description,
+			" ! videoflip name=turn video-direction=%s ! videoconvertscale add-borders=true ! "
+			"video/x-raw,format=I420,width=%d,height=%d ! tee name=camera "
+			"camera. ! %s ! videobalance name=post ! tee name=looked "
+			"looked. ! %s ! videoconvertscale ! video/x-raw,format=YUY2,width=%d,height=%d ! %s",
+			turn, width, height, branch, branch, width, height, out);
+	} else if (preview_socket) {
+		g_string_append_printf(description, " ! tee name=looked looked. ! %s ! %s", branch, out);
+		plain = "looked";
+	} else {
+		g_string_append_printf(description, " ! %s", out);
+	}
+	if (preview_socket) {
+		char *picture = gpu ? g_strdup_printf("vapostproc ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d",
+						      PREVIEW_WIDTH, PREVIEW_HEIGHT)
+				    : g_strdup_printf("videoconvertscale ! video/x-raw,format=NV12,width=%d,height=%d",
+						      PREVIEW_WIDTH, PREVIEW_HEIGHT);
+		g_string_append_printf(description,
+			" %s. ! %s name=plain_branch ! valve name=plain_gate drop=true ! %s ! stack.sink_0 "
+			"looked. ! %s name=look_branch ! valve name=look_gate drop=true ! %s ! stack.sink_1 "
+			"%s name=stack start-time-selection=first sink_1::ypos=%d ! "
+			"video/x-raw,format=NV12,width=%d,height=%d,framerate=%s ! "
+			"shmsink name=preview socket-path=\"%s\" wait-for-connection=false sync=false async=false",
+			plain, branch, picture, branch, picture, gpu ? "vacompositor" : "compositor", PREVIEW_HEIGHT,
+			PREVIEW_WIDTH, 2 * PREVIEW_HEIGHT, rate, preview_socket);
+		g_free(picture);
+	}
+	return g_string_free(description, FALSE);
 }
 
-static void open_preview_gates(struct stream *s, bool open)
+static void share_preview_memory(const char *preview_socket)
 {
+	char *folder = g_path_get_dirname(preview_socket);
+	char acl[1024];
+	ssize_t size = getxattr(folder, "system.posix_acl_default", acl, sizeof(acl));
+	g_free(folder);
+	if (size <= 0)
+		return;
+	DIR *fds = opendir("/proc/self/fd");
+	if (!fds)
+		return;
+	struct dirent *entry;
+	while ((entry = readdir(fds))) {
+		char fd_path[300], target[256];
+		snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%s", entry->d_name);
+		ssize_t length = readlink(fd_path, target, sizeof(target) - 1);
+		if (length <= 0)
+			continue;
+		target[length] = '\0';
+		if (g_str_has_prefix(target, SHM_AREA_PREFIX) &&
+			fsetxattr(atoi(entry->d_name), "system.posix_acl_access", acl, (size_t)size, 0) < 0)
+			perror("mars-camera-stream: sharing the preview");
+	}
+	closedir(fds);
+}
+
+static void loopback_size(int *width, int *height)
+{
+	*width = CAMERA_WIDTH;
+	*height = CAMERA_HEIGHT;
+	struct v4l2_format format = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
+	if (ioctl(CAMERA_FRAMES_FD, VIDIOC_G_FMT, &format) < 0 || format.fmt.pix.pixelformat != V4L2_PIX_FMT_YUYV ||
+		!format.fmt.pix.width || !format.fmt.pix.height)
+		return;
+	*width = (int)format.fmt.pix.width;
+	*height = (int)format.fmt.pix.height;
+}
+
+static void follow_preview_gates_locked(struct stream *s)
+{
+	if (!s->plain_gate || !s->look_gate)
+		return;
+	bool open = s->gate_open && s->preview_clients > 0 && !g_atomic_int_get(&s->preview_broken);
 	g_object_set(s->plain_gate, "drop", !open, NULL);
 	g_object_set(s->look_gate, "drop", !open, NULL);
+}
+
+static void break_preview(struct stream *s, const char *why)
+{
+	if (!g_atomic_int_compare_and_exchange(&s->preview_broken, 0, 1))
+		return;
+	fprintf(stderr, "mars-camera-stream: the preview stopped (%s); the camera goes on without it\n", why);
+	g_mutex_lock(&s->gate_lock);
+	follow_preview_gates_locked(s);
+	g_mutex_unlock(&s->gate_lock);
+}
+
+static GstPadProbeReturn on_preview_frame(GstPad *pad, GstPadProbeInfo *info, gpointer data)
+{
+	struct stream *s = data;
+	if (g_atomic_int_get(&s->preview_broken))
+		return GST_PAD_PROBE_DROP;
+	GstPad *peer = gst_pad_get_peer(pad);
+	if (!peer)
+		return GST_PAD_PROBE_DROP;
+	GstFlowReturn flow = GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER_LIST
+				     ? gst_pad_chain_list(peer, GST_PAD_PROBE_INFO_BUFFER_LIST(info))
+				     : gst_pad_chain(peer, GST_PAD_PROBE_INFO_BUFFER(info));
+	gst_object_unref(peer);
+	GST_PAD_PROBE_INFO_DATA(info) = NULL;
+	if (flow < GST_FLOW_EOS)
+		break_preview(s, gst_flow_get_name(flow));
+	GST_PAD_PROBE_INFO_FLOW_RETURN(info) = GST_FLOW_OK;
+	return GST_PAD_PROBE_HANDLED;
 }
 
 static void on_preview_client(GstElement *sink, gint client, gpointer data)
@@ -287,8 +675,10 @@ static void on_preview_client(GstElement *sink, gint client, gpointer data)
 	(void)sink;
 	(void)client;
 	struct stream *s = data;
-	if (g_atomic_int_add(&s->preview_clients, 1) == 0)
-		open_preview_gates(s, true);
+	g_mutex_lock(&s->gate_lock);
+	s->preview_clients++;
+	follow_preview_gates_locked(s);
+	g_mutex_unlock(&s->gate_lock);
 }
 
 static void on_preview_client_gone(GstElement *sink, gint client, gpointer data)
@@ -296,8 +686,231 @@ static void on_preview_client_gone(GstElement *sink, gint client, gpointer data)
 	(void)sink;
 	(void)client;
 	struct stream *s = data;
-	if (g_atomic_int_dec_and_test(&s->preview_clients))
-		open_preview_gates(s, false);
+	g_mutex_lock(&s->gate_lock);
+	if (s->preview_clients > 0)
+		s->preview_clients--;
+	follow_preview_gates_locked(s);
+	g_mutex_unlock(&s->gate_lock);
+}
+
+enum shm_command_type { SHM_NEW_AREA = 1, SHM_NEW_BUFFER = 3, SHM_ACK_BUFFER = 4 };
+
+struct shm_command {
+	unsigned int type;
+	int area_id;
+	union {
+		struct {
+			size_t size;
+			unsigned int path_size;
+		} new_area;
+		struct {
+			unsigned long offset;
+			unsigned long size;
+		} buffer;
+		struct {
+			unsigned long offset;
+		} ack;
+	} payload;
+};
+
+struct held_frame {
+	int area_id;
+	unsigned long offset;
+	guint64 number;
+};
+
+struct viewer {
+	int client;
+	int sink;
+	guint client_watch;
+	guint sink_watch;
+	bool greeted;
+	bool leaving;
+	struct shm_command down;
+	gsize down_length;
+	gsize path_left;
+	struct shm_command up;
+	gsize up_length;
+	struct held_frame held[PREVIEW_HELD_MOST];
+	int held_count;
+	guint64 sent;
+};
+
+static void viewer_free(struct viewer *v)
+{
+	if (v->client_watch)
+		g_source_remove(v->client_watch);
+	g_source_remove(v->sink_watch);
+	if (v->client >= 0)
+		close(v->client);
+	close(v->sink);
+	g_free(v);
+}
+
+static void viewer_leave(struct viewer *v)
+{
+	if (v->client >= 0) {
+		g_source_remove(v->client_watch);
+		v->client_watch = 0;
+		close(v->client);
+		v->client = -1;
+	}
+	v->leaving = true;
+	if (v->greeted)
+		viewer_free(v);
+}
+
+static bool viewer_hold(struct viewer *v, const struct shm_command *command)
+{
+	v->sent++;
+	if (v->held_count == PREVIEW_HELD_MOST ||
+	    (v->held_count > 0 && v->sent - v->held[0].number >= PREVIEW_HELD_MOST))
+		return false;
+	v->held[v->held_count++] =
+		(struct held_frame){ .area_id = command->area_id, .offset = command->payload.buffer.offset, .number = v->sent };
+	return true;
+}
+
+static bool viewer_let_go(struct viewer *v, const struct shm_command *ack)
+{
+	for (int i = 0; i < v->held_count; i++) {
+		if (v->held[i].area_id != ack->area_id || v->held[i].offset != ack->payload.ack.offset)
+			continue;
+		memmove(&v->held[i], &v->held[i + 1], (size_t)(v->held_count - i - 1) * sizeof(v->held[0]));
+		v->held_count--;
+		return true;
+	}
+	return false;
+}
+
+static bool viewer_heard_sink(struct viewer *v, const guint8 *bytes, gsize length)
+{
+	while (length > 0) {
+		if (v->path_left > 0) {
+			gsize step = MIN(v->path_left, length);
+			v->path_left -= step;
+			bytes += step;
+			length -= step;
+			v->greeted = v->greeted || v->path_left == 0;
+			continue;
+		}
+		gsize step = MIN(sizeof(v->down) - v->down_length, length);
+		memcpy((guint8 *)&v->down + v->down_length, bytes, step);
+		v->down_length += step;
+		bytes += step;
+		length -= step;
+		if (v->down_length < sizeof(v->down))
+			break;
+		v->down_length = 0;
+		if (v->down.type == SHM_NEW_AREA) {
+			v->path_left = v->down.payload.new_area.path_size;
+			v->greeted = v->greeted || v->path_left == 0;
+		} else if (v->down.type == SHM_NEW_BUFFER && !viewer_hold(v, &v->down)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool viewer_heard_client(struct viewer *v, const guint8 *bytes, gsize length)
+{
+	while (length > 0) {
+		gsize step = MIN(sizeof(v->up) - v->up_length, length);
+		memcpy((guint8 *)&v->up + v->up_length, bytes, step);
+		v->up_length += step;
+		bytes += step;
+		length -= step;
+		if (v->up_length < sizeof(v->up))
+			break;
+		v->up_length = 0;
+		if (v->up.type != SHM_ACK_BUFFER || !viewer_let_go(v, &v->up) ||
+		    send(v->sink, &v->up, sizeof(v->up), MSG_DONTWAIT | MSG_NOSIGNAL) != (ssize_t)sizeof(v->up))
+			return false;
+	}
+	return true;
+}
+
+static gboolean on_viewer_sink(gint fd, GIOCondition condition, gpointer data)
+{
+	(void)condition;
+	struct viewer *v = data;
+	guint8 bytes[RELAY_CHUNK];
+	ssize_t got = recv(fd, bytes, sizeof(bytes), MSG_DONTWAIT);
+	if (got < 0 && (errno == EINTR || errno == EAGAIN))
+		return G_SOURCE_CONTINUE;
+	if (got <= 0) {
+		viewer_free(v);
+		return G_SOURCE_CONTINUE;
+	}
+	bool kept = viewer_heard_sink(v, bytes, (gsize)got);
+	if (v->leaving) {
+		if (v->greeted)
+			viewer_free(v);
+	} else if (!kept) {
+		fprintf(stderr, "mars-camera-stream: a preview viewer held %d frames; it was let go\n", PREVIEW_HELD_MOST);
+		viewer_leave(v);
+	} else if (send(v->client, bytes, (size_t)got, MSG_DONTWAIT | MSG_NOSIGNAL) != got) {
+		viewer_leave(v);
+	}
+	return G_SOURCE_CONTINUE;
+}
+
+static gboolean on_viewer_client(gint fd, GIOCondition condition, gpointer data)
+{
+	(void)condition;
+	struct viewer *v = data;
+	guint8 bytes[RELAY_CHUNK];
+	ssize_t got = recv(fd, bytes, sizeof(bytes), MSG_DONTWAIT);
+	if (got < 0 && (errno == EINTR || errno == EAGAIN))
+		return G_SOURCE_CONTINUE;
+	if (got <= 0 || !viewer_heard_client(v, bytes, (gsize)got))
+		viewer_leave(v);
+	return G_SOURCE_CONTINUE;
+}
+
+static gboolean on_viewer_knock(gint fd, GIOCondition condition, gpointer data)
+{
+	(void)condition;
+	struct stream *s = data;
+	int client = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+	if (client < 0)
+		return G_SOURCE_CONTINUE;
+	struct sockaddr_un address = { .sun_family = AF_UNIX };
+	g_strlcpy(address.sun_path, s->preview_sink, sizeof(address.sun_path));
+	int sink = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	if (sink < 0 || connect(sink, (struct sockaddr *)&address, sizeof(address)) < 0) {
+		if (sink >= 0)
+			close(sink);
+		close(client);
+		return G_SOURCE_CONTINUE;
+	}
+	struct viewer *v = g_new0(struct viewer, 1);
+	v->client = client;
+	v->sink = sink;
+	v->client_watch = g_unix_fd_add(client, G_IO_IN | G_IO_HUP | G_IO_ERR, on_viewer_client, v);
+	v->sink_watch = g_unix_fd_add(sink, G_IO_IN | G_IO_HUP | G_IO_ERR, on_viewer_sink, v);
+	return G_SOURCE_CONTINUE;
+}
+
+static bool listen_for_viewers(struct stream *s, const char *path)
+{
+	struct sockaddr_un address = { .sun_family = AF_UNIX };
+	int door = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	if (door < 0 || g_strlcpy(address.sun_path, path, sizeof(address.sun_path)) >= sizeof(address.sun_path) ||
+	    bind(door, (struct sockaddr *)&address, sizeof(address)) < 0) {
+		perror("mars-camera-stream: the preview socket");
+		if (door >= 0)
+			close(door);
+		return false;
+	}
+	if (chmod(path, PREVIEW_PERMS) < 0 || listen(door, PREVIEW_KNOCKS) < 0) {
+		perror("mars-camera-stream: the preview socket");
+		close(door);
+		unlink(path);
+		return false;
+	}
+	g_unix_fd_add(door, G_IO_IN, on_viewer_knock, s);
+	return true;
 }
 
 static GstPadProbeReturn on_clean_frame(GstPad *pad, GstPadProbeInfo *info, gpointer data)
@@ -366,17 +979,21 @@ static bool put_frame(struct stream *s, int fd, GstBuffer *buffer, bool from_sta
 	GstVideoFrame frame;
 	if (!s->out_known || !gst_video_frame_map(&frame, &s->out_info, buffer, GST_MAP_READ))
 		return false;
+	if (GST_VIDEO_FRAME_WIDTH(&frame) != s->width || GST_VIDEO_FRAME_HEIGHT(&frame) != s->height) {
+		gst_video_frame_unmap(&frame);
+		return false;
+	}
 	const guint8 *data = GST_VIDEO_FRAME_PLANE_DATA(&frame, 0);
 	gsize stride = (gsize)GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0);
-	gsize row = CAMERA_WIDTH * 2;
+	gsize row = (gsize)s->width * 2;
 	if (stride != row) {
 		if (!s->packed)
-			s->packed = g_malloc(CAMERA_FRAME_SIZE);
-		for (gsize y = 0; y < CAMERA_HEIGHT; y++)
+			s->packed = g_malloc(s->frame_size);
+		for (gsize y = 0; y < (gsize)s->height; y++)
 			memcpy(s->packed + y * row, data + y * stride, row);
 		data = s->packed;
 	}
-	bool written = write_all(fd, data, CAMERA_FRAME_SIZE, from_start);
+	bool written = write_all(fd, data, s->frame_size, from_start);
 	gst_video_frame_unmap(&frame);
 	return written;
 }
@@ -414,6 +1031,7 @@ static void open_gate(struct stream *s)
 {
 	g_mutex_lock(&s->gate_lock);
 	s->gate_open = true;
+	follow_preview_gates_locked(s);
 	if (s->waiting)
 		show_locked(s, s->waiting);
 	gst_buffer_replace(&s->waiting, NULL);
@@ -425,6 +1043,7 @@ static void close_gate(struct stream *s)
 	g_mutex_lock(&s->gate_lock);
 	bool held = s->shown && put_frame(s, CAMERA_HELD_FD, s->shown, true);
 	s->gate_open = false;
+	follow_preview_gates_locked(s);
 	gst_buffer_replace(&s->shown, NULL);
 	gst_buffer_replace(&s->waiting, NULL);
 	g_mutex_unlock(&s->gate_lock);
@@ -455,6 +1074,8 @@ static gboolean on_gate(gint fd, GIOCondition condition, gpointer data)
 			open_gate(s);
 		else if (said[i] == CAMERA_GATE_CLOSE)
 			close_gate(s);
+		else if (said[i] == CAMERA_GATE_SHARE && s->preview_path)
+			share_preview_memory(s->preview_path);
 	}
 	return G_SOURCE_CONTINUE;
 }
@@ -474,7 +1095,7 @@ static void push_unit(struct stream *s, const guint8 *unit, gsize length)
 	int rotation = unit[1] | unit[2] << 8;
 	if (rotation != s->rotation) {
 		s->rotation = rotation;
-		gst_util_set_object_arg(G_OBJECT(s->turn), "video-direction", direction(s->rotation, s->choices.mirror));
+		gst_util_set_object_arg(G_OBJECT(s->turn), "video-direction", turn_direction(s));
 	}
 	GstBuffer *buffer = gst_buffer_new_memdup(unit + CAMERA_AU_HEADER_SIZE, length - CAMERA_AU_HEADER_SIZE);
 	if (!(unit[0] & CAMERA_KEYFRAME_BIT))
@@ -488,38 +1109,39 @@ static gboolean on_feed(gint fd, GIOCondition condition, gpointer data)
 {
 	(void)condition;
 	struct stream *s = data;
-	for (;;) {
-		if (s->inbox_size - s->inbox_length < FEED_READ_SIZE) {
-			s->inbox_size = s->inbox_length + FEED_READ_SIZE;
-			s->inbox = g_realloc(s->inbox, s->inbox_size);
-		}
-		ssize_t got = read(fd, s->inbox + s->inbox_length, s->inbox_size - s->inbox_length);
-		if (got < 0 && errno == EINTR)
-			continue;
-		if (got < 0 && errno == EAGAIN)
-			return G_SOURCE_CONTINUE;
-		if (got <= 0) {
-			finish(s, 0);
+	if (s->inbox_size - s->inbox_length < FEED_READ_SIZE) {
+		s->inbox_size = s->inbox_length + FEED_READ_SIZE;
+		s->inbox = g_realloc(s->inbox, s->inbox_size);
+	}
+	ssize_t got = read(fd, s->inbox + s->inbox_length, s->inbox_size - s->inbox_length);
+	if (got < 0 && (errno == EINTR || errno == EAGAIN))
+		return G_SOURCE_CONTINUE;
+	if (got <= 0) {
+		finish(s, 0);
+		return G_SOURCE_REMOVE;
+	}
+	s->inbox_length += (gsize)got;
+	gsize used = 0;
+	while (s->inbox_length - used >= 4) {
+		const guint8 *head = s->inbox + used;
+		gsize length = head[0] | head[1] << 8 | head[2] << 16 | (gsize)head[3] << 24;
+		if (length <= CAMERA_AU_HEADER_SIZE || length > MOST_UNIT) {
+			fprintf(stderr, "mars-camera-stream: a broken unit from the monitor\n");
+			finish(s, 1);
 			return G_SOURCE_REMOVE;
 		}
-		s->inbox_length += (gsize)got;
-		gsize used = 0;
-		while (s->inbox_length - used >= 4) {
-			const guint8 *head = s->inbox + used;
-			gsize length = head[0] | head[1] << 8 | head[2] << 16 | (gsize)head[3] << 24;
-			if (length <= CAMERA_AU_HEADER_SIZE || length > MOST_UNIT) {
-				fprintf(stderr, "mars-camera-stream: a broken unit from the monitor\n");
-				finish(s, 1);
-				return G_SOURCE_REMOVE;
-			}
-			if (s->inbox_length - used < 4 + length)
-				break;
-			push_unit(s, head + 4, length);
-			used += 4 + length;
-		}
-		memmove(s->inbox, s->inbox + used, s->inbox_length - used);
-		s->inbox_length -= used;
+		if (s->inbox_length - used < 4 + length)
+			break;
+		push_unit(s, head + 4, length);
+		used += 4 + length;
 	}
+	memmove(s->inbox, s->inbox + used, s->inbox_length - used);
+	s->inbox_length -= used;
+	if (s->inbox_size > FEED_INBOX_KEEP && s->inbox_length + FEED_READ_SIZE <= FEED_INBOX_KEEP) {
+		s->inbox_size = FEED_INBOX_KEEP;
+		s->inbox = g_realloc(s->inbox, s->inbox_size);
+	}
+	return G_SOURCE_CONTINUE;
 }
 
 static gboolean on_bus(GstBus *bus, GstMessage *message, gpointer data)
@@ -529,9 +1151,13 @@ static gboolean on_bus(GstBus *bus, GstMessage *message, gpointer data)
 	if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_ERROR) {
 		GError *error = NULL;
 		gst_message_parse_error(message, &error, NULL);
-		fprintf(stderr, "mars-camera-stream: %s\n", error->message);
+		if (s->preview_parts && g_ptr_array_find(s->preview_parts, GST_MESSAGE_SRC(message), NULL)) {
+			break_preview(s, error->message);
+		} else {
+			fprintf(stderr, "mars-camera-stream: %s\n", error->message);
+			finish(s, 1);
+		}
 		g_error_free(error);
-		finish(s, 1);
 	} else if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_EOS) {
 		finish(s, 1);
 	}
@@ -552,6 +1178,8 @@ static GstElement *named(GstElement *pipeline, const char *name)
 static void watch_clean_frames(struct stream *s)
 {
 	GstElement *clean = named(s->pipeline, "clean");
+	if (!clean)
+		return;
 	GstPad *pad = gst_element_get_static_pad(clean, "sink");
 	gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, on_clean_frame, s, NULL);
 	gst_object_unref(pad);
@@ -567,18 +1195,56 @@ static void watch_output(struct stream *s)
 
 static void watch_preview_clients(struct stream *s)
 {
-	GstIterator *sinks = gst_bin_iterate_sinks(GST_BIN(s->pipeline));
+	GstElement *preview = named(s->pipeline, "preview");
+	if (!preview)
+		return;
+	g_signal_connect(preview, "client-connected", G_CALLBACK(on_preview_client), s);
+	g_signal_connect(preview, "client-disconnected", G_CALLBACK(on_preview_client_gone), s);
+	gst_object_unref(preview);
+}
+
+static void gather_downstream(GstElement *element, GPtrArray *parts)
+{
+	if (g_ptr_array_find(parts, element, NULL))
+		return;
+	g_ptr_array_add(parts, element);
+	GstIterator *pads = gst_element_iterate_src_pads(element);
 	GValue item = G_VALUE_INIT;
-	while (gst_iterator_next(sinks, &item) == GST_ITERATOR_OK) {
-		GstElement *sink = g_value_get_object(&item);
-		if (g_signal_lookup("client-connected", G_OBJECT_TYPE(sink))) {
-			g_signal_connect(sink, "client-connected", G_CALLBACK(on_preview_client), s);
-			g_signal_connect(sink, "client-disconnected", G_CALLBACK(on_preview_client_gone), s);
+	while (gst_iterator_next(pads, &item) == GST_ITERATOR_OK) {
+		GstPad *peer = gst_pad_get_peer(g_value_get_object(&item));
+		GstElement *next = peer ? gst_pad_get_parent_element(peer) : NULL;
+		if (next) {
+			gather_downstream(next, parts);
+			gst_object_unref(next);
 		}
+		if (peer)
+			gst_object_unref(peer);
 		g_value_reset(&item);
 	}
 	g_value_unset(&item);
-	gst_iterator_free(sinks);
+	gst_iterator_free(pads);
+}
+
+static void fence_preview(struct stream *s)
+{
+	static const char *const branches[] = { "plain_branch", "look_branch" };
+	for (size_t i = 0; i < G_N_ELEMENTS(branches); i++) {
+		GstElement *branch = named(s->pipeline, branches[i]);
+		if (!branch)
+			continue;
+		if (!s->preview_parts)
+			s->preview_parts = g_ptr_array_new();
+		gather_downstream(branch, s->preview_parts);
+		GstPad *pad = gst_element_get_static_pad(branch, "sink");
+		GstPad *feeder = gst_pad_get_peer(pad);
+		if (feeder) {
+			gst_pad_add_probe(feeder, GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST, on_preview_frame, s,
+					  NULL);
+			gst_object_unref(feeder);
+		}
+		gst_object_unref(pad);
+		gst_object_unref(branch);
+	}
 }
 
 static bool still_ours(const char *path, const struct stat *made)
@@ -587,26 +1253,117 @@ static bool still_ours(const char *path, const struct stat *made)
 	return made->st_ino && stat(path, &now) == 0 && now.st_ino == made->st_ino && now.st_dev == made->st_dev;
 }
 
+static bool read_options(int argc, char **argv, struct options *o)
+{
+	for (int i = 1; i + 1 < argc; i += 2) {
+		const char *name = argv[i], *value = argv[i + 1];
+		if (strcmp(name, "--camera") == 0) {
+			o->camera = value;
+		} else if (strcmp(name, "--conf") == 0) {
+			o->conf = value;
+		} else if (strcmp(name, "--device") == 0) {
+			o->device = value;
+		} else if (strcmp(name, "--preview") == 0) {
+			o->preview = value;
+		} else if (strcmp(name, "--kind") == 0) {
+			if (!kind_from_name(value, &o->kind))
+				return false;
+			o->kind_known = true;
+		} else {
+			return false;
+		}
+	}
+	return argc % 2 == 1 && o->camera && o->conf && o->kind_known && (o->kind != USB || o->device);
+}
+
+static void name_libcamera_sensor(struct stream *s, const char *camera)
+{
+	GstElement *lib = named(s->pipeline, "lib");
+	if (!lib)
+		return;
+	char *path = firmware_path(camera);
+	if (path && *path)
+		g_object_set(lib, "camera-name", path, NULL);
+	g_free(path);
+	gst_object_unref(lib);
+}
+
+static void set_preview_perms(struct stream *s)
+{
+	GstElement *preview = named(s->pipeline, "preview");
+	if (!preview)
+		return;
+	g_object_set(preview, "perms", (guint)PREVIEW_PERMS, NULL);
+	gst_object_unref(preview);
+}
+
 int main(int argc, char **argv)
 {
 	gst_init(&argc, &argv);
-	struct stream s = { .exit_code = 0 };
+	struct options options = { 0 };
+	if (!read_options(argc, argv, &options)) {
+		fprintf(stderr, "usage: mars-camera-stream --camera KEY --kind builtin|usb|link --conf PATH "
+				"[--device /dev/videoN] [--preview PATH]\n");
+		return 2;
+	}
+	struct stream s = { .exit_code = 0, .kind = options.kind };
 	g_mutex_init(&s.gate_lock);
-	s.remote = argc > 1 && strcmp(argv[1], CAMERA_REMOTE_FLAG) == 0;
-	s.config_path = g_build_filename(g_get_user_config_dir(), "mars", "camera.conf", NULL);
-	s.choices = read_choices(s.config_path);
-	bool hal = !s.remote && hal_available();
-	s.source_name = s.remote ? "remote" : hal ? "intel" : "libcamera";
+	s.config_path = options.conf;
+	s.preview_path = options.preview;
+	s.config_file = g_file_new_for_path(options.conf);
+	s.choices = read_choices(options.conf, options.kind);
+	loopback_size(&s.width, &s.height);
+	s.frame_size = (gsize)s.width * (gsize)s.height * 2;
+	bool hal = options.kind == BUILTIN && hal_available();
+	s.source_name = options.kind == LINK ? "remote" : options.kind == USB ? "v4l2" : hal ? "intel" : "libcamera";
+	s.gpu = va_works();
+	fprintf(stderr, "mars-camera-stream %s: %s\n", options.camera,
+		s.gpu ? "drawing on the GPU (VA-API)" : "drawing on the processor: VA-API can't turn and stack pictures here");
 
-	char *runtime = g_build_filename(g_get_user_runtime_dir(), CAMERA_RUNTIME_DIR, NULL);
-	g_mkdir_with_parents(runtime, 0700);
-	char *preview_socket = g_build_filename(runtime, CAMERA_PREVIEW_SOCKET, NULL);
-	unlink(preview_socket);
+	char *sink_folder = NULL;
+	if (options.preview) {
+		unlink(options.preview);
+		GError *folder_error = NULL;
+		sink_folder = g_dir_make_tmp("mars-camera-preview-XXXXXX", &folder_error);
+		if (sink_folder) {
+			s.preview_sink = g_build_filename(sink_folder, "socket", NULL);
+		} else {
+			fprintf(stderr, "mars-camera-stream: the preview has no private folder (%s); the camera goes on without it\n",
+				folder_error->message);
+			g_error_free(folder_error);
+			options.preview = s.preview_path = NULL;
+		}
+	}
 
-	s.rotation = hal && sensor_rotation() == 180 ? 180 : 0;
-	char *source = s.remote ? remote_source() : camera_source(hal, s.choices.fps);
-	char *description = pipeline_description(source, s.remote ? "add-borders=true " : "",
-						 direction(s.rotation, s.choices.mirror), preview_socket);
+	char *source;
+	const char *turn_options = "add-borders=true ";
+	bool effects = true;
+	char rate[32];
+	snprintf(rate, sizeof(rate), "%d/1", FPS_DEFAULT);
+	if (options.kind == BUILTIN) {
+		s.rotation = hal && sensor_rotation() == 180 ? 180 : 0;
+		source = camera_source(hal, s.choices.fps);
+		turn_options = "";
+		snprintf(rate, sizeof(rate), "%d/1", s.choices.fps);
+	} else if (options.kind == LINK) {
+		source = remote_source(s.gpu);
+	} else {
+		struct pick pick = { .width = s.width, .height = s.height, .effects = s.choices.effects };
+		if (!pick_mode(options.device, &pick)) {
+			fprintf(stderr, "mars-camera-stream: %s offers no picture we can use\n", options.device);
+			return 1;
+		}
+		guint32 fourcc = pick.best.format;
+		fprintf(stderr, "mars-camera-stream %s: %c%c%c%c %dx%d at %.2f fps, written as %dx%d\n", options.camera,
+			(int)(fourcc & 0xff), (int)(fourcc >> 8 & 0xff), (int)(fourcc >> 16 & 0xff), (int)(fourcc >> 24), pick.best.width,
+			pick.best.height, pick.best.fps, s.width, s.height);
+		source = usb_source(options.device, &pick.best, s.width, s.height, s.choices.effects, s.gpu);
+		effects = s.choices.effects;
+		if (pick.best.interval_num)
+			snprintf(rate, sizeof(rate), "%u/%u", pick.best.interval_den, pick.best.interval_num);
+	}
+	char *description = pipeline_description(source, effects, s.gpu, turn_options, turn_direction(&s), s.width,
+						 s.height, rate, s.preview_sink);
 	g_free(source);
 	GError *error = NULL;
 	s.pipeline = gst_parse_launch(description, &error);
@@ -614,7 +1371,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "mars-camera-stream: %s\n", error->message);
 		return 1;
 	}
-	fprintf(stderr, "mars-camera-stream: %s\n", description);
+	fprintf(stderr, "mars-camera-stream %s: %s\n", options.camera, description);
 	g_free(description);
 	s.hal = named(s.pipeline, "hal");
 	s.post = named(s.pipeline, "post");
@@ -622,11 +1379,15 @@ int main(int argc, char **argv)
 	s.feed = named(s.pipeline, "feed");
 	s.plain_gate = named(s.pipeline, "plain_gate");
 	s.look_gate = named(s.pipeline, "look_gate");
+	if (s.post && !s.gpu)
+		fprintf(stderr, "mars-camera-stream %s: skin tone and sharpness need VA-API; left out\n", options.camera);
+	name_libcamera_sensor(&s, options.camera);
+	set_preview_perms(&s);
 	apply_choices(&s);
 	watch_output(&s);
-	if (!s.remote)
-		watch_clean_frames(&s);
+	watch_clean_frames(&s);
 	watch_preview_clients(&s);
+	fence_preview(&s);
 
 	s.loop = g_main_loop_new(NULL, FALSE);
 	GstBus *bus = gst_element_get_bus(s.pipeline);
@@ -635,16 +1396,14 @@ int main(int argc, char **argv)
 	g_unix_signal_add(SIGTERM, on_terminate, &s);
 	g_unix_signal_add(SIGINT, on_terminate, &s);
 	g_unix_fd_add(CAMERA_GATE_FD, G_IO_IN | G_IO_HUP | G_IO_ERR, on_gate, &s);
-	if (s.remote) {
+	if (options.kind == LINK) {
 		fcntl(CAMERA_FEED_FD, F_SETFL, O_NONBLOCK);
 		g_unix_fd_add(CAMERA_FEED_FD, G_IO_IN | G_IO_HUP | G_IO_ERR, on_feed, &s);
 	}
-	g_timeout_add(HOLD_INTERVAL_MS, on_hold_tick, &s);
+	g_timeout_add(STALL_TICK_MS, on_hold_tick, &s);
 
-	char *config_dir = g_path_get_dirname(s.config_path);
-	GFile *dir = g_file_new_for_path(config_dir);
-	g_file_make_directory_with_parents(dir, NULL, NULL);
-	GFileMonitor *watch = g_file_monitor_directory(dir, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+	GFile *dir = g_file_get_parent(s.config_file);
+	GFileMonitor *watch = dir ? g_file_monitor_directory(dir, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL) : NULL;
 	if (watch)
 		g_signal_connect(watch, "changed", G_CALLBACK(on_config_changed), &s);
 
@@ -653,11 +1412,17 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	struct stat made = { 0 };
-	stat(preview_socket, &made);
+	if (options.preview) {
+		share_preview_memory(options.preview);
+		if (listen_for_viewers(&s, options.preview) && stat(options.preview, &made) == 0)
+			tell(CAMERA_SAID_PREVIEW, NULL);
+	}
 	g_main_loop_run(s.loop);
 	gst_element_set_state(s.pipeline, GST_STATE_NULL);
 	denoiser_free(s.denoiser);
-	if (still_ours(preview_socket, &made))
-		unlink(preview_socket);
+	if (options.preview && still_ours(options.preview, &made))
+		unlink(options.preview);
+	if (sink_folder)
+		rmdir(sink_folder);
 	return s.exit_code;
 }

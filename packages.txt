@@ -151,8 +151,9 @@ wtype
 # PipeWire, H.264 by OpenH264 (gst-plugins-bad), decoded on the GPU in the shell
 rust alsa-lib ffmpeg libpulse gstreamer gst-plugin-pipewire gst-plugins-bad gst-plugin-va gst-plugins-base gst-plugins-good
 # the camera (src/mars-camera): its two drivers build with DKMS (root/apply.sh adds the
-# running kernel's headers), v4l2loopback is the camera apps open, jsoncpp builds Intel's
-# camera HAL (intel.sh), libcamera is the stream's fallback where Intel's driver can't load
+# running kernel's headers), v4l2loopback makes the cameras apps open (one per camera, on every
+# machine), jsoncpp builds Intel's camera HAL (intel.sh), libcamera is the stream's fallback
+# where Intel's driver can't load; a webcam's stream is gst-plugins-good's (v4l2src, jpegdec)
 dkms v4l2loopback-dkms jsoncpp gst-plugin-libcamera
 # the shell (src/mars-shell): mars-core is Rust (above); mars-ui is Qt Quick (its CMake asks
 # for Qt 6.12), its bar and panels layer-shell-qt surfaces, theme icons SVG, stickers and

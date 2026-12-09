@@ -300,8 +300,13 @@ build "mars-gio-launch failed to build" make -s -C src/mars-gio-launch install
 build "mars-mount failed to build" make -s -C src/mars-mount install
 # mars-nightlight: the night light, fading the screen warmer on a schedule
 build "mars-nightlight failed to build" make -s -C src/mars-nightlight install
-# mars-camera: the camera every app sees, on only while one reads it
-build "mars-camera failed to build" make -s -C src/mars-camera install
+# mars-camera: every camera, run by a system service (mars-camera.service) as its own user.
+# Built here into src/mars-camera/build; root/apply.sh installs that into /usr/lib/mars-camera
+# at the next run, in its password prompt. What the old user service left: its programs, and
+# what Intel's 3A learned (now kept by the service)
+build "mars-camera failed to build" make -s -C src/mars-camera
+rm -rf ~/.local/bin/mars-camera ~/.local/bin/mars-camera-stream \
+  "${XDG_STATE_HOME:-$HOME/.local/state}/mars-camera"
 # hyprlock's leftovers (its canvas build, its colours): mars-ui draws the lock
 rm -rf ~/.local/share/mars/plugins/hyprlock "${XDG_CACHE_HOME:-$HOME/.cache}/mars-lockcanvas" \
     ~/.config/mars/theme/hypr.conf
@@ -317,9 +322,9 @@ setsid -f "${first[@]}" src/mars-inbox/install.sh >/dev/null 2>&1 </dev/null
 # when its source didn't change. Detached; it reports its own failures, then runs the daemon
 # (mars-link.service) on what it built.
 setsid -f "${first[@]}" src/mars-link/install.sh >/dev/null 2>&1 </dev/null
-# Intel's camera stack, where there's an IPU7 (a few minutes the first time). Detached; it
-# reports its own failures and restarts mars-camera onto it. Until it's there, the camera
-# runs on libcamera.
+# Intel's camera stack, where there's an IPU7 (a few minutes the first time), into
+# ~/.local/opt/mars-camera. Detached; it reports its own failures, and root/apply.sh installs it
+# for the camera service at the next run. Until then, the camera runs on libcamera.
 [ -d /sys/module/intel_ipu7 ] && setsid -f "${first[@]}" src/mars-camera/intel.sh >/dev/null 2>&1 </dev/null
 
 # ── Changed since the last run? ──
@@ -696,7 +701,6 @@ if [ -e ~/.config/systemd/user/camera-relay.service ]; then
   rm -f ~/.config/systemd/user/camera-relay.service
   systemctl --user daemon-reload
 fi
-feature_off camera || systemctl --user enable --now mars-camera.service
 # WirePlumber reads its rules at start: which cameras apps are offered (50-mars-camera.conf)
 changed wireplumber-conf ~/.config/wireplumber && systemctl --user restart wireplumber.service
 # the dictation daemon holds its code from when it started
@@ -714,7 +718,6 @@ moved_to_slice() { # moved_to_slice FEATURE UNIT_FILE UNIT...
 }
 moved_to_slice dictation mars-dictate.service mars-dictate.service
 moved_to_slice devices mars-link.service mars-link.service
-moved_to_slice camera mars-camera.service mars-camera.service
 moved_to_slice microphone mars-microphone.service mars-microphone.service
 moved_to_slice sounds mars-sound-chain@.service 'mars-sound-chain@*.service'
 moved_to_slice laptop mars-fn-keys.service mars-fn-keys.service
@@ -886,10 +889,6 @@ if [ ${#build_pids[@]} -gt 0 ]; then
 fi
 # The first build installed mars-core: the stand-in steps file becomes the default steps
 default_idle_steps && systemctl --user try-restart hypridle.service
-# The camera's monitor holds its code from when it started (a stream starts each time from
-# the new file): restart it on a new one, which turns off a camera in use for a second
-changed mars-camera ~/.local/bin/mars-camera && ! feature_off camera &&
-  systemctl --user try-restart mars-camera.service
 # A rebuilt mars-caret or mars-nightlight replaces the file the running one was started from:
 # restart its unit on the new one.
 changed mars-caret ~/.local/bin/mars-caret && systemctl --user try-restart mars-caret.service

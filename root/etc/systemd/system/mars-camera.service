@@ -1,0 +1,67 @@
+[Unit]
+Description=mars camera: every camera, for every app
+# The loopback module (modules-load.d/mars-camera-loopback.conf) and the cameras present at
+# boot, with their owner set (udev/rules.d/73-mars-camera.rules); later ones come by hotplug
+After=systemd-modules-load.service systemd-udev-trigger.service systemd-sysusers.service
+ConditionFileIsExecutable=/usr/lib/mars-camera/mars-camerad
+
+[Service]
+User=mars-camera
+Group=mars-camera
+ExecStart=/usr/lib/mars-camera/mars-camerad
+Restart=on-failure
+RestartSec=2
+# The control and feed sockets (/run/mars-camera, the daemon's peer check decides who talks),
+# the per-camera settings, the switch, and what Intel's 3A learned about the room (hal)
+RuntimeDirectory=mars-camera
+RuntimeDirectoryMode=0755
+StateDirectory=mars-camera mars-camera/hal
+StateDirectoryMode=0700
+# Intel's camera stack (/usr/lib/mars-camera/intel) is put in the built-in camera's stream's
+# environment by the daemon, not here, so no other stream loads it
+Environment=XDG_CACHE_HOME=/var/lib/mars-camera/cache
+Environment=GST_REGISTRY=/var/lib/mars-camera/cache/gstreamer-registry.bin
+# Cameras, the loopbacks and their control device, the GPU for decoding and scaling, the IPU7's
+# processing unit (a class that exists only once its driver loads: started before that, the
+# daemon starts the service again when the built-in camera is wanted), and the DMA heap
+# libcamera's software processing allocates its buffers from; nothing else in /dev
+DevicePolicy=closed
+DeviceAllow=char-video4linux rw
+DeviceAllow=char-media rw
+DeviceAllow=/dev/v4l2loopback rw
+DeviceAllow=char-drm rw
+DeviceAllow=char-psys rw
+DeviceAllow=char-dma_heap rw
+# No network: only the sockets in /run and udev's hotplug messages (netlink). Not
+# PrivateNetwork=: a udev monitor hears nothing outside the host's network namespace.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+ProtectSystem=strict
+ProtectHome=yes
+# Other processes stay out of sight. Not ProcSubset=pid: the daemon reads the boot id from
+# /proc/sys, and GStreamer and Intel's HAL read /proc/cpuinfo and /proc/meminfo
+ProtectProc=invisible
+# The previews' shm areas go when the service stops; every file is private unless the daemon
+# or the stream sets its mode or access list itself
+RemoveIPC=yes
+UMask=0077
+# Not PrivateIPC= or PrivateDevices=: the preview's shm areas in /dev/shm (with an ACL for the
+# viewer) are opened by the user's shell, so /dev/shm stays the host's
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

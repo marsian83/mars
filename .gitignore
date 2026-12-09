@@ -86,10 +86,8 @@ src/mars-nightlight/mars-nightlight-test
 src/mars-nightlight/hyprland-ctm-control-v1-client-protocol.h
 src/mars-nightlight/hyprland-ctm-control-v1-protocol.c
 
-# built by src/mars-camera/Makefile
-src/mars-camera/mars-camera
-src/mars-camera/mars-camera-stream
-src/mars-camera/*.o
+# built by src/mars-camera/Makefile (root/apply.sh installs it)
+src/mars-camera/build/
 
 # built by src/hypr/plugins/mars-caret/Makefile
 src/hypr/plugins/mars-caret/mars-caret

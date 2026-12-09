@@ -47,14 +47,13 @@ id = "camera"
 name = "Camera"
 glyph = "camera"
 page = "camera"
-slice = "app-mars\\x2dcamera.slice"
 weight = 100
-units = ["mars-camera.service"]
-system_units = []
+units = []
+system_units = ["mars-camera.service"]
 start = []
 core_modules = []
 requires = []
-switch = true
+switch = false
 
 [[feature]]
 id = "microphone"

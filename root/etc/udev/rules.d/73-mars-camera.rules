@@ -1,8 +1,33 @@
-# The IPU7's processing unit (src/mars-camera/kernel): the logged-in user's camera stream
-# runs Intel's pipeline on it
-SUBSYSTEM=="intel-ipu7-psys", TAG+="uaccess"
-# Our loopback becomes /dev/mars-camera, the device mars-camera.service is wanted by: only
-# where an IPU7 is, since a loopback some app loads elsewhere takes our card_label too. The
-# name matches card_label in root/etc/modprobe.d/mars-camera.conf (and CAMERA_LABEL in
-# src/mars-inbox/src/whatsapp/video.rs).
-ACTION!="remove", SUBSYSTEM=="video4linux", DEVPATH=="/devices/virtual/*", ATTR{name}=="Built-in Camera", TEST=="/sys/module/intel_ipu7", SYMLINK+="mars-camera", TAG+="systemd"
+# Every camera mars-camera.service serves (USB video class devices, and the IPU7 with its
+# sensor) belongs to it: its group, and no seat ACL. Apps get the loopback device mars-camerad
+# makes for each camera, which the camera key and the in-use light cover. 70-uaccess.rules tags
+# video4linux and media nodes "uaccess"; this runs after it and before 73-seat-late.rules, which
+# turns the tag into the seat user's ACL. The group replaces 50-udev-default's "video", so that
+# group no longer opens these cameras. Other video devices (an IPU6 or other MIPI camera, a PCIe
+# capture card, a TV tuner) aren't served, so they stay as systemd leaves them.
+ACTION=="remove", GOTO="mars_camera_end"
+
+# Loopbacks (ours, OBS's) are virtual: they keep the seat user's ACL, in the group too, since
+# mars-camerad writes ours
+SUBSYSTEM=="video4linux", DEVPATH=="/devices/virtual/*", GROUP="mars-camera", MODE="0660", GOTO="mars_camera_end"
+# USB video class cameras: capture and metadata nodes, the media controller
+SUBSYSTEM=="video4linux|media", SUBSYSTEMS=="usb", DRIVERS=="uvcvideo", TAG-="uaccess", GROUP="mars-camera", MODE="0660", GOTO="mars_camera_end"
+# The IPU7: its capture nodes, sub-devices and media controller, and its sensor's sub-device (on
+# I2C, where the IPU7's driver is loaded)
+SUBSYSTEM=="video4linux|media", SUBSYSTEMS=="pci", DRIVERS=="intel-ipu7", TAG-="uaccess", GROUP="mars-camera", MODE="0660", GOTO="mars_camera_end"
+SUBSYSTEM=="video4linux", KERNEL=="v4l-subdev*", SUBSYSTEMS=="i2c", TEST=="/sys/module/intel_ipu7", TAG-="uaccess", GROUP="mars-camera", MODE="0660", GOTO="mars_camera_end"
+# The IPU7's processing unit (src/mars-camera/kernel), which Intel's pipeline in the stream runs on
+SUBSYSTEM=="intel-ipu7-psys", TAG-="uaccess", GROUP="mars-camera", MODE="0660", GOTO="mars_camera_end"
+# The DMA heap libcamera's software processing (the built-in camera without Intel's stack)
+# takes its buffers from; root's alone otherwise
+SUBSYSTEM=="dma_heap", KERNEL=="system", GROUP="mars-camera", MODE="0660", GOTO="mars_camera_end"
+# v4l2loopback's control device, through which mars-camerad adds and removes loopbacks
+SUBSYSTEM=="misc", KERNEL=="v4l2loopback", GROUP="mars-camera", MODE="0660", GOTO="mars_camera_end"
+
+# A USB device with a video interface (a webcam, a capture card): a package's rule that tags a
+# whole USB device "uaccess" would let the seat user's libusb detach uvcvideo and read the
+# camera through usbfs. Untagged, usbfs stays read-only (50-udev-default's 0664), which allows
+# no transfers; the device's mic and buttons are kernel devices of their own and keep working.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_USB_INTERFACES}=="*:0e????:*", TAG-="uaccess"
+
+LABEL="mars_camera_end"

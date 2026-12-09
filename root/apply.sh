@@ -307,6 +307,95 @@ old_camera_build() {
   done
   return 0
 }
+# The camera service (root/etc/systemd/system/mars-camera.service) runs as the mars-camera user
+# (root/etc/sysusers.d), whose group owns every real camera (73-mars-camera.rules). Its programs
+# are the ones setup.sh built (make, into src/mars-camera/build), and where there's an IPU7 the
+# Intel stack intel.sh built as the owner into ~/.local/opt/mars-camera: both copied here,
+# root-owned, at the next apply, so the service never runs anything from a home folder.
+camera_lib=/usr/lib/mars-camera
+camera_built=src/mars-camera/build
+camera_programs=(mars-camerad mars-camera-stream)
+intel_built=$(getent passwd "$owner" | cut -d: -f6)/.local/opt/mars-camera
+camera_user() { getent group mars-camera >/dev/null && getent passwd mars-camera >/dev/null; }
+# The owner's files are read as the owner (apply runs as root)
+as_owner() {
+  if [ "$EUID" -eq 0 ] && [ "$owner" != root ]; then runuser -u "$owner" -- "$@"; else "$@"; fi
+}
+# A built program counts only as a plain file of the owner's (no link, which root would follow),
+# and is read as them
+camera_program_ok() {
+  [ -n "$(as_owner find "$camera_built/$1" -maxdepth 0 -type f -user "$owner" 2>/dev/null)" ]
+}
+camera_program() { camera_program_ok "$1" && as_owner cat -- "$camera_built/$1"; }
+camera_programs_pending() {
+  local p
+  for p in "${camera_programs[@]}"; do
+    camera_program_ok "$p" && ! as_owner cat -- "$camera_built/$p" 2>/dev/null | cmp -s - "$camera_lib/$p" &&
+      echo "$p"
+  done
+  return 0
+}
+install_camera_program() {
+  local temporary
+  temporary=$(mktemp) || return 1
+  if camera_program "$1" >"$temporary" && [ -s "$temporary" ] &&
+    install -D -m755 -o root -g root "$temporary" "$camera_lib/$1"; then
+    rm -f "$temporary"
+  else
+    rm -f "$temporary"
+    return 1
+  fi
+}
+# .built is the last thing intel.sh writes: a folder without it is mid-build. The stamp is its
+# content and a list of every file (path, type, size, time, link target), recorded at install:
+# the copy differs from the owner's folder (links out are dropped), so the two aren't compared
+intel_stamp() {
+  as_owner test -f "$intel_built/.built" || return 1
+  as_owner cat -- "$intel_built/.built" &&
+    as_owner find "$intel_built" -printf '%P\t%y\t%s\t%T@\t%l\n' | LC_ALL=C sort | sha1sum
+}
+intel_pending() {
+  local stamp
+  stamp=$(intel_stamp 2>/dev/null) || return 1
+  [ "$stamp" != "$(cat "$camera_lib/.intel-stamp" 2>/dev/null)" ]
+}
+# A copy of the owner's folder, read as them through tar and written by root into a new folder
+# beside the old one, then swapped in. Only plain files, folders and links inside the folder
+# itself stay (a link out, to /dev/shm say, would load whatever the owner puts there later);
+# nothing is writable but by root, and no file is setuid.
+install_intel() {
+  local new=$camera_lib/.intel-new old=$camera_lib/.intel-old link target stamp
+  stamp=$(intel_stamp 2>/dev/null) || return 1
+  rm -rf "$new" "$old"
+  install -d -m755 "$camera_lib" "$new"
+  (set -o pipefail; umask 022
+    as_owner tar -C "$intel_built" -cf - . | tar -C "$new" -xf - --no-same-owner --no-same-permissions) &&
+    [ -f "$new/.built" ] || { rm -rf "$new"; return 1; }
+  find "$new" ! -type f ! -type d ! -type l -delete
+  while IFS= read -r -d '' link; do
+    target=$(readlink "$link")
+    [[ $target == /* || /$target/ == */../* ]] && rm "$link"
+  done < <(find "$new" -type l -print0)
+  chown -hR root:root "$new"
+  chmod -R u-s,g-sw,o-w "$new"
+  [ -d "$camera_lib/intel" ] && mv "$camera_lib/intel" "$old"
+  mv "$new" "$camera_lib/intel"
+  rm -rf "$old"
+  printf '%s\n' "$stamp" >"$camera_lib/.intel-stamp"
+}
+# Cameras the service owns (73-mars-camera.rules gave them its group) with a seat user's ACL
+# left from before the rule (it stops new ones; one already on a node stays until it goes), or
+# not the rule's 0660: taking an ACL off (setfacl -b) leaves the group its bits from before it
+camera_acl_nodes() {
+  local node
+  for node in /dev/video* /dev/media* /dev/v4l-subdev* /dev/ipu7-psys*; do
+    [ -c "$node" ] && [ "$(stat -c %G "$node")" = mars-camera ] || continue
+    [[ $(udevadm info -q path -n "$node" 2>/dev/null) == /devices/virtual/* ]] && continue
+    { getfacl -cp "$node" 2>/dev/null | grep -q '^user:[^:]' || [ "$(stat -c %a "$node")" != 660 ]; } &&
+      echo "$node"
+  done
+  return 0
+}
 
 if [ "$mode" = check ]; then
   pending=()
@@ -319,7 +408,8 @@ if [ "$mode" = check ]; then
     root/etc/systemd/networkd.conf.d/*.conf root/etc/systemd/sleep.conf.d/*.conf \
     root/etc/systemd/oomd.conf.d/*.conf \
     root/etc/sysctl.d/*.conf root/etc/modprobe.d/*.conf root/etc/modules-load.d/*.conf \
-    root/etc/tmpfiles.d/*.conf root/etc/pam.d/* root/usr/share/polkit-1/actions/*.policy; do
+    root/etc/tmpfiles.d/*.conf root/etc/sysusers.d/*.conf root/etc/pam.d/* \
+    root/usr/share/polkit-1/actions/*.policy; do
     [ -d "$f" ] && continue
     changed "$f" && pending+=("${f#root}")
   done
@@ -342,12 +432,20 @@ if [ "$mode" = check ]; then
   [ -e /usr/lib/systemd/system/linux-modules-cleanup.service ] &&
     ! systemctl is-enabled -q linux-modules-cleanup.service 2>/dev/null &&
     pending+=("enable linux-modules-cleanup (the old kernel's modules go after the restart)")
-  camera_here && [ ! -d /sys/module/v4l2loopback ] &&
-    pending+=("load v4l2loopback (the camera apps see)")
+  own_kernel && [ ! -d /sys/module/v4l2loopback ] &&
+    pending+=("load v4l2loopback (the cameras apps see)")
+  camera_user || pending+=("the mars-camera user (it owns the cameras)")
+  for p in $(camera_programs_pending); do
+    pending+=("$camera_lib/$p (the camera service)")
+  done
+  intel_pending && pending+=("$camera_lib/intel (Intel's camera stack, from ~/.local/opt/mars-camera)")
+  [ -n "$(camera_acl_nodes)" ] && pending+=("the cameras stop being open to the logged-in user (apps get them through the camera service)")
+  { [ -x $camera_lib/mars-camerad ] || [ -n "$(camera_programs_pending)" ]; } &&
+    ! systemctl is-enabled -q mars-camera.service 2>/dev/null && pending+=("enable mars-camera.service (every camera)")
   camera_kernel_pending && pending+=("the camera's drivers (DKMS, for $(uname -r))")
   [ -n "$(old_camera_dkms)" ] && pending+=("remove $(old_camera_dkms | tr '\n' ' ')(the camera's drivers replace it)")
   for f in "${old_camera_files[@]}"; do
-    [ -e "$f" ] && pending+=("remove $f (root/etc/modprobe.d/mars-camera.conf replaces it)")
+    [ -e "$f" ] && pending+=("remove $f (root/etc/modprobe.d/mars-camera.conf and modules-load.d/mars-camera-loopback.conf replace it)")
   done
   [ -n "$(old_camera_build)" ] && pending+=("remove the old camera relay and its libcamera build")
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/galaxybook check)
@@ -563,19 +661,28 @@ mimeapps_changed && mimeapps_wanted | install -Dm644 /dev/stdin $mimeapps_dest
 # at its next start
 /etc/mars/browser-hook || pkg_failed=1
 
+# System users (root/etc/sysusers.d: mars-camera), before the udev rules that name their groups
+for src in root/etc/sysusers.d/*.conf; do
+  changed "$src" && install -Dm644 "$src" "/${src#root/}"
+done
+camera_user || systemd-sysusers /etc/sysusers.d/mars-camera.conf || pkg_failed=1
+
 # udev: the CPU files the power module writes itself, Wi-Fi power save on battery, the card
-# reader's sleep, mars-link's USB accessories (root/etc/udev/rules.d; the power_supply trigger
-# below also sets the Wi-Fi's state now, and the last one replays "add" for the card reader
-# and what hangs off it). The RAPL energy counters go back to the kernel's root-only mode: an
-# older rule opened them to wheel, which only a reboot undid; users read them through
-# mars-energy.socket.
+# reader's sleep, mars-link's USB accessories, the cameras' owner (root/etc/udev/rules.d; the
+# power_supply trigger below also sets the Wi-Fi's state now, and the last one replays "add" for
+# the card reader and what hangs off it). The RAPL energy counters go back to the kernel's
+# root-only mode: an older rule opened them to wheel, which only a reboot undid; users read
+# them through mars-energy.socket.
 rules=0
 for src in root/etc/udev/rules.d/*.rules; do
   changed "$src" && install -Dm644 "$src" "/${src#root/}" && rules=1
 done
 if [ $rules = 1 ] && own_kernel; then
   udevadm control --reload
-  udevadm trigger --action=add --subsystem-match=intel-ipu7-psys
+  udevadm trigger --settle --action=change --subsystem-match=video4linux --subsystem-match=media \
+    --subsystem-match=intel-ipu7-psys --subsystem-match=dma_heap
+  udevadm trigger --settle --action=change --subsystem-match=misc --sysname-match=v4l2loopback
+  udevadm trigger --action=change --subsystem-match=usb --property-match='ID_USB_INTERFACES=*:0e????:*'
   udevadm trigger --action=add --subsystem-match=cpu --subsystem-match=power_supply
   for counter in /sys/class/powercap/*rapl*/energy_uj; do
     [ -e "$counter" ] && chgrp root "$counter" && chmod 0400 "$counter"
@@ -585,26 +692,29 @@ if [ $rules = 1 ] && own_kernel; then
       udevadm trigger --action=add --parent-match="$dev"
   done
 fi
+own_kernel && for node in $(camera_acl_nodes); do
+  { setfacl -b "$node" && chmod 0660 "$node"; } || pkg_failed=1
+done
 
-# The camera: its loopback device (root/etc/modprobe.d: its options, and a softdep that loads
-# it with the IPU7's driver at boot; loaded here once too where that driver already is), then
-# its drivers. A new ipu-bridge takes over at the next boot; the processing unit's driver loads
-# right away. Without an IPU7, a loopback the old modules-load.d file loaded stays until a
-# reboot, and a running mars-camera until the next login.
-modules=0
+# The camera: the loopback module on every machine (root/etc/modules-load.d at boot, loaded
+# here too, with no devices: mars-camerad adds one per camera), then the IPU7's drivers. A
+# module loaded with the old options (one "Built-in Camera" device) is loaded again with the
+# new ones when nothing holds it, else at the next boot. A new ipu-bridge takes over at the next
+# boot; the processing unit's driver loads right away.
+modules=0 loopback_options=0
+changed root/etc/modprobe.d/mars-camera.conf && loopback_options=1
 for f in "${old_camera_files[@]}"; do
   [ -e "$f" ] && rm "$f" && modules=1
 done
 for src in root/etc/modprobe.d/*.conf root/etc/modules-load.d/*.conf; do
   changed "$src" && install -Dm644 "$src" "/${src#root/}" && modules=1
 done
-[ $modules = 1 ] && own_kernel && { systemctl restart systemd-modules-load.service || pkg_failed=1; }
-if camera_here; then
-  if [ ! -d /sys/module/v4l2loopback ]; then
-    modprobe v4l2loopback || pkg_failed=1
-  elif [ $rules = 1 ] && own_kernel; then
-    udevadm trigger --settle --subsystem-match=video4linux || pkg_failed=1
+if own_kernel; then
+  if [ $loopback_options = 1 ] && [ -d /sys/module/v4l2loopback ]; then
+    modprobe -r v4l2loopback 2>/dev/null || true
   fi
+  [ $modules = 1 ] && { systemctl restart systemd-modules-load.service || pkg_failed=1; }
+  [ -d /sys/module/v4l2loopback ] || modprobe v4l2loopback || pkg_failed=1
 fi
 for old in $(old_camera_dkms); do
   dkms remove "$old" --all >/dev/null || pkg_failed=1
@@ -683,11 +793,27 @@ done
 for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-wifi-network.socket $tidy_path; do
   changed root/etc/systemd/system/$socket && changed_sockets+="$socket "
 done
+camera_restart=0
+changed root/etc/systemd/system/mars-camera.service && camera_restart=1
 for src in root/etc/systemd/system/* root/etc/systemd/system/*.d/*.conf; do
   [ -d "$src" ] && continue
   changed "$src" && install -Dm644 "$src" "/${src#root/}" && units=1
 done
 [ $units = 1 ] && systemctl daemon-reload
+# The camera service: its programs and Intel's stack copied in (see camera_lib above), then
+# started again on what changed, which turns a camera in use off for a moment
+for p in $(camera_programs_pending); do
+  if install_camera_program "$p"; then camera_restart=1; else pkg_failed=1; fi
+done
+if intel_pending; then
+  if install_intel; then camera_restart=1; else echo "couldn't copy $intel_built" >&2; pkg_failed=1; fi
+fi
+if [ -x $camera_lib/mars-camerad ]; then
+  systemctl is-enabled -q mars-camera.service || systemctl enable -q mars-camera.service
+  if own_kernel && { [ $camera_restart = 1 ] || ! systemctl is-active -q mars-camera.service; }; then
+    systemctl restart mars-camera.service || pkg_failed=1
+  fi
+fi
 session_at_boot && once $session_kept systemctl enable -q "mars-session@$owner.service"
 # systemd-oomd: kills the app (app.slice) or build (background.slice) that keeps the desktop
 # stalled on memory; the limits are in root/etc/systemd/oomd.conf.d, read when it starts
