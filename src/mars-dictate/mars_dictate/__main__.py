@@ -36,7 +36,7 @@ def load():
     asr.warm()
     cleaner, off = load_cleaner(core, device)
     print(f"speech to text on the {device}; cleanup " + (f"off: {off}" if off else f"on the {device}"))
-    return asr, cleaner
+    return asr, cleaner, off
 
 
 def files(paths, speed=3.0):
@@ -46,7 +46,7 @@ def files(paths, speed=3.0):
     from .audio import FileRecorder
     from .session import Session
 
-    asr, cleaner = load()
+    asr, cleaner, _ = load()
     models = SimpleNamespace(asr=asr, get_cleaner=lambda until=None: cleaner, ready=threading.Event(), error=None)
     models.ready.set()
     for path in paths:
@@ -204,8 +204,9 @@ def main():
     if cmd == "snippets":
         return snippet_list(args)
     if cmd == "prepare":  # install.sh: compile both models once, so the cache is filled
+        from .device import tell_off
         t = time.monotonic()
-        load()
+        tell_off(load()[2])  # the daemon restarts after it, and keeps the reason only if kept
         print(f"compiled and warmed in {time.monotonic() - t:.0f} s")
         return 0
     if cmd == "kept-off":  # install.sh: 0 when the cleanup model can go (device.py), 1 not, 2 unsure

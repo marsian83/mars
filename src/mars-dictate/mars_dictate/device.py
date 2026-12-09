@@ -19,13 +19,14 @@ cleans up in 1 s measured 3 s under a build), so a wrong "off" is the one to avo
   load is seen: a game on the GPU isn't, and SURE_S is its margin.
 - Anything else: on for this load, nothing kept, measured again at the next.
 The i5-7Y54 takes ~17 s, an Arc GPU about one. `mars-dictate retest` forgets every verdict.
+Why cleanup is off is left in CLEANUP_OFF for the Dictation window, which offers the retest.
 """
 import json
 import os
 import tempfile
 from pathlib import Path
 
-from .paths import CLEANUP_VERDICTS as VERDICTS
+from .paths import CLEANUP_OFF, CLEANUP_VERDICTS as VERDICTS
 
 LIMIT_S = 2.0
 SURE_S = 2 * LIMIT_S
@@ -103,26 +104,40 @@ def verdict(seconds, others):
     return None, False
 
 
+def _write_whole(path, text):
+    """Written beside it and renamed over it: a reader never sees half (the daemon and
+    install.sh's prepare may both write, each its own file; mars-core reads CLEANUP_OFF)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}-")
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
 def keep(core, device, seconds):
-    """Kept for good; the daemon and install.sh's prepare may both write, each its own file."""
     kept = _kept()
     kept[_key(core, device)] = round(seconds, 2)
-    VERDICTS.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=VERDICTS.parent, prefix=".verdicts-")
-    with os.fdopen(fd, "w") as f:
-        json.dump(kept, f)
-    os.replace(tmp, VERDICTS)
+    _write_whole(VERDICTS, json.dumps(kept))
+
+
+def tell_off(why):
+    """Leave why cleanup is off for the Dictation window; None: it isn't."""
+    if why is None:
+        CLEANUP_OFF.unlink(missing_ok=True)
+    else:
+        _write_whole(CLEANUP_OFF, why)
 
 
 def forget():
     VERDICTS.unlink(missing_ok=True)
+    CLEANUP_OFF.unlink(missing_ok=True)
 
 
 def cleanup_off(seconds):
     """Why cleanup stays off when a typical one takes `seconds`; None if that's quick enough."""
     if seconds <= LIMIT_S:
         return None
-    return f"too slow on this machine: a correction would take about {seconds:.0f} s"
+    return f"too slow on this machine (about {seconds:.0f} s a correction)"
 
 
 def any_kept_off():

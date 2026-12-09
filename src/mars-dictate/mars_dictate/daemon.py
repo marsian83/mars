@@ -52,6 +52,7 @@ import time
 
 from . import history, indicator, insert, lower, settings, words
 from .audio import Recorder, mic_muted
+from .device import any_kept_off, tell_off
 from .session import Session, lead, settle, trail
 from .paths import CACHE, SOCKET
 
@@ -145,6 +146,7 @@ class Models:
         except Exception as e:
             log(f"loading the cleanup model failed: {e}")
             return
+        tell_off(off)
         if off:
             self.cleanup_off = off
             log(f"cleanup is off: {off}")
@@ -558,6 +560,8 @@ def run():
 
     signal.signal(signal.SIGTERM, leave)
     signal.signal(signal.SIGINT, leave)
+    if not any_kept_off():  # a reason no kept verdict holds is found again at the next load
+        tell_off(None)
     if esc_left_bound():
         esc(False)
     threading.Thread(target=lower.recover, daemon=True).start()

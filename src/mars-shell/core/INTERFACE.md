@@ -3159,12 +3159,17 @@ placeholder. Nothing runs while the list is empty.
   so, else `installing`. `share` (0..1) only while installing a download of known size;
   `message` only when unsupported (what is missing: "Dictation needs 8 GB of memory." or
   "...a newer processor.") or failed, in plain words. The file is read at every publish; it
-  is watched only while someone follows the topic.
+  is watched only while someone follows the topic. Also `cleanup_off: s|null`, only when
+  `ready`: why cleanup is off on this machine ("too slow on this machine (about 17 s a
+  correction)"), from `~/.local/share/mars-dictate/cleanup-off`, which the dictation daemon
+  writes while it is.
 - `dictate.turn_on {}`: `unavailable` when `unsupported`; otherwise switches the `dictation`
   feature on (`activity.feature`, which enables and starts `mars-dictate-install.service`),
   answering `{}` once it has, or its error. `dictate.turn_off {}`: switches it off (the install
   unit stops, ending a download part way). Both act. `dictate.switched {}` is Activity's word
-  that the switch moved.
+  that the switch moved. `dictate.retest {}` runs `mars-dictate retest` (cleanup's speed is
+  measured again, and its model downloaded again if it was deleted), answering `{}` once it
+  ran or `failed` with what it printed; acting.
 
 ### 3.24 `inbox` (bridge to the separate Rust daemons)
 - Owns: discovery of `org.mars.Inbox.*` (`ListNames` + `NameOwnerChanged`, Demo hidden unless the

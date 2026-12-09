@@ -101,8 +101,8 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
             events = window.events(), if window.is_watching() => {
                 let events = events?;
                 window.files_changed(&events);
-                if window.saw_file(&events, setup::READY_FILE) {
-                    setup.ready_changed();
+                if setup::DATA_FILES.iter().any(|name| window.saw_file(&events, name)) {
+                    setup.data_changed();
                 }
             }
             followed = setup_followed.changed() => {
@@ -180,6 +180,10 @@ async fn command(
         }
         setup::SWITCHED => {
             setup.switched(cmd);
+            Vec::new()
+        }
+        setup::RETEST => {
+            setup.retest(cmd);
             Vec::new()
         }
         other => {

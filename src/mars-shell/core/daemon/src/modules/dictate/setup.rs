@@ -1,6 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,10 +14,14 @@ use crate::util::inotify::{self, Event, Inotify};
 use crate::util::xdg;
 
 pub(super) const TOPIC: &str = "dictate.setup";
-pub(super) const READY_FILE: &str = "ready";
+pub(super) const DATA_FILES: [&str; 2] = [READY_FILE, CLEANUP_OFF_FILE];
 pub(super) const TURN_ON: &str = "dictate.turn_on";
 pub(super) const TURN_OFF: &str = "dictate.turn_off";
 pub(super) const SWITCHED: &str = "dictate.switched";
+pub(super) const RETEST: &str = "dictate.retest";
+const READY_FILE: &str = "ready";
+const CLEANUP_OFF_FILE: &str = "cleanup-off";
+const DICTATE: &str = "mars-dictate";
 const MODULE: &str = "dictate";
 const FEATURE_SWITCH: &str = "activity.feature";
 const FEATURE: &str = "dictation";
@@ -145,7 +150,11 @@ impl SetupState {
 }
 
 #[must_use]
-pub(super) fn setup_json(facts: Facts, progress: &InstallProgress) -> Value {
+pub(super) fn setup_json(
+    facts: Facts,
+    progress: &InstallProgress,
+    cleanup_off: Option<&str>,
+) -> Value {
     let state = SetupState::of(facts, progress);
     let share = progress.share().filter(|_| state == SetupState::Installing);
     let message = match (state, facts.lacking) {
@@ -153,7 +162,13 @@ pub(super) fn setup_json(facts: Facts, progress: &InstallProgress) -> Value {
         (SetupState::Failed, _) => progress.message(),
         _ => None,
     };
-    json!({"state": state, "share": share, "message": message})
+    let cleanup_off = cleanup_off.filter(|_| state == SetupState::Ready);
+    json!({"state": state, "share": share, "message": message, "cleanup_off": cleanup_off})
+}
+
+fn read_cleanup_off(file: &Path) -> Option<String> {
+    let why = fs::read_to_string(file).ok()?;
+    Some(why.trim().to_owned()).filter(|why| !why.is_empty())
 }
 
 struct ProgressWatch {
@@ -165,6 +180,8 @@ pub(super) struct Setup {
     ctx: Ctx,
     facts: Facts,
     ready_file: PathBuf,
+    cleanup_off_file: PathBuf,
+    cleanup_off: Option<String>,
     progress_file: PathBuf,
     watch: Option<ProgressWatch>,
 }
@@ -172,6 +189,7 @@ pub(super) struct Setup {
 impl Setup {
     pub(super) fn new(ctx: Ctx, data_dir: &Path) -> Setup {
         let ready_file = data_dir.join(READY_FILE);
+        let cleanup_off_file = data_dir.join(CLEANUP_OFF_FILE);
         let setup = Setup {
             ctx,
             facts: Facts {
@@ -180,6 +198,8 @@ impl Setup {
                 ready: ready_file.exists(),
             },
             ready_file,
+            cleanup_off: read_cleanup_off(&cleanup_off_file),
+            cleanup_off_file,
             progress_file: xdg::cache().join(CACHE_FOLDER).join(PROGRESS_FILE),
             watch: None,
         };
@@ -219,8 +239,9 @@ impl Setup {
         }
     }
 
-    pub(super) fn ready_changed(&mut self) {
+    pub(super) fn data_changed(&mut self) {
         self.facts.ready = self.ready_file.exists();
+        self.cleanup_off = read_cleanup_off(&self.cleanup_off_file);
         self.publish();
     }
 
@@ -247,6 +268,29 @@ impl Setup {
         self.set_feature_on(cmd, false);
     }
 
+    pub(super) fn retest(&self, cmd: Cmd) {
+        if let Err(denied) = self.ctx.acting() {
+            return cmd.reply.err(denied);
+        }
+        self.ctx.spawn(async move {
+            let ran = tokio::process::Command::new(DICTATE)
+                .arg("retest")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .output()
+                .await;
+            cmd.reply.send(match ran {
+                Ok(output) if output.status.success() => Ok(json!({})),
+                Ok(output) => Err(CmdError::new(
+                    "failed",
+                    String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                )),
+                Err(error) => Err(CmdError::unavailable(format!("{DICTATE}: {error}"))),
+            });
+        });
+    }
+
     fn set_feature_on(&self, cmd: Cmd, on: bool) {
         let switched = self
             .ctx
@@ -262,7 +306,9 @@ impl Setup {
 
     fn publish(&self) {
         let progress = InstallProgress::read(&self.progress_file);
-        self.ctx.state(TOPIC, setup_json(self.facts, &progress));
+        let cleanup_off = self.cleanup_off.as_deref();
+        self.ctx
+            .state(TOPIC, setup_json(self.facts, &progress, cleanup_off));
     }
 }
 
@@ -295,8 +341,8 @@ mod tests {
     fn a_download_shares_its_bytes_and_other_phases_have_no_share() {
         let downloading = progress(r#"{"phase": "download", "done": 250, "total": 1000}"#);
         assert_eq!(
-            setup_json(ON, &downloading),
-            json!({"state": "installing", "share": 0.25, "message": null})
+            setup_json(ON, &downloading, None),
+            json!({"state": "installing", "share": 0.25, "message": null, "cleanup_off": null})
         );
         let converting = progress(r#"{"phase": "convert", "done": 0, "total": 0}"#);
         assert_eq!(converting.share(), None);
@@ -311,13 +357,13 @@ mod tests {
         let failed =
             progress(r#"{"phase": "failed", "done": 0, "total": 0, "message": "No network."}"#);
         assert_eq!(
-            setup_json(ON, &failed),
-            json!({"state": "failed", "share": null, "message": "No network."})
+            setup_json(ON, &failed, None),
+            json!({"state": "failed", "share": null, "message": "No network.", "cleanup_off": null})
         );
         let off = Facts { on: false, ..ON };
         assert_eq!(
-            setup_json(off, &failed),
-            json!({"state": "off", "share": null, "message": null})
+            setup_json(off, &failed, None),
+            json!({"state": "off", "share": null, "message": null, "cleanup_off": null})
         );
     }
 
@@ -381,8 +427,17 @@ mod tests {
             ..ON
         };
         assert_eq!(
-            setup_json(old, &InstallProgress::default()),
-            json!({"state": "unsupported", "share": null, "message": "Dictation needs a newer processor."})
+            setup_json(old, &InstallProgress::default(), None),
+            json!({"state": "unsupported", "share": null, "message": "Dictation needs a newer processor.", "cleanup_off": null})
         );
+    }
+
+    #[test]
+    fn why_cleanup_is_off_shows_only_once_dictation_is_ready() {
+        let why = Some("too slow on this machine (about 17 s a correction)");
+        let nothing = InstallProgress::default();
+        let ready = Facts { ready: true, ..ON };
+        assert_eq!(setup_json(ready, &nothing, why)["cleanup_off"], json!(why));
+        assert_eq!(setup_json(ON, &nothing, why)["cleanup_off"], Value::Null);
     }
 }

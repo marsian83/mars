@@ -50,6 +50,7 @@ struct Window {
     core: Core,
     data: PathBuf,
     cache: PathBuf,
+    bin: PathBuf,
 }
 
 impl Window {
@@ -63,6 +64,11 @@ impl Window {
         let bin = root.join("bin");
         fs::create_dir_all(&bin).unwrap();
         logging_script(&bin, "wl-copy", "");
+        logging_script(
+            &bin,
+            "mars-dictate",
+            "/usr/bin/rm -f \"$XDG_DATA_HOME/mars-dictate/cleanup-off\"",
+        );
         let mut args = vec!["--modules", "dictate"];
         if !allowing {
             args.extend(["--profile", "dev"]);
@@ -81,6 +87,7 @@ impl Window {
             core,
             data: data.join("mars-dictate"),
             cache,
+            bin,
         }
     }
 
@@ -290,8 +297,7 @@ fn copy_runs_wl_copy_with_the_text() {
     window
         .call("dictate.copy", json!({"text": "hello there"}))
         .unwrap();
-    let bin = window.data.parent().unwrap().parent().unwrap().join("bin");
-    assert_eq!(calls(&bin), ["wl-copy -- hello there"]);
+    assert_eq!(calls(&window.bin), ["wl-copy -- hello there"]);
 }
 
 #[test]
@@ -311,6 +317,7 @@ fn an_observing_core_lists_but_changes_nothing() {
         ("dictate.history_clear", json!({})),
         ("dictate.copy", json!({"text": "x"})),
         ("dictate.turn_off", json!({})),
+        ("dictate.retest", json!({})),
     ];
     for (verb, args) in calls_made {
         let refused = window.call(verb, args).unwrap_err();
@@ -352,5 +359,19 @@ fn setting_up_shows_the_install_and_ready_once_it_is() {
     fs::write(window.data.join("ready"), "").unwrap();
     eventually(LONG_WAIT, || {
         window.topic("dictate.setup")["state"] == "ready"
+    });
+    fs::write(
+        window.data.join("cleanup-off"),
+        "too slow on this machine (about 17 s a correction)",
+    )
+    .unwrap();
+    eventually(LONG_WAIT, || {
+        window.topic("dictate.setup")["cleanup_off"]
+            == "too slow on this machine (about 17 s a correction)"
+    });
+    window.call("dictate.retest", json!({})).unwrap();
+    assert!(calls(&window.bin).contains(&"mars-dictate retest".to_owned()));
+    eventually(LONG_WAIT, || {
+        window.topic("dictate.setup")["cleanup_off"].is_null()
     });
 }

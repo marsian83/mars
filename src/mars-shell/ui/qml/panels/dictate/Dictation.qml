@@ -38,6 +38,7 @@ AppWindow {
 
     readonly property bool setupKnown: setupTopic.ready
     readonly property bool ready: setupKnown && setupTopic.data.state === "ready"
+    readonly property string cleanupOff: setupTopic.data.cleanup_off ?? ""
     readonly property var settings: settingsTopic.data
     readonly property var history: historyTopic.list
     readonly property var words: wordsTopic.list
@@ -251,6 +252,13 @@ AppWindow {
                                 SettingSwitch { required property var modelData; key: modelData[0]; title: modelData[1]; sub: modelData[2] }
                             }
                             ChoiceRow { visible: section.index === 0; key: "lower"; options: win.lowerChoices; title: "Lower other sound"; sub: "So the mic doesn't hear it; headphones don't need it" }
+                        }
+                        LineAction {
+                            visible: section.modelData[1].some(row => row[0] === "cleanup") && win.cleanupOff !== "" && win.settings.cleanup !== false
+                            footer: true
+                            text: `Cleanup is off: ${win.cleanupOff}.`
+                            action: "Test Again"
+                            onActed: win.cmd("dictate.retest", {}, null)
                         }
                     }
                 }

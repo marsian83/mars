@@ -55,6 +55,9 @@ bars are the ui's.
 - `install.json` (`~/.cache/mars-dictate`) is read at every publish, followed or not, so
   `hub.get` readers (the Welcome) see it too; only the inotify watch waits for a follower.
   `ready` is seen through the window's watch on the data folder, which is always on.
+- `cleanup_off` is the daemon's word (`cleanup-off` in the data folder), seen through the same
+  watch: whether cleanup is quick enough is measured in Python (mars_dictate/device.py), so
+  core only shows it. `dictate.retest` runs `mars-dictate retest` and so changes nothing here.
 
 ## The window's files (window.rs)
 

@@ -35,6 +35,8 @@ at hand), 2026-12-09:
   ~3 s (140 ms a word written, real cleanups 1.5-1.9 s) where idle it does ~1 s. Hence
   device.py's margins, and "busy" measured as other programs' share of the processor during
   the probe: the load average counted the probe's own 3 GB read and compute.
+- Why cleanup is off is left in `cleanup-off` (data folder): the Dictation window's Settings
+  shows it with Test Again (`mars-dictate retest`).
 - Vulkan (llama.cpp) is the one route to AMD, NVIDIA and old Intel GPUs; not taken yet.
 
 ## Silence
