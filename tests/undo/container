@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# mars-undo's unlock, redo and mend of pacman's database, in a throwaway Arch container: no VM,
+# and no network once the image is built. From the laptop, as your user:
+#   tests/undo/container [--rebuild] [CASE...]
+# The image (archlinux with fakeroot and make, tagged mars-undo-test) is built once, with the
+# network; --rebuild builds it again. The cases then run offline, as root in the container, with
+# src/mars-undo from this tree installed by its Makefile, against a file repository of stand-in
+# packages, each from the same state:
+#   installed: alpha 2, beta 1, built 1 (from its file alone, as an AUR package is), gamma 1
+#   the repository: alpha 2, beta 2, gamma 1, delta 1; pacman's cache: beta 1
+# and a boot partition at /efi holding a blessed main entry and a whole (unsigned) boot image.
+# A line per case, PASS or FAIL with what was expected and what came; exit 1 if any failed.
+set -euo pipefail
+image=mars-undo-test
+
+if [ "${1:-}" != --inside ]; then
+  [ "$(id -u)" != 0 ] || { echo "container: run as your user" >&2; exit 1; }
+  here=$(dirname "$(realpath "$0")")
+  rebuild=0
+  [ "${1:-}" = --rebuild ] && { rebuild=1; shift; }
+  if [ "$rebuild" = 1 ] || ! docker image inspect "$image" >/dev/null 2>&1; then
+    built=$(printf 'FROM archlinux:latest\nRUN pacman -Syu --noconfirm --needed fakeroot make && pacman -Scc --noconfirm\n' |
+      docker build -q -t "$image" - 2>&1) || { echo "$built" >&2; exit 1; }
+  fi
+  exec docker run --rm --network none -v "$here/../../src/mars-undo:/src:ro" -v "$(realpath "$0"):/test:ro" \
+    "$image" bash /test --inside "$@"
+fi
+shift
+
+undo=/usr/lib/mars-undo/mars-undo
+state=/var/lib/mars-boot
+conf=/etc/mars-test.conf
+db=/var/lib/pacman
+lock=$db/db.lck
+log=/var/log/pacman.log
+cache=/var/cache/pacman/pkg
+pkgs=/srv/pkgs
+failed=0
+
+make -C /src install DESTDIR=/ >/dev/null
+# the stand-ins, built as a user (makepkg refuses root)
+useradd -m build
+package() {
+  local dir=/home/build/$1-$2
+  mkdir -p "$dir"
+  cat >"$dir/PKGBUILD" <<EOF
+pkgname=$1
+pkgver=$2
+pkgrel=1
+pkgdesc='a stand-in for the mars-undo container test'
+arch=(any)
+options=(!debug !strip)
+package() { install -d "\$pkgdir/usr/share/$1" && echo $2 >"\$pkgdir/usr/share/$1/version"; }
+EOF
+  chown -R build: "$dir"
+  runuser -u build -- sh -c "cd $dir && makepkg -f >/dev/null 2>&1"
+  mkdir -p "$pkgs"
+  cp "$dir/$1-$2-1-any.pkg.tar.zst" "$pkgs/"
+}
+for stand_in in alpha:2 beta:1 beta:2 built:1 gamma:1 delta:1; do package "${stand_in%:*}" "${stand_in#*:}"; done
+# a package with no files at all: its entry's file list is empty
+mkdir -p /home/build/empty && printf "pkgname=empty\npkgver=1\npkgrel=1\narch=(any)\noptions=(!debug !strip)\npackage() { :; }\n" >/home/build/empty/PKGBUILD &&
+  chown -R build: /home/build/empty && runuser -u build -- sh -c "cd /home/build/empty && makepkg -f >/dev/null 2>&1" &&
+  pacman -U --noconfirm /home/build/empty/empty-1-1-any.pkg.tar.zst >/dev/null 2>&1 && pacman -Q empty >/dev/null ||
+  { echo "container: couldn't install the package with no files" >&2; exit 1; }
+mkdir -p /srv/repo
+cp "$pkgs"/{alpha-2,beta-2,gamma-1,delta-1}-1-any.pkg.tar.zst /srv/repo/
+repo-add -q /srv/repo/test.db.tar.gz /srv/repo/*.pkg.tar.zst
+printf '[options]\nArchitecture = auto\nSigLevel = Never\nDisableSandbox\n\n[test]\nServer = file:///srv/repo\n' >"$conf"
+pacman --config "$conf" -Sy >/dev/null
+
+pass() { printf 'PASS  %s: %s\n' "$case" "$*"; }
+fail() { printf 'FAIL  %s: expected %s, got %s\n' "$case" "$1" "$2"; failed=1; }
+# expected, got: PASS when they are the same
+expect() { if [ "$1" = "$2" ]; then pass "$2"; else fail "$1" "$2"; fi; }
+version() { pacman -Q "$1" 2>/dev/null | cut -d' ' -f2 | cut -d- -f1 || echo none; }
+marked() { if [ -e "$state/cut-off" ]; then tr '\n' ' ' <"$state/cut-off" | sed 's/ $//'; else echo none; fi; }
+entries() { ls /efi/loader/entries | tr '\n' ' ' | sed 's/ $//'; }
+reinstalls() { grep -c "reinstalled $1 " "$log" || true; }
+# NAME-VERSION's entry in pacman's database, as pacman lists its folder
+entry() { echo "$db/local/$1-$2-1"; }
+
+# what a transaction pacman was killed in leaves: its lock, its packages noted by prepare, and no
+# `finished`
+cut_off_here() {
+  touch "$lock"
+  printf '%s\n' "$@" >"$state/targets"
+  printf '%s\n%s\n%s\n' "$(stat -c '%i %W' "$lock")" "$(stat -c %s "$log")" "$(cat /proc/sys/kernel/random/boot_id)" \
+    >"$state/started"
+  rm -f "$state/finished"
+}
+
+# a process with pacman's lock open, as libalpm keeps it while it holds it
+holder=
+hold_lock() {
+  touch "$lock"
+  sh -c 'exec 9<"$1"; exec sleep 600' sh "$lock" &
+  holder=$!
+  for _ in $(seq 50); do find /proc/$holder/fd -lname "$lock" 2>/dev/null | grep -q . && return; sleep 0.1; done
+}
+
+# every case starts here
+reset() {
+  [ -z "$holder" ] || { kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; holder=; }
+  rm -f "$lock" /etc/pacman.d/hooks/*.hook /run/mars-test-hang
+  rm -rf "$db/mars-undo-torn"
+  # the stand-ins' entries, whatever a case left of them, put back whole
+  rm -rf "$db"/local/{alpha,beta,built,gamma,delta}-[0-9]*
+  pacman -U --noconfirm --overwrite '*' "$pkgs"/{alpha-2,beta-1,built-1,gamma-1}-1-any.pkg.tar.zst >/dev/null 2>&1 ||
+    { echo "container: couldn't reset the stand-ins before ${case:-the first case}" >&2; exit 1; }
+  rm -rf "$state" /efi /run/mars-undo
+  mkdir -p "$state" /efi/loader/entries /efi/EFI/mars
+  cp /usr/lib/systemd/boot/efi/linuxx64.efi.stub /efi/EFI/mars/mars.efi
+  printf 'title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n' >/efi/loader/entries/mars.conf
+  date -Iseconds >"$state/finished"
+  rm -rf "$cache"/*
+  cp "$pkgs/beta-1-1-any.pkg.tar.zst" "$cache/"
+}
+
+case_stale_lock() {
+  # the last transaction finished: the lock a crash left after it cut off nothing
+  touch "$lock"
+  out=$("$undo" unlock --noconfirm --config "$conf" 2>&1) && status=0 || status=$?
+  expect "0 no-lock none" "$status $([ -e "$lock" ] && echo lock || echo no-lock) $(marked)"
+  [[ $out == *"left by a crash that cut off no update"* ]] && pass "said so" || fail "a crash that cut off no update" "$out"
+}
+
+case_later_lock() {
+  # another lock than the one the last prepare saw: a later pacman, cut off before it changed anything
+  cut_off_here alpha
+  # both there at once, so never the same inode
+  echo >"$lock.new" && mv "$lock.new" "$lock"
+  out=$("$undo" unlock --noconfirm --config "$conf" 2>&1) && status=0 || status=$?
+  expect "0 no-lock none" "$status $([ -e "$lock" ] && echo lock || echo no-lock) $(marked)"
+}
+
+case_held_lock() {
+  # the transaction's own lock, but a process holds it: another package manager under way
+  cut_off_here alpha
+  rm "$lock"
+  hold_lock
+  sed -i "1s/.*/$(stat -c '%i %W' "$lock")/" "$state/started"
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "3 lock none" "$status $([ -e "$lock" ] && echo lock || echo no-lock) $(marked)"
+}
+
+case_cut_off_lock() {
+  # the transaction's own lock, nobody holding it: the update was cut off
+  cut_off_here alpha -gamma
+  out=$("$undo" unlock --noconfirm --config "$conf" 2>&1) && status=0 || status=$?
+  expect "0 no-lock -gamma alpha" "$status $([ -e "$lock" ] && echo lock || echo no-lock) $(marked)"
+  [[ $out == *"left by an update that was cut off"* ]] && pass "said so" || fail "an update that was cut off" "$out"
+}
+
+case_interrupted() {
+  # stopped partway and its lock taken away (Ctrl-C): pacman's log says it started
+  cut_off_here beta
+  rm "$lock"
+  echo "[2026-12-09T00:00:00+0000] [ALPM] transaction started" >>"$log"
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 beta" "$status $(marked)"
+}
+
+# libalpm unpacks a package's files, then writes its entry's desc and then its file list: a cut
+# before them leaves a folder with neither (its mtree, from the package, comes first)
+tear() {
+  local dir
+  dir=$(entry "$1" "$2")
+  case $3 in
+    no-desc) rm "$dir/desc" "$dir/files" ;;
+    no-files) rm "$dir/files" ;;
+    empty) : >"$dir/desc" && : >"$dir/files" ;;
+    files-empty) : >"$dir/files" ;;
+    # flushed in part: only its first path
+    files-short) head -n 2 "$dir/files" >"$dir/files.short" && mv "$dir/files.short" "$dir/files" ;;
+    desc-short) head -n 2 "$dir/desc" >"$dir/desc.short" && mv "$dir/desc.short" "$dir/desc" ;;
+    # cut just after its version, at the end of a line
+    desc-version) sed -n '1,/^%VERSION%$/p' "$dir/desc" >"$dir/desc.short" && grep -A1 -x '%VERSION%' "$dir/desc" | tail -n 1 >>"$dir/desc.short" &&
+      mv "$dir/desc.short" "$dir/desc" ;;
+    # the desc flushed, the mtree and the file list not
+    all-empty) : >"$dir/mtree" && : >"$dir/files" ;;
+  esac
+}
+owned() { pacman -Qqo "/usr/share/$1/version" 2>/dev/null || echo nobody; }
+
+case_torn_from_repo() {
+  echo alpha >"$state/cut-off"
+  tear alpha 2 no-desc
+  before=$(reinstalls alpha)
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 alpha 2 alpha $before" "$status $(owned alpha) $(version alpha) $(marked) $(reinstalls alpha)"
+}
+
+case_torn_from_cache() {
+  # no repository offers it; the cache has the version the entry's folder names
+  echo built >"$state/cut-off"
+  tear built 1 no-desc
+  cp "$pkgs/built-1-1-any.pkg.tar.zst" "$cache/"
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 built 1 built" "$status $(owned built) $(version built) $(marked)"
+}
+
+case_torn_repo_first() {
+  # a repository offers another version than the folder's: the repository's goes in (finish
+  # upgrades to it anyway), not the cache's
+  echo beta >"$state/cut-off"
+  tear beta 1 no-desc
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 beta 2 beta" "$status $(owned beta) $(version beta) $(marked)"
+}
+
+case_torn_nowhere() {
+  # built here: its folder stays, as it alone holds the version and claims the files
+  echo built >"$state/cut-off"
+  tear built 1 no-desc
+  out=$("$undo" unlock --noconfirm --config "$conf" 2>&1) && status=0 || status=$?
+  expect "0 present built" "$status $([ -d "$(entry built 1)" ] && echo present || echo gone) $(marked)"
+  [[ $out == *"built's entry in pacman's database was cut short, and no repository or cache has it"* ]] &&
+    pass "named it" || fail "built named" "$out"
+}
+
+case_torn_no_files() {
+  # cut between the desc and the file list
+  echo alpha >"$state/cut-off"
+  tear alpha 2 no-files
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 alpha alpha" "$status $(owned alpha) $(marked)"
+}
+
+case_torn_empty() {
+  # both written but never flushed: a power cut leaves them empty
+  echo alpha >"$state/cut-off"
+  tear alpha 2 empty
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 alpha alpha" "$status $(owned alpha) $(marked)"
+}
+
+case_whole_left_alone() {
+  # on the mark but whole, a package with no files among them: nothing put back
+  printf '%s\n' alpha empty >"$state/cut-off"
+  lines=$(wc -l <"$log")
+  out=$("$undo" unlock --noconfirm --config "$conf" 2>&1) && status=0 || status=$?
+  expect "0 $lines" "$status $(wc -l <"$log")"
+  [[ $out != *"Putting back"* && $out != *"cut short"* ]] && pass "said nothing of it" || fail "nothing put back" "$out"
+}
+
+case_torn_then_finish() {
+  # Finish Update on each torn shape: written whole again, the mark gone
+  local shape
+  for shape in no-desc no-files empty files-empty files-short desc-short desc-version all-empty; do
+    reset
+    echo alpha >"$state/cut-off"
+    tear alpha 2 "$shape"
+    before=$(reinstalls alpha)
+    # mend itself put it back: redo would reinstall a package on the mark anyway
+    out=$("$undo" unlock --noconfirm --config "$conf" 2>&1) || true
+    [[ $out == *"Putting back"*alpha* ]] && mended=mended || mended=missed
+    "$undo" finish --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+    expect "$shape mended 0 alpha none $((before + 1))" "$shape $mended $status $(owned alpha) $(marked) $(reinstalls alpha)"
+  done
+}
+
+case_mend_cut_off() {
+  # a mend cut off with the entry set aside: put back, then mended
+  echo alpha >"$state/cut-off"
+  tear alpha 2 no-desc
+  mkdir -p "$db/mars-undo-torn" && mv "$(entry alpha 2)" "$db/mars-undo-torn/"
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 alpha no-aside" "$status $(owned alpha) $([ -e "$db/mars-undo-torn" ] && echo aside || echo no-aside)"
+}
+
+case_mend_fails() {
+  # the repository lists it but its file is gone: the entry goes back as it was, unlock fails
+  echo alpha >"$state/cut-off"
+  tear alpha 2 no-desc
+  mv /srv/repo/alpha-2-1-any.pkg.tar.zst /srv/alpha.keep
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  mv /srv/alpha.keep /srv/repo/alpha-2-1-any.pkg.tar.zst
+  expect "1 present no-aside alpha" \
+    "$status $([ -d "$(entry alpha 2)" ] && echo present || echo gone) $([ -e "$db/mars-undo-torn" ] && echo aside || echo no-aside) $(marked)"
+}
+
+case_redo_repo() {
+  echo alpha >"$state/cut-off"
+  before=$(reinstalls alpha)
+  "$undo" redo --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 none 2 $((before + 1))" "$status $(marked) $(version alpha) $(reinstalls alpha)"
+}
+
+case_redo_cache() {
+  # installed at 1, the repository has 2: 1 from pacman's cache
+  echo beta >"$state/cut-off"
+  before=$(reinstalls beta)
+  "$undo" redo --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 none 1 $((before + 1))" "$status $(marked) $(version beta) $(reinstalls beta)"
+}
+
+case_redo_gone_from_db() {
+  # the cut took it out of the database: from the repository at the version it offers
+  echo delta >"$state/cut-off"
+  "$undo" redo --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 none 1" "$status $(marked) $(version delta)"
+}
+
+case_redo_built() {
+  # nowhere to get it from: named, kept on the mark; the rest is redone
+  printf '%s\n' alpha built >"$state/cut-off"
+  out=$("$undo" redo --noconfirm --config "$conf" 2>&1) && status=0 || status=$?
+  expect "1 built" "$status $(marked)"
+  [[ $out == *"so not finished: built "* ]] && pass "named it" || fail "built named" "$out"
+}
+
+case_redo_removal() {
+  # a removal still installed is removed, one gone comes off
+  printf '%s\n' -gamma -zeta >"$state/cut-off"
+  "$undo" redo --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 none none" "$status $(marked) $(version gamma)"
+}
+
+case_redo_nothing() {
+  # no mark: nothing runs
+  lines=$(wc -l <"$log")
+  "$undo" redo --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 $lines" "$status $(wc -l <"$log")"
+}
+
+case_redo_only_gone_removals() {
+  # finished removals alone: no transaction, so no arm; redo counts the tries again itself
+  echo -zeta >"$state/cut-off"
+  mv /efi/loader/entries/mars.conf /efi/loader/entries/mars+0-3.conf
+  printf 'title Undo\nsort-key mars-2-undo\nuki /EFI/mars/undo-5.efi\n' >/efi/loader/entries/mars-undo-5.conf
+  lines=$(wc -l <"$log")
+  "$undo" redo --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 none $lines mars+3.conf mars-undo-5.conf" "$status $(marked) $(wc -l <"$log") $(entries)"
+}
+
+case_second_cut_off() {
+  # a mark of alpha pending; Finish Update's own upgrade of beta killed in its last hook: its
+  # packages join the mark, never replace it
+  echo alpha >"$state/cut-off"
+  mkdir -p /etc/pacman.d/hooks
+  printf '[Trigger]\nOperation = Install\nOperation = Upgrade\nType = Package\nTarget = beta\n\n[Action]\nDescription = hangs\nWhen = PostTransaction\nExec = /bin/sh -c "test ! -e /run/mars-test-hang || exec sleep 7777"\n' \
+    >/etc/pacman.d/hooks/50-mars-test-hang.hook
+  touch /run/mars-test-hang
+  pacman --config "$conf" -S --noconfirm beta >/dev/null 2>&1 &
+  local pid=$!
+  for _ in $(seq 100); do pgrep -fx "sleep 7777" >/dev/null && break; sleep 0.1; done
+  kill -9 "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  pkill -9 -fx "sleep 7777" || true
+  "$undo" unlock --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 no-lock alpha beta" "$status $([ -e "$lock" ] && echo lock || echo no-lock) $(marked)"
+  rm -f /run/mars-test-hang /etc/pacman.d/hooks/50-mars-test-hang.hook
+  "$undo" redo --noconfirm --config "$conf" >/dev/null 2>&1 && status=0 || status=$?
+  expect "0 none 2" "$status $(marked) $(version beta)"
+}
+
+all=$(declare -F | sed -n 's/^declare -f case_//p')
+cases=("$@")
+[ ${#cases[@]} -gt 0 ] || mapfile -t cases <<<"$all"
+reset
+# arm reads the boot image after every transaction: the stand-in must pass as whole
+[[ $("$undo" arm 2>&1 </dev/null) != *"counts as cut off"* ]] ||
+  { echo "container: arm takes the stand-in boot image for one cut short" >&2; exit 1; }
+started=$SECONDS
+for case in "${cases[@]}"; do
+  grep -qx "$case" <<<"$all" || { echo "container: no case $case" >&2; exit 2; }
+  reset
+  "case_$case"
+done
+echo "$((SECONDS - started)) s, ${#cases[@]} cases"
+exit "$failed"
