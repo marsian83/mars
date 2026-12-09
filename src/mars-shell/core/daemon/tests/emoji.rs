@@ -51,7 +51,7 @@ fn home_with_data(name: &str) -> PathBuf {
     let home = scratch(name);
     let repo_data =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../mars/.local/share/mars/data");
-    let data = home.join(".local/share/mars/data");
+    let data = home.join("prefix/share/mars/data");
     fs::create_dir_all(&data).unwrap();
     for file in ["emoji.tsv", "kaomoji.tsv"] {
         fs::copy(repo_data.join(file), data.join(file)).unwrap();
@@ -207,6 +207,7 @@ fn observing_core(home: &Path, bin: &Path) -> Core {
         &["--modules", "emoji", "--observe"],
         &[
             ("HOME", home.to_str().unwrap()),
+            ("MARS_PREFIX", home.join("prefix").to_str().unwrap()),
             ("PATH", bin.to_str().unwrap()),
         ],
     )
@@ -376,6 +377,7 @@ impl Machine {
             args,
             &[
                 ("HOME", self.home.to_str().unwrap()),
+                ("MARS_PREFIX", self.home.join("prefix").to_str().unwrap()),
                 ("XDG_RUNTIME_DIR", self.run.to_str().unwrap()),
                 ("HYPRLAND_INSTANCE_SIGNATURE", "SIG"),
                 ("MARS_CORE_KITCHEN_IMG", self.image_url.as_str()),
@@ -624,6 +626,7 @@ fn chosen_emoji_are_typed_copied_and_counted() {
         &["--modules", "emoji"],
         &[
             ("HOME", home.to_str().unwrap()),
+            ("MARS_PREFIX", home.join("prefix").to_str().unwrap()),
             ("XDG_RUNTIME_DIR", run.to_str().unwrap()),
             ("PATH", bin.to_str().unwrap()),
         ],
@@ -721,6 +724,7 @@ fn tones_are_kept_and_stickers_pasted() {
         &["--modules", "emoji"],
         &[
             ("HOME", machine.home.to_str().unwrap()),
+            ("MARS_PREFIX", machine.home.join("prefix").to_str().unwrap()),
             ("XDG_RUNTIME_DIR", machine.run.to_str().unwrap()),
             ("MARS_CORE_KITCHEN_IMG", machine.image_url.as_str()),
             ("PATH", path.as_str()),
@@ -762,6 +766,7 @@ fn a_missing_kitchen_list_is_fetched_once_as_the_kitchen_opens() {
         &["--modules", "emoji"],
         &[
             ("HOME", machine.home.to_str().unwrap()),
+            ("MARS_PREFIX", machine.home.join("prefix").to_str().unwrap()),
             ("XDG_RUNTIME_DIR", machine.run.to_str().unwrap()),
             ("PATH", path.as_str()),
         ],

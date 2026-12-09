@@ -26,8 +26,8 @@ impl Sandbox {
             std::env::temp_dir().join(format!("mars-core-inbox-{tag}-{}", std::process::id()));
         common::remove_dir_if_present(&dir);
         fs::create_dir_all(dir.join("bin")).unwrap();
-        fs::create_dir_all(dir.join("home/.local/bin")).unwrap();
-        fs::write(dir.join("home/.local/bin/mars-inbox"), "").unwrap();
+        fs::create_dir_all(dir.join("prefix/bin")).unwrap();
+        fs::write(dir.join("prefix/bin/mars-inbox"), "").unwrap();
         let sandbox = Sandbox { dir };
         sandbox.fake("systemctl", "echo \"$@\" >> \"$D/systemctl.log\"\n[ -e \"$D/fail\" ] && [ \"$2\" = enable ] && exit 1\nexit 0");
         sandbox
@@ -51,12 +51,14 @@ impl Sandbox {
             std::env::var("PATH").unwrap()
         );
         let home = self.dir.join("home");
+        let prefix = self.dir.join("prefix");
         Core::start_with(
             &["--modules", "inbox"],
             &[
                 ("DBUS_SESSION_BUS_ADDRESS", setup.bus.address.as_str()),
                 ("PATH", path.as_str()),
                 ("HOME", home.to_str().unwrap()),
+                ("MARS_PREFIX", prefix.to_str().unwrap()),
             ],
         )
     }

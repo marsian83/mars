@@ -7,6 +7,7 @@ pub mod common;
 
 use std::fmt::Write;
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -45,9 +46,9 @@ purple     = "#B48EAD"
 "##;
 const BASE: &str = include_str!("../../../../../theme/base.toml");
 const COLORS_TEMPLATE: &str = include_str!("../../../../../theme/templates/colors.css");
-const REAL_DOTFILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../..");
+const REAL_REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../..");
 const SLOW_MARS_THEME: &str = r#"scheme=$(sed -n 's/^scheme = "\(.*\)"/\1/p' "$HOME/.config/mars/settings.toml")
-bg=$(sed -n 's/^bg *= "\(.*\)"/\1/p' "$MARS_DOTFILES/theme/schemes/$scheme.toml")
+bg=$(sed -n 's/^bg *= "\(.*\)"/\1/p' "$MARS_PREFIX/share/mars/theme/schemes/$scheme.toml")
 sleep 0.3
 printf '@define-color bg %s;\n' "$bg" > "$HOME/.config/mars/theme/colors.css.new"
 mv "$HOME/.config/mars/theme/colors.css.new" "$HOME/.config/mars/theme/colors.css""#;
@@ -75,22 +76,22 @@ impl Home {
             std::env::temp_dir().join(format!("mars-core-theme-{}-{name}", std::process::id()));
         common::remove_dir_if_present(&root);
         for folder in [
-            "repo/theme/schemes",
+            "prefix/share/mars/theme/schemes",
             ".config/mars/theme",
-            "repo/theme/templates",
+            "prefix/share/mars/theme/templates",
             "data",
             "bin",
             "replay",
         ] {
             fs::create_dir_all(root.join(folder)).unwrap();
         }
-        fs::write(root.join("repo/theme/base.toml"), BASE).unwrap();
+        fs::write(root.join("prefix/share/mars/theme/base.toml"), BASE).unwrap();
         fs::write(
-            root.join("repo/theme/templates/colors.css"),
+            root.join("prefix/share/mars/theme/templates/colors.css"),
             COLORS_TEMPLATE,
         )
         .unwrap();
-        let schemes = root.join("repo/theme/schemes");
+        let schemes = root.join("prefix/share/mars/theme/schemes");
         fs::write(schemes.join("mars.toml"), MARS).unwrap();
         for (id, name, bg) in [
             ("arctic", "Arctic", "#101820"),
@@ -118,15 +119,15 @@ impl Home {
     }
 
     fn core(&self, modules: &str) -> Core {
-        self.core_over(modules, &self.path("repo"))
+        self.core_over(modules, &self.path("prefix"))
     }
 
-    fn core_over(&self, modules: &str, dotfiles: &Path) -> Core {
+    fn core_over(&self, modules: &str, prefix: &Path) -> Core {
         let path = format!("{}:/usr/bin:/bin", self.path("bin").display());
         Core::start_with(
             &["--modules", modules],
             &[
-                ("MARS_DOTFILES", dotfiles.to_str().unwrap()),
+                ("MARS_PREFIX", prefix.to_str().unwrap()),
                 ("XDG_CONFIG_HOME", self.path(".config").to_str().unwrap()),
                 ("XDG_DATA_HOME", self.path("data").to_str().unwrap()),
                 (
@@ -137,6 +138,22 @@ impl Home {
                 ("PATH", path.as_str()),
             ],
         )
+    }
+
+    fn real_prefix(&self) -> PathBuf {
+        let prefix = self.path("real-prefix");
+        let share = prefix.join("share/mars");
+        if !share.exists() {
+            fs::create_dir_all(&share).unwrap();
+            let repo = Path::new(REAL_REPO);
+            symlink(repo.join("theme"), share.join("theme")).unwrap();
+            symlink(
+                repo.join("src/mars-shell/ui/feels.json"),
+                share.join("feels.json"),
+            )
+            .unwrap();
+        }
+        prefix
     }
 
     fn settings(&self) -> String {
@@ -203,7 +220,7 @@ fn schemes_follow_their_folder_and_broken_files_are_skipped() {
         (ansi.len(), ansi[1].clone(), ansi[8].clone()),
         (16, json!("#BF616A"), json!("#7184AA"))
     );
-    let schemes = home.path("repo/theme/schemes");
+    let schemes = home.path("prefix/share/mars/theme/schemes");
     fs::write(schemes.join("broken.toml"), "name = \"Broken\n").unwrap();
     fs::write(
         schemes.join("polar.toml"),
@@ -218,7 +235,7 @@ fn schemes_follow_their_folder_and_broken_files_are_skipped() {
         scheme_ids(&socket) == ["arctic", "ember", "mars"]
     });
     fs::write(
-        home.path("repo/theme/base.toml"),
+        home.path("prefix/share/mars/theme/base.toml"),
         "default = \"mars\"\nrecolour = []\n",
     )
     .unwrap();
@@ -790,7 +807,11 @@ fn plain_scheme_added(home: &Home) {
     let plain = MARS
         .replace("\"Mars\"", "\"Plain\"")
         .replace("wallpapers = [\"linuxdotexe/nordic-wallpapers\"]\n", "");
-    fs::write(home.path("repo/theme/schemes/plain.toml"), plain).unwrap();
+    fs::write(
+        home.path("prefix/share/mars/theme/schemes/plain.toml"),
+        plain,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -899,7 +920,7 @@ fn an_observing_core_changes_nothing() {
     let core = Core::start_with(
         &["--modules", "theme,wallpaper", "--observe"],
         &[
-            ("MARS_DOTFILES", home.path("repo").to_str().unwrap()),
+            ("MARS_PREFIX", home.path("prefix").to_str().unwrap()),
             ("XDG_CONFIG_HOME", home.path(".config").to_str().unwrap()),
             ("XDG_DATA_HOME", home.path("data").to_str().unwrap()),
             ("PATH", path.as_str()),
@@ -1360,10 +1381,10 @@ fn fast_scheme_changes_end_on_the_last_one_asked_for() {
 #[test]
 fn the_colours_shown_at_once_are_the_ones_mars_theme_writes() {
     let home = Home::new("render");
-    let real = Path::new(REAL_DOTFILES).join("mars/.local/share/mars/bin/mars-theme");
+    let real = Path::new(REAL_REPO).join("mars/.local/share/mars/bin/mars-theme");
     let render = format!("exec python3 -I {} render > /dev/null", real.display());
     logging_script(&home.path("bin"), "mars-theme", &render);
-    let core = home.core_over("theme", Path::new(REAL_DOTFILES));
+    let core = home.core_over("theme", &home.real_prefix());
     let socket = core.socket();
     let mut client = core.client(Role::Ctl);
     for choice in [
@@ -1716,7 +1737,7 @@ fn sites_shown(socket: &Path) -> Value {
 
 fn home_with_sites(name: &str) -> Home {
     let home = Home::new(name);
-    let sites = home.path("repo/theme/browser-sites");
+    let sites = home.path("prefix/share/mars/theme/browser-sites");
     fs::create_dir_all(&sites).unwrap();
     for file in [
         "YouTube.css",
@@ -1804,7 +1825,11 @@ fn a_site_file_added_shows_and_an_unknown_site_writes_nothing() {
         let refused = client.call("apps.browser", args).unwrap();
         assert_eq!(refused.unwrap_err().code, "bad_request");
     }
-    fs::write(home.path("repo/theme/browser-sites/Wiki.css"), "").unwrap();
+    fs::write(
+        home.path("prefix/share/mars/theme/browser-sites/Wiki.css"),
+        "",
+    )
+    .unwrap();
     eventually(SHORT_WAIT, || {
         sites_shown(&socket)["list"][1] == json!({"id": "wiki", "name": "Wiki", "on": true})
     });
@@ -1964,7 +1989,7 @@ fn a_dev_core_never_saves_text_size_nor_previews_it_without_a_window() {
     let core = Core::start_with(
         &["--modules", "fonts", "--observe"],
         &[
-            ("MARS_DOTFILES", home.path("repo").to_str().unwrap()),
+            ("MARS_PREFIX", home.path("prefix").to_str().unwrap()),
             ("XDG_CONFIG_HOME", home.path(".config").to_str().unwrap()),
             ("XDG_DATA_HOME", home.path("data").to_str().unwrap()),
             ("HOME", home.root.to_str().unwrap()),
@@ -2001,13 +2026,13 @@ fn mars_theme_sets_gtks_text_scaling_factor_only_when_it_differs() {
         "[fonts]\nsize = 1.3\n",
     )
     .unwrap();
-    let real = Path::new(REAL_DOTFILES).join("mars/.local/share/mars/bin/mars-theme");
+    let real = Path::new(REAL_REPO).join("mars/.local/share/mars/bin/mars-theme");
     let gsettings = || {
         let path = format!("{}:/usr/bin:/bin", bin.display());
         let status = std::process::Command::new("python3")
             .args(["-I", real.to_str().unwrap(), "gsettings"])
             .env("HOME", &home.root)
-            .env("MARS_DOTFILES", REAL_DOTFILES)
+            .env("MARS_PREFIX", home.real_prefix())
             .env("PATH", path)
             .env_remove("MARS_THEME_SETTINGS")
             .status()

@@ -43,7 +43,11 @@ impl Home {
     }
 
     fn jobs(&self, jobs: &[String]) {
-        fs::write(self.root.join("prefix/share/mars/cleanup.toml"), jobs.concat()).unwrap();
+        fs::write(
+            self.root.join("prefix/share/mars/cleanup.toml"),
+            jobs.concat(),
+        )
+        .unwrap();
     }
 
     fn settings(&self, text: &str) {

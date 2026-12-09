@@ -431,7 +431,10 @@ fn an_added_app_starts_through_mars_app_until_its_desktop_id_is_gone() {
 
     commands::add(&world.places, &world.apps, "chat.desktop").unwrap();
     let text = fs::read_to_string(world.places.user.join("chat.desktop")).unwrap();
-    assert!(text.contains("Exec=mars-app --login chat.desktop\n"), "{text}");
+    assert!(
+        text.contains("Exec=mars-app --login chat.desktop\n"),
+        "{text}"
+    );
     assert!(!text.contains("TryExec"), "{text}");
     assert!(text.contains("X-Mars-Added=true\n"), "{text}");
     world.program("bin/mars-app");

@@ -93,20 +93,21 @@ fn a_toggle_forgets_the_row_so_no_later_window_reveals_it() {
 
 #[test]
 fn search_finds_a_row_by_the_words_people_type() {
-    let repo = std::env::temp_dir().join(format!("mars-core-settings-{}-repo", std::process::id()));
-    common::remove_dir_if_present(&repo);
-    let settings = repo.join("src/mars-shell/ui/qml/settings");
-    std::fs::create_dir_all(&settings).unwrap();
+    let prefix =
+        std::env::temp_dir().join(format!("mars-core-settings-{}-prefix", std::process::id()));
+    common::remove_dir_if_present(&prefix);
+    let share = prefix.join("share/mars");
+    std::fs::create_dir_all(&share).unwrap();
     let index = json!([
         {"page": "windows", "title": "Windows", "words": []},
         {"page": "windows", "title": "Throw windows", "words": ["fling"]},
         {"page": "region", "title": "Date & Language", "words": []},
         {"page": "region", "title": "Time zone", "words": ["timezone"]},
     ]);
-    std::fs::write(settings.join("index.json"), index.to_string()).unwrap();
+    std::fs::write(share.join("settings-index.json"), index.to_string()).unwrap();
     let core = Core::start_with(
         &["--modules", "settings"],
-        &[("MARS_DOTFILES", repo.to_str().unwrap())],
+        &[("MARS_PREFIX", prefix.to_str().unwrap())],
     );
     let mut client = core.client(Role::Ctl);
     let found = client
@@ -119,7 +120,7 @@ fn search_finds_a_row_by_the_words_people_type() {
     assert_eq!(results[0]["page_name"], "Date & Language");
     assert_eq!(results[0]["title"], "Time zone");
     assert_eq!(results[0]["row"], "Time zone");
-    common::remove_dir_if_present(&repo);
+    common::remove_dir_if_present(&prefix);
 }
 
 #[test]
