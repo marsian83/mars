@@ -1,6 +1,6 @@
 -- mars-pinch: pinch four or five fingers in and the desktop shrinks into the workspace overview.
--- Plugin source: ~/stow/src/hypr/plugins/mars-pinch/README.md
-local plugin = os.getenv("HOME") .. "/.local/share/mars/plugins/mars-pinch.so"
+-- Plugin source: src/hypr/plugins/mars-pinch/README.md
+local plugin = mars_plugin_dir .. "mars-pinch.so"
 local built = io.open(plugin, "r")
 if not built then
     return

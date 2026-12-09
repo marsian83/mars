@@ -82,7 +82,7 @@ local wanted = CHOICES[chosen] and chosen or default
 -- mars_copilot_key already set. Until then, or when it can't be had, the key stays dictation's
 local choice, problem, loading = "dictation", nil, false
 if record and wanted ~= "dictation" then
-    local plugin = os.getenv("HOME") .. "/.local/share/mars/plugins/mars-copilot.so"
+    local plugin = mars_plugin_dir .. "mars-copilot.so"
     local built = io.open(plugin, "r")
     if built then
         built:close()

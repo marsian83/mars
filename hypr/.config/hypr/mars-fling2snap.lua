@@ -1,6 +1,6 @@
 -- mars-fling2snap: throw a floating window and it glides on a spring; thrown past a screen
--- edge it parks against that edge. Plugin source: ~/stow/src/hypr/plugins/mars-fling2snap/README.md
-hl.plugin.load(os.getenv("HOME") .. "/.local/share/mars/plugins/mars-fling2snap.so")
+-- edge it parks against that edge. Plugin source: src/hypr/plugins/mars-fling2snap/README.md
+hl.plugin.load(mars_plugin_dir .. "mars-fling2snap.so")
 
 -- Hyprland loads plugins after the config runs, then runs it again: its options only
 -- exist on that second pass.

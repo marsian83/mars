@@ -1,6 +1,6 @@
 -- mars-press: windows dent in a little where you click (experimental).
--- Plugin source + how to remove it: ~/stow/src/hypr/plugins/mars-press/README.md
-hl.plugin.load(os.getenv("HOME") .. "/.local/share/mars/plugins/mars-press.so")
+-- Plugin source + how to remove it: src/hypr/plugins/mars-press/README.md
+hl.plugin.load(mars_plugin_dir .. "mars-press.so")
 
 -- Hyprland loads plugins after the config runs, then runs it again: its options only
 -- exist on that second pass (setting them earlier is an "unknown config key" error).

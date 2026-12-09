@@ -1,8 +1,8 @@
 -- mars-resize: a resized window waits until its app has drawn its new layout, then moves
 -- there with that one frame scaled to the box (a band of one flat colour is narrowed or
 -- widened instead, where there is one).
--- Plugin source + how to remove it: ~/stow/src/hypr/plugins/mars-resize/README.md
-hl.plugin.load(os.getenv("HOME") .. "/.local/share/mars/plugins/mars-resize.so")
+-- Plugin source + how to remove it: src/hypr/plugins/mars-resize/README.md
+hl.plugin.load(mars_plugin_dir .. "mars-resize.so")
 
 -- Hyprland loads plugins after the config runs, then runs it again: its options only
 -- exist on that second pass.

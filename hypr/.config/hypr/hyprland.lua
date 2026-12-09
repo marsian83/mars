@@ -1,11 +1,18 @@
--- Mars's Hyprland settings (Hyprland 0.57+ reads only Lua; hypridle keeps its .conf). Hyprland
--- loads them from ~/.config/hypr/hyprland.lua, which only requires this file (setup.sh writes
--- it); the rest of ~/.config/hypr is the machine's and the user's, and updates never touch it.
+-- Mars's Hyprland settings (Hyprland 0.57+ reads only Lua; hypridle keeps its .conf), installed
+-- in share/mars/hypr under MARS_PREFIX. Hyprland loads them from ~/.config/hypr/hyprland.lua,
+-- which only requires this file (written once per user when missing); the rest of ~/.config/hypr is the machine's and the user's, and updates never touch it.
 -- Each part lives in its own file next to this one. source() runs a file the way
 -- hyprlang's source= did: a broken file lands in the error bar, and the rest still loads.
 -- It goes through require, not dofile: Hyprland reloads on save only the files it saw required.
 
 mars_hypr_dir = debug.getinfo(1, "S").source:match("^@(.*/)")
+-- where Mars is installed: /usr, or the dev prefix the session names
+mars_prefix = os.getenv("MARS_PREFIX") or ""
+if mars_prefix == "" then
+    mars_prefix = "/usr"
+end
+mars_plugin_dir = mars_prefix .. "/lib/mars/plugins/"
+mars_libexec_dir = mars_prefix .. "/lib/mars/libexec/"
 local config_home = os.getenv("XDG_CONFIG_HOME") or ""
 if config_home == "" then
     config_home = os.getenv("HOME") .. "/.config"

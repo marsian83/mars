@@ -1,6 +1,6 @@
 -- mars-shake: shake the pointer and the cursor grows so you can find it, then settles back.
--- Plugin source: ~/stow/src/hypr/plugins/mars-shake/README.md
-hl.plugin.load(os.getenv("HOME") .. "/.local/share/mars/plugins/mars-shake.so")
+-- Plugin source: src/hypr/plugins/mars-shake/README.md
+hl.plugin.load(mars_plugin_dir .. "mars-shake.so")
 
 -- Hyprland loads plugins after the config runs, then runs it again: its options only
 -- exist on that second pass.
