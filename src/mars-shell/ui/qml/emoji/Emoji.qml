@@ -41,14 +41,8 @@ Popover {
         { key: "kitchen", glyph: "🧪", tip: "Emoji Kitchen: mix two emoji into a sticker" }]
     readonly property string shownTab: query === "" || tab === "kaomoji" || tab === "kitchen" ? tab : ""
 
-    property bool priming: false
-    property bool primed: false
-    readonly property int primeSettleMs: 150
-    readonly property int primeStartMs: 50
-    readonly property real primeOpacity: 0.004
-
-    keyboard: priming ? LayerSurface.KeyboardNone : LayerSurface.KeyboardExclusive
-    inputTransparent: priming
+    keyboard: primer.priming ? LayerSurface.KeyboardNone : LayerSurface.KeyboardExclusive
+    inputTransparent: primer.priming
 
     property string tab: "all"
     property string query: ""
@@ -61,8 +55,8 @@ Popover {
     property var tray: []
     property int stripFor: -1
     property int stripPos: 0
-    property var byBase: ({})
-    property var kaoNames: ({})
+    readonly property var byBase: emojiTable.byBase
+    readonly property var kaoNames: emojiTable.kaoNames
     property string shownSections: ""
 
     function ask(): void {
@@ -95,7 +89,7 @@ Popover {
 
     readonly property var current: flat.length ? flat[sel] : null
     readonly property bool searchEmpty: search.text === ""
-    readonly property bool unreadable: !!byBase && Object.keys(byBase).length === 0 && table.ready
+    readonly property bool unreadable: !!byBase && Object.keys(byBase).length === 0 && emojiTable.ready
     readonly property string emptyText: {
         if (unreadable)
             return "Couldn't read emoji.tsv"
@@ -189,7 +183,7 @@ Popover {
     onGone: {
         const then = afterClose
         afterClose = null
-        priming = false
+        primer.priming = false
         tray = []
         stripFor = -1
         base = ""
@@ -226,44 +220,19 @@ Popover {
 
     onKeyPressed: event => keys.handle(event)
 
-    onKeepWindowChanged: if (keepWindow && !primed) {
-        primed = true
-        primeStart.restart()
-    }
+    onKeepWindowChanged: if (keepWindow) primer.arm()
     onAgain: {
-        if (priming) {
-            priming = false
+        if (primer.priming) {
+            primer.priming = false
             beginOpen()
             search.focusField()
         }
     }
-    property bool primeOpening: false
-    function prime(): void {
-        if (isOpen || priming)
-            return
-        priming = true
-        primeOpening = true
-        open([])
-        primeOpening = false
-    }
-    Timer { id: primeStart; interval: picker.primeStartMs; onTriggered: picker.prime() }
-    Timer {
-        id: primeEnd
-        interval: picker.primeSettleMs
-        onTriggered: if (picker.priming)
-            picker.close()
-    }
-    Connections {
-        target: picker.presence
-        function onShownFullyChanged() {
-            if (picker.priming && picker.presence.shownFully)
-                primeEnd.restart()
-        }
-    }
+    EmojiPrimer { id: primer; panel: picker }
 
     onOpening: {
-        if (!primeOpening)
-            priming = false
+        if (!primer.opening)
+            primer.priming = false
         beginOpen()
     }
 
@@ -295,8 +264,6 @@ Popover {
     }
 
     Topic { id: results; name: "emoji.results" }
-    Topic { id: table; name: "emoji.table" }
-    Topic { id: kaomoji; name: "emoji.kaomoji" }
     Topic { id: kitchen; name: "emoji.kitchen" }
     Topic { id: mixes; name: picker.inUse && picker.base !== "" ? "emoji.mixes/" + encodeURIComponent(picker.base) : "" }
     readonly property bool mixesReady: mixes.ready
@@ -319,29 +286,12 @@ Popover {
         target: results
         function onChanged() { picker.rebuild(0) }
     }
-    Connections {
-        target: table.rows
-        function onCountChanged() { Qt.callLater(picker.index) }
-        function onModelReset() { Qt.callLater(picker.index) }
-        function onDataChanged() { Qt.callLater(picker.index) }
-    }
-    Connections {
-        target: kaomoji.rows
-        function onCountChanged() { picker.indexKao() }
-    }
-    function index(): void {
-        shownSections = ""
-        const m = {}
-        for (const r of (table.rows ? table.rows.all() : []))
-            m[r.id] = r
-        byBase = m
-        rebuild(sel)
-    }
-    function indexKao(): void {
-        const m = {}
-        for (const r of (kaomoji.rows ? kaomoji.rows.all() : []))
-            m[r.id] = r.name
-        kaoNames = m
+    EmojiTable {
+        id: emojiTable
+        onIndexed: {
+            picker.shownSections = ""
+            picker.rebuild(picker.sel)
+        }
     }
 
     EmojiLayout {
@@ -356,8 +306,8 @@ Popover {
 
     PanelCard {
         id: card
-        opacity: picker.priming ? picker.primeOpacity : 1
-        blurred: !picker.priming
+        opacity: primer.priming ? primer.cardOpacity : 1
+        blurred: !primer.priming
         cardWidth: picker.cardWidth
         height: picker.cardHeight
 
