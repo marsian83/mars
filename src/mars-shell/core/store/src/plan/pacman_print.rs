@@ -1,8 +1,9 @@
+use std::fs;
 use std::io;
 use std::path::Path;
-use std::process::Command;
-use std::process::Stdio;
+use std::process::{self, Command, Stdio};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use thiserror::Error;
 
@@ -10,6 +11,10 @@ const PACMAN: &str = "pacman";
 const PRINT_FORMAT: &str = "%n %v %r %s";
 const PACMAN_NOTICE: &str = "::";
 const PACMAN_ERROR: &str = "error: ";
+const SYSTEM_CONFIG: &str = "/etc/pacman.conf";
+const HELD_CONFIG: &str = "/etc/pacman.d/mars-undo-held.conf";
+const INCLUDE_KEY: &str = "Include";
+const CONFIG_PAST_HOLDS: &str = "pacman-past-holds.conf";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Printed {
@@ -30,6 +35,8 @@ pub(super) enum Transaction<'a> {
 pub(crate) enum PrintError {
     #[error("running pacman: {0}")]
     Start(#[from] io::Error),
+    #[error("writing pacman's settings without the holds: {0}")]
+    Config(io::Error),
     #[error("{0}")]
     Refused(String),
     #[error("pacman printed a line that isn't a package: {0:?}")]
@@ -58,7 +65,49 @@ pub(super) fn printed(
     db_path: &Path,
     transaction: Transaction<'_>,
 ) -> Result<Vec<Printed>, PrintError> {
+    print(Command::new(PACMAN), db_path, transaction)
+}
+
+pub(super) fn printed_past_holds(
+    db_path: &Path,
+    transaction: Transaction<'_>,
+) -> Result<Vec<Printed>, PrintError> {
+    let system_config = fs::read_to_string(SYSTEM_CONFIG).map_err(PrintError::Config)?;
+    let config = db_path.join(CONFIG_PAST_HOLDS);
+    written_whole(&config, &without_holds(&system_config)).map_err(PrintError::Config)?;
     let mut command = Command::new(PACMAN);
+    command.arg("--config").arg(&config);
+    print(command, db_path, transaction)
+}
+
+fn written_whole(path: &Path, text: &str) -> io::Result<()> {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let write = WRITES.fetch_add(1, Ordering::Relaxed);
+    let part = path.with_extension(format!("part-{}-{write}", process::id()));
+    fs::write(&part, text)?;
+    fs::rename(&part, path).inspect_err(|_| {
+        fs::remove_file(&part).ok();
+    })
+}
+
+fn without_holds(config: &str) -> String {
+    config
+        .lines()
+        .filter(|line| !includes_holds(line))
+        .flat_map(|line| [line, "\n"])
+        .collect()
+}
+
+fn includes_holds(line: &str) -> bool {
+    line.split_once('=')
+        .is_some_and(|(key, value)| key.trim() == INCLUDE_KEY && value.trim() == HELD_CONFIG)
+}
+
+fn print(
+    mut command: Command,
+    db_path: &Path,
+    transaction: Transaction<'_>,
+) -> Result<Vec<Printed>, PrintError> {
     command
         .args(transaction.operation())
         .args(["--noconfirm", "--print-format", PRINT_FORMAT, "--dbpath"])
@@ -158,6 +207,23 @@ mod tests {
                 "{line}"
             );
         }
+    }
+
+    #[test]
+    fn settings_past_holds_drop_only_the_include_of_the_holds() {
+        let config = "[options]\nHoldPkg = pacman glibc\n\n[core]\n\
+            Include = /etc/pacman.d/mirrorlist\n\n\
+            Include = /etc/pacman.d/multilib.conf\n\
+            Include=/etc/pacman.d/mars-undo-held.conf\n\
+            Include = /etc/pacman.d/local.conf\n";
+        assert_eq!(
+            without_holds(config),
+            "[options]\nHoldPkg = pacman glibc\n\n[core]\n\
+            Include = /etc/pacman.d/mirrorlist\n\n\
+            Include = /etc/pacman.d/multilib.conf\n\
+            Include = /etc/pacman.d/local.conf\n"
+        );
+        assert_eq!(without_holds("[options]\n"), "[options]\n");
     }
 
     #[test]

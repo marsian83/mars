@@ -143,6 +143,11 @@ impl PackageDbs {
             .collect()
     }
 
+    #[must_use]
+    pub(crate) fn holds_back(&self, name: &str, offered_version: &str) -> bool {
+        self.held.holds_back(name, offered_version)
+    }
+
     fn newer_than(&self, installed: &LocalPackage<'_>) -> Option<SyncPackage<'_>> {
         self.offered_over(installed)
             .filter(|candidate| !self.held.holds_back(installed.name, candidate.version))
@@ -239,6 +244,8 @@ mod tests {
                 undone: "147.0-1",
             }]
         );
+        assert!(dbs.holds_back("firefox", "146.0-1"));
+        assert!(!dbs.holds_back("firefox", "147.0-2"));
         dbs.held = HeldPackages::parse("firefox\t145.5-1\n");
         assert_eq!(dbs.updates().len(), 1);
         assert!(dbs.held().is_empty());

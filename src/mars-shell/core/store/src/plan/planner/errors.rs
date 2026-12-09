@@ -12,7 +12,7 @@ pub(super) const SYSTEM_ROOT: &str = "/";
 
 #[derive(Debug, Error)]
 pub(crate) enum AskError {
-    #[error("a plan is for install, remove, packages, update_all or repair")]
+    #[error("a plan is for install, install_anyway, remove, packages, update_all or repair")]
     UnknownKind,
     #[error("installing or removing needs an app id")]
     NoTarget,

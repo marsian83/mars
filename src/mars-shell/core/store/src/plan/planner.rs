@@ -19,6 +19,7 @@ use crate::aur;
 use crate::aur::AurPlan;
 use crate::aur::AurPlanError;
 use crate::pacman::PackageDbs;
+use crate::pacman::shown_version;
 use crate::restart_rule::RestartRule;
 use change::Target;
 use errors::PlanError;
@@ -68,6 +69,7 @@ struct RepoChanges {
     behind: bool,
     build_tools: HashSet<String>,
     aur: AurPlan,
+    named_past_holds: Vec<String>,
 }
 
 struct NewsCheck {
@@ -120,7 +122,7 @@ impl Planning {
         let mut rows: Vec<PackageRow> = changes
             .printed
             .iter()
-            .map(|printed| package_row(printed, change, &changes.build_tools, &dbs))
+            .map(|printed| package_row(printed, change, &changes, &dbs))
             .collect();
         rows.extend(aur_rows(&changes.aur, change, &dbs));
         let download: u64 = rows.iter().map(|row| row.download).sum();
@@ -142,6 +144,8 @@ impl Planning {
         Ok(json!({
             "id": format!("plan-{}", self.made),
             "kind": change.kind_name(),
+            "ends_holds": change.ends_holds(),
+            "held": changes.holds_ended(change),
             "title": change.title(),
             "apps": change.apps(),
             "packages": rows.iter().map(PackageRow::to_json).collect::<Vec<Value>>(),
@@ -166,6 +170,7 @@ impl Planning {
                 return self.aur_changes(target, dbs);
             }
             Change::Install(_) => Transaction::Install(change.targets()),
+            Change::InstallAnyway(_) => return self.changes_past_holds(change, dbs),
             Change::InstallPackages(_) => {
                 return Ok(RepoChanges {
                     printed: pacman_print::printed(
@@ -197,6 +202,25 @@ impl Planning {
                 },
             )?,
             behind: true,
+            ..RepoChanges::default()
+        })
+    }
+
+    fn changes_past_holds(
+        &self,
+        change: &Change,
+        dbs: &PackageDbs,
+    ) -> Result<RepoChanges, PlanError> {
+        let db_path = self.sync.db_path();
+        let resolved =
+            pacman_print::printed_past_holds(db_path, Transaction::Install(change.targets()))?;
+        let named = named_past_holds(change, &resolved, |name, version| {
+            dbs.holds_back(name, version)
+        });
+        Ok(RepoChanges {
+            printed: pacman_print::printed(db_path, Transaction::UpdateAll { also: &named })?,
+            behind: true,
+            named_past_holds: named,
             ..RepoChanges::default()
         })
     }
@@ -242,6 +266,7 @@ impl Planning {
             behind,
             build_tools,
             aur: plan,
+            named_past_holds: Vec::new(),
         })
     }
 
@@ -280,6 +305,52 @@ impl Planning {
                 }
             }
         }
+    }
+}
+
+fn named_past_holds(
+    change: &Change,
+    resolved: &[Printed],
+    is_held: impl Fn(&str, &str) -> bool,
+) -> Vec<String> {
+    let mut named = change.targets().to_vec();
+    named.extend(
+        resolved
+            .iter()
+            .filter(|package| !change.is_target(&package.name))
+            .filter(|package| is_held(package.name.as_str(), package.version.as_str()))
+            .map(|package| package.name.clone()),
+    );
+    named
+}
+
+impl RepoChanges {
+    fn is_target(&self, change: &Change, package: &str) -> bool {
+        change.is_target(package) || self.named_past_holds.iter().any(|name| name == package)
+    }
+
+    fn shown_version_of(&self, package: &str) -> Option<&str> {
+        self.printed
+            .iter()
+            .find(|printed| printed.name == package)
+            .map(|printed| shown_version(&printed.version))
+    }
+
+    fn holds_ended(&self, change: &Change) -> Value {
+        if !change.ends_holds() {
+            return Value::Null;
+        }
+        let also: Vec<Value> = self
+            .named_past_holds
+            .iter()
+            .filter(|name| !change.is_target(name))
+            .map(|name| json!({"name": name, "version": self.shown_version_of(name)}))
+            .collect();
+        let version = change
+            .targets()
+            .first()
+            .and_then(|target| self.shown_version_of(target));
+        json!({"version": version, "also": also})
     }
 }
 

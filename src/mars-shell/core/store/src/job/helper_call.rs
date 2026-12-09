@@ -11,6 +11,7 @@ const AUR_SOURCE: &str = "aur";
 const REPO_FLAG: &str = "--repo";
 const TARGET_FLAG: &str = "--target";
 const SYSTEM_FIRST_FLAG: &str = "--system-first";
+const ANYWAY_FLAG: &str = "--anyway";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verb {
@@ -72,7 +73,9 @@ impl Verb {
 impl HelperCall {
     pub(crate) fn for_plan(plan: &Value) -> Result<HelperCall, CallError> {
         let rows = PlanRows::of(plan)?;
+        let ends_holds = plan.get("ends_holds").and_then(Value::as_bool) == Some(true);
         match plan.get("kind").and_then(Value::as_str) {
+            Some("install") if ends_holds => rows.install_anyway(),
             Some("install") => rows.install(),
             Some("remove") => Ok(HelperCall {
                 verb: Verb::Remove,
@@ -126,6 +129,15 @@ impl<'plan> PlanRows<'plan> {
         Ok(HelperCall {
             verb,
             arguments: targets,
+        })
+    }
+
+    fn install_anyway(&self) -> Result<HelperCall, CallError> {
+        let mut arguments = vec![ANYWAY_FLAG.to_string()];
+        arguments.extend(self.targets()?);
+        Ok(HelperCall {
+            verb: Verb::Update,
+            arguments,
         })
     }
 
@@ -255,6 +267,23 @@ mod tests {
             "system_first": {"count": 1, "download": 10, "restart": true},
         });
         assert_eq!(argv_of(&plan), ["update", "gimp"]);
+    }
+
+    #[test]
+    fn install_anyway_updates_the_system_with_its_target_after_ending_the_hold() {
+        let plan = json!({
+            "kind": "install",
+            "ends_holds": true,
+            "packages": [row("firefox", "repo", "target"), row("glibc", "repo", "update")],
+            "aur": [],
+            "system_first": {"count": 1, "download": 10, "restart": true},
+        });
+        assert_eq!(argv_of(&plan), ["update", "--anyway", "firefox"]);
+        let without_target = json!({"kind": "install", "ends_holds": true, "packages": []});
+        assert_eq!(
+            HelperCall::for_plan(&without_target),
+            Err(CallError::NoTarget)
+        );
     }
 
     #[test]

@@ -443,3 +443,44 @@ fn installed_lists_app_updates_as_rows_and_folds_system_packages() {
     );
     store.finished();
 }
+
+#[test]
+fn installed_lists_skipped_packages_after_the_updates_and_says_so() {
+    let mut store = Store::started_with("installed-skipped", |pacman| {
+        write_packages(pacman);
+        let held = pacman.parent().unwrap().join("held");
+        fs::write(held, "firefox\t146.0-1\nmesa\t25.2.1-1\n").unwrap();
+    });
+    store.call(1, "follow", &json!({}));
+    let installed = store.pushed("store.installed", |_| true);
+    assert_eq!(installed["updates"]["count"], 1);
+    assert_eq!(installed["updates"]["apps"], 0);
+    assert_eq!(installed["held"], json!({"apps": 1, "system": 1}));
+    assert_eq!(
+        installed["summary"],
+        "1 update · 1 MB · no restart needed · firefox 146.0 and 1 more are skipped"
+    );
+    let rows = store.pushed("store.installed.rows", |_| true);
+    assert_eq!(
+        ids(&rows, "id"),
+        [
+            "org.mozilla.firefox",
+            "org.mozilla.firefox",
+            "pkg:localsend-bin"
+        ]
+    );
+    assert_eq!(
+        rows[0]["held"],
+        json!({"undone": "146.0", "offered": "146.0", "installed": "145.0"})
+    );
+    assert!(rows[1]["held"].is_null());
+    let system = store.pushed("store.installed.system", |_| true);
+    assert_eq!(
+        system,
+        json!([
+            {"id": "acl", "name": "acl", "from": "2.3.2-1", "to": "2.3.3-1"},
+            {"id": "mesa", "name": "mesa", "from": "25.2.0", "to": "25.2.1", "held": true},
+        ])
+    );
+    store.finished();
+}

@@ -51,6 +51,45 @@ fn plan_requests_need_a_known_kind_and_an_id_to_install_or_remove() {
 }
 
 #[test]
+fn install_anyway_is_an_install_that_ends_the_hold_on_its_package() {
+    let asked = json!({"kind": "install_anyway", "id": "pkg:firefox"});
+    let anyway = Change::asked(&asked, None).unwrap();
+    assert_eq!(anyway.kind_name(), "install");
+    assert_eq!(anyway.targets(), ["firefox"]);
+    assert_eq!(anyway.apps(), ["pkg:firefox"]);
+    assert!(anyway.ends_holds());
+    assert!(anyway.aur_install().is_none());
+    let install = Change::asked(&json!({"kind": "install", "id": "pkg:firefox"}), None);
+    assert!(!install.unwrap().ends_holds());
+}
+
+#[test]
+fn install_anyway_names_every_held_package_its_target_needs() {
+    let anyway = Change::asked(
+        &json!({"kind": "install_anyway", "id": "pkg:firefox"}),
+        None,
+    )
+    .unwrap();
+    let resolved = printed(&["firefox", "icu", "nss"]);
+    let held = ["firefox", "icu", "mesa"];
+    let named = named_past_holds(&anyway, &resolved, |name, _| held.contains(&name));
+    assert_eq!(named, ["firefox", "icu"]);
+    let changes = RepoChanges {
+        printed: printed(&["firefox", "icu", "glibc"]),
+        named_past_holds: named,
+        ..RepoChanges::default()
+    };
+    assert!(changes.is_target(&anyway, "icu"));
+    assert!(!changes.is_target(&anyway, "glibc"));
+    assert_eq!(
+        changes.holds_ended(&anyway),
+        json!({"version": "1.0", "also": [{"name": "icu", "version": "1.0"}]})
+    );
+    let install = Change::asked(&json!({"kind": "install", "id": "pkg:firefox"}), None);
+    assert!(changes.holds_ended(&install.unwrap()).is_null());
+}
+
+#[test]
 fn a_packages_plan_installs_or_removes_named_packages_under_its_title() {
     let asked = json!({"kind": "packages", "title": "NVIDIA driver",
                            "install": ["nvidia-open", "libva-nvidia-driver"]});

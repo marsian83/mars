@@ -1,9 +1,8 @@
-use std::collections::HashSet;
-
 use serde_json::Value;
 use serde_json::json;
 
 use super::super::pacman_print::Printed;
+use super::RepoChanges;
 use super::change::Change;
 use crate::aur::AurPlan;
 use crate::aur::BuildTime;
@@ -57,13 +56,14 @@ pub(super) fn aur_rows<'plan>(
 pub(super) fn package_row(
     printed: &Printed,
     change: &Change,
-    build_tools: &HashSet<String>,
+    changes: &RepoChanges,
     dbs: &PackageDbs,
 ) -> PackageRow {
     let installed = dbs.installed(&printed.name);
     let installed_size = installed.map_or(0, |package| signed_bytes(package.installed_size));
-    let reason = match row_reason(change.is_target(&printed.name), installed.is_some()) {
-        Reason::Dependency if build_tools.contains(&printed.name) => Reason::BuildTool,
+    let is_target = changes.is_target(change, &printed.name);
+    let reason = match row_reason(is_target, installed.is_some()) {
+        Reason::Dependency if changes.build_tools.contains(&printed.name) => Reason::BuildTool,
         other => other,
     };
     if change.removes() {

@@ -30,6 +30,7 @@ pub(crate) struct Packages {
 #[derive(Debug)]
 pub(crate) enum Change {
     Install(Target),
+    InstallAnyway(Target),
     Remove(Target),
     InstallPackages(Packages),
     RemovePackages(Packages),
@@ -48,6 +49,7 @@ impl Change {
         };
         match args.get("kind").and_then(Value::as_str) {
             Some("install") => Ok(Change::Install(target()?)),
+            Some("install_anyway") => Ok(Change::InstallAnyway(target()?)),
             Some("remove") => Ok(Change::Remove(target()?)),
             Some("packages") => Packages::asked(args),
             Some("update_all") => Ok(Change::UpdateAll),
@@ -58,7 +60,7 @@ impl Change {
 
     pub(super) fn kind_name(&self) -> &'static str {
         match self {
-            Change::Install(_) | Change::InstallPackages(_) => "install",
+            Change::Install(_) | Change::InstallAnyway(_) | Change::InstallPackages(_) => "install",
             Change::Remove(_) | Change::RemovePackages(_) => "remove",
             Change::UpdateAll => "update_all",
             Change::Repair => "repair",
@@ -67,7 +69,9 @@ impl Change {
 
     pub(super) fn title(&self) -> &str {
         match self {
-            Change::Install(target) | Change::Remove(target) => &target.name,
+            Change::Install(target) | Change::InstallAnyway(target) | Change::Remove(target) => {
+                &target.name
+            }
             Change::InstallPackages(packages) | Change::RemovePackages(packages) => &packages.title,
             Change::UpdateAll => UPDATE_ALL_TITLE,
             Change::Repair => REPAIR_TITLE,
@@ -76,7 +80,9 @@ impl Change {
 
     pub(super) fn apps(&self) -> Vec<&str> {
         match self {
-            Change::Install(target) | Change::Remove(target) => vec![target.id.as_str()],
+            Change::Install(target) | Change::InstallAnyway(target) | Change::Remove(target) => {
+                vec![target.id.as_str()]
+            }
             Change::InstallPackages(_)
             | Change::RemovePackages(_)
             | Change::UpdateAll
@@ -84,11 +90,16 @@ impl Change {
         }
     }
 
+    pub(super) fn ends_holds(&self) -> bool {
+        matches!(self, Change::InstallAnyway(_))
+    }
+
     #[must_use]
     pub(crate) fn aur_install(&self) -> Option<&str> {
         match self {
             Change::Install(target) if target.source == Source::Aur => Some(&target.package),
             Change::Install(_)
+            | Change::InstallAnyway(_)
             | Change::Remove(_)
             | Change::InstallPackages(_)
             | Change::RemovePackages(_)
@@ -100,7 +111,9 @@ impl Change {
     #[must_use]
     pub(crate) fn app_id(&self) -> &str {
         match self {
-            Change::Install(target) | Change::Remove(target) => &target.id,
+            Change::Install(target) | Change::InstallAnyway(target) | Change::Remove(target) => {
+                &target.id
+            }
             Change::InstallPackages(_)
             | Change::RemovePackages(_)
             | Change::UpdateAll
@@ -124,7 +137,9 @@ impl Change {
 
     pub(super) fn targets(&self) -> &[String] {
         match self {
-            Change::Install(target) | Change::Remove(target) => slice::from_ref(&target.package),
+            Change::Install(target) | Change::InstallAnyway(target) | Change::Remove(target) => {
+                slice::from_ref(&target.package)
+            }
             Change::InstallPackages(packages) | Change::RemovePackages(packages) => &packages.names,
             Change::UpdateAll | Change::Repair => &[],
         }

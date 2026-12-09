@@ -7,8 +7,12 @@ dotfiles); its line protocol is the contract this folder follows.
 - A job runs a kept plan (`KeptPlans`, by id), never a plan the UI sends back, so the packages
   shown in the sheet are exactly the ones handed to the helper.
 - Plan → helper verb: repo install `install TARGET`, or `update TARGET` when the plan has
-  `system_first` (behind the mirrors); remove `remove TARGET`; Update all `update`; repair
-  `repair`. An install with AUR builds is
+  `system_first` (behind the mirrors); an install with `ends_holds` (Install Anyway)
+  `update --anyway TARGET...` (the app and the held packages it needs); remove `remove TARGET`;
+  Update all `update`; repair `repair`. `--anyway` stays under `update`'s polkit action on
+  purpose: `update TARGET` already installs a held TARGET (pacman takes a named package past
+  IgnorePkg under `--noconfirm`), so the flag only ends the holds, once the upgrade has
+  succeeded, and opens nothing new. An install with AUR builds is
   `install-built BASE@COMMIT/PKG[,PKG]... [--repo DEPS...] --target PKG... [--system-first]`,
   flags in that order: consecutive builds of one base joined, `--target` the plan's AUR rows of
   reason `target`, `--system-first` when behind the mirrors. A build never runs under `update`:

@@ -24,6 +24,11 @@ worked out before the password prompt (STORE-BUILD.plan.md contract §4).
   app's, so the job and the sheet need nothing new. Its install is always behind the mirrors
   (`-Sup --needed -- NAMES`, helper `update NAMES`, `system_first` even with 0 updates): a
   driver package can depend on a bare `linux`, which `-Sp` never shows as an update.
+- `kind: install_anyway` (Install Anyway on a skipped app) plans like a packages install: always
+  behind (`-Sup --needed -- PKG HELD...`), its plan's `kind` is `install`, and only it says
+  `ends_holds: true`, which the job turns into `update --anyway`. HELD are the held packages
+  `-Sp` finds PKG needs when run with the holds lifted (`pacman_print::printed_past_holds`,
+  store/CONTEXT.md "Held packages"); they become targets, so the helper names them.
 - Restart: `crate::restart_rule` over every package of an install or update plan, never a
   remove.
 - Arch news: shown for Update all, repair and a behind install. An item counts when it is

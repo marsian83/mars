@@ -33,11 +33,29 @@
 - After an undo, mars-undo lists the packages the undone update brought in
   `/var/lib/mars-boot/held` (`NAME<TAB>VERSION`, readable by everyone; `MARS_STORE_HELD` replaces
   it in tests). A package whose newest repo version is at or below its held version is not an
-  update: `updates()` and `state()` leave it out, and `store.installed` lists it in `held` with
-  the undone version (`undone`); the summary covers only what Update all does. The rule is the same `vercmp` one mars-undo applies, so
+  update: `updates()` and `state()` leave it out, so the counts, the badge and Update all never
+  include it. Installed shows it as skipped (the word people read; the code's is held): a held
+  app is a row after the app updates carrying `held {undone, offered, installed}`, a held system
+  package a line after the system updates (`held: true`), `held {apps, system}` counts both, and
+  the summary names them after the updates ("· Firefox 146.0 is skipped", or "Firefox 146.0 is
+  skipped. Everything else is up to date." with none). Every version about a hold is shown
+  without epoch or pkgrel (`pacman::shown_version`), as people read it. Only packages a repo still offers are shown: the summary must agree
+  with what Update all leaves out. The rule is the same `vercmp` one mars-undo applies, so
   the Store agrees with what pacman skips (IgnorePkg in `/etc/pacman.d/mars-undo-held.conf`)
   even before mars-undo has dropped an ended hold. Planning needs nothing of its own: pacman's
   `-Sup` skips the ignored names.
+- Install Anyway (`store.plan {kind: install_anyway}`) installs the offered version, which may
+  be below the undone one, so the row's menu and the question name `offered`. pacman resolves
+  dependencies with ignored packages left out, without asking, so a held app that needs another
+  held package (firefox needing a held icu) can't be planned as `-Sup -- firefox`: the planner
+  first resolves `-Sp --needed -- PKG` with the holds lifted (a copy of `/etc/pacman.conf`
+  without the `Include` of the held file, in the plan cache), names every held package in that
+  list as a target too, then plans `-Sup --needed -- PKG HELD...` with the holds in place.
+  pacman takes a named package even while IgnorePkg lists it (its question's default is yes, and
+  `--noconfirm` takes it), so the plan shows what the job will do. The plan carries
+  `ends_holds: true` and `held {version, also}` for the question; its job runs `store-helper
+  update --anyway PKG HELD...`, which has mars-undo's `held-drop` end those holds once the
+  upgrade has succeeded (job/CONTEXT.md).
 
 ## Part of Mars
 
