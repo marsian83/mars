@@ -165,5 +165,6 @@
   {"page": "shortcuts", "title": "Reset all shortcuts", "words": ["reset keybindings", "default shortcuts", "restore hotkeys"]},
   {"page": "commands", "title": "Commands", "words": ["terminal commands", "aliases", "scripts", "cli"]},
   {"page": "about", "title": "About", "words": ["system info", "version", "hardware", "specs", "computer name", "model"]},
-  {"page": "about", "title": "Software", "words": ["kernel", "hyprland version", "os version", "updated"]}
+  {"page": "about", "title": "Software", "words": ["kernel", "hyprland version", "os version", "updated"]},
+  {"page": "about", "title": "Update History…", "words": ["update history", "undo update", "redo update", "system restore", "roll back", "earlier version"]}
 ]

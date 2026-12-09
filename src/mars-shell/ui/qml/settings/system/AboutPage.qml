@@ -39,7 +39,7 @@ SettingsPage {
     }
     function softwareFacts(about: var): var {
         return shown([
-            { label: "Updated", value: when(about.mars?.deployed) },
+            { label: "Mars updated", value: when(about.mars?.deployed) },
             { label: "Committed", value: when(about.mars?.committed) },
             { label: "Kernel", value: about.kernel ?? "" },
             { label: "Hyprland", value: about.hyprland ?? "" }
@@ -56,6 +56,22 @@ SettingsPage {
     titled: false
     Component.onCompleted: read()
     onCoreConnectedChanged: read()
+
+    Topic { id: historyTopic; name: "history" }
+    UpdateHistoryState {
+        id: historyState
+        told: historyTopic.data
+    }
+    aside: [
+        Menu { id: restartMenu },
+        ConfirmDialog { id: undoQuestion },
+        UpdateHistory {
+            id: historySheet
+            history: historyState
+            asking: undoQuestion
+            menu: restartMenu
+        }
+    ]
 
     component FactsGroup: SettingsGroup {
         id: group
@@ -75,10 +91,24 @@ SettingsPage {
         visible: page.about !== null
         name: page.about ? page.about.os.name ?? "" : ""
         version: page.version
+        updated: historyState.updatedWords
         trail: Component {
             CopyButton {
                 onCopy: page.copy()
             }
+        }
+    }
+    SettingsGroup {
+        visible: historyState.known
+        UndoingRow {
+            history: historyState
+            menu: restartMenu
+            run: page.run
+        }
+        SettingsRow {
+            title: "Update History…"
+            clickable: true
+            onClicked: historySheet.show()
         }
     }
     FactsGroup {
