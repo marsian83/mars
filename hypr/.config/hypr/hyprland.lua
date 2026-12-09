@@ -77,6 +77,8 @@ source("mars-glass")
 source("window-choices")
 -- hyprctl marscaret: where the text caret is, for mars-emoji (src/hypr/plugins/mars-caret)
 source("mars-caret")
+-- tells the shell who starts and stops capturing the screen, for the bar's privacy indicator (src/hypr/plugins/mars-capture)
+source("mars-capture")
 
 -------------------
 --- PERMISSIONS ---
