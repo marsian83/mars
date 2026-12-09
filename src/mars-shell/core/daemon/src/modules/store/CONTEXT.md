@@ -19,7 +19,7 @@ it or must not depend on it.
 - One standing `follow` call carries every push. Its notes are `{topic, snap}` (a state's whole
   value), `{topic, set}` (a merge patch into a state) or `{topic, list}` (a list's rows), applied
   to the hub as they come. Only `store` and `store.*` topics are accepted, never core's own
-  `store.events` and `store.badge`. Family opens and closes go down as `open {topic, args}` /
+  `store.events`, `store.badge` and `store.page`. Family opens and closes go down as `open {topic, args}` /
   `close {topic}`; the open families are remembered so a backend started later hears of them.
 - A backend that dies while it is wanted leaves `store {backend: failed}` and is not
   restarted: the next `store.open`, `toggle`, `close`, a change of who follows `store.job`, or a
@@ -29,6 +29,12 @@ it or must not depend on it.
   reads or writes the Store's own cache and state.
 - `failed` codes are relayed when core knows them (backend.rs `KNOWN_CODES`, the contract's
   job codes and the hub's own); any other code becomes `failed`, keeping `msg`.
+- `store.page {page, opens}` is core's too (never taken from the backend): `store.open {page}`
+  names the window's page as `settings.page` does (`ui/qml/settings/CONTEXT.md`: a topic, not
+  an event, as a window core starts isn't listening yet; `opens` so a core restart never moves
+  it). The front door's `open store PAGE` and the undo notification (`undone`) use it.
+  `store.toggle` names an empty page, so a window it starts never opens on the page an
+  earlier `store.open` named.
 - `store.badge` is core's so the bar's dot works with the Store closed: an inotify on
   `$XDG_STATE_HOME/mars/store/updates.json`, which `mars-store check` and every job write.
 - Tests: `tests/store.rs` starts a test core with a stand-in `mars-ui` on PATH and

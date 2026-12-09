@@ -20,6 +20,7 @@ const LOCK_FILE: &str = "store.pid";
 const STATE: &str = "store";
 const EVENTS: &str = "store.events";
 const BADGE: &str = "store.badge";
+const PAGE: &str = "store.page";
 const RAISE: &str = "store.raise";
 const CLOSE: &str = "store.close";
 const JOB: &str = "store.job";
@@ -37,6 +38,7 @@ impl Module for Store {
             (STATE, Kind::State),
             (EVENTS, Kind::Events),
             (BADGE, Kind::State),
+            (PAGE, Kind::State),
             ("store.categories", Kind::State),
             ("store.today", Kind::State),
             ("store.recent", Kind::List),
@@ -66,6 +68,7 @@ impl Module for Store {
                 backend: None,
                 open_families: BTreeMap::new(),
                 job_follow,
+                opens: 0,
             };
             store.keep_backend_while_wanted(&ctx);
             loop {
@@ -99,6 +102,7 @@ struct Process {
     backend: Option<Backend>,
     open_families: BTreeMap<String, Value>,
     job_follow: watch::Receiver<bool>,
+    opens: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -161,13 +165,30 @@ impl Process {
             "store.open" => Wanted::Open,
             "store.close" => Wanted::Close,
             "store.toggle" => Wanted::Toggle,
+            "store.page_taken" => return self.page_taken(ctx, cmd),
             "topic.open" => return self.family_opened(ctx, &cmd.args),
             "topic.close" => return self.family_closed(ctx, &cmd.args),
             _ => return self.ask_backend(ctx, cmd),
         };
+        if !matches!(wanted, Wanted::Close) {
+            self.name_page(ctx, &cmd.args);
+        }
         let answer = self.window_wanted(ctx, wanted);
         self.keep_backend_while_wanted(ctx);
         cmd.reply.send(answer.map(|()| json!({})));
+    }
+
+    fn name_page(&mut self, ctx: &Ctx, args: &Value) {
+        self.opens += 1;
+        let page = args.get("page").and_then(Value::as_str).unwrap_or_default();
+        ctx.state(PAGE, json!({ "page": page, "opens": self.opens }));
+    }
+
+    fn page_taken(&self, ctx: &Ctx, cmd: Cmd) {
+        if cmd.args.get("opens").and_then(Value::as_u64) == Some(self.opens) {
+            ctx.state(PAGE, json!({ "page": "", "opens": self.opens }));
+        }
+        cmd.reply.send(Ok(json!({})));
     }
 
     fn window_wanted(&mut self, ctx: &Ctx, wanted: Wanted) -> Result<(), CmdError> {

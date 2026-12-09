@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
+use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::atomic_file::{Link, write_atomically};
 use crate::util::state_file_watch::StateFileWatch;
@@ -20,6 +21,9 @@ const NOTICE_FILE: &str = "undone-notice";
 const HELD_FILE: &str = "held";
 const APP: &str = "Software Update";
 const ICON: &str = "system-software-update";
+const ANSWERED: &str = "undone.note_answered";
+const OPEN_ACTION: &str = "default";
+const STORE_PAGE: &str = "installed";
 
 pub(super) struct UndoneNotice;
 
@@ -31,12 +35,28 @@ impl Module for UndoneNotice {
     fn run(&self, ctx: Ctx) -> BoxFuture {
         Box::pin(async move {
             let mut watch = StateFileWatch::new(boot_state(), NOTICE_FILE)?;
+            show_once(&ctx, &watch).await;
             loop {
-                show_once(&ctx, &watch).await;
-                watch.changed().await?;
+                tokio::select! {
+                    changed = watch.changed() => {
+                        changed?;
+                        show_once(&ctx, &watch).await;
+                    }
+                    cmd = ctx.cmd() => answer(&ctx, cmd),
+                }
             }
         })
     }
+}
+
+fn answer(ctx: &Ctx, cmd: Cmd) {
+    if cmd.verb != ANSWERED {
+        let error = CmdError::unknown(format!("no command {}", cmd.verb));
+        return cmd.reply.err(error);
+    }
+    ctx.hub
+        .tell("store", "store.open", json!({"page": STORE_PAGE}));
+    cmd.reply.send(Ok(json!({})));
 }
 
 fn boot_state() -> PathBuf {
@@ -71,8 +91,13 @@ async fn show_once(ctx: &Ctx, watch: &StateFileWatch) {
     if !undone.is_new(seen.as_deref()) {
         return;
     }
-    let held = read_text(&watch.path().with_file_name(HELD_FILE)).await;
-    let (summary, body) = undone.words(notice::held_count(held.as_deref().unwrap_or("")));
+    let waiting = if let Some(waiting) = undone.waiting() {
+        waiting
+    } else {
+        let held = read_text(&watch.path().with_file_name(HELD_FILE)).await;
+        notice::held_count(held.as_deref().unwrap_or(""))
+    };
+    let (summary, body) = undone.words(waiting);
     if ctx.acting().is_err() {
         log::info!("undone (observing): would notify {summary}: {body}");
         return;
@@ -81,7 +106,8 @@ async fn show_once(ctx: &Ctx, watch: &StateFileWatch) {
         "notify",
         "notify.post",
         json!({"app": APP, "summary": summary, "body": body, "icon": ICON,
-               "key": format!("undone:{}", undone.kept)}),
+               "key": format!("undone:{}", undone.kept),
+               "actions": [[OPEN_ACTION, "Open Store"]], "answer_to": ANSWERED}),
     );
     if !posted {
         log::info!("undone: no notifications here to tell {}", undone.kept);

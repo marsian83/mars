@@ -7,6 +7,8 @@ pub(super) struct Undone {
     #[serde(default)]
     updated: String,
     pub(super) kept: String,
+    #[serde(default)]
+    waiting: Option<usize>,
 }
 
 impl Undone {
@@ -20,6 +22,11 @@ impl Undone {
     #[must_use]
     pub(super) fn is_new(&self, seen: Option<&str>) -> bool {
         seen.map(str::trim) != Some(self.kept.as_str())
+    }
+
+    #[must_use]
+    pub(super) fn waiting(&self) -> Option<usize> {
+        self.waiting
     }
 
     #[must_use]

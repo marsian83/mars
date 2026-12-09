@@ -49,6 +49,13 @@ fn an_unknown_date_says_the_last_update() {
 }
 
 #[test]
+fn the_notice_says_how_many_held_packages_are_installed() {
+    let with = r#"{"updated": "x", "snapshot": 3, "kept": "@undone-1", "waiting": 2}"#;
+    assert_eq!(Undone::parse(with).expect("a notice").waiting(), Some(2));
+    assert_eq!(Undone::parse(NOTICE).expect("a notice").waiting(), None);
+}
+
+#[test]
 fn held_counts_lines_with_something_on_them() {
     assert_eq!(held_count(""), 0);
     assert_eq!(held_count("linux\t6.1\n\nmesa\t25.0\n"), 2);

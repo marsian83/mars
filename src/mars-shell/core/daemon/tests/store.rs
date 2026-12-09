@@ -47,6 +47,89 @@ fn opening_the_store_starts_its_backend_whose_topics_reach_the_hub() {
 }
 
 #[test]
+fn opening_or_toggling_the_store_names_the_page_and_counts_the_opens() {
+    let (core, bin) = core_with_a_stand_in_window_and_backend("page", &[]);
+    let mut client = core.client(Role::Ctl);
+    client
+        .call("store.open", json!({"page": "installed"}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        snap(&core.socket(), "store.page"),
+        json!({"page": "installed", "opens": 1})
+    );
+    client.call("store.open", json!({})).unwrap().unwrap();
+    assert_eq!(
+        snap(&core.socket(), "store.page"),
+        json!({"page": "", "opens": 2})
+    );
+    client
+        .call("store.open", json!({"page": "installed"}))
+        .unwrap()
+        .unwrap();
+    client.call("store.toggle", json!({})).unwrap().unwrap();
+    assert_eq!(
+        snap(&core.socket(), "store.page"),
+        json!({"page": "", "opens": 4})
+    );
+    common::remove_dir_if_present(&bin);
+}
+
+#[test]
+fn a_page_taken_by_the_window_is_named_no_more() {
+    let (core, bin) = core_with_a_stand_in_window_and_backend("page-taken", &[]);
+    let mut client = core.client(Role::Ctl);
+    client
+        .call("store.open", json!({"page": "installed"}))
+        .unwrap()
+        .unwrap();
+    client
+        .call("store.page_taken", json!({"opens": 0}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        snap(&core.socket(), "store.page"),
+        json!({"page": "installed", "opens": 1})
+    );
+    client
+        .call("store.page_taken", json!({"opens": 1}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        snap(&core.socket(), "store.page"),
+        json!({"page": "", "opens": 1})
+    );
+    common::remove_dir_if_present(&bin);
+}
+
+#[test]
+fn the_undo_notification_opens_the_store_on_installed() {
+    let bin = std::env::temp_dir().join(format!("mars-core-store-{}-undone", std::process::id()));
+    common::remove_dir_if_present(&bin);
+    let boot_state = bin.join("boot-state");
+    std::fs::create_dir_all(&boot_state).unwrap();
+    common::logging_script(&bin, "mars-ui", "sleep 10");
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let core = Core::start_with(
+        &["--modules", "store,undone"],
+        &[
+            ("PATH", path.as_str()),
+            ("MARS_STORE_PROGRAM", FAKE_STORE),
+            ("MARS_BOOT_STATE_DIR", boot_state.to_str().unwrap()),
+        ],
+    );
+    let mut client = core.client(Role::Ctl);
+    client
+        .call("undone.note_answered", json!({"id": 1, "key": "default"}))
+        .unwrap()
+        .unwrap();
+    eventually(LONG_WAIT, || {
+        snap(&core.socket(), "store.page") == json!({"page": "installed", "opens": 1})
+    });
+    common::remove_dir_if_present(&bin);
+}
+
+#[test]
 fn an_observing_core_denies_running_and_cancelling_but_passes_reads() {
     let (core, bin) = core_with_a_stand_in_window_and_backend("gate", &["--observe"]);
     let mut client = core.client(Role::Ctl);

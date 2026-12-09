@@ -288,6 +288,13 @@ The Store's only way to update: every repo package together (`pacman -Syu`), the
 packages. Arch can't update one app safely on its own.
 _Avoid_: upgrade, per-app update
 
+**Skipped**:
+What people read for a held package (see **Held package** in [mars-undo](../mars-undo/GLOSSARY.md)):
+a version an undone update brought, which Update all leaves out until a newer one is out. On
+Installed, a skipped app is a row under Updates with a "Skipped" pill and Install Anyway in its
+menu; a skipped system package is a line in the system packages fold. Code says `held`.
+_Avoid_: blocked, ignored, pinned (in UI text)
+
 **Plan**:
 What an install or Update all will do, worked out before the password prompt: packages,
 download size, free space, whether a restart is needed.

@@ -2653,9 +2653,14 @@ placeholder. Nothing runs while the list is empty.
   Drivers) runs `~/.local/bin/mars-store serve` as its child on the child wire (`mars_core_proto::child`; a dev or test core runs
   `MARS_STORE_PROGRAM` instead, `tests/standins/fake_store.py`). Opening a window changes nothing,
   so a dev core does it too. modules/store/CONTEXT.md has the relay rules.
-- Commands `store.open`, `store.close`, `store.toggle` → `{}`, as `settings.*` (3.1a); the
-  front door's `open|close|toggle store` sends them. Events `store.events`: `store.raise`,
-  `store.close`.
+- Commands `store.open {page?}`, `store.close`, `store.toggle` → `{}`, as `settings.*` (3.1a); the
+  front door's `open|close|toggle store [PAGE]` sends them. Events `store.events`: `store.raise`,
+  `store.close`. State `store.page {page, opens}`, core's own: every `store.open` names its
+  `page` ("" when none, and for every `store.toggle`; the window knows `today` and `installed`)
+  and counts `opens`, as `settings.page` does (the undo notification opens Installed this way,
+  `undone.note_answered`). `store.page_taken {opens}` → `{}`: the window took that page, so core
+  names "" again (only while `opens` is still the last), and a window started later without a
+  `store.open` doesn't move to it.
 - Every other `store.X {args}` goes to the backend as `{op: X, args}`: its `done` is the
   answer, its `failed` is an error with the same `code` (one of the codes below, else `failed`)
   and `msg`. `store.run` and `store.cancel` are acting: `denied` in observe mode before
@@ -2692,17 +2697,25 @@ placeholder. Nothing runs while the list is empty.
 - `store.shot {url}` → `{path}` (a local file; fetched behind every waiting icon, so ask once
   the page rests; `canceled` when its `store.app/*` page closes first, `unavailable` offline);
   `store.script {package}` → `{commit, files: [{name, text}]}`;
-  `store.news_read {id}` → `{}`; `store.plan {kind: install|remove|update_all|repair, id?}` →
-  `{plan}` (may take seconds). `store.plan {kind: packages, title, install: [name] | remove:
-  [name]}` plans named packages (Settings > Drivers): its plan's `kind` is `install` or
-  `remove`, and an install is always `system_first`.
-- State `store.installed {count, updates: {count, apps, system, bytes, restart}, held,
-  summary}` (`count`, `bytes`, `restart` and `summary` cover everything Update all does; `held`
-  is `[{id, name, version, offered, undone}]`, the packages an undone update brought, kept back
-  until a repo offers a version newer than `undone`); list
-  `store.installed.rows` (the `updates.apps` waiting app updates first with `to`, then all apps
-  by name with `size`); list `store.installed.system` (the `updates.system` other waiting
-  packages: `{id, name, from, to}`, by name).
+  `store.news_read {id}` → `{}`; `store.plan {kind: install|install_anyway|remove|update_all|repair,
+  id?}` → `{plan}` (may take seconds). `install_anyway` ("Install Anyway" on a skipped app) is a
+  `system_first` install whose plan says `ends_holds: true` (every other plan `false`) and
+  `held: {version, also: [{name, version}]}` (else null): `version` the one it installs, `also`
+  the other skipped packages it needs, named as targets too, versions as people see them. Its job
+  updates the system with them all, then ends their holds. `store.plan {kind: packages, title,
+  install: [name] | remove: [name]}` plans named packages (Settings > Drivers): its plan's `kind`
+  is `install` or `remove`, and an install is always `system_first`.
+- State `store.installed {count, updates: {count, apps, system, bytes, restart}, held: {apps,
+  system}, summary}` (`updates`, the badge and Update all count only real updates; `held` counts
+  the packages an undone update brought that a repo offers only at or below the undone version,
+  shown as skipped; `summary` covers both: "1 update · 84 MB · no restart needed · Firefox
+  146.0 is skipped", "1 system package is skipped. Everything else is up to date."); list
+  `store.installed.rows` (the `updates.apps` waiting app updates first with `to`, then the
+  `held.apps` held apps with `held: {undone, offered, installed}`, then all apps by name with
+  `size`); list `store.installed.system` (the `updates.system` other waiting packages `{id, name,
+  from, to}` by name, then the `held.system` held ones `{id, name, from, to, held: true}`, `to`
+  the undone version). Versions about holds are as people see them, without epoch or pkgrel
+  (`shown_version`); the others are pacman's.
 - `store.run {plan}` → `{job}` (acting); `store.cancel {job}` (acting); `store.dismiss {job}`.
   State `store.job` (`{}` when none): `{id, kind, title, apps, stage:
   waiting_lock|waiting_other|auth|plan|download|build|install|remove|done|failed|canceled|elsewhere,
