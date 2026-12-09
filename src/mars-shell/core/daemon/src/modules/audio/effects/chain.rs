@@ -1,84 +1,26 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process;
 use std::time::Duration;
 
 use thiserror::Error;
 use tokio::time::Instant;
 
 use super::super::pw::Model;
-use super::super::tool::{self, ToolError};
-use super::graph::{self, Graph};
+use super::super::tool::ToolError;
+use super::graph::Graph;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Direction {
-    Output,
-    Input,
-}
+mod conf;
+mod direction;
+mod system;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Slot {
-    First,
-    Second,
-}
+use conf::{effects_text, front_device, front_text, hear_text};
+use direction::{Part, Slot};
+use system::{aim, remove_conf, set_live, systemctl, write_atomically};
 
-impl Slot {
-    fn other(self) -> Slot {
-        match self {
-            Slot::First => Slot::Second,
-            Slot::Second => Slot::First,
-        }
-    }
+pub(super) use direction::Direction;
+pub(super) use system::switch_off;
 
-    fn suffix(self) -> &'static str {
-        match self {
-            Slot::First => "a",
-            Slot::Second => "b",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Part {
-    Front,
-    Effects(Slot),
-    Hear,
-}
-
-impl Direction {
-    fn name(self) -> &'static str {
-        match self {
-            Direction::Output => "output",
-            Direction::Input => "input",
-        }
-    }
-
-    fn instance(self, part: Part) -> String {
-        let name = self.name();
-        match part {
-            Part::Front => name.to_string(),
-            Part::Effects(slot) => format!("{name}-{}", slot.suffix()),
-            Part::Hear => format!("{name}-hear"),
-        }
-    }
-
-    fn node(self, part: Part) -> String {
-        format!("mars-sound.{}", self.instance(part))
-    }
-
-    fn effects_name(self) -> String {
-        format!("mars-sound.{}.effects", self.name())
-    }
-
-    fn unit(self, part: Part) -> String {
-        format!("mars-sound-chain@{}.service", self.instance(part))
-    }
-}
-
-const FILTERS_METADATA: &str = "filters";
-const SWITCHED_OFF: &str = "filter.smart.disabled";
-const AIMED_AT: &str = "filter.smart.target";
 const RUNNING: i32 = 3;
 const QUIET: Duration = Duration::from_secs(1);
 const QUIET_LIMIT: Duration = Duration::from_secs(5);
@@ -138,195 +80,6 @@ pub(super) fn node_named(model: &Model, name: &str) -> Option<u32> {
         .iter()
         .find(|(_, node)| node.props.get("node.name").map(String::as_str) == Some(name))
         .map(|(&id, _)| id)
-}
-
-const CONF_HEAD: &str = "context.properties = { log.level = 0 }
-context.spa-libs = {
-  audio.convert.* = audioconvert/libspa-audioconvert
-  support.* = support/libspa-support
-}
-context.modules = [
-  { name = libpipewire-module-rt flags = [ ifexists nofail ] }
-  { name = libpipewire-module-protocol-native }
-  { name = libpipewire-module-client-node }
-  { name = libpipewire-module-adapter }
-";
-
-fn smart(direction: Direction, part: Part, device: &str) -> String {
-    let (media_class, channels) = match direction {
-        Direction::Output => ("Audio/Sink", "FL FR"),
-        Direction::Input => ("Audio/Source", "MONO"),
-    };
-    let node = graph::quoted(&direction.node(part));
-    let device = graph::quoted(device);
-    let placed = if matches!(part, Part::Effects(_)) {
-        format!(
-            "filter.smart.name = {} filter.smart.after = [ {} ] {SWITCHED_OFF} = true",
-            graph::quoted(&direction.effects_name()),
-            graph::quoted(&direction.node(Part::Front)),
-        )
-    } else if direction == Direction::Input {
-        format!("filter.smart.name = {node} filter.smart.targetable = true")
-    } else {
-        format!("filter.smart.name = {node}")
-    };
-    format!(
-        "node.name = {node} media.class = {media_class} audio.position = [ {channels} ]
-        filter.smart = true {placed}
-        filter.smart.target = {{ node.name = {device} }}"
-    )
-}
-
-fn inner(direction: Direction, part: Part) -> String {
-    let side = match direction {
-        Direction::Output => "playback",
-        Direction::Input => "capture",
-    };
-    let channels = match direction {
-        Direction::Output => "audio.position = [ FL FR ] stream.dont-remix = true",
-        Direction::Input => "audio.position = [ MONO ]",
-    };
-    format!(
-        "node.name = {} node.passive = true {channels}",
-        graph::quoted(&format!("{}.{side}", direction.node(part)))
-    )
-}
-
-fn sides(direction: Direction, part: Part, device: &str) -> (String, String) {
-    let outer = smart(direction, part, device);
-    let inner = inner(direction, part);
-    match direction {
-        Direction::Output => (outer, inner),
-        Direction::Input => (inner, outer),
-    }
-}
-
-fn front_text(direction: Direction, device: &str) -> String {
-    let (capture, playback) = sides(direction, Part::Front, device);
-    format!(
-        "{CONF_HEAD}  {{ name = libpipewire-module-loopback
-    args = {{
-      node.description = \"Sound effects\"
-      capture.props = {{ {capture} }}
-      playback.props = {{ {playback} }}
-    }}
-  }}
-]
-"
-    )
-}
-
-fn effects_text(direction: Direction, slot: Slot, wanted: &Wanted) -> String {
-    let (capture, playback) = sides(direction, Part::Effects(slot), &wanted.device);
-    format!(
-        "{CONF_HEAD}  {{ name = libpipewire-module-filter-chain
-    args = {{
-      node.description = \"Sound effects chain\"
-      media.name = \"Sound effects\"
-      filter.graph = {graph}
-      capture.props = {{ {capture} }}
-      playback.props = {{ {playback} }}
-    }}
-  }}
-]
-",
-        graph = wanted.graph.spa_json(),
-    )
-}
-
-fn hear_text(direction: Direction) -> String {
-    let node = direction.node(Part::Hear);
-    format!(
-        "{CONF_HEAD}  {{ name = libpipewire-module-loopback
-    args = {{
-      node.description = \"Hear yourself\"
-      capture.props = {{ node.name = {} target.object = {} audio.position = [ MONO ] }}
-      playback.props = {{ node.name = {} audio.position = [ MONO ] }}
-    }}
-  }}
-]
-",
-        graph::quoted(&node),
-        graph::quoted(&direction.node(Part::Front)),
-        graph::quoted(&format!("{node}.playback")),
-    )
-}
-
-fn front_device(text: &str) -> Option<&str> {
-    const TARGET: &str = "filter.smart.target = { node.name = \"";
-    let start = text.find(TARGET)? + TARGET.len();
-    let length = text[start..].find('"')?;
-    Some(&text[start..start + length])
-}
-
-fn write_atomically(path: &Path, text: &str) -> Result<(), ChainError> {
-    let failed = |source| ChainError::Write {
-        path: path.to_path_buf(),
-        source,
-    };
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(failed)?;
-    }
-    let temporary = path.with_extension(format!("{}.tmp", process::id()));
-    fs::write(&temporary, text).map_err(failed)?;
-    fs::rename(&temporary, path).map_err(failed)
-}
-
-fn remove_conf(path: &Path) -> Result<(), ChainError> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(ChainError::Write {
-            path: path.to_path_buf(),
-            source: e,
-        }),
-        _ => Ok(()),
-    }
-}
-
-async fn systemctl(verb: &str, unit: String) -> Result<(), ToolError> {
-    tool::run("systemctl", &["--user".into(), verb.into(), unit]).await
-}
-
-pub(super) async fn switch_off(node: u32, off: bool) -> Result<(), ToolError> {
-    tool::run(
-        "pw-metadata",
-        &[
-            "-n".into(),
-            FILTERS_METADATA.into(),
-            node.to_string(),
-            SWITCHED_OFF.into(),
-            off.to_string(),
-            "Spa:String:JSON".into(),
-        ],
-    )
-    .await
-}
-
-async fn aim(node: u32, device: &str) -> Result<(), ToolError> {
-    tool::run(
-        "pw-metadata",
-        &[
-            "-n".into(),
-            FILTERS_METADATA.into(),
-            node.to_string(),
-            AIMED_AT.into(),
-            format!("{{ \"node.name\": {} }}", graph::quoted(device)),
-            "Spa:String:JSON".into(),
-        ],
-    )
-    .await
-}
-
-async fn set_live(node: u32, changed: &[(String, f64)]) -> Result<(), ToolError> {
-    let params: Vec<String> = changed
-        .iter()
-        .map(|(port, value)| format!("{} {}", graph::quoted(port), graph::number(*value)))
-        .collect();
-    let props = format!("{{ params = [ {} ] }}", params.join(" "));
-    tool::run(
-        "pw-cli",
-        &["set-param".into(), node.to_string(), "Props".into(), props],
-    )
-    .await
 }
 
 impl Chain {
