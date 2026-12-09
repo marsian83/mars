@@ -26,6 +26,7 @@ use crate::args;
 use crate::hub::Hub;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
+use crate::modules::viewer;
 use crate::util::desktop;
 use crate::util::sleep_until;
 use commands::Read;
@@ -205,9 +206,11 @@ fn start_answering(ctx: &Ctx, cmd: Cmd, writes: &Arc<Mutex<()>>, wrote: &Arc<Not
         }
         let finished = match answer {
             Ok(Answer::Done(value)) => Ok(value),
-            Ok(Answer::Opening { launches, token }) => {
-                start(&hub, &launches, token.as_deref()).await
-            }
+            Ok(Answer::Opening {
+                launches,
+                token,
+                order,
+            }) => start(&hub, &launches, token.as_deref(), order.as_deref()).await,
             Ok(Answer::NewWindow { app, action, token }) => {
                 spawn::start_app_action(&hub, &app, action.as_deref(), token.as_deref())
                     .await
@@ -224,6 +227,7 @@ enum Answer {
     Opening {
         launches: Vec<Launch>,
         token: Option<String>,
+        order: Option<String>,
     },
     NewWindow {
         app: String,
@@ -267,6 +271,7 @@ fn answer(verb: Verb, request: &Value) -> Result<Answer, CmdError> {
         Verb::All => Ok(Answer::Done(read.all())),
         Verb::Open => Ok(Answer::Opening {
             token: args::optional_text(request, "token")?.map(String::from),
+            order: args::optional_text(request, "order")?.map(String::from),
             launches: opening::launches(&read, OpenRequest::parse(request)?)?,
         }),
         Verb::NewWindow => {
@@ -300,10 +305,20 @@ fn answer(verb: Verb, request: &Value) -> Result<Answer, CmdError> {
     }
 }
 
-async fn start(hub: &Hub, launches: &[Launch], token: Option<&str>) -> Result<Value, CmdError> {
+async fn start(
+    hub: &Hub,
+    launches: &[Launch],
+    token: Option<&str>,
+    order: Option<&str>,
+) -> Result<Value, CmdError> {
     let mut launched = Vec::new();
     for launch in launches {
-        spawn::start_app_with_files(hub, &launch.app, &launch.paths, token).await?;
+        if launch.app == viewer::DESKTOP_ID {
+            let shown = json!({"paths": launch.paths, "order": order, "token": token});
+            hub.tell("viewer", "viewer.show", shown);
+        } else {
+            spawn::start_app_with_files(hub, &launch.app, &launch.paths, token).await?;
+        }
         launched.push(json!({"app": launch.app, "count": launch.paths.len()}));
     }
     Ok(json!({"launched": launched}))

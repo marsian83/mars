@@ -65,6 +65,7 @@ pub(super) mod theme;
 mod trash;
 mod undone;
 mod users;
+mod viewer;
 mod vpn;
 pub(super) mod wallpaper;
 mod welcome;
@@ -190,6 +191,7 @@ fn file_modules() -> Vec<Arc<dyn Module>> {
         Arc::new(handlers::Handlers),
         Arc::new(drives::Drives),
         Arc::new(explorer::Explorer),
+        Arc::new(viewer::Viewer),
         Arc::new(props::Props),
     ]
 }

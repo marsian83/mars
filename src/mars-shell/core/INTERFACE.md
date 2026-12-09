@@ -1571,7 +1571,9 @@ OnlyShowIn/NotShowIn), except a NoDisplay app the user named as default or added
   per app; types without one fail the whole call with `no_app`, `detail: {mimes: [s]}`.
   `remember` (only with `app`) puts the app first in `[Added Associations]` for the paths'
   types. Starts it as `spawn.app {desktop_id: ID, files: PATHS}` does (core expands the field codes). `phone://` paths are
-  `bad_request` for now; a missing path is `not_found`.
+  `bad_request` for now; a missing path is `not_found`. Paths whose app is the viewer
+  (`com.marslinux.viewer.desktop`) go to it as `viewer.show {paths, order, token}` instead of a
+  new process: `order` is the opening window's `files.folder` ORDER, which an exec line can't carry.
 - `handlers.new_window {mime, token?}` *acts* → `{app}`. Starts the type's default (as `list`
   answers) as `spawn.app` does, with its first `new-…window` action when it has one (SUPER+B,
   SUPER+F). No default → `no_app`.
@@ -1878,6 +1880,32 @@ when its last window closes.
 
 **Events** on `explorer.events`: `explorer.show` (the request's fields, cleaned),
 `explorer.raise {}`, `explorer.close_all {}`.
+
+### 3.1q.1 `viewer`
+
+One `mars-ui --app viewer` process (app id `com.marslinux.viewer`, lock `viewer.pid`, hello as
+`ctl`) holds every picture and PDF window; core starts it, adopts it after a restart, and it
+exits when its last window closes. It is started and watched the way the explorer's process is.
+- State `viewer {running, ready, held}`: whether the window process runs and has said it is
+  ready; how many requests wait for it.
+- `viewer.show {paths: [path], order?, token?}` → `{}`, not acting. `order` is the opening
+  window's `files.folder` ORDER, so the viewer steps through the folder as that window lists it
+  (`name` without one). A path is absolute or a `file://`
+  URI; anything else is dropped and logged, and `bad_request` when none is left. Requests wait
+  for `viewer.ready` while the window process runs, then go out as the event `viewer.show
+  {paths, order?, token?}` on `viewer.events`; a process core started that ends before it is ready
+  drops them (logged) and is not started again.
+- `viewer.close_all {}` sends the event `viewer.close_all`. From the window process:
+  `viewer.ready {}` once it follows `viewer.events` (core adopts the process by its lock file
+  if it wasn't watching one), `viewer.leaving {}` as its last window closes (later requests
+  wait, and a new process starts when the old one ends).
+- Warm start: when the `explorer` topic's `ready` turns from false to true while the viewer
+  process isn't running, core starts it with no request. Only that change starts it; the
+  viewer ending starts nothing. The process quits by itself when it has no window and the
+  explorer's process isn't running.
+- Front door: `open viewer PATH|URI... [--token T]`, `close viewer`.
+
+**Events** on `viewer.events`: `viewer.show {paths, order?, token?}`, `viewer.close_all {}`.
 
 ### 3.1r `props`
 
