@@ -19,7 +19,7 @@ SettingsPage {
         })
     }
     function marsVersion(mars: var): string {
-        return mars.changes ? `Version ${mars.commit}, with local changes` : `Version ${mars.commit}`
+        return mars.changes ? `Version ${mars.version}, with local changes` : `Version ${mars.version}`
     }
     function when(ms: var): string {
         return ms ? Format.shortDate(new Date(ms), "d MMM yyyy") : ""
@@ -40,7 +40,6 @@ SettingsPage {
     function softwareFacts(about: var): var {
         return shown([
             { label: "Mars updated", value: when(about.mars?.deployed) },
-            { label: "Committed", value: when(about.mars?.committed) },
             { label: "Kernel", value: about.kernel ?? "" },
             { label: "Hyprland", value: about.hyprland ?? "" }
         ])

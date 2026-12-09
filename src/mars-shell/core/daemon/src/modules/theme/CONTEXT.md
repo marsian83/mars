@@ -27,9 +27,9 @@ parse is never overwritten: the command fails and says where.
 
 ## Schemes
 
-One file per scheme in the repo's `theme/schemes/`, over `theme/base.toml`. The repo is found
-as mars-theme finds it: `MARS_DOTFILES`, else the real path of
-`~/.local/share/mars/bin/mars-theme` six levels up (it is a stow link into the repo). Both the
+One file per scheme in `$MARS_PREFIX/share/mars/theme/schemes/` (the repo's `theme/`,
+installed), over `theme/base.toml`. With no theme folder there (Mars's data not installed) the
+modules that read it log it once and show nothing. Both the
 schemes folder and the theme folder (for base.toml) are watched, so a file added, edited or
 deleted shows at once; a file that doesn't parse or lacks a role is skipped and logged.
 `palette` in `theme.schemes` is the scheme's own; the accent choice replaces index 8 only in

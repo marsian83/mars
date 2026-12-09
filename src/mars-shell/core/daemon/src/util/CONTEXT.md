@@ -254,9 +254,11 @@ follow the environment as the core sees it, so a dev core is moved into its scra
 `user_state` and `user_cache` pair is the user's own value (`options::user_dir`): use it only
 for what another program of the user's owns (cliphist's history, the inbox's saved state).
 
-`repo_dir` (repo_dir.rs) is this repo's checkout: `MARS_DOTFILES`, else the real path of
-`~/.local/share/mars/bin/mars-theme`, six folders up. Theme data, the settings index and
-About's last commit are found through it.
+Mars's own installed files (theme data, the settings index, catalogs, scripts, helpers) are
+under `MARS_PREFIX` (default `/usr`), read once, through the `mars-prefix` crate (`core/prefix`):
+`share()` is `$MARS_PREFIX/share/mars`, `scripts()` `lib/mars/bin`, `libexec()`
+`lib/mars/libexec`, `shims()` `lib/mars/shims`, `bin()` `bin`. Nothing finds a checkout: a
+developer's prefix is a tree of links into it.
 
 ## File URIs (file_uri.rs)
 

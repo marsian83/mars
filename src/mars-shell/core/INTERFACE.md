@@ -438,9 +438,9 @@ Glyphs are sent as Nerd Font code points.
   `spawn.app {desktop_id, files: [PATH or URI]}` would (scope named after the entry, launch
   placeholder). A path that doesn't exist is `not_found`. With no default app (or a relative path,
   or text that is no URI) `xdg-open URI` runs as an app, as before, found on PATH past
-  `~/.local/share/mars/shims` (no xdg-open there is `failed`), because the shim there asks this
+  `$MARS_PREFIX/lib/mars/shims` (no xdg-open there is `failed`), because the shim there asks this
   command. The `xdg-open` shim
-  (mars/.local/share/mars/shims, first on every app's PATH) sends `spawn.open` for one link or path
+  (`$MARS_PREFIX/lib/mars/shims`, first on every app's PATH) sends `spawn.open` for one link or path
   (relative paths made absolute, `XDG_ACTIVATION_TOKEN` as `token`) and runs the xdg-open past
   its own folder when the core is down, answers `not_found`, or the arguments aren't one link or
   path; a core refusal other than `not_found` is exit 4 with the reason, as xdg-open's "action
@@ -3565,13 +3565,13 @@ State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_
 - The state survives a ui restart in the middle of setup.sh.
 
 ### 3.25a `about`
-- No topic. Command `about.read {}` → `{os: {name, version}, mars: {commit, changes: b, deployed?: ms,
-  committed?: ms}|null,
+- No topic. Command `about.read {}` → `{os: {name, version}, mars: {version, changes: b,
+  deployed?: ms},
   device: s|null, processor, cores: i, graphics: [s], memory_bytes: i, disk: {total, free}
   (bytes), kernel: s|null, hyprland: s|null}`, read when asked (modules/about/CONTEXT.md).
-  `os` comes from os-release, `mars` from what setup.sh last deployed (`deployed`, its time;
-  `changes` when the tree had uncommitted ones), else the dotfiles repo's last commit
-  (`committed`, the commit's time), `device` from DMI
+  `os` comes from os-release, `mars` from what setup.sh last deployed (`version` its commit,
+  `deployed` its time, `changes` when the tree had uncommitted ones), else core's build id
+  (`MARS_BUILD` at compile time) as `version`, `device` from DMI
   without placeholder strings, `graphics` names each GPU from pci.ids. Never a serial number.
   Not acting: a dev core answers it too.
 

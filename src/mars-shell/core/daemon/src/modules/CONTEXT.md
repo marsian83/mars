@@ -260,7 +260,7 @@ launches gave two windows. A name nobody can take runs Exec once instead; any ot
 for the URI's default app (handlers/uri_opener.rs: a file's type, or `x-scheme-handler/SCHEME`)
 and starts it as `spawn.app {files: [URI]}`, so a link or file gets the entry's scope and a
 launch placeholder. Only without a default it runs `xdg-open URI` as an app, the first one on
-PATH outside `~/.local/share/mars/shims` (`util::which_outside`, folders compared canonically):
+PATH outside `$MARS_PREFIX/lib/mars/shims` (`util::which_outside`, folders compared canonically):
 core's PATH starts with that folder, whose `xdg-open` sends `spawn.open` back here. The shim
 strips its own folder from PATH the same way before handing anything over (options, no core,
 `not_found`), so neither calls back into the other. Not an absolute `/usr/bin/xdg-open`: tests put

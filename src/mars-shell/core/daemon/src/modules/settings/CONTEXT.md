@@ -3,8 +3,9 @@
 The window, its process and `settings.commands` are in modules/CONTEXT.md ("theme, wallpaper,
 settings"). This file is about finding a setting.
 
-- The index is `ui/qml/settings/index.json`: data shipped beside the pages it names, read by
-  core from the repo (`util::repo_dir`). The UI never reads it.
+- The index is `ui/qml/settings/index.json`: data kept beside the pages it names, installed as
+  `$MARS_PREFIX/share/mars/settings-index.json` (`src/mars-shell/Makefile`) and read by core
+  from there. The UI never reads it.
 - One entry per row title and section header of every page, as shown; a page's first entry
   is the page itself (its sidebar name), which is how core knows each page's name. `words` are
   what people type for that row ("timezone", "wifi password"). `tools/settingsindex.py` (run
