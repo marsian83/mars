@@ -1941,12 +1941,17 @@ section_undotorefuse() {
   vm "sudo cp -a /var/lib/mars-boot/points/$number /run/mars-test-point && sudo sed -i 's/\tundo-to [0-9]*\$//' /var/lib/mars-boot/points/$number"
   refuse_undo "$number" "for a point without the contract stamp"
   vm "sudo mv /run/mars-test-point /var/lib/mars-boot/points/$number"
-  # an image the keys don't sign (as after they were made again): objcopy leaves the signature out
+  # an image the keys don't sign (as after they were made again): a copy with its certificate
+  # table's entry (PE32+ data directory 4) zeroed
   stored=$(vm "sudo find /var/lib/mars-boot/images/by-sum -samefile /var/lib/mars-boot/images/$number.efi | head -n 1")
   [ -n "$stored" ] || fail "point $number's image isn't stored by sum"
-  vm "sudo objcopy /var/lib/mars-boot/images/$number.efi /run/mars-test.efi && sudo mv /run/mars-test.efi /var/lib/mars-boot/images/$number.efi"
-  out=$(vm "sudo sbctl verify /var/lib/mars-boot/images/$number.efi 2>&1" || true)
-  [[ $out == *"not signed"* ]] || fail "objcopy kept the signature: $out"
+  vm "sudo cp /var/lib/mars-boot/images/$number.efi /run/mars-test.efi &&
+    pe=\$(sudo od -An -tu4 -j60 -N4 /run/mars-test.efi | tr -d ' ') &&
+    sudo dd if=/dev/zero of=/run/mars-test.efi bs=1 seek=\$((pe + 24 + 144)) count=8 conv=notrunc status=none &&
+    sudo mv /run/mars-test.efi /var/lib/mars-boot/images/$number.efi"
+  # (sbctl's landlock reads only the boot partition: the certificate table's size, from objdump)
+  out=$(vm "sudo objdump -p /var/lib/mars-boot/images/$number.efi | awk '/Security Directory/ { print \$4 }'" || true)
+  [ "$out" = 00000000 ] || fail "the image kept its signature: certificate table of ${out:-no} bytes"
   refuse_undo "$number" "for an image this computer's Secure Boot keys didn't sign"
   # the history written again (arm does on a blessed system) leaves it out
   vm "sudo $undo_mars arm - </dev/null" >/dev/null 2>&1
