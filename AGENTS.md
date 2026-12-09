@@ -38,7 +38,8 @@ Every machine that runs this repo gets each change by **`git pull` + SUPER+SHIFT
   `lib/mars/bin/`, internal helpers in `lib/mars/libexec/`, data in `share/mars/`. Shell reads
   `${MARS_PREFIX:-/usr}`, Lua `mars_prefix`; a Makefile's `install` honours `PREFIX` and
   `DESTDIR`. A unit, D-Bus service or env file that names a program is a `NAME.in` template
-  with `@MARS_PREFIX@`, rendered at install.
+  with `@MARS_PREFIX@`, rendered at install. The tree, `make install` and `make dev-install`:
+  `docs/INSTALL-LAYOUT.md`; a new file Mars ships gets its place in `tools/install`.
 - **New autostart daemon** → a user unit in `mars/.config/systemd/user/` (copy
   `mars-nightlight.service.in`: `PartOf`/`After`/`WantedBy=graphical-session.target`,
   `Slice=app-mars\x2d<feature>.slice`, `Restart=on-failure`), enabled in `setup.sh`
