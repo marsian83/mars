@@ -126,7 +126,7 @@ impl Flow {
             };
         }
         if let Some(screen) = self.open_terminal_screen() {
-            return self.terminal_page(screen);
+            return Self::terminal_page(screen);
         }
         if self.engine.in_control == Some(false) {
             return self.control_page();
@@ -149,7 +149,7 @@ impl Flow {
             Step::RepairUnlock => self.repair_unlock_page(),
             Step::RepairActions => self.repair_actions_page(),
             Step::RepairUndo => self.repair_undo_page(),
-            Step::RepairReinstall => self.repair_reinstall_page(),
+            Step::RepairReinstall => Self::repair_reinstall_page(),
             Step::RepairTask => self.repair_task_page(),
         };
         if self.can_back() && !self.page_takes_escape() {

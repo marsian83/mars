@@ -2,6 +2,7 @@
 
 mod support;
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -90,6 +91,10 @@ impl Install {
         fs::write(host, contents).unwrap();
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "it lays out one fake target file by file, and each file is one short step"
+    )]
     fn write_files(&self) {
         let fstab = self.disk.fstab(Some(SwapFile { bytes: SWAP_BYTES }));
         let fstab = if self.broken(Check::Fstab) {
@@ -192,6 +197,10 @@ impl Install {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "it scripts every tool reply of the fake target in one list"
+    )]
     fn runner(&self) -> FakeRunner {
         let target = self.target();
         let partition = self.disk.root_partition_device();
@@ -308,7 +317,7 @@ impl Install {
             .map(|planned| entry_for(planned, self.disk.logical_sector_bytes))
             .collect();
         if self.broken(Check::Table) {
-            entries[1].name = "linux".to_owned();
+            "linux".clone_into(&mut entries[1].name);
         }
         PartitionTable {
             kind: TableKind::Gpt(Gpt {
@@ -436,8 +445,11 @@ fn subvolume_list(missing_one: bool, used: bool) -> String {
         .iter()
         .chain(left_by_use)
         .enumerate()
-        .map(|(index, name)| format!("ID {} gen 12 top level 5 path {name}\n", 256 + index))
-        .collect();
+        .fold(String::new(), |mut text, (index, name)| {
+            writeln!(text, "ID {} gen 12 top level 5 path {name}", 256 + index)
+                .expect("writing to a String never fails");
+            text
+        });
     if used {
         listing.push_str("ID 300 gen 40 top level 258 path @snapshots/12/snapshot\n");
     }

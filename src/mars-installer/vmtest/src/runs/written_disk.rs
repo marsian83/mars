@@ -20,9 +20,10 @@ use crate::guest::compare_boot_entries;
 use crate::guest::identical_disks;
 use crate::guest::kept_partitions;
 use crate::guest::planned_partitions;
+use crate::matrix::DiskSpec;
 use crate::matrix::ExpectedInstall;
 
-const LUKS_WAIT: Duration = Duration::from_secs(60);
+const LUKS_WAIT: Duration = Duration::from_mins(1);
 const OUR_KEY_SLOTS: [&str; 2] = ["0", "1"];
 
 pub(crate) struct Written<'plan> {
@@ -67,7 +68,7 @@ pub(crate) fn check(
     let identical: Vec<String> = expected
         .identical_disks
         .iter()
-        .map(|name| run.disk(name).map(|disk| disk.serial()))
+        .map(|name| run.disk(name).map(DiskSpec::serial))
         .collect::<anyhow::Result<_>>()?;
     identical_disks(before, &after, &identical, findings);
     match after.disk(&target) {

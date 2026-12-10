@@ -79,6 +79,10 @@ pub(crate) fn judge_choice(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 fn judge_shrink(
     disk: &ScannedDisk,
     ds: &DiskSurvey,
@@ -145,6 +149,10 @@ pub(crate) fn boot_place(ds: &DiskSurvey) -> BootPlace {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 pub(crate) fn plan_beside(
     disk: &ScannedDisk,
     ds: &DiskSurvey,

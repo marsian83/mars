@@ -81,11 +81,11 @@ fn quick(mut fixture: Value, dir: &Path) -> Value {
     fixture
 }
 
-async fn start(name: &str) -> Rig {
-    start_with(shipped_fixture(name)).await
+fn start(name: &str) -> Rig {
+    start_with(shipped_fixture(name))
 }
 
-async fn start_with(fixture: Value) -> Rig {
+fn start_with(fixture: Value) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let fixture_path = dir.path().join("fixture.json");
     let fixture = quick(fixture, dir.path());
@@ -254,7 +254,7 @@ async fn reviewed_plan(client: &mut Client) -> (u64, String, String) {
 
 #[tokio::test]
 async fn a_whole_disk_install_runs_from_hello_to_done() {
-    let rig = start("blank-512gb-nvme.json").await;
+    let rig = start("blank-512gb-nvme.json");
     let (mut alice, controls) = Client::greeted(&rig, "gui").await;
     assert!(controls);
     let (plan_id, digest, word) = reviewed_plan(&mut alice).await;
@@ -285,7 +285,7 @@ async fn a_whole_disk_install_runs_from_hello_to_done() {
 
 #[tokio::test]
 async fn control_moves_only_when_taken() {
-    let rig = start("blank-512gb-nvme.json").await;
+    let rig = start("blank-512gb-nvme.json");
     let (mut alice, alice_controls) = Client::greeted(&rig, "gui").await;
     let (mut bob, bob_controls) = Client::greeted(&rig, "text").await;
     assert!(alice_controls && !bob_controls);
@@ -306,7 +306,7 @@ async fn control_moves_only_when_taken() {
 
 #[tokio::test]
 async fn a_newcomer_gets_the_whole_picture() {
-    let rig = start("blank-512gb-nvme.json").await;
+    let rig = start("blank-512gb-nvme.json");
     let (mut alice, _) = Client::greeted(&rig, "gui").await;
     let (plan_id, _, _) = reviewed_plan(&mut alice).await;
     alice.phase_reaches("reviewing").await;
@@ -323,7 +323,7 @@ async fn a_newcomer_gets_the_whole_picture() {
 
 #[tokio::test]
 async fn bad_clients_are_answered_or_dropped_and_the_engine_goes_on() {
-    let rig = start("blank-512gb-nvme.json").await;
+    let rig = start("blank-512gb-nvme.json");
 
     let mut before_hello = Client::connect(&rig).await;
     assert_eq!(
@@ -364,7 +364,7 @@ async fn bad_clients_are_answered_or_dropped_and_the_engine_goes_on() {
 
 #[tokio::test]
 async fn a_copy_failing_at_sixty_percent_offers_retry_and_then_finishes() {
-    let rig = start("copy-fails-at-60.json").await;
+    let rig = start("copy-fails-at-60.json");
     let (mut alice, _) = Client::greeted(&rig, "gui").await;
     let (plan_id, digest, word) = reviewed_plan(&mut alice).await;
     let refused = alice
@@ -391,7 +391,7 @@ async fn a_copy_failing_at_sixty_percent_offers_retry_and_then_finishes() {
 
 #[tokio::test]
 async fn a_bitlocker_laptop_offers_the_whole_disk_but_refuses_the_shrink() {
-    let rig = start("windows-11-laptop.json").await;
+    let rig = start("windows-11-laptop.json");
     let (mut alice, _) = Client::greeted(&rig, "gui").await;
     let disk = alice.until(|msg| msg["t"] == "scan").await["machine"]["disks"][0].clone();
     assert_eq!(disk["whole"]["state"], "available");
@@ -407,7 +407,7 @@ async fn a_bitlocker_laptop_offers_the_whole_disk_but_refuses_the_shrink() {
 
 #[tokio::test]
 async fn an_unsaved_recovery_key_follows_control() {
-    let rig = start("blank-512gb-nvme.json").await;
+    let rig = start("blank-512gb-nvme.json");
     let (mut alice, _) = Client::greeted(&rig, "gui").await;
     let (plan_id, digest, word) = reviewed_plan(&mut alice).await;
     let refused = alice
@@ -443,7 +443,7 @@ fn with_a_mars_to_repair() -> Value {
 
 #[tokio::test]
 async fn a_repair_unlocks_fixes_startup_and_leaves() {
-    let rig = start_with(with_a_mars_to_repair()).await;
+    let rig = start_with(with_a_mars_to_repair());
     let (mut alice, _) = Client::greeted(&rig, "gui").await;
     alice.phase_reaches("scanning").await;
     let repair = |action: Value| json!({"t": "repair", "action": action});
@@ -485,7 +485,7 @@ async fn a_repair_unlocks_fixes_startup_and_leaves() {
 
 #[tokio::test]
 async fn the_catalog_is_the_engine_s_own_lists() {
-    let rig = start("blank-512gb-nvme.json").await;
+    let rig = start("blank-512gb-nvme.json");
     let mut alice = Client::connect(&rig).await;
     alice
         .send(json!({"t": "hello", "proto": PROTO, "role": "gui"}))
@@ -526,7 +526,7 @@ fn with_a_stick() -> Value {
 
 #[tokio::test]
 async fn only_an_offered_stick_takes_the_log() {
-    let rig = start_with(with_a_stick()).await;
+    let rig = start_with(with_a_stick());
     let (mut alice, _) = Client::greeted(&rig, "gui").await;
     let offered = alice
         .until(|msg| msg["t"] == "log_targets" && msg["targets"][0].is_object())
@@ -551,7 +551,7 @@ async fn only_an_offered_stick_takes_the_log() {
 
 #[tokio::test]
 async fn a_repair_terminal_says_which_screen_it_is_on_until_it_ends() {
-    let rig = start_with(with_a_mars_to_repair()).await;
+    let rig = start_with(with_a_mars_to_repair());
     let (mut alice, _) = Client::greeted(&rig, "gui").await;
     alice.phase_reaches("scanning").await;
     let repair = |action: Value| json!({"t": "repair", "action": action});

@@ -60,8 +60,10 @@ impl NvramRecord {
         }
         let name = VariableName::mars(NVRAM_VARIABLE);
         let written = Variable::stored(data);
-        store.write(&name, &written).map_err(nvram_error)?;
-        match store.read(&name).map_err(nvram_error)? {
+        store
+            .write(&name, &written)
+            .map_err(|error| nvram_error(&error))?;
+        match store.read(&name).map_err(|error| nvram_error(&error))? {
             Some(read_back) if read_back == written => {
                 test_hooks::phase_written(self.phase).await;
                 Ok(())
@@ -73,7 +75,7 @@ impl NvramRecord {
     pub fn read(store: &dyn VariableStore) -> Result<Option<Self>, JournalError> {
         let Some(variable) = store
             .read(&VariableName::mars(NVRAM_VARIABLE))
-            .map_err(nvram_error)?
+            .map_err(|error| nvram_error(&error))?
         else {
             return Ok(None);
         };
@@ -85,10 +87,10 @@ impl NvramRecord {
     pub fn delete(store: &dyn VariableStore) -> Result<(), JournalError> {
         store
             .delete(&VariableName::mars(NVRAM_VARIABLE))
-            .map_err(nvram_error)
+            .map_err(|error| nvram_error(&error))
     }
 }
 
-fn nvram_error(error: std::io::Error) -> JournalError {
+fn nvram_error(error: &std::io::Error) -> JournalError {
     JournalError::Nvram(error.to_string())
 }

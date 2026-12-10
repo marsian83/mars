@@ -143,6 +143,10 @@ impl FixtureSteps {
         self.failure_at(step, None, install)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is a separate input of one call and no subset of them is passed around together"
+    )]
     async fn simulate_progress(
         &self,
         step: Step,

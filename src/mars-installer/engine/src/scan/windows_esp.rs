@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::time::Duration;
 
 use mars_efi::FirmwareSnapshot;
@@ -67,7 +68,7 @@ async fn list_files<R: Runner>(runner: &R, path: &str) -> Option<Vec<String>> {
         .text()
         .lines()
         .filter_map(|line| line.trim().strip_prefix("::"))
-        .map(|file| file.to_ascii_lowercase())
+        .map(str::to_ascii_lowercase)
         .collect();
     Some(files)
 }
@@ -106,7 +107,9 @@ fn no_other_loader(files: &[String]) -> bool {
             && parts
                 .next()
                 .is_some_and(|vendor| vendor != "microsoft" && vendor != "boot")
-            && file.ends_with(".efi")
+            && Path::new(file)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("efi"))
     });
     let foreign = files.iter().any(|file| {
         file.starts_with("/efi/systemd/")

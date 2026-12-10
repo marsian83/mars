@@ -75,6 +75,10 @@ fn kept_and_carried(
     lines(kept.chain(carried).map(str::to_owned))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 fn groups_merged(
     image: &str,
     image_human_groups: &BTreeSet<String>,

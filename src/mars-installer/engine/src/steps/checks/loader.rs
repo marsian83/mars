@@ -26,7 +26,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         };
         for loader in loaders {
             if !self.files.is_regular_file(loader).await? {
-                return Err(self.wrong("find the boot loader", format!("{loader} is missing")));
+                return Err(self.wrong("find the boot loader", &format!("{loader} is missing")));
             }
         }
         if let EspPlace::Windows { .. } = esp {
@@ -55,13 +55,13 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             .names_in(&boot_files::entries_folder(esp))
             .await?;
         if entry_files != [boot_files::MAIN_ENTRY_ID] {
-            return Err(self.wrong("list the boot entries", format!("found {entry_files:?}")));
+            return Err(self.wrong("list the boot entries", &format!("found {entry_files:?}")));
         }
         let listed = self.bootctl_list().await?;
         match bootctl_list::only_default_entry(&listed) {
             Ok(id) if id == boot_files::MAIN_ENTRY_ID => Ok(()),
-            Ok(id) => Err(self.wrong("ask bootctl", format!("its default is {id}"))),
-            Err(why) => Err(self.wrong("ask bootctl", why)),
+            Ok(id) => Err(self.wrong("ask bootctl", &format!("its default is {id}"))),
+            Err(why) => Err(self.wrong("ask bootctl", &why)),
         }
     }
 
@@ -78,12 +78,12 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             .iter()
             .find(|name| loader_entry::mars_entry(name).is_none())
         {
-            return Err(self.wrong("list the boot entries", format!("found {other}")));
+            return Err(self.wrong("list the boot entries", &format!("found {other}")));
         }
         let listed = self.bootctl_list().await?;
         bootctl_list::default_among_ours(&listed)
             .map(|_| ())
-            .map_err(|why| self.wrong("ask bootctl", why))
+            .map_err(|why| self.wrong("ask bootctl", &why))
     }
 
     async fn nothing_listed_by_itself(&self) -> Result<(), StepError> {
@@ -95,7 +95,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         if auto_listed.is_empty() {
             Ok(())
         } else {
-            Err(self.wrong("list EFI/Linux", format!("it holds {auto_listed:?}")))
+            Err(self.wrong("list EFI/Linux", &format!("it holds {auto_listed:?}")))
         }
     }
 
@@ -107,7 +107,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         } else {
             Err(self.wrong(
                 "compare the loader on Windows' ESP",
-                "it is not the signed systemd-boot".to_owned(),
+                "it is not the signed systemd-boot",
             ))
         }
     }

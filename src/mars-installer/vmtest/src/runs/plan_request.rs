@@ -22,8 +22,8 @@ use crate::matrix::ExpectedRequestRefusal;
 use crate::matrix::PlanRequest;
 use crate::matrix::PlanShape;
 
-const PLAN_WAIT: Duration = Duration::from_secs(300);
-const SHRINK_CHECK_WAIT: Duration = Duration::from_secs(3600);
+const PLAN_WAIT: Duration = Duration::from_mins(5);
+const SHRINK_CHECK_WAIT: Duration = Duration::from_hours(1);
 
 pub(crate) struct RequestedPlan {
     pub(crate) kind: PlanKind,
@@ -31,7 +31,7 @@ pub(crate) struct RequestedPlan {
 }
 
 pub(crate) enum PlanAnswer {
-    Offered(RequestedPlan),
+    Offered(Box<RequestedPlan>),
     Refused(RequestRefusal),
 }
 
@@ -79,7 +79,10 @@ pub(crate) fn request(
     }
     session.wait_for(PLAN_WAIT, "the plan", |session| session.plan.is_some())?;
     let offered = session.plan.take().context("the engine sent no plan")?;
-    Ok(PlanAnswer::Offered(RequestedPlan { kind, offered }))
+    Ok(PlanAnswer::Offered(Box::new(RequestedPlan {
+        kind,
+        offered,
+    })))
 }
 
 pub(crate) fn check_refusal(

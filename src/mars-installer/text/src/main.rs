@@ -160,7 +160,7 @@ impl Session {
         match event {
             Event::Key(key) => self.flow.press(&key),
             Event::Resized => {}
-            Event::Engine(msg) => self.flow.hear(msg),
+            Event::Engine(msg) => self.flow.hear(*msg),
             Event::EngineLost => {
                 self.link = None;
                 self.flow.lost();

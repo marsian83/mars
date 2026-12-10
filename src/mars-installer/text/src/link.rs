@@ -53,7 +53,7 @@ fn read_engine(stream: UnixStream, events: &Sender<Event>) {
         let Some(msg) = engine_msg_of(&line) else {
             continue;
         };
-        if events.send(Event::Engine(msg)).is_err() {
+        if events.send(Event::Engine(Box::new(msg))).is_err() {
             return;
         }
     }

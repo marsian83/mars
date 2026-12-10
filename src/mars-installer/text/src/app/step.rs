@@ -37,6 +37,10 @@ impl Step {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag switches one step on or off independently"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StepsShown {
     pub(crate) repair: bool,

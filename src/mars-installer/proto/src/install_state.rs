@@ -10,6 +10,10 @@ use crate::repair::RepairState;
 use crate::reply::AnswerProblem;
 use crate::shrink_check::ShrinkCheckStatus;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate wire field the front ends read on its own"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstallState {
     pub phase: Phase,
@@ -163,9 +167,8 @@ pub enum Need {
 mod tests {
     use super::*;
 
-    #[test]
-    fn step_statuses_and_answers_are_keyed_objects_so_merge_patches_reach_one_entry() {
-        let state = InstallState {
+    fn sample_state() -> InstallState {
+        InstallState {
             phase: Phase::Asking,
             steps: BTreeMap::from([
                 (
@@ -201,7 +204,12 @@ mod tests {
             failure: None,
             plan_id: None,
             repair: None,
-        };
+        }
+    }
+
+    #[test]
+    fn step_statuses_and_answers_are_keyed_objects_so_merge_patches_reach_one_entry() {
+        let state = sample_state();
         let wire = serde_json::to_value(&state).unwrap();
         assert_eq!(
             wire["steps"]["write_image"],

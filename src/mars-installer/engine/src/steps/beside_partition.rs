@@ -150,6 +150,10 @@ fn finish<R: Runner, D: Devices>(
     })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 async fn check_room<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     before: &Gpt,
@@ -191,6 +195,10 @@ async fn check_room<R: Runner, D: Devices>(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 async fn write_and_verify<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     disk_path: &str,

@@ -54,9 +54,9 @@ impl Flow {
         };
         self.hello.at = at;
         let language = self.language();
-        self.keyboard.chosen = language.keyboard.to_owned();
+        language.keyboard.clone_into(&mut self.keyboard.chosen);
         if self.catalog.live_zone.is_none() {
-            self.zone.chosen = language.zone.to_owned();
+            language.zone.clone_into(&mut self.zone.chosen);
         }
     }
 

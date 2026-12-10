@@ -46,6 +46,10 @@ pub(super) enum Audience {
     One(ConnId),
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an effect is built, handled once and dropped, and the tests match on the message inside Send, which a Box would hide"
+)]
 pub(super) enum Effect {
     Send {
         to: Audience,
@@ -192,7 +196,7 @@ pub(super) enum Event {
     Planned {
         requester: Requester,
         request: PlanRequest,
-        result: Result<Plan, PlanRefusal>,
+        result: Box<Result<Plan, PlanRefusal>>,
     },
     ShrinkChecked {
         run: RunId,

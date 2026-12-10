@@ -202,10 +202,10 @@ impl LiveSteps {
         };
         match entry {
             FirmwareEntry::Added(number) => {
-                self.log.line(&format!("firmware entry {number:?} added"))
+                self.log.line(&format!("firmware entry {number:?} added"));
             }
             FirmwareEntry::Reused(number) => {
-                self.log.line(&format!("firmware entry {number:?} reused"))
+                self.log.line(&format!("firmware entry {number:?} reused"));
             }
             FirmwareEntry::RemovablePathOnly { refused } => self.log.line(&format!(
                 "the firmware took no entry, so the removable path starts Mars: {}",

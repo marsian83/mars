@@ -12,7 +12,7 @@ use crate::qemu::shows_something;
 use crate::report::Verdict;
 
 const FRONT_END_TOOL: &str = "/usr/lib/mars-vmtest/front-end";
-const FRONT_END_WAIT: Duration = Duration::from_secs(300);
+const FRONT_END_WAIT: Duration = Duration::from_mins(5);
 const RENDER_NODES: &str = "/dev/dri";
 const RENDER_NODE_PREFIX: &str = "renderD";
 

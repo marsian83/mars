@@ -44,7 +44,7 @@ fn hello_greets_in_the_language_and_offers_install_at_the_bottom() {
 #[test]
 fn the_disk_screen_lists_refused_options_with_their_reasons() {
     let mut rig = Rig::windows_laptop();
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
     let screen = rig.screen(Look::FULL);
     assert_eq!(row_with(&screen, "Where should Mars go?").0, 2);
@@ -122,8 +122,8 @@ fn the_account_screen_derives_the_names_and_hides_the_password() {
     rig.type_text("Alice Martin");
     let asked = rig.suggest("alice", "alice-mars");
     assert_eq!(asked["full_name"], "Alice Martin");
-    rig.press(Key::Tab);
-    rig.press(Key::Tab);
+    rig.press(&Key::Tab);
+    rig.press(&Key::Tab);
     rig.type_text("secret");
     let screen = rig.screen(Look::FULL);
     row_with(&screen, "> Alice Martin");
@@ -201,7 +201,7 @@ fn review_lists_every_answer_with_the_disk_locked() {
 #[test]
 fn after_install_the_finish_screen_waits_then_says_ready() {
     let mut rig = at_review();
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let finish = rig.accept();
     assert_eq!(finish["t"], "finish");
     assert!(!rig.text().contains("Setting up Mars"));
@@ -218,7 +218,7 @@ fn after_install_the_finish_screen_waits_then_says_ready() {
         "Checked        Start-up entry, boot image, disk lock",
     );
     assert!(screen[23].trim_end().ends_with("Enter Restart"));
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     assert_eq!(rig.last_sent()["t"], "restart");
 }
 
@@ -252,20 +252,20 @@ fn a_failed_copy_offers_retry_and_saving_the_log() {
     assert!(screen[23].contains("S Save the log"));
     assert!(screen[23].contains("C Cancel the install"));
     assert!(screen[23].trim_end().ends_with("Enter Retry"));
-    rig.press(Key::Char('s'));
+    rig.press(&Key::Char('s'));
     assert!(
         rig.text()
             .contains("Plug in a USB stick with room on it, then try again.")
     );
     assert_eq!(rig.last_sent()["t"], "rescan");
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     assert_eq!(rig.accept()["t"], "retry");
 }
 
 #[test]
 fn after_a_retry_the_first_open_question_comes_back() {
     let mut rig = failed_at_keyboard(&["retry"]);
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
     rig.hear(
         json!({"t": "state_patch", "patch": {"phase": "asking", "failure": null,
@@ -281,7 +281,7 @@ fn a_failure_offers_each_of_its_actions_as_a_key() {
     assert!(footer.contains("C Cancel the install"));
     assert!(footer.contains("S Save the log"));
     assert!(!footer.contains("Enter"));
-    rig.press(Key::Char('c'));
+    rig.press(&Key::Char('c'));
     assert_eq!(rig.last_sent()["t"], "cancel");
 }
 
@@ -293,9 +293,9 @@ fn a_failure_with_nothing_left_to_try_offers_power_off() {
             .trim_end()
             .ends_with("Enter Power off")
     );
-    rig.press(Key::Char('c'));
+    rig.press(&Key::Char('c'));
     assert!(rig.take_sent().is_empty());
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     assert_eq!(rig.last_sent()["t"], "power_off");
 }
 
@@ -304,9 +304,9 @@ fn saving_the_log_offers_only_the_engine_targets() {
     let mut rig = failed_at_keyboard(&["save_log"]);
     rig.hear(json!({"t": "log_targets", "targets": [
         {"device": "/dev/sdb1", "label": "STICK", "size_bytes": 16_000_000_000_u64, "fs": "vfat"}]}));
-    rig.press(Key::Char('s'));
+    rig.press(&Key::Char('s'));
     row_with(&rig.screen(Look::FULL), "(*) STICK (16 GB)");
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let save = rig.last_sent();
     assert_eq!(save["t"], "save_log");
     assert_eq!(save["to"], "/dev/sdb1");
@@ -316,7 +316,7 @@ fn saving_the_log_offers_only_the_engine_targets() {
 fn the_first_screen_offers_to_try_mars() {
     let mut rig = Rig::windows_laptop();
     assert!(rig.screen(Look::FULL)[23].contains("T Try Mars"));
-    rig.press(Key::Char('t'));
+    rig.press(&Key::Char('t'));
     assert_eq!(rig.last_sent()["t"], "try_mars");
 }
 
@@ -332,7 +332,7 @@ fn an_engine_of_another_version_stops_the_front_end() {
                     "refused": {"code": "proto_mismatch", "engine": 2}}));
     let screen = rig.screen(Look::FULL);
     row_with(&screen, "This window and the installer don't match.");
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     assert!(rig.take_sent().is_empty());
 }
 
@@ -356,9 +356,9 @@ fn a_watching_window_asks_before_taking_over() {
     row_with(&screen, "Copying Mars");
     row_with(&screen, "75 %");
     assert!(screen[23].trim_end().ends_with("Enter Take over"));
-    rig.press(Key::Char('x'));
+    rig.press(&Key::Char('x'));
     assert!(rig.take_sent().is_empty());
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let take = rig.accept();
     assert_eq!(take["t"], "take_control");
     rig.hear(json!({"t": "control", "yours": true}));

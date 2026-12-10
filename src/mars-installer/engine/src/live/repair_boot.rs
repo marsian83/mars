@@ -33,7 +33,7 @@ use crate::steps::target::loader_entry::MarsEntry;
 use crate::steps::tool;
 use mars_install_proto::ErrorCode;
 
-const UNDO_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const UNDO_TIMEOUT: Duration = Duration::from_mins(10);
 const REPAIR_JOURNAL: &str = "repair-journal";
 const VCONSOLE: &str = "/etc/vconsole.conf";
 const LOADER_ENTRIES: &str = "/loader/entries";

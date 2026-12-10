@@ -44,7 +44,7 @@ pub(crate) fn check(
                     match &option.availability {
                         Availability::Refused { why } => codes.push(code(why)),
                         Availability::Available => {
-                            findings.note(format!("{what}: {:?} is offered", option.kind))
+                            findings.note(format!("{what}: {:?} is offered", option.kind));
                         }
                     }
                 }

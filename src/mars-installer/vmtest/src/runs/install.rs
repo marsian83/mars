@@ -28,8 +28,12 @@ use crate::matrix::Case;
 use crate::matrix::FirmwareOutcome;
 use crate::matrix::ScanOnly;
 
-pub(crate) const INSTALL_LIMIT: Duration = Duration::from_secs(3 * 3600);
+pub(crate) const INSTALL_LIMIT: Duration = Duration::from_hours(3);
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the case is one straight line of early-returning steps that each read what the last one made"
+)]
 pub(crate) fn run(
     run: &mut CaseRun<'_>,
     case: &Case,

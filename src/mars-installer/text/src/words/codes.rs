@@ -77,7 +77,7 @@ pub(crate) fn reply_words(refused: &RequestRefusal) -> String {
         RequestRefusal::AnswerRejected { problems } => problem_words(problems),
         RequestRefusal::StepFailed { error } => error_words(*error).to_owned(),
         RequestRefusal::AnswersMissing { needs } if !needs.is_empty() => {
-            let names: Vec<&str> = needs.iter().map(need_name).collect();
+            let names: Vec<&str> = needs.iter().copied().map(need_name).collect();
             format!("Still missing: {}.", names.join(", "))
         }
         RequestRefusal::AnswersMissing { .. } => "Some answers are still missing.".to_owned(),
@@ -165,9 +165,9 @@ fn problem_line(problem: AnswerProblem) -> &'static str {
 }
 
 #[must_use]
-fn need_name(need: &Need) -> &'static str {
+fn need_name(need: Need) -> &'static str {
     match need {
-        Need::Answer { kind } => answer_name(*kind),
+        Need::Answer { kind } => answer_name(kind),
         Need::RecoveryKeySaved => "saving the recovery key",
         Need::Finish => "Install",
     }

@@ -191,7 +191,7 @@ impl Flow {
     }
 
     #[must_use]
-    pub(in crate::app) fn terminal_page(&self, screen: u8) -> Page {
+    pub(in crate::app) fn terminal_page(screen: u8) -> Page {
         Page {
             title: repair::TERMINAL.to_owned(),
             line: repair::terminal_open(screen),

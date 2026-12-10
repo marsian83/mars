@@ -10,9 +10,9 @@ use crate::words;
 use crate::words::finish;
 
 impl Flow {
-    pub(super) fn replied(&mut self, pending: Pending, refused: Option<RequestRefusal>) {
-        if let Some(refused) = &refused {
-            self.refused(pending, refused);
+    pub(super) fn replied(&mut self, pending: Pending, refused: Option<&RequestRefusal>) {
+        if let Some(refused) = refused {
+            self.refused(&pending, refused);
             return;
         }
         match pending {
@@ -59,7 +59,7 @@ impl Flow {
         }
     }
 
-    fn refused(&mut self, pending: Pending, refused: &RequestRefusal) {
+    fn refused(&mut self, pending: &Pending, refused: &RequestRefusal) {
         match pending {
             Pending::CheckPassphrase | Pending::Rescan | Pending::SuggestNames => {}
             Pending::User => self.account.user_problem = Some(words::reply_words(refused)),

@@ -160,7 +160,7 @@ impl Driver {
         self.event(Event::Planned {
             requester,
             request,
-            result: Ok(plan(encrypt)),
+            result: Box::new(Ok(plan(encrypt))),
         });
         self
     }

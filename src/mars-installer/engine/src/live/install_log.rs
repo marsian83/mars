@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs::OpenOptions;
 use std::io;
 use std::io::Write;
@@ -76,19 +77,19 @@ pub(super) fn described(error: &StepError) -> String {
     let mut text = format!("{error}");
     if let Some(detail) = &error.detail {
         if let Some(reason) = &detail.reason {
-            text.push_str(&format!(" | {}", wire_name(reason)));
+            write!(text, " | {}", wire_name(reason)).expect("writing to a String never fails");
         }
         if let Some(check) = &detail.check {
-            text.push_str(&format!(" | check {}", wire_name(check)));
+            write!(text, " | check {}", wire_name(check)).expect("writing to a String never fails");
         }
         if let Some(tool) = &detail.tool {
-            text.push_str(&format!(" | {tool}"));
+            write!(text, " | {tool}").expect("writing to a String never fails");
         }
         if let Some(code) = detail.exit_code {
-            text.push_str(&format!(" exited {code}"));
+            write!(text, " exited {code}").expect("writing to a String never fails");
         }
         for line in &detail.stderr_tail {
-            text.push_str(&format!(" | {line}"));
+            write!(text, " | {line}").expect("writing to a String never fails");
         }
     }
     text

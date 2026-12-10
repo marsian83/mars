@@ -18,10 +18,10 @@ use crate::qemu::chords;
 
 pub(crate) const PROMPT_MARK: &str = "mars-vmtest: passphrase prompt";
 pub(crate) const CHECKS_DONE_MARK: &str = "mars-vmtest: checks done";
-const PROMPT_WAIT: Duration = Duration::from_secs(300);
-const DESKTOP_WAIT: Duration = Duration::from_secs(900);
-const NEIGHBOUR_WAIT: Duration = Duration::from_secs(180);
-const POWER_DOWN_WAIT: Duration = Duration::from_secs(180);
+const PROMPT_WAIT: Duration = Duration::from_mins(5);
+const DESKTOP_WAIT: Duration = Duration::from_mins(15);
+const NEIGHBOUR_WAIT: Duration = Duration::from_mins(3);
+const POWER_DOWN_WAIT: Duration = Duration::from_mins(3);
 const DEFAULT_LAYOUT: &str = "us";
 const RUNNING: &str = "running";
 const OUR_KEY_SLOTS: &str = "0,1";
@@ -52,6 +52,10 @@ impl Unlock {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 pub(crate) fn boot_and_check(
     run: &mut CaseRun<'_>,
     options: &MachineOptions,

@@ -23,6 +23,7 @@ use crate::steps::StepError;
 use crate::steps::target::Encryption;
 use crate::steps::target::EspPlace;
 use crate::steps::target::InstalledDisk;
+use crate::table::Gpt;
 use crate::table::GptEntry;
 use crate::table::TableKind;
 
@@ -136,25 +137,7 @@ pub(super) async fn installed_disk(
     ctx: &LiveContext,
     mars: &MarsDisk,
 ) -> Result<(InstalledDisk, PlanBody), StepError> {
-    let reads = Arc::clone(&ctx.disks);
-    let path = mars.view.path.clone();
-    let table = tokio::task::spawn_blocking(move || reads.table(&path))
-        .await
-        .map_err(|_| StepError::new(ErrorCode::Cancelled, untouched()))?
-        .map_err(|error| {
-            refused(
-                ErrorCode::VerifyFailed,
-                format!("reading the partition table of {}: {error}", mars.view.path),
-            )
-            .because(FailureReason::ScanFailed)
-        })?;
-    let TableKind::Gpt(gpt) = table.kind else {
-        return Err(refused(
-            ErrorCode::DiskChanged,
-            format!("{} has no whole GPT", mars.view.path),
-        )
-        .because(FailureReason::TableChanged));
-    };
+    let gpt = gpt_of(ctx, mars).await?;
     let sector = mars.view.logical_sector_bytes;
     let entry = |number: u32, role| {
         gpt.entries
@@ -206,6 +189,29 @@ pub(super) async fn installed_disk(
         shrink: None,
     };
     Ok((disk, plan))
+}
+
+async fn gpt_of(ctx: &LiveContext, mars: &MarsDisk) -> Result<Gpt, StepError> {
+    let reads = Arc::clone(&ctx.disks);
+    let path = mars.view.path.clone();
+    let table = tokio::task::spawn_blocking(move || reads.table(&path))
+        .await
+        .map_err(|_| StepError::new(ErrorCode::Cancelled, untouched()))?
+        .map_err(|error| {
+            refused(
+                ErrorCode::VerifyFailed,
+                format!("reading the partition table of {}: {error}", mars.view.path),
+            )
+            .because(FailureReason::ScanFailed)
+        })?;
+    let TableKind::Gpt(gpt) = table.kind else {
+        return Err(refused(
+            ErrorCode::DiskChanged,
+            format!("{} has no whole GPT", mars.view.path),
+        )
+        .because(FailureReason::TableChanged));
+    };
+    Ok(gpt)
 }
 
 fn planned(entry: &GptEntry, role: PartitionRole, sector: u64) -> PlannedPartition {

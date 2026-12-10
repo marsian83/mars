@@ -35,9 +35,9 @@ const SNAPSHOT_TOOL: &str = "guest/usr/lib/mars-vmtest/snapshot";
 const SNAPSHOT_FILE: &str = "snapshot.json";
 const VARS_FILE: &str = "vars.fd";
 const KEY_CHARACTERS: usize = 16;
-const AGENT_WAIT: Duration = Duration::from_secs(600);
-const BUILD_LIMIT: Duration = Duration::from_secs(3 * 3600);
-const POWER_OFF_WAIT: Duration = Duration::from_secs(180);
+const AGENT_WAIT: Duration = Duration::from_mins(10);
+const BUILD_LIMIT: Duration = Duration::from_hours(3);
+const POWER_OFF_WAIT: Duration = Duration::from_mins(3);
 const STANDIN_DIR: &str = "/run/mars-vmtest";
 
 pub(crate) struct BuiltFixture {

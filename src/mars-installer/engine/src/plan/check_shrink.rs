@@ -16,6 +16,7 @@ use crate::runner::E2FSCK;
 use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
+use crate::runner::ToolOutput;
 use crate::scan;
 use crate::scan::PartFacts;
 use crate::state::ProgressSink;
@@ -175,7 +176,7 @@ async fn min_dev_size<R: Runner, D: Devices>(
     scan::unmount(&ctx.runner, &target, Effect::Reads)
         .await
         .ok()?;
-    let output = output.filter(|output| output.succeeded())?;
+    let output = output.filter(ToolOutput::succeeded)?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.split_whitespace().next()?.parse().ok()
 }

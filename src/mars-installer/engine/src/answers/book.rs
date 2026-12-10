@@ -41,6 +41,10 @@ pub struct AnswerBook {
     theme: Option<String>,
     copy_wifi: Option<bool>,
     secure_boot_after_first_start: Option<bool>,
+    #[expect(
+        clippy::option_option,
+        reason = "none is not answered yet, some(none) is answered with no key"
+    )]
     copilot_key: Option<Option<CopilotKey>>,
 }
 

@@ -156,8 +156,8 @@ impl Rig {
         self.flow.hear(msg);
     }
 
-    pub(super) fn press(&mut self, key: Key) {
-        self.flow.press(&key);
+    pub(super) fn press(&mut self, key: &Key) {
+        self.flow.press(key);
     }
 
     pub(super) fn type_text(&mut self, text: &str) {
@@ -247,9 +247,9 @@ pub(super) fn plan(word: &str, bitlocker: bool) -> Value {
 
 pub(super) fn at_confirm(bitlocker: bool) -> Rig {
     let mut rig = Rig::windows_laptop();
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let sent = rig.last_sent();
     rig.hear(plan("ERASE", bitlocker));
     rig.hear(json!({"t": "reply", "id": sent["id"]}));
@@ -259,7 +259,7 @@ pub(super) fn at_confirm(bitlocker: bool) -> Rig {
 pub(super) fn at_keyboard() -> Rig {
     let mut rig = at_confirm(false);
     rig.type_text("ERASE");
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
     rig.hear(state("asking"));
     rig
@@ -267,7 +267,7 @@ pub(super) fn at_keyboard() -> Rig {
 
 pub(super) fn at_account() -> Rig {
     let mut rig = at_keyboard();
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
     rig
 }
@@ -276,12 +276,12 @@ pub(super) fn at_passphrase() -> Rig {
     let mut rig = at_account();
     rig.type_text("Alice Martin");
     rig.suggest("alice", "alice-mars");
-    rig.press(Key::Tab);
-    rig.press(Key::Tab);
+    rig.press(&Key::Tab);
+    rig.press(&Key::Tab);
     rig.type_text("pw");
-    rig.press(Key::Tab);
+    rig.press(&Key::Tab);
     rig.type_text("pw");
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
     rig.accept();
     rig
@@ -294,7 +294,7 @@ pub(super) fn at_recovery() -> Rig {
         json!({"t": "passphrase_strength", "id": check["id"], "score": 3, "weak": false,
                     "feedback": [], "untypable": []}),
     );
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
     rig
 }
@@ -303,17 +303,17 @@ pub(super) fn at_zone() -> Rig {
     let mut rig = at_recovery();
     rig.hear(json!({"t": "recovery_key", "key": RECOVERY_KEY}));
     rig.hear(json!({"t": "state_patch", "patch": {"needs": [{"need": "recovery_key_saved"}]}}));
-    rig.press(Key::Char(' '));
-    rig.press(Key::Enter);
+    rig.press(&Key::Char(' '));
+    rig.press(&Key::Enter);
     rig.accept();
     rig
 }
 
 pub(super) fn at_review() -> Rig {
     let mut rig = at_zone();
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
     rig
 }

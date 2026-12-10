@@ -69,7 +69,7 @@ pub async fn add_firmware_entry<R: Runner, D: Devices>(
             journal
                 .finish(StepName::FirmwareEntry, Phase::EntryWritten)
                 .await
-                .map_err(journal_failed)?;
+                .map_err(|error| journal_failed(&error))?;
             Ok(entry)
         }
         Err(not_written) => {
@@ -77,7 +77,7 @@ pub async fn add_firmware_entry<R: Runner, D: Devices>(
             journal
                 .set_phase(Phase::Checked)
                 .await
-                .map_err(journal_failed)?;
+                .map_err(|error| journal_failed(&error))?;
             Ok(FirmwareEntry::RemovablePathOnly {
                 refused: not_written,
             })
@@ -100,7 +100,7 @@ async fn snapshot_of_first_attempt<R: Runner, D: Devices>(
     journal
         .replace_record(record)
         .await
-        .map_err(journal_failed)?;
+        .map_err(|error| journal_failed(&error))?;
     Ok(before)
 }
 
@@ -308,6 +308,6 @@ fn restore_failed(error: StepError) -> StepError {
     }
 }
 
-fn journal_failed(error: JournalError) -> StepError {
+fn journal_failed(error: &JournalError) -> StepError {
     StepError::new(ErrorCode::ToolFailed, complete_but_not_started()).with_line(error.to_string())
 }

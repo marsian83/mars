@@ -96,7 +96,7 @@ pub(crate) fn compare(
     match (outcome, added.as_slice()) {
         (FirmwareOutcome::NoEntry, []) => {}
         (FirmwareOutcome::NoEntry, _) => {
-            findings.note(format!("firmware entries were added: {names:?}"))
+            findings.note(format!("firmware entries were added: {names:?}"));
         }
         (FirmwareOutcome::MarsFirst, [(number, entry)])
             if entry.description == MARS_ENTRY_LABEL =>

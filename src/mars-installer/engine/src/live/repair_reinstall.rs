@@ -42,7 +42,7 @@ use crate::steps::tool;
 use crate::steps::write_image;
 use crate::steps::write_image::WriteInputs;
 
-const LONG: Duration = Duration::from_secs(60 * 60);
+const LONG: Duration = Duration::from_hours(1);
 const SCRATCH: &str = "@reinstall-image";
 const NEW_ROOT: &str = "@reinstall-new";
 const ROOT: &str = "@";

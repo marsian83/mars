@@ -11,8 +11,8 @@ use crate::guest::Agent;
 use crate::matrix::FixtureSpec;
 
 const PREPARE_DIR: &str = "prepare";
-const LIST_WAIT: Duration = Duration::from_secs(60);
-const PREPARE_LIMIT: Duration = Duration::from_secs(900);
+const LIST_WAIT: Duration = Duration::from_mins(1);
+const PREPARE_LIMIT: Duration = Duration::from_mins(15);
 
 pub(crate) fn disk_paths(
     agent: &mut Agent,

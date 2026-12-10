@@ -14,7 +14,7 @@ use crate::report::Verdict;
 
 const UP_MARK: &str = "mars-vmtest: front end up";
 const DOWN_MARK: &str = "mars-vmtest: front end down";
-const FRONT_END_WAIT: Duration = Duration::from_secs(900);
+const FRONT_END_WAIT: Duration = Duration::from_mins(15);
 const MENU_SETTLE: Duration = Duration::from_secs(2);
 
 pub(crate) fn run(run: &mut CaseRun<'_>, boot: &FirmwareBoot) -> anyhow::Result<Verdict> {

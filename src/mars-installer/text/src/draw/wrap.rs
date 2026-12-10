@@ -24,12 +24,10 @@ pub(super) struct Spot {
 #[must_use]
 pub(super) fn style_of(tone: Tone, look: Look) -> Style {
     match tone {
-        Tone::Plain => Style::new(),
-        Tone::Strong => Style::new().add_modifier(Modifier::BOLD),
         Tone::Quiet if look.color => Style::new().add_modifier(Modifier::DIM),
-        Tone::Quiet => Style::new(),
+        Tone::Plain | Tone::Quiet => Style::new(),
         Tone::Danger if look.color => Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
-        Tone::Danger => Style::new().add_modifier(Modifier::BOLD),
+        Tone::Strong | Tone::Danger => Style::new().add_modifier(Modifier::BOLD),
     }
 }
 

@@ -60,6 +60,10 @@ pub(crate) struct PartFacts {
     pub(crate) ntfs: Option<NtfsFacts>,
     pub(crate) ext: Option<Result<ExtSuper, Refusal>>,
     pub(crate) btrfs: Option<Result<BtrfsSuper, Refusal>>,
+    #[expect(
+        clippy::option_option,
+        reason = "none is not probed, some(none) is probed but the log state could not be read"
+    )]
     pub(crate) xfs_clean: Option<Option<bool>>,
     pub(crate) root: Option<RootFacts>,
 }

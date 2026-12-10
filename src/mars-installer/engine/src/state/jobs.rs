@@ -84,7 +84,7 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             Event::Planned {
                 requester,
                 request,
-                result,
+                result: Box::new(result),
             }
         }
         Job::LoadKeymap { keymap } => {
@@ -279,7 +279,7 @@ async fn keys<S: InstallSteps>(
                 report.sink.send_if_listening(Event::RecoveryKey {
                     run: report.run,
                     key,
-                })
+                });
             })
         }
         KeyChange::Replace { old, new } => steps.replace_passphrase(install, &old, &new).await,
@@ -294,7 +294,7 @@ async fn finish<S: InstallSteps>(
     from: FinishStep,
     report: &Reporter<'_>,
 ) {
-    for finish_step in from.from_on() {
+    for finish_step in from.onward() {
         let step = finish_step.step();
         report.started(step).await;
         let result = match finish_step {

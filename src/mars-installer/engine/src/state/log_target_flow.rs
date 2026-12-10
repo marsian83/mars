@@ -11,9 +11,7 @@ use crate::steps::StepError;
 
 impl Install {
     pub(super) fn refresh_log_targets(&mut self) -> Option<Effect> {
-        if self.survey.scan.is_none() {
-            return None;
-        }
+        self.survey.scan.as_ref()?;
         let in_use = self.disks_in_use();
         let targets = &self.survey.log_targets;
         let asked_for_these = targets
@@ -42,10 +40,7 @@ impl Install {
         if targets.asked.as_ref().is_none_or(|asked| asked.run != run) {
             return Vec::new();
         }
-        targets.offered = match result {
-            Ok(found) => found,
-            Err(_unreadable) => Vec::new(),
-        };
+        targets.offered = result.unwrap_or_default();
         vec![send_all(EngineMsg::LogTargets {
             targets: targets.offered.clone(),
         })]

@@ -29,10 +29,10 @@ use crate::qemu::installed_check_credentials;
 use crate::report::Timings;
 use crate::workspace::Workspace;
 
-pub(crate) const AGENT_WAIT: Duration = Duration::from_secs(600);
-const ENGINE_WAIT: Duration = Duration::from_secs(300);
-const SCAN_WAIT: Duration = Duration::from_secs(600);
-const POWER_OFF_WAIT: Duration = Duration::from_secs(180);
+pub(crate) const AGENT_WAIT: Duration = Duration::from_mins(10);
+const ENGINE_WAIT: Duration = Duration::from_mins(5);
+const SCAN_WAIT: Duration = Duration::from_mins(10);
+const POWER_OFF_WAIT: Duration = Duration::from_mins(3);
 const ENGINE_READY_TOOL: &str = "/usr/lib/mars-vmtest/engine-ready";
 const TPM_STATE: &str = "tpm";
 

@@ -9,6 +9,10 @@ use zeroize::Zeroizing;
 use super::flow::Flow;
 use super::step::Step;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one separate thing the flow compares before and after a message"
+)]
 pub(super) struct WatchPoints {
     controls: bool,
     unfinished: bool,
@@ -91,7 +95,7 @@ impl Flow {
         self.engine.phase() == Some(Phase::Done)
     }
 
-    pub(super) fn follow_engine(&mut self, was: WatchPoints) {
+    pub(super) fn follow_engine(&mut self, was: &WatchPoints) {
         if !self.engine.controls() || self.engine.state.is_none() {
             return;
         }

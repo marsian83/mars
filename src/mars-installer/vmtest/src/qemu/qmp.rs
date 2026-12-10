@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::line_channel::LineChannel;
 
-const REPLY_WAIT: Duration = Duration::from_secs(60);
+const REPLY_WAIT: Duration = Duration::from_mins(1);
 const KEY_HOLD_MS: u64 = 60;
 
 pub(crate) struct Qmp {
@@ -23,11 +23,11 @@ impl Qmp {
         qmp.channel
             .next_line(Instant::now() + REPLY_WAIT)?
             .context("QEMU sent no QMP greeting")?;
-        qmp.execute("qmp_capabilities", json!({}))?;
+        qmp.execute("qmp_capabilities", &json!({}))?;
         Ok(qmp)
     }
 
-    pub(crate) fn execute(&mut self, command: &str, arguments: Value) -> anyhow::Result<Value> {
+    pub(crate) fn execute(&mut self, command: &str, arguments: &Value) -> anyhow::Result<Value> {
         let request = json!({"execute": command, "arguments": arguments});
         self.channel.send_line(request.to_string().as_bytes())?;
         let deadline = Instant::now() + REPLY_WAIT;
@@ -51,7 +51,7 @@ impl Qmp {
         let filename = path.to_str().context("a screenshot path QEMU can take")?;
         self.execute(
             "screendump",
-            json!({"filename": filename, "format": format}),
+            &json!({"filename": filename, "format": format}),
         )?;
         Ok(())
     }
@@ -61,7 +61,7 @@ impl Qmp {
             .iter()
             .map(|key| json!({"type": "qcode", "data": key}))
             .collect();
-        self.execute("send-key", json!({"keys": keys, "hold-time": KEY_HOLD_MS}))?;
+        self.execute("send-key", &json!({"keys": keys, "hold-time": KEY_HOLD_MS}))?;
         Ok(())
     }
 }

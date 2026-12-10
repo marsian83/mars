@@ -121,6 +121,10 @@ fn in_phase(phase: Phase) -> Driver {
     driver
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "it is the table of which commands each phase accepts, one arm each"
+)]
 fn accepted_in(phase: Phase) -> &'static [CommandKind] {
     use CommandKind as K;
     match phase {

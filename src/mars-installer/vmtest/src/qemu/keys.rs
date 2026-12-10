@@ -58,25 +58,25 @@ fn chord(layout: Layout, character: char) -> Option<Chord> {
     }
 }
 
-fn plain(key: &'static str) -> Option<Chord> {
-    Some(Chord {
+fn plain(key: &'static str) -> Chord {
+    Chord {
         key,
         modifier: Modifier::None,
-    })
+    }
 }
 
-fn shifted(key: &'static str) -> Option<Chord> {
-    Some(Chord {
+fn shifted(key: &'static str) -> Chord {
+    Chord {
         key,
         modifier: Modifier::Shift,
-    })
+    }
 }
 
-fn alt_gr(key: &'static str) -> Option<Chord> {
-    Some(Chord {
+fn alt_gr(key: &'static str) -> Chord {
+    Chord {
         key,
         modifier: Modifier::AltGr,
-    })
+    }
 }
 
 fn letter_key(lower: char) -> Option<&'static str> {
@@ -100,9 +100,9 @@ fn letter(character: char, swaps: &[(char, char)]) -> Option<Chord> {
         .unwrap_or(lower);
     let key = letter_key(position)?;
     if character.is_ascii_uppercase() {
-        shifted(key)
+        Some(shifted(key))
     } else {
-        plain(key)
+        Some(plain(key))
     }
 }
 
@@ -111,21 +111,21 @@ fn us(character: char) -> Option<Chord> {
         return Some(chord);
     }
     if let Some(key) = digit_key(character) {
-        return plain(key);
+        return Some(plain(key));
     }
     match character {
-        ' ' => plain("spc"),
-        '-' => plain("minus"),
-        '=' => plain("equal"),
-        '[' => plain("bracket_left"),
-        ']' => plain("bracket_right"),
-        '\\' => plain("backslash"),
-        ';' => plain("semicolon"),
-        '\'' => plain("apostrophe"),
-        '`' => plain("grave_accent"),
-        ',' => plain("comma"),
-        '.' => plain("dot"),
-        '/' => plain("slash"),
+        ' ' => Some(plain("spc")),
+        '-' => Some(plain("minus")),
+        '=' => Some(plain("equal")),
+        '[' => Some(plain("bracket_left")),
+        ']' => Some(plain("bracket_right")),
+        '\\' => Some(plain("backslash")),
+        ';' => Some(plain("semicolon")),
+        '\'' => Some(plain("apostrophe")),
+        '`' => Some(plain("grave_accent")),
+        ',' => Some(plain("comma")),
+        '.' => Some(plain("dot")),
+        '/' => Some(plain("slash")),
         _ => us_shifted(character),
     }
 }
@@ -155,7 +155,7 @@ fn us_shifted(character: char) -> Option<Chord> {
         '?' => "slash",
         _ => return None,
     };
-    shifted(key)
+    Some(shifted(key))
 }
 
 fn de(character: char) -> Option<Chord> {
@@ -163,42 +163,42 @@ fn de(character: char) -> Option<Chord> {
         return Some(chord);
     }
     if let Some(key) = digit_key(character) {
-        return plain(key);
+        return Some(plain(key));
     }
     match character {
-        ' ' => plain("spc"),
-        'ä' => plain("apostrophe"),
-        'ö' => plain("semicolon"),
-        'ü' => plain("bracket_left"),
-        'Ä' => shifted("apostrophe"),
-        'Ö' => shifted("semicolon"),
-        'Ü' => shifted("bracket_left"),
-        'ß' => plain("minus"),
-        '-' => plain("slash"),
-        '_' => shifted("slash"),
-        '.' => plain("dot"),
-        ':' => shifted("dot"),
-        ',' => plain("comma"),
-        ';' => shifted("comma"),
-        '+' => plain("bracket_right"),
-        '*' => shifted("bracket_right"),
-        '#' => plain("backslash"),
-        '\'' => shifted("backslash"),
-        '<' => plain("less"),
-        '>' => shifted("less"),
-        '!' => shifted("1"),
-        '"' => shifted("2"),
-        '§' => shifted("3"),
-        '$' => shifted("4"),
-        '%' => shifted("5"),
-        '&' => shifted("6"),
-        '/' => shifted("7"),
-        '(' => shifted("8"),
-        ')' => shifted("9"),
-        '=' => shifted("0"),
-        '?' => shifted("minus"),
-        '@' => alt_gr("q"),
-        '€' => alt_gr("e"),
+        ' ' => Some(plain("spc")),
+        'ä' => Some(plain("apostrophe")),
+        'ö' => Some(plain("semicolon")),
+        'ü' => Some(plain("bracket_left")),
+        'Ä' => Some(shifted("apostrophe")),
+        'Ö' => Some(shifted("semicolon")),
+        'Ü' => Some(shifted("bracket_left")),
+        'ß' => Some(plain("minus")),
+        '-' => Some(plain("slash")),
+        '_' => Some(shifted("slash")),
+        '.' => Some(plain("dot")),
+        ':' => Some(shifted("dot")),
+        ',' => Some(plain("comma")),
+        ';' => Some(shifted("comma")),
+        '+' => Some(plain("bracket_right")),
+        '*' => Some(shifted("bracket_right")),
+        '#' => Some(plain("backslash")),
+        '\'' => Some(shifted("backslash")),
+        '<' => Some(plain("less")),
+        '>' => Some(shifted("less")),
+        '!' => Some(shifted("1")),
+        '"' => Some(shifted("2")),
+        '§' => Some(shifted("3")),
+        '$' => Some(shifted("4")),
+        '%' => Some(shifted("5")),
+        '&' => Some(shifted("6")),
+        '/' => Some(shifted("7")),
+        '(' => Some(shifted("8")),
+        ')' => Some(shifted("9")),
+        '=' => Some(shifted("0")),
+        '?' => Some(shifted("minus")),
+        '@' => Some(alt_gr("q")),
+        '€' => Some(alt_gr("e")),
         _ => None,
     }
 }
@@ -214,36 +214,36 @@ fn fr(character: char) -> Option<Chord> {
         });
     }
     if let Some(key) = digit_key(character) {
-        return shifted(key);
+        return Some(shifted(key));
     }
     match character {
-        ' ' => plain("spc"),
-        '&' => plain("1"),
-        'é' => plain("2"),
-        '"' => plain("3"),
-        '\'' => plain("4"),
-        '(' => plain("5"),
-        '-' => plain("6"),
-        'è' => plain("7"),
-        '_' => plain("8"),
-        'ç' => plain("9"),
-        'à' => plain("0"),
-        ')' => plain("minus"),
-        '=' => plain("equal"),
-        '+' => shifted("equal"),
-        ',' => plain("m"),
-        '?' => shifted("m"),
-        ';' => plain("comma"),
-        '.' => shifted("comma"),
-        ':' => plain("dot"),
-        '/' => shifted("dot"),
-        '!' => plain("slash"),
-        'ù' => plain("apostrophe"),
-        '*' => plain("backslash"),
-        '<' => plain("less"),
-        '>' => shifted("less"),
-        '@' => alt_gr("0"),
-        '€' => alt_gr("e"),
+        ' ' => Some(plain("spc")),
+        '&' => Some(plain("1")),
+        'é' => Some(plain("2")),
+        '"' => Some(plain("3")),
+        '\'' => Some(plain("4")),
+        '(' => Some(plain("5")),
+        '-' => Some(plain("6")),
+        'è' => Some(plain("7")),
+        '_' => Some(plain("8")),
+        'ç' => Some(plain("9")),
+        'à' => Some(plain("0")),
+        ')' => Some(plain("minus")),
+        '=' => Some(plain("equal")),
+        '+' => Some(shifted("equal")),
+        ',' => Some(plain("m")),
+        '?' => Some(shifted("m")),
+        ';' => Some(plain("comma")),
+        '.' => Some(shifted("comma")),
+        ':' => Some(plain("dot")),
+        '/' => Some(shifted("dot")),
+        '!' => Some(plain("slash")),
+        'ù' => Some(plain("apostrophe")),
+        '*' => Some(plain("backslash")),
+        '<' => Some(plain("less")),
+        '>' => Some(shifted("less")),
+        '@' => Some(alt_gr("0")),
+        '€' => Some(alt_gr("e")),
         _ => None,
     }
 }

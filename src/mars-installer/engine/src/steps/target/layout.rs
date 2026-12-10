@@ -327,8 +327,11 @@ mod tests {
         let without_home: String = planned
             .lines()
             .filter(|line| !line.contains("subvol=@home"))
-            .map(|line| format!("{line}\n"))
-            .collect();
+            .fold(String::new(), |mut text, line| {
+                text.push_str(line);
+                text.push('\n');
+                text
+            });
         assert!(fstab_holds_every_line(&without_home, &planned).is_err());
         let other_options = planned.replace("compress=zstd:1", "compress=zstd:3");
         assert!(fstab_holds_every_line(&other_options, &planned).is_err());

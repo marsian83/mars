@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests stop at the first surprise")]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::fs::File;
 use std::io;
@@ -298,7 +299,7 @@ fn attach_all(devices: &mut FakeDevices, nodes: &Value) {
 fn script_line(call: &RecordedCall) -> String {
     let mut line = call.command_line.clone();
     for (fd, kind) in &call.secrets {
-        line.push_str(&format!(" {}<{kind}", fd.number()));
+        write!(line, " {}<{kind}", fd.number()).expect("writing to a String never fails");
     }
     line
 }

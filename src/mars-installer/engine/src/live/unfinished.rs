@@ -31,6 +31,7 @@ use crate::journal::newest_valid;
 use crate::plan::ChosenDisk;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
+use crate::runner::ToolOutput;
 use crate::scan;
 use crate::scan::ScannedDisk;
 use crate::steps::StepError;
@@ -52,7 +53,7 @@ pub(super) struct FoundInstall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum BesideRemoval {
     Journal {
-        plan: Plan,
+        plan: Box<Plan>,
         chosen: ChosenDisk,
         windows_esp: Option<EspWritten>,
     },
@@ -93,13 +94,7 @@ pub(super) async fn find(ctx: &LiveContext, log: &InstallLog) -> Unfinished {
             return unfinished;
         }
     };
-    let nvram = match NvramRecord::read(ctx.efivars.as_ref()) {
-        Ok(nvram) => nvram,
-        Err(error) => {
-            log.line(&format!("reading the install variable: {error}"));
-            None
-        }
-    };
+    let nvram = read_nvram(ctx, log);
     let mut nvram_matched = false;
     for disk in &scanned.disks {
         let on_disk = on_disk(ctx, disk).await;
@@ -146,6 +141,16 @@ pub(super) async fn find(ctx: &LiveContext, log: &InstallLog) -> Unfinished {
     unfinished
 }
 
+fn read_nvram(ctx: &LiveContext, log: &InstallLog) -> Option<NvramRecord> {
+    match NvramRecord::read(ctx.efivars.as_ref()) {
+        Ok(nvram) => nvram,
+        Err(error) => {
+            log.line(&format!("reading the install variable: {error}"));
+            None
+        }
+    }
+}
+
 fn beside_removal(
     disk: &ScannedDisk,
     on_disk: &OnDisk,
@@ -159,10 +164,10 @@ fn beside_removal(
         (Some(journal), _) => {
             journal.plan.beside.as_ref()?;
             Some(BesideRemoval::Journal {
-                plan: Plan {
+                plan: Box::new(Plan {
                     body: journal.plan.clone(),
                     digest: journal.plan_digest.clone(),
-                },
+                }),
                 chosen,
                 windows_esp: journal.windows_esp.clone(),
             })
@@ -255,7 +260,7 @@ async fn read_journal<R: Runner>(runner: &R, esp_node: &str) -> Option<JournalRe
             .run(&call)
             .await
             .ok()
-            .filter(|output| output.succeeded())
+            .filter(ToolOutput::succeeded)
             .map(|output| output.stdout);
     }
     let [a, b] = &slots;

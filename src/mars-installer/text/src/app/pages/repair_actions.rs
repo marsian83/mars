@@ -279,7 +279,7 @@ impl Flow {
     }
 
     #[must_use]
-    pub(in crate::app) fn repair_reinstall_page(&self) -> Page {
+    pub(in crate::app) fn repair_reinstall_page() -> Page {
         Page {
             title: repair::REINSTALL_TITLE.to_owned(),
             line: repair::REINSTALL_LINE.to_owned(),

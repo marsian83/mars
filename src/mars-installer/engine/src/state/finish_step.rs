@@ -32,7 +32,7 @@ impl FinishStep {
         }
     }
 
-    pub(super) fn from_on(self) -> impl Iterator<Item = Self> {
+    pub(super) fn onward(self) -> impl Iterator<Item = Self> {
         Self::ALL
             .into_iter()
             .skip_while(move |finish| *finish != self)

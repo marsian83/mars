@@ -9,7 +9,7 @@ use serde::Serialize;
 use super::agent::Agent;
 
 const SNAPSHOT_TOOL: &str = "/usr/lib/mars-vmtest/snapshot";
-const SNAPSHOT_LIMIT: Duration = Duration::from_secs(2 * 3600);
+const SNAPSHOT_LIMIT: Duration = Duration::from_hours(2);
 const MARS_INSTALL_VARIABLE: &str = "MarsInstall-";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -42,7 +42,7 @@ fn repair_patch(repair: &Value) -> Value {
 
 fn looking() -> Rig {
     let mut rig = Rig::windows_laptop();
-    rig.press(Key::Char('r'));
+    rig.press(&Key::Char('r'));
     let start = rig.last_sent();
     assert_eq!(start["t"], "repair");
     assert_eq!(start["action"], json!({"kind": "start"}));
@@ -63,9 +63,9 @@ fn found_list() -> Rig {
 
 fn at_actions(hibernated: bool) -> Rig {
     let mut rig = found_list();
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.type_text("correct horse");
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let unlock = rig.last_sent();
     rig.hear(repair_patch(&json!({"unlocked": unlocked(hibernated)})));
     rig.hear(json!({"t": "reply", "id": unlock["id"]}));
@@ -85,7 +85,7 @@ fn the_first_screen_offers_repair_and_r_starts_looking() {
     assert_eq!(row_with(&screen, "Repair Mars").0, 2);
     row_with(&screen, "Looking for Mars on this computer's disks…");
     assert!(!screen[23].contains("Esc Back"));
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     assert!(rig.take_sent().is_empty());
 }
 
@@ -114,7 +114,7 @@ fn nothing_found_says_so_and_back_leaves() {
         rig.text()
             .contains("No Mars was found on this computer's disks.")
     );
-    rig.press(Key::Escape);
+    rig.press(&Key::Escape);
     rig.accept_last_leave();
     assert_eq!(row_with(&rig.screen(Look::FULL), "Welcome to Mars").0, 2);
 }
@@ -122,14 +122,14 @@ fn nothing_found_says_so_and_back_leaves() {
 #[test]
 fn a_wrong_secret_says_so_and_lets_you_try_again() {
     let mut rig = found_list();
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let screen = rig.screen(Look::FULL);
     assert_eq!(
         row_with(&screen, "Unlock Mars on the Example NVMe 1TB").0,
         2
     );
     row_with(&screen, "Passphrase or recovery key");
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     assert!(rig.take_sent().is_empty());
     assert!(
         rig.text()
@@ -137,7 +137,7 @@ fn a_wrong_secret_says_so_and_lets_you_try_again() {
     );
     rig.type_text("wrong");
     assert!(rig.text().contains("> •••••"));
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let unlock = rig.last_sent();
     assert_eq!(
         unlock["action"],
@@ -151,7 +151,7 @@ fn a_wrong_secret_says_so_and_lets_you_try_again() {
     );
     assert!(!rig.text().contains("•••••"));
     rig.type_text("right");
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let unlock = rig.last_sent();
     assert_eq!(unlock["action"]["secret"], "right");
     rig.hear(repair_patch(&json!({"unlocked": unlocked(false)})));
@@ -165,8 +165,8 @@ fn a_wrong_secret_says_so_and_lets_you_try_again() {
 #[test]
 fn an_unencrypted_mars_opens_without_a_secret() {
     let mut rig = found_list();
-    rig.press(Key::Down);
-    rig.press(Key::Enter);
+    rig.press(&Key::Down);
+    rig.press(&Key::Enter);
     let unlock = rig.last_sent();
     assert_eq!(
         unlock["action"],
@@ -190,7 +190,7 @@ fn the_actions_list_every_repair_and_leave() {
     assert!(screen[23].contains("L Leave"));
     assert!(!screen[23].contains("Esc Back"));
     assert!(screen[23].trim_end().ends_with("Enter Fix start-up"));
-    rig.press(Key::Char('l'));
+    rig.press(&Key::Char('l'));
     assert_eq!(rig.last_sent()["action"], json!({"kind": "leave"}));
 }
 
@@ -207,7 +207,7 @@ fn a_hibernated_mars_offers_only_the_log_and_says_why() {
 #[test]
 fn fixing_start_up_shows_its_progress_then_offers_restart() {
     let mut rig = at_actions(false);
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let order = rig.last_sent();
     assert_eq!(order["action"], json!({"kind": "fix_startup"}));
     rig.hear(task(
@@ -229,7 +229,7 @@ fn fixing_start_up_shows_its_progress_then_offers_restart() {
     assert_eq!(row_with(&screen, "Start-up is fixed").0, 2);
     assert!(screen[23].contains("Esc Back"));
     assert!(screen[23].trim_end().ends_with("Enter Restart"));
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     assert_eq!(rig.last_sent()["t"], "restart");
     assert!(rig.text().contains("Restarting…"));
 }
@@ -237,7 +237,7 @@ fn fixing_start_up_shows_its_progress_then_offers_restart() {
 #[test]
 fn a_failed_repair_names_the_failure_and_offers_the_log() {
     let mut rig = at_actions(false);
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     rig.accept();
     rig.hear(task(
         "fix_startup",
@@ -250,13 +250,13 @@ fn a_failed_repair_names_the_failure_and_offers_the_log() {
         "The computer's firmware refused the new start-up entry. Nothing on the disk was changed."
     ));
     assert!(screen[23].contains("S Save the log"));
-    rig.press(Key::Char('s'));
+    rig.press(&Key::Char('s'));
     assert!(
         rig.text()
             .contains("Plug in a USB stick with room on it, then try again.")
     );
     rig.take_sent();
-    rig.press(Key::Escape);
+    rig.press(&Key::Escape);
     assert_eq!(
         row_with(&rig.screen(Look::FULL), "What should be repaired?").0,
         2
@@ -266,8 +266,8 @@ fn a_failed_repair_names_the_failure_and_offers_the_log() {
 #[test]
 fn undo_lists_the_points_with_their_dates_and_restarts_when_set_up() {
     let mut rig = at_actions(false);
-    rig.press(Key::Down);
-    rig.press(Key::Enter);
+    rig.press(&Key::Down);
+    rig.press(&Key::Enter);
     assert!(rig.take_sent().is_empty());
     let screen = rig.screen(Look::FULL);
     assert_eq!(row_with(&screen, "Undo to an earlier point").0, 2);
@@ -283,8 +283,8 @@ fn undo_lists_the_points_with_their_dates_and_restarts_when_set_up() {
     );
     row_with(&screen, "[x] Restart when it's set up");
     assert!(screen[23].trim_end().ends_with("Enter Undo and restart"));
-    rig.press(Key::Down);
-    rig.press(Key::Enter);
+    rig.press(&Key::Down);
+    rig.press(&Key::Enter);
     let order = rig.last_sent();
     assert_eq!(
         order["action"],
@@ -304,13 +304,13 @@ fn undo_lists_the_points_with_their_dates_and_restarts_when_set_up() {
 #[test]
 fn an_undo_can_wait_for_the_next_start() {
     let mut rig = at_actions(false);
-    rig.press(Key::Down);
-    rig.press(Key::Enter);
-    rig.press(Key::Char(' '));
+    rig.press(&Key::Down);
+    rig.press(&Key::Enter);
+    rig.press(&Key::Char(' '));
     let screen = rig.screen(Look::FULL);
     row_with(&screen, "[ ] Restart when it's set up");
     assert!(screen[23].trim_end().ends_with("Enter Undo"));
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let order = rig.last_sent();
     assert_eq!(order["action"]["when"], "next_start");
     rig.hear(task("undo_to_snapshot", &json!({"state": "done"})));
@@ -325,9 +325,9 @@ fn an_undo_can_wait_for_the_next_start() {
 #[test]
 fn reinstall_asks_first_and_says_what_stays() {
     let mut rig = at_actions(false);
-    rig.press(Key::Down);
-    rig.press(Key::Down);
-    rig.press(Key::Enter);
+    rig.press(&Key::Down);
+    rig.press(&Key::Down);
+    rig.press(&Key::Enter);
     assert!(rig.take_sent().is_empty());
     let screen = rig.screen(Look::FULL);
     assert_eq!(
@@ -345,7 +345,7 @@ fn reinstall_asks_first_and_says_what_stays() {
     row_with(&screen, "Kept aside     The old system, as it was");
     assert!(screen[23].contains("Esc Back"));
     assert!(screen[23].trim_end().ends_with("Enter Reinstall"));
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     assert_eq!(
         rig.last_sent()["action"],
         json!({"kind": "reinstall_keep_files"})
@@ -355,10 +355,10 @@ fn reinstall_asks_first_and_says_what_stays() {
 #[test]
 fn back_from_the_reinstall_question_changes_nothing() {
     let mut rig = at_actions(false);
-    rig.press(Key::Down);
-    rig.press(Key::Down);
-    rig.press(Key::Enter);
-    rig.press(Key::Escape);
+    rig.press(&Key::Down);
+    rig.press(&Key::Down);
+    rig.press(&Key::Enter);
+    rig.press(&Key::Escape);
     assert!(rig.take_sent().is_empty());
     assert!(rig.text().contains("(*) Reinstall Mars, keep my files"));
 }
@@ -366,7 +366,7 @@ fn back_from_the_reinstall_question_changes_nothing() {
 #[test]
 fn a_mars_refused_as_hibernated_shows_the_reason() {
     let mut rig = at_actions(false);
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let order = rig.last_sent();
     rig.hear(json!({"t": "reply", "id": order["id"], "refused": {"code": "mars_hibernated"}}));
     assert!(
@@ -379,14 +379,14 @@ fn a_mars_refused_as_hibernated_shows_the_reason() {
 fn an_open_terminal_says_which_screen_it_is_on_until_it_closes() {
     let mut rig = at_actions(false);
     for _ in 0..3 {
-        rig.press(Key::Down);
+        rig.press(&Key::Down);
     }
     assert!(
         rig.screen(Look::FULL)[23]
             .trim_end()
             .ends_with("Enter Open terminal")
     );
-    rig.press(Key::Enter);
+    rig.press(&Key::Enter);
     let open = rig.last_sent();
     assert_eq!(open["action"], json!({"kind": "open_terminal"}));
     rig.hear(json!({"t": "reply", "id": open["id"]}));
@@ -395,8 +395,8 @@ fn an_open_terminal_says_which_screen_it_is_on_until_it_closes() {
         &rig.screen(Look::FULL),
         "A terminal is open on screen 3. Type exit there to come back.",
     );
-    rig.press(Key::Enter);
-    rig.press(Key::Escape);
+    rig.press(&Key::Enter);
+    rig.press(&Key::Escape);
     assert!(rig.take_sent().is_empty());
     rig.hear(repair_patch(&json!({"terminal": {"open": false, "vt": 3}})));
     assert_eq!(
@@ -408,7 +408,7 @@ fn an_open_terminal_says_which_screen_it_is_on_until_it_closes() {
 #[test]
 fn leaving_goes_back_to_the_first_screen() {
     let mut rig = at_actions(false);
-    rig.press(Key::Char('l'));
+    rig.press(&Key::Char('l'));
     rig.accept_last_leave();
     assert_eq!(row_with(&rig.screen(Look::FULL), "Welcome to Mars").0, 2);
 }
@@ -423,7 +423,7 @@ fn an_unfinished_install_offers_repair_too() {
     );
     rig.hear(state("unfinished"));
     assert!(rig.screen(Look::FULL)[23].contains("R Repair Mars"));
-    rig.press(Key::Char('R'));
+    rig.press(&Key::Char('R'));
     assert_eq!(rig.last_sent()["action"], json!({"kind": "start"}));
 }
 
@@ -446,8 +446,8 @@ fn a_front_end_joining_mid_repair_opens_where_the_repair_is() {
 fn repair_screens_stay_ascii_on_a_serial_console() {
     let mut rig = at_actions(false);
     assert!(rig.screen(Look::PLAIN).iter().all(|row| row.is_ascii()));
-    rig.press(Key::Down);
-    rig.press(Key::Enter);
+    rig.press(&Key::Down);
+    rig.press(&Key::Enter);
     assert!(rig.screen(Look::PLAIN).iter().all(|row| row.is_ascii()));
 }
 

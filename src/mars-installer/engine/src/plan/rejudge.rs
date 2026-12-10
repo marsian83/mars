@@ -80,6 +80,10 @@ pub async fn rejudge_beside<R: Runner, D: Devices>(
     })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 fn judge_again(
     disk: &ScannedDisk,
     surveyed: &DiskSurvey,

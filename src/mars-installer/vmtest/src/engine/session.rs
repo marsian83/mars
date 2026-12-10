@@ -21,7 +21,7 @@ use serde_json::Value;
 use crate::line_channel::LineChannel;
 
 const ROLE: &str = "test";
-pub(crate) const REPLY_WAIT: Duration = Duration::from_secs(60);
+pub(crate) const REPLY_WAIT: Duration = Duration::from_mins(1);
 
 pub(crate) struct OfferedPlan {
     pub(crate) id: u64,

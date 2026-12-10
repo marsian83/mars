@@ -33,6 +33,10 @@ use crate::units::MIB;
 
 const STAGES: u64 = 6;
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 pub async fn shrink_neighbour<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     state: &BesideState,
@@ -53,7 +57,7 @@ pub async fn shrink_neighbour<R: Runner, D: Devices>(
         progress(Progress {
             done,
             total: STAGES,
-        })
+        });
     };
     let untouched = DiskEffect::Untouched;
     if record.mode != InstallMode::Beside || record.shrink.as_ref() != Some(shrink) {
@@ -130,6 +134,10 @@ async fn shrink_filesystem<R: Runner, D: Devices>(
     write_phase(ctx, record, Phase::ShrinkFsDone, &shrunk_effect(shrink)).await
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 async fn verify<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     shrink: &PlannedShrink,

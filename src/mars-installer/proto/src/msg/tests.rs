@@ -36,7 +36,7 @@ fn every_request_survives_the_wire() {
         json!({"t": "take_control", "id": 2}),
         json!({"t": "rescan", "id": 3}),
         json!({"t": "plan", "id": 4, "disk": "serial-A", "sequence": 9, "kind": "free_space",
-               "region": {"start_bytes": 1048576, "size_bytes": 4096}, "encrypt": false}),
+               "region": {"start_bytes": 1_048_576, "size_bytes": 4096}, "encrypt": false}),
         json!({"t": "plan", "id": 5, "disk": "serial-A", "sequence": 9, "kind": "shrink",
                "partition": 3, "keeps_bytes": 300, "encrypt": true}),
         json!({"t": "check_shrink", "id": 6, "disk": "serial-A", "sequence": 9, "partition": 3}),

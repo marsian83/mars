@@ -24,6 +24,10 @@ const HIBERNATION_SIGNATURES: [&[u8]; 4] =
     [b"S1SUSPEND", b"S2SUSPEND", b"ULSUSPEND", b"LINHIB0001"];
 const SPEC_PREFIXES: [&str; 6] = ["UUID=", "LABEL=", "PARTUUID=", "PARTLABEL=", "/dev/", "ID="];
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact read from the neighbour, and none implies another"
+)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RootFacts {
     pub(crate) name: Option<String>,

@@ -247,6 +247,10 @@ impl Install {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "it is the one dispatch from each event to its handler, one arm each"
+    )]
     fn take_event(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Scanned { requester, result } => self.scanned(requester, result),
@@ -254,7 +258,7 @@ impl Install {
                 requester,
                 request,
                 result,
-            } => self.planned(requester, &request, result),
+            } => self.planned(requester, &request, *result),
             Event::ShrinkChecked {
                 run,
                 target,

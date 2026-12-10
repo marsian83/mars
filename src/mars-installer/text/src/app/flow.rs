@@ -159,7 +159,7 @@ impl Flow {
         match msg {
             EngineMsg::Reply { id, refused } => {
                 if let Some(pending) = self.pending.remove(&id) {
-                    self.replied(pending, refused);
+                    self.replied(pending, refused.as_ref());
                 }
             }
             EngineMsg::Catalog {
@@ -179,7 +179,7 @@ impl Flow {
             } => self.hear_suggested_names(id, &username, &hostname),
             other => self.engine.hear(other),
         }
-        self.follow_engine(was);
+        self.follow_engine(&was);
     }
 
     pub(crate) fn hear_wifi(&mut self, news: WifiNews) {

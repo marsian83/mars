@@ -109,9 +109,11 @@ fn a_dry_run_reads_through_and_refuses_every_write() {
 fn one_descriptor_carries_one_secret() {
     let first = LockedBytes::copy_of(b"first").unwrap();
     let second = LockedBytes::copy_of(b"second").unwrap();
-    let _ = ToolCall::new(CAT, &[], QUICK)
-        .with_secret(ChildFd::Three, SecretKind::TemporaryKey, &first)
-        .with_secret(ChildFd::Three, SecretKind::Passphrase, &second);
+    drop(
+        ToolCall::new(CAT, &[], QUICK)
+            .with_secret(ChildFd::Three, SecretKind::TemporaryKey, &first)
+            .with_secret(ChildFd::Three, SecretKind::Passphrase, &second),
+    );
 }
 
 #[test]

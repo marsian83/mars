@@ -191,7 +191,7 @@ impl Install {
         let run = self.next_run();
         let work = self.work.as_mut()?;
         work.run = run;
-        work.set_pending(from.from_on().map(FinishStep::step));
+        work.set_pending(from.onward().map(FinishStep::step));
         self.phase = Phase::Applying;
         Some(Effect::Start(Job::Finish {
             run,

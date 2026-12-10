@@ -120,6 +120,10 @@ pub(crate) struct DiskSpec {
     pub(crate) table: TableChoice,
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 pub(crate) fn part(
     number: u32,
     start_mib: u64,
@@ -196,7 +200,7 @@ impl DiskSpec {
 
     pub(crate) fn named(mut self, path: &str) -> Self {
         let leaf = path.trim_start_matches("/dev/");
-        self.path = path.to_owned();
+        path.clone_into(&mut self.path);
         self.serial = format!("SER-{leaf}");
         self
     }
@@ -521,6 +525,10 @@ impl Rig {
         );
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is a separate input of one call and no subset of them is passed around together"
+    )]
     pub(crate) fn ext(
         &mut self,
         device: &str,
@@ -536,6 +544,10 @@ impl Rig {
         );
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is a separate input of one call and no subset of them is passed around together"
+    )]
     pub(crate) fn btrfs(
         &mut self,
         device: &str,

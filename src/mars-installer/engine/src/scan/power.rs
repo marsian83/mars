@@ -65,10 +65,9 @@ pub fn mains_power(supplies: &Path) -> Result<(), PowerRefusal> {
         }
     }
     match battery {
-        None => Ok(()),
         Some(_) if !charger_online => Err(PowerRefusal::NoCharger),
         Some(percent) if percent < MIN_BATTERY_PERCENT => Err(PowerRefusal::BatteryLow { percent }),
-        Some(_) => Ok(()),
+        None | Some(_) => Ok(()),
     }
 }
 

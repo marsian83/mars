@@ -108,6 +108,10 @@ pub async fn unmount_esp<R: Runner, D: Devices>(
     unmount_recursively(runner, &at, &effect).await
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 async fn mount<R: Runner>(
     runner: &R,
     kind: &str,

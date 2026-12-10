@@ -40,7 +40,7 @@ pub enum Outgoing {
 impl AsRef<str> for Outgoing {
     fn as_ref(&self) -> &str {
         match self {
-            Self::Shared(line) => &**line,
+            Self::Shared(line) => line,
             Self::Secret(line) => line.as_str(),
         }
     }

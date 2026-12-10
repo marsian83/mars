@@ -80,8 +80,7 @@ fn key_line(public_key_file: &str) -> Option<&str> {
     public_key_file
         .lines()
         .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with(COMMENT_MARK))
-        .last()
+        .rfind(|line| !line.is_empty() && !line.starts_with(COMMENT_MARK))
 }
 
 fn checked(medium_dir: &Path, release_key: &str) -> MediumResult {

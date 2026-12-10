@@ -48,8 +48,8 @@ use crate::matrix::FirmwareOutcome;
 
 const HOOK_TOOL: &str = "/usr/lib/mars-vmtest/hook";
 const HOOK_POLL_LIMIT: Duration = Duration::from_secs(30);
-const SETTLE_WAIT: Duration = Duration::from_secs(600);
-const AFTER_CUT_WAIT: Duration = Duration::from_secs(180);
+const SETTLE_WAIT: Duration = Duration::from_mins(10);
+const AFTER_CUT_WAIT: Duration = Duration::from_mins(3);
 const QUIET_WAIT: Duration = Duration::from_secs(90);
 const PERCENT: u64 = 100;
 
@@ -80,19 +80,9 @@ pub(crate) fn run(
             .output(&format!("{HOOK_TOOL} arm '{line}'"), HOOK_POLL_LIMIT)?;
     }
     let stop = drive_to_cut(&mut live, &cut.at, answers, case.bitlocker_tick)?;
-    match stop {
-        Stop::Halted => {}
-        Stop::Done => {
-            findings.note(format!("the install ended before reaching {:?}", cut.at));
-            return Ok(findings);
-        }
-        Stop::Failed(failure) => {
-            findings.note(format!(
-                "the install failed before the cut: {:?} in {:?}",
-                failure.code, failure.step
-            ));
-            return Ok(findings);
-        }
+    if let Some(ended) = ended_early(stop, cut) {
+        findings.note(ended);
+        return Ok(findings);
     }
     live.machine.cut_power()?;
     drop(live);
@@ -260,6 +250,21 @@ fn shrink_target(target: &str, kind: PlanKind) -> Option<Shrunk> {
     })
 }
 
+fn ended_early(stop: Stop, cut: &CutCase) -> Option<String> {
+    match stop {
+        Stop::Halted => None,
+        Stop::Done => Some(format!("the install ended before reaching {:?}", cut.at)),
+        Stop::Failed(failure) => Some(format!(
+            "the install failed before the cut: {:?} in {:?}",
+            failure.code, failure.step
+        )),
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of one call and no subset of them is passed around together"
+)]
 fn act(
     run: &mut CaseRun<'_>,
     case: &Case,

@@ -45,9 +45,8 @@ impl PickForm {
 
     pub(super) fn press(&mut self, key: &Key, shown_for: impl Fn(&str) -> Vec<String>) {
         let by: isize = match key {
-            Key::Up => -1,
+            Key::Up | Key::BackTab => -1,
             Key::Down | Key::Tab => 1,
-            Key::BackTab => -1,
             _ => 0,
         };
         if by != 0 {

@@ -123,7 +123,7 @@ mod tests {
             &BTreeSet::from([installed.clone()]),
         );
         assert_eq!(needs.makers, [GpuMaker::Intel]);
-        assert_eq!(needs.install, [stored.clone()]);
+        assert_eq!(needs.install, std::slice::from_ref(&stored));
         let missing: BTreeSet<String> = needs.missing.into_iter().collect();
         let mut expected = wanted;
         expected.remove(&stored);

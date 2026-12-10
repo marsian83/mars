@@ -6,7 +6,7 @@ use crate::wifi::WifiNews;
 pub(crate) enum Event {
     Key(Key),
     Resized,
-    Engine(EngineMsg),
+    Engine(Box<EngineMsg>),
     EngineLost,
     Wifi(WifiNews),
 }

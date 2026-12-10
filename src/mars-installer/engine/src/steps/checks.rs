@@ -145,8 +145,8 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         self.files.effect
     }
 
-    fn wrong(&self, what: &str, why: String) -> StepError {
-        failures::not_as_planned(what, &why, self.effect())
+    fn wrong(&self, what: &str, why: &str) -> StepError {
+        failures::not_as_planned(what, why, self.effect())
     }
 
     async fn run(&self, call: &ToolCall<'_>) -> Result<String, StepError> {
@@ -176,7 +176,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         } else {
             Err(self.wrong(
                 "read the LUKS header",
-                format!("its UUID is {}, not the planned one", header_uuid.trim()),
+                &format!("its UUID is {}, not the planned one", header_uuid.trim()),
             ))
         }
     }
@@ -195,7 +195,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         let table =
             disk_reads::table_now(&self.context.disks, &self.disk.disk_path, self.effect()).await?;
         planned_table::table_is_planned(&table, self.disk)
-            .map_err(|why| self.wrong("compare the partition table with the plan", why))
+            .map_err(|why| self.wrong("compare the partition table with the plan", &why))
     }
 
     async fn subvolumes(&self) -> Result<(), StepError> {
@@ -210,7 +210,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         match self.expected.scope {
             Scope::Fresh => self.same_text("/etc/fstab", &fstab, &planned)?,
             Scope::Repair => layout::fstab_holds_every_line(&fstab, &planned)
-                .map_err(|why| self.wrong("read /etc/fstab", why))?,
+                .map_err(|why| self.wrong("read /etc/fstab", &why))?,
         }
         let verify =
             self.files
@@ -238,8 +238,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         {
             return Err(self.wrong(
                 "read crypttab.initramfs",
-                "the command line is the only place that opens the disk, yet one is there"
-                    .to_owned(),
+                "the command line is the only place that opens the disk, yet one is there",
             ));
         }
         Ok(())
@@ -252,7 +251,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         } else {
             Err(self.wrong(
                 "read plymouthd.conf",
-                "it does not choose the mars theme at real pixels".to_owned(),
+                "it does not choose the mars theme at real pixels",
             ))
         }
     }
@@ -261,10 +260,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         if found == planned {
             Ok(())
         } else {
-            Err(self.wrong(
-                &format!("read {path}"),
-                "it differs from the plan".to_owned(),
-            ))
+            Err(self.wrong(&format!("read {path}"), "it differs from the plan"))
         }
     }
 
@@ -279,7 +275,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             })?;
         let fail = |check: Check, why: String| CheckFailed {
             check,
-            error: self.wrong("read the boot image", why),
+            error: self.wrong("read the boot image", &why),
         };
         let parsed =
             uki::read_uki(&bytes).map_err(|fault| fail(Check::BootImage, fault.to_string()))?;
@@ -324,7 +320,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         } else {
             Err(self.wrong(
                 "find the boot image's kernel",
-                format!("{folder} is missing"),
+                &format!("{folder} is missing"),
             ))
         }
     }
@@ -358,7 +354,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         } else {
             Err(self.wrong(
                 "list the boot image",
-                format!("it lacks {VCONSOLE_IN_IMAGE} or the {keymap_file} keymap"),
+                &format!("it lacks {VCONSOLE_IN_IMAGE} or the {keymap_file} keymap"),
             ))
         }
     }
@@ -368,22 +364,19 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             return Ok(());
         };
         let Some(written) = self.expected.windows_esp else {
-            return Err(self.wrong(
-                "compare Windows' ESP",
-                "the install kept no picture of it".to_owned(),
-            ));
+            return Err(self.wrong("compare Windows' ESP", "the install kept no picture of it"));
         };
         let root = PathBuf::from(self.files.system.host_path(layout::ESP_MOUNT_POINT));
         let now = tokio::task::spawn_blocking(move || esp_windows::picture_of(&root))
             .await
-            .map_err(|error| self.wrong("read Windows' ESP", error.to_string()))?
-            .map_err(|error| self.wrong("read Windows' ESP", error.to_string()))?;
+            .map_err(|error| self.wrong("read Windows' ESP", &error.to_string()))?
+            .map_err(|error| self.wrong("read Windows' ESP", &error.to_string()))?;
         if now == esp_windows::with_ours_added(&written.before, &written.files) {
             Ok(())
         } else {
             Err(self.wrong(
                 "compare Windows' ESP",
-                "it holds more, less or other than its own files and our two".to_owned(),
+                "it holds more, less or other than its own files and our two",
             ))
         }
     }
@@ -394,7 +387,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             .await?;
         let signed = match self.expected.scope {
             Scope::Fresh => sbctl_report::signed_files(&report, &self.windows_own_files())
-                .map_err(|line| self.wrong("verify the signatures", line))?,
+                .map_err(|line| self.wrong("verify the signatures", &line))?,
             Scope::Repair => sbctl_report::every_signed_file(&report),
         };
         let uki = boot_files::uki(&self.disk.esp);
@@ -409,7 +402,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         match required.iter().find(|path| !signed.contains(**path)) {
             Some(unsigned) => Err(self.wrong(
                 "verify the signatures",
-                format!("{unsigned} is not shown as signed"),
+                &format!("{unsigned} is not shown as signed"),
             )),
             None => Ok(()),
         }
@@ -431,17 +424,14 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         let Some(swap) = self.expected.swap else {
             return match status {
                 None => Ok(()),
-                Some(_) => Err(self.wrong("find the swap file", "none was planned".to_owned())),
+                Some(_) => Err(self.wrong("find the swap file", "none was planned")),
             };
         };
         let sized = status.is_some_and(|stat| {
             entries::is_regular_file(&stat) && u64::try_from(stat.st_size).ok() == Some(swap.bytes)
         });
         if !sized {
-            return Err(self.wrong(
-                "find the swap file",
-                "missing or not the planned size".to_owned(),
-            ));
+            return Err(self.wrong("find the swap file", "missing or not the planned size"));
         }
         let host_path = self.files.system.host_path(layout::SWAP_FILE);
         let map = ToolCall::new(
@@ -467,7 +457,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
     async fn update_done(&self) -> Result<(), StepError> {
         for stamp in UPDATE_STAMPS {
             if !self.files.is_regular_file(stamp).await? {
-                return Err(self.wrong("find the update stamps", format!("{stamp} is missing")));
+                return Err(self.wrong("find the update stamps", &format!("{stamp} is missing")));
             }
         }
         Ok(())

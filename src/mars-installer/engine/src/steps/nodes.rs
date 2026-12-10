@@ -71,6 +71,7 @@ pub fn mapper_by_name(system: &SystemView, name: &str) -> io::Result<Option<Mapp
     }))
 }
 
+#[must_use]
 pub fn is_rotational(system: &SystemView, disk_kernel_name: &str) -> Option<bool> {
     let path = system
         .sys

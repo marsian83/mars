@@ -147,7 +147,7 @@ impl Flow {
         if suggestion.from_full_name && !form.user_name_edited {
             form.user_name.set(user_name);
         }
-        form.host_name = host_name.to_owned();
+        host_name.clone_into(&mut form.host_name);
     }
 
     pub(in crate::app) fn account_proceed(&mut self) {

@@ -89,7 +89,7 @@ fn the_planned_disk_the_unfinished_disk_and_an_unlocked_mars_are_kept_off() {
             kind: PlanKind::Whole,
             encrypt: true,
         },
-        result: Ok(plan(true)),
+        result: Box::new(Ok(plan(true))),
     });
     assert_eq!(
         asked_for(&effects).map(|(_, in_use)| in_use),

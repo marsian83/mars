@@ -42,14 +42,14 @@ pub(crate) struct ExpectedUnfinished {
 impl CutPoint {
     pub(crate) fn hook_line(&self) -> Option<String> {
         match self {
-            Self::Before { before } => Some(format!("before {}", wire_name(before))),
+            Self::Before { before } => Some(format!("before {}", wire_name(*before))),
             Self::Phase { phase } => Some(format!("phase {phase}")),
             Self::Progress { .. } => None,
         }
     }
 }
 
-fn wire_name(step: &Step) -> String {
+fn wire_name(step: Step) -> String {
     serde_json::to_value(step)
         .ok()
         .and_then(|value| value.as_str().map(str::to_owned))

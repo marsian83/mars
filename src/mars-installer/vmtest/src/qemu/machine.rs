@@ -147,7 +147,7 @@ impl Machine {
     }
 
     pub(crate) fn power_down(&mut self, limit: Duration) -> anyhow::Result<Shutdown> {
-        self.qmp.execute("system_powerdown", json!({}))?;
+        self.qmp.execute("system_powerdown", &json!({}))?;
         if self.wait_for_exit(limit)? {
             return Ok(Shutdown::Clean);
         }
