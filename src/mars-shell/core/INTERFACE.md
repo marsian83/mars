@@ -2889,7 +2889,8 @@ placeholder. Nothing runs while the list is empty.
 - Pins: settings.toml `[dock] pinned = [id]`; absent is `["com.marslinux.files", "zen",
   "com.mitchellh.ghostty", "com.marslinux.store", "com.marslinux.settings"]`.
 - Commands, all acting but `dock.slots` (`--allow dock`; focusing also needs `hypr`, launching
-  `spawn`), each -> `{}`: `dock.activate {app, token?}`: no window here -> `spawn.app` (with
+  `spawn`), each -> `{}`: `dock.activate {app, token?}`: no window here -> `spawn.app` as
+  `dock.new_window` does, so an app open on another desk opens a window here with its launch card (with
   `from`, the app's icon rect, when `dock.slots` gave one); all minimized -> the one minimized
   last comes back; the focused window is the app's only visible one here -> it minimizes; else
   the next visible window after the focused one (wrapping), or this app's last used one when

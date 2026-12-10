@@ -32,6 +32,9 @@ The dock's half in core (INTERFACE 3.1y2). The plugin's side: `src/hypr/plugins/
   it, so a plugin or config reload sends it again. A dev core in observe mode sends none (it
   would aim the live plugin), but still keeps `dock.slots`, since the ui sends them whatever the
   mode.
+- A dock launch is always a new window (the entry's `new-window` action when it has one): the
+  app may be open on another desk, and launch gives a card only to a launch that asks for a
+  window. An app without such an action (one window, raised where it is) gets no card.
 - A launch from the dock carries the icon's rect as `spawn.app`'s `from`, so the launch card
   grows out of the icon; it reaches launch through the unit's `app_scope::UnitLaunch`, or
   `ActivationLaunch` for a bus activation.

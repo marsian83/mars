@@ -25,7 +25,6 @@ struct Starting {
 }
 
 enum Request {
-    Launch(Starting),
     NewWindow(Starting),
     Focus(String),
     Minimize(String),
@@ -66,7 +65,7 @@ impl Row {
                     .find(|listed| listed.id == app)
                     .map_or(&[][..], |listed| listed.windows.as_slice());
                 Ok(match activation(windows, &self.minimized) {
-                    Activation::Launch => Request::Launch(self.starting(app, args)),
+                    Activation::Launch => Request::NewWindow(self.starting(app, args)),
                     Activation::Focus(address) => Request::Focus(address),
                     Activation::Minimize(address) => Request::Minimize(address),
                 })
@@ -148,10 +147,6 @@ impl Row {
 impl Request {
     async fn sent(self, hub: &Hub) -> Result<Value, CmdError> {
         match self {
-            Request::Launch(starting) => {
-                let desktop_id = desktop_file(&starting.app);
-                asked(hub, "spawn.app", started(&desktop_id, None, starting)).await
-            }
             Request::NewWindow(starting) => {
                 let entry = installed(&starting.app).await?;
                 let action = NEW_WINDOW_ACTIONS
