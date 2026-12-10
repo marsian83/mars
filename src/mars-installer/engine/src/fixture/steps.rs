@@ -333,7 +333,9 @@ impl InstallSteps for FixtureSteps {
             UnfinishedAction::Finish => DiskEffect::ChangedSafely {
                 changes: Vec::new(),
             },
-            UnfinishedAction::InstallAgain | UnfinishedAction::Leave => DiskEffect::Untouched,
+            UnfinishedAction::InstallAgain | UnfinishedAction::Leave | UnfinishedAction::Forget => {
+                DiskEffect::Untouched
+            }
         })
     }
 
