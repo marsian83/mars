@@ -371,6 +371,8 @@ impl InstallSteps for FixtureSteps {
         Ok(())
     }
 
+    async fn forget_install(&self, _: &Confirmed) {}
+
     async fn power(&self, _action: PowerAction) -> Result<(), StepError> {
         Ok(())
     }

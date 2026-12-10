@@ -132,6 +132,9 @@ pub(super) enum Job {
     TryMars {
         requester: Requester,
     },
+    ForgetInstall {
+        install: Arc<Confirmed>,
+    },
     Power {
         requester: Option<Requester>,
         action: PowerAction,
@@ -186,6 +189,7 @@ impl Job {
             | Self::Unfinished { .. }
             | Self::SaveLog { .. }
             | Self::TryMars { .. }
+            | Self::ForgetInstall { .. }
             | Self::Power { .. }
             | Self::FindMars { .. }
             | Self::Unlock { .. }

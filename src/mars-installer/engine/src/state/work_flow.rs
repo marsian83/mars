@@ -246,11 +246,15 @@ impl Install {
 
     fn leave_install(&mut self) -> Vec<Effect> {
         self.forget_secrets();
-        self.work = None;
+        let left = self.work.take().map(|work| {
+            Effect::Start(Job::ForgetInstall {
+                install: work.install,
+            })
+        });
         self.stopped = None;
         self.survey.plan = None;
         self.phase = Phase::Scanning;
-        self.scan_again().into_iter().collect()
+        left.into_iter().chain(self.scan_again()).collect()
     }
 
     pub(super) fn failed_on_request(

@@ -95,6 +95,7 @@ pub trait InstallSteps: RepairSteps + NetworkSteps {
         in_use: &[DiskId],
     ) -> impl Future<Output = Result<(), StepError>> + Send;
     fn try_mars(&self) -> impl Future<Output = Result<(), StepError>> + Send;
+    fn forget_install(&self, install: &Confirmed) -> impl Future<Output = ()> + Send;
     fn power(&self, action: PowerAction) -> impl Future<Output = Result<(), StepError>> + Send;
 }
 

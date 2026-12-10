@@ -222,7 +222,7 @@ fn a_failed_copy_mid_questions_offers_retry_and_cancel() {
 }
 
 #[test]
-fn a_commit_failure_can_only_be_left() {
+fn a_commit_failure_can_only_be_left_and_leaving_forgets_the_install() {
     let mut driver = Driver::committing(false);
     driver.step(Step::Preflight, StepNews::Started);
     driver.step(Step::Preflight, tool_failed(DiskEffect::Untouched));
@@ -234,7 +234,7 @@ fn a_commit_failure_can_only_be_left() {
     );
     let effects = driver.send(Command::Cancel);
     assert!(replied_ok(&effects));
-    assert!(matches!(jobs(&effects).as_slice(), [Job::Scan { .. }]));
+    assert!(matches!(jobs(&effects).as_slice(), [Job::ForgetInstall { .. }, Job::Scan { .. }]));
     assert_eq!(driver.phase(), Phase::Scanning);
     assert_eq!(driver.install.view().failure, None);
 }

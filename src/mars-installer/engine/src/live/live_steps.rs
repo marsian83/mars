@@ -320,4 +320,14 @@ impl InstallSteps for LiveSteps {
     async fn try_mars(&self) -> Result<(), StepError> {
         self.try_mars_now().await
     }
+
+    async fn forget_install(&self, install: &Confirmed) {
+        let mut session = self.session.lock().await;
+        if session
+            .as_ref()
+            .is_some_and(|held| held.digest == install.plan.digest)
+        {
+            *session = None;
+        }
+    }
 }

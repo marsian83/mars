@@ -165,6 +165,7 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             result: repair(steps, &mars, order, run, &sink).await,
         },
         Job::CheckShrink { run, target } => return check_shrink(steps, run, target, &sink).await,
+        Job::ForgetInstall { install } => return steps.forget_install(&install).await,
         Job::Commit { run, install } => {
             return commit(steps, &install, &Reporter { sink: &sink, run }).await;
         }
