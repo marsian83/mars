@@ -6,7 +6,7 @@ use super::level::{CHOICES, Level, UnknownLevel};
 use super::shown::state_of;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
-use crate::modules::theme::settings_file::{CORNER_LEVEL, CORNERS, Entry};
+use crate::modules::theme::settings_file::{CORNER_LEVEL, CORNER_WEBSITES, CORNERS, Entry};
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 
 const LARGEST_PX: i64 = 64;
@@ -72,6 +72,18 @@ pub(super) fn level_change<'args>(
     Ok(vec![(CORNER_LEVEL, entry)])
 }
 
+pub(super) fn websites_change<'args>(
+    _defaults: &Defaults,
+    args: &'args Value,
+) -> Result<Vec<(&'args str, Entry)>, CmdError> {
+    let square = args
+        .get(CORNER_WEBSITES)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| CmdError::bad_request("websites: true or false".to_string()))?;
+    let entry = if square { Entry::Flag(true) } else { Entry::Absent };
+    Ok(vec![(CORNER_WEBSITES, entry)])
+}
+
 fn written(files: &SettingsFiles, args: &Value, changes: Changes) -> Result<Value, CmdError> {
     let failed = |error: &dyn std::error::Error| CmdError::new("failed", error.to_string());
     let defaults = defaults().map_err(|error| failed(&error))?;
@@ -106,6 +118,21 @@ mod tests {
 
     fn defaults() -> Defaults {
         defaults_in(&"power = 4\nwindow = 12\ncard = 24\n".parse().unwrap())
+    }
+
+    #[test]
+    fn websites_on_is_written_and_off_leaves_the_default() {
+        let on = json!({"websites": true});
+        let off = json!({"websites": false});
+        assert_eq!(
+            websites_change(&defaults(), &on).unwrap(),
+            [("websites", Entry::Flag(true))]
+        );
+        assert_eq!(
+            websites_change(&defaults(), &off).unwrap(),
+            [("websites", Entry::Absent)]
+        );
+        assert!(websites_change(&defaults(), &json!({"websites": "yes"})).is_err());
     }
 
     #[test]

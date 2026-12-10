@@ -69,6 +69,7 @@ pub const TERMINAL: &str = "terminal";
 pub const PROMPT: &str = "prompt";
 pub const CORNERS: &str = "corners";
 pub const CORNER_LEVEL: &str = "level";
+pub const CORNER_WEBSITES: &str = "websites";
 pub const BAR: &str = "bar";
 pub const BAR_BACKGROUND: &str = "background";
 pub const BAR_SHAPE: &str = "shape";

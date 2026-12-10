@@ -2699,13 +2699,16 @@ placeholder. Nothing runs while the list is empty.
   is `default`; an unknown name reads as `default`). Sharp and Rounder follow Default: each is a
   share of Default's sizes, `[levels.NAME]` in corners.toml (`window`, `card`, `controls` for
   both control and small, and `pill_limit`); a share the table leaves out is 1.
-- State `corners {level, window, card, control, small, pillLimit, controlShare, defaults}`: `level` its
+- State `corners {level, window, card, control, small, pillLimit, controlShare, defaults,
+  websites}`: `level` its
   name; `window`, `card` `i`, the level's radii rounded half up; `control`, `small` `f`, the
   level's corner of a 30 px control and a 24 px one (the ui sizes them by height); `pillLimit`
   `f`, the share of a shape's shorter side a derived corner may grow to (0.5, a capsule, when
   the level has none, never below the shape's Default corner); `controlShare` `f`, the
   controls' share of Default; `defaults {window, card, control, small}` `i`, the sizes at Default
-  (the floor the limit keeps to). `{}` when the repo's
+  (the floor the limit keeps to); `websites` `b`, `[corners] websites` (absent is false): web
+  pages lose their corners too, in Sharp only (mars-theme adds the rule to browser-sites.css). `{}`
+  when the repo's
   file can't be read or lacks one of the four sizes.
 - Command `corners.set {NAME: i|null, ...}` → `{}` once settings.toml has them and the state
   shows them. `null` puts that corner back to the repo's default. A name the file doesn't list,
@@ -2715,6 +2718,9 @@ placeholder. Nothing runs while the list is empty.
 - Command `corners.level {level}` → `{}` once settings.toml has it and the state shows it
   (`default` removes the key). Saved at once, never tried. No level or an unknown one →
   `bad_request`, nothing written. Acting. A theme apply runs behind it, as for `corners.set`.
+- Command `corners.websites {websites: b}` → `{}` once settings.toml has it and the state shows
+  it (`false` removes the key). Not a boolean → `bad_request`. Acting. A theme apply runs behind
+  it, which restyles open browsers.
 
 ### 3.1w `store`
 - The Store window and its backend. Core starts `mars-ui --app store` (app id

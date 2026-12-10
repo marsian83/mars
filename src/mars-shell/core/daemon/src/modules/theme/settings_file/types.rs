@@ -315,6 +315,7 @@ impl Default for FingerprintSetting {
 pub struct CornersSetting {
     pub sizes: BTreeMap<String, i64>,
     pub level: Option<String>,
+    pub websites: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

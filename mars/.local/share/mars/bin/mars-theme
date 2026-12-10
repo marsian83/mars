@@ -2,7 +2,7 @@
 """mars-theme: render the chosen scheme (theme/schemes/*.toml over theme/base.toml) into every
 app's color file. The choice is per machine, in ~/.config/mars/settings.toml ([theme] scheme,
 accent; [wallpaper] file, else the scheme's default_wallpaper where the system ships it; [fonts] size; [fonts.text] and [fonts.code] id, family; [browser] follow_theme, translucent, sites; [browser.site] <site>;
-[terminal] prompt; [corners] each radius, level),
+[terminal] prompt; [corners] each radius, level, websites),
 written by the Settings app (or MARS_THEME_SETTINGS, the file of a choice the Settings app is
 trying before it is saved).
 
@@ -137,6 +137,9 @@ BROWSER_SHEET = OUT_DIR / "browser.css"
 ZEN_SHEET = OUT_DIR / "zen.css"
 FIREFOX_THEME = OUTPUT_OVERRIDES["firefox-theme.json"]
 BROWSER_SITES = OUT_DIR / "browser-sites.css"
+# every corner of every web page square, for Sharp's [corners] websites; a user sheet's
+# !important wins over the page's own
+SHARP_WEBSITES = "\n*, *::before, *::after { border-radius: 0 !important; }\n"
 BROWSER_LOOK = frozenset({BROWSER_SHEET, ZEN_SHEET, FIREFOX_THEME, BROWSER_SITES})
 ZEN_PREFS = OUT_DIR / "zen-prefs.json"
 BROWSER_SOCKETS = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "mars-browser"
@@ -274,8 +277,15 @@ def chosen() -> dict:
         "text_scale": text_scale(settings),
         "zsh_prompt": zsh_prompt(settings),
         "corners": corners(settings),
+        "sharp_websites": sharp_websites(settings),
         "base": base,
     }
+
+
+def sharp_websites(settings: dict) -> bool:
+    """Whether web pages lose their rounded corners too: [corners] websites, in Sharp only."""
+    picked = settings.get("corners", {})
+    return picked.get("level") == "sharp" and picked.get("websites") is True
 
 
 def shipped_default(scheme: dict) -> Path | None:
@@ -407,6 +417,8 @@ def build() -> tuple[dict[Path, str], Path | None]:
     outputs[BROWSER_SITES] = "\n".join(
         render(site["file"].read_text(), site_colors, f"browser-sites/{site['file'].name}")
         for site in browser_sites(choice) if site["on"])
+    if choice["sharp_websites"]:
+        outputs[BROWSER_SITES] += SHARP_WEBSITES
     # Zen makes its window see-through or solid when it starts, so this waits for its next
     # start (templates/zen.css goes by the same pref)
     outputs[ZEN_PREFS] = json.dumps(

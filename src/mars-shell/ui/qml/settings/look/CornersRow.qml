@@ -30,4 +30,17 @@ SettingsGroup {
             }
         }
     }
+    SettingsRow {
+        nested: true
+        visible: corners.pick.shown === "sharp"
+        title: "Square corners on websites"
+        sub: "Pages in the browser lose their rounded corners too, avatars and switches included."
+        trail: Component {
+            Switch {
+                objectName: "settings.corners.websites"
+                checked: Tokens.corners.websites ?? false
+                act: (on, done) => corners.run("corners.websites", { websites: on }, done)
+            }
+        }
+    }
 }
