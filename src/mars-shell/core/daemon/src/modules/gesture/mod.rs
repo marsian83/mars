@@ -19,10 +19,10 @@ use touchpad::Fingers;
 use touchpad::Swipe;
 use vertical::Rise;
 
-pub(super) const MODULE: &str = "gesture";
-pub(super) const POINTER_SPEED: &str = "gesture.pointer_speed";
+pub const MODULE: &str = "gesture";
+pub const POINTER_SPEED: &str = "gesture.pointer_speed";
 
-pub(super) struct Gesture;
+pub struct Gesture;
 
 impl Module for Gesture {
     fn id(&self) -> &'static str {

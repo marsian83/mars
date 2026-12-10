@@ -17,6 +17,7 @@ members = [
     "modules/files",
     "modules/firewall",
     "modules/focus",
+    "modules/gesture",
     "modules/github",
     "modules/handlers",
     "modules/history",
@@ -78,6 +79,7 @@ mars-core-display = { path = "modules/display" }
 mars-core-files = { path = "modules/files" }
 mars-core-firewall = { path = "modules/firewall" }
 mars-core-focus = { path = "modules/focus" }
+mars-core-gesture = { path = "modules/gesture" }
 mars-core-github = { path = "modules/github" }
 mars-core-handlers = { path = "modules/handlers" }
 mars-core-history = { path = "modules/history" }
