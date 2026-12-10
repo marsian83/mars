@@ -35,7 +35,7 @@ fn which_in(command: &str, path: Option<&str>) -> Option<PathBuf> {
     candidates(command, path).find(|candidate| is_executable_file(candidate))
 }
 
-fn candidates(command: &str, path: Option<&str>) -> impl Iterator<Item = PathBuf> {
+fn candidates<'a>(command: &'a str, path: Option<&'a str>) -> impl Iterator<Item = PathBuf> + 'a {
     let (dir, name) = if let Some(slash) = command.rfind('/') {
         (Some(&command[..slash.max(1)]), &command[slash + 1..])
     } else {
