@@ -1,4 +1,6 @@
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
@@ -6,11 +8,13 @@ use mars_install_proto::DiskEffect;
 use super::StepContext;
 use super::StepError;
 use super::disk_reads;
+use super::esp_windows;
 use super::failure::erased_and_unfinished;
 use super::keys;
 use super::luks_dump;
 use super::machine_packages;
 use super::target::Encryption;
+use super::target::EspPlace;
 use super::target::InstallRun;
 use super::target::InstalledDisk;
 use super::target::SwapFile;
@@ -27,6 +31,7 @@ use super::target::uki;
 use super::target_mounts;
 use super::tool;
 use crate::devices::Devices;
+use crate::journal::EspWritten;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
@@ -41,7 +46,6 @@ const MARS_ID: &str = "mars";
 const INITRD_COPY: &str = "initrd-check";
 const VCONSOLE_IN_IMAGE: &str = "etc/vconsole.conf";
 const UPDATE_STAMPS: [&str; 2] = ["/etc/.updated", "/var/.updated"];
-const AUTO_LISTED_IMAGES: &str = "/efi/EFI/Linux";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -59,6 +63,7 @@ pub enum Check {
     BootImageOs,
     StartupKeymap,
     Loader,
+    WindowsEsp,
     Signatures,
     SwapFile,
     Packages,
@@ -77,6 +82,7 @@ pub struct Expected<'install> {
     pub console_keymap: &'install str,
     pub packages: &'install [String],
     pub swap: Option<SwapFile>,
+    pub windows_esp: Option<&'install EspWritten>,
 }
 
 struct Checks<'install, R: Runner, D: Devices> {
@@ -111,6 +117,7 @@ pub async fn check_install<R: Runner, D: Devices>(
     named(Check::Splash, checks.splash()).await?;
     checks.boot_image().await?;
     named(Check::Loader, checks.loader()).await?;
+    named(Check::WindowsEsp, checks.windows_esp()).await?;
     named(Check::Signatures, checks.signatures()).await?;
     named(Check::SwapFile, checks.swap_file()).await?;
     named(Check::Packages, checks.packages()).await?;
@@ -258,7 +265,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
     async fn boot_image(&self) -> Result<(), CheckFailed> {
         let bytes = self
             .files
-            .read(boot_files::UKI)
+            .read(&boot_files::uki(&self.disk.esp))
             .await
             .map_err(|error| CheckFailed {
                 check: Check::BootImage,
@@ -351,42 +358,42 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
     }
 
     async fn loader(&self) -> Result<(), StepError> {
-        for loader in [
-            boot_files::LOADER_ON_ESP,
-            boot_files::FALLBACK_LOADER_ON_ESP,
-        ] {
+        let esp = &self.disk.esp;
+        let loaders = match esp {
+            EspPlace::Ours => vec![
+                boot_files::LOADER_ON_ESP,
+                boot_files::FALLBACK_LOADER_ON_ESP,
+            ],
+            EspPlace::Windows { .. } => vec![boot_files::LOADER_ON_ESP],
+        };
+        for loader in loaders {
             if !self.files.is_regular_file(loader).await? {
                 return Err(self.wrong("find the boot loader", format!("{loader} is missing")));
             }
+        }
+        if let EspPlace::Windows { .. } = esp {
+            self.loader_is_the_signed_one().await?;
         }
         let loader_conf = self.files.read_text(boot_files::LOADER_CONF).await?;
         self.same_text(
             boot_files::LOADER_CONF,
             &loader_conf,
-            boot_files::loader_conf(),
+            boot_files::loader_conf(esp),
         )?;
-        let entry = self.files.read_text(boot_files::MAIN_ENTRY).await?;
-        self.same_text(boot_files::MAIN_ENTRY, &entry, &boot_files::main_entry())?;
-        let entry_files = self.files.names_in("/efi/loader/entries").await?;
+        let main_entry = boot_files::main_entry_path(esp);
+        let entry = self.files.read_text(&main_entry).await?;
+        self.same_text(&main_entry, &entry, &boot_files::main_entry())?;
+        let entry_files = self
+            .files
+            .names_in(&boot_files::entries_folder(esp))
+            .await?;
         if entry_files != [boot_files::MAIN_ENTRY_ID] {
             return Err(self.wrong("list the boot entries", format!("found {entry_files:?}")));
         }
-        let esp_path = format!("--esp-path={}", layout::ESP_MOUNT_POINT);
-        let list = self.files.system.chrooted(
-            BOOTCTL,
-            &[&esp_path, "list", "--no-pager", "--json=short"],
-            QUICK,
-        );
-        let listed = self.run(&list).await?;
-        match bootctl_list::only_default_entry(&listed) {
-            Ok(id) if id == boot_files::MAIN_ENTRY_ID => {}
-            Ok(id) => {
-                return Err(self.wrong("ask bootctl", format!("its default is {id}")));
-            }
-            Err(why) => return Err(self.wrong("ask bootctl", why)),
-        }
-        let auto_listed = match self.files.status(AUTO_LISTED_IMAGES).await? {
-            Some(_) => self.files.names_in(AUTO_LISTED_IMAGES).await?,
+        self.bootctl_default().await?;
+        let auto_listed_images = boot_files::auto_listed_images(esp);
+        let auto_listed = match self.files.status(&auto_listed_images).await? {
+            Some(_) => self.files.names_in(&auto_listed_images).await?,
             None => Vec::new(),
         };
         if auto_listed.is_empty() {
@@ -396,17 +403,75 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         }
     }
 
+    async fn loader_is_the_signed_one(&self) -> Result<(), StepError> {
+        let on_esp = self.files.read(boot_files::LOADER_ON_ESP).await?;
+        let signed = self.files.read(boot_files::SYSTEMD_BOOT_SIGNED).await?;
+        if on_esp == signed {
+            Ok(())
+        } else {
+            Err(self.wrong(
+                "compare the loader on Windows' ESP",
+                "it is not the signed systemd-boot".to_owned(),
+            ))
+        }
+    }
+
+    async fn bootctl_default(&self) -> Result<(), StepError> {
+        let mut args = vec![format!("--esp-path={}", layout::ESP_MOUNT_POINT)];
+        if let EspPlace::Windows { .. } = self.disk.esp {
+            args.push(format!("--boot-path={}", layout::XBOOTLDR_MOUNT_POINT));
+        }
+        args.extend(["list", "--no-pager", "--json=short"].map(str::to_owned));
+        let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
+        let list = self.files.system.chrooted(BOOTCTL, &borrowed, QUICK);
+        let listed = self.run(&list).await?;
+        match bootctl_list::only_default_entry(&listed) {
+            Ok(id) if id == boot_files::MAIN_ENTRY_ID => Ok(()),
+            Ok(id) => Err(self.wrong("ask bootctl", format!("its default is {id}"))),
+            Err(why) => Err(self.wrong("ask bootctl", why)),
+        }
+    }
+
+    async fn windows_esp(&self) -> Result<(), StepError> {
+        let EspPlace::Windows { .. } = self.disk.esp else {
+            return Ok(());
+        };
+        let Some(written) = self.expected.windows_esp else {
+            return Err(self.wrong(
+                "compare Windows' ESP",
+                "the install kept no picture of it".to_owned(),
+            ));
+        };
+        let root = PathBuf::from(self.files.system.host_path(layout::ESP_MOUNT_POINT));
+        let now = tokio::task::spawn_blocking(move || esp_windows::picture_of(&root))
+            .await
+            .map_err(|error| self.wrong("read Windows' ESP", error.to_string()))?
+            .map_err(|error| self.wrong("read Windows' ESP", error.to_string()))?;
+        if now == esp_windows::with_ours_added(&written.before, &written.files) {
+            Ok(())
+        } else {
+            Err(self.wrong(
+                "compare Windows' ESP",
+                "it holds more, less or other than its own files and our two".to_owned(),
+            ))
+        }
+    }
+
     async fn signatures(&self) -> Result<(), StepError> {
         let report = self
             .run(&self.files.system.chrooted(SBCTL, &["verify"], QUICK))
             .await?;
-        let signed = sbctl_report::signed_files(&report)
+        let signed = sbctl_report::signed_files(&report, &self.windows_own_files())
             .map_err(|line| self.wrong("verify the signatures", line))?;
-        let required = [
-            boot_files::UKI,
-            boot_files::LOADER_ON_ESP,
-            boot_files::FALLBACK_LOADER_ON_ESP,
-        ];
+        let uki = boot_files::uki(&self.disk.esp);
+        let required = match self.disk.esp {
+            EspPlace::Ours => vec![
+                uki.as_str(),
+                boot_files::LOADER_ON_ESP,
+                boot_files::FALLBACK_LOADER_ON_ESP,
+            ],
+            EspPlace::Windows { .. } => vec![uki.as_str(), boot_files::SYSTEMD_BOOT_SIGNED],
+        };
         match required.iter().find(|path| !signed.contains(**path)) {
             Some(unsigned) => Err(self.wrong(
                 "verify the signatures",
@@ -414,6 +479,17 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             )),
             None => Ok(()),
         }
+    }
+
+    fn windows_own_files(&self) -> BTreeSet<String> {
+        let Some(written) = self.expected.windows_esp else {
+            return BTreeSet::new();
+        };
+        written
+            .before
+            .keys()
+            .map(|relative| format!("{}/{relative}", layout::ESP_MOUNT_POINT))
+            .collect()
     }
 
     async fn swap_file(&self) -> Result<(), StepError> {

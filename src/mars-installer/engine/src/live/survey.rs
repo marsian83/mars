@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use mars_install_proto::BootPlace;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
@@ -32,9 +31,6 @@ impl LiveSteps {
 
     pub(super) async fn plan_now(&self, request: &PlanRequest) -> Result<Plan, PlanRefusal> {
         let plan = plan::plan_now(&self.ctx, &self.beside, request).await?;
-        if shares_windows_esp(&plan) {
-            return Err(PlanRefusal::NotOffered);
-        }
         remembered_plan(self, &plan, request.sequence);
         Ok(plan)
     }
@@ -51,11 +47,4 @@ impl LiveSteps {
         }
         TypableSet::from_mktable(&String::from_utf8_lossy(&output.stdout))
     }
-}
-
-pub(super) fn shares_windows_esp(plan: &Plan) -> bool {
-    plan.body
-        .beside
-        .as_ref()
-        .is_some_and(|beside| matches!(beside.boot, BootPlace::WindowsEsp { .. }))
 }

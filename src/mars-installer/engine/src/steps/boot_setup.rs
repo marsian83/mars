@@ -4,6 +4,7 @@ use super::StepContext;
 use super::StepError;
 use super::StepErrorCode;
 use super::failure::erased_and_unfinished;
+use super::target::EspPlace;
 use super::target::InstalledDisk;
 use super::target::SwapFile;
 use super::target::TargetEntry;
@@ -56,25 +57,36 @@ pub async fn set_up_boot<R: Runner, D: Devices>(
         QUICK,
     );
     tool::succeeded(runner, &sign_loader, &effect).await?;
-    let install_loader = target.chrooted_write(
-        BOOTCTL,
-        &[
-            "install",
-            "--no-variables",
-            &format!("--esp-path={}", layout::ESP_MOUNT_POINT),
-        ],
-        QUICK,
-    );
-    tool::succeeded(runner, &install_loader, &effect).await?;
+    if disk.esp == EspPlace::Ours {
+        let install_loader = target.chrooted_write(
+            BOOTCTL,
+            &[
+                "install",
+                "--no-variables",
+                &format!("--esp-path={}", layout::ESP_MOUNT_POINT),
+            ],
+            QUICK,
+        );
+        tool::succeeded(runner, &install_loader, &effect).await?;
+    }
     let build_image = target.chrooted_write(MKINITCPIO, &["-p", &kernel.package], IMAGE_TIMEOUT);
     tool::succeeded(runner, &build_image, &effect).await?;
-    let sign_image = target.chrooted_write(SBCTL, &["sign", "-s", boot_files::UKI], QUICK);
+    let uki = boot_files::uki(&disk.esp);
+    let sign_image = target.chrooted_write(SBCTL, &["sign", "-s", &uki], QUICK);
     tool::succeeded(runner, &sign_image, &effect).await?;
-    files.place(boot_files::loader_entries()).await?;
+    files.place(boot_files::loader_entries(&disk.esp)).await?;
     if let Some(swap) = swap {
         make_swap_file(runner, &files, swap).await?;
     }
     Ok(())
+}
+
+pub async fn signed_loader(target: &TargetSystem) -> Result<Vec<u8>, StepError> {
+    let effect = erased_and_unfinished();
+    target
+        .files(&effect)
+        .read(boot_files::SYSTEMD_BOOT_SIGNED)
+        .await
 }
 
 async fn write_boot_files(
@@ -94,8 +106,8 @@ async fn write_boot_files(
     let image = files.read(&kernel.image_in_modules()).await?;
     let mut entries = vec![
         system_files::shared_file(boot_files::PLYMOUTHD_CONF, sharp),
-        system_files::shared_folder("/boot"),
-        kernel.copy_to_boot(image),
+        boot_files::boot_folder(&disk.esp),
+        kernel.copy_to_boot(image, &disk.esp),
     ];
     entries.extend(boot_files::image_config(disk, kernel));
     files.place(entries).await

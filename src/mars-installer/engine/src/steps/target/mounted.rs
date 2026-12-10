@@ -5,6 +5,7 @@ use mars_install_proto::DiskEffect;
 
 use super::failures;
 use super::layout;
+use super::layout::EspPlace;
 use super::layout::InstalledDisk;
 use super::target_system::TargetSystem;
 use crate::devices::Devices;
@@ -26,6 +27,7 @@ const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 const NOTHING_FOUND: i32 = 1;
 const TARGET_FOLDER: &str = "target";
 const ESP_MOUNT_OPTIONS: &str = "umask=0077";
+const WINDOWS_ESP_MOUNT_OPTIONS: &str = "ro,umask=0077";
 
 pub async fn mount_target<R: Runner, D: Devices>(
     context: &StepContext<R, D>,
@@ -52,17 +54,58 @@ pub async fn mount_target<R: Runner, D: Devices>(
         let at = at.trim_end_matches('/');
         mount(runner, "btrfs", &options, &device, at, &effect).await?;
     }
-    let esp_at = target.host_path(layout::ESP_MOUNT_POINT);
+    mount_esp(context, &target, disk).await?;
+    if let EspPlace::Windows { .. } = disk.esp {
+        let boot_at = target.host_path(layout::XBOOTLDR_MOUNT_POINT);
+        mount(
+            runner,
+            "vfat",
+            ESP_MOUNT_OPTIONS,
+            &disk.boot_device(),
+            &boot_at,
+            &effect,
+        )
+        .await?;
+    }
+    Ok(target)
+}
+
+pub async fn mount_esp<R: Runner, D: Devices>(
+    context: &StepContext<R, D>,
+    target: &TargetSystem,
+    disk: &InstalledDisk,
+) -> Result<(), StepError> {
+    let effect = erased_and_unfinished();
+    let options = match disk.esp {
+        EspPlace::Ours => ESP_MOUNT_OPTIONS,
+        EspPlace::Windows { .. } => WINDOWS_ESP_MOUNT_OPTIONS,
+    };
+    let at = target.host_path(layout::ESP_MOUNT_POINT);
     mount(
-        runner,
+        &context.runner,
         "vfat",
-        ESP_MOUNT_OPTIONS,
+        options,
         &disk.esp_device(),
-        &esp_at,
+        &at,
         &effect,
     )
-    .await?;
-    Ok(target)
+    .await
+}
+
+pub async fn unmount_esp<R: Runner, D: Devices>(
+    context: &StepContext<R, D>,
+    target: &TargetSystem,
+) -> Result<(), StepError> {
+    let effect = erased_and_unfinished();
+    let at = target.host_path(layout::ESP_MOUNT_POINT);
+    let runner = &context.runner;
+    if mount_points(runner, &["--mountpoint", &at], &effect)
+        .await?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    unmount_recursively(runner, &at, &effect).await
 }
 
 async fn mount<R: Runner>(

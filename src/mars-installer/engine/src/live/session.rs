@@ -75,9 +75,11 @@ impl Session {
         effect: &DiskEffect,
     ) -> Result<InstalledDisk, StepError> {
         let sector_bytes = self.prepared.target.disk().view.logical_sector_bytes;
-        InstalledDisk::from_plan(&plan.body, sector_bytes).map_err(|error| {
-            StepError::new(StepErrorCode::VerifyFailed, effect.clone()).about(error.to_string())
-        })
+        InstalledDisk::from_plan(&plan.body, sector_bytes, self.prepared.kept.clone()).map_err(
+            |error| {
+                StepError::new(StepErrorCode::VerifyFailed, effect.clone()).about(error.to_string())
+            },
+        )
     }
 
     pub(super) fn partitioned(&self, effect: &DiskEffect) -> Result<&Partitioned, StepError> {

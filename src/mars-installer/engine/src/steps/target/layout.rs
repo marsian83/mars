@@ -1,16 +1,20 @@
 use std::fmt::Write;
 
+use mars_install_proto::BootPlace;
 use mars_install_proto::PartitionRole;
 use mars_install_proto::PlanBody;
 use mars_install_proto::PlannedPartition;
+use mars_install_proto::PlannedShrink;
 
 use super::swap::SwapFile;
 use crate::steps::format::MAPPER_NAME;
 use crate::steps::nodes;
 use crate::steps::target_mounts::MOUNT_OPTIONS;
 use crate::steps::target_mounts::SUBVOLUMES;
+use crate::table::GptEntry;
 
 pub const ESP_MOUNT_POINT: &str = "/efi";
+pub const XBOOTLDR_MOUNT_POINT: &str = "/boot";
 pub const SWAP_FILE: &str = "/swap/swapfile";
 pub const ESP_OPTIONS: &str = "umask=0077,noauto,x-systemd.automount,x-systemd.idle-timeout=1min";
 pub const BOOT_STATE_MOUNT_POINT: &str = "/var/lib/mars-boot";
@@ -25,12 +29,21 @@ pub enum Encryption {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EspPlace {
+    Ours,
+    Windows { partuuid: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledDisk {
     pub disk_path: String,
     pub logical_sector_bytes: u64,
-    pub esp: PlannedPartition,
+    pub boot: PlannedPartition,
     pub root: PlannedPartition,
     pub encryption: Encryption,
+    pub esp: EspPlace,
+    pub kept: Vec<GptEntry>,
+    pub shrink: Option<PlannedShrink>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -43,19 +56,68 @@ pub enum LayoutError {
     NoLuksUuid,
 }
 
+impl EspPlace {
+    #[must_use]
+    pub fn of(plan: &PlanBody) -> Self {
+        match plan.beside.as_ref().map(|beside| &beside.boot) {
+            Some(BootPlace::WindowsEsp { partuuid, .. }) => Self::Windows {
+                partuuid: partuuid.clone(),
+            },
+            Some(BootPlace::OwnEsp) | None => Self::Ours,
+        }
+    }
+
+    #[must_use]
+    pub fn boot_role(&self) -> PartitionRole {
+        match self {
+            Self::Ours => PartitionRole::Esp,
+            Self::Windows { .. } => PartitionRole::Xbootldr,
+        }
+    }
+
+    #[must_use]
+    pub fn boot_mount_point(&self) -> &'static str {
+        match self {
+            Self::Ours => ESP_MOUNT_POINT,
+            Self::Windows { .. } => XBOOTLDR_MOUNT_POINT,
+        }
+    }
+}
+
+#[must_use]
+pub fn firmware_esp_partuuid(plan: &PlanBody) -> Option<String> {
+    match EspPlace::of(plan) {
+        EspPlace::Windows { partuuid } => Some(partuuid),
+        EspPlace::Ours => only_partition(plan, PartitionRole::Esp)
+            .ok()
+            .map(|partition| partition.partuuid),
+    }
+}
+
 impl InstalledDisk {
-    pub fn from_plan(plan: &PlanBody, logical_sector_bytes: u64) -> Result<Self, LayoutError> {
+    pub fn from_plan(
+        plan: &PlanBody,
+        logical_sector_bytes: u64,
+        kept: Vec<GptEntry>,
+    ) -> Result<Self, LayoutError> {
         let encryption = match (plan.encrypt, &plan.luks_uuid) {
             (true, Some(uuid)) => Encryption::Luks { uuid: uuid.clone() },
             (true, None) => return Err(LayoutError::NoLuksUuid),
             (false, _) => Encryption::Off,
         };
+        let esp = EspPlace::of(plan);
         Ok(Self {
             disk_path: plan.path.clone(),
             logical_sector_bytes,
-            esp: only_partition(plan, PartitionRole::Esp)?,
+            boot: only_partition(plan, esp.boot_role())?,
             root: only_partition(plan, PartitionRole::Root)?,
             encryption,
+            esp,
+            kept,
+            shrink: plan
+                .beside
+                .as_ref()
+                .and_then(|beside| beside.shrink.clone()),
         })
     }
 
@@ -73,8 +135,21 @@ impl InstalledDisk {
     }
 
     #[must_use]
+    pub fn boot_device(&self) -> String {
+        nodes::partuuid_path(&self.boot.partuuid)
+    }
+
+    #[must_use]
+    pub fn esp_partuuid(&self) -> &str {
+        match &self.esp {
+            EspPlace::Ours => &self.boot.partuuid,
+            EspPlace::Windows { partuuid } => partuuid,
+        }
+    }
+
+    #[must_use]
     pub fn esp_device(&self) -> String {
-        nodes::partuuid_path(&self.esp.partuuid)
+        nodes::partuuid_path(self.esp_partuuid())
     }
 
     #[must_use]
@@ -112,9 +187,17 @@ impl InstalledDisk {
         writeln!(
             table,
             "PARTUUID={}\t{ESP_MOUNT_POINT}\tvfat\t{ESP_OPTIONS}\t0 2",
-            self.esp.partuuid
+            self.esp_partuuid()
         )
         .expect("writing to a String never fails");
+        if let EspPlace::Windows { .. } = self.esp {
+            writeln!(
+                table,
+                "PARTUUID={}\t{XBOOTLDR_MOUNT_POINT}\tvfat\t{ESP_OPTIONS}\t0 2",
+                self.boot.partuuid
+            )
+            .expect("writing to a String never fails");
+        }
         if swap.is_some() {
             writeln!(table, "{SWAP_FILE}\tnone\tswap\tdefaults\t0 0")
                 .expect("writing to a String never fails");
@@ -161,7 +244,7 @@ mod tests {
         InstalledDisk {
             disk_path: "/dev/vda".to_owned(),
             logical_sector_bytes: 512,
-            esp: partition(
+            boot: partition(
                 1,
                 PartitionRole::Esp,
                 "e5e5e5e5-0000-4000-8000-000000000001",
@@ -172,6 +255,9 @@ mod tests {
                 "a0a0a0a0-0000-4000-8000-000000000002",
             ),
             encryption,
+            esp: EspPlace::Ours,
+            kept: Vec::new(),
+            shrink: None,
         }
     }
 
@@ -190,6 +276,29 @@ mod tests {
         assert_eq!(
             disk(Encryption::Off).kernel_cmdline(),
             "root=PARTUUID=a0a0a0a0-0000-4000-8000-000000000002 rootflags=subvol=@ rw systemd.gpt_auto=0 rd.systemd.gpt_auto=0 quiet splash"
+        );
+    }
+
+    #[test]
+    fn beside_windows_the_esp_is_windows_and_our_boot_files_sit_on_the_xbootldr() {
+        let windows_esp = "b1b1b1b1-0000-4000-8000-000000000003";
+        let mut shared = disk(Encryption::Off);
+        shared.boot.role = PartitionRole::Xbootldr;
+        shared.esp = EspPlace::Windows {
+            partuuid: windows_esp.to_owned(),
+        };
+        assert_eq!(shared.esp_partuuid(), windows_esp);
+        assert_eq!(shared.esp.boot_mount_point(), XBOOTLDR_MOUNT_POINT);
+        let fstab = shared.fstab(None);
+        assert!(fstab.contains(&format!(
+            "PARTUUID={windows_esp}\t/efi\tvfat\t{ESP_OPTIONS}\t0 2\n"
+        )));
+        assert!(fstab.contains(&format!(
+            "PARTUUID=e5e5e5e5-0000-4000-8000-000000000001\t/boot\tvfat\t{ESP_OPTIONS}\t0 2\n"
+        )));
+        assert_eq!(
+            disk(Encryption::Off).esp.boot_mount_point(),
+            ESP_MOUNT_POINT
         );
     }
 }

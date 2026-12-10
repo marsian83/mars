@@ -4,10 +4,20 @@ const SIGNED_MARK: &str = "\u{2713} ";
 const SIGNED_SUFFIX: &str = " is signed";
 const FAILURE_MARKS: [&str; 2] = ["\u{2717}", "\u{203c}"];
 
-pub fn signed_files(sbctl_verify: &str) -> Result<BTreeSet<String>, String> {
+pub fn signed_files(
+    sbctl_verify: &str,
+    not_ours: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, String> {
     let mut signed = BTreeSet::new();
     for line in sbctl_verify.lines().map(str::trim) {
-        if FAILURE_MARKS.iter().any(|mark| line.starts_with(mark)) {
+        let failed_path = FAILURE_MARKS
+            .iter()
+            .find_map(|mark| line.strip_prefix(mark))
+            .map(|rest| rest.split_whitespace().next().unwrap_or_default());
+        if let Some(path) = failed_path {
+            if not_ours.contains(&path.to_ascii_lowercase()) {
+                continue;
+            }
             return Err(line.to_owned());
         }
         if let Some(path) = line
@@ -28,16 +38,29 @@ mod tests {
     fn every_unsigned_or_unreadable_file_fails() {
         let report = "Verifying file database and EFI images in /efi...\n\u{2713} /efi/EFI/mars/mars.efi is signed\n\u{2717} /efi/EFI/BOOT/BOOTX64.EFI is not signed\n";
         assert_eq!(
-            signed_files(report),
+            signed_files(report, &BTreeSet::new()),
             Err("\u{2717} /efi/EFI/BOOT/BOOTX64.EFI is not signed".to_owned())
         );
         let unreadable = "\u{203c} /efi/EFI/mars/mars.efi failed to verify file\n";
-        assert!(signed_files(unreadable).is_err());
+        assert!(signed_files(unreadable, &BTreeSet::new()).is_err());
         let clean = "\u{2713} /efi/EFI/mars/mars.efi is signed\n";
         assert!(
-            signed_files(clean)
+            signed_files(clean, &BTreeSet::new())
                 .unwrap()
                 .contains("/efi/EFI/mars/mars.efi")
         );
+    }
+
+    #[test]
+    fn windows_own_files_may_be_unsigned_by_our_keys_and_nothing_else() {
+        let report = "\u{2713} /boot/EFI/mars/mars.efi is signed\n\u{2717} /efi/EFI/Microsoft/Boot/bootmgfw.efi is not signed\n";
+        let windows = BTreeSet::from(["/efi/efi/microsoft/boot/bootmgfw.efi".to_owned()]);
+        assert!(
+            signed_files(report, &windows)
+                .unwrap()
+                .contains("/boot/EFI/mars/mars.efi")
+        );
+        let ours_unsigned = "\u{2717} /efi/EFI/systemd/systemd-bootx64.efi is not signed\n";
+        assert!(signed_files(ours_unsigned, &windows).is_err());
     }
 }

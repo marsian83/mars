@@ -10,6 +10,7 @@ use tokio::fs;
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
 
+use super::EspWritten;
 use super::JOURNAL_FORMAT;
 use super::JournalRecord;
 use super::Phase;
@@ -110,6 +111,14 @@ impl DiskJournal {
     pub async fn finish(&mut self, step: StepName, phase: Phase) -> Result<(), JournalError> {
         self.record.finished.push(step);
         self.record.phase = phase;
+        self.save().await
+    }
+
+    pub async fn set_windows_esp(
+        &mut self,
+        written: Option<EspWritten>,
+    ) -> Result<(), JournalError> {
+        self.record.windows_esp = written;
         self.save().await
     }
 

@@ -24,6 +24,7 @@ use mars_installd::steps::target::Account;
 use mars_installd::steps::target::CopilotDefault;
 use mars_installd::steps::target::CopilotKey;
 use mars_installd::steps::target::Encryption;
+use mars_installd::steps::target::EspPlace;
 use mars_installd::steps::target::HardwareClock;
 use mars_installd::steps::target::InstalledDisk;
 use mars_installd::steps::target::Keyboard;
@@ -63,9 +64,12 @@ fn disk(encryption: Encryption) -> InstalledDisk {
     InstalledDisk {
         disk_path: "/dev/nvme0n1".to_owned(),
         logical_sector_bytes: 512,
-        esp: partition(1, PartitionRole::Esp, ESP_PARTUUID),
+        boot: partition(1, PartitionRole::Esp, ESP_PARTUUID),
         root: partition(2, PartitionRole::Root, ROOT_PARTUUID),
         encryption,
+        esp: EspPlace::Ours,
+        kept: Vec::new(),
+        shrink: None,
     }
 }
 

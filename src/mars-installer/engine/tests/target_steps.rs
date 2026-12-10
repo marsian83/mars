@@ -21,6 +21,7 @@ use mars_installd::steps::machine_packages::pacman_conf;
 use mars_installd::steps::target::CopilotDefault;
 use mars_installd::steps::target::CopilotKey;
 use mars_installd::steps::target::Encryption;
+use mars_installd::steps::target::EspPlace;
 use mars_installd::steps::target::FirstLogin;
 use mars_installd::steps::target::InstallRun;
 use mars_installd::steps::target::InstalledDisk;
@@ -428,7 +429,7 @@ fn whole_disk() -> InstalledDisk {
     InstalledDisk {
         disk_path: "/dev/nvme0n1".to_owned(),
         logical_sector_bytes: 512,
-        esp: partition(
+        boot: partition(
             1,
             PartitionRole::Esp,
             "0e5b7a10-1111-4a2b-8c3d-000000000001",
@@ -441,6 +442,9 @@ fn whole_disk() -> InstalledDisk {
         encryption: Encryption::Luks {
             uuid: "5f1c1a52-3b9e-4c55-9a0e-2f63a3b1c0de".to_owned(),
         },
+        esp: EspPlace::Ours,
+        kept: Vec::new(),
+        shrink: None,
     }
 }
 

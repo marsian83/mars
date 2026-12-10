@@ -15,6 +15,7 @@ use super::live_steps::journal_failed;
 use super::unfinished_verdict::Verdict;
 use super::unfinished_verdict::judged;
 use crate::journal::DiskJournal;
+use crate::journal::EspWritten;
 use crate::journal::JOURNAL_DIR;
 use crate::journal::JournalRecord;
 use crate::journal::NvramRecord;
@@ -54,6 +55,7 @@ pub(super) struct FoundInstall {
 pub(super) struct BesideRemoval {
     pub(super) plan: Plan,
     pub(super) chosen: ChosenDisk,
+    pub(super) windows_esp: Option<EspWritten>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,6 +154,7 @@ fn beside_removal(disk: &ScannedDisk, on_disk: &OnDisk) -> Option<BesideRemoval>
             id: disk.view.id.clone(),
             sequence: disk.view.sequence?,
         },
+        windows_esp: record.windows_esp.clone(),
     })
 }
 

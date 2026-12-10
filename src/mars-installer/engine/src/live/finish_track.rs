@@ -14,6 +14,7 @@ use super::wifi;
 use crate::answers::FinalAnswers;
 use crate::hardware;
 use crate::journal::DiskJournal;
+use crate::journal::EspWritten;
 use crate::journal::Phase;
 use crate::journal::StepName;
 use crate::state::Confirmed;
@@ -24,6 +25,9 @@ use crate::steps::apply;
 use crate::steps::boot_setup;
 use crate::steps::checks;
 use crate::steps::checks::Expected;
+use crate::steps::esp_windows;
+use crate::steps::esp_windows::EspFiles;
+use crate::steps::esp_windows::WindowsEsp;
 use crate::steps::failure::complete_but_not_started;
 use crate::steps::failure::erased_and_unfinished;
 use crate::steps::finalize;
@@ -32,6 +36,7 @@ use crate::steps::machine_packages;
 use crate::steps::machine_packages::OfflineStore;
 use crate::steps::target;
 use crate::steps::target::InstallRun;
+use crate::steps::target::boot_files;
 use crate::steps::write_image;
 use crate::steps::write_image::SCRUB_FOUND_NOTHING;
 
@@ -105,11 +110,41 @@ impl LiveSteps {
         let session = the_session(&mut held, &erased)?;
         let disk = session.installed_disk(&install.plan, &erased)?;
         let installed = session.installed(&erased)?;
-        boot_setup::set_up_boot(&self.ctx, &installed.target, &disk, installed.swap).await
+        boot_setup::set_up_boot(&self.ctx, &installed.target, &disk, installed.swap).await?;
+        let Some(windows_esp) = WindowsEsp::of(&disk) else {
+            return Ok(());
+        };
+        let loader = boot_setup::signed_loader(&installed.target).await?;
+        let files = EspFiles {
+            loader: &loader,
+            loader_conf: boot_files::loader_conf(&disk.esp),
+        };
+        target::unmount_esp(&self.ctx, &installed.target).await?;
+        let put = {
+            let mut journal = self.journal.lock().await;
+            let journal = journal
+                .as_mut()
+                .ok_or_else(|| out_of_order("the install journal is not open", &erased))?;
+            esp_windows::put_loader_on_windows_esp(&self.ctx, &windows_esp, &files, journal).await
+        };
+        target::mount_esp(&self.ctx, &installed.target, &disk).await?;
+        let written = put?;
+        self.log.line(&format!(
+            "added {} to Windows' ESP {}",
+            written
+                .files
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>()
+                .join(" and "),
+            written.partuuid
+        ));
+        Ok(())
     }
 
     pub(super) async fn check(&self, install: &Confirmed) -> Result<(), StepError> {
         let erased = erased_and_unfinished();
+        let windows_esp = self.windows_esp_written().await;
         {
             let mut held = self.session_for(install, &erased).await?;
             let session = the_session(&mut held, &erased)?;
@@ -120,6 +155,7 @@ impl LiveSteps {
                 console_keymap: &installed.console_keymap,
                 packages: &installed.packages,
                 swap: installed.swap,
+                windows_esp: windows_esp.as_ref(),
             };
             checks::check_install(&self.ctx, &installed.target, &live_run(), &disk, &expected)
                 .await
@@ -135,10 +171,9 @@ impl LiveSteps {
         let esp_partuuid = {
             let mut held = self.session_for(install, &erased).await?;
             the_session(&mut held, &erased)?
-                .partitioned(&erased)?
-                .esp
-                .partuuid
-                .clone()
+                .installed_disk(&install.plan, &erased)?
+                .esp_partuuid()
+                .to_owned()
         };
         let mut journal = self.journal.lock().await;
         let journal = journal
@@ -187,6 +222,14 @@ impl LiveSteps {
         };
         session.released = Some(released);
         Ok(())
+    }
+
+    pub(super) async fn windows_esp_written(&self) -> Option<EspWritten> {
+        self.journal
+            .lock()
+            .await
+            .as_ref()
+            .and_then(|journal| journal.record().windows_esp.clone())
     }
 
     async fn journal_for_finalize(

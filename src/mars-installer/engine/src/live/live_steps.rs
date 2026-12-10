@@ -43,6 +43,8 @@ use crate::steps::StepContext;
 use crate::steps::StepError;
 use crate::steps::StepErrorCode;
 use crate::steps::TemporaryKey;
+use crate::steps::failure;
+use crate::steps::failure::erased_and_unfinished;
 use crate::steps::write_image::CopyControl;
 
 pub(super) type LiveContext = StepContext<RealRunner, RealDevices>;
@@ -102,12 +104,30 @@ impl LiveSteps {
     pub(super) async fn logged<T>(
         &self,
         step: Step,
+        install: &Confirmed,
         work: impl Future<Output = Result<T, StepError>>,
     ) -> Result<T, StepError> {
         self.log.started(step);
-        let result = work.await;
+        let result = match work.await {
+            Ok(value) => Ok(value),
+            Err(error) => Err(self.told_exactly(install, error).await),
+        };
         self.log.finished(step, &result);
         result
+    }
+
+    async fn told_exactly(&self, install: &Confirmed, error: StepError) -> StepError {
+        if error.disk_effect != erased_and_unfinished() {
+            return error;
+        }
+        let windows_esp = self.windows_esp_written().await;
+        match failure::changed_beside(&install.plan.body, windows_esp.as_ref()) {
+            Some(changed) => StepError {
+                disk_effect: changed,
+                ..error
+            },
+            None => error,
+        }
     }
 }
 
@@ -177,7 +197,8 @@ impl InstallSteps for LiveSteps {
     }
 
     async fn preflight(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.logged(Step::Preflight, self.prepare(install)).await
+        self.logged(Step::Preflight, install, self.prepare(install))
+            .await
     }
 
     async fn shrink(
@@ -185,17 +206,22 @@ impl InstallSteps for LiveSteps {
         install: &Confirmed,
         progress: ProgressSink<'_>,
     ) -> Result<(), StepError> {
-        self.logged(Step::Shrink, self.shrink_neighbour(install, progress))
-            .await
+        self.logged(
+            Step::Shrink,
+            install,
+            self.shrink_neighbour(install, progress),
+        )
+        .await
     }
 
     async fn partition(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.logged(Step::Partition, self.partition_disk(install))
+        self.logged(Step::Partition, install, self.partition_disk(install))
             .await
     }
 
     async fn format(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.logged(Step::Format, self.format_root(install)).await
+        self.logged(Step::Format, install, self.format_root(install))
+            .await
     }
 
     async fn write_image(
@@ -203,8 +229,12 @@ impl InstallSteps for LiveSteps {
         install: &Confirmed,
         progress: ProgressSink<'_>,
     ) -> Result<(), StepError> {
-        self.logged(Step::WriteImage, self.write_root(install, progress))
-            .await
+        self.logged(
+            Step::WriteImage,
+            install,
+            self.write_root(install, progress),
+        )
+        .await
     }
 
     async fn enrol_keys(
@@ -212,7 +242,7 @@ impl InstallSteps for LiveSteps {
         install: &Confirmed,
         passphrase: &Secret,
     ) -> Result<Secret, StepError> {
-        self.logged(Step::Keys, self.enrol(install, passphrase))
+        self.logged(Step::Keys, install, self.enrol(install, passphrase))
             .await
     }
 
@@ -222,7 +252,7 @@ impl InstallSteps for LiveSteps {
         old: &Secret,
         new: &Secret,
     ) -> Result<(), StepError> {
-        self.logged(Step::Keys, self.replace_key(install, old, new))
+        self.logged(Step::Keys, install, self.replace_key(install, old, new))
             .await
     }
 
@@ -231,29 +261,33 @@ impl InstallSteps for LiveSteps {
         install: &Confirmed,
         answers: &FinalAnswers,
     ) -> Result<(), StepError> {
-        self.logged(Step::ApplyAnswers, self.apply(install, answers))
+        self.logged(Step::ApplyAnswers, install, self.apply(install, answers))
             .await
     }
 
     async fn machine_packages(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.logged(Step::MachinePackages, self.packages(install))
+        self.logged(Step::MachinePackages, install, self.packages(install))
             .await
     }
 
     async fn boot_setup(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.logged(Step::BootSetup, self.boot(install)).await
+        self.logged(Step::BootSetup, install, self.boot(install))
+            .await
     }
 
     async fn checks(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.logged(Step::Checks, self.check(install)).await
+        self.logged(Step::Checks, install, self.check(install))
+            .await
     }
 
     async fn firmware_entry(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.logged(Step::FirmwareEntry, self.entry(install)).await
+        self.logged(Step::FirmwareEntry, install, self.entry(install))
+            .await
     }
 
     async fn finalize(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.logged(Step::Finalize, self.finish(install)).await
+        self.logged(Step::Finalize, install, self.finish(install))
+            .await
     }
 
     async fn roll_back(&self, install: &Confirmed) -> Result<DiskEffect, StepError> {

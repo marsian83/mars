@@ -17,6 +17,7 @@ use super::luks_dump::CRYPTSETUP;
 use super::luks_dump::LUKS_READ_TIMEOUT;
 use super::luks_dump::read_header;
 use super::nodes;
+use super::target::EspPlace;
 use super::tool;
 use crate::devices::Devices;
 use crate::journal::DiskJournal;
@@ -34,6 +35,7 @@ const MKFS_VFAT: &str = "/usr/bin/mkfs.vfat";
 const MOUNT: &str = "/usr/bin/mount";
 const UMOUNT: &str = "/usr/bin/umount";
 const ESP_LABEL: &str = "MARS-EFI";
+const XBOOTLDR_LABEL: &str = "MARS-BOOT";
 const ESP_MOUNT_OPTIONS: &str = "umask=0077,nosuid,nodev,noexec";
 const ESP_DIR: &str = "esp";
 pub const MAPPER_NAME: &str = "root";
@@ -100,13 +102,17 @@ async fn start_journal_on_esp<R: Runner, D: Devices>(
 ) -> Result<DiskJournal, StepError> {
     let erased = erased_and_unfinished();
     let esp = &inputs.partitioned.esp;
+    let label = match EspPlace::of(&inputs.plan.body) {
+        EspPlace::Ours => ESP_LABEL,
+        EspPlace::Windows { .. } => XBOOTLDR_LABEL,
+    };
     let make_fat = ToolCall::write(
         MKFS_VFAT,
         &[
             "-F",
             "32",
             "-n",
-            ESP_LABEL,
+            label,
             "-i",
             &inputs.plan.body.esp_volume_id,
             &esp.node,
@@ -282,6 +288,7 @@ fn first_record(inputs: &FormatInputs<'_>) -> JournalRecord {
         firmware: Some(inputs.firmware.clone()),
         phase: Phase::Formatting,
         finished: vec![StepName::Preflight, StepName::Partition],
+        windows_esp: None,
     }
 }
 

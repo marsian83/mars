@@ -3,6 +3,7 @@ use std::time::Duration;
 use mars_install_proto::DiskEffect;
 
 use super::layout::Encryption;
+use super::layout::EspPlace;
 use super::layout::InstalledDisk;
 use super::mounted;
 use crate::devices::Devices;
@@ -32,7 +33,11 @@ pub async fn release_target<R: Runner, D: Devices>(
     effect: &DiskEffect,
 ) -> Result<Released, StepError> {
     let runner = &context.runner;
-    for device in [disk.root_device(), disk.esp_device()] {
+    let mut devices = vec![disk.root_device(), disk.boot_device()];
+    if let EspPlace::Windows { .. } = disk.esp {
+        devices.push(disk.esp_device());
+    }
+    for device in devices {
         unmount_everywhere(runner, &device, effect).await?;
     }
     if let Encryption::Luks { uuid } = &disk.encryption {

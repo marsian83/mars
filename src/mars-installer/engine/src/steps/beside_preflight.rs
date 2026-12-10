@@ -1,3 +1,4 @@
+use mars_install_proto::BesidePlan;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::Plan;
 
@@ -24,8 +25,9 @@ use crate::plan::BesideState;
 use crate::plan::ChosenDisk;
 use crate::plan::rejudge_beside;
 use crate::runner::Runner;
-use crate::scan::mains_power;
 use crate::scan::ScannedDisk;
+use crate::scan::mains_power;
+use crate::table::GptEntry;
 
 pub async fn preflight_beside<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
@@ -40,6 +42,7 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
         ));
     };
     let (disk, disk_guid, already_shrunk) = judged_disk(ctx, state, plan, chosen).await?;
+    let kept = kept_entries(ctx, &disk, beside).await?;
     nvram_writes_work(&*ctx.efivars)
         .map_err(|error| untouched(StepErrorCode::FirmwareRefused, &error.to_string()))?;
     if beside.shrink.is_some() && !already_shrunk {
@@ -76,7 +79,31 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
         firmware,
         inhibitor,
         record: Some(record),
+        kept,
     })
+}
+
+async fn kept_entries<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    disk: &ScannedDisk,
+    beside: &BesidePlan,
+) -> Result<Vec<GptEntry>, StepError> {
+    let gpt = shrink_table::read_gpt(ctx, &disk.view.path, &DiskEffect::Untouched).await?;
+    let sector = disk.view.logical_sector_bytes;
+    let each_kept_is_there = beside.kept.iter().all(|kept| {
+        gpt.entries.iter().any(|entry| {
+            Some(entry.number) == kept.number
+                && entry.first_lba.checked_mul(sector) == Some(kept.start_bytes)
+        })
+    });
+    if gpt.entries.len() == beside.kept.len() && each_kept_is_there {
+        Ok(gpt.entries)
+    } else {
+        Err(untouched(
+            StepErrorCode::DiskChanged,
+            "the partitions on the disk are not the ones the plan keeps",
+        ))
+    }
 }
 
 async fn judged_disk<R: Runner, D: Devices>(

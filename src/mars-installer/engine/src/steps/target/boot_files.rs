@@ -1,5 +1,6 @@
 use super::entries::Access;
 use super::entries::TargetEntry;
+use super::layout::EspPlace;
 use super::layout::InstalledDisk;
 use super::system_files;
 
@@ -10,6 +11,10 @@ pub const FALLBACK_LOADER_ON_ESP: &str = "/efi/EFI/BOOT/BOOTX64.EFI";
 pub const LOADER_CONF: &str = "/efi/loader/loader.conf";
 pub const MAIN_ENTRY: &str = "/efi/loader/entries/mars.conf";
 pub const MAIN_ENTRY_ID: &str = "mars.conf";
+const MAIN_ENTRY_ON_PARTITION: &str = "/loader/entries/mars.conf";
+const ENTRIES_ON_PARTITION: &str = "/loader/entries";
+const UKI_FOLDER_ON_PARTITION: &str = "/EFI/mars";
+const AUTO_LISTED_ON_PARTITION: &str = "/EFI/Linux";
 pub const SYSTEMD_BOOT: &str = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi";
 pub const SYSTEMD_BOOT_SIGNED: &str = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed";
 pub const KERNEL_CMDLINE: &str = "/etc/kernel/cmdline";
@@ -23,7 +28,6 @@ const SHARP_SPLASH_LINE: &str = "DeviceScale=1\n";
 const MKINITCPIO_DROP_INS: &str = "/etc/mkinitcpio.conf.d";
 const MKINITCPIO_PRESETS: &str = "/etc/mkinitcpio.d";
 pub const MODULES: &str = "/usr/lib/modules";
-const ESP_FOLDERS: [&str; 2] = ["/efi/EFI/mars", "/efi/loader/entries"];
 const HOOKS_BEFORE_UNLOCK: [&str; 10] = [
     "base",
     "systemd",
@@ -57,19 +61,58 @@ impl Kernel {
     }
 
     #[must_use]
-    pub fn copy_to_boot(&self, image: Vec<u8>) -> TargetEntry {
-        system_files::shared_bytes(&self.image_in_boot(), image)
+    pub fn copy_to_boot(&self, image: Vec<u8>, esp: &EspPlace) -> TargetEntry {
+        match esp {
+            EspPlace::Ours => system_files::shared_bytes(&self.image_in_boot(), image),
+            EspPlace::Windows { .. } => TargetEntry::File {
+                path: self.image_in_boot(),
+                contents: image,
+                access: Access::FatVolume,
+            },
+        }
     }
 
     #[must_use]
-    pub fn preset(&self) -> TargetEntry {
+    pub fn preset(&self, esp: &EspPlace) -> TargetEntry {
         system_files::shared_file(
             &format!("{MKINITCPIO_PRESETS}/{}.preset", self.package),
             format!(
-                "ALL_kver=\"{}\"\nPRESETS=('default')\ndefault_uki=\"{UKI}\"\n",
-                self.image_in_boot()
+                "ALL_kver=\"{}\"\nPRESETS=('default')\ndefault_uki=\"{}\"\n",
+                self.image_in_boot(),
+                uki(esp)
             ),
         )
+    }
+}
+
+#[must_use]
+pub fn uki(esp: &EspPlace) -> String {
+    format!("{}{UKI_ON_ESP}", esp.boot_mount_point())
+}
+
+#[must_use]
+pub fn main_entry_path(esp: &EspPlace) -> String {
+    format!("{}{MAIN_ENTRY_ON_PARTITION}", esp.boot_mount_point())
+}
+
+#[must_use]
+pub fn entries_folder(esp: &EspPlace) -> String {
+    format!("{}{ENTRIES_ON_PARTITION}", esp.boot_mount_point())
+}
+
+#[must_use]
+pub fn auto_listed_images(esp: &EspPlace) -> String {
+    format!("{}{AUTO_LISTED_ON_PARTITION}", esp.boot_mount_point())
+}
+
+#[must_use]
+pub fn boot_folder(esp: &EspPlace) -> TargetEntry {
+    match esp {
+        EspPlace::Ours => system_files::shared_folder("/boot"),
+        EspPlace::Windows { .. } => TargetEntry::Directory {
+            path: "/boot".to_owned(),
+            access: Access::FatVolume,
+        },
     }
 }
 
@@ -84,8 +127,11 @@ pub fn mkinitcpio_hooks(disk: &InstalledDisk) -> String {
 }
 
 #[must_use]
-pub fn loader_conf() -> &'static str {
-    "timeout 0\neditor no\n"
+pub fn loader_conf(esp: &EspPlace) -> &'static str {
+    match esp {
+        EspPlace::Ours => "timeout 0\neditor no\n",
+        EspPlace::Windows { .. } => "timeout 3\neditor no\n",
+    }
 }
 
 #[must_use]
@@ -104,29 +150,35 @@ pub fn image_config(disk: &InstalledDisk, kernel: &Kernel) -> Vec<TargetEntry> {
         system_files::shared_folder(MKINITCPIO_DROP_INS),
         system_files::shared_file(MKINITCPIO_DROP_IN, mkinitcpio_hooks(disk)),
         system_files::shared_folder(MKINITCPIO_PRESETS),
-        kernel.preset(),
+        kernel.preset(&disk.esp),
     ];
-    entries.extend(ESP_FOLDERS.map(|path| TargetEntry::Directory {
-        path: path.to_owned(),
+    let boot_mount = disk.esp.boot_mount_point();
+    let folders = [UKI_FOLDER_ON_PARTITION, ENTRIES_ON_PARTITION];
+    entries.extend(folders.map(|folder| TargetEntry::Directory {
+        path: format!("{boot_mount}{folder}"),
         access: Access::FatVolume,
     }));
     entries
 }
 
 #[must_use]
-pub fn loader_entries() -> Vec<TargetEntry> {
-    vec![
-        TargetEntry::File {
-            path: LOADER_CONF.to_owned(),
-            contents: loader_conf().as_bytes().to_vec(),
-            access: Access::FatVolume,
-        },
-        TargetEntry::File {
-            path: MAIN_ENTRY.to_owned(),
-            contents: main_entry().into_bytes(),
-            access: Access::FatVolume,
-        },
-    ]
+pub fn loader_entries(esp: &EspPlace) -> Vec<TargetEntry> {
+    let main = TargetEntry::File {
+        path: main_entry_path(esp),
+        contents: main_entry().into_bytes(),
+        access: Access::FatVolume,
+    };
+    match esp {
+        EspPlace::Ours => vec![
+            TargetEntry::File {
+                path: LOADER_CONF.to_owned(),
+                contents: loader_conf(esp).as_bytes().to_vec(),
+                access: Access::FatVolume,
+            },
+            main,
+        ],
+        EspPlace::Windows { .. } => vec![main],
+    }
 }
 
 #[must_use]
@@ -248,6 +300,23 @@ mod tests {
         assert_eq!(with_sharp_splash("[Daemon]\nTheme=spinner\n"), None);
         assert_eq!(with_sharp_splash("[Other]\nTheme=mars\n"), None);
         assert_eq!(with_sharp_splash(""), None);
+    }
+
+    #[test]
+    fn beside_windows_the_boot_image_and_entry_live_on_our_xbootldr() {
+        let shared = EspPlace::Windows {
+            partuuid: "b1b1b1b1-0000-4000-8000-000000000003".to_owned(),
+        };
+        assert_eq!(uki(&EspPlace::Ours), UKI);
+        assert_eq!(main_entry_path(&EspPlace::Ours), MAIN_ENTRY);
+        assert_eq!(uki(&shared), "/boot/EFI/mars/mars.efi");
+        assert_eq!(main_entry_path(&shared), "/boot/loader/entries/mars.conf");
+        let placed: Vec<String> = loader_entries(&shared)
+            .iter()
+            .map(|entry| entry.path().to_owned())
+            .collect();
+        assert_eq!(placed, ["/boot/loader/entries/mars.conf"]);
+        assert_ne!(loader_conf(&shared), loader_conf(&EspPlace::Ours));
     }
 
     #[test]

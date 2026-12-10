@@ -43,6 +43,7 @@ fn record() -> JournalRecord {
         firmware: None,
         phase: Phase::Formatting,
         finished: vec![StepName::Preflight, StepName::Partition],
+        windows_esp: None,
     }
 }
 

@@ -16,6 +16,7 @@ use mars_installd::steps::checks::CheckFailed;
 use mars_installd::steps::checks::Expected;
 use mars_installd::steps::checks::check_install;
 use mars_installd::steps::target::Encryption;
+use mars_installd::steps::target::EspPlace;
 use mars_installd::steps::target::InstallRun;
 use mars_installd::steps::target::InstalledDisk;
 use mars_installd::steps::target::SwapFile;
@@ -109,7 +110,7 @@ impl Install {
         self.put(boot_files::FALLBACK_LOADER_ON_ESP, b"loader");
         self.put(
             boot_files::LOADER_CONF,
-            boot_files::loader_conf().as_bytes(),
+            boot_files::loader_conf(&EspPlace::Ours).as_bytes(),
         );
         self.put(boot_files::MAIN_ENTRY, boot_files::main_entry().as_bytes());
         let swap_bytes = if self.broken(Check::SwapFile) {
@@ -265,7 +266,7 @@ impl Install {
     }
 
     fn table(&self) -> PartitionTable {
-        let mut entries: Vec<GptEntry> = [&self.disk.esp, &self.disk.root]
+        let mut entries: Vec<GptEntry> = [&self.disk.boot, &self.disk.root]
             .into_iter()
             .map(|planned| entry_for(planned, self.disk.logical_sector_bytes))
             .collect();
@@ -293,6 +294,7 @@ impl Install {
             console_keymap: "us",
             packages: &self.packages,
             swap: Some(SwapFile { bytes: SWAP_BYTES }),
+            windows_esp: None,
         };
         check_install(&context, &self.target(), &run, &self.disk, &expected).await
     }
@@ -328,7 +330,7 @@ fn disk() -> InstalledDisk {
     InstalledDisk {
         disk_path: "/dev/nvme0n1".to_owned(),
         logical_sector_bytes: SECTOR,
-        esp: planned(1, PartitionRole::Esp, MIB, 1024 * MIB, "mars-esp"),
+        boot: planned(1, PartitionRole::Esp, MIB, 1024 * MIB, "mars-esp"),
         root: planned(
             2,
             PartitionRole::Root,
@@ -339,6 +341,9 @@ fn disk() -> InstalledDisk {
         encryption: Encryption::Luks {
             uuid: LUKS_UUID.to_owned(),
         },
+        esp: EspPlace::Ours,
+        kept: Vec::new(),
+        shrink: None,
     }
 }
 
@@ -516,6 +521,7 @@ fn a_tool_that_times_out_fails_its_check() {
         console_keymap: "us",
         packages: &install.packages,
         swap: Some(SwapFile { bytes: SWAP_BYTES }),
+        windows_esp: None,
     };
     let failed = runtime()
         .block_on(check_install(
@@ -541,6 +547,7 @@ fn checks_only_read() {
         console_keymap: "us",
         packages: &install.packages,
         swap: Some(SwapFile { bytes: SWAP_BYTES }),
+        windows_esp: None,
     };
     runtime()
         .block_on(check_install(

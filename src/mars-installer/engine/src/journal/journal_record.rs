@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::EspWritten;
 use crate::units;
 
 pub const JOURNAL_FORMAT: u32 = 1;
@@ -62,6 +63,8 @@ pub struct JournalRecord {
     pub firmware: Option<FirmwareSnapshot>,
     pub phase: Phase,
     pub finished: Vec<StepName>,
+    #[serde(default)]
+    pub windows_esp: Option<EspWritten>,
 }
 
 impl InstallId {

@@ -1,4 +1,5 @@
 mod disk_journal;
+mod esp_written;
 mod journal_record;
 mod nvram_record;
 mod root_name;
@@ -8,6 +9,8 @@ pub use disk_journal::JOURNAL_DIR;
 pub use disk_journal::JournalError;
 pub use disk_journal::SLOT_NAMES;
 pub use disk_journal::newest_valid;
+pub use esp_written::EspFile;
+pub use esp_written::EspWritten;
 pub use journal_record::InstallId;
 pub use journal_record::JOURNAL_FORMAT;
 pub use journal_record::JournalRecord;

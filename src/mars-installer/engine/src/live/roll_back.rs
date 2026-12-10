@@ -6,6 +6,8 @@ use crate::journal::NvramRecord;
 use crate::state::Confirmed;
 use crate::steps;
 use crate::steps::StepError;
+use crate::steps::esp_windows;
+use crate::steps::esp_windows::WindowsEsp;
 use crate::steps::failure::erased_and_unfinished;
 use crate::steps::target;
 
@@ -15,6 +17,7 @@ impl LiveSteps {
             .line("cancelled: stopping the copy and closing the disk");
         let erased = erased_and_unfinished();
         self.copy.stop().await;
+        let windows_esp_written = self.windows_esp_written().await;
         let mut held = self.session.lock().await;
         let mut effect = if install.erases_the_disk() {
             erased.clone()
@@ -28,6 +31,9 @@ impl LiveSteps {
         {
             let disk = session.installed_disk(&install.plan, &erased)?;
             target::release_target(&self.ctx, &disk, &erased).await?;
+            if let (Some(esp), Some(written)) = (WindowsEsp::of(&disk), &windows_esp_written) {
+                esp_windows::remove_ours_from_windows_esp(&self.ctx, &esp, written).await?;
+            }
             if install.plan.body.beside.is_some() {
                 effect = steps::undo_beside_partitions(&self.ctx, &install.plan, &session.chosen)
                     .await?;

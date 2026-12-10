@@ -2,7 +2,6 @@ use std::path::Path;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
-use mars_install_proto::PartitionRole;
 use mars_install_proto::UnfinishedAction;
 use mars_install_proto::UnfinishedInstall;
 
@@ -21,8 +20,11 @@ use crate::steps;
 use crate::steps::FirmwareEntry;
 use crate::steps::StepError;
 use crate::steps::StepErrorCode;
+use crate::steps::esp_windows;
+use crate::steps::esp_windows::WindowsEsp;
 use crate::steps::failure::complete_but_not_started;
 use crate::steps::firmware_entry;
+use crate::steps::target::layout;
 use crate::steps::tool;
 
 const BLOCKDEV: &str = "/usr/bin/blockdev";
@@ -86,6 +88,10 @@ impl LiveSteps {
             StepError::new(StepErrorCode::DiskChanged, effect.clone())
                 .about("only an install beside another system can be removed".to_owned())
         })?;
+        let windows_esp = WindowsEsp::of_plan(&removal.plan.body);
+        if let (Some(esp), Some(written)) = (&windows_esp, &removal.windows_esp) {
+            esp_windows::remove_ours_from_windows_esp(&self.ctx, esp, written).await?;
+        }
         let removed =
             steps::undo_beside_partitions(&self.ctx, &removal.plan, &removal.chosen).await?;
         self.forget_variable(&removed)?;
@@ -124,12 +130,7 @@ impl LiveSteps {
         ) {
             return Err(not_complete("its checks never passed", effect));
         }
-        let esp_partuuid = record
-            .plan
-            .partitions
-            .iter()
-            .find(|partition| partition.role == PartitionRole::Esp)
-            .map(|partition| partition.partuuid.clone())
+        let esp_partuuid = layout::firmware_esp_partuuid(&record.plan)
             .ok_or_else(|| not_complete("its plan names no ESP", effect))?;
         let entry = if record.plan.beside.is_some() {
             firmware_entry::add_firmware_entry_on_shared_esp(&self.ctx, &mut journal, &esp_partuuid)

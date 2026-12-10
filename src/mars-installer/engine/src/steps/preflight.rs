@@ -27,6 +27,7 @@ use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::scan;
 use crate::scan::ScannedDisk;
+use crate::table::GptEntry;
 
 const BLOCKDEV: &str = "/usr/bin/blockdev";
 const BLOCKDEV_TIMEOUT: Duration = Duration::from_secs(10);
@@ -45,6 +46,7 @@ pub struct Prepared {
     pub firmware: FirmwareSnapshot,
     pub inhibitor: Inhibitor,
     pub record: Option<NvramRecord>,
+    pub kept: Vec<GptEntry>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -94,6 +96,7 @@ pub async fn preflight<R: Runner, D: Devices>(
         firmware,
         inhibitor,
         record: None,
+        kept: Vec::new(),
     })
 }
 

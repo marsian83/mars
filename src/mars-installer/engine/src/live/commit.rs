@@ -12,7 +12,6 @@ use super::live_steps::chosen_for;
 use super::live_steps::journal_failed;
 use super::live_steps::the_session;
 use super::session::Session;
-use super::survey::shares_windows_esp;
 use crate::journal::Phase;
 use crate::medium;
 use crate::medium::MediumResult;
@@ -31,12 +30,6 @@ const NTFS: &str = "ntfs";
 
 impl LiveSteps {
     pub(super) async fn prepare(&self, install: &Confirmed) -> Result<(), StepError> {
-        if shares_windows_esp(&install.plan) {
-            return Err(untouched(
-                StepErrorCode::DiskChanged,
-                "installing on Windows' ESP is not offered yet",
-            ));
-        }
         let chosen = chosen_for(self, &install.plan)
             .ok_or_else(|| untouched(StepErrorCode::DiskChanged, "this plan was not made here"))?;
         self.medium_checked().await?;

@@ -3,15 +3,14 @@ use std::fs;
 use std::io;
 use std::io::Write;
 use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use mars_efi::Guid;
 use mars_install_proto::BootPlace;
 use mars_install_proto::DiskEffect;
-use mars_install_proto::Plan;
+use mars_install_proto::PlanBody;
 use mars_install_proto::UnfinishedAction;
-use serde::Deserialize;
-use serde::Serialize;
 use sha2::Digest;
 use sha2::Sha256;
 
@@ -22,14 +21,21 @@ use super::beside_disk::disk_name;
 use super::nodes;
 use super::preflight::snapshot_now;
 use super::shrink_table::read_gpt;
+use super::target::EspPlace;
+use super::target::InstalledDisk;
 use super::tool;
 use crate::devices::Devices;
+use crate::journal::DiskJournal;
+use crate::journal::EspFile;
+use crate::journal::EspWritten;
+use crate::journal::JournalError;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::units;
 
 pub const LOADER_FILE: &str = "EFI/systemd/systemd-bootx64.efi";
 pub const LOADER_CONF_FILE: &str = "loader/loader.conf";
+const OUR_FOLDERS: [&str; 2] = ["EFI/systemd", "loader"];
 const MICROSOFT_LOADER: &str = "EFI/Microsoft/Boot/bootmgfw.efi";
 const WINDOWS_LOADER_PATH: &str = r"\EFI\Microsoft\Boot\bootmgfw.efi";
 const WINDOWS_ENTRY: &str = "Windows Boot Manager";
@@ -38,27 +44,65 @@ const MOUNT: &str = "/usr/bin/mount";
 const UMOUNT: &str = "/usr/bin/umount";
 const SYNC: &str = "/usr/bin/sync";
 const MOUNT_DIR: &str = "windows-esp";
+const READ_ONLY: &str = "ro,nodev,nosuid,noexec";
+const READ_WRITE: &str = "rw,nodev,nosuid,noexec";
 const TIMEOUT: Duration = Duration::from_secs(120);
+
+pub type Picture = BTreeMap<String, String>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowsEsp {
+    pub partuuid: String,
+    pub disk_path: String,
+}
 
 pub struct EspFiles<'content> {
     pub loader: &'content [u8],
     pub loader_conf: &'content str,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EspFile {
-    pub path: String,
-    pub sha256: String,
+impl WindowsEsp {
+    #[must_use]
+    pub fn of(disk: &InstalledDisk) -> Option<Self> {
+        match &disk.esp {
+            EspPlace::Windows { partuuid } => Some(Self {
+                partuuid: partuuid.clone(),
+                disk_path: disk.disk_path.clone(),
+            }),
+            EspPlace::Ours => None,
+        }
+    }
+
+    #[must_use]
+    pub fn of_plan(plan: &PlanBody) -> Option<Self> {
+        match plan.beside.as_ref().map(|beside| &beside.boot) {
+            Some(BootPlace::WindowsEsp { partuuid, .. }) => Some(Self {
+                partuuid: partuuid.clone(),
+                disk_path: plan.path.clone(),
+            }),
+            Some(BootPlace::OwnEsp) | None => None,
+        }
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EspWritten {
-    pub partuuid: String,
-    pub files: Vec<EspFile>,
-    pub before: BTreeMap<String, String>,
-}
+impl EspFiles<'_> {
+    fn ours(&self) -> [(&'static str, &[u8]); 2] {
+        [
+            (LOADER_FILE, self.loader),
+            (LOADER_CONF_FILE, self.loader_conf.as_bytes()),
+        ]
+    }
 
-type Picture = BTreeMap<String, String>;
+    fn hashed(&self) -> Vec<EspFile> {
+        self.ours()
+            .into_iter()
+            .map(|(path, content)| EspFile {
+                path: path.to_owned(),
+                sha256: hash(content),
+            })
+            .collect()
+    }
+}
 
 fn effect() -> DiskEffect {
     DiskEffect::Unfinished {
@@ -78,11 +122,15 @@ fn io_fail(what: &str, error: &io::Error) -> StepError {
     fail(StepErrorCode::ToolFailed, format!("{what}: {error}"))
 }
 
+fn journal_fail(error: &JournalError) -> StepError {
+    fail(StepErrorCode::ToolFailed, error.to_string())
+}
+
 fn hash(bytes: &[u8]) -> String {
     units::hex(&Sha256::digest(bytes))
 }
 
-fn picture_of(root: &Path) -> io::Result<Picture> {
+pub fn picture_of(root: &Path) -> io::Result<Picture> {
     let mut found = Picture::new();
     let mut folders = vec![root.to_path_buf()];
     while let Some(folder) = folders.pop() {
@@ -110,6 +158,15 @@ fn picture_of(root: &Path) -> io::Result<Picture> {
     Ok(found)
 }
 
+#[must_use]
+pub fn with_ours_added(before: &Picture, ours: &[EspFile]) -> Picture {
+    let mut expected = before.clone();
+    for file in ours {
+        expected.insert(file.path.to_ascii_lowercase(), file.sha256.clone());
+    }
+    expected
+}
+
 async fn picture(dir: &Path) -> Result<Picture, StepError> {
     let owned = dir.to_path_buf();
     tokio::task::spawn_blocking(move || picture_of(&owned))
@@ -118,21 +175,24 @@ async fn picture(dir: &Path) -> Result<Picture, StepError> {
         .map_err(|error| io_fail("reading the ESP", &error))
 }
 
-struct Esp<'ctx, R: Runner, D: Devices> {
+struct Mounted<'ctx, R: Runner, D: Devices> {
     ctx: &'ctx StepContext<R, D>,
     device: String,
-    dir: std::path::PathBuf,
+    dir: PathBuf,
 }
 
-impl<R: Runner, D: Devices> Esp<'_, R, D> {
-    async fn mount(&self, writable: bool) -> Result<(), StepError> {
+impl<'ctx, R: Runner, D: Devices> Mounted<'ctx, R, D> {
+    fn of(ctx: &'ctx StepContext<R, D>, esp: &WindowsEsp) -> Self {
+        Self {
+            ctx,
+            device: nodes::partuuid_path(&esp.partuuid),
+            dir: ctx.work_dir.join(MOUNT_DIR),
+        }
+    }
+
+    async fn mount(&self, options: &str) -> Result<(), StepError> {
         fs::create_dir_all(&self.dir)
             .map_err(|error| io_fail("making the mount folder", &error))?;
-        let options = if writable {
-            "rw,nodev,nosuid,noexec"
-        } else {
-            "ro,nodev,nosuid,noexec"
-        };
         let at = self.dir.to_string_lossy().into_owned();
         let call = ToolCall::write(
             MOUNT,
@@ -156,29 +216,38 @@ impl<R: Runner, D: Devices> Esp<'_, R, D> {
         tool::succeeded(&self.ctx.runner, &call, &effect()).await?;
         Ok(())
     }
+
+    async fn picture_read_only(&self) -> Result<Picture, StepError> {
+        self.mount(READ_ONLY).await?;
+        let looked = picture(&self.dir).await;
+        self.unmount().await?;
+        looked
+    }
 }
 
 async fn check_is_windows_esp<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
-    plan: &Plan,
-    partuuid: &str,
+    esp: &WindowsEsp,
 ) -> Result<(), StepError> {
-    let node = nodes::partition_by_partuuid(&ctx.system, partuuid).map_err(|error| {
+    let node = nodes::partition_by_partuuid(&ctx.system, &esp.partuuid).map_err(|error| {
         fail(
             StepErrorCode::DiskChanged,
             format!("finding the ESP: {error}"),
         )
     })?;
-    if node.disk_kernel_name != disk_name(&plan.body.path) {
+    if node.disk_kernel_name != disk_name(&esp.disk_path) {
         return Err(fail(
             StepErrorCode::DiskChanged,
             "the ESP is on another disk",
         ));
     }
-    let gpt = read_gpt(ctx, &plan.body.path, &effect()).await?;
+    let gpt = read_gpt(ctx, &esp.disk_path, &effect()).await?;
     let is_esp = gpt.entries.iter().any(|entry| {
         entry.number == node.number
-            && entry.unique_guid.to_string().eq_ignore_ascii_case(partuuid)
+            && entry
+                .unique_guid
+                .to_string()
+                .eq_ignore_ascii_case(&esp.partuuid)
             && entry.type_guid.to_string() == ESP_TYPE
     });
     if !is_esp {
@@ -187,6 +256,20 @@ async fn check_is_windows_esp<R: Runner, D: Devices>(
             "the planned partition is not an ESP",
         ));
     }
+    if boot_manager_names(ctx, &esp.partuuid).await? {
+        Ok(())
+    } else {
+        Err(fail(
+            StepErrorCode::DiskChanged,
+            "Windows Boot Manager no longer names this ESP",
+        ))
+    }
+}
+
+async fn boot_manager_names<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    partuuid: &str,
+) -> Result<bool, StepError> {
     let wanted: Guid = partuuid.parse().map_err(|_| {
         fail(
             StepErrorCode::DiskChanged,
@@ -199,7 +282,7 @@ async fn check_is_windows_esp<R: Runner, D: Devices>(
             disk_effect: effect(),
             ..error
         })?;
-    let names_it = firmware.entries.keys().any(|number| {
+    Ok(firmware.entries.keys().any(|number| {
         firmware.option(*number).is_some_and(|option| {
             option.is_active()
                 && option.description() == WINDOWS_ENTRY
@@ -208,74 +291,56 @@ async fn check_is_windows_esp<R: Runner, D: Devices>(
                         && loader.path.eq_ignore_ascii_case(WINDOWS_LOADER_PATH)
                 })
         })
-    });
-    if names_it {
-        Ok(())
-    } else {
-        Err(fail(
-            StepErrorCode::DiskChanged,
-            "Windows Boot Manager no longer names this ESP",
-        ))
-    }
+    }))
 }
 
-fn windows_esp(plan: &Plan) -> Result<&str, StepError> {
-    match plan.body.beside.as_ref().map(|beside| &beside.boot) {
-        Some(BootPlace::WindowsEsp { partuuid, .. }) => Ok(partuuid),
-        _ => Err(fail(
-            StepErrorCode::DiskChanged,
-            "this plan does not share Windows' ESP",
-        )),
-    }
-}
-
-pub async fn add_loader_to_windows_esp<R: Runner, D: Devices>(
+pub async fn put_loader_on_windows_esp<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
-    plan: &Plan,
+    esp: &WindowsEsp,
+    files: &EspFiles<'_>,
+    journal: &mut DiskJournal,
+) -> Result<EspWritten, StepError> {
+    if let Some(earlier) = journal.record().windows_esp.clone() {
+        remove_ours_from_windows_esp(ctx, esp, &earlier).await?;
+        journal
+            .set_windows_esp(None)
+            .await
+            .map_err(|error| journal_fail(&error))?;
+    }
+    let planned = look_at_windows_esp(ctx, esp, files).await?;
+    journal
+        .set_windows_esp(Some(planned.clone()))
+        .await
+        .map_err(|error| journal_fail(&error))?;
+    let Err(failed) = add_loader_to_windows_esp(ctx, esp, files, &planned).await else {
+        return Ok(planned);
+    };
+    if remove_ours_from_windows_esp(ctx, esp, &planned)
+        .await
+        .is_ok()
+    {
+        journal
+            .set_windows_esp(None)
+            .await
+            .map_err(|error| journal_fail(&error))?;
+    }
+    Err(failed)
+}
+
+pub async fn look_at_windows_esp<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    esp: &WindowsEsp,
     files: &EspFiles<'_>,
 ) -> Result<EspWritten, StepError> {
-    let partuuid = windows_esp(plan)?;
-    check_is_windows_esp(ctx, plan, partuuid).await?;
-    let esp = Esp {
-        ctx,
-        device: nodes::partuuid_path(partuuid),
-        dir: ctx.work_dir.join(MOUNT_DIR),
-    };
-    esp.mount(false).await?;
-    let looked = look(&esp.dir).await;
-    esp.unmount().await?;
-    let before = looked?;
-    esp.mount(true).await?;
-    let written = write_both(&esp, files, &before).await;
-    let flushed = if written.is_ok() {
-        esp.flush().await
-    } else {
-        Ok(())
-    };
-    let unmounted = esp.unmount().await;
-    let written = written?;
-    flushed?;
-    unmounted?;
-    esp.mount(false).await?;
-    let after = picture(&esp.dir).await;
-    esp.unmount().await?;
-    check_only_ours_added(&before, &after?, &written)?;
-    Ok(EspWritten {
-        partuuid: partuuid.to_owned(),
-        files: written,
-        before,
-    })
-}
-
-async fn look(dir: &Path) -> Result<Picture, StepError> {
-    let before = picture(dir).await?;
+    check_is_windows_esp(ctx, esp).await?;
+    let before = Mounted::of(ctx, esp).picture_read_only().await?;
     if !before.contains_key(&MICROSOFT_LOADER.to_ascii_lowercase()) {
         return Err(fail(
             StepErrorCode::DiskChanged,
             "this ESP holds no Windows loader",
         ));
     }
-    for ours in [LOADER_FILE, LOADER_CONF_FILE] {
+    for (ours, _) in files.ours() {
         if before.contains_key(&ours.to_ascii_lowercase()) {
             return Err(fail(
                 StepErrorCode::DiskChanged,
@@ -283,33 +348,61 @@ async fn look(dir: &Path) -> Result<Picture, StepError> {
             ));
         }
     }
-    Ok(before)
+    Ok(EspWritten {
+        partuuid: esp.partuuid.clone(),
+        files: files.hashed(),
+        before,
+    })
 }
 
-async fn write_both<R: Runner, D: Devices>(
-    esp: &Esp<'_, R, D>,
+pub async fn add_loader_to_windows_esp<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    esp: &WindowsEsp,
     files: &EspFiles<'_>,
-    before: &Picture,
-) -> Result<Vec<EspFile>, StepError> {
-    if picture(&esp.dir).await? != *before {
+    planned: &EspWritten,
+) -> Result<(), StepError> {
+    if planned.partuuid != esp.partuuid || planned.files != files.hashed() {
         return Err(fail(
             StepErrorCode::DiskChanged,
-            "the ESP changed while it was being mounted",
+            "the journal names other files or another ESP",
         ));
     }
-    let loader = (LOADER_FILE, files.loader);
-    let conf = (LOADER_CONF_FILE, files.loader_conf.as_bytes());
-    let mut written = Vec::new();
-    for (path, content) in [loader, conf] {
-        let target = esp.dir.join(path);
-        let result = write_new(&target, content);
-        written.push(EspFile {
-            path: path.to_owned(),
-            sha256: hash(content),
-        });
-        result.map_err(|error| io_fail(&format!("writing {path}"), &error))?;
+    check_is_windows_esp(ctx, esp).await?;
+    let mounted = Mounted::of(ctx, esp);
+    mounted.mount(READ_WRITE).await?;
+    let written = write_both(&mounted.dir, files, &planned.before).await;
+    let flushed = if written.is_ok() {
+        mounted.flush().await
+    } else {
+        Ok(())
+    };
+    let unmounted = mounted.unmount().await;
+    written?;
+    flushed?;
+    unmounted?;
+    let after = mounted.picture_read_only().await?;
+    if after == with_ours_added(&planned.before, &planned.files) {
+        Ok(())
+    } else {
+        Err(fail(
+            StepErrorCode::VerifyFailed,
+            "the ESP does not hold exactly its old files and ours",
+        ))
     }
-    Ok(written)
+}
+
+async fn write_both(dir: &Path, files: &EspFiles<'_>, before: &Picture) -> Result<(), StepError> {
+    if picture(dir).await? != *before {
+        return Err(fail(
+            StepErrorCode::DiskChanged,
+            "the ESP changed since it was looked at",
+        ));
+    }
+    for (path, content) in files.ours() {
+        write_new(&dir.join(path), content)
+            .map_err(|error| io_fail(&format!("writing {path}"), &error))?;
+    }
+    Ok(())
 }
 
 fn write_new(target: &Path, content: &[u8]) -> io::Result<()> {
@@ -324,67 +417,32 @@ fn write_new(target: &Path, content: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-fn check_only_ours_added(
-    before: &Picture,
-    after: &Picture,
-    ours: &[EspFile],
-) -> Result<(), StepError> {
-    let mut expected = before.clone();
-    for file in ours {
-        expected.insert(file.path.to_ascii_lowercase(), file.sha256.clone());
-    }
-    if *after == expected {
-        Ok(())
-    } else {
-        Err(fail(
-            StepErrorCode::VerifyFailed,
-            "the ESP does not hold exactly its old files and ours",
-        ))
-    }
-}
-
 pub async fn remove_ours_from_windows_esp<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
-    plan: &Plan,
+    esp: &WindowsEsp,
     written: &EspWritten,
 ) -> Result<(), StepError> {
-    let partuuid = windows_esp(plan)?;
-    if partuuid != written.partuuid {
+    if esp.partuuid != written.partuuid {
         return Err(fail(
             StepErrorCode::DiskChanged,
             "the journal names another ESP",
         ));
     }
-    check_is_windows_esp(ctx, plan, partuuid).await?;
-    let esp = Esp {
-        ctx,
-        device: nodes::partuuid_path(partuuid),
-        dir: ctx.work_dir.join(MOUNT_DIR),
-    };
-    esp.mount(true).await?;
-    let removed = remove_matching(&esp.dir, &written.files).await;
+    check_is_windows_esp(ctx, esp).await?;
+    let mounted = Mounted::of(ctx, esp);
+    mounted.mount(READ_WRITE).await?;
+    let removed = remove_matching(&mounted.dir, written).await;
     let flushed = if removed.is_ok() {
-        esp.flush().await
+        mounted.flush().await
     } else {
         Ok(())
     };
-    let unmounted = esp.unmount().await;
+    let unmounted = mounted.unmount().await;
     removed?;
     flushed?;
     unmounted?;
-    esp.mount(false).await?;
-    let after = picture(&esp.dir).await;
-    esp.unmount().await?;
-    let after = after?;
-    let others_as_before = written
-        .before
-        .iter()
-        .all(|(path, sha)| after.get(path) == Some(sha));
-    let nothing_of_ours = written
-        .files
-        .iter()
-        .all(|file| !after.contains_key(&file.path.to_ascii_lowercase()));
-    if others_as_before && nothing_of_ours {
+    let after = mounted.picture_read_only().await?;
+    if after == written.before {
         Ok(())
     } else {
         Err(fail(
@@ -394,9 +452,9 @@ pub async fn remove_ours_from_windows_esp<R: Runner, D: Devices>(
     }
 }
 
-async fn remove_matching(dir: &Path, files: &[EspFile]) -> Result<(), StepError> {
+async fn remove_matching(dir: &Path, written: &EspWritten) -> Result<(), StepError> {
     let now = picture(dir).await?;
-    for file in files {
+    for file in &written.files {
         match now.get(&file.path.to_ascii_lowercase()) {
             None => {}
             Some(sha) if *sha == file.sha256 => {
@@ -411,8 +469,34 @@ async fn remove_matching(dir: &Path, files: &[EspFile]) -> Result<(), StepError>
             }
         }
     }
-    for folder in ["EFI/systemd", "loader"] {
-        let _ = fs::remove_dir(dir.join(folder));
+    let folders_before: Vec<String> = written
+        .before
+        .keys()
+        .filter_map(|path| path.rsplit_once('/').map(|(folder, _)| folder.to_owned()))
+        .collect();
+    for folder in OUR_FOLDERS {
+        let held_files_before = folders_before
+            .iter()
+            .any(|kept| kept.starts_with(&folder.to_ascii_lowercase()));
+        if !held_files_before {
+            remove_folder_if_empty(&dir.join(folder))
+                .map_err(|error| io_fail(&format!("removing {folder}"), &error))?;
+        }
     }
     Ok(())
+}
+
+fn remove_folder_if_empty(folder: &Path) -> io::Result<()> {
+    match fs::remove_dir(folder) {
+        Ok(()) => Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
 }
