@@ -9,6 +9,7 @@ members = [
     "modules/firewall",
     "modules/focus",
     "modules/github",
+    "modules/handlers",
     "modules/history",
     "modules/hypr-socket",
     "modules/inbox",
@@ -58,6 +59,7 @@ mars-core-files = { path = "modules/files" }
 mars-core-firewall = { path = "modules/firewall" }
 mars-core-focus = { path = "modules/focus" }
 mars-core-github = { path = "modules/github" }
+mars-core-handlers = { path = "modules/handlers" }
 mars-core-history = { path = "modules/history" }
 mars-core-hypr-socket = { path = "modules/hypr-socket" }
 mars-core-inbox = { path = "modules/inbox" }

@@ -399,7 +399,10 @@ fn a_symlinked_list_is_written_at_its_target() {
 }
 
 const GIO_SAYS: &str = include_str!("../../../tests/fixtures/handlers/gio_mime.tsv");
-const GIO_FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/handlers/gio");
+const GIO_FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../daemon/tests/fixtures/handlers/gio"
+);
 
 #[test]
 fn associations_match_what_gio_answers_for_the_same_lists() {

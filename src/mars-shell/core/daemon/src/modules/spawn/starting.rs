@@ -64,10 +64,7 @@ pub(super) async fn start_all(hub: &Hub, request: Request) -> Result<(), CmdErro
     Ok(())
 }
 
-pub(crate) async fn start_in_background(
-    argv: &[&str],
-    slice: Option<&str>,
-) -> Result<(), CmdError> {
+pub async fn start_in_background(argv: &[&str], slice: Option<&str>) -> Result<(), CmdError> {
     let argv: Vec<String> = argv.iter().map(ToString::to_string).collect();
     let launch = Launch {
         scope: Some(command_scope(

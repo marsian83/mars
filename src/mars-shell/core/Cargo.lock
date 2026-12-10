@@ -973,6 +973,7 @@ dependencies = [
  "mars-core-firewall",
  "mars-core-focus",
  "mars-core-github",
+ "mars-core-handlers",
  "mars-core-history",
  "mars-core-hypr-socket",
  "mars-core-inbox",
@@ -1120,6 +1121,22 @@ dependencies = [
  "mars-fetch",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-handlers"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-files",
+ "mars-core-kit",
+ "mars-core-launch",
+ "mars-core-proto",
+ "mars-core-viewer",
+ "rustix",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
