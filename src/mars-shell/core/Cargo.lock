@@ -968,6 +968,7 @@ dependencies = [
  "kamadak-exif",
  "lofty",
  "log",
+ "mars-core-inbox",
  "mars-core-kit",
  "mars-core-media",
  "mars-core-proto",
@@ -1016,6 +1017,26 @@ dependencies = [
  "mars-core-proto",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mars-core-inbox"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-media",
+ "mars-core-proto",
+ "mars-fetch",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

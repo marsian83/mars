@@ -69,7 +69,7 @@ const WAITS_ON_A_PERSON_OR_A_DOWNLOAD: [&str; 5] = [
     "inbox.media",
 ];
 
-pub(super) struct Inbox;
+pub struct Inbox;
 
 impl Module for Inbox {
     fn id(&self) -> &'static str {

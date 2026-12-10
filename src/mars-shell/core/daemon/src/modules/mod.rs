@@ -34,7 +34,6 @@ pub(super) mod helper_ops;
 mod history;
 mod hypr;
 pub(super) mod idle;
-mod inbox;
 mod input;
 mod keyring;
 mod launch;
@@ -75,6 +74,7 @@ mod windows;
 use std::sync::Arc;
 
 use crate::module::Module;
+use mars_core_inbox::modules::inbox;
 use mars_core_media::modules::media;
 
 use crate::options::{Options, Profile};

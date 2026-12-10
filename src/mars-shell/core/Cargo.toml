@@ -4,6 +4,7 @@ members = [
     "proto",
     "kit",
     "testkit",
+    "modules/inbox",
     "modules/media",
     "daemon",
     "ctl",
@@ -30,6 +31,7 @@ publish = false
 mars-core-proto = { path = "proto" }
 mars-core-kit = { path = "kit" }
 mars-core-testkit = { path = "testkit" }
+mars-core-inbox = { path = "modules/inbox" }
 mars-core-media = { path = "modules/media" }
 mars-textmatch = { path = "textmatch" }
 mars-fetch = { path = "fetch" }
