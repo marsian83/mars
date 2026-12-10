@@ -1,6 +1,11 @@
 # The installer engine: the only process that writes to disks (INSTALLER-engine 1.1). Its
 # target mounts live in its own namespace, where the live desktop can neither see nor hold them
 # and a crash drops them. It doesn't start while swap on a disk is on.
+# It also runs Repair's terminal (a root shell chrooted into the unlocked target, on the first
+# free VT from tty3, switched to and back with VT_ACTIVATE: CAP_SYS_TTY_CONFIG and the VTs) and
+# Try Mars (systemctl stop of the installer session, start of mars-session@mars). As root with
+# no CapabilityBoundingSet=, no PrivateDevices= and no DeviceAllow= it has both; keep it so: a
+# single DeviceAllow= line would deny every other device, the disks included.
 [Unit]
 Description=Mars installer engine
 Requires=mars-installd.socket

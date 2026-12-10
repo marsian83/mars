@@ -1,3 +1,6 @@
+# The live accounts and the installer's bind mounts (setup). The installers require it: one that
+# fails says why on the splash and above tty1's login prompt, instead of an installer that
+# can't run.
 [Unit]
 Description=Mars live system: its accounts and the live user's password
 DefaultDependencies=no

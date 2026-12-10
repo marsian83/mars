@@ -7,4 +7,4 @@ Description=Live user's home from the system image
 What=/dev/mapper/arch_airootfs
 Where=/home
 Type=btrfs
-Options=subvol=@home,noatime
+Options=subvol=@home,noatime,commit=120

@@ -1,11 +1,10 @@
 # Arch packages the system image carries beyond packages.txt: what an installed disk and the
 # installer need that a developer's machine doesn't. build-root installs them with the base.
+# Packages only the ISO needs are not here: syslinux and archiso's boot image hooks come from
+# the builder, and the installer session's sway rides in the live layer (build-iso).
 # the installed layout: Btrfs, its EFI partition, its firmware entry, Secure Boot keys, undo points
 btrfs-progs dosfstools efibootmgr sbctl snapper
 # the boot splash and the disk passphrase prompt (src/mars-plymouth)
 plymouth
 # shrinking Windows beside Mars (ntfsresize)
 ntfs-3g
-# the installer's session (live/): a compositor that draws without a GPU (pixman) and switches
-# the keyboard layout while it runs
-sway

@@ -1,0 +1,14 @@
+#!/bin/sh
+# The system image's file system is shrunk to its files with holes after it (build-image). The
+# live root grows over them, but by at most three quarters of the copy-on-write store in memory
+# (archiso's cowspace), so a full live root says "no space" instead of the dm-snapshot under it
+# running out and failing every write
+set -eu
+PATH=/usr/bin
+store=$(df -B1 --output=size /run/archiso/cowspace | tail -n 1)
+device=$(blockdev --getsize64 /dev/mapper/arch_airootfs)
+size=$(btrfs filesystem show --raw / | awk '$1 == "devid" { print $4; exit }')
+want=$((size + store * 3 / 4))
+[ "$want" -le "$device" ] || want=$device
+[ "$want" -gt "$size" ] || exit 0
+btrfs filesystem resize "$want" /

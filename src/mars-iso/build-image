@@ -1,29 +1,38 @@
 #!/usr/bin/env bash
 # Makes the system image from the build root: the root laid out as an installed disk holds it
 # (Btrfs, every subvolume at the top level), sealed for the installer's writer, with the package
-# store of the machine packages beside it. The ISO's live system runs from this same image, so
-# the system is on the ISO once.
-#   build-image WORK KEY     as root, after build-root and before build-iso; KEY is the
-#                            release's minisign secret key, which signs the image's manifest
+# store of the machine packages beside it, and the dm-verity hash tree the live system opens it
+# with. The ISO's live system runs from this same image, so the system is on the ISO once.
+#   build-image RELEASE_KEY     as root, after build-root and before build-iso (WORK: lib.sh);
+#                               RELEASE_KEY is the release's minisign secret key, matching
+#                               src/mars-installer/release.pub of the bundle's commit
 set -euo pipefail
-work=${1:?usage: build-image WORK KEY}
-key=$(realpath "${2:?usage: build-image WORK KEY}")
-root=$work/x86_64/airootfs
+here=$(dirname "$(realpath "$0")")
+. "$here/lib.sh"
+key=$(realpath "${1:?usage: build-image RELEASE_KEY}")
 store=$work/store
 tree=$work/image-tree
 raw=$work/image/airootfs.img
 medium=$work/medium
-release_key=$(realpath "$(dirname "$0")/../mars-installer/release.pub")
-user=mars
+installer=$src/src/mars-installer
+bin=$work/installer-bin
+# The holes after the file system (below): how far the live root can grow
+live_room=$((6 * 1024 * 1024 * 1024))
 
-[ "$EUID" = 0 ] || { echo "build-image: run as root" >&2; exit 1; }
-[ -e "$work/built-root" ] || { echo "build-image: no finished root in $work (run build-root)" >&2; exit 1; }
-for tool in mkfs.btrfs repo-add mksquashfs minisign mars-image-seal; do
-  command -v "$tool" >/dev/null || { echo "build-image: $tool missing" >&2; exit 1; }
+need_root
+[ -e "$work/built-root" ] || die "no finished root in $work (run build-root)"
+need_tools mkfs.btrfs repo-add mksquashfs minisign veritysetup cargo
+compgen -G "$store/*.pkg.tar.zst" >/dev/null || die "the package store $store is empty"
+
+# The installer's programs and the seal tool, built from the bundle's commit: the engine carries
+# its release.pub, which is the key the seal checks the manifest's signature against below
+cargo build --release --locked --quiet --manifest-path "$installer/Cargo.toml" --target-dir "$work/target" \
+  -p mars-installd -p mars-installer-text -p mars-image-writer
+install -d "$bin"
+for program in mars-installd mars-installer-text mars-image-seal; do
+  install -m 0755 "$work/target/release/$program" "$bin/$program"
 done
-compgen -G "$store/*.pkg.tar.zst" >/dev/null || { echo "build-image: the package store $store is empty" >&2; exit 1; }
-
-in_root() { systemd-nspawn --quiet --register=no --timezone=off --resolv-conf=off --link-journal=no -D "$root" "$@"; }
+seal=$bin/mars-image-seal
 
 # What an installed disk needs that setup.sh doesn't install: the undo (its boot image hook) and
 # the boot splash. Then the image's own settings: systemd's boot image, so sd-encrypt asks for
@@ -65,6 +74,7 @@ IMAGE
 # image without naming one
 rm -rf "$tree"
 install -d "$tree"
+on_exit 'rm -rf "$tree"'
 cp -a --reflink=auto "$root" "$tree/@"
 subvolume_of() {
   local path=$1 subvolume=$2
@@ -77,6 +87,7 @@ subvolume_of var/log @log
 install -d -m 0755 "$tree/@snapshots" "$tree/@swap" "$tree/@/.snapshots" "$tree/@/swap" "$tree/@/efi"
 install -d -m 0700 "$tree/@boot-state" "$tree/@/var/lib/mars-boot"
 find "$tree/@log" -type f -delete
+# /boot is empty: the installer makes the installed system's boot image there
 for dir in "$tree/@cache/pacman/pkg" "$tree/@/boot" "$tree/@/var/tmp" "$tree/@/tmp"; do
   if [ -d "$dir" ]; then find "$dir" -mindepth 1 -delete; fi
 done
@@ -85,13 +96,18 @@ rm -rf "$tree/@/var/lib/pacman/sync" "$tree/@/var/lib/systemd/random-seed"
 echo uninitialized >"$tree/@/etc/machine-id"
 
 # Built at zstd 15 (the level costs only build time; files the installed system writes later get
-# level 1) and shrunk to its contents: the installer grows it to the disk
+# level 1) and shrunk to its contents: the installer grows it to the disk. Metadata single, not
+# DUP: a second copy of every metadata block would ride on the ISO for nothing. Then holes after
+# the file system: nearly free in the squashfs (a block that is all zeros is not stored), and
+# the room the live root grows into at boot (mars-live-grow.service), which the file system,
+# shrunk, doesn't cover
 install -d "$work/image"
 rm -f "$raw"
 truncate -s "$(($(du -sb "$tree" | cut -f1) * 2))" "$raw"
-mkfs.btrfs --quiet --rootdir "$tree" --compress zstd:15 --shrink --features block-group-tree \
+mkfs.btrfs --quiet --rootdir "$tree" --compress zstd:15 --shrink --metadata single --features block-group-tree \
   --subvol default:@ --subvol rw:@home --subvol rw:@snapshots --subvol rw:@log --subvol rw:@cache \
   --subvol rw:@swap --subvol rw:@boot-state "$raw"
+truncate -s "+$live_room" "$raw"
 rm -rf "$tree"
 
 # The machine packages (graphics, by maker) as a pacman repository the installer adds from: each
@@ -101,16 +117,31 @@ install -d "$medium/x86_64" "$medium/store"
 cp -al "$store/." "$medium/store/"
 repo-add --quiet --include-sigs "$medium/store/mars-machine.db.tar.zst" "$medium"/store/*.pkg.tar.zst
 
-# The writer's seal tool (src/mars-installer/writer): x86_64/airootfs.sfs is a squashfs holding
+# The writer's seal (src/mars-installer/writer): x86_64/airootfs.sfs is a squashfs holding
 # the raw image under its own name (airootfs.img: archiso mounts that one as the live root) with
-# its block sums; mars-image/manifest and its signature cover that file and every file in store/.
+# its block sums after it
+"$seal" image "$raw" "$medium/x86_64/airootfs.sfs"
+rm -f "$raw"
+
+# The live root's dm-verity hash tree, beside it: the boot image Secure Boot trusts carries the
+# root hash (mars.verity= on its command line) and the mars-live hook opens airootfs.sfs through
+# it, so every block the live system reads is checked as it is read and nothing reads the whole
+# image at boot. It covers the squashfs's whole 4096-byte blocks; the seal's block sums after
+# them (the last part block) are the writer's, which checks the manifest's hash of the file
+sfs=$medium/x86_64/airootfs.sfs
+data_blocks=$(($(stat -c %s "$sfs") / 4096))
+roothash=$(veritysetup format --data-block-size=4096 --hash-block-size=4096 --data-blocks="$data_blocks" \
+  "$sfs" "$medium/x86_64/airootfs.verity" | sed -n 's/^Root hash:[[:space:]]*//p')
+[[ $roothash =~ ^[0-9a-f]{64}$ ]] || die "veritysetup gave no root hash"
+echo "$roothash" >"$work/roothash"
+
+# mars-image/manifest and its signature cover the image, its hash tree and every file in store/.
 # The signature is checked against the public key the installer is built with, so a key that
 # doesn't match it stops the build here, not the install
-mars-image-seal image "$raw" "$medium/x86_64/airootfs.sfs"
-mars-image-seal manifest --secret-key "$key" --public-key "$release_key" "$medium" x86_64/airootfs.sfs store
-for file in x86_64/airootfs.sfs mars-image/manifest mars-image/manifest.minisig; do
-  [ -f "$medium/$file" ] || { echo "build-image: the seal left no $file" >&2; exit 1; }
+"$seal" manifest --secret-key "$key" --public-key "$installer/release.pub" "$medium" \
+  x86_64/airootfs.sfs x86_64/airootfs.verity store
+for file in x86_64/airootfs.sfs x86_64/airootfs.verity mars-image/manifest mars-image/manifest.minisig; do
+  [ -f "$medium/$file" ] || die "the seal left no $file"
 done
-rm -f "$raw"
 touch "$work/built-image"
-echo "build-image: done, $medium"
+echo "build-image: done, $medium (root hash $roothash)"

@@ -1,0 +1,10 @@
+# The live user's caches, in memory and capped, so a browser or thumbnails never fill the
+# copy-on-write store under the live root
+[Unit]
+Description=Live user's caches, in memory
+
+[Mount]
+What=tmpfs
+Where=/home/mars/.cache
+Type=tmpfs
+Options=mode=0700,size=20%,nosuid,nodev,X-mount.owner=mars,X-mount.group=mars

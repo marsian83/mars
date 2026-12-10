@@ -1,21 +1,25 @@
-# The text installer on tty1: from the boot entry "Install Mars (text)" (mars.installer=text),
-# or when the graphical one can't start. It has every screen the graphical one has and talks
-# to the same engine, so it can also take over an install the graphical one left.
+# The text installer on tty2, in every mode: it has every screen the graphical one has and talks
+# to the same engine, so it can also take over an install the graphical one left. It waits for
+# Enter first (text-installer), so it never takes control from someone using tty1; the
+# installer's own takeover question covers an install another window holds.
 [Unit]
 Description=Mars installer (text)
-After=systemd-user-sessions.service plymouth-quit.service getty@tty1.service mars-live-setup.service
-Conflicts=getty@tty1.service mars-installer-session.service
+Requires=mars-live-setup.service
+After=systemd-user-sessions.service systemd-logind.service mars-live-setup.service
+Conflicts=getty@tty2.service
 
 [Service]
 User=mars-live
-ExecStart=/usr/lib/mars-installer/mars-installer-text
-TTYPath=/dev/tty1
+PAMName=mars-session
+ExecStart=/usr/lib/mars-live/text-installer
+TTYPath=/dev/tty2
 TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
 StandardInput=tty-force
 StandardOutput=tty
 StandardError=journal
-UtmpIdentifier=tty1
+UtmpIdentifier=tty2
 UtmpMode=user
-Restart=on-failure
+Restart=always
+RestartSec=1

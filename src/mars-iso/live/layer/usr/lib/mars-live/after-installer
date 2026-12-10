@@ -1,0 +1,9 @@
+#!/bin/sh
+# After the graphical installer's session: when the installer quit by itself (a clean exit, not
+# a stop from Try Mars or a power-off), tty1 would stay black, so the screen goes to tty2, where
+# the text installer offers to start, power off or go back to the graphical one
+PATH=/usr/bin
+if [ "$EXIT_CODE" = exited ] && [ "$EXIT_STATUS" = 0 ]; then
+  systemctl --no-block start mars-installer-text-first.service
+fi
+exit 0

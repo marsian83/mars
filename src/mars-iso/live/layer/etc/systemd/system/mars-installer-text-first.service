@@ -1,0 +1,10 @@
+# The screen goes to the text installer (tty2): from BIOS's "Install Mars (text)", or when the
+# graphical installer can't start or was quit
+[Unit]
+Description=Mars installer: show the text installer
+Wants=mars-installer-text.service
+After=mars-installer-text.service plymouth-quit.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chvt 2

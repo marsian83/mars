@@ -1,0 +1,9 @@
+# The live system's logs, in memory and capped, so they never fill the copy-on-write store
+[Unit]
+Description=Live system's logs, in memory
+
+[Mount]
+What=tmpfs
+Where=/var/log
+Type=tmpfs
+Options=mode=0755,size=128M,nosuid,nodev,noexec

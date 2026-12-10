@@ -1,0 +1,20 @@
+#!/bin/sh
+# tty2: the text installer starts on Enter, so it never takes control from someone on tty1;
+# the installer itself asks before taking over an install another window holds. Also the way
+# back from a quit graphical installer: power off, restart, or the graphical installer again
+# (the polkit rule lets mars-live start that one unit).
+PATH=/usr/bin
+printf '\033[H\033[2J'
+printf 'Mars installer\n\n'
+printf '  Enter        install Mars here, in text\n'
+printf '  g, Enter     the graphical installer\n'
+printf '  r, Enter     restart the computer\n'
+printf '  o, Enter     power off\n\n'
+read -r answer || exit 1
+case $answer in
+  '') exec /usr/lib/mars-installer/mars-installer-text ;;
+  g) systemctl --no-block start mars-installer-session.service && chvt 1 ;;
+  r) systemctl reboot ;;
+  o) systemctl poweroff ;;
+esac
+exit 0

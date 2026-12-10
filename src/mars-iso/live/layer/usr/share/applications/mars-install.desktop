@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install Mars
+Comment=Install Mars on this computer
+Exec=systemctl --no-block start mars-installer-session.service
+Icon=system-software-install
+Categories=System;

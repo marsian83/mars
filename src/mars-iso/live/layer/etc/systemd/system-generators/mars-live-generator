@@ -1,7 +1,11 @@
 #!/bin/sh
-# What the live system starts, from the boot entry's words: the installer (no word), the text
-# installer (mars.installer=text) or the desktop (mars.live=try). The system image's own
-# boot-time jobs for an installed disk (undo, swap) are masked: the live system has no disk swap.
+# What the live system starts. UEFI boots one way, with no menu (Secure Boot's shim starts one
+# signed boot image), so the graphical installer is the default and the live system offers the
+# rest: Try Mars from the installer (the engine's TryMars starts mars-session@mars), and the text
+# installer, which always waits on tty2. BIOS's menu (syslinux) still passes a word: the text
+# installer first (mars.installer=text, which switches to tty2) or the desktop (mars.live=try).
+# The system image's own boot-time jobs for an installed disk (undo, swap) are masked: the live
+# system has no disk swap.
 set -eu
 normal=$1
 early=$2
@@ -14,25 +18,31 @@ for word in $(cat /proc/cmdline); do
 done
 
 want() {
-  mkdir -p "$normal/$1.wants"
-  ln -sf "/etc/systemd/system/$2" "$normal/$1.wants/$2"
+  target=$1
+  shift
+  mkdir -p "$normal/$target.wants"
+  for unit in "$@"; do
+    ln -sf "/etc/systemd/system/$unit" "$normal/$target.wants/$unit"
+  done
 }
 
 mask() {
   ln -sf /dev/null "$early/$1"
 }
 
-want local-fs.target home.mount
-want sysinit.target mars-live-setup.service
+want local-fs.target home.mount var-log.mount home-mars-.cache.mount
+want sysinit.target mars-live-setup.service mars-live-grow.service
 want sockets.target mars-installd.socket
-want multi-user.target mars-medium-verify.service
-want multi-user.target mars-luks-calibrate.service
-want multi-user.target mars-hw-probe.service
+want multi-user.target mars-medium-verify.service mars-luks-calibrate.service mars-hw-probe.service \
+  mars-installer-text.service
 case $mode in
   install) want graphical.target mars-installer-session.service ;;
-  text) want graphical.target mars-installer-text.service ;;
+  text) want graphical.target mars-installer-text-first.service ;;
+  try) want graphical.target mars-session@mars.service ;;
 esac
-[ "$mode" = try ] || mask mars-session@mars.service
+# tty2 is the text installer's: no login prompt there
+mask getty@tty2.service
+mask autovt@tty2.service
 
 for unit in mars-undo-mark.service mars-undo-check.service mars-undo-after.service mars-undo-sleep.service; do
   mask "$unit"

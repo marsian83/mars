@@ -1,18 +1,45 @@
 #!/bin/sh
 # What the live system has beyond the system image, made at each start: the image carries no
-# live account changes, so an install never inherits them.
+# live account changes, so an install never inherits them. The installers require this; when
+# something they need is missing, the reason shows on the splash and above tty1's login prompt.
 set -eu
 PATH=/usr/bin
+home=/home/mars
+data=/usr/share/mars/installer
+scheme=$home/stow/theme/schemes/mars.toml
+
+fail() {
+  reason="Mars can't start its installer: $1. Make the USB stick again from a release."
+  echo "mars-live setup: $1" >&2
+  plymouth display-message --text="$reason" 2>/dev/null || true
+  install -d /run/issue.d
+  printf '%s\n\n' "$reason" >/run/issue.d/50-mars-live.issue
+  exit 1
+}
+
 systemd-sysusers /etc/sysusers.d/mars-live.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/mars-live.conf
 echo mars:mars | chpasswd
 # no welcome.json is a machine the Welcome is done with: a live session is not a first login
-rm -f /home/mars/.local/state/mars/welcome.json
+rm -f "$home/.local/state/mars/welcome.json"
+# The depth effects' model would download into memory: off in the live session (build-root left
+# the image with the line setup.sh gives a new machine)
+settings=$home/.config/mars/settings.toml
+if [ -f "$settings" ]; then
+  sed -i 's/^off = \["dictation"\]$/off = ["dictation", "depth"]/' "$settings"
+fi
+
 # The graphical installer is the image's own mars-ui, run as mars-live: bind mounts show it and
 # the data it reads under /usr, where mars-live can reach them, without a second copy on the
-# medium. Mars's wallpaper is the only one a theme ships with; the others show their colours.
-home=/home/mars
-data=/usr/share/mars/installer
+# medium. Mars's wallpaper is the only one a theme ships with (its scheme's default_wallpaper);
+# the others show their colours.
+[ -f "$scheme" ] || fail "$scheme is missing"
+wallpaper=$(sed -n 's/^default_wallpaper = "\(.*\)"$/\1/p' "$scheme")
+[ -n "$wallpaper" ] || fail "$scheme names no default_wallpaper"
+wallpaper=/usr/share/mars/wallpapers/$wallpaper
+for source in "$home/.local/bin/mars-ui" "$home/stow/theme/schemes" "$home/stow/mars/.local/share/mars/welcome" "$wallpaper"; do
+  [ -e "$source" ] || fail "$source is missing"
+done
 bind() {
   if [ -d "$1" ]; then
     install -d "$2"
@@ -26,4 +53,4 @@ bind "$home/.local/bin/mars-ui" /usr/lib/mars-installer/mars-ui
 bind "$home/stow/theme/schemes" "$data/themes"
 bind "$home/stow/mars/.local/share/mars/welcome" "$data/welcome"
 install -d "$data/wallpapers"
-ln -sf /usr/share/mars/wallpapers/marsian83/mars-wallpapers/olympus-mons.jpg "$data/wallpapers/mars.jpg"
+ln -sf "$wallpaper" "$data/wallpapers/mars.jpg"

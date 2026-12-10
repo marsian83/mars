@@ -1,5 +1,47 @@
 #!/usr/bin/ash
+# Runs last of the boot image's hooks, in the same shell as archiso's, whose variables and
+# functions it changes (build-iso pins archiso's hook by its hash, as this relies on its insides).
+
+run_hook() {
+    # The live system's writes stay in memory, in archiso's copy-on-write store: half the memory
+    # unless the command line names a size (memory is used only as it is written). The image
+    # stays on the medium, which the installer reads (copytoram would unmount it)
+    if [ -z "$(getarg cow_spacesize)" ]; then
+        cow_spacesize="$(($(awk '$1 == "MemTotal:" { print $2 }' /proc/meminfo) * 512))"
+    fi
+    copytoram="n"
+}
+
+mars_live_fail() {
+    plymouth display-message --text="$1" 2>/dev/null
+    err "$1"
+    launch_interactive_shell
+}
+
+# archiso's: mounts the squashfs it found on the medium. Here it is opened through dm-verity
+# first, with the root hash from the command line the boot image carries, so every block read
+# from the medium is checked against the image this boot image was built with
+_mnt_fs() {
+    local sfs="${1}"
+    local mnt="${2}"
+    local hashes="${sfs%.sfs}.verity"
+    local roothash data_dev hash_dev
+    roothash="$(getarg mars.verity)"
+    if [ -z "${roothash}" ] || [ ! -f "${hashes}" ]; then
+        mars_live_fail "This USB stick's Mars image can't be checked. Make the stick again."
+    fi
+    data_dev="$(losetup --find --show --read-only -- "${sfs}")"
+    hash_dev="$(losetup --find --show --read-only -- "${hashes}")"
+    if ! veritysetup open "${data_dev}" mars-live-image "${hash_dev}" "${roothash}"; then
+        mars_live_fail "This USB stick's Mars image doesn't match its start-up files. Make the stick again."
+    fi
+    _mnt_dev "/dev/mapper/mars-live-image" "${mnt}" "-r" "defaults"
+}
 
 run_latehook() {
     cp -a /mars-iso/layer/. /new_root/
+    # The desktop starts when the live system asks for it (Try Mars), not with the boot
+    rm -f /new_root/etc/systemd/system/graphical.target.wants/mars-session@*.service
+    # Fewer writes into the copy-on-write store in memory
+    mount -o remount,noatime,commit=120 /new_root
 }

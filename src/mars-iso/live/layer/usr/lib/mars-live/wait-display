@@ -1,0 +1,27 @@
+#!/bin/sh
+# Waits for the display's own driver (/dev/mars/display, 74-mars-display.rules), at most 90 s,
+# and only while a graphics card is still getting one: a card with a driver bound, or one a
+# module matches (udev is loading it). With none (only the firmware's picture, or no display at
+# all) it returns at once, and has-display decides. A wait longer than 3 s says so on the splash.
+PATH=/usr/bin
+message="Starting the graphics driver"
+shown=
+pending() {
+  for dev in /sys/bus/pci/devices/*; do
+    case $(cat "$dev/class" 2>/dev/null) in 0x03*) ;; *) continue ;; esac
+    [ -e "$dev/driver" ] && return 0
+    modprobe -qR "$(cat "$dev/modalias" 2>/dev/null)" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+waited=0
+while [ ! -e /dev/mars/display ] && [ "$waited" -lt 90 ] && pending; do
+  if [ "$waited" = 3 ]; then
+    plymouth display-message --text="$message" 2>/dev/null
+    shown=1
+  fi
+  udevadm wait --timeout=1 /dev/mars/display 2>/dev/null
+  waited=$((waited + 1))
+done
+[ -z "$shown" ] || plymouth hide-message --text="$message" 2>/dev/null
+exit 0

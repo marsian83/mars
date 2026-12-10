@@ -1,0 +1,13 @@
+// The live system only (src/mars-iso/live): the way back to the installer. The live user's
+// desktop ("Install Mars") and the text installer on tty2 (mars-live) may start the installer
+// session, that one unit, from the seat. It runs fixed code as mars-live and stops the desktop
+// (Conflicts=), so it gives nothing the live user, whose password is known, doesn't have.
+polkit.addRule(function (action, subject) {
+  if (action.id == "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") == "mars-installer-session.service" &&
+      action.lookup("verb") == "start" &&
+      (subject.user == "mars" || subject.user == "mars-live") &&
+      subject.local && subject.active) {
+    return polkit.Result.YES;
+  }
+});
