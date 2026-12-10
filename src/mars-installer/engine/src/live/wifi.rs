@@ -152,6 +152,8 @@ fn iwd_failed(why: &str, effect: &DiskEffect) -> StepError {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use zbus::zvariant::ObjectPath;
 
     use super::*;
@@ -181,8 +183,8 @@ mod tests {
     #[tokio::test]
     async fn the_chosen_network_is_copied_by_its_name_or_the_step_fails() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("=436166c3a9.psk"), "[Security]\n").unwrap();
-        std::fs::write(dir.path().join("Guest.open"), "").unwrap();
+        fs::write(dir.path().join("=436166c3a9.psk"), "[Security]\n").unwrap();
+        fs::write(dir.path().join("Guest.open"), "").unwrap();
         let effect = DiskEffect::Untouched;
         assert_eq!(
             profile_named(dir.path(), "Café", &effect).await.unwrap(),
