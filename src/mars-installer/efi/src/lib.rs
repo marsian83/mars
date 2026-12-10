@@ -13,6 +13,7 @@ mod snapshot;
 mod store;
 mod ucs2;
 mod variable;
+mod variable_files;
 
 pub use boot_number::BootNumber;
 pub use boot_number::NotABootNumber;

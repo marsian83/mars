@@ -350,3 +350,26 @@ fn the_store_writes_only_our_own_variables() {
             .is_some()
     );
 }
+
+#[test]
+fn our_variable_is_written_again_although_the_kernel_made_it_immutable() {
+    let dir = TempDir::new().unwrap();
+    let store = DirStore::new(dir.path().to_owned());
+    let name = VariableName::mars("MarsInstall");
+    store.write(&name, &Variable::stored(vec![1])).unwrap();
+    assert!(store.is_immutable(&name));
+    store.write(&name, &Variable::stored(vec![2])).unwrap();
+    assert_eq!(store.read(&name).unwrap().unwrap().data, [2]);
+}
+
+#[test]
+fn a_variable_left_by_an_earlier_boot_is_replaced_and_deleted() {
+    let dir = TempDir::new().unwrap();
+    let store = DirStore::new(dir.path().to_owned());
+    let name = VariableName::mars("MarsInstall");
+    store.put(&name, &Variable::stored(vec![1])).unwrap();
+    store.write(&name, &Variable::stored(vec![2])).unwrap();
+    store.put(&name, &Variable::stored(vec![3])).unwrap();
+    store.delete(&name).unwrap();
+    assert!(store.read(&name).unwrap().is_none());
+}

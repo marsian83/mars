@@ -1,6 +1,7 @@
 use std::fs;
 use std::fs::File;
 use std::io;
+use std::path::Path;
 use std::path::PathBuf;
 
 use rustix::fs::IFlags;
@@ -12,6 +13,8 @@ use crate::VariableName;
 use crate::VariableStore;
 use crate::store::not_a_variable;
 use crate::store::refuse_unless_ours;
+use crate::variable_files;
+use crate::variable_files::VariableFiles;
 
 const EFIVARFS: &str = "/sys/firmware/efi/efivars";
 const NEW_VARIABLE_MODE: u32 = 0o644;
@@ -30,6 +33,33 @@ impl Efivarfs {
 
     fn path_of(&self, name: &VariableName) -> PathBuf {
         self.dir.join(name.to_string())
+    }
+}
+
+struct KernelFiles;
+
+impl VariableFiles for KernelFiles {
+    fn clear_immutable(&self, path: &Path) -> io::Result<()> {
+        let file = match File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let flags = rustix::fs::ioctl_getflags(&file)?;
+        if flags.contains(IFlags::IMMUTABLE) {
+            rustix::fs::ioctl_setflags(&file, flags - IFlags::IMMUTABLE)?;
+        }
+        Ok(())
+    }
+
+    fn write_contents(&self, path: &Path, bytes: &[u8]) -> io::Result<usize> {
+        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::CLOEXEC;
+        let file = rustix::fs::open(path, flags, Mode::from_raw_mode(NEW_VARIABLE_MODE))?;
+        Ok(rustix::io::write(&file, bytes)?)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        fs::remove_file(path)
     }
 }
 
@@ -58,39 +88,11 @@ impl VariableStore for Efivarfs {
 
     fn write(&self, name: &VariableName, variable: &Variable) -> io::Result<()> {
         refuse_unless_ours(name)?;
-        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::CLOEXEC;
-        let file = rustix::fs::open(
-            self.path_of(name),
-            flags,
-            Mode::from_raw_mode(NEW_VARIABLE_MODE),
-        )?;
-        let bytes = variable.to_efivarfs();
-        let written = rustix::io::write(&file, &bytes)?;
-        if written == bytes.len() {
-            Ok(())
-        } else {
-            Err(io::Error::new(
-                io::ErrorKind::WriteZero,
-                format!(
-                    "the firmware took {written} of {} bytes of {name}",
-                    bytes.len()
-                ),
-            ))
-        }
+        variable_files::replace_variable(&KernelFiles, &self.path_of(name), name, variable)
     }
 
     fn delete(&self, name: &VariableName) -> io::Result<()> {
         refuse_unless_ours(name)?;
-        let path = self.path_of(name);
-        let file = match File::open(&path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        let flags = rustix::fs::ioctl_getflags(&file)?;
-        if flags.contains(IFlags::IMMUTABLE) {
-            rustix::fs::ioctl_setflags(&file, flags - IFlags::IMMUTABLE)?;
-        }
-        fs::remove_file(path)
+        variable_files::delete_variable(&KernelFiles, &self.path_of(name))
     }
 }
