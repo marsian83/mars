@@ -99,10 +99,11 @@ boot() {
   [ -n "$(preset_units)" ] && pass "the preset lists $(preset_units | wc -l) units" || fail "a Mars preset in /usr/lib/systemd/user-preset"
   problems=$(for unit in $(preset_units); do
     systemctl --user cat "$unit" >/dev/null 2>&1 || { echo "$unit: no such unit"; continue; }
+    cond=$(systemctl --user show -P ConditionResult "$unit")
+    [ "$cond" = no ] && continue
     [ "$(systemctl --user is-enabled "$unit" 2>/dev/null)" = enabled ] || echo "$unit: $(systemctl --user is-enabled "$unit" 2>&1)"
     active=$(systemctl --user show -P ActiveState "$unit") type=$(systemctl --user show -P Type "$unit")
-    result=$(systemctl --user show -P Result "$unit") cond=$(systemctl --user show -P ConditionResult "$unit")
-    [ "$cond" = no ] && continue
+    result=$(systemctl --user show -P Result "$unit")
     case $unit:$active:$type:$result in
       *:active:*) ;;
       *.service:inactive:oneshot:success) ;;
@@ -159,7 +160,7 @@ files() {
   mapfile -t pkgs < <(pacman -Qq | grep -E '^mars($|-)')
   [ ${#pkgs[@]} -gt 0 ] && pass "installed: ${pkgs[*]}" || { fail "mars packages installed"; return; }
   lines "pacman -Qkk mars*: nothing missing or altered" \
-    "$(pacman -Qkk "${pkgs[@]}" 2>&1 | grep -vE '^[^ ]+: [0-9]+ total files, 0 altered files$')"
+    "$(pacman -Qkk "${pkgs[@]}" 2>&1 | grep -vE '^[^ ]+: [0-9]+ total files, 0 altered files$|^warning: database file for .* does not exist')"
 
   # what is in the home folder that useradd's skeleton didn't put there
   local new
@@ -172,26 +173,32 @@ files() {
   for stub in .config/hypr/hyprland.lua .config/hypr/user.lua .config/hypr/monitors.lua .config/hypr/idle-steps.conf; do
     expect "first login made ~/$stub" test -f "$home/$stub" -a ! -L "$home/$stub"
   done
-  # programs in home: none of Mars's are copied there
+  # programs in home: none of Mars's are copied there (Oh My Zsh is downloaded there, with git's
+  # sample hooks)
   lines "no programs in the home folder" "$(cd "$home" && while IFS= read -r f; do
+    [[ $f == ./.oh-my-zsh/* ]] && continue
     [ -f "$f" ] && [ ! -L "$f" ] && [ -x "$f" ] && echo "$f"
   done <<<"$new")"
-  # links into /usr: only the D-Bus activation files first login links
-  lines "no links into /usr but first login's D-Bus files" "$(cd "$home" && while IFS= read -r f; do
+  # links into /usr: only the D-Bus activation files and VS Code's picture first login links
+  lines "no links into /usr but first login's" "$(cd "$home" && while IFS= read -r f; do
     [ -L "$f" ] || continue
     case $f:$(readlink "$f") in
       ./.local/share/dbus-1/services/*:/usr/share/mars/dbus/*) ;;
+      ./.config/Code/User/ethereum.png:/usr/share/mars/vscode/ethereum.png) ;;
       *:/usr/*) echo "$f -> $(readlink "$f")" ;;
     esac
   done <<<"$new")"
-  # copies of packaged files (by content; tiny files could match by chance)
+  # copies of packaged files (by content; tiny files could match by chance), but first login's
+  # copies of the files whose apps read only their own, and mars-theme's renders of a template
+  # that has nothing to fill in
   local packaged copies
   packaged=$(pacman -Qlq "${pkgs[@]}" | while IFS= read -r f; do
     [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %s "$f")" -ge 64 ] && [ "$(stat -c %s "$f")" -le 8000000 ] && echo "$f"
   done | xargs -r -d '\n' sha256sum | sort)
   copies=$(cd "$home" && while IFS= read -r f; do
     [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %s "$f")" -ge 64 ] && sha256sum "$f"
-  done <<<"$new" | sort | join -o 1.2,2.2 - <(echo "$packaged") 2>/dev/null)
+  done <<<"$new" | sort | join -o 1.2,2.2 - <(echo "$packaged") 2>/dev/null |
+    grep -vE '^\./(\.zshrc|\.config/(btop/btop\.conf|Code/User/settings\.json|code-flags\.conf|electron-flags\.conf)) |^[^ ]+ /usr/share/mars/theme/templates/')
   lines "no copies of packaged files in the home folder" "$copies"
 }
 

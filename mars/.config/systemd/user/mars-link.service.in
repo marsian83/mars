@@ -1,10 +1,11 @@
 # mars-link (src/mars-link): the private link to paired phones and tablets, over the cable, a
 # shared network or the laptop's direct Wi-Fi group. src/mars-link/install.sh enables it once
-# it's built (setup.sh runs that).
+# it's built (setup.sh runs that). Without the mars-link package it doesn't start.
 [Unit]
 Description=Phones and tablets: the private link to paired devices
 After=graphical-session.target
 PartOf=graphical-session.target
+ConditionPathExists=@MARS_PREFIX@/lib/mars/libexec/mars-link
 
 [Service]
 Environment=MARS_PREFIX=@MARS_PREFIX@
