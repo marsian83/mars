@@ -36,6 +36,7 @@ pub mod write_image;
 
 pub use beside_partition::partition_beside;
 pub use beside_partition::undo_beside_partitions;
+pub use beside_partition::undo_recorded_partitions;
 pub use beside_preflight::preflight_beside;
 pub use context::StepContext;
 pub use disk_reads::DiskReads;

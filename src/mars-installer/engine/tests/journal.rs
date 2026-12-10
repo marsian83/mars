@@ -6,6 +6,8 @@ use std::path::Path;
 use mars_efi::DirStore;
 use mars_install_proto::DiskId;
 use mars_install_proto::PlanBody;
+use mars_install_proto::PlannedShrink;
+use mars_install_proto::ShrinkFs;
 use mars_install_proto::TypedWord;
 use mars_installd::journal::DiskJournal;
 use mars_installd::journal::InstallId;
@@ -15,6 +17,7 @@ use mars_installd::journal::JOURNAL_FORMAT;
 use mars_installd::journal::JournalRecord;
 use mars_installd::journal::NvramRecord;
 use mars_installd::journal::Phase;
+use mars_installd::journal::RecordedPartition;
 use mars_installd::journal::RootName;
 use mars_installd::journal::StepName;
 use mars_installd::journal::newest_valid;
@@ -163,9 +166,16 @@ fn the_nvram_record_is_written_read_back_and_deleted() {
         mode: InstallMode::Beside,
         phase: Phase::Preflight,
         shrink: None,
+        partitions: Vec::new(),
     };
     nvram.write(&store).unwrap();
-    assert_eq!(NvramRecord::read(&store).unwrap(), Some(nvram));
+    assert_eq!(NvramRecord::read(&store).unwrap(), Some(nvram.clone()));
+    let next = NvramRecord {
+        phase: Phase::ShrinkPlanned,
+        ..nvram
+    };
+    next.write(&store).unwrap();
+    assert_eq!(NvramRecord::read(&store).unwrap(), Some(next));
     NvramRecord::delete(&store).unwrap();
     assert_eq!(NvramRecord::read(&store).unwrap(), None);
     store.fill_up();
@@ -176,10 +186,43 @@ fn the_nvram_record_is_written_read_back_and_deleted() {
             mode: InstallMode::Beside,
             phase: Phase::Preflight,
             shrink: None,
+            partitions: Vec::new(),
         }
         .write(&store)
         .is_err()
     );
+}
+
+#[test]
+fn a_beside_record_with_its_shrink_and_both_partitions_fits_the_firmware() {
+    let dir = TempDir::new().unwrap();
+    let store = DirStore::new(dir.path().to_owned());
+    let partuuid = "5d0f4b2a-3c1e-4f6a-8b9c-0d1e2f3a4b5c";
+    let partition = |number| RecordedPartition {
+        number,
+        partuuid: partuuid.to_owned(),
+        start_bytes: u64::MAX,
+        size_bytes: u64::MAX,
+    };
+    let record = NvramRecord {
+        install_id: InstallId::random(),
+        disk_guid: partuuid.to_owned(),
+        mode: InstallMode::Beside,
+        phase: Phase::PartitionsPlanned,
+        shrink: Some(PlannedShrink {
+            partition: 128,
+            partuuid: partuuid.to_owned(),
+            path: "/dev/nvme0n1p128".to_owned(),
+            fs: ShrinkFs::Ntfs,
+            start_bytes: u64::MAX,
+            old_size_bytes: u64::MAX,
+            new_fs_bytes: u64::MAX,
+            new_size_bytes: u64::MAX,
+            checked_superblock: Some("0".repeat(64)),
+        }),
+        partitions: vec![partition(129), partition(130)],
+    };
+    record.write(&store).unwrap();
 }
 
 #[test]

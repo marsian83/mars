@@ -94,6 +94,7 @@ impl Shrinking {
             mode: InstallMode::Beside,
             phase: Phase::Preflight,
             shrink: Some(self.shrink()),
+            partitions: Vec::new(),
         };
         let chosen = ChosenDisk {
             id: self.rig.specs[0].id(),

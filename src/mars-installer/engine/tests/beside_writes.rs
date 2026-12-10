@@ -38,9 +38,12 @@ use mars_install_proto::PlannedPartition;
 use mars_installd::journal::DiskJournal;
 use mars_installd::journal::EspWritten;
 use mars_installd::journal::InstallId;
+use mars_installd::journal::InstallMode;
 use mars_installd::journal::JOURNAL_FORMAT;
 use mars_installd::journal::JournalRecord;
+use mars_installd::journal::NvramRecord;
 use mars_installd::journal::Phase;
+use mars_installd::journal::RecordedPartition;
 use mars_installd::plan::ChosenDisk;
 use mars_installd::steps::FirmwareEntry;
 use mars_installd::steps::StepError;
@@ -56,6 +59,7 @@ use mars_installd::steps::esp_windows::remove_ours_from_windows_esp;
 use mars_installd::steps::firmware_entry::LOADER_PATH;
 use mars_installd::steps::partition_beside;
 use mars_installd::steps::undo_beside_partitions;
+use mars_installd::steps::undo_recorded_partitions;
 use mars_installd::table::Gpt;
 use mars_installd::table::GptEntry;
 use serde_json::Value;
@@ -610,4 +614,65 @@ fn a_failed_unmount_is_told_beside_the_error_it_followed() {
             .any(|line| line.contains("cleaning up failed too") && line.contains(&umount)),
         "{tail:?}"
     );
+}
+
+#[test]
+fn partitions_cut_off_before_the_journal_are_removed_by_the_nvram_record_alone() {
+    let mut beside = Beside::free_space();
+    let before = beside.gpt();
+    beside.script_appends(&[5, 6]);
+    beside.script_deletes();
+    block_on(partition_beside(
+        &beside.ctx,
+        &beside.plan,
+        &beside.chosen(),
+    ))
+    .unwrap();
+    let record = NvramRecord {
+        install_id: InstallId::random(),
+        disk_guid: beside.gpt().disk_guid.to_string(),
+        mode: InstallMode::Beside,
+        phase: Phase::PartitionsPlanned,
+        shrink: None,
+        partitions: beside
+            .plan
+            .body
+            .partitions
+            .iter()
+            .map(RecordedPartition::from)
+            .collect(),
+    };
+    let undone = block_on(undo_recorded_partitions(
+        &beside.ctx,
+        &record,
+        DISK,
+        &beside.chosen(),
+    ))
+    .unwrap();
+    assert_eq!(undone, DiskEffect::RolledBack);
+    assert_eq!(beside.gpt(), before);
+}
+
+#[test]
+fn a_removal_the_kernel_was_not_told_of_still_says_the_disk_is_as_before() {
+    let mut beside = Beside::free_space();
+    beside.script_appends(&[5, 6]);
+    beside.script_deletes();
+    block_on(partition_beside(
+        &beside.ctx,
+        &beside.plan,
+        &beside.chosen(),
+    ))
+    .unwrap();
+    beside
+        .ctx
+        .runner
+        .complain("/usr/bin/partx --update /dev/vda", 1, "partx: busy\n");
+    let error = block_on(undo_beside_partitions(
+        &beside.ctx,
+        &beside.plan,
+        &beside.chosen(),
+    ))
+    .unwrap_err();
+    assert_eq!(error.disk_effect, DiskEffect::RolledBack);
 }

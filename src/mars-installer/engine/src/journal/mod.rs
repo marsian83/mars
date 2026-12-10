@@ -19,4 +19,5 @@ pub use journal_record::StepName;
 pub use nvram_record::InstallMode;
 pub use nvram_record::NVRAM_VARIABLE;
 pub use nvram_record::NvramRecord;
+pub use nvram_record::RecordedPartition;
 pub use root_name::RootName;

@@ -19,6 +19,7 @@ use crate::journal::InstallId;
 use crate::journal::InstallMode;
 use crate::journal::NvramRecord;
 use crate::journal::Phase;
+use crate::journal::RecordedPartition;
 use crate::plan::BesideState;
 use crate::plan::ChosenDisk;
 use crate::plan::rejudge_beside;
@@ -60,6 +61,7 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
         mode: InstallMode::Beside,
         phase: Phase::Preflight,
         shrink: beside.shrink.clone(),
+        partitions: plan.body.partitions.iter().map(RecordedPartition::from).collect(),
     };
     record
         .write(&*ctx.efivars)

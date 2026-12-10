@@ -3,11 +3,11 @@ use std::time::Duration;
 
 use mars_install_proto::BesidePlan;
 use mars_install_proto::BootPlace;
-use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::PartitionRole;
 use mars_install_proto::Plan;
 use mars_install_proto::PlannedPartition;
+use mars_install_proto::PlannedShrink;
 use mars_install_proto::UnfinishedAction;
 
 use super::Partitioned;
@@ -15,6 +15,7 @@ use super::StepContext;
 use super::StepError;
 use super::StepErrorCode;
 use super::beside_disk::disk_name;
+use super::beside_disk::scanned_disk_at;
 use super::beside_disk::scanned_disk_now;
 use super::disk_reads::fingerprint_now;
 use super::nodes;
@@ -27,6 +28,8 @@ use super::shrink_guard::shrunk_effect;
 use super::shrink_table::read_gpt;
 use super::tool;
 use crate::devices::Devices;
+use crate::journal::NvramRecord;
+use crate::journal::RecordedPartition;
 use crate::plan::ChosenDisk;
 use crate::plan::PartitionExtent;
 use crate::plan::TableSeen;
@@ -70,20 +73,6 @@ pub(crate) fn expected_extents(beside: &BesidePlan) -> Option<Vec<PartitionExten
     }
     extents.sort_unstable();
     Some(extents)
-}
-
-fn extents_of(gpt: &Gpt, sector_bytes: u64) -> Vec<PartitionExtent> {
-    let mut extents: Vec<PartitionExtent> = gpt
-        .entries
-        .iter()
-        .map(|entry| PartitionExtent {
-            number: entry.number,
-            start_bytes: entry.first_lba * sector_bytes,
-            size_bytes: (entry.last_lba - entry.first_lba + 1) * sector_bytes,
-        })
-        .collect();
-    extents.sort_unstable();
-    extents
 }
 
 fn planned_pair(
@@ -343,67 +332,107 @@ pub async fn undo_beside_partitions<R: Runner, D: Devices>(
     plan: &Plan,
     chosen: &ChosenDisk,
 ) -> Result<DiskEffect, StepError> {
-    let unfinished = DiskEffect::Unfinished {
+    let beside = plan.body.beside.as_ref().ok_or_else(|| {
+        changed(
+            &beside_unfinished(),
+            "a whole-disk plan has no beside partitions to remove",
+        )
+    })?;
+    let ours = OursOnDisk {
+        disk_path: &plan.body.path,
+        partitions: plan.body.partitions.iter().map(RecordedPartition::from).collect(),
+        shrink: beside.shrink.as_ref(),
+    };
+    remove_ours(ctx, &ours, chosen).await
+}
+
+pub async fn undo_recorded_partitions<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    record: &NvramRecord,
+    disk_path: &str,
+    chosen: &ChosenDisk,
+) -> Result<DiskEffect, StepError> {
+    let ours = OursOnDisk {
+        disk_path,
+        partitions: record.partitions.clone(),
+        shrink: record.shrink.as_ref(),
+    };
+    remove_ours(ctx, &ours, chosen).await
+}
+
+struct OursOnDisk<'plan> {
+    disk_path: &'plan str,
+    partitions: Vec<RecordedPartition>,
+    shrink: Option<&'plan PlannedShrink>,
+}
+
+fn beside_unfinished() -> DiskEffect {
+    DiskEffect::Unfinished {
         next_boot_offers: vec![
             UnfinishedAction::Remove,
             UnfinishedAction::InstallAgain,
             UnfinishedAction::Leave,
         ],
-    };
-    let beside = plan.body.beside.as_ref().ok_or_else(|| {
-        changed(
-            &unfinished,
-            "a whole-disk plan has no beside partitions to remove",
-        )
-    })?;
-    let disk_path = plan.body.path.as_str();
-    let gpt = read_gpt(ctx, disk_path, &unfinished).await?;
-    let sector = scanned_disk_now(ctx, plan, chosen, &unfinished)
+    }
+}
+
+async fn remove_ours<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    ours: &OursOnDisk<'_>,
+    chosen: &ChosenDisk,
+) -> Result<DiskEffect, StepError> {
+    let unfinished = beside_unfinished();
+    let disk_path = ours.disk_path;
+    let shrink_target = ours.shrink.map(|shrink| shrink.path.as_str());
+    let sector = scanned_disk_at(ctx, disk_path, shrink_target, chosen, &unfinished)
         .await?
         .view
         .logical_sector_bytes;
-    for planned in &plan.body.partitions {
-        let Some(entry) = gpt.entries.iter().find(|entry| {
+    let before = read_gpt(ctx, disk_path, &unfinished).await?;
+    let mut deleted = Vec::new();
+    for recorded in &ours.partitions {
+        let Some(entry) = before.entries.iter().find(|entry| {
             entry
                 .unique_guid
                 .to_string()
-                .eq_ignore_ascii_case(&planned.partuuid)
+                .eq_ignore_ascii_case(&recorded.partuuid)
         }) else {
             continue;
         };
-        let same = entry.number == planned.number
-            && entry.first_lba * sector == planned.start_bytes
-            && (entry.last_lba + 1) * sector == planned.start_bytes + planned.size_bytes;
+        let same = entry.number == recorded.number
+            && entry.first_lba * sector == recorded.start_bytes
+            && (entry.last_lba + 1) * sector == recorded.start_bytes + recorded.size_bytes;
         if !same {
             return Err(changed(
                 &unfinished,
                 "a partition of ours was changed; leaving it",
             ));
         }
-        let number = planned.number.to_string();
+        let number = recorded.number.to_string();
         let delete = ToolCall::write(
             SFDISK,
             &["--lock=yes", "--no-reread", "--delete", disk_path, &number],
             WRITE_TIMEOUT,
         );
         tool::succeeded(&ctx.runner, &delete, &unfinished).await?;
+        deleted.push(entry.number);
     }
-    tell_kernel(ctx, disk_path, &unfinished).await?;
     let after = read_gpt(ctx, disk_path, &unfinished).await?;
-    let expected = expected_extents(beside)
-        .ok_or_else(|| changed(&unfinished, "a kept partition has no number"))?;
-    if extents_of(&after, sector) != expected {
+    let kept: Vec<_> = before
+        .entries
+        .iter()
+        .filter(|entry| !deleted.contains(&entry.number))
+        .collect();
+    if after.entries.iter().collect::<Vec<_>>() != kept {
         return Err(StepError::new(StepErrorCode::VerifyFailed, unfinished)
             .about("the table is not the one from before the install".to_owned()));
     }
-    Ok(match &beside.shrink {
-        Some(shrink) => DiskEffect::ChangedSafely {
-            changes: vec![DiskChange::PartitionShrunk {
-                partuuid: shrink.partuuid.clone(),
-                from_bytes: shrink.old_size_bytes,
-                to_bytes: shrink.new_size_bytes,
-            }],
-        },
+    let removed = match ours.shrink {
+        Some(shrink) => shrunk_effect(shrink),
         None => DiskEffect::RolledBack,
-    })
+    };
+    if !deleted.is_empty() {
+        tell_kernel(ctx, disk_path, &removed).await?;
+    }
+    Ok(removed)
 }

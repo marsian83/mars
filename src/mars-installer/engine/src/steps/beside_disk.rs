@@ -16,23 +16,33 @@ pub(crate) async fn scanned_disk_now<R: Runner, D: Devices>(
     chosen: &ChosenDisk,
     effect: &DiskEffect,
 ) -> Result<ScannedDisk, StepError> {
-    let (scan, beside) = scan::scan_for_beside(&ctx.runner, &ctx.devices, &ctx.system)
-        .await
-        .map_err(|error| {
-            StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(error.to_string())
-        })?;
-    let (_, disk) = scan
-        .find_again(&chosen.id, chosen.sequence, Some(&plan.body.path))
-        .ok_or_else(|| {
-            StepError::new(StepErrorCode::DiskChanged, effect.clone())
-                .about("the disk is gone or was replugged".to_owned())
-        })?;
     let shrink_target = plan
         .body
         .beside
         .as_ref()
         .and_then(|beside| beside.shrink.as_ref())
         .map(|shrink| shrink.path.as_str());
+    scanned_disk_at(ctx, &plan.body.path, shrink_target, chosen, effect).await
+}
+
+pub(crate) async fn scanned_disk_at<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    disk_path: &str,
+    shrink_target: Option<&str>,
+    chosen: &ChosenDisk,
+    effect: &DiskEffect,
+) -> Result<ScannedDisk, StepError> {
+    let (scan, beside) = scan::scan_for_beside(&ctx.runner, &ctx.devices, &ctx.system)
+        .await
+        .map_err(|error| {
+            StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(error.to_string())
+        })?;
+    let (_, disk) = scan
+        .find_again(&chosen.id, chosen.sequence, Some(disk_path))
+        .ok_or_else(|| {
+            StepError::new(StepErrorCode::DiskChanged, effect.clone())
+                .about("the disk is gone or was replugged".to_owned())
+        })?;
     match beside.refusal(&disk.view.path, shrink_target) {
         Some(why) => {
             Err(StepError::new(StepErrorCode::DiskChanged, effect.clone())

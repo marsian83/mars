@@ -1,6 +1,7 @@
 use mars_efi::Variable;
 use mars_efi::VariableName;
 use mars_efi::VariableStore;
+use mars_install_proto::PlannedPartition;
 use mars_install_proto::PlannedShrink;
 use serde::Deserialize;
 use serde::Serialize;
@@ -28,6 +29,27 @@ pub struct NvramRecord {
     pub phase: Phase,
     #[serde(default)]
     pub shrink: Option<PlannedShrink>,
+    #[serde(default)]
+    pub partitions: Vec<RecordedPartition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordedPartition {
+    pub number: u32,
+    pub partuuid: String,
+    pub start_bytes: u64,
+    pub size_bytes: u64,
+}
+
+impl From<&PlannedPartition> for RecordedPartition {
+    fn from(planned: &PlannedPartition) -> Self {
+        Self {
+            number: planned.number,
+            partuuid: planned.partuuid.clone(),
+            start_bytes: planned.start_bytes,
+            size_bytes: planned.size_bytes,
+        }
+    }
 }
 
 impl NvramRecord {
