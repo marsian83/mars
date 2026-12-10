@@ -47,6 +47,12 @@ for file in "$shim/shimx64.efi" "$shim/mmx64.efi" "$stub" "$work/roothash"; do
 done
 roothash=$(cat "$work/roothash")
 kernel=$(kernel_version)
+# The ISO's name: the commit's date and the build's hash (lib.sh), so a different build never
+# writes over an earlier one's ISO
+build=$(build_hash)
+version=$(date --utc --date="@$SOURCE_DATE_EPOCH" +%Y.%m.%d)-${build:0:12}
+iso=$out/mars-$version-x86_64.iso
+patterns=$(no_extract)
 
 # Secure Boot: the firmware trusts shim through Microsoft's signature on it (Fedora's build, from
 # shim-signed); its SBAT generation must still be one firmware lets start
@@ -73,18 +79,26 @@ for program in mars-installd mars-installer-text; do
 done
 # sway is installed by pacman into a staging root that holds the image's package database, so
 # what it needs from the image counts as there, and the live system's database lists what the
-# layer adds. Arch's signatures are checked (the builder's keyring); no install scripts run
+# layer adds. Arch's signatures are checked (the builder's keyring); no install scripts run. A
+# package the image has already stops the build: the layer would lay another version of its files
+# over the image's. What the layer leaves out is what the image does (the root's NoExtract)
 compgen -G "$work/live-packages/*.pkg.tar.zst" >/dev/null || die "no sway packages in $work/live-packages"
+live_names=$(for package in "$work"/live-packages/*.pkg.tar.zst; do pacman -Qqp "$package"; done | sort -u)
+image_names=$(pacman -Qq --root "$root" | sort -u)
+both=$(comm -12 <(echo "$live_names") <(echo "$image_names"))
+[ -z "$both" ] || die "the live packages include ones the image has: $(echo $both)"
 stage=$work/live-stage
 rm -rf "$stage"
 install -d "$stage/var/lib/pacman"
 cp -a "$root/var/lib/pacman/local" "$stage/var/lib/pacman/local"
 mapfile -t image_db < <(ls "$stage/var/lib/pacman/local")
-printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required DatabaseOptional' 'LocalFileSigLevel = Required' \
-  'NoExtract = usr/share/man/* usr/share/doc/* usr/share/licenses/* usr/share/info/*' >"$work/live-pacman.conf"
+{
+  printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required DatabaseOptional' 'LocalFileSigLevel = Required'
+  echo "NoExtract = $(echo $patterns)"
+} >"$work/live-pacman.conf"
 pacman --config "$work/live-pacman.conf" --root "$stage" --dbpath "$stage/var/lib/pacman" \
   --cachedir "$work/live-packages" --logfile /dev/null --hookdir "$stage/no-hooks" \
-  -U --noconfirm --noscriptlet --needed --noprogressbar -- "$work"/live-packages/*.pkg.tar.zst
+  -U --noconfirm --noscriptlet --noprogressbar -- "$work"/live-packages/*.pkg.tar.zst
 for entry in "${image_db[@]}"; do
   rm -rf "${stage:?}/var/lib/pacman/local/$entry"
 done
@@ -121,7 +135,7 @@ in_root --read-only --bind-ro="$live:/run/mars-iso" --bind="$live_boot:/run/mars
   -k "$kernel" -g /run/mars-iso-boot/initramfs-linux-zen.img
 [ -s "$live_boot/initramfs-linux-zen.img" ] || die "mkinitcpio made no live boot image"
 
-"$here/boot-entries" "$profile" "$root" "$roothash"
+"$here/boot-entries" "$profile" "$root" "$roothash" "$version"
 
 # mkarchiso's airootfs: only the files its boot steps copy out, each a plain file of the root's
 # (a link could lead out of it) or the builder's syslinux
@@ -205,8 +219,7 @@ pack
 # The ISO as built, checked: BIOS's entries kept their words (an older archiso dropped them), the
 # medium is the one build-image sealed (the release key's signature over every file, and its
 # dm-verity tree under the root hash the boot image carries), and the EFI files are the signed ones
-iso=$(find "$out" -maxdepth 1 -name "mars-*.iso" -newer "$esp" -printf '%T@ %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-)
-[ -n "$iso" ] || die "mkarchiso wrote no ISO in $out"
+[ "$iso" -nt "$esp" ] || die "mkarchiso wrote no $iso"
 bios_cfg=$(bsdtar -xOf "$iso" boot/syslinux/archiso_sys-linux.cfg)
 for word in copytoram=n systemd.gpt_auto=0 systemd.swap=0 splash "mars.verity=$roothash" archisosearchuuid= \
   mars.installer=text mars.live=try; do

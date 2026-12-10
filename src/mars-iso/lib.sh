@@ -17,19 +17,29 @@ root=$work/x86_64/airootfs
 user=mars
 script=${0##*/}
 
-# One commit builds one ISO, byte for byte where the tools allow: every date the build writes is
-# the commit's time (mkarchiso, xorriso, mksquashfs and the file times in the image read
-# SOURCE_DATE_EPOCH), and every id it would make up comes from the commit's hash (derived_id)
+# Every date the build writes is the commit's time (mkarchiso, xorriso, mksquashfs and the file
+# times in the image read SOURCE_DATE_EPOCH), and every id it would make up comes from the build's
+# hash (derived_id): the commit and the root's package versions, so two builds of one commit on
+# days the mirrors served other packages get other ids and another ISO name
 if [ -d "$src/.git" ]; then
   commit=$(git -C "$src" rev-parse --verify HEAD)
   SOURCE_DATE_EPOCH=$(git -C "$src" log -1 --format=%ct HEAD)
   export SOURCE_DATE_EPOCH
 fi
 
-# derived_id WHAT: 64 hex digits, the same for the same commit and WHAT
-derived_id() {
+# build_hash: 64 hex digits from the commit and `pacman -Q` of the root
+build_hash() {
   [ -n "${commit:-}" ] || die "no checked-out commit in $src"
-  printf '%s %s' "$commit" "$1" | sha256sum | cut -c1-64
+  local packages
+  packages=$(pacman -Q --root "$root") || die "no package database in $root"
+  printf '%s\n%s\n' "$commit" "$packages" | sha256sum | cut -c1-64
+}
+
+# derived_id WHAT: 64 hex digits, the same for the same build and WHAT
+derived_id() {
+  local hash
+  hash=$(build_hash)
+  printf '%s %s' "$hash" "$1" | sha256sum | cut -c1-64
 }
 
 # derived_uuid WHAT: a version 4 UUID made from derived_id WHAT
@@ -37,6 +47,18 @@ derived_uuid() {
   local id
   id=$(derived_id "$1")
   echo "${id:0:8}-${id:8:4}-4${id:13:3}-8${id:17:3}-${id:20:12}"
+}
+
+# no_extract: the root's pacman.conf NoExtract patterns, one a line: what the image and the live
+# layer leave out, and what pacman keeps out on every later update
+no_extract() {
+  local patterns pattern
+  patterns=$(in_root --read-only --pipe /usr/bin/pacman-conf NoExtract) || die "pacman-conf failed in the root"
+  [ -n "$patterns" ] || die "the root's pacman.conf has no NoExtract: it is not Mars's"
+  while read -r pattern; do
+    [[ $pattern =~ ^[A-Za-z0-9._*+@-][A-Za-z0-9._/*+@-]*$ ]] || die "a NoExtract pattern this build can't apply: $pattern"
+  done <<<"$patterns"
+  echo "$patterns"
 }
 
 die() {

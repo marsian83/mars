@@ -5,7 +5,12 @@
 run_hook() {
     # The live system's writes stay in memory, in archiso's copy-on-write store: half the memory
     # unless the command line names a size (memory is used only as it is written). The image
-    # stays on the medium, which the installer reads (copytoram would unmount it)
+    # stays on the medium, which the installer reads (copytoram would unmount it). A store on a
+    # disk (cow_device, cow_label, cow_persistent) is archiso's saved live system, which the
+    # device in memory below has no way to keep
+    if [ -n "${cow_device}" ] || [ "${cow_persistent}" = "P" ]; then
+        mars_live_fail "Mars can't keep a live system on a disk (cow_device, cow_label, cow_persistent). Start it without those words."
+    fi
     if [ -z "$(getarg cow_spacesize)" ]; then
         cow_spacesize="$(($(awk '$1 == "MemTotal:" { print $2 }' /proc/meminfo) * 512))"
     fi
@@ -13,9 +18,11 @@ run_hook() {
 }
 
 # mkinitcpio's and archiso's way out of every failure: a root shell on the console. Here a
-# failure waits for a key and turns the computer off; the shell is there only with
-# mars.debug=shell on the command line
+# failure says what went wrong (mars_live_fail's reason, or a general one for archiso's own
+# failures, whose details are on the console), waits for a key and turns the computer off; the
+# shell is there only with mars.debug=shell on the command line
 launch_interactive_shell() {
+    local reason
     if [ "$(getarg mars.debug)" = shell ]; then
         export PS1='[rootfs \W]\$ '
         {
@@ -24,18 +31,19 @@ launch_interactive_shell() {
         } 0</dev/console 1>/dev/console 2>/dev/console
         return
     fi
+    reason="${mars_live_reason:-Mars couldn't start from this USB stick. Make the stick again.}"
     if plymouth --ping 2>/dev/null; then
-        plymouth display-message --text="Press a key to turn the computer off."
+        plymouth display-message --text="${reason} Press a key to turn the computer off."
         plymouth watch-keystroke >/dev/null 2>&1
     else
-        echo "Press Enter to turn the computer off." >/dev/console
+        echo "${reason} Press Enter to turn the computer off." >/dev/console
         read -r _ </dev/console
     fi
     poweroff -f
 }
 
 mars_live_fail() {
-    plymouth display-message --text="$1" 2>/dev/null
+    mars_live_reason="$1"
     err "$1"
     launch_interactive_shell
 }
@@ -52,8 +60,9 @@ _mnt_fs() {
     if [ -z "${roothash}" ] || [ ! -f "${hashes}" ]; then
         mars_live_fail "This USB stick's Mars image can't be checked. Make the stick again."
     fi
-    data_dev="$(losetup --find --show --read-only -- "${sfs}")"
-    hash_dev="$(losetup --find --show --read-only -- "${hashes}")"
+    data_dev="$(losetup --find --show --read-only -- "${sfs}")" &&
+        hash_dev="$(losetup --find --show --read-only -- "${hashes}")" ||
+        mars_live_fail "Mars couldn't read its image on this USB stick. Make the stick again."
     if ! veritysetup open "${data_dev}" mars-live-image "${hash_dev}" "${roothash}"; then
         mars_live_fail "This USB stick's Mars image doesn't match its start-up files. Make the stick again."
     fi
@@ -64,24 +73,29 @@ _mnt_fs() {
 # it mounts read-only, and a device in memory added to it takes every write, so the live root
 # is one Btrfs whose free space is the copy-on-write store's. That device is a sparse file on
 # the store (a tmpfs of cow_spacesize), given back as Btrfs discards what is deleted. @home is
-# mounted here too: after the switch nothing knows the file system's devices
+# mounted here too: after the switch nothing knows the file system's devices. Its mounts are
+# x-initrd.mount, as archiso's, so the shutdown leaves them to the end
 _mnt_dmsnapshot() {
     local img="${1}"
     local newroot="${2}"
     local mnt="${3}"
     local room="/run/archiso/cowspace/${cow_directory}/live-root.img"
-    local options="noatime,commit=120,compress=zstd:1,discard=async"
+    local options="x-initrd.mount,noatime,commit=120,compress=zstd:1,discard=async"
     local seed_dev room_dev
-    seed_dev="$(losetup --find --show --read-only -- "${img}")"
-    truncate -s "${cow_spacesize}" "${room}"
-    room_dev="$(losetup --find --show -- "${room}")"
+    seed_dev="$(losetup --find --show --read-only -- "${img}")" ||
+        mars_live_fail "Mars couldn't open its image on this USB stick. Make the stick again."
+    truncate -s "${cow_spacesize}" "${room}" &&
+        room_dev="$(losetup --find --show -- "${room}")" ||
+        mars_live_fail "Mars couldn't set aside memory to run in (cow_spacesize=${cow_spacesize})."
     rm -f "${room}"
-    if ! mount -t btrfs -o ro "${seed_dev}" "${newroot}${mnt}" ||
-        ! btrfs device add -f "${room_dev}" "${newroot}${mnt}" ||
-        ! mount -o "remount,rw,${options}" "${newroot}${mnt}" ||
-        ! mount -t btrfs -o "subvol=@home,${options}" "${room_dev}" "${newroot}${mnt%/}/home"; then
-        mars_live_fail "Mars couldn't start from this USB stick. Make the stick again."
-    fi
+    mount -t btrfs -o x-initrd.mount,ro "${seed_dev}" "${newroot}${mnt}" ||
+        mars_live_fail "Mars couldn't read its image on this USB stick. Make the stick again."
+    btrfs device add -f "${room_dev}" "${newroot}${mnt}" ||
+        mars_live_fail "Mars couldn't add memory to run in to its image."
+    mount -o "remount,rw,${options}" "${newroot}${mnt}" ||
+        mars_live_fail "Mars couldn't make its image writable in memory."
+    mount -t btrfs -o "subvol=@home,${options}" "${room_dev}" "${newroot}${mnt%/}/home" ||
+        mars_live_fail "Mars couldn't mount its home folders."
 }
 
 run_latehook() {

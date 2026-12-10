@@ -19,7 +19,7 @@ bin=$work/installer-bin
 
 need_root
 [ -e "$work/built-root" ] || die "no finished root in $work (run build-root)"
-need_tools mkfs.btrfs btrfstune repo-add mksquashfs minisign veritysetup cargo
+need_tools mkfs.btrfs btrfstune repo-add mksquashfs minisign veritysetup cargo pacman
 compgen -G "$store/*.pkg.tar.zst" >/dev/null || die "the package store $store is empty"
 
 # The installer's programs and the seal tool, built from the bundle's commit: the engine carries
@@ -33,20 +33,24 @@ done
 seal=$bin/mars-image-seal
 
 # What an installed disk needs that setup.sh doesn't install: the undo, with the boot image
-# settings that run its hook (root/apply.sh keeps that file current on an installed machine once
-# the undo is there, so the image and a machine set up later hold the same one). Every other
-# setting an installed disk has came from setup.sh's root/apply.sh in build-root. Then no
-# documentation (Mars's pacman.conf keeps later updates from bringing it back) and Hyprland's own
-# wallpapers, which Mars never shows
-in_root --pipe /usr/bin/bash -s -- "/home/$user/stow" <<'IMAGE'
+# settings that run its hook (root/apply.sh keeps that file current on a disk the installer
+# wrote, once the undo is there, so the image and a machine set up later hold the same one).
+# Every other setting an installed disk has came from setup.sh's root/apply.sh in build-root.
+# Then what the root's pacman.conf keeps out of every later update (NoExtract: documentation,
+# Hyprland's own wallpapers) goes from the files the packages put there before it was in place
+patterns=$(no_extract)
+mapfile -t no_extract <<<"$patterns"
+in_root --pipe /usr/bin/bash -s -- "/home/$user/stow" "${no_extract[@]}" <<'IMAGE'
 set -euo pipefail
 repo=$1
+shift
 make -C "$repo/src/mars-undo" install DESTDIR=/
 install -Dm644 "$repo/root/etc/mkinitcpio.conf.d/00-mars-installed.conf" /etc/mkinitcpio.conf.d/00-mars-installed.conf
-grep -q '^NoExtract' /etc/pacman.conf || { echo "build-image: /etc/pacman.conf is not Mars's" >&2; exit 1; }
 cd /
-for path in usr/share/doc/* usr/share/gtk-doc/* usr/share/info/* usr/share/hypr/wall*.png; do
-  rm -rf -- "/$path"
+for pattern in "$@"; do
+  for path in $pattern; do
+    rm -rf -- "/$path"
+  done
 done
 IMAGE
 
@@ -76,8 +80,8 @@ done
 rm -rf "$tree/@/var/lib/pacman/sync"
 # What every booted system makes for itself, reset as Arch's own images do: the machine's id
 # (made at first start, machine-id(5)), the random seed, and pacman's keyring, whose secret key
-# signs the trust in Arch's keys (mars-pacman-keyring.service makes one at first start, on the
-# live system and on each installed one)
+# signs the trust in Arch's keys (the live system makes its own at each start, the live layer's
+# mars-pacman-keyring.service, and the installer makes the installed disk's)
 echo uninitialized >"$tree/@/etc/machine-id"
 rm -rf "$tree/@/var/lib/systemd/random-seed" "$tree/@/etc/pacman.d/gnupg"
 
@@ -97,6 +101,8 @@ for pattern in "${per_machine[@]}"; do
   done
 done
 [ "${#found[@]}" = 0 ] || die "the image would carry per-machine state: ${found[*]}"
+# The installer's mark on a disk it wrote (root/apply.sh's installed_layout) is never the image's
+[ ! -e "$tree/@boot-state/installer-layout" ] || die "the image's @boot-state holds the installer's mark"
 
 # Built at zstd 15 (the level costs only build time; files the installed system writes later get
 # level 1) and shrunk to its contents: the installer grows it to the disk. Metadata single, not
@@ -109,8 +115,9 @@ install -d "$work/image"
 rm -f "$raw"
 find "$tree" -newermt "@$SOURCE_DATE_EPOCH" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 truncate -s "$(($(du -sb "$tree" | cut -f1) * 2))" "$raw"
+btrfs_uuid=$(derived_uuid btrfs)
 mkfs.btrfs --quiet --rootdir "$tree" --compress zstd:15 --shrink --metadata single --features block-group-tree \
-  --uuid "$(derived_uuid btrfs)" \
+  --uuid "$btrfs_uuid" \
   --subvol default:@ --subvol rw:@home --subvol rw:@snapshots --subvol rw:@log --subvol rw:@cache \
   --subvol rw:@swap --subvol rw:@boot-state "$raw"
 btrfstune -S1 "$raw"
@@ -137,8 +144,10 @@ rm -f "$raw"
 # them (the last part block) are the writer's, which checks the manifest's hash of the file
 sfs=$medium/x86_64/airootfs.sfs
 data_blocks=$(($(stat -c %s "$sfs") / 4096))
+verity_salt=$(derived_id verity-salt)
+verity_uuid=$(derived_uuid verity)
 roothash=$(veritysetup format --data-block-size=4096 --hash-block-size=4096 --data-blocks="$data_blocks" \
-  --salt="$(derived_id verity-salt)" --uuid="$(derived_uuid verity)" \
+  --salt="$verity_salt" --uuid="$verity_uuid" \
   "$sfs" "$medium/x86_64/airootfs.verity" | sed -n 's/^Root hash:[[:space:]]*//p')
 [[ $roothash =~ ^[0-9a-f]{64}$ ]] || die "veritysetup gave no root hash"
 echo "$roothash" >"$work/roothash"

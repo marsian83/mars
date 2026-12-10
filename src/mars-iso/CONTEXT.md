@@ -24,27 +24,32 @@ user's `~/stow` is a depth-1 clone of the same commit; `git pull` (mars-update) 
 
 The commit also fixes what the build would otherwise take from the clock or make up (`lib.sh`):
 `SOURCE_DATE_EPOCH` is its time (mkarchiso's dates, label and ISO UUID, xorriso, mksquashfs, the
-image's file times), and the image's Btrfs UUID and dm-verity salt and UUID come from its hash.
-What still differs between two builds of one commit: the package versions the mirrors serve
-that day (no Arch Archive date is pinned), the Rust toolchain the builder has, Btrfs's own
-creation times inside the image, and the store's database.
+image's file times). The image's Btrfs UUID, its dm-verity salt and UUID, and the ISO's name
+(`mars-DATE-HASH-x86_64.iso`) come from the build's hash: the commit and `pacman -Q` of the root
+(`build_hash`), so a build of the same commit with other package versions (the mirrors serve
+what they have that day; no Arch Archive date is pinned) gets other ids and never writes over
+an earlier ISO. Not claimed to be byte for byte: the Rust toolchain the builder has, Btrfs's own
+creation times inside the image and the store's database still differ between two builds.
 
 ## Per-machine state
 
 Nothing in the image belongs to one machine. build-image resets what every booted system makes
-for itself (`machine-id`, the random seed, pacman's keyring: `mars-pacman-keyring.service`,
-from root/etc, makes one at first start, live and installed) and refuses an image holding any
-other: ssh host keys, systemd's credential secret, keys in `~/.ssh` or `~/.gnupg`, the login
+for itself (`machine-id`, the random seed, pacman's keyring: the live layer's
+`mars-pacman-keyring.service` makes the live system's at each start, and the installer makes the
+installed disk's) and refuses an image holding any other: ssh host keys, systemd's credential secret, keys in `~/.ssh` or `~/.gnupg`, the login
 keyring, mars-link's identity, Wi-Fi and Bluetooth pairings, WireGuard keys, sbctl's keys. The
 fix for one found is to keep whatever made it from running in the build (setup.sh's
 `MARS_IMAGE_BUILD`, which build-root sets), not to delete it afterwards.
 
 Settings an installed disk has come from setup.sh's root/apply.sh, as on any Mars machine:
-build-root makes `/var/lib/mars-boot` and installs the boot splash first, so apply.sh treats
-the root as the installer's layout (sbctl's home, Plymouth's settings, UTC until a zone is
-set). The one exception is the boot image's hooks (`00-mars-installed.conf`), which name the
-undo's hook: build-image installs the undo and that file, and apply.sh keeps it current on an
-installed machine.
+build-root makes `/var/lib/mars-boot` and installs the boot splash first, so apply.sh gives the
+root sbctl's home, Plymouth's settings (written only while plymouthd.conf sets nothing) and UTC
+until a zone is set. The one exception is the boot image's hooks (`00-mars-installed.conf`),
+which name the undo's hook: build-image installs the undo and that file, and apply.sh keeps it
+current only on a disk the installer wrote, which it knows by the installer's mark
+`/var/lib/mars-boot/installer-layout` (on @boot-state, written by the installer's engine; the
+image never has it). What the image leaves out of packages is the root's pacman.conf
+`NoExtract` (`no_extract` in lib.sh), the same list the live layer and every later update use.
 
 ## One image, two uses
 
@@ -99,10 +104,14 @@ sd-encrypt and Plymouth, made for an installed disk) stay out of it.
   read-only containers (the live boot image, the live setup's `--check`). build-image can run
   again after build-iso.
 - sway and what it needs reach the live layer through `pacman --root` into a staging root
-  holding the image's package database, so the live system's database lists them.
-- A failure in the live boot image (the medium not found, the image not matching its root hash)
-  says so, waits for a key and powers off; `mars.debug=shell` on the command line gives the
-  root shell instead.
+  holding the image's package database, so the live system's database lists them. A fetched
+  package the image already has stops the build.
+- A failure in the live boot image (the medium not found, the image not matching its root hash,
+  any of archiso's own) shows one message on the splash or the console, its reason (a general
+  one for archiso's) and "press a key to turn the computer off", waits for the key and powers
+  off; `mars.debug=shell` on the command line gives the root shell instead. archiso's saved live
+  system (`cow_device`, `cow_label`, `cow_persistent=P`) is refused the same way: the device in
+  memory can't be kept.
 - `copytoram=n` (forced by the mars-live hook): archiso would copy an image under 4 GiB into
   memory and unmount the medium, which takes the package store and the medium check with it.
 - The copy-on-write store is half the memory (the mars-live hook) unless `cow_spacesize=` is

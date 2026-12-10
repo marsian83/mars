@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The mkarchiso profile, all of it: releng's boot files cut down to Mars's, and profiledef.sh.
-#   boot-entries PROFILE ROOT ROOTHASH
+#   boot-entries PROFILE ROOT ROOTHASH VERSION
+# VERSION names the ISO (mars-VERSION-x86_64.iso): build-iso makes it from the date and the
+# build's hash, so a different build never takes an earlier one's name
 # UEFI has one way in and no menu: shim and the signed boot image (build-iso), which start the
 # graphical installer; the live system offers Try Mars and the text installer (tty2). The one
 # systemd-boot entry here only lets mkarchiso make the EFI partition and write the command line,
@@ -13,11 +15,14 @@
 # disk the machine has, the boot splash, and the live root's dm-verity root hash. The
 # copy-on-write store is sized from memory by the mars-live hook.
 set -euo pipefail
-profile=${1:?usage: boot-entries PROFILE ROOT ROOTHASH}
-root=${2:?usage: boot-entries PROFILE ROOT ROOTHASH}
-roothash=${3:?usage: boot-entries PROFILE ROOT ROOTHASH}
+usage="usage: boot-entries PROFILE ROOT ROOTHASH VERSION"
+profile=${1:?$usage}
+root=${2:?$usage}
+roothash=${3:?$usage}
+version=${4:?$usage}
 releng=/usr/share/archiso/configs/releng
 [[ $roothash =~ ^[0-9a-f]{64}$ ]] || { echo "boot-entries: odd root hash: $roothash" >&2; exit 1; }
+[[ $version =~ ^[0-9.]+-[0-9a-f]+$ ]] || { echo "boot-entries: odd version: $version" >&2; exit 1; }
 live_words="quiet copytoram=n systemd.gpt_auto=0 systemd.swap=0 splash mars.verity=$roothash"
 
 rm -rf "$profile"
@@ -61,7 +66,7 @@ iso_name="mars"
 iso_label="MARS_\$(date --date="@\${SOURCE_DATE_EPOCH:-\$(date +%s)}" +%Y%m)"
 iso_publisher="Mars"
 iso_application="Mars live"
-iso_version="\$(date --date="@\${SOURCE_DATE_EPOCH:-\$(date +%s)}" +%Y.%m.%d)"
+iso_version="$version"
 install_dir="mars"
 bootmodes=('bios.syslinux' 'uefi.systemd-boot')
 pacman_conf="pacman.conf"
