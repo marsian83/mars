@@ -1,3 +1,4 @@
+use mars_install_proto::MediumCheck;
 use mars_install_proto::Request;
 
 use super::disk_option::OptionKind;
@@ -201,6 +202,9 @@ impl Flow {
             rows.push(Row::text(confirm::POWER, Tone::Quiet));
         }
         rows.push(Row::blank());
+        if let Some(row) = self.medium_row() {
+            rows.push(row);
+        }
         if self.asks_tick() {
             let mark = if self.confirm.tick { "[x] " } else { "[ ] " };
             rows.push(
@@ -215,6 +219,14 @@ impl Flow {
             rows.push(self.word_row(word, verb));
         }
         rows
+    }
+
+    fn medium_row(&self) -> Option<Row> {
+        match self.engine.state.as_ref()?.medium {
+            MediumCheck::Checking => Some(Row::text(confirm::MEDIUM_CHECKING, Tone::Quiet)),
+            MediumCheck::Failed => Some(Row::text(confirm::MEDIUM_FAILED, Tone::Danger)),
+            MediumCheck::Passed => None,
+        }
     }
 
     fn lost_rows(&self) -> Vec<Row> {

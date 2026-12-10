@@ -148,6 +148,9 @@ pub(crate) mod confirm {
     pub(crate) const ENCRYPTED: &str = "encrypted";
     pub(crate) const NOT_ENCRYPTED: &str = "not encrypted";
     pub(crate) const POWER: &str = "Keep the charger connected. If the power fails while room is being made, it may need repair.";
+    pub(crate) const MEDIUM_CHECKING: &str = "Checking the USB stick…";
+    pub(crate) const MEDIUM_FAILED: &str =
+        "This USB stick is damaged. Write it again, or use another stick.";
     pub(crate) const BITLOCKER: &str = "I have Windows' BitLocker recovery key";
     pub(crate) const BITLOCKER_SUB: &str =
         "Windows' drive is locked with BitLocker. After this, Windows may ask for that key once.";

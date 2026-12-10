@@ -145,7 +145,7 @@ QtObject {
         wrong_secret: "That passphrase or recovery key doesn't open this disk.",
         mars_hibernated: "Mars is hibernated on this disk. Start Mars and shut it down first.",
         medium_unchecked: "The USB stick is still being checked. Try again in a moment.",
-        medium_failed: "Part of the USB stick can't be read. Write the stick again."
+        medium_failed: "This USB stick is damaged. Write it again, or use another stick."
     })
 
     readonly property var unknown: ({
