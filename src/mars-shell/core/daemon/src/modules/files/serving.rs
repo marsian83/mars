@@ -21,14 +21,13 @@ use super::commands;
 use super::details;
 use super::filter::FilterName;
 use super::folders::{FolderPart, FolderView, Folders, Publishing};
-use super::index::SessionBus;
 use super::memory::Memory;
 use super::mime::MimeDb;
 use super::pages;
 use super::picks::Picks;
 use super::places::Mode;
 use super::renaming::ShownPlans;
-use super::search::Search;
+use super::search::{OpenSearches, Search, Searched};
 use super::special::SpecialDirsCache;
 use super::templates;
 use super::{Done, answered, failed};
@@ -37,7 +36,6 @@ use crate::module::Ctx;
 use crate::modules::fileops::mounts::FILE_SYSTEM_LIMIT;
 use crate::options::Profile;
 use crate::util::arrivals::ArrivalBoard;
-use crate::util::jobs::StopOnDrop;
 use crate::util::sleep_until;
 use crate::util::wire_path::path_from_text;
 use recents::Recents;
@@ -53,7 +51,7 @@ pub(super) struct Serving {
     folders: Folders,
     archives: Archives,
     recents: HashMap<String, Recents>,
-    searches: HashMap<String, StopOnDrop>,
+    searches: OpenSearches,
     renamings: HashMap<String, Renaming>,
     shown_plans: ShownPlans,
     picks: Picks,
@@ -63,7 +61,6 @@ pub(super) struct Serving {
     memory_writes: MemoryWrites,
     renders: pages::Renders,
     drop_tables_at: Option<Instant>,
-    bus: Option<SessionBus>,
     arrivals: ArrivalBoard,
     arrivals_changed: watch::Receiver<()>,
     special_dirs: SpecialDirsCache,
@@ -99,7 +96,7 @@ impl Serving {
                 unlocked,
             ),
             recents: HashMap::new(),
-            searches: HashMap::new(),
+            searches: OpenSearches::default(),
             renamings: HashMap::new(),
             shown_plans,
             picks,
@@ -109,7 +106,6 @@ impl Serving {
             memory_writes: MemoryWrites::default(),
             renders: pages::Renders::default(),
             drop_tables_at: None,
-            bus: None,
             arrivals_changed: arrivals.subscribe(),
             special_dirs: SpecialDirsCache::default(),
             arrivals,
@@ -140,6 +136,7 @@ impl Serving {
                 () = self.picks.ui_changed() => self.picks.note_ui(),
                 () = sleep_until(give_up_at) => self.picks.give_up(),
                 () = sleep_until(self.drop_tables_at) => self.drop_tables(),
+                () = sleep_until(self.searches.forget_names_at()) => self.searches.forget_names(),
                 () = sleep_until(self.folders.forget_left_at()) => {
                     self.folders.forget_left_before(Instant::now());
                 }
@@ -158,7 +155,7 @@ impl Serving {
     }
 
     fn settle_idle(&mut self) {
-        let holds_tables = self.mime.is_some() || self.memory.is_some() || self.bus.is_some();
+        let holds_tables = self.mime.is_some() || self.memory.is_some();
         if self.in_use() || !holds_tables {
             self.drop_tables_at = None;
         } else {
@@ -435,7 +432,10 @@ impl Serving {
                 .parse()
                 .map(|filter| self.open_recents(&topic, filter, &mime)),
             ("files.search", [filter, path, query]) if path_from_text(path).is_absolute() => {
-                self.open_search_topic(&topic, [filter, path, query], &mime)
+                self.open_search(&topic, [filter, path, query], &mime)
+            }
+            ("files.search", [filter, path]) if path_from_text(path).is_absolute() => {
+                self.open_search(&topic, [filter, path, ""], &mime)
             }
             _ => Err(()),
         };
@@ -453,7 +453,7 @@ impl Serving {
         }
     }
 
-    fn open_search_topic(
+    fn open_search(
         &mut self,
         topic: &str,
         [filter, path, query]: [&str; 3],
@@ -461,32 +461,18 @@ impl Serving {
     ) -> Result<(), ()> {
         let hidden_shown = self.memory.as_ref().is_some_and(Memory::hidden_shown);
         filter.parse().map(|filter: FilterName| {
+            let root = path_from_text(path);
             let search = Search {
                 topic: topic.to_string(),
-                root: path_from_text(path),
+                root: root.clone(),
                 query: query.trim().to_string(),
-                hidden_shown,
                 filter: self.picks.row_filter(&filter),
                 mime: Arc::clone(mime),
                 hub: self.ctx.hub.clone(),
-                bus: self.bus.get_or_insert_with(SessionBus::default).clone(),
             };
-            self.open_search(topic, search);
+            let searched = Searched { root, hidden_shown };
+            self.searches.open(searched, search, &mut self.jobs);
         })
-    }
-
-    fn open_search(&mut self, topic: &str, search: Search) {
-        let mut owner = StopOnDrop::default();
-        let stop = owner.flag();
-        if search.query.is_empty() {
-            search.hub.set_list(topic, Vec::new());
-        } else {
-            owner.owns(self.jobs.spawn(async move {
-                search.run(stop).await;
-                Done::Finished
-            }));
-        }
-        self.searches.insert(topic.to_string(), owner);
     }
 
     fn publish_templates(&self, read: u64, listed: Value) {
@@ -498,7 +484,7 @@ impl Serving {
     fn close_topic(&mut self, args: &Value) {
         let topic = args["topic"].as_str().unwrap_or_default();
         self.recents.remove(topic);
-        self.searches.remove(topic);
+        self.searches.close(topic);
         let family = topic.split_once('/').map_or(topic, |(family, _)| family);
         if let (true, [id]) = (is_renaming(family), topic_args(topic).as_slice()) {
             self.leave_renaming(family, id);

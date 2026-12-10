@@ -817,15 +817,6 @@ systemctl --user -q is-active mars-core.service && pkill -x anyrun
 changed mars-kbd-backlight-hotkey mars/.local/share/mars/bin/mars-kbd-backlight-hotkey &&
   ! feature_off laptop && systemctl --user try-restart mars-kbd-backlight-hotkey.service
 
-# localsearch (the file index the explorer and picker search) defaults to all of $HOME,
-# which pulls in ~/dev's source trees: a 1.7 GB index and 1+ GB of RAM. Index only the
-# personal folders; the explorer still searches everywhere else, just without the index.
-want="['&DESKTOP', '&DOCUMENTS', '&DOWNLOAD', '&MUSIC', '&PICTURES', '&VIDEOS']"
-if [ "$(gsettings get org.freedesktop.Tracker3.Miner.Files index-recursive-directories)" != "$want" ]; then
-  gsettings set org.freedesktop.Tracker3.Miner.Files index-recursive-directories "$want"
-  localsearch reset --filesystem
-fi
-
 # GTK apps' event sounds come from the sound theme mars-core applies in
 # ~/.local/share/sounds/mars (it inherits freedesktop, so a missing folder still sounds).
 # GTK on Wayland reads these through the settings portal; settings.ini says the same.

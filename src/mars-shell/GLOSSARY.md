@@ -561,7 +561,7 @@ _Avoid_: pending, asked, waiting
 **Settings index**:
 Every page and every row or header title of Settings, with the words people type for each
 (`ui/qml/settings/index.json`). Settings' search and the launcher find settings through it.
-_Avoid_: search index (the Files index is another), registry, catalog
+_Avoid_: search index, registry, catalog
 
 **Row link**:
 A page plus a row's title as shown (`settings.open {page, row}`): Settings opens the page,
@@ -882,15 +882,10 @@ The class a file's type puts it in (folder, image, video, audio, pdf, document, 
 slides, text, code, archive, other). It picks the glyph and the Kind sort.
 _Avoid_: file type (that is the MIME type), extension
 
-**Files index**:
-The desktop's index of the home folder, used by search when it is already running; Mars never
-starts it. It doesn't cover hidden folders, drives or servers.
-_Avoid_: search index (the Settings index is another), database
-
 **Walk**:
-Searching folder by folder where the files index doesn't reach, stopped after a short time or
-a set number of entries; a list cut short says so.
-_Avoid_: crawl, scan
+How the file explorer searches: every name below a folder is read once and kept only while the
+search is open, with no index on disk. A list cut short says so.
+_Avoid_: crawl, scan, index
 
 **Open with**:
 The menu of apps that can open the chosen file: the default first, then the recommended and

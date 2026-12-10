@@ -1306,18 +1306,14 @@ names compare case-insensitively with digit runs as numbers ("IMG_2" before "IMG
   `{id: "", partial: true}`. Device scans run concurrently in `spawn_blocking` and are dropped
   with the follow.
 - List family `files.search/FILTER/PATH/QUERY` (PATH is the folder to search, one encoded
-  segment as in `files.folder`): up to 200 rows, folders first then by modified. When PATH is
-  under home and in no hidden folder, and the file index (`org.freedesktop.LocalSearch3`,
-  `/org/freedesktop/Tracker3/Endpoint`, `Query` with an fts match on the file name, results
-  through the fd the call takes) already has an owner on the bus, the rows come from the index,
-  limited to PATH (core never starts the indexer). Otherwise (devices, network shares, hidden
-  folders, no index) the walk: PATH's tree breadth first, on PATH's mount only (no folder
-  another file system is mounted on: drives, network shares, `/proc`), no
-  symlinked folders followed, no hidden folders unless hidden files are shown, stopping at
-  200,000 entries read or 2 s; rows join as list diffs while it walks, and a last `{id: "",
-  capped: true}` row says the walk stopped early. The walk stops when the topic is dropped.
-  QUERY is trimmed by the ui; a new query is a new topic (the ui waits 150 ms after the last
-  key).
+  segment as in `files.folder`): up to 200 rows whose names hold QUERY, folders first then by
+  modified, those in caches (`node_modules`, a folder with `CACHEDIR.TAG`) after all others. Core walks PATH's tree once and answers every query on it from the names: local disks
+  only (no network share, removable drive or `/proc` below PATH), no symlinked folders followed,
+  no hidden folders unless hidden files are shown. Rows join as list diffs while it walks; a last
+  `{id: "", walking: true}` row says it is still walking, `{id: "", capped: true}` that it stopped
+  when the names took an eighth of the free memory (1 GiB at most). `files.search/FILTER/PATH`, with no query, starts the walk ahead of the
+  first letter and has no rows. The walk stops 2 s after the last search topic is dropped. QUERY
+  is trimmed by the ui; a new query is a new topic (the ui waits 50 ms after the last key).
 - List family `files.renaming/ID` and state family `files.renaming_state/ID` (ID: a token the
   ui picks, e.g. its window token and a counter): the preview of renaming many items at once,
   set by `files.renaming_set` below. They exist while followed; nothing is read before a

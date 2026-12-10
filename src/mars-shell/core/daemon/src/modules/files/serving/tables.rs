@@ -38,7 +38,6 @@ impl Serving {
     pub(super) fn drop_tables(&mut self) {
         self.mime = None;
         self.memory = None;
-        self.bus = None;
         self.special_dirs = SpecialDirsCache::default();
         self.drop_tables_at = None;
     }

@@ -19,14 +19,11 @@ unpack and password prompts; `serving/picking.rs` a pick's start, answer and can
   path share one watch.
 - The MIME tables and `picker.json` are loaded with the first user and dropped 30 s after the
   last one ends. A new user within the 30 s keeps them.
-- Recents are read once per follow and never watched; a search (walk or index) stops when its
+- Recents are read once per follow and never watched; a search stops when its
   topic is dropped and never publishes after that. A rename preview (`serving/renamings.rs`)
   holds its work and detail cache only while one of its two topics is followed.
 - `ui.shown` is followed only while a pick waits; with no ui for 10 s (1 s in a test profile)
   the pick answers `unavailable`.
-- Index searches share one session-bus connection, opened by the first and dropped with the
-  MIME tables (each typed query is a new topic, so dropping it with the last search would
-  reconnect per key).
 
 ## Why renames use RENAME_NOREPLACE
 
@@ -292,22 +289,24 @@ listing the devices still use blocking jobs under their limits.
 - Closing a view of 2,000 rows or more calls `malloc_trim` (`util/heap.rs`): glibc kept 90-310
   MB after a big folder closed.
 
-## Search: index or walk
+## Search
 
-- The index is the tracker `org.freedesktop.LocalSearch3`, which is D-Bus activatable: core
-  checks `NameHasOwner` and never starts it. It indexes only the home tree, not hidden
-  folders, devices or network shares; for those the walk runs instead.
-- fts matches file contents as well as names; only name matches are kept. LocalSearch already
-  matches word prefixes ("downl" finds Downloads; `"downl"*` finds nothing); mid-word parts
-  ("port" in report) only the walk finds.
-- URIs (thumbnail keys, the `~under` prefix, portal results) are `file_uri::uri_of_path`,
+- URIs (thumbnail keys, portal results) are `file_uri::uri_of_path`,
   byte for byte GLib's `g_filename_to_uri` (`;` is `%3B`; raw non-UTF-8 bytes kept).
-- The walk is bounded: breadth first, 2 s or 200,000 entries (the time is the real bound), no
-  symlinked folders. It stays on the root's mount and the local disks mounted below it (a separate
-  `/home` is searched from `/`), never onto removable media (a sleeping drive or disc blocks for
-  seconds), a mount that may stall or a virtual one (`MountKind::Local` only; `RootMount`, from the
-  mount table, so a dead mount below is never stat'd; the 2 s check runs between entries and can't
-  end a stuck syscall).
+- A folder is walked once, by the `ignore` crate's threads, however many queries are typed: the
+  walk keeps every name below it (`names.rs`) and each query reads those, in milliseconds. The
+  names go 30 s after the walk starts (a file made since would never be found) or 2 s after the
+  last search closes; a query after that walks again. A topic with no query only starts the walk.
+- Caches (`node_modules`, a folder holding `CACHEDIR.TAG`) are set aside and walked last, and
+  their files list after all others and lose first when more than 200 match. Git's ignore rules
+  aren't used: `ignore` never says what they left out, so finding it would take a second walk of
+  everything.
+- It follows no symlinked folders and stops when the names take an eighth of the memory that was
+  free when it started, 1 GiB at most (`open.rs`). It stays on the root's mount and
+  the local disks mounted below it (a separate `/home` is searched from `/`), never onto removable
+  media (a sleeping drive or disc blocks for seconds), a mount that may stall or a virtual one
+  (`MountKind::Local` only; `RootMount`, from the mount table, so a dead mount below is never
+  stat'd).
 
 ## Standard folders
 
