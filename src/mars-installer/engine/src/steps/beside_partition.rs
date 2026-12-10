@@ -1,6 +1,5 @@
 use mars_install_proto::BesidePlan;
 use mars_install_proto::BootPlace;
-use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::FailureReason;
 use mars_install_proto::PartitionRole;
@@ -15,6 +14,7 @@ use super::beside_disk::scanned_disk_now;
 use super::beside_undo::undo_beside;
 use super::disk_ledger::DiskLedger;
 use super::disk_ledger::DiskWork;
+use super::disk_ledger::NOTHING_IN_FLIGHT;
 use super::disk_reads::fingerprint_now;
 use super::nodes;
 use super::partition::new_partition;
@@ -33,8 +33,6 @@ use crate::table::Gpt;
 use crate::table::matches_planned;
 use crate::table::same_guid_text;
 use crate::table::sectors;
-
-const NOTHING_IN_FLIGHT: DiskEffect = DiskEffect::Untouched;
 
 fn changed(reason: FailureReason) -> StepError {
     StepError::new(ErrorCode::DiskChanged, NOTHING_IN_FLIGHT).because(reason)

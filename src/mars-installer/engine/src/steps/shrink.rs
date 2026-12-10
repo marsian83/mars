@@ -86,7 +86,7 @@ pub async fn shrink_neighbour<R: Runner, D: Devices>(
     report(1);
     rejudge_beside(ctx, state, plan, chosen).await?;
     report(2);
-    shrink_filesystem(ctx, shrink, record, &fs_before).await?;
+    shrink_filesystem(ctx, shrink, record, &fs_before, ledger).await?;
     report(3);
     let table = TableEdit {
         shrink,
@@ -123,6 +123,7 @@ async fn shrink_filesystem<R: Runner, D: Devices>(
     shrink: &PlannedShrink,
     record: &NvramRecord,
     fs_before: &FsNow,
+    ledger: &mut DiskLedger,
 ) -> Result<(), StepError> {
     mains_power(&ctx.system.power_supplies)
         .map_err(|refusal| power_error(&refusal, DiskEffect::Untouched))?;
@@ -141,6 +142,11 @@ async fn shrink_filesystem<R: Runner, D: Devices>(
             StepError::new(ErrorCode::VerifyFailed, cut).because(FailureReason::FilesystemSize)
         );
     }
+    ledger.record(DiskWork::FilesystemShrunk {
+        partuuid: shrink.partuuid.clone(),
+        from_bytes: fs_before.bytes,
+        to_bytes: after.bytes,
+    });
     write_phase(ctx, record, Phase::ShrinkFsDone, &checked_only_effect()).await
 }
 

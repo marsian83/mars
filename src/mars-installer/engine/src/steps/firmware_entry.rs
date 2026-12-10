@@ -13,6 +13,7 @@ use mars_install_proto::FailureReason;
 
 use super::StepContext;
 use super::StepError;
+use super::disk_ledger::Removal;
 use super::failure::complete_but_not_started;
 use super::failure::startup_order_may_have_changed;
 use super::nodes;
@@ -123,23 +124,29 @@ async fn firmware_without_ours<R: Runner, D: Devices>(
     }
 }
 
-pub(crate) async fn remove_added_entry<R: Runner, D: Devices>(
+pub(crate) async fn remove_our_entry<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
-    number: BootNumber,
+    number: Option<BootNumber>,
     esp_partuuid: &str,
-) -> Result<(), StepError> {
+) -> Result<Removal, StepError> {
     let ours = our_entry(esp_partuuid)?;
     let now = firmware_now(ctx).await?;
-    let still_ours = now
-        .option(number)
-        .is_some_and(|option| ours.is_ours(&option));
-    if !still_ours {
-        return Ok(());
-    }
+    let is_ours = |number: BootNumber| {
+        now.option(number)
+            .is_some_and(|option| ours.is_ours(&option))
+    };
+    let found = match number {
+        Some(number) => Some(number).filter(|number| is_ours(*number)),
+        None => now.entries.keys().copied().find(|number| is_ours(*number)),
+    };
+    let Some(number) = found else {
+        return Ok(Removal::NothingThere);
+    };
     let before = now
         .without_entry(number)
         .map_err(|error| refused(&error.to_string()))?;
-    restore(ctx, &before, &ours).await.map_err(restore_failed)
+    restore(ctx, &before, &ours).await.map_err(restore_failed)?;
+    Ok(Removal::Removed)
 }
 
 fn ours_added_since(

@@ -31,6 +31,7 @@ use crate::steps::boot_setup::BootSetup;
 use crate::steps::checks;
 use crate::steps::checks::Expected;
 use crate::steps::esp_windows;
+use crate::steps::esp_windows::EspBooks;
 use crate::steps::esp_windows::EspFiles;
 use crate::steps::esp_windows::WindowsEsp;
 use crate::steps::failure::complete_but_not_started;
@@ -119,7 +120,10 @@ impl LiveSteps {
         let mut held = self.session_for(install, &erased).await?;
         let session = the_session(&mut held, &erased)?;
         let disk = session.installed_disk(&install.plan, &erased)?;
-        let installed = session.installed(&erased)?;
+        let installed = session
+            .installed
+            .as_ref()
+            .ok_or_else(|| out_of_order("the answers are not applied yet", &erased))?;
         let setup = BootSetup {
             disk: &disk,
             swap: installed.swap,
@@ -135,19 +139,19 @@ impl LiveSteps {
             loader_conf: boot_files::loader_conf(&disk.esp),
         };
         target::unmount_esp(&self.ctx, &installed.target).await?;
-        let (put, recorded) = {
+        let put = {
             let mut journal = self.journal.lock().await;
             let journal = journal
                 .as_mut()
                 .ok_or_else(|| out_of_order("the install journal is not open", &erased))?;
-            let put =
-                esp_windows::put_loader_on_windows_esp(&self.ctx, &windows_esp, &files, journal)
-                    .await;
-            (put, journal.record().windows_esp.clone())
+            let books = EspBooks {
+                journal,
+                record: session.prepared.record.as_mut(),
+                ledger: &mut session.prepared.ledger,
+            };
+            esp_windows::put_loader_on_windows_esp(&self.ctx, &windows_esp, &files, books).await
         };
-        let mounted = target::mount_esp(&self.ctx, &installed.target, &disk).await;
-        session.prepared.ledger.set_windows_esp(recorded.as_ref());
-        mounted?;
+        target::mount_esp(&self.ctx, &installed.target, &disk).await?;
         let written = put?;
         self.log.line(&format!(
             "added {} to Windows' ESP {}",
@@ -191,7 +195,9 @@ impl LiveSteps {
         let erased = erased_and_unfinished();
         let esp_partuuid = {
             let mut held = self.session_for(install, &erased).await?;
-            the_session(&mut held, &erased)?
+            let session = the_session(&mut held, &erased)?;
+            variable_phase(self, session, Phase::EntryWriting, &erased).await?;
+            session
                 .installed_disk(&install.plan, &erased)?
                 .esp_partuuid()
                 .to_owned()
@@ -208,16 +214,26 @@ impl LiveSteps {
                 firmware_entry::add_firmware_entry(&self.ctx, journal, &esp_partuuid).await?
             }
         };
+        {
+            let mut held = self.session_for(install, &erased).await?;
+            let session = the_session(&mut held, &erased)?;
+            if let FirmwareEntry::Added(number) = &entry {
+                session.prepared.ledger.record(DiskWork::FirmwareEntry {
+                    number: Some(*number),
+                    esp_partuuid,
+                });
+                if let Some(record) = session.prepared.record.as_mut() {
+                    record.entry = Some(number.0);
+                }
+            }
+            let phase = match &entry {
+                FirmwareEntry::Added(_) | FirmwareEntry::Reused(_) => Phase::EntryWritten,
+                FirmwareEntry::RemovablePathOnly { .. } => Phase::Checked,
+            };
+            variable_phase(self, session, phase, &erased).await?;
+        }
         match entry {
             FirmwareEntry::Added(number) => {
-                let mut held = self.session_for(install, &erased).await?;
-                the_session(&mut held, &erased)?
-                    .prepared
-                    .ledger
-                    .record(DiskWork::FirmwareEntry {
-                        number,
-                        esp_partuuid,
-                    });
                 self.log.line(&format!("firmware entry {number:?} added"));
             }
             FirmwareEntry::Reused(number) => {

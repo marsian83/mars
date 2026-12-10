@@ -3,6 +3,7 @@ use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::FailureReason;
+use mars_install_proto::Step;
 use mars_install_proto::SystemKind;
 
 use super::live_steps::LiveSteps;
@@ -10,7 +11,9 @@ use super::live_steps::chosen_for;
 use super::live_steps::journal_failed;
 use super::live_steps::the_session;
 use super::session::Session;
+use crate::journal::NvramRecord;
 use crate::journal::Phase;
+use crate::journal::Unreadable;
 use crate::medium;
 use crate::medium::MediumResult;
 use crate::plan;
@@ -22,6 +25,7 @@ use crate::steps;
 use crate::steps::Prepared;
 use crate::steps::StepError;
 use crate::steps::target::HardwareClock;
+use crate::steps::write_image::noting_cleanup;
 
 const NTFS: &str = "ntfs";
 
@@ -71,7 +75,7 @@ impl LiveSteps {
         let record = record.as_ref().ok_or_else(|| {
             untouched(ErrorCode::DiskChanged).with_line("a shrink needs the variable")
         })?;
-        steps::shrink_neighbour(
+        let shrunk = steps::shrink_neighbour(
             &self.ctx,
             &self.beside,
             &install.plan,
@@ -80,7 +84,8 @@ impl LiveSteps {
             ledger,
             progress,
         )
-        .await
+        .await;
+        self.forgotten_if_nothing_left(&mut session.prepared, Step::Shrink, shrunk)
     }
 
     pub(super) async fn partition_disk(&self, install: &Confirmed) -> Result<(), StepError> {
@@ -94,13 +99,14 @@ impl LiveSteps {
                 &DiskEffect::Untouched,
             )
             .await?;
-            steps::partition_beside(
+            let partitioned = steps::partition_beside(
                 &self.ctx,
                 &install.plan,
                 &session.chosen,
                 &mut session.prepared.ledger,
             )
-            .await?
+            .await;
+            self.forgotten_if_nothing_left(&mut session.prepared, Step::Partition, partitioned)?
         } else {
             steps::partition_whole_disk(
                 &self.ctx,
@@ -113,6 +119,33 @@ impl LiveSteps {
         };
         session.partitioned = Some(partitioned);
         Ok(())
+    }
+
+    fn forgotten_if_nothing_left<T>(
+        &self,
+        prepared: &mut Prepared,
+        step: Step,
+        result: Result<T, StepError>,
+    ) -> Result<T, StepError> {
+        let Err(error) = result else {
+            return result;
+        };
+        if !prepared.ledger.leaves_nothing(step, &error) {
+            return Err(error);
+        }
+        let Some(record) = prepared.record.take() else {
+            return Err(error);
+        };
+        let forgotten = NvramRecord::forget(
+            self.ctx.efivars.as_ref(),
+            &record.install_id,
+            Unreadable::Keep,
+        )
+        .map_err(|failed| journal_failed(&failed, &error.disk_effect));
+        if forgotten.is_err() {
+            prepared.record = Some(record);
+        }
+        Err(noting_cleanup(error, forgotten))
     }
 
     pub(super) async fn medium_check_now(&self) -> Result<(), StepError> {

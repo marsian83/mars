@@ -1,6 +1,7 @@
 use mars_efi::Variable;
 use mars_efi::VariableName;
 use mars_efi::VariableStore;
+use mars_install_proto::PlanBody;
 use mars_install_proto::PlannedPartition;
 use mars_install_proto::PlannedShrink;
 use serde::Deserialize;
@@ -37,6 +38,19 @@ pub struct NvramRecord {
     pub shrink: Option<PlannedShrink>,
     #[serde(default)]
     pub partitions: Vec<RecordedPartition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub esp: Option<RecordedEsp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordedEsp {
+    pub partuuid: String,
+    #[serde(rename = "loader")]
+    pub loader_sha256: String,
+    #[serde(rename = "conf")]
+    pub conf_sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +69,13 @@ impl From<&PlannedPartition> for RecordedPartition {
             start_bytes: planned.start_bytes,
             size_bytes: planned.size_bytes,
         }
+    }
+}
+
+impl RecordedPartition {
+    #[must_use]
+    pub fn of_plan(plan: &PlanBody) -> Vec<Self> {
+        plan.partitions.iter().map(Self::from).collect()
     }
 }
 
@@ -101,19 +122,30 @@ impl NvramRecord {
             Err(JournalError::NvramUnreadable(_)) => unreadable == Unreadable::Delete,
             Err(error) => return Err(error),
         };
-        if !ours {
-            return Ok(());
+        if ours {
+            delete_and_check(store)
+        } else {
+            Ok(())
         }
-        store
-            .delete(&VariableName::mars(NVRAM_VARIABLE))
-            .map_err(|error| nvram_error(&error))?;
+    }
+
+    pub fn forget_unreadable(store: &dyn VariableStore) -> Result<(), JournalError> {
         match Self::read(store) {
-            Ok(None) => Ok(()),
-            Ok(Some(_)) | Err(JournalError::NvramUnreadable(_)) => {
-                Err(JournalError::NvramNotDeleted)
-            }
+            Err(JournalError::NvramUnreadable(_)) => delete_and_check(store),
+            Ok(_) => Ok(()),
             Err(error) => Err(error),
         }
+    }
+}
+
+fn delete_and_check(store: &dyn VariableStore) -> Result<(), JournalError> {
+    store
+        .delete(&VariableName::mars(NVRAM_VARIABLE))
+        .map_err(|error| nvram_error(&error))?;
+    match NvramRecord::read(store) {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) | Err(JournalError::NvramUnreadable(_)) => Err(JournalError::NvramNotDeleted),
+        Err(error) => Err(error),
     }
 }
 

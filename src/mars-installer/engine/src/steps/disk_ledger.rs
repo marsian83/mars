@@ -6,20 +6,38 @@ use mars_install_proto::PlannedShrink;
 use mars_install_proto::Step;
 
 use super::StepError;
+use super::esp_windows::written_of_recorded;
 use super::shrink_guard::shrunk_change;
+use super::target::layout::firmware_esp_partuuid;
 use crate::journal::EspWritten;
+use crate::journal::JournalRecord;
+use crate::journal::NvramRecord;
+use crate::journal::Phase;
 use crate::journal::RecordedPartition;
+
+pub(crate) const NOTHING_IN_FLIGHT: DiskEffect = DiskEffect::Untouched;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiskWork {
     Erased,
+    FilesystemShrunk {
+        partuuid: String,
+        from_bytes: u64,
+        to_bytes: u64,
+    },
     Shrunk(PlannedShrink),
     PartitionCreated(RecordedPartition),
     EspFiles(EspWritten),
     FirmwareEntry {
-        number: BootNumber,
+        number: Option<BootNumber>,
         esp_partuuid: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    Removed,
+    NothingThere,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,7 +50,16 @@ pub struct DiskLedger {
 impl DiskWork {
     fn changes(&self) -> Vec<DiskChange> {
         match self {
-            Self::Erased => Vec::new(),
+            Self::Erased | Self::FirmwareEntry { number: None, .. } => Vec::new(),
+            Self::FilesystemShrunk {
+                partuuid,
+                from_bytes,
+                to_bytes,
+            } => vec![DiskChange::FilesystemShrunk {
+                partuuid: partuuid.clone(),
+                from_bytes: *from_bytes,
+                to_bytes: *to_bytes,
+            }],
             Self::Shrunk(shrink) => vec![shrunk_change(shrink)],
             Self::PartitionCreated(partition) => vec![DiskChange::PartitionCreated {
                 partuuid: partition.partuuid.clone(),
@@ -44,9 +71,21 @@ impl DiskWork {
                     path: file.path.clone(),
                 })
                 .collect(),
-            Self::FirmwareEntry { number, .. } => {
+            Self::FirmwareEntry {
+                number: Some(number),
+                ..
+            } => {
                 vec![DiskChange::FirmwareEntryAdded { number: number.0 }]
             }
+        }
+    }
+
+    fn supersedes(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (Self::Shrunk(shrink), Self::FilesystemShrunk { partuuid, .. }) => {
+                shrink.partuuid == *partuuid
+            }
+            _ => false,
         }
     }
 }
@@ -62,36 +101,83 @@ impl DiskLedger {
     }
 
     #[must_use]
-    pub fn of_unfinished(
-        shrunk: Option<PlannedShrink>,
-        partitions: Vec<RecordedPartition>,
-        windows_esp: Option<EspWritten>,
-    ) -> Self {
+    pub fn of_journal(journal: &JournalRecord) -> Self {
         let mut ledger = Self::new(InstallKind::Beside);
+        let shrunk = journal
+            .plan
+            .beside
+            .as_ref()
+            .and_then(|beside| beside.shrink.clone());
         ledger.done.extend(shrunk.map(DiskWork::Shrunk));
+        ledger.done.extend(
+            RecordedPartition::of_plan(&journal.plan)
+                .into_iter()
+                .map(DiskWork::PartitionCreated),
+        );
         ledger
             .done
-            .extend(partitions.into_iter().map(DiskWork::PartitionCreated));
-        ledger.done.extend(windows_esp.map(DiskWork::EspFiles));
+            .extend(journal.windows_esp.clone().map(DiskWork::EspFiles));
+        let entry_may_exist = matches!(journal.phase, Phase::EntryWriting | Phase::EntryWritten);
+        if let Some(esp_partuuid) = firmware_esp_partuuid(&journal.plan).filter(|_| entry_may_exist)
+        {
+            ledger.done.push(DiskWork::FirmwareEntry {
+                number: None,
+                esp_partuuid,
+            });
+        }
+        ledger
+    }
+
+    #[must_use]
+    pub fn of_record(record: &NvramRecord) -> Self {
+        let mut ledger = Self::new(InstallKind::Beside);
+        if record.phase >= Phase::ShrinkDone {
+            ledger
+                .done
+                .extend(record.shrink.clone().map(DiskWork::Shrunk));
+        }
+        if record.phase >= Phase::PartitionsPlanned {
+            ledger.done.extend(
+                record
+                    .partitions
+                    .iter()
+                    .cloned()
+                    .map(DiskWork::PartitionCreated),
+            );
+        }
+        ledger.done.extend(
+            record
+                .esp
+                .as_ref()
+                .map(|esp| DiskWork::EspFiles(written_of_recorded(esp))),
+        );
+        let number = record.entry.map(BootNumber);
+        let esp_partuuid = record
+            .esp
+            .as_ref()
+            .map(|esp| esp.partuuid.clone())
+            .or_else(|| record.partitions.first().map(|esp| esp.partuuid.clone()));
+        let entry_may_exist = number.is_some() || record.phase >= Phase::EntryWriting;
+        if let Some(esp_partuuid) = esp_partuuid.filter(|_| entry_may_exist) {
+            ledger.done.push(DiskWork::FirmwareEntry {
+                number,
+                esp_partuuid,
+            });
+        }
         ledger
     }
 
     pub fn record(&mut self, work: DiskWork) {
+        self.done.retain(|earlier| !work.supersedes(earlier));
         if !self.done.contains(&work) {
             self.done.push(work);
         }
     }
 
-    pub fn set_windows_esp(&mut self, written: Option<&EspWritten>) {
-        let had = self.windows_esp().cloned();
-        if had.as_ref() == written {
-            return;
-        }
-        if let Some(had) = had {
-            self.undone(&DiskWork::EspFiles(had));
-        }
-        if let Some(written) = written {
-            self.done.push(DiskWork::EspFiles(written.clone()));
+    pub fn settle(&mut self, work: &DiskWork, removal: Removal) {
+        match removal {
+            Removal::Removed => self.undone(work),
+            Removal::NothingThere => self.never_made(work),
         }
     }
 
@@ -138,7 +224,7 @@ impl DiskLedger {
     }
 
     #[must_use]
-    pub fn firmware_entry(&self) -> Option<(BootNumber, &str)> {
+    pub fn firmware_entry(&self) -> Option<(Option<BootNumber>, &str)> {
         self.done.iter().find_map(|work| match work {
             DiskWork::FirmwareEntry {
                 number,
@@ -163,21 +249,19 @@ impl DiskLedger {
 
     #[must_use]
     pub fn told(&self, step: Step, error: StepError) -> StepError {
-        let StepError {
-            code,
-            disk_effect: in_flight,
-            detail,
-        } = error;
-        let disk_effect = if has_changes_of_its_own(step) {
-            self.with_in_flight(in_flight)
-        } else {
-            self.effect()
-        };
+        let disk_effect = self.told_effect(step, &error.disk_effect);
         StepError {
-            code,
             disk_effect,
-            detail,
+            ..error
         }
+    }
+
+    #[must_use]
+    pub fn leaves_nothing(&self, step: Step, error: &StepError) -> bool {
+        matches!(
+            self.told_effect(step, &error.disk_effect),
+            DiskEffect::Untouched | DiskEffect::RolledBack
+        )
     }
 
     pub(crate) fn left(&self, error: StepError) -> StepError {
@@ -187,12 +271,15 @@ impl DiskLedger {
         }
     }
 
-    fn with_in_flight(&self, in_flight: DiskEffect) -> DiskEffect {
+    fn told_effect(&self, step: Step, in_flight: &DiskEffect) -> DiskEffect {
+        if !has_changes_of_its_own(step) {
+            return self.effect();
+        }
         match in_flight {
             DiskEffect::Untouched | DiskEffect::RolledBack => self.effect(),
-            DiskEffect::Unfinished { .. } => in_flight,
+            DiskEffect::Unfinished { .. } => in_flight.clone(),
             DiskEffect::ChangedSafely { changes } => DiskEffect::ChangedSafely {
-                changes: self.changes().into_iter().chain(changes).collect(),
+                changes: self.changes().into_iter().chain(changes.clone()).collect(),
             },
         }
     }
@@ -295,7 +382,7 @@ mod tests {
         ledger.record(DiskWork::Shrunk(shrink()));
         ledger.record(DiskWork::PartitionCreated(partition("b0")));
         ledger.record(DiskWork::PartitionCreated(partition("r0")));
-        ledger.set_windows_esp(Some(&esp_files()));
+        ledger.record(DiskWork::EspFiles(esp_files()));
         assert_eq!(
             ledger.told(Step::Checks, generic_failure()).disk_effect,
             DiskEffect::ChangedSafely {
@@ -360,7 +447,9 @@ mod tests {
 
     #[test]
     fn a_shrink_stays_after_our_partitions_are_undone() {
-        let mut ledger = DiskLedger::of_unfinished(Some(shrink()), vec![partition("b0")], None);
+        let mut ledger = DiskLedger::new(InstallKind::Beside);
+        ledger.record(DiskWork::Shrunk(shrink()));
+        ledger.record(DiskWork::PartitionCreated(partition("b0")));
         ledger.undone(&DiskWork::PartitionCreated(partition("b0")));
         assert_eq!(
             ledger.effect(),
@@ -368,5 +457,68 @@ mod tests {
                 changes: vec![shrunk()],
             }
         );
+    }
+
+    #[test]
+    fn a_shrunk_filesystem_gives_way_to_the_shrunk_partition() {
+        let mut ledger = DiskLedger::new(InstallKind::Beside);
+        ledger.record(DiskWork::FilesystemShrunk {
+            partuuid: "w3".to_owned(),
+            from_bytes: 400 << 30,
+            to_bytes: 300 << 30,
+        });
+        assert_eq!(
+            ledger.effect(),
+            DiskEffect::ChangedSafely {
+                changes: vec![DiskChange::FilesystemShrunk {
+                    partuuid: "w3".to_owned(),
+                    from_bytes: 400 << 30,
+                    to_bytes: 300 << 30,
+                }],
+            }
+        );
+        ledger.record(DiskWork::Shrunk(shrink()));
+        assert_eq!(
+            ledger.effect(),
+            DiskEffect::ChangedSafely {
+                changes: vec![shrunk()],
+            }
+        );
+    }
+
+    #[test]
+    fn a_step_cut_off_mid_change_is_told_by_its_next_boot_offers_alone() {
+        let mut ledger = DiskLedger::new(InstallKind::Beside);
+        ledger.record(DiskWork::Shrunk(shrink()));
+        ledger.record(DiskWork::PartitionCreated(partition("b0")));
+        let cut = DiskEffect::Unfinished {
+            next_boot_offers: vec![UnfinishedAction::Finish, UnfinishedAction::Leave],
+        };
+        let error = StepError::new(ErrorCode::FirmwareRefused, cut.clone());
+        assert!(!ledger.leaves_nothing(Step::FirmwareEntry, &error));
+        assert_eq!(ledger.told(Step::FirmwareEntry, error).disk_effect, cut);
+    }
+
+    #[test]
+    fn only_a_failure_that_left_nothing_on_the_disk_leaves_nothing() {
+        let mut ledger = DiskLedger::new(InstallKind::Beside);
+        let untouched = StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched);
+        assert!(ledger.leaves_nothing(Step::Shrink, &untouched));
+        ledger.record(DiskWork::PartitionCreated(partition("b0")));
+        ledger.undone(&DiskWork::PartitionCreated(partition("b0")));
+        assert!(ledger.leaves_nothing(Step::Partition, &untouched));
+        ledger.record(DiskWork::Shrunk(shrink()));
+        assert!(!ledger.leaves_nothing(Step::Partition, &untouched));
+    }
+
+    #[test]
+    fn work_that_was_never_there_is_not_rolled_back() {
+        let mut ledger = DiskLedger::new(InstallKind::Beside);
+        ledger.record(DiskWork::EspFiles(esp_files()));
+        ledger.settle(&DiskWork::EspFiles(esp_files()), Removal::NothingThere);
+        assert_eq!(ledger.effect(), DiskEffect::Untouched);
+        ledger.record(DiskWork::EspFiles(esp_files()));
+        ledger.settle(&DiskWork::EspFiles(esp_files()), Removal::Removed);
+        assert_eq!(ledger.effect(), DiskEffect::RolledBack);
     }
 }

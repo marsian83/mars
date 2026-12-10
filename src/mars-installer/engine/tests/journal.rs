@@ -21,6 +21,7 @@ use mars_installd::journal::JournalRecord;
 use mars_installd::journal::NVRAM_VARIABLE;
 use mars_installd::journal::NvramRecord;
 use mars_installd::journal::Phase;
+use mars_installd::journal::RecordedEsp;
 use mars_installd::journal::RecordedPartition;
 use mars_installd::journal::RootName;
 use mars_installd::journal::StepName;
@@ -172,6 +173,8 @@ fn the_nvram_record_is_written_read_back_and_deleted() {
         phase: Phase::Preflight,
         shrink: None,
         partitions: Vec::new(),
+        esp: None,
+        entry: None,
     };
     runtime().block_on(nvram.write(&store)).unwrap();
     assert_eq!(NvramRecord::read(&store).unwrap(), Some(nvram.clone()));
@@ -193,6 +196,8 @@ fn the_nvram_record_is_written_read_back_and_deleted() {
         phase: Phase::Preflight,
         shrink: None,
         partitions: Vec::new(),
+        esp: None,
+        entry: None,
     };
     assert!(runtime().block_on(refused.write(&store)).is_err());
 }
@@ -213,7 +218,7 @@ fn an_unreadable_record_is_forgotten_only_when_asked() {
 }
 
 #[test]
-fn a_beside_record_with_its_shrink_and_both_partitions_fits_the_firmware() {
+fn a_beside_record_with_its_shrink_partitions_esp_files_and_entry_fits_the_firmware() {
     let dir = TempDir::new().unwrap();
     let store = DirStore::new(dir.path().to_owned());
     let partuuid = "5d0f4b2a-3c1e-4f6a-8b9c-0d1e2f3a4b5c";
@@ -231,7 +236,7 @@ fn a_beside_record_with_its_shrink_and_both_partitions_fits_the_firmware() {
         shrink: Some(PlannedShrink {
             partition: 128,
             partuuid: partuuid.to_owned(),
-            path: "/dev/nvme0n1p128".to_owned(),
+            path: "/dev/nvme10n10p128".to_owned(),
             fs: ShrinkFs::Ntfs,
             start_bytes: u64::MAX,
             old_size_bytes: u64::MAX,
@@ -240,8 +245,15 @@ fn a_beside_record_with_its_shrink_and_both_partitions_fits_the_firmware() {
             checked_superblock: Some("0".repeat(64)),
         }),
         partitions: vec![partition(129), partition(130)],
+        esp: Some(RecordedEsp {
+            partuuid: partuuid.to_owned(),
+            loader_sha256: "0".repeat(64),
+            conf_sha256: "0".repeat(64),
+        }),
+        entry: Some(u16::MAX),
     };
     runtime().block_on(record.write(&store)).unwrap();
+    assert_eq!(NvramRecord::read(&store).unwrap(), Some(record));
 }
 
 #[test]
@@ -253,4 +265,29 @@ fn the_root_partition_name_is_the_third_marker() {
         RootName::Finished.relabel("/dev/vda", 2).to_string(),
         "/usr/bin/sfdisk --lock=yes --part-label /dev/vda 2 mars-root"
     );
+}
+
+#[test]
+fn only_an_unreadable_record_is_forgotten_as_unreadable() {
+    let dir = TempDir::new().unwrap();
+    let store = DirStore::new(dir.path().to_owned());
+    let readable = NvramRecord {
+        install_id: InstallId::random(),
+        disk_guid: String::new(),
+        mode: InstallMode::Beside,
+        phase: Phase::ShrinkDone,
+        shrink: None,
+        partitions: Vec::new(),
+        esp: None,
+        entry: None,
+    };
+    runtime().block_on(readable.write(&store)).unwrap();
+    NvramRecord::forget_unreadable(&store).unwrap();
+    assert_eq!(NvramRecord::read(&store).unwrap(), Some(readable));
+    let name = VariableName::mars(NVRAM_VARIABLE);
+    store
+        .write(&name, &Variable::stored(b"{\"install_id\"".to_vec()))
+        .unwrap();
+    NvramRecord::forget_unreadable(&store).unwrap();
+    assert!(store.read(&name).unwrap().is_none());
 }

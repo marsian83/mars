@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mars_efi::Guid;
+use mars_efi::VariableStore;
 use mars_install_proto::BootPlace;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
@@ -19,6 +20,9 @@ use sha2::Sha256;
 use super::StepContext;
 use super::StepError;
 use super::beside_disk::disk_name;
+use super::disk_ledger::DiskLedger;
+use super::disk_ledger::DiskWork;
+use super::disk_ledger::Removal;
 use super::nodes;
 use super::preflight::snapshot_now;
 use super::shrink_table::read_gpt;
@@ -31,6 +35,8 @@ use crate::journal::DiskJournal;
 use crate::journal::EspFile;
 use crate::journal::EspWritten;
 use crate::journal::JournalError;
+use crate::journal::NvramRecord;
+use crate::journal::RecordedEsp;
 use crate::runner::Effect;
 use crate::runner::MOUNT;
 use crate::runner::Runner;
@@ -269,15 +275,15 @@ impl<'ctx, R: Runner, D: Devices> Mounted<'ctx, R, D> {
         }
     }
 
-    async fn close_after(&self, work: Result<(), StepError>) -> Result<(), StepError> {
+    async fn close_after<T>(&self, work: Result<T, StepError>) -> Result<T, StepError> {
         let flushed = if work.is_ok() {
             self.flush().await
         } else {
             Ok(())
         };
         let unmounted = self.unmount().await;
-        match work.and(flushed) {
-            Ok(()) => unmounted,
+        match work.and_then(|value| flushed.map(|()| value)) {
+            Ok(value) => unmounted.map(|()| value),
             Err(error) => Err(noting_cleanup(error, unmounted)),
         }
     }
@@ -344,36 +350,104 @@ async fn boot_manager_names<R: Runner, D: Devices>(
     }))
 }
 
+pub struct EspBooks<'books> {
+    pub journal: &'books mut DiskJournal,
+    pub record: Option<&'books mut NvramRecord>,
+    pub ledger: &'books mut DiskLedger,
+}
+
+impl EspBooks<'_> {
+    async fn keep(
+        &mut self,
+        store: &dyn VariableStore,
+        written: Option<&EspWritten>,
+    ) -> Result<(), StepError> {
+        self.journal
+            .set_windows_esp(written.cloned())
+            .await
+            .map_err(|error| journal_fail(&error))?;
+        let Some(record) = self.record.as_deref_mut() else {
+            return Ok(());
+        };
+        record.esp = match written {
+            Some(written) => Some(recorded_of_written(written).ok_or_else(|| {
+                fail(
+                    ErrorCode::VerifyFailed,
+                    "our files on the ESP are not the loader and its config",
+                )
+            })?),
+            None => None,
+        };
+        record
+            .write(store)
+            .await
+            .map_err(|error| journal_fail(&error))
+    }
+}
+
 pub async fn put_loader_on_windows_esp<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     esp: &WindowsEsp,
     files: &EspFiles<'_>,
-    journal: &mut DiskJournal,
+    mut books: EspBooks<'_>,
 ) -> Result<EspWritten, StepError> {
-    if let Some(earlier) = journal.record().windows_esp.clone() {
-        remove_ours_from_windows_esp(ctx, esp, &earlier).await?;
-        journal
-            .set_windows_esp(None)
-            .await
-            .map_err(|error| journal_fail(&error))?;
+    let store = &*ctx.efivars;
+    if let Some(earlier) = books.journal.record().windows_esp.clone() {
+        let removal = remove_ours_from_windows_esp(ctx, esp, &earlier).await?;
+        books.ledger.settle(&DiskWork::EspFiles(earlier), removal);
+        books.keep(store, None).await?;
     }
     let planned = look_at_windows_esp(ctx, esp, files).await?;
-    journal
-        .set_windows_esp(Some(planned.clone()))
-        .await
-        .map_err(|error| journal_fail(&error))?;
-    let Err(failed) = add_loader_to_windows_esp(ctx, esp, files, &planned).await else {
+    books.keep(store, Some(&planned)).await?;
+    let added = add_loader_to_windows_esp(ctx, esp, files, &planned).await;
+    books.ledger.record(DiskWork::EspFiles(planned.clone()));
+    let Err(failed) = added else {
         return Ok(planned);
     };
     match remove_ours_from_windows_esp(ctx, esp, &planned).await {
-        Ok(()) => {
-            journal
-                .set_windows_esp(None)
-                .await
-                .map_err(|error| journal_fail(&error))?;
+        Ok(removal) => {
+            books.ledger.settle(&DiskWork::EspFiles(planned), removal);
+            books.keep(store, None).await?;
             Err(failed)
         }
         Err(cleanup) => Err(noting_cleanup(failed, Err(cleanup))),
+    }
+}
+
+#[must_use]
+pub fn recorded_of_written(written: &EspWritten) -> Option<RecordedEsp> {
+    let sha_of = |path: &str| {
+        written
+            .files
+            .iter()
+            .find(|file| file.path == path)
+            .map(|file| file.sha256.clone())
+    };
+    if written.files.len() != 2 {
+        return None;
+    }
+    Some(RecordedEsp {
+        partuuid: written.partuuid.clone(),
+        loader_sha256: sha_of(LOADER_FILE)?,
+        conf_sha256: sha_of(LOADER_CONF_FILE)?,
+    })
+}
+
+#[must_use]
+pub fn written_of_recorded(recorded: &RecordedEsp) -> EspWritten {
+    EspWritten {
+        partuuid: recorded.partuuid.clone(),
+        files: vec![
+            EspFile {
+                path: LOADER_FILE.to_owned(),
+                sha256: recorded.loader_sha256.clone(),
+            },
+            EspFile {
+                path: LOADER_CONF_FILE.to_owned(),
+                sha256: recorded.conf_sha256.clone(),
+            },
+        ],
+        before: Picture::new(),
     }
 }
 
@@ -463,7 +537,7 @@ pub async fn remove_ours_from_windows_esp<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     esp: &WindowsEsp,
     written: &EspWritten,
-) -> Result<(), StepError> {
+) -> Result<Removal, StepError> {
     if esp.partuuid != written.partuuid {
         return Err(fail(
             ErrorCode::DiskChanged,
@@ -474,10 +548,10 @@ pub async fn remove_ours_from_windows_esp<R: Runner, D: Devices>(
     let mounted = Mounted::of(ctx, checked);
     mounted.mount(READ_WRITE).await?;
     let removed = remove_matching(&mounted.dir, written).await;
-    mounted.close_after(removed).await?;
+    let (found, removal) = mounted.close_after(removed).await?;
     let after = mounted.picture_read_only().await?;
-    if ours_gone(&after, written) {
-        Ok(())
+    if ours_gone(&found, &after, written) {
+        Ok(removal)
     } else {
         Err(fail(
             ErrorCode::VerifyFailed,
@@ -486,7 +560,7 @@ pub async fn remove_ours_from_windows_esp<R: Runner, D: Devices>(
     }
 }
 
-fn ours_gone(after: &Picture, written: &EspWritten) -> bool {
+fn ours_gone(found: &Picture, after: &Picture, written: &EspWritten) -> bool {
     let none_left = written
         .files
         .iter()
@@ -498,7 +572,7 @@ fn ours_gone(after: &Picture, written: &EspWritten) -> bool {
             .cloned()
             .collect()
     };
-    none_left && outside_ours(after) == outside_ours(&written.before)
+    none_left && outside_ours(after) == outside_ours(found)
 }
 
 fn in_our_folders(path: &str) -> bool {
@@ -508,14 +582,19 @@ fn in_our_folders(path: &str) -> bool {
     })
 }
 
-async fn remove_matching(dir: &Path, written: &EspWritten) -> Result<(), StepError> {
+async fn remove_matching(
+    dir: &Path,
+    written: &EspWritten,
+) -> Result<(Picture, Removal), StepError> {
     let now = picture(dir).await?;
+    let mut removal = Removal::NothingThere;
     for file in &written.files {
         match now.get(&file.path.to_ascii_lowercase()) {
             None => {}
             Some(sha) if *sha == file.sha256 => {
                 fs::remove_file(dir.join(&file.path))
                     .map_err(|error| io_fail(&format!("removing {}", file.path), &error))?;
+                removal = Removal::Removed;
             }
             Some(_) => {
                 return Err(fail(
@@ -539,7 +618,7 @@ async fn remove_matching(dir: &Path, written: &EspWritten) -> Result<(), StepErr
                 .map_err(|error| io_fail(&format!("removing {folder}"), &error))?;
         }
     }
-    Ok(())
+    Ok((now, removal))
 }
 
 fn remove_folder_if_empty(folder: &Path) -> io::Result<()> {
@@ -594,7 +673,7 @@ mod tests {
             ("efi/microsoft/boot/bootmgfw.efi", "99"),
             ("efi/boot/bootx64.efi", "02"),
         ]);
-        assert!(ours_gone(&after, &written()));
+        assert!(ours_gone(&written().before, &after, &written()));
     }
 
     #[test]
@@ -604,19 +683,19 @@ mod tests {
             ("efi/boot/bootx64.efi", "02"),
             ("loader/loader.conf", "bb"),
         ]);
-        assert!(!ours_gone(&after, &written()));
+        assert!(!ours_gone(&written().before, &after, &written()));
     }
 
     #[test]
     fn a_file_outside_our_folders_lost_or_gained_is_not_as_before() {
         let lost = listing(&[("efi/microsoft/boot/bootmgfw.efi", "01")]);
-        assert!(!ours_gone(&lost, &written()));
+        assert!(!ours_gone(&written().before, &lost, &written()));
         let gained = listing(&[
             ("efi/microsoft/boot/bootmgfw.efi", "01"),
             ("efi/boot/bootx64.efi", "02"),
             ("efi/other/grubx64.efi", "03"),
         ]);
-        assert!(!ours_gone(&gained, &written()));
+        assert!(!ours_gone(&written().before, &gained, &written()));
     }
 
     #[test]
@@ -626,6 +705,33 @@ mod tests {
             ("efi/boot/bootx64.efi", "02"),
             ("loader/random-seed", "04"),
         ]);
-        assert!(ours_gone(&after, &written()));
+        assert!(ours_gone(&written().before, &after, &written()));
+    }
+
+    #[test]
+    fn files_windows_added_after_the_install_do_not_stop_the_removal() {
+        let found = listing(&[
+            ("efi/microsoft/boot/bootmgfw.efi", "01"),
+            ("efi/microsoft/boot/en-us/new.mui", "05"),
+            ("efi/systemd/systemd-bootx64.efi", "aa"),
+        ]);
+        let after = listing(&[
+            ("efi/microsoft/boot/bootmgfw.efi", "01"),
+            ("efi/microsoft/boot/en-us/new.mui", "05"),
+        ]);
+        assert!(ours_gone(&found, &after, &written()));
+    }
+
+    #[test]
+    fn the_nvram_record_keeps_our_two_files_by_their_hashes() {
+        let recorded = recorded_of_written(&written()).unwrap();
+        assert_eq!(recorded.loader_sha256, "aa");
+        assert_eq!(recorded.conf_sha256, "bb");
+        let back = written_of_recorded(&recorded);
+        assert_eq!(back.files, written().files);
+        assert_eq!(back.partuuid, "e1");
+        let mut other = written();
+        other.files.pop();
+        assert_eq!(recorded_of_written(&other), None);
     }
 }

@@ -7,6 +7,7 @@ use super::StepError;
 use super::beside_disk::scanned_disk_at;
 use super::disk_ledger::DiskLedger;
 use super::disk_ledger::DiskWork;
+use super::disk_ledger::NOTHING_IN_FLIGHT;
 use super::esp_windows;
 use super::esp_windows::WindowsEsp;
 use super::firmware_entry;
@@ -20,8 +21,6 @@ use crate::runner::Runner;
 use crate::table::Gpt;
 use crate::table::GptEntry;
 
-const NOTHING_IN_FLIGHT: DiskEffect = DiskEffect::Untouched;
-
 pub async fn undo_beside<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     ledger: &mut DiskLedger,
@@ -29,24 +28,24 @@ pub async fn undo_beside<R: Runner, D: Devices>(
     chosen: &ChosenDisk,
 ) -> Result<DiskEffect, StepError> {
     if let Some((number, esp_partuuid)) = ledger.firmware_entry() {
-        let esp_partuuid = esp_partuuid.to_owned();
-        firmware_entry::remove_added_entry(ctx, number, &esp_partuuid)
+        let entry = DiskWork::FirmwareEntry {
+            number,
+            esp_partuuid: esp_partuuid.to_owned(),
+        };
+        let removal = firmware_entry::remove_our_entry(ctx, number, esp_partuuid)
             .await
             .map_err(|error| ledger.left(error))?;
-        ledger.undone(&DiskWork::FirmwareEntry {
-            number,
-            esp_partuuid,
-        });
+        ledger.settle(&entry, removal);
     }
     if let Some(written) = ledger.windows_esp().cloned() {
         let esp = WindowsEsp {
             partuuid: written.partuuid.clone(),
             disk_path: disk_path.to_owned(),
         };
-        esp_windows::remove_ours_from_windows_esp(ctx, &esp, &written)
+        let removal = esp_windows::remove_ours_from_windows_esp(ctx, &esp, &written)
             .await
             .map_err(|error| ledger.left(error))?;
-        ledger.undone(&DiskWork::EspFiles(written));
+        ledger.settle(&DiskWork::EspFiles(written), removal);
     }
     remove_created(ctx, ledger, disk_path, chosen).await?;
     Ok(ledger.effect())

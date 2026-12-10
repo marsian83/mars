@@ -4,8 +4,9 @@ use std::path::PathBuf;
 
 use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
-use mars_install_proto::Plan;
+use mars_install_proto::UnfinishedAction;
 use mars_install_proto::UnfinishedInstall;
+use mars_install_proto::UnfinishedStage;
 
 use super::install_log::InstallLog;
 use super::install_log::described;
@@ -19,10 +20,10 @@ use super::unfinished_verdict::judged;
 use super::work_mount;
 use super::work_mount::Mounting;
 use crate::journal::DiskJournal;
-use crate::journal::EspWritten;
 use crate::journal::InstallId;
 use crate::journal::InstallMode;
 use crate::journal::JOURNAL_DIR;
+use crate::journal::JournalError;
 use crate::journal::JournalRecord;
 use crate::journal::NvramRecord;
 use crate::journal::Phase;
@@ -52,6 +53,7 @@ pub(super) struct FoundInstall {
     pub(super) esp_node: Option<String>,
     pub(super) partition_nodes: Vec<String>,
     pub(super) beside: Option<BesideRemoval>,
+    pub(super) record_id: Option<InstallId>,
 }
 
 impl FoundInstall {
@@ -66,10 +68,8 @@ impl FoundInstall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum BesideRemoval {
     Journal {
-        install_id: InstallId,
-        plan: Box<Plan>,
+        record: Box<JournalRecord>,
         chosen: ChosenDisk,
-        windows_esp: Option<EspWritten>,
     },
     Record {
         record: NvramRecord,
@@ -108,7 +108,11 @@ pub(super) async fn find(ctx: &LiveContext, log: &InstallLog) -> Unfinished {
             return unfinished;
         }
     };
-    let nvram = read_nvram(ctx, log);
+    let (nvram, unreadable) = match read_nvram(ctx, log) {
+        NvramSeen::Record(record) => (Some(record), false),
+        NvramSeen::Unreadable => (None, true),
+        NvramSeen::Nothing => (None, false),
+    };
     let mut nvram_matched = false;
     for disk in &scanned.disks {
         let on_disk = on_disk(ctx, disk).await;
@@ -135,7 +139,7 @@ pub(super) async fn find(ctx: &LiveContext, log: &InstallLog) -> Unfinished {
                     "{} holds an unfinished install: {stage:?}",
                     disk.view.path
                 ));
-                unfinished.found = Some(found_install(disk, &on_disk, removal));
+                unfinished.found = Some(found_install(disk, &on_disk, removal, nvram_here));
                 unfinished.offered = Some(UnfinishedInstall {
                     disk: disk.view.id.clone(),
                     model: disk.view.model.clone(),
@@ -152,15 +156,35 @@ pub(super) async fn find(ctx: &LiveContext, log: &InstallLog) -> Unfinished {
     if let Some(record) = nvram.as_ref().filter(|_| !nvram_matched && stale_variable) {
         forget_variable(ctx, log, record);
     }
+    if unreadable && unfinished.offered.is_none() {
+        log.line("the install variable can't be read");
+        unfinished.offered = Some(UnfinishedInstall {
+            disk: DiskId(String::new()),
+            model: String::new(),
+            stage: UnfinishedStage::UnreadableRecord,
+            offers: vec![UnfinishedAction::Forget, UnfinishedAction::Leave],
+        });
+    }
     unfinished
 }
 
-fn read_nvram(ctx: &LiveContext, log: &InstallLog) -> Option<NvramRecord> {
+enum NvramSeen {
+    Nothing,
+    Record(NvramRecord),
+    Unreadable,
+}
+
+fn read_nvram(ctx: &LiveContext, log: &InstallLog) -> NvramSeen {
     match NvramRecord::read(ctx.efivars.as_ref()) {
-        Ok(nvram) => nvram,
+        Ok(Some(record)) => NvramSeen::Record(record),
+        Ok(None) => NvramSeen::Nothing,
+        Err(JournalError::NvramUnreadable(why)) => {
+            log.line(&format!("the install variable is unreadable: {why}"));
+            NvramSeen::Unreadable
+        }
         Err(error) => {
             log.line(&format!("reading the install variable: {error}"));
-            None
+            NvramSeen::Nothing
         }
     }
 }
@@ -179,13 +203,8 @@ fn beside_removal(
         (Some(journal), _) => {
             journal.plan.beside.as_ref()?;
             Some(BesideRemoval::Journal {
-                install_id: journal.install_id.clone(),
-                plan: Box::new(Plan {
-                    body: journal.plan.clone(),
-                    digest: journal.plan_digest.clone(),
-                }),
+                record: Box::new(journal.clone()),
                 chosen,
-                windows_esp: journal.windows_esp.clone(),
             })
         }
         (None, Some(record)) if removable_by_record(ctx, disk, record) => {
@@ -211,6 +230,7 @@ fn found_install(
     disk: &ScannedDisk,
     on_disk: &OnDisk,
     beside: Option<BesideRemoval>,
+    nvram: Option<&NvramRecord>,
 ) -> FoundInstall {
     FoundInstall {
         disk: disk.view.id.clone(),
@@ -219,6 +239,7 @@ fn found_install(
         esp_node: on_disk.esp_node.clone(),
         partition_nodes: on_disk.nodes.clone(),
         beside,
+        record_id: nvram.map(|record| record.install_id.clone()),
     }
 }
 

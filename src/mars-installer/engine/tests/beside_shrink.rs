@@ -98,6 +98,8 @@ impl Shrinking {
             phase: Phase::Preflight,
             shrink: Some(self.shrink()),
             partitions: Vec::new(),
+            esp: None,
+            entry: None,
         };
         let chosen = ChosenDisk {
             id: self.rig.specs[0].id(),
@@ -494,12 +496,22 @@ fn a_table_edit_that_never_landed_says_only_the_filesystem_shrank() {
         .complain(&key, 1, "sfdisk: failed to write\n");
     let error = shrinking.run().unwrap_err();
     assert_eq!(error.code, ErrorCode::ToolFailed);
-    assert_eq!(
-        error.disk_effect,
-        DiskEffect::ChangedSafely {
-            changes: Vec::new()
-        }
-    );
+    let DiskEffect::ChangedSafely { changes } = error.disk_effect else {
+        panic!("{:?}", error.disk_effect);
+    };
+    let [
+        DiskChange::FilesystemShrunk {
+            partuuid,
+            from_bytes,
+            to_bytes,
+        },
+    ] = changes.as_slice()
+    else {
+        panic!("{changes:?}");
+    };
+    assert_eq!(*partuuid, shrink.partuuid);
+    assert_eq!(*to_bytes, shrink.new_fs_bytes);
+    assert!(from_bytes > to_bytes);
 }
 
 #[test]

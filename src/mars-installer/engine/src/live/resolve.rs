@@ -5,6 +5,7 @@ use mars_install_proto::ErrorCode;
 use mars_install_proto::FailureReason;
 use mars_install_proto::UnfinishedAction;
 use mars_install_proto::UnfinishedInstall;
+use mars_install_proto::UnfinishedStage;
 
 use super::install_log::described;
 use super::live_steps::LiveSteps;
@@ -17,7 +18,6 @@ use super::write_access;
 use crate::journal::DiskJournal;
 use crate::journal::NvramRecord;
 use crate::journal::Phase;
-use crate::journal::RecordedPartition;
 use crate::journal::RootName;
 use crate::journal::Unreadable;
 use crate::steps;
@@ -36,7 +36,15 @@ impl LiveSteps {
         action: UnfinishedAction,
     ) -> Result<DiskEffect, StepError> {
         match action {
-            UnfinishedAction::InstallAgain | UnfinishedAction::Leave => Ok(DiskEffect::Untouched),
+            UnfinishedAction::InstallAgain | UnfinishedAction::Leave => {
+                self.forget_shrink_record(offered).await
+            }
+            UnfinishedAction::Forget => {
+                self.log.line("forgetting the unreadable install variable");
+                NvramRecord::forget_unreadable(self.ctx.efivars.as_ref())
+                    .map_err(|error| journal_failed(&error, &DiskEffect::Untouched))?;
+                Ok(DiskEffect::Untouched)
+            }
             UnfinishedAction::Remove => {
                 self.log
                     .line("removing the unfinished install found at start");
@@ -52,6 +60,30 @@ impl LiveSteps {
                 result
             }
         }
+    }
+
+    async fn forget_shrink_record(
+        &self,
+        offered: &UnfinishedInstall,
+    ) -> Result<DiskEffect, StepError> {
+        let shrink_only = matches!(
+            offered.stage,
+            UnfinishedStage::ShrunkOnly | UnfinishedStage::ShrinkInterrupted
+        );
+        if !shrink_only {
+            return Ok(DiskEffect::Untouched);
+        }
+        let effect = DiskEffect::Unfinished {
+            next_boot_offers: offered.offers.clone(),
+        };
+        let found = self.found_for(offered, &effect).await?;
+        if let Some(install_id) = &found.record_id {
+            self.log.line("forgetting the shrink's install variable");
+            NvramRecord::forget(self.ctx.efivars.as_ref(), install_id, Unreadable::Keep)
+                .map_err(|error| journal_failed(&error, &effect))?;
+        }
+        *self.found.lock().await = None;
+        Ok(DiskEffect::Untouched)
     }
 
     async fn found_for(
@@ -95,33 +127,11 @@ impl LiveSteps {
         removal: &BesideRemoval,
     ) -> Result<DiskEffect, StepError> {
         let (mut ledger, chosen, install_id) = match removal {
-            BesideRemoval::Journal {
-                install_id,
-                plan,
-                chosen,
-                windows_esp,
-            } => {
-                let partitions = plan
-                    .body
-                    .partitions
-                    .iter()
-                    .map(RecordedPartition::from)
-                    .collect();
-                let shrunk = plan
-                    .body
-                    .beside
-                    .as_ref()
-                    .and_then(|beside| beside.shrink.clone());
-                let ledger = DiskLedger::of_unfinished(shrunk, partitions, windows_esp.clone());
-                (ledger, chosen, install_id)
+            BesideRemoval::Journal { record, chosen } => {
+                (DiskLedger::of_journal(record), chosen, &record.install_id)
             }
             BesideRemoval::Record { record, chosen } => {
-                let ledger = DiskLedger::of_unfinished(
-                    record.shrink.clone(),
-                    record.partitions.clone(),
-                    None,
-                );
-                (ledger, chosen, &record.install_id)
+                (DiskLedger::of_record(record), chosen, &record.install_id)
             }
         };
         let removed = steps::undo_beside(&self.ctx, &mut ledger, &found.disk_path, chosen).await?;

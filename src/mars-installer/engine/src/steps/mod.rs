@@ -43,6 +43,7 @@ pub use beside_undo::undo_beside;
 pub use context::StepContext;
 pub use disk_ledger::DiskLedger;
 pub use disk_ledger::DiskWork;
+pub use disk_ledger::Removal;
 pub use disk_reads::DiskReads;
 pub use disk_reads::RealDiskReads;
 pub use error::StepError;

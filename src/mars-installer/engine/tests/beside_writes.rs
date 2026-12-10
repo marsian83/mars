@@ -42,22 +42,28 @@ use mars_install_proto::Step;
 use mars_installd::journal::DiskJournal;
 use mars_installd::journal::EspWritten;
 use mars_installd::journal::InstallId;
+use mars_installd::journal::InstallMode;
 use mars_installd::journal::JOURNAL_FORMAT;
 use mars_installd::journal::JournalRecord;
+use mars_installd::journal::NvramRecord;
 use mars_installd::journal::Phase;
 use mars_installd::journal::RecordedPartition;
 use mars_installd::plan::ChosenDisk;
 use mars_installd::steps::DiskLedger;
+use mars_installd::steps::DiskWork;
 use mars_installd::steps::FirmwareEntry;
 use mars_installd::steps::Partitioned;
+use mars_installd::steps::Removal;
 use mars_installd::steps::StepError;
 use mars_installd::steps::add_firmware_entry_on_shared_esp;
+use mars_installd::steps::esp_windows::EspBooks;
 use mars_installd::steps::esp_windows::EspFiles;
 use mars_installd::steps::esp_windows::LOADER_CONF_FILE;
 use mars_installd::steps::esp_windows::LOADER_FILE;
 use mars_installd::steps::esp_windows::WindowsEsp;
 use mars_installd::steps::esp_windows::picture_of;
 use mars_installd::steps::esp_windows::put_loader_on_windows_esp;
+use mars_installd::steps::esp_windows::recorded_of_written;
 use mars_installd::steps::esp_windows::remove_ours_from_windows_esp;
 use mars_installd::steps::firmware_entry::LOADER_PATH;
 use mars_installd::steps::partition_beside;
@@ -272,6 +278,8 @@ struct SharedEsp {
     esp: WindowsEsp,
     dir: PathBuf,
     journal: DiskJournal,
+    record: NvramRecord,
+    ledger: DiskLedger,
 }
 
 impl SharedEsp {
@@ -301,11 +309,23 @@ impl SharedEsp {
             .runner
             .reply(&format!("/usr/bin/sync -f {work}"), 0, "");
         let journal = journal_for(&beside, Phase::Writing);
+        let record = NvramRecord {
+            install_id: journal.record().install_id.clone(),
+            disk_guid: "d0000000-0000-4000-8000-000000000000".to_owned(),
+            mode: InstallMode::Beside,
+            phase: Phase::Boot,
+            shrink: None,
+            partitions: Vec::new(),
+            esp: None,
+            entry: None,
+        };
         Self {
             beside,
             esp,
             dir,
             journal,
+            record,
+            ledger: DiskLedger::new(InstallKind::Beside),
         }
     }
 
@@ -321,11 +341,15 @@ impl SharedEsp {
             &self.beside.ctx,
             &self.esp,
             &files(),
-            &mut self.journal,
+            EspBooks {
+                journal: &mut self.journal,
+                record: Some(&mut self.record),
+                ledger: &mut self.ledger,
+            },
         ))
     }
 
-    fn remove(&self, written: &EspWritten) -> Result<(), StepError> {
+    fn remove(&self, written: &EspWritten) -> Result<Removal, StepError> {
         block_on(remove_ours_from_windows_esp(
             &self.beside.ctx,
             &self.esp,
@@ -371,6 +395,12 @@ fn our_loader_goes_onto_windows_esp_beside_its_files_and_comes_back_off() {
     let written = shared.put().unwrap();
     assert_eq!(written.before, before);
     assert_eq!(shared.journal.record().windows_esp.as_ref(), Some(&written));
+    assert_eq!(shared.record.esp, recorded_of_written(&written));
+    assert_eq!(
+        NvramRecord::read(&*shared.beside.rig.efivars).unwrap(),
+        Some(shared.record.clone())
+    );
+    assert_eq!(shared.ledger.windows_esp(), Some(&written));
     let dir = &shared.dir;
     assert_eq!(fs::read(dir.join(LOADER_FILE)).unwrap(), SYSTEMD_BOOT);
     assert_eq!(
@@ -413,6 +443,8 @@ fn an_esp_that_already_holds_another_linux_loader_is_left_alone() {
     assert_eq!(shared.rw_mounts(), 0);
     assert_eq!(picture_of(&shared.dir).unwrap(), before);
     assert_eq!(shared.journal.record().windows_esp, None);
+    assert!(shared.ledger.done().is_empty());
+    assert_eq!(shared.record.esp, None);
 }
 
 #[test]
@@ -620,17 +652,17 @@ fn partitions_cut_off_before_the_journal_are_removed_by_the_nvram_record_alone()
     beside.script_appends(&[5, 6]);
     beside.script_deletes();
     beside.partition(&mut ledger).unwrap();
-    let mut found = DiskLedger::of_unfinished(
-        None,
-        beside
-            .plan
-            .body
-            .partitions
-            .iter()
-            .map(RecordedPartition::from)
-            .collect(),
-        None,
-    );
+    let record = NvramRecord {
+        install_id: InstallId::random(),
+        disk_guid: "d0000000-0000-4000-8000-000000000000".to_owned(),
+        mode: InstallMode::Beside,
+        phase: Phase::PartitionsPlanned,
+        shrink: None,
+        partitions: RecordedPartition::of_plan(&beside.plan.body),
+        esp: None,
+        entry: None,
+    };
+    let mut found = DiskLedger::of_record(&record);
     let undone = beside.undo(&mut found).unwrap();
     assert_eq!(undone, DiskEffect::RolledBack);
     assert_eq!(beside.gpt(), before);
@@ -671,4 +703,51 @@ fn a_partition_left_behind_by_a_failed_undo_is_named() {
             }],
         }
     );
+}
+
+#[test]
+fn removing_by_the_nvram_record_alone_takes_our_files_and_entry_off_windows_esp() {
+    let mut shared = SharedEsp::new();
+    let before = picture_of(&shared.dir).unwrap();
+    shared.put().unwrap();
+    let recorded = NvramRecord::read(&*shared.beside.rig.efivars)
+        .unwrap()
+        .unwrap();
+    assert!(recorded.esp.is_some());
+    let esp = partuuid(0, 1);
+    shared.beside.rig.boot_entry(2, &esp, "Mars", LOADER_PATH);
+    let ours = BootNumber(2).variable_name();
+    let delete = "/usr/bin/efibootmgr --bootnum 0002 --delete-bootnum";
+    shared.beside.ctx.runner.reply(delete, 0, "");
+    let efivars = Arc::clone(&shared.beside.rig.efivars);
+    let deleted = ours.clone();
+    shared.beside.ctx.runner.when_run(
+        delete,
+        Box::new(move || {
+            efivars.delete(&deleted).unwrap();
+        }),
+    );
+    let record = NvramRecord {
+        phase: Phase::EntryWritten,
+        ..recorded
+    };
+    let mut ledger = DiskLedger::of_record(&record);
+    assert!(ledger.windows_esp().is_some());
+    assert_eq!(ledger.firmware_entry(), Some((None, esp.as_str())));
+    let undone = shared.beside.undo(&mut ledger).unwrap();
+    assert_eq!(undone, DiskEffect::RolledBack);
+    assert_eq!(picture_of(&shared.dir).unwrap(), before);
+    assert_eq!(shared.beside.rig.efivars.read(&ours).unwrap(), None);
+}
+
+#[test]
+fn undoing_files_that_never_reached_the_esp_is_not_a_rollback() {
+    let mut shared = SharedEsp::new();
+    let written = shared.put().unwrap();
+    assert_eq!(shared.remove(&written).unwrap(), Removal::Removed);
+    assert_eq!(shared.remove(&written).unwrap(), Removal::NothingThere);
+    let mut ledger = DiskLedger::new(InstallKind::Beside);
+    ledger.record(DiskWork::EspFiles(written));
+    let undone = shared.beside.undo(&mut ledger).unwrap();
+    assert_eq!(undone, DiskEffect::Untouched);
 }
