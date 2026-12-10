@@ -63,6 +63,7 @@ members = [
     "modules/startup",
     "modules/store",
     "modules/terminal",
+    "modules/test",
     "modules/theme-settings",
     "modules/undone",
     "modules/users",
@@ -155,6 +156,7 @@ mars-core-sounds = { path = "modules/sounds" }
 mars-core-startup = { path = "modules/startup" }
 mars-core-store = { path = "modules/store" }
 mars-core-terminal = { path = "modules/terminal" }
+mars-core-test = { path = "modules/test" }
 mars-core-theme-settings = { path = "modules/theme-settings" }
 mars-core-undone = { path = "modules/undone" }
 mars-core-users = { path = "modules/users" }

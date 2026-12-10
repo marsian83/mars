@@ -66,6 +66,7 @@ mars-core-sounds.workspace = true
 mars-core-startup.workspace = true
 mars-core-store.workspace = true
 mars-core-terminal.workspace = true
+mars-core-test.workspace = true
 mars-core-theme-settings.workspace = true
 mars-core-undone.workspace = true
 mars-core-users.workspace = true

@@ -21,14 +21,14 @@ enum PromptReply {
     Cancel,
 }
 
-pub(super) struct Test {
+pub struct Test {
     id: &'static str,
     quieters: Quieters,
 }
 
 impl Test {
     #[must_use]
-    pub(super) fn new(id: &'static str, quieters: Quieters) -> Test {
+    pub fn new(id: &'static str, quieters: Quieters) -> Test {
         Test { id, quieters }
     }
 }
