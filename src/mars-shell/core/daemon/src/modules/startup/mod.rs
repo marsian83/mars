@@ -47,11 +47,7 @@ impl Module for Startup {
     fn run(&self, ctx: Ctx) -> BoxFuture {
         Box::pin(async move {
             if ctx.acting().is_ok() {
-                let user = xdg::config().join(places::AUTOSTART);
-                tokio::task::spawn_blocking(move || {
-                    mars_app_by_name::added_entries_name_mars_app_by_name(&user);
-                })
-                .await?;
+                added_entries_name_mars_app_by_name().await?;
             }
             let writes = Arc::new(Mutex::new(()));
             let (back, mut backs) = mpsc::unbounded_channel();
@@ -82,11 +78,7 @@ impl Module for Startup {
                     }
                     () = sleep_until(due), if reading.is_none() => {
                         due = None;
-                        let places = known.places.clone();
-                        let generation = known.generation;
-                        reading = Some(tokio::task::spawn_blocking(move || {
-                            read_entries(places, generation)
-                        }));
+                        reading = Some(entries_read_in_background(&known));
                     }
                     read = finished(reading.as_mut()) => {
                         reading = None;
@@ -113,6 +105,20 @@ impl Module for Startup {
             }
         })
     }
+}
+
+async fn added_entries_name_mars_app_by_name() -> Result<(), JoinError> {
+    let user = xdg::config().join(places::AUTOSTART);
+    tokio::task::spawn_blocking(move || {
+        mars_app_by_name::added_entries_name_mars_app_by_name(&user);
+    })
+    .await
+}
+
+fn entries_read_in_background(known: &Known) -> JoinHandle<Result<Read, CmdError>> {
+    let places = known.places.clone();
+    let generation = known.generation;
+    tokio::task::spawn_blocking(move || read_entries(places, generation))
 }
 
 fn took_read(
