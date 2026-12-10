@@ -1,6 +1,6 @@
 mod bar;
 mod device_kind;
-pub(in crate::modules) mod devices;
+pub mod devices;
 mod group;
 mod info;
 mod linking;
@@ -9,7 +9,7 @@ mod pairing;
 mod panel;
 mod reach;
 mod send;
-pub(in crate::modules) mod service;
+pub mod service;
 mod setup;
 mod sound;
 mod switches;
@@ -36,7 +36,7 @@ use service::{Service, Signals};
 const ARRANGEMENT: &str = "arrangement";
 const WAITS_ON_A_PERSON: [&str; 1] = ["link.send"];
 
-pub(super) struct Link;
+pub struct Link;
 
 impl Module for Link {
     fn id(&self) -> &'static str {

@@ -10,6 +10,7 @@ mars-core-kit.workspace = true
 mars-core-about.workspace = true
 mars-core-activity.workspace = true
 mars-core-apps.workspace = true
+mars-core-arrangement.workspace = true
 mars-core-clipboard.workspace = true
 mars-core-files.workspace = true
 mars-core-firewall.workspace = true

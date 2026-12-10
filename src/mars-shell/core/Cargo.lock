@@ -971,6 +971,7 @@ dependencies = [
  "mars-core-about",
  "mars-core-activity",
  "mars-core-apps",
+ "mars-core-arrangement",
  "mars-core-clipboard",
  "mars-core-files",
  "mars-core-firewall",
@@ -1068,6 +1069,29 @@ dependencies = [
  "mars-core-theme-settings",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-arrangement"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-handlers",
+ "mars-core-hypr-socket",
+ "mars-core-idle",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml_edit",
+ "zbus",
 ]
 
 [[package]]

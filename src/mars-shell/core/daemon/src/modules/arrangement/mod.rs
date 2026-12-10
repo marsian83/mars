@@ -10,9 +10,9 @@ mod change;
 mod commands;
 mod density;
 mod device_places;
-pub(in crate::modules) mod device_screen;
+pub mod device_screen;
 mod devices;
-pub(super) mod files;
+pub mod files;
 mod geometry;
 mod identity;
 #[cfg(test)]
@@ -23,7 +23,7 @@ mod machine;
 mod monitors_lua;
 mod observed;
 mod output;
-pub(in crate::modules) mod pointers;
+pub mod pointers;
 mod rules;
 mod screen;
 mod smooth_at_login;
@@ -46,7 +46,7 @@ use crate::util;
 use crate::util::lines::read_line;
 use arranging::{Arranging, Events};
 
-pub(super) struct Arrangement;
+pub struct Arrangement;
 
 impl Module for Arrangement {
     fn id(&self) -> &'static str {

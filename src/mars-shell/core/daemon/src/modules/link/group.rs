@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use zbus::zvariant::Type;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Type)]
-pub(in crate::modules) struct GroupState {
+pub struct GroupState {
     state: String,
     detail: String,
 }
