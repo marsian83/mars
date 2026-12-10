@@ -19,6 +19,7 @@ members = [
     "modules/clipboard",
     "modules/core",
     "modules/corners",
+    "modules/depth",
     "modules/display",
     "modules/files",
     "modules/firewall",
@@ -93,6 +94,7 @@ mars-core-clicks = { path = "modules/clicks" }
 mars-core-clipboard = { path = "modules/clipboard" }
 mars-core-core = { path = "modules/core" }
 mars-core-corners = { path = "modules/corners" }
+mars-core-depth = { path = "modules/depth" }
 mars-core-display = { path = "modules/display" }
 mars-core-files = { path = "modules/files" }
 mars-core-firewall = { path = "modules/firewall" }

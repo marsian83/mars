@@ -18,15 +18,15 @@ use crate::module::Module;
 use crate::modules::activity;
 use model_store::{ModelStore, OnDisk};
 
-pub(in crate::modules) const MODULE: &str = "depth";
-pub(in crate::modules) const TOPIC: &str = "depth";
+pub const MODULE: &str = "depth";
+pub const TOPIC: &str = "depth";
 const SWITCHED: &str = "depth.switched";
 const FIRST_RETRY: Duration = Duration::from_mins(1);
 const LAST_RETRY: Duration = Duration::from_hours(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(in crate::modules) enum ModelState {
+pub enum ModelState {
     Off,
     Missing,
     Downloading,
@@ -36,17 +36,17 @@ pub(in crate::modules) enum ModelState {
 }
 
 #[must_use]
-pub(in crate::modules) fn published_model_state(hub: &Hub) -> Option<ModelState> {
+pub fn published_model_state(hub: &Hub) -> Option<ModelState> {
     let topic = hub.get(TOPIC)?;
     ModelState::deserialize(topic.get("model")?).ok()
 }
 
 #[must_use]
-pub(in crate::modules) fn model_file() -> PathBuf {
+pub fn model_file() -> PathBuf {
     ModelStore::in_state_folder().model_file()
 }
 
-pub(super) struct Depth;
+pub struct Depth;
 
 impl Module for Depth {
     fn id(&self) -> &'static str {

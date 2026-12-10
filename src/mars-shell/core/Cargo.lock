@@ -983,6 +983,7 @@ dependencies = [
  "mars-core-clipboard",
  "mars-core-core",
  "mars-core-corners",
+ "mars-core-depth",
  "mars-core-display",
  "mars-core-files",
  "mars-core-firewall",
@@ -1296,6 +1297,25 @@ dependencies = [
  "mars-core-proto",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mars-core-depth"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "mars-core-activity",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
