@@ -44,7 +44,6 @@ mars/.local/share/mars/plugins/mars-glass.so
 
 # built by src/hypr/plugins/mars-capture/Makefile
 src/hypr/plugins/mars-capture/mars-capture.so
-mars/.local/share/mars/plugins/mars-capture.so
 
 # built by src/hypr/plugins/mars-shake/Makefile
 src/hypr/plugins/mars-shake/mars-shake.so
