@@ -2,6 +2,7 @@
   {"page": "theme", "title": "Theme", "words": ["appearance", "look", "dark mode", "light mode", "colours", "colors"]},
   {"page": "theme", "title": "Colour scheme", "words": ["color scheme", "palette", "dark mode", "light mode"]},
   {"page": "theme", "title": "Accent", "words": ["accent colour", "accent color", "highlight colour"]},
+  {"page": "theme", "title": "Corners", "words": ["rounded corners", "corner radius", "square corners", "sharp corners", "rounding"]},
   {"page": "theme", "title": "Wallpaper", "words": ["background", "desktop picture", "backdrop"]},
   {"page": "fonts", "title": "Fonts", "words": ["typeface"]},
   {"page": "fonts", "title": "Text size", "words": ["font size", "bigger text", "larger text", "large text", "smaller text", "text scaling", "make text bigger", "readability"]},
