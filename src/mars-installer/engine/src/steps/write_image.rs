@@ -130,8 +130,7 @@ pub async fn write_image<R: Runner, D: Devices>(
     let effect = erased_and_unfinished();
     let image_bytes = copy_and_read_back(inputs, progress).await?;
     let image_fsid = read_fsid(&ctx.runner, inputs.device, &effect).await?;
-    let tune = ToolCall::write(BTRFSTUNE, &["-f", "-u", inputs.device], TUNE_TIMEOUT);
-    tool::succeeded(&ctx.runner, &tune, &effect).await?;
+    unseed_with_a_new_id(&ctx.runner, inputs.device, &effect).await?;
     let fsid = read_fsid(&ctx.runner, inputs.device, &effect).await?;
     if fsid == image_fsid {
         return Err(verify_failed("btrfstune left the image's filesystem id")
@@ -319,6 +318,18 @@ async fn settle_filesystem<R: Runner, D: Devices>(
     Ok(summary.to_owned())
 }
 
+async fn unseed_with_a_new_id<R: Runner>(
+    runner: &R,
+    device: &str,
+    effect: &DiskEffect,
+) -> Result<(), StepError> {
+    let unseed = ToolCall::write(BTRFSTUNE, &["-f", "-S0", device], TUNE_TIMEOUT);
+    tool::succeeded(runner, &unseed, effect).await?;
+    let new_id = ToolCall::write(BTRFSTUNE, &["-f", "-u", device], TUNE_TIMEOUT);
+    tool::succeeded(runner, &new_id, effect).await?;
+    Ok(())
+}
+
 fn verify_failed(what: &str) -> StepError {
     StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished()).with_line(what)
 }
@@ -343,6 +354,27 @@ mod tests {
             None
         );
         assert_eq!(fsid_in("fsid\t\tnot-a-uuid\n"), None);
+    }
+
+    #[test]
+    fn the_written_root_stops_being_a_seed_before_it_gets_its_own_id() {
+        let mut runner = crate::runner::FakeRunner::default();
+        let unseed = "/usr/bin/btrfstune -f -S0 /dev/mapper/root";
+        let new_id = "/usr/bin/btrfstune -f -u /dev/mapper/root";
+        runner.reply(unseed, 0, "");
+        runner.reply(new_id, 0, "");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime
+            .block_on(unseed_with_a_new_id(
+                &runner,
+                "/dev/mapper/root",
+                &erased_and_unfinished(),
+            ))
+            .unwrap();
+        assert_eq!(runner.command_lines(), [unseed, new_id]);
     }
 
     #[test]

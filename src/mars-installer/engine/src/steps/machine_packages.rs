@@ -19,6 +19,7 @@ use super::tool;
 use crate::devices::Devices;
 use crate::runner::MOUNT;
 use crate::runner::PACMAN;
+use crate::runner::PACMAN_KEY;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::runner::UMOUNT;
@@ -27,6 +28,7 @@ const UPDATE_DONE: &str = "/usr/lib/systemd/systemd-update-done";
 const QUICK: Duration = Duration::from_mins(1);
 const INSTALL_TIMEOUT: Duration = Duration::from_mins(30);
 const CHECK_TIMEOUT: Duration = Duration::from_mins(10);
+const KEYRING_TIMEOUT: Duration = Duration::from_mins(10);
 const STORE_IN_TARGET: &str = "/mnt";
 const SYNC_DATABASES: &str = "/var/lib/pacman/sync";
 const HOOKS_FOLDER: &str = "hooks";
@@ -85,9 +87,12 @@ pub async fn install_machine_packages<R: Runner, D: Devices>(
             .because(FailureReason::PackageNameRefused));
     }
     let runner = &context.runner;
+    let files = target.files(&effect);
     if !packages.is_empty() {
-        let files = target.files(&effect);
         store_folder_is_free(&files).await?;
+    }
+    init_keyring(runner, target, &effect).await?;
+    if !packages.is_empty() {
         write_pacman_setup(run, &store.repository, &effect).await?;
         let mounted_store = target.host_path(STORE_IN_TARGET);
         let store_folder = store.folder.display().to_string();
@@ -111,6 +116,18 @@ pub async fn install_machine_packages<R: Runner, D: Devices>(
     check_signatures_required(target, &effect).await?;
     let stamp = target.chrooted_write(UPDATE_DONE, &[], QUICK);
     tool::succeeded(runner, &stamp, &effect).await?;
+    Ok(())
+}
+
+async fn init_keyring<R: Runner>(
+    runner: &R,
+    target: &TargetSystem,
+    effect: &DiskEffect,
+) -> Result<(), StepError> {
+    for step in ["--init", "--populate"] {
+        let call = target.chrooted_write(PACMAN_KEY, &[step], KEYRING_TIMEOUT);
+        tool::succeeded(runner, &call, effect).await?;
+    }
     Ok(())
 }
 

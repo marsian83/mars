@@ -107,3 +107,43 @@ pub(super) fn is_install_target(node: &BlockNode) -> bool {
             .iter()
             .any(|suffix| node.kname.ends_with(suffix))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(kname: &str, kind: &str) -> BlockNode {
+        serde_json::from_value(serde_json::json!({
+            "name": kname,
+            "kname": kname,
+            "path": format!("/dev/{kname}"),
+            "type": kind,
+            "size": 8_589_934_592_u64,
+            "start": null,
+            "ro": false,
+            "rm": false,
+            "tran": null,
+            "model": null,
+            "serial": null,
+            "wwn": null,
+            "log-sec": 512,
+            "phy-sec": 512,
+            "partn": null,
+            "uuid": null,
+            "label": null,
+            "mountpoints": [null],
+            "maj:min": "7:0",
+            "disk-seq": 9
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_live_roots_seed_and_overlay_loops_are_never_targets() {
+        for kname in ["loop0", "loop1"] {
+            assert!(!is_install_target(&node(kname, "loop")), "{kname}");
+            assert!(!is_install_target(&node(kname, "disk")), "{kname}");
+        }
+        assert!(is_install_target(&node("nvme0n1", "disk")));
+    }
+}

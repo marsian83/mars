@@ -245,7 +245,10 @@ impl PackageRun {
         let target = self.target();
         let run = self.install_run();
         let config = run.path("pacman.conf");
+        let [init, populate] = keyring_lines(&target);
         vec![
+            init,
+            populate,
             format!(
                 "/usr/bin/mount --bind --options ro {} {}",
                 self.store.path().display(),
@@ -291,7 +294,7 @@ impl PackageRun {
         }
         let database = self.root.path().join("var/lib/pacman/sync");
         runner.when_run(
-            &self.expected_lines()[1],
+            &self.expected_lines()[3],
             Box::new(move || {
                 fs::create_dir_all(&database).unwrap();
                 fs::write(database.join("mars-machine.db"), "db").unwrap();
@@ -315,6 +318,14 @@ impl PackageRun {
         ));
         (context.runner, result)
     }
+}
+
+fn keyring_lines(target: &TargetSystem) -> [String; 2] {
+    ["--init", "--populate"].map(|step| {
+        target
+            .chrooted("/usr/bin/pacman-key", &[step], ANY)
+            .to_string()
+    })
 }
 
 fn hardware_packages() -> Vec<String> {
@@ -368,6 +379,8 @@ fn machine_packages_install_from_the_store_with_signatures_on() {
             Effect::Writes,
             Effect::Writes,
             Effect::Writes,
+            Effect::Writes,
+            Effect::Writes,
             Effect::Reads,
             Effect::Reads,
             Effect::Writes
@@ -379,11 +392,11 @@ fn machine_packages_install_from_the_store_with_signatures_on() {
 fn a_failed_package_install_still_unbinds_the_store() {
     let packages = PackageRun::new("Required DatabaseOptional");
     let mut runner = packages.runner();
-    let install_line = packages.expected_lines()[1].clone();
+    let install_line = packages.expected_lines()[3].clone();
     runner.complain(&install_line, 1, "error: failed to commit transaction");
     let (runner, result) = packages.install(runner, &hardware_packages());
     assert!(matches!(result.unwrap_err().code, ErrorCode::ToolFailed));
-    assert_eq!(runner.command_lines(), packages.expected_lines()[..3]);
+    assert_eq!(runner.command_lines(), packages.expected_lines()[..5]);
 }
 
 #[test]
@@ -391,7 +404,10 @@ fn no_machine_packages_binds_nothing_and_still_checks() {
     let packages = PackageRun::new("Required DatabaseOptional");
     let target = packages.target();
     let mut runner = FakeRunner::default();
+    let [init, populate] = keyring_lines(&target);
     let expected = [
+        init,
+        populate,
         target
             .chrooted("/usr/bin/pacman", &["-Dk"], ANY)
             .to_string(),

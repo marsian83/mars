@@ -24,6 +24,7 @@ pub const NTFSINFO: &str = "/usr/bin/ntfsinfo";
 pub const NTFSLS: &str = "/usr/bin/ntfsls";
 pub const NTFSRESIZE: &str = "/usr/bin/ntfsresize";
 pub const PACMAN: &str = "/usr/bin/pacman";
+pub const PACMAN_KEY: &str = "/usr/bin/pacman-key";
 pub const PARTX: &str = "/usr/bin/partx";
 pub const PASSWD: &str = "/usr/bin/passwd";
 pub const RESIZE2FS: &str = "/usr/bin/resize2fs";

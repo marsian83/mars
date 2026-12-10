@@ -49,6 +49,7 @@ pub use tool_paths::NTFSINFO;
 pub use tool_paths::NTFSLS;
 pub use tool_paths::NTFSRESIZE;
 pub use tool_paths::PACMAN;
+pub use tool_paths::PACMAN_KEY;
 pub use tool_paths::PARTX;
 pub use tool_paths::PASSWD;
 pub use tool_paths::RESIZE2FS;
