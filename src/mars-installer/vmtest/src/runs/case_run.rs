@@ -1,0 +1,198 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::Context;
+use mars_install_proto::Machine as ScannedMachine;
+use mars_install_proto::Request;
+
+use crate::engine::EngineSession;
+use crate::fixtures::BuiltFixture;
+use crate::fixtures::create_overlay;
+use crate::fixtures::disk_paths;
+use crate::fixtures::run_prepared;
+use crate::guest::Agent;
+use crate::matrix::DiskSpec;
+use crate::matrix::MachineOptions;
+use crate::qemu::AttachedDisk;
+use crate::qemu::BootFrom;
+use crate::qemu::LiveIso;
+use crate::qemu::Machine;
+use crate::qemu::MachineSpec;
+use crate::qemu::installed_check_credentials;
+use crate::report::Timings;
+use crate::workspace::Workspace;
+
+pub(crate) const AGENT_WAIT: Duration = Duration::from_secs(600);
+const ENGINE_WAIT: Duration = Duration::from_secs(300);
+const SCAN_WAIT: Duration = Duration::from_secs(600);
+const POWER_OFF_WAIT: Duration = Duration::from_secs(180);
+const ENGINE_READY_TOOL: &str = "/usr/lib/mars-vmtest/engine-ready";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BootKind {
+    Live,
+    Disks,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scan {
+    AsBooted,
+    Fresh,
+}
+
+pub(crate) struct CaseRun<'run> {
+    pub(crate) workspace: &'run Workspace,
+    pub(crate) fixture: &'run BuiltFixture,
+    pub(crate) logs: PathBuf,
+    pub(crate) timings: Timings,
+    live: &'run LiveIso,
+    vars: PathBuf,
+    images: Vec<PathBuf>,
+    boots: u32,
+}
+
+pub(crate) struct LiveSession {
+    pub(crate) machine: Machine,
+    pub(crate) agent: Agent,
+    pub(crate) engine: EngineSession,
+    pub(crate) paths: BTreeMap<String, String>,
+}
+
+impl<'run> CaseRun<'run> {
+    pub(crate) fn new(
+        workspace: &'run Workspace,
+        live: &'run LiveIso,
+        fixture: &'run BuiltFixture,
+        logs: PathBuf,
+    ) -> anyhow::Result<Self> {
+        fs::create_dir_all(&logs)?;
+        let images = fixture
+            .spec
+            .disks
+            .iter()
+            .map(|disk| {
+                let overlay = logs.join(format!("disk-{}.qcow2", disk.name));
+                create_overlay(&fixture.image(disk), &overlay)?;
+                Ok(overlay)
+            })
+            .collect::<anyhow::Result<Vec<PathBuf>>>()?;
+        let vars = logs.join("vars.fd");
+        fs::copy(fixture.vars(), &vars).context("copying the fixture's firmware variables")?;
+        Ok(Self {
+            workspace,
+            fixture,
+            logs,
+            timings: Timings::default(),
+            live,
+            vars,
+            images,
+            boots: 0,
+        })
+    }
+
+    pub(crate) fn disk(&self, name: &str) -> anyhow::Result<&'run DiskSpec> {
+        self.fixture
+            .spec
+            .disk(name)
+            .with_context(|| format!("fixture {} has no disk {name}", self.fixture.name))
+    }
+
+    pub(crate) fn boot_live(&mut self, options: &MachineOptions) -> anyhow::Result<Machine> {
+        self.boot(BootKind::Live, options)
+    }
+
+    pub(crate) fn boot_disks(&mut self, options: &MachineOptions) -> anyhow::Result<Machine> {
+        self.boot(BootKind::Disks, options)
+    }
+
+    pub(crate) fn open_live(
+        &mut self,
+        options: &MachineOptions,
+        prepare: &[String],
+    ) -> anyhow::Result<LiveSession> {
+        let machine = self.boot_live(options)?;
+        let mut agent = machine.agent(AGENT_WAIT)?;
+        let paths = disk_paths(&mut agent, &self.fixture.spec)?;
+        run_prepared(
+            &mut agent,
+            &self.workspace.source,
+            prepare,
+            &self.fixture.spec,
+            &paths,
+        )?;
+        agent.output(ENGINE_READY_TOOL, ENGINE_WAIT)?;
+        let engine = EngineSession::open(&machine.engine_socket(), ENGINE_WAIT)?;
+        self.timings.mark("boot_to_engine", machine.started());
+        Ok(LiveSession {
+            machine,
+            agent,
+            engine,
+            paths,
+        })
+    }
+
+    fn boot(&mut self, kind: BootKind, options: &MachineOptions) -> anyhow::Result<Machine> {
+        self.boots += 1;
+        let label = match kind {
+            BootKind::Live => "live",
+            BootKind::Disks => "disks",
+        };
+        let logs = self.logs.join(format!("{:02}-{label}", self.boots));
+        fs::create_dir_all(&logs)?;
+        let credentials = match kind {
+            BootKind::Live => Vec::new(),
+            BootKind::Disks => installed_check_credentials(&self.workspace.source, &logs)?,
+        };
+        let boot = match kind {
+            BootKind::Live => BootFrom::Live { iso: self.live },
+            BootKind::Disks => BootFrom::Disks {
+                credentials: &credentials,
+            },
+        };
+        let disks: Vec<AttachedDisk<'_>> = self
+            .fixture
+            .spec
+            .disks
+            .iter()
+            .zip(&self.images)
+            .map(|(spec, image)| AttachedDisk {
+                spec,
+                image: image.clone(),
+            })
+            .collect();
+        let spec = MachineSpec {
+            logs: &logs,
+            firmware: self.fixture.spec.firmware,
+            vars: &self.vars,
+            disks: &disks,
+            boot,
+            options,
+        };
+        Machine::start(&spec, &self.workspace.sockets)
+    }
+}
+
+impl LiveSession {
+    pub(crate) fn scan(&mut self, scan: Scan) -> anyhow::Result<ScannedMachine> {
+        self.engine
+            .wait_for(SCAN_WAIT, "the scan", |session| session.scan.is_some())?;
+        if scan == Scan::Fresh {
+            self.engine.scan = None;
+            self.engine.expect_taken(Request::Rescan, "rescan")?;
+            self.engine
+                .wait_for(SCAN_WAIT, "the scan", |session| session.scan.is_some())?;
+        }
+        self.engine.scan.clone().context("the engine sent no scan")
+    }
+
+    pub(crate) fn power_off(mut self) -> anyhow::Result<()> {
+        self.agent
+            .output("systemctl poweroff --no-block", Duration::from_secs(30))?;
+        if !self.machine.wait_for_exit(POWER_OFF_WAIT)? {
+            anyhow::bail!("the live system didn't power off within {POWER_OFF_WAIT:?}");
+        }
+        Ok(())
+    }
+}

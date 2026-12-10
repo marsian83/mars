@@ -1,0 +1,398 @@
+[defaults]
+answers = [
+    { kind = "keyboard", layout = "us", variant = "", keymap = "us" },
+    { kind = "language", locale = "en_US.UTF-8" },
+    { kind = "timezone", zone = "Europe/Berlin" },
+    { kind = "hostname", name = "vmtest" },
+    { kind = "user", name = "alice", full_name = "Alice", password = "alice in the test machine" },
+    { kind = "disk_passphrase", value = "plain test words", repeat = "plain test words", accept_weak = true },
+    { kind = "theme", name = "mars" },
+    { kind = "wifi", copy_profile = false },
+    { kind = "secure_boot_after_first_start", enroll = false },
+    { kind = "copilot_key" },
+]
+
+[[case]]
+name = "blank-whole"
+tier = 2
+fixture = "blank-64g"
+plan = { disk = "main", kind = "whole" }
+install = {}
+
+[[case]]
+name = "blank-unencrypted"
+tier = 2
+fixture = "blank-64g"
+plan = { disk = "main", kind = "whole", encrypt = false }
+install = {}
+
+[[case]]
+name = "small-disk-refused"
+tier = 2
+fixture = "blank-31g"
+refused = [{ disk = "main", option = "whole", code = "too_small" }]
+
+[[case]]
+name = "smallest-disk-whole"
+tier = 2
+fixture = "blank-32g"
+plan = { disk = "main", kind = "whole" }
+install = {}
+
+[[case]]
+name = "4kn-nvme-whole"
+tier = 2
+fixture = "blank-4kn"
+plan = { disk = "main", kind = "whole" }
+install = {}
+
+[[case]]
+name = "usb-target-whole"
+tier = 2
+fixture = "blank-usb"
+plan = { disk = "main", kind = "whole" }
+install = {}
+
+[[case]]
+name = "sata-cdrom-whole"
+tier = 2
+fixture = "blank-sata"
+machine = { medium = "cdrom" }
+plan = { disk = "main", kind = "whole" }
+install = {}
+
+[[case]]
+name = "no-aes-4g-ram"
+tier = 2
+fixture = "blank-64g"
+machine = { cpu = "host,aes=off", memory_mib = 4096 }
+plan = { disk = "main", kind = "whole" }
+install = {}
+
+[[case]]
+name = "keymap-de"
+tier = 2
+fixture = "blank-64g"
+plan = { disk = "main", kind = "whole" }
+answers = [
+    { kind = "keyboard", layout = "de", variant = "", keymap = "de-latin1" },
+    { kind = "disk_passphrase", value = "Grüße an die Straße @ 42", repeat = "Grüße an die Straße @ 42", accept_weak = true },
+]
+install = {}
+
+[[case]]
+name = "keymap-fr"
+tier = 2
+fixture = "blank-64g"
+plan = { disk = "main", kind = "whole" }
+answers = [
+    { kind = "keyboard", layout = "fr", variant = "", keymap = "fr-latin9" },
+    { kind = "disk_passphrase", value = "quatre mots dans la maison", repeat = "quatre mots dans la maison", accept_weak = true },
+]
+install = {}
+
+[[case]]
+name = "keymap-ru"
+tier = 2
+fixture = "blank-64g"
+plan = { disk = "main", kind = "whole" }
+answers = [
+    { kind = "keyboard", layout = "ru", variant = "", keymap = "ru" },
+    { kind = "disk_passphrase", value = "latin words typed on ru", repeat = "latin words typed on ru", accept_weak = true },
+]
+install = {}
+
+[[case]]
+name = "secure-boot-setup-mode"
+tier = 2
+fixture = "blank-setup-mode"
+plan = { disk = "main", kind = "whole" }
+answers = [{ kind = "secure_boot_after_first_start", enroll = true }]
+install = { secure_boot = "off" }
+
+[[case]]
+name = "scan-never-writes-windows"
+tier = 1
+fixture = "windows-free"
+scan_only = { rescans = 3, idle_s = 120 }
+
+[[case]]
+name = "scan-never-writes-linux"
+tier = 1
+fixture = "linux-btrfs-free"
+scan_only = { rescans = 3, idle_s = 120 }
+
+[[case]]
+name = "used-disk-whole"
+tier = 2
+fixture = "used"
+plan = { disk = "target", kind = "whole" }
+install = { identical_disks = ["other"] }
+
+[[case]]
+name = "mbr-whole"
+tier = 2
+fixture = "mbr"
+refused = [{ disk = "mbr", option = "beside", code = "mbr_table" }]
+plan = { disk = "mbr", kind = "whole" }
+install = {}
+
+[[case]]
+name = "windows-free-space"
+tier = 2
+fixture = "windows-free"
+plan = { disk = "windows", kind = "free_space" }
+install = { esp_may_add = ["EFI/systemd/systemd-bootx64.efi", "loader/loader.conf"], neighbours = ["Windows Boot Manager"], verify_files = true }
+
+[[case]]
+name = "windows-shrink"
+tier = 2
+fixture = "windows-full"
+plan = { disk = "windows", kind = "shrink", partition = 3 }
+install = { esp_may_add = ["EFI/systemd/systemd-bootx64.efi", "loader/loader.conf"], neighbours = ["Windows Boot Manager"], verify_files = true }
+
+[[case]]
+name = "windows-small-esp"
+tier = 2
+fixture = "windows-small-esp"
+plan = { disk = "windows", kind = "free_space" }
+install = { neighbours = ["Windows Boot Manager"] }
+
+[[case]]
+name = "windows-broken-fat"
+tier = 2
+fixture = "windows-broken-fat"
+plan = { disk = "windows", kind = "free_space" }
+install = { neighbours = ["Windows Boot Manager"] }
+
+[[case]]
+name = "windows-hibernated"
+tier = 2
+fixture = "windows-hibernated"
+refused = [{ disk = "windows", option = "beside", code = "hibernated" }]
+
+[[case]]
+name = "windows-bitlocker"
+tier = 1
+fixture = "windows-bitlocker"
+refused = [{ disk = "windows", option = "beside", code = "bitlocker" }]
+
+[[case]]
+name = "windows-mounted"
+tier = 2
+fixture = "windows-free"
+prepare = ["mount-windows"]
+refused = [
+    { disk = "windows", option = "whole", code = "mounted" },
+    { disk = "windows", option = "beside", code = "mounted" },
+]
+
+[[case]]
+name = "windows-on-battery"
+tier = 2
+fixture = "windows-full"
+prepare = ["on-battery"]
+plan = { disk = "windows", kind = "shrink", partition = 3 }
+plan_refused = { code = "on_battery", why = "no mains power refuses a shrink before Review" }
+
+[[case]]
+name = "windows-full-nvram"
+tier = 2
+fixture = "windows-free"
+prepare = ["fill-nvram"]
+refused = [{ disk = "windows", option = "beside", code = "nvram_not_writable" }]
+
+[[case]]
+name = "two-disks-blank"
+tier = 2
+fixture = "windows-and-blank"
+plan = { disk = "blank", kind = "whole" }
+install = { identical_disks = ["windows"], neighbours = ["Windows Boot Manager"] }
+
+[[case]]
+name = "bitlocker-other-disk"
+tier = 2
+fixture = "bitlocker-and-blank"
+plan = { disk = "blank", kind = "whole" }
+bitlocker_tick = true
+install = { identical_disks = ["windows"], neighbours = ["Windows Boot Manager"] }
+
+[[case]]
+name = "linux-ext4-free-space"
+tier = 2
+fixture = "linux-ext4-free"
+plan = { disk = "linux", kind = "free_space" }
+install = { neighbours = ["Other Linux"], verify_files = true }
+
+[[case]]
+name = "linux-ext4-shrink"
+tier = 2
+fixture = "linux-ext4-full"
+plan = { disk = "linux", kind = "shrink", partition = 2 }
+install = { neighbours = ["Other Linux"], verify_files = true }
+
+[[case]]
+name = "linux-btrfs-free-space"
+tier = 2
+fixture = "linux-btrfs-free"
+plan = { disk = "linux", kind = "free_space" }
+install = { neighbours = ["Other Linux"], verify_files = true }
+
+[[case]]
+name = "linux-btrfs-shrink"
+tier = 2
+fixture = "linux-btrfs-full"
+plan = { disk = "linux", kind = "shrink", partition = 2 }
+install = { neighbours = ["Other Linux"], verify_files = true }
+
+[[case]]
+name = "linux-systemd-boot-free-space"
+tier = 2
+fixture = "linux-systemd-boot"
+plan = { disk = "linux", kind = "free_space" }
+install = { neighbours = ["Linux Boot Manager"], verify_files = true }
+
+[[cut]]
+name = "cut-whole-before-partition"
+tier = 2
+case = "blank-whole"
+at = { before = "partition" }
+firmware_boots = "previous"
+
+[[cut]]
+name = "cut-whole-before-format"
+tier = 2
+case = "blank-whole"
+at = { before = "format" }
+firmware_boots = "previous"
+unfinished = { stage = "partial", offers = ["install_again", "remove", "leave"] }
+act = "remove"
+
+[[cut]]
+name = "cut-whole-image-50"
+tier = 2
+case = "blank-whole"
+at = { step = "write_image", at_percent = 50 }
+firmware_boots = "previous"
+unfinished = { stage = "partial", offers = ["install_again", "remove", "leave"] }
+act = "install_again"
+
+[[cut]]
+name = "cut-whole-before-firmware-entry"
+tier = 2
+case = "blank-whole"
+at = { before = "firmware_entry" }
+firmware_boots = "previous"
+unfinished = { stage = "partial", offers = ["finish", "install_again", "remove", "leave"] }
+act = "finish"
+
+[[cut]]
+name = "cut-whole-entry-written"
+tier = 2
+case = "blank-whole"
+at = { phase = "entry_written" }
+firmware_boots = "mars"
+unfinished = { stage = "complete", offers = ["finish", "leave"] }
+act = "finish"
+
+[[cut]]
+name = "cut-windows-free-before-boot-setup"
+tier = 2
+case = "windows-free-space"
+at = { before = "boot_setup" }
+firmware_boots = "previous"
+unfinished = { stage = "partial", offers = ["install_again", "remove", "leave"] }
+act = "remove"
+
+[[cut]]
+name = "cut-windows-free-boot-written"
+tier = 2
+case = "windows-free-space"
+at = { phase = "checked" }
+firmware_boots = "previous"
+unfinished = { stage = "partial", offers = ["finish", "install_again", "remove", "leave"] }
+act = "remove"
+
+[[cut]]
+name = "cut-windows-shrink-running"
+tier = 2
+case = "windows-shrink"
+at = { phase = "shrink_running" }
+firmware_boots = "previous"
+unfinished = { stage = "shrink_interrupted", offers = ["leave"] }
+
+[[cut]]
+name = "cut-windows-shrink-done"
+tier = 2
+case = "windows-shrink"
+at = { phase = "shrink_done" }
+firmware_boots = "previous"
+unfinished = { stage = "shrunk_only", offers = ["install_again", "leave"] }
+act = "install_again"
+
+[[cut]]
+name = "cut-linux-ext4-shrink-running"
+tier = 2
+case = "linux-ext4-shrink"
+at = { phase = "shrink_running" }
+firmware_boots = "previous"
+unfinished = { stage = "shrink_interrupted", offers = ["leave"] }
+
+[[cut]]
+name = "cut-linux-btrfs-shrink-running"
+tier = 2
+case = "linux-btrfs-shrink"
+at = { phase = "shrink_running" }
+firmware_boots = "previous"
+unfinished = { stage = "shrink_interrupted", offers = ["leave"] }
+
+[[graphics]]
+name = "graphics-std"
+tier = 2
+fixture = "blank-64g"
+device = "std"
+front_end = "gui"
+
+[[graphics]]
+name = "graphics-virtio"
+tier = 2
+fixture = "blank-64g"
+device = "virtio"
+front_end = "gui"
+
+[[graphics]]
+name = "graphics-virtio-gl"
+tier = 2
+fixture = "blank-64g"
+device = "virtio_gl"
+front_end = "gui"
+
+[[graphics]]
+name = "graphics-qxl"
+tier = 2
+fixture = "blank-64g"
+device = "qxl"
+front_end = "gui"
+
+[[graphics]]
+name = "graphics-vmware"
+tier = 2
+fixture = "blank-64g"
+device = "vmware"
+front_end = "gui"
+
+[[graphics]]
+name = "graphics-nomodeset"
+tier = 2
+fixture = "blank-64g"
+device = "virtio"
+kernel_words = ["nomodeset"]
+front_end = "text"
+
+[[graphics]]
+name = "graphics-text-asked"
+tier = 2
+fixture = "blank-64g"
+device = "virtio"
+kernel_words = ["mars.installer=text"]
+front_end = "text"

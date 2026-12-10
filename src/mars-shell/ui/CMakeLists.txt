@@ -58,13 +58,15 @@ set_source_files_properties(
     qml/design/base/StoreShots.qml
     qml/design/motion/DepthHandoff.qml
     qml/design/surfaces/HungPanels.qml
+    qml/installer/InstallerWords.qml
+    qml/installer/InstallerCodeWords.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 file(GLOB MARS_QML RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS
      qml/*.qml qml/design/*/*.qml qml/design/parts/*/*.qml qml/design/parts/*/*.js qml/bar/*.qml qml/dev/*.qml
      qml/osd/*.qml qml/sound/*.qml qml/notifications/*.qml qml/calendar/*.qml qml/bluetooth/*.qml
      qml/emoji/*.qml qml/launcher/*.qml qml/power/*.qml qml/lock/*.qml qml/panels/*/*.qml
-     qml/panels/*/*/*.qml qml/panels/*/*/*/*.qml qml/clipboard/*.qml qml/session/*.qml qml/polkit/*.qml qml/tripwire/*.qml qml/lens/*.qml qml/overview/*.qml qml/dock/*.qml qml/settings/*.qml qml/settings/*/*.qml qml/settings/*/*/*.qml qml/setup/*.qml qml/store/*.qml qml/welcome/*.qml qml/wallpaper/*.qml qml/calculator/*.qml qml/viewer/*.qml)
+     qml/panels/*/*/*.qml qml/panels/*/*/*/*.qml qml/clipboard/*.qml qml/session/*.qml qml/polkit/*.qml qml/tripwire/*.qml qml/lens/*.qml qml/overview/*.qml qml/dock/*.qml qml/settings/*.qml qml/settings/*/*.qml qml/settings/*/*/*.qml qml/setup/*.qml qml/store/*.qml qml/welcome/*.qml qml/wallpaper/*.qml qml/calculator/*.qml qml/viewer/*.qml qml/installer/*.qml)
 
 set(MARS_UI_QML_CACHEGEN "$ENV{MARS_UI_QML_CACHEGEN}" CACHE STRING "off: QML is not compiled to C++")
 set(MARS_UI_RIG "$ENV{MARS_UI_RIG}" CACHE STRING "on: the build can run offscreen and hot reload its QML")
@@ -79,6 +81,15 @@ qt_add_qml_module(mars-ui
     ${qml_cachegen}
     SOURCES
         src/core/client.h src/core/client.cpp
+        src/installer/installerapp.h src/installer/installerapp.cpp
+        src/installer/engineclient.h src/installer/engineclient.cpp
+        src/installer/installerlook.h src/installer/installerlook.cpp
+        src/installer/installerhost.h src/installer/installerhost.cpp
+        src/installer/zoneclock.h src/installer/zoneclock.cpp
+        src/installer/qrmatrix.h src/installer/qrmatrix.cpp
+        src/installer/catalog.h src/installer/catalog.cpp
+        src/installer/wifi.h src/installer/wifi.cpp
+        src/installer/livekeyboard.h src/installer/livekeyboard.cpp
         src/core/rowmodel.h src/core/rowmodel.cpp
         src/core/clienttopics.cpp src/core/clientlog.h
         src/core/corehandle.h src/core/corehandle.cpp
@@ -248,7 +259,7 @@ foreach(protocol
     target_sources(mars-ui PRIVATE ${header} ${code})
 endforeach()
 
-target_include_directories(mars-ui PRIVATE src src/core src/shell src/motion src/design src/overview src/video src/arrangement src/pdf)
+target_include_directories(mars-ui PRIVATE src src/installer src/core src/shell src/motion src/design src/overview src/video src/arrangement src/pdf)
 target_include_directories(mars-ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../hypr/plugins/shared)
 target_compile_definitions(mars-ui PRIVATE QT_NO_KEYWORDS)
 if(MARS_UI_RIG STREQUAL "on")
@@ -258,9 +269,16 @@ else()
 endif()
 set_source_files_properties(src/core/client.cpp PROPERTIES COMPILE_DEFINITIONS MARS_UI_BUILD="${MARS_UI_BUILD}")
 set_source_files_properties(src/design/cornermath.cpp PROPERTIES COMPILE_DEFINITIONS "${corner_shape}")
+file(STRINGS "${corners_file}" installer_corner_lines REGEX "^[a-z]+ = [0-9]+$")
+list(FILTER installer_corner_lines EXCLUDE REGEX "^power ")
+list(TRANSFORM installer_corner_lines REPLACE " = " "=")
+list(JOIN installer_corner_lines "," installer_corners)
+set_source_files_properties(src/installer/installerlook.cpp PROPERTIES
+    COMPILE_DEFINITIONS "MARS_INSTALLER_CORNERS=\"${installer_corners}\"")
+pkg_check_modules(QRENCODE REQUIRED IMPORTED_TARGET libqrencode)
 target_link_libraries(mars-ui PRIVATE
     Qt6::Core Qt6::DBus Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::WaylandClient Qt6::WaylandClientPrivate
-    LayerShellQt::Interface PkgConfig::WAYLAND PkgConfig::CAPTURE PkgConfig::VIDEO PkgConfig::POPPLER)
+    LayerShellQt::Interface PkgConfig::WAYLAND PkgConfig::CAPTURE PkgConfig::VIDEO PkgConfig::POPPLER PkgConfig::QRENCODE)
 target_link_options(mars-ui PRIVATE -Wl,--export-dynamic-symbol=wl_proxy_get_listener)
 
 set(MARS_QML_INSTALL_DIR lib/mars/qml)

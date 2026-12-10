@@ -1,0 +1,36 @@
+#!/usr/bin/bash
+set -uo pipefail
+
+gui_up() {
+    systemctl -q is-active mars-installer-session.service || return 1
+    local uid socket
+    uid=$(id -u mars-live) || return 1
+    socket=$(find "/run/user/$uid" -maxdepth 1 -name 'sway-ipc.*.sock' -print -quit 2>/dev/null)
+    [ -n "$socket" ] || return 1
+    runuser -u mars-live -- env SWAYSOCK="$socket" swaymsg -t get_tree -r |
+        jq -e '[recurse(.nodes[]?, .floating_nodes[]?) | select(.pid? != null and .visible == true)] | length > 0' >/dev/null
+}
+
+text_up() {
+    systemctl -q is-active mars-installer-text.service
+}
+
+case "${1:-}" in
+    gui) check=gui_up ;;
+    text) check=text_up ;;
+    *)
+        echo "usage: front-end gui|text" >&2
+        exit 2
+        ;;
+esac
+
+for _ in $(seq 280); do
+    if "$check"; then
+        sleep 5
+        exit 0
+    fi
+    sleep 1
+done
+echo "the $1 front end isn't up" >&2
+systemctl --no-pager --lines=30 status mars-installer-session.service mars-installer-text.service >&2
+exit 1

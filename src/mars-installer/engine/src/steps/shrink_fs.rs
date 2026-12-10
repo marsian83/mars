@@ -1,0 +1,240 @@
+use std::fs;
+use std::time::Duration;
+
+use mars_install_proto::DiskEffect;
+use mars_install_proto::PlannedShrink;
+use mars_install_proto::Refusal;
+use mars_install_proto::ShrinkFs;
+
+use super::StepContext;
+use super::StepError;
+use super::StepErrorCode;
+use super::shrink_guard::checked_only_effect;
+use super::shrink_guard::cut_effect;
+use super::tool;
+use crate::devices::Devices;
+use crate::runner::Runner;
+use crate::runner::ToolCall;
+use crate::scan::linux_fs::read_btrfs_super;
+use crate::scan::linux_fs::read_ext_super;
+use crate::scan::linux_fs::resize2fs_floor;
+use crate::scan::ntfs::parse_resize_info;
+
+const NTFSRESIZE: &str = "/usr/bin/ntfsresize";
+const E2FSCK: &str = "/usr/bin/e2fsck";
+const RESIZE2FS: &str = "/usr/bin/resize2fs";
+const BTRFS: &str = "/usr/bin/btrfs";
+const MOUNT: &str = "/usr/bin/mount";
+const UMOUNT: &str = "/usr/bin/umount";
+const SYNC: &str = "/usr/bin/sync";
+const SHORT: Duration = Duration::from_secs(120);
+const LONG: Duration = Duration::from_secs(4 * 60 * 60);
+const MOUNT_DIR: &str = "neighbour-mount";
+const BTRFS_OPTIONS: &str = "rw,subvolid=5,noatime,skip_balance,nodiscard";
+const KIB: u64 = 1024;
+const NTFS_SLACK: u64 = 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FsNow {
+    pub(crate) bytes: u64,
+    pub(crate) block_bytes: Option<u64>,
+    pub(crate) fsid: Option<String>,
+    pub(crate) incompat: Option<u64>,
+}
+
+pub(crate) fn at_target(shrink: &PlannedShrink, bytes: u64) -> bool {
+    match shrink.fs {
+        ShrinkFs::Ntfs => bytes <= shrink.new_fs_bytes && shrink.new_fs_bytes - bytes < NTFS_SLACK,
+        ShrinkFs::Ext4 | ShrinkFs::Btrfs => bytes == shrink.new_fs_bytes,
+    }
+}
+
+fn refused(refusal: &Refusal, effect: &DiskEffect) -> StepError {
+    StepError::new(StepErrorCode::DiskChanged, effect.clone()).about(format!("{refusal:?}"))
+}
+
+pub(crate) async fn read_now<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    shrink: &PlannedShrink,
+    effect: &DiskEffect,
+) -> Result<FsNow, StepError> {
+    let device = shrink.path.as_str();
+    match shrink.fs {
+        ShrinkFs::Ntfs => {
+            let info_call = ToolCall::new(
+                NTFSRESIZE,
+                &["--info", "--force", "--no-progress-bar", device],
+                SHORT,
+            );
+            let output = tool::succeeded(&ctx.runner, &info_call, effect).await?;
+            let info =
+                parse_resize_info(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| {
+                    StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(format!(
+                        "ntfsresize --info said nothing usable about {device}"
+                    ))
+                })?;
+            Ok(FsNow {
+                bytes: info.volume_bytes,
+                block_bytes: None,
+                fsid: None,
+                incompat: None,
+            })
+        }
+        ShrinkFs::Ext4 => {
+            let sup = read_ext_super(&ctx.runner, device)
+                .await
+                .map_err(|refusal| refused(&refusal, effect))?;
+            Ok(FsNow {
+                bytes: sup.fs_bytes(),
+                block_bytes: Some(sup.block_bytes),
+                fsid: None,
+                incompat: None,
+            })
+        }
+        ShrinkFs::Btrfs => {
+            let sup = read_btrfs_super(&ctx.runner, device)
+                .await
+                .map_err(|refusal| refused(&refusal, effect))?;
+            Ok(FsNow {
+                bytes: sup.device_bytes,
+                block_bytes: None,
+                fsid: Some(sup.fsid),
+                incompat: Some(sup.incompat_flags),
+            })
+        }
+    }
+}
+
+pub(crate) async fn prepare<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    shrink: &PlannedShrink,
+    now: &FsNow,
+) -> Result<(), StepError> {
+    let device = shrink.path.as_str();
+    match shrink.fs {
+        ShrinkFs::Ntfs => {
+            let size = shrink.new_fs_bytes.to_string();
+            let dry_run =
+                ToolCall::new(NTFSRESIZE, &["--no-action", "--size", &size, device], LONG);
+            tool::succeeded(&ctx.runner, &dry_run, &DiskEffect::Untouched).await?;
+            Ok(())
+        }
+        ShrinkFs::Ext4 => prepare_ext(ctx, shrink, now).await,
+        ShrinkFs::Btrfs => Ok(()),
+    }
+}
+
+async fn prepare_ext<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    shrink: &PlannedShrink,
+    now: &FsNow,
+) -> Result<(), StepError> {
+    let device = shrink.path.as_str();
+    let block_bytes = now
+        .block_bytes
+        .filter(|block| *block > 0 && shrink.new_fs_bytes.is_multiple_of(*block))
+        .ok_or_else(|| {
+            StepError::new(StepErrorCode::DiskChanged, DiskEffect::Untouched)
+                .about("the target is not a whole number of blocks".to_owned())
+        })?;
+    let stamp = ToolCall::write(E2FSCK, &["-f", "-p", device], LONG);
+    tool::succeeded(&ctx.runner, &stamp, &checked_only_effect()).await?;
+    let floor = resize2fs_floor(&ctx.runner, device, block_bytes).await;
+    match floor {
+        Some(floor) if floor <= shrink.new_fs_bytes => Ok(()),
+        _ => Err(
+            StepError::new(StepErrorCode::DiskChanged, checked_only_effect())
+                .about("the filesystem no longer fits the planned size".to_owned()),
+        ),
+    }
+}
+
+pub(crate) async fn run<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    shrink: &PlannedShrink,
+    before: &FsNow,
+) -> Result<(), StepError> {
+    let device = shrink.path.as_str();
+    let cut = cut_effect(false);
+    match shrink.fs {
+        ShrinkFs::Ntfs => {
+            let size = shrink.new_fs_bytes.to_string();
+            let resize = ToolCall::write(NTFSRESIZE, &["--size", &size, device], LONG)
+                .with_input("y\n".to_owned());
+            tool::succeeded(&ctx.runner, &resize, &cut).await?;
+            Ok(())
+        }
+        ShrinkFs::Ext4 => {
+            let size = format!("{}K", shrink.new_fs_bytes / KIB);
+            let resize = ToolCall::write(RESIZE2FS, &[device, &size], LONG);
+            tool::succeeded(&ctx.runner, &resize, &cut).await?;
+            Ok(())
+        }
+        ShrinkFs::Btrfs => run_btrfs(ctx, shrink, before).await,
+    }
+}
+
+async fn run_btrfs<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    shrink: &PlannedShrink,
+    before: &FsNow,
+) -> Result<(), StepError> {
+    let device = shrink.path.as_str();
+    let dir = ctx.work_dir.join(MOUNT_DIR);
+    fs::create_dir_all(&dir).map_err(|error| {
+        StepError::new(StepErrorCode::ToolFailed, DiskEffect::Untouched)
+            .about(format!("making {}: {error}", dir.display()))
+    })?;
+    let at = dir.to_string_lossy().into_owned();
+    let mount = ToolCall::write(
+        MOUNT,
+        &["-t", "btrfs", "-o", BTRFS_OPTIONS, device, &at],
+        SHORT,
+    );
+    tool::succeeded(&ctx.runner, &mount, &DiskEffect::Untouched).await?;
+    let target = format!("1:{}", shrink.new_fs_bytes);
+    let resize = ToolCall::write(BTRFS, &["filesystem", "resize", &target, &at], LONG);
+    let resized = tool::succeeded(&ctx.runner, &resize, &checked_only_effect()).await;
+    let flush = ToolCall::write(SYNC, &["-f", &at], SHORT);
+    let flushed = tool::succeeded(&ctx.runner, &flush, &cut_effect(true)).await;
+    let unmount = ToolCall::write(UMOUNT, &[&at], SHORT);
+    tool::succeeded(&ctx.runner, &unmount, &cut_effect(false)).await?;
+    resized?;
+    flushed?;
+    let after = read_now(ctx, shrink, &cut_effect(false)).await?;
+    if after.incompat != before.incompat || after.fsid != before.fsid {
+        return Err(
+            StepError::new(StepErrorCode::VerifyFailed, cut_effect(false))
+                .about("mounting the filesystem changed its features".to_owned()),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) async fn still_reads<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    shrink: &PlannedShrink,
+    before: &FsNow,
+    effect: &DiskEffect,
+) -> Result<(), StepError> {
+    let device = shrink.path.as_str();
+    match shrink.fs {
+        ShrinkFs::Ntfs => {}
+        ShrinkFs::Ext4 => {
+            let check = ToolCall::new(E2FSCK, &["-f", "-n", device], LONG);
+            tool::succeeded(&ctx.runner, &check, effect).await?;
+        }
+        ShrinkFs::Btrfs => {
+            let check = ToolCall::new(BTRFS, &["check", "--readonly", device], LONG);
+            tool::succeeded(&ctx.runner, &check, effect).await?;
+        }
+    }
+    let now = read_now(ctx, shrink, effect).await?;
+    let same_identity = now.fsid == before.fsid && now.incompat == before.incompat;
+    if at_target(shrink, now.bytes) && same_identity {
+        Ok(())
+    } else {
+        Err(StepError::new(StepErrorCode::VerifyFailed, effect.clone())
+            .about("the filesystem does not read back at the planned size".to_owned()))
+    }
+}

@@ -1,0 +1,65 @@
+#!/usr/bin/python3 -I
+import json
+import os
+import subprocess
+import sys
+import threading
+
+PORT = "/dev/virtio-ports/org.mars.vmtest.agent"
+ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C", "HOME": "/root", "TERM": "dumb"}
+
+
+class Port:
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR)
+        self.lock = threading.Lock()
+
+    def lines(self):
+        pending = b""
+        while True:
+            chunk = os.read(self.fd, 65536)
+            if not chunk:
+                return
+            pending += chunk
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                if line.strip():
+                    yield line
+
+    def send(self, message):
+        data = json.dumps(message).encode() + b"\n"
+        with self.lock:
+            while data:
+                data = data[os.write(self.fd, data):]
+
+
+def run(port, request):
+    try:
+        done = subprocess.run(
+            ["/usr/bin/bash", "-c", request["script"]],
+            input=bytes.fromhex(request.get("stdin", "")),
+            capture_output=True,
+            timeout=request.get("timeout", 600),
+            env=ENVIRONMENT,
+            cwd="/root",
+        )
+        exit_code, stdout, stderr = done.returncode, done.stdout, done.stderr
+    except subprocess.TimeoutExpired as expired:
+        exit_code = None
+        stdout = expired.stdout or b""
+        stderr = (expired.stderr or b"") + b"\nmars-vmtest agent: timed out\n"
+    port.send({"id": request["id"], "exit": exit_code, "stdout": stdout.hex(), "stderr": stderr.hex()})
+
+
+def main():
+    port = Port(PORT)
+    for line in port.lines():
+        try:
+            request = json.loads(line)
+        except ValueError:
+            print(f"mars-vmtest agent: unreadable request {line[:80]!r}", file=sys.stderr)
+            continue
+        threading.Thread(target=run, args=(port, request), daemon=True).start()
+
+
+main()

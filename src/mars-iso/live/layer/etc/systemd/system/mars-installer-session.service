@@ -1,0 +1,34 @@
+# The graphical installer on tty1: sway running the installer full screen, as mars-live. sway
+# draws without a GPU (pixman), so a virtual machine with no 3D gets the installer too, and
+# switches the keyboard layout while it runs (swaymsg), which the keyboard step needs before
+# the passwords are typed. An installer that fails twice hands tty1 to the text installer, as
+# does a machine without a display (has-display).
+# It ends the boot splash itself, as mars-session@ does.
+[Unit]
+Description=Mars installer
+Wants=dev-mars-display.device
+After=dev-mars-display.device
+After=systemd-user-sessions.service systemd-logind.service plymouth-quit.service getty@tty1.service mars-live-setup.service
+Conflicts=getty@tty1.service plymouth-quit.service mars-installer-text.service
+OnFailure=plymouth-quit.service mars-installer-text.service
+StartLimitIntervalSec=60
+StartLimitBurst=2
+
+[Service]
+User=mars-live
+PAMName=mars-session
+Environment=XDG_SESSION_TYPE=wayland WLR_RENDERER_ALLOW_SOFTWARE=1
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+ExecStartPre=-+/usr/bin/plymouth update --status=resolve
+ExecStartPre=+/usr/lib/mars-live/has-display
+ExecStartPre=-+/usr/bin/plymouth quit --retain-splash
+ExecStart=/usr/lib/mars-live/installer-session
+Restart=on-failure
+RestartMode=direct

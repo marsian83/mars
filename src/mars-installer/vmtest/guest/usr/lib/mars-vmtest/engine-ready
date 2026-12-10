@@ -1,0 +1,11 @@
+#!/usr/bin/bash
+set -euo pipefail
+for _ in $(seq 240); do
+    if systemctl -q is-active mars-installd.socket && [ -S /run/mars-install/engine.sock ]; then
+        exit 0
+    fi
+    sleep 1
+done
+echo "the engine socket never came up" >&2
+systemctl status --no-pager mars-installd.socket >&2 || true
+exit 1

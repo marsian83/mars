@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# The ISO's boot entries, in the mkarchiso profile build-iso copied from releng: "Install Mars"
+# (the first one, whose command line the boot image Secure Boot starts takes too), "Install Mars
+# (text)" and "Try Mars". The live system reads the last two's words (mars-live-generator).
+#   boot-entries PROFILE
+# Every entry: the medium stays mounted (copytoram=n: the installer reads the image and the
+# package store from it), room for the live system's writes on top of the image, no swap from
+# any disk the machine has, and the boot splash.
+set -euo pipefail
+profile=${1:?usage: boot-entries PROFILE}
+live_words='copytoram=n cow_spacesize=8G systemd.gpt_auto=0 systemd.swap=0 splash'
+loader=$profile/efiboot/loader/entries
+syslinux=$profile/syslinux/archiso_sys-linux.cfg
+
+sed -i -e "s/^title .*/title    Install Mars/" -e "s/cms_verify=y/cms_verify=y $live_words/" "$loader/01-archiso-linux.conf"
+uefi_entry() {
+  local file=$1 title=$2 word=$3
+  sed -e "s/^title .*/title    $title/" -e "s/^sort-key .*/sort-key ${file%%-*}/" \
+    -e "s/^options .*/& $word/" "$loader/01-archiso-linux.conf" >"$loader/$file"
+}
+uefi_entry 02-mars-text.conf "Install Mars (text)" mars.installer=text
+uefi_entry 03-mars-try.conf "Try Mars" mars.live=try
+
+sed -i -e "s/^MENU LABEL .*/MENU LABEL Install Mars/" -e "s/cms_verify=y/cms_verify=y $live_words/" \
+  -e '/^TEXT HELP$/,/^ENDTEXT$/d' "$syslinux"
+bios_entry() {
+  local label=$1 title=$2 word=$3
+  sed -n '/^LABEL arch$/,/^APPEND /p' "$syslinux" |
+    sed -e "s/^LABEL .*/LABEL $label/" -e "s/^MENU LABEL .*/MENU LABEL $title/" -e "s/^APPEND .*/& $word/"
+}
+{
+  echo
+  bios_entry mars_text "Install Mars (text)" mars.installer=text
+  echo
+  echo
+  bios_entry mars_try "Try Mars" mars.live=try
+} >>"$syslinux"

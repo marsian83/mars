@@ -1211,12 +1211,33 @@ QtObject {
     readonly property int welcomePictureMost: 760
     readonly property real welcomePictureAspect: 960 / 634
     readonly property int stepFooterHeight: 54
+    readonly property int installerBodyBelow: 16
+    readonly property int installerPickShown: 6
+    readonly property int installerQrSize: 112
+    readonly property int installerKeyTile: 120
+    readonly property real installerDiskStepBytes: 8e9
+    readonly property real installerDiskPageBytes: 64e9
+    readonly property int installerStrengthSteps: 4
+    readonly property int installerStrengthBar: 4
+    readonly property int installerStrengthWords: 64
+    readonly property int installerStrengthDebounceMs: 150
+    readonly property int installerWifiRowsShown: 5
+    readonly property int installerLostShown: 4
+    readonly property int installerCopilotBurstMs: 50
+    readonly property int installerCopilotHoldMs: 30
+    readonly property int installerCopilotRecord: 1
+    readonly property int xkbKeycodeOffset: 8
+    readonly property int copilotTriggerCode: 193
+    readonly property list<int> keyboardModifierCodes: [29, 42, 54, 56, 97, 100, 125, 126]
+    readonly property list<string> glyphWifiBars: ["\u{F092F}", "\u{F091F}", "\u{F0922}", "\u{F0925}", "\u{F0928}"]
     readonly property int pageDot: 6
     readonly property int pageDotSlot: 14
     readonly property int pageDotHeight: 22
     readonly property int pageDotCurrent: 16
     readonly property real pageDotAlpha: 0.22
     readonly property real pageDotHoverAlpha: 0.45
+    readonly property int pageDotLeastGap: 1
+    readonly property int pageDotLeastSlot: 9
     readonly property int planetTurnMs: 150000
     readonly property real planetDomeShare: 0.62
     readonly property vector3d planetSun: Qt.vector3d(-0.9, 0.4, 0.12)

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The live layer (src/mars-iso/live/layer) and the installer's programs, carried in the boot
+# image. build-iso binds the layer at /run/mars-iso and the programs at /run/mars-iso-bin.
+
+build() {
+    add_full_dir /run/mars-iso/layer '*' /run
+    local program
+    for program in /run/mars-iso-bin/*; do
+        [[ -f $program ]] && add_file "$program" "/mars-iso/layer/usr/lib/mars-installer/${program##*/}" 755
+    done
+    add_runscript
+}
+
+help() {
+    echo "Lays Mars's live layer over the mounted system image."
+}

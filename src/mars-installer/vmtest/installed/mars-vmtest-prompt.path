@@ -1,0 +1,10 @@
+[Unit]
+Description=Mars VM test: watch for the disk passphrase prompt
+DefaultDependencies=no
+ConditionPathExists=/etc/initrd-release
+Before=sysinit.target
+
+[Path]
+PathExistsGlob=/run/systemd/ask-password/ask.*
+MakeDirectory=yes
+DirectoryMode=0755

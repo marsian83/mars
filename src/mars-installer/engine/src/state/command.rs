@@ -1,0 +1,154 @@
+use mars_install_proto::Answer;
+use mars_install_proto::RepairAction;
+use mars_install_proto::Request;
+use mars_install_proto::Secret;
+use mars_install_proto::UnfinishedAction;
+
+use super::PlanRequest;
+use super::ShrinkTarget;
+
+pub(super) enum Routed {
+    Hello { proto: u32, role: String },
+    TakeControl,
+    Install(Command),
+}
+
+pub(super) enum Command {
+    Rescan,
+    Plan(PlanRequest),
+    CheckShrink(ShrinkTarget),
+    Confirm(Confirmation),
+    CheckPassphrase(Secret),
+    Answer(Answer),
+    RecoveryKeySaved,
+    Finish,
+    Retry,
+    Cancel,
+    Unfinished(UnfinishedAction),
+    Repair(RepairAction),
+    SaveLog(String),
+    Restart,
+    PowerOff,
+}
+
+pub(super) struct Confirmation {
+    pub(super) plan_id: u64,
+    pub(super) plan_digest: String,
+    pub(super) typed: String,
+    pub(super) bitlocker_key_ack: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum CommandKind {
+    Rescan,
+    Plan,
+    CheckShrink,
+    Confirm,
+    CheckPassphrase,
+    Answer,
+    RecoveryKeySaved,
+    Finish,
+    Retry,
+    Cancel,
+    Unfinished,
+    Repair,
+    SaveLog,
+    Restart,
+    PowerOff,
+}
+
+impl CommandKind {
+    pub(super) const ALL: [Self; 15] = [
+        Self::Rescan,
+        Self::Plan,
+        Self::CheckShrink,
+        Self::Confirm,
+        Self::CheckPassphrase,
+        Self::Answer,
+        Self::RecoveryKeySaved,
+        Self::Finish,
+        Self::Retry,
+        Self::Cancel,
+        Self::Unfinished,
+        Self::Repair,
+        Self::SaveLog,
+        Self::Restart,
+        Self::PowerOff,
+    ];
+}
+
+impl Command {
+    #[must_use]
+    pub(super) fn kind(&self) -> CommandKind {
+        match self {
+            Self::Rescan => CommandKind::Rescan,
+            Self::Plan(_) => CommandKind::Plan,
+            Self::CheckShrink(_) => CommandKind::CheckShrink,
+            Self::Confirm(_) => CommandKind::Confirm,
+            Self::CheckPassphrase(_) => CommandKind::CheckPassphrase,
+            Self::Answer(_) => CommandKind::Answer,
+            Self::RecoveryKeySaved => CommandKind::RecoveryKeySaved,
+            Self::Finish => CommandKind::Finish,
+            Self::Retry => CommandKind::Retry,
+            Self::Cancel => CommandKind::Cancel,
+            Self::Unfinished(_) => CommandKind::Unfinished,
+            Self::Repair(_) => CommandKind::Repair,
+            Self::SaveLog(_) => CommandKind::SaveLog,
+            Self::Restart => CommandKind::Restart,
+            Self::PowerOff => CommandKind::PowerOff,
+        }
+    }
+}
+
+impl From<Request> for Routed {
+    fn from(request: Request) -> Self {
+        let command = match request {
+            Request::Hello { proto, role } => return Self::Hello { proto, role },
+            Request::TakeControl => return Self::TakeControl,
+            Request::Rescan => Command::Rescan,
+            Request::Plan {
+                disk,
+                sequence,
+                kind,
+                encrypt,
+            } => Command::Plan(PlanRequest {
+                disk,
+                sequence,
+                kind,
+                encrypt,
+            }),
+            Request::CheckShrink {
+                disk,
+                sequence,
+                partition,
+            } => Command::CheckShrink(ShrinkTarget {
+                disk,
+                sequence,
+                partition,
+            }),
+            Request::Confirm {
+                plan_id,
+                plan_digest,
+                typed,
+                bitlocker_key_ack,
+            } => Command::Confirm(Confirmation {
+                plan_id,
+                plan_digest,
+                typed,
+                bitlocker_key_ack,
+            }),
+            Request::CheckPassphrase { value } => Command::CheckPassphrase(value),
+            Request::Answer { answer } => Command::Answer(answer),
+            Request::RecoveryKeySaved => Command::RecoveryKeySaved,
+            Request::Finish => Command::Finish,
+            Request::Retry => Command::Retry,
+            Request::Cancel => Command::Cancel,
+            Request::Unfinished { action } => Command::Unfinished(action),
+            Request::Repair { action } => Command::Repair(action),
+            Request::SaveLog { to } => Command::SaveLog(to),
+            Request::Restart => Command::Restart,
+            Request::PowerOff => Command::PowerOff,
+        };
+        Self::Install(command)
+    }
+}

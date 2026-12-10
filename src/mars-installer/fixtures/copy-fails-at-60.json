@@ -1,0 +1,37 @@
+{
+  "machine": {
+    "firmware": "uefi",
+    "disks": [
+      {
+        "id": "nvme-Example_NVMe_512GB_S6P7NF0R123456A",
+        "path": "/dev/nvme0n1",
+        "model": "Example NVMe 512GB",
+        "size_bytes": 512110190592,
+        "logical_sector_bytes": 512,
+        "physical_sector_bytes": 4096,
+        "sequence": 1,
+        "transport": "nvme",
+        "removable": false,
+        "signature": null,
+        "partitions": [],
+        "whole": {
+          "state": "available"
+        },
+        "beside": []
+      }
+    ]
+  },
+  "fail": {
+    "step": "write_image",
+    "at_percent": 60,
+    "code": "verify_failed",
+    "tool": {
+      "call": "mars-write-image --verify",
+      "exit_code": 1,
+      "stderr_tail": [
+        "block 1835008: read back differs from the image",
+        "stopped after 4.2 GiB of 7.0 GiB"
+      ]
+    }
+  }
+}

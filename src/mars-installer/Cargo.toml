@@ -1,0 +1,62 @@
+[workspace]
+resolver = "3"
+members = ["proto", "engine", "writer", "efi", "text", "vmtest"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+mars-install-proto = { path = "proto" }
+mars-efi = { path = "efi" }
+mars-image-writer = { path = "writer" }
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = { version = "2.0.21", default-features = false }
+anyhow = "1.0.104"
+tokio = { version = "1.54.1", features = ["rt", "process", "io-util", "macros", "fs", "time", "net", "sync"] }
+sha2 = "0.11.1"
+crc32fast = "1.5.5"
+zeroize = { version = "1.8", features = ["serde"] }
+uuid = { version = "1.29.2", default-features = false, features = ["v4", "std"] }
+tempfile = "3.27.0"
+rustix = { version = "1.1.6", features = ["fs", "mm", "pipe", "process", "rand"] }
+zstd = { version = "0.13.6", default-features = false, features = ["pkg-config"] }
+xxhash-rust = { version = "0.8.15", features = ["xxh64"] }
+minisign-verify = "0.2.3"
+libc = "0.2.191"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 3
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_qualifications = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+doc_markdown = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+similar_names = "allow"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+unwrap_used = "warn"
+undocumented_unsafe_blocks = "warn"
+clone_on_ref_ptr = "warn"
+redundant_clone = "warn"
+string_add = "warn"
+let_underscore_must_use = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+print_stdout = "warn"
+print_stderr = "warn"

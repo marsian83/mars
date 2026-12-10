@@ -1,0 +1,19 @@
+# Measures the disk encryption's key derivation on this machine at boot (INSTALLER-engine B2):
+# Argon2id for 2 s, Adiantum where the processor has no AES. A failure only means the engine
+# measures again when the passphrase arrives.
+[Unit]
+Description=Mars installer: measure disk encryption speed
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/mars-installer/mars-installd calibrate-luks /run/mars-install/luks
+RuntimeDirectory=mars-install/luks
+RuntimeDirectoryMode=0700
+Nice=5
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateDevices=yes

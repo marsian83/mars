@@ -1,0 +1,288 @@
+use serde_json::json;
+
+use super::RECOVERY_KEY;
+use super::Rig;
+use super::at_account;
+use super::at_confirm;
+use super::at_keyboard;
+use super::at_passphrase;
+use super::at_recovery;
+use super::at_review;
+use super::at_zone;
+use crate::input::Key;
+use crate::look::Look;
+
+fn row_with<'screen>(screen: &'screen [String], text: &str) -> (usize, &'screen str) {
+    screen
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.contains(text))
+        .map(|(at, row)| (at, row.as_str()))
+        .unwrap_or_else(|| panic!("no row shows {text:?}:\n{}", screen.join("\n")))
+}
+
+#[test]
+fn hello_greets_in_the_language_and_offers_install_at_the_bottom() {
+    let rig = Rig::windows_laptop();
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(screen.len(), 24);
+    assert!(screen[0].starts_with("  Install Mars"));
+    assert_eq!(row_with(&screen, "Welcome to Mars").0, 2);
+    assert!(
+        row_with(&screen, "Language: < English (US) >")
+            .1
+            .starts_with(">")
+    );
+    let footer = &screen[23];
+    assert!(footer.contains("Arrows Language"));
+    assert!(footer.trim_end().ends_with("Enter Install Mars"));
+}
+
+#[test]
+fn the_disk_screen_lists_refused_options_with_their_reasons() {
+    let mut rig = Rig::windows_laptop();
+    rig.press(Key::Enter);
+    rig.accept();
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Where should Mars go?").0, 2);
+    row_with(
+        &screen,
+        "This computer has one disk: the Example NVMe 1TB, 1000 GB.",
+    );
+    row_with(&screen, "( ) Beside Windows 11");
+    row_with(
+        &screen,
+        "Windows' drive is locked with BitLocker, so it can't be shrunk.",
+    );
+    assert!(
+        row_with(&screen, "(*) Erase the whole disk")
+            .1
+            .starts_with(">")
+    );
+    row_with(
+        &screen,
+        "Windows 11 and every file on it are erased. Mars gets all 1000 GB.",
+    );
+    row_with(&screen, "[x] Encrypt Mars");
+    assert!(screen[0].contains("• · ·"));
+    assert!(screen[23].contains("Esc Back"));
+    assert!(screen[23].trim_end().ends_with("Enter Continue"));
+}
+
+#[test]
+fn confirm_names_what_is_lost_and_asks_for_the_word() {
+    let rig = at_confirm(false);
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Erase the Example NVMe 1TB?").0, 2);
+    row_with(&screen, "Everything on it is erased. This can't be undone.");
+    row_with(&screen, "Erased for good");
+    row_with(&screen, "Windows 11  105 MB");
+    row_with(&screen, "Recovery  786 MB");
+    row_with(&screen, "Mars gets 1000 GB · encrypted");
+    row_with(&screen, "Type ERASE to erase the Example NVMe 1TB");
+    row_with(&screen, "Back leaves the disk as it is.");
+    assert!(
+        screen[23]
+            .trim_end()
+            .ends_with("Enter Erase disk and install")
+    );
+}
+
+#[test]
+fn confirm_shows_the_bitlocker_tick_only_when_the_plan_asks() {
+    let without = at_confirm(false).text();
+    assert!(!without.contains("BitLocker recovery key"));
+    let with = at_confirm(true).text();
+    assert!(with.contains("[ ] I have Windows' BitLocker recovery key"));
+    assert!(with.contains("Tab Tick"));
+}
+
+#[test]
+fn the_keyboard_screen_suggests_layouts_and_searches_as_you_type() {
+    let mut rig = at_keyboard();
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Which keyboard do you have?").0, 2);
+    row_with(&screen, "Suggested  Search shows all 5 layouts");
+    row_with(&screen, "(*) English (US)  US");
+    assert!(row_with(&screen, "/ Search layouts").1.starts_with(">"));
+    assert!(!screen[23].contains("Esc Back"));
+    rig.type_text("germ");
+    let screen = rig.screen(Look::FULL);
+    row_with(&screen, "2 matches  of 5 layouts");
+    row_with(&screen, "(*) German  DE");
+    row_with(&screen, "( ) German (no dead keys)  DE");
+}
+
+#[test]
+fn the_account_screen_derives_the_names_and_hides_the_password() {
+    let mut rig = at_account();
+    rig.type_text("Alice Martin");
+    rig.press(Key::Tab);
+    rig.press(Key::Tab);
+    rig.type_text("secret");
+    let screen = rig.screen(Look::FULL);
+    row_with(&screen, "> Alice Martin");
+    row_with(&screen, "> alice");
+    row_with(&screen, "Your files go in /home/alice");
+    row_with(&screen, "> ••••••");
+    row_with(
+        &screen,
+        "This computer will be called alice-mars on your network.",
+    );
+    assert!(!rig.text().contains("secret"));
+}
+
+#[test]
+fn the_passphrase_screen_shows_the_measured_strength() {
+    let mut rig = at_passphrase();
+    let check = rig.last_sent();
+    assert_eq!(check["t"], "check_passphrase");
+    assert_eq!(check["value"], "pw");
+    rig.hear(
+        json!({"t": "passphrase_strength", "id": check["id"], "score": 1, "weak": true,
+                    "feedback": ["use_a_few_words"], "untypable": []}),
+    );
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Lock the disk").0, 2);
+    row_with(&screen, "the English (US) keyboard.");
+    row_with(&screen, "[x] Use my password");
+    row_with(&screen, "■□□□ Weak");
+    row_with(&screen, "Use a few words, and avoid common phrases.");
+}
+
+#[test]
+fn the_recovery_key_shows_as_text_and_as_a_code_beside_it() {
+    let mut rig = at_recovery();
+    assert!(rig.text().contains("Making your key…"));
+    rig.hear(json!({"t": "recovery_key", "key": RECOVERY_KEY}));
+    let screen = rig.screen(Look::FULL);
+    row_with(&screen, "hvnrjfeb-dkcultgi-rbnvhcdf-ltjeuigk");
+    row_with(&screen, "fdhcvnbr-kgtliejd-bvncfhrd-uitkljge");
+    row_with(&screen, "[ ] I saved this key somewhere other");
+    assert!(screen[2].trim_end().ends_with('█'));
+    let plain = rig.screen(Look::PLAIN);
+    assert!(plain.iter().all(|row| row.is_ascii()));
+    assert!(!plain.iter().any(|row| row.contains('#')));
+    row_with(&plain, "hvnrjfeb-dkcultgi-rbnvhcdf-ltjeuigk");
+}
+
+#[test]
+fn the_zone_screen_tells_the_time_where_it_thinks_you_are() {
+    let mut rig = at_zone();
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Where are you?").0, 2);
+    row_with(&screen, "It's 08:05 on Tuesday 8 December in New York.");
+    row_with(&screen, "(*) New York, United States  08:05 · UTC−5");
+    row_with(&screen, "( ) Chicago, United States");
+    rig.type_text("utc+1");
+    assert!(rig.text().contains("(*) Berlin, Germany  14:05 · UTC+1"));
+}
+
+#[test]
+fn review_lists_every_answer_with_the_disk_locked() {
+    let rig = at_review();
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Check your answers").0, 2);
+    row_with(&screen, "Disk             Whole disk");
+    row_with(&screen, "Set when you confirmed the disk");
+    row_with(&screen, "Keyboard         English (US)");
+    row_with(&screen, "Account          Alice Martin (alice)");
+    row_with(&screen, "Disk passphrase  Same as your password");
+    row_with(&screen, "Time zone        New York (UTC−5)");
+    row_with(&screen, "Look             Mars");
+    assert!(screen[23].trim_end().ends_with("Enter Install"));
+}
+
+#[test]
+fn after_install_the_finish_screen_waits_then_says_ready() {
+    let mut rig = at_review();
+    rig.press(Key::Enter);
+    let finish = rig.accept();
+    assert_eq!(finish["t"], "finish");
+    assert!(!rig.text().contains("Setting up Mars"));
+    for _ in 0..3 {
+        rig.flow.tick(super::wall());
+    }
+    assert!(rig.text().contains("Setting up Mars…"));
+    rig.hear(json!({"t": "state_patch", "patch": {"phase": "done"}}));
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Mars is ready").0, 2);
+    row_with(&screen, "At start, type your disk passphrase.");
+    row_with(
+        &screen,
+        "Checked        Start-up entry, boot image, disk lock",
+    );
+    assert!(screen[23].trim_end().ends_with("Enter Restart"));
+    rig.press(Key::Enter);
+    assert_eq!(rig.last_sent()["t"], "restart");
+}
+
+#[test]
+fn a_failed_copy_offers_retry_and_saving_the_log() {
+    let mut rig = at_keyboard();
+    rig.hear(
+        json!({"t": "error", "code": "verify_failed", "step": "write_image",
+                    "disk_effect": {"t": "changed_safely", "changes": [
+                        {"t": "partition_table_written", "disk": "/dev/nvme0n1"}]},
+                    "detail": null, "actions": ["retry", "cancel", "save_log"]}),
+    );
+    rig.hear(json!({"t": "state_patch", "patch": {"phase": "failed"}}));
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Mars couldn't finish copying").0, 2);
+    let line = rig.text();
+    assert!(
+        line.contains(
+            "What was copied doesn't match the USB stick. It stopped while copying Mars."
+        )
+    );
+    row_with(&screen, "Your answers   Kept");
+    row_with(&screen, "The partition table on /dev/nvme0n1 was written.");
+    assert!(screen[23].contains("S Save the log"));
+    assert!(screen[23].trim_end().ends_with("Enter Retry"));
+    rig.press(Key::Char('s'));
+    assert!(
+        rig.text()
+            .contains("Plug in a USB stick with room on it, then try again.")
+    );
+    assert_eq!(rig.last_sent()["t"], "rescan");
+    rig.press(Key::Enter);
+    assert_eq!(rig.last_sent()["t"], "retry");
+}
+
+#[test]
+fn a_watching_window_asks_before_taking_over() {
+    let mut rig = Rig::connected();
+    rig.hear(json!({"t": "control", "yours": false}));
+    rig.hear(json!({"t": "state", "state": {
+        "phase": "writing", "steps": {"write_image": {"state": "running", "progress": {"done": 3, "total": 4}},
+                                      "format": {"state": "done"}},
+        "answers": {}, "needs": [{"need": "answer", "kind": "timezone"}],
+        "disk_effect": {"t": "untouched"}, "can_cancel": true, "critical": false,
+        "finish_pressed": false}}));
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(
+        row_with(&screen, "Another installer window is open. Take over?").0,
+        2
+    );
+    row_with(&screen, "Another window is installing Mars.");
+    row_with(&screen, "Copying Mars");
+    row_with(&screen, "75 %");
+    assert!(screen[23].trim_end().ends_with("Enter Take over"));
+    rig.press(Key::Char('x'));
+    assert!(rig.take_sent().is_empty());
+    rig.press(Key::Enter);
+    let take = rig.accept();
+    assert_eq!(take["t"], "take_control");
+    rig.hear(json!({"t": "control", "yours": true}));
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Where are you?").0, 2);
+}
+
+#[test]
+fn a_serial_console_gets_plain_ascii_on_every_screen() {
+    let rig = Rig::blank_disk();
+    let screen = rig.screen(Look::PLAIN);
+    assert!(screen.iter().all(|row| row.is_ascii()));
+    let confirm = at_confirm(true).screen(Look::PLAIN);
+    assert!(confirm.iter().all(|row| row.is_ascii()));
+    row_with(&confirm, "Mars gets 1000 GB . encrypted");
+}

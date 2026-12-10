@@ -1,0 +1,120 @@
+[fixture.blank-64g]
+disks = [{ name = "main", size = "64G" }]
+
+[fixture.blank-31g]
+disks = [{ name = "main", size = "31G" }]
+
+[fixture.blank-32g]
+disks = [{ name = "main", size = "32G" }]
+
+[fixture.blank-4kn]
+disks = [{ name = "main", size = "64G", bus = "nvme", logical_sector = 4096, physical_sector = 4096 }]
+
+[fixture.blank-usb]
+disks = [{ name = "main", size = "64G", bus = "usb" }]
+
+[fixture.blank-sata]
+disks = [{ name = "main", size = "64G", bus = "sata" }]
+
+[fixture.blank-setup-mode]
+disks = [{ name = "main", size = "64G" }]
+firmware = "setup_mode"
+
+[fixture.windows-free]
+disks = [{ name = "windows", size = "160G" }]
+script = "windows.sh"
+env = { FREE_GIB = "80", FILL_MIB = "2048" }
+standins = ["windows"]
+neighbours = { "Windows Boot Manager" = "windows" }
+
+[fixture.windows-full]
+disks = [{ name = "windows", size = "128G" }]
+script = "windows.sh"
+env = { FREE_GIB = "0", FILL_MIB = "8192" }
+standins = ["windows"]
+neighbours = { "Windows Boot Manager" = "windows" }
+
+[fixture.windows-small-esp]
+disks = [{ name = "windows", size = "160G" }]
+script = "windows.sh"
+env = { FREE_GIB = "80", ESP_FILL = "1" }
+standins = ["windows"]
+neighbours = { "Windows Boot Manager" = "windows" }
+
+[fixture.windows-broken-fat]
+disks = [{ name = "windows", size = "160G" }]
+script = "windows.sh"
+env = { FREE_GIB = "80", ESP_BROKEN_FAT = "1" }
+standins = ["windows"]
+neighbours = { "Windows Boot Manager" = "windows" }
+
+[fixture.windows-hibernated]
+disks = [{ name = "windows", size = "160G" }]
+script = "windows.sh"
+env = { FREE_GIB = "80", HIBERNATED = "1" }
+standins = ["windows"]
+neighbours = { "Windows Boot Manager" = "windows" }
+
+[fixture.windows-bitlocker]
+disks = [{ name = "windows", size = "160G" }]
+script = "windows.sh"
+env = { FREE_GIB = "80", BITLOCKER = "1" }
+standins = ["windows"]
+neighbours = { "Windows Boot Manager" = "windows" }
+
+[fixture.windows-and-blank]
+disks = [{ name = "windows", size = "128G" }, { name = "blank", size = "64G" }]
+script = "windows.sh"
+standins = ["windows"]
+neighbours = { "Windows Boot Manager" = "windows" }
+
+[fixture.bitlocker-and-blank]
+disks = [{ name = "windows", size = "128G" }, { name = "blank", size = "64G" }]
+script = "windows.sh"
+env = { BITLOCKER = "1" }
+firmware = "setup_mode"
+standins = ["windows"]
+neighbours = { "Windows Boot Manager" = "windows" }
+
+[fixture.linux-ext4-free]
+disks = [{ name = "linux", size = "128G" }]
+script = "linux.sh"
+env = { FS = "ext4", FREE_GIB = "64" }
+standins = ["otherlinux"]
+neighbours = { "Other Linux" = "otherlinux" }
+
+[fixture.linux-ext4-full]
+disks = [{ name = "linux", size = "96G" }]
+script = "linux.sh"
+env = { FS = "ext4", FILL_MIB = "4096" }
+standins = ["otherlinux"]
+neighbours = { "Other Linux" = "otherlinux" }
+
+[fixture.linux-btrfs-free]
+disks = [{ name = "linux", size = "128G" }]
+script = "linux.sh"
+env = { FS = "btrfs", FREE_GIB = "64" }
+standins = ["otherlinux"]
+neighbours = { "Other Linux" = "otherlinux" }
+
+[fixture.linux-btrfs-full]
+disks = [{ name = "linux", size = "96G" }]
+script = "linux.sh"
+env = { FS = "btrfs", FILL_MIB = "4096" }
+standins = ["otherlinux"]
+neighbours = { "Other Linux" = "otherlinux" }
+
+[fixture.linux-systemd-boot]
+disks = [{ name = "linux", size = "128G" }]
+script = "linux.sh"
+env = { FS = "ext4", FREE_GIB = "64", LOADER = "systemd-boot" }
+standins = ["otherlinux"]
+neighbours = { "Linux Boot Manager" = "otherlinux" }
+
+[fixture.mbr]
+disks = [{ name = "mbr", size = "64G" }]
+script = "mbr.sh"
+
+[fixture.used]
+disks = [{ name = "target", size = "64G" }, { name = "other", size = "16G" }]
+script = "used.sh"

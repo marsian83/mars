@@ -1,0 +1,35 @@
+fact() {
+    printf 'mars-vmtest fact %s=%s\n' "$1" "$2"
+}
+
+state=$(timeout 600 systemctl is-system-running --wait 2>/dev/null)
+fact system_state "${state:-unknown}"
+fact failed_units "$(systemctl list-units --failed --plain --no-legend | awk '{print $1}' | paste -sd, -)"
+root_source=$(findmnt -no SOURCE /)
+fact root_source "${root_source%%[*}"
+luks_uuid=
+keyslots=
+if mapped=$(cryptsetup status root 2>/dev/null); then
+    device=$(awk '$1 == "device:" {print $2}' <<<"$mapped")
+    luks_uuid=$(cryptsetup luksUUID "$device")
+    keyslots=$(cryptsetup luksDump --dump-json-metadata "$device" | jq -r '.keyslots | keys | join(",")')
+fi
+fact luks_uuid "$luks_uuid"
+fact keyslots "$keyslots"
+bootctl status >/dev/null 2>&1
+fact bootctl_status "$?"
+if ! command -v sbctl >/dev/null; then
+    fact sbctl_verify missing
+elif sbctl verify 2>&1 | grep -q 'is not signed'; then
+    fact sbctl_verify 1
+else
+    fact sbctl_verify 0
+fi
+secure_boot=$(od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')
+case "$secure_boot" in
+    1) fact secure_boot on ;;
+    0) fact secure_boot off ;;
+    *) fact secure_boot unknown ;;
+esac
+fact swaps "$(tail -n +2 /proc/swaps | awk '{print $1}' | paste -sd, -)"
+echo "mars-vmtest: checks done"

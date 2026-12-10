@@ -1,0 +1,58 @@
+#!/usr/bin/python3 -I
+import os
+import select
+import socket
+import sys
+import time
+
+PORT = "/dev/virtio-ports/org.mars.install.test"
+ENGINE = "/run/mars-install/engine.sock"
+CONNECT_TRIES = 300
+
+
+def connect_engine():
+    for _ in range(CONNECT_TRIES):
+        engine = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            engine.connect(ENGINE)
+            return engine
+        except OSError:
+            engine.close()
+            time.sleep(1)
+    print(f"mars-vmtest bridge: {ENGINE} took no connection", file=sys.stderr)
+    return None
+
+
+def write_all(fd, data):
+    while data:
+        data = data[os.write(fd, data):]
+
+
+def pump(port, first):
+    engine = connect_engine()
+    if engine is None:
+        return
+    with engine:
+        engine.sendall(first)
+        while True:
+            ready, _, _ = select.select([port, engine], [], [])
+            if port in ready:
+                data = os.read(port, 65536)
+                if not data:
+                    return
+                engine.sendall(data)
+            if engine in ready:
+                data = engine.recv(65536)
+                if not data:
+                    return
+                write_all(port, data)
+
+
+def main():
+    port = os.open(PORT, os.O_RDWR)
+    first = os.read(port, 65536)
+    if first:
+        pump(port, first)
+
+
+main()

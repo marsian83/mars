@@ -1,0 +1,26 @@
+[package]
+name = "mars-image-writer"
+description = "Puts the sealed root image on the install target; seals the image and signs the medium at build time"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mars-image-seal"
+path = "src/bin/mars-image-seal.rs"
+
+[dependencies]
+anyhow.workspace = true
+libc.workspace = true
+minisign-verify.workspace = true
+rustix.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+xxhash-rust.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,144 @@
+use std::sync::Arc;
+
+use mars_install_proto::Answer;
+use mars_install_proto::EngineMsg;
+use mars_install_proto::Phase;
+use mars_install_proto::RequestRefusal;
+use mars_install_proto::Secret;
+use mars_install_proto::Step;
+
+use super::Effect;
+use super::Install;
+use super::Job;
+use super::Requester;
+use super::RunId;
+use super::effect::Audience;
+use super::effect::KeyChange;
+use super::finish_step::FinishStep;
+use super::install::Recovery;
+use super::install::refuse;
+use super::install::reply_ok;
+use crate::answers::Recorded;
+use crate::answers::TypableSet;
+
+impl Install {
+    pub(super) fn answer(&mut self, requester: Requester, answer: Answer) -> Vec<Effect> {
+        let mut effects = match self.answers.record(&self.rules, answer) {
+            Err(problems) => {
+                return refuse(requester, RequestRefusal::AnswerRejected { problems });
+            }
+            Ok(Recorded::LoadKeymap(keymap)) => vec![Effect::Start(Job::LoadKeymap { keymap })],
+            Ok(Recorded::Taken) => self.converge_keys(),
+        };
+        effects.push(reply_ok(requester));
+        effects
+    }
+
+    pub(super) fn keymap_read(&mut self, keymap: &str, typable: Option<TypableSet>) -> Vec<Effect> {
+        self.answers.learn_typable(keymap, typable);
+        self.converge_keys()
+    }
+
+    pub(super) fn check_passphrase(&self, requester: Requester, value: &Secret) -> Vec<Effect> {
+        let strength = self.answers.passphrase_strength(value.expose());
+        vec![
+            Effect::Send {
+                to: Audience::One(requester.conn),
+                msg: EngineMsg::PassphraseStrength {
+                    id: requester.id,
+                    strength,
+                },
+            },
+            reply_ok(requester),
+        ]
+    }
+
+    pub(super) fn recovery_key(&mut self, run: RunId, key: Secret) -> Vec<Effect> {
+        let Some(work) = self.work.as_mut().filter(|work| work.run == run) else {
+            return Vec::new();
+        };
+        work.keys.recovery = Recovery::Shown;
+        vec![Effect::ShowRecoveryKey(key)]
+    }
+
+    pub(super) fn recovery_key_saved(&mut self, requester: Requester) -> Vec<Effect> {
+        let Some(work) = self.work.as_mut() else {
+            return refuse(requester, RequestRefusal::WrongState);
+        };
+        work.keys.recovery = Recovery::Saved;
+        vec![reply_ok(requester)]
+    }
+
+    pub(super) fn finish(&mut self, requester: Requester) -> Vec<Effect> {
+        let needs = self.needs_before_finish();
+        if !needs.is_empty() {
+            return refuse(requester, RequestRefusal::AnswersMissing { needs });
+        }
+        let Some(work) = self.work.as_mut() else {
+            return refuse(requester, RequestRefusal::WrongState);
+        };
+        work.finish_pressed = true;
+        self.phase = Phase::Writing;
+        let mut effects = self.start_applying_when_ready();
+        effects.push(reply_ok(requester));
+        effects
+    }
+
+    pub(super) fn converge_keys(&mut self) -> Vec<Effect> {
+        let asking = matches!(self.phase, Phase::Asking | Phase::Writing);
+        let Some(work) = self.work.as_mut() else {
+            return Vec::new();
+        };
+        let formatted = work.has_finished(Step::Format);
+        if !asking || !formatted || !work.install.encrypts() || work.keys.busy {
+            return Vec::new();
+        }
+        let Some(current) = self.answers.valid_passphrase() else {
+            return Vec::new();
+        };
+        let change = match work.keys.enrolled.take() {
+            None => KeyChange::Enrol {
+                passphrase: Arc::clone(&current),
+            },
+            Some(old) if old.expose() == current.expose() => {
+                work.keys.enrolled = Some(old);
+                return Vec::new();
+            }
+            Some(old) => KeyChange::Replace {
+                old,
+                new: Arc::clone(&current),
+            },
+        };
+        work.keys.enrolled = Some(current);
+        work.keys.busy = true;
+        vec![Effect::Start(Job::Keys {
+            run: work.run,
+            install: Arc::clone(&work.install),
+            change,
+        })]
+    }
+
+    pub(super) fn start_applying_when_ready(&mut self) -> Vec<Effect> {
+        let Some(work) = &self.work else {
+            return Vec::new();
+        };
+        let ready = self.phase == Phase::Writing
+            && work.finish_pressed
+            && work.has_finished(Step::WriteImage)
+            && !work.keys.busy;
+        if !ready {
+            return Vec::new();
+        }
+        let Some(answers) = self.answers.final_answers() else {
+            return Vec::new();
+        };
+        let job = Job::Finish {
+            run: work.run,
+            install: Arc::clone(&work.install),
+            answers: Arc::new(answers),
+            from: FinishStep::ApplyAnswers,
+        };
+        self.phase = Phase::Applying;
+        vec![Effect::Start(job)]
+    }
+}

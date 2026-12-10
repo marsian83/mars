@@ -38,3 +38,23 @@ The signing key made for one pack and deleted when it ends. The initramfs holds 
 certificate and mounts no squashfs it doesn't match, so the boot image trusts this root alone.
 _Avoid_: release key, signing key (there is no long-lived one)
 
+
+**System image**:
+The Mars root laid out as an installed disk holds it (Btrfs, the layout's subvolumes), sealed for
+the installer's writer. The installer writes it to the disk, and the live session runs from the
+same file, so the ISO carries it once.
+_Avoid_: root image, airootfs (archiso's file name for it), disk image
+
+**Live layer**:
+The files only the live system has (installer units, the mars-live account, the live hostname),
+carried in the boot image and laid over the system image at each start. Never part of an install.
+_Avoid_: overlay (that is the copy-on-write layer archiso makes), live root
+
+**Package store**:
+The pacman repository on the ISO beside the system image: the packages only some machines need
+(graphics, by maker), with Arch's signatures, from which the installer adds a machine's own.
+_Avoid_: offline mirror, cache, repo
+
+**Installer session**:
+sway on tty1 running the graphical installer full screen as `mars-live`.
+_Avoid_: kiosk, installer desktop

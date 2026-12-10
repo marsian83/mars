@@ -1,0 +1,86 @@
+{
+  "machine": {
+    "firmware": "uefi",
+    "disks": [
+      {
+        "id": "nvme-Example_NVMe_1TB_S5GXNG0N654321B",
+        "path": "/dev/nvme0n1",
+        "model": "Example NVMe 1TB",
+        "size_bytes": 1000204886016,
+        "logical_sector_bytes": 512,
+        "physical_sector_bytes": 4096,
+        "sequence": 4,
+        "transport": "nvme",
+        "removable": false,
+        "signature": null,
+        "partitions": [
+          {
+            "path": "/dev/nvme0n1p1",
+            "number": 1,
+            "start_bytes": 1048576,
+            "size_bytes": 104857600,
+            "contents": {
+              "kind": "filesystem",
+              "fs": "vfat",
+              "label": "SYSTEM"
+            },
+            "system": {
+              "kind": "windows",
+              "name": "Windows 11"
+            }
+          },
+          {
+            "path": "/dev/nvme0n1p2",
+            "number": 2,
+            "start_bytes": 105906176,
+            "size_bytes": 16777216,
+            "contents": {
+              "kind": "unknown"
+            }
+          },
+          {
+            "path": "/dev/nvme0n1p3",
+            "number": 3,
+            "start_bytes": 122683392,
+            "size_bytes": 999293976576,
+            "contents": {
+              "kind": "filesystem",
+              "fs": "ntfs",
+              "label": "Windows"
+            },
+            "system": {
+              "kind": "windows",
+              "name": "Windows 11"
+            }
+          },
+          {
+            "path": "/dev/nvme0n1p4",
+            "number": 4,
+            "start_bytes": 999416659968,
+            "size_bytes": 786432000,
+            "contents": {
+              "kind": "filesystem",
+              "fs": "ntfs",
+              "label": "Recovery"
+            }
+          }
+        ],
+        "whole": {
+          "state": "available"
+        },
+        "beside": [
+          {
+            "kind": "shrink",
+            "partition": 3,
+            "min_keep_bytes": 429180059648,
+            "max_keep_bytes": 930574499840,
+            "needs_check": true,
+            "availability": {
+              "state": "available"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

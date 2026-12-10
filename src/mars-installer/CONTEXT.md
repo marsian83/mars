@@ -1,0 +1,234 @@
+# mars-installer
+
+The installer's engine (`engine/`, binary `mars-installd`) and its wire types (`proto/`). The
+graphical front end will be a host in `src/mars-shell/ui` drawn by the shared design system; the
+text front end will be a crate here. Rust rules: `src/mars-shell/core/RUST-RULES.md`; the lint
+set and `rustfmt.toml` here are copies of that workspace's.
+
+## Rules the code is held to
+
+- Nothing writes before Confirm. Scanning and planning only read: `lsblk`, `blkid -p`, and the
+  engine's own read of partition tables.
+- Fail closed: a tool that fails, output that doesn't parse, a partition that can't be read all
+  mean "can't tell", and "can't tell" refuses the disk (`Refusal::CantTell`).
+- Refusals are codes, never sentences; the front ends own the words.
+- Every external tool goes through `runner::Runner`: `RealRunner` on a machine, `FakeRunner` in
+  tests with replies keyed by the exact command line.
+
+## Facts the code can't show
+
+- `blkid -p` exits 2 both for "no signature" and for a device it could not open (permission
+  denied), and 8 for several signatures at once. Only exit 2 with nothing on stderr is unknown
+  data; everything else is "can't tell". The raw disk is probed too: firmware RAID metadata
+  (isw, ddf) sits at the end of the disk, outside every partition.
+- In use is asked several ways: `lsblk`'s tree (it lists dm, md and LVM devices under every
+  device they sit on, so it names the holder), `/proc/self/mountinfo` matched by device number
+  or by source (Btrfs mounts carry an anonymous `0:N`), `/proc/swaps`, loop backing files; and
+  last the kernel's own answer, an `O_EXCL` open (`devices::Devices`), which fails with `EBUSY`
+  for a mount or holder in any mount namespace and is checked to be the scanned device. A disk's
+  own check covers only what sits on the raw disk; each partition is checked and named by itself.
+- The live medium is found by whichever the boot left: the device mounted at
+  `/run/archiso/bootmnt` (also behind a dm mapping, as the tree shows it under the stick), or
+  the kernel arguments `archisosearchuuid=`, `archisolabel=`, `archisodevice=` and `img_dev=`
+  (the disk holding an ISO file), which still name it after `copytoram`.
+- A plan is always made from a scan taken that moment (`plan_whole_disk_now`), never from one
+  the front end looked at earlier; the request names the disk by id and by the disk sequence
+  number the person saw, so a disk replugged since (same name, new sequence) is refused. The
+  plan carries the disk's path, model and size for Review to show, and from a fingerprint measured on the device opened
+  `O_EXCL`: `fstat` gives the device number, `/sys/dev/block/M:m/diskseq` the disk sequence
+  number (the kernel gives every newly attached disk a new one, so an identical disk replugged
+  under the same name and number still differs), the `BLKSSZGET`/`BLKPBSZGET` ioctls the sector
+  sizes, the end of the device its size. All of it must equal the scan. Clean cached pages are
+  dropped first (`fadvise DONTNEED`), so the table is read from the disk.
+- The table hash covers the first and last MiB and the GPT entry arrays where the headers put
+  them, so a table change or a new signature at either end changes it. The parsed table is
+  compared with the kernel's partitions (number, start, size); on MBR only the primaries, since
+  logical partitions sit in a chain the reader doesn't walk. If they differ the kernel hasn't
+  read the table, its in-use answers are about something else, and no plan is made. A damaged
+  GPT can't be compared and is still offered for erasing: that is the disk people most need to
+  wipe, and the scan of that moment is what Review shows.
+- Tables are classified the way the kernel reads them: no `55AA` or a boot flag other than
+  `00`/`80` means no MBR (a filesystem written over the whole disk), a slot is used when it has
+  sectors, a protective `EE` slot sends it to the GPT, and a hybrid MBR still yields its GPT
+  (marked `hybrid_mbr`, which beside plans refuse).
+- Every firmware RAID type libblkid knows (`*_raid_member` other than Linux md) and any unknown
+  type with `USAGE=raid` is firmware RAID and refused.
+- Disk ids come from the WWN, else the serial, else the kernel name. Some drives share a WWN or
+  serial, so two disks with one id are both refused (`Refusal::SharedId`).
+- Tools are run by absolute path with a cleared environment (`PATH=/usr/bin`, `LC_ALL=C`).
+- A whole-disk plan: GPT, a 2 GiB ESP at 1 MiB (`mars-efi`), the rest a "Linux root (x86-64)"
+  partition named `mars-installing` until the install's last step, with GPT attribute 63
+  (no-auto) so no other system's gpt-auto generator mounts it. The root ends on a MiB boundary
+  before the backup GPT. mars-undo expects this layout.
+
+## The socket and its sessions (`engine/src/server`, `state/sessions.rs`)
+
+- One JSON object per line, at most `MAX_REQUEST_BYTES` (64 KiB); a longer line, a line cut off
+  by a hangup, or a line that isn't JSON with an `id` hangs up that connection only. A line with
+  an `id` the engine can't read gets `reply{refused: bad_message}`. Blank lines are skipped.
+- Peers are checked with `SO_PEERCRED`: root or the `mars-live` group (`serve`), the own uid
+  (fixture mode, socket 0600). `mars-installd serve` takes its socket from systemd (`LISTEN_PID`
+  must be ours, `LISTEN_FDS=1`, fd 3, checked to be a socket).
+- `hello{proto, role}` first (`hello_first` otherwise). The first connection to say hello is the
+  **controller**; later ones watch until they send `take_control`, which moves control at once
+  (the old controller gets `control{yours: false}`). Only the controller's commands run
+  (`not_controller`); `check_passphrase` answers only the asker.
+- A welcome is: the reply, `control`, the full `state`, then the facts a newcomer missed (scan,
+  current plan, unfinished install, the failure). After that state changes go out as RFC 7396
+  `state_patch`es computed with `mars_core_proto::patch::diff`.
+- A slow reader (1024 queued lines, or a write stuck 10 s) is dropped, never waited for.
+- The recovery key goes only to the controller, or is held until a controller says hello.
+
+## The install state machine (`engine/src/state`)
+
+- Sans-IO: `Install::handle(requester, command)` and `Install::on_event(event)` return
+  `Effect`s; `run_engine` sends lines and runs `Job`s through the `InstallSteps` trait. The
+  fixture implements it in `fixture/`; the real adapter over `steps/` implements the same trait.
+- `validity::accepts` is the one table of which command each phase accepts; everything else is
+  `wrong_state`. While a rollback or an unfinished-install job runs every command gets `busy`.
+- Confirm checks, in order: plan id (`stale_plan`), digest, the exact typed word, the BitLocker
+  tick (`bitlocker_ack_missing` / `bitlocker_ack_not_asked`). A rescan that changes the planned
+  disk drops the plan.
+- After Partition the phase is Asking and the **copy track** (Format, WriteImage, Keys) runs
+  beside the questions. Keys are enrolled once Format is done and a valid passphrase is known,
+  and replaced when the passphrase changes. Finish needs every answer and, when encrypting, the
+  recovery key marked saved; Finish while the copy runs is phase Writing. Applying starts only
+  when Finish was pressed, WriteImage is done and no key change runs.
+- Each failure says how it resumes (`state/resume.rs`): a failed boot scan retries; a copy-track
+  failure retries the whole track or cancels with a rollback; a failure from Apply on retries
+  from that step and can't be cancelled; a failure before the copy track can only be left.
+  Events from an older run (`RunId`) are ignored.
+- The shrink is the critical section (`critical`, no cancel).
+- Retry is a request of its own (`retry`); Repair is refused until the repair flow exists.
+
+## Installing into the target (`engine/src/steps`: apply, machine_packages, boot_setup, checks, finalize, done; `steps/target/`)
+
+- `mount_target` mounts the written volume at `WORK/target` as its fstab says (every subvolume
+  with `noatime,compress=zstd:1,subvol=`, the ESP at `/efi` with `umask=0077`), after unmounting
+  what an earlier try left there. Tools inside it run through `arch-chroot`, which binds the
+  host's `/run` without its submounts: `InstallRun`'s files in `/run/mars-install` (pacman.conf,
+  the hook masks, the initrd copy) are seen inside, a mount under `/run` is not. So the offline
+  store (`/run/archiso/bootmnt/mars/store`, repo `mars-machine`) is bound read-only on the
+  target's empty `/mnt` instead, and S11 refuses an image whose `/mnt` isn't empty.
+- Files go in through `TargetEntry` (`target/entries.rs`): opened below the target root with
+  `RESOLVE_BENEATH | NO_SYMLINKS`, written beside, fsynced, renamed, read back with mode and
+  owner checked. An absent entry under a folder that doesn't exist is already absent.
+- S10 removes the image's live user `mars` (`userdel --remove`; its home in `@home` holds the
+  build's checkout) before making the account, so the account gets uid 1000, then checks that
+  passwd, group and the home are gone. The account gets `wheel,input` (input: mars-core reads
+  keyboards without grabbing them; wheel covers iwd's network group) and zsh. Its password
+  reaches `chpasswd` on fd 3 (`sh -c 'exec chpasswd <&3'` in the chroot), never argv or stdin;
+  root is locked. `/var/lib/mars-tripwire/known.json` is deleted, so the tripwire's first scan
+  on the new system records the account's groups instead of asking about them.
+- First-login files, byte for byte: `~/.local/state/mars/welcome.json` = `{"stage":"first"}`
+  and a newline; `~/.config/mars/settings.toml` = the `[theme]` table when a scheme was picked,
+  then `[features]` / `off = ["dictation"]` (what setup.sh writes on a new machine);
+  `~/.local/state/mars/copilot-key.json` only for a pressed key, `{"version":1,...}` in the
+  field order hypr/.config/hypr/copilot-key.lua reads (a device name with `"` or `\` is refused:
+  that reader can't take it).
+- S11's pacman.conf: `CacheDir = /mnt/` so packages are used in place (nothing copied into
+  `@cache`), `-Sy` fetches only `mars-machine`'s database, which is deleted afterwards. The
+  repository is `SigLevel = PackageRequired DatabaseNever`: its database isn't signed (the
+  medium's signed manifest covers it) and every package keeps Arch's signature, checked against
+  the target's own keyring. `HookDir` masks mkinitcpio's and mars-undo's hooks by name with
+  `/dev/null` links, so nothing in the target's `/etc` needs restoring.
+- Boot (S12): sbctl's keys only where Mars's `/etc/sbctl/sbctl.conf` (shipped by root/, never by
+  the installer) keeps them in `@boot-state`; the installer only runs `sbctl create-keys`.
+  `sbctl sign -s -o …efi.signed` first, because `bootctl install` copies the `.signed` loader when
+  there is one; the UKI is signed with `-s`, so sbctl's mkinitcpio post hook signs every later
+  rebuild. loader.conf is written after `bootctl install`, which writes its own.
+- The image's `/boot` is empty, while the kernel's preset names `/boot/vmlinuz-PKGBASE` (the
+  install hook copies it there on every kernel update), so S12 copies
+  `/usr/lib/modules/VERSION/vmlinuz` there first and builds only that preset (`mkinitcpio -p`).
+- The command line opens the disk by itself: `rd.luks.name=UUID=root
+  rd.luks.options=UUID=tries=0`. No `crypttab.initramfs`: a bare `rd.luks.options=` doesn't
+  apply to a device crypttab lists, and `tries=0` keeps the passphrase screen asking after
+  three wrong tries. Encryption off leaves out `sd-encrypt` and `mars-undo` (its initrd unit
+  requires `/dev/mapper/root`), so an unencrypted install has no undo at boot.
+- `/etc/plymouth/plymouthd.conf` must choose `Theme=mars` under `[Daemon]` (the image sets it);
+  S12 puts `DeviceScale=1` in that section before the boot image is built, so the theme sees
+  real pixels.
+- S13 reads only. Its checks, in order: LUKS header UUID and `isLuks`, the key slots, the table
+  against the plan, the subvolume set, fstab (text, then `findmnt --verify` in the chroot), the
+  boot image's config (command line, hooks drop-in, no crypttab), the splash, the UKI (PE
+  sections via `object`, a certificate table, `.cmdline`, `.uname` present in `/usr/lib/modules`,
+  `.osrel` ID `mars`, `etc/vconsole.conf` and the keymap in `.initrd` via `lsinitcpio`), the
+  loader (both copies, loader.conf, exactly `mars.conf` in `loader/entries`, nothing in
+  `EFI/Linux`, `bootctl list --json=short` naming `mars.conf` as its only and default boot
+  entry), `sbctl verify`, the swap file (size, `map-swapfile`), the packages and the update
+  stamps. A failure names its `Check`.
+- Release (S15): every mount of the root device and the ESP is unmounted, outermost first, with
+  `umount --recursive`, until findmnt lists none; the mapper is closed only when its dm UUID is
+  `CRYPT-LUKS2-<this LUKS UUID without dashes>-root`. Finalize's order: rename to `mars-root`
+  (read back from the table), journal phase `done`, the NVRAM record deleted (an unreadable one
+  too), the log copied to `/var/log/mars-install.log` (0600), the on-disk journal deleted, then
+  release.
+
+## The live engine (`engine/src/live`, `steps/write_image.rs`, `medium/`, `calibration/`, `hardware/`)
+
+- `live::start` runs before the socket is served: it refuses while a disk holds swap (zram is
+  memory), makes the process non-dumpable, reads the answer rules (themes from the image user's
+  `~/stow/theme/schemes`, so the unit has `ProtectHome=read-only`), takes the ISO build id from
+  `archisosearchuuid=`, looks for an unfinished install (B4), and only then sets every disk not
+  in use block-read-only (3.1). Whatever then writes to a disk first clears the flag on exactly
+  that disk: preflight on the target, Finish on the found install, save_log on the picked stick.
+- `LiveSteps` keeps one `Session` per confirmed plan (by digest): the preflight result with the
+  logind inhibitor (held until the session is dropped, so power actions drop it first), the
+  partitions, the open root, what S8 wrote and what S10 applied. The journal and the temporary
+  key sit in their own locks because WriteImage and Keys run at the same time. The journal phase
+  is written before each step that has one (Writing, Applying, Boot); Checks finish at Checked.
+- Scan, plan and check_shrink go through `plan::{scan_machine, plan_now, check_shrink_now}`
+  with the adapter's one `BesideState`. A beside plan is prepared by `preflight_beside` (its
+  NVRAM record lives in the session and gets each later phase too), shrunk by
+  `shrink_neighbour`, partitioned by `partition_beside`, rolled back by
+  `undo_beside_partitions`, and needs a firmware entry (`add_firmware_entry_on_shared_esp`).
+  Plans that share Windows' ESP are not offered yet: mount, boot setup and checks still assume
+  our own ESP at `/efi`.
+- B1, B2 and B3 run as their own sandboxed units and leave `medium.json`, `luks.json` and
+  `hardware.json` in `/run/mars-install/{medium,luks,hardware}`. Preflight waits up to 30 minutes
+  for the medium check and refuses a failed one; Keys use the calibrated Argon2id cost when there
+  is one; machine packages fail closed without the hardware list. The release key is
+  `release.pub`, built in.
+- S8 writes the sealed image onto the open root, reads it back, then `btrfstune -f -u`: the live
+  root is the same image with the same fsid, and the kernel refuses a second filesystem with a
+  mounted one's fsid, so nothing mounts the new one before it has its own. `-f` because
+  btrfstune asks before changing the fsid. Then the filesystem grows to the partition, the
+  default subvolume becomes the top level (boot names `@` by `rootflags`, and mars-undo swaps `@`
+  by rename, so a default pinned to `@`'s id would go stale), and a scrub reads everything a
+  second time. `ImageWritten{image_fsid, fsid, scrub_summary}` stays in the session; Checks start
+  by reading the root's fsid again and requiring the fresh one and a clean scrub
+  (`check:image`).
+- A failed post-install check reaches the wire as `tool.call = "check:<name>"`, with the tool's
+  own call as the first `stderr_tail` line.
+- Unfinished installs (2.5) are judged by `live/unfinished_verdict.rs` from the root
+  partition's name, the on-disk journal (read with `mtype`, no mount) and the NVRAM variable.
+  Finish has no passphrase on the wire, so it can't re-run S13: the journal phase `checked`
+  already proves S13 passed, and Finish runs S14, the rename, the variable's deletion and the
+  journal's removal. A done journal and a stale variable are removed at start.
+- The install log (`/run/mars-install/engine/install.log`, 0600) gets one line per step start
+  and end, with the failing tool's call and stderr tail; finalize copies it into the target.
+
+## Fixture mode
+
+`mars-installd --fixture FILE --socket PATH` serves the full protocol with simulated steps.
+`fixtures/*.json` hold a `machine` (the scan) and optionally `timing`, `fail{step, at_percent,
+code, tool, times}`, `unfinished`, `answers{zoneinfo_dir, keymaps_dir, locales, themes,
+typable_beyond_ascii}` and `recovery_key`. Shipped: a blank 512 GB NVMe, a Windows 11 laptop
+with BitLocker (whole offered, shrink refused) and the same without BitLocker (shrink offered),
+two disks with the live stick refused, and a copy that fails at 60 %. Whole plans go through the
+real `plan_whole_disk`; shrink plans are made by the fixture.
+
+## Tests
+
+`cargo test` needs `sfdisk` (util-linux): the table tests write real GPTs into sparse files, no
+root. `tests/fixtures/*.json` are recorded `lsblk` trees with made-up serials; the scan tests
+give the engine a fake `/proc`, `/sys` and `/dev` (empty files stand in for devices).
+`FakeRunner` and `FakeDevices` exist only with the `test-support` feature, which the tests turn on through the
+crate's dev-dependency on itself. `fingerprint_of` needs a real block device and is tested in
+the VM rig.
+`mars-installd scan` prints the scan of the machine it runs on (read-only; unprivileged it can't
+read partitions, so disks come back as "can't tell").
+`engine/tests/fixture_run.rs` runs the engine over a real socket against the shipped fixtures.
+Tests that place root-owned files (`boot_setup_runs_the_whole_disk_sequence…`,
+`applying_the_answers_replaces_the_live_user…`) are `#[ignore]`d: run them as root with
+`cargo test -- --ignored` in the rig.

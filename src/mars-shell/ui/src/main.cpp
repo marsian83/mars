@@ -6,12 +6,14 @@
 #include <QSurfaceFormat>
 #include <csignal>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include "core/client.h"
 #include "design/icons.h"
+#include "installer/installerapp.h"
 #include "motion/spring.h"
 #include "shell/arguments.h"
 #include "shell/desktopapplication.h"
@@ -114,6 +116,10 @@ void exitOnSignals(QGuiApplication &app, QSocketNotifier &notifier)
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !std::strcmp(argv[1], "installer")) {
+        int installerArgc = argc - 1;
+        return installerMain(installerArgc, argv + 1);
+    }
     const std::optional<Arguments> arguments = parseArguments(argc, argv);
     if (!arguments) {
         printUsage();

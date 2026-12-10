@@ -1,0 +1,7 @@
+#!/bin/sh
+# exit 1 when no graphics card has a connector: the installer session then fails at once and
+# the text installer takes tty1
+for status in /sys/class/drm/card*-*/status; do
+  [ -e "$status" ] && exit 0
+done
+exit 1

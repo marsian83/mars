@@ -1,0 +1,8 @@
+[Unit]
+Description=Mars VM test: say that the disk passphrase prompt is up
+DefaultDependencies=no
+ConditionPathExists=/etc/initrd-release
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sh -c 'echo "mars-vmtest: passphrase prompt" > /dev/ttyS0'

@@ -1,0 +1,1069 @@
+FRAME_RATE = 50;
+FRAME_SECONDS = 1 / FRAME_RATE;
+
+MARK_SIDE = 86;
+MARK_SETTLE_FROM = 0.94;
+LOGO_ABOVE_CENTRE = 48;
+FIELD_BELOW_LOGO = 96;
+LABEL_BELOW_LOGO = 50;
+MESSAGE_BELOW_FIELD = 44;
+LINK_BELOW_FIELD = 72;
+
+ARC_WIDTH = 212;
+ARC_RADIUS = 300;
+ARC_DROP = 9;
+ARC_PAD_X = 2;
+ARC_TOP = 7;
+ARC_STRIPS = 56;
+ARC_TAPER = 0.2;
+FIELD_TRACK = 0.3;
+FIELD_LIGHT = 0.35;
+LOADER_TRACK = 0.13;
+LIGHT_PEAK = 0.86;
+LIGHT_SIGMA = 0.075;
+GLOW_RADIUS = 12;
+GLOW_STRENGTH = 0.11;
+LOADER_PERIOD = 3.8;
+LOADER_TRAVEL = 2.9;
+LOADER_RISE_FROM = -0.18;
+LOADER_SPAN = 1.36;
+
+DOT_RADIUS = 3.3;
+DOT_LIFT = 5;
+DOT_PITCH = 13;
+DOT_LIMIT = 12;
+DOT_FOLLOW_SECONDS = 0.065;
+CARET_GAP = 9;
+CARET_PERIOD = 1.25;
+
+GRID_CELLS = 64;
+GRID_GROUP = 8;
+GRID_PITCH = 7;
+GRID_GAP = 11;
+GRID_ROW = 18;
+GRID_MARGIN = 160;
+
+SWAY = 6;
+SWAY_DECAY = 0.15;
+SWAY_PERIOD = 0.17;
+SWAY_LENGTH = 0.7;
+
+LAYOUT_GAP = 10;
+LAYOUT_BELOW_FIELD = 24;
+LAYOUT_BESIDE_GRID = 18;
+TEXT_PAD = 2;
+HIGH_DENSITY_HEIGHT = 1440;
+
+US_LAYOUT = "English (US)";
+RESOLVE_STATUS = "resolve";
+UNLOCKED_UNIT_PREFIX = "systemd-cryptsetup@";
+TAB_KEY = "	";
+ENTER_KEY = "\n";
+
+DOT_RADII[0] = 1.0;
+DOT_RADII[1] = 1.25;
+DOT_RADII[2] = 1.5;
+DOT_RADII[3] = 1.75;
+DOT_RADII[4] = 2.0;
+DOT_RADII[5] = 2.4;
+DOT_RADII[6] = 2.8;
+DOT_RADII[7] = 3.1;
+DOT_RADII[8] = 3.3;
+DOT_RADII[9] = 3.5;
+DOT_SIZES = 10;
+
+Clock.now = 0;
+Tweens = [];
+Light = [];
+Strip = [];
+Motion = [];
+Look = [];
+Sets = [];
+Art = [];
+Glyph = [];
+Pool = [];
+Scene = [];
+Typed = [];
+Notice = [];
+DotIndex = [];
+DOT_INDEX_STEPS = 20;
+
+Layouts["English (US)"] = "en";
+Layouts["English (UK)"] = "gb";
+Layouts["English (Dvorak)"] = "dv";
+Layouts["English (Colemak)"] = "co";
+Layouts["English"] = "en";
+Layouts["German"] = "de";
+Layouts["French"] = "fr";
+Layouts["Spanish"] = "es";
+Layouts["Italian"] = "it";
+Layouts["Swedish"] = "se";
+Layouts["Polish"] = "pl";
+Layouts["Portuguese (Brazil)"] = "br";
+Layouts["Portuguese"] = "pt";
+Layouts["German (Switzerland)"] = "ch";
+Layouts["Japanese"] = "jp";
+Layouts["Indian"] = "hi";
+Layouts["Hindi"] = "hi";
+Layouts["Russian"] = "ru";
+Layouts["Turkish"] = "tr";
+Layouts["Danish"] = "dk";
+Layouts["Norwegian"] = "no";
+
+fun clamp_unit(value)
+{
+    if (value < 0) return 0;
+    if (value > 1) return 1;
+    return value;
+}
+
+fun natural_exp(power)
+{
+    local.halvings = 0;
+    while (Math.Abs(power) > 0.5)
+    {
+        power = power / 2;
+        halvings++;
+    }
+    local.term = 1;
+    local.sum = 1;
+    for (local.k = 1; k < 10; k++)
+    {
+        term = term * power / k;
+        sum = sum + term;
+    }
+    for (local.k = 0; k < halvings; k++)
+        sum = sum * sum;
+    return sum;
+}
+
+fun eased(curve, progress)
+{
+    local.x = clamp_unit(progress);
+    if (curve == "sine") return (1 - Math.Cos(Math.Pi * x)) / 2;
+    if (curve == "in_out")
+    {
+        if (x < 0.5) return 4 * x * x * x;
+        local.back = -2 * x + 2;
+        return 1 - back * back * back / 2;
+    }
+    if (curve == "soft")
+    {
+        local.over = x - 1;
+        return 1 + 1.9 * over * over * over + 0.9 * over * over;
+    }
+    local.rest = 1 - x;
+    return 1 - rest * rest * rest;
+}
+
+fun tween_value(name)
+{
+    local.motion = Tweens[name];
+    if (!motion) return 0;
+    if (Clock.now <= motion.start) return motion.from;
+    if (motion.length <= 0) return motion.to;
+    return motion.from + (motion.to - motion.from) * eased(motion.curve, (Clock.now - motion.start) / motion.length);
+}
+
+fun tween_target(name)
+{
+    local.motion = Tweens[name];
+    if (!motion) return 0;
+    return motion.to;
+}
+
+fun tween_at(name, from, to, start, length, curve)
+{
+    local.motion = [];
+    motion.from = from;
+    motion.to = to;
+    motion.start = start;
+    motion.length = length;
+    motion.curve = curve;
+    Tweens[name] = motion;
+}
+
+fun tween(name, to, length, delay, curve)
+{
+    tween_at(name, tween_value(name), to, Clock.now + delay, length, curve);
+}
+
+fun light_at(distance)
+{
+    local.index = Math.Int(Math.Abs(distance) / Light.step + 0.5);
+    if (index >= Light.count) return 0;
+    return Light.table[index];
+}
+
+fun taper_at(position)
+{
+    return eased("sine", position / ARC_TAPER) * eased("sine", (1 - position) / ARC_TAPER);
+}
+
+fun build_light_table()
+{
+    Light.step = 0.0025;
+    Light.count = 161;
+    for (local.k = 0; k < Light.count; k++)
+    {
+        local.distance = k * Light.step;
+        Light.table[k] = natural_exp(-(distance * distance) / (2 * LIGHT_SIGMA * LIGHT_SIGMA));
+    }
+    for (local.k = 0; k < ARC_STRIPS; k++)
+    {
+        local.position = (k + 0.5) / ARC_STRIPS;
+        Strip.position[k] = position;
+        Strip.taper[k] = taper_at(position);
+        Strip.field[k] = Strip.taper[k] * Math.Min(1, FIELD_TRACK + FIELD_LIGHT * LIGHT_PEAK * light_at(position - 0.5));
+    }
+    Motion.follow = 1 - natural_exp(-FRAME_SECONDS / DOT_FOLLOW_SECONDS);
+    local.largest = Math.Int(DOT_RADII[DOT_SIZES - 1] * DOT_INDEX_STEPS) + 1;
+    for (local.step = 0; step <= largest; step++)
+        DotIndex[step] = nearest_dot(step / DOT_INDEX_STEPS);
+    DotIndex.largest = largest;
+}
+
+fun load_art(scale)
+{
+    local.folder = scale + "x/";
+    local.set = [];
+    set.scale = scale;
+    set.mark = Image(folder + "mark.png");
+    set.drive = Image(folder + "drive.png");
+    set.glow = Image(folder + "glow.png");
+    set.caret = Image(folder + "caret.png");
+    set.arc = Image(folder + "arc.png");
+    set.label["passphrase"] = Image(folder + "label-passphrase.png");
+    set.label["recovery"] = Image(folder + "label-recovery.png");
+    set.link["passphrase"] = Image(folder + "link-passphrase.png");
+    set.link["recovery"] = Image(folder + "link-recovery.png");
+    set.message["caps"] = Image(folder + "message-caps.png");
+    set.message["retry"] = Image(folder + "message-retry.png");
+    set.message["retry-caps"] = Image(folder + "message-retry-caps.png");
+    set.message["recovery"] = Image(folder + "message-recovery.png");
+    for (local.k = 0; k < DOT_SIZES; k++)
+    {
+        local.hundredths = Math.Int(DOT_RADII[k] * 100 + 0.5);
+        local.digits = "" + hundredths;
+        if (hundredths < 100) digits = "0" + digits;
+        set.dot[k] = Image(folder + "dot-" + digits + ".png");
+        set.dot_half[k] = set.dot[k].GetWidth() / 2;
+    }
+    local.full = MARK_SIDE * scale;
+    for (local.side = Math.Int(full * MARK_SETTLE_FROM); side < full; side++)
+        set.mark_sized[side] = set.mark.Scale(side, side);
+    set.mark_sized[full] = set.mark;
+    local.height = set.arc.GetHeight();
+    local.left = 0;
+    for (local.k = 0; k < ARC_STRIPS; k++)
+    {
+        local.right = set.arc.GetWidth();
+        if (k < ARC_STRIPS - 1)
+            right = Math.Int((ARC_PAD_X + (k + 1) * ARC_WIDTH / ARC_STRIPS) * scale + 0.5);
+        set.strip[k] = set.arc.Crop(left, 0, right - left, height);
+        set.strip_left[k] = left;
+        left = right;
+    }
+    return set;
+}
+
+fun layout_art(code)
+{
+    if (!Art.layout[code])
+        Art.layout[code] = Image(Art.scale + "x/layout-" + code + ".png");
+    return Art.layout[code];
+}
+
+fun new_glyph(depth)
+{
+    local.glyph = [];
+    glyph.sprite = Sprite();
+    glyph.sprite.SetZ(depth);
+    glyph.sprite.SetOpacity(0);
+    glyph.key = "";
+    glyph.x = -1;
+    glyph.y = -1;
+    glyph.opacity = 0;
+    return glyph;
+}
+
+fun show_glyph(glyph, key, image, x, y, opacity)
+{
+    if (opacity <= 0.003)
+    {
+        if (glyph.opacity != 0)
+        {
+            glyph.sprite.SetOpacity(0);
+            glyph.opacity = 0;
+        }
+        return;
+    }
+    if (glyph.key != key)
+    {
+        glyph.sprite.SetImage(image);
+        glyph.key = key;
+    }
+    local.left = Math.Int(x + 0.5);
+    local.top = Math.Int(y + 0.5);
+    if (glyph.x != left)
+    {
+        glyph.sprite.SetX(left);
+        glyph.x = left;
+    }
+    if (glyph.y != top)
+    {
+        glyph.sprite.SetY(top);
+        glyph.y = top;
+    }
+    local.clipped = Math.Min(1, opacity);
+    if (glyph.opacity != clipped)
+    {
+        glyph.sprite.SetOpacity(clipped);
+        glyph.opacity = clipped;
+    }
+}
+
+fun show_centred(glyph, key, image, centre_x, centre_y, opacity)
+{
+    show_glyph(glyph, key, image, centre_x - image.GetWidth() / 2, centre_y - image.GetHeight() / 2, opacity);
+}
+
+fun hide_glyph(glyph)
+{
+    show_glyph(glyph, glyph.key, NULL, 0, 0, 0);
+}
+
+fun nearest_dot(radius)
+{
+    local.best = 0;
+    for (local.k = 1; k < DOT_SIZES; k++)
+        if (Math.Abs(DOT_RADII[k] - radius) < Math.Abs(DOT_RADII[best] - radius)) best = k;
+    return best;
+}
+
+fun paint_dot(x, y, radius, opacity)
+{
+    if (opacity <= 0.003 || radius <= 0) return;
+    if (Pool.used >= Pool.size)
+    {
+        Pool.glyph[Pool.size] = new_glyph(3);
+        Pool.size++;
+    }
+    local.size_index = DotIndex[Math.Min(DotIndex.largest, Math.Int(radius / Look.scale * DOT_INDEX_STEPS + 0.5))];
+    local.half = Art.dot_half[size_index];
+    show_glyph(Pool.glyph[Pool.used], "dot" + size_index, Art.dot[size_index], x - half, y - half, opacity);
+    Pool.used++;
+}
+
+fun finish_dots()
+{
+    for (local.k = Pool.used; k < Pool.size; k++)
+        hide_glyph(Pool.glyph[k]);
+    Pool.used = 0;
+}
+
+fun forget_images()
+{
+    for (local.k = 0; k < Pool.size; k++)
+        Pool.glyph[k].key = "";
+    for (local.k = 0; k < ARC_STRIPS; k++)
+        Strip.glyph[k].key = "";
+    Glyph.mark.key = "";
+    Glyph.drive.key = "";
+    Glyph.field_glow.key = "";
+    Glyph.loader_glow.key = "";
+    Glyph.caret.key = "";
+    Glyph.label.key = "";
+    Glyph.label_recovery.key = "";
+    Glyph.message.key = "";
+    Glyph.link.key = "";
+    Glyph.layout.key = "";
+}
+
+fun measure_screen()
+{
+    local.scale = 1;
+    if (Window.GetHeight() >= HIGH_DENSITY_HEIGHT) scale = 2;
+    if (scale != Look.scale)
+    {
+        Look.scale = scale;
+        if (!Sets[scale]) Sets[scale] = load_art(scale);
+        global.Art = Sets[scale];
+        forget_images();
+    }
+    Look.centre_x = Math.Int(Window.GetX() + Window.GetWidth() / 2 + 0.5);
+    Look.logo_y = Math.Int(Window.GetY() + Window.GetHeight() / 2 - LOGO_ABOVE_CENTRE * scale + 0.5);
+    Look.field_y = Look.logo_y + FIELD_BELOW_LOGO * scale;
+    Look.label_y = Look.logo_y + LABEL_BELOW_LOGO * scale;
+    Look.message_y = Look.field_y + MESSAGE_BELOW_FIELD * scale;
+    Look.link_y = Look.field_y + LINK_BELOW_FIELD * scale;
+    Look.narrowest = Window.GetWidth();
+    for (local.k = 0; Window.GetWidth(k); k++)
+        Look.narrowest = Math.Min(Look.narrowest, Window.GetWidth(k));
+    Look.grid_rows = 1;
+    if (Look.narrowest < grid_row_width(GRID_GROUP) + 2 * GRID_MARGIN * scale) Look.grid_rows = 2;
+    for (local.k = 0; k < ARC_STRIPS; k++)
+        Strip.glyph[k].x = -1;
+}
+
+fun grid_row_width(groups)
+{
+    return (groups * GRID_GROUP * GRID_PITCH + (groups - 1) * GRID_GAP - GRID_PITCH) * Look.scale;
+}
+
+fun arc_point_y(position)
+{
+    local.offset = (position - 0.5) * ARC_WIDTH * Look.scale;
+    local.radius = ARC_RADIUS * Look.scale;
+    return Look.field_y + ARC_DROP * Look.scale + radius - Math.Sqrt(radius * radius - offset * offset);
+}
+
+fun arc_point_x(position)
+{
+    return Look.centre_x + (position - 0.5) * ARC_WIDTH * Look.scale;
+}
+
+fun loader_light_position()
+{
+    local.elapsed = Math.Max(0, Clock.now - Scene.loader_start);
+    local.phase = elapsed % LOADER_PERIOD;
+    if (phase < LOADER_TRAVEL) return LOADER_RISE_FROM + LOADER_SPAN * eased("sine", phase / LOADER_TRAVEL);
+    return 9;
+}
+
+fun loader_rest_time()
+{
+    local.elapsed = Math.Max(0, Clock.now - Scene.loader_start);
+    local.phase = elapsed % LOADER_PERIOD;
+    if (phase >= LOADER_TRAVEL) return Clock.now;
+    return Clock.now - phase + LOADER_TRAVEL;
+}
+
+fun draw_horizon(field_opacity, loader_opacity)
+{
+    local.light = loader_light_position();
+    local.left = Look.centre_x - (ARC_WIDTH / 2 + ARC_PAD_X) * Look.scale;
+    local.top = Look.field_y + ARC_TOP * Look.scale;
+    for (local.k = 0; k < ARC_STRIPS; k++)
+    {
+        local.field_part = field_opacity * Strip.field[k];
+        local.loader_part = 0;
+        if (loader_opacity > 0.003)
+            loader_part = loader_opacity * Strip.taper[k] * Math.Min(1, LOADER_TRACK + LIGHT_PEAK * light_at(Strip.position[k] - light));
+        local.opacity = 1 - (1 - field_part) * (1 - loader_part);
+        show_glyph(Strip.glyph[k], "strip" + k, Art.strip[k], left + Art.strip_left[k], top, opacity);
+    }
+    local.glow_radius = GLOW_RADIUS * Look.scale;
+    show_centred(Glyph.field_glow, "glow", Art.glow, arc_point_x(0.5), arc_point_y(0.5),
+                 field_opacity * GLOW_STRENGTH * FIELD_LIGHT * taper_at(0.5));
+    local.glow_opacity = 0;
+    if (loader_opacity > 0.003 && light > -0.2 && light < 1.2)
+        glow_opacity = loader_opacity * GLOW_STRENGTH * taper_at(clamp_unit(light));
+    show_centred(Glyph.loader_glow, "glow", Art.glow, arc_point_x(clamp_unit(light)), arc_point_y(clamp_unit(light)), glow_opacity);
+}
+
+fun dot_target_x(index, count)
+{
+    local.shown = Math.Min(count, DOT_LIMIT);
+    return Look.centre_x + (index - (shown - 1) / 2) * DOT_PITCH * Look.scale;
+}
+
+fun alive_dots()
+{
+    local.alive = 0;
+    for (local.k = 0; k < Typed.dot_count; k++)
+        if (Typed.dots[k].died < 0) alive++;
+    return alive;
+}
+
+fun sway_offset()
+{
+    if (Scene.sway_start < 0) return 0;
+    local.since = Clock.now - Scene.sway_start;
+    if (since <= 0 || since >= SWAY_LENGTH) return 0;
+    return SWAY * Look.scale * natural_exp(-since / SWAY_DECAY) * Math.Sin(since * 2 * Math.Pi / SWAY_PERIOD);
+}
+
+fun caret_pulse(floor, depth)
+{
+    return floor + depth * (0.5 + 0.5 * Math.Cos((Clock.now - Scene.phase_start) * 2 * Math.Pi / CARET_PERIOD));
+}
+
+fun waiting_for_input()
+{
+    return Scene.phase == "idle" || Scene.phase == "wrong";
+}
+
+fun draw_field_dots(opacity, sway)
+{
+    local.row_y = Look.field_y - DOT_LIFT * Look.scale;
+    local.alive = alive_dots();
+    local.slot = 0;
+    local.last_x = NULL;
+    for (local.k = 0; k < Typed.dot_count; k++)
+    {
+        local.dot = Typed.dots[k];
+        local.is_alive = dot.died < 0;
+        local.target = dot.x;
+        if (is_alive)
+        {
+            if (slot >= DOT_LIMIT)
+            {
+                slot++;
+                continue;
+            }
+            target = dot_target_x(slot, alive);
+            slot++;
+        }
+        if (!dot.placed)
+        {
+            dot.x = target;
+            dot.placed = 1;
+        }
+        dot.x = dot.x + (target - dot.x) * Motion.follow;
+        local.age = Clock.now - dot.born;
+        local.grow = 0.35 + 0.65 * eased("soft", age / 0.24);
+        local.shown = eased("out", age / 0.16);
+        if (age < 0) shown = 0;
+        if (!is_alive)
+        {
+            local.gone = clamp_unit((Clock.now - dot.died) / 0.14);
+            grow = grow * (1 - gone);
+            shown = shown * (1 - gone);
+        }
+        paint_dot(dot.x + sway, row_y, DOT_RADIUS * Look.scale * grow, opacity * shown * 0.95);
+        if (is_alive) last_x = dot.x;
+    }
+    local.ghost_live = 0;
+    for (local.k = 0; k < Typed.ghost_count; k++)
+    {
+        local.ghost = Typed.ghosts[k];
+        local.fold = clamp_unit((Clock.now - ghost.die) / 0.16);
+        if (Clock.now - ghost.die < 0.16) ghost_live = 1;
+        if (fold >= 1) continue;
+        paint_dot(ghost.x + sway, row_y, DOT_RADIUS * Look.scale * (1 - 0.6 * fold), opacity * 0.95 * (1 - fold));
+    }
+    local.caret_opacity = 0;
+    local.caret_x = Look.centre_x;
+    if (last_x != NULL) caret_x = last_x + CARET_GAP * Look.scale;
+    if (waiting_for_input() && !ghost_live) caret_opacity = opacity * caret_pulse(0.1, 0.5);
+    show_centred(Glyph.caret, "caret", Art.caret, caret_x + sway, row_y, caret_opacity);
+}
+
+fun draw_grid(opacity, sway)
+{
+    local.filled = Math.Min(GRID_CELLS, Typed.count);
+    local.per_row = GRID_GROUP / Look.grid_rows;
+    local.row_height = GRID_ROW * Look.scale;
+    local.first_x = Look.centre_x - grid_row_width(per_row) / 2;
+    local.first_y = Look.field_y - (Look.grid_rows - 1) * row_height / 2;
+    for (local.k = 0; k < GRID_CELLS; k++)
+    {
+        local.group = Math.Int(k / GRID_GROUP);
+        local.column = group % per_row;
+        local.row = Math.Int(group / per_row);
+        local.x = first_x + sway + ((column * GRID_GROUP + k % GRID_GROUP) * GRID_PITCH + column * GRID_GAP + GRID_PITCH / 2) * Look.scale;
+        local.y = first_y + row * row_height;
+        if (k < filled)
+        {
+            local.grow = 1;
+            if (k < Typed.dot_count) grow = eased("soft", (Clock.now - Typed.dots[k].born) / 0.2);
+            paint_dot(x, y, (1.2 + 1.2 * grow) * Look.scale, opacity * (0.25 + 0.67 * grow));
+        }
+        else if (k == filled && waiting_for_input())
+            paint_dot(x, y, 1.6 * Look.scale, opacity * caret_pulse(0.3, 0.45));
+        else
+            paint_dot(x, y, 1.1 * Look.scale, opacity * 0.22);
+    }
+}
+
+fun draw_morph()
+{
+    if (Scene.morph_start < 0) return;
+    local.since = Clock.now - Scene.morph_start;
+    if (since > 0.9)
+    {
+        Scene.morph_start = -1;
+        return;
+    }
+    local.lift = eased("in_out", since / 0.5);
+    local.fade = 1 - eased("out", since / 0.35);
+    local.row_y = Look.field_y - DOT_LIFT * Look.scale;
+    for (local.k = 0; k < Scene.morph_count; k++)
+        paint_dot(Scene.morph_x[k], row_y - 6 * Look.scale * lift, DOT_RADIUS * Look.scale, fade * 0.95);
+}
+
+fun layout_matters()
+{
+    if (!Scene.layout_code) return 0;
+    return Scene.layout_name != US_LAYOUT || Scene.tries > 0;
+}
+
+fun draw_layout(field_opacity, grid_opacity, sway)
+{
+    local.shown = tween_value("layout");
+    if (!Scene.layout_code || shown <= 0.003)
+    {
+        hide_glyph(Glyph.layout);
+        return;
+    }
+    local.image = layout_art(Scene.layout_code);
+    local.pad = TEXT_PAD * Look.scale;
+    if (Scene.recovery || tween_target("grid") > 0)
+    {
+        local.grid_right = Look.centre_x + grid_row_width(GRID_GROUP / Look.grid_rows) / 2;
+        show_glyph(Glyph.layout, Scene.layout_code, image, grid_right + LAYOUT_BESIDE_GRID * Look.scale - pad,
+                   Look.field_y - image.GetHeight() / 2, shown * 0.42 * Math.Max(field_opacity, grid_opacity));
+        return;
+    }
+    show_glyph(Glyph.layout, Scene.layout_code, image,
+               Look.centre_x + (ARC_WIDTH / 2 + LAYOUT_GAP) * Look.scale - pad + sway,
+               Look.field_y + LAYOUT_BELOW_FIELD * Look.scale - image.GetHeight() / 2, shown * 0.42 * field_opacity);
+}
+
+fun draw_mark()
+{
+    local.shown = tween_value("logo");
+    local.settle = tween_value("logo_scale");
+    local.side = Math.Int(MARK_SIDE * Look.scale * settle + 0.5);
+    local.smallest = Math.Int(MARK_SIDE * Look.scale * MARK_SETTLE_FROM);
+    side = Math.Max(smallest, Math.Min(MARK_SIDE * Look.scale, side));
+    show_centred(Glyph.mark, "mark" + side, Art.mark_sized[side], Look.centre_x, Look.logo_y, shown);
+    show_centred(Glyph.drive, "drive", Art.drive, Look.centre_x, Look.logo_y, tween_value("icon"));
+}
+
+fun draw_words()
+{
+    show_centred(Glyph.label, "label", Art.label["passphrase"], Look.centre_x, Look.label_y, tween_value("label") * 0.92);
+    show_centred(Glyph.label_recovery, "label", Art.label["recovery"], Look.centre_x, Look.label_y, tween_value("label_recovery") * 0.92);
+    if (Scene.message_text == "")
+        hide_glyph(Glyph.message);
+    else
+        show_centred(Glyph.message, Scene.message_text, Art.message[Scene.message_text], Look.centre_x, Look.message_y, tween_value("message") * 0.56);
+    local.link_key = "recovery";
+    if (Scene.recovery) link_key = "passphrase";
+    show_centred(Glyph.link, link_key, Art.link[link_key], Look.centre_x, Look.link_y, tween_value("link") * 0.46);
+    if (Notice.image)
+        show_centred(Glyph.notice, Notice.key, Notice.image, Look.centre_x, Look.message_y, Notice.shown * tween_value("logo") * 0.56);
+    else
+        hide_glyph(Glyph.notice);
+}
+
+fun swap_message()
+{
+    if (Scene.message_wanted == Scene.message_text) return;
+    if (tween_value("message") > 0.001 || tween_target("message") != 0) return;
+    Scene.message_text = Scene.message_wanted;
+    if (Scene.message_text != "") tween("message", 1, 0.3, 0, "out");
+}
+
+fun set_message(key, delay)
+{
+    Scene.message_wanted = key;
+    if (Scene.message_text == "")
+    {
+        Scene.message_text = key;
+        if (key != "") tween("message", 1, 0.4, delay, "out");
+        return;
+    }
+    tween("message", 0, 0.16, 0, "out");
+}
+
+fun recovery_hint()
+{
+    if (Scene.recovery) return "recovery";
+    return "";
+}
+
+fun set_caps(on)
+{
+    Scene.caps = on;
+    if (Scene.name != "pass") return;
+    if (on)
+    {
+        if (Scene.message_wanted == "retry") set_message("retry-caps", 0);
+        else set_message("caps", 0);
+    }
+    else
+        set_message(recovery_hint(), 0);
+}
+
+fun code_for_layout(name)
+{
+    if (!name) return NULL;
+    if (Layouts[name]) return Layouts[name];
+    for (local.k = 0; k + 1 < name.Length(); k++)
+        if (name.CharAt(k) == " " && name.CharAt(k + 1) == "(")
+            return Layouts[name.SubString(0, k)];
+    return NULL;
+}
+
+fun watch_keyboard()
+{
+    local.caps = Plymouth.GetCapslockState();
+    if (caps != Scene.caps) set_caps(caps);
+    local.name = Plymouth.GetKeyboardLayout();
+    if (name == Scene.layout_name) return;
+    Scene.layout_name = name;
+    Scene.layout_code = code_for_layout(name);
+    if (Scene.name == "pass" && waiting_for_input()) tween("layout", layout_matters(), 0.3, 0, "out");
+}
+
+fun letters_typed()
+{
+    if (!Scene.recovery) return Scene.bullets;
+    local.letters = 0;
+    for (local.k = 0; k < Scene.bullets; k++)
+        if (k >= Typed.shape_length || !Typed.dash[k]) letters++;
+    return letters;
+}
+
+fun clear_dots()
+{
+    Typed.dots = [];
+    Typed.dot_count = 0;
+    Typed.count = 0;
+}
+
+fun update_dots(count)
+{
+    local.changed = count != Typed.count;
+    local.alive = alive_dots();
+    if (count > alive)
+    {
+        for (local.k = alive; k < count; k++)
+        {
+            local.dot = [];
+            dot.born = Clock.now + (k - alive) * 0.03;
+            dot.died = -1;
+            dot.placed = 0;
+            Typed.dots[Typed.dot_count] = dot;
+            Typed.dot_count++;
+        }
+    }
+    else if (count < alive)
+    {
+        local.rank = 0;
+        for (local.k = 0; k < Typed.dot_count; k++)
+        {
+            local.dot = Typed.dots[k];
+            if (dot.died >= 0) continue;
+            if (count == 0 && alive > 1) dot.died = Clock.now + (alive - 1 - rank) * 0.018;
+            else if (rank >= count) dot.died = Clock.now;
+            rank++;
+        }
+    }
+    local.kept = [];
+    local.kept_count = 0;
+    for (local.k = 0; k < Typed.dot_count; k++)
+    {
+        local.dot = Typed.dots[k];
+        if (dot.died < 0 || Clock.now - dot.died < 0.3)
+        {
+            kept[kept_count] = dot;
+            kept_count++;
+        }
+    }
+    Typed.dots = kept;
+    Typed.dot_count = kept_count;
+    Typed.count = count;
+    if (changed && (Scene.message_wanted == "retry" || Scene.message_wanted == "retry-caps"))
+    {
+        if (Scene.caps) set_message("caps", 0);
+        else set_message("", 0);
+    }
+}
+
+fun enter_passphrase()
+{
+    Scene.name = "pass";
+    Scene.phase = "idle";
+    Scene.phase_start = Clock.now;
+    Scene.tries = 0;
+    Scene.recovery = 0;
+    Scene.morph_start = -1;
+    Scene.sway_start = -1;
+    Typed.ghost_count = 0;
+    clear_dots();
+    tween("logo", 0, 0.45, 0, "out");
+    tween("loader", 0, 0.35, 0, "out");
+    tween("icon", 1, 0.55, 0.3, "out");
+    tween("label", 1, 0.55, 0.38, "out");
+    tween("label_recovery", 0, 0.2, 0, "out");
+    tween("field", 1, 0.55, 0.45, "out");
+    tween("grid", 0, 0.2, 0, "out");
+    tween("link", 0, 0.2, 0, "out");
+    tween("layout", layout_matters(), 0.55, 0.45, "out");
+    if (Scene.caps) set_message("caps", 0);
+    else set_message("", 0);
+}
+
+fun begin_checking()
+{
+    Scene.morph_count = 0;
+    if (!Scene.recovery)
+    {
+        local.shown = Math.Min(alive_dots(), DOT_LIMIT);
+        for (local.k = 0; k < shown; k++)
+            Scene.morph_x[k] = dot_target_x(k, shown);
+        Scene.morph_count = shown;
+    }
+    Scene.morph_start = Clock.now;
+    Scene.phase = "checking";
+    Scene.phase_start = Clock.now;
+    Typed.ghost_count = 0;
+    tween("field", 0, 0.5, 0, "out");
+    tween("grid", 0, 0.3, 0, "out");
+    tween("message", 0, 0.2, 0, "out");
+    tween("link", 0, 0.2, 0, "out");
+    tween("layout", 0, 0.2, 0, "out");
+    if (tween_target("loader") < 1)
+    {
+        Scene.loader_start = Clock.now + 0.2;
+        tween("loader", 1, 0.45, 0.2, "sine");
+    }
+}
+
+fun refuse_passphrase()
+{
+    Scene.phase = "wrong";
+    Scene.phase_start = Clock.now;
+    Scene.tries++;
+    local.shown = 0;
+    if (!Scene.recovery) shown = Math.Min(alive_dots(), DOT_LIMIT);
+    for (local.k = 0; k < shown; k++)
+    {
+        local.ghost = [];
+        ghost.x = dot_target_x(k, shown);
+        ghost.die = Clock.now + 0.9 + (shown - 1 - k) * 0.028;
+        Typed.ghosts[k] = ghost;
+    }
+    Typed.ghost_count = shown;
+    clear_dots();
+    Scene.morph_start = -1;
+    tween("loader", 0, 0.3, 0, "out");
+    if (Scene.recovery) tween("grid", 1, 0.35, 0.15, "out");
+    else tween("field", 1, 0.35, 0.15, "out");
+    Scene.sway_start = Clock.now + 0.25;
+    if (Scene.caps) set_message("retry-caps", 0.5);
+    else set_message("retry", 0.5);
+    tween("link", 1, 0.5, 1.0, "out");
+    tween("layout", layout_matters(), 0.5, 1.0, "out");
+}
+
+fun accept_passphrase()
+{
+    if (Scene.phase != "checking") begin_checking();
+    Scene.phase = "ok";
+    Scene.name = "splash";
+    tween("label", 0, 0.35, 0, "out");
+    tween("label_recovery", 0, 0.35, 0, "out");
+    tween("icon", 0, 0.45, 0, "out");
+    tween("logo", 1, 0.8, 0.25, "out");
+    tween_at("logo_scale", MARK_SETTLE_FROM, 1, Clock.now + 0.25, 1.1, "out");
+}
+
+fun toggle_recovery()
+{
+    Scene.recovery = !Scene.recovery;
+    if (Scene.recovery)
+    {
+        tween("label", 0, 0.2, 0, "out");
+        tween("label_recovery", 1, 0.3, 0.14, "out");
+        tween("field", 0, 0.2, 0, "out");
+        tween("grid", 1, 0.35, 0.12, "out");
+    }
+    else
+    {
+        tween("label_recovery", 0, 0.2, 0, "out");
+        tween("label", 1, 0.3, 0.14, "out");
+        tween("grid", 0, 0.2, 0, "out");
+        tween("field", 1, 0.35, 0.12, "out");
+    }
+    set_message(recovery_hint(), 0);
+    Scene.phase = "idle";
+    Scene.phase_start = Clock.now;
+    Typed.ghost_count = 0;
+    clear_dots();
+    update_dots(letters_typed());
+}
+
+fun resolve()
+{
+    if (Scene.resolve_start >= 0) return;
+    local.rest = loader_rest_time();
+    if (Clock.now < Scene.loader_start || tween_target("loader") < 1)
+        rest = Clock.now;
+    Scene.resolve_start = rest;
+    tween_at("loader", tween_value("loader"), 0, rest, 0.6, "sine");
+    tween_at("logo", tween_value("logo"), 0, rest + 0.3, 0.75, "sine");
+}
+
+fun on_refresh()
+{
+    Clock.now = Clock.now + FRAME_SECONDS;
+    watch_keyboard();
+    swap_message();
+    local.sway = sway_offset();
+    local.field_opacity = tween_value("field");
+    local.grid_opacity = tween_value("grid");
+    local.arc_opacity = field_opacity;
+    if (Scene.phase == "checking" || Scene.phase == "ok") arc_opacity = 0;
+    draw_mark();
+    draw_horizon(arc_opacity, tween_value("loader"));
+    draw_words();
+    if (field_opacity > 0.003) draw_field_dots(field_opacity, sway);
+    else hide_glyph(Glyph.caret);
+    if (grid_opacity > 0.003) draw_grid(grid_opacity, sway);
+    draw_layout(field_opacity, grid_opacity, sway);
+    draw_morph();
+    finish_dots();
+}
+
+fun on_password(prompt, bullets)
+{
+    if (Scene.name != "pass" || (prompt != Scene.prompt && !Scene.prompt_active))
+        enter_passphrase();
+    else if (Scene.phase == "checking" && !Scene.prompt_active)
+        refuse_passphrase();
+    Scene.prompt = prompt;
+    Scene.prompt_active = 1;
+    Scene.bullets = bullets;
+    if (waiting_for_input()) update_dots(letters_typed());
+}
+
+fun on_normal()
+{
+    if (Scene.name != "pass" || !Scene.prompt_active) return;
+    Scene.prompt_active = 0;
+    if (waiting_for_input() && Scene.bullets > 0) begin_checking();
+}
+
+fun remember_shape(entry, added)
+{
+    local.text = entry + added;
+    Typed.shape_length = text.Length();
+    for (local.k = 0; k < Typed.shape_length; k++)
+        Typed.dash[k] = text.CharAt(k) == "-";
+}
+
+fun on_validate(entry, added)
+{
+    if (added == TAB_KEY)
+    {
+        if (Scene.name == "pass" && waiting_for_input() && (Scene.tries > 0 || Scene.recovery))
+            toggle_recovery();
+        return 0;
+    }
+    if (added == ENTER_KEY) return entry != "";
+    remember_shape(entry, added);
+    return 1;
+}
+
+fun unlocked_elsewhere()
+{
+    if (Scene.name == "pass" && !Scene.prompt_active) accept_passphrase();
+}
+
+fun on_status(status)
+{
+    if (status == RESOLVE_STATUS)
+    {
+        resolve();
+        return;
+    }
+    if (status.SubString(0, UNLOCKED_UNIT_PREFIX.Length()) == UNLOCKED_UNIT_PREFIX) unlocked_elsewhere();
+}
+
+fun on_message(text)
+{
+    Notice.key = text;
+    Notice.image = Image.Text(text, 1, 1, 1, 1);
+    Notice.shown = 1;
+}
+
+fun on_hide_message(text)
+{
+    if (text == Notice.key) Notice.shown = 0;
+}
+
+fun on_quit()
+{
+    for (local.k = 0; k < ARC_STRIPS; k++)
+        hide_glyph(Strip.glyph[k]);
+    for (local.k = 0; k < Pool.size; k++)
+        hide_glyph(Pool.glyph[k]);
+    hide_glyph(Glyph.mark);
+    hide_glyph(Glyph.drive);
+    hide_glyph(Glyph.field_glow);
+    hide_glyph(Glyph.loader_glow);
+    hide_glyph(Glyph.caret);
+    hide_glyph(Glyph.label);
+    hide_glyph(Glyph.label_recovery);
+    hide_glyph(Glyph.message);
+    hide_glyph(Glyph.link);
+    hide_glyph(Glyph.layout);
+    hide_glyph(Glyph.notice);
+}
+
+fun start()
+{
+    Window.SetBackgroundTopColor(0, 0, 0);
+    Window.SetBackgroundBottomColor(0, 0, 0);
+    Clock.now = 0;
+    build_light_table();
+    for (local.k = 0; k < ARC_STRIPS; k++)
+        Strip.glyph[k] = new_glyph(1);
+    Glyph.field_glow = new_glyph(2);
+    Glyph.loader_glow = new_glyph(2);
+    Glyph.mark = new_glyph(2);
+    Glyph.drive = new_glyph(2);
+    Glyph.caret = new_glyph(3);
+    Glyph.label = new_glyph(3);
+    Glyph.label_recovery = new_glyph(3);
+    Glyph.message = new_glyph(3);
+    Glyph.link = new_glyph(3);
+    Glyph.layout = new_glyph(3);
+    Glyph.notice = new_glyph(3);
+    Pool.size = 0;
+    Pool.used = 0;
+    Look.scale = 0;
+    measure_screen();
+    Scene.name = "splash";
+    Scene.phase = "idle";
+    Scene.phase_start = 0;
+    Scene.prompt = NULL;
+    Scene.prompt_active = 0;
+    Scene.bullets = 0;
+    Scene.tries = 0;
+    Scene.recovery = 0;
+    Scene.caps = 0;
+    Scene.layout_name = NULL;
+    Scene.layout_code = NULL;
+    Scene.message_text = "";
+    Scene.message_wanted = "";
+    Scene.morph_start = -1;
+    Scene.sway_start = -1;
+    Scene.resolve_start = -1;
+    Scene.loader_start = 1.2;
+    Typed.ghost_count = 0;
+    Typed.shape_length = 0;
+    clear_dots();
+    Notice.shown = 0;
+    tween_at("logo", 0, 1, 0.15, 0.7, "out");
+    tween_at("logo_scale", 1, 1, 0, 0, "out");
+    tween_at("loader", 0, 1, Scene.loader_start, 0.9, "sine");
+    Plymouth.SetRefreshRate(FRAME_RATE);
+    Plymouth.SetRefreshFunction(on_refresh);
+    Plymouth.SetDisplayPasswordFunction(on_password);
+    Plymouth.SetDisplayNormalFunction(on_normal);
+    Plymouth.SetValidateInputFunction(on_validate);
+    Plymouth.SetUpdateStatusFunction(on_status);
+    Plymouth.SetRootMountedFunction(unlocked_elsewhere);
+    Plymouth.SetMessageFunction(on_message);
+    Plymouth.SetHideMessageFunction(on_hide_message);
+    Plymouth.SetQuitFunction(on_quit);
+    Plymouth.SetDisplayHotplugFunction(measure_screen);
+}
+
+start();

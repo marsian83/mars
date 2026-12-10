@@ -1,0 +1,28 @@
+[package]
+name = "mars-installer-text"
+description = "The installer's text front end, for a VT or a serial console"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mars-installer-text"
+path = "src/main.rs"
+
+[dependencies]
+mars-install-proto.workspace = true
+mars-core-proto = { path = "../../mars-shell/core/proto" }
+serde_json.workspace = true
+zeroize.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
+jiff = { version = "0.2.43", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+roxmltree = { version = "0.21.2", default-features = false, features = ["std"] }
+qrcodegen = "1.8.0"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

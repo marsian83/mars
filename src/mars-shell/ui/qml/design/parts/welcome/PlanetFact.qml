@@ -6,12 +6,13 @@ Column {
 
     required property string text
     property int align: Text.AlignLeft
+    property string heading: "Did you know?"
 
     Txt {
         width: fact.width
         horizontalAlignment: fact.align
         role: "header"
-        text: "Did you know?"
+        text: fact.heading
     }
     Txt {
         width: fact.width

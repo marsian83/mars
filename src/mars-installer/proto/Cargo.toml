@@ -1,0 +1,14 @@
+[package]
+name = "mars-install-proto"
+description = "The installer's wire protocol: what the engine and its front ends say to each other"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

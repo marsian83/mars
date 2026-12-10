@@ -1,0 +1,5 @@
+#!/usr/bin/ash
+
+run_latehook() {
+    cp -a /mars-iso/layer/. /new_root/
+}

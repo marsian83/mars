@@ -11,6 +11,10 @@
 # - A machine with a display manager keeps it: while one is enabled this unit is skipped
 #   (systemd's name for one, or ly, whose unit can't take that name). root/apply.sh makes the
 #   same test before enabling this, so the conditions are for one installed afterwards.
+# - It ends the boot splash itself, as a display manager does: "resolve" lets the splash start
+#   fading, and the quit just before Hyprland takes the screen keeps its last frame up, so the
+#   lock screen fades in over black (src/mars-plymouth/CONTEXT.md). If the session fails,
+#   plymouth-quit takes the splash down so the login prompt shows.
 # - Logging out starts the session again, locked. A session that can't start is tried five
 #   times (RestartMode=direct keeps OnFailure= for the last), then tty1 gets its login prompt;
 #   during a driver trial mars-drivers-failed.service goes back to the built-in driver.
@@ -25,8 +29,8 @@ ConditionPathExistsGlob=!/etc/systemd/system/*.wants/ly@*.service
 Wants=dev-mars-display.device
 After=dev-mars-display.device
 After=systemd-user-sessions.service systemd-logind.service plymouth-quit.service getty@tty1.service
-Conflicts=getty@tty1.service
-OnFailure=getty@tty1.service mars-session-failed.service mars-drivers-failed.service
+Conflicts=getty@tty1.service plymouth-quit.service
+OnFailure=plymouth-quit.service getty@tty1.service mars-session-failed.service mars-drivers-failed.service
 StartLimitIntervalSec=60
 StartLimitBurst=5
 
@@ -42,7 +46,9 @@ StandardInput=tty-fail
 StandardOutput=journal
 UtmpIdentifier=tty1
 UtmpMode=user
+ExecStartPre=-+/usr/bin/plymouth update --status=resolve
 ExecStartPre=+/usr/lib/mars/root/session-display check
+ExecStartPre=-+/usr/bin/plymouth quit --retain-splash
 ExecStart=/usr/bin/uwsm start -g -1 -- hyprland.desktop -- --locked-cmd \
     "systemctl --user reset-failed mars-ui.service; systemctl --user start mars-ui.service"
 Restart=always

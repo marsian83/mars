@@ -1,0 +1,95 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Language {
+    pub(crate) locale: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) hello: &'static str,
+    pub(crate) keyboard: &'static str,
+    pub(crate) zone: &'static str,
+}
+
+pub(crate) const LANGUAGES: [Language; 12] = [
+    Language {
+        locale: "en_US.UTF-8",
+        name: "English (US)",
+        hello: "Welcome to Mars",
+        keyboard: "us",
+        zone: "America/New_York",
+    },
+    Language {
+        locale: "en_GB.UTF-8",
+        name: "English (UK)",
+        hello: "Welcome to Mars",
+        keyboard: "gb",
+        zone: "Europe/London",
+    },
+    Language {
+        locale: "de_DE.UTF-8",
+        name: "Deutsch",
+        hello: "Willkommen bei Mars",
+        keyboard: "de",
+        zone: "Europe/Berlin",
+    },
+    Language {
+        locale: "es_ES.UTF-8",
+        name: "Español",
+        hello: "Te damos la bienvenida a Mars",
+        keyboard: "es",
+        zone: "Europe/Madrid",
+    },
+    Language {
+        locale: "fr_FR.UTF-8",
+        name: "Français",
+        hello: "Bienvenue sur Mars",
+        keyboard: "fr",
+        zone: "Europe/Paris",
+    },
+    Language {
+        locale: "it_IT.UTF-8",
+        name: "Italiano",
+        hello: "Benvenuto su Mars",
+        keyboard: "it",
+        zone: "Europe/Rome",
+    },
+    Language {
+        locale: "nl_NL.UTF-8",
+        name: "Nederlands",
+        hello: "Welkom bij Mars",
+        keyboard: "us",
+        zone: "Europe/Amsterdam",
+    },
+    Language {
+        locale: "pl_PL.UTF-8",
+        name: "Polski",
+        hello: "Witaj w Mars",
+        keyboard: "pl",
+        zone: "Europe/Warsaw",
+    },
+    Language {
+        locale: "pt_BR.UTF-8",
+        name: "Português (Brasil)",
+        hello: "Boas-vindas ao Mars",
+        keyboard: "br",
+        zone: "America/Sao_Paulo",
+    },
+    Language {
+        locale: "sv_SE.UTF-8",
+        name: "Svenska",
+        hello: "Välkommen till Mars",
+        keyboard: "se",
+        zone: "Europe/Stockholm",
+    },
+    Language {
+        locale: "ja_JP.UTF-8",
+        name: "日本語",
+        hello: "Mars へようこそ",
+        keyboard: "jp",
+        zone: "Asia/Tokyo",
+    },
+    Language {
+        locale: "ko_KR.UTF-8",
+        name: "한국어",
+        hello: "Mars에 오신 것을 환영합니다",
+        keyboard: "kr",
+        zone: "Asia/Seoul",
+    },
+];

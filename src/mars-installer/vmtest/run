@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+installer=$(dirname "$here")
+cache=${MARS_VMTEST_CACHE:-$HOME/.cache/mars/vmtest}
+out=${MARS_VMTEST_OUT:-$cache/out}
+sockets=${MARS_VMTEST_SOCKETS:-${XDG_RUNTIME_DIR:-/tmp}/mars-vmtest}
+
+missing=()
+need() {
+    command -v "$1" >/dev/null || missing+=("$1 ($2)")
+}
+need qemu-system-x86_64 qemu-base
+need qemu-img qemu-img
+need bsdtar libarchive
+need swtpm swtpm
+[ -e /usr/share/edk2/x64/OVMF_CODE.4m.fd ] || missing+=("OVMF (edk2-ovmf)")
+if [ -z "${MARS_VMTEST_BIN:-}" ]; then
+    need cargo rust
+fi
+if [ ${#missing[@]} -gt 0 ]; then
+    printf 'vmtest needs: %s\n' "${missing[@]}" >&2
+    exit 2
+fi
+if [ ! -w /dev/kvm ]; then
+    echo "vmtest needs to open /dev/kvm (add this user to the kvm group)" >&2
+    exit 2
+fi
+
+iso=${MARS_VMTEST_ISO:-}
+if [ -z "$iso" ]; then
+    iso=$(find /var/lib/mars-iso/out -maxdepth 1 -name 'mars-*.iso' -printf '%T@ %p\n' 2>/dev/null |
+        sort -n | tail -n 1 | cut -d' ' -f2-)
+fi
+
+bin=${MARS_VMTEST_BIN:-}
+if [ -z "$bin" ]; then
+    target=$cache/target
+    CARGO_TARGET_DIR=$target cargo build --quiet --release \
+        --manifest-path "$installer/Cargo.toml" --package mars-install-vmtest
+    bin=$target/release/mars-vmtest
+fi
+
+mkdir -p "$cache" "$out" "$sockets"
+case "${1:-}" in
+    list | fixtures | run) ;;
+    *) set -- run "$@" ;;
+esac
+
+export MARS_VMTEST_DIR=$here MARS_VMTEST_CACHE=$cache MARS_VMTEST_OUT=$out
+export MARS_VMTEST_SOCKETS=$sockets MARS_VMTEST_ISO=$iso
+exec "$bin" "$@"

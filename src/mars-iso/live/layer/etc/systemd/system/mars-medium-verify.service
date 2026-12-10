@@ -1,0 +1,21 @@
+# Checks the stick at boot, at idle IO priority (INSTALLER-engine B1): the manifest's signature,
+# then every file it lists. The engine reads the result from /run/mars-install/medium and holds
+# the commit until it has passed.
+[Unit]
+Description=Mars installer: check the USB stick
+RequiresMountsFor=/run/archiso/bootmnt
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/mars-installer/mars-installd verify-medium /run/archiso/bootmnt/mars /run/mars-install/medium
+RuntimeDirectory=mars-install/medium
+RuntimeDirectoryMode=0700
+IOSchedulingClass=idle
+Nice=10
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateDevices=yes

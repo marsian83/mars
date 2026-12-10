@@ -1,0 +1,68 @@
+use mars_efi::Variable;
+use mars_efi::VariableName;
+use mars_efi::VariableStore;
+use mars_install_proto::PlannedShrink;
+use serde::Deserialize;
+use serde::Serialize;
+
+use super::InstallId;
+use super::JournalError;
+use super::Phase;
+
+pub const NVRAM_VARIABLE: &str = "MarsInstall";
+const NVRAM_RECORD_LIMIT: usize = 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallMode {
+    WholeDisk,
+    Beside,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NvramRecord {
+    pub install_id: InstallId,
+    pub disk_guid: String,
+    pub mode: InstallMode,
+    pub phase: Phase,
+    #[serde(default)]
+    pub shrink: Option<PlannedShrink>,
+}
+
+impl NvramRecord {
+    pub fn write(&self, store: &dyn VariableStore) -> Result<(), JournalError> {
+        let data = serde_json::to_vec(self).expect("an NVRAM record holds only strings");
+        if data.len() > NVRAM_RECORD_LIMIT {
+            return Err(JournalError::NvramRecordTooLarge { bytes: data.len() });
+        }
+        let name = VariableName::mars(NVRAM_VARIABLE);
+        let written = Variable::stored(data);
+        store.write(&name, &written).map_err(nvram_error)?;
+        match store.read(&name).map_err(nvram_error)? {
+            Some(read_back) if read_back == written => Ok(()),
+            _ => Err(JournalError::NvramReadBackDiffers),
+        }
+    }
+
+    pub fn read(store: &dyn VariableStore) -> Result<Option<Self>, JournalError> {
+        let Some(variable) = store
+            .read(&VariableName::mars(NVRAM_VARIABLE))
+            .map_err(nvram_error)?
+        else {
+            return Ok(None);
+        };
+        serde_json::from_slice(&variable.data)
+            .map(Some)
+            .map_err(|error| JournalError::NvramUnreadable(error.to_string()))
+    }
+
+    pub fn delete(store: &dyn VariableStore) -> Result<(), JournalError> {
+        store
+            .delete(&VariableName::mars(NVRAM_VARIABLE))
+            .map_err(nvram_error)
+    }
+}
+
+fn nvram_error(error: std::io::Error) -> JournalError {
+    JournalError::Nvram(error.to_string())
+}

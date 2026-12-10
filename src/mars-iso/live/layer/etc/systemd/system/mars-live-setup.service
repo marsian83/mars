@@ -1,0 +1,12 @@
+[Unit]
+Description=Mars live system: its accounts and the live user's password
+DefaultDependencies=no
+After=local-fs.target systemd-sysusers.service systemd-tmpfiles-setup.service home.mount
+Before=sysinit.target systemd-user-sessions.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/mars-live/setup

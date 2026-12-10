@@ -1,0 +1,18 @@
+#!/usr/bin/bash
+set -euo pipefail
+hooks=/run/mars-install/test-hooks
+case "${1:-}" in
+    arm)
+        install -d -m 0755 "$hooks"
+        rm -f "$hooks/paused"
+        printf "%s\n" "$2" >"$hooks/pause.new"
+        mv "$hooks/pause.new" "$hooks/pause"
+        ;;
+    paused)
+        [ -e "$hooks/paused" ]
+        ;;
+    *)
+        echo "usage: hook arm LINE | hook paused" >&2
+        exit 2
+        ;;
+esac

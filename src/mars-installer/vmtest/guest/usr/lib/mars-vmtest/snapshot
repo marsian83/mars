@@ -1,0 +1,159 @@
+#!/usr/bin/python3 -I
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+GLOBAL_GUID = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+EFIVARS = "/sys/firmware/efi/efivars"
+MARS_RECORD = "MarsInstall-"
+CHUNK = 4 * 1024 * 1024
+MANIFEST = "vmtest-manifest.sha256"
+FILE_MOUNTS = {
+    "ntfs": ["-t", "ntfs-3g", "-o", "ro"],
+    "ext4": ["-t", "ext4", "-o", "ro,noload"],
+    "btrfs": ["-t", "btrfs", "-o", "ro,rescue=nologreplay"],
+}
+
+
+def output(*command):
+    done = subprocess.run(command, capture_output=True, text=True)
+    return done.stdout if done.returncode == 0 else None
+
+
+def sha256_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        while chunk := source.read(CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def by_serial():
+    listing = json.loads(output("lsblk", "-J", "-d", "-p", "-o", "PATH,SERIAL"))
+    return {device["serial"]: device["path"] for device in listing["blockdevices"] if device.get("serial")}
+
+
+class Mounted:
+    def __init__(self, node, options):
+        self.node = node
+        self.options = options
+        self.dir = None
+
+    def __enter__(self):
+        self.dir = tempfile.mkdtemp(prefix="mars-vmtest-")
+        done = subprocess.run(["mount", *self.options, self.node, self.dir], capture_output=True)
+        if done.returncode != 0:
+            os.rmdir(self.dir)
+            return None
+        return self.dir
+
+    def __exit__(self, *_):
+        if os.path.ismount(self.dir):
+            subprocess.run(["umount", self.dir], check=True)
+        if os.path.isdir(self.dir):
+            os.rmdir(self.dir)
+
+
+def esp_files(node):
+    with Mounted(node, ["-t", "vfat", "-o", "ro"]) as root:
+        if root is None:
+            return None
+        files = {}
+        for folder, _, names in os.walk(root):
+            for name in names:
+                path = os.path.join(folder, name)
+                files[os.path.relpath(path, root)] = sha256_of(path)
+        return files
+
+
+def manifest_ok(node, fs):
+    options = FILE_MOUNTS.get(fs)
+    if options is None:
+        return None
+    with Mounted(node, options) as root:
+        if root is None or not os.path.exists(os.path.join(root, MANIFEST)):
+            return None
+        done = subprocess.run(["sha256sum", "-c", "--quiet", MANIFEST], cwd=root, capture_output=True)
+        return done.returncode == 0
+
+
+def partition_number(node):
+    try:
+        with open(f"/sys/class/block/{os.path.basename(node)}/partition") as number:
+            return int(number.read())
+    except OSError:
+        return 0
+
+
+def partition(entry, table, check_files):
+    node = entry["node"]
+    number = partition_number(node)
+    fs = (output("blkid", "-p", "-o", "value", "-s", "TYPE", node) or "").strip() or None
+    key = entry["uuid"].lower() if entry.get("uuid") else f"{table.get('id', 'mbr')}-{number}"
+    return {
+        "key": key,
+        "number": number,
+        "node": node,
+        "start": entry["start"],
+        "size": entry["size"],
+        "type_id": entry["type"].lower(),
+        "name": entry.get("name"),
+        "attrs": entry.get("attrs"),
+        "fs": fs,
+        "sha256": sha256_of(node),
+        "esp_files": esp_files(node) if fs == "vfat" else None,
+        "manifest_ok": manifest_ok(node, fs) if check_files else None,
+    }
+
+
+def disk(serial, path, whole, check_files):
+    subprocess.run(["udevadm", "settle"], check=False)
+    listed = output("sfdisk", "-J", path)
+    table = json.loads(listed)["partitiontable"] if listed else {}
+    sector_bytes = table.get("sectorsize") or int(output("blockdev", "--getss", path))
+    return {
+        "serial": serial,
+        "path": path,
+        "label": table.get("label"),
+        "sector_bytes": sector_bytes,
+        "sha256": sha256_of(path) if whole else None,
+        "partitions": [partition(entry, table, check_files) for entry in table.get("partitions", [])],
+    }
+
+
+def firmware():
+    variables = {}
+    for file in sorted(os.listdir(EFIVARS)):
+        name, _, guid = file.partition("-")
+        if file.startswith(MARS_RECORD):
+            key = file
+        elif guid == GLOBAL_GUID and (
+            name in ("BootOrder", "BootNext", "Timeout")
+            or (name.startswith("Boot") and len(name) == 8 and all(c in "0123456789ABCDEF" for c in name[4:]))
+        ):
+            key = name
+        else:
+            continue
+        with open(os.path.join(EFIVARS, file), "rb") as variable:
+            variables[key] = variable.read().hex()
+    return variables
+
+
+def main(arguments):
+    check_files = "--files" in arguments
+    disks = by_serial()
+    snapshot = []
+    for argument in arguments:
+        if argument == "--files":
+            continue
+        serial, _, mode = argument.partition("=")
+        if serial not in disks:
+            sys.exit(f"no disk with serial {serial}")
+        snapshot.append(disk(serial, disks[serial], mode == "whole", check_files))
+    json.dump({"disks": snapshot, "firmware": firmware()}, sys.stdout)
+
+
+main(sys.argv[1:])

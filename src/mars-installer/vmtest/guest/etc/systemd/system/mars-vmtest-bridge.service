@@ -1,0 +1,12 @@
+[Unit]
+Description=Mars VM test: the engine socket on a virtio port
+After=mars-installd.socket
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/lib/mars-vmtest/bridge
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

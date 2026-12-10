@@ -1,0 +1,58 @@
+{
+  "machine": {
+    "firmware": "uefi",
+    "disks": [
+      {
+        "id": "nvme-Example_NVMe_512GB_S6P7NF0R123456A",
+        "path": "/dev/nvme0n1",
+        "model": "Example NVMe 512GB",
+        "size_bytes": 512110190592,
+        "logical_sector_bytes": 512,
+        "physical_sector_bytes": 4096,
+        "sequence": 1,
+        "transport": "nvme",
+        "removable": false,
+        "signature": null,
+        "partitions": [],
+        "whole": {
+          "state": "available"
+        },
+        "beside": []
+      },
+      {
+        "id": "usb-Example_Flash_Drive_0123456789AB-0:0",
+        "path": "/dev/sda",
+        "model": "Example Flash Drive",
+        "size_bytes": 15377367040,
+        "logical_sector_bytes": 512,
+        "physical_sector_bytes": 512,
+        "sequence": 2,
+        "transport": "usb",
+        "removable": true,
+        "signature": null,
+        "partitions": [
+          {
+            "path": "/dev/sda1",
+            "number": 1,
+            "start_bytes": 1048576,
+            "size_bytes": 15375269888,
+            "contents": {
+              "kind": "filesystem",
+              "fs": "iso9660",
+              "label": "MARS_LIVE"
+            }
+          }
+        ],
+        "whole": {
+          "state": "refused",
+          "why": {
+            "code": "mounted",
+            "device": "/dev/sda1",
+            "at": "/run/mars/medium"
+          }
+        },
+        "beside": []
+      }
+    ]
+  }
+}

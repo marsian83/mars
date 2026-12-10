@@ -2,19 +2,21 @@
 # Packs the root build-root made into a bootable ISO with mkarchiso. The root is used as it
 # is: mkarchiso's own steps that would install packages into it are marked done, so it only
 # copies the boot files out, makes the squashfs and writes the ISO.
-#   build-iso [WORK] [OUT]     as root, after build-root, with archiso, systemd-ukify and
-#                              shim-signed (AUR) installed
+#   build-iso [WORK] [OUT]     as root, after build-root and build-image, with archiso,
+#                              systemd-ukify and shim-signed (AUR) installed
 set -euo pipefail
 work=${1:-/var/lib/mars-iso/work}
 out=${2:-/var/lib/mars-iso/out}
 root=$work/x86_64/airootfs
 profile=$work/profile
 releng=/usr/share/archiso/configs/releng
+here=$(dirname "$(realpath "$0")")
 
 [ "$EUID" = 0 ] || { echo "build-iso: run as root" >&2; exit 1; }
 # mkarchiso takes the signing certificate and key as one space-separated argument
 [[ $work != *[[:space:]]* ]] || { echo "build-iso: WORK can't contain spaces: $work" >&2; exit 1; }
 [ -e "$work/built-root" ] || { echo "build-iso: no finished root in $work (run build-root)" >&2; exit 1; }
+[ -e "$work/built-image" ] || { echo "build-iso: no system image in $work (run build-image)" >&2; exit 1; }
 shim=/usr/share/shim-signed
 stub=$root/usr/lib/systemd/boot/efi/linuxx64.efi.stub
 # mcopy for mtools, which edits the EFI partition
@@ -46,10 +48,14 @@ install -d -m 0700 "$signing"
 trap 'rm -rf "$signing"' EXIT
 openssl req -quiet -x509 -newkey rsa:3072 -nodes -days 36500 -subj "/CN=Mars live image" \
   -keyout "$signing/key.pem" -out "$signing/cert.pem"
-# mkinitcpio and its hooks are the root's own, run in a container that sees the certificate
+# mkinitcpio and its hooks are the root's own, run in a container that sees the certificate,
+# with the live boot image's config and the live layer (live/), the installer's programs with it
 kernel=$(basename "$(dirname "$(echo "$root"/usr/lib/modules/*/vmlinuz)")")
-in_root --bind-ro="$signing/cert.pem:/run/codesign.pem" /usr/bin/bash -c \
-  'exec 3</run/codesign.pem && ARCHISO_TLS_FD=3 exec mkinitcpio -k "$1" -g /boot/initramfs-linux-zen.img' \
+install -d "$work/installer-bin"
+in_root --bind-ro="$signing/cert.pem:/run/codesign.pem" --bind-ro="$here/live:/run/mars-iso" \
+  --bind-ro="$work/installer-bin:/run/mars-iso-bin" /usr/bin/bash -c \
+  'exec 3</run/codesign.pem && ARCHISO_TLS_FD=3 exec mkinitcpio -c /run/mars-iso/mkinitcpio.conf \
+     -D /run/mars-iso/initcpio -D /usr/lib/initcpio -k "$1" -g /boot/initramfs-linux-zen.img' \
   bash "$kernel"
 boot_copy /boot/initramfs-linux-zen.img /run/mars-boot/
 
@@ -67,6 +73,7 @@ for f in "$profile/efiboot/loader/entries/01-archiso-linux.conf" "$profile/sysli
     -e 's/Arch Linux install medium/Mars (live)/' -e 's/%KERNEL_PARAMS%/quiet cms_verify=y %KERNEL_PARAMS%/' "$f"
 done
 sed -i -e '/^Boot the Arch Linux/,/^It allows/c\Start Mars from this disk, without installing it.' "$profile/syslinux/archiso_sys-linux.cfg"
+"$here/boot-entries" "$profile"
 pacman -Qq --root "$root" >"$profile/packages.x86_64"
 
 install_dir=mars
@@ -91,9 +98,15 @@ echo "install_dir=\"$install_dir\"" >>"$profile/profiledef.sh"
 # keeps the first pack's date in it, and so its version and file name. The ISO itself waits for
 # the EFI partition below: its step is marked done until then
 rm -f "$work"/base.* "$work"/build.* "$work"/iso.* "$work/build_date"
-for step in base._make_custom_airootfs base._make_packages base._make_customize_airootfs iso._build_iso_image; do
+for step in base._make_custom_airootfs base._make_packages base._make_customize_airootfs base._mkairootfs_squashfs iso._build_iso_image; do
   touch "$work/$step"
 done
+# The live root is the system image itself (build-image), placed where archiso looks for its
+# squashfs and step marked done, and the package store and manifest beside it: mkarchiso still
+# writes the checksum and the pack key's signature of it, which the boot image checks
+rm -rf "${work:?}/iso/$install_dir/store"
+install -d "$work/iso/$install_dir"
+cp -al --remove-destination "$work/medium/." "$work/iso/$install_dir/"
 install -d "$out"
 pack() { mkarchiso -v -w "$work" -o "$out" -c "$signing/cert.pem $signing/key.pem" "$profile"; }
 pack

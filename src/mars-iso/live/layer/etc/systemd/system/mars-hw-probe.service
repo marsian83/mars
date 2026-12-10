@@ -1,0 +1,17 @@
+# Lists the packages this machine needs and checks each is in the stick's package store
+# (INSTALLER-engine B3), so a missing driver shows before Review. Reads /sys only.
+[Unit]
+Description=Mars installer: find this computer's drivers
+RequiresMountsFor=/run/archiso/bootmnt
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/mars-installer/mars-installd probe-hardware /run/archiso/bootmnt/mars/store /run/mars-install/hardware
+RuntimeDirectory=mars-install/hardware
+RuntimeDirectoryMode=0700
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes

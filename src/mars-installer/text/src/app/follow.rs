@@ -1,0 +1,170 @@
+use std::time::Instant;
+
+use mars_install_proto::AnswerKind;
+use mars_install_proto::AnswerStatus;
+use mars_install_proto::Need;
+use mars_install_proto::Phase;
+
+use super::flow::Flow;
+use super::step::Step;
+
+pub(super) struct WatchPoints {
+    controls: bool,
+    unfinished: bool,
+    failed: bool,
+}
+
+const ASKED_IN_ORDER: [(Step, &[Need]); 5] = [
+    (
+        Step::Keyboard,
+        &[Need::Answer {
+            kind: AnswerKind::Keyboard,
+        }],
+    ),
+    (
+        Step::Account,
+        &[
+            Need::Answer {
+                kind: AnswerKind::User,
+            },
+            Need::Answer {
+                kind: AnswerKind::Hostname,
+            },
+        ],
+    ),
+    (
+        Step::Passphrase,
+        &[Need::Answer {
+            kind: AnswerKind::DiskPassphrase,
+        }],
+    ),
+    (Step::Recovery, &[Need::RecoveryKeySaved]),
+    (
+        Step::Zone,
+        &[Need::Answer {
+            kind: AnswerKind::Timezone,
+        }],
+    ),
+];
+
+impl Flow {
+    #[must_use]
+    pub(super) fn watch_points(&self) -> WatchPoints {
+        WatchPoints {
+            controls: self.engine.controls(),
+            unfinished: self.engine.phase() == Some(Phase::Unfinished),
+            failed: self.failed(),
+        }
+    }
+
+    #[must_use]
+    pub(super) fn failed(&self) -> bool {
+        self.engine.phase() == Some(Phase::Failed) || (self.locked && self.engine.failure.is_some())
+    }
+
+    #[must_use]
+    pub(super) fn done(&self) -> bool {
+        self.engine.phase() == Some(Phase::Done)
+    }
+
+    pub(super) fn follow_engine(&mut self, was: WatchPoints) {
+        if !self.engine.controls() || self.engine.state.is_none() {
+            return;
+        }
+        if !self.placed || !was.controls {
+            self.place();
+            return;
+        }
+        let unfinished = self.engine.phase() == Some(Phase::Unfinished);
+        if unfinished && !was.unfinished {
+            self.go(Step::Unfinished);
+        } else if !unfinished && was.unfinished && self.step == Step::Unfinished {
+            self.leave_unfinished();
+        }
+        if self.failed() && !was.failed {
+            self.go(Step::Finish);
+        }
+        if self.done() && self.done_at.is_none() {
+            self.done_at = Some(Instant::now());
+            self.engine.recovery_key = None;
+        }
+        if self.step == Step::Disk {
+            self.disk_settle();
+        }
+    }
+
+    pub(super) fn leave_unfinished(&mut self) {
+        let to = if self.done() || self.failed() {
+            Step::Finish
+        } else {
+            Step::Hello
+        };
+        self.step = to;
+        self.problem = None;
+    }
+
+    fn place(&mut self) {
+        self.placed = true;
+        let Some(state) = &self.engine.state else {
+            return;
+        };
+        let language_given = state.answers.get(&AnswerKind::Language) == Some(&AnswerStatus::Valid);
+        let (locked, step) = match state.phase {
+            Phase::Unfinished => (false, Step::Unfinished),
+            Phase::Booting | Phase::Scanning | Phase::Reviewing if language_given => {
+                (false, Step::Disk)
+            }
+            Phase::Booting | Phase::Scanning | Phase::Reviewing => (false, Step::Hello),
+            Phase::Done | Phase::Failed => (self.engine.plan.is_some(), Step::Finish),
+            Phase::Committing
+            | Phase::Asking
+            | Phase::Writing
+            | Phase::Applying
+            | Phase::Checking
+            | Phase::FirmwareEntry
+            | Phase::Finalizing => {
+                let step = if state.finish_pressed {
+                    Step::Finish
+                } else {
+                    first_unanswered(&state.needs)
+                };
+                (true, step)
+            }
+        };
+        if locked && !self.locked {
+            self.locked_at = Some(Instant::now());
+        }
+        self.locked = locked;
+        self.step = step;
+        self.problem = None;
+        if self.step == Step::Disk {
+            self.disk_settle();
+        }
+    }
+}
+
+fn first_unanswered(needs: &[Need]) -> Step {
+    ASKED_IN_ORDER
+        .iter()
+        .find(|(_, asked)| asked.iter().any(|need| needs.contains(need)))
+        .map_or(Step::Review, |(step, _)| *step)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rescued_install_resumes_at_the_first_question_still_open() {
+        let needs = [
+            Need::Answer {
+                kind: AnswerKind::Timezone,
+            },
+            Need::Answer {
+                kind: AnswerKind::Hostname,
+            },
+        ];
+        assert_eq!(first_unanswered(&needs), Step::Account);
+        assert_eq!(first_unanswered(&[Need::Finish]), Step::Review);
+    }
+}

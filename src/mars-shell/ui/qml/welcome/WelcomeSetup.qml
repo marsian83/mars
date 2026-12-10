@@ -54,7 +54,7 @@ Item {
                 watching: setupPage.watching
             }
         }
-        WelcomeFact {
+        PlanetFact {
             width: parent.width
             visible: setupPage.finishing
             text: setupPage.welcome.fact

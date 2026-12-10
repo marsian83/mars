@@ -1,0 +1,9 @@
+#!/bin/sh
+# sway exits cleanly whatever the installer did: the installer's own exit status, which sway's
+# config leaves in a file, is what this returns, so a crash counts as a failure of the session
+PATH=/usr/bin
+status=$XDG_RUNTIME_DIR/mars-installer.status
+rm -f "$status"
+sway --config /usr/lib/mars-live/sway.conf || exit
+read -r code <"$status" || exit 1
+exit "$code"

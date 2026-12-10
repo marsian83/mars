@@ -423,7 +423,10 @@ Made for Settings > Activity; any page showing levels or a table of rows can opt
   A drag on the dome turns it 1:1 (the angle is the drag over the radius); letting go carries the
   hand's speed of the last `planetSpeedMs`, capped at `planetFastestTurn`, and `COAST` slows it
   to rest. `turn` (the animator's) and `spin` (the hand's) add up in the shader, so neither
-  ever reads the other.
+  ever reads the other. `turning: false` keeps it still while live (the installer on a
+  software renderer); a drag still turns it.
+- `PlanetFact` is the "Did you know?" line beside the planet, in the Welcome and the installer's
+  first screen; the installer passes its own `heading` from its words file.
 
 ## Turning dictation on (parts/dictation)
 

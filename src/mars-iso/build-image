@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Makes the system image from the build root: the root laid out as an installed disk holds it
+# (Btrfs, every subvolume at the top level), sealed for the installer's writer, with the package
+# store of the machine packages beside it. The ISO's live system runs from this same image, so
+# the system is on the ISO once.
+#   build-image WORK KEY     as root, after build-root and before build-iso; KEY is the
+#                            release's minisign secret key, which signs the image's manifest
+set -euo pipefail
+work=${1:?usage: build-image WORK KEY}
+key=$(realpath "${2:?usage: build-image WORK KEY}")
+root=$work/x86_64/airootfs
+store=$work/store
+tree=$work/image-tree
+raw=$work/image/airootfs.img
+medium=$work/medium
+release_key=$(realpath "$(dirname "$0")/../mars-installer/release.pub")
+user=mars
+
+[ "$EUID" = 0 ] || { echo "build-image: run as root" >&2; exit 1; }
+[ -e "$work/built-root" ] || { echo "build-image: no finished root in $work (run build-root)" >&2; exit 1; }
+for tool in mkfs.btrfs repo-add mksquashfs minisign mars-image-seal; do
+  command -v "$tool" >/dev/null || { echo "build-image: $tool missing" >&2; exit 1; }
+done
+compgen -G "$store/*.pkg.tar.zst" >/dev/null || { echo "build-image: the package store $store is empty" >&2; exit 1; }
+
+in_root() { systemd-nspawn --quiet --register=no --timezone=off --resolv-conf=off --link-journal=no -D "$root" "$@"; }
+
+# What an installed disk needs that setup.sh doesn't install: the undo (its boot image hook) and
+# the boot splash. Then the image's own settings: systemd's boot image, so sd-encrypt asks for
+# the disk passphrase and Plymouth draws the prompt (mars.conf, read after it, still leaves kms
+# out where xe is the only driver); sbctl keeping its keys in @boot-state, which undo never rolls
+# back; no documentation, and none from later updates either
+# (NoExtract); Hyprland's own wallpapers, which Mars never shows
+in_root --pipe /usr/bin/bash -s -- "/home/$user/stow" <<'IMAGE'
+set -euo pipefail
+repo=$1
+make -C "$repo/src/mars-undo" install DESTDIR=/
+make -C "$repo/src/mars-plymouth" install DESTDIR=/
+cat >/etc/mkinitcpio.conf.d/00-mars-installed.conf <<'EOF'
+HOOKS=(base systemd plymouth autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt mars-undo filesystems fsck)
+EOF
+install -d /etc/sbctl
+cat >/etc/sbctl/sbctl.conf <<'EOF'
+landlock: true
+keydir: /var/lib/mars-boot/sbctl/keys
+guid: /var/lib/mars-boot/sbctl/GUID
+files_db: /var/lib/mars-boot/sbctl/files.json
+bundles_db: /var/lib/mars-boot/sbctl/bundles.json
+EOF
+install -d /etc/plymouth
+printf '[Daemon]\nTheme=mars\nShowDelay=0\n' >/etc/plymouth/plymouthd.conf
+no_extract='usr/share/doc/* usr/share/gtk-doc/* usr/share/info/* usr/share/hypr/wall*.png'
+if ! grep -qs '^NoExtract' /etc/pacman.d/local.conf; then
+  printf '[options]\nNoExtract = %s\n' "$no_extract" >>/etc/pacman.d/local.conf
+fi
+cd /
+for path in $no_extract; do
+  rm -rf -- /$path
+done
+ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+IMAGE
+
+# The layout's subvolumes (INSTALLER-layout section 3): what the root has for each moves into
+# it, and @ keeps an empty folder to mount it on. @ is the default subvolume: archiso mounts the
+# image without naming one
+rm -rf "$tree"
+install -d "$tree"
+cp -a --reflink=auto "$root" "$tree/@"
+subvolume_of() {
+  local path=$1 subvolume=$2
+  mv "$tree/@/$path" "$tree/$subvolume"
+  install -d -m "$(stat -c %a "$tree/$subvolume")" "$tree/@/$path"
+}
+subvolume_of home @home
+subvolume_of var/cache @cache
+subvolume_of var/log @log
+install -d -m 0755 "$tree/@snapshots" "$tree/@swap" "$tree/@/.snapshots" "$tree/@/swap" "$tree/@/efi"
+install -d -m 0700 "$tree/@boot-state" "$tree/@/var/lib/mars-boot"
+find "$tree/@log" -type f -delete
+for dir in "$tree/@cache/pacman/pkg" "$tree/@/boot" "$tree/@/var/tmp" "$tree/@/tmp"; do
+  if [ -d "$dir" ]; then find "$dir" -mindepth 1 -delete; fi
+done
+rm -rf "$tree/@/var/lib/pacman/sync" "$tree/@/var/lib/systemd/random-seed"
+# the id is made at first start, on each machine (machine-id(5))
+echo uninitialized >"$tree/@/etc/machine-id"
+
+# Built at zstd 15 (the level costs only build time; files the installed system writes later get
+# level 1) and shrunk to its contents: the installer grows it to the disk
+install -d "$work/image"
+rm -f "$raw"
+truncate -s "$(($(du -sb "$tree" | cut -f1) * 2))" "$raw"
+mkfs.btrfs --quiet --rootdir "$tree" --compress zstd:15 --shrink --features block-group-tree \
+  --subvol default:@ --subvol rw:@home --subvol rw:@snapshots --subvol rw:@log --subvol rw:@cache \
+  --subvol rw:@swap --subvol rw:@boot-state "$raw"
+rm -rf "$tree"
+
+# The machine packages (graphics, by maker) as a pacman repository the installer adds from: each
+# package keeps Arch's signature, which the installed system's keyring checks
+rm -rf "$medium"
+install -d "$medium/x86_64" "$medium/store"
+cp -al "$store/." "$medium/store/"
+repo-add --quiet --include-sigs "$medium/store/mars-machine.db.tar.zst" "$medium"/store/*.pkg.tar.zst
+
+# The writer's seal tool (src/mars-installer/writer): x86_64/airootfs.sfs is a squashfs holding
+# the raw image under its own name (airootfs.img: archiso mounts that one as the live root) with
+# its block sums; mars-image/manifest and its signature cover that file and every file in store/.
+# The signature is checked against the public key the installer is built with, so a key that
+# doesn't match it stops the build here, not the install
+mars-image-seal image "$raw" "$medium/x86_64/airootfs.sfs"
+mars-image-seal manifest --secret-key "$key" --public-key "$release_key" "$medium" x86_64/airootfs.sfs store
+for file in x86_64/airootfs.sfs mars-image/manifest mars-image/manifest.minisig; do
+  [ -f "$medium/$file" ] || { echo "build-image: the seal left no $file" >&2; exit 1; }
+done
+rm -f "$raw"
+touch "$work/built-image"
+echo "build-image: done, $medium"

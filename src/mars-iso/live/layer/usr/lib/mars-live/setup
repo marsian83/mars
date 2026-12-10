@@ -1,0 +1,29 @@
+#!/bin/sh
+# What the live system has beyond the system image, made at each start: the image carries no
+# live account changes, so an install never inherits them.
+set -eu
+PATH=/usr/bin
+systemd-sysusers /etc/sysusers.d/mars-live.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/mars-live.conf
+echo mars:mars | chpasswd
+# no welcome.json is a machine the Welcome is done with: a live session is not a first login
+rm -f /home/mars/.local/state/mars/welcome.json
+# The graphical installer is the image's own mars-ui, run as mars-live: bind mounts show it and
+# the data it reads under /usr, where mars-live can reach them, without a second copy on the
+# medium. Mars's wallpaper is the only one a theme ships with; the others show their colours.
+home=/home/mars
+data=/usr/share/mars/installer
+bind() {
+  if [ -d "$1" ]; then
+    install -d "$2"
+  else
+    install -d "${2%/*}"
+    : >"$2"
+  fi
+  mount --bind "$1" "$2"
+}
+bind "$home/.local/bin/mars-ui" /usr/lib/mars-installer/mars-ui
+bind "$home/stow/theme/schemes" "$data/themes"
+bind "$home/stow/mars/.local/share/mars/welcome" "$data/welcome"
+install -d "$data/wallpapers"
+ln -sf /usr/share/mars/wallpapers/marsian83/mars-wallpapers/olympus-mons.jpg "$data/wallpapers/mars.jpg"

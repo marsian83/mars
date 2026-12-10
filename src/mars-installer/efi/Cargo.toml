@@ -1,0 +1,22 @@
+[package]
+name = "mars-efi"
+description = "EFI variables: efivarfs, boot options and their device paths, snapshot and restore"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+rustix.workspace = true
+
+[features]
+test-support = []
+
+[dev-dependencies]
+mars-efi = { path = ".", features = ["test-support"] }
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

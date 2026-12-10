@@ -1,0 +1,23 @@
+# The installer engine: the only process that writes to disks (INSTALLER-engine 1.1). Its
+# target mounts live in its own namespace, where the live desktop can neither see nor hold them
+# and a crash drops them. It doesn't start while swap on a disk is on.
+[Unit]
+Description=Mars installer engine
+Requires=mars-installd.socket
+After=mars-installd.socket mars-live-setup.service
+
+[Service]
+Type=exec
+ExecStartPre=/usr/lib/mars-live/no-disk-swap
+ExecStart=/usr/lib/mars-installer/mars-installd serve
+RuntimeDirectory=mars-install/engine
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+PrivateMounts=yes
+ProtectHome=read-only
+KeyringMode=private
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+PrivateTmp=yes

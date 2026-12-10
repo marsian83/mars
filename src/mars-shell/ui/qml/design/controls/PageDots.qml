@@ -6,23 +6,26 @@ Item {
 
     property int count: 0
     property int current: 0
+    property real slotWidth: Tokens.pageDotSlot
     signal picked(int index)
 
-    readonly property real currentLeft: current * Tokens.pageDotSlot + (Tokens.pageDotSlot - Tokens.pageDotCurrent) / 2
+    readonly property real currentWidth: Math.min(Tokens.pageDotCurrent, 2 * slotWidth - Tokens.pageDot - 2 * Tokens.pageDotLeastGap)
+    readonly property real currentLeft: current * slotWidth + (slotWidth - currentWidth) / 2
     readonly property bool mapped: visible && Window.window !== null && Window.window.visible
 
-    implicitWidth: count * Tokens.pageDotSlot
+    implicitWidth: count * slotWidth
     implicitHeight: Tokens.pageDotHeight
     Accessible.role: Accessible.PageTabList
     Accessible.name: `Page ${current + 1} of ${count}`
 
     function place(): void {
         if (mapped)
-            edges.slideTo(currentLeft, currentLeft + Tokens.pageDotCurrent)
+            edges.slideTo(currentLeft, currentLeft + currentWidth)
         else
-            edges.jumpTo(currentLeft, currentLeft + Tokens.pageDotCurrent)
+            edges.jumpTo(currentLeft, currentLeft + currentWidth)
     }
     onCurrentLeftChanged: place()
+    onCurrentWidthChanged: place()
     onMappedChanged: if (!mapped) place()
     Component.onCompleted: place()
 
@@ -34,8 +37,8 @@ Item {
             id: slot
             required property int index
             readonly property bool chosen: index === dots.current
-            x: index * Tokens.pageDotSlot
-            width: Tokens.pageDotSlot
+            x: index * dots.slotWidth
+            width: dots.slotWidth
             height: dots.height
             Accessible.role: Accessible.PageTab
             Accessible.name: `Page ${index + 1}`

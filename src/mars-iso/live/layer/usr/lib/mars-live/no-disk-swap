@@ -1,0 +1,12 @@
+#!/bin/sh
+# exit 1 while swap on a disk is on: key material in the engine's memory must never be paged
+# out to one. zram stays in memory.
+while read -r name rest; do
+  case $name in
+    Filename | /dev/zram*) ;;
+    *)
+      echo "no-disk-swap: swap is on at $name; turn it off (swapoff) before installing" >&2
+      exit 1
+      ;;
+  esac
+done </proc/swaps

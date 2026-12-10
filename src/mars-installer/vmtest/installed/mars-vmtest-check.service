@@ -1,0 +1,14 @@
+[Unit]
+Description=Mars VM test: report the installed system's facts
+ConditionPathExists=!/etc/initrd-release
+After=multi-user.target
+
+[Service]
+Type=exec
+ImportCredential=mars-vmtest.*
+ExecStart=/usr/bin/bash %d/mars-vmtest.check
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/ttyS0
+TTYReset=no
+TTYVHangup=no

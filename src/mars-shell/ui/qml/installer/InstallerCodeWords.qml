@@ -1,0 +1,201 @@
+pragma Singleton
+pragma ComponentBehavior: Bound
+import QtQuick
+
+QtObject {
+    readonly property var steps: ({
+        preflight: "while checking the disk",
+        shrink: "while making room",
+        partition: "while setting up the disk",
+        format: "while preparing the disk",
+        write_image: "while copying Mars",
+        keys: "while setting up the disk lock",
+        apply_answers: "while applying your answers",
+        machine_packages: "while adding this computer's drivers",
+        boot_setup: "while setting up start-up",
+        checks: "while checking the install",
+        firmware_entry: "while adding the start-up entry",
+        finalize: "while finishing up"
+    })
+
+    readonly property var changes: ({
+        partition_table_written: change => `The partition table on ${change.disk} was written.`,
+        partition_created: () => "A partition for Mars was made.",
+        partition_shrunk: change => `A partition shrank from ${Format.bytes(change.from_bytes)} to ${Format.bytes(change.to_bytes)}.`,
+        file_added_to_esp: change => `A start-up file was added: ${change.path}`,
+        firmware_entry_added: () => "A start-up entry was added."
+    })
+
+    readonly property var needs: ({
+        keyboard: "keyboard",
+        language: "language",
+        timezone: "time zone",
+        hostname: "computer name",
+        user: "account",
+        disk_passphrase: "disk passphrase",
+        theme: "look",
+        wifi: "Wi-Fi",
+        secure_boot_after_first_start: "Secure Boot",
+        copilot_key: "Copilot key",
+        recovery_key_saved: "saving the recovery key",
+        finish: "Install"
+    })
+
+    readonly property var errors: ({
+        disk_changed: "The disk changed while Mars was being installed.",
+        tool_failed: "A step stopped with an error.",
+        verify_failed: "What was copied doesn't match the USB stick.",
+        not_enough_space: "The disk ran out of room.",
+        image_damaged: "Part of the USB stick can't be read. Write the stick again.",
+        firmware_refused: "The computer's firmware refused the new start-up entry.",
+        power_lost: "The power was cut.",
+        cancelled: "The install was stopped.",
+        answer_refused: "One of your answers couldn't be used. Go back and check it."
+    })
+
+    readonly property var effects: ({
+        untouched: "Nothing on the disk was changed.",
+        rolled_back: "The disk is back as it was.",
+        changed_safely: "A few parts of the disk were changed, and nothing on it was lost.",
+        unfinished: "The disk is part-way set up. Start from this USB stick again to finish or undo it."
+    })
+
+    readonly property var refusals: ({
+        not_uefi: () => "The USB stick started in legacy mode. Restart, and pick its UEFI entry in the boot menu.",
+        read_only: () => "This disk is read-only.",
+        too_small: why => `Mars needs ${Format.bytes(why.need_bytes)}. This disk has ${Format.bytes(why.have_bytes)}.`,
+        mounted: why => `${why.device} is in use at ${why.at}.`,
+        swap_on: why => `${why.device} is in use as swap.`,
+        held: why => `${why.device} is in use by ${why.holder}.`,
+        busy: why => `${why.device} is busy.`,
+        firmware_raid: () => "This disk is part of a RAID set made by the computer's firmware.",
+        shared_id: () => "Two disks here share one ID, so Mars can't tell them apart.",
+        cant_tell: () => "Mars can't read this disk well enough to be sure what's on it.",
+        hibernated: () => "Windows is hibernated, not shut down. Start Windows and shut it down while holding Shift.",
+        bitlocker: () => "Windows' drive is locked with BitLocker, so it can't be shrunk. Turn BitLocker off in Windows first.",
+        ntfs_dirty: () => "Windows didn't shut down cleanly. Start Windows and shut it down.",
+        mbr_table: () => "This disk uses the old MBR layout. Mars can go beside another system only on a GPT disk.",
+        no_room: why => `There's room for ${Format.bytes(why.have_bytes)}. Mars needs ${Format.bytes(why.need_bytes)}.`,
+        cant_shrink_fs: why => `A ${why.fs} file system can't be shrunk.`,
+        cant_shrink_encrypted: () => "An encrypted partition can't be shrunk.",
+        cant_shrink_lvm: () => "An LVM volume can't be shrunk.",
+        btrfs_multi_device: () => "This Btrfs file system spans more than one disk.",
+        btrfs_duplicate_fsid: () => "Two Btrfs file systems here share one ID.",
+        linux_hibernated: () => "The other Linux is hibernated. Start it and shut it down.",
+        linux_unclean: () => "The other Linux didn't shut down cleanly. Start it and shut it down.",
+        foreign_xbootldr: () => "Another system's start-up partition is in the way.",
+        name_collision: () => "Another system here already uses the name Mars.",
+        shrink_not_checked: () => "Check it first.",
+        hybrid_mbr: () => "This disk's partition table mixes the old and new layouts, so Mars can't change it safely.",
+        damaged_gpt: () => "This disk's partition table is damaged. Repair it from the other system first.",
+        no_table: () => "This disk has no partition table. Erase it to put Mars on it.",
+        dynamic_disk: () => "Windows made this a dynamic disk, which Mars can't change.",
+        nvram_not_writable: () => "The computer's firmware won't take a new start-up entry, so Mars can't go beside another system here.",
+        on_battery: () => "Connect the charger. Making room needs mains power.",
+        shrink_check_failed: why => `${why.device} has errors. Repair it from its own system first.`,
+        shrink_check_stale: () => "This partition changed since it was checked. Check it again."
+    })
+
+    readonly property var refused: ({
+        disconnected: "The installer stopped answering. Waiting for it to come back…",
+        bad_message: "The installer didn't understand that.",
+        hello_first: "The installer isn't ready yet.",
+        unknown_role: "The installer didn't understand that.",
+        proto_mismatch: "This window and the installer don't match. Write the USB stick again.",
+        not_controller: "Another window is installing Mars.",
+        wrong_state: "That can't be done now.",
+        busy: "The installer is busy. Try again in a moment.",
+        disk_gone: "That disk is gone.",
+        disk_changed: "The disk changed. Pick it again.",
+        cant_read: "That disk can't be read.",
+        stale_plan: "The disk changed. Go back and pick it again.",
+        digest_mismatch: "The disk changed. Go back and pick it again.",
+        typed_word_wrong: "That isn't the word.",
+        bitlocker_ack_missing: "Tick that you have the BitLocker recovery key first.",
+        bitlocker_ack_not_asked: "That can't be done now.",
+        answers_missing: "Some answers are still missing.",
+        answersMissingOf: names => `Still missing: ${names}.`,
+        not_offered: "That isn't offered here.",
+        step_failed: "A step failed."
+    })
+
+    readonly property var problems: ({
+        empty: "Fill this in.",
+        too_long: "That's too long.",
+        bad_first_character: "Start with a small letter.",
+        bad_character: "Small letters, digits, - and _ only.",
+        control_character: "That has a character that can't be used.",
+        reserved: "That name is taken by the system. Pick another.",
+        hyphen_at_edge: "Don't start or end with -.",
+        empty_label: "That name has an empty part.",
+        label_too_long: "A part of that name is too long.",
+        unknown_layout: "That layout isn't on this USB stick.",
+        unknown_keymap: "That layout isn't on this USB stick.",
+        unknown_locale: "That language isn't on this USB stick.",
+        unknown_zone: "That place isn't known.",
+        unknown_theme: "That look isn't on this USB stick.",
+        mismatch: "They don't match.",
+        weak: "That passphrase is weak.",
+        untypable: "Some characters can't be typed at the start screen.",
+        keyboard_first: "Pick a keyboard first.",
+        unknown_version: "That key couldn't be saved.",
+        no_device: "That key couldn't be saved.",
+        no_keys: "That key couldn't be saved.",
+        too_many_keys: "That key couldn't be saved.",
+        key_code_out_of_range: "That key couldn't be saved.",
+        modifier_last: "That key couldn't be saved.",
+        key_before_last: "That key couldn't be saved."
+    })
+
+    readonly property var contents: ({
+        luks: "Encrypted partition",
+        bit_locker: "BitLocker drive",
+        raid_member: "RAID member",
+        firmware_raid_member: "RAID member",
+        lvm_member: "LVM volume",
+        unknown: "Unknown data",
+        swap: "Swap"
+    })
+
+    function refusal(why: var): string {
+        const say = refusals[why?.code ?? ""]
+        return say ? say(why) : refused.cant_read
+    }
+    function replyWords(reply: var): string {
+        const no = reply?.refused ?? {}
+        if (no.code === "disk_refused")
+            return refusal(no.why)
+        if (no.code === "answer_rejected")
+            return problemWords(no.problems ?? [])
+        if (no.code === "step_failed")
+            return errors[no.error ?? ""] ?? refused.step_failed
+        if (no.code === "answers_missing" && (no.needs ?? []).length > 0)
+            return refused.answersMissingOf(no.needs.map(need => needs[need.kind ?? need.need] ?? needs.finish).join(", "))
+        return refused[no.code ?? ""] ?? refused.wrong_state
+    }
+    function problemWords(codes: var): string {
+        return codes.map(code => problems[code] ?? problems.empty).filter((line, at, all) => all.indexOf(line) === at).join(" ")
+    }
+    function contentsName(part: var): string {
+        if (part?.system?.name)
+            return part.system.name
+        const inside = part?.contents ?? {}
+        if (inside.kind === "filesystem")
+            return inside.label ? inside.label : `${inside.fs} ${InstallerWords.disk.unnamed.toLowerCase()}`
+        return contents[inside.kind ?? "unknown"] ?? contents.unknown
+    }
+    function errorLine(failure: var): string {
+        return errors[failure?.code ?? ""] ?? refused.step_failed
+    }
+    function stepLine(step: string): string {
+        const when = steps[step ?? ""]
+        return when ? `It stopped ${when}.` : ""
+    }
+    function change(change: var): string {
+        const say = changes[change?.t ?? ""]
+        return say ? say(change) : ""
+    }
+    function effectLine(effect: var): string {
+        return effects[effect?.t ?? ""] ?? ""
+    }
+}

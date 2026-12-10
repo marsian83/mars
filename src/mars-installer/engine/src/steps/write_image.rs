@@ -1,0 +1,336 @@
+use std::io;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use mars_image_writer::VerifyError;
+use mars_image_writer::WriteError;
+use mars_install_proto::DiskEffect;
+use mars_install_proto::Progress;
+use tokio::sync::Mutex;
+use tokio::sync::mpsc;
+use tokio::sync::mpsc::UnboundedSender;
+
+use super::StepContext;
+use super::StepError;
+use super::StepErrorCode;
+use super::failure::erased_and_unfinished;
+use super::target_mounts;
+use super::tool;
+use crate::devices::Devices;
+use crate::runner::Runner;
+use crate::runner::ToolCall;
+use crate::state::ProgressSink;
+
+const BTRFS: &str = "/usr/bin/btrfs";
+const BTRFSTUNE: &str = "/usr/bin/btrfstune";
+const UMOUNT: &str = "/usr/bin/umount";
+const QUICK: Duration = Duration::from_secs(60);
+const TUNE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const RESIZE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const SCRUB_TIMEOUT: Duration = Duration::from_secs(3 * 60 * 60);
+const TOP_LEVEL_ID: &str = "5";
+const TOP_LEVEL_IS_DEFAULT: &str = "ID 5 (FS_TREE)";
+const FSID_FIELD: &str = "fsid";
+const ERROR_SUMMARY: &str = "Error summary:";
+pub const SCRUB_FOUND_NOTHING: &str = "no errors found";
+const PASSES: u64 = 3;
+const WRITE_PASSES_BEFORE: u64 = 0;
+const READ_BACK_PASSES_BEFORE: u64 = 1;
+
+#[derive(Debug, Default)]
+pub struct CopyControl {
+    cancel: Arc<AtomicBool>,
+    running: Arc<Mutex<()>>,
+}
+
+pub struct WriteInputs<'install> {
+    pub image: &'install Path,
+    pub device: &'install str,
+    pub copy: &'install CopyControl,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageWritten {
+    pub image_fsid: String,
+    pub fsid: String,
+    pub scrub_summary: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum CopyFailed {
+    #[error("opening {} for the copy: {source}", device.display())]
+    Open { device: PathBuf, source: io::Error },
+    #[error(transparent)]
+    Write(#[from] WriteError),
+    #[error(transparent)]
+    ReadBack(#[from] VerifyError),
+}
+
+struct CancelWhenDropped(Arc<AtomicBool>);
+
+impl Drop for CancelWhenDropped {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+impl CopyControl {
+    pub async fn stop(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+        drop(self.running.lock().await);
+    }
+}
+
+impl CopyFailed {
+    fn code(&self) -> StepErrorCode {
+        match self {
+            Self::Open { .. }
+            | Self::Write(
+                WriteError::TargetUnusable(_)
+                | WriteError::Resources(_)
+                | WriteError::TargetWrite { .. }
+                | WriteError::Sync(_),
+            )
+            | Self::ReadBack(VerifyError::Read { .. }) => StepErrorCode::ToolFailed,
+            Self::Write(
+                WriteError::Image(_)
+                | WriteError::MediumRead { .. }
+                | WriteError::BlockDamaged { .. }
+                | WriteError::BlockUndecodable { .. },
+            ) => StepErrorCode::ImageDamaged,
+            Self::Write(WriteError::TargetTooSmall { .. }) => StepErrorCode::NotEnoughSpace,
+            Self::ReadBack(VerifyError::Differs { .. }) => StepErrorCode::VerifyFailed,
+            Self::Write(WriteError::Cancelled) | Self::ReadBack(VerifyError::Cancelled) => {
+                StepErrorCode::Cancelled
+            }
+        }
+    }
+}
+
+pub async fn write_image<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    inputs: &WriteInputs<'_>,
+    progress: ProgressSink<'_>,
+) -> Result<ImageWritten, StepError> {
+    let effect = erased_and_unfinished();
+    let image_bytes = copy_and_read_back(inputs, progress).await?;
+    let image_fsid = read_fsid(&ctx.runner, inputs.device, &effect).await?;
+    let tune = ToolCall::write(BTRFSTUNE, &["-f", "-u", inputs.device], TUNE_TIMEOUT);
+    tool::succeeded(&ctx.runner, &tune, &effect).await?;
+    let fsid = read_fsid(&ctx.runner, inputs.device, &effect).await?;
+    if fsid == image_fsid {
+        return Err(verify_failed("btrfstune left the image's filesystem id"));
+    }
+    let top_level = target_mounts::mount_top_level(ctx, inputs.device, &effect).await?;
+    let settled = settle_filesystem(ctx, &top_level, &effect).await;
+    let mount_point = top_level.display().to_string();
+    let unmount = ToolCall::write(UMOUNT, &[&mount_point], QUICK);
+    let unmounted = tool::succeeded(&ctx.runner, &unmount, &effect).await;
+    let scrub_summary = settled?;
+    unmounted?;
+    let total = image_bytes.saturating_mul(PASSES);
+    progress(Progress { done: total, total });
+    Ok(ImageWritten {
+        image_fsid,
+        fsid,
+        scrub_summary,
+    })
+}
+
+pub async fn read_fsid<R: Runner>(
+    runner: &R,
+    device: &str,
+    effect: &DiskEffect,
+) -> Result<String, StepError> {
+    let dump = ToolCall::new(BTRFS, &["inspect-internal", "dump-super", device], QUICK);
+    let output = tool::succeeded(runner, &dump, effect).await?;
+    fsid_in(&String::from_utf8_lossy(&output.stdout))
+        .ok_or_else(|| verify_failed(&format!("the superblock of {device} names no fsid")))
+}
+
+#[must_use]
+pub fn fsid_in(dump_super: &str) -> Option<String> {
+    dump_super.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some(FSID_FIELD))
+            .then(|| words.next())
+            .flatten()
+            .and_then(|value| uuid::Uuid::parse_str(value).ok())
+            .map(|fsid| fsid.to_string())
+    })
+}
+
+#[must_use]
+pub fn scrub_summary_in(scrub_report: &str) -> Option<&str> {
+    scrub_report
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(ERROR_SUMMARY))
+        .map(str::trim)
+}
+
+async fn copy_and_read_back(
+    inputs: &WriteInputs<'_>,
+    progress: ProgressSink<'_>,
+) -> Result<u64, StepError> {
+    let running = Arc::clone(&inputs.copy.running).lock_owned().await;
+    inputs.copy.cancel.store(false, Ordering::SeqCst);
+    let _cancel_when_dropped = CancelWhenDropped(Arc::clone(&inputs.copy.cancel));
+    let cancel = Arc::clone(&inputs.copy.cancel);
+    let image = inputs.image.to_owned();
+    let device = PathBuf::from(inputs.device);
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let copying = tokio::task::spawn_blocking(move || {
+        let copied = copy_blocks(&image, &device, &cancel, &sender);
+        drop(running);
+        copied
+    });
+    while let Some(sent) = receiver.recv().await {
+        progress(sent);
+    }
+    let copied = copying.await.map_err(|_| {
+        StepError::new(StepErrorCode::Cancelled, erased_and_unfinished())
+            .about("the image copy stopped without an answer".to_owned())
+    })?;
+    copied.map_err(|failed| {
+        StepError::new(failed.code(), erased_and_unfinished()).about(failed.to_string())
+    })
+}
+
+fn copy_blocks(
+    image: &Path,
+    device: &Path,
+    cancel: &AtomicBool,
+    sender: &UnboundedSender<Progress>,
+) -> Result<u64, CopyFailed> {
+    let opening = |source| CopyFailed::Open {
+        device: device.to_owned(),
+        source,
+    };
+    let target = mars_image_writer::open_target_for_writing(device).map_err(opening)?;
+    let written = mars_image_writer::write(image, target, cancel, &mut |done| {
+        send_if_listening(sender, done, WRITE_PASSES_BEFORE);
+    })?;
+    let target = mars_image_writer::open_target_for_reading(device).map_err(opening)?;
+    mars_image_writer::verify(target, &written, cancel, &mut |done| {
+        send_if_listening(sender, done, READ_BACK_PASSES_BEFORE);
+    })?;
+    Ok(written.filesystem_bytes())
+}
+
+fn send_if_listening(
+    sender: &UnboundedSender<Progress>,
+    pass: mars_image_writer::Progress,
+    passes_before: u64,
+) {
+    let earlier = pass.total_bytes.saturating_mul(passes_before);
+    let progress = Progress {
+        done: earlier.saturating_add(pass.done_bytes),
+        total: pass.total_bytes.saturating_mul(PASSES),
+    };
+    sender.send(progress).ok();
+}
+
+async fn settle_filesystem<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    top_level: &Path,
+    effect: &DiskEffect,
+) -> Result<String, StepError> {
+    let runner = &ctx.runner;
+    let path = top_level.display().to_string();
+    let grow = ToolCall::write(
+        BTRFS,
+        &["filesystem", "resize", "max", &path],
+        RESIZE_TIMEOUT,
+    );
+    tool::succeeded(runner, &grow, effect).await?;
+    target_mounts::check_subvolume_set(ctx, top_level, effect).await?;
+    let set_default = ToolCall::write(
+        BTRFS,
+        &["subvolume", "set-default", TOP_LEVEL_ID, &path],
+        QUICK,
+    );
+    tool::succeeded(runner, &set_default, effect).await?;
+    let get_default = ToolCall::new(BTRFS, &["subvolume", "get-default", &path], QUICK);
+    let default = tool::succeeded(runner, &get_default, effect).await?;
+    if String::from_utf8_lossy(&default.stdout).trim() != TOP_LEVEL_IS_DEFAULT {
+        return Err(verify_failed("the default subvolume is not the top level"));
+    }
+    let scrub = ToolCall::write(BTRFS, &["scrub", "start", "-B", &path], SCRUB_TIMEOUT);
+    let scrubbed = tool::succeeded(runner, &scrub, effect).await?;
+    let report = String::from_utf8_lossy(&scrubbed.stdout);
+    let summary = scrub_summary_in(&report)
+        .ok_or_else(|| verify_failed("the scrub printed no error summary"))?;
+    if summary != SCRUB_FOUND_NOTHING {
+        return Err(verify_failed(&format!("the scrub found errors: {summary}")));
+    }
+    let stats = ToolCall::new(BTRFS, &["device", "stats", "--check", &path], QUICK);
+    tool::succeeded(runner, &stats, effect).await?;
+    Ok(summary.to_owned())
+}
+
+fn verify_failed(what: &str) -> StepError {
+    StepError::new(StepErrorCode::VerifyFailed, erased_and_unfinished()).about(what.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fsid_is_the_superblock_line_not_the_device_item() {
+        let dump = "superblock: bytenr=65536, device=/dev/mapper/root\n\
+            csum_type\t\t0 (crc32c)\n\
+            fsid\t\t\t5B2C1A52-3B9E-4C55-9A0E-2F63A3B1C0DE\n\
+            metadata_uuid\t\t00000000-0000-0000-0000-000000000000\n\
+            dev_item.fsid\t\t5b2c1a52-3b9e-4c55-9a0e-2f63a3b1c0de [match]\n";
+        assert_eq!(
+            fsid_in(dump).as_deref(),
+            Some("5b2c1a52-3b9e-4c55-9a0e-2f63a3b1c0de")
+        );
+        assert_eq!(
+            fsid_in("dev_item.fsid\t\t5b2c1a52-3b9e-4c55-9a0e-2f63a3b1c0de\n"),
+            None
+        );
+        assert_eq!(fsid_in("fsid\t\tnot-a-uuid\n"), None);
+    }
+
+    #[test]
+    fn the_scrub_summary_is_read_from_its_report() {
+        let clean = "Starting scrub on devid 1\nScrub started:    Thu Dec 10 16:00:00 2026\n\
+            Status:           finished\nDuration:         0:00:41\n\
+            Error summary:    no errors found\n";
+        assert_eq!(scrub_summary_in(clean), Some(SCRUB_FOUND_NOTHING));
+        let damaged = "Error summary:    csum=3\n  Corrected:      0\n";
+        assert_eq!(scrub_summary_in(damaged), Some("csum=3"));
+        assert_eq!(scrub_summary_in("Status: aborted\n"), None);
+    }
+
+    #[test]
+    fn progress_runs_through_write_then_read_back_then_scrub() {
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let pass = mars_image_writer::Progress {
+            done_bytes: 25,
+            total_bytes: 100,
+        };
+        send_if_listening(&sender, pass, WRITE_PASSES_BEFORE);
+        send_if_listening(&sender, pass, READ_BACK_PASSES_BEFORE);
+        assert_eq!(
+            receiver.try_recv().unwrap(),
+            Progress {
+                done: 25,
+                total: 300
+            }
+        );
+        assert_eq!(
+            receiver.try_recv().unwrap(),
+            Progress {
+                done: 125,
+                total: 300
+            }
+        );
+    }
+}
