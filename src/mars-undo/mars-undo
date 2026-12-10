@@ -628,21 +628,26 @@ signed_by() {
   [[ $(od -An -v -tx1 -j "$at" -N "$raw" -- "$file" | tr -d ' \n') == *"$cert"* ]]
 }
 
+# FILE signed with sbctl's keys to OUT, whole and carrying the certificate CERT (hex), or no OUT
+sign_beside() {
+  local out
+  if ! out=$(sbctl sign -o "$2" "$1" 2>&1) || ! sync "$2" || ! image_whole "$2" || ! signed_by "$2" "$3"; then
+    rm -f "$2"
+    say "sbctl couldn't sign $1: $(tail -n 1 <<<"$out")"
+    return 1
+  fi
+}
+
 # A stored image (images/by-sum/SUM.efi) signed in place with the certificate CERT's key, unless
 # it is already: signed to SUM.efi.signing beside it, every point's image that is a link of it
 # linked to that one, then renamed over it, so images/N.efi stays a link of its stored image and
 # reads signed. Each step looks at where it stands: a run after a cut finishes it.
 sign_stored() {
-  local file=$1 cert=$2 beside=$1.signing point out
+  local file=$1 cert=$2 beside=$1.signing point
   if [ -e "$beside" ] && ! { image_whole "$beside" && signed_by "$beside" "$cert"; }; then rm -f "$beside"; fi
   if [ ! -e "$beside" ]; then
     ! signed_by "$file" "$cert" || { signed_name "$file"; return 0; }
-    if ! out=$(sbctl sign -o "$beside" "$file" 2>&1) || ! sync "$beside" ||
-      ! image_whole "$beside" || ! signed_by "$beside" "$cert"; then
-      rm -f "$beside"
-      say "sbctl couldn't sign $file: $(tail -n 1 <<<"$out")"
-      return 1
-    fi
+    sign_beside "$file" "$beside" "$cert" || return 1
   fi
   # the points first: a cut before the rename leaves none of them on the unsigned file
   for point in "$state"/images/*.efi; do
@@ -651,6 +656,24 @@ sign_stored() {
   done
   sync -f "$state" && mv -T "$beside" "$file" && sync -f "$state" && signed_name "$file"
 }
+
+# systemd-boot's copy signed with sbctl's keys (bootctl update installs it on the boot partition)
+# is a file of the system, so an undo to before the keys were made takes it back, and sbctl's
+# hook signs it again only at the next systemd update: signed again here, beside and renamed
+# over, unless it is signed already or there are no keys. Under pacman's lock, so a systemd
+# update's own signing can't land under an older copy: with a package manager running, that
+# update's hook has it.
+systemd_boot=/usr/lib/systemd/boot/efi/systemd-bootx64.efi
+sign_systemd_boot() (
+  local keys cert beside=$systemd_boot.signed.new
+  [ -f "$systemd_boot" ] && keys=$(sbctl_keys) || exit 0
+  cert=$(db_certificate "$keys") || exit 1
+  ! { image_whole "$systemd_boot.signed" && signed_by "$systemd_boot.signed" "$cert"; } || exit 0
+  trap drop_made_pacman_lock EXIT
+  make_pacman_lock || exit 0
+  sign_beside "$systemd_boot" "$beside" "$cert" && mv -T "$beside" "$systemd_boot.signed" &&
+    sync -f "$systemd_boot.signed"
+)
 
 # A stored image signed here is named by its unsigned sum; mars.efi made from it (an undo puts it
 # back) reads with the signed one. A second name, its signed sum, lets store_image find it.
@@ -2531,6 +2554,7 @@ after() {
   local number uuid kept when undone source unmarked entry failed= brought= brought_ok= waiting to_point=
   local extra=
   drop_leftovers "$esp"
+  sign_systemd_boot || say "couldn't sign systemd-boot's copy: Secure Boot's Try again signs it"
   lock_undo_to wait || say "can't take undo-to's lock"
   if [ -e "$state/undo-missing" ]; then
     read -r number _ <"$state/undo-missing" || true
