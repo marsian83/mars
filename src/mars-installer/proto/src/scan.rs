@@ -132,6 +132,7 @@ pub enum Refusal {
     FirmwareRaid { device: String },
     SharedId,
     CantTell { what: String },
+    UnalignedStart { device: String },
     Hibernated { device: String },
     Bitlocker { device: String },
     NtfsDirty { device: String },

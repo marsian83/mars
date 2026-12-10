@@ -353,7 +353,9 @@ fn room_end(ds: &DiskSurvey, part: &PartFacts) -> u64 {
 
 fn bounds(part: &PartFacts, floor: Floor, room_end: u64) -> Result<ShrinkFacts, Refusal> {
     if !part.start_bytes.is_multiple_of(MIB) {
-        return Err(cant_tell(&part.path));
+        return Err(Refusal::UnalignedStart {
+            device: part.path.clone(),
+        });
     }
     let keeps_margin = NEIGHBOUR_KEEPS_MIN.max(part.size_bytes / 10);
     let min_keep = round_up_mib(floor.bytes + keeps_margin);

@@ -73,6 +73,7 @@ pub enum FailureReason {
     UnfinishedNotBeside,
     UnfinishedNotFinishable,
     LogNotSaved,
+    UnfinishedPending,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

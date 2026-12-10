@@ -93,10 +93,12 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
 fn no_other_install_recorded(store: &dyn VariableStore) -> Result<(), StepError> {
     match NvramRecord::read(store) {
         Ok(None) => Ok(()),
-        Ok(Some(other)) => Err(untouched(ErrorCode::DiskChanged).with_line(format!(
-            "the firmware still records unfinished install {}",
-            other.install_id
-        ))),
+        Ok(Some(other)) => Err(untouched(ErrorCode::DiskChanged)
+            .because(FailureReason::UnfinishedPending)
+            .with_line(format!(
+                "the firmware still records unfinished install {}",
+                other.install_id
+            ))),
         Err(error) => Err(untouched(ErrorCode::FirmwareRefused).with_line(error.to_string())),
     }
 }

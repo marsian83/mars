@@ -183,7 +183,7 @@ impl FixtureSteps {
             disk_effect: fail.disk_effect.clone(),
             detail: fail.detail.clone(),
         };
-        Err(live::exact_account(step, error, &install.plan.body, None))
+        Err(error)
     }
 
     fn disk(&self, target: &ShrinkTarget) -> Result<&Disk, PlanRefusal> {

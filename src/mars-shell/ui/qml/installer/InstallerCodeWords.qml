@@ -99,6 +99,7 @@ QtObject {
         firmware_raid: () => "This disk is part of a RAID set made by the computer's firmware.",
         shared_id: () => "Two disks here share one ID, so Mars can't tell them apart.",
         cant_tell: () => "Mars can't read this disk well enough to be sure what's on it.",
+        unaligned_start: () => "This partition doesn't start where Mars can safely shrink it.",
         hibernated: () => "Windows is hibernated, not shut down. Start Windows and shut it down while holding Shift.",
         bitlocker: () => "Windows' drive is locked with BitLocker, so it can't be shrunk. Turn BitLocker off in Windows first.",
         ntfs_dirty: () => "Windows didn't shut down cleanly. Start Windows and shut it down.",

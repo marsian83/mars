@@ -28,13 +28,13 @@ use crate::scan::ScannedDisk;
 use crate::state::PlanRefusal;
 use crate::state::PlanRequest;
 use crate::state::ShrinkBounds;
+use crate::scan::XBOOTLDR_TYPE;
 use crate::units;
 use crate::units::MIB;
 
 const FIXTURE_DISK_MAJOR: u32 = 259;
 const BOOT_BYTES: u64 = 2048 * MIB;
 const BACKUP_GPT_BYTES: u64 = MIB;
-const XBOOTLDR_TYPE: &str = "bc13c2ff-59e6-4262-a352-b275fd6f7172";
 const ROOT_X86_64_TYPE: &str = "4f68bce3-e8cd-4db1-96e7-fbcaf984b709";
 const XBOOTLDR_NAME: &str = "mars-boot";
 const ROOT_NAME_WHILE_INSTALLING: &str = "mars-installing";

@@ -40,6 +40,9 @@ pub(crate) fn refusal(why: &Refusal) -> String {
         Refusal::FirmwareRaid { .. } => "This disk is part of a RAID set made by the computer's firmware.".to_owned(),
         Refusal::SharedId => "Two disks here share one ID, so Mars can't tell them apart.".to_owned(),
         Refusal::CantTell { .. } => "Mars can't read this disk well enough to be sure what's on it.".to_owned(),
+        Refusal::UnalignedStart { .. } => {
+            "This partition doesn't start where Mars can safely shrink it.".to_owned()
+        }
         Refusal::Hibernated { .. } => "Windows is hibernated, not shut down. Start Windows and shut it down while holding Shift.".to_owned(),
         Refusal::Bitlocker { .. } => "Windows' drive is locked with BitLocker, so it can't be shrunk. Turn BitLocker off in Windows first.".to_owned(),
         Refusal::NtfsDirty { .. } => "Windows didn't shut down cleanly. Start Windows and shut it down.".to_owned(),

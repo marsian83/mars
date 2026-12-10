@@ -31,7 +31,6 @@ mod work_mount;
 mod write_access;
 
 pub use live_steps::LiveSteps;
-pub(crate) use live_steps::exact_account;
 pub use log_targets::log_targets;
 pub(crate) use one_shot::run_to_end;
 pub use start::Live;
