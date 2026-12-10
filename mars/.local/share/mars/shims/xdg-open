@@ -3,7 +3,10 @@
 # placeholder. The xdg-open past this folder on PATH runs instead when the arguments aren't one
 # link or path, or when the core isn't running. What the core refuses is never handed on: that
 # xdg-open picks an app by a file's content, which the core never does. mars-core skips this
-# folder too, so neither ever calls back into the other.
+# file too, and both name what they hand on in MARS_XDG_OPEN_GUARD: a shim asked to open those
+# same arguments again (an older copy further on PATH, or one mars-core missed) passes straight
+# on, so neither ever calls back into the other, while an app started on the way still opens
+# other links through mars-core.
 here=$(cd "${0%/*}" && pwd -P)
 IFS=: read -ra dirs <<<"$PATH"
 PATH=
@@ -12,6 +15,9 @@ for dir in "${dirs[@]}"; do
   PATH+=${PATH:+:}$dir
 done
 export PATH
+
+[[ ${MARS_XDG_OPEN_GUARD-} == "$*" && -n $* ]] && exec xdg-open "$@"
+export MARS_XDG_OPEN_GUARD="$*"
 
 [[ $# -eq 1 && -n $1 && $1 != -* ]] || exec xdg-open "$@"
 

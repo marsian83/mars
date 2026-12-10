@@ -13,48 +13,49 @@ pub(crate) fn which(command: &str) -> Option<PathBuf> {
 }
 
 #[must_use]
-pub(crate) fn which_outside(command: &str, skipped_dir: &Path) -> Option<PathBuf> {
+pub(crate) fn which_outside(command: &str, skipped_dirs: &[PathBuf]) -> Option<PathBuf> {
     let path = env::var("PATH").unwrap_or_else(|_| DEFAULT_PATH.to_string());
-    which_in(command, Some(&path_without(&path, skipped_dir)))
+    first_outside(command, &path, skipped_dirs)
 }
 
-fn path_without(path: &str, skipped_dir: &Path) -> String {
-    let Ok(skipped_dir) = skipped_dir.canonicalize() else {
-        return path.to_string();
-    };
-    let kept: Vec<&str> = path
-        .split(':')
-        .filter(|dir| Path::new(dir).canonicalize().ok().as_ref() != Some(&skipped_dir))
+fn first_outside(command: &str, path: &str, skipped_dirs: &[PathBuf]) -> Option<PathBuf> {
+    let skipped_files: HashSet<PathBuf> = skipped_dirs
+        .iter()
+        .filter_map(|dir| dir.join(command).canonicalize().ok())
         .collect();
-    kept.join(":")
+    candidates(command, Some(path)).find(|candidate| {
+        is_executable_file(candidate)
+            && candidate
+                .canonicalize()
+                .is_ok_and(|file| !skipped_files.contains(&file))
+    })
 }
 
 fn which_in(command: &str, path: Option<&str>) -> Option<PathBuf> {
+    candidates(command, path).find(|candidate| is_executable_file(candidate))
+}
+
+fn candidates(command: &str, path: Option<&str>) -> impl Iterator<Item = PathBuf> {
     let (dir, name) = if let Some(slash) = command.rfind('/') {
         (Some(&command[..slash.max(1)]), &command[slash + 1..])
     } else {
         (None, command)
     };
-    let dirs: Vec<&str> = if let Some(dir) = dir {
-        vec![dir]
-    } else {
-        let path = path.unwrap_or(DEFAULT_PATH);
-        if path.is_empty() {
-            return None;
-        }
-        path.split(':').collect()
+    let dirs: Vec<&str> = match (dir, path.unwrap_or(DEFAULT_PATH)) {
+        (Some(dir), _) => vec![dir],
+        (None, "") => Vec::new(),
+        (None, path) => path.split(':').collect(),
     };
     let mut seen = HashSet::new();
     dirs.into_iter()
-        .filter(|dir| seen.insert(*dir))
-        .map(|dir| {
+        .filter(move |dir| seen.insert(*dir))
+        .map(move |dir| {
             if dir.is_empty() {
                 PathBuf::from(name)
             } else {
                 Path::new(dir).join(name)
             }
         })
-        .find(|candidate| is_executable_file(candidate))
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -72,27 +73,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_skipped_folder_is_left_out_under_any_of_its_names() {
+    fn a_skipped_folders_file_is_left_out_under_any_of_its_names() {
         let root = env::temp_dir().join(format!("mars-which-{}", process::id()));
-        let (shims, real) = (root.join("shims"), root.join("real"));
-        for dir in [&shims, &real] {
+        let (shims, real, old) = (root.join("shims"), root.join("real"), root.join("old"));
+        for dir in [&shims, &real, &old] {
             fs::create_dir_all(dir).unwrap();
+        }
+        for dir in [&shims, &real] {
             let tool = dir.join("tool");
             fs::write(&tool, "#!/bin/sh\n").unwrap();
             fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
         }
+        symlink(shims.join("tool"), old.join("tool")).unwrap();
         let linked = root.join("linked");
         symlink(&shims, &linked).unwrap();
-        let path = format!(
-            "{}:{}:{}",
-            linked.display(),
-            shims.display(),
-            real.display()
+        let path = [&linked, &old, &shims, &real]
+            .map(|dir| dir.display().to_string())
+            .join(":");
+        assert_eq!(
+            first_outside("tool", &path, &[shims.clone()]),
+            Some(real.join("tool"))
         );
-        let kept = path_without(&path, &shims);
-        assert_eq!(kept, real.display().to_string());
-        assert_eq!(which_in("tool", Some(&kept)), Some(real.join("tool")));
-        assert_eq!(path_without(&path, &root.join("missing")), path);
+        assert_eq!(
+            first_outside("tool", &path, &[root.join("missing")]),
+            Some(linked.join("tool"))
+        );
         fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -7,8 +7,11 @@ use crate::mailbox::CmdError;
 use crate::modules::handlers::{self, AppOpening, Opening};
 use crate::util;
 use crate::util::file_manager::{self, ShowError};
+use crate::util::xdg;
 
 const XDG_OPEN: &str = "xdg-open";
+const OLD_SHIMS: &str = ".local/share/mars/shims";
+pub(super) const SHIM_GUARD: &str = "MARS_XDG_OPEN_GUARD";
 
 pub(super) async fn open(hub: &Hub, uri: String, token: Option<String>) -> Result<(), CmdError> {
     let opening = tokio::task::spawn_blocking(move || handlers::default_opening(&uri))
@@ -41,7 +44,7 @@ pub(super) async fn open(hub: &Hub, uri: String, token: Option<String>) -> Resul
 }
 
 fn real_xdg_open() -> Option<PathBuf> {
-    util::which_outside(XDG_OPEN, &mars_prefix::shims())
+    util::which_outside(XDG_OPEN, &[mars_prefix::shims(), xdg::home().join(OLD_SHIMS)])
 }
 
 pub(super) fn app_program(AppOpening { app, argument }: AppOpening) -> Program {
@@ -61,6 +64,6 @@ pub(super) fn link_program(
         .ok_or_else(|| CmdError::new("failed", format!("{XDG_OPEN}: No such file or directory")))?;
     Ok(Program::Command {
         argv: vec![xdg_open.to_string_lossy().into_owned(), link],
-        started: Started::as_app(),
+        started: Started::PastShims,
     })
 }

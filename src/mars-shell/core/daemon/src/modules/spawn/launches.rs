@@ -15,17 +15,19 @@ pub(super) fn launches(request: Request, apps: &AppIndex) -> Result<Vec<Launch>,
         cwd,
         token,
     } = request;
-    let (argv, scope) = match program {
+    let (argv, scope, past_shims) = match program {
         Program::Command { argv, started } => {
+            let past_shims = started == Started::PastShims;
             let scope = match started {
                 Started::AsItIs => None,
                 Started::InScope { slice } => Some(command_scope(&argv[0], slice)),
+                Started::PastShims => Some(command_scope(&argv[0], APP_SLICE.to_string())),
             };
-            (argv, scope)
+            (argv, scope, past_shims)
         }
         Program::Terminal { argv, chosen } => {
             let scope = terminal_scope(chosen.as_deref(), &argv[0], apps);
-            (argv, Some(scope))
+            (argv, Some(scope), false)
         }
         Program::Entry {
             id, action, files, ..
@@ -42,6 +44,7 @@ pub(super) fn launches(request: Request, apps: &AppIndex) -> Result<Vec<Launch>,
         token,
         scope,
         intent: None,
+        past_shims,
     }])
 }
 
@@ -76,6 +79,7 @@ fn entry_launches(
             token: token.map(str::to_string),
             scope: Some(scope.clone()),
             intent,
+            past_shims: false,
         })
         .collect())
 }

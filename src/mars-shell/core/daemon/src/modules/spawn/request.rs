@@ -37,6 +37,7 @@ pub(super) enum Program {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Started {
     InScope { slice: String },
+    PastShims,
     AsItIs,
 }
 
@@ -70,6 +71,7 @@ pub(super) struct Launch {
     pub(super) token: Option<String>,
     pub(super) scope: Option<ScopeFor>,
     pub(super) intent: Option<Intent>,
+    pub(super) past_shims: bool,
 }
 
 #[derive(Debug, PartialEq)]
