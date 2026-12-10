@@ -49,7 +49,15 @@ graphics runs also `qemu-hw-display-qxl`, `qemu-hw-display-virtio-gpu-gl`,
   --enroll-redhat --secure-boot` (Microsoft's KEK and db, Secure Boot on) rewrites the run's copy
   of the variables and the run uses the Secure Boot firmware; shim then refuses the MOK-signed
   boot image until `mok.cer` is enrolled from the stick, which `menu` (keys and waits, through
-  QMP) does in MokManager, a screenshot per step.
+  QMP) does in MokManager, a screenshot per step. `keys = "microsoft_with_mok"` also puts the
+  ISO's `mok.cer` in shim's MokList (`virt-fw-vars --add-mok`), so shim starts the boot image
+  at once. With `install = { steps, passphrase }` the run goes on once the graphical installer
+  is up: `steps` (`key`, QEMU key codes joined by `+`; `type`, text in the us layout; `wait_s`;
+  `wait_for`, a serial mark) drive the release engine through the text installer on tty2, a
+  screenshot per step. A second credential unit copies the engine's install log to ttyS0, and
+  ` finalize done` (or ` failed: `) in it says how the install ended. The installed disk then
+  starts on the same firmware variables, Secure Boot still on, and passes when it is running
+  with Secure Boot on.
 - **Installed boots** start the disks with no medium. The check units in `installed/` reach the
   installed system as SMBIOS credentials (`systemd.extra-unit.*`, `systemd.unit-dropin.*`), so
   nothing is written to the disk under test. They print `mars-vmtest: passphrase prompt` from
@@ -81,8 +89,8 @@ graphics runs also `qemu-hw-display-qxl`, `qemu-hw-display-virtio-gpu-gl`,
   the screen shows more than one colour. `gui` is the installer session's sway with a window;
   `text` is the text installer, which waits on tty2 in every mode, with the session not running
   and tty2 on screen.
-- `[[firmware_boot]]`: a fixture, `medium`, optional `keys` and `menu`; passes when the graphical
-  installer comes up.
+- `[[firmware_boot]]`: a fixture, `medium`, optional `keys`, `menu` and `install`; passes when
+  the graphical installer comes up, and with `install` when the installed disk starts too.
 
 ## What the engine must provide
 

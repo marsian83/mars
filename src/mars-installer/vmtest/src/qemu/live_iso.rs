@@ -131,6 +131,12 @@ fn parse_boot_entry(text: &str) -> anyhow::Result<BootEntry> {
     })
 }
 
+impl LiveIso {
+    pub(crate) fn file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
+        iso_file(&self.iso, path)
+    }
+}
+
 fn iso_file(iso: &Path, path: &str) -> anyhow::Result<Vec<u8>> {
     let inside = path.trim_start_matches('/');
     let output = Command::new("bsdtar")

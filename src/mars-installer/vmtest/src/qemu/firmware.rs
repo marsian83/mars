@@ -13,6 +13,7 @@ const CODE_PLAIN: &str = "OVMF_CODE.4m.fd";
 const CODE_SECURE_BOOT: &str = "OVMF_CODE.secboot.4m.fd";
 const VARS_EMPTY: &str = "OVMF_VARS.4m.fd";
 pub(crate) const VARS_TOOL: &str = "virt-fw-vars";
+const SHIM_LOCK_GUID: &str = "605dab50-e046-4300-abb6-3dd810dd8b23";
 
 pub(crate) fn code(kind: FirmwareKind) -> PathBuf {
     let file = match kind {
@@ -46,19 +47,41 @@ pub(crate) fn has_vars_tool() -> bool {
 }
 
 pub(crate) fn enroll_microsoft_keys(vars: &Path) -> anyhow::Result<()> {
+    change_vars(
+        vars,
+        &["--enroll-redhat", "--secure-boot"],
+        "enroll Microsoft's keys into",
+    )
+}
+
+pub(crate) fn enroll_mok(vars: &Path, certificate: &Path) -> anyhow::Result<()> {
+    let certificate = certificate.to_str().with_context(|| {
+        format!(
+            "the MOK certificate's path {} is not UTF-8",
+            certificate.display()
+        )
+    })?;
+    change_vars(
+        vars,
+        &["--add-mok", SHIM_LOCK_GUID, certificate],
+        "add the MOK to shim's list in",
+    )
+}
+
+fn change_vars(vars: &Path, arguments: &[&str], what: &str) -> anyhow::Result<()> {
     let output = Command::new(VARS_TOOL)
         .arg("--input")
         .arg(vars)
         .arg("--output")
         .arg(vars)
-        .args(["--enroll-redhat", "--secure-boot"])
+        .args(arguments)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .output()
         .with_context(|| format!("running {VARS_TOOL}"))?;
     if !output.status.success() {
         anyhow::bail!(
-            "{VARS_TOOL} couldn't enroll Microsoft's keys into {}: {}",
+            "{VARS_TOOL} couldn't {what} {}: {}",
             vars.display(),
             String::from_utf8_lossy(&output.stderr).trim()
         );

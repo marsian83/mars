@@ -437,3 +437,47 @@ menu = [
     { key = "ret" },
     { key = "ret" },
 ]
+
+# A release ISO the way a person meets it: the firmware with Secure Boot on and the ISO's MOK
+# already in shim's list (virt-fw-vars), the release engine (no guest layer, no test hooks), an
+# install through the text installer on tty2 driven by keys, then the installed disk started
+# with Secure Boot still on. The engine's install log reaches the serial line
+# (firmware-boot/mars-vmtest-install-log.service), which says when the install ended. Each step
+# leaves a screenshot (install-NN.png): when the text installer's pages change, fix the keys
+# here. A key names QEMU key codes joined by "+".
+[[firmware_boot]]
+name = "release-secure-boot-text"
+tier = 2
+fixture = "blank-64g"
+medium = "usb"
+keys = "microsoft_with_mok"
+install = { passphrase = "plain test words", steps = [
+    { key = "ctrl+alt+f2" },
+    { wait_s = 3 },
+    { key = "ret" },
+    { wait_s = 10 },
+    { key = "ret" },
+    { key = "ret" },
+    { type = "ERASE" },
+    { key = "ret" },
+    { key = "ret" },
+    { type = "alice" },
+    { key = "tab" },
+    { type = "Alice" },
+    { key = "tab" },
+    { type = "alice in the test machine" },
+    { key = "tab" },
+    { type = "alice in the test machine" },
+    { key = "ret" },
+    { type = "plain test words" },
+    { key = "tab" },
+    { type = "plain test words" },
+    { key = "tab" },
+    { key = "spc" },
+    { key = "ret" },
+    { key = "spc" },
+    { key = "ret" },
+    { key = "ret" },
+    { key = "ret" },
+    { key = "ret" },
+] }

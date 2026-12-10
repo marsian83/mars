@@ -1,0 +1,13 @@
+[Unit]
+Description=Mars VM test: the engine's install log on the serial line
+ConditionPathExists=!/etc/initrd-release
+After=multi-user.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/tail -n +1 -F /run/mars-install/engine/install.log
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/ttyS0
+TTYReset=no
+TTYVHangup=no

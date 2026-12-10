@@ -29,6 +29,7 @@ pub(crate) use cut_case::CutPoint;
 pub(crate) use firmware_boot::FirmwareBoot;
 pub(crate) use firmware_boot::FirmwareKeys;
 pub(crate) use firmware_boot::MenuStep;
+pub(crate) use firmware_boot::ReleaseInstall;
 pub(crate) use fixture_spec::Bus;
 pub(crate) use fixture_spec::DiskSpec;
 pub(crate) use fixture_spec::FirmwareKind;

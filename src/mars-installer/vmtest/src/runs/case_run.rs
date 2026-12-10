@@ -24,6 +24,7 @@ use crate::qemu::LiveIso;
 use crate::qemu::Machine;
 use crate::qemu::MachineSpec;
 use crate::qemu::enroll_microsoft_keys;
+use crate::qemu::enroll_mok;
 use crate::qemu::firmware_boot_credentials;
 use crate::qemu::installed_check_credentials;
 use crate::report::Timings;
@@ -35,6 +36,7 @@ const SCAN_WAIT: Duration = Duration::from_mins(10);
 const POWER_OFF_WAIT: Duration = Duration::from_mins(3);
 const ENGINE_READY_TOOL: &str = "/usr/lib/mars-vmtest/engine-ready";
 const TPM_STATE: &str = "tpm";
+const MOK_CERTIFICATE: &str = "mok.cer";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BootKind {
@@ -124,6 +126,13 @@ impl<'run> CaseRun<'run> {
         enroll_microsoft_keys(&self.vars)?;
         self.firmware = FirmwareKind::SetupMode;
         Ok(())
+    }
+
+    pub(crate) fn enroll_mok_from_medium(&mut self) -> anyhow::Result<()> {
+        let certificate = self.logs.join(MOK_CERTIFICATE);
+        fs::write(&certificate, self.live.file(MOK_CERTIFICATE)?)
+            .with_context(|| format!("writing {}", certificate.display()))?;
+        enroll_mok(&self.vars, &certificate)
     }
 
     pub(crate) fn discard_disks(&self) -> anyhow::Result<()> {

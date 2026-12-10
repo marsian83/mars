@@ -2,23 +2,39 @@ use std::thread;
 use std::time::Duration;
 
 use super::case_run::CaseRun;
+use super::installed_boot::CHECKS_DONE_MARK;
+use super::installed_boot::PROMPT_MARK;
+use super::installed_boot::type_line;
 use crate::findings::Findings;
 use crate::matrix::FirmwareBoot;
 use crate::matrix::FirmwareKeys;
 use crate::matrix::MachineOptions;
 use crate::matrix::MenuStep;
+use crate::matrix::ReleaseInstall;
 use crate::qemu::Machine;
 use crate::qemu::VARS_TOOL;
+use crate::qemu::chords;
 use crate::qemu::has_vars_tool;
 use crate::report::Verdict;
 
 const UP_MARK: &str = "mars-vmtest: front end up";
 const DOWN_MARK: &str = "mars-vmtest: front end down";
+const INSTALLED_MARK: &str = " finalize done";
+const FAILED_MARK: &str = " failed: ";
 const FRONT_END_WAIT: Duration = Duration::from_mins(15);
+const STEP_MARK_WAIT: Duration = Duration::from_mins(5);
+const INSTALL_WAIT: Duration = Duration::from_mins(60);
+const PROMPT_WAIT: Duration = Duration::from_mins(5);
+const INSTALLED_START_WAIT: Duration = Duration::from_mins(15);
+const POWER_DOWN_WAIT: Duration = Duration::from_mins(3);
 const MENU_SETTLE: Duration = Duration::from_secs(2);
+const TYPING_LAYOUT: &str = "us";
+const CHORD_JOIN: char = '+';
+const RUNNING: &str = "running";
+const SECURE_BOOT_ON: &str = "on";
 
 pub(crate) fn run(run: &mut CaseRun<'_>, boot: &FirmwareBoot) -> anyhow::Result<Verdict> {
-    if boot.keys == FirmwareKeys::Microsoft {
+    if boot.keys != FirmwareKeys::None {
         if !has_vars_tool() {
             return Ok(Verdict::Skipped(format!(
                 "enrolling Microsoft's keys needs {VARS_TOOL} (virt-firmware) on this host"
@@ -26,13 +42,16 @@ pub(crate) fn run(run: &mut CaseRun<'_>, boot: &FirmwareBoot) -> anyhow::Result<
         }
         run.enroll_microsoft_keys()?;
     }
+    if boot.keys == FirmwareKeys::MicrosoftWithMok {
+        run.enroll_mok_from_medium()?;
+    }
     let options = MachineOptions {
         medium: boot.medium,
         ..MachineOptions::default()
     };
     let mut findings = Findings::default();
     let mut machine = run.boot_firmware(&options)?;
-    walk_menu(&mut machine, &boot.menu)?;
+    walk(&mut machine, "menu", &boot.menu, &mut findings)?;
     match machine
         .serial
         .wait_for(&[UP_MARK, DOWN_MARK], FRONT_END_WAIT)?
@@ -44,20 +63,137 @@ pub(crate) fn run(run: &mut CaseRun<'_>, boot: &FirmwareBoot) -> anyhow::Result<
         )),
     }
     machine.screenshot("front-end")?;
-    machine.cut_power()?;
+    match &boot.install {
+        Some(install) if findings.is_empty() => {
+            if install_through_keys(run, &mut machine, install, &mut findings)? {
+                boot_installed(run, &options, install, &mut findings)?;
+            }
+        }
+        _ => machine.cut_power()?,
+    }
     Ok(Verdict::Checked(findings))
 }
 
-fn walk_menu(machine: &mut Machine, menu: &[MenuStep]) -> anyhow::Result<()> {
-    for (index, step) in menu.iter().enumerate() {
+fn install_through_keys(
+    run: &mut CaseRun<'_>,
+    machine: &mut Machine,
+    install: &ReleaseInstall,
+    findings: &mut Findings,
+) -> anyhow::Result<bool> {
+    let started = machine.started();
+    if !walk(machine, "install", &install.steps, findings)? {
+        machine.cut_power()?;
+        return Ok(false);
+    }
+    let finished = machine
+        .serial
+        .wait_for(&[INSTALLED_MARK, FAILED_MARK], INSTALL_WAIT)?;
+    machine.screenshot("install-end")?;
+    match finished {
+        Some(0) => run.timings.mark("firmware_to_installed", started),
+        Some(_) => {
+            findings.note("the install failed (its log is in serial.log)".to_owned());
+            machine.cut_power()?;
+            return Ok(false);
+        }
+        None => {
+            findings.note(format!("the install didn't finish within {INSTALL_WAIT:?}"));
+            machine.cut_power()?;
+            return Ok(false);
+        }
+    }
+    machine.power_down(POWER_DOWN_WAIT)?;
+    Ok(true)
+}
+
+fn boot_installed(
+    run: &mut CaseRun<'_>,
+    options: &MachineOptions,
+    install: &ReleaseInstall,
+    findings: &mut Findings,
+) -> anyhow::Result<()> {
+    let mut machine = run.boot_disks(options)?;
+    let started = machine.started();
+    if let Some(passphrase) = &install.passphrase {
+        if machine
+            .serial
+            .wait_for(&[PROMPT_MARK], PROMPT_WAIT)?
+            .is_none()
+        {
+            findings.note(format!(
+                "the installed disk showed no passphrase prompt within {PROMPT_WAIT:?}"
+            ));
+            machine.screenshot("no-prompt")?;
+            machine.cut_power()?;
+            return Ok(());
+        }
+        type_line(&mut machine, passphrase, TYPING_LAYOUT)?;
+    }
+    if machine
+        .serial
+        .wait_for(&[CHECKS_DONE_MARK], INSTALLED_START_WAIT)?
+        .is_none()
+    {
+        findings.note(format!(
+            "the installed system didn't finish starting within {INSTALLED_START_WAIT:?}"
+        ));
+        machine.screenshot("not-started")?;
+        machine.cut_power()?;
+        return Ok(());
+    }
+    run.timings.mark("installed_boot_to_desktop", started);
+    machine.screenshot("installed")?;
+    let facts = machine.serial.facts()?;
+    let fact = |key: &str| facts.get(key).map(String::as_str);
+    if fact("system_state") != Some(RUNNING) {
+        findings.note(format!(
+            "the installed system is {:?}, failed units: {:?}",
+            fact("system_state"),
+            fact("failed_units")
+        ));
+    }
+    if fact("secure_boot") != Some(SECURE_BOOT_ON) {
+        findings.note(format!(
+            "the installed system started with Secure Boot {:?}, not on",
+            fact("secure_boot")
+        ));
+    }
+    machine.power_down(POWER_DOWN_WAIT)?;
+    Ok(())
+}
+
+fn walk(
+    machine: &mut Machine,
+    name: &str,
+    steps: &[MenuStep],
+    findings: &mut Findings,
+) -> anyhow::Result<bool> {
+    for (index, step) in steps.iter().enumerate() {
         match step {
             MenuStep::WaitS(seconds) => thread::sleep(Duration::from_secs(*seconds)),
             MenuStep::Key(key) => {
-                machine.qmp().press(&[key.as_str()])?;
+                let chord: Vec<&str> = key.split(CHORD_JOIN).collect();
+                machine.qmp().press(&chord)?;
                 thread::sleep(MENU_SETTLE);
             }
+            MenuStep::Type(text) => {
+                for chord in chords(text, TYPING_LAYOUT)? {
+                    machine.qmp().press(&chord)?;
+                }
+                thread::sleep(MENU_SETTLE);
+            }
+            MenuStep::WaitFor(mark) => {
+                let said = machine.serial.wait_for(&[mark.as_str()], STEP_MARK_WAIT)?;
+                if said.is_none() {
+                    machine.screenshot(&format!("{name}-{index:02}"))?;
+                    findings.note(format!(
+                        "{name} step {index}: the serial line never said {mark:?} within {STEP_MARK_WAIT:?}"
+                    ));
+                    return Ok(false);
+                }
+            }
         }
-        machine.screenshot(&format!("menu-{index:02}"))?;
+        machine.screenshot(&format!("{name}-{index:02}"))?;
     }
-    Ok(())
+    Ok(true)
 }
