@@ -227,7 +227,7 @@ holds a corner short of making a box a capsule, Default and Sharp leave it alone
 _Avoid_: max radius, clamp
 
 **Pill corner**:
-The corner of a chip, tag or text pill: a full capsule, or the small corner in Sharp.
+The corner of a chip, tag, text pill, count or badge: a full capsule, or the small corner in Sharp.
 _Avoid_: pill radius, height / 2
 
 ## Motion

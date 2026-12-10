@@ -95,7 +95,8 @@ in Settings (Sharp, Default, Rounder; INTERFACE 3.1v).
   control to h, to half a pixel. A segmented thumb is the track corner less the inset, never under
   `smallCorner`. Split bar ends keep `small`.
 - Round by nature: switches, sliders, the workspace marker, icon buttons (`Tokens.pill`). Chips,
-  pill buttons and tooltips take `Tokens.pillCorner(h)` (a capsule; small in Sharp). Panel
+  pill buttons, tooltips, counts, status pills and badges take `Tokens.pillCorner(h)` (a capsule;
+  small in Sharp: Sharp means sharp). Panel
   notification rows and small popovers take `card`.
 - Rounder's pill limit (`PillLimit`, C++): a corner stays under `pillLimit` x its shorter side,
   never under what Default gives it. `Concentric` holds every nested corner, carrying a Default

@@ -11,7 +11,7 @@ RoundedBox {
 
     implicitWidth: words.implicitWidth + 2 * padX
     implicitHeight: Tokens.chipHeight
-    radius: height / 2
+    radius: Tokens.pillCorner(height)
     color: Theme.alpha(Theme.fg, groundAlpha)
     Accessible.role: Accessible.StaticText
     Accessible.name: pill.text
