@@ -42,10 +42,26 @@ write() {
   rm -f "$part"
   return 1
 }
-# mars_again SRC: the checkout's copy back to git's, the edited one kept aside first
+moved_sources=(zsh/.zshrc zsh/.oh-my-zsh/custom/aliases.zsh ghostty/.config/ghostty/config
+  foot/.config/foot/foot.ini mars/.config/pacman/makepkg.conf btop/.config/btop/btop.conf
+  vscode/.config/Code/User/settings.json vscode/.config/code-flags.conf
+  electron/.config/electron-flags.conf)
+# only_moved_edits: nothing else in the checkout is changed, so it is no working tree where
+# someone develops (whose edit to SRC may be meant for the repo)
+only_moved_edits() {
+  local changed
+  changed=$(git status --porcelain --untracked-files=no | cut -c4- | grep -vxF -f <(printf '%s\n' "${moved_sources[@]}")) || true
+  [ -z "$changed" ]
+}
+# mars_again SRC: the checkout's copy back to git's (worktree only), the edited one kept aside
+# first; in a checkout with other changes it is left as it is and said
 mars_again() {
-  mkdir -p "$moved" && cp "$1" "$moved/${1//\//_}.$(date +%s)" &&
-    git restore --source=HEAD --staged --worktree -- "$1"
+  mkdir -p "$moved" && cp "$1" "$moved/${1//\//_}.$(date +%s)" || return 1
+  if only_moved_edits; then
+    git restore --source=HEAD --worktree -- "$1"
+  else
+    echo "move-defaults: $1 in the checkout still has your edits (now also in your own file); restore it with git when you're ready" >&2
+  fi
 }
 
 # ~/.zshrc: the file that loads Mars's, with what was added after Mars's lines
