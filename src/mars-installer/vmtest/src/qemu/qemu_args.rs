@@ -33,8 +33,22 @@ pub(crate) struct AttachedDisk<'spec> {
 }
 
 pub(crate) enum BootFrom<'boot> {
-    Live { iso: &'boot LiveIso },
-    Disks { credentials: &'boot [PathBuf] },
+    Live {
+        iso: &'boot LiveIso,
+    },
+    Firmware {
+        iso: &'boot LiveIso,
+        credentials: &'boot [PathBuf],
+    },
+    Disks {
+        credentials: &'boot [PathBuf],
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MediumBoot {
+    ByKernel,
+    ByFirmware,
 }
 
 pub(crate) struct MachineSpec<'spec> {
@@ -90,14 +104,15 @@ pub(crate) fn qemu_args(spec: &MachineSpec<'_>, sockets: &Path) -> ArgList {
     }
     match &spec.boot {
         BootFrom::Live { iso } => {
-            live_args(&mut args, iso, spec.options);
+            medium_args(&mut args, iso, spec.options.medium, MediumBoot::ByKernel);
+            kernel_args(&mut args, iso, spec.options);
             channel_args(&mut args, sockets);
         }
-        BootFrom::Disks { credentials } => {
-            for credential in *credentials {
-                args.path_option("-smbios", "type=11,path=", credential, "");
-            }
+        BootFrom::Firmware { iso, credentials } => {
+            medium_args(&mut args, iso, spec.options.medium, MediumBoot::ByFirmware);
+            credential_args(&mut args, credentials);
         }
+        BootFrom::Disks { credentials } => credential_args(&mut args, credentials),
     }
     if spec.options.tpm {
         args.path_option(
@@ -179,21 +194,33 @@ fn disk_args(args: &mut ArgList, index: usize, disk: &AttachedDisk<'_>) {
     args.flag("-device", device);
 }
 
-fn live_args(args: &mut ArgList, iso: &LiveIso, options: &MachineOptions) {
-    let medium = json!({
+fn credential_args(args: &mut ArgList, credentials: &[PathBuf]) {
+    for credential in credentials {
+        args.path_option("-smbios", "type=11,path=", credential, "");
+    }
+}
+
+fn medium_args(args: &mut ArgList, iso: &LiveIso, medium: Medium, boot: MediumBoot) {
+    let blockdev = json!({
         "driver": "raw",
         "node-name": "medium",
         "read-only": true,
         "file": {"driver": "file", "filename": iso.iso, "read-only": true},
     });
-    args.flag("-blockdev", medium.to_string());
-    let device = match options.medium {
+    args.flag("-blockdev", blockdev.to_string());
+    let mut device = match medium {
         Medium::Usb => {
             format!("usb-storage,drive=medium,bus=xhci.0,port={MEDIUM_USB_PORT},removable=on")
         }
         Medium::Cdrom => format!("ide-cd,drive=medium,bus={MEDIUM_CDROM_BUS}"),
     };
+    if boot == MediumBoot::ByFirmware {
+        device.push_str(",bootindex=0");
+    }
     args.flag("-device", device);
+}
+
+fn kernel_args(args: &mut ArgList, iso: &LiveIso, options: &MachineOptions) {
     args.flag("-kernel", &iso.kernel);
     args.flag("-initrd", &iso.initrd);
     let words: Vec<&str> = iso

@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -14,12 +16,15 @@ use crate::fixtures::disk_paths;
 use crate::fixtures::run_prepared;
 use crate::guest::Agent;
 use crate::matrix::DiskSpec;
+use crate::matrix::FirmwareKind;
 use crate::matrix::MachineOptions;
 use crate::qemu::AttachedDisk;
 use crate::qemu::BootFrom;
 use crate::qemu::LiveIso;
 use crate::qemu::Machine;
 use crate::qemu::MachineSpec;
+use crate::qemu::enroll_microsoft_keys;
+use crate::qemu::firmware_boot_credentials;
 use crate::qemu::installed_check_credentials;
 use crate::report::Timings;
 use crate::workspace::Workspace;
@@ -29,10 +34,12 @@ const ENGINE_WAIT: Duration = Duration::from_secs(300);
 const SCAN_WAIT: Duration = Duration::from_secs(600);
 const POWER_OFF_WAIT: Duration = Duration::from_secs(180);
 const ENGINE_READY_TOOL: &str = "/usr/lib/mars-vmtest/engine-ready";
+const TPM_STATE: &str = "tpm";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BootKind {
     Live,
+    Firmware,
     Disks,
 }
 
@@ -48,6 +55,7 @@ pub(crate) struct CaseRun<'run> {
     pub(crate) logs: PathBuf,
     pub(crate) timings: Timings,
     live: &'run LiveIso,
+    firmware: FirmwareKind,
     vars: PathBuf,
     images: Vec<PathBuf>,
     boots: u32,
@@ -86,6 +94,7 @@ impl<'run> CaseRun<'run> {
             logs,
             timings: Timings::default(),
             live,
+            firmware: fixture.spec.firmware,
             vars,
             images,
             boots: 0,
@@ -105,6 +114,27 @@ impl<'run> CaseRun<'run> {
 
     pub(crate) fn boot_disks(&mut self, options: &MachineOptions) -> anyhow::Result<Machine> {
         self.boot(BootKind::Disks, options)
+    }
+
+    pub(crate) fn boot_firmware(&mut self, options: &MachineOptions) -> anyhow::Result<Machine> {
+        self.boot(BootKind::Firmware, options)
+    }
+
+    pub(crate) fn enroll_microsoft_keys(&mut self) -> anyhow::Result<()> {
+        enroll_microsoft_keys(&self.vars)?;
+        self.firmware = FirmwareKind::SetupMode;
+        Ok(())
+    }
+
+    pub(crate) fn discard_disks(&self) -> anyhow::Result<()> {
+        for file in self.images.iter().chain([&self.vars]) {
+            unless_missing(fs::remove_file(file))
+                .with_context(|| format!("removing {}", file.display()))?;
+        }
+        let tpm = self.vars.with_file_name(TPM_STATE);
+        unless_missing(fs::remove_dir_all(&tpm))
+            .with_context(|| format!("removing {}", tpm.display()))?;
+        Ok(())
     }
 
     pub(crate) fn open_live(
@@ -137,16 +167,22 @@ impl<'run> CaseRun<'run> {
         self.boots += 1;
         let label = match kind {
             BootKind::Live => "live",
+            BootKind::Firmware => "firmware",
             BootKind::Disks => "disks",
         };
         let logs = self.logs.join(format!("{:02}-{label}", self.boots));
         fs::create_dir_all(&logs)?;
         let credentials = match kind {
             BootKind::Live => Vec::new(),
+            BootKind::Firmware => firmware_boot_credentials(&self.workspace.source, &logs)?,
             BootKind::Disks => installed_check_credentials(&self.workspace.source, &logs)?,
         };
         let boot = match kind {
             BootKind::Live => BootFrom::Live { iso: self.live },
+            BootKind::Firmware => BootFrom::Firmware {
+                iso: self.live,
+                credentials: &credentials,
+            },
             BootKind::Disks => BootFrom::Disks {
                 credentials: &credentials,
             },
@@ -164,13 +200,20 @@ impl<'run> CaseRun<'run> {
             .collect();
         let spec = MachineSpec {
             logs: &logs,
-            firmware: self.fixture.spec.firmware,
+            firmware: self.firmware,
             vars: &self.vars,
             disks: &disks,
             boot,
             options,
         };
         Machine::start(&spec, &self.workspace.sockets)
+    }
+}
+
+fn unless_missing(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        other => other,
     }
 }
 

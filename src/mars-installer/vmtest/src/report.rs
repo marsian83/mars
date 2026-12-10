@@ -33,6 +33,7 @@ pub(crate) enum CaseKind {
     Install,
     Cut,
     Graphics,
+    FirmwareBoot,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -147,5 +148,6 @@ pub(crate) fn kind_word(kind: CaseKind) -> &'static str {
         CaseKind::Install => "install",
         CaseKind::Cut => "cut",
         CaseKind::Graphics => "graphics",
+        CaseKind::FirmwareBoot => "firmware",
     }
 }

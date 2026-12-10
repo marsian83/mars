@@ -6,7 +6,7 @@ use anyhow::Context;
 
 const INSTALLED_DIR: &str = "installed";
 const SMBIOS_PREFIX: &str = "io.systemd.credential:";
-const CREDENTIALS: [(&str, &str); 6] = [
+const INSTALLED_CREDENTIALS: [(&str, &str); 6] = [
     (
         "systemd.extra-unit.mars-vmtest-check.service",
         "mars-vmtest-check.service",
@@ -29,13 +29,42 @@ const CREDENTIALS: [(&str, &str); 6] = [
     ),
     ("mars-vmtest.check", "check"),
 ];
+const FIRMWARE_BOOT_CREDENTIALS: [(&str, &str); 3] = [
+    (
+        "systemd.extra-unit.mars-vmtest-front-end.service",
+        "firmware-boot/mars-vmtest-front-end.service",
+    ),
+    (
+        "systemd.unit-dropin.multi-user.target~mars-vmtest",
+        "firmware-boot/multi-user.target.conf",
+    ),
+    (
+        "mars-vmtest.front-end",
+        "guest/usr/lib/mars-vmtest/front-end",
+    ),
+];
 
 pub(crate) fn installed_check_credentials(
     source: &Path,
     into: &Path,
 ) -> anyhow::Result<Vec<PathBuf>> {
     let files = source.join(INSTALLED_DIR);
-    CREDENTIALS
+    write_credentials(&INSTALLED_CREDENTIALS, &files, into)
+}
+
+pub(crate) fn firmware_boot_credentials(
+    source: &Path,
+    into: &Path,
+) -> anyhow::Result<Vec<PathBuf>> {
+    write_credentials(&FIRMWARE_BOOT_CREDENTIALS, source, into)
+}
+
+fn write_credentials(
+    table: &[(&str, &str)],
+    files: &Path,
+    into: &Path,
+) -> anyhow::Result<Vec<PathBuf>> {
+    table
         .iter()
         .enumerate()
         .map(|(index, (name, file))| {

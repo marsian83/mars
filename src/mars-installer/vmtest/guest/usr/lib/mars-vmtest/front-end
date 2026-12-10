@@ -11,8 +11,12 @@ gui_up() {
         jq -e '[recurse(.nodes[]?, .floating_nodes[]?) | select(.pid? != null and .visible == true)] | length > 0' >/dev/null
 }
 
+# The text installer waits on tty2 in every mode; it is the front end when the graphical session
+# isn't running and tty2 is on screen
 text_up() {
-    systemctl -q is-active mars-installer-text.service
+    systemctl -q is-active mars-installer-text.service || return 1
+    ! systemctl -q is-active mars-installer-session.service || return 1
+    [ "$(cat /sys/class/tty/tty0/active 2>/dev/null)" = tty2 ]
 }
 
 case "${1:-}" in

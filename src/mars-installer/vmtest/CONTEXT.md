@@ -10,26 +10,46 @@ On the ISO builder (or any Arch machine with KVM):
     vmtest/run list
     vmtest/run blank-whole
     vmtest/run --tier 1
+    vmtest/run --keep-disks blank-whole
     vmtest/run fixtures windows-free
 
 `run` checks its tools, builds `mars-vmtest` into `~/.cache/mars/vmtest/target` (or uses
-`MARS_VMTEST_BIN`), picks the newest ISO in `/var/lib/mars-iso/out` (or `MARS_VMTEST_ISO`) and
+`MARS_VMTEST_BIN`) and the engine with its `test-hooks` feature into
+`~/.cache/mars/vmtest/installd-target` (or uses `MARS_VMTEST_INSTALLD`), picks the newest ISO in `/var/lib/mars-iso/out` (or `MARS_VMTEST_ISO`) and
 writes each run's logs, screenshots, `results.json` and `timings.tsv` under
 `~/.cache/mars/vmtest/out/run-<seconds>/`. Exit status: 0 all passed or skipped, 1 a case failed,
-2 the harness itself couldn't run.
+2 the harness itself couldn't run. A case that passes (or is skipped) leaves no disk overlays,
+firmware variables or TPM state behind; a failed one keeps them, and `--keep-disks` keeps them
+always.
 
 Host needs: `qemu-base`, `edk2-ovmf`, `libarchive` (bsdtar), `swtpm`, `rust`, `/dev/kvm`. For the
 graphics runs also `qemu-hw-display-qxl`, `qemu-hw-display-virtio-gpu-gl`,
 `qemu-hw-display-virtio-vga-gl`, `qemu-ui-egl-headless` and a render node in `/dev/dri`
-(virtio-gl is skipped without one).
+(virtio-gl is skipped without one). For the Secure Boot firmware run also `virt-firmware`
+(`virt-fw-vars`); without it that run is skipped.
 
 ## How a run works
 
-- **Live boots** take the kernel and initramfs out of the ISO and boot them directly, with a
-  cpio of `guest/` appended to the initramfs. The `mars-live` hook copies it over the root
-  (`/mars-iso/layer`), so any ISO works without a test build. `guest/` adds two services on
-  virtio-serial ports: `agent` (runs shell scripts as root: JSON lines, bytes in hex) and
-  `bridge` (the engine socket, `/run/mars-install/engine.sock`, on port `org.mars.install.test`).
+- **Live boots** take the kernel, initramfs and command line out of the ISO's BIOS menu (the
+  first entry, `LABEL arch`, of `boot/syslinux/archiso_sys-linux.cfg`: on UEFI the ISO has only
+  shim and a boot image with its command line inside) and boot them directly, with a cpio of
+  `guest/` appended to the initramfs. The `mars-live` hook copies it over the root
+  (`/mars-iso/layer`). The cpio also carries the test build of `mars-installd` at
+  `usr/lib/mars-installer/`, over the ISO's own, so the cut cases can pause while a release ISO
+  never has the hooks; its file times are fixed, so the live cache's key (the ISO and the cpio's
+  bytes) changes only when the guest files or the engine do. Only the newest live cache is kept.
+  `guest/` adds two services on virtio-serial ports: `agent` (runs shell scripts as root: JSON
+  lines, bytes in hex) and `bridge` (the engine socket, `/run/mars-install/engine.sock`, on port
+  `org.mars.install.test`). A port reads as end-of-file while the host side isn't connected, so
+  both open it non-blocking and wait for data rather than exit.
+- **Firmware boots** (`[[firmware_boot]]`) start the ISO the way a person does: the firmware
+  boots the medium (cdrom or USB, `bootindex=0`), with no `-kernel` and no guest layer. The only
+  test code is a credential unit (`firmware-boot/`) that runs `guest/.../front-end gui` and prints
+  `mars-vmtest: front end up` (or `down`) on ttyS0. With `keys = "microsoft"`, `virt-fw-vars
+  --enroll-redhat --secure-boot` (Microsoft's KEK and db, Secure Boot on) rewrites the run's copy
+  of the variables and the run uses the Secure Boot firmware; shim then refuses the MOK-signed
+  boot image until `mok.cer` is enrolled from the stick, which `menu` (keys and waits, through
+  QMP) does in MokManager, a screenshot per step.
 - **Installed boots** start the disks with no medium. The check units in `installed/` reach the
   installed system as SMBIOS credentials (`systemd.extra-unit.*`, `systemd.unit-dropin.*`), so
   nothing is written to the disk under test. They print `mars-vmtest: passphrase prompt` from
@@ -47,7 +67,7 @@ graphics runs also `qemu-hw-display-qxl`, `qemu-hw-display-virtio-gpu-gl`,
 
 ## The matrix
 
-`matrix.toml` holds three tables:
+`matrix.toml` holds four tables:
 
 - `[[case]]`: a fixture, `prepare` scripts from `prepare/` run before the scan, expected
   `refused` codes per disk and option, then optionally a `plan` (`whole`, `free_space`, `shrink`
@@ -58,7 +78,11 @@ graphics runs also `qemu-hw-display-qxl`, `qemu-hw-display-virtio-gpu-gl`,
   `step` + `at_percent`), what the firmware must start afterwards, the unfinished stage and
   offers the engine must show, and the action to take.
 - `[[graphics]]`: a display device and kernel words; passes when the named front end is up and
-  the screen shows more than one colour.
+  the screen shows more than one colour. `gui` is the installer session's sway with a window;
+  `text` is the text installer, which waits on tty2 in every mode, with the session not running
+  and tty2 on screen.
+- `[[firmware_boot]]`: a fixture, `medium`, optional `keys` and `menu`; passes when the graphical
+  installer comes up.
 
 ## What the engine must provide
 

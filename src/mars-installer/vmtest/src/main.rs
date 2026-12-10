@@ -51,7 +51,9 @@ fn run() -> anyhow::Result<bool> {
             }
             Ok(true)
         }
-        Invocation::Run { tier, names } => runs::run_selected(&workspace, &matrix, tier, &names),
+        Invocation::Run { tier, keep, names } => {
+            runs::run_selected(&workspace, &matrix, tier, keep, &names)
+        }
         Invocation::Fixtures { names } => {
             runs::build_fixtures(&workspace, &matrix, &names)?;
             Ok(true)

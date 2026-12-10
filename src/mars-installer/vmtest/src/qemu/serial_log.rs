@@ -58,15 +58,6 @@ impl SerialLog {
         Ok(facts)
     }
 
-    pub(crate) fn tail(&self, lines: usize) -> String {
-        let Ok(log) = self.contents() else {
-            return String::new();
-        };
-        let text = String::from_utf8_lossy(&log);
-        let kept: Vec<&str> = text.lines().rev().take(lines).collect();
-        kept.into_iter().rev().collect::<Vec<_>>().join("\n")
-    }
-
     fn contents(&self) -> anyhow::Result<Vec<u8>> {
         match fs::read(&self.path) {
             Ok(log) => Ok(log),

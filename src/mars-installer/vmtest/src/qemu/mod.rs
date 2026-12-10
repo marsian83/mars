@@ -8,13 +8,16 @@ mod qmp;
 mod screen;
 mod serial_log;
 
+pub(crate) use credentials::firmware_boot_credentials;
 pub(crate) use credentials::installed_check_credentials;
+pub(crate) use firmware::VARS_TOOL;
 pub(crate) use firmware::copy_empty_vars;
+pub(crate) use firmware::enroll_microsoft_keys;
+pub(crate) use firmware::has_vars_tool;
 pub(crate) use keys::ENTER;
 pub(crate) use keys::chords;
 pub(crate) use live_iso::LiveIso;
 pub(crate) use machine::Machine;
-pub(crate) use machine::Shutdown;
 pub(crate) use qemu_args::AttachedDisk;
 pub(crate) use qemu_args::BootFrom;
 pub(crate) use qemu_args::MachineSpec;

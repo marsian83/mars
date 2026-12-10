@@ -9,6 +9,7 @@ pub(crate) struct Workspace {
     pub(crate) cache: PathBuf,
     pub(crate) out: PathBuf,
     pub(crate) sockets: PathBuf,
+    installd: Option<PathBuf>,
     iso: Option<PathBuf>,
 }
 
@@ -19,9 +20,8 @@ impl Workspace {
             cache: required("MARS_VMTEST_CACHE")?,
             out: required("MARS_VMTEST_OUT")?,
             sockets: required("MARS_VMTEST_SOCKETS")?,
-            iso: env::var_os("MARS_VMTEST_ISO")
-                .filter(|iso| !iso.is_empty())
-                .map(PathBuf::from),
+            installd: optional("MARS_VMTEST_INSTALLD"),
+            iso: optional("MARS_VMTEST_ISO"),
         })
     }
 
@@ -30,6 +30,18 @@ impl Workspace {
             "no ISO to test: MARS_VMTEST_ISO is empty and the builder's out folder has none",
         )
     }
+
+    pub(crate) fn installd(&self) -> anyhow::Result<&Path> {
+        self.installd
+            .as_deref()
+            .context("no test engine: MARS_VMTEST_INSTALLD is empty (vmtest/run builds it)")
+    }
+}
+
+fn optional(name: &str) -> Option<PathBuf> {
+    env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
 fn required(name: &str) -> anyhow::Result<PathBuf> {

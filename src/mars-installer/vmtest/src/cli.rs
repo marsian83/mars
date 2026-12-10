@@ -2,15 +2,27 @@ use anyhow::Context;
 
 const USAGE: &str = "usage:
   mars-vmtest list
-  mars-vmtest run [--tier N] [NAME...]
+  mars-vmtest run [--tier N] [--keep-disks] [NAME...]
   mars-vmtest fixtures [NAME...]";
 const DEFAULT_TIER: u8 = 2;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Invocation {
     List,
-    Run { tier: u8, names: Vec<String> },
-    Fixtures { names: Vec<String> },
+    Run {
+        tier: u8,
+        keep: KeepDisks,
+        names: Vec<String>,
+    },
+    Fixtures {
+        names: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeepDisks {
+    OnFailure,
+    Always,
 }
 
 impl Invocation {
@@ -29,16 +41,28 @@ impl Invocation {
     }
 }
 
-fn parse_run(rest: &[String]) -> anyhow::Result<Invocation> {
-    match rest {
-        [flag, tier, names @ ..] if flag == "--tier" => Ok(Invocation::Run {
-            tier: tier.parse().with_context(|| format!("--tier {tier}"))?,
-            names: names.to_vec(),
-        }),
-        names => Ok(Invocation::Run {
-            tier: DEFAULT_TIER,
-            names: names.to_vec(),
-        }),
+fn parse_run(mut rest: &[String]) -> anyhow::Result<Invocation> {
+    let mut tier = DEFAULT_TIER;
+    let mut keep = KeepDisks::OnFailure;
+    loop {
+        match rest {
+            [flag, value, after @ ..] if flag == "--tier" => {
+                tier = value.parse().with_context(|| format!("--tier {value}"))?;
+                rest = after;
+            }
+            [flag, after @ ..] if flag == "--keep-disks" => {
+                keep = KeepDisks::Always;
+                rest = after;
+            }
+            [flag, ..] if flag.starts_with("--") => anyhow::bail!(USAGE),
+            names => {
+                return Ok(Invocation::Run {
+                    tier,
+                    keep,
+                    names: names.to_vec(),
+                });
+            }
+        }
     }
 }
 
@@ -56,6 +80,7 @@ mod tests {
             Invocation::parse(&words("run --tier 3 blank-whole")).unwrap(),
             Invocation::Run {
                 tier: 3,
+                keep: KeepDisks::OnFailure,
                 names: words("blank-whole")
             }
         );
@@ -63,6 +88,15 @@ mod tests {
             Invocation::parse(&words("run")).unwrap(),
             Invocation::Run {
                 tier: DEFAULT_TIER,
+                keep: KeepDisks::OnFailure,
+                names: Vec::new()
+            }
+        );
+        assert_eq!(
+            Invocation::parse(&words("run --keep-disks --tier 1")).unwrap(),
+            Invocation::Run {
+                tier: 1,
+                keep: KeepDisks::Always,
                 names: Vec::new()
             }
         );
@@ -73,5 +107,6 @@ mod tests {
         assert!(Invocation::parse(&words("list extra")).is_err());
         assert!(Invocation::parse(&words("install")).is_err());
         assert!(Invocation::parse(&[]).is_err());
+        assert!(Invocation::parse(&words("run --keep")).is_err());
     }
 }

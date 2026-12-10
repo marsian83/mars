@@ -1,5 +1,6 @@
 mod case;
 mod cut_case;
+mod firmware_boot;
 mod fixture_spec;
 mod graphics_case;
 mod machine_options;
@@ -25,11 +26,13 @@ pub(crate) use case::ScanOnly;
 pub(crate) use cut_case::BootsAfterCut;
 pub(crate) use cut_case::CutCase;
 pub(crate) use cut_case::CutPoint;
+pub(crate) use firmware_boot::FirmwareBoot;
+pub(crate) use firmware_boot::FirmwareKeys;
+pub(crate) use firmware_boot::MenuStep;
 pub(crate) use fixture_spec::Bus;
 pub(crate) use fixture_spec::DiskSpec;
 pub(crate) use fixture_spec::FirmwareKind;
 pub(crate) use fixture_spec::FixtureSpec;
-pub(crate) use graphics_case::FrontEnd;
 pub(crate) use graphics_case::GraphicsCase;
 pub(crate) use machine_options::Graphics;
 pub(crate) use machine_options::MachineOptions;
@@ -48,6 +51,8 @@ pub(crate) struct Matrix {
     pub(crate) cuts: Vec<CutCase>,
     #[serde(default)]
     pub(crate) graphics: Vec<GraphicsCase>,
+    #[serde(default, rename = "firmware_boot")]
+    pub(crate) firmware_boots: Vec<FirmwareBoot>,
     #[serde(skip)]
     pub(crate) fixtures: BTreeMap<String, FixtureSpec>,
 }
@@ -102,7 +107,8 @@ impl Matrix {
             .iter()
             .map(|case| &case.name)
             .chain(self.cuts.iter().map(|cut| &cut.name))
-            .chain(self.graphics.iter().map(|graphics| &graphics.name));
+            .chain(self.graphics.iter().map(|graphics| &graphics.name))
+            .chain(self.firmware_boots.iter().map(|boot| &boot.name));
         for name in all_names {
             if !names.insert(name) {
                 anyhow::bail!("{MATRIX_FILE} names {name} twice");
@@ -124,6 +130,9 @@ impl Matrix {
                     );
                 }
             }
+        }
+        for boot in &self.firmware_boots {
+            self.fixture(&boot.fixture)?;
         }
         for cut in &self.cuts {
             let case = self

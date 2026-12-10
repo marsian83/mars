@@ -16,13 +16,16 @@ need qemu-img qemu-img
 need bsdtar libarchive
 need swtpm swtpm
 [ -e /usr/share/edk2/x64/OVMF_CODE.4m.fd ] || missing+=("OVMF (edk2-ovmf)")
-if [ -z "${MARS_VMTEST_BIN:-}" ]; then
+if [ -z "${MARS_VMTEST_BIN:-}" ] || [ -z "${MARS_VMTEST_INSTALLD:-}" ]; then
     need cargo rust
 fi
 if [ ${#missing[@]} -gt 0 ]; then
     printf 'vmtest needs: %s\n' "${missing[@]}" >&2
     exit 2
 fi
+# only the firmware run with Microsoft's keys needs it; without it that run is skipped
+command -v virt-fw-vars >/dev/null ||
+    echo "vmtest: virt-fw-vars (virt-firmware) missing: the Secure Boot firmware runs will be skipped" >&2
 if [ ! -w /dev/kvm ]; then
     echo "vmtest needs to open /dev/kvm (add this user to the kvm group)" >&2
     exit 2
@@ -42,6 +45,16 @@ if [ -z "$bin" ]; then
     bin=$target/release/mars-vmtest
 fi
 
+# The engine the live boots run is a test build (its test hooks), carried in the guest layer
+# over the ISO's own, so a release ISO never has the hooks
+installd=${MARS_VMTEST_INSTALLD:-}
+if [ -z "$installd" ] && [ "${1:-}" != list ]; then
+    target=$cache/installd-target
+    CARGO_TARGET_DIR=$target cargo build --quiet --release \
+        --manifest-path "$installer/Cargo.toml" --package mars-installd --features test-hooks
+    installd=$target/release/mars-installd
+fi
+
 mkdir -p "$cache" "$out" "$sockets"
 case "${1:-}" in
     list | fixtures | run) ;;
@@ -49,5 +62,5 @@ case "${1:-}" in
 esac
 
 export MARS_VMTEST_DIR=$here MARS_VMTEST_CACHE=$cache MARS_VMTEST_OUT=$out
-export MARS_VMTEST_SOCKETS=$sockets MARS_VMTEST_ISO=$iso
+export MARS_VMTEST_SOCKETS=$sockets MARS_VMTEST_ISO=$iso MARS_VMTEST_INSTALLD=$installd
 exec "$bin" "$@"

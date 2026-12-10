@@ -57,12 +57,6 @@ impl BootVariables {
         Ok(Self { entries, order })
     }
 
-    pub(crate) fn numbered(&self, description: &str) -> Option<u16> {
-        self.kept()
-            .find(|(_, entry)| entry.description == description)
-            .map(|(number, _)| number)
-    }
-
     pub(crate) fn first_kept(&self) -> Option<&BootEntry> {
         self.order
             .iter()

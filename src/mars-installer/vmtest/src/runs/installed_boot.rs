@@ -129,6 +129,8 @@ pub(crate) fn boot_neighbours(
         if !live.wait_for_exit(POWER_DOWN_WAIT)? {
             anyhow::bail!("the live system didn't power off to start {label}");
         }
+        drop(agent);
+        drop(live);
         let mut disk = run.boot_disks(options)?;
         if disk
             .serial

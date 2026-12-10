@@ -396,3 +396,44 @@ fixture = "blank-64g"
 device = "virtio"
 kernel_words = ["mars.installer=text"]
 front_end = "text"
+
+# The ISO started the way a person starts it: the firmware boots the medium (no -kernel, no guest
+# layer), and a credential unit says on ttyS0 when the graphical installer is up.
+[[firmware_boot]]
+name = "firmware-cdrom"
+tier = 2
+fixture = "blank-64g"
+medium = "cdrom"
+
+[[firmware_boot]]
+name = "firmware-usb"
+tier = 2
+fixture = "blank-64g"
+medium = "usb"
+
+# Secure Boot on with Microsoft's keys: shim refuses the MOK-signed boot image until mok.cer is
+# enrolled from the stick in MokManager: OK on the refusal, a key at "Press any key", Enroll key
+# from disk, the first volume, mok.cer (after EFI/), Continue, Yes, Reboot. Each step leaves a
+# screenshot (menu-NN.png); if MokManager's menus move, fix the keys here.
+[[firmware_boot]]
+name = "firmware-secure-boot-mok"
+tier = 3
+fixture = "blank-64g"
+medium = "usb"
+keys = "microsoft"
+menu = [
+    { wait_s = 20 },
+    { key = "ret" },
+    { key = "ret" },
+    { wait_s = 2 },
+    { key = "down" },
+    { key = "ret" },
+    { key = "ret" },
+    { key = "down" },
+    { key = "ret" },
+    { key = "down" },
+    { key = "ret" },
+    { key = "down" },
+    { key = "ret" },
+    { key = "ret" },
+]

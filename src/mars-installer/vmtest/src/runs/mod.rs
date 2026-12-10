@@ -1,5 +1,6 @@
 mod case_run;
 mod cut;
+mod firmware_boot;
 mod graphics;
 mod install;
 mod installed_boot;
@@ -18,10 +19,12 @@ use std::time::UNIX_EPOCH;
 use anyhow::Context;
 
 use self::case_run::CaseRun;
+use crate::cli::KeepDisks;
 use crate::fixtures;
 use crate::fixtures::BuiltFixture;
 use crate::matrix::Case;
 use crate::matrix::CutCase;
+use crate::matrix::FirmwareBoot;
 use crate::matrix::GraphicsCase;
 use crate::matrix::Matrix;
 use crate::qemu::LiveIso;
@@ -40,6 +43,7 @@ pub(crate) enum Selected<'matrix> {
         case: &'matrix Case,
     },
     Graphics(&'matrix GraphicsCase),
+    FirmwareBoot(&'matrix FirmwareBoot),
 }
 
 impl Selected<'_> {
@@ -48,6 +52,7 @@ impl Selected<'_> {
             Self::Install(case) => &case.name,
             Self::Cut { cut, .. } => &cut.name,
             Self::Graphics(graphics) => &graphics.name,
+            Self::FirmwareBoot(boot) => &boot.name,
         }
     }
 
@@ -56,6 +61,7 @@ impl Selected<'_> {
             Self::Install(case) => case.tier,
             Self::Cut { cut, .. } => cut.tier,
             Self::Graphics(graphics) => graphics.tier,
+            Self::FirmwareBoot(boot) => boot.tier,
         }
     }
 
@@ -63,6 +69,7 @@ impl Selected<'_> {
         match self {
             Self::Install(case) | Self::Cut { case, .. } => &case.fixture,
             Self::Graphics(graphics) => &graphics.fixture,
+            Self::FirmwareBoot(boot) => &boot.fixture,
         }
     }
 
@@ -71,6 +78,7 @@ impl Selected<'_> {
             Self::Install(_) => CaseKind::Install,
             Self::Cut { .. } => CaseKind::Cut,
             Self::Graphics(_) => CaseKind::Graphics,
+            Self::FirmwareBoot(_) => CaseKind::FirmwareBoot,
         }
     }
 }
@@ -87,19 +95,28 @@ pub(crate) fn everything(matrix: &Matrix) -> anyhow::Result<Vec<Selected<'_>>> {
         .graphics
         .iter()
         .map(|graphics| Ok(Selected::Graphics(graphics)));
-    installs.chain(cuts).chain(graphics).collect()
+    let firmware_boots = matrix
+        .firmware_boots
+        .iter()
+        .map(|boot| Ok(Selected::FirmwareBoot(boot)));
+    installs
+        .chain(cuts)
+        .chain(graphics)
+        .chain(firmware_boots)
+        .collect()
 }
 
 pub(crate) fn run_selected(
     workspace: &Workspace,
     matrix: &Matrix,
     tier: u8,
+    keep: KeepDisks,
     names: &[String],
 ) -> anyhow::Result<bool> {
     let all = everything(matrix)?;
     for name in names {
         if !all.iter().any(|selected| selected.name() == name) {
-            anyhow::bail!("no case, cut or graphics run named {name}");
+            anyhow::bail!("no case, cut, graphics or firmware run named {name}");
         }
     }
     let selected: Vec<Selected<'_>> = all
@@ -122,8 +139,15 @@ pub(crate) fn run_selected(
     ))?;
     let mut fixtures = BTreeMap::new();
     let mut reports = Vec::new();
+    let place = Place {
+        workspace,
+        matrix,
+        live: &live,
+        out: &out,
+        keep,
+    };
     for item in &selected {
-        let report = run_one(workspace, matrix, &live, &out, item, &mut fixtures);
+        let report = run_one(&place, item, &mut fixtures);
         report::say(&report.summary())?;
         reports.push(report);
         report::write(&out, &reports)?;
@@ -151,29 +175,60 @@ pub(crate) fn build_fixtures(
     Ok(())
 }
 
+struct Place<'run> {
+    workspace: &'run Workspace,
+    matrix: &'run Matrix,
+    live: &'run LiveIso,
+    out: &'run Path,
+    keep: KeepDisks,
+}
+
 fn run_one(
-    workspace: &Workspace,
-    matrix: &Matrix,
-    live: &LiveIso,
-    out: &Path,
+    place: &Place<'_>,
     item: &Selected<'_>,
     fixtures: &mut BTreeMap<String, BuiltFixture>,
 ) -> CaseReport {
-    let logs = out.join(item.name());
+    let logs = place.out.join(item.name());
     let mut timings = Timings::default();
-    let result = built(workspace, matrix, live, item.fixture(), fixtures).and_then(|fixture| {
-        let mut run = CaseRun::new(workspace, live, fixture, logs.clone())?;
-        let verdict = run_item(&mut run, matrix, item);
-        timings = mem::take(&mut run.timings);
-        verdict
-    });
+    let outcome = match built(
+        place.workspace,
+        place.matrix,
+        place.live,
+        item.fixture(),
+        fixtures,
+    ) {
+        Ok(fixture) => run_on(place, fixture, &logs, item, &mut timings),
+        Err(error) => Outcome::from_result(Err(error)),
+    };
     CaseReport {
         name: item.name().to_owned(),
         kind: item.kind(),
-        outcome: Outcome::from_result(result),
+        outcome,
         timings,
         logs,
     }
+}
+
+fn run_on(
+    place: &Place<'_>,
+    fixture: &BuiltFixture,
+    logs: &Path,
+    item: &Selected<'_>,
+    timings: &mut Timings,
+) -> Outcome {
+    let mut run = match CaseRun::new(place.workspace, place.live, fixture, logs.to_owned()) {
+        Ok(run) => run,
+        Err(error) => return Outcome::from_result(Err(error)),
+    };
+    let outcome = Outcome::from_result(run_item(&mut run, place.matrix, item));
+    *timings = mem::take(&mut run.timings);
+    if place.keep == KeepDisks::OnFailure
+        && outcome.counts_as_passed()
+        && let Err(error) = run.discard_disks()
+    {
+        return Outcome::from_result(Err(error));
+    }
+    outcome
 }
 
 fn run_item(
@@ -189,6 +244,7 @@ fn run_item(
             cut::run(run, cut, case, &matrix.answers_for(case)).map(Verdict::Checked)
         }
         Selected::Graphics(graphics) => graphics::run(run, graphics),
+        Selected::FirmwareBoot(boot) => firmware_boot::run(run, boot),
     }
 }
 

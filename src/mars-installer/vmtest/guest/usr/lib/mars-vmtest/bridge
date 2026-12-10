@@ -8,6 +8,8 @@ import time
 PORT = "/dev/virtio-ports/org.mars.install.test"
 ENGINE = "/run/mars-install/engine.sock"
 CONNECT_TRIES = 300
+# a virtio port reads as end-of-file while no host is connected: wait for one, don't exit
+HOST_AWAY_PAUSE = 0.5
 
 
 def connect_engine():
@@ -25,7 +27,22 @@ def connect_engine():
 
 def write_all(fd, data):
     while data:
-        data = data[os.write(fd, data):]
+        try:
+            data = data[os.write(fd, data):]
+        except BlockingIOError:
+            select.select([], [fd], [])
+
+
+def first_data(port):
+    while True:
+        select.select([port], [], [])
+        try:
+            data = os.read(port, 65536)
+        except BlockingIOError:
+            continue
+        if data:
+            return data
+        time.sleep(HOST_AWAY_PAUSE)
 
 
 def pump(port, first):
@@ -37,10 +54,14 @@ def pump(port, first):
         while True:
             ready, _, _ = select.select([port, engine], [], [])
             if port in ready:
-                data = os.read(port, 65536)
-                if not data:
+                try:
+                    data = os.read(port, 65536)
+                except BlockingIOError:
+                    data = None
+                if data == b"":
                     return
-                engine.sendall(data)
+                if data:
+                    engine.sendall(data)
             if engine in ready:
                 data = engine.recv(65536)
                 if not data:
@@ -49,10 +70,9 @@ def pump(port, first):
 
 
 def main():
-    port = os.open(PORT, os.O_RDWR)
-    first = os.read(port, 65536)
-    if first:
-        pump(port, first)
+    port = os.open(PORT, os.O_RDWR | os.O_NONBLOCK)
+    while True:
+        pump(port, first_data(port))
 
 
 main()
