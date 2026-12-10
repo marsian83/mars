@@ -993,6 +993,7 @@ dependencies = [
  "mars-core-keyring",
  "mars-core-kit",
  "mars-core-launch",
+ "mars-core-launcher",
  "mars-core-lock",
  "mars-core-media",
  "mars-core-proto",
@@ -1457,6 +1458,36 @@ dependencies = [
  "mars-core-proto",
  "serde",
  "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-launcher"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-bluetooth",
+ "mars-core-display",
+ "mars-core-hypr",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-testkit",
+ "mars-core-welcome",
+ "mars-core-wifi",
+ "mars-fetch",
+ "mars-textmatch",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "regex",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
  "tokio",
 ]
 

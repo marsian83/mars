@@ -30,7 +30,7 @@ pub(super) fn kind_name(kind: &str) -> &'static str {
 }
 
 #[must_use]
-pub(crate) fn glyph(kind: &str) -> &'static str {
+pub fn glyph(kind: &str) -> &'static str {
     if kind == "timer" {
         GLYPH_TIMER
     } else {
@@ -39,7 +39,7 @@ pub(crate) fn glyph(kind: &str) -> &'static str {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Pending {
+pub struct Pending {
     pub id: String,
     pub due: f64,
     pub kind: String,
@@ -49,7 +49,7 @@ pub(crate) struct Pending {
 }
 
 #[must_use]
-pub(crate) fn load(path: &Path) -> Vec<Pending> {
+pub fn load(path: &Path) -> Vec<Pending> {
     let Ok(text) = fs::read(path) else {
         return vec![];
     };
@@ -76,7 +76,7 @@ pub(super) fn pending_of(entry: &Value) -> Option<Pending> {
 }
 
 #[must_use]
-pub(crate) fn title(pending: &Pending) -> String {
+pub fn title(pending: &Pending) -> String {
     if !pending.label.is_empty() {
         return pending.label.clone();
     }

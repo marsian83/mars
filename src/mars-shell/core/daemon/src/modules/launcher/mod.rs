@@ -30,8 +30,8 @@ mod things;
 mod timer_commands;
 mod timer_file;
 mod timer_units;
-pub(super) mod timers;
-pub(super) mod when;
+pub mod timers;
+pub mod when;
 mod zen_tabs;
 
 use mars_core_proto::Kind;
@@ -42,7 +42,7 @@ use crate::module::Ctx;
 use crate::module::Module;
 use runner::Runner;
 
-pub(super) struct Launcher;
+pub struct Launcher;
 
 impl Module for Launcher {
     fn id(&self) -> &'static str {
