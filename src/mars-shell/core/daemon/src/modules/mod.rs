@@ -56,7 +56,6 @@ mod settings;
 mod setup;
 mod sounds;
 mod spawn;
-mod startup;
 mod store;
 mod terminal;
 mod test;
@@ -74,6 +73,7 @@ use std::sync::Arc;
 use crate::module::Module;
 use mars_core_inbox::modules::inbox;
 use mars_core_media::modules::media;
+use mars_core_startup::modules::startup;
 use mars_core_vpn::modules::vpn;
 use mars_core_wifi::modules::wifi;
 

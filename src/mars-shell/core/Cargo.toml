@@ -6,6 +6,7 @@ members = [
     "testkit",
     "modules/inbox",
     "modules/media",
+    "modules/startup",
     "modules/vpn",
     "modules/wifi",
     "daemon",
@@ -35,6 +36,7 @@ mars-core-kit = { path = "kit" }
 mars-core-testkit = { path = "testkit" }
 mars-core-inbox = { path = "modules/inbox" }
 mars-core-media = { path = "modules/media" }
+mars-core-startup = { path = "modules/startup" }
 mars-core-vpn = { path = "modules/vpn" }
 mars-core-wifi = { path = "modules/wifi" }
 mars-textmatch = { path = "textmatch" }

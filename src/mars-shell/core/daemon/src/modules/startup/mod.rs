@@ -31,7 +31,7 @@ use places::Places;
 
 const ENTRIES: &str = "startup.entries";
 
-pub(super) struct Startup;
+pub struct Startup;
 
 impl Module for Startup {
     fn id(&self) -> &'static str {
