@@ -217,7 +217,7 @@ fn an_app_opening_becomes_an_entry_and_a_link_goes_to_the_xdg_open_past_the_shim
         link_program("weird:thing".into(), || Some("/bin/xdg-open".into())).unwrap(),
         Program::Command {
             argv: vec!["/bin/xdg-open".into(), "weird:thing".into()],
-            started: Started::as_app(),
+            started: Started::PastShims,
         }
     );
     assert_eq!(
@@ -253,6 +253,7 @@ fn a_command_as_an_app_gets_a_scope_named_after_its_program() {
                 source_path: None,
             }),
             intent: None,
+            past_shims: false,
         }]
     );
     let terminal = launched(
@@ -345,6 +346,7 @@ fn an_app_starts_its_expanded_exec_line_in_a_scope_named_after_its_entry() {
                 source_path: Some("/usr/share/applications/org.gnome.TextEditor.desktop".into()),
             }),
             intent: None,
+            past_shims: false,
         }]
     );
     let action = launched(

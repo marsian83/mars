@@ -18,10 +18,13 @@ kept or watched. CPU model, cores and graphics come from Activity's `Specs`, the
   and the kernel keep (a 32 GB machine reports about 31 GB). `MemTotal` only where
   `/sys/devices/system/memory` can't be read.
 - Disk: `RootSpace`, the root filesystem, free as `f_bavail` (what a user can still write).
-- Mars version: what `setup.sh` deployed, `~/.local/state/mars/deployed` ("SHORT-HASH[+changes]
-  EPOCH", written at the end of each run; `+changes` when the tree differed from HEAD), so the
-  time is `deployed`, when it was updated. Without that file (an installed package), core's own
-  build id (`hub::build_id`: `MARS_BUILD` at compile time, the package's version), with no time.
+- Mars version: `{version, changes, deployed}` either way. In a dev prefix (one holding
+  `$MARS_PREFIX/share/mars/dev-checkout`), what `setup.sh` deployed,
+  `~/.local/state/mars/deployed` ("SHORT-HASH[+changes] EPOCH", written at the end of each run;
+  `+changes` when the tree differed from HEAD), so the time is `deployed`, when it was updated.
+  Otherwise (an installed package, where that file may be left from a checkout the machine no
+  longer runs) core's own build id (`hub::build_id`: `MARS_BUILD` at compile time, the
+  package's version), `deployed` null.
   Nothing runs git: an installed Mars has no checkout.
 - Hardware reads all of Activity's `Specs` (its NPU and disk model too, unshown here): `Specs`
   has no way to read only some parts without a parameter nobody else needs.

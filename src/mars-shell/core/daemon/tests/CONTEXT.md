@@ -2,7 +2,9 @@
 
 Each file here is its own test crate, run against a real `mars-core` binary started with
 `--profile test` in a temp directory of its own (`common::Core`). The test profile sets the
-parent-death signal, so a core never outlives the test that started it.
+parent-death signal, so a core never outlives the test that started it. Its `MARS_PREFIX` is an
+empty folder unless the test passes its own: a test core never reads the machine's installed
+data (`/usr/share/mars`), and a test that needs some builds a prefix holding just that.
 
 ## Conventions every test file follows
 
@@ -153,7 +155,8 @@ process's `comm` into another name (as Steam's exit would take it away), and the
 Core runs `hypr,gamemode` plus the follower on a `Desk`; focus moves onto a Steam game and off
 it. The notify core is on a private session bus (its own name, never the real server), with
 `XDG_STATE_HOME` in the desk, so the test can see that no DND file is written, and a fake
-`pw-play` first on PATH, which is how a note's sound is seen (`sounds` plays through it). Notes
+`pw-play` first on PATH, which is how a note's sound is seen (`sounds` plays through it, from
+the repo's freedesktop catalog copied into the core's `MARS_PREFIX`). Notes
 are posted with `notify.post`. The clicks core is given a generated WAV; the sound thread
 (named `clicks`) is there once chosen, gone during a game, and back after it with no second
 `clicks.set`. That thread needs libinput on seat0 to open (the `input` group), as the real one

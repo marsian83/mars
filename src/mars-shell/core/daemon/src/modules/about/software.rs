@@ -13,6 +13,7 @@ const VERSION_KEYS: [&str; 3] = ["VERSION", "VERSION_ID", "BUILD_ID"];
 const KERNEL_RELEASE: &str = "/proc/sys/kernel/osrelease";
 const MS_PER_SECOND: i64 = 1000;
 const DEPLOYED: &str = "mars/deployed";
+const DEV_CHECKOUT: &str = "dev-checkout";
 const CHANGES_MARK: &str = "+changes";
 
 #[must_use]
@@ -41,12 +42,19 @@ pub(super) fn kernel_release() -> Option<String> {
 }
 
 pub(super) async fn mars_json() -> Value {
-    if let Ok(deployed) = tokio::fs::read_to_string(xdg::user_state().join(DEPLOYED)).await
-        && let Some(deployed) = deployed_json(&deployed)
-    {
-        return deployed;
-    }
-    json!({"version": hub::build_id(), "changes": false})
+    deployed_from_checkout().await.unwrap_or_else(
+        || json!({"version": hub::build_id(), "changes": false, "deployed": Value::Null}),
+    )
+}
+
+async fn deployed_from_checkout() -> Option<Value> {
+    tokio::fs::metadata(mars_prefix::share().join(DEV_CHECKOUT))
+        .await
+        .ok()?;
+    let line = tokio::fs::read_to_string(xdg::user_state().join(DEPLOYED))
+        .await
+        .ok()?;
+    deployed_json(&line)
 }
 
 fn deployed_json(line: &str) -> Option<Value> {

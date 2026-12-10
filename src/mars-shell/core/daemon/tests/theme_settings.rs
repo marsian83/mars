@@ -297,7 +297,7 @@ fn choosing_a_scheme_writes_settings_and_runs_mars_theme() {
 #[test]
 fn with_nothing_chosen_the_shown_file_is_what_mars_theme_linked() {
     let home = Home::new("linked");
-    std::os::unix::fs::symlink(
+    symlink(
         "/pictures/before.png",
         home.path(".config/mars/theme/wallpaper"),
     )

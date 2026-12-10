@@ -20,7 +20,7 @@ use crate::util::xdg;
 
 const FILE_ORIGIN: &str = "file:";
 const WALLPAPER_LINK: &str = "wallpaper";
-const SHIPPED_WALLPAPERS: &str = "/usr/share/mars/wallpapers";
+const SHIPPED_WALLPAPERS: &str = "wallpapers";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Busy {
@@ -63,7 +63,9 @@ fn linked_wallpaper() -> Option<PathBuf> {
 
 fn shipped_origin() -> Option<String> {
     let linked = linked_wallpaper()?;
-    let origin = linked.strip_prefix(SHIPPED_WALLPAPERS).ok()?;
+    let origin = linked
+        .strip_prefix(mars_prefix::share().join(SHIPPED_WALLPAPERS))
+        .ok()?;
     origin.to_str().map(str::to_owned)
 }
 

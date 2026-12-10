@@ -45,6 +45,7 @@ pub(super) struct Runner {
     rows: Vec<Row>,
     row_topics: Followed,
     secure_boot_asks: SecureBootAsks,
+    pictures: Option<PathBuf>,
 }
 
 enum Heard {
@@ -71,6 +72,7 @@ impl Runner {
             rows: Vec::new(),
             row_topics: Followed::idle(&rows::TOPICS),
             secure_boot_asks: SecureBootAsks::default(),
+            pictures: pictures_folder().await,
         };
         runner.follow_what_matters(&ctx.hub);
         runner.settle(ctx).await;
@@ -259,19 +261,27 @@ impl Runner {
     }
 
     fn publish(&self, ctx: &Ctx) {
-        ctx.state(
-            TOPIC,
-            json!({
-                "stage": self.progress.stage,
-                "open": self.showing.welcome_shows(),
-                "trying": self.trying.map(|trying| trying.key),
-                "tried": self.progress.tried,
-                "rows": self.rows,
-                "left": rows::left(&self.rows),
-                "pictures": mars_prefix::share().join(PICTURES_FOLDER),
-            }),
-        );
+        let mut state = json!({
+            "stage": self.progress.stage,
+            "open": self.showing.welcome_shows(),
+            "trying": self.trying.map(|trying| trying.key),
+            "tried": self.progress.tried,
+            "rows": self.rows,
+            "left": rows::left(&self.rows),
+        });
+        if let Some(pictures) = &self.pictures {
+            state["pictures"] = json!(pictures);
+        }
+        ctx.state(TOPIC, state);
     }
+}
+
+async fn pictures_folder() -> Option<PathBuf> {
+    let folder = mars_prefix::share().join(PICTURES_FOLDER);
+    let is_folder = tokio::fs::metadata(&folder)
+        .await
+        .is_ok_and(|meta| meta.is_dir());
+    is_folder.then_some(folder)
 }
 
 fn tell_the_panel(ctx: &Ctx, verb: &str) {

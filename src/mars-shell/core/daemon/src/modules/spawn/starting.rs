@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::activation::{activate, bus_launch_of, reachable_session};
 use super::launches::{command_scope, launches};
+use super::opening::SHIM_GUARD;
 use super::request::{Launch, Program, Request, ScopeFor};
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
@@ -77,6 +78,7 @@ pub(crate) async fn start_in_background(
         cwd: None,
         token: None,
         intent: Some(Intent::NoWindow),
+        past_shims: false,
     };
     start(&launch).await
 }
@@ -89,6 +91,9 @@ async fn start(launch: &Launch) -> Result<(), CmdError> {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     child_env(&mut command, launch.token.as_deref());
+    if launch.past_shims {
+        command.env(SHIM_GUARD, launch.argv[1..].join(" "));
+    }
     if let Some(dir) = launch.cwd.clone().or_else(home_dir) {
         command.current_dir(dir);
     }
