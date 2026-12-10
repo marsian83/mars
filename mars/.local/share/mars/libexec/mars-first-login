@@ -6,6 +6,11 @@
 #   ~/.config/hypr/user.lua         the person's own Hyprland lines, loaded last
 #   ~/.config/hypr/monitors.lua     the screens (mars-core rewrites it from Settings > Arrangement)
 #   ~/.config/hypr/idle-steps.conf  hypridle's steps (mars-core rewrites them from Settings)
+#   ~/.local/share/dbus-1/services  a link to each of share/mars/dbus: the notification daemon's,
+#                                   gnome-keyring's prompters' and FileManager1's names, which
+#                                   other packages also serve, so they are put in front per
+#                                   account; FileManager1's only while Settings leaves Files the
+#                                   file manager ([files] file_manager)
 # An account new to Mars (no state folder yet) also gets the Welcome at its first login, and
 # starts with dictation off: nothing of it downloads until it is turned on.
 set -u
@@ -68,4 +73,32 @@ if [ ! -e "$hypr/idle-steps.conf" ]; then
   fi
   printf '%s\n' "$steps" | create "$hypr/idle-steps.conf"
 fi
+
+# Settings > Files' "file manager" switch, read as mars-core reads it: anything but a plain false
+# in a [files] table is on, an inline `files = {..}` too
+file_manager_off() {
+  python3 -I - "$config/mars/settings.toml" <<'EOF'
+import re, sys, tomllib
+try:
+    text = open(sys.argv[1], encoding="utf-8").read()
+    files = tomllib.loads(text).get("files")
+except (OSError, ValueError):
+    sys.exit(1)
+root_keys = re.split(r"(?m)^\s*\[", text, maxsplit=1)[0]
+inline = re.search(r"""(?m)^\s*(files|"files"|'files')\s*=""", root_keys)
+sys.exit(0 if isinstance(files, dict) and not inline and files.get("file_manager") is False else 1)
+EOF
+}
+
+services=${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services
+for source in "$prefix"/share/mars/dbus/*.service; do
+  [ -e "$source" ] || continue
+  link=$services/${source##*/}
+  if [ "${source##*/}" = org.freedesktop.FileManager1.service ] && file_manager_off; then
+    # (switched off: the other file manager's own file serves the name, once the bus rereads them)
+    [ "$(readlink "$link")" = "$source" ] && rm -f "$link"
+    continue
+  fi
+  [ -e "$link" ] || [ -L "$link" ] || { mkdir -p "$services" && ln -sT "$source" "$link"; }
+done
 exit 0
