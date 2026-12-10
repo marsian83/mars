@@ -90,7 +90,6 @@ qt_add_qml_module(mars-ui
         src/installer/catalog.h src/installer/catalog.cpp
         src/installer/wifi.h src/installer/wifi.cpp
         src/installer/livekeyboard.h src/installer/livekeyboard.cpp
-        src/installer/repairterminal.h src/installer/repairterminal.cpp
         src/core/rowmodel.h src/core/rowmodel.cpp
         src/core/clienttopics.cpp src/core/clientlog.h
         src/core/corehandle.h src/core/corehandle.cpp
