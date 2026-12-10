@@ -979,6 +979,7 @@ dependencies = [
  "mars-core-lock",
  "mars-core-media",
  "mars-core-proto",
+ "mars-core-record",
  "mars-core-secureboot",
  "mars-core-startup",
  "mars-core-testkit",
@@ -1206,6 +1207,17 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "mars-core-record"
+version = "0.1.0"
+dependencies = [
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

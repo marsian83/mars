@@ -16,6 +16,7 @@ mars-core-inbox.workspace = true
 mars-core-keyring.workspace = true
 mars-core-lock.workspace = true
 mars-core-media.workspace = true
+mars-core-record.workspace = true
 mars-core-secureboot.workspace = true
 mars-core-startup.workspace = true
 mars-core-users.workspace = true
