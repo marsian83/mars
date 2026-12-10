@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # The install layout (docs/INSTALL-LAYOUT.md), laid out in a scratch folder: `make install` (a
 # package's tree), `make dev-install` (links into this checkout, run twice, then with a build
-# gone), `make dev-uninstall`, and mars-first-login on an empty home and on homes set up before
-# the prefix. Builds nothing, needs no root, touches nothing outside the scratch folder.
+# gone), `make dev-uninstall`, mars-first-login on an empty home and on homes set up before
+# the prefix, ~/.zshrc's loading, and tools/move-defaults on a home of stow's links. Builds nothing, needs no root, touches nothing outside the scratch folder.
 # Prints "ok" and "FAIL" lines; exits 1 on any FAIL.
 set -uo pipefail
 repo=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd -P)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/mars-install-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME PREFIX DESTDIR SYSCONFDIR PROJECTS MAKEFLAGS MARS_PREFIX
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME ZDOTDIR PREFIX DESTDIR SYSCONFDIR PROJECTS MAKEFLAGS MARS_PREFIX
 failed=0
 ok() { printf 'ok    %s\n' "$1"; }
 fail() { printf 'FAIL  %s%s\n' "$1" "${2:+: $2}"; failed=1; }
@@ -66,8 +66,13 @@ lines "packaged layout" "$(
   share/applications/com.marslinux.settings.desktop share/xdg-desktop-portal/portals/mars.portal \
   share/pipewire/mars-microphone.conf share/pipewire/client.conf.d/mars-core.conf \
   share/wireplumber/wireplumber.conf.d/50-mars-camera.conf \
-  share/wireplumber/scripts/mars/bt-switch-on-connect.lua share/uwsm/env-hyprland.d/50-mars
-  missing "$dest" etc/xdg/xdg-desktop-portal/hyprland-portals.conf
+  share/wireplumber/scripts/mars/bt-switch-on-connect.lua share/uwsm/env-hyprland.d/50-mars \
+  share/mars/zsh/zshrc share/mars/zsh/setup.zsh share/mars/zsh/aliases.zsh share/mars/zsh/user-zshrc \
+  share/mars/ghostty/config share/mars/foot/foot.ini share/mars/btop/btop.conf \
+  share/mars/vscode/settings.json share/mars/vscode/ethereum.png share/mars/vscode/code-flags.conf \
+  share/mars/electron/electron-flags.conf
+  missing "$dest" etc/xdg/xdg-desktop-portal/hyprland-portals.conf etc/xdg/gtk-3.0/settings.ini \
+    etc/xdg/gtk-4.0/settings.ini etc/makepkg.conf.d/mars.conf
 )"
 expect "scripts stay executable" test -x "$u/lib/mars/bin/mars-theme" -a -x "$u/lib/mars/libexec/mars-first-login"
 expect "data is not executable" test ! -x "$u/share/mars/features.toml"
@@ -125,6 +130,7 @@ if run_make "$tmp/opt.log" install-desktop PREFIX=/opt/mars DESTDIR="$tmp/opt"; 
   expect "PREFIX=/opt/mars renders /opt/mars" grep -qx 'ExecStart=/opt/mars/bin/mars-core --profile live' \
     "$tmp/opt/opt/mars/lib/systemd/user/mars-core.service"
   expect "its /etc file under the prefix" test -f "$tmp/opt/opt/mars/etc/xdg/xdg-desktop-portal/hyprland-portals.conf"
+  expect "makepkg's too" test -f "$tmp/opt/opt/mars/etc/makepkg.conf.d/mars.conf"
 else
   fail "make install-desktop PREFIX=/opt/mars" "$(cat "$tmp/opt.log")"
 fi
@@ -151,6 +157,8 @@ expect "share/mars/hypr links to the checkout" links_to "$dev/share/mars/hypr" "
 expect "share/mars/theme links to the checkout" links_to "$dev/share/mars/theme" "$repo/theme"
 expect "lib/mars/bin links to the checkout" links_to "$dev/lib/mars/bin" "$repo/mars/.local/share/mars/bin"
 expect "bin/mars-theme reaches the script" links_to "$dev/bin/mars-theme" "$repo/mars/.local/share/mars/bin/mars-theme"
+expect "share/mars/zsh/setup.zsh links to the checkout's zshrc" links_to "$dev/share/mars/zsh/setup.zsh" "$repo/zsh/.zshrc"
+expect "GTK's settings in the prefix's etc/xdg" links_to "$dev/etc/xdg/gtk-4.0/settings.ini" "$repo/gtk/.config/gtk-4.0/settings.ini"
 expect "lib/mars/dictate links to the checkout" links_to "$dev/lib/mars/dictate" "$repo/src/mars-dictate"
 expect "the build shims are there" links_to "$dev/lib/mars/shims/cargo" "$repo/mars/.local/share/mars/shims/cargo"
 expect "dev-only helpers are there" test -L "$dev/lib/mars/libexec/mars-plugins-repair"
@@ -171,6 +179,8 @@ expect "FileManager1's is left to mars-first-login" test ! -e "$services/org.fre
   -a ! -L "$services/org.freedesktop.FileManager1.service"
 expect "bin/mars-app is there" links_to "$dev/bin/mars-app" "$repo/mars/.local/share/mars/bin/mars-app"
 expect "environment.d names the prefix" grep -qx "MARS_PREFIX=$dev" "$home/.config/environment.d/50-mars.conf"
+expect "and its etc/xdg first in XDG_CONFIG_DIRS" grep -qxF "XDG_CONFIG_DIRS=$dev/etc/xdg:\${XDG_CONFIG_DIRS:-/etc/xdg}" \
+  "$home/.config/environment.d/50-mars.conf"
 expect "the env file names the prefix" grep -qF "MARS_PREFIX=\${MARS_PREFIX:-$dev}" "$dev/share/uwsm/env-hyprland.d/50-mars"
 lines "no @MARS_PREFIX@ left (dev)" "$(grep -rl '@MARS_PREFIX@' "$dev" "$home")"
 lines "links resolve (dev)" "$(find "$dev" "$home" -xtype l)"
@@ -215,16 +225,31 @@ expect "hyprland.lua requires Mars's settings under MARS_PREFIX" grep -qF '"/sha
 expect "hyprland.lua reads MARS_PREFIX at load" grep -qF 'os.getenv("MARS_PREFIX")' "$fl/.config/hypr/hyprland.lua"
 lines "its files are made" "$(missing "$fl" .config/hypr/user.lua .config/hypr/monitors.lua \
   .config/hypr/idle-steps.conf .local/state/mars/welcome.json)"
+expect "~/.zshrc loads Mars's" cmp -s "$fl/.zshrc" "$repo/zsh/user-zshrc"
+expect "foot's config includes Mars's" grep -qx "include=$u/share/mars/foot/foot.ini" "$fl/.config/foot/foot.ini"
+expect "Ghostty's names Mars's, then the person's" test "$(grep '^config-file' "$fl/.config/ghostty/config")" = \
+  "$(printf 'config-file = %s\nconfig-file = ?user' "$u/share/mars/ghostty/config")"
+copied=$(for pair in btop/btop.conf:.config/btop/btop.conf vscode/settings.json:.config/Code/User/settings.json \
+  vscode/code-flags.conf:.config/code-flags.conf electron/electron-flags.conf:.config/electron-flags.conf; do
+  cmp -s "$u/share/mars/${pair%%:*}" "$fl/${pair#*:}" && [ ! -L "$fl/${pair#*:}" ] || echo "${pair#*:}"
+done)
+lines "btop, VS Code and the flags get a copy of Mars's" "$copied"
+expect "VS Code's picture is a link to Mars's" test "$(readlink "$fl/.config/Code/User/ethereum.png")" = "$u/share/mars/vscode/ethereum.png"
+expect "no makepkg.conf over a package's /etc" test ! -e "$fl/.config/pacman/makepkg.conf"
 expect "dictation starts off" grep -qx 'off = \["dictation"\]' "$fl/.config/mars/settings.toml"
 fl_services=$fl/.local/share/dbus-1/services
 expect "it links the notification daemon's D-Bus name" test "$(readlink "$fl_services/org.freedesktop.Notifications.service")" = \
   "$u/share/mars/dbus/org.freedesktop.Notifications.service"
 expect "and FileManager1's" test -L "$fl_services/org.freedesktop.FileManager1.service"
 echo '-- mine' >>"$fl/.config/hypr/user.lua"
+echo '# mine' >>"$fl/.zshrc"
+echo '# mine' >"$fl/.config/btop/btop.conf"
 echo '-- mine' >"$fl/.config/hypr/hyprland.lua"
 cp "$fl/.config/mars/settings.toml" "$tmp/settings-before"
 first_login
 expect "a second run never writes over them" grep -qx -- '-- mine' "$fl/.config/hypr/user.lua"
+expect "nor over ~/.zshrc" grep -qx '# mine' "$fl/.zshrc"
+expect "nor over a copy the app rewrote" test "$(cat "$fl/.config/btop/btop.conf")" = '# mine'
 expect "nor over a hyprland.lua of the person's" test "$(cat "$fl/.config/hypr/hyprland.lua")" = '-- mine'
 expect "nor adds to settings.toml" cmp -s "$tmp/settings-before" "$fl/.config/mars/settings.toml"
 printf '# AUTOGENERATED HYPRLAND CONFIG\n' >"$fl/.config/hypr/hyprland.lua"
@@ -311,6 +336,65 @@ if [ -n "$lua" ]; then
 else
   ok "hyprland.lua's fallback (no lua here to load it: skipped)"
 fi
+
+# a prefix whose etc isn't /etc (a dev prefix's): makepkg's settings loaded from home
+opt_home=$tmp/opt-home
+mkdir -p "$opt_home"
+env -u XDG_DATA_HOME HOME="$opt_home" MARS_PREFIX="$tmp/opt/opt/mars" "$repo/mars/.local/share/mars/libexec/mars-first-login"
+expect "a prefix's own etc: makepkg.conf sources its file" \
+  grep -qx "source $tmp/opt/opt/mars/etc/makepkg.conf.d/mars.conf" "$opt_home/.config/pacman/makepkg.conf"
+
+# ── zsh: ~/.zshrc loads the prefix's zshrc, which loads the setup, then the aliases ──
+if command -v zsh >/dev/null; then
+  zp=$tmp/zsh-prefix/share/mars/zsh
+  mkdir -p "$zp" "$tmp/zsh-home"
+  cp "$repo/zsh/zshrc" "$zp/zshrc"
+  echo 'order=(setup)' >"$zp/setup.zsh"
+  echo 'order+=(aliases); alias hi=mars' >"$zp/aliases.zsh"
+  { cat "$repo/zsh/user-zshrc"; echo 'order+=(mine)'; } >"$tmp/zsh-home/.zshrc"
+  got=$(HOME=$tmp/zsh-home MARS_PREFIX=$tmp/zsh-prefix zsh -f -c "source $tmp/zsh-home/.zshrc; print -r -- \$order; alias hi")
+  expect "~/.zshrc loads Mars's setup, then its aliases, then the person's lines" \
+    test "$got" = "$(printf 'setup aliases mine\nhi=mars')"
+  expect "Mars's zshrc parses" zsh -n "$repo/zsh/zshrc"
+  expect "and the ~/.zshrc it starts from" zsh -n "$repo/zsh/user-zshrc"
+else
+  ok "zsh's loading (no zsh here: skipped)"
+fi
+
+# ── tools/move-defaults: stow's links to Mars's defaults become the account's own files ──
+mv_repo=$tmp/mv-checkout mv_home=$tmp/mv-home
+mv_files=(zsh/.zshrc zsh/.oh-my-zsh/custom/aliases.zsh ghostty/.config/ghostty/config foot/.config/foot/foot.ini
+  btop/.config/btop/btop.conf vscode/.config/Code/User/settings.json vscode/.config/Code/User/ethereum.png
+  vscode/.config/code-flags.conf electron/.config/electron-flags.conf mars/.config/pacman/makepkg.conf)
+for f in "${mv_files[@]}"; do
+  mkdir -p "$mv_repo/${f%/*}"
+  cp "$repo/$f" "$mv_repo/$f"
+  mkdir -p "$(dirname "$mv_home/${f#*/}")"
+  ln -s "$mv_repo/$f" "$mv_home/${f#*/}"
+done
+git -C "$mv_repo" init -q && git -C "$mv_repo" add . &&
+  git -C "$mv_repo" -c user.name=Alice -c user.email=alice@example.com commit -qm init
+# written through the links: an installer's lines in .zshrc, an alias, btop's rewrite, foot's edited
+echo 'export PATH="$HOME/.bun/bin:$PATH"' >>"$mv_repo/zsh/.zshrc"
+echo "alias gs='git status'" >>"$mv_repo/zsh/.oh-my-zsh/custom/aliases.zsh"
+echo 'color_theme = "mine"' >"$mv_repo/btop/.config/btop/btop.conf"
+sed -i 's/^pad=.*/pad=2x2/' "$mv_repo/foot/.config/foot/foot.ini"
+move_defaults() { env -u XDG_STATE_HOME HOME="$mv_home" MARS_PREFIX="$u" "$repo/tools/move-defaults" "$mv_repo"; }
+expect "tools/move-defaults runs" move_defaults
+lines "no link into the checkout is left" "$(find "$mv_home" -type l -lname "$mv_repo/*")"
+expect "~/.zshrc: the file that loads Mars's, then the installer's line, then the alias" test "$(cat "$mv_home/.zshrc")" = \
+  "$(cat "$repo/zsh/user-zshrc"; echo 'export PATH="$HOME/.bun/bin:$PATH"'; echo
+  echo '# Your aliases (from ~/.oh-my-zsh/custom/aliases.zsh)'; echo "alias gs='git status'")"
+expect "the aliases' link goes" test ! -e "$mv_home/.oh-my-zsh/custom/aliases.zsh"
+expect "btop keeps what it wrote" test "$(cat "$mv_home/.config/btop/btop.conf")" = 'color_theme = "mine"'
+expect "an edited foot.ini is kept whole" grep -qx 'pad=2x2' "$mv_home/.config/foot/foot.ini"
+expect "an unedited loader's link goes, for mars-first-login" test ! -e "$mv_home/.config/ghostty/config"
+expect "a copy of VS Code's settings" cmp -s "$mv_home/.config/Code/User/settings.json" "$repo/vscode/.config/Code/User/settings.json"
+expect "the checkout's copies are git's again" git -C "$mv_repo" diff --quiet HEAD
+expect "the edited ones are kept aside" test "$(ls "$mv_home/.local/state/mars/moved-defaults" | wc -l)" = 4
+find "$mv_home" "$mv_repo" -path "$mv_repo/.git" -prune -o -printf '%p %y %s\n' | sort >"$tmp/mv-before"
+move_defaults
+lines "run again, it changes nothing" "$(find "$mv_home" "$mv_repo" -path "$mv_repo/.git" -prune -o -printf '%p %y %s\n' | sort | diff "$tmp/mv-before" -)"
 
 # ── mars-refresh (SUPER+SHIFT+R) in a dev prefix: the checkout it names runs its setup.sh ──
 refresh=$tmp/refresh
