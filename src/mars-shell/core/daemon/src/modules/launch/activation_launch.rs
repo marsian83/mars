@@ -6,14 +6,14 @@ use crate::util;
 use crate::util::app_scope::Intent;
 use crate::util::icon_rect::IconRect;
 
-pub(crate) struct ActivationLaunch {
+pub struct ActivationLaunch {
     hub: Hub,
     token: String,
 }
 
 impl ActivationLaunch {
     #[must_use]
-    pub(crate) fn told(
+    pub fn told(
         hub: &Hub,
         desktop_id: &str,
         intent: Option<Intent>,
@@ -35,7 +35,7 @@ impl ActivationLaunch {
         })
     }
 
-    pub(crate) fn failed(self) {
+    pub fn failed(self) {
         let failed = Failed { token: self.token };
         self.hub.tell(MODULE, FAILED, json!(failed));
     }

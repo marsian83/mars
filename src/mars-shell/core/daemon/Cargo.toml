@@ -16,6 +16,7 @@ mars-core-history.workspace = true
 mars-core-hypr-socket.workspace = true
 mars-core-inbox.workspace = true
 mars-core-keyring.workspace = true
+mars-core-launch.workspace = true
 mars-core-lock.workspace = true
 mars-core-media.workspace = true
 mars-core-record.workspace = true
