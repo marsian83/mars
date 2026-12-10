@@ -21,14 +21,14 @@ struct Registered {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Quieters(Arc<Mutex<Vec<Registered>>>);
+pub struct Quieters(Arc<Mutex<Vec<Registered>>>);
 
 impl Quieters {
     fn registered(&self) -> MutexGuard<'_, Vec<Registered>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn register(&self, owner: &str, quieter: Quieter) {
+    pub fn register(&self, owner: &str, quieter: Quieter) {
         let mut quieters = self.registered();
         quieters.retain(|registered| registered.owner != owner);
         quieters.push(Registered {

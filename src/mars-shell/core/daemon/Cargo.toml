@@ -37,6 +37,7 @@ mars-core-launch.workspace = true
 mars-core-launcher.workspace = true
 mars-core-lock.workspace = true
 mars-core-media.workspace = true
+mars-core-notify.workspace = true
 mars-core-record.workspace = true
 mars-core-secureboot.workspace = true
 mars-core-session.workspace = true

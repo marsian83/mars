@@ -999,6 +999,7 @@ dependencies = [
  "mars-core-launcher",
  "mars-core-lock",
  "mars-core-media",
+ "mars-core-notify",
  "mars-core-proto",
  "mars-core-record",
  "mars-core-secureboot",
@@ -1579,6 +1580,23 @@ dependencies = [
  "tokio",
  "zbus",
  "zune-jpeg",
+]
+
+[[package]]
+name = "mars-core-notify"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-sounds",
+ "regex",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
