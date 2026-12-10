@@ -8,7 +8,7 @@ use crate::mailbox::CmdError;
 const PROGRAM: &str = "mars-theme";
 const SETTINGS_OVERRIDE: &str = "MARS_THEME_SETTINGS";
 
-pub(in crate::modules) async fn applied(in_effect: &Path) -> Result<(), CmdError> {
+pub async fn applied(in_effect: &Path) -> Result<(), CmdError> {
     let output = Command::new(PROGRAM)
         .env(SETTINGS_OVERRIDE, in_effect)
         .stdin(Stdio::null())

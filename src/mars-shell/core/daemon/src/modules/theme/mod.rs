@@ -1,6 +1,6 @@
 mod applying;
 mod choosing;
-pub(in crate::modules) mod mars_theme;
+pub mod mars_theme;
 mod trying;
 
 use std::path::Path;
@@ -16,12 +16,12 @@ use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use crate::modules::settings::SettingsWindow;
 use crate::util::inotify::{Event, Inotify, dir_changes};
 use applying::Applier;
-pub(crate) use mars_core_theme_settings::modules::theme::{
+use choosing::Setting;
+pub use mars_core_theme_settings::modules::theme::{
     choice, colors, rendering, schemes, settings_file, trial,
 };
 use rendering::theme_dir;
 use schemes::SCHEMES_TOPIC;
-use choosing::Setting;
 use trial::{Mode, SettingsFiles, TRIAL_FILE};
 
 const COLORS_FILE: &str = "colors.css";
@@ -29,7 +29,7 @@ const SETTLE: Duration = Duration::from_millis(40);
 const MISSING_RETRY: Duration = Duration::from_secs(30);
 const APPLY_TIMEOUT: Duration = Duration::from_mins(3);
 
-pub(super) struct Theme;
+pub struct Theme;
 
 impl Module for Theme {
     fn id(&self) -> &'static str {
@@ -164,7 +164,7 @@ async fn handle(setting: Setting<'_>, cmd: Cmd) {
 }
 
 #[derive(Default)]
-pub(super) struct Shown {
+pub struct Shown {
     without_mtime: Option<Value>,
 }
 

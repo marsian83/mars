@@ -1,4 +1,3 @@
-pub(super) mod theme;
 mod tripwire;
 
 use std::sync::Arc;
@@ -65,6 +64,7 @@ use mars_core_startup::modules::startup;
 use mars_core_store::modules::store;
 use mars_core_terminal::modules::terminal;
 use mars_core_test::modules::test;
+pub(super) use mars_core_theme::modules::theme;
 use mars_core_undone::modules::undone;
 use mars_core_users::modules::users;
 use mars_core_viewer::modules::viewer;

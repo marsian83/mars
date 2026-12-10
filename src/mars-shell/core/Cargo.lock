@@ -1031,6 +1031,7 @@ dependencies = [
  "mars-core-terminal",
  "mars-core-test",
  "mars-core-testkit",
+ "mars-core-theme",
  "mars-core-theme-settings",
  "mars-core-undone",
  "mars-core-users",
@@ -2080,6 +2081,25 @@ name = "mars-core-testkit"
 version = "0.1.0"
 dependencies = [
  "rustix",
+]
+
+[[package]]
+name = "mars-core-theme"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-theme-settings",
+ "mars-core-wallpaper",
+ "mars-wallpaper-collections",
+ "regex",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml_edit",
 ]
 
 [[package]]
