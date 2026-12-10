@@ -1,15 +1,17 @@
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::path::PathBuf;
+
+use mars_install_proto::CatalogKeyboard;
+use mars_install_proto::CatalogZone;
 
 const UTF8_CHARSET: &str = "UTF-8";
 const THEME_SUFFIX: &str = ".toml";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnswerRules {
-    pub zoneinfo_dir: PathBuf,
-    pub keymaps_dir: PathBuf,
+    pub keyboards: Vec<CatalogKeyboard>,
+    pub zones: Vec<CatalogZone>,
     pub locales: Vec<String>,
     pub themes: Vec<String>,
 }

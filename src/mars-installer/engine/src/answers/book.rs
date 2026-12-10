@@ -17,11 +17,9 @@ use super::UserAccount;
 use super::account;
 use super::copilot_key;
 use super::hostname;
-use super::keymap;
 use super::passphrase;
 use super::passphrase::PassphraseAnswer;
 use super::passphrase::PassphraseContext;
-use super::timezone;
 use super::username;
 
 const ALWAYS_NEEDED: [AnswerKind; 5] = [
@@ -39,7 +37,7 @@ pub struct AnswerBook {
     zone: Option<String>,
     hostname: Option<String>,
     user: Option<UserAccount>,
-    passphrase: Option<PassphraseEntry>,
+    passphrase: Option<PassphraseChoice>,
     theme: Option<String>,
     copy_wifi: Option<bool>,
     secure_boot_after_first_start: Option<bool>,
@@ -57,7 +55,12 @@ enum Typability {
     Unreadable,
 }
 
-struct PassphraseEntry {
+enum PassphraseChoice {
+    Typed(TypedPassphrase),
+    SameAsLogin,
+}
+
+struct TypedPassphrase {
     value: Arc<Secret>,
     accepted_untypable: Vec<usize>,
 }
@@ -113,6 +116,9 @@ impl AnswerBook {
                 accept_weak,
                 accept_untypable,
             } => self.record_passphrase(value, &repeat, accept_weak, accept_untypable)?,
+            Answer::DiskPassphraseSameAsLogin => {
+                self.passphrase = Some(PassphraseChoice::SameAsLogin);
+            }
             Answer::Theme { name } => {
                 in_list(&rules.themes, &name, AnswerProblem::UnknownTheme)?;
                 self.theme = Some(name);
@@ -127,7 +133,7 @@ impl AnswerBook {
     }
 
     fn record_zone(&mut self, rules: &AnswerRules, zone: String) -> Result<(), Vec<AnswerProblem>> {
-        if !timezone::zone_exists(&rules.zoneinfo_dir, &zone) {
+        if !rules.zones.iter().any(|known| known.id == zone) {
             return Err(vec![AnswerProblem::UnknownZone]);
         }
         self.zone = Some(zone);
@@ -147,10 +153,14 @@ impl AnswerBook {
         rules: &AnswerRules,
         choice: KeyboardChoice,
     ) -> Result<Recorded, Vec<AnswerProblem>> {
-        if !keymap::is_layout_name(&choice.layout) || !keymap::is_variant_name(&choice.variant) {
+        let Some(listed) = rules
+            .keyboards
+            .iter()
+            .find(|known| known.layout == choice.layout && known.variant == choice.variant)
+        else {
             return Err(vec![AnswerProblem::UnknownLayout]);
-        }
-        if !keymap::keymap_exists(&rules.keymaps_dir, &choice.keymap) {
+        };
+        if listed.console_keymap != choice.keymap {
             return Err(vec![AnswerProblem::UnknownKeymap]);
         }
         let load = Recorded::LoadKeymap(choice.keymap.clone());
@@ -198,10 +208,10 @@ impl AnswerBook {
         } else {
             passphrase::judge_passphrase(&answer, &context)?
         };
-        self.passphrase = Some(PassphraseEntry {
+        self.passphrase = Some(PassphraseChoice::Typed(TypedPassphrase {
             value: Arc::new(value),
             accepted_untypable: strength.untypable,
-        });
+        }));
         Ok(())
     }
 
@@ -272,20 +282,38 @@ impl AnswerBook {
         statuses
     }
 
+    #[must_use]
+    pub fn passphrase_same_as_login(&self) -> bool {
+        matches!(self.passphrase, Some(PassphraseChoice::SameAsLogin))
+    }
+
     fn passphrase_status(&self) -> Option<AnswerStatus> {
-        let entry = self.passphrase.as_ref()?;
+        let choice = self.passphrase.as_ref()?;
+        if self.keymap_loading() {
+            return Some(AnswerStatus::Checking);
+        }
         let Some(typable) = self.typable() else {
             return Some(invalid(AnswerProblem::KeyboardFirst));
         };
-        let untypable = typable.untypable_positions(entry.value.expose());
-        let accepted = untypable
-            .iter()
-            .all(|position| entry.accepted_untypable.contains(position));
-        Some(if accepted {
+        let problems = match choice {
+            PassphraseChoice::Typed(typed) => typed_problems(typed, typable),
+            PassphraseChoice::SameAsLogin => match &self.user {
+                Some(user) => passphrase::login_password_problems(user.password.expose(), typable),
+                None => vec![AnswerProblem::UserFirst],
+            },
+        };
+        Some(if problems.is_empty() {
             AnswerStatus::Valid
         } else {
-            invalid(AnswerProblem::Untypable)
+            AnswerStatus::Invalid { problems }
         })
+    }
+
+    fn chosen_passphrase(&self) -> Option<&Arc<Secret>> {
+        match self.passphrase.as_ref()? {
+            PassphraseChoice::Typed(typed) => Some(&typed.value),
+            PassphraseChoice::SameAsLogin => Some(&self.user.as_ref()?.password),
+        }
     }
 
     #[must_use]
@@ -301,9 +329,10 @@ impl AnswerBook {
 
     #[must_use]
     pub fn valid_passphrase(&self) -> Option<Arc<Secret>> {
-        let valid = self.passphrase_status() == Some(AnswerStatus::Valid);
-        let entry = self.passphrase.as_ref().filter(|_| valid)?;
-        Some(Arc::clone(&entry.value))
+        if self.passphrase_status() != Some(AnswerStatus::Valid) {
+            return None;
+        }
+        self.chosen_passphrase().map(Arc::clone)
     }
 
     #[must_use]
@@ -341,8 +370,21 @@ fn in_list(list: &[String], value: &str, problem: AnswerProblem) -> Result<(), V
 
 fn keyboard_status(typable: &Typability) -> AnswerStatus {
     match typable {
-        Typability::Loading | Typability::Known(_) => AnswerStatus::Valid,
+        Typability::Loading => AnswerStatus::Checking,
+        Typability::Known(_) => AnswerStatus::Valid,
         Typability::Unreadable => invalid(AnswerProblem::UnknownKeymap),
+    }
+}
+
+fn typed_problems(typed: &TypedPassphrase, typable: &TypableSet) -> Vec<AnswerProblem> {
+    let untypable = typable.untypable_positions(typed.value.expose());
+    let accepted = untypable
+        .iter()
+        .all(|position| typed.accepted_untypable.contains(position));
+    if accepted {
+        Vec::new()
+    } else {
+        vec![AnswerProblem::Untypable]
     }
 }
 

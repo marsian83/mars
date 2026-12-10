@@ -5,28 +5,16 @@ const KEYMAP_SUFFIXES: [&str; 4] = [".map.gz", ".map", ".map.zst", ".map.bz2"];
 const MAX_NAME_BYTES: usize = 64;
 const MAX_KEYMAP_DEPTH: usize = 4;
 
-#[must_use]
-pub(super) fn is_layout_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= MAX_NAME_BYTES && name.bytes().all(is_layout_byte)
+fn is_keymap_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
 }
 
 #[must_use]
-pub(super) fn is_variant_name(name: &str) -> bool {
-    name.len() <= MAX_NAME_BYTES && name.bytes().all(is_layout_byte)
-}
-
-fn is_layout_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
-}
-
-#[must_use]
-pub(super) fn keymap_exists(keymaps_dir: &Path, keymap: &str) -> bool {
+pub fn keymap_exists(keymaps_dir: &Path, keymap: &str) -> bool {
     let well_formed = !keymap.is_empty()
         && keymap.len() <= MAX_NAME_BYTES
         && !keymap.starts_with('.')
-        && keymap
-            .bytes()
-            .all(|byte| is_layout_byte(byte) || byte == b'.');
+        && keymap.bytes().all(is_keymap_byte);
     well_formed && found_below(keymaps_dir, keymap, MAX_KEYMAP_DEPTH)
 }
 
@@ -94,11 +82,5 @@ mod tests {
         ] {
             assert!(!keymap_exists(dir.path(), keymap), "{keymap}");
         }
-    }
-
-    #[test]
-    fn layout_and_variant_names_are_xkb_words() {
-        assert!(is_layout_name("de") && is_variant_name("nodeadkeys") && is_variant_name(""));
-        assert!(!is_layout_name("") && !is_layout_name("us;rm") && !is_variant_name("a b"));
     }
 }

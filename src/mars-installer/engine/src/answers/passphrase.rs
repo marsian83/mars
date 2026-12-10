@@ -83,6 +83,24 @@ pub(super) fn judge_before_keymap(
     Ok(strength)
 }
 
+#[must_use]
+pub(super) fn login_password_problems(password: &str, typable: &TypableSet) -> Vec<AnswerProblem> {
+    let answer = PassphraseAnswer {
+        value: password,
+        repeat: password,
+        accept_weak: true,
+        accept_untypable: false,
+    };
+    if let Err(problems) = hard_rules(&answer) {
+        return problems;
+    }
+    if typable.untypable_positions(password).is_empty() {
+        Vec::new()
+    } else {
+        vec![AnswerProblem::Untypable]
+    }
+}
+
 fn hard_rules(answer: &PassphraseAnswer<'_>) -> Result<(), Vec<AnswerProblem>> {
     if answer.value.is_empty() {
         return Err(vec![AnswerProblem::Empty]);

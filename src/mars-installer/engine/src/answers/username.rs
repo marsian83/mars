@@ -2,7 +2,7 @@ use mars_install_proto::AnswerProblem;
 
 use super::problems::Problems;
 
-const MAX_USERNAME_CHARS: usize = 32;
+pub(super) const MAX_USERNAME_CHARS: usize = 32;
 const RESERVED_PREFIX: &str = "systemd-";
 const RESERVED: [&str; 61] = [
     "adm",

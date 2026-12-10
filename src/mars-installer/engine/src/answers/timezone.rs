@@ -7,7 +7,7 @@ const MAX_ZONE_BYTES: usize = 128;
 const SHADOW_TREES: [&str; 2] = ["posix", "right"];
 
 #[must_use]
-pub(super) fn zone_exists(zoneinfo_dir: &Path, zone: &str) -> bool {
+pub fn zone_exists(zoneinfo_dir: &Path, zone: &str) -> bool {
     if zone.len() > MAX_ZONE_BYTES {
         return false;
     }

@@ -1,5 +1,5 @@
-use std::fs;
-
+use mars_install_proto::CatalogKeyboard;
+use mars_install_proto::CatalogZone;
 use mars_install_proto::CopilotDefault;
 
 use super::*;
@@ -7,31 +7,26 @@ use super::*;
 const STRONG: &str = "violet anchor drifts under copper lanterns";
 
 struct Rig {
-    _dirs: tempfile::TempDir,
     rules: AnswerRules,
 }
 
 fn rig() -> Rig {
-    let dirs = tempfile::tempdir().unwrap();
-    let zoneinfo_dir = dirs.path().join("zoneinfo");
-    let keymaps_dir = dirs.path().join("keymaps");
-    fs::create_dir_all(zoneinfo_dir.join("Europe")).unwrap();
-    fs::write(zoneinfo_dir.join("Europe/Berlin"), b"TZif2").unwrap();
-    fs::create_dir_all(keymaps_dir.join("i386/qwerty")).unwrap();
-    for keymap in ["us", "de"] {
-        fs::write(
-            keymaps_dir.join(format!("i386/qwerty/{keymap}.map.gz")),
-            b"",
-        )
-        .unwrap();
-    }
+    let keyboard = |layout: &str, name: &str| CatalogKeyboard {
+        layout: layout.to_owned(),
+        variant: String::new(),
+        name: name.to_owned(),
+        console_keymap: layout.to_owned(),
+    };
     let rules = AnswerRules {
-        zoneinfo_dir,
-        keymaps_dir,
+        keyboards: vec![keyboard("us", "English (US)"), keyboard("de", "German")],
+        zones: vec![CatalogZone {
+            id: "Europe/Berlin".to_owned(),
+            country_code: "DE".to_owned(),
+        }],
         locales: vec!["en_US.UTF-8".to_owned()],
         themes: vec!["mars".to_owned()],
     };
-    Rig { _dirs: dirs, rules }
+    Rig { rules }
 }
 
 fn keyboard(keymap: &str) -> Answer {
@@ -109,7 +104,15 @@ fn answers_outside_the_lists_and_dirs_are_refused_with_codes() {
     let rig = rig();
     let mut book = AnswerBook::default();
     let refused = [
-        (keyboard("fr"), AnswerProblem::UnknownKeymap),
+        (keyboard("fr"), AnswerProblem::UnknownLayout),
+        (
+            Answer::Keyboard {
+                layout: "de".to_owned(),
+                variant: String::new(),
+                keymap: "us".to_owned(),
+            },
+            AnswerProblem::UnknownKeymap,
+        ),
         (
             Answer::Language {
                 locale: "xx_XX.UTF-8".to_owned(),
@@ -168,9 +171,7 @@ fn the_passphrase_waits_for_the_keyboard() {
     book.record(&rig.rules, passphrase(STRONG, false)).unwrap();
     assert_eq!(
         book.statuses()[&AnswerKind::DiskPassphrase],
-        AnswerStatus::Invalid {
-            problems: vec![AnswerProblem::KeyboardFirst]
-        }
+        AnswerStatus::Checking
     );
     book.learn_typable("us", Some(TypableSet::printable_ascii()));
     assert_eq!(
@@ -216,7 +217,8 @@ fn a_keymap_the_engine_could_not_read_leaves_the_keyboard_invalid() {
     let mut book = AnswerBook::default();
     book.record(&rig.rules, keyboard("us")).unwrap();
     book.learn_typable("de", Some(TypableSet::printable_ascii()));
-    assert_eq!(book.statuses()[&AnswerKind::Keyboard], AnswerStatus::Valid);
+    assert_eq!(book.statuses()[&AnswerKind::Keyboard], AnswerStatus::Checking);
+    assert!(book.missing(false).contains(&AnswerKind::Keyboard));
     book.learn_typable("us", None);
     assert_eq!(
         book.statuses()[&AnswerKind::Keyboard],
@@ -270,4 +272,41 @@ fn the_meter_scores_against_the_other_answers() {
         strength.feedback[0],
         mars_install_proto::StrengthFeedback::SameAsLogin
     );
+}
+
+#[test]
+fn the_login_password_as_passphrase_follows_the_account_answer() {
+    let rig = rig();
+    let mut book = AnswerBook::default();
+    book.record(&rig.rules, keyboard("us")).unwrap();
+    book.learn_typable("us", Some(TypableSet::printable_ascii()));
+    assert_eq!(
+        book.record(&rig.rules, Answer::DiskPassphraseSameAsLogin),
+        Ok(Recorded::Taken)
+    );
+    assert!(book.passphrase_same_as_login());
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Invalid {
+            problems: vec![AnswerProblem::UserFirst]
+        }
+    );
+    assert!(book.valid_passphrase().is_none());
+    let user = |password: &str| Answer::User {
+        name: "alice".to_owned(),
+        full_name: "Alice Example".to_owned(),
+        password: Secret::new(password.to_owned()),
+    };
+    book.record(&rig.rules, user("hunter2")).unwrap();
+    assert_eq!(book.valid_passphrase().unwrap().expose(), "hunter2");
+    book.record(&rig.rules, user("hunter3 é")).unwrap();
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Invalid {
+            problems: vec![AnswerProblem::Untypable]
+        }
+    );
+    book.record(&rig.rules, passphrase(STRONG, false)).unwrap();
+    assert!(!book.passphrase_same_as_login());
+    assert_eq!(book.valid_passphrase().unwrap().expose(), STRONG);
 }
