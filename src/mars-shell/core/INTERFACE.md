@@ -3683,8 +3683,9 @@ setup.sh writes `{"stage": "first"}` on a run that found no `$XDG_STATE_HOME/mar
 or unreadable file is `finished` (never shown).
 - State `welcome {stage: "first"|"after"|"finished", open: b, trying: null|"launcher"|"overview"|
   "lens"|"shortcuts", tried: [key], rows: [{id: "secureboot"|"github"|"dictation"|"phone"|"fingerprint", state:
-  "todo"|"busy"|"done"|"hidden", detail: s?}], left: i, pictures: path}`. `open` is `welcome` in
-  `ui.shown`. `pictures` is the folder of the window's pictures, `$MARS_PREFIX/share/mars/welcome`.
+  "todo"|"busy"|"done"|"hidden", detail: s?}], left: i, pictures: path?}`. `open` is `welcome` in
+  `ui.shown`. `pictures` is the folder of the window's pictures, `$MARS_PREFIX/share/mars/welcome`,
+  left out when that folder is missing.
   `left` counts rows `todo` or `busy`; rows are kept current while the stage isn't `finished`
   or the welcome is open.
   A row is listed only where it applies, in this order: `secureboot` while `secureboot.applies`
