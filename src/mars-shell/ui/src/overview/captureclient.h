@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QSocketNotifier>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <chrono>
 #include <memory>
@@ -41,6 +42,7 @@ public:
     void start(const QString &screen, const QList<CaptureRequest> &windows);
     void add(const QList<CaptureRequest> &windows);
     void release(const QString &key, quint32 id);
+    void drop(const QStringList &keys);
 
     gbm_device *gbm() const { return m_gbm; }
     zwp_linux_dmabuf_v1 *dmabuf() const { return m_dmabuf; }
@@ -64,6 +66,7 @@ Q_SIGNALS:
     void bufferRemoved(const QString &key, quint32 id);
     void frameReady(const QString &key, quint32 id);
     void sourceGone(const QString &key);
+    void dropped(const QStringList &keys);
 
 private:
     bool connectToCompositor();

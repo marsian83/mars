@@ -2,6 +2,7 @@
 #include "lua.hpp"
 #include "cards.hpp"
 #include "reserve.hpp"
+#include "mars_hypr/icon_rect.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -23,16 +24,6 @@ int ok(lua_State* L) {
     return 1;
 }
 
-std::optional<CBox> rectArg(const std::string& text) {
-    double x = 0, y = 0, w = 0, h = 0;
-    int    used = 0;
-    if (std::sscanf(text.c_str(), " %lf , %lf , %lf , %lf %n", &x, &y, &w, &h, &used) != 4 || sc<size_t>(used) != text.size())
-        return std::nullopt;
-    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) || !std::isfinite(h) || w < 1 || h < 1)
-        return std::nullopt;
-    return CBox{x, y, w, h};
-}
-
 int luaReserve(lua_State* L) {
     const auto TOKEN = stringArg(L, 1);
     if (TOKEN.empty())
@@ -49,7 +40,7 @@ int luaReserve(lua_State* L) {
     }
     std::optional<CBox> from;
     if (const auto TEXT = stringArg(L, 9); !TEXT.empty()) {
-        from = rectArg(TEXT);
+        from = mars_hypr::iconRectOf(TEXT);
         if (!from)
             return fail(L, "from must be x,y,w,h");
     }

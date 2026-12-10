@@ -2,6 +2,8 @@
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "mars_hypr/reach.hpp"
+#include "mars_hypr/icon_rect.hpp"
+#include "mars_hypr/spring.hpp"
 
 #include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
@@ -13,15 +15,18 @@
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprutils/animation/AnimatedVariable.hpp>
 #include <hyprutils/animation/AnimationConfig.hpp>
+#include <hyprutils/animation/Spring.hpp>
 
 #include <any>
 #include <array>
+#include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <unordered_map>
 
 namespace mars_float {
+#include "feels.hpp"
     using Hyprutils::Animation::CBaseAnimatedVariable;
     using SEndCallback = mars_hypr::SPrivate<struct EndCallback, CBaseAnimatedVariable::CallbackFun CBaseAnimatedVariable::*>;
 }
@@ -35,16 +40,17 @@ namespace mars_float {
         using Hyprutils::Animation::SAnimationPropertyConfig;
         using Modifier = std::pair<Render::SRenderModifData::eRenderModifType, std::any>;
 
-        constexpr double      LEAVE_MS          = 280;
-        constexpr double      ARRIVE_MS         = 320;
-        constexpr double      PLAIN_LEAVE_MS    = 200;
-        constexpr double      PLAIN_ARRIVE_MS   = 220;
+        using Clock = std::chrono::steady_clock;
+
         constexpr double      PLAIN_SCALE       = 0.85;
         constexpr double      OVERSHOOT         = 0.03;
         constexpr double      DAMAGE_MARGIN     = 2;
+        constexpr double      ALPHA_STEPS       = 255;
+        constexpr double      REST_PROGRESS     = 0.0005;
+        constexpr double      REST_SPEED        = 0.01;
         constexpr float       SETTLED           = 0.001F;
-        constexpr const char* LEAVE_CURVE       = "mars_float_leave";
-        constexpr const char* ARRIVE_CURVE      = "mars_float_arrive";
+        constexpr const char* LEAVE_SPRING      = "mars_float_leave";
+        constexpr const char* ARRIVE_SPRING     = "mars_float_arrive";
         constexpr const char* SCALE_PASS_NAME   = "CMarsFloatMinimizeScale";
         constexpr const char* RESTORE_PASS_NAME = "CMarsFloatMinimizeRestore";
 
@@ -75,15 +81,16 @@ namespace mars_float {
         };
 
         struct SMotion {
-            PHLWINDOWREF                 window;
-            SP<SAnimationPropertyConfig> config;
-            eWay                         way = eWay::LEAVING;
-            SPose                        from;
-            double                       bounce = 0;
-            std::optional<CBox>          target;
-            std::optional<SMap>          map;
-            CBox                         drawn;
-            bool                         lost = false;
+            PHLWINDOWREF                       window;
+            SP<SAnimationPropertyConfig>       config;
+            eWay                               way      = eWay::LEAVING;
+            double                             progress = 0;
+            double                             speed    = 0;
+            Hyprutils::Animation::SSpringCurve pose;
+            std::optional<CBox>                target;
+            std::optional<SMap>                map;
+            CBox                               drawn;
+            bool                               lost = false;
         };
 
         struct SModifierBefore {
@@ -100,6 +107,7 @@ namespace mars_float {
             CHyprSignalListener                 framePre;
             CHyprSignalListener                 frameStage;
             SP<CEventLoopTimer>                 sweep;
+            Clock::time_point                   stepped;
         };
 
         SMoving moving;
@@ -243,48 +251,55 @@ namespace mars_float {
             return {.centre = PIVOT + (CENTRE - PIVOT) * PLAIN_SCALE, .scale = PLAIN_SCALE};
         }
 
-        double easeIn(double t) {
-            return t * t;
+        double goalOf(const SMotion& m) {
+            return m.way == eWay::LEAVING ? 1 : 0;
         }
 
-        double easeOut(double t) {
-            const double REST = 1 - t;
-            return 1 - REST * REST * REST;
+        bool atRest(const SMotion& m) {
+            return m.progress == goalOf(m) && m.speed == 0;
         }
 
-        double backOut(double t, double bounce) {
-            const double U = t - 1;
-            return 1 + (bounce + 1) * U * U * U + bounce * U * U;
-        }
-
-        double bounceFor(double span) {
-            if (span <= 0)
-                return 0;
-            return std::clamp(0.55 + OVERSHOOT / span / 0.08, 0.5, 3.0);
-        }
-
-        double timeOf(const SMotion& m, const PHLWINDOW& w) {
-            const auto& VAR = fadeOf(w);
-            if (!owns(m, w) || !VAR->isBeingAnimated())
-                return 1;
-            return std::clamp(sc<double>(VAR->getPercent()), 0.0, 1.0);
-        }
-
-        SPose poseOf(const SMotion& m, const PHLWINDOW& w, const SEnd& end) {
-            const double T = timeOf(m, w);
-            if (m.way == eWay::LEAVING) {
-                const double E = easeIn(T);
-                return {.scale = m.from.scale + (end.scale - m.from.scale) * E, .travel = m.from.travel + (1 - m.from.travel) * E};
+        void stepPose(SMotion& m, double seconds) {
+            if (atRest(m))
+                return;
+            const double GOAL  = goalOf(m);
+            float        value = sc<float>(1 + m.progress - GOAL);
+            float        speed = sc<float>(m.speed);
+            Hyprutils::Animation::advanceSpring(value, speed, m.pose, std::chrono::duration<float>(seconds));
+            m.progress = GOAL + value - 1;
+            m.speed    = speed;
+            if (std::abs(m.progress - GOAL) < REST_PROGRESS && std::abs(m.speed) < REST_SPEED) {
+                m.progress = GOAL;
+                m.speed    = 0;
             }
-            return {.scale = m.from.scale + (1 - m.from.scale) * backOut(T, m.bounce), .travel = m.from.travel * (1 - easeOut(T))};
         }
 
-        SPose poseNow(const SMotion& m, const PHLWINDOW& w, const CBox& main) {
-            if (!m.config)
-                return {};
-            if (!owns(m, w))
-                return m.way == eWay::LEAVING ? SPose{.scale = endOf(m, w, main).scale, .travel = 1} : SPose{};
-            return poseOf(m, w, endOf(m, w, main));
+        void advancePoses() {
+            const auto   NOW     = Clock::now();
+            const double SECONDS = std::chrono::duration<double>(NOW - moving.stepped).count();
+            moving.stepped       = NOW;
+            if (SECONDS <= 0)
+                return;
+            for (auto& m : moving.motions)
+                stepPose(m, SECONDS);
+        }
+
+        void wakeClock() {
+            if (std::ranges::all_of(moving.motions, atRest))
+                moving.stepped = Clock::now();
+        }
+
+        SPose poseOf(const SMotion& m, const SEnd& end) {
+            return {.scale = 1 + (end.scale - 1) * m.progress, .travel = std::clamp(m.progress, 0.0, 1.0)};
+        }
+
+        mars_hypr::SSpring leaveShape() {
+            return mars_hypr::springOf(FEEL_LEAVE.response, FEEL_LEAVE.damping);
+        }
+
+        mars_hypr::SSpring arriveShape(double scaleSpan) {
+            const double DAMPING = scaleSpan > 0 ? mars_hypr::dampingForOvershoot(OVERSHOOT / scaleSpan) : FEEL_ENTER.damping;
+            return mars_hypr::springOf(FEEL_ENTER.response, DAMPING);
         }
 
         SMap mapOf(const CBox& main, const SEnd& end, const SPose& pose) {
@@ -325,7 +340,7 @@ namespace mars_float {
                 return;
             }
             const SEnd  END  = endOf(m, w, MAIN);
-            const SPose POSE = poseOf(m, w, END);
+            const SPose POSE = poseOf(m, END);
             const SMap  MAP  = mapOf(MAIN, END, POSE);
             if (POSE.scale == 1 && POSE.travel == 0)
                 m.map.reset();
@@ -390,6 +405,10 @@ namespace mars_float {
                 return false;
             }
             if (owns(m, W)) {
+                if (m.way == eWay::ARRIVING && atRest(m) && !fadeOf(W)->isBeingAnimated()) {
+                    forget(m, false);
+                    return false;
+                }
                 place(m, W, mon);
                 return true;
             }
@@ -398,6 +417,8 @@ namespace mars_float {
                 return false;
             }
             m.map.reset();
+            m.progress = 1;
+            m.speed    = 0;
             if (!m.lost) {
                 m.lost = true;
                 damageEverywhere(m.drawn, mon);
@@ -409,6 +430,7 @@ namespace mars_float {
         void onFrameStart(const PHLMONITOR& mon) {
             if (!mon)
                 return;
+            advancePoses();
             std::erase_if(moving.motions, [&](SMotion& m) { return !stillMoving(m, mon); });
             releaseSoon();
         }
@@ -437,6 +459,12 @@ namespace mars_float {
             Render::IHyprRenderer::addPassElement(ctx, makeUnique<CMotionRestoreElement>(std::move(before)));
         }
 
+        void keepFramesComing(const PHLMONITOR& mon) {
+            for (const auto& m : moving.motions)
+                if (!atRest(m) && showsOn(mon, m.drawn))
+                    mon->addDamage(monitorPixels(m.drawn, mon));
+        }
+
         void onStage(const Event::SRenderStageEvent& e) {
             switch (e.stage) {
                 case RENDER_PRE_WINDOW:
@@ -446,6 +474,10 @@ namespace mars_float {
                 case RENDER_POST_WINDOW:
                     if (e.context)
                         onWindowEnd(e.context->get());
+                    break;
+                case RENDER_POST:
+                    if (e.monitor)
+                        keepFramesComing(e.monitor);
                     break;
                 default: break;
             }
@@ -488,37 +520,26 @@ namespace mars_float {
             return w->mapped() && w->m_workspace && w->m_workspace->visible() && animationsOn(node);
         }
 
-        void registerCurves() {
-            auto& manager = *Animation::mgr();
-            if (!manager.bezierExists(LEAVE_CURVE))
-                manager.addBezierWithName(LEAVE_CURVE, {0.55, 0.0}, {0.9, 0.55});
-            if (!manager.bezierExists(ARRIVE_CURVE))
-                manager.addBezierWithName(ARRIVE_CURVE, {0.2, 0.7}, {0.4, 1.0});
+        SP<SAnimationPropertyConfig> valuesOf(const char* node) {
+            const auto CONFIG = Config::animationTree()->getAnimationPropertyConfig(node);
+            const auto VALUES = CONFIG ? CONFIG->pValues.lock() : nullptr;
+            return VALUES ? VALUES : CONFIG;
         }
 
-        SP<SAnimationPropertyConfig> configFor(double ms, const char* curve) {
-            auto config             = makeShared<SAnimationPropertyConfig>();
-            config->overridden      = true;
-            config->internalBezier  = curve;
-            config->internalSpeed   = sc<float>(std::max(ms, 1.0) / 100.0);
-            config->internalEnabled = 1;
-            config->pValues         = config;
-            return config;
-        }
-
-        bool drive(SMotion& m, const PHLWINDOW& w, std::optional<float> from, float goal, double fullMs, const char* curve) {
-            auto&       var   = fadeOf(w);
-            const float START = from.value_or(var->value());
-            if (std::abs(goal - START) < SETTLED)
+        bool fade(SMotion& m, const PHLWINDOW& w, std::optional<float> from) {
+            const bool  LEAVING = m.way == eWay::LEAVING;
+            const float GOAL    = LEAVING ? 0.F : 1.F;
+            auto&       var     = fadeOf(w);
+            const float START   = from.value_or(var->value());
+            const auto  VALUES  = valuesOf(LEAVING ? "windowsOut" : "windowsIn");
+            if (std::abs(GOAL - START) < SETTLED || !VALUES)
                 return false;
-            registerCurves();
-            if (endsWithUs(var.get()))
-                var->setCallbackOnEnd(nullptr);
-            m.config = configFor(fullMs * std::abs(goal - START), curve);
+            const char* SPRING = LEAVING ? LEAVE_SPRING : ARRIVE_SPRING;
+            const auto  FEEL   = LEAVING ? FEEL_LEAVE : FEEL_FADE;
+            mars_hypr::registerSpring(SPRING, mars_hypr::springOf(FEEL.response, FEEL.damping), ALPHA_STEPS);
+            m.config = mars_hypr::springConfig(VALUES, std::format("spring:{}", SPRING));
             m.lost   = false;
-            var->setValueAndWarp(START);
-            var->setConfig(m.config);
-            *var = goal;
+            mars_hypr::startSpring(*var, START, GOAL, m.config, 0.F);
             var->setCallbackOnEnd(SMotionEnded{});
             return true;
         }
@@ -557,20 +578,22 @@ namespace mars_float {
                     later(W, eLater::LEFT);
                     return;
                 }
-                drop(W, false);
+                if (atRest(*IT))
+                    drop(W, false);
             });
         }
 
         void readTarget(std::string_view line, std::unordered_map<uintptr_t, CBox>& into) {
-            const std::string TEXT{line};
-            char*             rest    = nullptr;
-            const auto        ADDRESS = std::strtoull(TEXT.c_str(), &rest, 16);
-            double            x = 0, y = 0, w = 0, h = 0;
-            if (!rest || rest == TEXT.c_str() || ADDRESS == 0 || std::sscanf(rest, " %lf,%lf,%lf,%lf", &x, &y, &w, &h) != 4)
+            const auto SPACE = line.find(' ');
+            if (SPACE == std::string_view::npos)
                 return;
-            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) || !std::isfinite(h) || w <= 0 || h <= 0)
+            const std::string ADDRESS_TEXT{line.substr(0, SPACE)};
+            char*             end     = nullptr;
+            const auto        ADDRESS = std::strtoull(ADDRESS_TEXT.c_str(), &end, 16);
+            if (ADDRESS == 0 || !end || *end != '\0')
                 return;
-            into[sc<uintptr_t>(ADDRESS)] = CBox{x, y, w, h};
+            if (const auto RECT = mars_hypr::iconRectOf(line.substr(SPACE + 1)))
+                into[sc<uintptr_t>(ADDRESS)] = *RECT;
         }
 
     }
@@ -597,12 +620,12 @@ namespace mars_float {
         const CBox MAIN = mainBox(w);
         if (MAIN.w < 1 || MAIN.h < 1)
             return false;
-        auto&       m    = motionFor(w);
-        const SPose FROM = poseNow(m, w, MAIN);
-        m.way            = eWay::LEAVING;
-        m.from           = FROM;
+        wakeClock();
+        auto& m = motionFor(w);
+        m.way   = eWay::LEAVING;
+        m.pose  = mars_hypr::springCurve(leaveShape(), 1);
         followTarget(m, w);
-        if (!drive(m, w, std::nullopt, 0.F, m.target ? LEAVE_MS : PLAIN_LEAVE_MS, LEAVE_CURVE)) {
+        if (!fade(m, w, std::nullopt)) {
             drop(w, true);
             return false;
         }
@@ -618,15 +641,18 @@ namespace mars_float {
         const CBox MAIN = mainBox(w);
         if (!canPlay(w, "windowsIn") || MAIN.w < 1 || MAIN.h < 1)
             return false;
+        wakeClock();
         auto& m = motionFor(w);
         followTarget(m, w);
-        const SPose FROM = fromHidden ? SPose{.scale = endOf(m, w, MAIN).scale, .travel = 1} : poseNow(m, w, MAIN);
-        m.way            = eWay::ARRIVING;
-        m.from           = FROM;
-        m.bounce         = bounceFor(1 - FROM.scale);
+        if (fromHidden || m.lost) {
+            m.progress = 1;
+            m.speed    = 0;
+        }
+        m.way  = eWay::ARRIVING;
+        m.pose = mars_hypr::springCurve(arriveShape(1 - endOf(m, w, MAIN).scale), 1);
         if (w->isInputBlockedReasonAnyOf(MINIMIZING))
             w->setInputBlocked(MINIMIZING, false);
-        if (!drive(m, w, fromHidden ? std::optional<float>{0.F} : std::nullopt, 1.F, m.target ? ARRIVE_MS : PLAIN_ARRIVE_MS, ARRIVE_CURVE)) {
+        if (!fade(m, w, fromHidden ? std::optional<float>{0.F} : std::nullopt)) {
             drop(w, true);
             return false;
         }

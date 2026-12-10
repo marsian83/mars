@@ -89,6 +89,17 @@ pub(super) fn windows_on(clients: &Value, workspace: &Workspace) -> Vec<DeskWind
         .collect()
 }
 
+#[must_use]
+pub(super) fn classes_anywhere(clients: &Value) -> Vec<String> {
+    clients
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(DeskWindow::of_client)
+        .map(|window| window.class)
+        .collect()
+}
+
 fn in_a_group(client: &Value) -> bool {
     client
         .get("grouped")

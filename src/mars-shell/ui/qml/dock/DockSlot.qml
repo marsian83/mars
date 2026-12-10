@@ -14,7 +14,7 @@ Reveal {
     property var drawnApp: ({ id: appId, name: "", icon: "", pinned: false, windows: [] })
     readonly property bool resting: revealed || (!open && share === 0)
     readonly property alias icon: face
-    signal activated(DockIcon icon)
+    signal activated()
     signal asked(Item icon)
     signal pointed(bool on)
     signal gone()
@@ -58,7 +58,7 @@ Reveal {
         TapHandler {
             id: tap
             gesturePolicy: TapHandler.ReleaseWithinBounds
-            onTapped: slot.activated(face)
+            onTapped: slot.activated()
         }
         SecondaryTap {
             onAsked: slot.asked(face)

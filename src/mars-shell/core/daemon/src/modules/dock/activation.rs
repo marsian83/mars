@@ -10,7 +10,10 @@ pub(super) enum Activation {
 
 #[must_use]
 pub(super) fn activation(windows: &[DeskWindow], minimized: &Minimized) -> Activation {
-    let visible: Vec<&DeskWindow> = windows.iter().filter(|window| !window.minimized).collect();
+    let visible: Vec<&DeskWindow> = windows
+        .iter()
+        .filter(|window| !window.minimized && minimized.recency(&window.address).is_none())
+        .collect();
     if let [only] = visible.as_slice()
         && only.focused
     {
@@ -106,6 +109,13 @@ mod tests {
             activation(&not_focused, &Minimized::default()),
             focus("0xa")
         );
+    }
+
+    #[test]
+    fn a_click_while_the_window_still_shrinks_brings_it_back() {
+        let still_shown = [window("0xa", false, 0)];
+        let just_minimized = Minimized::listed("0xa");
+        assert_eq!(activation(&still_shown, &just_minimized), focus("0xa"));
     }
 
     #[test]

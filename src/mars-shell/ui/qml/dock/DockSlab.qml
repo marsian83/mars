@@ -12,7 +12,7 @@ Glass {
         return found
     }, ({}))
     readonly property real side: Tokens.dockPad - Tokens.gap / 2
-    signal activated(var app, DockIcon icon)
+    signal activated(var app)
     signal asked(var app, Item icon)
     signal pointed(string id, bool on)
     signal laidOut()
@@ -109,7 +109,7 @@ Glass {
                 id: slot
                 app: slab.byId[slot.appId] ?? null
                 pointedAt: slab.pointedAt
-                onActivated: icon => slab.activated(slot.drawnApp, icon)
+                onActivated: slab.activated(slot.drawnApp)
                 onAsked: icon => slab.asked(slot.drawnApp, icon)
                 onPointed: on => slab.pointed(slot.appId, on)
                 onRested: slab.laidOut()

@@ -1378,6 +1378,7 @@ name = "mars-core-dock"
 version = "0.1.0"
 dependencies = [
  "log",
+ "mars-core-handlers",
  "mars-core-hypr-socket",
  "mars-core-kit",
  "mars-core-proto",

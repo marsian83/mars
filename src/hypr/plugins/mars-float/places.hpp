@@ -5,15 +5,8 @@
 
 namespace mars_float::places {
 
-    struct SPlace {
-        Vector2D offset;
-        Vector2D size;
-    };
-
-    struct SEntry {
-        std::string appClass;
-        SPlace      place;
-    };
+    using SPlace = mars_hypr::float_place::SPlace;
+    using SEntry = mars_hypr::float_place::SEntry;
 
     inline constexpr size_t LIMIT = 256;
 

@@ -238,6 +238,14 @@ CaptureSession *CaptureClient::session(const QString &key) const
     return found == m_sessions.end() ? nullptr : found->get();
 }
 
+void CaptureClient::drop(const QStringList &keys)
+{
+    std::erase_if(m_sessions, [&keys](const auto &s) { return keys.contains(s->key()); });
+    flush();
+    reschedule();
+    Q_EMIT dropped(keys);
+}
+
 void CaptureClient::release(const QString &key, quint32 id)
 {
     if (CaptureSession *s = session(key))

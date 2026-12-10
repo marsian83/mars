@@ -24,17 +24,6 @@ namespace mars_float {
             return false;
         }
 
-        std::optional<CBox> newestOfClass(const PHLWINDOW& w) {
-            const auto& CLASS   = w->metadata().appID();
-            const auto  HISTORY = Desktop::History::windowTracker()->historyForWorkspace(w->m_workspace);
-            for (const auto& ref : HISTORY | std::views::reverse) {
-                const auto OTHER = ref.lock();
-                if (OTHER && OTHER != w && OTHER->mapped() && !OTHER->isHidden() && OTHER->isFloating() && OTHER->metadata().appID() == CLASS)
-                    return goalBox(OTHER);
-            }
-            return std::nullopt;
-        }
-
     }
 
     bool floatsOnItsOwn(const PHLWINDOW& w) {
@@ -47,16 +36,10 @@ namespace mars_float {
         if (!AREA || !TARGET || !TARGET->space() || !TARGET->floating())
             return;
 
-        auto box = goalBox(w);
-        if (const auto PLACE = places::find(w->metadata().appID()))
-            box = CBox{AREA->pos() + PLACE->offset, PLACE->size};
-        else
-            box = CBox{AREA->middle() - box.size() / 2.0, box.size()};
-
-        if (const auto NEWEST = newestOfClass(w))
-            box = CBox{NEWEST->pos() + Vector2D{CASCADE_STEP_PX, CASCADE_STEP_PX}, box.size()};
-
-        g_layoutManager->setTargetGeom(clampInto(box, *AREA), TARGET);
+        const auto& CLASS = w->metadata().appID();
+        const auto  BOX   = mars_hypr::float_place::arrivalBox(*AREA, goalBox(w).size(), places::find(CLASS),
+                                                               mars_hypr::float_place::newestOfClass(CLASS, w->m_workspace, w));
+        g_layoutManager->setTargetGeom(BOX, TARGET);
     }
 
 }

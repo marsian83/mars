@@ -15,13 +15,20 @@ Read from the window rules for the app's class on the focused workspace:
   memory, 64 classes, gone on unload), else 60% x 65% of the work area. On a mars-float desk it
   goes where mars-float will put the window: the app's remembered spot from mars-float's
   `float-places` file, else the middle of the usable area, a step down and right of the newest
-  window of the same app on the workspace. Elsewhere: the move rule, else the middle.
+  window of the same app on the workspace (one rule for both: `../shared/mars_hypr/float_place.hpp`). Elsewhere: the move rule, else the middle.
 - When the window lands somewhere else, the card glides to the window's real box while it fades
   out (`mismatch` on the event socket).
 
 A rule the plugin can't decide (title, content, xwayland, a tag another such rule may set), a
 fullscreen, maximize, group, monitor or pseudo rule, a border, decorate or size-limit rule on a
 floating window, or a float on another workspace refuses the card.
+
+## What a card is drawn over
+
+A card in a tiled slot is drawn below every window. A floating card is drawn above its workspace's
+windows, as the window it waits for will open on top. Once that window opens, the card is drawn
+right below it and its border right above, so the two crossfade as one wherever the window is in
+the stack.
 
 ## Lua
 

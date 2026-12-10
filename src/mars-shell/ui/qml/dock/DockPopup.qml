@@ -58,7 +58,17 @@ Popover {
         row.forceLayout()
     }
 
+    function dropHiddenWindows(): void {
+        const showing = drawnApp.windows.map(window => window.stable_id)
+        const hidden = watched.filter(id => !showing.includes(id))
+        if (hidden.length === 0)
+            return
+        liveCapture.unwatch(hidden)
+        watched = watched.filter(id => showing.includes(id))
+    }
+
     function watchWindows(): void {
+        dropHiddenWindows()
         const fresh = drawnApp.windows.filter(window => !window.minimized && window.stable_id !== ""
                                                         && !watched.includes(window.stable_id))
                                       .map(window => window.stable_id)

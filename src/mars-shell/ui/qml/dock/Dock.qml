@@ -11,8 +11,20 @@ QtObject {
     readonly property bool floating: !!dock.state.shown
     readonly property bool shown: floating && !tucked
     property bool made: false
-    onFloatingChanged: if (floating) made = true
-    readonly property var surfaces: (placed.object as DockSurface)?.surfaces ?? []
+    readonly property DockSurface surface: placed.object as DockSurface
+    readonly property var surfaces: surface?.surfaces ?? []
+
+    onFloatingChanged: {
+        if (floating)
+            made = true
+        else
+            Qt.callLater(letGo)
+    }
+
+    function letGo(): void {
+        if (!floating && !(surface?.shown ?? false))
+            made = false
+    }
 
     function toggle(args: var): void {
         tucked = !tucked
@@ -22,6 +34,14 @@ QtObject {
     }
     function close(): void {
         tucked = true
+    }
+
+    readonly property Connections away: Connections {
+        target: dock.surface
+
+        function onShownChanged(): void {
+            Qt.callLater(dock.letGo)
+        }
     }
 
     readonly property Instantiator placed: Instantiator {

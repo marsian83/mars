@@ -4,9 +4,9 @@ The dock of a floating desk: core's `dock` topic (apps, their windows on this de
 its `dock.*` commands (`core/daemon/src/modules/dock`). The UI decides nothing about which apps
 show or what a click does to a window; it only draws and asks.
 
-- The slab is one layer surface on the focused output, made the first time a floating desk shows
-  (`Dock`'s Instantiator) and kept after, mapped only while `wanted` or its slab is still on the
-  way out, so a tiling or scrolling desk draws nothing. Hiding drops the exclusive zone at once and
+- The slab is one layer surface on the focused output, made when a desk floats (`Dock`'s
+  Instantiator) and let go once no desk floats and its slab has slid away (a tuck or a hide on a
+  floating desk keeps it), mapped only while `wanted` or its slab is still on the way out, so a tiling or scrolling desk draws nothing. Hiding drops the exclusive zone at once and
   slides the slab down on its own spring (`drop`), then unmaps; showing maps and slides it up.
   Hyprland doesn't animate the layer (`no_anim`): its slide blurs behind the whole surface, the
   shadow's room too, which showed as a wide pane while the dock left. It is only as tall as the slab, the edge gap and the shadow's room above it
@@ -42,7 +42,8 @@ show or what a click does to a window; it only draws and asks.
   widget; as a name the card takes no pointer and no pictures are captured.
 - Pictures are `LiveCapture` on each window's `stable_id`, started with the popup and stopped
   once it has faded (no screen capture: `start("")`); a window shown later is added to the same
-  capture, never restarting it. A minimized window is hidden and may never be drawn into a
+  capture, never restarting it, and a window the popup no longer shows (closed, or another app's
+  popup now) is dropped from it (`unwatch`), so moving along the row never piles up captures. A minimized window is hidden and may never be drawn into a
   capture, so it is never asked for: its tile keeps the last frame it showed this time, or
   the icon. Until a window's first frame, and for a window that can't be captured, its tile
   shows the app's icon. A picture takes the window's

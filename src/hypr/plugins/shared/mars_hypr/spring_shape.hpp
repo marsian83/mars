@@ -1,4 +1,4 @@
-// mars_hypr: a spring's shape from its response and damping: how far it overshoots, and the fastest start that stays within a limit. Plain maths, shared with the shell.
+// mars_hypr: a spring's shape from its response and damping: how far it overshoots, the damping for a wanted overshoot, and the fastest start that stays within a limit. Plain maths, shared with the shell.
 #pragma once
 
 #include <algorithm>
@@ -19,6 +19,11 @@ namespace mars_hypr {
             .w0   = 2.0 * std::numbers::pi / std::max(response, 0.05),
             .zeta = std::max(dampingRatio, 0.1),
         };
+    }
+
+    inline double dampingForOvershoot(double fraction) {
+        const double LOG = std::log(std::clamp(fraction, 0.005, 0.5));
+        return -LOG / std::sqrt(std::numbers::pi * std::numbers::pi + LOG * LOG);
     }
 
     inline double overshoot(double remaining, double towardGoal, const SSpring& spring) {

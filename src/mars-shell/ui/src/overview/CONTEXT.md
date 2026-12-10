@@ -18,6 +18,9 @@ GBM dmabufs that the scene graph shows through EGLImages. No pixels pass through
 - Textures (EGLImage + GL texture) live in `DmabufTextures`, render thread only, cleared by a
   render job on close or when the window's scene graph goes. Only the OpenGL backend is handled
   (the ui's default).
+- One window's capture can stop while the others run (`unwatch`): the client destroys its
+  session and then signals `dropped`, so `LiveCapture` forgets the window's stream only after that
+  session's last buffer signal, and a window watched again at once starts a clean one.
 - Buffer ids are unique for the process, so a late signal of a closed overview can't touch the
   next one's buffers.
 

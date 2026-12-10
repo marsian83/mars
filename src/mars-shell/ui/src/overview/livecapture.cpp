@@ -59,6 +59,7 @@ void LiveCapture::start(const QString &screen)
     connect(client, &CaptureClient::bufferRemoved, this, &LiveCapture::bufferRemoved);
     connect(client, &CaptureClient::frameReady, this, &LiveCapture::frameReady);
     connect(client, &CaptureClient::sourceGone, this, &LiveCapture::sourceGone);
+    connect(client, &CaptureClient::dropped, this, &LiveCapture::windowsDropped);
     connect(client, &QObject::destroyed, thread, &QThread::quit);
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start();
@@ -77,6 +78,14 @@ void LiveCapture::watch(const QStringList &identifiers, int fps)
         requests.append({identifier, askEvery(fps, m_tickRate)});
     CaptureClient *client = m_client;
     QMetaObject::invokeMethod(client, [client, requests] { client->add(requests); });
+}
+
+void LiveCapture::unwatch(const QStringList &identifiers)
+{
+    if (!m_client || identifiers.isEmpty())
+        return;
+    CaptureClient *client = m_client;
+    QMetaObject::invokeMethod(client, [client, identifiers] { client->drop(identifiers); });
 }
 
 void LiveCapture::stop()
@@ -134,6 +143,17 @@ void LiveCapture::sourceGone(const QString &key)
     }
     if (key == CaptureClient::screenKey())
         Q_EMIT screenReady();
+}
+
+void LiveCapture::windowsDropped(const QStringList &keys)
+{
+    for (const QString &key : keys)
+        m_streams.remove(key);
+    const auto dropped = [&keys](const QString &key) { return keys.contains(key); };
+    if (m_framed.removeIf(dropped) > 0)
+        Q_EMIT framedChanged();
+    if (m_gone.removeIf(dropped) > 0)
+        Q_EMIT goneChanged();
 }
 
 void LiveCapture::tick()

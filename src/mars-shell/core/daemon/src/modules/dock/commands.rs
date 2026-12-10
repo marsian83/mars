@@ -1,8 +1,10 @@
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use super::Row;
 use super::activation::{Activation, activation};
-use super::desk::DeskWindow;
+use super::desk::{self, DeskWindow};
 use super::lineup::desktop_file;
 use super::minimize_targets::IconSlots;
 use super::pins::Pins;
@@ -10,13 +12,13 @@ use crate::hub::Hub;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::Ctx;
 use crate::modules::hypr::socket;
+use crate::modules::spawn;
 use crate::modules::theme::settings_file::settings_path;
-use crate::util::desktop;
+use crate::util::desktop::{self, AppIndex};
 use crate::util::icon_rect::IconRect;
 
 const DONE: &str = "ok";
 const MINIMIZED: &str = "true";
-const NEW_WINDOW_ACTIONS: [&str; 2] = ["new-window", "new-empty-window"];
 
 struct Starting {
     app: String,
@@ -25,6 +27,7 @@ struct Starting {
 }
 
 enum Request {
+    Launch(Starting),
     NewWindow(Starting),
     Focus(String),
     Minimize(String),
@@ -46,6 +49,13 @@ impl Row {
                 cmd.reply.send(done);
             }
             verb => match self.request_for(verb, &cmd.args) {
+                Ok(Request::Minimize(address)) => {
+                    let done = minimized(&address).await;
+                    if done.is_ok() {
+                        self.minimized.set(&address, true);
+                    }
+                    cmd.reply.send(done);
+                }
                 Ok(request) => {
                     let hub = ctx.hub.clone();
                     ctx.spawn(async move { cmd.reply.send(request.sent(&hub).await) });
@@ -65,7 +75,7 @@ impl Row {
                     .find(|listed| listed.id == app)
                     .map_or(&[][..], |listed| listed.windows.as_slice());
                 Ok(match activation(windows, &self.minimized) {
-                    Activation::Launch => Request::NewWindow(self.starting(app, args)),
+                    Activation::Launch => Request::Launch(self.starting(app, args)),
                     Activation::Focus(address) => Request::Focus(address),
                     Activation::Minimize(address) => Request::Minimize(address),
                 })
@@ -126,7 +136,7 @@ impl Row {
         let mut pins = Pins::read(&settings).await;
         if verb == "dock.pin" {
             let at = index_arg(args)?;
-            installed(&app).await?;
+            installed(&*installed_apps().await?, &app)?;
             pins.pin(&app, at);
         } else {
             pins.unpin(&app);
@@ -147,11 +157,20 @@ impl Row {
 impl Request {
     async fn sent(self, hub: &Hub) -> Result<Value, CmdError> {
         match self {
+            Request::Launch(starting) => {
+                let apps = installed_apps().await?;
+                let entry = installed(&apps, &starting.app)?;
+                let action = if has_windows(&apps, entry).await? {
+                    spawn::new_window_action(entry)
+                } else {
+                    None
+                };
+                asked(hub, "spawn.app", started(&entry.id, action, starting)).await
+            }
             Request::NewWindow(starting) => {
-                let entry = installed(&starting.app).await?;
-                let action = NEW_WINDOW_ACTIONS
-                    .into_iter()
-                    .find(|wanted| entry.actions.iter().any(|action| action.id == *wanted));
+                let apps = installed_apps().await?;
+                let entry = installed(&apps, &starting.app)?;
+                let action = spawn::new_window_action(entry);
                 asked(hub, "spawn.app", started(&entry.id, action, starting)).await
             }
             Request::Focus(address) => {
@@ -182,16 +201,10 @@ fn token_arg(args: &Value) -> Option<String> {
 }
 
 fn slots_arg(args: &Value) -> Result<IconSlots, CmdError> {
-    let wrong = || CmdError::bad_request("rects: {app id: [x, y, w, h]} in logical pixels".into());
-    let rects = args
-        .get("rects")
-        .and_then(Value::as_object)
-        .ok_or_else(wrong)?;
-    let slots: Option<IconSlots> = rects
-        .iter()
-        .map(|(app, rect)| Some((app.clone(), IconRect::of_json(rect)?)))
-        .collect();
-    slots.ok_or_else(wrong)
+    let rects = args.get("rects").cloned().unwrap_or_default();
+    serde_json::from_value(rects).map_err(|_| {
+        CmdError::bad_request("rects: {app id: [x, y, w, h]} in logical pixels".into())
+    })
 }
 
 fn index_arg(args: &Value) -> Result<Option<usize>, CmdError> {
@@ -205,13 +218,25 @@ fn index_arg(args: &Value) -> Result<Option<usize>, CmdError> {
         .ok_or_else(|| CmdError::bad_request("index: a place in the pinned apps, from 0".into()))
 }
 
-async fn installed(app: &str) -> Result<desktop::Entry, CmdError> {
-    let file = desktop_file(app);
-    let found =
-        tokio::task::spawn_blocking(move || desktop::installed_apps().entry(&file).cloned())
-            .await
-            .map_err(|error| CmdError::new("internal", error.to_string()))?;
-    found.ok_or_else(|| CmdError::not_found(format!("no app {app} is installed")))
+async fn installed_apps() -> Result<Arc<AppIndex>, CmdError> {
+    tokio::task::spawn_blocking(desktop::installed_apps)
+        .await
+        .map_err(|error| CmdError::new("internal", error.to_string()))
+}
+
+fn installed<'apps>(apps: &'apps AppIndex, app: &str) -> Result<&'apps desktop::Entry, CmdError> {
+    apps.entry(&desktop_file(app))
+        .ok_or_else(|| CmdError::not_found(format!("no app {app} is installed")))
+}
+
+async fn has_windows(apps: &AppIndex, entry: &desktop::Entry) -> Result<bool, CmdError> {
+    let clients = socket::query("clients")
+        .await
+        .map_err(|error| CmdError::new("failed", format!("Hyprland: {error}")))?;
+    Ok(desk::classes_anywhere(&clients).iter().any(|class| {
+        apps.entry_for(class)
+            .is_some_and(|owner| owner.id == entry.id)
+    }))
 }
 
 fn started(desktop_id: &str, action: Option<&str>, starting: Starting) -> Value {
@@ -223,7 +248,7 @@ fn started(desktop_id: &str, action: Option<&str>, starting: Starting) -> Value 
         args["token"] = Value::String(token);
     }
     if let Some(icon) = starting.from {
-        args["from"] = json!([icon.x, icon.y, icon.w, icon.h]);
+        args["from"] = json!(icon);
     }
     args
 }
