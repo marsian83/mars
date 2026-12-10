@@ -89,7 +89,9 @@ BUILDS = Path("/var/cache/private/mars-store-build")
 BUILD_LINKS = Path("/var/cache/mars-store-build")
 BUILD_UNIT = "mars-store-build"
 AUR = "https://aur.archlinux.org"
-HOOK = Path("/etc/pacman.d/hooks/00-mars-store-lock.hook")
+# the packaged hook, then a checkout's copy (apply.sh puts root/ in /etc)
+HOOKS = (Path("/usr/share/libalpm/hooks/00-mars-store-lock.hook"),
+         Path("/etc/pacman.d/hooks/00-mars-store-lock.hook"))
 DB_LOCK = Path("/var/lib/pacman/db.lck")
 UNDO = Path("/usr/lib/mars-undo/mars-undo")
 CUT_OFF = Path("/var/lib/mars-boot/cut-off")
@@ -229,7 +231,7 @@ class Job:
             self.canceled = True
 
     def stop_before_change(self, proc) -> bool:
-        if not HOOK.is_file():
+        if not any(hook.is_file() for hook in HOOKS):
             return False
         try:
             fd = os.open(CHANGING, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)

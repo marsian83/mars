@@ -194,7 +194,7 @@ class CancelAgainstTheHook(unittest.TestCase):
         self.rig = StoreRig()
         self.addCleanup(self.rig.close)
         helper = self.rig.helper
-        helper.HOOK.write_text("")
+        helper.HOOKS[0].write_text("")
         helper.RUN.mkdir()
         self.job = helper.Job()
         self.proc = FakeProc(["pacman"], [], 0, {})

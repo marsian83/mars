@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
-"""pacman's first PreTransaction hook (/etc/pacman.d/hooks/00-mars-store-lock.hook): while the
-Store is installing software, only its own pacman changes anything.
+"""pacman's first PreTransaction hook (00-mars-store-lock.hook, in /usr/share/libalpm/hooks from the
+mars-system package, or /etc/pacman.d/hooks from a checkout): while the Store is installing
+software, only its own pacman changes anything.
 
 /usr/lib/mars/root/store-helper holds a flock on JOB_LOCK (root's alone, so no other account can hold
 pacman off) for a whole job and writes the pid of each program it starts to PACMAN_PID: a pacman,

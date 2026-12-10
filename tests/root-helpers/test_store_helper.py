@@ -28,7 +28,7 @@ class StoreRig:
         helper.STATE = base / "state"
         helper.JOB = helper.STATE / "job"
         helper.REMOVED = helper.STATE / "removed"
-        helper.HOOK = base / "00-mars-store-lock.hook"
+        helper.HOOKS = (base / "packaged.hook", base / "checkout.hook")
         helper.DB_LOCK = base / "db.lck"
         helper.UNDO = base / "mars-undo"
         helper.CUT_OFF = base / "cut-off"
@@ -679,7 +679,7 @@ class Cancel(StoreCase):
 
     def test_cancel_once_the_hook_marked_this_pacman_does_nothing(self):
         rig = self.rig()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         job, proc = self.running_job(rig, True)
         rig.helper.CHANGING.write_text(f"{proc.pid}\n")
         job.cancel()
@@ -689,7 +689,16 @@ class Cancel(StoreCase):
 
     def test_cancel_in_a_transaction_not_yet_marked_interrupts_it(self):
         rig = self.rig()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
+        job, proc = self.running_job(rig, True)
+        rig.helper.CHANGING.write_text(f"{proc.pid + 1}\n")
+        job.cancel()
+        self.assertEqual(rig.kills, [(proc.pid, signal.SIGINT)])
+        self.assertTrue(job.canceled)
+
+    def test_cancel_in_a_transaction_with_a_checkouts_hook_interrupts_it(self):
+        rig = self.rig()
+        rig.helper.HOOKS[1].write_text("")
         job, proc = self.running_job(rig, True)
         rig.helper.CHANGING.write_text(f"{proc.pid + 1}\n")
         job.cancel()
@@ -698,7 +707,7 @@ class Cancel(StoreCase):
 
     def test_cancel_in_a_transaction_marked_for_a_longer_pid_interrupts_it(self):
         rig = self.rig()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         job, proc = self.running_job(rig, True)
         rig.helper.CHANGING.write_text(f"{proc.pid}7\n")
         job.cancel()
@@ -723,7 +732,7 @@ class Cancel(StoreCase):
 
     def test_cancel_waits_for_the_hook_marking_this_pacman_and_then_leaves_it_alone(self):
         rig = self.rig()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         job, proc = self.running_job(rig, True)
         rig.helper.reset_changing()
         hook = PacmanHook(rig, proc.pid)
@@ -746,7 +755,7 @@ class Cancel(StoreCase):
 
     def test_a_symlinked_changing_file_is_not_followed(self):
         rig = self.rig()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         job, proc = self.running_job(rig, True)
         target = rig.root.path / "target"
         target.write_text(f"{proc.pid}\n")
@@ -1373,7 +1382,7 @@ class SystemFirst(BuiltCase):
 
     def test_a_cancel_during_the_upgrade_download_builds_nothing(self):
         rig, world = self.world()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         world.on_start = lambda argv: argv[1:2] == ["-Swu"] and self.jobs[-1].cancel()
         self.assertEqual(job(rig, "install-built", [build_arg("bob", TOOL, "bob"), "--target", "bob",
                                                     "--system-first"]), 1)
@@ -1390,7 +1399,7 @@ class CancelBuilt(BuiltCase):
 
     def test_cancel_during_a_build_stops_its_unit_and_takes_back_the_deps(self):
         rig, world = self.world()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         self.cancel_at(world, "--wait")
         args = [build_arg("bob", TOOL, "bob"), "--repo", "cargo", "gtk4", "--target", "bob"]
         self.assertEqual(job(rig, "install-built", args), 1)
@@ -1405,7 +1414,7 @@ class CancelBuilt(BuiltCase):
 
     def test_cancel_in_the_deps_transaction_lets_it_end_then_takes_it_back(self):
         rig, world = self.world()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         self.cancel_at(world, "--asdeps")
         args = [build_arg("bob", TOOL, "bob"), "--repo", "cargo", "--target", "bob"]
         self.assertEqual(job(rig, "install-built", args), 1)
@@ -1417,7 +1426,7 @@ class CancelBuilt(BuiltCase):
 
     def test_cancel_after_a_build_starts_no_further_build(self):
         rig, world = self.world()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         world.builds = {0: {"alice-lib-1-1-any.pkg.tar.zst": "alice-lib"}}
         self.cancel_at(world, "--asdeps")
         args = [build_arg("alice-lib", LIB, "alice-lib"), build_arg("bob", TOOL, "bob"), "--target", "bob"]
@@ -1430,7 +1439,7 @@ class CancelBuilt(BuiltCase):
 
     def test_a_failed_take_back_after_a_cancel_says_canceled_and_changed(self):
         rig, world = self.world()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         world.codes = {"-R": 1}
         self.cancel_at(world, "--wait")
         self.assertEqual(job(rig, "install-built", [build_arg("bob", TOOL, "bob"), "--repo", "cargo", "--target", "bob"]), 1)
@@ -1441,7 +1450,7 @@ class CancelBuilt(BuiltCase):
 
     def test_cancel_once_the_app_itself_installs_is_ignored(self):
         rig, world = self.world()
-        rig.helper.HOOK.write_text("")
+        rig.helper.HOOKS[0].write_text("")
         world.builds = {0: {"bob-1-1-any.pkg.tar.zst": "bob"}}
         self.cancel_at(world, "-U")
         self.assertEqual(job(rig, "install-built", [build_arg("bob", TOOL, "bob"), "--target", "bob"]), 0)
