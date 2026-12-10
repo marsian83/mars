@@ -3,6 +3,7 @@ use mars_install_proto::DiskEffect;
 use mars_install_proto::Phase;
 use mars_install_proto::RequestRefusal;
 use mars_install_proto::UnfinishedAction;
+use mars_install_proto::UnfinishedStage;
 
 use super::Effect;
 use super::Install;
@@ -26,8 +27,14 @@ impl Install {
         if !found.offers.contains(&action) {
             return refuse(requester, RequestRefusal::NotOffered);
         }
+        let only_a_record = matches!(
+            found.stage,
+            UnfinishedStage::ShrinkInterrupted
+                | UnfinishedStage::ShrunkOnly
+                | UnfinishedStage::UnreadableRecord
+        );
         match action {
-            UnfinishedAction::InstallAgain => {
+            UnfinishedAction::InstallAgain if !only_a_record => {
                 self.stopped = None;
                 self.repair = None;
                 self.unfinished = None;
@@ -35,7 +42,7 @@ impl Install {
                 effects.push(reply_ok(requester));
                 effects
             }
-            UnfinishedAction::Leave => {
+            UnfinishedAction::Leave if !only_a_record => {
                 self.stopped = None;
                 self.unfinished = None;
                 let mut effects = Vec::new();
@@ -45,7 +52,11 @@ impl Install {
                 effects.push(reply_ok(requester));
                 effects
             }
-            UnfinishedAction::Remove | UnfinishedAction::Finish => {
+            UnfinishedAction::InstallAgain
+            | UnfinishedAction::Leave
+            | UnfinishedAction::Remove
+            | UnfinishedAction::Finish
+            | UnfinishedAction::Forget => {
                 let job = Job::Unfinished {
                     requester,
                     found: found.clone(),
@@ -75,6 +86,9 @@ impl Install {
         };
         self.disk_effect = effect;
         self.unfinished = None;
+        if action == UnfinishedAction::InstallAgain {
+            self.repair = None;
+        }
         let mut effects = Vec::new();
         if self.repair.is_some() {
             effects.extend(self.scan_again());
