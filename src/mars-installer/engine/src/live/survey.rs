@@ -14,7 +14,7 @@ use crate::runner::ToolCall;
 use crate::state::PlanRefusal;
 use crate::state::PlanRequest;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 
 const LOADKEYS_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -24,7 +24,7 @@ impl LiveSteps {
             .await
             .map(|scan| scan.machine())
             .map_err(|error| {
-                StepError::new(StepErrorCode::ToolFailed, DiskEffect::Untouched)
+                StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched)
                     .about(format!("scanning the disks: {error}"))
             })
     }

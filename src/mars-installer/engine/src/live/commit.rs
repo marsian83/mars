@@ -18,7 +18,7 @@ use crate::state::Confirmed;
 use crate::state::ProgressSink;
 use crate::steps;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::target::HardwareClock;
 
 const NTFS: &str = "ntfs";
@@ -26,12 +26,12 @@ const NTFS: &str = "ntfs";
 impl LiveSteps {
     pub(super) async fn prepare(&self, install: &Confirmed) -> Result<(), StepError> {
         let chosen = chosen_for(self, &install.plan)
-            .ok_or_else(|| untouched(StepErrorCode::DiskChanged, "this plan was not made here"))?;
+            .ok_or_else(|| untouched(ErrorCode::DiskChanged, "this plan was not made here"))?;
         self.medium_checked().await?;
         let ctx = &self.ctx;
         let scan = plan::scan_machine(ctx, &self.beside)
             .await
-            .map_err(|error| untouched(StepErrorCode::ToolFailed, &error.to_string()))?;
+            .map_err(|error| untouched(ErrorCode::ToolFailed, &error.to_string()))?;
         let clock = clock_for(&scan, &chosen.id, install.erases_the_disk());
         let prepared = if install.plan.body.beside.is_some() {
             steps::preflight_beside(ctx, &self.beside, &install.plan, &chosen).await?
@@ -62,10 +62,10 @@ impl LiveSteps {
         let held = self.session_for(install, &DiskEffect::Untouched).await?;
         let session = held
             .as_ref()
-            .ok_or_else(|| untouched(StepErrorCode::DiskChanged, "no install is prepared"))?;
+            .ok_or_else(|| untouched(ErrorCode::DiskChanged, "no install is prepared"))?;
         let record =
             session.prepared.record.as_ref().ok_or_else(|| {
-                untouched(StepErrorCode::DiskChanged, "a shrink needs the variable")
+                untouched(ErrorCode::DiskChanged, "a shrink needs the variable")
             })?;
         steps::shrink_neighbour(
             &self.ctx,
@@ -117,17 +117,17 @@ fn medium_passed(result: Result<Option<MediumResult>, ResultFileError>) -> Resul
     match result {
         Ok(Some(MediumResult::Passed { .. })) => Ok(()),
         Ok(Some(MediumResult::Failed { fault, path })) => Err(untouched(
-            StepErrorCode::ImageDamaged,
+            ErrorCode::ImageDamaged,
             &format!(
                 "the USB stick failed its check: {fault:?} {}",
                 path.unwrap_or_default()
             ),
         )),
         Ok(None) => Err(untouched(
-            StepErrorCode::ToolFailed,
+            ErrorCode::ToolFailed,
             "the USB stick's check has not finished",
         )),
-        Err(error) => Err(untouched(StepErrorCode::ToolFailed, &error.to_string())),
+        Err(error) => Err(untouched(ErrorCode::ToolFailed, &error.to_string())),
     }
 }
 
@@ -172,7 +172,7 @@ pub(super) fn clock_for(scan: &Scan, target: &DiskId, erases_target: bool) -> Ha
     }
 }
 
-fn untouched(code: StepErrorCode, about: &str) -> StepError {
+fn untouched(code: ErrorCode, about: &str) -> StepError {
     StepError::new(code, DiskEffect::Untouched).about(about.to_owned())
 }
 

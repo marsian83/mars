@@ -21,7 +21,7 @@ use crate::state::RepairSteps;
 use crate::state::UnlockFailed;
 use crate::state::VtSink;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::format::MAPPER_NAME;
 use crate::steps::tool;
 
@@ -32,7 +32,7 @@ impl LiveSteps {
     async fn open_luks(&self, mars: &MarsDisk, secret: &Secret) -> Result<(), UnlockFailed> {
         let key = LockedBytes::copy_of(secret.expose().as_bytes()).map_err(|error| {
             UnlockFailed::Step(refused(
-                StepErrorCode::ToolFailed,
+                ErrorCode::ToolFailed,
                 format!("keeping the key out of swap: {error}"),
             ))
         })?;
@@ -60,7 +60,7 @@ impl LiveSteps {
             0 => Ok(()),
             WRONG_KEY => Err(UnlockFailed::WrongSecret),
             code => Err(UnlockFailed::Step(refused(
-                StepErrorCode::ToolFailed,
+                ErrorCode::ToolFailed,
                 format!("cryptsetup open {} exited {code}", mars.root.node),
             ))),
         }

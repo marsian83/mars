@@ -11,7 +11,7 @@ use zbus::zvariant::OwnedValue;
 use zbus::zvariant::Value;
 
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 
 const IWD: &str = "net.connman.iwd";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
@@ -109,7 +109,7 @@ fn profile_file_name(ssid: &str, kind: &str) -> Option<String> {
 }
 
 fn iwd_failed(why: &str, effect: &DiskEffect) -> StepError {
-    StepError::new(StepErrorCode::ToolFailed, effect.clone())
+    StepError::new(ErrorCode::ToolFailed, effect.clone())
         .about(format!("finding the Wi-Fi network to copy: {why}"))
 }
 

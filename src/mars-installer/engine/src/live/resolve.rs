@@ -19,7 +19,7 @@ use crate::journal::RootName;
 use crate::steps;
 use crate::steps::FirmwareEntry;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::esp_windows;
 use crate::steps::esp_windows::WindowsEsp;
 use crate::steps::failure::complete_but_not_started;
@@ -64,7 +64,7 @@ impl LiveSteps {
             .clone()
             .filter(|found| found.disk == offered.disk)
             .ok_or_else(|| {
-                StepError::new(StepErrorCode::DiskChanged, effect.clone())
+                StepError::new(ErrorCode::DiskChanged, effect.clone())
                     .about("the unfinished install is not the one found at start".to_owned())
             })?;
         let mut writable = vec![found.disk_path.as_str()];
@@ -79,7 +79,7 @@ impl LiveSteps {
         };
         let found = self.found_and_writable(offered, &effect).await?;
         let removal = found.beside.as_ref().ok_or_else(|| {
-            StepError::new(StepErrorCode::DiskChanged, effect.clone())
+            StepError::new(ErrorCode::DiskChanged, effect.clone())
                 .about("only an install beside another system can be removed".to_owned())
         })?;
         let windows_esp = WindowsEsp::of_plan(&removal.plan.body);
@@ -165,6 +165,6 @@ impl LiveSteps {
 }
 
 fn not_complete(why: &str, effect: &DiskEffect) -> StepError {
-    StepError::new(StepErrorCode::VerifyFailed, effect.clone())
+    StepError::new(ErrorCode::VerifyFailed, effect.clone())
         .about(format!("the unfinished install can't be finished: {why}"))
 }

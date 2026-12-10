@@ -21,7 +21,7 @@ use crate::state::Confirmed;
 use crate::steps::FirmwareEntry;
 use crate::steps::Scope;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::apply;
 use crate::steps::boot_setup;
 use crate::steps::boot_setup::BootSetup;
@@ -78,10 +78,10 @@ impl LiveSteps {
         let needs = hardware::read_result(&self.paths.hardware_result)
             .await
             .map_err(|error| {
-                StepError::new(StepErrorCode::ToolFailed, erased.clone()).about(error.to_string())
+                StepError::new(ErrorCode::ToolFailed, erased.clone()).about(error.to_string())
             })?
             .ok_or_else(|| {
-                StepError::new(StepErrorCode::ToolFailed, erased.clone())
+                StepError::new(ErrorCode::ToolFailed, erased.clone())
                     .about("the hardware probe left no list of machine packages".to_owned())
             })?;
         if !needs.missing.is_empty() {
@@ -292,6 +292,6 @@ fn live_run() -> InstallRun {
 }
 
 fn image_check_failed(why: &str) -> StepError {
-    StepError::new(StepErrorCode::VerifyFailed, erased_and_unfinished())
+    StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished())
         .about(format!("check:image: {why}"))
 }

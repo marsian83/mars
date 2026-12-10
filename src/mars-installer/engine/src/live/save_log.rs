@@ -26,7 +26,7 @@ use crate::runner::ToolCall;
 use crate::scan;
 use crate::scan::DeviceNumber;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::tool;
 
 const LOG_DIR: &str = "log-target";
@@ -119,6 +119,6 @@ async fn copy_log(log: &Path, folder: &Path) -> Result<(), StepError> {
 }
 
 fn refused(why: &str) -> StepError {
-    StepError::new(StepErrorCode::ToolFailed, DiskEffect::Untouched)
+    StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched)
         .about(format!("saving the log: {why}"))
 }

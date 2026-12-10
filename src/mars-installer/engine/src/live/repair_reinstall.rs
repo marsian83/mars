@@ -33,7 +33,7 @@ use crate::repair::stamp::stamp;
 use crate::runner::ToolCall;
 use crate::state::ProgressSink;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::machine_packages;
 use crate::steps::machine_packages::OfflineStore;
 use crate::steps::target::InstallRun;
@@ -71,7 +71,7 @@ const CARRIED: [&str; 18] = [
 const ACCOUNT_FILES: [&str; 4] = ["etc/passwd", "etc/shadow", "etc/group", "etc/gshadow"];
 
 fn failed(what: &str, error: &io::Error) -> StepError {
-    refused(StepErrorCode::ToolFailed, format!("{what}: {error}"))
+    refused(ErrorCode::ToolFailed, format!("{what}: {error}"))
 }
 
 impl LiveSteps {
@@ -207,10 +207,10 @@ impl LiveSteps {
             mars_image_writer::SealedImage::open(&image).map(|sealed| sealed.filesystem_bytes())
         })
         .await
-        .map_err(|_| StepError::new(StepErrorCode::Cancelled, untouched()))?
+        .map_err(|_| StepError::new(ErrorCode::Cancelled, untouched()))?
         .map_err(|error| {
             refused(
-                StepErrorCode::ImageDamaged,
+                ErrorCode::ImageDamaged,
                 format!("reading the image: {error}"),
             )
         })
@@ -249,7 +249,7 @@ impl LiveSteps {
         }
         let needs = hardware::read_result(&self.paths.hardware_result)
             .await
-            .map_err(|error| refused(StepErrorCode::ToolFailed, error.to_string()))?;
+            .map_err(|error| refused(ErrorCode::ToolFailed, error.to_string()))?;
         match needs {
             Some(needs) => {
                 let run = InstallRun {
@@ -291,7 +291,7 @@ async fn read_accounts(root: &Path) -> Result<AccountFiles, StepError> {
     }
     let [passwd, shadow, group, gshadow]: [String; 4] = texts
         .try_into()
-        .map_err(|_| refused(StepErrorCode::ToolFailed, "account files".to_owned()))?;
+        .map_err(|_| refused(ErrorCode::ToolFailed, "account files".to_owned()))?;
     Ok(AccountFiles {
         passwd,
         shadow,

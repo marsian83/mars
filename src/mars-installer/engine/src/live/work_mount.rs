@@ -9,7 +9,7 @@ use super::tools::QUICK;
 use super::tools::UMOUNT;
 use crate::runner::ToolCall;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::tool;
 
 const MOUNTINFO: &str = "self/mountinfo";
@@ -32,7 +32,7 @@ pub(super) async fn mount_in_work(
     tokio::fs::create_dir_all(&mount_point)
         .await
         .map_err(|error| {
-            StepError::new(StepErrorCode::ToolFailed, effect.clone())
+            StepError::new(ErrorCode::ToolFailed, effect.clone())
                 .about(format!("making {}: {error}", mount_point.display()))
         })?;
     let at = mount_point.display().to_string();
@@ -64,7 +64,7 @@ pub(super) async fn unmount_if_mounted(
     let call = ToolCall::write(UMOUNT, &["--recursive", &place], QUICK);
     tool::succeeded(&ctx.runner, &call, effect).await?;
     if is_mounted(ctx, at, effect).await? {
-        return Err(StepError::new(StepErrorCode::VerifyFailed, effect.clone())
+        return Err(StepError::new(ErrorCode::VerifyFailed, effect.clone())
             .about(format!("{place} is still mounted")));
     }
     Ok(())
@@ -74,7 +74,7 @@ async fn is_mounted(ctx: &LiveContext, at: &Path, effect: &DiskEffect) -> Result
     let mountinfo = tokio::fs::read_to_string(ctx.system.proc.join(MOUNTINFO))
         .await
         .map_err(|error| {
-            StepError::new(StepErrorCode::ToolFailed, effect.clone())
+            StepError::new(ErrorCode::ToolFailed, effect.clone())
                 .about(format!("reading the mounts: {error}"))
         })?;
     Ok(mounted_at(&mountinfo, at))

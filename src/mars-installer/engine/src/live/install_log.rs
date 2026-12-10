@@ -74,12 +74,20 @@ impl InstallLog {
 
 pub(super) fn described(error: &StepError) -> String {
     let mut text = format!("{error}");
-    if let Some(tool) = &error.tool {
-        text.push_str(&format!(" | {}", tool.call));
-        if let Some(code) = tool.exit_code {
+    if let Some(detail) = &error.detail {
+        if let Some(reason) = &detail.reason {
+            text.push_str(&format!(" | {}", wire_name(reason)));
+        }
+        if let Some(check) = &detail.check {
+            text.push_str(&format!(" | check {}", wire_name(check)));
+        }
+        if let Some(tool) = &detail.tool {
+            text.push_str(&format!(" | {tool}"));
+        }
+        if let Some(code) = detail.exit_code {
             text.push_str(&format!(" exited {code}"));
         }
-        for line in &tool.stderr_tail {
+        for line in &detail.stderr_tail {
             text.push_str(&format!(" | {line}"));
         }
     }
@@ -89,9 +97,9 @@ pub(super) fn described(error: &StepError) -> String {
 #[cfg(test)]
 mod tests {
     use mars_install_proto::DiskEffect;
+    use mars_install_proto::ErrorCode;
 
     use super::*;
-    use crate::steps::StepErrorCode;
 
     #[test]
     fn lines_name_the_step_and_why_it_failed() {
@@ -99,7 +107,7 @@ mod tests {
         let log = InstallLog::create(&dir.path().join("install.log")).unwrap();
         log.started(Step::WriteImage);
         let failed: Result<(), StepError> = Err(StepError::new(
-            StepErrorCode::ToolFailed,
+            ErrorCode::ToolFailed,
             DiskEffect::Untouched,
         )
         .about("btrfstune -f -u /dev/mapper/root".to_owned()));

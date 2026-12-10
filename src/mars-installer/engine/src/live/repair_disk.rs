@@ -18,7 +18,7 @@ use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::scan;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::target::Encryption;
 use crate::steps::target::EspPlace;
 use crate::steps::target::InstalledDisk;
@@ -50,7 +50,7 @@ pub(super) fn untouched() -> DiskEffect {
     DiskEffect::Untouched
 }
 
-pub(super) fn refused(code: StepErrorCode, what: String) -> StepError {
+pub(super) fn refused(code: ErrorCode, what: String) -> StepError {
     StepError::new(code, untouched()).about(what)
 }
 
@@ -82,7 +82,7 @@ pub(super) async fn all_mars(ctx: &LiveContext) -> Result<Vec<MarsDisk>, StepErr
         .await
         .map_err(|error| {
             refused(
-                StepErrorCode::ToolFailed,
+                ErrorCode::ToolFailed,
                 format!("looking at the disks: {error}"),
             )
         })?;
@@ -117,7 +117,7 @@ pub(super) async fn the_mars(ctx: &LiveContext, disk: &DiskId) -> Result<MarsDis
         .find(|mars| mars.view.id == *disk)
         .ok_or_else(|| {
             refused(
-                StepErrorCode::DiskChanged,
+                ErrorCode::DiskChanged,
                 "the disk with Mars on it is gone".to_owned(),
             )
         })
@@ -141,16 +141,16 @@ pub(super) async fn installed_disk(
     let path = mars.view.path.clone();
     let table = tokio::task::spawn_blocking(move || reads.table(&path))
         .await
-        .map_err(|_| StepError::new(StepErrorCode::Cancelled, untouched()))?
+        .map_err(|_| StepError::new(ErrorCode::Cancelled, untouched()))?
         .map_err(|error| {
             refused(
-                StepErrorCode::VerifyFailed,
+                ErrorCode::VerifyFailed,
                 format!("reading the partition table of {}: {error}", mars.view.path),
             )
         })?;
     let TableKind::Gpt(gpt) = table.kind else {
         return Err(refused(
-            StepErrorCode::DiskChanged,
+            ErrorCode::DiskChanged,
             format!("{} has no whole GPT", mars.view.path),
         ));
     };
@@ -162,7 +162,7 @@ pub(super) async fn installed_disk(
             .map(|entry| planned(entry, role, sector))
             .ok_or_else(|| {
                 refused(
-                    StepErrorCode::DiskChanged,
+                    ErrorCode::DiskChanged,
                     format!("partition {number} is not in the table"),
                 )
             })
@@ -230,10 +230,10 @@ mod tests {
 
     #[test]
     fn a_repair_failure_never_says_the_disk_was_erased() {
-        let written = StepError::new(StepErrorCode::ToolFailed, erased_and_unfinished());
+        let written = StepError::new(ErrorCode::ToolFailed, erased_and_unfinished());
         assert_eq!(left_untouched(written).disk_effect, DiskEffect::Untouched);
         let rebuilt = startup_files_written(StepError::new(
-            StepErrorCode::VerifyFailed,
+            ErrorCode::VerifyFailed,
             DiskEffect::Unfinished {
                 next_boot_offers: vec![UnfinishedAction::InstallAgain],
             },
@@ -251,7 +251,7 @@ mod tests {
         let set_aside = DiskChange::SystemSetAside {
             kept_as: "@old-20261210-120000".to_owned(),
         };
-        let rebuilt = startup_files_written(StepError::new(StepErrorCode::ToolFailed, untouched()));
+        let rebuilt = startup_files_written(StepError::new(ErrorCode::ToolFailed, untouched()));
         assert_eq!(
             also_changed(set_aside.clone())(rebuilt).disk_effect,
             DiskEffect::ChangedSafely {

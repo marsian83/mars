@@ -1,72 +1,60 @@
-use crate::steps::StepError;
-use crate::steps::ToolFailure;
-use crate::steps::checks::CheckFailed;
-use crate::wire_name::wire_name;
+use mars_install_proto::ErrorDetail;
 
-const CHECK_PREFIX: &str = "check:";
+use crate::steps::StepError;
+use crate::steps::checks::CheckFailed;
 
 pub(super) fn check_failed(failed: CheckFailed) -> StepError {
     let CheckFailed { check, mut error } = failed;
-    let mut stderr_tail = Vec::new();
-    let mut exit_code = None;
-    if let Some(tool) = error.tool.take() {
-        stderr_tail.push(tool.call);
-        stderr_tail.extend(tool.stderr_tail);
-        exit_code = tool.exit_code;
-    }
-    error.tool = Some(ToolFailure {
-        call: format!("{CHECK_PREFIX}{}", wire_name(&check)),
-        exit_code,
-        stderr_tail,
-    });
+    let detail = error.detail.get_or_insert_with(ErrorDetail::default);
+    detail.check = Some(check);
     error
 }
 
 #[cfg(test)]
 mod tests {
+    use mars_install_proto::Check;
     use mars_install_proto::DiskEffect;
+    use mars_install_proto::ErrorCode;
 
     use super::*;
-    use crate::steps::StepErrorCode;
-    use crate::steps::checks::Check;
 
     #[test]
     fn the_wire_error_names_the_check_and_keeps_the_tool() {
         let error = StepError {
-            code: StepErrorCode::ToolFailed,
+            code: ErrorCode::ToolFailed,
             disk_effect: DiskEffect::Untouched,
-            tool: Some(ToolFailure {
-                call: "/usr/bin/bootctl list".to_owned(),
+            detail: Some(ErrorDetail {
+                tool: Some("/usr/bin/bootctl list".to_owned()),
                 exit_code: Some(1),
                 stderr_tail: vec!["no loader".to_owned()],
+                ..ErrorDetail::default()
             }),
         };
         let wire = check_failed(CheckFailed {
             check: Check::BootImageCmdline,
             error,
         });
-        assert_eq!(wire.code, StepErrorCode::ToolFailed);
+        assert_eq!(wire.code, ErrorCode::ToolFailed);
         assert_eq!(wire.disk_effect, DiskEffect::Untouched);
         assert_eq!(
-            wire.tool,
-            Some(ToolFailure {
-                call: "check:boot_image_cmdline".to_owned(),
+            wire.detail,
+            Some(ErrorDetail {
+                check: Some(Check::BootImageCmdline),
+                tool: Some("/usr/bin/bootctl list".to_owned()),
                 exit_code: Some(1),
-                stderr_tail: vec!["/usr/bin/bootctl list".to_owned(), "no loader".to_owned()],
+                stderr_tail: vec!["no loader".to_owned()],
+                ..ErrorDetail::default()
             })
         );
     }
 
     #[test]
     fn a_check_without_a_tool_still_names_itself() {
-        let error = StepError::new(StepErrorCode::VerifyFailed, DiskEffect::Untouched);
+        let error = StepError::new(ErrorCode::VerifyFailed, DiskEffect::Untouched);
         let wire = check_failed(CheckFailed {
             check: Check::Fstab,
             error,
         });
-        assert_eq!(
-            wire.tool.map(|tool| tool.call).as_deref(),
-            Some("check:fstab")
-        );
+        assert_eq!(wire.detail.and_then(|detail| detail.check), Some(Check::Fstab));
     }
 }

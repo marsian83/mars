@@ -13,7 +13,7 @@ use super::repair_disk::refused;
 use super::tools::ARCH_CHROOT;
 use crate::state::VtSink;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::target::TargetSystem;
 
 const FIRST_TERMINAL_VT: u16 = 3;
@@ -56,7 +56,7 @@ impl LiveSteps {
     ) -> Result<(), StepError> {
         let console_failed = |error: io::Error| {
             refused(
-                StepErrorCode::ToolFailed,
+                ErrorCode::ToolFailed,
                 format!("opening a console for the terminal: {error}"),
             )
         };
@@ -64,7 +64,7 @@ impl LiveSteps {
         let consoles = switch.consoles().map_err(console_failed)?;
         let vt = consoles.first_free_from(FIRST_TERMINAL_VT).ok_or_else(|| {
             refused(
-                StepErrorCode::ToolFailed,
+                ErrorCode::ToolFailed,
                 "every console is in use".to_owned(),
             )
         })?;
@@ -95,7 +95,7 @@ impl LiveSteps {
                 Ok(())
             }
             Err(error) => Err(refused(
-                StepErrorCode::ToolFailed,
+                ErrorCode::ToolFailed,
                 format!("waiting for the shell on console {vt}: {error}"),
             )),
         }

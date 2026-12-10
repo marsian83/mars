@@ -20,7 +20,7 @@ use crate::journal::Phase;
 use crate::steps::FirmwareEntry;
 use crate::steps::Scope;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::boot_setup;
 use crate::steps::boot_setup::BootSetup;
 use crate::steps::checks;
@@ -125,7 +125,7 @@ impl LiveSteps {
                 .any(|name| loader_entry::entry_id(name) == undo_entry)
             {
                 return Err(refused(
-                    StepErrorCode::ToolFailed,
+                    ErrorCode::ToolFailed,
                     format!(
                         "an update is still on trial, so only its own undo entry can start; \
                          there is no {undo_entry}"

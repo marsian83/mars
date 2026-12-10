@@ -5,7 +5,7 @@ use super::tools::BLOCKDEV;
 use super::tools::QUICK;
 use crate::runner::ToolCall;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::tool;
 
 const READ_ONLY: &str = "1";
@@ -67,7 +67,7 @@ async fn is_read_only(
     match String::from_utf8_lossy(&output.stdout).trim() {
         READ_ONLY => Ok(true),
         WRITABLE => Ok(false),
-        other => Err(StepError::new(StepErrorCode::ToolFailed, effect.clone())
+        other => Err(StepError::new(ErrorCode::ToolFailed, effect.clone())
             .about(format!("blockdev --getro {device} printed {other:?}"))),
     }
 }

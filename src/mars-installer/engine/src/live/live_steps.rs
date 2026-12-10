@@ -45,7 +45,7 @@ use crate::steps::Logind;
 use crate::steps::RealDiskReads;
 use crate::steps::StepContext;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::TemporaryKey;
 use crate::steps::failure;
 use crate::steps::failure::erased_and_unfinished;
@@ -160,12 +160,12 @@ pub(super) fn the_session<'held>(
 }
 
 fn no_session(effect: &DiskEffect) -> StepError {
-    StepError::new(StepErrorCode::DiskChanged, effect.clone())
+    StepError::new(ErrorCode::DiskChanged, effect.clone())
         .about("the engine holds no install for this plan".to_owned())
 }
 
 pub(super) fn journal_failed(error: &JournalError, effect: &DiskEffect) -> StepError {
-    StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(error.to_string())
+    StepError::new(ErrorCode::ToolFailed, effect.clone()).about(error.to_string())
 }
 
 pub(super) fn remembered_plan(steps: &LiveSteps, plan: &Plan, sequence: u64) {

@@ -7,6 +7,7 @@ use mars_install_proto::Disk;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
 use mars_install_proto::ErrorCode;
+use mars_install_proto::ErrorDetail;
 use mars_install_proto::LogTarget;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
@@ -35,8 +36,6 @@ use crate::state::ProgressSink;
 use crate::state::ShrinkBounds;
 use crate::state::ShrinkTarget;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
-use crate::steps::ToolFailure;
 use crate::steps::failure::erased_and_unfinished;
 
 const CHECK_UNITS: u64 = 100;
@@ -81,9 +80,9 @@ impl From<&TimingFile> for Timing {
 pub(super) struct PlannedFailure {
     step: Step,
     at_percent: Option<u64>,
-    code: StepErrorCode,
+    code: ErrorCode,
     disk_effect: DiskEffect,
-    tool: Option<ToolFailure>,
+    detail: Option<ErrorDetail>,
     times_left: AtomicU32,
 }
 
@@ -92,12 +91,13 @@ impl From<FailFile> for PlannedFailure {
         Self {
             step: file.step,
             at_percent: file.at_percent,
-            code: step_code(file.code),
+            code: file.code,
             disk_effect: file.disk_effect,
-            tool: file.tool.map(|tool| ToolFailure {
-                call: tool.call,
+            detail: file.tool.map(|tool| ErrorDetail {
+                tool: Some(tool.call),
                 exit_code: tool.exit_code,
                 stderr_tail: tool.stderr_tail,
+                ..ErrorDetail::default()
             }),
             times_left: AtomicU32::new(file.times),
         }
@@ -176,7 +176,7 @@ impl FixtureSteps {
         let error = StepError {
             code: fail.code,
             disk_effect: fail.disk_effect.clone(),
-            tool: fail.tool.clone(),
+            detail: fail.detail.clone(),
         };
         Err(live::exact_account(step, error, &install.plan.body, None))
     }
@@ -198,20 +198,6 @@ fn ticks_in(length: Duration, tick: Duration) -> u64 {
 fn share(total: u64, tick: u64, ticks: u64) -> u64 {
     let exact = u128::from(total) * u128::from(tick) / u128::from(ticks);
     u64::try_from(exact).unwrap_or(total)
-}
-
-fn step_code(code: ErrorCode) -> StepErrorCode {
-    match code {
-        ErrorCode::DiskChanged => StepErrorCode::DiskChanged,
-        ErrorCode::ToolFailed => StepErrorCode::ToolFailed,
-        ErrorCode::VerifyFailed => StepErrorCode::VerifyFailed,
-        ErrorCode::NotEnoughSpace => StepErrorCode::NotEnoughSpace,
-        ErrorCode::ImageDamaged => StepErrorCode::ImageDamaged,
-        ErrorCode::FirmwareRefused => StepErrorCode::FirmwareRefused,
-        ErrorCode::PowerLost => StepErrorCode::PowerLost,
-        ErrorCode::Cancelled => StepErrorCode::Cancelled,
-        ErrorCode::AnswerRefused => StepErrorCode::AnswerRefused,
-    }
 }
 
 impl InstallSteps for FixtureSteps {
@@ -364,7 +350,7 @@ impl InstallSteps for FixtureSteps {
         match self.medium_fault {
             None => Ok(()),
             Some(fault) => Err(
-                StepError::new(StepErrorCode::ImageDamaged, DiskEffect::Untouched)
+                StepError::new(ErrorCode::ImageDamaged, DiskEffect::Untouched)
                     .about(format!("the USB stick failed its check: {fault:?}")),
             ),
         }
@@ -381,7 +367,7 @@ impl InstallSteps for FixtureSteps {
             Ok(())
         } else {
             Err(
-                StepError::new(StepErrorCode::ToolFailed, DiskEffect::Untouched).about(format!(
+                StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched).about(format!(
                     "saving the log: {to} is not a stick the log can go on"
                 )),
             )

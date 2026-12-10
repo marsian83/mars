@@ -15,7 +15,7 @@ use crate::state::RepairSteps;
 use crate::state::UnlockFailed;
 use crate::state::VtSink;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 
 const REINSTALL_UNITS: u64 = 100;
 const REINSTALL_TICKS: u64 = 20;
@@ -40,9 +40,9 @@ impl FixtureSteps {
         time::sleep(self.timing.step()).await;
         if self.repair.fails == Some(job) {
             return Err(StepError {
-                code: StepErrorCode::ToolFailed,
+                code: ErrorCode::ToolFailed,
                 disk_effect: DiskEffect::Untouched,
-                tool: None,
+                detail: None,
             });
         }
         Ok(mars.clone())

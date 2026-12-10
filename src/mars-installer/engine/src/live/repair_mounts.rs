@@ -22,7 +22,7 @@ use crate::repair::hibernation;
 use crate::repair::history;
 use crate::runner::ToolCall;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::format::MAPPER_NAME;
 use crate::steps::nodes;
 use crate::steps::target;
@@ -64,7 +64,7 @@ impl LiveSteps {
         }
         if Path::new(&mapper).exists() {
             return Err(refused(
-                StepErrorCode::VerifyFailed,
+                ErrorCode::VerifyFailed,
                 format!("{mapper} is still open"),
             ));
         }
@@ -146,7 +146,7 @@ impl LiveSteps {
         let mars = repair_disk::the_mars(&self.ctx, &unlocked.disk).await?;
         if unlocked.hibernated || self.hibernate_location_set() {
             return Err(refused(
-                StepErrorCode::ToolFailed,
+                ErrorCode::ToolFailed,
                 "Mars is hibernated on this disk".to_owned(),
             ));
         }

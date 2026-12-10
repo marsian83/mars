@@ -17,7 +17,7 @@ use crate::steps;
 use crate::steps::Argon2Cost;
 use crate::steps::FormatInputs;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use mars_install_proto::ErrorCode;
 use crate::steps::failure::erased_and_unfinished;
 use crate::steps::write_image;
 use crate::steps::write_image::WriteInputs;
@@ -187,7 +187,7 @@ impl LiveSteps {
 
 fn locked(secret: &Secret, effect: &DiskEffect) -> Result<LockedBytes, StepError> {
     LockedBytes::copy_of(secret.expose().as_bytes()).map_err(|error| {
-        StepError::new(StepErrorCode::ToolFailed, effect.clone())
+        StepError::new(ErrorCode::ToolFailed, effect.clone())
             .about(format!("locking memory for a passphrase: {error}"))
     })
 }
