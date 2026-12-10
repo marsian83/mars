@@ -79,7 +79,6 @@ pub(super) struct TableWrite {
     entries: Vec<(String, Entry)>,
 }
 
-#[must_use]
 pub(super) fn set_args_beside_values() -> impl Iterator<Item = &'static str> {
     iter::once(FPS_ARG).chain(Flag::ALL.into_iter().map(Flag::key))
 }
