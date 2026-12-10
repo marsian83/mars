@@ -40,6 +40,10 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
+pub(super) fn hue(person: &str) -> u32 {
+    crc32(person.as_bytes()) % HUES
+}
+
 fn whole(m: &Map<String, Value>, key: &str) -> u64 {
     u64::try_from(int(m.get(key))).unwrap_or(0)
 }
@@ -192,7 +196,7 @@ fn sender_fields(m: &Map<String, Value>, out: &mut Map<String, Value>) {
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| sender.split('@').next().unwrap_or(""));
     out.insert("who".into(), name.into());
-    out.insert("hue".into(), (crc32(sender.as_bytes()) % HUES).into());
+    out.insert("hue".into(), hue(sender).into());
 }
 
 fn mine_fields(m: &Map<String, Value>, out: &mut Map<String, Value>) {

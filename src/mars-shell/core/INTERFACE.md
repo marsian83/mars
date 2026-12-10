@@ -3451,7 +3451,8 @@ placeholder. Nothing runs while the list is empty.
     asked for: grow LIMIT). Kept in place (update in place on ChatChanged,
     asked again when its rules say), republished at midnight (`when`).
   - list `inbox.thread/SERVICE/CHAT`: `{type: "day", text}`, `{type: "unread", text}`, `{type: "msg",
-    id, run, grid?: [messages drawn in its album grid], …the message dict…}`, `{type: "typing"}` last;
+    id, run, grid?: [messages drawn in its album grid], …the message dict…}`, `{type: "typing", who?, hue?, avatar?}` last
+    (in a group, the first person typing: their name and picture, and the hue their messages have);
     state `inbox.chat/SERVICE/CHAT {loading, more, about, typing, chat, pins: [{id, line}], calls,
     waiting?}`. Either topic opens the conversation (GetChat, then the thread opens); `media`,
     `thumb`, `poster` are the daemon's file paths (photos fetched by themselves by a core that may act).
@@ -3573,8 +3574,8 @@ State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_
   still on screen is told again),
   MarkRepliesRead(chat, parent) as the newest is seen; no Pins, no MoreHistory). A Message with
   a `parent` (and no `origin`) goes to those replies and to the chat only with `in_chat`; a
-  parent's Message updates the head. Deleted, Status, Progress, Activity and Presence go to the
-  chat and all its open replies. `inbox.thread` rows: `replies {count, people: [{name,
+  parent's Message updates the head. Deleted, Status, Progress and Presence go to the
+  chat and all its open replies; Activity to the chat, or to its `parent`'s replies. `inbox.thread` rows: `replies {count, people: [{name,
   picture}], last_at (ms; the ui words "Last reply 2 h ago"),
   unread, following}` (null when the message's `replies` is 0, absent when it has none),
   `in_chat_line` ("replied to a thread: " and the parent's first 60 characters, or "replied to

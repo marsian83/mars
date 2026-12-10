@@ -7,6 +7,7 @@ use log::{info, warn};
 use zbus::Connection;
 use zbus::fdo::{self, RequestNameFlags};
 
+use super::activity::Activity;
 use super::availability::Availability;
 use super::backend::Backend;
 use super::inbox::{Inbox, PATH, dressed};
@@ -228,12 +229,11 @@ impl Bus {
             .await);
     }
 
-    pub(crate) async fn activity(&self, chat: &str, who: &str, what: &str) {
+    pub(crate) async fn activity(&self, chat: &str, activity: Activity) {
         tell!(self, |inbox| Inbox::activity(
             inbox.signal_emitter(),
             chat,
-            who,
-            what
+            activity
         )
         .await);
     }

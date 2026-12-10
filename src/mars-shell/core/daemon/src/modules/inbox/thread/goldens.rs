@@ -112,7 +112,7 @@ impl Scenario {
                 if !self.daemon.history.iter().any(|h| h["id"] == m["id"]) {
                     self.daemon.history.push(m.clone());
                 }
-                t.message(m, self.clock);
+                t.message(m);
             }
             "deleted" => t.deleted(arg(1)),
             "status" => t.status(arg(1), op[2].as_i64().unwrap()),
@@ -120,7 +120,13 @@ impl Scenario {
             "older" => {
                 t.older();
             }
-            "activity" => t.about.activity(arg(1), arg(2), self.clock),
+            "activity" => {
+                let first = arg(1).split(' ').next().unwrap().to_lowercase();
+                let activity = msg(&json!({
+                    "person": format!("{first}@demo"), "name": arg(1), "what": arg(2)
+                }));
+                t.about.activity(&activity, self.clock);
+            }
             "presence" => t.about.seen(
                 op[1].as_bool().unwrap(),
                 op[2].as_i64().unwrap(),

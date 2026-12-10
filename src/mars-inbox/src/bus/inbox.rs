@@ -7,6 +7,7 @@ use zbus::fdo;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::OwnedValue;
 
+use super::activity::Activity;
 use super::availability::{Availability, Me};
 use super::backend::Backend;
 use super::draft::Draft;
@@ -903,8 +904,7 @@ impl Inbox {
     pub(super) async fn activity(
         emitter: &SignalEmitter<'_>,
         chat: &str,
-        who: &str,
-        what: &str,
+        activity: Activity,
     ) -> zbus::Result<()>;
 
     #[zbus(signal)]

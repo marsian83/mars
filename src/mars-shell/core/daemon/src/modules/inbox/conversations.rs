@@ -322,7 +322,16 @@ impl Reader {
                     self.open_conversation_signal(&key, name, args);
                 }
             }
-            "Deleted" | "Status" | "Activity" | "Presence" | "Progress" => {
+            "Activity" => {
+                let parent = args.get(1).and_then(|a| a.get("parent"));
+                let key = ChatKey {
+                    service: service.to_string(),
+                    chat: str_arg(args, 0).to_string(),
+                    parent: parent.and_then(Value::as_str).unwrap_or_default().into(),
+                };
+                self.open_conversation_signal(&key, name, args);
+            }
+            "Deleted" | "Status" | "Presence" | "Progress" => {
                 for key in self.keys_of_chat(service, str_arg(args, 0)) {
                     self.open_conversation_signal(&key, name, args);
                 }
@@ -386,7 +395,7 @@ impl Reader {
         match name {
             "Message" => {
                 if let Some(message) = args.get(1).and_then(obj) {
-                    model.message(message, now);
+                    model.message(message);
                 }
             }
             "Deleted" => model.deleted(str_arg(args, 1)),
@@ -397,9 +406,11 @@ impl Reader {
                     return;
                 }
             }
-            "Activity" => model
-                .about
-                .activity(str_arg(args, 1), str_arg(args, 2), now),
+            "Activity" => {
+                if let Some(activity) = args.get(1).and_then(Value::as_object) {
+                    model.about.activity(activity, now);
+                }
+            }
             _ => model.about.seen(
                 py::truthy_opt(args.get(1)),
                 look::int(args.get(2)),

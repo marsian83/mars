@@ -1,5 +1,5 @@
 use crate::lock::lock;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -48,6 +48,7 @@ pub(super) struct Wa {
     pub(super) presence_turn: tokio::sync::Mutex<()>,
     pub(super) recording: Mutex<Option<voice::Recording>>,
     pub(super) history_asked: Mutex<HashMap<String, Instant>>,
+    pub(super) typing_pictures_asked: Mutex<HashSet<String>>,
     pub(super) fetches: Mutex<HashMap<String, Arc<media::Flight>>>,
     pub(super) previews: links::Previews,
     pub(super) leaving: Mutex<bool>,
@@ -77,6 +78,7 @@ impl Wa {
             presence_turn: tokio::sync::Mutex::new(()),
             recording: Mutex::new(None),
             history_asked: Mutex::default(),
+            typing_pictures_asked: Mutex::default(),
             fetches: Mutex::default(),
             previews: links::Previews::default(),
             leaving: Mutex::new(false),

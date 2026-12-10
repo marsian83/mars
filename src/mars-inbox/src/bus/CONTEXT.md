@@ -54,8 +54,10 @@ them. The surface is listed in README.md; this file holds what the types don't s
 - `History(chat)` says older messages arrived (empty: of many chats).
 - `Open(chat)` says a notification was clicked; `OpenReplies(chat, parent)` follows it when
   the click was on a reply.
-- `Activity(chat, who, what)` is "typing", "recording" or "" (Slack: only in the chat on
-  screen, or among its replies on screen). `Presence(chat, online, last_seen)` is for the
+- `Activity(chat, activity)`: `what` is "typing", "recording" or "" (Slack: only in the chat on
+  screen, or among its replies on screen), `parent` the message whose replies it is among, else
+  "", `person` the id their messages have as `sender`, `name` and `picture` (a file) empty until
+  known. `Presence(chat, online, last_seen)` is for the
   person of the chat on screen. `Availability(person, availability)` is for someone watched,
   or a one-to-one chat's person.
 - `CallReaction(who, emoji)` is a reaction in a group call, shown a moment over it.

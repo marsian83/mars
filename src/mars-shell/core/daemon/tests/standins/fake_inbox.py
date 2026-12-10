@@ -83,7 +83,7 @@ XML = f"""<node><interface name="{IFACE}">
   <signal name="History"><arg type="s"/></signal>
   <signal name="Open"><arg type="s"/></signal>
   <signal name="Progress"><arg type="s"/><arg type="s"/><arg type="t"/><arg type="t"/></signal>
-  <signal name="Activity"><arg type="s"/><arg type="s"/><arg type="s"/></signal>
+  <signal name="Activity"><arg type="s"/><arg type="a{{sv}}"/></signal>
 </interface></node>"""
 
 if len(sys.argv) > 2 and sys.argv[1] == "do":
@@ -200,6 +200,7 @@ def changed(*names):
                      V("(sa{sv}as)", (IFACE, {n: p[n] for n in names}, [])))
 
 def emit(signal, sig, *args): conn.emit_signal(None, PATH, IFACE, signal, V(sig, args))
+def activity_v(person, name, what): return {"person": V("s", person), "name": V("s", name), "what": V("s", what)}
 def chat(cid): return next(c for c in CHATS if c["id"] == cid)
 
 def add(cid, message, unread=True):
@@ -223,8 +224,8 @@ def demo(what):
     elif what == "edit": mm = MSGS["alice@demo"][-1]; mm["text"] += " (edited)"; emit("Message", "(sa{sv})", "alice@demo", msg_v(mm))
     elif what == "delete": mm = MSGS["alice@demo"].pop(); emit("Deleted", "(ss)", "alice@demo", mm["id"])
     elif what == "open": emit("Open", "(s)", "alice@demo")
-    elif what == "typing": emit("Activity", "(sss)", "alice@demo", "alice@demo", "typing")
-    elif what == "idle": emit("Activity", "(sss)", "alice@demo", "alice@demo", "")
+    elif what == "typing": emit("Activity", "(sa{sv})", "alice@demo", activity_v("alice@demo", "Alice Smith", "typing"))
+    elif what == "idle": emit("Activity", "(sa{sv})", "alice@demo", activity_v("alice@demo", "Alice Smith", ""))
     elif what == "progress": emit("Progress", "(sstt)", "alice@demo", "m4", 50, 200)
 
 def on_call(_c, _s, _p, _i, method, params, inv):

@@ -3,13 +3,16 @@ use std::time::{Duration, Instant};
 use jiff::tz::TimeZone;
 
 use super::super::look;
+use super::Msg;
 
 const ACTIVITY_LASTS: Duration = Duration::from_secs(25);
 
 #[derive(Clone, Debug)]
-struct Doing {
-    who: String,
+pub(super) struct Doing {
+    pub person: String,
+    pub name: String,
     what: String,
+    pub picture: String,
     until: Instant,
 }
 
@@ -27,22 +30,31 @@ impl About {
         self.group = group;
     }
 
-    pub(in super::super) fn activity(&mut self, who: &str, what: &str, now: Instant) {
-        self.doing.retain(|d| d.who != who);
+    pub(in super::super) fn activity(&mut self, activity: &Msg, now: Instant) {
+        let of = |key| look::text(activity, key).to_string();
+        let person = of("person");
+        self.stopped(&person);
+        let what = of("what");
         if !what.is_empty() {
             self.doing.push(Doing {
-                who: who.to_string(),
-                what: what.to_string(),
+                person,
+                name: of("name"),
+                what,
+                picture: of("picture"),
                 until: now + ACTIVITY_LASTS,
             });
         }
     }
 
-    pub(super) fn said(&mut self, who: &str, now: Instant) {
-        if self.doing.iter().any(|d| d.who == who) {
-            self.activity(who, "", now);
-        } else if self.doing.len() == 1 {
+    fn stopped(&mut self, person: &str) {
+        self.doing.retain(|d| d.person != person);
+    }
+
+    pub(super) fn said(&mut self, person: &str) {
+        if self.doing.len() == 1 {
             self.doing.clear();
+        } else {
+            self.stopped(person);
         }
     }
 
@@ -67,7 +79,7 @@ impl About {
     }
 
     pub(super) fn text(&self) -> String {
-        let Some(Doing { who, what, .. }) = self.doing.first() else {
+        let Some(Doing { name, what, .. }) = self.doing.first() else {
             return self.presence.clone();
         };
         let doing = if what == "recording" {
@@ -75,14 +87,18 @@ impl About {
         } else {
             "typing…"
         };
-        if self.group && !who.is_empty() {
-            format!("{who} is {doing}")
+        if self.group && !name.is_empty() {
+            format!("{name} is {doing}")
         } else {
             doing.into()
         }
     }
 
     pub(super) fn typing(&self) -> bool {
-        self.doing.iter().any(|d| d.what == "typing")
+        self.typist().is_some()
+    }
+
+    pub(super) fn typist(&self) -> Option<&Doing> {
+        self.doing.iter().find(|d| d.what == "typing")
     }
 }
