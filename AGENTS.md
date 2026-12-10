@@ -52,7 +52,7 @@ Every machine that runs this repo gets each change by **`git pull` + SUPER+SHIFT
   Hyprland through `~/.config/hypr/hyprland.lua`, a file that only requires them, and hypridle
   through its unit's drop-in (`--config`). What is the machine's or the user's is a real file in
   `~/.config/hypr` (`monitors.lua`, `idle-steps.conf`, `user.lua`, loaded last), created by
-  `setup.sh` when missing, never a file in the repo. A part that runs again from outside
+  `mars-first-login` when missing, never a file in the repo. A part that runs again from outside
   Hyprland goes through `hyprctl eval 'mars_run_again([[NAME.lua]])'`.
 - **Generated files** (mars-theme output, caches) → gitignored, never committed.
 - **Plans, progress logs, scratch notes** → `NAME.plan.md` (`.gitignore` skips `*.plan.md`),

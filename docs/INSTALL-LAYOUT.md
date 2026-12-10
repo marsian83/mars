@@ -9,7 +9,7 @@ Mars's programs and files through it (shell `${MARS_PREFIX:-/usr}`, Lua `mars_pr
 |---|---|---|
 | `bin/` | the built programs (each project's `make install`), and a link `NAME -> ../lib/mars/bin/NAME` for each script with a `learn:` line | |
 | `lib/mars/bin/` | every script | `mars/.local/share/mars/bin` |
-| `lib/mars/libexec/` | internal helpers, built (`mars-gio-launch`, `mars-mount`, `mars-link`) and scripts (`mars-first-login`, `mars-desktop-recover`, ...) | `mars/.local/share/mars/libexec` |
+| `lib/mars/libexec/` | internal helpers, built (`mars-gio-launch`, `mars-mount`, `mars-link`) and scripts (`mars-first-login`, `mars-refresh`, `mars-desktop-recover`, ...) | `mars/.local/share/mars/libexec` |
 | `lib/mars/shims/` | `xdg-open`, first on the session's PATH | `mars/.local/share/mars/shims` |
 | `lib/mars/plugins/`, `lib/mars/qml/`, `lib/mars/dictate/` | Hyprland plugins, the Calculator's QML plugin, the dictation code | their projects |
 | `lib/systemd/user/` | user units, slices and drop-ins (`hypridle.service.d`, ...) | `mars/.config/systemd/user`, `ghostty/.config/systemd/user` |
@@ -17,8 +17,9 @@ Mars's programs and files through it (shell `${MARS_PREFIX:-/usr}`, Lua `mars_pr
 | `share/mars/hypr/` | Mars's Hyprland settings and `hypridle.conf` | `hypr/.config/hypr` |
 | `share/mars/theme/` | schemes, templates, catalogs | `theme` |
 | `share/mars/{brand,browser,data,store,welcome}/`, `features.toml` | data | `mars/.local/share/mars` |
-| `share/mars/cleanup.toml`, `feels.json`, `settings-index.json` | defaults read at run time | `mars/.config/mars`, `src/mars-shell/ui` |
-| `share/mars/dbus/` | activation files put in front per account: FileManager1, and the ones whose names other packages also serve (notifications, keyring prompts) | `mars/.local/share/mars/dbus`, `mars/.local/share/dbus-1/services` |
+| `share/mars/cleanup.toml` | the cleanup budgets' defaults | `mars/.config/mars` |
+| `share/mars/feels.json`, `settings-index.json` | the shell's springs and the Settings search index, read at run time | `src/mars-shell/ui`, installed by mars-shell's own `make install` (`install-data`) |
+| `share/mars/dbus/` | activation files for names other packages also serve (notifications, keyring prompts, FileManager1), put in front per account by a link each in `~/.local/share/dbus-1/services` | `mars/.local/share/mars/dbus`, `mars/.local/share/dbus-1/services` |
 | `share/dbus-1/services/` | the Calculator's and the portal backend's activation files | `mars/.local/share/dbus-1/services` |
 | `share/applications/`, `share/xdg-desktop-portal/portals/` | desktop entries, `mars.portal` | `mars/.local/share` |
 | `share/pipewire/`, `share/wireplumber/` | PipeWire and WirePlumber settings and scripts | `mars/.config`, `mars/.local/share/wireplumber` |
@@ -39,7 +40,10 @@ and the build queue's shims.
 only where missing, `~/.config/hypr/hyprland.lua` (it requires `$MARS_PREFIX/share/mars/hypr/hyprland`,
 reading `MARS_PREFIX` when Hyprland loads it, so one file serves `/usr` and a dev prefix),
 `user.lua`, `monitors.lua`, `idle-steps.conf`, and for an account new to Mars the Welcome and
-dictation-off seeds. It never writes over a file that exists.
+dictation-off seeds. It never writes over a file that exists. It also links each file of
+`share/mars/dbus` into `~/.local/share/dbus-1/services` where nothing is there (a link, so an
+update follows), FileManager1's only while Settings leaves Files the file manager (`[files]
+file_manager`; switched off, its link goes).
 
 ## make install
 
@@ -61,13 +65,13 @@ The same tree for a machine run from this checkout:
 - Files and scripts are links into the checkout, so an edit is live (folders such as
   `share/mars/hypr` and `lib/mars/bin` are one link each). The dev-only scripts and the build
   shims are there too.
-- Programs and plugins are links to the copies setup.sh installs in home (`~/.local/bin`,
-  `~/.local/share/mars/{libexec,plugins}`, `~/.local/lib/mars/qml`), never to build trees: an
-  install is the moment a build goes live. A real file a build installed into the prefix itself
-  is kept as it is.
+- Programs, plugins and mars-shell's data are what each project's `make install PREFIX=...`
+  puts there (setup.sh runs them), never links to build trees: an install is the moment a build
+  goes live. dev-install leaves those real files as they are.
 - Templates are rendered with the dev prefix, into the prefix and where the session reads them:
   user units (and the hypridle drop-in) in `~/.config/systemd/user`, the Calculator's D-Bus file
-  in `~/.local/share/dbus-1/services`.
+  in `~/.local/share/dbus-1/services`. The claimed D-Bus names are linked there as
+  mars-first-login links them.
 - `~/.config/environment.d/50-mars.conf` sets `MARS_PREFIX`, puts the prefix's shims, scripts
   and programs first on PATH, and the prefix's `share` first in `XDG_DATA_DIRS` (uwsm's env file,
   desktop entries). It takes effect at the next login.
@@ -77,5 +81,24 @@ It never replaces a file it didn't make, outside the prefix; links to nothing or
 checkout (stow's) it does replace. Run again, it adds what is new and removes the links it made
 whose source is gone. What it made is listed in `share/mars/dev-installed`, and
 `dev-uninstall` removes exactly that.
+
+## A machine run from a checkout (setup.sh)
+
+`setup.sh` exports `MARS_PREFIX=~/.local/share/mars/dev`, runs `tools/install dev-install` and
+then `mars-first-login` before anything else writes the account's state, builds every project
+with `PREFIX` set to the prefix, and stows only what the prefix doesn't serve to home readers
+(`mars` without the `.in` templates and the claimed D-Bus files; uwsm's env comes from the
+prefix's `share/uwsm`). SUPER+SHIFT+R runs `lib/mars/libexec/mars-refresh`: with a dev prefix
+(`share/mars/dev-checkout`) that checkout's `setup.sh`; installed from packages, it reloads
+Hyprland (swapping the plugins pacman replaced) and restarts the shell.
+
+A machine set up before the prefix moves on its next run: the running session gets
+`MARS_PREFIX` and the prefix's PATH (`hl.env` in Hyprland, `set-environment` for the services),
+`~/.config/hypr/hyprland.lua`'s old require line becomes the one above, enable links left
+dangling by units that became templates are made again, and each copy setup.sh used to install
+in home (`~/.local/bin`, `~/.local/share/mars/{libexec,plugins,link}`, `~/.local/lib/mars/qml`)
+goes once the prefix holds its replacement. `mars-gio-launch` stays a link to the prefix's while
+the session's `GIO_LAUNCH_DESKTOP` still names it. Until that run, `hyprland.lua` keeps loading
+plugins and helpers where the old layout has them.
 
 Tested by `tests/install/run`.
