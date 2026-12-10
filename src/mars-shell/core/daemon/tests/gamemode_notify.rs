@@ -29,6 +29,7 @@ use serde_json::json;
 const SOON: Duration = Duration::from_secs(3);
 const CRITICAL: i64 = 2;
 const SAME_SOUND_DROPPED_WITHIN: Duration = Duration::from_millis(200);
+const FREEDESKTOP_SOUNDS: &str = include_str!("../../../../../theme/sounds/freedesktop.toml");
 
 struct Table {
     desk: Desk,
@@ -46,10 +47,15 @@ impl Table {
         logging_script(&bin, "pw-play", "");
         let path = format!("{}:{}", bin.display(), env::var("PATH").unwrap_or_default());
         let state = desk.root.join("state");
+        let prefix = desk.root.join("prefix");
+        let sounds = prefix.join("share/mars/theme/sounds");
+        fs::create_dir_all(&sounds).unwrap();
+        fs::write(sounds.join("freedesktop.toml"), FREEDESKTOP_SOUNDS).unwrap();
         let core = desk.core(
             "hypr,gamemode,notify,sounds",
             &[],
             &[
+                ("MARS_PREFIX", prefix.to_str().unwrap()),
                 ("DBUS_SESSION_BUS_ADDRESS", bus.address.as_str()),
                 ("XDG_STATE_HOME", state.to_str().unwrap()),
                 ("PATH", path.as_str()),

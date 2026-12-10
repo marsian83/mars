@@ -155,7 +155,8 @@ process's `comm` into another name (as Steam's exit would take it away), and the
 Core runs `hypr,gamemode` plus the follower on a `Desk`; focus moves onto a Steam game and off
 it. The notify core is on a private session bus (its own name, never the real server), with
 `XDG_STATE_HOME` in the desk, so the test can see that no DND file is written, and a fake
-`pw-play` first on PATH, which is how a note's sound is seen (`sounds` plays through it). Notes
+`pw-play` first on PATH, which is how a note's sound is seen (`sounds` plays through it, from
+the repo's freedesktop catalog copied into the core's `MARS_PREFIX`). Notes
 are posted with `notify.post`. The clicks core is given a generated WAV; the sound thread
 (named `clicks`) is there once chosen, gone during a game, and back after it with no second
 `clicks.set`. That thread needs libinput on seat0 to open (the `input` group), as the real one
