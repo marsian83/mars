@@ -117,6 +117,31 @@ fm1=~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service
 # looked at before it makes one (the pointer speed below)
 set_up_before=0
 [ -e ~/.config/hypr/monitors.lua ] || [ -e ~/.config/hypr/monitors.conf ] && set_up_before=1
+# A machine set up before the prefix runs the copies setup.sh installed into home. The units, keys
+# and scripts name the prefix from now on, before the builds below install there (and whether or
+# not they succeed): each copy goes into the prefix where it has none yet, and a build overwrites
+# it. A copy carried makes its project build again, whatever its stamp says.
+carry() { # carry OLD NEW: true when it copied
+  { [ -f "$1" ] || [ -d "$1" ]; } && [ ! -L "$1" ] && [ ! -e "$2" ] && [ ! -L "$2" ] || return 1
+  mkdir -p "${2%/*}" && cp -a "$1" "$2"
+}
+mars_cache=${XDG_CACHE_HOME:-$HOME/.cache}/mars
+for name in mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-store mars-ui; do
+  carry ~/.local/bin/$name "$MARS_PREFIX/bin/$name" && rm -f "$mars_cache/setup/mars-shell-src"
+done
+carry ~/.local/lib/mars/qml/Mars/Calculator "$MARS_PREFIX/lib/mars/qml/Mars/Calculator" &&
+  rm -f "$mars_cache/setup/mars-shell-src"
+for name in mars-shell-send mars-nightlight mars-caret; do
+  carry ~/.local/bin/$name "$MARS_PREFIX/bin/$name"
+done
+carry ~/.local/bin/mars-inbox "$MARS_PREFIX/bin/mars-inbox" && rm -f "$mars_cache/inbox.stamp"
+carry ~/.local/bin/mars-link "$MARS_PREFIX/lib/mars/libexec/mars-link" && rm -f "$mars_cache/link.stamp"
+for name in mars-mount mars-gio-launch; do
+  carry ~/.local/share/mars/libexec/$name "$MARS_PREFIX/lib/mars/libexec/$name"
+done
+for so in ~/.local/share/mars/plugins/*.so; do
+  [ -e "$so" ] && carry "$so" "$MARS_PREFIX/lib/mars/plugins/${so##*/}"
+done
 if ! out=$(PREFIX=$MARS_PREFIX tools/install dev-install 2>&1); then
   problem "the dev prefix wasn't laid out" "$(tail -n 3 <<<"$out")"
 fi
@@ -124,6 +149,27 @@ fi
 # What an account keeps of its own, made where missing (as at each login, by its unit): the
 # Hyprland files, the Welcome and dictation-off for an account new to Mars, the D-Bus names
 mars/.local/share/mars/libexec/mars-first-login
+
+# The running session's services get the prefix now, before any of them is restarted below
+# (environment.d/50-mars.conf sets the same from the next login): MARS_PREFIX, the prefix's
+# folders first on PATH and its share first in XDG_DATA_DIRS (uwsm's env file, desktop entries).
+# The old layout's shims folder leaves PATH: its links go below, the prefix has the shims.
+prefix_path=$MARS_PREFIX/lib/mars/shims:$MARS_PREFIX/lib/mars/bin:$MARS_PREFIX/bin
+old_shims=$HOME/.local/share/mars/shims
+in_front() { # in_front LIST FRONT: FRONT, then LIST's folders (colon-separated) not in it, the old shims aside
+  local out=$2 dir dirs
+  IFS=: read -ra dirs <<<"$1"
+  for dir in "${dirs[@]}"; do
+    [[ -z $dir || $dir == "$old_shims" || ":$2:" == *":$dir:"* ]] || out+=:$dir
+  done
+  printf '%s' "$out"
+}
+manager_env=$(systemctl --user show-environment 2>/dev/null)
+manager_path=$(sed -n 's/^PATH=//p' <<<"$manager_env")
+manager_data=$(sed -n 's/^XDG_DATA_DIRS=//p' <<<"$manager_env")
+systemctl --user set-environment "MARS_PREFIX=$MARS_PREFIX" \
+  "PATH=$(in_front "${manager_path:-/usr/local/bin:/usr/bin}" "$prefix_path")" \
+  "XDG_DATA_DIRS=$(in_front "${manager_data:-/usr/local/share:/usr/share}" "$MARS_PREFIX/share")"
 
 # ── AUR packages ──
 # packages.txt "aur:" lines that aren't installed: pacman can't fetch them, so build them
@@ -481,8 +527,15 @@ mkdir -p ~/.config/pipewire/client.conf.d
 # night light's schedule, so it stays a real folder too.
 mkdir -p ~/.config/mars
 # Not the templates (NAME.in: dev-install renders them into home), nor the D-Bus files for names
-# other packages also serve (dev-install and mars-first-login link them from the prefix)
-mars_stow=(--ignore='\.in$' --ignore='dbus-1/services/org\.(freedesktop\.Notifications|gnome\.keyring\.[A-Za-z]+)\.service')
+# other packages also serve (dev-install and mars-first-login link them from the prefix), nor the
+# shims (the prefix's lib/mars/shims has them). stow -R leaves what it ignores: the shims' old
+# links go here (a shell started before has their folder on PATH, and finds the real tools past it).
+mars_stow=(--ignore='\.in$' --ignore='dbus-1/services/org\.(freedesktop\.Notifications|gnome\.keyring\.[A-Za-z]+)\.service'
+  --ignore='share/mars/shims')
+for l in "$old_shims"/*; do
+  [ -L "$l" ] && [[ $(readlink -m "$l") == "$PWD/mars/.local/share/mars/shims/"* ]] && rm "$l"
+done
+rmdir "$old_shims" 2>/dev/null
 stow -R "${mars_stow[@]}" mars
 killall -SIGUSR2 ghostty
 
@@ -606,6 +659,17 @@ systemctl --user enable --now mars-kbd-backlight-hotkey.service mars-fn-keys.ser
 # with graphical-session.target, in their feature's slice, restarted if they crash. A copy an
 # older login started outside its unit would hold the lock, socket or screen colour against
 # the unit: stop it first.
+# try_restart UNIT...: systemctl try-restart, leaving out a unit whose program isn't there yet (a
+# build that hasn't installed it, or failed): restarted, it would only fail
+try_restart() {
+  local unit program units=()
+  for unit; do
+    program=$(systemctl --user show -P ExecStart "$unit" 2>/dev/null | sed -n 's/^{ path=\([^ ;]*\).*/\1/p' | head -n1)
+    [ -z "$program" ] || [ -x "$program" ] || continue
+    units+=("$unit")
+  done
+  [ ${#units[@]} -eq 0 ] || systemctl --user try-restart "${units[@]}"
+}
 unit_takes_over() { # unit_takes_over UNIT PROCESS-NAME [ARGUMENT]: stop a copy an older login started outside the unit
   systemctl --user -q is-active "$1" && return
   local pid
@@ -627,7 +691,7 @@ feature_off clipboard || systemctl --user enable --now mars-clipboard.service
 # Ghostty runs as a service per window group: enable it, but don't start a window
 systemctl --user enable app-com.mitchellh.ghostty.service 2>/dev/null
 # hypridle reads its config at start
-changed hypridle hypr/.config/hypr/hypridle.conf ~/.config/systemd/user/hypridle.service.d && systemctl --user try-restart hypridle.service
+changed hypridle hypr/.config/hypr/hypridle.conf ~/.config/systemd/user/hypridle.service.d && try_restart hypridle.service
 # mars-dictate.service waits for its install (src/mars-dictate/install.sh, a unit so that
 # switching dictation off stops it and each login resumes it): its venv and ~5 GB of models
 # the first time (minutes), then one GPU compile; a second when nothing changed. Its progress
@@ -637,7 +701,7 @@ feature_off dictation || systemctl --user enable --now mars-dictate.service
 feature_off dictation || systemctl --user enable --now --no-block mars-dictate-install.service
 # it reads its key table at start
 if changed mars-fn-keys mars/.local/share/mars/bin/mars-fn-keys; then
-  systemctl --user try-restart mars-fn-keys.service
+  try_restart mars-fn-keys.service
 fi
 # the Sound panel's effects run beside PipeWire, one chain for the output and one for the
 # microphone; mars-core writes them, and without one its service doesn't start
@@ -649,7 +713,7 @@ feature_off sounds || systemctl --user enable --now mars-sound-chain@output.serv
 # recording app's stream, so only when its file changed.
 feature_off microphone || systemctl --user enable --now mars-microphone.service
 changed mars-microphone mars/.config/pipewire/mars-microphone.conf &&
-  ! feature_off microphone && systemctl --user try-restart mars-microphone.service
+  ! feature_off microphone && try_restart mars-microphone.service
 # the camera (src/mars-camera) replaces the Galaxy Book fixes project's camera-relay, whose
 # unit outlived its program: started, it fails over and over
 if [ -e ~/.config/systemd/user/camera-relay.service ]; then
@@ -661,7 +725,7 @@ fi
 changed wireplumber-conf ~/.config/wireplumber && systemctl --user restart wireplumber.service
 # the dictation daemon holds its code from when it started
 changed mars-dictate src/mars-dictate/mars_dictate && ! feature_off dictation &&
-  systemctl --user try-restart mars-dictate.service
+  try_restart mars-dictate.service
 # Every feature's service lives in its own slice (app-mars\x2dFEATURE.slice beside its unit
 # file). A running service moves into a new slice only when it restarts: do that once, when its
 # unit file or its slice file changed (the daemon-reload above has read them).
@@ -670,7 +734,7 @@ moved_to_slice() { # moved_to_slice FEATURE UNIT_FILE UNIT...
   local feature=$1 file=$2
   shift 2
   changed "slice-$feature-$file" "$units/$file" "$units/app-mars\\x2d$feature.slice" &&
-    ! feature_off "$feature" && systemctl --user try-restart "$@"
+    ! feature_off "$feature" && try_restart "$@"
 }
 moved_to_slice dictation mars-dictate.service mars-dictate.service
 moved_to_slice devices mars-link.service mars-link.service
@@ -724,7 +788,7 @@ systemctl --user -q is-active mars-core.service && pkill -x anyrun
 # enable --now leaves a running service on its old code: restart the ones whose scripts
 # change (they show pop-ups through mars-osd)
 changed mars-kbd-backlight-hotkey mars/.local/share/mars/bin/mars-kbd-backlight-hotkey &&
-  ! feature_off laptop && systemctl --user try-restart mars-kbd-backlight-hotkey.service
+  ! feature_off laptop && try_restart mars-kbd-backlight-hotkey.service
 
 # localsearch (the file index the explorer and picker search) defaults to all of $HOME,
 # which pulls in ~/dev's source trees: a 1.7 GB index and 1+ GB of RAM. Index only the
@@ -789,12 +853,6 @@ pkill -f '^/usr/lib/polkit-kde-authentication-agent-1'
 # out. mars-shell is restarted further down when this changes.
 eval "vars=($(uwsm_env))"
 systemctl --user set-environment "${vars[@]}"
-# environment.d puts the prefix first on PATH from the next login; the running session's
-# services get it now
-prefix_path=$MARS_PREFIX/lib/mars/shims:$MARS_PREFIX/lib/mars/bin:$MARS_PREFIX/bin
-manager_path=$(systemctl --user show-environment | sed -n 's/^PATH=//p')
-[[ ":$manager_path:" == *":$MARS_PREFIX/bin:"* ]] ||
-  systemctl --user set-environment "PATH=$prefix_path${manager_path:+:$manager_path}"
 
 # waybar was replaced by mars-shell's bar (panels/bar), and then stood in for it while
 # mars-shell couldn't run (mars-bar-fallback.service, gone too): stop one still running,
@@ -830,19 +888,19 @@ if [ ${#build_pids[@]} -gt 0 ]; then
   done
 fi
 # The first build installed mars-core: the stand-in steps file becomes the default steps
-default_idle_steps && systemctl --user try-restart hypridle.service
+default_idle_steps && try_restart hypridle.service
 # A rebuilt mars-caret or mars-nightlight replaces the file the running one was started from:
 # restart its unit on the new one.
-changed mars-caret "$MARS_PREFIX/bin/mars-caret" && systemctl --user try-restart mars-caret.service
+changed mars-caret "$MARS_PREFIX/bin/mars-caret" && try_restart mars-caret.service
 changed mars-nightlight "$MARS_PREFIX/bin/mars-nightlight" && ! feature_off nightlight &&
-  systemctl --user try-restart mars-nightlight.service
+  try_restart mars-nightlight.service
 # One started on a unit that names the prefix before its build there was done (the move to the
 # prefix restarts every feature's unit above) failed: start it now that its program is there
 systemctl --user reset-failed mars-caret.service mars-nightlight.service 2>/dev/null
 systemctl --user start mars-caret.service
 feature_off nightlight || systemctl --user start mars-nightlight.service
 changed mars-clamshell mars/.local/share/mars/bin/mars-clamshell &&
-  systemctl --user try-restart mars-clamshell.service
+  try_restart mars-clamshell.service
 
 # Right after an update the session still runs the old Hyprland (the notification above
 # says to log out): don't hand it a config written for the new one.
@@ -856,46 +914,50 @@ hypr_current=0
 # ── A machine set up before the dev prefix ──
 # Its hyprland.lua requires Mars's settings through ~/.local/share/mars/config/hypr (a link into
 # this checkout), and its programs are the copies setup.sh installed into home, ~/.local/bin first
-# on PATH. A session started before the prefix (environment.d names it from the next login) gets
-# MARS_PREFIX and the prefix's PATH now, so Hyprland's settings, its keys and what they start
-# find the prefix.
-if [ $hypr_current = 1 ] && ! tr '\0' '\n' <"/proc/$hypr_pid/environ" | grep -qx "MARS_PREFIX=$MARS_PREFIX"; then
-  hypr_path=$(tr '\0' '\n' <"/proc/$hypr_pid/environ" | sed -n 's/^PATH=//p')
+# on PATH. A Hyprland started before the prefix (environment.d names it from the next login) gets
+# MARS_PREFIX and the prefix's folders now, so its keys and what they start find the prefix. Only
+# its environment: also while an older Hyprland than the installed one runs.
+if [ -n "$hypr_pid" ] && ! tr '\0' '\n' <"/proc/$hypr_pid/environ" | grep -qx "MARS_PREFIX=$MARS_PREFIX"; then
+  hypr_env=$(tr '\0' '\n' <"/proc/$hypr_pid/environ")
+  hypr_path=$(sed -n 's/^PATH=//p' <<<"$hypr_env")
+  hypr_data=$(sed -n 's/^XDG_DATA_DIRS=//p' <<<"$hypr_env")
   hyprctl eval "hl.env([[MARS_PREFIX]], [[$MARS_PREFIX]])" >/dev/null
-  hyprctl eval "hl.env([[PATH]], [[$prefix_path${hypr_path:+:$hypr_path}]])" >/dev/null
+  hyprctl eval "hl.env([[PATH]], [[$(in_front "${hypr_path:-/usr/local/bin:/usr/bin}" "$prefix_path")]])" >/dev/null
+  hyprctl eval "hl.env([[XDG_DATA_DIRS]], [[$(in_front "${hypr_data:-/usr/local/share:/usr/share}" "$MARS_PREFIX/share")]])" >/dev/null
 fi
-# The old line becomes mars-first-login's (the prefix read when Hyprland loads it), whole, then
-# renamed over the old file: Hyprland reloads on each change in the folder. Not while an older
-# Hyprland than the installed one runs: the plugins in the prefix are built for the new one.
-old_entry='require(os.getenv("HOME") .. "/.local/share/mars/config/hypr/hyprland")'
+# hyprland.lua's old require line becomes the prefix's at the next login (mars-first-login, before
+# Hyprland starts): rewritten now, the running Hyprland would reload and load every plugin again
+# from the new path. Until then it keeps loading the old layout's plugins and helpers.
 hyprland_entry=~/.config/hypr/hyprland.lua
-if grep -qxF "$old_entry" "$hyprland_entry" 2>/dev/null && { [ -z "$hypr_pid" ] || [ $hypr_current = 1 ]; }; then
-  entry=$(mktemp ~/.config/hypr/.hyprland.lua.XXXXXX)
-  awk -v old="$old_entry" '$0 == old {
-      print "local prefix = os.getenv(\"MARS_PREFIX\") or \"\""
-      print "require((prefix ~= \"\" and prefix or \"/usr\") .. \"/share/mars/hypr/hyprland\")"
-      next
-    } { print }' "$hyprland_entry" >"$entry" && chmod 644 "$entry" && mv -fT "$entry" "$hyprland_entry"
-  rm -f "$entry"
-fi
+# The old copies stay while a Hyprland started before the prefix runs: its keys, and what they
+# start, may still name them
+session_on_prefix() {
+  local pid
+  for pid in $(pgrep -x -u "$USER" Hyprland); do
+    tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx "MARS_PREFIX=$MARS_PREFIX" || return 1
+  done
+  return 0
+}
 # retire OLD NEW: Mars's own old copy OLD goes once NEW, what replaces it in the prefix, is there
 retire() {
   [ -e "$2" ] && [ -f "$1" ] && rm -f "$1"
   return 0
 }
-for name in mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-store mars-ui \
-  mars-shell-send mars-nightlight mars-caret mars-inbox; do
-  retire ~/.local/bin/$name "$MARS_PREFIX/bin/$name"
-done
-retire ~/.local/bin/mars-link "$MARS_PREFIX/lib/mars/libexec/mars-link"
-retire ~/.local/share/mars/libexec/mars-mount "$MARS_PREFIX/lib/mars/libexec/mars-mount"
-for name in mars-link.apk mars-link.apk.version; do
-  retire ~/.local/share/mars/link/$name "$MARS_PREFIX/share/mars/link/$name"
-done
-rmdir ~/.local/share/mars/link 2>/dev/null
-if [ -e "$MARS_PREFIX/lib/mars/qml/Mars/Calculator" ] && [ -d ~/.local/lib/mars/qml/Mars/Calculator ]; then
-  rm -rf ~/.local/lib/mars/qml/Mars/Calculator
-  rmdir ~/.local/lib/mars/qml/Mars ~/.local/lib/mars/qml ~/.local/lib/mars 2>/dev/null
+if session_on_prefix; then
+  for name in mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-store mars-ui \
+    mars-shell-send mars-nightlight mars-caret mars-inbox; do
+    retire ~/.local/bin/$name "$MARS_PREFIX/bin/$name"
+  done
+  retire ~/.local/bin/mars-link "$MARS_PREFIX/lib/mars/libexec/mars-link"
+  retire ~/.local/share/mars/libexec/mars-mount "$MARS_PREFIX/lib/mars/libexec/mars-mount"
+  for name in mars-link.apk mars-link.apk.version; do
+    retire ~/.local/share/mars/link/$name "$MARS_PREFIX/share/mars/link/$name"
+  done
+  rmdir ~/.local/share/mars/link 2>/dev/null
+  if [ -e "$MARS_PREFIX/lib/mars/qml/Mars/Calculator" ] && [ -d ~/.local/lib/mars/qml/Mars/Calculator ]; then
+    rm -rf ~/.local/lib/mars/qml/Mars/Calculator
+    rmdir ~/.local/lib/mars/qml/Mars ~/.local/lib/mars/qml ~/.local/lib/mars 2>/dev/null
+  fi
 fi
 # GLib starts every app through the GIO_LAUNCH_DESKTOP a session started with, and fails each
 # launch when it is gone: the old one stays a link to the prefix's until no session names it
@@ -907,8 +969,9 @@ if [ -e "$MARS_PREFIX/lib/mars/libexec/mars-gio-launch" ] && [ -e "$old_gio" ]; 
     rm -f "$old_gio"
   fi
 fi
-# The old plugins and the settings link, once hyprland.lua no longer loads through them
-if ! grep -qF '/.local/share/mars/config/hypr/' "$hyprland_entry" 2>/dev/null; then
+# The old plugins and the settings link, once hyprland.lua no longer loads through them and no
+# Hyprland that did still runs
+if ! grep -qF '/.local/share/mars/config/hypr/' "$hyprland_entry" 2>/dev/null && session_on_prefix; then
   for so in ~/.local/share/mars/plugins/*.so; do
     retire "$so" "$MARS_PREFIX/lib/mars/plugins/${so##*/}"
   done
@@ -951,7 +1014,7 @@ if [ $hypr_current = 1 ]; then
   # moves a running service on restart), restart it on them (a panel open right now just
   # closes).
   if changed mars-shell "${shell_files[@]}"; then
-    systemctl --user try-restart mars-core.service mars-ui.service
+    try_restart mars-core.service mars-ui.service
   fi
   # hyprsunset was the night light before mars-nightlight, and the first one to hold the
   # screen's colour keeps it

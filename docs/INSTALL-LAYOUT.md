@@ -7,7 +7,7 @@ Mars's programs and files through it (shell `${MARS_PREFIX:-/usr}`, Lua `mars_pr
 
 | Path under the prefix | What | From the checkout |
 |---|---|---|
-| `bin/` | the built programs (each project's `make install`), and a link `NAME -> ../lib/mars/bin/NAME` for each script with a `learn:` line | |
+| `bin/` | the built programs (each project's `make install`), and a link `NAME -> ../lib/mars/bin/NAME` for each script with a `learn:` line and for `mars-app` (startup entries name it bare) | |
 | `lib/mars/bin/` | every script | `mars/.local/share/mars/bin` |
 | `lib/mars/libexec/` | internal helpers, built (`mars-gio-launch`, `mars-mount`, `mars-link`) and scripts (`mars-first-login`, `mars-refresh`, `mars-desktop-recover`, ...) | `mars/.local/share/mars/libexec` |
 | `lib/mars/shims/` | `xdg-open`, first on the session's PATH | `mars/.local/share/mars/shims` |
@@ -40,7 +40,8 @@ and the build queue's shims.
 only where missing, `~/.config/hypr/hyprland.lua` (it requires `$MARS_PREFIX/share/mars/hypr/hyprland`,
 reading `MARS_PREFIX` when Hyprland loads it, so one file serves `/usr` and a dev prefix),
 `user.lua`, `monitors.lua`, `idle-steps.conf`, and for an account new to Mars the Welcome and
-dictation-off seeds. It never writes over a file that exists. It also links each file of
+dictation-off seeds. It never writes over a file that exists. It runs again at every session
+start (`graphical-session-pre.target`), also when the user manager outlived the last session. It also links each file of
 `share/mars/dbus` into `~/.local/share/dbus-1/services` where nothing is there (a link, so an
 update follows), FileManager1's only while Settings leaves Files the file manager (`[files]
 file_manager`; switched off, its link goes).
@@ -49,7 +50,7 @@ file_manager`; switched off, its link goes).
 
     make install [PREFIX=/usr] [DESTDIR=...] [SYSCONFDIR=...] [PROJECTS=...]
 
-`install-desktop` copies the files above (those git keeps; every file outside git).
+`install-desktop` copies the files above (only those git keeps, never untracked ones; every file outside git).
 `install-projects` runs `make -C src/P install PREFIX=... DESTDIR=...` for each `P` in
 `PROJECTS` (`mars-nightlight hypr/plugins/mars-glass`, or `all`: every project whose Makefile
 installs under `PREFIX`), so a package recipe installs one project at a time. `PROJECTS` is empty
@@ -70,8 +71,8 @@ The same tree for a machine run from this checkout:
   goes live. dev-install leaves those real files as they are.
 - Templates are rendered with the dev prefix, into the prefix and where the session reads them:
   user units (and the hypridle drop-in) in `~/.config/systemd/user`, the Calculator's D-Bus file
-  in `~/.local/share/dbus-1/services`. The claimed D-Bus names are linked there as
-  mars-first-login links them.
+  in `~/.local/share/dbus-1/services`. The claimed D-Bus names (all but FileManager1's, which follows
+  Settings > Files and is mars-first-login's) are linked there as mars-first-login links them.
 - `~/.config/environment.d/50-mars.conf` sets `MARS_PREFIX`, puts the prefix's shims, scripts
   and programs first on PATH, and the prefix's `share` first in `XDG_DATA_DIRS` (uwsm's env file,
   desktop entries). It takes effect at the next login.
@@ -92,13 +93,25 @@ prefix's `share/uwsm`). SUPER+SHIFT+R runs `lib/mars/libexec/mars-refresh`: with
 (`share/mars/dev-checkout`) that checkout's `setup.sh`; installed from packages, it reloads
 Hyprland (swapping the plugins pacman replaced) and restarts the shell.
 
-A machine set up before the prefix moves on its next run: the running session gets
-`MARS_PREFIX` and the prefix's PATH (`hl.env` in Hyprland, `set-environment` for the services),
-`~/.config/hypr/hyprland.lua`'s old require line becomes the one above, enable links left
-dangling by units that became templates are made again, and each copy setup.sh used to install
-in home (`~/.local/bin`, `~/.local/share/mars/{libexec,plugins,link}`, `~/.local/lib/mars/qml`)
-goes once the prefix holds its replacement. `mars-gio-launch` stays a link to the prefix's while
-the session's `GIO_LAUNCH_DESKTOP` still names it. Until that run, `hyprland.lua` keeps loading
-plugins and helpers where the old layout has them.
+A machine set up before the prefix moves on its next run. Before dev-install, each copy setup.sh
+used to install in home (`~/.local/bin`, `~/.local/share/mars/{libexec,plugins}`,
+`~/.local/lib/mars/qml`) is copied into the prefix where it has none, so units and keys that name
+the prefix work before the builds overwrite them (and if a build fails); a carried copy makes its
+project build again. Right after dev-install the user manager gets `MARS_PREFIX`, the prefix's PATH
+and `XDG_DATA_DIRS` (the old shims folder taken off PATH), before any unit is restarted, and each
+templated unit sets `MARS_PREFIX` itself. A unit whose program isn't there yet is not restarted.
+The running Hyprland gets the same through `hl.env` (only its environment, also when an older
+Hyprland than the installed one runs). Enable links left dangling by units that became templates
+are made again, and stow no longer links the shims (their old links go). `hyprland.lua`'s old
+require line is rewritten by `mars-first-login` at the next login, before Hyprland starts (it does
+nothing while a Hyprland of the account runs, which would reload and load every plugin again); it
+also makes a stowed `~/.config/hypr` real files and carries an old `monitors.conf` into
+`monitors.lua`. Until that login, `hyprland.lua` keeps loading plugins and helpers where the old
+layout has them, and the old home copies stay; they go on the first run whose Hyprland started
+with the prefix. `mars-gio-launch` stays a link to the prefix's while the session's
+`GIO_LAUNCH_DESKTOP` still names it.
+
+When `MARS_PREFIX` doesn't reach Hyprland, the `hyprland.lua` stub tries the dev prefix
+(`~/.local/share/mars/dev`) before `/usr`.
 
 Tested by `tests/install/run`.
