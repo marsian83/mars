@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Makes the development Machine Owner Key once: ~/.cache/mars/release-dev/mok.key and mok.crt,
+# beside the dev release key. build-iso signs the boot image with it; a test machine enrolls
+# its mok.cer once in MokManager. A release uses its own long-lived pair, kept outside the repo.
+#   make-dev-keys
+set -euo pipefail
+dir=${XDG_CACHE_HOME:-$HOME/.cache}/mars/release-dev
+[ ! -e "$dir/mok.key" ] || { echo "make-dev-keys: $dir/mok.key exists" >&2; exit 1; }
+install -d -m 0700 "$dir"
+# RSA 2048: what shim and MokManager take everywhere; code signing only
+openssl req -quiet -x509 -newkey rsa:2048 -nodes -sha256 -days 36500 \
+  -subj "/CN=Mars Secure Boot (development)" \
+  -addext "extendedKeyUsage=codeSigning" -addext "keyUsage=digitalSignature" \
+  -keyout "$dir/mok.key" -out "$dir/mok.crt"
+chmod 0600 "$dir/mok.key"
+echo "make-dev-keys: $dir/mok.key, $dir/mok.crt"

@@ -1,28 +1,43 @@
 #!/usr/bin/env bash
-# The ISO's boot entries, in the mkarchiso profile build-iso copied from releng: "Install Mars"
-# (the first one, whose command line the boot image Secure Boot starts takes too), "Install Mars
-# (text)" and "Try Mars". The live system reads the last two's words (mars-live-generator).
-#   boot-entries PROFILE
-# Every entry: the medium stays mounted (copytoram=n: the installer reads the image and the
-# package store from it), room for the live system's writes on top of the image, no swap from
-# any disk the machine has, and the boot splash.
+# The mkarchiso profile, all of it: releng's boot files cut down to Mars's, and profiledef.sh.
+#   boot-entries PROFILE ROOT ROOTHASH
+# UEFI has one way in and no menu: shim and the signed boot image (build-iso), which start the
+# graphical installer; the live system offers Try Mars and the text installer (tty2). The one
+# systemd-boot entry here only lets mkarchiso make the EFI partition and write the command line,
+# with the ISO's UUID, that build-iso puts in the boot image; build-iso then removes systemd-boot
+# and its entry from both the EFI partition and the ISO 9660 side.
+# BIOS (syslinux) keeps a menu: Install Mars, Install Mars (text), Try Mars; the live system reads
+# the last two's words (mars-live-generator).
+# Every entry's words (kernel_params, filled in by mkarchiso): the medium stays mounted
+# (copytoram=n: the installer reads the image and the package store from it), no swap from any
+# disk the machine has, the boot splash, and the live root's dm-verity root hash. The
+# copy-on-write store is sized from memory by the mars-live hook.
 set -euo pipefail
-profile=${1:?usage: boot-entries PROFILE}
-live_words='copytoram=n cow_spacesize=8G systemd.gpt_auto=0 systemd.swap=0 splash'
-loader=$profile/efiboot/loader/entries
+profile=${1:?usage: boot-entries PROFILE ROOT ROOTHASH}
+root=${2:?usage: boot-entries PROFILE ROOT ROOTHASH}
+roothash=${3:?usage: boot-entries PROFILE ROOT ROOTHASH}
+releng=/usr/share/archiso/configs/releng
+[[ $roothash =~ ^[0-9a-f]{64}$ ]] || { echo "boot-entries: odd root hash: $roothash" >&2; exit 1; }
+live_words="quiet copytoram=n systemd.gpt_auto=0 systemd.swap=0 splash mars.verity=$roothash"
+
+rm -rf "$profile"
+install -d "$profile/efiboot/loader/entries"
+cp -a "$releng/syslinux" "$releng/pacman.conf" "$profile/"
+cp -a "$releng/efiboot/loader/loader.conf" "$profile/efiboot/loader/"
+cp -a "$releng/efiboot/loader/entries/01-archiso-linux.conf" "$profile/efiboot/loader/entries/"
+rm -f "$profile"/syslinux/archiso_pxe*
+sed -i '/archiso_pxe/d' "$profile/syslinux/syslinux.cfg"
+# only the first entry of releng's BIOS menu: the speech one boots the same with a screen reader
+sed -i '/^# Accessibility boot option/,$d' "$profile/syslinux/archiso_sys-linux.cfg"
+sed -i 's/^TIMEOUT .*/TIMEOUT 30/' "$profile/syslinux/archiso_sys.cfg"
+
+loader=$profile/efiboot/loader/entries/01-archiso-linux.conf
 syslinux=$profile/syslinux/archiso_sys-linux.cfg
-
-sed -i -e "s/^title .*/title    Install Mars/" -e "s/cms_verify=y/cms_verify=y $live_words/" "$loader/01-archiso-linux.conf"
-uefi_entry() {
-  local file=$1 title=$2 word=$3
-  sed -e "s/^title .*/title    $title/" -e "s/^sort-key .*/sort-key ${file%%-*}/" \
-    -e "s/^options .*/& $word/" "$loader/01-archiso-linux.conf" >"$loader/$file"
-}
-uefi_entry 02-mars-text.conf "Install Mars (text)" mars.installer=text
-uefi_entry 03-mars-try.conf "Try Mars" mars.live=try
-
-sed -i -e "s/^MENU LABEL .*/MENU LABEL Install Mars/" -e "s/cms_verify=y/cms_verify=y $live_words/" \
-  -e '/^TEXT HELP$/,/^ENDTEXT$/d' "$syslinux"
+for f in "$loader" "$syslinux"; do
+  sed -i -e 's/vmlinuz-linux$/vmlinuz-linux-zen/' -e 's/initramfs-linux\.img/initramfs-linux-zen.img/' "$f"
+done
+sed -i "s/^title .*/title    Install Mars/" "$loader"
+sed -i -e "s/^MENU LABEL .*/MENU LABEL Install Mars/" -e '/^TEXT HELP$/,/^ENDTEXT$/d' "$syslinux"
 bios_entry() {
   local label=$1 title=$2 word=$3
   sed -n '/^LABEL arch$/,/^APPEND /p' "$syslinux" |
@@ -32,6 +47,24 @@ bios_entry() {
   echo
   bios_entry mars_text "Install Mars (text)" mars.installer=text
   echo
-  echo
   bios_entry mars_try "Try Mars" mars.live=try
 } >>"$syslinux"
+
+# The packages mkarchiso checks for: the root's, and syslinux, whose files build-iso copies in
+# from the builder
+{ pacman -Qq --root "$root"; echo syslinux; } >"$profile/packages.x86_64"
+
+# No airootfs_image_tool_options: the squashfs is the system image (build-image), and its step
+# is marked done
+cat >"$profile/profiledef.sh" <<EOF
+iso_name="mars"
+iso_label="MARS_\$(date --date="@\${SOURCE_DATE_EPOCH:-\$(date +%s)}" +%Y%m)"
+iso_publisher="Mars"
+iso_application="Mars live"
+iso_version="\$(date --date="@\${SOURCE_DATE_EPOCH:-\$(date +%s)}" +%Y.%m.%d)"
+install_dir="mars"
+bootmodes=('bios.syslinux' 'uefi.systemd-boot')
+pacman_conf="pacman.conf"
+airootfs_image_type="squashfs"
+kernel_params_x86_64="$live_words"
+EOF

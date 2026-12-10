@@ -18,8 +18,8 @@ work only.
 _Avoid_: tarball, checkout, source archive
 
 **Pack**:
-Turning a build root into the ISO file: boot files copied out, the squashfs made and signed,
-the EFI partition fitted with the shim (the small signed loader Secure Boot trusts first) and
+Turning a build root and its system image into the ISO file: boot files copied out, the
+EFI partition fitted with the shim (the small signed loader Secure Boot trusts first) and
 the boot image (see **Boot image** in [mars-undo](../mars-undo/GLOSSARY.md)). A root can be
 packed again.
 _Avoid_: build (that is the root), burn, master, compose
@@ -33,11 +33,16 @@ _Avoid_: try mode, demo, live CD
 The account `mars` that owns the build root's home and the live session.
 _Avoid_: guest, liveuser, default user
 
-**Pack key**:
-The signing key made for one pack and deleted when it ends. The initramfs holds its
-certificate and mounts no squashfs it doesn't match, so the boot image trusts this root alone.
-_Avoid_: release key, signing key (there is no long-lived one)
+**MOK**:
+The long-lived Machine Owner Key that signs the ISO's boot image. Shim trusts it once the
+person enrolls its certificate (`mok.cer` on the medium) in MokManager, at the first start with
+Secure Boot on. Its key is kept outside the repo; the dev pair is made by `make-dev-keys`.
+_Avoid_: pack key (the per-pack key it replaced), signing key
 
+**Root hash**:
+The dm-verity root hash of the system image on the ISO, on the boot image's command line
+(`mars.verity=`): the live system reads the image only through it.
+_Avoid_: checksum, signature
 
 **System image**:
 The Mars root laid out as an installed disk holds it (Btrfs, the layout's subvolumes), sealed for
@@ -56,5 +61,6 @@ The pacman repository on the ISO beside the system image: the packages only some
 _Avoid_: offline mirror, cache, repo
 
 **Installer session**:
-sway on tty1 running the graphical installer full screen as `mars-live`.
+sway on tty1 running the graphical installer full screen as `mars-live`. The text installer
+waits on tty2.
 _Avoid_: kiosk, installer desktop
