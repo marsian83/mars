@@ -27,36 +27,36 @@ impl App {
 pub struct AppIndex {
     entries: Vec<Entry>,
     exact_ids: HashMap<String, usize>,
-    ids: HashMap<String, App>,
-    window_classes: HashMap<String, App>,
-    short_names: HashMap<String, App>,
-    programs: HashMap<String, App>,
+    ids: HashMap<String, usize>,
+    window_classes: HashMap<String, usize>,
+    short_names: HashMap<String, usize>,
+    programs: HashMap<String, usize>,
 }
 
 impl AppIndex {
     #[must_use]
     pub fn of(entries: &[Entry]) -> AppIndex {
         let desktops = current_desktops();
-        let (shown, hidden): (Vec<&Entry>, Vec<&Entry>) = entries
-            .iter()
-            .partition(|entry| entry.should_show(&desktops));
+        let (shown, hidden): (Vec<usize>, Vec<usize>) =
+            (0..entries.len()).partition(|&at| entries[at].should_show(&desktops));
         let mut index = AppIndex {
-            programs: programs_of_one_app(&shown),
+            programs: programs_of_one_app(entries, &shown),
             ..AppIndex::default()
         };
-        for entry in shown.into_iter().chain(hidden) {
+        for at in shown.into_iter().chain(hidden) {
+            let entry = &entries[at];
             let id = identity_key(&entry.id);
             index
                 .short_names
                 .entry(last_dotted_part(&id).to_string())
-                .or_insert_with(|| App::of(entry));
+                .or_insert(at);
             if let Some(wm_class) = &entry.wm_class {
                 index
                     .window_classes
                     .entry(wm_class.to_lowercase())
-                    .or_insert_with(|| App::of(entry));
+                    .or_insert(at);
             }
-            index.ids.entry(id).or_insert_with(|| App::of(entry));
+            index.ids.entry(id).or_insert(at);
         }
         index.exact_ids = entries
             .iter()
@@ -84,6 +84,11 @@ impl AppIndex {
 
     #[must_use]
     pub fn app_for(&self, identifier: &str) -> Option<App> {
+        self.entry_for(identifier).map(App::of)
+    }
+
+    #[must_use]
+    pub fn entry_for(&self, identifier: &str) -> Option<&Entry> {
         let key = identity_key(identifier);
         if key.is_empty() {
             return None;
@@ -92,31 +97,32 @@ impl AppIndex {
         [key.as_str(), without_bin]
             .into_iter()
             .find_map(|name| self.named(name))
-            .cloned()
+            .map(|at| &self.entries[at])
     }
 
-    fn named(&self, name: &str) -> Option<&App> {
+    fn named(&self, name: &str) -> Option<usize> {
         self.ids
             .get(name)
             .or_else(|| self.window_classes.get(name))
             .or_else(|| self.short_names.get(name))
             .or_else(|| self.ids.get(last_dotted_part(name)))
             .or_else(|| self.programs.get(name))
+            .copied()
     }
 }
 
-fn programs_of_one_app(shown: &[&Entry]) -> HashMap<String, App> {
-    let mut starters: HashMap<String, Vec<&Entry>> = HashMap::new();
-    for entry in shown {
-        let program = program_name(&entry.executable);
+fn programs_of_one_app(entries: &[Entry], shown: &[usize]) -> HashMap<String, usize> {
+    let mut starters: HashMap<String, Vec<usize>> = HashMap::new();
+    for &at in shown {
+        let program = program_name(&entries[at].executable);
         if !program.is_empty() {
-            starters.entry(program).or_default().push(entry);
+            starters.entry(program).or_default().push(at);
         }
     }
     starters
         .into_iter()
-        .filter_map(|(program, entries)| match entries.as_slice() {
-            [only] => Some((program, App::of(only))),
+        .filter_map(|(program, starting)| match starting.as_slice() {
+            [only] => Some((program, *only)),
             _ => None,
         })
         .collect()

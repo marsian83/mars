@@ -410,6 +410,10 @@ A named choice in a settings table (the bar's shape, the numbering, the
 windows module's spacing and carry) is a `theme/choice.rs` `Choice`: a name the file doesn't
 list reads as the default, and only a listed name is written.
 
+## dock (dock/, its own CONTEXT.md, INTERFACE 3.1y2)
+
+The dock's apps and windows on a floating workspace, its pins in settings.toml `[dock]`.
+
 ## clicks (clicks/, its own CONTEXT.md)
 
 A sound for every key press and pointer button press, told what to play by `sounds`

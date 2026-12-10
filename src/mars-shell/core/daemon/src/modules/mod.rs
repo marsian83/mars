@@ -15,6 +15,7 @@ mod corners;
 mod depth;
 mod dictate;
 mod display;
+mod dock;
 mod drivers;
 mod drives;
 mod emoji;
@@ -145,7 +146,6 @@ fn every_module(quieters: &Quieters) -> Vec<Arc<dyn Module>> {
         Arc::new(windows::Windows),
         Arc::new(input::Input),
         Arc::new(idle::Idle),
-        Arc::new(bar::Bar),
         Arc::new(session::Session),
         Arc::new(lock::Lock),
         Arc::new(fingerprint::Fingerprint),
@@ -155,9 +155,14 @@ fn every_module(quieters: &Quieters) -> Vec<Arc<dyn Module>> {
         Arc::new(keyring::Keyring),
         Arc::new(welcome::Welcome),
     ];
+    modules.extend(surface_modules());
     modules.extend(machine_modules());
     modules.extend(file_modules());
     modules
+}
+
+fn surface_modules() -> Vec<Arc<dyn Module>> {
+    vec![Arc::new(bar::Bar), Arc::new(dock::Dock)]
 }
 
 fn machine_modules() -> Vec<Arc<dyn Module>> {

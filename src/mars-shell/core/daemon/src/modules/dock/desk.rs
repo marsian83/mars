@@ -1,0 +1,171 @@
+use serde::Serialize;
+use serde_json::Value;
+
+use super::minimized::Minimized;
+use crate::util::py;
+
+const LATEST_FOCUS: i64 = 0;
+const NEVER_FOCUSED: i64 = i64::MAX;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Workspace {
+    pub id: i64,
+    pub name: String,
+}
+
+impl Workspace {
+    #[must_use]
+    pub(super) fn of_focused_monitor(monitors: &Value) -> Option<Workspace> {
+        let monitors = monitors.as_array()?;
+        let monitor = monitors
+            .iter()
+            .find(|monitor| py::flag(monitor.get("focused"), false))
+            .or_else(|| monitors.first())?;
+        let active = monitor.get("activeWorkspace")?;
+        Some(Workspace {
+            id: active.get("id")?.as_i64()?,
+            name: active.get("name")?.as_str()?.to_string(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct DeskWindow {
+    pub address: String,
+    pub title: String,
+    pub minimized: bool,
+    pub focused: bool,
+    pub stable_id: String,
+    pub w: f64,
+    pub h: f64,
+    #[serde(skip)]
+    pub class: String,
+    #[serde(skip)]
+    pub focus_order: i64,
+}
+
+impl DeskWindow {
+    fn of_client(client: &Value, minimized: &Minimized) -> Option<DeskWindow> {
+        let address = client.get("address")?.as_str()?;
+        let class = client
+            .get("class")
+            .and_then(Value::as_str)
+            .filter(|class| !class.is_empty())?;
+        let is_minimized = minimized.contains(address);
+        let mapped = py::flag(client.get("mapped"), true);
+        let hidden = py::flag(client.get("hidden"), false);
+        if !mapped || (hidden && !is_minimized) {
+            return None;
+        }
+        let focus_order = client
+            .get("focusHistoryID")
+            .and_then(Value::as_i64)
+            .filter(|order| *order >= LATEST_FOCUS)
+            .unwrap_or(NEVER_FOCUSED);
+        Some(DeskWindow {
+            address: address.to_string(),
+            title: client
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            minimized: is_minimized,
+            focused: !is_minimized && focus_order == LATEST_FOCUS,
+            stable_id: stable_id(client.get("stableId")),
+            w: py::number(client.pointer("/size/0"), 0.0),
+            h: py::number(client.pointer("/size/1"), 0.0),
+            class: class.to_string(),
+            focus_order,
+        })
+    }
+}
+
+#[must_use]
+pub(super) fn windows_on(
+    clients: &Value,
+    workspace: &Workspace,
+    minimized: &Minimized,
+) -> Vec<DeskWindow> {
+    clients
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|client| py::int_of(client.pointer("/workspace/id")) == workspace.id)
+        .filter_map(|client| DeskWindow::of_client(client, minimized))
+        .collect()
+}
+
+fn stable_id(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn client(address: &str, workspace: i64, focus: i64, hidden: bool) -> Value {
+        json!({"address": address, "class": "zen", "title": format!("t{address}"),
+               "workspace": {"id": workspace, "name": workspace.to_string()},
+               "mapped": true, "hidden": hidden, "focusHistoryID": focus, "stableId": "2a",
+               "size": [800, 600]})
+    }
+
+    #[test]
+    fn the_desk_is_the_focused_monitors_active_workspace() {
+        let monitors = json!([
+            {"name": "HDMI-A-1", "focused": false, "activeWorkspace": {"id": 2, "name": "2"}},
+            {"name": "eDP-1", "focused": true, "activeWorkspace": {"id": 5, "name": "web"}},
+        ]);
+        assert_eq!(
+            Workspace::of_focused_monitor(&monitors),
+            Some(Workspace {
+                id: 5,
+                name: "web".into()
+            })
+        );
+        assert_eq!(Workspace::of_focused_monitor(&json!([])), None);
+    }
+
+    #[test]
+    fn windows_here_in_hyprlands_order_with_minimized_ones_and_without_other_hidden_ones() {
+        let clients = json!([
+            client("0xa", 5, 1, false),
+            client("0xb", 2, 0, false),
+            client("0xc", 5, 2, true),
+            client("0xd", 5, 0, false),
+            client("0xe", 5, 3, true),
+            {"address": "0xf", "class": "", "workspace": {"id": 5}},
+        ]);
+        let mut minimized = Minimized::default();
+        minimized.set("0xc", true);
+        let here = Workspace {
+            id: 5,
+            name: "5".into(),
+        };
+        let windows = windows_on(&clients, &here, &minimized);
+        let shown: Vec<(&str, bool, bool)> = windows
+            .iter()
+            .map(|w| (w.address.as_str(), w.minimized, w.focused))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("0xa", false, false),
+                ("0xc", true, false),
+                ("0xd", false, true)
+            ]
+        );
+        assert_eq!(windows[0].stable_id, "2a");
+        assert_eq!(
+            serde_json::to_value(&windows[0]).unwrap(),
+            json!({"address": "0xa", "title": "t0xa", "minimized": false, "focused": false,
+                   "stable_id": "2a", "w": 800.0, "h": 600.0})
+        );
+    }
+}

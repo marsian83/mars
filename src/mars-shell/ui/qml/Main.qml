@@ -51,6 +51,7 @@ QtObject {
                 output: modelData
             }
         },
+        Dock { id: dockPart },
         Instantiator {
             model: Shell.outputs
             delegate: PrivacyCorner {
@@ -162,6 +163,11 @@ QtObject {
             onObjectAdded: (index, object) => main.register("hands", object)
         },
         Instantiator {
+            model: Shell.dev ? 1 : 0
+            delegate: DockStandIn { dock: dockPart }
+            onObjectAdded: (index, object) => main.register("dock-sample", object)
+        },
+        Instantiator {
             model: Shell.gallery ? 1 : 0
             delegate: Gallery {}
             onObjectAdded: (index, object) => main.register("gallery", object)
@@ -172,6 +178,7 @@ QtObject {
         for (const p of parts)
             if (typeof p.make === "function")
                 register(p.name, p)
+        register("dock", dockPart)
     }
 
     property bool barShown: false

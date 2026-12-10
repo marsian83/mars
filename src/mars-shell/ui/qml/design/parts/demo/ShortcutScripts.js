@@ -109,6 +109,7 @@ const scripts = {
     "pseudo": { scene: scene(two, { focus: 1 }), taps: [[null, at(1, { tile: "pseudo" })], [null, at(1, { tile: "right" })]] },
     "float": { scene: scene(two, { focus: 1 }), taps: [[null, also(at(1, { tile: "float", lifted: true }), at(0, { tile: "full" }))], [null, also(at(1, { tile: "right", lifted: false }), at(0, { tile: "left" }))]] },
     "fullscreen": { scene: scene(two), taps: [[null, also(at(0, { tile: "fullscreen" }), { cover: true })], [null, also(at(0, { tile: "left" }), { cover: false })]] },
+    "minimize": { scene: { windows: [win("editor", "float"), win("chat", "float", { lifted: true })], focus: 1 }, taps: [[null, also(at(1, { shown: false }), { focus: 0 })], [null, also(at(1, { shown: true }), { focus: 1 })]] },
     "maximize": { scene: scene(two), taps: [[null, at(0, { tile: "full" })], [null, at(0, { tile: "left" })]] },
     "column-width": { scene: { windows: [win("editor", "left"), win("terminal", "nextColumn")] }, taps: [[null, { split: 2 / 3 }], [null, { split: 1 }], [null, { split: 1 / 3 }], [null, { split: 0.5 }]] },
     "focus": { scene: scene(three), taps: [["→", { focus: 1 }], ["↓", { focus: 2 }], ["←", { focus: 0 }]] },

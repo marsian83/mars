@@ -454,3 +454,10 @@ and no steps. With `sbctl` false (keys in, sbctl removed) it says updates won't 
 sbctl is installed again, with no button and no steps. A refusal only the reply
 carries (another session acting, one already running, no answer) and a restart that didn't
 start show the reply until the state moves.
+
+## The dock's parts (parts/dock)
+
+`DockIcon` is an app's icon in the dock: it sinks to `dockPressScale` on `PRESS` and comes back on
+`SNAP`, hops on a launch (`Hop`), and draws its window marks (`DockMarks`) under it, outside its
+own box. `DockPicture` is one window in the popup: a live picture (or the app icon while there is
+no frame), the accent ring for the focused window, the close button on hover, and the title.

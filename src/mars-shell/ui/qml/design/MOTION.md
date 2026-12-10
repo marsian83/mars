@@ -178,6 +178,14 @@ never opens is dropped by `stepBack()`, which is also what Escape and the page's
   only a tap pops a check; a key-driven range is selection moving (DESIGN-RULES: keyboard moves
   instantly).
 
+## Hop
+
+`Hop` throws its content up `rise` px on its feel and lets it land: the spring swings through
+its rest, and the part below rest is drawn at rest, so an overshooting feel reads as smaller
+bounces on the floor. The kick is the speed whose first peak is `rise` for that damping (an
+underdamped spring from rest peaks at v / w * exp(-z / sqrt(1 - z^2) * atan(sqrt(1 - z^2) / z))).
+Reduced motion: no hop.
+
 ## Shake and Settle
 
 - `Shake.kick` is the wobble's start speed: a card uses `shakeKick`, a line of text `shakeKickText`

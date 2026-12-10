@@ -2870,6 +2870,34 @@ placeholder. Nothing runs while the list is empty.
   `[bar]`, so the places are the defaults again; the shape, solidity, numbering and icon stay.
   Acting.
 
+### 3.1y2 `dock`
+- The dock on floating workspaces (mars-float's `plugin:mars_float:workspaces`: empty none, `*`
+  every workspace, else a comma list of workspace names). Follows socket2 (Hyprland's workspace,
+  monitor and window lines, `marsfloat>>minimized,ADDR,1|0`), asks
+  `hl.plugin.mars_float.minimized()` and the option on connect, on `configreloaded` and when
+  `windows` or `hypr.plugins` changes. No plugin: nothing floats, nothing is minimized.
+- State `dock {shown: b, apps: [{id, name, icon, pinned: b, windows: [{address, title,
+  minimized: b, focused: b, stable_id, w: f, h: f}]}]}`. `shown`: the focused monitor's active
+  workspace floats. `apps`: the pinned ones in settings.toml's order (those installed), then the
+  others with a window on that workspace, in the order they arrived there. `id` is the desktop
+  id without `.desktop` (a window no entry claims: its class, `name` the class, `icon` "");
+  `icon` the entry's Icon. `windows`: that app's mapped windows on the workspace, minimized ones
+  included, oldest first; `w`/`h` their size in layout px. While not `shown` the apps stay as
+  last published.
+- Pins: settings.toml `[dock] pinned = [id]`; absent is `["com.marslinux.files", "zen",
+  "com.mitchellh.ghostty", "com.marslinux.store", "com.marslinux.settings"]`.
+- Commands, all acting (`--allow dock`; focusing also needs `hypr`, launching `spawn`), each
+  -> `{}`: `dock.activate {app, token?}`: no window here -> `spawn.app`; all minimized -> the
+  one minimized last comes back; else the next visible window after the focused one (wrapping),
+  or this app's last used one when another app is in front. `dock.focus {address}` (brings a
+  minimized one back, through `hypr.focus_window`), `dock.minimize {address}` (`failed` when
+  the plugin refuses), `dock.close {address}`, `dock.new_window {app, token?}` (the entry's
+  `new-window` or `new-empty-window` action when it has one), `dock.quit {app}` (closes its
+  windows on this workspace), `dock.pin {app, index?}` (an installed app only, else
+  `not_found`; already pinned moves it), `dock.unpin {app}`. An address not in the dock is
+  `not_found`; a missing `app` or `address`, or an `index` that isn't a whole number from 0, is
+  `bad_request`.
+
 ### 3.10 `display`
 - Owns: backlight (the connected built-in panel's, see the module's CONTEXT.md; writes through logind
   `Session.SetBrightness`, values computed as `brightnessctl` does, floor `max(1, round(max*0.01))`;
