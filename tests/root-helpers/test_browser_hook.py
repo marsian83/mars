@@ -1,3 +1,4 @@
+import json
 import re
 import shutil
 import tempfile
@@ -9,6 +10,7 @@ import support
 
 hook = support.load("browser-hook")
 ALL_BROWSERS = list(hook.BROWSERS)
+ALL_CHROMIUM = hook.CHROMIUM
 
 PACMAN_HOOK = support.REPO / "root/etc/pacman.d/hooks/mars-browsers.hook"
 
@@ -28,6 +30,17 @@ class BrowserHook(unittest.TestCase):
         patcher = mock.patch.object(hook, "BROWSERS", browsers)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.chromium = self.root / "usr/lib/chromium"
+        self.initial = self.chromium / "initial_preferences"
+        patcher = mock.patch.object(hook, "CHROMIUM", self.chromium)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def install_chromium(self):
+        self.chromium.mkdir(parents=True)
+        (self.chromium / "chromium").write_text("")
+        for path, text in hook.changes():
+            path.write_text(text)
 
     def test_an_installed_browser_gets_both_files(self):
         self.assertEqual(len(hook.pending()), 4)
@@ -64,7 +77,57 @@ class BrowserHook(unittest.TestCase):
     def test_the_pacman_hook_watches_every_browser(self):
         targets = re.findall(r"^Target = (.+)$", PACMAN_HOOK.read_text(), re.MULTILINE)
         self.assertEqual(sorted(targets),
-                         sorted(f"{str(browser)[1:]}/application.ini" for browser in ALL_BROWSERS))
+                         sorted([f"{str(browser)[1:]}/application.ini" for browser in ALL_BROWSERS]
+                                + [f"{str(ALL_CHROMIUM)[1:]}/chromium"]))
+
+    def test_chromium_starts_on_the_gtk_theme(self):
+        self.install_chromium()
+        self.assertEqual(hook.pending(),
+                         [f"{self.initial} (new Chromium profiles follow Mars's theme)"])
+        hook.apply()
+        self.assertEqual(json.loads(self.initial.read_text()),
+                         {"extensions": {"theme": {"system_theme": 1}}})
+        self.assertEqual(self.initial.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(hook.pending(), [])
+
+    def test_no_chromium_no_file(self):
+        hook.apply()
+        self.assertFalse(self.chromium.exists())
+
+    def test_chromium_keeps_an_initial_preferences_that_isnt_ours(self):
+        self.install_chromium()
+        for theirs in (b'{"homepage": "https://example.org"}', b"\xff\xfe", b""):
+            self.initial.write_bytes(theirs)
+            self.assertEqual(hook.pending(), [])
+            hook.apply()
+            self.assertEqual(self.initial.read_bytes(), theirs)
+
+    def test_a_link_at_chromiums_file_is_not_followed(self):
+        self.install_chromium()
+        self.initial.symlink_to(self.root / "elsewhere")
+        hook.apply()
+        self.assertFalse((self.root / "elsewhere").exists())
+
+    def test_ours_makes_way_for_a_master_preferences(self):
+        self.install_chromium()
+        hook.apply()
+        (self.chromium / "master_preferences").write_text("{}")
+        hook.apply()
+        self.assertFalse(self.initial.exists())
+        self.assertEqual(hook.pending(), [])
+
+    def test_a_removed_chromium_leaves_nothing_of_ours(self):
+        self.install_chromium()
+        hook.apply()
+        (self.chromium / "chromium").unlink()
+        hook.apply()
+        self.assertFalse(self.chromium.exists())
+
+    def test_a_removed_chromium_keeps_a_file_that_isnt_ours(self):
+        self.chromium.mkdir(parents=True)
+        self.initial.write_text("{}")
+        hook.apply()
+        self.assertEqual(self.initial.read_text(), "{}")
 
 
 if __name__ == "__main__":

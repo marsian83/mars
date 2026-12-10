@@ -1,5 +1,7 @@
 #!/usr/bin/python3 -I
-"""Give the Firefox family of browsers Mars's startup hook: two files in each one's folder.
+"""Have the browsers follow Mars's theme: the Firefox family and Chromium.
+
+The Firefox family gets a startup hook: two files in each one's folder.
 
 A browser of that family runs the AutoConfig file its prefs name (general.config.filename)
 when it starts. mars.js names mars.cfg, and mars.cfg loads ~/.local/share/mars/browser
@@ -8,6 +10,10 @@ browser that has an AutoConfig file of its own (LibreWolf's librewolf.cfg) keeps
 runs it first. Both files belong to no package, so an update leaves them;
 /etc/pacman.d/hooks/mars-browsers.hook runs this after every install, update and removal of
 one, so a browser installed later gets them too and a removed one leaves nothing behind.
+
+Chromium gets an initial_preferences file beside its program, the settings it starts its first
+profile with: the GTK theme, which has Mars's colours. Profiles made before keep their theme,
+and Chromium's own settings still change it. One the machine's admin put there stays.
 
   browser-hook check   print what's pending, exit 1 if anything is (any user)
   browser-hook         apply it (root: root/apply.sh, or the pacman hook)
@@ -73,6 +79,10 @@ try {
 
 FILES = {CFG: CFG_JS, PREFS: PREFS_JS}
 
+CHROMIUM = Path("/usr/lib/chromium")
+# Chromium's numbers for its themes: 0 its own, 1 GTK, 2 Qt
+CHROMIUM_JSON = '{"extensions": {"theme": {"system_theme": 1}}}\n'
+
 
 def installed(browser: Path) -> bool:
     return (browser / "application.ini").is_file()
@@ -90,13 +100,28 @@ def changes() -> Iterator[tuple[Path, str | None]]:
                 yield path, None
 
 
+def chromium_changes() -> Iterator[tuple[Path, str | None]]:
+    path = CHROMIUM / "initial_preferences"
+    present = os.path.lexists(path)
+    ours = path.is_file() and path.read_bytes() == CHROMIUM_JSON.encode()
+    # the file's older name, which Chromium reads only where there is no newer one
+    older = os.path.lexists(CHROMIUM / "master_preferences")
+    wanted = (CHROMIUM / "chromium").is_file() and not older
+    if wanted and not present:
+        yield path, CHROMIUM_JSON
+    elif ours and not wanted:
+        yield path, None
+
+
 def pending() -> list[str]:
     return [f"{path} (the browser follows Mars's theme)" if text is not None
-            else f"remove {path} (its browser is gone)" for path, text in changes()]
+            else f"remove {path} (its browser is gone)" for path, text in changes()] + [
+            f"{path} (new Chromium profiles follow Mars's theme)" if text is not None
+            else f"remove {path} (not needed any more)" for path, text in chromium_changes()]
 
 
 def apply() -> None:
-    for path, text in list(changes()):
+    for path, text in [*changes(), *chromium_changes()]:
         if text is None:
             path.unlink()
             continue
@@ -108,6 +133,8 @@ def apply() -> None:
             for folder in (browser / PREFS.parent, browser / PREFS.parent.parent, browser):
                 if folder.is_dir() and not any(folder.iterdir()):
                     folder.rmdir()
+    if CHROMIUM.is_dir() and not any(CHROMIUM.iterdir()):
+        CHROMIUM.rmdir()
 
 
 def main() -> int:
