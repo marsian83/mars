@@ -113,7 +113,8 @@ lines "links resolve" "$(find "$dest" -xtype l)"
 bin_links=$(cd "$u/bin" && for f in *; do
   [ "$(readlink "$f")" = "../lib/mars/bin/$f" ] && echo "$f"
 done | sort)
-lines "bin/ links exactly the learn: scripts" "$(diff <(learn_scripts | grep -vx mars-helper-git-date-commit) <(echo "$bin_links"))"
+lines "bin/ links exactly the learn: scripts and mars-app" \
+  "$(diff <({ learn_scripts; echo mars-app; } | grep -vx mars-helper-git-date-commit | sort -u) <(echo "$bin_links"))"
 
 preset_missing=$(awk '$1 == "enable" && $2 ~ /^mars-/ { print $2 }' "$u/lib/systemd/user-preset/90-mars.preset" |
   while read -r unit; do [ -e "$u/lib/systemd/user/$unit" ] || echo "$unit"; done)
@@ -162,10 +163,13 @@ expect "home has the dev-only units" test -f "$units/mars-hypr-plugins.service"
 expect "hypridle's drop-in in home" grep -q -- "--config $dev/share/mars/hypr/hypridle.conf" "$units/hypridle.service.d/settings.conf"
 expect "the person's own file is untouched" test "$(cat "$services/com.marslinux.calculator.service")" = mine
 claimed=$(for f in org.freedesktop.Notifications.service org.gnome.keyring.SystemPrompter.service \
-  org.gnome.keyring.PrivatePrompter.service org.freedesktop.FileManager1.service; do
+  org.gnome.keyring.PrivatePrompter.service; do
   [ "$(readlink "$services/$f")" = "$dev/share/mars/dbus/$f" ] || echo "$f"
 done)
 lines "home links each claimed D-Bus name through the prefix" "$claimed"
+expect "FileManager1's is left to mars-first-login" test ! -e "$services/org.freedesktop.FileManager1.service" \
+  -a ! -L "$services/org.freedesktop.FileManager1.service"
+expect "bin/mars-app is there" links_to "$dev/bin/mars-app" "$repo/mars/.local/share/mars/bin/mars-app"
 expect "environment.d names the prefix" grep -qx "MARS_PREFIX=$dev" "$home/.config/environment.d/50-mars.conf"
 expect "the env file names the prefix" grep -qF "MARS_PREFIX=\${MARS_PREFIX:-$dev}" "$dev/share/uwsm/env-hyprland.d/50-mars"
 lines "no @MARS_PREFIX@ left (dev)" "$(grep -rl '@MARS_PREFIX@' "$dev" "$home")"

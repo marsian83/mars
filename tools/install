@@ -63,12 +63,13 @@ is_dev_only() { # is_dev_only PATH (under the prefix)
 }
 left_out() { [ "$mode" = desktop ] && is_dev_only "$1"; }
 
-# tracked_files DIR: the files under DIR (relative to the checkout) that git keeps or would
-# (new, not ignored), relative to DIR, NUL-separated. Outside git (a source tarball): all of them.
+# tracked_files DIR: the files under DIR (relative to the checkout) that git keeps, relative to
+# DIR, NUL-separated: never another session's untracked scratch file in a shared tree. Outside git
+# (a source tarball): all of them.
 tracked_files() {
   local dir=$1 f
   if git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$repo" ls-files -z --cached --others --exclude-standard -- "$dir" |
+    git -C "$repo" ls-files -z --cached -- "$dir" |
       while IFS= read -r -d '' f; do
         if [ -f "$repo/$f" ]; then printf '%s\0' "${f#"$dir"/}"; fi
       done
@@ -230,10 +231,12 @@ dbus_services() { # dbus_services SRC
     fi
   done < <(tracked_files "$1")
 }
-command_links() { # command_links SRC: bin/NAME for each script with a learn: line (Settings > Commands)
+# bin/NAME for each script with a learn: line (Settings > Commands), and for mars-app, which
+# startup entries name bare
+command_links() { # command_links SRC
   local f
   while IFS= read -r -d '' f; do
-    grep -qE '^(#[[:space:]]*)?learn: ' "$repo/$1/$f" || continue
+    [ "$f" = mars-app ] || grep -qE '^(#[[:space:]]*)?learn: ' "$repo/$1/$f" || continue
     left_out "$P/lib/mars/bin/$f" && continue
     if [ "$mode" = desktop ]; then
       mkdir -p "$P/bin"
@@ -277,10 +280,12 @@ lay_out() {
 }
 
 # The activation files for names other packages also serve (share/mars/dbus), put in front for
-# this account as mars-first-login does it for every account: a link, so an edit follows
+# this account as mars-first-login does it for every account: a link, so an edit follows.
+# FileManager1's is mars-first-login's alone: it follows Settings > Files' switch.
 claimed_dbus_names() {
   local f
   for f in "$P"/share/mars/dbus/*.service; do
+    [ "${f##*/}" = org.freedesktop.FileManager1.service ] && continue
     dev_link "$f" "$data_home/dbus-1/services/${f##*/}" "$f"
   done
 }
