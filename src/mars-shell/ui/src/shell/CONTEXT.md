@@ -62,6 +62,10 @@ Windows, layer surfaces, frame pacing and measuring: what QML can't do itself.
   with nothing visible sets a 1 px mask off-surface.
   The region is measured again after every drawn frame, so it follows cards that slide or
   reflow after the last setInputItems call; a click on a toast never falls through to the app.
+- A layer surface drops touchpad gestures once the pointer has left it. Qt 6.12 sends a gesture to
+  the window it began on until it ends, even after the pointer left, and any gesture event marks
+  the HoverHandlers under it hovered without listing them for the next leave to clear: a dock icon
+  stayed pointed at, its popup up.
 - AppSurface: no client-side title bar (QT_WAYLAND_DISABLE_WINDOWDECORATION=1, set in main);
   Hyprland draws border, corners, shadow and blur. It has an alpha channel and a transparent
   clear colour, so Qt sets no opaque region and Hyprland blurs behind the whole window, as it

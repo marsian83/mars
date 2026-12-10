@@ -214,6 +214,27 @@ void LayerSurface::setLowLatency(bool l)
     Q_EMIT configChanged();
 }
 
+bool LayerSurface::eventFilter(QObject *watched, QEvent *event)
+{
+    switch (event->type()) {
+    case QEvent::Enter:
+    case QEvent::MouseMove:
+        m_holdsPointer = true;
+        break;
+    case QEvent::Leave:
+    case QEvent::Hide:
+        m_holdsPointer = false;
+        break;
+    case QEvent::NativeGesture:
+        if (!m_holdsPointer)
+            return true;
+        break;
+    default:
+        break;
+    }
+    return SurfaceItems::eventFilter(watched, event);
+}
+
 void LayerSurface::hideWindow()
 {
     m_window->setVisible(false);
@@ -314,6 +335,8 @@ void LayerSurface::createWindow()
         return;
     m_window = new QQuickWindow;
     m_window->setObjectName(m_name);
+    m_holdsPointer = false;
+    m_window->installEventFilter(this);
     m_window->setColor(Qt::transparent);
     m_window->setFlags(Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus
                        | (m_inputTransparent ? Qt::WindowTransparentForInput : Qt::Widget));
