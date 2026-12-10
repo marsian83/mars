@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 mars-core-kit.workspace = true
 mars-core-media.workspace = true
+mars-prefix.workspace = true
 anyhow.workspace = true
 futures-util.workspace = true
 jiff.workspace = true
