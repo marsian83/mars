@@ -1707,6 +1707,49 @@ fn the_browser_switches_write_their_table_and_apply() {
     }
 }
 
+#[test]
+fn the_theme_apps_switch_writes_its_table_and_applies() {
+    let home = Home::new("theme-apps");
+    logging_script(
+        &home.path("bin"),
+        "mars-theme",
+        BROWSER_RECORDING_MARS_THEME,
+    );
+    let core = home.core("theme,apps");
+    let socket = core.socket();
+    eventually(SHORT_WAIT, || {
+        snap(&socket, "apps")["theme_apps"] == json!(true)
+    });
+    let mut client = core.client(Role::Ctl);
+    for args in [json!({}), json!({"on": "yes"})] {
+        let refused = client.call("apps.theme_apps", args).unwrap();
+        assert_eq!(refused.unwrap_err().code, "bad_request");
+    }
+    let done = client
+        .call("apps.theme_apps", json!({"on": false}))
+        .unwrap();
+    assert_eq!(done.unwrap(), json!({}));
+    let shown = snap(&socket, "apps");
+    assert_eq!(shown["theme_apps"], json!(false));
+    assert_eq!(shown["browser"]["follow_theme"], json!(true));
+    assert!(
+        home.settings().contains("[apps]\nfollow_theme = false\n"),
+        "{}",
+        home.settings()
+    );
+    eventually(LONG_WAIT, || {
+        last_applied_browser(&home).as_deref() == Some("false")
+    });
+    client
+        .call("apps.theme_apps", json!({"on": true}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(snap(&socket, "apps")["theme_apps"], json!(true));
+    eventually(LONG_WAIT, || {
+        last_applied_browser(&home).as_deref() == Some("true")
+    });
+}
+
 const SITES_RECORDING_MARS_THEME: &str = r#"switches=$(grep -E '^(sites|youtube) = ' "$MARS_THEME_SETTINGS" | tr '\n' ' ')
 echo "$switches" >> "$(dirname "$0")/browser""#;
 

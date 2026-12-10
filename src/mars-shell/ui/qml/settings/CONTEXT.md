@@ -138,6 +138,8 @@ Facts the code can't show:
 
 ## Apps
 
+- Theme apps is here, not on Theme: everything on Theme is tried and then saved, and this
+  switch saves at once (`apps.theme_apps`). The browsers and terminals don't go by it.
 - The browser switches sit under "Browsers": they theme the Firefox family (Zen, Firefox,
   LibreWolf, Floorp, Waterfox), whichever is the default; Chrome and its kin follow only GTK.
 - A switch saves and applies at once (`apps.browser`), as Sounds' picks do; no trial, no Save bar.

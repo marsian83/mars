@@ -568,16 +568,19 @@ Glyphs are sent as Nerd Font code points.
   `~/.local/share/sounds/mars/` (a freedesktop sound theme for GTK). sounds/CONTEXT.md has the rest.
 
 ### 3.1d `apps`
-- Other programs' options that mars-theme renders, kept in settings.toml. Only the
-  browser (the Firefox family): table `[browser]`, keys `follow_theme`, `translucent` and `sites`, and table
+- Other programs' options that mars-theme renders, kept in settings.toml. Every
+  app's colours: table `[apps]`, key `follow_theme` (the Theme apps switch; browsers and terminals
+  don't go by it). The browser (the Firefox family): table `[browser]`, keys `follow_theme`, `translucent` and `sites`, and table
   `[browser.site]`, one key per site id; all true when absent.
-- State `apps {browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
+- State `apps {theme_apps: b, browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
   [{id, name, on: b}]}}}`. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH (looked up each time the state is
   published). `translucent` and `sites.on` are what mars-theme makes of them: false while
   `follow_theme` is off, whatever the file says. `list` is the repo's `theme/browser-sites/*.css`
   (found as the schemes are, theme/CONTEXT.md), sorted by name: `name` is the file's stem,
   `id` its lowercase, `on` that site's own key (kept while `sites` is off). The folder is
   watched, so a site file added or removed shows at once.
+- Command `apps.theme_apps {on: b}` → `{}`: writes `[apps] follow_theme` and applies the theme as
+  `apps.browser` does. Acting.
 - Command `apps.browser {follow_theme?: b, translucent?: b, sites?: b, site?: {id, on: b}}` → `{}`
   once settings.toml (and a tried choice's file, while one is on) has them and the state shows
   them. At least one key; anything else is `bad_request`; a `site.id` not in `list` is

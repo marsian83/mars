@@ -11,8 +11,7 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::theme::schemes;
 use crate::modules::theme::settings_file::{
-    BROWSER, BROWSER_SITES, BrowserSetting, Entry, FOLLOW_THEME, SITES, Settings, SettingsError,
-    TRANSLUCENT,
+    APPS, BROWSER, BROWSER_SITES, Entry, FOLLOW_THEME, SITES, Settings, SettingsError, TRANSLUCENT,
 };
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util;
@@ -49,26 +48,27 @@ impl Module for Apps {
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
         Box::pin(async move {
-            let browser = Browser {
+            let look = AppsLook {
                 files: SettingsFiles::of(&ctx.opts.dir),
                 sites_folder: schemes::source_dir()
                     .map(|theme| Arc::from(theme.join(SITES_FOLDER))),
             };
             let inotify = Inotify::new()?;
-            if let Some(folder) = &browser.sites_folder
+            if let Some(folder) = &look.sites_folder
                 && let Err(error) = inotify.add(folder, dir_changes())
             {
                 log::warn!("{}: {error}", folder.display());
             }
-            browser.publish(&ctx).await?;
+            look.publish(&ctx).await?;
             loop {
                 tokio::select! {
                     events = inotify.events() => {
                         events?;
-                        browser.publish(&ctx).await?;
+                        look.publish(&ctx).await?;
                     }
                     cmd = ctx.cmd() => match cmd.verb.as_str() {
-                        "apps.browser" => browser.set(&ctx, cmd).await,
+                        "apps.browser" => look.set(&ctx, cmd, browser_change).await,
+                        "apps.theme_apps" => look.set(&ctx, cmd, theme_apps_change).await,
                         verb => cmd
                             .reply
                             .err(CmdError::unknown(format!("no command {verb}"))),
@@ -79,18 +79,18 @@ impl Module for Apps {
     }
 }
 
-struct Browser {
+struct AppsLook {
     files: SettingsFiles,
     sites_folder: Option<Arc<Path>>,
 }
 
-impl Browser {
+impl AppsLook {
     async fn publish(&self, ctx: &Ctx) -> Result<(), JoinError> {
         let files = self.files.clone();
         let sites_folder = self.sites_folder.clone();
         let state = tokio::task::spawn_blocking(move || {
             apps_state(
-                &files.in_effect_or_default().browser,
+                &files.in_effect_or_default(),
                 &site_names(sites_folder.as_deref()),
             )
         })
@@ -99,23 +99,32 @@ impl Browser {
         Ok(())
     }
 
-    async fn set(&self, ctx: &Ctx, cmd: Cmd) {
-        let written = self.written(ctx, &cmd.args).await;
+    async fn set(
+        &self,
+        ctx: &Ctx,
+        cmd: Cmd,
+        change_in: fn(&Value) -> Result<LookChange, CmdError>,
+    ) {
+        let written = self.written(ctx, change_in(&cmd.args)).await;
         if written.is_ok() {
             ctx.hub.tell("theme", "theme.apply", json!({}));
         }
         cmd.reply.send(written.map(|()| json!({})));
     }
 
-    async fn written(&self, ctx: &Ctx, args: &Value) -> Result<(), CmdError> {
+    async fn written(
+        &self,
+        ctx: &Ctx,
+        change: Result<LookChange, CmdError>,
+    ) -> Result<(), CmdError> {
         ctx.acting()?;
-        let change = browser_change(args)?;
+        let change = change?;
         let files = self.files.clone();
         let sites_folder = self.sites_folder.clone();
         let state = tokio::task::spawn_blocking(move || {
             let names = site_names(sites_folder.as_deref());
             let settings = change.written_to(&files, &names)?;
-            Ok::<_, CmdError>(apps_state(&settings.browser, &names))
+            Ok::<_, CmdError>(apps_state(&settings, &names))
         })
         .await
         .map_err(|error| CmdError::new("internal", error.to_string()))??;
@@ -154,7 +163,8 @@ fn site_name(file: &Path) -> Option<String> {
     is_site.then(|| name.to_string())
 }
 
-fn apps_state(browser: &BrowserSetting, site_names: &[String]) -> Value {
+fn apps_state(settings: &Settings, site_names: &[String]) -> Value {
+    let browser = &settings.browser;
     let follows = browser.follow_theme;
     let sites: Vec<Value> = site_names
         .iter()
@@ -164,6 +174,7 @@ fn apps_state(browser: &BrowserSetting, site_names: &[String]) -> Value {
         })
         .collect();
     json!({
+        "theme_apps": settings.apps.follow_theme,
         "browser": {
             "installed": BROWSER_PROGRAMS.iter().any(|program| util::which(program).is_some()),
             "follow_theme": follows,
@@ -173,12 +184,13 @@ fn apps_state(browser: &BrowserSetting, site_names: &[String]) -> Value {
     })
 }
 
-struct BrowserChange {
+struct LookChange {
+    table_name: &'static str,
     switches: Vec<(&'static str, Entry)>,
     site: Option<(String, bool)>,
 }
 
-impl BrowserChange {
+impl LookChange {
     fn written_to(
         &self,
         files: &SettingsFiles,
@@ -192,7 +204,7 @@ impl BrowserChange {
         }
         if !self.switches.is_empty() {
             files
-                .written(Mode::Save, BROWSER, &self.switches)
+                .written(Mode::Save, self.table_name, &self.switches)
                 .map_err(failed)?;
         }
         if let Some((id, on)) = &self.site {
@@ -208,7 +220,7 @@ impl BrowserChange {
     }
 }
 
-fn browser_change(args: &Value) -> Result<BrowserChange, CmdError> {
+fn browser_change(args: &Value) -> Result<LookChange, CmdError> {
     let mut switches = Vec::new();
     for key in BROWSER_SWITCHES {
         match args.get(key) {
@@ -223,7 +235,22 @@ fn browser_change(args: &Value) -> Result<BrowserChange, CmdError> {
             "follow_theme, translucent or sites: true or false, or site: {id, on}".into(),
         ));
     }
-    Ok(BrowserChange { switches, site })
+    Ok(LookChange {
+        table_name: BROWSER,
+        switches,
+        site,
+    })
+}
+
+fn theme_apps_change(args: &Value) -> Result<LookChange, CmdError> {
+    match args.get("on") {
+        Some(Value::Bool(on)) => Ok(LookChange {
+            table_name: APPS,
+            switches: vec![(FOLLOW_THEME, Entry::Flag(*on))],
+            site: None,
+        }),
+        _ => Err(CmdError::bad_request("on: true or false".into())),
+    }
 }
 
 fn site_change(arg: &Value) -> Result<(String, bool), CmdError> {

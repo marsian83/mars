@@ -7,6 +7,7 @@ pub const SOUND_PICKS: &str = "sounds.pick";
 pub const NOTIFICATIONS_VOLUME: &str = "volume";
 pub const SYSTEM_VOLUME: &str = "system_volume";
 pub(super) const PICK: &str = "pick";
+pub const APPS: &str = "apps";
 pub const BROWSER: &str = "browser";
 pub const FOLLOW_THEME: &str = "follow_theme";
 pub const TRANSLUCENT: &str = "translucent";
