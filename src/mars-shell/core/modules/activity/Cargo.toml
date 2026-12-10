@@ -1,0 +1,25 @@
+[package]
+name = "mars-core-activity"
+description = "mars-core's activity module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-handlers.workspace = true
+mars-core-hypr-socket.workspace = true
+mars-core-theme-settings.workspace = true
+anyhow.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml_edit.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

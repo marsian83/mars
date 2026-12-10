@@ -14,7 +14,7 @@ use crate::util::battery;
 use crate::util::battery::Batteries;
 use crate::util::sysfs;
 
-pub(in crate::modules) const PCI_IDS: &str = "/usr/share/hwdata/pci.ids";
+pub const PCI_IDS: &str = "/usr/share/hwdata/pci.ids";
 const GPUS: &str = "/sys/class/drm";
 const GPU_PREFIX: &str = "card";
 const NPUS: &str = "/sys/class/accel";
@@ -25,7 +25,7 @@ const IDLE_FIELDS: [usize; 2] = [3, 4];
 const COUNTED_CPU_FIELDS: usize = 8;
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(in crate::modules) struct Specs {
+pub struct Specs {
     pub cpu_model: String,
     pub cores: usize,
     pub threads: usize,
@@ -37,7 +37,7 @@ pub(in crate::modules) struct Specs {
 
 impl Specs {
     #[must_use]
-    pub(in crate::modules) fn read(screen: Value) -> Specs {
+    pub fn read(screen: Value) -> Specs {
         let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
         let pci_ids = fs::read_to_string(PCI_IDS).unwrap_or_default();
         let (cores, threads) = core_and_thread_counts(&cpuinfo);
@@ -57,7 +57,7 @@ impl Specs {
 }
 
 #[must_use]
-pub(in crate::modules) fn cpu_model(cpuinfo: &str) -> String {
+pub fn cpu_model(cpuinfo: &str) -> String {
     cpuinfo
         .lines()
         .find_map(|line| line.strip_prefix("model name")?.split_once(':'))
@@ -117,11 +117,7 @@ fn pci_name(device: &Path, pci_ids: &str) -> Option<String> {
 }
 
 #[must_use]
-pub(in crate::modules) fn pci_device_name(
-    pci_ids: &str,
-    vendor: &str,
-    device: &str,
-) -> Option<String> {
+pub fn pci_device_name(pci_ids: &str, vendor: &str, device: &str) -> Option<String> {
     let mut in_vendor = false;
     for line in pci_ids
         .lines()
@@ -255,7 +251,7 @@ pub(super) fn summary_json(specs: &Specs, live: &Live<'_>, sample: &Sample) -> V
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(in crate::modules) struct RootSpace {
+pub struct RootSpace {
     pub total: u64,
     pub used: u64,
     pub free: u64,
@@ -263,7 +259,7 @@ pub(in crate::modules) struct RootSpace {
 
 impl RootSpace {
     #[must_use]
-    pub(in crate::modules) fn read() -> RootSpace {
+    pub fn read() -> RootSpace {
         rustix::fs::statvfs(ROOT)
             .map(|stats| {
                 let block = stats.f_frsize;

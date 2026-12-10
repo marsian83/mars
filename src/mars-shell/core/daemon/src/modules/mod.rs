@@ -1,5 +1,4 @@
 mod about;
-mod activity;
 mod apps;
 mod arrangement;
 mod audio;
@@ -49,6 +48,7 @@ mod windows;
 use std::sync::Arc;
 
 use crate::module::Module;
+use mars_core_activity::modules::activity;
 use mars_core_clipboard::modules::clipboard;
 use mars_core_files::modules::{drives, fileops, files, props, trash};
 use mars_core_firewall::modules::firewall;

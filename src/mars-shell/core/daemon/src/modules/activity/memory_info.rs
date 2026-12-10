@@ -7,7 +7,7 @@ const MEMINFO: &str = "/proc/meminfo";
 const BYTES_PER_KIB: u64 = 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct MemoryBytes {
+pub struct MemoryBytes {
     pub total: u64,
     pub used: u64,
     pub swap_total: u64,
@@ -16,7 +16,7 @@ pub(in crate::modules) struct MemoryBytes {
 
 impl MemoryBytes {
     #[must_use]
-    pub(in crate::modules) fn read() -> MemoryBytes {
+    pub fn read() -> MemoryBytes {
         MemoryBytes::parse(&fs::read_to_string(MEMINFO).unwrap_or_default())
     }
 
