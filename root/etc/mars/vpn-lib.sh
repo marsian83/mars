@@ -20,5 +20,5 @@ config_values() {
 # parses and writes them (wg-quick also splits DNS at blanks, and so does vpn-helper; a search
 # domain or anything else is dropped, so only a checked address reaches nft or ip).
 dns_servers() {
-  config_values dns "/etc/wireguard/$1.conf" | /etc/mars/vpn-helper addresses
+  config_values dns "/etc/wireguard/$1.conf" | /usr/lib/mars/root/vpn-helper addresses
 }

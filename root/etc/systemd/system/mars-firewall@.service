@@ -1,11 +1,11 @@
 [Unit]
 Description=mars firewall: one request
-Documentation=file:///etc/mars/firewall
+Documentation=file:///usr/lib/mars/root/firewall
 CollectMode=inactive-or-failed
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/firewall serve
+ExecStart=/usr/lib/mars/root/firewall serve
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

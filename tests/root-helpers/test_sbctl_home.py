@@ -142,8 +142,8 @@ class SbctlHome(unittest.TestCase):
 
     def test_apply_runs_it_before_any_pacman_run_and_check_reports_it(self):
         apply = (support.REPO / "root/apply.sh").read_text()
-        running = apply.index("/etc/mars/sbctl-home apply $sbctl_conf || pkg_failed=1")
-        self.assertLess(running, apply.index("/etc/mars/repos || pkg_failed=1"))
+        running = apply.index("/usr/lib/mars/root/sbctl-home apply $sbctl_conf || pkg_failed=1")
+        self.assertLess(running, apply.index("/usr/lib/mars/root/repos || pkg_failed=1"))
         self.assertLess(running, apply.index("pacman -Rn --noconfirm"))
         self.assertIn("root/etc/mars/sbctl-home check $sbctl_conf", apply)
         self.assertIn("sbctl_conf=root/etc/sbctl/sbctl.conf\n", apply)

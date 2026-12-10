@@ -1,4 +1,4 @@
-# NVIDIA's driver after any change to it or to a kernel (/etc/mars/drivers hook): a kernel
+# NVIDIA's driver after any change to it or to a kernel (/usr/lib/mars/root/drivers hook): a kernel
 # without its module gets the built-in driver until one is built, and once nothing provides
 # the module, a trial or mask left behind goes. 95-: after DKMS (71-) built the module.
 [Trigger]
@@ -23,4 +23,4 @@ Target = usr/src/*/dkms.conf
 [Action]
 Description = Checking NVIDIA's driver has a module for every kernel...
 When = PostTransaction
-Exec = /etc/mars/drivers hook
+Exec = /usr/lib/mars/root/drivers hook

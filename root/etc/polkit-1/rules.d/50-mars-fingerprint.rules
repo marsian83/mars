@@ -1,4 +1,4 @@
-// mars-fingerprint: Settings > Fingerprint's Approve administrator prompts (/etc/mars/fingerprint
+// mars-fingerprint: Settings > Fingerprint's Approve administrator prompts (/usr/lib/mars/root/fingerprint
 // asks about the process that asked it). Turning it off only takes the fingerprint step out of
 // the administrator prompts again, so the seat (the active local session) may without a
 // password. Turning it on is left to com.marslinux.fingerprint.policy: an admin's password,

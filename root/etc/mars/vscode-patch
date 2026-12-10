@@ -31,7 +31,7 @@ TAG = '<script src="./mars.js"></script>'
 OLD_MARKER = "VSCODE-CUSTOM-CSS"
 
 LOADER_JS = """\
-// Added by /etc/mars/vscode-patch (reapplied after every VS Code update).
+// Added by /usr/lib/mars/root/vscode-patch (reapplied after every VS Code update).
 // Links the stylesheet mars-theme renders from the chosen theme scheme, and links it again
 // each time VS Code applies its colour theme anew. VS Code watches the Mars theme file (the
 // package's _watch) and mars-theme writes that file after the stylesheet, so a new scheme

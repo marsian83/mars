@@ -166,7 +166,7 @@ class VpnRig:
             if text.count("PATH=/usr/bin\n") != 1:
                 raise AssertionError(f"{name}: no single PATH=/usr/bin line to point at the stubs")
             text = text.replace("PATH=/usr/bin\n", f"PATH={self.bin}:/usr/bin\n")
-        text = (text.replace("/etc/mars/", f"{self.mars}/")
+        text = (text.replace("/usr/lib/mars/root/", f"{self.mars}/")
                 .replace("/etc/wireguard/", f"{self.wireguard}/")
                 .replace("/run/mars-vpn", str(self.run_dir)))
         code = "\n".join(line.split("#", 1)[0] for line in text.splitlines()

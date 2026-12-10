@@ -1,11 +1,11 @@
 [Unit]
 Description=mars fingerprint: one request
-Documentation=file:///etc/mars/fingerprint
+Documentation=file:///usr/lib/mars/root/fingerprint
 CollectMode=inactive-or-failed
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/fingerprint serve
+ExecStart=/usr/lib/mars/root/fingerprint serve
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

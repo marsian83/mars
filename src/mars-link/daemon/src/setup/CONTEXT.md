@@ -1,7 +1,7 @@
 # Installing the app from the laptop
 
 A phone without the app joins a short-lived network the laptop opens and gets the app through
-Android's "Sign in to network" sheet. The root half is `/etc/mars/hotspot setup USER`
+Android's "Sign in to network" sheet. The root half is `/usr/lib/mars/root/hotspot setup USER`
 (`mars-link-setup@USER.service`, see the helper's docstring for DNS and the nft table).
 
 - `network.rs`: each run's name "mars-link setup XXXXX" (5 random hex digits) and a 12-letter

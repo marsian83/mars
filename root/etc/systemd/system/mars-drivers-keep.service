@@ -6,4 +6,4 @@ ConditionPathExists=/var/lib/mars-drivers/trial
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/drivers keep
+ExecStart=/usr/lib/mars/root/drivers keep

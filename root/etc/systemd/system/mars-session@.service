@@ -14,7 +14,7 @@
 # - Logging out starts the session again, locked. A session that can't start is tried five
 #   times (RestartMode=direct keeps OnFailure= for the last), then tty1 gets its login prompt;
 #   during a driver trial mars-drivers-failed.service goes back to the built-in driver.
-# - A display Hyprland can't draw on (/etc/mars/session-display check) fails the start, so it
+# - A display Hyprland can't draw on (/usr/lib/mars/root/session-display check) fails the start, so it
 #   ends at that login prompt and not at a black screen; mars-session-failed.service puts the
 #   reason above the prompt. The check runs as root (+): with PAMName= a command run as the
 #   user would open a login session of its own.
@@ -42,7 +42,7 @@ StandardInput=tty-fail
 StandardOutput=journal
 UtmpIdentifier=tty1
 UtmpMode=user
-ExecStartPre=+/etc/mars/session-display check
+ExecStartPre=+/usr/lib/mars/root/session-display check
 ExecStart=/usr/bin/uwsm start -g -1 -- hyprland.desktop -- --locked-cmd \
     "systemctl --user reset-failed mars-ui.service; systemctl --user start mars-ui.service"
 Restart=always

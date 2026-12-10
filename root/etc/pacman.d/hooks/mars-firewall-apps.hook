@@ -1,5 +1,5 @@
 # An app that takes connections from nearby devices is let through the firewall while one of
-# its packages is installed: /etc/mars/firewall apply adds or removes its rules (its
+# its packages is installed: /usr/lib/mars/root/firewall apply adds or removes its rules (its
 # PRIVATE_APPS and SSH_PACKAGES list the same packages as the targets here). --hook: without
 # ufw installed there is nothing to do.
 [Trigger]
@@ -14,4 +14,4 @@ Target = openssh
 [Action]
 Description = Letting installed apps through the firewall...
 When = PostTransaction
-Exec = /etc/mars/firewall apply --hook
+Exec = /usr/lib/mars/root/firewall apply --hook

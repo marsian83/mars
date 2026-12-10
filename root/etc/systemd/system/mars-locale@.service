@@ -1,11 +1,11 @@
 [Unit]
 Description=mars locale: the locales the language and formats need
-Documentation=file:///etc/mars/locale
+Documentation=file:///usr/lib/mars/root/locale
 CollectMode=inactive-or-failed
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/locale
+ExecStart=/usr/lib/mars/root/locale
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

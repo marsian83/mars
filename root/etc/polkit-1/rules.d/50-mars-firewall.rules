@@ -1,4 +1,4 @@
-// mars-firewall: Settings > Firewall's switches (/etc/mars/firewall asks about the process that
+// mars-firewall: Settings > Firewall's switches (/usr/lib/mars/root/firewall asks about the process that
 // asked it). What opens the machine (the firewall off, incoming connections allowed again)
 // goes as mars-vpn's Local Network does: an admin (wheel) at the seat (the active local
 // session) without a password; anyone else is asked for an admin's

@@ -2,7 +2,7 @@
 <!DOCTYPE policyconfig PUBLIC
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
-<!-- Turning Secure Boot on (the Welcome and Settings > Firewall), which /etc/mars/secureboot
+<!-- Turning Secure Boot on (the Welcome and Settings > Firewall), which /usr/lib/mars/root/secureboot
      (mars-secureboot.socket) checks with pkcheck for the process that asked. Enrolling keys
      changes what the firmware trusts, so it takes an admin's password every time, and only at
      the seat. -->

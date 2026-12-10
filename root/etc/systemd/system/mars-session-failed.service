@@ -1,5 +1,5 @@
 # The desktop couldn't start (mars-session@'s OnFailure, after its five tries): the login
-# prompt that follows says so, and what to change (/etc/mars/session-display). agetty reads
+# prompt that follows says so, and what to change (/usr/lib/mars/root/session-display). agetty reads
 # /run/issue.d when it starts, so this comes before it.
 [Unit]
 Description=mars session: say at the login prompt why the desktop didn't start
@@ -7,7 +7,7 @@ Before=getty@tty1.service
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/session-display failed
+ExecStart=/usr/lib/mars/root/session-display failed
 RuntimeDirectory=issue.d
 RuntimeDirectoryPreserve=yes
 NoNewPrivileges=yes

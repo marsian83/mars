@@ -1,4 +1,4 @@
-# A driver trial counts its boots and the mask is written again (/etc/mars/drivers boot): the
+# A driver trial counts its boots and the mask is written again (/usr/lib/mars/root/drivers boot): the
 # restart after the install is the trial, and the next boot without Keep goes back, so the
 # built-in driver drives the card on that same boot. The modprobe files live in /run, so each
 # boot writes them from /var/lib/mars-drivers before udev or modules-load loads any driver;
@@ -18,7 +18,7 @@ ConditionPathExists=|/usr/lib/modprobe.d/nvidia-utils.conf
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/drivers boot
+ExecStart=/usr/lib/mars/root/drivers boot
 
 [Install]
 WantedBy=sysinit.target

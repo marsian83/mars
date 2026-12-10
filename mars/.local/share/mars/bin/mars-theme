@@ -82,7 +82,7 @@ SETTINGS_FILE = Path(os.environ.get("MARS_THEME_SETTINGS") or HOME / ".config/ma
 # VS Code and the editors built from it read one extension: the "Mars" color theme, made their
 # default. It is rendered once and copied into each editor's extensions folder, installed or
 # not, so an editor installed later finds it on its first start. VS Code's copy also carries the
-# stylesheet /etc/mars/vscode-patch loads into it (the other editors have no loader). The "_" keeps the id off the Marketplace (no publisher
+# stylesheet /usr/lib/mars/root/vscode-patch loads into it (the other editors have no loader). The "_" keeps the id off the Marketplace (no publisher
 # can have one), so no editor "updates" it with someone else's. register_code_ext() lists it as
 # installed for an editor that has already run.
 VSCODE_EXTS = HOME / ".vscode/extensions"
@@ -125,7 +125,7 @@ ZED_FIRST_SETTINGS = '{\n  "theme": "System Theme"\n}\n'
 # Mars's hyprland.lua runs one of its parts again
 HYPR_LOOK = "mars_run_again([[looknfeel.lua]])"
 # The Firefox family (Zen, Firefox, LibreWolf...) reads these through its startup hook
-# (share/mars/browser/startup.sys.mjs under MARS_PREFIX, loaded by the mars.cfg /etc/mars/browser-hook
+# (share/mars/browser/startup.sys.mjs under MARS_PREFIX, loaded by the mars.cfg /usr/lib/mars/root/browser-hook
 # puts in each one's folder): the prefs when it starts, the rest then and again whenever it is
 # asked on its socket (restyle_browsers). BROWSER_SHEET is the pages a browser draws itself,
 # ZEN_SHEET Zen's own windows and FIREFOX_THEME the others' (a theme they can switch away
@@ -678,7 +678,7 @@ def refresh_icon_cache(changed: set[Path]) -> None:
 def reload_apps(changed: set[Path]) -> list[str]:
     """Bring the running apps whose files changed onto them, each without a restart or a
     blink. The rest follow by themselves: VS Code and its kin watch their theme (the package's
-    _watch), VS Code's loader then fetches workbench.css again (/etc/mars/vscode-patch), Zed
+    _watch), VS Code's loader then fetches workbench.css again (/usr/lib/mars/root/vscode-patch), Zed
     reloads a theme file that changes, mars-core's portal module makes GTK 4 apps re-read
     their colors."""
     done = []

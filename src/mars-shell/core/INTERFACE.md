@@ -1743,7 +1743,7 @@ Commands (all *act*; a dev core answers `denied`):
 - `fingerprint.remove_all {}`: DeleteEnrolledFingers2, every name dropped; the switches stay.
   Refusals as remove.
 - `fingerprint.set {unlock?: b, admin_prompts?: b}` → `{}` once the state shows it. `unlock` is
-  settings.toml `[fingerprint] unlock`; `admin_prompts` goes to `/etc/mars/fingerprint` over
+  settings.toml `[fingerprint] unlock`; `admin_prompts` goes to `/usr/lib/mars/root/fingerprint` over
   `/run/mars/fingerprint.sock` (on asks an admin's password every time, off only the seat).
   Refused or dismissed `denied`; socket missing `unavailable`; fprintd missing `unavailable` "The
   fingerprint service isn't installed yet: run setup.sh."; a polkit-1 Mars didn't write `failed`
@@ -2537,7 +2537,7 @@ placeholder. Nothing runs while the list is empty.
 - **As built (network settings):** state family `wifi.settings/KNOWN` (KNOWN: a `wifi.saved`
   row's id, one encoded segment) `{ready, configurable, private, has_password, managed, ip:
   {manual, address, mask, router}, dns: {manual, servers: [s], max: i}}` (`max`: how many
-  servers the helper takes, 0 until read), read from `/etc/mars/wifi-network`'s `status` when
+  servers the helper takes, 0 until read), read from `/usr/lib/mars/root/wifi-network`'s `status` when
   opened and after each change, in any core (a read that met no answer is tried once more).
   `ready` turns true once the helper answered; `configurable: false` when it isn't set up,
   refused the read or failed (the rest then means nothing). Acting, no timeout (a change or the
@@ -2566,7 +2566,7 @@ placeholder. Nothing runs while the list is empty.
   approve?}` (validation strings of `hotspot.check`), `hotspot.allow|block|unblock {mac}`,
   `hotspot.pass_new` -> `{id}`, `hotspot.pass_remove {id}`, `hotspot.random_password`,
   `util.qr {text}` -> `{rows: [s]}`.
-- Root: unchanged (`/etc/mars/hotspot`, its unit, the polkit rule).
+- Root: unchanged (`/usr/lib/mars/root/hotspot`, its unit, the polkit rule).
 - **As built:** the `wifi` module owns it; the hub routes `hotspot.*` there. `wifi.hotspot` is the
   short form (no password) for the main page and the launcher. **As built (acting):** topic `hotspot {state, running, subtitle, summary, error?, pending, clients,
   blocked, name?, password?, vpn?, approve?, passes?}` (the last five once the settings file
@@ -2954,9 +2954,9 @@ placeholder. Nothing runs while the list is empty.
   `power.awake {on, for_s?}` (acting only; `failed` when logind refuses the inhibitor).
 - Files: `power.json`, `power-history.jsonl`, `power-health.jsonl` in `~/.local/state/mars`. Writes to
   them hold the `power.lock` flock.
-- Root: `mars-power.socket` + `/etc/mars/power` (the mode, the limit, the firmware switches),
-  `70-mars-power.rules` (the CPU's energy preference), `mars-energy.socket` + `/etc/mars/energy`
-  (the CPU watts), `/etc/mars/galaxybook`.
+- Root: `mars-power.socket` + `/usr/lib/mars/root/power` (the mode, the limit, the firmware switches),
+  `70-mars-power.rules` (the CPU's energy preference), `mars-energy.socket` + `/usr/lib/mars/root/energy`
+  (the CPU watts), `/usr/lib/mars/root/galaxybook`.
 - **As built:** `power.details_open {on}` publishes `power.details` (read now, the
   history too) before its `ok` while `power` is shown; closing merges `{open: false}`. Observe mode
   keeps the choice in memory only; a core that may act also saves `details_open` in power.json
@@ -2999,7 +2999,7 @@ placeholder. Nothing runs while the list is empty.
   connected / 3 s verifying, grace 25 s, stall 75 s, silent restart 45 s, backoff 10-300 s),
   `systemctl --no-ask-password start|stop|restart|reload-or-restart wg-quick@NAME` and
   `mars-vpn-killswitch@NAME`, `start|stop mars-vpn-lan.service` (Local Network), `wg`, `ip route`, `journalctl` for the last error,
-  `pkexec /etc/mars/vpn-helper import|remove` (its password arrives as an `auth` prompt), exit lookup
+  `pkexec /usr/lib/mars/root/vpn-helper import|remove` (its password arrives as an `auth` prompt), exit lookup
   (`am.i.mullvad.net`, then `ipinfo.io`), Mullvad relay list, latency
   pings (`ping -c 1 -W 1`, up to 6 in parallel), import work dir in tmpfs 0700.
 - State `vpn {kind: "on"|"off"|"connecting"|"wait"|"silent"|"bypassed"|"blocked", busy: s?,
@@ -3588,7 +3588,7 @@ State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_
   state. Not acting; never waits behind a `region.set` still running.
 - Command `region.set {time_zone?: s, ntp?: b, hours24?: b, language?: s, formats?: s}` → `{}`
   once the state shows it. `time_zone`/`ntp` through timedate1 (polkit may ask for a
-  password: a dismissed ask is `denied`); `language`/`formats` made by `/etc/mars/locale` when
+  password: a dismissed ask is `denied`); `language`/`formats` made by `/usr/lib/mars/root/locale` when
   missing, then set through locale1 SetLocale (polkit asks; dismissed is `denied`; takes effect
   at next sign-in; a name not listed is `not_found`, the socket missing `unavailable`); an
   omitted one of the two keeps its current value, and `formats` alone with no LANG set becomes
@@ -3630,7 +3630,7 @@ Settings > Users through accounts-daemon (modules/users/CONTEXT.md). Nothing run
 - The passwords never reach a topic, a reply, an error or the log (cmdlog redacts them).
 
 ### 3.25d `firewall` (Settings > Firewall)
-ufw, through the root helper `/etc/mars/firewall` (modules/firewall/CONTEXT.md). Nothing runs
+ufw, through the root helper `/usr/lib/mars/root/firewall` (modules/firewall/CONTEXT.md). Nothing runs
 while `firewall` isn't followed; following it reads the state at once and again within about
 150 ms of any change to ufw's settings, whoever made it.
 
@@ -3755,7 +3755,7 @@ efivarfs as the user when the module starts and with every read (a firmware that
 read at start is a failed read, `unavailable`, never "no Secure Boot", and is read again on the
 next follow, `secureboot.read` or `secureboot.enroll`); whether the image is there, the firmware's platform
 key is sbctl's, whether sbctl is installed, whether every boot file is signed and listed, and
-whether Windows shares the ESP come from the root helper `/etc/mars/secureboot`
+whether Windows shares the ESP come from the root helper `/usr/lib/mars/root/secureboot`
 (`status`, over `/run/mars/secureboot.sock`, which answers with or without sbctl), asked only where the firmware has a `SecureBoot`
 variable, and only when a client starts following the topic or `secureboot.read` asks (the
 Welcome's module, while its stage isn't `finished`). Nothing polls.

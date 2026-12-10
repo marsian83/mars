@@ -276,7 +276,7 @@ class SnapperLimits(unittest.TestCase):
                               "set_snapper_limits\n")
         self.assertGreater(setting, apply.index("\nonce() {"))
         self.assertGreater(setting, as_root)
-        self.assertLess(setting, apply.index("/etc/mars/repos || pkg_failed=1"))
+        self.assertLess(setting, apply.index("/usr/lib/mars/root/repos || pkg_failed=1"))
         self.assertLess(setting, apply.index("pacman -Rn --noconfirm"))
         self.assertNotIn("--no-dbus", apply[as_root:])
 

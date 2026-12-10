@@ -30,7 +30,7 @@ use crate::pacman::PACMAN_LOCK_FILE;
 use crate::pacman::PackageDbsError;
 
 const PKEXEC: &str = "pkexec";
-const HELPER: &str = "/etc/mars/store-helper";
+const HELPER: &str = "/usr/lib/mars/root/store-helper";
 const MARS_LOCK: &str = "/run/mars-store/lock";
 const WAIT_CHECK_EVERY: Duration = Duration::from_millis(500);
 const CANCEL_LINE: &[u8] = b"cancel\n";

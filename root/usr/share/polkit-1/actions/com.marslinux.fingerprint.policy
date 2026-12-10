@@ -2,7 +2,7 @@
 <!DOCTYPE policyconfig PUBLIC
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
-<!-- Settings > Fingerprint's Approve administrator prompts, which /etc/mars/fingerprint
+<!-- Settings > Fingerprint's Approve administrator prompts, which /usr/lib/mars/root/fingerprint
      (mars-fingerprint.socket) checks with pkcheck for the process that asked. On opens a second
      way into every administrator prompt, so it takes an admin's password each time; off only
      takes that way away again (the seat: yes, root/etc/polkit-1/rules.d/50-mars-fingerprint.rules). -->

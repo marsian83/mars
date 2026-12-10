@@ -1,4 +1,4 @@
-# Wi-Fi power save on battery, off on the charger (/etc/mars/wifi-power-save decides).
+# Wi-Fi power save on battery, off on the charger (/usr/lib/mars/root/wifi-power-save decides).
 # Installed to /etc/udev/rules.d by setup.sh.
-SUBSYSTEM=="power_supply", ACTION=="add|change", ATTR{type}=="Mains", RUN+="/etc/mars/wifi-power-save"
-SUBSYSTEM=="net", ACTION=="add", ENV{DEVTYPE}=="wlan", RUN+="/etc/mars/wifi-power-save"
+SUBSYSTEM=="power_supply", ACTION=="add|change", ATTR{type}=="Mains", RUN+="/usr/lib/mars/root/wifi-power-save"
+SUBSYSTEM=="net", ACTION=="add", ENV{DEVTYPE}=="wlan", RUN+="/usr/lib/mars/root/wifi-power-save"

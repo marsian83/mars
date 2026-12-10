@@ -21,7 +21,7 @@ theirs included, so they go the laptop's way. wg-quick adds its rules with no pr
 the kernel places just ahead of the first rule there is (ours), so the helper follows rule
 changes (ip monitor) and puts its own back in front each time. Docker's FORWARD drop gets a
 hole for ap0 while it runs. ufw's lasting rules on ap0 let dnsmasq's DHCP and DNS through and
-route what goes in and out of ap0 (/etc/mars/firewall); everything else routed it drops. What
+route what goes in and out of ap0 (/usr/lib/mars/root/firewall); everything else routed it drops. What
 each kind may forward on ap0 is this table's alone. The hotspot's clients reach out and get
 their replies; nothing from elsewhere starts a connection to them. Stopped, nothing is left: no
 ap0, no rules, no processes.

@@ -3,7 +3,7 @@
 Settings > Firewall (INTERFACE 3.25d). Facts the code can't show:
 
 - ufw's state is root's: `ufw status` needs root, and a rules file a user can read today may be
-  root-only on another install. So every read and change goes to `/etc/mars/firewall` over
+  root-only on another install. So every read and change goes to `/usr/lib/mars/root/firewall` over
   `/run/mars/firewall.sock` (`mars-firewall.socket`, one process per connection, `util/root_socket.rs`).
   The socket is open to every user: `status` answers anyone ("ok " and the state as JSON; a
   field core doesn't know is skipped, one it needs and doesn't get makes it unavailable), and
@@ -40,7 +40,7 @@ Settings > Firewall (INTERFACE 3.25d). Facts the code can't show:
 - Routed is denied; the hotspot's forwarding on ap0 is a pair of route rules, not a row (`allowed`
   lists incoming rules only).
 - The allowances Mars keeps (Mars Link, the hotspot's DHCP and DNS on ap0 and its forwarding,
-  LocalSend and SSH while installed) are ufw app profiles and rules `/etc/mars/firewall apply` puts in place
+  LocalSend and SSH while installed) are ufw app profiles and rules `/usr/lib/mars/root/firewall apply` puts in place
   (from root/apply.sh and the pacman hook), with ufw's first turning on (by apply, or by `on`
   before apply ever turned it on: one rule either way, the allowances first and ufw turned on
   only once every one is in place, else `on` answers which failed); the helper's docstring says

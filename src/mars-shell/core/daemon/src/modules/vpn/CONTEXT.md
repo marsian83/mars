@@ -17,7 +17,7 @@ one moment, `now` the clock. Golden-tested by `goldens/vpn.jsonl`.
   too: read, never written.
 - `/run/mars-vpn/killswitch`: the kill switch's owner, stripped (none when missing or empty).
 - `/run/mars-vpn/lan`: there while Local Network is in effect.
-- `/etc/mars/vpn-helper`: present means the helper is set up; missing gives NO_HELPER.
+- `/usr/lib/mars/root/vpn-helper`: present means the helper is set up; missing gives NO_HELPER.
 - All system paths sit under `MARS_SYSROOT` (default `/`); tests point it at a made-up tree.
   A release build ignores `MARS_SYSROOT` and always uses `/`, because `helper` is a `pkexec`
   target: the user's own service environment is writable, so honouring it in production would
@@ -67,7 +67,7 @@ again. `up {place}` and `auto_place {place}` take a bare server name too (`serve
 by hand (`pick`, `up`, `toggle`) is saved as `location` and counted in `used` once the connect
 went through (`busy` shows it meanwhile); an automatic connect changes neither. `remove` stops
 the tunnel it removes under `OneChange`'s turn, but asks for the password outside it.
-It runs `pkexec /etc/mars/vpn-helper remove NAMES` (asks for the password: core's
+It runs `pkexec /usr/lib/mars/root/vpn-helper remove NAMES` (asks for the password: core's
 polkit agent), "Cancelled" on 126/127, other failures also as a notification. A cancelled
 password never stands as `error`.
 
@@ -75,7 +75,7 @@ password never stands as `error`.
 
 While it's on, local addresses (other subnets behind the router, link-local, multicast: the
 ranges in `root/etc/mars/vpn-lib.sh`) skip a tunnel that carries everything. The root side is
-`/etc/mars/vpn-lan` (its header says how): `mars-vpn-lan.service` is the switch, and a wg-quick@
+`/usr/lib/mars/root/vpn-lan` (its header says how): `mars-vpn-lan.service` is the switch, and a wg-quick@
 drop-in redoes the routes after every tunnel start and stop, so a tunnel brought up by anything
 gets them. Core only starts and stops the unit: `vpn.lan` (saved as `lan`, on unless false) and
 the keeper's start (the unit is gone after a reboot, the setting isn't); `set_lan` also reloads

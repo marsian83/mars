@@ -1,6 +1,6 @@
 [Unit]
 Description=mars locale: making the locales the system's language and formats need, for wheel
-Documentation=file:///etc/mars/locale
+Documentation=file:///usr/lib/mars/root/locale
 
 [Socket]
 ListenStream=/run/mars/locale.sock

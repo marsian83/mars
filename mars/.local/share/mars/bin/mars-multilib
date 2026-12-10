@@ -5,10 +5,10 @@
 #   mars-multilib on     on again
 # Off and on ask for an admin's password.
 case ${1:-status} in
-  status) exec /etc/mars/repos multilib ;;
+  status) exec /usr/lib/mars/root/repos multilib ;;
   off | on)
-    [ "$(id -u)" = 0 ] && exec /etc/mars/repos multilib "$1"
-    exec pkexec /etc/mars/repos multilib "$1"
+    [ "$(id -u)" = 0 ] && exec /usr/lib/mars/root/repos multilib "$1"
+    exec pkexec /usr/lib/mars/root/repos multilib "$1"
     ;;
   *)
     echo "usage: mars-multilib [off|on]" >&2

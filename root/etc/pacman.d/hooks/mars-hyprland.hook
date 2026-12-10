@@ -9,4 +9,4 @@ Target = hyprland
 [Action]
 Description = Asking the desktop to rebuild its Hyprland plugins...
 When = PostTransaction
-Exec = /etc/mars/hyprland-updated
+Exec = /usr/lib/mars/root/hyprland-updated

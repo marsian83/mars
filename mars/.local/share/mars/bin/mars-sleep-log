@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What each sleep cost, from the log /etc/mars/sleep-hook writes at both ends of every
+"""What each sleep cost, from the log /usr/lib/mars/root/sleep-hook writes at both ends of every
 sleep phase (/var/lib/mars/sleep.jsonl).
 
 learn: Power: What each sleep cost the battery

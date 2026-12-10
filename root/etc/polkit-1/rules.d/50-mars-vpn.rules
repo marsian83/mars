@@ -4,7 +4,7 @@
 // only what keeps or adds protection: connect, turn the kill switch on, turn Local Network off;
 // what weakens it for the whole machine asks an admin. A session not in front (SSH, after a VT
 // switch), wheel included, gets systemd's admin prompt. Only profiles already in
-// /etc/wireguard can be started; adding one (/etc/mars/vpn-helper through pkexec) still asks,
+// /etc/wireguard can be started; adding one (/usr/lib/mars/root/vpn-helper through pkexec) still asks,
 // since a config can run commands as root.
 polkit.addRule(function (action, subject) {
     if (action.id !== "org.freedesktop.systemd1.manage-units") return polkit.Result.NOT_HANDLED;

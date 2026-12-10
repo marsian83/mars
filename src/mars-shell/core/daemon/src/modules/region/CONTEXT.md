@@ -15,7 +15,7 @@ Settings > Date & Language (INTERFACE 3.25b). Facts the code can't show:
 - The UI's clocks follow a new zone by themselves: `Clock`'s timer is cancelled by any clock or
   zone change and calls `tzset` (ui/src/design/CONTEXT.md).
 - A locale has to be made before it can be set, and making one is root's work with no system
-  service, so it goes to `/etc/mars/locale` over `/run/mars/locale.sock` (`mars-locale.socket`,
+  service, so it goes to `/usr/lib/mars/root/locale` over `/run/mars/locale.sock` (`mars-locale.socket`,
   wheel may connect, one connection at a time): one line "LANGUAGE FORMATS", one answer line,
   "ok" or the reason. The helper checks both names against `/usr/share/i18n/SUPPORTED` again
   and runs one `localedef` per name missing from the archive (never locale-gen, which wipes the

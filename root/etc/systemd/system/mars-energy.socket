@@ -1,6 +1,6 @@
 [Unit]
 Description=mars energy: RAPL energy counters for users, a few times a second at most
-Documentation=file:///etc/mars/energy
+Documentation=file:///usr/lib/mars/root/energy
 
 [Socket]
 ListenStream=/run/mars/energy.sock

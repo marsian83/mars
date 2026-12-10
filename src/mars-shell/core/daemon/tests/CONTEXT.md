@@ -298,7 +298,7 @@ executable doesn't count).
 ## vpn.rs
 
 A made-up tree under `MARS_SYSROOT` (`/sys/class/net`, `/var/lib/mars-vpn/profiles.json`,
-`/etc/mars/vpn-helper`, `/run`), with the user's state dir through `XDG_STATE_HOME`. A test gets
+`/usr/lib/mars/root/vpn-helper`, `/run`), with the user's state dir through `XDG_STATE_HOME`. A test gets
 no uevents, so after the WireGuard interface appears the test writes vpn.json again to make core
 look; from then on core re-reads a quiet tunnel's counters every 3 s, which is how it sees the
 packets arrive. The kill switch shows when `/run/mars-vpn` appears (the watch on `/run`). The

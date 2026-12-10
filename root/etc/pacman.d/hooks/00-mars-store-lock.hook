@@ -1,5 +1,5 @@
-# While the Store installs software (through its own pacman, /etc/mars/store-helper), any other
-# pacman stops with a message instead of changing the system under it (/etc/mars/store-lock-check).
+# While the Store installs software (through its own pacman, /usr/lib/mars/root/store-helper), any other
+# pacman stops with a message instead of changing the system under it (/usr/lib/mars/root/store-lock-check).
 # 00-: the first hook to run, before any other changes anything.
 [Trigger]
 Type = Package
@@ -11,5 +11,5 @@ Target = *
 [Action]
 Description = Checking the Store isn't installing software...
 When = PreTransaction
-Exec = /etc/mars/store-lock-check
+Exec = /usr/lib/mars/root/store-lock-check
 AbortOnFail

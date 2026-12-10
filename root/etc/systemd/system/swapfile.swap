@@ -1,5 +1,5 @@
 # The swap file hibernation writes to (root/apply.sh makes it where hibernation can resume).
-# Also everyday swap, behind zswap (/etc/mars/memory): pages stay compressed in RAM and only
+# Also everyday swap, behind zswap (/usr/lib/mars/root/memory): pages stay compressed in RAM and only
 # the coldest are written here.
 [Unit]
 Description=Swap file for hibernation

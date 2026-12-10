@@ -19,7 +19,7 @@
 # local resolver stays plugged); while it's off the kill switch allows only the attached subnet.
 set -euo pipefail
 PATH=/usr/bin
-. /etc/mars/vpn-lib.sh
+. /usr/lib/mars/root/vpn-lib.sh
 [ "${1:-}" = sync ] || { echo "usage: vpn-lan sync" >&2; exit 2; }
 mark=/run/mars-vpn/lan
 proto=87

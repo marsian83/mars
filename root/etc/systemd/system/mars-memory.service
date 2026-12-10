@@ -1,13 +1,13 @@
 [Unit]
 Description=mars memory: zswap in front of the swap file, working-set guard
-Documentation=file:///etc/mars/memory
+Documentation=file:///usr/lib/mars/root/memory
 # after swap is up, so the script can tell whether a zram device is still in use
 After=swap.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/etc/mars/memory
+ExecStart=/usr/lib/mars/root/memory
 # /sys stays writable under ProtectSystem=strict, and is all this writes
 ProtectSystem=strict
 ProtectHome=yes

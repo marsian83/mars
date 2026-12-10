@@ -212,7 +212,7 @@ class Main(StoreCase):
             "systemd-run", "--scope", f"--unit=mars-store-job-{pid}", "--collect", "--quiet",
             "--description=Store: installing apps", "--",
             "/usr/bin/systemd-inhibit", "--what=sleep:shutdown", "--mode=block", "--who=Store",
-            "--why=Installing apps", "--", "/usr/bin/python3", "-I", "/etc/mars/store-helper",
+            "--why=Installing apps", "--", "/usr/bin/python3", "-I", "/usr/lib/mars/root/store-helper",
             "install", "alice", "bob"])])
         self.assertEqual(rig.said, [{"started": True}])
 
@@ -657,7 +657,7 @@ class InstallAnyway(StoreCase):
         rig.helper.main(["update", "--anyway", "alice"])
         argv = rig.execs[0][1]
         self.assertEqual(argv[argv.index("--why=Updating the system"):],
-                         ["--why=Updating the system", "--", "/usr/bin/python3", "-I", "/etc/mars/store-helper",
+                         ["--why=Updating the system", "--", "/usr/bin/python3", "-I", "/usr/lib/mars/root/store-helper",
                           "update", "--anyway", "alice"])
 
 
@@ -1034,7 +1034,7 @@ class ParseBuilt(StoreCase):
         rig.helper.main(["install-built", *args])
         argv = rig.execs[0][1]
         self.assertEqual(argv[argv.index("--why=Installing apps"):],
-                         ["--why=Installing apps", "--", "/usr/bin/python3", "-I", "/etc/mars/store-helper",
+                         ["--why=Installing apps", "--", "/usr/bin/python3", "-I", "/usr/lib/mars/root/store-helper",
                           "install-built", *args])
 
     def test_bad_built_arguments_exit_2_before_acting(self):

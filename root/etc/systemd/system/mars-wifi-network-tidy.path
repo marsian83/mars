@@ -1,6 +1,6 @@
 [Unit]
 Description=mars wifi-network: a forgotten Wi-Fi network's addresses and DNS go with it
-Documentation=file:///etc/mars/wifi-network
+Documentation=file:///usr/lib/mars/root/wifi-network
 
 [Path]
 # iwd adds, rewrites (a temp file renamed over it) and removes a network's file here; files

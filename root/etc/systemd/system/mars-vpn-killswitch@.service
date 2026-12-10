@@ -1,15 +1,15 @@
 [Unit]
 Description=mars-vpn kill switch: no traffic outside %i
-Documentation=file:///etc/mars/vpn-killswitch
+Documentation=file:///usr/lib/mars/root/vpn-killswitch
 After=nftables.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/etc/mars/vpn-killswitch up %i
+ExecStart=/usr/lib/mars/root/vpn-killswitch up %i
 # reload re-reads the endpoints and fwmark once the tunnel is up, without lifting the block
-ExecReload=/etc/mars/vpn-killswitch up %i
-ExecStop=/etc/mars/vpn-killswitch down %i
+ExecReload=/usr/lib/mars/root/vpn-killswitch up %i
+ExecStop=/usr/lib/mars/root/vpn-killswitch down %i
 # /run/mars-vpn outlives the unit: mars-vpn and the hotspot read its marks, vpn-lan shares it
 ProtectSystem=strict
 RuntimeDirectory=mars-vpn

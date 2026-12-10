@@ -1,6 +1,6 @@
 [Unit]
 Description=mars-hotspot: Wi-Fi hotspot (settings from %i's ~/.config/mars/hotspot.json)
-Documentation=file:///etc/mars/hotspot
+Documentation=file:///usr/lib/mars/root/hotspot
 After=network.target iwd.service nftables.service docker.service
 # a run that keeps crashing stops trying instead of flapping the Wi-Fi card
 StartLimitIntervalSec=30
@@ -8,9 +8,9 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart=/etc/mars/hotspot run %i
+ExecStart=/usr/lib/mars/root/hotspot run %i
 # whatever a crash left: ap0, the NAT table, Docker's hole, ip_forward
-ExecStopPost=/etc/mars/hotspot clean run %i
+ExecStopPost=/usr/lib/mars/root/hotspot clean run %i
 # 3: turned away (no Wi-Fi adapter, ap0 in use), the reason left in its state.json
 SuccessExitStatus=3
 # a crash starts the run again; one that couldn't set up (4) stays down

@@ -2,7 +2,7 @@
 <!DOCTYPE policyconfig PUBLIC
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
-<!-- The Store's root helper (/etc/mars/store-helper VERB ...), one action per verb: pkexec picks
+<!-- The Store's root helper (/usr/lib/mars/root/store-helper VERB ...), one action per verb: pkexec picks
      the action whose argv1 is the verb. One password covers the next few minutes, except for
      install-built, which runs AUR builds as root and asks every time. -->
 <policyconfig>
@@ -14,7 +14,7 @@
       <allow_inactive>no</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/etc/mars/store-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mars/root/store-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">install</annotate>
   </action>
   <action id="com.marslinux.store.remove">
@@ -25,7 +25,7 @@
       <allow_inactive>no</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/etc/mars/store-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mars/root/store-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
   </action>
   <action id="com.marslinux.store.update">
@@ -36,7 +36,7 @@
       <allow_inactive>no</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/etc/mars/store-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mars/root/store-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">update</annotate>
   </action>
   <action id="com.marslinux.store.install-built">
@@ -47,7 +47,7 @@
       <allow_inactive>no</allow_inactive>
       <allow_active>auth_admin</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/etc/mars/store-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mars/root/store-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">install-built</annotate>
   </action>
   <action id="com.marslinux.store.repair">
@@ -58,7 +58,7 @@
       <allow_inactive>no</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/etc/mars/store-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mars/root/store-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">repair</annotate>
   </action>
 </policyconfig>

@@ -1,10 +1,10 @@
 #!/bin/sh
-# The gate of the fingerprint step in Mars's /etc/pam.d/polkit-1 (/etc/mars/fingerprint writes
+# The gate of the fingerprint step in Mars's /etc/pam.d/polkit-1 (/usr/lib/mars/root/fingerprint writes
 # it). pam_exec runs this as root inside the administrator prompt's PAM stack; it reads only
 # PAM_USER, its own cgroup, /proc/uptime and /run/mars-fingerprint (root's), and runs only what
 # /usr/bin has.
 #   fingerprint-gate offered   exit 0 only when PAM_USER's touch-offered flag (root's, written by
-#                              /etc/mars/fingerprint offer-touch) is under 10 s old and names the
+#                              /usr/lib/mars/root/fingerprint offer-touch) is under 10 s old and names the
 #                              process this conversation's helper unit was started for, then
 #                              print the line that tells mars-core the step starts. The unit is
 #                              polkit-agent-helper@NR-COOKIE-PID_PIDFDID-UID.service (systemd's
