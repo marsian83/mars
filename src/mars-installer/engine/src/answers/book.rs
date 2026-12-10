@@ -141,14 +141,7 @@ impl AnswerBook {
                 }
                 self.theme = Some(name);
             }
-            Answer::Wifi { copy_profile } => {
-                self.wifi_asked += 1;
-                if copy_profile {
-                    return Ok(Recorded::ReadWifi(WifiAsk(self.wifi_asked)));
-                }
-                self.copy_wifi = Some(false);
-                self.wifi_ssid = None;
-            }
+            Answer::Wifi { copy_profile } => return Ok(self.record_wifi(copy_profile)),
             Answer::SecureBootAfterFirstStart { enroll } => {
                 self.secure_boot_after_first_start = Some(enroll);
             }
@@ -163,6 +156,16 @@ impl AnswerBook {
         }
         self.zone = Some(zone);
         Ok(())
+    }
+
+    fn record_wifi(&mut self, copy_profile: bool) -> Recorded {
+        self.wifi_asked += 1;
+        if copy_profile {
+            return Recorded::ReadWifi(WifiAsk(self.wifi_asked));
+        }
+        self.copy_wifi = Some(false);
+        self.wifi_ssid = None;
+        Recorded::Taken
     }
 
     pub fn learn_wifi(
