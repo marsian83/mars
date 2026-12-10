@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mars_core_proto::patch;
+use mars_install_proto::PROTO;
 use mars_installd::fixture::Fixture;
 use mars_installd::server;
 use mars_installd::server::AllowedPeers;
@@ -133,7 +134,7 @@ impl Client {
     async fn greeted(rig: &Rig, role: &str) -> (Self, bool) {
         let mut client = Self::connect(rig).await;
         let id = client
-            .send(json!({"t": "hello", "proto": 1, "role": role}))
+            .send(json!({"t": "hello", "proto": PROTO, "role": role}))
             .await;
         assert_eq!(client.reply(id).await, Value::Null);
         let control = client.until(|msg| msg["t"] == "control").await;
@@ -311,7 +312,7 @@ async fn a_newcomer_gets_the_whole_picture() {
     alice.phase_reaches("reviewing").await;
     let mut charlie = Client::connect(&rig).await;
     let id = charlie
-        .send(json!({"t": "hello", "proto": 1, "role": "test"}))
+        .send(json!({"t": "hello", "proto": PROTO, "role": "test"}))
         .await;
     assert_eq!(charlie.reply(id).await, Value::Null);
     let plan = charlie.until(|msg| msg["t"] == "plan").await;
@@ -370,13 +371,14 @@ async fn a_copy_failing_at_sixty_percent_offers_retry_and_then_finishes() {
         .request(json!({"t": "confirm", "plan_id": plan_id, "plan_digest": digest, "typed": word}))
         .await;
     assert_eq!(refused, Value::Null);
-    let error = alice.until(|msg| msg["t"] == "error").await;
-    assert_eq!(error["code"], "verify_failed");
-    assert_eq!(error["step"], "write_image");
-    assert_eq!(error["actions"], json!(["retry", "cancel", "save_log"]));
-    assert_eq!(error["detail"]["tool"], "mars-write-image --verify");
     alice.phase_reaches("failed").await;
+    let failure = &alice.state["failure"];
+    assert_eq!(failure["code"], "verify_failed");
+    assert_eq!(failure["step"], "write_image");
+    assert_eq!(failure["actions"], json!(["retry", "cancel", "save_log"]));
+    assert_eq!(failure["detail"]["tool"], "mars-write-image --verify");
     assert_eq!(alice.request(json!({"t": "retry"})).await, Value::Null);
+    alice.state_shows(|state| state["failure"].is_null()).await;
     answer_everything(&mut alice).await;
     alice.until(|msg| msg["t"] == "recovery_key").await;
     assert_eq!(
@@ -486,7 +488,7 @@ async fn the_catalog_is_the_engine_s_own_lists() {
     let rig = start("blank-512gb-nvme.json").await;
     let mut alice = Client::connect(&rig).await;
     alice
-        .send(json!({"t": "hello", "proto": 1, "role": "gui"}))
+        .send(json!({"t": "hello", "proto": PROTO, "role": "gui"}))
         .await;
     let catalog = alice.until(|msg| msg["t"] == "catalog").await;
     assert_eq!(
@@ -512,7 +514,7 @@ fn with_a_stick() -> Value {
     stick["transport"] = json!("usb");
     stick["removable"] = json!(true);
     stick["partitions"] = json!([{
-        "path": "/dev/sda1", "number": 1, "start_bytes": 1_048_576, "size_bytes": 8_589_934_592,
+        "path": "/dev/sda1", "number": 1, "start_bytes": 1_048_576, "size_bytes": 8_589_934_592_u64,
         "contents": {"kind": "filesystem", "fs": "exfat", "label": "STICK"}
     }]);
     fixture["machine"]["disks"]

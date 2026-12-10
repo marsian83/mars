@@ -120,13 +120,11 @@ impl LiveSteps {
 fn medium_passed(result: Result<Option<MediumResult>, ResultFileError>) -> Result<(), StepError> {
     match result {
         Ok(Some(MediumResult::Passed { .. })) => Ok(()),
-        Ok(Some(MediumResult::Failed { fault, path })) => Err(untouched(
-            ErrorCode::ImageDamaged,
-            &format!(
+        Ok(Some(MediumResult::Failed { fault, path })) => Err(untouched(ErrorCode::ImageDamaged)
+            .with_line(format!(
                 "the USB stick failed its check: {fault:?} {}",
                 path.unwrap_or_default()
-            ),
-        )),
+            ))),
         Ok(None) => {
             Err(untouched(ErrorCode::ToolFailed)
                 .with_line("the USB stick's check has not finished"))

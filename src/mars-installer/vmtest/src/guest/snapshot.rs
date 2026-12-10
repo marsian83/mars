@@ -83,11 +83,3 @@ impl Snapshot {
             .any(|name| name.starts_with(MARS_INSTALL_VARIABLE))
     }
 }
-
-impl DiskSnapshot {
-    pub(crate) fn partition(&self, number: u32) -> Option<&PartitionSnapshot> {
-        self.partitions
-            .iter()
-            .find(|partition| partition.number == number)
-    }
-}

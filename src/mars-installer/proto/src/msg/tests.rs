@@ -195,7 +195,10 @@ fn the_catalog_and_log_targets_are_facts_with_their_lists_at_the_top() {
         locales: vec!["de_DE.UTF-8".to_owned()],
     });
     assert_eq!(wire["t"], "catalog");
-    assert_eq!(wire["keyboards"][0]["console_keymap"], "de-latin1-nodeadkeys");
+    assert_eq!(
+        wire["keyboards"][0]["console_keymap"],
+        "de-latin1-nodeadkeys"
+    );
     assert_eq!(wire["zones"][0]["country_code"], "DE");
     let wire = engine_round_trip(&EngineMsg::LogTargets {
         targets: vec![LogTarget {

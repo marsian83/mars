@@ -217,7 +217,10 @@ fn a_keymap_the_engine_could_not_read_leaves_the_keyboard_invalid() {
     let mut book = AnswerBook::default();
     book.record(&rig.rules, keyboard("us")).unwrap();
     book.learn_typable("de", Some(TypableSet::printable_ascii()));
-    assert_eq!(book.statuses()[&AnswerKind::Keyboard], AnswerStatus::Checking);
+    assert_eq!(
+        book.statuses()[&AnswerKind::Keyboard],
+        AnswerStatus::Checking
+    );
     assert!(book.missing(false).contains(&AnswerKind::Keyboard));
     book.learn_typable("us", None);
     assert_eq!(

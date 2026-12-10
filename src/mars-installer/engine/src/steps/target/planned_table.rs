@@ -1,5 +1,3 @@
-use mars_install_proto::PlannedShrink;
-
 use super::layout::InstalledDisk;
 use crate::table::GptEntry;
 use crate::table::PartitionTable;
@@ -72,6 +70,7 @@ pub fn root_is_named(table: &PartitionTable, disk: &InstalledDisk, name: &str) -
 mod tests {
     use mars_install_proto::PartitionRole;
     use mars_install_proto::PlannedPartition;
+    use mars_install_proto::PlannedShrink;
     use mars_install_proto::ShrinkFs;
 
     use super::*;

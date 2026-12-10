@@ -22,7 +22,11 @@ fn tool_failed(disk_effect: DiskEffect) -> StepNews {
 }
 
 fn failure_of(driver: &Driver) -> Failure {
-    driver.install.view().failure.expect("a failure in the state")
+    driver
+        .install
+        .view()
+        .failure
+        .expect("a failure in the state")
 }
 
 #[test]
@@ -375,7 +379,10 @@ fn finish_waits_while_a_new_keyboard_is_still_loading() {
         variant: String::new(),
         keymap: "de".to_owned(),
     }));
-    assert!(matches!(jobs(&effects).as_slice(), [Job::LoadKeymap { .. }]));
+    assert!(matches!(
+        jobs(&effects).as_slice(),
+        [Job::LoadKeymap { .. }]
+    ));
     assert!(matches!(
         refusal(&driver.send(Command::Finish)),
         Some(RequestRefusal::AnswersMissing { .. })
@@ -401,7 +408,10 @@ fn a_failed_remove_stays_on_the_unfinished_install_and_says_why() {
     };
     let mut driver = Driver::starting_with(Some(found)).scanned_with(machine(Vec::new()));
     let effects = driver.send(Command::Unfinished(UnfinishedAction::Remove));
-    assert!(matches!(jobs(&effects).as_slice(), [Job::Unfinished { .. }]));
+    assert!(matches!(
+        jobs(&effects).as_slice(),
+        [Job::Unfinished { .. }]
+    ));
     assert_eq!(
         refusal(&driver.send(Command::Rescan)),
         Some(RequestRefusal::Busy)

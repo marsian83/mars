@@ -47,14 +47,9 @@ fn each_scan_asks_again_for_the_log_targets_and_they_go_to_everyone() {
             msg: EngineMsg::LogTargets { targets },
         } if *targets == [stick()]
     )));
-    assert!(
-        driver
-            .install
-            .facts()
-            .contains(&EngineMsg::LogTargets {
-                targets: vec![stick()]
-            })
-    );
+    assert!(driver.install.facts().contains(&EngineMsg::LogTargets {
+        targets: vec![stick()]
+    }));
     driver.send(Command::Rescan);
     let effects = driver.event(Event::Scanned {
         requester: None,
@@ -74,7 +69,10 @@ fn the_planned_disk_the_unfinished_disk_and_an_unlocked_mars_are_kept_off() {
     let mut driver = Driver::starting_with(Some(found)).scanned_with(machine(Vec::new()));
     assert_eq!(driver.install.disks_in_use(), disk_ids(&["serial-C"]));
     let effects = driver.send(Command::Unfinished(UnfinishedAction::Leave));
-    assert_eq!(asked_for(&effects).map(|(_, in_use)| in_use), Some(Vec::new()));
+    assert_eq!(
+        asked_for(&effects).map(|(_, in_use)| in_use),
+        Some(Vec::new())
+    );
     let effects = driver.send(Command::Plan(PlanRequest {
         disk: DiskId("serial-A".to_owned()),
         sequence: 3,
@@ -131,12 +129,7 @@ fn an_answer_from_an_older_ask_is_dropped_and_an_unreadable_list_offers_nothing(
         run: second,
         result: Err(tool_error()),
     });
-    assert!(
-        driver
-            .install
-            .facts()
-            .contains(&EngineMsg::LogTargets {
-                targets: Vec::new()
-            })
-    );
+    assert!(driver.install.facts().contains(&EngineMsg::LogTargets {
+        targets: Vec::new()
+    }));
 }

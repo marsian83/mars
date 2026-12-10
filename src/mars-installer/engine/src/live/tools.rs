@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 pub(super) const ARCH_CHROOT: &str = "/usr/bin/arch-chroot";
-pub(super) const BLKID: &str = "/usr/bin/blkid";
 pub(super) const BLOCKDEV: &str = "/usr/bin/blockdev";
 pub(super) const BOOTCTL: &str = "/usr/bin/bootctl";
 pub(super) const BTRFS: &str = "/usr/bin/btrfs";

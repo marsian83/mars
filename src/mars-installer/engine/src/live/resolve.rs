@@ -96,8 +96,7 @@ impl LiveSteps {
                 steps::undo_beside_partitions(&self.ctx, plan, chosen).await?
             }
             BesideRemoval::Record { record, chosen } => {
-                steps::undo_recorded_partitions(&self.ctx, record, &found.disk_path, chosen)
-                    .await?
+                steps::undo_recorded_partitions(&self.ctx, record, &found.disk_path, chosen).await?
             }
         };
         self.forget_variable(&removed)?;

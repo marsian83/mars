@@ -11,6 +11,7 @@ use mars_install_proto::CatalogZone;
 
 pub(crate) use keyboards::Keyboard;
 pub(crate) use themes::Theme;
+#[cfg(test)]
 pub(crate) use zones::Place;
 pub(crate) use zones::Zone;
 

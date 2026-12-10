@@ -15,6 +15,14 @@ pub use fake::RecordedCall;
 pub use locked_bytes::LOCKED_CAPACITY;
 pub use locked_bytes::LockedBytes;
 pub use real::RealRunner;
+pub use tool_call::ChildFd;
+pub use tool_call::Effect;
+pub use tool_call::Interruption;
+pub use tool_call::RunError;
+pub use tool_call::SecretInput;
+pub use tool_call::SecretKind;
+pub use tool_call::ToolCall;
+pub use tool_call::ToolOutput;
 pub use tool_paths::ARCH_CHROOT;
 pub use tool_paths::BASH;
 pub use tool_paths::BLKID;
@@ -56,14 +64,6 @@ pub use tool_paths::USERDEL;
 pub use tool_paths::USERMOD;
 pub use tool_paths::WIPEFS;
 pub use tool_paths::XFS_REPAIR;
-pub use tool_call::ChildFd;
-pub use tool_call::Effect;
-pub use tool_call::Interruption;
-pub use tool_call::RunError;
-pub use tool_call::SecretInput;
-pub use tool_call::SecretKind;
-pub use tool_call::ToolCall;
-pub use tool_call::ToolOutput;
 
 pub trait Runner {
     fn run(&self, call: &ToolCall<'_>)

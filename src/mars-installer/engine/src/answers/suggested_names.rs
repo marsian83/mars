@@ -66,7 +66,10 @@ mod tests {
 
     #[test]
     fn a_username_starts_with_a_letter_and_stops_at_its_limit() {
-        assert_eq!(suggested_names("2 Charlie"), names("charlie", "charlie-mars"));
+        assert_eq!(
+            suggested_names("2 Charlie"),
+            names("charlie", "charlie-mars")
+        );
         let long = suggested_names(&"a".repeat(40));
         assert_eq!(long.username.len(), MAX_USERNAME_CHARS);
         assert_eq!(check_hostname(&long.hostname), Ok(()));

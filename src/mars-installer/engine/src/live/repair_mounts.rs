@@ -22,13 +22,13 @@ use crate::repair::hibernation;
 use crate::repair::history;
 use crate::runner::ToolCall;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::format::MAPPER_NAME;
 use crate::steps::nodes;
 use crate::steps::target;
 use crate::steps::target::InstalledDisk;
 use crate::steps::target::TargetSystem;
 use crate::steps::tool;
+use mars_install_proto::ErrorCode;
 
 pub(super) const READ_ONLY_TOP: &str = "repair-top";
 pub(super) const WRITABLE_TOP: &str = "repair-rw";

@@ -43,9 +43,7 @@ pub(super) fn judged(
 fn by_variable(phase: Phase) -> Verdict {
     match phase {
         Phase::Preflight | Phase::Done => Verdict::CleanUp,
-        Phase::ShrinkPlanned
-        | Phase::ShrinkRunning
-        | Phase::ShrinkFsDone => offer(
+        Phase::ShrinkPlanned | Phase::ShrinkRunning | Phase::ShrinkFsDone => offer(
             UnfinishedStage::ShrinkInterrupted,
             &[UnfinishedAction::Leave],
         ),

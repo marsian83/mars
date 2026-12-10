@@ -81,7 +81,8 @@ pub(crate) async fn read_ntfs_facts<R: Runner>(runner: &R, device: &str) -> Ntfs
 }
 
 async fn read_resize_info<R: Runner>(runner: &R, device: &str) -> (Option<NtfsResizeInfo>, bool) {
-    let Some(ran) = run_bytes(runner, &ntfsresize_info_call(device, DirtyFlag::Refused)).await else {
+    let Some(ran) = run_bytes(runner, &ntfsresize_info_call(device, DirtyFlag::Refused)).await
+    else {
         return (None, false);
     };
     let text = ran.text();

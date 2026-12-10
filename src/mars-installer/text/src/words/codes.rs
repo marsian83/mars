@@ -132,7 +132,7 @@ pub(crate) fn problem_words(problems: &[AnswerProblem]) -> String {
 }
 
 #[must_use]
-pub(crate) fn problem_line(problem: AnswerProblem) -> &'static str {
+fn problem_line(problem: AnswerProblem) -> &'static str {
     match problem {
         AnswerProblem::Empty => "Fill this in.",
         AnswerProblem::TooLong => "That's too long.",

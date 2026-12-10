@@ -65,7 +65,9 @@ impl DirStore {
     }
 
     fn immutable_paths(&self) -> MutexGuard<'_, BTreeSet<PathBuf>> {
-        self.immutable.lock().unwrap_or_else(PoisonError::into_inner)
+        self.immutable
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 

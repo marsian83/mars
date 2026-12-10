@@ -20,7 +20,6 @@ use crate::journal::Phase;
 use crate::steps::FirmwareEntry;
 use crate::steps::Scope;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::boot_setup;
 use crate::steps::boot_setup::BootSetup;
 use crate::steps::checks;
@@ -32,6 +31,7 @@ use crate::steps::target::layout::ESP_MOUNT_POINT;
 use crate::steps::target::loader_entry;
 use crate::steps::target::loader_entry::MarsEntry;
 use crate::steps::tool;
+use mars_install_proto::ErrorCode;
 
 const UNDO_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const REPAIR_JOURNAL: &str = "repair-journal";

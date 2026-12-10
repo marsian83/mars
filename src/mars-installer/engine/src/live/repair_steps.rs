@@ -21,9 +21,9 @@ use crate::state::RepairSteps;
 use crate::state::UnlockFailed;
 use crate::state::VtSink;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::format::MAPPER_NAME;
 use crate::steps::tool;
+use mars_install_proto::ErrorCode;
 
 const UNLOCK_TIMEOUT: Duration = Duration::from_secs(120);
 const WRONG_KEY: i32 = 2;

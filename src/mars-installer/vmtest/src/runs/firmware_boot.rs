@@ -33,7 +33,10 @@ pub(crate) fn run(run: &mut CaseRun<'_>, boot: &FirmwareBoot) -> anyhow::Result<
     let mut findings = Findings::default();
     let mut machine = run.boot_firmware(&options)?;
     walk_menu(&mut machine, &boot.menu)?;
-    match machine.serial.wait_for(&[UP_MARK, DOWN_MARK], FRONT_END_WAIT)? {
+    match machine
+        .serial
+        .wait_for(&[UP_MARK, DOWN_MARK], FRONT_END_WAIT)?
+    {
         Some(0) => run.timings.mark("firmware_to_front_end", machine.started()),
         Some(_) => findings.note("the graphical installer didn't come up".to_owned()),
         None => findings.note(format!(

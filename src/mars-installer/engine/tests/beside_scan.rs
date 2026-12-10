@@ -519,7 +519,7 @@ fn a_neighbour_that_names_our_partition_labels_collides() {
 }
 
 fn mounted_windows() -> Rig {
-    let mut rig = clean_windows();
+    let rig = clean_windows();
     rig.mounted(0, 1, "/mnt/esp");
     rig
 }

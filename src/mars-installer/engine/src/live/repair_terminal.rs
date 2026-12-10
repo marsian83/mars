@@ -13,8 +13,8 @@ use super::repair_disk::refused;
 use super::tools::ARCH_CHROOT;
 use crate::state::VtSink;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::target::TargetSystem;
+use mars_install_proto::ErrorCode;
 
 const FIRST_TERMINAL_VT: u16 = 3;
 const SHELL: &str = "/bin/bash";
@@ -62,12 +62,9 @@ impl LiveSteps {
         };
         let switch = ConsoleSwitch::open().map_err(console_failed)?;
         let consoles = switch.consoles().map_err(console_failed)?;
-        let vt = consoles.first_free_from(FIRST_TERMINAL_VT).ok_or_else(|| {
-            refused(
-                ErrorCode::ToolFailed,
-                "every console is in use".to_owned(),
-            )
-        })?;
+        let vt = consoles
+            .first_free_from(FIRST_TERMINAL_VT)
+            .ok_or_else(|| refused(ErrorCode::ToolFailed, "every console is in use".to_owned()))?;
         let screen = u8::try_from(vt).expect("a console number below 16 fits a byte");
         let tty = console::open_vt(vt).map_err(console_failed)?;
         let mut shell = ShellOnConsole {

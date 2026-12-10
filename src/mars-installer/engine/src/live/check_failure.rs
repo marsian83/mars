@@ -55,6 +55,9 @@ mod tests {
             check: Check::Fstab,
             error,
         });
-        assert_eq!(wire.detail.and_then(|detail| detail.check), Some(Check::Fstab));
+        assert_eq!(
+            wire.detail.and_then(|detail| detail.check),
+            Some(Check::Fstab)
+        );
     }
 }

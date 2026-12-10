@@ -8,7 +8,6 @@ use mars_core_proto::patch;
 use mars_install_proto::BitlockerAck;
 use mars_install_proto::ClientMsg;
 use mars_install_proto::EngineMsg;
-use mars_install_proto::Failure;
 use mars_install_proto::InstallState;
 use mars_install_proto::Machine as ScannedMachine;
 use mars_install_proto::PROTO;
@@ -16,7 +15,6 @@ use mars_install_proto::Phase;
 use mars_install_proto::Plan;
 use mars_install_proto::Request;
 use mars_install_proto::RequestRefusal;
-use mars_install_proto::ShrinkCheckStatus;
 use mars_install_proto::UnfinishedInstall;
 use serde_json::Value;
 
@@ -38,9 +36,7 @@ pub(crate) struct EngineSession {
     replies: BTreeMap<u64, Option<RequestRefusal>>,
     pub(crate) scan: Option<ScannedMachine>,
     pub(crate) plan: Option<OfferedPlan>,
-    pub(crate) shrink_checks: BTreeMap<u32, ShrinkCheckStatus>,
     pub(crate) unfinished: Option<UnfinishedInstall>,
-    pub(crate) failures: Vec<Failure>,
     pub(crate) recovery_key_shown: bool,
 }
 
@@ -53,9 +49,7 @@ impl EngineSession {
             replies: BTreeMap::new(),
             scan: None,
             plan: None,
-            shrink_checks: BTreeMap::new(),
             unfinished: None,
-            failures: Vec::new(),
             recovery_key_shown: false,
         };
         let hello = Request::Hello {
@@ -136,7 +130,11 @@ impl EngineSession {
             EngineMsg::Reply { id, refused } => {
                 self.replies.insert(id, refused);
             }
-            EngineMsg::Control { .. } | EngineMsg::PassphraseStrength { .. } => {}
+            EngineMsg::Control { .. }
+            | EngineMsg::PassphraseStrength { .. }
+            | EngineMsg::SuggestedNames { .. }
+            | EngineMsg::Catalog { .. }
+            | EngineMsg::LogTargets { .. } => {}
             EngineMsg::State { state } => {
                 self.state = serde_json::to_value(state).expect("an install state serialises");
             }
@@ -153,13 +151,7 @@ impl EngineSession {
                     bitlocker_ack,
                 });
             }
-            EngineMsg::ShrinkCheck {
-                partition, status, ..
-            } => {
-                self.shrink_checks.insert(partition, status);
-            }
             EngineMsg::RecoveryKey { .. } => self.recovery_key_shown = true,
-            EngineMsg::Error { failure } => self.failures.push(failure),
             EngineMsg::Unfinished { found } => self.unfinished = Some(found),
         }
     }

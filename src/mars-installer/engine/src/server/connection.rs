@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use mars_install_proto::ClientMsg;
@@ -61,7 +60,7 @@ pub(super) async fn run_connection(stream: UnixStream, conn: ConnId, inbound: Se
                 let Some(text) = next else {
                     break;
                 };
-                if !wrote_line(&mut writer, &text).await {
+                if !wrote_line(&mut writer, text.as_ref()).await {
                     break;
                 }
             }
@@ -83,7 +82,7 @@ fn heard(conn: ConnId, line: &[u8]) -> Heard {
     }
 }
 
-async fn wrote_line(writer: &mut OwnedWriteHalf, text: &Arc<str>) -> bool {
+async fn wrote_line(writer: &mut OwnedWriteHalf, text: &str) -> bool {
     let write = async {
         writer.write_all(text.as_bytes()).await?;
         writer.write_all(b"\n").await

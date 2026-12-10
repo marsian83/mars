@@ -9,6 +9,7 @@ use jiff::Timestamp;
 use jiff::tz::Offset;
 use jiff::tz::TimeZone;
 use mars_install_proto::EngineMsg;
+use mars_install_proto::PROTO;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use serde_json::Value;
@@ -127,7 +128,7 @@ impl Rig {
         let hello = rig.take_sent().remove(0);
         assert_eq!(
             hello,
-            json!({"id": 1, "t": "hello", "proto": 1, "role": "text"})
+            json!({"id": 1, "t": "hello", "proto": PROTO, "role": "text"})
         );
         rig.hear(json!({"t": "reply", "id": 1}));
         rig

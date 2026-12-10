@@ -39,10 +39,9 @@ pub(super) fn accepts(install: &Install, kind: CommandKind) -> bool {
             Phase::Booting | Phase::Scanning | Phase::Unfinished | Phase::Repairing
         ),
         CommandKind::SaveLog => true,
-        CommandKind::TryMars => matches!(
-            phase,
-            Phase::Booting | Phase::Scanning | Phase::Reviewing
-        ),
+        CommandKind::TryMars => {
+            matches!(phase, Phase::Booting | Phase::Scanning | Phase::Reviewing)
+        }
         CommandKind::Restart | CommandKind::PowerOff => {
             nothing_running(phase) || repairing_idle(install)
         }

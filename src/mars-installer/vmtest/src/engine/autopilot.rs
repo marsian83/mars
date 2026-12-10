@@ -60,10 +60,8 @@ impl<'case> Autopilot<'case> {
             match state.phase {
                 Phase::Done => return Ok(Stop::Done),
                 Phase::Failed => {
-                    return session
-                        .failures
-                        .last()
-                        .cloned()
+                    return state
+                        .failure
                         .map(Stop::Failed)
                         .context("the install failed without an error message");
                 }

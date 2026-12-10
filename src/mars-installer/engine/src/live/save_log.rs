@@ -43,7 +43,7 @@ impl LiveSteps {
     }
 
     fn log_targets_on(&self, machine: &Machine, in_use: &[DiskId]) -> Vec<LogTarget> {
-        log_targets::log_targets(machine, in_use, |device| is_unmounted(&self.ctx, device))
+        log_targets(machine, in_use, |device| is_unmounted(&self.ctx, device))
     }
 
     async fn disks_now(&self) -> Result<Machine, StepError> {

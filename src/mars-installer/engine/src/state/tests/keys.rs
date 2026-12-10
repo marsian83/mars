@@ -191,13 +191,21 @@ fn a_failed_key_change_keeps_the_copy_and_a_retry_enrols_again() {
     driver.step(Step::WriteImage, StepNews::Started);
     driver.step(Step::Keys, StepNews::Started);
     let effects = driver.step(Step::Keys, StepNews::Failed(tool_error()));
-    assert!(!effects.iter().any(|effect| matches!(effect, Effect::Stop(_))));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Stop(_)))
+    );
     assert_eq!(driver.phase(), Phase::Failed);
     let failure = driver.install.view().failure.unwrap();
     assert_eq!(failure.step, Some(Step::Keys));
     assert_eq!(
         failure.actions,
-        [ErrorAction::Retry, ErrorAction::Cancel, ErrorAction::SaveLog]
+        [
+            ErrorAction::Retry,
+            ErrorAction::Cancel,
+            ErrorAction::SaveLog
+        ]
     );
     driver.step(Step::WriteImage, StepNews::Done);
     assert_eq!(

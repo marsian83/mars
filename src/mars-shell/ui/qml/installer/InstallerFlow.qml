@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 QtObject {
-    id: flow
+    id: installerFlow
 
     required property Menu menu
     required property Toast toast
@@ -65,18 +65,22 @@ QtObject {
     property string zone: detectedZone !== "" ? detectedZone : language.zone
 
     readonly property InstallerCopilotKey copilot: InstallerCopilotKey {
-        listening: flow.step === "copilot"
+        listening: installerFlow.step === "copilot"
     }
 
     readonly property var themes: Catalog.themes
     property string themeId: themes.length > 0 ? themes[0].id : ""
     readonly property var theme: themes.find(entry => entry.id === themeId) ?? null
 
+    function chooseTheme(id) {
+        themeId = id
+    }
+
     readonly property InstallerAnswers answers: InstallerAnswers {
-        flow: flow
+        flow: installerFlow
     }
     readonly property InstallerRepairFlow repairs: InstallerRepairFlow {
-        flow: flow
+        flow: installerFlow
     }
     property string asking: ""
     property var problems: ({})
@@ -155,17 +159,17 @@ QtObject {
         if (pending.length === 0)
             go(to)
         else
-            sendAnswers(step, pending, 0, () => flow.go(to))
+            sendAnswers(step, pending, 0, () => installerFlow.go(to))
     }
     function sendAnswers(from: string, list: var, at: int, then: var): void {
         ask(from, "answer", { answer: list[at] }, () => {
             if (at + 1 < list.length) {
-                flow.sendAnswers(from, list, at + 1, then)
+                installerFlow.sendAnswers(from, list, at + 1, then)
                 return
             }
-            flow.answers.remember(from, list)
-            flow.answerTaken(from)
-            if (flow.step === from)
+            installerFlow.answers.remember(from, list)
+            installerFlow.answerTaken(from)
+            if (installerFlow.step === from)
                 then()
         })
     }
@@ -182,19 +186,19 @@ QtObject {
     }
     function request(from: string, type: string, args: var, to: string): void {
         ask(from, type, args, () => {
-            if (to !== "" && flow.step === from)
-                flow.go(to)
+            if (to !== "" && installerFlow.step === from)
+                installerFlow.go(to)
         })
     }
     function ask(from: string, type: string, args: var, accepted: var): void {
         asking = from
         setProblem(from, "")
         Engine.send(type, args, (ok, reply) => {
-            flow.asking = ""
+            installerFlow.asking = ""
             if (ok)
                 accepted(reply)
             else
-                flow.refused(from, reply)
+                installerFlow.refused(from, reply)
         })
     }
     function refused(from: string, reply: var): void {
@@ -210,7 +214,7 @@ QtObject {
     }
     function firstAsked(needs: var): string {
         const open = needs.map(need => need.kind ?? need.need)
-        const found = asked.find(([at, wants]) => flow.steps.includes(at) && wants.some(want => open.includes(want)))
+        const found = asked.find(([at, wants]) => installerFlow.steps.includes(at) && wants.some(want => open.includes(want)))
         return found ? found[0] : "review"
     }
     function placeFor(): string {
@@ -246,7 +250,7 @@ QtObject {
     }
 
     function chooseLanguage(locale: string): void {
-        flow.locale = locale
+        installerFlow.locale = locale
         chooseKeyboard(language.keyboard)
         if (detectedZone === "")
             zone = language.zone
@@ -258,11 +262,11 @@ QtObject {
     }
     function nameAccount(): void {
         const asked = Engine.send("suggest_names", { full_name: userNameEdited ? userName : fullName.trim() }, (ok, reply) => {
-            if (!ok || reply.id !== flow.namesAsked)
+            if (!ok || reply.id !== installerFlow.namesAsked)
                 return
-            if (!flow.userNameEdited)
-                flow.userName = reply.data?.username ?? ""
-            flow.hostName = reply.data?.hostname ?? ""
+            if (!installerFlow.userNameEdited)
+                installerFlow.userName = reply.data?.username ?? ""
+            installerFlow.hostName = reply.data?.hostname ?? ""
         })
         namesAsked = asked
     }
@@ -270,21 +274,21 @@ QtObject {
         if (passphrase === "")
             return
         const asked = Engine.send("check_passphrase", { value: passphrase }, (ok, reply) => {
-            if (ok && reply.id === flow.strengthAsked)
-                flow.strength = reply.data ?? ({})
+            if (ok && reply.id === installerFlow.strengthAsked)
+                installerFlow.strength = reply.data ?? ({})
         })
         strengthAsked = asked
     }
     function tryMars(): void {
         Engine.send("try_mars", {}, (ok, reply) => {
             if (!ok)
-                flow.toast.offer(InstallerCodeWords.replyWords(reply))
+                installerFlow.toast.offer(InstallerCodeWords.replyWords(reply))
         })
     }
     function takeOver(): void {
         Engine.send("take_control", {}, (ok, reply) => {
             if (!ok)
-                flow.toast.offer(InstallerCodeWords.replyWords(reply))
+                installerFlow.toast.offer(InstallerCodeWords.replyWords(reply))
         })
     }
     function leaveUnfinished(): void {
@@ -297,17 +301,17 @@ QtObject {
             Engine.send("rescan", {}, null)
             return
         }
-        menu.under(button, logTargets.map(target => [target.name, () => flow.saveLog(target)]), InstallerWords.finish.saveTo)
+        menu.under(button, logTargets.map(target => [target.name, () => installerFlow.saveLog(target)]), InstallerWords.finish.saveTo)
     }
     function saveLog(target: var): void {
         Engine.send("save_log", { to: target.device }, ok => {
-            flow.toast.offer(ok ? InstallerWords.finish.logSaved(target.name) : InstallerWords.finish.logFailed)
+            installerFlow.toast.offer(ok ? InstallerWords.finish.logSaved(target.name) : InstallerWords.finish.logFailed)
         })
     }
     function sendFinal(type: string): void {
         Engine.send(type, {}, (ok, reply) => {
             if (!ok)
-                flow.toast.offer(InstallerCodeWords.replyWords(reply))
+                installerFlow.toast.offer(InstallerCodeWords.replyWords(reply))
         })
     }
 
@@ -315,10 +319,10 @@ QtObject {
         target: Engine
         function onConnectedChanged(): void {
             if (Engine.connected)
-                flow.everConnected = true
+                installerFlow.everConnected = true
         }
         function onControlChanged(): void {
-            flow.settle()
+            installerFlow.settle()
         }
     }
     onAwayChanged: {

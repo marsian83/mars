@@ -11,6 +11,7 @@ use mars_install_proto::Region;
 use mars_install_proto::Request;
 use mars_install_proto::RequestRefusal;
 use mars_install_proto::ShrinkCheckStatus;
+use mars_install_proto::shrink_check_key;
 
 use crate::engine::EngineSession;
 use crate::engine::OfferedPlan;
@@ -165,7 +166,7 @@ fn checked_bounds(
     sequence: u64,
     partition: u32,
 ) -> anyhow::Result<(u64, u64)> {
-    session.shrink_checks.remove(&partition);
+    let key = shrink_check_key(&disk.id, partition);
     let check = Request::CheckShrink {
         disk: disk.id.clone(),
         sequence,
@@ -174,18 +175,24 @@ fn checked_bounds(
     if let Some(refused) = session.request(check, REPLY_WAIT)? {
         anyhow::bail!("the engine refused check_shrink: {}", describe(&refused));
     }
+    let status = |session: &EngineSession| {
+        session
+            .install_state()
+            .ok()
+            .and_then(|state| state.shrink_checks.get(&key).cloned())
+    };
     session.wait_for(SHRINK_CHECK_WAIT, "the shrink check", |session| {
         matches!(
-            session.shrink_checks.get(&partition),
-            Some(ShrinkCheckStatus::Clean { .. } | ShrinkCheckStatus::Refused { .. })
+            status(session),
+            Some(ShrinkCheckStatus::Done { .. } | ShrinkCheckStatus::Failed { .. })
         )
     })?;
-    match session.shrink_checks.get(&partition) {
-        Some(ShrinkCheckStatus::Clean {
+    match status(session) {
+        Some(ShrinkCheckStatus::Done {
             min_keep_bytes,
             max_keep_bytes,
-        }) => Ok((*min_keep_bytes, *max_keep_bytes)),
-        Some(ShrinkCheckStatus::Refused { why }) => {
+        }) => Ok((min_keep_bytes, max_keep_bytes)),
+        Some(ShrinkCheckStatus::Failed { why }) => {
             anyhow::bail!("the shrink check refused: {why:?}")
         }
         _ => anyhow::bail!("the shrink check ended without a result"),

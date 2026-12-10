@@ -3,7 +3,7 @@ use mars_install_proto::PlannedShrink;
 
 use super::GptEntry;
 
-pub const NO_AUTO_BIT_NUMBER: u32 = 63;
+const NO_AUTO_BIT_NUMBER: u32 = 63;
 pub const NO_AUTO_BIT: u64 = 1 << NO_AUTO_BIT_NUMBER;
 
 #[must_use]
