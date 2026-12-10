@@ -668,6 +668,7 @@ pub(crate) fn partition_node(work: &Path, disk_name: &str, number: u32, partuuid
         .join(&name);
     fs::create_dir_all(&in_devices).unwrap();
     fs::write(in_devices.join("partition"), format!("{number}\n")).unwrap();
+    fs::write(in_devices.join("dev"), format!("254:{number}\n")).unwrap();
     let class = work.join("sys/class/block");
     fs::create_dir_all(&class).unwrap();
     symlink(&in_devices, class.join(&name)).unwrap();
@@ -802,5 +803,25 @@ pub(crate) fn free_region(disk: &Disk) -> mars_install_proto::Region {
     match free_option(disk).kind {
         BesideKind::FreeSpace { region } => region,
         BesideKind::Shrink { .. } => unreachable!("free_option returns free space"),
+    }
+}
+
+impl Rig {
+    pub(crate) fn mounted(&self, disk_index: usize, number: u32, at: &str) {
+        let spec = &self.specs[disk_index];
+        let line = format!(
+            "40 22 {} / {at} rw - ext4 {} rw\n",
+            number_of(disk_index, number),
+            spec.dev(number)
+        );
+        let path = self.path("proc/self/mountinfo");
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&line);
+        fs::write(path, text).unwrap();
+    }
+
+    pub(crate) fn busy(&mut self, device: &str) {
+        self.devices
+            .answer(device, mars_installd::devices::ExclusiveOpen::Busy);
     }
 }

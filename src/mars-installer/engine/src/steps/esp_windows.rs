@@ -24,13 +24,17 @@ use super::shrink_table::read_gpt;
 use super::target::EspPlace;
 use super::target::InstalledDisk;
 use super::tool;
+use super::write_image::noting_cleanup;
 use crate::devices::Devices;
 use crate::journal::DiskJournal;
 use crate::journal::EspFile;
 use crate::journal::EspWritten;
 use crate::journal::JournalError;
+use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
+use crate::scan;
+use crate::scan::SystemView;
 use crate::units;
 
 pub const LOADER_FILE: &str = "EFI/systemd/systemd-bootx64.efi";
@@ -46,7 +50,7 @@ const SYNC: &str = "/usr/bin/sync";
 const MOUNT_DIR: &str = "windows-esp";
 const READ_ONLY: &str = "ro,nodev,nosuid,noexec";
 const READ_WRITE: &str = "rw,nodev,nosuid,noexec";
-const TIMEOUT: Duration = Duration::from_secs(120);
+const TIMEOUT: Duration = Duration::from_mins(2);
 
 pub type Picture = BTreeMap<String, String>;
 
@@ -175,28 +179,64 @@ async fn picture(dir: &Path) -> Result<Picture, StepError> {
         .map_err(|error| io_fail("reading the ESP", &error))
 }
 
+struct CheckedEsp {
+    kernel_name: String,
+    device_number: String,
+}
+
+fn device_number_of(system: &SystemView, kernel_name: &str) -> io::Result<String> {
+    let file = system.sys.join("class/block").join(kernel_name).join("dev");
+    Ok(fs::read_to_string(file)?.trim().to_owned())
+}
+
 struct Mounted<'ctx, R: Runner, D: Devices> {
     ctx: &'ctx StepContext<R, D>,
-    device: String,
+    esp: CheckedEsp,
     dir: PathBuf,
 }
 
 impl<'ctx, R: Runner, D: Devices> Mounted<'ctx, R, D> {
-    fn of(ctx: &'ctx StepContext<R, D>, esp: &WindowsEsp) -> Self {
+    fn of(ctx: &'ctx StepContext<R, D>, esp: CheckedEsp) -> Self {
         Self {
             ctx,
-            device: nodes::partuuid_path(&esp.partuuid),
+            esp,
             dir: ctx.work_dir.join(MOUNT_DIR),
+        }
+    }
+
+    fn device(&self) -> String {
+        format!("/dev/{}", self.esp.kernel_name)
+    }
+
+    fn still_the_checked_device(&self) -> Result<(), StepError> {
+        let now = device_number_of(&self.ctx.system, &self.esp.kernel_name)
+            .map_err(|error| io_fail("reading the ESP's device number", &error))?;
+        if now == self.esp.device_number {
+            Ok(())
+        } else {
+            Err(fail(
+                StepErrorCode::DiskChanged,
+                "the ESP's device changed since it was checked",
+            ))
         }
     }
 
     async fn mount(&self, options: &str) -> Result<(), StepError> {
         fs::create_dir_all(&self.dir)
             .map_err(|error| io_fail("making the mount folder", &error))?;
+        scan::unmount_if_mounted(
+            &self.ctx.runner,
+            &self.ctx.system,
+            &self.dir,
+            Effect::Writes,
+        )
+        .await
+        .map_err(|failed| fail(StepErrorCode::ToolFailed, failed.to_string()))?;
+        self.still_the_checked_device()?;
         let at = self.dir.to_string_lossy().into_owned();
         let call = ToolCall::write(
             MOUNT,
-            &["-t", "vfat", "-o", options, &self.device, &at],
+            &["-t", "vfat", "-o", options, &self.device(), &at],
             TIMEOUT,
         );
         tool::succeeded(&self.ctx.runner, &call, &effect()).await?;
@@ -220,21 +260,39 @@ impl<'ctx, R: Runner, D: Devices> Mounted<'ctx, R, D> {
     async fn picture_read_only(&self) -> Result<Picture, StepError> {
         self.mount(READ_ONLY).await?;
         let looked = picture(&self.dir).await;
-        self.unmount().await?;
-        looked
+        let unmounted = self.unmount().await;
+        match looked {
+            Ok(found) => unmounted.map(|()| found),
+            Err(error) => Err(noting_cleanup(error, unmounted)),
+        }
+    }
+
+    async fn close_after(&self, work: Result<(), StepError>) -> Result<(), StepError> {
+        let flushed = if work.is_ok() {
+            self.flush().await
+        } else {
+            Ok(())
+        };
+        let unmounted = self.unmount().await;
+        match work.and(flushed) {
+            Ok(()) => unmounted,
+            Err(error) => Err(noting_cleanup(error, unmounted)),
+        }
     }
 }
 
 async fn check_is_windows_esp<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     esp: &WindowsEsp,
-) -> Result<(), StepError> {
+) -> Result<CheckedEsp, StepError> {
     let node = nodes::partition_by_partuuid(&ctx.system, &esp.partuuid).map_err(|error| {
         fail(
             StepErrorCode::DiskChanged,
             format!("finding the ESP: {error}"),
         )
     })?;
+    let device_number = device_number_of(&ctx.system, &node.kernel_name)
+        .map_err(|error| io_fail("reading the ESP's device number", &error))?;
     if node.disk_kernel_name != disk_name(&esp.disk_path) {
         return Err(fail(
             StepErrorCode::DiskChanged,
@@ -257,7 +315,10 @@ async fn check_is_windows_esp<R: Runner, D: Devices>(
         ));
     }
     if boot_manager_names(ctx, &esp.partuuid).await? {
-        Ok(())
+        Ok(CheckedEsp {
+            kernel_name: node.kernel_name,
+            device_number,
+        })
     } else {
         Err(fail(
             StepErrorCode::DiskChanged,
@@ -315,16 +376,16 @@ pub async fn put_loader_on_windows_esp<R: Runner, D: Devices>(
     let Err(failed) = add_loader_to_windows_esp(ctx, esp, files, &planned).await else {
         return Ok(planned);
     };
-    if remove_ours_from_windows_esp(ctx, esp, &planned)
-        .await
-        .is_ok()
-    {
-        journal
-            .set_windows_esp(None)
-            .await
-            .map_err(|error| journal_fail(&error))?;
+    match remove_ours_from_windows_esp(ctx, esp, &planned).await {
+        Ok(()) => {
+            journal
+                .set_windows_esp(None)
+                .await
+                .map_err(|error| journal_fail(&error))?;
+            Err(failed)
+        }
+        Err(cleanup) => Err(noting_cleanup(failed, Err(cleanup))),
     }
-    Err(failed)
 }
 
 pub async fn look_at_windows_esp<R: Runner, D: Devices>(
@@ -332,8 +393,8 @@ pub async fn look_at_windows_esp<R: Runner, D: Devices>(
     esp: &WindowsEsp,
     files: &EspFiles<'_>,
 ) -> Result<EspWritten, StepError> {
-    check_is_windows_esp(ctx, esp).await?;
-    let before = Mounted::of(ctx, esp).picture_read_only().await?;
+    let checked = check_is_windows_esp(ctx, esp).await?;
+    let before = Mounted::of(ctx, checked).picture_read_only().await?;
     if !before.contains_key(&MICROSOFT_LOADER.to_ascii_lowercase()) {
         return Err(fail(
             StepErrorCode::DiskChanged,
@@ -367,19 +428,11 @@ pub async fn add_loader_to_windows_esp<R: Runner, D: Devices>(
             "the journal names other files or another ESP",
         ));
     }
-    check_is_windows_esp(ctx, esp).await?;
-    let mounted = Mounted::of(ctx, esp);
+    let checked = check_is_windows_esp(ctx, esp).await?;
+    let mounted = Mounted::of(ctx, checked);
     mounted.mount(READ_WRITE).await?;
     let written = write_both(&mounted.dir, files, &planned.before).await;
-    let flushed = if written.is_ok() {
-        mounted.flush().await
-    } else {
-        Ok(())
-    };
-    let unmounted = mounted.unmount().await;
-    written?;
-    flushed?;
-    unmounted?;
+    mounted.close_after(written).await?;
     let after = mounted.picture_read_only().await?;
     if after == with_ours_added(&planned.before, &planned.files) {
         Ok(())
@@ -428,19 +481,11 @@ pub async fn remove_ours_from_windows_esp<R: Runner, D: Devices>(
             "the journal names another ESP",
         ));
     }
-    check_is_windows_esp(ctx, esp).await?;
-    let mounted = Mounted::of(ctx, esp);
+    let checked = check_is_windows_esp(ctx, esp).await?;
+    let mounted = Mounted::of(ctx, checked);
     mounted.mount(READ_WRITE).await?;
     let removed = remove_matching(&mounted.dir, written).await;
-    let flushed = if removed.is_ok() {
-        mounted.flush().await
-    } else {
-        Ok(())
-    };
-    let unmounted = mounted.unmount().await;
-    removed?;
-    flushed?;
-    unmounted?;
+    mounted.close_after(removed).await?;
     let after = mounted.picture_read_only().await?;
     if after == written.before {
         Ok(())

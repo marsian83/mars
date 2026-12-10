@@ -27,6 +27,20 @@ impl Scan {
     }
 
     #[must_use]
+    pub fn find_again(
+        &self,
+        id: &DiskId,
+        sequence: u64,
+        path: Option<&str>,
+    ) -> Option<(usize, &ScannedDisk)> {
+        self.disks.iter().enumerate().find(|(_, disk)| {
+            disk.view.id == *id
+                && disk.view.sequence == Some(sequence)
+                && path.is_none_or(|path| disk.view.path == path)
+        })
+    }
+
+    #[must_use]
     pub fn disk(&self, id: &DiskId) -> Option<&ScannedDisk> {
         self.disks.iter().find(|disk| disk.view.id == *id)
     }

@@ -1,3 +1,4 @@
+mod beside_view;
 mod blkid;
 mod device_number;
 mod disk_view;
@@ -6,6 +7,7 @@ mod judge;
 pub(crate) mod linux_fs;
 mod live_medium;
 mod lsblk;
+mod mount_point;
 mod neighbour;
 pub(crate) mod ntfs;
 mod part_kinds;
@@ -19,11 +21,13 @@ mod windows_esp;
 use std::time::Duration;
 
 use mars_install_proto::Firmware;
+use mars_install_proto::Refusal;
 
 use crate::devices::Devices;
 use crate::runner::RunError;
 use crate::runner::Runner;
 pub use device_number::DeviceNumber;
+pub use mount_point::MountCleanupFailed;
 pub use power::PowerRefusal;
 pub use power::live_power_supplies;
 pub use power::mains_power;
@@ -31,12 +35,14 @@ pub use scanned_disk::Scan;
 pub use scanned_disk::ScannedDisk;
 pub use system_view::SystemView;
 
+pub(crate) use beside_view::BesideView;
 pub(crate) use linux_fs::estimated_ext_floor;
 pub(crate) use linux_fs::read_btrfs_super;
 pub(crate) use linux_fs::read_ext_super;
 pub(crate) use linux_fs::resize2fs_floor;
+pub(crate) use mount_point::unmount;
+pub(crate) use mount_point::unmount_if_mounted;
 pub(crate) use neighbour::mount_read_only;
-pub(crate) use neighbour::unmount;
 pub(crate) use part_kinds::MARS_BOOT_NAME;
 pub(crate) use part_kinds::PartKind;
 pub(crate) use part_kinds::XBOOTLDR_TYPE;
@@ -73,6 +79,14 @@ pub async fn scan<R: Runner, D: Devices>(
     devices: &D,
     system: &SystemView,
 ) -> Result<Scan, ScanError> {
+    Ok(scan_for_beside(runner, devices, system).await?.0)
+}
+
+pub(crate) async fn scan_for_beside<R: Runner, D: Devices>(
+    runner: &R,
+    devices: &D,
+    system: &SystemView,
+) -> Result<(Scan, BesideView), ScanError> {
     let firmware = if system.has_efi() {
         Firmware::Uefi
     } else {
@@ -82,6 +96,7 @@ pub async fn scan<R: Runner, D: Devices>(
     let in_use = in_use::InUse::read(system)?;
     let live = live_medium::live_disk_names(system, &tree, &in_use)?;
     let mut disks = Vec::new();
+    let mut beside = BesideView::default();
     for node in tree.iter().filter(|node| lsblk::is_install_target(node)) {
         if live.contains(&node.name) {
             continue;
@@ -95,8 +110,11 @@ pub async fn scan<R: Runner, D: Devices>(
             devices,
         };
         disks.push(disk_view::scanned_disk(&facts));
+        beside.record(&node.path, judge::beside_disk(&facts));
     }
-    disk_view::refuse_shared_ids(&mut disks);
+    for path in disk_view::refuse_shared_ids(&mut disks) {
+        beside.refuse(&path, Refusal::SharedId);
+    }
     disk_view::sort_for_listing(&mut disks);
-    Ok(Scan { firmware, disks })
+    Ok((Scan { firmware, disks }, beside))
 }

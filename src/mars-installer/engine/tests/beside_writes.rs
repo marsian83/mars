@@ -9,6 +9,8 @@ mod beside_support;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
 use beside_support::Ctx;
 use beside_support::Rig;
@@ -279,7 +281,7 @@ impl SharedEsp {
         put_file(&dir, WINDOWS_LOADER, b"windows loader");
         put_file(&dir, "EFI/BOOT/BOOTX64.EFI", b"fallback loader");
         let work = dir.display().to_string();
-        let device = format!("/dev/disk/by-partuuid/{}", esp.partuuid);
+        let device = "/dev/vda1";
         for options in ["ro", "rw"] {
             beside.ctx.runner.reply(
                 &format!("/usr/bin/mount -t vfat -o {options},nodev,nosuid,noexec {device} {work}"),
@@ -305,9 +307,8 @@ impl SharedEsp {
     }
 
     fn rw_mounts(&self) -> usize {
-        let device = format!("/dev/disk/by-partuuid/{}", self.esp.partuuid);
         self.beside.times_run(&format!(
-            "/usr/bin/mount -t vfat -o rw,nodev,nosuid,noexec {device} {}",
+            "/usr/bin/mount -t vfat -o rw,nodev,nosuid,noexec /dev/vda1 {}",
             self.dir.display()
         ))
     }
@@ -513,4 +514,100 @@ fn script_efibootmgr(beside: &mut Beside, esp: &str) {
             }),
         );
     }
+}
+
+#[test]
+fn a_mounted_neighbour_does_not_stop_the_partitioning() {
+    let mut beside = Beside::free_space();
+    beside.rig.mounted(0, 1, "/mnt/esp");
+    beside.script_appends(&[5, 6]);
+    beside.script_deletes();
+    let made = block_on(partition_beside(
+        &beside.ctx,
+        &beside.plan,
+        &beside.chosen(),
+    ));
+    assert!(made.is_ok());
+}
+
+#[test]
+fn the_esp_is_mounted_by_the_kernel_name_the_check_found() {
+    let mut shared = SharedEsp::new();
+    shared.put().unwrap();
+    let lines = shared.beside.ctx.runner.command_lines();
+    let mounts: Vec<&String> = lines
+        .iter()
+        .filter(|line| line.starts_with("/usr/bin/mount "))
+        .collect();
+    assert!(!mounts.is_empty());
+    assert!(mounts.iter().all(|line| line.contains(" /dev/vda1 ")));
+}
+
+#[test]
+fn an_esp_whose_device_changed_after_the_check_is_not_mounted_again() {
+    let mut shared = SharedEsp::new();
+    let work = shared.dir.display().to_string();
+    let number_file = shared
+        .beside
+        .rig
+        .path("sys/devices/virtual/test/vda/vda1/dev");
+    let unmounts = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&unmounts);
+    shared.beside.ctx.runner.when_run(
+        &format!("/usr/bin/umount {work}"),
+        Box::new(move || {
+            if counted.fetch_add(1, Ordering::SeqCst) == 1 {
+                fs::write(&number_file, "254:99\n").unwrap();
+            }
+        }),
+    );
+    let error = shared.put().unwrap_err();
+    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    let told = error.tool.unwrap().call;
+    assert!(told.contains("device changed"), "{told}");
+}
+
+#[test]
+fn a_leftover_mount_of_the_esp_is_unmounted_before_the_next_try() {
+    let mut shared = SharedEsp::new();
+    let work = shared.dir.display().to_string();
+    shared.beside.rig.mounted(0, 1, &work);
+    shared.put().unwrap();
+    let lines = shared.beside.ctx.runner.command_lines();
+    let unmount = lines
+        .iter()
+        .position(|line| *line == format!("/usr/bin/umount {work}"))
+        .unwrap();
+    let mount = lines
+        .iter()
+        .position(|line| line.starts_with("/usr/bin/mount "))
+        .unwrap();
+    assert!(unmount < mount);
+}
+
+#[test]
+fn a_failed_unmount_is_told_beside_the_error_it_followed() {
+    let mut shared = SharedEsp::new();
+    let work = shared.dir.display().to_string();
+    let dir = shared.dir.clone();
+    let unmounts = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&unmounts);
+    let umount = format!("/usr/bin/umount {work}");
+    shared.beside.ctx.runner.reply_then(&umount, 32, "");
+    shared.beside.ctx.runner.when_run(
+        &umount,
+        Box::new(move || {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                put_file(&dir, "EFI/Other/other.efi", b"another loader");
+            }
+        }),
+    );
+    let error = shared.put().unwrap_err();
+    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    let tail = error.tool.unwrap().stderr_tail;
+    assert!(
+        tail.iter()
+            .any(|line| line.contains("cleaning up failed too") && line.contains(&umount)),
+        "{tail:?}"
+    );
 }

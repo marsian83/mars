@@ -18,22 +18,26 @@ use super::Scope;
 use super::StepContext;
 use super::StepError;
 use super::StepErrorCode;
+use super::ToolFailure;
 use super::failure::erased_and_unfinished;
 use super::target_mounts;
 use super::tool;
 use crate::devices::Devices;
+use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
+use crate::scan;
 use crate::state::ProgressSink;
 
 const BTRFS: &str = "/usr/bin/btrfs";
 const BTRFSTUNE: &str = "/usr/bin/btrfstune";
 const UMOUNT: &str = "/usr/bin/umount";
-const QUICK: Duration = Duration::from_secs(60);
-const TUNE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const RESIZE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-const SCRUB_TIMEOUT: Duration = Duration::from_secs(3 * 60 * 60);
+const QUICK: Duration = Duration::from_mins(1);
+const TUNE_TIMEOUT: Duration = Duration::from_mins(30);
+const RESIZE_TIMEOUT: Duration = Duration::from_mins(5);
+const SCRUB_TIMEOUT: Duration = Duration::from_hours(3);
 const TOP_LEVEL_ID: &str = "5";
+const TOP_LEVEL_DIR: &str = "top-level";
 const TOP_LEVEL_IS_DEFAULT: &str = "ID 5 (FS_TREE)";
 const FSID_FIELD: &str = "fsid";
 const ERROR_SUMMARY: &str = "Error summary:";
@@ -126,12 +130,27 @@ pub async fn write_image<R: Runner, D: Devices>(
     if fsid == image_fsid {
         return Err(verify_failed("btrfstune left the image's filesystem id"));
     }
+    scan::unmount_if_mounted(
+        &ctx.runner,
+        &ctx.system,
+        &ctx.work_dir.join(TOP_LEVEL_DIR),
+        Effect::Writes,
+    )
+    .await
+    .map_err(|failed| {
+        StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(failed.to_string())
+    })?;
     let top_level = target_mounts::mount_top_level(ctx, inputs.device, &effect).await?;
     let settled = settle_filesystem(ctx, &top_level, &effect).await;
     let mount_point = top_level.display().to_string();
     let unmount = ToolCall::write(UMOUNT, &[&mount_point], QUICK);
-    let unmounted = tool::succeeded(&ctx.runner, &unmount, &effect).await;
-    let scrub_summary = settled?;
+    let unmounted = tool::succeeded(&ctx.runner, &unmount, &effect)
+        .await
+        .map(drop);
+    let scrub_summary = match settled {
+        Ok(summary) => summary,
+        Err(error) => return Err(noting_cleanup(error, unmounted)),
+    };
     unmounted?;
     let total = image_bytes.saturating_mul(PASSES);
     progress(Progress { done: total, total });
@@ -140,6 +159,30 @@ pub async fn write_image<R: Runner, D: Devices>(
         fsid,
         scrub_summary,
     })
+}
+
+pub(crate) fn noting_cleanup(mut error: StepError, cleanup: Result<(), StepError>) -> StepError {
+    let Err(failed) = cleanup else {
+        return error;
+    };
+    let note = match failed.tool {
+        Some(tool) => format!(
+            "cleaning up failed too: {}: {}",
+            tool.call,
+            tool.stderr_tail.join("; ")
+        ),
+        None => format!("cleaning up failed too: {:?}", failed.code),
+    };
+    error
+        .tool
+        .get_or_insert_with(|| ToolFailure {
+            call: "cleanup".to_owned(),
+            exit_code: None,
+            stderr_tail: Vec::new(),
+        })
+        .stderr_tail
+        .push(note);
+    error
 }
 
 pub async fn read_fsid<R: Runner>(

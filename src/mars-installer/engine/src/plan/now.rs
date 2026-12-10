@@ -63,7 +63,7 @@ pub(crate) async fn scan_and_survey<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     state: &BesideState,
 ) -> Result<(Scan, Survey), ScanError> {
-    let scan = scan::scan(&ctx.runner, &ctx.devices, &ctx.system).await?;
+    let (scan, beside) = scan::scan_for_beside(&ctx.runner, &ctx.devices, &ctx.system).await?;
     let snapshot = snapshot_now(&ctx.efivars).await.ok();
     let inputs = SurveyInputs {
         snapshot: snapshot.as_ref(),
@@ -72,6 +72,8 @@ pub(crate) async fn scan_and_survey<R: Runner, D: Devices>(
         disks: &ctx.disks,
         power_supplies: &ctx.system.power_supplies,
         work_dir: &ctx.work_dir,
+        system: &ctx.system,
+        beside: &beside,
     };
     let survey = scan::survey_machine(&ctx.runner, &scan, &inputs).await?;
     Ok((scan, survey))
@@ -133,14 +135,10 @@ pub async fn plan_now<R: Runner, D: Devices>(
     let (scan, survey) = scan_filled(ctx, state)
         .await
         .map_err(|_| PlanRefusal::CantRead)?;
-    let index = scan
-        .disks
-        .iter()
-        .position(|disk| {
-            disk.view.id == request.disk && disk.view.sequence == Some(request.sequence)
-        })
+    let (index, disk) = scan
+        .find_again(&request.disk, request.sequence, None)
         .ok_or(PlanRefusal::DiskGone)?;
-    let (disk, surveyed) = (&scan.disks[index], &survey.disks[index]);
+    let surveyed = &survey.disks[index];
     let reading = (disk.clone(), ctx.system.clone(), Arc::clone(&ctx.disks));
     let fingerprint =
         tokio::task::spawn_blocking(move || reading.2.fingerprint(&reading.0, &reading.1))

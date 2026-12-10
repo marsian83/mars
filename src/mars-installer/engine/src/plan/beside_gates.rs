@@ -17,6 +17,7 @@ use crate::scan::ScannedDisk;
 use crate::scan::Survey;
 use crate::scan::TableFacts;
 use crate::scan::estimated_ext_floor;
+use crate::scan::normalised_id;
 use crate::units::MIB;
 
 pub(super) const BOOT_BYTES: u64 = 2048 * MIB;
@@ -56,7 +57,8 @@ pub(super) fn disk_refusal(
     survey: &Survey,
 ) -> Option<Refusal> {
     table_refusal(disk, ds)
-        .or_else(|| whole_view_refusal(disk))
+        .or_else(|| survey.beside.refusal(&disk.view.path, None))
+        .or_else(|| shared_id_refusal(ds, survey))
         .or_else(|| bitlocker_refusal(ds))
         .or_else(|| dynamic_refusal(ds))
         .or_else(|| xbootldr_refusal(ds))
@@ -77,26 +79,24 @@ fn table_refusal(disk: &ScannedDisk, ds: &DiskSurvey) -> Option<Refusal> {
     }
 }
 
-fn whole_view_refusal(disk: &ScannedDisk) -> Option<Refusal> {
-    let Availability::Refused { why } = &disk.view.whole else {
-        return None;
-    };
-    match why {
-        Refusal::Mounted { device, .. }
-        | Refusal::SwapOn { device }
-        | Refusal::Held { device, .. }
-        | Refusal::Busy { device }
-            if disk
-                .view
-                .partitions
-                .iter()
-                .any(|partition| partition.path == *device) =>
-        {
-            None
-        }
-        Refusal::TooSmall { .. } => None,
-        other => Some(other.clone()),
-    }
+fn shared_id_refusal(ds: &DiskSurvey, survey: &Survey) -> Option<Refusal> {
+    let partuuid_repeats = ds.parts.iter().any(|part| {
+        let id = normalised_id(&part.partuuid);
+        survey
+            .disks
+            .iter()
+            .flat_map(|disk| &disk.parts)
+            .filter(|other| normalised_id(&other.partuuid) == id)
+            .count()
+            > 1
+    });
+    let disk_guid_repeats = survey
+        .disks
+        .iter()
+        .filter(|other| other.disk_guid == ds.disk_guid)
+        .count()
+        > 1;
+    (partuuid_repeats || disk_guid_repeats).then_some(Refusal::SharedId)
 }
 
 fn bitlocker_refusal(ds: &DiskSurvey) -> Option<Refusal> {
@@ -143,6 +143,9 @@ fn part_unclean(part: &PartFacts) -> Option<Refusal> {
         return Some(Refusal::LinuxHibernated { device });
     }
     if let Some(root) = &part.root {
+        if root.left_mounted {
+            return Some(cant_tell(&device));
+        }
         if root.swap_file_hibernated {
             return Some(Refusal::LinuxHibernated { device });
         }
@@ -221,7 +224,9 @@ pub(super) fn shrink_judgement(
     number: u32,
 ) -> Result<ShrinkFacts, Refusal> {
     let part = ds.part(number).ok_or_else(|| cant_tell(&disk.view.path))?;
-    in_use_refusal(disk, part)?;
+    if let Some(why) = survey.beside.in_use_refusal(&disk.view.path, &part.path) {
+        return Err(why);
+    }
     match survey.power {
         Ok(()) => {}
         Err(PowerRefusal::NoCharger | PowerRefusal::BatteryLow { .. }) => {
@@ -238,19 +243,6 @@ pub(super) fn shrink_judgement(
     let floor = floor_of(disk, survey, state, part, fs)?;
     let room_end = room_end(ds, part);
     bounds(part, floor, room_end)
-}
-
-fn in_use_refusal(disk: &ScannedDisk, part: &PartFacts) -> Result<(), Refusal> {
-    match &disk.view.whole {
-        Availability::Refused {
-            why:
-                why @ (Refusal::Mounted { device, .. }
-                | Refusal::SwapOn { device }
-                | Refusal::Held { device, .. }
-                | Refusal::Busy { device }),
-        } if *device == part.path => Err(why.clone()),
-        _ => Ok(()),
-    }
 }
 
 struct Floor {

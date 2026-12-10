@@ -11,7 +11,7 @@ use crate::units::MIB;
 
 const MDIR: &str = "/usr/bin/mdir";
 const FSCK_FAT: &str = "/usr/bin/fsck.fat";
-const READ_TIMEOUT: Duration = Duration::from_secs(60);
+const READ_TIMEOUT: Duration = Duration::from_mins(1);
 const BOOT_MANAGER: &str = "Windows Boot Manager";
 const BOOT_MANAGER_LOADER: &str = "\\EFI\\Microsoft\\Boot\\bootmgfw.efi";
 pub(crate) const MIN_ESP_FREE_BYTES: u64 = 8 * MIB;

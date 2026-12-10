@@ -705,3 +705,15 @@ fn the_free_space_option_matches_the_plan_it_leads_to() {
     let request = free_request(&rig, &ctx);
     assert!(plan_of(&ctx, &rig.state, &request).is_ok());
 }
+
+#[test]
+fn a_shrink_plan_whose_new_size_fell_below_the_floor_is_not_the_one_reviewed() {
+    let mut rig = clean_windows();
+    let ctx = rig.context();
+    let plan = plan_of(&ctx, &rig.state, &shrink_request(&rig, 3, 60 * GIB)).unwrap();
+    let mut grown = clean_windows();
+    grown.ntfs("/dev/vda3", C_MIB * MIB, 70 * GIB);
+    let ctx = grown.context();
+    let error = block_on(rejudge_beside(&ctx, &rig.state, &plan, &chosen(&grown))).unwrap_err();
+    assert_eq!(error.code, StepErrorCode::DiskChanged);
+}

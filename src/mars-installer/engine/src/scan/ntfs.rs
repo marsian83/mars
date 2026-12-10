@@ -15,7 +15,7 @@ const NTFSLS: &str = "/usr/bin/ntfsls";
 const BASH: &str = "/usr/bin/bash";
 const PEEK_SCRIPT: &str =
     r#"/usr/bin/ntfscat -- "$1" /hiberfil.sys 2>/dev/null | /usr/bin/head -c 4096"#;
-const NTFS_TIMEOUT: Duration = Duration::from_secs(300);
+const NTFS_TIMEOUT: Duration = Duration::from_mins(5);
 const PEEK_BYTES: usize = 4096;
 const DIRTY_BIT: u64 = 0x1;
 

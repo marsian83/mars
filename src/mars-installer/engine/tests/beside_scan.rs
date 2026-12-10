@@ -517,3 +517,146 @@ fn a_neighbour_that_names_our_partition_labels_collides() {
     let vda = scanned(&mut rig);
     assert!(every_option_refused_with(&vda, &Refusal::NameCollision));
 }
+
+fn mounted_windows() -> Rig {
+    let mut rig = clean_windows();
+    rig.mounted(0, 1, "/mnt/esp");
+    rig
+}
+
+#[test]
+fn a_mounted_partition_is_no_obstacle_unless_it_is_the_one_to_shrink() {
+    let mut rig = mounted_windows();
+    let vda = scanned(&mut rig);
+    assert_eq!(why(&free_option(&vda)), None);
+    assert_eq!(why(&shrink_option(&vda, 3)), None);
+}
+
+#[test]
+fn a_mounted_partition_does_not_hide_that_the_one_to_shrink_is_mounted_too() {
+    let mut rig = mounted_windows();
+    rig.mounted(0, 3, "/mnt/windows");
+    let vda = scanned(&mut rig);
+    assert_eq!(why(&free_option(&vda)), None);
+    assert_eq!(
+        why(&shrink_option(&vda, 3)),
+        Some(Refusal::Mounted {
+            device: VDA3.to_owned(),
+            at: "/mnt/windows".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_partition_held_open_elsewhere_refuses_only_its_own_shrink() {
+    let mut rig = mounted_windows();
+    rig.busy(VDA3);
+    let vda = scanned(&mut rig);
+    assert_eq!(why(&free_option(&vda)), None);
+    assert_eq!(
+        why(&shrink_option(&vda, 3)),
+        Some(Refusal::Busy {
+            device: VDA3.to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_mounted_partition_does_not_hide_one_that_cannot_be_read() {
+    let mut rig = mounted_windows();
+    rig.runner
+        .reply("/usr/bin/blkid -p -o export /dev/vda4", 4, "");
+    let vda = scanned(&mut rig);
+    assert!(every_option_refused_with(
+        &vda,
+        &Refusal::CantTell {
+            what: "/dev/vda4".to_owned()
+        }
+    ));
+}
+
+fn two_disks() -> Rig {
+    let mut rig = Rig::new(vec![
+        windows_disk(DISK_MIB, C_MIB, true),
+        disk(
+            "/dev/vdb",
+            DISK_MIB,
+            vec![part(1, 1, 512, ESP_TYPE, "EFI", VFAT)],
+        ),
+    ]);
+    rig.windows_ready();
+    rig
+}
+
+#[test]
+fn two_disks_with_one_disk_guid_refuse_beside() {
+    let mut rig = two_disks();
+    let shared = rig.fake_disks.gpt("/dev/vda").disk_guid;
+    rig.fake_disks
+        .change("/dev/vdb", |gpt| gpt.disk_guid = shared);
+    let ctx = rig.context();
+    let machine = scan_of(&ctx, &rig.state);
+    assert!(every_option_refused_with(
+        &disk_of(&machine, "/dev/vda"),
+        &Refusal::SharedId
+    ));
+}
+
+#[test]
+fn two_partitions_with_one_partuuid_refuse_beside() {
+    let mut rig = two_disks();
+    let shared = beside_support::guid(&beside_support::partuuid(0, 1));
+    rig.fake_disks
+        .change("/dev/vdb", |gpt| gpt.entries[0].unique_guid = shared);
+    let ctx = rig.context();
+    let machine = scan_of(&ctx, &rig.state);
+    assert!(every_option_refused_with(
+        &disk_of(&machine, "/dev/vda"),
+        &Refusal::SharedId
+    ));
+}
+
+fn neighbour_rig() -> Rig {
+    let mut rig = Rig::new(vec![linux_disk(vec![root_part(EXT4)])]);
+    clean_ext(&mut rig, "/dev/vda2");
+    rig.neighbour_root(
+        "/dev/vda2",
+        "ext4",
+        &[("etc/os-release", "PRETTY_NAME=\"Test Linux 1\"\n")],
+    );
+    rig
+}
+
+#[test]
+fn a_neighbour_that_stays_mounted_after_reading_cannot_be_told() {
+    let mut rig = neighbour_rig();
+    let at = rig.path("neighbour-mount/vda2").display().to_string();
+    rig.runner
+        .complain(&format!("/usr/bin/umount {at}"), 32, "target is busy");
+    let vda = scanned(&mut rig);
+    assert!(every_option_refused_with(
+        &vda,
+        &Refusal::CantTell {
+            what: "/dev/vda2".to_owned()
+        }
+    ));
+}
+
+#[test]
+fn a_mount_left_by_an_earlier_scan_is_unmounted_before_the_next_one() {
+    let mut rig = neighbour_rig();
+    let at = rig.path("neighbour-mount/vda2").display().to_string();
+    rig.mounted(0, 2, &at);
+    let ctx = rig.context();
+    scan_of(&ctx, &rig.state);
+    let lines = ctx.runner.command_lines();
+    let unmount = lines
+        .iter()
+        .position(|line| *line == format!("/usr/bin/umount {at}"))
+        .unwrap();
+    let mount = lines
+        .iter()
+        .position(|line| line.starts_with("/usr/bin/mount ") && line.ends_with(&at))
+        .unwrap();
+    assert!(unmount < mount);
+}

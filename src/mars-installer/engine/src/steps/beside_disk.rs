@@ -1,4 +1,3 @@
-use mars_install_proto::Availability;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::Plan;
 
@@ -17,26 +16,30 @@ pub(crate) async fn scanned_disk_now<R: Runner, D: Devices>(
     chosen: &ChosenDisk,
     effect: &DiskEffect,
 ) -> Result<ScannedDisk, StepError> {
-    let scan = scan::scan(&ctx.runner, &ctx.devices, &ctx.system)
+    let (scan, beside) = scan::scan_for_beside(&ctx.runner, &ctx.devices, &ctx.system)
         .await
         .map_err(|error| {
             StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(error.to_string())
         })?;
-    let disk = scan
-        .disk(&chosen.id)
-        .filter(|scanned| scanned.view.sequence == Some(chosen.sequence))
-        .filter(|scanned| scanned.view.path == plan.body.path)
-        .cloned()
+    let (_, disk) = scan
+        .find_again(&chosen.id, chosen.sequence, Some(&plan.body.path))
         .ok_or_else(|| {
             StepError::new(StepErrorCode::DiskChanged, effect.clone())
                 .about("the disk is gone or was replugged".to_owned())
         })?;
-    if let Availability::Refused { why } = &disk.view.whole {
-        return Err(
-            StepError::new(StepErrorCode::DiskChanged, effect.clone()).about(format!("{why:?}"))
-        );
+    let shrink_target = plan
+        .body
+        .beside
+        .as_ref()
+        .and_then(|beside| beside.shrink.as_ref())
+        .map(|shrink| shrink.path.as_str());
+    match beside.refusal(&disk.view.path, shrink_target) {
+        Some(why) => {
+            Err(StepError::new(StepErrorCode::DiskChanged, effect.clone())
+                .about(format!("{why:?}")))
+        }
+        None => Ok(disk.clone()),
     }
-    Ok(disk)
 }
 
 pub(crate) fn disk_name(path: &str) -> String {

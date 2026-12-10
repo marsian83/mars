@@ -11,6 +11,7 @@ use super::beside_gates::shrink_judgement;
 use super::beside_state::CheckedShrink;
 use super::now::scan_filled;
 use crate::devices::Devices;
+use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::scan;
@@ -22,8 +23,8 @@ use crate::steps::StepContext;
 
 const E2FSCK: &str = "/usr/bin/e2fsck";
 const BTRFS: &str = "/usr/bin/btrfs";
-const LONG_CHECK: Duration = Duration::from_secs(3 * 3600);
-const READ_TIMEOUT: Duration = Duration::from_secs(120);
+const LONG_CHECK: Duration = Duration::from_hours(3);
+const READ_TIMEOUT: Duration = Duration::from_mins(2);
 const STAGES: u64 = 4;
 const E2FSCK_OPERATIONAL_ERROR: i32 = 8;
 
@@ -50,12 +51,10 @@ pub async fn check_shrink_now<R: Runner, D: Devices>(
     let (scan, survey) = scan_filled(ctx, state)
         .await
         .map_err(|_| cant_tell("the machine"))?;
-    let index = scan
-        .disks
-        .iter()
-        .position(|disk| disk.view.id == target.disk && disk.view.sequence == Some(target.sequence))
+    let (index, disk) = scan
+        .find_again(&target.disk, target.sequence, None)
         .ok_or_else(|| cant_tell(&target.disk.0))?;
-    let (disk, surveyed) = (&scan.disks[index], &survey.disks[index]);
+    let surveyed = &survey.disks[index];
     if let Some(why) = disk_refusal(disk, surveyed, &survey) {
         return Err(why);
     }
@@ -164,7 +163,8 @@ async fn min_dev_size<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     part: &PartFacts,
 ) -> Option<u64> {
-    let target = scan::mount_read_only(&ctx.runner, &ctx.work_dir, &part.path, "btrfs").await?;
+    let target =
+        scan::mount_read_only(&ctx.runner, &ctx.system, &ctx.work_dir, &part.path, "btrfs").await?;
     let at = target.to_string_lossy().into_owned();
     let call = ToolCall::new(
         BTRFS,
@@ -172,7 +172,9 @@ async fn min_dev_size<R: Runner, D: Devices>(
         READ_TIMEOUT,
     );
     let output = ctx.runner.run(&call).await.ok();
-    scan::unmount(&ctx.runner, &target).await;
+    scan::unmount(&ctx.runner, &target, Effect::Reads)
+        .await
+        .ok()?;
     let output = output.filter(|output| output.succeeded())?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.split_whitespace().next()?.parse().ok()

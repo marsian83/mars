@@ -9,9 +9,11 @@ use mars_install_proto::Refusal;
 use mars_install_proto::Region;
 use mars_install_proto::SystemKind;
 
+use super::BesideView;
 use super::Scan;
 use super::ScanError;
 use super::ScannedDisk;
+use super::SystemView;
 use super::linux_fs;
 use super::linux_fs::BtrfsSuper;
 use super::linux_fs::ExtSuper;
@@ -81,6 +83,7 @@ pub(crate) struct Survey {
     pub(crate) power: Result<(), PowerRefusal>,
     pub(crate) seen_ids: HashSet<String>,
     pub(crate) btrfs_fsids: HashMap<String, usize>,
+    pub(crate) beside: BesideView,
 }
 
 pub(crate) struct SurveyInputs<'inputs> {
@@ -90,6 +93,8 @@ pub(crate) struct SurveyInputs<'inputs> {
     pub(crate) disks: &'inputs Arc<dyn DiskReads>,
     pub(crate) power_supplies: &'inputs Path,
     pub(crate) work_dir: &'inputs Path,
+    pub(crate) system: &'inputs SystemView,
+    pub(crate) beside: &'inputs BesideView,
 }
 
 pub(crate) async fn survey_machine<R: Runner>(
@@ -129,6 +134,7 @@ pub(crate) async fn survey_machine<R: Runner>(
         power: mains_power(inputs.power_supplies),
         seen_ids,
         btrfs_fsids,
+        beside: inputs.beside.clone(),
     })
 }
 
@@ -243,7 +249,7 @@ fn free_regions(gpt: &Gpt, sector: u64) -> Vec<Region> {
 
 async fn fill_facts<R: Runner>(runner: &R, survey: &mut DiskSurvey, inputs: &SurveyInputs<'_>) {
     for part in &mut survey.parts {
-        read_partition(runner, part, inputs.work_dir).await;
+        read_partition(runner, part, inputs).await;
     }
     let boot_managers = inputs.snapshot.map(windows_esp::boot_manager_esps);
     let named: Vec<&PartFacts> = survey
@@ -263,7 +269,7 @@ async fn fill_facts<R: Runner>(runner: &R, survey: &mut DiskSurvey, inputs: &Sur
     survey.neighbours = name_neighbours(survey);
 }
 
-async fn read_partition<R: Runner>(runner: &R, part: &mut PartFacts, work_dir: &Path) {
+async fn read_partition<R: Runner>(runner: &R, part: &mut PartFacts, inputs: &SurveyInputs<'_>) {
     let Contents::Filesystem { fs, .. } = part.contents.clone() else {
         return;
     };
@@ -277,7 +283,8 @@ async fn read_partition<R: Runner>(runner: &R, part: &mut PartFacts, work_dir: &
         _ => {}
     }
     if neighbour::mount_options(&fs).is_some() {
-        part.root = neighbour::read_root(runner, work_dir, &part.path, &fs).await;
+        part.root =
+            neighbour::read_root(runner, inputs.system, inputs.work_dir, &part.path, &fs).await;
     }
 }
 

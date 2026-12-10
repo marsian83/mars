@@ -52,16 +52,19 @@ pub(super) fn scanned_disk<D: Devices>(facts: &DiskFacts<'_, D>) -> ScannedDisk 
     }
 }
 
-pub(super) fn refuse_shared_ids(disks: &mut [ScannedDisk]) {
+pub(super) fn refuse_shared_ids(disks: &mut [ScannedDisk]) -> Vec<String> {
     let mut counts: HashMap<DiskId, usize> = HashMap::new();
     for disk in disks.iter() {
         *counts.entry(disk.view.id.clone()).or_default() += 1;
     }
+    let mut refused = Vec::new();
     for disk in disks.iter_mut().filter(|disk| counts[&disk.view.id] > 1) {
         disk.view.whole = Availability::Refused {
             why: Refusal::SharedId,
         };
+        refused.push(disk.view.path.clone());
     }
+    refused
 }
 
 pub(super) fn sort_for_listing(disks: &mut [ScannedDisk]) {

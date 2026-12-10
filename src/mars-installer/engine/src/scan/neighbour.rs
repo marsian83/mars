@@ -9,12 +9,14 @@ use rustix::fs::Mode;
 use rustix::fs::OFlags;
 use rustix::fs::ResolveFlags;
 
+use super::SystemView;
+use super::mount_point;
+use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
 const MOUNT: &str = "/usr/bin/mount";
-const UMOUNT: &str = "/usr/bin/umount";
-const MOUNT_TIMEOUT: Duration = Duration::from_secs(60);
+const MOUNT_TIMEOUT: Duration = Duration::from_mins(1);
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 const SWAP_HEADER_BYTES: usize = 4096;
 const SWAP_SIGNATURE_AT: usize = 4086;
@@ -29,6 +31,7 @@ pub(crate) struct RootFacts {
     pub(crate) swap_file_listed: bool,
     pub(crate) swap_file_hibernated: bool,
     pub(crate) swap_file_unreadable: bool,
+    pub(crate) left_mounted: bool,
 }
 
 pub(crate) fn mount_options(fs_type: &str) -> Option<&'static str> {
@@ -42,6 +45,7 @@ pub(crate) fn mount_options(fs_type: &str) -> Option<&'static str> {
 
 pub(crate) async fn mount_read_only<R: Runner>(
     runner: &R,
+    system: &SystemView,
     work_dir: &Path,
     device: &str,
     fs_type: &str,
@@ -50,6 +54,9 @@ pub(crate) async fn mount_read_only<R: Runner>(
     let leaf = device.trim_start_matches("/dev/").replace('/', "-");
     let target = work_dir.join("neighbour-mount").join(leaf);
     fs::create_dir_all(&target).ok()?;
+    mount_point::unmount_if_mounted(runner, system, &target, Effect::Reads)
+        .await
+        .ok()?;
     let at = target.to_string_lossy().into_owned();
     let call = ToolCall::new(
         MOUNT,
@@ -60,26 +67,26 @@ pub(crate) async fn mount_read_only<R: Runner>(
     output.succeeded().then_some(target)
 }
 
-pub(crate) async fn unmount<R: Runner>(runner: &R, target: &Path) {
-    let at = target.to_string_lossy().into_owned();
-    let call = ToolCall::new(UMOUNT, &[&at], MOUNT_TIMEOUT);
-    drop(runner.run(&call).await);
-}
-
 pub(crate) async fn read_root<R: Runner>(
     runner: &R,
+    system: &SystemView,
     work_dir: &Path,
     device: &str,
     fs_type: &str,
 ) -> Option<RootFacts> {
-    let target = mount_read_only(runner, work_dir, device, fs_type).await?;
+    let target = mount_read_only(runner, system, work_dir, device, fs_type).await?;
     let reading = target.clone();
     let facts = tokio::task::spawn_blocking(move || read_root_files(&reading))
         .await
         .ok()
         .flatten();
-    unmount(runner, &target).await;
-    facts
+    match mount_point::unmount(runner, &target, Effect::Reads).await {
+        Ok(()) => facts,
+        Err(_) => Some(RootFacts {
+            left_mounted: true,
+            ..facts.unwrap_or_default()
+        }),
+    }
 }
 
 pub(crate) fn read_root_files(root: &Path) -> Option<RootFacts> {

@@ -40,9 +40,8 @@ pub async fn plan_whole_disk_now<R: Runner, D: Devices>(
 ) -> Result<Plan, FreshPlanError> {
     let scan = scan::scan(runner, devices, system).await?;
     let scanned = scan
-        .disk(&chosen.id)
-        .filter(|scanned| scanned.view.sequence == Some(chosen.sequence))
-        .cloned()
+        .find_again(&chosen.id, chosen.sequence, None)
+        .map(|(_, scanned)| scanned.clone())
         .ok_or_else(|| FreshPlanError::DiskGone(chosen.id.clone()))?;
     let reading = (scanned.clone(), system.clone());
     let fingerprint = tokio::task::spawn_blocking(move || fingerprint_of(&reading.0, &reading.1))

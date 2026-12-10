@@ -49,16 +49,10 @@ pub async fn rejudge_beside<R: Runner, D: Devices>(
     let (scan, survey) = scan_filled(ctx, state).await.map_err(|error| {
         StepError::new(StepErrorCode::ToolFailed, DiskEffect::Untouched).about(error.to_string())
     })?;
-    let index = scan
-        .disks
-        .iter()
-        .position(|disk| {
-            disk.view.id == chosen.id
-                && disk.view.sequence == Some(chosen.sequence)
-                && disk.view.path == plan.body.path
-        })
+    let (index, disk) = scan
+        .find_again(&chosen.id, chosen.sequence, Some(&plan.body.path))
         .ok_or_else(|| changed("the disk is gone or was replugged"))?;
-    let (disk, surveyed) = (&scan.disks[index], &survey.disks[index]);
+    let surveyed = &survey.disks[index];
     let reading = (disk.clone(), ctx.system.clone(), Arc::clone(&ctx.disks));
     let fingerprint =
         tokio::task::spawn_blocking(move || reading.2.fingerprint(&reading.0, &reading.1))
@@ -102,7 +96,7 @@ fn judge_again(
         && part.start_bytes == shrink.start_bytes
         && part.size_bytes == shrink.old_size_bytes
         && facts.checked_superblock == shrink.checked_superblock
-        && shrink.new_size_bytes <= facts.max_keep;
+        && (facts.min_keep..=facts.max_keep).contains(&shrink.new_size_bytes);
     if facts.needs_check || !unchanged {
         return Err(changed("the filesystem changed since it was checked"));
     }

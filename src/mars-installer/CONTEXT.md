@@ -27,6 +27,18 @@ set and `rustfmt.toml` here are copies of that workspace's.
   last the kernel's own answer, an `O_EXCL` open (`devices::Devices`), which fails with `EBUSY`
   for a mount or holder in any mount namespace and is checked to be the scanned device. A disk's
   own check covers only what sits on the raw disk; each partition is checked and named by itself.
+- `Disk.whole` keeps one refusal, the first found, so beside plans never read it. `scan_for_beside`
+  also returns a `BesideView`: per disk the refusals that are not about one partition being in use
+  (a size under the whole-disk minimum is ignored), and every partition's own in-use refusal
+  (mount, swap, holder, `O_EXCL`; the raw disk's own `EBUSY` only counts when no partition
+  explains it). The plan gates and `scanned_disk_now` ask the same `BesideView::refusal`: a busy
+  neighbour is no obstacle, a busy shrink target is. Two disks sharing a disk GUID, or any two
+  partitions sharing a PARTUUID, are `Refusal::SharedId`. Every "find the planned disk again"
+  goes through `Scan::find_again` (id, disk sequence number and, once planned, the path).
+- A tool that mounts under `work_dir` first unmounts what an earlier try left at that place
+  (`scan::unmount_if_mounted`, read from mountinfo). An unmount that fails after a neighbour
+  was read leaves its Linux root "can't tell"; one that fails after an error is added to that
+  error's `stderr_tail` (`noting_cleanup`), never dropped.
 - The live medium is found by whichever the boot left: the device mounted at
   `/run/archiso/bootmnt` (also behind a dm mapping, as the tree shows it under the stick), or
   the kernel arguments `archisosearchuuid=`, `archisolabel=`, `archisodevice=` and `img_dev=`
@@ -190,7 +202,9 @@ set and `rustfmt.toml` here are copies of that workspace's.
   copy, no `bootctl install`) and `loader/loader.conf` (`timeout 3`). S12 writes them with
   `put_loader_on_windows_esp`: it pictures the ESP (path to SHA-256), journals the picture and
   our files' hashes in the record's `windows_esp` before writing, writes only new files, and
-  requires the ESP to read back as the picture plus ours. `remove_ours_from_windows_esp` (on
+  requires the ESP to read back as the picture plus ours. Each check finds the ESP's kernel name
+  and device number once (`CheckedEsp`); the mount uses `/dev/NAME`, never the by-partuuid link,
+  and reads the device number again just before every mount. `remove_ours_from_windows_esp` (on
   failure, rollback and Remove) deletes only files whose hash still matches, and folders that
   did not hold files before. S13 checks the ESP against that picture, the loader bytes against
   the signed copy, and leaves Windows' own files out of `sbctl verify`.

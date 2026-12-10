@@ -15,8 +15,8 @@ const DUMPE2FS: &str = "/usr/bin/dumpe2fs";
 const BTRFS: &str = "/usr/bin/btrfs";
 const RESIZE2FS: &str = "/usr/bin/resize2fs";
 const XFS_REPAIR: &str = "/usr/bin/xfs_repair";
-const READ_TIMEOUT: Duration = Duration::from_secs(60);
-const XFS_TIMEOUT: Duration = Duration::from_secs(600);
+const READ_TIMEOUT: Duration = Duration::from_mins(1);
+const XFS_TIMEOUT: Duration = Duration::from_mins(10);
 const XFS_DIRTY_LOG: i32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
