@@ -373,6 +373,10 @@ system_dest() {
     # rebuild a checkout's plugins and Calculator: a package has its own builds
     etc/mars/hyprland-updated | etc/mars/calculator-updated) ;;
     etc/pacman.d/hooks/mars-hyprland.hook | etc/pacman.d/hooks/mars-calculator.hook) ;;
+    # the camera's own: src/mars-camera's install puts them in the mars-camera package
+    etc/sysusers.d/mars-camera.conf | etc/modules-load.d/mars-camera-loopback.conf) ;;
+    etc/udev/rules.d/73-mars-camera.rules | etc/modprobe.d/mars-camera.conf) ;;
+    etc/systemd/system/mars-camera.service) ;;
     etc/mars/*) echo "$lib/mars/root/${f#etc/mars/}" ;;
     etc/pacman.d/hooks/*) echo "$share/libalpm/hooks/${f#etc/pacman.d/hooks/}" ;;
     # same names as systemd's own, which these override: only /etc can

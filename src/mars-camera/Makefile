@@ -6,7 +6,8 @@
 #                        v4l2src for a USB camera, a linked device's H.264; its settings file
 #                        applies live
 # setup.sh runs `make`; root/apply.sh installs build/ into /usr/lib/mars-camera. A package runs
-# `make install PREFIX=/usr DESTDIR=...`, which puts both in $(PREFIX)/lib/mars-camera.
+# `make install PREFIX=/usr DESTDIR=...`, which puts both in $(PREFIX)/lib/mars-camera and the
+# service, its system user, udev rule and module settings from root/etc under $(PREFIX)/lib.
 CC     ?= cc
 CFLAGS ?= -O2
 CFLAGS += -std=c11 -Wall -Wextra -D_GNU_SOURCE
@@ -16,6 +17,8 @@ LDFLAGS += -pie -Wl,-z,relro,-z,now
 OUT     = build
 PREFIX ?= /usr
 LIBDIR  = $(DESTDIR)$(PREFIX)/lib/mars-camera
+SYSLIB  = $(DESTDIR)$(PREFIX)/lib
+ROOT    = ../../root/etc
 DAEMON  = main.c cameras.c streams.c control.c feed.c
 
 all: $(OUT)/mars-camerad $(OUT)/mars-camera-stream
@@ -37,6 +40,11 @@ $(OUT)/mars-camera-stream: stream.c camera.h denoise.h $(OUT)/denoise.o Makefile
 install: all
 	install -Dm755 $(OUT)/mars-camerad $(LIBDIR)/mars-camerad
 	install -Dm755 $(OUT)/mars-camera-stream $(LIBDIR)/mars-camera-stream
+	install -Dm644 $(ROOT)/systemd/system/mars-camera.service $(SYSLIB)/systemd/system/mars-camera.service
+	install -Dm644 $(ROOT)/sysusers.d/mars-camera.conf $(SYSLIB)/sysusers.d/mars-camera.conf
+	install -Dm644 $(ROOT)/modprobe.d/mars-camera.conf $(SYSLIB)/modprobe.d/mars-camera.conf
+	install -Dm644 $(ROOT)/modules-load.d/mars-camera-loopback.conf $(SYSLIB)/modules-load.d/mars-camera-loopback.conf
+	install -Dm644 $(ROOT)/udev/rules.d/73-mars-camera.rules $(SYSLIB)/udev/rules.d/73-mars-camera.rules
 
 clean:
 	rm -rf $(OUT)
