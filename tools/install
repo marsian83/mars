@@ -277,6 +277,25 @@ lay_out() {
   # uwsm sources uwsm/env-DESKTOP.d/* from every XDG config and data folder, /usr/share first
   # and ~/.config last, so the person's own env files win
   render uwsm/.config/uwsm/env.in "$P/share/uwsm/env-hyprland.d/50-mars"
+
+  # Mars's defaults for the shell and a few apps, under the person's own file. zsh, foot and
+  # Ghostty read a small file in home that loads them (mars-first-login makes it); btop, VS Code
+  # and the Electron wrappers read only their own file, which mars-first-login copies from here
+  # once. GTK and makepkg read a system layer themselves (a dev prefix's etc: XDG_CONFIG_DIRS
+  # below, and the makepkg.conf mars-first-login makes).
+  place zsh/zshrc "$P/share/mars/zsh/zshrc"
+  place zsh/.zshrc "$P/share/mars/zsh/setup.zsh"
+  place zsh/.oh-my-zsh/custom/aliases.zsh "$P/share/mars/zsh/aliases.zsh"
+  place zsh/user-zshrc "$P/share/mars/zsh/user-zshrc"
+  place ghostty/.config/ghostty/config "$P/share/mars/ghostty/config"
+  place foot/.config/foot/foot.ini "$P/share/mars/foot/foot.ini"
+  place btop/.config/btop/btop.conf "$P/share/mars/btop/btop.conf"
+  files vscode/.config/Code/User "$P/share/mars/vscode"
+  place vscode/.config/code-flags.conf "$P/share/mars/vscode/code-flags.conf"
+  place electron/.config/electron-flags.conf "$P/share/mars/electron/electron-flags.conf"
+  place gtk/.config/gtk-3.0/settings.ini "$E/xdg/gtk-3.0/settings.ini"
+  place gtk/.config/gtk-4.0/settings.ini "$E/xdg/gtk-4.0/settings.ini"
+  place mars/.config/pacman/makepkg.conf "$E/makepkg.conf.d/mars.conf"
 }
 
 # The activation files for names other packages also serve (share/mars/dbus), put in front for
@@ -294,10 +313,12 @@ dev_extras() {
   claimed_dbus_names
   write_file "$P/share/mars/dev-checkout" <<<"$repo"
   write_file "$config/environment.d/50-mars.conf" <<EOF
-# Mars from a dev prefix (make dev-install in $repo): its programs and files ahead of /usr's
+# Mars from a dev prefix (make dev-install in $repo): its programs and files ahead of /usr's,
+# its etc/xdg (GTK's settings, the portals) ahead of /etc/xdg
 MARS_PREFIX=$PREFIX
 PATH=$PREFIX/lib/mars/shims:$PREFIX/lib/mars/bin:$PREFIX/bin:\${PATH}
 XDG_DATA_DIRS=$PREFIX/share:\${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
+XDG_CONFIG_DIRS=$SYSCONFDIR/xdg:\${XDG_CONFIG_DIRS:-/etc/xdg}
 EOF
 }
 

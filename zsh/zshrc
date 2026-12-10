@@ -1,0 +1,7 @@
+# Mars's zsh settings, which ~/.zshrc loads (zsh/user-zshrc is the one mars-first-login makes):
+# the shell's setup and Oh My Zsh (setup.zsh), then Mars's aliases, after Oh My Zsh's so they
+# win over them. The person's own lines in ~/.zshrc come after both.
+_mars_zsh=${${(%):-%x}:h}
+source $_mars_zsh/setup.zsh
+source $_mars_zsh/aliases.zsh
+unset _mars_zsh
