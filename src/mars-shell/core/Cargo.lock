@@ -979,6 +979,7 @@ dependencies = [
  "mars-core-handlers",
  "mars-core-history",
  "mars-core-hypr-socket",
+ "mars-core-idle",
  "mars-core-inbox",
  "mars-core-keyring",
  "mars-core-kit",
@@ -1209,6 +1210,19 @@ dependencies = [
  "mars-core-proto",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-idle"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
