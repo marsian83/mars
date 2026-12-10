@@ -385,17 +385,33 @@ camera_programs_pending() {
   done
   return 0
 }
-install_camera_program() {
+# install_camera_file NAME MODE [SHA256]: build/NAME copied in root-owned, only when it is
+# the file SHA256 pins if one is given
+install_camera_file() {
   local temporary
   temporary=$(mktemp) || return 1
   if camera_program "$1" >"$temporary" && [ -s "$temporary" ] &&
-    install -D -m755 -o root -g root "$temporary" "$camera_lib/$1"; then
+    { [ -z "${3:-}" ] || sha256sum -c --status <<<"$3  $temporary"; } &&
+    install -D -m"$2" -o root -g root "$temporary" "$camera_lib/$1"; then
     rm -f "$temporary"
   else
     rm -f "$temporary"
     return 1
   fi
 }
+# Auto framing's face finder, which src/mars-camera/face-model.sh downloaded into the build
+# folder as face-finder.onnx: installed only as the file src/mars-camera/face-model pins (its
+# sha256), read as the owner like the programs. Without it the streams run as before, with
+# Auto framing unavailable. Each file is hashed at most once: the installed one first, the
+# built one only when that differs. A finder under another name is an earlier pin's.
+face_model=face-finder.onnx
+read -r face_model_sha _ 2>/dev/null <src/mars-camera/face-model
+face_model_pending() {
+  [ -n "$face_model_sha" ] && camera_program_ok "$face_model" &&
+    ! sha256sum -c --status <<<"$face_model_sha  $camera_lib/$face_model" 2>/dev/null &&
+    [ "$(camera_program "$face_model" | sha256sum)" = "$face_model_sha  -" ]
+}
+stale_face_models() { find "$camera_lib" -maxdepth 1 -name '*.onnx' ! -name "$face_model" 2>/dev/null; }
 # .built is the last thing intel.sh writes: a folder without it is mid-build. The stamp is its
 # content and a list of every file (path, type, size, time, link target), recorded at install:
 # the copy differs from the owner's folder (links out are dropped), so the two aren't compared
@@ -491,6 +507,9 @@ if [ "$mode" = check ]; then
     pending+=("$camera_lib/$p (the camera service)")
   done
   intel_pending && pending+=("$camera_lib/intel (Intel's camera stack, from ~/.local/opt/mars-camera)")
+  face_model_pending && pending+=("$camera_lib/$face_model (Auto framing's face finder)")
+  stale_models=$(stale_face_models)
+  [ -n "$stale_models" ] && pending+=("remove $(tr '\n' ' ' <<<"$stale_models")(an earlier face finder)")
   [ -n "$(camera_acl_nodes)" ] && pending+=("the cameras stop being open to the logged-in user (apps get them through the camera service)")
   { [ -x $camera_lib/mars-camerad ] || [ -n "$(camera_programs_pending)" ]; } &&
     ! systemctl is-enabled -q mars-camera.service 2>/dev/null && pending+=("enable mars-camera.service (every camera)")
@@ -886,11 +905,20 @@ done
 # The camera service: its programs and Intel's stack copied in (see camera_lib above), then
 # started again on what changed, which turns a camera in use off for a moment
 for p in $(camera_programs_pending); do
-  if install_camera_program "$p"; then camera_restart=1; else pkg_failed=1; fi
+  if install_camera_file "$p" 755; then camera_restart=1; else pkg_failed=1; fi
 done
 if intel_pending; then
   if install_intel; then camera_restart=1; else echo "couldn't copy $intel_built" >&2; pkg_failed=1; fi
 fi
+if face_model_pending; then
+  if install_camera_file "$face_model" 644 "$face_model_sha"; then
+    camera_restart=1
+  else
+    echo "couldn't install $face_model" >&2
+    pkg_failed=1
+  fi
+fi
+stale_face_models | xargs -r rm -f
 if [ -x $camera_lib/mars-camerad ]; then
   systemctl is-enabled -q mars-camera.service || systemctl enable -q mars-camera.service
   if own_kernel && { [ $camera_restart = 1 ] || ! systemctl is-active -q mars-camera.service; }; then

@@ -203,7 +203,8 @@ void on_feed_arrived(struct daemon *d)
 	if (fd < 0)
 		return;
 	uid_t uid;
-	if (!peer_allowed(fd, &uid)) {
+	pid_t pid;
+	if (!peer_allowed(fd, &uid, &pid)) {
 		close(fd);
 		return;
 	}

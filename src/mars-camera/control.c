@@ -92,12 +92,13 @@ static bool write_conf(const char *path, enum kind kind, const double *values)
 	return true;
 }
 
-void read_effects(struct camera *c)
+void read_switches(struct camera *c)
 {
 	double values[SETTING_COUNT];
 	bool have[SETTING_COUNT];
 	read_settings(c->conf_path, c->kind, values, have);
 	c->effects = values[SETTING_EFFECTS] != 0;
+	c->framing = values[SETTING_FRAMING] != 0;
 }
 
 void make_conf(struct daemon *d, struct camera *c)
@@ -107,7 +108,7 @@ void make_conf(struct daemon *d, struct camera *c)
 	snprintf(c->conf_path, sizeof(c->conf_path), "%s/conf/%s", d->state_dir, name);
 	if (utimensat(AT_FDCWD, c->conf_path, NULL, AT_SYMLINK_NOFOLLOW) < 0 && errno != ENOENT)
 		say("%s: %s: %s", c->key, c->conf_path, strerror(errno));
-	read_effects(c);
+	read_switches(c);
 }
 
 static bool conf_in_use(const struct daemon *d, const char *name)
@@ -287,13 +288,14 @@ static bool on_seat(uid_t uid)
 	return uid == 0 || sd_uid_is_on_seat(uid, 1, SEAT) > 0;
 }
 
-bool peer_allowed(int fd, uid_t *uid)
+bool peer_allowed(int fd, uid_t *uid, pid_t *pid)
 {
 	struct ucred peer;
 	socklen_t length = sizeof(peer);
 	if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &length) < 0 || length != sizeof(peer))
 		return false;
 	*uid = peer.uid;
+	*pid = peer.pid;
 	return on_seat(peer.uid);
 }
 
@@ -322,6 +324,9 @@ void on_login(struct daemon *d)
 		say("feed: uid %u left the seat", (unsigned)d->feed_uid);
 		d->feed_broken = true;
 	}
+	for (int i = 0; i < MOST_CAMERAS; i++)
+		if (d->cameras[i].used && d->cameras[i].let_in_count > 0)
+			allow_preview(d, &d->cameras[i]);
 }
 
 static int64_t now_ms(void)
@@ -409,6 +414,27 @@ void notice(struct daemon *d, const char *format, ...)
 			client_send(&d->clients[i], line, (size_t)length);
 }
 
+static const char *framing_shown(const struct camera *c)
+{
+	if (!c->effects)
+		return "off";
+	if (strcmp(c->framing_said, CAMERA_FRAMING_UNAVAILABLE) == 0)
+		return CAMERA_FRAMING_UNAVAILABLE;
+	return c->framing ? "on" : "off";
+}
+
+static size_t write_viewers(const struct daemon *d, const struct camera *c, char *text, size_t size)
+{
+	int index = (int)(c - d->cameras);
+	size_t length = 0;
+	for (int i = 0; i < MOST_CLIENTS && length < size; i++) {
+		const struct client *cl = &d->clients[i];
+		if (cl->fd >= 0 && cl->preview == index)
+			length += (size_t)snprintf(text + length, size - length, "%s%d", length ? "," : "", (int)cl->pid);
+	}
+	return length;
+}
+
 static void snapshot(const struct daemon *d, char *text, size_t size)
 {
 	size_t length = (size_t)snprintf(text, size, "off\t%d\n", d->off);
@@ -421,9 +447,13 @@ static void snapshot(const struct daemon *d, char *text, size_t size)
 			continue;
 		bool live = c->w.pid > 0;
 		const char *engine = live && c->w.engine[0] ? c->w.engine : c->failed ? "failed" : "none";
-		length += (size_t)snprintf(text + length, size - length, "camera\t%s\t%s\t%s\t%s\t%d\t%u\t%d\t%s\n",
+		length += (size_t)snprintf(text + length, size - length, "camera\t%s\t%s\t%s\t%s\t%d\t%u\t%d\t%s\t%s\t",
 					   c->key, kind_name(c->kind), c->shown_name, c->device_path, live,
-					   c->readers + (unsigned)c->previews, c->effects, engine);
+					   c->readers + (unsigned)c->previews, c->effects, engine, framing_shown(c));
+		if (length < size)
+			length += write_viewers(d, c, text + length, size - length);
+		if (length < size)
+			length += (size_t)snprintf(text + length, size - length, "\n");
 	}
 	if (length < size)
 		snprintf(text + length, size - length, "end\n");
@@ -477,13 +507,24 @@ static bool has_uid(const uid_t *uids, int count, uid_t uid)
 	return false;
 }
 
-static void follow_previewers(struct camera *c, const uid_t *uids, int count)
+static void tell_gate(const struct camera *c, char what)
 {
-	bool shrank = false;
-	for (int i = 0; i < c->let_in_count && !shrank; i++)
-		shrank = !has_uid(uids, count, c->let_in[i]);
-	if (shrank) {
-		if (c->w.pid > 0 && !c->w.stopping) {
+	ssize_t wrote = c->w.gate >= 0 ? write(c->w.gate, &what, 1) : 0;
+	(void)wrote;
+}
+
+static bool follow_previewers(struct camera *c, const uid_t *uids, int count)
+{
+	bool left = false, lost_the_seat = false;
+	for (int i = 0; i < c->let_in_count; i++) {
+		if (has_uid(uids, count, c->let_in[i]))
+			continue;
+		left = true;
+		lost_the_seat = lost_the_seat || !on_seat(c->let_in[i]);
+	}
+	bool streaming = c->w.pid > 0 && !c->w.stopping;
+	if (lost_the_seat || (left && count > 0)) {
+		if (streaming) {
 			say("%s: a viewer left; its stream starts again so the preview ends", c->key);
 			stop_writer(c);
 		}
@@ -492,6 +533,7 @@ static void follow_previewers(struct camera *c, const uid_t *uids, int count)
 	for (int i = 0; i < count; i++)
 		if (!has_uid(c->let_in, c->let_in_count, uids[i]) && c->let_in_count < MOST_CLIENTS)
 			c->let_in[c->let_in_count++] = uids[i];
+	return left;
 }
 
 void allow_preview(struct daemon *d, struct camera *c)
@@ -500,15 +542,15 @@ void allow_preview(struct daemon *d, struct camera *c)
 		return;
 	uid_t uids[MOST_CLIENTS];
 	int count = previewers(d, c, uids, MOST_CLIENTS);
-	follow_previewers(c, uids, count);
+	bool left = follow_previewers(c, uids, count);
 	set_acl(c->preview_folder, ACL_TYPE_ACCESS, "rwx", uids, count, "--x");
 	set_acl(c->preview_folder, ACL_TYPE_DEFAULT, "rw-", uids, count, "rw-");
 	if (!c->preview_ready || c->w.pid <= 0)
 		return;
 	set_acl(c->preview_path, ACL_TYPE_ACCESS, "rw-", uids, count, "rw-");
-	char share = CAMERA_GATE_SHARE;
-	ssize_t wrote = c->w.gate >= 0 ? write(c->w.gate, &share, 1) : 0;
-	(void)wrote;
+	tell_gate(c, CAMERA_GATE_SHARE);
+	if (left && !c->w.stopping)
+		tell_gate(c, CAMERA_GATE_HANG_UP);
 }
 
 static void share_preview(struct daemon *d, struct camera *c)
@@ -633,7 +675,7 @@ static void do_set(struct daemon *d, struct client *cl, char *fields)
 		reply(cl, "err\tcan't save: %s", strerror(errno));
 		return;
 	}
-	read_effects(c);
+	read_switches(c);
 	reply(cl, "ok");
 }
 
@@ -745,12 +787,13 @@ void on_client_arrived(struct daemon *d)
 	int fd;
 	while ((fd = accept4(d->listener, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK)) >= 0) {
 		uid_t uid;
-		struct client *cl = peer_allowed(fd, &uid) ? slot_for(d, uid) : NULL;
+		pid_t pid;
+		struct client *cl = peer_allowed(fd, &uid, &pid) ? slot_for(d, uid) : NULL;
 		if (!cl) {
 			close(fd);
 			continue;
 		}
-		*cl = (struct client){ .fd = fd, .uid = uid, .since_ms = now_ms(), .preview = -1 };
+		*cl = (struct client){ .fd = fd, .uid = uid, .pid = pid, .since_ms = now_ms(), .preview = -1 };
 	}
 }
 

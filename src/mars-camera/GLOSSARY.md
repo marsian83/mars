@@ -1,7 +1,7 @@
 # mars-camera
 
 Owns the cameras on the machine. Today that is the built-in camera's stream, its picture
-settings (Settings > Camera) and the camera key. The gate, the indicator and auto framing are
+settings (Settings > Camera), its effects and the camera key. The gate and the indicator are
 design that has no code yet; their entries start with "Planned:".
 
 ## Words that exist today
@@ -48,6 +48,22 @@ The slider that averages the still parts of the picture over several frames, so 
 shrinks. It costs some processor time; Off at zero.
 _Avoid_: denoise (the code word), grain removal
 
+**Effects**:
+One switch per camera: everything done to a camera's picture (the look, noise reduction, Auto
+framing), on by default for the built-in camera and phones, off for USB devices.
+_Avoid_: enhancements, filters, processing
+
+**Auto framing**:
+The effect that keeps the people in view centred by slowly panning and zooming a crop of the
+picture every app gets (the preview shows it on its half with the look). A switch inside
+Effects.
+_Avoid_: follow me, framing (in text for people)
+
+**Face finder**:
+The small model Auto framing uses to find faces, a few times a second on a small copy of the
+picture. Without it Auto framing is unavailable and the picture stays whole.
+_Avoid_: face detector, AI, YuNet (the code's word)
+
 **Usage**:
 The Settings > Camera readout of what the camera stream costs: processor, memory and, where the
 machine can tell, laptop power.
@@ -64,13 +80,3 @@ _Avoid_: proxy, broker
 Planned: the camera icon on the bar, and on the lock screen, shown whenever any camera's
 picture reaches an app. The light that cannot be hidden, for cameras without one.
 _Avoid_: dot, LED, privacy dot
-
-**Effects**:
-Planned as one switch per camera: everything done to a camera's picture (the look, noise
-reduction, auto framing), on by default for the built-in camera and phones, off for USB devices.
-Today the settings above apply to the built-in camera's stream without that switch.
-_Avoid_: enhancements, filters, processing
-
-**Auto framing**:
-Planned: the effect that keeps the people in view centred by slowly panning and zooming a crop.
-_Avoid_: follow me, framing

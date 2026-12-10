@@ -25,8 +25,9 @@ where it can and libcamera where it can't.
   - `control.c` serves `/run/mars-camera/control` (the session's socket), the camera key and
     each camera's settings file.
   - `feed.c` serves `/run/mars-camera/feed` (mars-link's socket).
-- `stream.c` → `mars-camera-stream`, one per live camera, run only by the daemon (it needs the
-  fds below), from `/usr/lib/mars-camera/` beside it.
+- `stream.c`, `framer.c`, `framing.c`, `faces.c` → `mars-camera-stream`, one per live camera,
+  run only by the daemon (it needs the fds below), from `/usr/lib/mars-camera/` beside it.
+  `framing.c` (where the crop goes) and `faces.c` (the face finder) are Auto framing's (below).
   `mars-camera-stream --camera KEY --kind builtin|usb|link --conf PATH [--device /dev/videoN]
   [--preview PATH]`; bad arguments exit 2.
   - At start it runs a two-frame trial through `vapostproc` (a turn, then YUY2 in system
@@ -54,8 +55,8 @@ where it can and libcamera where it can't.
   - `--kind link`: a linked device's H.264, fed by the daemon: `appsrc` → `h264parse` →
     `vah264dec` → `vapostproc name=turn` (the device's rotation and Mirror, then letterboxed
     with `add-borders`). No noise reduction (the device's own processing runs first).
-  - From there: the look (`vapostproc name=post`, the Look settings below), then YUY2 at the
-    loopback's size (`VIDIOC_G_FMT` on fd 3; the daemon set it) to the gate, and through it
+  - From there: the look (`vapostproc name=post`, the Look settings below; it also crops for
+    Auto framing, below), then YUY2 at the loopback's size (`VIDIOC_G_FMT` on fd 3; the daemon set it) to the gate, and through it
     into the loopback device for apps;
   - the preview, `shmsink` at `--preview`: NV12 960×1080, the camera alone (top) over the
     camera with the look (bottom), stacked by `vacompositor`. Its two branches stay shut
@@ -104,8 +105,11 @@ where it can and libcamera where it can't.
   move the submodule here to the new commit.
 
 setup.sh runs `make` (both binaries into `build/`, built with stack protection, `_FORTIFY_SOURCE=3`,
-PIE and full RELRO); `root/apply.sh` installs them into `/usr/lib/mars-camera/` in its password
-prompt, with the unit, the sysusers entry, the udev rule and `v4l2loopback` loaded at boot with
+PIE and full RELRO) and `face-model.sh` (Auto framing's face finder into `build/` as
+`face-finder.onnx`, at the commit and sha256 `face-model` pins); `root/apply.sh` installs them into
+`/usr/lib/mars-camera/` in its password prompt (the face finder only when its sha256 is the pinned
+one, mode 644, restarting the streams so they read it; a finder left under another name by an
+earlier pin goes), with the unit, the sysusers entry, the udev rule and `v4l2loopback` loaded at boot with
 no devices. It installs only plain files the owner owns (no links), read as the owner, and
 copies Intel's stack again when its stamp (`.built` and a list of the folder's files, kept in
 `/usr/lib/mars-camera/.intel-stamp`) changes.
@@ -243,7 +247,7 @@ in `\n`, fields are separated by TAB.
 ```
 off	0|1
 selected	KEY
-camera	KEY	KIND	NAME	/dev/videoN	LIVE	READERS	EFFECTS	ENGINE
+camera	KEY	KIND	NAME	/dev/videoN	LIVE	READERS	EFFECTS	ENGINE	FRAMING	VIEWERS
 end
 ```
 
@@ -252,7 +256,14 @@ end
 One `camera` line per present camera: KIND `builtin|usb|link`, NAME its device's name (unique,
 " 2" and so on), LIVE 1 while its stream runs, READERS the apps streaming from its device
 (v4l2loopback's client-usage count) plus previews, EFFECTS 0|1, ENGINE `intel|libcamera|v4l2|remote` while
-live, `failed` while a failed stream waits to start again, else `none`. Notices: `notice\tblocked\tKEY`,
+live, `failed` while a failed stream waits to start again, else `none`. FRAMING is what Auto
+framing does, not what was chosen: `off` while the camera's `effects` is off, `unavailable` while
+its stream said it can't run (`framing unavailable` on fd 4: no face finder, no onnxruntime, no
+VA-API, or the finder failed; forgotten when the stream starts again), else `on` or `off` as
+`framing` is set. Settings shows the choice from its own settings and uses this only to grey the
+row. VIEWERS are the process ids (`SO_PEERCRED`, when they connected; with commas, empty for
+none) holding a preview, one per preview counted in READERS: the session tells its shell's own
+preview from any other program's by them. Notices: `notice\tblocked\tKEY`,
 `notice\ton`, `notice\toff`.
 
 ### Settings
@@ -261,11 +272,11 @@ live, `failed` while a failed stream waits to start again, else `none`. Notices:
 a leading `.`, as `%XX`; a name that would pass 250 bytes, so that `.NAME.new` beside it still
 fits in 255, is cut and ends in `#` and a 64-bit FNV-1a hash of the key), `key = value` per line, by rename, holding only the values that differ
 from the defaults (no file at all when none do); the camera's stream gets the path as `--conf`
-and applies changes at once (a removed file too), except `fps` (and `effects` on a USB
-camera), which restart it as above. Names and ranges are checked against the table below
+and applies changes at once (a removed file too), except `fps` (and `effects`, and `framing` where
+Auto framing can run, on a USB camera, which change the mode it captures), which restart it as above. Names and ranges are checked against the table below
 (`settings` in `camera.h`, which both programs read) before anything is written; `effects` is
-0|1, by default 1 for the built-in camera and linked devices, 0 for USB. Effects off sets
-every picture setting to neutral (the sensor's turn and a phone's rotation stay). Missing keys
+0|1, by default 1 for the built-in camera and linked devices, 0 for USB, as is `framing` (Auto
+framing). Effects off sets every picture setting to neutral and Auto framing off (the sensor's turn and a phone's rotation stay). Missing keys
 are neutral. A camera's file is touched whenever the camera is found; a linked device's file
 unseen for 30 days goes (at start and when a new linked camera comes), and past 64 of them
 the oldest go.
@@ -284,9 +295,15 @@ the daemon sets the socket's list and tells the viewers its path. When a viewer 
 the daemon sets the folder's and the socket's lists again and sends `s` on fd 5, and the
 stream copies the list onto its shared memory again. Each new stream of the camera is told to
 its viewers again (same path). An access list doesn't end a connection or a mapping already
-made, so when a uid that the running stream has let in stops viewing (its last preview
-connection closes, or it leaves the seat), the daemon starts the stream again (gate, SIGTERM,
-started at once while someone still wants it): the old shared memory and shmsink go with it.
+made, so when a uid that the running stream has let in stops viewing, the daemon ends it:
+- While it has the seat and nobody else is viewing, the daemon sends `h` on fd 5 and the stream
+  hangs up on its viewers, so no frame reaches the shared memory any more. The stream runs on:
+  apps on the camera see no break. The uid still counts as let in, since it may keep the memory
+  mapped.
+- Once it has left the seat, or while another uid is viewing, the daemon starts the stream again
+  (gate, SIGTERM, started at once while someone still wants it): the old shared memory and
+  shmsink go with it.
+
 A uid with another preview of that camera still open is not a uid that left. The preview's
 two branches pass frames only while a viewer is connected to the shmsink and the stream's gate
 is open: shutting the gate (the camera switched off, the stream ending) stops the preview at
@@ -323,6 +340,7 @@ The keys of each camera's settings file (above). "camera" rows are the built-in 
 | `shadows` | -100–100 | 0 | camera | icamerasrc `wdr-level` 0–200 |
 | `warmth` | -100–100 | 0 | camera | 0: auto white balance; else `awb-mode=cct_range` around 4000 K + 15 K per step (Settings offers -100 cool, 50 warm, 100 extra warm) |
 | `mirror` | 0–1 | 0 | stream | flips left to right (the turn the picture takes anyway), live |
+| `framing` | 0–1 | 1 (USB 0) | stream | Auto framing (below), live (a USB camera restarts) |
 | `saturation` | 0–200 | 100 | look | |
 | `contrast` | 50–150 | 100 | look | |
 | `brightness` | -50–50 | 0 | look | |
@@ -363,6 +381,64 @@ low-light colour noise is blotchy. Thresholds follow a noise level measured ever
 - Running it on the GPU's copy instead (VA → system memory and back) cost ~7 ms more a frame
   in the download alone: VA's mapped memory is slow for the CPU to read.
 
+## Auto framing
+
+A crop that follows the people in view, after the look, for any kind of camera with effects
+on, drawn with VA-API. Apps get it, and so does the preview's half with the look; the half
+without it shows the whole picture, which is also what the face finder looks at. On the
+processor path it's unavailable: `videocrop` there changes its caps on every frame of a move,
+and the stream renegotiates each time, so a glide stutters.
+
+- Room: the stream works on the picture at the size it captured, up to twice the loopback's
+  (`FRAMING_ROOM_MOST`), and the crop is scaled to the loopback's size, so it zooms without
+  upscaling up to capture/output. A USB camera with Auto framing on (and VA-API) captures at
+  its largest mode that keeps the frame rate, up to twice the loopback's size (past the
+  loopback's size only NV12, or MJPEG where `vajpegdec` decodes it: no mode that needs a CPU
+  conversion); the built-in camera (1920x1080 into
+  1920x1080) and a phone have no room, so there the crop upscales, never past 1.3x
+  (`FRAMING_LEAST_ZOOM`). It zooms in at 1.3x or more, and once in, goes back to the whole
+  picture only when under 1.15x is wanted (`FRAMING_LEAVE_ZOOM`), so a face sitting at the edge
+  of 1.3x doesn't make it pump.
+  At a laptop's distance a face is too tall for 1.3x with that room, and the whole picture has
+  no slack to pan in, so one far enough off centre that centring it takes 1.3x is framed at 1.3x
+  with tighter room (`TIGHT_*`), and stays so until it comes too close for 1.15x.
+- Cropping: the stream puts a `GstVideoCropMeta` on each frame going into `post`
+  (`disable-passthrough=true`; a crop already on the frame is narrowed, not replaced), which
+  crops and scales in the pass the look already takes. `framing_crop` is where the crop lands:
+  even sizes, always inside the frame.
+- The face finder: YuNet (opencv_zoo, 232 KB, installed as
+  `/usr/lib/mars-camera/face-finder.onnx` whatever `face-model` pins) through onnxruntime
+  (packages.txt `onnxruntime-cpu`, loaded with `dlopen` once, the first time Auto framing is
+  switched on; its session opens then and closes when it's switched off, so a stream with it off
+  holds no session). Its input is fixed at 640x640 in the
+  file; `faces.c` rewrites the two sizes in memory (same varint length) to the thumbnail's,
+  rounded up to a multiple of 32 (320x192 for 16:9): ~4 ms a look on one thread, where
+  640x640 took ~23 ms. One intra-op thread, no spinning. Faces score
+  sqrt(cls·obj) ≥ 0.6, overlaps over 0.3 IoU go.
+- The thumbnail: a branch off the `camera` tee (`valve name=sight_gate`, a leaky one-frame
+  queue, scaled to 320 wide NV12, `appsink name=sight drop=true max-buffers=1`). The valve opens
+  only while the finder thread waits for a frame (`gst_app_sink_try_pull_sample`, up to 1 s,
+  after dropping any older one), so the branch costs nothing between looks; each sample carries
+  its caps. It is fenced at its tee pad the way the preview's branches are, so a failure in it
+  never reaches the `camera` tee. Its errors, and the finder's, make Auto framing unavailable for the stream's life
+  (logged once, `framing unavailable` on fd 4, the crop goes back to the whole picture), never
+  stop the stream.
+- When: every 0.5 s, every 0.25 s while moving or while the people framed are missing. The
+  finder runs off the streaming thread; the video path only reads where the crop is now.
+- How it moves (`framing.c`, checked by `make test`): a face counts after 1 s in view; one
+  that leaves is kept 2 s; faces under 40% of the tallest one's height are background. The
+  target is the union of the faces counted, plus a face width beside, 0.6 face heights above
+  and 1.4 below. Nothing moves while the faces stay inside the middle 70% of the crop and the
+  zoom wanted is within 1.2x; a move needs two looks in a row that agree. Pan eases over
+  1–1.5 s by distance, zoom 1.3 times as long, both capped in speed and never past the target
+  (cubic Hermite from where the crop is shown). A new move keeps the speed it had: ahead, up to
+  3 times the new move's average so it stays monotone; turned around, as much as keeps it short
+  of the move it left (halved until it fits), so it slows and turns instead of stopping dead.
+  With nobody for 3 s it drifts back to the whole picture three times slower.
+- Without the model or VA-API the stream says `framing unavailable` at start, logs why, and
+  builds no framing parts (a USB camera captures as with Auto framing off and doesn't restart
+  when it's switched); without onnxruntime it says so when Auto framing is first switched on.
+
 ## The frame rate the sensor really runs at
 
 icamerasrc delivers ~40.7 fps whatever `fps` asks for (frame durations 24.6 ms, every frame
@@ -393,6 +469,7 @@ printf 'state\n' | socat - UNIX-CONNECT:/run/mars-camera/control
 v4l2-ctl --list-devices                   one entry per camera
 ffmpeg -f v4l2 -i /dev/videoN -frames:v 1 x.png
 dkms status mars-camera
+make -C src/mars-camera test              Auto framing's motion and face-finder checks
 ~/.cache/mars/camera-install.log          intel.sh's last build
 ```
 

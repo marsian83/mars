@@ -308,6 +308,8 @@ build "mars-nightlight failed to build" make -s -C src/mars-nightlight install
 # at the next run, in its password prompt. What the old user service left: its programs, and
 # what Intel's 3A learned (now kept by the service)
 build "mars-camera failed to build" make -s -C src/mars-camera
+# Auto framing's face finder (pinned in src/mars-camera/face-model), into the same build folder
+build "Auto framing's face finder didn't download" src/mars-camera/face-model.sh
 rm -rf ~/.local/bin/mars-camera ~/.local/bin/mars-camera-stream \
   "${XDG_STATE_HOME:-$HOME/.local/state}/mars-camera"
 # hyprlock's leftovers (its canvas build, its colours): mars-ui draws the lock

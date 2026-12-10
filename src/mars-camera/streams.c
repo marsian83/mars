@@ -113,6 +113,7 @@ static void start_writer(struct daemon *d, struct camera *c)
 	if (c->preview_folder[0])
 		unlink(c->preview_path);
 	c->preview_ready = false;
+	c->framing_said[0] = '\0';
 	c->let_in_count = 0;
 	allow_preview(d, c);
 	pid_t pid = fork();
@@ -318,6 +319,8 @@ static void on_said_line(struct daemon *d, struct camera *c, const char *line)
 		c->failed = false;
 	} else if (strcmp(line, CAMERA_SAID_PREVIEW) == 0) {
 		preview_said(d, c);
+	} else if (strncmp(line, CAMERA_SAID_FRAMING " ", strlen(CAMERA_SAID_FRAMING) + 1) == 0) {
+		snprintf(c->framing_said, sizeof(c->framing_said), "%s", line + strlen(CAMERA_SAID_FRAMING) + 1);
 	} else if (strcmp(line, CAMERA_SAID_HELD) == 0 || strcmp(line, CAMERA_SAID_SHUT) == 0) {
 		w->leaving = !w->stopping;
 		w->ready = false;
