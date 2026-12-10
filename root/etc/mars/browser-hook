@@ -2,8 +2,10 @@
 """Give the Firefox family of browsers Mars's startup hook: two files in each one's folder.
 
 A browser of that family runs the AutoConfig file its prefs name (general.config.filename)
-when it starts. mars.js names mars.cfg, and mars.cfg loads ~/.local/share/mars/browser
-(startup.sys.mjs: the theme, shared settings, extensions, open tabs for the launcher). A
+when it starts. mars.js names mars.cfg, and mars.cfg loads Mars's browser folder:
+$MARS_PREFIX/share/mars/browser, else /usr/share/mars/browser, else ~/.local/share/mars/browser
+on a machine still on the old layout (startup.sys.mjs: the theme, shared settings, extensions,
+open tabs for the launcher). The browser runs it as the user; root only writes the files. A
 browser that has an AutoConfig file of its own (LibreWolf's librewolf.cfg) keeps it: mars.cfg
 runs it first. Both files belong to no package, so an update leaves them;
 /etc/pacman.d/hooks/mars-browsers.hook runs this after every install, update and removal of
@@ -41,8 +43,10 @@ pref("general.config.sandbox_enabled", false);
 # AutoConfig skips a file's first line
 CFG_JS = """\
 // Added by /usr/lib/mars/root/browser-hook. Runs the browser's own AutoConfig file first, if it has
-// one, then loads ~/.local/share/mars/browser/startup.sys.mjs. A user without that folder
-// gets a plain browser, and so does everyone if the script fails.
+// one, then loads startup.sys.mjs from the first of these folders that exists: Mars's prefix
+// (MARS_PREFIX, which a developer's session sets), /usr, then ~/.local/share/mars/browser for a
+// machine still on the old layout. A user with none of them gets a plain browser, and so does
+// everyone if the script fails.
 const marsResources = Services.io
   .getProtocolHandler("resource")
   .QueryInterface(Ci.nsIResProtocolHandler);
@@ -58,11 +62,24 @@ try {
   Cu.reportError(error);
 }
 try {
-  const folder = Services.dirsvc.get("Home", Ci.nsIFile);
-  for (const name of [".local", "share", "mars", "browser"]) {
-    folder.append(name);
+  const env = Services.env ??
+    Cc["@mozilla.org/process/environment;1"].getService(Ci.nsIEnvironment);
+  const folders = [];
+  for (const root of [env.get("MARS_PREFIX"), "/usr"]) {
+    // unset reads as "", and a relative prefix would make initWithPath throw before /usr is tried
+    if (root.startsWith("/")) {
+      const folder = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+      folder.initWithPath(`${root.replace(/\\/+$/, "")}/share/mars/browser`);
+      folders.push(folder);
+    }
   }
-  if (folder.exists()) {
+  const old = Services.dirsvc.get("Home", Ci.nsIFile);
+  for (const name of [".local", "share", "mars", "browser"]) {
+    old.append(name);
+  }
+  folders.push(old);
+  const folder = folders.find(candidate => candidate.exists());
+  if (folder) {
     marsResources.setSubstitution("mars", Services.io.newFileURI(folder));
     ChromeUtils.importESModule("resource://mars/startup.sys.mjs");
   }

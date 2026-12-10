@@ -61,6 +61,15 @@ class BrowserHook(unittest.TestCase):
         self.assertFalse((self.gone / "defaults").exists())
         self.assertTrue((self.gone / "profile-leftover").exists())
 
+    def test_the_browser_folder_comes_from_the_prefix_then_usr_then_home(self):
+        # a package install has no ~/.local/share/mars/browser, so that folder is only the last try
+        cfg = hook.CFG_JS
+        order = [cfg.index('env.get("MARS_PREFIX")'), cfg.index('"/usr"]'),
+                 cfg.index('[".local", "share", "mars", "browser"]'),
+                 cfg.index("folders.find(candidate => candidate.exists())")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("/share/mars/browser`", cfg)
+
     def test_the_pacman_hook_watches_every_browser(self):
         targets = re.findall(r"^Target = (.+)$", PACMAN_HOOK.read_text(), re.MULTILINE)
         self.assertEqual(sorted(targets),
