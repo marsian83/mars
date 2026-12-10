@@ -29,7 +29,7 @@ use glass::Look;
 use named_app::NamedApp;
 use panel_look::{PanelLook, WindowsGlass};
 
-pub(super) const TOPIC: &str = "windows";
+pub const TOPIC: &str = "windows";
 const SWITCHES: [&str; 4] = [PRESS, THROW, FOCUS_FOLLOWS_POINTER, FLOATING_SNAP];
 const SPACINGS: Choice = Choice {
     key: SPACING,
@@ -44,15 +44,15 @@ const CARRIES: Choice = Choice {
 const SHAKE: &str = "shake";
 const SHAKE_OFF_FILE: &str = "mars/shake-off";
 const CARRY_OPTION: &str = "getoption plugin:mars_fling2snap:carry";
-pub(super) const MODULE: &str = "windows";
-pub(super) const HYPRLAND_RELOADED: &str = "windows.hyprland_reloaded";
+pub const MODULE: &str = "windows";
+pub const HYPRLAND_RELOADED: &str = "windows.hyprland_reloaded";
 const INNER_GAP_OPTION: &str = "getoption general:gaps_in";
 const OUTER_GAP_OPTION: &str = "getoption general:gaps_out";
 const CLIENTS_QUERY: &str = "clients";
 const CHOICES_FILE: &str = "window-choices.lua";
 const EVAL_TIMEOUT: Duration = Duration::from_secs(1);
 
-pub(super) struct Windows;
+pub struct Windows;
 
 impl Module for Windows {
     fn id(&self) -> &'static str {

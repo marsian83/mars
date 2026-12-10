@@ -30,7 +30,6 @@ pub(super) mod theme;
 mod tripwire;
 pub(super) mod wallpaper;
 mod welcome;
-mod windows;
 
 use std::sync::Arc;
 
@@ -73,6 +72,7 @@ use mars_core_users::modules::users;
 use mars_core_viewer::modules::viewer;
 use mars_core_vpn::modules::vpn;
 use mars_core_wifi::modules::wifi;
+use mars_core_windows::modules::windows;
 
 use crate::options::{Options, Profile};
 use crate::util::arrivals::ArrivalBoard;

@@ -45,6 +45,7 @@ mars-core-users.workspace = true
 mars-core-viewer.workspace = true
 mars-core-vpn.workspace = true
 mars-core-wifi.workspace = true
+mars-core-windows.workspace = true
 mars-core-proto.workspace = true
 mars-fetch.workspace = true
 mars-picture.workspace = true

@@ -42,6 +42,7 @@ members = [
     "modules/viewer",
     "modules/vpn",
     "modules/wifi",
+    "modules/windows",
     "daemon",
     "ctl",
     "bench",
@@ -105,6 +106,7 @@ mars-core-users = { path = "modules/users" }
 mars-core-viewer = { path = "modules/viewer" }
 mars-core-vpn = { path = "modules/vpn" }
 mars-core-wifi = { path = "modules/wifi" }
+mars-core-windows = { path = "modules/windows" }
 mars-textmatch = { path = "textmatch" }
 mars-fetch = { path = "fetch" }
 mars-store-catalog = { path = "storecat" }
