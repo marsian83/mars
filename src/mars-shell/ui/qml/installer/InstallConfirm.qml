@@ -14,6 +14,7 @@ InstallStep {
     readonly property var shrunk: shrinking ? (disk?.partitions ?? []).find(part => `shrink:${part.number}` === flow.option) ?? null : null
     readonly property string shrunkName: shrunk ? InstallerCodeWords.contentsName(shrunk) : ""
     readonly property var lost: plan?.lost ?? []
+    readonly property var lostShown: lost.length <= Tokens.installerLostShown ? lost : lost.slice(0, Tokens.installerLostShown - 1)
     readonly property string typed: typedField.text
     readonly property bool near: typed !== "" && typed !== word && typed.toUpperCase() === word
     property string typedBefore: ""
@@ -90,7 +91,7 @@ InstallStep {
             width: parent.width
             visible: page.lost.length > 0
             Repeater {
-                model: page.lost.slice(0, Tokens.installerLostShown)
+                model: page.lostShown
                 SettingsRow {
                     required property var modelData
                     lead: Tokens.glyphDrive
@@ -100,9 +101,9 @@ InstallStep {
                 }
             }
             SettingsRow {
-                visible: page.lost.length > Tokens.installerLostShown
-                title: Format.count(page.lost.length - Tokens.installerLostShown, "more part", "more parts")
-                value: Format.bytes(page.lost.slice(Tokens.installerLostShown).reduce((sum, part) => sum + part.size_bytes, 0))
+                visible: page.lostShown.length < page.lost.length
+                title: Format.count(page.lost.length - page.lostShown.length, "more part", "more parts")
+                value: Format.bytes(page.lost.slice(page.lostShown.length).reduce((sum, part) => sum + part.size_bytes, 0))
                 destructive: true
             }
         }

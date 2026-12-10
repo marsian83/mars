@@ -32,28 +32,47 @@ the language button on the left. Pages slide as the Welcome's do. Each page is b
 it is on screen and keeps nothing itself: answers live in `InstallerFlow`. No page scrolls at
 1280x720 or larger: lists show at most six rows (`installerPickShown`) and searches narrow them.
 
+**Where the window is comes from the engine, never from flags of its own** (`InstallerFlow`):
+`place()` puts it from the state's `phase`, `needs`, `finish_pressed` and `repair` (survey phases:
+hello, or disk once the language is valid; after confirm: the first step whose answer the engine
+still `needs`, else review, or finish once Install was pressed; done and failed: finish). It runs
+when the window first holds control with a state, after a reconnect or a take over, and when a
+failure clears (after Retry). Later moves follow the phase (unfinished, repairing, failed,
+done). A reply naming `answers_missing` goes to the first of them.
+
+**Every way out of a page sends its answer first** (Continue, Back, a dot, a review line):
+`InstallerAnswers` builds the page's answers from the window's values and sends them when they
+differ from what was last accepted, or the engine doesn't hold them as valid; a refusal keeps the
+page and shows its words (`flow.problems[step]`). `InstallerFlow` sends every request, keyed by
+step, and the replies land there, never on a page (a page may be gone by then). While a request
+is out or the state's `busy` is set, Continue, Back and the dots do nothing. Passwords and
+passphrases are emptied once accepted, and on done or failed; changing the account after that
+needs the password typed again. "Use my password" sends `disk_passphrase_same_as_login`, so the
+engine copies the login password itself.
+
+**Away**: a refused hello (`proto_mismatch`: its words, and the window stops connecting), a lost
+connection (a spinner until the engine is back; the engine's data is dropped and the window is
+placed again), and another window holding control ("Installing in another window", with Take
+over sending `take_control`). The window never sends `take_control` on its own: the engine gives
+control to the first window on `hello`.
+
 | Step | Shown when | Continue does |
 |---|---|---|
-| unfinished | the engine's phase is `unfinished` (it found an earlier install) | sends `unfinished{action}` |
-| hello | first otherwise | sends `answer language`, goes to disk; needs the engine connected. "Try Mars first" quits |
-| disk | always | sends `plan`; a refused plan shows its reason under the choices |
-| confirm | after a plan | sends `confirm` with the typed word and the BitLocker tick; then the disk steps lock |
-| keyboard | after confirm | sends `answer keyboard` |
-| account | | sends `answer user`, then `answer hostname` (`<account name>-mars`) |
-| passphrase | encryption on | sends `answer disk_passphrase` |
-| recovery | encryption on | sends `recovery_key_saved` once |
-| wifi | | sends `answer wifi{copy_profile}`; Skip when not connected |
-| zone | | sends `answer timezone` |
-| copilot | | sends `answer copilot_key` (null when skipped) |
-| look | | sends `answer theme`; the whole window recolours as soon as a look is picked |
+| unfinished | the engine's phase is `unfinished` | sends `unfinished{action}` |
+| hello | first otherwise | `answer language`. Links: "Try Mars first" (`try_mars`), "Repair Mars" |
+| disk | always | sends `plan` |
+| confirm | after a plan | sends `confirm` with the typed word and the BitLocker tick |
+| keyboard | after confirm | `answer keyboard` |
+| account | | `answer user`, then `answer hostname` (from the engine's `suggest_names`) |
+| passphrase | the plan encrypts | `answer disk_passphrase`, or `disk_passphrase_same_as_login` |
+| recovery | the plan encrypts | `recovery_key_saved` while `needs` holds it |
+| wifi | the machine has a Wi-Fi device (`/sys/class/ieee80211`) | `answer wifi{copy_profile}` |
+| zone | | `answer timezone` |
+| copilot | | `answer copilot_key` (null when skipped) |
+| look | there are themes | `answer theme` |
 | review | | sends `finish` |
-| finish | after finish, when the install fails, or after an unfinished install was finished | Restart, or Retry |
-| repair | the engine's phase is `repairing` (from "Repair Mars" on hello or unfinished) | opens the picked Mars: unlock, or `repair unlock` without a secret |
-| repairUnlock | the picked Mars is encrypted | sends `repair unlock{disk, secret}` |
-| repairActions | a Mars is unlocked | Fix start-up and Reinstall order a task; Undo and Reinstall go to their page first; Open a terminal; Save the log. Leave sends `repair leave` |
-| repairUndo | | sends `repair undo_to_snapshot{snapshot, when}` |
-| repairReinstall | | sends `repair reinstall_keep_files` |
-| repairTask | a task was ordered, or one is in the state | Restart once done |
+| finish | after finish, when the install fails, or after an unfinished install was finished | Restart, or the failure's first action |
+| repair steps | the engine's phase is `repairing` | see Repair below |
 
 What decides each screen:
 
@@ -66,7 +85,7 @@ What decides each screen:
   (shrink a partition, or free space), then "Erase the whole disk". A refused option stays in the
   list, dimmed, with the refusal's words as its line. A shrink shows a size control (arrows and
   drag in 8 GB steps, Page Up/Down 64 GB, Home/End), bounded by the option's keep bounds, or by a
-  `shrink_check` result when the option needs a check first. The encryption switch is on by
+  `state.shrink_checks` result (keyed `disk/partition`) when the option needs a check first. The encryption switch is on by
   default and goes with the plan. The bar shows the disk as it will be.
 - **confirm** is built from the `plan` message and the option picked on disk: the title and
   button follow the option (erase, shrink, free space), the typed word comes from the plan
@@ -78,27 +97,29 @@ What decides each screen:
   engine's `critical` flag is on (a shrink), a toast asks to keep the charger in.
 - **keyboard** and **zone** are a search field over six suggestions. Keyboard suggestions start
   from the language's layout; zone suggestions from the zone the live system already has (unless
-  it is UTC), then the language's zone, then the same country, then the same UTC offset. Typing
-  picks the first match when the picked one falls out of the list. Down moves from the field
-  into the list; moving in the list picks; Enter continues.
-- **The live layout follows the keyboard answer.** Whenever the picked keyboard changes (on this
-  step, or through the language on hello), `LiveKeyboard.use` switches sway's layout with
+  it is UTC), then the language's zone, then the same country, then the same UTC offset. Typing never picks: with the picked one out of the list, Enter in the field picks the top
+  match and a second Enter continues. Down moves from the field into the list; moving in the
+  list picks.
+- **The live layout follows an explicit pick.** When a keyboard is picked (on this step, or
+  through the language on hello), `LiveKeyboard.use` switches sway's layout with
   `swaymsg input type:keyboard xkb_layout X` (variant cleared first, then set), so the typed
   word on confirm, the password and the passphrase come out as the keys say. Switches run one
   at a time; the last one asked wins.
-- A keyboard whose XKB layout has no console keymap in `kbd-model-map` gets `us` as its keymap
+- A keyboard whose catalog `console_keymap` is empty, or `us` for a non-US layout, starts as US
   (`startsAsUs`), and the keyboard and passphrase steps say the passphrase is typed with a US
   keyboard at start-up: the disk passphrase prompt only has the console keymap.
-- **passphrase**: "Use my password" is on by default. Every edit is measured with
-  `check_passphrase` (debounced); the meter shows the reply's score. A weak or untypable
-  passphrase needs a second Continue ("Use it anyway") and is then sent with `accept_weak` /
-  `accept_untypable`. With "Use my password", the engine's `same_as_login` makes every such
-  passphrase weak, so a score above 2 is sent with `accept_weak` without asking.
+- **passphrase**: "Use my password" is on by default and sends `disk_passphrase_same_as_login`;
+  nothing is measured then, since the window no longer holds the password. A passphrase of its
+  own is measured with `check_passphrase` (debounced); the meter shows the reply's score, and
+  whether it is weak (same as the login included) is the reply's `weak`. A weak or untypable
+  passphrase needs a second Continue ("Use it anyway") and is then sent with `accept_weak` and
+  `accept_untypable`.
 - **recovery** waits for the `recovery_key` message (a spinner until then), shows the key in two
-  lines and as a QR code, and needs "I saved this key" ticked. The key stays in memory until the
+  lines and as a QR code, and needs "I saved this key" ticked while `needs` holds `recovery_key_saved`. The key stays in memory until the
   install is done, so Back can show it again.
 - **wifi** lists networks only while the page is open (every 10 s). Picking a secured network
-  opens its password field under it; Enter joins.
+  opens its password field under it; Enter joins, Stop cancels a join, and the field empties
+  when the join ends. Every `nmcli` run is killed past its limit.
 - **copilot** listens for the key itself: evdev code 193 (`KEY_F23`, the key's last code) read
   from the event's scan code, never Qt's key, because xkeyboard-config maps F23 to
   `XF86TouchpadOff`. The record is the modifiers that arrived within `installerCopilotBurstMs`
@@ -106,15 +127,15 @@ What decides each screen:
   `installerCopilotHoldMs`. The default is Dictation when `Host.dictationFits` (7 GiB of memory
   and AVX2), Right Ctrl otherwise, and the page says why.
 - **look** lists the themes in `--data`/themes as scheme cards; arrows move and pick.
-- **review** lists the answers; a line jumps back to its step, except the disk line, which is
-  locked.
-- **finish** shows, in this order of priority: the failure (phase `failed`, or an `error` after
-  confirm), "Mars is ready" (phase `done`), otherwise "Setting up Mars…" with a spinner, shown
-  only after 300 ms so an install that is already done goes straight to ready. No percentage,
-  and no word about copying except on the failure screen, whose title names copying only when
-  the failed step is `write_image`; its line names the step and the disk effect, and the safe
-  changes (`changed_safely`) are listed. Save the log offers the FAT, exFAT or ext4 partitions
-  on USB disks.
+- **review** is built from the state's `answers` (a refused answer shows its problem, a missing
+  one says so) and the disk line from the plan; a line goes back to its step, except the disk.
+- **finish** shows, in this order of priority: the failure (`state.failure`), "Mars is ready"
+  (phase `done`; the passphrase line follows the plan's `encrypt`), otherwise "Setting up Mars…"
+  with a spinner, shown only after 300 ms. No percentage, and no word about copying except on the
+  failure screen, whose title names copying only when the failed step is `write_image`; its line
+  names the error, the step, the failed check and the disk effect. Every failure action has a
+  control: Continue is Retry, else Cancel, else Power off; the others are footer buttons. Save the
+  log offers only the engine's `log_targets`.
 
 **Repair** has its own steps: while the phase is `repairing` (or a repair step is shown) the step
 list is the repair one, with no dots. Back follows the repair, not the list: unlock goes to
@@ -130,11 +151,9 @@ that starts mid-repair opens at the task, the actions or the list, by what `repa
 - Undo lists the newest `installerUndoShown` points (`undo_points`, newest first) with their
   date in the live system's zone and the kernel; "Restart when it's set up" sends `when: now`,
   and the window sends `restart` once the task is done.
-- Open a terminal runs `repair.terminal.argv` in `foot` (in the image as the rescue terminal,
-  drawn on the CPU), through `RepairTerminal`; sway's rule makes it full screen over the
-  installer, and the installer shows again when it closes. The window runs as `mars-live`, so
-  the command must be one that user may run: `nsenter` into the engine's namespace needs root,
-  which the engine has to provide.
+- Open a terminal asks the engine, which runs a root shell in the unlocked Mars on a free VT and
+  switches to it; while `repair.terminal.open`, the actions page says "A terminal is open on
+  screen N. Type exit there to come back."
 - The engine refuses `rescan` while repairing, so a USB stick plugged in after Repair started
   isn't offered for the log until Repair is left.
 
@@ -143,18 +162,12 @@ Continue is on), Escape goes back. Every control has an accessible name and role
 
 ## Where the data comes from
 
-`Catalog` reads everything at start, on its own thread, and the lists arrive together
-(`Catalog.listed`):
-
-- keyboards: xkb's `/usr/share/X11/xkb/rules/base.xml` (every layout and variant), each paired
-  with its console keymap from systemd's `/usr/share/systemd/kbd-model-map` (layout+variant
-  first, then the layout alone, then `us`);
-- zones: Qt's time zone list (the system's tzdata), only the `Area/City` ones plus UTC, with the
-  country and the UTC offset now;
-- locales: the UTF-8 lines of `/usr/share/i18n/SUPPORTED`, the list the engine checks a language
-  against. The language menu offers only the languages of `InstallerWords.languages` found there.
-- themes: `--data`/themes, read at once on first use, since the window's colours need them on
-  its first frame.
+`Catalog` turns the engine's `catalog` fact (the lists the engine checks answers against) into
+rows: keyboards with an id, `startsAsUs` and the layout as a short name; zones with their city,
+the country's name (from `country_code`, through Qt) and the UTC offset now; the locales. The
+language menu offers only the languages of `InstallerWords.languages` found there. Themes come
+from `--data`/themes, read at once on first use, since the window's colours need them on its
+first frame.
 
 `LiveKeyboard.copilotDevice` names the keyboard the Copilot key record points at, as Hyprland
 names devices (the kernel's name, lowercase, spaces as dashes). Qt on Wayland does not say which
@@ -172,28 +185,25 @@ open.
 
 Wire rules and types in `src/mars-installer/proto`: one compact JSON
 object per line, `t` on every message. `Engine` (`src/installer/engineclient.*`) connects with
-backoff, sends `hello{proto: 1, role: "gui"}` and `take_control`, and keeps:
+backoff and sends `hello{proto: 2, role: "gui"}`; a refused hello is kept (`refusedHello`) and
+the window stops reconnecting. It keeps:
 
 | Message in | Kept as |
 |---|---|
-| `state` | `Engine.state` (replaced) |
-| `state_patch` | merged into `Engine.state` (RFC 7396) |
+| `state` / `state_patch` | `Engine.state` (replaced / merged, RFC 7396) |
+| `control` | `Engine.inControl`, `Engine.elsewhere` |
 | `scan` | `Engine.machine` |
-| `plan` | `Engine.plan` (`plan_id`, `plan`, `bitlocker_ack`) |
-| `shrink_check` | `Engine.shrinkCheck` |
-| `passphrase_strength` | `Engine.strength` (matched to the request by `id`) |
+| `plan` | `Engine.plan` |
+| `catalog` | `Engine.catalog`, read by `Catalog` |
+| `log_targets` | `Engine.logTargets` |
 | `recovery_key` | `Engine.recoveryKey` |
-| `error` | `Engine.failure` |
 | `unfinished` | `Engine.unfinished` |
-| `control` | `Engine.inControl` |
+| `passphrase_strength`, `suggested_names` | held by id and given to that request's reply as `data` |
 | `reply` | resolves the request's callback: ok unless it carries `refused` |
 
-Read from the state: `phase`, `critical`. Requests sent: `plan`, `check_shrink`, `confirm`,
-`check_passphrase`, `answer` (language, keyboard, user, hostname, disk_passphrase, wifi,
-timezone, copilot_key, theme), `recovery_key_saved`, `finish`, `retry`, `unfinished`,
-`restart`, `save_log`, `rescan`, `repair`. Not sent yet: `cancel`, `power_off`, and
-`secure_boot_after_first_start`. A lost connection fails every waiting request with
-`refused{code: "disconnected"}`.
+Everything from the engine is dropped when the connection goes, and each line read is zeroed
+once parsed. A lost connection fails every waiting request with `refused{code: "disconnected"}`.
+Not sent yet: `secure_boot_after_first_start`.
 
 ## Words
 
@@ -204,28 +214,32 @@ Wi-Fi failures. `InstallerCodeWords.qml` holds the words for the engine's codes,
 code family: disk refusals (`refusals`), request refusals (`refused`), answer problems
 (`problems`), what is still needed (`needs`), step errors (`errors`), the step a failure
 stopped in (`steps`), disk effects (`effects`), safe changes (`changes`) and partition contents
-(`contents`), undo points (`undoPoints`) and repair tasks (`jobs`). A new engine code needs its words there; an unknown code falls back to a general
-line.
+(`contents`), undo points (`undoPoints`) and repair tasks (`jobs`). A new engine code needs its words there; an unknown code gets a neutral line naming the code, and a
+safe change with no words is left out.
 
 ## Files
 
 - `InstallerApp.qml`: the window, wallpaper, card, toast and menu; the window-wide keys.
-- `InstallerFlow.qml`: the answers, the step list, moving between steps, and the Copilot key
-  record.
+- `InstallerFlow.qml`: the window's values, the step list, placing and moving, and requests.
+- `InstallerAnswers.qml`: each step's answers and whether they still need sending.
+- `InstallerRepairFlow.qml`: the repair's picked Mars, ordering a task, the restart after an undo.
+- `InstallerCopilotKey.qml`: the Copilot key record.
 - `InstallerCard.qml`, `InstallStepSlot.qml`, `InstallStep.qml`: the card, a lazily built page, a page's
   title, line and footer state.
 - `*Page.qml`: one per step.
-- `InstallChoiceLine.qml`, `InstallOptionList.qml`, `InstallSearchPick.qml`, `InstallField.qml`, `InstallSwitchLine.qml`,
-  `InstallDiskSize.qml`: the installer's lists, fields and controls, built from `qml/design`.
-- `InstallRepair*.qml`: the repair steps. `InstallerFlow` holds what they share: the picked
-  Mars, ordering a task, the restart after an undo, the terminal, and saving the log (also
-  used by finish).
+- `InstallChoiceLine.qml`, `InstallOptionList.qml`, `InstallSearchPick.qml`, `InstallField.qml`:
+  the installer's lists and fields, built from `qml/design`. A refused choice stays pickable,
+  dimmed, and its whole reason shows under the list (`parts/installer/ChoiceNote`).
+- `InstallAway.qml`: the refused, lost and other-window screens.
+- `InstallRepair*.qml`: the repair steps.
 - `qml/design/parts/installer/StrengthMeter.qml`: the passphrase meter: four bars and a word;
   the first bar lights even at score 0, so "very weak" never reads as "not measured".
 - `src/installer/`: `main.cpp` (flags), `engineclient` (`Engine`), `installerlook` (`Look`:
   seeds the theme and corners topics), `installerhost` (`Host`: reduced motion, software
   rendering, whether Dictation fits), `catalog` (`Catalog`), `livekeyboard` (`LiveKeyboard`:
-  sway's layout, the Copilot key's device), `repairterminal` (`RepairTerminal`: the repair
-  terminal), `wifi` (`Wifi`), `zoneclock` (`Zones`: time, day and
+  sway's layout, the Copilot key's device),  `wifi` (`Wifi`), `zoneclock` (`Zones`: time, day and
   UTC offset in a zone), `qrmatrix` (`QrMatrix`: QR modules from libqrencode, in-process, so the
   key never reaches a command line).
+
+The text installer has no Copilot step: a VT can't read the key's scan codes in the way the
+record needs, so the GUI is the only front end that asks.

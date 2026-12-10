@@ -227,8 +227,8 @@ QtObject {
         case "failed":
             return "finish"
         }
-        const asking = firstAsked(state.needs ?? [])
-        return failed || (state.finish_pressed && asking === "review") ? "finish" : asking
+        const open = firstAsked(state.needs ?? [])
+        return failed || (state.finish_pressed && open === "review") ? "finish" : open
     }
     function place(): void {
         placed = true
