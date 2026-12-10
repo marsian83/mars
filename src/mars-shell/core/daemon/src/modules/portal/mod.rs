@@ -22,7 +22,7 @@ const LIVE_NAME: &str = "org.freedesktop.impl.portal.desktop.mars";
 const DEV_NAME: &str = "org.mars.DevPortal";
 const GTK4_COLORS: &str = "gtk4.css";
 
-pub(super) struct Portal;
+pub struct Portal;
 
 impl Module for Portal {
     fn id(&self) -> &'static str {

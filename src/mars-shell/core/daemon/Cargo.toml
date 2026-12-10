@@ -54,6 +54,7 @@ mars-core-notify.workspace = true
 mars-core-osd.workspace = true
 mars-core-pointer.workspace = true
 mars-core-polkit.workspace = true
+mars-core-portal.workspace = true
 mars-core-record.workspace = true
 mars-core-secureboot.workspace = true
 mars-core-session.workspace = true

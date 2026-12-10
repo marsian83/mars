@@ -1016,6 +1016,7 @@ dependencies = [
  "mars-core-osd",
  "mars-core-pointer",
  "mars-core-polkit",
+ "mars-core-portal",
  "mars-core-proto",
  "mars-core-record",
  "mars-core-secureboot",
@@ -1873,6 +1874,21 @@ dependencies = [
  "rustix",
  "serde_json",
  "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-portal"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
  "tokio",
  "zbus",
 ]

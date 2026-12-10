@@ -1,0 +1,20 @@
+[package]
+name = "mars-core-portal"
+description = "mars-core's portal module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-theme-settings.workspace = true
+futures-util.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true
