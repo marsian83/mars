@@ -46,7 +46,7 @@ impl WindowState {
     }
 }
 
-pub(in crate::modules) struct SettingsWindow {
+pub struct SettingsWindow {
     hub: Hub,
     changes: Follower,
     seen_generation: Option<u64>,
@@ -54,7 +54,7 @@ pub(in crate::modules) struct SettingsWindow {
 
 impl SettingsWindow {
     #[must_use]
-    pub(in crate::modules) fn followed(hub: &Hub) -> SettingsWindow {
+    pub fn followed(hub: &Hub) -> SettingsWindow {
         SettingsWindow {
             changes: hub.follow(&[TOPIC]),
             hub: hub.clone(),
@@ -63,19 +63,19 @@ impl SettingsWindow {
     }
 
     #[must_use]
-    pub(in crate::modules) fn open_generation(hub: &Hub) -> Option<u64> {
+    pub fn open_generation(hub: &Hub) -> Option<u64> {
         WindowState::published(hub)
             .filter(|window| window.open)
             .map(|window| window.generation)
     }
 
     #[must_use]
-    pub(in crate::modules) fn pid_started_by_core(hub: &Hub) -> Option<u32> {
+    pub fn pid_started_by_core(hub: &Hub) -> Option<u32> {
         let pid = hub.get(TOPIC)?.get("pid")?.as_u64()?;
         u32::try_from(pid).ok()
     }
 
-    pub(in crate::modules) async fn left_over(&mut self) {
+    pub async fn left_over(&mut self) {
         loop {
             if let Some(window) = WindowState::published(&self.hub) {
                 let left_over = match self.seen_generation.replace(window.generation) {

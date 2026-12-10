@@ -43,7 +43,7 @@ struct Listed {
 }
 
 #[derive(Debug, Error)]
-pub(in crate::modules) enum IndexError {
+pub enum IndexError {
     #[error("no repo: neither MARS_DOTFILES nor mars-theme's repo is there")]
     NoRepo,
     #[error("{}: {source}", path.display())]
@@ -56,13 +56,13 @@ pub(in crate::modules) enum IndexError {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::modules) enum Titles {
+pub enum Titles {
     All,
     OneWordByWordsOnly,
 }
 
 #[derive(Clone)]
-pub(in crate::modules) struct SettingsLink {
+pub struct SettingsLink {
     pub page: String,
     pub page_name: String,
     pub title: String,
@@ -109,7 +109,7 @@ impl SettingsLink {
     }
 
     #[must_use]
-    pub(in crate::modules) fn listed_on(&self, hub: &Hub) -> bool {
+    pub fn listed_on(&self, hub: &Hub) -> bool {
         let Some(topic) = &self.needs else {
             return true;
         };
@@ -126,23 +126,23 @@ impl SettingsLink {
     }
 
     #[must_use]
-    pub(in crate::modules) fn row(&self) -> Option<&str> {
+    pub fn row(&self) -> Option<&str> {
         (self.title != self.page_name).then_some(self.title.as_str())
     }
 }
 
-pub(in crate::modules) struct Match<'index> {
+pub struct Match<'index> {
     pub link: &'index SettingsLink,
     pub score: f64,
 }
 
 #[derive(Default)]
-pub(in crate::modules) struct SettingsIndex {
+pub struct SettingsIndex {
     links: Vec<SettingsLink>,
 }
 
 impl SettingsIndex {
-    pub(in crate::modules) fn current() -> IndexRead {
+    pub fn current() -> IndexRead {
         let path = util::repo_dir().map(|repo| repo.join(INDEX_IN_REPO));
         let changed_at = path
             .as_deref()
@@ -181,7 +181,7 @@ impl SettingsIndex {
         })
     }
 
-    pub(in crate::modules) fn parse(text: &str) -> Result<SettingsIndex, serde_json::Error> {
+    pub fn parse(text: &str) -> Result<SettingsIndex, serde_json::Error> {
         Ok(SettingsIndex::from_listed(serde_json::from_str(text)?))
     }
 
@@ -211,7 +211,7 @@ impl SettingsIndex {
     }
 
     #[must_use]
-    pub(in crate::modules) fn matches(
+    pub fn matches(
         &self,
         words: &[String],
         typos: Typos,

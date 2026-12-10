@@ -12,16 +12,16 @@ use tokio::process::Child;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::options::Profile;
-use crate::util::child_env::child_env;
 use crate::util::app_scope;
 use crate::util::app_scope::AppScope;
+use crate::util::child_env::child_env;
 use crate::util::user_manager::{ScopeError, UserManager};
 use crate::util::{self, xdg};
 
 const PROGRAM: &str = "mars-ui";
 const WINDOW_SLICE: &str = "app.slice";
 
-pub(in crate::modules) enum Watched {
+pub enum Watched {
     Child(Child),
     Adopted { pid: i32, exited: AsyncFd<OwnedFd> },
 }
@@ -30,19 +30,21 @@ fn held_by_another(lock: &File) -> bool {
     rustix::fs::flock(lock, FlockOperation::NonBlockingLockShared).is_err()
 }
 
-pub(in crate::modules) fn lock_path(ctx: &Ctx, lock_file: &str) -> PathBuf {
+#[must_use]
+pub fn lock_path(ctx: &Ctx, lock_file: &str) -> PathBuf {
     let folder = ctx.opts.socket.parent().unwrap_or(&ctx.opts.dir);
     folder.join(lock_file)
 }
 
-pub(in crate::modules) fn is_focused(ctx: &Ctx, app_id: &str) -> bool {
+#[must_use]
+pub fn is_focused(ctx: &Ctx, app_id: &str) -> bool {
     ctx.hub
         .get("hypr.active")
         .is_some_and(|active| active.get("class").and_then(Value::as_str) == Some(app_id))
 }
 
 impl Watched {
-    pub(in crate::modules) fn started(
+    pub fn started(
         ctx: &Ctx,
         app: &str,
         desktop_id: &str,
@@ -72,7 +74,8 @@ impl Watched {
         Ok(Watched::Child(child))
     }
 
-    pub(in crate::modules) fn adopted(lock_path: &Path) -> Option<Watched> {
+    #[must_use]
+    pub fn adopted(lock_path: &Path) -> Option<Watched> {
         let lock = File::open(lock_path).ok()?;
         if !held_by_another(&lock) {
             return None;
@@ -103,7 +106,7 @@ impl Watched {
         }
     }
 
-    pub(in crate::modules) fn alive(&mut self) -> bool {
+    pub fn alive(&mut self) -> bool {
         match self {
             Watched::Child(child) => matches!(child.try_wait(), Ok(None)),
             Watched::Adopted { pid, .. } => Pid::from_raw(*pid)
@@ -111,7 +114,7 @@ impl Watched {
         }
     }
 
-    pub(in crate::modules) async fn ended(&mut self) -> String {
+    pub async fn ended(&mut self) -> String {
         match self {
             Watched::Child(child) => match child.wait().await {
                 Ok(status) => status.to_string(),
