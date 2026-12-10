@@ -3,12 +3,13 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Secret;
 use tokio::fs;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::failure::erased_and_unfinished;
 use super::target::Account;
 use super::target::CopilotKey;
@@ -30,17 +31,17 @@ use super::target::swap;
 use super::target::system_files;
 use super::tool;
 use crate::devices::Devices;
+use crate::runner::ChildFd;
 use crate::runner::FINDMNT;
 use crate::runner::LOCALE_GEN;
+use crate::runner::LockedBytes;
 use crate::runner::PASSWD;
+use crate::runner::Runner;
 use crate::runner::SH;
+use crate::runner::SecretKind;
 use crate::runner::USERADD;
 use crate::runner::USERDEL;
 use crate::runner::USERMOD;
-use crate::runner::ChildFd;
-use crate::runner::LockedBytes;
-use crate::runner::Runner;
-use crate::runner::SecretKind;
 
 const CHPASSWD_FROM_FD_3: &str = "exec /usr/bin/chpasswd <&3";
 const MEMINFO: &str = "/proc/meminfo";
@@ -147,8 +148,9 @@ async fn swap_for_machine(
         .await
         .map_err(|error| failures::host_file_failed(MEMINFO, &error, effect))?;
     let Some(ram_bytes) = swap::ram_bytes(&meminfo) else {
-        return Err(StepError::new(StepErrorCode::ToolFailed, effect.clone())
-            .about(format!("{MEMINFO} names no MemTotal in kB")));
+        return Err(StepError::new(ErrorCode::ToolFailed, effect.clone())
+            .because(FailureReason::LiveFile)
+            .with_line(format!("{MEMINFO} names no MemTotal in kB")));
     };
     let free_bytes = swap::free_bytes(target.root())
         .await
@@ -247,8 +249,9 @@ async fn set_password<R: Runner>(
 ) -> Result<(), StepError> {
     let password_line =
         LockedBytes::copy_of(chpasswd_input.expose().as_bytes()).map_err(|error| {
-            StepError::new(StepErrorCode::ToolFailed, files.effect.clone())
-                .about(format!("locking memory for the account password: {error}"))
+            StepError::new(ErrorCode::ToolFailed, files.effect.clone())
+                .because(FailureReason::MemoryNotLocked)
+                .with_line(error.to_string())
         })?;
     drop(chpasswd_input);
     let call = files
@@ -315,8 +318,9 @@ async fn passwd_entry(
 }
 
 fn refused(what: &str, effect: &DiskEffect) -> StepError {
-    StepError::new(StepErrorCode::AnswerRefused, effect.clone())
-        .about(format!("{ACTION}: {what} can't be written as given"))
+    StepError::new(ErrorCode::AnswerRefused, effect.clone())
+        .because(FailureReason::AnswerNotWritable)
+        .with_line(format!("{ACTION}: {what}"))
 }
 
 fn not_as_written(why: &str, files: &TargetFiles<'_>) -> StepError {

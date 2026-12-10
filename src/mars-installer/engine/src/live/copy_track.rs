@@ -1,4 +1,6 @@
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Secret;
 
 use super::commit::variable_phase;
@@ -17,7 +19,6 @@ use crate::steps;
 use crate::steps::Argon2Cost;
 use crate::steps::FormatInputs;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::failure::erased_and_unfinished;
 use crate::steps::write_image;
 use crate::steps::write_image::WriteInputs;
@@ -188,6 +189,7 @@ impl LiveSteps {
 fn locked(secret: &Secret, effect: &DiskEffect) -> Result<LockedBytes, StepError> {
     LockedBytes::copy_of(secret.expose().as_bytes()).map_err(|error| {
         StepError::new(ErrorCode::ToolFailed, effect.clone())
-            .about(format!("locking memory for a passphrase: {error}"))
+            .because(FailureReason::MemoryNotLocked)
+            .with_line(error.to_string())
     })
 }

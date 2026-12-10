@@ -28,6 +28,7 @@ use beside_support::plan_of;
 use beside_support::windows_disk;
 use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 use mars_install_proto::Plan;
 use mars_install_proto::PlanKind;
 use mars_install_proto::PlannedShrink;
@@ -41,7 +42,6 @@ use mars_installd::plan::check_shrink_now;
 use mars_installd::runner::Interruption;
 use mars_installd::state::ShrinkTarget;
 use mars_installd::steps::StepError;
-use mars_installd::steps::StepErrorCode;
 use mars_installd::steps::shrink_neighbour;
 use mars_installd::table::GptEntry;
 
@@ -370,7 +370,7 @@ fn a_partition_already_shrunk_is_not_shrunk_again() {
     shrinking.run().unwrap();
     let after_first = shrinking.entries();
     let again = shrinking.run().unwrap_err();
-    assert_eq!(again.code, StepErrorCode::DiskChanged);
+    assert_eq!(again.code, ErrorCode::DiskChanged);
     assert_eq!(again.disk_effect, DiskEffect::Untouched);
     assert_eq!(
         shrinking.times_run(&ntfs_resize_key(shrink.new_fs_bytes)),
@@ -409,7 +409,7 @@ fn an_ext4_check_that_repaired_the_filesystem_stops_the_shrink() {
         .runner
         .reply("/usr/bin/e2fsck -f -p /dev/vda2", 1, "");
     let error = shrinking.run().unwrap_err();
-    assert_eq!(error.code, StepErrorCode::VerifyFailed);
+    assert_eq!(error.code, ErrorCode::VerifyFailed);
     assert_eq!(
         error.disk_effect,
         DiskEffect::ChangedSafely {
@@ -458,7 +458,7 @@ fn a_btrfs_mount_that_changed_its_read_only_features_fails_the_shrink() {
         &changed,
     );
     let error = shrinking.run().unwrap_err();
-    assert_eq!(error.code, StepErrorCode::VerifyFailed);
+    assert_eq!(error.code, ErrorCode::VerifyFailed);
 }
 
 #[test]
@@ -468,7 +468,7 @@ fn a_disk_that_changed_after_the_review_is_not_shrunk() {
     let shrink = shrinking.shrink();
     shrinking.rig.fake_disks.touch(DISK);
     let error = shrinking.run().unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert!(matches!(error.disk_effect, DiskEffect::Untouched));
     let writes = [
         format!(
@@ -494,7 +494,7 @@ fn a_partition_that_moved_since_the_review_is_not_shrunk() {
         }
     });
     let error = shrinking.run().unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert!(matches!(error.disk_effect, DiskEffect::Untouched));
     assert_eq!(
         shrinking.times_run(&ntfs_resize_key(shrink.new_fs_bytes)),

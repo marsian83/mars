@@ -1,9 +1,10 @@
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Plan;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use crate::devices::Devices;
 use crate::plan::ChosenDisk;
 use crate::runner::Runner;
@@ -35,18 +36,19 @@ pub(crate) async fn scanned_disk_at<R: Runner, D: Devices>(
     let (scan, beside) = scan::scan_for_beside(&ctx.runner, &ctx.devices, &ctx.system)
         .await
         .map_err(|error| {
-            StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(error.to_string())
+            StepError::new(ErrorCode::ToolFailed, effect.clone())
+                .because(FailureReason::ScanFailed)
+                .with_line(error.to_string())
         })?;
     let (_, disk) = scan
         .find_again(&chosen.id, chosen.sequence, Some(disk_path))
         .ok_or_else(|| {
-            StepError::new(StepErrorCode::DiskChanged, effect.clone())
-                .about("the disk is gone or was replugged".to_owned())
+            StepError::new(ErrorCode::DiskChanged, effect.clone()).because(FailureReason::DiskGone)
         })?;
     match beside.refusal(&disk.view.path, shrink_target) {
         Some(why) => {
-            Err(StepError::new(StepErrorCode::DiskChanged, effect.clone())
-                .about(format!("{why:?}")))
+            Err(StepError::new(ErrorCode::DiskChanged, effect.clone())
+                .with_line(format!("{why:?}")))
         }
         None => Ok(disk.clone()),
     }

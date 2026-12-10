@@ -1,11 +1,12 @@
 use mars_install_proto::BesidePlan;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Plan;
 
 use super::Prepared;
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::preflight::ConfirmedWholeDisk;
 use super::preflight::hold_inhibitor;
 use super::preflight::make_writable;
@@ -35,16 +36,13 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
     chosen: &ChosenDisk,
 ) -> Result<Prepared, StepError> {
     let Some(beside) = plan.body.beside.as_ref() else {
-        return Err(untouched(
-            StepErrorCode::DiskChanged,
-            "a whole-disk plan is prepared by preflight",
-        ));
+        return Err(untouched(ErrorCode::DiskChanged).because(FailureReason::NotThisPlan));
     };
     let judged = rejudge_beside(ctx, state, plan, chosen).await?;
     let disk = judged.disk;
     let kept = kept_entries(ctx, &disk, beside).await?;
     nvram_writes_work(&*ctx.efivars)
-        .map_err(|error| untouched(StepErrorCode::FirmwareRefused, &error.to_string()))?;
+        .map_err(|error| untouched(ErrorCode::FirmwareRefused).with_line(error.to_string()))?;
     if beside.shrink.is_some() {
         mains_power(&ctx.system.power_supplies)
             .map_err(|refusal| power_error(&refusal, DiskEffect::Untouched))?;
@@ -61,19 +59,21 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
         mode: InstallMode::Beside,
         phase: Phase::Preflight,
         shrink: beside.shrink.clone(),
-        partitions: plan.body.partitions.iter().map(RecordedPartition::from).collect(),
+        partitions: plan
+            .body
+            .partitions
+            .iter()
+            .map(RecordedPartition::from)
+            .collect(),
     };
     record
         .write(&*ctx.efivars)
         .await
-        .map_err(|error| untouched(StepErrorCode::FirmwareRefused, &error.to_string()))?;
+        .map_err(|error| untouched(ErrorCode::FirmwareRefused).with_line(error.to_string()))?;
     let read_back = NvramRecord::read(&*ctx.efivars)
-        .map_err(|error| untouched(StepErrorCode::FirmwareRefused, &error.to_string()))?;
+        .map_err(|error| untouched(ErrorCode::FirmwareRefused).with_line(error.to_string()))?;
     if read_back.as_ref() != Some(&record) {
-        return Err(untouched(
-            StepErrorCode::FirmwareRefused,
-            "the journal variable reads back different",
-        ));
+        return Err(untouched(ErrorCode::FirmwareRefused).because(FailureReason::ReadBackDiffers));
     }
     Ok(Prepared {
         target: ConfirmedWholeDisk::of(disk),
@@ -101,9 +101,6 @@ async fn kept_entries<R: Runner, D: Devices>(
     if gpt.entries.len() == beside.kept.len() && each_kept_is_there {
         Ok(gpt.entries)
     } else {
-        Err(untouched(
-            StepErrorCode::DiskChanged,
-            "the partitions on the disk are not the ones the plan keeps",
-        ))
+        Err(untouched(ErrorCode::DiskChanged).because(FailureReason::TableChanged))
     }
 }

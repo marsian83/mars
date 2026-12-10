@@ -32,6 +32,7 @@ use mars_efi::VariableName;
 use mars_efi::VariableStore;
 use mars_efi::encode_boot_numbers;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 use mars_install_proto::Plan;
 use mars_install_proto::PlanKind;
 use mars_install_proto::PlannedPartition;
@@ -47,7 +48,6 @@ use mars_installd::journal::RecordedPartition;
 use mars_installd::plan::ChosenDisk;
 use mars_installd::steps::FirmwareEntry;
 use mars_installd::steps::StepError;
-use mars_installd::steps::StepErrorCode;
 use mars_installd::steps::add_firmware_entry_on_shared_esp;
 use mars_installd::steps::esp_windows::EspFiles;
 use mars_installd::steps::esp_windows::LOADER_CONF_FILE;
@@ -238,7 +238,7 @@ fn an_append_that_reads_back_wrong_is_taken_back_out() {
         &beside.chosen(),
     ))
     .unwrap_err();
-    assert_eq!(error.code, StepErrorCode::VerifyFailed);
+    assert_eq!(error.code, ErrorCode::VerifyFailed);
     assert!(matches!(error.disk_effect, DiskEffect::RolledBack));
     assert_eq!(beside.gpt(), before);
     let delete_root = format!("/usr/bin/sfdisk --lock=yes --no-reread --delete {DISK} 6");
@@ -263,7 +263,7 @@ fn free_space_that_filled_since_the_review_is_not_written() {
         &beside.chosen(),
     ))
     .unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert!(matches!(error.disk_effect, DiskEffect::Untouched));
     assert_eq!(beside.times_run(&append_key(5)), 0);
 }
@@ -410,7 +410,7 @@ fn an_esp_that_already_holds_another_linux_loader_is_left_alone() {
     put_file(&shared.dir, LOADER_FILE, b"another linux's systemd-boot");
     let before = picture_of(&shared.dir).unwrap();
     let error = shared.put().unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert_eq!(shared.rw_mounts(), 0);
     assert_eq!(picture_of(&shared.dir).unwrap(), before);
     assert_eq!(shared.journal.record().windows_esp, None);
@@ -425,7 +425,7 @@ fn an_esp_that_windows_boot_manager_does_not_name_is_left_alone() {
         .boot_entry(0, &partuuid(0, 1), "Linux Boot Manager", LOADER_PATH);
     let before = picture_of(&shared.dir).unwrap();
     let error = shared.put().unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert_eq!(shared.rw_mounts(), 0);
     assert_eq!(picture_of(&shared.dir).unwrap(), before);
 }
@@ -435,7 +435,7 @@ fn an_esp_without_the_windows_loader_is_left_alone() {
     let mut shared = SharedEsp::new();
     fs::remove_file(shared.dir.join(WINDOWS_LOADER)).unwrap();
     let error = shared.put().unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert_eq!(shared.rw_mounts(), 0);
 }
 
@@ -445,7 +445,7 @@ fn a_loader_someone_replaced_since_is_not_removed() {
     let written = shared.put().unwrap();
     fs::write(shared.dir.join(LOADER_FILE), b"replaced since").unwrap();
     let error = shared.remove(&written).unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert_eq!(
         fs::read(shared.dir.join(LOADER_FILE)).unwrap(),
         b"replaced since"
@@ -566,8 +566,8 @@ fn an_esp_whose_device_changed_after_the_check_is_not_mounted_again() {
         }),
     );
     let error = shared.put().unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
-    let told = error.tool.unwrap().call;
+    assert_eq!(error.code, ErrorCode::DiskChanged);
+    let told = error.detail.unwrap().stderr_tail.join(" ");
     assert!(told.contains("device changed"), "{told}");
 }
 
@@ -607,8 +607,8 @@ fn a_failed_unmount_is_told_beside_the_error_it_followed() {
         }),
     );
     let error = shared.put().unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
-    let tail = error.tool.unwrap().stderr_tail;
+    assert_eq!(error.code, ErrorCode::DiskChanged);
+    let tail = error.detail.unwrap().stderr_tail;
     assert!(
         tail.iter()
             .any(|line| line.contains("cleaning up failed too") && line.contains(&umount)),

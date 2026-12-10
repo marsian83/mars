@@ -6,6 +6,8 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 use mars_install_proto::DiskChange;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::UnlockedMars;
 
 use super::live_steps::LiveSteps;
@@ -33,7 +35,6 @@ use crate::repair::stamp::stamp;
 use crate::runner::ToolCall;
 use crate::state::ProgressSink;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::machine_packages;
 use crate::steps::machine_packages::OfflineStore;
 use crate::steps::target::InstallRun;
@@ -213,6 +214,7 @@ impl LiveSteps {
                 ErrorCode::ImageDamaged,
                 format!("reading the image: {error}"),
             )
+            .because(FailureReason::ImageContents)
         })
     }
 

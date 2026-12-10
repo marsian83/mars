@@ -2,19 +2,20 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::time::Duration;
 
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Secret;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::TemporaryKey;
 use super::failure::erased_and_unfinished;
 use super::luks_dump::LuksHeader;
 use super::luks_dump::read_header;
 use super::tool;
 use crate::devices::Devices;
-use crate::runner::CRYPTSETUP;
 use crate::runner::CRYPTENROLL;
+use crate::runner::CRYPTSETUP;
 use crate::runner::ChildFd;
 use crate::runner::LockedBytes;
 use crate::runner::Runner;
@@ -215,7 +216,10 @@ async fn enrol_recovery_key<R: Runner, D: Devices>(
     }
     LockedBytes::copy_of(trimmed)
         .map(RecoveryKey)
-        .map_err(|error| verify_failed(&format!("locking memory for the recovery key: {error}")))
+        .map_err(|error| {
+            verify_failed(&format!("locking memory for the recovery key: {error}"))
+                .because(FailureReason::MemoryNotLocked)
+        })
 }
 
 async fn verify_enrolled<R: Runner, D: Devices>(
@@ -238,9 +242,10 @@ pub fn check_final_header(header: &LuksHeader) -> Result<(), StepError> {
     if slots_are_ours && has_only_our_recovery_token(header) {
         Ok(())
     } else {
-        Err(verify_failed(
-            "the key slots are not exactly the passphrase and the recovery key",
-        ))
+        Err(
+            verify_failed("the key slots are not exactly the passphrase and the recovery key")
+                .because(FailureReason::ReadBackDiffers),
+        )
     }
 }
 
@@ -316,5 +321,5 @@ fn is_recovery_key(text: &[u8]) -> bool {
 }
 
 fn verify_failed(what: &str) -> StepError {
-    StepError::new(StepErrorCode::VerifyFailed, erased_and_unfinished()).about(what.to_owned())
+    StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished()).with_line(what)
 }

@@ -1,6 +1,8 @@
 use mars_install_proto::Contents;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::SystemKind;
 
 use super::live_steps::LiveSteps;
@@ -18,7 +20,6 @@ use crate::state::Confirmed;
 use crate::state::ProgressSink;
 use crate::steps;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::target::HardwareClock;
 
 const NTFS: &str = "ntfs";
@@ -26,12 +27,16 @@ const NTFS: &str = "ntfs";
 impl LiveSteps {
     pub(super) async fn prepare(&self, install: &Confirmed) -> Result<(), StepError> {
         let chosen = chosen_for(self, &install.plan)
-            .ok_or_else(|| untouched(ErrorCode::DiskChanged, "this plan was not made here"))?;
+            .ok_or_else(|| untouched(ErrorCode::DiskChanged).because(FailureReason::NotThisPlan))?;
         self.medium_checked().await?;
         let ctx = &self.ctx;
         let scan = plan::scan_machine(ctx, &self.beside)
             .await
-            .map_err(|error| untouched(ErrorCode::ToolFailed, &error.to_string()))?;
+            .map_err(|error| {
+                untouched(ErrorCode::ToolFailed)
+                    .because(FailureReason::ScanFailed)
+                    .with_line(error.to_string())
+            })?;
         let clock = clock_for(&scan, &chosen.id, install.erases_the_disk());
         let prepared = if install.plan.body.beside.is_some() {
             steps::preflight_beside(ctx, &self.beside, &install.plan, &chosen).await?
@@ -60,13 +65,12 @@ impl LiveSteps {
         progress: ProgressSink<'_>,
     ) -> Result<(), StepError> {
         let held = self.session_for(install, &DiskEffect::Untouched).await?;
-        let session = held
-            .as_ref()
-            .ok_or_else(|| untouched(ErrorCode::DiskChanged, "no install is prepared"))?;
-        let record =
-            session.prepared.record.as_ref().ok_or_else(|| {
-                untouched(ErrorCode::DiskChanged, "a shrink needs the variable")
-            })?;
+        let session = held.as_ref().ok_or_else(|| {
+            untouched(ErrorCode::DiskChanged).because(FailureReason::NoInstallForPlan)
+        })?;
+        let record = session.prepared.record.as_ref().ok_or_else(|| {
+            untouched(ErrorCode::DiskChanged).with_line("a shrink needs the variable")
+        })?;
         steps::shrink_neighbour(
             &self.ctx,
             &self.beside,
@@ -123,11 +127,11 @@ fn medium_passed(result: Result<Option<MediumResult>, ResultFileError>) -> Resul
                 path.unwrap_or_default()
             ),
         )),
-        Ok(None) => Err(untouched(
-            ErrorCode::ToolFailed,
-            "the USB stick's check has not finished",
-        )),
-        Err(error) => Err(untouched(ErrorCode::ToolFailed, &error.to_string())),
+        Ok(None) => {
+            Err(untouched(ErrorCode::ToolFailed)
+                .with_line("the USB stick's check has not finished"))
+        }
+        Err(error) => Err(untouched(ErrorCode::ToolFailed).with_line(error.to_string())),
     }
 }
 
@@ -172,8 +176,8 @@ pub(super) fn clock_for(scan: &Scan, target: &DiskId, erases_target: bool) -> Ha
     }
 }
 
-fn untouched(code: ErrorCode, about: &str) -> StepError {
-    StepError::new(code, DiskEffect::Untouched).about(about.to_owned())
+fn untouched(code: ErrorCode) -> StepError {
+    StepError::new(code, DiskEffect::Untouched)
 }
 
 #[cfg(test)]

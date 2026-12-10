@@ -1,10 +1,10 @@
 use std::path::Path;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::disk_reads;
 use super::failure::complete_but_not_started;
 use super::target::InstalledDisk;
@@ -101,5 +101,5 @@ fn forget_nvram_record<R: Runner, D: Devices>(
 }
 
 fn journal_failed(error: &JournalError, effect: &DiskEffect) -> StepError {
-    StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(error.to_string())
+    StepError::new(ErrorCode::ToolFailed, effect.clone()).with_line(error.to_string())
 }

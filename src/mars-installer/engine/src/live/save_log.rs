@@ -7,6 +7,8 @@ use std::time::UNIX_EPOCH;
 
 use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::LogTarget;
 use mars_install_proto::Machine;
 use rustix::fs::OFlags;
@@ -26,7 +28,6 @@ use crate::runner::ToolCall;
 use crate::scan;
 use crate::scan::DeviceNumber;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::tool;
 
 const LOG_DIR: &str = "log-target";
@@ -120,5 +121,6 @@ async fn copy_log(log: &Path, folder: &Path) -> Result<(), StepError> {
 
 fn refused(why: &str) -> StepError {
     StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched)
-        .about(format!("saving the log: {why}"))
+        .because(FailureReason::LogNotSaved)
+        .with_line(why)
 }

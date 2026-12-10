@@ -2,10 +2,10 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 use mars_install_proto::PlannedPartition;
 
 use super::StepError;
-use super::StepErrorCode;
 use super::sfdisk_dump::SfdiskTable;
 use super::tool;
 use crate::runner::PARTX;
@@ -103,12 +103,12 @@ pub(super) async fn dump<R: Runner>(
     runner: &R,
     disk_path: &str,
     effect: &DiskEffect,
-    unreadable: StepErrorCode,
+    unreadable: ErrorCode,
 ) -> Result<SfdiskTable, StepError> {
     let call = ToolCall::new(SFDISK, &["--json", disk_path], TOOL_TIMEOUT);
     let output = tool::succeeded(runner, &call, effect).await?;
     SfdiskTable::parse(&output.stdout).map_err(|error| {
-        StepError::new(unreadable, effect.clone()).about(format!("sfdisk --json: {error}"))
+        StepError::new(unreadable, effect.clone()).with_line(format!("sfdisk --json: {error}"))
     })
 }
 

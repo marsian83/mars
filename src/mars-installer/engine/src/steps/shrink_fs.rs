@@ -2,13 +2,14 @@ use std::fs;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::PlannedShrink;
 use mars_install_proto::Refusal;
 use mars_install_proto::ShrinkFs;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::shrink_guard::checked_only_effect;
 use super::shrink_guard::cut_effect;
 use super::shrink_guard::repaired_effect;
@@ -19,10 +20,10 @@ use crate::runner::E2FSCK;
 use crate::runner::MOUNT;
 use crate::runner::NTFSRESIZE;
 use crate::runner::RESIZE2FS;
-use crate::runner::SYNC;
-use crate::runner::UMOUNT;
 use crate::runner::Runner;
+use crate::runner::SYNC;
 use crate::runner::ToolCall;
+use crate::runner::UMOUNT;
 use crate::scan::linux_fs::read_btrfs_super;
 use crate::scan::linux_fs::read_ext_super;
 use crate::scan::linux_fs::resize2fs_floor;
@@ -77,7 +78,7 @@ pub(crate) fn at_target(shrink: &PlannedShrink, bytes: u64) -> bool {
 }
 
 fn refused(refusal: &Refusal, effect: &DiskEffect) -> StepError {
-    StepError::new(StepErrorCode::DiskChanged, effect.clone()).about(format!("{refusal:?}"))
+    StepError::new(ErrorCode::DiskChanged, effect.clone()).with_line(format!("{refusal:?}"))
 }
 
 pub(crate) async fn read_now<R: Runner, D: Devices>(
@@ -93,9 +94,11 @@ pub(crate) async fn read_now<R: Runner, D: Devices>(
             let output = tool::succeeded(&ctx.runner, &info_call, effect).await?;
             let info =
                 parse_resize_info(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| {
-                    StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(format!(
-                        "ntfsresize --info said nothing usable about {device}"
-                    ))
+                    StepError::new(ErrorCode::ToolFailed, effect.clone())
+                        .because(FailureReason::FilesystemSize)
+                        .with_line(format!(
+                            "ntfsresize --info said nothing usable about {device}"
+                        ))
                 })?;
             Ok(FsNow {
                 bytes: info.volume_bytes,
@@ -160,8 +163,8 @@ async fn prepare_ext<R: Runner, D: Devices>(
         .block_bytes
         .filter(|block| *block > 0 && shrink.new_fs_bytes.is_multiple_of(*block))
         .ok_or_else(|| {
-            StepError::new(StepErrorCode::DiskChanged, DiskEffect::Untouched)
-                .about("the target is not a whole number of blocks".to_owned())
+            StepError::new(ErrorCode::DiskChanged, DiskEffect::Untouched)
+                .because(FailureReason::FilesystemSize)
         })?;
     let stamp = ToolCall::rewrite_in_place(E2FSCK, &["-f", "-p", device]);
     let checked = tool::finished(&ctx.runner, &stamp, &checked_only_effect()).await?;
@@ -170,7 +173,7 @@ async fn prepare_ext<R: Runner, D: Devices>(
         E2fsckExit::Repaired => {
             let repaired = repaired_effect(shrink);
             return Err(StepError::tool_failed(&stamp, &checked, repaired)
-                .with_code(StepErrorCode::VerifyFailed));
+                .with_code(ErrorCode::VerifyFailed));
         }
         E2fsckExit::Failed => {
             return Err(StepError::tool_failed(
@@ -184,8 +187,8 @@ async fn prepare_ext<R: Runner, D: Devices>(
     match floor {
         Some(floor) if floor <= shrink.new_fs_bytes => Ok(()),
         _ => Err(
-            StepError::new(StepErrorCode::DiskChanged, checked_only_effect())
-                .about("the filesystem no longer fits the planned size".to_owned()),
+            StepError::new(ErrorCode::DiskChanged, checked_only_effect())
+                .because(FailureReason::FilesystemSize),
         ),
     }
 }
@@ -223,8 +226,9 @@ async fn run_btrfs<R: Runner, D: Devices>(
     let device = shrink.path.as_str();
     let dir = ctx.work_dir.join(MOUNT_DIR);
     fs::create_dir_all(&dir).map_err(|error| {
-        StepError::new(StepErrorCode::ToolFailed, DiskEffect::Untouched)
-            .about(format!("making {}: {error}", dir.display()))
+        StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched)
+            .because(FailureReason::FolderNotMade)
+            .with_line(format!("{}: {error}", dir.display()))
     })?;
     let at = dir.to_string_lossy().into_owned();
     let mount = ToolCall::write(
@@ -249,10 +253,8 @@ async fn run_btrfs<R: Runner, D: Devices>(
     flushed?;
     let after = read_now(ctx, shrink, DirtyFlag::Refused, &cut_effect(false)).await?;
     if after.btrfs != before.btrfs {
-        return Err(
-            StepError::new(StepErrorCode::VerifyFailed, cut_effect(false))
-                .about("mounting the filesystem changed its features".to_owned()),
-        );
+        return Err(StepError::new(ErrorCode::VerifyFailed, cut_effect(false))
+            .because(FailureReason::FilesystemFeaturesChanged));
     }
     Ok(())
 }
@@ -279,7 +281,7 @@ pub(crate) async fn still_reads<R: Runner, D: Devices>(
     if at_target(shrink, now.bytes) && now.btrfs == before.btrfs {
         Ok(())
     } else {
-        Err(StepError::new(StepErrorCode::VerifyFailed, effect.clone())
-            .about("the filesystem does not read back at the planned size".to_owned()))
+        Err(StepError::new(ErrorCode::VerifyFailed, effect.clone())
+            .because(FailureReason::FilesystemSize))
     }
 }

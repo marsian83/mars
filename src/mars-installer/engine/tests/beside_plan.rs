@@ -38,6 +38,7 @@ use beside_support::windows_disk;
 use mars_install_proto::BesideKind;
 use mars_install_proto::BootPlace;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 use mars_install_proto::NamedSystem;
 use mars_install_proto::PartitionRole;
 use mars_install_proto::Plan;
@@ -56,7 +57,6 @@ use mars_installd::state::PlanRefusal;
 use mars_installd::state::PlanRequest;
 use mars_installd::state::ShrinkBounds;
 use mars_installd::state::ShrinkTarget;
-use mars_installd::steps::StepErrorCode;
 use mars_installd::units;
 use sha2::Digest;
 use sha2::Sha256;
@@ -663,7 +663,7 @@ fn a_plan_is_not_the_one_reviewed_once_the_table_changed() {
     rig.fake_disks.touch("/dev/vda");
     let changed = block_on(rejudge_beside(&ctx, &rig.state, &plan, &chosen(&rig)));
     let error = changed.unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert!(matches!(error.disk_effect, DiskEffect::Untouched));
 }
 
@@ -678,7 +678,7 @@ fn a_shrink_plan_is_not_the_one_reviewed_once_the_filesystem_changed() {
     changed.ext(EXT_DEVICE, "clean", "", BLOCKS, FREE_BLOCKS - 100);
     let ctx = changed.context();
     let error = block_on(rejudge_beside(&ctx, &state, &plan, &chosen(&changed))).unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert!(matches!(error.disk_effect, DiskEffect::Untouched));
 }
 
@@ -693,7 +693,7 @@ fn a_replugged_disk_is_not_the_one_reviewed() {
         sequence: rig.specs[0].sequence + 1,
     };
     let error = block_on(rejudge_beside(&ctx, &rig.state, &plan, &other)).unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
 }
 
 #[test]
@@ -715,5 +715,5 @@ fn a_shrink_plan_whose_new_size_fell_below_the_floor_is_not_the_one_reviewed() {
     grown.ntfs("/dev/vda3", C_MIB * MIB, 70 * GIB);
     let ctx = grown.context();
     let error = block_on(rejudge_beside(&ctx, &rig.state, &plan, &chosen(&grown))).unwrap_err();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
 }

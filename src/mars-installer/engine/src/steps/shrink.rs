@@ -1,11 +1,12 @@
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Plan;
 use mars_install_proto::PlannedShrink;
 use mars_install_proto::Progress;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::beside_disk::scanned_disk_now;
 use super::shrink_fs;
 use super::shrink_fs::FsNow;
@@ -56,8 +57,9 @@ pub async fn shrink_neighbour<R: Runner, D: Devices>(
     };
     let untouched = DiskEffect::Untouched;
     if record.mode != InstallMode::Beside || record.shrink.as_ref() != Some(shrink) {
-        return Err(StepError::new(StepErrorCode::DiskChanged, untouched)
-            .about("the journal variable is not this plan's".to_owned()));
+        return Err(
+            StepError::new(ErrorCode::DiskChanged, untouched).because(FailureReason::NotThisPlan)
+        );
     }
     plan_is_sane(shrink)?;
     mains_power(&ctx.system.power_supplies)
@@ -67,8 +69,9 @@ pub async fn shrink_neighbour<R: Runner, D: Devices>(
     let disk_path = disk.view.path.as_str();
     let gpt_before = shrink_table::read_gpt(ctx, disk_path, &untouched).await?;
     if !shrink_table::is_as_found(&gpt_before, shrink, sector) {
-        return Err(StepError::new(StepErrorCode::DiskChanged, untouched)
-            .about("the partition is not where the plan found it".to_owned()));
+        return Err(
+            StepError::new(ErrorCode::DiskChanged, untouched).because(FailureReason::TableChanged)
+        );
     }
     let fs_before = shrink_fs::read_now(ctx, shrink, DirtyFlag::Refused, &untouched).await?;
     write_phase(ctx, record, Phase::ShrinkPlanned, &untouched).await?;
@@ -95,8 +98,8 @@ fn plan_is_sane(shrink: &PlannedShrink) -> Result<(), StepError> {
         Ok(())
     } else {
         Err(
-            StepError::new(StepErrorCode::DiskChanged, DiskEffect::Untouched)
-                .about("the planned shrink does not make sense".to_owned()),
+            StepError::new(ErrorCode::DiskChanged, DiskEffect::Untouched)
+                .because(FailureReason::NotThisPlan),
         )
     }
 }
@@ -120,8 +123,9 @@ async fn shrink_filesystem<R: Runner, D: Devices>(
     let cut = cut_effect(false);
     let after = shrink_fs::read_now(ctx, shrink, DirtyFlag::SetByOurResize, &cut).await?;
     if !shrink_fs::at_target(shrink, after.bytes) {
-        return Err(StepError::new(StepErrorCode::VerifyFailed, cut)
-            .about("the filesystem is not at the planned size after the resize".to_owned()));
+        return Err(
+            StepError::new(ErrorCode::VerifyFailed, cut).because(FailureReason::FilesystemSize)
+        );
     }
     write_phase(ctx, record, Phase::ShrinkFsDone, &shrunk_effect(shrink)).await
 }
@@ -136,8 +140,11 @@ async fn verify<R: Runner, D: Devices>(
 ) -> Result<(), StepError> {
     let effect = cut_effect(true);
     let gpt_after = shrink_table::read_gpt(ctx, disk_path, &effect).await?;
-    shrink_table::verify(gpt_before, &gpt_after, shrink, sector)
-        .map_err(|why| StepError::new(StepErrorCode::VerifyFailed, effect).about(why))?;
+    shrink_table::verify(gpt_before, &gpt_after, shrink, sector).map_err(|why| {
+        StepError::new(ErrorCode::VerifyFailed, effect)
+            .because(FailureReason::ReadBackDiffers)
+            .with_line(why)
+    })?;
     let unverified = shrunk_but_neighbour_unverified(shrink);
     shrink_fs::still_reads(ctx, shrink, fs_before, &unverified).await
 }

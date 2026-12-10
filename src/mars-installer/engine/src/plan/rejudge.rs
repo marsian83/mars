@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Plan;
 use mars_install_proto::PlannedShrink;
 use mars_install_proto::Region;
@@ -22,7 +24,6 @@ use crate::scan::ScannedDisk;
 use crate::scan::Survey;
 use crate::steps::StepContext;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
 
 #[derive(Debug, Clone)]
 pub struct Rejudged {
@@ -31,8 +32,12 @@ pub struct Rejudged {
     pub disk_guid: String,
 }
 
-fn changed(why: impl Into<String>) -> StepError {
-    StepError::new(StepErrorCode::DiskChanged, DiskEffect::Untouched).about(why.into())
+fn changed(reason: FailureReason) -> StepError {
+    StepError::new(ErrorCode::DiskChanged, DiskEffect::Untouched).because(reason)
+}
+
+fn changed_by(line: String) -> StepError {
+    StepError::new(ErrorCode::DiskChanged, DiskEffect::Untouched).with_line(line)
 }
 
 pub async fn rejudge_beside<R: Runner, D: Devices>(
@@ -45,26 +50,28 @@ pub async fn rejudge_beside<R: Runner, D: Devices>(
         .body
         .beside
         .as_ref()
-        .ok_or_else(|| changed("this is not a beside plan"))?;
+        .ok_or_else(|| changed(FailureReason::NotThisPlan))?;
     let (scan, survey) = scan_filled(ctx, state).await.map_err(|error| {
-        StepError::new(StepErrorCode::ToolFailed, DiskEffect::Untouched).about(error.to_string())
+        StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched)
+            .because(FailureReason::ScanFailed)
+            .with_line(error.to_string())
     })?;
     let (index, disk) = scan
         .find_again(&chosen.id, chosen.sequence, Some(&plan.body.path))
-        .ok_or_else(|| changed("the disk is gone or was replugged"))?;
+        .ok_or_else(|| changed(FailureReason::DiskGone))?;
     let surveyed = &survey.disks[index];
     let reading = (disk.clone(), ctx.system.clone(), Arc::clone(&ctx.disks));
     let fingerprint =
         tokio::task::spawn_blocking(move || reading.2.fingerprint(&reading.0, &reading.1))
             .await
-            .map_err(|_| StepError::new(StepErrorCode::Cancelled, DiskEffect::Untouched))?
-            .map_err(|error| changed(error.to_string()))?;
+            .map_err(|_| StepError::new(ErrorCode::Cancelled, DiskEffect::Untouched))?
+            .map_err(|error| changed_by(error.to_string()))?;
     judge_again(disk, surveyed, &survey, state, plan, beside.shrink.as_ref())?;
     if boot_place(surveyed) != beside.boot {
-        return Err(changed("where the boot files go changed"));
+        return Err(changed(FailureReason::TableChanged));
     }
     if digest_of(&plan.body, &fingerprint) != plan.digest {
-        return Err(changed("the disk differs from the one reviewed"));
+        return Err(changed(FailureReason::TableChanged));
     }
     Ok(Rejudged {
         disk: disk.clone(),
@@ -82,23 +89,23 @@ fn judge_again(
     shrink: Option<&PlannedShrink>,
 ) -> Result<(), StepError> {
     if let Some(why) = disk_refusal(disk, surveyed, survey) {
-        return Err(changed(format!("{why:?}")));
+        return Err(changed_by(format!("{why:?}")));
     }
     let Some(shrink) = shrink else {
         return free_space_still_offered(surveyed, plan);
     };
     let facts = shrink_judgement(disk, surveyed, survey, state, shrink.partition)
-        .map_err(|why| changed(format!("{why:?}")))?;
+        .map_err(|why| changed_by(format!("{why:?}")))?;
     let part = surveyed
         .part(shrink.partition)
-        .ok_or_else(|| changed("the partition to shrink is gone"))?;
+        .ok_or_else(|| changed(FailureReason::TableChanged))?;
     let unchanged = part.partuuid == shrink.partuuid
         && part.start_bytes == shrink.start_bytes
         && part.size_bytes == shrink.old_size_bytes
         && facts.checked_superblock == shrink.checked_superblock
         && (facts.min_keep..=facts.max_keep).contains(&shrink.new_size_bytes);
     if facts.needs_check || !unchanged {
-        return Err(changed("the filesystem changed since it was checked"));
+        return Err(changed(FailureReason::FilesystemSize));
     }
     Ok(())
 }
@@ -110,7 +117,7 @@ fn free_space_still_offered(surveyed: &DiskSurvey, plan: &Plan) -> Result<(), St
         .iter()
         .map(|partition| partition.start_bytes)
         .min()
-        .ok_or_else(|| changed("the plan has no partitions"))?;
+        .ok_or_else(|| changed(FailureReason::NotThisPlan))?;
     let end = plan
         .body
         .partitions
@@ -126,6 +133,6 @@ fn free_space_still_offered(surveyed: &DiskSurvey, plan: &Plan) -> Result<(), St
     if offered {
         Ok(())
     } else {
-        Err(changed("the free space is no longer there"))
+        Err(changed(FailureReason::TableChanged))
     }
 }

@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 
 use super::Scope;
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::tool;
 use crate::devices::Devices;
 use crate::runner::BTRFS;
@@ -93,7 +94,7 @@ pub async fn check_subvolume_set<R: Runner, D: Devices>(
         Scope::Repair => layout_subvolumes_present(&listing),
     };
     checked.map_err(|fault| {
-        StepError::new(StepErrorCode::VerifyFailed, effect_if_not.clone()).about(fault.to_string())
+        StepError::new(ErrorCode::VerifyFailed, effect_if_not.clone()).with_line(fault.to_string())
     })
 }
 
@@ -159,7 +160,8 @@ fn top_level_subvolumes(listing: &str) -> Result<BTreeSet<String>, SubvolumeList
 
 fn make_dir(path: &Path, effect_if_not: &DiskEffect) -> Result<(), StepError> {
     fs::create_dir_all(path).map_err(|error| {
-        StepError::new(StepErrorCode::ToolFailed, effect_if_not.clone())
-            .about(format!("making {}: {error}", path.display()))
+        StepError::new(ErrorCode::ToolFailed, effect_if_not.clone())
+            .because(FailureReason::FolderNotMade)
+            .with_line(format!("{}: {error}", path.display()))
     })
 }

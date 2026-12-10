@@ -3,10 +3,10 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 use serde::Deserialize;
 
 use super::StepError;
-use super::StepErrorCode;
 use super::tool;
 pub(crate) use crate::runner::CRYPTSETUP;
 use crate::runner::Runner;
@@ -134,7 +134,7 @@ pub(crate) async fn read_header<R: Runner>(
     );
     let output = tool::succeeded(runner, &call, effect_if_not).await?;
     LuksHeader::parse(&output.stdout).map_err(|fault| {
-        StepError::new(StepErrorCode::VerifyFailed, effect_if_not.clone())
-            .about(format!("{call}: {fault}"))
+        StepError::new(ErrorCode::VerifyFailed, effect_if_not.clone())
+            .with_line(format!("{call}: {fault}"))
     })
 }

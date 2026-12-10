@@ -43,8 +43,6 @@ pub use context::StepContext;
 pub use disk_reads::DiskReads;
 pub use disk_reads::RealDiskReads;
 pub use error::StepError;
-pub use error::StepErrorCode;
-pub use error::ToolFailure;
 pub use firmware_entry::FirmwareEntry;
 pub use firmware_entry::add_firmware_entry;
 pub use firmware_entry::add_firmware_entry_on_shared_esp;

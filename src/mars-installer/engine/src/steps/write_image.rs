@@ -9,6 +9,9 @@ use std::time::Duration;
 use mars_image_writer::VerifyError;
 use mars_image_writer::WriteError;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::ErrorDetail;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Progress;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
@@ -17,18 +20,16 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::Scope;
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
-use super::ToolFailure;
 use super::failure::erased_and_unfinished;
 use super::target_mounts;
 use super::tool;
 use crate::devices::Devices;
 use crate::runner::BTRFS;
 use crate::runner::BTRFSTUNE;
-use crate::runner::UMOUNT;
 use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
+use crate::runner::UMOUNT;
 use crate::scan;
 use crate::state::ProgressSink;
 
@@ -91,7 +92,7 @@ impl CopyControl {
 }
 
 impl CopyFailed {
-    fn code(&self) -> StepErrorCode {
+    fn code(&self) -> ErrorCode {
         match self {
             Self::Open { .. }
             | Self::Write(
@@ -100,17 +101,17 @@ impl CopyFailed {
                 | WriteError::TargetWrite { .. }
                 | WriteError::Sync(_),
             )
-            | Self::ReadBack(VerifyError::Read { .. }) => StepErrorCode::ToolFailed,
+            | Self::ReadBack(VerifyError::Read { .. }) => ErrorCode::ToolFailed,
             Self::Write(
                 WriteError::Image(_)
                 | WriteError::MediumRead { .. }
                 | WriteError::BlockDamaged { .. }
                 | WriteError::BlockUndecodable { .. },
-            ) => StepErrorCode::ImageDamaged,
-            Self::Write(WriteError::TargetTooSmall { .. }) => StepErrorCode::NotEnoughSpace,
-            Self::ReadBack(VerifyError::Differs { .. }) => StepErrorCode::VerifyFailed,
+            ) => ErrorCode::ImageDamaged,
+            Self::Write(WriteError::TargetTooSmall { .. }) => ErrorCode::NotEnoughSpace,
+            Self::ReadBack(VerifyError::Differs { .. }) => ErrorCode::VerifyFailed,
             Self::Write(WriteError::Cancelled) | Self::ReadBack(VerifyError::Cancelled) => {
-                StepErrorCode::Cancelled
+                ErrorCode::Cancelled
             }
         }
     }
@@ -128,7 +129,8 @@ pub async fn write_image<R: Runner, D: Devices>(
     tool::succeeded(&ctx.runner, &tune, &effect).await?;
     let fsid = read_fsid(&ctx.runner, inputs.device, &effect).await?;
     if fsid == image_fsid {
-        return Err(verify_failed("btrfstune left the image's filesystem id"));
+        return Err(verify_failed("btrfstune left the image's filesystem id")
+            .because(FailureReason::ReadBackDiffers));
     }
     scan::unmount_if_mounted(
         &ctx.runner,
@@ -138,7 +140,7 @@ pub async fn write_image<R: Runner, D: Devices>(
     )
     .await
     .map_err(|failed| {
-        StepError::new(StepErrorCode::ToolFailed, effect.clone()).about(failed.to_string())
+        StepError::new(ErrorCode::ToolFailed, effect.clone()).with_line(failed.to_string())
     })?;
     let top_level = target_mounts::mount_top_level(ctx, inputs.device, &effect).await?;
     let settled = settle_filesystem(ctx, &top_level, &effect).await;
@@ -165,23 +167,15 @@ pub(crate) fn noting_cleanup(mut error: StepError, cleanup: Result<(), StepError
     let Err(failed) = cleanup else {
         return error;
     };
-    let note = match failed.tool {
-        Some(tool) => format!(
-            "cleaning up failed too: {}: {}",
-            tool.call,
-            tool.stderr_tail.join("; ")
-        ),
-        None => format!("cleaning up failed too: {:?}", failed.code),
+    let note = match failed.detail {
+        Some(ErrorDetail {
+            tool: Some(tool),
+            stderr_tail,
+            ..
+        }) => format!("cleaning up failed too: {tool}: {}", stderr_tail.join("; ")),
+        _ => format!("cleaning up failed too: {:?}", failed.code),
     };
-    error
-        .tool
-        .get_or_insert_with(|| ToolFailure {
-            call: "cleanup".to_owned(),
-            exit_code: None,
-            stderr_tail: Vec::new(),
-        })
-        .stderr_tail
-        .push(note);
+    error.detail_mut().stderr_tail.push(note);
     error
 }
 
@@ -192,8 +186,10 @@ pub async fn read_fsid<R: Runner>(
 ) -> Result<String, StepError> {
     let dump = ToolCall::new(BTRFS, &["inspect-internal", "dump-super", device], QUICK);
     let output = tool::succeeded(runner, &dump, effect).await?;
-    fsid_in(&String::from_utf8_lossy(&output.stdout))
-        .ok_or_else(|| verify_failed(&format!("the superblock of {device} names no fsid")))
+    fsid_in(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| {
+        verify_failed(&format!("the superblock of {device} names no fsid"))
+            .because(FailureReason::ImageContents)
+    })
 }
 
 #[must_use]
@@ -236,11 +232,11 @@ async fn copy_and_read_back(
         progress(sent);
     }
     let copied = copying.await.map_err(|_| {
-        StepError::new(StepErrorCode::Cancelled, erased_and_unfinished())
-            .about("the image copy stopped without an answer".to_owned())
+        StepError::new(ErrorCode::Cancelled, erased_and_unfinished())
+            .because(FailureReason::CopyStoppedEarly)
     })?;
     copied.map_err(|failed| {
-        StepError::new(failed.code(), erased_and_unfinished()).about(failed.to_string())
+        StepError::new(failed.code(), erased_and_unfinished()).with_line(failed.to_string())
     })
 }
 
@@ -301,15 +297,18 @@ async fn settle_filesystem<R: Runner, D: Devices>(
     let get_default = ToolCall::new(BTRFS, &["subvolume", "get-default", &path], QUICK);
     let default = tool::succeeded(runner, &get_default, effect).await?;
     if String::from_utf8_lossy(&default.stdout).trim() != TOP_LEVEL_IS_DEFAULT {
-        return Err(verify_failed("the default subvolume is not the top level"));
+        return Err(verify_failed("the default subvolume is not the top level")
+            .because(FailureReason::ImageContents));
     }
     let scrub = ToolCall::write(BTRFS, &["scrub", "start", "-B", &path], SCRUB_TIMEOUT);
     let scrubbed = tool::succeeded(runner, &scrub, effect).await?;
     let report = String::from_utf8_lossy(&scrubbed.stdout);
-    let summary = scrub_summary_in(&report)
-        .ok_or_else(|| verify_failed("the scrub printed no error summary"))?;
+    let summary = scrub_summary_in(&report).ok_or_else(|| {
+        verify_failed("the scrub printed no error summary").because(FailureReason::ImageContents)
+    })?;
     if summary != SCRUB_FOUND_NOTHING {
-        return Err(verify_failed(&format!("the scrub found errors: {summary}")));
+        return Err(verify_failed(&format!("the scrub found errors: {summary}"))
+            .because(FailureReason::ImageContents));
     }
     let stats = ToolCall::new(BTRFS, &["device", "stats", "--check", &path], QUICK);
     tool::succeeded(runner, &stats, effect).await?;
@@ -317,7 +316,7 @@ async fn settle_filesystem<R: Runner, D: Devices>(
 }
 
 fn verify_failed(what: &str) -> StepError {
-    StepError::new(StepErrorCode::VerifyFailed, erased_and_unfinished()).about(what.to_owned())
+    StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished()).with_line(what)
 }
 
 #[cfg(test)]

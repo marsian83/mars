@@ -8,6 +8,7 @@ use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::ErrorDetail;
+use mars_install_proto::FailureReason;
 use mars_install_proto::LogTarget;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
@@ -351,7 +352,8 @@ impl InstallSteps for FixtureSteps {
             None => Ok(()),
             Some(fault) => Err(
                 StepError::new(ErrorCode::ImageDamaged, DiskEffect::Untouched)
-                    .about(format!("the USB stick failed its check: {fault:?}")),
+                    .because(FailureReason::ImageContents)
+                    .with_line(format!("{fault:?}")),
             ),
         }
     }
@@ -366,11 +368,9 @@ impl InstallSteps for FixtureSteps {
         if offered.iter().any(|target| target.device == to) {
             Ok(())
         } else {
-            Err(
-                StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched).about(format!(
-                    "saving the log: {to} is not a stick the log can go on"
-                )),
-            )
+            Err(StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched)
+                .because(FailureReason::LogNotSaved)
+                .with_line(format!("{to} is not a stick the log can go on")))
         }
     }
 

@@ -1,9 +1,10 @@
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::PlannedShrink;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::disk_reads::table_now;
 use super::sfdisk;
 use crate::devices::Devices;
@@ -23,8 +24,8 @@ pub(crate) async fn read_gpt<R: Runner, D: Devices>(
     let table = table_now(&ctx.disks, disk_path, effect).await?;
     match table.kind {
         TableKind::Gpt(gpt) if !gpt.hybrid_mbr => Ok(gpt),
-        _ => Err(StepError::new(StepErrorCode::DiskChanged, effect.clone())
-            .about("the disk no longer has a plain, valid GPT".to_owned())),
+        _ => Err(StepError::new(ErrorCode::DiskChanged, effect.clone())
+            .because(FailureReason::TableChanged)),
     }
 }
 
@@ -55,8 +56,8 @@ pub(crate) async fn edit<R: Runner, D: Devices>(
         sectors(shrink.start_bytes, sector_bytes),
         sectors(shrink.new_size_bytes, sector_bytes),
     ) else {
-        return Err(StepError::new(StepErrorCode::DiskChanged, effect.clone())
-            .about("the shrink does not fall on the disk's sectors".to_owned()));
+        return Err(StepError::new(ErrorCode::DiskChanged, effect.clone())
+            .because(FailureReason::NotOnSectors));
     };
     sfdisk::write_partition(
         &ctx.runner,
@@ -113,10 +114,7 @@ pub(crate) fn verify(
         .iter()
         .find(|entry| entry.first_lba < old_end && entry.last_lba + 1 > new_end);
     match in_freed_room {
-        Some(entry) => Err(format!(
-            "partition {} lies in the freed room",
-            entry.number
-        )),
+        Some(entry) => Err(format!("partition {} lies in the freed room", entry.number)),
         None => Ok(()),
     }
 }
@@ -180,8 +178,16 @@ mod tests {
     #[test]
     fn only_the_partition_as_the_plan_found_it_is_shrunk() {
         assert!(is_as_found(&table(50 * MIB_SECTORS - 1), &shrink(), SECTOR));
-        assert!(!is_as_found(&table(30 * MIB_SECTORS - 1), &shrink(), SECTOR));
-        assert!(!is_as_found(&table(35 * MIB_SECTORS - 1), &shrink(), SECTOR));
+        assert!(!is_as_found(
+            &table(30 * MIB_SECTORS - 1),
+            &shrink(),
+            SECTOR
+        ));
+        assert!(!is_as_found(
+            &table(35 * MIB_SECTORS - 1),
+            &shrink(),
+            SECTOR
+        ));
     }
 
     #[test]

@@ -2,6 +2,8 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 
 use super::live_steps::LiveContext;
 use super::tools::MOUNT;
@@ -9,7 +11,6 @@ use super::tools::QUICK;
 use super::tools::UMOUNT;
 use crate::runner::ToolCall;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::tool;
 
 const MOUNTINFO: &str = "self/mountinfo";
@@ -33,7 +34,8 @@ pub(super) async fn mount_in_work(
         .await
         .map_err(|error| {
             StepError::new(ErrorCode::ToolFailed, effect.clone())
-                .about(format!("making {}: {error}", mount_point.display()))
+                .because(FailureReason::FolderNotMade)
+                .with_line(format!("{}: {error}", mount_point.display()))
         })?;
     let at = mount_point.display().to_string();
     let mount = ToolCall::write(
@@ -65,7 +67,8 @@ pub(super) async fn unmount_if_mounted(
     tool::succeeded(&ctx.runner, &call, effect).await?;
     if is_mounted(ctx, at, effect).await? {
         return Err(StepError::new(ErrorCode::VerifyFailed, effect.clone())
-            .about(format!("{place} is still mounted")));
+            .because(FailureReason::ReleaseFailed)
+            .with_line(format!("{place} is still mounted")));
     }
     Ok(())
 }
@@ -75,7 +78,8 @@ async fn is_mounted(ctx: &LiveContext, at: &Path, effect: &DiskEffect) -> Result
         .await
         .map_err(|error| {
             StepError::new(ErrorCode::ToolFailed, effect.clone())
-                .about(format!("reading the mounts: {error}"))
+                .because(FailureReason::MountsUnreadable)
+                .with_line(error.to_string())
         })?;
     Ok(mounted_at(&mountinfo, at))
 }

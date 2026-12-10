@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 
 use super::layout::Encryption;
 use super::layout::EspPlace;
@@ -14,7 +16,6 @@ use crate::runner::ToolCall;
 use crate::runner::ToolOutput;
 use crate::steps::StepContext;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
 use crate::steps::format::MAPPER_NAME;
 use crate::steps::tool;
 
@@ -114,6 +115,7 @@ fn says_no_such_mapper(output: &ToolOutput) -> bool {
 }
 
 fn still_held(why: &str, effect: &DiskEffect) -> StepError {
-    StepError::new(StepErrorCode::ToolFailed, effect.clone())
-        .about(format!("release the installed system: {why}"))
+    StepError::new(ErrorCode::ToolFailed, effect.clone())
+        .because(FailureReason::ReleaseFailed)
+        .with_line(why)
 }

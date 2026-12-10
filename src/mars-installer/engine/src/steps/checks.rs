@@ -3,6 +3,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub use mars_install_proto::Check;
 use mars_install_proto::DiskEffect;
 
 use super::Scope;
@@ -36,8 +37,8 @@ use crate::runner::BTRFS;
 use crate::runner::CRYPTSETUP;
 use crate::runner::FINDMNT;
 use crate::runner::LSINITCPIO;
-use crate::runner::SBCTL;
 use crate::runner::Runner;
+use crate::runner::SBCTL;
 use crate::runner::ToolCall;
 
 mod loader;
@@ -48,29 +49,6 @@ const MARS_ID: &str = "mars";
 const INITRD_COPY: &str = "initrd-check";
 const VCONSOLE_IN_IMAGE: &str = "etc/vconsole.conf";
 const UPDATE_STAMPS: [&str; 2] = ["/etc/.updated", "/var/.updated"];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Check {
-    LuksHeader,
-    LuksSlots,
-    Table,
-    Subvolumes,
-    Fstab,
-    BootImageConfig,
-    Splash,
-    BootImage,
-    BootImageCmdline,
-    BootImageKernel,
-    BootImageOs,
-    StartupKeymap,
-    Loader,
-    WindowsEsp,
-    Signatures,
-    SwapFile,
-    Packages,
-    UpdateDone,
-}
 
 #[derive(Debug, thiserror::Error)]
 #[error("{check:?}: {error}")]
@@ -188,18 +166,10 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             return Ok(());
         };
         let partition = self.disk.root_partition_device();
-        self.run(&ToolCall::new(
-            CRYPTSETUP,
-            &["isLuks", &partition],
-            QUICK,
-        ))
-        .await?;
+        self.run(&ToolCall::new(CRYPTSETUP, &["isLuks", &partition], QUICK))
+            .await?;
         let header_uuid = self
-            .run(&ToolCall::new(
-                CRYPTSETUP,
-                &["luksUUID", &partition],
-                QUICK,
-            ))
+            .run(&ToolCall::new(CRYPTSETUP, &["luksUUID", &partition], QUICK))
             .await?;
         if header_uuid.trim() == planned_uuid {
             Ok(())

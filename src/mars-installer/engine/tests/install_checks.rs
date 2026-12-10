@@ -6,12 +6,12 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
+use mars_install_proto::ErrorCode;
 use mars_install_proto::PartitionRole;
 use mars_install_proto::PlannedPartition;
 use mars_installd::runner::Effect;
 use mars_installd::runner::FakeRunner;
 use mars_installd::steps::Scope;
-use mars_installd::steps::StepErrorCode;
 use mars_installd::steps::checks::Check;
 use mars_installd::steps::checks::CheckFailed;
 use mars_installd::steps::checks::Expected;
@@ -552,7 +552,7 @@ fn each_check_fails_on_its_own_broken_input() {
         assert_eq!(failed.check, check, "{failed}");
         let code = failed.error.code;
         assert!(
-            matches!(code, StepErrorCode::VerifyFailed),
+            matches!(code, ErrorCode::VerifyFailed),
             "{check:?} failed with {code:?}"
         );
     }
@@ -589,7 +589,7 @@ fn a_tool_that_times_out_fails_its_check() {
         ))
         .unwrap_err();
     assert_eq!(failed.check, Check::Signatures);
-    assert!(matches!(failed.error.code, StepErrorCode::ToolFailed));
+    assert!(matches!(failed.error.code, ErrorCode::ToolFailed));
 }
 
 #[test]

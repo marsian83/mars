@@ -1,4 +1,7 @@
+use mars_install_proto::Check;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 
 use super::check_failure::check_failed;
 use super::commit::variable_phase;
@@ -21,7 +24,6 @@ use crate::state::Confirmed;
 use crate::steps::FirmwareEntry;
 use crate::steps::Scope;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::apply;
 use crate::steps::boot_setup;
 use crate::steps::boot_setup::BootSetup;
@@ -78,11 +80,13 @@ impl LiveSteps {
         let needs = hardware::read_result(&self.paths.hardware_result)
             .await
             .map_err(|error| {
-                StepError::new(ErrorCode::ToolFailed, erased.clone()).about(error.to_string())
+                StepError::new(ErrorCode::ToolFailed, erased.clone())
+                    .because(FailureReason::HardwareListMissing)
+                    .with_line(error.to_string())
             })?
             .ok_or_else(|| {
                 StepError::new(ErrorCode::ToolFailed, erased.clone())
-                    .about("the hardware probe left no list of machine packages".to_owned())
+                    .because(FailureReason::HardwareListMissing)
             })?;
         if !needs.missing.is_empty() {
             self.log.line(&format!(
@@ -293,5 +297,6 @@ fn live_run() -> InstallRun {
 
 fn image_check_failed(why: &str) -> StepError {
     StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished())
-        .about(format!("check:image: {why}"))
+        .of_check(Check::Image)
+        .with_line(why)
 }

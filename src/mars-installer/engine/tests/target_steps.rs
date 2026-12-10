@@ -8,13 +8,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
+use mars_install_proto::ErrorCode;
 use mars_install_proto::PartitionRole;
 use mars_install_proto::PlannedPartition;
 use mars_installd::runner::Effect;
 use mars_installd::runner::FakeRunner;
 use mars_installd::steps::Scope;
 use mars_installd::steps::StepError;
-use mars_installd::steps::StepErrorCode;
 use mars_installd::steps::boot_setup::BootSetup;
 use mars_installd::steps::boot_setup::set_up_boot;
 use mars_installd::steps::machine_packages::OfflineStore;
@@ -382,10 +382,7 @@ fn a_failed_package_install_still_unbinds_the_store() {
     let install_line = packages.expected_lines()[1].clone();
     runner.complain(&install_line, 1, "error: failed to commit transaction");
     let (runner, result) = packages.install(runner, &hardware_packages());
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::ToolFailed
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::ToolFailed));
     assert_eq!(runner.command_lines(), packages.expected_lines()[..3]);
 }
 
@@ -415,10 +412,7 @@ fn a_store_folder_the_image_already_uses_is_refused_before_binding() {
     let packages = PackageRun::new("Required DatabaseOptional");
     fs::write(packages.root.path().join("mnt/left-over"), "x").unwrap();
     let (runner, result) = packages.install(packages.runner(), &hardware_packages());
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::ImageDamaged
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::ImageDamaged));
     assert!(runner.calls().is_empty());
 }
 
@@ -426,20 +420,14 @@ fn a_store_folder_the_image_already_uses_is_refused_before_binding() {
 fn an_installed_pacman_conf_that_skips_signatures_fails() {
     let packages = PackageRun::new("Never");
     let (_, result) = packages.install(packages.runner(), &hardware_packages());
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::VerifyFailed
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::VerifyFailed));
 }
 
 #[test]
 fn a_package_name_pacman_would_read_as_an_option_is_refused() {
     let packages = PackageRun::new("Required");
     let (runner, result) = packages.install(packages.runner(), &["--overwrite=*".to_owned()]);
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::ImageDamaged
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::ImageDamaged));
     assert!(runner.calls().is_empty());
 }
 
@@ -640,10 +628,7 @@ fn boot_setup_refuses_a_splash_that_is_not_mars_before_writing_any_file() {
     let boot = BootRun::new("[Daemon]\nTheme=spinner\n");
     let swap = SwapFile { bytes: 4096 };
     let (runner, result) = boot.set_up(boot.runner(swap), None);
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::ImageDamaged
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::ImageDamaged));
     assert_eq!(runner.command_lines(), boot.expected_lines(swap)[..1]);
     assert_eq!(
         boot.read("/etc/plymouth/plymouthd.conf"),
@@ -659,10 +644,7 @@ fn boot_setup_refuses_signing_keys_that_sbctl_did_not_make() {
     let mut runner = FakeRunner::default();
     runner.reply(&boot.expected_lines(swap)[0], 0, "");
     let (runner, result) = boot.set_up(runner, None);
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::VerifyFailed
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::VerifyFailed));
     assert_eq!(runner.command_lines(), boot.expected_lines(swap)[..1]);
 }
 
@@ -671,10 +653,7 @@ fn boot_setup_refuses_signing_keys_kept_outside_boot_state() {
     let boot = BootRun::new(IMAGE_SPLASH);
     boot.put(boot_files::SBCTL_CONF, "keydir: /var/lib/sbctl/keys\n");
     let (runner, result) = boot.set_up(FakeRunner::default(), None);
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::VerifyFailed
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::VerifyFailed));
     assert!(runner.calls().is_empty());
 }
 
@@ -729,10 +708,7 @@ impl BootRun {
 fn repair_can_not_tell_the_kernel_apart_without_mars_s_preset() {
     let boot = BootRun::used_system();
     let (runner, result) = boot.set_up_in(boot.runner(SwapFile { bytes: 0 }), None, Scope::Repair);
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::VerifyFailed
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::VerifyFailed));
     assert_eq!(runner.command_lines(), boot.repair_lines()[..1]);
 }
 

@@ -8,13 +8,14 @@ use mars_efi::VariableName;
 use mars_efi::VariableStore;
 use mars_install_proto::Availability;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Plan;
 use tokio::time;
 
 use super::Inhibitor;
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::disk_reads::fingerprint_now;
 use super::tool;
 use crate::devices::Devices;
@@ -78,10 +79,7 @@ pub async fn preflight<R: Runner, D: Devices>(
     chosen: &ChosenDisk,
 ) -> Result<Prepared, StepError> {
     if plan.body.beside.is_some() {
-        return Err(untouched(
-            StepErrorCode::DiskChanged,
-            "a beside plan is prepared by preflight_beside",
-        ));
+        return Err(untouched(ErrorCode::DiskChanged).because(FailureReason::NotThisPlan));
     }
     let disk = still_the_planned_disk(ctx, plan, chosen).await?;
     let inhibitor = hold_inhibitor(ctx).await?;
@@ -105,8 +103,8 @@ pub(super) async fn hold_inhibitor<R: Runner, D: Devices>(
 ) -> Result<Inhibitor, StepError> {
     time::timeout(LOGIND_TIMEOUT, ctx.logind.hold_off_sleep_and_shutdown())
         .await
-        .map_err(|_| untouched(StepErrorCode::ToolFailed, "logind did not answer"))?
-        .map_err(|refused| untouched(StepErrorCode::ToolFailed, &refused.to_string()))
+        .map_err(|_| untouched(ErrorCode::ToolFailed).with_line("logind did not answer"))?
+        .map_err(|refused| untouched(ErrorCode::ToolFailed).with_line(refused.to_string()))
 }
 
 pub(super) async fn make_writable<R: Runner, D: Devices>(
@@ -125,29 +123,25 @@ pub async fn still_the_planned_disk<R: Runner, D: Devices>(
 ) -> Result<ScannedDisk, StepError> {
     let scan = scan::scan(&ctx.runner, &ctx.devices, &ctx.system)
         .await
-        .map_err(|error| untouched(StepErrorCode::ToolFailed, &error.to_string()))?;
+        .map_err(|error| {
+            untouched(ErrorCode::ToolFailed)
+                .because(FailureReason::ScanFailed)
+                .with_line(error.to_string())
+        })?;
     let disk = scan
         .disk(&chosen.id)
         .filter(|scanned| scanned.view.sequence == Some(chosen.sequence))
         .filter(|scanned| scanned.view.path == plan.body.path)
         .cloned()
-        .ok_or_else(|| {
-            untouched(
-                StepErrorCode::DiskChanged,
-                "the disk is gone or was replugged",
-            )
-        })?;
+        .ok_or_else(|| untouched(ErrorCode::DiskChanged).because(FailureReason::DiskGone))?;
     if let Availability::Refused { why } = &disk.view.whole {
-        return Err(untouched(StepErrorCode::DiskChanged, &format!("{why:?}")));
+        return Err(untouched(ErrorCode::DiskChanged).with_line(format!("{why:?}")));
     }
     let fingerprint = fingerprint_now(&ctx.disks, &disk, &ctx.system).await?;
     plan_whole_disk(&disk, &fingerprint, plan.body.encrypt)
-        .map_err(|error| untouched(StepErrorCode::DiskChanged, &error.to_string()))?;
+        .map_err(|error| untouched(ErrorCode::DiskChanged).with_line(error.to_string()))?;
     if digest_of(&plan.body, &fingerprint) != plan.digest {
-        return Err(untouched(
-            StepErrorCode::DiskChanged,
-            "the disk differs from the one reviewed",
-        ));
+        return Err(untouched(ErrorCode::DiskChanged).because(FailureReason::TableChanged));
     }
     Ok(disk)
 }
@@ -158,13 +152,10 @@ pub async fn snapshot_now(efivars: &Arc<dyn VariableStore>) -> Result<FirmwareSn
     time::timeout(NVRAM_TIMEOUT, reading)
         .await
         .map_err(|_| {
-            untouched(
-                StepErrorCode::FirmwareRefused,
-                "the firmware did not answer",
-            )
+            untouched(ErrorCode::FirmwareRefused).with_line("the firmware did not answer")
         })?
-        .map_err(|_| StepError::new(StepErrorCode::Cancelled, DiskEffect::Untouched))?
-        .map_err(|error| untouched(StepErrorCode::FirmwareRefused, &error.to_string()))
+        .map_err(|_| StepError::new(ErrorCode::Cancelled, DiskEffect::Untouched))?
+        .map_err(|error| untouched(ErrorCode::FirmwareRefused).with_line(error.to_string()))
 }
 
 pub fn nvram_writes_work(store: &dyn VariableStore) -> Result<(), NvramTestFailed> {
@@ -198,6 +189,6 @@ fn writable_devices(disk: &ScannedDisk) -> Vec<&str> {
         .collect()
 }
 
-pub(super) fn untouched(code: StepErrorCode, what: &str) -> StepError {
-    StepError::new(code, DiskEffect::Untouched).about(what.to_owned())
+pub(super) fn untouched(code: ErrorCode) -> StepError {
+    StepError::new(code, DiskEffect::Untouched)
 }

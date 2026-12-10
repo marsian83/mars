@@ -9,6 +9,8 @@ use std::time::Duration;
 use mars_efi::Guid;
 use mars_install_proto::BootPlace;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::PlanBody;
 use mars_install_proto::UnfinishedAction;
 use sha2::Digest;
@@ -16,7 +18,6 @@ use sha2::Sha256;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::beside_disk::disk_name;
 use super::nodes;
 use super::preflight::snapshot_now;
@@ -30,12 +31,12 @@ use crate::journal::DiskJournal;
 use crate::journal::EspFile;
 use crate::journal::EspWritten;
 use crate::journal::JournalError;
-use crate::runner::MOUNT;
-use crate::runner::SYNC;
-use crate::runner::UMOUNT;
 use crate::runner::Effect;
+use crate::runner::MOUNT;
 use crate::runner::Runner;
+use crate::runner::SYNC;
 use crate::runner::ToolCall;
+use crate::runner::UMOUNT;
 use crate::scan;
 use crate::scan::SystemView;
 use crate::units;
@@ -118,16 +119,16 @@ fn effect() -> DiskEffect {
     }
 }
 
-fn fail(code: StepErrorCode, why: impl Into<String>) -> StepError {
-    StepError::new(code, effect()).about(why.into())
+fn fail(code: ErrorCode, why: impl Into<String>) -> StepError {
+    StepError::new(code, effect()).with_line(why.into())
 }
 
 fn io_fail(what: &str, error: &io::Error) -> StepError {
-    fail(StepErrorCode::ToolFailed, format!("{what}: {error}"))
+    fail(ErrorCode::ToolFailed, format!("{what}: {error}"))
 }
 
 fn journal_fail(error: &JournalError) -> StepError {
-    fail(StepErrorCode::ToolFailed, error.to_string())
+    fail(ErrorCode::ToolFailed, error.to_string())
 }
 
 fn hash(bytes: &[u8]) -> String {
@@ -175,7 +176,7 @@ async fn picture(dir: &Path) -> Result<Picture, StepError> {
     let owned = dir.to_path_buf();
     tokio::task::spawn_blocking(move || picture_of(&owned))
         .await
-        .map_err(|_| StepError::new(StepErrorCode::Cancelled, effect()))?
+        .map_err(|_| StepError::new(ErrorCode::Cancelled, effect()))?
         .map_err(|error| io_fail("reading the ESP", &error))
 }
 
@@ -215,15 +216,16 @@ impl<'ctx, R: Runner, D: Devices> Mounted<'ctx, R, D> {
             Ok(())
         } else {
             Err(fail(
-                StepErrorCode::DiskChanged,
+                ErrorCode::DiskChanged,
                 "the ESP's device changed since it was checked",
             ))
         }
     }
 
     async fn mount(&self, options: &str) -> Result<(), StepError> {
-        fs::create_dir_all(&self.dir)
-            .map_err(|error| io_fail("making the mount folder", &error))?;
+        fs::create_dir_all(&self.dir).map_err(|error| {
+            io_fail("making the mount folder", &error).because(FailureReason::FolderNotMade)
+        })?;
         scan::unmount_if_mounted(
             &self.ctx.runner,
             &self.ctx.system,
@@ -231,7 +233,7 @@ impl<'ctx, R: Runner, D: Devices> Mounted<'ctx, R, D> {
             Effect::Writes,
         )
         .await
-        .map_err(|failed| fail(StepErrorCode::ToolFailed, failed.to_string()))?;
+        .map_err(|failed| fail(ErrorCode::ToolFailed, failed.to_string()))?;
         self.still_the_checked_device()?;
         let at = self.dir.to_string_lossy().into_owned();
         let call = ToolCall::write(
@@ -285,19 +287,12 @@ async fn check_is_windows_esp<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     esp: &WindowsEsp,
 ) -> Result<CheckedEsp, StepError> {
-    let node = nodes::partition_by_partuuid(&ctx.system, &esp.partuuid).map_err(|error| {
-        fail(
-            StepErrorCode::DiskChanged,
-            format!("finding the ESP: {error}"),
-        )
-    })?;
+    let node = nodes::partition_by_partuuid(&ctx.system, &esp.partuuid)
+        .map_err(|error| fail(ErrorCode::DiskChanged, format!("finding the ESP: {error}")))?;
     let device_number = device_number_of(&ctx.system, &node.kernel_name)
         .map_err(|error| io_fail("reading the ESP's device number", &error))?;
     if node.disk_kernel_name != disk_name(&esp.disk_path) {
-        return Err(fail(
-            StepErrorCode::DiskChanged,
-            "the ESP is on another disk",
-        ));
+        return Err(fail(ErrorCode::DiskChanged, "the ESP is on another disk"));
     }
     let gpt = read_gpt(ctx, &esp.disk_path, &effect()).await?;
     let is_esp = gpt.entries.iter().any(|entry| {
@@ -310,7 +305,7 @@ async fn check_is_windows_esp<R: Runner, D: Devices>(
     });
     if !is_esp {
         return Err(fail(
-            StepErrorCode::DiskChanged,
+            ErrorCode::DiskChanged,
             "the planned partition is not an ESP",
         ));
     }
@@ -321,7 +316,7 @@ async fn check_is_windows_esp<R: Runner, D: Devices>(
         })
     } else {
         Err(fail(
-            StepErrorCode::DiskChanged,
+            ErrorCode::DiskChanged,
             "Windows Boot Manager no longer names this ESP",
         ))
     }
@@ -331,12 +326,9 @@ async fn boot_manager_names<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     partuuid: &str,
 ) -> Result<bool, StepError> {
-    let wanted: Guid = partuuid.parse().map_err(|_| {
-        fail(
-            StepErrorCode::DiskChanged,
-            "the ESP's PARTUUID is not a GUID",
-        )
-    })?;
+    let wanted: Guid = partuuid
+        .parse()
+        .map_err(|_| fail(ErrorCode::DiskChanged, "the ESP's PARTUUID is not a GUID"))?;
     let firmware = snapshot_now(&ctx.efivars)
         .await
         .map_err(|error| StepError {
@@ -397,14 +389,14 @@ pub async fn look_at_windows_esp<R: Runner, D: Devices>(
     let before = Mounted::of(ctx, checked).picture_read_only().await?;
     if !before.contains_key(&MICROSOFT_LOADER.to_ascii_lowercase()) {
         return Err(fail(
-            StepErrorCode::DiskChanged,
+            ErrorCode::DiskChanged,
             "this ESP holds no Windows loader",
         ));
     }
     for (ours, _) in files.ours() {
         if before.contains_key(&ours.to_ascii_lowercase()) {
             return Err(fail(
-                StepErrorCode::DiskChanged,
+                ErrorCode::DiskChanged,
                 format!("{ours} is already there"),
             ));
         }
@@ -424,7 +416,7 @@ pub async fn add_loader_to_windows_esp<R: Runner, D: Devices>(
 ) -> Result<(), StepError> {
     if planned.partuuid != esp.partuuid || planned.files != files.hashed() {
         return Err(fail(
-            StepErrorCode::DiskChanged,
+            ErrorCode::DiskChanged,
             "the journal names other files or another ESP",
         ));
     }
@@ -438,7 +430,7 @@ pub async fn add_loader_to_windows_esp<R: Runner, D: Devices>(
         Ok(())
     } else {
         Err(fail(
-            StepErrorCode::VerifyFailed,
+            ErrorCode::VerifyFailed,
             "the ESP does not hold exactly its old files and ours",
         ))
     }
@@ -447,7 +439,7 @@ pub async fn add_loader_to_windows_esp<R: Runner, D: Devices>(
 async fn write_both(dir: &Path, files: &EspFiles<'_>, before: &Picture) -> Result<(), StepError> {
     if picture(dir).await? != *before {
         return Err(fail(
-            StepErrorCode::DiskChanged,
+            ErrorCode::DiskChanged,
             "the ESP changed since it was looked at",
         ));
     }
@@ -477,7 +469,7 @@ pub async fn remove_ours_from_windows_esp<R: Runner, D: Devices>(
 ) -> Result<(), StepError> {
     if esp.partuuid != written.partuuid {
         return Err(fail(
-            StepErrorCode::DiskChanged,
+            ErrorCode::DiskChanged,
             "the journal names another ESP",
         ));
     }
@@ -491,7 +483,7 @@ pub async fn remove_ours_from_windows_esp<R: Runner, D: Devices>(
         Ok(())
     } else {
         Err(fail(
-            StepErrorCode::VerifyFailed,
+            ErrorCode::VerifyFailed,
             "the ESP differs from the picture taken before the install",
         ))
     }
@@ -508,7 +500,7 @@ async fn remove_matching(dir: &Path, written: &EspWritten) -> Result<(), StepErr
             }
             Some(_) => {
                 return Err(fail(
-                    StepErrorCode::DiskChanged,
+                    ErrorCode::DiskChanged,
                     format!("{} is no longer the file we wrote; leaving it", file.path),
                 ));
             }

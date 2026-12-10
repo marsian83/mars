@@ -16,6 +16,7 @@ use mars_efi::VariableStore;
 use mars_efi::encode_boot_numbers;
 use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 use mars_install_proto::Plan;
 use mars_install_proto::UnfinishedAction;
 use mars_installd::devices::FakeDevices;
@@ -48,7 +49,6 @@ use mars_installd::steps::Partitioned;
 use mars_installd::steps::RecoveryKey;
 use mars_installd::steps::StepContext;
 use mars_installd::steps::StepError;
-use mars_installd::steps::StepErrorCode;
 use mars_installd::steps::add_firmware_entry;
 use mars_installd::steps::enrol_keys;
 use mars_installd::steps::format_and_open;
@@ -886,7 +886,7 @@ fn preflight_refuses_a_disk_whose_table_changed_and_writes_nothing() {
         .block_on(preflight(&install.ctx, &install.plan, &install.chosen))
         .err()
         .unwrap();
-    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(error.code, ErrorCode::DiskChanged);
     assert_eq!(error.disk_effect, DiskEffect::Untouched);
     assert!(install.writes().is_empty());
 }
@@ -911,11 +911,11 @@ fn a_failed_table_write_says_the_disk_was_erased() {
         .err()
         .unwrap()
     });
-    assert_eq!(error.code, StepErrorCode::ToolFailed);
+    assert_eq!(error.code, ErrorCode::ToolFailed);
     assert_eq!(error.disk_effect, unfinished());
-    let tool = error.tool.unwrap();
-    assert_eq!(tool.exit_code, Some(1));
-    assert_eq!(tool.stderr_tail, ["sfdisk: failed to write disklabel"]);
+    let detail = error.detail.unwrap();
+    assert_eq!(detail.exit_code, Some(1));
+    assert_eq!(detail.stderr_tail, ["sfdisk: failed to write disklabel"]);
 }
 
 #[test]
@@ -934,7 +934,7 @@ fn a_failed_wipe_is_already_an_erased_disk() {
         .err()
         .unwrap()
     });
-    assert_eq!(error.code, StepErrorCode::ToolFailed);
+    assert_eq!(error.code, ErrorCode::ToolFailed);
     assert_eq!(error.disk_effect, unfinished());
     assert!(!install.writes().iter().any(|call| call.contains("sfdisk")));
 }
@@ -958,7 +958,7 @@ fn a_table_that_reads_back_other_than_planned_fails_the_verify() {
         .err()
         .unwrap()
     });
-    assert_eq!(error.code, StepErrorCode::VerifyFailed);
+    assert_eq!(error.code, ErrorCode::VerifyFailed);
     assert_eq!(error.disk_effect, unfinished());
 }
 
@@ -985,7 +985,7 @@ fn a_failed_luks_format_leaves_an_unfinished_disk() {
         };
         format_and_open(&install.ctx, &inputs).await.err().unwrap()
     });
-    assert_eq!(error.code, StepErrorCode::ToolFailed);
+    assert_eq!(error.code, ErrorCode::ToolFailed);
     assert_eq!(error.disk_effect, unfinished());
 }
 
@@ -1012,7 +1012,7 @@ fn a_failed_passphrase_slot_keeps_the_temporary_key_for_a_retry() {
         runner.complain(&add_key(names), 1, "Not enough available memory.\n");
     });
     let (enrolled, key_kept) = keys_outcome(&install);
-    assert_eq!(enrolled.unwrap_err().code, StepErrorCode::ToolFailed);
+    assert_eq!(enrolled.unwrap_err().code, ErrorCode::ToolFailed);
     assert!(key_kept);
 }
 
@@ -1037,7 +1037,7 @@ fn a_temporary_slot_still_there_after_the_kill_is_a_hard_stop() {
     });
     let (enrolled, key_kept) = keys_outcome(&install);
     let error = enrolled.unwrap_err();
-    assert_eq!(error.code, StepErrorCode::VerifyFailed);
+    assert_eq!(error.code, ErrorCode::VerifyFailed);
     assert_eq!(error.disk_effect, unfinished());
     assert!(!key_kept);
 }
@@ -1048,7 +1048,7 @@ fn a_temporary_key_that_still_opens_the_volume_is_a_hard_stop() {
         runner.reply(&test_key(names, "temporary_key"), 0, "");
     });
     let (enrolled, key_kept) = keys_outcome(&install);
-    assert_eq!(enrolled.unwrap_err().code, StepErrorCode::ToolFailed);
+    assert_eq!(enrolled.unwrap_err().code, ErrorCode::ToolFailed);
     assert!(!key_kept);
 }
 
@@ -1097,7 +1097,7 @@ fn the_firmware_entry_waits_for_the_checks() {
     let install = Install::new(|_, _, _, _| {});
     let before = FirmwareSnapshot::take(&*install.efivars).unwrap();
     let error = firmware_outcome(&install, Phase::Formatted).err().unwrap();
-    assert_eq!(error.code, StepErrorCode::VerifyFailed);
+    assert_eq!(error.code, ErrorCode::VerifyFailed);
     assert!(
         !install
             .writes()
@@ -1122,7 +1122,7 @@ fn a_full_nvram_leaves_the_firmware_as_it_was_and_mars_on_the_removable_path() {
     let FirmwareEntry::RemovablePathOnly { refused } = entry else {
         panic!("the entry was written")
     };
-    assert_eq!(refused.code, StepErrorCode::ToolFailed);
+    assert_eq!(refused.code, ErrorCode::ToolFailed);
     assert_eq!(FirmwareSnapshot::take(&*install.efivars).unwrap(), before);
 }
 
@@ -1161,7 +1161,7 @@ fn a_failed_restore_is_told_and_the_retry_restores_toward_the_first_snapshot() {
         let failed = add_firmware_entry(ctx, &mut opened.journal, esp)
             .await
             .unwrap_err();
-        assert_eq!(failed.code, StepErrorCode::FirmwareRestoreFailed);
+        assert_eq!(failed.code, ErrorCode::FirmwareRestoreFailed);
         assert_eq!(
             failed.disk_effect,
             DiskEffect::ChangedSafely {

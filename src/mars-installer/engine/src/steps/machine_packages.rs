@@ -3,10 +3,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::failure::erased_and_unfinished;
 use super::target::InstallRun;
 use super::target::TargetEntry;
@@ -18,9 +19,9 @@ use super::tool;
 use crate::devices::Devices;
 use crate::runner::MOUNT;
 use crate::runner::PACMAN;
-use crate::runner::UMOUNT;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
+use crate::runner::UMOUNT;
 
 const UPDATE_DONE: &str = "/usr/lib/systemd/systemd-update-done";
 const QUICK: Duration = Duration::from_mins(1);
@@ -80,8 +81,8 @@ pub async fn install_machine_packages<R: Runner, D: Devices>(
     let well_formed =
         is_repository_name(&store.repository) && packages.iter().all(|name| is_package_name(name));
     if !well_formed {
-        return Err(StepError::new(StepErrorCode::ImageDamaged, effect)
-            .about("a machine package or repository name is not one pacman takes".to_owned()));
+        return Err(StepError::new(ErrorCode::ImageDamaged, effect)
+            .because(FailureReason::PackageNameRefused));
     }
     let runner = &context.runner;
     if !packages.is_empty() {
@@ -159,9 +160,11 @@ async fn store_folder_is_free(files: &TargetFiles<'_>) -> Result<(), StepError> 
         Ok(())
     } else {
         Err(
-            StepError::new(StepErrorCode::ImageDamaged, files.effect.clone()).about(format!(
-                "{ACTION}: {STORE_IN_TARGET} in the image is not an empty folder"
-            )),
+            StepError::new(ErrorCode::ImageDamaged, files.effect.clone())
+                .because(FailureReason::ImageContents)
+                .with_line(format!(
+                    "{ACTION}: {STORE_IN_TARGET} in the image is not an empty folder"
+                )),
         )
     }
 }

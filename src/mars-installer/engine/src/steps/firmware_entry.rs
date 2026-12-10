@@ -7,10 +7,11 @@ use mars_efi::FirmwareSnapshot;
 use mars_efi::OurEntry;
 use mars_efi::Restore;
 use mars_efi::differences;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::failure::complete_but_not_started;
 use super::failure::erased_and_unfinished;
 use super::failure::startup_order_may_have_changed;
@@ -48,8 +49,8 @@ pub async fn add_firmware_entry<R: Runner, D: Devices>(
     );
     if !checks_passed {
         return Err(
-            StepError::new(StepErrorCode::VerifyFailed, erased_and_unfinished())
-                .about("the firmware entry waits for every post-install check".to_owned()),
+            StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished())
+                .because(FailureReason::FirmwareEntryBeforeChecks),
         );
     }
     let ours = OurEntry {
@@ -72,9 +73,7 @@ pub async fn add_firmware_entry<R: Runner, D: Devices>(
             Ok(entry)
         }
         Err(not_written) => {
-            restore(ctx, &before, &ours)
-                .await
-                .map_err(restore_failed)?;
+            restore(ctx, &before, &ours).await.map_err(restore_failed)?;
             journal
                 .set_phase(Phase::Checked)
                 .await
@@ -114,7 +113,10 @@ fn ours_added_since(
         .keys()
         .copied()
         .filter(|number| !before.entries.contains_key(number))
-        .find(|number| now.option(*number).is_some_and(|option| ours.is_ours(&option)))
+        .find(|number| {
+            now.option(*number)
+                .is_some_and(|option| ours.is_ours(&option))
+        })
 }
 
 pub async fn add_firmware_entry_on_shared_esp<R: Runner, D: Devices>(
@@ -201,7 +203,9 @@ async fn create_entry<R: Runner, D: Devices>(
     creating?;
     match new_ours.as_slice() {
         [number] => Ok(*number),
-        _ => Err(refused("efibootmgr did not leave exactly one new Mars entry")),
+        _ => Err(refused(
+            "efibootmgr did not leave exactly one new Mars entry",
+        )),
     }
 }
 
@@ -293,18 +297,17 @@ async fn firmware_now<R: Runner, D: Devices>(
 }
 
 fn refused(what: &str) -> StepError {
-    StepError::new(StepErrorCode::FirmwareRefused, complete_but_not_started())
-        .about(what.to_owned())
+    StepError::new(ErrorCode::FirmwareRefused, complete_but_not_started()).with_line(what)
 }
 
 fn restore_failed(error: StepError) -> StepError {
     StepError {
-        code: StepErrorCode::FirmwareRestoreFailed,
+        code: ErrorCode::FirmwareRestoreFailed,
         disk_effect: startup_order_may_have_changed(),
         ..error
     }
 }
 
 fn journal_failed(error: JournalError) -> StepError {
-    StepError::new(StepErrorCode::ToolFailed, complete_but_not_started()).about(error.to_string())
+    StepError::new(ErrorCode::ToolFailed, complete_but_not_started()).with_line(error.to_string())
 }

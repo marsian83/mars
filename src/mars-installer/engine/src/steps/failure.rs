@@ -1,12 +1,15 @@
+use mars_install_proto::Check;
 use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::ErrorDetail;
+use mars_install_proto::FailureReason;
+use mars_install_proto::InstallKind;
 use mars_install_proto::PlanBody;
 use mars_install_proto::Step;
 use mars_install_proto::UnfinishedAction;
 
 use super::StepError;
-use super::StepErrorCode;
-use super::ToolFailure;
 use super::shrink_guard::shrunk_change;
 use crate::journal::EspWritten;
 use crate::runner::RunError;
@@ -16,11 +19,11 @@ use crate::runner::ToolOutput;
 const STDERR_TAIL_LINES: usize = 5;
 
 impl StepError {
-    pub(crate) fn new(code: StepErrorCode, disk_effect: DiskEffect) -> Self {
+    pub(crate) fn new(code: ErrorCode, disk_effect: DiskEffect) -> Self {
         Self {
             code,
             disk_effect,
-            tool: None,
+            detail: None,
         }
     }
 
@@ -30,46 +33,55 @@ impl StepError {
         effect: DiskEffect,
     ) -> Self {
         Self {
-            code: StepErrorCode::ToolFailed,
+            code: ErrorCode::ToolFailed,
             disk_effect: effect,
-            tool: Some(ToolFailure {
-                call: call.to_string(),
+            detail: Some(ErrorDetail {
+                tool: Some(call.to_string()),
                 exit_code: Some(output.exit_code),
                 stderr_tail: stderr_tail(&output.stderr),
+                ..ErrorDetail::default()
             }),
         }
     }
 
     pub(crate) fn could_not_run(call: &ToolCall<'_>, error: &RunError, effect: DiskEffect) -> Self {
         Self {
-            code: StepErrorCode::ToolFailed,
+            code: ErrorCode::ToolFailed,
             disk_effect: effect,
-            tool: Some(ToolFailure {
-                call: call.to_string(),
-                exit_code: None,
+            detail: Some(ErrorDetail {
+                tool: Some(call.to_string()),
                 stderr_tail: vec![error.to_string()],
+                ..ErrorDetail::default()
             }),
         }
     }
 
-    pub(crate) fn with_code(self, code: StepErrorCode) -> Self {
+    pub(crate) fn with_code(self, code: ErrorCode) -> Self {
         Self { code, ..self }
     }
 
-    pub(crate) fn about(mut self, what: String) -> Self {
-        self.tool = Some(ToolFailure {
-            call: what,
-            exit_code: None,
-            stderr_tail: Vec::new(),
-        });
+    pub(crate) fn because(mut self, reason: FailureReason) -> Self {
+        self.detail_mut().reason = Some(reason);
         self
+    }
+
+    pub(crate) fn with_line(mut self, line: impl Into<String>) -> Self {
+        self.detail_mut().stderr_tail.push(line.into());
+        self
+    }
+
+    pub(crate) fn of_check(mut self, check: Check) -> Self {
+        self.detail_mut().check = Some(check);
+        self
+    }
+
+    pub(crate) fn detail_mut(&mut self) -> &mut ErrorDetail {
+        self.detail.get_or_insert_with(ErrorDetail::default)
     }
 }
 
 pub(crate) fn erased_and_unfinished() -> DiskEffect {
-    DiskEffect::Unfinished {
-        next_boot_offers: vec![UnfinishedAction::InstallAgain, UnfinishedAction::Leave],
-    }
+    DiskEffect::left_unfinished(InstallKind::WholeDisk)
 }
 
 pub(crate) fn told_for_plan(
@@ -99,11 +111,9 @@ fn writes_only_inside_our_partitions(step: Step) -> bool {
         | Step::MachinePackages
         | Step::BootSetup
         | Step::Checks => true,
-        Step::Preflight
-        | Step::Shrink
-        | Step::Partition
-        | Step::FirmwareEntry
-        | Step::Finalize => false,
+        Step::Preflight | Step::Shrink | Step::Partition | Step::FirmwareEntry | Step::Finalize => {
+            false
+        }
     }
 }
 
@@ -215,7 +225,7 @@ mod tests {
     }
 
     fn generic_failure() -> StepError {
-        StepError::new(StepErrorCode::ToolFailed, erased_and_unfinished())
+        StepError::new(ErrorCode::ToolFailed, erased_and_unfinished())
     }
 
     #[test]

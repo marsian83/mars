@@ -4,13 +4,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mars_efi::FirmwareSnapshot;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Plan;
 
 use super::LuksCipher;
 use super::Partitioned;
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::TemporaryKey;
 use super::failure::erased_and_unfinished;
 use super::luks_dump::LUKS_READ_TIMEOUT;
@@ -26,13 +27,13 @@ use crate::journal::JournalRecord;
 use crate::journal::Phase;
 use crate::journal::StepName;
 use crate::runner::CRYPTSETUP;
+use crate::runner::ChildFd;
 use crate::runner::MKFS_VFAT;
 use crate::runner::MOUNT;
-use crate::runner::UMOUNT;
-use crate::runner::ChildFd;
 use crate::runner::Runner;
 use crate::runner::SecretKind;
 use crate::runner::ToolCall;
+use crate::runner::UMOUNT;
 
 const ESP_LABEL: &str = "MARS-EFI";
 const XBOOTLDR_LABEL: &str = "MARS-BOOT";
@@ -73,8 +74,9 @@ pub async fn format_and_open<R: Runner, D: Devices>(
     let (root_device, temporary_key) = match &inputs.plan.body.luks_uuid {
         Some(luks_uuid) => {
             let key = TemporaryKey::generate().map_err(|error| {
-                StepError::new(StepErrorCode::ToolFailed, erased.clone())
-                    .about(format!("locking memory for the temporary key: {error}"))
+                StepError::new(ErrorCode::ToolFailed, erased.clone())
+                    .because(FailureReason::MemoryNotLocked)
+                    .with_line(error.to_string())
             })?;
             let mapper = encrypt_and_open(ctx, inputs.partitioned, luks_uuid, &key).await?;
             (mapper, Some(key))
@@ -85,7 +87,7 @@ pub async fn format_and_open<R: Runner, D: Devices>(
         .finish(StepName::FormatAndOpen, Phase::Formatted)
         .await
         .map_err(|error| {
-            StepError::new(StepErrorCode::ToolFailed, erased).about(error.to_string())
+            StepError::new(ErrorCode::ToolFailed, erased).with_line(error.to_string())
         })?;
     Ok(Opened {
         esp_mount,
@@ -121,8 +123,9 @@ async fn start_journal_on_esp<R: Runner, D: Devices>(
     );
     tool::succeeded(&ctx.runner, &make_fat, &erased).await?;
     fs::create_dir_all(esp_mount).map_err(|error| {
-        StepError::new(StepErrorCode::ToolFailed, erased.clone())
-            .about(format!("making {}: {error}", esp_mount.display()))
+        StepError::new(ErrorCode::ToolFailed, erased.clone())
+            .because(FailureReason::FolderNotMade)
+            .with_line(format!("{}: {error}", esp_mount.display()))
     })?;
     let mount_point = esp_mount.display().to_string();
     let mount_esp = ToolCall::write(
@@ -140,7 +143,7 @@ async fn start_journal_on_esp<R: Runner, D: Devices>(
     tool::succeeded(&ctx.runner, &mount_esp, &erased).await?;
     DiskJournal::create(esp_mount, first_record(inputs))
         .await
-        .map_err(|error| StepError::new(StepErrorCode::ToolFailed, erased).about(error.to_string()))
+        .map_err(|error| StepError::new(ErrorCode::ToolFailed, erased).with_line(error.to_string()))
 }
 
 async fn encrypt_and_open<R: Runner, D: Devices>(
@@ -224,9 +227,10 @@ async fn verify_fresh_volume<R: Runner, D: Devices>(
         || header.cipher != cipher.name()
         || header.sector_bytes != SECTOR_BYTES
     {
-        return Err(verify_failed(
-            "the new LUKS header is not the one asked for",
-        ));
+        return Err(
+            verify_failed("the new LUKS header is not the one asked for")
+                .because(FailureReason::ReadBackDiffers),
+        );
     }
     let read_uuid = ToolCall::new(CRYPTSETUP, &["luksUUID", node], LUKS_READ_TIMEOUT);
     let output = tool::succeeded(&ctx.runner, &read_uuid, &erased).await?;
@@ -234,7 +238,8 @@ async fn verify_fresh_volume<R: Runner, D: Devices>(
         .trim()
         .eq_ignore_ascii_case(luks_uuid)
     {
-        return Err(verify_failed("the LUKS header carries another UUID"));
+        return Err(verify_failed("the LUKS header carries another UUID")
+            .because(FailureReason::ReadBackDiffers));
     }
     let mapper = nodes::mapper_by_name(&ctx.system, MAPPER_NAME)
         .map_err(|error| verify_failed(&format!("reading the mapping: {error}")))?
@@ -248,7 +253,8 @@ async fn verify_fresh_volume<R: Runner, D: Devices>(
     if opens_our_partition {
         Ok(())
     } else {
-        Err(verify_failed("the open volume is not our partition"))
+        Err(verify_failed("the open volume is not our partition")
+            .because(FailureReason::ReadBackDiffers))
     }
 }
 
@@ -258,8 +264,9 @@ async fn clear_earlier_attempt<R: Runner, D: Devices>(
 ) -> Result<(), StepError> {
     let erased = erased_and_unfinished();
     let mounts = fs::read_to_string(ctx.system.proc.join("self/mountinfo")).map_err(|error| {
-        StepError::new(StepErrorCode::ToolFailed, erased.clone())
-            .about(format!("reading the mounts: {error}"))
+        StepError::new(ErrorCode::ToolFailed, erased.clone())
+            .because(FailureReason::MountsUnreadable)
+            .with_line(error.to_string())
     })?;
     let mount_point = esp_mount.display().to_string();
     let esp_still_mounted = mounts
@@ -293,5 +300,5 @@ fn first_record(inputs: &FormatInputs<'_>) -> JournalRecord {
 }
 
 fn verify_failed(what: &str) -> StepError {
-    StepError::new(StepErrorCode::VerifyFailed, erased_and_unfinished()).about(what.to_owned())
+    StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished()).with_line(what)
 }

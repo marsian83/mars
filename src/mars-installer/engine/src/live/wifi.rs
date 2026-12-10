@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use tokio::time;
 use zbus::Connection;
 use zbus::zvariant::OwnedObjectPath;
@@ -11,7 +13,6 @@ use zbus::zvariant::OwnedValue;
 use zbus::zvariant::Value;
 
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 
 const IWD: &str = "net.connman.iwd";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
@@ -110,7 +111,8 @@ fn profile_file_name(ssid: &str, kind: &str) -> Option<String> {
 
 fn iwd_failed(why: &str, effect: &DiskEffect) -> StepError {
     StepError::new(ErrorCode::ToolFailed, effect.clone())
-        .about(format!("finding the Wi-Fi network to copy: {why}"))
+        .because(FailureReason::WifiProfileNotFound)
+        .with_line(why)
 }
 
 #[cfg(test)]

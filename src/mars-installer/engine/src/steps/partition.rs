@@ -2,13 +2,14 @@ use std::path::Path;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Plan;
 use mars_install_proto::PlannedPartition;
 
 use super::ConfirmedWholeDisk;
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::disk_reads::table_now;
 use super::failure::erased_and_unfinished;
 use super::nodes;
@@ -17,14 +18,13 @@ use super::sfdisk;
 use super::tool;
 use crate::devices::Devices;
 use crate::plan::ChosenDisk;
-use crate::runner::WIPEFS;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
+use crate::runner::WIPEFS;
 use crate::table::TableKind;
 use crate::table::matches_planned;
 
 const WRITE_TIMEOUT: Duration = Duration::from_mins(1);
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Partitioned {
@@ -71,7 +71,8 @@ pub async fn partition_whole_disk<R: Runner, D: Devices>(
         .map(|name| name.to_string_lossy().into_owned())
         .ok_or_else(|| verify_failed("the disk's path names no device"))?;
     let [esp, root] = plan.body.partitions.as_slice() else {
-        return Err(verify_failed("a whole-disk plan has an ESP and a root"));
+        return Err(verify_failed("a whole-disk plan has an ESP and a root")
+            .because(FailureReason::NotThisPlan));
     };
     Ok(Partitioned {
         disk_path: disk_path.to_owned(),
@@ -86,8 +87,8 @@ fn sfdisk_script(plan: &Plan, sector_bytes: u64) -> Result<String, StepError> {
     for partition in &plan.body.partitions {
         let Some(line) = sfdisk::partition_line(partition, sector_bytes) else {
             return Err(
-                StepError::new(StepErrorCode::DiskChanged, DiskEffect::Untouched)
-                    .about("the plan does not fall on the disk's sectors".to_owned()),
+                StepError::new(ErrorCode::DiskChanged, DiskEffect::Untouched)
+                    .because(FailureReason::NotOnSectors),
             );
         };
         script.push_str(&line);
@@ -102,16 +103,17 @@ async fn verify_table<R: Runner, D: Devices>(
     sector_bytes: u64,
 ) -> Result<(), StepError> {
     let erased = erased_and_unfinished();
-    let listed =
-        sfdisk::dump(&ctx.runner, disk_path, &erased, StepErrorCode::VerifyFailed).await?;
+    let listed = sfdisk::dump(&ctx.runner, disk_path, &erased, ErrorCode::VerifyFailed).await?;
     if !listed.is_exactly(&plan.body.partitions, sector_bytes) {
-        return Err(verify_failed("sfdisk lists a table other than the plan"));
+        return Err(verify_failed("sfdisk lists a table other than the plan")
+            .because(FailureReason::ReadBackDiffers));
     }
     let read = table_now(&ctx.disks, disk_path, &erased).await?;
     let TableKind::Gpt(gpt) = read.kind else {
-        return Err(verify_failed(
-            "the new table does not read back as a whole GPT",
-        ));
+        return Err(
+            verify_failed("the new table does not read back as a whole GPT")
+                .because(FailureReason::ReadBackDiffers),
+        );
     };
     let matches_plan = !gpt.hybrid_mbr
         && gpt.entries.len() == plan.body.partitions.len()
@@ -123,9 +125,10 @@ async fn verify_table<R: Runner, D: Devices>(
     if matches_plan {
         Ok(())
     } else {
-        Err(verify_failed(
-            "the table read from the disk differs from the plan",
-        ))
+        Err(
+            verify_failed("the table read from the disk differs from the plan")
+                .because(FailureReason::ReadBackDiffers),
+        )
     }
 }
 
@@ -155,5 +158,5 @@ pub(super) fn new_partition<R: Runner, D: Devices>(
 }
 
 fn verify_failed(what: &str) -> StepError {
-    StepError::new(StepErrorCode::VerifyFailed, erased_and_unfinished()).about(what.to_owned())
+    StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished()).with_line(what)
 }

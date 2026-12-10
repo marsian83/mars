@@ -2,13 +2,13 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 use mars_install_proto::Plan;
 
 use crate::plan::ChosenDisk;
 use crate::steps::Partitioned;
 use crate::steps::Prepared;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::target::HardwareClock;
 use crate::steps::target::InstalledDisk;
 use crate::steps::target::Released;
@@ -77,7 +77,7 @@ impl Session {
         let sector_bytes = self.prepared.target.disk().view.logical_sector_bytes;
         InstalledDisk::from_plan(&plan.body, sector_bytes, self.prepared.kept.clone()).map_err(
             |error| {
-                StepError::new(ErrorCode::VerifyFailed, effect.clone()).about(error.to_string())
+                StepError::new(ErrorCode::VerifyFailed, effect.clone()).with_line(error.to_string())
             },
         )
     }
@@ -102,7 +102,7 @@ impl Session {
 }
 
 pub(super) fn out_of_order(what: &str, effect: &DiskEffect) -> StepError {
-    StepError::new(ErrorCode::VerifyFailed, effect.clone()).about(what.to_owned())
+    StepError::new(ErrorCode::VerifyFailed, effect.clone()).with_line(what)
 }
 
 #[cfg(test)]

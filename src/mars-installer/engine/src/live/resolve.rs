@@ -1,6 +1,8 @@
 use std::path::Path;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::UnfinishedAction;
 use mars_install_proto::UnfinishedInstall;
 
@@ -19,7 +21,6 @@ use crate::journal::RootName;
 use crate::steps;
 use crate::steps::FirmwareEntry;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::esp_windows;
 use crate::steps::esp_windows::WindowsEsp;
 use crate::steps::failure::complete_but_not_started;
@@ -65,7 +66,7 @@ impl LiveSteps {
             .filter(|found| found.disk == offered.disk)
             .ok_or_else(|| {
                 StepError::new(ErrorCode::DiskChanged, effect.clone())
-                    .about("the unfinished install is not the one found at start".to_owned())
+                    .because(FailureReason::UnfinishedNotFound)
             })?;
         let mut writable = vec![found.disk_path.as_str()];
         writable.extend(found.partition_nodes.iter().map(String::as_str));
@@ -80,7 +81,7 @@ impl LiveSteps {
         let found = self.found_and_writable(offered, &effect).await?;
         let removal = found.beside.as_ref().ok_or_else(|| {
             StepError::new(ErrorCode::DiskChanged, effect.clone())
-                .about("only an install beside another system can be removed".to_owned())
+                .because(FailureReason::UnfinishedNotBeside)
         })?;
         let windows_esp = WindowsEsp::of_plan(&removal.plan.body);
         if let (Some(esp), Some(written)) = (&windows_esp, &removal.windows_esp) {
@@ -166,5 +167,6 @@ impl LiveSteps {
 
 fn not_complete(why: &str, effect: &DiskEffect) -> StepError {
     StepError::new(ErrorCode::VerifyFailed, effect.clone())
-        .about(format!("the unfinished install can't be finished: {why}"))
+        .because(FailureReason::UnfinishedNotFinishable)
+        .with_line(why)
 }

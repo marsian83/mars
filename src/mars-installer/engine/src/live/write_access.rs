@@ -1,11 +1,11 @@
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 
 use super::live_steps::LiveContext;
 use super::tools::BLOCKDEV;
 use super::tools::QUICK;
 use crate::runner::ToolCall;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::tool;
 
 const READ_ONLY: &str = "1";
@@ -68,7 +68,7 @@ async fn is_read_only(
         READ_ONLY => Ok(true),
         WRITABLE => Ok(false),
         other => Err(StepError::new(ErrorCode::ToolFailed, effect.clone())
-            .about(format!("blockdev --getro {device} printed {other:?}"))),
+            .with_line(format!("blockdev --getro {device} printed {other:?}"))),
     }
 }
 

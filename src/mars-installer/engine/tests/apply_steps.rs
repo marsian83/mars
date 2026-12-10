@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
 use mars_install_proto::PartitionRole;
 use mars_install_proto::PlannedPartition;
 use mars_install_proto::Secret;
@@ -16,7 +17,6 @@ use mars_installd::runner::FakeRunner;
 use mars_installd::runner::LockedBytes;
 use mars_installd::runner::SecretKind;
 use mars_installd::steps::StepError;
-use mars_installd::steps::StepErrorCode;
 use mars_installd::steps::apply::Applied;
 use mars_installd::steps::apply::InstallAnswers;
 use mars_installd::steps::apply::apply_answers;
@@ -156,7 +156,7 @@ fn findmnt_output_that_is_not_a_path_fails_closed() {
     let failed = runtime()
         .block_on(mount_target(&context, &encrypted()))
         .unwrap_err();
-    assert!(matches!(failed.code, StepErrorCode::ToolFailed));
+    assert!(matches!(failed.code, ErrorCode::ToolFailed));
     assert_eq!(context.runner.command_lines().len(), 1);
 }
 
@@ -222,7 +222,7 @@ fn release_never_closes_a_mapper_that_is_not_this_install() {
     let failed = runtime()
         .block_on(release_target(&context, &encrypted(), &effect()))
         .unwrap_err();
-    assert!(matches!(failed.code, StepErrorCode::ToolFailed));
+    assert!(matches!(failed.code, ErrorCode::ToolFailed));
     assert!(
         context
             .runner
@@ -480,10 +480,7 @@ fn answers_that_would_break_out_of_a_file_are_refused_before_anything_runs() {
     for answers in [broken, bad_zone, bad_theme] {
         let run = ApplyRun::new();
         let (runner, result) = run.apply(FakeRunner::default(), &answers, "hunter2");
-        assert!(matches!(
-            result.unwrap_err().code,
-            StepErrorCode::AnswerRefused
-        ));
+        assert!(matches!(result.unwrap_err().code, ErrorCode::AnswerRefused));
         assert!(runner.calls().is_empty());
         assert_eq!(run.read("/etc/passwd"), IMAGE_PASSWD);
     }
@@ -493,10 +490,7 @@ fn answers_that_would_break_out_of_a_file_are_refused_before_anything_runs() {
 fn a_password_that_would_add_a_second_chpasswd_line_is_refused() {
     let run = ApplyRun::new();
     let (runner, result) = run.apply(FakeRunner::default(), &answers(), "x\nroot:x");
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::AnswerRefused
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::AnswerRefused));
     assert!(runner.calls().is_empty());
 }
 
@@ -506,10 +500,7 @@ fn a_time_zone_the_image_lacks_is_refused() {
     let mut answers = answers();
     answers.timezone = "Mars/Olympus_Mons".to_owned();
     let (runner, result) = run.apply(FakeRunner::default(), &answers, "hunter2");
-    assert!(matches!(
-        result.unwrap_err().code,
-        StepErrorCode::AnswerRefused
-    ));
+    assert!(matches!(result.unwrap_err().code, ErrorCode::AnswerRefused));
     assert!(runner.calls().is_empty());
     assert!(!Path::new(&run.target().host_path("/etc/hostname")).exists());
 }

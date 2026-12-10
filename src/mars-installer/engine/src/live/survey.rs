@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
 
@@ -14,7 +16,6 @@ use crate::runner::ToolCall;
 use crate::state::PlanRefusal;
 use crate::state::PlanRequest;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 
 const LOADKEYS_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -25,7 +26,8 @@ impl LiveSteps {
             .map(|scan| scan.machine())
             .map_err(|error| {
                 StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched)
-                    .about(format!("scanning the disks: {error}"))
+                    .because(FailureReason::ScanFailed)
+                    .with_line(error.to_string())
             })
     }
 

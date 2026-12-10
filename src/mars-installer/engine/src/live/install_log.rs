@@ -106,11 +106,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let log = InstallLog::create(&dir.path().join("install.log")).unwrap();
         log.started(Step::WriteImage);
-        let failed: Result<(), StepError> = Err(StepError::new(
-            ErrorCode::ToolFailed,
-            DiskEffect::Untouched,
-        )
-        .about("btrfstune -f -u /dev/mapper/root".to_owned()));
+        let failed: Result<(), StepError> =
+            Err(StepError::new(ErrorCode::ToolFailed, DiskEffect::Untouched)
+                .with_line("btrfstune -f -u /dev/mapper/root"));
         log.finished(Step::WriteImage, &failed);
         let text = std::fs::read_to_string(log.path()).unwrap();
         let lines: Vec<&str> = text.lines().collect();

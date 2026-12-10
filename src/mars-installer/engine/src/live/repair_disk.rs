@@ -4,6 +4,8 @@ use mars_install_proto::Disk;
 use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
 use mars_install_proto::FoundMars;
 use mars_install_proto::PartitionRole;
 use mars_install_proto::PlanBody;
@@ -18,7 +20,6 @@ use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::scan;
 use crate::steps::StepError;
-use mars_install_proto::ErrorCode;
 use crate::steps::target::Encryption;
 use crate::steps::target::EspPlace;
 use crate::steps::target::InstalledDisk;
@@ -51,7 +52,7 @@ pub(super) fn untouched() -> DiskEffect {
 }
 
 pub(super) fn refused(code: ErrorCode, what: String) -> StepError {
-    StepError::new(code, untouched()).about(what)
+    StepError::new(code, untouched()).with_line(what)
 }
 
 pub(super) fn left_untouched(mut error: StepError) -> StepError {
@@ -85,6 +86,7 @@ pub(super) async fn all_mars(ctx: &LiveContext) -> Result<Vec<MarsDisk>, StepErr
                 ErrorCode::ToolFailed,
                 format!("looking at the disks: {error}"),
             )
+            .because(FailureReason::ScanFailed)
         })?;
     let mut found = Vec::new();
     for disk in scanned.disks {
@@ -116,10 +118,7 @@ pub(super) async fn the_mars(ctx: &LiveContext, disk: &DiskId) -> Result<MarsDis
         .into_iter()
         .find(|mars| mars.view.id == *disk)
         .ok_or_else(|| {
-            refused(
-                ErrorCode::DiskChanged,
-                "the disk with Mars on it is gone".to_owned(),
-            )
+            StepError::new(ErrorCode::DiskChanged, untouched()).because(FailureReason::DiskGone)
         })
 }
 
@@ -147,12 +146,14 @@ pub(super) async fn installed_disk(
                 ErrorCode::VerifyFailed,
                 format!("reading the partition table of {}: {error}", mars.view.path),
             )
+            .because(FailureReason::ScanFailed)
         })?;
     let TableKind::Gpt(gpt) = table.kind else {
         return Err(refused(
             ErrorCode::DiskChanged,
             format!("{} has no whole GPT", mars.view.path),
-        ));
+        )
+        .because(FailureReason::TableChanged));
     };
     let sector = mars.view.logical_sector_bytes;
     let entry = |number: u32, role| {
@@ -165,6 +166,7 @@ pub(super) async fn installed_disk(
                     ErrorCode::DiskChanged,
                     format!("partition {number} is not in the table"),
                 )
+                .because(FailureReason::TableChanged)
             })
     };
     let boot = entry(mars.esp.number, PartitionRole::Esp)?;

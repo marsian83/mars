@@ -1,9 +1,11 @@
 use std::time::Duration;
 
+use mars_install_proto::ErrorCode;
+use mars_install_proto::FailureReason;
+
 use super::Scope;
 use super::StepContext;
 use super::StepError;
-use super::StepErrorCode;
 use super::boot_kernel;
 use super::failure::erased_and_unfinished;
 use super::target::EspPlace;
@@ -23,8 +25,8 @@ use crate::devices::Devices;
 use crate::runner::BOOTCTL;
 use crate::runner::BTRFS;
 use crate::runner::MKINITCPIO;
-use crate::runner::SBCTL;
 use crate::runner::Runner;
+use crate::runner::SBCTL;
 use crate::runner::ToolCall;
 
 const QUICK: Duration = Duration::from_mins(1);
@@ -127,14 +129,14 @@ async fn sharp_splash(
             sharp,
         )]),
         (None, Scope::Repair) => Ok(Vec::new()),
-        (None, Scope::Fresh) => {
-            Err(
-                StepError::new(StepErrorCode::ImageDamaged, files.effect.clone()).about(format!(
+        (None, Scope::Fresh) => Err(
+            StepError::new(ErrorCode::ImageDamaged, files.effect.clone())
+                .because(FailureReason::ImageContents)
+                .with_line(format!(
                     "{SPLASH}: {} does not choose the mars theme",
                     boot_files::PLYMOUTHD_CONF
                 )),
-            )
-        }
+        ),
     }
 }
 
