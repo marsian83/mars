@@ -3,19 +3,23 @@ use std::sync::Arc;
 use mars_install_proto::Progress;
 use mars_install_proto::ShrinkCheckStatus;
 use mars_install_proto::Step;
+use mars_install_proto::UnlockedMars;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::Confirmed;
 use super::Event;
 use super::InstallSteps;
 use super::Job;
+use super::RepairSteps;
 use super::RunId;
 use super::ShrinkTarget;
 use super::effect::KeyChange;
 use super::effect::StepNews;
 use super::finish_step::FinishStep;
+use super::repair_steps::RepairOrder;
 use crate::answers::FinalAnswers;
 use crate::steps::StepError;
+use crate::test_hooks;
 
 #[derive(Clone)]
 pub(super) struct EventSink(pub(super) UnboundedSender<Event>);
@@ -32,6 +36,11 @@ struct Reporter<'sink> {
 }
 
 impl Reporter<'_> {
+    async fn started(&self, step: Step) {
+        test_hooks::before_step(step).await;
+        self.news(step, StepNews::Started);
+    }
+
     fn news(&self, step: Step, news: StepNews) {
         self.sink.send_if_listening(Event::Step {
             run: self.run,
@@ -102,6 +111,31 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             requester,
             result: steps.power(action).await,
         },
+        Job::FindMars { requester, run } => Event::MarsFound {
+            requester,
+            run,
+            result: steps.find_mars().await,
+        },
+        Job::Unlock {
+            requester,
+            mars,
+            secret,
+        } => Event::Unlocked {
+            requester,
+            result: steps.unlock(&mars, secret.as_ref()).await,
+        },
+        Job::OpenTerminal { requester, mars } => Event::TerminalReady {
+            requester,
+            result: steps.open_terminal(&mars).await,
+        },
+        Job::Lock { requester, mars } => Event::Locked {
+            requester,
+            result: steps.lock(&mars).await,
+        },
+        Job::Repair { run, mars, order } => Event::Repaired {
+            run,
+            result: repair(steps, &mars, order, run, &sink).await,
+        },
         Job::CheckShrink { target } => return check_shrink(steps, target, &sink).await,
         Job::Commit { run, install } => {
             return commit(steps, &install, &Reporter { sink: &sink, run }).await;
@@ -151,7 +185,7 @@ async fn check_shrink<S: InstallSteps>(steps: &S, target: ShrinkTarget, sink: &E
 }
 
 async fn commit<S: InstallSteps>(steps: &S, install: &Confirmed, report: &Reporter<'_>) {
-    report.news(Step::Preflight, StepNews::Started);
+    report.started(Step::Preflight).await;
     if report
         .finished(Step::Preflight, steps.preflight(install).await)
         .is_none()
@@ -159,7 +193,7 @@ async fn commit<S: InstallSteps>(steps: &S, install: &Confirmed, report: &Report
         return;
     }
     if install.shrinks() {
-        report.news(Step::Shrink, StepNews::Started);
+        report.started(Step::Shrink).await;
         let progress = report.progress_of(Step::Shrink);
         if report
             .finished(Step::Shrink, steps.shrink(install, &progress).await)
@@ -168,19 +202,19 @@ async fn commit<S: InstallSteps>(steps: &S, install: &Confirmed, report: &Report
             return;
         }
     }
-    report.news(Step::Partition, StepNews::Started);
+    report.started(Step::Partition).await;
     report.finished(Step::Partition, steps.partition(install).await);
 }
 
 async fn write_image<S: InstallSteps>(steps: &S, install: &Confirmed, report: &Reporter<'_>) {
-    report.news(Step::Format, StepNews::Started);
+    report.started(Step::Format).await;
     if report
         .finished(Step::Format, steps.format(install).await)
         .is_none()
     {
         return;
     }
-    report.news(Step::WriteImage, StepNews::Started);
+    report.started(Step::WriteImage).await;
     let progress = report.progress_of(Step::WriteImage);
     report.finished(
         Step::WriteImage,
@@ -194,7 +228,7 @@ async fn keys<S: InstallSteps>(
     change: KeyChange,
     report: &Reporter<'_>,
 ) {
-    report.news(Step::Keys, StepNews::Started);
+    report.started(Step::Keys).await;
     let result = match change {
         KeyChange::Enrol { passphrase } => {
             steps.enrol_keys(install, &passphrase).await.map(|key| {
@@ -218,7 +252,7 @@ async fn finish<S: InstallSteps>(
 ) {
     for finish_step in from.from_on() {
         let step = finish_step.step();
-        report.news(step, StepNews::Started);
+        report.started(step).await;
         let result = match finish_step {
             FinishStep::ApplyAnswers => steps.apply_answers(install, answers).await,
             FinishStep::MachinePackages => steps.machine_packages(install).await,
@@ -229,6 +263,24 @@ async fn finish<S: InstallSteps>(
         };
         if report.finished(step, result).is_none() {
             return;
+        }
+    }
+}
+
+async fn repair<S: RepairSteps>(
+    steps: &S,
+    mars: &UnlockedMars,
+    order: RepairOrder,
+    run: RunId,
+    sink: &EventSink,
+) -> Result<UnlockedMars, StepError> {
+    match order {
+        RepairOrder::FixStartup => steps.fix_startup(mars).await,
+        RepairOrder::UndoTo { snapshot, when } => steps.undo_to(mars, snapshot, when).await,
+        RepairOrder::ReinstallKeepingFiles => {
+            let progress =
+                |progress| sink.send_if_listening(Event::RepairProgress { run, progress });
+            steps.reinstall_keeping_files(mars, &progress).await
         }
     }
 }

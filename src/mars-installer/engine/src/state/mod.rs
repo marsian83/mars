@@ -9,6 +9,9 @@ mod finish_step;
 mod install;
 mod install_steps;
 mod jobs;
+mod repair;
+mod repair_flow;
+mod repair_steps;
 mod resume;
 mod sessions;
 mod survey_flow;
@@ -38,6 +41,8 @@ pub use install_steps::PowerAction;
 pub use install_steps::ProgressSink;
 pub use install_steps::ShrinkBounds;
 pub use install_steps::ShrinkTarget;
+pub use repair_steps::RepairSteps;
+pub use repair_steps::UnlockFailed;
 use sessions::Sessions;
 
 #[cfg(test)]

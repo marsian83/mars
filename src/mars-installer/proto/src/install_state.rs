@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::answer::AnswerKind;
 use crate::effect::DiskEffect;
+use crate::repair::RepairState;
 use crate::reply::AnswerProblem;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +20,8 @@ pub struct InstallState {
     pub finish_pressed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repair: Option<RepairState>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -37,10 +40,11 @@ pub enum Phase {
     Done,
     Failed,
     Unfinished,
+    Repairing,
 }
 
 impl Phase {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Booting,
         Self::Scanning,
         Self::Reviewing,
@@ -54,6 +58,7 @@ impl Phase {
         Self::Done,
         Self::Failed,
         Self::Unfinished,
+        Self::Repairing,
     ];
 }
 
@@ -153,6 +158,7 @@ mod tests {
             critical: false,
             finish_pressed: false,
             plan_id: None,
+            repair: None,
         };
         let wire = serde_json::to_value(&state).unwrap();
         assert_eq!(
@@ -169,6 +175,7 @@ mod tests {
             serde_json::json!({"need": "answer", "kind": "hostname"})
         );
         assert!(wire.get("plan_id").is_none());
+        assert!(wire.get("repair").is_none());
         let back: InstallState = serde_json::from_value(wire).unwrap();
         assert_eq!(back, state);
     }

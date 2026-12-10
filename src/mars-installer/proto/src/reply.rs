@@ -28,6 +28,8 @@ pub enum RequestRefusal {
     AnswersMissing { needs: Vec<Need> },
     NotOffered,
     StepFailed { error: ErrorCode },
+    WrongSecret,
+    MarsHibernated,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

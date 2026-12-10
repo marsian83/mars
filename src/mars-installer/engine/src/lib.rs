@@ -15,4 +15,5 @@ pub mod server;
 pub mod state;
 pub mod steps;
 pub mod table;
+pub mod test_hooks;
 pub mod units;

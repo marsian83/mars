@@ -26,6 +26,7 @@ use super::Requester;
 use super::RunId;
 use super::effect::Audience;
 use super::failure::error_code;
+use super::repair::Repair;
 use super::resume::Resume;
 use super::validity;
 use crate::answers::AnswerBook;
@@ -40,6 +41,7 @@ pub struct Install {
     pub(super) work: Option<Work>,
     pub(super) stopped: Option<Stopped>,
     pub(super) unfinished: Option<UnfinishedInstall>,
+    pub(super) repair: Option<Repair>,
     pub(super) disk_effect: DiskEffect,
     pub(super) waiting: bool,
     runs_started: u64,
@@ -75,6 +77,7 @@ pub(super) struct Keys {
     pub(super) enrolled: Option<Arc<Secret>>,
     pub(super) busy: bool,
     pub(super) recovery: Recovery,
+    pub(super) unsaved_recovery_key: Option<Secret>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -151,6 +154,7 @@ impl Install {
             work: None,
             stopped: None,
             unfinished,
+            repair: None,
             disk_effect: DiskEffect::Untouched,
             waiting: false,
             runs_started: 0,
@@ -185,7 +189,7 @@ impl Install {
             Command::Retry => self.retry(requester),
             Command::Cancel => self.cancel(requester),
             Command::Unfinished(action) => self.resolve_unfinished(requester, action),
-            Command::Repair(_) => refuse(requester, RequestRefusal::WrongState),
+            Command::Repair(action) => self.repair(requester, action),
             Command::SaveLog(to) => vec![Effect::Start(Job::SaveLog { requester, to })],
             Command::Restart => power(requester, PowerAction::Restart),
             Command::PowerOff => power(requester, PowerAction::PowerOff),
@@ -215,6 +219,22 @@ impl Install {
                 result,
             } => self.unfinished_resolved(requester, action, result),
             Event::Answered { requester, result } => vec![reply_with(requester, result)],
+            Event::MarsFound {
+                requester,
+                run,
+                result,
+            } => self.mars_found(requester, run, result),
+            Event::Unlocked { requester, result } => self.unlocked(requester, result),
+            Event::RepairProgress { run, progress } => {
+                self.repair_progress(run, progress);
+                Vec::new()
+            }
+            Event::Repaired { run, result } => {
+                self.repaired(run, result);
+                Vec::new()
+            }
+            Event::TerminalReady { requester, result } => self.terminal_ready(requester, result),
+            Event::Locked { requester, result } => self.locked(requester, result),
         }
     }
 
@@ -233,6 +253,15 @@ impl Install {
 
     pub(super) fn finish_pressed(&self) -> bool {
         self.work.as_ref().is_some_and(|work| work.finish_pressed)
+    }
+
+    pub(super) fn unsaved_recovery_key(&self) -> Option<Secret> {
+        let key = self.work.as_ref()?.keys.unsaved_recovery_key.as_ref()?;
+        Some(Secret::new(key.expose().to_owned()))
+    }
+
+    pub(super) fn repair_task_running(&self) -> bool {
+        self.repair.as_ref().is_some_and(Repair::task_running)
     }
 }
 

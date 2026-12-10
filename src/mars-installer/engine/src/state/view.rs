@@ -8,6 +8,7 @@ use mars_install_proto::StepStatus;
 use super::CommandKind;
 use super::Install;
 use super::install::Recovery;
+use super::repair::Repair;
 use super::validity;
 
 impl Install {
@@ -29,6 +30,7 @@ impl Install {
             critical,
             finish_pressed: self.finish_pressed(),
             plan_id: self.survey.plan.as_ref().map(|current| current.id),
+            repair: self.repair.as_ref().map(Repair::view),
         }
     }
 

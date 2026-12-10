@@ -57,26 +57,6 @@ pub(super) enum CommandKind {
     PowerOff,
 }
 
-impl CommandKind {
-    pub(super) const ALL: [Self; 15] = [
-        Self::Rescan,
-        Self::Plan,
-        Self::CheckShrink,
-        Self::Confirm,
-        Self::CheckPassphrase,
-        Self::Answer,
-        Self::RecoveryKeySaved,
-        Self::Finish,
-        Self::Retry,
-        Self::Cancel,
-        Self::Unfinished,
-        Self::Repair,
-        Self::SaveLog,
-        Self::Restart,
-        Self::PowerOff,
-    ];
-}
-
 impl Command {
     #[must_use]
     pub(super) fn kind(&self) -> CommandKind {

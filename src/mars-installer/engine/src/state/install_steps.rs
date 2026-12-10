@@ -9,13 +9,14 @@ use mars_install_proto::Secret;
 use mars_install_proto::UnfinishedAction;
 use mars_install_proto::UnfinishedInstall;
 
+use super::RepairSteps;
 use crate::answers::FinalAnswers;
 use crate::answers::TypableSet;
 use crate::steps::StepError;
 
 pub type ProgressSink<'report> = &'report (dyn Fn(Progress) + Send + Sync);
 
-pub trait InstallSteps: Send + Sync + 'static {
+pub trait InstallSteps: RepairSteps {
     fn scan(&self) -> impl Future<Output = Result<Machine, StepError>> + Send;
     fn plan(&self, request: &PlanRequest)
     -> impl Future<Output = Result<Plan, PlanRefusal>> + Send;

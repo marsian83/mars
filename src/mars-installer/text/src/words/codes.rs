@@ -102,6 +102,12 @@ pub(crate) fn reply_words(refused: &RequestRefusal) -> String {
             "Tick that you have the BitLocker recovery key first.".to_owned()
         }
         RequestRefusal::NotOffered => "That isn't offered here.".to_owned(),
+        RequestRefusal::WrongSecret => {
+            "That passphrase or recovery key doesn't open this disk.".to_owned()
+        }
+        RequestRefusal::MarsHibernated => {
+            "Mars is hibernated on this disk. Start Mars and shut it down first.".to_owned()
+        }
     }
 }
 

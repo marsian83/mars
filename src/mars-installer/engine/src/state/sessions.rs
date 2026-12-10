@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use mars_install_proto::PROTO;
 use mars_install_proto::ROLES;
 use mars_install_proto::RequestRefusal;
-use mars_install_proto::Secret;
 
 use super::ConnId;
 
@@ -11,7 +10,6 @@ use super::ConnId;
 pub(super) struct Sessions {
     greeted: BTreeMap<ConnId, bool>,
     controller: Option<ConnId>,
-    held_recovery_key: Option<Secret>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -92,22 +90,6 @@ impl Sessions {
     #[must_use]
     pub(super) fn controller(&self) -> Option<ConnId> {
         self.controller
-    }
-
-    pub(super) fn hand_recovery_key(&mut self, key: Secret) -> Option<(ConnId, Secret)> {
-        match self.controller {
-            Some(controller) => Some((controller, key)),
-            None => {
-                self.held_recovery_key = Some(key);
-                None
-            }
-        }
-    }
-
-    pub(super) fn take_held_recovery_key(&mut self) -> Option<(ConnId, Secret)> {
-        let controller = self.controller?;
-        let key = self.held_recovery_key.take()?;
-        Some((controller, key))
     }
 }
 
@@ -196,20 +178,5 @@ mod tests {
             sessions.take_control(ALICE),
             Handover::Refused(RequestRefusal::HelloFirst)
         );
-    }
-
-    #[test]
-    fn a_recovery_key_waits_for_a_controller_and_is_handed_over_once() {
-        let mut sessions = joined(&[ALICE]);
-        assert!(
-            sessions
-                .hand_recovery_key(Secret::new("key".to_owned()))
-                .is_none()
-        );
-        assert!(sessions.take_held_recovery_key().is_none());
-        sessions.hello(ALICE, PROTO, "gui");
-        let (to, key) = sessions.take_held_recovery_key().unwrap();
-        assert_eq!((to, key.expose()), (ALICE, "key"));
-        assert!(sessions.take_held_recovery_key().is_none());
     }
 }

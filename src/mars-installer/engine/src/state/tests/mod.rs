@@ -1,6 +1,8 @@
 mod confirm;
 mod flow;
+mod handover;
 mod keys;
+mod repair;
 mod validity;
 
 use std::fs;
@@ -11,6 +13,7 @@ use mars_install_proto::Contents;
 use mars_install_proto::Disk;
 use mars_install_proto::DiskId;
 use mars_install_proto::Firmware;
+use mars_install_proto::FoundMars;
 use mars_install_proto::Machine;
 use mars_install_proto::Partition;
 use mars_install_proto::PartitionRole;
@@ -19,6 +22,7 @@ use mars_install_proto::Plan;
 use mars_install_proto::PlanBody;
 use mars_install_proto::PlanKind;
 use mars_install_proto::PlannedPartition;
+use mars_install_proto::RepairAction;
 use mars_install_proto::RequestRefusal;
 use mars_install_proto::Secret;
 use mars_install_proto::Step;
@@ -192,6 +196,19 @@ impl Driver {
     fn applying() -> Self {
         let mut driver = Self::writing();
         driver.steps_pass(&[Step::Format, Step::WriteImage]);
+        driver
+    }
+
+    fn repairing(found: Vec<FoundMars>) -> Self {
+        let mut driver = Self::scanning();
+        driver.send(Command::Repair(RepairAction::Start));
+        let requester = driver.requester();
+        let run = driver.install.repair.as_ref().unwrap().run;
+        driver.event(Event::MarsFound {
+            requester,
+            run,
+            result: Ok(found),
+        });
         driver
     }
 }

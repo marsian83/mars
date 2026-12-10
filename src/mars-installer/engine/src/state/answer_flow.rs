@@ -58,6 +58,7 @@ impl Install {
             return Vec::new();
         };
         work.keys.recovery = Recovery::Shown;
+        work.keys.unsaved_recovery_key = Some(Secret::new(key.expose().to_owned()));
         vec![Effect::ShowRecoveryKey(key)]
     }
 
@@ -66,6 +67,7 @@ impl Install {
             return refuse(requester, RequestRefusal::WrongState);
         };
         work.keys.recovery = Recovery::Saved;
+        work.keys.unsaved_recovery_key = None;
         vec![reply_ok(requester)]
     }
 

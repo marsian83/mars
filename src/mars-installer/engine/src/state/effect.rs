@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use mars_install_proto::DiskEffect;
 use mars_install_proto::EngineMsg;
+use mars_install_proto::FoundMars;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
 use mars_install_proto::Progress;
@@ -9,15 +10,19 @@ use mars_install_proto::RequestRefusal;
 use mars_install_proto::Secret;
 use mars_install_proto::ShrinkCheckStatus;
 use mars_install_proto::Step;
+use mars_install_proto::Terminal;
 use mars_install_proto::UnfinishedAction;
 use mars_install_proto::UnfinishedInstall;
+use mars_install_proto::UnlockedMars;
 
 use super::Confirmed;
 use super::PlanRefusal;
 use super::PlanRequest;
 use super::PowerAction;
 use super::ShrinkTarget;
+use super::UnlockFailed;
 use super::finish_step::FinishStep;
+use super::repair_steps::RepairOrder;
 use crate::answers::FinalAnswers;
 use crate::answers::TypableSet;
 use crate::steps::StepError;
@@ -104,6 +109,28 @@ pub(super) enum Job {
         requester: Requester,
         action: PowerAction,
     },
+    FindMars {
+        requester: Requester,
+        run: RunId,
+    },
+    Unlock {
+        requester: Requester,
+        mars: FoundMars,
+        secret: Option<Secret>,
+    },
+    Repair {
+        run: RunId,
+        mars: UnlockedMars,
+        order: RepairOrder,
+    },
+    OpenTerminal {
+        requester: Requester,
+        mars: UnlockedMars,
+    },
+    Lock {
+        requester: Requester,
+        mars: UnlockedMars,
+    },
 }
 
 pub(super) enum KeyChange {
@@ -158,6 +185,31 @@ pub(super) enum Event {
         result: Result<DiskEffect, StepError>,
     },
     Answered {
+        requester: Requester,
+        result: Result<(), StepError>,
+    },
+    MarsFound {
+        requester: Requester,
+        run: RunId,
+        result: Result<Vec<FoundMars>, StepError>,
+    },
+    Unlocked {
+        requester: Requester,
+        result: Result<UnlockedMars, UnlockFailed>,
+    },
+    RepairProgress {
+        run: RunId,
+        progress: Progress,
+    },
+    Repaired {
+        run: RunId,
+        result: Result<UnlockedMars, StepError>,
+    },
+    TerminalReady {
+        requester: Requester,
+        result: Result<Terminal, StepError>,
+    },
+    Locked {
         requester: Requester,
         result: Result<(), StepError>,
     },

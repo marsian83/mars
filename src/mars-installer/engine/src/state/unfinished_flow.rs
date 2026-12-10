@@ -7,6 +7,7 @@ use super::Effect;
 use super::Install;
 use super::Job;
 use super::Requester;
+use super::failure::error_code;
 use super::install::refuse;
 use super::install::reply_ok;
 use crate::steps::StepError;
@@ -24,9 +25,24 @@ impl Install {
             return refuse(requester, RequestRefusal::NotOffered);
         }
         match action {
-            UnfinishedAction::Leave | UnfinishedAction::InstallAgain => {
+            UnfinishedAction::InstallAgain => {
+                if self
+                    .repair
+                    .as_ref()
+                    .is_some_and(|repair| repair.unlocked.is_some())
+                {
+                    return refuse(requester, RequestRefusal::WrongState);
+                }
+                self.repair = None;
                 self.unfinished = None;
                 self.phase = self.survey_phase();
+                vec![reply_ok(requester)]
+            }
+            UnfinishedAction::Leave => {
+                self.unfinished = None;
+                if self.repair.is_none() {
+                    self.phase = self.survey_phase();
+                }
                 vec![reply_ok(requester)]
             }
             UnfinishedAction::Remove | UnfinishedAction::Finish => {
@@ -50,12 +66,18 @@ impl Install {
         self.waiting = false;
         let effect = match result {
             Ok(effect) => effect,
+            Err(error) if self.repair.is_some() => {
+                let error = error_code(error.code);
+                return refuse(requester, RequestRefusal::StepFailed { error });
+            }
             Err(error) => return self.failed_on_request(requester, error),
         };
         self.disk_effect = effect;
         self.unfinished = None;
         let mut effects = Vec::new();
-        if action == UnfinishedAction::Finish {
+        if self.repair.is_some() {
+            effects.extend(self.scan_again());
+        } else if action == UnfinishedAction::Finish {
             self.phase = Phase::Done;
         } else {
             self.phase = self.survey_phase();
@@ -65,7 +87,7 @@ impl Install {
         effects
     }
 
-    fn survey_phase(&self) -> Phase {
+    pub(super) fn survey_phase(&self) -> Phase {
         if self.survey.scan.is_some() {
             Phase::Scanning
         } else {

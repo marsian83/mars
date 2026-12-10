@@ -9,6 +9,24 @@ use crate::state::ShrinkTarget;
 use crate::steps::StepError;
 use crate::steps::StepErrorCode;
 
+const ALL_KINDS: [CommandKind; 15] = [
+    CommandKind::Rescan,
+    CommandKind::Plan,
+    CommandKind::CheckShrink,
+    CommandKind::Confirm,
+    CommandKind::CheckPassphrase,
+    CommandKind::Answer,
+    CommandKind::RecoveryKeySaved,
+    CommandKind::Finish,
+    CommandKind::Retry,
+    CommandKind::Cancel,
+    CommandKind::Unfinished,
+    CommandKind::Repair,
+    CommandKind::SaveLog,
+    CommandKind::Restart,
+    CommandKind::PowerOff,
+];
+
 fn sample(kind: CommandKind) -> Command {
     match kind {
         CommandKind::Rescan => Command::Rescan,
@@ -38,7 +56,7 @@ fn sample(kind: CommandKind) -> Command {
         CommandKind::Retry => Command::Retry,
         CommandKind::Cancel => Command::Cancel,
         CommandKind::Unfinished => Command::Unfinished(UnfinishedAction::Leave),
-        CommandKind::Repair => Command::Repair(RepairAction::FixStartup),
+        CommandKind::Repair => Command::Repair(RepairAction::Start),
         CommandKind::SaveLog => Command::SaveLog("/dev/sdb1".to_owned()),
         CommandKind::Restart => Command::Restart,
         CommandKind::PowerOff => Command::PowerOff,
@@ -102,6 +120,7 @@ fn in_phase(phase: Phase) -> Driver {
         }
         Phase::Failed => failed_while_asking(),
         Phase::Unfinished => Driver::starting_with(Some(unfinished())),
+        Phase::Repairing => Driver::repairing(Vec::new()),
     };
     assert_eq!(driver.phase(), phase);
     driver.requests += 100;
@@ -114,6 +133,7 @@ fn accepted_in(phase: Phase) -> &'static [CommandKind] {
         Phase::Booting => &[
             K::CheckPassphrase,
             K::Answer,
+            K::Repair,
             K::SaveLog,
             K::Restart,
             K::PowerOff,
@@ -124,6 +144,7 @@ fn accepted_in(phase: Phase) -> &'static [CommandKind] {
             K::CheckShrink,
             K::CheckPassphrase,
             K::Answer,
+            K::Repair,
             K::SaveLog,
             K::Restart,
             K::PowerOff,
@@ -162,14 +183,21 @@ fn accepted_in(phase: Phase) -> &'static [CommandKind] {
             K::Restart,
             K::PowerOff,
         ],
-        Phase::Unfinished => &[K::Unfinished, K::SaveLog, K::Restart, K::PowerOff],
+        Phase::Unfinished => &[
+            K::Unfinished,
+            K::Repair,
+            K::SaveLog,
+            K::Restart,
+            K::PowerOff,
+        ],
+        Phase::Repairing => &[K::Repair, K::SaveLog, K::Restart, K::PowerOff],
     }
 }
 
 #[test]
 fn every_command_is_taken_or_refused_as_wrong_state_in_every_phase() {
     for phase in Phase::ALL {
-        for kind in CommandKind::ALL {
+        for kind in ALL_KINDS {
             let mut driver = in_phase(phase);
             let effects = driver.send(sample(kind));
             let wrong_state = refusal(&effects) == Some(RequestRefusal::WrongState);
@@ -211,7 +239,7 @@ fn the_recovery_key_can_be_marked_saved_only_once_shown() {
 fn everything_waits_while_a_rollback_runs() {
     let mut driver = Driver::asking(false);
     driver.send(Command::Cancel);
-    for kind in CommandKind::ALL {
+    for kind in ALL_KINDS {
         let effects = driver.send(sample(kind));
         assert_eq!(refusal(&effects), Some(RequestRefusal::Busy), "{kind:?}");
     }

@@ -127,7 +127,7 @@ impl<S: InstallSteps> Engine<S> {
                         self.send(from, &EngineMsg::Control { yours: false });
                     }
                     self.send(conn, &EngineMsg::Control { yours: true });
-                    self.hand_held_recovery_key();
+                    self.resend_unsaved_recovery_key(conn);
                 }
                 Handover::Refused(why) => self.reply(requester, Some(why)),
             },
@@ -154,11 +154,13 @@ impl<S: InstallSteps> Engine<S> {
         for fact in self.install.facts() {
             self.send(conn, &fact);
         }
-        self.hand_held_recovery_key();
+        if controls {
+            self.resend_unsaved_recovery_key(conn);
+        }
     }
 
-    fn hand_held_recovery_key(&mut self) {
-        if let Some((controller, key)) = self.sessions.take_held_recovery_key() {
+    fn resend_unsaved_recovery_key(&mut self, controller: ConnId) {
+        if let Some(key) = self.install.unsaved_recovery_key() {
             self.send(controller, &EngineMsg::RecoveryKey { key });
         }
     }
@@ -172,7 +174,7 @@ impl<S: InstallSteps> Engine<S> {
                 },
                 Effect::Reply { to, refused } => self.reply(to, refused),
                 Effect::ShowRecoveryKey(key) => {
-                    if let Some((controller, key)) = self.sessions.hand_recovery_key(key) {
+                    if let Some(controller) = self.sessions.controller() {
                         self.send(controller, &EngineMsg::RecoveryKey { key });
                     }
                 }

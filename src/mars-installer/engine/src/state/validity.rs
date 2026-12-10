@@ -29,11 +29,22 @@ pub(super) fn accepts(install: &Install, kind: CommandKind) -> bool {
             Phase::Failed => failure_offers(install, ErrorAction::Cancel),
             _ => false,
         },
-        CommandKind::Unfinished => phase == Phase::Unfinished,
-        CommandKind::Repair => false,
+        CommandKind::Unfinished => {
+            phase == Phase::Unfinished || (repairing_idle(install) && install.unfinished.is_some())
+        }
+        CommandKind::Repair => matches!(
+            phase,
+            Phase::Booting | Phase::Scanning | Phase::Unfinished | Phase::Repairing
+        ),
         CommandKind::SaveLog => true,
-        CommandKind::Restart | CommandKind::PowerOff => nothing_running(phase),
+        CommandKind::Restart | CommandKind::PowerOff => {
+            nothing_running(phase) || repairing_idle(install)
+        }
     }
+}
+
+fn repairing_idle(install: &Install) -> bool {
+    install.phase == Phase::Repairing && !install.repair_task_running()
 }
 
 fn takes_answers(phase: Phase) -> bool {

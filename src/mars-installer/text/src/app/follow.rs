@@ -114,7 +114,9 @@ impl Flow {
             Phase::Booting | Phase::Scanning | Phase::Reviewing if language_given => {
                 (false, Step::Disk)
             }
-            Phase::Booting | Phase::Scanning | Phase::Reviewing => (false, Step::Hello),
+            Phase::Booting | Phase::Scanning | Phase::Reviewing | Phase::Repairing => {
+                (false, Step::Hello)
+            }
             Phase::Done | Phase::Failed => (self.engine.plan.is_some(), Step::Finish),
             Phase::Committing
             | Phase::Asking
