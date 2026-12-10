@@ -24,6 +24,7 @@ members = [
     "modules/hypr-socket",
     "modules/idle",
     "modules/inbox",
+    "modules/input",
     "modules/keyring",
     "modules/launch",
     "modules/lock",
@@ -86,6 +87,7 @@ mars-core-history = { path = "modules/history" }
 mars-core-hypr-socket = { path = "modules/hypr-socket" }
 mars-core-idle = { path = "modules/idle" }
 mars-core-inbox = { path = "modules/inbox" }
+mars-core-input = { path = "modules/input" }
 mars-core-keyring = { path = "modules/keyring" }
 mars-core-launch = { path = "modules/launch" }
 mars-core-lock = { path = "modules/lock" }

@@ -24,15 +24,15 @@ use hyprland::{
 };
 use keyboard::{Keyboard, KeyboardAsk, SwitchKey};
 
-pub(super) use copilot_key::CopilotKey;
-pub(super) use keyboard::layout_switch_combos;
+pub use copilot_key::CopilotKey;
+pub use keyboard::layout_switch_combos;
 
 const TOPIC: &str = "input";
 const TABLE: &str = "input";
-pub(super) const MODULE: &str = "input";
-pub(super) const HYPRLAND_RELOADED: &str = "input.hyprland_reloaded";
+pub const MODULE: &str = "input";
+pub const HYPRLAND_RELOADED: &str = "input.hyprland_reloaded";
 
-pub(super) struct Input;
+pub struct Input;
 
 impl Module for Input {
     fn id(&self) -> &'static str {

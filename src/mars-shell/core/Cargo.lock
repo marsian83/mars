@@ -988,6 +988,7 @@ dependencies = [
  "mars-core-hypr-socket",
  "mars-core-idle",
  "mars-core-inbox",
+ "mars-core-input",
  "mars-core-keyring",
  "mars-core-kit",
  "mars-core-launch",
@@ -1360,6 +1361,21 @@ dependencies = [
  "thiserror",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-input"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-gesture",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

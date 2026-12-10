@@ -67,7 +67,7 @@ impl SwitchKey {
 }
 
 #[must_use]
-pub(crate) fn layout_switch_combos(kb_options: &str) -> &'static [&'static str] {
+pub fn layout_switch_combos(kb_options: &str) -> &'static [&'static str] {
     Keyboard::of("", "", kb_options)
         .switch_with()
         .map_or(&[], SwitchKey::combos)
