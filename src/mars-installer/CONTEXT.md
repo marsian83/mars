@@ -77,7 +77,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
   current plan, unfinished install, the failure). After that state changes go out as RFC 7396
   `state_patch`es computed with `mars_core_proto::patch::diff`.
 - A slow reader (1024 queued lines, or a write stuck 10 s) is dropped, never waited for.
-- The recovery key goes only to the controller, or is held until a controller says hello.
+- The recovery key goes only to the controller. Until it is marked saved the engine keeps it and
+  sends it again to each new controller (a hello that gets control, a `take_control`).
 
 ## The install state machine (`engine/src/state`)
 
@@ -99,7 +100,7 @@ set and `rustfmt.toml` here are copies of that workspace's.
   from that step and can't be cancelled; a failure before the copy track can only be left.
   Events from an older run (`RunId`) are ignored.
 - The shrink is the critical section (`critical`, no cancel).
-- Retry is a request of its own (`retry`); Repair is refused until the repair flow exists.
+- Retry is a request of its own (`retry`).
 
 ## Installing into the target (`engine/src/steps`: apply, machine_packages, boot_setup, checks, finalize, done; `steps/target/`)
 
@@ -203,6 +204,11 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - Power is read by `scan::mains_power` from one folder: `/sys/class/power_supply`, or in a
   `test-hooks` build `/run/mars-install/test-hooks/power_supply` when it exists
   (`SystemView.power_supplies`).
+- The `test-hooks` feature (`cargo build --release -p mars-installd --features test-hooks`, the
+  vmtest ISO's engine only) also reads `/run/mars-install/test-hooks/pause`: one line, `before
+  <step>` (checked as each step starts) or `phase <phase>` (checked as the journal reaches it).
+  The engine writes `paused` beside it and waits until `pause` is gone. A release build compiles
+  the hooks to nothing (`test_hooks/production.rs`).
 - B1, B2 and B3 run as their own sandboxed units and leave `medium.json`, `luks.json` and
   `hardware.json` in `/run/mars-install/{medium,luks,hardware}`. Preflight waits up to 30 minutes
   for the medium check and refuses a failed one; Keys use the calibrated Argon2id cost when there
@@ -227,12 +233,52 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - The install log (`/run/mars-install/engine/install.log`, 0600) gets one line per step start
   and end, with the failing tool's call and stderr tail; finalize copies it into the target.
 
+## Repair (`state/repair*.rs`, `live/repair*.rs`, `repair/`)
+
+The protocol for the front ends. Every action is `{"t": "repair", "action": {"kind": ...}}`;
+the state carries `repair` (absent outside repair) and the phase `repairing`.
+
+- `start` (from booting, scanning or an unfinished install): looks for Mars on every disk (a
+  partition named `mars-root` beside one named `mars-efi`). The reply comes once it has looked;
+  `repair.found` lists `{disk, model, root_path, encrypted}`. An unfinished install stays
+  answerable (`unfinished`) inside repair.
+- `unlock{disk, secret}`: `secret` is the disk passphrase or the recovery key, left out for an
+  unencrypted Mars. A wrong one is refused `wrong_secret`. The top level is mounted read-only in
+  the engine's own mount namespace; `repair.unlocked` has `{disk, hibernated, undo_points}`,
+  the points read from `@boot-state/history.json` (`{number, when, kind, kernel}`, newest
+  first). One Mars is unlocked at a time.
+- While `hibernated` (the systemd `HibernateLocation` variable, or a suspend signature in the
+  swap file), every write below is refused `mars_hibernated`: start Mars and shut it down.
+- `fix_startup`: rebuilds and signs the boot images and our loader (`set_up_boot`), runs the
+  post-install checks, then makes the firmware entry with its snapshot and restore (a journal in
+  the engine's work folder, never on the ESP).
+- `undo_to_snapshot{snapshot, when}`: only a listed point (`not_offered` otherwise). Arms the
+  undo with the system's own `mars-undo undo-to N` in a chroot, so the next start runs the undo
+  entry and its initrd does the swap. While an update is on trial (the main entry counted) only
+  that update's own undo entry is armed (`bootctl set-oneshot`). `when: now` arms the same way;
+  the front end then sends `restart`.
+- `reinstall_keep_files`: writes the image into a scratch subvolume (through a loop device, so
+  it gets its own fsid), copies its `@` into a new subvolume, carries the machine's files and the
+  people's accounts over (the image's system accounts, the old system's uid 1000-59999 users,
+  their groups and their seats in system groups), sets the old `@` aside as `@old-<UTC date>`,
+  puts the new one in as `@`, then machine packages, boot, checks and firmware entry as above.
+  `/home` and every other subvolume stay as they are. Progress comes as the task's `progress`.
+- A task runs alone: `repair.task` is `{job, status}` with `status.state` `running` (with
+  `progress`), `done` or `failed` (with a `failure` like the install's). While it runs every
+  other repair action, `restart` and `power_off` are refused (`busy` / `wrong_state`).
+- `open_terminal`: mounts the system read-write and gives `repair.terminal.argv`, which the front
+  end runs as root in a terminal: `nsenter` into the engine's mount namespace, then
+  `arch-chroot` into the system.
+- `leave`: unmounts and closes the disk, then back to scanning (or the unfinished install).
+- `save_log` works throughout.
+
 ## Fixture mode
 
 `mars-installd --fixture FILE --socket PATH` serves the full protocol with simulated steps.
 `fixtures/*.json` hold a `machine` (the scan) and optionally `timing`, `fail{step, at_percent,
 code, tool, times}`, `unfinished`, `answers{zoneinfo_dir, keymaps_dir, locales, themes,
-typable_beyond_ascii}` and `recovery_key`. Shipped: a blank 512 GB NVMe, a Windows 11 laptop
+typable_beyond_ascii}`, `recovery_key` and `repair{found, passphrase, hibernated, undo_points,
+fails}` (`fails` names the repair job that fails). Shipped: a blank 512 GB NVMe, a Windows 11 laptop
 with BitLocker (whole offered, shrink refused) and the same without BitLocker (shrink offered),
 two disks with the live stick refused, and a copy that fails at 60 %. Whole plans go through the
 real `plan_whole_disk`; shrink plans are made by the fixture.

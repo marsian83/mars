@@ -8,6 +8,7 @@ pub mod journal;
 pub mod live;
 pub mod medium;
 pub mod plan;
+pub mod repair;
 mod result_file;
 pub mod runner;
 pub mod scan;
