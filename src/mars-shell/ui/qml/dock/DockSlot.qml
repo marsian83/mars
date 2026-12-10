@@ -10,10 +10,13 @@ Reveal {
     required property var app
     property var drawnApp: ({ id: appId, name: "", icon: "", pinned: false, windows: [] })
     readonly property bool running: drawnApp.windows.length > 0
+    readonly property bool resting: revealed || (!open && share === 0)
+    readonly property alias icon: face
     signal activated(DockIcon icon)
     signal asked(Item icon)
     signal pointed(bool on)
     signal gone()
+    signal rested()
 
     open: !arriving
     slideRight: false
@@ -22,6 +25,7 @@ Reveal {
     onAppChanged: if (app) drawnApp = app
     onLeavingChanged: if (leaving) open = false
     onShareChanged: if (leaving && share === 0) gone()
+    onRestingChanged: if (resting) rested()
     Component.onCompleted: {
         if (app)
             drawnApp = app

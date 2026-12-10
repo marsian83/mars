@@ -12,6 +12,16 @@ Item {
     readonly property bool hovered: hover.hovered
     signal picked()
     signal closing()
+    signal minimizing()
+
+    component CornerButton: GlyphButton {
+        property bool shown: false
+        glyphSize: Tokens.secondary
+        filled: true
+        opacity: shown ? 1 : 0
+        enabled: shown
+        Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
+    }
 
     implicitWidth: Math.round(Tokens.dockPictureHeight * aspect)
     implicitHeight: words.y + words.implicitHeight
@@ -58,18 +68,25 @@ Item {
             chosen: !!tile.window.focused
             hovered: tile.hovered
         }
-        GlyphButton {
+        Row {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: Tokens.controlGap
-            glyph: Tokens.glyphClose
-            glyphSize: Tokens.secondary
-            filled: true
-            tip: "Close"
-            opacity: tile.hovered ? 1 : 0
-            enabled: tile.hovered
-            Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
-            onClicked: tile.closing()
+            spacing: Tokens.controlGap
+
+            CornerButton {
+                visible: !tile.window.minimized
+                shown: tile.hovered
+                glyph: Tokens.glyphMinus
+                tip: "Minimize"
+                onClicked: tile.minimizing()
+            }
+            CornerButton {
+                shown: tile.hovered
+                glyph: Tokens.glyphClose
+                tip: "Close"
+                onClicked: tile.closing()
+            }
         }
     }
 

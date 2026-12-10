@@ -5,6 +5,9 @@ LayerSurface {
     id: surface
 
     required property var apps
+    readonly property var surfaces: [surface, popup, menu]
+    readonly property var monitor: monitors.list.find(row => row.id === surface.screenName) ?? null
+    property string sentSlots: ""
 
     name: "dock"
     layer: LayerSurface.Top
@@ -12,8 +15,7 @@ LayerSurface {
     output: Shell.focusedOutput
     keyboard: LayerSurface.KeyboardNone
     exclusiveZone: Tokens.dockSlab + Tokens.dockEdge
-    implicitHeight: Tokens.dockRoomAbove + Tokens.dockSlab + Tokens.dockEdge
-    shown: true
+    implicitHeight: Tokens.shadowRoom[1] + Tokens.dockSlab + Tokens.dockEdge
 
     function act(verb: string, args: var): void {
         Core.call(`dock.${verb}`, args, Core.logged(`dock: ${verb}`))
@@ -21,6 +23,28 @@ LayerSurface {
 
     function appOf(id: string): var {
         return apps.find(app => app.id === id) ?? null
+    }
+
+    function rectOnOutput(item: Item): rect {
+        const inWindow = item.mapToItem(null, 0, 0, item.width, item.height)
+        return Qt.rect(inWindow.x, screenSize.height - height + inWindow.y, inWindow.width, inWindow.height)
+    }
+
+    function reportSlots(): void {
+        const icons = shown && monitor ? slab.iconsAtRest() : null
+        if (!icons)
+            return
+        const rects = {}
+        for (const id in icons) {
+            const at = rectOnOutput(icons[id])
+            if (at.width > 0 && at.height > 0)
+                rects[id] = [Math.round(monitor.x + at.x), Math.round(monitor.y + at.y), Math.round(at.width), Math.round(at.height)]
+        }
+        const text = JSON.stringify(rects)
+        if (text === sentSlots)
+            return
+        sentSlots = text
+        act("slots", { rects: rects })
     }
 
     function activate(app: var, icon: DockIcon): void {
@@ -47,11 +71,31 @@ LayerSurface {
         return app.windows.map(window => surface.windowChoice(window)).concat([null], opening, [null, quit])
     }
 
-    function region(): void {
-        setInputItems(menu.open ? [] : [slab, popup.body])
+    Component.onCompleted: setInputItems([slab])
+    onShownChanged: {
+        sentSlots = ""
+        if (shown)
+            Qt.callLater(reportSlots)
+        else {
+            pointer.hush()
+            act("slots", { rects: {} })
+        }
     }
+    onSizeChanged: Qt.callLater(reportSlots)
+    onMonitorChanged: Qt.callLater(reportSlots)
 
-    Component.onCompleted: region()
+    Topic { id: monitors; name: surface.shown ? "hypr.monitors" : "" }
+
+    Connections {
+        target: Core
+
+        function onConnectedChanged(): void {
+            if (!Core.connected)
+                return
+            surface.sentSlots = ""
+            Qt.callLater(surface.reportSlots)
+        }
+    }
 
     DockPointer {
         id: pointer
@@ -60,16 +104,22 @@ LayerSurface {
 
     DockPopup {
         id: popup
-        y: slab.y - Tokens.gap - height
+        output: surface.output
         app: pointer.shownApp !== "" ? surface.appOf(pointer.shownApp) : null
         centre: slab.x + slab.centreOf(popup.drawnId)
-        roomWidth: surface.width
         onPicked: address => {
             pointer.hush()
             surface.act("focus", { address: address })
         }
-        onClosing: address => surface.act("close", { address: address })
+        onCloseAsked: address => surface.act("close", { address: address })
+        onMinimizeAsked: address => surface.act("minimize", { address: address })
         onHovered: on => pointer.overPopup = on
+    }
+
+    MenuLayer {
+        id: menu
+        name: "dock-menu"
+        output: surface.output
     }
 
     DockSlab {
@@ -81,13 +131,9 @@ LayerSurface {
         onActivated: (app, icon) => surface.activate(app, icon)
         onAsked: (app, icon) => {
             pointer.hush()
-            menu.over(icon, surface.menuFor(app), app.name)
+            menu.over(surface.rectOnOutput(icon), surface.menuFor(app), app.name)
         }
         onPointed: (id, on) => pointer.entered(id, on)
-    }
-
-    Menu {
-        id: menu
-        onOpenChanged: surface.region()
+        onLaidOut: Qt.callLater(surface.reportSlots)
     }
 }

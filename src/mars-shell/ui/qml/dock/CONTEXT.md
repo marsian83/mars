@@ -4,22 +4,45 @@ The dock of a floating desk: core's `dock` topic (apps, their windows on this de
 its `dock.*` commands (`core/daemon/src/modules/dock`). The UI decides nothing about which apps
 show or what a click does to a window; it only draws and asks.
 
-- One layer surface on the focused output, made only while `shown` (`Dock`'s Instantiator), so a
-  tiling or scrolling desk costs nothing but the topic. Its exclusive zone is the slab and the
-  edge gap; the surface is taller (`Tokens.dockRoomAbove`) so the window popup and the right-click
-  menu fit above the slab, and its input region is only the slab and the popup. While the menu is
-  open the whole surface takes presses, so a press beside the menu closes it; a press above the
-  surface reaches the window there and the menu stays.
+- The slab is one layer surface on the focused output, made the first time a floating desk shows
+  (`Dock`'s Instantiator) and kept after, mapped only while `shown`, so a tiling or scrolling desk
+  draws nothing. It is only as tall as the slab, the edge gap and the shadow's room above it
+  (exclusive zone: slab and edge), and its input region is the slab. It spans the output's width
+  (transparent outside the slab): anchored to the bottom only, a width that follows the slab
+  would be a size round trip with the compositor on every frame of an icon's `Reveal`, and the
+  compositor centres the new size before the client draws it, so the old picture shows shifted
+  for a frame. The width costs nothing that matters: frames are drawn only while the slab moves,
+  the blur region is the slab's, and presses outside it pass through.
+- The window popup and the right-click menu are `Popover`s of their own, mapped only while open,
+  so the popup's live pictures never redraw or re-blur the slab. The popup (`dock-popup`) is
+  `floating` with no keyboard, full width and `dockRoomAbove` above the dock, reaching down over
+  the slab so its card's shadow falls on it; only its card takes the pointer. Both full-width
+  surfaces share x, so an icon's centre in the slab is the popup's aim. The menu is `MenuLayer`
+  (`dock-menu`): like every other menu it takes the keys and a press anywhere outside it only
+  closes it.
+- `dock.slots {rects: {app id: [x, y, w, h]}}` tells core where each icon is, in global logical
+  px (the output's place from `hypr.monitors`, the surface sitting at the output's bottom). It
+  is sent once the slab is at rest (every slot's `Reveal` settled, a reorder, a new size or
+  output) and only when the map changed, and again each time the dock shows.
+- Core sends the whole `apps` list on every change (a title, a focus, a resize), so nothing is
+  built from it directly: slots and pictures are `ListModel` rows kept by app id and window
+  address and edited in place, and marks are a count with each mark reading its window. Only an
+  app arriving or leaving moves anything.
 - Icons arriving and leaving open and close their room with `Reveal`; a leaving app keeps its
   last data until its room is gone. Each slot carries its own gap (half on each side), so a slot
   at no width adds no gap and the row never jumps.
 - The popup waits `dockPopupWaitMs` on the first hover, then follows the pointer between icons
   at once, and goes `dockPopupLeaveMs` after the pointer leaves both icon and popup. A click or a
-  right-click quiets it until the pointer leaves that icon.
+  right-click quiets it until the pointer leaves that icon. Moving between icons, the popup glides
+  to the new icon and its card springs to the new size instead of jumping.
 - Pictures are `LiveCapture` on each window's `stable_id`, started with the popup and stopped
-  once it has faded (no screen capture: `start("")`). Until a window's first frame, and for a
-  window that can't be captured, its tile shows the app's icon. A picture takes the window's
+  once it has faded (no screen capture: `start("")`); a window shown later is added to the same
+  capture, never restarting it. A minimized window is hidden and may never be drawn into a
+  capture, so it is never asked for: its tile keeps the last frame it showed this time, or
+  the icon. Until a window's first frame, and for a window that can't be captured, its tile
+  shows the app's icon. A picture takes the window's
   `w`/`h` for its shape when core sends them.
+- A tile's minimize and close buttons show on hover; minimize only for a window not minimized.
 - A launch bounce plays when a click asks for an app with no window here.
 - Dev: `open dock-sample [few]` / `close dock-sample` at the dev front door show stand-in apps
   (`qml/dev/DockStandIn.qml`), since the rig has no Hyprland and core's topic never shows there.

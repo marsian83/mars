@@ -127,6 +127,10 @@ differs from the drawn card.
 
 ## Menu
 
+`MenuLayer` is the menu for an item on a surface with no room for it (the dock): a Popover over
+the whole output holding a `Menu`, opened over a rect given in the output's coordinates and
+closed with the menu, so it takes the keys and closes on a press outside like any other menu.
+
 While it fades after a choice, or after `leave()` from its `overChoices` (a field's Enter), it
 still has the keyboard: the card is disabled while leaving, which drops Qt's focus, so the keys
 move to a catcher outside it, and closing gives them back. A key

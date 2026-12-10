@@ -57,6 +57,8 @@ hl.layer_rule({ match = { namespace = "mars-lockveil" }, no_anim = true })
 -- the bar slides out of the top edge when SUPER+SHIFT+SPACE hides or shows it; Hyprland moves
 -- the last frame, so the shell draws nothing extra
 hl.layer_rule({ match = { namespace = "mars-bar" }, animation = "slide top" })
+-- the dock slides out of the bottom edge when SUPER+D or a tiled desk hides it, the same way
+hl.layer_rule({ match = { namespace = "mars-dock" }, animation = "slide bottom" })
 -- the shell's wallpaper crossfades on its own spring
 hl.layer_rule({ match = { namespace = "mars-wallpaper" }, no_anim = true })
 -- mars-shell's layers (its panels, the toasts, the lightbox, the frost under a sheet):

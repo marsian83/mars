@@ -13,6 +13,7 @@ Glass {
     signal activated(var app, DockIcon icon)
     signal asked(var app, Item icon)
     signal pointed(string id, bool on)
+    signal laidOut()
 
     width: row.implicitWidth + 2 * side
     height: Tokens.dockSlab
@@ -24,6 +25,19 @@ Glass {
                 return hairline + row.x + slot.x + slot.width / 2
         }
         return width / 2
+    }
+
+    function iconsAtRest(): var {
+        row.forceLayout()
+        const icons = {}
+        for (let i = 0; i < shownSlots.count; ++i) {
+            const slot = shownSlots.itemAt(i) as DockSlot
+            if (!slot || !slot.resting)
+                return null
+            if (!slot.leaving)
+                icons[slot.appId] = slot.icon
+        }
+        return icons
     }
 
     function liveIndex(id: string): int {
@@ -58,7 +72,10 @@ Glass {
         }
     }
 
-    onAppsChanged: sync(true)
+    onAppsChanged: {
+        sync(true)
+        laidOut()
+    }
     Component.onCompleted: sync(false)
 
     ListModel { id: slots }
@@ -78,7 +95,11 @@ Glass {
                 onActivated: icon => slab.activated(slot.drawnApp, icon)
                 onAsked: icon => slab.asked(slot.drawnApp, icon)
                 onPointed: on => slab.pointed(slot.appId, on)
-                onGone: Qt.callLater(slab.drop, slot.appId)
+                onRested: slab.laidOut()
+                onGone: {
+                    const id = slot.appId
+                    Qt.callLater(() => slab.drop(id))
+                }
             }
         }
     }

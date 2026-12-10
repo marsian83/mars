@@ -10,19 +10,21 @@ Row {
     spacing: Tokens.dockMarkGap
 
     Repeater {
-        model: marks.windows.slice(0, Tokens.dockMarksMost)
+        model: Math.min(marks.windows.length, Tokens.dockMarksMost)
 
         RoundedBox {
-            required property var modelData
-            readonly property color tone: modelData.focused ? Theme.accent : marks.ink
+            required property int index
+            readonly property var window: marks.windows[index] ?? ({})
+            readonly property color tone: window.focused ? Theme.accent : marks.ink
 
-            width: modelData.focused ? Tokens.dockMarkFocusedWidth : Tokens.dockMarkWidth
+            width: window.focused ? Tokens.dockMarkFocusedWidth : Tokens.dockMarkWidth
             height: Tokens.dockMarkHeight
             radius: height / 2
-            color: modelData.minimized ? "transparent" : tone
-            border.width: modelData.minimized ? Tokens.dockMarkRing : 0
+            color: window.minimized ? "transparent" : tone
+            border.width: window.minimized ? Tokens.dockMarkRing : 0
             border.color: tone
             Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
+            Behavior on width { NumberAnimation { duration: Tokens.stateMs } }
         }
     }
 }
