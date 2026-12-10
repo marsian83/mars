@@ -1,0 +1,13 @@
+# Plymouth's settings file is the admin's (Plymouth's package ships it all comments): it gets
+# Mars's, which choose the mars splash, only while it sets nothing. The boot image carries it,
+# and pacman's mkinitcpio hook rebuilds that once Plymouth's own files change in the same update.
+_mars_plymouth_conf=/etc/plymouth/plymouthd.conf
+
+post_install() {
+  grep -qsv '^[[:space:]]*\([#;[]\|$\)' "$_mars_plymouth_conf" ||
+    install -Dm644 /usr/share/mars/system/plymouth/plymouthd.conf "$_mars_plymouth_conf"
+}
+
+post_upgrade() {
+  post_install
+}
