@@ -263,9 +263,8 @@ launch placeholder. Only without a default it runs `xdg-open URI` as an app, the
 PATH that is not the shim (`util::which_outside`): a candidate is skipped when its canonical file
 is `$MARS_PREFIX/lib/mars/shims/xdg-open` or the old `~/.local/share/mars/shims` one (files, not
 folders: a dev prefix links each file). core's PATH starts with the shims folder, whose `xdg-open`
-sends `spawn.open` back here; the shim strips its folder from PATH before handing anything over.
-Both set `MARS_XDG_OPEN_GUARD` to the arguments they hand on (`Started::PastShims`): a shim asked
-for the same arguments again passes straight on without calling core, so nothing loops. Not an absolute `/usr/bin/xdg-open`: tests put
+sends `spawn.open` back here. Both set `MARS_XDG_OPEN_GUARD` to the arguments they hand on
+(`Started::PastShims`); a shim asked for those again passes on without calling core. Not an absolute `/usr/bin/xdg-open`: tests put
 a logging `xdg-open` first on PATH, and an absolute path would run the real one there.
 Tests that open a link must give the core empty data dirs (`XDG_DATA_DIRS`, `XDG_DATA_HOME`):
 with the user's, `https` resolves to the real browser's entry, which then really starts.
