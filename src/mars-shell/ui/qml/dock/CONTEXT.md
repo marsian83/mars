@@ -5,8 +5,11 @@ its `dock.*` commands (`core/daemon/src/modules/dock`). The UI decides nothing a
 show or what a click does to a window; it only draws and asks.
 
 - The slab is one layer surface on the focused output, made the first time a floating desk shows
-  (`Dock`'s Instantiator) and kept after, mapped only while `shown`, so a tiling or scrolling desk
-  draws nothing. It is only as tall as the slab, the edge gap and the shadow's room above it
+  (`Dock`'s Instantiator) and kept after, mapped only while `wanted` or its slab is still on the
+  way out, so a tiling or scrolling desk draws nothing. Hiding drops the exclusive zone at once and
+  slides the slab down on its own spring (`drop`), then unmaps; showing maps and slides it up.
+  Hyprland doesn't animate the layer (`no_anim`): its slide blurs behind the whole surface, the
+  shadow's room too, which showed as a wide pane while the dock left. It is only as tall as the slab, the edge gap and the shadow's room above it
   (exclusive zone: slab and edge), and its input region is the slab. It spans the output's width
   (transparent outside the slab): anchored to the bottom only, a width that follows the slab
   would be a size round trip with the compositor on every frame of an icon's `Reveal`, and the

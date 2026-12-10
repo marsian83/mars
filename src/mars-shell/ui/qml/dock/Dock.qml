@@ -28,7 +28,7 @@ QtObject {
         model: dock.made ? 1 : 0
         delegate: DockSurface {
             apps: dock.state.apps ?? []
-            shown: dock.shown
+            wanted: dock.shown
         }
     }
 }

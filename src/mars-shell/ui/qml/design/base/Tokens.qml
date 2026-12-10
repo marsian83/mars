@@ -732,7 +732,6 @@ QtObject {
     readonly property real dockMarkRing: 1.2
     readonly property int dockMarksMost: 4
     readonly property real dockPressScale: 0.84
-    readonly property int dockHop: 12
     readonly property int dockPopupWaitMs: 400
     readonly property int dockPopupLeaveMs: 180
     readonly property int dockPopupPad: 12
@@ -742,7 +741,6 @@ QtObject {
     readonly property int dockTitleGap: 6
     readonly property real dockMinimizedAlpha: 0.5
     readonly property int dockLiveFps: 15
-    readonly property real hopDampingMost: 0.999
     readonly property real lockTravelMm: 36
     readonly property real lockFlickMmS: 100
     readonly property real lockCommitAt: 0.5

@@ -5,6 +5,7 @@ LayerSurface {
     id: surface
 
     required property var apps
+    required property bool wanted
     readonly property var surfaces: [surface, popup, menu]
     readonly property var monitor: monitors.list.find(row => row.id === surface.screenName) ?? null
     property string sentSlots: ""
@@ -14,7 +15,8 @@ LayerSurface {
     anchors: LayerSurface.AnchorBottom | LayerSurface.AnchorLeft | LayerSurface.AnchorRight
     output: Shell.focusedOutput
     keyboard: LayerSurface.KeyboardNone
-    exclusiveZone: Tokens.dockSlab + Tokens.dockEdge
+    exclusiveZone: wanted ? Tokens.dockSlab + Tokens.dockEdge : 0
+    shown: wanted || drop.value < height - 0.5
     implicitHeight: Tokens.shadowRoom[1] + Tokens.dockSlab + Tokens.dockEdge
 
     function act(verb: string, args: var): void {
@@ -31,7 +33,7 @@ LayerSurface {
     }
 
     function reportSlots(): void {
-        const icons = shown && monitor ? slab.iconsAtRest() : null
+        const icons = wanted && monitor && !drop.running ? slab.iconsAtRest() : null
         if (!icons)
             return
         const rects = {}
@@ -47,10 +49,8 @@ LayerSurface {
         act("slots", { rects: rects })
     }
 
-    function activate(app: var, icon: DockIcon): void {
+    function activate(app: var): void {
         pointer.hush()
-        if (app.windows.length === 0)
-            icon.launched()
         act("activate", { app: app.id })
     }
 
@@ -72,9 +72,9 @@ LayerSurface {
     }
 
     Component.onCompleted: setInputItems([slab])
-    onShownChanged: {
+    onWantedChanged: {
         sentSlots = ""
-        if (shown)
+        if (wanted)
             Qt.callLater(reportSlots)
         else {
             pointer.hush()
@@ -84,7 +84,14 @@ LayerSurface {
     onSizeChanged: Qt.callLater(reportSlots)
     onMonitorChanged: Qt.callLater(reportSlots)
 
-    Topic { id: monitors; name: surface.shown ? "hypr.monitors" : "" }
+    Topic { id: monitors; name: surface.wanted ? "hypr.monitors" : "" }
+
+    Spring {
+        id: drop
+        feel: surface.wanted ? Feels.enter : Feels.leave
+        target: surface.wanted ? 0 : surface.height
+        onRunningChanged: if (!running) Qt.callLater(surface.reportSlots)
+    }
 
     Connections {
         target: Core
@@ -127,8 +134,9 @@ LayerSurface {
         objectName: "dock.slab"
         x: Math.round((surface.width - width) / 2)
         y: surface.height - Tokens.dockEdge - height
+        transform: Translate { y: drop.value }
         apps: surface.apps
-        onActivated: (app, icon) => surface.activate(app, icon)
+        onActivated: app => surface.activate(app)
         onAsked: (app, icon) => {
             pointer.hush()
             menu.over(surface.rectOnOutput(icon), surface.menuFor(app), app.name)
