@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use runner::Runner;
 
-pub(super) struct SecureBoot;
+pub struct SecureBoot;
 
 impl Module for SecureBoot {
     fn id(&self) -> &'static str {
