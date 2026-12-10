@@ -128,6 +128,7 @@
   {"page": "game", "title": "Render scale", "words": ["resolution scale", "fsr", "upscale"]},
   {"page": "game", "title": "Use for every game", "words": ["default for games"]},
   {"page": "game", "title": "Hold notifications", "words": ["do not disturb while gaming", "game notifications"]},
+  {"page": "game", "title": "GE-Proton", "words": ["proton", "windows games", "proton ge", "compatibility"]},
   {"page": "game", "title": "Mute key and click sounds", "words": ["typing sounds in games"]},
   {"page": "game", "title": "Keep the screen awake", "words": ["no sleep while gaming"]},
   {"page": "game", "title": "Performance mode on battery", "words": ["game performance", "battery gaming"]},
