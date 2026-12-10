@@ -201,6 +201,7 @@ QtObject {
         join: "Join",
         stop: "Stop",
         not_found: "That network is out of range now.",
+        busy: "Wi-Fi is busy. Try again in a moment.",
         join_failed: "Couldn't join. Check the password."
     })
 

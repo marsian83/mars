@@ -10,8 +10,9 @@ InstallStep {
     property string asking: ""
 
     function pick(network: var): void {
-        if (network.connected || InstallerWifi.joining !== "")
+        if (network.connected || InstallerWifi.joining !== "" || network.ssid === asking)
             return
+        InstallerWifi.forgetFailure()
         if (network.secure) {
             asking = network.ssid
             return

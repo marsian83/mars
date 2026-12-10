@@ -45,6 +45,7 @@ public:
 
     Q_INVOKABLE void join(const QString &ssid, const QString &password);
     Q_INVOKABLE void cancelJoin();
+    Q_INVOKABLE void forgetFailure();
 
 Q_SIGNALS:
     void presentChanged();
@@ -95,6 +96,7 @@ private:
     void onJoined(const QDBusMessage &reply);
     void leaveNetwork();
     void endJoin(const QString &failed);
+    static QString failureOf(const QString &error);
     void setJoin(const QString &joining, const QString &failed);
 
     bool m_present = false;

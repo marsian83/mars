@@ -32,6 +32,8 @@ constexpr auto kStation = "net.connman.iwd.Station"_L1;
 constexpr auto kNetwork = "net.connman.iwd.Network"_L1;
 constexpr auto kAlreadyExists = "net.connman.iwd.AlreadyExists"_L1;
 constexpr auto kNotFound = "net.connman.iwd.NotFound"_L1;
+constexpr std::array kBusy{"net.connman.iwd.Busy"_L1, "net.connman.iwd.InProgress"_L1,
+                           "net.connman.iwd.Aborted"_L1};
 constexpr auto kOpenType = "open"_L1;
 constexpr std::array kJoinableTypes{kOpenType, "psk"_L1};
 constexpr std::array kJoinedStates{"connected"_L1, "roaming"_L1};
@@ -252,6 +254,8 @@ void InstallerWifi::scan()
     const QString station = stationPath();
     if (station.isEmpty() || propertiesOf(station, kStation).value(u"Scanning"_s).toBool())
         return;
+    if (!m_connected.isEmpty())
+        return scanEnded();
     callIwd(iwdCall(station, kStation, u"Scan"_s), kCallLimit, &InstallerWifi::onScanAnswered);
 }
 
@@ -413,7 +417,22 @@ void InstallerWifi::onJoined(const QDBusMessage &reply)
         return endJoin({});
     if (QDBusError(reply).type() == QDBusError::NoReply)
         leaveNetwork();
-    endJoin(reply.errorName() == kNotFound ? u"not_found"_s : u"join_failed"_s);
+    endJoin(failureOf(reply.errorName()));
+}
+
+QString InstallerWifi::failureOf(const QString &error)
+{
+    if (error == kNotFound)
+        return u"not_found"_s;
+    if (std::ranges::find(kBusy, error) != kBusy.end())
+        return u"busy"_s;
+    return u"join_failed"_s;
+}
+
+void InstallerWifi::forgetFailure()
+{
+    if (m_joining.isEmpty())
+        setJoin({}, {});
 }
 
 void InstallerWifi::leaveNetwork()

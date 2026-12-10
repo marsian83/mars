@@ -17,7 +17,8 @@ public:
     bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override;
 
 private:
-    QDBusMessage answerTo(const QDBusMessage &request);
+    QDBusMessage answerTo(const QDBusMessage &request, const QDBusConnection &connection);
+    static void wipe(QString &passphrase);
 
     QString m_network;
     QString m_passphrase;
