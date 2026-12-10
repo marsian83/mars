@@ -5,11 +5,17 @@ use super::minimized::Minimized;
 pub(super) enum Activation {
     Launch,
     Focus(String),
+    Minimize(String),
 }
 
 #[must_use]
 pub(super) fn activation(windows: &[DeskWindow], minimized: &Minimized) -> Activation {
     let visible: Vec<&DeskWindow> = windows.iter().filter(|window| !window.minimized).collect();
+    if let [only] = visible.as_slice()
+        && only.focused
+    {
+        return Activation::Minimize(only.address.clone());
+    }
     let chosen = if visible.is_empty() {
         windows
             .iter()
@@ -81,8 +87,25 @@ mod tests {
             window("0xc", false, 0),
         ];
         assert_eq!(activation(&windows, &minimized), focus("0xa"));
+    }
+
+    #[test]
+    fn the_focused_apps_only_visible_window_minimizes() {
         let alone = [window("0xa", false, 0)];
-        assert_eq!(activation(&alone, &Minimized::default()), focus("0xa"));
+        assert_eq!(
+            activation(&alone, &Minimized::default()),
+            Activation::Minimize("0xa".into())
+        );
+        let beside_a_minimized_one = [window("0xa", false, 0), window("0xb", true, 1)];
+        assert_eq!(
+            activation(&beside_a_minimized_one, &Minimized::listed("0xb")),
+            Activation::Minimize("0xa".into())
+        );
+        let not_focused = [window("0xa", false, 3)];
+        assert_eq!(
+            activation(&not_focused, &Minimized::default()),
+            focus("0xa")
+        );
     }
 
     #[test]

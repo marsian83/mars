@@ -17,28 +17,16 @@ const NOW_MINIMIZED: &str = "1";
 const NOW_BACK: &str = "0";
 const CLOSED: &str = "closewindow";
 const RELOADED: &str = "configreloaded";
+const TITLED: &str = "windowtitlev2";
 const PLACE_EVENTS: &[&str] = &[
-    "workspace",
     "workspacev2",
-    "focusedmon",
     "focusedmonv2",
-    "moveworkspace",
     "moveworkspacev2",
     "renameworkspace",
-    "monitoradded",
     "monitoraddedv2",
-    "monitorremoved",
     "monitorremovedv2",
 ];
-const WINDOW_EVENTS: &[&str] = &[
-    "openwindow",
-    "movewindow",
-    "movewindowv2",
-    "windowtitle",
-    "windowtitlev2",
-    "activewindow",
-    "activewindowv2",
-];
+const WINDOW_EVENTS: &[&str] = &["openwindow", "movewindowv2", "activewindowv2"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum DockEvent {
@@ -47,6 +35,7 @@ pub(super) enum DockEvent {
     PlaceChanged,
     WindowsChanged,
     Closed(String),
+    Titled { address: String, title: String },
     Minimized { address: String, minimized: bool },
 }
 
@@ -57,10 +46,19 @@ pub(super) fn event_of(line: &str) -> Option<DockEvent> {
         PLUGIN_EVENT => minimized_event(data),
         CLOSED => address_of_hex(data).map(DockEvent::Closed),
         RELOADED => Some(DockEvent::Reloaded),
+        TITLED => titled_event(data),
         _ if PLACE_EVENTS.contains(&name) => Some(DockEvent::PlaceChanged),
         _ if WINDOW_EVENTS.contains(&name) => Some(DockEvent::WindowsChanged),
         _ => None,
     }
+}
+
+fn titled_event(data: &str) -> Option<DockEvent> {
+    let (hex, title) = data.split_once(FIELDS_APART)?;
+    Some(DockEvent::Titled {
+        address: address_of_hex(hex)?,
+        title: title.to_string(),
+    })
 }
 
 fn minimized_event(data: &str) -> Option<DockEvent> {
@@ -132,13 +130,37 @@ mod tests {
         );
         assert_eq!(
             event_of("windowtitlev2>>55d0c1a0,a, title"),
-            Some(DockEvent::WindowsChanged)
+            Some(DockEvent::Titled {
+                address: "0x55d0c1a0".into(),
+                title: "a, title".into()
+            })
         );
         assert_eq!(
             event_of("activewindowv2>>55d0c1a0"),
             Some(DockEvent::WindowsChanged)
         );
         assert_eq!(event_of("submap>>resize"), None);
+    }
+
+    #[test]
+    fn hyprland_posts_each_change_twice_and_only_the_v2_line_is_heard() {
+        for v1 in [
+            "workspace>>3",
+            "focusedmon>>eDP-1,3",
+            "activewindow>>zen,title",
+            "windowtitle>>55d0c1a0",
+            "movewindow>>55d0c1a0,3",
+            "moveworkspace>>3,eDP-1",
+            "monitoradded>>eDP-1",
+            "monitorremoved>>eDP-1",
+        ] {
+            assert_eq!(event_of(v1), None, "{v1}");
+        }
+        assert_eq!(
+            event_of("movewindowv2>>55d0c1a0,3,3"),
+            Some(DockEvent::WindowsChanged)
+        );
+        assert_eq!(event_of("windowtitlev2>>zz,a"), None);
         assert_eq!(event_of("no separator"), None);
     }
 }

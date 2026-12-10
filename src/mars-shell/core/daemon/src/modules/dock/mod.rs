@@ -4,14 +4,21 @@ mod desk;
 mod event;
 mod floating;
 mod lineup;
+mod minimize_targets;
 mod minimized;
+mod pace;
 mod pins;
+mod published;
 
+use std::future;
 use std::io;
+use std::mem;
+use std::time::Instant;
 
 use mars_core_proto::Kind;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use tokio::time;
 
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::hypr::{plugins, query, socket};
@@ -22,8 +29,11 @@ use desk::Workspace;
 use event::DockEvent;
 use floating::FloatingWorkspaces;
 use lineup::{Arrivals, Desk, DockApp};
+use minimize_targets::{IconSlots, MinimizeTargets, targets_text};
 use minimized::Minimized;
+use pace::Pace;
 use pins::Pins;
+use published::Published;
 
 const TOPIC: &str = "dock";
 const MINIMIZED_LIST: &str = "local float = hl.plugin and hl.plugin.mars_float \
@@ -52,16 +62,20 @@ impl Module for Dock {
             let mut choices = ctx.hub.follow(&[windows::TOPIC, plugins::TOPIC]);
             let mut row = Row::new(Pins::read(&settings_path()).await);
             row.publish(&ctx);
+            let mut pending = Changes::NONE;
+            let mut pace = Pace::default();
             loop {
+                let due = pending
+                    .worth_publishing(row.shown)
+                    .then(|| pace.next_read(Instant::now()));
                 tokio::select! {
-                    Some(event) = events.recv() => {
-                        let mut changes = row.hear(event);
-                        while let Ok(event) = events.try_recv() {
-                            changes = changes.and(row.hear(event));
-                        }
-                        row.refresh(&ctx, changes).await;
+                    biased;
+                    Some(event) = events.recv() => pending = pending.and(row.hear(event)),
+                    _ = choices.changed_topics() => pending = pending.and(Changes::PLUGIN),
+                    () = reached(due) => {
+                        pace.read_at(Instant::now());
+                        row.refresh(&ctx, mem::take(&mut pending)).await;
                     }
-                    _ = choices.changed_topics() => row.refresh(&ctx, Changes::PLUGIN).await,
                     cmd = ctx.cmd() => row.answer(&ctx, cmd).await,
                 }
             }
@@ -69,28 +83,49 @@ impl Module for Dock {
     }
 }
 
+async fn reached(due: Option<Instant>) {
+    match due {
+        Some(at) => time::sleep_until(at.into()).await,
+        None => future::pending().await,
+    }
+}
+
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent change flags that a burst of events merges"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Changes {
     plugin: bool,
     place: bool,
     windows: bool,
+    titles: bool,
 }
 
 impl Changes {
+    const NONE: Changes = Changes {
+        plugin: false,
+        place: false,
+        windows: false,
+        titles: false,
+    };
     const PLUGIN: Changes = Changes {
         plugin: true,
         place: true,
         windows: true,
+        titles: false,
     };
     const PLACE: Changes = Changes {
-        plugin: false,
         place: true,
-        windows: false,
+        ..Changes::NONE
     };
     const WINDOWS: Changes = Changes {
-        plugin: false,
-        place: false,
         windows: true,
+        ..Changes::NONE
+    };
+    const TITLES: Changes = Changes {
+        titles: true,
+        ..Changes::NONE
     };
 
     fn and(self, other: Changes) -> Changes {
@@ -98,7 +133,16 @@ impl Changes {
             plugin: self.plugin || other.plugin,
             place: self.place || other.place,
             windows: self.windows || other.windows,
+            titles: self.titles || other.titles,
         }
+    }
+
+    fn worth_reading(self, shown: bool) -> bool {
+        self.plugin || self.place || (self.windows && shown)
+    }
+
+    fn worth_publishing(self, shown: bool) -> bool {
+        self.worth_reading(shown) || (self.titles && shown)
     }
 }
 
@@ -109,6 +153,9 @@ struct Row {
     arrivals: Arrivals,
     shown: bool,
     apps: Vec<DockApp>,
+    published: Published,
+    slots: IconSlots,
+    targets: MinimizeTargets,
 }
 
 impl Row {
@@ -120,6 +167,9 @@ impl Row {
             arrivals: Arrivals::default(),
             shown: false,
             apps: Vec::new(),
+            published: Published::default(),
+            slots: IconSlots::new(),
+            targets: MinimizeTargets::default(),
         }
     }
 
@@ -128,6 +178,7 @@ impl Row {
             DockEvent::Connected | DockEvent::Reloaded => Changes::PLUGIN,
             DockEvent::PlaceChanged => Changes::PLACE,
             DockEvent::WindowsChanged => Changes::WINDOWS,
+            DockEvent::Titled { address, title } => self.retitled(&address, title),
             DockEvent::Closed(address) => {
                 self.minimized.set(&address, false);
                 Changes::WINDOWS
@@ -149,14 +200,30 @@ impl Row {
             self.minimized = listed
                 .map(|answer| Minimized::listed(&answer))
                 .unwrap_or_default();
+            self.targets.forget_sent();
         }
-        let window_change_seen = changes.windows && self.shown;
-        if !(changes.plugin || changes.place || window_change_seen) {
+        if changes.worth_reading(self.shown)
+            && let Err(error) = self.read_desk().await
+        {
+            log::warn!("dock: Hyprland: {error}");
             return;
         }
-        match self.read_desk().await {
-            Ok(()) => self.publish(ctx),
-            Err(error) => log::warn!("dock: Hyprland: {error}"),
+        self.publish(ctx);
+        self.aim_minimizing(ctx).await;
+    }
+
+    fn retitled(&mut self, address: &str, title: String) -> Changes {
+        let window = self
+            .apps
+            .iter_mut()
+            .flat_map(|app| &mut app.windows)
+            .find(|window| window.address == address);
+        match window {
+            Some(window) if window.title != title => {
+                window.title = title;
+                Changes::TITLES
+            }
+            _ => Changes::NONE,
         }
     }
 
@@ -169,7 +236,13 @@ impl Row {
             return Ok(());
         };
         let clients = query("clients").await?;
-        let windows = desk::windows_on(&clients, &workspace, &self.minimized);
+        let mut windows = desk::windows_on(&clients, &workspace);
+        for window in &mut windows {
+            if self.minimized.recency(&window.address).is_some() {
+                window.minimized = true;
+                window.focused = false;
+            }
+        }
         let apps = tokio::task::spawn_blocking(desktop::installed_apps)
             .await
             .map_err(io::Error::other)?;
@@ -183,7 +256,39 @@ impl Row {
         Ok(())
     }
 
-    fn publish(&self, ctx: &Ctx) {
-        ctx.state(TOPIC, json!({"shown": self.shown, "apps": self.apps}));
+    fn publish(&mut self, ctx: &Ctx) {
+        if self.published.keep_if_new(self.shown, &self.apps) {
+            ctx.state(TOPIC, json!({"shown": self.shown, "apps": self.apps}));
+        }
+    }
+
+    async fn aim_minimizing(&mut self, ctx: &Ctx) {
+        if ctx.acting().is_err() {
+            return;
+        }
+        let targets = targets_text(self.shown, &self.apps, &self.slots);
+        self.targets.send_if_new(targets).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_and_title_changes_wait_while_the_dock_is_hidden() {
+        assert!(!Changes::WINDOWS.worth_publishing(false));
+        assert!(!Changes::TITLES.worth_publishing(false));
+        assert!(Changes::WINDOWS.worth_reading(true));
+        assert!(Changes::PLACE.worth_reading(false));
+        assert!(Changes::PLUGIN.worth_reading(false));
+        assert!(!Changes::NONE.worth_publishing(true));
+    }
+
+    #[test]
+    fn a_title_alone_is_published_without_reading_hyprland_again() {
+        assert!(!Changes::TITLES.worth_reading(true));
+        assert!(Changes::TITLES.worth_publishing(true));
+        assert!(Changes::TITLES.and(Changes::WINDOWS).worth_reading(true));
     }
 }

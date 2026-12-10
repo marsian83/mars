@@ -1,7 +1,6 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::minimized::Minimized;
 use crate::util::py;
 
 const LATEST_FOCUS: i64 = 0;
@@ -45,16 +44,15 @@ pub(super) struct DeskWindow {
 }
 
 impl DeskWindow {
-    fn of_client(client: &Value, minimized: &Minimized) -> Option<DeskWindow> {
+    fn of_client(client: &Value) -> Option<DeskWindow> {
         let address = client.get("address")?.as_str()?;
         let class = client
             .get("class")
             .and_then(Value::as_str)
             .filter(|class| !class.is_empty())?;
-        let is_minimized = minimized.contains(address);
         let mapped = py::flag(client.get("mapped"), true);
-        let hidden = py::flag(client.get("hidden"), false);
-        if !mapped || (hidden && !is_minimized) {
+        let minimized = py::flag(client.get("hidden"), false);
+        if !mapped || (minimized && in_a_group(client)) {
             return None;
         }
         let focus_order = client
@@ -69,8 +67,8 @@ impl DeskWindow {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
-            minimized: is_minimized,
-            focused: !is_minimized && focus_order == LATEST_FOCUS,
+            minimized,
+            focused: !minimized && focus_order == LATEST_FOCUS,
             stable_id: stable_id(client.get("stableId")),
             w: py::number(client.pointer("/size/0"), 0.0),
             h: py::number(client.pointer("/size/1"), 0.0),
@@ -81,18 +79,21 @@ impl DeskWindow {
 }
 
 #[must_use]
-pub(super) fn windows_on(
-    clients: &Value,
-    workspace: &Workspace,
-    minimized: &Minimized,
-) -> Vec<DeskWindow> {
+pub(super) fn windows_on(clients: &Value, workspace: &Workspace) -> Vec<DeskWindow> {
     clients
         .as_array()
         .into_iter()
         .flatten()
         .filter(|client| py::int_of(client.pointer("/workspace/id")) == workspace.id)
-        .filter_map(|client| DeskWindow::of_client(client, minimized))
+        .filter_map(DeskWindow::of_client)
         .collect()
+}
+
+fn in_a_group(client: &Value) -> bool {
+    client
+        .get("grouped")
+        .and_then(Value::as_array)
+        .is_some_and(|members| !members.is_empty())
 }
 
 fn stable_id(value: Option<&Value>) -> String {
@@ -112,8 +113,8 @@ mod tests {
     fn client(address: &str, workspace: i64, focus: i64, hidden: bool) -> Value {
         json!({"address": address, "class": "zen", "title": format!("t{address}"),
                "workspace": {"id": workspace, "name": workspace.to_string()},
-               "mapped": true, "hidden": hidden, "focusHistoryID": focus, "stableId": "2a",
-               "size": [800, 600]})
+               "mapped": true, "hidden": hidden, "grouped": [], "focusHistoryID": focus,
+               "stableId": "2a", "size": [800, 600]})
     }
 
     #[test]
@@ -133,22 +134,22 @@ mod tests {
     }
 
     #[test]
-    fn windows_here_in_hyprlands_order_with_minimized_ones_and_without_other_hidden_ones() {
+    fn windows_here_in_hyprlands_order_with_minimized_ones_and_without_a_groups_back_tabs() {
+        let mut back_tab = client("0xe", 5, 3, true);
+        back_tab["grouped"] = json!(["0xe", "0xd"]);
         let clients = json!([
             client("0xa", 5, 1, false),
             client("0xb", 2, 0, false),
             client("0xc", 5, 2, true),
             client("0xd", 5, 0, false),
-            client("0xe", 5, 3, true),
+            back_tab,
             {"address": "0xf", "class": "", "workspace": {"id": 5}},
         ]);
-        let mut minimized = Minimized::default();
-        minimized.set("0xc", true);
         let here = Workspace {
             id: 5,
             name: "5".into(),
         };
-        let windows = windows_on(&clients, &here, &minimized);
+        let windows = windows_on(&clients, &here);
         let shown: Vec<(&str, bool, bool)> = windows
             .iter()
             .map(|w| (w.address.as_str(), w.minimized, w.focused))

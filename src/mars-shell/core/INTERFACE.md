@@ -2888,17 +2888,25 @@ placeholder. Nothing runs while the list is empty.
   last published.
 - Pins: settings.toml `[dock] pinned = [id]`; absent is `["com.marslinux.files", "zen",
   "com.mitchellh.ghostty", "com.marslinux.store", "com.marslinux.settings"]`.
-- Commands, all acting (`--allow dock`; focusing also needs `hypr`, launching `spawn`), each
-  -> `{}`: `dock.activate {app, token?}`: no window here -> `spawn.app`; all minimized -> the
-  one minimized last comes back; else the next visible window after the focused one (wrapping),
-  or this app's last used one when another app is in front. `dock.focus {address}` (brings a
+- Commands, all acting but `dock.slots` (`--allow dock`; focusing also needs `hypr`, launching
+  `spawn`), each -> `{}`: `dock.activate {app, token?}`: no window here -> `spawn.app` (with
+  `from`, the app's icon rect, when `dock.slots` gave one); all minimized -> the one minimized
+  last comes back; the focused window is the app's only visible one here -> it minimizes; else
+  the next visible window after the focused one (wrapping), or this app's last used one when
+  another app is in front. `dock.focus {address}` (brings a
   minimized one back, through `hypr.focus_window`), `dock.minimize {address}` (`failed` when
   the plugin refuses), `dock.close {address}`, `dock.new_window {app, token?}` (the entry's
-  `new-window` or `new-empty-window` action when it has one), `dock.quit {app}` (closes its
+  `new-window` or `new-empty-window` action when it has one, `from` as for activate), `dock.quit {app}` (closes its
   windows on this workspace), `dock.pin {app, index?}` (an installed app only, else
   `not_found`; already pinned moves it), `dock.unpin {app}`. An address not in the dock is
   `not_found`; a missing `app` or `address`, or an `index` that isn't a whole number from 0, is
   `bad_request`.
+- `dock.slots {rects: {APP_ID: [x, y, w, h]}}` -> `{}`: where each dock icon is, in global
+  logical px, sent by the ui when they change (`bad_request` unless every rect is four numbers
+  with a positive size). Replaces the whole map; also taken in observe mode. Core then aims
+  minimizing: `hl.plugin.mars_float.targets(TEXT)`, one line `0xADDR x,y,w,h` per window on the
+  shown workspace whose app has a rect, sent only when that text changes (and again after the
+  plugin reloads); "" once when the dock hides. No `targets` in the plugin: nothing is sent.
 
 ### 3.10 `display`
 - Owns: backlight (the connected built-in panel's, see the module's CONTEXT.md; writes through logind

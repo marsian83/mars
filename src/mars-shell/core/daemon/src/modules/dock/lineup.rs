@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::Serialize;
 
 use super::desk::DeskWindow;
@@ -65,24 +67,24 @@ pub(super) fn desktop_file(app: &str) -> String {
 
 #[derive(Debug, Default)]
 pub(super) struct Arrivals {
-    workspace: Option<i64>,
-    first_seen_first: Vec<String>,
+    first_seen_first_by_desk: HashMap<i64, Vec<String>>,
 }
 
 impl Arrivals {
     fn follow(&mut self, workspace: i64, here_oldest_first: &[&str]) -> &[String] {
-        if self.workspace != Some(workspace) {
-            self.workspace = Some(workspace);
-            self.first_seen_first.clear();
-        }
-        self.first_seen_first
-            .retain(|app| here_oldest_first.contains(&app.as_str()));
+        let seen = self.first_seen_first_by_desk.entry(workspace).or_default();
+        seen.retain(|app| here_oldest_first.contains(&app.as_str()));
         for app in here_oldest_first {
-            if !self.first_seen_first.iter().any(|seen| seen == app) {
-                self.first_seen_first.push((*app).to_string());
+            if !seen.iter().any(|known| known == app) {
+                seen.push((*app).to_string());
             }
         }
-        &self.first_seen_first
+        if seen.is_empty() {
+            self.first_seen_first_by_desk.remove(&workspace);
+        }
+        self.first_seen_first_by_desk
+            .get(&workspace)
+            .map_or(&[], Vec::as_slice)
     }
 }
 
@@ -262,5 +264,25 @@ mod tests {
         let row = lineup(desk(windows, 2), &mut arrivals);
         let order: Vec<&str> = row.iter().skip(2).map(|app| app.id.as_str()).collect();
         assert_eq!(order, ["com.mitchellh.ghostty", "mpv"]);
+    }
+
+    #[test]
+    fn a_desk_keeps_its_arrival_order_while_another_desk_is_shown() {
+        let apps = installed();
+        let pins = pins();
+        let mut arrivals = Arrivals::default();
+        let desk = |windows: Vec<DeskWindow>, workspace: i64| Desk {
+            workspace,
+            windows,
+            pins: &pins,
+            apps: &apps,
+        };
+        let _first = lineup(desk(vec![window("0x2", "mpv")], 1), &mut arrivals);
+        let both = || vec![window("0x1", "com.mitchellh.ghostty"), window("0x2", "mpv")];
+        let _both = lineup(desk(both(), 1), &mut arrivals);
+        let _elsewhere = lineup(desk(vec![window("0x3", "mpv")], 2), &mut arrivals);
+        let row = lineup(desk(both(), 1), &mut arrivals);
+        let order: Vec<&str> = row.iter().skip(2).map(|app| app.id.as_str()).collect();
+        assert_eq!(order, ["mpv", "com.mitchellh.ghostty"]);
     }
 }

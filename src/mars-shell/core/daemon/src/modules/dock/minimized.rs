@@ -26,11 +26,6 @@ impl Minimized {
     }
 
     #[must_use]
-    pub(super) fn contains(&self, address: &str) -> bool {
-        self.oldest_first.iter().any(|known| known == address)
-    }
-
-    #[must_use]
     pub(super) fn recency(&self, address: &str) -> Option<usize> {
         self.oldest_first.iter().position(|known| known == address)
     }
@@ -67,7 +62,7 @@ mod tests {
         minimized.set("0xa", true);
         assert_eq!(minimized.recency("0xa"), Some(1));
         minimized.set("0xb", false);
-        assert!(!minimized.contains("0xb"));
+        assert_eq!(minimized.recency("0xb"), None);
         assert_eq!(minimized.recency("0xa"), Some(0));
     }
 }
