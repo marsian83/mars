@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
-use super::super::explorer;
+use super::super::drives::uri_path;
 use super::super::files::commands::entries;
 use super::extracting;
 use super::mounts::FILE_SYSTEM_LIMIT;
@@ -115,8 +115,8 @@ pub(super) async fn pasted(args: Value) -> Result<Value, CmdError> {
         ));
     };
     let Clipped { items, gesture } = clipped(types);
-    let mounts = if items.iter().any(|item| explorer::is_share(item)) {
-        explorer::gvfs_mounts().await
+    let mounts = if items.iter().any(|item| uri_path::is_share(item)) {
+        uri_path::gvfs_mounts().await
     } else {
         Vec::new()
     };
@@ -131,10 +131,10 @@ fn local_path(item: &str, mounts: &[String]) -> Result<String, CmdError> {
     if item.starts_with('/') {
         return Ok(item.to_string());
     }
-    if let Some(path) = explorer::local_path(item, mounts) {
+    if let Some(path) = uri_path::local_path(item, mounts) {
         return Ok(path);
     }
-    if explorer::is_share(item) {
+    if uri_path::is_share(item) {
         return Err(CmdError::new(
             "not_mounted",
             format!("{} isn't mounted", file_uri::percent_decode_lossy(item)),

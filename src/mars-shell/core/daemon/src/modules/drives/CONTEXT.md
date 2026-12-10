@@ -9,6 +9,14 @@ Facts the code can't show.
 names. Both lists must name gvfs mounts the same way, which is why shares reuse
 `files::places::gvfs_device`.
 
+## URIs to paths
+
+`uri_path` gives the path behind a `file://`, `smb://` or `sftp://` URI for whoever was handed
+URIs instead of paths: the folder handler (`explorer`, whose CONTEXT.md has the matching
+rules), a paste of copied share URIs (`fileops`) and the viewer. It is here because a share's
+path is its gvfs mount, and so that `fileops` needs nothing from `explorer`, which sits above
+it.
+
 ## Zero idle cost
 
 Nothing exists while no `drives.list/*` topic is followed: the first follower opens the

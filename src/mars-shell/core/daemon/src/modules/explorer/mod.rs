@@ -15,10 +15,8 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::settings::window_process::{Window, WindowProcess};
 use file_manager1::Served;
-pub(crate) use file_manager1::{gvfs_mounts, is_share, local_path};
 use files_offer::{FilesOffer, HandOvers, Types};
 use last_folder::LastFolder;
-pub(in crate::modules) use request::local_path as absolute_path;
 use request::{Front, Request};
 
 const APP: &str = "files";

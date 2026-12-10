@@ -12,8 +12,8 @@ The picture and PDF viewer's window process (INTERFACE 3.1q.1). Facts the code c
   every state would start it again each time it quits.
 - The window process quits on its own when it has no window and Files isn't running. A warm
   start therefore costs nothing once Files closes.
-- Paths are cleaned with the explorer's `request::local_path` (re-exported as
-  `explorer::absolute_path`), so a path means the same in both.
+- Paths are cleaned with `drives::uri_path::absolute_path`, as the explorer's are, so a path
+  means the same in both.
 - The window process may quit as idle only after the answer to `viewer.ready`. Requests held
   during a cold start are sent as events before that answer (a client's events and replies share
   one outbox), so the answer means the first window is already asked for. Checking earlier

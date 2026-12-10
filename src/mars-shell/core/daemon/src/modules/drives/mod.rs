@@ -8,6 +8,7 @@ mod row;
 mod servers;
 mod shares;
 mod udisks;
+pub(crate) mod uri_path;
 
 pub(crate) use address::is_share_address;
 

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::modules::explorer::absolute_path;
+use crate::modules::drives::uri_path::absolute_path;
 use crate::modules::settings::window_process;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
