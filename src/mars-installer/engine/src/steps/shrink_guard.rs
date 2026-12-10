@@ -16,7 +16,7 @@ pub(crate) fn power_error(refusal: &PowerRefusal, effect: DiskEffect) -> StepErr
     StepError::new(StepErrorCode::PowerLost, effect).about(refusal.to_string())
 }
 
-pub(crate) fn write_phase<R: Runner, D: Devices>(
+pub(crate) async fn write_phase<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     record: &NvramRecord,
     phase: Phase,
@@ -26,7 +26,7 @@ pub(crate) fn write_phase<R: Runner, D: Devices>(
         phase,
         ..record.clone()
     };
-    next.write(&*ctx.efivars).map_err(|error| {
+    next.write(&*ctx.efivars).await.map_err(|error| {
         StepError::new(StepErrorCode::FirmwareRefused, effect.clone()).about(error.to_string())
     })
 }

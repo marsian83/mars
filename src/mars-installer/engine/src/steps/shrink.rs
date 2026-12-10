@@ -71,7 +71,7 @@ pub async fn shrink_neighbour<R: Runner, D: Devices>(
             .about("the partition is not where the plan found it".to_owned()));
     }
     let fs_before = shrink_fs::read_now(ctx, shrink, DirtyFlag::Refused, &untouched).await?;
-    write_phase(ctx, record, Phase::ShrinkPlanned, &untouched)?;
+    write_phase(ctx, record, Phase::ShrinkPlanned, &untouched).await?;
     report(1);
     rejudge_beside(ctx, state, plan, chosen).await?;
     report(2);
@@ -80,7 +80,7 @@ pub async fn shrink_neighbour<R: Runner, D: Devices>(
     shrink_table::edit(ctx, shrink, disk_path, sector, &shrunk_effect(shrink)).await?;
     report(4);
     verify(ctx, shrink, &gpt_before, &fs_before, disk_path, sector).await?;
-    write_phase(ctx, record, Phase::ShrinkDone, &shrunk_effect(shrink))?;
+    write_phase(ctx, record, Phase::ShrinkDone, &shrunk_effect(shrink)).await?;
     report(STAGES);
     Ok(())
 }
@@ -115,7 +115,7 @@ async fn shrink_filesystem<R: Runner, D: Devices>(
     } else {
         DiskEffect::Untouched
     };
-    write_phase(ctx, record, Phase::ShrinkRunning, &stamped)?;
+    write_phase(ctx, record, Phase::ShrinkRunning, &stamped).await?;
     shrink_fs::run(ctx, shrink, fs_before).await?;
     let cut = cut_effect(false);
     let after = shrink_fs::read_now(ctx, shrink, DirtyFlag::SetByOurResize, &cut).await?;
@@ -123,7 +123,7 @@ async fn shrink_filesystem<R: Runner, D: Devices>(
         return Err(StepError::new(StepErrorCode::VerifyFailed, cut)
             .about("the filesystem is not at the planned size after the resize".to_owned()));
     }
-    write_phase(ctx, record, Phase::ShrinkFsDone, &shrunk_effect(shrink))
+    write_phase(ctx, record, Phase::ShrinkFsDone, &shrunk_effect(shrink)).await
 }
 
 async fn verify<R: Runner, D: Devices>(

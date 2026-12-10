@@ -155,7 +155,7 @@ impl DiskJournal {
         file.sync_all().await.map_err(write_error(&path))?;
         sync_dir(&self.dir).await.map_err(write_error(&self.dir))?;
         self.sequence = sequence;
-        test_hooks::phase_written(self.record.phase);
+        test_hooks::phase_written(self.record.phase).await;
         Ok(())
     }
 }

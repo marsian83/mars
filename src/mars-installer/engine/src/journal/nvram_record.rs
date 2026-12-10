@@ -53,7 +53,7 @@ impl From<&PlannedPartition> for RecordedPartition {
 }
 
 impl NvramRecord {
-    pub fn write(&self, store: &dyn VariableStore) -> Result<(), JournalError> {
+    pub async fn write(&self, store: &dyn VariableStore) -> Result<(), JournalError> {
         let data = serde_json::to_vec(self).expect("an NVRAM record holds only strings");
         if data.len() > NVRAM_RECORD_LIMIT {
             return Err(JournalError::NvramRecordTooLarge { bytes: data.len() });
@@ -63,7 +63,7 @@ impl NvramRecord {
         store.write(&name, &written).map_err(nvram_error)?;
         match store.read(&name).map_err(nvram_error)? {
             Some(read_back) if read_back == written => {
-                test_hooks::phase_written(self.phase);
+                test_hooks::phase_written(self.phase).await;
                 Ok(())
             }
             _ => Err(JournalError::NvramReadBackDiffers),

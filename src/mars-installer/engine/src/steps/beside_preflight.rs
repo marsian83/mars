@@ -65,6 +65,7 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
     };
     record
         .write(&*ctx.efivars)
+        .await
         .map_err(|error| untouched(StepErrorCode::FirmwareRefused, &error.to_string()))?;
     let read_back = NvramRecord::read(&*ctx.efivars)
         .map_err(|error| untouched(StepErrorCode::FirmwareRefused, &error.to_string()))?;

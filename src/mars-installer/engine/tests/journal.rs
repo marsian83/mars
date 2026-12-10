@@ -168,29 +168,26 @@ fn the_nvram_record_is_written_read_back_and_deleted() {
         shrink: None,
         partitions: Vec::new(),
     };
-    nvram.write(&store).unwrap();
+    runtime().block_on(nvram.write(&store)).unwrap();
     assert_eq!(NvramRecord::read(&store).unwrap(), Some(nvram.clone()));
     let next = NvramRecord {
         phase: Phase::ShrinkPlanned,
         ..nvram
     };
-    next.write(&store).unwrap();
+    runtime().block_on(next.write(&store)).unwrap();
     assert_eq!(NvramRecord::read(&store).unwrap(), Some(next));
     NvramRecord::delete(&store).unwrap();
     assert_eq!(NvramRecord::read(&store).unwrap(), None);
     store.fill_up();
-    assert!(
-        NvramRecord {
-            install_id: InstallId::random(),
-            disk_guid: String::new(),
-            mode: InstallMode::Beside,
-            phase: Phase::Preflight,
-            shrink: None,
-            partitions: Vec::new(),
-        }
-        .write(&store)
-        .is_err()
-    );
+    let refused = NvramRecord {
+        install_id: InstallId::random(),
+        disk_guid: String::new(),
+        mode: InstallMode::Beside,
+        phase: Phase::Preflight,
+        shrink: None,
+        partitions: Vec::new(),
+    };
+    assert!(runtime().block_on(refused.write(&store)).is_err());
 }
 
 #[test]
@@ -222,7 +219,7 @@ fn a_beside_record_with_its_shrink_and_both_partitions_fits_the_firmware() {
         }),
         partitions: vec![partition(129), partition(130)],
     };
-    record.write(&store).unwrap();
+    runtime().block_on(record.write(&store)).unwrap();
 }
 
 #[test]
