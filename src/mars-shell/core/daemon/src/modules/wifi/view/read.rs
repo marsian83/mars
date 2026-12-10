@@ -5,10 +5,10 @@ use serde_json::{Map, Value};
 use crate::util::objmgr::Objects;
 
 pub(crate) const IWD: &str = "net.connman.iwd";
-pub(crate) const DEVICE: &str = "net.connman.iwd.Device";
+pub const DEVICE: &str = "net.connman.iwd.Device";
 pub(crate) const ADAPTER: &str = "net.connman.iwd.Adapter";
-pub(crate) const STATION: &str = "net.connman.iwd.Station";
-pub(crate) const NETWORK: &str = "net.connman.iwd.Network";
+pub const STATION: &str = "net.connman.iwd.Station";
+pub const NETWORK: &str = "net.connman.iwd.Network";
 pub(crate) const KNOWN: &str = "net.connman.iwd.KnownNetwork";
 pub(crate) const DIAG: &str = "net.connman.iwd.StationDiagnostic";
 pub(crate) const OFFLINE: [&str; 4] = ["off", "loading", "noiwd", "nodevice"];
@@ -44,7 +44,7 @@ pub(super) fn objects<'a>(
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Net {
+pub struct Net {
     pub path: String,
     pub name: String,
     pub kind: String,
@@ -54,7 +54,7 @@ pub(crate) struct Net {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Known {
+pub struct Known {
     pub path: String,
     pub name: String,
     pub kind: String,
@@ -64,7 +64,7 @@ pub(crate) struct Known {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Read {
+pub struct Read {
     pub state: String,
     pub device: Option<String>,
     pub adapter: Option<String>,
@@ -76,7 +76,8 @@ pub(crate) struct Read {
     pub known: Vec<Known>,
 }
 
-pub(crate) fn read(objs: Option<&Objects>, signals: &BTreeMap<String, f64>) -> Read {
+#[must_use]
+pub fn read(objs: Option<&Objects>, signals: &BTreeMap<String, f64>) -> Read {
     let mut s = Read {
         state: "noiwd".into(),
         device: None,

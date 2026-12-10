@@ -7,13 +7,13 @@ mod order;
 mod read;
 mod summaries;
 
-pub(crate) use bar::bar;
+pub use bar::bar;
 pub(super) use format::{band, duration};
 pub(super) use link::link;
-pub(crate) use main_state::main;
-pub(crate) use order::Order;
+pub use main_state::main;
+pub use order::Order;
 pub(super) use read::{ADAPTER, DIAG, IWD, KNOWN, OFFLINE, joined_states};
-pub(crate) use read::{DEVICE, Known, NETWORK, Read, STATION, read};
+pub use read::{DEVICE, Known, NETWORK, Read, STATION, read};
 pub(super) use summaries::{hotspot_summary, saved};
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ members = [
     "testkit",
     "modules/inbox",
     "modules/media",
+    "modules/wifi",
     "daemon",
     "ctl",
     "bench",
@@ -33,6 +34,7 @@ mars-core-kit = { path = "kit" }
 mars-core-testkit = { path = "testkit" }
 mars-core-inbox = { path = "modules/inbox" }
 mars-core-media = { path = "modules/media" }
+mars-core-wifi = { path = "modules/wifi" }
 mars-textmatch = { path = "textmatch" }
 mars-fetch = { path = "fetch" }
 mars-store-catalog = { path = "storecat" }

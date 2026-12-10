@@ -13,8 +13,8 @@ mod publishing;
 mod root_half;
 mod settings;
 mod signal;
-pub(super) mod uplink;
-pub(super) mod view;
+pub mod uplink;
+pub mod view;
 mod watcher;
 
 use std::env;
@@ -39,7 +39,7 @@ const ANSWERED_WHEN_DONE: [&str; 5] = [
     "wifi.password",
 ];
 
-pub(super) struct Wifi;
+pub struct Wifi;
 
 impl Module for Wifi {
     fn id(&self) -> &'static str {

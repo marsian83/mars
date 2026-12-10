@@ -18,7 +18,7 @@ const ETHERNET: &str = "ether";
 const MAIN_ROUTING_TABLE: u32 = 254;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Uplink {
+pub enum Uplink {
     #[default]
     Other,
     Cable,

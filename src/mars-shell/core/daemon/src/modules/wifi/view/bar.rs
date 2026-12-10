@@ -9,7 +9,12 @@ use crate::util::objmgr::Objects;
 
 const BAR_SIGNAL_WITHOUT_AGENT: usize = 4;
 
-pub(crate) fn bar(
+#[must_use]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "the bars are the runner's own map, always the std one"
+)]
+pub fn bar(
     objs: Option<&Objects>,
     hotspot_on: bool,
     bars_by_station: &HashMap<String, usize>,

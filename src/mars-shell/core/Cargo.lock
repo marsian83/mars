@@ -973,6 +973,7 @@ dependencies = [
  "mars-core-media",
  "mars-core-proto",
  "mars-core-testkit",
+ "mars-core-wifi",
  "mars-fetch",
  "mars-picture",
  "mars-textmatch",
@@ -1096,6 +1097,24 @@ name = "mars-core-testkit"
 version = "0.1.0"
 dependencies = [
  "rustix",
+]
+
+[[package]]
+name = "mars-core-wifi"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

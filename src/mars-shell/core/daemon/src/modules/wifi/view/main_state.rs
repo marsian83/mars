@@ -76,7 +76,7 @@ fn current_network(net: &Net, diag: Option<&Map<String, Value>>, dbm: Option<f64
     json!({"id": net.path, "name": net.name, "glyph": SIGNAL[bars(dbm)], "known": net.known, "sub": sub})
 }
 
-pub(crate) fn main(
+pub fn main(
     s: &Read,
     diag: Option<&Map<String, Value>>,
     hotspot: &str,
