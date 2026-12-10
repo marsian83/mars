@@ -10,6 +10,7 @@ use serde::Serialize;
 use super::GpuMaker;
 use super::gpu_lines::gpu_packages;
 use crate::result_file;
+use crate::result_file::ResultFileError;
 
 pub const RESULT_FILE: &str = "hardware.json";
 const SYS: &str = "/sys";
@@ -36,7 +37,7 @@ pub fn probe(store_dir: &Path, out_dir: &Path) -> anyhow::Result<()> {
         .with_context(|| format!("writing the result in {}", out_dir.display()))
 }
 
-pub async fn read_result(out_dir: &Path) -> Option<MachineNeeds> {
+pub(crate) async fn read_result(out_dir: &Path) -> Result<Option<MachineNeeds>, ResultFileError> {
     result_file::read_result(out_dir, RESULT_FILE).await
 }
 

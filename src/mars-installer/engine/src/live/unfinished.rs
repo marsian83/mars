@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
@@ -12,8 +11,13 @@ use super::install_log::InstallLog;
 use super::install_log::described;
 use super::live_steps::LiveContext;
 use super::live_steps::journal_failed;
+use super::tools::LSBLK;
+use super::tools::MTYPE;
+use super::tools::QUICK;
 use super::unfinished_verdict::Verdict;
 use super::unfinished_verdict::judged;
+use super::work_mount;
+use super::work_mount::Mounting;
 use crate::journal::DiskJournal;
 use crate::journal::EspWritten;
 use crate::journal::JOURNAL_DIR;
@@ -29,14 +33,7 @@ use crate::runner::ToolCall;
 use crate::scan;
 use crate::scan::ScannedDisk;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
-use crate::steps::tool;
 
-const MTYPE: &str = "/usr/bin/mtype";
-const LSBLK: &str = "/usr/bin/lsblk";
-pub(super) const MOUNT: &str = "/usr/bin/mount";
-pub(super) const UMOUNT: &str = "/usr/bin/umount";
-const QUICK: Duration = Duration::from_secs(30);
 const OUR_BOOT_NAMES: [&str; 2] = ["mars-efi", "mars-boot"];
 const ESP_OPTIONS: &str = "umask=0077";
 const FOUND_ESP: &str = "found-esp";
@@ -295,7 +292,7 @@ async fn remove_journal(ctx: &LiveContext, esp_node: &str) -> Result<(), StepErr
         Ok(None) => Ok(()),
         Err(error) => Err(error),
     };
-    unmount(ctx, &mount_point, &effect).await?;
+    work_mount::unmount_if_mounted(ctx, &mount_point, &effect).await?;
     removed.map_err(|error| journal_failed(&error, &effect))
 }
 
@@ -304,33 +301,12 @@ pub(super) async fn mount_esp(
     esp_node: &str,
     effect: &DiskEffect,
 ) -> Result<PathBuf, StepError> {
-    let mount_point = ctx.work_dir.join(FOUND_ESP);
-    tokio::fs::create_dir_all(&mount_point)
-        .await
-        .map_err(|error| {
-            StepError::new(StepErrorCode::ToolFailed, effect.clone())
-                .about(format!("making {}: {error}", mount_point.display()))
-        })?;
-    let at = mount_point.display().to_string();
-    let mount = ToolCall::write(
-        MOUNT,
-        &["--types", "vfat", "--options", ESP_OPTIONS, esp_node, &at],
-        QUICK,
-    );
-    tool::succeeded(&ctx.runner, &mount, effect).await?;
-    Ok(mount_point)
-}
-
-pub(super) async fn unmount(
-    ctx: &LiveContext,
-    mount_point: &Path,
-    effect: &DiskEffect,
-) -> Result<(), StepError> {
-    let at = mount_point.display().to_string();
-    let call = ToolCall::write(UMOUNT, &[&at], QUICK);
-    tool::succeeded(&ctx.runner, &call, effect)
-        .await
-        .map(|_| ())
+    let esp = Mounting {
+        device: esp_node,
+        fs: "vfat",
+        options: ESP_OPTIONS,
+    };
+    work_mount::mount_in_work(ctx, FOUND_ESP, esp, effect).await
 }
 
 #[cfg(test)]

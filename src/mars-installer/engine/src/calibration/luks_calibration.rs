@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::live::run_to_end;
 use crate::result_file;
+use crate::result_file::ResultFileError;
 use crate::runner::RealRunner;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
@@ -86,9 +87,12 @@ pub fn calibrate_luks(out_dir: &Path) -> anyhow::Result<()> {
         .with_context(|| format!("writing the result in {}", out_dir.display()))
 }
 
-pub async fn calibrated_cost(out_dir: &Path) -> Option<Argon2Cost> {
-    let calibration: LuksCalibration = result_file::read_result(out_dir, RESULT_FILE).await?;
-    calibration.argon2.map(Argon2Cost::from)
+pub(crate) async fn calibrated_cost(out_dir: &Path) -> Result<Option<Argon2Cost>, ResultFileError> {
+    let calibration: Option<LuksCalibration> =
+        result_file::read_result(out_dir, RESULT_FILE).await?;
+    Ok(calibration
+        .and_then(|calibration| calibration.argon2)
+        .map(Argon2Cost::from))
 }
 
 fn memory_floor_kib(ram_bytes: u64) -> u64 {

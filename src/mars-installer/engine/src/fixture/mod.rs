@@ -12,13 +12,12 @@ use mars_install_proto::UnfinishedInstall;
 pub use steps::FixtureSteps;
 
 use crate::answers::AnswerRules;
-use crate::answers::utf8_locales;
+use crate::catalog::CatalogError;
+use crate::catalog::CatalogSources;
+use file::AnswersFile;
 use file::FixtureFile;
 use steps::Timing;
 
-const ZONEINFO_DIR: &str = "/usr/share/zoneinfo";
-const KEYMAPS_DIR: &str = "/usr/share/kbd/keymaps";
-const SUPPORTED_LOCALES: &str = "/usr/share/i18n/SUPPORTED";
 const DEFAULT_THEME: &str = "mars";
 
 pub struct Fixture {
@@ -36,6 +35,8 @@ pub enum FixtureError {
         path: PathBuf,
         source: serde_json::Error,
     },
+    #[error(transparent)]
+    Catalog(#[from] CatalogError),
 }
 
 impl Fixture {
@@ -50,29 +51,12 @@ impl Fixture {
                 path: path.to_owned(),
                 source,
             })?;
-        let locales = match file.answers.locales {
-            Some(locales) => locales,
-            None => host_locales()?,
-        };
-        let rules = AnswerRules {
-            zoneinfo_dir: file
-                .answers
-                .zoneinfo_dir
-                .unwrap_or_else(|| ZONEINFO_DIR.into()),
-            keymaps_dir: file
-                .answers
-                .keymaps_dir
-                .unwrap_or_else(|| KEYMAPS_DIR.into()),
-            locales,
-            themes: file
-                .answers
-                .themes
-                .unwrap_or_else(|| vec![DEFAULT_THEME.to_owned()]),
-        };
+        let rules = answer_rules(&file.answers)?;
         let steps = FixtureSteps {
             timing: Timing::from(&file.timing),
             machine: file.machine,
             fail: file.fail.map(Into::into),
+            medium_fault: file.medium_fault,
             recovery_key: file.recovery_key,
             typable_beyond_ascii: file.answers.typable_beyond_ascii,
             repair: file.repair,
@@ -85,10 +69,28 @@ impl Fixture {
     }
 }
 
-fn host_locales() -> Result<Vec<String>, FixtureError> {
-    let supported = fs::read_to_string(SUPPORTED_LOCALES).map_err(|source| FixtureError::Read {
-        path: SUPPORTED_LOCALES.into(),
-        source,
-    })?;
-    Ok(utf8_locales(&supported))
+fn answer_rules(answers: &AnswersFile) -> Result<AnswerRules, FixtureError> {
+    let defaults = CatalogSources::default();
+    let sources = CatalogSources {
+        xkb_rules: answers.xkb_rules.clone().unwrap_or(defaults.xkb_rules),
+        kbd_model_map: answers
+            .kbd_model_map
+            .clone()
+            .unwrap_or(defaults.kbd_model_map),
+        keymaps_dir: answers.keymaps_dir.clone().unwrap_or(defaults.keymaps_dir),
+        zoneinfo_dir: answers
+            .zoneinfo_dir
+            .clone()
+            .unwrap_or(defaults.zoneinfo_dir),
+        supported_locales: defaults.supported_locales,
+    };
+    let themes = answers
+        .themes
+        .clone()
+        .unwrap_or_else(|| vec![DEFAULT_THEME.to_owned()]);
+    let mut rules = sources.answer_rules(themes)?;
+    if let Some(locales) = &answers.locales {
+        rules.locales.clone_from(locales);
+    }
+    Ok(rules)
 }

@@ -25,6 +25,13 @@
     "step": "write_image",
     "at_percent": 60,
     "code": "verify_failed",
+    "disk_effect": {
+      "t": "unfinished",
+      "next_boot_offers": [
+        "install_again",
+        "leave"
+      ]
+    },
     "tool": {
       "call": "mars-write-image --verify",
       "exit_code": 1,

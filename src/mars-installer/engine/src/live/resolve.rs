@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
 use mars_install_proto::UnfinishedAction;
@@ -10,12 +9,13 @@ use super::live_steps::LiveSteps;
 use super::live_steps::journal_failed;
 use super::unfinished;
 use super::unfinished::FoundInstall;
+use super::work_mount;
+use super::write_access;
 use crate::journal::DiskJournal;
 use crate::journal::JournalError;
 use crate::journal::NvramRecord;
 use crate::journal::Phase;
 use crate::journal::RootName;
-use crate::runner::ToolCall;
 use crate::steps;
 use crate::steps::FirmwareEntry;
 use crate::steps::StepError;
@@ -26,9 +26,6 @@ use crate::steps::failure::complete_but_not_started;
 use crate::steps::firmware_entry;
 use crate::steps::target::layout;
 use crate::steps::tool;
-
-const BLOCKDEV: &str = "/usr/bin/blockdev";
-const BLOCKDEV_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl LiveSteps {
     pub(super) async fn resolve(
@@ -72,10 +69,7 @@ impl LiveSteps {
             })?;
         let mut writable = vec![found.disk_path.as_str()];
         writable.extend(found.partition_nodes.iter().map(String::as_str));
-        for device in writable {
-            let call = ToolCall::write(BLOCKDEV, &["--setrw", device], BLOCKDEV_TIMEOUT);
-            tool::succeeded(&self.ctx.runner, &call, effect).await?;
-        }
+        write_access::made_writable(&self.ctx, &writable, effect).await?;
         Ok(found)
     }
 
@@ -104,7 +98,7 @@ impl LiveSteps {
         let found = self.found_and_writable(offered, &effect).await?;
         let mount_point = unfinished::mount_esp(&self.ctx, &found.esp_node, &effect).await?;
         let finished = self.finish_on(&found, &mount_point, &effect).await;
-        let unmounted = unfinished::unmount(&self.ctx, &mount_point, &effect).await;
+        let unmounted = work_mount::unmount_if_mounted(&self.ctx, &mount_point, &effect).await;
         finished?;
         unmounted?;
         *self.found.lock().await = None;

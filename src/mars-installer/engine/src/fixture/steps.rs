@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use mars_install_proto::Disk;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::DiskId;
 use mars_install_proto::ErrorCode;
+use mars_install_proto::LogTarget;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
 use mars_install_proto::Progress;
@@ -22,6 +24,8 @@ use super::plans;
 use super::repair::RepairFile;
 use crate::answers::FinalAnswers;
 use crate::answers::TypableSet;
+use crate::live;
+use crate::medium::MediumFault;
 use crate::state::Confirmed;
 use crate::state::InstallSteps;
 use crate::state::PlanRefusal;
@@ -33,6 +37,7 @@ use crate::state::ShrinkTarget;
 use crate::steps::StepError;
 use crate::steps::StepErrorCode;
 use crate::steps::ToolFailure;
+use crate::steps::failure::erased_and_unfinished;
 
 const CHECK_UNITS: u64 = 100;
 const PERCENT: u64 = 100;
@@ -41,6 +46,7 @@ pub struct FixtureSteps {
     pub(super) machine: Machine,
     pub(super) timing: Timing,
     pub(super) fail: Option<PlannedFailure>,
+    pub(super) medium_fault: Option<MediumFault>,
     pub(super) recovery_key: String,
     pub(super) typable_beyond_ascii: BTreeMap<String, String>,
     pub(super) repair: RepairFile,
@@ -76,6 +82,7 @@ pub(super) struct PlannedFailure {
     step: Step,
     at_percent: Option<u64>,
     code: StepErrorCode,
+    disk_effect: DiskEffect,
     tool: Option<ToolFailure>,
     times_left: AtomicU32,
 }
@@ -86,6 +93,7 @@ impl From<FailFile> for PlannedFailure {
             step: file.step,
             at_percent: file.at_percent,
             code: step_code(file.code),
+            disk_effect: file.disk_effect,
             tool: file.tool.map(|tool| ToolFailure {
                 call: tool.call,
                 exit_code: tool.exit_code,
@@ -165,11 +173,12 @@ impl FixtureSteps {
         else {
             return Ok(());
         };
-        Err(StepError {
+        let error = StepError {
             code: fail.code,
-            disk_effect: effect_of_failure(step, install),
+            disk_effect: fail.disk_effect.clone(),
             tool: fail.tool.clone(),
-        })
+        };
+        Err(live::exact_account(step, error, &install.plan.body, None))
     }
 
     fn disk(&self, target: &ShrinkTarget) -> Result<&Disk, PlanRefusal> {
@@ -189,23 +198,6 @@ fn ticks_in(length: Duration, tick: Duration) -> u64 {
 fn share(total: u64, tick: u64, ticks: u64) -> u64 {
     let exact = u128::from(total) * u128::from(tick) / u128::from(ticks);
     u64::try_from(exact).unwrap_or(total)
-}
-
-fn effect_of_failure(step: Step, install: &Confirmed) -> DiskEffect {
-    match step {
-        Step::Preflight => DiskEffect::Untouched,
-        Step::Partition if !install.erases_the_disk() => DiskEffect::RolledBack,
-        _ if install.erases_the_disk() => DiskEffect::Unfinished {
-            next_boot_offers: vec![UnfinishedAction::InstallAgain, UnfinishedAction::Leave],
-        },
-        _ => DiskEffect::Unfinished {
-            next_boot_offers: vec![
-                UnfinishedAction::InstallAgain,
-                UnfinishedAction::Remove,
-                UnfinishedAction::Leave,
-            ],
-        },
-    }
 }
 
 fn step_code(code: ErrorCode) -> StepErrorCode {
@@ -346,7 +338,7 @@ impl InstallSteps for FixtureSteps {
     async fn roll_back(&self, install: &Confirmed) -> Result<DiskEffect, StepError> {
         time::sleep(self.timing.step).await;
         Ok(if install.erases_the_disk() {
-            effect_of_failure(Step::Format, install)
+            erased_and_unfinished()
         } else {
             DiskEffect::RolledBack
         })
@@ -367,8 +359,36 @@ impl InstallSteps for FixtureSteps {
         })
     }
 
-    async fn save_log(&self, _to: &str) -> Result<(), StepError> {
+    async fn medium_check(&self) -> Result<(), StepError> {
+        time::sleep(self.timing.scan).await;
+        match self.medium_fault {
+            None => Ok(()),
+            Some(fault) => Err(
+                StepError::new(StepErrorCode::ImageDamaged, DiskEffect::Untouched)
+                    .about(format!("the USB stick failed its check: {fault:?}")),
+            ),
+        }
+    }
+
+    async fn log_targets(&self, in_use: &[DiskId]) -> Result<Vec<LogTarget>, StepError> {
+        Ok(live::log_targets(&self.machine, in_use, |_| true))
+    }
+
+    async fn save_log(&self, to: &str, in_use: &[DiskId]) -> Result<(), StepError> {
         time::sleep(self.timing.tick).await;
+        let offered = live::log_targets(&self.machine, in_use, |_| true);
+        if offered.iter().any(|target| target.device == to) {
+            Ok(())
+        } else {
+            Err(
+                StepError::new(StepErrorCode::ToolFailed, DiskEffect::Untouched).about(format!(
+                    "saving the log: {to} is not a stick the log can go on"
+                )),
+            )
+        }
+    }
+
+    async fn try_mars(&self) -> Result<(), StepError> {
         Ok(())
     }
 

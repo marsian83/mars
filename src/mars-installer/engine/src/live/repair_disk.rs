@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use mars_install_proto::Disk;
 use mars_install_proto::DiskChange;
@@ -11,6 +10,8 @@ use mars_install_proto::PlanBody;
 use mars_install_proto::PlannedPartition;
 
 use super::live_steps::LiveContext;
+use super::tools::CRYPTSETUP;
+use super::tools::QUICK;
 use super::unfinished::SysPartition;
 use super::unfinished::partitions_in_sysfs;
 use crate::runner::Runner;
@@ -24,8 +25,6 @@ use crate::steps::target::InstalledDisk;
 use crate::table::GptEntry;
 use crate::table::TableKind;
 
-const CRYPTSETUP: &str = "/usr/bin/cryptsetup";
-const QUICK: Duration = Duration::from_secs(30);
 const ROOT_NAME: &str = "mars-root";
 const ESP_NAME: &str = "mars-efi";
 

@@ -5,14 +5,13 @@ use mars_install_proto::ClientMsg;
 use mars_install_proto::MAX_REQUEST_BYTES;
 use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
-use tokio::io::BufReader;
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Sender;
 use tokio::time;
 
-use super::line::read_bounded_line;
+use super::line::LineReader;
 use crate::state::ConnId;
 use crate::state::Inbound;
 
@@ -40,16 +39,14 @@ pub(super) async fn run_connection(stream: UnixStream, conn: ConnId, inbound: Se
     {
         return;
     }
-    let mut reader = BufReader::new(reader);
-    let mut line = Vec::new();
+    let mut requests = LineReader::new(reader, MAX_REQUEST_BYTES);
     loop {
         tokio::select! {
-            read = read_bounded_line(&mut reader, &mut line, MAX_REQUEST_BYTES) => {
+            read = requests.next_line() => {
                 let heard = match read {
-                    Ok(true) => heard(conn, &line),
-                    Ok(false) | Err(_) => Heard::Hangup,
+                    Ok(Some(line)) => heard(conn, line),
+                    Ok(None) | Err(_) => Heard::Hangup,
                 };
-                line.clear();
                 match heard {
                     Heard::Request(request) => {
                         if inbound.send(request).await.is_err() {

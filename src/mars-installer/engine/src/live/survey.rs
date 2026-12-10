@@ -6,6 +6,7 @@ use mars_install_proto::Plan;
 
 use super::live_steps::LiveSteps;
 use super::live_steps::remembered_plan;
+use super::tools::LOADKEYS;
 use crate::answers::TypableSet;
 use crate::plan;
 use crate::runner::Runner;
@@ -15,7 +16,6 @@ use crate::state::PlanRequest;
 use crate::steps::StepError;
 use crate::steps::StepErrorCode;
 
-const LOADKEYS: &str = "/usr/bin/loadkeys";
 const LOADKEYS_TIMEOUT: Duration = Duration::from_secs(20);
 
 impl LiveSteps {

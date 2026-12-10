@@ -1,11 +1,7 @@
-use std::time::Duration;
-
 use mars_install_proto::Contents;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
 use mars_install_proto::SystemKind;
-use tokio::time;
-use tokio::time::Instant;
 
 use super::live_steps::LiveSteps;
 use super::live_steps::chosen_for;
@@ -16,6 +12,7 @@ use crate::journal::Phase;
 use crate::medium;
 use crate::medium::MediumResult;
 use crate::plan;
+use crate::result_file::ResultFileError;
 use crate::scan::Scan;
 use crate::state::Confirmed;
 use crate::state::ProgressSink;
@@ -24,8 +21,6 @@ use crate::steps::StepError;
 use crate::steps::StepErrorCode;
 use crate::steps::target::HardwareClock;
 
-const MEDIUM_CHECK_WAIT: Duration = Duration::from_secs(30 * 60);
-const MEDIUM_CHECK_POLL: Duration = Duration::from_secs(2);
 const NTFS: &str = "ntfs";
 
 impl LiveSteps {
@@ -92,7 +87,8 @@ impl LiveSteps {
                 session,
                 Phase::PartitionsPlanned,
                 &DiskEffect::Untouched,
-            )?;
+            )
+            .await?;
             steps::partition_beside(&self.ctx, &install.plan, &session.chosen).await?
         } else {
             steps::partition_whole_disk(
@@ -107,31 +103,35 @@ impl LiveSteps {
         Ok(())
     }
 
+    pub(super) async fn medium_check_now(&self) -> Result<(), StepError> {
+        let result = medium::result_when_written(&self.paths.medium_result).await;
+        medium_passed(result.map(Some))
+    }
+
     async fn medium_checked(&self) -> Result<(), StepError> {
-        let given_up_at = Instant::now() + MEDIUM_CHECK_WAIT;
-        loop {
-            match medium::read_result(&self.paths.medium_result).await {
-                Some(MediumResult::Passed { .. }) => return Ok(()),
-                Some(MediumResult::Failed { fault, path }) => {
-                    let about = format!(
-                        "the USB stick failed its check: {fault:?} {}",
-                        path.unwrap_or_default()
-                    );
-                    return Err(untouched(StepErrorCode::ImageDamaged, &about));
-                }
-                None if Instant::now() >= given_up_at => {
-                    return Err(untouched(
-                        StepErrorCode::ToolFailed,
-                        "the USB stick's check did not finish",
-                    ));
-                }
-                None => time::sleep(MEDIUM_CHECK_POLL).await,
-            }
-        }
+        medium_passed(medium::read_result(&self.paths.medium_result).await)
     }
 }
 
-pub(super) fn variable_phase(
+fn medium_passed(result: Result<Option<MediumResult>, ResultFileError>) -> Result<(), StepError> {
+    match result {
+        Ok(Some(MediumResult::Passed { .. })) => Ok(()),
+        Ok(Some(MediumResult::Failed { fault, path })) => Err(untouched(
+            StepErrorCode::ImageDamaged,
+            &format!(
+                "the USB stick failed its check: {fault:?} {}",
+                path.unwrap_or_default()
+            ),
+        )),
+        Ok(None) => Err(untouched(
+            StepErrorCode::ToolFailed,
+            "the USB stick's check has not finished",
+        )),
+        Err(error) => Err(untouched(StepErrorCode::ToolFailed, &error.to_string())),
+    }
+}
+
+pub(super) async fn variable_phase(
     live: &LiveSteps,
     session: &mut Session,
     phase: Phase,
@@ -143,6 +143,7 @@ pub(super) fn variable_phase(
     record.phase = phase;
     record
         .write(live.ctx.efivars.as_ref())
+        .await
         .map_err(|error| journal_failed(&error, effect))
 }
 

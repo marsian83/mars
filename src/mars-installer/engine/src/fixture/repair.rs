@@ -3,7 +3,6 @@ use mars_install_proto::FoundMars;
 use mars_install_proto::Progress;
 use mars_install_proto::RepairJob;
 use mars_install_proto::Secret;
-use mars_install_proto::Terminal;
 use mars_install_proto::UndoPoint;
 use mars_install_proto::UndoWhen;
 use mars_install_proto::UnlockedMars;
@@ -14,11 +13,13 @@ use super::steps::FixtureSteps;
 use crate::state::ProgressSink;
 use crate::state::RepairSteps;
 use crate::state::UnlockFailed;
+use crate::state::VtSink;
 use crate::steps::StepError;
 use crate::steps::StepErrorCode;
 
 const REINSTALL_UNITS: u64 = 100;
 const REINSTALL_TICKS: u64 = 20;
+const FIRST_FREE_CONSOLE: u8 = 3;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -100,10 +101,15 @@ impl RepairSteps for FixtureSteps {
         self.repair_task(RepairJob::ReinstallKeepFiles, mars).await
     }
 
-    async fn open_terminal(&self, _mars: &UnlockedMars) -> Result<Terminal, StepError> {
-        Ok(Terminal {
-            argv: vec!["/bin/sh".to_owned()],
-        })
+    async fn open_terminal(
+        &self,
+        _mars: &UnlockedMars,
+        opened_on: VtSink<'_>,
+    ) -> Result<(), StepError> {
+        time::sleep(self.timing.step()).await;
+        opened_on(FIRST_FREE_CONSOLE);
+        time::sleep(self.timing.step()).await;
+        Ok(())
     }
 
     async fn lock(&self, _mars: &UnlockedMars) -> Result<(), StepError> {

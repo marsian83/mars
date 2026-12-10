@@ -4,8 +4,11 @@ use std::sync::PoisonError;
 
 use mars_efi::Efivarfs;
 use mars_install_proto::DiskEffect;
+use mars_install_proto::DiskId;
+use mars_install_proto::LogTarget;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
+use mars_install_proto::PlanBody;
 use mars_install_proto::Refusal;
 use mars_install_proto::Secret;
 use mars_install_proto::Step;
@@ -23,6 +26,7 @@ use crate::answers::FinalAnswers;
 use crate::answers::TypableSet;
 use crate::devices::RealDevices;
 use crate::journal::DiskJournal;
+use crate::journal::EspWritten;
 use crate::journal::JournalError;
 use crate::plan;
 use crate::plan::BesideState;
@@ -60,6 +64,7 @@ pub struct LiveSteps {
     pub(super) journal: Mutex<Option<DiskJournal>>,
     pub(super) temporary_key: Mutex<Option<TemporaryKey>>,
     pub(super) found: Mutex<Option<FoundInstall>>,
+    pub(super) repair_writable: Mutex<Vec<String>>,
     pub(super) copy: CopyControl,
 }
 
@@ -81,6 +86,7 @@ impl LiveSteps {
             journal: Mutex::new(None),
             temporary_key: Mutex::new(None),
             found: Mutex::new(found),
+            repair_writable: Mutex::new(Vec::new()),
             copy: CopyControl::default(),
         }
     }
@@ -110,25 +116,28 @@ impl LiveSteps {
         self.log.started(step);
         let result = match work.await {
             Ok(value) => Ok(value),
-            Err(error) => Err(self.told_exactly(install, error).await),
+            Err(error) => Err(self.told_exactly(step, install, error).await),
         };
         self.log.finished(step, &result);
         result
     }
 
-    async fn told_exactly(&self, install: &Confirmed, error: StepError) -> StepError {
-        if error.disk_effect != erased_and_unfinished() {
-            return error;
-        }
+    async fn told_exactly(&self, step: Step, install: &Confirmed, error: StepError) -> StepError {
         let windows_esp = self.windows_esp_written().await;
-        match failure::changed_beside(&install.plan.body, windows_esp.as_ref()) {
-            Some(changed) => StepError {
-                disk_effect: changed,
-                ..error
-            },
-            None => error,
-        }
+        exact_account(step, error, &install.plan.body, windows_esp.as_ref())
     }
+}
+
+pub(crate) fn exact_account(
+    step: Step,
+    error: StepError,
+    plan: &PlanBody,
+    windows_esp: Option<&EspWritten>,
+) -> StepError {
+    if error.disk_effect != erased_and_unfinished() {
+        return error;
+    }
+    failure::told_for_plan(step, error, plan, windows_esp)
 }
 
 pub(super) fn live_context(paths: &LivePaths) -> LiveContext {
@@ -302,11 +311,23 @@ impl InstallSteps for LiveSteps {
         self.resolve(found, action).await
     }
 
-    async fn save_log(&self, to: &str) -> Result<(), StepError> {
-        self.copy_log_to(to).await
+    async fn medium_check(&self) -> Result<(), StepError> {
+        self.medium_check_now().await
+    }
+
+    async fn log_targets(&self, in_use: &[DiskId]) -> Result<Vec<LogTarget>, StepError> {
+        self.log_targets_now(in_use).await
+    }
+
+    async fn save_log(&self, to: &str, in_use: &[DiskId]) -> Result<(), StepError> {
+        self.copy_log_to(to, in_use).await
     }
 
     async fn power(&self, action: PowerAction) -> Result<(), StepError> {
         self.power_now(action).await
+    }
+
+    async fn try_mars(&self) -> Result<(), StepError> {
+        self.try_mars_now().await
     }
 }

@@ -12,6 +12,7 @@ use std::time::UNIX_EPOCH;
 use mars_install_proto::Step;
 
 use crate::steps::StepError;
+use crate::wire_name::wire_name;
 
 const LOG_MODE: u32 = 0o600;
 
@@ -38,13 +39,17 @@ impl InstallLog {
     }
 
     pub(super) fn started(&self, step: Step) {
-        self.line(&format!("{} started", step_name(step)));
+        self.line(&format!("{} started", wire_name(&step)));
     }
 
     pub(super) fn finished<T>(&self, step: Step, result: &Result<T, StepError>) {
         match result {
-            Ok(_) => self.line(&format!("{} done", step_name(step))),
-            Err(error) => self.line(&format!("{} failed: {}", step_name(step), described(error))),
+            Ok(_) => self.line(&format!("{} done", wire_name(&step))),
+            Err(error) => self.line(&format!(
+                "{} failed: {}",
+                wire_name(&step),
+                described(error)
+            )),
         }
     }
 
@@ -79,13 +84,6 @@ pub(super) fn described(error: &StepError) -> String {
         }
     }
     text
-}
-
-fn step_name(step: Step) -> String {
-    serde_json::to_value(step)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_else(|| format!("{step:?}"))
 }
 
 #[cfg(test)]

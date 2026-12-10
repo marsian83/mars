@@ -77,6 +77,9 @@ impl LiveSteps {
         let erased = erased_and_unfinished();
         let needs = hardware::read_result(&self.paths.hardware_result)
             .await
+            .map_err(|error| {
+                StepError::new(StepErrorCode::ToolFailed, erased.clone()).about(error.to_string())
+            })?
             .ok_or_else(|| {
                 StepError::new(StepErrorCode::ToolFailed, erased.clone())
                     .about("the hardware probe left no list of machine packages".to_owned())
@@ -168,7 +171,7 @@ impl LiveSteps {
             checks::check_install(&self.ctx, &installed.target, &live_run(), &disk, &expected)
                 .await
                 .map_err(check_failed)?;
-            variable_phase(self, session, Phase::Checked, &erased)?;
+            variable_phase(self, session, Phase::Checked, &erased).await?;
         }
         self.journal_finished_at(StepName::Checks, Some(Phase::Checked), &erased)
             .await

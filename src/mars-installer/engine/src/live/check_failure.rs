@@ -1,7 +1,7 @@
 use crate::steps::StepError;
 use crate::steps::ToolFailure;
-use crate::steps::checks::Check;
 use crate::steps::checks::CheckFailed;
+use crate::wire_name::wire_name;
 
 const CHECK_PREFIX: &str = "check:";
 
@@ -15,18 +15,11 @@ pub(super) fn check_failed(failed: CheckFailed) -> StepError {
         exit_code = tool.exit_code;
     }
     error.tool = Some(ToolFailure {
-        call: format!("{CHECK_PREFIX}{}", check_name(check)),
+        call: format!("{CHECK_PREFIX}{}", wire_name(&check)),
         exit_code,
         stderr_tail,
     });
     error
-}
-
-fn check_name(check: Check) -> String {
-    serde_json::to_value(check)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_else(|| format!("{check:?}"))
 }
 
 #[cfg(test)]
@@ -35,6 +28,7 @@ mod tests {
 
     use super::*;
     use crate::steps::StepErrorCode;
+    use crate::steps::checks::Check;
 
     #[test]
     fn the_wire_error_names_the_check_and_keeps_the_tool() {

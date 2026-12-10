@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::Machine;
 use mars_install_proto::Step;
@@ -8,6 +9,7 @@ use mars_install_proto::UnfinishedInstall;
 use serde::Deserialize;
 
 use super::repair::RepairFile;
+use crate::medium::MediumFault;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -18,6 +20,8 @@ pub(super) struct FixtureFile {
     pub(super) timing: TimingFile,
     #[serde(default)]
     pub(super) fail: Option<FailFile>,
+    #[serde(default)]
+    pub(super) medium_fault: Option<MediumFault>,
     #[serde(default)]
     pub(super) unfinished: Option<UnfinishedInstall>,
     #[serde(default)]
@@ -62,6 +66,7 @@ pub(super) struct FailFile {
     #[serde(default)]
     pub(super) at_percent: Option<u64>,
     pub(super) code: ErrorCode,
+    pub(super) disk_effect: DiskEffect,
     #[serde(default)]
     pub(super) tool: Option<ToolFile>,
     #[serde(default = "once")]
@@ -79,6 +84,8 @@ pub(super) struct ToolFile {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub(super) struct AnswersFile {
+    pub(super) xkb_rules: Option<PathBuf>,
+    pub(super) kbd_model_map: Option<PathBuf>,
     pub(super) zoneinfo_dir: Option<PathBuf>,
     pub(super) keymaps_dir: Option<PathBuf>,
     pub(super) locales: Option<Vec<String>>,

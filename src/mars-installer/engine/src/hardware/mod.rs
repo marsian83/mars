@@ -6,4 +6,4 @@ pub use gpu_maker::GpuMaker;
 pub use machine_needs::MachineNeeds;
 pub use machine_needs::RESULT_FILE;
 pub use machine_needs::probe;
-pub use machine_needs::read_result;
+pub(crate) use machine_needs::read_result;

@@ -1,16 +1,20 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use anyhow::Context;
 use mars_image_writer::MediumError;
 use serde::Deserialize;
 use serde::Serialize;
+use tokio::time;
 
 use crate::result_file;
+use crate::result_file::ResultFileError;
 
 pub const RESULT_FILE: &str = "medium.json";
 const RELEASE_PUB: &str = include_str!("../../../release.pub");
 const COMMENT_MARK: &str = "untrusted comment:";
+const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -59,8 +63,17 @@ pub fn verify(medium_dir: &Path, out_dir: &Path) -> anyhow::Result<()> {
     }
 }
 
-pub async fn read_result(out_dir: &Path) -> Option<MediumResult> {
+pub(crate) async fn read_result(out_dir: &Path) -> Result<Option<MediumResult>, ResultFileError> {
     result_file::read_result(out_dir, RESULT_FILE).await
+}
+
+pub(crate) async fn result_when_written(out_dir: &Path) -> Result<MediumResult, ResultFileError> {
+    loop {
+        if let Some(result) = read_result(out_dir).await? {
+            return Ok(result);
+        }
+        time::sleep(LOOK_AGAIN_AFTER).await;
+    }
 }
 
 fn key_line(public_key_file: &str) -> Option<&str> {
@@ -143,7 +156,7 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let result = runtime.block_on(read_result(out.path())).unwrap();
+        let result = runtime.block_on(read_result(out.path())).unwrap().unwrap();
         assert!(matches!(result, MediumResult::Failed { .. }));
     }
 }

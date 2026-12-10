@@ -1,37 +1,32 @@
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
 
 use anyhow::Context;
 use anyhow::bail;
 use mars_install_proto::Availability;
+use mars_install_proto::DiskEffect;
 use mars_install_proto::Refusal;
 use mars_install_proto::UnfinishedInstall;
 use rustix::process::DumpableBehavior;
 
 use super::disk_swap::active_disk_swap;
 use super::install_log::InstallLog;
+use super::install_log::described;
 use super::live_paths::LivePaths;
 use super::live_steps::LiveContext;
 use super::live_steps::LiveSteps;
 use super::one_shot::run_to_end;
 use super::unfinished;
+use super::write_access;
 use crate::answers::AnswerRules;
 use crate::answers::theme_names;
-use crate::answers::utf8_locales;
-use crate::runner::Runner;
-use crate::runner::ToolCall;
+use crate::catalog::CatalogSources;
 use crate::scan;
 
 const PROC_SWAPS: &str = "/proc/swaps";
 const PROC_CMDLINE: &str = "/proc/cmdline";
-const ZONEINFO_DIR: &str = "/usr/share/zoneinfo";
-const KEYMAPS_DIR: &str = "/usr/share/kbd/keymaps";
-const SUPPORTED_LOCALES: &str = "/usr/share/i18n/SUPPORTED";
 const THEMES_DIR: &str = "/home/mars/stow/theme/schemes";
 const ISO_BUILD_PARAMETER: &str = "archisosearchuuid=";
-const BLOCKDEV: &str = "/usr/bin/blockdev";
-const BLOCKDEV_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Live {
     pub steps: LiveSteps,
@@ -70,16 +65,9 @@ pub fn start() -> anyhow::Result<Live> {
 }
 
 fn answer_rules() -> anyhow::Result<AnswerRules> {
-    let supported = fs::read_to_string(SUPPORTED_LOCALES)
-        .with_context(|| format!("reading {SUPPORTED_LOCALES}"))?;
     let themes = theme_names(Path::new(THEMES_DIR))
         .with_context(|| format!("reading the themes in {THEMES_DIR}"))?;
-    Ok(AnswerRules {
-        zoneinfo_dir: ZONEINFO_DIR.into(),
-        keymaps_dir: KEYMAPS_DIR.into(),
-        locales: utf8_locales(&supported),
-        themes,
-    })
+    Ok(CatalogSources::default().answer_rules(themes)?)
 }
 
 fn iso_build(cmdline: &str) -> Option<&str> {
@@ -109,16 +97,13 @@ async fn hold_disks_read_only(ctx: &LiveContext, log: &InstallLog) {
                 .iter()
                 .map(|partition| partition.path.as_str()),
         );
-        let mut args = vec!["--setro"];
-        args.extend(devices);
-        let call = ToolCall::write(BLOCKDEV, &args, BLOCKDEV_TIMEOUT);
-        match ctx.runner.run(&call).await {
-            Ok(output) if output.succeeded() => {}
-            Ok(output) => log.line(&format!(
-                "{} stays writable: blockdev exited {}",
-                disk.view.path, output.exit_code
-            )),
-            Err(error) => log.line(&format!("{} stays writable: {error}", disk.view.path)),
+        if let Err(error) = write_access::set_read_only(ctx, &devices, &DiskEffect::Untouched).await
+        {
+            log.line(&format!(
+                "{} stays writable: {}",
+                disk.view.path,
+                described(&error)
+            ));
         }
     }
 }

@@ -14,6 +14,7 @@ use crate::runner::LockedBytes;
 use crate::state::Confirmed;
 use crate::state::ProgressSink;
 use crate::steps;
+use crate::steps::Argon2Cost;
 use crate::steps::FormatInputs;
 use crate::steps::StepError;
 use crate::steps::StepErrorCode;
@@ -27,7 +28,7 @@ impl LiveSteps {
         self.copy.stop().await;
         let mut held = self.session_for(install, &erased).await?;
         let session = the_session(&mut held, &erased)?;
-        variable_phase(self, session, Phase::Formatting, &erased)?;
+        variable_phase(self, session, Phase::Formatting, &erased).await?;
         let opened = steps::format_and_open(
             &self.ctx,
             &FormatInputs {
@@ -80,6 +81,17 @@ impl LiveSteps {
         Ok(())
     }
 
+    async fn calibrated_cost(&self) -> Option<Argon2Cost> {
+        match calibration::calibrated_cost(&self.paths.luks_result).await {
+            Ok(cost) => cost,
+            Err(error) => {
+                self.log
+                    .line(&format!("keys use the standard cost: {error}"));
+                None
+            }
+        }
+    }
+
     pub(super) async fn enrol(
         &self,
         install: &Confirmed,
@@ -88,7 +100,7 @@ impl LiveSteps {
         let erased = erased_and_unfinished();
         let device = self.luks_device(install, &erased).await?;
         let passphrase = locked(passphrase, &erased)?;
-        let cost = calibration::calibrated_cost(&self.paths.luks_result).await;
+        let cost = self.calibrated_cost().await;
         let recovery = {
             let mut key = self.temporary_key.lock().await;
             steps::enrol_keys(&self.ctx, &device, &mut key, &passphrase, cost).await?
@@ -106,7 +118,7 @@ impl LiveSteps {
         let erased = erased_and_unfinished();
         let device = self.luks_device(install, &erased).await?;
         let (old, new) = (locked(old, &erased)?, locked(new, &erased)?);
-        let cost = calibration::calibrated_cost(&self.paths.luks_result).await;
+        let cost = self.calibrated_cost().await;
         steps::change_passphrase(&self.ctx, &device, &old, &new, cost).await
     }
 
@@ -118,7 +130,7 @@ impl LiveSteps {
     ) -> Result<(), StepError> {
         {
             let mut held = self.session_for(install, effect).await?;
-            variable_phase(self, the_session(&mut held, effect)?, phase, effect)?;
+            variable_phase(self, the_session(&mut held, effect)?, phase, effect).await?;
         }
         self.journal_phase(phase, effect).await
     }

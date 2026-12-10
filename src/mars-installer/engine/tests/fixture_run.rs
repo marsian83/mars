@@ -49,18 +49,29 @@ fn shipped_fixture(name: &str) -> Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+const XKB_RULES: &str = "! layout\n  us              English (US)\n\n! variant\n  intl            us: English (US, intl., with dead keys)\n";
+const MODEL_MAP: &str = "us\tus\tpc105\t-\tterminate:ctrl_alt_bksp\n";
+const ZONE_TABLE: &str = "DE\t+5230+01322\tEurope/Berlin\tmost of Germany\n";
+
 fn quick(mut fixture: Value, dir: &Path) -> Value {
     let zoneinfo = dir.join("zoneinfo");
     let keymaps = dir.join("keymaps");
     fs::create_dir_all(zoneinfo.join("Europe")).unwrap();
     fs::write(zoneinfo.join("Europe/Berlin"), b"TZif2").unwrap();
+    fs::write(zoneinfo.join("zone.tab"), ZONE_TABLE).unwrap();
     fs::create_dir_all(&keymaps).unwrap();
     fs::write(keymaps.join("us.map.gz"), b"").unwrap();
+    let xkb_rules = dir.join("base.lst");
+    let model_map = dir.join("kbd-model-map");
+    fs::write(&xkb_rules, XKB_RULES).unwrap();
+    fs::write(&model_map, MODEL_MAP).unwrap();
     fixture["timing"] = json!({
         "tick_ms": 1, "scan_ms": 0, "plan_ms": 0, "step_ms": 1,
         "copy_seconds": 0, "shrink_seconds": 0, "check_shrink_seconds": 0
     });
     fixture["answers"] = json!({
+        "xkb_rules": xkb_rules,
+        "kbd_model_map": model_map,
         "zoneinfo_dir": zoneinfo,
         "keymaps_dir": keymaps,
         "locales": ["en_US.UTF-8"],
@@ -468,4 +479,102 @@ async fn a_repair_unlocks_fixes_startup_and_leaves() {
         Value::Null
     );
     alice.phase_reaches("scanning").await;
+}
+
+#[tokio::test]
+async fn the_catalog_is_the_engine_s_own_lists() {
+    let rig = start("blank-512gb-nvme.json").await;
+    let mut alice = Client::connect(&rig).await;
+    alice
+        .send(json!({"t": "hello", "proto": 1, "role": "gui"}))
+        .await;
+    let catalog = alice.until(|msg| msg["t"] == "catalog").await;
+    assert_eq!(
+        catalog["keyboards"],
+        json!([
+            {"layout": "us", "variant": "", "name": "English (US)", "console_keymap": "us"},
+            {"layout": "us", "variant": "intl",
+                "name": "English (US, intl., with dead keys)", "console_keymap": "us"}
+        ])
+    );
+    assert_eq!(
+        catalog["zones"],
+        json!([{"id": "Europe/Berlin", "country_code": "DE"}])
+    );
+    assert_eq!(catalog["locales"], json!(["en_US.UTF-8"]));
+}
+
+fn with_a_stick() -> Value {
+    let mut fixture = shipped_fixture("blank-512gb-nvme.json");
+    let mut stick = fixture["machine"]["disks"][0].clone();
+    stick["id"] = json!("usb-Example_Stick_0001");
+    stick["path"] = json!("/dev/sda");
+    stick["transport"] = json!("usb");
+    stick["removable"] = json!(true);
+    stick["partitions"] = json!([{
+        "path": "/dev/sda1", "number": 1, "start_bytes": 1_048_576, "size_bytes": 8_589_934_592,
+        "contents": {"kind": "filesystem", "fs": "exfat", "label": "STICK"}
+    }]);
+    fixture["machine"]["disks"]
+        .as_array_mut()
+        .unwrap()
+        .push(stick);
+    fixture
+}
+
+#[tokio::test]
+async fn only_an_offered_stick_takes_the_log() {
+    let rig = start_with(with_a_stick()).await;
+    let (mut alice, _) = Client::greeted(&rig, "gui").await;
+    let offered = alice
+        .until(|msg| msg["t"] == "log_targets" && msg["targets"][0].is_object())
+        .await;
+    assert_eq!(
+        offered["targets"],
+        json!([{"device": "/dev/sda1", "label": "STICK", "size_bytes": 8_589_934_592_u64, "fs": "exfat"}])
+    );
+    assert_eq!(
+        alice
+            .request(json!({"t": "save_log", "to": "/dev/sda1"}))
+            .await,
+        Value::Null
+    );
+    assert_ne!(
+        alice
+            .request(json!({"t": "save_log", "to": "/dev/nvme0n1p1"}))
+            .await,
+        Value::Null
+    );
+}
+
+#[tokio::test]
+async fn a_repair_terminal_says_which_screen_it_is_on_until_it_ends() {
+    let rig = start_with(with_a_mars_to_repair()).await;
+    let (mut alice, _) = Client::greeted(&rig, "gui").await;
+    alice.phase_reaches("scanning").await;
+    let repair = |action: Value| json!({"t": "repair", "action": action});
+    alice.request(repair(json!({"kind": "start"}))).await;
+    alice
+        .state_shows(|state| state["repair"]["found"][0]["disk"] == BLANK_DISK)
+        .await;
+    alice
+        .request(repair(
+            json!({"kind": "unlock", "disk": BLANK_DISK, "secret": PASSPHRASE}),
+        ))
+        .await;
+    alice
+        .state_shows(|state| state["repair"]["unlocked"].is_object())
+        .await;
+    assert_eq!(
+        alice
+            .request(repair(json!({"kind": "open_terminal"})))
+            .await,
+        Value::Null
+    );
+    alice
+        .state_shows(|state| state["repair"]["terminal"] == json!({"open": true, "vt": 3}))
+        .await;
+    alice
+        .state_shows(|state| state["repair"]["terminal"]["open"] != true)
+        .await;
 }

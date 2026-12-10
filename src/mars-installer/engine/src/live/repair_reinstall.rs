@@ -13,8 +13,19 @@ use super::repair_disk::also_changed;
 use super::repair_disk::left_untouched;
 use super::repair_disk::refused;
 use super::repair_disk::untouched;
-use super::repair_steps::Writable;
-use super::repair_steps::opened_root;
+use super::repair_mounts::IMAGE_ROOT;
+use super::repair_mounts::WRITABLE_TOP;
+use super::repair_mounts::Writable;
+use super::repair_mounts::opened_root;
+use super::tools::BTRFS;
+use super::tools::CHATTR;
+use super::tools::CP;
+use super::tools::FALLOCATE;
+use super::tools::LOCALE_GEN;
+use super::tools::LOSETUP;
+use super::tools::QUICK;
+use super::work_mount;
+use super::work_mount::Mounting;
 use crate::hardware;
 use crate::repair::accounts;
 use crate::repair::accounts::AccountFiles;
@@ -30,17 +41,7 @@ use crate::steps::tool;
 use crate::steps::write_image;
 use crate::steps::write_image::WriteInputs;
 
-const BTRFS: &str = "/usr/bin/btrfs";
-const CHATTR: &str = "/usr/bin/chattr";
-const FALLOCATE: &str = "/usr/bin/fallocate";
-const LOSETUP: &str = "/usr/bin/losetup";
-const MOUNT: &str = "/usr/bin/mount";
-const CP: &str = "/usr/bin/cp";
-const LOCALE_GEN: &str = "/usr/bin/locale-gen";
-const QUICK: Duration = Duration::from_secs(30);
 const LONG: Duration = Duration::from_secs(60 * 60);
-const WRITABLE_TOP: &str = "repair-rw";
-const IMAGE_ROOT: &str = "repair-image";
 const SCRATCH: &str = "@reinstall-image";
 const NEW_ROOT: &str = "@reinstall-new";
 const ROOT: &str = "@";
@@ -97,7 +98,7 @@ impl LiveSteps {
             .await
             .map_err(also_changed(set_aside.clone()))?;
         let finished = self.settle_new_root(&new).await;
-        self.done_writing(&new, finished)
+        self.done_writing(&new, unlocked, finished)
             .await
             .map_err(also_changed(set_aside))
     }
@@ -105,18 +106,13 @@ impl LiveSteps {
     async fn mount_writable_top(&self, old: &Writable) -> Result<PathBuf, StepError> {
         let top = self.ctx.work_dir.join(WRITABLE_TOP);
         self.unmount_if_mounted(&top).await?;
-        tokio::fs::create_dir_all(&top)
-            .await
-            .map_err(|error| failed("making the repair folder", &error))?;
-        let at = top.display().to_string();
         let device = opened_root(&old.mars);
-        let mount = ToolCall::write(
-            MOUNT,
-            &["--types", "btrfs", "--options", "subvolid=5", &device, &at],
-            QUICK,
-        );
-        tool::succeeded(&self.ctx.runner, &mount, &untouched()).await?;
-        Ok(top)
+        let whole = Mounting {
+            device: &device,
+            fs: "btrfs",
+            options: "subvolid=5",
+        };
+        work_mount::mount_in_work(&self.ctx, WRITABLE_TOP, whole, &untouched()).await
     }
 
     async fn btrfs(&self, args: &[&str], timeout: Duration) -> Result<String, StepError> {
@@ -182,24 +178,14 @@ impl LiveSteps {
             "wrote a fresh Mars beside the old one: filesystem {}, scrub: {}",
             written.fsid, written.scrub_summary
         ));
-        let image_root = self.ctx.work_dir.join(IMAGE_ROOT);
-        tokio::fs::create_dir_all(&image_root)
-            .await
-            .map_err(|error| failed("making the image folder", &error))?;
+        let fresh = Mounting {
+            device: &device,
+            fs: "btrfs",
+            options: "ro,subvol=@",
+        };
+        let image_root =
+            work_mount::mount_in_work(&self.ctx, IMAGE_ROOT, fresh, &untouched()).await?;
         let image_at = image_root.display().to_string();
-        let mount = ToolCall::write(
-            MOUNT,
-            &[
-                "--types",
-                "btrfs",
-                "--options",
-                "ro,subvol=@",
-                &device,
-                &image_at,
-            ],
-            QUICK,
-        );
-        tool::succeeded(&self.ctx.runner, &mount, &untouched()).await?;
         let new_root = top.join(NEW_ROOT);
         let new_at = new_root.display().to_string();
         self.btrfs(&["subvolume", "create", &new_at], QUICK).await?;
@@ -261,7 +247,10 @@ impl LiveSteps {
             let generate = target.chrooted_write(LOCALE_GEN, &[], LONG);
             tool::succeeded(&self.ctx.runner, &generate, &untouched()).await?;
         }
-        match hardware::read_result(&self.paths.hardware_result).await {
+        let needs = hardware::read_result(&self.paths.hardware_result)
+            .await
+            .map_err(|error| refused(StepErrorCode::ToolFailed, error.to_string()))?;
+        match needs {
             Some(needs) => {
                 let run = InstallRun {
                     folder: InstallRun::LIVE.to_owned(),
