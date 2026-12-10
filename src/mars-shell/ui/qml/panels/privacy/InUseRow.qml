@@ -5,6 +5,8 @@ SettingsRow {
     id: row
 
     required property var app
+    required property string doing
+    required property string glyph
     property string refusal: ""
     property bool stopping: false
 
@@ -20,8 +22,8 @@ SettingsRow {
 
     title: Format.inUseName(app)
     iconNames: app.icon ? [app.icon] : null
-    lead: app.icon ? "" : Tokens.glyphShareScreen
-    sub: refusal !== "" ? refusal : Format.inUseDoing(app)
+    lead: app.icon ? "" : glyph
+    sub: refusal !== "" ? refusal : doing
     subTone: refusal !== "" ? "danger" : ""
     trail: app.stoppable ? stopButton : null
 

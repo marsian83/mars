@@ -15,6 +15,9 @@ Item {
     property bool takesTyping: false
     property bool leaving: false
     property bool music: false
+    property bool cameraInUse: false
+    property bool screenInUse: false
+    property bool cameraRefused: false
     property bool fingerWaiting: false
     property bool fingerReading: false
     property bool fingerMatched: false
@@ -61,6 +64,7 @@ Item {
 
     signal entered(string secret)
     signal edited(string secret)
+    signal cameraTurnedOff()
     signal covered()
     signal uncovered()
 
@@ -278,6 +282,23 @@ Item {
                 size: face.height * Tokens.lockFailureShare
                 font.weight: Font.Medium
             }
+        }
+    }
+
+    Extra {
+        from: Tokens.lockLineFrom
+        wanted: face.cameraInUse || face.screenInUse
+        x: face.width - width - Tokens.lockCornerInset
+        y: Tokens.lockCornerInset
+        width: privacy.width
+        height: privacy.height
+
+        LockPrivacy {
+            id: privacy
+            camera: face.cameraInUse
+            screen: face.screenInUse
+            refused: face.cameraRefused
+            onCameraTurnedOff: face.cameraTurnedOff()
         }
     }
 

@@ -27,6 +27,10 @@ QtObject {
     readonly property bool musicPlaying: (nowTopic.data.title ?? "") !== ""
                                          && (nowTopic.data.status === "Playing" || nowTopic.data.status === "Paused")
 
+    readonly property bool cameraInUse: (cameraTopic.data.apps ?? []).some(app => app.live)
+    readonly property bool screenInUse: (captureTopic.data.apps ?? []).some(app => app.live)
+    property bool cameraRefused: false
+
     signal refused()
 
     function make(): void {}
@@ -234,6 +238,14 @@ QtObject {
         })
     }
 
+    function turnCameraOff(): void {
+        cameraRefused = false
+        Core.call("camera.switch", { on: false }, (ok, reply) => {
+            Core.logged("lock: turn the camera off")(ok, reply)
+            lock.cameraRefused = !ok
+        })
+    }
+
     function missed(message: string): void {
         failures += 1
         failure = qsTr("%1 (%2)").arg(message).arg(failures)
@@ -248,6 +260,7 @@ QtObject {
         failures = 0
         checking = false
         fingerMatched = false
+        cameraRefused = false
     }
     onBarTimeAwayChanged: Shell.setShown("lockveil", barTimeAway)
     onCompositorLockedChanged: if (compositorLocked && !held) lockNow()
@@ -280,6 +293,8 @@ QtObject {
     property Topic wallpaperTopic: Topic { name: "wallpaper" }
     property Topic claudeTopic: Topic { name: lock.held || lock.veiled ? "claude.summary" : "" }
     property Topic nowTopic: Topic { name: lock.held || lock.veiled ? "media.now" : "" }
+    property Topic cameraTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("camera.in_use") >= 0 ? "camera.in_use" : "" }
+    property Topic captureTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("capture") >= 0 ? "capture" : "" }
     property Topic unlockTopic: Topic { name: lock.held ? "fingerprint.unlock" : "" }
     property Topic fingerEvents: Topic {
         name: lock.held ? "fingerprint.events" : ""
@@ -319,6 +334,10 @@ QtObject {
                 fingerReading: lock.fingerReading
                 fingerMatched: lock.fingerMatched
                 music: surface.index === 0 && lock.musicPlaying
+                cameraInUse: lock.cameraInUse
+                screenInUse: lock.screenInUse
+                cameraRefused: lock.cameraRefused
+                onCameraTurnedOff: lock.turnCameraOff()
                 onEntered: secret => lock.check(secret)
                 onEdited: typed => lock.secret = typed
 
@@ -375,6 +394,10 @@ QtObject {
                 wallpaper: lock.wallpaperTopic.data
                 busyText: lock.claudeTopic.data.busy_text ?? ""
                 music: veil.index === 0 && lock.musicPlaying
+                cameraInUse: lock.cameraInUse
+                screenInUse: lock.screenInUse
+                cameraRefused: lock.cameraRefused
+                onCameraTurnedOff: lock.turnCameraOff()
                 onCovered: lock.veilCovered()
                 onUncovered: lock.veilUncovered()
                 Component.onCompleted: lock.veilMade(veilFace)

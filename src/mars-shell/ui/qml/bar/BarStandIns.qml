@@ -8,6 +8,7 @@ QtObject {
         claude: { name: "Claude", clawd: true },
         calendar: { name: "Clock" },
         media: { name: "Now Playing", glyph: Tokens.glyphMusic, text: "Now Playing" },
+        privacy: { name: "Camera and screen use", glyph: Tokens.glyphCamera },
         recording: { name: "Screen recording", glyph: Tokens.glyphRecord },
         inbox: { name: "Inbox", glyph: Tokens.glyphInbox },
         fileops: { name: "File copies", glyph: Tokens.glyphArriving },

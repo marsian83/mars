@@ -279,10 +279,16 @@ QtObject {
         const verb = app.portal ? "sharing" : "recording"
         return app.live ? `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${what}` : `Stopped ${verb} ${what}`
     }
-    function inUseSentence(app: var): string {
-        return `${inUseName(app)} · ${inUseDoing(app)}`
+    function cameraDoing(app: var): string {
+        return app.live ? "Using your camera" : "Stopped using your camera"
+    }
+    function inUseSentence(apps: var, doing: var, what: string): string {
+        return apps.length === 0 ? ""
+             : apps.length === 1 ? `${inUseName(apps[0])} · ${doing(apps[0])}`
+             : `${apps.length} apps ${apps.every(app => app.live) ? "are using" : "used"} your ${what}`
     }
     function inUseRecently(entry: var): string {
-        return `${entry.picture ? "Took a picture of your screen" : "Used your screen"} · ${since(entry.at * 1000)}`
+        const did = entry.camera ? "Used your camera" : entry.picture ? "Took a picture of your screen" : "Used your screen"
+        return `${did} · ${since(entry.at * 1000)}`
     }
 }

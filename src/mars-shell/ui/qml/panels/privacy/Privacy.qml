@@ -4,12 +4,24 @@ import QtQuick
 Popover {
     id: privacy
     name: "privacy"
-    contentReady: captureTopic.ready
+    contentReady: captureTopic.ready && (cameraTopic.ready || !tellsOfCameras)
+
+    readonly property bool tellsOfCameras: Core.catalog.indexOf("camera.in_use") >= 0
+    readonly property list<var> screenApps: captureTopic.data.apps ?? []
+    readonly property list<var> cameraApps: cameraTopic.data.apps ?? []
+    readonly property bool cameraOff: cameraTopic.data.off ?? false
+    readonly property bool cameraListed: cameraApps.length > 0 || cameraSeen
+    readonly property list<var> recent: (captureTopic.data.recent ?? [])
+        .concat((cameraTopic.data.recent ?? []).map(entry => Object.assign({ camera: true }, entry)))
+        .sort((a, b) => b.at - a.at)
+    property bool cameraSeen: false
+
+    onCameraAppsChanged: if (isOpen && cameraApps.length > 0) cameraSeen = true
+    onOpening: cameraSeen = cameraApps.length > 0
+    onGone: cameraSeen = false
 
     Topic { id: captureTopic; name: privacy.inUse ? "capture" : "" }
-
-    readonly property list<var> apps: captureTopic.data.apps ?? []
-    readonly property list<var> recent: captureTopic.data.recent ?? []
+    Topic { id: cameraTopic; name: privacy.inUse && privacy.tellsOfCameras ? "camera.in_use" : "" }
 
     PanelCard {
         id: card
@@ -18,19 +30,32 @@ Popover {
             spacing: Tokens.groupGap
 
             Txt {
-                visible: privacy.apps.length === 0
+                visible: privacy.screenApps.length === 0 && !privacy.cameraListed
                 width: parent.width
                 role: "empty"
-                text: "Nothing is using your screen"
+                text: "Nothing is using your camera or screen"
+            }
+            CameraUse {
+                visible: privacy.cameraListed
+                width: parent.width
+                apps: privacy.cameraApps
+                off: privacy.cameraOff
+                panelShown: privacy.isOpen && visible
+                onSettingsAsked: {
+                    Core.call("settings.open", { page: "camera" }, Core.logged("privacy: open camera settings"))
+                    privacy.close()
+                }
             }
             Group {
-                visible: privacy.apps.length > 0
+                visible: privacy.screenApps.length > 0
                 width: parent.width
                 Repeater {
-                    model: privacy.apps
+                    model: privacy.screenApps
                     InUseRow {
                         required property var modelData
                         app: modelData
+                        doing: Format.inUseDoing(modelData)
+                        glyph: Tokens.glyphShareScreen
                     }
                 }
             }
@@ -49,7 +74,7 @@ Popover {
                         required property var modelData
                         title: Format.inUseName(modelData)
                         iconNames: modelData.icon ? [modelData.icon] : null
-                        lead: modelData.icon ? "" : Tokens.glyphShareScreen
+                        lead: modelData.icon ? "" : modelData.camera ? Tokens.glyphCamera : Tokens.glyphShareScreen
                         sub: Format.inUseRecently(modelData)
                     }
                 }

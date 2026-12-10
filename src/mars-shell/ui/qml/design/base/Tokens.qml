@@ -323,6 +323,7 @@ QtObject {
     readonly property int subLeadGap: 4
     readonly property color clawdColour: "#D97757"
     readonly property color inUseScreen: Theme.purple
+    readonly property color inUseCamera: Theme.green
     readonly property int heroAbove: 4
     readonly property int heroBelow: 12
     readonly property int heroCompactAbove: 2
@@ -736,6 +737,7 @@ QtObject {
     readonly property real lockFailureShare: 0.0169
     readonly property real lockRiseShare: 0.0124
     readonly property real lockMark: 0.0319
+    readonly property int lockCornerInset: 24
 
     readonly property string glyphFingerprint: "\u{F0237}"
     readonly property int printEnrol: 164

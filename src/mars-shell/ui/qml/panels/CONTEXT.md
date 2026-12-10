@@ -57,15 +57,27 @@
 
 The Devices panel, its bar icon and the drag-to-send shelf: `devices/CONTEXT.md`.
 
-## Privacy (capture)
+## Privacy (camera, capture)
 
-`privacy/Privacy` is the privacy indicator's panel: one `InUseRow` per app in core's `capture`
-topic (icon, name or "An app", what it does with which share, Stop while `stoppable`), then
-"Recently". The words are `Format.inUse*`, shared with the bar item's tooltip. The bar item
-(`bar/PrivacyModule`) shows only while `apps` has a row; the glyph's colour is
-`Tokens.inUseScreen`. Stop waits for core's answer and shows a refusal in the row's sub. The
-camera and microphone are meant to join this item and panel as more kinds, not as items of
-their own.
+`privacy/Privacy` is the privacy indicator's panel: the cameras' users (`CameraUse`, core's
+`camera.in_use`), then the screen's (core's `capture`: icon, name or "An app", what it does with
+which share, Stop while `stoppable`), then "Recently", both kinds by time. The words are
+`Format.inUse*` and `Format.cameraDoing`, shared with the bar item's tooltip. The bar item
+(`bar/PrivacyModule`) shows only while either topic has an app, with a glyph per kind, each its
+own colour (`Tokens.inUseCamera`, `inUseScreen`). The same button (`bar/PrivacyButton`) is
+`bar/PrivacyCorner`, an overlay in the top right corner for when the bar is hidden or something
+fullscreen covers it, so nothing hides the indicator. It knows of a fullscreen window only on the
+focused screen; on any other the focused screen's bar shows the indicator. The microphone is
+meant to join as one more kind.
+
+- The preview runs only while an app reads the camera and the panel is open: it holds the camera
+  on itself, so left running it would keep on a camera nobody else uses any more.
+- Effects and Auto framing set the selected camera (`camera.set`), so they show only when that is
+  the one being read.
+- The Camera switch stays for as long as the panel is open once a camera was listed, so it can be
+  turned back on where it was turned off.
+- Following `camera` makes core sample the power every 2 s, so only the open panel does; the bar
+  and the lock follow `camera.in_use`, which costs nothing while no camera is read.
 
 ## File jobs (fileops)
 

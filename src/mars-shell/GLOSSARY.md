@@ -1073,9 +1073,9 @@ _Avoid_: quick reply
 ## Bar panels
 
 **Privacy indicator**:
-The bar item that shows while an app uses the screen, and its panel, which names each app, what
-it uses, and stops it. Only apps light it; Mars's own captures never do. The camera and the
-microphone are meant to join it.
+The bar item that shows while an app uses a camera or the screen, and its panel, which names each
+app and what it uses, stops a capture and turns the camera off. Only apps light it; Mars's own
+captures and previews never do. The microphone is meant to join it.
 _Avoid_: recording dot, screen share icon, privacy dot
 
 **Screen capture**:

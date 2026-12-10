@@ -51,6 +51,13 @@ QtObject {
                 output: modelData
             }
         },
+        Instantiator {
+            model: Shell.outputs
+            delegate: PrivacyCorner {
+                required property string modelData
+                output: modelData
+            }
+        },
         Topic {
             name: "ui"
             onEvent: (name, data) => {
