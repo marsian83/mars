@@ -80,6 +80,11 @@ set and `rustfmt.toml` here are copies of that workspace's.
   an `id` the engine can't read gets `reply{refused: bad_message}`. Blank lines are skipped.
   `server/line.rs` reads lines into one zeroed buffer and wipes each line once handled, so a
   passphrase never lingers in a reader's copy.
+- `ClientMsg::from_line` reads a request that carries a secret (`check_passphrase`, a `user` or
+  `disk_passphrase` answer, `repair` `unlock`) by its `t` and kind first, then its body straight
+  from the line, so serde's buffering of tagged enums never copies it. `Secret` itself takes the
+  JSON text of its string (serde_json's raw value) and undoes the escapes into its own zeroed
+  buffer, so serde_json's scratch never holds an escaped secret either.
 - At most 32 connections, 8 per uid; more are closed at once. A failed `accept` is logged and
   retried after 200 ms, never ends the server.
 - Peers are checked with `SO_PEERCRED`: root or the `mars-live` group (`serve`), the own uid
@@ -149,9 +154,24 @@ set and `rustfmt.toml` here are copies of that workspace's.
   retries from that step and can't be cancelled; a failure before the copy track can only be
   left. Each failure gives the work a new run, so events from the older run (`RunId`), such as a
   late recovery key, are ignored.
+- `answer_values` is what the engine recorded, never a secret. `wifi{copy_profile: true}` is
+  answered only once iwd was asked which network is connected: its name becomes `wifi_ssid`, or
+  the answer is refused `not_connected`; apply copies that named network's iwd profile and fails
+  with `wifi_profile_not_found` when it is gone. `copilot` is `skipped`, `dictation` or
+  `right_ctrl`.
+- A tick holds only for what it was given for: `accept_untypable` for the keymap it was given
+  under (another keymap asks again), the same-as-login `accept_weak` for the login password it
+  was given with (a changed password asks again). `disk_passphrase_same_as_login` is refused
+  `untypable` when the keymap can't type the login password.
 - A failed unfinished-install action (remove, finish) refuses the request with `step_failed`,
   puts the failure in `state.failure` and stays on the unfinished install with its offers. No
-  unfinished action runs while repair holds a Mars unlocked.
+  unfinished action runs while repair holds a Mars unlocked. Install again and leave on a record
+  a shrink left (`shrink_interrupted`, `shrunk_only`), and `forget` or leave on an unreadable
+  `MarsInstall` variable (`unreadable_record`), run through the steps too, which forget the
+  record; until it is forgotten the offer stays.
+- Restart and power off are refused `busy` while install work runs or a log is being saved.
+  Once the phase is Done the finished work no longer counts, so a Restart right after Done is
+  taken while the job's end is still on its way.
 - The shrink is the critical section (`critical`, no cancel).
 - Retry is a request of its own (`retry`).
 
@@ -317,7 +337,12 @@ set and `rustfmt.toml` here are copies of that workspace's.
   the hooks to nothing (`test_hooks/production.rs`).
 - B1, B2 and B3 run as their own sandboxed units and leave `medium.json`, `luks.json` and
   `hardware.json` in `/run/mars-install/{medium,luks,hardware}`. The state's `medium` shows the
-  check as `medium_check` follows the result file (every 2 s); Confirm is refused with
+  check as `medium_check` follows the result file: it holds one system-bus connection,
+  subscribes to systemd and reads `mars-medium-verify.service` again on each of its
+  `PropertiesChanged`. The unit has ended once it is active, failed, or inactive after running,
+  and also when its condition or assert came out false or no start job is queued for it (the
+  job failed or was dropped); ended without a result file is `check_not_run`, and 30 minutes
+  without one `took_too_long`. Confirm is refused with
   `medium_unchecked` until it passes and `medium_failed` after a failure, so no phase waits on it;
   preflight reads it again. A result file that
   is there but unreadable or corrupt is an error at once, never "not done yet"; a corrupt
@@ -389,8 +414,9 @@ the state carries `repair` (absent outside repair) and the phase `repairing`.
 - `undo_to_snapshot{snapshot, when}`: only a listed point (`not_offered` otherwise). Arms the
   undo with the system's own `mars-undo undo-to N` in a chroot, so the next start runs the undo
   entry and its initrd does the swap. While an update is on trial (the main entry counted) only
-  that update's own undo entry is armed (`bootctl set-oneshot`). `when: now` arms the same way;
-  the front end then sends `restart`.
+  that update's own undo entry is armed (`bootctl set-oneshot`). `when: now` arms the same way
+  and the engine restarts the machine once it is armed; while a log is being saved the restart
+  waits for the save to end.
 - `reinstall_keep_files`: writes the image into a scratch subvolume (through a loop device, so
   it gets its own fsid), copies its `@` into a new subvolume, carries the machine's files and the
   people's accounts over (the image's system accounts, the old system's uid 1000-59999 users,
@@ -405,8 +431,12 @@ the state carries `repair` (absent outside repair) and the phase `repairing`.
   other repair action, `restart` and `power_off` are refused (`busy` / `wrong_state`).
 - `open_terminal`: mounts the system read-write and the engine itself runs `arch-chroot <root>
   /bin/bash -l` (cleared environment) on the first free virtual console from 3, switches to it
-  and reports `repair.terminal{open, vt}`. When the shell ends its process group is killed, the
-  console switched back and the system unmounted. The unit needs `CAP_SYS_TTY_CONFIG` and
+  and reports `repair.terminal{open, vt}`, in a scope of its own (`systemd-run --scope`). When
+  the shell ends or `close_terminal` comes, the scope is stopped; when that fails or the scope
+  isn't registered yet, the shell is killed, then the scope (`systemctl kill --signal=KILL`),
+  the shell is reaped within 15 s, and the scope must then be gone. Anything left is the
+  terminal's failure (`repair.terminal.failed`). The console is switched back and the system
+  unmounted. The unit needs `CAP_SYS_TTY_CONFIG` and
   `/dev/tty0`, `/dev/tty3`+ in `DeviceAllow`.
 - `leave`: unmounts everything, closes the mapping and checks it is gone, sets the disks it made
   writable read-only again, then back to scanning (or the unfinished install). A step that fails
@@ -420,7 +450,8 @@ the state carries `repair` (absent outside repair) and the phase `repairing`.
 code, tool, times, disk_effect}` (the failure says the given effect, through the same
 `exact_account` the live engine uses), `medium_fault`, `unfinished`, `answers{zoneinfo_dir,
 keymaps_dir, xkb_rules, kbd_model_map, locales, themes, typable_beyond_ascii}` (the lists are
-built by the real `catalog`; `locales` replaces the locale list), `recovery_key` and `repair{found, passphrase, hibernated, undo_points,
+built by the real `catalog`; `locales` replaces the locale list), `recovery_key`, `network{connected_wifi}` (the
+network a wifi copy finds connected: `Home` unless given, `null` for none) and `repair{found, passphrase, hibernated, undo_points,
 fails}` (`fails` names the repair job that fails). Shipped: a blank 512 GB NVMe, a Windows 11 laptop
 with BitLocker (whole offered, shrink refused) and the same without BitLocker (shrink offered),
 two disks with the live stick refused, and a copy that fails at 60 %. Whole plans go through the

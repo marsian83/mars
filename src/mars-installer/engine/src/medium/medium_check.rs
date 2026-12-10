@@ -104,7 +104,7 @@ impl VerifyUnit for SystemdUnit {
             .await
         {
             Ok(properties) => {
-                UnitFacts::of(&properties).map_or(UnitState::Unknown, UnitFacts::state)
+                UnitFacts::of(&properties).map_or(UnitState::Unknown, |facts| facts.state())
             }
             Err(_) => UnitState::Unknown,
         }
@@ -160,7 +160,7 @@ impl UnitFacts {
         })
     }
 
-    fn state(self) -> UnitState {
+    fn state(&self) -> UnitState {
         let gave_up = self.has_run || self.condition_failed || self.assert_failed;
         match self.active.as_str() {
             "activating" | "reloading" | "refreshing" => UnitState::Running,

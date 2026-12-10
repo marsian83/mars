@@ -140,8 +140,8 @@ async fn end_shell<R: Runner>(
     let first_stop = stop_scope(runner, scope).await;
     let stopped_cleanly = matches!(first_stop, Ok(ScopeStop::Stopped));
     if !stopped_cleanly {
-        child.start_kill().ok();
-        kill_scope(runner, scope).await;
+        kill_if_running(child);
+        kill_scope_if_there(runner, scope).await;
     }
     let status = match time::timeout(reap_timeout, child.wait()).await {
         Ok(Ok(status)) => status,
@@ -177,7 +177,11 @@ async fn stop_scope<R: Runner>(runner: &R, scope: &str) -> Result<ScopeStop, Ste
     }
 }
 
-async fn kill_scope<R: Runner>(runner: &R, scope: &str) {
+fn kill_if_running(child: &mut Child) {
+    child.start_kill().ok();
+}
+
+async fn kill_scope_if_there<R: Runner>(runner: &R, scope: &str) {
     let unit = format!("{scope}.scope");
     let kill = ToolCall::write(SYSTEMCTL, &["kill", "--signal=KILL", &unit], QUICK);
     tool::finished(runner, &kill, &untouched()).await.ok();
