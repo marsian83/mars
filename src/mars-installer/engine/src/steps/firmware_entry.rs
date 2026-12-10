@@ -7,13 +7,13 @@ use mars_efi::FirmwareSnapshot;
 use mars_efi::OurEntry;
 use mars_efi::Restore;
 use mars_efi::differences;
+use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::FailureReason;
 
 use super::StepContext;
 use super::StepError;
 use super::failure::complete_but_not_started;
-use super::failure::erased_and_unfinished;
 use super::failure::startup_order_may_have_changed;
 use super::nodes;
 use super::preflight::snapshot_now;
@@ -49,20 +49,15 @@ pub async fn add_firmware_entry<R: Runner, D: Devices>(
     );
     if !checks_passed {
         return Err(
-            StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished())
+            StepError::new(ErrorCode::VerifyFailed, DiskEffect::Untouched)
                 .because(FailureReason::FirmwareEntryBeforeChecks),
         );
     }
-    let ours = OurEntry {
-        esp_partuuid: esp_partuuid
-            .parse()
-            .map_err(|_| refused(&format!("{esp_partuuid} is not a PARTUUID")))?,
-        loader_path: LOADER_PATH.to_owned(),
-        label: ENTRY_LABEL.to_owned(),
-    };
+    let ours = our_entry(esp_partuuid)?;
     let esp = nodes::partition_by_partuuid(&ctx.system, esp_partuuid)
         .map_err(|error| refused(&format!("finding our ESP: {error}")))?;
-    let before = snapshot_of_first_attempt(ctx, journal).await?;
+    let first = snapshot_of_first_attempt(ctx, journal).await?;
+    let before = firmware_without_ours(ctx, &first, &ours).await?;
     let disk = format!("/dev/{}", esp.disk_kernel_name);
     match write_entry(ctx, &before, &ours, &disk, esp.number).await {
         Ok(entry) => {
@@ -102,6 +97,49 @@ async fn snapshot_of_first_attempt<R: Runner, D: Devices>(
         .await
         .map_err(|error| journal_failed(&error))?;
     Ok(before)
+}
+
+fn our_entry(esp_partuuid: &str) -> Result<OurEntry, StepError> {
+    Ok(OurEntry {
+        esp_partuuid: esp_partuuid
+            .parse()
+            .map_err(|_| refused(&format!("{esp_partuuid} is not a PARTUUID")))?,
+        loader_path: LOADER_PATH.to_owned(),
+        label: ENTRY_LABEL.to_owned(),
+    })
+}
+
+async fn firmware_without_ours<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    first: &FirmwareSnapshot,
+    ours: &OurEntry,
+) -> Result<FirmwareSnapshot, StepError> {
+    let fresh = firmware_now(ctx).await?;
+    match ours_added_since(first, &fresh, ours) {
+        Some(number) => fresh
+            .without_entry(number)
+            .map_err(|error| refused(&error.to_string())),
+        None => Ok(fresh),
+    }
+}
+
+pub(crate) async fn remove_added_entry<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    number: BootNumber,
+    esp_partuuid: &str,
+) -> Result<(), StepError> {
+    let ours = our_entry(esp_partuuid)?;
+    let now = firmware_now(ctx).await?;
+    let still_ours = now
+        .option(number)
+        .is_some_and(|option| ours.is_ours(&option));
+    if !still_ours {
+        return Ok(());
+    }
+    let before = now
+        .without_entry(number)
+        .map_err(|error| refused(&error.to_string()))?;
+    restore(ctx, &before, &ours).await.map_err(restore_failed)
 }
 
 fn ours_added_since(

@@ -9,6 +9,7 @@ use crate::LoadOption;
 use crate::Variable;
 use crate::VariableName;
 use crate::VariableStore;
+use crate::boot_number::encode_boot_numbers;
 use crate::boot_number::parse_boot_numbers;
 
 const BOOT_ORDER: &str = "BootOrder";
@@ -53,6 +54,36 @@ impl FirmwareSnapshot {
         snapshot.next()?;
         snapshot.timeout_seconds()?;
         Ok(snapshot)
+    }
+
+    pub fn without_entry(&self, number: BootNumber) -> Result<Self, SnapshotError> {
+        let mut entries = self.entries.clone();
+        entries.remove(&number);
+        let boot_order = match &self.boot_order {
+            Some(variable) => {
+                let kept: Vec<BootNumber> = self
+                    .order()?
+                    .into_iter()
+                    .filter(|other| *other != number)
+                    .collect();
+                Some(Variable {
+                    data: encode_boot_numbers(&kept),
+                    ..variable.clone()
+                })
+            }
+            None => None,
+        };
+        let boot_next = if self.next()? == Some(number) {
+            None
+        } else {
+            self.boot_next.clone()
+        };
+        Ok(Self {
+            entries,
+            boot_order,
+            boot_next,
+            timeout: self.timeout.clone(),
+        })
     }
 
     pub fn order(&self) -> Result<Vec<BootNumber>, SnapshotError> {

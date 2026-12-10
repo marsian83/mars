@@ -297,6 +297,20 @@ fn restore_deletes_only_the_entry_we_made_and_puts_order_and_next_back() {
 }
 
 #[test]
+fn a_snapshot_without_our_entry_is_the_firmware_as_it_was_before_it() {
+    let firmware = Firmware::with_windows();
+    let before = firmware.snapshot();
+    firmware.put_entry(2, SYSTEMD_BOOT_ENTRY);
+    firmware.put_global(
+        "BootOrder",
+        encode_boot_numbers(&[BootNumber(2), BootNumber(0), BootNumber(1)]),
+    );
+    firmware.put_global("BootNext", encode_boot_numbers(&[BootNumber(2)]));
+    let without = firmware.snapshot().without_entry(BootNumber(2)).unwrap();
+    assert_eq!(without, before);
+}
+
+#[test]
 fn an_entry_under_our_number_that_is_not_ours_is_left_alone() {
     let firmware = Firmware::with_windows();
     let before = firmware.snapshot();
