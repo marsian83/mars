@@ -51,7 +51,11 @@ mod tests {
 
     #[test]
     fn a_history_without_points_offers_none() {
-        assert!(undo_points(r#"{"updated": 0, "undoing": null}"#).unwrap().is_empty());
+        assert!(
+            undo_points(r#"{"updated": 0, "undoing": null}"#)
+                .unwrap()
+                .is_empty()
+        );
         assert!(undo_points("not json").is_err());
     }
 }

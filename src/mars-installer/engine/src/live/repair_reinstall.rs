@@ -126,8 +126,7 @@ impl LiveSteps {
             let listed = String::from_utf8_lossy(&output.stdout).into_owned();
             for device in listed.lines().filter_map(|line| line.split(':').next()) {
                 let detach = ToolCall::write(LOSETUP, &["--detach", device], QUICK);
-                if let Err(error) = tool::succeeded(&self.ctx.runner, &detach, &untouched()).await
-                {
+                if let Err(error) = tool::succeeded(&self.ctx.runner, &detach, &untouched()).await {
                     self.log.line(&format!("detaching {device}: {error}"));
                 }
             }
@@ -152,7 +151,8 @@ impl LiveSteps {
     ) -> Result<(), StepError> {
         self.forget_scratch(top).await;
         let scratch = top.join(SCRATCH).display().to_string();
-        self.btrfs(&["subvolume", "create", &scratch], QUICK).await?;
+        self.btrfs(&["subvolume", "create", &scratch], QUICK)
+            .await?;
         let nocow = ToolCall::write(CHATTR, &["+C", &scratch], QUICK);
         tool::succeeded(&self.ctx.runner, &nocow, &untouched()).await?;
         let image_bytes = self.image_bytes().await?.to_string();
@@ -179,7 +179,14 @@ impl LiveSteps {
         let image_at = image_root.display().to_string();
         let mount = ToolCall::write(
             MOUNT,
-            &["--types", "btrfs", "--options", "ro,subvol=@", &device, &image_at],
+            &[
+                "--types",
+                "btrfs",
+                "--options",
+                "ro,subvol=@",
+                &device,
+                &image_at,
+            ],
             QUICK,
         );
         tool::succeeded(&self.ctx.runner, &mount, &untouched()).await?;
@@ -295,7 +302,10 @@ async fn read_accounts(root: &Path) -> Result<AccountFiles, StepError> {
 }
 
 async fn carry_accounts(old_root: &Path, new_root: &Path) -> Result<(), StepError> {
-    let merged = accounts::merged(&read_accounts(new_root).await?, &read_accounts(old_root).await?);
+    let merged = accounts::merged(
+        &read_accounts(new_root).await?,
+        &read_accounts(old_root).await?,
+    );
     let texts = [merged.passwd, merged.shadow, merged.group, merged.gshadow];
     for (name, text) in ACCOUNT_FILES.iter().zip(texts) {
         tokio::fs::write(new_root.join(name), text)

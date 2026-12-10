@@ -17,7 +17,11 @@ fn supply(supplies: &std::path::Path, name: &str, files: &[(&str, &str)]) {
 #[test]
 fn a_laptop_on_its_charger_may_shrink() {
     let supplies = TempDir::new().unwrap();
-    supply(supplies.path(), "AC", &[("type", "Mains\n"), ("online", "1\n")]);
+    supply(
+        supplies.path(),
+        "AC",
+        &[("type", "Mains\n"), ("online", "1\n")],
+    );
     supply(
         supplies.path(),
         "BAT0",
@@ -29,7 +33,11 @@ fn a_laptop_on_its_charger_may_shrink() {
 #[test]
 fn a_laptop_on_its_battery_may_not() {
     let supplies = TempDir::new().unwrap();
-    supply(supplies.path(), "AC", &[("type", "Mains\n"), ("online", "0\n")]);
+    supply(
+        supplies.path(),
+        "AC",
+        &[("type", "Mains\n"), ("online", "0\n")],
+    );
     supply(
         supplies.path(),
         "BAT0",
@@ -41,7 +49,11 @@ fn a_laptop_on_its_battery_may_not() {
 #[test]
 fn a_nearly_empty_battery_may_not_even_on_the_charger() {
     let supplies = TempDir::new().unwrap();
-    supply(supplies.path(), "AC", &[("type", "Mains\n"), ("online", "1\n")]);
+    supply(
+        supplies.path(),
+        "AC",
+        &[("type", "Mains\n"), ("online", "1\n")],
+    );
     supply(
         supplies.path(),
         "BAT0",
@@ -71,7 +83,11 @@ fn a_mouse_battery_is_not_the_computers() {
 #[test]
 fn a_desktop_without_any_battery_passes() {
     let supplies = TempDir::new().unwrap();
-    supply(supplies.path(), "AC", &[("type", "Mains\n"), ("online", "0\n")]);
+    supply(
+        supplies.path(),
+        "AC",
+        &[("type", "Mains\n"), ("online", "0\n")],
+    );
     assert_eq!(mains_power(supplies.path()), Ok(()));
 }
 

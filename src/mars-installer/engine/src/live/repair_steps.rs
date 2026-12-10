@@ -165,12 +165,14 @@ impl LiveSteps {
         let top = self.read_only_top();
         let undo_points = match tokio::fs::read_to_string(top.join(HISTORY)).await {
             Ok(json) => history::undo_points(&json).unwrap_or_else(|error| {
-                self.log.line(&format!("reading the update history: {error}"));
+                self.log
+                    .line(&format!("reading the update history: {error}"));
                 Vec::new()
             }),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => {
-                self.log.line(&format!("reading the update history: {error}"));
+                self.log
+                    .line(&format!("reading the update history: {error}"));
                 Vec::new()
             }
         };
@@ -267,7 +269,8 @@ impl LiveSteps {
         let esp_partuuid = writable.disk.esp_partuuid();
         let entry = firmware_entry::add_firmware_entry(&self.ctx, &mut journal, esp_partuuid).await;
         if let Err(error) = journal.remove().await {
-            self.log.line(&format!("removing the repair journal: {error}"));
+            self.log
+                .line(&format!("removing the repair journal: {error}"));
         }
         match entry? {
             FirmwareEntry::Added(number) => {
@@ -310,7 +313,8 @@ impl LiveSteps {
             target.chrooted_write(MARS_UNDO, &["undo-to", &number], UNDO_TIMEOUT)
         };
         tool::succeeded(&self.ctx.runner, &call, &untouched()).await?;
-        self.log.line(&format!("armed the undo to point {snapshot}"));
+        self.log
+            .line(&format!("armed the undo to point {snapshot}"));
         Ok(())
     }
 }
@@ -349,8 +353,10 @@ impl RepairSteps for LiveSteps {
     async fn find_mars(&self) -> Result<Vec<FoundMars>, StepError> {
         let found = repair_disk::all_mars(&self.ctx).await?;
         for mars in &found {
-            self.log
-                .line(&format!("Mars is on {} ({})", mars.view.path, mars.root.node));
+            self.log.line(&format!(
+                "Mars is on {} ({})",
+                mars.view.path, mars.root.node
+            ));
         }
         Ok(found.iter().map(MarsDisk::found).collect())
     }

@@ -59,7 +59,8 @@ pub async fn shrink_neighbour<R: Runner, D: Devices>(
             .about("the journal variable is not this plan's".to_owned()));
     }
     plan_is_sane(shrink)?;
-    mains_power(&ctx.system.power_supplies).map_err(|refusal| power_error(&refusal, DiskEffect::Untouched))?;
+    mains_power(&ctx.system.power_supplies)
+        .map_err(|refusal| power_error(&refusal, DiskEffect::Untouched))?;
     let disk = scanned_disk_now(ctx, plan, chosen, &untouched).await?;
     let sector = disk.view.logical_sector_bytes;
     let disk_path = disk.view.path.as_str();
@@ -123,7 +124,8 @@ async fn shrink_filesystem<R: Runner, D: Devices>(
     record: &NvramRecord,
     fs_before: &FsNow,
 ) -> Result<(), StepError> {
-    mains_power(&ctx.system.power_supplies).map_err(|refusal| power_error(&refusal, DiskEffect::Untouched))?;
+    mains_power(&ctx.system.power_supplies)
+        .map_err(|refusal| power_error(&refusal, DiskEffect::Untouched))?;
     shrink_fs::prepare(ctx, shrink, fs_before).await?;
     let stamped = if fs_before.block_bytes.is_some() {
         checked_only_effect()

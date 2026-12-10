@@ -26,7 +26,10 @@ pub(super) struct PassphraseAnswer<'answer> {
 }
 
 #[must_use]
-pub(super) fn passphrase_strength(value: &str, context: &PassphraseContext<'_>) -> PassphraseStrength {
+pub(super) fn passphrase_strength(
+    value: &str,
+    context: &PassphraseContext<'_>,
+) -> PassphraseStrength {
     let user_inputs: Vec<&str> = [context.username, context.full_name, context.hostname]
         .into_iter()
         .flatten()

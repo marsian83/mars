@@ -118,8 +118,18 @@ impl Shrinking {
 
     fn order_of(&self, keys: &[&str]) -> Vec<usize> {
         let lines = self.ctx.runner.command_lines();
+        let mut from = 0;
         keys.iter()
-            .map(|key| lines.iter().position(|line| line == key).unwrap())
+            .map(|key| {
+                let first = lines.iter().position(|line| line == key);
+                let next = lines[from..].iter().position(|line| line == key);
+                let at = next
+                    .map(|offset| from + offset)
+                    .or(first)
+                    .unwrap_or_else(|| panic!("{key} never ran"));
+                from = at + 1;
+                at
+            })
             .collect()
     }
 
