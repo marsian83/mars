@@ -1,4 +1,3 @@
-mod polkit;
 mod portal;
 mod power;
 mod region;
@@ -59,6 +58,7 @@ use mars_core_media::modules::media;
 use mars_core_notify::modules::notify;
 use mars_core_osd::modules::osd;
 use mars_core_pointer::modules::pointer;
+use mars_core_polkit::modules::polkit;
 use mars_core_record::modules::record;
 use mars_core_secureboot::modules::secureboot;
 use mars_core_session::modules::session;

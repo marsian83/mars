@@ -50,6 +50,7 @@ members = [
     "modules/notify",
     "modules/osd",
     "modules/pointer",
+    "modules/polkit",
     "modules/record",
     "modules/secureboot",
     "modules/session",
@@ -136,6 +137,7 @@ mars-core-media = { path = "modules/media" }
 mars-core-notify = { path = "modules/notify" }
 mars-core-osd = { path = "modules/osd" }
 mars-core-pointer = { path = "modules/pointer" }
+mars-core-polkit = { path = "modules/polkit" }
 mars-core-record = { path = "modules/record" }
 mars-core-secureboot = { path = "modules/secureboot" }
 mars-core-session = { path = "modules/session" }

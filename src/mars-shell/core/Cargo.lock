@@ -1015,6 +1015,7 @@ dependencies = [
  "mars-core-notify",
  "mars-core-osd",
  "mars-core-pointer",
+ "mars-core-polkit",
  "mars-core-proto",
  "mars-core-record",
  "mars-core-secureboot",
@@ -1857,6 +1858,23 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml_edit",
+]
+
+[[package]]
+name = "mars-core-polkit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-fingerprint",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
