@@ -55,7 +55,7 @@ pub(crate) fn offset_text(seconds: i32) -> String {
 #[must_use]
 pub(crate) fn duration(taken: Duration) -> String {
     let minutes = rounded_division(taken.as_secs(), SECONDS_PER_MINUTE);
-    if minutes >= MINUTES_PER_DAY && minutes % MINUTES_PER_DAY == 0 {
+    if minutes >= MINUTES_PER_DAY && minutes.is_multiple_of(MINUTES_PER_DAY) {
         let days = minutes / MINUTES_PER_DAY;
         return if days == 1 {
             "1 day".to_owned()
@@ -125,6 +125,6 @@ mod tests {
     #[test]
     fn durations_round_to_minutes() {
         assert_eq!(duration(Duration::from_secs(400)), "7 min");
-        assert_eq!(duration(Duration::from_secs(3900)), "1 h 5 min");
+        assert_eq!(duration(Duration::from_mins(65)), "1 h 5 min");
     }
 }

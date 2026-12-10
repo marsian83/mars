@@ -109,7 +109,7 @@ fn a_torn_write_falls_back_to_the_other_slot() {
             .unwrap();
         assert_eq!(opened.record().phase, Phase::Formatted, "cut at {cut_at}");
     }
-    let mut flipped = written.clone();
+    let mut flipped = written;
     flipped[10] ^= 0x20;
     assert_eq!(
         newest_valid([

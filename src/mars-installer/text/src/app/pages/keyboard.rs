@@ -41,10 +41,10 @@ fn shown<'catalog>(
     }
     let mut picks: Vec<&Keyboard> = Vec::new();
     for id in [suggested].into_iter().chain(ALWAYS_SUGGESTED) {
-        if let Some(entry) = catalog.keyboard(id) {
-            if !picks.contains(&entry) {
-                picks.push(entry);
-            }
+        if let Some(entry) = catalog.keyboard(id)
+            && !picks.contains(&entry)
+        {
+            picks.push(entry);
         }
     }
     let family = catalog
@@ -58,11 +58,11 @@ fn shown<'catalog>(
             picks.push(entry);
         }
     }
-    if let Some(entry) = catalog.keyboard(chosen) {
-        if !picks.contains(&entry) {
-            picks.truncate(SHOWN - 1);
-            picks.push(entry);
-        }
+    if let Some(entry) = catalog.keyboard(chosen)
+        && !picks.contains(&entry)
+    {
+        picks.truncate(SHOWN - 1);
+        picks.push(entry);
     }
     picks.truncate(SHOWN);
     picks

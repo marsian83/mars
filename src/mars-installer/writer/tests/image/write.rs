@@ -29,7 +29,7 @@ fn the_written_target_is_the_raw_image() {
     let written = write_image(&image, &target).unwrap();
 
     assert_eq!(written.filesystem_bytes(), raw.len() as u64);
-    assert!(fs::read(&target).unwrap() == raw);
+    assert_eq!(fs::read(&target).unwrap(), raw);
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn an_image_without_zero_blocks_is_written_too() {
 
     write_image(&image, &target).unwrap();
 
-    assert!(fs::read(&target).unwrap() == raw);
+    assert_eq!(fs::read(&target).unwrap(), raw);
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn a_bigger_target_gets_the_image_at_its_start_and_keeps_the_rest() {
     write_image(&image, &target).unwrap();
 
     let written = fs::read(&target).unwrap();
-    assert!(written[..raw.len()] == raw[..]);
+    assert_eq!(written[..raw.len()], raw[..]);
     assert!(written[raw.len()..].iter().all(|byte| *byte == OLD_DATA));
 }
 
@@ -103,7 +103,7 @@ fn repeated_writes_of_many_blocks_are_identical() {
     for _ in 0..3 {
         let target = filled_target(dir.path(), raw.len());
         write_image(&image, &target).unwrap();
-        assert!(fs::read(&target).unwrap() == raw);
+        assert_eq!(fs::read(&target).unwrap(), raw);
     }
 }
 

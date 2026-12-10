@@ -61,18 +61,17 @@ fn read_engine(stream: UnixStream, events: &Sender<Event>) {
 }
 
 fn engine_msg_of(line: &str) -> Option<EngineMsg> {
-    match serde_json::from_str::<EngineMsg>(line) {
-        Ok(msg) => Some(msg),
-        Err(_) => {
-            let id = serde_json::from_str::<Value>(line)
-                .ok()?
-                .get("id")?
-                .as_u64()?;
-            Some(EngineMsg::Reply {
-                id,
-                refused: Some(RequestRefusal::BadMessage),
-            })
-        }
+    if let Ok(msg) = serde_json::from_str::<EngineMsg>(line) {
+        Some(msg)
+    } else {
+        let id = serde_json::from_str::<Value>(line)
+            .ok()?
+            .get("id")?
+            .as_u64()?;
+        Some(EngineMsg::Reply {
+            id,
+            refused: Some(RequestRefusal::BadMessage),
+        })
     }
 }
 

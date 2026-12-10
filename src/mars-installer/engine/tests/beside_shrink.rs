@@ -440,7 +440,7 @@ fn a_neighbour_that_does_not_read_back_after_the_shrink_is_not_called_safe() {
         panic!("{:?}", error.disk_effect);
     };
     assert!(changes.contains(&DiskChange::NeighbourUnverified {
-        partuuid: shrink.partuuid.clone()
+        partuuid: shrink.partuuid
     }));
 }
 

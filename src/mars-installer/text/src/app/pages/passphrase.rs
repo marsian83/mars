@@ -276,10 +276,10 @@ impl Flow {
             Row::blank(),
             Row::text(&format!("{meter} {named}"), Tone::Strong),
         ];
-        if !self.only_same() {
-            if let Some(first) = strength.feedback.first() {
-                rows.push(Row::text(words::feedback_line(*first), Tone::Quiet));
-            }
+        if !self.only_same()
+            && let Some(first) = strength.feedback.first()
+        {
+            rows.push(Row::text(words::feedback_line(*first), Tone::Quiet));
         }
         if self.passphrase.warned {
             let warning = match self.untypable() {

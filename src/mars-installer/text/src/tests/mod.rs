@@ -212,7 +212,11 @@ impl Rig {
             .buffer()
             .content
             .chunks(usize::from(WIDTH))
-            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .map(|row| {
+                row.iter()
+                    .map(ratatui::buffer::Cell::symbol)
+                    .collect::<String>()
+            })
             .collect()
     }
 

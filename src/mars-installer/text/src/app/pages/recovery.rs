@@ -61,7 +61,11 @@ impl Flow {
 
     #[must_use]
     pub(in crate::app) fn recovery_page(&self) -> Page {
-        let key = self.engine.recovery_key.as_ref().map(|key| key.expose());
+        let key = self
+            .engine
+            .recovery_key
+            .as_ref()
+            .map(mars_install_proto::Secret::expose);
         let mut rows = match key {
             Some(key) => key_lines(key)
                 .iter()

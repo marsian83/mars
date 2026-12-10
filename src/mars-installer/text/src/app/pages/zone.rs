@@ -79,11 +79,11 @@ fn shown<'catalog>(catalog: &'catalog Catalog, asked: &ZoneQuery<'_>) -> Vec<&'c
             }
         }
     }
-    if let Some(entry) = catalog.zone(asked.chosen) {
-        if !picks.iter().any(|pick| pick.place.id == entry.place.id) {
-            picks.truncate(SHOWN - 1);
-            picks.push(entry);
-        }
+    if let Some(entry) = catalog.zone(asked.chosen)
+        && !picks.iter().any(|pick| pick.place.id == entry.place.id)
+    {
+        picks.truncate(SHOWN - 1);
+        picks.push(entry);
     }
     picks
 }

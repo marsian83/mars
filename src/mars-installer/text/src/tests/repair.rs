@@ -16,8 +16,10 @@ fn row_with<'screen>(screen: &'screen [String], text: &str) -> (usize, &'screen 
         .iter()
         .enumerate()
         .find(|(_, row)| row.contains(text))
-        .map(|(at, row)| (at, row.as_str()))
-        .unwrap_or_else(|| panic!("no row shows {text:?}:\n{}", screen.join("\n")))
+        .map_or_else(
+            || panic!("no row shows {text:?}:\n{}", screen.join("\n")),
+            |(at, row)| (at, row.as_str()),
+        )
 }
 
 fn found() -> Value {
@@ -94,7 +96,7 @@ fn the_found_installs_name_their_disk_and_whether_they_are_locked() {
     assert!(
         row_with(&screen, "(*) Mars on the Example NVMe 1TB  /dev/nvme0n1p2")
             .1
-            .starts_with(">")
+            .starts_with('>')
     );
     row_with(&screen, "Encrypted. You unlock it next.");
     row_with(&screen, "( ) Mars on the Example Stick  /dev/sda2");
@@ -180,7 +182,7 @@ fn the_actions_list_every_repair_and_leave() {
         &screen,
         "Mars on the Example NVMe 1TB is open. Pick what to do.",
     );
-    assert!(row_with(&screen, "(*) Fix start-up").1.starts_with(">"));
+    assert!(row_with(&screen, "(*) Fix start-up").1.starts_with('>'));
     row_with(&screen, "( ) Undo to an earlier point");
     row_with(&screen, "( ) Reinstall Mars, keep my files");
     row_with(&screen, "( ) Open a terminal in Mars");
@@ -272,7 +274,7 @@ fn undo_lists_the_points_with_their_dates_and_restarts_when_set_up() {
     assert!(
         row_with(&screen, "(*) Before the update of 3 December, 14:05")
             .1
-            .starts_with(">")
+            .starts_with('>')
     );
     row_with(&screen, "Kernel 6.18.1-arch1-1");
     row_with(

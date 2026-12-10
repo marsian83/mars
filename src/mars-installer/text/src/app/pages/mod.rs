@@ -155,10 +155,10 @@ impl Flow {
         if self.can_back() && !self.page_takes_escape() {
             page.hints.push(Hint::new(keys::ESCAPE, common::BACK));
         }
-        if self.busy() {
-            if let Some(next) = &mut page.next {
-                next.on = false;
-            }
+        if self.busy()
+            && let Some(next) = &mut page.next
+        {
+            next.on = false;
         }
         page.dots = self.dots();
         page.status = self.status();

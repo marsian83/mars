@@ -18,8 +18,10 @@ fn row_with<'screen>(screen: &'screen [String], text: &str) -> (usize, &'screen 
         .iter()
         .enumerate()
         .find(|(_, row)| row.contains(text))
-        .map(|(at, row)| (at, row.as_str()))
-        .unwrap_or_else(|| panic!("no row shows {text:?}:\n{}", screen.join("\n")))
+        .map_or_else(
+            || panic!("no row shows {text:?}:\n{}", screen.join("\n")),
+            |(at, row)| (at, row.as_str()),
+        )
 }
 
 #[test]
@@ -32,7 +34,7 @@ fn hello_greets_in_the_language_and_offers_install_at_the_bottom() {
     assert!(
         row_with(&screen, "Language: < English (US) >")
             .1
-            .starts_with(">")
+            .starts_with('>')
     );
     let footer = &screen[23];
     assert!(footer.contains("Arrows Language"));
@@ -58,7 +60,7 @@ fn the_disk_screen_lists_refused_options_with_their_reasons() {
     assert!(
         row_with(&screen, "(*) Erase the whole disk")
             .1
-            .starts_with(">")
+            .starts_with('>')
     );
     row_with(
         &screen,
@@ -105,7 +107,7 @@ fn the_keyboard_screen_suggests_layouts_and_searches_as_you_type() {
     assert_eq!(row_with(&screen, "Which keyboard do you have?").0, 2);
     row_with(&screen, "Suggested  Search shows all 5 layouts");
     row_with(&screen, "(*) English (US)  US");
-    assert!(row_with(&screen, "/ Search layouts").1.starts_with(">"));
+    assert!(row_with(&screen, "/ Search layouts").1.starts_with('>'));
     assert!(!screen[23].contains("Esc Back"));
     rig.type_text("germ");
     let screen = rig.screen(Look::FULL);

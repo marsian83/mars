@@ -35,7 +35,7 @@ fn a_sealed_image_is_still_a_squashfs_of_the_raw_image() {
         .unwrap();
 
     assert!(status.success());
-    assert!(fs::read(unpacked.join("root.img")).unwrap() == raw);
+    assert_eq!(fs::read(unpacked.join("root.img")).unwrap(), raw);
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn sealing_changes_only_the_end_and_ends_on_a_whole_sector() {
     let after = fs::read(&image).unwrap();
     assert!(after.starts_with(&before));
     assert!((after.len() as u64).is_multiple_of(SECTOR));
-    assert!(after[after.len() - 8..] == *b"MARSSUM1");
+    assert_eq!(after[after.len() - 8..], *b"MARSSUM1");
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn sealing_twice_is_refused_and_changes_nothing() {
     let outcome = mars_image_writer::seal_squashfs(&image);
 
     assert!(matches!(outcome, Err(SealError::AlreadySealed(_))));
-    assert!(fs::read(&image).unwrap() == before);
+    assert_eq!(fs::read(&image).unwrap(), before);
 }
 
 #[test]

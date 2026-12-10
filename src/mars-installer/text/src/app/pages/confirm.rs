@@ -62,7 +62,7 @@ impl Flow {
             .plan
             .as_ref()
             .and_then(|offered| offered.plan.body.typed_word)
-            .map(|word| word.word())
+            .map(mars_install_proto::TypedWord::word)
     }
 
     fn asks_tick(&self) -> bool {
