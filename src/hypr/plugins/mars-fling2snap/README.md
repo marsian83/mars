@@ -2,14 +2,19 @@
 
 Pick up a floating window and it lifts a little. Let go slowly and it drops where it is.
 Let go fast and it is thrown: it glides on a spring and stops where the throw carries it,
-or, if the throw would carry it past a screen edge, parks against that edge. Nothing is
-ever resized.
+or, if the throw would carry it past a screen edge, parks against that edge. A throw never
+resizes a window.
 
 How it behaves:
 - **Which drags.** Any move of a floating window: SUPER + left drag, an app's own title
   bar, a tab pulled off a group bar. Resizes, tiled windows (also a tiled window dragged
   out), fullscreen windows and windows on a workspace with a fullscreen window are left
   alone.
+- **Resizes stop at the screen.** Resizing a floating window, by an edge or a key, stops each
+  edge at the screen's usable area (inside the bar and the outer gaps). An edge already past
+  it stays where it was.
+- **A border grab resizes that edge.** Grabbing a floating window's border resizes only the
+  edge under the pointer; the last stretch before a corner grabs the corner.
 - **Lift.** While held, the window is drawn 2% larger about the point you grabbed, with a
   soft shadow under it in the theme's shadow colour and the window's own corners. Only the picture grows: the window's size, position and input stay
   the same, and at rest it is drawn exactly as Hyprland draws it.

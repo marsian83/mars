@@ -1,5 +1,6 @@
 // mars-fling2snap: let go of a floating window fast and it glides on a spring, parking against a screen edge when thrown past one.
 #include "common.hpp"
+#include "resize.hpp"
 #include "lift.hpp"
 #include "park.hpp"
 #include "spring.hpp"
@@ -13,6 +14,8 @@ namespace mars_fling2snap {
     using DragBegin       = void (*)(DragController*, SP<Layout::ITarget>, eMouseBindMode, std::optional<Layout::eRectCorner>, bool);
     using DragEnd         = bool (*)(DragController*);
     using RecheckWorkArea = void (*)(Layout::CSpace*);
+    using MouseMove       = void (*)(DragController*, const Vector2D&);
+    using ResizeTarget    = void (*)(Layout::CAlgorithm*, const Vector2D&, SP<Layout::ITarget>, Layout::eRectCorner);
 
     struct SRelease {
         PHLWINDOW window;
@@ -22,6 +25,8 @@ namespace mars_fling2snap {
     CFunctionHook*                   g_beginHook = nullptr;
     CFunctionHook*                   g_endHook   = nullptr;
     CFunctionHook*                   g_areaHook  = nullptr;
+    CFunctionHook*                   g_moveHook  = nullptr;
+    CFunctionHook*                   g_sizeHook  = nullptr;
     bool                             g_installed = false;
     PHLWINDOWREF                     g_held;
     std::vector<CHyprSignalListener> g_windowListeners;
@@ -111,6 +116,11 @@ namespace mars_fling2snap {
         const auto ORIGINAL = rc<DragBegin>(g_beginHook->m_original);
         if (active())
             guarded("drag begin", [&target] { beforeDragBegin(target); });
+        if (active() && mode == MBIND_RESIZE && (!forcedEdge || *forcedEdge == Layout::CORNER_NONE))
+            guarded("drag begin", [&target, &forcedEdge] {
+                if (const auto EDGE = edgeUnderPointer(target))
+                    forcedEdge = EDGE;
+            });
         ORIGINAL(self, target, mode, forcedEdge, exclusive);
         if (active())
             guarded("drag begin", [self, &target, mode] { afterDragBegin(self, target, mode); });
@@ -133,6 +143,45 @@ namespace mars_fling2snap {
         if (!anyParked() || !active())
             return;
         guarded("work area", [] { scheduleRepark(); });
+    }
+
+    bool resizingFloating(DragController* self) {
+        const auto MODE = self->mode();
+        return (MODE == MBIND_RESIZE || MODE == MBIND_RESIZE_FORCE_RATIO || MODE == MBIND_RESIZE_BLOCK_RATIO) && !self->draggingTiled();
+    }
+
+    void onMouseMove(DragController* self, const Vector2D& mousePos) {
+        const auto           ORIGINAL = rc<MouseMove>(g_moveHook->m_original);
+        std::optional<SRect> before;
+        SP<Layout::ITarget>  target;
+        if (active() && resizingFloating(self))
+            guarded("resize", [self, &before, &target] {
+                target = self->target();
+                before = boxBeforeResize(target);
+            });
+        ORIGINAL(self, mousePos);
+        if (!before || !active())
+            return;
+        guarded("resize", [&target, &before] {
+            if (const auto BOX = keptInside(target, *before)) {
+                target->setPositionGlobal(*BOX);
+                target->warpPositionSize();
+            }
+        });
+    }
+
+    void onResizeTarget(Layout::CAlgorithm* self, const Vector2D& delta, SP<Layout::ITarget> target, Layout::eRectCorner corner) {
+        const auto           ORIGINAL = rc<ResizeTarget>(g_sizeHook->m_original);
+        std::optional<SRect> before;
+        if (active())
+            guarded("resize", [&target, &before] { before = boxBeforeResize(target); });
+        ORIGINAL(self, delta, target, corner);
+        if (!before || !active())
+            return;
+        guarded("resize", [self, &target, &before] {
+            if (const auto BOX = keptInside(target, *before))
+                self->setTargetGeom(*BOX, target);
+        });
     }
 
     void forgetWindow(const PHLWINDOW& w) {
@@ -188,16 +237,16 @@ namespace mars_fling2snap {
     }
 
     bool hookDragsAndArea() {
-        if (!g_beginHook || !g_endHook || !g_areaHook)
+        if (!g_beginHook || !g_endHook || !g_areaHook || !g_moveHook || !g_sizeHook)
             return false;
-        if (mars_hypr::hookAll(PHANDLE, {g_beginHook, g_endHook, g_areaHook}))
+        if (mars_hypr::hookAll(PHANDLE, {g_beginHook, g_endHook, g_areaHook, g_moveHook, g_sizeHook}))
             return true;
-        g_beginHook = g_endHook = g_areaHook = nullptr;
+        g_beginHook = g_endHook = g_areaHook = g_moveHook = g_sizeHook = nullptr;
         return false;
     }
 
     void unhookDragsAndArea() {
-        for (auto* hook : {g_beginHook, g_endHook, g_areaHook}) {
+        for (auto* hook : {g_beginHook, g_endHook, g_areaHook, g_moveHook, g_sizeHook}) {
             if (hook)
                 hook->unhook();
         }
@@ -272,6 +321,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_beginHook = mars_hypr::createHook(PHANDLE, PLUGIN_NAME, "dragBegin", "Layout::Supplementary::CDragStateController::dragBegin(", rc<void*>(&onDragBegin));
     g_endHook   = mars_hypr::createHook(PHANDLE, PLUGIN_NAME, "dragEnd", "Layout::Supplementary::CDragStateController::dragEnd(", rc<void*>(&onDragEnd));
     g_areaHook  = mars_hypr::createHook(PHANDLE, PLUGIN_NAME, "recheckWorkArea", "Layout::CSpace::recheckWorkArea(", rc<void*>(&onRecheckWorkArea));
+    g_moveHook  = mars_hypr::createHook(PHANDLE, PLUGIN_NAME, "mouseMove", "Layout::Supplementary::CDragStateController::mouseMove(", rc<void*>(&onMouseMove));
+    g_sizeHook  = mars_hypr::createHook(PHANDLE, PLUGIN_NAME, "resizeTarget", "Layout::CAlgorithm::resizeTarget(", rc<void*>(&onResizeTarget));
 
     if (cfg.enabled->value() && !install())
         throw std::runtime_error("[mars-fling2snap] hooking the drag controller and work area failed");

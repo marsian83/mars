@@ -9,7 +9,7 @@ hl.config({
             inactive_border = theme.border_inactive,
         },
 
-        resize_on_border = false,
+        resize_on_border = true,
 
         -- Please see https://wiki.hypr.land/configuring/extra/tearing/ before you turn this on
         allow_tearing = false,
