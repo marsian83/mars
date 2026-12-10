@@ -89,12 +89,33 @@ set and `rustfmt.toml` here are copies of that workspace's.
   **controller**; later ones watch until they send `take_control`, which moves control at once
   (the old controller gets `control{yours: false}`). Only the controller's commands run
   (`not_controller`); `check_passphrase` answers only the asker.
-- A welcome is: the reply, `control`, the full `state`, then the facts a newcomer missed (scan,
-  current plan, unfinished install, the failure). After that state changes go out as RFC 7396
-  `state_patch`es computed with `mars_core_proto::patch::diff`.
+- The protocol version is `PROTO` = 2; a hello with another one is refused.
+- A welcome is: the reply, `control`, the full `state`, then the facts a newcomer missed:
+  `catalog{keyboards, zones, locales}` (always, first), then the scan, the current plan, the
+  unfinished install and `log_targets{targets}` once known. After that state changes go out as
+  RFC 7396 `state_patch`es computed with `mars_core_proto::patch::diff`, so everything that
+  changes while nobody asks lives in `state`: `failure` (absent when none), `busy` (what the
+  engine waits on: `unlock`, `lock`, `rollback`, `unfinished_action`, `scan`, `shrink_check`,
+  `power`), `medium` (`checking`, `passed`, `failed`), `shrink_checks` (keyed `"<disk>/<partition
+  number>"`, each `running{progress?}`, `done{min_keep_bytes, max_keep_bytes}` or
+  `failed{why}`) and `passphrase_same_as_login`. An `Option` field is left out when empty, never
+  `null`, because a merge patch reads `null` as "remove".
+- `catalog` holds `{layout, variant, name, console_keymap}` keyboards and `{id, country_code}`
+  zones; a `keyboard` or `timezone` answer must be one of them (the keymap must be that
+  keyboard's `console_keymap`). `log_targets` is sent to everyone again each time the list is
+  made: after each scan and whenever the disks in use change (the plan's disk, an unlocked Mars,
+  the unfinished install); a list that can't be read offers nothing.
+- `suggest_names{full_name}` answers only the asker with `suggested_names{id, username,
+  hostname}` (NFKD, accents dropped, lowercase `[a-z0-9-]`, from the first letter; an invalid
+  or reserved result is `""` and the hostname `mars`, otherwise `<username>-mars`), then the
+  reply. `try_mars` (booting, scanning, reviewing) leaves the installer for the live session.
+- A failure is `{code, step, disk_effect, detail, actions}`. `detail` carries a `reason` code
+  or the failed `check`, the `tool` it ran, `exit_code` and `stderr_tail`; never prose. Actions
+  are `retry`, `cancel` and `save_log`.
 - A slow reader (1024 queued lines, or a write stuck 10 s) is dropped, never waited for.
 - The recovery key goes only to the controller. Until it is marked saved the engine keeps it and
-  sends it again to each new controller (a hello that gets control, a `take_control`).
+  sends it again to each new controller (a hello that gets control, a `take_control`). Its line
+  is built in a zeroed buffer (`Outgoing::Secret`) and wiped once written.
 
 ## The install state machine (`engine/src/state`)
 
@@ -102,19 +123,35 @@ set and `rustfmt.toml` here are copies of that workspace's.
   `Effect`s; `run_engine` sends lines and runs `Job`s through the `InstallSteps` trait. The
   fixture implements it in `fixture/`; the real adapter over `steps/` implements the same trait.
 - `validity::accepts` is the one table of which command each phase accepts; everything else is
-  `wrong_state`. While a rollback or an unfinished-install job runs every command gets `busy`.
+  `wrong_state`. While the engine waits on a job of its own (`state.busy`: a rollback, an
+  unfinished-install action, an unlock or lock, a power action) every command gets `busy`.
+- `start` runs the medium check (`InstallSteps::medium_check`) beside the first scan; its result
+  is `state.medium`. Confirm refuses `medium_unchecked` while it runs and `medium_failed` after it
+  failed, so no phase waits on it.
+- Shrink checks are tracked per partition: one at a time each (a second ask while one runs is
+  answered at once), a result from an older run is dropped, and Confirm stops them all and
+  forgets them. Confirm also refuses `busy` while a plan or a scan is being made.
 - Confirm checks, in order: plan id (`stale_plan`), digest, the exact typed word, the BitLocker
   tick (`bitlocker_ack_missing` / `bitlocker_ack_not_asked`). A rescan that changes the planned
-  disk drops the plan.
+  disk drops the plan, only while scanning or reviewing.
+- Entering Booting with no scan (leaving an unfinished install or repair after a failed scan)
+  starts a scan, so Booting always has one on the way.
 - After Partition the phase is Asking and the **copy track** (Format, WriteImage, Keys) runs
-  beside the questions. Keys are enrolled once Format is done and a valid passphrase is known,
-  and replaced when the passphrase changes. Finish needs every answer and, when encrypting, the
-  recovery key marked saved; Finish while the copy runs is phase Writing. Applying starts only
-  when Finish was pressed, WriteImage is done and no key change runs.
+  beside the questions. Keys are enrolled once Format is done and a valid passphrase is known
+  (typed, or the login password with `disk_passphrase_same_as_login`), and replaced when the
+  passphrase changes. A keyboard whose keymap is still loading is `checking`, and so is the
+  passphrase until it loads. Finish needs every answer valid and, when encrypting, the recovery
+  key marked saved; Finish while the copy runs is phase Writing. Applying starts only when
+  Finish was pressed, WriteImage is done and no key change runs.
 - Each failure says how it resumes (`state/resume.rs`): a failed boot scan retries; a copy-track
-  failure retries the whole track or cancels with a rollback; a failure from Apply on retries
-  from that step and can't be cancelled; a failure before the copy track can only be left.
-  Events from an older run (`RunId`) are ignored.
+  failure retries the whole track or cancels with a rollback; a failed key change keeps the copy
+  running and retries only the keys (or cancels with a rollback); a failure from Apply on
+  retries from that step and can't be cancelled; a failure before the copy track can only be
+  left. Each failure gives the work a new run, so events from the older run (`RunId`), such as a
+  late recovery key, are ignored.
+- A failed unfinished-install action (remove, finish) refuses the request with `step_failed`,
+  puts the failure in `state.failure` and stays on the unfinished install with its offers. No
+  unfinished action runs while repair holds a Mars unlocked.
 - The shrink is the critical section (`critical`, no cancel).
 - Retry is a request of its own (`retry`).
 
@@ -280,8 +317,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
   second time. `ImageWritten{image_fsid, fsid, scrub_summary}` stays in the session; Checks start
   by reading the root's fsid again and requiring the fresh one and a clean scrub
   (`check:image`).
-- A failed post-install check reaches the wire as `tool.call = "check:<name>"`, with the tool's
-  own call as the first `stderr_tail` line.
+- A failed post-install check reaches the wire as `detail.check`, with the tool's own call in
+  `detail.tool`.
 - Unfinished installs (2.5) are judged by `live/unfinished_verdict.rs` from the root
   partition's name, the on-disk journal (read with `mtype`, no mount) and the NVRAM variable.
   Finish has no passphrase on the wire, so it can't re-run S13: the journal phase `checked`
