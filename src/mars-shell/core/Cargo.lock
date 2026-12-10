@@ -976,6 +976,7 @@ dependencies = [
  "mars-core-inbox",
  "mars-core-keyring",
  "mars-core-kit",
+ "mars-core-lock",
  "mars-core-media",
  "mars-core-proto",
  "mars-core-secureboot",
@@ -1160,6 +1161,19 @@ dependencies = [
  "thiserror",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-lock"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

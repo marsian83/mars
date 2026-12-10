@@ -11,6 +11,7 @@ members = [
     "modules/history",
     "modules/inbox",
     "modules/keyring",
+    "modules/lock",
     "modules/media",
     "modules/secureboot",
     "modules/startup",
@@ -49,6 +50,7 @@ mars-core-github = { path = "modules/github" }
 mars-core-history = { path = "modules/history" }
 mars-core-inbox = { path = "modules/inbox" }
 mars-core-keyring = { path = "modules/keyring" }
+mars-core-lock = { path = "modules/lock" }
 mars-core-media = { path = "modules/media" }
 mars-core-secureboot = { path = "modules/secureboot" }
 mars-core-startup = { path = "modules/startup" }
