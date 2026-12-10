@@ -314,6 +314,8 @@ build "mars-gio-launch failed to build" make -s -C src/mars-gio-launch install
 build "mars-mount failed to build" make -s -C src/mars-mount install
 # mars-nightlight: the night light, fading the screen warmer on a schedule
 build "mars-nightlight failed to build" make -s -C src/mars-nightlight install
+# mars-qt-theme: Qt apps' colours and fonts, a plugin uwsm/env's QT_PLUGIN_PATH points Qt at
+build "Qt apps' theme failed to build" make -s -C src/mars-qt-theme install
 # mars-camera: every camera, run by a system service (mars-camera.service) as its own user.
 # Built here into src/mars-camera/build; root/apply.sh installs that into /usr/lib/mars-camera
 # once the builds finish, in a second password prompt. What the old user service left: its
@@ -413,7 +415,7 @@ fi
   for tree in */ */*/; do
     tree=${tree%/}
     case ${tree%%/*} in
-      core-target | link-target | inbox-target | shell-core-target | shell-ui-build | ui-build | link-android-target) continue ;;
+      core-target | link-target | inbox-target | shell-core-target | shell-ui-build | ui-build | qt-theme-build | link-android-target) continue ;;
     esac
     [ -e "$tree/CACHEDIR.TAG" ] || [ -e "$tree/build.ninja" ] || continue
     case $in_use in *"$root/$tree/"*) continue ;; esac

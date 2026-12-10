@@ -51,7 +51,8 @@ neither writes the other. Where it reaches:
 | GTK 3 / 4, libadwaita, Flatpak GTK | gsettings `text-scaling-factor` (mars-theme) | live |
 | Ghostty | nothing of ours: GTK's factor scales its `font-size = 10` | new windows and the next resize |
 | Zen, Chromium, Electron, VS Code | nothing of ours: they read GTK's factor as a device scale | the whole window grows |
-| Qt apps | not covered: Mars sets no Qt platform theme with a font size, and `QT_FONT_DPI` scales whole windows | never |
+| Qt 6 apps | the font size in mars-theme's `qt.json`, read by `src/mars-qt-theme` | live |
+| Qt 5 apps | not covered: the plugin is Qt 6 only, and `QT_FONT_DPI` scales whole windows | never |
 | XWayland apps | not covered: `Xft.dpi` is lost at reboot and scales whole windows | never |
 
 With no `[fonts] size`, mars-theme leaves a `text-scaling-factor` set elsewhere alone and puts

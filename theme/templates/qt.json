@@ -1,0 +1,47 @@
+{
+  "font": {
+    "text": "{{font_text}}",
+    "code": "{{font_code}}",
+    "size": {{qt_text_size}}
+  },
+  "all": {
+    "Window": "{{bg}}",
+    "WindowText": "{{fg}}",
+    "Base": "{{bg_alt}}",
+    "AlternateBase": "{{bg}}",
+    "Text": "{{fg}}",
+    "PlaceholderText": "{{fg_4}}",
+    "Button": "{{surface}}",
+    "ButtonText": "{{fg_bright}}",
+    "BrightText": "{{fg_bright}}",
+    "Light": "{{overlay}}",
+    "Midlight": "{{surface}}",
+    "Mid": "{{bg_deep}}",
+    "Dark": "{{bg_deepest}}",
+    "Shadow": "#000000",
+    "Highlight": "{{accent}}",
+    "HighlightedText": "{{bg}}",
+    "Accent": "{{accent}}",
+    "Link": "{{accent}}",
+    "LinkVisited": "{{purple}}",
+    "ToolTipBase": "{{surface}}",
+    "ToolTipText": "{{fg_bright}}"
+  },
+  "inactive": {
+    "Highlight": "{{overlay}}",
+    "HighlightedText": "{{fg_bright}}"
+  },
+  "disabled": {
+    "WindowText": "{{comment}}",
+    "Base": "{{bg}}",
+    "Text": "{{comment}}",
+    "PlaceholderText": "{{faint}}",
+    "Button": "{{bg_alt}}",
+    "ButtonText": "{{comment}}",
+    "Highlight": "{{surface}}",
+    "HighlightedText": "{{comment}}",
+    "Accent": "{{overlay}}",
+    "Link": "{{comment}}",
+    "LinkVisited": "{{comment}}"
+  }
+}

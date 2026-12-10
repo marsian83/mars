@@ -25,6 +25,8 @@ export OZONE_PLATFORM=wayland
 # their dialogs from the portal platform theme. Left alone, each draws its own dialog.
 export GTK_USE_PORTAL=1
 export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+# Qt 6 apps in the Mars theme: our plugin (src/mars-qt-theme) stands in for that portal theme
+export QT_PLUGIN_PATH=$HOME/.local/lib/qt6/plugins
 
 # Rust builds: sccache keeps compiled crates in one cache every build folder shares, so a
 # new folder doesn't compile every dependency again; mold links faster than the default.
