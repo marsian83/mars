@@ -224,15 +224,16 @@ EOF
 # The theme's files (the colours, fonts and corners Hyprland, the terminals, GTK and the browser
 # load from ~/.config/mars/theme): rendered from the chosen scheme, Mars's default until one is
 # picked. setup.sh renders them on a checkout; an installed system's account has them from here.
-if [ ! -e "$config/mars/theme/hypr.lua" ]; then
+if [ ! -e "$HOME/.config/mars/theme/hypr.lua" ]; then
   "$prefix/lib/mars/bin/mars-theme" render >/dev/null &&
     "$prefix/lib/mars/bin/mars-theme" gsettings >/dev/null
 fi
 
 # The terminal's Oh My Zsh and the plugins it loads aren't in the repos: cloned once into home
 # where Oh My Zsh looks for them, by a unit of their own so the login never waits on the network
-# (this one's processes end with it; setup.sh does the same on a checkout). One missing is
-# tried again at the next login.
+# (this one's processes end with it; setup.sh does the same on a checkout). The first that fails
+# stops the rest, which would make ~/.oh-my-zsh before Oh My Zsh is in it; they are tried again
+# at the next login.
 omz=$HOME/.oh-my-zsh
 zsh_clones=(ohmyzsh/ohmyzsh "$omz"
   Aloxaf/fzf-tab "$omz/custom/plugins/fzf-tab"
@@ -246,7 +247,7 @@ done
 if [ ${#missing[@]} -gt 0 ] && command -v git >/dev/null; then
   systemd-run --user --quiet --collect --unit=mars-zsh-fetch -p Description="Fetches Oh My Zsh and its plugins" \
     /bin/bash -c 'while [ $# -gt 1 ]; do
-        [ -e "$2" ] || git clone -q --depth 1 "https://github.com/$1.git" "$2"
+        [ -e "$2" ] || git clone -q --depth 1 "https://github.com/$1.git" "$2" || exit
         shift 2
       done' mars-zsh-fetch "${missing[@]}" 2>/dev/null
 fi

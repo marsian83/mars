@@ -91,7 +91,7 @@ boot() {
   else fail "mars-first-login ran" "$(systemctl --user show -p ActiveState -p Result -p ExecMainStatus mars-first-login.service | tr '\n' ' ')"; fi
 
   # the theme's files, which Hyprland's settings and the terminals load: rendered at first login
-  expect "the theme rendered at first login" test -e "${XDG_CONFIG_HOME:-$HOME/.config}/mars/theme/hypr.lua"
+  expect "the theme rendered at first login" test -e "$HOME/.config/mars/theme/hypr.lua"
   lines "no Hyprland config errors" "$(hyprctl configerrors 2>&1 | grep -v '^$')"
 
   # the units the preset turns on: enabled, and running (or a one-shot that ended well)
