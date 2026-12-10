@@ -298,7 +298,7 @@ listing the devices still use blocking jobs under their limits.
   names go 30 s after the walk starts (a file made since would never be found) or 2 s after the
   last search closes; a query after that walks again. A topic with no query only starts the walk.
 - Caches (`node_modules`, a folder holding `CACHEDIR.TAG`) are set aside and walked last, and
-  their files list after all others and lose first when more than 200 match. Git's ignore rules
+  their files list after all others and lose first when more than 1,000 match. Git's ignore rules
   aren't used: `ignore` never says what they left out, so finding it would take a second walk of
   everything.
 - It follows no symlinked folders and stops when the names take an eighth of the memory that was

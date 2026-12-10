@@ -1306,12 +1306,12 @@ names compare case-insensitively with digit runs as numbers ("IMG_2" before "IMG
   `{id: "", partial: true}`. Device scans run concurrently in `spawn_blocking` and are dropped
   with the follow.
 - List family `files.search/FILTER/PATH/QUERY` (PATH is the folder to search, one encoded
-  segment as in `files.folder`): up to 200 rows whose names hold QUERY, folders first then by
+  segment as in `files.folder`): the 1,000 rows at most whose names match QUERY closest, folders first then by
   modified, those in caches (`node_modules`, a folder with `CACHEDIR.TAG`) after all others. Core walks PATH's tree once and answers every query on it from the names: local disks
   only (no network share, removable drive or `/proc` below PATH), no symlinked folders followed,
   no hidden folders unless hidden files are shown. Rows join as list diffs while it walks; a last
   `{id: "", walking: true}` row says it is still walking, `{id: "", capped: true}` that it stopped
-  when the names took an eighth of the free memory (1 GiB at most). `files.search/FILTER/PATH`, with no query, starts the walk ahead of the
+  when the names took an eighth of the free memory (1 GiB at most), `{id: "", closest: 1000}` that more names matched than the rows it has. `files.search/FILTER/PATH`, with no query, starts the walk ahead of the
   first letter and has no rows. The walk stops 2 s after the last search topic is dropped. QUERY
   is trimmed by the ui; a new query is a new topic (the ui waits 50 ms after the last key).
 - List family `files.renaming/ID` and state family `files.renaming_state/ID` (ID: a token the

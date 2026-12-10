@@ -20,7 +20,7 @@ use super::special::SpecialDirs;
 use super::thumbs::ThumbnailCache;
 use crate::hub::Hub;
 use crate::util::jobs::StopFlag;
-use best::{Best, query_pattern};
+use best::{Best, MOST_RESULTS, query_pattern};
 use names::{Likelihood, Names, Reach};
 pub(super) use open::{OpenSearches, Searched};
 
@@ -61,10 +61,11 @@ fn ordered_rows(mut hits: Vec<Hit>, filter: &RowFilter, mime: &MimeDb) -> Vec<Va
         .collect()
 }
 
-fn last_row(reach: Option<Reach>) -> Option<Value> {
+fn last_row(reach: Option<Reach>, left_out_some: bool) -> Option<Value> {
     match reach {
         None => Some(json!({"id": "", "walking": true})),
         Some(Reach::Capped) => Some(json!({"id": "", "capped": true})),
+        Some(Reach::Whole) if left_out_some => Some(json!({"id": "", "closest": MOST_RESULTS})),
         Some(Reach::Whole) => None,
     }
 }
@@ -127,7 +128,7 @@ impl Search {
             })
             .collect();
         let mut rows = ordered_rows(hits, &self.filter, &self.mime);
-        rows.extend(last_row(reach));
+        rows.extend(last_row(reach, best.left_out_some()));
         if !stop.is_set() {
             self.hub.set_list(&self.topic, rows);
         }

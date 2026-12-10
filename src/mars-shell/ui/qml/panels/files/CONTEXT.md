@@ -52,7 +52,7 @@ Contract: `core/INTERFACE.md` section 3.1l `files`. The picker window itself is 
   without focus (`persistentSelection`): a menu holds the keys while it fades after "Go to
   Path…", and the selected path must still be replaced by what is typed next.
   Recents and search may end with a status row `{id: ""}` (`partial`: a drive was too slow;
-  `walking`: core is still reading the names; `capped`: the walk stopped early). `fileCount`
+  `walking`: core is still reading the names; `capped`: the walk stopped early; `closest`: that many rows of more that match). `fileCount`
   leaves it out; it is never chosen, drawn or walked by the keys, and `endNote` words it under
   the view.
 - Core always sends Pinned, even empty (its pin hint needs it); save and folder modes start

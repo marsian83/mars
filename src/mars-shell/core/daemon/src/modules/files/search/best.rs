@@ -6,7 +6,7 @@ use regex::bytes::{Regex, RegexBuilder};
 use super::names::{Likelihood, Match, Names};
 use crate::util::jobs::StopFlag;
 
-pub(super) const MOST_RESULTS: usize = 200;
+pub(super) const MOST_RESULTS: usize = 1_000;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Closeness {
@@ -32,6 +32,7 @@ pub(super) struct Best {
     query: Regex,
     chunks_read: usize,
     kept: BinaryHeap<Ranked>,
+    left_out: bool,
 }
 
 #[must_use]
@@ -59,11 +60,11 @@ fn rank(hit: &Match<'_>, likelihood: Likelihood) -> Rank {
     }
 }
 
-fn keep_closest(kept: &mut BinaryHeap<Ranked>, hit: &Match<'_>, likelihood: Likelihood) {
+fn keep_closest(kept: &mut BinaryHeap<Ranked>, hit: &Match<'_>, likelihood: Likelihood) -> bool {
     let rank = rank(hit, likelihood);
     let full = kept.len() == MOST_RESULTS;
     if full && kept.peek().is_some_and(|worst| rank >= worst.rank) {
-        return;
+        return true;
     }
     if full {
         kept.pop();
@@ -72,6 +73,7 @@ fn keep_closest(kept: &mut BinaryHeap<Ranked>, hit: &Match<'_>, likelihood: Like
         rank,
         path: hit.folder.join(hit.name),
     });
+    full
 }
 
 impl Best {
@@ -81,6 +83,7 @@ impl Best {
             query,
             chunks_read: 0,
             kept: BinaryHeap::new(),
+            left_out: false,
         }
     }
 
@@ -89,7 +92,7 @@ impl Best {
         self.chunks_read += chunks.len();
         for chunk in chunks.iter().take_while(|_| !stop.is_set()) {
             for hit in chunk.matches(&self.query) {
-                keep_closest(&mut self.kept, &hit, chunk.likelihood);
+                self.left_out |= keep_closest(&mut self.kept, &hit, chunk.likelihood);
             }
         }
     }
@@ -97,6 +100,11 @@ impl Best {
     #[must_use]
     pub(super) fn is_empty(&self) -> bool {
         self.kept.is_empty()
+    }
+
+    #[must_use]
+    pub(super) fn left_out_some(&self) -> bool {
+        self.left_out
     }
 
     pub(super) fn paths(&self) -> impl Iterator<Item = (Likelihood, &Path)> {
@@ -125,9 +133,12 @@ mod tests {
             likely.push(Path::new("a/b"), OsStr::new(&name));
         }
         likely.push(Path::new("a/b/c"), OsStr::new("notes.txt"));
-        names.add(likely);
         let mut best = Best::of(query_pattern("notes").unwrap());
         best.read_new(&names, &StopFlag::default());
+        assert!(!best.left_out_some());
+        names.add(likely);
+        best.read_new(&names, &StopFlag::default());
+        assert!(best.left_out_some());
         let kept: Vec<_> = best.paths().map(|(_, path)| path).collect();
         assert_eq!(kept.len(), MOST_RESULTS);
         assert!(kept.contains(&Path::new("a/b/c/notes.txt")));

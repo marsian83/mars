@@ -46,6 +46,7 @@ FocusScope {
     readonly property var endNotes: ({
         walking: "Still searching…",
         capped: "This folder has too many files to search them all. Open a smaller folder to search inside it.",
+        closest: `Showing the ${Format.number(lastRow?.closest ?? 0)} closest matches`,
         partial: "Some drives were too slow to list",
     })
     readonly property string endNote: fileCount === rowCount ? "" : endNotes[Object.keys(endNotes).find(kind => lastRow?.[kind])] ?? ""
