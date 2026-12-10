@@ -43,7 +43,7 @@ const ACTIONS: [(&str, &str, &[&str]); 5] = [
     ("session.hibernate", "systemctl", &["hibernate"]),
 ];
 
-pub(super) struct Session;
+pub struct Session;
 
 impl Module for Session {
     fn id(&self) -> &'static str {

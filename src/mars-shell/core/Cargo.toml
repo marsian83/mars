@@ -15,6 +15,7 @@ members = [
     "modules/media",
     "modules/record",
     "modules/secureboot",
+    "modules/session",
     "modules/startup",
     "modules/users",
     "modules/vpn",
@@ -55,6 +56,7 @@ mars-core-lock = { path = "modules/lock" }
 mars-core-media = { path = "modules/media" }
 mars-core-record = { path = "modules/record" }
 mars-core-secureboot = { path = "modules/secureboot" }
+mars-core-session = { path = "modules/session" }
 mars-core-startup = { path = "modules/startup" }
 mars-core-users = { path = "modules/users" }
 mars-core-vpn = { path = "modules/vpn" }

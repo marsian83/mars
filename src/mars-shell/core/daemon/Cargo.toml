@@ -18,6 +18,7 @@ mars-core-lock.workspace = true
 mars-core-media.workspace = true
 mars-core-record.workspace = true
 mars-core-secureboot.workspace = true
+mars-core-session.workspace = true
 mars-core-startup.workspace = true
 mars-core-users.workspace = true
 mars-core-vpn.workspace = true

@@ -981,6 +981,7 @@ dependencies = [
  "mars-core-proto",
  "mars-core-record",
  "mars-core-secureboot",
+ "mars-core-session",
  "mars-core-startup",
  "mars-core-testkit",
  "mars-core-users",
@@ -1232,6 +1233,20 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-session"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
