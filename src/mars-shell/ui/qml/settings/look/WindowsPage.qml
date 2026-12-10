@@ -262,6 +262,10 @@ SettingsPage {
             below: page.throwShown ? throwDemo : null
         }
     }
+    Gap {}
+    CornersRow {
+        run: page.run
+    }
 
     Header { text: "Always solid" }
     SettingsGroup {
