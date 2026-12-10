@@ -1020,6 +1020,7 @@ dependencies = [
  "mars-core-power",
  "mars-core-proto",
  "mars-core-record",
+ "mars-core-region",
  "mars-core-secureboot",
  "mars-core-session",
  "mars-core-settings",
@@ -1931,6 +1932,22 @@ dependencies = [
  "rustix",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-region"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

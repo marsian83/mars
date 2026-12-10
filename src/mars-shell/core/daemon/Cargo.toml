@@ -57,6 +57,7 @@ mars-core-polkit.workspace = true
 mars-core-portal.workspace = true
 mars-core-power.workspace = true
 mars-core-record.workspace = true
+mars-core-region.workspace = true
 mars-core-secureboot.workspace = true
 mars-core-session.workspace = true
 mars-core-settings.workspace = true

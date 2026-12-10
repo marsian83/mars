@@ -1,4 +1,3 @@
-mod region;
 mod store;
 mod terminal;
 mod test;
@@ -60,6 +59,7 @@ use mars_core_polkit::modules::polkit;
 use mars_core_portal::modules::portal;
 use mars_core_power::modules::power;
 use mars_core_record::modules::record;
+use mars_core_region::modules::region;
 use mars_core_secureboot::modules::secureboot;
 use mars_core_session::modules::session;
 use mars_core_settings::modules::settings;

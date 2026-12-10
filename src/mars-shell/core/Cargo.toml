@@ -54,6 +54,7 @@ members = [
     "modules/portal",
     "modules/power",
     "modules/record",
+    "modules/region",
     "modules/secureboot",
     "modules/session",
     "modules/settings",
@@ -143,6 +144,7 @@ mars-core-polkit = { path = "modules/polkit" }
 mars-core-portal = { path = "modules/portal" }
 mars-core-power = { path = "modules/power" }
 mars-core-record = { path = "modules/record" }
+mars-core-region = { path = "modules/region" }
 mars-core-secureboot = { path = "modules/secureboot" }
 mars-core-session = { path = "modules/session" }
 mars-core-settings = { path = "modules/settings" }
