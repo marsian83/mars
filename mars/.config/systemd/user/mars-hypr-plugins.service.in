@@ -5,6 +5,8 @@ Description=Hyprland plugins: build them for the Hyprland pacman just installed 
 [Service]
 Type=oneshot
 Slice=background.slice
+# builds into the prefix these units were rendered for
+Environment=MARS_PREFIX=@MARS_PREFIX@
 ExecStart=@MARS_PREFIX@/lib/mars/bin/mars-hypr-plugins after-update
 # A full rebuild on a slow laptop takes minutes, after waiting for a setup.sh run
 TimeoutStartSec=30min
