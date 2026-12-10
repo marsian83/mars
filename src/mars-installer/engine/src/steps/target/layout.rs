@@ -211,6 +211,21 @@ impl InstalledDisk {
     }
 }
 
+pub fn fstab_holds_every_line(fstab: &str, planned: &str) -> Result<(), String> {
+    let present: Vec<Vec<&str>> = fstab.lines().map(fstab_fields).collect();
+    match planned
+        .lines()
+        .find(|line| !present.contains(&fstab_fields(line)))
+    {
+        Some(missing) => Err(format!("it lacks {missing:?}")),
+        None => Ok(()),
+    }
+}
+
+fn fstab_fields(line: &str) -> Vec<&str> {
+    line.split_whitespace().collect()
+}
+
 fn only_partition(plan: &PlanBody, role: PartitionRole) -> Result<PlannedPartition, LayoutError> {
     let mut with_role = plan
         .partitions
@@ -300,5 +315,22 @@ mod tests {
             disk(Encryption::Off).esp.boot_mount_point(),
             ESP_MOUNT_POINT
         );
+    }
+
+    #[test]
+    fn a_used_fstab_may_hold_more_lines_but_not_fewer() {
+        let planned = disk(Encryption::Off).fstab(None);
+        let spaced = planned.replace('\t', "  ");
+        let with_a_data_disk =
+            format!("{spaced}# data\nUUID=d0d0 /data ext4 defaults,nofail 0 2\n");
+        assert_eq!(fstab_holds_every_line(&with_a_data_disk, &planned), Ok(()));
+        let without_home: String = planned
+            .lines()
+            .filter(|line| !line.contains("subvol=@home"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert!(fstab_holds_every_line(&without_home, &planned).is_err());
+        let other_options = planned.replace("compress=zstd:1", "compress=zstd:3");
+        assert!(fstab_holds_every_line(&other_options, &planned).is_err());
     }
 }

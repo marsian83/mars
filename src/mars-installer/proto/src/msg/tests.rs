@@ -2,6 +2,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::*;
+use crate::effect::DiskChange;
 use crate::effect::DiskEffect;
 use crate::effect::UnfinishedAction;
 use crate::failure::ErrorAction;
@@ -149,6 +150,27 @@ fn an_error_carries_its_code_step_effect_detail_and_actions_at_the_top() {
     assert_eq!(wire["step"], "write_image");
     assert_eq!(wire["disk_effect"]["t"], "unfinished");
     assert_eq!(wire["actions"], json!(["retry", "cancel"]));
+}
+
+#[test]
+fn a_repair_names_the_system_it_set_aside_and_the_startup_files_it_wrote() {
+    let effect = DiskEffect::ChangedSafely {
+        changes: vec![
+            DiskChange::SystemSetAside {
+                kept_as: "@old-20261210-120000".to_owned(),
+            },
+            DiskChange::StartupFilesWritten,
+        ],
+    };
+    let wire = serde_json::to_value(&effect).unwrap();
+    assert_eq!(
+        wire,
+        json!({"t": "changed_safely", "changes": [
+            {"t": "system_set_aside", "kept_as": "@old-20261210-120000"},
+            {"t": "startup_files_written"}
+        ]})
+    );
+    assert_eq!(serde_json::from_value::<DiskEffect>(wire).unwrap(), effect);
 }
 
 #[test]

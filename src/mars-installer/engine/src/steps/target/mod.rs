@@ -7,6 +7,7 @@ mod first_login;
 mod install_run;
 mod keyboard;
 pub mod layout;
+pub mod loader_entry;
 mod mounted;
 pub mod planned_table;
 mod release;

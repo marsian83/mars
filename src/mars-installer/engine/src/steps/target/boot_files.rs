@@ -73,16 +73,26 @@ impl Kernel {
     }
 
     #[must_use]
+    pub fn preset_path(&self) -> String {
+        format!("{MKINITCPIO_PRESETS}/{}.preset", self.package)
+    }
+
+    #[must_use]
     pub fn preset(&self, esp: &EspPlace) -> TargetEntry {
         system_files::shared_file(
-            &format!("{MKINITCPIO_PRESETS}/{}.preset", self.package),
+            &self.preset_path(),
             format!(
-                "ALL_kver=\"{}\"\nPRESETS=('default')\ndefault_uki=\"{}\"\n",
+                "ALL_kver=\"{}\"\nPRESETS=('default')\n{}\n",
                 self.image_in_boot(),
-                uki(esp)
+                uki_line(esp)
             ),
         )
     }
+}
+
+#[must_use]
+pub fn uki_line(esp: &EspPlace) -> String {
+    format!("default_uki=\"{}\"", uki(esp))
 }
 
 #[must_use]
@@ -162,9 +172,9 @@ pub fn image_config(disk: &InstalledDisk, kernel: &Kernel) -> Vec<TargetEntry> {
 }
 
 #[must_use]
-pub fn loader_entries(esp: &EspPlace) -> Vec<TargetEntry> {
+pub fn loader_entries(esp: &EspPlace, main_entry_file: String) -> Vec<TargetEntry> {
     let main = TargetEntry::File {
-        path: main_entry_path(esp),
+        path: main_entry_file,
         contents: main_entry().into_bytes(),
         access: Access::FatVolume,
     };
@@ -311,7 +321,7 @@ mod tests {
         assert_eq!(main_entry_path(&EspPlace::Ours), MAIN_ENTRY);
         assert_eq!(uki(&shared), "/boot/EFI/mars/mars.efi");
         assert_eq!(main_entry_path(&shared), "/boot/loader/entries/mars.conf");
-        let placed: Vec<String> = loader_entries(&shared)
+        let placed: Vec<String> = loader_entries(&shared, main_entry_path(&shared))
             .iter()
             .map(|entry| entry.path().to_owned())
             .collect();

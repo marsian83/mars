@@ -39,6 +39,7 @@ pub(super) fn install_answers(
         wifi_profile,
         copilot_key: answers.copilot_key.as_ref().map(copilot_key),
         hardware_clock: clock,
+        secure_boot_after_first_start: answers.secure_boot_after_first_start,
     }
 }
 
@@ -123,5 +124,10 @@ mod tests {
         let key = mapped.copilot_key.unwrap();
         assert_eq!(key.press, [125, 42, 110]);
         assert_eq!(key.default, CopilotDefault::RightCtrl);
+        assert!(!mapped.secure_boot_after_first_start);
+        let mut asked = answers();
+        asked.secure_boot_after_first_start = true;
+        let asked = install_answers(&asked, HardwareClock::Utc, None);
+        assert!(asked.secure_boot_after_first_start);
     }
 }

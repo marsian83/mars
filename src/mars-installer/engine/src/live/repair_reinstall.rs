@@ -5,9 +5,12 @@ use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+use mars_install_proto::DiskChange;
 use mars_install_proto::UnlockedMars;
 
 use super::live_steps::LiveSteps;
+use super::repair_disk::also_changed;
+use super::repair_disk::left_untouched;
 use super::repair_disk::refused;
 use super::repair_disk::untouched;
 use super::repair_steps::Writable;
@@ -41,6 +44,7 @@ const IMAGE_ROOT: &str = "repair-image";
 const SCRATCH: &str = "@reinstall-image";
 const NEW_ROOT: &str = "@reinstall-new";
 const ROOT: &str = "@";
+const OLD_ROOT_PREFIX: &str = "@old-";
 const IMAGE_FILE: &str = "root.img";
 const LOCALE_GEN_LIST: &str = "/etc/locale.gen";
 const CARRIED: [&str; 18] = [
@@ -82,14 +86,20 @@ impl LiveSteps {
         if let Err(error) = built.and(unmounted) {
             self.forget_scratch(&top).await;
             self.unmount_if_mounted(&top).await?;
-            return Err(error);
+            return Err(left_untouched(error));
         }
         let swapped = swap_roots(&top).await;
-        self.unmount_if_mounted(&top).await?;
-        swapped?;
-        let new = self.writable(unlocked).await?;
+        let unmounted = self.unmount_if_mounted(&top).await;
+        let set_aside = DiskChange::SystemSetAside { kept_as: swapped? };
+        unmounted.map_err(also_changed(set_aside.clone()))?;
+        let new = self
+            .writable(unlocked)
+            .await
+            .map_err(also_changed(set_aside.clone()))?;
         let finished = self.settle_new_root(&new).await;
-        self.done_writing(&new, finished).await
+        self.done_writing(&new, finished)
+            .await
+            .map_err(also_changed(set_aside))
     }
 
     async fn mount_writable_top(&self, old: &Writable) -> Result<PathBuf, StepError> {
@@ -315,27 +325,32 @@ async fn carry_accounts(old_root: &Path, new_root: &Path) -> Result<(), StepErro
     Ok(())
 }
 
-async fn swap_roots(top: &Path) -> Result<(), StepError> {
+async fn swap_roots(top: &Path) -> Result<String, StepError> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    let kept = top.join(format!("@old-{}", stamp(now)));
+    let kept_as = format!("{OLD_ROOT_PREFIX}{}", stamp(now));
+    let kept = top.join(&kept_as);
     let root = top.join(ROOT);
     tokio::fs::rename(&root, &kept)
         .await
         .map_err(|error| failed("setting the old system aside", &error))?;
-    if let Err(error) = tokio::fs::rename(top.join(NEW_ROOT), &root).await {
-        let put_back = tokio::fs::rename(&kept, &root).await;
-        return Err(match put_back {
-            Ok(()) => failed("putting the new system in place", &error),
-            Err(stuck) => failed(
+    let Err(error) = tokio::fs::rename(top.join(NEW_ROOT), &root).await else {
+        return Ok(kept_as);
+    };
+    match tokio::fs::rename(&kept, &root).await {
+        Ok(()) => Err(failed("putting the new system in place", &error)),
+        Err(stuck) => {
+            let failure = failed(
                 &format!(
                     "putting the new system in place failed ({error}) and the old one stays at {}",
                     kept.display()
                 ),
                 &stuck,
-            ),
-        });
+            );
+            Err(also_changed(DiskChange::SystemSetAside { kept_as })(
+                failure,
+            ))
+        }
     }
-    Ok(())
 }

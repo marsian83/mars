@@ -267,6 +267,7 @@ fn answers() -> InstallAnswers {
             default: CopilotDefault::RightCtrl,
         }),
         hardware_clock: HardwareClock::Local,
+        secure_boot_after_first_start: true,
     }
 }
 

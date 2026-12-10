@@ -19,10 +19,12 @@ use crate::journal::Phase;
 use crate::journal::StepName;
 use crate::state::Confirmed;
 use crate::steps::FirmwareEntry;
+use crate::steps::Scope;
 use crate::steps::StepError;
 use crate::steps::StepErrorCode;
 use crate::steps::apply;
 use crate::steps::boot_setup;
+use crate::steps::boot_setup::BootSetup;
 use crate::steps::checks;
 use crate::steps::checks::Expected;
 use crate::steps::esp_windows;
@@ -110,7 +112,12 @@ impl LiveSteps {
         let session = the_session(&mut held, &erased)?;
         let disk = session.installed_disk(&install.plan, &erased)?;
         let installed = session.installed(&erased)?;
-        boot_setup::set_up_boot(&self.ctx, &installed.target, &disk, installed.swap).await?;
+        let setup = BootSetup {
+            disk: &disk,
+            swap: installed.swap,
+            scope: Scope::Fresh,
+        };
+        boot_setup::set_up_boot(&self.ctx, &installed.target, &setup).await?;
         let Some(windows_esp) = WindowsEsp::of(&disk) else {
             return Ok(());
         };
@@ -156,6 +163,7 @@ impl LiveSteps {
                 packages: &installed.packages,
                 swap: installed.swap,
                 windows_esp: windows_esp.as_ref(),
+                scope: Scope::Fresh,
             };
             checks::check_install(&self.ctx, &installed.target, &live_run(), &disk, &expected)
                 .await

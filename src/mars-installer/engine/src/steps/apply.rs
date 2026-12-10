@@ -63,6 +63,7 @@ pub struct InstallAnswers {
     pub wifi_profile: Option<PathBuf>,
     pub copilot_key: Option<CopilotKey>,
     pub hardware_clock: HardwareClock,
+    pub secure_boot_after_first_start: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +105,7 @@ pub async fn apply_answers<R: Runner, D: Devices>(
         owner: user,
         theme: answers.theme.as_ref(),
         copilot_key: answers.copilot_key.as_ref(),
+        secure_boot_after_first_start: answers.secure_boot_after_first_start,
     };
     files.place(first_login.entries()).await?;
     let verify_fstab = target.chrooted(FINDMNT, &["--verify", "--tab-file", "/etc/fstab"], QUICK);

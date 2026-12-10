@@ -14,6 +14,7 @@ use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::Scope;
 use super::StepContext;
 use super::StepError;
 use super::StepErrorCode;
@@ -247,7 +248,7 @@ async fn settle_filesystem<R: Runner, D: Devices>(
         RESIZE_TIMEOUT,
     );
     tool::succeeded(runner, &grow, effect).await?;
-    target_mounts::check_subvolume_set(ctx, top_level, effect).await?;
+    target_mounts::check_subvolume_set(ctx, top_level, Scope::Fresh, effect).await?;
     let set_default = ToolCall::write(
         BTRFS,
         &["subvolume", "set-default", TOP_LEVEL_ID, &path],

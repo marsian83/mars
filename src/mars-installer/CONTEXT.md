@@ -122,7 +122,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
   root is locked. `/var/lib/mars-tripwire/known.json` is deleted, so the tripwire's first scan
   on the new system records the account's groups instead of asking about them.
 - First-login files, byte for byte: `~/.local/state/mars/welcome.json` = `{"stage":"first"}`
-  and a newline; `~/.config/mars/settings.toml` = the `[theme]` table when a scheme was picked,
+  and a newline, or `{"stage":"first","hidden":["secureboot"]}` when the person said no to
+  Secure Boot after the first start (the Welcome's own format: a hidden row keeps its Undo); `~/.config/mars/settings.toml` = the `[theme]` table when a scheme was picked,
   then `[features]` / `off = ["dictation"]` (what setup.sh writes on a new machine);
   `~/.local/state/mars/copilot-key.json` only for a pressed key, `{"version":1,...}` in the
   field order hypr/.config/hypr/copilot-key.lua reads (a device name with `"` or `\` is refused:
@@ -206,7 +207,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
   (`SystemView.power_supplies`).
 - The `test-hooks` feature (`cargo build --release -p mars-installd --features test-hooks`, the
   vmtest ISO's engine only) also reads `/run/mars-install/test-hooks/pause`: one line, `before
-  <step>` (checked as each step starts) or `phase <phase>` (checked as the journal reaches it).
+  <step>` (checked as each step starts) or `phase <phase>` (checked after each write of the
+  on-disk journal or the NVRAM record that leaves it at that phase, whichever comes first).
   The engine writes `paused` beside it and waits until `pause` is gone. A release build compiles
   the hooks to nothing (`test_hooks/production.rs`).
 - B1, B2 and B3 run as their own sandboxed units and leave `medium.json`, `luks.json` and
@@ -251,7 +253,22 @@ the state carries `repair` (absent outside repair) and the phase `repairing`.
   swap file), every write below is refused `mars_hibernated`: start Mars and shut it down.
 - `fix_startup`: rebuilds and signs the boot images and our loader (`set_up_boot`), runs the
   post-install checks, then makes the firmware entry with its snapshot and restore (a journal in
-  the engine's work folder, never on the ESP).
+  the engine's work folder, never on the ESP). Both run with `Scope::Repair`, for a system that
+  has been in use:
+  - the main entry is rewritten under the name it has: `mars+N[-M].conf` while an update is on
+    trial keeps its counter (mars-undo's), so no second `mars.conf` appears; two main entries
+    are refused;
+  - the kernel is the one a package installed (its `vmlinuz` in pacman's local database; a
+    folder kernel-modules-hook kept is not) and, among several (`linux-lts` beside), the one whose
+    preset builds `mars.efi`;
+  - a splash theme the person chose stays; the swap file is neither made again nor checked;
+  - the checks leave out what normal use changes (key slots, splash, swap file, packages,
+    update stamps) and allow what use and undo leave: `@old-*`, `@undone-*` and other top-level
+    subvolumes beside the layout's, fstab lines beside ours (ours must all be there, compared
+    field by field), undo entries and a counted main entry (bootctl's default may be the undo
+    entry, as mars-undo means it to be once the update is out of tries), and EFI files that
+    aren't ours unsigned. The table is read from the disk itself, so partitions beside ours are
+    the plan's. A fresh install's checks are unchanged.
 - `undo_to_snapshot{snapshot, when}`: only a listed point (`not_offered` otherwise). Arms the
   undo with the system's own `mars-undo undo-to N` in a chroot, so the next start runs the undo
   entry and its initrd does the swap. While an update is on trial (the main entry counted) only
@@ -263,6 +280,9 @@ the state carries `repair` (absent outside repair) and the phase `repairing`.
   their groups and their seats in system groups), sets the old `@` aside as `@old-<UTC date>`,
   puts the new one in as `@`, then machine packages, boot, checks and firmware entry as above.
   `/home` and every other subvolume stay as they are. Progress comes as the task's `progress`.
+- A failed repair says what it changed: before the swap nothing (`untouched`, the scratch
+  subvolumes are deleted); after it `changed_safely` with `system_set_aside{kept_as}` first;
+  from the boot setup on, `startup_files_written`. Never `unfinished`: the disk is not erased.
 - A task runs alone: `repair.task` is `{job, status}` with `status.state` `running` (with
   `progress`), `done` or `failed` (with a `failure` like the install's). While it runs every
   other repair action, `restart` and `power_off` are refused (`busy` / `wrong_state`).

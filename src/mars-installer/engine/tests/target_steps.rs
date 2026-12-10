@@ -12,8 +12,10 @@ use mars_install_proto::PartitionRole;
 use mars_install_proto::PlannedPartition;
 use mars_installd::runner::Effect;
 use mars_installd::runner::FakeRunner;
+use mars_installd::steps::Scope;
 use mars_installd::steps::StepError;
 use mars_installd::steps::StepErrorCode;
+use mars_installd::steps::boot_setup::BootSetup;
 use mars_installd::steps::boot_setup::set_up_boot;
 use mars_installd::steps::machine_packages::OfflineStore;
 use mars_installd::steps::machine_packages::install_machine_packages;
@@ -82,6 +84,7 @@ fn first_login_files_are_written_byte_for_byte() {
         owner: owner_of(root.path()),
         theme: Some(&theme),
         copilot_key: Some(&key),
+        secure_boot_after_first_start: true,
     };
     runtime()
         .block_on(target.place(first_login.entries()))
@@ -120,6 +123,29 @@ fn first_login_files_are_written_byte_for_byte() {
 }
 
 #[test]
+fn a_no_to_secure_boot_hides_its_welcome_row() {
+    let root = TempDir::new().unwrap();
+    let target = TargetSystem::new(root.path().display().to_string());
+    let first_login = FirstLogin {
+        home: HOME,
+        owner: owner_of(root.path()),
+        theme: None,
+        copilot_key: None,
+        secure_boot_after_first_start: false,
+    };
+    runtime()
+        .block_on(target.place(first_login.entries()))
+        .unwrap();
+    let welcome = root
+        .path()
+        .join("home/alice/.local/state/mars/welcome.json");
+    assert_eq!(
+        fs::read_to_string(welcome).unwrap(),
+        "{\"stage\":\"first\",\"hidden\":[\"secureboot\"]}\n"
+    );
+}
+
+#[test]
 fn placing_again_without_a_copilot_key_removes_the_old_record() {
     let root = TempDir::new().unwrap();
     let target = TargetSystem::new(root.path().display().to_string());
@@ -132,6 +158,7 @@ fn placing_again_without_a_copilot_key_removes_the_old_record() {
         owner,
         theme: Some(&theme),
         copilot_key: Some(&key),
+        secure_boot_after_first_start: true,
     };
     runtime.block_on(target.place(with_key.entries())).unwrap();
     let without_key = FirstLogin {
@@ -162,6 +189,7 @@ fn placing_never_follows_a_link_out_of_the_target() {
         owner: owner_of(root.path()),
         theme: Some(&theme),
         copilot_key: None,
+        secure_boot_after_first_start: true,
     };
     assert!(
         runtime()
@@ -540,8 +568,23 @@ impl BootRun {
         runner: FakeRunner,
         swap: Option<SwapFile>,
     ) -> (FakeRunner, Result<(), StepError>) {
+        self.set_up_in(runner, swap, Scope::Fresh)
+    }
+
+    fn set_up_in(
+        &self,
+        runner: FakeRunner,
+        swap: Option<SwapFile>,
+        scope: Scope,
+    ) -> (FakeRunner, Result<(), StepError>) {
         let context = support::context(runner, None, self.work.path());
-        let result = runtime().block_on(set_up_boot(&context, &self.target(), &whole_disk(), swap));
+        let disk = whole_disk();
+        let setup = BootSetup {
+            disk: &disk,
+            swap,
+            scope,
+        };
+        let result = runtime().block_on(set_up_boot(&context, &self.target(), &setup));
         (context.runner, result)
     }
 }
@@ -633,4 +676,98 @@ fn boot_setup_refuses_signing_keys_kept_outside_boot_state() {
         StepErrorCode::VerifyFailed
     ));
     assert!(runner.calls().is_empty());
+}
+
+impl BootRun {
+    fn put_kernel(&self, version: &str, package: &str) {
+        self.put(
+            &format!("/usr/lib/modules/{version}/pkgbase"),
+            &format!("{package}\n"),
+        );
+        self.put(
+            &format!("/usr/lib/modules/{version}/vmlinuz"),
+            "kernel image",
+        );
+        self.put(
+            &format!("/var/lib/pacman/local/{package}-{version}-1/files"),
+            &format!("%FILES%\nusr/\nusr/lib/modules/{version}/vmlinuz\n"),
+        );
+    }
+
+    fn used_system() -> Self {
+        let boot = Self::new("[Daemon]\nTheme=spinner\n");
+        boot.put_kernel("6.18.1-zen1-1-zen", "linux-zen");
+        boot.put_kernel("6.12.9-1-lts", "linux-lts");
+        boot.put("/usr/lib/modules/6.18.0-zen1-1-zen/pkgbase", "linux-zen\n");
+        boot.put(
+            "/usr/lib/modules/6.18.0-zen1-1-zen/vmlinuz",
+            "kept by the modules hook",
+        );
+        boot.put(
+            "/etc/mkinitcpio.d/linux-lts.preset",
+            "ALL_kver=\"/boot/vmlinuz-linux-lts\"\nPRESETS=('default' 'fallback')\n",
+        );
+        boot.put(
+            "/efi/loader/entries/mars+2-1.conf",
+            "title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n",
+        );
+        boot.put(
+            "/efi/loader/entries/mars-undo-12.conf",
+            "title Undo\nsort-key mars-2-undo\nuki /EFI/mars/undo-12.efi\n",
+        );
+        boot
+    }
+
+    fn repair_lines(&self) -> Vec<String> {
+        let mut lines = self.expected_lines(SwapFile { bytes: 0 });
+        lines.pop();
+        lines
+    }
+}
+
+#[test]
+fn repair_can_not_tell_the_kernel_apart_without_mars_s_preset() {
+    let boot = BootRun::used_system();
+    let (runner, result) = boot.set_up_in(boot.runner(SwapFile { bytes: 0 }), None, Scope::Repair);
+    assert!(matches!(
+        result.unwrap_err().code,
+        StepErrorCode::VerifyFailed
+    ));
+    assert_eq!(runner.command_lines(), boot.repair_lines()[..1]);
+}
+
+#[test]
+#[ignore = "it places root-owned files, so it runs only as root"]
+fn repair_rewrites_the_counted_main_entry_and_leaves_a_chosen_splash() {
+    let boot = BootRun::used_system();
+    boot.put(
+        "/etc/mkinitcpio.d/linux-zen.preset",
+        "ALL_kver=\"/boot/vmlinuz-linux-zen\"\nPRESETS=('default')\ndefault_uki=\"/efi/EFI/mars/mars.efi\"\n",
+    );
+    boot.put("/efi/loader/entries/mars+2-1.conf", "title Broken\n");
+    let (runner, result) = boot.set_up_in(boot.runner(SwapFile { bytes: 0 }), None, Scope::Repair);
+    result.unwrap();
+    assert_eq!(runner.command_lines(), boot.repair_lines());
+    assert_eq!(
+        boot.read("/efi/loader/entries/mars+2-1.conf"),
+        "title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n"
+    );
+    assert!(
+        !boot
+            .root
+            .path()
+            .join("efi/loader/entries/mars.conf")
+            .exists()
+    );
+    assert!(
+        boot.root
+            .path()
+            .join("efi/loader/entries/mars-undo-12.conf")
+            .exists()
+    );
+    assert_eq!(
+        boot.read("/etc/plymouth/plymouthd.conf"),
+        "[Daemon]\nTheme=spinner\n"
+    );
+    assert_eq!(boot.read("/boot/vmlinuz-linux-zen"), "kernel image");
 }

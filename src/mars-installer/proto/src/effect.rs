@@ -34,6 +34,10 @@ pub enum DiskChange {
     FirmwareEntryAdded {
         number: u16,
     },
+    StartupFilesWritten,
+    SystemSetAside {
+        kept_as: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

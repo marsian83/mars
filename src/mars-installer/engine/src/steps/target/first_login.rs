@@ -7,6 +7,8 @@ use super::entries::TargetEntry;
 const FILE_MODE: u32 = 0o644;
 const FOLDER_MODE: u32 = 0o755;
 const WELCOME_STAGE: &str = "{\"stage\":\"first\"}\n";
+const WELCOME_STAGE_WITHOUT_SECURE_BOOT: &str =
+    "{\"stage\":\"first\",\"hidden\":[\"secureboot\"]}\n";
 const FEATURES_TABLE: &str = "[features]\noff = [\"dictation\"]\n";
 const DEVICE_NAME_BREAKERS: [char; 2] = ['"', '\\'];
 const COPILOT_RECORD_VERSION: u32 = 1;
@@ -49,6 +51,7 @@ pub struct FirstLogin<'answers> {
     pub owner: Owner,
     pub theme: Option<&'answers ThemeChoice>,
     pub copilot_key: Option<&'answers CopilotKey>,
+    pub secure_boot_after_first_start: bool,
 }
 
 impl ThemeChoice {
@@ -133,7 +136,7 @@ impl FirstLogin<'_> {
             },
             TargetEntry::File {
                 path: format!("{state}/welcome.json"),
-                contents: WELCOME_STAGE.as_bytes().to_vec(),
+                contents: self.welcome_stage().as_bytes().to_vec(),
                 access,
             },
         ];
@@ -147,6 +150,14 @@ impl FirstLogin<'_> {
             None => TargetEntry::Absent { path: copilot_path },
         });
         entries
+    }
+
+    fn welcome_stage(&self) -> &'static str {
+        if self.secure_boot_after_first_start {
+            WELCOME_STAGE
+        } else {
+            WELCOME_STAGE_WITHOUT_SECURE_BOOT
+        }
     }
 }
 

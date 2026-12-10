@@ -18,6 +18,7 @@ use super::live_steps::journal_failed;
 use super::repair_disk;
 use super::repair_disk::MarsDisk;
 use super::repair_disk::refused;
+use super::repair_disk::startup_files_written;
 use super::repair_disk::untouched;
 use crate::journal::DiskJournal;
 use crate::journal::InstallId;
@@ -34,9 +35,11 @@ use crate::state::ProgressSink;
 use crate::state::RepairSteps;
 use crate::state::UnlockFailed;
 use crate::steps::FirmwareEntry;
+use crate::steps::Scope;
 use crate::steps::StepError;
 use crate::steps::StepErrorCode;
 use crate::steps::boot_setup;
+use crate::steps::boot_setup::BootSetup;
 use crate::steps::checks;
 use crate::steps::checks::Expected;
 use crate::steps::firmware_entry;
@@ -45,10 +48,10 @@ use crate::steps::nodes;
 use crate::steps::target;
 use crate::steps::target::InstallRun;
 use crate::steps::target::InstalledDisk;
-use crate::steps::target::SwapFile;
 use crate::steps::target::TargetSystem;
 use crate::steps::target::layout::ESP_MOUNT_POINT;
-use crate::steps::target::layout::SWAP_FILE;
+use crate::steps::target::loader_entry;
+use crate::steps::target::loader_entry::MarsEntry;
 use crate::steps::tool;
 
 const CRYPTSETUP: &str = "/usr/bin/cryptsetup";
@@ -69,7 +72,6 @@ const HISTORY: &str = "@boot-state/history.json";
 const SWAP_IN_TOP: &str = "@swap/swapfile";
 const VCONSOLE: &str = "/etc/vconsole.conf";
 const LOADER_ENTRIES: &str = "/loader/entries";
-const COUNTED_MAIN_ENTRY: &str = "mars+";
 const HIBERNATE_LOCATION: &str =
     "firmware/efi/efivars/HibernateLocation-8cf2644b-4b0b-428f-9387-6d876050dc67";
 
@@ -229,25 +231,31 @@ impl LiveSteps {
 
     pub(super) async fn boot_and_check(&self, writable: &Writable) -> Result<(), StepError> {
         let target = &writable.target;
-        let swap = tokio::fs::metadata(target.host_path(SWAP_FILE))
+        let setup = BootSetup {
+            disk: &writable.disk,
+            swap: None,
+            scope: Scope::Repair,
+        };
+        boot_setup::set_up_boot(&self.ctx, target, &setup)
             .await
-            .ok()
-            .map(|swap| SwapFile { bytes: swap.len() });
-        boot_setup::set_up_boot(&self.ctx, target, &writable.disk, swap).await?;
+            .map_err(startup_files_written)?;
         let console_keymap = console_keymap(target).await;
         let expected = Expected {
             console_keymap: &console_keymap,
             packages: &[],
-            swap,
+            swap: None,
             windows_esp: None,
+            scope: Scope::Repair,
         };
         let run = InstallRun {
             folder: InstallRun::LIVE.to_owned(),
         };
         checks::check_install(&self.ctx, target, &run, &writable.disk, &expected)
             .await
-            .map_err(check_failed)?;
-        self.firmware_entry(writable).await
+            .map_err(|failed| startup_files_written(check_failed(failed)))?;
+        self.firmware_entry(writable)
+            .await
+            .map_err(startup_files_written)
     }
 
     async fn firmware_entry(&self, writable: &Writable) -> Result<(), StepError> {
@@ -293,11 +301,15 @@ impl LiveSteps {
         let entries = target.host_path(&format!("{ESP_MOUNT_POINT}{LOADER_ENTRIES}"));
         let names = entry_names(Path::new(&entries)).await;
         let undo_entry = format!("mars-undo-{snapshot}.conf");
-        let on_trial = names
-            .iter()
-            .any(|name| name.starts_with(COUNTED_MAIN_ENTRY));
+        let on_trial = names.iter().any(|name| {
+            loader_entry::mars_entry(name) == Some(MarsEntry::Main)
+                && loader_entry::entry_id(name) != *name
+        });
         let call = if on_trial {
-            if !names.contains(&undo_entry) {
+            if !names
+                .iter()
+                .any(|name| loader_entry::entry_id(name) == undo_entry)
+            {
                 return Err(refused(
                     StepErrorCode::ToolFailed,
                     format!(

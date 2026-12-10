@@ -10,6 +10,7 @@ use mars_install_proto::PartitionRole;
 use mars_install_proto::PlannedPartition;
 use mars_installd::runner::Effect;
 use mars_installd::runner::FakeRunner;
+use mars_installd::steps::Scope;
 use mars_installd::steps::StepErrorCode;
 use mars_installd::steps::checks::Check;
 use mars_installd::steps::checks::CheckFailed;
@@ -49,10 +50,19 @@ struct Install {
     disk: InstalledDisk,
     packages: Vec<String>,
     breaks: Option<Check>,
+    used: bool,
 }
 
 impl Install {
     fn new(breaks: Option<Check>) -> Self {
+        Self::made(breaks, false)
+    }
+
+    fn used(breaks: Option<Check>) -> Self {
+        Self::made(breaks, true)
+    }
+
+    fn made(breaks: Option<Check>, used: bool) -> Self {
         let install = Self {
             root: TempDir::new().unwrap(),
             run: TempDir::new().unwrap(),
@@ -60,6 +70,7 @@ impl Install {
             disk: disk(),
             packages: vec!["mesa".to_owned()],
             breaks,
+            used,
         };
         install.write_files();
         install
@@ -86,6 +97,11 @@ impl Install {
         } else {
             fstab
         };
+        let fstab = if self.used {
+            format!("{fstab}UUID=d0d0d0d0\t/data\text4\tdefaults,nofail\t0 2\n")
+        } else {
+            fstab
+        };
         self.put("/etc/fstab", fstab.as_bytes());
         let cmdline = format!("{}\n", self.disk.kernel_cmdline());
         self.put(boot_files::KERNEL_CMDLINE, cmdline.as_bytes());
@@ -95,7 +111,7 @@ impl Install {
             boot_files::mkinitcpio_hooks(&self.disk)
         };
         self.put(boot_files::MKINITCPIO_DROP_IN, hooks.as_bytes());
-        let splash: &[u8] = if self.broken(Check::Splash) {
+        let splash: &[u8] = if self.broken(Check::Splash) || self.used {
             b"[Daemon]\nTheme=mars\nShowDelay=0\n"
         } else {
             b"[Daemon]\nTheme=mars\nShowDelay=0\nDeviceScale=1\n"
@@ -112,7 +128,18 @@ impl Install {
             boot_files::LOADER_CONF,
             boot_files::loader_conf(&EspPlace::Ours).as_bytes(),
         );
-        self.put(boot_files::MAIN_ENTRY, boot_files::main_entry().as_bytes());
+        if self.used {
+            self.put(
+                "/efi/loader/entries/mars+2-1.conf",
+                boot_files::main_entry().as_bytes(),
+            );
+            self.put(
+                "/efi/loader/entries/mars-undo-12.conf",
+                b"title Undo the update\nsort-key mars-2-undo\nuki /EFI/mars/undo-12.efi\n",
+            );
+        } else {
+            self.put(boot_files::MAIN_ENTRY, boot_files::main_entry().as_bytes());
+        }
         let swap_bytes = if self.broken(Check::SwapFile) {
             SWAP_BYTES - MIB
         } else {
@@ -125,7 +152,7 @@ impl Install {
             .unwrap()
             .set_len(swap_bytes)
             .unwrap();
-        let sig_level = if self.broken(Check::Packages) {
+        let sig_level = if self.broken(Check::Packages) || self.used {
             "Never"
         } else {
             "Required DatabaseOptional"
@@ -135,7 +162,7 @@ impl Install {
         );
         self.put("/etc/pacman.conf", pacman_conf.as_bytes());
         self.put("/etc/.updated", b"");
-        if !self.broken(Check::UpdateDone) {
+        if !self.broken(Check::UpdateDone) && !self.used {
             self.put("/var/.updated", b"");
         }
     }
@@ -183,7 +210,7 @@ impl Install {
         runner.reply(
             &format!("/usr/bin/cryptsetup luksDump --dump-json-metadata {partition}"),
             0,
-            &luks_metadata(self.broken(Check::LuksSlots)),
+            &luks_metadata(self.broken(Check::LuksSlots) || self.used),
         );
         runner.reply(
             &target
@@ -197,6 +224,11 @@ impl Install {
             "Success, no errors or warnings detected\n",
         );
         let listed_default = !self.broken(Check::Loader);
+        let undo_entry = if self.used {
+            ",{\"type\":\"type1\",\"source\":\"esp\",\"id\":\"mars-undo-12.conf\",\"isDefault\":false}"
+        } else {
+            ""
+        };
         runner.reply(
             &target
                 .chrooted(
@@ -207,13 +239,13 @@ impl Install {
                 .script_key(),
             0,
             &format!(
-                "[{{\"type\":\"type1\",\"source\":\"esp\",\"id\":\"mars.conf\",\"title\":\"Mars Linux\",\"isDefault\":{listed_default},\"isSelected\":false}}]\n"
+                "[{{\"type\":\"type1\",\"source\":\"esp\",\"id\":\"mars.conf\",\"title\":\"Mars Linux\",\"isDefault\":{listed_default},\"isSelected\":false}}{undo_entry}]\n"
             ),
         );
         runner.reply(
             &format!("/usr/bin/btrfs subvolume list {}", target.root()),
             0,
-            &subvolume_list(self.broken(Check::Subvolumes)),
+            &subvolume_list(self.broken(Check::Subvolumes), self.used),
         );
         let keymap = if self.broken(Check::StartupKeymap) {
             "usr/share/kbd/keymaps/i386/qwertz/de.map.gz"
@@ -233,11 +265,16 @@ impl Install {
         } else {
             "\u{2713} /efi/EFI/BOOT/BOOTX64.EFI is signed"
         };
+        let unsigned_tool = if self.used {
+            "\u{2717} /efi/EFI/tools/shell.efi is not signed\n"
+        } else {
+            ""
+        };
         runner.reply(
             &target.chrooted("/usr/bin/sbctl", &["verify"], ANY).script_key(),
             0,
             &format!(
-                "Verifying file database and EFI images in /efi...\n\u{2713} /efi/EFI/mars/mars.efi is signed\n\u{2713} /efi/EFI/systemd/systemd-bootx64.efi is signed\n{loader_mark}\n"
+                "Verifying file database and EFI images in /efi...\n{unsigned_tool}\u{2713} /efi/EFI/mars/mars.efi is signed\n\u{2713} /efi/EFI/systemd/systemd-bootx64.efi is signed\n{loader_mark}\n"
             ),
         );
         runner.reply(
@@ -286,15 +323,24 @@ impl Install {
     }
 
     async fn check(&self) -> Result<(), CheckFailed> {
+        self.check_in(Scope::Fresh).await
+    }
+
+    async fn check_in(&self, scope: Scope) -> Result<(), CheckFailed> {
         let context = support::context(self.runner(), Some(self.table()), self.work.path());
         let run = InstallRun {
             folder: self.run.path().display().to_string(),
         };
+        let swap = match scope {
+            Scope::Fresh => Some(SwapFile { bytes: SWAP_BYTES }),
+            Scope::Repair => None,
+        };
         let expected = Expected {
             console_keymap: "us",
             packages: &self.packages,
-            swap: Some(SwapFile { bytes: SWAP_BYTES }),
+            swap,
             windows_esp: None,
+            scope,
         };
         check_install(&context, &self.target(), &run, &self.disk, &expected).await
     }
@@ -372,7 +418,7 @@ fn luks_metadata(temporary_slot_left: bool) -> String {
     )
 }
 
-fn subvolume_list(missing_one: bool) -> String {
+fn subvolume_list(missing_one: bool, used: bool) -> String {
     let names = [
         "@",
         "@home",
@@ -381,12 +427,21 @@ fn subvolume_list(missing_one: bool) -> String {
         "@cache",
         "@swap",
         "@boot-state",
+        "@old-20261201-090000",
+        "@undone-20261205-180000",
     ];
-    let kept = if missing_one { &names[..6] } else { &names[..] };
-    kept.iter()
+    let layout_count = if missing_one { 6 } else { 7 };
+    let left_by_use: &[&str] = if used { &names[7..] } else { &[] };
+    let mut listing: String = names[..layout_count]
+        .iter()
+        .chain(left_by_use)
         .enumerate()
         .map(|(index, name)| format!("ID {} gen 12 top level 5 path {name}\n", 256 + index))
-        .collect()
+        .collect();
+    if used {
+        listing.push_str("ID 300 gen 40 top level 258 path @snapshots/12/snapshot\n");
+    }
+    listing
 }
 
 fn pe_image(sections: &[(&str, &[u8])]) -> Vec<u8> {
@@ -522,6 +577,7 @@ fn a_tool_that_times_out_fails_its_check() {
         packages: &install.packages,
         swap: Some(SwapFile { bytes: SWAP_BYTES }),
         windows_esp: None,
+        scope: Scope::Fresh,
     };
     let failed = runtime()
         .block_on(check_install(
@@ -548,6 +604,7 @@ fn checks_only_read() {
         packages: &install.packages,
         swap: Some(SwapFile { bytes: SWAP_BYTES }),
         windows_esp: None,
+        scope: Scope::Fresh,
     };
     runtime()
         .block_on(check_install(
@@ -593,5 +650,76 @@ fn a_boot_image_listed_by_itself_fails() {
     let install = Install::new(None);
     install.put("/efi/EFI/Linux/other.efi", b"MZ");
     let failed = runtime().block_on(install.check()).unwrap_err();
+    assert_eq!(failed.check, Check::Loader);
+}
+
+const REPAIR_CHECKS: [Check; 12] = [
+    Check::LuksHeader,
+    Check::Table,
+    Check::Subvolumes,
+    Check::Fstab,
+    Check::BootImageConfig,
+    Check::BootImage,
+    Check::BootImageCmdline,
+    Check::BootImageKernel,
+    Check::BootImageOs,
+    Check::StartupKeymap,
+    Check::Loader,
+    Check::Signatures,
+];
+
+#[test]
+fn a_system_in_use_passes_the_repair_checks_and_never_the_fresh_ones() {
+    let install = Install::used(None);
+    let runtime = runtime();
+    runtime.block_on(install.check_in(Scope::Repair)).unwrap();
+    assert!(runtime.block_on(install.check_in(Scope::Fresh)).is_err());
+}
+
+#[test]
+fn repair_still_fails_each_check_it_is_responsible_for() {
+    let runtime = runtime();
+    for check in REPAIR_CHECKS {
+        let install = Install::used(Some(check));
+        let failed = runtime
+            .block_on(install.check_in(Scope::Repair))
+            .unwrap_err();
+        assert_eq!(failed.check, check, "{failed}");
+    }
+}
+
+#[test]
+fn repair_leaves_out_what_normal_use_changes() {
+    let runtime = runtime();
+    for check in [
+        Check::LuksSlots,
+        Check::Splash,
+        Check::SwapFile,
+        Check::Packages,
+        Check::UpdateDone,
+    ] {
+        let install = Install::new(Some(check));
+        runtime.block_on(install.check_in(Scope::Repair)).unwrap();
+        assert_eq!(runtime.block_on(install.check()).unwrap_err().check, check);
+    }
+}
+
+#[test]
+fn repair_fails_on_a_boot_entry_that_is_not_mars_s() {
+    let install = Install::used(None);
+    install.put("/efi/loader/entries/other.conf", b"title Other\n");
+    let failed = runtime()
+        .block_on(install.check_in(Scope::Repair))
+        .unwrap_err();
+    assert_eq!(failed.check, Check::Loader);
+}
+
+#[test]
+fn repair_fails_on_two_main_entries() {
+    let install = Install::used(None);
+    install.put(boot_files::MAIN_ENTRY, boot_files::main_entry().as_bytes());
+    let failed = runtime()
+        .block_on(install.check_in(Scope::Repair))
+        .unwrap_err();
     assert_eq!(failed.check, Check::Loader);
 }

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use mars_install_proto::DiskEffect;
 
+use super::Scope;
 use super::StepContext;
 use super::StepError;
 use super::StepErrorCode;
@@ -80,17 +81,52 @@ pub async fn mount_top_level<R: Runner, D: Devices>(
 pub async fn check_subvolume_set<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     top_level: &Path,
+    scope: Scope,
     effect_if_not: &DiskEffect,
 ) -> Result<(), StepError> {
     let path = top_level.display().to_string();
     let list = ToolCall::new(BTRFS, &["subvolume", "list", &path], LIST_TIMEOUT);
     let output = tool::succeeded(&ctx.runner, &list, effect_if_not).await?;
-    layout_subvolumes_only(&String::from_utf8_lossy(&output.stdout)).map_err(|fault| {
+    let listing = String::from_utf8_lossy(&output.stdout);
+    let checked = match scope {
+        Scope::Fresh => layout_subvolumes_only(&listing),
+        Scope::Repair => layout_subvolumes_present(&listing),
+    };
+    checked.map_err(|fault| {
         StepError::new(StepErrorCode::VerifyFailed, effect_if_not.clone()).about(fault.to_string())
     })
 }
 
 pub fn layout_subvolumes_only(listing: &str) -> Result<(), SubvolumeListFault> {
+    let found = top_level_subvolumes(listing)?;
+    if found == layout_names() {
+        Ok(())
+    } else {
+        Err(SubvolumeListFault::NotTheLayout {
+            found: found.into_iter().collect(),
+        })
+    }
+}
+
+pub fn layout_subvolumes_present(listing: &str) -> Result<(), SubvolumeListFault> {
+    let found = top_level_subvolumes(listing)?;
+    if layout_names().is_subset(&found) {
+        Ok(())
+    } else {
+        Err(SubvolumeListFault::NotTheLayout {
+            found: found.into_iter().collect(),
+        })
+    }
+}
+
+fn layout_names() -> BTreeSet<String> {
+    SUBVOLUMES
+        .iter()
+        .map(|subvolume| subvolume.name.to_owned())
+        .collect()
+}
+
+fn top_level_subvolumes(listing: &str) -> Result<BTreeSet<String>, SubvolumeListFault> {
     let mut found = BTreeSet::new();
     for line in listing.lines().filter(|line| !line.trim().is_empty()) {
         let fields: Vec<&str> = line.split_whitespace().collect();
@@ -118,17 +154,7 @@ pub fn layout_subvolumes_only(listing: &str) -> Result<(), SubvolumeListFault> {
             found.insert((*path).to_owned());
         }
     }
-    let wanted: BTreeSet<String> = SUBVOLUMES
-        .iter()
-        .map(|subvolume| subvolume.name.to_owned())
-        .collect();
-    if found == wanted {
-        Ok(())
-    } else {
-        Err(SubvolumeListFault::NotTheLayout {
-            found: found.into_iter().collect(),
-        })
-    }
+    Ok(found)
 }
 
 fn make_dir(path: &Path, effect_if_not: &DiskEffect) -> Result<(), StepError> {

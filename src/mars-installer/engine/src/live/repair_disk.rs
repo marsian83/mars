@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mars_install_proto::Disk;
+use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
 use mars_install_proto::FoundMars;
@@ -52,6 +53,29 @@ pub(super) fn untouched() -> DiskEffect {
 
 pub(super) fn refused(code: StepErrorCode, what: String) -> StepError {
     StepError::new(code, untouched()).about(what)
+}
+
+pub(super) fn left_untouched(mut error: StepError) -> StepError {
+    error.disk_effect = untouched();
+    error
+}
+
+pub(super) fn also_changed(change: DiskChange) -> impl FnOnce(StepError) -> StepError {
+    move |mut error| {
+        let mut changes = match error.disk_effect {
+            DiskEffect::ChangedSafely { changes } => changes,
+            DiskEffect::Untouched | DiskEffect::RolledBack | DiskEffect::Unfinished { .. } => {
+                Vec::new()
+            }
+        };
+        changes.insert(0, change);
+        error.disk_effect = DiskEffect::ChangedSafely { changes };
+        error
+    }
+}
+
+pub(super) fn startup_files_written(error: StepError) -> StepError {
+    also_changed(DiskChange::StartupFilesWritten)(error)
 }
 
 pub(super) async fn all_mars(ctx: &LiveContext) -> Result<Vec<MarsDisk>, StepError> {
@@ -195,5 +219,45 @@ fn planned(entry: &GptEntry, role: PartitionRole, sector: u64) -> PlannedPartiti
         name: entry.name.clone(),
         partuuid: entry.unique_guid.to_string(),
         no_auto: role == PartitionRole::Root,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mars_install_proto::UnfinishedAction;
+
+    use super::*;
+    use crate::steps::failure::erased_and_unfinished;
+
+    #[test]
+    fn a_repair_failure_never_says_the_disk_was_erased() {
+        let written = StepError::new(StepErrorCode::ToolFailed, erased_and_unfinished());
+        assert_eq!(left_untouched(written).disk_effect, DiskEffect::Untouched);
+        let rebuilt = startup_files_written(StepError::new(
+            StepErrorCode::VerifyFailed,
+            DiskEffect::Unfinished {
+                next_boot_offers: vec![UnfinishedAction::InstallAgain],
+            },
+        ));
+        assert_eq!(
+            rebuilt.disk_effect,
+            DiskEffect::ChangedSafely {
+                changes: vec![DiskChange::StartupFilesWritten],
+            }
+        );
+    }
+
+    #[test]
+    fn a_failure_after_the_swap_names_the_old_system_before_the_rest() {
+        let set_aside = DiskChange::SystemSetAside {
+            kept_as: "@old-20261210-120000".to_owned(),
+        };
+        let rebuilt = startup_files_written(StepError::new(StepErrorCode::ToolFailed, untouched()));
+        assert_eq!(
+            also_changed(set_aside.clone())(rebuilt).disk_effect,
+            DiskEffect::ChangedSafely {
+                changes: vec![set_aside, DiskChange::StartupFilesWritten],
+            }
+        );
     }
 }
