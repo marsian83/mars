@@ -35,6 +35,7 @@ pub enum Answer {
         #[serde(default)]
         accept_untypable: bool,
     },
+    DiskPassphraseSameAsLogin,
     Theme {
         name: String,
     },
@@ -73,7 +74,9 @@ impl Answer {
             Self::Timezone { .. } => AnswerKind::Timezone,
             Self::Hostname { .. } => AnswerKind::Hostname,
             Self::User { .. } => AnswerKind::User,
-            Self::DiskPassphrase { .. } => AnswerKind::DiskPassphrase,
+            Self::DiskPassphrase { .. } | Self::DiskPassphraseSameAsLogin => {
+                AnswerKind::DiskPassphrase
+            }
             Self::Theme { .. } => AnswerKind::Theme,
             Self::Wifi { .. } => AnswerKind::Wifi,
             Self::SecureBootAfterFirstStart { .. } => AnswerKind::SecureBootAfterFirstStart,
@@ -123,6 +126,15 @@ mod tests {
     fn a_skipped_copilot_key_is_a_null_key() {
         let answer: Answer = serde_json::from_str(r#"{"kind":"copilot_key","key":null}"#).unwrap();
         assert!(answer == Answer::CopilotKey { key: None });
+    }
+
+    #[test]
+    fn the_login_password_as_passphrase_is_a_bare_kind() {
+        let line = r#"{"kind":"disk_passphrase_same_as_login"}"#;
+        let answer: Answer = serde_json::from_str(line).unwrap();
+        assert!(answer == Answer::DiskPassphraseSameAsLogin);
+        assert_eq!(answer.kind(), AnswerKind::DiskPassphrase);
+        assert_eq!(serde_json::to_string(&answer).unwrap(), line);
     }
 
     #[test]

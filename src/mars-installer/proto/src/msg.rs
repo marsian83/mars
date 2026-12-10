@@ -3,9 +3,11 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::answer::Answer;
+use crate::catalog::CatalogKeyboard;
+use crate::catalog::CatalogZone;
 use crate::effect::UnfinishedAction;
-use crate::failure::Failure;
 use crate::install_state::InstallState;
+use crate::log_target::LogTarget;
 use crate::plan::BitlockerAck;
 use crate::plan::Plan;
 use crate::plan::PlanKind;
@@ -14,7 +16,6 @@ use crate::reply::RequestRefusal;
 use crate::scan::DiskId;
 use crate::scan::Machine;
 use crate::secret::Secret;
-use crate::shrink_check::ShrinkCheckStatus;
 use crate::strength::PassphraseStrength;
 use crate::unfinished::UnfinishedInstall;
 
@@ -56,6 +57,9 @@ pub enum Request {
     CheckPassphrase {
         value: Secret,
     },
+    SuggestNames {
+        full_name: String,
+    },
     Answer {
         answer: Answer,
     },
@@ -72,6 +76,7 @@ pub enum Request {
     SaveLog {
         to: String,
     },
+    TryMars,
     Restart,
     PowerOff,
 }
@@ -101,25 +106,29 @@ pub enum EngineMsg {
         plan: Plan,
         bitlocker_ack: Option<BitlockerAck>,
     },
-    ShrinkCheck {
-        disk: DiskId,
-        partition: u32,
-        status: ShrinkCheckStatus,
-    },
     PassphraseStrength {
         id: u64,
         #[serde(flatten)]
         strength: PassphraseStrength,
     },
+    SuggestedNames {
+        id: u64,
+        username: String,
+        hostname: String,
+    },
     RecoveryKey {
         key: Secret,
     },
-    Error {
-        #[serde(flatten)]
-        failure: Failure,
-    },
     Unfinished {
         found: UnfinishedInstall,
+    },
+    Catalog {
+        keyboards: Vec<CatalogKeyboard>,
+        zones: Vec<CatalogZone>,
+        locales: Vec<String>,
+    },
+    LogTargets {
+        targets: Vec<LogTarget>,
     },
 }
 

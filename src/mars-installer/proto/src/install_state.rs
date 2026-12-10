@@ -5,8 +5,10 @@ use serde::Serialize;
 
 use crate::answer::AnswerKind;
 use crate::effect::DiskEffect;
+use crate::failure::Failure;
 use crate::repair::RepairState;
 use crate::reply::AnswerProblem;
+use crate::shrink_check::ShrinkCheckStatus;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstallState {
@@ -14,14 +16,43 @@ pub struct InstallState {
     pub steps: BTreeMap<Step, StepStatus>,
     pub answers: BTreeMap<AnswerKind, AnswerStatus>,
     pub needs: Vec<Need>,
+    pub passphrase_same_as_login: bool,
     pub disk_effect: DiskEffect,
     pub can_cancel: bool,
     pub critical: bool,
     pub finish_pressed: bool,
+    pub medium: MediumCheck,
+    #[serde(default)]
+    pub shrink_checks: BTreeMap<String, ShrinkCheckStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<BusyKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<Failure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repair: Option<RepairState>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BusyKind {
+    Unlock,
+    Lock,
+    Rollback,
+    UnfinishedAction,
+    Scan,
+    ShrinkCheck,
+    Power,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediumCheck {
+    #[default]
+    Checking,
+    Passed,
+    Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -115,6 +146,7 @@ pub struct Progress {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum AnswerStatus {
+    Checking,
     Valid,
     Invalid { problems: Vec<AnswerProblem> },
 }
@@ -153,10 +185,20 @@ mod tests {
             needs: vec![Need::Answer {
                 kind: AnswerKind::Hostname,
             }],
+            passphrase_same_as_login: false,
             disk_effect: DiskEffect::Untouched,
             can_cancel: true,
             critical: false,
             finish_pressed: false,
+            medium: MediumCheck::Passed,
+            shrink_checks: BTreeMap::from([(
+                "serial-A/3".to_owned(),
+                ShrinkCheckStatus::Running {
+                    progress: Some(Progress { done: 2, total: 5 }),
+                },
+            )]),
+            busy: Some(BusyKind::Scan),
+            failure: None,
             plan_id: None,
             repair: None,
         };
@@ -174,7 +216,14 @@ mod tests {
             wire["needs"][0],
             serde_json::json!({"need": "answer", "kind": "hostname"})
         );
+        assert_eq!(
+            wire["shrink_checks"]["serial-A/3"],
+            serde_json::json!({"state": "running", "progress": {"done": 2, "total": 5}})
+        );
+        assert_eq!(wire["busy"], "scan");
+        assert_eq!(wire["medium"], "passed");
         assert!(wire.get("plan_id").is_none());
+        assert!(wire.get("failure").is_none());
         assert!(wire.get("repair").is_none());
         let back: InstallState = serde_json::from_value(wire).unwrap();
         assert_eq!(back, state);

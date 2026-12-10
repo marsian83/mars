@@ -4,11 +4,7 @@ use serde_json::json;
 use super::*;
 use crate::effect::DiskChange;
 use crate::effect::DiskEffect;
-use crate::effect::UnfinishedAction;
-use crate::failure::ErrorAction;
-use crate::failure::ErrorCode;
-use crate::failure::ErrorDetail;
-use crate::install_state::Step;
+use crate::log_target::LogFs;
 use crate::scan::Region;
 
 fn request_round_trip(wire: &Value) -> ClientMsg {
@@ -47,6 +43,7 @@ fn every_request_survives_the_wire() {
         json!({"t": "confirm", "id": 7, "plan_id": 2, "plan_digest": "ab", "typed": "ERASE",
                "bitlocker_key_ack": false}),
         json!({"t": "check_passphrase", "id": 8, "value": "correct horse"}),
+        json!({"t": "suggest_names", "id": 8, "full_name": "Élise Example"}),
         json!({"t": "answer", "id": 9, "answer": {"kind": "keyboard", "layout": "de",
                "variant": "nodeadkeys", "keymap": "de-latin1-nodeadkeys"}}),
         json!({"t": "answer", "id": 10, "answer": {"kind": "language", "locale": "en_GB.UTF-8"}}),
@@ -56,6 +53,7 @@ fn every_request_survives_the_wire() {
                "full_name": "Alice", "password": "hunter2"}}),
         json!({"t": "answer", "id": 14, "answer": {"kind": "disk_passphrase", "value": "a",
                "repeat": "a", "accept_weak": true, "accept_untypable": false}}),
+        json!({"t": "answer", "id": 14, "answer": {"kind": "disk_passphrase_same_as_login"}}),
         json!({"t": "answer", "id": 15, "answer": {"kind": "theme", "name": "mars"}}),
         json!({"t": "answer", "id": 16, "answer": {"kind": "wifi", "copy_profile": true}}),
         json!({"t": "answer", "id": 17, "answer": {"kind": "secure_boot_after_first_start",
@@ -77,6 +75,7 @@ fn every_request_survives_the_wire() {
         json!({"t": "repair", "id": 23, "action": {"kind": "open_terminal"}}),
         json!({"t": "repair", "id": 23, "action": {"kind": "leave"}}),
         json!({"t": "save_log", "id": 24, "to": "/dev/sdb1"}),
+        json!({"t": "try_mars", "id": 24}),
         json!({"t": "restart", "id": 25}),
         json!({"t": "power_off", "id": 26}),
     ];
@@ -129,30 +128,6 @@ fn a_reply_says_nothing_more_when_the_request_was_taken() {
 }
 
 #[test]
-fn an_error_carries_its_code_step_effect_detail_and_actions_at_the_top() {
-    let wire = engine_round_trip(&EngineMsg::Error {
-        failure: Failure {
-            code: ErrorCode::ToolFailed,
-            step: Some(Step::WriteImage),
-            disk_effect: DiskEffect::Unfinished {
-                next_boot_offers: vec![UnfinishedAction::InstallAgain],
-            },
-            detail: Some(ErrorDetail {
-                tool: "mars-write".to_owned(),
-                exit_code: Some(5),
-                stderr_tail: vec!["read error at 12884901888".to_owned()],
-            }),
-            actions: vec![ErrorAction::Retry, ErrorAction::Cancel],
-        },
-    });
-    assert_eq!(wire["t"], "error");
-    assert_eq!(wire["code"], "tool_failed");
-    assert_eq!(wire["step"], "write_image");
-    assert_eq!(wire["disk_effect"]["t"], "unfinished");
-    assert_eq!(wire["actions"], json!(["retry", "cancel"]));
-}
-
-#[test]
 fn a_repair_names_the_system_it_set_aside_and_the_startup_files_it_wrote() {
     let effect = DiskEffect::ChangedSafely {
         changes: vec![
@@ -192,17 +167,55 @@ fn passphrase_strength_answers_the_request_it_scored() {
 }
 
 #[test]
-fn the_recovery_key_and_shrink_checks_survive_the_wire() {
+fn suggested_names_answer_the_request_that_asked() {
+    let wire = engine_round_trip(&EngineMsg::SuggestedNames {
+        id: 8,
+        username: "elise".to_owned(),
+        hostname: "elise-mars".to_owned(),
+    });
+    assert_eq!(
+        wire,
+        json!({"t": "suggested_names", "id": 8, "username": "elise", "hostname": "elise-mars"})
+    );
+}
+
+#[test]
+fn the_catalog_and_log_targets_are_facts_with_their_lists_at_the_top() {
+    let wire = engine_round_trip(&EngineMsg::Catalog {
+        keyboards: vec![CatalogKeyboard {
+            layout: "de".to_owned(),
+            variant: "nodeadkeys".to_owned(),
+            name: "German (no dead keys)".to_owned(),
+            console_keymap: "de-latin1-nodeadkeys".to_owned(),
+        }],
+        zones: vec![CatalogZone {
+            id: "Europe/Berlin".to_owned(),
+            country_code: "DE".to_owned(),
+        }],
+        locales: vec!["de_DE.UTF-8".to_owned()],
+    });
+    assert_eq!(wire["t"], "catalog");
+    assert_eq!(wire["keyboards"][0]["console_keymap"], "de-latin1-nodeadkeys");
+    assert_eq!(wire["zones"][0]["country_code"], "DE");
+    let wire = engine_round_trip(&EngineMsg::LogTargets {
+        targets: vec![LogTarget {
+            device: "/dev/sdb1".to_owned(),
+            label: Some("STICK".to_owned()),
+            size_bytes: 1 << 30,
+            fs: LogFs::Exfat,
+        }],
+    });
+    assert_eq!(
+        wire["targets"][0],
+        json!({"device": "/dev/sdb1", "label": "STICK", "size_bytes": 1_073_741_824_u64,
+               "fs": "exfat"})
+    );
+}
+
+#[test]
+fn the_recovery_key_and_patches_survive_the_wire() {
     engine_round_trip(&EngineMsg::RecoveryKey {
         key: Secret::new("fejf-lbbl".to_owned()),
-    });
-    engine_round_trip(&EngineMsg::ShrinkCheck {
-        disk: DiskId("serial-A".to_owned()),
-        partition: 3,
-        status: ShrinkCheckStatus::Clean {
-            min_keep_bytes: 1,
-            max_keep_bytes: 2,
-        },
     });
     engine_round_trip(&EngineMsg::StatePatch {
         patch: json!({"phase": "asking", "plan_id": null}),

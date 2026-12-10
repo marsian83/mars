@@ -48,3 +48,24 @@ pub enum UnfinishedAction {
     Finish,
     Leave,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallKind {
+    WholeDisk,
+    Beside,
+}
+
+impl DiskEffect {
+    #[must_use]
+    pub fn left_unfinished(kind: InstallKind) -> Self {
+        let next_boot_offers = match kind {
+            InstallKind::WholeDisk => vec![UnfinishedAction::InstallAgain, UnfinishedAction::Leave],
+            InstallKind::Beside => vec![
+                UnfinishedAction::InstallAgain,
+                UnfinishedAction::Remove,
+                UnfinishedAction::Leave,
+            ],
+        };
+        Self::Unfinished { next_boot_offers }
+    }
+}

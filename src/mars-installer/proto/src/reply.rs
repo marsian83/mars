@@ -30,6 +30,8 @@ pub enum RequestRefusal {
     StepFailed { error: ErrorCode },
     WrongSecret,
     MarsHibernated,
+    MediumUnchecked,
+    MediumFailed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -53,6 +55,7 @@ pub enum AnswerProblem {
     Weak,
     Untypable,
     KeyboardFirst,
+    UserFirst,
     UnknownVersion,
     NoDevice,
     NoKeys,

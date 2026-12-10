@@ -97,7 +97,8 @@ pub enum RepairTaskStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Terminal {
-    pub argv: Vec<String>,
+    pub open: bool,
+    pub vt: u8,
 }
 
 #[cfg(test)]
