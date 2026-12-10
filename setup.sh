@@ -190,21 +190,29 @@ fi
 # when something is pending: a polkit dialog when run from the keybind, sudo in a terminal.
 # Under mars-update (MARS_PROMPTS_UNSEEN) the terminal can't show a prompt: sudo only while
 # its password is still cached, else the dialog.
-check_errors=$(mktemp)
-pending=$(root/apply.sh check "${aur_built[@]}" 2>"$check_errors")
-system_half=$?
-[ $system_half -gt 1 ] && problem "couldn't check the system changes" "$(head -c 400 "$check_errors")"
-rm -f "$check_errors"
-if [ $system_half = 1 ]; then
+# system_changes NEXT [AUR_PACKAGE...]: applies what is pending (with the AUR packages built
+# above), NEXT naming the step the run goes on with; false when nothing could be checked or applied
+root_log=${XDG_CACHE_HOME:-$HOME/.cache}/mars-setup-root.log root_logged=
+system_changes() {
+  local next=$1 check_errors pending state applied root_output hypr_before
+  shift
+  check_errors=$(mktemp)
+  pending=$(root/apply.sh check "$@" 2>"$check_errors")
+  state=$?
+  [ $state -gt 1 ] && problem "couldn't check the system changes" "$(head -c 400 "$check_errors")"
+  rm -f "$check_errors"
+  [ $state = 1 ] || return $state
   # the sheet steps aside: the password prompt needs the screen and the keyboard
   [ -t 0 ] && echo "setup.sh: needs your password for: $(echo "$pending" | paste -sd ' ')"
   sheet pause
   hypr_before=$(pacman -Q hyprland 2>/dev/null)
   if [ -t 0 ] && { [ -z "${MARS_PROMPTS_UNSEEN:-}" ] || sudo -n true 2>/dev/null; }; then
-    sudo root/apply.sh apply "${aur_built[@]}"
+    sudo root/apply.sh apply "$@"
     applied=$? root_output="its output is above"
   else
-    pkexec "$PWD/root/apply.sh" apply "${aur_built[@]}" >"${XDG_CACHE_HOME:-$HOME/.cache}/mars-setup-root.log" 2>&1
+    [ -n "$root_logged" ] || : >"$root_log"
+    root_logged=1
+    pkexec "$PWD/root/apply.sh" apply "$@" >>"$root_log" 2>&1
     applied=$? root_output="see ${XDG_CACHE_HOME:-~/.cache}/mars-setup-root.log"
   fi
   case $applied in
@@ -214,8 +222,11 @@ if [ $system_half = 1 ]; then
   esac
   [ -n "$hypr_before" ] && [ "$(pacman -Q hyprland 2>/dev/null)" != "$hypr_before" ] &&
     notice "Hyprland was updated" "Log out and back in: the plugins are built for the new version."
-  step "Linking configs and restarting what changed"
-fi
+  step "$next"
+  [ $applied = 0 ]
+}
+system_changes "Linking configs and restarting what changed" "${aur_built[@]}"
+system_done=$?
 id -nG "$USER" | tr ' ' '\n' | grep -qx input && ! id -nG | tr ' ' '\n' | grep -qx input &&
   notice "Log out and back in" "Touchpad gestures and key sounds need the input group, which this login started without."
 # Once every AUR package is installed, what makepkg downloaded and made goes (5 GB for
@@ -305,8 +316,8 @@ build "mars-mount failed to build" make -s -C src/mars-mount install
 build "mars-nightlight failed to build" make -s -C src/mars-nightlight install
 # mars-camera: every camera, run by a system service (mars-camera.service) as its own user.
 # Built here into src/mars-camera/build; root/apply.sh installs that into /usr/lib/mars-camera
-# at the next run, in its password prompt. What the old user service left: its programs, and
-# what Intel's 3A learned (now kept by the service)
+# once the builds finish, in a second password prompt. What the old user service left: its
+# programs, and what Intel's 3A learned (now kept by the service)
 build "mars-camera failed to build" make -s -C src/mars-camera
 # Auto framing's face finder (pinned in src/mars-camera/face-model), into the same build folder
 build "Auto framing's face finder didn't download" src/mars-camera/face-model.sh
@@ -892,6 +903,12 @@ if [ ${#build_pids[@]} -gt 0 ]; then
     problem "${build_msgs[i]}" "$(tail -n 3 "${build_logs[i]}")"
   done
 fi
+# The camera's programs are built after the system half, which installs what they need: a new
+# build goes into /usr/lib/mars-camera in this run, not the next one (asking for the password
+# again), when the first went through. The AUR packages are installed by then, and their files gone.
+[ $system_done = 0 ] && changed camera-built src/mars-camera/build/mars-camerad \
+  src/mars-camera/build/mars-camera-stream src/mars-camera/build/face-finder.onnx &&
+  system_changes "Restarting what changed"
 # The first build installed mars-core: the stand-in steps file becomes the default steps
 default_idle_steps && systemctl --user try-restart hypridle.service
 # A rebuilt mars-caret or mars-nightlight replaces the file the running one was started from:
