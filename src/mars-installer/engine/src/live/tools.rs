@@ -17,6 +17,7 @@ pub(super) const MOUNT: &str = "/usr/bin/mount";
 pub(super) const MTYPE: &str = "/usr/bin/mtype";
 pub(super) const SYNC: &str = "/usr/bin/sync";
 pub(super) const SYSTEMCTL: &str = "/usr/bin/systemctl";
+pub(super) const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
 pub(super) const UMOUNT: &str = "/usr/bin/umount";
 
 pub(super) const QUICK: Duration = Duration::from_secs(30);

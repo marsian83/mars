@@ -179,18 +179,19 @@ impl LiveSteps {
         let unmounted = self
             .unmount_if_mounted(Path::new(writable.target.root()))
             .await;
-        result?;
-        unmounted?;
-        match self.mount_read_only(&writable.mars).await {
-            Ok(()) => Ok(self.looked_at(&writable.mars).await),
+        let after = match self.mount_read_only(&writable.mars).await {
+            Ok(()) => self.looked_at(&writable.mars).await,
             Err(error) => {
                 self.log.line(&format!(
                     "mounting Mars read-only again after the repair: {}",
                     described(&error)
                 ));
-                Ok(before.clone())
+                before.clone()
             }
-        }
+        };
+        result?;
+        unmounted?;
+        Ok(after)
     }
 }
 

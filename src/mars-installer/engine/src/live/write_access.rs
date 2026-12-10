@@ -1,12 +1,15 @@
 use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
 
+use super::install_log::InstallLog;
+use super::install_log::described;
 use super::live_steps::LiveContext;
 use super::tools::BLOCKDEV;
 use super::tools::QUICK;
 use crate::runner::ToolCall;
 use crate::steps::StepError;
 use crate::steps::tool;
+use crate::steps::write_image::noting_cleanup;
 
 const READ_ONLY: &str = "1";
 const WRITABLE: &str = "0";
@@ -35,6 +38,30 @@ pub(super) async fn made_writable(
         }
     }
     Ok(flipped)
+}
+
+pub(super) async fn while_writable<T>(
+    ctx: &LiveContext,
+    log: &InstallLog,
+    devices: &[&str],
+    effect: &DiskEffect,
+    write: impl AsyncFnOnce() -> Result<T, StepError>,
+) -> Result<T, StepError> {
+    let flipped = made_writable(ctx, devices, effect).await?;
+    let written = write().await;
+    let restored = back_to_read_only(ctx, &flipped, effect).await;
+    match (written, restored) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Ok(value), Err(error)) => {
+            log.line(&format!(
+                "{} stay writable after the write: {}",
+                flipped.join(", "),
+                described(&error)
+            ));
+            Ok(value)
+        }
+        (Err(error), restored) => Err(noting_cleanup(error, restored)),
+    }
 }
 
 pub(super) async fn back_to_read_only(

@@ -1,23 +1,37 @@
 use std::fs::File;
 use std::io;
+use std::process::ExitStatus;
 use std::process::Stdio;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
-use rustix::process::Pid;
-use rustix::process::Signal;
 use tokio::process::Command;
 
 use super::console;
 use super::console::ConsoleSwitch;
 use super::live_steps::LiveSteps;
 use super::repair_disk::refused;
+use super::repair_disk::untouched;
 use super::tools::ARCH_CHROOT;
+use super::tools::QUICK;
+use super::tools::SYSTEMCTL;
+use super::tools::SYSTEMD_RUN;
+use crate::runner::ToolCall;
+use crate::state::TerminalClose;
 use crate::state::VtSink;
 use crate::steps::StepError;
 use crate::steps::target::TargetSystem;
+use crate::steps::tool;
 use mars_install_proto::ErrorCode;
 
 const FIRST_TERMINAL_VT: u16 = 3;
 const SHELL: &str = "/bin/bash";
+const SCOPE_PREFIX: &str = "mars-repair-terminal";
+const SCOPE_PROPERTIES: [&str; 2] = [
+    "--property=KillSignal=SIGKILL",
+    "--property=TimeoutStopSec=10s",
+];
+const UNIT_NOT_LOADED: i32 = 5;
 const SHELL_ENVIRONMENT: [(&str, &str); 4] = [
     ("TERM", "linux"),
     ("HOME", "/root"),
@@ -25,27 +39,25 @@ const SHELL_ENVIRONMENT: [(&str, &str); 4] = [
     ("LANG", "C.UTF-8"),
 ];
 
-struct ShellOnConsole {
+struct ConsoleShown {
     switch: ConsoleSwitch,
     back_to: u16,
-    group: Option<Pid>,
 }
 
-impl Drop for ShellOnConsole {
+impl Drop for ConsoleShown {
     fn drop(&mut self) {
-        if let Some(group) = self.group {
-            stop_what_is_left_of(group);
-        }
         switch_back_if_possible(&self.switch, self.back_to);
     }
 }
 
-fn stop_what_is_left_of(group: Pid) {
-    rustix::process::kill_process_group(group, Signal::KILL).ok();
-}
-
 fn switch_back_if_possible(switch: &ConsoleSwitch, vt: u16) {
     switch.activate(vt).ok();
+}
+
+enum ShellEnd {
+    Exited(io::Result<ExitStatus>),
+    Closed,
+    NotShown(io::Error),
 }
 
 impl LiveSteps {
@@ -53,13 +65,8 @@ impl LiveSteps {
         &self,
         target: &TargetSystem,
         opened_on: VtSink<'_>,
+        close: TerminalClose,
     ) -> Result<(), StepError> {
-        let console_failed = |error: io::Error| {
-            refused(
-                ErrorCode::ToolFailed,
-                format!("opening a console for the terminal: {error}"),
-            )
-        };
         let switch = ConsoleSwitch::open().map_err(console_failed)?;
         let consoles = switch.consoles().map_err(console_failed)?;
         let vt = consoles
@@ -67,42 +74,85 @@ impl LiveSteps {
             .ok_or_else(|| refused(ErrorCode::ToolFailed, "every console is in use".to_owned()))?;
         let screen = u8::try_from(vt).expect("a console number below 16 fits a byte");
         let tty = console::open_vt(vt).map_err(console_failed)?;
-        let mut shell = ShellOnConsole {
+        let shown = ConsoleShown {
             switch,
             back_to: consoles.active,
-            group: None,
         };
-        let mut child = shell_command(target, &tty)
+        let scope = scope_name(vt);
+        let mut child = shell_command(target, &tty, &scope)
             .and_then(|mut command| command.spawn())
             .map_err(console_failed)?;
-        shell.group = child
-            .id()
-            .and_then(|id| i32::try_from(id).ok())
-            .and_then(Pid::from_raw);
-        shell.switch.activate(vt).map_err(console_failed)?;
-        self.log
-            .line(&format!("a root shell in Mars runs on console {vt}"));
-        opened_on(screen);
-        let exited = child.wait().await;
-        drop(shell);
-        match exited {
-            Ok(status) => {
+        let end = match shown.switch.activate(vt) {
+            Ok(()) => {
+                self.log.line(&format!(
+                    "a root shell in Mars runs on console {vt} ({scope})"
+                ));
+                opened_on(screen);
+                tokio::select! {
+                    exited = child.wait() => ShellEnd::Exited(exited),
+                    _ = close => ShellEnd::Closed,
+                }
+            }
+            Err(error) => ShellEnd::NotShown(error),
+        };
+        let stopped = self.stop_scope(&scope).await;
+        let reaped = child.wait().await;
+        drop(shown);
+        let ended = match end {
+            ShellEnd::Exited(Ok(status)) => {
                 self.log
                     .line(&format!("the shell on console {vt} ended: {status}"));
                 Ok(())
             }
-            Err(error) => Err(refused(
+            ShellEnd::Closed => {
+                let how =
+                    reaped.map_or_else(|error| error.to_string(), |status| status.to_string());
+                self.log
+                    .line(&format!("the shell on console {vt} was closed: {how}"));
+                Ok(())
+            }
+            ShellEnd::Exited(Err(error)) => Err(refused(
                 ErrorCode::ToolFailed,
                 format!("waiting for the shell on console {vt}: {error}"),
             )),
+            ShellEnd::NotShown(error) => Err(console_failed(error)),
+        };
+        ended.and(stopped)
+    }
+
+    async fn stop_scope(&self, scope: &str) -> Result<(), StepError> {
+        let unit = format!("{scope}.scope");
+        let stop = ToolCall::write(SYSTEMCTL, &["stop", &unit], QUICK);
+        let output = tool::finished(&self.ctx.runner, &stop, &untouched()).await?;
+        if output.succeeded() || output.exit_code == UNIT_NOT_LOADED {
+            Ok(())
+        } else {
+            Err(StepError::tool_failed(&stop, &output, untouched()))
         }
     }
 }
 
-fn shell_command(target: &TargetSystem, tty: &File) -> io::Result<Command> {
-    let mut command = Command::new(ARCH_CHROOT);
+fn console_failed(error: io::Error) -> StepError {
+    refused(
+        ErrorCode::ToolFailed,
+        format!("opening a console for the terminal: {error}"),
+    )
+}
+
+fn scope_name(vt: u16) -> String {
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    format!("{SCOPE_PREFIX}-{vt}-{started}")
+}
+
+fn shell_command(target: &TargetSystem, tty: &File, scope: &str) -> io::Result<Command> {
+    let unit = format!("--unit={scope}");
+    let mut command = Command::new(SYSTEMD_RUN);
     command
-        .args([target.root(), SHELL, "-l"])
+        .args(["--scope", "--quiet", "--collect", unit.as_str()])
+        .args(SCOPE_PROPERTIES)
+        .args(["--", ARCH_CHROOT, target.root(), SHELL, "-l"])
         .env_clear()
         .envs(SHELL_ENVIRONMENT)
         .current_dir("/")

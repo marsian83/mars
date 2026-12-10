@@ -30,7 +30,7 @@ use crate::scan::DeviceNumber;
 use crate::steps::StepError;
 use crate::steps::tool;
 
-const LOG_DIR: &str = "log-target";
+const LOG_DIR_PREFIX: &str = "log-target";
 const STICK_OPTIONS: &str = "nosuid,nodev,noexec,nosymfollow";
 const LOG_MODE: u32 = 0o644;
 
@@ -78,16 +78,29 @@ impl LiveSteps {
             fs: log_targets::mount_type(target.fs),
             options: STICK_OPTIONS,
         };
-        let mount_point = work_mount::mount_in_work(&self.ctx, LOG_DIR, stick, &untouched).await?;
+        let folder = format!("{LOG_DIR_PREFIX}-{}", unique_suffix());
+        let mount_point = work_mount::mount_in_work(&self.ctx, &folder, stick, &untouched).await?;
         let copied = copy_log(self.log.path(), &mount_point).await;
         let at = mount_point.display().to_string();
         let sync = ToolCall::write(SYNC, &["--file-system", &at], QUICK);
         let synced = tool::succeeded(&self.ctx.runner, &sync, &untouched).await;
         let unmounted = work_mount::unmount_if_mounted(&self.ctx, &mount_point, &untouched).await;
+        if unmounted.is_ok()
+            && let Err(error) = tokio::fs::remove_dir(&mount_point).await
+        {
+            self.log
+                .line(&format!("removing {}: {error}", mount_point.display()));
+        }
         copied?;
         synced?;
         unmounted
     }
+}
+
+fn unique_suffix() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos())
 }
 
 fn is_unmounted(ctx: &LiveContext, device: &str) -> bool {

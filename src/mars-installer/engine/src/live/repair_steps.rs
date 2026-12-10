@@ -18,6 +18,7 @@ use crate::runner::SecretKind;
 use crate::runner::ToolCall;
 use crate::state::ProgressSink;
 use crate::state::RepairSteps;
+use crate::state::TerminalClose;
 use crate::state::UnlockFailed;
 use crate::state::VtSink;
 use crate::steps::StepError;
@@ -140,7 +141,7 @@ impl RepairSteps for LiveSteps {
         let armed = self.arm_undo(&writable.target, snapshot).await;
         if when == UndoWhen::Now && armed.is_ok() {
             self.log
-                .line("the undo starts with the next start, which the front end asks for now");
+                .line("the undo starts with the next start, which the engine asks for now");
         }
         self.done_writing(&writable, unlocked, armed).await
     }
@@ -157,10 +158,11 @@ impl RepairSteps for LiveSteps {
         &self,
         unlocked: &UnlockedMars,
         opened_on: VtSink<'_>,
+        close: TerminalClose,
     ) -> Result<(), StepError> {
         let writable = self.writable(unlocked).await?;
         let ran = self
-            .shell_on_a_free_console(&writable.target, opened_on)
+            .shell_on_a_free_console(&writable.target, opened_on, close)
             .await;
         self.done_writing(&writable, unlocked, ran).await?;
         Ok(())
