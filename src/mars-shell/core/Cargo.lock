@@ -972,6 +972,7 @@ dependencies = [
  "mars-core-activity",
  "mars-core-apps",
  "mars-core-arrangement",
+ "mars-core-audio",
  "mars-core-clicks",
  "mars-core-clipboard",
  "mars-core-files",
@@ -1094,6 +1095,21 @@ dependencies = [
  "tokio",
  "toml_edit",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-audio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-sounds",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
