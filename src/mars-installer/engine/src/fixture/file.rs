@@ -7,6 +7,8 @@ use mars_install_proto::Step;
 use mars_install_proto::UnfinishedInstall;
 use serde::Deserialize;
 
+use super::repair::RepairFile;
+
 const GIB: u64 = 1024 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -22,6 +24,8 @@ pub(super) struct FixtureFile {
     pub(super) answers: AnswersFile,
     #[serde(default = "sample_recovery_key")]
     pub(super) recovery_key: String,
+    #[serde(default)]
+    pub(super) repair: RepairFile,
 }
 
 #[derive(Deserialize)]

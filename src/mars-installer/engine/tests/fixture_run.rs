@@ -70,9 +70,13 @@ fn quick(mut fixture: Value, dir: &Path) -> Value {
 }
 
 async fn start(name: &str) -> Rig {
+    start_with(shipped_fixture(name)).await
+}
+
+async fn start_with(fixture: Value) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let fixture_path = dir.path().join("fixture.json");
-    let fixture = quick(shipped_fixture(name), dir.path());
+    let fixture = quick(fixture, dir.path());
     fs::write(&fixture_path, serde_json::to_vec(&fixture).unwrap()).unwrap();
     let fixture = Fixture::load(&fixture_path).unwrap();
     let socket = dir.path().join("engine.sock");
@@ -176,7 +180,11 @@ impl Client {
     }
 
     async fn phase_reaches(&mut self, phase: &str) {
-        while self.state["phase"] != phase {
+        self.state_shows(|state| state["phase"] == phase).await;
+    }
+
+    async fn state_shows(&mut self, wanted: impl Fn(&Value) -> bool) {
+        while !wanted(&self.state) {
             self.next().await.expect("the engine hung up");
         }
     }
@@ -382,4 +390,82 @@ async fn a_bitlocker_laptop_offers_the_whole_disk_but_refuses_the_shrink() {
         .await;
     assert_eq!(shrink["code"], "disk_refused");
     assert_eq!(shrink["why"]["code"], "bitlocker");
+}
+
+#[tokio::test]
+async fn an_unsaved_recovery_key_follows_control() {
+    let rig = start("blank-512gb-nvme.json").await;
+    let (mut alice, _) = Client::greeted(&rig, "gui").await;
+    let (plan_id, digest, word) = reviewed_plan(&mut alice).await;
+    let refused = alice
+        .request(json!({"t": "confirm", "plan_id": plan_id, "plan_digest": digest, "typed": word}))
+        .await;
+    assert_eq!(refused, Value::Null);
+    answer_everything(&mut alice).await;
+    let shown = alice.until(|msg| msg["t"] == "recovery_key").await;
+    let (mut bob, _) = Client::greeted(&rig, "text").await;
+    assert_eq!(bob.request(json!({"t": "take_control"})).await, Value::Null);
+    let resent = bob.until(|msg| msg["t"] == "recovery_key").await;
+    assert_eq!(resent["key"], shown["key"]);
+    assert_eq!(
+        bob.request(json!({"t": "recovery_key_saved"})).await,
+        Value::Null
+    );
+    assert_eq!(bob.request(json!({"t": "finish"})).await, Value::Null);
+    bob.phase_reaches("done").await;
+}
+
+fn with_a_mars_to_repair() -> Value {
+    let mut fixture = shipped_fixture("blank-512gb-nvme.json");
+    fixture["repair"] = json!({
+        "found": [{
+            "disk": BLANK_DISK, "model": "Example NVMe 512GB",
+            "root_path": "/dev/nvme0n1p2", "encrypted": true
+        }],
+        "passphrase": PASSPHRASE,
+        "undo_points": [{"number": 4, "when": 1_765_000_000, "kind": "update", "kernel": null}]
+    });
+    fixture
+}
+
+#[tokio::test]
+async fn a_repair_unlocks_fixes_startup_and_leaves() {
+    let rig = start_with(with_a_mars_to_repair()).await;
+    let (mut alice, _) = Client::greeted(&rig, "gui").await;
+    alice.phase_reaches("scanning").await;
+    let repair = |action: Value| json!({"t": "repair", "action": action});
+    assert_eq!(
+        alice.request(repair(json!({"kind": "start"}))).await,
+        Value::Null
+    );
+    alice
+        .state_shows(|state| state["repair"]["found"][0]["disk"] == BLANK_DISK)
+        .await;
+    let wrong = alice
+        .request(repair(
+            json!({"kind": "unlock", "disk": BLANK_DISK, "secret": "not it"}),
+        ))
+        .await;
+    assert_eq!(wrong["code"], "wrong_secret");
+    let right = alice
+        .request(repair(
+            json!({"kind": "unlock", "disk": BLANK_DISK, "secret": PASSPHRASE}),
+        ))
+        .await;
+    assert_eq!(right, Value::Null);
+    alice
+        .state_shows(|state| state["repair"]["unlocked"]["undo_points"][0]["number"] == 4)
+        .await;
+    assert_eq!(
+        alice.request(repair(json!({"kind": "fix_startup"}))).await,
+        Value::Null
+    );
+    alice
+        .state_shows(|state| state["repair"]["task"]["status"]["state"] == "done")
+        .await;
+    assert_eq!(
+        alice.request(repair(json!({"kind": "leave"}))).await,
+        Value::Null
+    );
+    alice.phase_reaches("scanning").await;
 }

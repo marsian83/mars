@@ -19,6 +19,7 @@ use tokio::time;
 use super::file::FailFile;
 use super::file::TimingFile;
 use super::plans;
+use super::repair::RepairFile;
 use crate::answers::FinalAnswers;
 use crate::answers::TypableSet;
 use crate::state::Confirmed;
@@ -42,6 +43,7 @@ pub struct FixtureSteps {
     pub(super) fail: Option<PlannedFailure>,
     pub(super) recovery_key: String,
     pub(super) typable_beyond_ascii: BTreeMap<String, String>,
+    pub(super) repair: RepairFile,
 }
 
 pub(super) struct Timing {
@@ -91,6 +93,20 @@ impl From<FailFile> for PlannedFailure {
             }),
             times_left: AtomicU32::new(file.times),
         }
+    }
+}
+
+impl Timing {
+    pub(super) fn tick(&self) -> Duration {
+        self.tick
+    }
+
+    pub(super) fn scan(&self) -> Duration {
+        self.scan
+    }
+
+    pub(super) fn step(&self) -> Duration {
+        self.step
     }
 }
 

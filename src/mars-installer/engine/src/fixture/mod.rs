@@ -1,5 +1,6 @@
 mod file;
 mod plans;
+mod repair;
 mod steps;
 
 use std::fs;
@@ -74,6 +75,7 @@ impl Fixture {
             fail: file.fail.map(Into::into),
             recovery_key: file.recovery_key,
             typable_beyond_ascii: file.answers.typable_beyond_ascii,
+            repair: file.repair,
         };
         Ok(Self {
             steps,
