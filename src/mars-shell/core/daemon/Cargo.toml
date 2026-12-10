@@ -17,6 +17,7 @@ mars-core-bluetooth.workspace = true
 mars-core-calendar.workspace = true
 mars-core-camera.workspace = true
 mars-core-capture.workspace = true
+mars-core-claude.workspace = true
 mars-core-clicks.workspace = true
 mars-core-clipboard.workspace = true
 mars-core-display.workspace = true

@@ -978,6 +978,7 @@ dependencies = [
  "mars-core-calendar",
  "mars-core-camera",
  "mars-core-capture",
+ "mars-core-claude",
  "mars-core-clicks",
  "mars-core-clipboard",
  "mars-core-display",
@@ -1212,6 +1213,22 @@ dependencies = [
  "serde_json",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-claude"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-idle",
+ "mars-core-kit",
+ "mars-core-notify",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

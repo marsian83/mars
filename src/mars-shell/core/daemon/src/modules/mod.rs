@@ -1,4 +1,3 @@
-mod claude;
 mod core;
 mod corners;
 mod depth;
@@ -38,6 +37,7 @@ use mars_core_bluetooth::modules::bluetooth;
 use mars_core_calendar::modules::calendar;
 use mars_core_camera::modules::camera;
 use mars_core_capture::modules::capture;
+use mars_core_claude::modules::claude;
 use mars_core_clicks::modules::clicks;
 use mars_core_clipboard::modules::clipboard;
 use mars_core_display::modules::display;
