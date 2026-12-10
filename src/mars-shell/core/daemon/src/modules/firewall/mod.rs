@@ -10,7 +10,7 @@ use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use following::Following;
 use root_half::RootHalf;
 
-pub(super) struct Firewall;
+pub struct Firewall;
 
 impl Module for Firewall {
     fn id(&self) -> &'static str {

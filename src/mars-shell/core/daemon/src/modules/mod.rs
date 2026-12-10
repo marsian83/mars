@@ -23,7 +23,6 @@ mod explorer;
 mod fileops;
 mod files;
 mod fingerprint;
-mod firewall;
 mod focus;
 mod fonts;
 mod gamemode;
@@ -69,6 +68,7 @@ use std::sync::Arc;
 
 use crate::module::Module;
 use mars_core_clipboard::modules::clipboard;
+use mars_core_firewall::modules::firewall;
 use mars_core_history::modules::history;
 use mars_core_inbox::modules::inbox;
 use mars_core_keyring::modules::keyring;

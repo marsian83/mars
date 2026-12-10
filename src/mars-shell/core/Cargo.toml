@@ -5,6 +5,7 @@ members = [
     "kit",
     "testkit",
     "modules/clipboard",
+    "modules/firewall",
     "modules/history",
     "modules/inbox",
     "modules/keyring",
@@ -40,6 +41,7 @@ mars-core-proto = { path = "proto" }
 mars-core-kit = { path = "kit" }
 mars-core-testkit = { path = "testkit" }
 mars-core-clipboard = { path = "modules/clipboard" }
+mars-core-firewall = { path = "modules/firewall" }
 mars-core-history = { path = "modules/history" }
 mars-core-inbox = { path = "modules/inbox" }
 mars-core-keyring = { path = "modules/keyring" }
