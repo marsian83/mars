@@ -211,11 +211,31 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - S13 on a beside plan requires the table to be the plan's: the two new partitions, every kept
   partition identical to the preflight read, except the shrunk one, which must end where the
   plan said.
-- A beside step that fails with nothing more exact to say reports what changed
-  (`failure::changed_beside`): the shrink, the two new partitions and any files on Windows'
-  ESP, with the other system intact; never "erased".
+- On a beside plan, a failure in a step that writes only inside our own partitions (Format to
+  Checks) is told as what changed (`failure::told_for_plan`, decided by the step, never by
+  the effect's value): the shrink, the two new partitions and any files on Windows' ESP, with
+  the other system intact; never "erased". Preflight, the shrink, partitioning and the
+  firmware entry give their own exact effects.
+- The shrink has no resume: a cut-off shrink can only be left (`ShrinkInterrupted`), so a run
+  starts only from the partition as the plan found it. In-place rewrites of the neighbour
+  (`ntfsresize`, `resize2fs`, `btrfs filesystem resize`, `e2fsck -p`) are
+  `ToolCall::rewrite_in_place`: no timeout and no kill on drop, because killing one mid-way
+  can leave the filesystem half-moved. `e2fsck -p` exiting 1 or 2 repaired something: the
+  shrink stops and says so (`filesystem_repaired`). `ntfsresize` marks the volume dirty after
+  a resize (Windows checks it at the next start), so only reads after our own resize pass
+  `--force`. The btrfs resize names the device by `dev_item.devid` from dump-super, and the
+  mount for it must leave fsid, devid, incompat and compat_ro flags as they were. A neighbour
+  that doesn't read back after the shrink is `neighbour_unverified`, never safe.
+- efivarfs makes every variable outside the kernel's known list (our `MarsInstall` among them)
+  immutable, so each write and delete clears `FS_IMMUTABLE_FL` first. The NVRAM record carries
+  our planned partitions (number, PARTUUID, extent), so an install cut off before the on-disk
+  journal exists can still be removed (`undo_recorded_partitions`); a removal is judged by the
+  table read from the disk, before the kernel is told.
 - The firmware entry reuses only an entry labelled `Mars` that starts our loader, so another
-  Linux's entry for the same path is never taken over.
+  Linux's entry for the same path is never taken over. The firmware is pictured once, at the
+  first `EntryWriting`; a retry restores toward that picture, and an entry of ours missing from
+  it counts as ours to delete. A restore that fails is its own failure
+  (`firmware_restore_failed`, the start-up order may have changed).
 - Power is read by `scan::mains_power` from one folder: `/sys/class/power_supply`, or in a
   `test-hooks` build `/run/mars-install/test-hooks/power_supply` when it exists
   (`SystemView.power_supplies`).
