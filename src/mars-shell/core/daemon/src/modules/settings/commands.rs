@@ -5,9 +5,8 @@ use std::path::Path;
 use serde::Serialize;
 use tokio::fs;
 
-use crate::util::xdg;
 
-const ALIASES: &str = ".oh-my-zsh/custom";
+const ALIASES: &str = "zsh";
 const ALIASES_EXTENSION: &str = "zsh";
 const TAG: &str = "learn:";
 const INDENT: &str = "  ";
@@ -122,7 +121,7 @@ fn starts_with_word(text: &str, word: &str) -> bool {
 }
 
 pub(super) async fn read() -> io::Result<Vec<Group>> {
-    let alias_folder = xdg::home().join(ALIASES);
+    let alias_folder = mars_prefix::share().join(ALIASES);
     let script_folder = mars_prefix::scripts();
     let (alias_files, scripts) = tokio::join!(
         texts_in(&alias_folder, Some(ALIASES_EXTENSION)),
