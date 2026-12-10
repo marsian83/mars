@@ -13,6 +13,7 @@ members = [
     "modules/bluetooth",
     "modules/calendar",
     "modules/camera",
+    "modules/capture",
     "modules/clicks",
     "modules/clipboard",
     "modules/display",
@@ -82,6 +83,7 @@ mars-core-bar = { path = "modules/bar" }
 mars-core-bluetooth = { path = "modules/bluetooth" }
 mars-core-calendar = { path = "modules/calendar" }
 mars-core-camera = { path = "modules/camera" }
+mars-core-capture = { path = "modules/capture" }
 mars-core-clicks = { path = "modules/clicks" }
 mars-core-clipboard = { path = "modules/clipboard" }
 mars-core-display = { path = "modules/display" }

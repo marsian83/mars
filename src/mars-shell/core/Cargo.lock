@@ -977,6 +977,7 @@ dependencies = [
  "mars-core-bluetooth",
  "mars-core-calendar",
  "mars-core-camera",
+ "mars-core-capture",
  "mars-core-clicks",
  "mars-core-clipboard",
  "mars-core-display",
@@ -1196,6 +1197,20 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-capture"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
