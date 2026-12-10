@@ -104,7 +104,7 @@ void drawBorder(Render::CRenderContext& ctx, const SCard& c, const PHLMONITOR& m
     static auto PINACTIVE = CConfigValue<Config::IComplexConfigValue>("general:col.inactive_border");
     const auto  SHAPE     = shape();
     const auto  ALPHA     = p.alpha * cardWs->m_alpha->value();
-    const auto  INSIDE    = toLocal(scaledAbout(c.box.copy().translate(cardWs->m_renderOffset->value()).expand(-SHAPE.border), p.scale), mon);
+    const auto  INSIDE    = toLocal(scaledAbout(p.box.copy().translate(cardWs->m_renderOffset->value()).expand(-SHAPE.border), p.scale), mon);
     if (SHAPE.border <= 0 || ALPHA <= 0.001 || INSIDE.w < 1 || INSIDE.h < 1)
         return;
     CBorderPassElement::SBorderData edge;
@@ -118,8 +118,9 @@ void drawBorder(Render::CRenderContext& ctx, const SCard& c, const PHLMONITOR& m
         edge.grad2 = W->m_ruleApplicator->activeBorderColor().valueOr(edge.grad2);
         edge.lerp  = W == Desktop::focusState()->window() ? 1.F : 0.F;
     }
-    edge.round         = sc<int>(SHAPE.inner * p.scale * mon->m_scale);
-    edge.outerRound    = sc<int>(SHAPE.outer * p.scale * mon->m_scale);
+    const double HALF  = std::min(INSIDE.w, INSIDE.h) / 2;
+    edge.round         = sc<int>(std::min(SHAPE.inner * p.scale * mon->m_scale, HALF));
+    edge.outerRound    = sc<int>(std::min(SHAPE.outer * p.scale * mon->m_scale, HALF + SHAPE.border * mon->m_scale));
     edge.roundingPower = SHAPE.power;
     edge.borderSize    = sc<int>(SHAPE.border);
     edge.a             = ALPHA;
@@ -129,15 +130,15 @@ void drawBorder(Render::CRenderContext& ctx, const SCard& c, const PHLMONITOR& m
 void drawCard(Render::CRenderContext& ctx, SCard& c, const PHLMONITOR& mon, const PHLWORKSPACE& cardWs, const Time::steady_tp& now) {
     const auto P     = presence(c, now);
     const auto ALPHA = P.alpha * handoffAlpha(c) * cardWs->m_alpha->value();
-    if (ALPHA <= 0.001 || c.box.empty())
+    if (ALPHA <= 0.001 || c.box.empty() || P.box.empty())
         return;
 
     const double SCALE  = mon->m_scale;
     const auto   SHAPE  = shape();
     const double POWER  = SHAPE.power;
-    const CBox   GLOBAL = scaledAbout(c.box.copy().translate(cardWs->m_renderOffset->value()), P.scale);
+    const CBox   GLOBAL = scaledAbout(P.box.copy().translate(cardWs->m_renderOffset->value()), P.scale);
     const CBox   BOX    = toLocal(GLOBAL, mon);
-    const double ROUND  = SHAPE.outer * P.scale * SCALE;
+    const double ROUND  = std::min(SHAPE.outer * P.scale * SCALE, std::min(BOX.w, BOX.h) / 2);
 
     CRectPassElement::SRectData rect;
     rect.box           = BOX;
@@ -155,7 +156,7 @@ void drawCard(Render::CRenderContext& ctx, SCard& c, const PHLMONITOR& mon, cons
 
     ensureTextures(c, SCALE);
 
-    const double S        = P.scale;
+    const double S        = P.content;
     const double GROUP_H  = ICON_PX + CAPTION_GAP + CAPTION_PX * CAPTION_LINE;
     const auto   CENTER   = GLOBAL.middle();
     const auto   ICON_AT  = (Vector2D{CENTER.x - ICON_PX * S / 2, CENTER.y - GROUP_H * S / 2} - mon->m_position) * SCALE;

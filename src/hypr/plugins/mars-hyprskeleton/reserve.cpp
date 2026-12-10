@@ -164,6 +164,7 @@ void show(const std::string& token, const SPlace& place, bool delayed) {
     card->token        = token;
     card->workspace    = WS;
     card->mars         = LAUNCH.mars;
+    card->appClass     = LAUNCH.appClass;
     card->iconScale    = WS->m_monitor->m_scale;
     card->iconPixels   = rasterIcon(LAUNCH.icon, card->iconScale);
     card->letter       = card->iconPixels ? "" : firstLetter(LAUNCH.name);
@@ -195,6 +196,8 @@ void show(const std::string& token, const SPlace& place, bool delayed) {
         g_layoutManager->newTarget(target, WS->space());
     }
     card->bornAt = Time::steadyNow();
+    if (LAUNCH.from)
+        growFrom(*card, *LAUNCH.from);
     if (WS == predictedWorkspace() && FOCUS_STAYED)
         holdFocus(card);
     ensureStageListener();
@@ -222,13 +225,13 @@ void checkLandings() {
         const auto W = c->handoff.lock();
         if (!W || !W->mapped())
             continue;
-        const auto GOT = W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL).expand(borderSize());
+        const auto GOAL = W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+        rememberSize(c->appClass, GOAL.size());
+        const auto GOT = GOAL.copy().expand(borderSize());
         if (std::abs(GOT.x - c->box.x) < 1 && std::abs(GOT.y - c->box.y) < 1 && std::abs(GOT.w - c->box.w) < 1 && std::abs(GOT.h - c->box.h) < 1)
             continue;
         post(std::format("mismatch,{},{},{}", c->token, boxText(c->box), boxText(GOT)));
-        damageCard(*c);
-        c->box = GOT;
-        damageCard(*c);
+        moveCard(*c, GOT);
     }
 }
 

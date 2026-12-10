@@ -8,6 +8,11 @@ struct SCard {
     std::string                  token;
     PHLWORKSPACEREF              workspace;
     CBox                         box;
+    CBox                         boxFrom;
+    std::optional<Time::steady_tp> boxAt;
+    bool                         grows = false;
+    double                       contentFrom = 1;
+    std::string                  appClass;
     bool                         mars = false;
     bool                         floating = false;
     bool                         landing = false;
@@ -32,10 +37,15 @@ inline CHyprSignalListener       g_stageListener;
 void damageCard(const SCard& c);
 
 struct SPresence {
-    double scale;
-    double alpha;
+    CBox   box;
+    double scale   = 1;
+    double alpha   = 1;
+    double content = 1;
 };
 
+CBox shownBox(const SCard& c, const Time::steady_tp& now);
+void moveCard(SCard& c, const CBox& to);
+void growFrom(SCard& c, const CBox& from);
 SPresence presence(const SCard& c, const Time::steady_tp& now);
 double handoffAlpha(const SCard& c);
 void ensureStageListener();

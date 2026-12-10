@@ -27,7 +27,7 @@ SRC := $(wildcard *.cpp)
 HDR := $(wildcard *.hpp)
 SHARED := $(wildcard ../shared/mars_hypr/*.hpp)
 
-FEEL_NAMES = ENTER LEAVE FADE LEAVE_LIMIT_MS
+FEEL_NAMES = ENTER LEAVE FADE FIT LEAVE_LIMIT_MS
 include ../shared/feels.mk
 
 mars-hyprskeleton.so: $(SRC) $(HDR) feels.hpp $(SHARED) Makefile $(wildcard $(HYPR_STAMP))

@@ -74,8 +74,9 @@ class CPlaceholder : public Layout::ITarget {
 };
 
 struct SLaunch {
-    std::string workspace, icon, name, appClass, scope, caption;
-    bool        mars = false;
+    std::string         workspace, icon, name, appClass, scope, caption;
+    bool                mars = false;
+    std::optional<CBox> from;
 };
 
 struct SReservation {

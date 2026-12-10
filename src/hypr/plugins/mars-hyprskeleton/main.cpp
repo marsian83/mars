@@ -93,6 +93,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_snapTidy.reset();
     g_lostTidy.reset();
     g_landingCheck.reset();
+    forgetSizes();
     for (const auto* fn : {"reserve", "claim_next", "set_caption", "release", "list"})
         HyprlandAPI::removeLuaFunction(PHANDLE, "mars_hyprskeleton", fn);
 }
