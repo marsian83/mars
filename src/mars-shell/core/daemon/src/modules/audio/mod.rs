@@ -5,6 +5,7 @@ mod effects;
 mod endpoints;
 #[cfg(test)]
 mod goldens;
+mod in_use;
 mod mixer;
 mod pod;
 mod pw;
@@ -24,6 +25,7 @@ use crate::util;
 use crate::util::desktop::{self, AppIndex};
 use effects::{Defaults, Tuner};
 use endpoints::Endpoint;
+use in_use::InUseWatch;
 use mixer::Mixer;
 use view::Status;
 
@@ -52,6 +54,7 @@ impl Module for Audio {
             ("audio.streams".into(), Kind::List),
             ("audio.recording".into(), Kind::List),
             ("audio.effects".into(), Kind::State),
+            (in_use::TOPIC.into(), Kind::State),
         ]
     }
 
@@ -72,6 +75,7 @@ fn publish_not_ready(ctx: &Ctx, status: Status) {
     for topic in LIST_TOPICS {
         ctx.list(topic, Vec::new());
     }
+    ctx.state(in_use::TOPIC, in_use::nothing_in_use());
 }
 
 fn stream_icons(apps: &AppIndex, stream: &Endpoint) -> Vec<String> {
@@ -135,13 +139,42 @@ struct Connected<'a> {
     reader: &'a mut pw::Reader,
     mixer: Mixer,
     tuner: &'a mut Tuner,
+    in_use: InUseWatch,
+    default_source: Option<u32>,
 }
 
 impl Connected<'_> {
     fn publish(&mut self, ctx: &Ctx) -> endpoints::Read {
         let mut read = self.mixer.read(&self.reader.model);
         publish(ctx, &mut read);
+        self.default_source = read.default_source;
+        self.publish_in_use(ctx);
         read
+    }
+
+    fn microphones_muted(&self) -> bool {
+        let model = &self.reader.model;
+        let microphones = self.in_use.microphones(model, self.default_source);
+        in_use::all_muted(&microphones, |node| self.mixer.muted(model, node))
+    }
+
+    fn publish_in_use(&self, ctx: &Ctx) {
+        let view = self.in_use.view(self.microphones_muted());
+        ctx.state(in_use::TOPIC, view);
+    }
+
+    async fn mute_microphones(&mut self, args: &Value) -> Result<Value, CmdError> {
+        let model = &self.reader.model;
+        let mut microphones = self.in_use.microphones(model, self.default_source);
+        microphones.extend(self.default_source);
+        microphones.sort_unstable();
+        microphones.dedup();
+        self.mixer.mute_all(&microphones, args).await
+    }
+
+    fn in_use_expired(&mut self, ctx: &Ctx) {
+        self.in_use.expire();
+        self.publish_in_use(ctx);
     }
 
     async fn follow_defaults(&mut self, ctx: &Ctx, read: &endpoints::Read) {
@@ -196,13 +229,16 @@ impl Connected<'_> {
             }
             return cmd.reply.send(answer);
         }
-        let tuner = &*self.tuner;
-        let answer = self
-            .mixer
-            .command(&cmd.verb, &cmd.args, &self.reader.model, |device| {
-                tuner.loudest(device)
-            })
-            .await;
+        let answer = if cmd.verb == mixer::MUTE_MICROPHONES {
+            self.mute_microphones(&cmd.args).await
+        } else {
+            let tuner = &*self.tuner;
+            self.mixer
+                .command(&cmd.verb, &cmd.args, &self.reader.model, |device| {
+                    tuner.loudest(device)
+                })
+                .await
+        };
         if answer.is_ok() {
             self.publish(ctx);
         }
@@ -238,6 +274,8 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
             reader: &mut reader,
             mixer: Mixer::default(),
             tuner: &mut tuner,
+            in_use: InUseWatch::default(),
+            default_source: None,
         };
         let lost_because = read_until_lost(&ctx, &mut connected).await;
         log::info!(
@@ -253,6 +291,7 @@ async fn read_until_lost(ctx: &Ctx, connected: &mut Connected<'_>) -> std::io::E
     let mut was_ready = false;
     let mut linked_devices = ctx.hub.follow(&[LINKED_DEVICES_SOUND]);
     loop {
+        let in_use_expires_at = connected.in_use.next_deadline();
         tokio::select! {
             _ = linked_devices.changed_topics(), if was_ready => {
                 connected.publish(ctx);
@@ -260,8 +299,13 @@ async fn read_until_lost(ctx: &Ctx, connected: &mut Connected<'_>) -> std::io::E
             step = connected.reader.step() => match step {
                 Ok(changed) => {
                     let ready = connected.reader.ready();
+                    if ready {
+                        connected.in_use.follow(&connected.reader.model);
+                    }
                     if ready && (changed || !was_ready) {
                         connected.publish_and_follow(ctx).await;
+                    } else if ready {
+                        connected.publish_in_use(ctx);
                     }
                     was_ready = ready;
                 }
@@ -274,6 +318,8 @@ async fn read_until_lost(ctx: &Ctx, connected: &mut Connected<'_>) -> std::io::E
             () = util::sleep_until(connected.tuner.retires_at()) => {
                 connected.publish_and_follow(ctx).await;
             }
+            () = connected.in_use.found() => connected.publish_in_use(ctx),
+            () = util::sleep_until(in_use_expires_at) => connected.in_use_expired(ctx),
         }
     }
 }

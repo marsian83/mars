@@ -38,6 +38,60 @@ structural change, which dropped a click made right after a preset.
   channel's. An output's balance is not done this way: volume keys would undo it, so it's a gain
   per side at the end of the effects chain (below).
 
+## Who uses a microphone (in_use/)
+
+The privacy indicator's microphone part, topic `audio.in_use` (INTERFACE 3.17c), shaped and timed
+as `camera.in_use` (the board is `util::viewers::UseBoard`, shared with camera). Measured with
+pw-dump and pw-cli:
+
+- The registry's global for a Link carries `link.output.node` and `link.input.node`, for a
+  Client `pipewire.sec.pid` (the kernel's word, SO_PEERCRED). The reader keeps both from the
+  global alone, unbound; they change no other topic. A node's info props carry `client.id`.
+- Pulse apps are all one client, pipewire-pulse (its `pipewire.sec.pid` is the MainPID of
+  `pipewire-pulse.service`); the app's pid is only its own word, the node's
+  `application.process.id`.
+- `mars.microphone` is a loopback in `mars-microphone.service` (`pipewire -c`). Its capture side
+  `mars.microphone.input` (`node.passive`) is linked from the real microphone for good and runs
+  only while something records. Apps link from `mars.microphone`.
+- Mars's own readers: that loopback, the microphone's sound chains
+  (`mars-sound-chain@input|input-a|input-b|input-hear`), mars-link (`mars-link.service`, and the
+  `pw-cat` it starts as `mars.microphone.warm`) and dictation (`mars-dictate.service`, which runs
+  `pw-record`). All native PipeWire clients.
+
+The rule, by identity only, as capture/CONTEXT.md does for the screen:
+
+- A use is a running node (state 3) linked from a node whose `media.class` is `Audio/Source`,
+  `Audio/Source/Virtual` or `Audio/Duplex`. A link from a sink (a monitor capture) is no
+  microphone. `stream.capture.sink`, `node.link-group`, node names and
+  `application.process.binary` hide nothing here: any app can set them.
+- Who: the reader node's client's `pipewire.sec.pid`.
+  - pipewire-pulse's: the app is named by `application.process.id` (`Viewer::of_process`), else
+    by `application.name`, else unknown. Only ever named, never hidden.
+  - Any other is Mars's own, and lights nothing, when its lineage (`util::process_stat`, start
+    times guard reused pids) holds the MainPID of one of the units above, with that process's
+    start time. Else it is named by its pid; unknown when it is gone.
+  - Core's own pid is not on the list: apps the launcher starts are core's children, and core
+    starts nothing that records (screen recordings have no sound).
+  - A MainPID is the user manager's word. A process of the user's that starts a transient unit
+    of one of these names while the real one isn't loaded hides itself; mars-ui's MainPID in
+    capture has the same limit.
+- Unknown is shown, never hidden. The MainPIDs are asked all at once, each with 1 s to answer;
+  a unit that doesn't answer in time hides nothing (its readers show, and pulse apps show as
+  pipewire-pulse when that one is late), and costs only itself.
+- Zero idle cost: the readings are worked out from the model after each message from PipeWire;
+  the MainPIDs and lineages are looked up only when that set changes and isn't empty, as a task
+  (one at a time, the next after it if the set changed meanwhile), so D-Bus never holds up the
+  module.
+- `muted` is true only when every microphone a listed, live reader reads from is muted (the
+  shown mute, as the Sound panel shows it); with no listed reader, the default input's mute.
+  An app the Sound panel sent to another microphone (`audio.route`) reads that one, so the
+  default's mute alone would say "muted" while the app still hears. Mars's own readers don't
+  count: the loopback reads the real microphone, and muting that is not what the switch means.
+- `audio.microphones {mute}` is the panel's switch and the lock's button: the same `set-mute`
+  as `audio.set`, on the default input and on every microphone the rule above counts, so after
+  it `muted` is what was asked. Muted apps stay listed, since they still read the device.
+- `audio.recording` keeps its own rules (below); the two lists may differ.
+
 ## Effects (effects/)
 
 The Sound panel's tuning is built in. Measured on a private PipeWire at 48 kHz: the Warm
@@ -157,9 +211,11 @@ with LSP plugins 50 MB and 3.4-4.8 %.
 - What it sends, and nothing else: hello, update_properties, get_registry, sync, pong, bind,
   enum_params. It never calls set_param, set_property or anything that changes the graph.
   `tests/audio.rs` checks this through a logging proxy.
-- Bound: every node but streams of other kinds (the "default" metadata may name a virtual
-  source or a driver without a media class), Audio/Device devices, and the first metadata
-  named "default".
+- Bound: every node, whatever its class (the "default" metadata may name a virtual source or a
+  driver without a media class, and a microphone's reader may be `Stream/Duplex/Audio`, a JACK
+  client or any class an app picks), Audio/Device devices, and the first metadata named
+  "default". What each topic lists is picked by exact class (`endpoints.rs`), so binding more
+  nodes lists nothing more.
 - The object manager's work is done here: an object's info comes on
   bind and again on every change (props only when they changed; params as (id, flags) pairs
   whose serial flag flips when that param changed). A changed param is enumerated again, and the

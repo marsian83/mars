@@ -2666,6 +2666,8 @@ placeholder. Nothing runs while the list is empty.
   entries add `balance`, `loud`, `curve` (97 points, dB), `handles` (per stage: `[[freq, dB]]`
   for an equalizer), `transfers` (per stage: output dB for inputs `transfer_range` in 2 dB steps,
   compressor and limiter); top level adds `own_presets`, `preset_order` (built-ins and own, as arranged), `bypassed`.
+- **As built (privacy):** state `audio.in_use`, who reads a microphone, and the command
+  `audio.microphones {mute}` that mutes every microphone read (3.17c).
 - **As built (apps):** list `audio.recording` (apps using a mic, rows as
   `audio.streams`); stream rows add `balance` (-1 left .. 1 right) and `target` (the output or mic
   the app was sent to, else null) and `serial` (PipeWire's object serial). Commands `audio.route {node, to?}` (no `to`: follow the
@@ -3157,6 +3159,22 @@ placeholder. Nothing runs while the list is empty.
   recent: [{key, name: s?, icon: s?, at: ts, picture: false}], off: b}`. `name` null is an app that
   can't be told ("An app"); an app that stops stays 3 s (`live` false); `off`: every camera is
   switched off. mars-ui's previews and core's own captures are never listed.
+
+### 3.17c `audio.in_use`
+- Who reads a microphone, for the privacy indicator; from the `audio` module (audio/CONTEXT.md,
+  "Who uses a microphone").
+- State `audio.in_use {apps: [{key, name: s?, icon: s?, since: ts, live: b}], recent: [{key,
+  name: s?, icon: s?, at: ts, picture: false}], muted: b}`, timed as `camera.in_use`: an app that
+  stops stays 3 s (`live` false), then is `recent` (ten minutes, five at most). `name` null is an
+  app that can't be told ("An app"). `muted`: every microphone a listed app reads right now is
+  muted (an app sent to another microphone than the default counts that one); with no listed app
+  reading, the default input's mute. Muted apps stay listed. Mars's own readers (the one
+  microphone's loopback, the sound chains, mars-link, dictation) are never listed and don't
+  count for `muted`. Empty while PipeWire isn't there.
+- Command `audio.microphones {mute: b}` -> `{}`: sets the mute of the default input and of every
+  microphone a listed app reads right now, each through `wpctl set-mute` with the 0.5 s
+  pending-echo guard of `audio.set`. Acting (denied in observe mode). No `mute`: `bad_request`;
+  no default input and nothing read: `not_found`; PipeWire away: `unavailable`.
 
 ### 3.17a `capture`
 - Owns: nothing on disk. Follows socket2 (`marscapture>>` from the mars-capture plugin, else

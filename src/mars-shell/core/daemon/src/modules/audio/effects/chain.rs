@@ -19,6 +19,7 @@ use direction::{Part, Slot};
 use system::{aim, remove_conf, set_live, systemctl, write_atomically};
 
 pub(super) use direction::Direction;
+pub(crate) use direction::microphone_units;
 pub(super) use system::switch_off;
 
 const RUNNING: i32 = 3;
