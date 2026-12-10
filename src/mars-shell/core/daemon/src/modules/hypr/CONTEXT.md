@@ -18,7 +18,7 @@ Hyprland answers `ok`; anything else is the error, given back as `failed`. An ad
 Hyprland's own `hl.gesture({ fingers = 3, …, action = "workspace" })` (hypr/input.lua) switches
 the workspace; the gesture module only follows the fingers for the bar's pill.
 
-`hypr.overview {monitor?}` (reading, works observing) answers the workspace overview's model: the focused monitor (or the named one), its logical size
+`hypr.overview {monitor?}` (reading, works observing) answers the workspace overview's model: the focused monitor (or the named one), whether it is `focused`, its logical size
 (transform swaps it), `reserved`, `active`, `rounding` (decoration:rounding), and
 its workspaces above 0 plus the persistent 1-5 not on another monitor
 plus the active one, then one `new` card numbered one past the last. A card's `label` is the
@@ -30,6 +30,23 @@ is how see-through Hyprland draws the window, which a capture of it leaves out: 
 for its state (fullscreen, focused, the others) times the window rule's factor, or the rule's
 factor alone when it says `override`, and 1 for a window toggled `opaque` (one batched `getprop` per read; when that fails the
 windows keep the Glass number, the overview still opens).
+
+A workspace in Hyprland's `scrolling` layout is a strip of columns running past the screen
+edges (strip.rs). Its card carries `hidden {before, after}`: tiled columns (windows sharing an
+x) not wholly on the screen, counted per edge; zero for other layouts, while a window is
+fullscreen, and when `scrolling:direction` isn't `right` (the counts read x only). Each window
+says whether any of it is `in_view`: Hyprland never sends a capture frame for a window wholly
+off the monitor (its screencopy skips it), so the overview stops waiting for those.
+`hypr.scroll_strip {side: before|after, monitor?}` (acting) brings the nearest such column on
+that side fully in with `hl.dsp.layout('move ±N')`, N putting it `gaps_out + gaps_in +
+border_size` from the edge (global values: a workspace rule's gaps or a side reserved area land
+it a few px off, still wholly on screen). It is the overview's verb: the overview's layer takes
+the keyboard exclusively, and Hyprland then refuses every window focus, so neither focusing the
+column (nothing moves) nor `move`'s own focus of the middle column (whose fit could push the
+wanted one out again) happens there; called with no such layer up, that refocus does happen.
+Only the focused monitor's active workspace is reached, so it refuses another monitor.
+`hyprctl clients` gives goal positions right after, so the reply carries the model read then and
+`shift`, how far one tiled window moved (measured, so a clamp at the strip's ends shows true).
 
 ## Bindings
 

@@ -5,7 +5,7 @@
 namespace mars_swipe {
 
 bool padDriving() {
-    return g_swipe.evdev && g_pad.fd >= 0 && sessionLive();
+    return g_swipe.evdev && g_pad.fd >= 0 && (g_swipe.onStrip ? g_swipe.active : sessionLive());
 }
 
 void padWatch(bool on) {
@@ -64,7 +64,7 @@ void padFrame(uint32_t timeUs) {
         for (size_t i = 0; i < KEEP; i++)
             mean = mean + moves[i] / KEEP;
         if (KEEP)
-            drive((g_swipe.gain.x * mean.x + g_swipe.gain.y * mean.y) / pageMm() * swipeDistance(), timeUs);
+            follow((g_swipe.gain.x * mean.x + g_swipe.gain.y * mean.y) / pageMm() * swipeDistance(), timeUs);
     }
     g_pad.last = std::move(now);
 }

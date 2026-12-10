@@ -12,6 +12,11 @@ LayerSurface {
     property int zoomWs: 0
     property int hover: -1
     property string hoverWindow: ""
+    property int hoverBadge: 0
+    property bool stripMoving: false
+    property int stripOwed: 0
+    property var chosenAfterStrip: null
+    property int session: 0
     property int selected: -1
     property var pointerRest: null
     property bool pointed: false
@@ -45,6 +50,11 @@ LayerSurface {
         composed = false
         hover = -1
         hoverWindow = ""
+        hoverBadge = 0
+        stripMoving = false
+        stripOwed = 0
+        chosenAfterStrip = null
+        session += 1
         selected = -1
         pointerRest = null
         pointed = false
@@ -138,6 +148,11 @@ LayerSurface {
     function choose(num: int, address: string): void {
         if (closing)
             return
+        if (stripMoving) {
+            stripOwed = 0
+            chosenAfterStrip = { num: num, address: address }
+            return
+        }
         if (address !== "")
             Core.call("hypr.focus_window", { address: address }, Core.logged("overview: focus window"))
         else if (num !== model.active)
@@ -174,6 +189,47 @@ LayerSurface {
         model = read
         Core.call("hypr.move_window", { address: win.address, num: to }, Core.logged("overview: move window"))
         panel.reread.restart()
+    }
+
+    function scrollStrip(num: int, side: int): void {
+        if (closing || !model.focused || num !== model.active)
+            return
+        if (stripMoving) {
+            stripOwed = Math.sign(stripOwed) === -side ? side : Math.max(-Tokens.overviewStripOwedMost, Math.min(Tokens.overviewStripOwedMost, stripOwed + side))
+            return
+        }
+        const space = model.workspaces.find(s => s.num === num)
+        if (!(side < 0 ? space.hidden.before : space.hidden.after))
+            return
+        stripMoving = true
+        const askedIn = session
+        Core.call("hypr.scroll_strip", { side: side < 0 ? "before" : "after", monitor: asked }, (ok, reply) => {
+            if (askedIn !== panel.session)
+                return
+            panel.stripMoving = false
+            const chosen = panel.chosenAfterStrip
+            panel.chosenAfterStrip = null
+            if (!ok || !panel.isOpen || panel.closing) {
+                panel.stripOwed = 0
+                if (chosen && panel.isOpen && !panel.closing)
+                    panel.choose(chosen.num, chosen.address)
+                return
+            }
+            panel.composed = true
+            panel.model = reply.model
+            stage.slideFrom(-reply.shift)
+            if (chosen) {
+                panel.choose(chosen.num, chosen.address)
+                return
+            }
+            const owed = panel.stripOwed
+            panel.stripOwed = 0
+            if (owed === 0)
+                return
+            panel.scrollStrip(num, Math.sign(owed))
+            if (panel.stripMoving)
+                panel.stripOwed = owed - Math.sign(owed)
+        })
     }
 
     function track(p: real): void {

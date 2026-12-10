@@ -15,6 +15,7 @@ mod rows;
 mod shortcuts;
 mod slots;
 pub(super) mod socket;
+mod strip;
 mod swipe;
 mod window_opacity;
 
@@ -57,7 +58,9 @@ impl Module for Hypr {
     }
 
     fn latest_key(&self, verb: &str, _args: &Value) -> Option<String> {
-        let each_counts = verb == "hypr.move_window" || shortcuts::VERBS.contains(&verb);
+        let each_counts = verb == "hypr.move_window"
+            || verb == commands::SCROLL_STRIP
+            || shortcuts::VERBS.contains(&verb);
         (!each_counts).then(|| verb.to_string())
     }
 

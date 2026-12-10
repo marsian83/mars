@@ -18,10 +18,25 @@ fingers (`gesture.rise`) and the acts (`hypr.focus_window`, `hypr.focus_workspac
   past the grid by a quarter, up to 1.12. `Zoom` is in src/motion.
 - The window shows once the screen capture arrived (or after 300 ms), and the zoom starts at
   its first frame, so the first frame is the screen exactly.
-- The current card shows the screenshot until every window of it has a live frame; the bar's
-  strip of the screenshot fades out as the zoom goes out (only the screen has a bar).
+- The current card shows the screenshot until every window of it in view has a live frame
+  (a window wholly off the screen never gets one); the bar's strip of the screenshot fades out
+  as the zoom goes out (only the screen has a bar).
 - A window dragged out of the current card drops the screenshot (`composed`), and so does
   re-reading the model after a move.
+
+## Scrolling strips
+
+A card shows what its screen shows: windows are clipped to it, and a workspace in the scrolling
+layout gets a count badge on each side for the columns hidden past that edge (core's `hidden`).
+Clicking a badge, a wheel notch over the card, one touchpad scroll (its momentum is ignored)
+or Shift+Left/Right (H/L) scroll the real workspace one column (`hypr.scroll_strip`; focus
+stays where it was, the overview holding the keyboard); the reply's model replaces the old one and the card's tiled windows slide
+from where they were by `shift` on GLIDE. Steps asked while one is on its way are counted (up to
+`overviewStripOwedMost`) and sent after it, a click on a window waits for it, and a reply from
+an earlier opening is dropped (`session`). Only the focused monitor's current workspace scrolls
+(nothing else is reached); other cards show their counts dimmed and a click there picks the
+card. Rejected: rows showing the
+whole strip, because Hyprland gives no picture of a window wholly off screen.
 
 ## The wallpaper steps back with the zoom, then hands over
 

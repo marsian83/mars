@@ -30,6 +30,28 @@ What changes compared to plain Hyprland:
   springs back on release.
 - **Catch it mid-flight.** Starting a new swipe while a page is still settling picks it up
   where it is on screen, so swipe-swipe moves two workspaces without a jump.
+- **In a scrolling workspace it scrolls the columns first.** On a workspace using Hyprland's
+  `scrolling` layout, with two or more columns along the swipe's axis, a swipe toward
+  columns hidden off screen moves the strip of columns instead of the page, under the
+  fingers by the same reading (`page_mm` moves the strip one screen width). Letting go
+  projects the release speed `projection` seconds ahead and lands on the nearest column
+  there (Hyprland's own `scrolling` snap, with `scrolling:focus_fit_method`), and focuses
+  it, the columns gliding there on Hyprland's `windowsMove` animation (from rest, not at the
+  fingers' speed); a flick at the page's flick speed moves at least one column, and landing
+  on the focused column or on the column shown at the start, or a cancelled swipe, puts the strip back where it was and leaves focus alone. Past
+  the first or last column the strip pulls with the same rubber band; where Hyprland keeps the
+  strip from starting before its first column (`focus_fit_method` other than centre), the
+  workspace itself is moved by the stretch and springs back on release (a swipe isn't taken
+  for the strip while the workspace is still moving). Which one a swipe
+  drives is decided once, when Hyprland starts it (it waits for the first few units of travel, so the direction is
+  known): if the strip already shows its end on that side, it is the workspace swipe,
+  exactly as on a tiling workspace; otherwise the strip, for the whole swipe. So reaching
+  the last column takes one swipe and moving to the next workspace another. A page still
+  settling, a full-screen window, an open special workspace, a strip that fits on screen or
+  a single column, or scrolling turned off (`togglescrollinhibit`), all leave it the workspace
+  swipe; whether the strip shows its end is judged where it is drawn, mid-glide too. The
+  pointer is not warped. A swipe started while the columns are still gliding picks them up
+  where they are drawn.
 
 - **No torn strip while a workspace slides.** Hyprland's workspace animation redraws only
   the boxes of the windows that move, and that left a strip of the
@@ -44,7 +66,8 @@ What changes compared to plain Hyprland:
   stretch at an end). `marsswipe>>end,MONITOR` comes the first frame the swipe is
   over, however it ended (landed, cancelled, config reloaded, plugin unloaded).
   The shell's wallpaper and bar follow these, so they move with the page, stretch included.
-  Also with `enabled = false`, from Hyprland's own page.
+  Also with `enabled = false`, from Hyprland's own page. A swipe that scrolls a strip never
+  starts Hyprland's workspace swipe, so it posts no lines.
 
 Keyboard switches, the touchscreen edge swipe and everything else keep Hyprland's own
 animation. The spring is Hyprland's own (`spring:mars_swipe`): the plugin only gives the
@@ -54,7 +77,8 @@ it with the finger speed, and puts the shared settings back when it ends.
 What it costs: nothing while idle (three function hooks on the trackpad workspace
 gesture and a check of the workspaces before each frame Hyprland draws anyway, no timers; after the first swipe the touchpad node stays open but unwatched, so
 it never wakes the compositor). During a swipe, a little arithmetic per touchpad frame
-(~145 a second on this pad).
+(~145 a second on this pad); scrolling a strip also lays out that workspace's windows each
+frame, as Hyprland does when it scrolls one.
 
 How the touchpad is found: at each swipe start, the touchpads Hyprland has (libinput's
 sysname, e.g. `event7`), checked for multitouch slots with a resolution in units/mm. The
