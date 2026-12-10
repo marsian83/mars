@@ -976,6 +976,7 @@ dependencies = [
  "mars-core-bar",
  "mars-core-bluetooth",
  "mars-core-calendar",
+ "mars-core-camera",
  "mars-core-clicks",
  "mars-core-clipboard",
  "mars-core-display",
@@ -1175,6 +1176,24 @@ dependencies = [
  "regex",
  "serde_json",
  "sha2",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-camera"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "rustix",
+ "serde_json",
  "thiserror",
  "tokio",
 ]

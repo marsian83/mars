@@ -1,4 +1,3 @@
-mod camera;
 mod capture;
 mod claude;
 mod core;
@@ -39,6 +38,7 @@ use mars_core_audio::modules::audio;
 use mars_core_bar::modules::bar;
 use mars_core_bluetooth::modules::bluetooth;
 use mars_core_calendar::modules::calendar;
+use mars_core_camera::modules::camera;
 use mars_core_clicks::modules::clicks;
 use mars_core_clipboard::modules::clipboard;
 use mars_core_display::modules::display;
