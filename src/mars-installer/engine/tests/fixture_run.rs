@@ -76,18 +76,18 @@ fn quick(mut fixture: Value, dir: &Path) -> Value {
         "zoneinfo_dir": zoneinfo,
         "keymaps_dir": keymaps,
         "locales": ["en_US.UTF-8"],
-        "installer_data": installer_data(dir)
+        "schemes_dir": schemes_dir(dir)
     });
     fixture
 }
 
 const MARS_SCHEME: &str = "name = \"Mars\"\n[colors]\nbg = \"#121212\"\naccent = \"#FF8A4C\"\n";
 
-fn installer_data(dir: &Path) -> PathBuf {
-    let data = dir.join("installer");
-    fs::create_dir_all(data.join("themes")).unwrap();
-    fs::write(data.join("themes/mars.toml"), MARS_SCHEME).unwrap();
-    data
+fn schemes_dir(dir: &Path) -> PathBuf {
+    let schemes = dir.join("schemes");
+    fs::create_dir_all(&schemes).unwrap();
+    fs::write(schemes.join("mars.toml"), MARS_SCHEME).unwrap();
+    schemes
 }
 
 fn start(name: &str) -> Rig {

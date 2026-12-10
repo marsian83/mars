@@ -15,6 +15,7 @@ pub use steps::FixtureSteps;
 use crate::answers::AnswerRules;
 use crate::catalog::CatalogError;
 use crate::catalog::CatalogSources;
+use crate::catalog::WALLPAPERS;
 use crate::catalog::read_themes;
 use file::AnswersFile;
 use file::FixtureFile;
@@ -92,11 +93,17 @@ fn answer_rules(answers: &AnswersFile) -> Result<AnswerRules, FixtureError> {
             .unwrap_or(defaults.zoneinfo_dir),
         supported_locales: defaults.supported_locales,
     };
-    let themes = match &answers.installer_data {
-        Some(data) => read_themes(data).map_err(|source| FixtureError::Themes {
-            path: data.clone(),
-            source,
-        })?,
+    let themes = match &answers.schemes_dir {
+        Some(schemes) => {
+            let wallpapers = answers
+                .wallpapers_dir
+                .as_deref()
+                .unwrap_or(Path::new(WALLPAPERS));
+            read_themes(schemes, wallpapers).map_err(|source| FixtureError::Themes {
+                path: schemes.clone(),
+                source,
+            })?
+        }
         None => vec![default_theme()],
     };
     let mut rules = sources.answer_rules(themes)?;

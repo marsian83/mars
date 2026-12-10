@@ -188,8 +188,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - Files go in through `TargetEntry` (`target/entries.rs`): opened below the target root with
   `RESOLVE_BENEATH | NO_SYMLINKS`, written beside, fsynced, renamed, read back with mode and
   owner checked. An absent entry under a folder that doesn't exist is already absent.
-- S10 removes the image's live user `mars` (`userdel --remove`; its home in `@home` holds the
-  build's checkout) before making the account, so the account gets uid 1000, then checks that
+- S10 removes the image's live user `mars` (`userdel --remove`, its home in `@home` with it)
+  before making the account, so the account gets uid 1000, then checks that
   passwd, group and the home are gone. The account gets `wheel,input` (input: mars-core reads
   keyboards without grabbing them; wheel covers iwd's network group) and zsh. Its password
   reaches `chpasswd` on fd 3 (`sh -c 'exec chpasswd <&3'` in the chroot), never argv or stdin;
@@ -198,7 +198,7 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - First-login files, byte for byte: `~/.local/state/mars/welcome.json` = `{"stage":"first"}`
   and a newline, or `{"stage":"first","hidden":["secureboot"]}` when the person said no to
   Secure Boot after the first start (the Welcome's own format: a hidden row keeps its Undo); `~/.config/mars/settings.toml` = the `[theme]` table when a scheme was picked,
-  then `[features]` / `off = ["dictation"]` (what setup.sh writes on a new machine);
+  then `[features]` / `off = ["dictation"]` (a new machine's default: dictation downloads nothing until it is on);
   `~/.local/state/mars/copilot-key.json` only for a pressed key, `{"version":1,...}` in the
   field order hypr/.config/hypr/copilot-key.lua reads (a device name with `"` or `\` is refused:
   that reader can't take it).
@@ -243,8 +243,9 @@ set and `rustfmt.toml` here are copies of that workspace's.
 ## The live engine (`engine/src/live`, `steps/write_image.rs`, `medium/`, `calibration/`, `hardware/`)
 
 - `live::start` runs before the socket is served: it refuses while a disk holds swap (zram is
-  memory), makes the process non-dumpable, reads the answer rules (themes from `/usr/share/mars/installer/themes`, where the
-  live setup binds the image user's schemes), takes the ISO build id from
+  memory), makes the process non-dumpable, reads the answer rules (themes from the packaged schemes in
+  `/usr/share/mars/theme/schemes`, each with the wallpaper its `default_wallpaper` names under
+  `/usr/share/mars/wallpapers` when that file is there), takes the ISO build id from
   `archisosearchuuid=`, looks for an unfinished install, and only then sets every disk not
   in use block-read-only. Whatever then writes to a disk first clears the flag on exactly
   that disk: preflight on the target, Finish on the found install, save_log on the picked stick.

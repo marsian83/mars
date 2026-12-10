@@ -20,12 +20,13 @@ use super::unfinished;
 use super::write_access;
 use crate::answers::AnswerRules;
 use crate::catalog::CatalogSources;
+use crate::catalog::SCHEMES;
+use crate::catalog::WALLPAPERS;
 use crate::catalog::read_themes;
 use crate::scan;
 
 const PROC_SWAPS: &str = "/proc/swaps";
 const PROC_CMDLINE: &str = "/proc/cmdline";
-const INSTALLER_DATA: &str = "/usr/share/mars/installer";
 const ISO_BUILD_PARAMETER: &str = "archisosearchuuid=";
 
 pub struct Live {
@@ -65,8 +66,8 @@ pub fn start() -> anyhow::Result<Live> {
 }
 
 fn answer_rules() -> anyhow::Result<AnswerRules> {
-    let themes = read_themes(Path::new(INSTALLER_DATA))
-        .with_context(|| format!("reading the themes in {INSTALLER_DATA}"))?;
+    let themes = read_themes(Path::new(SCHEMES), Path::new(WALLPAPERS))
+        .with_context(|| format!("reading the themes in {SCHEMES}"))?;
     Ok(CatalogSources::default().answer_rules(themes)?)
 }
 

@@ -245,14 +245,16 @@ fn the_catalog_and_log_targets_are_facts_with_their_lists_at_the_top() {
                 ("bg".to_owned(), "#121212".to_owned()),
                 ("accent".to_owned(), "#FF8A4C".to_owned()),
             ]),
-            wallpaper: Some("/usr/share/mars/installer/wallpapers/mars.jpg".to_owned()),
+            wallpaper: Some(
+                "/usr/share/mars/wallpapers/marsian83/mars-wallpapers/olympus-mons.jpg".to_owned(),
+            ),
         }],
     });
     assert_eq!(
         wire["themes"][0],
         json!({"id": "mars", "name": "Mars", "dark": true,
                "colors": {"accent": "#FF8A4C", "bg": "#121212"},
-               "wallpaper": "/usr/share/mars/installer/wallpapers/mars.jpg"})
+               "wallpaper": "/usr/share/mars/wallpapers/marsian83/mars-wallpapers/olympus-mons.jpg"})
     );
     assert_eq!(wire["t"], "catalog");
     assert_eq!(

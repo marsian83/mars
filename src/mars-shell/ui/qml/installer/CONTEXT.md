@@ -14,9 +14,9 @@ mars-ui installer [--socket PATH] [--data DIR] [--reduced-motion]
 
 - `--socket` defaults to `/run/mars-install/engine.sock`. Point it at `mars-installd --fixture`
   to try every screen without a disk.
-- `--data` defaults to `/usr/share/mars/installer`. The window reads only `welcome/` there (the
-  planet textures the Welcome uses); the themes and their wallpapers come from the engine's
-  catalog.
+- `--data` defaults to `/usr/share/mars`, where the packages put Mars's data. The window reads
+  only `welcome/` there (the planet textures the Welcome uses); the themes and their wallpapers
+  come from the engine's catalog.
 - `--reduced-motion` sets `Tokens.reducedMotion`: pages switch without sliding, the planet stands
   still. Nothing else sets it, since the live session has no settings yet.
 - It runs under sway (`src/mars-iso/live/layer/usr/lib/mars-live/sway.conf`) as one xdg

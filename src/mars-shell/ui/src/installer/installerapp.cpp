@@ -23,7 +23,7 @@ namespace {
 constexpr int kExitUsage = 2;
 constexpr bool kRigBuild = MARS_UI_RIG;
 constexpr QStringView kEngineSocket = u"/run/mars-install/engine.sock";
-constexpr QStringView kDataDir = u"/usr/share/mars/installer";
+constexpr QStringView kDataDir = u"/usr/share/mars";
 constexpr QStringView kRoot = u"InstallerApp";
 
 struct InstallerArguments {

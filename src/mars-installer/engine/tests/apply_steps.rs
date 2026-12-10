@@ -287,7 +287,7 @@ impl ApplyRun {
             "#de_DE.UTF-8 UTF-8\n#de_DE ISO-8859-1\n#en_US.UTF-8 UTF-8\n",
         );
         run.put("/usr/share/zoneinfo/Europe/Berlin", "TZif");
-        run.put("/home/mars/stow/README.md", "live");
+        run.put("/home/mars/.config/mars/settings.toml", "live");
         for folder in ["var/lib/mars-tripwire", "home"] {
             fs::create_dir_all(run.root.path().join(folder)).unwrap();
         }

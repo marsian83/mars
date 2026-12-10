@@ -1,24 +1,24 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
+use std::path::Component;
 use std::path::Path;
 
 use mars_install_proto::CatalogTheme;
 
-const THEMES_FOLDER: &str = "themes";
-const WALLPAPERS_FOLDER: &str = "wallpapers";
+pub const SCHEMES: &str = "/usr/share/mars/theme/schemes";
+pub const WALLPAPERS: &str = "/usr/share/mars/wallpapers";
 const THEME_SUFFIX: &str = ".toml";
-const WALLPAPER_KINDS: [&str; 3] = ["jpg", "webp", "png"];
 const FIRST_THEME: &str = "mars";
 const COLORS_SECTION: &str = "colors";
 const NAME_KEY: &str = "name";
+const WALLPAPER_KEY: &str = "default_wallpaper";
 const BACKGROUND: &str = "bg";
 const LIGHT_SUM: u16 = 255;
 
-pub fn read_themes(data_dir: &Path) -> io::Result<Vec<CatalogTheme>> {
-    let wallpapers = data_dir.join(WALLPAPERS_FOLDER);
+pub fn read_themes(schemes: &Path, wallpapers: &Path) -> io::Result<Vec<CatalogTheme>> {
     let mut themes = Vec::new();
-    for entry in fs::read_dir(data_dir.join(THEMES_FOLDER))? {
+    for entry in fs::read_dir(schemes)? {
         let entry = entry?;
         let file_name = entry.file_name();
         let Some(id) = file_name
@@ -29,7 +29,8 @@ pub fn read_themes(data_dir: &Path) -> io::Result<Vec<CatalogTheme>> {
         };
         let text = fs::read_to_string(entry.path())?;
         if let Some(mut theme) = theme_of(id, &text) {
-            theme.wallpaper = wallpaper_for(&wallpapers, id);
+            theme.wallpaper =
+                wallpaper_named(&text).and_then(|name| wallpaper_in(wallpapers, name));
             themes.push(theme);
         }
     }
@@ -118,12 +119,26 @@ fn is_dark(rgb: [u8; 3]) -> bool {
     u16::from(brightest) + u16::from(dimmest) < LIGHT_SUM
 }
 
-fn wallpaper_for(folder: &Path, id: &str) -> Option<String> {
-    WALLPAPER_KINDS
-        .iter()
-        .map(|kind| folder.join(format!("{id}.{kind}")))
-        .find(|path| path.exists())
-        .map(|path| path.display().to_string())
+fn wallpaper_named(text: &str) -> Option<&str> {
+    text.lines()
+        .map(str::trim)
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.split_once('='))
+        .find(|(key, _)| key.trim() == WALLPAPER_KEY)
+        .map(|(_, value)| unquoted(value))
+        .filter(|name| !name.is_empty())
+}
+
+fn wallpaper_in(folder: &Path, name: &str) -> Option<String> {
+    let relative = Path::new(name);
+    if !relative
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return None;
+    }
+    let path = folder.join(relative);
+    path.is_file().then(|| path.display().to_string())
 }
 
 #[cfg(test)]
@@ -162,27 +177,47 @@ mod tests {
 
     #[test]
     fn mars_comes_first_then_the_rest_by_name_with_their_wallpapers() {
-        let data = tempfile::tempdir().unwrap();
-        let themes = data.path().join(THEMES_FOLDER);
-        let wallpapers = data.path().join(WALLPAPERS_FOLDER);
-        fs::create_dir_all(&themes).unwrap();
-        fs::create_dir_all(&wallpapers).unwrap();
-        let schemes = [
-            ("nord.toml", "Nord"),
-            ("mars.toml", "Mars"),
-            ("amber.toml", "Amber"),
+        let schemes = tempfile::tempdir().unwrap();
+        let wallpapers = tempfile::tempdir().unwrap();
+        let named = wallpapers.path().join("marsian83/mars-wallpapers");
+        fs::create_dir_all(&named).unwrap();
+        fs::write(named.join("olympus-mons.jpg"), b"").unwrap();
+        let mars_scheme = "name = \"Mars\"\ndefault_wallpaper = \"marsian83/mars-wallpapers/olympus-mons.jpg\"\n[colors]\nbg = \"#000000\"\n";
+        fs::write(schemes.path().join("mars.toml"), mars_scheme).unwrap();
+        let others = [
+            ("nord.toml", "Nord", "missing.jpg"),
+            (
+                "amber.toml",
+                "Amber",
+                "../marsian83/mars-wallpapers/olympus-mons.jpg",
+            ),
         ];
-        for (file, name) in schemes {
-            let text = format!("name = \"{name}\"\n[colors]\nbg = \"#000000\"\n");
-            fs::write(themes.join(file), text).unwrap();
+        for (file, name, wallpaper) in others {
+            let text = format!(
+                "name = \"{name}\"\ndefault_wallpaper = \"{wallpaper}\"\n[colors]\nbg = \"#000000\"\n"
+            );
+            fs::write(schemes.path().join(file), text).unwrap();
         }
-        fs::write(themes.join("notes.md"), "").unwrap();
-        fs::write(wallpapers.join("mars.jpg"), b"").unwrap();
-        let read = read_themes(data.path()).unwrap();
+        fs::write(schemes.path().join("notes.md"), "").unwrap();
+        let read = read_themes(schemes.path(), wallpapers.path()).unwrap();
         let names: Vec<&str> = read.iter().map(|theme| theme.name.as_str()).collect();
         assert_eq!(names, ["Mars", "Amber", "Nord"]);
-        let mars_wallpaper = wallpapers.join("mars.jpg").display().to_string();
+        let mars_wallpaper = named.join("olympus-mons.jpg").display().to_string();
         assert_eq!(read[0].wallpaper.as_deref(), Some(mars_wallpaper.as_str()));
         assert_eq!(read[1].wallpaper, None);
+        assert_eq!(read[2].wallpaper, None);
+    }
+
+    #[test]
+    fn the_wallpaper_is_named_before_any_section() {
+        assert_eq!(
+            wallpaper_named("name = \"Mars\"\ndefault_wallpaper = \"a/b.jpg\"\n"),
+            Some("a/b.jpg")
+        );
+        assert_eq!(
+            wallpaper_named("[colors]\ndefault_wallpaper = \"a/b.jpg\"\n"),
+            None
+        );
+        assert_eq!(wallpaper_named("default_wallpaper = \"\"\n"), None);
     }
 }
