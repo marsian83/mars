@@ -1014,6 +1014,7 @@ dependencies = [
  "mars-core-media",
  "mars-core-notify",
  "mars-core-osd",
+ "mars-core-pointer",
  "mars-core-proto",
  "mars-core-record",
  "mars-core-secureboot",
@@ -1834,6 +1835,28 @@ dependencies = [
  "mars-core-proto",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-pointer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fastrand",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "png",
+ "resvg",
+ "rustix",
+ "serde_json",
+ "sha1",
+ "thiserror",
+ "tokio",
+ "toml_edit",
 ]
 
 [[package]]
