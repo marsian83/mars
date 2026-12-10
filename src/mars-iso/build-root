@@ -42,9 +42,10 @@ build_features='off = ["dictation", "depth"]'
 install -d "${settings%/*}"
 printf '[features]\n%s\n' "$build_features" >"$settings"
 arch-chroot "$root" chown -R "$user:$user" "/home/$user/stow" "/home/$user/.config"
-# The root is an installed disk's, as root/apply.sh sees it: @boot-state's mount point (build-image
-# makes it the subvolume), where sbctl keeps its keys, and the boot splash's theme, which
-# Plymouth's settings name. apply.sh then gives the image what it gives an installed machine
+# The root has @boot-state's mount point (build-image makes it the subvolume), where sbctl keeps
+# its keys, and the boot splash's theme, which Plymouth's settings name: apply.sh then gives the
+# image those settings. The installer's own mark on @boot-state (root/apply.sh's
+# installed_layout) is not here: build-image installs the installed disk's boot image hooks
 install -d -m 0700 "$root/var/lib/mars-boot"
 arch-chroot "$root" make -s -C "/home/$user/stow/src/mars-plymouth" install DESTDIR=/
 
@@ -71,7 +72,9 @@ wait_for 120 "the container never booted" booted
 status=$root/home/$user/.mars-iso-setup-status
 rm -f "$status"
 # MARS_IMAGE_BUILD: setup.sh waits for every build it would leave running (the container powers
-# off after it) and starts no daemon that would make per-machine state (build-image checks)
+# off after it), enables the user's units without starting any (a running one could make
+# per-machine state, which build-image refuses), and ignores the builder's own hardware (the
+# camera stack, a small machine's build limits)
 machinectl shell "$user@$machine" /usr/bin/bash -lc 'cd ~/stow && MARS_IMAGE_BUILD=1 ./setup.sh; echo $? >~/.mars-iso-setup-status'
 setup_status=$(cat "$status" 2>/dev/null || echo none)
 rm -f "$status"
