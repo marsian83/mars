@@ -241,15 +241,15 @@ struct LabelledChord {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct KeyCombo {
-    pub(crate) config: String,
+pub struct KeyCombo {
+    pub config: String,
     pub(crate) modifiers: Vec<String>,
     pub(crate) key: String,
 }
 
 impl KeyCombo {
     #[must_use]
-    pub(crate) fn of(bind: &Value) -> Option<KeyCombo> {
+    pub fn of(bind: &Value) -> Option<KeyCombo> {
         let flag = |k: &str| bind.get(k).is_some_and(py::truthy);
         if flag("release") || flag("submap") {
             return None;
@@ -292,7 +292,7 @@ impl KeyCombo {
     }
 
     #[must_use]
-    pub(crate) fn shown(&self) -> String {
+    pub fn shown(&self) -> String {
         let mut caps = self.modifiers.clone();
         caps.push(self.key.clone());
         caps.join(COMBO_SEPARATOR)

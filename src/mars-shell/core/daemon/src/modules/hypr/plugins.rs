@@ -25,6 +25,7 @@ const READ: &str = "local lines = {} \
     end \
     return table.concat(lines, '\\n')";
 
+#[must_use]
 pub fn loaded(plugins: &Value, name: &str) -> bool {
     plugins.get(name).is_some()
 }

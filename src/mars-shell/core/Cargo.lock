@@ -985,6 +985,7 @@ dependencies = [
  "mars-core-github",
  "mars-core-handlers",
  "mars-core-history",
+ "mars-core-hypr",
  "mars-core-hypr-socket",
  "mars-core-idle",
  "mars-core-inbox",
@@ -1319,6 +1320,29 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-hypr"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "log",
+ "mars-core-bar",
+ "mars-core-hypr-socket",
+ "mars-core-input",
+ "mars-core-kit",
+ "mars-core-launch",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "mars-core-windows",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml_edit",
+ "xkbcommon",
 ]
 
 [[package]]

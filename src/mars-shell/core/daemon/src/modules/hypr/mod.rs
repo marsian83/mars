@@ -27,14 +27,14 @@ use crate::module::BoxFuture;
 use crate::module::Ctx;
 use crate::module::Module;
 
-pub(super) use key_combo::KeyCombo;
+pub use key_combo::KeyCombo;
 use layout::Layout;
-pub(crate) use mars_core_hypr_socket::modules::hypr::{monitor, plugins, socket};
+pub use mars_core_hypr_socket::modules::hypr::{monitor, plugins, socket};
 use shortcuts::Shortcuts;
 
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
 
-pub(super) struct Hypr;
+pub struct Hypr;
 
 impl Module for Hypr {
     fn id(&self) -> &'static str {

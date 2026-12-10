@@ -25,6 +25,7 @@ mars-core-github.workspace = true
 mars-core-handlers.workspace = true
 mars-core-history.workspace = true
 mars-core-hypr-socket.workspace = true
+mars-core-hypr.workspace = true
 mars-core-idle.workspace = true
 mars-core-inbox.workspace = true
 mars-core-input.workspace = true
