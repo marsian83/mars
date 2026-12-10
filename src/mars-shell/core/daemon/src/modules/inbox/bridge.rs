@@ -503,7 +503,7 @@ pub(super) fn signal_args(msg: &zbus::Message) -> Option<Vec<Value>> {
     let member = msg.header().member()?.to_string();
     let body = msg.body();
     Some(match member.as_str() {
-        "Message" | "Availability" => {
+        "Message" | "Availability" | "Activity" => {
             let (first, dict): (String, Dict) = body.deserialize().ok()?;
             vec![first.into(), dict_json(&dict)]
         }
@@ -531,10 +531,6 @@ pub(super) fn signal_args(msg: &zbus::Message) -> Option<Vec<Value>> {
         "Checked" => {
             let (chat, message, checked): (String, String, u64) = body.deserialize().ok()?;
             vec![chat.into(), message.into(), checked.into()]
-        }
-        "Activity" => {
-            let (chat, who, what): (String, String, String) = body.deserialize().ok()?;
-            vec![chat.into(), who.into(), what.into()]
         }
         "Presence" => {
             let (chat, online, at): (String, bool, i64) = body.deserialize().ok()?;

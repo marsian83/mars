@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """mars-theme: render the chosen scheme (theme/schemes/*.toml over theme/base.toml) into every
 app's color file. The choice is per machine, in ~/.config/mars/settings.toml ([theme] scheme,
-accent; [wallpaper] file, else the scheme's default_wallpaper where the system ships it; [fonts] size; [fonts.text] and [fonts.code] id, family; [browser] follow_theme, translucent, sites; [browser.site] <site>;
+accent; [wallpaper] file, else the scheme's default_wallpaper where the system ships it; [fonts] size; [fonts.text] and [fonts.code] id, family; [apps] follow_theme;
+[browser] follow_theme, translucent, sites; [browser.site] <site>;
 [terminal] prompt; [corners] each radius, level, websites),
 written by the Settings app (or MARS_THEME_SETTINGS, the file of a choice the Settings app is
 trying before it is saved).
@@ -44,16 +45,24 @@ apps asking for the generic names follow with no reload (VS Code's editor, Lens,
 Through gsettings org.gnome.desktop.interface font-name, document-font-name and
 monospace-font-name (apply only; the size already set is kept), which GTK apps and the settings
 portal pick up at once. And through generated files: Ghostty (reloaded on SIGUSR2), foot and
-hyprtoolkit's windows (their next one) and VS Code's workbench.css.
+hyprtoolkit's windows (their next one), VS Code's workbench.css and qt.json, from which Qt 6
+apps take their palette and fonts live through Mars's platform theme.
 Needs an app restart or reload for a new family: VS Code ("Developer: Reload Window"), the
 Firefox family (its page default fonts follow fontconfig at start), and any app that read fontconfig at its own
-start (Qt/GTK apps keep their font list until restarted).
+start (GTK apps keep their font list until restarted).
+
+[apps] follow_theme off leaves other apps the colours they ship with: the files in APP_LOOK are
+written empty (their readers take that as "not themed") and qt.json keeps only its fonts; the
+Mars colour theme of VS Code and its kin stays installed but stops being their default, and so
+does Zed's, unless its settings file has been edited since Mars wrote it. Terminals, Hyprland,
+fonts, text size, dark or light and the browsers ([browser] has its own switch) are unaffected.
+VS Code and its kin take the switch at their next start or "Developer: Reload Window".
 
 Text size ([fonts] size, a factor) reaches apps through one key, gsettings
 org.gnome.desktop.interface text-scaling-factor, which GTK 3 and 4 apps (and Flatpak ones, through
 the settings portal) follow at once. The font sizes stay as they are: GTK multiplies them by the
 factor. Ghostty scales its font-size by it on its next window or resize; Firefox, Zen, Chromium and
-Electron apps grow as whole windows. Qt apps don't follow it (Mars sets no Qt font).
+Electron apps grow as whole windows. Qt 6 apps take it through the size in qt.json.
 """
 
 import colorsys
@@ -115,6 +124,12 @@ OUTPUT_OVERRIDES = {
     # the Files app's icon (Icon=com.marslinux.files), the folder glyph likewise
     "files-icon.svg": HOME / ".local/share/icons/hicolor/scalable/apps/com.marslinux.files.svg",
 }
+# the colours of other apps' windows, emptied when [apps] follow_theme is off
+APP_LOOK = frozenset({OUT_DIR / "gtk4.css", OUTPUT_OVERRIDES["gtk3.css"], OUTPUT_OVERRIDES["vscode.css"],
+                      OUT_DIR / "nvim.lua"})
+QT_LOOK = OUT_DIR / "qt.json"
+QT_TEXT_SIZE = 11
+CODE_PACKAGES = frozenset(exts / CODE_EXT_ID / "package.json" for exts in CODE_EXT_DIRS)
 # VS Code redraws as soon as its theme file changes, and its loader then fetches
 # workbench.css again: so the theme file goes last, once the stylesheet is already new.
 WRITTEN_LAST = frozenset(exts / CODE_EXT_ID / CODE_THEME for exts in CODE_EXT_DIRS)
@@ -267,6 +282,7 @@ def chosen() -> dict:
         "scheme": theme.get("scheme", base.get("default", "mars")),
         "accent": theme.get("accent", ""),
         "wallpaper": settings.get("wallpaper", {}).get("file", ""),
+        "apps_follow": settings.get("apps", {}).get("follow_theme", True),
         "browser_follows": follows,
         "browser_translucent": follows and browser.get("translucent", True),
         "browser_sites": follows and browser.get("sites", True),
@@ -274,6 +290,7 @@ def chosen() -> dict:
         "font_text": font_family(settings, "text", "Geist"),
         "font_code": font_family(settings, "code", "GeistMono Nerd Font"),
         "text_scale": text_scale(settings),
+        "qt_text_size": f"{QT_TEXT_SIZE * (text_scale(settings) or 1.0):g}",
         "zsh_prompt": zsh_prompt(settings),
         "corners": corners(settings),
         "sharp_websites": sharp_websites(settings),
@@ -376,7 +393,7 @@ def spring_easing(response: float, damping: float, samples: int = 40) -> tuple[s
 def render(text: str, colors: dict[str, Color], name: str) -> str:
     feels = None
     choice = chosen()
-    named = {key: choice[key] for key in ("font_text", "font_code", "zsh_prompt")} | choice["corners"]
+    named = {key: choice[key] for key in ("font_text", "font_code", "qt_text_size", "zsh_prompt")} | choice["corners"]
 
     def sub(m: re.Match) -> str:
         nonlocal feels
@@ -410,6 +427,15 @@ def build() -> tuple[dict[Path, str], Path | None]:
         for dest in destinations(t.name):
             outputs[dest] = text
     choice = chosen()
+    if not choice["apps_follow"]:
+        unknown = APP_LOOK - outputs.keys()
+        if unknown:
+            raise ThemeError(f"no template makes {', '.join(sorted(map(str, unknown)))}")
+        for look in APP_LOOK:
+            outputs[look] = ""
+        outputs[QT_LOOK] = json.dumps({"font": json.loads(outputs[QT_LOOK])["font"]}, indent=2) + "\n"
+        for package in CODE_PACKAGES & outputs.keys():
+            outputs[package] = without_code_defaults(outputs[package])
     if not choice["browser_follows"]:
         for look in (BROWSER_SHEET, ZEN_SHEET, FIREFOX_THEME):
             outputs[look] = ""
@@ -424,6 +450,13 @@ def build() -> tuple[dict[Path, str], Path | None]:
     outputs[ZEN_PREFS] = json.dumps(
         {"zen.widget.linux.transparency": choice["browser_translucent"]}) + "\n"
     return outputs, wallpaper
+
+
+def without_code_defaults(package: str) -> str:
+    """VS Code's package.json for the Mars theme, offered but not made the editor's default."""
+    extension = json.loads(package)
+    extension["contributes"].pop("configurationDefaults", None)
+    return json.dumps(extension, indent=2) + "\n"
 
 
 def destinations(template: str) -> list[Path]:
@@ -539,6 +572,26 @@ def register_code_ext(exts: Path) -> bool:
             del marked[k]
         changed = written(obsolete, json.dumps(marked, separators=(",", ":"))) or changed
     return changed
+
+
+def renew_code_listings(changed: set[Path]) -> None:
+    """VS Code keeps the packages it read until extensions.json has a new time, so a changed
+    package.json alone would be missed at its next start."""
+    for exts in CODE_EXT_DIRS:
+        listing = exts / "extensions.json"
+        if exts / CODE_EXT_ID / "package.json" in changed and listing.is_file():
+            os.utime(listing)
+
+
+def forget_zed_theme() -> bool:
+    """Remove Zed's settings file while it is still the one choose_zed_theme wrote."""
+    try:
+        if ZED_SETTINGS.is_symlink() or ZED_SETTINGS.read_text() != ZED_FIRST_SETTINGS:
+            return False
+        ZED_SETTINGS.unlink()
+    except (OSError, UnicodeDecodeError):
+        return False
+    return True
 
 
 def choose_zed_theme() -> bool:
@@ -758,14 +811,21 @@ def main() -> int:
     changed = [p for p, text in in_order if written(p, text)]
     wallpaper_changed = link_wallpaper(wallpaper)
     changed += [exts / "extensions.json" for exts in CODE_EXT_DIRS if register_code_ext(exts)]
-    if choose_zed_theme():
-        changed.append(ZED_SETTINGS)
+    renew_code_listings(set(changed))
     refresh_icon_cache(set(changed))
+    zed_theme_forgotten = False
+    if chosen()["apps_follow"]:
+        if choose_zed_theme():
+            changed.append(ZED_SETTINGS)
+    else:
+        zed_theme_forgotten = forget_zed_theme()
     for p in changed:
         print(f"wrote {str(p).replace(str(HOME), '~')}")
     if wallpaper_changed:
         print(f"wallpaper -> {wallpaper}")
-    if not changed and not wallpaper_changed:
+    if zed_theme_forgotten:
+        print(f"removed {str(ZED_SETTINGS).replace(str(HOME), '~')}")
+    if not changed and not wallpaper_changed and not zed_theme_forgotten:
         print("theme unchanged")
 
     if mode == "apply":

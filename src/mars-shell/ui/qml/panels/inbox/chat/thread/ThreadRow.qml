@@ -44,7 +44,10 @@ Item {
     }
     Component {
         id: typing
-        TypingRow {}
+        TypingRow {
+            typist: line.row
+            chatView: line.chatView
+        }
     }
     Component {
         id: mail

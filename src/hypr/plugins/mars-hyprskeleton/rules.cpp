@@ -1,6 +1,7 @@
 // Window rules read ahead: whether a launch can be placed, and where a floating window will land.
 #include "rules.hpp"
 #include "reserve.hpp"
+#include "mars_hypr/float_place.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -305,44 +306,17 @@ std::optional<Vector2D> rememberedSize(const std::string& appClass) {
     return IT == g_sizes.end() ? std::nullopt : std::optional{IT->second};
 }
 
-std::optional<CBox> marsFloatPlace(const std::string& appClass) {
-    std::filesystem::path state;
-    if (const char* dir = std::getenv("XDG_STATE_HOME"); dir && dir[0] == '/')
-        state = dir;
-    else if (const char* home = std::getenv("HOME"); home && home[0] == '/')
-        state = std::filesystem::path{home} / ".local" / "state";
-    else
+std::optional<mars_hypr::float_place::SPlace> marsFloatPlace(const std::string& appClass) {
+    const auto FILE = mars_hypr::float_place::placesFile();
+    if (FILE.empty())
         return std::nullopt;
-    std::ifstream       in(state / "mars" / "float-places");
-    std::string         line;
-    std::optional<CBox> found;
-    while (std::getline(in, line)) {
-        std::istringstream row{line};
-        double             x = 0, y = 0, w = 0, h = 0;
-        std::string        name;
-        if (!(row >> x >> y >> w >> h) || w < 1 || h < 1)
-            continue;
-        std::getline(row >> std::ws, name);
-        if (name == appClass)
-            found = CBox{x, y, w, h};
-    }
+    std::ifstream                                 in(FILE);
+    std::string                                   line;
+    std::optional<mars_hypr::float_place::SPlace> found;
+    while (std::getline(in, line))
+        if (const auto ENTRY = mars_hypr::float_place::entryOf(line); ENTRY && ENTRY->appClass == appClass)
+            found = ENTRY->place;
     return found;
-}
-
-std::optional<CBox> newestOfClass(const std::string& appClass, const PHLWORKSPACE& ws) {
-    const auto HISTORY = Desktop::History::windowTracker()->historyForWorkspace(ws);
-    for (const auto& ref : HISTORY | std::views::reverse) {
-        const auto W = ref.lock();
-        if (W && W->mapped() && !W->isHidden() && W->isFloating() && W->metadata().appID() == appClass)
-            return W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
-    }
-    return std::nullopt;
-}
-
-CBox clampInto(const CBox& box, const CBox& area) {
-    const double W = std::min(box.w, area.w);
-    const double H = std::min(box.h, area.h);
-    return CBox{std::clamp(box.x, area.x, area.x + area.w - W), std::clamp(box.y, area.y, area.y + area.h - H), W, H};
 }
 
 std::optional<Vector2D> evaluate(const Math::SExpressionVec2& expr, const PHLMONITOR& mon, std::optional<Vector2D> windowSize) {
@@ -375,17 +349,17 @@ std::optional<Vector2D> evaluate(const Math::SExpressionVec2& expr, const PHLMON
 CBox guessedBox(const SPlacement& plan, const PHLWORKSPACE& ws, const PHLMONITOR& mon, const SP<Layout::CSpace>& space) {
     const CBox AREA = plan.byMarsFloat ? mon->logicalBoxMinusReserved() : space->workArea(true);
     const auto SIZE = rememberedSize(plan.appClass).value_or(Vector2D{AREA.w * GUESS_W, AREA.h * GUESS_H});
-    CBox       box{AREA.middle() - SIZE / 2.0, SIZE};
     if (plan.byMarsFloat) {
-        if (const auto PLACE = marsFloatPlace(plan.appClass))
-            box = CBox{AREA.pos() + PLACE->pos(), PLACE->size()};
-        if (const auto NEWEST = newestOfClass(plan.appClass, ws))
-            box = CBox{NEWEST->pos() + Vector2D{CASCADE_PX, CASCADE_PX}, box.size()};
-    } else if (plan.position) {
+        const auto BOX = mars_hypr::float_place::arrivalBox(AREA, SIZE, marsFloatPlace(plan.appClass),
+                                                            mars_hypr::float_place::newestOfClass(plan.appClass, ws, nullptr));
+        return BOX.copy().round().expand(borderSize());
+    }
+    CBox box{AREA.middle() - SIZE / 2.0, SIZE};
+    if (plan.position) {
         if (const auto POS = evaluate(*plan.position, mon, SIZE))
             box = CBox{*POS + mon->logicalBox().pos(), SIZE};
     }
-    return clampInto(box, AREA).round().expand(borderSize());
+    return mars_hypr::float_place::clampInto(box, AREA).round().expand(borderSize());
 }
 
 std::expected<CBox, std::string> floatingBox(const SPlacement& plan, const PHLWORKSPACE& ws) {

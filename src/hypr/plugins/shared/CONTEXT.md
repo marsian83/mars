@@ -43,6 +43,8 @@ every error message.
 | `mars_hypr/spring_shape.hpp` | `SSpring` from `springOf(response, damping)`, `overshoot`, `capSpeed`; std only |
 | `mars_hypr/spring_curve.hpp` | `springCurve(spring, span)` (hyprutils `SSpringCurve`, also for stepping a value per frame with `advanceSpring`); no private access, so any `.cpp` may include it |
 | `mars_hypr/spring.hpp` | everything in `spring_curve.hpp`, plus `registerSpring(name, spring, span)`, `springConfig(values, curve)`, `startSpring(var, from, goal, config, velocity)` |
+| `mars_hypr/icon_rect.hpp` | `iconRectOf("x,y,w,h")`: a dock icon's rect as core writes it for a plugin (`IconRect`'s `Display`, `core/daemon/src/util/icon_rect.rs`); mars-float's `targets`, mars-hyprskeleton's `from` |
+| `mars_hypr/float_place.hpp` | where mars-float puts a new window of an app (`arrivalBox`: remembered place from `float-places`, else the middle, cascaded off the app's newest window) and the file's path and line format; mars-hyprskeleton draws its floating card from the same rule |
 | `mars_hypr/throw.hpp` | `SVec`, `SRect`, `aim(thrown, velocity, area, params)` (drop, glide or park), `restFor(spot, size, area)`, `SAimParams` defaults, `THROW_OVERSHOOT_PX`; std only |
 | `mars_hypr/release_speed.hpp` | `CReleaseSpeed`: pointer samples in, velocity at release out; std only |
 | `mars_hypr/pinch.hpp` | pinching into the overview: `grid` (the cards), `camera` + `holdOffset` + `placed` (where a card is drawn), `zoomAt`/`gripAt`/`fadeAt` and `settle` (the state over time), `slotOf` (the active card), `SShared` + `publish`/`read` (the state file); std only |

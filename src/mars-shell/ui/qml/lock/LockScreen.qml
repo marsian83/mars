@@ -28,8 +28,10 @@ QtObject {
                                          && (nowTopic.data.status === "Playing" || nowTopic.data.status === "Paused")
 
     readonly property bool cameraInUse: (cameraTopic.data.apps ?? []).some(app => app.live)
+    readonly property bool microphoneInUse: (microphoneTopic.data.apps ?? []).some(app => app.live)
+    readonly property bool microphoneMuted: microphoneTopic.data.muted ?? false
     readonly property bool screenInUse: (captureTopic.data.apps ?? []).some(app => app.live)
-    property bool cameraRefused: false
+    property string privacyRefused: ""
 
     signal refused()
 
@@ -239,10 +241,20 @@ QtObject {
     }
 
     function turnCameraOff(): void {
-        cameraRefused = false
+        privacyRefused = ""
         Core.call("camera.switch", { on: false }, (ok, reply) => {
             Core.logged("lock: turn the camera off")(ok, reply)
-            lock.cameraRefused = !ok
+            if (!ok)
+                lock.privacyRefused = "camera"
+        })
+    }
+
+    function muteMicrophone(): void {
+        privacyRefused = ""
+        Core.call("audio.microphones", { mute: true }, (ok, reply) => {
+            Core.logged("lock: mute the microphone")(ok, reply)
+            if (!ok)
+                lock.privacyRefused = "microphone"
         })
     }
 
@@ -260,7 +272,7 @@ QtObject {
         failures = 0
         checking = false
         fingerMatched = false
-        cameraRefused = false
+        privacyRefused = ""
     }
     onBarTimeAwayChanged: Shell.setShown("lockveil", barTimeAway)
     onCompositorLockedChanged: if (compositorLocked && !held) lockNow()
@@ -294,6 +306,7 @@ QtObject {
     property Topic claudeTopic: Topic { name: lock.held || lock.veiled ? "claude.summary" : "" }
     property Topic nowTopic: Topic { name: lock.held || lock.veiled ? "media.now" : "" }
     property Topic cameraTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("camera.in_use") >= 0 ? "camera.in_use" : "" }
+    property Topic microphoneTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("audio.in_use") >= 0 ? "audio.in_use" : "" }
     property Topic captureTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("capture") >= 0 ? "capture" : "" }
     property Topic unlockTopic: Topic { name: lock.held ? "fingerprint.unlock" : "" }
     property Topic fingerEvents: Topic {
@@ -335,9 +348,12 @@ QtObject {
                 fingerMatched: lock.fingerMatched
                 music: surface.index === 0 && lock.musicPlaying
                 cameraInUse: lock.cameraInUse
+                microphoneInUse: lock.microphoneInUse
+                microphoneMuted: lock.microphoneMuted
                 screenInUse: lock.screenInUse
-                cameraRefused: lock.cameraRefused
+                privacyRefused: lock.privacyRefused
                 onCameraTurnedOff: lock.turnCameraOff()
+                onMicrophoneMuteAsked: lock.muteMicrophone()
                 onEntered: secret => lock.check(secret)
                 onEdited: typed => lock.secret = typed
 
@@ -395,9 +411,12 @@ QtObject {
                 busyText: lock.claudeTopic.data.busy_text ?? ""
                 music: veil.index === 0 && lock.musicPlaying
                 cameraInUse: lock.cameraInUse
+                microphoneInUse: lock.microphoneInUse
+                microphoneMuted: lock.microphoneMuted
                 screenInUse: lock.screenInUse
-                cameraRefused: lock.cameraRefused
+                privacyRefused: lock.privacyRefused
                 onCameraTurnedOff: lock.turnCameraOff()
+                onMicrophoneMuteAsked: lock.muteMicrophone()
                 onCovered: lock.veilCovered()
                 onUncovered: lock.veilUncovered()
                 Component.onCompleted: lock.veilMade(veilFace)

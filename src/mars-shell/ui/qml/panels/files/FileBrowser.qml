@@ -37,12 +37,19 @@ FocusScope {
     }
     readonly property bool pickable: chosen.length > 0 && chosenFiles.length === chosen.length && chosenFiles.every(row => row.matches)
     readonly property bool searching: query !== ""
-    readonly property RowModel rows: searching ? found.rows : elsewhere ? other.rows : folder === "" ? recent.rows : listing.rows
+    readonly property RowModel rows: searching ? settled.rows : elsewhere ? other.rows : folder === "" ? recent.rows : listing.rows
     readonly property int rowCount: rows?.count ?? 0
-    readonly property int fileCount: rowCount > 0 && rows.get(rowCount - 1).id === "" ? rowCount - 1 : rowCount
-    readonly property string endNote: fileCount === rowCount ? ""
-                                      : rows.get(fileCount).capped ? "The search stopped early. Type more of the name to find fewer files."
-                                      : "Some drives were too slow to list"
+    property int rowsRevision: 0
+    readonly property var lastRow: rowsRevision >= 0 && rowCount > 0 ? rows.get(rowCount - 1) : null
+    readonly property int fileCount: lastRow?.id === "" ? rowCount - 1 : rowCount
+    readonly property bool stillSearching: lastRow?.walking === true
+    readonly property var endNotes: ({
+        walking: "Still searching…",
+        capped: "This folder has too many files to search them all. Open a smaller folder to search inside it.",
+        closest: `Showing the ${Format.number(lastRow?.closest ?? 0)} closest matches`,
+        partial: "Some drives were too slow to list",
+    })
+    readonly property string endNote: fileCount === rowCount ? "" : endNotes[Object.keys(endNotes).find(kind => lastRow?.[kind])] ?? ""
     readonly property var placeState: place.data
     readonly property var sections: places.data.sections ?? []
     readonly property var allPlaces: sections.reduce((all, section) => all.concat(Array.from(section.places)), [])
@@ -51,6 +58,7 @@ FocusScope {
     readonly property var home: allPlaces.find(entry => entry.home === true) ?? null
     readonly property string homeFolder: home?.path ?? "/"
     readonly property string searchRoot: folder !== "" ? folder : homeFolder
+    readonly property string searchTopic: `files.search/${filter}/${Core.segment(searchRoot)}`
     readonly property string searchPlaceName: placeName(searchRoot)
     readonly property string jumpStart: {
         const from = Shell.shownPath(folder === "" ? homeFolder : inArchive ? Shell.parentPath(archive.path) : folder)
@@ -81,7 +89,7 @@ FocusScope {
         if (failure !== "")
             return failure
         if (searching)
-            return found.ready ? `Nothing in “${searchPlaceName}” matches “${query}”` : ""
+            return settled.ready && !stillSearching ? `Nothing in “${searchPlaceName}” matches “${query}”` : ""
         if (elsewhere)
             return other.ready ? elsewhere.empty : ""
         if (folder === "")
@@ -240,7 +248,7 @@ FocusScope {
         showMenu(index, file, at, at.width / 2, at === content ? Tokens.pad : at.height)
     }
     function openSearchHit(): void {
-        if (!searching)
+        if (!searching || !found.ready)
             return
         const hit = rowAt(cursor)
         if (hit && isChosen(hit.path)) {
@@ -419,7 +427,21 @@ FocusScope {
     Topic { id: listing; name: fileBrowser.folder !== "" && !fileBrowser.searching ? fileBrowser.folderTopic(fileBrowser.folder) : "" }
     Topic { id: recent; name: fileBrowser.folder === "" && !fileBrowser.elsewhere && !fileBrowser.searching ? `files.recent/${fileBrowser.filter}` : "" }
     Topic { id: other; name: fileBrowser.elsewhere && !fileBrowser.searching ? fileBrowser.elsewhere.topic : "" }
-    Topic { id: found; name: fileBrowser.searching ? `files.search/${fileBrowser.filter}/${Core.segment(fileBrowser.searchRoot)}/${Core.segment(fileBrowser.query)}` : "" }
+    Topic {
+        id: found
+        name: fileBrowser.query !== "" ? `${fileBrowser.searchTopic}/${Core.segment(fileBrowser.query)}`
+              : pathBar.searchFocused ? fileBrowser.searchTopic : ""
+        onChanged: {
+            if (found.ready || fileBrowser.query === "")
+                settled.name = found.name
+        }
+    }
+    Topic { id: settled }
+    Connections {
+        target: fileBrowser.rows
+        function onModelReset() { fileBrowser.rowsRevision++ }
+        function onDataChanged() { fileBrowser.rowsRevision++ }
+    }
 
     function folderTopic(path: string): string {
         return `files.folder/${order}/${hiddenShown ? "shown" : "hidden"}/${filter}/${Core.segment(path)}`

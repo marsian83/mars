@@ -66,6 +66,8 @@ How they fit together:
 - `zbus` (+ `futures-util` for its signal streams' `StreamExt::next`): notify's D-Bus server on
   the session bus (the module's own connection), and the read-only clients elsewhere.
 - `regex`: notify's one-time code detector and body sanitiser, Python's regexes ported.
+- `ignore`: the files module's search walks a folder's tree on several threads (the walker
+  ripgrep and fd use).
 - `jiff`: local time (`/etc/localtime` and the system zoneinfo), e.g. notify's "Mon 14:05".
 - `num-bigint`, `num-integer`, `num-traits`: the launcher calculator's big integers, as
   Python's ints (the big-integer crate is `num-bigint`).

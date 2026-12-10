@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use jiff::tz::TimeZone;
 use serde_json::Value;
 
@@ -87,7 +85,7 @@ impl Thread {
         self.want(id);
     }
 
-    pub(in super::super) fn message(&mut self, m: Msg, now: Instant) {
+    pub(in super::super) fn message(&mut self, m: Msg) {
         if self.is_replies() && text(&m, "id") == self.parent {
             return self.set_head(m);
         }
@@ -96,12 +94,12 @@ impl Thread {
             return self.came(&mine, m);
         }
         let theirs = !py::truthy_opt(m.get("me"));
-        let name = text(&m, "name").to_string();
+        let sender = text(&m, "sender").to_string();
         self.add(m);
         if new && theirs {
             let n = int(self.chat.get("unread")) + 1;
             self.chat.insert("unread".into(), n.into());
-            self.about.said(&name, now);
+            self.about.said(&sender);
         }
         if self.viewer.at_bottom {
             self.read();

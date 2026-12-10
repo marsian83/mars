@@ -17,7 +17,6 @@ mod requests;
 mod runner;
 mod snapshot;
 mod usage;
-mod use_board;
 mod use_watch;
 
 use mars_core_proto::Kind;

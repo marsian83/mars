@@ -157,6 +157,12 @@ impl Store {
         title(&names, id, member, is_me)
     }
 
+    pub(crate) fn known_name(&self, id: &str) -> Option<String> {
+        let name = self.name_of(id, "", true);
+        let bare = id.split('@').next().unwrap_or(id);
+        (name != bare).then_some(name)
+    }
+
     pub(crate) fn number_of(&self, id: &str) -> Option<String> {
         if id.ends_with("@s.whatsapp.net") {
             return Some(id.to_string());
@@ -345,5 +351,16 @@ mod tests {
         assert_eq!(fallback_name("155501@s.whatsapp.net"), "+155501");
         assert_eq!(phone("919876543210@s.whatsapp.net"), "+91 98765 43210");
         assert_eq!(phone("4915112345678"), "+4915112345678");
+    }
+
+    #[test]
+    fn a_bare_id_is_not_a_known_name() {
+        let store = Store::in_memory().unwrap();
+        assert_eq!(store.known_name("12345"), None);
+        assert_eq!(store.known_name("12345@lid"), None);
+        assert_eq!(
+            store.known_name("155501@s.whatsapp.net").as_deref(),
+            Some("+155501")
+        );
     }
 }

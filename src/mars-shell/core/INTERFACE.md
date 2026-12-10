@@ -568,16 +568,19 @@ Glyphs are sent as Nerd Font code points.
   `~/.local/share/sounds/mars/` (a freedesktop sound theme for GTK). sounds/CONTEXT.md has the rest.
 
 ### 3.1d `apps`
-- Other programs' options that mars-theme renders, kept in settings.toml. Only the
-  browser (the Firefox family): table `[browser]`, keys `follow_theme`, `translucent` and `sites`, and table
+- Other programs' options that mars-theme renders, kept in settings.toml. Every
+  app's colours: table `[apps]`, key `follow_theme` (the Theme apps switch; browsers and terminals
+  don't go by it). The browser (the Firefox family): table `[browser]`, keys `follow_theme`, `translucent` and `sites`, and table
   `[browser.site]`, one key per site id; all true when absent.
-- State `apps {browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
+- State `apps {theme_apps: b, browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
   [{id, name, on: b}]}}}`. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH (looked up each time the state is
   published). `translucent` and `sites.on` are what mars-theme makes of them: false while
   `follow_theme` is off, whatever the file says. `list` is the repo's `theme/browser-sites/*.css`
   (found as the schemes are, theme/CONTEXT.md), sorted by name: `name` is the file's stem,
   `id` its lowercase, `on` that site's own key (kept while `sites` is off). The folder is
   watched, so a site file added or removed shows at once.
+- Command `apps.theme_apps {on: b}` → `{}`: writes `[apps] follow_theme` and applies the theme as
+  `apps.browser` does. Acting.
 - Command `apps.browser {follow_theme?: b, translucent?: b, sites?: b, site?: {id, on: b}}` → `{}`
   once settings.toml (and a tried choice's file, while one is on) has them and the state shows
   them. At least one key; anything else is `bad_request`; a `site.id` not in `list` is
@@ -1303,18 +1306,14 @@ names compare case-insensitively with digit runs as numbers ("IMG_2" before "IMG
   `{id: "", partial: true}`. Device scans run concurrently in `spawn_blocking` and are dropped
   with the follow.
 - List family `files.search/FILTER/PATH/QUERY` (PATH is the folder to search, one encoded
-  segment as in `files.folder`): up to 200 rows, folders first then by modified. When PATH is
-  under home and in no hidden folder, and the file index (`org.freedesktop.LocalSearch3`,
-  `/org/freedesktop/Tracker3/Endpoint`, `Query` with an fts match on the file name, results
-  through the fd the call takes) already has an owner on the bus, the rows come from the index,
-  limited to PATH (core never starts the indexer). Otherwise (devices, network shares, hidden
-  folders, no index) the walk: PATH's tree breadth first, on PATH's mount only (no folder
-  another file system is mounted on: drives, network shares, `/proc`), no
-  symlinked folders followed, no hidden folders unless hidden files are shown, stopping at
-  200,000 entries read or 2 s; rows join as list diffs while it walks, and a last `{id: "",
-  capped: true}` row says the walk stopped early. The walk stops when the topic is dropped.
-  QUERY is trimmed by the ui; a new query is a new topic (the ui waits 150 ms after the last
-  key).
+  segment as in `files.folder`): the 1,000 rows at most whose names match QUERY closest, folders first then by
+  modified, those in caches (`node_modules`, a folder with `CACHEDIR.TAG`) after all others. Core walks PATH's tree once and answers every query on it from the names: local disks
+  only (no network share, removable drive or `/proc` below PATH), no symlinked folders followed,
+  no hidden folders unless hidden files are shown. Rows join as list diffs while it walks; a last
+  `{id: "", walking: true}` row says it is still walking, `{id: "", capped: true}` that it stopped
+  when the names took an eighth of the free memory (1 GiB at most), `{id: "", closest: 1000}` that more names matched than the rows it has. `files.search/FILTER/PATH`, with no query, starts the walk ahead of the
+  first letter and has no rows. The walk stops 2 s after the last search topic is dropped. QUERY
+  is trimmed by the ui; a new query is a new topic (the ui waits 50 ms after the last key).
 - List family `files.renaming/ID` and state family `files.renaming_state/ID` (ID: a token the
   ui picks, e.g. its window token and a counter): the preview of renaming many items at once,
   set by `files.renaming_set` below. They exist while followed; nothing is read before a
@@ -2666,6 +2665,8 @@ placeholder. Nothing runs while the list is empty.
   entries add `balance`, `loud`, `curve` (97 points, dB), `handles` (per stage: `[[freq, dB]]`
   for an equalizer), `transfers` (per stage: output dB for inputs `transfer_range` in 2 dB steps,
   compressor and limiter); top level adds `own_presets`, `preset_order` (built-ins and own, as arranged), `bypassed`.
+- **As built (privacy):** state `audio.in_use`, who reads a microphone, and the command
+  `audio.microphones {mute}` that mutes every microphone read (3.17c).
 - **As built (apps):** list `audio.recording` (apps using a mic, rows as
   `audio.streams`); stream rows add `balance` (-1 left .. 1 right) and `target` (the output or mic
   the app was sent to, else null) and `serial` (PipeWire's object serial). Commands `audio.route {node, to?}` (no `to`: follow the
@@ -2895,22 +2896,24 @@ placeholder. Nothing runs while the list is empty.
 - Pins: settings.toml `[dock] pinned = [id]`; absent is `["com.marslinux.files", "zen",
   "com.mitchellh.ghostty", "com.marslinux.store", "com.marslinux.settings"]`.
 - Commands, all acting but `dock.slots` (`--allow dock`; focusing also needs `hypr`, launching
-  `spawn`), each -> `{}`: `dock.activate {app, token?}`: no window here -> `spawn.app` as
-  `dock.new_window` does, so an app open on another desk opens a window here with its launch card (with
-  `from`, the app's icon rect, when `dock.slots` gave one); all minimized -> the one minimized
-  last comes back; the focused window is the app's only visible one here -> it minimizes; else
+  `spawn`), each -> `{}`: `dock.activate {app, token?}`: no window here -> `spawn.app`, a plain
+  launch when the app has no window anywhere, else as `dock.new_window` does, so an app open on
+  another desk opens a window here; both with their launch card (with `from`, the app's icon
+  rect, when `dock.slots` gave one); all minimized (or minimized by the dock and still shrinking)
+  -> the one minimized last comes back; the focused window is the app's only visible one here -> it minimizes; else
   the next visible window after the focused one (wrapping), or this app's last used one when
   another app is in front. `dock.focus {address}` (brings a
   minimized one back, through `hypr.focus_window`), `dock.minimize {address}` (`failed` when
   the plugin refuses), `dock.close {address}`, `dock.new_window {app, token?}` (the entry's
-  `new-window` or `new-empty-window` action when it has one, `from` as for activate), `dock.quit {app}` (closes its
+  `new-…-window` action when it has one, `from` as for activate), `dock.quit {app}` (closes its
   windows on this workspace), `dock.pin {app, index?}` (an installed app only, else
   `not_found`; already pinned moves it), `dock.unpin {app}`. An address not in the dock is
   `not_found`; a missing `app` or `address`, or an `index` that isn't a whole number from 0, is
   `bad_request`.
 - `dock.slots {rects: {APP_ID: [x, y, w, h]}}` -> `{}`: where each dock icon is, in global
   logical px, sent by the ui when they change (`bad_request` unless every rect is four numbers
-  with a positive size). Replaces the whole map; also taken in observe mode. Core then aims
+  with a positive size; the same `[x, y, w, h]` as `spawn.app`'s `from`, and written `x,y,w,h`
+  for the plugins). Replaces the whole map; also taken in observe mode. Core then aims
   minimizing: `hl.plugin.mars_float.targets(TEXT)`, one line `0xADDR x,y,w,h` per window on the
   shown workspace whose app has a rect, sent only when that text changes (and again after the
   plugin reloads); "" once when the dock hides. No `targets` in the plugin: nothing is sent.
@@ -3157,6 +3160,22 @@ placeholder. Nothing runs while the list is empty.
   recent: [{key, name: s?, icon: s?, at: ts, picture: false}], off: b}`. `name` null is an app that
   can't be told ("An app"); an app that stops stays 3 s (`live` false); `off`: every camera is
   switched off. mars-ui's previews and core's own captures are never listed.
+
+### 3.17c `audio.in_use`
+- Who reads a microphone, for the privacy indicator; from the `audio` module (audio/CONTEXT.md,
+  "Who uses a microphone").
+- State `audio.in_use {apps: [{key, name: s?, icon: s?, since: ts, live: b}], recent: [{key,
+  name: s?, icon: s?, at: ts, picture: false}], muted: b}`, timed as `camera.in_use`: an app that
+  stops stays 3 s (`live` false), then is `recent` (ten minutes, five at most). `name` null is an
+  app that can't be told ("An app"). `muted`: every microphone a listed app reads right now is
+  muted (an app sent to another microphone than the default counts that one); with no listed app
+  reading, the default input's mute. Muted apps stay listed. Mars's own readers (the one
+  microphone's loopback, the sound chains, mars-link, dictation) are never listed and don't
+  count for `muted`. Empty while PipeWire isn't there.
+- Command `audio.microphones {mute: b}` -> `{}`: sets the mute of the default input and of every
+  microphone a listed app reads right now, each through `wpctl set-mute` with the 0.5 s
+  pending-echo guard of `audio.set`. Acting (denied in observe mode). No `mute`: `bad_request`;
+  no default input and nothing read: `not_found`; PipeWire away: `unavailable`.
 
 ### 3.17a `capture`
 - Owns: nothing on disk. Follows socket2 (`marscapture>>` from the mars-capture plugin, else
@@ -3433,7 +3452,8 @@ placeholder. Nothing runs while the list is empty.
     asked for: grow LIMIT). Kept in place (update in place on ChatChanged,
     asked again when its rules say), republished at midnight (`when`).
   - list `inbox.thread/SERVICE/CHAT`: `{type: "day", text}`, `{type: "unread", text}`, `{type: "msg",
-    id, run, grid?: [messages drawn in its album grid], …the message dict…}`, `{type: "typing"}` last;
+    id, run, grid?: [messages drawn in its album grid], …the message dict…}`, `{type: "typing", who?, hue?, avatar?}` last
+    (in a group, the first person typing: their name and picture, and the hue their messages have);
     state `inbox.chat/SERVICE/CHAT {loading, more, about, typing, chat, pins: [{id, line}], calls,
     waiting?}`. Either topic opens the conversation (GetChat, then the thread opens); `media`,
     `thumb`, `poster` are the daemon's file paths (photos fetched by themselves by a core that may act).
@@ -3555,8 +3575,8 @@ State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_
   still on screen is told again),
   MarkRepliesRead(chat, parent) as the newest is seen; no Pins, no MoreHistory). A Message with
   a `parent` (and no `origin`) goes to those replies and to the chat only with `in_chat`; a
-  parent's Message updates the head. Deleted, Status, Progress, Activity and Presence go to the
-  chat and all its open replies. `inbox.thread` rows: `replies {count, people: [{name,
+  parent's Message updates the head. Deleted, Status, Progress and Presence go to the
+  chat and all its open replies; Activity to the chat, or to its `parent`'s replies. `inbox.thread` rows: `replies {count, people: [{name,
   picture}], last_at (ms; the ui words "Last reply 2 h ago"),
   unread, following}` (null when the message's `replies` is 0, absent when it has none),
   `in_chat_line` ("replied to a thread: " and the parent's first 60 characters, or "replied to

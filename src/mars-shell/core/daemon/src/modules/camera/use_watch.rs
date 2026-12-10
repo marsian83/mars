@@ -2,7 +2,7 @@ use std::future;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::task;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -10,11 +10,11 @@ use tokio::time::Instant;
 use super::in_use::{Certainty, InUse};
 use super::loopback_users;
 use super::snapshot::Snapshot;
-use super::use_board::UseBoard;
-use crate::util::viewers::{self, Moment};
+use crate::util::viewers::{self, Moment, UseBoard};
 
 const SETTLES_AFTER: Duration = Duration::from_millis(400);
 const LOOK_EVERY: Duration = Duration::from_secs(3);
+const USES_KEY: &str = "cameras";
 
 pub(super) struct Looked {
     pub root: PathBuf,
@@ -110,7 +110,11 @@ impl UseWatch {
 
     #[must_use]
     pub(super) fn view(&self, off: bool) -> Value {
-        self.board.view(off)
+        json!({
+            "apps": self.board.apps_with_uses(USES_KEY),
+            "recent": self.board.recent(),
+            "off": off,
+        })
     }
 }
 

@@ -5,20 +5,21 @@ use toml_edit::{DocumentMut, Item, Table};
 
 use super::file_access::document;
 use super::keys::{
-    BAR, BAR_BACKGROUND, BAR_END, BAR_LOGO, BAR_NUMBERING, BAR_SHAPE, BAR_SOLID, BAR_START,
+    APPS, BAR, BAR_BACKGROUND, BAR_END, BAR_LOGO, BAR_NUMBERING, BAR_SHAPE, BAR_SOLID, BAR_START,
     BAR_WORKSPACES, BAR_ZERO_ICON, BATTERY, BATTERY_SAVER_BELOW, BATTERY_WARN_AT, BROWSER, CAMERA,
     CAMERA_EACH, CAMERA_FPS, CAMERA_ORDER, CAMERA_OWN_PRESETS, CAMERA_PRESET, CAMERA_SELECTED,
-    CAMERA_VALUES, CLOCK, CLOCK_HOURS24, CODE_FONT, CORNER_LEVEL, CORNER_WEBSITES, CORNERS, FILE_MANAGER, FILES,
-    FINGERPRINT, FINGERPRINT_NAMES, FINGERPRINT_UNLOCK, FLOATING_SNAP, FOCUS_FOLLOWS_POINTER,
-    FOLLOW_THEME, FONT_FAMILY, FONT_ID, FONT_SIZE, FONTS, GAME_MODE, GLASS, GLASS_BEND, GLASS_BLUR,
-    GLASS_DARKEN, GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM, HOLD_NOTIFICATIONS, IDLE, IDLE_DIM,
-    IDLE_LID, IDLE_LOCK, IDLE_SCREEN_OFF, IDLE_SLEEP, KEEP_AWAKE, LAYOUT, MUTE_CLICKS, NIGHTLIGHT,
-    NIGHTLIGHT_FROM, NIGHTLIGHT_LATITUDE, NIGHTLIGHT_LONGITUDE, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_TO,
-    NIGHTLIGHT_WARMTH, NOTIFICATIONS_VOLUME, OVERLAY, PANEL_BEND, PANEL_DARKEN, PANEL_EDGE,
-    PANEL_GLASS, PANEL_GROUND, PANEL_RIM, PERFORMANCE_ON_BATTERY, POINTER, POINTER_COLOUR,
-    POINTER_FILL, POINTER_OUTLINE, POINTER_SIZE, POINTER_THEME, PRESS, PROMPT, RENDER_SCALE,
-    SCROLLING_FOCUS, SITE, SITES, SOLID_APPS, SOUNDS, SPACING, SYSTEM_VOLUME, TERMINAL, TEXT_FONT,
-    THEME, THROW, THROW_CARRY, TILING_NEW_WINDOW, TRANSLUCENT, UPSCALE, WALLPAPER, WINDOWS,
+    CAMERA_VALUES, CLOCK, CLOCK_HOURS24, CODE_FONT, CORNER_LEVEL, CORNER_WEBSITES, CORNERS,
+    FILE_MANAGER, FILES, FINGERPRINT, FINGERPRINT_NAMES, FINGERPRINT_UNLOCK, FLOATING_SNAP,
+    FOCUS_FOLLOWS_POINTER, FOLLOW_THEME, FONT_FAMILY, FONT_ID, FONT_SIZE, FONTS, GAME_MODE, GLASS,
+    GLASS_BEND, GLASS_BLUR, GLASS_DARKEN, GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM,
+    HOLD_NOTIFICATIONS, IDLE, IDLE_DIM, IDLE_LID, IDLE_LOCK, IDLE_SCREEN_OFF, IDLE_SLEEP,
+    KEEP_AWAKE, LAYOUT, MUTE_CLICKS, NIGHTLIGHT, NIGHTLIGHT_FROM, NIGHTLIGHT_LATITUDE,
+    NIGHTLIGHT_LONGITUDE, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_TO, NIGHTLIGHT_WARMTH,
+    NOTIFICATIONS_VOLUME, OVERLAY, PANEL_BEND, PANEL_DARKEN, PANEL_EDGE, PANEL_GLASS, PANEL_GROUND,
+    PANEL_RIM, PERFORMANCE_ON_BATTERY, POINTER, POINTER_COLOUR, POINTER_FILL, POINTER_OUTLINE,
+    POINTER_SIZE, POINTER_THEME, PRESS, PROMPT, RENDER_SCALE, SCROLLING_FOCUS, SITE, SITES,
+    SOLID_APPS, SOUNDS, SPACING, SYSTEM_VOLUME, TERMINAL, TEXT_FONT, THEME, THROW, THROW_CARRY,
+    TILING_NEW_WINDOW, TRANSLUCENT, UPSCALE, WALLPAPER, WINDOWS,
 };
 use super::table_values::{
     favourites_in, flag_in, flags_of, flags_under, integer_in, integers_in, number_in, picks_in,
@@ -26,10 +27,11 @@ use super::table_values::{
 };
 use super::text_size::TextSize;
 use super::types::{
-    BarSetting, BatterySetting, BrowserSetting, CameraChoice, CameraSetting, ClockSetting,
-    CornersSetting, DEFAULT_SOUND_VOLUME, FilesSetting, FingerprintSetting, FontChoice,
-    FontsSetting, GameModeSetting, IdleSetting, NightlightSetting, PointerSetting, Settings,
-    SettingsError, SoundsSetting, TerminalSetting, ThemeChoice, WallpaperSetting, WindowsSetting,
+    AppsSetting, BarSetting, BatterySetting, BrowserSetting, CameraChoice, CameraSetting,
+    ClockSetting, CornersSetting, DEFAULT_SOUND_VOLUME, FilesSetting, FingerprintSetting,
+    FontChoice, FontsSetting, GameModeSetting, IdleSetting, NightlightSetting, PointerSetting,
+    Settings, SettingsError, SoundsSetting, TerminalSetting, ThemeChoice, WallpaperSetting,
+    WindowsSetting,
 };
 
 pub fn read_settings(path: &Path) -> Result<Settings, SettingsError> {
@@ -66,6 +68,7 @@ pub(super) fn settings_in(document: &DocumentMut) -> Settings {
             system_volume: number_in(sounds, SYSTEM_VOLUME).unwrap_or(notifications_volume),
             picks: picks_in(sounds),
         },
+        apps: apps_in(document.get(APPS).and_then(Item::as_table)),
         browser: BrowserSetting {
             follow_theme: flag_in(browser, FOLLOW_THEME).unwrap_or(browser_defaults.follow_theme),
             translucent: flag_in(browser, TRANSLUCENT).unwrap_or(browser_defaults.translucent),
@@ -94,6 +97,12 @@ pub(super) fn settings_in(document: &DocumentMut) -> Settings {
         battery: battery_in(document.get(BATTERY).and_then(Item::as_table)),
         nightlight: nightlight_in(document.get(NIGHTLIGHT).and_then(Item::as_table)),
         fingerprint: fingerprint_in(document.get(FINGERPRINT).and_then(Item::as_table)),
+    }
+}
+
+fn apps_in(table: Option<&Table>) -> AppsSetting {
+    AppsSetting {
+        follow_theme: flag_in(table, FOLLOW_THEME).unwrap_or(AppsSetting::default().follow_theme),
     }
 }
 

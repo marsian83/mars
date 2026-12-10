@@ -60,9 +60,8 @@ xdg-utils
 # the standard folders (Documents, Downloads, ...) and ~/.config/user-dirs.dirs, which the file
 # explorer, search and mars-link read; its user service makes them at every login
 xdg-user-dirs
-# the file explorer's Devices: USB drives and SD cards mount and eject through UDisks2;
-# its search and the picker's ask localsearch's file index
-udisks2 localsearch
+# the file explorer's Devices: USB drives and SD cards mount and eject through UDisks2
+udisks2
 # archives in the file explorer: libarchive reads every format; 7z opens encrypted 7z and
 # edits zip/7z in place
 libarchive 7zip

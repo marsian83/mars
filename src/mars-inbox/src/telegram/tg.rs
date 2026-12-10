@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 
 use super::session::SqlSession;
 use super::{incoming, media, stories, sync, topics};
-use crate::bus::{Bus, State};
+use crate::bus::{Activity, Bus, State};
 use crate::chat_notes;
 use crate::notify::{self, Notification};
 use crate::store::Store;
@@ -40,6 +40,7 @@ pub(crate) struct Tg {
     pub(super) warm: Mutex<HashSet<String>>,
     pub(super) password: Mutex<Option<PasswordAsk>>,
     pub(super) typing: Mutex<HashMap<(String, String), u64>>,
+    pub(super) typing_pictures_asked: Mutex<HashSet<String>>,
     pub(super) topic: Mutex<Option<(String, u32)>>,
     pub(super) recording: Mutex<Option<crate::voice::Recording>>,
     pub(super) stories: stories::Stories,
@@ -67,6 +68,7 @@ impl Tg {
             warm: Mutex::default(),
             password: Mutex::new(None),
             typing: Mutex::default(),
+            typing_pictures_asked: Mutex::default(),
             topic: Mutex::default(),
             recording: Mutex::new(None),
             stories: stories::Stories::default(),
@@ -145,9 +147,21 @@ impl Tg {
 
     pub(super) async fn typing(&self, chat: &str, who: &str, what: &str) {
         let Some(bus) = self.bus.get() else { return };
-        bus.activity(chat, who, what).await;
+        let name = self.store.known_name(who).unwrap_or_default();
+        let picture = media::cached_picture(&self.pictures, who);
+        let activity = Activity {
+            person: who.to_string(),
+            name,
+            what: what.to_string(),
+            picture: picture.clone(),
+            ..Activity::default()
+        };
+        bus.activity(chat, activity).await;
         if what.is_empty() {
             return;
+        }
+        if picture.is_empty() && sync::is_group_chat(chat) && self.on_screen(chat) {
+            self.want_typing_picture(who);
         }
         let key = (chat.to_string(), who.to_string());
         let turn = {
@@ -161,9 +175,33 @@ impl Tg {
             tokio::time::sleep(incoming::TYPING_FOR).await;
             let latest = lock(&tg.typing).get(&key).copied() == Some(turn);
             if latest && let Some(bus) = tg.bus.get() {
-                bus.activity(&key.0, &key.1, "").await;
+                let stopped = Activity {
+                    person: key.1,
+                    ..Activity::default()
+                };
+                bus.activity(&key.0, stopped).await;
             }
         });
+    }
+
+    fn want_typing_picture(&self, who: &str) {
+        if !lock(&self.typing_pictures_asked).insert(who.to_string()) {
+            return;
+        }
+        let Ok(tg) = self.arc() else { return };
+        let who = who.to_string();
+        tokio::spawn(async move {
+            if let Err(e) = tg.fetch_person_picture(&who).await {
+                warn!("the picture of someone typing: {e:#}");
+            }
+        });
+    }
+
+    async fn fetch_person_picture(&self, who: &str) -> Result<()> {
+        let person = sync::peer_ref(self, who).await?;
+        let peer = self.client()?.resolve_peer(person).await?;
+        media::picture(self, &peer).await;
+        Ok(())
     }
 
     pub(super) async fn notify(&self, chat: &str, message: &Message, text: String) {

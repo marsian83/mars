@@ -27,7 +27,20 @@ SettingsPage {
     Topic { id: defaultsTopic; name: "handlers.defaults" }
     aside: Menu { id: menu }
 
-    Header { text: "Default apps"; first: true; visible: page.namedRoles.length > 0 }
+    SettingsGroup {
+        visible: appsTopic.ready
+        SettingsRow {
+            title: "Theme apps"
+            sub: "Use the theme's colours in other apps"
+            trail: Component {
+                Switch {
+                    checked: !!appsTopic.data.theme_apps
+                    act: (on, done) => page.run("apps.theme_apps", { on: on }, done)
+                }
+            }
+        }
+    }
+    Header { text: "Default apps"; first: !appsTopic.ready; visible: page.namedRoles.length > 0 }
     SettingsGroup {
         visible: page.namedRoles.length > 0
         Repeater {
@@ -44,12 +57,7 @@ SettingsPage {
         }
     }
     OpenAtLoginGroup { host: page }
-    PageNote {
-        visible: appsTopic.ready && defaultsTopic.ready && !page.hasBrowser && page.namedRoles.length === 0
-        role: "empty"
-        text: "No apps"
-    }
-    Header { text: "Browsers"; first: page.namedRoles.length === 0; visible: page.hasBrowser }
+    Header { text: "Browsers"; visible: page.hasBrowser }
     SettingsGroup {
         visible: page.hasBrowser
         SettingsRow {

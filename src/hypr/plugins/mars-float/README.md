@@ -39,10 +39,10 @@ How it behaves:
   tiled workspaces a minimize request does nothing, as before. Each change is posted on
   Hyprland's event socket as `marsfloat>>minimized,ADDRESS,1` (or `,0`).
 
-Minimizing animates: the window shrinks into its app's icon in the dock while it fades
-(about 0.28 s), and takes no input from the moment it starts; with no icon known for it, it
-shrinks a little toward the bottom middle of its screen instead (0.2 s). Bringing it back plays
-the same path in reverse, with a small overshoot. Either one can be caught midway by the other
+Minimizing animates on the shell's springs: the window shrinks into its app's icon in the dock
+while it fades, and takes no input from the moment it starts; with no icon known for it, it
+shrinks a little toward the bottom middle of its screen instead. Bringing it back plays the same
+path in reverse, landing without overshoot. Either one can be caught midway by the other
 and turns around from where the window is. The app is never told about a new size: only the
 drawing is scaled. With `animations:enabled = false`, or the `windowsOut` / `windowsIn`
 animation turned off, windows hide and come back at once.
@@ -89,7 +89,8 @@ stay floating) and brings back minimized ones, at once, a window mid-animation i
 - `modes.cpp`: the state machine: each workspace Tiled or Floating, changed in `transition()`.
 - `windows.cpp`: floating in place, tiling again, settling a window that arrived or left
   fullscreen, remembering a spot.
-- `placement.cpp`: where a new window goes, and which windows float on their own account.
+- `placement.cpp`: where a new window goes (the rule itself is `../shared/mars_hypr/float_place.hpp`,
+  shared with mars-hyprskeleton's launch card), and which windows float on their own account.
 - `places.cpp`: the remembered spots and their file.
 - `minimize.cpp`: hiding, bringing back, and where focus goes.
 - `motion.cpp`: the minimize animation and the dock icons it aims at.

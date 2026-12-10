@@ -1,4 +1,4 @@
-// mars_hypr: a spring's shape from its response and damping: how far it overshoots, and the fastest start that stays within a limit. Plain maths, shared with the shell.
+// mars_hypr: a spring's shape from its response and damping: how far it overshoots, the damping for a wanted overshoot, and the fastest start that stays within a limit. Plain maths, shared with the shell.
 #pragma once
 
 #include <algorithm>

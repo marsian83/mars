@@ -38,7 +38,7 @@ METHODS = {
     "Reschedule": ("sx", ""), "HuddleLink": ("s", "s"), "FindChats": ("su", "aa{sv}"),
 }
 SIGNALS = {"Message": "sa{sv}", "ChatChanged": "a{sv}", "Status": "ssu", "Deleted": "ss", "History": "s",
-           "Open": "s", "OpenReplies": "ss", "Activity": "sss", "Availability": "sa{sv}"}
+           "Open": "s", "OpenReplies": "ss", "Activity": "sa{sv}", "Availability": "sa{sv}"}
 
 
 def xml():
@@ -340,6 +340,11 @@ def page(rows, before, limit):
     return rows[-limit:] if limit else rows
 
 
+def activity_v(parent, what):
+    return {key: V(S, value) for key, value in dict(
+        parent=parent, person="U0FRANK", name="Frank Miller", what=what).items()}
+
+
 def demo(what):
     if what == "sign-in":
         state.update(State="sign-in", workspaces=WORKSPACES); changed("State")
@@ -359,9 +364,13 @@ def demo(what):
     elif what == "open-replies":
         emit("Open", "C0GENERAL"); emit("OpenReplies", "C0GENERAL", launch["id"])
     elif what == "typing":
-        emit("Activity", "C0GENERAL", "Frank Miller", "typing")
+        emit("Activity", "C0GENERAL", activity_v("", "typing"))
     elif what == "idle":
-        emit("Activity", "C0GENERAL", "Frank Miller", "")
+        emit("Activity", "C0GENERAL", activity_v("", ""))
+    elif what == "reply-typing":
+        emit("Activity", "C0GENERAL", activity_v(launch["id"], "typing"))
+    elif what == "reply-idle":
+        emit("Activity", "C0GENERAL", activity_v(launch["id"], ""))
     elif what == "huddle":
         c = chat_of("C0GENERAL"); c["huddle"] = not c["huddle"]; emit("ChatChanged", chat_v(c))
     elif what == "alice-away":

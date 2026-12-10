@@ -91,14 +91,23 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   (the same pair mars-fling2snap's lift uses). The scale element disables pass simplification,
   so nothing under the shrunken window is culled by its real box. Snapshots and non-normal
   render modes are drawn untouched.
-- **The clock is the window's own fade.** `WINDOW_ALPHA_FADE` runs from its current value to
-  0 (leaving) or 1 (arriving) on a private `SAnimationPropertyConfig` (bezier
-  `mars_float_leave` / `mars_float_arrive`, registered once, duration scaled by the alpha still
-  to travel); the shape is read from `getPercent()` and the pose stored when it started, so a
-  reversal starts from where the window is drawn. The animation tree can't take a node from a
-  plugin (reset on every reload), so the durations are the plugin's; `animations:enabled` and
-  the `windowsOut` / `windowsIn` nodes' `enabled` decide whether to animate at all. `no_anim`
-  windows end in one tick (Hyprland warps them).
+- **Springs, from the shell's feels.** The pose (scale and travel toward the icon) is one
+  progress value, 0 at home and 1 at the icon, stepped every frame with hyprutils'
+  `advanceSpring` on `mars_hypr::springCurve` (as mars-fling2snap's lift), so a reversal keeps
+  where the window is drawn and how fast it moves. Leaving uses `LEAVE`; arriving uses `ENTER`'s
+  response, critically damped: a whole window passing its size and settling back reads as a
+  wobble, so it lands without overshoot.
+  The window's own fade (`WINDOW_ALPHA_FADE`) runs on a critically damped spring through
+  `registerSpring` / `springConfig` / `startSpring` (`spring:mars_float_leave` on `LEAVE`,
+  `spring:mars_float_arrive` on `FADE`), never underdamped: the renderer doesn't clamp alpha, so an
+  overshooting fade would brighten the window. The feels come from `src/mars-shell/ui/feels.json`
+  at build time (`../shared/feels.mk`, `feels.hpp` gitignored). The animation tree can't take a
+  node from a plugin (reset on every reload), so `animations:enabled` and the `windowsOut` /
+  `windowsIn` nodes' `enabled` only decide whether to animate at all. `no_anim` windows end in
+  one tick (Hyprland warps them).
+- **When it ends.** A leave ends with its fade (the window is invisible by then, the pose may
+  still be a hair short of the icon). An arrival ends once its fade has ended and its pose is at
+  rest; while only the pose moves, `RENDER_POST` damages its drawn box so frames keep coming.
 - **Ownership.** The end callback is the functor `SMotionEnded`, cleared only when it is still
   ours (`m_fEndCallback` through `SReach`); the config is put back to the tree's `fadeIn` only
   while it is still our copy. A leave's end is finished from the 0 ms `later()` timer

@@ -146,6 +146,7 @@ LayerSurface {
         y: surface.height - Tokens.dockEdge - height
         transform: Translate { y: drop.value }
         apps: surface.apps
+        pointedApp: surface.raised ? pointer.pointedApp : ""
         onActivated: app => surface.activate(app)
         onAsked: (app, icon) => {
             pointer.hush()

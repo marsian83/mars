@@ -240,7 +240,7 @@ QtObject {
     readonly property int pickerJumpWidth: 440
     readonly property int pickerJumpSuggestions: 6
     readonly property int pickerTypeAheadMs: 800
-    readonly property int searchSettleMs: 160
+    readonly property int searchSettleMs: 50
     readonly property int noticeMs: 6000
     readonly property int doneNoteMs: 2000
     readonly property int pickerPeekLines: 14
@@ -324,6 +324,7 @@ QtObject {
     readonly property color clawdColour: "#D97757"
     readonly property color inUseScreen: Theme.purple
     readonly property color inUseCamera: Theme.green
+    readonly property color inUseMicrophone: Theme.orange
     readonly property int heroAbove: 4
     readonly property int heroBelow: 12
     readonly property int heroCompactAbove: 2
@@ -722,7 +723,8 @@ QtObject {
     readonly property int dockIcon: 48
     readonly property int dockPad: 8
     readonly property int dockEdge: 8
-    readonly property int dockSlab: dockIcon + 2 * dockPad
+    readonly property int dockMarkRoom: 2
+    readonly property int dockSlab: dockIcon + 2 * dockPad + dockMarkRoom
     readonly property int dockRoomAbove: 340
     readonly property int dockMarkWidth: 6
     readonly property int dockMarkFocusedWidth: 12
@@ -731,10 +733,15 @@ QtObject {
     readonly property int dockMarkBelow: 2
     readonly property real dockMarkRing: 1.2
     readonly property int dockMarksMost: 4
-    readonly property real dockPressScale: 0.84
+    readonly property real dockPointedScale: 1.1
+    readonly property real dockUnpointedAlpha: 0.6
+    readonly property var dockPullPx: [0, 4, 2, 1, 0]
+    readonly property real dockEdgeLightAlpha: 0.36
+    readonly property int dockEdgeLightReach: 110
     readonly property int dockPopupWaitMs: 400
     readonly property int dockPopupLeaveMs: 180
     readonly property int dockPopupPad: 12
+    readonly property int dockNamePad: 5
     readonly property int dockPopupRise: 8
     readonly property int dockPictureHeight: 120
     readonly property real dockPictureAspect: 1.6

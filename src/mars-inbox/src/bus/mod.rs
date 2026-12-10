@@ -1,3 +1,4 @@
+mod activity;
 mod availability;
 mod backend;
 mod call;
@@ -9,6 +10,7 @@ mod reactions;
 mod service;
 mod state;
 
+pub(crate) use activity::Activity;
 pub(crate) use availability::{Availability, Me};
 pub(crate) use backend::{Backend, Reply};
 pub(crate) use call::Call;

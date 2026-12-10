@@ -9,6 +9,7 @@ use super::pw::Model;
 use super::tool;
 use crate::mailbox::CmdError;
 
+pub(super) const MUTE_MICROPHONES: &str = "audio.microphones";
 const ECHO_WAIT: Duration = Duration::from_millis(500);
 const SAME_VOLUME: f64 = 1e-3;
 
@@ -189,6 +190,34 @@ impl Mixer {
     }
 
     #[must_use]
+    pub(super) fn muted(&self, model: &Model, node: u32) -> bool {
+        let now = Instant::now();
+        self.pending
+            .get(&node)
+            .filter(|pending| pending.until > now)
+            .and_then(|pending| pending.muted)
+            .unwrap_or_else(|| endpoints::muted(model, node))
+    }
+
+    pub(super) async fn mute_all(
+        &mut self,
+        nodes: &[u32],
+        args: &Value,
+    ) -> Result<Value, CmdError> {
+        let muted = args
+            .get("mute")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| CmdError::bad_request("mute: true or false".into()))?;
+        if nodes.is_empty() {
+            return Err(CmdError::not_found("there's no default input".into()));
+        }
+        for &node in nodes {
+            self.change(node, None, Some(muted)).await?;
+        }
+        Ok(json!({}))
+    }
+
+    #[must_use]
     pub(super) fn settles_at(&self) -> Option<Instant> {
         self.pending.values().map(|p| p.until).min()
     }
@@ -339,5 +368,6 @@ pub(super) fn is_mixer_verb(verb: &str) -> bool {
             | "audio.default"
             | "audio.route"
             | "audio.balance"
+            | MUTE_MICROPHONES
     )
 }

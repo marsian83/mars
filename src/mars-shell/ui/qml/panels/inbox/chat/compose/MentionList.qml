@@ -65,8 +65,9 @@ SuggestionList {
     function choose(member: var): void {
         const name = member.id === "all" ? "all" : member.name.replace(/^~ /, "")
         const input = field.input
-        input.remove(typedMention.at, input.cursorPosition)
-        input.insert(input.cursorPosition, `${typedMention.sign}${name} `)
+        const typed = typedMention
+        input.remove(typed.at, input.cursorPosition)
+        input.insert(input.cursorPosition, `${typed.sign}${name} `)
         if (member.id !== "all" && !member.channel)
             chosen(name, member.id)
         field.focusField()

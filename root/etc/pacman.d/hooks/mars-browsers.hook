@@ -1,5 +1,5 @@
-# Every install, update and removal of a Firefox-family browser: give it Mars's startup hook,
-# or take ours away with it (/usr/lib/mars/root/browser-hook, installed by root/apply.sh).
+# Every install, update and removal of a Firefox-family browser or Chromium: give it what makes it
+# follow Mars's theme, or take ours away with it (/usr/lib/mars/root/browser-hook, installed by root/apply.sh).
 [Trigger]
 Type = Path
 Operation = Install
@@ -12,6 +12,7 @@ Target = usr/lib/floorp/application.ini
 Target = opt/waterfox/application.ini
 Target = usr/lib/waterfox/application.ini
 Target = opt/zen-browser-bin/application.ini
+Target = usr/lib/chromium/chromium
 
 [Action]
 Description = Giving browsers Mars's theme...

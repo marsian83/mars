@@ -29,6 +29,7 @@
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/state/workspace/State.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
+#include "mars_hypr/float_place.hpp"
 #include "mars_hypr/guard.hpp"
 
 #include <algorithm>
@@ -46,7 +47,8 @@ namespace mars_float {
     inline const std::string FLOATED_TAG = "mars-float-floated";
     inline const std::string LAYOUT_RULE = "mars-floating-layout";
 
-    inline constexpr double CASCADE_STEP_PX = 32.0;
+    using mars_hypr::float_place::CASCADE_STEP_PX;
+    using mars_hypr::float_place::clampInto;
 
     inline HANDLE PHANDLE  = nullptr;
     inline bool   g_broken = false;
@@ -95,12 +97,6 @@ namespace mars_float {
 
     inline bool whollyIn(const CBox& box, const CBox& area) {
         return box.x >= area.x && box.y >= area.y && box.x + box.w <= area.x + area.w && box.y + box.h <= area.y + area.h;
-    }
-
-    inline CBox clampInto(const CBox& box, const CBox& area) {
-        const double W = std::min(box.w, area.w);
-        const double H = std::min(box.h, area.h);
-        return CBox{std::clamp(box.x, area.x, area.x + area.w - W), std::clamp(box.y, area.y, area.y + area.h - H), W, H};
     }
 
     inline std::vector<PHLWINDOW> windowsOn(const PHLWORKSPACE& ws) {

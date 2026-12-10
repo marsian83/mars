@@ -135,8 +135,8 @@ open; the portal module translates FileChooser calls into `files.pick`.
 
 ## apps (apps.rs, INTERFACE 3.1d)
 
-Options for other programs' look that mars-theme renders (the browser's `[browser]`
-and `[browser.site]` tables). The sites are the repo's `theme/browser-sites` files, the same folder
+Options for other programs' look that mars-theme renders (`[apps]`, whether apps take the
+theme's colours at all, and the browser's `[browser]` and `[browser.site]` tables). The sites are the repo's `theme/browser-sites` files, the same folder
 mars-theme renders from, so a new site needs no change here. Not part of `theme`: they are no scheme choice, are never tried (a write goes to
 settings.toml and, while a trial is on, to the trial file too, so the apply that follows reads
 it), and a terminal's options belong beside the browser's. It reaches the applier as the

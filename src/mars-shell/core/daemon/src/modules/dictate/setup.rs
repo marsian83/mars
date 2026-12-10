@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::Ctx;
 use crate::modules::activity;
-use crate::modules::activity::memory_info::MemoryBytes;
 use crate::util::inotify::{self, Event, Inotify};
+use crate::util::memory_info::MemoryBytes;
 use crate::util::xdg;
 
 pub(super) const TOPIC: &str = "dictate.setup";

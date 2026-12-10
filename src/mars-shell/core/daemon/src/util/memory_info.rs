@@ -9,6 +9,7 @@ const BYTES_PER_KIB: u64 = 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MemoryBytes {
     pub total: u64,
+    pub available: u64,
     pub used: u64,
     pub swap_total: u64,
     pub swap_used: u64,
@@ -21,7 +22,7 @@ impl MemoryBytes {
     }
 
     #[must_use]
-    pub(super) fn parse(meminfo: &str) -> MemoryBytes {
+    pub fn parse(meminfo: &str) -> MemoryBytes {
         let bytes = |key: &str| -> u64 {
             meminfo
                 .lines()
@@ -30,17 +31,19 @@ impl MemoryBytes {
                 .map_or(0, |kib: u64| kib * BYTES_PER_KIB)
         };
         let total = bytes("MemTotal");
+        let available = bytes("MemAvailable");
         let swap_total = bytes("SwapTotal");
         MemoryBytes {
             total,
-            used: total.saturating_sub(bytes("MemAvailable")),
+            available,
+            used: total.saturating_sub(available),
             swap_total,
             swap_used: swap_total.saturating_sub(bytes("SwapFree")),
         }
     }
 
     #[must_use]
-    pub(super) fn used_share(self) -> f64 {
+    pub fn used_share(self) -> f64 {
         if self.total == 0 {
             return 0.0;
         }
@@ -48,7 +51,7 @@ impl MemoryBytes {
     }
 
     #[must_use]
-    pub(super) fn to_json(self) -> Value {
+    pub fn to_json(self) -> Value {
         json!({
             "total_bytes": self.total,
             "used_bytes": self.used,
@@ -67,6 +70,7 @@ mod tests {
         let memory = MemoryBytes::parse(
             "MemTotal:       32000000 kB\nMemFree:  100 kB\nMemAvailable:   20000000 kB\n",
         );
+        assert_eq!(memory.available, 20_000_000 * 1024);
         assert_eq!(memory.used, 12_000_000 * 1024);
         assert!((memory.used_share() - 0.375).abs() < 1e-9);
     }

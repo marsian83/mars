@@ -91,6 +91,11 @@ pub(super) fn node_named(model: &Model, kind: Kind, name: &str) -> Option<u32> {
         .map(|(id, _)| *id)
 }
 
+#[must_use]
+pub(super) fn muted(model: &Model, node: u32) -> bool {
+    mixer_level(model, node).is_some_and(|level| level.muted)
+}
+
 fn default_id(model: &Model, kind: Kind) -> Option<u32> {
     let key = match kind {
         Kind::Sink => "default.audio.sink",

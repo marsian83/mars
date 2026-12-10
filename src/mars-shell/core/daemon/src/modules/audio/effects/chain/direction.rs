@@ -62,3 +62,14 @@ impl Direction {
         format!("mars-sound-chain@{}.service", self.instance(part))
     }
 }
+
+#[must_use]
+pub(crate) fn microphone_units() -> [String; 4] {
+    [
+        Part::Front,
+        Part::Effects(Slot::First),
+        Part::Effects(Slot::Second),
+        Part::Hear,
+    ]
+    .map(|part| Direction::Input.unit(part))
+}

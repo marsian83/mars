@@ -39,6 +39,7 @@ public:
 
     Q_INVOKABLE void start(const QString &screen);
     Q_INVOKABLE void watch(const QStringList &identifiers, int fps);
+    Q_INVOKABLE void unwatch(const QStringList &identifiers);
     Q_INVOKABLE void stop();
 
     QSGTexture *texture(const QString &key, QQuickWindow *window);
@@ -67,6 +68,7 @@ private:
     void bufferRemoved(const QString &key, quint32 id);
     void frameReady(const QString &key, quint32 id);
     void sourceGone(const QString &key);
+    void windowsDropped(const QStringList &keys);
     void tick();
     void show(const QString &key, Stream &stream, quint32 id);
     void giveBack(const QString &key, quint32 id);

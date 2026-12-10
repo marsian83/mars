@@ -192,6 +192,21 @@ fn a_new_reply_goes_to_the_replies_only(ui: &mut Follow, setup: &Setup, launch: 
     });
 }
 
+fn typing_shows_only_where_it_happens(ui: &mut Follow, setup: &Setup, launch: &str) {
+    let (rows, _) = replies_topics(launch);
+    let typing = |f: &Follow, topic: &str| f.ids(topic).last().is_some_and(|id| id == "#typing");
+    for (starts, stops, here, elsewhere) in [
+        ("typing", "idle", GENERAL, rows.as_str()),
+        ("reply-typing", "reply-idle", rows.as_str(), GENERAL),
+    ] {
+        setup.demo_does(starts);
+        ui.until(5, "typing", |f| typing(f, here));
+        assert!(!typing(ui, elsewhere));
+        setup.demo_does(stops);
+        ui.until(5, "idle", |f| !typing(f, here));
+    }
+}
+
 fn a_reply_is_sent_and_shows_at_once(ui: &mut Follow, setup: &Setup, launch: &str) {
     let (rows, head) = replies_topics(launch);
     let args = json!({"service": "Slack", "chat": "C0GENERAL", "parent": launch,
@@ -451,6 +466,7 @@ fn slack_replies_listed_rows_and_the_workspace() {
     a_message_shows_its_replies_emoji_and_links(&mut ui);
     the_replies_open_with_their_parent_first(&mut ui, &setup, &launch);
     a_new_reply_goes_to_the_replies_only(&mut ui, &setup, &launch);
+    typing_shows_only_where_it_happens(&mut ui, &setup, &launch);
     a_reply_is_sent_and_shows_at_once(&mut ui, &setup, &launch);
     listed_elsewhere_rows_say_where_they_open(&mut ui, &launch);
     the_workspace_names_the_account(&mut ui);

@@ -107,6 +107,8 @@ public:
     void classBegin() override {}
     void componentComplete() override;
 
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
     void screensChanged();
     void screenResized();
 
@@ -152,6 +154,7 @@ private:
     bool m_holdsKeyboardWhileLeaving = false;
     bool m_keepWindow = false;
     bool m_lowLatency = false;
+    bool m_holdsPointer = false;
     bool m_shown = false, m_inputTransparent = false, m_complete = false, m_swapped = false;
     QList<QPointer<QQuickItem>> m_inputItems;
     QQuickWindow *m_window = nullptr;

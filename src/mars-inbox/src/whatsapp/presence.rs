@@ -1,3 +1,4 @@
+use crate::bus::Activity;
 use crate::lock::lock;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,7 +10,7 @@ use whatsapp_rust::prelude::*;
 use whatsapp_rust::types::events::{ChatPresenceUpdate, PresenceUpdate};
 use whatsapp_rust::types::presence::{ChatActivity, PresenceStatus};
 
-use super::{VIEWING_FOR, Wa, is_group};
+use super::{VIEWING_FOR, Wa, is_group, media};
 
 const LOOK_EVERY: Duration = Duration::from_secs(15);
 
@@ -99,15 +100,38 @@ pub(super) async fn on_activity(wa: &Wa, client: &Client, update: &ChatPresenceU
     }
     let chat = wa.canon(client, &update.source.chat).await;
     let sender = wa.canon(client, &update.source.sender).await;
-    let who = wa.store.name_of(&sender, "", true);
+    let name = wa.store.known_name(&sender).unwrap_or_default();
     let what = match update.state {
         ChatActivity::Typing => "typing",
         ChatActivity::RecordingAudio => "recording",
         _ => "",
     };
+    let picture = media::cached_picture(&wa.pictures, &sender);
     if let Some(bus) = wa.bus() {
-        bus.activity(&chat, &who, what).await;
+        let activity = Activity {
+            person: sender.clone(),
+            name,
+            what: what.to_string(),
+            picture,
+            ..Activity::default()
+        };
+        bus.activity(&chat, activity).await;
     }
+    let faceless = !media::picture_known(&wa.pictures, &sender);
+    if faceless && !what.is_empty() && is_group(&chat) && wa.on_screen(&chat) {
+        want_typing_picture(wa, &sender);
+    }
+}
+
+fn want_typing_picture(wa: &Wa, person: &str) {
+    if !lock(&wa.typing_pictures_asked).insert(person.to_string()) {
+        return;
+    }
+    let (Ok(wa), Ok(client), Ok(jid)) = (wa.arc(), wa.client().cloned(), person.parse::<Jid>())
+    else {
+        return;
+    };
+    tokio::spawn(async move { media::picture(&wa, &client, &jid).await });
 }
 
 pub(super) async fn on_presence(wa: &Wa, client: &Client, update: &PresenceUpdate) {

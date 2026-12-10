@@ -202,7 +202,6 @@ impl Thread {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
 
     use jiff::tz::TimeZone;
     use serde_json::{Value, json};
@@ -327,7 +326,7 @@ mod tests {
         .as_object()
         .unwrap()
         .clone();
-        t.message(copy, Instant::now());
+        t.message(copy);
         let shown = row(&t, "m9");
         assert_eq!(shown["list_id"], sending.as_str());
         assert_eq!(shown["media"], "/tmp/pic.jpg");
@@ -346,7 +345,7 @@ mod tests {
         .as_object()
         .unwrap()
         .clone();
-        t.message(copy, Instant::now());
+        t.message(copy);
         assert_eq!(row(&t, "m9")["poster"], "/cache/still.jpg");
     }
 
@@ -360,8 +359,8 @@ mod tests {
             .unwrap()
             .clone()
         };
-        t.message(picture("/media/old.jpg"), Instant::now());
-        t.message(picture(""), Instant::now());
+        t.message(picture("/media/old.jpg"));
+        t.message(picture(""));
         assert_eq!(row(&t, "p1")["media"], "");
     }
 }

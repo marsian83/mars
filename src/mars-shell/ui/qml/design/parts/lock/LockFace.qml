@@ -16,8 +16,10 @@ Item {
     property bool leaving: false
     property bool music: false
     property bool cameraInUse: false
+    property bool microphoneInUse: false
+    property bool microphoneMuted: false
     property bool screenInUse: false
-    property bool cameraRefused: false
+    property string privacyRefused: ""
     property bool fingerWaiting: false
     property bool fingerReading: false
     property bool fingerMatched: false
@@ -65,6 +67,7 @@ Item {
     signal entered(string secret)
     signal edited(string secret)
     signal cameraTurnedOff()
+    signal microphoneMuteAsked()
     signal covered()
     signal uncovered()
 
@@ -287,7 +290,7 @@ Item {
 
     Extra {
         from: Tokens.lockLineFrom
-        wanted: face.cameraInUse || face.screenInUse
+        wanted: face.cameraInUse || face.microphoneInUse || face.screenInUse
         x: face.width - width - Tokens.lockCornerInset
         y: Tokens.lockCornerInset
         width: privacy.width
@@ -296,9 +299,12 @@ Item {
         LockPrivacy {
             id: privacy
             camera: face.cameraInUse
+            microphone: face.microphoneInUse
+            microphoneMuted: face.microphoneMuted
             screen: face.screenInUse
-            refused: face.cameraRefused
+            refused: face.privacyRefused
             onCameraTurnedOff: face.cameraTurnedOff()
+            onMicrophoneMuteAsked: face.microphoneMuteAsked()
         }
     }
 

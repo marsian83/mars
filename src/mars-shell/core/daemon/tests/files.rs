@@ -238,7 +238,7 @@ fn renames_never_replace() {
 }
 
 #[test]
-fn search_walks_the_folder_when_there_is_no_index() {
+fn search_finds_names_at_any_depth_ignoring_case() {
     let tree = Tree::new("search");
     let folder = tree.folder("Deep/a/b");
     fs::write(folder.join("Report-final.pdf"), "x").unwrap();
@@ -258,6 +258,27 @@ fn search_walks_the_folder_when_there_is_no_index() {
     names.sort();
     assert_eq!(names, ["Report-final.pdf", "report.txt"]);
     assert!(rows[0]["where"].as_str().unwrap().starts_with("~/Deep"));
+    let narrower = topic::join(
+        "files.search",
+        &["all", &tree.home.join("Deep").to_string_lossy(), "report-"],
+    );
+    watcher.follow(&narrower);
+    let rows = watcher.until(&narrower, SHORT_WAIT, |rows| {
+        rows.as_array().is_some_and(|rows| !rows.is_empty())
+    });
+    assert_eq!(row_names(&rows), ["Report-final.pdf"]);
+}
+
+#[test]
+fn a_search_with_nothing_typed_is_an_empty_list() {
+    let tree = Tree::new("search-empty");
+    let folder = tree.folder("Deep");
+    let core = tree.core(&[]);
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    let search = topic::join("files.search", &["all", &folder.to_string_lossy()]);
+    watcher.follow(&search);
+    let rows = watcher.until(&search, SHORT_WAIT, serde_json::Value::is_array);
+    assert_eq!(rows, json!([]));
 }
 
 #[test]

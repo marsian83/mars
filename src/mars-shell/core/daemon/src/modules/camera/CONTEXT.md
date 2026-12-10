@@ -93,7 +93,7 @@ Activity's meter) over the time between the two replies. It is the laptop's draw
 camera's share. The stream's CPU and memory aren't read: it runs as `mars-camera`, and that
 user's `/proc` isn't readable from the session.
 
-## Who uses each camera (`in_use.rs`, `use_board.rs`)
+## Who uses each camera (`in_use.rs`, `util::viewers::UseBoard`)
 
 The privacy indicator's camera half, topic `camera.in_use`, and each camera's `apps` in `camera`.
 Looked up on every snapshot of the service in which a camera is read (and off isn't set), 400 ms

@@ -8,7 +8,6 @@ mod folder_read;
 mod folders;
 #[cfg(test)]
 mod folders_tests;
-mod index;
 mod left_folders;
 pub(crate) mod listing;
 mod markdown;

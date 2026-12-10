@@ -2,7 +2,8 @@ use serde_json::{Value, json};
 
 use super::super::look::{self, int, text};
 use super::super::places::Maps;
-use super::super::{availability, elsewhere, replies_rows};
+use super::super::{availability, bubble, elsewhere, replies_rows};
+use super::about::Doing;
 use super::msg::drawn_map;
 use super::{Bubble, Item, Msg, Thread};
 use crate::util::py;
@@ -104,10 +105,22 @@ impl Thread {
             }
         }
 
-        if self.about.typing() {
-            out.push(json!({"id": "#typing", "type": "typing"}));
+        if let Some(typist) = self.about.typist() {
+            out.push(Value::Object(self.typing_row(typist)));
         }
         out
+    }
+
+    fn typing_row(&self, typist: &Doing) -> Msg {
+        let mut row = Msg::new();
+        row.insert("id".into(), "#typing".into());
+        row.insert("type".into(), "typing".into());
+        if py::truthy_opt(self.chat.get("group")) {
+            row.insert("who".into(), typist.name.as_str().into());
+            row.insert("avatar".into(), typist.picture.as_str().into());
+            row.insert("hue".into(), bubble::hue(&typist.person).into());
+        }
+        row
     }
 
     pub(in super::super) fn state(&self) -> Value {
@@ -167,5 +180,81 @@ impl Thread {
         };
         let noun = if count == 1 { one } else { many };
         format!("{count} unread {noun}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use jiff::tz::TimeZone;
+    use serde_json::{Value, json};
+
+    use super::super::{Msg, Thread};
+
+    fn fields(value: &Value) -> Msg {
+        value.as_object().unwrap().clone()
+    }
+
+    fn activity(person: &str, name: &str, what: &str, picture: &str) -> Msg {
+        fields(&json!({"person": person, "name": name, "what": what, "picture": picture}))
+    }
+
+    fn typing_in(chat: &Value) -> Thread {
+        let mut thread = Thread::new(fields(chat), TimeZone::UTC);
+        let now = Instant::now();
+        thread
+            .about
+            .activity(&activity("bob@demo", "Bob", "typing", "/bob.jpg"), now);
+        thread
+    }
+
+    fn message(id: &str, sender: &str, name: &str) -> Msg {
+        fields(&json!({
+            "id": id, "sender": sender, "name": name, "me": false, "ts": 1, "kind": "text", "text": "hi"
+        }))
+    }
+
+    fn row(thread: &Thread) -> Msg {
+        thread.typing_row(thread.about.typist().unwrap())
+    }
+
+    #[test]
+    fn one_to_one_typing_has_no_face() {
+        assert_eq!(
+            Value::Object(row(&typing_in(&json!({"name": "Bob"})))),
+            json!({"id": "#typing", "type": "typing"})
+        );
+    }
+
+    #[test]
+    fn in_a_group_the_typing_face_is_the_one_on_their_messages() {
+        let mut thread = typing_in(&json!({"group": true}));
+        let row = row(&thread);
+        thread.add(message("1", "bob@demo", "Bob"));
+        let shown = &thread.bubbles["1"].shown;
+        assert_eq!(row["avatar"], "/bob.jpg");
+        assert_eq!(row["who"], shown["who"]);
+        assert_eq!(row["hue"], shown["hue"]);
+    }
+
+    #[test]
+    fn a_message_ends_the_typing_of_its_sender_and_not_of_a_namesake() {
+        let mut thread = typing_in(&json!({"group": true}));
+        let now = Instant::now();
+        thread
+            .about
+            .activity(&activity("bob2@demo", "Bob", "typing", ""), now);
+        thread.message(message("1", "bob@demo", "Bob"));
+        assert_eq!(thread.about.typist().unwrap().person, "bob2@demo");
+    }
+
+    #[test]
+    fn a_stop_is_matched_by_person_whatever_they_were_called() {
+        let mut thread = typing_in(&json!({"group": true}));
+        thread
+            .about
+            .activity(&activity("bob@demo", "", "", ""), Instant::now());
+        assert!(!thread.about.typing());
     }
 }

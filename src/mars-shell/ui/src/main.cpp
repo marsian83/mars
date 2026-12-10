@@ -83,6 +83,7 @@ void setQtEnvironment()
     }
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
     qunsetenv("QT_STYLE_OVERRIDE");
+    qunsetenv("QT_PLUGIN_PATH");
     qunsetenv("LD_PRELOAD");
     qunsetenv("PYTHONPATH");
 }

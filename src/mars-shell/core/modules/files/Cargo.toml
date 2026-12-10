@@ -10,6 +10,7 @@ mars-prefix.workspace = true
 mars-core-kit.workspace = true
 anyhow.workspace = true
 futures-util.workspace = true
+ignore.workspace = true
 jiff.workspace = true
 kamadak-exif.workspace = true
 lofty.workspace = true

@@ -793,8 +793,8 @@ changed root/etc/pinentry/preexec &&
   install -Dm644 root/etc/pinentry/preexec /etc/pinentry/preexec
 mimeapps_changed && mimeapps_wanted | install -Dm644 /dev/stdin $mimeapps_dest
 
-# the Firefox family's startup hook (Zen, Firefox, LibreWolf...); a running browser picks it up
-# at its next start
+# the Firefox family's startup hook (Zen, Firefox, LibreWolf...), which a running browser picks up
+# at its next start, and the theme Chromium's first profile starts on
 /usr/lib/mars/root/browser-hook || pkg_failed=1
 
 # System users (root/etc/sysusers.d: mars-camera), before the udev rules that name their groups

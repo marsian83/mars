@@ -16,11 +16,15 @@ pub(super) const SOURCE: &str = "Audio/Source";
 pub(super) const STREAM: &str = "Stream/Output/Audio";
 pub(super) const RECORDING: &str = "Stream/Input/Audio";
 const DEVICE: &str = "Audio/Device";
-const STREAM_CLASS_PREFIX: &str = "Stream/";
 
 const TYPE_NODE: &str = "PipeWire:Interface:Node";
 const TYPE_DEVICE: &str = "PipeWire:Interface:Device";
 const TYPE_METADATA: &str = "PipeWire:Interface:Metadata";
+const TYPE_LINK: &str = "PipeWire:Interface:Link";
+const TYPE_CLIENT: &str = "PipeWire:Interface:Client";
+const LINK_FROM_NODE: &str = "link.output.node";
+const LINK_TO_NODE: &str = "link.input.node";
+const CLIENT_PID: &str = "pipewire.sec.pid";
 
 const PARAM_PROPS: u32 = 2;
 const PARAM_ROUTE: u32 = 13;
@@ -78,6 +82,17 @@ pub(super) struct Device {
     param_flags: BTreeMap<u32, u32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Link {
+    pub from: u32,
+    pub to: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Client {
+    pub pid: Option<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct MetadataValue {
     pub ty: Option<String>,
@@ -90,6 +105,8 @@ pub(super) struct Model {
     pub devices: BTreeMap<u32, Device>,
     pub default_metadata: BTreeMap<String, MetadataValue>,
     pub targets: BTreeMap<u32, String>,
+    pub links: BTreeMap<u32, Link>,
+    pub clients: BTreeMap<u32, Client>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,6 +159,10 @@ pub(super) struct Reader {
 impl Reader {
     pub(super) async fn connect() -> io::Result<Reader> {
         let socket = UnixStream::connect(socket_path()).await?;
+        Ok(Reader::over(socket))
+    }
+
+    fn over(socket: UnixStream) -> Reader {
         let mut reader = Reader {
             wire: Wire::new(socket),
             next_proxy_id: FIRST_BOUND_ID,
@@ -173,7 +194,7 @@ impl Reader {
             &[Arg::Int(PROTOCOL_VERSION), Arg::Int(registry_id)],
         );
         reader.sync(SYNC_LISTED);
-        Ok(reader)
+        reader
     }
 
     pub(super) fn ready(&self) -> bool {
@@ -276,13 +297,7 @@ impl Reader {
     fn bound_kind(&self, ty: &str, props: &Dict) -> Option<Bound> {
         let class = props.get("media.class").map_or("", String::as_str);
         match ty {
-            TYPE_NODE
-                if class == STREAM
-                    || class == RECORDING
-                    || !class.starts_with(STREAM_CLASS_PREFIX) =>
-            {
-                Some(Bound::Node)
-            }
+            TYPE_NODE => Some(Bound::Node),
             TYPE_DEVICE if class == DEVICE => Some(Bound::Device),
             TYPE_METADATA
                 if props.get("metadata.name").map(String::as_str) == Some("default")
@@ -305,6 +320,9 @@ impl Reader {
             return false;
         };
         let props = dict(message.fields.get(4));
+        if self.kept_unbound(global, ty, &props) {
+            return false;
+        }
         let Some(bound) = self.bound_kind(ty, &props) else {
             return false;
         };
@@ -343,7 +361,29 @@ impl Reader {
         self.bound
     }
 
+    fn kept_unbound(&mut self, global: u32, ty: &str, props: &Dict) -> bool {
+        let number = |key: &str| props.get(key).and_then(|value| value.parse::<u32>().ok());
+        match ty {
+            TYPE_LINK => {
+                if let (Some(from), Some(to)) = (number(LINK_FROM_NODE), number(LINK_TO_NODE)) {
+                    self.model.links.insert(global, Link { from, to });
+                }
+                true
+            }
+            TYPE_CLIENT => {
+                let client = Client {
+                    pid: number(CLIENT_PID),
+                };
+                self.model.clients.insert(global, client);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn global_removed(&mut self, global: u32) -> bool {
+        self.model.links.remove(&global);
+        self.model.clients.remove(&global);
         let node_gone = self.model.nodes.remove(&global).is_some();
         let device_gone = self.model.devices.remove(&global).is_some();
         let metadata_gone = self.default_metadata_global == Some(global);
@@ -541,3 +581,6 @@ impl Reader {
         changed
     }
 }
+
+#[cfg(test)]
+mod tests;

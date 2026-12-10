@@ -8,6 +8,7 @@ namespace mars_float {
     enum class eLater : uint8_t {
         ARRIVED,
         FULLSCREEN_CHANGED,
+        FLOATING_CHANGED,
         DRAG_ENDED,
         FOCUSED_WHILE_MINIMIZED,
         LEFT,

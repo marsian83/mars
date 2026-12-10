@@ -72,6 +72,17 @@ impl Default for SoundsSetting {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppsSetting {
+    pub follow_theme: bool,
+}
+
+impl Default for AppsSetting {
+    fn default() -> AppsSetting {
+        AppsSetting { follow_theme: true }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BrowserSetting {
     pub follow_theme: bool,
     pub translucent: bool,
@@ -323,6 +334,7 @@ pub struct Settings {
     pub theme: ThemeChoice,
     pub wallpaper: WallpaperSetting,
     pub sounds: SoundsSetting,
+    pub apps: AppsSetting,
     pub browser: BrowserSetting,
     pub game_mode: GameModeSetting,
     pub fonts: FontsSetting,

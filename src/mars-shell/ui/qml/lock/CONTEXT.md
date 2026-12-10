@@ -21,12 +21,14 @@ only way in, and nothing says why. `fingerprint.matched` tints the mark and leav
 stays shown under the leave); `fingerprint.missed` takes the wrong-password path, the same shake
 (the mark shakes with the field's place) and the same counted line.
 
-## Camera and screen in use
+## Camera, microphone and screen in use
 
-While an app reads a camera or the screen, `LockPrivacy` says so in the top right corner with a
-"Turn Camera Off" button, and never which app: names stay behind the password. It is on the veils
-too, so it doesn't appear only once the lock is in place. There is no way to turn the camera back
-on from here; the camera key or the panel does.
+While an app reads a camera, a microphone or the screen, `LockPrivacy` says so in the top right
+corner with a "Turn Camera Off" button, and a "Mute Microphone" one while a microphone an app
+reads isn't muted (`audio.microphones` with `mute: true`), and never which app: names stay
+behind the password. It is on the veils too, so it doesn't appear only once the lock is in place.
+There is no way to turn the camera back on or unmute from here; the keys or the panel do. A
+refusal of either replaces the line until the next try (`privacyRefused` names which).
 
 ## Veils: the motion around the lock
 

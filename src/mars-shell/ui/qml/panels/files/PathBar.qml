@@ -22,6 +22,7 @@ Item {
     signal searched(string text)
 
     property bool searchOpen: false
+    readonly property bool searchFocused: search.focused
     readonly property real homeRoom: (probes.itemAt(0)?.width ?? 0) + Tokens.iconSize
     readonly property real fullTrail: width - trail.x - 4 * Tokens.pad - Tokens.pickerTool - buttons.width - Tokens.relatedGap - Tokens.pickerSearchWidth
     readonly property bool compact: fullTrail < homeRoom + Tokens.pickerCurrentLeast

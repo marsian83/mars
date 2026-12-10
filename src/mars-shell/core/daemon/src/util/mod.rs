@@ -35,6 +35,7 @@ pub mod libarchive;
 pub mod libinput;
 pub mod lid;
 pub mod lines;
+pub mod memory_info;
 pub mod name_owner;
 pub mod objmgr;
 pub mod package_energy;

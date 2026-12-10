@@ -7,7 +7,6 @@ mod drm_client;
 mod energy;
 mod history;
 mod layout;
-pub mod memory_info;
 mod memory_kill;
 mod off_list;
 mod pending;

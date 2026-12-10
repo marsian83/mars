@@ -146,6 +146,21 @@ fn the_browser_table_defaults_on_and_round_trips_beside_the_others() {
 }
 
 #[test]
+fn the_apps_table_defaults_on_and_round_trips_apart_from_the_browsers() {
+    let path = scratch("apps");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "[theme]\nscheme = \"nord\" # mine\n").unwrap();
+    assert!(read_settings(&path).unwrap().apps.follow_theme);
+    let settings = update_table(&path, APPS, &[(FOLLOW_THEME, Entry::Flag(false))]).unwrap();
+    assert!(!settings.apps.follow_theme);
+    assert!(settings.browser.follow_theme);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("scheme = \"nord\" # mine"), "{text}");
+    assert!(text.contains("[apps]\nfollow_theme = false\n"), "{text}");
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn the_font_tables_round_trip_and_need_both_keys() {
     let path = scratch("fonts");
     fs::create_dir_all(path.parent().unwrap()).unwrap();

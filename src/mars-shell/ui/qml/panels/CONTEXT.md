@@ -57,25 +57,30 @@
 
 The Devices panel, its bar icon and the drag-to-send shelf: `devices/CONTEXT.md`.
 
-## Privacy (camera, capture)
+## Privacy (camera, microphone, capture)
 
 `privacy/Privacy` is the privacy indicator's panel: the cameras' users (`CameraUse`, core's
-`camera.in_use`), then the screen's (core's `capture`: icon, name or "An app", what it does with
-which share, Stop while `stoppable`), then "Recently", both kinds by time. The words are
-`Format.inUse*` and `Format.cameraDoing`, shared with the bar item's tooltip. The bar item
-(`bar/PrivacyModule`) shows only while either topic has an app, with a glyph per kind, each its
-own colour (`Tokens.inUseCamera`, `inUseScreen`). The same button (`bar/PrivacyButton`) is
+`camera.in_use`), then the microphones' (`MicrophoneUse`, core's `audio.in_use`, with a
+Microphone switch that mutes the default microphone and every one an app reads:
+`audio.microphones`), then
+the screen's (core's `capture`: icon, name or "An app", what it does with
+which share, Stop while `stoppable`), then "Recently", every kind by time. The words are
+`Format.inUse*`, `Format.cameraDoing` and `Format.microphoneDoing`, shared with the bar item's tooltip. The bar item
+(`bar/PrivacyModule`) shows only while any of the three topics has an app, with a glyph per kind
+(camera, microphone, screen), each its own colour (`Tokens.inUseCamera`, `inUseMicrophone`,
+`inUseScreen`). Which glyphs show is held by `InUseShown`, shared with the lock's `LockPrivacy`:
+it follows the kinds in use and keeps the last ones while the item leaves, so a closing item
+doesn't empty first. The same button (`bar/PrivacyButton`) is
 `bar/PrivacyCorner`, an overlay in the top right corner for when the bar is hidden or something
 fullscreen covers it, so nothing hides the indicator. It knows of a fullscreen window only on the
-focused screen; on any other the focused screen's bar shows the indicator. The microphone is
-meant to join as one more kind.
+focused screen; on any other the focused screen's bar shows the indicator.
 
 - The preview runs only while an app reads the camera and the panel is open: it holds the camera
   on itself, so left running it would keep on a camera nobody else uses any more.
 - Effects and Auto framing set the selected camera (`camera.set`), so they show only when that is
   the one being read.
-- The Camera switch stays for as long as the panel is open once a camera was listed, so it can be
-  turned back on where it was turned off.
+- The Camera and Microphone switches stay for as long as the panel is open once that kind was
+  listed, so it can be turned back on where it was turned off.
 - Following `camera` makes core sample the power every 2 s, so only the open panel does; the bar
   and the lock follow `camera.in_use`, which costs nothing while no camera is read.
 

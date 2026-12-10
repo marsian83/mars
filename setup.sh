@@ -382,6 +382,8 @@ build "mars-gio-launch failed to build" make -s -C src/mars-gio-launch install P
 build "mars-mount failed to build" make -s -C src/mars-mount install PREFIX="$MARS_PREFIX"
 # mars-nightlight: the night light, fading the screen warmer on a schedule
 build "mars-nightlight failed to build" make -s -C src/mars-nightlight install PREFIX="$MARS_PREFIX"
+# mars-qt-theme: Qt apps' colours and fonts, a plugin uwsm/env's QT_PLUGIN_PATH points Qt at
+build "Qt apps' theme failed to build" make -s -C src/mars-qt-theme install PREFIX="$MARS_PREFIX"
 # mars-camera: every camera, run by a system service (mars-camera.service) as its own user.
 # Built here into src/mars-camera/build; root/apply.sh installs that into /usr/lib/mars-camera
 # once the builds finish, in a second password prompt. What the old user service left: its
@@ -483,7 +485,7 @@ fi
   for tree in */ */*/; do
     tree=${tree%/}
     case ${tree%%/*} in
-      core-target | link-target | inbox-target | shell-core-target | shell-ui-build | ui-build | link-android-target) continue ;;
+      core-target | link-target | inbox-target | shell-core-target | shell-ui-build | ui-build | qt-theme-build | link-android-target) continue ;;
     esac
     [ -e "$tree/CACHEDIR.TAG" ] || [ -e "$tree/build.ninja" ] || continue
     case $in_use in *"$root/$tree/"*) continue ;; esac
@@ -802,15 +804,6 @@ systemctl --user -q is-active mars-core.service && pkill -x anyrun
 # change (they show pop-ups through mars-osd)
 changed mars-kbd-backlight-hotkey mars/.local/share/mars/bin/mars-kbd-backlight-hotkey &&
   ! feature_off laptop && try_restart mars-kbd-backlight-hotkey.service
-
-# localsearch (the file index the explorer and picker search) defaults to all of $HOME,
-# which pulls in ~/dev's source trees: a 1.7 GB index and 1+ GB of RAM. Index only the
-# personal folders; the explorer still searches everywhere else, just without the index.
-want="['&DESKTOP', '&DOCUMENTS', '&DOWNLOAD', '&MUSIC', '&PICTURES', '&VIDEOS']"
-if [ "$(gsettings get org.freedesktop.Tracker3.Miner.Files index-recursive-directories)" != "$want" ]; then
-  gsettings set org.freedesktop.Tracker3.Miner.Files index-recursive-directories "$want"
-  localsearch reset --filesystem
-fi
 
 # GTK apps' event sounds come from the sound theme mars-core applies in
 # ~/.local/share/sounds/mars (it inherits freedesktop, so a missing folder still sounds).

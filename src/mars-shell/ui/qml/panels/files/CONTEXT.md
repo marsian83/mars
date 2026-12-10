@@ -5,8 +5,11 @@ Contract: `core/INTERFACE.md` section 3.1l `files`. The picker window itself is 
 - `FileBrowser.folder` "" is Recents (`files.recent/FILTER`); any other value is a path and
   follows `files.place/PATH` and `files.folder/ORDER/HIDDEN/FILTER/PATH`. A search replaces
   the listing with `files.search/FILTER/PATH/QUERY` (PATH: the folder, `homeFolder` from Recents),
-  sent 150 ms after the last key; nothing is followed while the browser isn't made, so a
-  closed picker costs core nothing.
+  sent 50 ms after the last key; nothing is followed while the browser isn't made, so a
+  closed picker costs core nothing. The empty search field in focus follows
+  `files.search/FILTER/PATH`, which has no rows: it has core read the names before the first
+  letter. `settled` keeps the last query's rows on screen until the next query's are ready; it
+  is let go when the query is cleared, so it never shows another folder's rows.
 - `FileBrowser.home` is the places' row with `home` true (SaveBox and the path bar's Home
   crumb use it; nobody matches a glyph or title), `homeFolder` its path (else `/`); `pinned`
   is the paths of the section with `kind` "pinned". `opensInNewWindow(row)`: a
@@ -49,8 +52,9 @@ Contract: `core/INTERFACE.md` section 3.1l `files`. The picker window itself is 
   without focus (`persistentSelection`): a menu holds the keys while it fades after "Go to
   Path…", and the selected path must still be replaced by what is typed next.
   Recents and search may end with a status row `{id: ""}` (`partial`: a drive was too slow;
-  `capped`: the walk stopped early). `fileCount` leaves it out; it is never chosen, drawn or
-  walked by the keys, and `endNote` words it under the view.
+  `walking`: core is still reading the names; `capped`: the walk stopped early; `closest`: that many rows of more that match). `fileCount`
+  leaves it out; it is never chosen, drawn or walked by the keys, and `endNote` words it under
+  the view.
 - Core always sends Pinned, even empty (its pin hint needs it); save and folder modes start
   with a Recent section, the folders picks were last answered in. The ui adds no sections.
 - The columns view follows one `files.folder` topic per crumb. The current folder's column

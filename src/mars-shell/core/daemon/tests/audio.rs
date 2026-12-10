@@ -265,6 +265,7 @@ fn refuses_every_write(core: &Core) {
         "audio.nudge",
         "audio.toggle_mute",
         "audio.default",
+        "audio.microphones",
     ] {
         let e = ui
             .call(verb, json!({"kind": "sink", "volume": 0.5}))
