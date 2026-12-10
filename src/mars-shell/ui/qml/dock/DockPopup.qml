@@ -9,6 +9,7 @@ Popover {
     property var drawnApp: null
     property var watched: []
     readonly property string drawnId: drawnApp ? drawnApp.id : ""
+    readonly property bool nameOnly: drawnApp !== null && drawnApp.windows.length === 0
     readonly property real dockRoom: Tokens.dockSlab + Tokens.dockEdge
     readonly property real heldCentre: Math.max(Tokens.dockEdge + presence.width / 2,
                                                 Math.min(centre, width - Tokens.dockEdge - presence.width / 2))
@@ -27,6 +28,10 @@ Popover {
     holdX: 0.5
 
     onHeldCentreChanged: if (isOpen) glide.target = heldCentre
+
+    function takePointer(): void {
+        setInputItems([nameOnly ? untouchable : presence.body])
+    }
 
     function shownIndexOf(address: string): int {
         for (let i = 0; i < shown.count; ++i)
@@ -65,9 +70,13 @@ Popover {
         liveCapture.watch(fresh, Tokens.dockLiveFps)
     }
 
-    function forget(): void {
+    function stopPictures(): void {
         liveCapture.stop()
         watched = []
+    }
+
+    function forget(): void {
+        stopPictures()
         drawnApp = null
         shown.clear()
     }
@@ -79,14 +88,18 @@ Popover {
         }
         drawnApp = app
         keep(app.windows)
-        watchWindows()
+        if (nameOnly)
+            stopPictures()
+        else
+            watchWindows()
         if (isOpen)
             return
         glide.jump(heldCentre)
         open([])
     }
     onGone: if (!app) forget()
-    Component.onCompleted: setInputItems([presence.body])
+    onNameOnlyChanged: takePointer()
+    Component.onCompleted: takePointer()
 
     Binding { target: popup.presence; property: "x"; value: Math.round(glide.value - popup.presence.width / 2) }
     Binding { target: popup.presence; property: "y"; value: popup.height - popup.dockRoom - Tokens.gap - popup.presence.height }
@@ -110,7 +123,19 @@ Popover {
     ListModel { id: shown }
 
     Glass {
-        inset: Tokens.dockPopupPad
+        inset: popup.nameOnly ? Tokens.dockNamePad : Tokens.dockPopupPad
+
+        Item {
+            id: untouchable
+            visible: false
+        }
+        Txt {
+            visible: popup.nameOnly
+            leftPadding: Tokens.dockNamePad
+            rightPadding: Tokens.dockNamePad
+            size: Tokens.secondary
+            text: popup.nameOnly ? popup.drawnApp.name : ""
+        }
 
         Row {
             id: row

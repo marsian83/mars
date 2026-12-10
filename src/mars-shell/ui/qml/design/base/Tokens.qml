@@ -733,10 +733,15 @@ QtObject {
     readonly property int dockMarkBelow: 2
     readonly property real dockMarkRing: 1.2
     readonly property int dockMarksMost: 4
-    readonly property real dockPressScale: 0.84
+    readonly property real dockPointedScale: 1.1
+    readonly property real dockUnpointedAlpha: 0.6
+    readonly property var dockPullPx: [0, 4, 2, 1, 0]
+    readonly property real dockEdgeLightAlpha: 0.36
+    readonly property int dockEdgeLightReach: 110
     readonly property int dockPopupWaitMs: 400
     readonly property int dockPopupLeaveMs: 180
     readonly property int dockPopupPad: 12
+    readonly property int dockNamePad: 5
     readonly property int dockPopupRise: 8
     readonly property int dockPictureHeight: 120
     readonly property real dockPictureAspect: 1.6

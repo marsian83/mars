@@ -10,9 +10,10 @@ QtObject {
     property string shownApp: ""
     property string quietApp: ""
     readonly property bool showing: shownApp !== ""
+    readonly property string pointedApp: overApp === "" ? shownApp : overApp === quietApp ? "" : overApp
 
-    function windowsOf(id: string): var {
-        return apps.find(app => app.id === id)?.windows ?? []
+    function inDock(id: string): bool {
+        return apps.some(app => app.id === id)
     }
 
     function entered(id: string, on: bool): void {
@@ -34,7 +35,7 @@ QtObject {
             leaving.stop()
             return
         }
-        const wanted = overApp !== "" && overApp !== quietApp && windowsOf(overApp).length > 0
+        const wanted = overApp !== "" && overApp !== quietApp
         if (!wanted) {
             waiting.stop()
             if (showing)
@@ -55,7 +56,8 @@ QtObject {
     }
     onOverPopupChanged: follow()
     onAppsChanged: {
-        if (showing && windowsOf(shownApp).length === 0)
+        const emptied = overPopup && !apps.some(app => app.id === shownApp && app.windows.length > 0)
+        if (showing && (emptied || !inDock(shownApp)))
             shownApp = ""
     }
 

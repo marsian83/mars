@@ -8,8 +8,10 @@ Reveal {
     required property bool leaving
     required property bool arriving
     required property var app
+    required property int index
+    required property int pointedAt
+    readonly property bool isPointed: index === pointedAt
     property var drawnApp: ({ id: appId, name: "", icon: "", pinned: false, windows: [] })
-    readonly property bool running: drawnApp.windows.length > 0
     readonly property bool resting: revealed || (!open && share === 0)
     readonly property alias icon: face
     signal activated(DockIcon icon)
@@ -21,6 +23,7 @@ Reveal {
     open: !arriving
     slideRight: false
     clips: false
+    z: isPointed ? 1 : 0
 
     onAppChanged: if (app) drawnApp = app
     onLeavingChanged: if (leaving) open = false
@@ -45,13 +48,12 @@ Reveal {
             icon: slot.drawnApp.icon ?? ""
             windows: slot.drawnApp.windows
             pressed: tap.pressed
+            pointed: slot.isPointed
+            slotsFromPointed: slot.pointedAt < 0 ? 0 : slot.index - slot.pointedAt
         }
 
         HoverHandler {
             onHoveredChanged: slot.pointed(hovered)
-        }
-        TipHover {
-            text: slot.running ? "" : slot.drawnApp.name
         }
         TapHandler {
             id: tap

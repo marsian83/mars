@@ -5,6 +5,8 @@ Glass {
     id: slab
 
     required property var apps
+    required property string pointedApp
+    property int pointedAt: -1
     readonly property var byId: apps.reduce((found, app) => {
         found[app.id] = app
         return found
@@ -47,6 +49,10 @@ Glass {
         return -1
     }
 
+    function findPointed(): void {
+        pointedAt = pointedApp === "" ? -1 : liveIndex(pointedApp)
+    }
+
     function sync(animate: bool): void {
         const wanted = apps.map(app => app.id)
         for (let i = 0; i < slots.count; ++i)
@@ -61,22 +67,32 @@ Glass {
                 slots.move(found, found < at ? at - 1 : at, 1)
             at = liveIndex(id) + 1
         }
+        findPointed()
     }
 
     function drop(id: string): void {
         for (let i = 0; i < slots.count; ++i) {
             if (slots.get(i).leaving && slots.get(i).appId === id) {
                 slots.remove(i)
+                findPointed()
                 return
             }
         }
     }
 
+    onPointedAppChanged: findPointed()
     onAppsChanged: {
         sync(true)
         laidOut()
     }
     Component.onCompleted: sync(false)
+
+    backdrop: DockEdgeLight {
+        anchors.fill: parent
+        radius: slab.radius
+        lit: slab.pointedAt >= 0
+        centre: slab.pointedAt >= 0 ? slab.centreOf(slab.pointedApp) : 0
+    }
 
     ListModel { id: slots }
 
@@ -92,6 +108,7 @@ Glass {
             DockSlot {
                 id: slot
                 app: slab.byId[slot.appId] ?? null
+                pointedAt: slab.pointedAt
                 onActivated: icon => slab.activated(slot.drawnApp, icon)
                 onAsked: icon => slab.asked(slot.drawnApp, icon)
                 onPointed: on => slab.pointed(slot.appId, on)

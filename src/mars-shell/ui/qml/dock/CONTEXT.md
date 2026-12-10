@@ -37,7 +37,9 @@ show or what a click does to a window; it only draws and asks.
 - The popup waits `dockPopupWaitMs` on the first hover, then follows the pointer between icons
   at once, and goes `dockPopupLeaveMs` after the pointer leaves both icon and popup. A click or a
   right-click quiets it until the pointer leaves that icon. Moving between icons, the popup glides
-  to the new icon and its card springs to the new size instead of jumping.
+  to the new icon and its card springs to the new size instead of jumping. An app with no window
+  shows its name in that same card rather than in a `Tip`, which closes and opens again at each
+  widget; as a name the card takes no pointer and no pictures are captured.
 - Pictures are `LiveCapture` on each window's `stable_id`, started with the popup and stopped
   once it has faded (no screen capture: `start("")`); a window shown later is added to the same
   capture, never restarting it. A minimized window is hidden and may never be drawn into a
@@ -45,6 +47,13 @@ show or what a click does to a window; it only draws and asks.
   the icon. Until a window's first frame, and for a window that can't be captured, its tile
   shows the app's icon. A picture takes the window's
   `w`/`h` for its shape when core sends them.
+- Pointing at an icon grows it from its base, and the others dim and slide a little toward it, less
+  the further off they are (`Tokens.dockPullPx`); window marks stay put. A faint light on the slab's
+  edge (`DockEdgeLight`) glides to the pointed icon: one small quad, so it costs nothing beyond the
+  frames the icons already draw, and it isn't drawn at all once it has faded. A click ends it all
+  until the pointer leaves that icon. An app whose popup is up
+  stays the pointed one while the pointer is in the popup. It is all drawn inside `DockIcon`, whose
+  own rect never moves, so hit areas, `dock.slots` and the menu's place hold still.
 - A tile's minimize and close buttons show on hover; minimize only for a window not minimized.
 - A launch bounce plays when a click asks for an app with no window here.
 - Dev: `open dock-sample [few]` / `close dock-sample` at the dev front door show stand-in apps

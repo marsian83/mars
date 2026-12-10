@@ -192,7 +192,8 @@ Where feels.json's `means` and a rule here disagree, `means` wins and this file 
 - React on press, not release: the pressed fill (`Tokens.selected`) shows at once; a control
   with `sinks` sinks to `PRESS_SCALE` on `PRESS`. Commit on release inside the control.
 - Hover: a fill (`Tokens.hover` on a resting fill, `hoverBare` on a bare control), tinted on
-  `stateMs`. Hover never moves layout and never scales, except a control's deliberate `lift`.
+  `stateMs`. Hover never moves layout and never scales, except a control's deliberate `lift` and the
+  dock's icons, which are drawn moved and scaled in place.
 - Hover doesn't choose. In a pick list the keyboard's choice and the pointer's hover are
   separate (browse mode).
 - Keyboard selection and focus move instantly. No fade on a row the arrow keys just reached.

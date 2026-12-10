@@ -213,6 +213,7 @@ qt_add_shaders(mars-ui "shaders"
         shaders/roundedbox.vert
         shaders/roundedbox.frag
         shaders/ring.frag
+        shaders/edgelight.frag
         shaders/blur.frag
         shaders/recolour.frag
         shaders/flow.frag
