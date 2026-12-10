@@ -69,6 +69,7 @@ mars-core-terminal.workspace = true
 mars-core-test.workspace = true
 mars-core-theme-settings.workspace = true
 mars-core-theme.workspace = true
+mars-core-tripwire.workspace = true
 mars-core-undone.workspace = true
 mars-core-users.workspace = true
 mars-core-viewer.workspace = true

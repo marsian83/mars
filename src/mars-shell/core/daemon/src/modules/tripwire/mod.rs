@@ -8,7 +8,7 @@ mod tests;
 use crate::module::{BoxFuture, Ctx, Module};
 use serving::Serving;
 
-pub(super) struct Tripwire;
+pub struct Tripwire;
 
 impl Module for Tripwire {
     fn id(&self) -> &'static str {

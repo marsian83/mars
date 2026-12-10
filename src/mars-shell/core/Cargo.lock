@@ -1033,6 +1033,7 @@ dependencies = [
  "mars-core-testkit",
  "mars-core-theme",
  "mars-core-theme-settings",
+ "mars-core-tripwire",
  "mars-core-undone",
  "mars-core-users",
  "mars-core-viewer",
@@ -2114,6 +2115,19 @@ dependencies = [
  "serde_json",
  "thiserror",
  "toml_edit",
+]
+
+[[package]]
+name = "mars-core-tripwire"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
