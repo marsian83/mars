@@ -64,8 +64,8 @@ Nudge {
             width: tile.width
             height: name.implicitHeight + tile.labelAbove + tile.labelBelow
             anchors.bottom: parent.bottom
-            bottomLeftRadius: Tokens.control
-            bottomRightRadius: Tokens.control
+            bottomLeftRadius: picture.radius
+            bottomRightRadius: picture.radius
             gradient: Gradient {
                 GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0) }
                 GradientStop { position: 1; color: Qt.rgba(0, 0, 0, Tokens.pictureLabelAlpha) }

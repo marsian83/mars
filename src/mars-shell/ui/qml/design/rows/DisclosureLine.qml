@@ -24,7 +24,8 @@ Item {
         x: -Tokens.disclosureOverhang
         width: Math.min(line.width, line.implicitWidth) + 2 * Tokens.disclosureOverhang
         height: line.height
-        radius: Tokens.small
+        Concentric.minimum: Tokens.control
+        radius: Concentric.largest
         level: hover.hovered ? Tokens.hoverBare : 0
     }
 
@@ -64,6 +65,6 @@ Item {
     FocusRing {
         visible: line.activeFocus
         around: ground
-        cornerRadius: Tokens.small
+        cornerRadius: ground.radius
     }
 }

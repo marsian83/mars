@@ -80,18 +80,29 @@ never changes how it is used. New parts go in the folder whose first line fits t
 
 ## Corners
 
-Every rounded box is a `RoundedBox` (the card shaders' superellipse); `Rectangle` is only a square
-fill. The knobs are `Tokens.window`, `card`, `control`, `small`, set live by core's `corners`.
-- Containers declare `Concentric.radius` on the item whose bounds are the drawn card: Glass's
-  `cardFace` (its content lives inside it, so nested items find it), `GlassFace`, the Menu card
-  (`control`), a bar piece on a drawn island (`BarLayout`: half the island's height, the island's bounds), `RoundedLayer`, and an AppWindow's content item (`window`, through a `Binding`:
-  AppSurface is not an Item). `Group`, `InsetCard` and `RoundedLayer` nest as well
-  (`Concentric.minimum: Tokens.control`, `Concentric.radius: Concentric.largest`).
-- Nested items take `Concentric.minimum` (`control` for cards, tiles, pictures and list-row tints
-  such as `ChoiceTint`; `small` for menu rows) and read `Concentric.largest` where one radius is
-  needed (a FocusRing, a Shadow, `SettingsRow.groupCorner` through `Group.radius`).
-- Controls (`control`, `small`, capsules) stay plain knobs; a SettingsRow's fill rounds only its
-  group's outer corners, so the rows between stay square.
+Every rounded box is a `RoundedBox` (superellipse); `Rectangle` is only a square fill. The knobs
+`Tokens.window`, `card`, `control`, `small` come from core's `corners` topic for the level picked
+in Settings (Sharp, Default, Rounder; INTERFACE 3.1v).
+- Containers declare `Concentric.radius` on the drawn card: Glass's `cardFace`, `GlassFace`, the
+  Menu card (`Tokens.menuCorner`), a bar island piece (`BarLayout`), `RoundedLayer` and an
+  AppWindow's content item (`window`, through a `Binding`). `Group`, `InsetCard`, `RoundedLayer`
+  nest too (`Concentric.minimum: Tokens.control`, `Concentric.radius: Concentric.largest`).
+- Nested items take `Concentric.minimum` and read `Concentric.largest`: floor `control` for cards
+  in a window, tiles, row and cell tints, cornered buttons, pad keys, fields; floor `small` for
+  pictures (`RoundImage`, `RecolouredPicture`, media shots, cover art) and menu rows. A corner
+  that is a share of its size (an app icon) or a device outline keeps its own.
+- By height: `Tokens.controlCorner(h)` / `smallCorner(h)` scale the knob from a 30 / 24 px
+  control to h, to half a pixel. A segmented thumb is the track corner less the inset, never under
+  `smallCorner`. Split bar ends keep `small`.
+- Round by nature: switches, sliders, the workspace marker, icon buttons (`Tokens.pill`). Chips,
+  pill buttons and tooltips take `Tokens.pillCorner(h)` (a capsule; small in Sharp). Panel
+  notification rows and small popovers take `card`.
+- Rounder's pill limit (`PillLimit`, C++): a corner stays under `pillLimit` x its shorter side,
+  never under what Default gives it. `Concentric` holds every nested corner, carrying a Default
+  chain (containers set `Concentric.defaultRadius`, e.g. `Tokens.defaultCard`; minimums are
+  divided by `controlShare`); Glass and other drawn corners use `Tokens.heldCorner`. Per-height
+  corners stay under it by their ratio; capsules and hand-set radii are never held.
+- A SettingsRow's fill rounds only its group's outer corners, so the rows between stay square.
 
 ## Reduced motion
 

@@ -61,9 +61,10 @@ Item {
         clip: interactive
 
         RoundedBox {
+            id: track
             width: strip.contentWidth
             height: strip.height
-            radius: Tokens.control
+            radius: Tokens.controlCorner(height)
             color: segmented.onStage ? Qt.rgba(1, 1, 1, segmented.stageTrackAlpha) : Theme.alpha(Theme.fg, Tokens.fill)
         }
         RoundedBox {
@@ -73,7 +74,7 @@ Item {
             y: segmented.inset
             width: edges.right - edges.left
             height: row.height
-            radius: Tokens.control - segmented.inset
+            radius: Math.max(Tokens.smallCorner(height), track.radius - segmented.inset)
             color: segmented.onStage ? Qt.rgba(1, 1, 1, segmented.stageThumbAlpha) : Theme.surface
             Shadow {
                 card: thumb

@@ -32,7 +32,7 @@ Item {
                 height: tabs.tabHeight
                 Tint {
                     anchors.fill: parent
-                    Concentric.minimum: Tokens.control
+                    Concentric.minimum: Tokens.smallCorner(height)
                     radius: Concentric.largest
                     level: hover.hovered ? Tokens.hoverBare : 0
                     firm: tab.active ? Tokens.selected : 0

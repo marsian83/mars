@@ -15,6 +15,7 @@ Glass {
     width: Tokens.welcomeWidth
     height: Tokens.welcomeHeight
     corner: Tokens.window
+    defaultCorner: Tokens.defaultWindow
 
     backdrop: [
         Planet {

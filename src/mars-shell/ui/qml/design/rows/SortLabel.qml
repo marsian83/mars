@@ -24,7 +24,8 @@ Item {
         x: words.x - Tokens.controlGap
         width: words.width + 2 * Tokens.controlGap
         height: label.height
-        radius: Tokens.small
+        Concentric.minimum: Tokens.control
+        radius: Concentric.largest
         level: hover.hovered ? Tokens.hoverBare : 0
     }
     Row {
@@ -54,6 +55,6 @@ Item {
     FocusRing {
         visible: label.activeFocus
         around: ground
-        cornerRadius: Tokens.small
+        cornerRadius: ground.radius
     }
 }

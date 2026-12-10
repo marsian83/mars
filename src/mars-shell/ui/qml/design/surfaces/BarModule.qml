@@ -47,7 +47,7 @@ Item {
 
     RoundedBox {
         anchors.fill: parent
-        Concentric.minimum: Tokens.small
+        Concentric.minimum: Tokens.smallCorner(height)
         color: module.dropReady ? Theme.alpha(Theme.accent, Tokens.dropTintHot)
              : module.hoverTint && module.hovered ? Theme.alpha(Theme.fg, Tokens.hoverBare)
              : Theme.alpha(Theme.fg, 0)

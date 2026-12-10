@@ -16,8 +16,6 @@ Glass {
 
     visible: forCell !== null && lineItem !== null
     packed: true
-    Concentric.minimum: Tokens.control
-    corner: Concentric.largest
     ground: 0.98
     width: toneCount * panel.cell + 2 * (edge + 1)
     height: panel.cell + 2 * (edge + 1)
@@ -38,7 +36,8 @@ Glass {
                 height: strip.panel.cell
                 RoundedBox {
                     anchors.fill: parent
-                    radius: Tokens.control
+                    Concentric.minimum: Tokens.control
+                    radius: Concentric.largest
                     color: strip.panel.stripPos === toneCell.index ? Theme.alpha(Theme.fg, Tokens.selected) : Theme.alpha(Theme.fg, 0)
                 }
                 Text {

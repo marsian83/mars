@@ -4,7 +4,7 @@ import QtQuick
 Item {
     id: round
     property url source
-    property real radius: Tokens.control
+    property real radius: Concentric.largest
     property int fillMode: Image.PreserveAspectCrop
     property bool natural: false
     property bool animated: false
@@ -13,6 +13,7 @@ Item {
     property size sourceSize: round.natural ? Qt.size(0, 0) : Qt.size(Math.ceil(round.width * Shell.devicePixelRatio(round)), Math.ceil(round.height * Shell.devicePixelRatio(round)))
     readonly property int status: animated ? moving.status : image.status
 
+    Concentric.minimum: Tokens.small
     implicitWidth: natural && image.status === Image.Ready ? image.implicitWidth : 0
     implicitHeight: natural && image.status === Image.Ready ? image.implicitHeight : 0
 

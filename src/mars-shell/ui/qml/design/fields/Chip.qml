@@ -19,7 +19,7 @@ RoundedBox {
                                     : mark.visible ? mark.implicitWidth + glyphGap : 0
     implicitWidth: glyphRoom + words.implicitWidth + 2 * padX
     implicitHeight: Tokens.chipHeight
-    radius: height / 2
+    radius: Tokens.pillCorner(height)
     color: error ? Theme.alpha(Theme.red, errorGroundAlpha) : Theme.alpha(Theme.fg, groundAlpha)
 
     AccountPicture {

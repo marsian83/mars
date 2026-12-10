@@ -23,7 +23,8 @@ RoundedBox {
     readonly property real upright: 9 / 16
     readonly property int maxChars: 28
 
-    radius: Tokens.card
+    Concentric.minimum: Tokens.control
+    radius: Concentric.largest
     color: ground
 
     Text {

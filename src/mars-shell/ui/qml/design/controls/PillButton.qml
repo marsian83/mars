@@ -26,7 +26,7 @@ Nudge {
         readonly property color filled: pill.kind === "go" ? Theme.accent : pill.kind === "stop" ? Theme.red : Theme.fg
         width: inner.implicitWidth + (pill.large || pill.action ? 24 : 20) + 2
         height: inner.implicitHeight + (pill.large ? 10 : pill.action ? 4 : 2) + 2
-        radius: height / 2
+        radius: Tokens.pillCorner(height)
         border.width: 1
         border.color: pill.kind !== "" ? filled : pill.active ? Theme.fg : Theme.alpha(Theme.fg, 0.22)
         color: pill.kind !== "" ? (hover.hovered ? Theme.shade(filled, 1.08) : filled)

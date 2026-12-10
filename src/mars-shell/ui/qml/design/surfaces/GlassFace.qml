@@ -4,6 +4,7 @@ import QtQuick
 ShaderEffect {
     id: face
     property real radius: Tokens.card
+    property real defaultRadius: radius
     property real ground: Tokens.glassAlpha
     property bool blurred: false
     readonly property bool showsBackdrop: blurred && ground < 1
@@ -26,6 +27,7 @@ ShaderEffect {
     property real shade: Theme.dark ? Tokens.glassShadeDark : Tokens.glassShadeLight
     property real shadeWidth: Tokens.glassShadeWidth
     Concentric.radius: face.radius
+    Concentric.defaultRadius: face.defaultRadius
     fragmentShader: "qrc:/shaders/glass.frag.qsb"
 
     BlurArea {

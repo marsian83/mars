@@ -208,6 +208,20 @@ Corners nested so the inner corner is the outer corner minus the gap between the
 the two edges parallel all the way round.
 _Avoid_: nested radius, inner radius
 
+**Corner level**:
+The one Corners pick in Settings > Theme (Sharp, Default, Rounder) that scales every corner
+from the four sizes by its share: windows, panels and controls each by their own.
+_Avoid_: corner style, roundness, radius preset
+
+**Pill limit**:
+How round a corner may get against the side it sits on, as a share of that side: Rounder
+holds a corner short of making a box a capsule, Default and Sharp leave it alone.
+_Avoid_: max radius, clamp
+
+**Pill corner**:
+The corner of a chip, tag or text pill: a full capsule, or the small corner in Sharp.
+_Avoid_: pill radius, height / 2
+
 ## Motion
 
 **Feel**:

@@ -244,7 +244,8 @@ Item {
             height: h
             opacity: Math.max(0, Math.min(1, alpha.value))
             enabled: !menu.leaving
-            Concentric.radius: Tokens.control
+            Concentric.radius: Tokens.menuCorner
+            Concentric.defaultRadius: Tokens.defaultMenuCorner
             Accessible.role: Accessible.PopupMenu
             Accessible.name: menu.heading
             transform: [

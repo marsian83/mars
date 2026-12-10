@@ -138,6 +138,7 @@ qt_add_qml_module(mars-ui
         src/design/columnmath.h src/design/columnmath.cpp
         src/design/cornermath.h src/design/cornermath.cpp
         src/design/concentric.h src/design/concentric.cpp
+        src/design/pilllimit.h src/design/pilllimit.cpp
         src/design/roundedbox.h src/design/roundedbox.cpp
         src/design/roundedboxborder.h src/design/roundedboxborder.cpp
         src/design/roundedboxmaterial.h src/design/roundedboxmaterial.cpp

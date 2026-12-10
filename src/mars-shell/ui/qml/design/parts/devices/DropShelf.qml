@@ -131,6 +131,7 @@ Item {
             visible: shelf.opened > shelf.shownFrom
             opacity: shelf.smoothstep(shelf.shownFrom, 0.3, shelf.opened)
             corner: shelf.seedHeight / 2 + (Tokens.card - shelf.seedHeight / 2) * shelf.openShare
+            defaultCorner: shelf.seedHeight / 2 + (Tokens.defaultCard - shelf.seedHeight / 2) * shelf.openShare
             backdrop: Item {
                 anchors.fill: parent
                 clip: true

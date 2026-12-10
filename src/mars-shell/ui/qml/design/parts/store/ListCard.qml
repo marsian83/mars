@@ -19,7 +19,8 @@ RoundedBox {
     readonly property int padBottom: 10
 
     implicitHeight: column.implicitHeight + padTop + padBottom
-    radius: Tokens.card
+    Concentric.minimum: Tokens.control
+    radius: Concentric.largest
     color: Theme.alpha(Theme.fg, Tokens.fill)
 
     Column {

@@ -104,7 +104,7 @@ QtObject {
             id: box
             width: Math.ceil(label.width + hint.width) + 2 * tip.padX + 2 * hairline
             height: label.implicitHeight + 2 * tip.padY + 2 * hairline
-            radius: Tokens.control
+            radius: Tokens.pillCorner(Math.min(height, metrics.height + 2 * tip.padY + 2 * hairline))
             ground: 1
 
             Txt {

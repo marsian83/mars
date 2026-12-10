@@ -13,7 +13,9 @@ Appear {
 
     Glass {
         blurred: false
-        corner: Tokens.card
+        Concentric.minimum: Tokens.control
+        corner: Concentric.largest
+        defaultCorner: Concentric.defaultLargest
         ground: 1
         padded: true
         Row {

@@ -10,7 +10,7 @@ RoundedBox {
 
     implicitWidth: content.implicitWidth + 2 * padX
     implicitHeight: label.implicitHeight
-    radius: Tokens.small
+    radius: Tokens.smallCorner(height)
     color: Theme.alpha(Theme.fg, Tokens.fill)
 
     Row {

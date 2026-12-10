@@ -57,9 +57,17 @@ QtObject {
     readonly property int headerBelow: 6
     readonly property int headerBox: textSized(24)
     readonly property int footerAbove: 6
-    readonly property int control: corners.control ?? 0
-    readonly property int small: corners.small ?? 0
+    readonly property real control: controlCorner(controlReference)
+    readonly property real small: smallCorner(smallReference)
     readonly property int pill: 999
+    readonly property int controlReference: 30
+    readonly property int smallReference: 24
+    readonly property bool sharpCorners: corners.level === "sharp"
+    readonly property real menuCorner: sharpCorners ? card : small + menuPad
+    readonly property var defaultCorners: corners.defaults ?? ({})
+    readonly property real defaultCard: defaultCorners.card ?? card
+    readonly property real defaultWindow: defaultCorners.window ?? window
+    readonly property real defaultMenuCorner: (defaultCorners.small ?? small) + menuPad
 
     readonly property var windowGlass: windowsTopic.data.glass ?? ({})
     readonly property var panelGlass: windowsTopic.data.panel_glass ?? ({})
@@ -166,7 +174,7 @@ QtObject {
     readonly property int barHeight: barSized(30)
     readonly property int barTop: barTopic.data.shape === "floating" ? hyprGapsOut : 0
     readonly property int barReach: barTop + barHeight
-    readonly property int barCorner: window + hyprBorder
+    readonly property int barCorner: window > 0 ? window + hyprBorder : 0
     readonly property int barModuleHeight: barSized(22)
     readonly property int barTextInset: 6
     readonly property int barSide: 15
@@ -1214,6 +1222,26 @@ QtObject {
 
     function depthMapUrl(wallpaper: var): url {
         return wallpaper.depth?.verdict === "ready" ? fileUrl(wallpaper.depth.file) : ""
+    }
+
+    function halfPixel(length: real): real {
+        return Math.round(length * 2) / 2
+    }
+
+    function controlCorner(height: real): real {
+        return halfPixel(height * (corners.control ?? 0) / controlReference)
+    }
+
+    function smallCorner(height: real): real {
+        return halfPixel(height * (corners.small ?? 0) / smallReference)
+    }
+
+    function pillCorner(height: real): real {
+        return sharpCorners ? smallCorner(height) : height / 2
+    }
+
+    function heldCorner(corner: real, atDefault: real, side: real): real {
+        return PillLimit.active ? PillLimit.held(corner, atDefault, side) : corner
     }
 
     function textSized(base: real): int {

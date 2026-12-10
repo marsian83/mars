@@ -14,7 +14,6 @@ PickRow {
     sub: row.meta ?? ""
     below: RoundImage {
         natural: true
-        radius: Tokens.small
         fillMode: Image.Stretch
         source: entry.row.thumb ? "file://" + entry.row.thumb : ""
     }

@@ -65,7 +65,6 @@ Item {
     RoundImage {
         visible: stage.kind === "image" || stage.kind === "video"
         anchors.fill: parent
-        radius: Tokens.card
         fillMode: Image.PreserveAspectFit
         source: stage.still !== "" ? "file://" + stage.still : ""
     }

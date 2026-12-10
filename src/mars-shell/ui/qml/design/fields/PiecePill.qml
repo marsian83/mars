@@ -23,7 +23,7 @@ Item {
 
     RoundedBox {
         anchors.fill: parent
-        radius: Tokens.small
+        radius: Tokens.pillCorner(height)
         color: Theme.alpha(Theme.accent, pill.held ? pill.heldAlpha : hover.hovered ? pill.hoverAlpha : pill.restAlpha)
         Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
     }
