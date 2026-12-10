@@ -9,6 +9,7 @@ LayerSurface {
     readonly property var surfaces: [surface, popup, menu]
     readonly property var monitor: monitors.list.find(row => row.id === surface.screenName) ?? null
     property string sentSlots: ""
+    property bool raised: false
 
     name: "dock"
     layer: LayerSurface.Top
@@ -16,7 +17,7 @@ LayerSurface {
     output: Shell.focusedOutput
     keyboard: LayerSurface.KeyboardNone
     exclusiveZone: wanted ? Tokens.dockSlab + Tokens.dockEdge : 0
-    shown: wanted || drop.value < height - 0.5
+    shown: wanted || drop.value < implicitHeight - 0.5
     implicitHeight: Tokens.shadowRoom[1] + Tokens.dockSlab + Tokens.dockEdge
 
     function act(verb: string, args: var): void {
@@ -71,12 +72,21 @@ LayerSurface {
         return app.windows.map(window => surface.windowChoice(window)).concat([null], opening, [null, quit])
     }
 
-    Component.onCompleted: setInputItems([slab])
+    function rise(): void {
+        raised = wanted
+    }
+
+    Component.onCompleted: {
+        setInputItems([slab])
+        Qt.callLater(rise)
+    }
     onWantedChanged: {
         sentSlots = ""
-        if (wanted)
+        if (wanted) {
+            Qt.callLater(rise)
             Qt.callLater(reportSlots)
-        else {
+        } else {
+            raised = false
             pointer.hush()
             act("slots", { rects: {} })
         }
@@ -88,8 +98,8 @@ LayerSurface {
 
     Spring {
         id: drop
-        feel: surface.wanted ? Feels.enter : Feels.leave
-        target: surface.wanted ? 0 : surface.height
+        feel: surface.raised ? Feels.enter : Feels.leave
+        target: surface.raised ? 0 : surface.implicitHeight
         onRunningChanged: if (!running) Qt.callLater(surface.reportSlots)
     }
 
