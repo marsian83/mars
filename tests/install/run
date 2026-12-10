@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The install layout (docs/INSTALL-LAYOUT.md), laid out in a scratch folder: `make install` (a
 # package's tree), `make dev-install` (links into this checkout, run twice, then with a build
-# gone), `make dev-uninstall`, and mars-first-login on an empty home. Builds nothing, needs no
-# root, touches nothing outside the scratch folder.
+# gone), `make dev-uninstall`, and mars-first-login on an empty home and on homes set up before
+# the prefix. Builds nothing, needs no root, touches nothing outside the scratch folder.
 # Prints "ok" and "FAIL" lines; exits 1 on any FAIL.
 set -uo pipefail
 repo=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd -P)
@@ -238,6 +238,79 @@ first_login
 expect "a D-Bus file of the person's stays" test "$(cat "$fl_services/org.gnome.keyring.SystemPrompter.service")" = mine
 expect "FileManager1's link goes when Files isn't the file manager" test ! -e "$fl_services/org.freedesktop.FileManager1.service"
 expect "the others stay" test -L "$fl_services/org.freedesktop.Notifications.service"
+
+# ── mars-first-login on a home set up before the prefix ──
+old=$tmp/old
+runtime=$tmp/runtime
+mkdir -p "$old/.config/hypr" "$runtime"
+old_line='require(os.getenv("HOME") .. "/.local/share/mars/config/hypr/hyprland")'
+printf '%s\n' "-- Loads Mars's Hyprland settings. Your own lines go in user.lua next to this file." \
+  "$old_line" '-- a line of mine' >"$old/.config/hypr/hyprland.lua"
+printf 'monitor = eDP-1, 2880x1800@120, 0x0, 1.5, vrr, 1 # the panel\nmonitor=HDMI-A-1,disable\n' \
+  >"$old/.config/hypr/monitors.conf"
+old_login() {
+  env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$old" XDG_RUNTIME_DIR="$runtime" \
+    MARS_PREFIX="$u" "$repo/mars/.local/share/mars/libexec/mars-first-login"
+}
+# a Hyprland of this account running: nothing of hyprland.lua changes (it would reload)
+cp "$(command -v sleep)" "$tmp/Hyprland"
+"$tmp/Hyprland" 60 &
+hypr=$!
+mkdir -p "$runtime/hypr/test"
+echo "$hypr" >"$runtime/hypr/test/hyprland.lock"
+old_login
+expect "the old require line stays while Hyprland runs" grep -qxF "$old_line" "$old/.config/hypr/hyprland.lua"
+kill "$hypr" 2>/dev/null
+wait "$hypr" 2>/dev/null
+old_login
+expect "the old require line is rewritten once no Hyprland runs" \
+  test "$(grep -cxF "$old_line" "$old/.config/hypr/hyprland.lua")" = 0
+expect "to the loader" grep -qF 'require(prefix .. "/share/mars/hypr/hyprland")' "$old/.config/hypr/hyprland.lua"
+expect "the rest of the file stays" grep -qx -- '-- a line of mine' "$old/.config/hypr/hyprland.lua"
+expect "monitors.conf's screens carried over" grep -qxF \
+  'hl.monitor({ output = "eDP-1", mode = "2880x1800@120", position = "0x0", scale = 1.5, vrr = 1 })' \
+  "$old/.config/hypr/monitors.lua"
+expect "a screen switched off stays off" grep -qxF 'hl.monitor({ output = "HDMI-A-1", disabled = true })' \
+  "$old/.config/hypr/monitors.lua"
+
+# ~/.config/hypr as stow made it: links into a checkout, the machine's own (untracked) files among them
+stowed=$tmp/stowed
+checkout=$tmp/checkout
+mkdir -p "$checkout/hypr/.config/hypr/bindings" "$stowed/.config/hypr/bindings"
+echo '-- Mars' >"$checkout/hypr/.config/hypr/hyprland.lua"
+echo '-- binds' >"$checkout/hypr/.config/hypr/bindings/keys.lua"
+git -C "$checkout" init -q && git -C "$checkout" add hypr &&
+  git -C "$checkout" -c user.name=Alice -c user.email=alice@example.com commit -qm init
+echo '-- my screens' >"$checkout/hypr/.config/hypr/monitors.lua"
+for f in hyprland.lua bindings/keys.lua monitors.lua; do
+  ln -s "$checkout/hypr/.config/hypr/$f" "$stowed/.config/hypr/$f"
+done
+env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$stowed" XDG_RUNTIME_DIR="$runtime" \
+  MARS_PREFIX="$u" "$repo/mars/.local/share/mars/libexec/mars-first-login"
+expect "a stowed hyprland.lua becomes the loader" grep -qF 'os.getenv("MARS_PREFIX")' "$stowed/.config/hypr/hyprland.lua"
+expect "and is a real file" test ! -L "$stowed/.config/hypr/hyprland.lua"
+expect "the machine's own file becomes real, with what it held" \
+  test ! -L "$stowed/.config/hypr/monitors.lua" -a "$(cat "$stowed/.config/hypr/monitors.lua")" = '-- my screens'
+expect "and leaves the checkout" test ! -e "$checkout/hypr/.config/hypr/monitors.lua"
+expect "links to Mars's own files go" test ! -e "$stowed/.config/hypr/bindings"
+expect "the checkout's own files stay" test -f "$checkout/hypr/.config/hypr/bindings/keys.lua"
+
+# the loader without MARS_PREFIX: the dev prefix when it has Mars's settings, else /usr
+lua=$(command -v lua || command -v luajit || true)
+if [ -n "$lua" ]; then
+  loader_home=$tmp/loader
+  mkdir -p "$loader_home/.local/share/mars/dev/share/mars/hypr"
+  echo 'loaded = "dev"' >"$loader_home/.local/share/mars/dev/share/mars/hypr/hyprland.lua"
+  got=$(cd "$tmp" && env -u MARS_PREFIX HOME="$loader_home" LUA_PATH='?.lua' "$lua" -e \
+    "dofile('$stowed/.config/hypr/hyprland.lua') print(loaded)" 2>&1)
+  expect "hyprland.lua falls back to the dev prefix" test "$got" = dev
+  rm "$loader_home/.local/share/mars/dev/share/mars/hypr/hyprland.lua"
+  got=$(cd "$tmp" && env -u MARS_PREFIX HOME="$loader_home" LUA_PATH='?.lua' "$lua" -e \
+    "dofile('$stowed/.config/hypr/hyprland.lua')" 2>&1)
+  expect "then to /usr" grep -qF "/usr/share/mars/hypr/hyprland" <<<"$got"
+else
+  ok "hyprland.lua's fallback (no lua here to load it: skipped)"
+fi
 
 # ── mars-refresh (SUPER+SHIFT+R) in a dev prefix: the checkout it names runs its setup.sh ──
 refresh=$tmp/refresh
