@@ -184,12 +184,14 @@ files() {
     [[ $f == ./.oh-my-zsh/* ]] && continue
     [ -f "$f" ] && [ ! -L "$f" ] && [ -x "$f" ] && echo "$f"
   done <<<"$new")"
-  # links into /usr: only the D-Bus activation files and VS Code's picture first login links
+  # links into /usr: only the D-Bus activation files and VS Code's picture first login links, and
+  # mars-theme's link to the theme's own wallpaper
   lines "no links into /usr but first login's" "$(cd "$home" && while IFS= read -r f; do
     [ -L "$f" ] || continue
     case $f:$(readlink "$f") in
       ./.local/share/dbus-1/services/*:/usr/share/mars/dbus/*) ;;
       ./.config/Code/User/ethereum.png:/usr/share/mars/vscode/ethereum.png) ;;
+      ./.config/mars/theme/wallpaper:/usr/share/mars/wallpapers/*) ;;
       *:/usr/*) echo "$f -> $(readlink "$f")" ;;
     esac
   done <<<"$new")"
