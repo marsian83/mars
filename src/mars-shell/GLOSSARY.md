@@ -2,7 +2,7 @@
 
 The resident desktop shell (bar, panels, launcher, lock screen, Settings, Files) and the apps
 built on its design system, such as the Store and the Calculator. Words that belong to all of
-Mars (Mars, Update, Feature) are defined here too.
+Mars (Mars, Update, Feature, Extension) are defined here too.
 
 ## Mars
 
@@ -27,6 +27,14 @@ Dictation or Devices. A feature that another needs refuses to go off unless the 
 off too; a feature that is off costs nothing.
 Code: its services and core modules are listed in `features.toml`.
 _Avoid_: service (a feature may have several), module (core's), plugin, add-on
+
+**Extension**:
+Something a person chooses to install that adds to Mars itself: it uses core's topics and
+commands and the shell's design system, so it looks and moves like the rest of the shell and
+costs nothing while unused. Mars ships without it and never installs one unasked. An **App**
+is a separate program Mars only launches; a **Feature** comes with Mars and is switched off,
+not removed.
+_Avoid_: plugin (that is Hyprland's), add-on, app, integration
 
 **Off list**:
 The features the user switched off. An update never turns them back on.
