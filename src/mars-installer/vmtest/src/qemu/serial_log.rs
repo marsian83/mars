@@ -135,10 +135,19 @@ mod tests {
         let path = dir.join("serial.log");
         fs::write(&path, "one\r\ntwo\r\nthr").unwrap();
         let mut log = SerialLog::new(path.clone());
-        assert_eq!(log.wait_for_line(pick("two"), Duration::ZERO).unwrap(), Some("two"));
-        assert_eq!(log.wait_for_line(pick("thr"), Duration::ZERO).unwrap(), None);
+        assert_eq!(
+            log.wait_for_line(pick("two"), Duration::ZERO).unwrap(),
+            Some("two")
+        );
+        assert_eq!(
+            log.wait_for_line(pick("thr"), Duration::ZERO).unwrap(),
+            None
+        );
         fs::write(&path, "one\r\ntwo\r\nthree\r\n").unwrap();
-        assert_eq!(log.wait_for_line(pick("one"), Duration::ZERO).unwrap(), None);
+        assert_eq!(
+            log.wait_for_line(pick("one"), Duration::ZERO).unwrap(),
+            None
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -72,7 +72,7 @@ pub(super) enum BesideRemoval {
         chosen: ChosenDisk,
     },
     Record {
-        record: NvramRecord,
+        record: Box<NvramRecord>,
         chosen: ChosenDisk,
     },
 }
@@ -109,20 +109,14 @@ pub(super) async fn find(ctx: &LiveContext, log: &InstallLog) -> Unfinished {
         }
     };
     let (nvram, unreadable) = match read_nvram(ctx, log) {
-        NvramSeen::Record(record) => (Some(record), false),
+        NvramSeen::Record(record) => (Some(*record), false),
         NvramSeen::Unreadable => (None, true),
         NvramSeen::Nothing => (None, false),
     };
     let mut nvram_matched = false;
     for disk in &scanned.disks {
         let on_disk = on_disk(ctx, disk).await;
-        let nvram_here = match &nvram {
-            Some(record) => {
-                let guid = disk_guid(ctx, disk).await;
-                same_guid(&guid, &record.disk_guid).then_some(record)
-            }
-            None => None,
-        };
+        let nvram_here = record_of_disk(ctx, disk, nvram.as_ref()).await;
         nvram_matched |= nvram_here.is_some();
         let journal_phase = on_disk.journal.as_ref().map(|record| record.phase);
         let removal = beside_removal(ctx, disk, &on_disk, nvram_here);
@@ -150,33 +144,50 @@ pub(super) async fn find(ctx: &LiveContext, log: &InstallLog) -> Unfinished {
             Verdict::Nothing | Verdict::Offer { .. } => {}
         }
     }
-    let stale_variable = nvram
-        .as_ref()
-        .is_some_and(|record| matches!(record.phase, Phase::Preflight | Phase::Done));
-    if let Some(record) = nvram.as_ref().filter(|_| !nvram_matched && stale_variable) {
-        forget_variable(ctx, log, record);
+    if !nvram_matched && let Some(record) = &nvram {
+        forget_if_stale(ctx, log, record);
     }
     if unreadable && unfinished.offered.is_none() {
         log.line("the install variable can't be read");
-        unfinished.offered = Some(UnfinishedInstall {
-            disk: DiskId(String::new()),
-            model: String::new(),
-            stage: UnfinishedStage::UnreadableRecord,
-            offers: vec![UnfinishedAction::Forget, UnfinishedAction::Leave],
-        });
+        unfinished.offered = Some(unreadable_record_offer());
     }
     unfinished
 }
 
+async fn record_of_disk<'record>(
+    ctx: &LiveContext,
+    disk: &ScannedDisk,
+    nvram: Option<&'record NvramRecord>,
+) -> Option<&'record NvramRecord> {
+    let record = nvram?;
+    let guid = disk_guid(ctx, disk).await;
+    same_guid(&guid, &record.disk_guid).then_some(record)
+}
+
+fn forget_if_stale(ctx: &LiveContext, log: &InstallLog, record: &NvramRecord) {
+    if matches!(record.phase, Phase::Preflight | Phase::Done) {
+        forget_variable(ctx, log, record);
+    }
+}
+
+fn unreadable_record_offer() -> UnfinishedInstall {
+    UnfinishedInstall {
+        disk: DiskId(String::new()),
+        model: String::new(),
+        stage: UnfinishedStage::UnreadableRecord,
+        offers: vec![UnfinishedAction::Forget, UnfinishedAction::Leave],
+    }
+}
+
 enum NvramSeen {
     Nothing,
-    Record(NvramRecord),
+    Record(Box<NvramRecord>),
     Unreadable,
 }
 
 fn read_nvram(ctx: &LiveContext, log: &InstallLog) -> NvramSeen {
     match NvramRecord::read(ctx.efivars.as_ref()) {
-        Ok(Some(record)) => NvramSeen::Record(record),
+        Ok(Some(record)) => NvramSeen::Record(Box::new(record)),
         Ok(None) => NvramSeen::Nothing,
         Err(JournalError::NvramUnreadable(why)) => {
             log.line(&format!("the install variable is unreadable: {why}"));
@@ -209,7 +220,7 @@ fn beside_removal(
         }
         (None, Some(record)) if removable_by_record(ctx, disk, record) => {
             Some(BesideRemoval::Record {
-                record: record.clone(),
+                record: Box::new(record.clone()),
                 chosen,
             })
         }

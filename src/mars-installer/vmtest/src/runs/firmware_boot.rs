@@ -118,9 +118,9 @@ fn install_end(line: &str) -> Option<InstallEnd> {
         let [seconds, step, verdict] = window else {
             return None;
         };
-        let seconds = seconds
-            .strip_prefix('\u{1b}')
-            .map_or(*seconds, |rest| rest.split_once('m').map_or(rest, |(_, after)| after));
+        let seconds = seconds.strip_prefix('\u{1b}').map_or(*seconds, |rest| {
+            rest.split_once('m').map_or(rest, |(_, after)| after)
+        });
         if seconds.is_empty() || !seconds.bytes().all(|byte| byte.is_ascii_digit()) {
             return None;
         }
@@ -240,7 +240,10 @@ mod tests {
 
     #[test]
     fn only_step_lines_end_the_install() {
-        assert_eq!(install_end("1765400000 finalize done"), Some(InstallEnd::Installed));
+        assert_eq!(
+            install_end("1765400000 finalize done"),
+            Some(InstallEnd::Installed)
+        );
         assert_eq!(
             install_end("\u{1b}[0m1765400000 write_image failed: ToolFailed | io"),
             Some(InstallEnd::Failed)
@@ -251,7 +254,10 @@ mod tests {
         );
         assert_eq!(install_end("1765400000 keys done"), None);
         assert_eq!(install_end("finishing failed: no disk"), None);
-        assert_eq!(install_end("systemd: mars-foo.service failed: exit-code"), None);
+        assert_eq!(
+            install_end("systemd: mars-foo.service failed: exit-code"),
+            None
+        );
         assert_eq!(install_end("1765400000 finalize started"), None);
     }
 }

@@ -123,6 +123,10 @@ impl VerifyUnit for SystemdUnit {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one property systemd reports for the unit"
+)]
 struct UnitFacts {
     active: String,
     has_run: bool,

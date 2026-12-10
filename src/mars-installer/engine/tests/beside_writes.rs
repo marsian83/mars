@@ -724,7 +724,7 @@ fn removing_by_the_nvram_record_alone_takes_our_files_and_entry_off_windows_esp(
     shared.beside.ctx.runner.when_run(
         delete,
         Box::new(move || {
-            efivars.delete(&deleted).unwrap();
+            efivars.remove(&deleted).unwrap();
         }),
     );
     let record = NvramRecord {

@@ -319,12 +319,18 @@ fn the_login_password_as_passphrase_follows_the_account_answer() {
         password: Secret::new(password.to_owned()),
     };
     book.record(&rig.rules, user("hunter2")).unwrap();
+    assert!(book.valid_passphrase().is_none());
+    book.record(
+        &rig.rules,
+        Answer::DiskPassphraseSameAsLogin { accept_weak: true },
+    )
+    .unwrap();
     assert_eq!(book.valid_passphrase().unwrap().expose(), "hunter2");
     book.record(&rig.rules, user("hunter3 é")).unwrap();
     assert_eq!(
         book.statuses()[&AnswerKind::DiskPassphrase],
         AnswerStatus::Invalid {
-            problems: vec![AnswerProblem::Untypable]
+            problems: vec![AnswerProblem::Untypable, AnswerProblem::Weak]
         }
     );
     book.record(&rig.rules, passphrase(STRONG, false)).unwrap();

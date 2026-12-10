@@ -145,7 +145,12 @@ impl Flow {
     }
 
     fn forget_secrets(&mut self) {
-        for step in [Step::Account, Step::Passphrase, Step::Wifi, Step::RepairUnlock] {
+        for step in [
+            Step::Account,
+            Step::Passphrase,
+            Step::Wifi,
+            Step::RepairUnlock,
+        ] {
             self.forget_secrets_of(step);
         }
     }

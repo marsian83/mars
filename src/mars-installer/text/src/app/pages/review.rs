@@ -74,14 +74,12 @@ impl Flow {
                 value: network,
             });
         }
-        let zone = values
-            .and_then(|values| values.zone.as_deref())
-            .map(|id| {
-                self.catalog.zone(id).map_or_else(
-                    || id.to_owned(),
-                    |zone| format!("{} ({})", zone.place.city, zone.offset_at(self.wall)),
-                )
-            });
+        let zone = values.and_then(|values| values.zone.as_deref()).map(|id| {
+            self.catalog.zone(id).map_or_else(
+                || id.to_owned(),
+                |zone| format!("{} ({})", zone.place.city, zone.offset_at(self.wall)),
+            )
+        });
         lines.push(ReviewLine {
             step: Step::Zone,
             label: review::ZONE,

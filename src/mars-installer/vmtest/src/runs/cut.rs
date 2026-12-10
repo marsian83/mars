@@ -276,6 +276,7 @@ fn act(
 ) -> anyhow::Result<()> {
     match action {
         UnfinishedAction::Leave => Ok(()),
+        UnfinishedAction::Forget => anyhow::bail!("a cut case never forgets the install record"),
         UnfinishedAction::Remove => {
             again
                 .engine

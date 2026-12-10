@@ -434,12 +434,18 @@ fn ctrl_x_cancels_from_a_question_after_confirm_and_from_the_wait() {
     rig.press(&Key::CancelInstall);
     assert!(rig.take_sent().is_empty());
     let screen = rig.screen(Look::FULL);
-    row_with(&screen, "Stop installing and undo what was done to the disk?");
+    row_with(
+        &screen,
+        "Stop installing and undo what was done to the disk?",
+    );
     assert!(screen[23].trim_end().ends_with("Enter Cancel the install"));
     rig.press(&Key::Escape);
     assert!(rig.take_sent().is_empty());
     assert!(!rig.text().contains("Stop installing"));
-    assert_eq!(row_with(&rig.screen(Look::FULL), "Which keyboard do you have?").0, 2);
+    assert_eq!(
+        row_with(&rig.screen(Look::FULL), "Which keyboard do you have?").0,
+        2
+    );
     rig.press(&Key::CancelInstall);
     rig.press(&Key::Enter);
     assert_eq!(rig.accept()["t"], "cancel");

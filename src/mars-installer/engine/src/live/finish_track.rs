@@ -59,11 +59,7 @@ impl LiveSteps {
         let session = the_session(&mut held, &erased)?;
         let disk = session.installed_disk(&install.plan, &erased)?;
         let target = target::mount_target(&self.ctx, &disk).await?;
-        let wifi_profile = if answers.copy_wifi {
-            wifi::connected_profile(&erased).await?
-        } else {
-            None
-        };
+        let wifi_profile = wifi::chosen_profile(answers, &erased).await?;
         let chosen = install_answers(answers, session.clock, wifi_profile);
         let applied =
             apply::apply_answers(&self.ctx, &target, &disk, &chosen, &answers.user.password)

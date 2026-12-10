@@ -91,9 +91,11 @@ impl Flow {
                     ("( ) ", Tone::Plain)
                 };
                 Row::of(vec![
-                    Para::text(&format!("{mark}{}", words::action_name(stage, *offer)), tone),
-                    Para::text(words::action_line(stage, *offer), Tone::Quiet)
-                        .indented(SUB_INDENT),
+                    Para::text(
+                        &format!("{mark}{}", words::action_name(stage, *offer)),
+                        tone,
+                    ),
+                    Para::text(words::action_line(stage, *offer), Tone::Quiet).indented(SUB_INDENT),
                 ])
                 .focused_if(chosen)
             })

@@ -14,6 +14,7 @@ pub const MAIN_ENTRY_ID: &str = "mars.conf";
 const MAIN_ENTRY_ON_PARTITION: &str = "/loader/entries/mars.conf";
 const ENTRIES_ON_PARTITION: &str = "/loader/entries";
 const UKI_FOLDER_ON_PARTITION: &str = "/EFI/mars";
+pub const INSTALLER_LAYOUT_MARKER: &str = "/var/lib/mars-boot/installer-layout";
 const AUTO_LISTED_ON_PARTITION: &str = "/EFI/Linux";
 pub const SYSTEMD_BOOT: &str = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi";
 pub const SYSTEMD_BOOT_SIGNED: &str = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed";
@@ -161,6 +162,7 @@ pub fn image_config(disk: &InstalledDisk, kernel: &Kernel) -> Vec<TargetEntry> {
         system_files::shared_file(MKINITCPIO_DROP_IN, mkinitcpio_hooks(disk)),
         system_files::shared_folder(MKINITCPIO_PRESETS),
         kernel.preset(&disk.esp),
+        system_files::shared_file(INSTALLER_LAYOUT_MARKER, String::new()),
     ];
     let boot_mount = disk.esp.boot_mount_point();
     let folders = [UKI_FOLDER_ON_PARTITION, ENTRIES_ON_PARTITION];

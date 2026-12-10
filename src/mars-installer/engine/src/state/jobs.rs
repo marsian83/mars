@@ -10,7 +10,6 @@ use super::Confirmed;
 use super::Event;
 use super::InstallSteps;
 use super::Job;
-use super::NetworkSteps;
 use super::RepairSteps;
 use super::Requester;
 use super::RunId;
