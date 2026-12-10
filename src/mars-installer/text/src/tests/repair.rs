@@ -44,8 +44,10 @@ fn looking() -> Rig {
     let start = rig.last_sent();
     assert_eq!(start["t"], "repair");
     assert_eq!(start["action"], json!({"kind": "start"}));
-    rig.hear(repair_patch(&json!({"looking": true, "found": [], "unlocked": null,
-                                  "task": null, "terminal": null})));
+    rig.hear(repair_patch(
+        &json!({"looking": true, "found": [], "unlocked": null,
+                                  "task": null, "terminal": null}),
+    ));
     rig
 }
 
@@ -112,10 +114,7 @@ fn nothing_found_says_so_and_back_leaves() {
     );
     rig.press(Key::Escape);
     rig.accept_last_leave();
-    assert_eq!(
-        row_with(&rig.screen(Look::FULL), "Welcome to Mars").0,
-        2
-    );
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Welcome to Mars").0, 2);
 }
 
 #[test]
@@ -177,7 +176,10 @@ fn an_unencrypted_mars_opens_without_a_secret() {
 fn the_actions_list_every_repair_and_leave() {
     let mut rig = at_actions(false);
     let screen = rig.screen(Look::FULL);
-    row_with(&screen, "Mars on the Example NVMe 1TB is open. Pick what to do.");
+    row_with(
+        &screen,
+        "Mars on the Example NVMe 1TB is open. Pick what to do.",
+    );
     assert!(row_with(&screen, "(*) Fix start-up").1.starts_with(">"));
     row_with(&screen, "( ) Undo to an earlier point");
     row_with(&screen, "( ) Reinstall Mars, keep my files");
@@ -206,7 +208,10 @@ fn fixing_start_up_shows_its_progress_then_offers_restart() {
     rig.press(Key::Enter);
     let order = rig.last_sent();
     assert_eq!(order["action"], json!({"kind": "fix_startup"}));
-    rig.hear(task("fix_startup", &json!({"state": "running", "progress": null})));
+    rig.hear(task(
+        "fix_startup",
+        &json!({"state": "running", "progress": null}),
+    ));
     rig.hear(json!({"t": "reply", "id": order["id"]}));
     let screen = rig.screen(Look::FULL);
     assert_eq!(row_with(&screen, "Fixing start-up…").0, 2);
@@ -270,7 +275,10 @@ fn undo_lists_the_points_with_their_dates_and_restarts_when_set_up() {
             .starts_with(">")
     );
     row_with(&screen, "Kernel 6.18.1-arch1-1");
-    row_with(&screen, "( ) Before apps were added, 20 November 2025, 18:02");
+    row_with(
+        &screen,
+        "( ) Before apps were added, 20 November 2025, 18:02",
+    );
     row_with(&screen, "[x] Restart when it's set up");
     assert!(screen[23].trim_end().ends_with("Enter Undo and restart"));
     rig.press(Key::Down);
@@ -280,7 +288,10 @@ fn undo_lists_the_points_with_their_dates_and_restarts_when_set_up() {
         order["action"],
         json!({"kind": "undo_to_snapshot", "snapshot": 9, "when": "now"})
     );
-    rig.hear(task("undo_to_snapshot", &json!({"state": "running", "progress": null})));
+    rig.hear(task(
+        "undo_to_snapshot",
+        &json!({"state": "running", "progress": null}),
+    ));
     rig.hear(json!({"t": "reply", "id": order["id"]}));
     assert!(rig.text().contains("Setting up the undo…"));
     rig.hear(task("undo_to_snapshot", &json!({"state": "done"})));
@@ -321,8 +332,14 @@ fn reinstall_asks_first_and_says_what_stays() {
         row_with(&screen, "Reinstall Mars and keep your files?").0,
         2
     );
-    row_with(&screen, "Stays          Your files, and your accounts with their passwords");
-    row_with(&screen, "Replaced       The system, and apps you added to it");
+    row_with(
+        &screen,
+        "Stays          Your files, and your accounts with their passwords",
+    );
+    row_with(
+        &screen,
+        "Replaced       The system, and apps you added to it",
+    );
     row_with(&screen, "Kept aside     The old system, as it was");
     assert!(screen[23].contains("Esc Back"));
     assert!(screen[23].trim_end().ends_with("Enter Reinstall"));
@@ -341,10 +358,7 @@ fn back_from_the_reinstall_question_changes_nothing() {
     rig.press(Key::Enter);
     rig.press(Key::Escape);
     assert!(rig.take_sent().is_empty());
-    assert!(
-        rig.text()
-            .contains("(*) Reinstall Mars, keep my files")
-    );
+    assert!(rig.text().contains("(*) Reinstall Mars, keep my files"));
 }
 
 #[test]
@@ -365,14 +379,26 @@ fn the_terminal_runs_the_engine_command_once_it_is_ready() {
     for _ in 0..3 {
         rig.press(Key::Down);
     }
-    assert!(rig.screen(Look::FULL)[23].trim_end().ends_with("Enter Open terminal"));
+    assert!(
+        rig.screen(Look::FULL)[23]
+            .trim_end()
+            .ends_with("Enter Open terminal")
+    );
     rig.press(Key::Enter);
     let open = rig.last_sent();
     assert_eq!(open["action"], json!({"kind": "open_terminal"}));
     rig.hear(json!({"t": "reply", "id": open["id"]}));
     rig.take_sent();
     assert!(rig.terminals.is_empty());
-    let argv = ["/usr/bin/nsenter", "--target", "41", "--mount", "--", "/usr/bin/arch-chroot", "/target"];
+    let argv = [
+        "/usr/bin/nsenter",
+        "--target",
+        "41",
+        "--mount",
+        "--",
+        "/usr/bin/arch-chroot",
+        "/target",
+    ];
     rig.hear(repair_patch(&json!({"terminal": {"argv": argv}})));
     rig.take_sent();
     assert_eq!(rig.terminals, vec![argv.map(str::to_owned).to_vec()]);
@@ -385,18 +411,17 @@ fn leaving_goes_back_to_the_first_screen() {
     let mut rig = at_actions(false);
     rig.press(Key::Char('l'));
     rig.accept_last_leave();
-    assert_eq!(
-        row_with(&rig.screen(Look::FULL), "Welcome to Mars").0,
-        2
-    );
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Welcome to Mars").0, 2);
 }
 
 #[test]
 fn an_unfinished_install_offers_repair_too() {
     let mut rig = Rig::connected();
     rig.hear(json!({"t": "control", "yours": true}));
-    rig.hear(json!({"t": "unfinished", "found": {"disk": DISK, "model": "Example NVMe 1TB",
-                    "stage": "complete", "offers": ["finish", "leave"]}}));
+    rig.hear(
+        json!({"t": "unfinished", "found": {"disk": DISK, "model": "Example NVMe 1TB",
+                    "stage": "complete", "offers": ["finish", "leave"]}}),
+    );
     rig.hear(state("unfinished"));
     assert!(rig.screen(Look::FULL)[23].contains("R Repair Mars"));
     rig.press(Key::Char('R'));

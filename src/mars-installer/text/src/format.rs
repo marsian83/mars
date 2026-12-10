@@ -112,7 +112,10 @@ mod tests {
         let now: Timestamp = "2026-12-08T13:05:00Z".parse().unwrap();
         let this_year: Timestamp = "2026-03-04T09:30:00Z".parse().unwrap();
         let last_year: Timestamp = "2025-11-20T18:02:00Z".parse().unwrap();
-        assert_eq!(long_date_time(this_year, now, &TimeZone::UTC), "4 March, 09:30");
+        assert_eq!(
+            long_date_time(this_year, now, &TimeZone::UTC),
+            "4 March, 09:30"
+        );
         assert_eq!(
             long_date_time(last_year, now, &TimeZone::UTC),
             "20 November 2025, 18:02"

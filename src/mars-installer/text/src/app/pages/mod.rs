@@ -161,7 +161,7 @@ impl Flow {
         let first = steps.iter().position(|step| *step == Step::Hello)?;
         let last = steps.iter().position(|step| *step == Step::Review)?;
         let at = self.index();
-        (at > first && at <= last).then_some(Dots {
+        (at > first && at <= last).then(|| Dots {
             at: at - first,
             count: last - first + 1,
         })

@@ -490,8 +490,7 @@ pub(crate) mod repair {
     pub(crate) const UNDO_LINE: &str = "Apps and system settings return to how they were at the point you pick. Your files in your home folder stay as they are.";
     pub(crate) const NO_POINTS: &str = "There are no undo points on this Mars yet.";
     pub(crate) const RESTART_NOW: &str = "Restart when it's set up";
-    pub(crate) const RESTART_NOW_SUB: &str =
-        "Off: it happens the next time this computer starts.";
+    pub(crate) const RESTART_NOW_SUB: &str = "Off: it happens the next time this computer starts.";
     pub(crate) const UNDO_AND_RESTART: &str = "Undo and restart";
     pub(crate) const UNDO_NEXT: &str = "Undo";
     pub(crate) const REINSTALL_TITLE: &str = "Reinstall Mars and keep your files?";

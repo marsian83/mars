@@ -249,9 +249,7 @@ pub(crate) fn change(change: &DiskChange) -> String {
         DiskChange::FileAddedToEsp { path } => format!("A start-up file was added: {path}"),
         DiskChange::FirmwareEntryAdded { .. } => "A start-up entry was added.".to_owned(),
         DiskChange::StartupFilesWritten => "Mars's start-up files were written again.".to_owned(),
-        DiskChange::SystemSetAside { .. } => {
-            "The old system was kept aside, as it was.".to_owned()
-        }
+        DiskChange::SystemSetAside { .. } => "The old system was kept aside, as it was.".to_owned(),
     }
 }
 

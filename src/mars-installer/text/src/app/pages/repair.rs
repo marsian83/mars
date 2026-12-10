@@ -160,7 +160,8 @@ impl Flow {
             Step::Repair => (!self.looking()).then_some(RepairBack::Leave),
             Step::RepairUnlock => Some(RepairBack::To(Step::Repair)),
             Step::RepairUndo | Step::RepairReinstall => Some(RepairBack::To(Step::RepairActions)),
-            Step::RepairTask => (!self.repair_task_running() && self.repair.restart != Restart::Asked)
+            Step::RepairTask => (!self.repair_task_running()
+                && self.repair.restart != Restart::Asked)
                 .then_some(RepairBack::To(Step::RepairActions)),
             _ => None,
         }
@@ -296,8 +297,7 @@ impl Flow {
             .clone()
             .map(|problem| (problem, Tone::Danger));
         let mut rows = vec![
-            labelled_field(repair::SECRET, &self.repair.secret, true, None, note)
-                .focused_if(true),
+            labelled_field(repair::SECRET, &self.repair.secret, true, None, note).focused_if(true),
         ];
         if self.busy() {
             rows.push(Row::text(
