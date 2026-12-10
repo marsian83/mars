@@ -15,7 +15,7 @@ use crate::module::Ctx;
 use crate::module::Module;
 use world::Desktop;
 
-pub(super) struct Osd;
+pub struct Osd;
 
 impl Module for Osd {
     fn id(&self) -> &'static str {

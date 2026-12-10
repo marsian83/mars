@@ -1,4 +1,3 @@
-mod osd;
 mod pointer;
 mod polkit;
 mod portal;
@@ -59,6 +58,7 @@ use mars_core_lens::modules::lens;
 use mars_core_lock::modules::lock;
 use mars_core_media::modules::media;
 use mars_core_notify::modules::notify;
+use mars_core_osd::modules::osd;
 use mars_core_record::modules::record;
 use mars_core_secureboot::modules::secureboot;
 use mars_core_session::modules::session;

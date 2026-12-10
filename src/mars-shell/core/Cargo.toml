@@ -48,6 +48,7 @@ members = [
     "modules/lock",
     "modules/media",
     "modules/notify",
+    "modules/osd",
     "modules/record",
     "modules/secureboot",
     "modules/session",
@@ -132,6 +133,7 @@ mars-core-lens = { path = "modules/lens" }
 mars-core-lock = { path = "modules/lock" }
 mars-core-media = { path = "modules/media" }
 mars-core-notify = { path = "modules/notify" }
+mars-core-osd = { path = "modules/osd" }
 mars-core-record = { path = "modules/record" }
 mars-core-secureboot = { path = "modules/secureboot" }
 mars-core-session = { path = "modules/session" }
