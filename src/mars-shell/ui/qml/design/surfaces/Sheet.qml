@@ -8,7 +8,8 @@ Item {
     property bool isOpen: false
     property point origin: Qt.point(0.5, 0.5)
     property bool cache: true
-    property bool backdropCloses: true
+    property bool systemModal: false
+    property bool backdropCloses: !systemModal
     property int keyboard: LayerSurface.KeyboardExclusive
     property bool away: false
     property var awayTo: null
@@ -76,6 +77,13 @@ Item {
     }
 
     Frost { id: frost }
+    OtherScreens {
+        active: sheet.systemModal && sheet.isOpen
+        name: frost.name
+        here: frost.screenName
+        shown: frost.shown
+        frosted: true
+    }
 
     LayerSurface {
         id: sheetLayer

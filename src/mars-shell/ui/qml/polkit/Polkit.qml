@@ -4,7 +4,7 @@ import QtQuick
 Sheet {
     id: polkit
     name: "polkit"
-    backdropCloses: false
+    systemModal: true
     property bool previewTouching: false
     readonly property var preview: ({
         id: "",

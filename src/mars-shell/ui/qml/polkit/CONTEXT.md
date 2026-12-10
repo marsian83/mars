@@ -23,7 +23,8 @@ marks a keyring row.
 - Keyring extras: `ask.new` shows a confirm field and holds the answer until both match;
   `confirm: true` hides the field (Enter answers yes); `choice` is a CheckLine sent as `chosen`;
   `continue`/`cancel` relabel the buttons.
-- No click outside: a click on the frost does nothing (`Sheet.backdropCloses`).
+- A system-modal sheet (`Sheet.systemModal`): a frost on every screen, and a click on any of
+  them does nothing.
   Escape and Cancel send `prompt.cancel`; the sheet closes when core takes the row away.
 - The field is enabled only while the row is `asking`, and the main button only with text in it:
   an empty password is a failed login to PAM (faillock). Core refuses one too. A new keyring

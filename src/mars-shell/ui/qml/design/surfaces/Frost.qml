@@ -38,10 +38,8 @@ LayerSurface {
     onFirstFrame: _over()
     property Timer fallback: Timer { interval: frost.fallbackMs; onTriggered: frost._over() }
 
-    Rectangle {
+    FrostFace {
         width: frost.width
         height: frost.height
-        color: Qt.rgba(0, 0, 0, Tokens.scrimAlpha)
-        BlurArea { anchors.fill: parent }
     }
 }

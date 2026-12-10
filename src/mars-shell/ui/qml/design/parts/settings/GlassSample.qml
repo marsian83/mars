@@ -11,8 +11,6 @@ Item {
     property string barShape: ""
     property bool solidBar: false
 
-    readonly property real ground: sample.look ? sample.look.ground / 100 : 1
-    readonly property real othersGround: sample.look ? (sample.look.others_ground ?? sample.look.ground) / 100 : 1
     readonly property real paneCorner: 2
     readonly property rect backWindow: Qt.rect(0.12, 0.14, 0.5, 0.52)
     readonly property rect frontWindow: Qt.rect(0.36, 0.34, 0.5, 0.52)
@@ -33,14 +31,13 @@ Item {
                 area: sample.backWindow
                 corner: sample.paneCorner
                 look: sample.look
-                ground: sample.othersGround
+                focused: false
             }
             GlassPane {
                 behind: backdrop.picture
                 area: sample.frontWindow
                 corner: sample.paneCorner
                 look: sample.look
-                ground: sample.ground
             }
         }
         Item {
@@ -58,7 +55,6 @@ Item {
                 area: sample.barPanel
                 corner: sample.paneCorner
                 look: sample.look
-                ground: sample.ground
             }
         }
     }
