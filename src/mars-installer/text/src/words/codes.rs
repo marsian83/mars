@@ -163,7 +163,8 @@ fn problem_line(problem: AnswerProblem) -> &'static str {
         | AnswerProblem::KeyCodeOutOfRange
         | AnswerProblem::ModifierLast
         | AnswerProblem::KeyBeforeLast => "That key couldn't be saved.",
-        AnswerProblem::UserFirst => "Set up your account first.",
+        AnswerProblem::UserFirst => "Set up the account first.",
+        AnswerProblem::NotConnected => "This computer isn't connected to Wi-Fi.",
     }
 }
 
@@ -259,6 +260,15 @@ pub(crate) fn change(change: &DiskChange) -> String {
             format::bytes(*from_bytes),
             format::bytes(*to_bytes)
         ),
+        DiskChange::FilesystemShrunk {
+            from_bytes,
+            to_bytes,
+            ..
+        } => format!(
+            "A partition's file system shrank from {} to {}, but the partition itself didn't.",
+            format::bytes(*from_bytes),
+            format::bytes(*to_bytes)
+        ),
         DiskChange::FileAddedToEsp { path } => format!("A start-up file was added: {path}"),
         DiskChange::FirmwareEntryAdded { .. } => "A start-up entry was added.".to_owned(),
         DiskChange::StartupFilesWritten => "Mars's start-up files were written again.".to_owned(),
@@ -285,21 +295,34 @@ pub(crate) fn stage_line(stage: UnfinishedStage) -> &'static str {
         UnfinishedStage::ShrunkOnly => "Room was made for Mars, and nothing else was changed.",
         UnfinishedStage::Partial => "It stopped part-way. What was set up can't start yet.",
         UnfinishedStage::Complete => "Mars is on the disk, but the last steps didn't run.",
+        UnfinishedStage::UnreadableRecord => {
+            "It left a record Mars can't read, so what was done can't be told."
+        }
     }
 }
 
 #[must_use]
-pub(crate) fn action_name(action: UnfinishedAction) -> &'static str {
+fn leaving_forgets(stage: UnfinishedStage) -> bool {
+    matches!(
+        stage,
+        UnfinishedStage::ShrinkInterrupted | UnfinishedStage::ShrunkOnly
+    )
+}
+
+#[must_use]
+pub(crate) fn action_name(stage: UnfinishedStage, action: UnfinishedAction) -> &'static str {
     match action {
         UnfinishedAction::InstallAgain => "Install again",
         UnfinishedAction::Remove => "Remove what was set up",
         UnfinishedAction::Finish => "Finish the install",
+        UnfinishedAction::Leave if leaving_forgets(stage) => "Leave it as it is",
         UnfinishedAction::Leave => "Leave it for now",
+        UnfinishedAction::Forget => "Forget the record",
     }
 }
 
 #[must_use]
-pub(crate) fn action_line(action: UnfinishedAction) -> &'static str {
+pub(crate) fn action_line(stage: UnfinishedStage, action: UnfinishedAction) -> &'static str {
     match action {
         UnfinishedAction::InstallAgain => {
             "Start over with the same disk. Room already made is used, not made again."
@@ -308,9 +331,13 @@ pub(crate) fn action_line(action: UnfinishedAction) -> &'static str {
             "Mars's parts are removed and the start-up menu goes back to how it was."
         }
         UnfinishedAction::Finish => "Runs the last checks and makes Mars start.",
+        UnfinishedAction::Leave if leaving_forgets(stage) => {
+            "Nothing on the disk changes, and you're not asked about it again."
+        }
         UnfinishedAction::Leave => {
             "Nothing changes. You're asked again the next time this USB stick starts."
         }
+        UnfinishedAction::Forget => "Nothing on any disk changes. Mars stops asking about it.",
     }
 }
 
@@ -321,6 +348,7 @@ pub(crate) fn action_next(action: UnfinishedAction) -> &'static str {
         UnfinishedAction::Remove => "Remove",
         UnfinishedAction::Finish => "Finish",
         UnfinishedAction::Leave => "Continue",
+        UnfinishedAction::Forget => "Forget",
     }
 }
 

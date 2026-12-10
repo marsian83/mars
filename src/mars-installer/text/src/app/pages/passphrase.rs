@@ -1,4 +1,7 @@
 use mars_install_proto::Answer;
+use mars_install_proto::AnswerKind;
+use mars_install_proto::AnswerProblem;
+use mars_install_proto::AnswerStatus;
 use mars_install_proto::PassphraseStrength;
 use mars_install_proto::Request;
 use mars_install_proto::Secret;
@@ -90,8 +93,38 @@ impl Flow {
             .map_or(0, |strength| strength.untypable.len())
     }
 
+    fn login_untypable(&self) -> bool {
+        if !self.passphrase.same {
+            return false;
+        }
+        let measured = self
+            .strength()
+            .is_some_and(|strength| !strength.untypable.is_empty());
+        let held = self.engine.state.as_ref().is_some_and(|state| {
+            state.passphrase_same_as_login
+                && matches!(
+                    state.answers.get(&AnswerKind::DiskPassphrase),
+                    Some(AnswerStatus::Invalid { problems }) if problems.contains(&AnswerProblem::Untypable)
+                )
+        });
+        measured || held
+    }
+
+    fn passphrase_kept(&self) -> bool {
+        let Some(state) = &self.engine.state else {
+            return false;
+        };
+        !self.passphrase.same
+            && self.passphrase.value.is_empty()
+            && !state.passphrase_same_as_login
+            && state.answers.get(&AnswerKind::DiskPassphrase) == Some(&AnswerStatus::Valid)
+    }
+
     fn passphrase_ready(&self) -> bool {
-        let typed_twice = self.passphrase.same
+        if self.passphrase_kept() {
+            return true;
+        }
+        let typed_twice = (self.passphrase.same && !self.login_untypable())
             || (!self.passphrase.value.is_empty()
                 && self.passphrase.value.text() == self.passphrase.repeat.text());
         typed_twice && self.strength().is_some()
@@ -186,8 +219,14 @@ impl Flow {
     }
 
     pub(in crate::app) fn passphrase_proceed(&mut self) {
+        if self.passphrase_kept() {
+            self.forward();
+            return;
+        }
         if !self.passphrase_ready() {
-            let why = if self.passphrase.same {
+            let why = if self.login_untypable() {
+                passphrase::LOGIN_UNTYPABLE
+            } else if self.passphrase.same {
                 passphrase::TYPE_LOGIN
             } else {
                 passphrase::TYPE_TWICE
@@ -267,6 +306,9 @@ impl Flow {
             );
         }
         rows.extend(self.strength_rows());
+        if self.login_untypable() {
+            rows.push(Row::text(passphrase::LOGIN_UNTYPABLE, Tone::Danger));
+        }
         rows
     }
 

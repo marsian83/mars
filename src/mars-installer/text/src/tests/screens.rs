@@ -289,6 +289,36 @@ fn back_discards_unsent_edits_and_the_page_refills_from_the_engine() {
 }
 
 #[test]
+fn review_names_only_valid_answers_and_falls_back_to_the_recorded_id() {
+    let mut rig = at_review();
+    rig.hear(json!({"t": "state_patch", "patch": {
+        "answers": {"keyboard": {"state": "valid"}, "theme": {"state": "valid"}},
+        "answer_values": {"keyboard": {"layout": "xx", "variant": ""},
+                          "zone": "America/New_York", "theme": "unlisted"}}}));
+    let screen = rig.screen(Look::FULL);
+    row_with(&screen, "Keyboard         xx");
+    row_with(&screen, "Time zone        Not answered yet");
+    row_with(&screen, "Look             unlisted");
+}
+
+#[test]
+fn back_clears_the_secrets_typed_on_the_page_left() {
+    let mut rig = at_account();
+    rig.type_text("Alice Martin");
+    rig.suggest("alice", "alice-mars");
+    rig.press(&Key::Tab);
+    rig.press(&Key::Tab);
+    rig.type_text("pw");
+    assert!(!rig.flow.account().password.is_empty());
+    rig.press(&Key::Escape);
+    assert_eq!(
+        row_with(&rig.screen(Look::FULL), "Which keyboard do you have?").0,
+        2
+    );
+    assert!(rig.flow.account().password.is_empty());
+}
+
+#[test]
 fn a_kept_account_continues_without_the_password_again() {
     let mut rig = at_review();
     rig.hear(answers_held());
@@ -390,7 +420,7 @@ fn after_a_retry_the_first_open_question_comes_back() {
 fn a_failure_offering_only_cancel_takes_enter_for_it() {
     let mut rig = failed_at_keyboard(&["cancel", "save_log"]);
     let footer = rig.screen(Look::FULL)[23].clone();
-    assert!(footer.contains("Ctrl+X Cancel the install"));
+    assert!(!footer.contains("Ctrl+X"));
     assert!(footer.contains("S Save the log"));
     assert!(footer.trim_end().ends_with("Enter Cancel the install"));
     rig.press(&Key::Enter);
@@ -402,6 +432,16 @@ fn ctrl_x_cancels_from_a_question_after_confirm_and_from_the_wait() {
     let mut rig = at_keyboard();
     assert!(rig.screen(Look::FULL)[23].contains("Ctrl+X Cancel the install"));
     rig.press(&Key::CancelInstall);
+    assert!(rig.take_sent().is_empty());
+    let screen = rig.screen(Look::FULL);
+    row_with(&screen, "Stop installing and undo what was done to the disk?");
+    assert!(screen[23].trim_end().ends_with("Enter Cancel the install"));
+    rig.press(&Key::Escape);
+    assert!(rig.take_sent().is_empty());
+    assert!(!rig.text().contains("Stop installing"));
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Which keyboard do you have?").0, 2);
+    rig.press(&Key::CancelInstall);
+    rig.press(&Key::Enter);
     assert_eq!(rig.accept()["t"], "cancel");
     rig.hear(json!({"t": "state_patch", "patch": {"phase": "scanning"}}));
     assert_eq!(row_with(&rig.screen(Look::FULL), "Welcome to Mars").0, 2);
@@ -411,7 +451,36 @@ fn ctrl_x_cancels_from_a_question_after_confirm_and_from_the_wait() {
     waiting.hear(json!({"t": "state_patch", "patch": {"can_cancel": false}}));
     assert!(!waiting.screen(Look::FULL)[23].contains("Cancel"));
     waiting.press(&Key::CancelInstall);
+    waiting.press(&Key::CancelInstall);
     assert!(waiting.take_sent().is_empty());
+}
+
+#[test]
+fn a_second_ctrl_x_sends_the_cancel() {
+    let mut rig = at_keyboard();
+    rig.press(&Key::CancelInstall);
+    rig.press(&Key::CancelInstall);
+    assert_eq!(rig.accept()["t"], "cancel");
+}
+
+#[test]
+fn a_log_saved_after_the_page_moved_still_says_so() {
+    let mut rig = failed_at_keyboard(&["retry", "save_log"]);
+    rig.hear(json!({"t": "log_targets", "targets": [
+        {"device": "/dev/sdb1", "label": "STICK", "size_bytes": 16_000_000_000_u64, "fs": "vfat"}]}));
+    rig.press(&Key::Char('s'));
+    rig.press(&Key::Enter);
+    let save = rig.last_sent();
+    rig.press(&Key::Enter);
+    rig.accept();
+    rig.hear(
+        json!({"t": "state_patch", "patch": {"phase": "asking", "failure": null,
+        "needs": [{"need": "answer", "kind": "timezone"}]}}),
+    );
+    rig.hear(json!({"t": "reply", "id": save["id"]}));
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Where are you?").0, 2);
+    row_with(&screen, "Saved the log to STICK (16 GB).");
 }
 
 #[test]

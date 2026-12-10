@@ -64,6 +64,16 @@ impl Flow {
         }
     }
 
+    #[must_use]
+    pub(in crate::app) fn enter_cancels(&self) -> bool {
+        let offered = self.failure_actions();
+        self.step == crate::app::step::Step::Finish
+            && self.shows() == Shows::Fail
+            && !self.log_pick.picking
+            && !offered.contains(&ErrorAction::Retry)
+            && offered.contains(&ErrorAction::Cancel)
+    }
+
     pub(in crate::app) fn failure_actions(&self) -> Vec<ErrorAction> {
         self.engine
             .failure()

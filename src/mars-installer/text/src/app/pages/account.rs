@@ -177,14 +177,7 @@ impl Flow {
         self.send(Request::Answer { answer }, Pending::User);
     }
 
-    pub(in crate::app) fn user_accepted(&mut self) {
-        self.account.password.clear();
-        self.account.repeat.clear();
-        self.account.repeat_touched = false;
-        self.send_hostname();
-    }
-
-    fn send_hostname(&mut self) {
+    pub(in crate::app) fn send_hostname(&mut self) {
         if self.hostname_held() {
             self.forward();
             return;

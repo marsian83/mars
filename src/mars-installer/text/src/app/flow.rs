@@ -52,6 +52,7 @@ pub(crate) struct Flow {
     pub(super) step: Step,
     pub(super) locked: bool,
     pub(super) placed: bool,
+    pub(super) cancel_asked: bool,
     pub(super) next_id: u64,
     pub(super) pending: BTreeMap<u64, Asked>,
     pub(super) effects: Vec<Effect>,
@@ -99,6 +100,7 @@ impl Flow {
             step: Step::Hello,
             locked: false,
             placed: false,
+            cancel_asked: false,
             next_id: 0,
             pending: BTreeMap::new(),
             effects: Vec::new(),
@@ -219,10 +221,20 @@ impl Flow {
         }
         if *key == Key::CancelInstall {
             if self.offers_cancel() && !self.busy() {
-                self.send(Request::Cancel, Pending::Cancel);
+                self.ask_to_cancel();
             }
             return;
         }
+        if self.cancel_waits_for_yes() {
+            self.cancel_asked = false;
+            if *key == Key::Enter && !self.busy() {
+                self.send(Request::Cancel, Pending::Cancel);
+            }
+            if matches!(key, Key::Enter | Key::Escape) {
+                return;
+            }
+        }
+        self.cancel_asked = false;
         if *key == Key::Escape && !self.page_takes_escape() {
             if !self.busy() {
                 self.back();
@@ -245,6 +257,20 @@ impl Flow {
                 .pending
                 .values()
                 .any(|asked| asked.pending.holds_the_page())
+    }
+
+    fn ask_to_cancel(&mut self) {
+        if self.cancel_asked {
+            self.cancel_asked = false;
+            self.send(Request::Cancel, Pending::Cancel);
+        } else {
+            self.cancel_asked = true;
+        }
+    }
+
+    #[must_use]
+    pub(super) fn cancel_waits_for_yes(&self) -> bool {
+        self.cancel_asked && self.offers_cancel()
     }
 
     #[must_use]
@@ -324,6 +350,7 @@ impl Flow {
         }
         self.step = to;
         self.problem = None;
+        self.cancel_asked = false;
         self.log_pick.picking = false;
         self.entered();
     }
@@ -336,11 +363,15 @@ impl Flow {
     }
 
     pub(super) fn back(&mut self) {
-        if self.step.repairs() {
-            self.repair_go_back();
+        if !self.can_back() {
             return;
         }
-        if !self.can_back() {
+        let leaving = self.step;
+        self.refill(leaving);
+        self.forget_secrets_of(leaving);
+        self.problem = None;
+        if leaving.repairs() {
+            self.repair_go_back();
             return;
         }
         let steps = self.steps();
@@ -348,7 +379,6 @@ impl Flow {
     }
 
     fn entered(&mut self) {
-        self.refill(self.step);
         match self.step {
             Step::Wifi => self.effects.push(Effect::Wifi(WifiCommand::Watch(true))),
             Step::Passphrase => self.passphrase_entered(),

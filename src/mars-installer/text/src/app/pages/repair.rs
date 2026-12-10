@@ -151,7 +151,7 @@ impl Flow {
             Step::Repair => (!self.looking()).then_some(RepairBack::Leave),
             Step::RepairUnlock => Some(RepairBack::To(Step::Repair)),
             Step::RepairUndo | Step::RepairReinstall => Some(RepairBack::To(Step::RepairActions)),
-            Step::RepairTask => (!self.repair_task_running() && !self.repair.restarting)
+            Step::RepairTask => (!self.repair_task_running() && !self.repair_restarting())
                 .then_some(RepairBack::To(Step::RepairActions)),
             _ => None,
         }

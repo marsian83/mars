@@ -36,8 +36,11 @@ impl Flow {
         let values = self.engine.answer_values();
         let keyboard = values
             .and_then(|values| values.keyboard.as_ref())
-            .and_then(|held| self.catalog.keyboard_of(&held.layout, &held.variant))
-            .map(|entry| entry.name.clone());
+            .map(|held| {
+                self.catalog
+                    .keyboard_of(&held.layout, &held.variant)
+                    .map_or_else(|| held.layout.clone(), |entry| entry.name.clone())
+            });
         let user = values
             .and_then(|values| values.user.as_ref())
             .map(|user| review::account(&user.full_name, &user.name));
@@ -73,8 +76,12 @@ impl Flow {
         }
         let zone = values
             .and_then(|values| values.zone.as_deref())
-            .and_then(|id| self.catalog.zone(id))
-            .map(|zone| format!("{} ({})", zone.place.city, zone.offset_at(self.wall)));
+            .map(|id| {
+                self.catalog.zone(id).map_or_else(
+                    || id.to_owned(),
+                    |zone| format!("{} ({})", zone.place.city, zone.offset_at(self.wall)),
+                )
+            });
         lines.push(ReviewLine {
             step: Step::Zone,
             label: review::ZONE,
@@ -109,8 +116,11 @@ impl Flow {
             .engine
             .answer_values()
             .and_then(|values| values.theme.as_deref())
-            .and_then(|id| self.catalog.theme(id))
-            .map(|theme| theme.name.clone());
+            .map(|id| {
+                self.catalog
+                    .theme(id)
+                    .map_or_else(|| id.to_owned(), |theme| theme.name.clone())
+            });
         ReviewLine {
             step: Step::Look,
             label: review::LOOK,
@@ -127,8 +137,8 @@ impl Flow {
         match (status, value) {
             (Some(AnswerStatus::Invalid { problems }), _) => words::problem_words(problems),
             (Some(AnswerStatus::Checking), _) => review::CHECKING.to_owned(),
-            (_, Some(value)) => value,
-            (_, None) => review::MISSING.to_owned(),
+            (Some(AnswerStatus::Valid), Some(value)) => value,
+            (Some(AnswerStatus::Valid), None) | (None, _) => review::MISSING.to_owned(),
         }
     }
 

@@ -274,6 +274,7 @@ pub(crate) mod passphrase {
     pub(crate) const ANYWAY: &str = "Use it anyway";
     pub(crate) const TYPE_TWICE: &str = "Type the passphrase twice.";
     pub(crate) const TYPE_LOGIN: &str = "Type a password on the account step first.";
+    pub(crate) const LOGIN_UNTYPABLE: &str = "Your password has characters the start screen can't type. Turn this off and choose a passphrase.";
 
     #[must_use]
     pub(crate) fn line(keyboard: &str) -> String {
@@ -395,6 +396,7 @@ pub(crate) mod finish {
     pub(crate) const FAIL_OTHER: &str = "Mars couldn't finish installing";
     pub(crate) const RETRY: &str = "Retry";
     pub(crate) const CANCEL: &str = "Cancel the install";
+    pub(crate) const CANCEL_ASK: &str = "Stop installing and undo what was done to the disk?";
     pub(crate) const POWER_OFF: &str = "Power off";
     pub(crate) const SAVE_LOG: &str = "Save the log";
     pub(crate) const SAVE_TO: &str = "Save the log to";
@@ -428,7 +430,11 @@ pub(crate) mod unfinished {
 
     #[must_use]
     pub(crate) fn title(model: &str) -> String {
-        format!("Mars was being installed on the {model}")
+        if model.is_empty() {
+            "Mars was being installed on this computer".to_owned()
+        } else {
+            format!("Mars was being installed on the {model}")
+        }
     }
 }
 

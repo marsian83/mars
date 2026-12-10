@@ -145,11 +145,28 @@ impl Flow {
     }
 
     fn forget_secrets(&mut self) {
-        self.account.password.clear();
-        self.account.repeat.clear();
-        self.passphrase.value.clear();
-        self.passphrase.repeat.clear();
-        self.passphrase.checked = Measured::Nothing;
+        for step in [Step::Account, Step::Passphrase, Step::Wifi, Step::RepairUnlock] {
+            self.forget_secrets_of(step);
+        }
+    }
+
+    pub(super) fn forget_secrets_of(&mut self, step: Step) {
+        match step {
+            Step::Account => {
+                self.account.password.clear();
+                self.account.repeat.clear();
+                self.account.repeat_touched = false;
+            }
+            Step::Passphrase => {
+                self.passphrase.value.clear();
+                self.passphrase.repeat.clear();
+                self.passphrase.checked = Measured::Nothing;
+                self.passphrase.warned = false;
+            }
+            Step::Wifi => self.wifi.password.clear(),
+            Step::RepairUnlock => self.repair.secret.clear(),
+            _ => {}
+        }
     }
 
     fn follow_repair(&mut self, was_repairing: bool) {

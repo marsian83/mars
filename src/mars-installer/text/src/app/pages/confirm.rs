@@ -104,16 +104,18 @@ impl Flow {
 
     #[must_use]
     pub(in crate::app) fn planned_mars_bytes(&self) -> u64 {
-        self.engine.plan.as_ref().map_or(0, |offered| {
-            offered
-                .plan
-                .body
-                .partitions
-                .iter()
-                .filter(|part| part.role == PartitionRole::Root)
-                .map(|part| part.size_bytes)
-                .sum()
-        })
+        self.engine
+            .plan
+            .as_ref()
+            .and_then(|offered| {
+                offered
+                    .plan
+                    .body
+                    .partitions
+                    .iter()
+                    .find(|part| part.role == PartitionRole::Root)
+            })
+            .map_or(0, |root| root.size_bytes)
     }
 
     #[must_use]

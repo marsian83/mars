@@ -143,7 +143,13 @@ impl Flow {
     }
 
     pub(in crate::app) fn order_repair(&mut self, action: RepairAction) {
-        self.repair.restarting = false;
+        self.repair.restarting = matches!(
+            action,
+            RepairAction::UndoToSnapshot {
+                when: UndoWhen::Now,
+                ..
+            }
+        );
         self.send(Request::Repair { action }, Pending::RepairOrder);
     }
 

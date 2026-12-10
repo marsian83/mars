@@ -155,9 +155,12 @@ impl Flow {
         if self.can_back() && !self.page_takes_escape() {
             page.hints.push(Hint::new(keys::ESCAPE, common::BACK));
         }
-        if self.offers_cancel() && !self.page_takes_escape() {
+        if self.offers_cancel() && !self.page_takes_escape() && !self.enter_cancels() {
             page.hints
                 .push(Hint::new(keys::CANCEL, words::finish::CANCEL));
+        }
+        if self.cancel_waits_for_yes() {
+            page.next = Some(Hint::new(keys::ENTER, words::finish::CANCEL));
         }
         if self.busy()
             && let Some(next) = &mut page.next
@@ -183,6 +186,8 @@ impl Flow {
     fn status(&self) -> Option<Status> {
         let (text, tone) = if !self.engine.connected && self.step != Step::Hello {
             (words::DISCONNECTED.to_owned(), Tone::Danger)
+        } else if self.cancel_waits_for_yes() {
+            (words::finish::CANCEL_ASK.to_owned(), Tone::Danger)
         } else if let Some(problem) = &self.problem {
             (problem.clone(), Tone::Danger)
         } else if let Some(why) = &self.why {

@@ -298,7 +298,14 @@ fn undo_lists_the_points_with_their_dates_and_leaves_the_restart_to_the_engine()
     assert!(rig.text().contains("Setting up the undo…"));
     rig.hear(task("undo_to_snapshot", &json!({"state": "done"})));
     assert!(rig.take_sent().is_empty());
-    assert!(rig.text().contains("The undo is set up"));
+    let shown = rig.text();
+    assert!(shown.contains("The undo is set up"));
+    assert!(shown.contains("Restarting…"));
+    assert!(!shown.contains("Enter Restart"));
+    assert!(!shown.contains("Esc Back"));
+    rig.press(&Key::Enter);
+    rig.press(&Key::Escape);
+    assert!(rig.take_sent().is_empty());
 }
 
 #[test]
@@ -320,6 +327,11 @@ fn an_undo_can_wait_for_the_next_start() {
         rig.text()
             .contains("It happens the next time this computer starts.")
     );
+    assert!(rig.text().contains("Enter Restart"));
+    rig.hear(json!({"t": "state_patch", "patch": {"busy": "power"}}));
+    assert!(rig.text().contains("Restarting…"));
+    assert!(!rig.text().contains("Enter Restart"));
+    assert!(!rig.text().contains("Esc Back"));
 }
 
 #[test]
@@ -447,6 +459,42 @@ fn an_unfinished_install_offers_repair_too() {
     assert!(rig.screen(Look::FULL)[23].contains("R Repair Mars"));
     rig.press(&Key::Char('R'));
     assert_eq!(rig.last_sent()["action"], json!({"kind": "start"}));
+}
+
+#[test]
+fn an_unreadable_record_can_be_forgotten() {
+    let mut rig = Rig::connected();
+    rig.hear(json!({"t": "control", "yours": true}));
+    rig.hear(
+        json!({"t": "unfinished", "found": {"disk": DISK, "model": "",
+                    "stage": "unreadable_record", "offers": ["forget"]}}),
+    );
+    rig.hear(state("unfinished"));
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(
+        row_with(&screen, "Mars was being installed on this computer").0,
+        2
+    );
+    row_with(&screen, "(*) Forget the record");
+    rig.press(&Key::Enter);
+    assert_eq!(
+        rig.last_sent(),
+        json!({"id": 2, "t": "unfinished", "action": "forget"})
+    );
+}
+
+#[test]
+fn leaving_a_shrink_alone_says_it_is_not_asked_again() {
+    let mut rig = Rig::connected();
+    rig.hear(json!({"t": "control", "yours": true}));
+    rig.hear(
+        json!({"t": "unfinished", "found": {"disk": DISK, "model": "Example NVMe 1TB",
+                    "stage": "shrunk_only", "offers": ["install_again", "leave"]}}),
+    );
+    rig.hear(state("unfinished"));
+    let screen = rig.screen(Look::FULL);
+    row_with(&screen, "( ) Leave it as it is");
+    row_with(&screen, "you're not asked about it again.");
 }
 
 #[test]

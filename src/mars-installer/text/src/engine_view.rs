@@ -1,6 +1,7 @@
 use mars_core_proto::patch;
 use mars_install_proto::AnswerValues;
 use mars_install_proto::BitlockerAck;
+use mars_install_proto::BusyKind;
 use mars_install_proto::DiskId;
 use mars_install_proto::EngineMsg;
 use mars_install_proto::Failure;
@@ -96,6 +97,11 @@ impl EngineView {
         self.state
             .as_ref()
             .is_some_and(|state| state.busy.is_some())
+    }
+
+    #[must_use]
+    pub(crate) fn busy_with(&self) -> Option<BusyKind> {
+        self.state.as_ref()?.busy
     }
 
     #[must_use]

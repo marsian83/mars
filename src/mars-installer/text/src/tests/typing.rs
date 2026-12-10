@@ -195,3 +195,32 @@ fn only_the_condition_shown_is_accepted() {
     assert_eq!(answer["accept_weak"], false);
     assert_eq!(answer["accept_untypable"], true);
 }
+
+#[test]
+fn a_kept_passphrase_of_its_own_goes_on_without_sending() {
+    let mut rig = typed_passphrase("correct horse battery");
+    strength(&mut rig, false, &[]);
+    rig.press(&Key::Enter);
+    assert_eq!(rig.accept()["answer"]["kind"], "disk_passphrase");
+    rig.hear(json!({"t": "state_patch", "patch": {
+        "answers": {"disk_passphrase": {"state": "valid"}}, "passphrase_same_as_login": false}}));
+    assert!(rig.text().contains("Save your recovery key"));
+    rig.press(&Key::Escape);
+    assert!(rig.text().contains("Lock the disk"));
+    rig.press(&Key::Enter);
+    assert!(rig.take_sent().iter().all(|sent| sent["t"] != "answer"));
+    assert!(rig.text().contains("Save your recovery key"));
+}
+
+#[test]
+fn a_login_password_the_start_screen_cannot_type_is_not_offered() {
+    let mut rig = at_passphrase();
+    strength(&mut rig, false, &[2]);
+    assert!(
+        rig.text()
+            .contains("Your password has characters the start screen can't type.")
+    );
+    rig.press(&Key::Enter);
+    rig.press(&Key::Enter);
+    assert!(rig.take_sent().is_empty());
+}

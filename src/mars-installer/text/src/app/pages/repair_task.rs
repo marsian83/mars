@@ -1,3 +1,4 @@
+use mars_install_proto::BusyKind;
 use mars_install_proto::RepairJob;
 use mars_install_proto::RepairTask;
 use mars_install_proto::RepairTaskStatus;
@@ -38,6 +39,12 @@ impl Flow {
             .is_some_and(|task| task.status == RepairTaskStatus::Done)
     }
 
+    #[must_use]
+    pub(in crate::app) fn repair_restarting(&self) -> bool {
+        (self.repair.restarting && self.repair_task_done())
+            || self.engine.busy_with() == Some(BusyKind::Power)
+    }
+
     pub(in crate::app) fn repair_task_key(&mut self, key: &Key) {
         if self.log_pick.picking {
             self.pick_log_target(key);
@@ -49,7 +56,7 @@ impl Flow {
     }
 
     pub(in crate::app) fn repair_task_proceed(&mut self) {
-        if self.repair_task_done() && !self.repair.restarting {
+        if self.repair_task_done() && !self.repair_restarting() {
             self.repair.restarting = true;
             self.send(Request::Restart, Pending::Restart);
         }
@@ -99,7 +106,7 @@ impl Flow {
     }
 
     fn repair_done_page(&self, job: RepairJob) -> Page {
-        let (line, next) = if self.repair.restarting {
+        let (line, next) = if self.repair_restarting() {
             (repair::RESTARTING, None)
         } else {
             (

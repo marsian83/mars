@@ -62,27 +62,34 @@ either way, so there is no boot entry for it.
   the finish screen. Disk choices lock once confirmed. A refused Finish that names missing
   answers goes to the first of them. Whether the recovery key is saved is read from `needs`;
   when it no longer holds `recovery_key_saved`, Enter on the key just goes on.
-- Placing fills every form from `answer_values`, and entering a step fills its form again, so
-  Esc sends nothing and an unsent edit is dropped on the way back. Review and Confirm are
-  built from what the engine holds (`answer_values`, the answers' status, the plan), never from
-  the forms: Confirm's title, sizes and typed word come from the plan's root partition and
-  `beside.shrink`.
-- A reply acts only while the step that sent its request is still shown; one that lands after
-  the engine moved the page (a failure, a cancel) is dropped.
+- Placing fills every form from `answer_values`. Esc sends nothing: it fills the page it leaves
+  again from `answer_values` and clears that page's secrets (the same rule as the GUI's Back),
+  so an unsent edit is dropped. Review and Confirm are built from what the engine holds
+  (`answer_values`, the answers' status, the plan), never from the forms: a Review value shows
+  only for a valid answer, with the recorded id when the catalog can't name it; Confirm's title,
+  sizes and typed word come from the plan's root partition and `beside.shrink`, and both name
+  the shrunk partition the same way.
+- A reply always clears the secrets it carried and shows its result (a saved log, a refused
+  field); only moving on waits for the step that sent it to still be shown, so one that lands
+  after the engine moved the page (a failure, a cancel) moves nothing.
 - The account is kept when its names equal the engine's `user` and that answer is valid: then
   Enter goes on without the password. Any other change needs the password typed twice again.
   The login password is cleared once the engine accepts it, so "Use my password" asks
   `check_passphrase{same_as_login}` to measure the stored one and sends
-  `disk_passphrase_same_as_login{accept_weak}`. A weak or untypable passphrase shows each
-  warning that applies, and the second Enter accepts exactly those.
+  `disk_passphrase_same_as_login{accept_weak}`. A login password the start screen can't type
+  can't be used: the page says so and Enter waits. A weak or untypable passphrase shows each
+  warning that applies, and the second Enter accepts exactly those. A passphrase of its own the
+  engine already holds as valid goes on with an empty field, sending nothing.
 - `TextField` keeps its text in one zeroed-on-drop buffer of fixed capacity and refuses input
   past it, so typing never leaves a copy of a secret in a freed allocation.
 - While the state says the engine is busy, or a request that holds the page is out, Enter and
   Esc wait, so no reply lands on a page that was left.
 - Ctrl+X cancels the install whenever the state's `can_cancel` holds after Confirm (the
-  questions and the finish wait), and on a failure that offers Cancel. A failure's Enter is
-  Retry, else Cancel, else power off; `S` saves the log, only to the engine's `log_targets`.
-  Cancel is a control chord because the question pages type letters.
+  questions and the finish wait), and on a failure that offers Cancel. It asks first: the
+  status line asks, and a second Ctrl+X or Enter sends `cancel`; any other key drops the
+  question. A failure's Enter is Retry, else Cancel (then the Ctrl+X hint is left out), else
+  power off; `S` saves the log, only to the engine's `log_targets`. Cancel is a control chord
+  because the question pages type letters.
 
 ## Repair
 
@@ -93,7 +100,8 @@ either way, so there is no boot entry for it.
   sends `leave`; the actions page leaves with `L`. A front end that joins mid-repair opens at
   the task, the actions or the list, by what the state holds.
 - An undo with "Restart when it's set up" sends `when: now`; the engine restarts the machine
-  itself once it is done. Undo point dates are shown in the live system's zone (UTC when it
+  itself once it is done, so the finished task says "Restarting…" and offers neither Restart
+  nor Back. So does any task while the state's `busy` is `power`. Undo point dates are shown in the live system's zone (UTC when it
   has none).
 - Open a terminal: the engine runs the root shell on a free VT of its own and switches to it.
   While `repair.terminal.open` holds, this front end says which screen it is on and takes only

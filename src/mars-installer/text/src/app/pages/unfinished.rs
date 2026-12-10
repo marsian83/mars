@@ -1,5 +1,6 @@
 use mars_install_proto::Request;
 use mars_install_proto::UnfinishedAction;
+use mars_install_proto::UnfinishedStage;
 
 use crate::app::flow::Flow;
 use crate::app::pending::Pending;
@@ -77,6 +78,7 @@ impl Flow {
     #[must_use]
     pub(in crate::app) fn unfinished_page(&self) -> Page {
         let found = self.engine.unfinished.as_ref();
+        let stage = found.map_or(UnfinishedStage::NothingChanged, |found| found.stage);
         let action = self.unfinished_action();
         let mut rows: Vec<Row> = self
             .offers()
@@ -89,8 +91,9 @@ impl Flow {
                     ("( ) ", Tone::Plain)
                 };
                 Row::of(vec![
-                    Para::text(&format!("{mark}{}", words::action_name(*offer)), tone),
-                    Para::text(words::action_line(*offer), Tone::Quiet).indented(SUB_INDENT),
+                    Para::text(&format!("{mark}{}", words::action_name(stage, *offer)), tone),
+                    Para::text(words::action_line(stage, *offer), Tone::Quiet)
+                        .indented(SUB_INDENT),
                 ])
                 .focused_if(chosen)
             })
