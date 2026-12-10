@@ -146,7 +146,7 @@ echo $talk > {dir}/talks
 if [ -e {dir}/script-$talk ]; then
   while IFS= read -r line; do
     case "$line" in
-      "until "*) until [ -e "{dir}/${{line#until }}" ]; do sleep 0.02; done ;;
+      "until "*) until [ -e "{dir}/${{line#until }}" ]; do kill -0 $PPID 2>/dev/null || exit 0; sleep 0.02; done ;;
       SUCCESS) echo SUCCESS; exit 0 ;;
       *) echo "$line" ;;
     esac
