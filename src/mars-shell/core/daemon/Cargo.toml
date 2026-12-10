@@ -9,6 +9,7 @@ publish.workspace = true
 mars-core-kit.workspace = true
 mars-core-inbox.workspace = true
 mars-core-media.workspace = true
+mars-core-vpn.workspace = true
 mars-core-wifi.workspace = true
 mars-core-proto.workspace = true
 mars-fetch.workspace = true

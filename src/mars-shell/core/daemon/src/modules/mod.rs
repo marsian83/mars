@@ -65,7 +65,6 @@ mod trash;
 mod undone;
 mod users;
 mod viewer;
-mod vpn;
 pub(super) mod wallpaper;
 mod welcome;
 mod windows;
@@ -75,6 +74,7 @@ use std::sync::Arc;
 use crate::module::Module;
 use mars_core_inbox::modules::inbox;
 use mars_core_media::modules::media;
+use mars_core_vpn::modules::vpn;
 use mars_core_wifi::modules::wifi;
 
 use crate::options::{Options, Profile};

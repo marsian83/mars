@@ -8,7 +8,7 @@ mod importing;
 mod keeper;
 mod keeping;
 mod lookups;
-pub(super) mod model;
+pub mod model;
 mod one_change;
 mod page;
 mod root_helper;
@@ -59,7 +59,7 @@ const QUICK_VERBS: [&str; 5] = [
     "vpn.untrust",
 ];
 
-pub(super) struct Vpn;
+pub struct Vpn;
 
 impl Module for Vpn {
     fn id(&self) -> &'static str {
