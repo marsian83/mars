@@ -57,6 +57,7 @@ mod terminal;
 mod test;
 pub(super) mod theme;
 mod trash;
+mod tripwire;
 mod undone;
 mod viewer;
 pub(super) mod wallpaper;
@@ -161,6 +162,7 @@ fn every_module(quieters: &Quieters) -> Vec<Arc<dyn Module>> {
 
 fn machine_modules() -> Vec<Arc<dyn Module>> {
     vec![
+        Arc::new(tripwire::Tripwire),
         Arc::new(users::Users),
         Arc::new(region::Region),
         Arc::new(firewall::Firewall),

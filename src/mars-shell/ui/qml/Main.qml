@@ -119,6 +119,7 @@ QtObject {
         PanelSlot { id: setupSlot; name: "setup"; Setup {} },
         PanelSlot { name: "welcome"; Welcome {} },
         PanelSlot { id: polkitSlot; name: "polkit"; Polkit {} },
+        PanelSlot { id: tripwireSlot; name: "tripwire"; Tripwire {} },
         PanelSlot { id: pickerSlot; name: "picker"; releaseMs: 0; onReleased: prompts.pickNext(); Picker {} },
         Topic {
             name: "setup"
@@ -150,6 +151,8 @@ QtObject {
             onListChanged: {
                 if (list.some(p => p.kind === "auth"))
                     polkitSlot.open([])
+                if (list.some(p => p.kind === "group.added"))
+                    tripwireSlot.open([])
                 pickNext()
             }
         },

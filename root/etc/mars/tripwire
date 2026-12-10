@@ -1,0 +1,425 @@
+#!/usr/bin/python3 -I
+"""Tripwire: a person is asked about every group their account gains, so access is never
+granted in silence (an installer run with sudo adding them to docker, input, wheel...).
+
+  tripwire scan             mars-tripwire-scan.service: when /etc/group or /etc/gshadow change
+                            (mars-tripwire-scan.path), at every boot and after each root/apply.sh.
+                            Compares each person's groups with KNOWN: a group gained becomes a
+                            change waiting in that account's PENDING (with when it was seen); a
+                            group lost takes its change away and is only logged. /etc/group and
+                            /etc/gshadow changed while it ran start it again. The first scan
+                            records what is there and asks nothing. A new account's groups are
+                            taken as they are (who made the account chose them), and so are those
+                            of an account whose entry in KNOWN can't be read.
+  tripwire add USER GROUP   as root, by root/apply.sh for a group Mars adds on purpose: gpasswd
+                            -a, and GROUP recorded in USER's KNOWN in the same hold of the lock, so
+                            the scan the change starts finds it known and asks nothing.
+  tripwire serve            mars-tripwire.socket runs this once per connection; anyone may connect.
+                            It reads one line and answers one line, about the caller's own account
+                            only (SO_PEERCRED's uid):
+                              confirm GROUP   the change is answered: it was them
+                              undo GROUP      the account leaves GROUP (gpasswd -d), and the
+                                              change is answered
+                            GROUP is any name /etc/group can hold (1-64 bytes, no space, ':' or
+                            ','); what gates it is that the account has a change to it waiting, so
+                            this never removes the account from any other group and never acts on
+                            another account. The answer is a fixed code, never text for a person:
+                              ok confirmed | ok removed
+                              refused not-a-request | refused not-a-person |
+                              refused not-set-up | refused not-pending
+                              failed undo     (gpasswd's own words go to the journal)
+
+A person is an account with a uid from UID_MIN to UID_MAX of /etc/login.defs. Two names sharing a
+uid (an alias) are refused and logged: neither is followed or answered for until one goes, and the
+uid's changes waiting are taken away (no answer could be taken) and asked again once one goes. A group
+counts when the account is listed as a member of it in /etc/group or /etc/gshadow (the list newgrp
+reads); the primary group (usermod -g) is not followed. A new membership takes effect at the
+account's next login, so a change undone before then never took effect.
+
+STATE is root's and readable by all (group memberships are public in /etc/group):
+  known.json          {USER: {"uid": UID, "groups": [GROUP...]}}, what the last scan saw, with
+                      add's and undo's own changes
+  users/UID/pending   [{"group": GROUP, "at": SECONDS}], the account's changes waiting for an
+                      answer; mars-core follows it and asks. The folder is made for every person
+                      at each scan, so core can watch it before anything is waiting.
+Every file is written whole (mars_files.written); scan, add and serve each hold the flock on STATE
+(mars_files.locked) while they read and write it, so add's and undo's own change of /etc/group
+(which starts a scan) is never taken as a new change.
+
+What this does not stop: root can stop the watcher or write the files first, and a program
+running as the person can answer confirm for them. It is a tripwire, not a lock.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from mars_files import locked, written  # noqa: E402
+from mars_socket import peer_uid, request  # noqa: E402
+
+PASSWD = "/etc/passwd"
+GROUP = "/etc/group"
+GSHADOW = "/etc/gshadow"
+LOGIN_DEFS = "/etc/login.defs"
+STATE = "/var/lib/mars-tripwire"
+KNOWN = "known.json"
+USERS = "users"
+PENDING = "pending"
+UIDS = (1000, 60000)
+NAME_BYTES = 64
+REQUEST_BYTES = len("confirm ") + NAME_BYTES + 1
+REQUEST_WITHIN_SECONDS = 2
+SCAN_ROUNDS = 5
+NAME = re.compile(r"[^\s:,]+")
+CONFIRM, UNDO = "confirm", "undo"
+CONFIRMED = "ok confirmed"
+REMOVED = "ok removed"
+NOT_A_REQUEST = "refused not-a-request"
+NOT_A_PERSON = "refused not-a-person"
+NOT_SET_UP = "refused not-set-up"
+NOT_PENDING = "refused not-pending"
+UNDO_FAILED = "failed undo"
+
+os.environ.update(PATH="/usr/bin", LC_ALL="C")
+
+
+def read_text(path: str) -> str:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return ""
+    with open(fd, encoding="utf-8", errors="replace") as opened:
+        return opened.read()
+
+
+def is_name(text) -> bool:
+    """A user or group name as a request line can carry it: 1-64 bytes, no space, ':' or ','."""
+    return (isinstance(text, str) and NAME.fullmatch(text) is not None
+            and len(text.encode("utf-8", "replace")) <= NAME_BYTES)
+
+
+def uid_range() -> tuple[int, int]:
+    """UID_MIN and UID_MAX from /etc/login.defs, or UIDS where it doesn't say (or says nonsense)."""
+    found = dict(zip(("UID_MIN", "UID_MAX"), UIDS))
+    for line in read_text(LOGIN_DEFS).splitlines():
+        words = line.split()
+        if len(words) == 2 and words[0] in found and words[1].isdigit():
+            found[words[0]] = int(words[1])
+    first, last = found["UID_MIN"], found["UID_MAX"]
+    return (first, last) if 1 <= first <= last else UIDS
+
+
+def fields(text: str) -> list[list[str]]:
+    return [line.split(":") for line in text.splitlines() if line and not line.startswith("#")]
+
+
+def listed_people(passwd: str) -> dict[str, int]:
+    """Every name with a person's uid, aliases included: name to uid."""
+    first, last = uid_range()
+    found = {}
+    for entry in fields(passwd):
+        if len(entry) < 3 or not entry[2].isdigit():
+            continue
+        uid = int(entry[2])
+        if first <= uid <= last:
+            found[entry[0]] = uid
+    return found
+
+
+def aliased(listed: dict[str, int]) -> dict[int, list[str]]:
+    """The uids more than one name shares, with those names."""
+    names: dict[int, list[str]] = {}
+    for name, uid in listed.items():
+        names.setdefault(uid, []).append(name)
+    return {uid: sorted(shared) for uid, shared in names.items() if len(shared) > 1}
+
+
+def people(listed: dict[str, int]) -> dict[str, int]:
+    """The accounts that are people, one name per uid: a uid two names share is left out."""
+    shared = aliased(listed)
+    return {name: uid for name, uid in listed.items() if uid not in shared}
+
+
+def members(text: str) -> dict[str, set[str]]:
+    """Each group's listed members, from /etc/group or /etc/gshadow (both list them fourth)."""
+    listed: dict[str, set[str]] = {}
+    for entry in fields(text):
+        if len(entry) < 4:
+            continue
+        listed.setdefault(entry[0], set()).update(name for name in entry[3].split(",") if name)
+    return listed
+
+
+def accounts(found: dict[str, int] | None = None) -> dict[str, dict]:
+    """Every person's uid and groups as the files say now."""
+    if found is None:
+        found = people(listed_people(read_text(PASSWD)))
+    groups = {name: {"uid": uid, "groups": set()} for name, uid in found.items()}
+    for listed in (members(read_text(GROUP)), members(read_text(GSHADOW))):
+        for group, names in listed.items():
+            for name in names & groups.keys():
+                groups[name]["groups"].add(group)
+    return groups
+
+
+def state(*parts: str) -> str:
+    return os.path.join(STATE, *parts)
+
+
+def read_json(path: str):
+    text = read_text(path)
+    if text == "":
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+def json_written(path: str, value) -> None:
+    written(path, json.dumps(value, sort_keys=True) + "\n", 0o644)
+
+
+def user_folder(uid: int) -> str:
+    return state(USERS, str(uid))
+
+
+def pending_of(uid: int) -> list[dict]:
+    found = read_json(os.path.join(user_folder(uid), PENDING))
+    if not isinstance(found, list):
+        return []
+    return [entry for entry in found if isinstance(entry, dict) and isinstance(entry.get("group"), str)
+            and type(entry.get("at")) is int]
+
+
+def pending_written(uid: int, changes: list[dict]) -> None:
+    folder = user_folder(uid)
+    os.makedirs(folder, mode=0o755, exist_ok=True)
+    json_written(os.path.join(folder, PENDING), changes)
+
+
+def log(line: str) -> None:
+    print(f"tripwire: {line}", file=sys.stderr)
+
+
+def recorded(entry) -> dict | None:
+    """A known.json entry that can be compared with: {"uid": INT, "groups": [STR...]}."""
+    if not isinstance(entry, dict) or type(entry.get("uid")) is not int:
+        return None
+    groups = entry.get("groups")
+    if not isinstance(groups, list) or not all(isinstance(group, str) for group in groups):
+        return None
+    return entry
+
+
+def known_as_saved(found: dict[str, dict]) -> dict[str, dict]:
+    return {name: {"uid": account["uid"], "groups": sorted(account["groups"])}
+            for name, account in found.items()}
+
+
+def first_look(found: dict[str, dict]) -> None:
+    for account in found.values():
+        os.makedirs(user_folder(account["uid"]), mode=0o755, exist_ok=True)
+    json_written(state(KNOWN), known_as_saved(found))
+    log(f"first look: {len(found)} accounts' groups recorded, nothing asked")
+
+
+def before_of(name: str, uid: int, groups: set[str], known: dict) -> tuple[set[str], bool]:
+    """The groups NAME had at the last scan, and whether it is the same account: a name not known,
+    known with another uid (a uid reused for a new account) or known unreadably is new."""
+    if name not in known:
+        log(f"new account {name} ({uid}) with groups {sorted(groups)}")
+        return groups, False
+    entry = recorded(known[name])
+    if entry is None:
+        log(f"known.json's entry for {name} can't be read: {name} ({uid}) is taken as a new account")
+        return groups, False
+    if entry["uid"] != uid:
+        log(f"{name} is a new account ({uid}, was {entry['uid']}) with groups {sorted(groups)}")
+        return groups, False
+    return set(entry["groups"]), True
+
+
+def changes_for(name: str, account: dict, known: dict, now: int) -> list[dict]:
+    uid = account["uid"]
+    groups = account["groups"]
+    before, same = before_of(name, uid, groups, known)
+    waiting = [change for change in pending_of(uid) if change["group"] in groups] if same else []
+    asked = {change["group"] for change in waiting}
+    for group in sorted(before - groups):
+        log(f"{name} left {group}")
+    for group in sorted(groups - before - asked):
+        waiting.append({"group": group, "at": now})
+        if is_name(group):
+            log(f"{name} joined {group}: {name} is asked")
+        else:
+            log(f"{name} joined {group!r}: {name} is asked, but no request can name it")
+    return waiting
+
+
+def stamps() -> list[tuple[int, int, int] | None]:
+    """What tells a change of /etc/group or /etc/gshadow: each file's inode, mtime and size."""
+    found = []
+    for path in (GROUP, GSHADOW):
+        try:
+            seen = os.stat(path, follow_symlinks=False)
+        except FileNotFoundError:
+            found.append(None)
+            continue
+        found.append((seen.st_ino, seen.st_mtime_ns, seen.st_size))
+    return found
+
+
+def aliases_dropped(listed: dict[str, int], known: dict) -> None:
+    """A uid two names share has nothing waiting, as a reused uid starts empty: no answer for it
+    could be taken. Its changes leave KNOWN's entry too, so once one name goes they are asked again."""
+    for uid, names in aliased(listed).items():
+        log(f"uid {uid} has several names ({', '.join(names)}): none of them is followed")
+        waiting = {change["group"] for change in pending_of(uid)}
+        if not waiting:
+            continue
+        for name in names:
+            entry = recorded(known.get(name))
+            if entry is not None and entry["uid"] == uid:
+                entry["groups"] = [group for group in entry["groups"] if group not in waiting]
+        pending_written(uid, [])
+
+
+def scanned() -> None:
+    now = int(time.time())
+    listed = listed_people(read_text(PASSWD))
+    found = accounts(people(listed))
+    known = read_json(state(KNOWN))
+    if not isinstance(known, dict):
+        first_look(found)
+        return
+    aliases_dropped(listed, known)
+    for name, account in found.items():
+        uid = account["uid"]
+        waiting = changes_for(name, account, known, now)
+        if waiting != pending_of(uid) or not os.path.isdir(user_folder(uid)):
+            pending_written(uid, waiting)
+    saved = known_as_saved(found)
+    uids = set(listed.values())
+    for name, before in known.items():
+        if name in found:
+            continue
+        if name in listed:
+            saved[name] = before
+            continue
+        entry = recorded(before)
+        if entry is not None and entry["uid"] not in uids:
+            shutil.rmtree(user_folder(entry["uid"]), ignore_errors=True)
+        log(f"account {name} is gone")
+    json_written(state(KNOWN), saved)
+
+
+def scan() -> int:
+    """A change made while a scan runs starts no new one (systemd merges the trigger into the
+    running start job), so the files are looked at again before the lock goes and the scan runs
+    again while they moved, SCAN_ROUNDS times at most."""
+    with locked(STATE):
+        for _ in range(SCAN_ROUNDS):
+            before = stamps()
+            scanned()
+            if stamps() == before:
+                return 0
+        log(f"/etc/group kept changing through {SCAN_ROUNDS} scans: the next change is looked at")
+    return 0
+
+
+def gpasswd(flag: str, name: str, group: str) -> subprocess.CompletedProcess:
+    """gpasswd -a or -d: NAME is the option's own argument, so the -- goes before GROUP."""
+    return subprocess.run(["gpasswd", flag, name, "--", group], stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, check=False)
+
+
+def add(name: str, group: str) -> int:
+    if not is_name(name) or not is_name(group):
+        print(__doc__, file=sys.stderr)
+        return 2
+    with locked(STATE):
+        done = gpasswd("-a", name, group)
+        if done.returncode != 0:
+            print(done.stderr, end="", file=sys.stderr)
+            return 1
+        known = read_json(state(KNOWN))
+        if not isinstance(known, dict):
+            return 0
+        entry = recorded(known.get(name))
+        if entry is not None and group not in entry["groups"]:
+            entry["groups"] = sorted([*entry["groups"], group])
+            json_written(state(KNOWN), known)
+    return 0
+
+
+def left_group(name: str, group: str) -> bool:
+    """gpasswd -d, then the files read again: True only once the account is in no list of GROUP."""
+    done = gpasswd("-d", name, group)
+    if group in accounts({name: 0})[name]["groups"]:
+        said = done.stderr.strip().splitlines()
+        log(f"{name} couldn't leave {group}: {said[-1] if said else f'gpasswd exited {done.returncode}'}")
+        return False
+    return True
+
+
+def answered(word: str, group: str, uid: int) -> str:
+    name = next((found for found, found_uid in people(listed_people(read_text(PASSWD))).items()
+                 if found_uid == uid), None)
+    if name is None:
+        return NOT_A_PERSON
+    known = read_json(state(KNOWN))
+    if not isinstance(known, dict):
+        return NOT_SET_UP
+    waiting = pending_of(uid)
+    change = next((entry for entry in waiting if entry["group"] == group), None)
+    if change is None:
+        return NOT_PENDING
+    if word == UNDO:
+        if not left_group(name, group):
+            return UNDO_FAILED
+        entry = recorded(known.get(name))
+        if entry is not None:
+            entry["groups"] = [kept for kept in entry["groups"] if kept != group]
+            json_written(state(KNOWN), known)
+        log(f"{name} undid joining {group}")
+    else:
+        log(f"{name} confirmed joining {group}")
+    waiting.remove(change)
+    pending_written(uid, waiting)
+    return REMOVED if word == UNDO else CONFIRMED
+
+
+def answer(line: str, caller_uid) -> str:
+    """caller_uid is asked only once the line is a request."""
+    words = line.split()
+    if len(words) != 2 or words[0] not in (CONFIRM, UNDO) or not is_name(words[1]):
+        return NOT_A_REQUEST
+    uid = caller_uid()
+    first, last = uid_range()
+    if not first <= uid <= last:
+        return NOT_A_PERSON
+    with locked(STATE):
+        return answered(words[0], words[1], uid)
+
+
+def main(args: list[str]) -> int:
+    if args == ["scan"]:
+        return scan()
+    if args == ["serve"]:
+        line = request(REQUEST_BYTES, whole_line=True, within=REQUEST_WITHIN_SECONDS, encoding="utf-8")
+        print(answer(line, peer_uid))
+        return 0
+    if len(args) == 3 and args[0] == "add":
+        return add(args[1], args[2])
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -13,6 +13,7 @@ use crate::mailbox::CmdError;
 
 const DONE: &str = "ok";
 const DENIED: &str = "denied";
+const REFUSED: &str = "refused";
 const FAILED: &str = "failed";
 const SECRET_UNREADABLE: &str = "The answer from the root side couldn't be read.";
 const SOCKET_POLL_LIMIT_INTERVAL_SEC: Duration = Duration::from_secs(10);
@@ -31,6 +32,12 @@ pub enum RootFailure {
     Unanswered,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Code<'answer> {
+    Refused(&'answer str),
+    Failed(&'answer str),
+}
+
 pub struct Wording {
     pub not_set_up: &'static str,
     pub denied: &'static str,
@@ -47,6 +54,18 @@ impl RootFailure {
             error.kind(),
             ErrorKind::NotFound | ErrorKind::ConnectionRefused | ErrorKind::PermissionDenied
         )
+    }
+
+    #[must_use]
+    pub fn code(&self) -> Option<Code<'_>> {
+        let RootFailure::Refused(answer) = self else {
+            return None;
+        };
+        match answer.split_once(' ')? {
+            (REFUSED, code) => Some(Code::Refused(code)),
+            (FAILED, code) => Some(Code::Failed(code)),
+            _ => None,
+        }
     }
 
     #[must_use]
@@ -304,6 +323,20 @@ mod tests {
             told_secret(socket, "password", WITHIN)
         });
         assert_eq!(told.unwrap(), "{\"password\":\"p w\"}");
+    }
+
+    #[test]
+    fn a_coded_refusal_or_failure_reads_as_its_code() {
+        let (_, refused) = asked_and_told("code-refused", "refused not-pending\n");
+        assert_eq!(
+            refused.unwrap_err().code(),
+            Some(Code::Refused("not-pending"))
+        );
+        let (_, failed) = asked_and_told("code-failed", "failed undo\n");
+        assert_eq!(failed.unwrap_err().code(), Some(Code::Failed("undo")));
+        let (_, worded) = asked_and_told("code-none", "Invalid argument\n");
+        assert_eq!(worded.unwrap_err().code(), None);
+        assert_eq!(RootFailure::Unanswered.code(), None);
     }
 
     #[test]

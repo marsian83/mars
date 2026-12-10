@@ -1,0 +1,52 @@
+[Unit]
+Description=mars tripwire: one answer
+Documentation=file:///etc/mars/tripwire
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/etc/mars/tripwire serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# The request comes within 2 s (/etc/mars/tripwire); the rest is a wait on the lock and gpasswd
+TimeoutStartSec=15
+# Undo runs gpasswd -d, which writes /etc/group and /etc/gshadow by lock files, temp files and
+# backups beside them and renames them into place, so /etc itself has to be writable (the change
+# must land in the real /etc). The files and folders below that grant root are bind-mounted
+# read-only over it, which narrows what a fault here could write but doesn't close it: a file
+# that doesn't exist yet (/etc/ld.so.preload) can't be made read-only and could still be made.
+# The rest is its StateDirectory
+StateDirectory=mars-tripwire
+StateDirectoryMode=0755
+ProtectSystem=strict
+ReadWritePaths=/etc
+ReadOnlyPaths=-/etc/mars -/etc/systemd -/etc/sudoers -/etc/sudoers.d -/etc/pam.d -/etc/polkit-1
+ReadOnlyPaths=/etc/passwd -/etc/shadow -/etc/security -/etc/profile -/etc/profile.d
+ReadOnlyPaths=-/etc/environment -/etc/pacman.conf -/etc/pacman.d -/etc/ld.so.conf -/etc/ld.so.conf.d
+ReadOnlyPaths=-/etc/ld.so.cache -/etc/ld.so.preload -/etc/modprobe.d -/etc/udev -/etc/ssh
+ReadOnlyPaths=-/etc/crontab -/etc/cron.d -/etc/xdg -/etc/login.defs -/etc/doas.conf
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+NoNewPrivileges=yes
+# The files are root's, so root writes them by their owner bits (gshadow is 0600) and needs no
+# CAP_DAC_OVERRIDE or CAP_FOWNER; CAP_CHOWN for gpasswd's fchown of its new file, CAP_AUDIT_WRITE
+# for its audit record (sent over AF_NETLINK; a refused one doesn't stop it)
+CapabilityBoundingSet=CAP_CHOWN CAP_AUDIT_WRITE
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

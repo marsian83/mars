@@ -1,0 +1,22 @@
+[Unit]
+Description=mars tripwire: a person's answers about groups their account gained
+Documentation=file:///etc/mars/tripwire
+
+[Socket]
+ListenStream=/run/mars/tripwire.sock
+# anyone may connect: /etc/mars/tripwire answers only about the caller's own account
+# (SO_PEERCRED), and only for a change waiting for it, so the most a caller can do is confirm
+# or take back a group its own account was just given
+SocketMode=0666
+DirectoryMode=0755
+Accept=yes
+# Twenty answers in any 10 s: a person answers a handful at most, while a runaway client can't
+# keep root busy. One at a time from one account (answers wait on the same lock anyway), so one
+# account can't take every place; four in all.
+PollLimitIntervalSec=10s
+PollLimitBurst=20
+MaxConnectionsPerSource=1
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

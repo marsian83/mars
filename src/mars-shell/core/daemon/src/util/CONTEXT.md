@@ -184,13 +184,20 @@ when the service's name changes owner. A burst of signals within 5 ms is one upd
   the connection away past the socket's MaxConnections. `RootFailure::to_cmd_error` answers
   every failure in the module's own `Wording` (not set up, `denied`, unanswered; the helper's
   reason as it is otherwise); `is_passing` is silence or a broken reach that may not happen
-  again. `READ_WITHIN` and `PASSWORD_ASK_WITHIN` sit just past the units' PollLimitIntervalSec
+  again. A helper that answers in fixed codes (`refused CODE`, `failed CODE`: the tripwire)
+  is read with `RootFailure::code`, and its module maps each code to its own words, so the
+  helper's English (or a tool's stderr) never reaches the person. `READ_WITHIN` and `PASSWORD_ASK_WITHIN` sit just past the units' PollLimitIntervalSec
   (10 s) and TimeoutStartSec (6 min), the same in the `firewall` and `wifi-network` units:
   changing them in one means changing them in both, and the constants here.
 
 ## inotify (inotify.rs)
 
 Reads until EAGAIN so one wake-up returns every event the kernel has.
+
+`StateFileWatch` (state_file_watch.rs) follows one file in a folder that may not exist yet:
+the folder and the nearest of its ancestors that exists (normally its parent). When the next
+folder on the way comes, or that ancestor goes, it moves along the path, so a state folder made
+after core started (the first tripwire scan, a first install) is still picked up.
 
 ## Loading C libraries (dynamic_library.rs, libinput.rs)
 

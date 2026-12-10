@@ -32,6 +32,10 @@ for one device, or a root helper that hands over only the events needed):
   the bar's swipe pill (apply.sh says so); moving those to a helper would remove it.
 - `adm`, `systemd-journal` (all logs), `wireshark` (all traffic).
 - `network` (iwd over D-Bus: Wi-Fi only) is fine; apply.sh adds it for non-admin owners.
+- Every group Mars adds the owner to goes through apply.sh's `added_on_purpose`, which runs
+  `/etc/mars/tripwire add USER GROUP`: the add and its record as known in one hold of the
+  tripwire's lock. Any other add is put to the person as a question (Confirm or Undo), so a
+  plain `gpasswd -a` here would ask them about Mars's own change.
 
 ## Polkit
 
