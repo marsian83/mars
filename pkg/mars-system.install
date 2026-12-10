@@ -21,7 +21,6 @@ _mars_place() {
 # Each unit the preset names, preset once: new ones on an upgrade too, never one seen before
 _mars_presets() {
   local unit
-  mkdir -p "$_mars_state"
   touch "$_mars_preset_done"
   for unit in $(sed -n 's/^enable[[:space:]]\+\([^[:space:]]\+\).*/\1/p' \
     /usr/lib/systemd/system-preset/90-mars.preset); do
@@ -71,6 +70,7 @@ _mars_on_change() {
 }
 
 _mars_apply() {
+  mkdir -p "$_mars_state"
   systemd-sysusers
   systemd-tmpfiles --create /usr/lib/tmpfiles.d/mars-*.conf || true
   _mars_etc
