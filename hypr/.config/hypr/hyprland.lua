@@ -15,7 +15,8 @@ end
 mars_plugin_dir = mars_prefix .. "/lib/mars/plugins/"
 mars_libexec_dir = mars_prefix .. "/lib/mars/libexec/"
 -- A machine set up before the prefix loads these through ~/.local/share/mars/config/hypr (a link
--- into its checkout) until its next setup.sh moves it: plugins and helpers where it has them
+-- into its checkout) until mars-first-login moves it at the next login: plugins and helpers where
+-- it has them
 if mars_hypr_dir == os.getenv("HOME") .. "/.local/share/mars/config/hypr/" then
     mars_plugin_dir = os.getenv("HOME") .. "/.local/share/mars/plugins/"
     mars_libexec_dir = mars_hypr_dir .. "../../../mars/.local/share/mars/libexec/"
