@@ -142,7 +142,11 @@ bind_command() {
   local arg
   arg=$(hyprctl binds -j 2>/dev/null |
     jq -r 'first(.[] | select((.description // "") | test("^Apply")) | .arg // empty)' 2>/dev/null)
-  if [ -n "$arg" ] && [[ $arg != *function* ]] && [[ $arg != *lua* ]]; then echo "$arg"; return; fi
+  # a Lua bind's arg is a function, or the number of its reference
+  if [ -n "$arg" ] && [[ $arg != *function* ]] && [[ $arg != *lua* ]] && [[ ! $arg =~ ^[0-9]+$ ]]; then
+    echo "$arg"
+    return
+  fi
   if [ -s "$dir/bind.cmd" ] && [ "$(cat "$dir/bind.pid" 2>/dev/null)" = "$(hypr_pid)" ]; then
     cat "$dir/bind.cmd"
     return
