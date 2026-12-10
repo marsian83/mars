@@ -1,0 +1,437 @@
+#!/usr/bin/env bash
+# The migration's checks, run on the test machine as the account whose session it is (over SSH:
+# the session's environment is read from its user manager). tests/migrate/run copies it to
+# ~/migrate and calls the phases in order; state goes to ~/migrate.
+#   check wait                    the session up (Hyprland, mars-core, mars-ui)
+#   check unlock                  types the password from stdin at the lock screen, if locked
+#   check record NAME             what the session is now: Hyprland's pid, units, plugins,
+#                                 old home copies, links into the checkout, the update key
+#   check pull COMMIT             ~/stow to COMMIT as `git pull` would; Hyprland reloads its
+#                                 settings from the checkout and has to survive it
+#   check setup NAME [strict]     setup.sh as SUPER+SHIFT+R runs it (Hyprland's exec_cmd);
+#                                 a password prompt is answered with stdin's password, or
+#                                 with strict, is a FAIL (and cancelled)
+#   check updated                 after the update, against record "before"
+#   check lock                    hypridle's lock command locks; stdin's password unlocks
+#   check keybind                 the launcher key's command opens and closes the launcher
+#   check again                   the second run, against record "updated": nothing restarted
+#   check boot                    after the reboot: the session, units, plugins, user files
+#   check copies-gone             no old home copies left
+# Prints PASS, FAIL (exit 1) and note lines.
+set -uo pipefail
+phase=${1:?usage: check PHASE [ARG...]}
+shift
+dir=~/migrate
+mkdir -p "$dir"
+failed=0
+pass() { printf 'PASS  %s\n' "$1"; }
+fail() { printf 'FAIL  %s%s\n' "$1" "${2:+: $2}"; failed=1; }
+note() { printf 'note  %s%s\n' "$1" "${2:+: $2}"; }
+expect() { # NAME COMMAND...
+  local name=$1
+  shift
+  if "$@" >/dev/null 2>&1; then pass "$name"; else fail "$name"; fi
+}
+indented() { printf '\n%s' "$(head -20 <<<"$1" | sed 's/^/      /')"; }
+lines() { # NAME TEXT: PASS when TEXT is empty
+  if [ -z "$2" ]; then pass "$1"; else fail "$1" "$(indented "$2")"; fi
+}
+poll() { # SECONDS COMMAND...
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@" >/dev/null 2>&1; do
+    [ $SECONDS -lt $deadline ] || return 1
+    sleep 0.2
+  done
+}
+
+session_env() {
+  eval "$(systemctl --user show-environment |
+    grep -E '^(XDG_RUNTIME_DIR|WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE|MARS_PREFIX)=' | sed 's/^/export /')"
+}
+session_env
+# the prefix the session runs from; before the move there is none (Mars lives in home)
+prefix=${MARS_PREFIX:-}
+[ -n "$prefix" ] || { [ -d ~/.local/share/mars/dev ] && prefix=~/.local/share/mars/dev; }
+real_prefix=$( [ -n "$prefix" ] && readlink -f "$prefix")
+ctl() {
+  local c
+  for c in "$prefix/bin/mars-core-ctl" ~/.local/bin/mars-core-ctl; do
+    [ -x "$c" ] && { "$c" "$@"; return; }
+  done
+  mars-core-ctl "$@"
+}
+shell_cmd() {
+  local c
+  for c in "$prefix/bin/mars-shell" "$prefix/lib/mars/bin/mars-shell" ~/.local/share/mars/bin/mars-shell; do
+    [ -x "$c" ] && { "$c" "$@"; return; }
+  done
+  mars-shell "$@"
+}
+hypr_pid() { pgrep -u "$USER" -xo Hyprland; }
+is_locked() { ctl snap session | jq -e --argjson l "$1" '.locked == $l and .compositor_locked == $l'; }
+has_layer() { hyprctl layers -j | jq -e --arg n "$1" 'any(.[].levels[][]; .namespace == $n)'; }
+no_layer() { hyprctl layers -j | jq -e --arg n "$1" 'all(.[].levels[][]; .namespace != $n)'; }
+has_window() { hyprctl clients -j | jq -e --arg c "$1" 'any(.[]; .class == $c)'; }
+type_password() { wtype -- "$1" && sleep 0.3 && wtype -k Return; }
+session_up() { hypr_pid && systemctl --user is-active -q mars-core.service mars-ui.service; }
+
+# Hyprland's plugins, as the files its process has mapped
+plugins() { # [PID]
+  local pid=${1:-$(hypr_pid)}
+  grep -oE '/[^ ]+/mars-[a-z0-9-]+\.so( \(deleted\))?$' "/proc/$pid/maps" 2>/dev/null | sort -u
+}
+units() { # every unit of Mars's and hypridle, with its state
+  systemctl --user list-units --all --plain --no-legend 'mars-*' 'hypridle.service' 'app-mars*' |
+    awk '{print $1, $3}' | sort
+}
+session_ids() { # Hyprland and the session's running services, as the processes they are now
+  printf 'Hyprland %s\n' "$(hypr_pid)"
+  local unit
+  for unit in $(systemctl --user list-units --type=service --state=running --plain --no-legend | cut -d' ' -f1); do
+    case $unit:$(systemctl --user show -P UnitFileState "$unit") in
+      mars-*:* | *:enabled | *:enabled-runtime | *:indirect) ;;
+      *) continue ;;
+    esac
+    printf '%s %s\n' "$unit" "$(systemctl --user show -P InvocationID "$unit")"
+  done
+}
+old_copies() { # what setup.sh used to install into home: real files, not links
+  find ~/.local/bin ~/.local/share/mars/libexec ~/.local/share/mars/plugins ~/.local/lib/mars \
+    -maxdepth 4 -type f 2>/dev/null | grep -E '/(mars-[^/]*|[^/]*\.so|qml/.*)$' | sort
+}
+# files under ~/.config/hypr whose real path is in the checkout: path, sha256, whether git keeps it
+repo_links() {
+  local f real rel tracked
+  find -L ~/.config/hypr -type f 2>/dev/null | sort | while IFS= read -r f; do
+    real=$(readlink -f "$f")
+    [[ $real == "$HOME/stow/"* ]] || continue
+    rel=${real#"$HOME/stow/"}
+    tracked=untracked
+    git -C ~/stow ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 && tracked=tracked
+    printf '%s %s %s\n' "${f#"$HOME/"}" "$(sha256sum <"$real" | cut -c1-64)" "$tracked"
+  done
+}
+# a global of the running Hyprland's Lua settings, written out by Hyprland itself
+hypr_lua_var() { # NAME
+  local file=$dir/lua-$1
+  rm -f "$file"
+  hyprctl eval "local f = io.open([[$file]], 'w'); if f then f:write(tostring($1 or '')); f:close() end" >/dev/null 2>&1
+  poll 2 test -e "$file" && cat "$file"
+}
+# the update key's command, as the settings Hyprland loaded have it
+bind_from_file() {
+  local file line loaded libexec
+  loaded=$(hypr_lua_var mars_hypr_dir)
+  for file in ${loaded:+"$loaded/bindings/utilities.lua"} ~/.config/hypr/bindings/utilities.lua \
+    ~/.local/share/mars/config/hypr/bindings/utilities.lua "$prefix/share/mars/hypr/bindings/utilities.lua" \
+    ~/stow/hypr/.config/hypr/bindings/utilities.lua; do
+    line=$(grep -m1 '"SUPER + SHIFT + R"' "$file" 2>/dev/null) || continue
+    if [[ $line =~ exec_cmd\(\"([^\"]+)\"\) ]]; then echo "${BASH_REMATCH[1]}"; return; fi
+    if [[ $line =~ mars_libexec_dir\ \.\.\ \"([^\"]+)\" ]]; then
+      libexec=$(hypr_lua_var mars_libexec_dir)
+      echo "${libexec:-${prefix:-/usr}/lib/mars/libexec/}${BASH_REMATCH[1]}"
+      return
+    fi
+  done
+  return 1
+}
+# what SUPER+SHIFT+R runs now: Hyprland's own list if it names the command, else the line in the
+# settings it loaded (captured before a pull that didn't make it reload)
+bind_command() {
+  local arg
+  arg=$(hyprctl binds -j 2>/dev/null |
+    jq -r 'first(.[] | select((.description // "") | test("^Apply")) | .arg // empty)' 2>/dev/null)
+  if [ -n "$arg" ] && [[ $arg != *function* ]] && [[ $arg != *lua* ]]; then echo "$arg"; return; fi
+  if [ -s "$dir/bind.cmd" ] && [ "$(cat "$dir/bind.pid" 2>/dev/null)" = "$(hypr_pid)" ]; then
+    cat "$dir/bind.cmd"
+    return
+  fi
+  capture_bind && cat "$dir/bind.cmd"
+}
+capture_bind() {
+  bind_from_file >"$dir/bind.cmd" && hypr_pid >"$dir/bind.pid" && return
+  rm -f "$dir/bind.cmd" "$dir/bind.pid"
+  return 1
+}
+journal() { # SINCE JOURNALCTL-ARGS...: one line per entry
+  local since=$1
+  shift
+  journalctl "$@" --since "@$since" --no-pager -o json 2>/dev/null |
+    jq -r '.MESSAGE | strings | split("\n")[0] | select(. != "")'
+}
+coredumps_done() { [ -z "$(systemctl list-units 'systemd-coredump@*' --state=active --plain --no-legend)" ]; }
+nothing_failed() { # [SINCE]
+  lines "no failed system units" "$(systemctl --failed --plain --no-legend 2>&1)"
+  lines "no failed user units" "$(systemctl --user --failed --plain --no-legend 2>&1)"
+  poll 30 coredumps_done || note "crash reports still being written after 30 s"
+  local since=${1:-$(date -d "$(uptime -s)" +%s)}
+  lines "no crashes (coredumps)" "$(journal "$since" MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1)"
+}
+runs_from_prefix() { # UNIT
+  local pid exe
+  pid=$(systemctl --user show -P MainPID "$1.service")
+  exe=$(readlink "/proc/$pid/exe" 2>/dev/null)
+  if [ -n "$real_prefix" ] && [[ $exe == "$real_prefix"/* || $exe == "$prefix"/* ]] && [[ $exe != *' (deleted)' ]]; then
+    pass "$1 runs from the prefix ($exe)"
+  else
+    fail "$1 runs from the prefix ($prefix)" "${exe:-no process}"
+  fi
+}
+shadowing() { # old copies in ~/.local/bin found first on the session's PATH
+  local path name
+  path=$(systemctl --user show-environment | sed -n 's/^PATH=//p')
+  for name in $(find ~/.local/bin -maxdepth 1 -name 'mars-*' \( -type f -o -type l \) -printf '%f\n' 2>/dev/null); do
+    case $(PATH=$path command -v "$name") in
+      "$HOME/.local/bin/$name") [ -n "$prefix" ] && [ -e "$prefix/bin/$name" ] && echo "$name" ;;
+    esac
+  done
+}
+slow_installs() { pgrep -u "$USER" -f 'src/mars-[a-z]+/(install|intel)\.sh'; }
+installs_done() { ! slow_installs; }
+hypr_events() { # Hyprland's events, one per line after "listening"
+  exec python3 -I -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+print("listening", flush=True)
+for line in s.makefile("rb"):
+    sys.stdout.buffer.write(line)
+    sys.stdout.flush()' "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
+}
+
+wait_up() {
+  if poll 300 session_up; then pass "session up (Hyprland $(hypr_pid), mars-core, mars-ui)"
+  else fail "session up" "Hyprland: $(hypr_pid || echo none), mars-core: $(systemctl --user is-active mars-core), mars-ui: $(systemctl --user is-active mars-ui)"; fi
+}
+
+unlock() {
+  local password
+  IFS= read -r password
+  if ! poll 20 is_locked true; then
+    is_locked false >/dev/null 2>&1 && { note "not locked: nothing to unlock"; return; }
+  fi
+  type_password "$password"
+  expect "the password unlocks the session" poll 15 is_locked false
+}
+
+record() {
+  local name=${1:?record NAME}
+  date +%s >"$dir/$name.time"
+  hypr_pid >"$dir/$name.hypr"
+  units >"$dir/$name.units"
+  session_ids >"$dir/$name.ids"
+  plugins >"$dir/$name.plugins"
+  hyprctl plugin list >"$dir/$name.plugin-list" 2>&1
+  old_copies >"$dir/$name.copies"
+  repo_links >"$dir/$name.links"
+  git -C ~/stow rev-parse HEAD >"$dir/$name.head"
+  [ "$(cat "$dir/bind.pid" 2>/dev/null)" = "$(hypr_pid)" ] || capture_bind
+  note "recorded $name" "Hyprland $(cat "$dir/$name.hypr"), $(wc -l <"$dir/$name.plugins") plugins, $(wc -l <"$dir/$name.copies") home copies, $(wc -l <"$dir/$name.links") files of ~/.config/hypr in the checkout, HEAD $(cut -c1-8 "$dir/$name.head")"
+}
+
+pull() {
+  local commit=${1:?pull COMMIT} before out events=$dir/pull-${1:0:8}.events listener
+  before=$(hypr_pid)
+  [ "$(cat "$dir/bind.pid" 2>/dev/null)" = "$before" ] || capture_bind
+  hypr_events >"$events" 2>/dev/null &
+  listener=$!
+  poll 5 grep -qx listening "$events"
+  # a person's git pull: the checkout moves while Hyprland runs, which reloads what it reads
+  if out=$(git -C ~/stow checkout -q -B main "$commit" 2>&1); then pass "checkout at ${commit:0:8}"
+  else fail "checkout at ${commit:0:8}" "$(indented "$out")"; kill "$listener"; return; fi
+  sleep 5
+  kill "$listener" 2>/dev/null
+  if grep -q '^configreloaded>>' "$events"; then
+    note "Hyprland reloaded its settings on the pull: SUPER+SHIFT+R is the new settings' key"
+    capture_bind || fail "the update key found in the reloaded settings"
+  fi
+  if [ "$(hypr_pid)" = "$before" ]; then pass "Hyprland survives the pull (pid $before)"
+  else fail "Hyprland survives the pull" "pid $before, now $(hypr_pid || echo none)"; fi
+  out=$(hyprctl configerrors 2>&1 | grep -v '^$')
+  lines "no config errors after the pull" "$out"
+}
+
+setup() {
+  local name=${1:?setup NAME} strict=${2:-} password= cmd started hypr shell pid
+  [ -n "$strict" ] || IFS= read -r password
+  local exit=$dir/setup-$name.exit events=$dir/setup-$name.events log=$dir/setup-$name.log listener
+  rm -f "$exit" "$exit.pid" "$exit.part"
+  cmd=$(bind_command) || { fail "the update key's command found"; return; }
+  note "SUPER+SHIFT+R runs" "$cmd"
+  printf '%s\n' "$cmd" >"$dir/setup-$name.cmd"
+  hypr_events >"$events" 2>/dev/null &
+  listener=$!
+  poll 5 grep -qx listening "$events" || note "couldn't listen to Hyprland's events"
+  hypr=$(hypr_pid) || { fail "setup.sh ($name) started from Hyprland" "no Hyprland"; return; }
+  date +%s >"$dir/setup-$name.time"
+  started=$(hyprctl dispatch "hl.dsp.exec_cmd([[echo \$\$ >'$exit.pid'; $cmd </dev/null >'$log' 2>&1; echo \$? >'$exit.part' && mv '$exit.part' '$exit']])")
+  if [ "$started" != ok ]; then
+    fail "setup.sh ($name) started from Hyprland" "$started"
+    kill "$listener" 2>/dev/null
+    return
+  fi
+  local deadline=$((SECONDS + 3 * 3600)) asked=() typed
+  declare -A seen=()
+  until [ -f "$exit" ] || [ $SECONDS -ge $deadline ] || ! kill -0 "$hypr" 2>/dev/null ||
+    { shell=$(cat "$exit.pid" 2>/dev/null) && ! kill -0 "$shell" 2>/dev/null; }; do
+    for pid in $(pgrep -u "$USER" -x pkexec); do
+      if [ -n "$strict" ]; then
+        [ -n "${seen[$pid]:-}" ] || fail "no password prompt ($name)" "$(tr '\0' ' ' </proc/"$pid"/cmdline)"
+        seen[$pid]=1
+        kill "$pid"
+      elif [ -z "${seen[$pid]:-}" ]; then
+        seen[$pid]=$SECONDS
+        asked+=("$(tr '\0' ' ' </proc/"$pid"/cmdline 2>/dev/null)")
+        sleep 3
+        type_password "$password"
+      elif [ $((SECONDS - seen[$pid])) -gt 120 ]; then
+        fail "the password prompt was answered ($name)" "pkexec $pid still waiting after 2 min: cancelled"
+        kill "$pid"
+        seen[$pid]=999999
+      fi
+    done
+    sleep 1
+  done
+  [ ${#asked[@]} = 0 ] || note "answered ${#asked[@]} password prompt(s) ($name)" "$(indented "$(printf '%s\n' "${asked[@]}")")"
+  [ -n "$strict" ] && [ ${#seen[@]} = 0 ] && pass "no password prompt ($name)"
+  kill "$listener" 2>/dev/null
+  # a reload loaded the key from the settings as they are now
+  grep -q '^configreloaded>>' "$events" && kill -0 "$hypr" 2>/dev/null && capture_bind
+  if [ -f "$exit" ]; then
+    if [ "$(cat "$exit")" = 0 ]; then pass "setup.sh ($name) exit 0"
+    else fail "setup.sh ($name) exit 0" "exit $(cat "$exit"): $(tr -d '\r' <"$log" | grep -a 'setup.sh' | tail -3)"; fi
+  elif ! kill -0 "$hypr" 2>/dev/null; then fail "setup.sh ($name) exit 0" "Hyprland ended while it ran"
+  elif [ $SECONDS -ge $deadline ]; then fail "setup.sh ($name) exit 0" "still going after 3 h"
+  else fail "setup.sh ($name) exit 0" "it ended without an exit code (killed?)"; fi
+  # what setup.sh left running detached may still restart daemons
+  if poll 3600 installs_done; then pass "the slow installs finished ($name)"
+  else fail "the slow installs finished ($name)" "$(slow_installs | tr '\n' ' ')"; fi
+}
+
+updated() {
+  local since unit state now missing
+  since=$(cat "$dir/before.time")
+  if [ "$(hypr_pid)" = "$(cat "$dir/before.hypr")" ]; then pass "Hyprland still running, same pid ($(cat "$dir/before.hypr"))"
+  else fail "Hyprland still running, same pid" "was $(cat "$dir/before.hypr"), now $(hypr_pid || echo none)"; fi
+  nothing_failed "$since"
+  missing=$(while read -r unit state; do
+    [ "$state" = active ] || continue
+    now=$(systemctl --user show -P ActiveState "$unit")
+    [ "$now" = active ] || echo "$unit: was active, now $now"
+  done <"$dir/before.units")
+  lines "every Mars unit active before is active" "$missing"
+  now=$(units | awk '$2 != "active" && $2 != "inactive"')
+  lines "no Mars unit failed or stuck" "$now"
+  runs_from_prefix mars-core
+  runs_from_prefix mars-ui
+  lines "no ~/.local/bin copy shadows the prefix on the session's PATH" "$(shadowing)"
+  local plugins_now
+  plugins_now=$(plugins)
+  lines "plugins still loaded (by name)" "$(comm -23 <(xargs -rn1 basename <"$dir/before.plugins" | sed 's/ (deleted)//' | sort -u) \
+    <(xargs -rn1 basename <<<"$plugins_now" | sort -u))"
+}
+
+lock() {
+  local password pid config lock_cmd
+  IFS= read -r password
+  pid=$(pgrep -u "$USER" -xo hypridle) || { fail "hypridle running"; return; }
+  pass "hypridle running ($(tr '\0' ' ' </proc/"$pid"/cmdline))"
+  config=$(tr '\0' '\n' </proc/"$pid"/cmdline | sed -n '/^--config$/{n;p}; s/^--config=//p' | head -1)
+  config=${config:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hypridle.conf}
+  lock_cmd=$(sed -nE 's/^[[:space:]]*lock_cmd[[:space:]]*=[[:space:]]*//p' "$config" | head -1)
+  [ -n "$lock_cmd" ] || { fail "hypridle's lock command" "none in $config"; return; }
+  note "hypridle's lock command" "$lock_cmd (from $config)"
+  # as hypridle runs it: a shell in hypridle's own environment
+  (
+    while IFS= read -r -d '' kv; do export "${kv?}"; done </proc/"$pid"/environ
+    cd "$(readlink /proc/"$pid"/cwd)" 2>/dev/null
+    setsid -f sh -c "$lock_cmd" </dev/null >"$dir/lock-cmd.log" 2>&1
+  )
+  expect "the lock command locks the session" poll 15 is_locked true
+  sleep 1
+  type_password "$password"
+  expect "the password unlocks it again" poll 15 is_locked false
+}
+
+keybind() {
+  local cmd probe=$dir/keybind.probe started found
+  rm -f "$probe"
+  cmd=$(sed -nE 's/.*"SUPER \+ SPACE", dsp\.exec_cmd\("([^"]+)"\).*/\1/p' ~/stow/hypr/.config/hypr/bindings/utilities.lua | head -1)
+  cmd=${cmd:-mars-shell toggle launcher}
+  # the key's command as Hyprland runs it, with where its PATH finds mars-shell written first
+  started=$(hyprctl dispatch "hl.dsp.exec_cmd([[{ command -v mars-shell; echo \"\$MARS_PREFIX\"; } >'$probe'; $cmd]])")
+  [ "$started" = ok ] || { fail "the launcher key's command runs" "$started"; return; }
+  expect "the launcher opens ($cmd)" poll 5 has_layer mars-launcher
+  poll 5 test -s "$probe"
+  found=$(head -1 "$probe")
+  if [ -n "$real_prefix" ] && [[ $(readlink -f "$found") == "$real_prefix"/* ]]; then pass "Hyprland's PATH finds mars-shell in the prefix ($found)"
+  else fail "Hyprland's PATH finds mars-shell in the prefix" "${found:-not found}, MARS_PREFIX=$(sed -n 2p "$probe")"; fi
+  hyprctl dispatch "hl.dsp.exec_cmd([[$cmd]])" >/dev/null
+  expect "the launcher closes again" poll 5 no_layer mars-launcher
+}
+
+again() {
+  local since
+  since=$(cat "$dir/setup-again.time")
+  lines "nothing in the session restarted" "$(diff "$dir/updated.ids" <(session_ids) | grep '^<')"
+  lines "Hyprland not reloaded" "$(grep '^configreloaded>>' "$dir/setup-again.events")"
+  expect "still unlocked" is_locked false
+  nothing_failed "$since"
+}
+
+boot() {
+  nothing_failed
+  expect "the session started at boot (mars-session@$USER)" systemctl is-active "mars-session@$USER.service"
+  expect "Hyprland running" hypr_pid
+  expect "locked at boot" poll 20 is_locked true
+  expect "bar drawn" poll 10 has_layer mars-bar
+  local unit restarts
+  for unit in mars-core mars-ui; do
+    expect "$unit running" systemctl --user is-active "$unit.service"
+    restarts=$(systemctl --user show -P NRestarts "$unit.service")
+    [ "$restarts" = 0 ] && pass "$unit never crashed" || fail "$unit never crashed" "restarted $restarts times"
+    runs_from_prefix "$unit"
+  done
+  expect "Hyprland has MARS_PREFIX" grep -qzx "MARS_PREFIX=$prefix" "/proc/$(hypr_pid)/environ"
+  local loaded
+  loaded=$(plugins)
+  hyprctl plugin list >"$dir/boot.plugin-list" 2>&1
+  if [ -n "$loaded" ]; then pass "plugins loaded: $(xargs -rn1 basename <<<"$loaded" | tr '\n' ' ')"
+  else fail "plugins loaded" "none mapped by Hyprland ($(head -3 "$dir/boot.plugin-list" | tr '\n' ' '))"; fi
+  lines "plugins loaded from the prefix" "$(grep -v "^$real_prefix/lib/mars/plugins/" <<<"$loaded" | grep -v "^$prefix/lib/mars/plugins/" | sed '/^$/d')"
+  lines "every plugin loaded before still loaded" "$(comm -23 <(xargs -rn1 basename <"$dir/before.plugins" | sed 's/ (deleted)//' | sort -u) \
+    <(xargs -rn1 basename <<<"$loaded" | sort -u))"
+  lines "no ~/.local/bin copy shadows the prefix on the session's PATH" "$(shadowing)"
+  # ~/.config/hypr: the machine's own files that were links into the checkout are real files,
+  # content kept; links to what git keeps are gone, hyprland.lua is the stub
+  local path sum tracked problems=
+  problems=$(while read -r path sum tracked; do
+    [ "$path" = .config/hypr/hyprland.lua ] && continue
+    if [ "$tracked" = untracked ]; then
+      if [ -L ~/"$path" ] || [ ! -f ~/"$path" ]; then echo "$path: not a real file"
+      elif [ "$(sha256sum <~/"$path" | cut -c1-64)" != "$sum" ]; then echo "$path: content changed"; fi
+    elif [[ $(readlink -f ~/"$path" 2>/dev/null) == "$HOME/stow/"* ]]; then
+      echo "$path: still a link into the checkout"
+    fi
+  done <"$dir/before.links")
+  lines "~/.config/hypr: the machine's files are real files with their content" "$problems"
+  if [ -L ~/.config/hypr ]; then fail "~/.config/hypr is a real folder" "a link to $(readlink ~/.config/hypr)"
+  else pass "~/.config/hypr is a real folder"; fi
+  local stub=~/.config/hypr/hyprland.lua
+  if [ -f "$stub" ] && [ ! -L "$stub" ] && grep -q 'share/mars/hypr' "$stub"; then pass "hyprland.lua is the stub that requires the prefix's settings"
+  else fail "hyprland.lua is the stub that requires the prefix's settings" "$(ls -l "$stub" 2>&1; head -5 "$stub" 2>/dev/null)"; fi
+  lines "no link in home into the checkout that leads nowhere" "$(find ~ -xdev \( -path ~/stow -o -path ~/.cache \) -prune -o -xtype l -print 2>/dev/null |
+    while IFS= read -r l; do [[ $(readlink -m "$l") == "$HOME/stow/"* ]] && echo "$l"; done | head -20)"
+}
+
+copies_gone() {
+  lines "no old home copies left" "$(old_copies)"
+}
+
+case $phase in
+  wait) wait_up ;;
+  unlock | record | pull | setup | updated | lock | keybind | again | boot) "$phase" "$@" ;;
+  copies-gone) copies_gone ;;
+  *) echo "check: no phase $phase" >&2; exit 2 ;;
+esac
+exit $failed

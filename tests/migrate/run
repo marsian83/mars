@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# The move from the stow layout to the prefix (docs/INSTALL-LAYOUT.md), on a VM where Mars was
+# set up the old way and boots into its session at the lock screen:
+#   tests/migrate/run PVE_HOST:VMID [OLD_REF] [NEW_REF]
+# OLD_REF (default origin/main) and NEW_REF (default pkg-step1) are refs of this checkout; both
+# go to the VM in a git bundle, so NEW_REF needn't be pushed. The VM is rolled back to snapshot
+# $SNAPSHOT (default "installed": Mars set up from ~/stow, user $VM_USER, default mars, key login
+# and passwordless sudo) and booted; its session comes up locked and is unlocked with $PASSWORD
+# (default: the one in ~/.config/mars/fresh-install.conf). Then, all from inside the session:
+#   - ~/stow to OLD_REF and setup.sh by its key (SUPER+SHIFT+R), unless the snapshot is at OLD_REF
+#     already ($SAVE=NAME then keeps that state as snapshot NAME, for the next run's $SNAPSHOT)
+#   - git pull to NEW_REF, setup.sh by its key, and the checks: exit 0, the same Hyprland, units,
+#     mars-core and mars-ui from the prefix, nothing in ~/.local/bin in front of the prefix,
+#     hypridle's lock command, a key's command (the launcher)
+#   - setup.sh by its key again: no password prompt, nothing restarted, no reload
+#   - reboot: the session at the lock screen, nothing failed, plugins from the prefix,
+#     ~/.config/hypr's own files real files with their content; then setup.sh by its key once
+#     more, after which no old home copy is left
+# Root's half: what root/apply.sh has pending is applied over SSH with sudo before each run
+# that may need it (a person types the password into the prompt); a prompt that shows anyway is
+# answered by typing the password, except in the second run, where any prompt is a FAIL.
+# Prints PASS/FAIL lines; everything lands in ~/.cache/mars/migrate/<time>/. Exit 1 on any FAIL.
+set -uo pipefail
+target=${1:?usage: run PVE_HOST:VMID [OLD_REF] [NEW_REF]}
+host=${target%:*} vmid=${target##*:}
+[ "$host" != "$target" ] || { echo "run: give PVE_HOST:VMID" >&2; exit 2; }
+old_ref=${2:-origin/main}
+new_ref=${3:-pkg-step1}
+snapshot=${SNAPSHOT:-installed}
+user=${VM_USER:-mars}
+here=$(dirname "$(readlink -f "$0")")
+repo=$(git -C "$here" rev-parse --show-toplevel)
+if [ -z "${PASSWORD:-}" ]; then
+  conf=${XDG_CONFIG_HOME:-$HOME/.config}/mars/fresh-install.conf
+  # shellcheck source=/dev/null
+  PASSWORD=$( [ -f "$conf" ] && . "$conf" && echo "${password:-}")
+fi
+[ -n "$PASSWORD" ] || { echo "run: set PASSWORD (the VM account's)" >&2; exit 2; }
+old=$(git -C "$repo" rev-parse --verify "$old_ref^{commit}") || exit 2
+new=$(git -C "$repo" rev-parse --verify "$new_ref^{commit}") || exit 2
+
+out=${XDG_CACHE_HOME:-$HOME/.cache}/mars/migrate/$(date +%m%d-%H%M)-${new:0:8}
+mkdir -p "$out"
+exec > >(trap '' INT TERM; exec tee "$out/run.log") 2>&1
+log=$!
+say() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
+verdict=0
+known=$out/known_hosts
+retry_ssh() { # ssh's 255 (no connection) tried again for a minute
+  local status
+  for _ in $(seq 12); do
+    status=0
+    "$@" || status=$?
+    [ "$status" = 255 ] || return "$status"
+    sleep 5
+  done
+  return 255
+}
+pve() { retry_ssh ssh -n -o BatchMode=yes -o ConnectTimeout=10 "root@$host" "$@"; }
+address() { # from the guest agent
+  pve "qm guest cmd $vmid network-get-interfaces" 2>/dev/null | python3 -I -c '
+import json, sys
+print([a["ip-address"] for i in json.load(sys.stdin) if i["name"] != "lo"
+       for a in i.get("ip-addresses", []) if a["ip-address-type"] == "ipv4"][0])' 2>/dev/null
+}
+ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
+  -o UserKnownHostsFile="$known" -o StrictHostKeyChecking=accept-new)
+ip=
+on() { retry_ssh ssh -n "${ssh_opts[@]}" "$user@$ip" "$@"; }
+check() { # PHASE [ARG...]: stdin goes to the check
+  local status=0
+  retry_ssh ssh "${ssh_opts[@]}" "$user@$ip" "~/migrate/check $*" | tee -a "$out/checks.txt" || status=$?
+  [ $status = 0 ] || verdict=1
+}
+check_pw() { check "$@" <<<"$PASSWORD"; }
+boot_id() { on "cat /proc/sys/kernel/random/boot_id" 2>/dev/null || true; }
+wait_vm() { # [OLD_BOOT_ID]: until it answers on SSH from another boot
+  local id
+  for _ in $(seq 120); do
+    ip=$(address) || ip=
+    if [ -n "$ip" ]; then
+      id=$(ssh -n "${ssh_opts[@]}" "$user@$ip" 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || id=
+      [ -n "$id" ] && [ "$id" != "${1:-}" ] && return 0
+    fi
+    sleep 5
+  done
+  say "FAIL  the VM came back on SSH"
+  exit 1
+}
+apply_root() { # NAME: what root/apply.sh has pending, applied with sudo (a person answers a prompt)
+  local result
+  result=$(on 'cd ~/stow; root/apply.sh check >/dev/null 2>&1; case $? in
+      0) echo nothing ;;
+      1) sudo -n root/apply.sh apply >~/migrate/root-apply.log 2>&1 && echo applied || echo failed ;;
+      *) echo "check failed" ;;
+    esac')
+  case $result in
+    nothing) ;;
+    applied) say "note  root/apply.sh had work before setup.sh ($1): applied with sudo" ;;
+    *) printf 'FAIL  root/apply.sh before setup.sh (%s): %s\n' "$1" "$result"; verdict=1 ;;
+  esac
+  on 'cat ~/migrate/root-apply.log 2>/dev/null' >>"$out/root-apply-$1.log"
+}
+fetch() { scp -q "${ssh_opts[@]}" "${@/#/$user@$ip:}" "$out/" 2>/dev/null; }
+reached=
+finish() {
+  set +e
+  if [ -n "$reached" ] && [ -n "$ip" ]; then
+    on "journalctl -b --no-pager -o short-monotonic" >"$out/journal-system.txt"
+    on "journalctl --user -b --no-pager -o short-monotonic" >"$out/journal-user.txt"
+    fetch 'migrate/*'
+  fi
+  say "$([ $verdict = 0 ] && echo PASSED || echo FAILED): $out"
+  exec >&- 2>&-
+  wait $log
+}
+trap finish EXIT
+
+say "old ${old:0:8} ($old_ref), new ${new:0:8} ($new_ref): $(git -C "$repo" log -1 --format=%s "$new" | cut -c1-80)"
+git -C "$repo" bundle create -q "$out/repo.bundle" "$old_ref" "$new_ref" || exit 1
+say "rolling $vmid on $host back to $snapshot"
+pve "qm listsnapshot $vmid | grep -q ' $snapshot ' && qm rollback $vmid $snapshot && { qm status $vmid | grep -q running || qm start $vmid; }" ||
+  { say "FAIL  rollback to $snapshot"; verdict=1; exit 1; }
+wait_vm
+reached=1
+say "VM at $ip"
+on "rm -rf ~/migrate; mkdir ~/migrate"
+scp -q "${ssh_opts[@]}" "$here/check" "$out/repo.bundle" "$user@$ip:migrate/"
+on "git -C ~/stow fetch -q ~/migrate/repo.bundle '+refs/*:refs/mars-test/*' 2>&1 | tail -3; rm ~/migrate/repo.bundle"
+# nobody at the VM: no idle lock or sleep while the test runs (the lock check locks by hand)
+on "sudo -n setsid -f systemd-inhibit --what=idle:sleep --who=migrate-test --why='the test is running' sleep 8h >/dev/null 2>&1"
+check wait
+check_pw unlock
+
+if [ "$(on 'git -C ~/stow rev-parse HEAD')" != "$old" ]; then
+  say "bringing the VM to OLD_REF first (the setup.sh a person ran last)"
+  check pull "$old"
+  apply_root old
+  check_pw setup old
+  if [ -n "${SAVE:-}" ]; then
+    say "keeping this state as snapshot $SAVE"
+    on 'sync'
+    pve "qm snapshot $vmid '$SAVE' --description 'Mars at ${old:0:8} the stow way (tests/migrate)'" || say "note  snapshot $SAVE not made"
+  fi
+fi
+
+check record before
+say "git pull to NEW_REF, then SUPER+SHIFT+R"
+check pull "$new"
+apply_root new
+check_pw setup new
+check updated
+check_pw lock
+check keybind
+
+say "SUPER+SHIFT+R again: nothing may change"
+check record updated
+check setup again strict
+check again
+
+say "rebooting"
+before=$(boot_id)
+on "sudo -n systemctl reboot" 2>/dev/null || true
+wait_vm "$before"
+on "sudo -n setsid -f systemd-inhibit --what=idle:sleep --who=migrate-test --why='the test is running' sleep 8h >/dev/null 2>&1"
+check wait
+check boot
+check_pw unlock
+say "SUPER+SHIFT+R on the session that started with the prefix: the old home copies go"
+check record rebooted
+check setup after-boot strict
+check copies-gone
+check keybind
+exit $verdict
