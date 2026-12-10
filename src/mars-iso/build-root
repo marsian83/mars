@@ -106,6 +106,7 @@ mapfile -t gpu_packages < <(grep . <<<"$gpu_packages" || true)
 for pkg in "${gpu_packages[@]}"; do
   [[ $pkg =~ ^[a-z0-9@._+-]+([<>=]+[A-Za-z0-9.:_+~-]+)?$ ]] || die "odd package name: $pkg"
 done
+install -d "$root/var/cache/mars-store" "$root/var/cache/mars-live"
 if [ "${#gpu_packages[@]}" -gt 0 ]; then
   systemd-run -M "$machine" --wait --pipe --quiet \
     pacman -Sw --needed --noconfirm --cachedir /var/cache/mars-store -- "${gpu_packages[@]}"
@@ -116,7 +117,6 @@ systemd-run -M "$machine" --wait --pipe --quiet pacman -Sw --noconfirm --cachedi
 stop
 not_running() { ! machinectl show "$machine" >/dev/null 2>&1; }
 wait_for 120 "the container never stopped" not_running
-install -d "$root/var/cache/mars-store" "$root/var/cache/mars-live"
 mv "$root/var/cache/mars-store" "$work/store"
 mv "$root/var/cache/mars-live" "$work/live-packages"
 rm -f "$build_sudo"
