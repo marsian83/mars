@@ -2,8 +2,8 @@ use std::path::Path;
 
 use super::loopback_users::{Holder, Whose};
 use super::snapshot::{CameraFacts, Snapshot};
-use crate::util::viewers::Viewer;
 use crate::util::viewers::pipewire_readers::Source;
+use crate::util::viewers::{Use, Viewer};
 
 const PIPEWIRE: &str = "pipewire";
 
@@ -11,12 +11,6 @@ const PIPEWIRE: &str = "pipewire";
 pub(super) enum Certainty {
     Early,
     Settled,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct Use {
-    pub viewer: Viewer,
-    pub cameras: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -48,12 +42,12 @@ impl InUse {
         let Some(known) = known else {
             self.uses.push(Use {
                 viewer,
-                cameras: vec![camera.to_string()],
+                on: vec![camera.to_string()],
             });
             return;
         };
-        if !known.cameras.iter().any(|other| other == camera) {
-            known.cameras.push(camera.to_string());
+        if !known.on.iter().any(|other| other == camera) {
+            known.on.push(camera.to_string());
         }
     }
 
@@ -66,7 +60,7 @@ impl InUse {
     pub(super) fn names_on(&self, camera: &str) -> Vec<String> {
         self.uses
             .iter()
-            .filter(|known| known.cameras.iter().any(|on| on == camera))
+            .filter(|known| known.on.iter().any(|on| on == camera))
             .filter_map(|known| known.viewer.name.clone())
             .collect()
     }

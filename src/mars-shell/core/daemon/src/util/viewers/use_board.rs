@@ -1,32 +1,47 @@
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use super::in_use::Use;
-use crate::util::viewers::{HOLD, Moment, RecentViewers, Took, Viewer};
+use super::recent::{HOLD, Moment, RecentViewers, Took};
+use super::viewer::Viewer;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Use {
+    pub viewer: Viewer,
+    pub on: Vec<String>,
+}
 
 #[derive(Debug)]
 struct Entry {
     viewer: Viewer,
-    cameras: Vec<String>,
+    on: Vec<String>,
     started: Moment,
     ended: Option<Moment>,
 }
 
+impl Entry {
+    fn to_json(&self) -> Value {
+        json!({
+            "key": self.viewer.key, "name": self.viewer.name, "icon": self.viewer.icon,
+            "since": self.started.wall, "live": self.ended.is_none(),
+        })
+    }
+}
+
 #[derive(Debug, Default)]
-pub(super) struct UseBoard {
+pub struct UseBoard {
     entries: Vec<Entry>,
     recent: RecentViewers,
 }
 
 impl UseBoard {
-    pub(super) fn update(&mut self, uses: &[Use], now: Moment) {
+    pub fn update(&mut self, uses: &[Use], now: Moment) {
         for entry in &mut self.entries {
             match uses
                 .iter()
                 .find(|using| using.viewer.key == entry.viewer.key)
             {
                 Some(using) => {
-                    entry.cameras.clone_from(&using.cameras);
+                    entry.on.clone_from(&using.on);
                     entry.ended = None;
                 }
                 None => {
@@ -42,7 +57,7 @@ impl UseBoard {
             if !shown {
                 self.entries.push(Entry {
                     viewer: using.viewer.clone(),
-                    cameras: using.cameras.clone(),
+                    on: using.on.clone(),
                     started: now,
                     ended: None,
                 });
@@ -50,7 +65,7 @@ impl UseBoard {
         }
     }
 
-    pub(super) fn expire(&mut self, now: Instant) {
+    pub fn expire(&mut self, now: Instant) {
         let recent = &mut self.recent;
         self.entries.retain(|entry| match entry.ended {
             Some(ended) if now >= ended.at + HOLD => {
@@ -63,7 +78,7 @@ impl UseBoard {
     }
 
     #[must_use]
-    pub(super) fn next_deadline(&self) -> Option<Instant> {
+    pub fn next_deadline(&self) -> Option<Instant> {
         self.entries
             .iter()
             .filter_map(|entry| entry.ended.map(|ended| ended.at + HOLD))
@@ -72,19 +87,25 @@ impl UseBoard {
     }
 
     #[must_use]
-    pub(super) fn view(&self, off: bool) -> Value {
-        let apps: Vec<Value> = self
-            .entries
+    pub fn apps(&self) -> Vec<Value> {
+        self.entries.iter().map(Entry::to_json).collect()
+    }
+
+    #[must_use]
+    pub fn apps_with_uses(&self, uses_key: &str) -> Vec<Value> {
+        self.entries
             .iter()
             .map(|entry| {
-                json!({
-                    "key": entry.viewer.key, "name": entry.viewer.name,
-                    "icon": entry.viewer.icon, "cameras": entry.cameras,
-                    "since": entry.started.wall, "live": entry.ended.is_none(),
-                })
+                let mut app = entry.to_json();
+                app[uses_key] = json!(entry.on);
+                app
             })
-            .collect();
-        json!({"apps": apps, "recent": self.recent.view(), "off": off})
+            .collect()
+    }
+
+    #[must_use]
+    pub fn recent(&self) -> Vec<Value> {
+        self.recent.view()
     }
 }
 
@@ -97,7 +118,7 @@ mod tests {
     fn using(name: &str) -> Use {
         Use {
             viewer: Viewer::named(name.to_string(), None),
-            cameras: vec!["acpi:b".to_string()],
+            on: vec!["acpi:b".to_string()],
         }
     }
 
@@ -109,9 +130,8 @@ mod tests {
     }
 
     fn shown(board: &UseBoard) -> Vec<(String, bool)> {
-        board.view(false)["apps"]
-            .as_array()
-            .unwrap()
+        board
+            .apps()
             .iter()
             .map(|app| {
                 let name = app["name"].as_str().unwrap().to_string();
@@ -131,7 +151,7 @@ mod tests {
         board.update(&[using("OBS")], at(start, 7));
         board.expire(start + Duration::from_secs(8));
         assert_eq!(shown(&board), [("OBS".into(), true)]);
-        assert_eq!(board.view(false)["recent"][0]["name"], "Zen");
+        assert_eq!(board.recent()[0]["name"], "Zen");
     }
 
     #[test]
@@ -144,5 +164,16 @@ mod tests {
         board.expire(start + Duration::from_secs(30));
         assert_eq!(shown(&board), [("Zen".into(), true)]);
         assert_eq!(board.next_deadline(), None);
+    }
+
+    #[test]
+    fn what_each_app_uses_is_listed_only_under_the_key_asked_for() {
+        let mut board = UseBoard::default();
+        board.update(&[using("Zen")], Moment::now());
+        assert_eq!(
+            board.apps_with_uses("cameras")[0]["cameras"],
+            json!(["acpi:b"])
+        );
+        assert!(board.apps()[0].get("cameras").is_none());
     }
 }
