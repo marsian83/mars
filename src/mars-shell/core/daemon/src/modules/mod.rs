@@ -45,7 +45,6 @@ mod terminal;
 mod test;
 pub(super) mod theme;
 mod tripwire;
-mod viewer;
 pub(super) mod wallpaper;
 mod welcome;
 mod windows;
@@ -71,6 +70,7 @@ use mars_core_setup::modules::setup;
 use mars_core_startup::modules::startup;
 use mars_core_undone::modules::undone;
 use mars_core_users::modules::users;
+use mars_core_viewer::modules::viewer;
 use mars_core_vpn::modules::vpn;
 use mars_core_wifi::modules::wifi;
 

@@ -27,6 +27,7 @@ mars-core-startup.workspace = true
 mars-core-theme-settings.workspace = true
 mars-core-undone.workspace = true
 mars-core-users.workspace = true
+mars-core-viewer.workspace = true
 mars-core-vpn.workspace = true
 mars-core-wifi.workspace = true
 mars-core-proto.workspace = true

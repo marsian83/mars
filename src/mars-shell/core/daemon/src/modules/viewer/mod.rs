@@ -11,7 +11,7 @@ use crate::modules::settings::window_process::{Window, WindowProcess};
 use request::{Front, Request};
 
 const APP: &str = "viewer";
-pub(in crate::modules) const DESKTOP_ID: &str = "com.marslinux.viewer.desktop";
+pub const DESKTOP_ID: &str = "com.marslinux.viewer.desktop";
 const LOCK_FILE: &str = "viewer.pid";
 const STATE: &str = "viewer";
 const EVENTS: &str = "viewer.events";
@@ -29,7 +29,7 @@ const WINDOW: Window = Window {
     close_all: CLOSE_ALL,
 };
 
-pub(super) struct Viewer;
+pub struct Viewer;
 
 impl Module for Viewer {
     fn id(&self) -> &'static str {

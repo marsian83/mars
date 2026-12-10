@@ -991,6 +991,7 @@ dependencies = [
  "mars-core-theme-settings",
  "mars-core-undone",
  "mars-core-users",
+ "mars-core-viewer",
  "mars-core-vpn",
  "mars-core-wifi",
  "mars-fetch",
@@ -1377,6 +1378,20 @@ dependencies = [
  "thiserror",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-viewer"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-files",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
