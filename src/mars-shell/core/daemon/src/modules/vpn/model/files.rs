@@ -32,7 +32,7 @@ impl Paths {
             index: root.join("var/lib/mars-vpn/profiles.json"),
             ks_mark: root.join("run/mars-vpn/killswitch"),
             lan_mark: root.join("run/mars-vpn/lan"),
-            helper: root.join("etc/mars/vpn-helper"),
+            helper: root.join("usr/lib/mars/root/vpn-helper"),
             state_dir: state_dir.to_path_buf(),
         }
     }

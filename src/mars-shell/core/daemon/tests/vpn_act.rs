@@ -36,14 +36,14 @@ impl World {
         for dir in [
             "sys/class/net",
             "run",
-            "etc/mars",
+            "usr/lib/mars/root",
             "state/mars",
             "bin",
             "runtime/mars-vpn",
         ] {
             fs::create_dir_all(world.root.join(dir)).unwrap();
         }
-        fs::write(world.root.join("etc/mars/vpn-helper"), "").unwrap();
+        fs::write(world.root.join("usr/lib/mars/root/vpn-helper"), "").unwrap();
         fs::write(
             world.root.join("var-index"),
             json!([
@@ -439,7 +439,7 @@ fn removing_goes_through_the_helper(world: &World, c: &mut Client) {
         failure(c, "vpn.remove", json!({"names": ["home"]})),
         ("cancelled".to_string(), "Cancelled".to_string())
     );
-    let helper = world.root.join("etc/mars/vpn-helper");
+    let helper = world.root.join("usr/lib/mars/root/vpn-helper");
     assert_eq!(
         world.calls_since(before),
         [format!("pkexec {} remove home", helper.display())]
@@ -486,7 +486,7 @@ fn importing_goes_through_the_helper(world: &World, c: &mut Client) {
     assert_eq!(reply["added"], 2);
     assert_eq!(reply["message"], "Added 2 servers");
     assert_eq!(reply["skipped"], "Skipped 2 that weren't WireGuard configs");
-    let helper = world.root.join("etc/mars/vpn-helper");
+    let helper = world.root.join("usr/lib/mars/root/vpn-helper");
     let seen = world.calls_since(before);
     assert_eq!(
         seen[0],
@@ -597,7 +597,7 @@ fn signs_up_then_saves_through_the_helper(world: &World, seen: &[String]) {
         seen[1].starts_with("wgcf generate --profile warp.conf "),
         "{seen:?}"
     );
-    let helper = world.root.join("etc/mars/vpn-helper");
+    let helper = world.root.join("usr/lib/mars/root/vpn-helper");
     assert_eq!(seen[2], format!("pkexec {} import warp", helper.display()));
     let sent = fs::read_to_string(world.bin().join("pkexec-stdin")).unwrap();
     assert!(

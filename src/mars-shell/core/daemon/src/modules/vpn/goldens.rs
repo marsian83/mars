@@ -79,7 +79,7 @@ fn write(root: &Path, c: &Value) {
         std::fs::write(&p, v.as_str().map_or_else(|| v.to_string(), String::from)).unwrap();
     }
     if c["helper"] == true {
-        let h = root.join("etc/mars/vpn-helper");
+        let h = root.join("usr/lib/mars/root/vpn-helper");
         std::fs::create_dir_all(h.parent().unwrap()).unwrap();
         std::fs::write(h, "").unwrap();
     }
