@@ -377,6 +377,69 @@ fn leaving_an_unfinished_install_goes_to_the_disk_screen() {
 }
 
 #[test]
+fn a_record_left_by_a_shrink_is_forgotten_before_the_disk_screen() {
+    let cases = [
+        (UnfinishedStage::ShrunkOnly, UnfinishedAction::InstallAgain),
+        (UnfinishedStage::ShrunkOnly, UnfinishedAction::Leave),
+        (UnfinishedStage::ShrinkInterrupted, UnfinishedAction::Leave),
+        (UnfinishedStage::UnreadableRecord, UnfinishedAction::Forget),
+        (UnfinishedStage::UnreadableRecord, UnfinishedAction::Leave),
+    ];
+    for (stage, action) in cases {
+        let found = UnfinishedInstall {
+            disk: DiskId("serial-A".to_owned()),
+            model: "Example SSD".to_owned(),
+            stage,
+            offers: vec![action],
+        };
+        let mut driver = Driver::starting_with(Some(found)).scanned_with(machine(Vec::new()));
+        let effects = driver.send(Command::Unfinished(action));
+        assert!(
+            matches!(jobs(&effects).as_slice(), [Job::Unfinished { action: asked, .. }] if *asked == action),
+            "{stage:?} {action:?}"
+        );
+        assert!(!replied_ok(&effects));
+        assert_eq!(
+            refusal(&driver.send(Command::Rescan)),
+            Some(RequestRefusal::Busy)
+        );
+        let requester = driver.requester();
+        let effects = driver.event(Event::UnfinishedResolved {
+            requester,
+            action,
+            result: Ok(DiskEffect::Untouched),
+        });
+        assert!(replied_ok(&effects), "{stage:?} {action:?}");
+        assert_eq!(driver.phase(), Phase::Scanning, "{stage:?} {action:?}");
+        assert_eq!(driver.install.unfinished, None);
+    }
+}
+
+#[test]
+fn a_record_that_cannot_be_forgotten_stays_offered() {
+    let found = UnfinishedInstall {
+        disk: DiskId("serial-A".to_owned()),
+        model: "Example SSD".to_owned(),
+        stage: UnfinishedStage::UnreadableRecord,
+        offers: vec![UnfinishedAction::Forget, UnfinishedAction::Leave],
+    };
+    let mut driver = Driver::starting_with(Some(found)).scanned_with(machine(Vec::new()));
+    driver.send(Command::Unfinished(UnfinishedAction::Forget));
+    let requester = driver.requester();
+    let effects = driver.event(Event::UnfinishedResolved {
+        requester,
+        action: UnfinishedAction::Forget,
+        result: Err(tool_error()),
+    });
+    assert!(matches!(
+        refusal(&effects),
+        Some(RequestRefusal::StepFailed { .. })
+    ));
+    assert_eq!(driver.phase(), Phase::Unfinished);
+    assert!(driver.install.unfinished.is_some());
+}
+
+#[test]
 fn the_passphrase_meter_answers_only_who_asked() {
     let mut driver = Driver::scanning();
     let check = PassphraseCheck::Typed(Secret::new("password".to_owned()));
