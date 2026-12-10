@@ -1,0 +1,20 @@
+[package]
+name = "mars-core-bluetooth"
+description = "mars-core's bluetooth module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-idle.workspace = true
+mars-core-media.workspace = true
+anyhow.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

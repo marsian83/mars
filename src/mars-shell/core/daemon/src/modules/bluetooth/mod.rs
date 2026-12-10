@@ -2,7 +2,7 @@ mod actions;
 mod agent;
 #[cfg(test)]
 mod goldens;
-pub(super) mod view;
+pub mod view;
 
 use std::collections::BTreeSet;
 use std::mem;
@@ -22,7 +22,7 @@ use crate::util::sleep_until;
 use actions::{Acting, Finished};
 use agent::{AGENT_PATH, Agent, AgentRequest};
 
-pub(super) struct Bluetooth;
+pub struct Bluetooth;
 
 impl Module for Bluetooth {
     fn id(&self) -> &'static str {

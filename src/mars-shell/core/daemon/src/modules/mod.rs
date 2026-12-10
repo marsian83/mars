@@ -1,4 +1,3 @@
-mod bluetooth;
 mod calendar;
 mod camera;
 mod capture;
@@ -46,6 +45,7 @@ use mars_core_arrangement::modules::arrangement;
 use mars_core_arrangement::modules::link;
 use mars_core_audio::modules::audio;
 use mars_core_bar::modules::bar;
+use mars_core_bluetooth::modules::bluetooth;
 use mars_core_clicks::modules::clicks;
 use mars_core_clipboard::modules::clipboard;
 use mars_core_files::modules::{drives, fileops, files, props, trash};
