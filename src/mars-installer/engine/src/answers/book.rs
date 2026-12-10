@@ -6,6 +6,7 @@ use mars_install_proto::AnswerKind;
 use mars_install_proto::AnswerProblem;
 use mars_install_proto::AnswerStatus;
 use mars_install_proto::AnswerValues;
+use mars_install_proto::CopilotChoice;
 use mars_install_proto::CopilotKey;
 use mars_install_proto::KeyboardValue;
 use mars_install_proto::PassphraseStrength;
@@ -25,7 +26,6 @@ use super::passphrase::PassphraseAnswer;
 use super::passphrase::PassphraseContext;
 use super::username;
 
-const MAX_SSID_BYTES: usize = 32;
 const ALWAYS_NEEDED: [AnswerKind; 5] = [
     AnswerKind::Keyboard,
     AnswerKind::Language,
@@ -41,11 +41,13 @@ pub struct AnswerBook {
     zone: Option<String>,
     hostname: Option<String>,
     user: Option<UserAccount>,
+    login_generation: u64,
     forgotten_user: Option<UserValue>,
     passphrase: Option<PassphraseChoice>,
     theme: Option<String>,
     copy_wifi: Option<bool>,
     wifi_ssid: Option<String>,
+    wifi_asked: u64,
     secure_boot_after_first_start: Option<bool>,
     #[expect(
         clippy::option_option,
@@ -67,19 +69,23 @@ enum Typability {
 
 enum PassphraseChoice {
     Typed(TypedPassphrase),
-    SameAsLogin { accept_weak: bool },
+    SameAsLogin { weak_accepted_for: Option<u64> },
 }
 
 struct TypedPassphrase {
     value: Arc<Secret>,
-    accept_untypable: bool,
+    untypable_accepted_under: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Recorded {
     Taken,
     LoadKeymap(String),
+    ReadWifi(WifiAsk),
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WifiAsk(u64);
 
 impl AnswerBook {
     pub fn record(
@@ -135,7 +141,14 @@ impl AnswerBook {
                 }
                 self.theme = Some(name);
             }
-            Answer::Wifi { copy_profile, ssid } => self.record_wifi(copy_profile, ssid)?,
+            Answer::Wifi { copy_profile } => {
+                self.wifi_asked += 1;
+                if copy_profile {
+                    return Ok(Recorded::ReadWifi(WifiAsk(self.wifi_asked)));
+                }
+                self.copy_wifi = Some(false);
+                self.wifi_ssid = None;
+            }
             Answer::SecureBootAfterFirstStart { enroll } => {
                 self.secure_boot_after_first_start = Some(enroll);
             }
@@ -152,32 +165,37 @@ impl AnswerBook {
         Ok(())
     }
 
-    fn record_wifi(
+    pub fn learn_wifi(
         &mut self,
-        copy_profile: bool,
-        ssid: Option<String>,
+        asked: WifiAsk,
+        connected: Option<String>,
     ) -> Result<(), Vec<AnswerProblem>> {
-        if let Some(ssid) = &ssid {
-            if ssid.len() > MAX_SSID_BYTES {
-                return Err(vec![AnswerProblem::TooLong]);
-            }
-            if ssid.chars().any(char::is_control) {
-                return Err(vec![AnswerProblem::ControlCharacter]);
-            }
+        let Some(name) = connected.filter(|name| !name.is_empty()) else {
+            return Err(vec![AnswerProblem::NotConnected]);
+        };
+        if asked.0 == self.wifi_asked {
+            self.copy_wifi = Some(true);
+            self.wifi_ssid = Some(name);
         }
-        self.copy_wifi = Some(copy_profile);
-        self.wifi_ssid = ssid.filter(|_| copy_profile);
         Ok(())
     }
 
     fn record_same_as_login(&mut self, accept_weak: bool) -> Result<(), Vec<AnswerProblem>> {
+        if let (Some(user), Some(typable)) = (&self.user, self.typable()) {
+            let problems = passphrase::login_password_problems(user.password.expose(), typable);
+            if !problems.is_empty() {
+                return Err(problems);
+            }
+        }
         let weak = self
             .login_password_strength()
             .is_some_and(|strength| strength.weak);
         if weak && !accept_weak {
             return Err(vec![AnswerProblem::Weak]);
         }
-        self.passphrase = Some(PassphraseChoice::SameAsLogin { accept_weak });
+        self.passphrase = Some(PassphraseChoice::SameAsLogin {
+            weak_accepted_for: accept_weak.then_some(self.login_generation),
+        });
         Ok(())
     }
 
@@ -226,6 +244,13 @@ impl AnswerBook {
         if !problems.is_empty() {
             return Err(problems);
         }
+        let same_password = self
+            .user
+            .as_ref()
+            .is_some_and(|old| old.password.expose() == user.password.expose());
+        if !same_password {
+            self.login_generation += 1;
+        }
         self.user = Some(user);
         self.forgotten_user = None;
         Ok(())
@@ -251,9 +276,14 @@ impl AnswerBook {
             passphrase::judge_passphrase(&answer, &context)
         };
         judged?;
+        let untypable_accepted_under = self
+            .keyboard
+            .as_ref()
+            .filter(|_| accept_untypable)
+            .map(|keyboard| keyboard.choice.keymap.clone());
         self.passphrase = Some(PassphraseChoice::Typed(TypedPassphrase {
             value: Arc::new(value),
-            accept_untypable,
+            untypable_accepted_under,
         }));
         Ok(())
     }
@@ -292,6 +322,12 @@ impl AnswerBook {
             login_password: user.map(|user| user.password.expose()),
             typable: self.typable(),
         }
+    }
+
+    fn keymap(&self) -> Option<&str> {
+        self.keyboard
+            .as_ref()
+            .map(|keyboard| keyboard.choice.keymap.as_str())
     }
 
     fn keymap_loading(&self) -> bool {
@@ -349,15 +385,15 @@ impl AnswerBook {
             return Some(invalid(AnswerProblem::KeyboardFirst));
         };
         let problems = match choice {
-            PassphraseChoice::Typed(typed) => typed_problems(typed, typable),
-            PassphraseChoice::SameAsLogin { accept_weak } => match &self.user {
+            PassphraseChoice::Typed(typed) => typed_problems(typed, typable, self.keymap()),
+            PassphraseChoice::SameAsLogin { weak_accepted_for } => match &self.user {
                 Some(user) => {
                     let mut problems =
                         passphrase::login_password_problems(user.password.expose(), typable);
                     let weak = self
                         .login_password_strength()
                         .is_some_and(|strength| strength.weak);
-                    if weak && !accept_weak {
+                    if weak && *weak_accepted_for != Some(self.login_generation) {
                         problems.push(AnswerProblem::Weak);
                     }
                     problems
@@ -415,7 +451,10 @@ impl AnswerBook {
             locale: self.locale.clone(),
             theme: self.theme.clone(),
             wifi_ssid: self.wifi_ssid.clone(),
-            copilot: self.copilot_key.as_ref().map(Option::is_some),
+            copilot: self
+                .copilot_key
+                .as_ref()
+                .map(|key| CopilotChoice::from(key.as_ref().map(|key| key.default))),
             secure_boot_after_first_start: self.secure_boot_after_first_start,
         }
     }
@@ -448,7 +487,7 @@ impl AnswerBook {
                 password: Arc::clone(&user.password),
             },
             theme: self.theme.clone(),
-            copy_wifi: self.copy_wifi.unwrap_or_default(),
+            wifi_ssid: self.wifi_ssid.clone(),
             secure_boot_after_first_start: self.secure_boot_after_first_start.unwrap_or_default(),
             copilot_key: self.copilot_key.clone().flatten(),
         })
@@ -471,9 +510,14 @@ fn keyboard_status(typable: &Typability) -> AnswerStatus {
     }
 }
 
-fn typed_problems(typed: &TypedPassphrase, typable: &TypableSet) -> Vec<AnswerProblem> {
+fn typed_problems(
+    typed: &TypedPassphrase,
+    typable: &TypableSet,
+    keymap: Option<&str>,
+) -> Vec<AnswerProblem> {
     let untypable = typable.untypable_positions(typed.value.expose());
-    if untypable.is_empty() || typed.accept_untypable {
+    let accepted = keymap.is_some() && typed.untypable_accepted_under.as_deref() == keymap;
+    if untypable.is_empty() || accepted {
         Vec::new()
     } else {
         vec![AnswerProblem::Untypable]

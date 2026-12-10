@@ -39,6 +39,7 @@ pub use engine::run_engine;
 pub use install::Install;
 pub use install_steps::Confirmed;
 pub use install_steps::InstallSteps;
+pub use install_steps::NetworkSteps;
 pub use install_steps::PlanRefusal;
 pub use install_steps::PlanRequest;
 pub use install_steps::PowerAction;

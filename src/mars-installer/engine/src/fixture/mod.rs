@@ -67,6 +67,7 @@ impl Fixture {
             recovery_key: file.recovery_key,
             typable_beyond_ascii: file.answers.typable_beyond_ascii,
             repair: file.repair,
+            connected_wifi: file.network.connected_wifi,
         };
         Ok(Self {
             steps,

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -12,6 +13,9 @@ use zbus::zvariant::OwnedObjectPath;
 use zbus::zvariant::OwnedValue;
 use zbus::zvariant::Value;
 
+use super::LiveSteps;
+use crate::answers::FinalAnswers;
+use crate::state::NetworkSteps;
 use crate::steps::StepError;
 
 const IWD: &str = "net.connman.iwd";
@@ -26,30 +30,61 @@ const IWD_TIMEOUT: Duration = Duration::from_secs(10);
 
 type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
 
-pub(super) async fn connected_profile(effect: &DiskEffect) -> Result<Option<PathBuf>, StepError> {
-    let objects = match time::timeout(IWD_TIMEOUT, managed_objects()).await {
-        Ok(Ok(objects)) => objects,
-        Ok(Err(zbus::Error::MethodError(name, _, _))) if name.as_str() == SERVICE_UNKNOWN => {
-            return Ok(None);
-        }
-        Ok(Err(error)) => return Err(iwd_failed(&error.to_string(), effect)),
-        Err(_) => return Err(iwd_failed("iwd did not answer", effect)),
-    };
-    let Some((name, kind)) = connected_network(&objects) else {
-        return Ok(None);
-    };
-    let Some(file_name) = profile_file_name(&name, &kind) else {
-        return Ok(None);
-    };
-    let path = PathBuf::from(IWD_STATE).join(file_name);
-    match tokio::fs::try_exists(&path).await {
-        Ok(true) => Ok(Some(path)),
-        Ok(false) => Ok(None),
-        Err(error) => Err(iwd_failed(
-            &format!("reading {}: {error}", path.display()),
-            effect,
-        )),
+impl NetworkSteps for LiveSteps {
+    async fn connected_wifi(&self) -> Option<String> {
+        let objects = match time::timeout(IWD_TIMEOUT, managed_objects()).await {
+            Ok(Ok(objects)) => objects,
+            Ok(Err(zbus::Error::MethodError(name, _, _))) if name.as_str() == SERVICE_UNKNOWN => {
+                return None;
+            }
+            Ok(Err(error)) => {
+                self.log
+                    .line(&format!("reading the connected network: {error}"));
+                return None;
+            }
+            Err(_) => {
+                self.log
+                    .line("reading the connected network: iwd did not answer");
+                return None;
+            }
+        };
+        connected_network(&objects).map(|(name, _)| name)
     }
+}
+
+pub(super) async fn chosen_profile(
+    answers: &FinalAnswers,
+    effect: &DiskEffect,
+) -> Result<Option<PathBuf>, StepError> {
+    match &answers.wifi_ssid {
+        Some(name) => profile_named(Path::new(IWD_STATE), name, effect)
+            .await
+            .map(Some),
+        None => Ok(None),
+    }
+}
+
+async fn profile_named(dir: &Path, name: &str, effect: &DiskEffect) -> Result<PathBuf, StepError> {
+    for kind in PROFILE_KINDS {
+        let Some(file_name) = profile_file_name(name, kind) else {
+            continue;
+        };
+        let path = dir.join(file_name);
+        match tokio::fs::try_exists(&path).await {
+            Ok(true) => return Ok(path),
+            Ok(false) => {}
+            Err(error) => {
+                return Err(iwd_failed(
+                    &format!("reading {}: {error}", path.display()),
+                    effect,
+                ));
+            }
+        }
+    }
+    Err(iwd_failed(
+        &format!("no saved profile for the network {name}"),
+        effect,
+    ))
 }
 
 async fn managed_objects() -> zbus::Result<Objects> {
@@ -141,6 +176,29 @@ mod tests {
 
     fn owned(value: Value<'_>) -> OwnedValue {
         OwnedValue::try_from(value).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_chosen_network_is_copied_by_its_name_or_the_step_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("=436166c3a9.psk"), "[Security]\n").unwrap();
+        std::fs::write(dir.path().join("Guest.open"), "").unwrap();
+        let effect = DiskEffect::Untouched;
+        assert_eq!(
+            profile_named(dir.path(), "Café", &effect).await.unwrap(),
+            dir.path().join("=436166c3a9.psk")
+        );
+        assert_eq!(
+            profile_named(dir.path(), "Guest", &effect).await.unwrap(),
+            dir.path().join("Guest.open")
+        );
+        let gone = profile_named(dir.path(), "Home", &effect)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            gone.detail.and_then(|detail| detail.reason),
+            Some(FailureReason::WifiProfileNotFound)
+        );
     }
 
     #[test]

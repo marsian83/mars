@@ -27,6 +27,7 @@ use super::finish_step::FinishStep;
 use super::repair_steps::RepairOrder;
 use crate::answers::FinalAnswers;
 use crate::answers::TypableSet;
+use crate::answers::WifiAsk;
 use crate::steps::StepError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -90,6 +91,10 @@ pub(super) enum Job {
     },
     LoadKeymap {
         keymap: String,
+    },
+    ReadWifi {
+        requester: Requester,
+        asked: WifiAsk,
     },
     Commit {
         run: RunId,
@@ -176,6 +181,7 @@ impl Job {
             | Self::CheckMedium
             | Self::LogTargets { .. }
             | Self::LoadKeymap { .. }
+            | Self::ReadWifi { .. }
             | Self::RollBack { .. }
             | Self::Unfinished { .. }
             | Self::SaveLog { .. }
@@ -215,6 +221,11 @@ pub(super) enum Event {
     KeymapRead {
         keymap: String,
         typable: Option<TypableSet>,
+    },
+    WifiRead {
+        requester: Requester,
+        asked: WifiAsk,
+        connected: Option<String>,
     },
     Step {
         run: RunId,

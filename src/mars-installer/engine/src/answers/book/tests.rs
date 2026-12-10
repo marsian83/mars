@@ -93,7 +93,7 @@ fn every_needed_answer_makes_the_final_answers() {
     let answers = book.final_answers().unwrap();
     assert_eq!(answers.hostname, "alice-laptop");
     assert_eq!(answers.user.password.expose(), "hunter2");
-    assert!(!answers.copy_wifi);
+    assert_eq!(answers.wifi_ssid, None);
     assert_eq!(book.valid_passphrase().unwrap().expose(), STRONG);
 }
 
@@ -258,10 +258,6 @@ fn optional_answers_reach_the_final_answers() {
         Answer::Theme {
             name: "mars".to_owned(),
         },
-        Answer::Wifi {
-            copy_profile: true,
-            ssid: Some("Home".to_owned()),
-        },
         Answer::SecureBootAfterFirstStart { enroll: true },
         Answer::CopilotKey {
             key: Some(key.clone()),
@@ -270,9 +266,16 @@ fn optional_answers_reach_the_final_answers() {
     for answer in optional {
         book.record(&rig.rules, answer).unwrap();
     }
+    let Ok(Recorded::ReadWifi(asked)) =
+        book.record(&rig.rules, Answer::Wifi { copy_profile: true })
+    else {
+        panic!("copying the network reads which one is connected")
+    };
+    book.learn_wifi(asked, Some("Home".to_owned())).unwrap();
     let answers = book.final_answers().unwrap();
     assert_eq!(answers.theme.as_deref(), Some("mars"));
-    assert!(answers.copy_wifi && answers.secure_boot_after_first_start);
+    assert_eq!(answers.wifi_ssid.as_deref(), Some("Home"));
+    assert!(answers.secure_boot_after_first_start);
     assert_eq!(answers.copilot_key, Some(key));
 }
 
@@ -408,7 +411,6 @@ fn the_values_show_what_was_recorded_and_outlive_the_secrets() {
         &rig.rules,
         Answer::Wifi {
             copy_profile: false,
-            ssid: Some("Home".to_owned()),
         },
     )
     .unwrap();
@@ -425,7 +427,7 @@ fn the_values_show_what_was_recorded_and_outlive_the_secrets() {
     assert_eq!(values.hostname.as_deref(), Some("alice-laptop"));
     assert_eq!(values.zone.as_deref(), Some("Europe/Berlin"));
     assert_eq!(values.wifi_ssid, None);
-    assert_eq!(values.copilot, Some(false));
+    assert_eq!(values.copilot, Some(CopilotChoice::Skipped));
     book.forget_secrets();
     assert!(book.valid_passphrase().is_none());
     assert!(book.final_answers().is_none());
@@ -436,5 +438,142 @@ fn the_values_show_what_was_recorded_and_outlive_the_secrets() {
             name: "alice".to_owned(),
             full_name: "Alice Example".to_owned()
         })
+    );
+}
+
+#[test]
+fn copying_wifi_records_the_network_connected_when_asked() {
+    let rig = rig();
+    let mut book = AnswerBook::default();
+    let copy = || Answer::Wifi { copy_profile: true };
+    let Ok(Recorded::ReadWifi(first)) = book.record(&rig.rules, copy()) else {
+        panic!("a wifi read")
+    };
+    assert_eq!(
+        book.learn_wifi(first, None),
+        Err(vec![AnswerProblem::NotConnected])
+    );
+    assert!(!book.statuses().contains_key(&AnswerKind::Wifi));
+    let Ok(Recorded::ReadWifi(stale)) = book.record(&rig.rules, copy()) else {
+        panic!("a wifi read")
+    };
+    book.record(
+        &rig.rules,
+        Answer::Wifi {
+            copy_profile: false,
+        },
+    )
+    .unwrap();
+    book.learn_wifi(stale, Some("Home".to_owned())).unwrap();
+    assert_eq!(book.values().wifi_ssid, None);
+    let Ok(Recorded::ReadWifi(latest)) = book.record(&rig.rules, copy()) else {
+        panic!("a wifi read")
+    };
+    book.learn_wifi(latest, Some("Café".to_owned())).unwrap();
+    assert_eq!(book.values().wifi_ssid.as_deref(), Some("Café"));
+    assert_eq!(book.statuses()[&AnswerKind::Wifi], AnswerStatus::Valid);
+}
+
+#[test]
+fn the_copilot_value_says_what_the_key_was_given() {
+    let rig = rig();
+    let mut book = AnswerBook::default();
+    assert_eq!(book.values().copilot, None);
+    let key = CopilotKey {
+        version: 1,
+        device: "kbd".to_owned(),
+        press: vec![125, 42, 194],
+        holds: false,
+        burst_ms: 2,
+        default: CopilotDefault::Dictation,
+    };
+    book.record(&rig.rules, Answer::CopilotKey { key: Some(key) })
+        .unwrap();
+    assert_eq!(book.values().copilot, Some(CopilotChoice::Dictation));
+}
+
+#[test]
+fn a_login_password_the_keymap_cannot_type_is_refused_as_the_passphrase() {
+    let rig = rig();
+    let mut book = AnswerBook::default();
+    answer_everything(&mut book, &rig.rules);
+    let accented = Answer::User {
+        name: "alice".to_owned(),
+        full_name: "Alice Example".to_owned(),
+        password: Secret::new(format!("{STRONG} é")),
+    };
+    book.record(&rig.rules, accented).unwrap();
+    assert_eq!(
+        book.record(
+            &rig.rules,
+            Answer::DiskPassphraseSameAsLogin { accept_weak: true }
+        ),
+        Err(vec![AnswerProblem::Untypable])
+    );
+    assert!(!book.passphrase_same_as_login());
+}
+
+#[test]
+fn the_weak_tick_on_the_login_password_holds_only_for_that_password() {
+    let rig = rig();
+    let mut book = AnswerBook::default();
+    answer_everything(&mut book, &rig.rules);
+    let user = |password: &str, full_name: &str| Answer::User {
+        name: "alice".to_owned(),
+        full_name: full_name.to_owned(),
+        password: Secret::new(password.to_owned()),
+    };
+    book.record(
+        &rig.rules,
+        Answer::DiskPassphraseSameAsLogin { accept_weak: true },
+    )
+    .unwrap();
+    book.record(&rig.rules, user("hunter2", "Alice B. Example"))
+        .unwrap();
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Valid
+    );
+    book.record(&rig.rules, user("hunter3", "Alice B. Example"))
+        .unwrap();
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Invalid {
+            problems: vec![AnswerProblem::Weak]
+        }
+    );
+    book.record(
+        &rig.rules,
+        Answer::DiskPassphraseSameAsLogin { accept_weak: true },
+    )
+    .unwrap();
+    assert_eq!(book.valid_passphrase().unwrap().expose(), "hunter3");
+}
+
+#[test]
+fn the_untypable_tick_holds_only_for_the_keymap_it_was_given_under() {
+    let rig = rig();
+    let mut book = AnswerBook::default();
+    answer_everything(&mut book, &rig.rules);
+    let with_accent = format!("{STRONG} é");
+    book.record(&rig.rules, passphrase(&with_accent, true))
+        .unwrap();
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Valid
+    );
+    book.record(&rig.rules, keyboard("de")).unwrap();
+    book.learn_typable("de", Some(TypableSet::printable_ascii()));
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Invalid {
+            problems: vec![AnswerProblem::Untypable]
+        }
+    );
+    book.record(&rig.rules, keyboard("us")).unwrap();
+    book.learn_typable("us", Some(TypableSet::printable_ascii()));
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Valid
     );
 }

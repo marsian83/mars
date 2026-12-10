@@ -22,6 +22,7 @@ use super::install::refuse;
 use super::install::reply_ok;
 use crate::answers::Recorded;
 use crate::answers::TypableSet;
+use crate::answers::WifiAsk;
 
 impl Install {
     pub(super) fn answer(&mut self, requester: Requester, answer: Answer) -> Vec<Effect> {
@@ -30,6 +31,9 @@ impl Install {
                 return refuse(requester, RequestRefusal::AnswerRejected { problems });
             }
             Ok(Recorded::LoadKeymap(keymap)) => vec![Effect::Start(Job::LoadKeymap { keymap })],
+            Ok(Recorded::ReadWifi(asked)) => {
+                return vec![Effect::Start(Job::ReadWifi { requester, asked })];
+            }
             Ok(Recorded::Taken) => self.converge_keys(),
         };
         effects.push(reply_ok(requester));
@@ -41,6 +45,18 @@ impl Install {
         let mut effects = self.converge_keys();
         effects.extend(self.start_applying_when_ready());
         effects
+    }
+
+    pub(super) fn wifi_read(
+        &mut self,
+        requester: Requester,
+        asked: WifiAsk,
+        connected: Option<String>,
+    ) -> Vec<Effect> {
+        match self.answers.learn_wifi(asked, connected) {
+            Ok(()) => vec![reply_ok(requester)],
+            Err(problems) => refuse(requester, RequestRefusal::AnswerRejected { problems }),
+        }
     }
 
     pub(super) fn check_passphrase(

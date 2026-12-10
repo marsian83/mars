@@ -82,7 +82,7 @@ mod tests {
                 password: Arc::new(Secret::new("correct horse".to_owned())),
             },
             theme: Some("nord".to_owned()),
-            copy_wifi: true,
+            wifi_ssid: Some("Home".to_owned()),
             secure_boot_after_first_start: false,
             copilot_key: Some(AnswerKey {
                 version: 1,

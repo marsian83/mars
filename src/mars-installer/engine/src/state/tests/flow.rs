@@ -43,8 +43,40 @@ fn the_copy_starts_once_the_disk_is_partitioned_and_questions_run_beside_it() {
     ));
     assert!(replied_ok(&driver.send(Command::Answer(Answer::Wifi {
         copy_profile: false,
-        ssid: None,
     }))));
+}
+
+#[test]
+fn copying_wifi_answers_once_the_connected_network_is_read() {
+    let mut driver = Driver::asking(false);
+    let effects = driver.send(Command::Answer(Answer::Wifi { copy_profile: true }));
+    assert!(refusal(&effects).is_none() && !replied_ok(&effects));
+    let [Job::ReadWifi { requester, asked }] = jobs(&effects).as_slice() else {
+        panic!("a wifi read")
+    };
+    let (requester, asked) = (*requester, *asked);
+    let effects = driver.event(Event::WifiRead {
+        requester,
+        asked,
+        connected: None,
+    });
+    assert_eq!(
+        refusal(&effects),
+        Some(RequestRefusal::AnswerRejected {
+            problems: vec![AnswerProblem::NotConnected]
+        })
+    );
+    assert_eq!(driver.install.view().answer_values.wifi_ssid, None);
+    let effects = driver.event(Event::WifiRead {
+        requester,
+        asked,
+        connected: Some("Home".to_owned()),
+    });
+    assert!(replied_ok(&effects));
+    assert_eq!(
+        driver.install.view().answer_values.wifi_ssid.as_deref(),
+        Some("Home")
+    );
 }
 
 #[test]

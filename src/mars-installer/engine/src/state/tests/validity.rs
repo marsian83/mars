@@ -56,8 +56,7 @@ fn sample(kind: CommandKind) -> Command {
         )),
         CommandKind::SuggestNames => Command::SuggestNames("Alice Example".to_owned()),
         CommandKind::Answer => Command::Answer(Answer::Wifi {
-            copy_profile: true,
-            ssid: None,
+            copy_profile: false,
         }),
         CommandKind::RecoveryKeySaved => Command::RecoveryKeySaved,
         CommandKind::Finish => Command::Finish,

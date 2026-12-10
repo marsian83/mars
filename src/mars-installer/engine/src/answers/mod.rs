@@ -15,6 +15,7 @@ mod username;
 
 pub use book::AnswerBook;
 pub use book::Recorded;
+pub use book::WifiAsk;
 pub use final_answers::FinalAnswers;
 pub use final_answers::KeyboardChoice;
 pub use final_answers::UserAccount;

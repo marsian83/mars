@@ -12,6 +12,7 @@ use super::repair::RepairFile;
 use crate::medium::MediumFault;
 
 const GIB: u64 = 1024 * 1024 * 1024;
+const SAMPLE_WIFI: &str = "Home";
 
 #[derive(Deserialize)]
 pub(super) struct FixtureFile {
@@ -30,6 +31,22 @@ pub(super) struct FixtureFile {
     pub(super) recovery_key: String,
     #[serde(default)]
     pub(super) repair: RepairFile,
+    #[serde(default)]
+    pub(super) network: NetworkFile,
+}
+
+#[derive(Deserialize)]
+#[serde(default)]
+pub(super) struct NetworkFile {
+    pub(super) connected_wifi: Option<String>,
+}
+
+impl Default for NetworkFile {
+    fn default() -> Self {
+        Self {
+            connected_wifi: Some(SAMPLE_WIFI.to_owned()),
+        }
+    }
 }
 
 #[derive(Deserialize)]

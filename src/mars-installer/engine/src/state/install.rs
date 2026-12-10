@@ -312,6 +312,11 @@ impl Install {
             }
             Event::LogTargetsRead { run, result } => self.log_targets_read(run, result),
             Event::KeymapRead { keymap, typable } => self.keymap_read(&keymap, typable),
+            Event::WifiRead {
+                requester,
+                asked,
+                connected,
+            } => self.wifi_read(requester, asked, connected),
             Event::Step { run, step, news } => self.step_news(run, step, news),
             Event::RecoveryKey { run, key } => self.recovery_key(run, key),
             Event::RolledBack { requester, result } => self.rolled_back(requester, result),

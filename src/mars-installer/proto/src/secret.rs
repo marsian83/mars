@@ -166,8 +166,8 @@ fn unicode_escape<E: de::Error>(after_u: &str) -> Result<(char, &str), E> {
     if !LOW_SURROGATES.contains(&second) {
         return Err(lone_surrogate());
     }
-    let code = 0x1_0000 + ((first - HIGH_SURROGATES.start()) << 10)
-        + (second - LOW_SURROGATES.start());
+    let code =
+        0x1_0000 + ((first - HIGH_SURROGATES.start()) << 10) + (second - LOW_SURROGATES.start());
     Ok((scalar(code)?, rest))
 }
 
@@ -220,8 +220,7 @@ mod tests {
         let value = serde_json::json!("pa\"ss é");
         let secret: Secret = serde_json::from_value(value).unwrap();
         assert_eq!(secret.expose(), "pa\"ss é");
-        let Tagged::Key { key } =
-            serde_json::from_str(r#"{"t":"Key","key":"pa\"ss é"}"#).unwrap();
+        let Tagged::Key { key } = serde_json::from_str(r#"{"t":"Key","key":"pa\"ss é"}"#).unwrap();
         assert_eq!(key.expose(), "pa\"ss é");
     }
 

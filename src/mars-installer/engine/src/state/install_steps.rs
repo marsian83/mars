@@ -18,7 +18,11 @@ use crate::steps::StepError;
 
 pub type ProgressSink<'report> = &'report (dyn Fn(Progress) + Send + Sync);
 
-pub trait InstallSteps: RepairSteps {
+pub trait NetworkSteps: Send + Sync + 'static {
+    fn connected_wifi(&self) -> impl Future<Output = Option<String>> + Send;
+}
+
+pub trait InstallSteps: RepairSteps + NetworkSteps {
     fn scan(&self) -> impl Future<Output = Result<Machine, StepError>> + Send;
     fn plan(&self, request: &PlanRequest)
     -> impl Future<Output = Result<Plan, PlanRefusal>> + Send;

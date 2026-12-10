@@ -10,6 +10,7 @@ use super::Confirmed;
 use super::Event;
 use super::InstallSteps;
 use super::Job;
+use super::NetworkSteps;
 use super::RepairSteps;
 use super::Requester;
 use super::RunId;
@@ -92,6 +93,11 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             let typable = steps.typable_characters(&keymap).await;
             Event::KeymapRead { keymap, typable }
         }
+        Job::ReadWifi { requester, asked } => Event::WifiRead {
+            requester,
+            asked,
+            connected: steps.connected_wifi().await,
+        },
         Job::RollBack { requester, install } => Event::RolledBack {
             requester,
             result: steps.roll_back(&install).await,

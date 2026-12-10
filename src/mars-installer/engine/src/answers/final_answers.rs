@@ -10,7 +10,7 @@ pub struct FinalAnswers {
     pub hostname: String,
     pub user: UserAccount,
     pub theme: Option<String>,
-    pub copy_wifi: bool,
+    pub wifi_ssid: Option<String>,
     pub secure_boot_after_first_start: bool,
     pub copilot_key: Option<CopilotKey>,
 }

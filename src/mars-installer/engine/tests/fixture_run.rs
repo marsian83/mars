@@ -619,7 +619,7 @@ async fn the_catalog_lists_the_themes_and_the_state_shows_what_was_answered() {
         "answer_rejected"
     );
     alice
-        .answer(json!({"kind": "wifi", "copy_profile": true, "ssid": "Home"}))
+        .answer(json!({"kind": "wifi", "copy_profile": true}))
         .await;
     answer_everything(&mut alice).await;
     alice
@@ -632,6 +632,28 @@ async fn the_catalog_lists_the_themes_and_the_state_shows_what_was_answered() {
     assert_eq!(values["keyboard"], json!({"layout": "us", "variant": ""}));
     assert_eq!(values["user"]["full_name"], "Alice Example");
     assert!(!values.to_string().contains("hunter2"));
+}
+
+#[tokio::test]
+async fn copying_wifi_with_no_network_connected_is_refused() {
+    let mut fixture = shipped_fixture("blank-512gb-nvme.json");
+    fixture["network"] = json!({"connected_wifi": null});
+    let rig = start_with(fixture);
+    let (mut alice, _) = Client::greeted(&rig, "gui").await;
+    let refused = alice
+        .request(json!({"t": "answer", "answer": {"kind": "wifi", "copy_profile": true}}))
+        .await;
+    assert_eq!(
+        refused,
+        json!({"code": "answer_rejected", "problems": ["not_connected"]})
+    );
+    alice
+        .answer(json!({"kind": "wifi", "copy_profile": false}))
+        .await;
+    alice
+        .state_shows(|state| state["answers"]["wifi"]["state"] == "valid")
+        .await;
+    assert!(alice.state["answer_values"]["wifi_ssid"].is_null());
 }
 
 #[tokio::test]

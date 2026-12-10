@@ -30,6 +30,7 @@ use crate::live;
 use crate::medium::MediumFault;
 use crate::state::Confirmed;
 use crate::state::InstallSteps;
+use crate::state::NetworkSteps;
 use crate::state::PlanRefusal;
 use crate::state::PlanRequest;
 use crate::state::PowerAction;
@@ -50,6 +51,7 @@ pub struct FixtureSteps {
     pub(super) recovery_key: String,
     pub(super) typable_beyond_ascii: BTreeMap<String, String>,
     pub(super) repair: RepairFile,
+    pub(super) connected_wifi: Option<String>,
 }
 
 pub(super) struct Timing {
@@ -193,6 +195,13 @@ fn ticks_in(length: Duration, tick: Duration) -> u64 {
 fn share(total: u64, tick: u64, ticks: u64) -> u64 {
     let exact = u128::from(total) * u128::from(tick) / u128::from(ticks);
     u64::try_from(exact).unwrap_or(total)
+}
+
+impl NetworkSteps for FixtureSteps {
+    async fn connected_wifi(&self) -> Option<String> {
+        time::sleep(self.timing.tick).await;
+        self.connected_wifi.clone()
+    }
 }
 
 impl InstallSteps for FixtureSteps {
