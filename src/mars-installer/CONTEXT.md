@@ -78,6 +78,10 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - One JSON object per line, at most `MAX_REQUEST_BYTES` (64 KiB); a longer line, a line cut off
   by a hangup, or a line that isn't JSON with an `id` hangs up that connection only. A line with
   an `id` the engine can't read gets `reply{refused: bad_message}`. Blank lines are skipped.
+  `server/line.rs` reads lines into one zeroed buffer and wipes each line once handled, so a
+  passphrase never lingers in a reader's copy.
+- At most 32 connections, 8 per uid; more are closed at once. A failed `accept` is logged and
+  retried after 200 ms, never ends the server.
 - Peers are checked with `SO_PEERCRED`: root or the `mars-live` group (`serve`), the own uid
   (fixture mode, socket 0600). `mars-installd serve` takes its socket from systemd (`LISTEN_PID`
   must be ours, `LISTEN_FDS=1`, fd 3, checked to be a socket).
@@ -186,6 +190,21 @@ set and `rustfmt.toml` here are copies of that workspace's.
   `archisosearchuuid=`, looks for an unfinished install (B4), and only then sets every disk not
   in use block-read-only (3.1). Whatever then writes to a disk first clears the flag on exactly
   that disk: preflight on the target, Finish on the found install, save_log on the picked stick.
+  `live/write_access.rs` clears only the flags that were set and puts back exactly those, also
+  when the write fails.
+- The keyboard, time zone and locale lists (`catalog/`) are read from the system: xkb's
+  `base.lst` (each layout followed by its variants), the console keymap from
+  `kbd-model-map` (exact layout+variant, then layout alone, then the layout's name, then `us`,
+  each checked to exist), `zone.tab` plus `UTC`, and `/usr/share/i18n/SUPPORTED`.
+- `log_targets` offers partitions of removable or USB disks, not in use by the plan or repair,
+  vfat/exfat/ext4, and free to open exclusively; the list is made again from a fresh scan on each
+  ask. `save_log` checks the stick is still offered, mounts it
+  `nosuid,nodev,noexec,nosymfollow`, writes a new `mars-install-<secs>.log` with `O_NOFOLLOW`
+  and `O_EXCL`, syncs, unmounts and sets the stick back read-only.
+- `try_mars` stops `mars-installer-session.service` and starts `mars-session@mars.service`; if
+  that fails the installer session is started again and the error returned. Restart and power off
+  run while the session (and its inhibitor) is still held and drop it only once the call
+  succeeded.
 - `LiveSteps` keeps one `Session` per confirmed plan (by digest): the preflight result with the
   logind inhibitor (held until the session is dropped, so power actions drop it first), the
   partitions, the open root, what S8 wrote and what S10 applied. The journal and the temporary
@@ -246,8 +265,10 @@ set and `rustfmt.toml` here are copies of that workspace's.
   The engine writes `paused` beside it and waits until `pause` is gone. A release build compiles
   the hooks to nothing (`test_hooks/production.rs`).
 - B1, B2 and B3 run as their own sandboxed units and leave `medium.json`, `luks.json` and
-  `hardware.json` in `/run/mars-install/{medium,luks,hardware}`. Preflight waits up to 30 minutes
-  for the medium check and refuses a failed one; Keys use the calibrated Argon2id cost when there
+  `hardware.json` in `/run/mars-install/{medium,luks,hardware}`. Confirm waits for the medium
+  check (polled every 2 s) and refuses a failed one; preflight reads it again. A result file that
+  is there but unreadable or corrupt is an error at once, never "not done yet"; a corrupt
+  calibration is logged and the default cost used. Keys use the calibrated Argon2id cost when there
   is one; machine packages fail closed without the hardware list. The release key is
   `release.pub`, built in.
 - S8 writes the sealed image onto the open root, reads it back, then `btrfstune -f -u`: the live
@@ -279,12 +300,21 @@ the state carries `repair` (absent outside repair) and the phase `repairing`.
   `repair.found` lists `{disk, model, root_path, encrypted}`. An unfinished install stays
   answerable (`unfinished`) inside repair.
 - `unlock{disk, secret}`: `secret` is the disk passphrase or the recovery key, left out for an
-  unencrypted Mars. A wrong one is refused `wrong_secret`. The top level is mounted read-only in
+  unencrypted Mars. A wrong one is refused `wrong_secret`. Whatever an earlier unlock left is
+  released first. The disk stays block-read-only: `cryptsetup open` makes a read-only mapping on a
+  read-only partition, so the root partition is writable only while it opens and is set back
+  after. When `HibernateLocation` is set nothing is mounted at all; otherwise the top level is
+  mounted `ro,rescue=nologreplay` (a hibernated or crashed system's btrfs log is not replayed) in
   the engine's own mount namespace; `repair.unlocked` has `{disk, hibernated, undo_points}`,
   the points read from `@boot-state/history.json` (`{number, when, kind, kernel}`, newest
   first). One Mars is unlocked at a time.
 - While `hibernated` (the systemd `HibernateLocation` variable, or a suspend signature in the
-  swap file), every write below is refused `mars_hibernated`: start Mars and shut it down.
+  swap file; a swap file that can't be read counts as hibernated), every write below is refused
+  `mars_hibernated`: start Mars and shut it down.
+- Every write below goes through `live/repair_mounts.rs`: the read-only top is unmounted (a
+  read-write remount would need the log replay), the disk, root and ESP are made writable and
+  remembered, the system is mounted read-write, and when the write ends it is unmounted and the
+  read-only top mounted again.
 - `fix_startup`: rebuilds and signs the boot images and our loader (`set_up_boot`), runs the
   post-install checks, then makes the firmware entry with its snapshot and restore (a journal in
   the engine's work folder, never on the ESP). Both run with `Scope::Repair`, for a system that
@@ -320,18 +350,24 @@ the state carries `repair` (absent outside repair) and the phase `repairing`.
 - A task runs alone: `repair.task` is `{job, status}` with `status.state` `running` (with
   `progress`), `done` or `failed` (with a `failure` like the install's). While it runs every
   other repair action, `restart` and `power_off` are refused (`busy` / `wrong_state`).
-- `open_terminal`: mounts the system read-write and gives `repair.terminal.argv`, which the front
-  end runs as root in a terminal: `nsenter` into the engine's mount namespace, then
-  `arch-chroot` into the system.
-- `leave`: unmounts and closes the disk, then back to scanning (or the unfinished install).
+- `open_terminal`: mounts the system read-write and the engine itself runs `arch-chroot <root>
+  /bin/bash -l` (cleared environment) on the first free virtual console from 3, switches to it
+  and reports `repair.terminal{open, vt}`. When the shell ends its process group is killed, the
+  console switched back and the system unmounted. The unit needs `CAP_SYS_TTY_CONFIG` and
+  `/dev/tty0`, `/dev/tty3`+ in `DeviceAllow`.
+- `leave`: unmounts everything, closes the mapping and checks it is gone, sets the disks it made
+  writable read-only again, then back to scanning (or the unfinished install). A step that fails
+  here fails `leave`.
 - `save_log` works throughout.
 
 ## Fixture mode
 
 `mars-installd --fixture FILE --socket PATH` serves the full protocol with simulated steps.
 `fixtures/*.json` hold a `machine` (the scan) and optionally `timing`, `fail{step, at_percent,
-code, tool, times}`, `unfinished`, `answers{zoneinfo_dir, keymaps_dir, locales, themes,
-typable_beyond_ascii}`, `recovery_key` and `repair{found, passphrase, hibernated, undo_points,
+code, tool, times, disk_effect}` (the failure says the given effect, through the same
+`exact_account` the live engine uses), `medium_fault`, `unfinished`, `answers{zoneinfo_dir,
+keymaps_dir, xkb_rules, kbd_model_map, locales, themes, typable_beyond_ascii}` (the lists are
+built by the real `catalog`; `locales` replaces the locale list), `recovery_key` and `repair{found, passphrase, hibernated, undo_points,
 fails}` (`fails` names the repair job that fails). Shipped: a blank 512 GB NVMe, a Windows 11 laptop
 with BitLocker (whole offered, shrink refused) and the same without BitLocker (shrink offered),
 two disks with the live stick refused, and a copy that fails at 60 %. Whole plans go through the
