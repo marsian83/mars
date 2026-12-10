@@ -16,6 +16,7 @@ mars-core-bar.workspace = true
 mars-core-bluetooth.workspace = true
 mars-core-clicks.workspace = true
 mars-core-clipboard.workspace = true
+mars-core-display.workspace = true
 mars-core-files.workspace = true
 mars-core-firewall.workspace = true
 mars-core-focus.workspace = true

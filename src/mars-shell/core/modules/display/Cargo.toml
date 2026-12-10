@@ -1,0 +1,21 @@
+[package]
+name = "mars-core-display"
+description = "mars-core's display module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-theme-settings.workspace = true
+anyhow.workspace = true
+jiff.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

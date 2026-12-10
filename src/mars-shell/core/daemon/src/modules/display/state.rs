@@ -10,7 +10,7 @@ use crate::util::py;
 use crate::util::sysfs;
 
 #[must_use]
-pub(crate) fn percent(level: i64, top: i64) -> Option<i64> {
+pub fn percent(level: i64, top: i64) -> Option<i64> {
     (top != 0).then(|| py::round(100.0 * level as f64 / top as f64))
 }
 
