@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# Mars installed from its packages on a fresh Arch, the way the installer will:
+#   tests/packages/run PVE_HOST:VMID REPO_DIR
+# REPO_DIR is a pacman repository of built Mars packages (NAME.db and the packages, from
+# repo-add). The VM is rolled back to snapshot $SNAPSHOT (default "pkgs": a plain Arch with
+# the package cache filled, an admin account $ADMIN, default mars, with key login and
+# passwordless sudo) and started. REPO_DIR is copied to /srv/mars-test-repo and listed above
+# [core] as file://; unsigned unless $REPO_KEY names the armored public key it is signed with
+# (then SigLevel Required, the key locally signed). Then `pacman -S mars` with Arch, and the
+# account the installer makes: $NEW_USER (default alice), zsh, in wheel, input and network,
+# password $PASSWORD (default: the one in ~/.config/mars/fresh-install.conf), its session
+# started at boot by mars-session@$NEW_USER. Reboot, and the checks (tests/packages/check):
+# the session up at the lock screen, the preset's units active, nothing failed, plugins
+# from /usr, the password unlocks it, Settings opens, pacman -Qkk clean, and nothing of
+# Mars's in the account's home but first login's stubs and state.
+# Prints PASS/FAIL lines; everything lands in ~/.cache/mars/packages/<time>/. Exit 1 on any FAIL.
+set -uo pipefail
+target=${1:?usage: run PVE_HOST:VMID REPO_DIR}
+repo_dir=$(readlink -f "${2:?usage: run PVE_HOST:VMID REPO_DIR}")
+host=${target%:*} vmid=${target##*:}
+[ "$host" != "$target" ] || { echo "run: give PVE_HOST:VMID" >&2; exit 2; }
+snapshot=${SNAPSHOT:-pkgs}
+admin=${ADMIN:-mars}
+new_user=${NEW_USER:-alice}
+here=$(dirname "$(readlink -f "$0")")
+db=$(find "$repo_dir" -maxdepth 1 -name '*.db' | head -1)
+[ -n "$db" ] || { echo "run: no NAME.db in $repo_dir" >&2; exit 2; }
+repo_name=$(basename "$db" .db)
+if [ -z "${PASSWORD:-}" ]; then
+  conf=${XDG_CONFIG_HOME:-$HOME/.config}/mars/fresh-install.conf
+  # shellcheck source=/dev/null
+  PASSWORD=$( [ -f "$conf" ] && . "$conf" && echo "${password:-}")
+fi
+[ -n "$PASSWORD" ] || { echo "run: set PASSWORD (the new account's)" >&2; exit 2; }
+case $PASSWORD in *"'"* | *$'\n'* | *' '*) echo "run: keep the test password to one plain word" >&2; exit 2 ;; esac
+key_fpr=
+if [ -n "${REPO_KEY:-}" ]; then
+  key_fpr=$(gpg --with-colons --show-keys "$REPO_KEY" 2>/dev/null | awk -F: '/^fpr/ {print $10; exit}')
+  [ -n "$key_fpr" ] || { echo "run: no key in $REPO_KEY" >&2; exit 2; }
+fi
+
+out=${XDG_CACHE_HOME:-$HOME/.cache}/mars/packages/$(date +%m%d-%H%M)
+mkdir -p "$out"
+exec > >(trap '' INT TERM; exec tee "$out/run.log") 2>&1
+log=$!
+say() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
+verdict=0
+known=$out/known_hosts
+retry_ssh() {
+  local status
+  for _ in $(seq 12); do
+    status=0
+    "$@" || status=$?
+    [ "$status" = 255 ] || return "$status"
+    sleep 5
+  done
+  return 255
+}
+pve() { retry_ssh ssh -n -o BatchMode=yes -o ConnectTimeout=10 "root@$host" "$@"; }
+address() {
+  pve "qm guest cmd $vmid network-get-interfaces" 2>/dev/null | python3 -I -c '
+import json, sys
+print([a["ip-address"] for i in json.load(sys.stdin) if i["name"] != "lo"
+       for a in i.get("ip-addresses", []) if a["ip-address-type"] == "ipv4"][0])' 2>/dev/null
+}
+ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
+  -o UserKnownHostsFile="$known" -o StrictHostKeyChecking=accept-new)
+ip=
+on() { retry_ssh ssh -n "${ssh_opts[@]}" "$admin@$ip" "$@"; }
+result() { # NAME COMMAND...: PASS/FAIL by its exit status
+  local name=$1
+  shift
+  if "$@"; then echo "PASS  $name"; else echo "FAIL  $name"; verdict=1; fi
+}
+logged() { # LOG NAME COMMAND...: the command's output into LOG, PASS/FAIL by its exit status
+  local log=$1
+  shift
+  result "$1" "${@:2}" >"$log" 2>&1
+  tail -1 "$log"
+}
+check() { # as the new account (its user manager's bus), PHASE; stdin goes to the check
+  local status=0
+  retry_ssh ssh "${ssh_opts[@]}" "$admin@$ip" "cd / && uid=\$(id -u $new_user) && sudo -n -u $new_user \
+    env HOME=/home/$new_user USER=$new_user XDG_RUNTIME_DIR=/run/user/\$uid \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$uid/bus /usr/local/lib/mars-test/check $*" |
+    tee -a "$out/checks.txt" || status=$?
+  [ $status = 0 ] || verdict=1
+}
+check_root() {
+  local status=0
+  retry_ssh ssh -n "${ssh_opts[@]}" "$admin@$ip" "cd / && sudo -n /usr/local/lib/mars-test/check $*" |
+    tee -a "$out/checks.txt" || status=$?
+  [ $status = 0 ] || verdict=1
+}
+wait_vm() { # [OLD_BOOT_ID]
+  local id
+  for _ in $(seq 120); do
+    ip=$(address) || ip=
+    if [ -n "$ip" ]; then
+      id=$(ssh -n "${ssh_opts[@]}" "$admin@$ip" 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || id=
+      [ -n "$id" ] && [ "$id" != "${1:-}" ] && return 0
+    fi
+    sleep 5
+  done
+  echo "FAIL  the VM came back on SSH"
+  verdict=1
+  exit 1
+}
+reached=
+finish() {
+  set +e
+  if [ -n "$reached" ] && [ -n "$ip" ]; then
+    on "sudo -n journalctl -b --no-pager -o short-monotonic" >"$out/journal-system.txt"
+    on "sudo -n journalctl -b _UID=\$(id -u $new_user) --no-pager -o short-monotonic" >"$out/journal-user.txt" 2>/dev/null
+    on "sudo -n cat /var/log/pacman.log" >"$out/pacman.log"
+    on "sudo -n cat /usr/local/lib/mars-test/home.after" >"$out/home-files.txt" 2>/dev/null
+    scp -q "${ssh_opts[@]}" "$admin@$ip:/tmp/mars-test-settings.png" "$out/" 2>/dev/null
+  fi
+  say "$([ $verdict = 0 ] && echo PASSED || echo FAILED): $out"
+  exec >&- 2>&-
+  wait $log
+}
+trap finish EXIT
+
+say "repository [$repo_name] from $repo_dir: $(find "$repo_dir" -maxdepth 1 -name '*.pkg.tar.*' ! -name '*.sig' | wc -l) packages"
+say "rolling $vmid on $host back to $snapshot"
+pve "qm listsnapshot $vmid | grep -q ' $snapshot ' && qm rollback $vmid $snapshot && { qm status $vmid | grep -q running || qm start $vmid; }" ||
+  { echo "FAIL  rollback to $snapshot"; verdict=1; exit 1; }
+wait_vm
+reached=1
+say "VM at $ip"
+
+say "serving the repository from /srv/mars-test-repo"
+on "sudo -n rm -rf /srv/mars-test-repo && sudo -n install -d /srv/mars-test-repo /usr/local/lib/mars-test"
+tar -C "$repo_dir" -chf - . | retry_ssh ssh "${ssh_opts[@]}" "$admin@$ip" "sudo -n tar -C /srv/mars-test-repo -xf -" ||
+  { echo "FAIL  repository copied"; verdict=1; exit 1; }
+scp -q "${ssh_opts[@]}" "$here/check" "$admin@$ip:/tmp/mars-test-check"
+on "sudo -n install -m 0755 /tmp/mars-test-check /usr/local/lib/mars-test/check"
+siglevel='Optional TrustAll'
+if [ -n "$key_fpr" ]; then
+  scp -q "${ssh_opts[@]}" "$REPO_KEY" "$admin@$ip:/tmp/mars-test-key.asc"
+  result "the repository's key trusted ($key_fpr)" on "sudo -n pacman-key --add /tmp/mars-test-key.asc >/dev/null 2>&1 &&
+    sudo -n pacman-key --lsign-key $key_fpr >/dev/null 2>&1"
+  siglevel=Required
+fi
+on "sudo -n sed -i '/^\[$repo_name\]/,/^\$/d' /etc/pacman.conf &&
+  sudo -n sed -i '0,/^\[core\]/s//[$repo_name]\nSigLevel = $siglevel\nServer = file:\/\/\/srv\/mars-test-repo\n\n[core]/' /etc/pacman.conf"
+on "grep -A3 '^\[$repo_name\]' /etc/pacman.conf"
+
+say "installing mars"
+# the keyring first (an older snapshot's may not know today's packagers), then Arch, then Mars
+logged "$out/pacman-syu.log" "pacman -Syu" on "sudo -n pacman -Sy --needed --noconfirm archlinux-keyring >/dev/null &&
+  sudo -n pacman -Su --noconfirm"
+logged "$out/pacman-mars.log" "pacman -S mars" on "sudo -n pacman -S --needed --noconfirm mars"
+grep -E '^(error|warning):|^:: ' "$out/pacman-mars.log" | head -20
+on "pacman -Q | grep -E '^mars(-| )'" | tee "$out/installed.txt"
+
+say "making $new_user as the installer will"
+groups=wheel
+for group in input network; do
+  if on "getent group $group >/dev/null"; then groups+=,$group
+  else echo "FAIL  group $group exists after the install"; verdict=1; fi
+done
+result "zsh installed" on "test -x /usr/bin/zsh"
+result "useradd $new_user ($groups, zsh)" on "sudo -n useradd -m -G $groups -s /usr/bin/zsh $new_user &&
+  printf '%s:%s\n' $new_user '$PASSWORD' | sudo -n chpasswd"
+on "sudo -n sh -c 'cd /home/$new_user && find . -mindepth 1 \( -type f -o -type l \) | sort >/usr/local/lib/mars-test/home.before'"
+result "mars-session@.service installed" on "systemctl cat mars-session@.service >/dev/null 2>&1"
+result "mars-session@$new_user enabled (the session at boot)" on "sudo -n systemctl enable -q mars-session@$new_user.service"
+
+say "rebooting"
+before=$(on 'cat /proc/sys/kernel/random/boot_id')
+on "sudo -n systemctl reboot" 2>/dev/null || true
+wait_vm "$before"
+# nobody at the VM: no idle sleep while the test runs
+on "sudo -n setsid -f systemd-inhibit --what=idle:sleep --who=packages-test --why='the test is running' sleep 4h >/dev/null 2>&1"
+up=
+for _ in $(seq 60); do
+  on "uid=\$(id -u $new_user); sudo -n -u $new_user env XDG_RUNTIME_DIR=/run/user/\$uid \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$uid/bus systemctl --user is-active -q mars-ui.service" 2>/dev/null && { up=1; break; }
+  sleep 5
+done
+[ -n "$up" ] || say "mars-ui still not running 5 min after the boot"
+say "at the lock screen"
+check boot </dev/null
+say "unlocking, Settings"
+check unlock <<<"$PASSWORD"
+check settings </dev/null
+say "files"
+check_root files "$new_user"
+exit $verdict

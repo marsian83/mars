@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# What a machine installed from Mars's packages must show. tests/packages/run copies it to the
+# VM (/usr/local/lib/mars-test, outside every home) and runs each phase:
+#   check boot              as the account: the session up and locked at boot, nothing failed,
+#                           the preset's units active, plugins loaded from /usr
+#   check unlock            as the account: stdin's password at the lock screen
+#   check settings          as the account: Settings opens and closes (core's settings.window)
+#   check files USER        as root: `pacman -Qkk` of every mars package clean, and nothing of
+#                           Mars's in USER's home but first login's stubs and state
+# Prints PASS, FAIL (exit 1) and note lines.
+set -uo pipefail
+phase=${1:?usage: check boot|unlock|settings|files USER}
+shift
+state=/usr/local/lib/mars-test
+failed=0
+pass() { printf 'PASS  %s\n' "$1"; }
+fail() { printf 'FAIL  %s%s\n' "$1" "${2:+: $2}"; failed=1; }
+note() { printf 'note  %s%s\n' "$1" "${2:+: $2}"; }
+expect() {
+  local name=$1
+  shift
+  if "$@" >/dev/null 2>&1; then pass "$name"; else fail "$name"; fi
+}
+indented() { printf '\n%s' "$(head -25 <<<"$1" | sed 's/^/      /')"; }
+lines() { if [ -z "$2" ]; then pass "$1"; else fail "$1" "$(indented "$2")"; fi; }
+poll() {
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@" >/dev/null 2>&1; do
+    [ $SECONDS -lt $deadline ] || return 1
+    sleep 0.2
+  done
+}
+
+if [ "$phase" != files ]; then
+  eval "$(systemctl --user show-environment |
+    grep -E '^(WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE|MARS_PREFIX)=' | sed 's/^/export /')"
+fi
+hypr_pid() { pgrep -u "$USER" -xo Hyprland; }
+is_locked() { mars-core-ctl snap session | jq -e --argjson l "$1" '.locked == $l and .compositor_locked == $l'; }
+has_layer() { hyprctl layers -j | jq -e --arg n "$1" 'any(.[].levels[][]; .namespace == $n)'; }
+has_window() { hyprctl clients -j | jq -e --arg c "$1" 'any(.[]; .class == $c)'; }
+settings_open() { mars-core-ctl snap settings.window | jq -e --argjson o "$1" '.open == $o'; }
+keyring_unlocked() {
+  busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login \
+    org.freedesktop.Secret.Collection Locked | grep -qx 'b false'
+}
+coredumps_done() { [ -z "$(systemctl list-units 'systemd-coredump@*' --state=active --plain --no-legend)" ]; }
+crashes() {
+  journalctl -b MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1 --no-pager -o cat 2>/dev/null | grep -v '^$'
+}
+mars_errors() {
+  { journalctl --user -b -u 'mars*' --no-pager -o cat; journalctl -b -u 'mars*' --no-pager -o cat; } 2>/dev/null |
+    grep -E '^\[[^]]* ERROR |panicked at|Failed with result|TypeError|ReferenceError|is not defined|Cannot read' |
+    sort | uniq -c | sort -rn
+}
+from_usr() { # UNIT
+  local pid exe
+  pid=$(systemctl --user show -P MainPID "$1.service")
+  exe=$(readlink "/proc/$pid/exe" 2>/dev/null)
+  if [[ $exe == /usr/bin/* ]]; then pass "$1 runs from /usr ($exe)"; else fail "$1 runs from /usr" "${exe:-no process}"; fi
+}
+preset_units() {
+  sed -nE 's/^enable[[:space:]]+([^[:space:]@]+\.(service|timer|path|socket))[[:space:]]*$/\1/p' \
+    /usr/lib/systemd/user-preset/*mars*.preset 2>/dev/null | sort -u
+}
+
+boot() {
+  lines "no failed system units" "$(systemctl --failed --plain --no-legend 2>&1)"
+  lines "no failed user units" "$(systemctl --user --failed --plain --no-legend 2>&1)"
+  poll 30 coredumps_done || note "crash reports still being written after 30 s"
+  lines "no crashes this boot" "$(crashes)"
+  expect "the session started at boot (mars-session@$USER)" systemctl is-active "mars-session@$USER.service"
+  local hypr
+  if hypr=$(hypr_pid); then pass "Hyprland running ($(readlink /proc/"$hypr"/exe))"; else fail "Hyprland running"; fi
+  if [ -z "${MARS_PREFIX:-}" ] || [ "$MARS_PREFIX" = /usr ]; then pass "the session's MARS_PREFIX is /usr or unset (${MARS_PREFIX:-unset})"
+  else fail "the session's MARS_PREFIX is /usr or unset" "$MARS_PREFIX"; fi
+  local unit restarts
+  for unit in mars-core mars-ui; do
+    expect "$unit running" systemctl --user is-active "$unit.service"
+    restarts=$(systemctl --user show -P NRestarts "$unit.service")
+    if [ "$restarts" = 0 ]; then pass "$unit never crashed"; else fail "$unit never crashed" "restarted $restarts times"; fi
+    from_usr "$unit"
+  done
+  expect "locked at boot" poll 20 is_locked true
+  expect "bar drawn" poll 10 has_layer mars-bar
+  expect "wallpaper drawn" poll 10 has_layer mars-wallpaper
+  if [ "$(systemctl --user show -P Result mars-first-login.service)" = success ] &&
+    [ "$(systemctl --user show -P ExecMainStatus mars-first-login.service)" = 0 ]; then
+    pass "mars-first-login ran"
+  else fail "mars-first-login ran" "$(systemctl --user show -p ActiveState -p Result -p ExecMainStatus mars-first-login.service | tr '\n' ' ')"; fi
+
+  # the units the preset turns on: enabled, and running (or a one-shot that ended well)
+  local problems= active type result cond
+  [ -n "$(preset_units)" ] && pass "the preset lists $(preset_units | wc -l) units" || fail "a Mars preset in /usr/lib/systemd/user-preset"
+  problems=$(for unit in $(preset_units); do
+    systemctl --user cat "$unit" >/dev/null 2>&1 || { echo "$unit: no such unit"; continue; }
+    [ "$(systemctl --user is-enabled "$unit" 2>/dev/null)" = enabled ] || echo "$unit: $(systemctl --user is-enabled "$unit" 2>&1)"
+    active=$(systemctl --user show -P ActiveState "$unit") type=$(systemctl --user show -P Type "$unit")
+    result=$(systemctl --user show -P Result "$unit") cond=$(systemctl --user show -P ConditionResult "$unit")
+    [ "$cond" = no ] && continue
+    case $unit:$active:$type:$result in
+      *:active:*) ;;
+      *.service:inactive:oneshot:success) ;;
+      *) echo "$unit: $active ($type, $result)" ;;
+    esac
+  done)
+  lines "the preset's units enabled and active" "$problems"
+  local skipped
+  skipped=$(for unit in $(preset_units); do
+    [ "$(systemctl --user show -P ConditionResult "$unit" 2>/dev/null)" = no ] && echo "$unit"
+  done)
+  [ -z "$skipped" ] || note "units whose conditions this VM doesn't meet" "$(echo "$skipped" | tr '\n' ' ')"
+
+  # plugins: mapped by Hyprland, from /usr/lib/mars/plugins
+  local loaded installed
+  loaded=$(grep -oE '/[^ ]+\.so( \(deleted\))?$' "/proc/$hypr/maps" 2>/dev/null | grep '/mars-[^/]*\.so' | sort -u)
+  installed=$(find /usr/lib/mars/plugins -name '*.so' 2>/dev/null | sort)
+  hyprctl plugin list >"${TMPDIR:-/tmp}/mars-test-plugins.txt" 2>&1
+  if [ -n "$loaded" ]; then pass "plugins loaded: $(xargs -rn1 basename <<<"$loaded" | tr '\n' ' ')"
+  else fail "plugins loaded" "none; installed: $(xargs -rn1 basename <<<"$installed" | tr '\n' ' ')"; fi
+  lines "plugins loaded from /usr/lib/mars/plugins" "$(grep -v '^/usr/lib/mars/plugins/[^/ ]*\.so$' <<<"$loaded" | sed '/^$/d')"
+  local unloaded
+  unloaded=$(comm -23 <(echo "$installed") <(echo "$loaded"))
+  [ -z "$unloaded" ] || note "installed plugins not loaded" "$(xargs -rn1 basename <<<"$unloaded" | tr '\n' ' ')"
+  lines "no errors from Mars" "$(mars_errors)"
+}
+
+unlock() {
+  local password
+  IFS= read -r password
+  wtype -- "$password" && sleep 0.3 && wtype -k Return
+  expect "the password unlocks the session" poll 15 is_locked false
+  expect "the password unlocks the login keyring" poll 5 keyring_unlocked
+}
+
+settings() {
+  mars-shell open settings >/dev/null 2>&1
+  expect "Settings opens (core's settings.window)" poll 20 settings_open true
+  expect "Settings' window shows" poll 10 has_window com.marslinux.settings
+  grim "${TMPDIR:-/tmp}/mars-test-settings.png" 2>/dev/null
+  mars-shell close settings >/dev/null 2>&1
+  expect "Settings closes" poll 10 settings_open false
+  for panel in launcher power sound; do
+    mars-shell open "$panel" >/dev/null 2>&1
+    expect "panel opens: $panel" poll 5 has_layer "mars-$panel"
+    mars-shell close "$panel" >/dev/null 2>&1
+  done
+  lines "no failed user units" "$(systemctl --user --failed --plain --no-legend 2>&1)"
+}
+
+files() {
+  local user=${1:?files USER} home pkgs
+  home=$(getent passwd "$user" | cut -d: -f6)
+  mapfile -t pkgs < <(pacman -Qq | grep -E '^mars($|-)')
+  [ ${#pkgs[@]} -gt 0 ] && pass "installed: ${pkgs[*]}" || { fail "mars packages installed"; return; }
+  lines "pacman -Qkk mars*: nothing missing or altered" \
+    "$(pacman -Qkk "${pkgs[@]}" 2>&1 | grep -vE '^[^ ]+: [0-9]+ total files, 0 altered files$')"
+
+  # what is in the home folder that useradd's skeleton didn't put there
+  local new
+  new=$(comm -13 <(sort "$state/home.before") <(cd "$home" && find . -mindepth 1 \( -type f -o -type l \) | sort) |
+    grep -vE '^\./(\.cache|\.ssh)/')
+  printf '%s\n' "$new" >"$state/home.after"
+  note "files in the home folder since useradd (outside .cache): $(grep -c . <<<"$new")" \
+    "$(indented "$(sed -E 's#^\./##; s#^([^/]+(/[^/]+)?).*#\1#' <<<"$new" | sort | uniq -c | sort -rn)")"
+  local stub
+  for stub in .config/hypr/hyprland.lua .config/hypr/user.lua .config/hypr/monitors.lua .config/hypr/idle-steps.conf; do
+    expect "first login made ~/$stub" test -f "$home/$stub" -a ! -L "$home/$stub"
+  done
+  # programs in home: none of Mars's are copied there
+  lines "no programs in the home folder" "$(cd "$home" && while IFS= read -r f; do
+    [ -f "$f" ] && [ ! -L "$f" ] && [ -x "$f" ] && echo "$f"
+  done <<<"$new")"
+  # links into /usr: only the D-Bus activation files first login links
+  lines "no links into /usr but first login's D-Bus files" "$(cd "$home" && while IFS= read -r f; do
+    [ -L "$f" ] || continue
+    case $f:$(readlink "$f") in
+      ./.local/share/dbus-1/services/*:/usr/share/mars/dbus/*) ;;
+      *:/usr/*) echo "$f -> $(readlink "$f")" ;;
+    esac
+  done <<<"$new")"
+  # copies of packaged files (by content; tiny files could match by chance)
+  local packaged copies
+  packaged=$(pacman -Qlq "${pkgs[@]}" | while IFS= read -r f; do
+    [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %s "$f")" -ge 64 ] && [ "$(stat -c %s "$f")" -le 8000000 ] && echo "$f"
+  done | xargs -r -d '\n' sha256sum | sort)
+  copies=$(cd "$home" && while IFS= read -r f; do
+    [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %s "$f")" -ge 64 ] && sha256sum "$f"
+  done <<<"$new" | sort | join -o 1.2,2.2 - <(echo "$packaged") 2>/dev/null)
+  lines "no copies of packaged files in the home folder" "$copies"
+}
+
+case $phase in
+  boot | unlock | settings) "$phase" ;;
+  files) files "$@" ;;
+  *) echo "check: no phase $phase" >&2; exit 2 ;;
+esac
+exit $failed
