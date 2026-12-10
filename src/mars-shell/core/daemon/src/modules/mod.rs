@@ -1,4 +1,3 @@
-mod dictate;
 mod dock;
 mod drivers;
 mod emoji;
@@ -40,6 +39,7 @@ use mars_core_clipboard::modules::clipboard;
 use mars_core_core::modules::core;
 use mars_core_corners::modules::corners;
 use mars_core_depth::modules::depth;
+use mars_core_dictate::modules::dictate;
 use mars_core_display::modules::display;
 use mars_core_files::modules::{drives, fileops, files, props, trash};
 use mars_core_firewall::modules::firewall;

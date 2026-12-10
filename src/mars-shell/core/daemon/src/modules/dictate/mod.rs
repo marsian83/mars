@@ -23,7 +23,7 @@ use pill::{Out, Pill};
 use setup::Setup;
 use window::Window;
 
-pub(super) struct Dictate;
+pub struct Dictate;
 
 impl Module for Dictate {
     fn id(&self) -> &'static str {

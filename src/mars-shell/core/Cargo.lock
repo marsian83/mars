@@ -984,6 +984,7 @@ dependencies = [
  "mars-core-core",
  "mars-core-corners",
  "mars-core-depth",
+ "mars-core-dictate",
  "mars-core-display",
  "mars-core-files",
  "mars-core-firewall",
@@ -1316,6 +1317,24 @@ dependencies = [
  "thiserror",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-dictate"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-activity",
+ "mars-core-kit",
+ "mars-core-proto",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
