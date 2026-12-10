@@ -60,8 +60,8 @@ scope's weight is left at the default (it ran inside mars-core's 1000 before).
 `settings.commands` lists the terminal commands worth learning (the Learn > Commands page). A
 command is listed only when its own file says so, so its words live beside it and nothing else
 names it:
-- A script in `mars/bin` (installed as `$MARS_PREFIX/lib/mars/bin`) has a line
-  `learn: GROUP: SUMMARY` (in a `#` comment or its docstring), and the lines right under it indented by two spaces or more (after the `#`) are its usages:
+- A script in `$MARS_PREFIX/lib/mars/bin` has a line `learn: GROUP: SUMMARY` (in a `#` comment
+  or its docstring), and the lines right under it indented by two spaces or more are its usages:
   `NAME ARGS`, two spaces, then what it does; an indented line not starting with the command's
   name carries on the one above. The block ends at the first line less indented, so a script
   keeps internal subcommands below a line like `# Also:`. Only the first tag in a file counts.
@@ -261,15 +261,11 @@ for the URI's default app (handlers/uri_opener.rs: a file's type, or `x-scheme-h
 and starts it as `spawn.app {files: [URI]}`, so a link or file gets the entry's scope and a
 launch placeholder. Only without a default it runs `xdg-open URI` as an app, the first one on
 PATH that is not the shim (`util::which_outside`): a candidate is skipped when its canonical file
-is `$MARS_PREFIX/lib/mars/shims/xdg-open` or the one under `~/.local/share/mars/shims`, where
-setup.sh linked the shims before the prefix and which an older session's PATH may still carry.
-Files are compared, not folders: a dev prefix links each file, so the same shim sits in folders
-that differ. core's PATH starts with the shims folder, whose `xdg-open` sends `spawn.open` back
-here. The shim strips its own folder from PATH before handing anything over (options, no core,
-`not_found`). Both set `MARS_XDG_OPEN_GUARD` to the arguments they hand on (core on the xdg-open
-it starts, `Started::PastShims`); a shim asked for those same arguments again passes straight on
-without calling core, so a copy either side missed still can't loop, while an app started on
-the way opens other links through core as before. Not an absolute `/usr/bin/xdg-open`: tests put
+is `$MARS_PREFIX/lib/mars/shims/xdg-open` or the old `~/.local/share/mars/shims` one (files, not
+folders: a dev prefix links each file). core's PATH starts with the shims folder, whose `xdg-open`
+sends `spawn.open` back here; the shim strips its folder from PATH before handing anything over.
+Both set `MARS_XDG_OPEN_GUARD` to the arguments they hand on (`Started::PastShims`): a shim asked
+for the same arguments again passes straight on without calling core, so nothing loops. Not an absolute `/usr/bin/xdg-open`: tests put
 a logging `xdg-open` first on PATH, and an absolute path would run the real one there.
 Tests that open a link must give the core empty data dirs (`XDG_DATA_DIRS`, `XDG_DATA_HOME`):
 with the user's, `https` resolves to the real browser's entry, which then really starts.

@@ -41,7 +41,12 @@ impl Tree {
         let root = env::temp_dir().join(format!("mars-core-vpn-{}", process::id()));
         fs::remove_dir_all(&root).ok();
         let tree = Tree { root };
-        for dir in ["sys/class/net", "run", "usr/lib/mars/root", "home-state/mars"] {
+        for dir in [
+            "sys/class/net",
+            "run",
+            "usr/lib/mars/root",
+            "home-state/mars",
+        ] {
             fs::create_dir_all(tree.root.join(dir)).unwrap();
         }
         fs::write(tree.root.join("usr/lib/mars/root/vpn-helper"), "").unwrap();

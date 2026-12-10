@@ -91,7 +91,7 @@ mod tests {
             .map(|dir| dir.display().to_string())
             .join(":");
         assert_eq!(
-            first_outside("tool", &path, &[shims.clone()]),
+            first_outside("tool", &path, &[shims]),
             Some(real.join("tool"))
         );
         assert_eq!(

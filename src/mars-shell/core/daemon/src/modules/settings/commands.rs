@@ -5,7 +5,6 @@ use std::path::Path;
 use serde::Serialize;
 use tokio::fs;
 
-
 const ALIASES: &str = "zsh";
 const ALIASES_EXTENSION: &str = "zsh";
 const TAG: &str = "learn:";
