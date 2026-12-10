@@ -8,11 +8,10 @@ InstallStep {
     readonly property var plan: message.plan ?? null
     readonly property string word: plan?.typed_word ?? ""
     readonly property bool asksTick: !!message.bitlocker_ack
-    readonly property var shrink: plan?.beside?.shrink ?? null
+    readonly property var shrink: flow.plannedShrink
     readonly property bool shrinking: shrink !== null
     readonly property bool erasing: !!plan && !plan.beside
-    readonly property var shrunkPart: shrinking ? (flow.disks.find(entry => entry.id === plan.disk)?.partitions ?? []).find(part => part.number === shrink.partition) ?? null : null
-    readonly property string shrunkName: !shrinking ? "" : shrunkPart ? InstallerCodeWords.contentsName(shrunkPart) : shrink.path
+    readonly property string shrunkName: flow.shrunkName
     readonly property real marsBytes: flow.plannedMarsBytes
     readonly property var lost: plan?.lost ?? []
     readonly property var lostShown: lost.length <= Tokens.installerLostShown ? lost : lost.slice(0, Tokens.installerLostShown - 1)

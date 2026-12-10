@@ -22,7 +22,7 @@ InstallStep {
         { step: "zone", glyph: Tokens.glyphClock, label: InstallerWords.review.zone, kinds: ["timezone"],
           value: zoneEntry ? `${zoneEntry.city} (${Zones.offsetOf(zoneEntry.id, Clock.minute)})` : values.zone ?? "" },
         { step: "copilot", glyph: Tokens.glyphMic, label: InstallerWords.review.copilot, kinds: ["copilot_key"],
-          value: values.copilot ? InstallerWords.review.copilotSet : InstallerWords.review.skipped },
+          value: InstallerWords.review.copilotChoices[values.copilot] ?? "" },
         { step: "look", glyph: Tokens.glyphPalette, label: InstallerWords.review.look, kinds: ["theme"],
           value: themeEntry?.name ?? values.theme ?? "", hidden: flow.themes.length === 0 }
     ].filter(row => !row.hidden)
@@ -31,8 +31,7 @@ InstallStep {
         if (!plan)
             return ""
         const marsBytes = Format.bytes(flow.plannedMarsBytes)
-        const shrink = plan.beside?.shrink ?? null
-        const words = shrink ? InstallerWords.review.beside(plan.beside.neighbours?.[0]?.name ?? shrink.path, marsBytes)
+        const words = flow.plannedShrink ? InstallerWords.review.beside(flow.shrunkName, marsBytes)
             : plan.beside ? InstallerWords.review.free(marsBytes)
             : InstallerWords.review.whole
         return plan.encrypt ? words : `${words}, ${InstallerWords.review.unencrypted}`

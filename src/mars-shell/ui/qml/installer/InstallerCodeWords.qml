@@ -44,6 +44,7 @@ QtObject {
         partition_table_written: change => `The partition table on ${change.disk} was written.`,
         partition_created: () => "A partition for Mars was made.",
         partition_shrunk: change => `A partition shrank from ${Format.bytes(change.from_bytes)} to ${Format.bytes(change.to_bytes)}.`,
+        filesystem_shrunk: change => `A partition's file system shrank from ${Format.bytes(change.from_bytes)} to ${Format.bytes(change.to_bytes)}, but the partition itself didn't.`,
         file_added_to_esp: change => `A start-up file was added: ${change.path}`,
         firmware_entry_added: () => "A start-up entry was added.",
         startup_files_written: () => "Mars's start-up files were written again.",
@@ -215,7 +216,8 @@ QtObject {
         too_many_keys: "That key couldn't be saved.",
         key_code_out_of_range: "That key couldn't be saved.",
         modifier_last: "That key couldn't be saved.",
-        key_before_last: "That key couldn't be saved."
+        key_before_last: "That key couldn't be saved.",
+        not_connected: "This computer isn't connected to Wi-Fi."
     })
 
     readonly property var contents: ({

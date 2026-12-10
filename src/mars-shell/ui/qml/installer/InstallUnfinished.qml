@@ -5,8 +5,11 @@ InstallStep {
     id: page
 
     readonly property var found: Engine.unfinished.found ?? null
-    readonly property var offers: (found?.offers ?? []).map(action => ({ id: action, name: InstallerWords.unfinished.actions[action] ?? InstallerWords.unfinished.unknownAction,
-                                                                        sub: InstallerWords.unfinished.actionLines[action] ?? "" }))
+    readonly property bool leavingForgets: InstallerWords.unfinished.leavingForgets.includes(found?.stage ?? "")
+    readonly property var offers: (found?.offers ?? []).map(action => action === "leave" && leavingForgets
+        ? { id: action, name: InstallerWords.unfinished.leaveForgotten.name, sub: InstallerWords.unfinished.leaveForgotten.line }
+        : { id: action, name: InstallerWords.unfinished.actions[action] ?? InstallerWords.unfinished.unknownAction,
+            sub: InstallerWords.unfinished.actionLines[action] ?? "" })
     property string chosen: ""
     readonly property string action: offers.some(entry => entry.id === chosen) ? chosen : offers[0]?.id ?? ""
     property bool warned: false

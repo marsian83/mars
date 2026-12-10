@@ -43,7 +43,7 @@ QtObject {
                   accept_weak: flow.warnedWeak, accept_untypable: flow.warnedUntypable }]
     }
     function wifiOf(): var {
-        return Wifi.connected !== "" ? [{ kind: "wifi", copy_profile: true, ssid: Wifi.connected }] : [{ kind: "wifi", copy_profile: false }]
+        return [{ kind: "wifi", copy_profile: Wifi.connected !== "" }]
     }
     function of(step: string): var {
         const keyboard = flow.keyboard
@@ -66,7 +66,7 @@ QtObject {
         case "passphrase": return flow.samePass && flow.state.passphrase_same_as_login === true
         case "wifi": return (values.wifi_ssid ?? "") === Wifi.connected
         case "zone": return values.zone === flow.zone
-        case "copilot": return values.copilot === false && flow.copilot.answer === null
+        case "copilot": return values.copilot === (flow.copilot.answer ? flow.copilot.mode : "skipped")
         case "look": return values.theme === flow.themeId
         }
         return false

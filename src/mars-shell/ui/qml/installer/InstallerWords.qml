@@ -140,6 +140,8 @@ QtObject {
                                         : `${count} characters can't be typed at the start screen. Continue again to use it anyway.`,
         anyway: "Use it anyway",
         typeTwice: "Type the passphrase twice.",
+        measuring: "Checking your password…",
+        loginUntypable: "Your password has characters the start screen can't type. Turn this off and choose a passphrase.",
         unchanged: "Unchanged"
     })
 
@@ -258,8 +260,7 @@ QtObject {
         ownPass: "Its own passphrase",
         saved: "Saved",
         offline: "Not connected",
-        copilotSet: "Set up",
-        skipped: "Skipped",
+        copilotChoices: { skipped: "Skipped", dictation: "Dictation", right_ctrl: "Right Ctrl" },
         checking: "Checking…",
         missing: "Not answered yet"
     })
@@ -294,7 +295,7 @@ QtObject {
     })
 
     readonly property var unfinished: ({
-        title: model => `Mars was being installed on the ${model}`,
+        title: model => model !== "" ? `Mars was being installed on the ${model}` : "Mars was being installed on this computer",
         looking: "Looking at what was left…",
         working: "Working on it…",
         list: "What to do with it",
@@ -303,25 +304,31 @@ QtObject {
             shrink_interrupted: "It stopped while making room. The other system may need a check before it starts.",
             shrunk_only: "Room was made for Mars, and nothing else was changed.",
             partial: "It stopped part-way. What was set up can't start yet.",
-            complete: "Mars is on the disk, but the last steps didn't run."
+            complete: "Mars is on the disk, but the last steps didn't run.",
+            unreadable_record: "It left a record Mars can't read, so what was done can't be told."
         },
+        leavingForgets: ["shrink_interrupted", "shrunk_only"],
+        leaveForgotten: { name: "Leave it as it is", line: "Nothing on the disk changes, and you're not asked about it again." },
         actions: {
             install_again: "Install again",
             remove: "Remove what was set up",
             finish: "Finish the install",
-            leave: "Leave it for now"
+            leave: "Leave it for now",
+            forget: "Forget the record"
         },
         actionLines: {
             install_again: "Start over with the same disk. Room already made is used, not made again.",
             remove: "Mars's parts are removed and the start-up menu goes back to how it was.",
             finish: "Runs the last checks and makes Mars start.",
-            leave: "Nothing changes. You're asked again the next time this USB stick starts."
+            leave: "Nothing changes. You're asked again the next time this USB stick starts.",
+            forget: "Nothing on any disk changes. Mars stops asking about it."
         },
         next: {
             install_again: "Install again",
             remove: "Remove",
             finish: "Finish",
-            leave: "Continue"
+            leave: "Continue",
+            forget: "Forget"
         },
         unknownAction: "Something else",
         removeWarning: "This deletes the parts Mars made on the disk. Nothing of the other system is touched. Remove again to go ahead.",

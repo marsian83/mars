@@ -18,6 +18,9 @@ QtObject {
     readonly property list<string> afterConfirm: ["committing", "asking", "writing", "applying", "checking", "firmware_entry", "finalizing"]
     readonly property var plan: Engine.plan.plan ?? null
     readonly property real plannedMarsBytes: (plan?.partitions ?? []).find(part => part.role === "root")?.size_bytes ?? 0
+    readonly property var plannedShrink: plan?.beside?.shrink ?? null
+    readonly property var shrunkPart: plannedShrink ? (disks.find(entry => entry.id === plan.disk)?.partitions ?? []).find(part => part.number === plannedShrink.partition) ?? null : null
+    readonly property string shrunkName: !plannedShrink ? "" : shrunkPart ? InstallerCodeWords.contentsName(shrunkPart) : plannedShrink.path
     readonly property var values: state.answer_values ?? ({})
     readonly property bool locked: afterConfirm.includes(phase) || ((done || phase === "failed") && plan !== null)
     readonly property bool encrypting: locked && plan ? plan.encrypt === true : encrypt
@@ -134,20 +137,15 @@ QtObject {
             leaveTo(steps[index + 1])
     }
     function back(): void {
-        if (waiting)
+        if (waiting || !canBack)
             return
-        if (!inRepair) {
-            if (!canBack)
-                return
-            refill(step)
-            setProblem(step, "")
-            go(steps[index - 1])
-            return
-        }
-        if (repairs.backTo === "leave")
+        const to = inRepair ? repairs.backTo : steps[index - 1]
+        refill(step)
+        setProblem(step, "")
+        if (to === "leave")
             repairs.leave()
-        else if (repairs.backTo !== "")
-            go(repairs.backTo)
+        else
+            go(to)
     }
     function reachable(at: int): bool {
         return at >= firstOpen && at <= furthest && steps[at] !== "finish" && !(locked && steps[at] === "confirm")
@@ -184,6 +182,8 @@ QtObject {
         if (from === "account") {
             password = ""
             passwordRepeat = ""
+            strength = ({})
+            warnedWeak = false
         } else if (from === "passphrase") {
             passphrase = ""
             passphraseRepeat = ""

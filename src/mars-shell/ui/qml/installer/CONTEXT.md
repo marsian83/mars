@@ -48,9 +48,9 @@ Later moves follow the phase (unfinished, repairing, failed, done). A reply nami
 **Every way forward or across sends the page's answer first** (Continue, a dot, a review line):
 `InstallerAnswers` builds the page's answers from the window's values and sends them when they
 differ from the engine's `answer_values`, or the engine doesn't hold them as valid; a refusal
-keeps the page and shows its words (`flow.problems[step]`). **Back never sends**: it drops the
-page's unsent edits (the form is filled again from `answer_values`; a value the engine never
-recorded keeps what was typed) and the passwords on it. `InstallerFlow` sends every request, keyed by
+keeps the page and shows its words (`flow.problems[step]`). **Back never sends**: on every page, repair ones included, it refills the page it leaves
+from `answer_values` (a value the engine never recorded keeps what was typed) and clears that
+page's secrets, so its unsent edits are dropped. `InstallerFlow` sends every request, keyed by
 step, and the replies land there, never on a page (a page may be gone by then). While a request
 is out or the state's `busy` is set, Continue, Back and the dots do nothing. Passwords and
 passphrases are emptied once accepted, and on done or failed. The account is kept without its
@@ -94,7 +94,10 @@ What decides each screen:
 - **unfinished** is built from the `unfinished` message: the disk's model, a line for its
   `stage`, and one choice per offered action. Remove asks twice (its Continue turns into "Remove
   them"). Leave and Install again take the engine back to scanning, so the flow goes to hello;
-  Finish ends in phase `done`, so it goes to finish ("Mars is ready").
+  Finish ends in phase `done`, so it goes to finish ("Mars is ready"). After a shrink alone
+  (`shrunk_only`, `shrink_interrupted`) Leave forgets the record, so its words say it isn't
+  asked again. A record the engine can't read comes as stage `unreadable_record` with no disk
+  model, offering `forget`.
 - **disk** lists the scan's disks (a picker button when there are several; a disk with no room
   can still be picked, so its reasons show). For the chosen disk: one choice per `beside` option
   (shrink a partition, or free space), then "Erase the whole disk". A refused option stays in the
@@ -125,8 +128,11 @@ What decides each screen:
   (`startsAsUs`), and the keyboard and passphrase steps say the passphrase is typed with a US
   keyboard at start-up: the disk passphrase prompt only has the console keymap.
 - **passphrase**: "Use my password" is on by default and sends `disk_passphrase_same_as_login`;
-  it is measured with `check_passphrase{same_as_login: true}`, the engine scoring the password
-  it holds. A passphrase of its own is measured with `check_passphrase` (debounced); the meter
+  it is measured with `check_passphrase{same_as_login: true}` each time the page opens and
+  again once the account is accepted, the engine scoring the password it holds, and Continue
+  waits for that measure. A login password the start screen can't type (the measure's
+  `untypable`, or the engine's `untypable` problem on the held answer) can't be used: the page
+  says to choose a passphrase of its own. A passphrase of its own is measured with `check_passphrase` (debounced); the meter
   shows the reply's score, and whether it is weak (same as the login included) is the reply's
   `weak`. A weak or untypable passphrase needs a second Continue ("Use it anyway"), with a line
   for each condition that applies, and is then sent with `accept_weak` and `accept_untypable`,
@@ -137,7 +143,8 @@ What decides each screen:
   then says so.
 - **wifi** lists networks only while the page is open (every 10 s). Picking a secured network
   opens its password field under it; Enter joins, Stop cancels a join, and the field empties
-  when the join ends. Every `nmcli` run is killed past its limit.
+  when the join ends. Every `nmcli` run is killed past its limit. The answer says only whether
+  to copy the network the machine is on; the engine reads which one itself (`wifi_ssid`).
 - **copilot** listens for the key itself: evdev code 193 (`KEY_F23`, the key's last code) read
   from the event's scan code, never Qt's key, because xkeyboard-config maps F23 to
   `XF86TouchpadOff`. The record is the modifiers that arrived within `installerCopilotBurstMs`
@@ -147,8 +154,8 @@ What decides each screen:
 - **look** lists the catalog's themes as scheme cards; arrows move and pick.
 - **review** is built from the state's `answer_values` and `answers` (a refused answer shows its
   problem, a missing one says so) and the disk line from the plan, never from the forms; a line
-  goes back to its step, except the disk. The Copilot line says only whether a key is set: that
-  is all the engine records.
+  goes back to its step, except the disk. The Copilot line names what the key does (`answer_values.copilot`:
+  skipped, Dictation or Right Ctrl): that is all the engine records.
 - **finish** shows, in this order of priority: the failure (`state.failure`), "Mars is ready"
   (phase `done`; the passphrase line follows the plan's `encrypt`), otherwise "Setting up Mars…"
   with a spinner, shown only after 300 ms. No percentage, and no word about copying except on the
@@ -224,9 +231,10 @@ the window stops reconnecting. It keeps:
 | `passphrase_strength`, `suggested_names` | held by id and given to that request's reply as `data` |
 | `reply` | resolves the request's callback: ok unless it carries `refused` |
 
-Everything from the engine is dropped when the connection goes. Lines are not zeroed: the
-parsed copies a secret passes through (JSON, `QVariant`, QML strings) are shared and out of
-reach, so zeroing one buffer would only look safe. A lost connection fails every waiting request with `refused{code: "disconnected"}`.
+Everything from the engine is dropped when the connection goes. The raw line buffers, read and
+written, are zeroed once parsed or handed to the socket; the parsed copies a secret passes
+through (JSON, `QVariant`, QML strings) are shared and out of reach. A lost connection fails
+every waiting request with `refused{code: "disconnected"}`.
 Not sent yet: `secure_boot_after_first_start`.
 
 ## Words
