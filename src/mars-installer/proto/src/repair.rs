@@ -22,6 +22,7 @@ pub enum RepairAction {
     },
     ReinstallKeepFiles,
     OpenTerminal,
+    CloseTerminal,
     Leave,
 }
 
@@ -99,6 +100,8 @@ pub enum RepairTaskStatus {
 pub struct Terminal {
     pub open: bool,
     pub vt: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<Failure>,
 }
 
 #[cfg(test)]
@@ -128,6 +131,32 @@ mod tests {
         assert_eq!(wire["status"]["failure"]["code"], "firmware_refused");
         let back: RepairTask = serde_json::from_value(wire).unwrap();
         assert_eq!(back, task);
+    }
+
+    #[test]
+    fn a_terminal_that_closed_badly_carries_its_failure() {
+        let clean = Terminal {
+            open: false,
+            vt: 3,
+            failed: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&clean).unwrap(),
+            serde_json::json!({"open": false, "vt": 3})
+        );
+        let failed = Terminal {
+            failed: Some(Failure {
+                code: ErrorCode::VerifyFailed,
+                step: None,
+                disk_effect: DiskEffect::Untouched,
+                detail: None,
+                actions: vec![ErrorAction::SaveLog],
+            }),
+            ..clean
+        };
+        let wire = serde_json::to_value(&failed).unwrap();
+        assert_eq!(wire["failed"]["code"], "verify_failed");
+        assert_eq!(serde_json::from_value::<Terminal>(wire).unwrap(), failed);
     }
 
     #[test]

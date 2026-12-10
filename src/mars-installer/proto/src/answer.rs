@@ -35,12 +35,17 @@ pub enum Answer {
         #[serde(default)]
         accept_untypable: bool,
     },
-    DiskPassphraseSameAsLogin,
+    DiskPassphraseSameAsLogin {
+        #[serde(default)]
+        accept_weak: bool,
+    },
     Theme {
         name: String,
     },
     Wifi {
         copy_profile: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssid: Option<String>,
     },
     SecureBootAfterFirstStart {
         enroll: bool,
@@ -74,7 +79,7 @@ impl Answer {
             Self::Timezone { .. } => AnswerKind::Timezone,
             Self::Hostname { .. } => AnswerKind::Hostname,
             Self::User { .. } => AnswerKind::User,
-            Self::DiskPassphrase { .. } | Self::DiskPassphraseSameAsLogin => {
+            Self::DiskPassphrase { .. } | Self::DiskPassphraseSameAsLogin { .. } => {
                 AnswerKind::DiskPassphrase
             }
             Self::Theme { .. } => AnswerKind::Theme,
@@ -129,12 +134,38 @@ mod tests {
     }
 
     #[test]
-    fn the_login_password_as_passphrase_is_a_bare_kind() {
+    fn the_login_password_as_passphrase_starts_with_the_weak_tick_off() {
         let line = r#"{"kind":"disk_passphrase_same_as_login"}"#;
         let answer: Answer = serde_json::from_str(line).unwrap();
-        assert!(answer == Answer::DiskPassphraseSameAsLogin);
+        assert!(answer == Answer::DiskPassphraseSameAsLogin { accept_weak: false });
         assert_eq!(answer.kind(), AnswerKind::DiskPassphrase);
+        let ticked = r#"{"kind":"disk_passphrase_same_as_login","accept_weak":true}"#;
+        let answer: Answer = serde_json::from_str(ticked).unwrap();
+        assert!(answer == Answer::DiskPassphraseSameAsLogin { accept_weak: true });
+        assert_eq!(serde_json::to_string(&answer).unwrap(), ticked);
+    }
+
+    #[test]
+    fn a_wifi_answer_names_the_network_it_copies() {
+        let line = r#"{"kind":"wifi","copy_profile":true,"ssid":"Home"}"#;
+        let answer: Answer = serde_json::from_str(line).unwrap();
+        assert!(
+            answer
+                == Answer::Wifi {
+                    copy_profile: true,
+                    ssid: Some("Home".to_owned())
+                }
+        );
         assert_eq!(serde_json::to_string(&answer).unwrap(), line);
+        let without: Answer =
+            serde_json::from_str(r#"{"kind":"wifi","copy_profile":false}"#).unwrap();
+        assert!(
+            without
+                == Answer::Wifi {
+                    copy_profile: false,
+                    ssid: None
+                }
+        );
     }
 
     #[test]

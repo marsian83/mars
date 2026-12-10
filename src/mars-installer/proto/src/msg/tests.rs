@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 use serde_json::json;
 
@@ -43,6 +45,7 @@ fn every_request_survives_the_wire() {
         json!({"t": "confirm", "id": 7, "plan_id": 2, "plan_digest": "ab", "typed": "ERASE",
                "bitlocker_key_ack": false}),
         json!({"t": "check_passphrase", "id": 8, "value": "correct horse"}),
+        json!({"t": "check_passphrase", "id": 8, "same_as_login": true}),
         json!({"t": "suggest_names", "id": 8, "full_name": "Élise Example"}),
         json!({"t": "answer", "id": 9, "answer": {"kind": "keyboard", "layout": "de",
                "variant": "nodeadkeys", "keymap": "de-latin1-nodeadkeys"}}),
@@ -53,9 +56,12 @@ fn every_request_survives_the_wire() {
                "full_name": "Alice", "password": "hunter2"}}),
         json!({"t": "answer", "id": 14, "answer": {"kind": "disk_passphrase", "value": "a",
                "repeat": "a", "accept_weak": true, "accept_untypable": false}}),
-        json!({"t": "answer", "id": 14, "answer": {"kind": "disk_passphrase_same_as_login"}}),
+        json!({"t": "answer", "id": 14, "answer": {"kind": "disk_passphrase_same_as_login",
+               "accept_weak": false}}),
         json!({"t": "answer", "id": 15, "answer": {"kind": "theme", "name": "mars"}}),
-        json!({"t": "answer", "id": 16, "answer": {"kind": "wifi", "copy_profile": true}}),
+        json!({"t": "answer", "id": 16, "answer": {"kind": "wifi", "copy_profile": true,
+               "ssid": "Home"}}),
+        json!({"t": "answer", "id": 16, "answer": {"kind": "wifi", "copy_profile": false}}),
         json!({"t": "answer", "id": 17, "answer": {"kind": "secure_boot_after_first_start",
                "enroll": true}}),
         json!({"t": "recovery_key_saved", "id": 18}),
@@ -73,6 +79,7 @@ fn every_request_survives_the_wire() {
                "when": "now"}}),
         json!({"t": "repair", "id": 23, "action": {"kind": "reinstall_keep_files"}}),
         json!({"t": "repair", "id": 23, "action": {"kind": "open_terminal"}}),
+        json!({"t": "repair", "id": 23, "action": {"kind": "close_terminal"}}),
         json!({"t": "repair", "id": 23, "action": {"kind": "leave"}}),
         json!({"t": "save_log", "id": 24, "to": "/dev/sdb1"}),
         json!({"t": "try_mars", "id": 24}),
@@ -81,6 +88,9 @@ fn every_request_survives_the_wire() {
     ];
     for wire in &requests {
         request_round_trip(wire);
+        let line = serde_json::to_vec(wire).unwrap();
+        let read = ClientMsg::from_line(&line).unwrap();
+        assert_eq!(&serde_json::to_value(&read).unwrap(), wire, "{wire}");
     }
 }
 
@@ -95,6 +105,20 @@ fn a_confirm_without_the_tick_field_means_no_tick() {
         panic!("a confirm")
     };
     assert!(!bitlocker_key_ack);
+}
+
+#[test]
+fn a_same_as_login_check_has_no_passphrase_field() {
+    let wire = json!({"t": "check_passphrase", "id": 3, "same_as_login": true});
+    let msg = request_round_trip(&wire);
+    let Request::CheckPassphrase {
+        value,
+        same_as_login,
+    } = msg.request
+    else {
+        panic!("a passphrase check")
+    };
+    assert!(value.is_none() && same_as_login);
 }
 
 #[test]
@@ -193,7 +217,23 @@ fn the_catalog_and_log_targets_are_facts_with_their_lists_at_the_top() {
             country_code: "DE".to_owned(),
         }],
         locales: vec!["de_DE.UTF-8".to_owned()],
+        themes: vec![CatalogTheme {
+            id: "mars".to_owned(),
+            name: "Mars".to_owned(),
+            dark: true,
+            colors: BTreeMap::from([
+                ("bg".to_owned(), "#121212".to_owned()),
+                ("accent".to_owned(), "#FF8A4C".to_owned()),
+            ]),
+            wallpaper: Some("/usr/share/mars/installer/wallpapers/mars.jpg".to_owned()),
+        }],
     });
+    assert_eq!(
+        wire["themes"][0],
+        json!({"id": "mars", "name": "Mars", "dark": true,
+               "colors": {"accent": "#FF8A4C", "bg": "#121212"},
+               "wallpaper": "/usr/share/mars/installer/wallpapers/mars.jpg"})
+    );
     assert_eq!(wire["t"], "catalog");
     assert_eq!(
         wire["keyboards"][0]["console_keymap"],

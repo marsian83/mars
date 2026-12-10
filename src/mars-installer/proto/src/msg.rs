@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::answer::Answer;
 use crate::catalog::CatalogKeyboard;
+use crate::catalog::CatalogTheme;
 use crate::catalog::CatalogZone;
 use crate::effect::UnfinishedAction;
 use crate::install_state::InstallState;
@@ -55,7 +56,10 @@ pub enum Request {
         bitlocker_key_ack: bool,
     },
     CheckPassphrase {
-        value: Secret,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<Secret>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        same_as_login: bool,
     },
     SuggestNames {
         full_name: String,
@@ -126,11 +130,15 @@ pub enum EngineMsg {
         keyboards: Vec<CatalogKeyboard>,
         zones: Vec<CatalogZone>,
         locales: Vec<String>,
+        #[serde(default)]
+        themes: Vec<CatalogTheme>,
     },
     LogTargets {
         targets: Vec<LogTarget>,
     },
 }
+
+mod client_line;
 
 #[cfg(test)]
 mod tests;

@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::answer::AnswerKind;
+use crate::answer_values::AnswerValues;
 use crate::effect::DiskEffect;
 use crate::failure::Failure;
 use crate::repair::RepairState;
@@ -19,6 +20,8 @@ pub struct InstallState {
     pub phase: Phase,
     pub steps: BTreeMap<Step, StepStatus>,
     pub answers: BTreeMap<AnswerKind, AnswerStatus>,
+    #[serde(default)]
+    pub answer_values: AnswerValues,
     pub needs: Vec<Need>,
     pub passphrase_same_as_login: bool,
     pub disk_effect: DiskEffect,
@@ -48,6 +51,8 @@ pub enum BusyKind {
     Scan,
     ShrinkCheck,
     Power,
+    SaveLog,
+    TryMars,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -185,6 +190,10 @@ mod tests {
                     problems: vec![AnswerProblem::Untypable],
                 },
             )]),
+            answer_values: AnswerValues {
+                hostname: Some("alice-laptop".to_owned()),
+                ..AnswerValues::default()
+            },
             needs: vec![Need::Answer {
                 kind: AnswerKind::Hostname,
             }],
@@ -229,6 +238,10 @@ mod tests {
             serde_json::json!({"state": "running", "progress": {"done": 2, "total": 5}})
         );
         assert_eq!(wire["busy"], "scan");
+        assert_eq!(
+            wire["answer_values"],
+            serde_json::json!({"hostname": "alice-laptop"})
+        );
         assert_eq!(wire["medium"], "passed");
         assert!(wire.get("plan_id").is_none());
         assert!(wire.get("failure").is_none());
