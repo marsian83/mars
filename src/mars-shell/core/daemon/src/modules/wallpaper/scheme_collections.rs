@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::fit::Fit;
 use crate::hub::Hub;
-use crate::modules::theme::SCHEMES_TOPIC;
+use crate::modules::theme::schemes::SCHEMES_TOPIC;
 use mars_wallpaper_collections::is_inside;
 
 #[derive(Debug, Default)]

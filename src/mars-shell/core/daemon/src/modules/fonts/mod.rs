@@ -7,13 +7,13 @@ mod installing;
 mod runner;
 #[cfg(test)]
 mod tests;
-pub(in crate::modules) mod text_size;
 
 use std::time::Duration;
 
 use mars_core_proto::Kind;
 
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
+use crate::modules::theme::settings_file::text_size;
 use runner::Runner;
 
 const SET_TIMEOUT: Duration = Duration::from_mins(5);

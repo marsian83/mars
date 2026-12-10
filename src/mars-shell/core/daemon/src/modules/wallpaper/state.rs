@@ -13,8 +13,8 @@ use super::names::{origin_of_url, picture_name};
 use super::scheme_collections::SchemeCollections;
 use crate::module::Ctx;
 use crate::modules::depth::{self, ModelState};
+use crate::modules::theme::rendering::theme_dir;
 use crate::modules::theme::settings_file::{self, Settings, WallpaperSetting};
-use crate::modules::theme::theme_dir;
 use crate::modules::theme::trial::SettingsFiles;
 use crate::util::xdg;
 

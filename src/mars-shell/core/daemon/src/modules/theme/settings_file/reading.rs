@@ -24,15 +24,15 @@ use super::table_values::{
     favourites_in, flag_in, flags_of, flags_under, integer_in, integers_in, number_in, picks_in,
     text_in, texts_in,
 };
+use super::text_size::TextSize;
 use super::types::{
     BarSetting, BatterySetting, BrowserSetting, CameraChoice, CameraSetting, ClockSetting,
     CornersSetting, DEFAULT_SOUND_VOLUME, FilesSetting, FingerprintSetting, FontChoice,
     FontsSetting, GameModeSetting, IdleSetting, NightlightSetting, PointerSetting, Settings,
     SettingsError, SoundsSetting, TerminalSetting, ThemeChoice, WallpaperSetting, WindowsSetting,
 };
-use crate::modules::fonts::text_size::TextSize;
 
-pub(in crate::modules) fn read_settings(path: &Path) -> Result<Settings, SettingsError> {
+pub fn read_settings(path: &Path) -> Result<Settings, SettingsError> {
     Ok(settings_in(&document(path)?))
 }
 
@@ -273,7 +273,7 @@ pub(super) fn game_mode_in(table: Option<&Table>) -> GameModeSetting {
 }
 
 #[must_use]
-pub(in crate::modules) fn settings_or_default(path: &Path) -> Settings {
+pub fn settings_or_default(path: &Path) -> Settings {
     read_settings(path).unwrap_or_else(|error| {
         log::warn!("{error}");
         Settings::default()

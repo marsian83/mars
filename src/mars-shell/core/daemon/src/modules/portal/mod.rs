@@ -13,7 +13,7 @@ use zbus::object_server::SignalEmitter;
 
 use crate::mailbox::CmdError;
 use crate::module::{BoxFuture, Ctx, Module};
-use crate::modules::theme::theme_dir;
+use crate::modules::theme::rendering::theme_dir;
 use crate::options::Profile;
 use file_chooser::FileChooser;
 use settings::{AppearanceSettings, PATH, Reduce};

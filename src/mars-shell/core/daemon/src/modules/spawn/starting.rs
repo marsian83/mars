@@ -1,4 +1,3 @@
-use std::env;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -9,10 +8,10 @@ use super::launches::{command_scope, launches};
 use super::request::{Launch, Program, Request, ScopeFor};
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
-use crate::options;
 use crate::util;
 use crate::util::activatable_app::ActivationError;
 use crate::util::app_scope::{self, APP_SLICE, AppScope, AppStartError, Intent, UnitLaunch};
+use crate::util::child_env::child_env;
 use crate::util::desktop::{self, AppIndex};
 use crate::util::icon_rect::IconRect;
 use crate::util::user_manager::UserManager;
@@ -151,29 +150,5 @@ fn io_text(error: &io::Error) -> String {
     match text.find(" (os error") {
         Some(errno_at) => text[..errno_at].to_string(),
         None => text,
-    }
-}
-
-pub(crate) fn child_env(command: &mut Command, token: Option<&str>) {
-    for var in [
-        "LD_PRELOAD",
-        "PYTHONPATH",
-        "XDG_ACTIVATION_TOKEN",
-        "DESKTOP_STARTUP_ID",
-    ] {
-        command.env_remove(var);
-    }
-    for var in ["XDG_STATE_HOME", "XDG_CACHE_HOME"] {
-        let marker = format!("MARS_CORE_USER_{var}");
-        if env::var_os(&marker).is_some() {
-            match options::user_dir(var) {
-                Some(value) => command.env(var, value),
-                None => command.env_remove(var),
-            };
-            command.env_remove(marker);
-        }
-    }
-    if let Some(token) = token {
-        command.env("XDG_ACTIVATION_TOKEN", token);
     }
 }

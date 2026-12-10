@@ -66,7 +66,7 @@ pub(super) fn bind(path: &Path, activated: Option<OwnedFd>) -> anyhow::Result<Un
     remove_if_present(path);
     let listener =
         UnixListener::bind(path).with_context(|| format!("binding {}", path.display()))?;
-    crate::set_mode(path, PRIVATE_SOCKET_MODE)?;
+    crate::util::file_mode::set_mode(path, PRIVATE_SOCKET_MODE)?;
     Ok(listener)
 }
 

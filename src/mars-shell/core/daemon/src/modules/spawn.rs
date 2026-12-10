@@ -24,7 +24,7 @@ use request::{Asked, Program, Request};
 use starting::start_all;
 
 pub(super) use launches::new_window_action;
-pub(super) use starting::{child_env, start_in_background};
+pub(super) use starting::start_in_background;
 
 pub(super) struct Spawn;
 

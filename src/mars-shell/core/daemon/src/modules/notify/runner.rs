@@ -21,6 +21,7 @@ use crate::options::Profile;
 use crate::util;
 use crate::util::clipboard;
 use crate::util::desktop;
+use crate::util::file_mode::set_mode;
 
 const CENTER_SURFACE: &str = "notifications";
 const PICTURES_DIR_MODE: u32 = 0o700;
@@ -70,7 +71,7 @@ impl Runner {
         let bus = bus::start(serving(&ctx)).await?;
         let pictures_dir = ctx.opts.dir.join("notify");
         fs::create_dir_all(&pictures_dir)?;
-        crate::set_mode(&pictures_dir, PICTURES_DIR_MODE)?;
+        set_mode(&pictures_dir, PICTURES_DIR_MODE)?;
         Ok(Runner {
             quieters,
             server: if bus.owned {

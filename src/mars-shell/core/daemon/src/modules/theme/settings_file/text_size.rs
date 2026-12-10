@@ -1,11 +1,11 @@
 use serde_json::{Value, json};
 
-pub(in crate::modules) struct Step {
+pub struct Step {
     pub factor: f64,
     pub name: &'static str,
 }
 
-pub(in crate::modules) const STEPS: [Step; 5] = [
+pub const STEPS: [Step; 5] = [
     Step {
         factor: 0.9,
         name: "Smaller",
@@ -32,7 +32,7 @@ const DEFAULT_STEP: usize = 1;
 const SAME_FACTOR: f64 = 1e-6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::modules) struct TextSize(usize);
+pub struct TextSize(usize);
 
 impl Default for TextSize {
     fn default() -> TextSize {
@@ -42,7 +42,7 @@ impl Default for TextSize {
 
 impl TextSize {
     #[must_use]
-    pub(in crate::modules) fn from_factor(factor: f64) -> Option<TextSize> {
+    pub fn from_factor(factor: f64) -> Option<TextSize> {
         STEPS
             .iter()
             .position(|step| (step.factor - factor).abs() < SAME_FACTOR)
@@ -50,17 +50,17 @@ impl TextSize {
     }
 
     #[must_use]
-    pub(in crate::modules) fn factor(self) -> f64 {
+    pub fn factor(self) -> f64 {
         STEPS[self.0].factor
     }
 
     #[must_use]
-    pub(in crate::modules) fn is_default(self) -> bool {
+    pub fn is_default(self) -> bool {
         self.0 == DEFAULT_STEP
     }
 
     #[must_use]
-    pub(in crate::modules) fn factors_named() -> String {
+    pub fn factors_named() -> String {
         STEPS
             .iter()
             .map(|step| step.factor.to_string())
@@ -69,7 +69,7 @@ impl TextSize {
     }
 
     #[must_use]
-    pub(in crate::modules) fn state(saved: TextSize, shown: TextSize) -> Value {
+    pub fn state(saved: TextSize, shown: TextSize) -> Value {
         let steps: Vec<Value> = STEPS
             .iter()
             .map(|step| json!({"factor": step.factor, "name": step.name}))

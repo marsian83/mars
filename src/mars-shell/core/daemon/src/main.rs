@@ -6,11 +6,8 @@ mod supervisor;
 mod systemd;
 
 use std::fs;
-use std::fs::Permissions;
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt;
 use std::panic::AssertUnwindSafe;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -105,7 +102,7 @@ fn options_or_exit() -> Options {
 async fn run(opts: Options, systemd: Systemd) -> anyhow::Result<()> {
     let opts = Arc::new(opts);
     fs::create_dir_all(&opts.dir).with_context(|| format!("creating {}", opts.dir.display()))?;
-    set_mode(&opts.dir, PRIVATE_DIR_MODE)?;
+    util::file_mode::set_mode(&opts.dir, PRIVATE_DIR_MODE)?;
     let mut fds = systemd.listen_fds();
     let pidfile = listen::Pidfile::claim(&opts.pidfile)?;
     let (core_fd, front_fd) = (fds.remove("core"), fds.remove("front"));
@@ -154,11 +151,6 @@ async fn wait_for_signal() {
         _ = terminate.recv() => {}
         _ = interrupt.recv() => {}
     }
-}
-
-fn set_mode(path: &Path, mode: u32) -> anyhow::Result<()> {
-    fs::set_permissions(path, Permissions::from_mode(mode))
-        .with_context(|| format!("chmod {}", path.display()))
 }
 
 #[cfg(test)]

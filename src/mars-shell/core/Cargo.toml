@@ -10,6 +10,7 @@ members = [
     "modules/focus",
     "modules/github",
     "modules/history",
+    "modules/hypr-socket",
     "modules/inbox",
     "modules/keyring",
     "modules/lock",
@@ -19,6 +20,7 @@ members = [
     "modules/session",
     "modules/setup",
     "modules/startup",
+    "modules/theme-settings",
     "modules/undone",
     "modules/users",
     "modules/vpn",
@@ -54,6 +56,7 @@ mars-core-firewall = { path = "modules/firewall" }
 mars-core-focus = { path = "modules/focus" }
 mars-core-github = { path = "modules/github" }
 mars-core-history = { path = "modules/history" }
+mars-core-hypr-socket = { path = "modules/hypr-socket" }
 mars-core-inbox = { path = "modules/inbox" }
 mars-core-keyring = { path = "modules/keyring" }
 mars-core-lock = { path = "modules/lock" }
@@ -63,6 +66,7 @@ mars-core-secureboot = { path = "modules/secureboot" }
 mars-core-session = { path = "modules/session" }
 mars-core-setup = { path = "modules/setup" }
 mars-core-startup = { path = "modules/startup" }
+mars-core-theme-settings = { path = "modules/theme-settings" }
 mars-core-undone = { path = "modules/undone" }
 mars-core-users = { path = "modules/users" }
 mars-core-vpn = { path = "modules/vpn" }

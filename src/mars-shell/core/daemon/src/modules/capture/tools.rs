@@ -3,8 +3,8 @@ use std::process::{Command, Stdio};
 use serde_json::Value;
 
 use crate::mailbox::CmdError;
-use crate::modules::spawn::child_env;
 use crate::util::app_scope::{self, APP_SLICE, AppScope};
+use crate::util::child_env::child_env;
 use crate::util::user_manager::UserManager;
 
 const SCREENSHOT: &str = "mars-screenshot";

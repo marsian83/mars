@@ -12,7 +12,7 @@ const FALLBACK: &str = "@define-color bg #2E3440; @define-color fg #D8DEE9; @def
 const DARK_BELOW: f64 = 0.5;
 
 #[must_use]
-pub(super) fn file_mtime(file: &Path) -> i64 {
+pub fn file_mtime(file: &Path) -> i64 {
     fs::metadata(file)
         .and_then(|metadata| metadata.modified())
         .ok()
@@ -23,14 +23,14 @@ pub(super) fn file_mtime(file: &Path) -> i64 {
 }
 
 #[must_use]
-pub(super) fn colors_state(text: &str, mtime: i64) -> Value {
+pub fn colors_state(text: &str, mtime: i64) -> Value {
     let mut state = colours_shown(text);
     state["mtime"] = json!(mtime);
     state
 }
 
 #[must_use]
-pub(super) fn colours_shown(text: &str) -> Value {
+pub fn colours_shown(text: &str) -> Value {
     let colors = parse(&format!("{FALLBACK}{text}"));
     let dark = colors
         .get("bg")

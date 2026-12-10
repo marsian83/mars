@@ -22,6 +22,7 @@ use crate::mailbox::CmdError;
 use crate::mailbox::Reply;
 use crate::module::Ctx;
 use crate::modules::spawn;
+use crate::util::child_env::child_env;
 use crate::util::steam::installed;
 use crate::util::system_root;
 
@@ -159,7 +160,7 @@ async fn shut_down_steam(proc: &Path) -> Result<(), CmdError> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    spawn::child_env(&mut command, None);
+    child_env(&mut command, None);
     let mut shutdown = tokio::process::Command::from(command);
     shutdown.kill_on_drop(true);
     let closed = time::timeout(STEAM_CLOSES_WITHIN, async {

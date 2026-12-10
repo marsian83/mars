@@ -10,7 +10,6 @@ use tokio::time::Instant;
 
 use crate::module::Ctx;
 use crate::modules::idle;
-use crate::options::Profile;
 use crate::util::battery;
 use crate::util::battery::Batteries;
 use crate::util::charge::Levels;
@@ -43,14 +42,6 @@ pub(super) struct Awake {
     pub grace_at: Option<Instant>,
     pub check_at: Option<Instant>,
     hot_checks: u32,
-}
-
-pub(in crate::modules) fn shell_runtime_dir(ctx: &Ctx) -> PathBuf {
-    let base = match ctx.opts.profile {
-        Profile::Live => mars_core_proto::paths::runtime_dir(),
-        Profile::Dev | Profile::Test => ctx.opts.dir.clone(),
-    };
-    base.join("mars-shell")
 }
 
 impl Awake {

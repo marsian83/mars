@@ -174,7 +174,7 @@ fn identity_of(desktop_id: &str) -> Option<AppIdentity> {
 }
 
 async fn open_classes() -> io::Result<Vec<String>> {
-    Ok(classes_of(&hypr::query("clients").await?))
+    Ok(classes_of(&hypr::socket::query("clients").await?))
 }
 
 fn classes_of(clients: &Value) -> Vec<String> {

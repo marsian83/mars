@@ -12,6 +12,7 @@ use tokio::process::Child;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::options::Profile;
+use crate::util::child_env::child_env;
 use crate::util::app_scope;
 use crate::util::app_scope::AppScope;
 use crate::util::user_manager::{ScopeError, UserManager};
@@ -59,7 +60,7 @@ impl Watched {
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
             .current_dir(xdg::home());
-        crate::modules::spawn::child_env(&mut command, token);
+        child_env(&mut command, token);
         let child = util::spawn_in_own_session(command).map_err(|error| {
             log::warn!("{PROGRAM}: {error}");
             CmdError::new("failed", format!("{PROGRAM}: {error}"))

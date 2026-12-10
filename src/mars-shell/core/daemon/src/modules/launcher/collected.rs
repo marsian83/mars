@@ -59,8 +59,8 @@ pub(super) fn thing_json(thing: &Thing) -> Value {
 }
 
 pub(super) async fn collect(ctx: &Ctx) -> Collected {
-    let clients = hypr::query("clients").await.unwrap_or(Value::Null);
-    let binds = hypr::query("binds").await.unwrap_or(Value::Null);
+    let clients = hypr::socket::query("clients").await.unwrap_or(Value::Null);
+    let binds = hypr::socket::query("binds").await.unwrap_or(Value::Null);
     let topics = live::Topics::from_hub(&ctx.hub);
     let zen_homes = page_search::zen_homes(ctx.opts.profile);
     let hub = ctx.hub.clone();

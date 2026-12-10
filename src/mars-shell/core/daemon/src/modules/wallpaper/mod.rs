@@ -30,7 +30,7 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use crate::modules::depth;
 use crate::modules::theme::trial::{Mode, SettingsFiles, TRIAL_FILE};
-use crate::modules::theme::{SCHEMES_TOPIC, schemes};
+use crate::modules::theme::schemes::{self, SCHEMES_TOPIC};
 use crate::util;
 use crate::util::inotify::{Event, Inotify, dir_changes};
 use depth_maps::DepthMaps;

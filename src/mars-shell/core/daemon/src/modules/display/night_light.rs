@@ -9,7 +9,7 @@ use super::night_state::{Clock, NightState, Words};
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
-use crate::modules::arrangement::files::written_if_changed;
+use crate::util::atomic_file::written_if_changed;
 use crate::modules::theme::settings_file::{NIGHTLIGHT, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_WARMTH};
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util::xdg;

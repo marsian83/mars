@@ -3,8 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::keys::{FILE_NAME, THEME, WALLPAPER};
+use super::text_size::TextSize;
 use super::*;
-use crate::modules::fonts::text_size::TextSize;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = env::temp_dir().join(format!("mars-settings-{}-{name}", std::process::id()));

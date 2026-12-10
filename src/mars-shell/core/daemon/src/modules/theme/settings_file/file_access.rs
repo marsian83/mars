@@ -11,7 +11,7 @@ use super::types::SettingsError;
 use crate::util::xdg;
 
 #[must_use]
-pub(in crate::modules) fn settings_path() -> PathBuf {
+pub fn settings_path() -> PathBuf {
     xdg::config().join("mars").join(FILE_NAME)
 }
 
@@ -34,7 +34,7 @@ pub(super) fn document(path: &Path) -> Result<DocumentMut, SettingsError> {
     })
 }
 
-pub(crate) fn locked_folder(path: &Path) -> Result<OwnedFd, SettingsError> {
+pub fn locked_folder(path: &Path) -> Result<OwnedFd, SettingsError> {
     let folder = path.parent().expect("a settings file is in a folder");
     fs::create_dir_all(folder).map_err(io_error(folder))?;
     let folder_lock = rustix::fs::open(
@@ -48,7 +48,7 @@ pub(crate) fn locked_folder(path: &Path) -> Result<OwnedFd, SettingsError> {
     Ok(folder_lock)
 }
 
-pub(crate) fn copied_tables(to: &Path, from: &Path, names: &[&str]) -> Result<(), SettingsError> {
+pub fn copied_tables(to: &Path, from: &Path, names: &[&str]) -> Result<(), SettingsError> {
     let source = document(from)?;
     let folder_lock = locked_folder(to)?;
     let mut document = document(to)?;

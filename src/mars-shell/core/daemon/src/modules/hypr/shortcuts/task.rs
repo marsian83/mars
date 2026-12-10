@@ -17,13 +17,13 @@ use super::rules::Rules;
 use super::store::{Mine, Unreadable};
 use crate::mailbox::{Cmd, CmdError, Reply};
 use crate::module::Ctx;
-use crate::modules::arrangement::files::written_if_changed;
 use crate::modules::hypr::bindings;
 use crate::modules::hypr::bindings::{Group, Registry};
 use crate::modules::hypr::key_combo::Combo;
 use crate::modules::hypr::socket;
 use crate::modules::input::layout_switch_combos;
 use crate::modules::theme::settings_file;
+use crate::util::atomic_file::written_if_changed;
 
 const TOML_FILE: &str = "shortcuts.toml";
 const LUA_FILE: &str = "shortcuts.lua";

@@ -135,6 +135,15 @@ fn profile_from_env() -> Result<Profile, OptionsError> {
 }
 
 impl Options {
+    #[must_use]
+    pub fn shell_runtime_dir(&self) -> PathBuf {
+        let base = match self.profile {
+            Profile::Live => paths::runtime_dir(),
+            Profile::Dev | Profile::Test => self.dir.clone(),
+        };
+        base.join("mars-shell")
+    }
+
     pub fn from_args() -> Result<Options, OptionsError> {
         let args = Args::parse()?;
         let profile = match args.profile {

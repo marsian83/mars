@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use rustix::process::Signal;
 
 use super::glass::{self, Look};
+use crate::modules::theme::rendering::theme_dir;
 use crate::modules::theme::settings_file::WindowsSetting;
-use crate::modules::theme::theme_dir;
 use crate::util;
 
 const TERMINAL_CLASS: &str = "com.mitchellh.ghostty";

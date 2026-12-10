@@ -7,14 +7,11 @@ mod gesture;
 mod goldens;
 mod key_combo;
 mod layout;
-pub(super) mod monitor;
 mod overview;
 mod pinch;
-pub(super) mod plugins;
 mod rows;
 mod shortcuts;
 mod slots;
-pub(super) mod socket;
 mod strip;
 mod swipe;
 mod window_opacity;
@@ -32,8 +29,8 @@ use crate::module::Module;
 
 pub(super) use key_combo::KeyCombo;
 use layout::Layout;
+pub(crate) use mars_core_hypr_socket::modules::hypr::{monitor, plugins, socket};
 use shortcuts::Shortcuts;
-pub(super) use socket::query;
 
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
 

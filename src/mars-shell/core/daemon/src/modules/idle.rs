@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::hub::{Follower, Hub};
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
-use crate::modules::arrangement::files::written_if_changed;
+use crate::util::atomic_file::written_if_changed;
 use crate::modules::theme::choice::Choice;
 use crate::modules::theme::settings_file::{
     BATTERY, BATTERY_SAVER_BELOW, BATTERY_WARN_AT, BatterySetting, Entry, IDLE, IDLE_LID,

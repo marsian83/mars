@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
@@ -7,6 +7,7 @@ use toml_edit::{DocumentMut, Item};
 
 use crate::util::colour::Rgba;
 use crate::util::py;
+use crate::util::xdg;
 
 use super::schemes::{self, ACCENT, BASE_FILE, SchemeError};
 use super::settings_file::ThemeChoice;
@@ -270,7 +271,12 @@ fn rendered(template: &str, palette: &Palette<'_>) -> Result<String, String> {
 }
 
 #[must_use]
-pub(super) fn ansi(source: &Path, scheme: &str) -> Option<Vec<String>> {
+pub fn theme_dir() -> PathBuf {
+    xdg::config().join("mars/theme")
+}
+
+#[must_use]
+pub fn ansi(source: &Path, scheme: &str) -> Option<Vec<String>> {
     let raw = merged_raw(source, scheme, ACCENT).ok()?;
     (0..ANSI_COLOURS)
         .map(|index| {
@@ -280,7 +286,7 @@ pub(super) fn ansi(source: &Path, scheme: &str) -> Option<Vec<String>> {
         .collect()
 }
 
-pub(super) fn colors_css(source: &Path, choice: &ThemeChoice) -> Result<String, SchemeError> {
+pub fn colors_css(source: &Path, choice: &ThemeChoice) -> Result<String, SchemeError> {
     let scheme = schemes::chosen_scheme(Some(source), choice);
     if !schemes::is_scheme_id(&scheme) {
         return Err(SchemeError::NotFound(scheme));

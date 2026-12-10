@@ -3,14 +3,13 @@ mod file_access;
 mod keys;
 mod reading;
 mod table_values;
+pub mod text_size;
 mod types;
 
-pub(in crate::modules) use editing::{
-    Edit, Entry, Update, WhenMissing, edited, update_table, update_table_if,
-};
-pub(in crate::modules) use file_access::settings_path;
-pub(super) use file_access::{copied_tables, locked_folder};
-pub(in crate::modules) use keys::{
+pub use editing::{Edit, Entry, Update, WhenMissing, edited, update_table, update_table_if};
+pub use file_access::settings_path;
+pub use file_access::{copied_tables, locked_folder};
+pub use keys::{
     BAR, BAR_BACKGROUND, BAR_END, BAR_LOGO, BAR_NUMBERING, BAR_SHAPE, BAR_SOLID, BAR_START,
     BAR_WORKSPACES, BAR_ZERO_ICON, BATTERY, BATTERY_SAVER_BELOW, BATTERY_WARN_AT, BROWSER,
     BROWSER_SITES, CAMERA, CAMERA_CAMERAS, CAMERA_EACH, CAMERA_FPS, CAMERA_ORDER, CAMERA_PRESET,
@@ -27,8 +26,8 @@ pub(in crate::modules) use keys::{
     TERMINAL, TEXT_FONT_TABLE, THROW, THROW_CARRY, TILING_NEW_WINDOW, TRANSLUCENT, UPSCALE,
     WINDOWS,
 };
-pub(in crate::modules) use reading::{read_settings, settings_or_default};
-pub(in crate::modules) use types::{
+pub use reading::{read_settings, settings_or_default};
+pub use types::{
     BarSetting, BatterySetting, BrowserSetting, CameraChoice, CameraSetting, CornersSetting,
     DEFAULT_STRENGTH, FingerprintSetting, FontChoice, FontsSetting, GameModeSetting, IdleSetting,
     NightlightSetting, PointerSetting, Settings, SettingsError, SoundsSetting, ThemeChoice,

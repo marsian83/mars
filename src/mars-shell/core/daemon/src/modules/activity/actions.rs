@@ -38,7 +38,7 @@ pub(super) fn windows_of(clients: &Value) -> Vec<Window> {
 }
 
 pub(super) async fn current_windows() -> Vec<Window> {
-    match hypr::query("clients").await {
+    match hypr::socket::query("clients").await {
         Ok(clients) => windows_of(&clients),
         Err(error) => {
             log::debug!("no windows from Hyprland: {error}");

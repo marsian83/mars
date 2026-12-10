@@ -1,0 +1,19 @@
+[package]
+name = "mars-core-theme-settings"
+description = "what mars-core's modules read of theme: the settings file, the trial, choices, schemes and their rendering"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+log.workspace = true
+mars-wallpaper-collections.workspace = true
+regex.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml_edit.workspace = true
+
+[lints]
+workspace = true

@@ -30,7 +30,7 @@ pub(super) fn bind(opts: &Options, activated: Option<OwnedFd>) -> anyhow::Result
     }
     listen::remove_if_present(path);
     let socket = UnixDatagram::bind(path).with_context(|| format!("binding {}", path.display()))?;
-    crate::set_mode(path, listen::PRIVATE_SOCKET_MODE)?;
+    crate::util::file_mode::set_mode(path, listen::PRIVATE_SOCKET_MODE)?;
     Ok(socket)
 }
 
