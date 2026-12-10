@@ -348,11 +348,12 @@ class Jobs(StoreCase):
 
     def test_mars_repo_packages_come_first_in_their_own_transaction_then_a_forced_sync(self):
         query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
-        repos = ("pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-keyring", "mars-snapshot")
+        repos = ("pacman", "-S", "--needed", "--noconfirm", "--", "mars-keyring", "mars-snapshot")
         changing = (["mars-store: changing", "(1/1) upgrading mars-snapshot"], 0)
         rig = self.rig(outputs={query: "mars-keyring\nmars-snapshot\n"}, popen={repos: changing})
         self.assertEqual(job(rig, "update", ["alice"]), 0)
         self.assertEqual(rig.pacman_calls(), [
+            ["pacman", "-Sy", "--noconfirm"],
             list(repos),
             ["pacman", "-Syy", "--noconfirm"],
             ["pacman", "-Swu", "--noconfirm", "--", "alice"],
@@ -363,31 +364,32 @@ class Jobs(StoreCase):
         query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
         rig = self.rig(outputs={query: "mars-snapshot\n--root=/tmp\nalice\n"})
         self.assertEqual(job(rig, "update", []), 0)
-        self.assertEqual(rig.pacman_calls()[0],
-                         ["pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-snapshot"])
+        self.assertEqual(rig.pacman_calls()[1],
+                         ["pacman", "-S", "--needed", "--noconfirm", "--", "mars-snapshot"])
 
     def test_a_held_repo_package_stays_out_of_the_first_transaction(self):
         query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
         rig = self.rig(outputs={query: "mars-keyring\nmars-snapshot\n",
                                 ("pacman-conf", "IgnorePkg"): "mars-snapshot\nalice\n"})
         self.assertEqual(job(rig, "update", []), 0)
-        self.assertEqual(rig.pacman_calls()[0],
-                         ["pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-keyring"])
+        self.assertEqual(rig.pacman_calls()[1],
+                         ["pacman", "-S", "--needed", "--noconfirm", "--", "mars-keyring"])
 
     def test_with_every_repo_package_held_the_sync_is_still_forced(self):
         query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
         rig = self.rig(outputs={query: "mars-snapshot\n",
                                 ("pacman-conf", "IgnorePkg"): "mars-snapshot\n"})
         self.assertEqual(job(rig, "update", []), 0)
-        self.assertEqual(rig.pacman_calls()[0], ["pacman", "-Syy", "--noconfirm"])
+        self.assertEqual(rig.pacman_calls()[:2],
+                         [["pacman", "-Sy", "--noconfirm"], ["pacman", "-Syy", "--noconfirm"]])
 
     def test_a_failed_repo_transaction_stops_before_the_upgrade(self):
         query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
-        repos = ("pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-snapshot")
+        repos = ("pacman", "-S", "--needed", "--noconfirm", "--", "mars-snapshot")
         rig = self.rig(outputs={query: "mars-snapshot\n"},
-                       popen={repos: (["error: failed to synchronize all databases"], 1)})
+                       popen={repos: (["error: failed retrieving file"], 1)})
         self.assertEqual(job(rig, "update", []), 1)
-        self.assertEqual(rig.pacman_calls(), [list(repos)])
+        self.assertEqual(rig.pacman_calls(), [["pacman", "-Sy", "--noconfirm"], list(repos)])
         self.assertEqual(rig.said[-1]["failed"]["code"], "download_failed")
 
     def test_install_clears_the_name_from_removed(self):
@@ -502,7 +504,9 @@ class Repair(StoreCase):
         rig.helper.HELD.write_text("alice\t2-1\n")
         self.assertEqual(job(rig, "update", []), 0)
         self.assertEqual(rig.pacman_calls(), [
-            ["pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-snapshot"],
+            ["pacman", "-Sy", "--noconfirm"],
+            [str(rig.helper.UNDO), "held-release"],
+            ["pacman", "-S", "--needed", "--noconfirm", "--", "mars-snapshot"],
             ["pacman", "-Syy", "--noconfirm"],
             [str(rig.helper.UNDO), "held-release"],
             ["pacman", "-Swu", "--noconfirm"],

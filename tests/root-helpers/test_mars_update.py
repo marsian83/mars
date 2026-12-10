@@ -128,6 +128,8 @@ class MarsUpdate(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(rig.calls(), [
             ["mars-undo", "unlock", "--noconfirm"],
+            ["pacman", "-Sy", "--noconfirm"],
+            ["mars-undo", "held-release"],
             REPOS,
             ["pacman", "-Syy", "--noconfirm"],
             ["mars-undo", "held-release"],

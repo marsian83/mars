@@ -130,13 +130,9 @@ fi
 # run from a checkout has none of them.
 t=$SECONDS
 pacman -Q >"$tmp/before"
-# a package mars-undo holds stays out: named with -S, pacman would install it anyway
 mapfile -t repo_packages < <(pacman -Qq mars-keyring mars-mirrorlist mars-snapshot 2>/dev/null)
 sync=-Syu
-if [ ${#repo_packages[@]} -gt 0 ]; then
-  sync=-Syyu
-  mapfile -t repo_packages < <(printf '%s\n' "${repo_packages[@]}" | grep -vxF -f <(pacman-conf IgnorePkg))
-fi
+[ ${#repo_packages[@]} -gt 0 ] && sync=-Syyu
 if command -v yay >/dev/null; then
   upgrade=(yay "$sync" --noconfirm --answerclean None --answerdiff None --answeredit None
     --removemake --sudoflags=-n)
@@ -166,22 +162,29 @@ system_failed() {
   printf '\n  %sUpdate took %s%s  %sfull log: %s%s\n' "$b" "$(took $start)" "$n" "$d" "$log" "$n"
   exit 1
 }
-# The undo point mars-undo makes before this transaction (when it changes anything) covers the
-# upgrade too: the updated system is unproven then, and mars-undo makes no point for the next
-repos=(sudo -n pacman -Sy --needed --noconfirm -- "${repo_packages[@]}")
-title="Updating Mars's repositories"
-if [ ${#repo_packages[@]} -gt 0 ] && ! run "$title" "${repos[@]}" &&
-  { sudo -n true 2>/dev/null || { password; ! run "$title" "${repos[@]}"; }; }; then
-  system_failed "Updating Mars's repositories failed"
-fi
 # packages an undone update brought stay held until the repositories offer a newer version
-# (pacman skips them through /etc/pacman.d/mars-undo-held.conf): with the databases refreshed,
-# the holds that have ended are dropped before the upgrade, so it brings those packages now
+# (pacman skips them through /etc/pacman.d/mars-undo-held.conf): with the databases refreshed
+# ($1: -Sy, or -Syy for a new day), the holds that have ended are dropped
 held=/var/lib/mars-boot/held
-if [ -x /usr/lib/mars-undo/mars-undo ] && [ -s "$held" ] && sudo -n true 2>/dev/null; then
-  if ! { sudo -n pacman "${sync%u}" --noconfirm && sudo -n /usr/lib/mars-undo/mars-undo held-release; } >>"$log" 2>&1; then
+release_holds() {
+  [ -x /usr/lib/mars-undo/mars-undo ] && [ -s "$held" ] && sudo -n true 2>/dev/null || return 0
+  if ! { sudo -n pacman "$1" --noconfirm && sudo -n /usr/lib/mars-undo/mars-undo held-release; } >>"$log" 2>&1; then
     warn "System" "couldn't tell whether the held packages have newer versions (log: $log)"
   fi
+}
+release_holds -Sy
+if [ ${#repo_packages[@]} -gt 0 ]; then
+  # a package still held stays out: named with -S, pacman would install it anyway. The undo point
+  # mars-undo makes before this transaction (when it changes anything) covers the upgrade too: the
+  # updated system is unproven then, and mars-undo makes no point for the next
+  mapfile -t repo_packages < <(printf '%s\n' "${repo_packages[@]}" | grep -vxF -f <(pacman-conf IgnorePkg))
+  repos=(sudo -n pacman -Sy --needed --noconfirm -- "${repo_packages[@]}")
+  title="Updating Mars's repositories"
+  if [ ${#repo_packages[@]} -gt 0 ] && ! run "$title" "${repos[@]}" &&
+    { sudo -n true 2>/dev/null || { password; ! run "$title" "${repos[@]}"; }; }; then
+    system_failed "Updating Mars's repositories failed"
+  fi
+  release_holds -Syy
 fi
 # a password that ran out partway asks again, and the upgrade picks up where it stopped
 if ! run "Upgrading the system" "${upgrade[@]}" &&

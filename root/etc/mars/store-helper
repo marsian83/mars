@@ -40,7 +40,8 @@ has changed yet; after that it's ignored, and stdin closing never cancels.
 
 Every upgrade brings Mars's repo packages (REPO_PACKAGES: its keyring, its mirror list and the
 Arch Archive day mars-snapshot names) first, in a transaction of their own, where any is installed
-and not held (named with -S, a held one would be installed anyway)
+and not held (named with -S, a held one would be installed anyway; the holds that have ended are
+dropped before, and again against the new day)
 (none on a machine run from a checkout): Mars's packages pin the versions of that day, so the rest
 upgrades only from the day the new mars-snapshot names, read by syncing again with -yy. When that
 first transaction changes anything, the undo point mars-undo makes before it covers the upgrade
@@ -477,14 +478,14 @@ def repo_packages() -> list[str]:
 
 def upgrade(job: Job, names: list[str], anyway: bool = False) -> None:
     targets = ["--", *names] if names else []
+    job.run(["pacman", "-Sy", "--noconfirm"], "download")
+    end_holds(job)
     if repo := repo_packages():
         held = set(query_conf("IgnorePkg"))
         if unheld := [n for n in repo if n not in held]:
-            job.run(["pacman", "-Sy", "--needed", "--noconfirm", "--", *unheld], "download", True)
+            job.run(["pacman", "-S", "--needed", "--noconfirm", "--", *unheld], "download", True)
         job.run(["pacman", "-Syy", "--noconfirm"], "download")
-    else:
-        job.run(["pacman", "-Sy", "--noconfirm"], "download")
-    end_holds(job)
+        end_holds(job)
     if query(["-Qu", "archlinux-keyring"]).strip():
         job.run(["pacman", "-S", "--needed", "--noconfirm", "--", "archlinux-keyring"], "install", True)
     job.run(["pacman", "-Swu", "--noconfirm", *targets], "download")
