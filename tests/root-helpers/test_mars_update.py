@@ -33,7 +33,7 @@ class UpdateRig:
             d.mkdir(parents=True)
         for name in TOOLS:
             (self.tools / name).symlink_to(shutil.which(name, path="/usr/bin:/bin"))
-        stubs = [self.stubs / "pacman", self.undo / "mars-undo", refresh / "mars-refresh"]
+        stubs = [self.stubs / "pacman", self.stubs / "pacman-conf", self.undo / "mars-undo", refresh / "mars-refresh"]
         if yay:
             stubs.append(self.stubs / "yay")
         for stub in stubs:
@@ -76,7 +76,8 @@ class UpdateRig:
         if not self.log.exists():
             return []
         calls = [json.loads(line)["argv"] for line in self.log.read_text().splitlines()]
-        return [argv for argv in calls if argv[:2] not in (["pacman", "-Q"], ["pacman", "-Qq"])]
+        return [argv for argv in calls
+                if argv[:2] not in (["pacman", "-Q"], ["pacman", "-Qq"]) and argv[0] != "pacman-conf"]
 
 
 class MarsUpdate(unittest.TestCase):
@@ -93,6 +94,29 @@ class MarsUpdate(unittest.TestCase):
         self.assertEqual(rig.calls(), [
             ["mars-undo", "unlock", "--noconfirm"],
             REPOS,
+            ["pacman", "-Syyu", "--noconfirm"],
+            ["mars-refresh"]])
+
+    def test_a_held_repo_package_stays_out_of_the_first_transaction(self):
+        rig = self.rig()
+        rig.reply(QUERY, "mars-keyring\nmars-snapshot\n")
+        rig.reply("pacman-conf IgnorePkg", "mars-snapshot\nalice\n")
+        result = rig.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(rig.calls(), [
+            ["mars-undo", "unlock", "--noconfirm"],
+            ["pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-keyring"],
+            ["pacman", "-Syyu", "--noconfirm"],
+            ["mars-refresh"]])
+
+    def test_with_every_repo_package_held_the_sync_is_still_forced(self):
+        rig = self.rig()
+        rig.reply(QUERY, "mars-snapshot\n")
+        rig.reply("pacman-conf IgnorePkg", "mars-snapshot\n")
+        result = rig.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(rig.calls(), [
+            ["mars-undo", "unlock", "--noconfirm"],
             ["pacman", "-Syyu", "--noconfirm"],
             ["mars-refresh"]])
 

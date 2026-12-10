@@ -130,9 +130,13 @@ fi
 # run from a checkout has none of them.
 t=$SECONDS
 pacman -Q >"$tmp/before"
+# a package mars-undo holds stays out: named with -S, pacman would install it anyway
 mapfile -t repo_packages < <(pacman -Qq mars-keyring mars-mirrorlist mars-snapshot 2>/dev/null)
 sync=-Syu
-[ ${#repo_packages[@]} -gt 0 ] && sync=-Syyu
+if [ ${#repo_packages[@]} -gt 0 ]; then
+  sync=-Syyu
+  mapfile -t repo_packages < <(printf '%s\n' "${repo_packages[@]}" | grep -vxF -f <(pacman-conf IgnorePkg))
+fi
 if command -v yay >/dev/null; then
   upgrade=(yay "$sync" --noconfirm --answerclean None --answerdiff None --answeredit None
     --removemake --sudoflags=-n)

@@ -366,6 +366,21 @@ class Jobs(StoreCase):
         self.assertEqual(rig.pacman_calls()[0],
                          ["pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-snapshot"])
 
+    def test_a_held_repo_package_stays_out_of_the_first_transaction(self):
+        query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
+        rig = self.rig(outputs={query: "mars-keyring\nmars-snapshot\n",
+                                ("pacman-conf", "IgnorePkg"): "mars-snapshot\nalice\n"})
+        self.assertEqual(job(rig, "update", []), 0)
+        self.assertEqual(rig.pacman_calls()[0],
+                         ["pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-keyring"])
+
+    def test_with_every_repo_package_held_the_sync_is_still_forced(self):
+        query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
+        rig = self.rig(outputs={query: "mars-snapshot\n",
+                                ("pacman-conf", "IgnorePkg"): "mars-snapshot\n"})
+        self.assertEqual(job(rig, "update", []), 0)
+        self.assertEqual(rig.pacman_calls()[0], ["pacman", "-Syy", "--noconfirm"])
+
     def test_a_failed_repo_transaction_stops_before_the_upgrade(self):
         query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
         repos = ("pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-snapshot")
