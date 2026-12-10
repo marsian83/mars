@@ -19,13 +19,13 @@ use crate::module::Ctx;
 use crate::module::Module;
 use focusing::Focusing;
 
-pub(super) use focusing::put_back_before_exit;
+pub use focusing::put_back_before_exit;
 
 const ACTIVE_WINDOW: &str = "hypr.active";
 const SWITCHED: &str = "focus.switched";
 const LOOK_AGAIN_EVERY: Duration = Duration::from_secs(5);
 
-pub(super) struct Focus;
+pub struct Focus;
 
 impl Module for Focus {
     fn id(&self) -> &'static str {

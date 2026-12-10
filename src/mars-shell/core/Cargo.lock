@@ -970,6 +970,7 @@ dependencies = [
  "log",
  "mars-core-clipboard",
  "mars-core-firewall",
+ "mars-core-focus",
  "mars-core-history",
  "mars-core-inbox",
  "mars-core-keyring",
@@ -1054,6 +1055,20 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-focus"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
