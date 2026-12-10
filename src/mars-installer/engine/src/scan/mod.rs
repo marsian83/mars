@@ -43,6 +43,7 @@ pub(crate) use linux_fs::resize2fs_floor;
 pub(crate) use mount_point::unmount;
 pub(crate) use mount_point::unmount_if_mounted;
 pub(crate) use neighbour::mount_read_only;
+pub(crate) use part_kinds::ESP_TYPE;
 pub(crate) use part_kinds::MARS_BOOT_NAME;
 pub(crate) use part_kinds::PartKind;
 pub(crate) use part_kinds::XBOOTLDR_TYPE;

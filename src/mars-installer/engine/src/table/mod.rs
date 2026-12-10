@@ -10,6 +10,7 @@ pub use gpt::GptDamage;
 pub use gpt::GptEntry;
 pub use gpt::HeaderFault;
 pub use guid::Guid;
+pub use guid::same_guid_text;
 pub use planned::NO_AUTO_BIT;
 pub use planned::is_shrink_target;
 pub use planned::matches_planned;

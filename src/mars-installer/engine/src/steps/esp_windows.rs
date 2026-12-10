@@ -38,6 +38,7 @@ use crate::runner::SYNC;
 use crate::runner::ToolCall;
 use crate::runner::UMOUNT;
 use crate::scan;
+use crate::scan::ESP_TYPE;
 use crate::scan::SystemView;
 use crate::units;
 
@@ -47,7 +48,6 @@ const OUR_FOLDERS: [&str; 2] = ["EFI/systemd", "loader"];
 const MICROSOFT_LOADER: &str = "EFI/Microsoft/Boot/bootmgfw.efi";
 const WINDOWS_LOADER_PATH: &str = r"\EFI\Microsoft\Boot\bootmgfw.efi";
 const WINDOWS_ENTRY: &str = "Windows Boot Manager";
-const ESP_TYPE: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 const MOUNT_DIR: &str = "windows-esp";
 const READ_ONLY: &str = "ro,nodev,nosuid,noexec";
 const READ_WRITE: &str = "rw,nodev,nosuid,noexec";
@@ -297,11 +297,8 @@ async fn check_is_windows_esp<R: Runner, D: Devices>(
     let gpt = read_gpt(ctx, &esp.disk_path, &effect()).await?;
     let is_esp = gpt.entries.iter().any(|entry| {
         entry.number == node.number
-            && entry
-                .unique_guid
-                .to_string()
-                .eq_ignore_ascii_case(&esp.partuuid)
-            && entry.type_guid.to_string() == ESP_TYPE
+            && entry.unique_guid.matches_text(&esp.partuuid)
+            && entry.type_guid.matches_text(ESP_TYPE)
     });
     if !is_esp {
         return Err(fail(
@@ -479,14 +476,36 @@ pub async fn remove_ours_from_windows_esp<R: Runner, D: Devices>(
     let removed = remove_matching(&mounted.dir, written).await;
     mounted.close_after(removed).await?;
     let after = mounted.picture_read_only().await?;
-    if after == written.before {
+    if ours_gone(&after, written) {
         Ok(())
     } else {
         Err(fail(
             ErrorCode::VerifyFailed,
-            "the ESP differs from the picture taken before the install",
+            "the ESP still holds our files or lost or gained others",
         ))
     }
+}
+
+fn ours_gone(after: &Picture, written: &EspWritten) -> bool {
+    let none_left = written
+        .files
+        .iter()
+        .all(|file| !after.contains_key(&file.path.to_ascii_lowercase()));
+    let outside_ours = |picture: &Picture| -> Vec<String> {
+        picture
+            .keys()
+            .filter(|path| !in_our_folders(path))
+            .cloned()
+            .collect()
+    };
+    none_left && outside_ours(after) == outside_ours(&written.before)
+}
+
+fn in_our_folders(path: &str) -> bool {
+    OUR_FOLDERS.iter().any(|folder| {
+        path.strip_prefix(&folder.to_ascii_lowercase())
+            .is_some_and(|rest| rest.starts_with('/'))
+    })
 }
 
 async fn remove_matching(dir: &Path, written: &EspWritten) -> Result<(), StepError> {
@@ -535,5 +554,78 @@ fn remove_folder_if_empty(folder: &Path) -> io::Result<()> {
             Ok(())
         }
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listing(paths: &[(&str, &str)]) -> Picture {
+        paths
+            .iter()
+            .map(|(path, sha)| ((*path).to_owned(), (*sha).to_owned()))
+            .collect()
+    }
+
+    fn written() -> EspWritten {
+        EspWritten {
+            partuuid: "e1".to_owned(),
+            files: vec![
+                EspFile {
+                    path: LOADER_FILE.to_owned(),
+                    sha256: "aa".to_owned(),
+                },
+                EspFile {
+                    path: LOADER_CONF_FILE.to_owned(),
+                    sha256: "bb".to_owned(),
+                },
+            ],
+            before: listing(&[
+                ("efi/microsoft/boot/bootmgfw.efi", "01"),
+                ("efi/boot/bootx64.efi", "02"),
+            ]),
+        }
+    }
+
+    #[test]
+    fn windows_may_change_its_own_files_once_ours_are_gone() {
+        let after = listing(&[
+            ("efi/microsoft/boot/bootmgfw.efi", "99"),
+            ("efi/boot/bootx64.efi", "02"),
+        ]);
+        assert!(ours_gone(&after, &written()));
+    }
+
+    #[test]
+    fn one_of_our_files_left_behind_is_not_gone() {
+        let after = listing(&[
+            ("efi/microsoft/boot/bootmgfw.efi", "01"),
+            ("efi/boot/bootx64.efi", "02"),
+            ("loader/loader.conf", "bb"),
+        ]);
+        assert!(!ours_gone(&after, &written()));
+    }
+
+    #[test]
+    fn a_file_outside_our_folders_lost_or_gained_is_not_as_before() {
+        let lost = listing(&[("efi/microsoft/boot/bootmgfw.efi", "01")]);
+        assert!(!ours_gone(&lost, &written()));
+        let gained = listing(&[
+            ("efi/microsoft/boot/bootmgfw.efi", "01"),
+            ("efi/boot/bootx64.efi", "02"),
+            ("efi/other/grubx64.efi", "03"),
+        ]);
+        assert!(!ours_gone(&gained, &written()));
+    }
+
+    #[test]
+    fn other_files_in_our_folders_do_not_count() {
+        let after = listing(&[
+            ("efi/microsoft/boot/bootmgfw.efi", "01"),
+            ("efi/boot/bootx64.efi", "02"),
+            ("loader/random-seed", "04"),
+        ]);
+        assert!(ours_gone(&after, &written()));
     }
 }

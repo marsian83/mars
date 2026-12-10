@@ -41,6 +41,10 @@ pub(super) fn round_up_mib(bytes: u64) -> u64 {
     bytes.div_ceil(MIB) * MIB
 }
 
+fn below_mib(bytes: u64) -> u64 {
+    round_down_mib(bytes.saturating_sub(1))
+}
+
 pub(super) fn round_down_mib(bytes: u64) -> u64 {
     bytes / MIB * MIB
 }
@@ -348,11 +352,14 @@ fn room_end(ds: &DiskSurvey, part: &PartFacts) -> u64 {
 }
 
 fn bounds(part: &PartFacts, floor: Floor, room_end: u64) -> Result<ShrinkFacts, Refusal> {
+    if !part.start_bytes.is_multiple_of(MIB) {
+        return Err(cant_tell(&part.path));
+    }
     let keeps_margin = NEIGHBOUR_KEEPS_MIN.max(part.size_bytes / 10);
     let min_keep = round_up_mib(floor.bytes + keeps_margin);
     let room = room_end.saturating_sub(part.start_bytes);
     let max_keep =
-        round_down_mib(room.saturating_sub(MARS_MIN_BYTES)).min(round_down_mib(part.size_bytes));
+        round_down_mib(room.saturating_sub(MARS_MIN_BYTES)).min(below_mib(part.size_bytes));
     if max_keep < min_keep {
         return Err(Refusal::NoRoom {
             need_bytes: min_keep + MARS_MIN_BYTES,

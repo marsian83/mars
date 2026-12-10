@@ -2,6 +2,7 @@ use mars_install_proto::PlannedPartition;
 use serde::Deserialize;
 
 use crate::table::no_auto_sfdisk_attribute;
+use crate::table::same_guid_text;
 use crate::table::sectors;
 
 const GPT_LABEL: &str = "gpt";
@@ -63,8 +64,8 @@ impl SfdiskPartition {
         let attributes = planned.no_auto.then(no_auto_sfdisk_attribute);
         Some(self.start) == sectors(planned.start_bytes, sector_bytes)
             && Some(self.size) == sectors(planned.size_bytes, sector_bytes)
-            && self.type_guid.eq_ignore_ascii_case(&planned.type_guid)
-            && self.uuid.eq_ignore_ascii_case(&planned.partuuid)
+            && same_guid_text(&self.type_guid, &planned.type_guid)
+            && same_guid_text(&self.uuid, &planned.partuuid)
             && self.name == planned.name
             && self.attrs == attributes
     }

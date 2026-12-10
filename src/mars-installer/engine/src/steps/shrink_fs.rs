@@ -11,9 +11,10 @@ use mars_install_proto::ShrinkFs;
 use super::StepContext;
 use super::StepError;
 use super::shrink_guard::checked_only_effect;
-use super::shrink_guard::cut_effect;
+use super::shrink_guard::cut_short;
 use super::shrink_guard::repaired_effect;
 use super::tool;
+use super::write_image::noting_cleanup;
 use crate::devices::Devices;
 use crate::runner::BTRFS;
 use crate::runner::E2FSCK;
@@ -199,7 +200,7 @@ pub(crate) async fn run<R: Runner, D: Devices>(
     before: &FsNow,
 ) -> Result<(), StepError> {
     let device = shrink.path.as_str();
-    let cut = cut_effect(false);
+    let cut = cut_short();
     match shrink.fs {
         ShrinkFs::Ntfs => {
             let size = shrink.new_fs_bytes.to_string();
@@ -244,16 +245,27 @@ async fn run_btrfs<R: Runner, D: Devices>(
     tool::succeeded(&ctx.runner, &mount, &DiskEffect::Untouched).await?;
     let target = format!("{devid}:{}", shrink.new_fs_bytes);
     let resize = ToolCall::rewrite_in_place(BTRFS, &["filesystem", "resize", &target, &at]);
-    let resized = tool::succeeded(&ctx.runner, &resize, &checked_only_effect()).await;
+    let resized = tool::succeeded(&ctx.runner, &resize, &checked_only_effect())
+        .await
+        .map(drop);
     let flush = ToolCall::write(SYNC, &["-f", &at], SHORT);
-    let flushed = tool::succeeded(&ctx.runner, &flush, &cut_effect(true)).await;
+    let flushed = tool::succeeded(&ctx.runner, &flush, &cut_short())
+        .await
+        .map(drop);
     let unmount = ToolCall::write(UMOUNT, &[&at], SHORT);
-    tool::succeeded(&ctx.runner, &unmount, &cut_effect(false)).await?;
-    resized?;
-    flushed?;
-    let after = read_now(ctx, shrink, DirtyFlag::Refused, &cut_effect(false)).await?;
+    let unmounted = tool::succeeded(&ctx.runner, &unmount, &cut_short())
+        .await
+        .map(drop);
+    match (resized, flushed) {
+        (Err(error), flushed) => {
+            return Err(noting_cleanup(noting_cleanup(error, flushed), unmounted));
+        }
+        (Ok(()), Err(error)) => return Err(noting_cleanup(error, unmounted)),
+        (Ok(()), Ok(())) => unmounted?,
+    }
+    let after = read_now(ctx, shrink, DirtyFlag::Refused, &cut_short()).await?;
     if after.btrfs != before.btrfs {
-        return Err(StepError::new(ErrorCode::VerifyFailed, cut_effect(false))
+        return Err(StepError::new(ErrorCode::VerifyFailed, cut_short())
             .because(FailureReason::FilesystemFeaturesChanged));
     }
     Ok(())

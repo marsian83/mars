@@ -15,6 +15,7 @@ use super::Fingerprint;
 use super::PartitionExtent;
 use super::TableSeen;
 use crate::journal::RootName;
+use crate::scan::ESP_TYPE;
 use crate::scan::ScannedDisk;
 use crate::units;
 use crate::units::MIB;
@@ -23,7 +24,6 @@ pub(super) const ESP_BYTES: u64 = 2048 * MIB;
 const FIRST_PARTITION_AT: u64 = MIB;
 const GPT_ENTRIES_BYTES: u64 = 16 * 1024;
 const LAST_MBR_PRIMARY: u32 = 4;
-pub(super) const ESP_TYPE: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 pub(super) const ROOT_X86_64_TYPE: &str = "4f68bce3-e8cd-4db1-96e7-fbcaf984b709";
 pub(super) const ESP_NAME: &str = "mars-efi";
 

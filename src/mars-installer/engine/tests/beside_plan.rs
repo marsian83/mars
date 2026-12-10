@@ -483,7 +483,7 @@ fn a_clean_ext_check_gives_bounds_from_the_resize_floor() {
     let ctx = rig.context();
     let bounds = check(&ctx, &rig.state, &target(&rig, 2)).unwrap();
     assert_eq!(bounds.min_keep_bytes, min_keep(25 * GIB, 50 * GIB));
-    assert_eq!(bounds.max_keep_bytes, 50 * GIB);
+    assert_eq!(bounds.max_keep_bytes, 50 * GIB - MIB);
     let vda = disk_of(&scan_of(&ctx, &rig.state), "/dev/vda");
     assert!(matches!(
         shrink_option(&vda, 2).kind,
@@ -592,7 +592,7 @@ fn a_btrfs_floor_is_the_larger_of_the_minimum_device_size_and_what_is_allocated(
             min_keep(floor, 50 * GIB),
             "{min_dev}"
         );
-        assert_eq!(bounds.max_keep_bytes, 50 * GIB);
+        assert_eq!(bounds.max_keep_bytes, 50 * GIB - MIB);
     }
 }
 

@@ -86,6 +86,11 @@ impl Drop for CancelWhenDropped {
 
 impl CopyControl {
     pub async fn stop(&self) {
+        self.halt().await;
+        self.cancel.store(false, Ordering::SeqCst);
+    }
+
+    pub async fn halt(&self) {
         self.cancel.store(true, Ordering::SeqCst);
         drop(self.running.lock().await);
     }
@@ -217,7 +222,6 @@ async fn copy_and_read_back(
     progress: ProgressSink<'_>,
 ) -> Result<u64, StepError> {
     let running = Arc::clone(&inputs.copy.running).lock_owned().await;
-    inputs.copy.cancel.store(false, Ordering::SeqCst);
     let _cancel_when_dropped = CancelWhenDropped(Arc::clone(&inputs.copy.cancel));
     let cancel = Arc::clone(&inputs.copy.cancel);
     let image = inputs.image.to_owned();

@@ -13,13 +13,18 @@ impl Guid {
 
     #[must_use]
     pub fn matches_text(&self, text: &str) -> bool {
-        self.to_string().eq_ignore_ascii_case(text)
+        same_guid_text(&self.to_string(), text)
     }
 
     #[must_use]
     pub fn is_zero(&self) -> bool {
         *self == Self::ZERO
     }
+}
+
+#[must_use]
+pub fn same_guid_text(first: &str, second: &str) -> bool {
+    first.eq_ignore_ascii_case(second)
 }
 
 impl fmt::Display for Guid {
