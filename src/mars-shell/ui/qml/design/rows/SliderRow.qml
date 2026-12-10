@@ -8,6 +8,8 @@ SettingsRow {
     property real from: 0
     property real to: 1
     property real step: 0.01
+    property real pageStep: step
+    property bool focusable: false
     property var marks: []
     property var act: null
     property var settle: null
@@ -51,6 +53,8 @@ SettingsRow {
             from: row.from
             to: row.to
             step: row.step
+            pageStep: row.pageStep
+            activeFocusOnTab: row.focusable
             marks: row.marks
             onMoved: at => {
                 row.ask(at)

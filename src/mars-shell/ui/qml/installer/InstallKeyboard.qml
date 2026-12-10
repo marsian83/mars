@@ -25,25 +25,12 @@ InstallStep {
             picks.splice(Tokens.installerPickShown - 1, picks.length, chosen)
         return picks.slice(0, Tokens.installerPickShown)
     }
-    property string problem: ""
 
     title: InstallerWords.keyboard.title
     line: InstallerWords.keyboard.line
     nextEnabled: !!flow.keyboard
     first: search
-    onProceeded: {
-        const chosen = flow.keyboard
-        busy = true
-        problem = ""
-        flow.answer("keyboard", { layout: chosen.layout, variant: chosen.variant, keymap: chosen.keymap }, (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.problem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            page.flow.forward()
-        })
-    }
+    onProceeded: flow.next()
 
     Column {
         width: page.bodyWidth
@@ -60,10 +47,7 @@ InstallStep {
             name: InstallerWords.keyboard.list
             captionOf: entry => entry.short
             matches: (entry, query) => entry.name.toLowerCase().includes(query) || entry.id.includes(query) || entry.short.toLowerCase() === query
-            onChose: entry => {
-                page.flow.keyboardId = entry.id
-                page.problem = ""
-            }
+            onChose: entry => page.flow.chooseKeyboard(entry.id)
             onEntered: page.proceed()
         }
         Txt {

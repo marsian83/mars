@@ -9,15 +9,12 @@ InstallStep {
     readonly property string size: disk ? Format.bytes(disk.size_bytes) : ""
     readonly property var options: disk ? optionsOf(disk) : []
     readonly property var option: options.find(entry => entry.id === flow.option) ?? null
-    readonly property var check: Engine.shrinkCheck
-    readonly property var checked: option?.kind === "shrink" && check.disk === disk?.id && check.partition === option.part.number
-                                   ? check.status ?? ({}) : ({})
-    readonly property bool needsCheck: option?.kind === "shrink" && option.offer.needs_check && checked.state !== "clean"
-    readonly property real keepLeast: checked.state === "clean" ? checked.min_keep_bytes : option?.offer?.min_keep_bytes ?? 0
-    readonly property real keepMost: checked.state === "clean" ? checked.max_keep_bytes : option?.offer?.max_keep_bytes ?? 0
+    readonly property var checked: option?.kind === "shrink" ? flow.state.shrink_checks?.[`${disk.id}/${option.part.number}`] ?? ({}) : ({})
+    readonly property bool needsCheck: option?.kind === "shrink" && option.offer.needs_check && checked.state !== "done"
+    readonly property real keepLeast: checked.state === "done" ? checked.min_keep_bytes : option?.offer?.min_keep_bytes ?? 0
+    readonly property real keepMost: checked.state === "done" ? checked.max_keep_bytes : option?.offer?.max_keep_bytes ?? 0
     readonly property real marsLeast: option?.kind === "shrink" ? option.part.size_bytes - keepMost : 0
     readonly property real marsMost: option?.kind === "shrink" ? option.part.size_bytes - keepLeast : 0
-    property string problem: ""
 
     function usable(availability: var): bool {
         return availability?.state === "available"
@@ -74,7 +71,7 @@ InstallStep {
         if (id === flow.option && flow.marsBytes > 0)
             return
         flow.option = id
-        problem = ""
+        flow.setProblem(step, "")
         const chosen = options.find(entry => entry.id === id)
         if (chosen?.kind === "shrink")
             flow.marsBytes = settledSize((marsLeast + marsMost) / 2)
@@ -119,7 +116,7 @@ InstallStep {
         : disks.length > 1 ? InstallerWords.disk.manyDisks(disks.length)
         : flow.scanned ? InstallerWords.disk.noDisks : InstallerWords.disk.scanning
     nextEnabled: !!option && option.usable && !needsCheck && Engine.connected
-    nextWhy: needsCheck ? InstallerWords.disk.check(option.name) : ""
+    nextWhy: option && !option.usable ? option.sub : needsCheck ? InstallerWords.disk.check(option.name) : ""
     first: options.length > 0 ? optionList : null
     focusAt: first
 
@@ -128,18 +125,8 @@ InstallStep {
     onMarsMostChanged: if (option?.kind === "shrink") flow.marsBytes = settledSize(flow.marsBytes)
     Component.onCompleted: settleChoice()
     onProceeded: {
-        busy = true
-        problem = ""
-        const chosen = option
-        Engine.send("plan", Object.assign({ disk: disk.id, sequence: disk.sequence ?? 0, encrypt: flow.encrypt }, kindOf(chosen)), (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.problem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            flow.bitlockerTick = false
-            flow.forward()
-        })
+        flow.bitlockerTick = false
+        flow.request(step, "plan", Object.assign({ disk: disk.id, sequence: disk.sequence ?? 0, encrypt: flow.encrypt }, kindOf(option)), "confirm")
     }
 
     Column {
@@ -167,19 +154,9 @@ InstallStep {
             titleOf: entry => entry.title
             subOf: entry => entry.sub
             usableOf: entry => entry.usable
+            noteOf: entry => entry.usable ? "" : entry.sub
             onChose: entry => page.pickOption(entry.id)
             onEntered: page.proceed()
-        }
-        InstallDiskSize {
-            width: parent.width
-            visible: page.option?.kind === "shrink" && !page.needsCheck && page.marsMost > page.marsLeast
-            least: page.marsLeast
-            most: page.marsMost
-            value: page.flow.marsBytes
-            name: InstallerWords.disk.size
-            words: page.option?.kind === "shrink" ? InstallerWords.disk.sizeOf(Format.bytes(page.flow.marsBytes), page.option.name,
-                                                                      Format.bytes(page.option.part.size_bytes - page.flow.marsBytes)) : ""
-            onMoved: bytes => page.flow.marsBytes = bytes
         }
         Row {
             visible: page.needsCheck
@@ -188,12 +165,8 @@ InstallStep {
                 id: checkButton
                 filled: true
                 text: page.checked.state === "running" ? InstallerWords.disk.checking : InstallerWords.disk.check(page.option?.name ?? "")
-                enabled: page.checked.state !== "running"
-                onClicked: Engine.send("check_shrink", { disk: page.disk.id, sequence: page.disk.sequence ?? 0, partition: page.option.part.number },
-                                       (ok, reply) => {
-                                           if (!ok)
-                                               page.problem = InstallerCodeWords.replyWords(reply)
-                                       })
+                enabled: page.checked.state !== "running" && !page.busy
+                onClicked: page.flow.request(page.step, "check_shrink", { disk: page.disk.id, sequence: page.disk.sequence ?? 0, partition: page.option.part.number }, "")
             }
             Spinner {
                 anchors.verticalCenter: parent.verticalCenter
@@ -203,18 +176,39 @@ InstallStep {
             Txt {
                 anchors.verticalCenter: parent.verticalCenter
                 width: page.bodyWidth - checkButton.width - Tokens.gap
-                role: page.checked.state === "refused" ? "danger" : "caption"
+                role: page.checked.state === "failed" ? "danger" : "caption"
                 wrapMode: Text.Wrap
-                text: page.checked.state === "refused" ? InstallerCodeWords.refusal(page.checked.why) : InstallerWords.disk.checkSub(page.option?.name ?? "")
+                text: page.checked.state === "failed" ? InstallerCodeWords.refusal(page.checked.why) : InstallerWords.disk.checkSub(page.option?.name ?? "")
             }
         }
-        InstallSwitchLine {
+        Group {
             width: parent.width
             visible: page.options.length > 0
-            title: InstallerWords.disk.encrypt
-            sub: page.flow.encrypt ? InstallerWords.disk.encryptOn : InstallerWords.disk.encryptOff
-            checked: page.flow.encrypt
-            onToggled: on => page.flow.encrypt = on
+
+            SliderRow {
+                visible: page.option?.kind === "shrink" && !page.needsCheck && page.marsMost > page.marsLeast
+                title: InstallerWords.disk.size
+                value: page.option?.kind === "shrink" ? InstallerWords.disk.sizeOf(Format.bytes(page.flow.marsBytes), page.option.name,
+                                                                               Format.bytes(page.option.part.size_bytes - page.flow.marsBytes)) : ""
+                focusable: true
+                position: page.flow.marsBytes
+                from: page.marsLeast
+                to: page.marsMost
+                step: Tokens.installerDiskStepBytes
+                pageStep: Tokens.installerDiskPageBytes
+                onSlid: at => page.flow.marsBytes = page.settledSize(at)
+            }
+            SwitchRow {
+                title: InstallerWords.disk.encrypt
+                sub: page.flow.encrypt ? InstallerWords.disk.encryptOn : InstallerWords.disk.encryptOff
+                focusable: true
+                key: "encrypt"
+                values: ({ encrypt: page.flow.encrypt })
+                act: (change, done) => {
+                    page.flow.encrypt = change.encrypt
+                    done(true, null)
+                }
+            }
         }
         Txt {
             width: parent.width

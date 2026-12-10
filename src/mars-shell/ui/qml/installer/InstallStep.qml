@@ -5,6 +5,7 @@ FocusScope {
     id: page
 
     required property InstallerFlow flow
+    required property string step
     property string title
     property string line
     property bool hero: false
@@ -15,8 +16,9 @@ FocusScope {
     property bool nextPrimary: true
     property bool nextShown: true
     property bool backShown: flow.canBack
-    property bool busy: false
-    property string extraText
+    readonly property bool busy: flow.waiting
+    readonly property string problem: flow.problems[step] ?? ""
+    property var actions: []
     property Item first: null
     property Item focusAt: first
     default property alias body: content.data
@@ -24,7 +26,7 @@ FocusScope {
     readonly property real bodyHeight: height - content.y - Tokens.installerBodyBelow
 
     signal proceeded()
-    signal extraClicked(Item button)
+    signal acted(string action, Item button)
 
     function proceed(): void {
         if (nextShown && nextEnabled && !busy)

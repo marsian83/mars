@@ -33,7 +33,6 @@ InstallStep {
             picks.splice(Tokens.installerPickShown - 1, picks.length, chosen)
         return picks
     }
-    property string problem: ""
 
     function placeOf(entry: var): string {
         return entry.country !== "" ? `${entry.city}, ${entry.country}` : entry.city
@@ -46,18 +45,7 @@ InstallStep {
     line: here ? InstallerWords.zone.line(Zones.timeIn(here.id, Clock.minute), Zones.dayIn(here.id, Clock.minute), here.city) : ""
     nextEnabled: !!here
     first: search
-    onProceeded: {
-        busy = true
-        problem = ""
-        flow.answer("timezone", { zone: flow.zone }, (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.problem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            page.flow.forward()
-        })
-    }
+    onProceeded: flow.next()
 
     Column {
         width: page.bodyWidth
@@ -77,10 +65,7 @@ InstallStep {
             matches: (entry, query) => entry.city.toLowerCase().includes(query) || entry.country.toLowerCase().includes(query)
                                        || entry.id.toLowerCase().includes(query)
                                        || (query.startsWith("utc") && page.squeezed(entry.offset).startsWith(page.squeezed(query)))
-            onChose: entry => {
-                page.flow.zone = entry.id
-                page.problem = ""
-            }
+            onChose: entry => page.flow.zone = entry.id
             onEntered: page.proceed()
         }
         Txt {

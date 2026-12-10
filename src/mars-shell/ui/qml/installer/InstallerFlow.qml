@@ -9,34 +9,26 @@ QtObject {
 
     readonly property var state: Engine.state
     readonly property string phase: state.phase ?? ""
+    readonly property var failure: state.failure ?? null
+    readonly property bool failed: phase === "failed" || (failure !== null && phase !== "unfinished" && phase !== "repairing")
     readonly property bool done: phase === "done"
-    readonly property bool failed: phase === "failed" || (locked && Engine.failure.code !== undefined)
     readonly property bool critical: state.critical === true
     readonly property bool unfinished: phase === "unfinished"
     readonly property bool repairing: phase === "repairing"
-    readonly property var repair: state.repair ?? null
-    readonly property string repairTaskState: repair?.task?.status?.state ?? ""
-    readonly property list<string> repairSteps: ["repair", "repairUnlock", "repairActions", "repairUndo", "repairReinstall", "repairTask"]
-    readonly property bool inRepair: repairing || repairSteps.includes(step)
-    property string restart: ""
-    property bool terminalWanted: false
-    property string repairDisk: ""
-    readonly property var repairMars: (repair?.found ?? []).find(mars => mars.disk === (repair?.unlocked?.disk ?? repairDisk)) ?? null
-    readonly property var logTargets: {
-        const found = []
-        for (const disk of disks) {
-            if (!disk.removable && disk.transport !== "usb")
-                continue
-            for (const part of disk.partitions ?? []) {
-                const fs = part.contents?.kind === "filesystem" ? part.contents.fs : ""
-                if (["vfat", "exfat", "ext4"].includes(fs))
-                    found.push({ path: part.path, name: part.contents.label ? `${part.contents.label} (${disk.model})` : `${disk.model} · ${part.path}` })
-            }
-        }
-        return found
-    }
+    readonly property list<string> afterConfirm: ["committing", "asking", "writing", "applying", "checking", "firmware_entry", "finalizing"]
+    readonly property var plan: Engine.plan.plan ?? null
+    readonly property bool locked: afterConfirm.includes(phase) || ((done || phase === "failed") && plan !== null)
+    readonly property bool encrypting: locked && plan ? plan.encrypt === true : encrypt
+    readonly property string away: Engine.refusedHello.code !== undefined ? "refused"
+        : !Engine.connected ? (everConnected ? "lost" : "")
+        : Engine.elsewhere ? "elsewhere" : ""
+    property bool everConnected: false
+    property bool placed: false
+
     readonly property var disks: Engine.machine.disks ?? []
     readonly property bool scanned: Engine.machine.disks !== undefined
+    readonly property var logTargets: Engine.logTargets.map(target => ({ device: target.device,
+                                                                         name: InstallerWords.finish.target(target.label ?? "", target.device, Format.bytes(target.size_bytes)) }))
 
     readonly property var languages: Catalog.locales.length > 0 ? InstallerWords.languages.filter(entry => Catalog.locales.includes(entry.locale)) : InstallerWords.languages
     property string locale: InstallerWords.languages[0].locale
@@ -47,7 +39,6 @@ QtObject {
     property real marsBytes: 0
     property bool encrypt: true
     property bool bitlockerTick: false
-    property bool locked: false
     property real lockedAt: 0
     property real doneAt: 0
 
@@ -57,43 +48,56 @@ QtObject {
     property string fullName: ""
     property string userName: ""
     property bool userNameEdited: false
+    property string hostName: ""
+    property real namesAsked: -1
     property string password: ""
     property string passwordRepeat: ""
-    readonly property string hostName: userName !== "" ? userName + InstallerWords.account.hostSuffix : ""
 
     property bool samePass: true
     property string passphrase: ""
     property string passphraseRepeat: ""
+    property bool passphraseWarned: false
+    property var strength: ({})
+    property real strengthAsked: -1
     property bool recoverySaved: false
-    property bool recoveryAcked: false
 
     readonly property string detectedZone: Catalog.systemZone !== "" && Catalog.systemZone !== "UTC" ? Catalog.systemZone : ""
     property string zone: detectedZone !== "" ? detectedZone : language.zone
 
-    property var copilotKey: null
-    property string copilotMode: Host.dictationFits ? "dictation" : "right_ctrl"
-    property var recentKeys: []
-    property real copilotDownAt: 0
+    readonly property InstallerCopilotKey copilot: InstallerCopilotKey {
+        listening: flow.step === "copilot"
+    }
 
     readonly property var themes: Catalog.themes
     property string themeId: themes.length > 0 ? themes[0].id : ""
     readonly property var theme: themes.find(entry => entry.id === themeId) ?? null
 
+    readonly property InstallerAnswers answers: InstallerAnswers {
+        flow: flow
+    }
+    readonly property InstallerRepairFlow repairs: InstallerRepairFlow {
+        flow: flow
+    }
+    property string asking: ""
+    property var problems: ({})
+    readonly property bool waiting: asking !== "" || (state.busy ?? "") !== ""
+
+    readonly property list<string> repairSteps: ["repair", "repairUnlock", "repairActions", "repairUndo", "repairReinstall", "repairTask"]
+    readonly property bool inRepair: repairing || repairSteps.includes(step)
     readonly property list<string> steps: inRepair ? repairSteps
         : (unfinished || step === "unfinished" ? ["unfinished"] : [])
           .concat(["hello", "disk", "confirm", "keyboard", "account"])
-          .concat(encrypt ? ["passphrase", "recovery"] : [], ["wifi", "zone", "copilot", "look", "review", "finish"])
+          .concat(encrypting ? ["passphrase", "recovery"] : [], Wifi.present ? ["wifi"] : [], ["zone", "copilot"],
+                  themes.length > 0 ? ["look"] : [], ["review", "finish"])
+    readonly property var asked: [["keyboard", ["keyboard"]], ["account", ["user", "hostname"]], ["passphrase", ["disk_passphrase"]],
+                                  ["recovery", ["recovery_key_saved"]], ["wifi", ["wifi"]], ["zone", ["timezone"]],
+                                  ["copilot", ["copilot_key"]], ["look", ["theme"]]]
     property string step: "hello"
     readonly property int index: Math.max(0, steps.indexOf(step))
-    property int furthest: 0
     readonly property int firstOpen: inRepair || unfinished ? 0 : locked ? steps.indexOf("keyboard") : steps.indexOf("hello")
-    readonly property string repairBackTo: step === "repair" ? (repair?.looking ? "" : "leave")
-        : step === "repairUnlock" ? "repair"
-        : step === "repairUndo" || step === "repairReinstall" ? "repairActions"
-        : step === "repairTask" && repairTaskState !== "running" && restart !== "asked" ? "repairActions"
-        : ""
-    readonly property bool canBack: inRepair ? repairBackTo !== "" : index > firstOpen && step !== "finish"
-    readonly property bool dotted: !inRepair && index >= steps.indexOf("disk") && step !== "finish"
+    readonly property int furthest: locked ? Math.max(index, steps.indexOf(firstAsked(state.needs ?? []))) : index
+    readonly property bool canBack: inRepair ? repairs.backTo !== "" : index > firstOpen && step !== "finish" && step !== "away"
+    readonly property bool dotted: !inRepair && step !== "away" && index >= steps.indexOf("disk") && step !== "finish"
     readonly property int dotOffset: steps.indexOf("hello")
     signal moved(string to, bool forward)
 
@@ -103,100 +107,190 @@ QtObject {
             return
         const forward = at > index
         step = to
-        furthest = Math.max(furthest, at)
+        moved(to, forward)
+    }
+    function jump(to: string): void {
+        if (to === step)
+            return
+        const forward = step === "away" || steps.indexOf(to) >= index
+        step = to
         moved(to, forward)
     }
     function forward(): void {
         if (index + 1 < steps.length)
             go(steps[index + 1])
     }
+    function next(): void {
+        if (index + 1 < steps.length)
+            leaveTo(steps[index + 1])
+    }
     function back(): void {
-        if (inRepair) {
-            if (repairBackTo === "leave")
-                leaveRepair()
-            else if (repairBackTo !== "")
-                go(repairBackTo)
+        if (waiting)
+            return
+        if (!inRepair) {
+            if (canBack)
+                leaveTo(steps[index - 1])
             return
         }
-        if (canBack)
-            go(steps[index - 1])
-    }
-    function jump(to: string, forward: bool): void {
-        step = to
-        furthest = index
-        moved(to, forward)
+        if (repairs.backTo === "leave")
+            repairs.leave()
+        else if (repairs.backTo !== "")
+            go(repairs.backTo)
     }
     function reachable(at: int): bool {
         return at >= firstOpen && at <= furthest && steps[at] !== "finish" && !(locked && steps[at] === "confirm")
     }
-
-    function answer(kind: string, fields: var, done: var): void {
-        Engine.send("answer", { answer: Object.assign({ kind: kind }, fields) }, done)
+    function pick(at: int): void {
+        if (reachable(at))
+            leaveTo(steps[at])
     }
+    function leaveTo(to: string): void {
+        if (waiting || to === step)
+            return
+        if (answers.stranded(step)) {
+            setProblem(step, InstallerWords.account.passwordAgain)
+            return
+        }
+        const pending = answers.unsent(step)
+        if (pending.length === 0)
+            go(to)
+        else
+            sendAnswers(step, pending, 0, () => flow.go(to))
+    }
+    function sendAnswers(from: string, list: var, at: int, then: var): void {
+        ask(from, "answer", { answer: list[at] }, () => {
+            if (at + 1 < list.length) {
+                flow.sendAnswers(from, list, at + 1, then)
+                return
+            }
+            flow.answers.remember(from, list)
+            flow.answerTaken(from)
+            if (flow.step === from)
+                then()
+        })
+    }
+    function answerTaken(from: string): void {
+        if (from === "account") {
+            password = ""
+            passwordRepeat = ""
+        } else if (from === "passphrase") {
+            passphrase = ""
+            passphraseRepeat = ""
+            passphraseWarned = false
+            strength = ({})
+        }
+    }
+    function request(from: string, type: string, args: var, to: string): void {
+        ask(from, type, args, () => {
+            if (to !== "" && flow.step === from)
+                flow.go(to)
+        })
+    }
+    function ask(from: string, type: string, args: var, accepted: var): void {
+        asking = from
+        setProblem(from, "")
+        Engine.send(type, args, (ok, reply) => {
+            flow.asking = ""
+            if (ok)
+                accepted(reply)
+            else
+                flow.refused(from, reply)
+        })
+    }
+    function refused(from: string, reply: var): void {
+        const missing = reply?.refused?.code === "answers_missing" ? reply.refused.needs ?? [] : []
+        const to = missing.length > 0 ? firstAsked(missing) : from
+        setProblem(to, InstallerCodeWords.replyWords(reply))
+        if (to !== from)
+            go(to)
+    }
+    function setProblem(at: string, words: string): void {
+        if ((problems[at] ?? "") !== words)
+            problems = Object.assign({}, problems, { [at]: words })
+    }
+    function firstAsked(needs: var): string {
+        const open = needs.map(need => need.kind ?? need.need)
+        const found = asked.find(([at, wants]) => flow.steps.includes(at) && wants.some(want => open.includes(want)))
+        return found ? found[0] : "review"
+    }
+    function placeFor(): string {
+        switch (phase) {
+        case "unfinished":
+            return "unfinished"
+        case "repairing":
+            return repairs.place()
+        case "booting":
+        case "scanning":
+        case "reviewing":
+            return state.answers?.language?.state === "valid" ? "disk" : "hello"
+        case "done":
+        case "failed":
+            return "finish"
+        }
+        const asking = firstAsked(state.needs ?? [])
+        return failed || (state.finish_pressed && asking === "review") ? "finish" : asking
+    }
+    function place(): void {
+        placed = true
+        if (state.answers?.disk_passphrase !== undefined)
+            samePass = state.passphrase_same_as_login === true
+        jump(placeFor())
+    }
+    function settle(): void {
+        if (!placed && away === "" && Engine.inControl && phase !== "")
+            place()
+    }
+    function forgetSecrets(): void {
+        answerTaken("account")
+        answerTaken("passphrase")
+    }
+
     function chooseLanguage(locale: string): void {
         flow.locale = locale
-        keyboardId = language.keyboard
+        chooseKeyboard(language.keyboard)
         if (detectedZone === "")
             zone = language.zone
     }
-    function chooseTheme(id: string): void {
-        themeId = id
+    function chooseKeyboard(id: string): void {
+        keyboardId = id
+        if (keyboard)
+            LiveKeyboard.use(keyboard.layout, keyboard.variant)
     }
-    function leaveUnfinished(): void {
-        go(done || failed ? "finish" : "hello")
-        furthest = index
+    function nameAccount(): void {
+        const asked = Engine.send("suggest_names", { full_name: userNameEdited ? userName : fullName.trim() }, (ok, reply) => {
+            if (!ok || reply.id !== flow.namesAsked)
+                return
+            if (!flow.userNameEdited)
+                flow.userName = reply.data?.username ?? ""
+            flow.hostName = reply.data?.hostname ?? ""
+        })
+        namesAsked = asked
     }
-    function sendRepair(action: var, settled: var): void {
-        Engine.send("repair", { action: action }, (ok, reply) => {
+    function measure(): void {
+        if (passphrase === "")
+            return
+        const asked = Engine.send("check_passphrase", { value: passphrase }, (ok, reply) => {
+            if (ok && reply.id === flow.strengthAsked)
+                flow.strength = reply.data ?? ({})
+        })
+        strengthAsked = asked
+    }
+    function tryMars(): void {
+        Engine.send("try_mars", {}, (ok, reply) => {
             if (!ok)
                 flow.toast.offer(InstallerCodeWords.replyWords(reply))
-            if (settled)
-                settled(ok)
         })
     }
-    function startRepair(): void {
-        restart = ""
-        sendRepair({ kind: "start" }, null)
-    }
-    function leaveRepair(): void {
-        sendRepair({ kind: "leave" }, null)
-    }
-    function orderRepair(action: var, settled: var): void {
-        restart = action.when === "now" ? "whenDone" : ""
-        sendRepair(action, ok => {
-            settled()
-            if (ok)
-                flow.go("repairTask")
-        })
-    }
-    function askRestart(): void {
-        restart = "asked"
-        Engine.send("restart", {}, (ok, reply) => {
-            if (ok)
-                return
-            flow.restart = ""
-            flow.toast.offer(InstallerCodeWords.replyWords(reply))
-        })
-    }
-    function openTerminal(settled: var): void {
-        sendRepair({ kind: "open_terminal" }, ok => {
-            settled()
+    function takeOver(): void {
+        Engine.send("take_control", {}, (ok, reply) => {
             if (!ok)
-                return
-            flow.terminalWanted = true
-            flow.runWantedTerminal()
+                flow.toast.offer(InstallerCodeWords.replyWords(reply))
         })
     }
-    function runWantedTerminal(): void {
-        const argv = repair?.terminal?.argv ?? []
-        if (!terminalWanted || argv.length === 0)
-            return
-        terminalWanted = false
-        RepairTerminal.run(argv)
+    function leaveUnfinished(): void {
+        jump(done || failed ? "finish" : "hello")
     }
-    function repairPlace(): string {
-        return repair?.task ? "repairTask" : repair?.unlocked ? "repairActions" : "repair"
-    }
+
     function saveLogFrom(button: Item): void {
         if (logTargets.length === 0) {
             toast.offer(InstallerWords.finish.noStick)
@@ -206,76 +300,72 @@ QtObject {
         menu.under(button, logTargets.map(target => [target.name, () => flow.saveLog(target)]), InstallerWords.finish.saveTo)
     }
     function saveLog(target: var): void {
-        Engine.send("save_log", { to: target.path }, ok => {
+        Engine.send("save_log", { to: target.device }, ok => {
             flow.toast.offer(ok ? InstallerWords.finish.logSaved(target.name) : InstallerWords.finish.logFailed)
         })
     }
-    function lock(): void {
-        locked = true
-        lockedAt = Date.now()
+    function sendFinal(type: string): void {
+        Engine.send(type, {}, (ok, reply) => {
+            if (!ok)
+                flow.toast.offer(InstallerCodeWords.replyWords(reply))
+        })
     }
 
-    function evdevCode(event: var): int {
-        return event.nativeScanCode - Tokens.xkbKeycodeOffset
-    }
-    function largestGap(keys: var): int {
-        let gap = 1
-        for (let at = 1; at < keys.length; ++at)
-            gap = Math.max(gap, keys[at].at - keys[at - 1].at)
-        return gap
-    }
-    function keyDown(event: var): void {
-        if (step !== "copilot" || event.isAutoRepeat)
-            return
-        const now = Date.now()
-        const code = evdevCode(event)
-        recentKeys = recentKeys.filter(key => now - key.at <= Tokens.installerCopilotBurstMs).concat([{ code: code, at: now }])
-        if (code !== Tokens.copilotTriggerCode)
-            return
-        event.accepted = true
-        const burst = recentKeys.filter(key => Tokens.keyboardModifierCodes.includes(key.code) || key === recentKeys[recentKeys.length - 1])
-        copilotDownAt = now
-        copilotKey = {
-            version: Tokens.installerCopilotRecord,
-            device: LiveKeyboard.copilotDevice,
-            press: burst.map(key => key.code),
-            holds: false,
-            burst_ms: largestGap(burst)
+    readonly property Connections engineLink: Connections {
+        target: Engine
+        function onConnectedChanged(): void {
+            if (Engine.connected)
+                flow.everConnected = true
+        }
+        function onControlChanged(): void {
+            flow.settle()
         }
     }
-    function keyUp(event: var): void {
-        if (step !== "copilot" || event.isAutoRepeat || evdevCode(event) !== Tokens.copilotTriggerCode || !copilotKey)
+    onAwayChanged: {
+        if (away === "") {
+            settle()
             return
-        event.accepted = true
-        copilotKey = Object.assign({}, copilotKey, { holds: Date.now() - copilotDownAt > Tokens.installerCopilotHoldMs })
+        }
+        placed = false
+        jump("away")
     }
-
+    onPhaseChanged: settle()
     onThemeChanged: if (theme) Look.show(theme.colors, theme.dark)
-    onKeyboardChanged: if (keyboard) LiveKeyboard.use(keyboard.layout, keyboard.variant)
     onCriticalChanged: if (critical) toast.offer(InstallerWords.critical)
+    onLockedChanged: if (locked && lockedAt === 0) lockedAt = Date.now()
     onUnfinishedChanged: {
+        if (!placed)
+            return
         if (unfinished)
-            go("unfinished")
+            jump("unfinished")
         else if (step === "unfinished" && !repairing)
             leaveUnfinished()
     }
     onRepairingChanged: {
+        if (!placed)
+            return
         if (repairing && !repairSteps.includes(step))
-            jump(repairPlace(), true)
+            jump(repairs.place())
         else if (!repairing && repairSteps.includes(step))
-            jump(unfinished ? "unfinished" : "hello", false)
+            jump(unfinished ? "unfinished" : "hello")
     }
-    onRepairChanged: runWantedTerminal()
-    onRepairTaskStateChanged: if (repairTaskState === "done" && restart === "whenDone") askRestart()
-    onFailedChanged: if (failed) go("finish")
-    onDoneChanged: if (done && doneAt === 0) doneAt = Date.now()
-    onStepsChanged: if (!steps.includes(step) && !repairing) step = steps[Math.min(index, steps.length - 1)]
-    Component.onCompleted: {
-        if (theme)
-            Look.show(theme.colors, theme.dark)
-        if (unfinished)
-            go("unfinished")
-        else if (repairing)
-            go(repairPlace())
+    onFailedChanged: {
+        if (!placed)
+            return
+        if (!failed) {
+            place()
+            return
+        }
+        forgetSecrets()
+        jump("finish")
     }
+    onDoneChanged: {
+        if (!done)
+            return
+        if (doneAt === 0)
+            doneAt = Date.now()
+        forgetSecrets()
+        Engine.forgetRecoveryKey()
+    }
+    Component.onCompleted: if (theme) Look.show(theme.colors, theme.dark)
 }

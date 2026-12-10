@@ -9,29 +9,20 @@ InstallStep {
     readonly property var lines: [groups.slice(0, Math.ceil(groups.length / 2)).join("-"), groups.slice(Math.ceil(groups.length / 2)).join("-")]
         .filter(text => text !== "")
     readonly property var code: key !== "" ? QrMatrix.rowsOf(key) : []
-    property string problem: ""
+    readonly property bool needed: (flow.state.needs ?? []).some(need => need.need === "recovery_key_saved")
+    readonly property bool saved: flow.recoverySaved || !needed
 
     title: InstallerWords.recovery.title
     line: InstallerWords.recovery.line
-    nextEnabled: flow.recoverySaved && key !== ""
+    nextEnabled: saved && (key !== "" || !needed)
     nextWhy: key === "" ? InstallerWords.recovery.waiting : InstallerWords.recovery.tickFirst
     first: savedLine
     onProceeded: {
-        if (flow.recoveryAcked) {
-            flow.forward()
+        if (!needed) {
+            flow.next()
             return
         }
-        busy = true
-        problem = ""
-        Engine.send("recovery_key_saved", {}, (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.problem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            page.flow.recoveryAcked = true
-            page.flow.forward()
-        })
+        flow.request(step, "recovery_key_saved", {}, flow.steps[flow.index + 1])
     }
 
     Column {
@@ -46,7 +37,7 @@ InstallStep {
                 implicitHeight: Tokens.installerQrSize + 2 * Tokens.cardPad
 
                 Row {
-                    visible: page.key === ""
+                    visible: page.key === "" && page.needed
                     x: Tokens.cardPad
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Tokens.gap
@@ -58,6 +49,15 @@ InstallStep {
                         role: "sub"
                         text: InstallerWords.recovery.waiting
                     }
+                }
+                Txt {
+                    visible: page.key === "" && !page.needed
+                    x: Tokens.cardPad
+                    width: parent.width - 2 * Tokens.cardPad
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "sub"
+                    wrapMode: Text.Wrap
+                    text: InstallerWords.recovery.gone
                 }
                 Column {
                     visible: page.key !== ""
@@ -91,7 +91,8 @@ InstallStep {
         CheckLine {
             id: savedLine
             text: InstallerWords.recovery.saved
-            chosen: page.flow.recoverySaved
+            enabled: page.needed
+            chosen: page.saved
             onToggled: page.flow.recoverySaved = !page.flow.recoverySaved
         }
         Txt {

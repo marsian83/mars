@@ -1,10 +1,12 @@
 #include "wifi.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QHash>
 #include <QJSEngine>
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -13,6 +15,10 @@ namespace {
 constexpr QStringView kNmcli = u"nmcli";
 constexpr std::chrono::milliseconds kListEvery{10000};
 constexpr int kJoinWaitSeconds = 30;
+constexpr std::chrono::milliseconds kListLimit{20000};
+constexpr std::chrono::milliseconds kJoinLimit{(kJoinWaitSeconds + 10) * 1000};
+constexpr int kStoppedExit = -1;
+constexpr QStringView kWirelessDevices = u"/sys/class/ieee80211";
 constexpr int kFields = 4;
 constexpr int kNotFoundExit = 10;
 constexpr int kBarsMost = 4;
@@ -51,7 +57,8 @@ InstallerWifi *InstallerWifi::create(QQmlEngine *, QJSEngine *)
     return wifi;
 }
 
-InstallerWifi::InstallerWifi(QObject *parent) : QObject(parent)
+InstallerWifi::InstallerWifi(QObject *parent)
+    : QObject(parent), m_present(!QDir(kWirelessDevices.toString()).isEmpty())
 {
     m_again.setSingleShot(true);
     m_again.setInterval(kListEvery);
@@ -70,24 +77,32 @@ void InstallerWifi::setWatching(bool watching)
         m_again.stop();
 }
 
-void InstallerWifi::list()
+void InstallerWifi::startNmcli(QPointer<QProcess> &slot, const QStringList &arguments,
+                               std::chrono::milliseconds limit, void (InstallerWifi::*ended)(int))
 {
-    if (m_lister)
-        return;
     auto *process = new QProcess(this);
-    m_lister = process;
-    connect(process, &QProcess::finished, this, [this, process](int exitCode) {
-        onListed(exitCode);
+    slot = process;
+    connect(process, &QProcess::finished, this, [this, process, ended](int exitCode, QProcess::ExitStatus status) {
+        (this->*ended)(status == QProcess::NormalExit ? exitCode : kStoppedExit);
         process->deleteLater();
     });
-    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+    connect(process, &QProcess::errorOccurred, this, [this, process, ended](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
             return;
-        onListed(-1);
+        (this->*ended)(kStoppedExit);
         process->deleteLater();
     });
-    process->start(kNmcli.toString(), {u"-t"_s, u"-e"_s, u"yes"_s, u"-f"_s, u"IN-USE,SSID,SECURITY,SIGNAL"_s,
-                                       u"device"_s, u"wifi"_s, u"list"_s, u"--rescan"_s, u"auto"_s});
+    QTimer::singleShot(limit, process, &QProcess::kill);
+    process->start(kNmcli.toString(), arguments);
+}
+
+void InstallerWifi::list()
+{
+    if (m_lister || !m_present)
+        return;
+    startNmcli(m_lister, {u"-t"_s, u"-e"_s, u"yes"_s, u"-f"_s, u"IN-USE,SSID,SECURITY,SIGNAL"_s, u"device"_s,
+                          u"wifi"_s, u"list"_s, u"--rescan"_s, u"auto"_s},
+               kListLimit, &InstallerWifi::onListed);
 }
 
 void InstallerWifi::onListed(int exitCode)
@@ -131,36 +146,37 @@ void InstallerWifi::join(const QString &ssid, const QString &password)
 {
     if (m_joiner || ssid.isEmpty())
         return;
-    auto *process = new QProcess(this);
-    m_joiner = process;
     setJoin(ssid, {});
-    connect(process, &QProcess::finished, this, [this, process](int exitCode) {
-        onJoined(exitCode);
-        process->deleteLater();
-    });
-    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart)
-            return;
-        onJoined(-1);
-        process->deleteLater();
-    });
     QStringList arguments{u"--wait"_s, QString::number(kJoinWaitSeconds)};
     if (!password.isEmpty())
         arguments.append(u"--ask"_s);
     arguments.append({u"device"_s, u"wifi"_s, u"connect"_s, ssid});
-    process->start(kNmcli.toString(), arguments);
+    startNmcli(m_joiner, arguments, kJoinLimit, &InstallerWifi::onJoined);
+    if (!m_joiner)
+        return;
     if (!password.isEmpty()) {
         QByteArray secret = password.toUtf8() + '\n';
-        process->write(secret);
+        m_joiner->write(secret);
         secret.fill('\0');
     }
-    process->closeWriteChannel();
+    m_joiner->closeWriteChannel();
+}
+
+void InstallerWifi::cancelJoin()
+{
+    if (!m_joiner)
+        return;
+    m_joinCancelled = true;
+    m_joiner->kill();
 }
 
 void InstallerWifi::onJoined(int exitCode)
 {
     m_joiner = nullptr;
-    setJoin({}, exitCode == 0 ? QString() : exitCode == kNotFoundExit ? u"not_found"_s : u"join_failed"_s);
+    const bool cancelled = std::exchange(m_joinCancelled, false);
+    setJoin({}, exitCode == 0 || cancelled ? QString()
+                : exitCode == kNotFoundExit ? u"not_found"_s
+                                            : u"join_failed"_s);
     list();
 }
 

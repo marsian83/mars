@@ -16,6 +16,7 @@ Item {
     Accessible.checked: sw.shownOn
     Accessible.onToggleAction: sw.flip(!sw.shownOn)
     Accessible.onPressAction: sw.flip(!sw.shownOn)
+    Keys.onSpacePressed: sw.flip(!sw.shownOn)
     opacity: enabled ? 1 : 0.5
     layer.enabled: !enabled
     PixelSnap.active: layer.enabled
@@ -63,10 +64,17 @@ Item {
     Spring { id: press; feel: Feels.press }
 
     RoundedBox {
+        id: track
         anchors.fill: parent
         radius: height / 2
         color: sw.lit ? Theme.accent : Theme.alpha(Theme.fg, Tokens.switchOffAlpha)
         Behavior on color { ColorAnimation { duration: Tokens.switchColorMs; easing.type: Easing.OutQuad } }
+    }
+
+    FocusRing {
+        visible: sw.activeFocus
+        around: track
+        cornerRadius: track.radius
     }
 
     Item {

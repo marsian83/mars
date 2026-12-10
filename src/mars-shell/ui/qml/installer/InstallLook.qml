@@ -6,7 +6,6 @@ InstallStep {
 
     readonly property var themes: flow.themes
     readonly property int at: Math.max(0, themes.findIndex(entry => entry.id === flow.themeId))
-    property string problem: ""
 
     function move(by: int): void {
         const to = at + by
@@ -20,18 +19,7 @@ InstallStep {
     line: InstallerWords.look.line
     nextEnabled: !!flow.theme
     first: cards.itemAt(at)
-    onProceeded: {
-        busy = true
-        problem = ""
-        flow.answer("theme", { name: flow.themeId }, (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.problem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            page.flow.forward()
-        })
-    }
+    onProceeded: flow.next()
 
     Column {
         width: page.bodyWidth

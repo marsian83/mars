@@ -18,8 +18,8 @@ InstallStep {
     readonly property bool near: typed !== "" && typed !== word && typed.toUpperCase() === word
     property string typedBefore: ""
     property bool pasteRefused: false
-    property string problem: ""
-    readonly property string encrypted: flow.encrypt ? InstallerWords.confirm.encrypted : InstallerWords.confirm.notEncrypted
+    readonly property string medium: flow.state.medium ?? ""
+    readonly property string encrypted: plan?.encrypt ? InstallerWords.confirm.encrypted : InstallerWords.confirm.notEncrypted
 
     function barParts(): var {
         const mars = { name: InstallerWords.disk.mars, value: flow.marsBytes, text: Format.bytes(flow.marsBytes), look: "strong" }
@@ -42,7 +42,7 @@ InstallStep {
         }
         typedBefore = text
         pasteRefused = false
-        problem = ""
+        flow.setProblem(step, "")
     }
 
     title: !plan ? "" : erasing ? InstallerWords.confirm.erase(plan.model)
@@ -51,23 +51,13 @@ InstallStep {
         : shrinking ? InstallerWords.confirm.shrinkSub(shrunkName) : InstallerWords.confirm.freeSub
     nextText: erasing ? InstallerWords.confirm.eraseNext : shrinking ? InstallerWords.confirm.shrinkNext(shrunkName) : InstallerWords.confirm.freeNext
     nextTone: erasing ? "danger" : ""
-    nextEnabled: !!plan && typed === word && (!asksTick || flow.bitlockerTick)
-    nextWhy: typed !== word ? InstallerWords.confirm.typeFirst(word) : InstallerWords.confirm.tickFirst
+    nextEnabled: !!plan && typed === word && (!asksTick || flow.bitlockerTick) && medium === "passed"
+    nextWhy: medium === "checking" ? InstallerWords.confirm.mediumChecking
+           : medium === "failed" ? InstallerCodeWords.refused.medium_failed
+           : typed !== word ? InstallerWords.confirm.typeFirst(word) : InstallerWords.confirm.tickFirst
     first: word !== "" ? typedField : null
-    onProceeded: {
-        busy = true
-        problem = ""
-        Engine.send("confirm", { plan_id: message.plan_id, plan_digest: plan.digest, typed: typed,
-                                 bitlocker_key_ack: asksTick && flow.bitlockerTick }, (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.problem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            page.flow.lock()
-            page.flow.forward()
-        })
-    }
+    onProceeded: flow.request(step, "confirm", { plan_id: message.plan_id, plan_digest: plan.digest, typed: typed,
+                                                 bitlocker_key_ack: asksTick && flow.bitlockerTick }, "keyboard")
 
     Row {
         visible: !page.plan
@@ -159,6 +149,25 @@ InstallStep {
                 : InstallerWords.confirm.backKeeps
             onKeyPressed: event => page.refusePaste(event)
             onEdited: text => page.edited(text)
+        }
+        Row {
+            visible: page.medium === "checking"
+            spacing: Tokens.gap
+            Spinner {
+                anchors.verticalCenter: parent.verticalCenter
+                spinning: parent.visible
+            }
+            Txt {
+                role: "caption"
+                text: InstallerWords.confirm.mediumChecking
+            }
+        }
+        Txt {
+            width: parent.width
+            visible: page.medium === "failed"
+            role: "danger"
+            wrapMode: Text.Wrap
+            text: InstallerCodeWords.refused.medium_failed
         }
         Txt {
             width: parent.width

@@ -4,7 +4,7 @@ import QtQuick
 InstallStep {
     id: page
 
-    readonly property var points: (flow.repair?.unlocked?.undo_points ?? []).slice(0, Tokens.installerUndoShown)
+    readonly property var points: (flow.repairs.repair?.unlocked?.undo_points ?? []).slice(0, Tokens.installerUndoShown)
     property int chosenNumber: -1
     readonly property var point: points.find(entry => entry.number === chosenNumber) ?? points[0] ?? null
     property bool restartNow: true
@@ -13,11 +13,8 @@ InstallStep {
     line: InstallerWords.repair.undoLine
     nextText: restartNow ? InstallerWords.repair.undoAndRestart : InstallerWords.repair.undo
     nextEnabled: point !== null && Engine.connected
-    first: points.length > 0 ? list : restartLine
-    onProceeded: {
-        busy = true
-        flow.orderRepair({ kind: "undo_to_snapshot", snapshot: point.number, when: restartNow ? "now" : "next_start" }, () => page.busy = false)
-    }
+    first: points.length > 0 ? list : null
+    onProceeded: flow.repairs.order({ kind: "undo_to_snapshot", snapshot: point.number, when: restartNow ? "now" : "next_start" })
 
     Column {
         width: page.bodyWidth
@@ -42,13 +39,26 @@ InstallStep {
             wrapMode: Text.Wrap
             text: InstallerWords.repair.noPoints
         }
-        InstallSwitchLine {
-            id: restartLine
+        Group {
             width: parent.width
-            title: InstallerWords.repair.restartNow
-            sub: InstallerWords.repair.restartNowSub
-            checked: page.restartNow
-            onToggled: on => page.restartNow = on
+            SwitchRow {
+                title: InstallerWords.repair.restartNow
+                sub: InstallerWords.repair.restartNowSub
+                focusable: true
+                key: "now"
+                values: ({ now: page.restartNow })
+                act: (change, done) => {
+                    page.restartNow = change.now
+                    done(true, null)
+                }
+            }
+        }
+        Txt {
+            width: parent.width
+            visible: page.problem !== ""
+            role: "danger"
+            wrapMode: Text.Wrap
+            text: page.problem
         }
     }
 }

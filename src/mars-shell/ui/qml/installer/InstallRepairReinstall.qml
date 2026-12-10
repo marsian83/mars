@@ -8,10 +8,7 @@ InstallStep {
     line: InstallerWords.repair.reinstallLine
     nextText: InstallerWords.repair.reinstall
     nextEnabled: Engine.connected
-    onProceeded: {
-        busy = true
-        flow.orderRepair({ kind: "reinstall_keep_files" }, () => page.busy = false)
-    }
+    onProceeded: flow.repairs.order({ kind: "reinstall_keep_files" })
 
     Group {
         width: page.bodyWidth

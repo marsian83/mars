@@ -17,6 +17,7 @@ FocusScope {
     readonly property string query: searchField.text.trim().toLowerCase()
     readonly property var found: query === "" ? suggested : entries.filter(entry => pick.matches(entry, pick.query))
     readonly property var shown: found.slice(0, Tokens.installerPickShown)
+    readonly property bool topMatchWaits: query !== "" && shown.length > 0 && !shown.some(entry => pick.idOf(entry) === pick.chosen)
     readonly property alias field: searchField
     signal chose(var entry)
     signal entered()
@@ -38,11 +39,10 @@ FocusScope {
                 if (event.key === Qt.Key_Down && pick.shown.length > 0) {
                     event.accepted = true
                     list.enter()
-                }
-            }
-            onEdited: text => {
-                if (pick.shown.length > 0 && pick.query !== "" && !pick.shown.some(entry => pick.idOf(entry) === pick.chosen))
+                } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && pick.topMatchWaits) {
+                    event.accepted = true
                     pick.chose(pick.shown[0])
+                }
             }
         }
         Row {

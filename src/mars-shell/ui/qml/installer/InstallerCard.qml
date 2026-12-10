@@ -49,102 +49,107 @@ Glass {
         InstallStepSlot {
             name: "unfinished"
             pageHeight: card.pageHeight
-            face: InstallUnfinished { flow: card.flow }
+            face: InstallUnfinished { flow: card.flow; step: "unfinished" }
+        }
+        InstallStepSlot {
+            name: "away"
+            pageHeight: card.pageHeight
+            face: InstallAway { flow: card.flow; step: "away" }
         }
         InstallStepSlot {
             name: "hello"
             pageHeight: card.pageHeight
-            face: InstallHello { flow: card.flow }
+            face: InstallHello { flow: card.flow; step: "hello" }
         }
         InstallStepSlot {
             name: "disk"
             pageHeight: card.pageHeight
-            face: InstallDisk { flow: card.flow }
+            face: InstallDisk { flow: card.flow; step: "disk" }
         }
         InstallStepSlot {
             name: "confirm"
             pageHeight: card.pageHeight
-            face: InstallConfirm { flow: card.flow }
+            face: InstallConfirm { flow: card.flow; step: "confirm" }
         }
         InstallStepSlot {
             name: "keyboard"
             pageHeight: card.pageHeight
-            face: InstallKeyboard { flow: card.flow }
+            face: InstallKeyboard { flow: card.flow; step: "keyboard" }
         }
         InstallStepSlot {
             name: "account"
             pageHeight: card.pageHeight
-            face: InstallAccount { flow: card.flow }
+            face: InstallAccount { flow: card.flow; step: "account" }
         }
         InstallStepSlot {
             name: "passphrase"
             pageHeight: card.pageHeight
-            face: InstallPassphrase { flow: card.flow }
+            face: InstallPassphrase { flow: card.flow; step: "passphrase" }
         }
         InstallStepSlot {
             name: "recovery"
             pageHeight: card.pageHeight
-            face: InstallRecovery { flow: card.flow }
+            face: InstallRecovery { flow: card.flow; step: "recovery" }
         }
         InstallStepSlot {
             name: "wifi"
             pageHeight: card.pageHeight
-            face: InstallWifi { flow: card.flow }
+            face: InstallWifi { flow: card.flow; step: "wifi" }
         }
         InstallStepSlot {
             name: "zone"
             pageHeight: card.pageHeight
-            face: InstallZone { flow: card.flow }
+            face: InstallZone { flow: card.flow; step: "zone" }
         }
         InstallStepSlot {
             name: "copilot"
             pageHeight: card.pageHeight
-            face: InstallCopilot { flow: card.flow }
+            face: InstallCopilot { flow: card.flow; step: "copilot" }
         }
         InstallStepSlot {
             name: "look"
             pageHeight: card.pageHeight
-            face: InstallLook { flow: card.flow }
+            face: InstallLook { flow: card.flow; step: "look" }
         }
         InstallStepSlot {
             name: "review"
             pageHeight: card.pageHeight
-            face: InstallReview { flow: card.flow }
+            face: InstallReview { flow: card.flow; step: "review" }
         }
         InstallStepSlot {
             name: "finish"
             pageHeight: card.pageHeight
-            face: InstallFinish { flow: card.flow }
+            face: InstallFinish { flow: card.flow; step: "finish" }
         }
         InstallStepSlot {
             name: "repair"
             pageHeight: card.pageHeight
-            face: InstallRepair { flow: card.flow }
+            face: InstallRepair { flow: card.flow; step: "repair" }
         }
         InstallStepSlot {
             name: "repairUnlock"
             pageHeight: card.pageHeight
-            face: InstallRepairUnlock { flow: card.flow }
+            face: InstallRepairUnlock { flow: card.flow; step: "repairUnlock" }
         }
         InstallStepSlot {
             name: "repairActions"
             pageHeight: card.pageHeight
-            face: InstallRepairActions { flow: card.flow }
+            face: InstallRepairActions { flow: card.flow; step: "repairActions" }
         }
         InstallStepSlot {
             name: "repairUndo"
             pageHeight: card.pageHeight
-            face: InstallRepairUndo { flow: card.flow }
+            face: InstallRepairUndo { flow: card.flow; step: "repairUndo" }
         }
         InstallStepSlot {
             name: "repairReinstall"
             pageHeight: card.pageHeight
-            face: InstallRepairReinstall { flow: card.flow }
+            face: InstallRepairReinstall { flow: card.flow; step: "repairReinstall" }
         }
         InstallStepSlot {
             name: "repairTask"
             pageHeight: card.pageHeight
-            face: InstallRepairTask { flow: card.flow }
+            face: InstallRepairTask { flow: card.flow; step: "repairTask" }
         }
     }
 
@@ -178,20 +183,21 @@ Glass {
             }
         ]
         extras: [
-            Button {
-                id: extraButton
-                visible: (card.shown?.extraText ?? "") !== ""
-                filled: true
-                text: card.shown?.extraText ?? ""
-                onClicked: card.shown?.extraClicked(extraButton)
+            Repeater {
+                model: card.shown?.actions ?? []
+                Button {
+                    id: actionButton
+                    required property var modelData
+                    filled: true
+                    tone: modelData.tone ?? ""
+                    text: modelData.text
+                    enabled: !card.flow.waiting
+                    onClicked: card.shown?.acted(modelData.id, actionButton)
+                }
             }
         ]
         onSteppedBack: card.flow.back()
         onContinued: card.shown?.proceed()
-        onPicked: index => {
-            const at = index + card.flow.dotOffset
-            if (card.flow.reachable(at))
-                card.flow.go(card.flow.steps[at])
-        }
+        onPicked: index => card.flow.pick(index + card.flow.dotOffset)
     }
 }

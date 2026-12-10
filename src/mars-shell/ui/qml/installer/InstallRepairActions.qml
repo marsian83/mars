@@ -4,7 +4,7 @@ import QtQuick
 InstallStep {
     id: page
 
-    readonly property bool hibernated: flow.repair?.unlocked?.hibernated === true
+    readonly property bool hibernated: flow.repairs.repair?.unlocked?.hibernated === true
     readonly property var choices: ["fix_startup", "undo", "reinstall", "terminal", "save_log"]
         .filter(id => !hibernated || id === "save_log")
         .map(id => ({ id: id, name: InstallerWords.repair.actions[id], sub: InstallerWords.repair.actionLines[id] }))
@@ -12,17 +12,16 @@ InstallStep {
     readonly property string action: choices.some(entry => entry.id === chosen) ? chosen : choices[0].id
 
     title: InstallerWords.repair.actionsTitle
-    line: hibernated ? InstallerWords.repair.hibernated : InstallerWords.repair.actionsLine(flow.repairMars?.model ?? "")
+    line: hibernated ? InstallerWords.repair.hibernated : InstallerWords.repair.actionsLine(flow.repairs.mars?.model ?? "")
     nextText: InstallerWords.repair.next[action]
-    nextEnabled: Engine.connected && !RepairTerminal.running
-    extraText: InstallerWords.repair.leave
-    onExtraClicked: flow.leaveRepair()
+    nextEnabled: Engine.connected && !flow.repairs.terminalOpen
+    actions: [{ id: "leave", text: InstallerWords.repair.leave }]
+    onActed: flow.repairs.leave()
     first: list
     onProceeded: {
         switch (action) {
         case "fix_startup":
-            busy = true
-            flow.orderRepair({ kind: "fix_startup" }, () => page.busy = false)
+            flow.repairs.order({ kind: "fix_startup" })
             return
         case "undo":
             flow.go("repairUndo")
@@ -31,19 +30,11 @@ InstallStep {
             flow.go("repairReinstall")
             return
         case "terminal":
-            busy = true
-            flow.openTerminal(() => page.busy = false)
+            flow.repairs.send({ kind: "open_terminal" }, "")
             return
         case "save_log":
             flow.saveLogFrom(list)
             return
-        }
-    }
-
-    Connections {
-        target: RepairTerminal
-        function onFailedToStart(): void {
-            page.flow.toast.offer(InstallerWords.repair.terminalFailed)
         }
     }
 
@@ -62,10 +53,17 @@ InstallStep {
         }
         Txt {
             width: parent.width
-            visible: RepairTerminal.running
+            visible: page.flow.repairs.terminalOpen
             role: "caption"
             wrapMode: Text.Wrap
-            text: InstallerWords.repair.terminalOpen
+            text: InstallerWords.repair.terminalOpen(page.flow.repairs.repair?.terminal?.vt ?? 0)
+        }
+        Txt {
+            width: parent.width
+            visible: page.problem !== ""
+            role: "danger"
+            wrapMode: Text.Wrap
+            text: page.problem
         }
     }
 }

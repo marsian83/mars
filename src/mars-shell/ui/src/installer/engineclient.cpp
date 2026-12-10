@@ -16,12 +16,14 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-constexpr int kProtocolVersion = 1;
+constexpr int kProtocolVersion = 2;
 constexpr QStringView kRole = u"gui";
 constexpr std::chrono::milliseconds kFirstRetry{50};
 constexpr std::chrono::milliseconds kLongestRetry{1000};
 constexpr std::chrono::milliseconds kLongestReadTurn{8};
 constexpr qint64 kLongestLineBytes = 16 * 1024 * 1024;
+constexpr QLatin1StringView kRepliesWithData[] = {QLatin1StringView("passphrase_strength"),
+                                                  QLatin1StringView("suggested_names")};
 
 void engineLog(const QString &message)
 {
@@ -31,6 +33,12 @@ void engineLog(const QString &message)
 QVariantMap gone()
 {
     return {{u"t"_s, u"reply"_s}, {u"refused"_s, QVariantMap{{u"code"_s, u"disconnected"_s}}}};
+}
+
+bool carriesReplyData(const QString &type)
+{
+    return std::any_of(std::begin(kRepliesWithData), std::end(kRepliesWithData),
+                       [&type](QLatin1StringView kind) { return type == kind; });
 }
 
 }
@@ -68,7 +76,7 @@ void EngineClient::start(const QString &socketPath)
 
 void EngineClient::connectNow()
 {
-    if (m_socket.state() != QLocalSocket::UnconnectedState)
+    if (m_socket.state() != QLocalSocket::UnconnectedState || !m_refusedHello.isEmpty())
         return;
     m_socket.connectToServer(m_path);
 }
@@ -76,11 +84,11 @@ void EngineClient::connectNow()
 void EngineClient::onConnected()
 {
     m_retryAfter = kFirstRetry;
+    m_helloId = m_nextId++;
     write({{u"t"_s, u"hello"_s},
-           {u"id"_s, m_nextId++},
+           {u"id"_s, m_helloId},
            {u"proto"_s, kProtocolVersion},
            {u"role"_s, kRole.toString()}});
-    write({{u"t"_s, u"take_control"_s}, {u"id"_s, m_nextId++}});
     m_connected = true;
     Q_EMIT connectedChanged();
     engineLog(u"connected to "_s + m_path);
@@ -90,12 +98,15 @@ void EngineClient::onDisconnected()
 {
     if (m_retry.isActive() || m_socket.state() != QLocalSocket::UnconnectedState)
         return;
-    failPending();
     if (m_connected) {
         m_connected = false;
         Q_EMIT connectedChanged();
         engineLog(u"the engine went away; reconnecting"_s);
     }
+    failPending();
+    forgetSession();
+    if (!m_refusedHello.isEmpty())
+        return;
     m_retry.start(m_retryAfter);
     m_retryAfter = std::min(m_retryAfter * 2, kLongestRetry);
 }
@@ -109,9 +120,10 @@ void EngineClient::onReadable()
             QTimer::singleShot(0, this, &EngineClient::onReadable);
             return;
         }
-        const QByteArray line = m_socket.readLine(kLongestLineBytes);
+        QByteArray line = m_socket.readLine(kLongestLineBytes);
         QJsonParseError error;
         const QJsonDocument document = QJsonDocument::fromJson(line, &error);
+        line.fill('\0');
         if (!document.isObject()) {
             engineLog(u"not a message: "_s + error.errorString());
             continue;
@@ -127,27 +139,28 @@ void EngineClient::onReadable()
 void EngineClient::receive(const QVariantMap &message)
 {
     const QString type = message.value(u"t"_s).toString();
-    if (type == u"state")
+    if (carriesReplyData(type))
+        m_replyData.insert(message.value(u"id"_s).toULongLong(), message);
+    else if (type == u"state")
         applyState(message.value(u"state"_s).toMap(), true);
     else if (type == u"state_patch")
         applyState(message.value(u"patch"_s).toMap(), false);
     else if (type == u"reply")
         answer(message);
     else if (type == u"control")
-        setControl(message.value(u"yours"_s).toBool());
+        setControl(message.value(u"yours"_s).toBool() ? Control::Yours : Control::Elsewhere);
     else if (type == u"plan")
         setMap(m_plan, message, &EngineClient::planChanged);
     else if (type == u"scan")
         setMap(m_machine, message.value(u"machine"_s).toMap(), &EngineClient::machineChanged);
-    else if (type == u"error")
-        setMap(m_failure, message, &EngineClient::failureChanged);
-    else if (type == u"passphrase_strength")
-        setMap(m_strength, message, &EngineClient::strengthChanged);
-    else if (type == u"shrink_check")
-        setMap(m_shrinkCheck, message, &EngineClient::shrinkCheckChanged);
     else if (type == u"unfinished")
         setMap(m_unfinished, message, &EngineClient::unfinishedChanged);
-    else if (type == u"recovery_key") {
+    else if (type == u"catalog")
+        setMap(m_catalog, message, &EngineClient::catalogChanged);
+    else if (type == u"log_targets") {
+        m_logTargets = message.value(u"targets"_s).toList();
+        Q_EMIT logTargetsChanged();
+    } else if (type == u"recovery_key") {
         m_recoveryKey = message.value(u"key"_s).toString();
         Q_EMIT recoveryKeyChanged();
     }
@@ -158,27 +171,60 @@ void EngineClient::applyState(const QVariantMap &message, bool whole)
     QVariant merged = whole ? QVariant(QVariantMap()) : QVariant(m_state);
     patch::merge(merged, message);
     m_state = merged.toMap();
-    m_ready = true;
     Q_EMIT stateChanged();
 }
 
 void EngineClient::answer(const QVariantMap &message)
 {
-    QJSValue callback = m_pending.take(message.value(u"id"_s).toULongLong());
+    const quint64 id = message.value(u"id"_s).toULongLong();
+    if (id == m_helloId) {
+        greeted(message);
+        return;
+    }
+    QVariantMap reply = message;
+    if (const QVariantMap data = m_replyData.take(id); !data.isEmpty())
+        reply.insert(u"data"_s, data);
+    QJSValue callback = m_pending.take(id);
     if (!callback.isCallable() || !m_jsEngine)
         return;
-    callback.call({QJSValue(!message.contains(u"refused"_s)), m_jsEngine->toScriptValue(message)});
+    callback.call({QJSValue(!message.contains(u"refused"_s)), m_jsEngine->toScriptValue(reply)});
+}
+
+void EngineClient::greeted(const QVariantMap &reply)
+{
+    const QVariantMap refused = reply.value(u"refused"_s).toMap();
+    if (refused.isEmpty())
+        return;
+    engineLog(u"the engine refused hello: "_s + refused.value(u"code"_s).toString());
+    m_refusedHello = refused;
+    Q_EMIT refusedHelloChanged();
+    m_socket.abort();
 }
 
 void EngineClient::failPending()
 {
     const auto pending = std::exchange(m_pending, {});
-    setControl(false);
+    m_replyData.clear();
     if (!m_jsEngine)
         return;
     for (QJSValue callback : pending)
         if (callback.isCallable())
             callback.call({QJSValue(false), m_jsEngine->toScriptValue(gone())});
+}
+
+void EngineClient::forgetSession()
+{
+    setControl(Control::Unknown);
+    setMap(m_state, {}, &EngineClient::stateChanged);
+    setMap(m_machine, {}, &EngineClient::machineChanged);
+    setMap(m_plan, {}, &EngineClient::planChanged);
+    setMap(m_unfinished, {}, &EngineClient::unfinishedChanged);
+    setMap(m_catalog, {}, &EngineClient::catalogChanged);
+    if (!m_logTargets.isEmpty()) {
+        m_logTargets.clear();
+        Q_EMIT logTargetsChanged();
+    }
+    forgetRecoveryKey();
 }
 
 double EngineClient::send(const QString &type, const QVariantMap &args, const QJSValue &onReply)
@@ -203,21 +249,18 @@ double EngineClient::send(const QString &type, const QVariantMap &args, const QJ
     return static_cast<double>(id);
 }
 
-void EngineClient::setControl(bool yours)
+void EngineClient::setControl(Control control)
 {
-    if (m_inControl == yours)
+    if (m_control == control)
         return;
-    m_inControl = yours;
-    Q_EMIT inControlChanged();
-}
-
-void EngineClient::forgetFailure()
-{
-    setMap(m_failure, {}, &EngineClient::failureChanged);
+    m_control = control;
+    Q_EMIT controlChanged();
 }
 
 void EngineClient::forgetRecoveryKey()
 {
+    if (m_recoveryKey.isEmpty())
+        return;
     m_recoveryKey.fill(QChar(u'\0'));
     m_recoveryKey.clear();
     Q_EMIT recoveryKeyChanged();

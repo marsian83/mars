@@ -1221,8 +1221,9 @@ QtObject {
     readonly property int installerStrengthBar: 4
     readonly property int installerStrengthWords: 64
     readonly property int installerStrengthDebounceMs: 150
+    readonly property int installerNamesDebounceMs: 150
     readonly property int installerWifiRowsShown: 5
-    readonly property int installerLostShown: 4
+    readonly property int installerLostShown: 3
     readonly property int installerUndoShown: 4
     readonly property int installerCopilotBurstMs: 50
     readonly property int installerCopilotHoldMs: 30

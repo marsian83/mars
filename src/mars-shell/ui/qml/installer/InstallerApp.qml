@@ -25,7 +25,7 @@ Window {
         anchors.fill: parent
         focus: true
         Keys.onPressed: event => {
-            installer.keyDown(event)
+            installer.copilot.keyDown(event)
             if (event.accepted)
                 return
             if (event.key === Qt.Key_Escape) {
@@ -36,7 +36,7 @@ Window {
                 card.shown?.proceed()
             }
         }
-        Keys.onReleased: event => installer.keyUp(event)
+        Keys.onReleased: event => installer.copilot.keyUp(event)
 
         Image {
             anchors.fill: parent

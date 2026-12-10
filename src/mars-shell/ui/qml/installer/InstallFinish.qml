@@ -4,38 +4,38 @@ import QtQuick
 InstallStep {
     id: page
 
-    readonly property var failure: Engine.failure
+    readonly property var failure: flow.failure ?? ({})
     readonly property string shows: flow.failed ? "fail" : flow.done ? "ready" : "wait"
-    readonly property var actions: failure.actions ?? []
+    readonly property var offered: failure.actions ?? []
+    readonly property string primary: offered.includes("retry") ? "retry" : offered.includes("cancel") ? "cancel" : "power_off"
     readonly property bool copyStopped: failure.step === "write_image"
-    readonly property var changes: failure.disk_effect?.t === "changed_safely" ? failure.disk_effect.changes ?? [] : []
+    readonly property var changes: (failure.disk_effect?.t === "changed_safely" ? failure.disk_effect.changes ?? [] : [])
+        .filter(change => InstallerCodeWords.change(change) !== "")
 
     title: shows === "fail" ? (copyStopped ? InstallerWords.finish.failCopy : InstallerWords.finish.failOther)
          : shows === "ready" ? InstallerWords.finish.ready : ""
     line: shows === "fail" ? InstallerCodeWords.failureLine(failure)
-        : shows === "ready" ? InstallerWords.finish.readyLine(flow.encrypt) : ""
+        : shows === "ready" ? InstallerWords.finish.readyLine(flow.plan?.encrypt === true) : ""
     backShown: false
-    nextShown: shows === "ready" || (shows === "fail" && actions.includes("retry"))
-    nextText: shows === "ready" ? InstallerWords.finish.restart : InstallerWords.finish.retry
-    extraText: shows === "fail" ? InstallerWords.finish.saveLog : ""
-    onExtraClicked: button => flow.saveLogFrom(button)
-    onShowsChanged: if (shows === "ready") Engine.forgetRecoveryKey()
+    nextShown: shows !== "wait"
+    nextText: shows === "ready" ? InstallerWords.finish.restart : InstallerWords.finish.actions[primary]
+    nextTone: shows === "fail" && primary === "cancel" ? "danger" : ""
+    actions: shows !== "fail" ? []
+        : ["cancel", "save_log"].filter(action => page.offered.includes(action) && action !== page.primary)
+            .map(action => ({ id: action, text: InstallerWords.finish.actions[action] }))
+    onActed: (action, button) => {
+        if (action === "save_log")
+            flow.saveLogFrom(button)
+        else
+            flow.request(step, action, {}, "")
+    }
     onProceeded: {
-        if (shows === "ready") {
-            Engine.send("restart", {}, (ok, reply) => {
-                if (!ok)
-                    page.flow.toast.offer(InstallerCodeWords.replyWords(reply))
-            })
-            return
-        }
-        busy = true
-        Engine.send("retry", {}, (ok, reply) => {
-            page.busy = false
-            if (ok)
-                Engine.forgetFailure()
-            else
-                page.flow.toast.offer(InstallerCodeWords.replyWords(reply))
-        })
+        if (shows === "ready")
+            flow.sendFinal("restart")
+        else if (primary === "power_off")
+            flow.sendFinal("power_off")
+        else
+            flow.request(step, primary, {}, "")
     }
 
     Fade {
@@ -113,6 +113,13 @@ InstallStep {
             role: "caption"
             wrapMode: Text.Wrap
             text: InstallerWords.finish.hint
+        }
+        Txt {
+            width: parent.width
+            visible: page.problem !== ""
+            role: "danger"
+            wrapMode: Text.Wrap
+            text: page.problem
         }
     }
 }

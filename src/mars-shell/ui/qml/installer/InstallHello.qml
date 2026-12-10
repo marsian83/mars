@@ -10,20 +10,8 @@ InstallStep {
     nextText: InstallerWords.hello.install
     nextEnabled: Engine.connected
     nextWhy: InstallerWords.hello.waiting
-    extraText: InstallerWords.hello.tryFirst
     backShown: false
-    onProceeded: {
-        busy = true
-        flow.answer("language", { locale: flow.language.locale }, (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.flow.toast.offer(InstallerCodeWords.replyWords(reply))
-                return
-            }
-            page.flow.forward()
-        })
-    }
-    onExtraClicked: Qt.quit()
+    onProceeded: flow.next()
 
     Column {
         spacing: Tokens.gap
@@ -33,11 +21,27 @@ InstallStep {
             role: "caption"
             text: InstallerWords.hello.waiting
         }
-        Button {
-            kind: "link"
-            text: InstallerWords.repair.link
-            enabled: Engine.connected
-            onClicked: page.flow.startRepair()
+        Row {
+            spacing: Tokens.gap
+            Button {
+                kind: "link"
+                text: InstallerWords.hello.tryFirst
+                enabled: Engine.connected && !page.busy
+                onClicked: page.flow.tryMars()
+            }
+            Button {
+                kind: "link"
+                text: InstallerWords.repair.link
+                enabled: Engine.connected && !page.busy
+                onClicked: page.flow.repairs.start()
+            }
+        }
+        Txt {
+            width: Tokens.welcomeHelloLineWidth
+            visible: page.problem !== ""
+            role: "danger"
+            wrapMode: Text.Wrap
+            text: page.problem
         }
     }
 

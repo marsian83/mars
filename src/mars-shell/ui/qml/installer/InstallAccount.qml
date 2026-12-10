@@ -4,40 +4,22 @@ import QtQuick
 InstallStep {
     id: page
 
-    readonly property bool userOk: /^[a-z_][a-z0-9_-]{0,31}$/.test(flow.userName)
     readonly property bool mismatch: flow.passwordRepeat !== "" && flow.password !== flow.passwordRepeat && repeatTouched
+    readonly property bool kept: flow.password === "" && flow.answers.settled(step)
     property bool repeatTouched: false
-    property string userProblem: ""
-    property string problem: ""
-
-    function nameFrom(fullName: string): string {
-        return (fullName.trim().split(/\s+/)[0] ?? "").toLowerCase().normalize("NFD").replace(/[^a-z0-9_-]/g, "").replace(/^[^a-z_]+/, "")
-    }
 
     title: InstallerWords.account.title
     line: InstallerWords.account.line
-    nextEnabled: flow.fullName.trim() !== "" && userOk && flow.password !== "" && flow.password === flow.passwordRepeat
-    nextWhy: InstallerWords.account.fillFirst
+    nextEnabled: flow.fullName.trim() !== "" && flow.userName !== "" && flow.hostName !== ""
+                 && ((flow.password !== "" && flow.password === flow.passwordRepeat) || (kept && !flow.answers.stranded(step)))
+    nextWhy: kept ? InstallerWords.account.passwordAgain : InstallerWords.account.fillFirst
     first: fullName
-    onProceeded: {
-        busy = true
-        problem = ""
-        userProblem = ""
-        flow.answer("user", { name: flow.userName, full_name: flow.fullName.trim(), password: flow.password }, (ok, reply) => {
-            if (!ok) {
-                page.busy = false
-                page.userProblem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            page.flow.answer("hostname", { name: page.flow.hostName }, (named, hostReply) => {
-                page.busy = false
-                if (!named) {
-                    page.problem = InstallerCodeWords.replyWords(hostReply)
-                    return
-                }
-                page.flow.forward()
-            })
-        })
+    onProceeded: flow.next()
+
+    Timer {
+        id: naming
+        interval: Tokens.installerNamesDebounceMs
+        onTriggered: page.flow.nameAccount()
     }
 
     Column {
@@ -53,7 +35,7 @@ InstallStep {
             onEdited: text => {
                 page.flow.fullName = text
                 if (!page.flow.userNameEdited)
-                    page.flow.userName = page.nameFrom(text)
+                    naming.restart()
             }
         }
         InstallField {
@@ -62,14 +44,11 @@ InstallStep {
             placeholder: InstallerWords.account.userNameHint
             mono: true
             text: page.flow.userName
-            bad: page.userProblem !== "" || (page.flow.userName !== "" && !page.userOk)
-            note: page.userProblem !== "" ? page.userProblem
-                : page.flow.userName !== "" && !page.userOk ? InstallerCodeWords.problems.bad_character
-                : InstallerWords.account.home(page.flow.userName)
+            note: InstallerWords.account.home(page.flow.userName)
             onEdited: text => {
                 page.flow.userName = text
                 page.flow.userNameEdited = text !== ""
-                page.userProblem = ""
+                naming.restart()
             }
         }
         Row {
@@ -78,6 +57,7 @@ InstallStep {
             InstallField {
                 width: (parent.width - Tokens.gap) / 2
                 label: InstallerWords.account.password
+                placeholder: page.kept ? InstallerWords.account.unchanged : ""
                 password: true
                 text: page.flow.password
                 onEdited: text => page.flow.password = text
@@ -97,7 +77,7 @@ InstallStep {
         }
         Txt {
             width: parent.width
-            visible: page.flow.hostName !== ""
+            visible: page.flow.hostName !== "" && page.problem === ""
             role: "caption"
             wrapMode: Text.Wrap
             text: InstallerWords.account.host(page.flow.hostName)

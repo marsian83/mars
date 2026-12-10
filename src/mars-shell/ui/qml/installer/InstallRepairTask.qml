@@ -4,13 +4,13 @@ import QtQuick
 InstallStep {
     id: page
 
-    readonly property var task: flow.repair?.task ?? null
+    readonly property var task: flow.repairs.repair?.task ?? null
     readonly property string job: task?.job ?? ""
-    readonly property string shows: flow.repairTaskState
+    readonly property string shows: task ? flow.repairs.taskState : "running"
     readonly property var soFar: task?.status?.progress ?? null
-    readonly property bool restarting: flow.restart === "asked"
+    readonly property bool restarting: flow.repairs.restart === "asked"
 
-    title: shows === "running" ? InstallerCodeWords.jobs.running[job] ?? ""
+    title: shows === "running" ? InstallerCodeWords.jobs.running[job] ?? InstallerWords.repair.working
          : shows === "done" ? InstallerCodeWords.jobs.done[job] ?? ""
          : shows === "failed" ? InstallerCodeWords.jobs.failed[job] ?? ""
          : ""
@@ -19,9 +19,9 @@ InstallStep {
         : ""
     nextShown: shows === "done" && !restarting
     nextText: InstallerWords.repair.restart
-    extraText: shows === "failed" ? InstallerWords.finish.saveLog : ""
-    onExtraClicked: button => flow.saveLogFrom(button)
-    onProceeded: flow.askRestart()
+    actions: shows === "failed" ? [{ id: "save_log", text: InstallerWords.finish.saveLog }] : []
+    onActed: (action, button) => flow.saveLogFrom(button)
+    onProceeded: flow.repairs.askRestart()
 
     Column {
         width: page.bodyWidth

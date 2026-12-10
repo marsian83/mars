@@ -8,6 +8,7 @@ Item {
     property real to: 1
     property real value: 0
     property real step: 0.02
+    property real pageStep: step
     property var marks: []
     readonly property bool dragging: drag.pressed
     property real held: 0
@@ -43,6 +44,25 @@ Item {
         if (clamped !== was)
             moved(clamped)
     }
+    function valueForKey(key: int): real {
+        switch (key) {
+        case Qt.Key_Left:
+        case Qt.Key_Down:
+            return value - step
+        case Qt.Key_Right:
+        case Qt.Key_Up:
+            return value + step
+        case Qt.Key_PageDown:
+            return value - pageStep
+        case Qt.Key_PageUp:
+            return value + pageStep
+        case Qt.Key_Home:
+            return from
+        case Qt.Key_End:
+            return to
+        }
+        return NaN
+    }
     function insideScroller(): bool {
         for (let item = parent; item; item = item.parent) {
             const flick = item as Flickable
@@ -71,13 +91,30 @@ Item {
         radius: height / 2
         color: Theme.fg
     }
+    Keys.onPressed: event => {
+        const wanted = slider.valueForKey(event.key)
+        if (isNaN(wanted))
+            return
+        event.accepted = true
+        slider.held = slider.value
+        slider.moveByHand(wanted)
+        slider.released()
+    }
+
     RoundedBox {
+        id: knob
         x: slider.knobX - width / 2
         y: slider.troughY + Tokens.sliderTrack / 2 - height / 2
         width: Tokens.sliderKnob
         height: width
         radius: width / 2
         color: Theme.fg
+    }
+
+    FocusRing {
+        visible: slider.activeFocus
+        around: knob
+        cornerRadius: knob.radius
     }
 
     Repeater {

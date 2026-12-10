@@ -10,7 +10,6 @@ InstallStep {
     property string chosen: ""
     readonly property string action: offers.some(entry => entry.id === chosen) ? chosen : offers[0]?.id ?? ""
     property bool warned: false
-    property string problem: ""
 
     title: found ? InstallerWords.unfinished.title(found.model) : InstallerWords.unfinished.looking
     line: InstallerWords.unfinished.stages[found?.stage ?? ""] ?? ""
@@ -18,22 +17,15 @@ InstallStep {
     nextTone: action === "remove" ? "danger" : ""
     nextEnabled: action !== "" && Engine.connected
     backShown: false
-    extraText: InstallerWords.repair.link
-    onExtraClicked: flow.startRepair()
+    actions: [{ id: "repair", text: InstallerWords.repair.link }]
+    onActed: flow.repairs.start()
     first: offers.length > 0 ? list : null
     onProceeded: {
         if (action === "remove" && !warned) {
             warned = true
             return
         }
-        busy = true
-        problem = ""
-        Engine.send("unfinished", { action: action }, (ok, reply) => {
-            page.busy = false
-            page.warned = false
-            if (!ok)
-                page.problem = InstallerCodeWords.replyWords(reply)
-        })
+        flow.request(step, "unfinished", { action: action }, "")
     }
 
     Pending {
@@ -55,7 +47,7 @@ InstallStep {
             onChose: entry => {
                 page.chosen = entry.id
                 page.warned = false
-                page.problem = ""
+                page.flow.setProblem(page.step, "")
             }
             onEntered: page.proceed()
         }

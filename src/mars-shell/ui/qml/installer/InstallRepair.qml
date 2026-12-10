@@ -4,9 +4,9 @@ import QtQuick
 InstallStep {
     id: page
 
-    readonly property bool looking: flow.repair?.looking ?? true
-    readonly property var found: (flow.repair?.found ?? []).slice(0, Tokens.installerPickShown)
-    readonly property var picked: found.find(mars => mars.disk === flow.repairDisk) ?? found[0] ?? null
+    readonly property bool looking: flow.repairs.repair?.looking ?? true
+    readonly property var found: (flow.repairs.repair?.found ?? []).slice(0, Tokens.installerPickShown)
+    readonly property var picked: found.find(mars => mars.disk === flow.repairs.disk) ?? found[0] ?? null
 
     title: InstallerWords.repair.title
     line: InstallerWords.repair.line
@@ -14,17 +14,12 @@ InstallStep {
     nextEnabled: !looking && picked !== null && Engine.connected
     first: found.length > 0 ? list : null
     onProceeded: {
-        flow.repairDisk = picked.disk
+        flow.repairs.disk = picked.disk
         if (picked.encrypted) {
             flow.go("repairUnlock")
             return
         }
-        busy = true
-        flow.sendRepair({ kind: "unlock", disk: picked.disk }, ok => {
-            page.busy = false
-            if (ok)
-                page.flow.go("repairActions")
-        })
+        flow.repairs.send({ kind: "unlock", disk: picked.disk }, "repairActions")
     }
 
     Column {
@@ -41,7 +36,7 @@ InstallStep {
             titleOf: mars => InstallerWords.repair.found(mars.model)
             subOf: mars => mars.encrypted ? InstallerWords.repair.encrypted : InstallerWords.repair.notEncrypted
             captionOf: mars => mars.root_path
-            onChose: mars => page.flow.repairDisk = mars.disk
+            onChose: mars => page.flow.repairs.disk = mars.disk
             onEntered: page.proceed()
         }
         Row {
@@ -55,6 +50,13 @@ InstallStep {
                 role: "sub"
                 text: InstallerWords.repair.looking
             }
+        }
+        Txt {
+            width: parent.width
+            visible: page.problem !== ""
+            role: "danger"
+            wrapMode: Text.Wrap
+            text: page.problem
         }
         Txt {
             width: parent.width

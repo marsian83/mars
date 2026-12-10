@@ -18,6 +18,28 @@ QtObject {
         finalize: "while finishing up"
     })
 
+    readonly property var checks: ({
+        image: "the copied system",
+        luks_header: "the disk lock",
+        luks_slots: "the disk lock's keys",
+        table: "the partition table",
+        subvolumes: "the system's folders",
+        fstab: "the list of disks to mount",
+        boot_image_config: "the boot image settings",
+        splash: "the start-up screen",
+        boot_image: "the boot image",
+        boot_image_cmdline: "the boot image's settings",
+        boot_image_kernel: "the boot image's kernel",
+        boot_image_os: "the boot image's system name",
+        startup_keymap: "the start-up keyboard",
+        loader: "the start-up menu",
+        windows_esp: "Windows' start-up files",
+        signatures: "the Secure Boot signatures",
+        swap_file: "the swap file",
+        packages: "the installed apps",
+        update_done: "the first update"
+    })
+
     readonly property var changes: ({
         partition_table_written: change => `The partition table on ${change.disk} was written.`,
         partition_created: () => "A partition for Mars was made.",
@@ -50,6 +72,7 @@ QtObject {
         not_enough_space: "The disk ran out of room.",
         image_damaged: "Part of the USB stick can't be read. Write the stick again.",
         firmware_refused: "The computer's firmware refused the new start-up entry.",
+        firmware_restore_failed: "The start-up order couldn't be put back. The computer may start another system first.",
         power_lost: "The power was cut.",
         cancelled: "The install was stopped.",
         answer_refused: "One of your answers couldn't be used. Go back and check it."
@@ -120,7 +143,16 @@ QtObject {
         not_offered: "That isn't offered here.",
         step_failed: "A step failed.",
         wrong_secret: "That passphrase or recovery key doesn't open this disk.",
-        mars_hibernated: "Mars is hibernated on this disk. Start Mars and shut it down first."
+        mars_hibernated: "Mars is hibernated on this disk. Start Mars and shut it down first.",
+        medium_unchecked: "The USB stick is still being checked. Try again in a moment.",
+        medium_failed: "Part of the USB stick can't be read. Write the stick again."
+    })
+
+    readonly property var unknown: ({
+        refusal: code => `Mars can't use this (${code}).`,
+        refused: code => `The installer can't do that now (${code}).`,
+        error: code => `A step stopped (${code}).`,
+        problem: code => `That answer can't be used (${code}).`
     })
 
     readonly property var undoPoints: ({
@@ -172,6 +204,7 @@ QtObject {
         weak: "That passphrase is weak.",
         untypable: "Some characters can't be typed at the start screen.",
         keyboard_first: "Pick a keyboard first.",
+        user_first: "Set up the account first.",
         unknown_version: "That key couldn't be saved.",
         no_device: "That key couldn't be saved.",
         no_keys: "That key couldn't be saved.",
@@ -193,7 +226,7 @@ QtObject {
 
     function refusal(why: var): string {
         const say = refusals[why?.code ?? ""]
-        return say ? say(why) : refused.cant_read
+        return say ? say(why) : unknown.refusal(why?.code ?? "")
     }
     function replyWords(reply: var): string {
         const no = reply?.refused ?? {}
@@ -202,13 +235,14 @@ QtObject {
         if (no.code === "answer_rejected")
             return problemWords(no.problems ?? [])
         if (no.code === "step_failed")
-            return errors[no.error ?? ""] ?? refused.step_failed
+            return errorLine({ code: no.error })
         if (no.code === "answers_missing" && (no.needs ?? []).length > 0)
-            return refused.answersMissingOf(no.needs.map(need => needs[need.kind ?? need.need] ?? needs.finish).join(", "))
-        return refused[no.code ?? ""] ?? refused.wrong_state
+            return refused.answersMissingOf(no.needs.map(need => needs[need.kind ?? need.need] ?? need.kind ?? need.need).join(", "))
+        const said = refused[no.code ?? ""]
+        return typeof said === "string" ? said : unknown.refused(no.code ?? "")
     }
     function problemWords(codes: var): string {
-        return codes.map(code => problems[code] ?? problems.empty).filter((line, at, all) => all.indexOf(line) === at).join(" ")
+        return codes.map(code => problems[code] ?? unknown.problem(code)).filter((line, at, all) => all.indexOf(line) === at).join(" ")
     }
     function contentsName(part: var): string {
         if (part?.system?.name)
@@ -219,7 +253,7 @@ QtObject {
         return contents[inside.kind ?? "unknown"] ?? contents.unknown
     }
     function errorLine(failure: var): string {
-        return errors[failure?.code ?? ""] ?? refused.step_failed
+        return errors[failure?.code ?? ""] ?? unknown.error(failure?.code ?? "")
     }
     function stepLine(step: string): string {
         const when = steps[step ?? ""]
@@ -232,8 +266,12 @@ QtObject {
     function effectLine(effect: var): string {
         return effects[effect?.t ?? ""] ?? ""
     }
+    function checkLine(check: string): string {
+        return check !== "" ? `The check of ${checks[check] ?? check} failed.` : ""
+    }
     function failureLine(failure: var): string {
-        return [errorLine(failure), stepLine(failure?.step ?? ""), effectLine(failure?.disk_effect)].filter(text => text !== "").join(" ")
+        return [errorLine(failure), stepLine(failure?.step ?? ""), checkLine(failure?.detail?.check ?? ""), effectLine(failure?.disk_effect)]
+            .filter(text => text !== "").join(" ")
     }
     function undoPointTitle(point: var): string {
         const when = Format.longDateTime(new Date(point.when * 1000))

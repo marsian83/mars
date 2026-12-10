@@ -8,10 +8,8 @@ InstallStep {
         .slice(0, Tokens.installerWifiRowsShown)
     readonly property bool online: Wifi.connected !== ""
     property string asking: ""
-    property string problem: ""
 
     function pick(network: var): void {
-        problem = ""
         if (network.connected || Wifi.joining !== "")
             return
         if (network.secure) {
@@ -26,6 +24,8 @@ InstallStep {
             return
         Wifi.join(asking, password)
     }
+    signal passwordCleared()
+
     function subOf(network: var): string {
         return network.connected ? InstallerWords.wifi.connected
              : Wifi.joining === network.ssid ? InstallerWords.wifi.joining
@@ -38,18 +38,7 @@ InstallStep {
     nextText: online ? InstallerWords.next : InstallerWords.skip
     nextPrimary: online
     first: networks.length > 0 ? rows : null
-    onProceeded: {
-        busy = true
-        problem = ""
-        flow.answer("wifi", { copy_profile: online }, (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.problem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            page.flow.forward()
-        })
-    }
+    onProceeded: flow.next()
 
     Binding {
         target: Wifi
@@ -59,7 +48,10 @@ InstallStep {
     Connections {
         target: Wifi
         function onJoinChanged(): void {
-            if (Wifi.joining === "" && Wifi.failed === "")
+            if (Wifi.joining !== "")
+                return
+            page.passwordCleared()
+            if (Wifi.failed === "")
                 page.asking = ""
         }
     }
@@ -127,6 +119,12 @@ InstallStep {
                                             placeholder: InstallerWords.wifi.passwordFor(row.modelData.ssid)
                                             error: Wifi.failed !== ""
                                             onVisibleChanged: if (visible) Qt.callLater(passwordField.focusField)
+                                            Connections {
+                                                target: page
+                                                function onPasswordCleared(): void {
+                                                    passwordField.text = ""
+                                                }
+                                            }
                                             onKeyPressed: event => {
                                                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                                                     event.accepted = true
@@ -140,10 +138,10 @@ InstallStep {
                                         }
                                         Button {
                                             id: joinButton
-                                            kind: "primary"
-                                            text: InstallerWords.wifi.join
-                                            enabled: passwordField.text !== "" && Wifi.joining === ""
-                                            onClicked: page.join(passwordField.text)
+                                            kind: Wifi.joining === "" ? "primary" : "plain"
+                                            text: Wifi.joining === "" ? InstallerWords.wifi.join : InstallerWords.wifi.stop
+                                            enabled: passwordField.text !== "" || Wifi.joining !== ""
+                                            onClicked: Wifi.joining === "" ? page.join(passwordField.text) : Wifi.cancelJoin()
                                         }
                                     }
                                     Txt {

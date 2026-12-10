@@ -198,6 +198,9 @@ pub(crate) fn error_words(code: ErrorCode) -> &'static str {
         ErrorCode::NotEnoughSpace => "The disk ran out of room.",
         ErrorCode::ImageDamaged => "Part of the USB stick can't be read. Write the stick again.",
         ErrorCode::FirmwareRefused => "The computer's firmware refused the new start-up entry.",
+        ErrorCode::FirmwareRestoreFailed => {
+            "The start-up order couldn't be put back. The computer may start another system first."
+        }
         ErrorCode::PowerLost => "The power was cut.",
         ErrorCode::Cancelled => "The install was stopped.",
         ErrorCode::AnswerRefused => "One of your answers couldn't be used. Go back and check it.",

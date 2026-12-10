@@ -4,79 +4,54 @@ import QtQuick
 InstallStep {
     id: page
 
-    readonly property string value: flow.samePass ? flow.password : flow.passphrase
-    readonly property string repeat: flow.samePass ? flow.password : flow.passphraseRepeat
-    property real askedId: -1
-    readonly property var strength: Engine.strength.id === askedId && checkedValue === value ? Engine.strength : ({})
-    property string checkedValue: ""
+    readonly property var strength: flow.strength
     readonly property bool measured: strength.score !== undefined
-    readonly property bool onlySame: flow.samePass && measured && strength.score > 2
-    readonly property bool weak: measured && strength.weak === true && !onlySame
+    readonly property bool weak: measured && strength.weak === true
     readonly property int untypable: measured ? (strength.untypable ?? []).length : 0
-    readonly property bool mismatch: !flow.samePass && flow.passphraseRepeat !== "" && flow.passphrase !== flow.passphraseRepeat
+    readonly property bool kept: flow.passphrase === "" && !flow.samePass && flow.answers.settled(step) && !flow.state.passphrase_same_as_login
+    readonly property bool mismatch: flow.passphraseRepeat !== "" && flow.passphrase !== flow.passphraseRepeat
                                      && flow.passphraseRepeat.length >= flow.passphrase.length
-    property bool warned: false
-    property string problem: ""
-
-    function measure(): void {
-        warned = false
-        problem = ""
-        if (value === "") {
-            askedId = -1
-            checkedValue = ""
-            return
-        }
-        checkedValue = value
-        askedId = Engine.send("check_passphrase", { value: value }, null)
-    }
+    readonly property bool typed: flow.passphrase !== "" && flow.passphrase === flow.passphraseRepeat && measured
 
     title: InstallerWords.passphrase.title
     line: InstallerWords.passphrase.line(flow.keyboard?.startsAsUs ? InstallerWords.keyboard.us : flow.keyboard?.name ?? "")
-    nextText: warned ? InstallerWords.passphrase.anyway : InstallerWords.next
-    nextTone: warned ? "danger" : ""
-    nextEnabled: value !== "" && value === repeat && measured
-    nextWhy: flow.samePass ? InstallerWords.passphrase.typeLogin : InstallerWords.passphrase.typeTwice
-    first: flow.samePass ? sameLine : passphraseField
-    onValueChanged: wait.restart()
-    Component.onCompleted: measure()
+    nextText: flow.passphraseWarned ? InstallerWords.passphrase.anyway : InstallerWords.next
+    nextTone: flow.passphraseWarned ? "danger" : ""
+    nextEnabled: flow.samePass || typed || kept
+    nextWhy: InstallerWords.passphrase.typeTwice
+    first: sameLine
     onProceeded: {
-        if ((weak || untypable > 0) && !warned) {
-            warned = true
+        if (!flow.samePass && (weak || untypable > 0) && !flow.passphraseWarned) {
+            flow.passphraseWarned = true
             return
         }
-        busy = true
-        problem = ""
-        flow.answer("disk_passphrase", { value: value, repeat: repeat, accept_weak: strength.weak === true,
-                                         accept_untypable: untypable > 0 }, (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.problem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            page.flow.forward()
-        })
+        flow.next()
     }
 
     Timer {
         id: wait
         interval: Tokens.installerStrengthDebounceMs
-        onTriggered: page.measure()
+        onTriggered: page.flow.measure()
     }
 
     Column {
         width: page.bodyWidth
         spacing: Tokens.gap
 
-        InstallSwitchLine {
-            id: sameLine
+        Group {
             width: parent.width
-            title: InstallerWords.passphrase.same
-            sub: InstallerWords.passphrase.sameSub
-            checked: page.flow.samePass
-            onToggled: on => {
-                page.flow.samePass = on
-                if (!on)
-                    Qt.callLater(passphraseField.forceActiveFocus)
+            SwitchRow {
+                id: sameLine
+                title: InstallerWords.passphrase.same
+                sub: InstallerWords.passphrase.sameSub
+                focusable: true
+                key: "same"
+                values: ({ same: page.flow.samePass })
+                act: (change, done) => {
+                    page.flow.samePass = change.same
+                    page.flow.setProblem(page.step, "")
+                    done(true, null)
+                }
             }
         }
         Row {
@@ -87,9 +62,15 @@ InstallStep {
                 id: passphraseField
                 width: (parent.width - Tokens.gap) / 2
                 label: InstallerWords.passphrase.value
+                placeholder: page.kept ? InstallerWords.passphrase.unchanged : ""
                 password: true
                 text: page.flow.passphrase
-                onEdited: text => page.flow.passphrase = text
+                onEdited: text => {
+                    page.flow.passphrase = text
+                    page.flow.strength = ({})
+                    page.flow.passphraseWarned = false
+                    wait.restart()
+                }
             }
             InstallField {
                 width: (parent.width - Tokens.gap) / 2
@@ -103,23 +84,25 @@ InstallStep {
         }
         StrengthMeter {
             width: parent.width
+            visible: !page.flow.samePass
             shown: page.measured
             score: page.strength.score ?? 0
             words: InstallerWords.passphrase.strength[page.strength.score ?? 0] ?? ""
         }
         Txt {
             width: parent.width
-            visible: text !== ""
+            visible: text !== "" && !page.flow.samePass
             role: "caption"
             wrapMode: Text.Wrap
-            text: page.onlySame ? "" : InstallerWords.feedbackLine(page.strength.feedback)
+            text: InstallerWords.feedbackLine(page.strength.feedback)
         }
         Txt {
             width: parent.width
-            visible: page.warned || page.problem !== ""
+            visible: text !== ""
             role: "danger"
             wrapMode: Text.Wrap
             text: page.problem !== "" ? page.problem
+                : !page.flow.passphraseWarned || page.flow.samePass ? ""
                 : page.untypable > 0 ? InstallerWords.passphrase.untypable(page.untypable)
                 : InstallerWords.passphrase.weak
         }

@@ -59,8 +59,8 @@ QtObject {
         checkSub: name => `Mars reads ${name}'s files to see how far it can shrink. Nothing is changed.`,
         checking: "Checking…",
         encrypt: "Encrypt Mars",
-        encryptOn: "You choose the passphrase in a minute. It can't be turned off later without installing again.",
-        encryptOff: "Anyone holding this computer can read your files. It can't be turned on later without installing again.",
+        encryptOn: "It can't be turned off later without installing again.",
+        encryptOff: "Anyone holding this computer can read your files.",
         thisDisk: "This disk",
         mars: "Mars",
         other: "Other",
@@ -95,7 +95,8 @@ QtObject {
         freeNext: "Install here",
         typeFirst: word => `Type ${word} first.`,
         tickFirst: "Tick that you have the BitLocker recovery key first.",
-        planning: "Working out the plan…"
+        planning: "Working out the plan…",
+        mediumChecking: "Checking the USB stick…"
     })
 
     readonly property var keyboard: ({
@@ -120,8 +121,9 @@ QtObject {
         repeat: "Repeat it",
         mismatch: "The passwords don't match.",
         host: name => `This computer will be called ${name} on your network.`,
-        hostSuffix: "-mars",
-        fillFirst: "Fill in your name, account name and the password twice."
+        fillFirst: "Fill in your name, account name and the password twice.",
+        passwordAgain: "Type your password again to change the account.",
+        unchanged: "Unchanged"
     })
 
     readonly property var passphrase: ({
@@ -138,7 +140,7 @@ QtObject {
                                         : `${count} characters can't be typed at the start screen. Continue again to use it anyway.`,
         anyway: "Use it anyway",
         typeTwice: "Type the passphrase twice.",
-        typeLogin: "Type a password on the account step first."
+        unchanged: "Unchanged"
     })
 
     readonly property var feedback: ({
@@ -195,6 +197,7 @@ QtObject {
         secured: "Needs a password",
         passwordFor: ssid => `Password for ${ssid}`,
         join: "Join",
+        stop: "Stop",
         not_found: "That network is out of range now.",
         join_failed: "Couldn't join. Check the password."
     })
@@ -257,7 +260,9 @@ QtObject {
         offline: "Not connected",
         copilotDictation: "Starts Dictation",
         copilotCtrl: "Right Ctrl",
-        skipped: "Skipped"
+        skipped: "Skipped",
+        checking: "Checking…",
+        missing: "Not answered yet"
     })
 
     readonly property var finish: ({
@@ -272,8 +277,14 @@ QtObject {
         restart: "Restart",
         failCopy: "Mars couldn't finish copying",
         failOther: "Mars couldn't finish installing",
-        retry: "Retry",
         saveLog: "Save the log",
+        actions: {
+            retry: "Retry",
+            cancel: "Cancel the install",
+            save_log: "Save the log",
+            power_off: "Power off"
+        },
+        target: (label, device, size) => label !== "" ? `${label} (${size})` : `${device} · ${size}`,
         saveTo: "Save the log to",
         noStick: "Plug in a USB stick with room on it, then try again.",
         logSaved: name => `Saved the log to ${name}.`,
@@ -379,10 +390,24 @@ QtObject {
         keptAsideWhat: "The old system, as it was",
         reinstall: "Reinstall",
         taskWait: "Keep the computer on until this is done.",
+        working: "Working on it…",
         restarting: "Restarting…",
         restart: "Restart",
-        terminalOpen: "A terminal is open. Close it to come back here.",
-        terminalFailed: "The terminal couldn't open."
+        terminalOpen: screen => `A terminal is open on screen ${screen}. Type exit there to come back.`
+    })
+
+    readonly property var away: ({
+        titles: {
+            refused: "This installer can't start",
+            lost: "The installer stopped answering",
+            elsewhere: "Installing in another window"
+        },
+        lines: {
+            lost: "Waiting for it to come back. Your answers are kept.",
+            elsewhere: "Mars is being installed from another window on this computer. Take over to go on here."
+        },
+        takeOver: "Take over",
+        waiting: "Waiting for the installer…"
     })
 
     readonly property var pick: ({

@@ -4,28 +4,15 @@ import QtQuick
 InstallStep {
     id: page
 
-    readonly property bool got: flow.copilotKey !== null
+    readonly property bool got: flow.copilot.key !== null
     readonly property var modes: [{ id: "dictation", name: InstallerWords.copilot.dictation }, { id: "right_ctrl", name: InstallerWords.copilot.rightCtrl }]
-    property string problem: ""
 
     title: InstallerWords.copilot.title
     line: InstallerWords.copilot.line
     nextText: got ? InstallerWords.next : InstallerWords.skip
     nextPrimary: got
     first: got ? modeList : keyTile
-    onProceeded: {
-        busy = true
-        problem = ""
-        const key = got ? Object.assign({}, flow.copilotKey, { default: flow.copilotMode }) : null
-        flow.answer("copilot_key", { key: key }, (ok, reply) => {
-            page.busy = false
-            if (!ok) {
-                page.problem = InstallerCodeWords.replyWords(reply)
-                return
-            }
-            page.flow.forward()
-        })
-    }
+    onProceeded: flow.next()
     onGotChanged: if (got) Qt.callLater(modeList.enter)
 
     Column {
@@ -47,7 +34,7 @@ InstallStep {
             horizontalAlignment: Text.AlignHCenter
             role: page.got ? "body" : "sub"
             wrapMode: Text.Wrap
-            text: page.got ? InstallerWords.copilot.got(page.flow.copilotMode) : InstallerWords.copilot.waiting
+            text: page.got ? InstallerWords.copilot.got(page.flow.copilot.mode) : InstallerWords.copilot.waiting
         }
         Txt {
             width: parent.width
@@ -60,9 +47,9 @@ InstallStep {
             id: modeList
             visible: page.got
             entries: page.modes
-            chosen: page.flow.copilotMode
+            chosen: page.flow.copilot.mode
             name: InstallerWords.copilot.modes
-            onChose: entry => page.flow.copilotMode = entry.id
+            onChose: entry => page.flow.copilot.mode = entry.id
             onEntered: page.proceed()
         }
         Txt {
@@ -71,7 +58,7 @@ InstallStep {
             horizontalAlignment: Text.AlignHCenter
             role: "caption"
             wrapMode: Text.Wrap
-            text: InstallerWords.copilot.later(page.flow.copilotMode, Host.dictationFits)
+            text: InstallerWords.copilot.later(page.flow.copilot.mode, Host.dictationFits)
         }
         Txt {
             width: parent.width

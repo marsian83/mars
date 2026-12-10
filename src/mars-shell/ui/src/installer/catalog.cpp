@@ -2,19 +2,16 @@
 
 #include <QColor>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QHash>
 #include <QJSEngine>
-#include <QDateTime>
 #include <QLocale>
-#include <QRegularExpression>
 #include <QTimeZone>
-#include <QXmlStreamReader>
 #include <algorithm>
-#include <utility>
 
+#include "installer/engineclient.h"
 #include "installer/zoneclock.h"
 
 using namespace Qt::StringLiterals;
@@ -24,20 +21,10 @@ namespace {
 constexpr QStringView kThemesDir = u"themes";
 constexpr QStringView kWallpapersDir = u"wallpapers";
 constexpr QStringView kFirstTheme = u"mars";
-constexpr QStringView kXkbRules = u"/usr/share/X11/xkb/rules/base.xml";
-constexpr QStringView kConsoleKeymaps = u"/usr/share/systemd/kbd-model-map";
-constexpr QStringView kSupportedLocales = u"/usr/share/i18n/SUPPORTED";
-constexpr QStringView kUnicodeCharset = u"UTF-8";
-constexpr QStringView kPairlessKeymap = u"us";
+constexpr QStringView kUsKeymap = u"us";
 constexpr double kDarkBelow = 0.5;
-constexpr int kKeymapColumns = 4;
-constexpr int kLocaleColumns = 2;
 constexpr QLatin1StringView kWallpaperKinds[] = {QLatin1StringView("jpg"), QLatin1StringView("webp"),
                                                  QLatin1StringView("png")};
-constexpr QLatin1StringView kZoneRegions[] = {
-    QLatin1StringView("Africa/"),   QLatin1StringView("America/"), QLatin1StringView("Antarctica/"),
-    QLatin1StringView("Asia/"),     QLatin1StringView("Atlantic/"), QLatin1StringView("Australia/"),
-    QLatin1StringView("Europe/"),   QLatin1StringView("Indian/"),  QLatin1StringView("Pacific/")};
 
 QString unquoted(const QString &value)
 {
@@ -94,154 +81,36 @@ QVariantMap readScheme(const QString &path, const QDir &wallpapers)
             {u"wallpaper"_s, wallpaperFor(wallpapers, id)}};
 }
 
-QHash<QString, QString> consoleKeymaps()
+QVariantMap keyboardEntry(const QVariantMap &listed)
 {
-    QHash<QString, QString> keymaps;
-    QFile file(kConsoleKeymaps.toString());
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
-        return keymaps;
-    while (!file.atEnd()) {
-        const QString line = QString::fromUtf8(file.readLine()).trimmed();
-        if (line.isEmpty() || line.startsWith(u'#'))
-            continue;
-        const QStringList columns = line.split(QRegularExpression(u"\\s+"_s), Qt::SkipEmptyParts);
-        if (columns.size() < kKeymapColumns)
-            continue;
-        const QString layout = columns.at(1).section(u',', 0, 0);
-        const QString variant = columns.at(3) == u"-" ? QString() : columns.at(3).section(u',', 0, 0);
-        const QString key = variant.isEmpty() ? layout : layout + u'+' + variant;
-        if (!keymaps.contains(key))
-            keymaps.insert(key, columns.at(0));
-    }
-    return keymaps;
+    const QString layout = listed.value(u"layout"_s).toString();
+    const QString variant = listed.value(u"variant"_s).toString();
+    const QString keymap = listed.value(u"console_keymap"_s).toString();
+    const bool startsAsUs = keymap.isEmpty() || (keymap == kUsKeymap && layout != kUsKeymap);
+    return {{u"id"_s, variant.isEmpty() ? layout : layout + u'+' + variant},
+            {u"layout"_s, layout},
+            {u"variant"_s, variant},
+            {u"keymap"_s, keymap},
+            {u"startsAsUs"_s, startsAsUs},
+            {u"name"_s, listed.value(u"name"_s)},
+            {u"short"_s, layout.toUpper()}};
 }
 
-struct ConfigItem {
-    QString name;
-    QString shortName;
-    QString description;
-};
-
-ConfigItem readConfigItem(QXmlStreamReader &xml)
+QString countryName(const QString &code)
 {
-    ConfigItem item;
-    while (xml.readNextStartElement()) {
-        if (xml.name() == u"name")
-            item.name = xml.readElementText();
-        else if (xml.name() == u"shortDescription")
-            item.shortName = xml.readElementText();
-        else if (xml.name() == u"description")
-            item.description = xml.readElementText();
-        else
-            xml.skipCurrentElement();
-    }
-    return item;
+    const QLocale::Territory territory = QLocale::codeToTerritory(code);
+    return territory == QLocale::AnyTerritory ? QString() : QLocale::territoryToString(territory);
 }
 
-QVariantMap keyboardEntry(const ConfigItem &layout, const ConfigItem &variant,
-                          const QHash<QString, QString> &keymaps)
+QVariantMap zoneEntry(const QVariantMap &listed, const QDateTime &now)
 {
-    const QString id = variant.name.isEmpty() ? layout.name : layout.name + u'+' + variant.name;
-    const QString paired = keymaps.value(id, keymaps.value(layout.name));
-    const QString shortName = variant.shortName.isEmpty() ? layout.shortName : variant.shortName;
-    return {{u"id"_s, id},
-            {u"layout"_s, layout.name},
-            {u"variant"_s, variant.name},
-            {u"keymap"_s, paired.isEmpty() ? kPairlessKeymap.toString() : paired},
-            {u"startsAsUs"_s, paired.isEmpty()},
-            {u"name"_s, variant.description.isEmpty() ? layout.description : variant.description},
-            {u"short"_s, shortName.toUpper()}};
-}
-
-void readLayout(QXmlStreamReader &xml, const QHash<QString, QString> &keymaps, QVariantList &into)
-{
-    ConfigItem layout;
-    while (xml.readNextStartElement()) {
-        if (xml.name() == u"configItem") {
-            layout = readConfigItem(xml);
-            into.append(keyboardEntry(layout, {}, keymaps));
-        } else if (xml.name() == u"variantList") {
-            while (xml.readNextStartElement()) {
-                if (xml.name() != u"variant") {
-                    xml.skipCurrentElement();
-                    continue;
-                }
-                while (xml.readNextStartElement()) {
-                    if (xml.name() == u"configItem")
-                        into.append(keyboardEntry(layout, readConfigItem(xml), keymaps));
-                    else
-                        xml.skipCurrentElement();
-                }
-            }
-        } else {
-            xml.skipCurrentElement();
-        }
-    }
-}
-
-bool isPlace(const QByteArray &id)
-{
-    const QLatin1StringView name(id);
-    return std::any_of(std::begin(kZoneRegions), std::end(kZoneRegions),
-                       [name](QLatin1StringView region) { return name.startsWith(region); });
-}
-
-QVariantList readKeyboards()
-{
-    QVariantList found;
-    QFile file(kXkbRules.toString());
-    if (!file.open(QIODevice::ReadOnly))
-        return found;
-    const QHash<QString, QString> keymaps = consoleKeymaps();
-    QXmlStreamReader xml(&file);
-    while (!xml.atEnd()) {
-        xml.readNext();
-        if (xml.isStartElement() && xml.name() == u"layout")
-            readLayout(xml, keymaps, found);
-    }
-    return found;
-}
-
-QVariantMap zoneEntry(const QByteArray &id, const QDateTime &now)
-{
-    const QTimeZone zone(id);
-    const QLocale::Territory territory = zone.territory();
-    const QString name = QString::fromLatin1(id);
-    QString city = name.section(u'/', -1);
+    const QString id = listed.value(u"id"_s).toString();
+    QString city = id.section(u'/', -1);
     city.replace(u'_', u' ');
-    return {{u"id"_s, name},
+    return {{u"id"_s, id},
             {u"city"_s, city},
-            {u"country"_s,
-             territory == QLocale::AnyTerritory ? QString() : QLocale::territoryToString(territory)},
-            {u"offset"_s, ZoneClock::offsetText(zone.offsetFromUtc(now))}};
-}
-
-QVariantList readZones()
-{
-    const QDateTime now = QDateTime::currentDateTimeUtc();
-    QVariantList found;
-    for (const QByteArray &id : QTimeZone::availableTimeZoneIds())
-        if (isPlace(id))
-            found.append(zoneEntry(id, now));
-    found.append(QVariantMap{{u"id"_s, u"UTC"_s},
-                             {u"city"_s, u"UTC"_s},
-                             {u"country"_s, QString()},
-                             {u"offset"_s, ZoneClock::offsetText(0)}});
-    return found;
-}
-
-QStringList readLocales()
-{
-    QStringList found;
-    QFile file(kSupportedLocales.toString());
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
-        return found;
-    while (!file.atEnd()) {
-        const QStringList fields = QString::fromUtf8(file.readLine()).simplified().split(u' ');
-        if (fields.size() >= kLocaleColumns && fields.at(1) == kUnicodeCharset)
-            found.append(fields.at(0));
-    }
-    return found;
+            {u"country"_s, countryName(listed.value(u"country_code"_s).toString())},
+            {u"offset"_s, ZoneClock::offsetText(QTimeZone(id.toUtf8()).offsetFromUtc(now))}};
 }
 
 }
@@ -258,17 +127,15 @@ InstallerCatalog *InstallerCatalog::create(QQmlEngine *, QJSEngine *)
     return instance();
 }
 
-InstallerCatalog::InstallerCatalog(QObject *parent) : QObject(parent) {}
+InstallerCatalog::InstallerCatalog(QObject *parent) : QObject(parent)
+{
+    connect(EngineClient::instance(), &EngineClient::catalogChanged, this,
+            &InstallerCatalog::takeEngineLists);
+}
 
 void InstallerCatalog::configure(const QString &dataDir)
 {
     m_dataDir = dataDir;
-    m_reader.start([this] {
-        Lists lists{readKeyboards(), readZones(), readLocales()};
-        QMetaObject::invokeMethod(
-            this, [this, lists = std::move(lists)]() mutable { take(std::move(lists)); },
-            Qt::QueuedConnection);
-    });
 }
 
 QVariantList InstallerCatalog::themes()
@@ -291,11 +158,18 @@ QVariantList InstallerCatalog::themes()
     return found;
 }
 
-void InstallerCatalog::take(Lists lists)
+void InstallerCatalog::takeEngineLists()
 {
-    m_lists = std::move(lists);
-    m_listed = true;
-    Q_EMIT listsRead();
+    const QVariantMap listed = EngineClient::instance()->catalog();
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    m_keyboards.clear();
+    for (const QVariant &keyboard : listed.value(u"keyboards"_s).toList())
+        m_keyboards.append(keyboardEntry(keyboard.toMap()));
+    m_zones.clear();
+    for (const QVariant &zone : listed.value(u"zones"_s).toList())
+        m_zones.append(zoneEntry(zone.toMap(), now));
+    m_locales = listed.value(u"locales"_s).toStringList();
+    Q_EMIT listsChanged();
 }
 
 QString InstallerCatalog::systemZone() const
