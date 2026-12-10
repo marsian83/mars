@@ -311,13 +311,17 @@ pub(crate) mod wifi {
     pub(crate) const NETWORKS: &str = "Networks";
     pub(crate) const NONE: &str = "No networks found.";
     pub(crate) const LOOKING: &str = "Looking for networks…";
+    pub(crate) const NO_WIFI: &str = "No Wi-Fi found.";
     pub(crate) const CONNECTED: &str = "Connected";
     pub(crate) const JOINING: &str = "Joining…";
     pub(crate) const OPEN: &str = "Open network";
     pub(crate) const SECURED: &str = "Needs a password";
     pub(crate) const JOIN: &str = "Join";
+    pub(crate) const STOP: &str = "Stop";
     pub(crate) const NOT_FOUND: &str = "That network is out of range now.";
     pub(crate) const JOIN_FAILED: &str = "Couldn't join. Check the password.";
+    pub(crate) const REFUSED: &str = "Couldn't join that network.";
+    pub(crate) const TIMED_OUT: &str = "That network didn't answer in time. Try again.";
 
     #[must_use]
     pub(crate) fn password_for(ssid: &str) -> String {

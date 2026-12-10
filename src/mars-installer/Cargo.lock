@@ -782,9 +782,12 @@ dependencies = [
  "mars-install-proto",
  "qrcodegen",
  "ratatui",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",
+ "tokio",
+ "zbus",
  "zeroize",
 ]
 

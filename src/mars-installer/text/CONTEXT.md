@@ -28,8 +28,8 @@ either way, so there is no boot entry for it.
   the first row, key hints on the last, status above them, the body scrolled to keep the focused
   row in view. The focused row is marked with `>` and reversed, so it reads without colour.
 - `words/`: every word the front end shows. The GUI's words (`InstallerWords.qml` and
-  `InstallerCodeWords.qml`) are copied as they are; only key hints and the takeover question
-  are this front end's own.
+  `InstallerCodeWords.qml`) are copied as they are; only key hints, the takeover question and
+  the Wi-Fi words the GUI lacks (no Wi-Fi, a refused or timed-out join) are this front end's own.
 - `engine_view.rs`: the engine's state (full state plus RFC 7396 patches, through
   `mars_core_proto::patch`) and its last plan, scan, strength, key and log targets. Failures,
   busy work and shrink checks are read from the state only, so a reconnect never shows a stale
@@ -38,7 +38,13 @@ either way, so there is no boot entry for it.
   them (the same lists it checks answers against).
 - `app/refill.rs`: fills the forms from the state's `answer_values`, the non-secret values the
   engine recorded.
-- `main.rs`: three threads (keys, engine reader, nmcli worker) feed one channel; the main loop
+- `wifi/`: iwd over D-Bus. One `wifi` thread runs a current-thread tokio runtime; `Flow`'s
+  orders reach it on a tokio channel and its news joins the main channel as `Event::Wifi`.
+  While the page is shown it lists the first station's networks every 5 s from
+  `GetManagedObjects` and `GetOrderedNetworks` (open and psk only, one row per name), asks
+  for a scan, and switches on a device that is off. No station, or no iwd, reads "No Wi-Fi
+  found."; every call has a time limit and the bus is opened again once it is lost.
+- `main.rs`: three threads (keys, engine reader, Wi-Fi) feed one channel; the main loop
   draws, waits up to 100 ms for an event, ticks, and reconnects every second while the engine
   is gone.
 
@@ -125,8 +131,12 @@ either way, so there is no boot entry for it.
 - The Copilot key step. The GUI catches the key's press; a VT or serial console passes no key
   codes for it (it reaches the terminal as nothing or as a plain modifier chord), so it can't be
   asked here. The engine doesn't require the answer.
-- Wi-Fi when `/usr/bin/nmcli` is missing: the screen is skipped and not answered. With nmcli,
-  it runs the GUI's commands; a password goes on nmcli's stdin, never its command line.
+- Wi-Fi when `/sys/class/ieee80211` names no radio: the screen is skipped and not answered.
+  A join finds the network by name, registers the agent (`net.connman.iwd.Agent`) and calls
+  `Connect`. The password is held only for that join and handed out once, to the agent's
+  `RequestPassphrase` for that network; any other question is refused. Esc stops a join and
+  a minute ends it, both through `Station.Disconnect`. Out of range, wrong password, refused
+  and timed out come back apart. Enterprise and WEP networks are left out.
 - The look screen offers theme names only, and is skipped when there are no themes.
 - Ctrl+C quits the front end; the engine keeps running and another front end can take over.
 - Account and computer names: the engine suggests both (`suggest_names`) as the name is

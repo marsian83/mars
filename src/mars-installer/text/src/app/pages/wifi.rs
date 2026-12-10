@@ -29,8 +29,9 @@ const SUB_INDENT: u16 = 4;
 pub(crate) struct WifiForm {
     pub(crate) networks: Vec<Network>,
     pub(crate) listed: bool,
+    pub(crate) no_wifi: bool,
     pub(crate) joining: Option<String>,
-    pub(crate) failed: Option<JoinResult>,
+    pub(crate) failed: Option<(String, JoinResult)>,
     pub(crate) asking: Option<String>,
     pub(crate) password: TextField,
     pub(crate) at: usize,
@@ -42,16 +43,36 @@ impl WifiForm {
             WifiNews::Listed(networks) => {
                 self.networks = networks;
                 self.listed = true;
+                self.no_wifi = false;
             }
-            WifiNews::Joined(result) => {
-                self.joining = None;
-                self.failed = (result != JoinResult::Joined).then_some(result);
-                if result == JoinResult::Joined {
-                    self.asking = None;
-                    self.password.clear();
-                }
+            WifiNews::NoDevice => {
+                self.networks.clear();
+                self.listed = true;
+                self.no_wifi = true;
             }
+            WifiNews::Joined(result) => self.joined(result),
         }
+    }
+
+    fn joined(&mut self, result: JoinResult) {
+        let tried = self.joining.take();
+        self.failed = None;
+        match result {
+            JoinResult::Joined => {
+                self.asking = None;
+                self.password.clear();
+            }
+            JoinResult::Stopped => {}
+            failure => self.failed = tried.map(|ssid| (ssid, failure)),
+        }
+    }
+
+    #[must_use]
+    fn failure_of(&self, ssid: &str) -> Option<JoinResult> {
+        self.failed
+            .as_ref()
+            .filter(|(failed, _)| failed == ssid)
+            .map(|&(_, failure)| failure)
     }
 
     #[must_use]
@@ -77,12 +98,18 @@ impl WifiForm {
 
     #[must_use]
     pub(crate) fn takes_keys(&self) -> bool {
-        self.asking.is_some()
+        self.asking.is_some() || self.joining.is_some()
     }
 }
 
 impl Flow {
     pub(in crate::app) fn wifi_key(&mut self, key: &Key) {
+        if self.wifi.joining.is_some() {
+            if matches!(key, Key::Escape) {
+                self.effects.push(Effect::Wifi(WifiCommand::Stop));
+            }
+            return;
+        }
         if self.wifi.asking.is_some() {
             match key {
                 Key::Enter => self.join_asked(),
@@ -115,7 +142,7 @@ impl Flow {
             return;
         };
         self.problem = None;
-        if network.connected || self.wifi.joining.is_some() {
+        if network.connected {
             return;
         }
         if network.secure {
@@ -131,7 +158,7 @@ impl Flow {
         let Some(ssid) = self.wifi.asking.clone() else {
             return;
         };
-        if self.wifi.password.is_empty() || self.wifi.joining.is_some() {
+        if self.wifi.password.is_empty() {
             return;
         }
         let password = Zeroizing::new(self.wifi.password.text().to_owned());
@@ -155,7 +182,9 @@ impl Flow {
     #[must_use]
     pub(in crate::app) fn wifi_page(&self) -> Page {
         let online = self.wifi.connected().is_some();
-        let hints = if self.wifi.asking.is_some() {
+        let hints = if self.wifi.joining.is_some() {
+            vec![Hint::new(keys::ESCAPE, wifi::STOP)]
+        } else if self.wifi.asking.is_some() {
             vec![
                 Hint::new(keys::ENTER, wifi::JOIN),
                 Hint::new(keys::ESCAPE, common::BACK),
@@ -169,7 +198,7 @@ impl Flow {
             line: wifi::LINE.to_owned(),
             rows: self.wifi_rows(),
             hints,
-            next: Some(Hint::new(keys::ENTER, next).on_if(self.wifi.asking.is_none())),
+            next: Some(Hint::new(keys::ENTER, next).on_if(!self.wifi.takes_keys())),
             ..Page::default()
         }
     }
@@ -178,7 +207,9 @@ impl Flow {
         let shown = self.wifi.shown();
         let mut rows = vec![Row::text(wifi::NETWORKS, Tone::Strong)];
         if shown.is_empty() {
-            let line = if self.wifi.listed {
+            let line = if self.wifi.no_wifi {
+                wifi::NO_WIFI.to_owned()
+            } else if self.wifi.listed {
                 wifi::NONE.to_owned()
             } else {
                 format!("{} {}", self.spinner(), wifi::LOOKING)
@@ -195,18 +226,15 @@ impl Flow {
                         Piece::new(mark, Tone::Strong),
                         Piece::new(&network.ssid, Tone::Strong),
                     ]),
-                    Para::text(self.network_sub(network), Tone::Quiet).indented(SUB_INDENT),
+                    self.network_sub(network, asked).indented(SUB_INDENT),
                 ])
                 .focused_if(at == self.wifi.at && !asked),
             );
             if asked {
-                let note = self.wifi.failed.map(|failed| {
-                    let words = match failed {
-                        JoinResult::NotFound => wifi::NOT_FOUND,
-                        JoinResult::Failed | JoinResult::Joined => wifi::JOIN_FAILED,
-                    };
-                    (words.to_owned(), Tone::Danger)
-                });
+                let note = self
+                    .wifi
+                    .failure_of(&network.ssid)
+                    .map(|failure| (failure_words(failure).to_owned(), Tone::Danger));
                 rows.push(
                     labelled_field(
                         &wifi::password_for(&network.ssid),
@@ -222,8 +250,12 @@ impl Flow {
         rows
     }
 
-    fn network_sub(&self, network: &Network) -> &'static str {
-        if network.connected {
+    fn network_sub(&self, network: &Network, asked: bool) -> Para {
+        let failure = self.wifi.failure_of(&network.ssid);
+        if let Some(failure) = failure.filter(|_| !asked && !network.connected) {
+            return Para::text(failure_words(failure), Tone::Danger);
+        }
+        let words = if network.connected {
             wifi::CONNECTED
         } else if self.wifi.joining.as_deref() == Some(network.ssid.as_str()) {
             wifi::JOINING
@@ -231,6 +263,16 @@ impl Flow {
             wifi::SECURED
         } else {
             wifi::OPEN
-        }
+        };
+        Para::text(words, Tone::Quiet)
+    }
+}
+
+fn failure_words(failure: JoinResult) -> &'static str {
+    match failure {
+        JoinResult::NotFound => wifi::NOT_FOUND,
+        JoinResult::WrongPassword => wifi::JOIN_FAILED,
+        JoinResult::TimedOut => wifi::TIMED_OUT,
+        JoinResult::Refused | JoinResult::Joined | JoinResult::Stopped => wifi::REFUSED,
     }
 }
