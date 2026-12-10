@@ -442,9 +442,10 @@ menu = [
 # already in shim's list (virt-fw-vars), the release engine (no guest layer, no test hooks), an
 # install through the text installer on tty2 driven by keys, then the installed disk started
 # with Secure Boot still on. The engine's install log reaches the serial line
-# (firmware-boot/mars-vmtest-install-log.service), which says when the install ended. Each step
-# leaves a screenshot (install-NN.png): when the text installer's pages change, fix the keys
-# here. A key names QEMU key codes joined by "+".
+# (firmware-boot/mars-vmtest-install-log.service), which says when the install ended, and tty2's
+# lines as they change (firmware-boot/screen): each page's first key waits for its title. Each
+# step leaves a screenshot (install-NN.png): when the text installer's pages change, fix the
+# keys and titles here. A key names QEMU key codes joined by "+".
 [[firmware_boot]]
 name = "release-secure-boot-text"
 tier = 2
@@ -453,14 +454,18 @@ medium = "usb"
 keys = "microsoft_with_mok"
 install = { passphrase = "plain test words", steps = [
     { key = "ctrl+alt+f2" },
-    { wait_s = 3 },
+    { wait_for = "install Mars here, in text" },
     { key = "ret" },
-    { wait_s = 10 },
+    { wait_for = "Install Mars on this computer" },
     { key = "ret" },
+    { wait_for = "Where should Mars go?" },
     { key = "ret" },
+    { wait_for = "Everything on it is erased" },
     { type = "ERASE" },
     { key = "ret" },
+    { wait_for = "Which keyboard do you have?" },
     { key = "ret" },
+    { wait_for = "Who will use this computer?" },
     { type = "alice" },
     { key = "tab" },
     { type = "Alice" },
@@ -469,15 +474,20 @@ install = { passphrase = "plain test words", steps = [
     { key = "tab" },
     { type = "alice in the test machine" },
     { key = "ret" },
+    { wait_for = "Lock the disk" },
     { type = "plain test words" },
     { key = "tab" },
     { type = "plain test words" },
     { key = "tab" },
     { key = "spc" },
     { key = "ret" },
+    { wait_for = "Save your recovery key" },
     { key = "spc" },
     { key = "ret" },
+    { wait_for = "Where are you?" },
     { key = "ret" },
+    { wait_for = "Choose a look" },
     { key = "ret" },
+    { wait_for = "Check your answers" },
     { key = "ret" },
 ] }

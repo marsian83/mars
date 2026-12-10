@@ -46,6 +46,35 @@ impl SerialLog {
         }
     }
 
+    pub(crate) fn wait_for_line<T>(
+        &mut self,
+        mut judge: impl FnMut(&str) -> Option<T>,
+        limit: Duration,
+    ) -> anyhow::Result<Option<T>> {
+        let deadline = Instant::now() + limit;
+        loop {
+            let log = self.contents()?;
+            let unread = log.get(self.read_upto..).unwrap_or_default();
+            let mut consumed = 0;
+            for line in unread.split_inclusive(|byte| *byte == b'\n') {
+                if !line.ends_with(b"\n") {
+                    break;
+                }
+                consumed += line.len();
+                let text = String::from_utf8_lossy(line);
+                if let Some(verdict) = judge(text.trim_end_matches(['\r', '\n'])) {
+                    self.read_upto += consumed;
+                    return Ok(Some(verdict));
+                }
+            }
+            self.read_upto += consumed;
+            if Instant::now() >= deadline {
+                return Ok(None);
+            }
+            thread::sleep(POLL);
+        }
+    }
+
     pub(crate) fn facts(&self) -> anyhow::Result<BTreeMap<String, String>> {
         let log = self.contents()?;
         let text = String::from_utf8_lossy(&log);
@@ -92,6 +121,24 @@ mod tests {
         assert_eq!(log.wait_for(&[prompt], Duration::ZERO).unwrap(), Some(0));
         assert_eq!(log.wait_for(&[prompt], Duration::ZERO).unwrap(), None);
         assert_eq!(log.facts().unwrap()["keyslots"], "0,1");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn pick(word: &'static str) -> impl FnMut(&str) -> Option<&'static str> {
+        move |line| (line == word).then_some(word)
+    }
+
+    #[test]
+    fn lines_are_judged_only_once_whole() {
+        let dir = std::env::temp_dir().join(format!("mars-vmtest-lines-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("serial.log");
+        fs::write(&path, "one\r\ntwo\r\nthr").unwrap();
+        let mut log = SerialLog::new(path.clone());
+        assert_eq!(log.wait_for_line(pick("two"), Duration::ZERO).unwrap(), Some("two"));
+        assert_eq!(log.wait_for_line(pick("thr"), Duration::ZERO).unwrap(), None);
+        fs::write(&path, "one\r\ntwo\r\nthree\r\n").unwrap();
+        assert_eq!(log.wait_for_line(pick("one"), Duration::ZERO).unwrap(), None);
         fs::remove_dir_all(dir).unwrap();
     }
 }

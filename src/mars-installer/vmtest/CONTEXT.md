@@ -55,7 +55,10 @@ graphics runs also `qemu-hw-display-qxl`, `qemu-hw-display-virtio-gpu-gl`,
   is up: `steps` (`key`, QEMU key codes joined by `+`; `type`, text in the us layout; `wait_s`;
   `wait_for`, a serial mark) drive the release engine through the text installer on tty2, a
   screenshot per step. A second credential unit copies the engine's install log to ttyS0, and
-  ` finalize done` (or ` failed: `) in it says how the install ended. The installed disk then
+  its step lines (`SECONDS STEP done`, `SECONDS STEP failed: ...`, whole lines only) say how the
+  install ended: `finalize done`, or any step's `failed:`. A third (`firmware-boot/screen`)
+  prints tty2's lines as they change (`mars-vmtest tty2: ...`), which is what a `wait_for`
+  waits on: each page's first key waits for its title. The installed disk then
   starts on the same firmware variables, Secure Boot still on, and passes when it is running
   with Secure Boot on.
 - **Installed boots** start the disks with no medium. The check units in `installed/` reach the

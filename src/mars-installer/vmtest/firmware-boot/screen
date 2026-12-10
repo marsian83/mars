@@ -1,0 +1,27 @@
+import struct
+import sys
+import time
+
+PREFIX = "mars-vmtest tty2: "
+POLL = 0.25
+
+
+def screen():
+    try:
+        with open("/dev/vcsa2", "rb") as attributes:
+            rows, cols = struct.unpack("BB", attributes.read(2))
+        with open("/dev/vcsu2", "rb") as text:
+            cells = text.read(rows * cols * 4).decode("utf-32-le", errors="replace")
+    except OSError:
+        return []
+    return [cells[row * cols:(row + 1) * cols].rstrip() for row in range(rows)]
+
+
+shown = []
+while True:
+    lines = screen()
+    for row, line in enumerate(lines):
+        if line and (row >= len(shown) or shown[row] != line):
+            print(PREFIX + line, flush=True)
+    shown = lines
+    time.sleep(POLL)

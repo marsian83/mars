@@ -5,6 +5,8 @@ use super::case_run::CaseRun;
 use super::installed_boot::CHECKS_DONE_MARK;
 use super::installed_boot::PROMPT_MARK;
 use super::installed_boot::type_line;
+use mars_install_proto::Step;
+
 use crate::findings::Findings;
 use crate::matrix::FirmwareBoot;
 use crate::matrix::FirmwareKeys;
@@ -19,8 +21,8 @@ use crate::report::Verdict;
 
 const UP_MARK: &str = "mars-vmtest: front end up";
 const DOWN_MARK: &str = "mars-vmtest: front end down";
-const INSTALLED_MARK: &str = " finalize done";
-const FAILED_MARK: &str = " failed: ";
+const DONE_WORD: &str = "done";
+const FAILED_WORD: &str = "failed:";
 const FRONT_END_WAIT: Duration = Duration::from_mins(15);
 const STEP_MARK_WAIT: Duration = Duration::from_mins(5);
 const INSTALL_WAIT: Duration = Duration::from_hours(1);
@@ -85,13 +87,11 @@ fn install_through_keys(
         machine.cut_power()?;
         return Ok(false);
     }
-    let finished = machine
-        .serial
-        .wait_for(&[INSTALLED_MARK, FAILED_MARK], INSTALL_WAIT)?;
+    let finished = machine.serial.wait_for_line(install_end, INSTALL_WAIT)?;
     machine.screenshot("install-end")?;
     match finished {
-        Some(0) => run.timings.mark("firmware_to_installed", started),
-        Some(_) => {
+        Some(InstallEnd::Installed) => run.timings.mark("firmware_to_installed", started),
+        Some(InstallEnd::Failed) => {
             findings.note("the install failed (its log is in serial.log)".to_owned());
             machine.cut_power()?;
             return Ok(false);
@@ -104,6 +104,42 @@ fn install_through_keys(
     }
     machine.power_down(POWER_DOWN_WAIT)?;
     Ok(true)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum InstallEnd {
+    Installed,
+    Failed,
+}
+
+fn install_end(line: &str) -> Option<InstallEnd> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    words.windows(3).find_map(|window| {
+        let [seconds, step, verdict] = window else {
+            return None;
+        };
+        let seconds = seconds
+            .strip_prefix('\u{1b}')
+            .map_or(*seconds, |rest| rest.split_once('m').map_or(rest, |(_, after)| after));
+        if seconds.is_empty() || !seconds.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let step = Step::ALL
+            .into_iter()
+            .find(|known| step_name(*known).as_deref() == Some(*step))?;
+        match *verdict {
+            DONE_WORD if step == Step::Finalize => Some(InstallEnd::Installed),
+            FAILED_WORD => Some(InstallEnd::Failed),
+            _ => None,
+        }
+    })
+}
+
+fn step_name(step: Step) -> Option<String> {
+    match serde_json::to_value(step) {
+        Ok(serde_json::Value::String(name)) => Some(name),
+        _ => None,
+    }
 }
 
 fn boot_installed(
@@ -196,4 +232,26 @@ fn walk(
         machine.screenshot(&format!("{name}-{index:02}"))?;
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_step_lines_end_the_install() {
+        assert_eq!(install_end("1765400000 finalize done"), Some(InstallEnd::Installed));
+        assert_eq!(
+            install_end("\u{1b}[0m1765400000 write_image failed: ToolFailed | io"),
+            Some(InstallEnd::Failed)
+        );
+        assert_eq!(
+            install_end("1765400000 write_image failed: ToolFailed | io"),
+            Some(InstallEnd::Failed)
+        );
+        assert_eq!(install_end("1765400000 keys done"), None);
+        assert_eq!(install_end("finishing failed: no disk"), None);
+        assert_eq!(install_end("systemd: mars-foo.service failed: exit-code"), None);
+        assert_eq!(install_end("1765400000 finalize started"), None);
+    }
 }

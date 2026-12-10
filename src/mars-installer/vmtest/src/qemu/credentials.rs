@@ -29,7 +29,7 @@ const INSTALLED_CREDENTIALS: [(&str, &str); 6] = [
     ),
     ("mars-vmtest.check", "check"),
 ];
-const FIRMWARE_BOOT_CREDENTIALS: [(&str, &str); 4] = [
+const FIRMWARE_BOOT_CREDENTIALS: [(&str, &str); 6] = [
     (
         "systemd.extra-unit.mars-vmtest-front-end.service",
         "firmware-boot/mars-vmtest-front-end.service",
@@ -38,6 +38,11 @@ const FIRMWARE_BOOT_CREDENTIALS: [(&str, &str); 4] = [
         "systemd.extra-unit.mars-vmtest-install-log.service",
         "firmware-boot/mars-vmtest-install-log.service",
     ),
+    (
+        "systemd.extra-unit.mars-vmtest-screen.service",
+        "firmware-boot/mars-vmtest-screen.service",
+    ),
+    ("mars-vmtest.screen", "firmware-boot/screen"),
     (
         "systemd.unit-dropin.multi-user.target~mars-vmtest",
         "firmware-boot/multi-user.target.conf",
