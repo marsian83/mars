@@ -43,6 +43,7 @@ impl ExtSuper {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BtrfsSuper {
     pub(crate) device_bytes: u64,
+    pub(crate) devid: u64,
     pub(crate) num_devices: u64,
     pub(crate) bytes_used: u64,
     pub(crate) log_root: u64,
@@ -117,6 +118,7 @@ pub(crate) fn parse_btrfs_super(stdout: &[u8]) -> Option<BtrfsSuper> {
     let flags = |key: &str| u64::from_str_radix(field(key)?.strip_prefix("0x")?, 16).ok();
     Some(BtrfsSuper {
         device_bytes: decimal("dev_item.total_bytes")?,
+        devid: decimal("dev_item.devid")?,
         num_devices: decimal("num_devices")?,
         bytes_used: decimal("bytes_used")?,
         log_root: decimal("log_root")?,
@@ -176,10 +178,11 @@ mod tests {
 
     #[test]
     fn a_btrfs_superblock_is_read() {
-        let text = b"fsid\t\t\tAAAA-1\nbytes_used\t\t100\nlog_root\t\t0\nnum_devices\t\t1\nincompat_flags\t\t0x361\ncompat_ro_flags\t\t0x0\ndev_item.total_bytes\t5000\n";
+        let text = b"fsid\t\t\tAAAA-1\nbytes_used\t\t100\nlog_root\t\t0\nnum_devices\t\t1\nincompat_flags\t\t0x361\ncompat_ro_flags\t\t0x0\ndev_item.total_bytes\t5000\ndev_item.devid\t\t1\n";
         let parsed = parse_btrfs_super(text).unwrap_or_else(|| unreachable!());
         assert_eq!(parsed.fsid, "aaaa-1");
         assert_eq!(parsed.device_bytes, 5000);
         assert_eq!(parsed.incompat_flags, 0x361);
+        assert_eq!(parsed.devid, 1);
     }
 }

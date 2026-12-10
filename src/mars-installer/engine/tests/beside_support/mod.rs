@@ -56,6 +56,7 @@ use tempfile::TempDir;
 pub(crate) const MIB: u64 = 1024 * 1024;
 pub(crate) const GIB: u64 = 1024 * MIB;
 pub(crate) const SECTOR: u64 = 512;
+pub(crate) const BTRFS_DEVID: u64 = 3;
 
 pub(crate) const ESP_TYPE: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 pub(crate) const MSR_TYPE: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
@@ -698,7 +699,7 @@ pub(crate) fn btrfs_super_text(
     total: u64,
 ) -> String {
     format!(
-        "fsid\t\t\t{fsid}\nbytes_used\t\t{used}\nnum_devices\t\t{devices}\nlog_root\t\t{log_root}\nincompat_flags\t\t0x361\ncompat_ro_flags\t\t0x0\ndev_item.total_bytes\t{total}\n"
+        "fsid\t\t\t{fsid}\nbytes_used\t\t{used}\nnum_devices\t\t{devices}\nlog_root\t\t{log_root}\nincompat_flags\t\t0x361\ncompat_ro_flags\t\t0x0\ndev_item.total_bytes\t{total}\ndev_item.devid\t\t{BTRFS_DEVID}\n"
     )
 }
 

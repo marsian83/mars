@@ -5,6 +5,7 @@ use std::sync::PoisonError;
 
 use super::ChildFd;
 use super::Effect;
+use super::Interruption;
 use super::LockedBytes;
 use super::RunError;
 use super::Runner;
@@ -36,6 +37,7 @@ enum Scripted {
 pub struct RecordedCall {
     pub command_line: String,
     pub effect: Effect,
+    pub interruption: Interruption,
     pub input: Option<String>,
     pub secrets: Vec<(ChildFd, SecretKind)>,
     pub secret_stdout: Option<SecretKind>,
@@ -147,6 +149,7 @@ impl Runner for FakeRunner {
             .push(RecordedCall {
                 command_line: call.to_string(),
                 effect: call.effect,
+                interruption: call.interruption,
                 input: call.input.clone(),
                 secrets: call
                     .secrets

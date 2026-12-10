@@ -23,12 +23,6 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 const SETTLE_TIMEOUT: Duration = Duration::from_secs(40);
 const SETTLE_WAIT: &str = "--timeout=30";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TableState {
-    Old,
-    New,
-}
-
 pub(crate) async fn read_gpt<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     disk_path: &str,
@@ -55,19 +49,13 @@ pub(crate) fn entry_of(gpt: &Gpt, shrink: &PlannedShrink) -> Option<GptEntry> {
         .cloned()
 }
 
-pub(crate) fn state_of(gpt: &Gpt, shrink: &PlannedShrink, sector_bytes: u64) -> Option<TableState> {
-    let entry = entry_of(gpt, shrink)?;
-    if Some(entry.first_lba) != sectors(shrink.start_bytes, sector_bytes) {
-        return None;
-    }
-    let end = (entry.last_lba + 1).checked_mul(sector_bytes)?;
-    if end == shrink.old_end_bytes() {
-        Some(TableState::Old)
-    } else if end == shrink.new_end_bytes() {
-        Some(TableState::New)
-    } else {
-        None
-    }
+pub(crate) fn is_as_found(gpt: &Gpt, shrink: &PlannedShrink, sector_bytes: u64) -> bool {
+    let Some(entry) = entry_of(gpt, shrink) else {
+        return false;
+    };
+    let starts_as_found = Some(entry.first_lba) == sectors(shrink.start_bytes, sector_bytes);
+    let ends_as_found = Some(entry.last_lba + 1) == sectors(shrink.old_end_bytes(), sector_bytes);
+    starts_as_found && ends_as_found
 }
 
 pub(crate) async fn edit<R: Runner, D: Devices>(
@@ -125,12 +113,6 @@ pub(crate) fn verify(
             if now != was {
                 return Err(format!("partition {} changed", was.number));
             }
-            if now.first_lba < old_end && now.last_lba + 1 > new_end {
-                return Err(format!(
-                    "partition {} reaches into the freed room",
-                    was.number
-                ));
-            }
             continue;
         }
         let same_identity = now.type_guid == was.type_guid
@@ -148,7 +130,17 @@ pub(crate) fn verify(
             ));
         }
     }
-    Ok(())
+    let in_freed_room = after
+        .entries
+        .iter()
+        .find(|entry| entry.first_lba < old_end && entry.last_lba + 1 > new_end);
+    match in_freed_room {
+        Some(entry) => Err(format!(
+            "partition {} lies in the freed room",
+            entry.number
+        )),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -208,13 +200,20 @@ mod tests {
     }
 
     #[test]
-    fn the_table_state_is_told_by_where_the_partition_ends() {
-        let old = table(50 * MIB_SECTORS - 1);
-        let new = table(30 * MIB_SECTORS - 1);
-        let elsewhere = table(35 * MIB_SECTORS - 1);
-        assert_eq!(state_of(&old, &shrink(), SECTOR), Some(TableState::Old));
-        assert_eq!(state_of(&new, &shrink(), SECTOR), Some(TableState::New));
-        assert_eq!(state_of(&elsewhere, &shrink(), SECTOR), None);
+    fn only_the_partition_as_the_plan_found_it_is_shrunk() {
+        assert!(is_as_found(&table(50 * MIB_SECTORS - 1), &shrink(), SECTOR));
+        assert!(!is_as_found(&table(30 * MIB_SECTORS - 1), &shrink(), SECTOR));
+        assert!(!is_as_found(&table(35 * MIB_SECTORS - 1), &shrink(), SECTOR));
+    }
+
+    #[test]
+    fn a_partition_in_the_freed_room_fails_the_verify() {
+        let overlapping = entry(4, 35 * MIB_SECTORS, 40 * MIB_SECTORS - 1);
+        let mut before = table(50 * MIB_SECTORS - 1);
+        before.entries.push(overlapping.clone());
+        let mut after = table(30 * MIB_SECTORS - 1);
+        after.entries.push(overlapping);
+        assert!(verify(&before, &after, &shrink(), SECTOR).is_err());
     }
 
     #[test]

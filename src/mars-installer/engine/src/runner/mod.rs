@@ -16,6 +16,7 @@ pub use locked_bytes::LockedBytes;
 pub use real::RealRunner;
 pub use tool_call::ChildFd;
 pub use tool_call::Effect;
+pub use tool_call::Interruption;
 pub use tool_call::RunError;
 pub use tool_call::SecretInput;
 pub use tool_call::SecretKind;

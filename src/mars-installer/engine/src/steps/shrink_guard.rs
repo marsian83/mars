@@ -31,12 +31,35 @@ pub(crate) fn write_phase<R: Runner, D: Devices>(
     })
 }
 
+pub(crate) fn shrunk_change(shrink: &PlannedShrink) -> DiskChange {
+    DiskChange::PartitionShrunk {
+        partuuid: shrink.partuuid.clone(),
+        from_bytes: shrink.old_size_bytes,
+        to_bytes: shrink.new_size_bytes,
+    }
+}
+
 pub(crate) fn shrunk_effect(shrink: &PlannedShrink) -> DiskEffect {
     DiskEffect::ChangedSafely {
-        changes: vec![DiskChange::PartitionShrunk {
+        changes: vec![shrunk_change(shrink)],
+    }
+}
+
+pub(crate) fn shrunk_but_neighbour_unverified(shrink: &PlannedShrink) -> DiskEffect {
+    DiskEffect::ChangedSafely {
+        changes: vec![
+            shrunk_change(shrink),
+            DiskChange::NeighbourUnverified {
+                partuuid: shrink.partuuid.clone(),
+            },
+        ],
+    }
+}
+
+pub(crate) fn repaired_effect(shrink: &PlannedShrink) -> DiskEffect {
+    DiskEffect::ChangedSafely {
+        changes: vec![DiskChange::FilesystemRepaired {
             partuuid: shrink.partuuid.clone(),
-            from_bytes: shrink.old_size_bytes,
-            to_bytes: shrink.new_size_bytes,
         }],
     }
 }

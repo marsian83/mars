@@ -11,6 +11,7 @@ use super::StepError;
 use super::StepErrorCode;
 use super::shrink_guard::checked_only_effect;
 use super::shrink_guard::cut_effect;
+use super::shrink_guard::repaired_effect;
 use super::tool;
 use crate::devices::Devices;
 use crate::runner::Runner;
@@ -18,6 +19,8 @@ use crate::runner::ToolCall;
 use crate::scan::linux_fs::read_btrfs_super;
 use crate::scan::linux_fs::read_ext_super;
 use crate::scan::linux_fs::resize2fs_floor;
+use crate::scan::ntfs::DirtyFlag;
+use crate::scan::ntfs::ntfsresize_info_call;
 use crate::scan::ntfs::parse_resize_info;
 
 const NTFSRESIZE: &str = "/usr/bin/ntfsresize";
@@ -38,8 +41,32 @@ const NTFS_SLACK: u64 = 1024 * 1024;
 pub(crate) struct FsNow {
     pub(crate) bytes: u64,
     pub(crate) block_bytes: Option<u64>,
-    pub(crate) fsid: Option<String>,
-    pub(crate) incompat: Option<u64>,
+    pub(crate) btrfs: Option<BtrfsIdentity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BtrfsIdentity {
+    fsid: String,
+    devid: u64,
+    incompat_flags: u64,
+    compat_ro_flags: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum E2fsckExit {
+    Clean,
+    Repaired,
+    Failed,
+}
+
+impl E2fsckExit {
+    fn of(exit_code: i32) -> Self {
+        match exit_code {
+            0 => Self::Clean,
+            1 | 2 => Self::Repaired,
+            _ => Self::Failed,
+        }
+    }
 }
 
 pub(crate) fn at_target(shrink: &PlannedShrink, bytes: u64) -> bool {
@@ -56,16 +83,13 @@ fn refused(refusal: &Refusal, effect: &DiskEffect) -> StepError {
 pub(crate) async fn read_now<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     shrink: &PlannedShrink,
+    dirty: DirtyFlag,
     effect: &DiskEffect,
 ) -> Result<FsNow, StepError> {
     let device = shrink.path.as_str();
     match shrink.fs {
         ShrinkFs::Ntfs => {
-            let info_call = ToolCall::new(
-                NTFSRESIZE,
-                &["--info", "--force", "--no-progress-bar", device],
-                SHORT,
-            );
+            let info_call = ntfsresize_info_call(device, dirty);
             let output = tool::succeeded(&ctx.runner, &info_call, effect).await?;
             let info =
                 parse_resize_info(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| {
@@ -76,8 +100,7 @@ pub(crate) async fn read_now<R: Runner, D: Devices>(
             Ok(FsNow {
                 bytes: info.volume_bytes,
                 block_bytes: None,
-                fsid: None,
-                incompat: None,
+                btrfs: None,
             })
         }
         ShrinkFs::Ext4 => {
@@ -87,8 +110,7 @@ pub(crate) async fn read_now<R: Runner, D: Devices>(
             Ok(FsNow {
                 bytes: sup.fs_bytes(),
                 block_bytes: Some(sup.block_bytes),
-                fsid: None,
-                incompat: None,
+                btrfs: None,
             })
         }
         ShrinkFs::Btrfs => {
@@ -98,8 +120,12 @@ pub(crate) async fn read_now<R: Runner, D: Devices>(
             Ok(FsNow {
                 bytes: sup.device_bytes,
                 block_bytes: None,
-                fsid: Some(sup.fsid),
-                incompat: Some(sup.incompat_flags),
+                btrfs: Some(BtrfsIdentity {
+                    fsid: sup.fsid,
+                    devid: sup.devid,
+                    incompat_flags: sup.incompat_flags,
+                    compat_ro_flags: sup.compat_ro_flags,
+                }),
             })
         }
     }
@@ -137,8 +163,23 @@ async fn prepare_ext<R: Runner, D: Devices>(
             StepError::new(StepErrorCode::DiskChanged, DiskEffect::Untouched)
                 .about("the target is not a whole number of blocks".to_owned())
         })?;
-    let stamp = ToolCall::write(E2FSCK, &["-f", "-p", device], LONG);
-    tool::succeeded(&ctx.runner, &stamp, &checked_only_effect()).await?;
+    let stamp = ToolCall::rewrite_in_place(E2FSCK, &["-f", "-p", device]);
+    let checked = tool::finished(&ctx.runner, &stamp, &checked_only_effect()).await?;
+    match E2fsckExit::of(checked.exit_code) {
+        E2fsckExit::Clean => {}
+        E2fsckExit::Repaired => {
+            let repaired = repaired_effect(shrink);
+            return Err(StepError::tool_failed(&stamp, &checked, repaired)
+                .with_code(StepErrorCode::VerifyFailed));
+        }
+        E2fsckExit::Failed => {
+            return Err(StepError::tool_failed(
+                &stamp,
+                &checked,
+                checked_only_effect(),
+            ));
+        }
+    }
     let floor = resize2fs_floor(&ctx.runner, device, block_bytes).await;
     match floor {
         Some(floor) if floor <= shrink.new_fs_bytes => Ok(()),
@@ -159,14 +200,14 @@ pub(crate) async fn run<R: Runner, D: Devices>(
     match shrink.fs {
         ShrinkFs::Ntfs => {
             let size = shrink.new_fs_bytes.to_string();
-            let resize = ToolCall::write(NTFSRESIZE, &["--size", &size, device], LONG)
+            let resize = ToolCall::rewrite_in_place(NTFSRESIZE, &["--size", &size, device])
                 .with_input("y\n".to_owned());
             tool::succeeded(&ctx.runner, &resize, &cut).await?;
             Ok(())
         }
         ShrinkFs::Ext4 => {
             let size = format!("{}K", shrink.new_fs_bytes / KIB);
-            let resize = ToolCall::write(RESIZE2FS, &[device, &size], LONG);
+            let resize = ToolCall::rewrite_in_place(RESIZE2FS, &[device, &size]);
             tool::succeeded(&ctx.runner, &resize, &cut).await?;
             Ok(())
         }
@@ -191,9 +232,14 @@ async fn run_btrfs<R: Runner, D: Devices>(
         &["-t", "btrfs", "-o", BTRFS_OPTIONS, device, &at],
         SHORT,
     );
+    let devid = before
+        .btrfs
+        .as_ref()
+        .expect("a btrfs filesystem is always read with its identity")
+        .devid;
     tool::succeeded(&ctx.runner, &mount, &DiskEffect::Untouched).await?;
-    let target = format!("1:{}", shrink.new_fs_bytes);
-    let resize = ToolCall::write(BTRFS, &["filesystem", "resize", &target, &at], LONG);
+    let target = format!("{devid}:{}", shrink.new_fs_bytes);
+    let resize = ToolCall::rewrite_in_place(BTRFS, &["filesystem", "resize", &target, &at]);
     let resized = tool::succeeded(&ctx.runner, &resize, &checked_only_effect()).await;
     let flush = ToolCall::write(SYNC, &["-f", &at], SHORT);
     let flushed = tool::succeeded(&ctx.runner, &flush, &cut_effect(true)).await;
@@ -201,8 +247,8 @@ async fn run_btrfs<R: Runner, D: Devices>(
     tool::succeeded(&ctx.runner, &unmount, &cut_effect(false)).await?;
     resized?;
     flushed?;
-    let after = read_now(ctx, shrink, &cut_effect(false)).await?;
-    if after.incompat != before.incompat || after.fsid != before.fsid {
+    let after = read_now(ctx, shrink, DirtyFlag::Refused, &cut_effect(false)).await?;
+    if after.btrfs != before.btrfs {
         return Err(
             StepError::new(StepErrorCode::VerifyFailed, cut_effect(false))
                 .about("mounting the filesystem changed its features".to_owned()),
@@ -229,9 +275,8 @@ pub(crate) async fn still_reads<R: Runner, D: Devices>(
             tool::succeeded(&ctx.runner, &check, effect).await?;
         }
     }
-    let now = read_now(ctx, shrink, effect).await?;
-    let same_identity = now.fsid == before.fsid && now.incompat == before.incompat;
-    if at_target(shrink, now.bytes) && same_identity {
+    let now = read_now(ctx, shrink, DirtyFlag::SetByOurResize, effect).await?;
+    if at_target(shrink, now.bytes) && now.btrfs == before.btrfs {
         Ok(())
     } else {
         Err(StepError::new(StepErrorCode::VerifyFailed, effect.clone())

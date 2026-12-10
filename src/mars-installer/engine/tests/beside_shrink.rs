@@ -9,6 +9,7 @@ mod beside_support;
 use std::sync::Arc;
 
 use beside_support::BTRFS;
+use beside_support::BTRFS_DEVID;
 use beside_support::Ctx;
 use beside_support::ESP_TYPE;
 use beside_support::EXT4;
@@ -25,6 +26,7 @@ use beside_support::ntfs_info;
 use beside_support::part;
 use beside_support::plan_of;
 use beside_support::windows_disk;
+use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::Plan;
 use mars_install_proto::PlanKind;
@@ -36,6 +38,7 @@ use mars_installd::journal::NvramRecord;
 use mars_installd::journal::Phase;
 use mars_installd::plan::ChosenDisk;
 use mars_installd::plan::check_shrink_now;
+use mars_installd::runner::Interruption;
 use mars_installd::state::ShrinkTarget;
 use mars_installd::steps::StepError;
 use mars_installd::steps::StepErrorCode;
@@ -198,7 +201,6 @@ fn ntfs_shrinking() -> Shrinking {
     let new_fs = shrinking.shrink().new_fs_bytes;
     let runner = &mut shrinking.ctx.runner;
     let info = format!("/usr/bin/ntfsresize --info --force --no-progress-bar {WINDOWS_DEVICE}");
-    runner.reply(&info, 0, &ntfs_info(100 * GIB, 40 * GIB));
     runner.reply(
         &format!("/usr/bin/ntfsresize --no-action --size {new_fs} {WINDOWS_DEVICE}"),
         0,
@@ -286,7 +288,7 @@ fn script_btrfs_resize(shrinking: &mut Shrinking) {
         0,
         "",
     );
-    let resize = format!("/usr/bin/btrfs filesystem resize 1:{new_fs} {at}");
+    let resize = format!("/usr/bin/btrfs filesystem resize {BTRFS_DEVID}:{new_fs} {at}");
     runner.reply(&resize, 0, "");
     runner.reply_after(
         &resize,
@@ -348,7 +350,7 @@ fn a_btrfs_shrink_resizes_while_mounted_and_unmounts_before_the_partition() {
     let at = shrinking.rig.path("neighbour-mount").display().to_string();
     let order = shrinking.order_of(&[
         &format!(
-            "/usr/bin/btrfs filesystem resize 1:{} {at}",
+            "/usr/bin/btrfs filesystem resize {BTRFS_DEVID}:{} {at}",
             shrink.new_fs_bytes
         ),
         &format!("/usr/bin/umount {at}"),
@@ -361,12 +363,14 @@ fn a_btrfs_shrink_resizes_while_mounted_and_unmounts_before_the_partition() {
 }
 
 #[test]
-fn a_second_run_after_a_finished_shrink_writes_nothing() {
+fn a_partition_already_shrunk_is_not_shrunk_again() {
     let shrinking = ntfs_shrinking();
     let shrink = shrinking.shrink();
     shrinking.run().unwrap();
     let after_first = shrinking.entries();
-    shrinking.run().unwrap();
+    let again = shrinking.run().unwrap_err();
+    assert_eq!(again.code, StepErrorCode::DiskChanged);
+    assert_eq!(again.disk_effect, DiskEffect::Untouched);
     assert_eq!(
         shrinking.times_run(&ntfs_resize_key(shrink.new_fs_bytes)),
         1
@@ -376,22 +380,84 @@ fn a_second_run_after_a_finished_shrink_writes_nothing() {
 }
 
 #[test]
-fn a_run_cut_off_before_the_table_edit_finishes_the_table_without_shrinking_again() {
-    let mut shrinking = ntfs_shrinking();
-    let before = shrinking.entries();
+fn every_resize_of_the_neighbour_runs_to_its_end() {
+    for shrinking in [ntfs_shrinking(), ext_shrinking(), btrfs_shrinking()] {
+        shrinking.run().unwrap();
+        let rewrites: Vec<String> = shrinking
+            .ctx
+            .runner
+            .calls()
+            .into_iter()
+            .filter(|call| call.interruption == Interruption::Never)
+            .map(|call| call.command_line)
+            .collect();
+        let resizes = rewrites
+            .iter()
+            .filter(|line| line.contains("resize") && !line.contains("--no-action"))
+            .count();
+        assert_eq!(resizes, 1, "{rewrites:?}");
+    }
+}
+
+#[test]
+fn an_ext4_check_that_repaired_the_filesystem_stops_the_shrink() {
+    let mut shrinking = ext_shrinking();
     let shrink = shrinking.shrink();
-    shrinking.ctx.runner.time_out(&table_edit_key(&shrink));
-    let cut = shrinking.run().unwrap_err();
-    assert_eq!(cut.code, StepErrorCode::ToolFailed);
-    assert_eq!(shrinking.entries(), before);
-    shrinking.ctx.runner.reply(&table_edit_key(&shrink), 0, "");
-    shrinking.run().unwrap();
+    shrinking
+        .ctx
+        .runner
+        .reply("/usr/bin/e2fsck -f -p /dev/vda2", 1, "");
+    let error = shrinking.run().unwrap_err();
+    assert_eq!(error.code, StepErrorCode::VerifyFailed);
     assert_eq!(
-        shrinking.times_run(&ntfs_resize_key(shrink.new_fs_bytes)),
-        1
+        error.disk_effect,
+        DiskEffect::ChangedSafely {
+            changes: vec![DiskChange::FilesystemRepaired {
+                partuuid: shrink.partuuid.clone()
+            }],
+        }
     );
-    assert_eq!(shrinking.times_run(&table_edit_key(&shrink)), 2);
-    shrinking.assert_only_the_shrunk_partition_moved(&before);
+    assert_eq!(
+        shrinking.times_run(&format!(
+            "/usr/bin/resize2fs {LINUX_DEVICE} {}K",
+            shrink.new_fs_bytes / 1024
+        )),
+        0
+    );
+}
+
+#[test]
+fn a_neighbour_that_does_not_read_back_after_the_shrink_is_not_called_safe() {
+    let mut shrinking = ext_shrinking();
+    let shrink = shrinking.shrink();
+    shrinking
+        .ctx
+        .runner
+        .reply("/usr/bin/e2fsck -f -n /dev/vda2", 4, "");
+    let error = shrinking.run().unwrap_err();
+    let DiskEffect::ChangedSafely { changes } = error.disk_effect else {
+        panic!("{:?}", error.disk_effect);
+    };
+    assert!(changes.contains(&DiskChange::NeighbourUnverified {
+        partuuid: shrink.partuuid.clone()
+    }));
+}
+
+#[test]
+fn a_btrfs_mount_that_changed_its_read_only_features_fails_the_shrink() {
+    let mut shrinking = btrfs_shrinking();
+    let new_fs = shrinking.shrink().new_fs_bytes;
+    let at = shrinking.rig.path("neighbour-mount").display().to_string();
+    let changed = btrfs_super_text("AAAA-1", 1, 0, 10 * GIB, new_fs)
+        .replace("compat_ro_flags\t\t0x0", "compat_ro_flags\t\t0x3");
+    shrinking.ctx.runner.reply_after(
+        &format!("/usr/bin/btrfs filesystem resize {BTRFS_DEVID}:{new_fs} {at}"),
+        "/usr/bin/btrfs inspect-internal dump-super /dev/vda2",
+        0,
+        &changed,
+    );
+    let error = shrinking.run().unwrap_err();
+    assert_eq!(error.code, StepErrorCode::VerifyFailed);
 }
 
 #[test]

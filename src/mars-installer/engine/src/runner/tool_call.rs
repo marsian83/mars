@@ -11,6 +11,12 @@ pub enum Effect {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interruption {
+    OnTimeoutOrDrop,
+    Never,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecretKind {
     TemporaryKey,
     Passphrase,
@@ -38,6 +44,7 @@ pub struct ToolCall<'secret> {
     pub args: Vec<String>,
     pub timeout: Duration,
     pub effect: Effect,
+    pub interruption: Interruption,
     pub input: Option<String>,
     pub secrets: Vec<SecretInput<'secret>>,
     pub secret_stdout: Option<SecretKind>,
@@ -84,6 +91,7 @@ impl<'secret> ToolCall<'secret> {
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
             timeout,
             effect: Effect::Reads,
+            interruption: Interruption::OnTimeoutOrDrop,
             input: None,
             secrets: Vec::new(),
             secret_stdout: None,
@@ -95,6 +103,14 @@ impl<'secret> ToolCall<'secret> {
         Self {
             effect: Effect::Writes,
             ..Self::new(program, args, timeout)
+        }
+    }
+
+    #[must_use]
+    pub fn rewrite_in_place(program: &'static str, args: &[&str]) -> Self {
+        Self {
+            interruption: Interruption::Never,
+            ..Self::write(program, args, Duration::MAX)
         }
     }
 

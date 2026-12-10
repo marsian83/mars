@@ -53,12 +53,18 @@ impl NtfsFacts {
     }
 }
 
-pub(crate) fn ntfsresize_info_call(device: &str) -> ToolCall<'static> {
-    ToolCall::new(
-        NTFSRESIZE,
-        &["--info", "--no-progress-bar", device],
-        NTFS_TIMEOUT,
-    )
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DirtyFlag {
+    Refused,
+    SetByOurResize,
+}
+
+pub(crate) fn ntfsresize_info_call(device: &str, dirty: DirtyFlag) -> ToolCall<'static> {
+    let args: &[&str] = match dirty {
+        DirtyFlag::Refused => &["--info", "--no-progress-bar", device],
+        DirtyFlag::SetByOurResize => &["--info", "--force", "--no-progress-bar", device],
+    };
+    ToolCall::new(NTFSRESIZE, args, NTFS_TIMEOUT)
 }
 
 pub(crate) async fn read_ntfs_facts<R: Runner>(runner: &R, device: &str) -> NtfsFacts {
@@ -75,7 +81,7 @@ pub(crate) async fn read_ntfs_facts<R: Runner>(runner: &R, device: &str) -> Ntfs
 }
 
 async fn read_resize_info<R: Runner>(runner: &R, device: &str) -> (Option<NtfsResizeInfo>, bool) {
-    let Some(ran) = run_bytes(runner, &ntfsresize_info_call(device)).await else {
+    let Some(ran) = run_bytes(runner, &ntfsresize_info_call(device, DirtyFlag::Refused)).await else {
         return (None, false);
     };
     let text = ran.text();

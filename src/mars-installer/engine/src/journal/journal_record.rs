@@ -21,7 +21,6 @@ pub enum Phase {
     Preflight,
     ShrinkPlanned,
     ShrinkRunning,
-    ShrinkChecked,
     ShrinkFsDone,
     ShrinkDone,
     PartitionsPlanned,

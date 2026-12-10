@@ -1,11 +1,13 @@
 use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::PlanBody;
+use mars_install_proto::Step;
 use mars_install_proto::UnfinishedAction;
 
 use super::StepError;
 use super::StepErrorCode;
 use super::ToolFailure;
+use super::shrink_guard::shrunk_change;
 use crate::journal::EspWritten;
 use crate::runner::RunError;
 use crate::runner::ToolCall;
@@ -50,6 +52,10 @@ impl StepError {
         }
     }
 
+    pub(crate) fn with_code(self, code: StepErrorCode) -> Self {
+        Self { code, ..self }
+    }
+
     pub(crate) fn about(mut self, what: String) -> Self {
         self.tool = Some(ToolFailure {
             call: what,
@@ -66,19 +72,44 @@ pub(crate) fn erased_and_unfinished() -> DiskEffect {
     }
 }
 
-pub(crate) fn changed_beside(
+pub(crate) fn told_for_plan(
+    step: Step,
+    error: StepError,
     plan: &PlanBody,
     windows_esp: Option<&EspWritten>,
-) -> Option<DiskEffect> {
+) -> StepError {
+    if !writes_only_inside_our_partitions(step) {
+        return error;
+    }
+    match changed_beside(plan, windows_esp) {
+        Some(changed) => StepError {
+            disk_effect: changed,
+            ..error
+        },
+        None => error,
+    }
+}
+
+fn writes_only_inside_our_partitions(step: Step) -> bool {
+    match step {
+        Step::Format
+        | Step::WriteImage
+        | Step::Keys
+        | Step::ApplyAnswers
+        | Step::MachinePackages
+        | Step::BootSetup
+        | Step::Checks => true,
+        Step::Preflight
+        | Step::Shrink
+        | Step::Partition
+        | Step::FirmwareEntry
+        | Step::Finalize => false,
+    }
+}
+
+fn changed_beside(plan: &PlanBody, windows_esp: Option<&EspWritten>) -> Option<DiskEffect> {
     let beside = plan.beside.as_ref()?;
-    let shrunk = beside
-        .shrink
-        .iter()
-        .map(|shrink| DiskChange::PartitionShrunk {
-            partuuid: shrink.partuuid.clone(),
-            from_bytes: shrink.old_size_bytes,
-            to_bytes: shrink.new_size_bytes,
-        });
+    let shrunk = beside.shrink.iter().map(shrunk_change);
     let created = plan
         .partitions
         .iter()
@@ -99,6 +130,12 @@ pub(crate) fn changed_beside(
 pub(crate) fn complete_but_not_started() -> DiskEffect {
     DiskEffect::Unfinished {
         next_boot_offers: vec![UnfinishedAction::Finish, UnfinishedAction::Leave],
+    }
+}
+
+pub(crate) fn startup_order_may_have_changed() -> DiskEffect {
+    DiskEffect::ChangedSafely {
+        changes: vec![DiskChange::StartupOrderMayHaveChanged],
     }
 }
 
@@ -177,9 +214,26 @@ mod tests {
         }
     }
 
+    fn generic_failure() -> StepError {
+        StepError::new(StepErrorCode::ToolFailed, erased_and_unfinished())
+    }
+
     #[test]
     fn a_whole_disk_plan_has_no_beside_account() {
-        assert_eq!(changed_beside(&plan(None), None), None);
+        let told = told_for_plan(Step::Format, generic_failure(), &plan(None), None);
+        assert_eq!(told.disk_effect, erased_and_unfinished());
+    }
+
+    #[test]
+    fn a_shrink_failure_keeps_its_own_account_even_when_it_reads_like_the_generic_one() {
+        let beside = BesidePlan {
+            boot: BootPlace::OwnEsp,
+            shrink: Some(shrink()),
+            neighbours: Vec::new(),
+            kept: Vec::new(),
+        };
+        let told = told_for_plan(Step::Shrink, generic_failure(), &plan(Some(beside)), None);
+        assert_eq!(told.disk_effect, erased_and_unfinished());
     }
 
     #[test]
@@ -201,10 +255,15 @@ mod tests {
             }],
             before: BTreeMap::new(),
         };
-        let told = changed_beside(&plan(Some(beside)), Some(&written));
+        let told = told_for_plan(
+            Step::Checks,
+            generic_failure(),
+            &plan(Some(beside)),
+            Some(&written),
+        );
         assert_eq!(
-            told,
-            Some(DiskEffect::ChangedSafely {
+            told.disk_effect,
+            DiskEffect::ChangedSafely {
                 changes: vec![
                     DiskChange::PartitionShrunk {
                         partuuid: "w3".to_owned(),
@@ -221,7 +280,7 @@ mod tests {
                         path: "EFI/systemd/systemd-bootx64.efi".to_owned()
                     },
                 ],
-            })
+            }
         );
     }
 }

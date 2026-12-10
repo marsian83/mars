@@ -8,6 +8,7 @@ use tokio::process::Child;
 use tokio::process::Command;
 use tokio::time;
 
+use super::Interruption;
 use super::LockedBytes;
 use super::RunError;
 use super::Runner;
@@ -46,17 +47,20 @@ impl Runner for RealRunner {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .kill_on_drop(call.interruption == Interruption::OnTimeoutOrDrop);
         pipes.hand_to(&mut command);
         let mut child = command.spawn().map_err(spawn_error)?;
         drop(pipes);
-        let collected = time::timeout(call.timeout, collect(&mut child, call))
-            .await
-            .map_err(|_| RunError::TimedOut {
-                call: call.to_string(),
-                timeout: call.timeout,
-            })?
-            .map_err(spawn_error)?;
+        let collected = match call.interruption {
+            Interruption::OnTimeoutOrDrop => time::timeout(call.timeout, collect(&mut child, call))
+                .await
+                .map_err(|_| RunError::TimedOut {
+                    call: call.to_string(),
+                    timeout: call.timeout,
+                })?,
+            Interruption::Never => collect(&mut child, call).await,
+        }
+        .map_err(spawn_error)?;
         let exit_code = collected.status.code().ok_or_else(|| RunError::Signalled {
             call: call.to_string(),
         })?;

@@ -6,7 +6,6 @@ use super::Prepared;
 use super::StepContext;
 use super::StepError;
 use super::StepErrorCode;
-use super::beside_disk::scanned_disk_now;
 use super::preflight::ConfirmedWholeDisk;
 use super::preflight::hold_inhibitor;
 use super::preflight::make_writable;
@@ -15,7 +14,6 @@ use super::preflight::snapshot_now;
 use super::preflight::untouched;
 use super::shrink_guard::power_error;
 use super::shrink_table;
-use super::shrink_table::TableState;
 use crate::devices::Devices;
 use crate::journal::InstallId;
 use crate::journal::InstallMode;
@@ -41,11 +39,12 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
             "a whole-disk plan is prepared by preflight",
         ));
     };
-    let (disk, disk_guid, already_shrunk) = judged_disk(ctx, state, plan, chosen).await?;
+    let judged = rejudge_beside(ctx, state, plan, chosen).await?;
+    let disk = judged.disk;
     let kept = kept_entries(ctx, &disk, beside).await?;
     nvram_writes_work(&*ctx.efivars)
         .map_err(|error| untouched(StepErrorCode::FirmwareRefused, &error.to_string()))?;
-    if beside.shrink.is_some() && !already_shrunk {
+    if beside.shrink.is_some() {
         mains_power(&ctx.system.power_supplies)
             .map_err(|refusal| power_error(&refusal, DiskEffect::Untouched))?;
     }
@@ -57,7 +56,7 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
     }
     let record = NvramRecord {
         install_id: InstallId::random(),
-        disk_guid,
+        disk_guid: judged.disk_guid,
         mode: InstallMode::Beside,
         phase: Phase::Preflight,
         shrink: beside.shrink.clone(),
@@ -104,28 +103,4 @@ async fn kept_entries<R: Runner, D: Devices>(
             "the partitions on the disk are not the ones the plan keeps",
         ))
     }
-}
-
-async fn judged_disk<R: Runner, D: Devices>(
-    ctx: &StepContext<R, D>,
-    state: &BesideState,
-    plan: &Plan,
-    chosen: &ChosenDisk,
-) -> Result<(ScannedDisk, String, bool), StepError> {
-    let untouched = DiskEffect::Untouched;
-    let shrink = plan
-        .body
-        .beside
-        .as_ref()
-        .and_then(|beside| beside.shrink.as_ref());
-    if let Some(shrink) = shrink {
-        let disk = scanned_disk_now(ctx, plan, chosen, &untouched).await?;
-        let gpt = shrink_table::read_gpt(ctx, &disk.view.path, &untouched).await?;
-        let sector = disk.view.logical_sector_bytes;
-        if shrink_table::state_of(&gpt, shrink, sector) == Some(TableState::New) {
-            return Ok((disk, gpt.disk_guid.to_string(), true));
-        }
-    }
-    let judged = rejudge_beside(ctx, state, plan, chosen).await?;
-    Ok((judged.disk, judged.disk_guid, false))
 }
