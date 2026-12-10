@@ -26,7 +26,7 @@ use accounts::Accounts;
 const FAMILY: &str = "users/*";
 const BURST_GAP: Duration = Duration::from_millis(50);
 
-pub(super) struct Users;
+pub struct Users;
 
 impl Module for Users {
     fn id(&self) -> &'static str {

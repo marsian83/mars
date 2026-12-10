@@ -14,6 +14,7 @@ mars-core-keyring.workspace = true
 mars-core-media.workspace = true
 mars-core-secureboot.workspace = true
 mars-core-startup.workspace = true
+mars-core-users.workspace = true
 mars-core-vpn.workspace = true
 mars-core-wifi.workspace = true
 mars-core-proto.workspace = true

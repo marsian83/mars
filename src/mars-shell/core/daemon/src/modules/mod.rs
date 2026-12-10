@@ -58,7 +58,6 @@ mod test;
 pub(super) mod theme;
 mod trash;
 mod undone;
-mod users;
 mod viewer;
 pub(super) mod wallpaper;
 mod welcome;
@@ -74,6 +73,7 @@ use mars_core_keyring::modules::keyring;
 use mars_core_media::modules::media;
 use mars_core_secureboot::modules::secureboot;
 use mars_core_startup::modules::startup;
+use mars_core_users::modules::users;
 use mars_core_vpn::modules::vpn;
 use mars_core_wifi::modules::wifi;
 
