@@ -22,7 +22,7 @@ InstallStep {
             flow.next()
             return
         }
-        flow.request(step, "recovery_key_saved", {}, flow.steps[flow.index + 1])
+        flow.saveRecoveryKey(step)
     }
 
     Column {

@@ -120,10 +120,9 @@ void EngineClient::onReadable()
             QTimer::singleShot(0, this, &EngineClient::onReadable);
             return;
         }
-        QByteArray line = m_socket.readLine(kLongestLineBytes);
+        const QByteArray line = m_socket.readLine(kLongestLineBytes);
         QJsonParseError error;
         const QJsonDocument document = QJsonDocument::fromJson(line, &error);
-        line.fill('\0');
         if (!document.isObject()) {
             engineLog(u"not a message: "_s + error.errorString());
             continue;
@@ -261,7 +260,6 @@ void EngineClient::forgetRecoveryKey()
 {
     if (m_recoveryKey.isEmpty())
         return;
-    m_recoveryKey.fill(QChar(u'\0'));
     m_recoveryKey.clear();
     Q_EMIT recoveryKeyChanged();
 }
@@ -272,7 +270,6 @@ void EngineClient::write(const QVariantMap &message)
         QJsonDocument(QJsonObject::fromVariantMap(message)).toJson(QJsonDocument::Compact);
     line += '\n';
     m_socket.write(line);
-    line.fill('\0');
 }
 
 void EngineClient::setMap(QVariantMap &member, const QVariantMap &value,

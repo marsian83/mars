@@ -105,6 +105,9 @@ InstallStep {
         const left = option.part.size_bytes - flow.marsBytes
         return [{ name: option.name, value: left, text: Format.bytes(left), look: "medium" }, mars, other]
     }
+    function roomOf(items: list<Item>, gap: real): real {
+        return items.reduce((sum, item) => item.visible ? sum + item.height + gap : sum, 0)
+    }
     function chooseDiskFrom(button: Item): void {
         flow.menu.under(button, disks.map(entry => [`${entry.model} · ${Format.bytes(entry.size_bytes)}`, () => page.pickDisk(entry.id),
                                                     entry.id === flow.diskId ? "checked" : "unchecked"]),
@@ -130,6 +133,7 @@ InstallStep {
     }
 
     Column {
+        id: body
         width: page.bodyWidth
         spacing: Tokens.gap
 
@@ -142,6 +146,7 @@ InstallStep {
             onClicked: page.chooseDiskFrom(diskButton)
         }
         SplitBar {
+            id: splitBar
             width: parent.width
             visible: parts.length > 0
             parts: page.barParts()
@@ -151,6 +156,7 @@ InstallStep {
             entries: page.options
             chosen: page.flow.option
             name: page.title
+            maxHeight: page.bodyHeight - page.roomOf([diskButton, splitBar, checkRow, settings, problemLine], body.spacing)
             titleOf: entry => entry.title
             subOf: entry => entry.sub
             usableOf: entry => entry.usable
@@ -159,6 +165,7 @@ InstallStep {
             onEntered: page.proceed()
         }
         Row {
+            id: checkRow
             visible: page.needsCheck
             spacing: Tokens.gap
             Button {
@@ -182,6 +189,7 @@ InstallStep {
             }
         }
         Group {
+            id: settings
             width: parent.width
             visible: page.options.length > 0
 
@@ -211,6 +219,7 @@ InstallStep {
             }
         }
         Txt {
+            id: problemLine
             width: parent.width
             visible: page.problem !== ""
             role: "danger"

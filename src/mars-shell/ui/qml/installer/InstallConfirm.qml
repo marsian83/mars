@@ -8,11 +8,12 @@ InstallStep {
     readonly property var plan: message.plan ?? null
     readonly property string word: plan?.typed_word ?? ""
     readonly property bool asksTick: !!message.bitlocker_ack
-    readonly property var disk: flow.disks.find(entry => entry.id === flow.diskId) ?? null
-    readonly property bool shrinking: flow.option.startsWith("shrink:")
-    readonly property bool erasing: flow.option === "whole"
-    readonly property var shrunk: shrinking ? (disk?.partitions ?? []).find(part => `shrink:${part.number}` === flow.option) ?? null : null
-    readonly property string shrunkName: shrunk ? InstallerCodeWords.contentsName(shrunk) : ""
+    readonly property var shrink: plan?.beside?.shrink ?? null
+    readonly property bool shrinking: shrink !== null
+    readonly property bool erasing: !!plan && !plan.beside
+    readonly property var shrunkPart: shrinking ? (flow.disks.find(entry => entry.id === plan.disk)?.partitions ?? []).find(part => part.number === shrink.partition) ?? null : null
+    readonly property string shrunkName: !shrinking ? "" : shrunkPart ? InstallerCodeWords.contentsName(shrunkPart) : shrink.path
+    readonly property real marsBytes: flow.plannedMarsBytes
     readonly property var lost: plan?.lost ?? []
     readonly property var lostShown: lost.length <= Tokens.installerLostShown ? lost : lost.slice(0, Tokens.installerLostShown - 1)
     readonly property string typed: typedField.text
@@ -23,11 +24,10 @@ InstallStep {
     readonly property string encrypted: plan?.encrypt ? InstallerWords.confirm.encrypted : InstallerWords.confirm.notEncrypted
 
     function barParts(): var {
-        const mars = { name: InstallerWords.disk.mars, value: flow.marsBytes, text: Format.bytes(flow.marsBytes), look: "strong" }
-        if (!shrunk)
+        const mars = { name: InstallerWords.disk.mars, value: marsBytes, text: Format.bytes(marsBytes), look: "strong" }
+        if (!shrinking)
             return [mars]
-        const left = shrunk.size_bytes - flow.marsBytes
-        return [{ name: shrunkName, value: left, text: Format.bytes(left), look: "medium" }, mars]
+        return [{ name: shrunkName, value: shrink.new_size_bytes, text: Format.bytes(shrink.new_size_bytes), look: "medium" }, mars]
     }
     function refusePaste(event: var): void {
         if (event.matches(StandardKey.Paste) || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) {
@@ -110,20 +110,20 @@ InstallStep {
         Group {
             width: parent.width
             SettingsRow {
-                visible: !!page.shrunk
+                visible: page.shrinking
                 lead: Tokens.glyphDrive
-                title: page.shrunk ? InstallerWords.confirm.shrinks(page.shrunkName, Format.bytes(page.shrunk.size_bytes),
-                                                           Format.bytes(page.shrunk.size_bytes - page.flow.marsBytes)) : ""
+                title: page.shrinking ? InstallerWords.confirm.shrinks(page.shrunkName, Format.bytes(page.shrink.old_size_bytes),
+                                                               Format.bytes(page.shrink.new_size_bytes)) : ""
             }
             SettingsRow {
                 lead: Tokens.glyphLocked
-                title: InstallerWords.confirm.gets(Format.bytes(page.flow.marsBytes))
+                title: InstallerWords.confirm.gets(Format.bytes(page.marsBytes))
                 value: page.encrypted
             }
         }
         Txt {
             width: parent.width
-            visible: !!page.shrunk
+            visible: page.shrinking
             role: "caption"
             wrapMode: Text.Wrap
             text: InstallerWords.confirm.power

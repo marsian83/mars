@@ -12,7 +12,11 @@ InstallStep {
         if (to < 0 || to >= themes.length)
             return
         flow.chooseTheme(themes[to].id)
-        cards.itemAt(to)?.forceActiveFocus()
+        const card = cards.itemAt(to)
+        if (!card)
+            return
+        card.forceActiveFocus()
+        shelf.showWhole(card, false)
     }
 
     title: InstallerWords.look.title
@@ -27,7 +31,7 @@ InstallStep {
 
         FocusScope {
             width: parent.width
-            height: grid.height
+            height: shelf.height
             Accessible.role: Accessible.List
             Accessible.name: InstallerWords.look.list
             Keys.onPressed: event => {
@@ -39,32 +43,39 @@ InstallStep {
                 }
             }
 
-            ChoiceGrid {
-                id: grid
+            ScrollBox {
+                id: shelf
                 width: parent.width
-                count: page.themes.length
+                maxHeight: page.bodyHeight - (problemLine.visible ? problemLine.height + Tokens.gap : 0)
 
-                Repeater {
-                    id: cards
-                    model: page.themes
+                ChoiceGrid {
+                    id: grid
+                    width: parent.width
+                    count: page.themes.length
 
-                    SchemeCard {
-                        required property var modelData
-                        width: grid.cardWidth
-                        name: modelData.name
-                        colors: modelData.colors
-                        chosen: modelData.id === page.flow.themeId
-                        activeFocusOnTab: chosen
-                        Accessible.role: Accessible.RadioButton
-                        Accessible.name: modelData.name
-                        Accessible.checkable: true
-                        Accessible.checked: chosen
-                        onPicked: page.flow.chooseTheme(modelData.id)
+                    Repeater {
+                        id: cards
+                        model: page.themes
+
+                        SchemeCard {
+                            required property var modelData
+                            width: grid.cardWidth
+                            name: modelData.name
+                            colors: modelData.colors
+                            chosen: modelData.id === page.flow.themeId
+                            activeFocusOnTab: chosen
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: modelData.name
+                            Accessible.checkable: true
+                            Accessible.checked: chosen
+                            onPicked: page.flow.chooseTheme(modelData.id)
+                        }
                     }
                 }
             }
         }
         Txt {
+            id: problemLine
             width: parent.width
             visible: page.problem !== ""
             role: "danger"

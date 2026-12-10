@@ -8,13 +8,15 @@ QtObject {
     readonly property var repair: flow.state.repair ?? null
     readonly property string taskState: repair?.task?.status?.state ?? ""
     readonly property bool terminalOpen: repair?.terminal?.open === true
+    readonly property var terminalFailure: repair?.terminal?.failed ?? null
     property string restart: ""
+    readonly property bool restarting: (restart !== "" && taskState === "done") || flow.busyWith === "power"
     property string disk: ""
     readonly property var mars: (repair?.found ?? []).find(mars => mars.disk === (repair?.unlocked?.disk ?? disk)) ?? null
     readonly property string backTo: flow.step === "repair" ? (repair?.looking ? "" : "leave")
         : flow.step === "repairUnlock" ? "repair"
         : flow.step === "repairUndo" || flow.step === "repairReinstall" ? "repairActions"
-        : flow.step === "repairTask" && taskState !== "running" && restart !== "asked" ? "repairActions"
+        : flow.step === "repairTask" && taskState !== "running" && !restarting ? "repairActions"
         : ""
 
     function send(action: var, to: string): void {
@@ -28,8 +30,11 @@ QtObject {
         send({ kind: "leave" }, "")
     }
     function order(action: var): void {
-        restart = action.when === "now" ? "whenDone" : ""
+        restart = action.when === "now" ? "itself" : ""
         send(action, "repairTask")
+    }
+    function closeTerminal(): void {
+        send({ kind: "close_terminal" }, "")
     }
     function askRestart(): void {
         restart = "asked"
@@ -43,6 +48,4 @@ QtObject {
     function place(): string {
         return repair?.task ? "repairTask" : repair?.unlocked ? "repairActions" : "repair"
     }
-
-    onTaskStateChanged: if (taskState === "done" && restart === "whenDone") askRestart()
 }

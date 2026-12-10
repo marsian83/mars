@@ -14,6 +14,7 @@ Column {
     property var glyphOf: entry => ""
     property var usableOf: entry => true
     property var noteOf: entry => ""
+    property real maxHeight: Infinity
     readonly property var chosenEntry: entries.find(entry => list.idOf(entry) === list.chosen) ?? null
     signal chose(var entry)
     signal entered()
@@ -31,13 +32,17 @@ Column {
         RowGroup {
             id: choices
             width: list.width
-            height: column.implicitHeight
+            height: rows.implicitHeight
             Accessible.name: list.name
-            onMoved: row => row.clicked()
+            onMoved: row => {
+                rows.showWhole(row, false)
+                row.clicked()
+            }
 
-            Column {
-                id: column
+            ScrollBox {
+                id: rows
                 width: parent.width
+                maxHeight: list.maxHeight - (note.visible ? note.height + list.spacing : 0)
 
                 Repeater {
                     model: list.entries
@@ -58,6 +63,7 @@ Column {
         }
     }
     ChoiceNote {
+        id: note
         width: list.width
         refused: list.chosenEntry !== null && !list.usableOf(list.chosenEntry)
         text: list.chosenEntry !== null ? list.noteOf(list.chosenEntry) : ""

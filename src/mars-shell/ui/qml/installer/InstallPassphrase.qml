@@ -7,7 +7,9 @@ InstallStep {
     readonly property var strength: flow.strength
     readonly property bool measured: strength.score !== undefined
     readonly property bool weak: measured && strength.weak === true
-    readonly property int untypable: measured ? (strength.untypable ?? []).length : 0
+    readonly property int untypable: measured && !flow.samePass ? (strength.untypable ?? []).length : 0
+    readonly property bool warned: flow.warnedWeak || flow.warnedUntypable
+    readonly property bool warningsShown: (!weak || flow.warnedWeak) && (untypable === 0 || flow.warnedUntypable)
     readonly property bool kept: flow.passphrase === "" && !flow.samePass && flow.answers.settled(step) && !flow.state.passphrase_same_as_login
     readonly property bool mismatch: flow.passphraseRepeat !== "" && flow.passphrase !== flow.passphraseRepeat
                                      && flow.passphraseRepeat.length >= flow.passphrase.length
@@ -15,18 +17,20 @@ InstallStep {
 
     title: InstallerWords.passphrase.title
     line: InstallerWords.passphrase.line(flow.keyboard?.startsAsUs ? InstallerWords.keyboard.us : flow.keyboard?.name ?? "")
-    nextText: flow.passphraseWarned ? InstallerWords.passphrase.anyway : InstallerWords.next
-    nextTone: flow.passphraseWarned ? "danger" : ""
+    nextText: warned ? InstallerWords.passphrase.anyway : InstallerWords.next
+    nextTone: warned ? "danger" : ""
     nextEnabled: flow.samePass || typed || kept
     nextWhy: InstallerWords.passphrase.typeTwice
     first: sameLine
     onProceeded: {
-        if (!flow.samePass && (weak || untypable > 0) && !flow.passphraseWarned) {
-            flow.passphraseWarned = true
+        if (!warningsShown) {
+            flow.warnedWeak = weak
+            flow.warnedUntypable = untypable > 0
             return
         }
         flow.next()
     }
+    Component.onCompleted: if (flow.samePass && !measured) flow.measure()
 
     Timer {
         id: wait
@@ -49,7 +53,12 @@ InstallStep {
                 values: ({ same: page.flow.samePass })
                 act: (change, done) => {
                     page.flow.samePass = change.same
+                    page.flow.strength = ({})
+                    page.flow.warnedWeak = false
+                    page.flow.warnedUntypable = false
                     page.flow.setProblem(page.step, "")
+                    if (change.same)
+                        page.flow.measure()
                     done(true, null)
                 }
             }
@@ -68,7 +77,8 @@ InstallStep {
                 onEdited: text => {
                     page.flow.passphrase = text
                     page.flow.strength = ({})
-                    page.flow.passphraseWarned = false
+                    page.flow.warnedWeak = false
+                    page.flow.warnedUntypable = false
                     wait.restart()
                 }
             }
@@ -84,14 +94,14 @@ InstallStep {
         }
         StrengthMeter {
             width: parent.width
-            visible: !page.flow.samePass
+            visible: !page.flow.samePass || page.measured
             shown: page.measured
             score: page.strength.score ?? 0
             words: InstallerWords.passphrase.strength[page.strength.score ?? 0] ?? ""
         }
         Txt {
             width: parent.width
-            visible: text !== "" && !page.flow.samePass
+            visible: text !== ""
             role: "caption"
             wrapMode: Text.Wrap
             text: InstallerWords.feedbackLine(page.strength.feedback)
@@ -102,9 +112,9 @@ InstallStep {
             role: "danger"
             wrapMode: Text.Wrap
             text: page.problem !== "" ? page.problem
-                : !page.flow.passphraseWarned || page.flow.samePass ? ""
-                : page.untypable > 0 ? InstallerWords.passphrase.untypable(page.untypable)
-                : InstallerWords.passphrase.weak
+                : [page.flow.warnedWeak && page.weak ? InstallerWords.passphrase.weak : "",
+                   page.flow.warnedUntypable && page.untypable > 0 ? InstallerWords.passphrase.untypable(page.untypable) : ""]
+                  .filter(words => words !== "").join("\n")
         }
     }
 }

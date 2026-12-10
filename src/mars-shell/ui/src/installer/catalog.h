@@ -6,7 +6,6 @@
 #include <QUrl>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
-#include <optional>
 
 class QJSEngine;
 class QQmlEngine;
@@ -16,7 +15,7 @@ class InstallerCatalog : public QObject
     Q_OBJECT
     QML_NAMED_ELEMENT(Catalog)
     QML_SINGLETON
-    Q_PROPERTY(QVariantList themes READ themes CONSTANT)
+    Q_PROPERTY(QVariantList themes READ themes NOTIFY listsChanged)
     Q_PROPERTY(QVariantList keyboards READ keyboards NOTIFY listsChanged)
     Q_PROPERTY(QVariantList zones READ zones NOTIFY listsChanged)
     Q_PROPERTY(QStringList locales READ locales NOTIFY listsChanged)
@@ -27,7 +26,7 @@ public:
     static InstallerCatalog *create(QQmlEngine *, QJSEngine *);
 
     void configure(const QString &dataDir);
-    QVariantList themes();
+    QVariantList themes() const { return m_themes; }
     QVariantList keyboards() const { return m_keyboards; }
     QVariantList zones() const { return m_zones; }
     QStringList locales() const { return m_locales; }
@@ -42,7 +41,7 @@ private:
     void takeEngineLists();
 
     QString m_dataDir;
-    std::optional<QVariantList> m_themes;
+    QVariantList m_themes;
     QVariantList m_keyboards;
     QVariantList m_zones;
     QStringList m_locales;

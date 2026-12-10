@@ -15,8 +15,14 @@ InstallStep {
     line: hibernated ? InstallerWords.repair.hibernated : InstallerWords.repair.actionsLine(flow.repairs.mars?.model ?? "")
     nextText: InstallerWords.repair.next[action]
     nextEnabled: Engine.connected && !flow.repairs.terminalOpen
-    actions: [{ id: "leave", text: InstallerWords.repair.leave }]
-    onActed: flow.repairs.leave()
+    actions: flow.repairs.terminalOpen ? [{ id: "close_terminal", text: InstallerWords.repair.closeTerminal }]
+                                       : [{ id: "leave", text: InstallerWords.repair.leave }]
+    onActed: action => {
+        if (action === "close_terminal")
+            flow.repairs.closeTerminal()
+        else
+            flow.repairs.leave()
+    }
     first: list
     onProceeded: {
         switch (action) {
@@ -57,6 +63,13 @@ InstallStep {
             role: "caption"
             wrapMode: Text.Wrap
             text: InstallerWords.repair.terminalOpen(page.flow.repairs.repair?.terminal?.vt ?? 0)
+        }
+        Txt {
+            width: parent.width
+            visible: page.flow.repairs.terminalFailure !== null && !page.flow.repairs.terminalOpen
+            role: "danger"
+            wrapMode: Text.Wrap
+            text: page.flow.repairs.terminalFailure ? InstallerCodeWords.failureLine(page.flow.repairs.terminalFailure) : ""
         }
         Txt {
             width: parent.width

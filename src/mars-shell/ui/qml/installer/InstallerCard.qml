@@ -183,6 +183,14 @@ Glass {
             }
         ]
         extras: [
+            Button {
+                id: cancelButton
+                visible: card.flow.cancelOffered
+                filled: true
+                text: InstallerWords.cancel.button
+                enabled: !card.flow.waiting
+                onClicked: card.flow.cancelFrom(cancelButton)
+            },
             Repeater {
                 model: card.shown?.actions ?? []
                 Button {

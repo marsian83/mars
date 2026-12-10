@@ -8,7 +8,7 @@ InstallStep {
     readonly property string job: task?.job ?? ""
     readonly property string shows: task ? flow.repairs.taskState : "running"
     readonly property var soFar: task?.status?.progress ?? null
-    readonly property bool restarting: flow.repairs.restart === "asked"
+    readonly property bool restarting: flow.repairs.restarting
 
     title: shows === "running" ? InstallerCodeWords.jobs.running[job] ?? InstallerWords.repair.working
          : shows === "done" ? InstallerCodeWords.jobs.done[job] ?? ""

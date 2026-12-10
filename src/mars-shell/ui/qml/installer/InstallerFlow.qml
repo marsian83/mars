@@ -17,6 +17,8 @@ QtObject {
     readonly property bool repairing: phase === "repairing"
     readonly property list<string> afterConfirm: ["committing", "asking", "writing", "applying", "checking", "firmware_entry", "finalizing"]
     readonly property var plan: Engine.plan.plan ?? null
+    readonly property real plannedMarsBytes: (plan?.partitions ?? []).find(part => part.role === "root")?.size_bytes ?? 0
+    readonly property var values: state.answer_values ?? ({})
     readonly property bool locked: afterConfirm.includes(phase) || ((done || phase === "failed") && plan !== null)
     readonly property bool encrypting: locked && plan ? plan.encrypt === true : encrypt
     readonly property string away: Engine.refusedHello.code !== undefined ? "refused"
@@ -56,7 +58,8 @@ QtObject {
     property bool samePass: true
     property string passphrase: ""
     property string passphraseRepeat: ""
-    property bool passphraseWarned: false
+    property bool warnedWeak: false
+    property bool warnedUntypable: false
     property var strength: ({})
     property real strengthAsked: -1
     property bool recoverySaved: false
@@ -84,7 +87,9 @@ QtObject {
     }
     property string asking: ""
     property var problems: ({})
-    readonly property bool waiting: asking !== "" || (state.busy ?? "") !== ""
+    readonly property string busyWith: state.busy ?? ""
+    readonly property bool waiting: asking !== "" || busyWith !== ""
+    readonly property bool cancelOffered: locked && state.can_cancel === true && !failed && !done
 
     readonly property list<string> repairSteps: ["repair", "repairUnlock", "repairActions", "repairUndo", "repairReinstall", "repairTask"]
     readonly property bool inRepair: repairing || repairSteps.includes(step)
@@ -132,8 +137,11 @@ QtObject {
         if (waiting)
             return
         if (!inRepair) {
-            if (canBack)
-                leaveTo(steps[index - 1])
+            if (!canBack)
+                return
+            refill(step)
+            setProblem(step, "")
+            go(steps[index - 1])
             return
         }
         if (repairs.backTo === "leave")
@@ -167,7 +175,6 @@ QtObject {
                 installerFlow.sendAnswers(from, list, at + 1, then)
                 return
             }
-            installerFlow.answers.remember(from, list)
             installerFlow.answerTaken(from)
             if (installerFlow.step === from)
                 then()
@@ -180,7 +187,8 @@ QtObject {
         } else if (from === "passphrase") {
             passphrase = ""
             passphraseRepeat = ""
-            passphraseWarned = false
+            warnedWeak = false
+            warnedUntypable = false
             strength = ({})
         }
     }
@@ -199,6 +207,13 @@ QtObject {
                 accepted(reply)
             else
                 installerFlow.refused(from, reply)
+        })
+    }
+    function saveRecoveryKey(from: string): void {
+        ask(from, "recovery_key_saved", {}, () => {
+            Engine.forgetRecoveryKey()
+            if (installerFlow.step === from)
+                installerFlow.forward()
         })
     }
     function refused(from: string, reply: var): void {
@@ -236,9 +251,51 @@ QtObject {
     }
     function place(): void {
         placed = true
-        if (state.answers?.disk_passphrase !== undefined)
-            samePass = state.passphrase_same_as_login === true
+        for (const at of ["hello", "keyboard", "account", "passphrase", "zone", "look"])
+            refill(at)
         jump(placeFor())
+    }
+    function refill(at: string): void {
+        switch (at) {
+        case "hello":
+            if (languages.some(entry => entry.locale === values.locale))
+                locale = values.locale
+            return
+        case "keyboard":
+            refillKeyboard()
+            return
+        case "account":
+            refillAccount()
+            return
+        case "passphrase":
+            answerTaken("passphrase")
+            if (state.answers?.disk_passphrase !== undefined)
+                samePass = state.passphrase_same_as_login === true
+            return
+        case "zone":
+            if (values.zone)
+                zone = values.zone
+            return
+        case "look":
+            if (values.theme)
+                themeId = values.theme
+            return
+        }
+    }
+    function refillKeyboard(): void {
+        const held = values.keyboard ?? null
+        const listed = held ? Catalog.keyboards.find(entry => entry.layout === held.layout && entry.variant === (held.variant ?? "")) : null
+        if (listed && listed.id !== keyboardId)
+            chooseKeyboard(listed.id)
+    }
+    function refillAccount(): void {
+        answerTaken("account")
+        if (values.user) {
+            fullName = values.user.full_name ?? ""
+            userName = values.user.name
+        }
+        if (values.hostname)
+            hostName = values.hostname
     }
     function settle(): void {
         if (!placed && away === "" && Engine.inControl && phase !== "")
@@ -271,9 +328,9 @@ QtObject {
         namesAsked = asked
     }
     function measure(): void {
-        if (passphrase === "")
+        if (!samePass && passphrase === "")
             return
-        const asked = Engine.send("check_passphrase", { value: passphrase }, (ok, reply) => {
+        const asked = Engine.send("check_passphrase", samePass ? { same_as_login: true } : { value: passphrase }, (ok, reply) => {
             if (ok && reply.id === installerFlow.strengthAsked)
                 installerFlow.strength = reply.data ?? ({})
         })
@@ -308,6 +365,9 @@ QtObject {
             installerFlow.toast.offer(ok ? InstallerWords.finish.logSaved(target.name) : InstallerWords.finish.logFailed)
         })
     }
+    function cancelFrom(button: Item): void {
+        menu.confirm(button, InstallerWords.cancel.verb, InstallerWords.cancel.heading, () => installerFlow.request(installerFlow.step, "cancel", {}, ""))
+    }
     function sendFinal(type: string): void {
         Engine.send(type, {}, (ok, reply) => {
             if (!ok)
@@ -336,7 +396,13 @@ QtObject {
     onPhaseChanged: settle()
     onThemeChanged: if (theme) Look.show(theme.colors, theme.dark)
     onCriticalChanged: if (critical) toast.offer(InstallerWords.critical)
-    onLockedChanged: if (locked && lockedAt === 0) lockedAt = Date.now()
+    onBusyWithChanged: if (InstallerWords.busy[busyWith]) toast.offer(InstallerWords.busy[busyWith])
+    onLockedChanged: {
+        if (locked && lockedAt === 0)
+            lockedAt = Date.now()
+        else if (!locked && placed && !failed)
+            place()
+    }
     onUnfinishedChanged: {
         if (!placed)
             return

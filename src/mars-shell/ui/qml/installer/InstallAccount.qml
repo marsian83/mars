@@ -5,14 +5,15 @@ InstallStep {
     id: page
 
     readonly property bool mismatch: flow.passwordRepeat !== "" && flow.password !== flow.passwordRepeat && repeatTouched
-    readonly property bool kept: flow.password === "" && flow.answers.settled(step)
+    readonly property bool kept: flow.password === "" && flow.answers.userKept()
+    readonly property bool held: (flow.values.user ?? null) !== null
     property bool repeatTouched: false
 
     title: InstallerWords.account.title
     line: InstallerWords.account.line
     nextEnabled: flow.fullName.trim() !== "" && flow.userName !== "" && flow.hostName !== ""
-                 && ((flow.password !== "" && flow.password === flow.passwordRepeat) || (kept && !flow.answers.stranded(step)))
-    nextWhy: kept ? InstallerWords.account.passwordAgain : InstallerWords.account.fillFirst
+                 && ((flow.password !== "" && flow.password === flow.passwordRepeat) || kept)
+    nextWhy: held && !kept ? InstallerWords.account.passwordAgain : InstallerWords.account.fillFirst
     first: fullName
     onProceeded: flow.next()
 

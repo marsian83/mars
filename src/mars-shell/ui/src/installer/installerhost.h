@@ -25,9 +25,11 @@ public:
     bool dictationFits() const { return m_dictationFits; }
 
     Q_INVOKABLE void watch(QQuickWindow *window);
+    Q_INVOKABLE void powerOff();
 
 Q_SIGNALS:
     void softwareRenderingChanged();
+    void powerOffRefused();
 
 private:
     explicit InstallerHost(QObject *parent = nullptr);

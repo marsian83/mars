@@ -1,12 +1,19 @@
 #include "installerhost.h"
 
 #include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QFile>
 #include <QJSEngine>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
+#include <cstdio>
+
+using namespace Qt::StringLiterals;
 
 namespace {
 
@@ -97,6 +104,26 @@ void InstallerHost::watch(QQuickWindow *window)
                 this, [this, software] { setSoftwareRendering(software); }, Qt::QueuedConnection);
         },
         Qt::DirectConnection);
+}
+
+void InstallerHost::powerOff()
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        u"org.freedesktop.login1"_s, u"/org/freedesktop/login1"_s,
+        u"org.freedesktop.login1.Manager"_s, u"PowerOff"_s);
+    call << false;
+    auto *watcher =
+        new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this](QDBusPendingCallWatcher *finished) {
+                const QDBusPendingReply<> reply = *finished;
+                if (reply.isError()) {
+                    std::fprintf(stderr, "mars-installer: power off refused: %s\n",
+                                 qPrintable(reply.error().message()));
+                    Q_EMIT powerOffRefused();
+                }
+                finished->deleteLater();
+            });
 }
 
 void InstallerHost::setSoftwareRendering(bool software)

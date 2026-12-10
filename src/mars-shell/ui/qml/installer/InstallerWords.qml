@@ -258,8 +258,7 @@ QtObject {
         ownPass: "Its own passphrase",
         saved: "Saved",
         offline: "Not connected",
-        copilotDictation: "Starts Dictation",
-        copilotCtrl: "Right Ctrl",
+        copilotSet: "Set up",
         skipped: "Skipped",
         checking: "Checking…",
         missing: "Not answered yet"
@@ -393,7 +392,8 @@ QtObject {
         working: "Working on it…",
         restarting: "Restarting…",
         restart: "Restart",
-        terminalOpen: screen => `A terminal is open on screen ${screen}. Type exit there to come back.`
+        terminalOpen: screen => `A terminal is open on screen ${screen}. Type exit there to come back.`,
+        closeTerminal: "Close the terminal"
     })
 
     readonly property var away: ({
@@ -407,7 +407,20 @@ QtObject {
             elsewhere: "Mars is being installed from another window on this computer. Take over to go on here."
         },
         takeOver: "Take over",
-        waiting: "Waiting for the installer…"
+        waiting: "Waiting for the installer…",
+        quit: "Use the text installer",
+        powerOffRefused: "This computer didn't power off. Hold its power button to turn it off."
+    })
+
+    readonly property var busy: ({
+        save_log: "Saving the log…",
+        try_mars: "Starting Mars to try…"
+    })
+
+    readonly property var cancel: ({
+        button: "Cancel the install",
+        verb: "Cancel the install",
+        heading: "Stop installing and undo what was done to the disk?"
     })
 
     readonly property var pick: ({
