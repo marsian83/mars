@@ -2,7 +2,7 @@
 
 `about.read` (INTERFACE 3.25a) gathers the facts each time the About page opens; nothing is
 kept or watched. CPU model, cores and graphics come from Activity's `Specs`, the disk from its
-`RootSpace` (activity/summary.rs), the memory fallback from activity/memory_info.rs: not copies.
+`RootSpace` (activity/summary.rs), the memory fallback from util/memory_info.rs: not copies.
 
 - Device name: firmware fills DMI with placeholders ("To be filled by O.E.M.", "System Product
   Name", "Default string"...), which count as missing. Vendors split the name differently:

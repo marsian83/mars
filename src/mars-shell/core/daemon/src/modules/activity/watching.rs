@@ -26,7 +26,6 @@ use super::layout;
 use super::layout::Lookup;
 use super::layout::Places;
 use super::layout::Window;
-use super::memory_info::MemoryBytes;
 use super::off_list::OffList;
 use super::pending::InFlight;
 use super::pending::Pending;
@@ -48,6 +47,7 @@ use crate::modules::hypr;
 use crate::modules::theme::settings_file::settings_path;
 use crate::util::cpu_sensor;
 use crate::util::desktop;
+use crate::util::memory_info::MemoryBytes;
 use crate::util::xdg;
 
 const TICK: Duration = Duration::from_secs(1);

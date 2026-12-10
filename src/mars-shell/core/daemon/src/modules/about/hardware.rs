@@ -4,8 +4,8 @@ use std::path::Path;
 use serde_json::Value;
 use serde_json::json;
 
-use crate::modules::activity::memory_info::MemoryBytes;
 use crate::modules::activity::summary::{RootSpace, Specs};
+use crate::util::memory_info::MemoryBytes;
 use crate::util::sysfs;
 
 const DMI: &str = "/sys/class/dmi/id";
