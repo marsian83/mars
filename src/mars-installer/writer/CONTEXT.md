@@ -1,7 +1,7 @@
 # writer
 
-Puts the root image on the install target (S8), reads it back, checks the live medium at boot
-(B1), and at ISO build time seals the image and signs the medium (`mars-image-seal`). The image
+Puts the root image on the install target (S8), reads it back, checks the live medium at boot,
+and at ISO build time seals the image and signs the medium (`mars-image-seal`). The image
 format, the block sums and the parallel write are ported from MIT code; those files carry its
 copyright line and the port is listed in the repo's `NOTICE.md`.
 
@@ -88,7 +88,7 @@ for a 10 GiB image). `verify` reads the target back with `O_DIRECT`, so the answ
 the device and not the page cache, and compares. It does not read the stick again. A drive's
 own cache may still answer; S8's `btrfs scrub` is the second read-back.
 
-## The medium check (B1)
+## The medium check
 
 - `mars-image/manifest` is text: the line `mars-image-manifest 1`, then one line per file,
   `<sha256 hex> <bytes> <path>`, paths relative to the medium's root, sorted. Names are UTF-8,

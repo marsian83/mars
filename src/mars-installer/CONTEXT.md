@@ -90,7 +90,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - Peers are checked with `SO_PEERCRED`: root or the `mars-live` group (`serve`), the own uid
   (fixture mode, socket 0600). `mars-installd serve` takes its socket from systemd (`LISTEN_PID`
   must be ours, `LISTEN_FDS=1`, fd 3, checked to be a socket).
-- `hello{proto, role}` first (`hello_first` otherwise). The first connection to say hello is the
+- `hello{proto, role}` first (`hello_first` otherwise). The role is `gui` or `text`, or `test`
+  in a build with `test-hooks` (`unknown_role` otherwise). The first connection to say hello is the
   **controller**; later ones watch until they send `take_control`, which moves control at once
   (the old controller gets `control{yours: false}`). Only the controller's commands run
   (`not_controller`); `check_passphrase` answers only the asker.
@@ -242,10 +243,10 @@ set and `rustfmt.toml` here are copies of that workspace's.
 ## The live engine (`engine/src/live`, `steps/write_image.rs`, `medium/`, `calibration/`, `hardware/`)
 
 - `live::start` runs before the socket is served: it refuses while a disk holds swap (zram is
-  memory), makes the process non-dumpable, reads the answer rules (themes from the image user's
-  `~/stow/theme/schemes`, so the unit has `ProtectHome=read-only`), takes the ISO build id from
-  `archisosearchuuid=`, looks for an unfinished install (B4), and only then sets every disk not
-  in use block-read-only (3.1). Whatever then writes to a disk first clears the flag on exactly
+  memory), makes the process non-dumpable, reads the answer rules (themes from `/usr/share/mars/installer/themes`, where the
+  live setup binds the image user's schemes), takes the ISO build id from
+  `archisosearchuuid=`, looks for an unfinished install, and only then sets every disk not
+  in use block-read-only. Whatever then writes to a disk first clears the flag on exactly
   that disk: preflight on the target, Finish on the found install, save_log on the picked stick.
   `live/write_access.rs` clears only the flags that were set and puts back exactly those, also
   when the write fails.
@@ -360,7 +361,7 @@ set and `rustfmt.toml` here are copies of that workspace's.
   (`check:image`).
 - A failed post-install check reaches the wire as `detail.check`, with the tool's own call in
   `detail.tool`.
-- Unfinished installs (2.5) are judged by `live/unfinished_verdict.rs` from the root
+- Unfinished installs are judged by `live/unfinished_verdict.rs` from the root
   partition's name, the on-disk journal (read with `mtype`, no mount) and the NVRAM variable.
   Finish has no passphrase on the wire, so it can't re-run S13: the journal phase `checked`
   already proves S13 passed, and Finish runs S14, the rename, the variable's deletion and the
