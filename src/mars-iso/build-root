@@ -1,139 +1,143 @@
 #!/usr/bin/env bash
-# Builds Mars's root file system the way a person installs Mars: a plain Arch, the repo cloned
-# into the live user's home, and that user running setup.sh, here inside a booted container.
-#   build-root BUNDLE     as root, on an Arch machine with arch-install-scripts (WORK: lib.sh)
-# BUNDLE is a git bundle holding the main branch to build (git bundle create X.bundle main).
-# The package cache is the host's, read and filled through a bind mount.
+# Builds Mars's root file system from Mars's published packages: pacstrap of the `mars` package
+# (and what an installed disk needs beyond it) from [mars] and the Arch snapshot its packages
+# are built against, then the live user, and the package stores the ISO carries beside it.
+#   build-root BUNDLE     as root, on an Arch machine with arch-install-scripts, mars-keyring
+#                         and mars-mirrorlist (WORK: lib.sh)
+# BUNDLE is a git bundle holding the main branch to build (git bundle create X.bundle main):
+# what isn't packaged (the boot splash, the live layer, the installer) comes from its commit.
+# The package cache is the host's.
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
 . "$here/lib.sh"
 bundle=$(realpath "${1:?usage: build-root BUNDLE}")
-machine=mars-iso-root
+conf=$work/pacman.conf
+snapshot=$work/mars-snapshot
 
 need_root
-need_tools pacstrap arch-chroot systemd-nspawn machinectl git
+need_tools pacstrap arch-chroot systemd-nspawn pacman gpg bsdtar git make setpriv
+# The trust anchor is the builder's: pacstrap -K fills the root's keyring from the builder's
+# keyring packages (mars-keyring's keys with their trust), and [mars]'s address is the
+# builder's mirrorlist file, so neither is written into these scripts
+need_packages mars-keyring mars-mirrorlist
+[ -f "$mars_mirrorlist" ] || die "$mars_mirrorlist missing (mars-mirrorlist)"
+need_key "$mars_key"
 [ ! -e "$work" ] || die "$work exists; remove it first"
 install -d -m 0755 "$root"
 
-# The bundle's commit, checked out once: what the ISO is made of is read from here from now on
+# The bundle's commit, checked out once: what the ISO is made of beyond the packages is read
+# from here from now on
 git clone -q -b main "$bundle" "$src"
+
+# The Arch snapshot Mars's packages are built against: its day is in the current mars-snapshot
+# package of [mars], read with a database of its own (the builder's stays untouched) and its
+# signature checked against the builder's keyring. Mars's packages pin exact Arch versions, so
+# the root's Arch packages come from that day only, never the live mirrors
+probe=$work/snapshot-probe
+install -d "$probe/db" "$probe/cache"
+printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required' 'LocalFileSigLevel = Required' '' \
+  '[mars]' "Include = $mars_mirrorlist" >"$probe/pacman.conf"
+pacman --config "$probe/pacman.conf" --dbpath "$probe/db" --cachedir "$probe/cache" --logfile /dev/null \
+  --noconfirm --noprogressbar -Swdd --refresh -- mars-snapshot >/dev/null
+snapshot_packages=("$probe"/cache/mars-snapshot-*.pkg.tar.zst)
+[ "${#snapshot_packages[@]}" = 1 ] && [ -f "${snapshot_packages[0]}" ] ||
+  die "[mars] gave no single mars-snapshot package: ${snapshot_packages[*]}"
+bsdtar -xOf "${snapshot_packages[0]}" etc/pacman.d/mars-snapshot >"$snapshot" ||
+  die "mars-snapshot holds no etc/pacman.d/mars-snapshot"
+servers=$(grep -v '^[[:space:]]*\(#\|$\)' "$snapshot" || true)
+[[ $servers =~ ^'Server = https://archive.archlinux.org/repos/'[0-9]{4}/[0-9]{2}/[0-9]{2}/'$repo/os/$arch'$ ]] ||
+  die "mars-snapshot names no single Arch Archive day: $servers"
+rm -rf "$probe"
+
+# The build's pacman.conf: [mars] above Arch's repositories, so a package both have comes from
+# Mars. Arch's databases are not signed, its packages are
+{
+  printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required' 'LocalFileSigLevel = Required' \
+    'ParallelDownloads = 5' '' '[mars]' 'SigLevel = Required' "Include = $mars_mirrorlist"
+  for repo in core extra multilib; do
+    printf '\n%s\n' "[$repo]" 'SigLevel = Required DatabaseOptional' "Include = $snapshot"
+  done
+} >"$conf"
+
+# Before the packages, so their install scripts find both: @boot-state's mount point
+# (build-image makes it the subvolume), where sbctl keeps its keys, and the boot splash's theme,
+# which Plymouth's settings name. The installer's own mark on @boot-state (installer-layout) is
+# never here. The theme is installed by an unprivileged user into a folder of its own, then
+# copied in as root's, so the bundle's Makefile never writes to the builder
+install -d -m 0700 "$root/var/lib/mars-boot"
+splash=$work/splash
+rm -rf "$splash"
+install -d -o nobody -g nobody "$splash"
+unprivileged make -s -C "$src/src/mars-plymouth" install DESTDIR="$splash"
+cp -r --no-preserve=ownership "$splash/." "$root/"
+rm -rf "$splash"
 
 # the processors' microcode: the live image starts on any machine (the microcode hook puts it
 # in the boot image). syslinux, archiso's boot image hooks and the installer's sway are not
-# here: the ISO takes them from the builder and the live layer (build-iso), so no install gets them
+# here: the ISO takes them from the builder and the live layer (build-iso), so no install gets
+# them. -M: the root's mirrorlist is its package's, not the builder's
 mapfile -t image_packages < <(grep -v '^#' "$src/src/mars-iso/image-packages" | tr ' ' '\n' | grep .)
-pacstrap -c -K "$root" base base-devel linux-zen linux-firmware amd-ucode intel-ucode sudo git zsh \
+pacstrap -C "$conf" -c -K -M "$root" base linux-zen linux-firmware amd-ucode intel-ucode mars \
   "${image_packages[@]}"
 
+# What the packages' install scripts do, checked here, where a miss would otherwise show only on
+# an installed machine: mars-system's repos step gives the root [mars] and the snapshot (the day
+# this build read), and the splash is chosen, which the installer requires
+grep -qx '\[mars\]' "$root/etc/pacman.conf" || die "the root's pacman.conf has no [mars]: mars-system's repos step didn't run"
+cmp -s "$snapshot" "$root/etc/pacman.d/mars-snapshot" ||
+  die "the root's mars-snapshot is not the one this build read ([mars] moved it during the build): run it again"
+grep -qs '^[[:space:]]*Theme[[:space:]]*=[[:space:]]*mars[[:space:]]*$' "$root/etc/plymouth/plymouthd.conf" ||
+  die "the root's plymouthd.conf doesn't choose the mars splash"
+# What the installer runs on the installed disk: the undo's boot image hook, the boot image
+# settings that name it, and sudo for the wheel group the user joins
+[ -f "$root/usr/lib/initcpio/install/mars-undo" ] || die "the root has no mars-undo boot image hook: mars-undo is missing"
+[ -f "$root/etc/mkinitcpio.conf.d/00-mars-installed.conf" ] ||
+  die "the root has no /etc/mkinitcpio.conf.d/00-mars-installed.conf: mars-system is missing it"
+[ -x "$root/usr/bin/sudo" ] || die "the root has no sudo"
+# ghostty is installed after mars-desktop's install script ran systemctl --global preset, so
+# its user unit missed the preset
+arch-chroot "$root" systemctl --global preset app-com.mitchellh.ghostty.service
+
+[ -x "$root/usr/bin/zsh" ] || die "the root has no zsh"
 arch-chroot "$root" useradd -m -G wheel -s /usr/bin/zsh "$user"
-# setup.sh asks for sudo when root/apply.sh has work; the build answers for it, until the end
-build_sudo=$root/etc/sudoers.d/00-mars-iso-build
-echo "$user ALL=(ALL) NOPASSWD: ALL" >"$build_sudo"
-chmod 0440 "$build_sudo"
-on_exit 'rm -f "$build_sudo"'
-# The repo as a person's clone of it, without its history (about 1 GB): `git pull` updates a
-# shallow clone the same way
-git clone -q --depth 1 -b main "file://$src" "$root/home/$user/stow"
-git -C "$root/home/$user/stow" remote set-url origin https://github.com/marsian83/mars.git
-# The features that download gigabytes once on (dictation's venv and models, the depth model)
-# stay off while the build runs; the end of this script puts back what setup.sh gives a new machine
-settings=$root/home/$user/.config/mars/settings.toml
-build_features='off = ["dictation", "depth"]'
-install -d "${settings%/*}"
-printf '[features]\n%s\n' "$build_features" >"$settings"
-arch-chroot "$root" chown -R "$user:$user" "/home/$user/stow" "/home/$user/.config"
-# The root has @boot-state's mount point (build-image makes it the subvolume), where sbctl keeps
-# its keys, and the boot splash's theme, which Plymouth's settings name: apply.sh then gives the
-# image those settings. The installer's own mark on @boot-state (root/apply.sh's
-# installed_layout) is not here: build-image installs the installed disk's boot image hooks
-install -d -m 0700 "$root/var/lib/mars-boot"
-arch-chroot "$root" make -s -C "/home/$user/stow/src/mars-plymouth" install DESTDIR=/
-
-stop() {
-  machinectl poweroff "$machine" 2>/dev/null || machinectl terminate "$machine" 2>/dev/null || true
-}
-on_exit stop
-# The container sees no PCI devices (an empty folder over the builder's), so setup.sh installs
-# no "gpu-MAKER:" packages for the builder's graphics: the ISO carries every maker's in its
-# package store (below)
-systemd-run --unit="$machine" --collect --quiet \
-  systemd-nspawn --boot --quiet -D "$root" -M "$machine" \
-  --tmpfs=/sys/bus/pci/devices:mode=0755 \
-  --bind=/var/cache/pacman/pkg --resolv-conf=copy-host --timezone=off
-booted() {
-  case $(systemctl -M "$machine" is-system-running 2>/dev/null) in
-    running | degraded) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-wait_for 120 "the container never booted" booted
-
-# machinectl shell doesn't pass the exit status on: the run leaves it in a file
-status=$root/home/$user/.mars-iso-setup-status
-rm -f "$status"
-# MARS_IMAGE_BUILD: setup.sh waits for every build it would leave running (the container powers
-# off after it), enables the user's units without starting any (a running one could make
-# per-machine state, which build-image refuses), and ignores the builder's own hardware (the
-# camera stack, a small machine's build limits)
-machinectl shell "$user@$machine" /usr/bin/bash -lc 'cd ~/stow && MARS_IMAGE_BUILD=1 ./setup.sh; echo $? >~/.mars-iso-setup-status'
-setup_status=$(cat "$status" 2>/dev/null || echo none)
-rm -f "$status"
-[ "$setup_status" = 0 ] || die "setup.sh failed (status $setup_status)"
-# The live user's services end now, not in the middle of something at power-off
-uid=$(stat -c %u "$root/home/$user")
-systemctl -M "$machine" stop "user@$uid.service" || true
 
 # Every maker's "gpu-MAKER:" packages, as a package store beside the system image that the
-# installer adds a machine's own from. The user lists them with root/packages, the file's only
-# reader, on a made-up sysfs with one chip of each maker; root downloads them with their
-# dependencies. An "aur:" one would need building: none exists, and the build stops if one appears
-gpu_packages=$(systemd-run -M "$machine" --uid="$user" --wait --pipe --quiet /usr/bin/bash -c '
-  set -euo pipefail
-  sys=$(mktemp -d)
-  trap "rm -rf \"\$sys\"" EXIT
-  for vendor in 0x8086 0x1002 0x10de; do
-    install -d "$sys/sys/bus/pci/devices/$vendor"
-    echo 0x030000 >"$sys/sys/bus/pci/devices/$vendor/class"
-    echo "$vendor" >"$sys/sys/bus/pci/devices/$vendor/vendor"
-  done
-  cd ~/stow
-  if [ "$(root/packages aur)" != "$(MARS_SYSROOT=$sys root/packages aur)" ]; then
-    echo "build-root: a gpu- line names an AUR package, which this build does not add" >&2
-    exit 1
-  fi
-  comm -13 <(root/packages repo | sort -u) <(MARS_SYSROOT=$sys root/packages repo | sort -u)')
-mapfile -t gpu_packages < <(grep . <<<"$gpu_packages" || true)
+# installer adds a machine's own from. root/packages, the list's only reader, names them on a
+# made-up sysfs with one chip of each maker, against one with none (never the builder's own
+# graphics); they are downloaded with what they need that the root lacks. An "aur:" one would
+# need building: none exists, and the build stops if one appears
+sysfs=$work/sysfs
+install -d "$sysfs/none/sys/bus/pci/devices"
+for vendor in 0x8086 0x1002 0x10de; do
+  install -d "$sysfs/all/sys/bus/pci/devices/$vendor"
+  echo 0x030000 >"$sysfs/all/sys/bus/pci/devices/$vendor/class"
+  echo "$vendor" >"$sysfs/all/sys/bus/pci/devices/$vendor/vendor"
+done
+listed() { MARS_SYSROOT=$sysfs/$1 unprivileged "$src/root/packages" "$2"; }
+none_aur=$(listed none aur) || die "root/packages failed"
+all_aur=$(listed all aur) || die "root/packages failed"
+[ "$none_aur" = "$all_aur" ] || die "a gpu- line names an AUR package, which this build does not add"
+none_repo=$(listed none repo) || die "root/packages failed"
+all_repo=$(listed all repo) || die "root/packages failed"
+mapfile -t gpu_packages < <(comm -13 <(sort -u <<<"$none_repo") <(sort -u <<<"$all_repo") | grep . || true)
 for pkg in "${gpu_packages[@]}"; do
   [[ $pkg =~ ^[a-z0-9@._+-]+([<>=]+[A-Za-z0-9.:_+~-]+)?$ ]] || die "odd package name: $pkg"
 done
-install -d "$root/var/cache/mars-store" "$root/var/cache/mars-live"
+rm -rf "$sysfs"
+# The builder's pacman on the root's database, through the build's pacman.conf: signatures are
+# checked, nothing is installed and no script runs
+root_pacman=(pacman --root "$root" --dbpath "$root/var/lib/pacman" --config "$conf" --logfile /dev/null
+  --noconfirm --noprogressbar)
+install -d "$work/store" "$work/live-packages"
 if [ "${#gpu_packages[@]}" -gt 0 ]; then
-  systemd-run -M "$machine" --wait --pipe --quiet \
-    pacman -Sw --needed --noconfirm --cachedir /var/cache/mars-store -- "${gpu_packages[@]}"
+  "${root_pacman[@]}" -Sw --needed --cachedir "$work/store" -- "${gpu_packages[@]}"
 fi
 # sway, the installer session's compositor, with what it needs that the root lacks (pacman -Sw
 # fetches only those): build-iso puts their files in the live layer
-systemd-run -M "$machine" --wait --pipe --quiet pacman -Sw --noconfirm --cachedir /var/cache/mars-live -- sway
-stop
-not_running() { ! machinectl show "$machine" >/dev/null 2>&1; }
-wait_for 120 "the container never stopped" not_running
-mv "$root/var/cache/mars-store" "$work/store"
-mv "$root/var/cache/mars-live" "$work/live-packages"
-rm -f "$build_sudo"
+"${root_pacman[@]}" -Sw --cachedir "$work/live-packages" -- sway
 
-# The features the build kept off go back to what setup.sh gives a new machine
-grep -qxF "$build_features" "$settings" || die "setup.sh changed the [features] off line of $settings"
-sed -i 's/^off = \["dictation", "depth"\]$/off = ["dictation"]/' "$settings"
-
-# Caches go whole, but for setup.sh's record of what it has done (~/.cache/mars/setup), so the
-# first run on an installed machine doesn't rebuild what is installed. Removed from inside the
-# root, where an absolute link in it leads. Per-machine state is not removed here: build-image
-# refuses an image that has any
-in_root /usr/bin/bash -c '
-  set -e
-  home=/home/$1
-  if [ -d "$home/.cache" ]; then find "$home/.cache" -mindepth 1 -maxdepth 1 ! -name mars -exec rm -rf {} +; fi
-  if [ -d "$home/.cache/mars" ]; then find "$home/.cache/mars" -mindepth 1 -maxdepth 1 ! -name setup -exec rm -rf {} +; fi
-  rm -rf "$home/.cargo/registry" "$home/.cargo/git" "$home/.local/state/mars/models" /root/.cache' bash "$user"
+# Removed from inside the root, where an absolute link in it leads. Per-machine state is not
+# removed here: build-image refuses an image that has any
+in_root /usr/bin/rm -rf /root/.cache
 touch "$work/built-root"
 echo "build-root: done, $root"

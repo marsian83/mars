@@ -1,4 +1,4 @@
-# The live system's pacman keyring: its own secret key, and Arch's packagers' keys trusted with
+# The live system's pacman keyring: its own secret key, and Arch's and Mars's keys trusted with
 # it. The system image carries none (src/mars-iso/build-image), so every live boot makes one; an
 # installed disk gets its own from the installer. It is made beside its place and renamed in once
 # whole, so a power cut leaves either no keyring or a whole one (a part-made one is removed at

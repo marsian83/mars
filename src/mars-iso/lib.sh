@@ -16,11 +16,16 @@ src=$work/src
 root=$work/x86_64/airootfs
 user=mars
 script=${0##*/}
+# Mars's package repository as the builder knows it: its URL is the builder's mars-mirrorlist
+# file, and its packages and database are signed with this key, which mars-keyring gives the
+# builder's pacman keyring with its trust
+mars_mirrorlist=/etc/pacman.d/mars-mirrorlist
+mars_key=82A09AC0259A616AC1F94A48C3131838D5E7CCAE
 
 # Every date the build writes is the commit's time (mkarchiso, xorriso, mksquashfs and the file
 # times in the image read SOURCE_DATE_EPOCH), and every id it would make up comes from the build's
 # hash (derived_id): the commit and the root's package versions, so two builds of one commit on
-# days the mirrors served other packages get other ids and another ISO name
+# days [mars] or its Arch snapshot served other packages get other ids and another ISO name
 if [ -d "$src/.git" ]; then
   commit=$(git -C "$src" rev-parse --verify HEAD)
   SOURCE_DATE_EPOCH=$(git -C "$src" log -1 --format=%ct HEAD)
@@ -77,11 +82,37 @@ need_tools() {
   done
 }
 
+# need_packages PKG...: each installed on the builder
+need_packages() {
+  local pkg
+  for pkg in "$@"; do
+    pacman -Q -- "$pkg" >/dev/null 2>&1 || die "$pkg missing on the builder (pacman -S $pkg)"
+  done
+}
+
+# need_key FINGERPRINT: a primary key in the builder's pacman keyring, valid there (signed by
+# the keyring's own key, as pacman-key --populate does for a keyring's trusted keys)
+need_key() {
+  local listed validity
+  listed=$(gpg --homedir /etc/pacman.d/gnupg --batch --no-auto-check-trustdb --with-colons \
+    --list-keys -- "$1" 2>/dev/null) || die "key $1 is not in the builder's pacman keyring (pacman -S mars-keyring)"
+  validity=$(awk -F: -v want="$1" '$1 == "pub" { valid = $2; primary = 1; next }
+    primary && $1 == "fpr" { if ($10 == want) print valid; primary = 0 }' <<<"$listed")
+  [ -n "$validity" ] || die "$1 is not a primary key in the builder's pacman keyring"
+  [[ $validity == [fu] ]] || die "the builder's pacman keyring doesn't trust $1 (validity '$validity'): pacman-key --populate mars"
+}
+
 # Commands run in the root run in a container, where an absolute link in it leads there and not
-# to the builder (a guard against mistakes: the root's own code already ran as root here while
-# setup.sh did; a release starts from a fresh builder)
+# to the builder (a guard against mistakes: the packages' install scripts already ran as root in
+# pacstrap's chroot; a release starts from a fresh builder)
 in_root() {
   systemd-nspawn --quiet --register=no --timezone=off --resolv-conf=off --link-journal=no -D "$root" "$@"
+}
+
+# The bundle's own scripts that run on the builder (the package list, the splash's Makefile) run
+# as nobody: whatever they would write outside their output folder, they can't
+unprivileged() {
+  setpriv --reuid=nobody --regid=nobody --clear-groups -- "$@"
 }
 
 # The kernel version the root has, from its one modules folder

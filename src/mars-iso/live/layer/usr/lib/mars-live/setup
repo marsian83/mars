@@ -3,19 +3,18 @@
 # live account changes, so an install never inherits them. The installers require this; when
 # something they need is missing, the reason shows on the splash and above tty1's login prompt.
 #   setup           at each start (mars-live-setup.service)
-#   setup --check   only checks that this root has what the graphical installer binds, and says
+#   setup --check   only checks that this root has what the graphical installer reads, and says
 #                   what it lacks (build-iso, in a container on the image's root)
 set -eu
 PATH=/usr/bin
 home=/home/mars
-data=/usr/share/mars/installer
-scheme=$home/stow/theme/schemes/mars.toml
+scheme=/usr/share/mars/theme/schemes/mars.toml
 check=
 [ "${1:-}" != --check ] || check=1
 
 fail() {
   if [ -n "$check" ]; then
-    echo "mars-live setup: the image lacks what the graphical installer binds: $1" >&2
+    echo "mars-live setup: the image lacks what the graphical installer reads: $1" >&2
     exit 1
   fi
   reason="Mars can't start its installer: $1. Make the USB stick again from a release."
@@ -26,48 +25,37 @@ fail() {
   exit 1
 }
 
-# The graphical installer is the image's own mars-ui, run as mars-live: bind mounts show it and
-# the data it reads under /usr, where mars-live can reach them, without a second copy on the
-# medium. Mars's wallpaper is the only one a theme ships with (its scheme's default_wallpaper);
-# the others show their colours. This is the one list of them: build-iso checks it with --check
-check_binds() {
+# The graphical installer is the image's own mars-ui, run as mars-live, reading the packages'
+# files where they are: the colour schemes (the engine's Look list), the Welcome's planet, and
+# Mars's wallpaper, the only one a scheme names (its default_wallpaper; the others show their
+# colours). This is the one list of them: build-iso checks it with --check
+check_installer() {
   [ -f "$scheme" ] || fail "$scheme is missing"
-  wallpaper=$(sed -n 's/^default_wallpaper = "\(.*\)"$/\1/p' "$scheme")
+  wallpaper=$(sed -n 's/^default_wallpaper[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$scheme")
   [ -n "$wallpaper" ] || fail "$scheme names no default_wallpaper"
-  wallpaper=/usr/share/mars/wallpapers/$wallpaper
-  for source in "$home/.local/bin/mars-ui" "$home/stow/theme/schemes" "$home/stow/mars/.local/share/mars/welcome" "$wallpaper"; do
+  for source in /usr/bin/mars-ui /usr/share/mars/welcome "/usr/share/mars/wallpapers/$wallpaper"; do
     [ -e "$source" ] || fail "$source is missing"
   done
 }
 if [ -n "$check" ]; then
-  check_binds
+  check_installer
   exit 0
 fi
 
 systemd-sysusers /etc/sysusers.d/mars-live.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/mars-live.conf
 echo mars:mars | chpasswd
-# no welcome.json is a machine the Welcome is done with: a live session is not a first login
-rm -f "$home/.local/state/mars/welcome.json"
-# The depth effects' model would download into memory: off in the live session (build-root left
-# the image with the line setup.sh gives a new machine)
-settings=$home/.config/mars/settings.toml
-if [ -f "$settings" ]; then
-  sed -i 's/^off = \["dictation"\]$/off = ["dictation", "depth"]/' "$settings"
-fi
+# The live user's settings, before its first session seeds its own files: the depth effects'
+# model would download into memory and dictation's gigabytes too, so both are off. Its state
+# folder is there, so its first login is not a new machine's and the Welcome stays out of the
+# live session. Written as the live user, before any of its processes runs
+setpriv --reuid=mars --regid=mars --init-groups /usr/bin/sh -c '
+  set -eu
+  mkdir -p "$1/.config/mars" "$1/.local/state/mars"
+  rm -f "$1/.local/state/mars/welcome.json"
+  settings=$1/.config/mars/settings.toml
+  if [ ! -e "$settings" ]; then
+    printf "[features]\noff = [\"dictation\", \"depth\"]\n" >"$settings"
+  fi' sh "$home"
 
-check_binds
-bind() {
-  if [ -d "$1" ]; then
-    install -d "$2"
-  else
-    install -d "${2%/*}"
-    : >"$2"
-  fi
-  mount --bind "$1" "$2"
-}
-bind "$home/.local/bin/mars-ui" /usr/lib/mars-installer/mars-ui
-bind "$home/stow/theme/schemes" "$data/themes"
-bind "$home/stow/mars/.local/share/mars/welcome" "$data/welcome"
-install -d "$data/wallpapers"
-ln -sf "$wallpaper" "$data/wallpapers/mars.jpg"
+check_installer

@@ -1,20 +1,25 @@
 # mars-iso
 
-Builds the Mars ISO: a root made the way a person installs Mars, packed into a bootable image
-that starts a live desktop. The installer that will run from it is still only plans.
+Builds the Mars ISO: an installed Mars made of Mars's packages, packed into a bootable image
+that starts a live desktop.
 
 ## Words
 
 **Build root**:
-The finished file system of the ISO: Mars set up the way a person installs it (plain Arch, the
-repo cloned into the live user's home, `setup.sh` run there inside a booted container). Packing
-does not change it.
+The finished file system of the ISO: an installed Mars, pacstrapped from [mars] and the Arch
+snapshot its packages are built against, with the live user added. Packing does not change it.
 _Avoid_: chroot, image root, airootfs (archiso's name for the same folder; use it only
 when talking to mkarchiso), base system
 
+**Arch snapshot**:
+The Arch Archive day Mars's packages are built against, named by the mars-snapshot package
+(`/etc/pacman.d/mars-snapshot`): the build root's Arch packages come from that day only, with
+[mars] listed above it.
+_Avoid_: snapshot alone (an undo point is a Btrfs snapshot), mirror date
+
 **Bundle**:
-The git bundle of the main branch that a build root is made from, so a build uses committed
-work only.
+The git bundle of the main branch whose commit gives a build what isn't packaged (the boot
+splash, the live layer, the installer), so a build uses committed work only.
 _Avoid_: tarball, checkout, source archive
 
 **Pack**:
@@ -30,7 +35,8 @@ The desktop that starts from the ISO: it opens unlocked as the live user, whose 
 _Avoid_: try mode, demo, live CD
 
 **Live user**:
-The account `mars` that owns the build root's home and the live session.
+The account `mars` of the build root, which owns the live session. The installer removes it
+with its home.
 _Avoid_: guest, liveuser, default user
 
 **MOK**:

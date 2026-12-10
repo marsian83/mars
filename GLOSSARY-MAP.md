@@ -38,6 +38,7 @@
   reports where the caret is) and hears recordings for mars-shell's lyrics.
 - mars-inbox is drawn by mars-shell's Inbox panels and window; its accounts, chats and
   notifications reach the shell through the core's inbox module.
-- mars-iso's build root runs the repo's `setup.sh`, the same path every machine updates by.
+- mars-iso's build root is Mars's published packages (the `mars` meta package from [mars]), the
+  same packages every machine updates by.
 - mars-undo's Notification is a mars-shell notification; it expects the disk layout and boot image
   the installer makes, which mars-iso's build root will carry.

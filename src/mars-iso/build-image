@@ -32,20 +32,13 @@ for program in mars-installd mars-installer-text mars-image-seal; do
 done
 seal=$bin/mars-image-seal
 
-# What an installed disk needs that setup.sh doesn't install: the undo, with the boot image
-# settings that run its hook (root/apply.sh keeps that file current on a disk the installer
-# wrote, once the undo is there, so the image and a machine set up later hold the same one).
-# Every other setting an installed disk has came from setup.sh's root/apply.sh in build-root.
-# Then what the root's pacman.conf keeps out of every later update (NoExtract: documentation,
-# Hyprland's own wallpapers) goes from the files the packages put there before it was in place
+# What the root's pacman.conf keeps out of every later update (NoExtract: documentation,
+# Hyprland's own wallpapers) goes from the files the packages put there before mars-system wrote
+# it. Removed from inside the root, where an absolute link in it leads
 patterns=$(no_extract)
 mapfile -t no_extract <<<"$patterns"
-in_root --pipe /usr/bin/bash -s -- "/home/$user/stow" "${no_extract[@]}" <<'IMAGE'
+in_root --pipe /usr/bin/bash -s -- "${no_extract[@]}" <<'IMAGE'
 set -euo pipefail
-repo=$1
-shift
-make -C "$repo/src/mars-undo" install DESTDIR=/
-install -Dm644 "$repo/root/etc/mkinitcpio.conf.d/00-mars-installed.conf" /etc/mkinitcpio.conf.d/00-mars-installed.conf
 cd /
 for pattern in "$@"; do
   for path in $pattern; do

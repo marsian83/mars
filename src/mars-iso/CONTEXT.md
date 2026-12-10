@@ -3,32 +3,61 @@
 Order, all as root on the builder, with `MARS_ISO_WORK` and `MARS_ISO_OUT` choosing the build's
 folder and the ISO's (`lib.sh`; /var/lib/mars-iso/work and /out):
 
-    build-root BUNDLE                 the build root, from a git bundle of main
+    build-root BUNDLE                 the build root, from Mars's packages and a git bundle of main
     build-image RELEASE_KEY           the system image, sealed and signed (minisign secret key
                                       matching src/mars-installer/release.pub)
     build-iso MOK_KEY MOK_CERT        the ISO, its boot image signed with the MOK
 
 `make-dev-keys` makes the development MOK pair once in `~/.cache/mars/release-dev/`.
 
-The builder needs: arch-install-scripts, archiso 92 and mkinitcpio-archiso (hook pinned by
-hash in build-iso), syslinux, systemd-ukify, sbsigntools, shim-signed (AUR), mtools,
-libisoburn, cryptsetup (veritysetup), btrfs-progs 6.12 or later (`--rootdir` with `--subvol`),
-squashfs-tools, minisign, pacman's `repo-add`, binutils (objcopy), rust (cargo).
+The builder needs: mars-keyring and mars-mirrorlist (from [mars]; see below), arch-install-scripts,
+archiso 92 and mkinitcpio-archiso (hook pinned by hash in build-iso), syslinux, systemd-ukify,
+sbsigntools, shim-signed (AUR), mtools, libisoburn, cryptsetup (veritysetup), btrfs-progs 6.12 or
+later (`--rootdir` with `--subvol`), squashfs-tools, minisign, pacman's `repo-add`, binutils
+(objcopy), rust (cargo), git, make, gnupg, libarchive (bsdtar).
+
+## The root is Mars's packages
+
+The build root is an installed Mars, made of packages: build-root pacstraps `base`, the kernel,
+firmware and microcode, the `mars` meta package, `zen-browser-bin` and `image-packages` into it.
+No checkout, no setup.sh: every machine installs from this ISO, and updates through pacman.
+
+- Trust comes from the builder: mars-keyring puts Mars's keys in its pacman keyring with their
+  trust (build-root checks the primary key's fingerprint, `mars_key` in `lib.sh`, is there and
+  valid), and `pacstrap -K` fills the root's keyring from the builder's keyring packages. [mars]'s
+  address is the builder's `/etc/pacman.d/mars-mirrorlist` (mars-mirrorlist), written nowhere in
+  these scripts.
+- Mars's packages pin exact Arch versions, so Arch's packages come only from the Arch Archive day
+  in the current mars-snapshot package, never the live mirrors. build-root reads that file out of
+  the package (its own database, signature checked against the builder's keyring) and writes a
+  build pacman.conf (`WORK/pacman.conf`): [mars] first (`SigLevel = Required`), then core, extra
+  and multilib from the snapshot (`Required DatabaseOptional`: Arch's databases aren't signed).
+- A pacstrap's chroot is not a container, so mars-system's and mars-desktop's install scripts do
+  their work there (unit presets, sysusers and tmpfiles, the boot image, and the `repos` step that
+  gives the root's pacman.conf [mars], the snapshot and Mars's `NoExtract`). build-root checks
+  the results it can see (the root's [mars], its mars-snapshot being the one it read, Plymouth
+  choosing the mars splash) and presets ghostty's user unit, installed after mars-desktop ran
+  its preset.
+- Per-account files come from the user unit mars-first-login.service at each session start
+  (seeded where missing), so the live user `mars` is a plain `useradd -m`.
+- What isn't packaged comes from the bundle's commit: the boot splash's theme
+  (`src/mars-plymouth`, installed before pacstrap so the packages' scripts find it), the live
+  layer, the installer's programs and the list of machine packages (`root/packages`).
 
 ## One commit per ISO
 
-build-root checks the bundle out once to `WORK/src`. Everything the ISO is made of is read
-from there: `image-packages`, `live/`, the installer's programs and the seal tool (built by
-build-image with `--release`), `release.pub`. The scripts themselves only drive. The live
-user's `~/stow` is a depth-1 clone of the same commit; `git pull` (mars-update) works on it.
+build-root checks the bundle out once to `WORK/src`. Everything the ISO takes beyond the
+packages is read from there: `image-packages`, `live/`, the boot splash, the installer's programs
+and the seal tool (built by build-image with `--release`), `release.pub`. The scripts themselves
+only drive.
 
 The commit also fixes what the build would otherwise take from the clock or make up (`lib.sh`):
 `SOURCE_DATE_EPOCH` is its time (mkarchiso's dates, label and ISO UUID, xorriso, mksquashfs, the
 image's file times). The image's Btrfs UUID, its dm-verity salt and UUID, and the ISO's name
 (`mars-DATE-HASH-x86_64.iso`) come from the build's hash: the commit and `pacman -Q` of the root
-(`build_hash`), so a build of the same commit with other package versions (the mirrors serve
-what they have that day; no Arch Archive date is pinned) gets other ids and never writes over
-an earlier ISO. Not claimed to be byte for byte: the Rust toolchain the builder has, Btrfs's own
+(`build_hash`), so a build of the same commit with other package versions ([mars] moved, or
+mars-snapshot moved to another Arch Archive day) gets other ids and never writes over an
+earlier ISO. Not claimed to be byte for byte: the Rust toolchain the builder has, Btrfs's own
 creation times inside the image and the store's database still differ between two builds.
 
 ## Per-machine state
@@ -38,18 +67,17 @@ for itself (`machine-id`, the random seed, pacman's keyring: the live layer's
 `mars-pacman-keyring.service` makes the live system's at each start, and the installer makes the
 installed disk's) and refuses an image holding any other: ssh host keys, systemd's credential secret, keys in `~/.ssh` or `~/.gnupg`, the login
 keyring, mars-link's identity, Wi-Fi and Bluetooth pairings, WireGuard keys, sbctl's keys. The
-fix for one found is to keep whatever made it from running in the build (setup.sh's
-`MARS_IMAGE_BUILD`, which build-root sets), not to delete it afterwards.
+fix for one found is to keep whatever made it from running in the build (a package's install
+script, or a step of build-root), not to delete it afterwards.
 
-Settings an installed disk has come from setup.sh's root/apply.sh, as on any Mars machine:
-build-root makes `/var/lib/mars-boot` and installs the boot splash first, so apply.sh gives the
-root sbctl's home, Plymouth's settings (written only while plymouthd.conf sets nothing) and UTC
-until a zone is set. The one exception is the boot image's hooks (`00-mars-installed.conf`),
-which name the undo's hook: build-image installs the undo and that file, and apply.sh keeps it
-current only on a disk the installer wrote, which it knows by the installer's mark
-`/var/lib/mars-boot/installer-layout` (on @boot-state, written by the installer's engine; the
-image never has it). What the image leaves out of packages is the root's pacman.conf
-`NoExtract` (`no_extract` in lib.sh), the same list the live layer and every later update use.
+Settings an installed disk has come from the packages, as on any Mars machine: build-root
+makes `/var/lib/mars-boot` and installs the boot splash before pacstrap, so mars-system's install
+script finds sbctl's home and the splash. The boot image's hooks of an installed disk (sd-encrypt,
+Plymouth, the undo's) are the installer's own drop-in (`10-mars-install.conf`, see
+src/mars-installer); the image carries none. The installer's mark
+`/var/lib/mars-boot/installer-layout` (on @boot-state, written by the installer's engine) is never
+the image's. What the image leaves out of packages is the root's pacman.conf `NoExtract`
+(`no_extract` in lib.sh), the same list the live layer and every later update use.
 
 ## One image, two uses
 
@@ -119,14 +147,22 @@ sd-encrypt and Plymouth, made for an installed disk) stay out of it.
   `~/.cache` are capped tmpfs, and the root is remounted `noatime,commit=120`.
 - `pacman -Sw` keeps each package's `.sig`, which `repo-add --include-sigs` puts in the store's
   database; the packages keep Arch's signatures, checked by the installed system's keyring.
-- The build container sees an empty `/sys/bus/pci/devices`, so setup.sh installs no
-  `gpu-MAKER:` packages for the builder; every maker's go in the package store.
-- Dictation and depth are off while setup.sh runs in the build (they download gigabytes); the
-  image leaves with setup.sh's new-machine default (dictation off), and the live session turns
-  depth off too. Caches are removed whole except setup.sh's stamps (`~/.cache/mars/setup`).
+- The `gpu-MAKER:` packages are what `root/packages` lists on a made-up sysfs with one chip of
+  each maker beyond what it lists on one with none, so the builder's own graphics never count;
+  every maker's go in the package store, downloaded by the builder's pacman on the root's
+  database (`pacman --root -Sw`), as sway is for the live layer.
+- The live user starts with dictation and depth off (both download gigabytes, here into memory):
+  the live setup writes its `settings.toml` and makes its state folder at each start, as the
+  user and before its first session, so mars-first-login seeds around them and the Welcome stays
+  out.
 - The installer session is sway, not Hyprland: Hyprland finds no renderer on qxl, vboxvideo or
   the firmware's framebuffer (`/etc/mars/session-display`), where sway draws with pixman, and the
   keyboard step must switch the layout while the session runs (`swaymsg input`), which a
   kiosk compositor such as cage can't.
+- The graphical installer is the image's own `/usr/bin/mars-ui installer`, run as mars-live and
+  reading the packages' files in place: the schemes (`/usr/share/mars/theme/schemes`, read by the
+  engine), the Welcome's planet (`/usr/share/mars/welcome`) and the wallpaper the Mars scheme's
+  `default_wallpaper` names under `/usr/share/mars/wallpapers`. The live setup's `--check` (run by
+  build-iso) and every live start check they are there.
 - It waits for the display's driver only while a PCI display device has a driver bound or one
   that matches (`wait-display`, at most 90 s, saying so on the splash after 3 s).

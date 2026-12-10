@@ -81,20 +81,21 @@ done
 # what it needs from the image counts as there, and the live system's database lists what the
 # layer adds. Arch's signatures are checked (the builder's keyring); no install scripts run. A
 # package the image has already stops the build: the layer would lay another version of its files
-# over the image's. What the layer leaves out is what the image does (the root's NoExtract)
+# over the image's. What the layer leaves out is what the image does (the root's NoExtract), and
+# sway's wallpapers: the installer session's background is a solid colour
 compgen -G "$work/live-packages/*.pkg.tar.zst" >/dev/null || die "no sway packages in $work/live-packages"
 live_names=$(for package in "$work"/live-packages/*.pkg.tar.zst; do pacman -Qqp "$package"; done | sort -u)
 image_names=$(pacman -Qq --root "$root" | sort -u)
 both=$(comm -12 <(echo "$live_names") <(echo "$image_names"))
-[ -z "$both" ] || die "the live packages include ones the image has: $(echo $both)"
+[ -z "$both" ] || die "the live packages include ones the image has: $(paste -sd " " <<<"$both")"
 stage=$work/live-stage
 rm -rf "$stage"
-install -d "$stage/var/lib/pacman"
+install -d "$stage/var/lib/pacman" "$stage/no-hooks"
 cp -a "$root/var/lib/pacman/local" "$stage/var/lib/pacman/local"
 mapfile -t image_db < <(ls "$stage/var/lib/pacman/local")
 {
   printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required DatabaseOptional' 'LocalFileSigLevel = Required'
-  echo "NoExtract = $(echo $patterns)"
+  echo "NoExtract = $(paste -sd " " <<<"$patterns") usr/share/backgrounds/sway/*"
 } >"$work/live-pacman.conf"
 pacman --config "$work/live-pacman.conf" --root "$stage" --dbpath "$stage/var/lib/pacman" \
   --cachedir "$work/live-packages" --logfile /dev/null --hookdir "$stage/no-hooks" \
@@ -118,10 +119,11 @@ while read -r program; do
   present "$program" || die "the live units start $program, which neither the live layer nor the image has"
 done < <(sed -n 's/^Exec[A-Za-z]*=[-+@!:]*\(\/[^ ]*\).*/\1/p' "$live"/layer/etc/systemd/system/*.service \
   "$live"/layer/etc/systemd/system/*.d/*.conf | sort -u)
-# What the live setup binds for the graphical installer, asked of the live setup itself on the
-# image's root (a missing one fails its boot with that reason; here it fails the build)
+# What the graphical installer reads from the image (mars-ui, the schemes, the Welcome, Mars's
+# wallpaper), asked of the live setup itself on the image's root (a missing one fails its boot
+# with that reason; here it fails the build)
 in_root --read-only --bind-ro="$live:/run/mars-iso" /run/mars-iso/layer/usr/lib/mars-live/setup --check ||
-  die "the image lacks what the live setup binds for the graphical installer"
+  die "the image lacks what the graphical installer reads"
 
 # The live kernel and boot image: mkinitcpio and its hooks are the root's own, run in a
 # read-only container that sees the staged live folder and writes only the boot image, here
