@@ -994,6 +994,7 @@ dependencies = [
  "mars-core-session",
  "mars-core-settings",
  "mars-core-setup",
+ "mars-core-sounds",
  "mars-core-startup",
  "mars-core-testkit",
  "mars-core-theme-settings",
@@ -1449,6 +1450,24 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-sounds"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-clicks",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "serde_json",
+ "sha1",
+ "thiserror",
+ "tokio",
+ "toml_edit",
 ]
 
 [[package]]

@@ -271,6 +271,6 @@ impl fmt::Display for EventId {
 }
 
 #[must_use]
-pub(in crate::modules) fn is_event(id: &str) -> bool {
+pub fn is_event(id: &str) -> bool {
     EventId::known(id).is_some()
 }

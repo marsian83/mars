@@ -22,13 +22,13 @@ use serde_json::Value;
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use runner::Runner;
 
-pub(in crate::modules) use events::is_event;
-pub(in crate::modules) use player::SYSTEM_SOUND_PROPERTY;
+pub use events::is_event;
+pub use player::SYSTEM_SOUND_PROPERTY;
 
 const APPLY_TIMEOUT: Duration = Duration::from_mins(5);
 const PREVIEW_TIMEOUT: Duration = Duration::from_mins(2);
 
-pub(super) struct Sounds;
+pub struct Sounds;
 
 impl Module for Sounds {
     fn id(&self) -> &'static str {

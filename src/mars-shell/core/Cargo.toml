@@ -28,6 +28,7 @@ members = [
     "modules/session",
     "modules/settings",
     "modules/setup",
+    "modules/sounds",
     "modules/startup",
     "modules/theme-settings",
     "modules/undone",
@@ -84,6 +85,7 @@ mars-core-secureboot = { path = "modules/secureboot" }
 mars-core-session = { path = "modules/session" }
 mars-core-settings = { path = "modules/settings" }
 mars-core-setup = { path = "modules/setup" }
+mars-core-sounds = { path = "modules/sounds" }
 mars-core-startup = { path = "modules/startup" }
 mars-core-theme-settings = { path = "modules/theme-settings" }
 mars-core-undone = { path = "modules/undone" }

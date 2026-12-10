@@ -31,6 +31,7 @@ mars-core-secureboot.workspace = true
 mars-core-session.workspace = true
 mars-core-settings.workspace = true
 mars-core-setup.workspace = true
+mars-core-sounds.workspace = true
 mars-core-startup.workspace = true
 mars-core-theme-settings.workspace = true
 mars-core-undone.workspace = true
