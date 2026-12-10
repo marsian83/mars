@@ -3,14 +3,21 @@ use std::fs;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use serde_json::Value;
 use serde_json::json;
 
+use crate::util::atomic_file::Link;
+use crate::util::atomic_file::write_atomically;
+
 const USE_HALF_LIFE: Duration = Duration::from_hours(72);
 
 const STAMPS_KEPT_PER_APP: usize = 20;
+
+static RECORDING: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Uses {
@@ -68,6 +75,7 @@ pub(crate) fn uses_file(state_home: &Path) -> PathBuf {
 }
 
 pub(crate) fn record_use(file: &Path, app_id: &str, now: f64) -> io::Result<()> {
+    let _one_at_a_time = RECORDING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut stamps_by_key = read_stamps(file).unwrap_or_default();
     match stamps_by_key.iter_mut().find(|(key, _)| key == app_id) {
         Some((_, stamps)) => stamps.push(now),
@@ -80,12 +88,8 @@ pub(crate) fn record_use(file: &Path, app_id: &str, now: f64) -> io::Result<()> 
             (key, json!(stamps[start..]))
         })
         .collect();
-    if let Some(folder) = file.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let tmp = file.with_extension("tmp");
-    fs::write(&tmp, json!({"uses": uses}).to_string())?;
-    fs::rename(&tmp, file)
+    let text = json!({"uses": uses}).to_string();
+    write_atomically(file, text.as_bytes(), Link::Replace)
 }
 
 fn py_float(value: &Value) -> Option<f64> {
@@ -104,3 +108,6 @@ fn frecency(stamps: &[f64], now: f64) -> f64 {
         .map(|stamp| 0.5f64.powf((now - stamp) / half_life))
         .sum()
 }
+
+#[cfg(test)]
+mod tests;
