@@ -73,6 +73,8 @@ source("mars-fling2snap")
 source("mars-pinch")
 -- blurred backdrops drawn as lens glass for Settings > Windows > Glass (src/hypr/plugins/mars-glass)
 source("mars-glass")
+-- floating workspaces: windows float in place, open where their app last sat, minimize (src/hypr/plugins/mars-float)
+source("mars-float")
 -- Settings > Windows (spacing, focus, the dent): last, so its choices win
 source("window-choices")
 -- hyprctl marscaret: where the text caret is, for mars-emoji (src/hypr/plugins/mars-caret)
