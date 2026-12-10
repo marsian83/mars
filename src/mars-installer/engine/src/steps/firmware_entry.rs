@@ -22,13 +22,13 @@ use crate::journal::DiskJournal;
 use crate::journal::JournalError;
 use crate::journal::Phase;
 use crate::journal::StepName;
+use crate::runner::EFIBOOTMGR;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
 pub const LOADER_PATH: &str = r"\EFI\systemd\systemd-bootx64.efi";
 pub const ENTRY_LABEL: &str = "Mars";
-const EFIBOOTMGR: &str = "/usr/bin/efibootmgr";
-const EFIBOOTMGR_TIMEOUT: Duration = Duration::from_secs(60);
+const EFIBOOTMGR_TIMEOUT: Duration = Duration::from_mins(1);
 
 #[derive(Debug)]
 pub enum FirmwareEntry {

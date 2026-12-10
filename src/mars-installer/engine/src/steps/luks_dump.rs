@@ -8,10 +8,10 @@ use serde::Deserialize;
 use super::StepError;
 use super::StepErrorCode;
 use super::tool;
+pub(crate) use crate::runner::CRYPTSETUP;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
-pub(crate) const CRYPTSETUP: &str = "/usr/bin/cryptsetup";
 pub(crate) const LUKS_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const LAST_SLOT: u8 = 31;
 const CRYPT_SEGMENT: &str = "crypt";

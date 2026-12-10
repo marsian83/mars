@@ -3,10 +3,10 @@ use serde::Deserialize;
 use super::DeviceNumber;
 use super::ScanError;
 use super::TOOL_TIMEOUT;
+use crate::runner::LSBLK;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
-const LSBLK: &str = "/usr/bin/lsblk";
 const COLUMNS: &str = "NAME,KNAME,PATH,TYPE,SIZE,START,RO,RM,TRAN,MODEL,SERIAL,WWN,LOG-SEC,PHY-SEC,PARTN,UUID,LABEL,MOUNTPOINTS,MAJ:MIN,DISK-SEQ";
 const NOT_TARGET_PREFIXES: [&str; 4] = ["zram", "ram", "nbd", "loop"];
 const NOT_TARGET_SUFFIXES: [&str; 3] = ["boot0", "boot1", "rpmb"];

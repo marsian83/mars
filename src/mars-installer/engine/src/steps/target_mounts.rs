@@ -12,11 +12,11 @@ use super::StepError;
 use super::StepErrorCode;
 use super::tool;
 use crate::devices::Devices;
+use crate::runner::BTRFS;
+use crate::runner::MOUNT;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
-const MOUNT: &str = "/usr/bin/mount";
-const BTRFS: &str = "/usr/bin/btrfs";
 const MOUNT_TIMEOUT: Duration = Duration::from_secs(30);
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 const TOP_LEVEL_DIR: &str = "top-level";

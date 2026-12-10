@@ -11,11 +11,11 @@ use rustix::fs::ResolveFlags;
 
 use super::SystemView;
 use super::mount_point;
+use crate::runner::MOUNT;
 use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
-const MOUNT: &str = "/usr/bin/mount";
 const MOUNT_TIMEOUT: Duration = Duration::from_mins(1);
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 const SWAP_HEADER_BYTES: usize = 4096;

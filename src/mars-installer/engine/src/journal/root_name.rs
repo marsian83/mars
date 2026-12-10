@@ -1,9 +1,9 @@
 use std::time::Duration;
 
+use crate::runner::SFDISK;
 use crate::runner::ToolCall;
 
-const SFDISK: &str = "/usr/bin/sfdisk";
-const RELABEL_TIMEOUT: Duration = Duration::from_secs(60);
+const RELABEL_TIMEOUT: Duration = Duration::from_mins(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RootName {

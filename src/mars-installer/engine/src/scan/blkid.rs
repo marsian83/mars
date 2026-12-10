@@ -5,10 +5,10 @@ use mars_install_proto::Contents;
 use super::ScanError;
 use super::TOOL_TIMEOUT;
 use super::lsblk::BlockNode;
+use crate::runner::BLKID;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
-const BLKID: &str = "/usr/bin/blkid";
 const NOTHING_FOUND: i32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

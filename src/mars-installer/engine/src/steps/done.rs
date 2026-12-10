@@ -7,10 +7,10 @@ use super::StepError;
 use super::target::Released;
 use super::tool;
 use crate::devices::Devices;
+use crate::runner::SYSTEMCTL;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
-const SYSTEMCTL: &str = "/usr/bin/systemctl";
 const RESTART_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub async fn restart<R: Runner, D: Devices>(

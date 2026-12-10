@@ -7,14 +7,14 @@ use sha2::Sha256;
 use super::tool_text::first_number;
 use super::tool_text::run_bytes;
 use super::tool_text::value_after;
+use crate::runner::BTRFS;
+use crate::runner::DUMPE2FS;
+use crate::runner::RESIZE2FS;
+use crate::runner::XFS_REPAIR;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::units;
 
-const DUMPE2FS: &str = "/usr/bin/dumpe2fs";
-const BTRFS: &str = "/usr/bin/btrfs";
-const RESIZE2FS: &str = "/usr/bin/resize2fs";
-const XFS_REPAIR: &str = "/usr/bin/xfs_repair";
 const READ_TIMEOUT: Duration = Duration::from_mins(1);
 const XFS_TIMEOUT: Duration = Duration::from_mins(10);
 const XFS_DIRTY_LOG: i32 = 2;

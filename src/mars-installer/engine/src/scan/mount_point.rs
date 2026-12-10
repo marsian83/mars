@@ -3,11 +3,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::SystemView;
+use crate::runner::UMOUNT;
 use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
-const UMOUNT: &str = "/usr/bin/umount";
 const UMOUNT_TIMEOUT: Duration = Duration::from_mins(1);
 const MOUNT_POINT_FIELD: usize = 4;
 

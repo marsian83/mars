@@ -11,6 +11,8 @@ use super::beside_gates::shrink_judgement;
 use super::beside_state::CheckedShrink;
 use super::now::scan_filled;
 use crate::devices::Devices;
+use crate::runner::BTRFS;
+use crate::runner::E2FSCK;
 use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
@@ -21,8 +23,6 @@ use crate::state::ShrinkBounds;
 use crate::state::ShrinkTarget;
 use crate::steps::StepContext;
 
-const E2FSCK: &str = "/usr/bin/e2fsck";
-const BTRFS: &str = "/usr/bin/btrfs";
 const LONG_CHECK: Duration = Duration::from_hours(3);
 const READ_TIMEOUT: Duration = Duration::from_mins(2);
 const STAGES: u64 = 4;

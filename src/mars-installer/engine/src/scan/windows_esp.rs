@@ -5,12 +5,12 @@ use mars_efi::FirmwareSnapshot;
 
 use super::tool_text::first_number;
 use super::tool_text::run_bytes;
+use crate::runner::FSCK_FAT;
+use crate::runner::MDIR;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::units::MIB;
 
-const MDIR: &str = "/usr/bin/mdir";
-const FSCK_FAT: &str = "/usr/bin/fsck.fat";
 const READ_TIMEOUT: Duration = Duration::from_mins(1);
 const BOOT_MANAGER: &str = "Windows Boot Manager";
 const BOOT_MANAGER_LOADER: &str = "\\EFI\\Microsoft\\Boot\\bootmgfw.efi";

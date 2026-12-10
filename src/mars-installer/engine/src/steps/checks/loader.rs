@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use super::Checks;
 use crate::devices::Devices;
+use crate::runner::BOOTCTL;
 use crate::runner::Runner;
 use crate::steps::Scope;
 use crate::steps::StepError;
@@ -11,8 +12,7 @@ use crate::steps::target::bootctl_list;
 use crate::steps::target::layout;
 use crate::steps::target::loader_entry;
 
-const BOOTCTL: &str = "/usr/bin/bootctl";
-const QUICK: Duration = Duration::from_secs(60);
+const QUICK: Duration = Duration::from_mins(1);
 
 impl<R: Runner, D: Devices> Checks<'_, R, D> {
     pub(super) async fn loader(&self) -> Result<(), StepError> {

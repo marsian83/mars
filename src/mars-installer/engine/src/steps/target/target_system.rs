@@ -9,9 +9,9 @@ use super::entries;
 use super::entries::EntryError;
 use super::entries::TargetEntry;
 use super::target_files::TargetFiles;
+use crate::runner::ARCH_CHROOT;
 use crate::runner::ToolCall;
 
-const ARCH_CHROOT: &str = "/usr/bin/arch-chroot";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetSystem {

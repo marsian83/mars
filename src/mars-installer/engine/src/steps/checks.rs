@@ -32,17 +32,18 @@ use super::target_mounts;
 use super::tool;
 use crate::devices::Devices;
 use crate::journal::EspWritten;
+use crate::runner::BTRFS;
+use crate::runner::CRYPTSETUP;
+use crate::runner::FINDMNT;
+use crate::runner::LSINITCPIO;
+use crate::runner::SBCTL;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
 mod loader;
 
-const BTRFS: &str = "/usr/bin/btrfs";
-const FINDMNT: &str = "/usr/bin/findmnt";
-const SBCTL: &str = "/usr/bin/sbctl";
-const LSINITCPIO: &str = "/usr/bin/lsinitcpio";
-const QUICK: Duration = Duration::from_secs(60);
-const LIST_TIMEOUT: Duration = Duration::from_secs(120);
+const QUICK: Duration = Duration::from_mins(1);
+const LIST_TIMEOUT: Duration = Duration::from_mins(2);
 const MARS_ID: &str = "mars";
 const INITRD_COPY: &str = "initrd-check";
 const VCONSOLE_IN_IMAGE: &str = "etc/vconsole.conf";
@@ -188,14 +189,14 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
         };
         let partition = self.disk.root_partition_device();
         self.run(&ToolCall::new(
-            luks_dump::CRYPTSETUP,
+            CRYPTSETUP,
             &["isLuks", &partition],
             QUICK,
         ))
         .await?;
         let header_uuid = self
             .run(&ToolCall::new(
-                luks_dump::CRYPTSETUP,
+                CRYPTSETUP,
                 &["luksUUID", &partition],
                 QUICK,
             ))

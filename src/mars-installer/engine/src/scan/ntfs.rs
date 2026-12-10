@@ -6,13 +6,13 @@ use super::tool_text::Ran;
 use super::tool_text::first_number;
 use super::tool_text::run_bytes;
 use super::tool_text::value_after;
+use crate::runner::BASH;
+use crate::runner::NTFSINFO;
+use crate::runner::NTFSLS;
+use crate::runner::NTFSRESIZE;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
-const NTFSRESIZE: &str = "/usr/bin/ntfsresize";
-const NTFSINFO: &str = "/usr/bin/ntfsinfo";
-const NTFSLS: &str = "/usr/bin/ntfsls";
-const BASH: &str = "/usr/bin/bash";
 const PEEK_SCRIPT: &str =
     r#"/usr/bin/ntfscat -- "$1" /hiberfil.sys 2>/dev/null | /usr/bin/head -c 4096"#;
 const NTFS_TIMEOUT: Duration = Duration::from_mins(5);

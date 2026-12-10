@@ -23,15 +23,15 @@ use super::failure::erased_and_unfinished;
 use super::target_mounts;
 use super::tool;
 use crate::devices::Devices;
+use crate::runner::BTRFS;
+use crate::runner::BTRFSTUNE;
+use crate::runner::UMOUNT;
 use crate::runner::Effect;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::scan;
 use crate::state::ProgressSink;
 
-const BTRFS: &str = "/usr/bin/btrfs";
-const BTRFSTUNE: &str = "/usr/bin/btrfstune";
-const UMOUNT: &str = "/usr/bin/umount";
 const QUICK: Duration = Duration::from_mins(1);
 const TUNE_TIMEOUT: Duration = Duration::from_mins(30);
 const RESIZE_TIMEOUT: Duration = Duration::from_mins(5);

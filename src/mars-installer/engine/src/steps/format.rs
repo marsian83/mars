@@ -13,7 +13,6 @@ use super::StepError;
 use super::StepErrorCode;
 use super::TemporaryKey;
 use super::failure::erased_and_unfinished;
-use super::luks_dump::CRYPTSETUP;
 use super::luks_dump::LUKS_READ_TIMEOUT;
 use super::luks_dump::read_header;
 use super::nodes;
@@ -26,14 +25,15 @@ use crate::journal::JOURNAL_FORMAT;
 use crate::journal::JournalRecord;
 use crate::journal::Phase;
 use crate::journal::StepName;
+use crate::runner::CRYPTSETUP;
+use crate::runner::MKFS_VFAT;
+use crate::runner::MOUNT;
+use crate::runner::UMOUNT;
 use crate::runner::ChildFd;
 use crate::runner::Runner;
 use crate::runner::SecretKind;
 use crate::runner::ToolCall;
 
-const MKFS_VFAT: &str = "/usr/bin/mkfs.vfat";
-const MOUNT: &str = "/usr/bin/mount";
-const UMOUNT: &str = "/usr/bin/umount";
 const ESP_LABEL: &str = "MARS-EFI";
 const XBOOTLDR_LABEL: &str = "MARS-BOOT";
 const ESP_MOUNT_OPTIONS: &str = "umask=0077,nosuid,nodev,noexec";
@@ -44,7 +44,7 @@ const TEMPORARY_SLOT_NUMBER: u8 = 31;
 const TEMPORARY_PBKDF: &str = "pbkdf2";
 const TEMPORARY_ITERATIONS: &str = "1000";
 pub(crate) const SECTOR_BYTES: u64 = 4096;
-const FORMAT_TIMEOUT: Duration = Duration::from_secs(120);
+const FORMAT_TIMEOUT: Duration = Duration::from_mins(2);
 const MOUNT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct FormatInputs<'install> {

@@ -23,16 +23,16 @@ use crate::journal::NvramRecord;
 use crate::plan::ChosenDisk;
 use crate::plan::digest_of;
 use crate::plan::plan_whole_disk;
+use crate::runner::BLOCKDEV;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::scan;
 use crate::scan::ScannedDisk;
 use crate::table::GptEntry;
 
-const BLOCKDEV: &str = "/usr/bin/blockdev";
 const BLOCKDEV_TIMEOUT: Duration = Duration::from_secs(10);
 const LOGIND_TIMEOUT: Duration = Duration::from_secs(25);
-const NVRAM_TIMEOUT: Duration = Duration::from_secs(60);
+const NVRAM_TIMEOUT: Duration = Duration::from_mins(1);
 const TEST_VARIABLE: &str = "MarsInstallTest";
 const TEST_VALUE: &[u8] = b"mars";
 
