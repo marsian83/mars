@@ -65,6 +65,12 @@ preset_units() {
     /usr/lib/systemd/user-preset/*mars*.preset 2>/dev/null | sort -u
 }
 
+# UNIT: its conditions were checked and one failed (ConditionResult is "no" too before any check)
+conditions_failed() {
+  [ "$(systemctl --user show -P ConditionResult "$1" 2>/dev/null)" = no ] &&
+    [ -n "$(systemctl --user show -P ConditionTimestamp "$1" 2>/dev/null)" ]
+}
+
 boot() {
   lines "no failed system units" "$(systemctl --failed --plain --no-legend 2>&1)"
   lines "no failed user units" "$(systemctl --user --failed --plain --no-legend 2>&1)"
@@ -95,12 +101,11 @@ boot() {
   lines "no Hyprland config errors" "$(hyprctl configerrors 2>&1 | grep -v '^$')"
 
   # the units the preset turns on: enabled, and running (or a one-shot that ended well)
-  local problems= active type result cond
+  local problems= active type result
   [ -n "$(preset_units)" ] && pass "the preset lists $(preset_units | wc -l) units" || fail "a Mars preset in /usr/lib/systemd/user-preset"
   problems=$(for unit in $(preset_units); do
     systemctl --user cat "$unit" >/dev/null 2>&1 || { echo "$unit: no such unit"; continue; }
-    cond=$(systemctl --user show -P ConditionResult "$unit")
-    [ "$cond" = no ] && continue
+    conditions_failed "$unit" && continue
     [ "$(systemctl --user is-enabled "$unit" 2>/dev/null)" = enabled ] || echo "$unit: $(systemctl --user is-enabled "$unit" 2>&1)"
     active=$(systemctl --user show -P ActiveState "$unit") type=$(systemctl --user show -P Type "$unit")
     result=$(systemctl --user show -P Result "$unit")
@@ -113,7 +118,7 @@ boot() {
   lines "the preset's units enabled and active" "$problems"
   local skipped
   skipped=$(for unit in $(preset_units); do
-    [ "$(systemctl --user show -P ConditionResult "$unit" 2>/dev/null)" = no ] && echo "$unit"
+    conditions_failed "$unit" && echo "$unit"
   done)
   [ -z "$skipped" ] || note "units whose conditions this VM doesn't meet" "$(echo "$skipped" | tr '\n' ' ')"
 
