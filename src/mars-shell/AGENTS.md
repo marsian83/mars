@@ -114,6 +114,10 @@ ui/              Qt Quick UI process (rules: ui/UI-RULES.md, ui/DESIGN-RULES.md)
   `tools/devonlycheck.py` fails when anything that reaches a machine names the rig.
 - `tools/check` runs every check (format, lints, the comment rule, context file sizes, tests).
   A change is done when it passes.
+- While a change is being written, run only the tests it touches: `cargo test -p mars-core
+  --test FILE` or a name filter. The lints and `tools/check` run once, when the batch is ready
+  to hand over, not after every edit: the daemon is one crate, so a unit-test run compiles all of
+  it a second time and `cargo clippy --all-targets` twice more.
 - Test against the dev profile (`mars-core --profile dev --dir <tmp>`): it refuses every command
   that would change the system. Acting commands are tested only with the user present:
   never start a core with `--allow` on your own, not even to see a confirm prompt.

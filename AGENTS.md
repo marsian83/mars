@@ -90,6 +90,10 @@ it whenever they like.
   give a build command a timeout that allows for the wait, and never call the tools by full
   path to get around it. `cargo test` holds its turn only while it compiles, so a long test run
   blocks nobody. `setup.sh`'s builds don't wait.
+- A build, a test run or `tools/check` is started in the background from its first call, its
+  output going to a file, and the session goes on when it is told the run ended. A foreground
+  call is cut off at the tool's time limit while the build carries on (waiting for a turn counts
+  toward that limit), and a loop that polls for the end is cut off the same way.
 - Subagents don't build. They sweep, review and change code; the session that spawned them
   builds once per batch, in one slot, and runs the functional and bug checks there. Look and
   feel is checked by the user on the live desktop, not by agents.
