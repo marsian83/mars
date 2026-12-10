@@ -54,7 +54,7 @@ for pattern in "$@"; do
 done
 IMAGE
 
-# The layout's subvolumes (INSTALLER-layout section 3): what the root has for each moves into
+# The layout's subvolumes: what the root has for each moves into
 # it, and @ keeps an empty folder to mount it on. @ is the default subvolume: archiso mounts the
 # image without naming one
 rm -rf "$tree"

@@ -1,4 +1,4 @@
-# The installer engine: the only process that writes to disks (INSTALLER-engine 1.1). Its
+# The installer engine: the only process that writes to disks. Its
 # target mounts live in its own namespace, where the live desktop can neither see nor hold them
 # and a crash drops them. It doesn't start while swap on a disk is on.
 # It also runs Repair's terminal (a root shell chrooted into the unlocked target, on the first

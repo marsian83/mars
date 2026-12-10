@@ -1,5 +1,5 @@
-# Lists the packages this machine needs and checks each is in the stick's package store
-# (INSTALLER-engine B3), so a missing driver shows before Review. Reads /sys only.
+# Lists the packages this machine needs and checks each is in the stick's package store,
+# so a missing driver shows before Review. Reads /sys only.
 [Unit]
 Description=Mars installer: find this computer's drivers
 RequiresMountsFor=/run/archiso/bootmnt

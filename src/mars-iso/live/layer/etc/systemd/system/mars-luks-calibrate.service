@@ -1,4 +1,4 @@
-# Measures the disk encryption's key derivation on this machine at boot (INSTALLER-engine B2):
+# Measures the disk encryption's key derivation on this machine at boot:
 # Argon2id for 2 s, Adiantum where the processor has no AES. A failure only means the engine
 # measures again when the passphrase arrives.
 [Unit]

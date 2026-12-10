@@ -1,4 +1,4 @@
-# Checks the stick at boot, at idle IO priority (INSTALLER-engine B1): the manifest's signature,
+# Checks the stick at boot, at idle IO priority: the manifest's signature,
 # then every file it lists. The engine reads the result from /run/mars-install/medium and holds
 # the commit until it has passed.
 [Unit]
