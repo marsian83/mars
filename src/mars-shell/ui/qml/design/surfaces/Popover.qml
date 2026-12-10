@@ -163,6 +163,14 @@ LayerSurface {
             }
         }
 
+        MouseArea {
+            x: entrance.x
+            y: entrance.y
+            width: entrance.width
+            height: entrance.height
+            acceptedButtons: Qt.AllButtons
+        }
+
         Presence {
             id: entrance
             objectName: popover.name + ".presence"
@@ -174,7 +182,6 @@ LayerSurface {
             width: implicitWidth
             height: implicitHeight
             onImplicitWidthChanged: if (popover.shown && !popover.floating) popover.rehang()
-            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; z: -1 }
         }
     }
 }
