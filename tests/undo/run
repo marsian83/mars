@@ -72,6 +72,8 @@ known=$(mktemp)
 known_address=$(mktemp)
 # what the VM's serial console showed since the last reboot_vm, kept on the host
 serial=/var/lib/vz/undo/serial-$vmid.log
+# the disk passphrase, for the console tool to read: never in a command line, where ps shows it
+answer=/run/undo-passphrase-$vmid
 trap 'rm -f "$known" "$known_address"' EXIT
 # stopped (parallel's Ctrl-C): the EXIT trap still runs
 trap 'exit 143' TERM
@@ -89,6 +91,14 @@ retry_ssh() {
   return 255
 }
 pve() { retry_ssh ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$host" "$@"; }
+# the console tool from this tree, and the passphrase in a file only root reads, on the host;
+# a retried upload starts mid-file, so the copy goes in only with this tree's sum
+console_sum=$(sha256sum <"$here/console")
+pve "cat >/var/lib/vz/undo/console.new.$vmid && chmod 755 /var/lib/vz/undo/console.new.$vmid &&
+  [ \"\$(sha256sum </var/lib/vz/undo/console.new.$vmid)\" = '$console_sum' ] &&
+  mv /var/lib/vz/undo/console.new.$vmid /var/lib/vz/undo/console" <"$here/console" &&
+  pve "umask 077 && cat >$answer" <<<"$passphrase" && pve "test -s $answer" </dev/null ||
+  { echo "run: couldn't put the console tool and the passphrase on $host" >&2; exit 1; }
 # the VM's address, from its guest agent; the last one found if the agent can't be asked
 address() {
   local found
@@ -121,7 +131,7 @@ fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 reboot_vm() {
   local command=${1:-sudo systemctl reboot} count=${2:-1} seconds=${3:-300} listener
   # not tried again: a second listener would start the log and the count over
-  ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$host" "rm -f $serial; /var/lib/vz/undo/console $vmid --answer '$passphrase' --until 'login:' \
+  ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$host" "rm -f $serial; /var/lib/vz/undo/console $vmid --answer-file $answer --until 'login:' \
     --count $count --timeout $seconds --log $serial" </dev/null &
   listener=$!
   sleep 3
@@ -144,7 +154,7 @@ power_off() {
   fail "the VM didn't power off"
 }
 start_vm() {
-  pve "qm start $vmid && /var/lib/vz/undo/console $vmid --answer '$passphrase' --until 'login:' --timeout 300" ||
+  pve "qm start $vmid && /var/lib/vz/undo/console $vmid --answer-file $answer --until 'login:' --timeout 300" ||
     fail "no login prompt"
   for _ in $(seq 30); do vm_once true 2>/dev/null && return 0; sleep 2; done
   fail "no ssh after starting"
@@ -1263,7 +1273,7 @@ EOF
 cut_during() {
   local command=$1 wait=${2:-0} watch=${3:-} listener line
   ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$host" "rm -f $serial; /var/lib/vz/undo/console $vmid \
-    --answer '$passphrase' --until 'mars-test: cut here' --timeout 1200 --log $serial && sleep $wait && qm stop $vmid" </dev/null >/dev/null &
+    --answer-file $answer --until 'mars-test: cut here' --timeout 1200 --log $serial && sleep $wait && qm stop $vmid" </dev/null >/dev/null &
   listener=$!
   sleep 3
   [ -z "$watch" ] || vm "sudo systemd-run --quiet --expand-environment=no --unit=mars-test-watch sh -c '$watch'" ||
@@ -1280,7 +1290,7 @@ cut_during() {
 # the start after a cut, through any restarts it makes by itself, to the login prompt; the boots it
 # took are counted on the serial console
 boot_after_cut() {
-  pve "rm -f $serial; qm start $vmid && /var/lib/vz/undo/console $vmid --answer '$passphrase' --until 'login:' \
+  pve "rm -f $serial; qm start $vmid && /var/lib/vz/undo/console $vmid --answer-file $answer --until 'login:' \
     --timeout 1500 --log $serial" >/dev/null ||
     fail "no login prompt after the cut: $(pve "tail -c 3000 $serial" | tr -d '\r' | grep -av '^\s*$' | tail -n 12)"
   for _ in $(seq 30); do vm_once true 2>/dev/null && return 0; sleep 2; done
