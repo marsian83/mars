@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Bring this machine fully up to date: pull the dotfiles, upgrade the system, run setup.sh.
+# Installed from packages (no checkout), Mars comes with the system upgrade: there is nothing
+# to pull, and mars-refresh puts what pacman installed into effect instead of setup.sh.
 # learn: Everyday: Bring everything up to date
-#   update   pull the dotfiles, upgrade the system, then set it up again
+#   update   pull the dotfiles (from a checkout), upgrade the system, then set it up again
 # Run it in a terminal, as yourself. It asks for your password once, up front, then runs
 # without questions (pacman/yay --noconfirm). Each step's output goes to the log below;
 # the terminal shows a spinner with the step's latest line, then a summary (a failed step
@@ -11,8 +13,10 @@ if [ "$EUID" -eq 0 ]; then
   echo "mars-update: run it as your user, without sudo" >&2
   exit 1
 fi
-# this script is a stow link into the repo, wherever the repo was cloned
-repo=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel) || exit 1
+# From a checkout this script is a link into the repo, wherever the repo was cloned; installed
+# from packages it is a plain file and there is no repo
+repo=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel 2>/dev/null)
+prefix=${MARS_PREFIX:-/usr}
 log=${XDG_CACHE_HOME:-$HOME/.cache}/mars/update.log
 mkdir -p "${log%/*}"
 : >"$log"
@@ -98,23 +102,26 @@ password
 keepalive=$!
 start=$SECONDS
 
-# 1. the dotfiles. BatchMode: an ssh question would wait unseen behind the spinner.
-t=$SECONDS
-head_before=$(git -C "$repo" rev-parse HEAD)
-if GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=${GIT_SSH_COMMAND:-ssh -o BatchMode=yes} \
-  run "Pulling the dotfiles" git -C "$repo" pull --ff-only; then
-  count=$(git -C "$repo" rev-list --count "$head_before..HEAD")
-  if [ "$count" = 0 ]; then
-    ok "Dotfiles" "already up to date · $(took $t)"
+# 1. the dotfiles, from a checkout. BatchMode: an ssh question would wait unseen behind the
+# spinner.
+if [ -n "$repo" ]; then
+  t=$SECONDS
+  head_before=$(git -C "$repo" rev-parse HEAD)
+  if GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=${GIT_SSH_COMMAND:-ssh -o BatchMode=yes} \
+    run "Pulling the dotfiles" git -C "$repo" pull --ff-only; then
+    count=$(git -C "$repo" rev-list --count "$head_before..HEAD")
+    if [ "$count" = 0 ]; then
+      ok "Dotfiles" "already up to date · $(took $t)"
+    else
+      ok "Dotfiles" "$count new commit$([ "$count" = 1 ] || echo s) · $(took $t)"
+      git -C "$repo" log --format='%s' "$head_before..HEAD" | head -n 8 |
+        while IFS= read -r l; do detail "· ${l:0:90}"; done
+      ((count > 8)) && detail "… and $((count - 8)) more"
+    fi
   else
-    ok "Dotfiles" "$count new commit$([ "$count" = 1 ] || echo s) · $(took $t)"
-    git -C "$repo" log --format='%s' "$head_before..HEAD" | head -n 8 |
-      while IFS= read -r l; do detail "· ${l:0:90}"; done
-    ((count > 8)) && detail "… and $((count - 8)) more"
+    warn "Dotfiles" "pull failed, continuing with what's here · $(took $t)"
+    tail_of_step | tail -n 3
   fi
-else
-  warn "Dotfiles" "pull failed, continuing with what's here · $(took $t)"
-  tail_of_step | tail -n 3
 fi
 
 # 2. the system
@@ -192,13 +199,20 @@ if [ -n "$held_names" ]; then
   detail "held until newer versions are out: $held_names (the undone update brought them)"
 fi
 
-# 3. setup.sh (its own failures also come as notifications)
+# 3. setup.sh (its own failures also come as notifications), or without a checkout mars-refresh
 t=$SECONDS
 password
-if MARS_PROMPTS_UNSEEN=1 run "Running setup.sh" "$repo/setup.sh"; then
-  ok "setup.sh" "$(took $t)"
+if [ -n "$repo" ]; then
+  if MARS_PROMPTS_UNSEEN=1 run "Running setup.sh" "$repo/setup.sh"; then
+    ok "setup.sh" "$(took $t)"
+  else
+    warn "setup.sh" "finished with errors · $(took $t)"
+    tail_of_step
+  fi
+elif run "Putting the update into effect" "$prefix/lib/mars/libexec/mars-refresh"; then
+  ok "Mars" "the update is in effect · $(took $t)"
 else
-  warn "setup.sh" "finished with errors · $(took $t)"
+  warn "Mars" "couldn't put everything into effect · $(took $t)"
   tail_of_step
 fi
 
