@@ -1009,6 +1009,7 @@ dependencies = [
  "mars-core-users",
  "mars-core-viewer",
  "mars-core-vpn",
+ "mars-core-welcome",
  "mars-core-wifi",
  "mars-core-windows",
  "mars-fetch",
@@ -1678,6 +1679,19 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-welcome"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-input",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
