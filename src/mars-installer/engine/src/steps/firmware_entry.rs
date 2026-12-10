@@ -13,6 +13,7 @@ use super::StepError;
 use super::StepErrorCode;
 use super::failure::complete_but_not_started;
 use super::failure::erased_and_unfinished;
+use super::failure::startup_order_may_have_changed;
 use super::nodes;
 use super::preflight::snapshot_now;
 use super::tool;
@@ -34,11 +35,6 @@ pub enum FirmwareEntry {
     Added(BootNumber),
     Reused(BootNumber),
     RemovablePathOnly { refused: StepError },
-}
-
-struct NotWritten {
-    created: Option<BootNumber>,
-    refused: StepError,
 }
 
 pub async fn add_firmware_entry<R: Runner, D: Devices>(
@@ -65,14 +61,7 @@ pub async fn add_firmware_entry<R: Runner, D: Devices>(
     };
     let esp = nodes::partition_by_partuuid(&ctx.system, esp_partuuid)
         .map_err(|error| refused(&format!("finding our ESP: {error}")))?;
-    let before = firmware_now(ctx).await?;
-    let mut record = journal.record().clone();
-    record.firmware = Some(before.clone());
-    record.phase = Phase::EntryWriting;
-    journal
-        .replace_record(record)
-        .await
-        .map_err(journal_failed)?;
+    let before = snapshot_of_first_attempt(ctx, journal).await?;
     let disk = format!("/dev/{}", esp.disk_kernel_name);
     match write_entry(ctx, &before, &ours, &disk, esp.number).await {
         Ok(entry) => {
@@ -83,16 +72,49 @@ pub async fn add_firmware_entry<R: Runner, D: Devices>(
             Ok(entry)
         }
         Err(not_written) => {
-            restore(ctx, &before, not_written.created, &ours).await?;
+            restore(ctx, &before, &ours)
+                .await
+                .map_err(restore_failed)?;
             journal
                 .set_phase(Phase::Checked)
                 .await
                 .map_err(journal_failed)?;
             Ok(FirmwareEntry::RemovablePathOnly {
-                refused: not_written.refused,
+                refused: not_written,
             })
         }
     }
+}
+
+async fn snapshot_of_first_attempt<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    journal: &mut DiskJournal,
+) -> Result<FirmwareSnapshot, StepError> {
+    let record = journal.record();
+    if let (Phase::EntryWriting, Some(first)) = (record.phase, &record.firmware) {
+        return Ok(first.clone());
+    }
+    let before = firmware_now(ctx).await?;
+    let mut record = record.clone();
+    record.firmware = Some(before.clone());
+    record.phase = Phase::EntryWriting;
+    journal
+        .replace_record(record)
+        .await
+        .map_err(journal_failed)?;
+    Ok(before)
+}
+
+fn ours_added_since(
+    before: &FirmwareSnapshot,
+    now: &FirmwareSnapshot,
+    ours: &OurEntry,
+) -> Option<BootNumber> {
+    now.entries
+        .keys()
+        .copied()
+        .filter(|number| !before.entries.contains_key(number))
+        .find(|number| now.option(*number).is_some_and(|option| ours.is_ours(&option)))
 }
 
 pub async fn add_firmware_entry_on_shared_esp<R: Runner, D: Devices>(
@@ -112,43 +134,32 @@ async fn write_entry<R: Runner, D: Devices>(
     ours: &OurEntry,
     disk: &str,
     partition: u32,
-) -> Result<FirmwareEntry, NotWritten> {
-    let reusable = before.entries.keys().copied().find(|number| {
-        before
+) -> Result<FirmwareEntry, StepError> {
+    let current = firmware_now(ctx).await?;
+    let reusable = current.entries.keys().copied().find(|number| {
+        current
             .option(*number)
             .is_some_and(|option| ours.is_ours(&option))
     });
-    let (number, created) = match reusable {
-        Some(number) => (number, None),
-        None => {
-            let number = create_entry(ctx, before, ours, disk, partition).await?;
-            (number, Some(number))
-        }
+    let number = match reusable {
+        Some(number) => number,
+        None => create_entry(ctx, &current, ours, disk, partition).await?,
     };
-    let not_written = |why| NotWritten {
-        created,
-        refused: why,
-    };
-    let now = firmware_now(ctx).await.map_err(not_written)?;
-    let rest = now
-        .order()
-        .map_err(|error| not_written(refused(&error.to_string())))?;
+    let now = firmware_now(ctx).await?;
+    let rest = now.order().map_err(|error| refused(&error.to_string()))?;
     let order: Vec<String> = [number]
         .into_iter()
         .chain(rest.into_iter().filter(|other| *other != number))
         .map(|entry| entry.to_string())
         .collect();
-    efibootmgr(ctx, &["--bootorder", &order.join(",")])
-        .await
-        .map_err(not_written)?;
-    efibootmgr(ctx, &["--bootnext", &number.to_string()])
-        .await
-        .map_err(not_written)?;
-    let after = firmware_now(ctx).await.map_err(not_written)?;
-    check_written(before, &after, number, ours).map_err(not_written)?;
-    Ok(match created {
-        Some(number) => FirmwareEntry::Added(number),
-        None => FirmwareEntry::Reused(number),
+    efibootmgr(ctx, &["--bootorder", &order.join(",")]).await?;
+    efibootmgr(ctx, &["--bootnext", &number.to_string()]).await?;
+    let after = firmware_now(ctx).await?;
+    check_written(before, &after, number, ours)?;
+    Ok(if before.entries.contains_key(&number) {
+        FirmwareEntry::Reused(number)
+    } else {
+        FirmwareEntry::Added(number)
     })
 }
 
@@ -158,7 +169,7 @@ async fn create_entry<R: Runner, D: Devices>(
     ours: &OurEntry,
     disk: &str,
     partition: u32,
-) -> Result<BootNumber, NotWritten> {
+) -> Result<BootNumber, StepError> {
     let partition = partition.to_string();
     let creating = efibootmgr(
         ctx,
@@ -175,10 +186,7 @@ async fn create_entry<R: Runner, D: Devices>(
         ],
     )
     .await;
-    let after = firmware_now(ctx).await.map_err(|why| NotWritten {
-        created: None,
-        refused: why,
-    })?;
+    let after = firmware_now(ctx).await?;
     let new_ours: Vec<BootNumber> = after
         .entries
         .keys()
@@ -190,16 +198,10 @@ async fn create_entry<R: Runner, D: Devices>(
                 .is_some_and(|option| ours.is_ours(&option))
         })
         .collect();
-    match (creating, new_ours.as_slice()) {
-        (Ok(()), [number]) => Ok(*number),
-        (Ok(()), _) => Err(NotWritten {
-            created: new_ours.first().copied(),
-            refused: refused("efibootmgr did not leave exactly one new Mars entry"),
-        }),
-        (Err(why), _) => Err(NotWritten {
-            created: new_ours.first().copied(),
-            refused: why,
-        }),
+    creating?;
+    match new_ours.as_slice() {
+        [number] => Ok(*number),
+        _ => Err(refused("efibootmgr did not leave exactly one new Mars entry")),
     }
 }
 
@@ -230,10 +232,10 @@ fn check_written(
 async fn restore<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     before: &FirmwareSnapshot,
-    created: Option<BootNumber>,
     ours: &OurEntry,
 ) -> Result<(), StepError> {
     let now = firmware_now(ctx).await?;
+    let created = ours_added_since(before, &now, ours);
     let steps = Restore::toward(before, &now, created, ours)
         .map_err(|error| refused(&error.to_string()))?;
     match &steps.boot_next {
@@ -293,6 +295,14 @@ async fn firmware_now<R: Runner, D: Devices>(
 fn refused(what: &str) -> StepError {
     StepError::new(StepErrorCode::FirmwareRefused, complete_but_not_started())
         .about(what.to_owned())
+}
+
+fn restore_failed(error: StepError) -> StepError {
+    StepError {
+        code: StepErrorCode::FirmwareRestoreFailed,
+        disk_effect: startup_order_may_have_changed(),
+        ..error
+    }
 }
 
 fn journal_failed(error: JournalError) -> StepError {

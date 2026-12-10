@@ -24,6 +24,7 @@ pub enum StepErrorCode {
     NotEnoughSpace,
     ImageDamaged,
     FirmwareRefused,
+    FirmwareRestoreFailed,
     PowerLost,
     Cancelled,
     AnswerRefused,

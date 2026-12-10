@@ -14,6 +14,7 @@ use mars_efi::Variable;
 use mars_efi::VariableName;
 use mars_efi::VariableStore;
 use mars_efi::encode_boot_numbers;
+use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::Plan;
 use mars_install_proto::UnfinishedAction;
@@ -1142,6 +1143,44 @@ fn an_entry_left_by_a_failed_create_is_deleted_and_the_rest_restored() {
     assert!(matches!(entry, FirmwareEntry::RemovablePathOnly { .. }));
     assert!(install.writes().contains(&delete.to_owned()));
     assert_eq!(FirmwareSnapshot::take(&*install.efivars).unwrap(), before);
+}
+
+#[test]
+fn a_failed_restore_is_told_and_the_retry_restores_toward_the_first_snapshot() {
+    let next = "/usr/bin/efibootmgr --bootnext 0001";
+    let install = Install::new(|runner, _, _, _| {
+        runner.complain(next, 1, "Could not set BootNext\n");
+        runner.reply_then(next, 0, "");
+    });
+    let before = FirmwareSnapshot::take(&*install.efivars).unwrap();
+    let ctx = &install.ctx;
+    runtime().block_on(async {
+        let (_, mut opened) = format_through(&install).await;
+        opened.journal.set_phase(Phase::Checked).await.unwrap();
+        let esp = &install.names.esp_partuuid;
+        let failed = add_firmware_entry(ctx, &mut opened.journal, esp)
+            .await
+            .unwrap_err();
+        assert_eq!(failed.code, StepErrorCode::FirmwareRestoreFailed);
+        assert_eq!(
+            failed.disk_effect,
+            DiskEffect::ChangedSafely {
+                changes: vec![DiskChange::StartupOrderMayHaveChanged],
+            }
+        );
+        assert_eq!(opened.journal.record().phase, Phase::EntryWriting);
+        let retried = add_firmware_entry(ctx, &mut opened.journal, esp)
+            .await
+            .unwrap();
+        assert!(matches!(retried, FirmwareEntry::Added(BootNumber(1))));
+        assert_eq!(opened.journal.record().firmware.as_ref(), Some(&before));
+    });
+    let creates = install
+        .writes()
+        .iter()
+        .filter(|call| **call == create_entry())
+        .count();
+    assert_eq!(creates, 1);
 }
 
 #[test]
