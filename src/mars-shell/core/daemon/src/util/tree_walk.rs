@@ -6,24 +6,24 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat};
 
-pub(crate) const FOLDER_FLAGS: OFlags = OFlags::RDONLY
+pub const FOLDER_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mounts {
+pub enum Mounts {
     StayOnDevice,
     Cross,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Descend {
+pub enum Descend {
     Into,
     Past,
 }
 
-pub(crate) struct Entry<'walk> {
+pub struct Entry<'walk> {
     pub folder: BorrowedFd<'walk>,
     pub folder_path: &'walk Path,
     pub name: &'walk CStr,
@@ -34,18 +34,18 @@ pub(crate) struct Entry<'walk> {
 
 impl Entry<'_> {
     #[must_use]
-    pub(crate) fn path(&self) -> PathBuf {
+    pub fn path(&self) -> PathBuf {
         self.folder_path
             .join(OsStr::from_bytes(self.name.to_bytes()))
     }
 
     #[must_use]
-    pub(crate) fn is_folder(&self) -> bool {
+    pub fn is_folder(&self) -> bool {
         is_folder(self.stat)
     }
 }
 
-pub(crate) trait TreeVisitor {
+pub trait TreeVisitor {
     type Stop;
 
     fn entered(&mut self, entry: &Entry<'_>) -> ControlFlow<Self::Stop, Descend>;
@@ -58,22 +58,22 @@ pub(crate) trait TreeVisitor {
 }
 
 #[must_use]
-pub(crate) fn file_type(stat: &Stat) -> FileType {
+pub fn file_type(stat: &Stat) -> FileType {
     FileType::from_raw_mode(stat.st_mode)
 }
 
 #[must_use]
-pub(crate) fn is_folder(stat: &Stat) -> bool {
+pub fn is_folder(stat: &Stat) -> bool {
     file_type(stat) == FileType::Directory
 }
 
 #[must_use]
-pub(crate) fn is_link(stat: &Stat) -> bool {
+pub fn is_link(stat: &Stat) -> bool {
     file_type(stat) == FileType::Symlink
 }
 
 #[must_use]
-pub(crate) fn same_entry(fd: impl AsFd, stat: &Stat) -> bool {
+pub fn same_entry(fd: impl AsFd, stat: &Stat) -> bool {
     rustix::fs::fstat(fd)
         .is_ok_and(|opened| (opened.st_dev, opened.st_ino) == (stat.st_dev, stat.st_ino))
 }
@@ -94,7 +94,7 @@ fn names_in(folder: BorrowedFd<'_>) -> Option<Vec<CString>> {
     Some(names)
 }
 
-pub(crate) fn walk_inside<V: TreeVisitor>(
+pub fn walk_inside<V: TreeVisitor>(
     folder: BorrowedFd<'_>,
     folder_path: &Path,
     mounts: Mounts,

@@ -4,14 +4,14 @@ use serde_json::{Value, json};
 
 use super::battery;
 
-pub(crate) const CRITICAL_AT: i64 = 10;
-pub(crate) const WARN_AT_CHOICES: [i64; 4] = [15, 20, 25, 30];
-pub(crate) const SAVER_BELOW_CHOICES: [i64; 3] = [0, 20, 30];
-pub(crate) const HOT_AT_CELSIUS: f64 = 40.0;
+pub const CRITICAL_AT: i64 = 10;
+pub const WARN_AT_CHOICES: [i64; 4] = [15, 20, 25, 30];
+pub const SAVER_BELOW_CHOICES: [i64; 3] = [0, 20, 30];
+pub const HOT_AT_CELSIUS: f64 = 40.0;
 const REARM_MARGIN: i64 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Levels {
+pub struct Levels {
     pub warn_at: i64,
     pub saver_below: i64,
 }
@@ -27,7 +27,7 @@ impl Default for Levels {
 
 impl Levels {
     #[must_use]
-    pub(crate) fn chosen(warn_at: Option<i64>, saver_below: Option<i64>) -> Levels {
+    pub fn chosen(warn_at: Option<i64>, saver_below: Option<i64>) -> Levels {
         let defaults = Levels::default();
         Levels {
             warn_at: warn_at
@@ -40,43 +40,38 @@ impl Levels {
     }
 
     #[must_use]
-    pub(crate) fn is_low(self, level: i64) -> bool {
+    pub fn is_low(self, level: i64) -> bool {
         level <= self.warn_at
     }
 
     #[must_use]
-    pub(crate) fn saves_power(self, level: i64) -> bool {
+    pub fn saves_power(self, level: i64) -> bool {
         self.saver_below > 0 && level <= self.saver_below
     }
 
     #[must_use]
-    pub(crate) fn rearm_above(self) -> i64 {
+    pub fn rearm_above(self) -> i64 {
         self.warn_at.max(self.saver_below) + REARM_MARGIN
     }
 }
 
 #[must_use]
-pub(crate) fn is_critical(level: i64) -> bool {
+pub fn is_critical(level: i64) -> bool {
     level <= CRITICAL_AT
 }
 
 #[must_use]
-pub(crate) fn has_battery() -> bool {
+pub fn has_battery() -> bool {
     !battery::system_battery_folders(Path::new(battery::POWER_SUPPLIES)).is_empty()
 }
 
 #[must_use]
-pub(crate) fn is_hot(celsius: f64) -> bool {
+pub fn is_hot(celsius: f64) -> bool {
     celsius >= HOT_AT_CELSIUS
 }
 
 #[must_use]
-pub(crate) fn shown(
-    level: Option<i64>,
-    charging: bool,
-    seconds: Option<i64>,
-    low_at: i64,
-) -> Value {
+pub fn shown(level: Option<i64>, charging: bool, seconds: Option<i64>, low_at: i64) -> Value {
     let discharging_at = level.filter(|_| !charging);
     json!({
         "battery": level,

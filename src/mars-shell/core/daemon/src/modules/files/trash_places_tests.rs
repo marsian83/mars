@@ -6,7 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use super::trash::{MountTable, TrashPlace, Untrashable, mounts, trashed, usable_place};
-use crate::util::dead_mount::DeadMount;
+use mars_core_testkit::DeadMount;
 
 const TABLE: &str = "\
 22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw

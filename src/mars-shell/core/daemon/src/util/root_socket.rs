@@ -18,13 +18,11 @@ const SECRET_UNREADABLE: &str = "The answer from the root side couldn't be read.
 const SOCKET_POLL_LIMIT_INTERVAL_SEC: Duration = Duration::from_secs(10);
 const SERVICE_TIMEOUT_START_SEC: Duration = Duration::from_mins(6);
 const PAST_THE_HELPER: Duration = Duration::from_secs(10);
-pub(crate) const READ_WITHIN: Duration =
-    SOCKET_POLL_LIMIT_INTERVAL_SEC.saturating_add(PAST_THE_HELPER);
-pub(crate) const PASSWORD_ASK_WITHIN: Duration =
-    SERVICE_TIMEOUT_START_SEC.saturating_add(PAST_THE_HELPER);
+pub const READ_WITHIN: Duration = SOCKET_POLL_LIMIT_INTERVAL_SEC.saturating_add(PAST_THE_HELPER);
+pub const PASSWORD_ASK_WITHIN: Duration = SERVICE_TIMEOUT_START_SEC.saturating_add(PAST_THE_HELPER);
 
 #[derive(Debug, Error)]
-pub(crate) enum RootFailure {
+pub enum RootFailure {
     #[error(transparent)]
     Io(#[from] io::Error),
     #[error("{0}")]
@@ -33,15 +31,15 @@ pub(crate) enum RootFailure {
     Unanswered,
 }
 
-pub(crate) struct Wording {
-    pub(crate) not_set_up: &'static str,
-    pub(crate) denied: &'static str,
-    pub(crate) unanswered: &'static str,
+pub struct Wording {
+    pub not_set_up: &'static str,
+    pub denied: &'static str,
+    pub unanswered: &'static str,
 }
 
 impl RootFailure {
     #[must_use]
-    pub(crate) fn is_not_set_up(&self) -> bool {
+    pub fn is_not_set_up(&self) -> bool {
         let RootFailure::Io(error) = self else {
             return false;
         };
@@ -52,7 +50,7 @@ impl RootFailure {
     }
 
     #[must_use]
-    pub(crate) fn is_passing(&self) -> bool {
+    pub fn is_passing(&self) -> bool {
         match self {
             RootFailure::Unanswered => true,
             RootFailure::Io(_) => !self.is_not_set_up(),
@@ -61,7 +59,7 @@ impl RootFailure {
     }
 
     #[must_use]
-    pub(crate) fn to_cmd_error(&self, wording: &Wording) -> CmdError {
+    pub fn to_cmd_error(&self, wording: &Wording) -> CmdError {
         if self.is_not_set_up() {
             return CmdError::unavailable(wording.not_set_up.into());
         }
@@ -75,14 +73,14 @@ impl RootFailure {
     }
 }
 
-pub(crate) fn asked(socket: &Path, request: &str, within: Duration) -> Result<(), RootFailure> {
+pub fn asked(socket: &Path, request: &str, within: Duration) -> Result<(), RootFailure> {
     match answered(socket, request, within)?.as_str() {
         DONE => Ok(()),
         refusal => Err(RootFailure::Refused(refusal.to_owned())),
     }
 }
 
-pub(crate) fn told(socket: &Path, request: &str, within: Duration) -> Result<String, RootFailure> {
+pub fn told(socket: &Path, request: &str, within: Duration) -> Result<String, RootFailure> {
     let answer = answered(socket, request, within)?;
     if answer == DONE {
         return Err(RootFailure::Unanswered);
@@ -93,11 +91,7 @@ pub(crate) fn told(socket: &Path, request: &str, within: Duration) -> Result<Str
     }
 }
 
-pub(crate) fn told_secret(
-    socket: &Path,
-    request: &str,
-    within: Duration,
-) -> Result<String, RootFailure> {
+pub fn told_secret(socket: &Path, request: &str, within: Duration) -> Result<String, RootFailure> {
     told(socket, request, within).map_err(|failure| match failure {
         RootFailure::Refused(reason) if reason != DENIED => {
             RootFailure::Refused(SECRET_UNREADABLE.into())

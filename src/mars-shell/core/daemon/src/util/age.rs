@@ -21,7 +21,7 @@ const SECONDS_PER_HOUR: i64 = 3600;
 const SECONDS_PER_MINUTE: i64 = 60;
 
 #[must_use]
-pub(crate) fn clock(seconds: i64) -> String {
+pub fn clock(seconds: i64) -> String {
     let seconds = seconds.max(0);
     let minutes = seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE;
     let rest = seconds % SECONDS_PER_MINUTE;
@@ -41,7 +41,7 @@ fn plural_days(days: i64) -> String {
 }
 
 #[must_use]
-pub(crate) fn duration(seconds: f64) -> String {
+pub fn duration(seconds: f64) -> String {
     let minutes = whole((seconds / 60.0).round());
     if minutes >= MINUTES_PER_DAY && minutes % MINUTES_PER_DAY == 0 {
         return plural_days(minutes / MINUTES_PER_DAY);
@@ -56,12 +56,12 @@ pub(crate) fn duration(seconds: f64) -> String {
 }
 
 #[must_use]
-pub(crate) fn is_just_now(seconds: f64) -> bool {
+pub fn is_just_now(seconds: f64) -> bool {
     seconds < JUST_NOW_BELOW_SECONDS
 }
 
 #[must_use]
-pub(crate) fn elapsed(seconds: f64) -> String {
+pub fn elapsed(seconds: f64) -> String {
     let seconds = seconds.max(0.0);
     if is_just_now(seconds) {
         JUST_NOW.into()
@@ -86,7 +86,7 @@ fn date_text(then: &Zoned, now: &Zoned) -> String {
     clippy::cast_possible_truncation,
     reason = "a span of seconds in milliseconds fits an i64"
 )]
-pub(crate) fn ago_at(seconds: f64, now: &Zoned) -> String {
+pub fn ago_at(seconds: f64, now: &Zoned) -> String {
     if is_just_now(seconds) {
         return JUST_NOW.into();
     }
@@ -98,7 +98,7 @@ pub(crate) fn ago_at(seconds: f64, now: &Zoned) -> String {
 }
 
 #[must_use]
-pub(crate) fn ago(seconds: f64) -> String {
+pub fn ago(seconds: f64) -> String {
     ago_at(seconds, &Zoned::now())
 }
 
@@ -107,7 +107,7 @@ pub(crate) fn ago(seconds: f64) -> String {
     clippy::cast_precision_loss,
     reason = "a span of seconds between two epoch times is far inside f64's exact integers"
 )]
-pub(crate) fn ago_since(then_epoch_s: i64, now_epoch_s: i64) -> String {
+pub fn ago_since(then_epoch_s: i64, now_epoch_s: i64) -> String {
     ago((now_epoch_s - then_epoch_s) as f64)
 }
 

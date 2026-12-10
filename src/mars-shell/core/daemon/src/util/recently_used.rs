@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 #[must_use]
-pub(crate) fn touched(file: &Path) -> bool {
+pub fn touched(file: &Path) -> bool {
     fs::File::options()
         .write(true)
         .open(file)

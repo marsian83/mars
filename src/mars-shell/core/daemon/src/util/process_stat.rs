@@ -6,24 +6,24 @@ const LINEAGE_STEPS: usize = 32;
 const INIT: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ProcessStat {
+pub struct ProcessStat {
     pub parent: u32,
     pub started: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Ancestor {
+pub struct Ancestor {
     pub pid: u32,
     pub started: u64,
 }
 
 #[must_use]
-pub(crate) fn of(pid: u32) -> Option<ProcessStat> {
+pub fn of(pid: u32) -> Option<ProcessStat> {
     parsed(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
 #[must_use]
-pub(crate) fn parsed(stat: &str) -> Option<ProcessStat> {
+pub fn parsed(stat: &str) -> Option<ProcessStat> {
     let (_, after_name) = stat.rsplit_once(')')?;
     let fields: Vec<&str> = after_name.split_whitespace().collect();
     Some(ProcessStat {
@@ -32,14 +32,13 @@ pub(crate) fn parsed(stat: &str) -> Option<ProcessStat> {
     })
 }
 
-#[cfg(test)]
 #[must_use]
-pub(crate) fn lineage(pid: u32) -> Vec<Ancestor> {
+pub fn lineage(pid: u32) -> Vec<Ancestor> {
     lineage_by(Vec::new(), pid, of)
 }
 
 #[must_use]
-pub(crate) fn lineage_above(child: Ancestor, parent: u32) -> Vec<Ancestor> {
+pub fn lineage_above(child: Ancestor, parent: u32) -> Vec<Ancestor> {
     lineage_by(vec![child], parent, of)
 }
 

@@ -15,10 +15,11 @@ use crate::mailbox::Mailbox;
 use crate::options::{Options, Profile};
 
 #[derive(Clone)]
-pub(crate) struct Hub(pub(super) Arc<Mutex<Inner>>);
+pub struct Hub(pub(super) Arc<Mutex<Inner>>);
 
 impl Hub {
-    pub(crate) fn new(opts: &Options) -> Hub {
+    #[must_use]
+    pub fn new(opts: &Options) -> Hub {
         Hub(Arc::new(Mutex::new(Inner {
             session: crate::util::random_hex(),
             profile: opts.profile,
@@ -39,7 +40,7 @@ impl Hub {
     }
 
     #[must_use]
-    pub(crate) fn profile(&self) -> Profile {
+    pub fn profile(&self) -> Profile {
         self.lock().profile
     }
 
@@ -60,7 +61,7 @@ impl Hub {
         );
     }
 
-    pub(crate) fn declare_core_topics(&self) {
+    pub fn declare_core_topics(&self) {
         for (name, kind) in [
             ("core.info", Kind::State),
             ("core.modules", Kind::List),
@@ -83,18 +84,21 @@ impl Hub {
         self.set_state("ui.shown", json!({"surfaces": [], "ui": false}));
     }
 
-    pub(crate) fn mailbox(&self, module: &str) -> Option<Arc<Mailbox>> {
+    #[must_use]
+    pub fn mailbox(&self, module: &str) -> Option<Arc<Mailbox>> {
         self.lock().mailboxes.get(module).cloned()
     }
 
-    pub(crate) fn get(&self, topic: &str) -> Option<Value> {
+    #[must_use]
+    pub fn get(&self, topic: &str) -> Option<Value> {
         self.lock()
             .topics
             .get(topic)
             .map(|entry| Value::clone(&entry.value))
     }
 
-    pub(crate) fn published(&self, topic: &str) -> Option<Value> {
+    #[must_use]
+    pub fn published(&self, topic: &str) -> Option<Value> {
         self.lock()
             .topics
             .get(topic)
@@ -103,7 +107,7 @@ impl Hub {
     }
 
     #[must_use]
-    pub(crate) fn follow(&self, topics: &[&str]) -> Follower {
+    pub fn follow(&self, topics: &[&str]) -> Follower {
         let (changes, receiver) = mpsc::unbounded_channel();
         let mut hub = self.lock();
         hub.followers

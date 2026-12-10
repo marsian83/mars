@@ -10,7 +10,7 @@ const AUTHORITY_MARK: &str = "//";
 const LOCAL_HOST: &str = "localhost";
 
 #[must_use]
-pub(crate) fn percent_decode(text: &str) -> Vec<u8> {
+pub fn percent_decode(text: &str) -> Vec<u8> {
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -27,7 +27,7 @@ pub(crate) fn percent_decode(text: &str) -> Vec<u8> {
 }
 
 #[must_use]
-pub(crate) fn percent_decode_lossy(text: &str) -> String {
+pub fn percent_decode_lossy(text: &str) -> String {
     String::from_utf8_lossy(&percent_decode(text)).into_owned()
 }
 
@@ -65,23 +65,23 @@ fn without_file_scheme(uri: &str) -> Option<&str> {
 }
 
 #[must_use]
-pub(crate) fn path(after_scheme: &str) -> Option<String> {
+pub fn path(after_scheme: &str) -> Option<String> {
     local_path_bytes(after_scheme).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[must_use]
-pub(crate) fn uri_path(uri: &str) -> Option<String> {
+pub fn uri_path(uri: &str) -> Option<String> {
     path(without_file_scheme(uri)?)
 }
 
 #[must_use]
-pub(crate) fn uri_path_buf(uri: &str) -> Option<PathBuf> {
+pub fn uri_path_buf(uri: &str) -> Option<PathBuf> {
     let bytes = local_path_bytes(without_file_scheme(uri)?)?;
     Some(PathBuf::from(OsString::from_vec(bytes)))
 }
 
 #[must_use]
-pub(crate) fn uri_of_path(path: &Path) -> String {
+pub fn uri_of_path(path: &Path) -> String {
     format!(
         "{FILE_URI_PREFIX}{}",
         http::quote_bytes(path.as_os_str().as_bytes(), Quoting::FileUri)

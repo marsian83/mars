@@ -14,7 +14,7 @@ struct IndexRead {
 static INSTALLED_APPS: Mutex<Option<IndexRead>> = Mutex::new(None);
 
 #[must_use]
-pub(crate) fn installed_apps() -> Arc<AppIndex> {
+pub fn installed_apps() -> Arc<AppIndex> {
     let dirs = data_dirs();
     let folders_changed_at = application_folders_changed_at(&dirs);
     let mut last_read = INSTALLED_APPS
@@ -34,14 +34,14 @@ pub(crate) fn installed_apps() -> Arc<AppIndex> {
     index
 }
 
-pub(crate) fn forget_installed_apps() {
+pub fn forget_installed_apps() {
     *INSTALLED_APPS
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 #[must_use]
-pub(crate) fn application_folders_changed_at(dirs: &[PathBuf]) -> Vec<Option<SystemTime>> {
+pub fn application_folders_changed_at(dirs: &[PathBuf]) -> Vec<Option<SystemTime>> {
     dirs.iter()
         .map(|dir| {
             fs::metadata(dir.join("applications"))

@@ -21,12 +21,11 @@ use super::special::SpecialDirs;
 use super::watching::Watches;
 use crate::hub::Hub;
 use crate::module::{BoxFuture, Ctx, Host, Module};
-use crate::modules::Quieters;
 use crate::options::{Options, Profile};
 use crate::util::arrivals::{self, Arrival, ArrivalBoard};
-use crate::util::dead_mount::DeadMount;
 use crate::util::inotify::{Inotify, Watch};
 use crate::util::jobs::StopOnDrop;
+use mars_core_testkit::DeadMount;
 
 const COPYING: &str = "files.test_copying";
 const BIG: &str = "files.test_big";
@@ -111,7 +110,6 @@ impl Shown {
         let host = Host {
             hub: hub.clone(),
             opts: Arc::new(opts),
-            quieters: Quieters::default(),
         };
         let ctx = Ctx::new("files", &host, hub.mailbox("files").unwrap());
         Shown {

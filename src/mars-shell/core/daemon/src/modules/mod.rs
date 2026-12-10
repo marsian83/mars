@@ -76,13 +76,12 @@ mod windows;
 use std::sync::Arc;
 
 use crate::module::Module;
-
 use crate::options::{Options, Profile};
 use crate::util::arrivals::ArrivalBoard;
 use crate::util::trash_news::TrashNews;
 use files::archive::unlocked::Unlocked;
 use files::renaming::ShownPlans;
-pub(super) use notify::Quieters;
+use notify::Quieters;
 
 pub(super) fn mark_modules_of_off_features(opts: &Options) {
     if opts.wants("activity") && opts.may_act("activity") {
@@ -96,7 +95,7 @@ pub(super) async fn put_back_before_exit(opts: &Options) {
     }
 }
 
-fn every_module() -> Vec<Arc<dyn Module>> {
+fn every_module(quieters: &Quieters) -> Vec<Arc<dyn Module>> {
     let mut modules: Vec<Arc<dyn Module>> = vec![
         Arc::new(theme::Theme),
         Arc::new(portal::Portal),
@@ -105,8 +104,8 @@ fn every_module() -> Vec<Arc<dyn Module>> {
         Arc::new(settings::Settings),
         Arc::new(store::Store),
         Arc::new(hypr::Hypr),
-        Arc::new(claude::Claude),
-        Arc::new(notify::Notify),
+        Arc::new(claude::Claude(quieters.clone())),
+        Arc::new(notify::Notify(quieters.clone())),
         Arc::new(undone::UndoneNotice),
         Arc::new(launcher::Launcher),
         Arc::new(lens::Lens),
@@ -199,10 +198,11 @@ fn file_modules() -> Vec<Arc<dyn Module>> {
 }
 
 pub(super) fn for_profile(opts: &Options) -> anyhow::Result<Vec<Arc<dyn Module>>> {
-    let mut all = every_module();
+    let quieters = Quieters::default();
+    let mut all = every_module(&quieters);
     if opts.profile == Profile::Test {
-        all.push(Arc::new(test::Test::new("test")));
-        all.push(Arc::new(test::Test::new("test2")));
+        all.push(Arc::new(test::Test::new("test", quieters.clone())));
+        all.push(Arc::new(test::Test::new("test2", quieters)));
     }
     if let Some(wanted) = &opts.modules {
         for id in wanted {

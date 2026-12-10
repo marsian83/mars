@@ -17,14 +17,14 @@ const WHOLE_CPU_INPUT: &str = "temp1_input";
 const MILLIDEGREES_PER_DEGREE: f64 = 1000.0;
 
 #[must_use]
-pub(crate) fn cpu_celsius(root: &Path) -> Option<f64> {
+pub fn cpu_celsius(root: &Path) -> Option<f64> {
     cpu_sensors(root)?
         .iter()
         .find_map(|sensor| celsius_at(&input_of(sensor)))
 }
 
 #[must_use]
-pub(crate) fn cpu_input(root: &Path) -> Option<PathBuf> {
+pub fn cpu_input(root: &Path) -> Option<PathBuf> {
     cpu_sensors(root)?
         .iter()
         .map(|sensor| input_of(sensor))
@@ -32,7 +32,7 @@ pub(crate) fn cpu_input(root: &Path) -> Option<PathBuf> {
 }
 
 #[must_use]
-pub(crate) fn celsius_at(input: &Path) -> Option<f64> {
+pub fn celsius_at(input: &Path) -> Option<f64> {
     let millidegrees = sysfs::int(input)?;
     (millidegrees != 0).then(|| millidegrees as f64 / MILLIDEGREES_PER_DEGREE)
 }

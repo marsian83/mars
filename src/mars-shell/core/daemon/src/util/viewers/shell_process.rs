@@ -10,7 +10,7 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(1);
 
 static LAST_KNOWN: Mutex<Option<u32>> = Mutex::new(None);
 
-pub(crate) async fn shell_pid() -> Option<u32> {
+pub async fn shell_pid() -> Option<u32> {
     let asked = async {
         let manager = UserManager::shared().await.ok()?;
         manager.main_pid(SHELL_UNIT).await.ok()

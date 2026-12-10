@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::options;
 
 #[must_use]
-pub(crate) fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     PathBuf::from(env::var_os("HOME").unwrap_or_default())
 }
 
@@ -17,41 +17,41 @@ fn dir(variable: &str, under_home: &str) -> PathBuf {
 }
 
 #[must_use]
-pub(crate) fn config() -> PathBuf {
+pub fn config() -> PathBuf {
     dir("XDG_CONFIG_HOME", ".config")
 }
 
 #[must_use]
-pub(crate) fn data() -> PathBuf {
+pub fn data() -> PathBuf {
     dir("XDG_DATA_HOME", ".local/share")
 }
 
 #[must_use]
-pub(crate) fn state() -> PathBuf {
+pub fn state() -> PathBuf {
     dir("XDG_STATE_HOME", ".local/state")
 }
 
 #[must_use]
-pub(crate) fn cache() -> PathBuf {
+pub fn cache() -> PathBuf {
     dir("XDG_CACHE_HOME", ".cache")
 }
 
 #[must_use]
-pub(crate) fn user_state() -> PathBuf {
+pub fn user_state() -> PathBuf {
     user_dir("XDG_STATE_HOME", ".local/state")
 }
 
 #[must_use]
-pub(crate) fn user_cache() -> PathBuf {
+pub fn user_cache() -> PathBuf {
     user_dir("XDG_CACHE_HOME", ".cache")
 }
 
 #[must_use]
-pub(crate) fn runtime() -> PathBuf {
+pub fn runtime() -> PathBuf {
     mars_core_proto::paths::runtime_dir()
 }
 
-pub(crate) struct UserDir {
+pub struct UserDir {
     pub key: String,
     pub path: PathBuf,
 }
@@ -62,7 +62,7 @@ fn user_dirs_file() -> PathBuf {
 }
 
 #[must_use]
-pub(crate) fn user_dirs() -> Vec<UserDir> {
+pub fn user_dirs() -> Vec<UserDir> {
     let home = home();
     let Ok(text) = fs::read_to_string(user_dirs_file()) else {
         return Vec::new();
@@ -85,7 +85,7 @@ pub(crate) fn user_dirs() -> Vec<UserDir> {
 }
 
 #[must_use]
-pub(crate) fn user_dir_named(key: &str) -> Option<PathBuf> {
+pub fn user_dir_named(key: &str) -> Option<PathBuf> {
     user_dirs()
         .into_iter()
         .find(|dir| dir.key == key)

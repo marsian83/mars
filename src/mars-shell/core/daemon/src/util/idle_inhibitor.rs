@@ -11,12 +11,12 @@ const WHAT: &str = "idle";
 const WHO: &str = "mars-shell";
 const MODE: &str = "block";
 
-pub(crate) struct IdleInhibitor {
+pub struct IdleInhibitor {
     _held_until_dropped: OwnedFd,
 }
 
 impl IdleInhibitor {
-    pub(crate) async fn take(why: &str) -> zbus::Result<IdleInhibitor> {
+    pub async fn take(why: &str) -> zbus::Result<IdleInhibitor> {
         let connection = objmgr::system_bus().await?;
         let reply = connection
             .call_method(

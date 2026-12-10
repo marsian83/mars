@@ -9,7 +9,7 @@ const APP_UNIT_SUFFIXES: [&str; 2] = [".scope", ".service"];
 const ARGUMENT_END: char = '\0';
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Requester {
+pub struct Requester {
     pub app: Option<String>,
     pub icon: Option<String>,
     pub process: String,
@@ -18,7 +18,7 @@ pub(crate) struct Requester {
 }
 
 impl Requester {
-    pub(crate) async fn of(pid: u32) -> Option<Requester> {
+    pub async fn of(pid: u32) -> Option<Requester> {
         let proc_dir = format!("/proc/{pid}");
         let process = fs::read_to_string(format!("{proc_dir}/comm")).await.ok()?;
         let arguments = fs::read(format!("{proc_dir}/cmdline"))
@@ -38,7 +38,7 @@ impl Requester {
     }
 
     #[must_use]
-    pub(crate) fn to_json(&self) -> Value {
+    pub fn to_json(&self) -> Value {
         json!({
             "app": self.app, "icon": self.icon, "process": self.process,
             "pid": self.pid, "command": self.command,

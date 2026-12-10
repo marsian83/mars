@@ -4,6 +4,47 @@ mars-core (the daemon), its protocol crate, mars-core-ctl and the benchmarks. Bu
 outside the repo: run cargo through the Makefile, or with
 `CARGO_TARGET_DIR=$HOME/.cache/mars/core-target` (README.md).
 
+## The daemon's crates
+
+mars-core is several crates (docs/adr/0011), so an edit compiles its own crate and the ones
+above it, not the whole daemon:
+
+- `kit/` (`mars-core-kit`): what every module is built on: the hub, mailboxes, the module
+  contract (`Module`, `Ctx`), options, `stall` and `util`.
+- `modules/NAME/` (`mars-core-NAME`): one module. It depends on the kit and on the modules it
+  uses, never on one that uses it.
+- `daemon/` (`mars-core`): main, the listeners, the supervisor, the registry
+  (`modules/mod.rs`) and every module that isn't a crate of its own yet.
+- `testkit/` (`mars-core-testkit`): what the tests of several crates share. It depends on none
+  of ours and is only ever a dev-dependency.
+
+While modules move out one by one:
+
+- A file's crate is not its folder's. The kit's and a module crate's sources still sit under
+  `daemon/src`; `kit/src/lib.rs` and `modules/NAME/src/modules.rs` name them with `#[path]`,
+  and every crate root imports the kit's modules by name (`use mars_core_kit::{hub, util}`), so
+  `crate::util::...` and `crate::modules::NAME::...` mean the same in every crate and no path
+  in a module changed.
+- What a module uses from the kit or from another module's crate has to be `pub` there;
+  `pub(crate)` now stops at the crate. `unreachable_pub` (a workspace lint) flags a `pub` that
+  nothing outside can reach.
+- A crate sees `cfg(test)` only in its own tests. What another crate's tests need from the kit
+  is plain `pub` (`Helper::pid`, `process_stat::lineage`) or lives in the testkit (a dead
+  mount, the Steam app list's encoder).
+- A test that runs its own binary as a child needs the child's test in every test binary that
+  uses it: `helper_child_test!` (kit) and `dead_mount_holder_test!` (testkit) define it at a
+  crate's root, under one name everywhere.
+- State modules share is made by the registry and handed to each module that uses it when it
+  is constructed (`Quieters`, `ArrivalBoard`), never through `Ctx`: the kit can't name a
+  module's types.
+- `tests/fixtures` stays in `daemon/`. A module crate's tests reach it from their own
+  `CARGO_MANIFEST_DIR` (`../../daemon/tests/fixtures`); goldens are `include_str!`, relative to
+  the source file.
+- To move a module out: give it `modules/NAME/` (copy a small one such as `history`), list it
+  in the workspace and in `daemon/Cargo.toml`, replace its `mod NAME;` in `modules/mod.rs`
+  with `use mars_core_NAME::modules::NAME;`, and make `pub` what the compiler then calls
+  private.
+
 ## Dependencies and why each is here
 
 - Versions match `src/mars-inbox/Cargo.lock`, so both daemons build the same crates.

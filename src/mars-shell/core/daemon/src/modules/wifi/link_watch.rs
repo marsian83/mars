@@ -9,7 +9,7 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 use super::host_addresses::addresses;
 use super::watcher::Watcher;
 use super::{portal, view};
-use crate::modules::media::mpris::json_of;
+use crate::util::bus_json::json_of;
 use crate::util::objmgr;
 
 const ADDRESSES_SETTLE: Duration = Duration::from_secs(20);

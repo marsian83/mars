@@ -21,7 +21,7 @@ use runner::Runner;
 
 pub(crate) use quiet::Quieters;
 
-pub(super) struct Notify;
+pub(super) struct Notify(pub(super) Quieters);
 
 impl Module for Notify {
     fn id(&self) -> &'static str {
@@ -37,6 +37,7 @@ impl Module for Notify {
     }
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
-        Box::pin(async move { Runner::start(ctx).await?.run().await })
+        let quieters = self.0.clone();
+        Box::pin(async move { Runner::start(ctx, quieters).await?.run().await })
     }
 }

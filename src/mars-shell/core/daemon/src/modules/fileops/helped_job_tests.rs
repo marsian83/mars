@@ -21,10 +21,10 @@ use super::tests::Scratch;
 use super::trashed::TrashedItem;
 use super::undo::{UndoPlan, Undoable};
 use super::work::{End, Note};
-use crate::util::dead_mount::DeadMount;
 use crate::util::fingerprint::Fingerprint;
 use crate::util::fingerprint::ItemId;
 use crate::util::jobs::StopOnDrop;
+use mars_core_testkit::DeadMount;
 
 fn copy_request(source: &Path, into: &Path) -> Request {
     Request {

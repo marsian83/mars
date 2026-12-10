@@ -6,7 +6,7 @@ const STATE_FILE: &str = "state";
 const SHUT_WORD: &str = "closed";
 
 #[must_use]
-pub(crate) fn is_shut(root: &Path) -> bool {
+pub fn is_shut(root: &Path) -> bool {
     fs::read_dir(root.join(LID_FOLDER))
         .into_iter()
         .flatten()

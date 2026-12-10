@@ -16,6 +16,7 @@ use super::mounts;
 use super::progress::Progress;
 use super::undo::{UndoPlan, Undoable};
 use super::work::{End, Note};
+use crate::modules::helper_ops;
 use crate::util::helper::{Call, Helper, HelperError, Reply, Teller};
 use crate::util::jobs::StopFlag;
 use crate::util::send_if_listening;
@@ -111,7 +112,7 @@ pub(super) fn start(
         undoing: undoing.map(Cow::Borrowed),
     };
     let args = serde_json::to_value(order).map_err(|error| HelperError::Spawn(error.into()))?;
-    let call = Helper::spawn(Duration::ZERO)?.call("fileops.job", args)?;
+    let call = Helper::spawn(helper_ops::program(), Duration::ZERO)?.call("fileops.job", args)?;
     let canceled = Arc::new(Notify::new());
     let helped = Helped {
         teller: call.teller(),
@@ -198,8 +199,9 @@ pub(super) async fn remove_parts(job: JobId, folders: Vec<PathBuf>) -> PartsSwep
     };
     let answered = match serde_json::to_value(order)
         .map_err(|error| HelperError::Spawn(error.into()))
-        .and_then(|args| Helper::spawn(Duration::ZERO)?.call("fileops.remove_parts", args))
-    {
+        .and_then(|args| {
+            Helper::spawn(helper_ops::program(), Duration::ZERO)?.call("fileops.remove_parts", args)
+        }) {
         Ok(call) => call.answer_within(PARTS_QUIET_LIMIT).await,
         Err(error) => Err(error),
     };

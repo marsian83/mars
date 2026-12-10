@@ -13,7 +13,7 @@ use super::file_uri;
 const BYTES_MARK: char = '\0';
 
 #[must_use]
-pub(crate) fn wire_path(path: &Path) -> Cow<'_, str> {
+pub fn wire_path(path: &Path) -> Cow<'_, str> {
     match path.to_str() {
         Some(text) => Cow::Borrowed(text),
         None => Cow::Owned(marked_bytes(path.as_os_str().as_bytes())),
@@ -38,7 +38,7 @@ fn marked_bytes(bytes: &[u8]) -> String {
 }
 
 #[must_use]
-pub(crate) fn path_from_text(text: &str) -> PathBuf {
+pub fn path_from_text(text: &str) -> PathBuf {
     match text.strip_prefix(BYTES_MARK) {
         Some(escaped) => PathBuf::from(OsString::from_vec(file_uri::percent_decode(escaped))),
         None => PathBuf::from(text),
@@ -46,16 +46,16 @@ pub(crate) fn path_from_text(text: &str) -> PathBuf {
 }
 
 #[must_use]
-pub(crate) fn path_from_wire(value: &Value) -> Option<PathBuf> {
+pub fn path_from_wire(value: &Value) -> Option<PathBuf> {
     value.as_str().map(path_from_text)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct StoredPath(PathBuf);
+pub struct StoredPath(PathBuf);
 
 impl StoredPath {
     #[must_use]
-    pub(crate) fn as_bytes(&self) -> &[u8] {
+    pub fn as_bytes(&self) -> &[u8] {
         self.0.as_os_str().as_bytes()
     }
 }
@@ -106,42 +106,39 @@ impl<'de> Visitor<'de> for StoredPathVisitor {
     }
 }
 
-pub(crate) mod one {
+pub mod one {
     use std::path::{Path, PathBuf};
 
     use serde::{Deserialize, Deserializer, Serializer};
 
     use super::{StoredPath, wire_path};
 
-    pub(crate) fn serialize<S: Serializer, P: AsRef<Path>>(
+    pub fn serialize<S: Serializer, P: AsRef<Path>>(
         path: &P,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&wire_path(path.as_ref()))
     }
 
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>, P: From<PathBuf>>(
+    pub fn deserialize<'de, D: Deserializer<'de>, P: From<PathBuf>>(
         deserializer: D,
     ) -> Result<P, D::Error> {
         StoredPath::deserialize(deserializer).map(|stored| P::from(PathBuf::from(stored)))
     }
 }
 
-pub(crate) mod many {
+pub mod many {
     use std::path::PathBuf;
 
     use serde::{Deserialize, Deserializer, Serializer};
 
     use super::{StoredPath, wire_path};
 
-    pub(crate) fn serialize<S: Serializer>(
-        paths: &[PathBuf],
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(paths: &[PathBuf], serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(paths.iter().map(|path| wire_path(path)))
     }
 
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+    pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Vec<PathBuf>, D::Error> {
         let stored = Vec::<StoredPath>::deserialize(deserializer)?;
@@ -149,18 +146,14 @@ pub(crate) mod many {
     }
 }
 
-pub(crate) mod maybe {
+pub mod maybe {
     use std::path::PathBuf;
 
     use serde::{Deserialize, Deserializer, Serializer};
 
     use super::{StoredPath, wire_path};
 
-    #[expect(
-        clippy::ref_option,
-        reason = "serde's `with` hands over a reference to the field"
-    )]
-    pub(crate) fn serialize<S: Serializer>(
+    pub fn serialize<S: Serializer>(
         path: &Option<PathBuf>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
@@ -170,7 +163,7 @@ pub(crate) mod maybe {
         }
     }
 
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+    pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<PathBuf>, D::Error> {
         Ok(Option::<StoredPath>::deserialize(deserializer)?.map(PathBuf::from))

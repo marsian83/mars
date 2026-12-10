@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::mailbox::{Cmd, CmdError, Reply};
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
+use crate::modules::notify::Quieters;
 use crate::modules::notify::note::Note;
 
 const HANG_TIMEOUT: Duration = Duration::from_millis(300);
@@ -22,12 +23,13 @@ enum PromptReply {
 
 pub(super) struct Test {
     id: &'static str,
+    quieters: Quieters,
 }
 
 impl Test {
     #[must_use]
-    pub(super) fn new(id: &'static str) -> Test {
-        Test { id }
+    pub(super) fn new(id: &'static str, quieters: Quieters) -> Test {
+        Test { id, quieters }
     }
 }
 
@@ -66,8 +68,9 @@ impl Module for Test {
     }
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
+        let quieters = self.quieters.clone();
         Box::pin(async move {
-            ctx.quieters.register(
+            quieters.register(
                 ctx.id,
                 Box::new(|note: &Note| {
                     if note.summary.contains("[quiet]") {

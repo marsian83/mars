@@ -6,22 +6,22 @@ const DEVICE_NUMBERS: [char; 12] = ['1', '2', '3', '4', '5', '6', '7', '8', '9',
 const BASE_ENDS_AT: [char; 2] = ['.', ':'];
 
 #[must_use]
-pub(crate) fn unheld(letter: char) -> bool {
+pub fn unheld(letter: char) -> bool {
     letter < ' ' || UNHELD.contains(&letter)
 }
 
 #[must_use]
-pub(crate) fn holds(name: &str) -> bool {
+pub fn holds(name: &str) -> bool {
     !name.contains(unheld) && !name.ends_with(STRIPPED_AT_END)
 }
 
 #[must_use]
-pub(crate) fn without_stripped_end(name: &str) -> &str {
+pub fn without_stripped_end(name: &str) -> &str {
     name.trim_end_matches(STRIPPED_AT_END)
 }
 
 #[must_use]
-pub(crate) fn is_device_name(name: &str) -> bool {
+pub fn is_device_name(name: &str) -> bool {
     let base = name
         .split(BASE_ENDS_AT)
         .next()

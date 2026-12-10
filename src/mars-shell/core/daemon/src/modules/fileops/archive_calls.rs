@@ -6,6 +6,7 @@ use tokio::runtime::Handle;
 use super::super::files::archive::note::ArchiveNote;
 use super::job::Halt;
 use super::work::Work;
+use crate::modules::helper_ops;
 use crate::util::helper::{Call, Failure, Helper, HelperError, Reply};
 
 pub(super) const EXITS_WITH_THE_CALL: Duration = Duration::ZERO;
@@ -17,7 +18,9 @@ pub(super) fn called(
     args: Value,
     lingers: Duration,
 ) -> Result<Call, HelperError> {
-    runtime.block_on(async { Helper::spawn(lingers).and_then(|helper| helper.call(op, args)) })
+    runtime.block_on(async {
+        Helper::spawn(helper_ops::program(), lingers).and_then(|helper| helper.call(op, args))
+    })
 }
 
 pub(super) fn answer_of(

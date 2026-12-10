@@ -8,6 +8,7 @@ use super::super::mime::MimeDb;
 use super::StopsOnDrop;
 use crate::mailbox::CmdError;
 use crate::modules::fileops::mounts::FILE_SYSTEM_LIMIT;
+use crate::modules::helper_ops;
 use crate::util::helper::{Helper, HelperError};
 use crate::util::wire_path::wire_path;
 
@@ -136,7 +137,7 @@ async fn extracted_into_staging(
         "limit": limit,
         "password": password,
     });
-    let helper = Helper::spawn(EXITS_WITH_THE_CALL)?;
+    let helper = Helper::spawn(helper_ops::program(), EXITS_WITH_THE_CALL)?;
     let _stops = StopsOnDrop(helper.clone());
     helper
         .call("archives.extract", args)?

@@ -16,7 +16,7 @@ const SECTION_END: u8 = 8;
 const INT64: u8 = 10;
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct AppInfo {
+pub struct AppInfo {
     pub kind: String,
     pub icon: String,
 }
@@ -59,7 +59,7 @@ impl<'bytes> Reader<'bytes> {
 }
 
 #[must_use]
-pub(crate) fn of_every_app(root: &Path) -> HashMap<String, AppInfo> {
+pub fn of_every_app(root: &Path) -> HashMap<String, AppInfo> {
     fs::read(root.join("appcache/appinfo.vdf"))
         .ok()
         .and_then(|bytes| apps(&bytes))
@@ -135,61 +135,10 @@ fn section<'keys>(
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
+    use mars_core_testkit::steam_app_info::encoded;
+
     use super::*;
-
-    const KEYS: [&str; 5] = ["appinfo", "common", "type", "icon", "appid"];
-
-    fn key(name: &str) -> [u8; 4] {
-        let index = KEYS.iter().position(|k| *k == name).unwrap();
-        u32::try_from(index).unwrap().to_le_bytes()
-    }
-
-    fn text_value(name: &str, value: &str) -> Vec<u8> {
-        let mut bytes = vec![TEXT];
-        bytes.extend(key(name));
-        bytes.extend(value.as_bytes());
-        bytes.push(0);
-        bytes
-    }
-
-    fn record(app_id: u32, kind: &str, icon: &str) -> Vec<u8> {
-        let mut values = vec![SECTION];
-        values.extend(key("appinfo"));
-        values.push(INT32);
-        values.extend(key("appid"));
-        values.extend(app_id.to_le_bytes());
-        values.push(SECTION);
-        values.extend(key("common"));
-        values.extend(text_value("type", kind));
-        values.extend(text_value("icon", icon));
-        values.extend([SECTION_END, SECTION_END, SECTION_END]);
-        let size = u32::try_from(RECORD_HEADER_BYTES + values.len()).unwrap();
-        let mut bytes = app_id.to_le_bytes().to_vec();
-        bytes.extend(size.to_le_bytes());
-        bytes.extend([0; RECORD_HEADER_BYTES]);
-        bytes.extend(values);
-        bytes
-    }
-
-    pub(crate) fn encoded(apps: &[(u32, &str, &str)]) -> Vec<u8> {
-        let records: Vec<u8> = apps
-            .iter()
-            .flat_map(|(app_id, kind, icon)| record(*app_id, kind, icon))
-            .collect();
-        let table_at = u64::try_from(16 + records.len() + 4).unwrap();
-        let mut bytes = MAGIC_WITH_KEY_TABLE.to_le_bytes().to_vec();
-        bytes.extend(1_u32.to_le_bytes());
-        bytes.extend(table_at.to_le_bytes());
-        bytes.extend(records);
-        bytes.extend(0_u32.to_le_bytes());
-        bytes.extend(u32::try_from(KEYS.len()).unwrap().to_le_bytes());
-        for name in KEYS {
-            bytes.extend(name.as_bytes());
-            bytes.push(0);
-        }
-        bytes
-    }
 
     #[test]
     fn kind_and_icon_come_from_each_apps_common_section() {

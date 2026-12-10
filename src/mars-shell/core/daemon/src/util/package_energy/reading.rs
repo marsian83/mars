@@ -11,26 +11,26 @@ use super::package_counters::PackageCounters;
 const PUBLISHED_SOCKET: &str = "run/mars/energy.sock";
 const PUBLISHED_ANSWER_WITHIN: Duration = Duration::from_millis(2500);
 
-pub(crate) struct PackageReading {
-    pub(crate) counters: PackageCounters,
-    pub(crate) at: Instant,
+pub struct PackageReading {
+    pub counters: PackageCounters,
+    pub at: Instant,
 }
 
 impl PackageReading {
     #[must_use]
-    pub(crate) fn watts_since(&self, earlier: &PackageReading) -> Option<f64> {
+    pub fn watts_since(&self, earlier: &PackageReading) -> Option<f64> {
         let seconds = self.at.checked_duration_since(earlier.at)?.as_secs_f64();
         (seconds > 0.0).then(|| self.counters.joules_since(&earlier.counters) / seconds)
     }
 }
 
 #[must_use]
-pub(crate) fn published_socket(root: &Path) -> PathBuf {
+pub fn published_socket(root: &Path) -> PathBuf {
     root.join(PUBLISHED_SOCKET)
 }
 
 #[must_use]
-pub(crate) fn read_once(root: &Path) -> Option<PackageReading> {
+pub fn read_once(root: &Path) -> Option<PackageReading> {
     let reading = read_published(&published_socket(root)).ok()?;
     (!reading.counters.is_empty()).then_some(reading)
 }

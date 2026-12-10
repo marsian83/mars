@@ -56,7 +56,7 @@ impl Zone {
 }
 
 #[derive(Default)]
-pub(crate) struct PackageCounters(HashMap<String, Counter>);
+pub struct PackageCounters(HashMap<String, Counter>);
 
 impl PackageCounters {
     pub(super) fn from_published(text: &str) -> PackageCounters {
@@ -76,12 +76,12 @@ impl PackageCounters {
     }
 
     #[must_use]
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     #[must_use]
-    pub(crate) fn joules_since(&self, earlier: &PackageCounters) -> f64 {
+    pub fn joules_since(&self, earlier: &PackageCounters) -> f64 {
         let microjoules: u64 = self
             .0
             .iter()

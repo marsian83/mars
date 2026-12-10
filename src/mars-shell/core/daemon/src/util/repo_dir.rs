@@ -8,7 +8,7 @@ const MARS_THEME_FROM_HOME: &str = ".local/share/mars/bin/mars-theme";
 const REPO_ABOVE_MARS_THEME: usize = 6;
 
 #[must_use]
-pub(crate) fn repo_dir() -> Option<PathBuf> {
+pub fn repo_dir() -> Option<PathBuf> {
     if let Some(repo) = env::var_os("MARS_DOTFILES").filter(|repo| !repo.is_empty()) {
         return Some(PathBuf::from(repo));
     }

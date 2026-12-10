@@ -45,7 +45,7 @@ struct State {
     close: Option<String>,
 }
 
-pub(crate) struct Outbox {
+pub struct Outbox {
     pub id: ClientId,
     st: Mutex<State>,
     wake: Notify,
@@ -69,7 +69,7 @@ impl Outbox {
         crate::util::held_or_restart(&self.st, "an outbox")
     }
 
-    pub(crate) fn push(&self, line: Line) {
+    pub fn push(&self, line: Line) {
         self.push_outgoing(Outgoing::Line(line));
     }
 
@@ -141,7 +141,7 @@ impl Outbox {
             .count();
     }
 
-    pub(crate) fn close(&self, why: &str) {
+    pub fn close(&self, why: &str) {
         let mut st = self.lock();
         if st.close.is_none() {
             st.close = Some(why.to_string());
@@ -159,7 +159,7 @@ impl Outbox {
         self.lock().close.is_some() || self.gone.load(Ordering::Relaxed)
     }
 
-    pub(crate) async fn closed(&self) {
+    pub async fn closed(&self) {
         loop {
             let note = self.closing.notified();
             if self.is_closing() {
@@ -247,7 +247,7 @@ impl Outbox {
     }
 }
 
-pub(crate) async fn write_loop(out: Arc<Outbox>, hub: Hub, mut writer: OwnedWriteHalf) {
+pub async fn write_loop(out: Arc<Outbox>, hub: Hub, mut writer: OwnedWriteHalf) {
     let mut batch = Vec::with_capacity(BATCH);
     loop {
         let close = out.fill(&mut batch);

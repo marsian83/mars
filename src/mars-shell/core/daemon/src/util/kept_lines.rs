@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::util::atomic_file::{Link, write_atomically};
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct KeptLines {
+pub struct KeptLines {
     lines: Vec<String>,
 }
 
@@ -19,13 +19,13 @@ struct KeyLine<'file> {
 
 impl KeptLines {
     #[must_use]
-    pub(crate) fn parse(text: &str) -> KeptLines {
+    pub fn parse(text: &str) -> KeptLines {
         KeptLines {
             lines: text.lines().map(String::from).collect(),
         }
     }
 
-    pub(crate) fn read(path: &Path) -> io::Result<Option<KeptLines>> {
+    pub fn read(path: &Path) -> io::Result<Option<KeptLines>> {
         match fs::read_to_string(path) {
             Ok(text) => Ok(Some(KeptLines::parse(&text))),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -34,18 +34,18 @@ impl KeptLines {
     }
 
     #[must_use]
-    pub(crate) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         let mut text = self.lines.join("\n");
         text.push('\n');
         text
     }
 
     #[must_use]
-    pub(crate) fn lines(&self) -> &[String] {
+    pub fn lines(&self) -> &[String] {
         &self.lines
     }
 
-    pub(crate) fn values<'file>(
+    pub fn values<'file>(
         &'file self,
         group: &'file str,
     ) -> impl Iterator<Item = (&'file str, &'file str)> {
@@ -75,11 +75,11 @@ impl KeptLines {
         })
     }
 
-    pub(crate) fn set(&mut self, group: &str, key: &str, value: Option<&str>) {
+    pub fn set(&mut self, group: &str, key: &str, value: Option<&str>) {
         self.set_where(group, |known| known == key, key, value);
     }
 
-    pub(crate) fn set_where(
+    pub fn set_where(
         &mut self,
         group: &str,
         is_key: impl Fn(&str) -> bool,
@@ -132,7 +132,7 @@ impl KeptLines {
         self.lines.insert(insert_at, line);
     }
 
-    pub(crate) fn write(&self, path: &Path) -> io::Result<()> {
+    pub fn write(&self, path: &Path) -> io::Result<()> {
         write_atomically(path, self.text().as_bytes(), Link::WriteTarget)
     }
 }

@@ -200,7 +200,7 @@ mod tests {
     use std::process;
 
     use super::*;
-    use crate::util::steam::app_info::tests::encoded;
+    use mars_core_testkit::steam_app_info::encoded;
 
     const NOW: f64 = 1_800_000_000.0;
     const HOUR: f64 = 3600.0;

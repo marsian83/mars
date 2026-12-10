@@ -6,18 +6,19 @@ use tokio::time::Instant;
 use super::viewer::Viewer;
 use crate::util::now_s;
 
-pub(crate) const HOLD: Duration = Duration::from_secs(3);
+pub const HOLD: Duration = Duration::from_secs(3);
 const RECENT_FOR: Duration = Duration::from_mins(10);
 const RECENT_MOST: usize = 5;
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Moment {
+pub struct Moment {
     pub at: Instant,
     pub wall: f64,
 }
 
 impl Moment {
-    pub(crate) fn now() -> Moment {
+    #[must_use]
+    pub fn now() -> Moment {
         Moment {
             at: Instant::now(),
             wall: now_s(),
@@ -26,7 +27,7 @@ impl Moment {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Took {
+pub enum Took {
     Picture,
     Longer,
 }
@@ -39,10 +40,10 @@ struct Recent {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct RecentViewers(Vec<Recent>);
+pub struct RecentViewers(Vec<Recent>);
 
 impl RecentViewers {
-    pub(crate) fn remember(&mut self, viewer: &Viewer, ended: Moment, took: Took) {
+    pub fn remember(&mut self, viewer: &Viewer, ended: Moment, took: Took) {
         self.0.retain(|recent| recent.viewer.key != viewer.key);
         self.0.insert(
             0,
@@ -55,12 +56,12 @@ impl RecentViewers {
         self.0.truncate(RECENT_MOST);
     }
 
-    pub(crate) fn expire(&mut self, now: Instant) {
+    pub fn expire(&mut self, now: Instant) {
         self.0.retain(|recent| now < recent.ended.at + RECENT_FOR);
     }
 
     #[must_use]
-    pub(crate) fn next_deadline(&self) -> Option<Instant> {
+    pub fn next_deadline(&self) -> Option<Instant> {
         self.0
             .iter()
             .map(|recent| recent.ended.at + RECENT_FOR)
@@ -68,7 +69,7 @@ impl RecentViewers {
     }
 
     #[must_use]
-    pub(crate) fn view(&self) -> Vec<Value> {
+    pub fn view(&self) -> Vec<Value> {
         self.0
             .iter()
             .map(|recent| {

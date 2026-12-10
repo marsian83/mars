@@ -23,6 +23,7 @@ use super::session::Status;
 use crate::hub::Shown;
 use crate::mailbox::Cmd;
 use crate::module::Ctx;
+use crate::modules::notify::Quieters;
 use crate::util::desktop;
 use crate::util::inotify::Event;
 use crate::util::inotify::Inotify;
@@ -65,10 +66,10 @@ pub(super) struct Watcher {
 }
 
 impl Watcher {
-    pub(super) fn new(ctx: Ctx) -> anyhow::Result<Watcher> {
+    pub(super) fn new(ctx: Ctx, quieters: &Quieters) -> anyhow::Result<Watcher> {
         let (exits_tx, exits) = mpsc::unbounded_channel();
         let popup = Popup::default();
-        ctx.quieters.register(ctx.id, Box::new(popup.quieter()));
+        quieters.register(ctx.id, Box::new(popup.quieter()));
         Ok(Watcher {
             paths: paths(),
             dir_watches: Inotify::new()?,

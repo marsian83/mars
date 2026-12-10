@@ -4,17 +4,18 @@ use serde::Serialize;
 use serde::de::{DeserializeOwned, IntoDeserializer, value};
 use serde_json::Value;
 
-pub(crate) fn write_name(named: &impl Serialize, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+pub fn write_name(named: &impl Serialize, out: &mut fmt::Formatter<'_>) -> fmt::Result {
     match serde_json::to_value(named) {
         Ok(Value::String(name)) => out.write_str(&name),
         _ => Err(fmt::Error),
     }
 }
 
-pub(crate) fn parse_name<T: DeserializeOwned>(name: &str) -> Result<T, value::Error> {
+pub fn parse_name<T: DeserializeOwned>(name: &str) -> Result<T, value::Error> {
     T::deserialize(name.into_deserializer())
 }
 
+#[macro_export]
 macro_rules! named_on_the_wire {
     ($($named:ty),+ $(,)?) => {$(
         impl std::fmt::Display for $named {
@@ -33,7 +34,7 @@ macro_rules! named_on_the_wire {
     )+};
 }
 
-pub(crate) use named_on_the_wire;
+pub use named_on_the_wire;
 
 #[cfg(test)]
 mod tests {

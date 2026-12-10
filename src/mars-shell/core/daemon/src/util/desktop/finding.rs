@@ -9,7 +9,7 @@ use super::{App, path_dirs};
 const MOST_DASHES_TRIED: usize = 4;
 
 #[must_use]
-pub(crate) fn all(dirs: &[PathBuf], langs: &[String], path: &[PathBuf]) -> Vec<Entry> {
+pub fn all(dirs: &[PathBuf], langs: &[String], path: &[PathBuf]) -> Vec<Entry> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for dir in dirs {
@@ -55,7 +55,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
 }
 
 #[must_use]
-pub(crate) fn find(ids: &[String], dirs: &[PathBuf], langs: &[String]) -> Option<App> {
+pub fn find(ids: &[String], dirs: &[PathBuf], langs: &[String]) -> Option<App> {
     let path = path_dirs();
     ids.iter().find_map(|id| lookup(id, dirs, langs, &path))
 }

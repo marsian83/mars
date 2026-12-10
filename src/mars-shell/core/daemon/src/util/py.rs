@@ -2,19 +2,21 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-pub(crate) fn space(c: char) -> bool {
+#[must_use]
+pub fn space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-pub(crate) fn strip(s: &str) -> &str {
+pub fn strip(s: &str) -> &str {
     s.trim_matches(space)
 }
 
-pub(crate) fn split(s: &str) -> Vec<&str> {
+pub fn split(s: &str) -> Vec<&str> {
     s.split(space).filter(|w| !w.is_empty()).collect()
 }
 
-pub(crate) fn splitlines(s: &str) -> Vec<&str> {
+#[must_use]
+pub fn splitlines(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
     let mut chars = s.char_indices().peekable();
@@ -56,7 +58,8 @@ fn digits_ok(s: &str) -> bool {
         && s.chars().all(|c| c.is_ascii_digit() || c == '_')
 }
 
-pub(crate) fn int(s: &str) -> Option<i64> {
+#[must_use]
+pub fn int(s: &str) -> Option<i64> {
     let t = strip(s);
     let (neg, body) = match t.as_bytes().first() {
         Some(b'-') => (true, &t[1..]),
@@ -71,7 +74,7 @@ pub(crate) fn int(s: &str) -> Option<i64> {
     Some(if neg { -v } else { v })
 }
 
-pub(crate) fn float(s: &str) -> Option<f64> {
+pub fn float(s: &str) -> Option<f64> {
     let t = strip(s);
     let (neg, body) = match t.as_bytes().first() {
         Some(b'-') => (true, &t[1..]),
@@ -114,27 +117,89 @@ pub(crate) fn float(s: &str) -> Option<f64> {
     clippy::cast_possible_truncation,
     reason = "Python's round gives an int; the floats rounded here are far inside i64"
 )]
-pub(crate) fn round(x: f64) -> i64 {
+#[must_use]
+pub fn round(x: f64) -> i64 {
     x.round_ties_even() as i64
 }
 
-pub(crate) fn floordiv(a: i64, b: i64) -> i64 {
+#[must_use]
+pub fn floordiv(a: i64, b: i64) -> i64 {
     a.div_euclid(b) - i64::from(b < 0 && a.rem_euclid(b) != 0)
 }
 
-pub(crate) fn modulo(a: i64, b: i64) -> i64 {
+#[must_use]
+pub fn modulo(a: i64, b: i64) -> i64 {
     a - b * floordiv(a, b)
 }
 
-pub(crate) fn g(x: f64) -> String {
-    crate::modules::launcher::calc::show::g(x, 6)
+#[must_use]
+pub fn g(x: f64) -> String {
+    g_to_digits(x, G_DIGITS)
 }
 
-pub(crate) fn pct0(x: f64) -> String {
+#[must_use]
+pub fn g_to_digits(x: f64, precision: usize) -> String {
+    if x.is_nan() {
+        return "nan".into();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "inf".into() } else { "-inf".into() };
+    }
+    if x == 0.0 {
+        return if x.is_sign_negative() {
+            "-0".into()
+        } else {
+            "0".into()
+        };
+    }
+    let scientific = format!("{:.*e}", precision - 1, x);
+    let (mantissa, exponent) = scientific
+        .split_once('e')
+        .expect("Rust's {:e} format always writes an exponent");
+    let exponent: i64 = exponent
+        .parse()
+        .expect("Rust's {:e} exponent is a decimal int");
+    let sign = if mantissa.starts_with('-') { "-" } else { "" };
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let fixed_below = i64::try_from(precision).unwrap_or(i64::MAX);
+    if (SMALLEST_PLAIN_EXPONENT..fixed_below).contains(&exponent) {
+        return format!("{sign}{}", fixed_notation(&digits, exponent));
+    }
+    let (first, rest) = digits.split_at(1);
+    let rest = rest.trim_end_matches('0');
+    let mantissa = if rest.is_empty() {
+        first.to_string()
+    } else {
+        format!("{first}.{rest}")
+    };
+    let exponent_sign = if exponent < 0 { '-' } else { '+' };
+    format!("{sign}{mantissa}e{exponent_sign}{:02}", exponent.abs())
+}
+
+fn fixed_notation(digits: &str, exponent: i64) -> String {
+    let text = if let Ok(whole_digits_less_one) = usize::try_from(exponent) {
+        let whole_digits = whole_digits_less_one + 1;
+        let (whole, fraction) = digits.split_at(whole_digits.min(digits.len()));
+        let padding = "0".repeat(whole_digits.saturating_sub(digits.len()));
+        format!("{whole}{padding}.{fraction}")
+    } else {
+        let leading_zeros =
+            usize::try_from(exponent.unsigned_abs() - 1).expect("a plain exponent is at least -4");
+        format!("0.{}{digits}", "0".repeat(leading_zeros))
+    };
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        text
+    }
+}
+
+#[must_use]
+pub fn pct0(x: f64) -> String {
     format!("{:.0}%", x * 100.0)
 }
 
-pub(crate) fn sum(xs: impl IntoIterator<Item = f64>) -> f64 {
+pub fn sum(xs: impl IntoIterator<Item = f64>) -> f64 {
     let (mut total, mut compensation) = (0.0_f64, 0.0_f64);
     for x in xs {
         let next = total + x;
@@ -154,9 +219,11 @@ pub(crate) fn sum(xs: impl IntoIterator<Item = f64>) -> f64 {
 
 const SMALLEST_PLAIN_FLOAT: f64 = 1e-4;
 const LARGEST_PLAIN_FLOAT: f64 = 1e16;
+const G_DIGITS: usize = 6;
+const SMALLEST_PLAIN_EXPONENT: i64 = -4;
 
 #[must_use]
-pub(crate) fn truthy(v: &Value) -> bool {
+pub fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,
@@ -168,12 +235,12 @@ pub(crate) fn truthy(v: &Value) -> bool {
 }
 
 #[must_use]
-pub(crate) fn truthy_opt(v: Option<&Value>) -> bool {
+pub fn truthy_opt(v: Option<&Value>) -> bool {
     v.is_some_and(truthy)
 }
 
 #[must_use]
-pub(crate) fn number(v: Option<&Value>, default: f64) -> f64 {
+pub fn number(v: Option<&Value>, default: f64) -> f64 {
     match v {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(default),
         Some(Value::Bool(b)) => f64::from(u8::from(*b)),
@@ -182,7 +249,7 @@ pub(crate) fn number(v: Option<&Value>, default: f64) -> f64 {
 }
 
 #[must_use]
-pub(crate) fn flag(v: Option<&Value>, default: bool) -> bool {
+pub fn flag(v: Option<&Value>, default: bool) -> bool {
     match v {
         Some(Value::Bool(b)) => *b,
         Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
@@ -195,7 +262,7 @@ pub(crate) fn flag(v: Option<&Value>, default: bool) -> bool {
     reason = "Python's int() of a float: toward zero, saturating past the range"
 )]
 #[must_use]
-pub(crate) fn int_of(v: Option<&Value>) -> i64 {
+pub fn int_of(v: Option<&Value>) -> i64 {
     match v {
         Some(Value::Number(n)) => n
             .as_i64()
@@ -207,7 +274,7 @@ pub(crate) fn int_of(v: Option<&Value>) -> i64 {
 }
 
 #[must_use]
-pub(crate) fn stringify(v: &Value) -> String {
+pub fn stringify(v: &Value) -> String {
     match v {
         Value::Null => "None".into(),
         Value::Bool(true) => "True".into(),
@@ -248,7 +315,7 @@ fn float_text(f: f64) -> String {
 }
 
 #[must_use]
-pub(crate) fn upper_first(s: &str) -> String {
+pub fn upper_first(s: &str) -> String {
     let mut chars = s.chars();
     match chars.next() {
         Some(c) => c.to_uppercase().chain(chars).collect(),
@@ -257,7 +324,7 @@ pub(crate) fn upper_first(s: &str) -> String {
 }
 
 #[must_use]
-pub(crate) fn dumps<T: serde::Serialize>(value: &T, indent: &[u8]) -> String {
+pub fn dumps<T: serde::Serialize>(value: &T, indent: &[u8]) -> String {
     let mut pretty = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(indent);
     let mut writer = serde_json::Serializer::with_formatter(&mut pretty, formatter);
@@ -281,6 +348,16 @@ pub(crate) fn dumps<T: serde::Serialize>(value: &T, indent: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn g_is_pythons() {
+        assert_eq!(g_to_digits(1.0 / 3.0, 10), "0.3333333333");
+        assert_eq!(g_to_digits(1e16, 10), "1e+16");
+        assert_eq!(g_to_digits(123_456_789_012.5, 10), "1.23456789e+11");
+        assert_eq!(g_to_digits(0.000_123_4, 10), "0.0001234");
+        assert_eq!(g_to_digits(0.000_012_34, 10), "1.234e-05");
+        assert_eq!(g_to_digits(9.999_999_999_95, 10), "10");
+    }
 
     #[test]
     fn splitlines_is_pythons() {

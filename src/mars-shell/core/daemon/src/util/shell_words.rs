@@ -34,7 +34,7 @@ fn skip_comment(chars: &mut Peekable<Chars<'_>>) {
 }
 
 #[must_use]
-pub(crate) fn shell_argv(line: &str) -> Option<Vec<String>> {
+pub fn shell_argv(line: &str) -> Option<Vec<String>> {
     let mut words = Vec::new();
     let mut word: Option<String> = None;
     let mut chars = line.chars().peekable();

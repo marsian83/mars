@@ -11,13 +11,14 @@ use rustix::event::{PollFd, PollFlags};
 use rustix::io::{Errno, FdFlags};
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags};
 
-use crate::util::test_process::running_only;
+use crate::test_process::running_only;
 
 pub(super) const HELD: u8 = b'h';
 pub(super) const LEAVE: u8 = b'l';
 pub(super) const MOUNTED: u32 = 1;
 const NOT_MOUNTED: u32 = 0;
 const MOUNT_AT: &str = "MARS_CORE_TEST_DEAD_MOUNT_AT";
+const HOLDER_TEST: &str = "dead_mount_holder";
 const LEAVING_LIMIT: Duration = Duration::from_secs(2);
 const CONNECTIONS: &str = "/sys/fs/fuse/connections";
 
@@ -36,7 +37,7 @@ type Held = HashMap<u64, u32>;
 
 #[must_use]
 pub(super) fn holder_process(mount_at: &Path) -> Command {
-    let mut command = running_only("util::fuse_holder::tests::holder");
+    let mut command = running_only(HOLDER_TEST);
     command.env(MOUNT_AT, mount_at);
     command
 }
@@ -101,11 +102,13 @@ fn connection_of(device: &str) -> Option<PathBuf> {
 }
 
 #[must_use]
+#[cfg(test)]
 pub(super) fn is_mounted_at(mount_point: &Path) -> bool {
     dead_mount_device(mount_point).is_some()
 }
 
 #[must_use]
+#[cfg(test)]
 pub(super) fn requests_waiting_at(mount_point: &Path) -> u32 {
     dead_mount_device(mount_point)
         .and_then(|device| connection_of(&device))
@@ -165,6 +168,12 @@ fn dead_mount_device_in<'a>(line: &'a str, wanted: &str) -> Option<&'a str> {
     let at = fields.nth(1)?;
     let kind = about.split(' ').next()?;
     (at == wanted && kind == "fuse.marsdead").then_some(device)
+}
+
+pub fn hold_when_started_as_the_holder() {
+    if let Some(mount_at) = std::env::var_os(MOUNT_AT) {
+        hold_for_the_test_process(Path::new(&mount_at));
+    }
 }
 
 fn hold_for_the_test_process(mount_at: &Path) {
@@ -334,14 +343,4 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 
 fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_ne_bytes(bytes.get(at..at + 8)?.try_into().ok()?))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn holder() {
-        if let Some(mount_at) = std::env::var_os(super::MOUNT_AT) {
-            super::hold_for_the_test_process(std::path::Path::new(&mount_at));
-        }
-    }
 }

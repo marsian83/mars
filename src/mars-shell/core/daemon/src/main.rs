@@ -1,18 +1,9 @@
-mod args;
-mod cmdlog;
 mod conn;
 mod front;
-mod hang_up;
-mod hub;
 mod listen;
-mod mailbox;
-mod module;
 mod modules;
-mod options;
-mod stall;
 mod supervisor;
 mod systemd;
-mod util;
 
 use std::fs;
 use std::fs::Permissions;
@@ -24,12 +15,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use mars_core_kit::{EXIT_PANICKED, args, hang_up, hub, mailbox, module, options, stall, util};
 use rustix::process;
 use rustix::process::Signal;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::module::Host;
-use crate::modules::Quieters;
 use crate::options::Options;
 use crate::systemd::Systemd;
 
@@ -39,7 +30,6 @@ const BLOCKING_THREAD_KEEP_ALIVE: Duration = Duration::from_secs(10);
 const STALL_LIMIT: Duration = Duration::from_secs(1);
 const EXIT_FAILED: i32 = 1;
 const EXIT_BAD_USAGE: i32 = 2;
-const EXIT_PANICKED: i32 = 101;
 
 fn main() {
     if std::env::args_os()
@@ -133,7 +123,6 @@ async fn run(opts: Options, systemd: Systemd) -> anyhow::Result<()> {
     let host = Arc::new(Host {
         hub: hub.clone(),
         opts: Arc::clone(&opts),
-        quieters: Quieters::default(),
     });
     modules::mark_modules_of_off_features(&opts);
     for module in registry {
@@ -171,3 +160,9 @@ fn set_mode(path: &Path, mode: u32) -> anyhow::Result<()> {
     fs::set_permissions(path, Permissions::from_mode(mode))
         .with_context(|| format!("chmod {}", path.display()))
 }
+
+#[cfg(test)]
+mars_core_kit::helper_child_test!(modules::helper_ops::run);
+
+#[cfg(test)]
+mars_core_testkit::dead_mount_holder_test!();

@@ -1,6 +1,24 @@
 [workspace]
 resolver = "3"
-members = ["proto", "daemon", "ctl", "bench", "picture", "recolour", "depth", "cleanup", "textmatch", "fetch", "storecat", "storebuild", "store", "collections", "wallthumbs"]
+members = [
+    "proto",
+    "kit",
+    "testkit",
+    "daemon",
+    "ctl",
+    "bench",
+    "picture",
+    "recolour",
+    "depth",
+    "cleanup",
+    "textmatch",
+    "fetch",
+    "storecat",
+    "storebuild",
+    "store",
+    "collections",
+    "wallthumbs",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +27,8 @@ publish = false
 
 [workspace.dependencies]
 mars-core-proto = { path = "proto" }
+mars-core-kit = { path = "kit" }
+mars-core-testkit = { path = "testkit" }
 mars-textmatch = { path = "textmatch" }
 mars-fetch = { path = "fetch" }
 mars-store-catalog = { path = "storecat" }

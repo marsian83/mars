@@ -117,7 +117,8 @@ A module that shows some notifications' news itself (the Claude pop-up, for Clau
 already (it is closed at once with reason 1, neither toasted nor kept), not shown, or maybe
 (asked again 300 ms later, when a maybe counts as no). A registry, not a command: the verdict
 is needed synchronously as the notification arrives, and a quieter only reads its own module's
-state. The registry is made once by main and reaches every module in its `Ctx`, so it outlives
+state. The registry is made once with the module list (`modules/mod.rs`) and handed to the modules
+that use it (notify, claude, the test module) when they are constructed, so it outlives
 module restarts; a restarted module registers again under its id, replacing its old quieter. A quieter that panics takes the notify module down with it (the supervisor restarts it);
 the list is never locked while a quieter runs, so a panic can't poison it.
 

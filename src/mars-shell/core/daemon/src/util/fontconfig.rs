@@ -20,7 +20,7 @@ const LANGUAGE_SEPARATOR: char = '|';
 const INDEX_IN_FILE_BITS: u32 = 0xffff;
 
 #[derive(Debug, Error)]
-pub(crate) enum CacheError {
+pub enum CacheError {
     #[error("fc-cache: {0}")]
     NotStarted(io::Error),
     #[error("fc-cache {}: {said}", folder.display())]
@@ -28,7 +28,7 @@ pub(crate) enum CacheError {
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum ResolveError {
+pub enum ResolveError {
     #[error("fc-match: {0}")]
     NotStarted(io::Error),
     #[error("fc-match {family}: {said}")]
@@ -41,7 +41,7 @@ pub(crate) enum ResolveError {
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
-pub(crate) enum ParseFaceError {
+pub enum ParseFaceError {
     #[error("expected the languages, the file and the index on lines of their own")]
     MissingLines,
     #[error("index {index:?}: {source}")]
@@ -52,15 +52,15 @@ pub(crate) enum ParseFaceError {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ResolvedFace {
+pub struct ResolvedFace {
     languages: Vec<String>,
-    pub(crate) file: PathBuf,
-    pub(crate) index_in_file: u32,
+    pub file: PathBuf,
+    pub index_in_file: u32,
 }
 
 impl ResolvedFace {
     #[must_use]
-    pub(crate) fn has_language(&self, tag: &str) -> bool {
+    pub fn has_language(&self, tag: &str) -> bool {
         self.languages.iter().any(|language| language == tag)
     }
 }
@@ -100,7 +100,7 @@ async fn has_sfnt_header(file: &Path) -> bool {
     opened.read_exact(&mut header).await.is_ok() && SFNT_MAGICS.contains(&header)
 }
 
-pub(crate) async fn font_family(file: &Path) -> Option<String> {
+pub async fn font_family(file: &Path) -> Option<String> {
     if !has_sfnt_header(file).await {
         return None;
     }
@@ -124,7 +124,7 @@ pub(crate) async fn font_family(file: &Path) -> Option<String> {
         .map(String::from)
 }
 
-pub(crate) async fn cache_refreshed(folder: &Path) -> Result<(), CacheError> {
+pub async fn cache_refreshed(folder: &Path) -> Result<(), CacheError> {
     let refreshed = Command::new(FC_CACHE)
         .arg(RESCAN_EVEN_IF_CACHED)
         .arg(folder)
@@ -146,7 +146,7 @@ pub(crate) async fn cache_refreshed(folder: &Path) -> Result<(), CacheError> {
     })
 }
 
-pub(crate) async fn resolved_face(family: &str) -> Result<ResolvedFace, ResolveError> {
+pub async fn resolved_face(family: &str) -> Result<ResolvedFace, ResolveError> {
     let matched = Command::new(FC_MATCH)
         .arg("--format")
         .arg(LANGUAGES_FILE_AND_INDEX)

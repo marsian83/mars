@@ -33,12 +33,12 @@ const NOT_ON_THE_BUS: [&str; 4] = [
 static SESSION: OnceCell<Connection> = OnceCell::const_new();
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ActivatableApp {
+pub struct ActivatableApp {
     bus_name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Activation {
+pub enum Activation {
     Action {
         name: String,
         parameter: Option<String>,
@@ -48,7 +48,7 @@ pub(crate) enum Activation {
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum ActivationError {
+pub enum ActivationError {
     #[error("{0}")]
     NotOnTheBus(CallError),
     #[error("{0}")]
@@ -57,7 +57,7 @@ pub(crate) enum ActivationError {
 
 impl Activation {
     #[must_use]
-    pub(crate) fn of(
+    pub fn of(
         action: Option<&str>,
         parameter: Option<&str>,
         files: &[String],
@@ -76,7 +76,7 @@ impl Activation {
     }
 
     #[must_use]
-    pub(crate) fn method(&self) -> &'static str {
+    pub fn method(&self) -> &'static str {
         match self {
             Activation::Action { .. } => "ActivateAction",
             Activation::Open(_) => "Open",
@@ -97,7 +97,7 @@ impl fmt::Display for Activation {
 
 impl ActivatableApp {
     #[must_use]
-    pub(crate) fn of(entry: &Entry) -> Option<ActivatableApp> {
+    pub fn of(entry: &Entry) -> Option<ActivatableApp> {
         if !entry.dbus_activatable {
             return None;
         }
@@ -109,7 +109,7 @@ impl ActivatableApp {
     }
 
     #[must_use]
-    pub(crate) fn object_path(&self) -> String {
+    pub fn object_path(&self) -> String {
         let path: String = self
             .bus_name
             .chars()
@@ -123,14 +123,14 @@ impl ActivatableApp {
     }
 
     #[must_use]
-    pub(crate) fn has_service_file_in(&self, service_folders: &[PathBuf]) -> bool {
+    pub fn has_service_file_in(&self, service_folders: &[PathBuf]) -> bool {
         let file = format!("{}{SERVICE_FILE_SUFFIX}", self.bus_name);
         service_folders
             .iter()
             .any(|folder| folder.join(&file).is_file())
     }
 
-    pub(crate) async fn is_reachable(&self, session: &Connection) -> bool {
+    pub async fn is_reachable(&self, session: &Connection) -> bool {
         let app = self.clone();
         let has_service_file = tokio::task::spawn_blocking(move || {
             app.has_service_file_in(&session_service_folders())
@@ -140,7 +140,7 @@ impl ActivatableApp {
         has_service_file || name_owner::current(session, &self.bus_name).await.is_some()
     }
 
-    pub(crate) async fn activate(
+    pub async fn activate(
         &self,
         session: &Connection,
         activation: &Activation,
@@ -200,11 +200,11 @@ fn session_service_folders() -> Vec<PathBuf> {
 }
 
 #[must_use]
-pub(crate) fn not_on_the_bus(error: &CallError) -> bool {
+pub fn not_on_the_bus(error: &CallError) -> bool {
     matches!(error, CallError::Remote { name, .. } if NOT_ON_THE_BUS.contains(&name.as_str()))
 }
 
-pub(crate) async fn session() -> zbus::Result<&'static Connection> {
+pub async fn session() -> zbus::Result<&'static Connection> {
     SESSION.get_or_try_init(Connection::session).await
 }
 

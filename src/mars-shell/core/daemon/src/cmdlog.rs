@@ -10,7 +10,7 @@ const PASSED_THROUGH: &[&str] = &["args"];
 const SECRET_TEXT: &[&str] = &["text"];
 const TEXT_VERBS: [&str; 2] = ["prompt.answer", "hotspot.qr"];
 
-pub(super) fn log(cmd: &Cmd) {
+pub fn log(cmd: &Cmd) {
     if !log::log_enabled!(target: "mars_core::cmd", log::Level::Debug) {
         return;
     }

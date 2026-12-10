@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use super::py;
 use super::sysfs;
 
-pub(crate) const POWER_SUPPLIES: &str = "/sys/class/power_supply";
-pub(crate) const CHARGING: &str = "Charging";
-pub(crate) const DISCHARGING: &str = "Discharging";
-pub(crate) const NOT_CHARGING: &str = "Not charging";
-pub(crate) const FULL: &str = "Full";
+pub const POWER_SUPPLIES: &str = "/sys/class/power_supply";
+pub const CHARGING: &str = "Charging";
+pub const DISCHARGING: &str = "Discharging";
+pub const NOT_CHARGING: &str = "Not charging";
+pub const FULL: &str = "Full";
 const UNKNOWN: &str = "Unknown";
 const BATTERY: &str = "Battery";
 const OF_A_DEVICE: &str = "Device";
@@ -36,14 +36,14 @@ const MICRO: f64 = 1e6;
 const PERCENT: i64 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unit {
+pub enum Unit {
     Charge,
     Energy,
 }
 
 impl Unit {
     #[must_use]
-    pub(crate) fn watts(self, rate: f64, microvolts: i64) -> f64 {
+    pub fn watts(self, rate: f64, microvolts: i64) -> f64 {
         match self {
             Unit::Charge => rate * microvolts as f64 / (MICRO * MICRO),
             Unit::Energy => rate / MICRO,
@@ -51,7 +51,7 @@ impl Unit {
     }
 
     #[must_use]
-    pub(crate) fn hours_symbol(self) -> &'static str {
+    pub fn hours_symbol(self) -> &'static str {
         match self {
             Unit::Charge => "Ah",
             Unit::Energy => "Wh",
@@ -60,7 +60,7 @@ impl Unit {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Gauge {
+pub struct Gauge {
     pub unit: Unit,
     pub now: i64,
     pub full: i64,
@@ -70,7 +70,7 @@ pub(crate) struct Gauge {
 
 impl Gauge {
     #[must_use]
-    pub(crate) fn health_percent(self) -> Option<i64> {
+    pub fn health_percent(self) -> Option<i64> {
         (self.full != 0 && self.design != 0).then(|| {
             py::round(self.full.saturating_mul(PERCENT) as f64 / self.design as f64).min(PERCENT)
         })
@@ -108,7 +108,7 @@ impl Gauge {
 }
 
 #[derive(Debug)]
-pub(crate) struct Battery {
+pub struct Battery {
     attributes: HashMap<String, String>,
 }
 
@@ -123,12 +123,12 @@ impl Battery {
     }
 
     #[must_use]
-    pub(crate) fn text(&self, attribute: &str) -> Option<&str> {
+    pub fn text(&self, attribute: &str) -> Option<&str> {
         self.attributes.get(attribute).map(String::as_str)
     }
 
     #[must_use]
-    pub(crate) fn number(&self, attribute: &str) -> Option<i64> {
+    pub fn number(&self, attribute: &str) -> Option<i64> {
         py::int(self.text(attribute)?)
     }
 
@@ -137,7 +137,7 @@ impl Battery {
     }
 
     #[must_use]
-    pub(crate) fn gauge(&self) -> Gauge {
+    pub fn gauge(&self) -> Gauge {
         let (microamps, microvolts) = (self.number("current_now"), self.amount("voltage_now"));
         let microwatts = self.number("power_now");
         if self.text("energy_now").is_some() || self.text("energy_full").is_some() {
@@ -184,17 +184,17 @@ impl Battery {
     }
 
     #[must_use]
-    pub(crate) fn cycles(&self) -> Option<i64> {
+    pub fn cycles(&self) -> Option<i64> {
         self.number("cycle_count").filter(|cycles| *cycles > 0)
     }
 }
 
 #[derive(Debug)]
-pub(crate) struct Batteries(Vec<Battery>);
+pub struct Batteries(Vec<Battery>);
 
 impl Batteries {
     #[must_use]
-    pub(crate) fn read(power_supplies: &Path) -> Option<Batteries> {
+    pub fn read(power_supplies: &Path) -> Option<Batteries> {
         let batteries: Vec<Battery> = system_battery_folders(power_supplies)
             .iter()
             .filter_map(|folder| Battery::read(folder))
@@ -203,7 +203,7 @@ impl Batteries {
     }
 
     #[must_use]
-    pub(crate) fn each(&self) -> &[Battery] {
+    pub fn each(&self) -> &[Battery] {
         &self.0
     }
 
@@ -212,7 +212,7 @@ impl Batteries {
     }
 
     #[must_use]
-    pub(crate) fn gauge(&self) -> Gauge {
+    pub fn gauge(&self) -> Gauge {
         match self.0.as_slice() {
             [only] => only.gauge(),
             _ => self.energy_gauge(),
@@ -220,7 +220,7 @@ impl Batteries {
     }
 
     #[must_use]
-    pub(crate) fn energy_gauge(&self) -> Gauge {
+    pub fn energy_gauge(&self) -> Gauge {
         self.0
             .iter()
             .map(Battery::energy_gauge)
@@ -229,7 +229,7 @@ impl Batteries {
     }
 
     #[must_use]
-    pub(crate) fn percent(&self) -> i64 {
+    pub fn percent(&self) -> i64 {
         if let [only] = self.0.as_slice() {
             return only.percent();
         }
@@ -243,7 +243,7 @@ impl Batteries {
     }
 
     #[must_use]
-    pub(crate) fn status(&self) -> &str {
+    pub fn status(&self) -> &str {
         let any = |status: &str| self.0.iter().any(|battery| battery.status() == status);
         if let Some(flowing) = [CHARGING, DISCHARGING].into_iter().find(|s| any(s)) {
             return flowing;
@@ -258,12 +258,12 @@ impl Batteries {
     }
 
     #[must_use]
-    pub(crate) fn microvolts(&self) -> i64 {
+    pub fn microvolts(&self) -> i64 {
         self.first().amount("voltage_now")
     }
 
     #[must_use]
-    pub(crate) fn watts(&self) -> f64 {
+    pub fn watts(&self) -> f64 {
         self.0
             .iter()
             .map(|battery| {
@@ -276,13 +276,13 @@ impl Batteries {
     }
 
     #[must_use]
-    pub(crate) fn most_cycles(&self) -> Option<i64> {
+    pub fn most_cycles(&self) -> Option<i64> {
         self.0.iter().filter_map(Battery::cycles).max()
     }
 }
 
 #[must_use]
-pub(crate) fn system_battery_folders(power_supplies: &Path) -> Vec<PathBuf> {
+pub fn system_battery_folders(power_supplies: &Path) -> Vec<PathBuf> {
     let Ok(supplies) = fs::read_dir(power_supplies) else {
         return Vec::new();
     };

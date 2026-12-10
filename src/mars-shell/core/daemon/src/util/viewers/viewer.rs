@@ -5,14 +5,15 @@ use crate::util::requester::Requester;
 const UNKNOWN_KEY: &str = "unknown";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Viewer {
+pub struct Viewer {
     pub key: String,
     pub name: Option<String>,
     pub icon: Option<String>,
 }
 
 impl Viewer {
-    pub(crate) fn unknown() -> Viewer {
+    #[must_use]
+    pub fn unknown() -> Viewer {
         Viewer {
             key: UNKNOWN_KEY.to_string(),
             name: None,
@@ -20,7 +21,8 @@ impl Viewer {
         }
     }
 
-    pub(crate) fn named(name: String, icon: Option<String>) -> Viewer {
+    #[must_use]
+    pub fn named(name: String, icon: Option<String>) -> Viewer {
         if name.trim().is_empty() {
             return Viewer::unknown();
         }
@@ -31,13 +33,13 @@ impl Viewer {
         }
     }
 
-    pub(crate) async fn of_process(pid: u32) -> Option<Viewer> {
+    pub async fn of_process(pid: u32) -> Option<Viewer> {
         let requester = Requester::of(pid).await?;
         let name = requester.app.unwrap_or(requester.process);
         Some(Viewer::named(name, requester.icon))
     }
 
-    pub(crate) async fn all_reading(source: &Source) -> Vec<Viewer> {
+    pub async fn all_reading(source: &Source) -> Vec<Viewer> {
         let mut viewers = Vec::new();
         for reader in pipewire_readers::reading_from(source).await {
             viewers.push(match reader {

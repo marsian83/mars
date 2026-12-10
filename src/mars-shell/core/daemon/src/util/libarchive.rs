@@ -26,7 +26,7 @@ const REGULAR: u32 = 0o100_000;
 const SYMLINK: u32 = 0o120_000;
 const FOLDER: u32 = 0o040_000;
 
-pub(crate) const EXTRACT_SAFELY: c_int = 0x0004 | 0x0100 | 0x0200 | 0x1_0000;
+pub const EXTRACT_SAFELY: c_int = 0x0004 | 0x0100 | 0x0200 | 0x1_0000;
 
 type Archive = *mut c_void;
 type Entry = *mut c_void;
@@ -57,12 +57,12 @@ unsafe extern "C" {
 
 #[derive(Debug, Error)]
 #[error("{message}")]
-pub(crate) struct ArchiveError {
+pub struct ArchiveError {
     pub message: String,
     pub needs_password: bool,
 }
 
-pub(crate) struct Libarchive {
+pub struct Libarchive {
     read_new: NewArchive,
     support_filters: OnArchive,
     support_formats: OnArchive,
@@ -102,7 +102,7 @@ pub(crate) struct Libarchive {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum EntryKind {
+pub enum EntryKind {
     File,
     Folder,
     Link(Vec<u8>),
@@ -111,7 +111,7 @@ pub(crate) enum EntryKind {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Header {
+pub struct Header {
     pub name: Vec<u8>,
     pub kind: EntryKind,
     pub size: Option<u64>,
@@ -119,13 +119,13 @@ pub(crate) struct Header {
     pub encrypted: bool,
 }
 
-pub(crate) struct Reader<'lib> {
+pub struct Reader<'lib> {
     lib: &'lib Libarchive,
     handle: Archive,
     entry: Entry,
 }
 
-pub(crate) struct DiskWriter<'lib> {
+pub struct DiskWriter<'lib> {
     lib: &'lib Libarchive,
     handle: Archive,
 }
@@ -151,7 +151,7 @@ impl Libarchive {
         clippy::too_many_lines,
         reason = "one table of the library's symbols, read in one place"
     )]
-    pub(crate) fn load() -> Result<Libarchive, LoadError> {
+    pub fn load() -> Result<Libarchive, LoadError> {
         names_as_stored();
         let library = DynamicLibrary::open(LIBARCHIVE)?;
         let found = |name: &CStr| library.symbol(name);
@@ -253,7 +253,7 @@ impl Libarchive {
 }
 
 impl Reader<'_> {
-    pub(crate) fn open<'lib>(
+    pub fn open<'lib>(
         lib: &'lib Libarchive,
         path: &CStr,
         password: Option<&CStr>,
@@ -286,7 +286,11 @@ impl Reader<'_> {
         Ok(reader)
     }
 
-    pub(crate) fn next(&mut self) -> Result<Option<Header>, ArchiveError> {
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "reading a header can fail, which an Iterator has no way to say"
+    )]
+    pub fn next(&mut self) -> Result<Option<Header>, ArchiveError> {
         let mut entry: Entry = std::ptr::null_mut();
         // SAFETY: the handle is open; libarchive fills entry with an entry it owns.
         let status = unsafe { (self.lib.next_header)(self.handle, &raw mut entry) };
@@ -326,7 +330,7 @@ impl Reader<'_> {
         }
     }
 
-    pub(crate) fn read(&mut self, into: &mut [u8]) -> Result<usize, ArchiveError> {
+    pub fn read(&mut self, into: &mut [u8]) -> Result<usize, ArchiveError> {
         // SAFETY: the handle is positioned at an entry; into is a writable buffer of its length.
         let read =
             unsafe { (self.lib.read_data)(self.handle, into.as_mut_ptr().cast(), into.len()) };
@@ -334,14 +338,14 @@ impl Reader<'_> {
     }
 
     #[must_use]
-    pub(crate) fn consumed(&self) -> u64 {
+    pub fn consumed(&self) -> u64 {
         // SAFETY: the handle is open; -1 asks for the bytes read from the file itself.
         let bytes = unsafe { (self.lib.filter_bytes)(self.handle, ALL_FILTERS) };
         u64::try_from(bytes).unwrap_or(0)
     }
 
     #[must_use]
-    pub(crate) fn format(&self) -> String {
+    pub fn format(&self) -> String {
         // SAFETY: the handle is open.
         owned_text(unsafe { (self.lib.format_name)(self.handle) })
             .map(|name| String::from_utf8_lossy(&name).into_owned())
@@ -349,13 +353,13 @@ impl Reader<'_> {
     }
 
     #[must_use]
-    pub(crate) fn format_code(&self) -> c_int {
+    pub fn format_code(&self) -> c_int {
         // SAFETY: the handle is open.
         unsafe { (self.lib.format_code)(self.handle) }
     }
 
     #[must_use]
-    pub(crate) fn filter_codes(&self) -> Vec<c_int> {
+    pub fn filter_codes(&self) -> Vec<c_int> {
         // SAFETY: the handle is open; every index below the count names one of its filters.
         unsafe {
             (0..(self.lib.filter_count)(self.handle))
@@ -364,7 +368,7 @@ impl Reader<'_> {
         }
     }
 
-    pub(crate) fn rename_entry(&mut self, path: &CStr, hard_link: Option<&CStr>) {
+    pub fn rename_entry(&mut self, path: &CStr, hard_link: Option<&CStr>) {
         // SAFETY: entry is the current live entry; libarchive copies both strings.
         unsafe {
             (self.lib.set_pathname)(self.entry, path.as_ptr());
@@ -383,7 +387,7 @@ impl Drop for Reader<'_> {
 }
 
 impl DiskWriter<'_> {
-    pub(crate) fn new(lib: &Libarchive, options: c_int) -> Result<DiskWriter<'_>, ArchiveError> {
+    pub fn new(lib: &Libarchive, options: c_int) -> Result<DiskWriter<'_>, ArchiveError> {
         // SAFETY: archive_write_disk_new takes nothing; a null result is checked.
         let handle = unsafe { (lib.disk_new)() };
         if handle.is_null() {
@@ -397,7 +401,7 @@ impl DiskWriter<'_> {
         Ok(DiskWriter { lib, handle })
     }
 
-    pub(crate) fn begin(&mut self, from: &Reader<'_>) -> Result<bool, ArchiveError> {
+    pub fn begin(&mut self, from: &Reader<'_>) -> Result<bool, ArchiveError> {
         // SAFETY: from.entry is the reader's current live entry; the writer copies it.
         match unsafe { (self.lib.write_header)(self.handle, from.entry) } {
             OK | WARN => Ok(true),
@@ -406,7 +410,7 @@ impl DiskWriter<'_> {
         }
     }
 
-    pub(crate) fn write(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+    pub fn write(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
         // SAFETY: bytes is a readable buffer of its length.
         let written =
             unsafe { (self.lib.write_data)(self.handle, bytes.as_ptr().cast(), bytes.len()) };
@@ -416,7 +420,7 @@ impl DiskWriter<'_> {
         }
     }
 
-    pub(crate) fn finish(&mut self) -> Result<(), ArchiveError> {
+    pub fn finish(&mut self) -> Result<(), ArchiveError> {
         // SAFETY: the handle is live.
         match unsafe { (self.lib.finish_entry)(self.handle) } {
             OK | WARN => Ok(()),
@@ -433,6 +437,6 @@ impl Drop for DiskWriter<'_> {
 }
 
 #[must_use]
-pub(crate) fn c_text(bytes: &[u8]) -> Option<CString> {
+pub fn c_text(bytes: &[u8]) -> Option<CString> {
     CString::new(bytes).ok()
 }

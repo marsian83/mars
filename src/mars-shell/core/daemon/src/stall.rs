@@ -66,7 +66,7 @@ impl Drop for RestoreOnDrop {
     }
 }
 
-pub(super) fn spawn<F>(name: &str, future: F) -> tokio::task::JoinHandle<F::Output>
+pub fn spawn<F>(name: &str, future: F) -> tokio::task::JoinHandle<F::Output>
 where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
@@ -74,7 +74,7 @@ where
     tokio::spawn(watched(name, future))
 }
 
-pub(super) fn start_checker(every: Duration, limit: Duration) {
+pub fn start_checker(every: Duration, limit: Duration) {
     now_ns();
     let started = thread::Builder::new()
         .name("mars-core-stall".into())

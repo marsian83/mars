@@ -1,4 +1,4 @@
-pub(crate) mod app_info;
-pub(crate) mod installed;
+pub mod app_info;
+pub mod installed;
 
 mod key_values;

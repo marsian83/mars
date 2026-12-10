@@ -15,20 +15,20 @@ unsafe extern "C" {
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum LoadError {
+pub enum LoadError {
     #[error("{0} isn't there")]
     LibraryMissing(String),
     #[error("{library} has no {symbol}")]
     SymbolMissing { library: String, symbol: String },
 }
 
-pub(crate) struct DynamicLibrary {
+pub struct DynamicLibrary {
     name: &'static CStr,
     handle: NonNull<c_void>,
 }
 
 impl DynamicLibrary {
-    pub(crate) fn open(name: &'static CStr) -> Result<DynamicLibrary, LoadError> {
+    pub fn open(name: &'static CStr) -> Result<DynamicLibrary, LoadError> {
         // SAFETY: a C string and a valid mode; loading a system library runs no code of ours.
         let handle = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
         let handle = NonNull::new(handle)
@@ -36,7 +36,7 @@ impl DynamicLibrary {
         Ok(DynamicLibrary { name, handle })
     }
 
-    pub(crate) fn symbol(&self, symbol: &CStr) -> Result<*mut c_void, LoadError> {
+    pub fn symbol(&self, symbol: &CStr) -> Result<*mut c_void, LoadError> {
         // SAFETY: the handle is a live dlopen handle and symbol a C string.
         let found = unsafe { dlsym(self.handle.as_ptr(), symbol.as_ptr()) };
         if found.is_null() {

@@ -8,7 +8,7 @@ use super::super::trash::lookup::TrashRoot;
 use super::job::{JobKind, ProblemCode, Request};
 use super::purging;
 use super::tests::{Scratch, problems, work};
-use crate::util::dead_mount::DeadMount;
+use mars_core_testkit::DeadMount;
 
 fn empty_every_trash() -> Request {
     Request {

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 const WANTED: StatxFlags = StatxFlags::BASIC_STATS.union(StatxFlags::BTIME);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ItemId {
+pub struct ItemId {
     pub device: u64,
     pub inode: u64,
     #[serde(default)]
@@ -17,7 +17,7 @@ pub(crate) struct ItemId {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub(crate) struct Fingerprint {
+pub struct Fingerprint {
     device: u64,
     inode: u64,
     born: Option<(i64, u32)>,
@@ -28,20 +28,20 @@ pub(crate) struct Fingerprint {
 }
 
 impl Fingerprint {
-    pub(crate) fn read(path: &Path) -> Result<Fingerprint, Errno> {
+    pub fn read(path: &Path) -> Result<Fingerprint, Errno> {
         Fingerprint::read_at(CWD, path)
     }
 
-    pub(crate) fn read_at(folder: impl AsFd, name: impl AsRef<Path>) -> Result<Fingerprint, Errno> {
+    pub fn read_at(folder: impl AsFd, name: impl AsRef<Path>) -> Result<Fingerprint, Errno> {
         rustix::fs::statx(folder, name.as_ref(), AtFlags::SYMLINK_NOFOLLOW, WANTED)
             .map(|found| Fingerprint::of(&found))
     }
 
-    pub(crate) fn read_through_links(path: &Path) -> Result<Fingerprint, Errno> {
+    pub fn read_through_links(path: &Path) -> Result<Fingerprint, Errno> {
         rustix::fs::statx(CWD, path, AtFlags::empty(), WANTED).map(|found| Fingerprint::of(&found))
     }
 
-    pub(crate) fn of_open(file: impl AsFd) -> Result<Fingerprint, Errno> {
+    pub fn of_open(file: impl AsFd) -> Result<Fingerprint, Errno> {
         rustix::fs::statx(file, "", AtFlags::EMPTY_PATH, WANTED)
             .map(|found| Fingerprint::of(&found))
     }
@@ -60,7 +60,7 @@ impl Fingerprint {
     }
 
     #[must_use]
-    pub(crate) fn item(&self) -> ItemId {
+    pub fn item(&self) -> ItemId {
         ItemId {
             device: self.device,
             inode: self.inode,
@@ -69,27 +69,27 @@ impl Fingerprint {
     }
 
     #[must_use]
-    pub(crate) fn same_item(&self, other: &Fingerprint) -> bool {
+    pub fn same_item(&self, other: &Fingerprint) -> bool {
         self.item() == other.item()
     }
 
     #[must_use]
-    pub(crate) fn unchanged(&self, other: &Fingerprint) -> bool {
+    pub fn unchanged(&self, other: &Fingerprint) -> bool {
         self.same_item(other) && self.size == other.size && self.modified == other.modified
     }
 
     #[must_use]
-    pub(crate) fn untouched(&self, other: &Fingerprint) -> bool {
+    pub fn untouched(&self, other: &Fingerprint) -> bool {
         self.unchanged(other) && self.changed == other.changed
     }
 
     #[must_use]
-    pub(crate) fn is_folder(&self) -> bool {
+    pub fn is_folder(&self) -> bool {
         self.folder
     }
 
     #[must_use]
-    pub(crate) fn size(&self) -> u64 {
+    pub fn size(&self) -> u64 {
         self.size
     }
 }

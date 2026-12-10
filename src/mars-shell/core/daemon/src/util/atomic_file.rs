@@ -11,12 +11,12 @@ const PERMISSION_BITS: u32 = 0o777;
 const TEMPORARY_SUFFIX_LENGTH: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Link {
+pub enum Link {
     WriteTarget,
     Replace,
 }
 
-pub(crate) fn write_atomically(path: &Path, text: &[u8], link: Link) -> io::Result<()> {
+pub fn write_atomically(path: &Path, text: &[u8], link: Link) -> io::Result<()> {
     let written = match link {
         Link::WriteTarget => link_target(path)?,
         Link::Replace => path.to_path_buf(),

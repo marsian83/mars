@@ -27,7 +27,7 @@ use super::random_hex;
 use super::user_manager::ScopeError;
 use super::user_manager::UserManager;
 
-pub(crate) const APP_SLICE: &str = "app-graphical.slice";
+pub const APP_SLICE: &str = "app-graphical.slice";
 const UNIT_PREFIX: &str = "app-";
 const UNIT_SUFFIX: &str = ".scope";
 const LONGEST_UNIT_NAME: usize = 255;
@@ -47,7 +47,7 @@ const HEX: u32 = 16;
 const PID_BYTES: usize = size_of::<u32>();
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct AppScope {
+pub struct AppScope {
     pub unit: String,
     pub slice: String,
     pub description: String,
@@ -55,13 +55,13 @@ pub(crate) struct AppScope {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Intent {
+pub enum Intent {
     NoWindow,
     NewWindow,
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum AppStartError {
+pub enum AppStartError {
     #[error(transparent)]
     Start(#[from] io::Error),
     #[error("{0}")]
@@ -69,7 +69,8 @@ pub(crate) enum AppStartError {
 }
 
 impl AppScope {
-    pub(crate) fn properties(&self, pid: u32) -> Vec<(&'static str, Value<'_>)> {
+    #[must_use]
+    pub fn properties(&self, pid: u32) -> Vec<(&'static str, Value<'_>)> {
         let mut properties = vec![
             ("Description", Value::from(self.description.as_str())),
             ("Slice", Value::from(self.slice.as_str())),
@@ -86,12 +87,12 @@ impl AppScope {
     }
 }
 
-pub(crate) fn set_intent(unit: &str, intent: Intent) {
+pub fn set_intent(unit: &str, intent: Intent) {
     unit_intents(|intents| intents.insert(unit.to_string(), intent));
 }
 
 #[must_use]
-pub(crate) fn take_intent(unit: &str) -> Option<Intent> {
+pub fn take_intent(unit: &str) -> Option<Intent> {
     unit_intents(|intents| intents.remove(unit))
 }
 
@@ -101,7 +102,7 @@ fn unit_intents<T>(change: impl FnOnce(&mut BTreeMap<String, Intent>) -> T) -> T
 }
 
 #[must_use]
-pub(crate) fn fresh_unit_name(app: &str) -> String {
+pub fn fresh_unit_name(app: &str) -> String {
     let launcher = desktop::current_desktops()
         .into_iter()
         .next()
@@ -110,7 +111,7 @@ pub(crate) fn fresh_unit_name(app: &str) -> String {
 }
 
 #[must_use]
-pub(crate) fn app_of_entry(desktop_id: &str) -> &str {
+pub fn app_of_entry(desktop_id: &str) -> &str {
     desktop_id.strip_suffix(ENTRY_SUFFIX).unwrap_or(desktop_id)
 }
 
@@ -146,7 +147,7 @@ fn escaped(name: &str, longest: usize) -> String {
 }
 
 #[must_use]
-pub(crate) fn desktop_id_of_unit(unit: &str) -> Option<String> {
+pub fn desktop_id_of_unit(unit: &str) -> Option<String> {
     let name = unit.strip_prefix(UNIT_PREFIX)?.strip_suffix(UNIT_SUFFIX)?;
     let (named, random) = name
         .rsplit_once(RANDOM_AFTER_INSTANCE)
@@ -179,7 +180,7 @@ fn unescaped(escaped: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-pub(crate) async fn spawn_in_new_scope(
+pub async fn spawn_in_new_scope(
     mut command: Command,
     scope: &AppScope,
     manager: &UserManager,

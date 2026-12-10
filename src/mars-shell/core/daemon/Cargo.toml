@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+mars-core-kit.workspace = true
 mars-core-proto.workspace = true
 mars-fetch.workspace = true
 mars-picture.workspace = true
@@ -45,6 +46,7 @@ harfrust.workspace = true
 xkbcommon.workspace = true
 
 [dev-dependencies]
+mars-core-testkit.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]

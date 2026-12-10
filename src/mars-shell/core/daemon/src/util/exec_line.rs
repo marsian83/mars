@@ -9,7 +9,7 @@ const FIELD_MARK: char = '%';
 const ICON_OPTION: &str = "--icon";
 
 #[derive(Debug, Error, PartialEq, Eq)]
-pub(crate) enum ExecError {
+pub enum ExecError {
     #[error("its Exec line is empty or has an open quote")]
     Unreadable,
     #[error("its Exec line has %{0} inside an argument")]
@@ -19,7 +19,7 @@ pub(crate) enum ExecError {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct EntryFields<'entry> {
+pub struct EntryFields<'entry> {
     pub name: &'entry str,
     pub icon: Option<&'entry str>,
     pub file: &'entry Path,
@@ -31,7 +31,7 @@ enum FileField {
     Many,
 }
 
-pub(crate) fn command_lines(
+pub fn command_lines(
     exec: &str,
     fields: EntryFields<'_>,
     files: &[String],
@@ -122,7 +122,8 @@ fn expanded_word(
     Ok(argument)
 }
 
-pub(crate) fn uri_of(file: &str) -> String {
+#[must_use]
+pub fn uri_of(file: &str) -> String {
     if file.starts_with('/') {
         file_uri::uri_of_path(Path::new(file))
     } else {

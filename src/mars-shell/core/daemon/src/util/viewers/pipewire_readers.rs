@@ -22,18 +22,18 @@ const LINK_FROM: &str = "output-node-id";
 const LINK_TO: &str = "input-node-id";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Reader {
+pub enum Reader {
     Process(u32),
     Sandboxed(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Source {
+pub enum Source {
     Client(u32),
     Camera(PathBuf),
 }
 
-pub(crate) async fn reading_from(source: &Source) -> Vec<Reader> {
+pub async fn reading_from(source: &Source) -> Vec<Reader> {
     let mut command = Command::new(DUMP);
     command
         .stdin(Stdio::null())
@@ -48,7 +48,7 @@ pub(crate) async fn reading_from(source: &Source) -> Vec<Reader> {
 }
 
 #[must_use]
-pub(crate) fn readers(dump: &Value, source: &Source) -> Vec<Reader> {
+pub fn readers(dump: &Value, source: &Source) -> Vec<Reader> {
     let objects = dump.as_array().map_or(&[][..], Vec::as_slice);
     let clients: HashMap<u64, &Value> = objects
         .iter()

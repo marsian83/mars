@@ -28,7 +28,7 @@ fn prefs_under(hub: &Hub, prefix: &str) -> Map<String, Value> {
         .collect()
 }
 
-pub(crate) struct SavedPrefs {
+pub struct SavedPrefs {
     file: PathBuf,
     prefix: &'static str,
     follower: Follower,
@@ -36,7 +36,7 @@ pub(crate) struct SavedPrefs {
 }
 
 impl SavedPrefs {
-    pub(crate) async fn load(hub: &Hub, prefix: &'static str, file: PathBuf) -> SavedPrefs {
+    pub async fn load(hub: &Hub, prefix: &'static str, file: PathBuf) -> SavedPrefs {
         let follower = hub.follow(&[PREFS_TOPIC]);
         let written = saved(&file).await;
         let set_since_start = prefs_under(hub, prefix);
@@ -56,11 +56,11 @@ impl SavedPrefs {
         }
     }
 
-    pub(crate) async fn changed(&mut self) {
+    pub async fn changed(&mut self) {
         self.follower.changed_topics().await;
     }
 
-    pub(crate) async fn save_if_changed(&mut self, hub: &Hub) {
+    pub async fn save_if_changed(&mut self, hub: &Hub) {
         let current = prefs_under(hub, self.prefix);
         let set = current
             .iter()

@@ -19,7 +19,7 @@ const DENIED: [&str; 4] = [
 ];
 
 #[derive(Debug, Error)]
-pub(crate) enum CallError {
+pub enum CallError {
     #[error("{text}")]
     Remote { name: String, text: String },
     #[error("no answer within {} s", .0.as_secs())]
@@ -30,7 +30,7 @@ pub(crate) enum CallError {
 
 impl CallError {
     #[must_use]
-    pub(crate) fn short_name(&self) -> &str {
+    pub fn short_name(&self) -> &str {
         match self {
             CallError::Remote { name, .. } => name.rsplit('.').next().unwrap_or_default(),
             CallError::TimedOut(_) | CallError::Bus(_) => "",
@@ -38,7 +38,7 @@ impl CallError {
     }
 
     #[must_use]
-    pub(crate) fn is_denied(&self) -> bool {
+    pub fn is_denied(&self) -> bool {
         DENIED.contains(&self.short_name())
     }
 }
@@ -65,7 +65,7 @@ impl From<zbus::Error> for CallError {
     }
 }
 
-pub(crate) struct Target<'a> {
+pub struct Target<'a> {
     pub service: &'a str,
     pub path: &'a str,
     pub interface: &'a str,
@@ -83,7 +83,7 @@ enum PasswordAsk {
     Allowed,
 }
 
-pub(crate) struct Call<'a> {
+pub struct Call<'a> {
     method: &'a str,
     within: Duration,
     start: ServiceStart,
@@ -92,7 +92,7 @@ pub(crate) struct Call<'a> {
 
 impl Call<'_> {
     #[must_use]
-    pub(crate) fn may_ask_password(method: &str, within: Duration) -> Call<'_> {
+    pub fn may_ask_password(method: &str, within: Duration) -> Call<'_> {
         Call {
             method,
             within,
@@ -102,7 +102,7 @@ impl Call<'_> {
     }
 }
 
-pub(crate) async fn answered<B, R>(
+pub async fn answered<B, R>(
     connection: &Connection,
     target: &Target<'_>,
     call: &Call<'_>,
@@ -125,7 +125,7 @@ where
     Ok(reply.expect("a call without NoReplyExpected always waits for its reply"))
 }
 
-pub(crate) async fn call<B>(
+pub async fn call<B>(
     connection: &Connection,
     target: &Target<'_>,
     method: &str,
@@ -144,7 +144,7 @@ where
     answered(connection, target, &call, body).await
 }
 
-pub(crate) async fn call_starting_service<B>(
+pub async fn call_starting_service<B>(
     connection: &Connection,
     target: &Target<'_>,
     method: &str,
@@ -163,7 +163,7 @@ where
     answered(connection, target, &call, body).await
 }
 
-pub(crate) async fn set_flag(
+pub async fn set_flag(
     connection: &Connection,
     target: &Target<'_>,
     name: &str,

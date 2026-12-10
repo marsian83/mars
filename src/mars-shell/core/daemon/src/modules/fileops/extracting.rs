@@ -26,6 +26,7 @@ use super::tree_move;
 use super::walking::{Folder, MADE_FOLDER};
 use super::work::Work;
 use crate::mailbox::CmdError;
+use crate::modules::helper_ops;
 use crate::util::fingerprint::Fingerprint;
 use crate::util::helper::{Call, Helper, HelperError};
 use crate::util::wire_path::wire_path;
@@ -74,7 +75,7 @@ fn split_here(sources: &[PathBuf]) -> Vec<Split> {
 fn split_in_helper(runtime: &Handle, sources: &[PathBuf]) -> Result<Vec<Split>, HelperError> {
     let paths: Vec<_> = sources.iter().map(|source| wire_path(source)).collect();
     let done = runtime.block_on(async {
-        Helper::spawn(EXITS_WITH_THE_CALL)?
+        Helper::spawn(helper_ops::program(), EXITS_WITH_THE_CALL)?
             .call("archives.split", json!({ "paths": paths }))?
             .answer_within(SPLIT_LIMIT)
             .await

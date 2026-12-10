@@ -25,7 +25,7 @@ const UNIT_REMOVED: &str = "UnitRemoved";
 static SHARED: OnceCell<UserManager> = OnceCell::const_new();
 
 #[derive(Debug, Error)]
-pub(crate) enum ScopeError {
+pub enum ScopeError {
     #[error(transparent)]
     Bus(#[from] zbus::Error),
     #[error("starting {unit} ended as {result}")]
@@ -37,13 +37,13 @@ pub(crate) enum ScopeError {
 type Properties<'value> = Vec<(&'static str, Value<'value>)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Stopped {
+pub enum Stopped {
     Now,
     AlreadyGone,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum UnitChange {
+pub enum UnitChange {
     New(String),
     JobEnded { unit: String, done: bool },
     Removed(String),
@@ -75,22 +75,22 @@ impl UnitChange {
     }
 }
 
-pub(crate) struct UserManager {
+pub struct UserManager {
     proxy: Proxy<'static>,
 }
 
 impl UserManager {
-    pub(crate) async fn connect() -> zbus::Result<UserManager> {
+    pub async fn connect() -> zbus::Result<UserManager> {
         let connection = Connection::session().await?;
         let proxy = objmgr::plain(&connection, SERVICE, PATH, MANAGER).await?;
         Ok(UserManager { proxy })
     }
 
-    pub(crate) async fn shared() -> zbus::Result<&'static UserManager> {
+    pub async fn shared() -> zbus::Result<&'static UserManager> {
         SHARED.get_or_try_init(UserManager::connect).await
     }
 
-    pub(crate) async fn stop(&self, unit: &str) -> zbus::Result<Stopped> {
+    pub async fn stop(&self, unit: &str) -> zbus::Result<Stopped> {
         let stopping = self
             .proxy
             .call::<_, _, OwnedObjectPath>("StopUnit", &(unit, REPLACE_QUEUED_JOBS))
@@ -104,18 +104,18 @@ impl UserManager {
         }
     }
 
-    pub(crate) async fn reload(&self) -> zbus::Result<()> {
+    pub async fn reload(&self) -> zbus::Result<()> {
         self.proxy.call::<_, _, ()>("Reload", &()).await
     }
 
-    pub(crate) async fn try_restart(&self, unit: &str) -> zbus::Result<()> {
+    pub async fn try_restart(&self, unit: &str) -> zbus::Result<()> {
         self.proxy
             .call::<_, _, OwnedObjectPath>("TryRestartUnit", &(unit, REPLACE_QUEUED_JOBS))
             .await
             .map(drop)
     }
 
-    pub(crate) async fn set_properties(
+    pub async fn set_properties(
         &self,
         unit: &str,
         properties: Vec<(&'static str, Value<'static>)>,
@@ -125,7 +125,7 @@ impl UserManager {
             .await
     }
 
-    pub(crate) async fn started_scope(
+    pub async fn started_scope(
         &self,
         name: &str,
         properties: Properties<'_>,
@@ -151,12 +151,7 @@ impl UserManager {
         Err(ScopeError::ManagerGone(name.to_string()))
     }
 
-    pub(crate) async fn start_scope(
-        &self,
-        name: &str,
-        slice: &str,
-        pids: &[u32],
-    ) -> zbus::Result<()> {
+    pub async fn start_scope(&self, name: &str, slice: &str, pids: &[u32]) -> zbus::Result<()> {
         let properties = vec![
             ("Slice", Value::from(slice)),
             ("PIDs", Value::from(pids.to_vec())),
@@ -169,15 +164,13 @@ impl UserManager {
         Ok(())
     }
 
-    pub(crate) async fn unit_changes(
-        &self,
-    ) -> zbus::Result<impl Stream<Item = UnitChange> + use<>> {
+    pub async fn unit_changes(&self) -> zbus::Result<impl Stream<Item = UnitChange> + use<>> {
         let signals = self.proxy.receive_all_signals().await?;
         self.proxy.call::<_, _, ()>("Subscribe", &()).await?;
         Ok(signals.filter_map(|signal| std::future::ready(UnitChange::of(&signal))))
     }
 
-    pub(crate) async fn main_pid(&self, unit: &str) -> zbus::Result<u32> {
+    pub async fn main_pid(&self, unit: &str) -> zbus::Result<u32> {
         let path: OwnedObjectPath = self.proxy.call("GetUnit", &(unit,)).await?;
         let service = objmgr::plain(
             self.proxy.connection(),
@@ -189,7 +182,7 @@ impl UserManager {
         service.get_property("MainPID").await
     }
 
-    pub(crate) async fn first_process_of(&self, unit: &str) -> zbus::Result<Option<u32>> {
+    pub async fn first_process_of(&self, unit: &str) -> zbus::Result<Option<u32>> {
         let processes: Vec<(String, u32, String)> =
             self.proxy.call("GetUnitProcesses", &(unit,)).await?;
         Ok(processes.into_iter().map(|(_, pid, _)| pid).next())

@@ -7,7 +7,7 @@ use super::{all, current_desktops};
 pub(super) const BINARY_PACKAGE_SUFFIX: &str = "-bin";
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct App {
+pub struct App {
     pub name: String,
     pub display_name: String,
     pub icon: Option<String>,
@@ -24,7 +24,7 @@ impl App {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct AppIndex {
+pub struct AppIndex {
     entries: Vec<Entry>,
     exact_ids: HashMap<String, usize>,
     ids: HashMap<String, App>,
@@ -35,7 +35,7 @@ pub(crate) struct AppIndex {
 
 impl AppIndex {
     #[must_use]
-    pub(crate) fn of(entries: &[Entry]) -> AppIndex {
+    pub fn of(entries: &[Entry]) -> AppIndex {
         let desktops = current_desktops();
         let (shown, hidden): (Vec<&Entry>, Vec<&Entry>) = entries
             .iter()
@@ -68,22 +68,22 @@ impl AppIndex {
     }
 
     #[must_use]
-    pub(crate) fn entry(&self, id: &str) -> Option<&Entry> {
+    pub fn entry(&self, id: &str) -> Option<&Entry> {
         self.exact_ids.get(id).map(|&at| &self.entries[at])
     }
 
     #[must_use]
-    pub(crate) fn entries(&self) -> &[Entry] {
+    pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
 
     #[must_use]
-    pub(crate) fn read(dirs: &[PathBuf], langs: &[String], path: &[PathBuf]) -> AppIndex {
+    pub fn read(dirs: &[PathBuf], langs: &[String], path: &[PathBuf]) -> AppIndex {
         AppIndex::of(&all(dirs, langs, path))
     }
 
     #[must_use]
-    pub(crate) fn app_for(&self, identifier: &str) -> Option<App> {
+    pub fn app_for(&self, identifier: &str) -> Option<App> {
         let key = identity_key(identifier);
         if key.is_empty() {
             return None;

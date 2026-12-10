@@ -10,8 +10,8 @@ use super::last_folder::{LastFolder, Look};
 use super::request::{self, Front, Request};
 use super::windows_prefix;
 use crate::modules::fileops::mounts::FILE_SYSTEM_LIMIT;
-use crate::util::dead_mount::DeadMount;
 use crate::util::xdg;
+use mars_core_testkit::DeadMount;
 
 fn mounts() -> Vec<String> {
     vec![

@@ -407,8 +407,13 @@ pid-reuse race).
 - `spawn_program` runs another program on the same wire (mars-store): no idle exit, no
   parent-death signal, not killed when its task is dropped, so it can finish a job across a
   core restart. It ends when `close_input` closes its stdin; replies are read until it exits.
-- Tests run the test binary itself as the child (`util::helper_child::tests::child`), which
-  prints libtest's banner first; the core ignores lines that aren't JSON. `dead_mount.rs`
+- The caller names the program that answers: `Program::Core`, or in its tests
+  `Program::TestBinary`, the test binary itself running only its `helper_child` test, which
+  prints libtest's banner first; the core ignores lines that aren't JSON. The kit can't tell
+  the two apart (its `cfg(test)` is off when another crate's tests use it), so a crate that
+  starts helpers picks by its own `cfg!(test)` (`modules::helper_ops::program`) and defines
+  that test at its root with `helper_child_test!`. A test's child stays out of
+  background.slice. The testkit's `DeadMount`
   starts a holder process (`fuse_holder.rs`, the test binary again, in its own process group)
   that mounts a FUSE file system through the setuid fusermount3, answers `INIT` and then holds
   every request from the test process and its children unanswered: any stat on it hangs the

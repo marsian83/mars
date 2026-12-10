@@ -64,6 +64,7 @@ pub(super) async fn ran_unless_stopped(
     };
     if let Placement::InBackground { scope_prefix } = placement
         && let Some(pid) = child.id()
+        && !cfg!(test)
     {
         placed_in_background(scope_prefix, pid).await;
     }
