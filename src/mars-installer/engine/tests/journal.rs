@@ -4,6 +4,9 @@ use std::fs;
 use std::path::Path;
 
 use mars_efi::DirStore;
+use mars_efi::Variable;
+use mars_efi::VariableName;
+use mars_efi::VariableStore;
 use mars_install_proto::DiskId;
 use mars_install_proto::PlanBody;
 use mars_install_proto::PlannedShrink;
@@ -15,11 +18,13 @@ use mars_installd::journal::InstallMode;
 use mars_installd::journal::JOURNAL_DIR;
 use mars_installd::journal::JOURNAL_FORMAT;
 use mars_installd::journal::JournalRecord;
+use mars_installd::journal::NVRAM_VARIABLE;
 use mars_installd::journal::NvramRecord;
 use mars_installd::journal::Phase;
 use mars_installd::journal::RecordedPartition;
 use mars_installd::journal::RootName;
 use mars_installd::journal::StepName;
+use mars_installd::journal::Unreadable;
 use mars_installd::journal::newest_valid;
 use tempfile::TempDir;
 
@@ -175,8 +180,10 @@ fn the_nvram_record_is_written_read_back_and_deleted() {
         ..nvram
     };
     runtime().block_on(next.write(&store)).unwrap();
-    assert_eq!(NvramRecord::read(&store).unwrap(), Some(next));
-    NvramRecord::delete(&store).unwrap();
+    assert_eq!(NvramRecord::read(&store).unwrap(), Some(next.clone()));
+    NvramRecord::forget(&store, &InstallId::random(), Unreadable::Delete).unwrap();
+    assert_eq!(NvramRecord::read(&store).unwrap(), Some(next.clone()));
+    NvramRecord::forget(&store, &next.install_id, Unreadable::Keep).unwrap();
     assert_eq!(NvramRecord::read(&store).unwrap(), None);
     store.fill_up();
     let refused = NvramRecord {
@@ -188,6 +195,21 @@ fn the_nvram_record_is_written_read_back_and_deleted() {
         partitions: Vec::new(),
     };
     assert!(runtime().block_on(refused.write(&store)).is_err());
+}
+
+#[test]
+fn an_unreadable_record_is_forgotten_only_when_asked() {
+    let dir = TempDir::new().unwrap();
+    let store = DirStore::new(dir.path().to_owned());
+    let name = VariableName::mars(NVRAM_VARIABLE);
+    store
+        .write(&name, &Variable::stored(b"not json".to_vec()))
+        .unwrap();
+    let anyone = InstallId::random();
+    NvramRecord::forget(&store, &anyone, Unreadable::Keep).unwrap();
+    assert!(store.read(&name).unwrap().is_some());
+    NvramRecord::forget(&store, &anyone, Unreadable::Delete).unwrap();
+    assert!(store.read(&name).unwrap().is_none());
 }
 
 #[test]

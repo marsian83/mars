@@ -6,44 +6,38 @@ use mars_install_proto::FailureReason;
 use mars_install_proto::PartitionRole;
 use mars_install_proto::Plan;
 use mars_install_proto::PlannedPartition;
-use mars_install_proto::PlannedShrink;
-use mars_install_proto::UnfinishedAction;
 
 use super::Partitioned;
 use super::StepContext;
 use super::StepError;
 use super::beside_disk::disk_name;
-use super::beside_disk::scanned_disk_at;
 use super::beside_disk::scanned_disk_now;
+use super::beside_undo::undo_beside;
+use super::disk_ledger::DiskLedger;
+use super::disk_ledger::DiskWork;
 use super::disk_reads::fingerprint_now;
 use super::nodes;
 use super::partition::new_partition;
 use super::sfdisk;
-use super::shrink_guard::shrunk_effect;
 use super::shrink_table::read_gpt;
+use super::write_image::noting_cleanup;
 use crate::devices::Devices;
-use crate::journal::NvramRecord;
 use crate::journal::RecordedPartition;
 use crate::plan::ChosenDisk;
 use crate::plan::PartitionExtent;
 use crate::plan::TableSeen;
 use crate::runner::Runner;
+use crate::scan::ESP_TYPE;
+use crate::scan::XBOOTLDR_TYPE;
 use crate::table::Gpt;
 use crate::table::matches_planned;
+use crate::table::same_guid_text;
 use crate::table::sectors;
 
-const ESP_TYPE: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
-const XBOOTLDR_TYPE: &str = "bc13c2ff-59e6-4262-a352-b275fd6f7172";
+const NOTHING_IN_FLIGHT: DiskEffect = DiskEffect::Untouched;
 
-fn before_effect(beside: &BesidePlan) -> DiskEffect {
-    match &beside.shrink {
-        Some(shrink) => shrunk_effect(shrink),
-        None => DiskEffect::Untouched,
-    }
-}
-
-fn changed(effect: &DiskEffect, reason: FailureReason) -> StepError {
-    StepError::new(ErrorCode::DiskChanged, effect.clone()).because(reason)
+fn changed(reason: FailureReason) -> StepError {
+    StepError::new(ErrorCode::DiskChanged, NOTHING_IN_FLIGHT).because(reason)
 }
 
 pub(crate) fn expected_extents(beside: &BesidePlan) -> Option<Vec<PartitionExtent>> {
@@ -68,19 +62,18 @@ fn planned_pair(
     plan: &Plan,
     beside: &BesidePlan,
 ) -> Result<(PlannedPartition, PlannedPartition), StepError> {
-    let effect = before_effect(beside);
     let [boot, root] = plan.body.partitions.as_slice() else {
-        return Err(changed(&effect, FailureReason::NotThisPlan));
+        return Err(changed(FailureReason::NotThisPlan));
     };
     let boot_fits = match (&beside.boot, boot.role) {
-        (BootPlace::OwnEsp, PartitionRole::Esp) => boot.type_guid.eq_ignore_ascii_case(ESP_TYPE),
+        (BootPlace::OwnEsp, PartitionRole::Esp) => same_guid_text(&boot.type_guid, ESP_TYPE),
         (BootPlace::WindowsEsp { .. }, PartitionRole::Xbootldr) => {
-            boot.type_guid.eq_ignore_ascii_case(XBOOTLDR_TYPE)
+            same_guid_text(&boot.type_guid, XBOOTLDR_TYPE)
         }
         _ => false,
     };
     if !boot_fits || root.role != PartitionRole::Root || !root.no_auto {
-        return Err(changed(&effect, FailureReason::NotThisPlan));
+        return Err(changed(FailureReason::NotThisPlan));
     }
     Ok((boot.clone(), root.clone()))
 }
@@ -89,19 +82,18 @@ pub async fn partition_beside<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     plan: &Plan,
     chosen: &ChosenDisk,
+    ledger: &mut DiskLedger,
 ) -> Result<Partitioned, StepError> {
     let beside = plan
         .body
         .beside
         .as_ref()
-        .ok_or_else(|| changed(&DiskEffect::Untouched, FailureReason::NotThisPlan))?;
-    let effect = before_effect(beside);
+        .ok_or_else(|| changed(FailureReason::NotThisPlan))?;
     let (boot, root) = planned_pair(plan, beside)?;
-    let disk = scanned_disk_now(ctx, plan, chosen, &effect).await?;
+    let disk = scanned_disk_now(ctx, plan, chosen, &NOTHING_IN_FLIGHT).await?;
     let sector = disk.view.logical_sector_bytes;
     let disk_path = disk.view.path.clone();
-    let expected =
-        expected_extents(beside).ok_or_else(|| changed(&effect, FailureReason::NotThisPlan))?;
+    let expected = expected_extents(beside).ok_or_else(|| changed(FailureReason::NotThisPlan))?;
     let seen = fingerprint_now(&ctx.disks, &disk, &ctx.system).await?;
     let table_as_predicted = match &seen.table {
         TableSeen::Gpt { partitions } => {
@@ -116,21 +108,19 @@ pub async fn partition_beside<R: Runner, D: Devices>(
         && seen.disk_seq == chosen.sequence
         && seen.device_number == disk.device_number;
     if !same {
-        return Err(changed(&effect, FailureReason::TableChanged));
+        return Err(changed(FailureReason::TableChanged));
     }
-    let before = read_gpt(ctx, &disk_path, &effect).await?;
-    check_room(ctx, &before, plan, &disk_path, sector, &effect).await?;
+    let before = read_gpt(ctx, &disk_path, &NOTHING_IN_FLIGHT).await?;
+    check_room(ctx, &before, plan, &disk_path, sector).await?;
     let planned = [boot, root];
-    match write_and_verify(ctx, &disk_path, &planned, &before, sector, &effect).await {
-        Ok(()) => finish(ctx, &disk_path, &planned),
+    let written = write_and_verify(ctx, &disk_path, &planned, &before, sector, ledger).await;
+    match written.and_then(|()| finish(ctx, &disk_path, &planned)) {
+        Ok(partitioned) => Ok(partitioned),
         Err(error) => {
-            let effect_after = match undo_beside_partitions(ctx, plan, chosen).await {
-                Ok(undone) => undone,
-                Err(failed) => failed.disk_effect,
-            };
+            let undone = undo_beside(ctx, ledger, &disk_path, chosen).await;
             Err(StepError {
-                disk_effect: effect_after,
-                ..error
+                disk_effect: NOTHING_IN_FLIGHT,
+                ..noting_cleanup(error, undone.map(drop))
             })
         }
     }
@@ -150,33 +140,34 @@ fn finish<R: Runner, D: Devices>(
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each argument is a separate input of one call and no subset of them is passed around together"
-)]
 async fn check_room<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     before: &Gpt,
     plan: &Plan,
     disk_path: &str,
     sector: u64,
-    effect: &DiskEffect,
 ) -> Result<(), StepError> {
-    let listed = sfdisk::dump(&ctx.runner, disk_path, effect, ErrorCode::DiskChanged).await?;
+    let listed = sfdisk::dump(
+        &ctx.runner,
+        disk_path,
+        &NOTHING_IN_FLIGHT,
+        ErrorCode::DiskChanged,
+    )
+    .await?;
     let wanted = before
         .entries
         .iter()
         .map(|entry| (entry.first_lba, entry.last_lba - entry.first_lba + 1))
         .collect();
     if !listed.lists_extents(wanted) {
-        return Err(changed(effect, FailureReason::ReadBackDiffers));
+        return Err(changed(FailureReason::ReadBackDiffers));
     }
     for planned in &plan.body.partitions {
         let (Some(first), Some(size)) = (
             sectors(planned.start_bytes, sector),
             sectors(planned.size_bytes, sector),
         ) else {
-            return Err(changed(effect, FailureReason::NotOnSectors));
+            return Err(changed(FailureReason::NotOnSectors));
         };
         let last = first + size - 1;
         let overlaps = before
@@ -189,7 +180,7 @@ async fn check_room<R: Runner, D: Devices>(
         let outside = first < before.first_usable_lba || last > before.last_usable_lba;
         let node_exists = nodes::partition_by_partuuid(&ctx.system, &planned.partuuid).is_ok();
         if overlaps || taken || outside || node_exists {
-            return Err(changed(effect, FailureReason::TableChanged));
+            return Err(changed(FailureReason::TableChanged));
         }
     }
     Ok(())
@@ -205,17 +196,21 @@ async fn write_and_verify<R: Runner, D: Devices>(
     planned: &[PlannedPartition; 2],
     before: &Gpt,
     sector: u64,
-    effect: &DiskEffect,
+    ledger: &mut DiskLedger,
 ) -> Result<(), StepError> {
+    let effect = &NOTHING_IN_FLIGHT;
     for partition in planned {
         let line = sfdisk::partition_line(partition, sector)
-            .ok_or_else(|| changed(effect, FailureReason::NotOnSectors))?;
+            .ok_or_else(|| changed(FailureReason::NotOnSectors))?;
+        ledger.record(DiskWork::PartitionCreated(RecordedPartition::from(
+            partition,
+        )));
         sfdisk::write_partition(&ctx.runner, disk_path, partition.number, line, effect).await?;
     }
     sfdisk::tell_kernel(&ctx.runner, disk_path, effect).await?;
     let after = read_gpt(ctx, disk_path, effect).await?;
     verify_added(before, &after, planned, sector).map_err(|why| {
-        StepError::new(ErrorCode::VerifyFailed, effect.clone())
+        StepError::new(ErrorCode::VerifyFailed, NOTHING_IN_FLIGHT)
             .because(FailureReason::ReadBackDiffers)
             .with_line(why)
     })?;
@@ -226,7 +221,7 @@ async fn write_and_verify<R: Runner, D: Devices>(
         .map(|entry| (entry.first_lba, entry.last_lba - entry.first_lba + 1))
         .collect();
     if !listed.lists_extents(wanted) {
-        return Err(StepError::new(ErrorCode::VerifyFailed, effect.clone())
+        return Err(StepError::new(ErrorCode::VerifyFailed, NOTHING_IN_FLIGHT)
             .because(FailureReason::ReadBackDiffers));
     }
     Ok(())
@@ -259,108 +254,4 @@ fn verify_added(
         }
     }
     Ok(())
-}
-
-pub async fn undo_beside_partitions<R: Runner, D: Devices>(
-    ctx: &StepContext<R, D>,
-    plan: &Plan,
-    chosen: &ChosenDisk,
-) -> Result<DiskEffect, StepError> {
-    let beside = plan
-        .body
-        .beside
-        .as_ref()
-        .ok_or_else(|| changed(&beside_unfinished(), FailureReason::NotThisPlan))?;
-    let ours = OursOnDisk {
-        disk_path: &plan.body.path,
-        partitions: plan
-            .body
-            .partitions
-            .iter()
-            .map(RecordedPartition::from)
-            .collect(),
-        shrink: beside.shrink.as_ref(),
-    };
-    remove_ours(ctx, &ours, chosen).await
-}
-
-pub async fn undo_recorded_partitions<R: Runner, D: Devices>(
-    ctx: &StepContext<R, D>,
-    record: &NvramRecord,
-    disk_path: &str,
-    chosen: &ChosenDisk,
-) -> Result<DiskEffect, StepError> {
-    let ours = OursOnDisk {
-        disk_path,
-        partitions: record.partitions.clone(),
-        shrink: record.shrink.as_ref(),
-    };
-    remove_ours(ctx, &ours, chosen).await
-}
-
-struct OursOnDisk<'plan> {
-    disk_path: &'plan str,
-    partitions: Vec<RecordedPartition>,
-    shrink: Option<&'plan PlannedShrink>,
-}
-
-fn beside_unfinished() -> DiskEffect {
-    DiskEffect::Unfinished {
-        next_boot_offers: vec![
-            UnfinishedAction::Remove,
-            UnfinishedAction::InstallAgain,
-            UnfinishedAction::Leave,
-        ],
-    }
-}
-
-async fn remove_ours<R: Runner, D: Devices>(
-    ctx: &StepContext<R, D>,
-    ours: &OursOnDisk<'_>,
-    chosen: &ChosenDisk,
-) -> Result<DiskEffect, StepError> {
-    let unfinished = beside_unfinished();
-    let disk_path = ours.disk_path;
-    let shrink_target = ours.shrink.map(|shrink| shrink.path.as_str());
-    let sector = scanned_disk_at(ctx, disk_path, shrink_target, chosen, &unfinished)
-        .await?
-        .view
-        .logical_sector_bytes;
-    let before = read_gpt(ctx, disk_path, &unfinished).await?;
-    let mut deleted = Vec::new();
-    for recorded in &ours.partitions {
-        let Some(entry) = before
-            .entries
-            .iter()
-            .find(|entry| entry.unique_guid.matches_text(&recorded.partuuid))
-        else {
-            continue;
-        };
-        let same = entry.number == recorded.number
-            && entry.first_lba * sector == recorded.start_bytes
-            && (entry.last_lba + 1) * sector == recorded.start_bytes + recorded.size_bytes;
-        if !same {
-            return Err(changed(&unfinished, FailureReason::TableChanged));
-        }
-        sfdisk::delete_partition(&ctx.runner, disk_path, recorded.number, &unfinished).await?;
-        deleted.push(entry.number);
-    }
-    let after = read_gpt(ctx, disk_path, &unfinished).await?;
-    let kept: Vec<_> = before
-        .entries
-        .iter()
-        .filter(|entry| !deleted.contains(&entry.number))
-        .collect();
-    if after.entries.iter().collect::<Vec<_>>() != kept {
-        return Err(StepError::new(ErrorCode::VerifyFailed, unfinished)
-            .because(FailureReason::ReadBackDiffers));
-    }
-    let removed = match ours.shrink {
-        Some(shrink) => shrunk_effect(shrink),
-        None => DiskEffect::RolledBack,
-    };
-    if !deleted.is_empty() {
-        sfdisk::tell_kernel(&ctx.runner, disk_path, &removed).await?;
-    }
-    Ok(removed)
 }

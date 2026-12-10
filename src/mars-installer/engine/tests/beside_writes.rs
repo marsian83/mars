@@ -31,22 +31,25 @@ use mars_efi::Variable;
 use mars_efi::VariableName;
 use mars_efi::VariableStore;
 use mars_efi::encode_boot_numbers;
+use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
+use mars_install_proto::InstallKind;
 use mars_install_proto::Plan;
 use mars_install_proto::PlanKind;
 use mars_install_proto::PlannedPartition;
+use mars_install_proto::Step;
 use mars_installd::journal::DiskJournal;
 use mars_installd::journal::EspWritten;
 use mars_installd::journal::InstallId;
-use mars_installd::journal::InstallMode;
 use mars_installd::journal::JOURNAL_FORMAT;
 use mars_installd::journal::JournalRecord;
-use mars_installd::journal::NvramRecord;
 use mars_installd::journal::Phase;
 use mars_installd::journal::RecordedPartition;
 use mars_installd::plan::ChosenDisk;
+use mars_installd::steps::DiskLedger;
 use mars_installd::steps::FirmwareEntry;
+use mars_installd::steps::Partitioned;
 use mars_installd::steps::StepError;
 use mars_installd::steps::add_firmware_entry_on_shared_esp;
 use mars_installd::steps::esp_windows::EspFiles;
@@ -58,8 +61,7 @@ use mars_installd::steps::esp_windows::put_loader_on_windows_esp;
 use mars_installd::steps::esp_windows::remove_ours_from_windows_esp;
 use mars_installd::steps::firmware_entry::LOADER_PATH;
 use mars_installd::steps::partition_beside;
-use mars_installd::steps::undo_beside_partitions;
-use mars_installd::steps::undo_recorded_partitions;
+use mars_installd::steps::undo_beside;
 use mars_installd::table::Gpt;
 use mars_installd::table::GptEntry;
 use serde_json::Value;
@@ -105,6 +107,20 @@ impl Beside {
 
     fn gpt(&self) -> Gpt {
         self.rig.fake_disks.gpt(DISK)
+    }
+
+    fn partition(&self, ledger: &mut DiskLedger) -> Result<Partitioned, StepError> {
+        block_on(partition_beside(
+            &self.ctx,
+            &self.plan,
+            &self.chosen(),
+            ledger,
+        ))
+        .map_err(|error| ledger.told(Step::Partition, error))
+    }
+
+    fn undo(&self, ledger: &mut DiskLedger) -> Result<DiskEffect, StepError> {
+        block_on(undo_beside(&self.ctx, ledger, DISK, &self.chosen()))
     }
 
     fn times_run(&self, key: &str) -> usize {
@@ -201,27 +217,18 @@ fn sfdisk_json(gpt: &Gpt) -> String {
 #[test]
 fn free_space_gets_exactly_the_two_planned_partitions_and_loses_them_on_undo() {
     let mut beside = Beside::free_space();
+    let mut ledger = DiskLedger::new(InstallKind::Beside);
     let before = beside.gpt();
     beside.script_appends(&[5, 6]);
     beside.script_deletes();
-    let made = block_on(partition_beside(
-        &beside.ctx,
-        &beside.plan,
-        &beside.chosen(),
-    ))
-    .unwrap();
+    let made = beside.partition(&mut ledger).unwrap();
     assert_eq!(made.esp.kernel_name, "vda5");
     assert_eq!(made.root.kernel_name, "vda6");
     let after = beside.gpt();
     assert_eq!(after.entries[..before.entries.len()], before.entries[..]);
     let planned: Vec<GptEntry> = beside.plan.body.partitions.iter().map(entry_of).collect();
     assert_eq!(after.entries[before.entries.len()..], planned[..]);
-    let undone = block_on(undo_beside_partitions(
-        &beside.ctx,
-        &beside.plan,
-        &beside.chosen(),
-    ))
-    .unwrap();
+    let undone = beside.undo(&mut ledger).unwrap();
     assert!(matches!(undone, DiskEffect::RolledBack));
     assert_eq!(beside.gpt(), before);
 }
@@ -229,15 +236,11 @@ fn free_space_gets_exactly_the_two_planned_partitions_and_loses_them_on_undo() {
 #[test]
 fn an_append_that_reads_back_wrong_is_taken_back_out() {
     let mut beside = Beside::free_space();
+    let mut ledger = DiskLedger::new(InstallKind::Beside);
     let before = beside.gpt();
     beside.script_appends(&[5]);
     beside.script_deletes();
-    let error = block_on(partition_beside(
-        &beside.ctx,
-        &beside.plan,
-        &beside.chosen(),
-    ))
-    .unwrap_err();
+    let error = beside.partition(&mut ledger).unwrap_err();
     assert_eq!(error.code, ErrorCode::VerifyFailed);
     assert!(matches!(error.disk_effect, DiskEffect::RolledBack));
     assert_eq!(beside.gpt(), before);
@@ -248,6 +251,7 @@ fn an_append_that_reads_back_wrong_is_taken_back_out() {
 #[test]
 fn free_space_that_filled_since_the_review_is_not_written() {
     let mut beside = Beside::free_space();
+    let mut ledger = DiskLedger::new(InstallKind::Beside);
     beside.script_appends(&[5, 6]);
     let squatter = entry_of(&beside.plan.body.partitions[0]);
     beside.rig.fake_disks.change(DISK, |gpt| {
@@ -257,12 +261,7 @@ fn free_space_that_filled_since_the_review_is_not_written() {
             ..squatter
         });
     });
-    let error = block_on(partition_beside(
-        &beside.ctx,
-        &beside.plan,
-        &beside.chosen(),
-    ))
-    .unwrap_err();
+    let error = beside.partition(&mut ledger).unwrap_err();
     assert_eq!(error.code, ErrorCode::DiskChanged);
     assert!(matches!(error.disk_effect, DiskEffect::Untouched));
     assert_eq!(beside.times_run(&append_key(5)), 0);
@@ -523,14 +522,11 @@ fn script_efibootmgr(beside: &mut Beside, esp: &str) {
 #[test]
 fn a_mounted_neighbour_does_not_stop_the_partitioning() {
     let mut beside = Beside::free_space();
+    let mut ledger = DiskLedger::new(InstallKind::Beside);
     beside.rig.mounted(0, 1, "/mnt/esp");
     beside.script_appends(&[5, 6]);
     beside.script_deletes();
-    let made = block_on(partition_beside(
-        &beside.ctx,
-        &beside.plan,
-        &beside.chosen(),
-    ));
+    let made = beside.partition(&mut ledger);
     assert!(made.is_ok());
 }
 
@@ -619,36 +615,23 @@ fn a_failed_unmount_is_told_beside_the_error_it_followed() {
 #[test]
 fn partitions_cut_off_before_the_journal_are_removed_by_the_nvram_record_alone() {
     let mut beside = Beside::free_space();
+    let mut ledger = DiskLedger::new(InstallKind::Beside);
     let before = beside.gpt();
     beside.script_appends(&[5, 6]);
     beside.script_deletes();
-    block_on(partition_beside(
-        &beside.ctx,
-        &beside.plan,
-        &beside.chosen(),
-    ))
-    .unwrap();
-    let record = NvramRecord {
-        install_id: InstallId::random(),
-        disk_guid: beside.gpt().disk_guid.to_string(),
-        mode: InstallMode::Beside,
-        phase: Phase::PartitionsPlanned,
-        shrink: None,
-        partitions: beside
+    beside.partition(&mut ledger).unwrap();
+    let mut found = DiskLedger::of_unfinished(
+        None,
+        beside
             .plan
             .body
             .partitions
             .iter()
             .map(RecordedPartition::from)
             .collect(),
-    };
-    let undone = block_on(undo_recorded_partitions(
-        &beside.ctx,
-        &record,
-        DISK,
-        &beside.chosen(),
-    ))
-    .unwrap();
+        None,
+    );
+    let undone = beside.undo(&mut found).unwrap();
     assert_eq!(undone, DiskEffect::RolledBack);
     assert_eq!(beside.gpt(), before);
 }
@@ -656,23 +639,36 @@ fn partitions_cut_off_before_the_journal_are_removed_by_the_nvram_record_alone()
 #[test]
 fn a_removal_the_kernel_was_not_told_of_still_says_the_disk_is_as_before() {
     let mut beside = Beside::free_space();
+    let mut ledger = DiskLedger::new(InstallKind::Beside);
     beside.script_appends(&[5, 6]);
     beside.script_deletes();
-    block_on(partition_beside(
-        &beside.ctx,
-        &beside.plan,
-        &beside.chosen(),
-    ))
-    .unwrap();
+    beside.partition(&mut ledger).unwrap();
     beside
         .ctx
         .runner
         .complain("/usr/bin/partx --update /dev/vda", 1, "partx: busy\n");
-    let error = block_on(undo_beside_partitions(
-        &beside.ctx,
-        &beside.plan,
-        &beside.chosen(),
-    ))
-    .unwrap_err();
+    let error = beside.undo(&mut ledger).unwrap_err();
     assert_eq!(error.disk_effect, DiskEffect::RolledBack);
+}
+
+#[test]
+fn a_partition_left_behind_by_a_failed_undo_is_named() {
+    let mut beside = Beside::free_space();
+    let mut ledger = DiskLedger::new(InstallKind::Beside);
+    beside.script_appends(&[5]);
+    let delete_boot = format!("/usr/bin/sfdisk --lock=yes --no-reread --delete {DISK} 5");
+    beside
+        .ctx
+        .runner
+        .complain(&delete_boot, 1, "sfdisk: busy\n");
+    let error = beside.partition(&mut ledger).unwrap_err();
+    assert_eq!(error.code, ErrorCode::VerifyFailed);
+    assert_eq!(
+        error.disk_effect,
+        DiskEffect::ChangedSafely {
+            changes: vec![DiskChange::PartitionCreated {
+                partuuid: beside.plan.body.partitions[0].partuuid.clone()
+            }],
+        }
+    );
 }

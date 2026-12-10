@@ -26,6 +26,11 @@ pub(super) fn judged(
             UnfinishedStage::Complete,
             &[UnfinishedAction::Finish, UnfinishedAction::Leave],
         ),
+        (None, root, Some(phase))
+            if root != Some(RootName::Installing) && !reached_partitions(phase) =>
+        {
+            by_variable(phase)
+        }
         _ if removable => offer(
             UnfinishedStage::Partial,
             &[
@@ -38,6 +43,10 @@ pub(super) fn judged(
         (None, _, Some(phase)) => by_variable(phase),
         (None, _, None) => Verdict::Nothing,
     }
+}
+
+fn reached_partitions(phase: Phase) -> bool {
+    phase >= Phase::PartitionsPlanned && phase != Phase::Done
 }
 
 fn by_variable(phase: Phase) -> Verdict {
@@ -134,6 +143,46 @@ mod tests {
                 ],
             )
         );
+    }
+
+    #[test]
+    fn the_variable_decides_before_removal_until_the_partitions_were_planned() {
+        let removable = offer(
+            UnfinishedStage::Partial,
+            &[
+                UnfinishedAction::InstallAgain,
+                UnfinishedAction::Remove,
+                UnfinishedAction::Leave,
+            ],
+        );
+        let interrupted = offer(
+            UnfinishedStage::ShrinkInterrupted,
+            &[UnfinishedAction::Leave],
+        );
+        let shrunk_only = offer(
+            UnfinishedStage::ShrunkOnly,
+            &[UnfinishedAction::InstallAgain, UnfinishedAction::Leave],
+        );
+        let cases = [
+            (Phase::Preflight, Verdict::CleanUp),
+            (Phase::ShrinkPlanned, interrupted.clone()),
+            (Phase::ShrinkRunning, interrupted.clone()),
+            (Phase::ShrinkFsDone, interrupted),
+            (Phase::ShrinkDone, shrunk_only),
+            (Phase::PartitionsPlanned, removable.clone()),
+            (Phase::Formatting, removable.clone()),
+            (Phase::Formatted, removable.clone()),
+            (Phase::Writing, removable.clone()),
+            (Phase::Applying, removable.clone()),
+            (Phase::Boot, removable.clone()),
+            (Phase::Checked, removable.clone()),
+            (Phase::EntryWriting, removable.clone()),
+            (Phase::EntryWritten, removable),
+            (Phase::Done, Verdict::CleanUp),
+        ];
+        for (phase, verdict) in cases {
+            assert_eq!(judged(None, None, Some(phase), true), verdict, "{phase:?}");
+        }
     }
 
     #[test]

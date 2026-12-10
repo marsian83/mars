@@ -10,7 +10,6 @@ use mars_install_proto::FailureReason;
 use mars_install_proto::LogTarget;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
-use mars_install_proto::PlanBody;
 use mars_install_proto::Refusal;
 use mars_install_proto::Secret;
 use mars_install_proto::Step;
@@ -28,7 +27,6 @@ use crate::answers::FinalAnswers;
 use crate::answers::TypableSet;
 use crate::devices::RealDevices;
 use crate::journal::DiskJournal;
-use crate::journal::EspWritten;
 use crate::journal::JournalError;
 use crate::plan;
 use crate::plan::BesideState;
@@ -48,7 +46,6 @@ use crate::steps::RealDiskReads;
 use crate::steps::StepContext;
 use crate::steps::StepError;
 use crate::steps::TemporaryKey;
-use crate::steps::failure;
 use crate::steps::write_image::CopyControl;
 
 pub(super) type LiveContext = StepContext<RealRunner, RealDevices>;
@@ -123,18 +120,15 @@ impl LiveSteps {
     }
 
     async fn told_exactly(&self, step: Step, install: &Confirmed, error: StepError) -> StepError {
-        let windows_esp = self.windows_esp_written().await;
-        exact_account(step, error, &install.plan.body, windows_esp.as_ref())
+        let held = self.session.lock().await;
+        match held
+            .as_ref()
+            .filter(|session| session.digest == install.plan.digest)
+        {
+            Some(session) => session.prepared.ledger.told(step, error),
+            None => error,
+        }
     }
-}
-
-pub(crate) fn exact_account(
-    step: Step,
-    error: StepError,
-    plan: &PlanBody,
-    windows_esp: Option<&EspWritten>,
-) -> StepError {
-    failure::told_for_plan(step, error, plan, windows_esp)
 }
 
 pub(super) fn live_context(paths: &LivePaths) -> LiveContext {

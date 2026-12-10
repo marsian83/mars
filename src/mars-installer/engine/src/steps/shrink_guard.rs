@@ -2,7 +2,6 @@ use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::FailureReason;
-use mars_install_proto::InstallKind;
 use mars_install_proto::PlannedShrink;
 use mars_install_proto::UnfinishedAction;
 
@@ -43,20 +42,11 @@ pub(crate) fn shrunk_change(shrink: &PlannedShrink) -> DiskChange {
     }
 }
 
-pub(crate) fn shrunk_effect(shrink: &PlannedShrink) -> DiskEffect {
+pub(crate) fn neighbour_unverified(shrink: &PlannedShrink) -> DiskEffect {
     DiskEffect::ChangedSafely {
-        changes: vec![shrunk_change(shrink)],
-    }
-}
-
-pub(crate) fn shrunk_but_neighbour_unverified(shrink: &PlannedShrink) -> DiskEffect {
-    DiskEffect::ChangedSafely {
-        changes: vec![
-            shrunk_change(shrink),
-            DiskChange::NeighbourUnverified {
-                partuuid: shrink.partuuid.clone(),
-            },
-        ],
+        changes: vec![DiskChange::NeighbourUnverified {
+            partuuid: shrink.partuuid.clone(),
+        }],
     }
 }
 
@@ -74,12 +64,8 @@ pub(crate) fn checked_only_effect() -> DiskEffect {
     }
 }
 
-pub(crate) fn cut_effect(can_run_again: bool) -> DiskEffect {
-    if can_run_again {
-        DiskEffect::left_unfinished(InstallKind::WholeDisk)
-    } else {
-        DiskEffect::Unfinished {
-            next_boot_offers: vec![UnfinishedAction::Leave],
-        }
+pub(crate) fn cut_short() -> DiskEffect {
+    DiskEffect::Unfinished {
+        next_boot_offers: vec![UnfinishedAction::Leave],
     }
 }

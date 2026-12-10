@@ -19,6 +19,7 @@ use crate::scan::Scan;
 use crate::state::Confirmed;
 use crate::state::ProgressSink;
 use crate::steps;
+use crate::steps::Prepared;
 use crate::steps::StepError;
 use crate::steps::target::HardwareClock;
 
@@ -64,11 +65,10 @@ impl LiveSteps {
         install: &Confirmed,
         progress: ProgressSink<'_>,
     ) -> Result<(), StepError> {
-        let held = self.session_for(install, &DiskEffect::Untouched).await?;
-        let session = held.as_ref().ok_or_else(|| {
-            untouched(ErrorCode::DiskChanged).because(FailureReason::NoInstallForPlan)
-        })?;
-        let record = session.prepared.record.as_ref().ok_or_else(|| {
+        let mut held = self.session_for(install, &DiskEffect::Untouched).await?;
+        let session = the_session(&mut held, &DiskEffect::Untouched)?;
+        let Prepared { record, ledger, .. } = &mut session.prepared;
+        let record = record.as_ref().ok_or_else(|| {
             untouched(ErrorCode::DiskChanged).with_line("a shrink needs the variable")
         })?;
         steps::shrink_neighbour(
@@ -77,6 +77,7 @@ impl LiveSteps {
             &install.plan,
             &session.chosen,
             record,
+            ledger,
             progress,
         )
         .await
@@ -93,13 +94,20 @@ impl LiveSteps {
                 &DiskEffect::Untouched,
             )
             .await?;
-            steps::partition_beside(&self.ctx, &install.plan, &session.chosen).await?
+            steps::partition_beside(
+                &self.ctx,
+                &install.plan,
+                &session.chosen,
+                &mut session.prepared.ledger,
+            )
+            .await?
         } else {
             steps::partition_whole_disk(
                 &self.ctx,
                 &install.plan,
                 &session.chosen,
                 &session.prepared.target,
+                &mut session.prepared.ledger,
             )
             .await?
         };

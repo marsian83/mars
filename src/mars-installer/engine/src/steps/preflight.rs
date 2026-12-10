@@ -10,12 +10,14 @@ use mars_install_proto::Availability;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::FailureReason;
+use mars_install_proto::InstallKind;
 use mars_install_proto::Plan;
 use tokio::time;
 
 use super::Inhibitor;
 use super::StepContext;
 use super::StepError;
+use super::disk_ledger::DiskLedger;
 use super::disk_reads::fingerprint_now;
 use super::tool;
 use crate::devices::Devices;
@@ -48,6 +50,7 @@ pub struct Prepared {
     pub inhibitor: Inhibitor,
     pub record: Option<NvramRecord>,
     pub kept: Vec<GptEntry>,
+    pub ledger: DiskLedger,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -95,6 +98,7 @@ pub async fn preflight<R: Runner, D: Devices>(
         inhibitor,
         record: None,
         kept: Vec::new(),
+        ledger: DiskLedger::new(InstallKind::WholeDisk),
     })
 }
 

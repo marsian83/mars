@@ -15,7 +15,7 @@ pub const JOURNAL_FORMAT: u32 = 1;
 #[serde(transparent)]
 pub struct InstallId(String);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
     Preflight,

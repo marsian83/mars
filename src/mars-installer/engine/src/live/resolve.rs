@@ -15,15 +15,15 @@ use super::unfinished::FoundInstall;
 use super::work_mount;
 use super::write_access;
 use crate::journal::DiskJournal;
-use crate::journal::JournalError;
 use crate::journal::NvramRecord;
 use crate::journal::Phase;
+use crate::journal::RecordedPartition;
 use crate::journal::RootName;
+use crate::journal::Unreadable;
 use crate::steps;
+use crate::steps::DiskLedger;
 use crate::steps::FirmwareEntry;
 use crate::steps::StepError;
-use crate::steps::esp_windows;
-use crate::steps::esp_windows::WindowsEsp;
 use crate::steps::failure::complete_but_not_started;
 use crate::steps::firmware_entry;
 use crate::steps::target::layout;
@@ -54,13 +54,12 @@ impl LiveSteps {
         }
     }
 
-    async fn found_and_writable(
+    async fn found_for(
         &self,
         offered: &UnfinishedInstall,
         effect: &DiskEffect,
     ) -> Result<FoundInstall, StepError> {
-        let found = self
-            .found
+        self.found
             .lock()
             .await
             .clone()
@@ -68,50 +67,85 @@ impl LiveSteps {
             .ok_or_else(|| {
                 StepError::new(ErrorCode::DiskChanged, effect.clone())
                     .because(FailureReason::UnfinishedNotFound)
-            })?;
-        let mut writable = vec![found.disk_path.as_str()];
-        writable.extend(found.partition_nodes.iter().map(String::as_str));
-        write_access::made_writable(&self.ctx, &writable, effect).await?;
-        Ok(found)
+            })
     }
 
     async fn remove_found(&self, offered: &UnfinishedInstall) -> Result<DiskEffect, StepError> {
         let effect = DiskEffect::Unfinished {
             next_boot_offers: offered.offers.clone(),
         };
-        let found = self.found_and_writable(offered, &effect).await?;
+        let found = self.found_for(offered, &effect).await?;
         let removal = found.beside.as_ref().ok_or_else(|| {
             StepError::new(ErrorCode::DiskChanged, effect.clone())
                 .because(FailureReason::UnfinishedNotBeside)
         })?;
-        let removed = match removal {
+        let devices = found.devices();
+        let removed =
+            write_access::while_writable(&self.ctx, &self.log, &devices, &effect, async || {
+                self.remove_on(&found, removal).await
+            })
+            .await?;
+        *self.found.lock().await = None;
+        Ok(removed)
+    }
+
+    async fn remove_on(
+        &self,
+        found: &FoundInstall,
+        removal: &BesideRemoval,
+    ) -> Result<DiskEffect, StepError> {
+        let (mut ledger, chosen, install_id) = match removal {
             BesideRemoval::Journal {
+                install_id,
                 plan,
                 chosen,
                 windows_esp,
             } => {
-                if let (Some(esp), Some(written)) = (WindowsEsp::of_plan(&plan.body), windows_esp) {
-                    esp_windows::remove_ours_from_windows_esp(&self.ctx, &esp, written).await?;
-                }
-                steps::undo_beside_partitions(&self.ctx, plan, chosen).await?
+                let partitions = plan
+                    .body
+                    .partitions
+                    .iter()
+                    .map(RecordedPartition::from)
+                    .collect();
+                let shrunk = plan
+                    .body
+                    .beside
+                    .as_ref()
+                    .and_then(|beside| beside.shrink.clone());
+                let ledger = DiskLedger::of_unfinished(shrunk, partitions, windows_esp.clone());
+                (ledger, chosen, install_id)
             }
             BesideRemoval::Record { record, chosen } => {
-                steps::undo_recorded_partitions(&self.ctx, record, &found.disk_path, chosen).await?
+                let ledger = DiskLedger::of_unfinished(
+                    record.shrink.clone(),
+                    record.partitions.clone(),
+                    None,
+                );
+                (ledger, chosen, &record.install_id)
             }
         };
-        self.forget_variable(&removed)?;
-        *self.found.lock().await = None;
+        let removed = steps::undo_beside(&self.ctx, &mut ledger, &found.disk_path, chosen).await?;
+        NvramRecord::forget(self.ctx.efivars.as_ref(), install_id, Unreadable::Keep)
+            .map_err(|error| journal_failed(&error, &removed))?;
         Ok(removed)
     }
 
     async fn finish_found(&self, offered: &UnfinishedInstall) -> Result<DiskEffect, StepError> {
         let effect = complete_but_not_started();
-        let found = self.found_and_writable(offered, &effect).await?;
-        let mount_point = unfinished::mount_esp(&self.ctx, &found.esp_node, &effect).await?;
-        let finished = self.finish_on(&found, &mount_point, &effect).await;
-        let unmounted = work_mount::unmount_if_mounted(&self.ctx, &mount_point, &effect).await;
-        finished?;
-        unmounted?;
+        let found = self.found_for(offered, &effect).await?;
+        let esp_node = found
+            .esp_node
+            .as_deref()
+            .ok_or_else(|| not_complete("its boot partition is gone", &effect))?;
+        let devices = found.devices();
+        write_access::while_writable(&self.ctx, &self.log, &devices, &effect, async || {
+            let mount_point = unfinished::mount_esp(&self.ctx, esp_node, &effect).await?;
+            let finished = self.finish_on(&found, &mount_point, &effect).await;
+            let unmounted = work_mount::unmount_if_mounted(&self.ctx, &mount_point, &effect).await;
+            finished?;
+            unmounted
+        })
+        .await?;
         *self.found.lock().await = None;
         Ok(DiskEffect::ChangedSafely {
             changes: Vec::new(),
@@ -150,28 +184,25 @@ impl LiveSteps {
                 described(&refused)
             )),
         }
-        let rename = RootName::Finished.relabel(&found.disk_path, found.root_number);
+        let root_number = found
+            .root_number
+            .ok_or_else(|| not_complete("its root partition is gone", effect))?;
+        let rename = RootName::Finished.relabel(&found.disk_path, root_number);
         tool::succeeded(&self.ctx.runner, &rename, effect).await?;
         journal
             .set_phase(Phase::Done)
             .await
             .map_err(|error| journal_failed(&error, effect))?;
-        self.forget_variable(effect)?;
+        NvramRecord::forget(
+            self.ctx.efivars.as_ref(),
+            &record.install_id,
+            Unreadable::Keep,
+        )
+        .map_err(|error| journal_failed(&error, effect))?;
         journal
             .remove()
             .await
             .map_err(|error| journal_failed(&error, effect))
-    }
-
-    fn forget_variable(&self, effect: &DiskEffect) -> Result<(), StepError> {
-        let store = self.ctx.efivars.as_ref();
-        match NvramRecord::read(store) {
-            Ok(None) => Ok(()),
-            Ok(Some(_)) | Err(JournalError::NvramUnreadable(_)) => {
-                NvramRecord::delete(store).map_err(|error| journal_failed(&error, effect))
-            }
-            Err(error) => Err(journal_failed(&error, effect)),
-        }
     }
 }
 

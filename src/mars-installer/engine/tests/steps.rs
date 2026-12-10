@@ -19,6 +19,7 @@ use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::Plan;
+use mars_install_proto::Step;
 use mars_install_proto::UnfinishedAction;
 use mars_installd::devices::FakeDevices;
 use mars_installd::journal::Phase;
@@ -675,12 +676,18 @@ fn unfinished() -> DiskEffect {
 
 async fn format_through(install: &Install) -> (Partitioned, Opened) {
     let ctx = &install.ctx;
-    let prepared = preflight(ctx, &install.plan, &install.chosen)
+    let mut prepared = preflight(ctx, &install.plan, &install.chosen)
         .await
         .unwrap();
-    let partitioned = partition_whole_disk(ctx, &install.plan, &install.chosen, &prepared.target)
-        .await
-        .unwrap();
+    let partitioned = partition_whole_disk(
+        ctx,
+        &install.plan,
+        &install.chosen,
+        &prepared.target,
+        &mut prepared.ledger,
+    )
+    .await
+    .unwrap();
     let inputs = FormatInputs {
         plan: &install.plan,
         partitioned: &partitioned,
@@ -868,13 +875,13 @@ fn secrets_travel_only_on_descriptors_and_never_in_arguments() {
 
 fn failure_after_preflight(
     install: &Install,
-    step: impl AsyncFnOnce(&Install, &mars_installd::steps::Prepared) -> StepError,
+    step: impl AsyncFnOnce(&Install, &mut mars_installd::steps::Prepared) -> StepError,
 ) -> StepError {
     runtime().block_on(async {
-        let prepared = preflight(&install.ctx, &install.plan, &install.chosen)
+        let mut prepared = preflight(&install.ctx, &install.plan, &install.chosen)
             .await
             .unwrap();
-        step(install, &prepared).await
+        step(install, &mut prepared).await
     })
 }
 
@@ -902,15 +909,17 @@ fn a_failed_table_write_says_the_disk_was_erased() {
         );
     });
     let error = failure_after_preflight(&install, async |install, prepared| {
-        partition_whole_disk(
+        let error = partition_whole_disk(
             &install.ctx,
             &install.plan,
             &install.chosen,
             &prepared.target,
+            &mut prepared.ledger,
         )
         .await
         .err()
-        .unwrap()
+        .unwrap();
+        prepared.ledger.told(Step::Partition, error)
     });
     assert_eq!(error.code, ErrorCode::ToolFailed);
     assert_eq!(error.disk_effect, unfinished());
@@ -925,15 +934,17 @@ fn a_failed_wipe_is_already_an_erased_disk() {
         runner.time_out("/usr/bin/wipefs --all --lock=yes /dev/nvme0n1p3");
     });
     let error = failure_after_preflight(&install, async |install, prepared| {
-        partition_whole_disk(
+        let error = partition_whole_disk(
             &install.ctx,
             &install.plan,
             &install.chosen,
             &prepared.target,
+            &mut prepared.ledger,
         )
         .await
         .err()
-        .unwrap()
+        .unwrap();
+        prepared.ledger.told(Step::Partition, error)
     });
     assert_eq!(error.code, ErrorCode::ToolFailed);
     assert_eq!(error.disk_effect, unfinished());
@@ -949,15 +960,17 @@ fn a_table_that_reads_back_other_than_planned_fails_the_verify() {
         gpt.entries[1].attributes = 0;
     });
     let error = failure_after_preflight(&install, async |install, prepared| {
-        partition_whole_disk(
+        let error = partition_whole_disk(
             &install.ctx,
             &install.plan,
             &install.chosen,
             &prepared.target,
+            &mut prepared.ledger,
         )
         .await
         .err()
-        .unwrap()
+        .unwrap();
+        prepared.ledger.told(Step::Partition, error)
     });
     assert_eq!(error.code, ErrorCode::VerifyFailed);
     assert_eq!(error.disk_effect, unfinished());
@@ -974,6 +987,7 @@ fn a_failed_luks_format_leaves_an_unfinished_disk() {
             &install.plan,
             &install.chosen,
             &prepared.target,
+            &mut prepared.ledger,
         )
         .await
         .unwrap();

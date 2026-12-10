@@ -215,8 +215,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - Release (S15): every mount of the root device and the ESP is unmounted, outermost first, with
   `umount --recursive`, until findmnt lists none; the mapper is closed only when its dm UUID is
   `CRYPT-LUKS2-<this LUKS UUID without dashes>-root`. Finalize's order: rename to `mars-root`
-  (read back from the table), journal phase `done`, the NVRAM record deleted (an unreadable one
-  too), the log copied to `/var/log/mars-install.log` (0600), the on-disk journal deleted, then
+  (read back from the table), journal phase `done`, the NVRAM record forgotten if it is this install's
+  (`NvramRecord::forget`: by install id, read back after the delete), the log copied to `/var/log/mars-install.log` (0600), the on-disk journal deleted, then
   release.
 
 ## The live engine (`engine/src/live`, `steps/write_image.rs`, `medium/`, `calibration/`, `hardware/`)
@@ -250,8 +250,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - Scan, plan and check_shrink go through `plan::{scan_machine, plan_now, check_shrink_now}`
   with the adapter's one `BesideState`. A beside plan is prepared by `preflight_beside` (its
   NVRAM record lives in the session and gets each later phase too), shrunk by
-  `shrink_neighbour`, partitioned by `partition_beside`, rolled back by
-  `undo_beside_partitions`, and needs a firmware entry (`add_firmware_entry_on_shared_esp`).
+  `shrink_neighbour`, partitioned by `partition_beside`, rolled back by `undo_beside`, and
+  needs a firmware entry (`add_firmware_entry_on_shared_esp`).
 - A plan that shares Windows' ESP (`BootPlace::WindowsEsp`) gets an XBOOTLDR (`mars-boot`,
   label `MARS-BOOT`) mounted at `/boot` for the UKI and `loader/entries/mars.conf`; Windows' ESP
   is mounted read-only at `/efi` and gets only `EFI/systemd/systemd-bootx64.efi` (the signed
@@ -262,16 +262,26 @@ set and `rustfmt.toml` here are copies of that workspace's.
   and device number once (`CheckedEsp`); the mount uses `/dev/NAME`, never the by-partuuid link,
   and reads the device number again just before every mount. `remove_ours_from_windows_esp` (on
   failure, rollback and Remove) deletes only files whose hash still matches, and folders that
-  did not hold files before. S13 checks the ESP against that picture, the loader bytes against
+  did not hold files before; it then requires only that our files are gone and the paths
+  outside our folders are the same set as before (Windows may have rewritten its own files), so
+  a retry after a partial removal succeeds. S13 checks the ESP against that picture, the loader bytes against
   the signed copy, and leaves Windows' own files out of `sbctl verify`.
 - S13 on a beside plan requires the table to be the plan's: the two new partitions, every kept
   partition identical to the preflight read, except the shrunk one, which must end where the
   plan said.
-- On a beside plan, a failure in a step that writes only inside our own partitions (Format to
-  Checks) is told as what changed (`failure::told_for_plan`, decided by the step, never by
-  the effect's value): the shrink, the two new partitions and any files on Windows' ESP, with
-  the other system intact; never "erased". Preflight, the shrink, partitioning and the
-  firmware entry give their own exact effects.
+- Every disk change an install completes goes into the session's `DiskLedger` (in `Prepared`)
+  in order: the erase (whole disk, recorded before the first wipe), the shrink (once the table
+  reads back shrunk), each new partition (recorded before its write, dropped again if the disk
+  never shows it), our files on Windows' ESP (mirrored from the journal) and an added firmware
+  entry. A step error's effect is `DiskLedger::told(step, error)`: for Format to Checks, which
+  write only inside our partitions, the ledger alone; for Preflight, Shrink, Partition,
+  FirmwareEntry and Finalize the ledger plus the step's in-flight change (the error's own
+  effect: `Untouched` for none, `ChangedSafely` changes appended, `Unfinished` as given). A
+  beside ledger tells `ChangedSafely` with its changes, `RolledBack` once all undone, never
+  "erased". `undo_beside(ledger)` undoes in reverse (firmware entry, ESP files, partitions;
+  the shrink stays) for a failed Partition, Cancel and the unfinished Remove (whose ledger is
+  rebuilt from the journal or the NVRAM record); a failed undo leaves in the ledger what the
+  disk still shows.
 - The shrink has no resume: a cut-off shrink can only be left (`ShrinkInterrupted`), so a run
   starts only from the partition as the plan found it. In-place rewrites of the neighbour
   (`ntfsresize`, `resize2fs`, `btrfs filesystem resize`, `e2fsck -p`) are
@@ -285,12 +295,16 @@ set and `rustfmt.toml` here are copies of that workspace's.
 - efivarfs makes every variable outside the kernel's known list (our `MarsInstall` among them)
   immutable, so each write and delete clears `FS_IMMUTABLE_FL` first. The NVRAM record carries
   our planned partitions (number, PARTUUID, extent), so an install cut off before the on-disk
-  journal exists can still be removed (`undo_recorded_partitions`); a removal is judged by the
-  table read from the disk, before the kernel is told.
+  journal exists can still be removed; a removal is judged by the table read from the disk,
+  before the kernel is told. The record is removable only from `partitions_planned` on and only
+  while one of its partitions is on the disk; before that its phase alone decides. There is one
+  `MarsInstall` variable: a beside preflight is refused while any record is there (the
+  unfinished flow resolves it first), and each forget deletes only its own install id (Cancel
+  also an unreadable one).
 - The firmware entry reuses only an entry labelled `Mars` that starts our loader, so another
   Linux's entry for the same path is never taken over. The firmware is pictured once, at the
-  first `EntryWriting`; a retry restores toward that picture, and an entry of ours missing from
-  it counts as ours to delete. A restore that fails is its own failure
+  first `EntryWriting`, and that picture only identifies the entries we created; each attempt
+  checks and restores against a fresh picture with those entries taken out. A restore that fails is its own failure
   (`firmware_restore_failed`, the start-up order may have changed).
 - Power is read by `scan::mains_power` from one folder: `/sys/class/power_supply`, or in a
   `test-hooks` build `/run/mars-install/test-hooks/power_supply` when it exists

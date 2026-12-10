@@ -21,6 +21,7 @@ use crate::journal::EspWritten;
 use crate::journal::Phase;
 use crate::journal::StepName;
 use crate::state::Confirmed;
+use crate::steps::DiskWork;
 use crate::steps::FirmwareEntry;
 use crate::steps::Scope;
 use crate::steps::StepError;
@@ -134,14 +135,19 @@ impl LiveSteps {
             loader_conf: boot_files::loader_conf(&disk.esp),
         };
         target::unmount_esp(&self.ctx, &installed.target).await?;
-        let put = {
+        let (put, recorded) = {
             let mut journal = self.journal.lock().await;
             let journal = journal
                 .as_mut()
                 .ok_or_else(|| out_of_order("the install journal is not open", &erased))?;
-            esp_windows::put_loader_on_windows_esp(&self.ctx, &windows_esp, &files, journal).await
+            let put =
+                esp_windows::put_loader_on_windows_esp(&self.ctx, &windows_esp, &files, journal)
+                    .await;
+            (put, journal.record().windows_esp.clone())
         };
-        target::mount_esp(&self.ctx, &installed.target, &disk).await?;
+        let mounted = target::mount_esp(&self.ctx, &installed.target, &disk).await;
+        session.prepared.ledger.set_windows_esp(recorded.as_ref());
+        mounted?;
         let written = put?;
         self.log.line(&format!(
             "added {} to Windows' ESP {}",
@@ -190,18 +196,28 @@ impl LiveSteps {
                 .esp_partuuid()
                 .to_owned()
         };
-        let mut journal = self.journal.lock().await;
-        let journal = journal
-            .as_mut()
-            .ok_or_else(|| out_of_order("the install journal is not open", &erased))?;
-        let entry = if install.plan.body.beside.is_some() {
-            firmware_entry::add_firmware_entry_on_shared_esp(&self.ctx, journal, &esp_partuuid)
-                .await?
-        } else {
-            firmware_entry::add_firmware_entry(&self.ctx, journal, &esp_partuuid).await?
+        let entry = {
+            let mut journal = self.journal.lock().await;
+            let journal = journal
+                .as_mut()
+                .ok_or_else(|| out_of_order("the install journal is not open", &erased))?;
+            if install.plan.body.beside.is_some() {
+                firmware_entry::add_firmware_entry_on_shared_esp(&self.ctx, journal, &esp_partuuid)
+                    .await?
+            } else {
+                firmware_entry::add_firmware_entry(&self.ctx, journal, &esp_partuuid).await?
+            }
         };
         match entry {
             FirmwareEntry::Added(number) => {
+                let mut held = self.session_for(install, &erased).await?;
+                the_session(&mut held, &erased)?
+                    .prepared
+                    .ledger
+                    .record(DiskWork::FirmwareEntry {
+                        number,
+                        esp_partuuid,
+                    });
                 self.log.line(&format!("firmware entry {number:?} added"));
             }
             FirmwareEntry::Reused(number) => {

@@ -45,6 +45,29 @@ pub(crate) fn is_as_found(gpt: &Gpt, shrink: &PlannedShrink, sector_bytes: u64) 
     starts_as_found && ends_as_found
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TableShows {
+    AsFound,
+    Shrunk,
+    Neither,
+}
+
+pub(crate) fn shows(gpt: &Gpt, shrink: &PlannedShrink, sector_bytes: u64) -> TableShows {
+    if is_as_found(gpt, shrink, sector_bytes) {
+        return TableShows::AsFound;
+    }
+    let Some(entry) = entry_of(gpt, shrink) else {
+        return TableShows::Neither;
+    };
+    let starts_as_found = Some(entry.first_lba) == sectors(shrink.start_bytes, sector_bytes);
+    let ends_as_planned = Some(entry.last_lba + 1) == sectors(shrink.new_end_bytes(), sector_bytes);
+    if starts_as_found && ends_as_planned {
+        TableShows::Shrunk
+    } else {
+        TableShows::Neither
+    }
+}
+
 pub(crate) async fn edit<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
     shrink: &PlannedShrink,
@@ -188,6 +211,22 @@ mod tests {
             &shrink(),
             SECTOR
         ));
+    }
+
+    #[test]
+    fn the_table_shows_the_partition_as_found_shrunk_or_neither() {
+        assert_eq!(
+            shows(&table(50 * MIB_SECTORS - 1), &shrink(), SECTOR),
+            TableShows::AsFound
+        );
+        assert_eq!(
+            shows(&table(30 * MIB_SECTORS - 1), &shrink(), SECTOR),
+            TableShows::Shrunk
+        );
+        assert_eq!(
+            shows(&table(35 * MIB_SECTORS - 1), &shrink(), SECTOR),
+            TableShows::Neither
+        );
     }
 
     #[test]

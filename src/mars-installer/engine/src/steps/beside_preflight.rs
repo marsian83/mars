@@ -1,12 +1,15 @@
+use mars_efi::VariableStore;
 use mars_install_proto::BesidePlan;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::FailureReason;
+use mars_install_proto::InstallKind;
 use mars_install_proto::Plan;
 
 use super::Prepared;
 use super::StepContext;
 use super::StepError;
+use super::disk_ledger::DiskLedger;
 use super::preflight::ConfirmedWholeDisk;
 use super::preflight::hold_inhibitor;
 use super::preflight::make_writable;
@@ -41,6 +44,7 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
     let judged = rejudge_beside(ctx, state, plan, chosen).await?;
     let disk = judged.disk;
     let kept = kept_entries(ctx, &disk, beside).await?;
+    no_other_install_recorded(&*ctx.efivars)?;
     nvram_writes_work(&*ctx.efivars)
         .map_err(|error| untouched(ErrorCode::FirmwareRefused).with_line(error.to_string()))?;
     if beside.shrink.is_some() {
@@ -82,7 +86,19 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
         inhibitor,
         record: Some(record),
         kept,
+        ledger: DiskLedger::new(InstallKind::Beside),
     })
+}
+
+fn no_other_install_recorded(store: &dyn VariableStore) -> Result<(), StepError> {
+    match NvramRecord::read(store) {
+        Ok(None) => Ok(()),
+        Ok(Some(other)) => Err(untouched(ErrorCode::DiskChanged).with_line(format!(
+            "the firmware still records unfinished install {}",
+            other.install_id
+        ))),
+        Err(error) => Err(untouched(ErrorCode::FirmwareRefused).with_line(error.to_string())),
+    }
 }
 
 async fn kept_entries<R: Runner, D: Devices>(

@@ -43,6 +43,8 @@ pub enum JournalError {
     Nvram(String),
     #[error("the NVRAM record can't be read: {0}")]
     NvramUnreadable(String),
+    #[error("the NVRAM record is still there after it was deleted")]
+    NvramNotDeleted,
 }
 
 #[derive(Serialize)]

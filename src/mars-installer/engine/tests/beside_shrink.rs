@@ -29,10 +29,12 @@ use beside_support::windows_disk;
 use mars_install_proto::DiskChange;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorCode;
+use mars_install_proto::InstallKind;
 use mars_install_proto::Plan;
 use mars_install_proto::PlanKind;
 use mars_install_proto::PlannedShrink;
 use mars_install_proto::Progress;
+use mars_install_proto::Step;
 use mars_installd::journal::InstallId;
 use mars_installd::journal::InstallMode;
 use mars_installd::journal::NvramRecord;
@@ -41,6 +43,7 @@ use mars_installd::plan::ChosenDisk;
 use mars_installd::plan::check_shrink_now;
 use mars_installd::runner::Interruption;
 use mars_installd::state::ShrinkTarget;
+use mars_installd::steps::DiskLedger;
 use mars_installd::steps::StepError;
 use mars_installd::steps::shrink_neighbour;
 use mars_installd::table::GptEntry;
@@ -101,14 +104,17 @@ impl Shrinking {
             sequence: self.rig.specs[0].sequence,
         };
         let report = |_: Progress| {};
+        let mut ledger = DiskLedger::new(InstallKind::Beside);
         block_on(shrink_neighbour(
             &self.ctx,
             &self.rig.state,
             &self.plan,
             &chosen,
             &record,
+            &mut ledger,
             &report,
         ))
+        .map_err(|error| ledger.told(Step::Shrink, error))
     }
 
     fn times_run(&self, key: &str) -> usize {
@@ -439,9 +445,61 @@ fn a_neighbour_that_does_not_read_back_after_the_shrink_is_not_called_safe() {
     let DiskEffect::ChangedSafely { changes } = error.disk_effect else {
         panic!("{:?}", error.disk_effect);
     };
-    assert!(changes.contains(&DiskChange::NeighbourUnverified {
-        partuuid: shrink.partuuid
-    }));
+    assert_eq!(
+        changes,
+        [
+            shrunk_change(&shrink),
+            DiskChange::NeighbourUnverified {
+                partuuid: shrink.partuuid.clone()
+            }
+        ]
+    );
+}
+
+fn shrunk_change(shrink: &PlannedShrink) -> DiskChange {
+    DiskChange::PartitionShrunk {
+        partuuid: shrink.partuuid.clone(),
+        from_bytes: shrink.old_size_bytes,
+        to_bytes: shrink.new_size_bytes,
+    }
+}
+
+#[test]
+fn a_table_edit_the_kernel_was_not_told_of_still_names_the_shrunk_partition() {
+    let mut shrinking = ntfs_shrinking();
+    let shrink = shrinking.shrink();
+    shrinking
+        .ctx
+        .runner
+        .complain(PARTX, 1, "partx: failed to update\n");
+    let error = shrinking.run().unwrap_err();
+    assert_eq!(error.code, ErrorCode::ToolFailed);
+    assert_eq!(
+        error.disk_effect,
+        DiskEffect::ChangedSafely {
+            changes: vec![shrunk_change(&shrink)],
+        }
+    );
+}
+
+#[test]
+fn a_table_edit_that_never_landed_says_only_the_filesystem_shrank() {
+    let mut shrinking = ntfs_shrinking();
+    let shrink = shrinking.shrink();
+    let key = table_edit_key(&shrink);
+    shrinking.ctx.runner.when_run(&key, Box::new(|| {}));
+    shrinking
+        .ctx
+        .runner
+        .complain(&key, 1, "sfdisk: failed to write\n");
+    let error = shrinking.run().unwrap_err();
+    assert_eq!(error.code, ErrorCode::ToolFailed);
+    assert_eq!(
+        error.disk_effect,
+        DiskEffect::ChangedSafely {
+            changes: Vec::new()
+        }
+    );
 }
 
 #[test]

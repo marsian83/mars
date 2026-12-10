@@ -8,15 +8,18 @@ use mars_install_proto::Progress;
 use super::StepContext;
 use super::StepError;
 use super::beside_disk::scanned_disk_now;
+use super::disk_ledger::DiskLedger;
+use super::disk_ledger::DiskWork;
 use super::shrink_fs;
 use super::shrink_fs::FsNow;
 use super::shrink_guard::checked_only_effect;
-use super::shrink_guard::cut_effect;
+use super::shrink_guard::cut_short;
+use super::shrink_guard::neighbour_unverified;
 use super::shrink_guard::power_error;
-use super::shrink_guard::shrunk_but_neighbour_unverified;
-use super::shrink_guard::shrunk_effect;
 use super::shrink_guard::write_phase;
 use super::shrink_table;
+use super::shrink_table::TableShows;
+use super::write_image::noting_cleanup;
 use crate::devices::Devices;
 use crate::journal::InstallMode;
 use crate::journal::NvramRecord;
@@ -43,6 +46,7 @@ pub async fn shrink_neighbour<R: Runner, D: Devices>(
     plan: &Plan,
     chosen: &ChosenDisk,
     record: &NvramRecord,
+    ledger: &mut DiskLedger,
     progress: ProgressSink<'_>,
 ) -> Result<(), StepError> {
     let Some(shrink) = plan
@@ -84,10 +88,16 @@ pub async fn shrink_neighbour<R: Runner, D: Devices>(
     report(2);
     shrink_filesystem(ctx, shrink, record, &fs_before).await?;
     report(3);
-    shrink_table::edit(ctx, shrink, disk_path, sector, &shrunk_effect(shrink)).await?;
+    let table = TableEdit {
+        shrink,
+        gpt_before: &gpt_before,
+        disk_path,
+        sector,
+    };
+    edit_table(ctx, &table, ledger).await?;
     report(4);
-    verify(ctx, shrink, &gpt_before, &fs_before, disk_path, sector).await?;
-    write_phase(ctx, record, Phase::ShrinkDone, &shrunk_effect(shrink)).await?;
+    shrink_fs::still_reads(ctx, shrink, &fs_before, &neighbour_unverified(shrink)).await?;
+    write_phase(ctx, record, Phase::ShrinkDone, &DiskEffect::Untouched).await?;
     report(STAGES);
     Ok(())
 }
@@ -124,35 +134,62 @@ async fn shrink_filesystem<R: Runner, D: Devices>(
     };
     write_phase(ctx, record, Phase::ShrinkRunning, &stamped).await?;
     shrink_fs::run(ctx, shrink, fs_before).await?;
-    let cut = cut_effect(false);
+    let cut = cut_short();
     let after = shrink_fs::read_now(ctx, shrink, DirtyFlag::SetByOurResize, &cut).await?;
     if !shrink_fs::at_target(shrink, after.bytes) {
         return Err(
             StepError::new(ErrorCode::VerifyFailed, cut).because(FailureReason::FilesystemSize)
         );
     }
-    write_phase(ctx, record, Phase::ShrinkFsDone, &shrunk_effect(shrink)).await
+    write_phase(ctx, record, Phase::ShrinkFsDone, &checked_only_effect()).await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each argument is a separate input of one call and no subset of them is passed around together"
-)]
-async fn verify<R: Runner, D: Devices>(
-    ctx: &StepContext<R, D>,
-    shrink: &PlannedShrink,
-    gpt_before: &Gpt,
-    fs_before: &FsNow,
-    disk_path: &str,
+struct TableEdit<'plan> {
+    shrink: &'plan PlannedShrink,
+    gpt_before: &'plan Gpt,
+    disk_path: &'plan str,
     sector: u64,
+}
+
+async fn edit_table<R: Runner, D: Devices>(
+    ctx: &StepContext<R, D>,
+    table: &TableEdit<'_>,
+    ledger: &mut DiskLedger,
 ) -> Result<(), StepError> {
-    let effect = cut_effect(true);
-    let gpt_after = shrink_table::read_gpt(ctx, disk_path, &effect).await?;
+    let TableEdit {
+        shrink,
+        gpt_before,
+        disk_path,
+        sector,
+    } = *table;
+    let cut = cut_short();
+    let edited = shrink_table::edit(ctx, shrink, disk_path, sector, &cut).await;
+    let read = shrink_table::read_gpt(ctx, disk_path, &cut).await;
+    let shows = read.as_ref().map_or(TableShows::Neither, |gpt| {
+        shrink_table::shows(gpt, shrink, sector)
+    });
+    if shows == TableShows::Shrunk {
+        ledger.record(DiskWork::Shrunk(shrink.clone()));
+    }
+    let in_flight = match shows {
+        TableShows::Shrunk => DiskEffect::Untouched,
+        TableShows::AsFound => checked_only_effect(),
+        TableShows::Neither => cut,
+    };
+    let gpt_after = match (edited, read) {
+        (Ok(()), Ok(gpt)) => gpt,
+        (Err(error), read) => {
+            let noted = noting_cleanup(error, read.map(drop));
+            return Err(StepError {
+                disk_effect: in_flight,
+                ..noted
+            });
+        }
+        (Ok(()), Err(error)) => return Err(error),
+    };
     shrink_table::verify(gpt_before, &gpt_after, shrink, sector).map_err(|why| {
-        StepError::new(ErrorCode::VerifyFailed, effect)
+        StepError::new(ErrorCode::VerifyFailed, in_flight)
             .because(FailureReason::ReadBackDiffers)
             .with_line(why)
-    })?;
-    let unverified = shrunk_but_neighbour_unverified(shrink);
-    shrink_fs::still_reads(ctx, shrink, fs_before, &unverified).await
+    })
 }

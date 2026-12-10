@@ -10,6 +10,8 @@ use mars_install_proto::PlannedPartition;
 use super::ConfirmedWholeDisk;
 use super::StepContext;
 use super::StepError;
+use super::disk_ledger::DiskLedger;
+use super::disk_ledger::DiskWork;
 use super::disk_reads::table_now;
 use super::failure::erased_and_unfinished;
 use super::nodes;
@@ -47,12 +49,14 @@ pub async fn partition_whole_disk<R: Runner, D: Devices>(
     plan: &Plan,
     chosen: &ChosenDisk,
     target: &ConfirmedWholeDisk,
+    ledger: &mut DiskLedger,
 ) -> Result<Partitioned, StepError> {
     let disk = still_the_planned_disk(ctx, plan, chosen).await?;
     let sector_bytes = disk.view.logical_sector_bytes;
     let script = sfdisk_script(plan, sector_bytes)?;
     let erased = erased_and_unfinished();
     let disk_path = disk.view.path.as_str();
+    ledger.record(DiskWork::Erased);
     for partition in &target.disk().view.partitions {
         let call = ToolCall::write(
             WIPEFS,
@@ -158,5 +162,5 @@ pub(super) fn new_partition<R: Runner, D: Devices>(
 }
 
 fn verify_failed(what: &str) -> StepError {
-    StepError::new(ErrorCode::VerifyFailed, erased_and_unfinished()).with_line(what)
+    StepError::new(ErrorCode::VerifyFailed, DiskEffect::Untouched).with_line(what)
 }

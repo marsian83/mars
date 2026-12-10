@@ -3,45 +3,45 @@ use mars_install_proto::DiskEffect;
 use super::live_steps::LiveSteps;
 use super::live_steps::journal_failed;
 use crate::journal::NvramRecord;
+use crate::journal::Unreadable;
 use crate::state::Confirmed;
 use crate::steps;
 use crate::steps::StepError;
-use crate::steps::esp_windows;
-use crate::steps::esp_windows::WindowsEsp;
-use crate::steps::failure::erased_and_unfinished;
 use crate::steps::target;
 
 impl LiveSteps {
     pub(super) async fn undo(&self, install: &Confirmed) -> Result<DiskEffect, StepError> {
         self.log
             .line("cancelled: stopping the copy and closing the disk");
-        let erased = erased_and_unfinished();
-        self.copy.stop().await;
-        let windows_esp_written = self.windows_esp_written().await;
+        self.copy.halt().await;
         let mut held = self.session.lock().await;
-        let mut effect = if install.erases_the_disk() {
-            erased.clone()
-        } else {
-            DiskEffect::RolledBack
-        };
+        let mut effect = DiskEffect::Untouched;
         if let Some(session) = held
-            .as_ref()
+            .as_mut()
             .filter(|session| session.digest == install.plan.digest)
-            && session.partitioned.is_some()
         {
-            let disk = session.installed_disk(&install.plan, &erased)?;
-            target::release_target(&self.ctx, &disk, &erased).await?;
-            if let (Some(esp), Some(written)) = (WindowsEsp::of(&disk), &windows_esp_written) {
-                esp_windows::remove_ours_from_windows_esp(&self.ctx, &esp, written).await?;
+            let before = session.prepared.ledger.effect();
+            if session.partitioned.is_some() {
+                let disk = session.installed_disk(&install.plan, &before)?;
+                target::release_target(&self.ctx, &disk, &before).await?;
             }
             if install.plan.body.beside.is_some() {
-                effect = steps::undo_beside_partitions(&self.ctx, &install.plan, &session.chosen)
-                    .await?;
-                let store = self.ctx.efivars.as_ref();
-                if matches!(NvramRecord::read(store), Ok(Some(_))) {
-                    NvramRecord::delete(store).map_err(|error| journal_failed(&error, &effect))?;
-                }
+                steps::undo_beside(
+                    &self.ctx,
+                    &mut session.prepared.ledger,
+                    &install.plan.body.path,
+                    &session.chosen,
+                )
+                .await?;
+                let left = session.prepared.ledger.effect();
+                NvramRecord::forget(
+                    self.ctx.efivars.as_ref(),
+                    &session.prepared.install_id,
+                    Unreadable::Delete,
+                )
+                .map_err(|error| journal_failed(&error, &left))?;
             }
+            effect = session.prepared.ledger.effect();
         }
         *held = None;
         drop(held);

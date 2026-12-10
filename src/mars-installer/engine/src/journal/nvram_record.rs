@@ -21,6 +21,12 @@ pub enum InstallMode {
     Beside,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unreadable {
+    Keep,
+    Delete,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NvramRecord {
     pub install_id: InstallId,
@@ -84,10 +90,30 @@ impl NvramRecord {
             .map_err(|error| JournalError::NvramUnreadable(error.to_string()))
     }
 
-    pub fn delete(store: &dyn VariableStore) -> Result<(), JournalError> {
+    pub fn forget(
+        store: &dyn VariableStore,
+        install_id: &InstallId,
+        unreadable: Unreadable,
+    ) -> Result<(), JournalError> {
+        let ours = match Self::read(store) {
+            Ok(Some(record)) => record.install_id == *install_id,
+            Ok(None) => false,
+            Err(JournalError::NvramUnreadable(_)) => unreadable == Unreadable::Delete,
+            Err(error) => return Err(error),
+        };
+        if !ours {
+            return Ok(());
+        }
         store
             .delete(&VariableName::mars(NVRAM_VARIABLE))
-            .map_err(|error| nvram_error(&error))
+            .map_err(|error| nvram_error(&error))?;
+        match Self::read(store) {
+            Ok(None) => Ok(()),
+            Ok(Some(_)) | Err(JournalError::NvramUnreadable(_)) => {
+                Err(JournalError::NvramNotDeleted)
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 

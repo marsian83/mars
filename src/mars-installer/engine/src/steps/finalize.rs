@@ -21,6 +21,7 @@ use crate::journal::JournalError;
 use crate::journal::NvramRecord;
 use crate::journal::Phase;
 use crate::journal::RootName;
+use crate::journal::Unreadable;
 use crate::runner::Runner;
 
 const INSTALL_LOG: &str = "/var/log/mars-install.log";
@@ -39,7 +40,9 @@ pub async fn finalize<R: Runner, D: Devices>(
         .set_phase(Phase::Done)
         .await
         .map_err(|error| journal_failed(&error, &effect))?;
-    forget_nvram_record(context, &effect)?;
+    let install_id = journal.record().install_id.clone();
+    NvramRecord::forget(context.efivars.as_ref(), &install_id, Unreadable::Keep)
+        .map_err(|error| journal_failed(&error, &effect))?;
     let log = tokio::fs::read(install_log).await.map_err(|error| {
         failures::host_file_failed(&install_log.display().to_string(), &error, &effect)
     })?;
@@ -73,30 +76,6 @@ async fn rename_root<R: Runner, D: Devices>(
             ),
             effect,
         ))
-    }
-}
-
-fn forget_nvram_record<R: Runner, D: Devices>(
-    context: &StepContext<R, D>,
-    effect: &DiskEffect,
-) -> Result<(), StepError> {
-    let store = context.efivars.as_ref();
-    let present = match NvramRecord::read(store) {
-        Ok(recorded) => recorded.is_some(),
-        Err(JournalError::NvramUnreadable(_)) => true,
-        Err(error) => return Err(journal_failed(&error, effect)),
-    };
-    if present {
-        NvramRecord::delete(store).map_err(|error| journal_failed(&error, effect))?;
-    }
-    match NvramRecord::read(store) {
-        Ok(None) => Ok(()),
-        Ok(Some(_)) => Err(failures::not_as_planned(
-            "forget the firmware's install record",
-            "it is still there",
-            effect,
-        )),
-        Err(error) => Err(journal_failed(&error, effect)),
     }
 }
 
