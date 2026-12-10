@@ -17,6 +17,7 @@ members = [
     "modules/claude",
     "modules/clicks",
     "modules/clipboard",
+    "modules/core",
     "modules/display",
     "modules/files",
     "modules/firewall",
@@ -89,6 +90,7 @@ mars-core-capture = { path = "modules/capture" }
 mars-core-claude = { path = "modules/claude" }
 mars-core-clicks = { path = "modules/clicks" }
 mars-core-clipboard = { path = "modules/clipboard" }
+mars-core-core = { path = "modules/core" }
 mars-core-display = { path = "modules/display" }
 mars-core-files = { path = "modules/files" }
 mars-core-firewall = { path = "modules/firewall" }
