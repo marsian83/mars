@@ -100,9 +100,10 @@ impl Worker {
     }
 
     async fn list(&mut self) {
-        let Ok(Some(sight)) = self.look().await else {
-            self.tell(WifiNews::NoDevice);
-            return;
+        let sight = match self.look().await {
+            Ok(Some(sight)) => sight,
+            Ok(None) => return self.tell(WifiNews::NoDevice),
+            Err(_) => return,
         };
         let station = &sight.station;
         if sight.found.is_empty() && station.scanning {
@@ -110,7 +111,7 @@ impl Worker {
         }
         let networks = sight.found.into_iter().map(|found| found.network).collect();
         self.tell(WifiNews::Listed(networks));
-        if !station.scanning {
+        if !station.scanning && station.connected.is_none() {
             bus::scan(&sight.bus, &station.path).await.ok();
         }
     }
@@ -191,6 +192,7 @@ impl Worker {
         let mut gave_password = false;
         loop {
             tokio::select! {
+                biased;
                 connected = &mut connecting => {
                     if matches!(connected, Err(Fault::TimedOut)) {
                         sight.leave().await;

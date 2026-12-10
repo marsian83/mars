@@ -1,7 +1,7 @@
 use super::bus::Fault;
 
 const OUT_OF_RANGE: [&str; 2] = ["NotFound", "UnknownObject"];
-const WRONG_PASSWORD: [&str; 4] = ["Failed", "Aborted", "Timeout", "InvalidFormat"];
+const WRONG_PASSWORD: [&str; 3] = ["Failed", "Timeout", "InvalidFormat"];
 const TIMED_OUT: &str = "Timeout";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +72,7 @@ mod tests {
             join_result(&refused("NotSupported"), true),
             JoinResult::Refused
         );
+        assert_eq!(join_result(&refused("Aborted"), true), JoinResult::Refused);
         assert_eq!(
             join_result(&refused("Timeout"), false),
             JoinResult::TimedOut

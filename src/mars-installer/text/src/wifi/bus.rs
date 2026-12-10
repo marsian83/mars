@@ -93,6 +93,13 @@ where
     Ok(reply.body().deserialize()?)
 }
 
+async fn ask<R>(bus: &Connection, method: Method<'_>) -> Result<R, Fault>
+where
+    R: DeserializeOwned + Type,
+{
+    call(bus, method, &(), CALL_WITHIN).await
+}
+
 pub(super) async fn open(agent: Agent) -> Result<Connection, Fault> {
     let builder =
         connection::Builder::system().and_then(|builder| builder.serve_at(AGENT_PATH, agent))?;
@@ -100,40 +107,22 @@ pub(super) async fn open(agent: Agent) -> Result<Connection, Fault> {
 }
 
 pub(super) async fn objects(bus: &Connection) -> Result<Objects, Fault> {
-    call(
-        bus,
-        Method::new("/", OBJECT_MANAGER, "GetManagedObjects"),
-        &(),
-        CALL_WITHIN,
-    )
-    .await
+    ask(bus, Method::new("/", OBJECT_MANAGER, "GetManagedObjects")).await
 }
 
 pub(super) async fn ordered_networks(
     bus: &Connection,
     station: &str,
 ) -> Result<Vec<(OwnedObjectPath, i16)>, Fault> {
-    call(
-        bus,
-        Method::new(station, STATION, "GetOrderedNetworks"),
-        &(),
-        CALL_WITHIN,
-    )
-    .await
+    ask(bus, Method::new(station, STATION, "GetOrderedNetworks")).await
 }
 
 pub(super) async fn scan(bus: &Connection, station: &str) -> Result<(), Fault> {
-    call(bus, Method::new(station, STATION, "Scan"), &(), CALL_WITHIN).await
+    ask(bus, Method::new(station, STATION, "Scan")).await
 }
 
 pub(super) async fn disconnect(bus: &Connection, station: &str) -> Result<(), Fault> {
-    call(
-        bus,
-        Method::new(station, STATION, "Disconnect"),
-        &(),
-        CALL_WITHIN,
-    )
-    .await
+    ask(bus, Method::new(station, STATION, "Disconnect")).await
 }
 
 pub(super) async fn connect(bus: &Connection, network: &str, limit: Duration) -> Result<(), Fault> {

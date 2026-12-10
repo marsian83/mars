@@ -33,11 +33,11 @@ fn canceled() -> AgentError {
 }
 
 #[zbus::interface(name = "net.connman.iwd.Agent")]
+#[expect(
+    clippy::unused_self,
+    reason = "zbus serves an interface's methods through &self"
+)]
 impl Agent {
-    #[expect(
-        clippy::unused_self,
-        reason = "zbus serves an interface's methods through &self"
-    )]
     fn release(&self) {}
 
     async fn request_passphrase(&self, network: OwnedObjectPath) -> Result<String, AgentError> {
@@ -53,10 +53,6 @@ impl Agent {
             .ok_or_else(canceled)
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "zbus serves an interface's methods through &self"
-    )]
     fn request_private_key_passphrase(
         &self,
         _network: OwnedObjectPath,
@@ -64,10 +60,6 @@ impl Agent {
         Err(canceled())
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "zbus serves an interface's methods through &self"
-    )]
     fn request_user_name_and_password(
         &self,
         _network: OwnedObjectPath,
@@ -75,10 +67,6 @@ impl Agent {
         Err(canceled())
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "zbus serves an interface's methods through &self"
-    )]
     fn request_user_password(
         &self,
         _network: OwnedObjectPath,
@@ -87,9 +75,5 @@ impl Agent {
         Err(canceled())
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "zbus serves an interface's methods through &self"
-    )]
     fn cancel(&self, _reason: String) {}
 }

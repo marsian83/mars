@@ -26,7 +26,7 @@ pub(crate) struct Network {
 pub(super) struct Station {
     pub(super) path: String,
     pub(super) scanning: bool,
-    connected: Option<String>,
+    pub(super) connected: Option<String>,
 }
 
 pub(super) struct Seen {

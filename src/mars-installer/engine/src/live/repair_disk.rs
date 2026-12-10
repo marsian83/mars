@@ -63,12 +63,7 @@ pub(super) fn left_untouched(mut error: StepError) -> StepError {
 
 pub(super) fn also_changed(change: DiskChange) -> impl FnOnce(StepError) -> StepError {
     move |mut error| {
-        let mut changes = match error.disk_effect {
-            DiskEffect::ChangedSafely { changes } => changes,
-            DiskEffect::Untouched | DiskEffect::RolledBack | DiskEffect::Unfinished { .. } => {
-                Vec::new()
-            }
-        };
+        let mut changes = error.disk_effect.changes().to_vec();
         changes.insert(0, change);
         error.disk_effect = DiskEffect::ChangedSafely { changes };
         error
