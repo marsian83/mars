@@ -14,18 +14,22 @@ if mars_prefix == "" then
 end
 mars_plugin_dir = mars_prefix .. "/lib/mars/plugins/"
 mars_libexec_dir = mars_prefix .. "/lib/mars/libexec/"
--- A machine set up before the prefix loads these through ~/.local/share/mars/config/hypr (a link
--- into its checkout) until mars-first-login moves it at the next login: plugins and helpers where
--- it has them
-if mars_hypr_dir == os.getenv("HOME") .. "/.local/share/mars/config/hypr/" then
-    mars_plugin_dir = os.getenv("HOME") .. "/.local/share/mars/plugins/"
-    mars_libexec_dir = mars_hypr_dir .. "../../../mars/.local/share/mars/libexec/"
-end
 local config_home = os.getenv("XDG_CONFIG_HOME") or ""
 if config_home == "" then
     config_home = os.getenv("HOME") .. "/.config"
 end
 local user_dir = config_home .. "/hypr/"
+-- A machine set up before the prefix loads these through ~/.local/share/mars/config/hypr (a link
+-- into its checkout), or, older still, through links in ~/.config/hypr to each file of the
+-- checkout, until setup.sh and mars-first-login move it: plugins and helpers where it has them.
+-- The helpers' commands run through sh, which finds the checkout behind the older links.
+if mars_hypr_dir == os.getenv("HOME") .. "/.local/share/mars/config/hypr/" then
+    mars_plugin_dir = os.getenv("HOME") .. "/.local/share/mars/plugins/"
+    mars_libexec_dir = mars_hypr_dir .. "../../../mars/.local/share/mars/libexec/"
+elseif mars_hypr_dir == user_dir then
+    mars_plugin_dir = os.getenv("HOME") .. "/.local/share/mars/plugins/"
+    mars_libexec_dir = '"$(dirname "$(readlink -f \'' .. user_dir .. 'hyprland.lua\')")"/../../../mars/.local/share/mars/libexec/'
+end
 local errors = {}
 
 local function run(path)
