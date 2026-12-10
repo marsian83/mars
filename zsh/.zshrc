@@ -124,7 +124,13 @@ _mars_theme_zsh
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _mars_theme_zsh
 
-source $ZSH/oh-my-zsh.sh
+# Oh My Zsh is cloned into home (setup.sh, or mars-first-login on an installed system) and may
+# not be there yet: a shell without it still completes
+if [[ -r $ZSH/oh-my-zsh.sh ]]; then
+  source $ZSH/oh-my-zsh.sh
+else
+  autoload -Uz compinit && compinit
+fi
 
 # User configuration
 export PATH="${MARS_PREFIX:-/usr}/lib/mars/bin:$PATH"
