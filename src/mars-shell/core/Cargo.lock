@@ -1027,6 +1027,7 @@ dependencies = [
  "mars-core-setup",
  "mars-core-sounds",
  "mars-core-startup",
+ "mars-core-store",
  "mars-core-testkit",
  "mars-core-theme-settings",
  "mars-core-undone",
@@ -2029,6 +2030,19 @@ dependencies = [
  "log",
  "mars-core-kit",
  "mars-core-proto",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-store"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "serde",
  "serde_json",
  "tokio",
 ]

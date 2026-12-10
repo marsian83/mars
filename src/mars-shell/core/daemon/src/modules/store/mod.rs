@@ -26,7 +26,7 @@ const CLOSE: &str = "store.close";
 const JOB: &str = "store.job";
 const ACTING_VERBS: [&str; 2] = ["run", "cancel"];
 
-pub(super) struct Store;
+pub struct Store;
 
 impl Module for Store {
     fn id(&self) -> &'static str {
