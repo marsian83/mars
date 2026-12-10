@@ -124,14 +124,20 @@ if [ -n "$repo" ]; then
   fi
 fi
 
-# 2. the system
+# 2. the system. Mars's own repo packages come first, in a transaction of their own: its keyring,
+# its mirror list and mars-snapshot, the Arch Archive day Mars's packages pin their versions to.
+# The upgrade then syncs again (-yy) to read Arch from the day a new mars-snapshot names. A machine
+# run from a checkout has none of them.
 t=$SECONDS
 pacman -Q >"$tmp/before"
+mapfile -t repo_packages < <(pacman -Qq mars-keyring mars-mirrorlist mars-snapshot 2>/dev/null)
+sync=-Syu
+[ ${#repo_packages[@]} -gt 0 ] && sync=-Syyu
 if command -v yay >/dev/null; then
-  upgrade=(yay -Syu --noconfirm --answerclean None --answerdiff None --answeredit None --removemake
-    --sudoflags=-n)
+  upgrade=(yay "$sync" --noconfirm --answerclean None --answerdiff None --answeredit None
+    --removemake --sudoflags=-n)
 else
-  upgrade=(sudo -n pacman -Syu --noconfirm)
+  upgrade=(sudo -n pacman "$sync" --noconfirm)
 fi
 password
 # pacman's lock left by an update the power or a crash cut off keeps pacman out; mars-undo
@@ -149,22 +155,34 @@ if [ -x /usr/lib/mars-undo/mars-undo ] && sudo -n true 2>/dev/null; then
     warn "System" "removed pacman's lock a crash left"
   fi
 fi
+# the system step's failure: its last lines and the summary
+system_failed() {
+  printf '  %s✗%s %s  %s%s%s\n' "$r" "$n" "$1" "$d" "$(took $t)" "$n"
+  tail_of_step
+  printf '\n  %sUpdate took %s%s  %sfull log: %s%s\n' "$b" "$(took $start)" "$n" "$d" "$log" "$n"
+  exit 1
+}
+# The undo point mars-undo makes before this transaction (when it changes anything) covers the
+# upgrade too: the updated system is unproven then, and mars-undo makes no point for the next
+repos=(sudo -n pacman -Sy --needed --noconfirm -- "${repo_packages[@]}")
+title="Updating Mars's repositories"
+if [ ${#repo_packages[@]} -gt 0 ] && ! run "$title" "${repos[@]}" &&
+  { sudo -n true 2>/dev/null || { password; ! run "$title" "${repos[@]}"; }; }; then
+  system_failed "Updating Mars's repositories failed"
+fi
 # packages an undone update brought stay held until the repositories offer a newer version
 # (pacman skips them through /etc/pacman.d/mars-undo-held.conf): with the databases refreshed,
 # the holds that have ended are dropped before the upgrade, so it brings those packages now
 held=/var/lib/mars-boot/held
 if [ -x /usr/lib/mars-undo/mars-undo ] && [ -s "$held" ] && sudo -n true 2>/dev/null; then
-  if ! { sudo -n pacman -Sy --noconfirm && sudo -n /usr/lib/mars-undo/mars-undo held-release; } >>"$log" 2>&1; then
+  if ! { sudo -n pacman "${sync%u}" --noconfirm && sudo -n /usr/lib/mars-undo/mars-undo held-release; } >>"$log" 2>&1; then
     warn "System" "couldn't tell whether the held packages have newer versions (log: $log)"
   fi
 fi
 # a password that ran out partway asks again, and the upgrade picks up where it stopped
 if ! run "Upgrading the system" "${upgrade[@]}" &&
   { sudo -n true 2>/dev/null || { password; ! run "Upgrading the system" "${upgrade[@]}"; }; }; then
-  printf '  %s✗%s %s  %s%s%s\n' "$r" "$n" "System upgrade failed" "$d" "$(took $t)" "$n"
-  tail_of_step
-  printf '\n  %sUpdate took %s%s  %sfull log: %s%s\n' "$b" "$(took $start)" "$n" "$d" "$log" "$n"
-  exit 1
+  system_failed "System upgrade failed"
 fi
 # what the cut-off update left unfinished and the upgrade didn't redo: mars-undo reinstalls it,
 # which can take as long as an upgrade

@@ -346,6 +346,35 @@ class Jobs(StoreCase):
             ["pacman", "-Swu", "--noconfirm", "--", "alice"],
             ["pacman", "-Su", "--needed", "--noconfirm", "--", "alice"]])
 
+    def test_mars_repo_packages_come_first_in_their_own_transaction_then_a_forced_sync(self):
+        query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
+        repos = ("pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-keyring", "mars-snapshot")
+        changing = (["mars-store: changing", "(1/1) upgrading mars-snapshot"], 0)
+        rig = self.rig(outputs={query: "mars-keyring\nmars-snapshot\n"}, popen={repos: changing})
+        self.assertEqual(job(rig, "update", ["alice"]), 0)
+        self.assertEqual(rig.pacman_calls(), [
+            list(repos),
+            ["pacman", "-Syy", "--noconfirm"],
+            ["pacman", "-Swu", "--noconfirm", "--", "alice"],
+            ["pacman", "-Su", "--needed", "--noconfirm", "--", "alice"]])
+        self.assertIn({"changing": True}, rig.said)
+
+    def test_only_mars_repo_package_names_reach_pacman(self):
+        query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
+        rig = self.rig(outputs={query: "mars-snapshot\n--root=/tmp\nalice\n"})
+        self.assertEqual(job(rig, "update", []), 0)
+        self.assertEqual(rig.pacman_calls()[0],
+                         ["pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-snapshot"])
+
+    def test_a_failed_repo_transaction_stops_before_the_upgrade(self):
+        query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
+        repos = ("pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-snapshot")
+        rig = self.rig(outputs={query: "mars-snapshot\n"},
+                       popen={repos: (["error: failed to synchronize all databases"], 1)})
+        self.assertEqual(job(rig, "update", []), 1)
+        self.assertEqual(rig.pacman_calls(), [list(repos)])
+        self.assertEqual(rig.said[-1]["failed"]["code"], "download_failed")
+
     def test_install_clears_the_name_from_removed(self):
         rig = self.rig()
         rig.helper.STATE.mkdir()
@@ -447,6 +476,19 @@ class Repair(StoreCase):
         self.assertEqual(job(rig, "update", []), 0)
         self.assertEqual(rig.pacman_calls(), [
             ["pacman", "-Sy", "--noconfirm"],
+            [str(rig.helper.UNDO), "held-release"],
+            ["pacman", "-Swu", "--noconfirm"],
+            ["pacman", "-Su", "--needed", "--noconfirm"]])
+
+    def test_held_packages_are_released_against_the_day_the_new_snapshot_names(self):
+        query = ("pacman", "-Qq", "mars-keyring", "mars-mirrorlist", "mars-snapshot")
+        rig = self.undo_rig(outputs={query: "mars-snapshot\n"})
+        rig.helper.DB_LOCK.unlink()
+        rig.helper.HELD.write_text("alice\t2-1\n")
+        self.assertEqual(job(rig, "update", []), 0)
+        self.assertEqual(rig.pacman_calls(), [
+            ["pacman", "-Sy", "--needed", "--noconfirm", "--", "mars-snapshot"],
+            ["pacman", "-Syy", "--noconfirm"],
             [str(rig.helper.UNDO), "held-release"],
             ["pacman", "-Swu", "--noconfirm"],
             ["pacman", "-Su", "--needed", "--noconfirm"]])
