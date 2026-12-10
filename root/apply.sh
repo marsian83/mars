@@ -41,16 +41,19 @@ changed() { [ -f "$1" ] && ! cmp -s "$1" "/${1#root/}"; }  # files only: not a s
 # firmware's platform key (root/etc/mars/sbctl-home, which moves sbctl's earlier state there)
 sbctl_conf=root/etc/sbctl/sbctl.conf
 # The boot image settings of a disk the installer wrote (sd-encrypt, Plymouth, the undo's hook):
-# only on the installer's layout (/var/lib/mars-boot, as for sbctl) with those hooks installed,
-# so no other machine's way of unlocking its disk changes. The boot splash's settings name Mars's
+# only where the installer left its mark on @boot-state, and while those hooks are installed, so
+# no other machine's way of unlocking its disk changes. The boot splash's settings name Mars's
 # theme: only where it is installed (src/mars-plymouth). A machine with no time zone gets UTC.
 installed_hooks=root/etc/mkinitcpio.conf.d/00-mars-installed.conf
 installed_layout() {
-  [ -d /var/lib/mars-boot ] && [ -e /usr/lib/initcpio/install/mars-undo ] && [ -e /usr/lib/initcpio/install/plymouth ]
+  [ -f /var/lib/mars-boot/installer-layout ] && [ -e /usr/lib/initcpio/install/mars-undo ] && [ -e /usr/lib/initcpio/install/plymouth ]
 }
 not_here() { [ "$1" = $installed_hooks ] && ! installed_layout; }
 plymouth_conf=root/etc/plymouth/plymouthd.conf
 plymouth_ours() { [ -d /usr/share/plymouth/themes/mars ]; }
+# plymouthd.conf is the admin's file (the package ships it all comments): written only while it
+# sets nothing, and the boot image, which carries it, is rebuilt then
+plymouth_unset() { ! grep -qsv '^[[:space:]]*\([#;[]\|$\)' "/${plymouth_conf#root/}"; }
 no_time_zone() { [ ! -e /etc/localtime ] && [ ! -L /etc/localtime ]; }
 # Undo points (src/mars-undo) are snapshots of snapper's root config: it keeps 2 to 10 of them,
 # down to 2 while the disk runs short (src/mars-undo/CONTEXT.md, "Undo points and disk space").
@@ -576,10 +579,8 @@ if [ "$mode" = check ]; then
     not_here "$f" && continue
     changed "$f" && pending+=("${f#root} (boot image; rebuilds it)")
   done
-  plymouth_ours && changed $plymouth_conf && pending+=("/${plymouth_conf#root/} (the boot splash is Mars's)")
+  plymouth_ours && plymouth_unset && pending+=("/${plymouth_conf#root/} (the boot splash is Mars's)")
   no_time_zone && pending+=("/etc/localtime (UTC, until a time zone is set)")
-  systemctl is-enabled -q mars-pacman-keyring.service 2>/dev/null ||
-    pending+=("enable mars-pacman-keyring (a machine started from Mars's image makes its own pacman keyring)")
   if grub_here; then
     for f in root/etc/default/grub.d/*.cfg; do
       changed "$f" && pending+=("${f#root} (boot menu, kernel options; rewrites /boot/grub/grub.cfg)")
@@ -1125,9 +1126,8 @@ for src in root/etc/mkinitcpio.conf.d/*.conf; do
   not_here "$src" && continue
   changed "$src" && install -Dm644 "$src" "/${src#root/}" && initcpio=1
 done
-plymouth_ours && changed $plymouth_conf && install -Dm644 $plymouth_conf "/${plymouth_conf#root/}"
+plymouth_ours && plymouth_unset && { install -Dm644 $plymouth_conf "/${plymouth_conf#root/}" && initcpio=1 || pkg_failed=1; }
 no_time_zone && { ln -s /usr/share/zoneinfo/UTC /etc/localtime || pkg_failed=1; }
-systemctl is-enabled -q mars-pacman-keyring.service || systemctl enable -q mars-pacman-keyring.service || pkg_failed=1
 [ $initcpio = 1 ] && { mkinitcpio -P || { pkg_failed=1; initcpio=0; }; }
 # no boot menu where this is the only system, kernel options for a built-in card reader
 # (root/etc/default/grub.d/mars.cfg, which asks /usr/lib/mars/root/boot-image-hooks, installed

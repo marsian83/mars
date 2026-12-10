@@ -1,0 +1,30 @@
+# The live system's pacman keyring: its own secret key, and Arch's packagers' keys trusted with
+# it. The system image carries none (src/mars-iso/build-image), so every live boot makes one; an
+# installed disk gets its own from the installer. It is made beside its place and renamed in once
+# whole, so a power cut leaves either no keyring or a whole one (a part-made one is removed at
+# the next start). The key's date is the clock's once it has been set (time-sync.target). gpg
+# keeps its agent's sockets in the keyring's folder, not in a /run/user this sandbox can't write,
+# and the agent is ended before the rename.
+[Unit]
+Description=Pacman's keyring for the live system
+ConditionDirectoryNotEmpty=!/etc/pacman.d/gnupg
+After=time-sync.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=NEW=/etc/pacman.d/gnupg.new
+ExecStartPre=/usr/bin/rm -rf ${NEW}
+ExecStart=/usr/bin/pacman-key --gpgdir ${NEW} --init
+ExecStart=/usr/bin/pacman-key --gpgdir ${NEW} --populate
+ExecStart=/usr/bin/gpgconf --homedir ${NEW} --kill all
+ExecStart=/usr/bin/sync -f ${NEW}/pubring.gpg
+ExecStart=/usr/bin/mv -T ${NEW} /etc/pacman.d/gnupg
+ExecStopPost=-/usr/bin/gpgconf --homedir ${NEW} --kill all
+ExecStopPost=/usr/bin/rm -rf ${NEW}
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+InaccessiblePaths=-/run/user
+ReadWritePaths=/etc/pacman.d
