@@ -1,14 +1,24 @@
 use ratatui::text::Span;
+use zeroize::Zeroize;
 use zeroize::Zeroizing;
 
 use crate::input::Key;
 
 const MASK: char = '•';
+const CAPACITY_BYTES: usize = 1024;
 
-#[derive(Default)]
 pub(crate) struct TextField {
     text: Zeroizing<String>,
     cursor: usize,
+}
+
+impl Default for TextField {
+    fn default() -> Self {
+        Self {
+            text: Zeroizing::new(String::with_capacity(CAPACITY_BYTES)),
+            cursor: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +40,13 @@ impl TextField {
     }
 
     pub(crate) fn set(&mut self, text: &str) {
-        self.text = Zeroizing::new(text.to_owned());
+        self.text.zeroize();
+        for typed in text.chars() {
+            if !self.fits(typed) {
+                break;
+            }
+            self.text.push(typed);
+        }
         self.cursor = self.text.chars().count();
     }
 
@@ -38,9 +54,13 @@ impl TextField {
         self.set("");
     }
 
+    fn fits(&self, typed: char) -> bool {
+        self.text.len() + typed.len_utf8() <= self.text.capacity()
+    }
+
     pub(crate) fn edit(&mut self, key: &Key) -> Edit {
         match key {
-            Key::Char(typed) if !typed.is_control() => {
+            Key::Char(typed) if !typed.is_control() && self.fits(*typed) => {
                 let at = self.byte_at(self.cursor);
                 self.text.insert(at, *typed);
                 self.cursor += 1;
@@ -127,6 +147,20 @@ mod tests {
         ]);
         assert_eq!(field.text(), "ERASE");
         assert_eq!(field.cursor_column(false), 5);
+    }
+
+    #[test]
+    fn typing_never_moves_the_text_to_a_new_buffer() {
+        let mut field = TextField::default();
+        let buffer = field.text().as_ptr();
+        for _ in 0..CAPACITY_BYTES * 2 {
+            field.edit(&Key::Char('é'));
+        }
+        assert_eq!(field.text().as_ptr(), buffer);
+        assert_eq!(field.text().len(), CAPACITY_BYTES);
+        field.set("short");
+        field.clear();
+        assert_eq!(field.text().as_ptr(), buffer);
     }
 
     #[test]

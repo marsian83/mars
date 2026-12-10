@@ -59,12 +59,16 @@ impl AccountForm {
     }
 
     #[must_use]
-    fn complete(&self) -> bool {
+    fn complete(&self, kept: bool) -> bool {
+        let password_given = if self.password.is_empty() {
+            kept && self.repeat.is_empty()
+        } else {
+            self.password.text() == self.repeat.text()
+        };
         !self.full_name.text().trim().is_empty()
             && !self.user_name.is_empty()
             && !self.host_name.is_empty()
-            && !self.password.is_empty()
-            && self.password.text() == self.repeat.text()
+            && password_given
     }
 
     fn field_mut(&mut self, focus: AccountFocus) -> &mut TextField {
@@ -151,10 +155,16 @@ impl Flow {
     }
 
     pub(in crate::app) fn account_proceed(&mut self) {
-        if !self.account.complete() {
+        let kept = self.account_kept();
+        if !self.account.complete(kept) {
             if !self.account.move_focus(1) {
                 self.why = Some(account::FILL_FIRST.to_owned());
             }
+            return;
+        }
+        self.problem = None;
+        if kept && self.account.password.is_empty() {
+            self.send_hostname();
             return;
         }
         let answer = Answer::User {
@@ -167,7 +177,18 @@ impl Flow {
         self.send(Request::Answer { answer }, Pending::User);
     }
 
-    pub(in crate::app) fn send_hostname(&mut self) {
+    pub(in crate::app) fn user_accepted(&mut self) {
+        self.account.password.clear();
+        self.account.repeat.clear();
+        self.account.repeat_touched = false;
+        self.send_hostname();
+    }
+
+    fn send_hostname(&mut self) {
+        if self.hostname_held() {
+            self.forward();
+            return;
+        }
         let answer = Answer::Hostname {
             name: self.account.host_name.clone(),
         };
@@ -215,7 +236,7 @@ impl Flow {
             line: account::LINE.to_owned(),
             rows,
             hints: vec![Hint::new(keys::TAB, keys::NEXT_FIELD)],
-            next: Some(Hint::new(keys::ENTER, common::NEXT).on_if(form.complete())),
+            next: Some(Hint::new(keys::ENTER, common::NEXT).on_if(form.complete(self.account_kept()))),
             ..Page::default()
         }
     }

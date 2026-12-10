@@ -1,4 +1,5 @@
 use mars_core_proto::patch;
+use mars_install_proto::AnswerValues;
 use mars_install_proto::BitlockerAck;
 use mars_install_proto::DiskId;
 use mars_install_proto::EngineMsg;
@@ -108,6 +109,16 @@ impl EngineView {
     #[must_use]
     pub(crate) fn phase(&self) -> Option<Phase> {
         self.state.as_ref().map(|state| state.phase)
+    }
+
+    #[must_use]
+    pub(crate) fn can_cancel(&self) -> bool {
+        self.state.as_ref().is_some_and(|state| state.can_cancel)
+    }
+
+    #[must_use]
+    pub(crate) fn answer_values(&self) -> Option<&AnswerValues> {
+        self.state.as_ref().map(|state| &state.answer_values)
     }
 
     #[must_use]

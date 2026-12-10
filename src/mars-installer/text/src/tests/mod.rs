@@ -109,7 +109,7 @@ pub(super) fn state(phase: &str) -> Value {
         "phase": phase, "steps": {}, "answers": {}, "needs": [],
         "disk_effect": {"t": "untouched"}, "can_cancel": true, "critical": false,
         "finish_pressed": false, "medium": "passed", "shrink_checks": {},
-        "passphrase_same_as_login": false
+        "passphrase_same_as_login": false, "answer_values": {}
     }})
 }
 
@@ -240,7 +240,10 @@ pub(super) fn plan(word: &str, bitlocker: bool) -> Value {
     json!({"t": "plan", "plan_id": 7, "bitlocker_ack": ack, "plan": {
         "disk": disk["id"], "path": disk["path"], "model": disk["model"],
         "size_bytes": disk["size_bytes"], "typed_word": word, "encrypt": true,
-        "partitions": [], "esp_volume_id": "ABCD-1234", "luks_uuid": null, "signature": null,
+        "partitions": [{"number": 5, "role": "root", "start_bytes": 0,
+                        "size_bytes": 1_000_000_000_000_u64, "type_guid": "root", "name": "mars",
+                        "partuuid": "p5", "no_auto": false}],
+        "esp_volume_id": "ABCD-1234", "luks_uuid": null, "signature": null,
         "lost": disk["partitions"], "digest": "f00d"
     }})
 }

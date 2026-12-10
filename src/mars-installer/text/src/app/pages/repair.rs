@@ -36,15 +36,7 @@ pub(crate) struct RepairForm {
     pub(crate) action_at: usize,
     pub(crate) undo_at: usize,
     pub(crate) undo_at_next_start: bool,
-    pub(crate) restart: Restart,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Restart {
-    #[default]
-    NotAsked,
-    WhenDone,
-    Asked,
+    pub(crate) restarting: bool,
 }
 
 pub(in crate::app) enum RepairBack {
@@ -159,8 +151,7 @@ impl Flow {
             Step::Repair => (!self.looking()).then_some(RepairBack::Leave),
             Step::RepairUnlock => Some(RepairBack::To(Step::Repair)),
             Step::RepairUndo | Step::RepairReinstall => Some(RepairBack::To(Step::RepairActions)),
-            Step::RepairTask => (!self.repair_task_running()
-                && self.repair.restart != Restart::Asked)
+            Step::RepairTask => (!self.repair_task_running() && !self.repair.restarting)
                 .then_some(RepairBack::To(Step::RepairActions)),
             _ => None,
         }
@@ -195,8 +186,16 @@ impl Flow {
         Page {
             title: repair::TERMINAL.to_owned(),
             line: repair::terminal_open(screen),
+            next: Some(Hint::new(keys::ENTER, repair::CLOSE_TERMINAL)),
             ..Page::default()
         }
+    }
+
+    pub(in crate::app) fn close_terminal(&mut self) {
+        let request = Request::Repair {
+            action: RepairAction::CloseTerminal,
+        };
+        self.send(request, Pending::CloseTerminal);
     }
 
     pub(in crate::app) fn repair_find_key(&mut self, key: &Key) {

@@ -4,8 +4,8 @@ use mars_install_proto::Request;
 use mars_install_proto::UndoPoint;
 use mars_install_proto::UndoWhen;
 
+use super::finish::failure_line;
 use super::finish::label_row;
-use super::repair::Restart;
 use super::repair::choice_row;
 use super::repair::moved_by;
 use crate::app::flow::Flow;
@@ -143,18 +143,7 @@ impl Flow {
     }
 
     pub(in crate::app) fn order_repair(&mut self, action: RepairAction) {
-        let restarts = matches!(
-            action,
-            RepairAction::UndoToSnapshot {
-                when: UndoWhen::Now,
-                ..
-            }
-        );
-        self.repair.restart = if restarts {
-            Restart::WhenDone
-        } else {
-            Restart::NotAsked
-        };
+        self.repair.restarting = false;
         self.send(Request::Repair { action }, Pending::RepairOrder);
     }
 
@@ -169,7 +158,13 @@ impl Flow {
                 .map(|choice| choice_row(Some(choice) == chosen, choice.name(), choice.sub()))
                 .collect()
         };
-        let line = if self.hibernated() {
+        let terminal_failure = self
+            .repair_state()
+            .and_then(|repair| repair.terminal.as_ref())
+            .and_then(|terminal| terminal.failed.as_ref());
+        let line = if let Some(failure) = terminal_failure {
+            failure_line(failure)
+        } else if self.hibernated() {
             repair::HIBERNATED.to_owned()
         } else {
             repair::actions_line(&self.repair_model())

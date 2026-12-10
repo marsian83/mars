@@ -44,16 +44,16 @@ impl Flow {
     }
 
     pub(in crate::app) fn recovery_proceed(&mut self) {
+        if !self.needs(Need::RecoveryKeySaved) {
+            self.forward();
+            return;
+        }
         if self.engine.recovery_key.is_none() {
             self.why = Some(recovery::WAITING.to_owned());
             return;
         }
         if !self.recovery.saved {
             self.why = Some(recovery::TICK_FIRST.to_owned());
-            return;
-        }
-        if !self.needs(Need::RecoveryKeySaved) {
-            self.forward();
             return;
         }
         self.send(Request::RecoveryKeySaved, Pending::RecoverySaved);
@@ -86,7 +86,9 @@ impl Flow {
             picture: key.map(qr_rows).unwrap_or_default(),
             hints: vec![Hint::new(keys::SPACE, keys::TICK)],
             next: Some(
-                Hint::new(keys::ENTER, common::NEXT).on_if(key.is_some() && self.recovery.saved),
+                Hint::new(keys::ENTER, common::NEXT).on_if(
+                    !self.needs(Need::RecoveryKeySaved) || (key.is_some() && self.recovery.saved),
+                ),
             ),
             ..Page::default()
         }

@@ -5,12 +5,13 @@ It is a client of `mars-installd` like the graphical front end, with role `text`
 same questions in the same order with the same words.
 
 ```
-mars-installer-text [--socket PATH] [--data DIR]
+mars-installer-text [--socket PATH]
 ```
 
 `--socket` defaults to `/run/mars-install/engine.sock`; point it at a fixture engine
 (`mars-installd --fixture fixtures/windows-11-laptop.json --socket /tmp/f.sock`) to try it
-without a disk. `--data` defaults to `/usr/share/mars/installer`; only its `themes/` is read.
+without a disk. Every list it offers (keyboards, places, locales, themes) comes from the
+engine's `catalog`, so it reads no data files of its own.
 
 A hello the engine refuses (`proto_mismatch`) stops the front end on that refusal's words; it
 sends nothing more. `T` on the first screen sends `try_mars`: the engine swaps the installer
@@ -33,8 +34,10 @@ either way, so there is no boot entry for it.
   `mars_core_proto::patch`) and its last plan, scan, strength, key and log targets. Failures,
   busy work and shrink checks are read from the state only, so a reconnect never shows a stale
   one. Everything is dropped when the engine goes away.
-- `catalog/`: keyboards, places and languages as the engine's `catalog` fact lists them (the
-  same lists it checks answers against), and the themes read once at start.
+- `catalog/`: keyboards, places, languages and themes as the engine's `catalog` fact lists
+  them (the same lists it checks answers against).
+- `app/refill.rs`: fills the forms from the state's `answer_values`, the non-secret values the
+  engine recorded.
 - `main.rs`: three threads (keys, engine reader, nmcli worker) feed one channel; the main loop
   draws, waits up to 100 ms for an event, ticks, and reconnects every second while the engine
   is gone.
@@ -57,12 +60,29 @@ either way, so there is no boot entry for it.
   itself by the engine's phase, `needs` and `finish_pressed`: before Confirm at the start, after
   Confirm at the first question the engine still needs, with a failure or while installing at
   the finish screen. Disk choices lock once confirmed. A refused Finish that names missing
-  answers goes to the first of them. Whether the recovery key is saved is read from `needs`.
+  answers goes to the first of them. Whether the recovery key is saved is read from `needs`;
+  when it no longer holds `recovery_key_saved`, Enter on the key just goes on.
+- Placing fills every form from `answer_values`, and entering a step fills its form again, so
+  Esc sends nothing and an unsent edit is dropped on the way back. Review and Confirm are
+  built from what the engine holds (`answer_values`, the answers' status, the plan), never from
+  the forms: Confirm's title, sizes and typed word come from the plan's root partition and
+  `beside.shrink`.
+- A reply acts only while the step that sent its request is still shown; one that lands after
+  the engine moved the page (a failure, a cancel) is dropped.
+- The account is kept when its names equal the engine's `user` and that answer is valid: then
+  Enter goes on without the password. Any other change needs the password typed twice again.
+  The login password is cleared once the engine accepts it, so "Use my password" asks
+  `check_passphrase{same_as_login}` to measure the stored one and sends
+  `disk_passphrase_same_as_login{accept_weak}`. A weak or untypable passphrase shows each
+  warning that applies, and the second Enter accepts exactly those.
+- `TextField` keeps its text in one zeroed-on-drop buffer of fixed capacity and refuses input
+  past it, so typing never leaves a copy of a secret in a freed allocation.
 - While the state says the engine is busy, or a request that holds the page is out, Enter and
   Esc wait, so no reply lands on a page that was left.
-- A failure offers exactly its actions: Enter for Retry, `C` cancel, `S` save the log, and
-  Enter powers off when neither Retry nor Cancel is offered. The log goes only
-  to the engine's `log_targets`.
+- Ctrl+X cancels the install whenever the state's `can_cancel` holds after Confirm (the
+  questions and the finish wait), and on a failure that offers Cancel. A failure's Enter is
+  Retry, else Cancel, else power off; `S` saves the log, only to the engine's `log_targets`.
+  Cancel is a control chord because the question pages type letters.
 
 ## Repair
 
@@ -72,11 +92,14 @@ either way, so there is no boot entry for it.
   the undo points, the reinstall question and the running task. Back from the first of them
   sends `leave`; the actions page leaves with `L`. A front end that joins mid-repair opens at
   the task, the actions or the list, by what the state holds.
-- An undo with "Restart when it's set up" sends `when: now`, then `restart` once the task is
-  done. Undo point dates are shown in the live system's zone (UTC when it has none).
+- An undo with "Restart when it's set up" sends `when: now`; the engine restarts the machine
+  itself once it is done. Undo point dates are shown in the live system's zone (UTC when it
+  has none).
 - Open a terminal: the engine runs the root shell on a free VT of its own and switches to it.
-  While `repair.terminal.open` holds, this front end only says which screen it is on and takes
-  no keys but Ctrl+C; the engine switches back when the shell exits.
+  While `repair.terminal.open` holds, this front end says which screen it is on and takes only
+  Enter (`close_terminal`, which ends the shell's whole scope) and Ctrl+C; the engine switches
+  back when the shell exits. A close that left Mars mounted shows `repair.terminal.failed` on
+  the actions page.
 - The log is saved the same way as after a failed install (`app/pages/save_log.rs`). The
   engine refuses `rescan` while repairing, so a stick plugged in after Repair started isn't
   offered until Repair is left.

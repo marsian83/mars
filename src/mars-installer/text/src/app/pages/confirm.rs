@@ -1,7 +1,7 @@
 use mars_install_proto::MediumCheck;
+use mars_install_proto::PartitionRole;
 use mars_install_proto::Request;
 
-use super::disk_option::OptionKind;
 use super::labelled::labelled_field;
 use crate::app::flow::Flow;
 use crate::app::pending::Pending;
@@ -42,9 +42,13 @@ impl ConfirmForm {
     }
 }
 
-enum Chosen {
+pub(in crate::app) enum Planned {
     Erase,
-    Shrink { name: String, size_bytes: u64 },
+    Shrink {
+        name: String,
+        from_bytes: u64,
+        to_bytes: u64,
+    },
     Free,
 }
 
@@ -72,15 +76,52 @@ impl Flow {
             .is_some_and(|offered| offered.bitlocker_ack.is_some())
     }
 
-    fn chosen(&self) -> Chosen {
-        match self.chosen_option().map(|option| option.kind) {
-            Some(OptionKind::Shrink(offer)) => Chosen::Shrink {
-                name: offer.name,
-                size_bytes: offer.size_bytes,
-            },
-            Some(OptionKind::Free(_)) => Chosen::Free,
-            Some(OptionKind::Whole) | None => Chosen::Erase,
-        }
+    #[must_use]
+    pub(in crate::app) fn planned(&self) -> Option<Planned> {
+        let body = &self.engine.plan.as_ref()?.plan.body;
+        let Some(beside) = &body.beside else {
+            return Some(Planned::Erase);
+        };
+        let Some(shrink) = &beside.shrink else {
+            return Some(Planned::Free);
+        };
+        let scanned = self
+            .engine
+            .machine
+            .as_ref()
+            .and_then(|machine| machine.disks.iter().find(|disk| disk.id == body.disk))
+            .and_then(|disk| {
+                disk.partitions
+                    .iter()
+                    .find(|part| part.number == Some(shrink.partition))
+            });
+        Some(Planned::Shrink {
+            name: scanned.map_or_else(|| shrink.path.clone(), words::contents_name),
+            from_bytes: shrink.old_size_bytes,
+            to_bytes: shrink.new_size_bytes,
+        })
+    }
+
+    #[must_use]
+    pub(in crate::app) fn planned_mars_bytes(&self) -> u64 {
+        self.engine.plan.as_ref().map_or(0, |offered| {
+            offered
+                .plan
+                .body
+                .partitions
+                .iter()
+                .filter(|part| part.role == PartitionRole::Root)
+                .map(|part| part.size_bytes)
+                .sum()
+        })
+    }
+
+    #[must_use]
+    pub(in crate::app) fn planned_encrypt(&self) -> bool {
+        self.engine
+            .plan
+            .as_ref()
+            .is_some_and(|offered| offered.plan.body.encrypt)
     }
 
     pub(in crate::app) fn confirm_key(&mut self, key: &Key) {
@@ -134,28 +175,27 @@ impl Flow {
 
     #[must_use]
     pub(in crate::app) fn confirm_page(&self) -> Page {
-        let chosen = self.chosen();
-        let Some(offered) = &self.engine.plan else {
+        let (Some(offered), Some(planned)) = (&self.engine.plan, self.planned()) else {
             return Page {
                 rows: vec![Row::text(confirm::PLANNING, Tone::Quiet)],
                 ..Page::default()
             };
         };
         let model = &offered.plan.body.model;
-        let (title, line, next, verb) = match &chosen {
-            Chosen::Erase => (
+        let (title, line, next, verb) = match &planned {
+            Planned::Erase => (
                 confirm::erase(model),
                 confirm::ERASE_SUB.to_owned(),
                 confirm::ERASE_NEXT.to_owned(),
                 confirm::erase_verb(model),
             ),
-            Chosen::Shrink { name, .. } => (
+            Planned::Shrink { name, .. } => (
                 confirm::shrink(name),
                 confirm::shrink_sub(name),
                 confirm::shrink_next(name),
                 confirm::shrink_verb(name),
             ),
-            Chosen::Free => (
+            Planned::Free => (
                 confirm::FREE.to_owned(),
                 confirm::FREE_SUB.to_owned(),
                 confirm::FREE_NEXT.to_owned(),
@@ -172,24 +212,28 @@ impl Flow {
         Page {
             title,
             line,
-            rows: self.confirm_rows(&chosen, word, &verb),
+            rows: self.confirm_rows(&planned, word, &verb),
             hints,
             next: Some(Hint::new(keys::ENTER, &next).on_if(ready)),
             ..Page::default()
         }
     }
 
-    fn confirm_rows(&self, chosen: &Chosen, word: Option<&str>, verb: &str) -> Vec<Row> {
+    fn confirm_rows(&self, planned: &Planned, word: Option<&str>, verb: &str) -> Vec<Row> {
         let mut rows = self.lost_rows();
-        let mars = format::bytes(self.disk.mars_bytes);
-        if let Chosen::Shrink { name, size_bytes } = chosen {
-            let left = format::bytes(size_bytes.saturating_sub(self.disk.mars_bytes));
+        let mars = format::bytes(self.planned_mars_bytes());
+        if let Planned::Shrink {
+            name,
+            from_bytes,
+            to_bytes,
+        } = planned
+        {
             rows.push(Row::text(
-                &confirm::shrinks(name, &format::bytes(*size_bytes), &left),
+                &confirm::shrinks(name, &format::bytes(*from_bytes), &format::bytes(*to_bytes)),
                 Tone::Plain,
             ));
         }
-        let encrypted = if self.disk.encrypt {
+        let encrypted = if self.planned_encrypt() {
             confirm::ENCRYPTED
         } else {
             confirm::NOT_ENCRYPTED
@@ -198,7 +242,7 @@ impl Flow {
             &format!("{} · {encrypted}", confirm::gets(&mars)),
             Tone::Plain,
         ));
-        if matches!(chosen, Chosen::Shrink { .. }) {
+        if matches!(planned, Planned::Shrink { .. }) {
             rows.push(Row::text(confirm::POWER, Tone::Quiet));
         }
         rows.push(Row::blank());

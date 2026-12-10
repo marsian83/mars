@@ -17,6 +17,7 @@ pub(crate) use codes::job_done_line;
 pub(crate) use codes::job_failed;
 pub(crate) use codes::job_running;
 pub(crate) use codes::kernel_line;
+pub(crate) use codes::problem_words;
 pub(crate) use codes::refusal;
 pub(crate) use codes::reply_words;
 pub(crate) use codes::stage_line;

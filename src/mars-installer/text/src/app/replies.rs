@@ -3,14 +3,18 @@ use std::time::Instant;
 use mars_install_proto::RequestRefusal;
 
 use super::flow::Flow;
-use super::pages::Restart;
+use super::pending::Asked;
 use super::pending::Pending;
 use super::step::Step;
 use crate::words;
 use crate::words::finish;
 
 impl Flow {
-    pub(super) fn replied(&mut self, pending: Pending, refused: Option<&RequestRefusal>) {
+    pub(super) fn replied(&mut self, asked: Asked, refused: Option<&RequestRefusal>) {
+        let Asked { pending, step } = asked;
+        if pending.belongs_to_its_step() && step != self.step {
+            return;
+        }
         if let Some(refused) = refused {
             self.refused(&pending, refused);
             return;
@@ -29,6 +33,7 @@ impl Flow {
             | Pending::Unfinished
             | Pending::StartRepair
             | Pending::OpenTerminal
+            | Pending::CloseTerminal
             | Pending::LeaveRepair => {}
             Pending::Unlock => {
                 self.repair.secret.clear();
@@ -45,7 +50,7 @@ impl Flow {
                 self.locked_at = Some(Instant::now());
                 self.forward();
             }
-            Pending::User => self.send_hostname(),
+            Pending::User => self.user_accepted(),
             Pending::Language
             | Pending::RecoverySaved
             | Pending::Keyboard
@@ -80,7 +85,7 @@ impl Flow {
                 self.show_refusal(Some(refused));
             }
             Pending::Restart => {
-                self.repair.restart = Restart::NotAsked;
+                self.repair.restarting = false;
                 self.show_refusal(Some(refused));
             }
             Pending::TakeControl
@@ -103,6 +108,7 @@ impl Flow {
             | Pending::Unlock
             | Pending::RepairOrder
             | Pending::OpenTerminal
+            | Pending::CloseTerminal
             | Pending::LeaveRepair => self.show_refusal(Some(refused)),
         }
     }

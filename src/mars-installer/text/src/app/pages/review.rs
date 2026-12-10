@@ -1,6 +1,8 @@
+use mars_install_proto::AnswerKind;
+use mars_install_proto::AnswerStatus;
 use mars_install_proto::Request;
 
-use super::disk_option::OptionKind;
+use super::confirm::Planned;
 use crate::app::flow::Flow;
 use crate::app::pending::Pending;
 use crate::app::step::Step;
@@ -12,6 +14,7 @@ use crate::draw::Row;
 use crate::draw::Tone;
 use crate::format;
 use crate::input::Key;
+use crate::words;
 use crate::words::keys;
 use crate::words::review;
 
@@ -30,6 +33,14 @@ struct ReviewLine {
 
 impl Flow {
     fn review_lines(&self) -> Vec<ReviewLine> {
+        let values = self.engine.answer_values();
+        let keyboard = values
+            .and_then(|values| values.keyboard.as_ref())
+            .and_then(|held| self.catalog.keyboard_of(&held.layout, &held.variant))
+            .map(|entry| entry.name.clone());
+        let user = values
+            .and_then(|values| values.user.as_ref())
+            .map(|user| review::account(&user.full_name, &user.name));
         let mut lines = vec![
             ReviewLine {
                 step: Step::Disk,
@@ -39,22 +50,21 @@ impl Flow {
             ReviewLine {
                 step: Step::Keyboard,
                 label: review::KEYBOARD,
-                value: self
-                    .chosen_keyboard()
-                    .map(|entry| entry.name.clone())
-                    .unwrap_or_default(),
+                value: self.answer_shown(AnswerKind::Keyboard, keyboard),
             },
             ReviewLine {
                 step: Step::Account,
                 label: review::ACCOUNT,
-                value: review::account(
-                    self.account.full_name.text().trim(),
-                    self.account.user_name.text(),
-                ),
+                value: self.answer_shown(AnswerKind::User, user),
             },
         ];
         if self.encrypt() {
-            let value = if self.passphrase.same {
+            let same = self
+                .engine
+                .state
+                .as_ref()
+                .is_some_and(|state| state.passphrase_same_as_login);
+            let value = if same {
                 review::SAME_PASS
             } else {
                 review::OWN_PASS
@@ -62,43 +72,64 @@ impl Flow {
             lines.push(ReviewLine {
                 step: Step::Passphrase,
                 label: review::PASSPHRASE,
-                value: value.to_owned(),
+                value: self.answer_shown(AnswerKind::DiskPassphrase, Some(value.to_owned())),
             });
         }
         if self.catalog.wifi {
+            let network = values
+                .and_then(|values| values.wifi_ssid.clone())
+                .unwrap_or_else(|| review::OFFLINE.to_owned());
             lines.push(ReviewLine {
                 step: Step::Wifi,
                 label: review::WIFI,
-                value: self.wifi.connected().unwrap_or(review::OFFLINE).to_owned(),
+                value: network,
             });
         }
-        let zone = self
-            .catalog
-            .zone(&self.zone.chosen)
+        let zone = values
+            .and_then(|values| values.zone.as_deref())
+            .and_then(|id| self.catalog.zone(id))
             .map(|zone| format!("{} ({})", zone.place.city, zone.offset_at(self.wall)));
         lines.push(ReviewLine {
             step: Step::Zone,
             label: review::ZONE,
-            value: zone.unwrap_or_default(),
+            value: self.answer_shown(AnswerKind::Timezone, zone),
         });
-        if let Some(theme) = self.catalog.themes.get(self.look.at) {
+        if !self.catalog.themes.is_empty() {
+            let theme = values
+                .and_then(|values| values.theme.as_deref())
+                .and_then(|id| self.catalog.theme(id))
+                .map(|theme| theme.name.clone());
             lines.push(ReviewLine {
                 step: Step::Look,
                 label: review::LOOK,
-                value: theme.name.clone(),
+                value: self.answer_shown(AnswerKind::Theme, theme),
             });
         }
         lines
     }
 
+    fn answer_shown(&self, kind: AnswerKind, value: Option<String>) -> String {
+        let status = self
+            .engine
+            .state
+            .as_ref()
+            .and_then(|state| state.answers.get(&kind));
+        match (status, value) {
+            (Some(AnswerStatus::Invalid { problems }), _) => words::problem_words(problems),
+            (Some(AnswerStatus::Checking), _) => review::CHECKING.to_owned(),
+            (_, Some(value)) => value,
+            (_, None) => review::MISSING.to_owned(),
+        }
+    }
+
     fn disk_words(&self) -> String {
-        let mars = format::bytes(self.disk.mars_bytes);
-        let words = match self.chosen_option().map(|option| option.kind) {
-            Some(OptionKind::Shrink(offer)) => review::beside(&offer.name, &mars),
-            Some(OptionKind::Free(_)) => review::free(&mars),
-            Some(OptionKind::Whole) | None => review::WHOLE.to_owned(),
+        let mars = format::bytes(self.planned_mars_bytes());
+        let words = match self.planned() {
+            Some(Planned::Shrink { name, .. }) => review::beside(&name, &mars),
+            Some(Planned::Free) => review::free(&mars),
+            Some(Planned::Erase) | None => review::WHOLE.to_owned(),
         };
-        if self.encrypt() {
+        if self.planned_encrypt() {
             words
         } else {
             format!("{words}, {}", review::UNENCRYPTED)

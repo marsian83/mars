@@ -38,10 +38,16 @@ pub(crate) struct PassphraseForm {
     pub(crate) value: TextField,
     pub(crate) repeat: TextField,
     pub(crate) asked: Option<u64>,
-    pub(crate) checked: Zeroizing<String>,
+    pub(crate) checked: Measured,
     pub(crate) edited_at: Option<u64>,
     pub(crate) warned: bool,
     pub(crate) focus: PassphraseFocus,
+}
+
+pub(crate) enum Measured {
+    Nothing,
+    Login,
+    Typed(Zeroizing<String>),
 }
 
 impl Default for PassphraseForm {
@@ -51,7 +57,7 @@ impl Default for PassphraseForm {
             value: TextField::default(),
             repeat: TextField::default(),
             asked: None,
-            checked: Zeroizing::default(),
+            checked: Measured::Nothing,
             edited_at: None,
             warned: false,
             focus: PassphraseFocus::Same,
@@ -60,45 +66,35 @@ impl Default for PassphraseForm {
 }
 
 impl Flow {
-    fn passphrase_value(&self) -> &str {
-        if self.passphrase.same {
-            self.account.password.text()
-        } else {
-            self.passphrase.value.text()
-        }
-    }
-
-    fn passphrase_repeat(&self) -> &str {
-        if self.passphrase.same {
-            self.account.password.text()
-        } else {
-            self.passphrase.repeat.text()
-        }
-    }
-
     fn strength(&self) -> Option<&PassphraseStrength> {
         let measured = self.engine.strength.as_ref()?;
-        let current = Some(measured.id) == self.passphrase.asked
-            && self.passphrase.checked.as_str() == self.passphrase_value();
-        current.then_some(&measured.strength)
-    }
-
-    fn only_same(&self) -> bool {
-        self.passphrase.same && self.strength().is_some_and(|strength| !strength.weak)
+        let current = match &self.passphrase.checked {
+            Measured::Nothing => false,
+            Measured::Login => self.passphrase.same,
+            Measured::Typed(text) => {
+                !self.passphrase.same && text.as_str() == self.passphrase.value.text()
+            }
+        };
+        (current && Some(measured.id) == self.passphrase.asked).then_some(&measured.strength)
     }
 
     fn weak(&self) -> bool {
-        !self.only_same() && self.strength().is_some_and(|strength| strength.weak)
+        self.strength().is_some_and(|strength| strength.weak)
     }
 
     fn untypable(&self) -> usize {
+        if self.passphrase.same {
+            return 0;
+        }
         self.strength()
             .map_or(0, |strength| strength.untypable.len())
     }
 
     fn passphrase_ready(&self) -> bool {
-        let value = self.passphrase_value();
-        !value.is_empty() && value == self.passphrase_repeat() && self.strength().is_some()
+        let typed_twice = self.passphrase.same
+            || (!self.passphrase.value.is_empty()
+                && self.passphrase.value.text() == self.passphrase.repeat.text());
+        typed_twice && self.strength().is_some()
     }
 
     pub(in crate::app) fn passphrase_entered(&mut self) {
@@ -117,16 +113,29 @@ impl Flow {
     fn measure_passphrase(&mut self) {
         self.passphrase.edited_at = None;
         self.passphrase.warned = false;
-        let value = self.passphrase_value().to_owned();
-        if value.is_empty() {
+        let (request, checked) = if self.passphrase.same {
+            (
+                Request::CheckPassphrase {
+                    value: None,
+                    same_as_login: true,
+                },
+                Measured::Login,
+            )
+        } else if self.passphrase.value.is_empty() {
             self.passphrase.asked = None;
-            self.passphrase.checked = Zeroizing::default();
+            self.passphrase.checked = Measured::Nothing;
             return;
-        }
-        let request = Request::CheckPassphrase {
-            value: Secret::new(value.clone()),
+        } else {
+            let value = self.passphrase.value.text().to_owned();
+            (
+                Request::CheckPassphrase {
+                    value: Some(Secret::new(value.clone())),
+                    same_as_login: false,
+                },
+                Measured::Typed(Zeroizing::new(value)),
+            )
         };
-        self.passphrase.checked = Zeroizing::new(value);
+        self.passphrase.checked = checked;
         self.passphrase.asked = Some(self.send(request, Pending::CheckPassphrase));
     }
 
@@ -186,19 +195,20 @@ impl Flow {
             self.why = Some(why.to_owned());
             return;
         }
-        let untypable = self.untypable();
-        if (self.weak() || untypable > 0) && !self.passphrase.warned {
+        let weak = self.weak();
+        let untypable = self.untypable() > 0;
+        if (weak || untypable) && !self.passphrase.warned {
             self.passphrase.warned = true;
             return;
         }
         let answer = if self.passphrase.same {
-            Answer::DiskPassphraseSameAsLogin
+            Answer::DiskPassphraseSameAsLogin { accept_weak: weak }
         } else {
             Answer::DiskPassphrase {
-                value: Secret::new(self.passphrase_value().to_owned()),
-                repeat: Secret::new(self.passphrase_repeat().to_owned()),
-                accept_weak: self.strength().is_some_and(|strength| strength.weak),
-                accept_untypable: untypable > 0,
+                value: Secret::new(self.passphrase.value.text().to_owned()),
+                repeat: Secret::new(self.passphrase.repeat.text().to_owned()),
+                accept_weak: weak,
+                accept_untypable: untypable,
             }
         };
         self.problem = None;
@@ -276,17 +286,17 @@ impl Flow {
             Row::blank(),
             Row::text(&format!("{meter} {named}"), Tone::Strong),
         ];
-        if !self.only_same()
-            && let Some(first) = strength.feedback.first()
-        {
+        if let Some(first) = strength.feedback.first() {
             rows.push(Row::text(words::feedback_line(*first), Tone::Quiet));
         }
         if self.passphrase.warned {
-            let warning = match self.untypable() {
-                0 => passphrase::WEAK.to_owned(),
-                count => passphrase::untypable(count),
-            };
-            rows.push(Row::text(&warning, Tone::Danger));
+            if self.weak() {
+                rows.push(Row::text(passphrase::WEAK, Tone::Danger));
+            }
+            let untypable = self.untypable();
+            if untypable > 0 {
+                rows.push(Row::text(&passphrase::untypable(untypable), Tone::Danger));
+            }
         }
         rows
     }

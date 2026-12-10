@@ -57,31 +57,18 @@ impl Flow {
         if self.shows() != Shows::Fail {
             return;
         }
-        let Key::Char(letter) = key else {
-            return;
-        };
-        let offered = self.failure_actions();
-        match letter.to_ascii_lowercase() {
-            's' if offered.contains(&ErrorAction::SaveLog) => self.start_saving_log(),
-            'c' if offered.contains(&ErrorAction::Cancel) => {
-                self.send(Request::Cancel, Pending::Cancel);
-            }
-            _ => {}
+        if matches!(key, Key::Char('s' | 'S'))
+            && self.failure_actions().contains(&ErrorAction::SaveLog)
+        {
+            self.start_saving_log();
         }
     }
 
-    fn failure_actions(&self) -> Vec<ErrorAction> {
+    pub(in crate::app) fn failure_actions(&self) -> Vec<ErrorAction> {
         self.engine
             .failure()
             .map(|failure| failure.actions.clone())
             .unwrap_or_default()
-    }
-
-    fn only_power_off_left(&self) -> bool {
-        !self
-            .failure_actions()
-            .iter()
-            .any(|action| matches!(action, ErrorAction::Retry | ErrorAction::Cancel))
     }
 
     pub(in crate::app) fn finish_proceed(&mut self) {
@@ -92,10 +79,13 @@ impl Flow {
             Shows::Fail if self.failure_actions().contains(&ErrorAction::Retry) => {
                 self.send(Request::Retry, Pending::Retry);
             }
-            Shows::Fail if self.only_power_off_left() => {
+            Shows::Fail if self.failure_actions().contains(&ErrorAction::Cancel) => {
+                self.send(Request::Cancel, Pending::Cancel);
+            }
+            Shows::Fail => {
                 self.send(Request::PowerOff, Pending::PowerOff);
             }
-            Shows::Fail | Shows::Wait => {}
+            Shows::Wait => {}
         }
     }
 
@@ -156,7 +146,7 @@ impl Flow {
         let (hints, next) = if self.log_pick.picking {
             (vec![Hint::new(keys::ENTER, finish::SAVE_LOG)], None)
         } else {
-            (self.failure_hints(), self.failure_next())
+            (self.failure_hints(), Some(self.failure_next()))
         };
         Page {
             title: title.to_owned(),
@@ -173,20 +163,21 @@ impl Flow {
             .into_iter()
             .filter_map(|action| match action {
                 ErrorAction::SaveLog => Some(Hint::new(keys::SAVE_LOG, finish::SAVE_LOG)),
-                ErrorAction::Cancel => Some(Hint::new(keys::CANCEL, finish::CANCEL)),
-                ErrorAction::Retry => None,
+                ErrorAction::Cancel | ErrorAction::Retry => None,
             })
             .collect()
     }
 
-    fn failure_next(&self) -> Option<Hint> {
-        if self.failure_actions().contains(&ErrorAction::Retry) {
-            Some(Hint::new(keys::ENTER, finish::RETRY))
-        } else if self.only_power_off_left() {
-            Some(Hint::new(keys::ENTER, finish::POWER_OFF))
+    fn failure_next(&self) -> Hint {
+        let offered = self.failure_actions();
+        let word = if offered.contains(&ErrorAction::Retry) {
+            finish::RETRY
+        } else if offered.contains(&ErrorAction::Cancel) {
+            finish::CANCEL
         } else {
-            None
-        }
+            finish::POWER_OFF
+        };
+        Hint::new(keys::ENTER, word)
     }
 
     fn fail_rows(&self) -> Vec<Row> {

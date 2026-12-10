@@ -70,7 +70,7 @@ fn main() -> anyhow::Result<()> {
     } else {
         None
     };
-    let catalog = Catalog::read(&options.data, wifi.is_some());
+    let catalog = Catalog::read(wifi.is_some());
     let mut session = Session {
         flow: Flow::new(catalog, Timestamp::now()),
         look,

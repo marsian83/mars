@@ -264,7 +264,7 @@ fn a_failed_repair_names_the_failure_and_offers_the_log() {
 }
 
 #[test]
-fn undo_lists_the_points_with_their_dates_and_restarts_when_set_up() {
+fn undo_lists_the_points_with_their_dates_and_leaves_the_restart_to_the_engine() {
     let mut rig = at_actions(false);
     rig.press(&Key::Down);
     rig.press(&Key::Enter);
@@ -297,8 +297,8 @@ fn undo_lists_the_points_with_their_dates_and_restarts_when_set_up() {
     rig.hear(json!({"t": "reply", "id": order["id"]}));
     assert!(rig.text().contains("Setting up the undo…"));
     rig.hear(task("undo_to_snapshot", &json!({"state": "done"})));
-    assert_eq!(rig.last_sent()["t"], "restart");
-    assert!(rig.text().contains("Restarting…"));
+    assert!(rig.take_sent().is_empty());
+    assert!(rig.text().contains("The undo is set up"));
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn a_mars_refused_as_hibernated_shows_the_reason() {
 }
 
 #[test]
-fn an_open_terminal_says_which_screen_it_is_on_until_it_closes() {
+fn an_open_terminal_says_which_screen_it_is_on_and_enter_closes_it() {
     let mut rig = at_actions(false);
     for _ in 0..3 {
         rig.press(&Key::Down);
@@ -395,14 +395,34 @@ fn an_open_terminal_says_which_screen_it_is_on_until_it_closes() {
         &rig.screen(Look::FULL),
         "A terminal is open on screen 3. Type exit there to come back.",
     );
-    rig.press(&Key::Enter);
+    assert!(
+        rig.screen(Look::FULL)[23]
+            .trim_end()
+            .ends_with("Enter Close the terminal")
+    );
     rig.press(&Key::Escape);
+    rig.press(&Key::Char('l'));
     assert!(rig.take_sent().is_empty());
+    rig.press(&Key::Enter);
+    let close = rig.last_sent();
+    assert_eq!(close["action"], json!({"kind": "close_terminal"}));
+    rig.hear(json!({"t": "reply", "id": close["id"]}));
     rig.hear(repair_patch(&json!({"terminal": {"open": false, "vt": 3}})));
     assert_eq!(
         row_with(&rig.screen(Look::FULL), "What should be repaired?").0,
         2
     );
+}
+
+#[test]
+fn a_terminal_that_left_mars_mounted_shows_its_failure() {
+    let mut rig = at_actions(false);
+    rig.hear(repair_patch(&json!({"terminal": {"open": false, "vt": 3, "failed": {
+        "code": "firmware_refused", "step": null, "disk_effect": {"t": "untouched"},
+        "detail": null, "actions": ["save_log"]}}})));
+    let text = rig.text();
+    assert!(text.contains("What should be repaired?"));
+    assert!(text.contains("The computer's firmware refused the new start-up entry."));
 }
 
 #[test]

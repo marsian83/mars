@@ -4,6 +4,7 @@ use super::Rig;
 use super::at_account;
 use super::at_confirm;
 use super::at_keyboard;
+use super::at_passphrase;
 use crate::input::Key;
 
 #[test]
@@ -123,4 +124,72 @@ fn enter_on_the_takeover_screen_sends_take_control() {
     rig.press(&Key::Enter);
     let take = rig.last_sent();
     assert_eq!(take["t"], "take_control");
+}
+
+fn strength(rig: &mut Rig, weak: bool, untypable: &[usize]) {
+    let check = rig
+        .take_sent()
+        .into_iter()
+        .rev()
+        .find(|sent| sent["t"] == "check_passphrase")
+        .expect("the passphrase was measured");
+    rig.hear(json!({"t": "passphrase_strength", "id": check["id"], "score": 1, "weak": weak,
+                    "feedback": [], "untypable": untypable}));
+}
+
+fn typed_passphrase(text: &str) -> Rig {
+    let mut rig = at_passphrase();
+    rig.take_sent();
+    rig.press(&Key::Char(' '));
+    rig.type_text(text);
+    rig.press(&Key::Tab);
+    rig.type_text(text);
+    for _ in 0..2 {
+        rig.flow.tick(super::wall());
+    }
+    rig
+}
+
+#[test]
+fn a_weak_login_password_as_passphrase_asks_again_and_says_it_was_accepted_weak() {
+    let mut rig = at_passphrase();
+    strength(&mut rig, true, &[]);
+    rig.press(&Key::Enter);
+    assert!(rig.take_sent().is_empty());
+    assert!(rig.text().contains("could guess a weak passphrase"));
+    rig.press(&Key::Enter);
+    assert_eq!(
+        rig.last_sent()["answer"],
+        json!({"kind": "disk_passphrase_same_as_login", "accept_weak": true})
+    );
+}
+
+#[test]
+fn a_weak_untypable_passphrase_shows_both_warnings_and_accepts_both() {
+    let mut rig = typed_passphrase("pässwörd");
+    let check = rig.take_sent().pop().unwrap();
+    assert_eq!(check["value"], "pässwörd");
+    rig.sent.push(check);
+    strength(&mut rig, true, &[1, 5]);
+    rig.press(&Key::Enter);
+    let text = rig.text();
+    assert!(text.contains("could guess a weak passphrase"));
+    assert!(text.contains("2 characters can't be typed at the start screen"));
+    rig.press(&Key::Enter);
+    let answer = rig.last_sent()["answer"].clone();
+    assert_eq!(answer["value"], "pässwörd");
+    assert_eq!(answer["accept_weak"], true);
+    assert_eq!(answer["accept_untypable"], true);
+}
+
+#[test]
+fn only_the_condition_shown_is_accepted() {
+    let mut rig = typed_passphrase("correct horse ü");
+    strength(&mut rig, false, &[14]);
+    rig.press(&Key::Enter);
+    assert!(!rig.text().contains("weak passphrase"));
+    rig.press(&Key::Enter);
+    let answer = rig.last_sent()["answer"].clone();
+    assert_eq!(answer["accept_weak"], false);
+    assert_eq!(answer["accept_untypable"], true);
 }

@@ -1,3 +1,10 @@
+use super::step::Step;
+
+pub(crate) struct Asked {
+    pub(crate) pending: Pending,
+    pub(crate) step: Step,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Pending {
     Hello,
@@ -29,10 +36,16 @@ pub(crate) enum Pending {
     Unlock,
     RepairOrder,
     OpenTerminal,
+    CloseTerminal,
     LeaveRepair,
 }
 
 impl Pending {
+    #[must_use]
+    pub(crate) fn belongs_to_its_step(&self) -> bool {
+        !matches!(self, Self::Hello | Self::TakeControl)
+    }
+
     #[must_use]
     pub(crate) fn holds_the_page(&self) -> bool {
         !matches!(

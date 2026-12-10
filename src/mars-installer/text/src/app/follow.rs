@@ -4,9 +4,9 @@ use mars_install_proto::AnswerKind;
 use mars_install_proto::AnswerStatus;
 use mars_install_proto::Need;
 use mars_install_proto::Phase;
-use zeroize::Zeroizing;
 
 use super::flow::Flow;
+use super::pages::Measured;
 use super::step::Step;
 
 #[expect(
@@ -86,6 +86,14 @@ impl Flow {
     }
 
     #[must_use]
+    fn before_confirm(&self) -> bool {
+        matches!(
+            self.engine.phase(),
+            Some(Phase::Booting | Phase::Scanning | Phase::Reviewing)
+        )
+    }
+
+    #[must_use]
     pub(super) fn repairing(&self) -> bool {
         self.engine.phase() == Some(Phase::Repairing)
     }
@@ -105,6 +113,10 @@ impl Flow {
         }
         if self.repairing() || self.step.repairs() {
             self.follow_repair(was.repairing);
+            return;
+        }
+        if self.locked && self.before_confirm() {
+            self.place();
             return;
         }
         let unfinished = self.engine.phase() == Some(Phase::Unfinished);
@@ -135,7 +147,7 @@ impl Flow {
         self.account.repeat.clear();
         self.passphrase.value.clear();
         self.passphrase.repeat.clear();
-        self.passphrase.checked = Zeroizing::default();
+        self.passphrase.checked = Measured::Nothing;
     }
 
     fn follow_repair(&mut self, was_repairing: bool) {
@@ -146,7 +158,6 @@ impl Flow {
         if !was_repairing && !self.step.repairs() {
             self.go(self.repair_place());
         }
-        self.restart_after_undo();
     }
 
     pub(super) fn leave_unfinished(&mut self) {
@@ -166,9 +177,6 @@ impl Flow {
             return;
         };
         let language_given = state.answers.get(&AnswerKind::Language) == Some(&AnswerStatus::Valid);
-        if state.answers.contains_key(&AnswerKind::DiskPassphrase) {
-            self.passphrase.same = state.passphrase_same_as_login;
-        }
         let (locked, step) = match state.phase {
             Phase::Unfinished => (false, Step::Unfinished),
             Phase::Booting | Phase::Scanning | Phase::Reviewing if language_given => {
@@ -198,6 +206,7 @@ impl Flow {
         self.locked = locked;
         self.step = step;
         self.problem = None;
+        self.refill_all();
         if self.step == Step::Disk {
             self.disk_settle();
         }

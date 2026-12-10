@@ -92,6 +92,26 @@ fn confirm_names_what_is_lost_and_asks_for_the_word() {
 }
 
 #[test]
+fn confirm_follows_the_plan_not_the_option_picked_on_the_disk_screen() {
+    let mut rig = at_confirm(false);
+    let mut shrink = super::plan("SHRINK", false);
+    shrink["plan"]["lost"] = json!([]);
+    shrink["plan"]["partitions"][0]["size_bytes"] = json!(400_000_000_000_u64);
+    shrink["plan"]["beside"] = json!({
+        "boot": {"kind": "own_esp"}, "neighbours": [], "kept": [],
+        "shrink": {"partition": 3, "partuuid": "p3", "path": "/dev/nvme0n1p3", "fs": "ntfs",
+                   "start_bytes": 0, "old_size_bytes": 999_293_976_576_u64,
+                   "new_fs_bytes": 600_000_000_000_u64, "new_size_bytes": 600_000_000_000_u64,
+                   "checked_superblock": null}});
+    rig.hear(shrink);
+    let screen = rig.screen(Look::FULL);
+    assert_eq!(row_with(&screen, "Make room beside Windows 11?").0, 2);
+    row_with(&screen, "Windows 11 shrinks from 999 GB to 600 GB");
+    row_with(&screen, "Mars gets 400 GB · encrypted");
+    row_with(&screen, "Type SHRINK to shrink Windows 11");
+}
+
+#[test]
 fn confirm_shows_the_bitlocker_tick_only_when_the_plan_asks() {
     let without = at_confirm(false).text();
     assert!(!without.contains("BitLocker recovery key"));
@@ -141,8 +161,10 @@ fn the_account_screen_derives_the_names_and_hides_the_password() {
 fn the_passphrase_screen_shows_the_measured_strength() {
     let mut rig = at_passphrase();
     let check = rig.last_sent();
-    assert_eq!(check["t"], "check_passphrase");
-    assert_eq!(check["value"], "pw");
+    assert_eq!(
+        check,
+        json!({"id": check["id"], "t": "check_passphrase", "same_as_login": true})
+    );
     rig.hear(
         json!({"t": "passphrase_strength", "id": check["id"], "score": 1, "weak": true,
                     "feedback": ["use_a_few_words"], "untypable": []}),
@@ -172,6 +194,30 @@ fn the_recovery_key_shows_as_text_and_as_a_code_beside_it() {
 }
 
 #[test]
+fn a_recovery_key_no_longer_needed_lets_continue_go_on() {
+    let mut rig = at_recovery();
+    rig.take_sent();
+    rig.press(&Key::Enter);
+    assert!(rig.take_sent().is_empty());
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Where are you?").0, 2);
+}
+
+#[test]
+fn a_reply_for_a_step_that_was_left_changes_nothing() {
+    let mut rig = at_review();
+    rig.press(&Key::Enter);
+    let finish = rig.last_sent();
+    let failure = failure("verify_failed", "write_image", &["retry"]);
+    rig.hear(json!({"t": "state_patch", "patch": {"phase": "failed", "failure": failure}}));
+    rig.hear(json!({"t": "reply", "id": finish["id"], "refused": {"code": "answers_missing",
+                    "needs": [{"need": "answer", "kind": "timezone"}]}}));
+    assert_eq!(
+        row_with(&rig.screen(Look::FULL), "Mars couldn't finish copying").0,
+        2
+    );
+}
+
+#[test]
 fn the_zone_screen_tells_the_time_where_it_thinks_you_are() {
     let mut rig = at_zone();
     let screen = rig.screen(Look::FULL);
@@ -185,7 +231,8 @@ fn the_zone_screen_tells_the_time_where_it_thinks_you_are() {
 
 #[test]
 fn review_lists_every_answer_with_the_disk_locked() {
-    let rig = at_review();
+    let mut rig = at_review();
+    rig.hear(answers_held());
     let screen = rig.screen(Look::FULL);
     assert_eq!(row_with(&screen, "Check your answers").0, 2);
     row_with(&screen, "Disk             Whole disk");
@@ -194,32 +241,95 @@ fn review_lists_every_answer_with_the_disk_locked() {
     row_with(&screen, "Account          Alice Martin (alice)");
     row_with(&screen, "Disk passphrase  Same as your password");
     row_with(&screen, "Time zone        New York (UTC−5)");
-    row_with(&screen, "Look             Mars");
+    row_with(&screen, "Look             Nord");
     assert!(screen[23].trim_end().ends_with("Enter Install"));
 }
 
+fn answers_held() -> Value {
+    json!({"t": "state_patch", "patch": {
+        "answers": {"keyboard": {"state": "valid"}, "user": {"state": "valid"},
+                    "hostname": {"state": "valid"}, "disk_passphrase": {"state": "valid"},
+                    "timezone": {"state": "valid"}, "theme": {"state": "valid"}},
+        "passphrase_same_as_login": true,
+        "answer_values": {"keyboard": {"layout": "us", "variant": ""},
+                          "user": {"name": "alice", "full_name": "Alice Martin"},
+                          "hostname": "alice-mars", "zone": "America/New_York",
+                          "theme": "nord"}}})
+}
+
 #[test]
-fn after_install_the_finish_screen_waits_then_says_ready() {
+fn review_shows_what_the_engine_holds_not_the_forms() {
     let mut rig = at_review();
-    rig.press(&Key::Enter);
-    let finish = rig.accept();
-    assert_eq!(finish["t"], "finish");
-    assert!(!rig.text().contains("Setting up Mars"));
-    for _ in 0..3 {
-        rig.flow.tick(super::wall());
-    }
-    assert!(rig.text().contains("Setting up Mars…"));
-    rig.hear(json!({"t": "state_patch", "patch": {"phase": "done"}}));
     let screen = rig.screen(Look::FULL);
-    assert_eq!(row_with(&screen, "Mars is ready").0, 2);
-    row_with(&screen, "At start, type your disk passphrase.");
-    row_with(
-        &screen,
-        "Checked        Start-up entry, boot image, disk lock",
-    );
-    assert!(screen[23].trim_end().ends_with("Enter Restart"));
+    row_with(&screen, "Keyboard         Not answered yet");
+    row_with(&screen, "Account          Not answered yet");
+    rig.hear(json!({"t": "state_patch", "patch": {
+        "answers": {"timezone": {"state": "invalid", "problems": ["unknown_zone"]}},
+        "answer_values": {"zone": "Europe/Berlin"}}}));
+    assert!(!rig.text().contains("Berlin"));
+}
+
+#[test]
+fn back_discards_unsent_edits_and_the_page_refills_from_the_engine() {
+    let mut rig = at_review();
+    rig.hear(answers_held());
+    rig.hear(json!({"t": "state_patch", "patch": {"needs": []}}));
+    rig.press(&Key::Escape);
+    rig.press(&Key::Escape);
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Where are you?").0, 2);
+    rig.type_text("berlin");
+    assert!(rig.text().contains("(*) Berlin"));
+    rig.press(&Key::Escape);
     rig.press(&Key::Enter);
-    assert_eq!(rig.last_sent()["t"], "restart");
+    assert!(rig.take_sent().is_empty());
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Where are you?").0, 2);
+    assert!(rig.text().contains("(*) New York"));
+}
+
+#[test]
+fn a_kept_account_continues_without_the_password_again() {
+    let mut rig = at_review();
+    rig.hear(answers_held());
+    rig.press(&Key::Down);
+    rig.press(&Key::Down);
+    rig.press(&Key::Char(' '));
+    assert_eq!(
+        row_with(&rig.screen(Look::FULL), "Who will use this computer?").0,
+        2
+    );
+    assert!(rig.text().contains("Alice Martin"));
+    assert!(rig.flow.account.password.is_empty());
+    rig.press(&Key::Enter);
+    assert!(rig.take_sent().iter().all(|sent| sent["t"] != "answer"));
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Lock the disk").0, 2);
+}
+
+#[test]
+fn an_edited_account_needs_the_password_again() {
+    let mut rig = at_review();
+    rig.hear(answers_held());
+    rig.press(&Key::Down);
+    rig.press(&Key::Down);
+    rig.press(&Key::Char(' '));
+    for _ in 0..3 {
+        rig.press(&Key::BackTab);
+    }
+    rig.type_text("a");
+    for _ in 0..4 {
+        rig.press(&Key::Enter);
+    }
+    assert!(rig.take_sent().iter().all(|sent| sent["t"] != "answer"));
+    assert_eq!(
+        row_with(&rig.screen(Look::FULL), "Who will use this computer?").0,
+        2
+    );
+}
+
+#[test]
+fn the_login_password_is_cleared_once_the_engine_takes_it() {
+    let rig = at_passphrase();
+    assert!(rig.flow.account.password.is_empty());
+    assert!(rig.flow.account.repeat.is_empty());
 }
 
 fn failure(code: &str, step: &str, actions: &[&str]) -> Value {
@@ -250,7 +360,7 @@ fn a_failed_copy_offers_retry_and_saving_the_log() {
     row_with(&screen, "Your answers   Kept");
     row_with(&screen, "The partition table on /dev/nvme0n1 was written.");
     assert!(screen[23].contains("S Save the log"));
-    assert!(screen[23].contains("C Cancel the install"));
+    assert!(screen[23].contains("Ctrl+X Cancel the install"));
     assert!(screen[23].trim_end().ends_with("Enter Retry"));
     rig.press(&Key::Char('s'));
     assert!(
@@ -275,14 +385,31 @@ fn after_a_retry_the_first_open_question_comes_back() {
 }
 
 #[test]
-fn a_failure_offers_each_of_its_actions_as_a_key() {
+fn a_failure_offering_only_cancel_takes_enter_for_it() {
     let mut rig = failed_at_keyboard(&["cancel", "save_log"]);
     let footer = rig.screen(Look::FULL)[23].clone();
-    assert!(footer.contains("C Cancel the install"));
+    assert!(footer.contains("Ctrl+X Cancel the install"));
     assert!(footer.contains("S Save the log"));
-    assert!(!footer.contains("Enter"));
-    rig.press(&Key::Char('c'));
+    assert!(footer.trim_end().ends_with("Enter Cancel the install"));
+    rig.press(&Key::Enter);
     assert_eq!(rig.last_sent()["t"], "cancel");
+}
+
+#[test]
+fn ctrl_x_cancels_from_a_question_after_confirm_and_from_the_wait() {
+    let mut rig = at_keyboard();
+    assert!(rig.screen(Look::FULL)[23].contains("Ctrl+X Cancel the install"));
+    rig.press(&Key::CancelInstall);
+    assert_eq!(rig.accept()["t"], "cancel");
+    rig.hear(json!({"t": "state_patch", "patch": {"phase": "scanning"}}));
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Welcome to Mars").0, 2);
+    let mut waiting = at_review();
+    waiting.press(&Key::Enter);
+    waiting.accept();
+    waiting.hear(json!({"t": "state_patch", "patch": {"can_cancel": false}}));
+    assert!(!waiting.screen(Look::FULL)[23].contains("Cancel"));
+    waiting.press(&Key::CancelInstall);
+    assert!(waiting.take_sent().is_empty());
 }
 
 #[test]
@@ -293,7 +420,7 @@ fn a_failure_with_nothing_left_to_try_offers_power_off() {
             .trim_end()
             .ends_with("Enter Power off")
     );
-    rig.press(&Key::Char('c'));
+    rig.press(&Key::CancelInstall);
     assert!(rig.take_sent().is_empty());
     rig.press(&Key::Enter);
     assert_eq!(rig.last_sent()["t"], "power_off");

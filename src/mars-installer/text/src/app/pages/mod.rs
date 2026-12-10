@@ -25,10 +25,10 @@ pub(crate) use disk::DiskForm;
 pub(crate) use finish::FinishForm;
 pub(crate) use hello::HelloForm;
 pub(crate) use look::LookForm;
+pub(crate) use passphrase::Measured;
 pub(crate) use passphrase::PassphraseForm;
 pub(crate) use recovery::RecoveryForm;
 pub(crate) use repair::RepairForm;
-pub(crate) use repair::Restart;
 pub(crate) use review::ReviewForm;
 pub(crate) use save_log::LogPick;
 pub(crate) use unfinished::UnfinishedForm;
@@ -44,6 +44,7 @@ use crate::draw::Tone;
 use crate::input::Key;
 use crate::words;
 use crate::words::common;
+use crate::words::finish;
 use crate::words::keys;
 
 const SPINNER: [char; 4] = ['-', '\\', '|', '/'];
@@ -154,6 +155,9 @@ impl Flow {
         };
         if self.can_back() && !self.page_takes_escape() {
             page.hints.push(Hint::new(keys::ESCAPE, common::BACK));
+        }
+        if self.offers_cancel() && !self.page_takes_escape() {
+            page.hints.push(Hint::new(keys::CANCEL, finish::CANCEL));
         }
         if self.busy()
             && let Some(next) = &mut page.next

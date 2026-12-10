@@ -21,7 +21,7 @@ pub(crate) mod keys {
     pub(crate) const NEXT_FIELD: &str = "Next field";
     pub(crate) const REPAIR: &str = "R";
     pub(crate) const LEAVE: &str = "L";
-    pub(crate) const CANCEL: &str = "C";
+    pub(crate) const CANCEL: &str = "Ctrl+X";
     pub(crate) const TRY: &str = "T";
 }
 
@@ -363,6 +363,8 @@ pub(crate) mod review {
     pub(crate) const SAME_PASS: &str = "Same as your password";
     pub(crate) const OWN_PASS: &str = "Its own passphrase";
     pub(crate) const OFFLINE: &str = "Not connected";
+    pub(crate) const CHECKING: &str = "Checking…";
+    pub(crate) const MISSING: &str = "Not answered yet";
 
     #[must_use]
     pub(crate) fn beside(name: &str, size: &str) -> String {
@@ -493,6 +495,7 @@ pub(crate) mod repair {
     pub(crate) const SAVE_LOG_SUB: &str =
         "Copies what happened to a USB stick, to share when asking for help.";
     pub(crate) const OPEN_TERMINAL: &str = "Open terminal";
+    pub(crate) const CLOSE_TERMINAL: &str = "Close the terminal";
     pub(crate) const UNDO_TITLE: &str = "Undo to an earlier point";
     pub(crate) const UNDO_LINE: &str = "Apps and system settings return to how they were at the point you pick. Your files in your home folder stay as they are.";
     pub(crate) const NO_POINTS: &str = "There are no undo points on this Mars yet.";

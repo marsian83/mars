@@ -146,8 +146,10 @@ impl Flow {
     }
 
     pub(in crate::app) fn wifi_proceed(&mut self) {
+        let ssid = self.wifi.connected().map(str::to_owned);
         let answer = Answer::Wifi {
-            copy_profile: self.wifi.connected().is_some(),
+            copy_profile: ssid.is_some(),
+            ssid,
         };
         self.send(Request::Answer { answer }, Pending::Wifi);
     }

@@ -27,6 +27,7 @@ pub(crate) enum Key {
     Enter,
     Escape,
     Paste(String),
+    CancelInstall,
     Quit,
 }
 
@@ -39,6 +40,7 @@ impl Key {
         let control = pressed.modifiers.contains(KeyModifiers::CONTROL);
         let key = match pressed.code {
             KeyCode::Char('c' | 'd') if control => Self::Quit,
+            KeyCode::Char('x') if control => Self::CancelInstall,
             KeyCode::Char(_) if control => return None,
             KeyCode::Char(typed) => Self::Char(typed),
             KeyCode::Backspace => Self::Backspace,

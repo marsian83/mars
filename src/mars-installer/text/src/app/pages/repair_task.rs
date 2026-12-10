@@ -4,7 +4,6 @@ use mars_install_proto::RepairTaskStatus;
 use mars_install_proto::Request;
 
 use super::finish::failure_line;
-use super::repair::Restart;
 use crate::app::flow::Flow;
 use crate::app::pending::Pending;
 use crate::draw::Hint;
@@ -39,12 +38,6 @@ impl Flow {
             .is_some_and(|task| task.status == RepairTaskStatus::Done)
     }
 
-    pub(in crate::app) fn restart_after_undo(&mut self) {
-        if self.repair_task_done() && self.repair.restart == Restart::WhenDone {
-            self.ask_restart();
-        }
-    }
-
     pub(in crate::app) fn repair_task_key(&mut self, key: &Key) {
         if self.log_pick.picking {
             self.pick_log_target(key);
@@ -56,14 +49,10 @@ impl Flow {
     }
 
     pub(in crate::app) fn repair_task_proceed(&mut self) {
-        if self.repair_task_done() && self.repair.restart != Restart::Asked {
-            self.ask_restart();
+        if self.repair_task_done() && !self.repair.restarting {
+            self.repair.restarting = true;
+            self.send(Request::Restart, Pending::Restart);
         }
-    }
-
-    fn ask_restart(&mut self) {
-        self.repair.restart = Restart::Asked;
-        self.send(Request::Restart, Pending::Restart);
     }
 
     #[must_use]
@@ -110,7 +99,7 @@ impl Flow {
     }
 
     fn repair_done_page(&self, job: RepairJob) -> Page {
-        let (line, next) = if self.repair.restart == Restart::Asked {
+        let (line, next) = if self.repair.restarting {
             (repair::RESTARTING, None)
         } else {
             (

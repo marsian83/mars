@@ -1,16 +1,14 @@
 mod keyboards;
-mod themes;
 mod zones;
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
 
 use mars_install_proto::CatalogKeyboard;
+use mars_install_proto::CatalogTheme;
 use mars_install_proto::CatalogZone;
 
 pub(crate) use keyboards::Keyboard;
-pub(crate) use themes::Theme;
 #[cfg(test)]
 pub(crate) use zones::Place;
 pub(crate) use zones::Zone;
@@ -20,7 +18,19 @@ use crate::words::Language;
 
 const COUNTRY_TABLE: &str = "/usr/share/zoneinfo/iso3166.tab";
 const LOCALTIME: &str = "/etc/localtime";
-const THEMES_DIR: &str = "themes";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Theme {
+    pub(crate) id: String,
+    pub(crate) name: String,
+}
+
+pub(crate) struct Learned {
+    pub(crate) keyboards: Vec<CatalogKeyboard>,
+    pub(crate) zones: Vec<CatalogZone>,
+    pub(crate) locales: Vec<String>,
+    pub(crate) themes: Vec<CatalogTheme>,
+}
 
 pub(crate) struct Catalog {
     pub(crate) keyboards: Vec<Keyboard>,
@@ -34,12 +44,12 @@ pub(crate) struct Catalog {
 
 impl Catalog {
     #[must_use]
-    pub(crate) fn read(data: &Path, wifi: bool) -> Self {
+    pub(crate) fn read(wifi: bool) -> Self {
         Self {
             keyboards: Vec::new(),
             zones: Vec::new(),
             languages: LANGUAGES.to_vec(),
-            themes: themes::read_themes(&data.join(THEMES_DIR)),
+            themes: Vec::new(),
             countries: zones::countries_of(&fs::read_to_string(COUNTRY_TABLE).unwrap_or_default()),
             live_zone: fs::read_link(LOCALTIME)
                 .ok()
@@ -48,15 +58,30 @@ impl Catalog {
         }
     }
 
-    pub(crate) fn learn(
-        &mut self,
-        keyboards: Vec<CatalogKeyboard>,
-        zones: Vec<CatalogZone>,
-        locales: &[String],
-    ) {
-        self.keyboards = keyboards.into_iter().map(Keyboard::from).collect();
-        self.zones = zones::zones_of(zones, &self.countries);
-        self.languages = languages_of(locales);
+    pub(crate) fn learn(&mut self, learned: Learned) {
+        self.keyboards = learned.keyboards.into_iter().map(Keyboard::from).collect();
+        self.zones = zones::zones_of(learned.zones, &self.countries);
+        self.languages = languages_of(&learned.locales);
+        self.themes = learned
+            .themes
+            .into_iter()
+            .map(|theme| Theme {
+                id: theme.id,
+                name: theme.name,
+            })
+            .collect();
+    }
+
+    #[must_use]
+    pub(crate) fn keyboard_of(&self, layout: &str, variant: &str) -> Option<&Keyboard> {
+        self.keyboards
+            .iter()
+            .find(|keyboard| keyboard.layout == layout && keyboard.variant == variant)
+    }
+
+    #[must_use]
+    pub(crate) fn theme(&self, id: &str) -> Option<&Theme> {
+        self.themes.iter().find(|theme| theme.id == id)
     }
 
     #[must_use]

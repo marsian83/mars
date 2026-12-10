@@ -5,6 +5,7 @@ use std::time::Instant;
 use jiff::Timestamp;
 use mars_install_proto::ClientMsg;
 use mars_install_proto::EngineMsg;
+use mars_install_proto::ErrorAction;
 use mars_install_proto::PROTO;
 use mars_install_proto::Phase;
 use mars_install_proto::Request;
@@ -23,12 +24,14 @@ use super::pages::RepairForm;
 use super::pages::ReviewForm;
 use super::pages::UnfinishedForm;
 use super::pages::WifiForm;
+use super::pending::Asked;
 use super::pending::Pending;
 use super::pick::PickForm;
 use super::step::Step;
 use super::step::StepsShown;
 use super::step::steps;
 use crate::catalog::Catalog;
+use crate::catalog::Learned;
 use crate::engine_view::EngineView;
 use crate::input::Key;
 use crate::wifi::WifiCommand;
@@ -50,7 +53,7 @@ pub(crate) struct Flow {
     pub(super) locked: bool,
     pub(super) placed: bool,
     pub(super) next_id: u64,
-    pub(super) pending: BTreeMap<u64, Pending>,
+    pub(super) pending: BTreeMap<u64, Asked>,
     pub(super) effects: Vec<Effect>,
     pub(super) ticks: u64,
     pub(super) wall: Timestamp,
@@ -158,19 +161,26 @@ impl Flow {
         let was = self.watch_points();
         match msg {
             EngineMsg::Reply { id, refused } => {
-                if let Some(pending) = self.pending.remove(&id) {
-                    self.replied(pending, refused.as_ref());
+                if let Some(asked) = self.pending.remove(&id) {
+                    self.replied(asked, refused.as_ref());
                 }
             }
             EngineMsg::Catalog {
                 keyboards,
                 zones,
                 locales,
+                themes,
             } => {
-                self.catalog.learn(keyboards, zones, &locales);
+                self.catalog.learn(Learned {
+                    keyboards,
+                    zones,
+                    locales,
+                    themes,
+                });
                 if self.hello.at >= self.catalog.languages.len() {
                     self.hello.at = 0;
                 }
+                self.refill_from_catalog();
             }
             EngineMsg::SuggestedNames {
                 id,
@@ -192,12 +202,24 @@ impl Flow {
             self.effects.push(Effect::Quit);
             return;
         }
-        if self.stopped.is_some() || self.open_terminal_screen().is_some() {
+        if self.stopped.is_some() {
+            return;
+        }
+        if self.open_terminal_screen().is_some() {
+            if *key == Key::Enter && !self.busy() {
+                self.close_terminal();
+            }
             return;
         }
         if self.engine.in_control == Some(false) {
             if *key == Key::Enter {
                 self.send(Request::TakeControl, Pending::TakeControl);
+            }
+            return;
+        }
+        if *key == Key::CancelInstall {
+            if self.offers_cancel() && !self.busy() {
+                self.send(Request::Cancel, Pending::Cancel);
             }
             return;
         }
@@ -218,13 +240,27 @@ impl Flow {
 
     #[must_use]
     pub(super) fn busy(&self) -> bool {
-        self.engine.busy() || self.pending.values().any(Pending::holds_the_page)
+        self.engine.busy()
+            || self
+                .pending
+                .values()
+                .any(|asked| asked.pending.holds_the_page())
+    }
+
+    #[must_use]
+    pub(super) fn offers_cancel(&self) -> bool {
+        let failure_offers = self.failed()
+            && self
+                .failure_actions()
+                .contains(&ErrorAction::Cancel);
+        failure_offers || (self.locked && !self.failed() && self.engine.can_cancel())
     }
 
     pub(super) fn send(&mut self, request: Request, pending: Pending) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
-        self.pending.insert(id, pending);
+        let step = self.step;
+        self.pending.insert(id, Asked { pending, step });
         self.effects.push(Effect::Send(ClientMsg { id, request }));
         id
     }
@@ -315,6 +351,7 @@ impl Flow {
     }
 
     fn entered(&mut self) {
+        self.refill(self.step);
         match self.step {
             Step::Wifi => self.effects.push(Effect::Wifi(WifiCommand::Watch(true))),
             Step::Passphrase => self.passphrase_entered(),
