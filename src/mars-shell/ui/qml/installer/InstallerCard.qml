@@ -116,6 +116,36 @@ Glass {
             pageHeight: card.pageHeight
             face: InstallFinish { flow: card.flow }
         }
+        InstallStepSlot {
+            name: "repair"
+            pageHeight: card.pageHeight
+            face: InstallRepair { flow: card.flow }
+        }
+        InstallStepSlot {
+            name: "repairUnlock"
+            pageHeight: card.pageHeight
+            face: InstallRepairUnlock { flow: card.flow }
+        }
+        InstallStepSlot {
+            name: "repairActions"
+            pageHeight: card.pageHeight
+            face: InstallRepairActions { flow: card.flow }
+        }
+        InstallStepSlot {
+            name: "repairUndo"
+            pageHeight: card.pageHeight
+            face: InstallRepairUndo { flow: card.flow }
+        }
+        InstallStepSlot {
+            name: "repairReinstall"
+            pageHeight: card.pageHeight
+            face: InstallRepairReinstall { flow: card.flow }
+        }
+        InstallStepSlot {
+            name: "repairTask"
+            pageHeight: card.pageHeight
+            face: InstallRepairTask { flow: card.flow }
+        }
     }
 
     StepFooter {

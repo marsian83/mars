@@ -1223,6 +1223,7 @@ QtObject {
     readonly property int installerStrengthDebounceMs: 150
     readonly property int installerWifiRowsShown: 5
     readonly property int installerLostShown: 4
+    readonly property int installerUndoShown: 4
     readonly property int installerCopilotBurstMs: 50
     readonly property int installerCopilotHoldMs: 30
     readonly property int installerCopilotRecord: 1

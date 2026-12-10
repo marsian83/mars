@@ -9,43 +9,16 @@ InstallStep {
     readonly property var actions: failure.actions ?? []
     readonly property bool copyStopped: failure.step === "write_image"
     readonly property var changes: failure.disk_effect?.t === "changed_safely" ? failure.disk_effect.changes ?? [] : []
-    readonly property var logTargets: {
-        const found = []
-        for (const disk of flow.disks) {
-            if (!disk.removable && disk.transport !== "usb")
-                continue
-            for (const part of disk.partitions ?? []) {
-                const fs = part.contents?.kind === "filesystem" ? part.contents.fs : ""
-                if (["vfat", "exfat", "ext4"].includes(fs))
-                    found.push({ path: part.path, name: part.contents.label ? `${part.contents.label} (${disk.model})` : `${disk.model} · ${part.path}` })
-            }
-        }
-        return found
-    }
-
-    function saveLogFrom(button: Item): void {
-        if (logTargets.length === 0) {
-            flow.toast.offer(InstallerWords.finish.noStick)
-            Engine.send("rescan", {}, null)
-            return
-        }
-        flow.menu.under(button, logTargets.map(target => [target.name, () => page.saveLog(target)]), InstallerWords.finish.saveTo)
-    }
-    function saveLog(target: var): void {
-        Engine.send("save_log", { to: target.path }, (ok, reply) => {
-            page.flow.toast.offer(ok ? InstallerWords.finish.logSaved(target.name) : InstallerWords.finish.logFailed)
-        })
-    }
 
     title: shows === "fail" ? (copyStopped ? InstallerWords.finish.failCopy : InstallerWords.finish.failOther)
          : shows === "ready" ? InstallerWords.finish.ready : ""
-    line: shows === "fail" ? [InstallerCodeWords.errorLine(failure), InstallerCodeWords.stepLine(failure.step), InstallerCodeWords.effectLine(failure.disk_effect)].filter(text => text !== "").join(" ")
+    line: shows === "fail" ? InstallerCodeWords.failureLine(failure)
         : shows === "ready" ? InstallerWords.finish.readyLine(flow.encrypt) : ""
     backShown: false
     nextShown: shows === "ready" || (shows === "fail" && actions.includes("retry"))
     nextText: shows === "ready" ? InstallerWords.finish.restart : InstallerWords.finish.retry
     extraText: shows === "fail" ? InstallerWords.finish.saveLog : ""
-    onExtraClicked: button => saveLogFrom(button)
+    onExtraClicked: button => flow.saveLogFrom(button)
     onShowsChanged: if (shows === "ready") Engine.forgetRecoveryKey()
     onProceeded: {
         if (shows === "ready") {

@@ -18,6 +18,8 @@ InstallStep {
     nextTone: action === "remove" ? "danger" : ""
     nextEnabled: action !== "" && Engine.connected
     backShown: false
+    extraText: InstallerWords.repair.link
+    onExtraClicked: flow.startRepair()
     first: offers.length > 0 ? list : null
     onProceeded: {
         if (action === "remove" && !warned) {

@@ -318,6 +318,73 @@ QtObject {
         removeAnyway: "Remove them"
     })
 
+    readonly property var repair: ({
+        link: "Repair Mars",
+        title: "Repair Mars",
+        line: "Pick the Mars to repair. Nothing on the disk changes until you choose what to do.",
+        list: "Mars installs",
+        looking: "Looking for Mars on this computer's disks…",
+        none: "No Mars was found on this computer's disks.",
+        found: model => `Mars on the ${model}`,
+        encrypted: "Encrypted. You unlock it next.",
+        notEncrypted: "Not encrypted.",
+        open: "Open",
+        unlockTitle: model => `Unlock Mars on the ${model}`,
+        unlockLine: "Type the disk passphrase, or the recovery key if the passphrase is lost.",
+        secret: "Passphrase or recovery key",
+        unlock: "Unlock",
+        unlocking: "Unlocking…",
+        typeFirst: "Type the passphrase or the recovery key first.",
+        actionsTitle: "What should be repaired?",
+        actionsLine: model => `Mars on the ${model} is open. Pick what to do.`,
+        actionsList: "Repairs",
+        hibernated: "Mars is hibernated on this disk. Start Mars and shut it down first. Until then, only the log can be saved.",
+        leave: "Leave",
+        actions: {
+            fix_startup: "Fix start-up",
+            undo: "Undo to an earlier point",
+            reinstall: "Reinstall Mars, keep my files",
+            terminal: "Open a terminal in Mars",
+            save_log: "Save the log"
+        },
+        actionLines: {
+            fix_startup: "Makes Mars's start-up entry and boot images again. Use it when Mars no longer starts.",
+            undo: "Apps and system settings go back to how they were. Your files stay.",
+            reinstall: "A fresh copy of the system from this USB stick. Your files and accounts stay.",
+            terminal: "A command line inside Mars, as root, to fix something by hand.",
+            save_log: "Copies what happened to a USB stick, to share when asking for help."
+        },
+        next: {
+            fix_startup: "Fix start-up",
+            undo: "Continue",
+            reinstall: "Continue",
+            terminal: "Open terminal",
+            save_log: "Save the log"
+        },
+        undoTitle: "Undo to an earlier point",
+        undoLine: "Apps and system settings return to how they were at the point you pick. Your files in your home folder stay as they are.",
+        points: "Undo points",
+        noPoints: "There are no undo points on this Mars yet.",
+        restartNow: "Restart when it's set up",
+        restartNowSub: "Off: it happens the next time this computer starts.",
+        undoAndRestart: "Undo and restart",
+        undo: "Undo",
+        reinstallTitle: "Reinstall Mars and keep your files?",
+        reinstallLine: "The system is replaced with a fresh copy from this USB stick. Nothing is erased.",
+        stays: "Stays",
+        staysWhat: "Your files, and your accounts with their passwords",
+        replaced: "Replaced",
+        replacedWhat: "The system, and apps you added to it",
+        keptAside: "Kept aside",
+        keptAsideWhat: "The old system, as it was",
+        reinstall: "Reinstall",
+        taskWait: "Keep the computer on until this is done.",
+        restarting: "Restarting…",
+        restart: "Restart",
+        terminalOpen: "A terminal is open. Close it to come back here.",
+        terminalFailed: "The terminal couldn't open."
+    })
+
     readonly property var pick: ({
         suggested: "Suggested",
         searchAll: (count, noun) => `Search shows all ${count} ${noun}`,

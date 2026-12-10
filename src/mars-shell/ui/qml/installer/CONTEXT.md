@@ -48,6 +48,12 @@ it is on screen and keeps nothing itself: answers live in `InstallerFlow`. No pa
 | look | | sends `answer theme`; the whole window recolours as soon as a look is picked |
 | review | | sends `finish` |
 | finish | after finish, when the install fails, or after an unfinished install was finished | Restart, or Retry |
+| repair | the engine's phase is `repairing` (from "Repair Mars" on hello or unfinished) | opens the picked Mars: unlock, or `repair unlock` without a secret |
+| repairUnlock | the picked Mars is encrypted | sends `repair unlock{disk, secret}` |
+| repairActions | a Mars is unlocked | Fix start-up and Reinstall order a task; Undo and Reinstall go to their page first; Open a terminal; Save the log. Leave sends `repair leave` |
+| repairUndo | | sends `repair undo_to_snapshot{snapshot, when}` |
+| repairReinstall | | sends `repair reinstall_keep_files` |
+| repairTask | a task was ordered, or one is in the state | Restart once done |
 
 What decides each screen:
 
@@ -110,6 +116,28 @@ What decides each screen:
   changes (`changed_safely`) are listed. Save the log offers the FAT, exFAT or ext4 partitions
   on USB disks.
 
+**Repair** has its own steps: while the phase is `repairing` (or a repair step is shown) the step
+list is the repair one, with no dots. Back follows the repair, not the list: unlock goes to
+the list, undo and reinstall to the actions, a finished task to the actions; Back on the list
+sends `leave`, and the actions page leaves with its Leave button. When the phase leaves
+`repairing` the window jumps to unfinished (if the engine went back there) or hello. A window
+that starts mid-repair opens at the task, the actions or the list, by what `repair` holds.
+- The list shows the Mars installs found (`repair.found`), a spinner while `looking`.
+- Unlock is one password field for the passphrase or the recovery key; `wrong_secret` shows
+  under it and the field empties for another try. The secret lives only in the field.
+- A hibernated Mars (`unlocked.hibernated`) offers only Save the log, and the line says to
+  start Mars and shut it down.
+- Undo lists the newest `installerUndoShown` points (`undo_points`, newest first) with their
+  date in the live system's zone and the kernel; "Restart when it's set up" sends `when: now`,
+  and the window sends `restart` once the task is done.
+- Open a terminal runs `repair.terminal.argv` in `foot` (in the image as the rescue terminal,
+  drawn on the CPU), through `RepairTerminal`; sway's rule makes it full screen over the
+  installer, and the installer shows again when it closes. The window runs as `mars-live`, so
+  the command must be one that user may run: `nsenter` into the engine's namespace needs root,
+  which the engine has to provide.
+- The engine refuses `rescan` while repairing, so a USB stick plugged in after Repair started
+  isn't offered for the log until Repair is left.
+
 Keys everywhere: Tab moves through the page, then Back and Continue. Enter continues (when
 Continue is on), Escape goes back. Every control has an accessible name and role.
 
@@ -163,7 +191,7 @@ backoff, sends `hello{proto: 1, role: "gui"}` and `take_control`, and keeps:
 Read from the state: `phase`, `critical`. Requests sent: `plan`, `check_shrink`, `confirm`,
 `check_passphrase`, `answer` (language, keyboard, user, hostname, disk_passphrase, wifi,
 timezone, copilot_key, theme), `recovery_key_saved`, `finish`, `retry`, `unfinished`,
-`restart`, `save_log`, `rescan`. Not sent yet: `cancel`, `power_off`, `repair`, and
+`restart`, `save_log`, `rescan`, `repair`. Not sent yet: `cancel`, `power_off`, and
 `secure_boot_after_first_start`. A lost connection fails every waiting request with
 `refused{code: "disconnected"}`.
 
@@ -176,7 +204,7 @@ Wi-Fi failures. `InstallerCodeWords.qml` holds the words for the engine's codes,
 code family: disk refusals (`refusals`), request refusals (`refused`), answer problems
 (`problems`), what is still needed (`needs`), step errors (`errors`), the step a failure
 stopped in (`steps`), disk effects (`effects`), safe changes (`changes`) and partition contents
-(`contents`). A new engine code needs its words there; an unknown code falls back to a general
+(`contents`), undo points (`undoPoints`) and repair tasks (`jobs`). A new engine code needs its words there; an unknown code falls back to a general
 line.
 
 ## Files
@@ -189,11 +217,15 @@ line.
 - `*Page.qml`: one per step.
 - `InstallChoiceLine.qml`, `InstallOptionList.qml`, `InstallSearchPick.qml`, `InstallField.qml`, `InstallSwitchLine.qml`,
   `InstallDiskSize.qml`: the installer's lists, fields and controls, built from `qml/design`.
+- `InstallRepair*.qml`: the repair steps. `InstallerFlow` holds what they share: the picked
+  Mars, ordering a task, the restart after an undo, the terminal, and saving the log (also
+  used by finish).
 - `qml/design/parts/installer/StrengthMeter.qml`: the passphrase meter: four bars and a word;
   the first bar lights even at score 0, so "very weak" never reads as "not measured".
 - `src/installer/`: `main.cpp` (flags), `engineclient` (`Engine`), `installerlook` (`Look`:
   seeds the theme and corners topics), `installerhost` (`Host`: reduced motion, software
   rendering, whether Dictation fits), `catalog` (`Catalog`), `livekeyboard` (`LiveKeyboard`:
-  sway's layout, the Copilot key's device), `wifi` (`Wifi`), `zoneclock` (`Zones`: time, day and
+  sway's layout, the Copilot key's device), `repairterminal` (`RepairTerminal`: the repair
+  terminal), `wifi` (`Wifi`), `zoneclock` (`Zones`: time, day and
   UTC offset in a zone), `qrmatrix` (`QrMatrix`: QR modules from libqrencode, in-process, so the
   key never reaches a command line).

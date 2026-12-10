@@ -25,10 +25,20 @@ InstallStep {
     }
     onExtraClicked: Qt.quit()
 
-    Txt {
-        visible: !Engine.connected
-        role: "caption"
-        text: InstallerWords.hello.waiting
+    Column {
+        spacing: Tokens.gap
+
+        Txt {
+            visible: !Engine.connected
+            role: "caption"
+            text: InstallerWords.hello.waiting
+        }
+        Button {
+            kind: "link"
+            text: InstallerWords.repair.link
+            enabled: Engine.connected
+            onClicked: page.flow.startRepair()
+        }
     }
 
     PlanetFact {

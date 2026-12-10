@@ -23,7 +23,9 @@ QtObject {
         partition_created: () => "A partition for Mars was made.",
         partition_shrunk: change => `A partition shrank from ${Format.bytes(change.from_bytes)} to ${Format.bytes(change.to_bytes)}.`,
         file_added_to_esp: change => `A start-up file was added: ${change.path}`,
-        firmware_entry_added: () => "A start-up entry was added."
+        firmware_entry_added: () => "A start-up entry was added.",
+        startup_files_written: () => "Mars's start-up files were written again.",
+        system_set_aside: () => "The old system was kept aside, as it was."
     })
 
     readonly property var needs: ({
@@ -116,7 +118,39 @@ QtObject {
         answers_missing: "Some answers are still missing.",
         answersMissingOf: names => `Still missing: ${names}.`,
         not_offered: "That isn't offered here.",
-        step_failed: "A step failed."
+        step_failed: "A step failed.",
+        wrong_secret: "That passphrase or recovery key doesn't open this disk.",
+        mars_hibernated: "Mars is hibernated on this disk. Start Mars and shut it down first."
+    })
+
+    readonly property var undoPoints: ({
+        update: when => `Before the update of ${when}`,
+        install: when => `Before apps were added, ${when}`,
+        remove: when => `Before apps were removed, ${when}`,
+        undid: when => `Before you undid it, ${when}`
+    })
+
+    readonly property var jobs: ({
+        running: {
+            fix_startup: "Fixing start-up…",
+            undo_to_snapshot: "Setting up the undo…",
+            reinstall_keep_files: "Reinstalling Mars…"
+        },
+        done: {
+            fix_startup: "Start-up is fixed",
+            undo_to_snapshot: "The undo is set up",
+            reinstall_keep_files: "Mars is reinstalled"
+        },
+        doneLines: {
+            fix_startup: "Take out the USB stick, then restart.",
+            undo_to_snapshot: "It happens the next time this computer starts. Take out the USB stick, then restart.",
+            reinstall_keep_files: "Your files and accounts are where they were. Take out the USB stick, then restart."
+        },
+        failed: {
+            fix_startup: "Couldn't fix start-up",
+            undo_to_snapshot: "Couldn't set up the undo",
+            reinstall_keep_files: "Couldn't reinstall Mars"
+        }
     })
 
     readonly property var problems: ({
@@ -197,5 +231,16 @@ QtObject {
     }
     function effectLine(effect: var): string {
         return effects[effect?.t ?? ""] ?? ""
+    }
+    function failureLine(failure: var): string {
+        return [errorLine(failure), stepLine(failure?.step ?? ""), effectLine(failure?.disk_effect)].filter(text => text !== "").join(" ")
+    }
+    function undoPointTitle(point: var): string {
+        const when = Format.longDateTime(new Date(point.when * 1000))
+        const say = undoPoints[point.kind] ?? undoPoints.update
+        return say(when)
+    }
+    function kernelLine(kernel: string): string {
+        return `Kernel ${kernel}`
     }
 }
