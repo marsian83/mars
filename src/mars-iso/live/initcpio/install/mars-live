@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # The live layer (build-iso stages it with the installer's programs and sway at /run/mars-iso),
-# carried in the boot image, and what the hook needs to open the image through dm-verity.
+# carried in the boot image, and what the hook needs to open the image through dm-verity and
+# give the Btrfs seed in it a device to write to.
 
 build() {
     add_module dm-verity
+    add_module btrfs
+    add_module loop
     add_binary veritysetup
+    add_binary btrfs
     add_full_dir /run/mars-iso/layer '*' /run
     add_runscript
 }
 
 help() {
-    echo "Opens Mars's system image through dm-verity and lays the live layer over it."
+    echo "Opens Mars's system image through dm-verity, adds a device in memory to it and lays the live layer over it."
 }

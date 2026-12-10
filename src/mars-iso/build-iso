@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Packs the build root and the system image into a bootable ISO with mkarchiso. The root is used
-# as it is: mkarchiso's steps that would install packages into it, and its squashfs step (the
-# squashfs is the system image), are marked done, so it copies the boot files out and writes the
-# ISO. Then the EFI side is redone for Secure Boot, and the result is checked.
+# Packs the system image and the live boot files into a bootable ISO with mkarchiso. mkarchiso
+# works on its own folder (WORK/pack), whose "airootfs" holds only what it copies out: the live
+# kernel and boot image made here, os-release, and the boot loaders' files. Its steps that would
+# install packages or make the squashfs (the squashfs is the system image) are marked done. The
+# build root is only read, in read-only containers. Then the EFI side is redone for Secure Boot,
+# and the result is checked.
 #   build-iso MOK_KEY MOK_CERT     as root, after build-root and build-image (WORK, OUT: lib.sh)
 # MOK_KEY and MOK_CERT: the long-lived Machine Owner Key that signs the boot image (the dev pair:
 # make-dev-keys). The builder needs archiso, mkinitcpio-archiso and syslinux (their files are
@@ -15,6 +17,11 @@ mok_key=$(realpath "${1:?usage: build-iso MOK_KEY MOK_CERT}")
 mok_cert=$(realpath "${2:?usage: build-iso MOK_KEY MOK_CERT}")
 profile=$work/profile
 live=$work/live
+# mkarchiso's work folder and its "airootfs", made fresh each run; the live kernel and boot image,
+# kept outside it (mkarchiso empties its airootfs's /boot)
+pack=$work/pack
+pack_root=$pack/x86_64/airootfs
+live_boot=$work/live-boot
 bin=$work/installer-bin
 shim=/usr/share/shim-signed
 stub=$root/usr/lib/systemd/boot/efi/linuxx64.efi.stub
@@ -29,7 +36,7 @@ shim_generation=4
 need_root
 [ -e "$work/built-root" ] || die "no finished root in $work (run build-root)"
 [ -e "$work/built-image" ] || die "no system image in $work (run build-image)"
-need_tools mkarchiso ukify sbsign sbverify objcopy mcopy mdel mdir mdeltree mmd mlabel openssl xorriso bsdtar veritysetup
+need_tools mkarchiso ukify sbsign sbverify objcopy mcopy mdel mdir mdeltree mmd mlabel openssl xorriso bsdtar veritysetup pacman
 installed=$(pacman -Q archiso | cut -d' ' -f2)
 [[ $installed == "$archiso_version"-* ]] || die "archiso $installed; this script knows $archiso_version"
 echo "$archiso_hook_sha256  /usr/lib/initcpio/hooks/archiso" | sha256sum -c --quiet - ||
@@ -57,18 +64,33 @@ openssl x509 -in "$mok_cert" -outform DER -out "$mok_cer"
 
 # The live layer, staged from the bundle's commit: its units and scripts, the installer's
 # programs (build-image), and sway with what it needs that the image lacks (build-root fetched
-# them), unpacked; with archiso's boot hooks from the builder beside mars-live's
+# them); with archiso's boot hooks from the builder beside mars-live's
 rm -rf "$live"
 cp -a "$src/src/mars-iso/live" "$live"
 install -d "$live/layer/usr/lib/mars-installer"
 for program in mars-installd mars-installer-text; do
   install -m 0755 "$bin/$program" "$live/layer/usr/lib/mars-installer/$program"
 done
+# sway is installed by pacman into a staging root that holds the image's package database, so
+# what it needs from the image counts as there, and the live system's database lists what the
+# layer adds. Arch's signatures are checked (the builder's keyring); no install scripts run
 compgen -G "$work/live-packages/*.pkg.tar.zst" >/dev/null || die "no sway packages in $work/live-packages"
-for package in "$work"/live-packages/*.pkg.tar.zst; do
-  bsdtar -xpf "$package" -C "$live/layer" --exclude '.*' --exclude 'usr/share/man' \
-    --exclude 'usr/share/doc' --exclude 'usr/share/licenses'
+stage=$work/live-stage
+rm -rf "$stage"
+install -d "$stage/var/lib/pacman"
+cp -a "$root/var/lib/pacman/local" "$stage/var/lib/pacman/local"
+mapfile -t image_db < <(ls "$stage/var/lib/pacman/local")
+printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required DatabaseOptional' 'LocalFileSigLevel = Required' \
+  'NoExtract = usr/share/man/* usr/share/doc/* usr/share/licenses/* usr/share/info/*' >"$work/live-pacman.conf"
+pacman --config "$work/live-pacman.conf" --root "$stage" --dbpath "$stage/var/lib/pacman" \
+  --cachedir "$work/live-packages" --logfile /dev/null --hookdir "$stage/no-hooks" \
+  -U --noconfirm --noscriptlet --needed --noprogressbar -- "$work"/live-packages/*.pkg.tar.zst
+for entry in "${image_db[@]}"; do
+  rm -rf "${stage:?}/var/lib/pacman/local/$entry"
 done
+rm -rf "$stage/no-hooks"
+cp -a "$stage/." "$live/layer/"
+rm -rf "$stage"
 [ -x "$live/layer/usr/bin/sway" ] || die "the live layer has no sway"
 for name in archiso archiso_loop_mnt; do
   install -m 0644 "/usr/lib/initcpio/hooks/$name" "$live/initcpio/hooks/$name"
@@ -82,46 +104,54 @@ while read -r program; do
   present "$program" || die "the live units start $program, which neither the live layer nor the image has"
 done < <(sed -n 's/^Exec[A-Za-z]*=[-+@!:]*\(\/[^ ]*\).*/\1/p' "$live"/layer/etc/systemd/system/*.service \
   "$live"/layer/etc/systemd/system/*.d/*.conf | sort -u)
-# What the live setup binds for the graphical installer (a missing one fails its boot with
-# that reason; here it fails the build)
-wallpaper=$(sed -n 's/^default_wallpaper = "\(.*\)"$/\1/p' "$root/home/$user/stow/theme/schemes/mars.toml")
-for path in "home/$user/.local/bin/mars-ui" "home/$user/stow/theme/schemes" \
-  "home/$user/stow/mars/.local/share/mars/welcome" "usr/share/mars/wallpapers/$wallpaper"; do
-  [ -n "$wallpaper" ] && [ -e "$root/$path" ] || die "the live setup needs /$path, which the image lacks"
-done
+# What the live setup binds for the graphical installer, asked of the live setup itself on the
+# image's root (a missing one fails its boot with that reason; here it fails the build)
+in_root --read-only --bind-ro="$live:/run/mars-iso" /run/mars-iso/layer/usr/lib/mars-live/setup --check ||
+  die "the image lacks what the live setup binds for the graphical installer"
 
-# The live boot image: mkinitcpio and its hooks are the root's own, run in a container that sees
-# the staged live folder. The root's /boot then holds this kernel and this boot image only, so
-# nothing older (a fallback image) reaches the ISO
-in_root /usr/bin/bash -c 'find /boot -mindepth 1 -delete && cp "/usr/lib/modules/$1/vmlinuz" /boot/vmlinuz-linux-zen' bash "$kernel"
-in_root --bind-ro="$live:/run/mars-iso" /usr/bin/mkinitcpio -c /run/mars-iso/mkinitcpio.conf \
-  -D /run/mars-iso/initcpio -D /usr/lib/initcpio -k "$kernel" -g /boot/initramfs-linux-zen.img
-rm -rf "$work/x86_64/boot"
-# syslinux's BIOS files, where mkarchiso reads them: the root is only packed from now on (the
-# image was made from it already)
-install -d "$root/usr/lib/syslinux"
-rm -rf "$root/usr/lib/syslinux/bios"
-cp -a /usr/lib/syslinux/bios "$root/usr/lib/syslinux/bios"
+# The live kernel and boot image: mkinitcpio and its hooks are the root's own, run in a
+# read-only container that sees the staged live folder and writes only the boot image, here
+rm -rf "$live_boot"
+install -d "$live_boot"
+[[ -f $root/usr/lib/modules/$kernel/vmlinuz && ! -L $root/usr/lib/modules/$kernel/vmlinuz ]] ||
+  die "the root's kernel is not a plain file"
+install -m 0644 "$root/usr/lib/modules/$kernel/vmlinuz" "$live_boot/vmlinuz-linux-zen"
+in_root --read-only --bind-ro="$live:/run/mars-iso" --bind="$live_boot:/run/mars-iso-boot" \
+  /usr/bin/mkinitcpio -c /run/mars-iso/mkinitcpio.conf -D /run/mars-iso/initcpio -D /usr/lib/initcpio \
+  -k "$kernel" -g /run/mars-iso-boot/initramfs-linux-zen.img
+[ -s "$live_boot/initramfs-linux-zen.img" ] || die "mkinitcpio made no live boot image"
 
 "$here/boot-entries" "$profile" "$root" "$roothash"
 
-# mkarchiso skips each step it left a stamp for: a pack runs them all again, except those that
-# would install into the root, which is ready (copying a custom airootfs, pacstrap, skel) and the
-# squashfs (the system image, with no checksum or signature beside it: dm-verity covers it). The
-# ISO itself waits for the EFI partition below: its step is marked done until then. build_date
-# goes too: mkarchiso keeps the first pack's date in it, and so its version and file name
-rm -f "$work"/base.* "$work"/build.* "$work"/iso.* "$work/build_date"
-for step in base._make_custom_airootfs base._make_packages base._make_customize_airootfs \
-  base._mkairootfs_squashfs base._prepare_airootfs_image iso._build_iso_image; do
-  touch "$work/$step"
+# mkarchiso's airootfs: only the files its boot steps copy out, each a plain file of the root's
+# (a link could lead out of it) or the builder's syslinux
+rm -rf "$pack"
+install -d "$pack_root/boot" "$pack_root/etc" "$pack_root/usr/lib/syslinux" "$pack_root/usr/lib/systemd/boot/efi" \
+  "$pack_root/usr/share/hwdata" "$pack_root/usr/lib/modules/$kernel"
+install -m 0644 "$live_boot/vmlinuz-linux-zen" "$live_boot/initramfs-linux-zen.img" "$pack_root/boot/"
+for file in etc/os-release usr/lib/systemd/boot/efi/systemd-bootx64.efi usr/share/hwdata/pci.ids \
+  "usr/lib/modules/$kernel/modules.alias"; do
+  [[ -f $root/$file && ! -L $root/$file ]] || die "/$file is not a plain file in the root"
+  install -m 0644 "$root/$file" "$pack_root/$file"
 done
+cp -a /usr/lib/syslinux/bios "$pack_root/usr/lib/syslinux/bios"
+
+# mkarchiso skips each step it finds a stamp for: here those that would install into its
+# airootfs (a custom airootfs, pacstrap, skel), the package list (written below from the
+# image's database) and the squashfs (the system image, with no checksum or signature beside it:
+# dm-verity covers it). The ISO itself waits for the EFI partition below: its step is marked done
+# until then. Its dates, label and ISO UUID come from SOURCE_DATE_EPOCH (lib.sh)
+install -d "$pack/iso/$install_dir"
+for step in base._make_custom_airootfs base._make_packages base._make_customize_airootfs base._make_pkglist \
+  base._mkairootfs_squashfs base._prepare_airootfs_image iso._build_iso_image; do
+  touch "$pack/$step"
+done
+pacman -Q --root "$root" >"$pack/iso/$install_dir/pkglist.x86_64.txt"
 # The live root is the system image itself, where archiso looks for its squashfs, with its hash
 # tree, the package store and the manifest beside it
-rm -rf "${work:?}/iso/$install_dir/store" "$work/iso/$install_dir/x86_64"
-install -d "$work/iso/$install_dir"
-cp -al --remove-destination "$work/medium/." "$work/iso/$install_dir/"
+cp -al "$work/medium/." "$pack/iso/$install_dir/"
 install -d "$out"
-pack() { mkarchiso -v -w "$work" -o "$out" "$profile"; }
+pack() { mkarchiso -v -w "$pack" -o "$out" "$profile"; }
 pack
 
 # Secure Boot: shim starts the one file next to it named grubx64.efi, here a UKI (kernel,
@@ -136,17 +166,15 @@ pack
 # one way in on UEFI (32-bit UEFI loses its way in: Mars needs 64-bit firmware). The ISO 9660
 # side keeps the kernel and boot image for BIOS.
 uki=$work/mars-live.efi
-esp=$work/efiboot.img
-entry=$work/loader/entries/01-archiso-linux.conf
+esp=$pack/efiboot.img
+entry=$pack/loader/entries/01-archiso-linux.conf
 [ -f "$esp" ] && [ -f "$entry" ] || die "mkarchiso left no EFI partition or boot entry to build on"
 cmdline=$(sed -n 's/^options *//p' "$entry")
 [[ $cmdline == *archisosearchuuid=* && $cmdline == *"mars.verity=$roothash"* ]] ||
   die "the boot entry's command line lacks the ISO's UUID or the root hash: $cmdline"
-for file in "$root/boot/vmlinuz-linux-zen" "$root/boot/initramfs-linux-zen.img" "$root/etc/os-release" "$stub"; do
-  [[ -f $file && ! -L $file ]] || die "$file is not a plain file"
-done
-ukify build --linux "$root/boot/vmlinuz-linux-zen" --initrd "$root/boot/initramfs-linux-zen.img" \
-  --cmdline "$cmdline lockdown=integrity" --stub "$stub" --os-release "@$root/etc/os-release" \
+[[ -f $stub && ! -L $stub ]] || die "$stub is not a plain file"
+ukify build --linux "$live_boot/vmlinuz-linux-zen" --initrd "$live_boot/initramfs-linux-zen.img" \
+  --cmdline "$cmdline lockdown=integrity" --stub "$stub" --os-release "@$pack_root/etc/os-release" \
   --signtool sbsign --secureboot-private-key "$mok_key" --secureboot-certificate "$mok_cert" \
   --output "$uki"
 on_exit 'rm -f "$uki"'
@@ -165,13 +193,13 @@ mcopy -o -i "$esp" "$shim/mmx64.efi" ::/EFI/BOOT/mmx64.efi
 mcopy -o -i "$esp" "$uki" ::/EFI/BOOT/grubx64.efi
 mcopy -o -i "$esp" "$mok_cer" ::/mok.cer
 mlabel -i "$esp" ::MARS_EFI
-rm -rf "$work/iso/loader" "$work/iso/EFI" "$work"/iso/shell*.efi "$work/iso/boot/memtest86+"
-install -d "$work/iso/EFI/BOOT"
-install -m 0644 "$shim/shimx64.efi" "$work/iso/EFI/BOOT/BOOTx64.EFI"
-install -m 0644 "$shim/mmx64.efi" "$work/iso/EFI/BOOT/mmx64.efi"
-install -m 0644 "$uki" "$work/iso/EFI/BOOT/grubx64.efi"
-install -m 0644 "$mok_cer" "$work/iso/mok.cer"
-rm -f "$work"/build.* "$work"/iso.*
+rm -rf "$pack/iso/loader" "$pack/iso/EFI" "$pack"/iso/shell*.efi "$pack/iso/boot/memtest86+"
+install -d "$pack/iso/EFI/BOOT"
+install -m 0644 "$shim/shimx64.efi" "$pack/iso/EFI/BOOT/BOOTx64.EFI"
+install -m 0644 "$shim/mmx64.efi" "$pack/iso/EFI/BOOT/mmx64.efi"
+install -m 0644 "$uki" "$pack/iso/EFI/BOOT/grubx64.efi"
+install -m 0644 "$mok_cer" "$pack/iso/mok.cer"
+rm -f "$pack"/build.* "$pack"/iso.*
 pack
 
 # The ISO as built, checked: BIOS's entries kept their words (an older archiso dropped them), the

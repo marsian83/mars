@@ -53,7 +53,7 @@ _Avoid_: root image, airootfs (archiso's file name for it), disk image
 **Live layer**:
 The files only the live system has (installer units, the mars-live account, the live hostname),
 carried in the boot image and laid over the system image at each start. Never part of an install.
-_Avoid_: overlay (that is the copy-on-write layer archiso makes), live root
+_Avoid_: overlay (the live root is the system image with a device in memory added), live root
 
 **Package store**:
 The pacman repository on the ISO beside the system image: the packages only some machines need

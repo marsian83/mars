@@ -4,7 +4,7 @@
 [Unit]
 Description=Mars live system: its accounts and the live user's password
 DefaultDependencies=no
-After=local-fs.target systemd-sysusers.service systemd-tmpfiles-setup.service home.mount
+After=local-fs.target systemd-sysusers.service systemd-tmpfiles-setup.service
 Before=sysinit.target systemd-user-sessions.service
 Conflicts=shutdown.target
 Before=shutdown.target

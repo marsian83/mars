@@ -16,12 +16,10 @@ raw=$work/image/airootfs.img
 medium=$work/medium
 installer=$src/src/mars-installer
 bin=$work/installer-bin
-# The holes after the file system (below): how far the live root can grow
-live_room=$((6 * 1024 * 1024 * 1024))
 
 need_root
 [ -e "$work/built-root" ] || die "no finished root in $work (run build-root)"
-need_tools mkfs.btrfs repo-add mksquashfs minisign veritysetup cargo
+need_tools mkfs.btrfs btrfstune repo-add mksquashfs minisign veritysetup cargo
 compgen -G "$store/*.pkg.tar.zst" >/dev/null || die "the package store $store is empty"
 
 # The installer's programs and the seal tool, built from the bundle's commit: the engine carries
@@ -34,39 +32,22 @@ for program in mars-installd mars-installer-text mars-image-seal; do
 done
 seal=$bin/mars-image-seal
 
-# What an installed disk needs that setup.sh doesn't install: the undo (its boot image hook) and
-# the boot splash. Then the image's own settings: systemd's boot image, so sd-encrypt asks for
-# the disk passphrase and Plymouth draws the prompt (mars.conf, read after it, still leaves kms
-# out where xe is the only driver); sbctl keeping its keys in @boot-state, which undo never rolls
-# back; no documentation, and none from later updates either
-# (NoExtract); Hyprland's own wallpapers, which Mars never shows
+# What an installed disk needs that setup.sh doesn't install: the undo, with the boot image
+# settings that run its hook (root/apply.sh keeps that file current on an installed machine once
+# the undo is there, so the image and a machine set up later hold the same one). Every other
+# setting an installed disk has came from setup.sh's root/apply.sh in build-root. Then no
+# documentation (Mars's pacman.conf keeps later updates from bringing it back) and Hyprland's own
+# wallpapers, which Mars never shows
 in_root --pipe /usr/bin/bash -s -- "/home/$user/stow" <<'IMAGE'
 set -euo pipefail
 repo=$1
 make -C "$repo/src/mars-undo" install DESTDIR=/
-make -C "$repo/src/mars-plymouth" install DESTDIR=/
-cat >/etc/mkinitcpio.conf.d/00-mars-installed.conf <<'EOF'
-HOOKS=(base systemd plymouth autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt mars-undo filesystems fsck)
-EOF
-install -d /etc/sbctl
-cat >/etc/sbctl/sbctl.conf <<'EOF'
-landlock: true
-keydir: /var/lib/mars-boot/sbctl/keys
-guid: /var/lib/mars-boot/sbctl/GUID
-files_db: /var/lib/mars-boot/sbctl/files.json
-bundles_db: /var/lib/mars-boot/sbctl/bundles.json
-EOF
-install -d /etc/plymouth
-printf '[Daemon]\nTheme=mars\nShowDelay=0\n' >/etc/plymouth/plymouthd.conf
-no_extract='usr/share/doc/* usr/share/gtk-doc/* usr/share/info/* usr/share/hypr/wall*.png'
-if ! grep -qs '^NoExtract' /etc/pacman.d/local.conf; then
-  printf '[options]\nNoExtract = %s\n' "$no_extract" >>/etc/pacman.d/local.conf
-fi
+install -Dm644 "$repo/root/etc/mkinitcpio.conf.d/00-mars-installed.conf" /etc/mkinitcpio.conf.d/00-mars-installed.conf
+grep -q '^NoExtract' /etc/pacman.conf || { echo "build-image: /etc/pacman.conf is not Mars's" >&2; exit 1; }
 cd /
-for path in $no_extract; do
-  rm -rf -- /$path
+for path in usr/share/doc/* usr/share/gtk-doc/* usr/share/info/* usr/share/hypr/wall*.png; do
+  rm -rf -- "/$path"
 done
-ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 IMAGE
 
 # The layout's subvolumes (INSTALLER-layout section 3): what the root has for each moves into
@@ -76,6 +57,7 @@ rm -rf "$tree"
 install -d "$tree"
 on_exit 'rm -rf "$tree"'
 cp -a --reflink=auto "$root" "$tree/@"
+[ -d "$tree/@/var/lib/mars-boot" ] || die "the root has no /var/lib/mars-boot (build-root makes it)"
 subvolume_of() {
   local path=$1 subvolume=$2
   mv "$tree/@/$path" "$tree/$subvolume"
@@ -84,30 +66,55 @@ subvolume_of() {
 subvolume_of home @home
 subvolume_of var/cache @cache
 subvolume_of var/log @log
+subvolume_of var/lib/mars-boot @boot-state
 install -d -m 0755 "$tree/@snapshots" "$tree/@swap" "$tree/@/.snapshots" "$tree/@/swap" "$tree/@/efi"
-install -d -m 0700 "$tree/@boot-state" "$tree/@/var/lib/mars-boot"
 find "$tree/@log" -type f -delete
 # /boot is empty: the installer makes the installed system's boot image there
 for dir in "$tree/@cache/pacman/pkg" "$tree/@/boot" "$tree/@/var/tmp" "$tree/@/tmp"; do
   if [ -d "$dir" ]; then find "$dir" -mindepth 1 -delete; fi
 done
-rm -rf "$tree/@/var/lib/pacman/sync" "$tree/@/var/lib/systemd/random-seed"
-# the id is made at first start, on each machine (machine-id(5))
+rm -rf "$tree/@/var/lib/pacman/sync"
+# What every booted system makes for itself, reset as Arch's own images do: the machine's id
+# (made at first start, machine-id(5)), the random seed, and pacman's keyring, whose secret key
+# signs the trust in Arch's keys (mars-pacman-keyring.service makes one at first start, on the
+# live system and on each installed one)
 echo uninitialized >"$tree/@/etc/machine-id"
+rm -rf "$tree/@/var/lib/systemd/random-seed" "$tree/@/etc/pacman.d/gnupg"
+
+# Any other per-machine state stops the build: two machines installed from one image must not
+# share an identity or a secret. Something the build ran made it: keep that from running in
+# the build (build-root), rather than deleting what it left
+per_machine=(@/etc/ssh/ssh_host_* @/var/lib/systemd/credential.secret @/var/lib/systemd/tpm2-srk-public-key.*
+  @/var/lib/dbus/machine-id @/root/.ssh/* @/root/.gnupg "@home/$user/.ssh/*" "@home/$user/.gnupg"
+  "@home/$user/.local/share/keyrings/*" "@home/$user/.local/state/mars-link" @/var/lib/iwd/* @/var/lib/bluetooth/*
+  @/etc/wireguard/* @boot-state/sbctl/keys)
+found=()
+for pattern in "${per_machine[@]}"; do
+  for path in "$tree"/$pattern; do
+    if [ -e "$path" ] && ! { [ -L "$path" ] && [ "$(readlink "$path")" = /etc/machine-id ]; }; then
+      found+=("/${path#"$tree"/}")
+    fi
+  done
+done
+[ "${#found[@]}" = 0 ] || die "the image would carry per-machine state: ${found[*]}"
 
 # Built at zstd 15 (the level costs only build time; files the installed system writes later get
 # level 1) and shrunk to its contents: the installer grows it to the disk. Metadata single, not
-# DUP: a second copy of every metadata block would ride on the ISO for nothing. Then holes after
-# the file system: nearly free in the squashfs (a block that is all zeros is not stored), and
-# the room the live root grows into at boot (mars-live-grow.service), which the file system,
-# shrunk, doesn't cover
+# DUP: a second copy of every metadata block would ride on the ISO for nothing. Its UUID and its
+# files' times come from the commit (lib.sh). Then a seed: Btrfs mounts it read-only, and the
+# live system adds a device in memory to it at boot (the mars-live hook), where every write goes
+# while the image stays as built. The installer's writer copies the medium's sealed image, not
+# the live root, and clears the seed flag on the copy it writes
 install -d "$work/image"
 rm -f "$raw"
+find "$tree" -newermt "@$SOURCE_DATE_EPOCH" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 truncate -s "$(($(du -sb "$tree" | cut -f1) * 2))" "$raw"
 mkfs.btrfs --quiet --rootdir "$tree" --compress zstd:15 --shrink --metadata single --features block-group-tree \
+  --uuid "$(derived_uuid btrfs)" \
   --subvol default:@ --subvol rw:@home --subvol rw:@snapshots --subvol rw:@log --subvol rw:@cache \
   --subvol rw:@swap --subvol rw:@boot-state "$raw"
-truncate -s "+$live_room" "$raw"
+btrfstune -S1 "$raw"
+touch -d "@$SOURCE_DATE_EPOCH" "$raw"
 rm -rf "$tree"
 
 # The machine packages (graphics, by maker) as a pacman repository the installer adds from: each
@@ -131,6 +138,7 @@ rm -f "$raw"
 sfs=$medium/x86_64/airootfs.sfs
 data_blocks=$(($(stat -c %s "$sfs") / 4096))
 roothash=$(veritysetup format --data-block-size=4096 --hash-block-size=4096 --data-blocks="$data_blocks" \
+  --salt="$(derived_id verity-salt)" --uuid="$(derived_uuid verity)" \
   "$sfs" "$medium/x86_64/airootfs.verity" | sed -n 's/^Root hash:[[:space:]]*//p')
 [[ $roothash =~ ^[0-9a-f]{64}$ ]] || die "veritysetup gave no root hash"
 echo "$roothash" >"$work/roothash"

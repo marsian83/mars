@@ -17,6 +17,28 @@ root=$work/x86_64/airootfs
 user=mars
 script=${0##*/}
 
+# One commit builds one ISO, byte for byte where the tools allow: every date the build writes is
+# the commit's time (mkarchiso, xorriso, mksquashfs and the file times in the image read
+# SOURCE_DATE_EPOCH), and every id it would make up comes from the commit's hash (derived_id)
+if [ -d "$src/.git" ]; then
+  commit=$(git -C "$src" rev-parse --verify HEAD)
+  SOURCE_DATE_EPOCH=$(git -C "$src" log -1 --format=%ct HEAD)
+  export SOURCE_DATE_EPOCH
+fi
+
+# derived_id WHAT: 64 hex digits, the same for the same commit and WHAT
+derived_id() {
+  [ -n "${commit:-}" ] || die "no checked-out commit in $src"
+  printf '%s %s' "$commit" "$1" | sha256sum | cut -c1-64
+}
+
+# derived_uuid WHAT: a version 4 UUID made from derived_id WHAT
+derived_uuid() {
+  local id
+  id=$(derived_id "$1")
+  echo "${id:0:8}-${id:8:4}-4${id:13:3}-8${id:17:3}-${id:20:12}"
+}
+
 die() {
   echo "$script: $*" >&2
   exit 1

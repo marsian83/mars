@@ -2,13 +2,22 @@
 # What the live system has beyond the system image, made at each start: the image carries no
 # live account changes, so an install never inherits them. The installers require this; when
 # something they need is missing, the reason shows on the splash and above tty1's login prompt.
+#   setup           at each start (mars-live-setup.service)
+#   setup --check   only checks that this root has what the graphical installer binds, and says
+#                   what it lacks (build-iso, in a container on the image's root)
 set -eu
 PATH=/usr/bin
 home=/home/mars
 data=/usr/share/mars/installer
 scheme=$home/stow/theme/schemes/mars.toml
+check=
+[ "${1:-}" != --check ] || check=1
 
 fail() {
+  if [ -n "$check" ]; then
+    echo "mars-live setup: the image lacks what the graphical installer binds: $1" >&2
+    exit 1
+  fi
   reason="Mars can't start its installer: $1. Make the USB stick again from a release."
   echo "mars-live setup: $1" >&2
   plymouth display-message --text="$reason" 2>/dev/null || true
@@ -16,6 +25,24 @@ fail() {
   printf '%s\n\n' "$reason" >/run/issue.d/50-mars-live.issue
   exit 1
 }
+
+# The graphical installer is the image's own mars-ui, run as mars-live: bind mounts show it and
+# the data it reads under /usr, where mars-live can reach them, without a second copy on the
+# medium. Mars's wallpaper is the only one a theme ships with (its scheme's default_wallpaper);
+# the others show their colours. This is the one list of them: build-iso checks it with --check
+check_binds() {
+  [ -f "$scheme" ] || fail "$scheme is missing"
+  wallpaper=$(sed -n 's/^default_wallpaper = "\(.*\)"$/\1/p' "$scheme")
+  [ -n "$wallpaper" ] || fail "$scheme names no default_wallpaper"
+  wallpaper=/usr/share/mars/wallpapers/$wallpaper
+  for source in "$home/.local/bin/mars-ui" "$home/stow/theme/schemes" "$home/stow/mars/.local/share/mars/welcome" "$wallpaper"; do
+    [ -e "$source" ] || fail "$source is missing"
+  done
+}
+if [ -n "$check" ]; then
+  check_binds
+  exit 0
+fi
 
 systemd-sysusers /etc/sysusers.d/mars-live.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/mars-live.conf
@@ -29,17 +56,7 @@ if [ -f "$settings" ]; then
   sed -i 's/^off = \["dictation"\]$/off = ["dictation", "depth"]/' "$settings"
 fi
 
-# The graphical installer is the image's own mars-ui, run as mars-live: bind mounts show it and
-# the data it reads under /usr, where mars-live can reach them, without a second copy on the
-# medium. Mars's wallpaper is the only one a theme ships with (its scheme's default_wallpaper);
-# the others show their colours.
-[ -f "$scheme" ] || fail "$scheme is missing"
-wallpaper=$(sed -n 's/^default_wallpaper = "\(.*\)"$/\1/p' "$scheme")
-[ -n "$wallpaper" ] || fail "$scheme names no default_wallpaper"
-wallpaper=/usr/share/mars/wallpapers/$wallpaper
-for source in "$home/.local/bin/mars-ui" "$home/stow/theme/schemes" "$home/stow/mars/.local/share/mars/welcome" "$wallpaper"; do
-  [ -e "$source" ] || fail "$source is missing"
-done
+check_binds
 bind() {
   if [ -d "$1" ]; then
     install -d "$2"

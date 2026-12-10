@@ -42,6 +42,11 @@ build_features='off = ["dictation", "depth"]'
 install -d "${settings%/*}"
 printf '[features]\n%s\n' "$build_features" >"$settings"
 arch-chroot "$root" chown -R "$user:$user" "/home/$user/stow" "/home/$user/.config"
+# The root is an installed disk's, as root/apply.sh sees it: @boot-state's mount point (build-image
+# makes it the subvolume), where sbctl keeps its keys, and the boot splash's theme, which
+# Plymouth's settings name. apply.sh then gives the image what it gives an installed machine
+install -d -m 0700 "$root/var/lib/mars-boot"
+arch-chroot "$root" make -s -C "/home/$user/stow/src/mars-plymouth" install DESTDIR=/
 
 stop() {
   machinectl poweroff "$machine" 2>/dev/null || machinectl terminate "$machine" 2>/dev/null || true
@@ -65,7 +70,9 @@ wait_for 120 "the container never booted" booted
 # machinectl shell doesn't pass the exit status on: the run leaves it in a file
 status=$root/home/$user/.mars-iso-setup-status
 rm -f "$status"
-machinectl shell "$user@$machine" /usr/bin/bash -lc 'cd ~/stow && ./setup.sh; echo $? >~/.mars-iso-setup-status'
+# MARS_IMAGE_BUILD: setup.sh waits for every build it would leave running (the container powers
+# off after it) and starts no daemon that would make per-machine state (build-image checks)
+machinectl shell "$user@$machine" /usr/bin/bash -lc 'cd ~/stow && MARS_IMAGE_BUILD=1 ./setup.sh; echo $? >~/.mars-iso-setup-status'
 setup_status=$(cat "$status" 2>/dev/null || echo none)
 rm -f "$status"
 [ "$setup_status" = 0 ] || die "setup.sh failed (status $setup_status)"
@@ -116,14 +123,14 @@ grep -qxF "$build_features" "$settings" || die "setup.sh changed the [features] 
 sed -i 's/^off = \["dictation", "depth"\]$/off = ["dictation"]/' "$settings"
 
 # Caches go whole, but for setup.sh's record of what it has done (~/.cache/mars/setup), so the
-# first run on an installed machine doesn't rebuild what is installed. The ssh keys the
-# container made go too. Removed from inside the root, where an absolute link in it leads
+# first run on an installed machine doesn't rebuild what is installed. Removed from inside the
+# root, where an absolute link in it leads. Per-machine state is not removed here: build-image
+# refuses an image that has any
 in_root /usr/bin/bash -c '
   set -e
   home=/home/$1
   if [ -d "$home/.cache" ]; then find "$home/.cache" -mindepth 1 -maxdepth 1 ! -name mars -exec rm -rf {} +; fi
   if [ -d "$home/.cache/mars" ]; then find "$home/.cache/mars" -mindepth 1 -maxdepth 1 ! -name setup -exec rm -rf {} +; fi
-  rm -rf "$home/.cargo/registry" "$home/.cargo/git" "$home/.local/state/mars/models" /root/.cache
-  rm -f /etc/ssh/ssh_host_*' bash "$user"
+  rm -rf "$home/.cargo/registry" "$home/.cargo/git" "$home/.local/state/mars/models" /root/.cache' bash "$user"
 touch "$work/built-root"
 echo "build-root: done, $root"

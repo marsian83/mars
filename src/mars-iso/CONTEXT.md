@@ -22,17 +22,45 @@ from there: `image-packages`, `live/`, the installer's programs and the seal too
 build-image with `--release`), `release.pub`. The scripts themselves only drive. The live
 user's `~/stow` is a depth-1 clone of the same commit; `git pull` (mars-update) works on it.
 
+The commit also fixes what the build would otherwise take from the clock or make up (`lib.sh`):
+`SOURCE_DATE_EPOCH` is its time (mkarchiso's dates, label and ISO UUID, xorriso, mksquashfs, the
+image's file times), and the image's Btrfs UUID and dm-verity salt and UUID come from its hash.
+What still differs between two builds of one commit: the package versions the mirrors serve
+that day (no Arch Archive date is pinned), the Rust toolchain the builder has, Btrfs's own
+creation times inside the image, and the store's database.
+
+## Per-machine state
+
+Nothing in the image belongs to one machine. build-image resets what every booted system makes
+for itself (`machine-id`, the random seed, pacman's keyring: `mars-pacman-keyring.service`,
+from root/etc, makes one at first start, live and installed) and refuses an image holding any
+other: ssh host keys, systemd's credential secret, keys in `~/.ssh` or `~/.gnupg`, the login
+keyring, mars-link's identity, Wi-Fi and Bluetooth pairings, WireGuard keys, sbctl's keys. The
+fix for one found is to keep whatever made it from running in the build (setup.sh's
+`MARS_IMAGE_BUILD`, which build-root sets), not to delete it afterwards.
+
+Settings an installed disk has come from setup.sh's root/apply.sh, as on any Mars machine:
+build-root makes `/var/lib/mars-boot` and installs the boot splash first, so apply.sh treats
+the root as the installer's layout (sbctl's home, Plymouth's settings, UTC until a zone is
+set). The one exception is the boot image's hooks (`00-mars-installed.conf`), which name the
+undo's hook: build-image installs the undo and that file, and apply.sh keeps it current on an
+installed machine.
+
 ## One image, two uses
 
 The system image is the root an install writes to disk and the root the live system runs from,
-so the ISO carries the system once. archiso already knows the shape: a squashfs at
-`mars/x86_64/airootfs.sfs` holding a file `airootfs.img` is mounted through a dm-snapshot whose
-copy-on-write store is a tmpfs (`_mnt_dmsnapshot` in archiso's hook), and the file system on it
-is mounted without options, so the image's default subvolume is `@`.
+so the ISO carries the system once. archiso finds a squashfs at `mars/x86_64/airootfs.sfs`
+holding a file `airootfs.img` and hands that file to `_mnt_dmsnapshot`, which the `mars-live`
+hook replaces.
 
-- The image is Btrfs with single metadata, shrunk to its files, followed by 6 GiB of holes
-  (stored as nothing in the squashfs). At boot `mars-live-grow.service` grows the live root
-  into them, by at most three quarters of the copy-on-write store.
+- The image is a Btrfs seed with single metadata, shrunk to its files, default subvolume `@`.
+  At boot the hook mounts it read-only, adds a device in memory (a sparse file on archiso's
+  copy-on-write tmpfs, through a loop device) with `btrfs device add`, and remounts it
+  read-write: every write lands on that device, the root's free space is the store's, and
+  Btrfs's discards give memory back. `@home` is mounted there too, since after the switch
+  nothing knows the file system's devices.
+- The installer's writer copies the medium's sealed image, never the live root, and must clear
+  the seed flag (`btrfstune -f -S0`) on the disk it wrote before mounting it read-write.
 - `airootfs.verity` beside it is its dm-verity hash tree; the root hash is `mars.verity=` on
   the command line, inside the signed boot image on UEFI. The `mars-live` hook replaces
   archiso's `_mnt_fs` to open the squashfs through dm-verity, so every block is checked as it
@@ -66,13 +94,20 @@ sd-encrypt and Plymouth, made for an installed disk) stay out of it.
 
 ## Facts the scripts rely on
 
+- mkarchiso never sees the build root: build-iso gives it a folder of its own (`WORK/pack`)
+  whose "airootfs" holds only what its boot steps copy out, and reads the root only in
+  read-only containers (the live boot image, the live setup's `--check`). build-image can run
+  again after build-iso.
+- sway and what it needs reach the live layer through `pacman --root` into a staging root
+  holding the image's package database, so the live system's database lists them.
+- A failure in the live boot image (the medium not found, the image not matching its root hash)
+  says so, waits for a key and powers off; `mars.debug=shell` on the command line gives the
+  root shell instead.
 - `copytoram=n` (forced by the mars-live hook): archiso would copy an image under 4 GiB into
   memory and unmount the medium, which takes the package store and the medium check with it.
 - The copy-on-write store is half the memory (the mars-live hook) unless `cow_spacesize=` is
   given; memory is used only as it is written. Logs (`/var/log`) and the live user's
   `~/.cache` are capped tmpfs, and the root is remounted `noatime,commit=120`.
-- The dm device archiso makes is `/dev/mapper/arch_airootfs` (`dm_snap_prefix` "arch" and the
-  image's file name); `home.mount` mounts `@home` from it.
 - `pacman -Sw` keeps each package's `.sig`, which `repo-add --include-sigs` puts in the store's
   database; the packages keep Arch's signatures, checked by the installed system's keyring.
 - The build container sees an empty `/sys/bus/pci/devices`, so setup.sh installs no

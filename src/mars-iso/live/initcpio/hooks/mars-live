@@ -12,6 +12,28 @@ run_hook() {
     copytoram="n"
 }
 
+# mkinitcpio's and archiso's way out of every failure: a root shell on the console. Here a
+# failure waits for a key and turns the computer off; the shell is there only with
+# mars.debug=shell on the command line
+launch_interactive_shell() {
+    if [ "$(getarg mars.debug)" = shell ]; then
+        export PS1='[rootfs \W]\$ '
+        {
+            [ "$1" = "--exec" ] && exec sh -i
+            sh -i
+        } 0</dev/console 1>/dev/console 2>/dev/console
+        return
+    fi
+    if plymouth --ping 2>/dev/null; then
+        plymouth display-message --text="Press a key to turn the computer off."
+        plymouth watch-keystroke >/dev/null 2>&1
+    else
+        echo "Press Enter to turn the computer off." >/dev/console
+        read -r _ </dev/console
+    fi
+    poweroff -f
+}
+
 mars_live_fail() {
     plymouth display-message --text="$1" 2>/dev/null
     err "$1"
@@ -38,10 +60,32 @@ _mnt_fs() {
     _mnt_dev "/dev/mapper/mars-live-image" "${mnt}" "-r" "defaults"
 }
 
+# archiso's: lays a dm-snapshot over the image file. The image is a Btrfs seed (build-image):
+# it mounts read-only, and a device in memory added to it takes every write, so the live root
+# is one Btrfs whose free space is the copy-on-write store's. That device is a sparse file on
+# the store (a tmpfs of cow_spacesize), given back as Btrfs discards what is deleted. @home is
+# mounted here too: after the switch nothing knows the file system's devices
+_mnt_dmsnapshot() {
+    local img="${1}"
+    local newroot="${2}"
+    local mnt="${3}"
+    local room="/run/archiso/cowspace/${cow_directory}/live-root.img"
+    local options="noatime,commit=120,compress=zstd:1,discard=async"
+    local seed_dev room_dev
+    seed_dev="$(losetup --find --show --read-only -- "${img}")"
+    truncate -s "${cow_spacesize}" "${room}"
+    room_dev="$(losetup --find --show -- "${room}")"
+    rm -f "${room}"
+    if ! mount -t btrfs -o ro "${seed_dev}" "${newroot}${mnt}" ||
+        ! btrfs device add -f "${room_dev}" "${newroot}${mnt}" ||
+        ! mount -o "remount,rw,${options}" "${newroot}${mnt}" ||
+        ! mount -t btrfs -o "subvol=@home,${options}" "${room_dev}" "${newroot}${mnt%/}/home"; then
+        mars_live_fail "Mars couldn't start from this USB stick. Make the stick again."
+    fi
+}
+
 run_latehook() {
     cp -a /mars-iso/layer/. /new_root/
     # The desktop starts when the live system asks for it (Try Mars), not with the boot
     rm -f /new_root/etc/systemd/system/graphical.target.wants/mars-session@*.service
-    # Fewer writes into the copy-on-write store in memory
-    mount -o remount,noatime,commit=120 /new_root
 }

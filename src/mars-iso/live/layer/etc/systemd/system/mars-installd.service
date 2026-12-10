@@ -5,11 +5,13 @@
 # free VT from tty3, switched to and back with VT_ACTIVATE: CAP_SYS_TTY_CONFIG and the VTs) and
 # Try Mars (systemctl stop of the installer session, start of mars-session@mars). As root with
 # no CapabilityBoundingSet=, no PrivateDevices= and no DeviceAllow= it has both; keep it so: a
-# single DeviceAllow= line would deny every other device, the disks included.
+# single DeviceAllow= line would deny every other device, the disks included. It starts once
+# the live system has made its pacman keyring (the image carries none).
 [Unit]
 Description=Mars installer engine
 Requires=mars-installd.socket
-After=mars-installd.socket mars-live-setup.service
+Wants=mars-pacman-keyring.service
+After=mars-installd.socket mars-live-setup.service mars-pacman-keyring.service
 
 [Service]
 Type=exec

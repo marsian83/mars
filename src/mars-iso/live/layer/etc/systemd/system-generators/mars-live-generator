@@ -30,8 +30,8 @@ mask() {
   ln -sf /dev/null "$early/$1"
 }
 
-want local-fs.target home.mount var-log.mount home-mars-.cache.mount
-want sysinit.target mars-live-setup.service mars-live-grow.service
+want local-fs.target var-log.mount home-mars-.cache.mount
+want sysinit.target mars-live-setup.service
 want sockets.target mars-installd.socket
 want multi-user.target mars-medium-verify.service mars-luks-calibrate.service mars-hw-probe.service \
   mars-installer-text.service
