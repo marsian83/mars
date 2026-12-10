@@ -9,7 +9,8 @@ _mars_state=/var/lib/mars
 # the units pkg/90-mars-system.preset turned on once: a later `systemctl disable` stays
 _mars_preset_done=$_mars_state/system-preset-done
 _mars_sockets="mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket
-  mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket mars-wifi-network-tidy.path"
+  mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket mars-wifi-network-tidy.path
+  mars-tripwire.socket mars-tripwire-scan.path"
 
 _mars_booted() { [ -d /run/systemd/system ] && ! systemd-detect-virt -q --chroot; }
 
@@ -93,6 +94,9 @@ _mars_apply() {
     # shellcheck disable=SC2086
     systemctl restart $_mars_sockets || true
     systemctl restart mars-memory.service || true
+    # the tripwire's first look at the accounts' groups, and a change made while its path unit
+    # restarted
+    systemctl start mars-tripwire-scan.service || true
     udevadm control --reload
     udevadm trigger --action=add --subsystem-match=cpu --subsystem-match=power_supply
     sysctl -q -p /usr/lib/sysctl.d/90-mars-memory.conf || true

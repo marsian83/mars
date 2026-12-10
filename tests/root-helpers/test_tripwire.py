@@ -516,5 +516,29 @@ class Tripwire(unittest.TestCase):
             self.assertFalse(self.state.exists())
 
 
+class Units(unittest.TestCase):
+    UNITS = ("mars-tripwire.socket", "mars-tripwire@.service", "mars-tripwire-scan.service",
+             "mars-tripwire-scan.path")
+
+    def test_the_units_run_the_packaged_helper_never_a_copy_in_etc(self):
+        runs = []
+        for name in self.UNITS:
+            for line in (support.REPO / "root/etc/systemd/system" / name).read_text().splitlines():
+                if line.startswith("ExecStart="):
+                    runs.append(line.split("=", 1)[1].split()[0])
+                self.assertNotIn("/etc/mars/", line, name)
+        self.assertEqual(runs, ["/usr/lib/mars/root/tripwire"] * 2)
+
+    def test_the_system_preset_and_install_script_turn_on_what_apply_does(self):
+        preset = (support.REPO / "pkg/90-mars-system.preset").read_text().split("\n")
+        for unit in ("mars-tripwire.socket", "mars-tripwire-scan.path",
+                     "mars-tripwire-scan.service"):
+            self.assertIn(f"enable {unit}", preset)
+        script = (support.REPO / "pkg/mars-system.install").read_text()
+        sockets = script.split("_mars_sockets=", 1)[1].split('"')[1].split()
+        self.assertIn("mars-tripwire.socket", sockets)
+        self.assertIn("mars-tripwire-scan.path", sockets)
+
+
 if __name__ == "__main__":
     unittest.main()

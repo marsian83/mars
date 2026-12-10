@@ -1,13 +1,13 @@
 [Unit]
 Description=mars tripwire: ask people about groups their accounts gained
-Documentation=file:///etc/mars/tripwire
+Documentation=file:///usr/lib/mars/root/tripwire
 After=local-fs.target systemd-sysusers.service
 # No start limit: hitting one would fail mars-tripwire-scan.path, which then stops watching
 StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/tripwire scan
+ExecStart=/usr/lib/mars/root/tripwire scan
 # It reads /etc/passwd, /etc/group and /etc/gshadow (root's 0600: read by the owner's bits, no
 # capability needed) and writes only its StateDirectory, readable by all so mars-core can follow
 # its own account's pending changes

@@ -1,9 +1,9 @@
-"""What the root helpers systemd hands one socket connection each share (/usr/lib/mars/root/firewall,
-/usr/lib/mars/root/locale, /usr/lib/mars/root/wifi-network, /usr/lib/mars/root/tripwire): the one request line they
-read, the one answer line they write, who is asking and whether polkit lets them.
+"""What the root helpers systemd hands one socket connection each share (firewall, locale,
+wifi-network, tripwire in /usr/lib/mars/root): the one request line they read, the one answer line
+they write, who is asking and whether polkit lets them.
 
-A helper imports this from its own folder (/usr/lib/mars/root, root's; the checkout's root/etc/mars when
-root/apply.sh check runs one as the user), which it appends to sys.path itself since
+A helper imports this from its own folder (/usr/lib/mars/root, root's; the checkout's root/etc/mars
+when root/apply.sh check runs one as the user), which it appends to sys.path itself since
 `python3 -I` leaves the script's folder out. It is never run on its own.
 
 The request: one line of at most the helper's limit of bytes, sent within

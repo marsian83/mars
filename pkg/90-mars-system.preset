@@ -8,6 +8,9 @@ enable mars-fingerprint.socket
 enable mars-secureboot.socket
 enable mars-wifi-network.socket
 enable mars-wifi-network-tidy.path
+enable mars-tripwire.socket
+enable mars-tripwire-scan.path
+enable mars-tripwire-scan.service
 enable mars-tmp.service
 enable mars-tmp-old.timer
 enable mars-drivers-boot.service

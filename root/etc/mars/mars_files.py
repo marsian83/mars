@@ -1,5 +1,5 @@
-"""What the root helpers in /etc/mars share for their state: a file written whole, and one change
-at a time.
+"""What the root helpers in /usr/lib/mars/root share for their state: a file written whole, and one
+change at a time.
 
 A helper imports this from its own folder, as it does mars_socket (see there). It is never run on
 its own.

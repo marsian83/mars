@@ -1,6 +1,6 @@
 [Unit]
 Description=mars tripwire: watch people's group memberships
-Documentation=file:///etc/mars/tripwire
+Documentation=file:///usr/lib/mars/root/tripwire
 
 [Path]
 # shadow's tools write each file whole (a temp file renamed over it), which systemd sees through

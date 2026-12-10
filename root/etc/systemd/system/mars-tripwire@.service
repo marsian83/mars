@@ -1,15 +1,16 @@
 [Unit]
 Description=mars tripwire: one answer
-Documentation=file:///etc/mars/tripwire
+Documentation=file:///usr/lib/mars/root/tripwire
 CollectMode=inactive-or-failed
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/tripwire serve
+ExecStart=/usr/lib/mars/root/tripwire serve
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal
-# The request comes within 2 s (/etc/mars/tripwire); the rest is a wait on the lock and gpasswd
+# The request comes within 2 s (/usr/lib/mars/root/tripwire); the rest is a wait on the lock and
+# gpasswd
 TimeoutStartSec=15
 # Undo runs gpasswd -d, which writes /etc/group and /etc/gshadow by lock files, temp files and
 # backups beside them and renames them into place, so /etc itself has to be writable (the change

@@ -1,10 +1,10 @@
 [Unit]
 Description=mars tripwire: a person's answers about groups their account gained
-Documentation=file:///etc/mars/tripwire
+Documentation=file:///usr/lib/mars/root/tripwire
 
 [Socket]
 ListenStream=/run/mars/tripwire.sock
-# anyone may connect: /etc/mars/tripwire answers only about the caller's own account
+# anyone may connect: /usr/lib/mars/root/tripwire answers only about the caller's own account
 # (SO_PEERCRED), and only for a change waiting for it, so the most a caller can do is confirm
 # or take back a group its own account was just given
 SocketMode=0666

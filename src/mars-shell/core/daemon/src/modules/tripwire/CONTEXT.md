@@ -2,15 +2,15 @@
 
 Asks the person about every group their account gains (INTERFACE 3.5b), so access is never given
 in silence: an installer run with sudo that adds them to docker, input or wheel. The root half is
-`/etc/mars/tripwire` (its docstring is the reference: what it watches, its state, its answers);
-the sheet is `ui/qml/tripwire`.
+`/usr/lib/mars/root/tripwire` (`root/etc/mars/tripwire` in the checkout; its docstring is the
+reference: what it watches, its state, its answers); the sheet is `ui/qml/tripwire`.
 
 ## Who does what
 
-- Root watches. `mars-tripwire-scan.path` starts `/etc/mars/tripwire scan` when `/etc/group` or
-  `/etc/gshadow` change, and the scan service runs at boot too. A group gained becomes a change in
-  `/var/lib/mars-tripwire/users/UID/pending`; the first scan records what is there and asks
-  nothing, and a new account's groups are taken as made.
+- Root watches. `mars-tripwire-scan.path` starts `/usr/lib/mars/root/tripwire scan` when
+  `/etc/group` or `/etc/gshadow` change, and the scan service runs at boot too. A group gained
+  becomes a change in `/var/lib/mars-tripwire/users/UID/pending`; the first scan records what is
+  there and asks nothing, and a new account's groups are taken as made.
 - Core only follows that file (`StateFileWatch`, which also picks up the folder when the first
   scan makes it after core started) and shows one prompt row per change. It never decides what counts as a change: a second
   core, the next login, a restarted module all show the same list, and an answer from any of

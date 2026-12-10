@@ -275,8 +275,8 @@ lists_incomplete() {
 address_kept=/var/lib/mars/wifi-address-kept
 networkd_mark=/var/lib/mars/networkd-ours
 tidy_path=mars-wifi-network-tidy.path
-# /etc/mars/tripwire: a person is asked about each group their account gains (Confirm or Undo).
-# The path unit starts a scan when /etc/group or /etc/gshadow change, the socket takes the
+# /usr/lib/mars/root/tripwire: a person is asked about each group their account gains (Confirm or
+# Undo). The path unit starts a scan when /etc/group or /etc/gshadow change, the socket takes the
 # answers, the scan service also runs at boot and after every apply; its first run records what is
 # there and asks nothing
 tripwire_units=(mars-tripwire.socket mars-tripwire-scan.path)
@@ -623,7 +623,7 @@ if [ "$mode" = check ]; then
   for unit in "${tripwire_units[@]}"; do
     systemctl is-active -q $unit 2>/dev/null || pending+=("start $unit")
   done
-  [ -e $tripwire_known ] || pending+=("a first look at the accounts' groups (/etc/mars/tripwire)")
+  [ -e $tripwire_known ] || pending+=("a first look at the accounts' groups (/usr/lib/mars/root/tripwire)")
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/vscode-patch check)
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/firewall check)
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/browser-hook check)
@@ -884,10 +884,11 @@ if [ $hwdb = 1 ]; then
   own_kernel && udevadm trigger --action=change --subsystem-match=input --property-match=ID_INPUT_KEYBOARD=1
 fi
 
-# Mars adds these on purpose: /etc/mars/tripwire add makes the change and records it as known
-# under its lock, so the person is never asked about Mars's own change. A person who pressed Undo
-# on one of these gets it back at the next apply without being asked, on purpose: Mars needs them
-added_on_purpose() { /etc/mars/tripwire add "$owner" "$1" || pkg_failed=1; }
+# Mars adds these on purpose: /usr/lib/mars/root/tripwire add makes the change and records it as
+# known under its lock, so the person is never asked about Mars's own change. A person who pressed
+# Undo on one of these gets it back at the next apply without being asked, on purpose: Mars needs
+# them
+added_on_purpose() { /usr/lib/mars/root/tripwire add "$owner" "$1" || pkg_failed=1; }
 in_input || added_on_purpose input
 in_network || added_on_purpose network
 shell_unseen && once $shell_kept to_zsh
