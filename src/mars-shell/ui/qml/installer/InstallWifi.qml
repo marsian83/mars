@@ -4,31 +4,31 @@ import QtQuick
 InstallStep {
     id: page
 
-    readonly property var networks: Wifi.networks.slice().sort((a, b) => Number(b.connected) - Number(a.connected) || b.bars - a.bars)
+    readonly property var networks: InstallerWifi.networks.slice().sort((a, b) => Number(b.connected) - Number(a.connected) || b.bars - a.bars)
         .slice(0, Tokens.installerWifiRowsShown)
-    readonly property bool online: Wifi.connected !== ""
+    readonly property bool online: InstallerWifi.connected !== ""
     property string asking: ""
 
     function pick(network: var): void {
-        if (network.connected || Wifi.joining !== "")
+        if (network.connected || InstallerWifi.joining !== "")
             return
         if (network.secure) {
             asking = network.ssid
             return
         }
         asking = ""
-        Wifi.join(network.ssid, "")
+        InstallerWifi.join(network.ssid, "")
     }
     function join(password: string): void {
         if (asking === "" || password === "")
             return
-        Wifi.join(asking, password)
+        InstallerWifi.join(asking, password)
     }
     signal passwordCleared()
 
     function subOf(network: var): string {
         return network.connected ? InstallerWords.wifi.connected
-             : Wifi.joining === network.ssid ? InstallerWords.wifi.joining
+             : InstallerWifi.joining === network.ssid ? InstallerWords.wifi.joining
              : network.secure ? InstallerWords.wifi.secured
              : InstallerWords.wifi.open
     }
@@ -41,17 +41,17 @@ InstallStep {
     onProceeded: flow.next()
 
     Binding {
-        target: Wifi
+        target: InstallerWifi
         property: "watching"
         value: true
     }
     Connections {
-        target: Wifi
+        target: InstallerWifi
         function onJoinChanged(): void {
-            if (Wifi.joining !== "")
+            if (InstallerWifi.joining !== "")
                 return
             page.passwordCleared()
-            if (Wifi.failed === "")
+            if (InstallerWifi.failed === "")
                 page.asking = ""
         }
     }
@@ -69,12 +69,12 @@ InstallStep {
             spacing: Tokens.gap
             Spinner {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: !Wifi.listed
+                visible: !InstallerWifi.listed
                 spinning: visible
             }
             Txt {
                 role: "sub"
-                text: Wifi.listed ? InstallerWords.wifi.none : InstallerWords.wifi.looking
+                text: InstallerWifi.listed ? InstallerWords.wifi.none : InstallerWords.wifi.looking
             }
         }
         Group {
@@ -117,7 +117,7 @@ InstallStep {
                                             width: parent.width - joinButton.width - Tokens.gap
                                             password: true
                                             placeholder: InstallerWords.wifi.passwordFor(row.modelData.ssid)
-                                            error: Wifi.failed !== ""
+                                            error: InstallerWifi.failed !== ""
                                             onVisibleChanged: if (visible) Qt.callLater(passwordField.focusField)
                                             Connections {
                                                 target: page
@@ -138,18 +138,18 @@ InstallStep {
                                         }
                                         Button {
                                             id: joinButton
-                                            kind: Wifi.joining === "" ? "primary" : "plain"
-                                            text: Wifi.joining === "" ? InstallerWords.wifi.join : InstallerWords.wifi.stop
-                                            enabled: passwordField.text !== "" || Wifi.joining !== ""
-                                            onClicked: Wifi.joining === "" ? page.join(passwordField.text) : Wifi.cancelJoin()
+                                            kind: InstallerWifi.joining === "" ? "primary" : "plain"
+                                            text: InstallerWifi.joining === "" ? InstallerWords.wifi.join : InstallerWords.wifi.stop
+                                            enabled: passwordField.text !== "" || InstallerWifi.joining !== ""
+                                            onClicked: InstallerWifi.joining === "" ? page.join(passwordField.text) : InstallerWifi.cancelJoin()
                                         }
                                     }
                                     Txt {
                                         width: parent.width
-                                        visible: Wifi.failed !== ""
+                                        visible: InstallerWifi.failed !== ""
                                         role: "danger"
                                         wrapMode: Text.Wrap
-                                        text: InstallerWords.wifi[Wifi.failed] ?? InstallerWords.wifi.join_failed
+                                        text: InstallerWords.wifi[InstallerWifi.failed] ?? InstallerWords.wifi.join_failed
                                     }
                                 }
                             ]

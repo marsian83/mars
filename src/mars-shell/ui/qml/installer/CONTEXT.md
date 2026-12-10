@@ -81,7 +81,7 @@ control to the first window on `hello`.
 | account | | `answer user`, then `answer hostname` (from the engine's `suggest_names`) |
 | passphrase | the plan encrypts | `answer disk_passphrase`, or `disk_passphrase_same_as_login` |
 | recovery | the plan encrypts | `recovery_key_saved` while `needs` holds it |
-| wifi | the machine has a Wi-Fi device (`/sys/class/ieee80211`) | `answer wifi{copy_profile}` |
+| wifi | iwd lists a Wi-Fi device | `answer wifi{copy_profile}` |
 | zone | | `answer timezone` |
 | copilot | | `answer copilot_key` (null when skipped) |
 | look | there are themes | `answer theme` |
@@ -141,10 +141,10 @@ What decides each screen:
   lines and as a QR code, and needs "I saved this key" ticked while `needs` holds
   `recovery_key_saved`. The key is forgotten once the engine accepts that it was saved; the page
   then says so.
-- **wifi** lists networks only while the page is open (every 10 s). Picking a secured network
-  opens its password field under it; Enter joins, Stop cancels a join, and the field empties
-  when the join ends. Every `nmcli` run is killed past its limit. The answer says only whether
-  to copy the network the machine is on; the engine reads which one itself (`wifi_ssid`).
+- **wifi** scans only while the page is open (again 10 s after each scan ends). Picking a secured
+  network opens its password field under it; Enter joins, Stop cancels a join, and the field
+  empties when the join ends. A join gives up after 40 s. The answer says only whether to copy
+  the network the machine is on; the engine reads which one itself (`wifi_ssid`).
 - **copilot** listens for the key itself: evdev code 193 (`KEY_F23`, the key's last code) read
   from the event's scan code, never Qt's key, because xkeyboard-config maps F23 to
   `XF86TouchpadOff`. The record is the modifiers that arrived within `installerCopilotBurstMs`
@@ -205,11 +205,17 @@ keyboard a key came from, so it picks from `/sys/class/input`: a device that can
 `KEY_F23`, built in (not USB or Bluetooth) before external, falling back to a device with
 letter keys.
 
-**Wi-Fi goes through `nmcli`**, not NetworkManager's D-Bus API: joining a network over D-Bus
-needs a connection settings map per security type (WPA, SAE, enterprise) or a secret agent of
-our own, which `nmcli device wifi connect --ask` already is. The password goes to it on stdin,
-never on a command line. `nmcli` is in the live image, and the list runs only while the page is
-open.
+**Wi-Fi goes through iwd on the system bus** (the live image has no other network manager;
+`mars-live` is in iwd's `network` group). The window mirrors iwd's objects (GetManagedObjects,
+then InterfacesAdded/Removed and PropertiesChanged) and follows iwd's name, so iwd starting late
+or restarting is picked up, and the password agent is registered again each time. iwd asks the
+agent of whoever called Connect: the window serves `net.connman.iwd.Agent` at
+`/com/marslinux/installer/wifi_agent`, answers RequestPassphrase only for the network being joined
+with the password given to `join`, once, and refuses everything else with `Canceled`. The list
+holds only open and psk networks (8021x needs settings this page can't take, and iwd can't join
+WEP), with bars from GetOrderedNetworks' signal (100ths of a dBm) on the floors core's wifi module
+uses. A join that runs out of time or is stopped calls Station.Disconnect, since iwd keeps
+trying otherwise. A Wi-Fi device found powered off is switched on while the page is open.
 
 ## The protocol as this window uses it
 
@@ -269,7 +275,7 @@ safe change with no words is left out.
 - `src/installer/`: `main.cpp` (flags), `engineclient` (`Engine`), `installerlook` (`Look`:
   seeds the theme and corners topics), `installerhost` (`Host`: reduced motion, software
   rendering, whether Dictation fits), `catalog` (`Catalog`), `livekeyboard` (`LiveKeyboard`:
-  sway's layout, the Copilot key's device),  `wifi` (`Wifi`), `zoneclock` (`Zones`: time, day and
+  sway's layout, the Copilot key's device),  `wifi` (`InstallerWifi`), `zoneclock` (`Zones`: time, day and
   UTC offset in a zone), `qrmatrix` (`QrMatrix`: QR modules from libqrencode, in-process, so the
   key never reaches a command line).
 

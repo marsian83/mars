@@ -99,7 +99,7 @@ QtObject {
     readonly property list<string> steps: inRepair ? repairSteps
         : (unfinished || step === "unfinished" ? ["unfinished"] : [])
           .concat(["hello", "disk", "confirm", "keyboard", "account"])
-          .concat(encrypting ? ["passphrase", "recovery"] : [], Wifi.present ? ["wifi"] : [], ["zone", "copilot"],
+          .concat(encrypting ? ["passphrase", "recovery"] : [], InstallerWifi.present ? ["wifi"] : [], ["zone", "copilot"],
                   themes.length > 0 ? ["look"] : [], ["review", "finish"])
     readonly property var asked: [["keyboard", ["keyboard"]], ["account", ["user", "hostname"]], ["passphrase", ["disk_passphrase"]],
                                   ["recovery", ["recovery_key_saved"]], ["wifi", ["wifi"]], ["zone", ["timezone"]],

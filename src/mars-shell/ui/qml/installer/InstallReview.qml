@@ -18,7 +18,7 @@ InstallStep {
         { step: "passphrase", glyph: Tokens.glyphKey, label: InstallerWords.review.passphrase, kinds: ["disk_passphrase"],
           value: flow.state.passphrase_same_as_login ? InstallerWords.review.samePass : InstallerWords.review.ownPass, hidden: !flow.encrypting },
         { step: "wifi", glyph: Tokens.glyphWifi, label: InstallerWords.review.wifi, kinds: ["wifi"],
-          value: values.wifi_ssid ?? InstallerWords.review.offline, hidden: !Wifi.present },
+          value: values.wifi_ssid ?? InstallerWords.review.offline, hidden: !InstallerWifi.present },
         { step: "zone", glyph: Tokens.glyphClock, label: InstallerWords.review.zone, kinds: ["timezone"],
           value: zoneEntry ? `${zoneEntry.city} (${Zones.offsetOf(zoneEntry.id, Clock.minute)})` : values.zone ?? "" },
         { step: "copilot", glyph: Tokens.glyphMic, label: InstallerWords.review.copilot, kinds: ["copilot_key"],

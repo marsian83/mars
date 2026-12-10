@@ -89,6 +89,7 @@ qt_add_qml_module(mars-ui
         src/installer/qrmatrix.h src/installer/qrmatrix.cpp
         src/installer/catalog.h src/installer/catalog.cpp
         src/installer/wifi.h src/installer/wifi.cpp
+        src/installer/wifiagent.h src/installer/wifiagent.cpp
         src/installer/livekeyboard.h src/installer/livekeyboard.cpp
         src/core/rowmodel.h src/core/rowmodel.cpp
         src/core/clienttopics.cpp src/core/clientlog.h
