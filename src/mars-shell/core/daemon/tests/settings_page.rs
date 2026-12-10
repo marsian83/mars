@@ -143,6 +143,13 @@ fn the_front_door_forwards_the_settings_page() {
     common::remove_dir_if_present(&bin);
 }
 
+fn open_and_generation(window: &serde_json::Value) -> (bool, u64) {
+    (
+        window["open"].as_bool().unwrap_or(false),
+        window["generation"].as_u64().unwrap_or(0),
+    )
+}
+
 #[test]
 fn the_window_state_follows_the_settings_process() {
     let (core, bin) = core_with_a_stand_in_window("window", CLOSES_SOON);
@@ -152,17 +159,16 @@ fn the_window_state_follows_the_settings_process() {
     );
     let mut client = core.client(Role::Ctl);
     client.call("settings.open", json!({})).unwrap().unwrap();
-    assert_eq!(
-        snap(&core.socket(), "settings.window"),
-        json!({"open": true, "generation": 1})
-    );
+    let window = snap(&core.socket(), "settings.window");
+    assert_eq!(open_and_generation(&window), (true, 1));
+    assert!(window["pid"].is_u64(), "{window}");
     eventually(LONG_WAIT, || {
-        snap(&core.socket(), "settings.window") == json!({"open": false, "generation": 2})
+        open_and_generation(&snap(&core.socket(), "settings.window")) == (false, 2)
     });
     client.call("settings.open", json!({})).unwrap().unwrap();
     assert_eq!(
-        snap(&core.socket(), "settings.window"),
-        json!({"open": true, "generation": 3}),
+        open_and_generation(&snap(&core.socket(), "settings.window")),
+        (true, 3),
         "a window that ended and a new one never read as the same"
     );
     common::remove_dir_if_present(&bin);
