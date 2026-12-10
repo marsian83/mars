@@ -1,0 +1,20 @@
+[package]
+name = "mars-core-clipboard"
+description = "mars-core's clipboard module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+anyhow.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

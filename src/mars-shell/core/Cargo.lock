@@ -968,6 +968,7 @@ dependencies = [
  "kamadak-exif",
  "lofty",
  "log",
+ "mars-core-clipboard",
  "mars-core-inbox",
  "mars-core-kit",
  "mars-core-media",
@@ -1012,6 +1013,21 @@ dependencies = [
  "serde_json",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-clipboard"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "regex",
+ "serde_json",
+ "sha1",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

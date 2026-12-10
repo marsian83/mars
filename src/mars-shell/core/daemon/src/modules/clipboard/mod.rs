@@ -15,7 +15,7 @@ use crate::module::Ctx;
 use crate::module::Module;
 use picker::Picker;
 
-pub(super) struct Clipboard;
+pub struct Clipboard;
 
 impl Module for Clipboard {
     fn id(&self) -> &'static str {

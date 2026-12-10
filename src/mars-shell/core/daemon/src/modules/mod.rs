@@ -10,7 +10,6 @@ mod camera;
 mod capture;
 mod claude;
 mod clicks;
-mod clipboard;
 mod core;
 mod corners;
 mod depth;
@@ -70,6 +69,7 @@ mod windows;
 use std::sync::Arc;
 
 use crate::module::Module;
+use mars_core_clipboard::modules::clipboard;
 use mars_core_inbox::modules::inbox;
 use mars_core_media::modules::media;
 use mars_core_secureboot::modules::secureboot;
