@@ -2,7 +2,7 @@
 <!DOCTYPE policyconfig PUBLIC
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
-<!-- A saved Wi-Fi network's settings, which /etc/mars/wifi-network (mars-wifi-network.socket)
+<!-- A saved Wi-Fi network's settings, which /usr/lib/mars/root/wifi-network (mars-wifi-network.socket)
      checks with pkcheck for the process that asked; any process may be that, so the messages
      name only what is asked (the password sheet names the process). Reading them (which
      networks are saved, their own addresses and DNS servers) is the active local session's

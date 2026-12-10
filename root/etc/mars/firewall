@@ -69,7 +69,7 @@ Mars's allowances use the app profiles in /etc/ufw/applications.d/mars (root/app
   Mars Link     from private addresses (PRIVATE: IPv4's, and IPv6's unique local and link
                 local ones while ufw does IPv6) on every network: paired phones and tablets.
                 Its beacons are encrypted and nothing answers a stranger.
-  Mars Hotspot  on ap0 only: the DHCP and DNS of /etc/mars/hotspot's dnsmasq for every kind of
+  Mars Hotspot  on ap0 only: the DHCP and DNS of /usr/lib/mars/root/hotspot's dnsmasq for every kind of
                 run (hotspot, mars-link's group and setup network), and two route rules (comment
                 Mars Hotspot) that forward what comes in or goes out on ap0.
   LocalSend     from private addresses, while one of its packages (PRIVATE_APPS) is installed.
@@ -118,7 +118,7 @@ ANYWHERE_IN = {IPV4: "0.0.0.0/0", IPV6: "::/0"}
 ANYWHERE = tuple(ANYWHERE_IN.values())
 PRIVATE4 = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 PRIVATE6 = ("fc00::/7", "fe80::/10")
-AP = "ap0"                      # /etc/mars/hotspot's access point
+AP = "ap0"                      # /usr/lib/mars/root/hotspot's access point
 LINK, HOTSPOT, SSH = "Mars Link", "Mars Hotspot", "SSH"
 PRIVATE_APPS = {"LocalSend": ("localsend", "localsend-bin", "localsend-git")}  # the hook's targets
 SSH_PACKAGES = ("openssh",)                                                     # and this one

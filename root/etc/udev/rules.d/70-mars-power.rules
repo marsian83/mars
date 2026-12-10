@@ -1,7 +1,7 @@
 # mars-power: let the wheel group write the CPU's energy preference, so mars-core's power
 # module works without root. The power mode, the charge limit and the firmware switches are
-# not here: mars-power.socket writes those (/etc/mars/power), and the CPU energy counter is
-# read through mars-energy.socket (/etc/mars/energy).
+# not here: mars-power.socket writes those (/usr/lib/mars/root/power), and the CPU energy counter is
+# read through mars-energy.socket (/usr/lib/mars/root/energy).
 
 ACTION!="add", GOTO="mars_power_end"
 

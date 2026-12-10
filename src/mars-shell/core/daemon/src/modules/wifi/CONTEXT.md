@@ -73,7 +73,7 @@ http://neverssl.com through `spawn.open` (needs `--allow spawn`).
 
 The Private Address switch, the saved password and Configure IP/DNS live in root's files (iwd's
 network file under /var/lib/iwd, networkd's under /etc/systemd/network), so every read and
-change goes to `/etc/mars/wifi-network` over `/run/mars/wifi-network.sock` (`util/root_socket.rs`),
+change goes to `/usr/lib/mars/root/wifi-network` over `/run/mars/wifi-network.sock` (`util/root_socket.rs`),
 as the firewall module does: one request per line, the network named by its SSID as lowercase
 hex of iwd's `Name` bytes plus iwd's `Type`, the helper checking every word and asking polkit
 about the caller. Core passes the helper's refusal text through as `failed`; it checks only that

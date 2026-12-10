@@ -646,7 +646,7 @@ def without_ipv4(dhcp: str) -> str:
 
 
 def render(ssid: str, settings: Settings, parts: Parts) -> str:
-    out = ["# Made by /etc/mars/wifi-network for one Wi-Fi network: 20-wlan.network and its",
+    out = ["# Made by /usr/lib/mars/root/wifi-network for one Wi-Fi network: 20-wlan.network and its",
            "# drop-ins as installed, then the addresses or DNS servers kept for this network.",
            "# Made again whenever any of them changes: an edit here doesn't last.", ""]
     for name, text in parts:

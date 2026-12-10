@@ -114,4 +114,54 @@ with the prefix. `mars-gio-launch` stays a link to the prefix's while the sessio
 When `MARS_PREFIX` doesn't reach Hyprland, the `hyprland.lua` stub tries the dev prefix
 (`~/.local/share/mars/dev`) before `/usr`.
 
+## The system side
+
+    make install-system [DESTDIR=...]
+
+The root side (`root/` in the checkout) as the `mars-system` package lays it out. Only
+`PREFIX=/usr`: root runs these files, so they are never in a prefix a user can write to, and
+every unit, hook, rule and caller names `/usr/lib/mars/root/NAME` as it is. Files are copies,
+root's under the package's fakeroot, writable by root alone; a dev prefix never links them.
+
+| Where | What | From the checkout |
+|---|---|---|
+| `lib/mars/root/` | the root helpers (pkexec, sockets, hooks, udev and units run them) | `root/etc/mars` |
+| `lib/systemd/system/` | system units and drop-ins (`user@.service.d`, `wg-quick@.service.d`, ...) | `root/etc/systemd/system` |
+| `lib/systemd/{networkd,sleep,oomd}.conf.d/` | systemd settings | `root/etc/systemd/*.conf.d` |
+| `lib/systemd/system-preset/90-mars.preset` | the system units on by default | `pkg/90-mars-system.preset` |
+| `lib/systemd/system-sleep/mars` | a link to `lib/mars/root/sleep-hook` | |
+| `lib/{tmpfiles,sysusers,modprobe,modules-load,sysctl}.d/` | | `root/etc/...` |
+| `lib/udev/{rules,hwdb}.d/` | | `root/etc/udev` |
+| `lib/pam.d/` | `mars-lock`, `mars-session` | `root/etc/pam.d` |
+| `share/polkit-1/{rules.d,actions}/` | | `root/etc/polkit-1/rules.d`, `root/usr/share/polkit-1/actions` |
+| `share/libalpm/hooks/` | pacman hooks (not the plugin and Calculator rebuilds: a checkout's) | `root/etc/pacman.d/hooks` |
+| `share/pixmaps/mars-logo.svg`, `share/fastfetch/logos/mars` | the logo os-release names, fetch's copy | `mars/.local/share/mars/brand` |
+| `share/mars/system/` | files the install script puts in `/etc` (below), and `backup`: the package's files in `/etc` | |
+| `/etc/...` | read from `/etc` only, or overriding systemd's own of the same name: `sudoers.d/mars` (0440), `mkinitcpio.conf.d/mars.conf`, `default/grub.d/mars.cfg`, `iwd/main.conf`, `ufw/applications.d/mars`, `pinentry/preexec`, `xdg/fastfetch/config.jsonc`, `xdg/xdg-terminals.list`, `systemd/system/tmp.mount` (masks systemd's tmpfs), `tmpfiles.d/tmp.conf`. All in `share/mars/system/backup`, which the PKGBUILD reads into `backup=` | `root/etc/...` |
+
+`pkg/mars-system.install` is the package's install script. On install and upgrade it runs
+`systemd-sysusers`, `systemd-tmpfiles --create` for Mars's files, `daemon-reload`, and `systemctl
+preset` once for each unit the preset names (`/var/lib/mars/system-preset-done`, so a unit turned
+off stays off); then the helpers' own `apply` steps (Wi-Fi network files, firewall, fingerprint
+stack, browser and VS Code hooks, VPN profile list), `mkinitcpio -P` and `grub-mkconfig` when
+Mars's file for them changed, and, on a running system, the sockets restarted and udev reloaded.
+
+### What can't be a package file
+
+| File | Why | Done by |
+|---|---|---|
+| `/etc/pam.d/login`, `/etc/pam.d/passwd` | util-linux's and shadow's | the install script, once: Mars's copy (gnome-keyring's lines) where the file has none, the old one kept as `NAME.mars-old` |
+| `/etc/os-release` | systemd-tmpfiles' link to filesystem's | the install script copies `share/mars/system/os-release` over it |
+| `/etc/fstab` | filesystem's, and the machine's | the installer writes it (boot partition mounted on first use); apply.sh still moves an older checkout's |
+| `/etc/resolv.conf` | filesystem's | the install script links resolved's stub where resolved is on |
+| `/etc/xdg/xdg-desktop-portal/hyprland-portals.conf` | xdg-desktop-portal-hyprland owns the `share` one | not root's: `mars-desktop`'s file in `/etc` (`install-desktop`, SYSCONFDIR) |
+| `/etc/pacman.conf` | pacman's | the installer; `lib/mars/root/repos` (multilib switch) after it. Not run from the install script while the `[mars]` repo and snapshot layout is open |
+| `/etc/systemd/network/*.network`, `zram-generator.conf`, `/etc/sbctl/sbctl.conf` | the machine's choice (only where networkd is Mars's, a swap file exists, the @boot-state subvolume exists) | the install script, from `share/mars/system` |
+| groups, the login shell, `mars-session@USER`, `/swapfile`, snapper's limits | per account or per disk | the installer, for the account it makes |
+
+A machine run from a checkout gets the same files from `root/apply.sh`, which copies (never
+links) the helpers into `/usr/lib/mars/root` and the rest where it always has (`/etc`), and
+removes the helpers' old copies in `/etc/mars` once nothing in `/etc` names them. Moving such a
+machine to the package needs `pacman --overwrite` for those paths.
+
 Tested by `tests/install/run`.

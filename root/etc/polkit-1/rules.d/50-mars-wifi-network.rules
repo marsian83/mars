@@ -1,5 +1,5 @@
 // mars-wifi-network: a saved Wi-Fi network's hardware address, IP address and DNS servers
-// (/etc/mars/wifi-network asks about the process that asked it). Plain data checked against an
+// (/usr/lib/mars/root/wifi-network asks about the process that asked it). Plain data checked against an
 // allow-list, so an admin (wheel) at the seat (the active local session) changes them without a
 // password, as with the firewall's switches; anyone else is asked for an admin's
 // (com.marslinux.wifi-network.policy). Showing the password has no rule: always an admin's.

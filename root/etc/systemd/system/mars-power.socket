@@ -1,6 +1,6 @@
 [Unit]
 Description=mars power: the power mode, charge limit and firmware switches, for wheel
-Documentation=file:///etc/mars/power
+Documentation=file:///usr/lib/mars/root/power
 
 [Socket]
 ListenStream=/run/mars/power.sock

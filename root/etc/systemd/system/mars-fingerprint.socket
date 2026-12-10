@@ -1,10 +1,10 @@
 [Unit]
 Description=mars fingerprint: fingerprint for administrator prompts, as polkit allows
-Documentation=file:///etc/mars/fingerprint
+Documentation=file:///usr/lib/mars/root/fingerprint
 
 [Socket]
 ListenStream=/run/mars/fingerprint.sock
-# anyone may connect: /etc/mars/fingerprint asks polkit about each switch's caller, and
+# anyone may connect: /usr/lib/mars/root/fingerprint asks polkit about each switch's caller, and
 # offer-touch is only for a caller whose own graphical session is active and unlocked at the seat
 SocketMode=0666
 DirectoryMode=0755

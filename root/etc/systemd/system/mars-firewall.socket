@@ -1,10 +1,10 @@
 [Unit]
 Description=mars firewall: the firewall's state for anyone, its switches as polkit allows
-Documentation=file:///etc/mars/firewall
+Documentation=file:///usr/lib/mars/root/firewall
 
 [Socket]
 ListenStream=/run/mars/firewall.sock
-# anyone reads the state; /etc/mars/firewall asks polkit about each change's caller
+# anyone reads the state; /usr/lib/mars/root/firewall asks polkit about each change's caller
 SocketMode=0666
 DirectoryMode=0755
 Accept=yes

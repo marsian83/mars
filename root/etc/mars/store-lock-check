@@ -2,7 +2,7 @@
 """pacman's first PreTransaction hook (/etc/pacman.d/hooks/00-mars-store-lock.hook): while the
 Store is installing software, only its own pacman changes anything.
 
-/etc/mars/store-helper holds a flock on JOB_LOCK (root's alone, so no other account can hold
+/usr/lib/mars/root/store-helper holds a flock on JOB_LOCK (root's alone, so no other account can hold
 pacman off) for a whole job and writes the pid of each program it starts to PACMAN_PID: a pacman,
 or mars-undo, which runs pacman itself. Any pacman that isn't that program or started by it is
 stopped with a message while the lock is held. The Store's own pacman is marked as changing the

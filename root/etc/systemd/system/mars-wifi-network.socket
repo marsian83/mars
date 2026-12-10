@@ -1,10 +1,10 @@
 [Unit]
 Description=mars wifi-network: a saved Wi-Fi network's settings and their changes, as polkit allows
-Documentation=file:///etc/mars/wifi-network
+Documentation=file:///usr/lib/mars/root/wifi-network
 
 [Socket]
 ListenStream=/run/mars/wifi-network.sock
-# anyone may connect; /etc/mars/wifi-network asks polkit about each request's caller
+# anyone may connect; /usr/lib/mars/root/wifi-network asks polkit about each request's caller
 SocketMode=0666
 DirectoryMode=0755
 Accept=yes

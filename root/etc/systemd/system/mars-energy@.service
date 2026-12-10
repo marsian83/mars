@@ -1,11 +1,11 @@
 [Unit]
 Description=mars energy: one reading of the RAPL energy counters
-Documentation=file:///etc/mars/energy
+Documentation=file:///usr/lib/mars/root/energy
 CollectMode=inactive-or-failed
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/energy
+ExecStart=/usr/lib/mars/root/energy
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

@@ -2,7 +2,7 @@
 <!DOCTYPE policyconfig PUBLIC
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
-<!-- Settings > Firewall's changes, which /etc/mars/firewall (mars-firewall.socket) checks with
+<!-- Settings > Firewall's changes, which /usr/lib/mars/root/firewall (mars-firewall.socket) checks with
      pkcheck for the process that asked. Opening the machine asks an admin, except wheel at the
      seat (root/etc/polkit-1/rules.d/50-mars-firewall.rules); protecting it needs only the seat. -->
 <policyconfig>

@@ -110,7 +110,7 @@ at=1765000000
   `install M /bin/false` for each). `off`, or `nvidia-utils` installed without an
   `NVIDIA-MODULE` provider (Go back keeps it when something else needs it) → an empty
   `nvidia-utils.conf` in place of the package's nouveau blacklist in `/usr/lib/modprobe.d`.
-  Root side: `/etc/mars/drivers`.
+  Root side: `/usr/lib/mars/root/drivers`.
 
 ## Decisions
 

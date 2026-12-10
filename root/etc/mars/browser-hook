@@ -32,7 +32,7 @@ CFG = Path("mars.cfg")
 PREFS = Path("defaults/pref/mars.js")
 
 PREFS_JS = """\
-// Added by /etc/mars/browser-hook: run mars.cfg from this folder when the browser starts
+// Added by /usr/lib/mars/root/browser-hook: run mars.cfg from this folder when the browser starts
 pref("general.config.filename", "mars.cfg");
 pref("general.config.obscure_value", 0);
 pref("general.config.sandbox_enabled", false);
@@ -40,7 +40,7 @@ pref("general.config.sandbox_enabled", false);
 
 # AutoConfig skips a file's first line
 CFG_JS = """\
-// Added by /etc/mars/browser-hook. Runs the browser's own AutoConfig file first, if it has
+// Added by /usr/lib/mars/root/browser-hook. Runs the browser's own AutoConfig file first, if it has
 // one, then loads ~/.local/share/mars/browser/startup.sys.mjs. A user without that folder
 // gets a plain browser, and so does everyone if the script fails.
 const marsResources = Services.io

@@ -19,7 +19,7 @@ Firewall's Secure Boot row. Facts the code can't show:
   says the firmware can be asked to open its settings at the next start, which `systemctl reboot
   --firmware-setup` needs). That bit is published as `firmware_setup` from the last read. Whether the image is there, whether the
   firmware's platform key is sbctl's and whether Windows shares the ESP (`other_os`) need root
-  (the keys folder is root's, and so is the ESP's vfat), so they come from `/etc/mars/secureboot status`
+  (the keys folder is root's, and so is the ESP's vfat), so they come from `/usr/lib/mars/root/secureboot status`
   over `/run/mars/secureboot.sock` (`mars-secureboot.socket`, one process per connection,
   `util/root_socket.rs`), which answers anyone.
 - Zero idle cost: at start only the variables are read, and only to know whether the helper can

@@ -1,10 +1,10 @@
 [Unit]
 Description=mars secureboot: Secure Boot's state for anyone, turning it on as polkit allows
-Documentation=file:///etc/mars/secureboot
+Documentation=file:///usr/lib/mars/root/secureboot
 
 [Socket]
 ListenStream=/run/mars/secureboot.sock
-# anyone reads the state; /etc/mars/secureboot asks polkit about the caller of each enroll
+# anyone reads the state; /usr/lib/mars/root/secureboot asks polkit about the caller of each enroll
 SocketMode=0666
 DirectoryMode=0755
 Accept=yes

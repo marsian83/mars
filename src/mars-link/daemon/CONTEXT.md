@@ -92,7 +92,7 @@ which laptop it is on and dials it (`open_cable`); the daemon answers (`accept_c
 - `direct_group.rs`: the group's name (`DIRECT-ml-<hostname>`, Android only joins `DIRECT-xy`
   names) and a random passphrase, made once in `group.json`. They go in every pairing code.
 - `group_unit.rs`: `mars-link-group@USER.service` on the system bus (polkit lets the user at
-  the seat start and stop their own). It runs `/etc/mars/hotspot link USER`: the hotspot's access point
+  the seat start and stop their own). It runs `/usr/lib/mars/root/hotspot link USER`: the hotspot's access point
   on `ap0` with the group's name and a Wi-Fi Direct element, no NAT, nothing forwarded. Never
   started while the user's hotspot runs (the card has one access point slot); the units
   conflict too. What the person asks for (the hotspot, setup) starts in `replace` mode and wins;

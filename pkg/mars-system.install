@@ -1,0 +1,121 @@
+# mars-system's install script: what the package's files can't do by being there
+# (docs/INSTALL-LAYOUT.md, "The system side"). A checkout's root/apply.sh does the same on a
+# machine run from git. Each step is safe to run again; pacman runs these as root, in the
+# target's root (pacstrap's chroot too, where nothing is running: then only files change).
+
+_mars_root=/usr/lib/mars/root
+_mars_kept=/usr/share/mars/system
+_mars_state=/var/lib/mars
+# the units pkg/90-mars-system.preset turned on once: a later `systemctl disable` stays
+_mars_preset_done=$_mars_state/system-preset-done
+_mars_sockets="mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket
+  mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket mars-wifi-network-tidy.path"
+
+_mars_booted() { [ -d /run/systemd/system ] && ! systemd-detect-virt -q --chroot; }
+
+# KEPT DEST: a file of share/mars/system put where it applies, when it differs
+_mars_place() {
+  cmp -s "$_mars_kept/$1" "$2" || install -Dm644 "$_mars_kept/$1" "$2"
+}
+
+# Each unit the preset names, preset once: new ones on an upgrade too, never one seen before
+_mars_presets() {
+  local unit
+  mkdir -p "$_mars_state"
+  touch "$_mars_preset_done"
+  for unit in $(sed -n 's/^enable[[:space:]]\+\([^[:space:]]\+\).*/\1/p' \
+    /usr/lib/systemd/system-preset/90-mars.preset); do
+    grep -qxF "$unit" "$_mars_preset_done" && continue
+    [ -e "/usr/lib/systemd/system/$unit" ] || [ -e "/etc/systemd/system/$unit" ] || continue
+    systemctl preset -q "$unit" && echo "$unit" >>"$_mars_preset_done"
+  done
+}
+
+# The files packages own or that hold the machine's state, done once or kept in step
+_mars_etc() {
+  local f
+  # util-linux's login and shadow's passwd with gnome-keyring's lines (the login keyring opens
+  # with the login password, and follows it); the file as it was stays beside it
+  for f in login passwd; do
+    if ! grep -q pam_gnome_keyring "/etc/pam.d/$f" 2>/dev/null; then
+      [ -e "/etc/pam.d/$f" ] && cp -p "/etc/pam.d/$f" "/etc/pam.d/$f.mars-old"
+      _mars_place "pam.d/$f" "/etc/pam.d/$f"
+    fi
+  done
+  # the system names itself Mars: /etc/os-release over filesystem's /usr/lib/os-release
+  _mars_place os-release /etc/os-release
+  # sbctl's keys and settings on the installer's @boot-state subvolume, where there is one
+  "$_mars_root/sbctl-home" apply "$_mars_kept/sbctl/sbctl.conf" || true
+  # networkd's files only where networkd is on and no other .network file is there
+  if systemctl is-enabled -q systemd-networkd 2>/dev/null &&
+    ! compgen -G '/etc/systemd/network/*.network' >/dev/null; then
+    cp -r "$_mars_kept/systemd/network/." /etc/systemd/network/
+    echo "20-ethernet.network 20-wlan.network 20-wwan.network" | tr ' ' '\n' >"$_mars_state/networkd-ours"
+  fi
+  # zram off only where the swap file takes over
+  [ -e /swapfile ] && _mars_place systemd/zram-generator.conf /etc/systemd/zram-generator.conf
+  # resolved's stub, so a VPN's DNS takes every lookup
+  if systemctl is-enabled -q systemd-resolved 2>/dev/null &&
+    [ "$(readlink /etc/resolv.conf)" != /run/systemd/resolve/stub-resolv.conf ]; then
+    ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+  fi
+}
+
+# FILE CMD...: CMD when FILE changed since the last time (a copy kept in /var/lib/mars/system)
+_mars_on_change() {
+  local file=$1 record=$_mars_state/system/${1#/}
+  shift
+  [ -e "$file" ] || return 0
+  cmp -s "$file" "$record" && return 0
+  "$@" && install -Dm644 "$file" "$record"
+}
+
+_mars_apply() {
+  systemd-sysusers
+  systemd-tmpfiles --create /usr/lib/tmpfiles.d/mars-*.conf || true
+  _mars_etc
+  # the boot image and menu read files of this package
+  _mars_on_change /etc/mkinitcpio.conf.d/mars.conf mkinitcpio -P || true
+  if command -v grub-mkconfig >/dev/null && [ -f /boot/grub/grub.cfg ]; then
+    _mars_on_change /etc/default/grub.d/mars.cfg grub-mkconfig -o /boot/grub/grub.cfg || true
+  fi
+  _mars_booted && systemctl daemon-reload
+  _mars_presets
+  "$_mars_root/wifi-network" apply >/dev/null || true
+  "$_mars_root/firewall" apply || true
+  "$_mars_root/fingerprint" apply || true
+  "$_mars_root/browser-hook" || true
+  "$_mars_root/vscode-patch" || true
+  "$_mars_root/vpn-helper" index || true
+  if _mars_booted; then
+    # shellcheck disable=SC2086
+    systemctl restart $_mars_sockets || true
+    systemctl restart mars-memory.service || true
+    udevadm control --reload
+    udevadm trigger --action=add --subsystem-match=cpu --subsystem-match=power_supply
+    sysctl -q -p /usr/lib/sysctl.d/90-mars-memory.conf || true
+  fi
+}
+
+post_install() {
+  # saved Wi-Fi networks keep their hardware address before iwd reads main.conf's private one
+  [ -e "$_mars_state/wifi-address-kept" ] ||
+    { "$_mars_root/wifi-network" keep-saved && install -Dm644 /dev/null "$_mars_state/wifi-address-kept"; } || true
+  _mars_apply
+}
+
+post_upgrade() {
+  _mars_apply
+}
+
+pre_remove() {
+  if _mars_booted; then
+    # shellcheck disable=SC2086
+    systemctl disable --now $_mars_sockets 2>/dev/null || true
+  fi
+}
+
+post_remove() {
+  _mars_booted && systemctl daemon-reload
+  rm -f "$_mars_preset_done"
+}

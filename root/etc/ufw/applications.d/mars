@@ -1,7 +1,7 @@
-# Mars's firewall allowances: /etc/mars/firewall keeps the rules that name them (from where,
+# Mars's firewall allowances: /usr/lib/mars/root/firewall keeps the rules that name them (from where,
 # on which interface) and updates them (`ufw app update all`) when this file changes.
 # Mars Link's ports are mars-link's (beacons over UDP, the link over TCP); the hotspot's are
-# its dnsmasq's (/etc/mars/hotspot): DNS, then DHCP.
+# its dnsmasq's (/usr/lib/mars/root/hotspot): DNS, then DHCP.
 [Mars Link]
 title=Mars Link
 description=Phones and tablets you paired find and reach this computer

@@ -1,11 +1,11 @@
 [Unit]
 Description=mars wifi-network: one request
-Documentation=file:///etc/mars/wifi-network
+Documentation=file:///usr/lib/mars/root/wifi-network
 CollectMode=inactive-or-failed
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/wifi-network serve
+ExecStart=/usr/lib/mars/root/wifi-network serve
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

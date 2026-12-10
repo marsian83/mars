@@ -1,12 +1,12 @@
 [Unit]
 Description=mars secureboot: one request
-Documentation=file:///etc/mars/secureboot
+Documentation=file:///usr/lib/mars/root/secureboot
 CollectMode=inactive-or-failed
 RequiresMountsFor=/efi /.snapshots /var/lib/mars-boot
 
 [Service]
 Type=oneshot
-ExecStart=/etc/mars/secureboot serve
+ExecStart=/usr/lib/mars/root/secureboot serve
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

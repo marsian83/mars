@@ -1,16 +1,16 @@
 [Unit]
 Description=mars-vpn Local Network: private addresses skip the VPN
-Documentation=file:///etc/mars/vpn-lan
+Documentation=file:///usr/lib/mars/root/vpn-lan
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/install -d -m 755 /run/mars-vpn
 ExecStart=/usr/bin/touch /run/mars-vpn/lan
-ExecStart=/etc/mars/vpn-lan sync
+ExecStart=/usr/lib/mars/root/vpn-lan sync
 # StopPost and not Stop: it also runs when a start failed, so a half-made start never stays on
 ExecStopPost=/usr/bin/rm -f /run/mars-vpn/lan
-ExecStopPost=/etc/mars/vpn-lan sync
+ExecStopPost=/usr/lib/mars/root/vpn-lan sync
 # /run/mars-vpn outlives the unit: mars-vpn and the kill switch read the mark, which the kill switch shares
 ProtectSystem=strict
 RuntimeDirectory=mars-vpn

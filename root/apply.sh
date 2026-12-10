@@ -114,8 +114,20 @@ swapfile=/swapfile
 old_sleep_hook=/etc/systemd/system-sleep/mars-galaxybook
 # Nothing runs the Wi-Fi helper through pkexec any more, so its rule goes
 old_wifi_rule=root/etc/polkit-1/rules.d/50-mars-wifi.rules
-# The Wi-Fi helper's name before it served mars-wifi-network.socket as /etc/mars/wifi-network
+# The Wi-Fi helper's name before it served mars-wifi-network.socket as /usr/lib/mars/root/wifi-network
 old_wifi_helper=/etc/mars/wifi-address
+# The root helpers (root/etc/mars here) live where the mars-system package puts them, root's and
+# read-only to everyone else, parents included (docs/INSTALL-LAYOUT.md, "The system side"). They
+# were copies in /etc/mars before: those go at the end of apply, once nothing in /etc names them
+# (a PAM stack's first line keeps its old marker text, which names no program).
+helpers=/usr/lib/mars/root
+old_helpers=/etc/mars
+helper_changed() { [ -f "$1" ] && ! cmp -s "$1" "$helpers/${1##*/}"; }
+old_helpers_named() {
+  grep -rsh '/etc/mars/' /etc/pam.d /etc/systemd/system /etc/pacman.d/hooks /etc/udev/rules.d \
+    /etc/default/grub.d /etc/polkit-1/rules.d /usr/share/polkit-1/actions | grep -qv 'written by /etc/mars/'
+}
+old_helpers_left() { [ -d $old_helpers ] && ! old_helpers_named; }
 # The Store's polkit actions under the apps' old id prefix
 old_store_policy=/usr/share/polkit-1/actions/dev.marsian.store.policy
 # keyd's config from when it turned the Copilot key into F24 (keyd is a "gone:" package now)
@@ -125,7 +137,7 @@ old_keyd_config=/etc/keyd/default.conf
 # and the slices' ManagedOOM settings replace them.
 old_oomd_files=(/etc/systemd/system/user@.service.d/90-oomd-hangfix.conf
   /etc/systemd/system/-.slice.d/90-oomd-hangfix.conf)
-# /etc/mars/sleep-hook (the sleep log; Bluetooth and the card reader off while asleep), linked where
+# /usr/lib/mars/root/sleep-hook (the sleep log; Bluetooth and the card reader off while asleep), linked where
 # systemd-sleep looks
 sleep_hook=/usr/lib/systemd/system-sleep/mars
 # The system's logo, named by LOGO= in root/etc/os-release and found in /usr/share/pixmaps, where
@@ -229,10 +241,10 @@ tmp_units=(mars-tmp.service mars-tmp-old.timer)
 # Wi-Fi privacy: each network sees its own hardware address (root/etc/iwd/main.conf), and the
 # hostname and the machine-wide DHCP identity stay off the networks the laptop joins
 # (the .network files' drop-ins). Networks saved
-# before this keep seeing the real address: /etc/mars/wifi-network keep-saved pins them
+# before this keep seeing the real address: /usr/lib/mars/root/wifi-network keep-saved pins them
 # once, noted in $address_kept (its name from before the helper's), and main.conf goes in
 # only after that. A saved network's own addresses and DNS servers (Settings > Wi-Fi) are
-# /etc/systemd/network/10-mars-wifi-*.network, which /etc/mars/wifi-network makes from
+# /etc/systemd/network/10-mars-wifi-*.network, which /usr/lib/mars/root/wifi-network makes from
 # 20-wlan.network and its drop-ins: made again on every apply (it changes only what is out of
 # date), and not counted as a sign that networking was set up another way. Whether networkd is
 # ours is decided here and recorded in $networkd_mark, which lists the .network files installed
@@ -240,11 +252,11 @@ tmp_units=(mars-tmp.service mars-tmp-old.timer)
 # its own. mars-wifi-network-tidy.path drops a network's when iwd forgets it, and every apply
 # does again what it may have missed.
 # The firewall (ufw): nothing comes in but what Mars allows, and everything goes out. Every
-# change to it goes through /etc/mars/firewall, under its lock: Mars's allowances (the profiles
+# change to it goes through /usr/lib/mars/root/firewall, under its lock: Mars's allowances (the profiles
 # in root/etc/ufw/applications.d/mars), ufw turned on the first time only, the rules naming a
 # changed profile updated, and ufw.service enabled so its rules come back at every boot.
 ufw_profiles=root/etc/ufw/applications.d/mars
-# one of Mars's repositories (/etc/mars/repos) whose package list was never downloaded
+# one of Mars's repositories (/usr/lib/mars/root/repos) whose package list was never downloaded
 lists_incomplete() {
   local repo dbpath
   dbpath=$(pacman-conf DBPath) || return 1
@@ -441,7 +453,7 @@ if [ "$mode" = check ]; then
   [ -n "${gone// }" ] && pending+=("remove: $gone")
   [ ${#aur_built[@]} -gt 0 ] && pending+=("install (AUR): ${aur_built[*]##*/}")
   for f in root/etc/udev/rules.d/*.rules root/etc/udev/hwdb.d/*.hwdb \
-    root/etc/pacman.d/hooks/*.hook root/etc/mars/* root/etc/systemd/system/* root/etc/systemd/system/*.d/*.conf \
+    root/etc/pacman.d/hooks/*.hook root/etc/systemd/system/* root/etc/systemd/system/*.d/*.conf \
     root/etc/systemd/networkd.conf.d/*.conf root/etc/systemd/sleep.conf.d/*.conf \
     root/etc/systemd/oomd.conf.d/*.conf \
     root/etc/sysctl.d/*.conf root/etc/modprobe.d/*.conf root/etc/modules-load.d/*.conf \
@@ -450,6 +462,10 @@ if [ "$mode" = check ]; then
     [ -d "$f" ] && continue
     changed "$f" && pending+=("${f#root}")
   done
+  for f in root/etc/mars/*; do
+    helper_changed "$f" && pending+=("$helpers/${f##*/}")
+  done
+  old_helpers_left && pending+=("remove $old_helpers (the helpers' old copies; $helpers replaces them)")
   changed $ufw_profiles && pending+=("/${ufw_profiles#root/} (the firewall's allowances for Mars Link, the hotspot and LocalSend)")
   changed root/etc/os-release && pending+=("/etc/os-release (the system names itself Mars)")
   cmp -s $os_logo $os_logo_dest || pending+=("$os_logo_dest (the logo os-release names)")
@@ -495,7 +511,7 @@ if [ "$mode" = check ]; then
   done
   systemctl is-enabled -q systemd-oomd.service 2>/dev/null ||
     pending+=("enable systemd-oomd (closes the app stalling the desktop on memory)")
-  [ "$(readlink $sleep_hook)" = /etc/mars/sleep-hook ] || pending+=("link $sleep_hook (sleep log; Bluetooth, card reader off while asleep)")
+  [ "$(readlink $sleep_hook)" = /usr/lib/mars/root/sleep-hook ] || pending+=("link $sleep_hook (sleep log; Bluetooth, card reader off while asleep)")
   for f in root/etc/mkinitcpio.conf.d/*.conf; do
     changed "$f" && pending+=("${f#root} (boot image; rebuilds it)")
   done
@@ -536,7 +552,7 @@ if [ "$mode" = check ]; then
   in_input || pending+=("add $owner to the input group (key and click sounds, swipes; from the next login)")
   in_network || pending+=("add $owner to the network group (Wi-Fi; from the next login)")
   [ -e "$(record $old_wifi_rule)" ] && pending+=("remove /${old_wifi_rule#root/} (nothing uses it)")
-  [ -e $old_wifi_helper ] && pending+=("remove $old_wifi_helper (/etc/mars/wifi-network replaces it)")
+  [ -e $old_wifi_helper ] && pending+=("remove $old_wifi_helper (/usr/lib/mars/root/wifi-network replaces it)")
   [ -e $old_store_policy ] && pending+=("remove $old_store_policy (renamed com.marslinux.store.policy)")
   shell_unseen && has_bash && pending+=("make zsh $owner's shell (the prompt and the commands in Settings; from the next login)")
   session_at_boot && pending+=("start the desktop at boot, at the lock screen (mars-session@$owner; from the next restart)")
@@ -567,15 +583,16 @@ fi
 [ "$EUID" -eq 0 ] || { echo "apply runs as root (setup.sh does this)" >&2; exit 1; }
 set -e
 
-# pacman hooks and the scripts they run (root/etc/pacman.d/hooks, root/etc/mars), in place
-# before the installs below so their hooks fire, with the app profiles the firewall's hook
+# pacman hooks and the scripts they run (root/etc/pacman.d/hooks, root/etc/mars into $helpers), in
+# place before the installs below so their hooks fire, with the app profiles the firewall's hook
 # allows by name; what isn't executable here (a module the helpers import, a sourced library)
 # isn't there either, and goes in first, so no helper runs without the code it imports
+install -d -m755 -o root -g root "${helpers%/*}" $helpers
 for src in root/etc/mars/*; do
-  [ -f "$src" ] && [ ! -x "$src" ] && changed "$src" && install -Dm644 "$src" "/${src#root/}"
+  [ -f "$src" ] && [ ! -x "$src" ] && helper_changed "$src" && install -m644 -o root -g root "$src" "$helpers/${src##*/}"
 done
 for src in root/etc/mars/*; do
-  [ -f "$src" ] && [ -x "$src" ] && changed "$src" && install -Dm755 "$src" "/${src#root/}"
+  [ -f "$src" ] && [ -x "$src" ] && helper_changed "$src" && install -m755 -o root -g root "$src" "$helpers/${src##*/}"
 done
 rm -f $old_wifi_helper
 for src in root/etc/pacman.d/hooks/*.hook; do
@@ -596,12 +613,12 @@ once() {
 # sbctl's home, before any pacman run below: mars-undo's snapshot of this run's own update then
 # holds /etc/sbctl/sbctl.conf, and the Secure Boot helper enrols only while every kept undo
 # point does
-/etc/mars/sbctl-home apply $sbctl_conf || pkg_failed=1
+/usr/lib/mars/root/sbctl-home apply $sbctl_conf || pkg_failed=1
 # snapper's limits for the undo points, before this run's own update makes one and cleans up
 snapper_limits_pending && once $snapper_limits_set set_snapper_limits
 # Mars's pacman.conf (multilib on unless turned off, the machine's own lines in
 # /etc/pacman.d/local.conf), before the installs below read it
-/etc/mars/repos || pkg_failed=1
+/usr/lib/mars/root/repos || pkg_failed=1
 for f in $(old_camera_build); do
   rm "$f"
 done
@@ -684,7 +701,7 @@ if [ ${#aur_built[@]} -gt 0 ]; then
 fi
 
 # VS Code's stylesheet loader (mars-vscode.hook reapplies it after every update)
-/etc/mars/vscode-patch || pkg_failed=1
+/usr/lib/mars/root/vscode-patch || pkg_failed=1
 
 # The system's name: /etc/os-release overrides the filesystem package's /usr/lib/os-release,
 # and replaces the symlink systemd-tmpfiles makes to it only when nothing is there
@@ -723,7 +740,7 @@ mimeapps_changed && mimeapps_wanted | install -Dm644 /dev/stdin $mimeapps_dest
 
 # the Firefox family's startup hook (Zen, Firefox, LibreWolf...); a running browser picks it up
 # at its next start
-/etc/mars/browser-hook || pkg_failed=1
+/usr/lib/mars/root/browser-hook || pkg_failed=1
 
 # System users (root/etc/sysusers.d: mars-camera), before the udev rules that name their groups
 for src in root/etc/sysusers.d/*.conf; do
@@ -890,22 +907,22 @@ if own_kernel && { [ $oomd_conf = 1 ] || ! systemctl is-active -q systemd-oomd.s
   systemctl restart systemd-oomd.service || pkg_failed=1
 fi
 # What stays root-only, handed to users one connection at a time; nothing runs until something
-# connects. mars-energy.socket: one reading of the energy counters (/etc/mars/energy), at most
+# connects. mars-energy.socket: one reading of the energy counters (/usr/lib/mars/root/energy), at most
 # five a second across every reader, for Activity, the power panel, the camera and
 # mars-power-bench. mars-power.socket: the power mode, the charge limit and the
-# firmware switches, written for wheel (/etc/mars/power checks each against what the machine
+# firmware switches, written for wheel (/usr/lib/mars/root/power checks each against what the machine
 # offers), for the power panel. mars-locale.socket: the language and formats, generated and set
-# for wheel (/etc/mars/locale takes only a UTF-8 locale glibc lists), for Settings > Date &
+# for wheel (/usr/lib/mars/root/locale takes only a UTF-8 locale glibc lists), for Settings > Date &
 # Language. mars-firewall.socket: the firewall's state for anyone, and its switches as polkit
-# allows the caller (/etc/mars/firewall), for Settings > Firewall. mars-wifi-network.socket: a
+# allows the caller (/usr/lib/mars/root/firewall), for Settings > Firewall. mars-wifi-network.socket: a
 # saved Wi-Fi network's settings for the active session, and its address, IP, DNS and
-# password as polkit allows the caller (/etc/mars/wifi-network), for the Wi-Fi panel;
+# password as polkit allows the caller (/usr/lib/mars/root/wifi-network), for the Wi-Fi panel;
 # $tidy_path, which runs the same helper as root when iwd's saved networks change, is kept
 # running the same way. mars-fingerprint.socket: fingerprint for administrator prompts on (an
 # admin's password) and off (the seat), and the one-shot offer of the fingerprint step
-# (/etc/mars/fingerprint), for Settings > Fingerprint and the administrator prompts.
+# (/usr/lib/mars/root/fingerprint), for Settings > Fingerprint and the administrator prompts.
 # mars-secureboot.socket: Secure Boot's state for anyone, and enrolling sbctl's keys for an
-# admin's password (/etc/mars/secureboot), for the Welcome and Settings > Firewall. A changed
+# admin's password (/usr/lib/mars/root/secureboot), for the Welcome and Settings > Firewall. A changed
 # socket file takes effect once the socket restarts.
 for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket $tidy_path; do
   systemctl is-enabled -q $socket || systemctl enable -q $socket
@@ -941,7 +958,7 @@ if ! fingerprint_dir_ready; then
   systemd-tmpfiles --create /etc/tmpfiles.d/mars-fingerprint.conf || pkg_failed=1
 fi
 # Settings > Drivers: the folder its trial state lives in, watched by mars-core, needed now;
-# and the boot unit that counts a trial's boots (/etc/mars/drivers, the pacman hooks above)
+# and the boot unit that counts a trial's boots (/usr/lib/mars/root/drivers, the pacman hooks above)
 if [ ! -d /var/lib/mars-drivers ]; then
   systemd-tmpfiles --create /etc/tmpfiles.d/mars-drivers.conf || pkg_failed=1
 fi
@@ -980,10 +997,10 @@ if networkd_is_ours; then
 else
   rm -f $networkd_mark
 fi
-rendered=$(/etc/mars/wifi-network apply) || pkg_failed=1
+rendered=$(/usr/lib/mars/root/wifi-network apply) || pkg_failed=1
 [ -n "$rendered" ] && network_reload=1
 [ $network_reload = 1 ] && networkctl reload
-[ -e $address_kept ] || once $address_kept /etc/mars/wifi-network keep-saved
+[ -e $address_kept ] || once $address_kept /usr/lib/mars/root/wifi-network keep-saved
 if [ -e $address_kept ]; then
   iwd=0
   for src in root/etc/iwd/*.conf; do
@@ -999,13 +1016,13 @@ done
 for src in root/etc/systemd/sleep.conf.d/*.conf; do
   changed "$src" && install -Dm644 "$src" "/${src#root/}"
 done
-# A hibernate leaves the Galaxy Book's firmware interface dead (/etc/mars/galaxybook):
+# A hibernate leaves the Galaxy Book's firmware interface dead (/usr/lib/mars/root/galaxybook):
 # mars-galaxybook.service re-probes the driver after each sleep, and this does the same
 # now, for a hibernate that happened before the service was there
 rm -f $old_sleep_hook
 systemctl is-enabled -q mars-galaxybook.service || systemctl enable mars-galaxybook.service
-own_kernel && { /etc/mars/galaxybook fix || pkg_failed=1; }
-ln -sfn /etc/mars/sleep-hook $sleep_hook
+own_kernel && { /usr/lib/mars/root/galaxybook fix || pkg_failed=1; }
+ln -sfn /usr/lib/mars/root/sleep-hook $sleep_hook
 # the boot image leaves out the graphics driver where that is safe (root/etc/mkinitcpio.conf.d/mars.conf);
 # before GRUB below, whose config looks at the image's hooks
 initcpio=0
@@ -1014,7 +1031,7 @@ for src in root/etc/mkinitcpio.conf.d/*.conf; do
 done
 [ $initcpio = 1 ] && { mkinitcpio -P || { pkg_failed=1; initcpio=0; }; }
 # no boot menu where this is the only system, kernel options for a built-in card reader
-# (root/etc/default/grub.d/mars.cfg, which asks /etc/mars/boot-image-hooks, installed
+# (root/etc/default/grub.d/mars.cfg, which asks /usr/lib/mars/root/boot-image-hooks, installed
 # above, so a boot image rebuilt with other hooks rewrites the menu too); grub-mkconfig checks the new
 # config before it replaces the old one
 if grub_here; then
@@ -1048,7 +1065,7 @@ if [ $hibernate = 1 ] && [ -e $swapfile ]; then
   systemctl is-enabled -q swapfile.swap || systemctl enable swapfile.swap
   systemctl is-active -q swapfile.swap || systemctl start swapfile.swap || pkg_failed=1
 fi
-# memory (root/etc/sysctl.d/90-mars-memory.conf, /etc/mars/memory): reclaim ahead of the
+# memory (root/etc/sysctl.d/90-mars-memory.conf, /usr/lib/mars/root/memory): reclaim ahead of the
 # apps, zswap in front of the swap file. Both apply live; dropping zram waits for a boot
 # (turning it off now would decompress everything in it back into RAM at once).
 for src in root/etc/sysctl.d/*.conf; do
@@ -1060,7 +1077,17 @@ own_kernel && { systemctl restart mars-memory.service || pkg_failed=1; }
 src=root/etc/systemd/zram-generator.conf
 [ -e $swapfile ] && changed $src && install -Dm644 $src "/${src#root/}"
 stub_resolv || ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
-/etc/mars/firewall apply || pkg_failed=1
-/etc/mars/fingerprint apply || pkg_failed=1
-/etc/mars/vpn-helper index
+/usr/lib/mars/root/firewall apply || pkg_failed=1
+/usr/lib/mars/root/fingerprint apply || pkg_failed=1
+/usr/lib/mars/root/vpn-helper index
+# The helpers' old copies, now that the units, hooks, rules, boot menu and PAM stack above name
+# $helpers: only the names this repo installed there (and Python's cache of them), so anything else
+# in the folder stays
+if old_helpers_left; then
+  for src in root/etc/mars/*; do
+    rm -f "$old_helpers/${src##*/}"
+  done
+  rm -rf "$old_helpers/__pycache__"
+  rmdir $old_helpers 2>/dev/null || true
+fi
 exit $pkg_failed

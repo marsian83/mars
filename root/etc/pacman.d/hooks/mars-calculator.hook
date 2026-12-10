@@ -10,4 +10,4 @@ Target = jkqtplotter
 [Action]
 Description = Asking the desktop to rebuild its Calculator...
 When = PostTransaction
-Exec = /etc/mars/calculator-updated
+Exec = /usr/lib/mars/root/calculator-updated

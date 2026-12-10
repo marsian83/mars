@@ -154,7 +154,7 @@ same way, the battery's `charge_types` ("Fast [Standard] Long_Life", the active 
 brackets): `Long_Life` is the limit, `Standard` is none. The level isn't told, so there is no
 slider for it: it is one more of the panel's switches ("Limit charging", `SwitchFile::
 BatteryChargeTypes`), listed only when the battery has no `charge_control_end_threshold` and
-its `charge_types` lists both (`/etc/mars/power` applies the same rule). A switch already
+its `charge_types` lists both (`/usr/lib/mars/root/power` applies the same rule). A switch already
 where it is asked to be is not written, so turning the limit off never replaces another
 active type (`Fast`) with `Standard`; turning it on does replace `Fast`, which the firmware
 can't combine with the limit, and off afterwards leaves `Standard`. A switch whose file
@@ -194,7 +194,7 @@ The mode, the charge limit and the firmware switches are root-only files, and th
 no event a permission rule could hang on: each laptop maker's driver adds its own, a battery's
 limit with no uevent at all, and the legacy profile file is made again (root-only) whenever a
 driver registers. So core asks root: one line "FILE VALUE" to `/run/mars/power.sock`
-(`util/root_socket.rs`), which systemd answers by running `/etc/mars/power` once per connection
+(`util/root_socket.rs`), which systemd answers by running `/usr/lib/mars/root/power` once per connection
 (`mars-power.socket`, wheel may connect, about 40 ms). That script writes only the files
 its docstring lists and only a value the machine offers (a mode from
 `platform_profile_choices`, a limit of 50 to 100, a start level 10 under that range, a
@@ -289,7 +289,7 @@ one of the choices.
 ## The sleep culprit (sleep_culprit.rs)
 
 What kept a sleep from happening or made the wake slow, named from the kernel's own log of
-that sleep. `/etc/mars/sleep-hook` (root, run by systemd-sleep) turns on `pm_print_times`
+that sleep. `/usr/lib/mars/root/sleep-hook` (root, run by systemd-sleep) turns on `pm_print_times`
 and writes a mark into the kernel's log before each sleep, and afterwards replaces
 `/run/mars/sleep-kernel-log` (root:wheel 0640, by rename) with one line of its own,
 `mars-sleep: ACTION` (systemd's `SYSTEMD_SLEEP_ACTION`: `suspend`, `hibernate`, ...), then

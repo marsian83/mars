@@ -1,5 +1,5 @@
 // Runs inside a browser of the Firefox family (Zen, Firefox, LibreWolf...) when it starts, with
-// the browser's own privileges: the mars.cfg /etc/mars/browser-hook (root/etc/mars in the repo)
+// the browser's own privileges: the mars.cfg /usr/lib/mars/root/browser-hook (root/etc/mars in the repo)
 // puts in its folder loads this folder as resource://mars/.
 //
 //  - the theme: mars-theme writes it into ~/.config/mars/theme, loaded now and again when it

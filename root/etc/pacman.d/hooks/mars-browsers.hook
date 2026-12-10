@@ -16,4 +16,4 @@ Target = opt/zen-browser-bin/application.ini
 [Action]
 Description = Giving browsers Mars's theme...
 When = PostTransaction
-Exec = /etc/mars/browser-hook
+Exec = /usr/lib/mars/root/browser-hook

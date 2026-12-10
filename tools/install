@@ -11,6 +11,9 @@
 #                          environment.d). Run again, it adds what is new and drops what it made
 #                          before that has no source any more.
 #   install dev-uninstall  removes what dev-install made, nothing else
+#   install system         the root side (root/) into $DESTDIR/usr and $DESTDIR/etc, for the
+#                          mars-system package: helpers in lib/mars/root, units, polkit, udev, ...;
+#                          share/mars/system/backup lists its files in /etc (the PKGBUILD's backup)
 # A dev prefix keeps the list of what it made in share/mars/dev-installed.
 set -euo pipefail
 shopt -s nullglob
@@ -26,11 +29,18 @@ warn() { echo "install: $*" >&2; }
 
 case $mode in
   desktop | projects) PREFIX=${PREFIX:-/usr} ;;
+  system)
+    # root runs these files: never from a prefix a user may write to, and units, hooks and
+    # rules name /usr/lib/mars/root as it is
+    PREFIX=${PREFIX:-/usr}
+    [ "${PREFIX%/}" = /usr ] || die "the system side goes in /usr only (root runs it), not $PREFIX"
+    [ -z "${SYSCONFDIR:-}" ] || [ "${SYSCONFDIR%/}" = /etc ] || die "the system side's SYSCONFDIR is /etc"
+    ;;
   dev-install | dev-uninstall)
     PREFIX=${PREFIX:-$HOME/.local/share/mars/dev}
     [ -z "${DESTDIR:-}" ] || die "a dev prefix is used where it is made: no DESTDIR"
     ;;
-  *) die "usage: install desktop|projects|dev-install|dev-uninstall" ;;
+  *) die "usage: install desktop|projects|system|dev-install|dev-uninstall" ;;
 esac
 PREFIX=${PREFIX%/}
 # Rendered with sed and written into unit files: an absolute path of plain characters only
@@ -318,6 +328,82 @@ prune() { # what an earlier run made that this one didn't: deepest first
   done
 }
 
+# ── The system side (docs/INSTALL-LAYOUT.md, "The system side"): root/ as the mars-system package
+# lays it out. Every file root runs or reads is root's (the package is built under fakeroot) and
+# writable by root alone. Only copies: a dev machine gets these from root/apply.sh, never as links
+# into a checkout its user can edit.
+system_backup=()
+system_file() { # system_file SRC PATH [MODE]
+  local mode=${3:-}
+  if [ -z "$mode" ]; then
+    if [ -x "$repo/$1" ]; then mode=755; else mode=644; fi
+  fi
+  [ -d "${2%/*}" ] || install -d -m755 "${2%/*}"
+  install -m"$mode" "$repo/$1" "$2"
+  [[ $2 == "$E"/* ]] && system_backup+=("${2#"$destdir"/}")
+  return 0
+}
+# system_dest PATH: where a file of root/ goes (PATH relative to root/), or nothing: left out
+system_dest() {
+  local f=$1 lib=$P/lib share=$P/share kept=$P/share/mars/system
+  case $f in
+    apply.sh | packages | pacman-hooks/*) ;;
+    # rebuild a checkout's plugins and Calculator: a package has its own builds
+    etc/mars/hyprland-updated | etc/mars/calculator-updated) ;;
+    etc/pacman.d/hooks/mars-hyprland.hook | etc/pacman.d/hooks/mars-calculator.hook) ;;
+    etc/mars/*) echo "$lib/mars/root/${f#etc/mars/}" ;;
+    etc/pacman.d/hooks/*) echo "$share/libalpm/hooks/${f#etc/pacman.d/hooks/}" ;;
+    # same names as systemd's own, which these override: only /etc can
+    etc/systemd/system/tmp.mount | etc/tmpfiles.d/tmp.conf) echo "$E/${f#etc/}" ;;
+    etc/systemd/system/*) echo "$lib/systemd/system/${f#etc/systemd/system/}" ;;
+    etc/systemd/networkd.conf.d/* | etc/systemd/sleep.conf.d/* | etc/systemd/oomd.conf.d/*)
+      echo "$lib/systemd/${f#etc/systemd/}" ;;
+    # the install script puts these in /etc where they apply: networkd's files only where
+    # networking is Mars's, zram off only beside a swap file, sbctl's settings only on the
+    # installer's @boot-state subvolume, os-release over the symlink to filesystem's,
+    # login and passwd (util-linux's and shadow's) with gnome-keyring's lines
+    etc/systemd/network/* | etc/systemd/zram-generator.conf) echo "$kept/${f#etc/}" ;;
+    etc/sbctl/sbctl.conf | etc/os-release | etc/pam.d/login | etc/pam.d/passwd) echo "$kept/${f#etc/}" ;;
+    etc/pam.d/*) echo "$lib/pam.d/${f#etc/pam.d/}" ;;
+    etc/polkit-1/rules.d/*) echo "$share/polkit-1/rules.d/${f#etc/polkit-1/rules.d/}" ;;
+    etc/udev/*) echo "$lib/udev/${f#etc/udev/}" ;;
+    etc/tmpfiles.d/* | etc/sysusers.d/* | etc/modprobe.d/* | etc/modules-load.d/* | etc/sysctl.d/*)
+      echo "$lib/${f#etc/}" ;;
+    # read from /etc only (sudo, mkinitcpio, GRUB, iwd, ufw, pinentry, fastfetch, xdg-terminal-exec)
+    etc/*) echo "$E/${f#etc/}" ;;
+    usr/*) echo "$P/${f#usr/}" ;;
+    *) die "root/$f: no place for it in the system side (tools/install system_dest)" ;;
+  esac
+}
+system_side() {
+  local f dest list
+  while IFS= read -r -d '' f; do
+    dest=$(system_dest "$f")
+    [ -n "$dest" ] || continue
+    case $f in
+      etc/sudoers.d/*)
+        install -d -m750 "${dest%/*}"
+        system_file "root/$f" "$dest" 440
+        ;;
+      *) system_file "root/$f" "$dest" ;;
+    esac
+  done < <(tracked_files root)
+  # systemd-sleep runs hooks from /usr/lib only
+  install -d -m755 "$P/lib/systemd/system-sleep"
+  ln -sfnT "$PREFIX/lib/mars/root/sleep-hook" "$P/lib/systemd/system-sleep/mars"
+  system_file pkg/90-mars-system.preset "$P/lib/systemd/system-preset/90-mars.preset" 644
+  # the logo os-release names (LOGO=), where Arch keeps its own, and fetch's copy with its colours
+  system_file mars/.local/share/mars/brand/mars-mark.svg "$P/share/pixmaps/mars-logo.svg" 644
+  install -d -m755 "$P/share/fastfetch/logos"
+  sed -e 's/\$1/\x1b[38;2;244;122;77m/g' -e 's/\$2/\x1b[38;2;185;52;27m/g' \
+    "$repo/mars/.local/share/mars/brand/mars-mark.txt" >"$P/share/fastfetch/logos/mars"
+  chmod 644 "$P/share/fastfetch/logos/mars"
+  list=$P/share/mars/system/backup
+  install -d -m755 "${list%/*}"
+  printf '%s\n' "${system_backup[@]}" | LC_ALL=C sort >"$list"
+  chmod 644 "$list"
+}
+
 projects() {
   local list=() p mk
   if [ "${PROJECTS:-}" = all ]; then
@@ -337,6 +423,7 @@ projects() {
 
 case $mode in
   desktop) lay_out ;;
+  system) system_side ;;
   projects) projects ;;
   dev-install)
     load_manifest

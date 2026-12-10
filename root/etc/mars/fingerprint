@@ -37,7 +37,7 @@ offer-touch writes FLAGS/touch-offered-UID, UID the caller's (a uid from FIRST_U
 seconds (the clock /proc/uptime shows, which the gate reads; no wall-clock step moves it), by a
 temp file renamed over it. Refusing offer-touch removes the caller's uid's flag, so an offer the
 agent never used can't be taken by a conversation it opens after a refusal.
-/etc/mars/fingerprint-gate accepts it only from inside the polkit helper unit systemd started
+/usr/lib/mars/root/fingerprint-gate accepts it only from inside the polkit helper unit systemd started
 for a connection from that same process (the unit's instance name carries the peer's pid, pidfd
 id and uid), and takes it away as it does: only a fresh flag lets the stack reach pam_fprintd,
 one conversation per offer, only the asker's, and every other way through the stack asks for the
@@ -58,7 +58,7 @@ The guard is pam_exec asking for the password (expose_authtok, read by pam_unix'
 try_first_pass): a closed conversation ends the stack there, before system-auth's pam_unix and
 pam_faillock count a failure. Every jump is taken on success only.
 
-The caller is the process at the socket's other end, named as /etc/mars/firewall names it:
+The caller is the process at the socket's other end, named as /usr/lib/mars/root/firewall names it:
 SO_PEERCRED's pid and uid, SO_PEERPIDFD's pidfd, the start time and real uid read by pid, then
 the pidfd checked to still be that pid and alive. pkcheck asks polkit about it by pid, start
 time and uid. A caller that can't be named so is denied.
@@ -83,7 +83,7 @@ from typing import NamedTuple
 STACK = """\
 #%PAM-1.0 written by /etc/mars/fingerprint (Settings > Fingerprint, Approve administrator prompts)
 auth      requisite                      pam_faillock.so preauth
-auth      [success=1 default=ignore]     pam_exec.so quiet stdout /etc/mars/fingerprint-gate offered
+auth      [success=1 default=ignore]     pam_exec.so quiet stdout /usr/lib/mars/root/fingerprint-gate offered
 auth      [success=3 default=die]        pam_permit.so
 -auth     [success=1 default=ignore]     pam_fprintd.so max-tries=3 timeout=20
 auth      [success=1 default=die]        pam_permit.so

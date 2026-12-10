@@ -1,7 +1,7 @@
 # job
 
 `store.run`, `store.cancel`, `store.dismiss` and the `store.job` state (STORE-BUILD.plan.md
-contract §4, §5). The root half is `/etc/mars/store-helper` (`root/etc/mars/store-helper` in the
+contract §4, §5). The root half is `/usr/lib/mars/root/store-helper` (`root/etc/mars/store-helper` in the
 dotfiles); its line protocol is the contract this folder follows.
 
 - A job runs a kept plan (`KeptPlans`, by id), never a plan the UI sends back, so the packages

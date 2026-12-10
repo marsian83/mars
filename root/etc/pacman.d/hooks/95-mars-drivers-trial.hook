@@ -1,4 +1,4 @@
-# NVIDIA's driver just installed starts a trial (/etc/mars/drivers hook --installed): it has
+# NVIDIA's driver just installed starts a trial (/usr/lib/mars/root/drivers hook --installed): it has
 # to be kept in Settings > Drivers, or the built-in driver comes back by itself. The targets
 # are what the trial lists as its packages, which Go back removes.
 [Trigger]
@@ -15,5 +15,5 @@ Target = *-headers
 [Action]
 Description = Starting a trial of NVIDIA's driver...
 When = PostTransaction
-Exec = /etc/mars/drivers hook --installed
+Exec = /usr/lib/mars/root/drivers hook --installed
 NeedsTargets

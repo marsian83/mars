@@ -51,7 +51,7 @@ that fails stops the repair only when another package manager holds the lock or 
 there; a redo that fails, unless canceled, still lets the missing files be put back before the
 repair fails.
 
-Changing starts in pacman's PreTransaction hook (/etc/mars/store-lock-check), which writes the
+Changing starts in pacman's PreTransaction hook (/usr/lib/mars/root/store-lock-check), which writes the
 pid of the pacman it ran for to CHANGING under a flock. A cancel takes that flock before it
 signals pacman, so it can never land once a transaction has begun. Before a build's app itself
 installs, installing only packages that weren't there (its dependencies and build tools) doesn't
@@ -76,7 +76,7 @@ import threading
 import time
 from pathlib import Path
 
-SELF = "/etc/mars/store-helper"
+SELF = "/usr/lib/mars/root/store-helper"
 SCOPE = "mars-store-job"
 RUN = Path("/run/mars-store")
 JOB_LOCK = RUN / "job.lock"

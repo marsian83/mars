@@ -6,10 +6,10 @@
 # From a text console (Ctrl+Alt+F2) when NVIDIA's driver leaves the screen dark. Off and on
 # ask for an admin's password; Settings > Drivers removes the driver for good.
 case ${1:-status} in
-  status) exec /etc/mars/drivers status ;;
+  status) exec /usr/lib/mars/root/drivers status ;;
   off | on)
-    [ "$(id -u)" = 0 ] && exec /etc/mars/drivers "$1"
-    exec pkexec /etc/mars/drivers "$1"
+    [ "$(id -u)" = 0 ] && exec /usr/lib/mars/root/drivers "$1"
+    exec pkexec /usr/lib/mars/root/drivers "$1"
     ;;
   *)
     echo "usage: mars-drivers status|off|on" >&2

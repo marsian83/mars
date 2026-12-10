@@ -1,6 +1,6 @@
 [Unit]
 Description=mars-link: the short-lived Wi-Fi network that installs the app on %i's new phone or tablet
-Documentation=file:///etc/mars/hotspot
+Documentation=file:///usr/lib/mars/root/hotspot
 After=network.target iwd.service nftables.service
 # one access point slot on the card: setup takes it from the direct group (mars-link brings the
 # group back once setup ends) and from the hotspot, and starts once they have cleaned up ap0
@@ -9,8 +9,8 @@ After=mars-link-group@%i.service mars-hotspot@%i.service
 
 [Service]
 Type=simple
-ExecStart=/etc/mars/hotspot setup %i
-ExecStopPost=/etc/mars/hotspot clean setup %i
+ExecStart=/usr/lib/mars/root/hotspot setup %i
+ExecStopPost=/usr/lib/mars/root/hotspot clean setup %i
 # 3: turned away (no Wi-Fi adapter, ap0 in use), the reason left in its state.json
 SuccessExitStatus=3
 KillMode=mixed

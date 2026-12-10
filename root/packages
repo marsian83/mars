@@ -5,7 +5,7 @@
 #   root/packages store   everything Mars installs here, as "NAME" or "NAME optional"
 #   root/packages gone    the "gone:" packages, to remove ("NAME?": see root/apply.sh)
 # repo and aur leave out an "optional:" package the Store has removed
-# (/var/lib/mars-store/removed, written by /etc/mars/store-helper).
+# (/var/lib/mars-store/removed, written by /usr/lib/mars/root/store-helper).
 # A "gpu-MAKER:" line counts only where a graphics chip of that maker is. The chips are the
 # PCI devices of the display class, from sysfs (lspci would wake a graphics chip that is
 # asleep). MARS_SYSROOT stands in for / under test.

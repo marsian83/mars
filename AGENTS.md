@@ -9,7 +9,9 @@ Every machine that runs this repo gets each change by **`git pull` + SUPER+SHIFT
   installs the result in that same prompt. An app people may remove in the Store goes on an
   `optional: <pkg>` (or `optional: aur: <pkg>`) line; the rest show as part of Mars there.
 - **New root-owned file** → put it under `root/etc/...` and handle it in `root/apply.sh`
-  (both its `check` and `apply` modes).
+  (both its `check` and `apply` modes), and give it its packaged place in `tools/install`'s
+  `system_dest` (docs/INSTALL-LAYOUT.md, "The system side"). Root helpers (`root/etc/mars`) are
+  installed in `/usr/lib/mars/root`, and everything names them there.
 - **No hardcoded home paths or usernames.** Use `~` or `$HOME` in shell, and
   `os.getenv("HOME")` in Hyprland's Lua.
 - **New command people type** (a script in `mars/.local/share/mars/bin`, an alias in

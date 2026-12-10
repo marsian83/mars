@@ -24,7 +24,7 @@ GATE = support.HELPERS / "fingerprint-gate"
 STACK = """\
 #%PAM-1.0 written by /etc/mars/fingerprint (Settings > Fingerprint, Approve administrator prompts)
 auth      requisite                      pam_faillock.so preauth
-auth      [success=1 default=ignore]     pam_exec.so quiet stdout /etc/mars/fingerprint-gate offered
+auth      [success=1 default=ignore]     pam_exec.so quiet stdout /usr/lib/mars/root/fingerprint-gate offered
 auth      [success=3 default=die]        pam_permit.so
 -auth     [success=1 default=ignore]     pam_fprintd.so max-tries=3 timeout=20
 auth      [success=1 default=die]        pam_permit.so
@@ -38,9 +38,9 @@ session   include      system-auth
 OLD_STACK = """\
 #%PAM-1.0 written by /etc/mars/fingerprint (Settings > Fingerprint, Approve administrator prompts)
 auth      requisite                      pam_faillock.so preauth
-auth      [success=3 default=ignore]     pam_exec.so quiet /etc/mars/fingerprint-gate lid-shut
-auth      [success=2 default=ignore]     pam_exec.so quiet /etc/mars/fingerprint-gate password-chosen
-auth      optional                       pam_exec.so quiet stdout /etc/mars/fingerprint-gate announce
+auth      [success=3 default=ignore]     pam_exec.so quiet /usr/lib/mars/root/fingerprint-gate lid-shut
+auth      [success=2 default=ignore]     pam_exec.so quiet /usr/lib/mars/root/fingerprint-gate password-chosen
+auth      optional                       pam_exec.so quiet stdout /usr/lib/mars/root/fingerprint-gate announce
 -auth      [success=done default=ignore]  pam_fprintd.so max-tries=3 timeout=20
 auth      [success=ok default=die]       pam_exec.so quiet quiet_log expose_authtok /usr/bin/true
 auth      include      system-auth
@@ -115,7 +115,7 @@ class FingerprintCase(unittest.TestCase):
 
 
 AUTH_LINE = re.compile(r"(-?)auth\s+(\[[^\]]*\]|\S+)\s+(\S+)(.*)")
-GATE_ARGS = ["quiet", "stdout", "/etc/mars/fingerprint-gate", "offered"]
+GATE_ARGS = ["quiet", "stdout", "/usr/lib/mars/root/fingerprint-gate", "offered"]
 
 
 class Line(NamedTuple):

@@ -108,7 +108,7 @@ are never listed. `maker` is the device's sysfs `manufacturer`, else null. Paths
   any order lands on the same names; an unnamed print's number can move when a print is added
   before it in slot order.
 - The administrator prompts switch's truth is /etc/pam.d/polkit-1: on when its first line starts
-  with the marker `/etc/mars/fingerprint` writes, read as the helper reads it (no link followed,
+  with the marker `/usr/lib/mars/root/fingerprint` writes, read as the helper reads it (no link followed,
   a regular file, at most 64 KiB, UTF-8). Changes go over `/run/mars/fingerprint.sock`
   (`util/root_socket.rs`, as firewall): `admin-prompts on|off`, `offer-touch`. Answers:
   `ok`, `denied`, `refused: …`, `failed: …`; each `refused:` is matched whole (hand-changed

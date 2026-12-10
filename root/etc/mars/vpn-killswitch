@@ -23,7 +23,7 @@
 # MARK names the profile whose table is in place, so mars-vpn can tell without asking systemd.
 set -euo pipefail
 PATH=/usr/bin
-. /etc/mars/vpn-lib.sh
+. /usr/lib/mars/root/vpn-lib.sh
 mode=${1:-} iface=${2:-}
 [[ $iface =~ $profile_name ]] || { echo "vpn-killswitch: bad interface name" >&2; exit 2; }
 conf=/etc/wireguard/$iface.conf
@@ -58,7 +58,7 @@ fi
 handshake=""
 while read -r family address port; do
   handshake+="    $family daddr $address udp dport $port accept"$'\n'
-done < <(printf '%s\n' "${endpoints[@]}" | /etc/mars/vpn-helper endpoints)
+done < <(printf '%s\n' "${endpoints[@]}" | /usr/lib/mars/root/vpn-helper endpoints)
 fwmark=$(wg show "$iface" fwmark 2>/dev/null || true)
 [[ $fwmark =~ $fwmark_number ]] && handshake+="    meta mark $fwmark accept"$'\n'
 

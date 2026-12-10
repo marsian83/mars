@@ -9,4 +9,4 @@ Target = usr/share/code/resources/app/out/vs/code/electron-browser/workbench/wor
 [Action]
 Description = Adding the mars stylesheet loader to VS Code...
 When = PostTransaction
-Exec = /etc/mars/vscode-patch
+Exec = /usr/lib/mars/root/vscode-patch
