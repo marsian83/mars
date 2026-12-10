@@ -24,16 +24,16 @@ use chosen::Choice;
 use chosen::Chosen;
 use quiet::Quiet;
 
-pub(in crate::modules) use burst::Typing;
-pub(in crate::modules) use burst::burst_wav;
-pub(in crate::modules) use cuts::CutId;
-pub(in crate::modules) use cuts::Cuts;
-pub(in crate::modules) use cuts::Role;
+pub use burst::Typing;
+pub use burst::burst_wav;
+pub use cuts::CutId;
+pub use cuts::Cuts;
+pub use cuts::Role;
 
 const SESSION_TOPIC: &str = "session";
 const GAMEMODE_TOPIC: &str = "gamemode";
 
-pub(super) struct Clicks;
+pub struct Clicks;
 
 impl Module for Clicks {
     fn id(&self) -> &'static str {

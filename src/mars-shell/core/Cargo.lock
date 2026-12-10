@@ -972,6 +972,7 @@ dependencies = [
  "mars-core-activity",
  "mars-core-apps",
  "mars-core-arrangement",
+ "mars-core-clicks",
  "mars-core-clipboard",
  "mars-core-files",
  "mars-core-firewall",
@@ -1103,6 +1104,21 @@ dependencies = [
  "serde_json",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-clicks"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

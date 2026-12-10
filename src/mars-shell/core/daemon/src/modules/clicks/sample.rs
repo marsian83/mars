@@ -17,7 +17,7 @@ pub(super) const CHANNELS: usize = 2;
 const LONGEST: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Error)]
-pub(in crate::modules) enum DecodeError {
+pub enum DecodeError {
     #[error("starting ffmpeg for {}: {source}", path.display())]
     Start { path: PathBuf, source: io::Error },
     #[error("ffmpeg can't read {}: {reason}", path.display())]

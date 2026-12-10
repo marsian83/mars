@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(in crate::modules) enum Role {
+pub enum Role {
     Press,
     Release,
     Space,
@@ -26,7 +26,7 @@ const ROLES: [Role; 6] = [
 
 impl Role {
     #[must_use]
-    pub(in crate::modules) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Role::Press => "press",
             Role::Release => "release",
@@ -38,13 +38,13 @@ impl Role {
     }
 
     #[must_use]
-    pub(in crate::modules) fn named(name: &str) -> Option<Role> {
+    pub fn named(name: &str) -> Option<Role> {
         ROLES.into_iter().find(|role| role.as_str() == name)
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(in crate::modules) struct CutId {
+pub struct CutId {
     pub role: Role,
     pub index: usize,
 }
@@ -68,7 +68,7 @@ impl FromStr for CutId {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(in crate::modules) struct Cuts<T> {
+pub struct Cuts<T> {
     pub press: Vec<T>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub release: Vec<T>,
@@ -104,7 +104,7 @@ fn mapped_one<'cuts, T, U, E>(
 
 impl<T> Cuts<T> {
     #[must_use]
-    pub(in crate::modules) fn single(press: T) -> Cuts<T> {
+    pub fn single(press: T) -> Cuts<T> {
         Cuts {
             press: vec![press],
             release: Vec::new(),
@@ -116,7 +116,7 @@ impl<T> Cuts<T> {
     }
 
     #[must_use]
-    pub(in crate::modules) fn entries(&self) -> Vec<(CutId, &T)> {
+    pub fn entries(&self) -> Vec<(CutId, &T)> {
         let mut entries = Vec::new();
         let listed = self.try_map(|id, item| {
             entries.push((id, item));
@@ -126,7 +126,7 @@ impl<T> Cuts<T> {
         entries
     }
 
-    pub(in crate::modules) fn try_map<'cuts, U, E>(
+    pub fn try_map<'cuts, U, E>(
         &'cuts self,
         mut change: impl FnMut(CutId, &'cuts T) -> Result<U, E>,
     ) -> Result<Cuts<U>, E> {
@@ -141,7 +141,7 @@ impl<T> Cuts<T> {
     }
 
     #[must_use]
-    pub(in crate::modules) fn map<U>(&self, mut change: impl FnMut(&T) -> U) -> Cuts<U> {
+    pub fn map<U>(&self, mut change: impl FnMut(&T) -> U) -> Cuts<U> {
         let Ok(mapped) = self.try_map(|_, item| Ok::<U, Infallible>(change(item)));
         mapped
     }

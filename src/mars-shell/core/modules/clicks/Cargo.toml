@@ -1,0 +1,20 @@
+[package]
+name = "mars-core-clicks"
+description = "mars-core's clicks module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-hypr-socket.workspace = true
+fastrand.workspace = true
+log.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
