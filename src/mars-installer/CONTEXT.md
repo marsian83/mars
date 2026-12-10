@@ -302,8 +302,10 @@ set and `rustfmt.toml` here are copies of that workspace's.
   The engine writes `paused` beside it and waits until `pause` is gone. A release build compiles
   the hooks to nothing (`test_hooks/production.rs`).
 - B1, B2 and B3 run as their own sandboxed units and leave `medium.json`, `luks.json` and
-  `hardware.json` in `/run/mars-install/{medium,luks,hardware}`. Confirm waits for the medium
-  check (polled every 2 s) and refuses a failed one; preflight reads it again. A result file that
+  `hardware.json` in `/run/mars-install/{medium,luks,hardware}`. The state's `medium` shows the
+  check as `medium_check` follows the result file (every 2 s); Confirm is refused with
+  `medium_unchecked` until it passes and `medium_failed` after a failure, so no phase waits on it;
+  preflight reads it again. A result file that
   is there but unreadable or corrupt is an error at once, never "not done yet"; a corrupt
   calibration is logged and the default cost used. Keys use the calibrated Argon2id cost when there
   is one; machine packages fail closed without the hardware list. The release key is
