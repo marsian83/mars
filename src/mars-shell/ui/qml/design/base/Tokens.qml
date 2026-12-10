@@ -723,7 +723,8 @@ QtObject {
     readonly property int dockIcon: 48
     readonly property int dockPad: 8
     readonly property int dockEdge: 8
-    readonly property int dockSlab: dockIcon + 2 * dockPad
+    readonly property int dockMarkRoom: 2
+    readonly property int dockSlab: dockIcon + 2 * dockPad + dockMarkRoom
     readonly property int dockRoomAbove: 340
     readonly property int dockMarkWidth: 6
     readonly property int dockMarkFocusedWidth: 12
