@@ -13,7 +13,8 @@ namespace mars_float {
         void doNow(const PHLWINDOW& w, eLater what) {
             switch (what) {
                 case eLater::ARRIVED: settle(w, eArrival::PLACED); break;
-                case eLater::FULLSCREEN_CHANGED: settle(w, eArrival::IN_PLACE); break;
+                case eLater::FULLSCREEN_CHANGED:
+                case eLater::FLOATING_CHANGED: settle(w, eArrival::IN_PLACE); break;
                 case eLater::DRAG_ENDED: rememberPlace(w); break;
                 case eLater::FOCUSED_WHILE_MINIMIZED: moveFocusOffHidden(w); break;
                 case eLater::LEFT: finishLeaving(w); break;
@@ -92,6 +93,7 @@ namespace mars_float {
             events.push_back(bus.window.destroy.listen(when("a window going away", [](PHLWINDOWREF w) { unwatch(w); })));
             events.push_back(bus.window.moveToWorkspace.listen(when("a window moving", [](PHLWINDOW w, PHLWORKSPACE) { later(w, eLater::ARRIVED); })));
             events.push_back(bus.window.fullscreen.listen(when("a fullscreen change", [](PHLWINDOW w) { later(w, eLater::FULLSCREEN_CHANGED); })));
+            events.push_back(bus.window.floating.listen(when("a floating change", [](PHLWINDOW w) { later(w, eLater::FLOATING_CHANGED); })));
             events.push_back(bus.window.urgent.listen(when("an activation", [](PHLWINDOW w) { onActivated(w); })));
             events.push_back(bus.window.active.listen(when("a focus change", [](PHLWINDOW w, Desktop::eFocusReason reason) { onFocused(w, reason); })));
             events.push_back(bus.window.minimize.listen(when("a minimize request", [](PHLWINDOW w, bool minimized) {
