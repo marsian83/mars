@@ -44,6 +44,7 @@ members = [
     "modules/keyring",
     "modules/launch",
     "modules/launcher",
+    "modules/lens",
     "modules/lock",
     "modules/media",
     "modules/notify",
@@ -127,6 +128,7 @@ mars-core-input = { path = "modules/input" }
 mars-core-keyring = { path = "modules/keyring" }
 mars-core-launch = { path = "modules/launch" }
 mars-core-launcher = { path = "modules/launcher" }
+mars-core-lens = { path = "modules/lens" }
 mars-core-lock = { path = "modules/lock" }
 mars-core-media = { path = "modules/media" }
 mars-core-notify = { path = "modules/notify" }

@@ -1,4 +1,3 @@
-mod lens;
 mod osd;
 mod pointer;
 mod polkit;
@@ -56,6 +55,7 @@ use mars_core_input::modules::input;
 use mars_core_keyring::modules::keyring;
 use mars_core_launch::modules::launch;
 pub(super) use mars_core_launcher::modules::launcher;
+use mars_core_lens::modules::lens;
 use mars_core_lock::modules::lock;
 use mars_core_media::modules::media;
 use mars_core_notify::modules::notify;
