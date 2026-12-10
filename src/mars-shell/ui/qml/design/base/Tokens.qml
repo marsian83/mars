@@ -240,7 +240,7 @@ QtObject {
     readonly property int pickerJumpWidth: 440
     readonly property int pickerJumpSuggestions: 6
     readonly property int pickerTypeAheadMs: 800
-    readonly property int searchSettleMs: 160
+    readonly property int searchSettleMs: 50
     readonly property int noticeMs: 6000
     readonly property int doneNoteMs: 2000
     readonly property int pickerPeekLines: 14
