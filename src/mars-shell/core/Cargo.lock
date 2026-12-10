@@ -994,6 +994,7 @@ dependencies = [
  "mars-core-fingerprint",
  "mars-core-firewall",
  "mars-core-focus",
+ "mars-core-fonts",
  "mars-core-gesture",
  "mars-core-github",
  "mars-core-handlers",
@@ -1493,6 +1494,23 @@ dependencies = [
  "serde_json",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-fonts"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml_edit",
 ]
 
 [[package]]

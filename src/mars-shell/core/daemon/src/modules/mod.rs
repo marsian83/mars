@@ -1,4 +1,3 @@
-mod fonts;
 mod gamemode;
 mod lens;
 mod osd;
@@ -44,6 +43,7 @@ use mars_core_files::modules::{drives, fileops, files, props, trash};
 use mars_core_fingerprint::modules::fingerprint;
 use mars_core_firewall::modules::firewall;
 use mars_core_focus::modules::focus;
+use mars_core_fonts::modules::fonts;
 use mars_core_gesture::modules::gesture;
 use mars_core_github::modules::github;
 use mars_core_handlers::modules::handlers;

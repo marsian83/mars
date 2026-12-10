@@ -18,7 +18,7 @@ use runner::Runner;
 
 const SET_TIMEOUT: Duration = Duration::from_mins(5);
 
-pub(super) struct Fonts;
+pub struct Fonts;
 
 impl Module for Fonts {
     fn id(&self) -> &'static str {
