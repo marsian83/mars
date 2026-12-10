@@ -4,6 +4,7 @@ members = [
     "proto",
     "kit",
     "testkit",
+    "modules/about",
     "modules/activity",
     "modules/clipboard",
     "modules/files",
@@ -55,6 +56,7 @@ publish = false
 mars-core-proto = { path = "proto" }
 mars-core-kit = { path = "kit" }
 mars-core-testkit = { path = "testkit" }
+mars-core-about = { path = "modules/about" }
 mars-core-activity = { path = "modules/activity" }
 mars-core-clipboard = { path = "modules/clipboard" }
 mars-core-files = { path = "modules/files" }

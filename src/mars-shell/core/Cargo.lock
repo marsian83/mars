@@ -968,6 +968,7 @@ dependencies = [
  "kamadak-exif",
  "lofty",
  "log",
+ "mars-core-about",
  "mars-core-activity",
  "mars-core-clipboard",
  "mars-core-files",
@@ -1021,6 +1022,18 @@ dependencies = [
  "xkbcommon",
  "zbus",
  "zune-jpeg",
+]
+
+[[package]]
+name = "mars-core-about"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-activity",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
