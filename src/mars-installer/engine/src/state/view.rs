@@ -25,6 +25,7 @@ impl Install {
             phase: self.phase,
             steps,
             answers: self.answers.statuses(),
+            answer_values: self.answers.values(),
             needs: self.needs(),
             passphrase_same_as_login: self.answers.passphrase_same_as_login(),
             disk_effect: self.disk_effect.clone(),
@@ -47,6 +48,7 @@ impl Install {
 
     fn busy(&self) -> Option<BusyKind> {
         self.waiting
+            .or(self.saving_log.then_some(BusyKind::SaveLog))
             .or(self.survey.scanning.then_some(BusyKind::Scan))
             .or(self.shrink_check_running().then_some(BusyKind::ShrinkCheck))
     }
@@ -57,6 +59,7 @@ impl Install {
             keyboards: self.rules.keyboards.clone(),
             zones: self.rules.zones.clone(),
             locales: self.rules.locales.clone(),
+            themes: self.rules.themes.clone(),
         }];
         if let Some(machine) = &self.survey.scan {
             facts.push(EngineMsg::Scan {

@@ -1,10 +1,13 @@
+use mars_install_proto::Failure;
 use mars_install_proto::FoundMars;
 use mars_install_proto::RepairState;
 use mars_install_proto::RepairTask;
 use mars_install_proto::RepairTaskStatus;
 use mars_install_proto::Terminal;
 use mars_install_proto::UnlockedMars;
+use tokio::sync::oneshot;
 
+use super::Requester;
 use super::RunId;
 
 pub(super) struct Repair {
@@ -13,7 +16,11 @@ pub(super) struct Repair {
     pub(super) found: Vec<FoundMars>,
     pub(super) unlocked: Option<UnlockedMars>,
     pub(super) task: Option<RepairTask>,
+    pub(super) restart_when_done: bool,
     pub(super) terminal: TerminalSession,
+    pub(super) terminal_close: Option<oneshot::Sender<()>>,
+    pub(super) terminal_closer: Option<Requester>,
+    pub(super) terminal_failure: Option<Failure>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +39,11 @@ impl Repair {
             found: Vec::new(),
             unlocked: None,
             task: None,
+            restart_when_done: false,
             terminal: TerminalSession::NeverOpened,
+            terminal_close: None,
+            terminal_closer: None,
+            terminal_failure: None,
         }
     }
 
@@ -65,8 +76,16 @@ impl Repair {
 
     fn terminal_view(&self) -> Option<Terminal> {
         match self.terminal {
-            TerminalSession::Open { vt } => Some(Terminal { open: true, vt }),
-            TerminalSession::Closed { vt: Some(vt) } => Some(Terminal { open: false, vt }),
+            TerminalSession::Open { vt } => Some(Terminal {
+                open: true,
+                vt,
+                failed: None,
+            }),
+            TerminalSession::Closed { vt: Some(vt) } => Some(Terminal {
+                open: false,
+                vt,
+                failed: self.terminal_failure.clone(),
+            }),
             TerminalSession::NeverOpened
             | TerminalSession::Opening
             | TerminalSession::Closed { vt: None } => None,

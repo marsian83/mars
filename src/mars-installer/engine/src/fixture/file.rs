@@ -89,7 +89,7 @@ pub(super) struct AnswersFile {
     pub(super) zoneinfo_dir: Option<PathBuf>,
     pub(super) keymaps_dir: Option<PathBuf>,
     pub(super) locales: Option<Vec<String>>,
-    pub(super) themes: Option<Vec<String>>,
+    pub(super) installer_data: Option<PathBuf>,
     pub(super) typable_beyond_ascii: BTreeMap<String, String>,
 }
 

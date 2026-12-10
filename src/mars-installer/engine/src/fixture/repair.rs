@@ -12,6 +12,7 @@ use tokio::time;
 use super::steps::FixtureSteps;
 use crate::state::ProgressSink;
 use crate::state::RepairSteps;
+use crate::state::TerminalClose;
 use crate::state::UnlockFailed;
 use crate::state::VtSink;
 use crate::steps::StepError;
@@ -105,10 +106,12 @@ impl RepairSteps for FixtureSteps {
         &self,
         _mars: &UnlockedMars,
         opened_on: VtSink<'_>,
+        close: TerminalClose,
     ) -> Result<(), StepError> {
         time::sleep(self.timing.step()).await;
         opened_on(FIRST_FREE_CONSOLE);
-        time::sleep(self.timing.step()).await;
+        close.await.ok();
+        time::sleep(self.timing.tick()).await;
         Ok(())
     }
 

@@ -73,7 +73,7 @@ fn heard(conn: ConnId, line: &[u8]) -> Heard {
     if line.iter().all(u8::is_ascii_whitespace) {
         return Heard::Nothing;
     }
-    if let Ok(msg) = serde_json::from_slice::<ClientMsg>(line) {
+    if let Ok(msg) = ClientMsg::from_line(line) {
         return Heard::Request(Inbound::Message { conn, msg });
     }
     match serde_json::from_slice::<IdOnly>(line) {

@@ -8,17 +8,22 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
+use mars_install_proto::CatalogTheme;
 use mars_install_proto::UnfinishedInstall;
 pub use steps::FixtureSteps;
 
 use crate::answers::AnswerRules;
 use crate::catalog::CatalogError;
 use crate::catalog::CatalogSources;
+use crate::catalog::read_themes;
 use file::AnswersFile;
 use file::FixtureFile;
 use steps::Timing;
 
 const DEFAULT_THEME: &str = "mars";
+const DEFAULT_THEME_NAME: &str = "Mars";
+const DEFAULT_COLORS: [(&str, &str); 3] =
+    [("bg", "#121212"), ("fg", "#E0E0E0"), ("accent", "#FF8A4C")];
 
 pub struct Fixture {
     pub steps: FixtureSteps,
@@ -35,6 +40,8 @@ pub enum FixtureError {
         path: PathBuf,
         source: serde_json::Error,
     },
+    #[error("reading the themes in {}: {source}", path.display())]
+    Themes { path: PathBuf, source: io::Error },
     #[error(transparent)]
     Catalog(#[from] CatalogError),
 }
@@ -84,13 +91,29 @@ fn answer_rules(answers: &AnswersFile) -> Result<AnswerRules, FixtureError> {
             .unwrap_or(defaults.zoneinfo_dir),
         supported_locales: defaults.supported_locales,
     };
-    let themes = answers
-        .themes
-        .clone()
-        .unwrap_or_else(|| vec![DEFAULT_THEME.to_owned()]);
+    let themes = match &answers.installer_data {
+        Some(data) => read_themes(data).map_err(|source| FixtureError::Themes {
+            path: data.clone(),
+            source,
+        })?,
+        None => vec![default_theme()],
+    };
     let mut rules = sources.answer_rules(themes)?;
     if let Some(locales) = &answers.locales {
         rules.locales.clone_from(locales);
     }
     Ok(rules)
+}
+
+fn default_theme() -> CatalogTheme {
+    CatalogTheme {
+        id: DEFAULT_THEME.to_owned(),
+        name: DEFAULT_THEME_NAME.to_owned(),
+        dark: true,
+        colors: DEFAULT_COLORS
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect(),
+        wallpaper: None,
+    }
 }

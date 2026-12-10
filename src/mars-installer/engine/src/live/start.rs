@@ -19,13 +19,13 @@ use super::one_shot::run_to_end;
 use super::unfinished;
 use super::write_access;
 use crate::answers::AnswerRules;
-use crate::answers::theme_names;
 use crate::catalog::CatalogSources;
+use crate::catalog::read_themes;
 use crate::scan;
 
 const PROC_SWAPS: &str = "/proc/swaps";
 const PROC_CMDLINE: &str = "/proc/cmdline";
-const THEMES_DIR: &str = "/home/mars/stow/theme/schemes";
+const INSTALLER_DATA: &str = "/usr/share/mars/installer";
 const ISO_BUILD_PARAMETER: &str = "archisosearchuuid=";
 
 pub struct Live {
@@ -65,8 +65,8 @@ pub fn start() -> anyhow::Result<Live> {
 }
 
 fn answer_rules() -> anyhow::Result<AnswerRules> {
-    let themes = theme_names(Path::new(THEMES_DIR))
-        .with_context(|| format!("reading the themes in {THEMES_DIR}"))?;
+    let themes = read_themes(Path::new(INSTALLER_DATA))
+        .with_context(|| format!("reading the themes in {INSTALLER_DATA}"))?;
     Ok(CatalogSources::default().answer_rules(themes)?)
 }
 

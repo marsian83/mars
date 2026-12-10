@@ -30,6 +30,7 @@ use super::PowerAction;
 use super::Requester;
 use super::RunId;
 use super::effect::Audience;
+use super::effect::JobGroup;
 use super::failure::step_failed;
 use super::repair::Repair;
 use super::resume::Resume;
@@ -51,6 +52,8 @@ pub struct Install {
     pub(super) disk_effect: DiskEffect,
     pub(super) medium: MediumCheck,
     pub(super) waiting: Option<BusyKind>,
+    pub(super) saving_log: bool,
+    pub(super) work_jobs: usize,
     runs_started: u64,
 }
 
@@ -109,6 +112,12 @@ pub(super) struct Keys {
 impl Keys {
     pub(super) fn busy(&self) -> bool {
         self.changing_to.is_some()
+    }
+
+    pub(super) fn forget_secrets(&mut self) {
+        self.enrolled = None;
+        self.changing_to = None;
+        self.unsaved_recovery_key = None;
     }
 }
 
@@ -190,6 +199,8 @@ impl Install {
             disk_effect: DiskEffect::Untouched,
             medium: MediumCheck::Checking,
             waiting: None,
+            saving_log: false,
+            work_jobs: 0,
             runs_started: 0,
         }
     }
@@ -203,13 +214,29 @@ impl Install {
     pub(super) fn handle(&mut self, requester: Requester, command: Command) -> Vec<Effect> {
         let mut effects = self.take_command(requester, command);
         effects.extend(self.refresh_log_targets());
+        self.count_work_started(&effects);
         effects
     }
 
     pub(super) fn on_event(&mut self, event: Event) -> Vec<Effect> {
         let mut effects = self.take_event(event);
         effects.extend(self.refresh_log_targets());
+        self.count_work_started(&effects);
         effects
+    }
+
+    fn count_work_started(&mut self, effects: &[Effect]) {
+        let started = effects
+            .iter()
+            .filter(|effect| {
+                matches!(effect, Effect::Start(job) if job.group() == Some(JobGroup::InstallWork))
+            })
+            .count();
+        self.work_jobs += started;
+    }
+
+    pub(super) fn something_runs(&self) -> bool {
+        self.work_jobs > 0 || self.waiting.is_some() || self.saving_log
     }
 
     fn take_command(&mut self, requester: Requester, command: Command) -> Vec<Effect> {
@@ -219,12 +246,17 @@ impl Install {
         if !validity::accepts(self, command.kind()) {
             return refuse(requester, RequestRefusal::WrongState);
         }
+        let leaves_the_machine = matches!(command, Command::Restart | Command::PowerOff);
+        let busy_saving = matches!(command, Command::SaveLog(_)) && self.saving_log;
+        if (leaves_the_machine && self.something_runs()) || busy_saving {
+            return refuse(requester, RequestRefusal::Busy);
+        }
         match command {
             Command::Rescan => self.rescan(requester),
             Command::Plan(request) => self.plan(requester, request),
             Command::CheckShrink(target) => self.check_shrink(requester, target),
             Command::Confirm(confirmation) => self.confirm(requester, &confirmation),
-            Command::CheckPassphrase(value) => self.check_passphrase(requester, &value),
+            Command::CheckPassphrase(check) => self.check_passphrase(requester, &check),
             Command::SuggestNames(full_name) => suggest_names(requester, &full_name),
             Command::Answer(answer) => self.answer(requester, answer),
             Command::RecoveryKeySaved => self.recovery_key_saved(requester),
@@ -235,15 +267,19 @@ impl Install {
             Command::Repair(action) => self.repair(requester, action),
             Command::SaveLog(to) => {
                 let in_use = self.disks_in_use();
+                self.saving_log = true;
                 vec![Effect::Start(Job::SaveLog {
                     requester,
                     to,
                     in_use,
                 })]
             }
-            Command::TryMars => vec![Effect::Start(Job::TryMars { requester })],
-            Command::Restart => self.power(requester, PowerAction::Restart),
-            Command::PowerOff => self.power(requester, PowerAction::PowerOff),
+            Command::TryMars => {
+                self.waiting = Some(BusyKind::TryMars);
+                vec![Effect::Start(Job::TryMars { requester })]
+            }
+            Command::Restart => self.power(Some(requester), PowerAction::Restart),
+            Command::PowerOff => self.power(Some(requester), PowerAction::PowerOff),
         }
     }
 
@@ -284,10 +320,32 @@ impl Install {
                 action,
                 result,
             } => self.unfinished_resolved(requester, action, result),
-            Event::Answered { requester, result } => vec![reply_with(requester, &result)],
+            Event::LogSaved { requester, result } => {
+                self.saving_log = false;
+                vec![reply_with(requester, &result)]
+            }
+            Event::TriedMars { requester, result } => {
+                self.waiting = None;
+                if result.is_ok() {
+                    self.forget_secrets();
+                }
+                vec![reply_with(requester, &result)]
+            }
             Event::Powered { requester, result } => {
                 self.waiting = None;
-                vec![reply_with(requester, &result)]
+                match requester {
+                    Some(requester) => vec![reply_with(requester, &result)],
+                    None => {
+                        self.restart_failed(result);
+                        Vec::new()
+                    }
+                }
+            }
+            Event::JobEnded { group } => {
+                if group == JobGroup::InstallWork {
+                    self.work_jobs = self.work_jobs.saturating_sub(1);
+                }
+                Vec::new()
             }
             Event::MarsFound {
                 requester,
@@ -299,10 +357,7 @@ impl Install {
                 self.repair_progress(run, progress);
                 Vec::new()
             }
-            Event::Repaired { run, result } => {
-                self.repaired(run, result);
-                Vec::new()
-            }
+            Event::Repaired { run, result } => self.repaired(run, result),
             Event::TerminalOpened { requester, run, vt } => {
                 self.terminal_opened(requester, run, vt)
             }
@@ -310,7 +365,7 @@ impl Install {
                 requester,
                 run,
                 result,
-            } => self.terminal_closed(requester, run, &result),
+            } => self.terminal_closed(requester, run, result),
             Event::Locked { requester, result } => self.locked(requester, result),
         }
     }
@@ -330,6 +385,13 @@ impl Install {
 
     pub(super) fn finish_pressed(&self) -> bool {
         self.work.as_ref().is_some_and(|work| work.finish_pressed)
+    }
+
+    pub(super) fn forget_secrets(&mut self) {
+        self.answers.forget_secrets();
+        if let Some(work) = self.work.as_mut() {
+            work.keys.forget_secrets();
+        }
     }
 
     pub(super) fn unsaved_recovery_key(&self) -> Option<Secret> {
@@ -366,7 +428,11 @@ impl Install {
             .collect()
     }
 
-    fn power(&mut self, requester: Requester, action: PowerAction) -> Vec<Effect> {
+    pub(super) fn power(
+        &mut self,
+        requester: Option<Requester>,
+        action: PowerAction,
+    ) -> Vec<Effect> {
         self.waiting = Some(BusyKind::Power);
         vec![Effect::Start(Job::Power { requester, action })]
     }

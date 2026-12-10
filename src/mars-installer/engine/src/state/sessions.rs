@@ -6,6 +6,8 @@ use mars_install_proto::RequestRefusal;
 
 use super::ConnId;
 
+const TEST_ROLE: &str = "test";
+
 #[derive(Default)]
 pub(super) struct Sessions {
     greeted: BTreeMap<ConnId, bool>,
@@ -40,7 +42,7 @@ impl Sessions {
         if proto != PROTO {
             return Greeting::Refused(RequestRefusal::ProtoMismatch { engine: PROTO });
         }
-        if !ROLES.contains(&role) {
+        if !role_allowed(role) {
             return Greeting::Refused(RequestRefusal::UnknownRole {
                 role: role.to_owned(),
             });
@@ -91,6 +93,13 @@ impl Sessions {
     pub(super) fn controller(&self) -> Option<ConnId> {
         self.controller
     }
+}
+
+fn role_allowed(role: &str) -> bool {
+    if role == TEST_ROLE {
+        return cfg!(feature = "test-hooks");
+    }
+    ROLES.contains(&role)
 }
 
 #[cfg(test)]
@@ -178,5 +187,21 @@ mod tests {
             sessions.take_control(ALICE),
             Handover::Refused(RequestRefusal::HelloFirst)
         );
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    #[test]
+    fn the_test_role_is_only_for_a_test_hooks_engine() {
+        let mut sessions = joined(&[ALICE]);
+        assert_eq!(
+            sessions.hello(ALICE, PROTO, "test"),
+            Greeting::Refused(RequestRefusal::UnknownRole {
+                role: "test".to_owned()
+            })
+        );
+        assert!(matches!(
+            sessions.hello(ALICE, PROTO, "text"),
+            Greeting::Welcome { controls: true }
+        ));
     }
 }

@@ -13,11 +13,13 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::mpsc::Sender;
 use tokio::task::AbortHandle;
+use tokio::task::Id;
 use tokio::task::JoinSet;
 use zeroize::Zeroizing;
 
 use super::ConnId;
 use super::Effect;
+use super::Event;
 use super::Install;
 use super::InstallSteps;
 use super::Requester;
@@ -101,7 +103,7 @@ pub async fn run_engine<S: InstallSteps>(
                     Err(error) if error.is_panic() => panic::resume_unwind(error.into_panic()),
                     Err(error) => error.id(),
                 };
-                engine.stoppable.retain(|job| job.handle.id() != ended);
+                engine.job_ended(ended);
             }
         }
         engine.publish_state();
@@ -157,6 +159,7 @@ impl<S: InstallSteps> Engine<S> {
                 }
                 Handover::Refused(why) => self.reply(requester, Some(why)),
             },
+            Routed::Malformed => self.reply(requester, Some(RequestRefusal::BadMessage)),
             Routed::Install(command) => match self.sessions.may_command(conn) {
                 Ok(()) => {
                     let effects = self.install.handle(requester, command);
@@ -226,13 +229,22 @@ impl<S: InstallSteps> Engine<S> {
     }
 
     fn stop(&mut self, group: JobGroup) {
-        self.stoppable.retain(|job| {
-            let stops = job.group == group;
-            if stops {
-                job.handle.abort();
-            }
-            !stops
-        });
+        for job in self.stoppable.iter().filter(|job| job.group == group) {
+            job.handle.abort();
+        }
+    }
+
+    fn job_ended(&mut self, ended: Id) {
+        let Some(at) = self
+            .stoppable
+            .iter()
+            .position(|job| job.handle.id() == ended)
+        else {
+            return;
+        };
+        let job = self.stoppable.swap_remove(at);
+        let effects = self.install.on_event(Event::JobEnded { group: job.group });
+        self.apply(effects);
     }
 
     fn publish_state(&mut self) {

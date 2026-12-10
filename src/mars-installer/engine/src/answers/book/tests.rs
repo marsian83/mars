@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use mars_install_proto::CatalogKeyboard;
+use mars_install_proto::CatalogTheme;
 use mars_install_proto::CatalogZone;
 use mars_install_proto::CopilotDefault;
 
@@ -24,7 +27,13 @@ fn rig() -> Rig {
             country_code: "DE".to_owned(),
         }],
         locales: vec!["en_US.UTF-8".to_owned()],
-        themes: vec!["mars".to_owned()],
+        themes: vec![CatalogTheme {
+            id: "mars".to_owned(),
+            name: "Mars".to_owned(),
+            dark: true,
+            colors: BTreeMap::from([("bg".to_owned(), "#121212".to_owned())]),
+            wallpaper: None,
+        }],
     };
     Rig { rules }
 }
@@ -249,7 +258,10 @@ fn optional_answers_reach_the_final_answers() {
         Answer::Theme {
             name: "mars".to_owned(),
         },
-        Answer::Wifi { copy_profile: true },
+        Answer::Wifi {
+            copy_profile: true,
+            ssid: Some("Home".to_owned()),
+        },
         Answer::SecureBootAfterFirstStart { enroll: true },
         Answer::CopilotKey {
             key: Some(key.clone()),
@@ -284,7 +296,10 @@ fn the_login_password_as_passphrase_follows_the_account_answer() {
     book.record(&rig.rules, keyboard("us")).unwrap();
     book.learn_typable("us", Some(TypableSet::printable_ascii()));
     assert_eq!(
-        book.record(&rig.rules, Answer::DiskPassphraseSameAsLogin),
+        book.record(
+            &rig.rules,
+            Answer::DiskPassphraseSameAsLogin { accept_weak: true }
+        ),
         Ok(Recorded::Taken)
     );
     assert!(book.passphrase_same_as_login());
@@ -312,4 +327,114 @@ fn the_login_password_as_passphrase_follows_the_account_answer() {
     book.record(&rig.rules, passphrase(STRONG, false)).unwrap();
     assert!(!book.passphrase_same_as_login());
     assert_eq!(book.valid_passphrase().unwrap().expose(), STRONG);
+}
+
+#[test]
+fn a_weak_login_password_as_passphrase_needs_the_weak_tick() {
+    let rig = rig();
+    let mut book = AnswerBook::default();
+    answer_everything(&mut book, &rig.rules);
+    let same = |accept_weak| Answer::DiskPassphraseSameAsLogin { accept_weak };
+    assert_eq!(
+        book.record(&rig.rules, same(false)),
+        Err(vec![AnswerProblem::Weak])
+    );
+    assert!(!book.passphrase_same_as_login());
+    book.record(&rig.rules, same(true)).unwrap();
+    assert_eq!(book.valid_passphrase().unwrap().expose(), "hunter2");
+    let strong_login = Answer::User {
+        name: "alice".to_owned(),
+        full_name: "Alice Example".to_owned(),
+        password: Secret::new(STRONG.to_owned()),
+    };
+    book.record(&rig.rules, strong_login).unwrap();
+    let strength = book.login_password_strength().unwrap();
+    assert!(!strength.weak, "{}", strength.score);
+    assert!(
+        !strength
+            .feedback
+            .contains(&mars_install_proto::StrengthFeedback::SameAsLogin)
+    );
+    book.record(&rig.rules, same(false)).unwrap();
+    assert_eq!(book.valid_passphrase().unwrap().expose(), STRONG);
+    let weak_login = Answer::User {
+        name: "alice".to_owned(),
+        full_name: "Alice Example".to_owned(),
+        password: Secret::new("hunter2".to_owned()),
+    };
+    book.record(&rig.rules, weak_login).unwrap();
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Invalid {
+            problems: vec![AnswerProblem::Weak]
+        }
+    );
+}
+
+#[test]
+fn accepting_untypable_characters_before_the_keymap_loads_holds_once_it_has() {
+    let rig = rig();
+    let mut book = AnswerBook::default();
+    book.record(&rig.rules, keyboard("us")).unwrap();
+    let with_accent = format!("{STRONG} é");
+    book.record(&rig.rules, passphrase(&with_accent, true))
+        .unwrap();
+    book.learn_typable("us", Some(TypableSet::printable_ascii()));
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Valid
+    );
+    book.record(&rig.rules, passphrase(&with_accent, false))
+        .unwrap_err();
+    book.record(&rig.rules, keyboard("de")).unwrap();
+    book.record(&rig.rules, passphrase(&with_accent, false))
+        .unwrap();
+    book.learn_typable("de", Some(TypableSet::printable_ascii()));
+    assert_eq!(
+        book.statuses()[&AnswerKind::DiskPassphrase],
+        AnswerStatus::Invalid {
+            problems: vec![AnswerProblem::Untypable]
+        }
+    );
+}
+
+#[test]
+fn the_values_show_what_was_recorded_and_outlive_the_secrets() {
+    let rig = rig();
+    let mut book = AnswerBook::default();
+    assert_eq!(book.values(), AnswerValues::default());
+    answer_everything(&mut book, &rig.rules);
+    book.record(
+        &rig.rules,
+        Answer::Wifi {
+            copy_profile: false,
+            ssid: Some("Home".to_owned()),
+        },
+    )
+    .unwrap();
+    book.record(&rig.rules, Answer::CopilotKey { key: None })
+        .unwrap();
+    let values = book.values();
+    assert_eq!(
+        values.keyboard,
+        Some(KeyboardValue {
+            layout: "us".to_owned(),
+            variant: String::new()
+        })
+    );
+    assert_eq!(values.hostname.as_deref(), Some("alice-laptop"));
+    assert_eq!(values.zone.as_deref(), Some("Europe/Berlin"));
+    assert_eq!(values.wifi_ssid, None);
+    assert_eq!(values.copilot, Some(false));
+    book.forget_secrets();
+    assert!(book.valid_passphrase().is_none());
+    assert!(book.final_answers().is_none());
+    assert!(book.missing(false).contains(&AnswerKind::User));
+    assert_eq!(
+        book.values().user,
+        Some(UserValue {
+            name: "alice".to_owned(),
+            full_name: "Alice Example".to_owned()
+        })
+    );
 }

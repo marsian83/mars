@@ -3,6 +3,8 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
+use mars_install_proto::CatalogTheme;
+
 use super::keyboards;
 use super::zones;
 use crate::answers::AnswerRules;
@@ -44,7 +46,7 @@ impl Default for CatalogSources {
 }
 
 impl CatalogSources {
-    pub fn answer_rules(&self, themes: Vec<String>) -> Result<AnswerRules, CatalogError> {
+    pub fn answer_rules(&self, themes: Vec<CatalogTheme>) -> Result<AnswerRules, CatalogError> {
         let xkb_rules = read(&self.xkb_rules)?;
         let model_map = read(&self.kbd_model_map)?;
         let zone_table = read(&self.zoneinfo_dir.join(ZONE_TABLE))?;

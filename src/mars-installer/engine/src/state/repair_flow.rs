@@ -1,3 +1,5 @@
+use std::mem;
+
 use mars_install_proto::BusyKind;
 use mars_install_proto::DiskId;
 use mars_install_proto::FoundMars;
@@ -8,11 +10,14 @@ use mars_install_proto::RepairTask;
 use mars_install_proto::RepairTaskStatus;
 use mars_install_proto::RequestRefusal;
 use mars_install_proto::Secret;
+use mars_install_proto::UndoWhen;
 use mars_install_proto::UnlockedMars;
+use tokio::sync::oneshot;
 
 use super::Effect;
 use super::Install;
 use super::Job;
+use super::PowerAction;
 use super::Requester;
 use super::RunId;
 use super::UnlockFailed;
@@ -40,6 +45,7 @@ impl Install {
                 self.order_repair(requester, RepairOrder::ReinstallKeepingFiles)
             }
             RepairAction::OpenTerminal => self.open_terminal(requester),
+            RepairAction::CloseTerminal => self.close_terminal(requester),
         }
     }
 
@@ -133,6 +139,9 @@ impl Install {
         let Some(mars) = repair.found.iter().find(|mars| mars.disk == *disk) else {
             return refuse(requester, RequestRefusal::NotOffered);
         };
+        if mars.encrypted && secret.is_none() {
+            return refuse(requester, RequestRefusal::BadMessage);
+        }
         let job = Job::Unlock {
             requester,
             mars: mars.clone(),
@@ -193,6 +202,13 @@ impl Install {
             job: order.job(),
             status: RepairTaskStatus::Running { progress: None },
         });
+        repair.restart_when_done = matches!(
+            order,
+            RepairOrder::UndoTo {
+                when: UndoWhen::Now,
+                ..
+            }
+        );
         vec![
             Effect::Start(Job::Repair {
                 run: repair.run,
@@ -214,21 +230,44 @@ impl Install {
         }
     }
 
-    pub(super) fn repaired(&mut self, run: RunId, result: Result<UnlockedMars, StepError>) {
+    pub(super) fn repaired(
+        &mut self,
+        run: RunId,
+        result: Result<UnlockedMars, StepError>,
+    ) -> Vec<Effect> {
         let Some(repair) = self.repair.as_mut().filter(|repair| repair.run == run) else {
-            return;
+            return Vec::new();
         };
         let Some(task) = repair.task.as_mut() else {
-            return;
+            return Vec::new();
         };
-        task.status = match result {
+        let restart = mem::take(&mut repair.restart_when_done);
+        match result {
             Ok(mars) => {
                 repair.unlocked = Some(mars);
-                RepairTaskStatus::Done
+                task.status = RepairTaskStatus::Done;
+                if restart {
+                    return self.power(None, PowerAction::Restart);
+                }
             }
-            Err(error) => RepairTaskStatus::Failed {
-                failure: failure_of(None, error, Resume::Nothing),
-            },
+            Err(error) => {
+                task.status = RepairTaskStatus::Failed {
+                    failure: failure_of(None, error, Resume::Nothing),
+                };
+            }
+        }
+        Vec::new()
+    }
+
+    pub(super) fn restart_failed(&mut self, result: Result<(), StepError>) {
+        let Err(error) = result else {
+            return;
+        };
+        let Some(task) = self.repair.as_mut().and_then(|repair| repair.task.as_mut()) else {
+            return;
+        };
+        task.status = RepairTaskStatus::Failed {
+            failure: failure_of(None, error, Resume::Nothing),
         };
     }
 
@@ -248,12 +287,32 @@ impl Install {
         let Some(repair) = self.repair.as_mut() else {
             return refuse(requester, RequestRefusal::WrongState);
         };
+        let (close_now, close) = oneshot::channel();
         repair.terminal = TerminalSession::Opening;
+        repair.terminal_close = Some(close_now);
+        repair.terminal_closer = None;
+        repair.terminal_failure = None;
         vec![Effect::Start(Job::OpenTerminal {
             requester,
             run: repair.run,
             mars,
+            close,
         })]
+    }
+
+    fn close_terminal(&mut self, requester: Requester) -> Vec<Effect> {
+        let Some(repair) = self.repair.as_mut() else {
+            return refuse(requester, RequestRefusal::WrongState);
+        };
+        if !repair.terminal_in_use() {
+            return refuse(requester, RequestRefusal::WrongState);
+        }
+        let Some(close_now) = repair.terminal_close.take() else {
+            return refuse(requester, RequestRefusal::Busy);
+        };
+        repair.terminal_closer = Some(requester);
+        signal_if_listening(close_now);
+        Vec::new()
     }
 
     pub(super) fn terminal_opened(
@@ -273,25 +332,43 @@ impl Install {
         &mut self,
         requester: Requester,
         run: RunId,
-        result: &Result<(), StepError>,
+        result: Result<(), StepError>,
     ) -> Vec<Effect> {
         let Some(repair) = self.repair.as_mut().filter(|repair| repair.run == run) else {
             return Vec::new();
         };
+        let refused = result.as_ref().err().map(step_failed);
+        let mut replies: Vec<Effect> = repair
+            .terminal_closer
+            .take()
+            .map(|closer| Effect::Reply {
+                to: closer,
+                refused: refused.clone(),
+            })
+            .into_iter()
+            .collect();
+        repair.terminal_close = None;
+        let failure = result
+            .err()
+            .map(|error| failure_of(None, error, Resume::Nothing));
         match repair.terminal {
             TerminalSession::Open { vt } => {
                 repair.terminal = TerminalSession::Closed { vt: Some(vt) };
-                Vec::new()
+                repair.terminal_failure = failure;
             }
             TerminalSession::Opening => {
                 repair.terminal = TerminalSession::Closed { vt: None };
-                let refused = result.as_ref().err().map(step_failed);
-                vec![Effect::Reply {
+                replies.push(Effect::Reply {
                     to: requester,
                     refused,
-                }]
+                });
             }
-            TerminalSession::NeverOpened | TerminalSession::Closed { .. } => Vec::new(),
+            TerminalSession::NeverOpened | TerminalSession::Closed { .. } => {}
         }
+        replies
     }
+}
+
+fn signal_if_listening(close_now: oneshot::Sender<()>) {
+    close_now.send(()).ok();
 }

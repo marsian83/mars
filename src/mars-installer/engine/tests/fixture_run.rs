@@ -76,9 +76,18 @@ fn quick(mut fixture: Value, dir: &Path) -> Value {
         "zoneinfo_dir": zoneinfo,
         "keymaps_dir": keymaps,
         "locales": ["en_US.UTF-8"],
-        "themes": ["mars"]
+        "installer_data": installer_data(dir)
     });
     fixture
+}
+
+const MARS_SCHEME: &str = "name = \"Mars\"\n[colors]\nbg = \"#121212\"\naccent = \"#FF8A4C\"\n";
+
+fn installer_data(dir: &Path) -> PathBuf {
+    let data = dir.join("installer");
+    fs::create_dir_all(data.join("themes")).unwrap();
+    fs::write(data.join("themes/mars.toml"), MARS_SCHEME).unwrap();
+    data
 }
 
 fn start(name: &str) -> Rig {
@@ -312,7 +321,7 @@ async fn a_newcomer_gets_the_whole_picture() {
     alice.phase_reaches("reviewing").await;
     let mut charlie = Client::connect(&rig).await;
     let id = charlie
-        .send(json!({"t": "hello", "proto": PROTO, "role": "test"}))
+        .send(json!({"t": "hello", "proto": PROTO, "role": "text"}))
         .await;
     assert_eq!(charlie.reply(id).await, Value::Null);
     let plan = charlie.until(|msg| msg["t"] == "plan").await;
@@ -550,7 +559,7 @@ async fn only_an_offered_stick_takes_the_log() {
 }
 
 #[tokio::test]
-async fn a_repair_terminal_says_which_screen_it_is_on_until_it_ends() {
+async fn a_repair_terminal_says_which_screen_it_is_on_until_it_is_closed() {
     let rig = start_with(with_a_mars_to_repair());
     let (mut alice, _) = Client::greeted(&rig, "gui").await;
     alice.phase_reaches("scanning").await;
@@ -576,7 +585,89 @@ async fn a_repair_terminal_says_which_screen_it_is_on_until_it_ends() {
     alice
         .state_shows(|state| state["repair"]["terminal"] == json!({"open": true, "vt": 3}))
         .await;
+    assert_eq!(
+        alice
+            .request(repair(json!({"kind": "close_terminal"})))
+            .await,
+        Value::Null
+    );
     alice
-        .state_shows(|state| state["repair"]["terminal"]["open"] != true)
+        .state_shows(|state| state["repair"]["terminal"] == json!({"open": false, "vt": 3}))
         .await;
+}
+
+#[tokio::test]
+async fn the_catalog_lists_the_themes_and_the_state_shows_what_was_answered() {
+    let rig = start("blank-512gb-nvme.json");
+    let mut alice = Client::connect(&rig).await;
+    let id = alice
+        .send(json!({"t": "hello", "proto": PROTO, "role": "gui"}))
+        .await;
+    assert_eq!(alice.reply(id).await, Value::Null);
+    let catalog = alice.until(|msg| msg["t"] == "catalog").await;
+    assert_eq!(
+        catalog["themes"],
+        json!([{"id": "mars", "name": "Mars", "dark": true,
+                "colors": {"accent": "#FF8A4C", "bg": "#121212"}}])
+    );
+    assert!(alice.state["answer_values"]["theme"].is_null());
+    alice.answer(json!({"kind": "theme", "name": "mars"})).await;
+    assert_eq!(
+        alice
+            .request(json!({"t": "answer", "answer": {"kind": "theme", "name": "nord"}}))
+            .await["code"],
+        "answer_rejected"
+    );
+    alice
+        .answer(json!({"kind": "wifi", "copy_profile": true, "ssid": "Home"}))
+        .await;
+    answer_everything(&mut alice).await;
+    alice
+        .state_shows(|state| state["answer_values"]["user"]["name"] == "alice")
+        .await;
+    let values = &alice.state["answer_values"];
+    assert_eq!(values["theme"], "mars");
+    assert_eq!(values["wifi_ssid"], "Home");
+    assert_eq!(values["hostname"], "alice-laptop");
+    assert_eq!(values["keyboard"], json!({"layout": "us", "variant": ""}));
+    assert_eq!(values["user"]["full_name"], "Alice Example");
+    assert!(!values.to_string().contains("hunter2"));
+}
+
+#[tokio::test]
+async fn a_password_with_quotes_and_accents_is_taken_and_scored_for_the_disk() {
+    let rig = start("blank-512gb-nvme.json");
+    let (mut alice, _) = Client::greeted(&rig, "gui").await;
+    let refused = alice
+        .request(json!({"t": "check_passphrase", "same_as_login": true}))
+        .await;
+    assert_eq!(refused["problems"], json!(["user_first"]));
+    let password = "Zoë said \"open sesame\" to the copper lantern";
+    alice
+        .answer(
+            json!({"kind": "user", "name": "alice", "full_name": "Zoë Ångström",
+                       "password": password}),
+        )
+        .await;
+    let id = alice
+        .send(json!({"t": "check_passphrase", "same_as_login": true}))
+        .await;
+    let strength = alice
+        .until(|msg| msg["t"] == "passphrase_strength" && msg["id"] == id)
+        .await;
+    assert_eq!(alice.reply(id).await, Value::Null);
+    assert_eq!(strength["weak"], false);
+    let typed = alice
+        .send(json!({"t": "check_passphrase", "value": password}))
+        .await;
+    let same = alice
+        .until(|msg| msg["t"] == "passphrase_strength" && msg["id"] == typed)
+        .await;
+    assert_eq!(same["feedback"][0], "same_as_login");
+    assert_eq!(
+        alice
+            .request(json!({"t": "check_passphrase", "value": "x", "same_as_login": true}))
+            .await["code"],
+        "bad_message"
+    );
 }

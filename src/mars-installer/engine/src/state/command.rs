@@ -11,6 +11,7 @@ pub(super) enum Routed {
     Hello { proto: u32, role: String },
     TakeControl,
     Install(Command),
+    Malformed,
 }
 
 pub(super) enum Command {
@@ -18,7 +19,7 @@ pub(super) enum Command {
     Plan(PlanRequest),
     CheckShrink(ShrinkTarget),
     Confirm(Confirmation),
-    CheckPassphrase(Secret),
+    CheckPassphrase(PassphraseCheck),
     SuggestNames(String),
     Answer(Answer),
     RecoveryKeySaved,
@@ -31,6 +32,11 @@ pub(super) enum Command {
     TryMars,
     Restart,
     PowerOff,
+}
+
+pub(super) enum PassphraseCheck {
+    Typed(Secret),
+    SameAsLogin,
 }
 
 pub(super) struct Confirmation {
@@ -123,7 +129,14 @@ impl From<Request> for Routed {
                 typed,
                 bitlocker_key_ack,
             }),
-            Request::CheckPassphrase { value } => Command::CheckPassphrase(value),
+            Request::CheckPassphrase {
+                value,
+                same_as_login,
+            } => match (value, same_as_login) {
+                (Some(value), false) => Command::CheckPassphrase(PassphraseCheck::Typed(value)),
+                (None, true) => Command::CheckPassphrase(PassphraseCheck::SameAsLogin),
+                (Some(_), true) | (None, false) => return Self::Malformed,
+            },
             Request::SuggestNames { full_name } => Command::SuggestNames(full_name),
             Request::Answer { answer } => Command::Answer(answer),
             Request::RecoveryKeySaved => Command::RecoveryKeySaved,

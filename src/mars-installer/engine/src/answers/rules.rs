@@ -1,19 +1,15 @@
-use std::fs;
-use std::io;
-use std::path::Path;
-
 use mars_install_proto::CatalogKeyboard;
+use mars_install_proto::CatalogTheme;
 use mars_install_proto::CatalogZone;
 
 const UTF8_CHARSET: &str = "UTF-8";
-const THEME_SUFFIX: &str = ".toml";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnswerRules {
     pub keyboards: Vec<CatalogKeyboard>,
     pub zones: Vec<CatalogZone>,
     pub locales: Vec<String>,
-    pub themes: Vec<String>,
+    pub themes: Vec<CatalogTheme>,
 }
 
 #[must_use]
@@ -28,18 +24,6 @@ pub fn utf8_locales(supported: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn theme_names(themes_dir: &Path) -> io::Result<Vec<String>> {
-    let mut names = Vec::new();
-    for entry in fs::read_dir(themes_dir)? {
-        let file_name = entry?.file_name();
-        if let Some(name) = file_name.to_string_lossy().strip_suffix(THEME_SUFFIX) {
-            names.push(name.to_owned());
-        }
-    }
-    names.sort();
-    Ok(names)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,14 +36,5 @@ mod tests {
             utf8_locales(supported),
             ["en_US.UTF-8", "de_DE.UTF-8", "sr_RS@latin"]
         );
-    }
-
-    #[test]
-    fn themes_are_the_scheme_files_by_name() {
-        let dir = tempfile::tempdir().unwrap();
-        for file in ["mars.toml", "nord.toml", "README.md"] {
-            fs::write(dir.path().join(file), b"").unwrap();
-        }
-        assert_eq!(theme_names(dir.path()).unwrap(), ["mars", "nord"]);
     }
 }

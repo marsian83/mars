@@ -42,7 +42,8 @@ fn the_copy_starts_once_the_disk_is_partitioned_and_questions_run_beside_it() {
         [Job::WriteImage { .. }]
     ));
     assert!(replied_ok(&driver.send(Command::Answer(Answer::Wifi {
-        copy_profile: false
+        copy_profile: false,
+        ssid: None,
     }))));
 }
 
@@ -346,7 +347,8 @@ fn leaving_an_unfinished_install_goes_to_the_disk_screen() {
 #[test]
 fn the_passphrase_meter_answers_only_who_asked() {
     let mut driver = Driver::scanning();
-    let effects = driver.send(Command::CheckPassphrase(Secret::new("password".to_owned())));
+    let check = PassphraseCheck::Typed(Secret::new("password".to_owned()));
+    let effects = driver.send(Command::CheckPassphrase(check));
     let sent = effects.iter().find_map(|effect| match effect {
         Effect::Send {
             to,

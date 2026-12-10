@@ -20,7 +20,6 @@ pub use final_answers::KeyboardChoice;
 pub use final_answers::UserAccount;
 pub use keymap::keymap_exists;
 pub use rules::AnswerRules;
-pub use rules::theme_names;
 pub use rules::utf8_locales;
 pub use suggested_names::SuggestedNames;
 pub use suggested_names::suggested_names;

@@ -8,9 +8,12 @@ mod shrink_checks;
 mod survey;
 mod validity;
 
+use std::collections::BTreeMap;
+
 use mars_install_proto::Answer;
 use mars_install_proto::Availability;
 use mars_install_proto::CatalogKeyboard;
+use mars_install_proto::CatalogTheme;
 use mars_install_proto::CatalogZone;
 use mars_install_proto::Contents;
 use mars_install_proto::Disk;
@@ -42,9 +45,11 @@ use super::Effect;
 use super::Event;
 use super::Install;
 use super::Job;
+use super::PassphraseCheck;
 use super::PlanRequest;
 use super::Requester;
 use super::RunId;
+use super::effect::JobGroup;
 use super::effect::StepNews;
 use crate::answers::AnswerRules;
 use crate::answers::TypableSet;
@@ -73,7 +78,13 @@ fn answer_rules() -> AnswerRules {
             country_code: "DE".to_owned(),
         }],
         locales: vec!["en_US.UTF-8".to_owned()],
-        themes: vec!["mars".to_owned()],
+        themes: vec![CatalogTheme {
+            id: "mars".to_owned(),
+            name: "Mars".to_owned(),
+            dark: true,
+            colors: BTreeMap::from([("bg".to_owned(), "#121212".to_owned())]),
+            wallpaper: None,
+        }],
     }
 }
 
@@ -134,6 +145,14 @@ impl Driver {
             effects.extend(self.step(*step, StepNews::Done));
         }
         effects
+    }
+
+    fn work_ends(&mut self) {
+        while self.install.work_jobs > 0 {
+            self.event(Event::JobEnded {
+                group: JobGroup::InstallWork,
+            });
+        }
     }
 
     fn scanned_with(mut self, machine: Machine) -> Self {

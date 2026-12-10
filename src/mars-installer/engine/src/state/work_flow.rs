@@ -97,6 +97,7 @@ impl Install {
                     self.disk_effect = disk_effects::installed(&work.install);
                 }
                 self.phase = Phase::Done;
+                self.forget_secrets();
                 Vec::new()
             }
             Step::Preflight
@@ -244,6 +245,7 @@ impl Install {
     }
 
     fn leave_install(&mut self) -> Vec<Effect> {
+        self.forget_secrets();
         self.work = None;
         self.stopped = None;
         self.survey.plan = None;

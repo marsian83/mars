@@ -100,7 +100,7 @@ fn a_restart_under_way_shows_as_busy_and_holds_other_requests() {
     );
     let requester = driver.requester();
     let effects = driver.event(Event::Powered {
-        requester,
+        requester: Some(requester),
         result: Err(tool_error()),
     });
     assert!(refusal(&effects).is_some());

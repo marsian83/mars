@@ -255,7 +255,9 @@ fn a_recovery_key_arriving_after_a_failure_is_not_shown() {
 #[test]
 fn the_disk_passphrase_can_be_the_login_password() {
     let mut driver = Driver::asking(true).answered();
-    let effects = driver.send(Command::Answer(Answer::DiskPassphraseSameAsLogin));
+    let effects = driver.send(Command::Answer(Answer::DiskPassphraseSameAsLogin {
+        accept_weak: true,
+    }));
     assert!(replied_ok(&effects));
     assert!(driver.install.view().passphrase_same_as_login);
     assert_eq!(
@@ -275,7 +277,9 @@ fn the_login_password_cannot_be_the_disk_passphrase_before_the_user_is_known() {
         keymap: "us".to_owned(),
         typable: Some(TypableSet::printable_ascii()),
     });
-    driver.send(Command::Answer(Answer::DiskPassphraseSameAsLogin));
+    driver.send(Command::Answer(Answer::DiskPassphraseSameAsLogin {
+        accept_weak: true,
+    }));
     assert_eq!(
         driver.install.view().answers[&AnswerKind::DiskPassphrase],
         AnswerStatus::Invalid {

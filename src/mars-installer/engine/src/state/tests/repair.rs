@@ -1,3 +1,4 @@
+use mars_install_proto::BusyKind;
 use mars_install_proto::ErrorCode;
 use mars_install_proto::Progress;
 use mars_install_proto::RepairJob;
@@ -12,6 +13,8 @@ use mars_install_proto::UnfinishedStage;
 use mars_install_proto::UnlockedMars;
 
 use super::*;
+use crate::state::PowerAction;
+use crate::state::TerminalClose;
 use crate::state::UnlockFailed;
 use crate::state::repair_steps::RepairOrder;
 use crate::steps::StepError;
@@ -271,7 +274,11 @@ fn the_terminal_is_described_in_the_state_and_holds_repair_while_open() {
     assert!(replied_ok(&effects));
     assert_eq!(
         driver.repair_view().terminal,
-        Some(Terminal { open: true, vt: 3 })
+        Some(Terminal {
+            open: true,
+            vt: 3,
+            failed: None
+        })
     );
     assert!(driver.install.repair_occupied());
     assert_eq!(
@@ -286,7 +293,11 @@ fn the_terminal_is_described_in_the_state_and_holds_repair_while_open() {
     assert!(effects.is_empty());
     assert_eq!(
         driver.repair_view().terminal,
-        Some(Terminal { open: false, vt: 3 })
+        Some(Terminal {
+            open: false,
+            vt: 3,
+            failed: None
+        })
     );
     assert!(!driver.install.repair_occupied());
 }
@@ -362,4 +373,135 @@ fn an_unfinished_install_is_on_the_repair_list_and_stays_there() {
     assert!(replied_ok(&effects));
     assert_eq!(driver.phase(), Phase::Repairing);
     assert_eq!(driver.install.unfinished, None);
+}
+
+fn opened_terminal(driver: &mut Driver) -> (Requester, RunId, TerminalClose) {
+    let effects = driver.send(Command::Repair(RepairAction::OpenTerminal));
+    let mut effects = effects.into_iter();
+    let close = effects
+        .find_map(|effect| match effect {
+            Effect::Start(Job::OpenTerminal { close, .. }) => Some(close),
+            _ => None,
+        })
+        .unwrap();
+    let requester = driver.requester();
+    let run = driver.repair_run();
+    driver.event(Event::TerminalOpened {
+        requester,
+        run,
+        vt: 3,
+    });
+    (requester, run, close)
+}
+
+#[test]
+fn closing_the_terminal_signals_the_shell_and_answers_once_it_has_ended() {
+    let mut driver = Driver::unlocked(false);
+    let (opener, run, mut close) = opened_terminal(&mut driver);
+    assert!(close.try_recv().is_err());
+    let effects = driver.send(Command::Repair(RepairAction::CloseTerminal));
+    assert!(effects.is_empty());
+    assert_eq!(close.try_recv(), Ok(()));
+    let closer = driver.requester();
+    assert_eq!(
+        refusal(&driver.send(Command::Repair(RepairAction::CloseTerminal))),
+        Some(RequestRefusal::Busy)
+    );
+    let effects = driver.event(Event::TerminalClosed {
+        requester: opener,
+        run,
+        result: Ok(()),
+    });
+    assert!(matches!(
+        effects[..],
+        [Effect::Reply { to, refused: None }] if to == closer
+    ));
+    assert_eq!(
+        refusal(&driver.send(Command::Repair(RepairAction::CloseTerminal))),
+        Some(RequestRefusal::WrongState)
+    );
+}
+
+#[test]
+fn a_terminal_that_left_the_system_mounted_says_so() {
+    let mut driver = Driver::unlocked(false);
+    let (opener, run, _close) = opened_terminal(&mut driver);
+    driver.send(Command::Repair(RepairAction::CloseTerminal));
+    let closer = driver.requester();
+    let effects = driver.event(Event::TerminalClosed {
+        requester: opener,
+        run,
+        result: Err(StepError {
+            code: ErrorCode::VerifyFailed,
+            ..tool_error()
+        }),
+    });
+    assert!(matches!(
+        effects[..],
+        [Effect::Reply { to, refused: Some(RequestRefusal::StepFailed { .. }) }] if to == closer
+    ));
+    let terminal = driver.repair_view().terminal.unwrap();
+    assert!(!terminal.open);
+    assert_eq!(terminal.failed.unwrap().code, ErrorCode::VerifyFailed);
+    assert!(!driver.install.repair_occupied());
+}
+
+#[test]
+fn an_undo_now_restarts_the_machine_once_it_is_armed() {
+    let mut driver = Driver::unlocked(false);
+    let now = RepairAction::UndoToSnapshot {
+        snapshot: 4,
+        when: UndoWhen::Now,
+    };
+    driver.send(Command::Repair(now));
+    let run = driver.repair_run();
+    let effects = driver.event(Event::Repaired {
+        run,
+        result: Ok(unlocked_mars(false)),
+    });
+    assert!(matches!(
+        jobs(&effects)[..],
+        [Job::Power {
+            requester: None,
+            action: PowerAction::Restart
+        }]
+    ));
+    assert_eq!(driver.install.view().busy, Some(BusyKind::Power));
+    driver.event(Event::Powered {
+        requester: None,
+        result: Err(tool_error()),
+    });
+    let task = driver.repair_view().task.unwrap();
+    assert!(matches!(task.status, RepairTaskStatus::Failed { .. }));
+    assert_eq!(driver.install.view().busy, None);
+}
+
+#[test]
+fn an_undo_at_the_next_start_leaves_the_restart_to_the_person() {
+    let mut driver = Driver::unlocked(false);
+    let later = RepairAction::UndoToSnapshot {
+        snapshot: 4,
+        when: UndoWhen::NextStart,
+    };
+    driver.send(Command::Repair(later));
+    let run = driver.repair_run();
+    let effects = driver.event(Event::Repaired {
+        run,
+        result: Ok(unlocked_mars(false)),
+    });
+    assert!(jobs(&effects).is_empty());
+    let task = driver.repair_view().task.unwrap();
+    assert_eq!(task.status, RepairTaskStatus::Done);
+}
+
+#[test]
+fn an_encrypted_mars_needs_a_secret_to_unlock() {
+    let mut driver = Driver::repairing(vec![found_mars()]);
+    let bare = RepairAction::Unlock {
+        disk: DiskId("serial-A".to_owned()),
+        secret: None,
+    };
+    let effects = driver.send(Command::Repair(bare));
+    assert_eq!(refusal(&effects), Some(RequestRefusal::BadMessage));
+    assert!(jobs(&effects).is_empty());
 }

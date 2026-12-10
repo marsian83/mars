@@ -14,6 +14,7 @@ use super::RepairSteps;
 use super::Requester;
 use super::RunId;
 use super::ShrinkTarget;
+use super::TerminalClose;
 use super::effect::KeyChange;
 use super::effect::StepNews;
 use super::finish_step::FinishStep;
@@ -115,11 +116,11 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             requester,
             to,
             in_use,
-        } => Event::Answered {
+        } => Event::LogSaved {
             requester,
             result: steps.save_log(&to, &in_use).await,
         },
-        Job::TryMars { requester } => Event::Answered {
+        Job::TryMars { requester } => Event::TriedMars {
             requester,
             result: steps.try_mars().await,
         },
@@ -144,10 +145,11 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             requester,
             run,
             mars,
+            close,
         } => Event::TerminalClosed {
             requester,
             run,
-            result: open_terminal(steps, &mars, requester, run, &sink).await,
+            result: open_terminal(steps, &mars, close, requester, run, &sink).await,
         },
         Job::Lock { requester, mars } => Event::Locked {
             requester,
@@ -220,12 +222,13 @@ async fn check_shrink<S: InstallSteps>(
 async fn open_terminal<S: RepairSteps>(
     steps: &S,
     mars: &UnlockedMars,
+    close: TerminalClose,
     requester: Requester,
     run: RunId,
     sink: &EventSink,
 ) -> Result<(), StepError> {
     let opened_on = |vt| sink.send_if_listening(Event::TerminalOpened { requester, run, vt });
-    steps.open_terminal(mars, &opened_on).await
+    steps.open_terminal(mars, &opened_on, close).await
 }
 
 async fn commit<S: InstallSteps>(steps: &S, install: &Confirmed, report: &Reporter<'_>) {

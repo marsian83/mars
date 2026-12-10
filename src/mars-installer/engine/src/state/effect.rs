@@ -21,6 +21,7 @@ use super::PlanRefusal;
 use super::PlanRequest;
 use super::PowerAction;
 use super::ShrinkTarget;
+use super::TerminalClose;
 use super::UnlockFailed;
 use super::finish_step::FinishStep;
 use super::repair_steps::RepairOrder;
@@ -127,7 +128,7 @@ pub(super) enum Job {
         requester: Requester,
     },
     Power {
-        requester: Requester,
+        requester: Option<Requester>,
         action: PowerAction,
     },
     FindMars {
@@ -148,6 +149,7 @@ pub(super) enum Job {
         requester: Requester,
         run: RunId,
         mars: UnlockedMars,
+        close: TerminalClose,
     },
     Lock {
         requester: Requester,
@@ -232,13 +234,20 @@ pub(super) enum Event {
         action: UnfinishedAction,
         result: Result<DiskEffect, StepError>,
     },
-    Answered {
+    LogSaved {
+        requester: Requester,
+        result: Result<(), StepError>,
+    },
+    TriedMars {
         requester: Requester,
         result: Result<(), StepError>,
     },
     Powered {
-        requester: Requester,
+        requester: Option<Requester>,
         result: Result<(), StepError>,
+    },
+    JobEnded {
+        group: JobGroup,
     },
     MarsFound {
         requester: Requester,

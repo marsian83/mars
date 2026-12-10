@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use mars_install_proto::Answer;
+use mars_install_proto::AnswerProblem;
 use mars_install_proto::EngineMsg;
 use mars_install_proto::Phase;
 use mars_install_proto::RequestRefusal;
@@ -10,6 +11,7 @@ use mars_install_proto::Step;
 use super::Effect;
 use super::Install;
 use super::Job;
+use super::PassphraseCheck;
 use super::Requester;
 use super::RunId;
 use super::effect::Audience;
@@ -41,8 +43,25 @@ impl Install {
         effects
     }
 
-    pub(super) fn check_passphrase(&self, requester: Requester, value: &Secret) -> Vec<Effect> {
-        let strength = self.answers.passphrase_strength(value.expose());
+    pub(super) fn check_passphrase(
+        &self,
+        requester: Requester,
+        check: &PassphraseCheck,
+    ) -> Vec<Effect> {
+        let strength = match check {
+            PassphraseCheck::Typed(value) => self.answers.passphrase_strength(value.expose()),
+            PassphraseCheck::SameAsLogin => match self.answers.login_password_strength() {
+                Some(strength) => strength,
+                None => {
+                    return refuse(
+                        requester,
+                        RequestRefusal::AnswerRejected {
+                            problems: vec![AnswerProblem::UserFirst],
+                        },
+                    );
+                }
+            },
+        };
         vec![
             Effect::Send {
                 to: Audience::One(requester.conn),
