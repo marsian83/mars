@@ -146,6 +146,11 @@ if ! out=$(PREFIX=$MARS_PREFIX tools/install dev-install 2>&1); then
   problem "the dev prefix wasn't laid out" "$(tail -n 3 <<<"$out")"
 fi
 [ -n "$out" ] && echo "$out" >&2
+# Mars's defaults for zsh, the terminals, btop, VS Code, the flags files and makepkg were stow's
+# links into this checkout, which apps and people wrote through: each becomes the account's own
+# file, with what was written there (tools/move-defaults), before mars-first-login makes the ones
+# that load the prefix's copies where a link was. stow no longer links them.
+tools/move-defaults || problem "Mars's defaults for zsh and the apps weren't moved" "they stay links into the checkout until a run that can"
 # What an account keeps of its own, made where missing (as at each login, by its unit): the
 # Hyprland files, the Welcome and dictation-off for an account new to Mars, the D-Bus names
 mars/.local/share/mars/libexec/mars-first-login
@@ -493,11 +498,10 @@ if [ ! -e "$stamps/unfolded" ]; then
   touch "$stamps/unfolded"
 fi
 
-# The terminal's shell (zsh/.zshrc). Oh My Zsh and the plugins .zshrc loads aren't in the
-# repos: cloned once, where Oh My Zsh looks for them. Before stow, which links
-# zsh/.oh-my-zsh/custom into the clone; an older run that found no ~/.oh-my-zsh made that
-# a link into this repo (taken away here if so). Terminals that are open
-# keep the shell they have: a new one, or `exec zsh`, has the new .zshrc.
+# The terminal's shell (the prefix's share/mars/zsh, which ~/.zshrc loads). Oh My Zsh and the
+# plugins it loads aren't in the repos: cloned once, where Oh My Zsh looks for them. An older run
+# that found no ~/.oh-my-zsh made that a link into this repo (taken away here if so). Terminals
+# that are open keep the shell they have: a new one, or `exec zsh`, has the new settings.
 [ -L ~/.oh-my-zsh ] && rm ~/.oh-my-zsh
 zsh_clones=(ohmyzsh/ohmyzsh ~/.oh-my-zsh
   Aloxaf/fzf-tab ~/.oh-my-zsh/custom/plugins/fzf-tab
@@ -509,17 +513,15 @@ for ((i = 0; i < ${#zsh_clones[@]}; i += 2)); do
   git clone -q --depth 1 "https://github.com/${zsh_clones[i]}.git" "${zsh_clones[i + 1]}" ||
     problem "Couldn't fetch ${zsh_clones[i]}" "zsh starts without it until a run that can"
 done
-stow -R zsh
 
 # anyrun is gone (mars-shell's launcher replaced it; root/apply.sh uninstalls the package):
 # what it left behind, its config (a link into this repo, which no longer has it), its AUR
 # build (~2 GB) and its logs
 rm -rf ~/.config/anyrun "$aur_cache/anyrun" "$aur_cache/anyrun.log" ~/.cache/anyrun-clip*
 
-# (the drop-in dirs stow links into were made real above; systemd reads them at the
-# daemon-reload below)
-stow -R ghostty
-stow -R foot
+# Only Ghostty's unit drop-in: its config is the account's, over the prefix's (the drop-in dirs
+# stow links into were made real above; systemd reads them at the daemon-reload below)
+stow -R --ignore='ghostty/config' ghostty
 # mars-core's key and click stream keeps the volume core gives it (mars-core.conf there), and
 # other programs may add their own PipeWire client files, so the folder stays real.
 mkdir -p ~/.config/pipewire/client.conf.d
@@ -528,19 +530,16 @@ mkdir -p ~/.config/pipewire/client.conf.d
 mkdir -p ~/.config/mars
 # Not the templates (NAME.in: dev-install renders them into home), nor the D-Bus files for names
 # other packages also serve (dev-install and mars-first-login link them from the prefix), nor the
-# shims (the prefix's lib/mars/shims has them). stow -R leaves what it ignores: the shims' old
-# links go here (a shell started before has their folder on PATH, and finds the real tools past it).
+# shims (the prefix's lib/mars/shims has them), nor makepkg.conf (the prefix's etc has it). stow
+# -R leaves what it ignores: the shims' old links go here (a shell started before has their folder on PATH, and finds the real tools past it).
 mars_stow=(--ignore='\.in$' --ignore='dbus-1/services/org\.(freedesktop\.Notifications|gnome\.keyring\.[A-Za-z]+)\.service'
-  --ignore='share/mars/shims')
+  --ignore='share/mars/shims' --ignore='pacman/makepkg\.conf')
 for l in "$old_shims"/*; do
   [ -L "$l" ] && [[ $(readlink -m "$l") == "$PWD/mars/.local/share/mars/shims/"* ]] && rm "$l"
 done
 rmdir "$old_shims" 2>/dev/null
 stow -R "${mars_stow[@]}" mars
 killall -SIGUSR2 ghostty
-
-stow -R btop
-pkill -SIGUSR2 btop
 
 # hypr/input.lua once gave every machine a pointer speed of 0.3; it now reads it from
 # settings.toml's [input]. A machine set up before that (set_up_before, above) keeps it, written
@@ -860,9 +859,6 @@ systemctl --user set-environment "${vars[@]}"
 pkill -x waybar
 find ~/.config/waybar -xtype l -delete 2>/dev/null
 rmdir ~/.config/waybar 2>/dev/null
-
-stow -R vscode
-stow -R electron
 
 # Zen: background tabs unload when memory runs low (share/mars/data/zen-user.js),
 # linked into every profile; read when Zen starts. A user.js of your own is left alone.
