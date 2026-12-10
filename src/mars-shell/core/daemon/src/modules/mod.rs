@@ -42,7 +42,6 @@ pub(super) mod launcher;
 mod lens;
 mod link;
 mod lock;
-pub(super) mod media;
 mod notify;
 mod osd;
 mod pointer;
@@ -76,6 +75,8 @@ mod windows;
 use std::sync::Arc;
 
 use crate::module::Module;
+use mars_core_media::modules::media;
+
 use crate::options::{Options, Profile};
 use crate::util::arrivals::ArrivalBoard;
 use crate::util::trash_news::TrashNews;

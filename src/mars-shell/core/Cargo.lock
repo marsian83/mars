@@ -969,6 +969,7 @@ dependencies = [
  "lofty",
  "log",
  "mars-core-kit",
+ "mars-core-media",
  "mars-core-proto",
  "mars-core-testkit",
  "mars-fetch",
@@ -1035,6 +1036,29 @@ dependencies = [
  "thiserror",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-media"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "png",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "zbus",
+ "zune-jpeg",
 ]
 
 [[package]]

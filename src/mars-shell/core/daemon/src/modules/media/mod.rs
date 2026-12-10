@@ -20,7 +20,7 @@ mod sponsor;
 mod streams;
 mod surfaces;
 mod text;
-pub(super) mod unicode;
+pub mod unicode;
 mod view;
 mod watcher;
 mod wave;
@@ -30,7 +30,7 @@ use mars_core_proto::Kind;
 use crate::module::{BoxFuture, Ctx, Module};
 use watcher::{OFFSET_FILE_NAME, WAVE_TOPIC, Watcher};
 
-pub(super) struct Media;
+pub struct Media;
 
 impl Module for Media {
     fn id(&self) -> &'static str {

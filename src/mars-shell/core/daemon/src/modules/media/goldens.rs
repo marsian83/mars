@@ -346,7 +346,7 @@ fn scratch(tag: &str) -> Scratch {
 
 #[test]
 fn lookups_replayed() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/http");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../daemon/tests/fixtures/http");
     let dir = scratch("fetch");
     let mut n = 0;
     for c in cases() {
