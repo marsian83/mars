@@ -1,4 +1,3 @@
-mod fingerprint;
 mod fonts;
 mod gamemode;
 mod lens;
@@ -42,6 +41,7 @@ use mars_core_drivers::modules::drivers;
 use mars_core_emoji::modules::emoji;
 use mars_core_explorer::modules::explorer;
 use mars_core_files::modules::{drives, fileops, files, props, trash};
+use mars_core_fingerprint::modules::fingerprint;
 use mars_core_firewall::modules::firewall;
 use mars_core_focus::modules::focus;
 use mars_core_gesture::modules::gesture;

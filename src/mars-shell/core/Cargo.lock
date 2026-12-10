@@ -991,6 +991,7 @@ dependencies = [
  "mars-core-emoji",
  "mars-core-explorer",
  "mars-core-files",
+ "mars-core-fingerprint",
  "mars-core-firewall",
  "mars-core-focus",
  "mars-core-gesture",
@@ -1447,6 +1448,24 @@ dependencies = [
  "tokio",
  "zbus",
  "zune-jpeg",
+]
+
+[[package]]
+name = "mars-core-fingerprint"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

@@ -27,6 +27,7 @@ members = [
     "modules/emoji",
     "modules/explorer",
     "modules/files",
+    "modules/fingerprint",
     "modules/firewall",
     "modules/focus",
     "modules/gesture",
@@ -107,6 +108,7 @@ mars-core-drivers = { path = "modules/drivers" }
 mars-core-emoji = { path = "modules/emoji" }
 mars-core-explorer = { path = "modules/explorer" }
 mars-core-files = { path = "modules/files" }
+mars-core-fingerprint = { path = "modules/fingerprint" }
 mars-core-firewall = { path = "modules/firewall" }
 mars-core-focus = { path = "modules/focus" }
 mars-core-gesture = { path = "modules/gesture" }

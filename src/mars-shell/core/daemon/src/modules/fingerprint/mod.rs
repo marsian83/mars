@@ -26,9 +26,9 @@ use serde_json::Value;
 
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 
-pub(in crate::modules) use touch_offer::{TouchOffer, offer_touch};
+pub use touch_offer::{TouchOffer, offer_touch};
 
-pub(super) struct Fingerprint;
+pub struct Fingerprint;
 
 impl Module for Fingerprint {
     fn id(&self) -> &'static str {

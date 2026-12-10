@@ -13,13 +13,13 @@ const OFFER_TOUCH: &str = "offer-touch";
 const ANSWERED_WELL_INSIDE_THE_GATES_FRESHNESS: Duration = Duration::from_secs(4);
 
 #[derive(Debug)]
-pub(in crate::modules) enum TouchOffer {
+pub enum TouchOffer {
     Made,
     SwitchedOff,
     Refused(RootFailure),
 }
 
-pub(in crate::modules) async fn offer_touch() -> TouchOffer {
+pub async fn offer_touch() -> TouchOffer {
     let root = system_root();
     if !switched_on(&root) {
         return TouchOffer::SwitchedOff;
