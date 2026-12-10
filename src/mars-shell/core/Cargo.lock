@@ -986,6 +986,7 @@ dependencies = [
  "mars-core-depth",
  "mars-core-dictate",
  "mars-core-display",
+ "mars-core-dock",
  "mars-core-files",
  "mars-core-firewall",
  "mars-core-focus",
@@ -1351,6 +1352,22 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-dock"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "mars-core-windows",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml_edit",
 ]
 
 [[package]]

@@ -21,8 +21,8 @@ use tokio::sync::mpsc;
 use tokio::time;
 
 use crate::module::{BoxFuture, Ctx, Module};
-use crate::modules::hypr::socket::{self, query};
 use crate::modules::hypr::plugins;
+use crate::modules::hypr::socket::{self, query};
 use crate::modules::theme::settings_file::settings_path;
 use crate::modules::windows;
 use crate::util::desktop;
@@ -41,7 +41,7 @@ const MINIMIZED_LIST: &str = "local float = hl.plugin and hl.plugin.mars_float \
     if float then return float.minimized() end \
     return ''";
 
-pub(super) struct Dock;
+pub struct Dock;
 
 impl Module for Dock {
     fn id(&self) -> &'static str {
