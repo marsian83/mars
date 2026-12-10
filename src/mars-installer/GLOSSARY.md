@@ -91,3 +91,9 @@ _Avoid_: point of no return (that is Confirm)
 A file describing a made-up machine, its timings and any planned failure, served by the engine
 in fixture mode so front ends can be built and tested without a disk.
 _Avoid_: mock, demo mode
+
+**Check scope**:
+Which post-install checks run and how strictly: `Fresh` right after an install, where the
+system must be exactly as written; `Repair` on a Mars that has been in use, where the checks
+cover only what Fix startup is responsible for and allow what use and undo leave behind.
+_Avoid_: lenient mode, relaxed checks

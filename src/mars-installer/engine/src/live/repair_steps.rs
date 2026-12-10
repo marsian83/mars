@@ -17,6 +17,7 @@ use super::live_steps::LiveSteps;
 use super::live_steps::journal_failed;
 use super::repair_disk;
 use super::repair_disk::MarsDisk;
+use super::repair_disk::left_untouched;
 use super::repair_disk::refused;
 use super::repair_disk::startup_files_written;
 use super::repair_disk::untouched;
@@ -207,7 +208,9 @@ impl LiveSteps {
             ));
         }
         let (disk, plan) = repair_disk::installed_disk(&self.ctx, &mars).await?;
-        let target = target::mount_target(&self.ctx, &disk).await?;
+        let target = target::mount_target(&self.ctx, &disk)
+            .await
+            .map_err(left_untouched)?;
         Ok(Writable {
             mars,
             disk,

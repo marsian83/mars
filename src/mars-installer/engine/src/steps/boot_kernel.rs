@@ -1,5 +1,6 @@
 use super::Scope;
 use super::StepError;
+use super::machine_packages;
 use super::target::EspPlace;
 use super::target::TargetFiles;
 use super::target::boot_files;
@@ -20,7 +21,7 @@ pub(crate) async fn kernel_to_start(
         Scope::Fresh => only_one(kernels, files)?,
         Scope::Repair => the_one_mars_starts(kernels, files, esp).await?,
     };
-    if is_package_name(&kernel.package) {
+    if machine_packages::is_package_name(&kernel.package) {
         Ok(kernel)
     } else {
         Err(failures::not_as_planned(
@@ -112,17 +113,6 @@ async fn preset_builds_marss_image(
 
 fn package_name_of(database_folder: &str) -> Option<&str> {
     database_folder.rsplitn(3, '-').nth(2)
-}
-
-fn is_package_name(name: &str) -> bool {
-    name.chars()
-        .next()
-        .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
-        && name.chars().all(|character| {
-            character.is_ascii_lowercase()
-                || character.is_ascii_digit()
-                || "._+-".contains(character)
-        })
 }
 
 #[cfg(test)]

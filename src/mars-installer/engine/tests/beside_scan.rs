@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests stop at the first surprise")]
 
-#[allow(
+#[expect(
     dead_code,
     reason = "the scan and plan tests each use part of the shared rig"
 )]

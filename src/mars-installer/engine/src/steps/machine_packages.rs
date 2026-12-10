@@ -249,7 +249,7 @@ pub fn requires_signatures(pacman_conf: &str) -> bool {
     options_require
 }
 
-fn is_package_name(name: &str) -> bool {
+pub(crate) fn is_package_name(name: &str) -> bool {
     name.chars()
         .next()
         .is_some_and(|first| first != '-' && first != '.')

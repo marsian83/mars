@@ -27,8 +27,8 @@ impl Look {
             return Self::PLAIN;
         }
         Self {
-            unicode: true,
             color: !no_color,
+            ..Self::FULL
         }
     }
 
