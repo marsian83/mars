@@ -2,7 +2,9 @@
 
 Each file here is its own test crate, run against a real `mars-core` binary started with
 `--profile test` in a temp directory of its own (`common::Core`). The test profile sets the
-parent-death signal, so a core never outlives the test that started it.
+parent-death signal, so a core never outlives the test that started it. Its `MARS_PREFIX` is an
+empty folder unless the test passes its own: a test core never reads the machine's installed
+data (`/usr/share/mars`), and a test that needs some builds a prefix holding just that.
 
 ## Conventions every test file follows
 

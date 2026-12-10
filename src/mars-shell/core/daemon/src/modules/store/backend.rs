@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 use std::env;
+use std::io;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -45,7 +47,7 @@ impl Backend {
         ctx: &Ctx,
         open_families: &BTreeMap<String, Value>,
     ) -> Result<Backend, HelperError> {
-        let program = program(ctx);
+        let program = program(ctx)?;
         let helper = Helper::spawn_program(&program, &[SERVE])?;
         let follow = helper.call(FOLLOW, json!({}))?;
         log::info!("store backend started: {}", program.display());
@@ -122,12 +124,16 @@ pub(super) fn mark_failed(ctx: &Ctx, why: &str) {
     ctx.state(STATE, json!({ "backend": "failed" }));
 }
 
-fn program(ctx: &Ctx) -> PathBuf {
-    let stand_in = match ctx.opts.profile {
-        Profile::Live => None,
-        Profile::Dev | Profile::Test => env::var_os(STAND_IN_PROGRAM),
-    };
-    stand_in.map_or_else(|| mars_prefix::bin().join(PROGRAM), PathBuf::from)
+fn program(ctx: &Ctx) -> Result<PathBuf, HelperError> {
+    let stand_in = env::var_os(STAND_IN_PROGRAM).map(PathBuf::from);
+    match (ctx.opts.profile, stand_in) {
+        (Profile::Live, _) | (Profile::Dev, None) => Ok(mars_prefix::bin().join(PROGRAM)),
+        (Profile::Dev | Profile::Test, Some(stand_in)) => Ok(stand_in),
+        (Profile::Test, None) => Err(HelperError::Spawn(io::Error::new(
+            ErrorKind::NotFound,
+            format!("a test core runs only {STAND_IN_PROGRAM}, never the installed {PROGRAM}"),
+        ))),
+    }
 }
 
 async fn applied_until_gone(hub: Hub, mut follow: Call) -> String {

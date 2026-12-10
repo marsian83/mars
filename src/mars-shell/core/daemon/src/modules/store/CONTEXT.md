@@ -38,4 +38,5 @@ it or must not depend on it.
 - `store.badge` is core's so the bar's dot works with the Store closed: an inotify on
   `$XDG_STATE_HOME/mars/store/updates.json`, which `mars-store check` and every job write.
 - Tests: `tests/store.rs` starts a test core with a stand-in `mars-ui` on PATH and
-  `MARS_STORE_PROGRAM=tests/standins/fake_store.py` (honoured only by dev and test cores).
+  `MARS_STORE_PROGRAM=tests/standins/fake_store.py` (honoured only by dev and test cores; a test
+  core without it starts no backend, never the installed mars-store).
