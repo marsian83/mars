@@ -56,4 +56,4 @@ hl.bind("SUPER + Q", dsp.exec_cmd("mars-shell toggle notifications"), { id = "sh
 
 hl.bind("SUPER + SHIFT + SPACE", dsp.exec_cmd("mars-shell send bar toggle"), { id = "shell.bar", description = "Hide or show the bar", demo = "bar" })
 
-hl.bind("SUPER + SHIFT + R", dsp.exec_cmd("~/stow/setup.sh"), { id = "shell.apply-updates", description = "Apply updates", demo = "setup" })
+hl.bind("SUPER + SHIFT + R", dsp.exec_cmd(mars_libexec_dir .. "mars-refresh"), { id = "shell.apply-updates", description = "Apply updates", demo = "setup" })

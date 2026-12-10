@@ -6,13 +6,20 @@
 -- It goes through require, not dofile: Hyprland reloads on save only the files it saw required.
 
 mars_hypr_dir = debug.getinfo(1, "S").source:match("^@(.*/)")
--- where Mars is installed: /usr, or the dev prefix the session names
+-- where Mars is installed: the prefix the session names, else the one these settings were loaded
+-- from (PREFIX/share/mars/hypr), else /usr
 mars_prefix = os.getenv("MARS_PREFIX") or ""
 if mars_prefix == "" then
-    mars_prefix = "/usr"
+    mars_prefix = mars_hypr_dir:match("^(/.+)/share/mars/hypr/$") or "/usr"
 end
 mars_plugin_dir = mars_prefix .. "/lib/mars/plugins/"
 mars_libexec_dir = mars_prefix .. "/lib/mars/libexec/"
+-- A machine set up before the prefix loads these through ~/.local/share/mars/config/hypr (a link
+-- into its checkout) until its next setup.sh moves it: plugins and helpers where it has them
+if mars_hypr_dir == os.getenv("HOME") .. "/.local/share/mars/config/hypr/" then
+    mars_plugin_dir = os.getenv("HOME") .. "/.local/share/mars/plugins/"
+    mars_libexec_dir = mars_hypr_dir .. "../../../mars/.local/share/mars/libexec/"
+end
 local config_home = os.getenv("XDG_CONFIG_HOME") or ""
 if config_home == "" then
     config_home = os.getenv("HOME") .. "/.config"

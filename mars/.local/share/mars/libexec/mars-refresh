@@ -1,0 +1,29 @@
+#!/bin/bash
+# SUPER+SHIFT+R: put what was installed or pulled into effect.
+# Run from a checkout (a dev prefix names it in share/mars/dev-checkout; a machine not yet moved
+# to the prefix runs this script from the checkout itself): that checkout's setup.sh, which builds,
+# links and reloads what changed. Installed from packages: Hyprland loads its settings and the
+# plugins pacman replaced again, and the shell restarts on the programs pacman installed.
+prefix=${MARS_PREFIX:-/usr}
+checkout=$(cat "$prefix/share/mars/dev-checkout" 2>/dev/null) ||
+  checkout=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel 2>/dev/null)
+if [ -n "$checkout" ] && [ -x "$checkout/setup.sh" ]; then
+  exec "$checkout/setup.sh" "$@"
+fi
+
+systemctl --user daemon-reload
+# This session's Hyprland, and only while it is the installed one: plugins built for a new
+# Hyprland refuse to load into the old one (logging out and back in finishes that update)
+runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
+hypr_pid=$(head -1 "$runtime/hypr/${HYPRLAND_INSTANCE_SIGNATURE:-none}/hyprland.lock" 2>/dev/null)
+if [ -n "$hypr_pid" ] && [ "$(readlink "/proc/$hypr_pid/exe")" = /usr/bin/Hyprland ]; then
+  # A reload neither swaps a replaced plugin nor loads one it already listed
+  for so in "$prefix"/lib/mars/plugins/*.so; do
+    if grep -qF "$(readlink -f "$so") (deleted)" "/proc/$hypr_pid/maps" 2>/dev/null; then
+      hyprctl plugin unload "$so" >/dev/null
+      hyprctl plugin load "$so" >/dev/null
+    fi
+  done
+  hyprctl reload >/dev/null
+fi
+systemctl --user try-restart mars-core.service mars-ui.service
