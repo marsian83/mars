@@ -25,7 +25,7 @@ pub(super) async fn shows_unwanted_recolour(
     Ok(original_wanted && now.settings.wallpaper.made_for.is_some())
 }
 
-pub(in crate::modules) async fn recoloured_to_scheme(
+pub async fn recoloured_to_scheme(
     hub: &Hub,
     source: Option<&Path>,
     files: &SettingsFiles,
@@ -102,7 +102,7 @@ async fn written_over(
     Ok(matches!(written, Update::Written(_)))
 }
 
-pub(in crate::modules) async fn removed_if_unused(files: &SettingsFiles, file: &Path) {
+pub async fn removed_if_unused(files: &SettingsFiles, file: &Path) {
     let folder = wallpaper_dir();
     if file.parent() != Some(folder.as_path()) {
         return;

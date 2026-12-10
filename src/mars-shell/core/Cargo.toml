@@ -69,6 +69,7 @@ members = [
     "modules/users",
     "modules/viewer",
     "modules/vpn",
+    "modules/wallpaper",
     "modules/welcome",
     "modules/wifi",
     "modules/windows",
@@ -162,6 +163,7 @@ mars-core-undone = { path = "modules/undone" }
 mars-core-users = { path = "modules/users" }
 mars-core-viewer = { path = "modules/viewer" }
 mars-core-vpn = { path = "modules/vpn" }
+mars-core-wallpaper = { path = "modules/wallpaper" }
 mars-core-welcome = { path = "modules/welcome" }
 mars-core-wifi = { path = "modules/wifi" }
 mars-core-windows = { path = "modules/windows" }

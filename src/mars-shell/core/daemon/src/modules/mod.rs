@@ -1,6 +1,5 @@
 pub(super) mod theme;
 mod tripwire;
-pub(super) mod wallpaper;
 
 use std::sync::Arc;
 
@@ -70,6 +69,7 @@ use mars_core_undone::modules::undone;
 use mars_core_users::modules::users;
 use mars_core_viewer::modules::viewer;
 use mars_core_vpn::modules::vpn;
+pub(super) use mars_core_wallpaper::modules::wallpaper;
 use mars_core_welcome::modules::welcome;
 use mars_core_wifi::modules::wifi;
 use mars_core_windows::modules::windows;
