@@ -39,8 +39,13 @@ How it behaves:
   tiled workspaces a minimize request does nothing, as before. Each change is posted on
   Hyprland's event socket as `marsfloat>>minimized,ADDRESS,1` (or `,0`).
 
-There is no minimize animation: a window disappears and comes back at once. Hyprland's own
-close animation can't be reused without telling the app it was resized.
+Minimizing animates: the window shrinks into its app's icon in the dock while it fades
+(about 0.28 s), and takes no input from the moment it starts; with no icon known for it, it
+shrinks a little toward the bottom middle of its screen instead (0.2 s). Bringing it back plays
+the same path in reverse, with a small overshoot. Either one can be caught midway by the other
+and turns around from where the window is. The app is never told about a new size: only the
+drawing is scaled. With `animations:enabled = false`, or the `windowsOut` / `windowsIn`
+animation turned off, windows hide and come back at once.
 
 ## Lua
 
@@ -48,6 +53,9 @@ close animation can't be reused without telling the app it was resized.
   would, and answers whether it is now minimized; with no address, the focused window. SUPER+M
   calls it (bindings/tiling.lua), and the shell's dock does through core.
 - `hl.plugin.mars_float.minimized()` answers the minimized windows' addresses, one per line.
+- `hl.plugin.mars_float.targets("0xADDRESS x,y,w,h\n...")` replaces where each window minimizes
+  to: its app's dock icon, in global logical coordinates, one window per line. An empty string
+  clears them. The shell calls it whenever the dock's layout changes; answers true.
 
 ## Cost
 
@@ -56,7 +64,8 @@ listeners, no remembered spots in memory. One listener stays, on Hyprland's conf
 (a reload or an `hl.config` at run time), and compares the option with the last value. While some workspace floats it listens to window open, close,
 move, fullscreen, focus and minimize events and to button releases (one check: is a drag
 ending), and holds one listener per window for its minimize requests. Nothing runs per frame
-and nothing polls.
+and nothing polls, except while a window is minimizing or coming back: then two render
+listeners draw it, and they go away when the last such window settles.
 
 ## Settings
 
@@ -72,7 +81,7 @@ Set by `window-choices.lua` from Settings > Windows (the loader is
 Every way into the plugin runs inside a guard. An error turns the plugin off until it is
 loaded again, brings back every minimized window and shows a notification naming where it
 failed; Hyprland keeps running. Unloading leaves the windows where they are (floating ones
-stay floating) and brings back minimized ones.
+stay floating) and brings back minimized ones, at once, a window mid-animation included.
 
 ## Files
 
@@ -83,6 +92,7 @@ stay floating) and brings back minimized ones.
 - `placement.cpp`: where a new window goes, and which windows float on their own account.
 - `places.cpp`: the remembered spots and their file.
 - `minimize.cpp`: hiding, bringing back, and where focus goes.
+- `motion.cpp`: the minimize animation and the dock icons it aims at.
 - `listen.cpp`: the listeners, on only while something floats, and the work put off until
   Hyprland has finished a change.
 - `main.cpp`: the option, turning on and off, `PLUGIN_*`.

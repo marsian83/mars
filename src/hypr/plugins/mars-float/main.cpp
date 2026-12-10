@@ -4,6 +4,7 @@
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
+#include "motion.hpp"
 #include "places.hpp"
 #include "windows.hpp"
 #include "mars_hypr/version.hpp"
@@ -89,6 +90,14 @@ namespace mars_float {
             return 1;
         }
 
+        int luaTargets(lua_State* L) {
+            size_t      length = 0;
+            const char* text   = luaL_optlstring(L, 1, "", &length);
+            guarded("reading the minimize targets", [&] { setTargets({text, length}); });
+            lua_pushboolean(L, true);
+            return 1;
+        }
+
         void addLua(const char* name, PLUGIN_LUA_FN fn) {
             if (!HyprlandAPI::addLuaFunction(PHANDLE, "mars_float", name, fn))
                 throw std::runtime_error(std::string{"[mars-float] registering hl.plugin.mars_float."} + name + " failed");
@@ -118,6 +127,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HyprlandAPI::addConfigValueV2(PHANDLE, cfg.workspaces);
     addLua("minimize", luaMinimize);
     addLua("minimized", luaMinimized);
+    addLua("targets", luaTargets);
 
     g_optionListener = Event::bus()->m_events.config.props_refreshed.listen([](const bool) {
         if (!g_broken)

@@ -1,6 +1,7 @@
 #include "minimize.hpp"
 #include "listen.hpp"
 #include "modes.hpp"
+#include "motion.hpp"
 
 #include <hyprland/src/desktop/view/window/WindowSwallowController.hpp>
 
@@ -33,6 +34,10 @@ namespace mars_float {
                 !w->grouping().group() && !w->swallowing().swallowee() && onFloatingWorkspace(w);
         }
 
+        bool looksHidden(const PHLWINDOW& w) {
+            return w->isHidden() || leaving(w);
+        }
+
         bool asked(const PHLWINDOW& w) {
             return std::ranges::any_of(g_activated, [&](const PHLWINDOWREF& ref) { return ref == w; });
         }
@@ -41,7 +46,7 @@ namespace mars_float {
             const auto HISTORY = Desktop::History::windowTracker()->historyForWorkspace(leaving->m_workspace);
             for (const auto& ref : HISTORY | std::views::reverse) {
                 const auto W = ref.lock();
-                if (W && W != leaving && W->mapped() && !W->isHidden() && !W->m_ruleApplicator->noFocus().valueOrDefault())
+                if (W && W != leaving && W->mapped() && !W->isHidden() && !isMinimized(W) && !W->m_ruleApplicator->noFocus().valueOrDefault())
                     return W;
             }
             return nullptr;
@@ -59,6 +64,11 @@ namespace mars_float {
             std::erase_if(g_activated, [&](const PHLWINDOWREF& ref) { return ref.expired() || ref == w; });
         }
 
+        void hideNow(const PHLWINDOW& w) {
+            g_pHyprRenderer->damageWindow(w);
+            w->setHidden(true);
+        }
+
         template <typename Wanted>
         void restoreWhere(Wanted&& wanted) {
             const auto MINIMIZED = g_minimized;
@@ -74,27 +84,45 @@ namespace mars_float {
     }
 
     void minimize(const PHLWINDOW& w) {
-        if (isMinimized(w) && !w->isHidden())
+        if (isMinimized(w) && !looksHidden(w))
             restoreMinimized(w);
         if (!canMinimize(w) || isMinimized(w))
             return;
         const bool FOCUSED = Desktop::focusState()->window() == w;
-        g_pHyprRenderer->damageWindow(w);
-        w->setHidden(true);
         if (w->backend().isX11())
             w->backend().setMinimized(true);
         g_minimized.push_back(w);
-        announce(w, true);
         if (FOCUSED)
+            focusNext(w);
+        if (!playLeaving(w))
+            hideNow(w);
+        announce(w, true);
+    }
+
+    void hideMinimized(const PHLWINDOW& w) {
+        if (!isMinimized(w) || w->isHidden() || !w->mapped())
+            return;
+        if (w->grouping().group()) {
+            restoreMinimized(w);
+            return;
+        }
+        hideNow(w);
+        if (Desktop::focusState()->window() == w)
             focusNext(w);
     }
 
-    void restoreMinimized(const PHLWINDOW& w) {
+    void restoreMinimized(const PHLWINDOW& w, bool animate) {
         if (!isMinimized(w))
             return;
         dropRecord(w);
-        if (w->isHidden() && !w->grouping().group()) {
-            w->setHidden(false);
+        if (w->grouping().group())
+            stopMotion(w);
+        else {
+            const bool HIDDEN = w->isHidden();
+            if (HIDDEN)
+                w->setHidden(false);
+            if (!animate || !playArriving(w, HIDDEN))
+                stopMotion(w);
             g_pHyprRenderer->damageWindow(w);
         }
         if (w->backend().isX11())
@@ -107,6 +135,7 @@ namespace mars_float {
     }
 
     void restoreEveryMinimized() {
+        stopEveryMotion();
         restoreWhere([](const PHLWINDOW&) { return true; });
         const auto CLOSED = std::move(g_closedHidden);
         g_closedHidden.clear();
@@ -116,8 +145,12 @@ namespace mars_float {
     }
 
     void forgetClosed(const PHLWINDOW& w) {
+        const bool LEAVING = leaving(w);
+        dropMotionOfClosed(w);
         if (!isMinimized(w))
             return;
+        if (LEAVING && !w->isHidden())
+            w->setHidden(true);
         dropRecord(w);
         std::erase_if(g_closedHidden, [](const PHLWINDOWREF& ref) { return ref.expired(); });
         g_closedHidden.push_back(w);
@@ -137,7 +170,7 @@ namespace mars_float {
         if (minimized)
             minimize(w);
         else
-            restoreMinimized(w);
+            restoreMinimized(w, true);
     }
 
     void onActivated(const PHLWINDOW& w) {
@@ -153,13 +186,13 @@ namespace mars_float {
         if (std::ranges::contains(INCIDENTAL_FOCUS, reason) && !ASKED)
             later(w, eLater::FOCUSED_WHILE_MINIMIZED);
         else
-            restoreMinimized(w);
+            restoreMinimized(w, true);
     }
 
     void moveFocusOffHidden(const PHLWINDOW& w) {
         if (!isMinimized(w))
             return;
-        if (!w->isHidden()) {
+        if (!looksHidden(w)) {
             restoreMinimized(w);
             return;
         }

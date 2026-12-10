@@ -81,3 +81,40 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   window, follows it between workspaces and survives a plugin reload.
 - Remembered spots are kept only for tagged windows, so dialogs, which share their app's
   class, never overwrite the main window's spot.
+
+## Minimize motion (`motion.cpp`)
+
+- **Drawing only.** Moving `m_realSize` (what `popin` does) would send the app a configure;
+  instead the window is drawn scaled and moved by a pass element that prepends
+  `RMOD_TYPE_SCALE` + `RMOD_TYPE_TRANSLATE` to the context's `renderModif` at
+  `RENDER_PRE_WINDOW`, and a second one puts the old modifier back at `RENDER_POST_WINDOW`
+  (the same pair mars-fling2snap's lift uses). The scale element disables pass simplification,
+  so nothing under the shrunken window is culled by its real box. Snapshots and non-normal
+  render modes are drawn untouched.
+- **The clock is the window's own fade.** `WINDOW_ALPHA_FADE` runs from its current value to
+  0 (leaving) or 1 (arriving) on a private `SAnimationPropertyConfig` (bezier
+  `mars_float_leave` / `mars_float_arrive`, registered once, duration scaled by the alpha still
+  to travel); the shape is read from `getPercent()` and the pose stored when it started, so a
+  reversal starts from where the window is drawn. The animation tree can't take a node from a
+  plugin (reset on every reload), so the durations are the plugin's; `animations:enabled` and
+  the `windowsOut` / `windowsIn` nodes' `enabled` decide whether to animate at all. `no_anim`
+  windows end in one tick (Hyprland warps them).
+- **Ownership.** The end callback is the functor `SMotionEnded`, cleared only when it is still
+  ours (`m_fEndCallback` through `SReach`); the config is put back to the tree's `fadeIn` only
+  while it is still our copy. A leave's end is finished from the 0 ms `later()` timer
+  (`eLater::LEFT`), never inside the animation tick. A var whose config someone else replaced is
+  "lost": a leaving one is hidden at the next `later()`, an arriving one is dropped.
+- **Input.** A leaving window gets its own `IFocusable` block bit (`1 << 7`), which every hit
+  test and focus cycle honours; explicit focus (`fullWindowFocus`) does not check it, so the
+  dock or an activation can still restore it mid-leave. Focus moves to the next window before
+  the bit is set (`onInputBlockStateUpdated` would otherwise focus nothing).
+- **Close mid-motion.** `window.close` fires before Hyprland's snapshot and `animateOut`: a
+  leaving window is hidden there and kept in `g_closedHidden` like a minimized one; an arriving
+  one only loses its transform (its close fade plays at full size from the current alpha).
+- **Damage.** `AVARDAMAGE_ENTIRE` on the fade covers the window's real box; `render.pre`
+  damages the old and new drawn box on every monitor (the icon can be outside the real box).
+  The render listeners and a 0 ms sweep timer exist only while some window moves.
+- **Restores that don't animate:** a workspace leaving Floating, a move to a tiled workspace,
+  the option emptied, an error, unload. `stopEveryMotion()` runs first in
+  `restoreEveryMinimized()`.
+

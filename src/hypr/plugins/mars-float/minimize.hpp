@@ -11,7 +11,8 @@ namespace mars_float {
 
     bool isMinimized(const PHLWINDOW& w);
     void minimize(const PHLWINDOW& w);
-    void restoreMinimized(const PHLWINDOW& w);
+    void restoreMinimized(const PHLWINDOW& w, bool animate = false);
+    void hideMinimized(const PHLWINDOW& w);
     void restoreMinimizedOn(const PHLWORKSPACE& ws);
     void restoreEveryMinimized();
     void onFocused(const PHLWINDOW& w, Desktop::eFocusReason reason);

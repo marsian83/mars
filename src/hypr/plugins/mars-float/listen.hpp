@@ -10,6 +10,7 @@ namespace mars_float {
         FULLSCREEN_CHANGED,
         DRAG_ENDED,
         FOCUSED_WHILE_MINIMIZED,
+        LEFT,
     };
 
     struct SLater {

@@ -1,6 +1,7 @@
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
+#include "motion.hpp"
 #include "windows.hpp"
 
 #include <concepts>
@@ -15,6 +16,7 @@ namespace mars_float {
                 case eLater::FULLSCREEN_CHANGED: settle(w, eArrival::IN_PLACE); break;
                 case eLater::DRAG_ENDED: rememberPlace(w); break;
                 case eLater::FOCUSED_WHILE_MINIMIZED: moveFocusOffHidden(w); break;
+                case eLater::LEFT: finishLeaving(w); break;
             }
         }
 
