@@ -995,6 +995,7 @@ dependencies = [
  "mars-core-firewall",
  "mars-core-focus",
  "mars-core-fonts",
+ "mars-core-gamemode",
  "mars-core-gesture",
  "mars-core-github",
  "mars-core-handlers",
@@ -1511,6 +1512,20 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml_edit",
+]
+
+[[package]]
+name = "mars-core-gamemode"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-handlers",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "rustix",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
