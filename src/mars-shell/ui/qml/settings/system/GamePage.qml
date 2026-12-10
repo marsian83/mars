@@ -12,6 +12,16 @@ SettingsPage {
     readonly property bool everyGameWrapped: !!steam && steam.games > 0 && steam.with_mars_game === steam.games
     readonly property bool everyGameUsesIt: everyGameWrapped && steam.ge_by_default !== false
     readonly property var fsrRatios: ({ "0.5": 2, "0.67": 1.5, "0.77": 1.3 })
+    readonly property bool seen: OnScreen.shown
+    readonly property string geProtonId: "pkg:proton-ge-custom-bin"
+    readonly property bool geProtonOffered: !!gameTopic.data.steam_installed && !upscalerInstalled
+    readonly property bool geProtonJob: (flow.job.apps ?? []).includes(geProtonId)
+    readonly property bool geProtonJobRuns: geProtonJob && !flow.jobEnded
+    readonly property string geProtonFailure: geProtonJob && flow.job.stage === "failed" && flow.job.error?.code !== "canceled"
+                                              ? flow.job.error?.msg ?? "" : ""
+    property bool gettingGeProton: false
+
+    onGeProtonJobRunsChanged: if (!geProtonJobRuns) gettingGeProton = false
 
     function set(change: var, then: var): void {
         run("gamemode.set", change, then)
@@ -25,6 +35,17 @@ SettingsPage {
         return (on ? "Every installed game gets mars-game %command% in its launch options, so Upscale and the overlay reach it" + (proton ? ", and Windows games run on GE-Proton unless a game's Properties pick another Proton" : "") + ". Options a game already has are kept."
                    : "mars-game %command% comes out of every game's launch options" + (proton ? ", and Steam's own Proton is the default again" : "") + ". The rest of each game's options are kept.")
                + " Steam closes while this happens and opens again afterwards."
+    }
+    function getGeProton(): void {
+        gettingGeProton = true
+        flow.ask("install", geProtonId)
+    }
+    function geProtonWords(): string {
+        if (geProtonJobRuns)
+            return Format.storeStage(flow.job)
+        if (geProtonFailure !== "")
+            return geProtonFailure
+        return "Runs many Windows games better. It also lets Upscale work."
     }
     function upscaledSize(): string {
         const ratio = fsrRatios[String(choices.render_scale ?? 0.67)] ?? 1.5
@@ -84,6 +105,21 @@ SettingsPage {
     Gap {}
     SettingsGroup {
         SettingsRow {
+            visible: page.geProtonOffered
+            title: "GE-Proton"
+            sub: page.geProtonWords()
+            trail: Component {
+                ProgressButton {
+                    label: "Get"
+                    busy: page.geProtonJobRuns || geProtonPlanning.shown
+                    progress: page.geProtonJobRuns && flow.job.fraction !== null && flow.job.fraction !== undefined ? flow.job.fraction : -1
+                    cancellable: page.geProtonJobRuns && flow.job.cancellable === true
+                    onClicked: page.getGeProton()
+                    onCancelled: Core.call("store.cancel", { job: flow.job.id }, Core.logged("gamemode: cancel GE-Proton"))
+                }
+            }
+        }
+        SettingsRow {
             visible: page.steam !== null
             title: "Use for every game"
             sub: page.steamCount()
@@ -124,5 +160,14 @@ SettingsPage {
             enabled: page.overlayInstalled
         }
     }
-    aside: ConfirmDialog { id: confirmDialog }
+    Pending { id: geProtonPlanning; active: StorePlanning.id === page.geProtonId }
+    aside: [
+        ConfirmDialog { id: confirmDialog },
+        PlanFlow {
+            id: flow
+            follows: page.seen || page.gettingGeProton
+            seeing: page.seen
+            onDropped: page.gettingGeProton = false
+        }
+    ]
 }

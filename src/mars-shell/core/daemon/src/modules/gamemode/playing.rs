@@ -35,13 +35,19 @@ impl Playing {
     pub(super) async fn start(ctx: &Ctx) -> Result<Playing, JoinError> {
         let files = SettingsFiles::of(&ctx.opts.dir);
         let read = files.clone();
-        let choices = task::spawn_blocking(move || read.in_effect_or_default().game_mode).await?;
+        let (choices, installed) = task::spawn_blocking(move || {
+            (
+                read.in_effect_or_default().game_mode,
+                Installed::on_this_machine(),
+            )
+        })
+        .await?;
         let mut playing = Playing {
             files,
             choices,
             focused: Focused::default(),
             a_game_is_focused: false,
-            installed: Installed::default(),
+            installed,
             awake: None,
             steam: SteamGames::counted().await?,
         };
@@ -75,6 +81,20 @@ impl Playing {
         self.focused = focused;
         self.a_game_is_focused = a_game;
         self.installed = installed;
+        Ok(())
+    }
+
+    #[must_use]
+    pub(super) fn installed(&self) -> Installed {
+        self.installed
+    }
+
+    pub(super) async fn packages_changed(&mut self, ctx: &Ctx) -> Result<(), JoinError> {
+        let installed = task::spawn_blocking(Installed::on_this_machine).await?;
+        if installed != self.installed {
+            self.installed = installed;
+            self.take_effect(ctx).await;
+        }
         Ok(())
     }
 

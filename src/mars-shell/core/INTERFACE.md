@@ -590,12 +590,18 @@ Glyphs are sent as Nerd Font code points.
   from a Steam launch (gamemode/CONTEXT.md).
 - State `gamemode {on: b, game: s?, holds_notifications: b, mutes_clicks: b, performance: b,
   choices: {hold_notifications: b, mute_clicks: b, keep_awake: b, performance_on_battery: b,
-  upscale: b, render_scale: n, overlay: b}, upscaler_installed: b, overlay_installed: b}`.
+  upscale: b, render_scale: n, overlay: b}, upscaler_installed: b, overlay_installed: b,
+  steam_installed: b}`.
   `game` is the window's title while `on`. Each of `holds_notifications`, `mutes_clicks` and
   `performance` is `on` and its switch (`performance` is `performance_on_battery`'s).
   `upscaler_installed`: GE-Proton's package is installed (`/usr/share/steam/compatibilitytools.d/
-  proton-ge-custom`); `overlay_installed`: `mangohud` is on PATH. Defaults: the
-  first three switches on, the rest off, `render_scale` 0.67.
+  proton-ge-custom`); `overlay_installed`: `mangohud` is on PATH; `steam_installed`: the
+  `steam` package is installed. All three are read at start, on a focus change and when a pacman
+  transaction ends. Defaults: the first three switches on, the rest off, `render_scale` 0.67.
+- With Steam installed and GE-Proton not, one notification (app `Play`, action "Open Play
+  settings") offers it, once per account (`$XDG_STATE_HOME/mars/ge-proton-offered`), never
+  while a Store job runs. Its answer `gamemode.ge_offer_answered {}` → `{}` opens Settings on
+  the `game` page.
 - Command `gamemode.set {hold_notifications?, mute_clicks?, keep_awake?, performance_on_battery?,
   upscale?, overlay?: b, render_scale?: 0.5 | 0.67 | 0.77}` → `{}` once settings.toml has them
   and the state shows them. At least one key; anything else is `bad_request`. Acting.
