@@ -291,8 +291,18 @@ small_gib=$(((mem_kb + 1048575) / 1048576))
 # units are put in place, and what would apply them to the running kernel waits for the first boot
 own_kernel() { ! systemd-detect-virt -q --container; }
 # the running kernel isn't the installed one any more (this run's upgrade or an earlier one
-# replaced it): a module DKMS built for the new one loads only after the restart
-kernel_replaced() { ! pacman -Qqo "/usr/lib/modules/$(uname -r)/vmlinuz" >/dev/null 2>&1; }
+# replaced it): no package owns it, and a package owns another kernel here, so a module DKMS
+# built for that one loads only after the restart.
+kernel_replaced() {
+  local running=/usr/lib/modules/$(uname -r) kernel
+  # a packaged kernel's files, kept after its package moved on (a kernel built by hand puts no
+  # vmlinuz there)
+  [ -e "$running/vmlinuz" ] && ! pacman -Qqo "$running/vmlinuz" >/dev/null 2>&1 || return 1
+  for kernel in /usr/lib/modules/*/vmlinuz; do
+    [ "${kernel%/vmlinuz}" != "$running" ] && pacman -Qqo "$kernel" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
 # an Intel IPU7 camera on this machine (its driver is loaded)
 camera_here() { own_kernel && [ -d /sys/module/intel_ipu7 ]; }
 can_hibernate() {
