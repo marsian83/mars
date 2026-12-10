@@ -15,9 +15,11 @@ use super::pages::ConfirmForm;
 use super::pages::DiskForm;
 use super::pages::FinishForm;
 use super::pages::HelloForm;
+use super::pages::LogPick;
 use super::pages::LookForm;
 use super::pages::PassphraseForm;
 use super::pages::RecoveryForm;
+use super::pages::RepairForm;
 use super::pages::ReviewForm;
 use super::pages::UnfinishedForm;
 use super::pages::WifiForm;
@@ -38,6 +40,7 @@ pub(crate) const ROLE: &str = "text";
 pub(crate) enum Effect {
     Send(ClientMsg),
     Wifi(WifiCommand),
+    Terminal(Vec<String>),
     Quit,
 }
 
@@ -69,6 +72,8 @@ pub(crate) struct Flow {
     pub(super) review: ReviewForm,
     pub(super) finish: FinishForm,
     pub(super) unfinished: UnfinishedForm,
+    pub(super) repair: RepairForm,
+    pub(super) log_pick: LogPick,
 }
 
 impl Flow {
@@ -113,6 +118,8 @@ impl Flow {
             review: ReviewForm::default(),
             finish: FinishForm::default(),
             unfinished: UnfinishedForm::default(),
+            repair: RepairForm::default(),
+            log_pick: LogPick::default(),
         }
     }
 
@@ -211,6 +218,7 @@ impl Flow {
     #[must_use]
     pub(super) fn steps(&self) -> Vec<Step> {
         steps(StepsShown {
+            repair: self.engine.phase() == Some(Phase::Repairing) || self.step.repairs(),
             unfinished: self.engine.phase() == Some(Phase::Unfinished)
                 || self.step == Step::Unfinished,
             encrypt: self.encrypt(),
@@ -242,6 +250,9 @@ impl Flow {
 
     #[must_use]
     pub(super) fn can_back(&self) -> bool {
+        if self.step.repairs() {
+            return self.repair_back().is_some();
+        }
         self.index() > self.first_open() && self.step != Step::Finish
     }
 
@@ -258,6 +269,7 @@ impl Flow {
         }
         self.step = to;
         self.problem = None;
+        self.log_pick.picking = false;
         self.entered();
     }
 
@@ -269,6 +281,10 @@ impl Flow {
     }
 
     pub(super) fn back(&mut self) {
+        if self.step.repairs() {
+            self.repair_go_back();
+            return;
+        }
         if !self.can_back() {
             return;
         }
@@ -283,6 +299,7 @@ impl Flow {
             Step::Confirm => self.confirm_entered(),
             Step::Disk => self.disk_settle(),
             Step::Finish => self.finish_entered(),
+            Step::RepairUnlock => self.repair_unlock_entered(),
             _ => {}
         }
     }

@@ -52,6 +52,26 @@ without a disk. `--data` defaults to `/usr/share/mars/installer`; only its `them
   over after that never gets it, so its recovery screen waits for a key that won't come. The
   engine needs to resend a held key on `take_control`.
 
+## Repair
+
+- `R` on the first screen and on the unfinished-install screen sends `repair start`. While the
+  engine's phase is `repairing` the steps are the repair ones (`app/pages/repair*.rs`): the
+  Mars installs found, unlock (one field for the passphrase or the recovery key), the actions,
+  the undo points, the reinstall question and the running task. Back from the first of them
+  sends `leave`; the actions page leaves with `L`. A front end that joins mid-repair opens at
+  the task, the actions or the list, by what the state holds.
+- An undo with "Restart when it's set up" sends `when: now`, then `restart` once the task is
+  done. Undo point dates are shown in the live system's zone (UTC when it has none).
+- Open a terminal: once `repair.terminal.argv` is in the state, the front end hands the VT to
+  it and draws again when it ends. The key reader is parked first (`input::KeyGate`) so the
+  command gets every key, raw mode and the alternate screen are left, and the command runs as
+  a plain child. Interactive bash takes the terminal's foreground group for itself, so Ctrl+C
+  there never reaches this process. The front end runs as `mars-live`, which can't enter the
+  engine's mount namespace: the engine must hand back a command that user may run.
+- The log is saved the same way as after a failed install (`app/pages/save_log.rs`). The
+  engine refuses `rescan` while repairing, so a stick plugged in after Repair started isn't
+  offered until Repair is left.
+
 ## Data
 
 - Keyboards: `/usr/share/X11/xkb/rules/base.xml` paired with

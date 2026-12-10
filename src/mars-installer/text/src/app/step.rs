@@ -13,10 +13,33 @@ pub(crate) enum Step {
     Look,
     Review,
     Finish,
+    Repair,
+    RepairUnlock,
+    RepairActions,
+    RepairUndo,
+    RepairReinstall,
+    RepairTask,
+}
+
+const REPAIR_STEPS: [Step; 6] = [
+    Step::Repair,
+    Step::RepairUnlock,
+    Step::RepairActions,
+    Step::RepairUndo,
+    Step::RepairReinstall,
+    Step::RepairTask,
+];
+
+impl Step {
+    #[must_use]
+    pub(crate) fn repairs(self) -> bool {
+        REPAIR_STEPS.contains(&self)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StepsShown {
+    pub(crate) repair: bool,
     pub(crate) unfinished: bool,
     pub(crate) encrypt: bool,
     pub(crate) wifi: bool,
@@ -25,6 +48,9 @@ pub(crate) struct StepsShown {
 
 #[must_use]
 pub(crate) fn steps(shown: StepsShown) -> Vec<Step> {
+    if shown.repair {
+        return REPAIR_STEPS.to_vec();
+    }
     let mut steps = Vec::new();
     if shown.unfinished {
         steps.push(Step::Unfinished);

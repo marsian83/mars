@@ -1,5 +1,8 @@
 use std::time::Duration;
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+
 const GIGABYTE: u64 = 1_000_000_000;
 const MEGABYTE: u64 = 1_000_000;
 const KILOBYTE: u64 = 1_000;
@@ -72,6 +75,17 @@ pub(crate) fn duration(taken: Duration) -> String {
     }
 }
 
+#[must_use]
+pub(crate) fn long_date_time(when: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+    let when = when.to_zoned(zone.clone());
+    let pattern = if when.year() == now.to_zoned(zone.clone()).year() {
+        "%-d %B, %H:%M"
+    } else {
+        "%-d %B %Y, %H:%M"
+    };
+    when.strftime(pattern).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,6 +105,18 @@ mod tests {
         assert_eq!(offset_text(0), "UTC");
         assert_eq!(offset_text(3600), "UTC+1");
         assert_eq!(offset_text(-12_600), "UTC−3:30");
+    }
+
+    #[test]
+    fn dates_leave_out_the_year_only_when_it_is_this_one() {
+        let now: Timestamp = "2026-12-08T13:05:00Z".parse().unwrap();
+        let this_year: Timestamp = "2026-03-04T09:30:00Z".parse().unwrap();
+        let last_year: Timestamp = "2025-11-20T18:02:00Z".parse().unwrap();
+        assert_eq!(long_date_time(this_year, now, &TimeZone::UTC), "4 March, 09:30");
+        assert_eq!(
+            long_date_time(last_year, now, &TimeZone::UTC),
+            "20 November 2025, 18:02"
+        );
     }
 
     #[test]

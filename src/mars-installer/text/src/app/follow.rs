@@ -5,6 +5,7 @@ use mars_install_proto::AnswerStatus;
 use mars_install_proto::Need;
 use mars_install_proto::Phase;
 
+use super::flow::Effect;
 use super::flow::Flow;
 use super::step::Step;
 
@@ -12,6 +13,7 @@ pub(super) struct WatchPoints {
     controls: bool,
     unfinished: bool,
     failed: bool,
+    repairing: bool,
 }
 
 const ASKED_IN_ORDER: [(Step, &[Need]); 5] = [
@@ -54,12 +56,18 @@ impl Flow {
             controls: self.engine.controls(),
             unfinished: self.engine.phase() == Some(Phase::Unfinished),
             failed: self.failed(),
+            repairing: self.repairing(),
         }
     }
 
     #[must_use]
     pub(super) fn failed(&self) -> bool {
         self.engine.phase() == Some(Phase::Failed) || (self.locked && self.engine.failure.is_some())
+    }
+
+    #[must_use]
+    pub(super) fn repairing(&self) -> bool {
+        self.engine.phase() == Some(Phase::Repairing)
     }
 
     #[must_use]
@@ -73,6 +81,10 @@ impl Flow {
         }
         if !self.placed || !was.controls {
             self.place();
+            return;
+        }
+        if self.repairing() || self.step.repairs() {
+            self.follow_repair(was.repairing);
             return;
         }
         let unfinished = self.engine.phase() == Some(Phase::Unfinished);
@@ -91,6 +103,27 @@ impl Flow {
         if self.step == Step::Disk {
             self.disk_settle();
         }
+    }
+
+    fn follow_repair(&mut self, was_repairing: bool) {
+        if !self.repairing() {
+            self.leave_repair_steps();
+            return;
+        }
+        if !was_repairing && !self.step.repairs() {
+            self.go(self.repair_place());
+        }
+        if self.repair.terminal_wanted {
+            let argv = self
+                .repair_state()
+                .and_then(|repair| repair.terminal.as_ref())
+                .map(|terminal| terminal.argv.clone());
+            if let Some(argv) = argv {
+                self.repair.terminal_wanted = false;
+                self.effects.push(Effect::Terminal(argv));
+            }
+        }
+        self.restart_after_undo();
     }
 
     pub(super) fn leave_unfinished(&mut self) {
@@ -114,9 +147,8 @@ impl Flow {
             Phase::Booting | Phase::Scanning | Phase::Reviewing if language_given => {
                 (false, Step::Disk)
             }
-            Phase::Booting | Phase::Scanning | Phase::Reviewing | Phase::Repairing => {
-                (false, Step::Hello)
-            }
+            Phase::Booting | Phase::Scanning | Phase::Reviewing => (false, Step::Hello),
+            Phase::Repairing => (false, self.repair_place()),
             Phase::Done | Phase::Failed => (self.engine.plan.is_some(), Step::Finish),
             Phase::Committing
             | Phase::Asking

@@ -7,9 +7,11 @@ use mars_install_proto::ErrorCode;
 use mars_install_proto::Need;
 use mars_install_proto::Partition;
 use mars_install_proto::Refusal;
+use mars_install_proto::RepairJob;
 use mars_install_proto::RequestRefusal;
 use mars_install_proto::Step;
 use mars_install_proto::StrengthFeedback;
+use mars_install_proto::UndoPointKind;
 use mars_install_proto::UnfinishedAction;
 use mars_install_proto::UnfinishedStage;
 
@@ -352,5 +354,60 @@ pub(crate) fn contents_name(partition: &Partition) -> String {
         Contents::RaidMember | Contents::FirmwareRaidMember => "RAID member".to_owned(),
         Contents::LvmMember => "LVM volume".to_owned(),
         Contents::Unknown => "Unknown data".to_owned(),
+    }
+}
+
+#[must_use]
+pub(crate) fn undo_point_title(kind: UndoPointKind, when: &str) -> String {
+    match kind {
+        UndoPointKind::Update => format!("Before the update of {when}"),
+        UndoPointKind::Install => format!("Before apps were added, {when}"),
+        UndoPointKind::Remove => format!("Before apps were removed, {when}"),
+        UndoPointKind::Undid => format!("Before you undid it, {when}"),
+    }
+}
+
+#[must_use]
+pub(crate) fn kernel_line(kernel: &str) -> String {
+    format!("Kernel {kernel}")
+}
+
+#[must_use]
+pub(crate) fn job_running(job: RepairJob) -> &'static str {
+    match job {
+        RepairJob::FixStartup => "Fixing start-up…",
+        RepairJob::UndoToSnapshot => "Setting up the undo…",
+        RepairJob::ReinstallKeepFiles => "Reinstalling Mars…",
+    }
+}
+
+#[must_use]
+pub(crate) fn job_done(job: RepairJob) -> &'static str {
+    match job {
+        RepairJob::FixStartup => "Start-up is fixed",
+        RepairJob::UndoToSnapshot => "The undo is set up",
+        RepairJob::ReinstallKeepFiles => "Mars is reinstalled",
+    }
+}
+
+#[must_use]
+pub(crate) fn job_done_line(job: RepairJob) -> &'static str {
+    match job {
+        RepairJob::FixStartup => "Take out the USB stick, then restart.",
+        RepairJob::UndoToSnapshot => {
+            "It happens the next time this computer starts. Take out the USB stick, then restart."
+        }
+        RepairJob::ReinstallKeepFiles => {
+            "Your files and accounts are where they were. Take out the USB stick, then restart."
+        }
+    }
+}
+
+#[must_use]
+pub(crate) fn job_failed(job: RepairJob) -> &'static str {
+    match job {
+        RepairJob::FixStartup => "Couldn't fix start-up",
+        RepairJob::UndoToSnapshot => "Couldn't set up the undo",
+        RepairJob::ReinstallKeepFiles => "Couldn't reinstall Mars",
     }
 }

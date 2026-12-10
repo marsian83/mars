@@ -11,6 +11,7 @@ use crate::draw::Tone;
 use crate::input::Key;
 use crate::words;
 use crate::words::keys;
+use crate::words::repair;
 use crate::words::unfinished;
 
 const SUB_INDENT: u16 = 4;
@@ -38,6 +39,10 @@ impl Flow {
     }
 
     pub(in crate::app) fn unfinished_key(&mut self, key: &Key) {
+        if matches!(key, Key::Char('r' | 'R')) {
+            self.start_repair();
+            return;
+        }
         let offers = self.offers();
         let at = self
             .unfinished_action()
@@ -118,7 +123,10 @@ impl Flow {
                 .map(|found| words::stage_line(found.stage).to_owned())
                 .unwrap_or_default(),
             rows,
-            hints: vec![Hint::new(keys::ARROWS, keys::PICK)],
+            hints: vec![
+                Hint::new(keys::ARROWS, keys::PICK),
+                Hint::new(keys::REPAIR, repair::LINK),
+            ],
             next: Some(Hint::new(keys::ENTER, next).on_if(action.is_some())),
             ..Page::default()
         }

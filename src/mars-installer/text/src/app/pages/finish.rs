@@ -1,9 +1,8 @@
-use mars_install_proto::Contents;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorAction;
+use mars_install_proto::Failure;
 use mars_install_proto::Request;
 use mars_install_proto::Step;
-use mars_install_proto::Transport;
 
 use crate::app::flow::Flow;
 use crate::app::pending::Pending;
@@ -21,20 +20,11 @@ use crate::words::keys;
 
 const CHANGES_SHOWN: usize = 4;
 const WAIT_BEFORE_SPINNER_TICKS: u64 = 3;
-const LOG_FILESYSTEMS: [&str; 3] = ["vfat", "exfat", "ext4"];
 const LABEL_WIDTH: usize = 15;
 
 #[derive(Default)]
 pub(crate) struct FinishForm {
     pub(crate) entered_at: u64,
-    pub(crate) picking: bool,
-    pub(crate) at: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LogTarget {
-    pub(crate) path: String,
-    pub(crate) name: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,74 +47,15 @@ impl Flow {
 
     pub(in crate::app) fn finish_entered(&mut self) {
         self.finish.entered_at = self.ticks;
-        self.finish.picking = false;
-    }
-
-    fn log_targets(&self) -> Vec<LogTarget> {
-        let mut found = Vec::new();
-        for disk in self.disks() {
-            if !disk.removable && disk.transport != Transport::Usb {
-                continue;
-            }
-            for part in &disk.partitions {
-                let Contents::Filesystem { fs, label } = &part.contents else {
-                    continue;
-                };
-                if !LOG_FILESYSTEMS.contains(&fs.as_str()) {
-                    continue;
-                }
-                let name = match label {
-                    Some(label) if !label.is_empty() => format!("{label} ({})", disk.model),
-                    _ => format!("{} · {}", disk.model, part.path),
-                };
-                found.push(LogTarget {
-                    path: part.path.clone(),
-                    name,
-                });
-            }
-        }
-        found
-    }
-
-    #[must_use]
-    pub(in crate::app) fn finish_takes_keys(&self) -> bool {
-        self.finish.picking
     }
 
     pub(in crate::app) fn finish_key(&mut self, key: &Key) {
-        if self.finish.picking {
+        if self.log_pick.picking {
             self.pick_log_target(key);
             return;
         }
-        if !matches!(key, Key::Char('s' | 'S')) || self.shows() != Shows::Fail {
-            return;
-        }
-        if self.log_targets().is_empty() {
-            self.problem = Some(finish::NO_STICK.to_owned());
-            self.send(Request::Rescan, Pending::Rescan);
-            return;
-        }
-        self.problem = None;
-        self.finish.picking = true;
-        self.finish.at = 0;
-    }
-
-    fn pick_log_target(&mut self, key: &Key) {
-        let targets = self.log_targets();
-        match key {
-            Key::Up | Key::BackTab => self.finish.at = self.finish.at.saturating_sub(1),
-            Key::Down | Key::Tab => {
-                self.finish.at = (self.finish.at + 1).min(targets.len().saturating_sub(1));
-            }
-            Key::Escape => self.finish.picking = false,
-            Key::Enter => {
-                self.finish.picking = false;
-                if let Some(target) = targets.into_iter().nth(self.finish.at) {
-                    let request = Request::SaveLog { to: target.path };
-                    self.send(request, Pending::SaveLog { name: target.name });
-                }
-            }
-            _ => {}
+        if matches!(key, Key::Char('s' | 'S')) && self.shows() == Shows::Fail {
+            self.start_saving_log();
         }
     }
 
@@ -196,29 +127,21 @@ impl Flow {
         } else {
             finish::FAIL_OTHER
         };
-        let mut line = Vec::new();
-        if let Some(failure) = failure {
-            line.push(words::error_words(failure.code).to_owned());
-            if let Some(step) = step {
-                line.push(words::step_line(step));
-            }
-            line.push(words::effect_line(&failure.disk_effect).to_owned());
-        }
-        let rows = if self.finish.picking {
+        let rows = if self.log_pick.picking {
             self.log_target_rows()
         } else {
             self.fail_rows()
         };
-        let hints = if self.finish.picking {
+        let hints = if self.log_pick.picking {
             vec![Hint::new(keys::ENTER, finish::SAVE_LOG)]
         } else {
             vec![Hint::new(keys::SAVE_LOG, finish::SAVE_LOG)]
         };
-        let next = (self.retry_offered() && !self.finish.picking)
+        let next = (self.retry_offered() && !self.log_pick.picking)
             .then(|| Hint::new(keys::ENTER, finish::RETRY));
         Page {
             title: title.to_owned(),
-            line: line.join(" "),
+            line: failure.map(failure_line).unwrap_or_default(),
             rows,
             hints,
             next,
@@ -244,19 +167,20 @@ impl Flow {
         rows.push(Row::text(finish::HINT, Tone::Quiet));
         rows
     }
-
-    fn log_target_rows(&self) -> Vec<Row> {
-        let mut rows = vec![Row::text(finish::SAVE_TO, Tone::Strong)];
-        for (at, target) in self.log_targets().into_iter().enumerate() {
-            let chosen = at == self.finish.at;
-            let mark = if chosen { "(*) " } else { "( ) " };
-            rows.push(Row::text(&format!("{mark}{}", target.name), Tone::Plain).focused_if(chosen));
-        }
-        rows
-    }
 }
 
-fn label_row(label: &str, value: &str) -> Row {
+#[must_use]
+pub(super) fn failure_line(failure: &Failure) -> String {
+    let mut line = vec![words::error_words(failure.code).to_owned()];
+    if let Some(step) = failure.step {
+        line.push(words::step_line(step));
+    }
+    line.push(words::effect_line(&failure.disk_effect).to_owned());
+    line.join(" ")
+}
+
+#[must_use]
+pub(super) fn label_row(label: &str, value: &str) -> Row {
     Row::of(vec![
         Para::of(vec![
             Piece::new(&format!("{label:LABEL_WIDTH$}"), Tone::Strong),

@@ -1,3 +1,4 @@
+mod repair;
 mod screens;
 mod typing;
 
@@ -111,6 +112,7 @@ pub(super) fn state(phase: &str) -> Value {
 pub(super) struct Rig {
     pub(super) flow: Flow,
     pub(super) sent: Vec<Value>,
+    pub(super) terminals: Vec<Vec<String>>,
 }
 
 impl Rig {
@@ -118,6 +120,7 @@ impl Rig {
         let mut rig = Self {
             flow: Flow::new(catalog(), wall()),
             sent: Vec::new(),
+            terminals: Vec::new(),
         };
         rig.flow.connected();
         let hello = rig.take_sent().remove(0);
@@ -163,8 +166,10 @@ impl Rig {
 
     pub(super) fn take_sent(&mut self) -> Vec<Value> {
         for effect in self.flow.take_effects() {
-            if let Effect::Send(msg) = effect {
-                self.sent.push(serde_json::to_value(&msg).unwrap());
+            match effect {
+                Effect::Send(msg) => self.sent.push(serde_json::to_value(&msg).unwrap()),
+                Effect::Terminal(argv) => self.terminals.push(argv),
+                Effect::Wifi(_) | Effect::Quit => {}
             }
         }
         mem::take(&mut self.sent)

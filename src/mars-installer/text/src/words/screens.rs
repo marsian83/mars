@@ -19,6 +19,8 @@ pub(crate) mod keys {
     pub(crate) const SWITCH: &str = "Switch";
     pub(crate) const CHANGE: &str = "Change";
     pub(crate) const NEXT_FIELD: &str = "Next field";
+    pub(crate) const REPAIR: &str = "R";
+    pub(crate) const LEAVE: &str = "L";
 }
 
 pub(crate) mod control {
@@ -446,5 +448,79 @@ pub(crate) mod pick {
     #[must_use]
     pub(crate) fn none(query: &str) -> String {
         format!("Nothing matches “{query}”")
+    }
+}
+
+pub(crate) mod repair {
+    pub(crate) const LINK: &str = "Repair Mars";
+    pub(crate) const TITLE: &str = "Repair Mars";
+    pub(crate) const LINE: &str =
+        "Pick the Mars to repair. Nothing on the disk changes until you choose what to do.";
+    pub(crate) const LOOKING: &str = "Looking for Mars on this computer's disks…";
+    pub(crate) const NONE: &str = "No Mars was found on this computer's disks.";
+    pub(crate) const ENCRYPTED: &str = "Encrypted. You unlock it next.";
+    pub(crate) const NOT_ENCRYPTED: &str = "Not encrypted.";
+    pub(crate) const OPEN: &str = "Open";
+    pub(crate) const UNLOCK_LINE: &str =
+        "Type the disk passphrase, or the recovery key if the passphrase is lost.";
+    pub(crate) const SECRET: &str = "Passphrase or recovery key";
+    pub(crate) const UNLOCK: &str = "Unlock";
+    pub(crate) const UNLOCKING: &str = "Unlocking…";
+    pub(crate) const TYPE_FIRST: &str = "Type the passphrase or the recovery key first.";
+    pub(crate) const ACTIONS_TITLE: &str = "What should be repaired?";
+    pub(crate) const HIBERNATED: &str = "Mars is hibernated on this disk. Start Mars and shut it down first. Until then, only the log can be saved.";
+    pub(crate) const LEAVE: &str = "Leave";
+    pub(crate) const FIX: &str = "Fix start-up";
+    pub(crate) const FIX_SUB: &str =
+        "Makes Mars's start-up entry and boot images again. Use it when Mars no longer starts.";
+    pub(crate) const UNDO: &str = "Undo to an earlier point";
+    pub(crate) const UNDO_SUB: &str =
+        "Apps and system settings go back to how they were. Your files stay.";
+    pub(crate) const REINSTALL: &str = "Reinstall Mars, keep my files";
+    pub(crate) const REINSTALL_SUB: &str =
+        "A fresh copy of the system from this USB stick. Your files and accounts stay.";
+    pub(crate) const TERMINAL: &str = "Open a terminal in Mars";
+    pub(crate) const TERMINAL_SUB: &str =
+        "A command line inside Mars, as root, to fix something by hand.";
+    pub(crate) const SAVE_LOG: &str = "Save the log";
+    pub(crate) const SAVE_LOG_SUB: &str =
+        "Copies what happened to a USB stick, to share when asking for help.";
+    pub(crate) const OPEN_TERMINAL: &str = "Open terminal";
+    pub(crate) const UNDO_TITLE: &str = "Undo to an earlier point";
+    pub(crate) const UNDO_LINE: &str = "Apps and system settings return to how they were at the point you pick. Your files in your home folder stay as they are.";
+    pub(crate) const NO_POINTS: &str = "There are no undo points on this Mars yet.";
+    pub(crate) const RESTART_NOW: &str = "Restart when it's set up";
+    pub(crate) const RESTART_NOW_SUB: &str =
+        "Off: it happens the next time this computer starts.";
+    pub(crate) const UNDO_AND_RESTART: &str = "Undo and restart";
+    pub(crate) const UNDO_NEXT: &str = "Undo";
+    pub(crate) const REINSTALL_TITLE: &str = "Reinstall Mars and keep your files?";
+    pub(crate) const REINSTALL_LINE: &str =
+        "The system is replaced with a fresh copy from this USB stick. Nothing is erased.";
+    pub(crate) const STAYS: &str = "Stays";
+    pub(crate) const STAYS_WHAT: &str = "Your files, and your accounts with their passwords";
+    pub(crate) const REPLACED: &str = "Replaced";
+    pub(crate) const REPLACED_WHAT: &str = "The system, and apps you added to it";
+    pub(crate) const KEPT_ASIDE: &str = "Kept aside";
+    pub(crate) const KEPT_ASIDE_WHAT: &str = "The old system, as it was";
+    pub(crate) const REINSTALL_NEXT: &str = "Reinstall";
+    pub(crate) const TASK_WAIT: &str = "Keep the computer on until this is done.";
+    pub(crate) const RESTARTING: &str = "Restarting…";
+    pub(crate) const RESTART: &str = "Restart";
+    pub(crate) const TERMINAL_FAILED: &str = "The terminal couldn't open.";
+
+    #[must_use]
+    pub(crate) fn found(model: &str) -> String {
+        format!("Mars on the {model}")
+    }
+
+    #[must_use]
+    pub(crate) fn unlock_title(model: &str) -> String {
+        format!("Unlock Mars on the {model}")
+    }
+
+    #[must_use]
+    pub(crate) fn actions_line(model: &str) -> String {
+        format!("Mars on the {model} is open. Pick what to do.")
     }
 }

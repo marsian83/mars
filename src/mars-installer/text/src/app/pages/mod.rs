@@ -10,7 +10,11 @@ mod labelled;
 mod look;
 mod passphrase;
 mod recovery;
+mod repair;
+mod repair_actions;
+mod repair_task;
 mod review;
+mod save_log;
 mod unfinished;
 mod wifi;
 mod zone;
@@ -23,7 +27,10 @@ pub(crate) use hello::HelloForm;
 pub(crate) use look::LookForm;
 pub(crate) use passphrase::PassphraseForm;
 pub(crate) use recovery::RecoveryForm;
+pub(crate) use repair::RepairForm;
+pub(crate) use repair::Restart;
 pub(crate) use review::ReviewForm;
+pub(crate) use save_log::LogPick;
 pub(crate) use unfinished::UnfinishedForm;
 pub(crate) use wifi::WifiForm;
 
@@ -52,7 +59,7 @@ impl Flow {
     pub(in crate::app) fn page_takes_enter(&self) -> bool {
         match self.step {
             Step::Wifi => self.wifi.takes_keys(),
-            Step::Finish => self.finish_takes_keys(),
+            Step::Finish | Step::RepairActions | Step::RepairTask => self.log_pick.picking,
             _ => false,
         }
     }
@@ -77,6 +84,12 @@ impl Flow {
             Step::Look => self.look_key(key),
             Step::Review => self.review_key(key),
             Step::Finish => self.finish_key(key),
+            Step::Repair => self.repair_find_key(key),
+            Step::RepairUnlock => self.repair_unlock_key(key),
+            Step::RepairActions => self.repair_actions_key(key),
+            Step::RepairUndo => self.repair_undo_key(key),
+            Step::RepairReinstall => {}
+            Step::RepairTask => self.repair_task_key(key),
         }
     }
 
@@ -95,6 +108,12 @@ impl Flow {
             Step::Look => self.look_proceed(),
             Step::Review => self.review_proceed(),
             Step::Finish => self.finish_proceed(),
+            Step::Repair => self.repair_find_proceed(),
+            Step::RepairUnlock => self.repair_unlock_proceed(),
+            Step::RepairActions => self.repair_actions_proceed(),
+            Step::RepairUndo => self.repair_undo_proceed(),
+            Step::RepairReinstall => self.repair_reinstall_proceed(),
+            Step::RepairTask => self.repair_task_proceed(),
         }
     }
 
@@ -117,6 +136,12 @@ impl Flow {
             Step::Look => self.look_page(),
             Step::Review => self.review_page(),
             Step::Finish => self.finish_page(),
+            Step::Repair => self.repair_find_page(),
+            Step::RepairUnlock => self.repair_unlock_page(),
+            Step::RepairActions => self.repair_actions_page(),
+            Step::RepairUndo => self.repair_undo_page(),
+            Step::RepairReinstall => self.repair_reinstall_page(),
+            Step::RepairTask => self.repair_task_page(),
         };
         if self.can_back() && !self.page_takes_escape() {
             page.hints.push(Hint::new(keys::ESCAPE, common::BACK));

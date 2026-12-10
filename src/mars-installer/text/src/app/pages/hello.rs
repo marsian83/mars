@@ -14,6 +14,7 @@ use crate::words::LANGUAGES;
 use crate::words::Language;
 use crate::words::hello;
 use crate::words::keys;
+use crate::words::repair;
 
 #[derive(Default)]
 pub(crate) struct HelloForm {
@@ -31,6 +32,10 @@ impl Flow {
     }
 
     pub(in crate::app) fn hello_key(&mut self, key: &Key) {
+        if matches!(key, Key::Char('r' | 'R')) {
+            self.start_repair();
+            return;
+        }
         let count = self.catalog.languages.len();
         let at = match key {
             Key::Left | Key::Up | Key::BackTab => self.hello.at.checked_sub(1),
@@ -73,7 +78,10 @@ impl Flow {
             title: language.hello.to_owned(),
             line: hello::LINE.to_owned(),
             rows: vec![Row::of(vec![choice]).focused_if(true)],
-            hints: vec![Hint::new(keys::ARROWS, hello::LANGUAGE)],
+            hints: vec![
+                Hint::new(keys::ARROWS, hello::LANGUAGE),
+                Hint::new(keys::REPAIR, repair::LINK),
+            ],
             next: Some(Hint::new(keys::ENTER, hello::INSTALL).on_if(self.engine.connected)),
             ..Page::default()
         }

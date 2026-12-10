@@ -21,6 +21,11 @@ pub(crate) enum Pending {
     SaveLog { name: String },
     Rescan,
     Unfinished,
+    StartRepair,
+    Unlock,
+    RepairOrder,
+    OpenTerminal,
+    LeaveRepair,
 }
 
 impl Pending {

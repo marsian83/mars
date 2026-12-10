@@ -3,6 +3,7 @@ use std::time::Instant;
 use mars_install_proto::RequestRefusal;
 
 use super::flow::Flow;
+use super::pages::Restart;
 use super::pending::Pending;
 use super::step::Step;
 use crate::words;
@@ -20,7 +21,15 @@ impl Flow {
             | Pending::CheckPassphrase
             | Pending::Rescan
             | Pending::Restart
-            | Pending::Unfinished => {}
+            | Pending::Unfinished
+            | Pending::StartRepair
+            | Pending::LeaveRepair => {}
+            Pending::Unlock => {
+                self.repair.secret.clear();
+                self.go(Step::RepairActions);
+            }
+            Pending::RepairOrder => self.go(Step::RepairTask),
+            Pending::OpenTerminal => self.repair.terminal_wanted = true,
             Pending::TakeControl => self.placed = false,
             Pending::Plan => {
                 self.confirm.reset();
@@ -58,6 +67,14 @@ impl Flow {
                 self.unfinished.warned = false;
                 self.show_refusal(Some(refused));
             }
+            Pending::Unlock if self.step == Step::RepairUnlock => {
+                self.repair.secret.clear();
+                self.repair.secret_problem = Some(words::reply_words(refused));
+            }
+            Pending::Restart => {
+                self.repair.restart = Restart::NotAsked;
+                self.show_refusal(Some(refused));
+            }
             Pending::Hello
             | Pending::TakeControl
             | Pending::Language
@@ -73,7 +90,11 @@ impl Flow {
             | Pending::Theme
             | Pending::Finish
             | Pending::Retry
-            | Pending::Restart => self.show_refusal(Some(refused)),
+            | Pending::StartRepair
+            | Pending::Unlock
+            | Pending::RepairOrder
+            | Pending::OpenTerminal
+            | Pending::LeaveRepair => self.show_refusal(Some(refused)),
         }
     }
 }
