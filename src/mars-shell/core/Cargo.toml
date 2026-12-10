@@ -7,6 +7,7 @@ members = [
     "modules/clipboard",
     "modules/history",
     "modules/inbox",
+    "modules/keyring",
     "modules/media",
     "modules/secureboot",
     "modules/startup",
@@ -40,6 +41,7 @@ mars-core-testkit = { path = "testkit" }
 mars-core-clipboard = { path = "modules/clipboard" }
 mars-core-history = { path = "modules/history" }
 mars-core-inbox = { path = "modules/inbox" }
+mars-core-keyring = { path = "modules/keyring" }
 mars-core-media = { path = "modules/media" }
 mars-core-secureboot = { path = "modules/secureboot" }
 mars-core-startup = { path = "modules/startup" }

@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::module::{BoxFuture, Ctx, Module};
 use serving::{Serving, TOPIC};
 
-pub(super) struct Keyring;
+pub struct Keyring;
 
 impl Module for Keyring {
     fn id(&self) -> &'static str {

@@ -10,6 +10,7 @@ mars-core-kit.workspace = true
 mars-core-clipboard.workspace = true
 mars-core-history.workspace = true
 mars-core-inbox.workspace = true
+mars-core-keyring.workspace = true
 mars-core-media.workspace = true
 mars-core-secureboot.workspace = true
 mars-core-startup.workspace = true

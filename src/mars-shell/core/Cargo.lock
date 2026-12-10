@@ -971,6 +971,7 @@ dependencies = [
  "mars-core-clipboard",
  "mars-core-history",
  "mars-core-inbox",
+ "mars-core-keyring",
  "mars-core-kit",
  "mars-core-media",
  "mars-core-proto",
@@ -1070,6 +1071,28 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-keyring"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "anyhow",
+ "cbc",
+ "futures-util",
+ "hkdf",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "num-bigint",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "zbus",
