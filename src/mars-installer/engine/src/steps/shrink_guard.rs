@@ -65,7 +65,5 @@ pub(crate) fn checked_only_effect() -> DiskEffect {
 }
 
 pub(crate) fn cut_short() -> DiskEffect {
-    DiskEffect::Unfinished {
-        next_boot_offers: vec![UnfinishedAction::Leave],
-    }
+    DiskEffect::unfinished(vec![UnfinishedAction::Leave])
 }

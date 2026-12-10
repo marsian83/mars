@@ -233,9 +233,7 @@ fn release_never_closes_a_mapper_that_is_not_this_install() {
 }
 
 fn effect() -> DiskEffect {
-    DiskEffect::Unfinished {
-        next_boot_offers: Vec::new(),
-    }
+    DiskEffect::unfinished(Vec::new())
 }
 
 fn answers() -> InstallAnswers {

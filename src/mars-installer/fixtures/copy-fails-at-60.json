@@ -27,6 +27,7 @@
     "code": "verify_failed",
     "disk_effect": {
       "t": "unfinished",
+      "changes": [],
       "next_boot_offers": [
         "install_again",
         "leave"

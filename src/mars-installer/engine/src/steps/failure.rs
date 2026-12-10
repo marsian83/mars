@@ -81,9 +81,7 @@ pub(crate) fn erased_and_unfinished() -> DiskEffect {
 }
 
 pub(crate) fn complete_but_not_started() -> DiskEffect {
-    DiskEffect::Unfinished {
-        next_boot_offers: vec![UnfinishedAction::Finish, UnfinishedAction::Leave],
-    }
+    DiskEffect::unfinished(vec![UnfinishedAction::Finish, UnfinishedAction::Leave])
 }
 
 pub(crate) fn startup_order_may_have_changed() -> DiskEffect {

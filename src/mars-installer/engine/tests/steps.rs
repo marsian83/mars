@@ -669,9 +669,10 @@ fn script_firmware(runner: &mut FakeRunner, names: &Names, efivars: &Arc<DirStor
 }
 
 fn unfinished() -> DiskEffect {
-    DiskEffect::Unfinished {
-        next_boot_offers: vec![UnfinishedAction::InstallAgain, UnfinishedAction::Leave],
-    }
+    DiskEffect::unfinished(vec![
+        UnfinishedAction::InstallAgain,
+        UnfinishedAction::Leave,
+    ])
 }
 
 async fn format_through(install: &Install) -> (Partitioned, Opened) {

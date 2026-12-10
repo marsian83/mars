@@ -1,4 +1,3 @@
-use mars_install_proto::DiskEffect;
 use mars_install_proto::ErrorAction;
 use mars_install_proto::Failure;
 use mars_install_proto::Request;
@@ -192,10 +191,10 @@ impl Flow {
 
     fn fail_rows(&self) -> Vec<Row> {
         let mut rows = vec![label_row(finish::ANSWERS_KEPT, finish::KEPT)];
-        let changes = match self.engine.failure().map(|failure| &failure.disk_effect) {
-            Some(DiskEffect::ChangedSafely { changes }) => changes.as_slice(),
-            _ => &[],
-        };
+        let changes = self
+            .engine
+            .failure()
+            .map_or(&[][..], |failure| failure.disk_effect.changes());
         for change in changes.iter().take(CHANGES_SHOWN) {
             rows.push(Row::text(&words::change(change), Tone::Plain));
         }

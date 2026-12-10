@@ -277,15 +277,28 @@ impl DiskLedger {
         }
         match in_flight {
             DiskEffect::Untouched | DiskEffect::RolledBack => self.effect(),
-            DiskEffect::Unfinished { .. } => in_flight.clone(),
+            DiskEffect::Unfinished {
+                changes,
+                next_boot_offers,
+            } => DiskEffect::Unfinished {
+                changes: self.with_changes(changes),
+                next_boot_offers: next_boot_offers.clone(),
+            },
             DiskEffect::ChangedSafely { changes } => DiskEffect::ChangedSafely {
-                changes: self.changes().into_iter().chain(changes.clone()).collect(),
+                changes: self.with_changes(changes),
             },
         }
     }
 
     fn changes(&self) -> Vec<DiskChange> {
         self.done.iter().flat_map(DiskWork::changes).collect()
+    }
+
+    fn with_changes(&self, step_changes: &[DiskChange]) -> Vec<DiskChange> {
+        self.changes()
+            .into_iter()
+            .chain(step_changes.iter().cloned())
+            .collect()
     }
 }
 
@@ -405,9 +418,7 @@ mod tests {
     #[test]
     fn a_step_that_left_its_own_change_unfinished_says_so() {
         let ledger = DiskLedger::new(InstallKind::Beside);
-        let cut = DiskEffect::Unfinished {
-            next_boot_offers: vec![UnfinishedAction::Leave],
-        };
+        let cut = DiskEffect::unfinished(vec![UnfinishedAction::Leave]);
         let error = StepError::new(ErrorCode::ToolFailed, cut.clone());
         assert_eq!(ledger.told(Step::Shrink, error).disk_effect, cut);
     }
@@ -487,16 +498,26 @@ mod tests {
     }
 
     #[test]
-    fn a_step_cut_off_mid_change_is_told_by_its_next_boot_offers_alone() {
+    fn a_step_cut_off_mid_change_keeps_its_offers_and_tells_what_was_changed_before() {
         let mut ledger = DiskLedger::new(InstallKind::Beside);
         ledger.record(DiskWork::Shrunk(shrink()));
         ledger.record(DiskWork::PartitionCreated(partition("b0")));
-        let cut = DiskEffect::Unfinished {
-            next_boot_offers: vec![UnfinishedAction::Finish, UnfinishedAction::Leave],
-        };
-        let error = StepError::new(ErrorCode::FirmwareRefused, cut.clone());
+        let offers = vec![UnfinishedAction::Finish, UnfinishedAction::Leave];
+        let cut = DiskEffect::unfinished(offers.clone());
+        let error = StepError::new(ErrorCode::FirmwareRefused, cut);
         assert!(!ledger.leaves_nothing(Step::FirmwareEntry, &error));
-        assert_eq!(ledger.told(Step::FirmwareEntry, error).disk_effect, cut);
+        assert_eq!(
+            ledger.told(Step::FirmwareEntry, error).disk_effect,
+            DiskEffect::Unfinished {
+                changes: vec![
+                    shrunk(),
+                    DiskChange::PartitionCreated {
+                        partuuid: "b0".to_owned()
+                    },
+                ],
+                next_boot_offers: offers,
+            }
+        );
     }
 
     #[test]

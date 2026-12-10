@@ -116,13 +116,11 @@ impl EspFiles<'_> {
 }
 
 fn effect() -> DiskEffect {
-    DiskEffect::Unfinished {
-        next_boot_offers: vec![
-            UnfinishedAction::Remove,
-            UnfinishedAction::InstallAgain,
-            UnfinishedAction::Leave,
-        ],
-    }
+    DiskEffect::unfinished(vec![
+        UnfinishedAction::Remove,
+        UnfinishedAction::InstallAgain,
+        UnfinishedAction::Leave,
+    ])
 }
 
 fn fail(code: ErrorCode, why: impl Into<String>) -> StepError {

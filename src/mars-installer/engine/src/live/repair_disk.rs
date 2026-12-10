@@ -242,9 +242,7 @@ mod tests {
         assert_eq!(left_untouched(written).disk_effect, DiskEffect::Untouched);
         let rebuilt = startup_files_written(StepError::new(
             ErrorCode::VerifyFailed,
-            DiskEffect::Unfinished {
-                next_boot_offers: vec![UnfinishedAction::InstallAgain],
-            },
+            DiskEffect::unfinished(vec![UnfinishedAction::InstallAgain]),
         ));
         assert_eq!(
             rebuilt.disk_effect,

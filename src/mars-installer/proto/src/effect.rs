@@ -10,6 +10,7 @@ pub enum DiskEffect {
         changes: Vec<DiskChange>,
     },
     Unfinished {
+        changes: Vec<DiskChange>,
         next_boot_offers: Vec<UnfinishedAction>,
     },
 }
@@ -79,6 +80,22 @@ impl DiskEffect {
                 UnfinishedAction::Leave,
             ],
         };
-        Self::Unfinished { next_boot_offers }
+        Self::unfinished(next_boot_offers)
+    }
+
+    #[must_use]
+    pub fn unfinished(next_boot_offers: Vec<UnfinishedAction>) -> Self {
+        Self::Unfinished {
+            changes: Vec::new(),
+            next_boot_offers,
+        }
+    }
+
+    #[must_use]
+    pub fn changes(&self) -> &[DiskChange] {
+        match self {
+            Self::ChangedSafely { changes } | Self::Unfinished { changes, .. } => changes,
+            Self::Untouched | Self::RolledBack => &[],
+        }
     }
 }

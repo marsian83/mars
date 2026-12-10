@@ -234,7 +234,10 @@ fn a_commit_failure_can_only_be_left_and_leaving_forgets_the_install() {
     );
     let effects = driver.send(Command::Cancel);
     assert!(replied_ok(&effects));
-    assert!(matches!(jobs(&effects).as_slice(), [Job::ForgetInstall { .. }, Job::Scan { .. }]));
+    assert!(matches!(
+        jobs(&effects).as_slice(),
+        [Job::ForgetInstall { .. }, Job::Scan { .. }]
+    ));
     assert_eq!(driver.phase(), Phase::Scanning);
     assert_eq!(driver.install.view().failure, None);
 }
@@ -295,9 +298,7 @@ fn a_failed_rollback_is_a_failure_that_only_saves_the_log() {
     let effects = driver.event(Event::RolledBack {
         requester,
         result: Err(StepError {
-            disk_effect: DiskEffect::Unfinished {
-                next_boot_offers: vec![UnfinishedAction::InstallAgain],
-            },
+            disk_effect: DiskEffect::unfinished(vec![UnfinishedAction::InstallAgain]),
             ..tool_error()
         }),
     });

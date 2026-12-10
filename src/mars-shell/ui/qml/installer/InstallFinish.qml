@@ -9,7 +9,7 @@ InstallStep {
     readonly property var offered: failure.actions ?? []
     readonly property string primary: offered.includes("retry") ? "retry" : offered.includes("cancel") ? "cancel" : "power_off"
     readonly property bool copyStopped: failure.step === "write_image"
-    readonly property var changes: (failure.disk_effect?.t === "changed_safely" ? failure.disk_effect.changes ?? [] : [])
+    readonly property var changes: failure.disk_effect?.changes ?? []
         .filter(change => InstallerCodeWords.change(change) !== "")
 
     title: shows === "fail" ? (copyStopped ? InstallerWords.finish.failCopy : InstallerWords.finish.failOther)

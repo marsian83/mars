@@ -73,9 +73,7 @@ impl LiveSteps {
         if !shrink_only {
             return Ok(DiskEffect::Untouched);
         }
-        let effect = DiskEffect::Unfinished {
-            next_boot_offers: offered.offers.clone(),
-        };
+        let effect = DiskEffect::unfinished(offered.offers.clone());
         let found = self.found_for(offered, &effect).await?;
         if let Some(install_id) = &found.record_id {
             self.log.line("forgetting the shrink's install variable");
@@ -103,9 +101,7 @@ impl LiveSteps {
     }
 
     async fn remove_found(&self, offered: &UnfinishedInstall) -> Result<DiskEffect, StepError> {
-        let effect = DiskEffect::Unfinished {
-            next_boot_offers: offered.offers.clone(),
-        };
+        let effect = DiskEffect::unfinished(offered.offers.clone());
         let found = self.found_for(offered, &effect).await?;
         let removal = found.beside.as_ref().ok_or_else(|| {
             StepError::new(ErrorCode::DiskChanged, effect.clone())
