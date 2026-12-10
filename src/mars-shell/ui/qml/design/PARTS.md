@@ -122,7 +122,9 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
   layer would cut the chosen ring off, which reaches outside the row.
 - `SampleChoice` is one small drawing picked from a row (Glass/Material looks, the bar's Shape):
   its children are the drawing, filling its tile, under the chosen and focus rings, press nudge,
-  keys and `busy` spinner; its row holds the pick through a HeldPick as GlyphChoices.
+  keys and `busy` spinner. `SampleChoices` is the row: its `options` ({key, name}) each get a
+  `SampleChoice` drawing the `sample` component, which takes `key` and `corner`, and it holds
+  the pick through a HeldPick as GlyphChoices. Glass, Shape and Layout are each one.
 - `WallpaperSample` is the current wallpaper at a sample's size (one shared decode for all, since
   no smaller copy of the applied, recoloured picture exists) in a `RoundedLayer`, which cuts a
   full-width bar at its corners. A `GlassPane` on it is a glass shape at `area` (shares of the
