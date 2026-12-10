@@ -14,8 +14,8 @@ dotfiles); its line protocol is the contract this folder follows.
   IgnorePkg under `--noconfirm`), so the flag only ends the holds, once the upgrade has
   succeeded, and opens nothing new. An install with AUR builds is
   `install-built BASE@COMMIT/PKG[,PKG]... [--repo DEPS...] --target PKG... [--system-first]`,
-  flags in that order: consecutive builds of one base joined, `--target` the plan's AUR rows of
-  reason `target`, `--system-first` when behind the mirrors. A build never runs under `update`:
+  flags in that order: consecutive builds of one base joined, `--target` the plan's rows of
+  reason `target` (repo ones first, also under `--repo`: an app installed with an AUR companion), `--system-first` when behind the mirrors. A build never runs under `update`:
   its polkit action keeps the password for minutes, while `install-built` asks every time, and
   a PKGBUILD runs as root. Update all never rebuilds AUR apps: the planner gives it no builds.
 - Install reason is the helper's: a `--target` is explicit, another built package new to the

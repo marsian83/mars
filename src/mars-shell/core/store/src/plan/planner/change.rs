@@ -4,6 +4,7 @@ use mars_store_catalog::Catalog;
 use mars_store_catalog::Source;
 use serde_json::Value;
 
+use super::companions;
 use super::errors::AskError;
 use crate::aur::AurRecord;
 use crate::aur::Variant;
@@ -19,6 +20,8 @@ pub(crate) struct Target {
     pub(super) name: String,
     pub(super) source: Source,
     pub(super) aur: Option<AurRecord>,
+    pub(super) repo_targets: Vec<String>,
+    pub(super) aur_with: Option<String>,
 }
 
 #[derive(Debug)]
@@ -126,10 +129,12 @@ impl Change {
         match self {
             Change::Install(target) => Change::Install(Target {
                 id: target.id,
+                repo_targets: vec![pick.package.clone()],
                 package: pick.package,
                 name: target.name,
                 source: pick.source,
                 aur: pick.record,
+                aur_with: None,
             }),
             other => other,
         }
@@ -137,7 +142,8 @@ impl Change {
 
     pub(super) fn targets(&self) -> &[String] {
         match self {
-            Change::Install(target) | Change::InstallAnyway(target) | Change::Remove(target) => {
+            Change::Install(target) => &target.repo_targets,
+            Change::InstallAnyway(target) | Change::Remove(target) => {
                 slice::from_ref(&target.package)
             }
             Change::InstallPackages(packages) | Change::RemovePackages(packages) => &packages.names,
@@ -147,6 +153,7 @@ impl Change {
 
     pub(super) fn is_target(&self, package: &str) -> bool {
         self.targets().iter().any(|target| target == package)
+            || matches!(self, Change::Install(target) if target.aur_with.as_deref() == Some(package))
     }
 
     pub(super) fn removes(&self) -> bool {
@@ -199,18 +206,33 @@ impl Target {
                 name: package.to_string(),
                 source: if in_aur { Source::Aur } else { Source::Repo },
                 aur: None,
+                repo_targets: vec![package.to_string()],
+                aur_with: None,
             });
         }
         let unknown = || AskError::UnknownApp(id.to_string());
         let catalog = catalog.ok_or_else(unknown)?;
         let index = catalog.find_app(id)?.ok_or_else(unknown)?;
         let app = catalog.app(index)?;
+        let mut repo_targets = vec![app.package.to_string()];
+        let mut aur_with = None;
+        if app.source == Source::Repo {
+            for companion in companions::of(id) {
+                if catalog.find_aur(&companion)?.is_none() {
+                    repo_targets.push(companion);
+                } else if aur_with.is_none() {
+                    aur_with = Some(companion);
+                }
+            }
+        }
         Ok(Target {
             id: id.to_string(),
             package: app.package.to_string(),
             name: app.name.to_string(),
             source: app.source,
             aur: None,
+            repo_targets,
+            aur_with,
         })
     }
 }

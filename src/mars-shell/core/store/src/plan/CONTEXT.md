@@ -48,4 +48,12 @@ worked out before the password prompt (STORE-BUILD.plan.md contract §4).
   another AUR package, resolved the same way (deps first in `aur`, at most 12). Repo rows are
   printed twice (runtime deps alone, then with build tools): a row only the second run has is
   `build_tool`, so tools pulled in by tools count too. AUR rows carry `source: aur`, no sizes.
+- An app may come with packages (`[[with]]` in `mars/.local/share/mars/store/curated.toml`,
+  read at each plan): an install of a repo app also installs its repo companions as targets,
+  and when it has an AUR companion that isn't installed yet (Steam's GE-Proton) it plans as that
+  companion's AUR install with the app and its repo companions as repo targets, so one
+  `install-built` call installs all of them as explicit. A companion counts as there when a
+  package of its name or of a name it provides is installed (`proton-ge-custom` built from
+  source); when its AUR side can't be planned (offline, gone) the app plans alone. Companions of an AUR app are ignored;
+  a remove never takes them.
 - `pacnew` is always 0 until a later slice counts the `.pacnew` files a plan would leave.

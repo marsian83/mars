@@ -117,7 +117,7 @@ impl<'plan> PlanRows<'plan> {
 
     fn install(self) -> Result<HelperCall, CallError> {
         if !self.builds.is_empty() {
-            let repo = self.names_from(REPO_SOURCE, &[DEPENDENCY, BUILD_TOOL]);
+            let repo = self.names_from(REPO_SOURCE, &[TARGET, DEPENDENCY, BUILD_TOOL]);
             return Ok(self.install_built(repo));
         }
         let targets = self.targets()?;
@@ -142,7 +142,8 @@ impl<'plan> PlanRows<'plan> {
     }
 
     fn install_built(self, repo: Vec<String>) -> HelperCall {
-        let targets = self.names_from(AUR_SOURCE, &[TARGET]);
+        let mut targets = self.names_from(REPO_SOURCE, &[TARGET]);
+        targets.extend(self.names_from(AUR_SOURCE, &[TARGET]));
         let mut arguments = self.builds;
         push_flagged(&mut arguments, REPO_FLAG, repo);
         push_flagged(&mut arguments, TARGET_FLAG, targets);
@@ -245,6 +246,34 @@ mod tests {
             ],
             "system_first": system_first,
         })
+    }
+
+    #[test]
+    fn a_repo_app_with_an_aur_companion_names_both_as_targets_of_one_built_install() {
+        let plan = json!({
+            "kind": "install",
+            "packages": [
+                row("steam", "repo", "target"),
+                row("lib32-mesa", "repo", "dependency"),
+                row("ge-proton", "aur", "target"),
+            ],
+            "aur": [{"package": "ge-proton", "base": "ge-proton", "commit": TOOL_COMMIT}],
+            "system_first": null,
+        });
+        let built = format!("ge-proton@{TOOL_COMMIT}/ge-proton");
+        assert_eq!(
+            argv_of(&plan),
+            [
+                "install-built",
+                built.as_str(),
+                "--repo",
+                "steam",
+                "lib32-mesa",
+                "--target",
+                "steam",
+                "ge-proton"
+            ]
+        );
     }
 
     #[test]

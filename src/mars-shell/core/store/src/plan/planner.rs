@@ -18,10 +18,10 @@ use super::private_sync::PrivateSync;
 use crate::aur;
 use crate::aur::AurPlan;
 use crate::aur::AurPlanError;
+use crate::aur::AurRecord;
 use crate::pacman::PackageDbs;
 use crate::pacman::shown_version;
 use crate::restart_rule::RestartRule;
-use change::Target;
 use errors::PlanError;
 use errors::SYSTEM_ROOT;
 use rows::AurParts;
@@ -31,6 +31,7 @@ use rows::aur_rows;
 use rows::package_row;
 
 mod change;
+mod companions;
 mod errors;
 mod kept_plans;
 mod rows;
@@ -165,10 +166,19 @@ impl Planning {
 
     fn repo_changes(&self, change: &Change, dbs: &PackageDbs) -> Result<RepoChanges, PlanError> {
         let db_path = self.sync.db_path();
-        let transaction = match change {
-            Change::Install(target) if target.source == Source::Aur => {
-                return self.aur_changes(target, dbs);
+        if let Change::Install(target) = change {
+            if target.source == Source::Aur {
+                return self.aur_changes(&target.package, target.aur.as_ref(), &[], dbs);
             }
+            if let Some(with) = target.aur_with.as_deref() {
+                match self.companion_changes(with, &target.repo_targets, dbs) {
+                    Ok(Some(changes)) => return Ok(changes),
+                    Ok(None) => {}
+                    Err(error) => log::warn!("store: {} without {with}: {error}", target.name),
+                }
+            }
+        }
+        let transaction = match change {
             Change::Install(_) => Transaction::Install(change.targets()),
             Change::InstallAnyway(_) => return self.changes_past_holds(change, dbs),
             Change::InstallPackages(_) => {
@@ -225,27 +235,60 @@ impl Planning {
         })
     }
 
-    fn aur_changes(&self, target: &Target, dbs: &PackageDbs) -> Result<RepoChanges, PlanError> {
+    fn companion_changes(
+        &self,
+        with: &str,
+        repo_targets: &[String],
+        dbs: &PackageDbs,
+    ) -> Result<Option<RepoChanges>, PlanError> {
+        if dbs.installed(with).is_some() {
+            return Ok(None);
+        }
+        let record = aur::info(&[with])
+            .map_err(AurPlanError::from)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| AurPlanError::NotInAur(with.to_string()))?;
+        if record
+            .provides
+            .iter()
+            .any(|provided| dbs.installed(provided_name(provided)).is_some())
+        {
+            return Ok(None);
+        }
+        self.aur_changes(with, Some(&record), repo_targets, dbs)
+            .map(Some)
+    }
+
+    fn aur_changes(
+        &self,
+        package: &str,
+        record: Option<&AurRecord>,
+        repo_targets: &[String],
+        dbs: &PackageDbs,
+    ) -> Result<RepoChanges, PlanError> {
         let looked_up;
-        let record = if let Some(record) = &target.aur {
+        let record = if let Some(record) = record {
             record
         } else {
-            looked_up = aur::info(&[target.package.as_str()])
+            looked_up = aur::info(&[package])
                 .map_err(AurPlanError::from)?
                 .into_iter()
                 .next()
-                .ok_or_else(|| AurPlanError::NotInAur(target.package.clone()))?;
+                .ok_or_else(|| AurPlanError::NotInAur(package.to_string()))?;
             &looked_up
         };
         let db_path = self.sync.db_path();
         let plan = aur::planned(record, dbs, db_path)?;
-        let mut everything = plan.repo_depends.clone();
+        let mut needed = repo_targets.to_vec();
+        needed.extend(plan.repo_depends.iter().cloned());
+        let mut everything = needed.clone();
         everything.extend(plan.repo_build_tools.iter().cloned());
         let printed = printed_unless_empty(db_path, &everything)?;
         let needed_after_build: HashSet<String> = if plan.repo_build_tools.is_empty() {
             HashSet::new()
         } else {
-            printed_unless_empty(db_path, &plan.repo_depends)?
+            printed_unless_empty(db_path, &needed)?
                 .into_iter()
                 .map(|package| package.name)
                 .collect()
@@ -352,6 +395,10 @@ impl RepoChanges {
             .and_then(|target| self.shown_version_of(target));
         json!({"version": version, "also": also})
     }
+}
+
+fn provided_name(provided: &str) -> &str {
+    provided.split(['=', '<', '>']).next().unwrap_or(provided)
 }
 
 fn is_behind(printed: &[Printed], is_installed: impl Fn(&str) -> bool) -> bool {

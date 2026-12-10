@@ -986,8 +986,15 @@ class ParseBuilt(StoreCase):
     def test_an_install_built_that_names_no_app_is_refused(self):
         helper = self.rig().helper
         tool = build_arg("bob", TOOL, "bob")
-        for rest in ([], ["--system-first"], ["--repo", "gtk4"], ["--target"], ["--target", "--system-first"]):
+        for rest in ([], ["--system-first"], ["--repo", "gtk4"], ["--target"], ["--target", "--system-first"],
+                     ["--repo", "gtk4", "--target", "gtk4"], ["--repo", "gtk4", "--target", "bob", "alice"]):
             self.assertIsNone(helper.parse(["install-built", tool, *rest]), rest)
+
+    def test_a_target_may_also_be_a_repo_package_beside_a_built_one(self):
+        helper = self.rig().helper
+        tool = build_arg("bob", TOOL, "bob")
+        call = helper.parse(["install-built", tool, "--repo", "alice", "gtk4", "--target", "alice", "bob"])
+        self.assertEqual((call.names, call.targets), (["alice", "gtk4"], ["alice", "bob"]))
 
     def test_flags_out_of_place_are_refused(self):
         helper = self.rig().helper
@@ -1307,6 +1314,17 @@ class InstallBuilt(BuiltCase):
 
 
 class InstallReason(BuiltCase):
+    def test_a_repo_app_is_made_explicit_before_the_builds_and_stays_when_one_fails(self):
+        rig, world = self.world(depends={"alice": {"gtk4"}})
+        world.codes = {"build 0": 1}
+        args = [build_arg("bob", TOOL, "bob"), "--repo", "alice", "gtk4", "--target", "alice", "bob"]
+        self.assertEqual(job(rig, "install-built", args), 1)
+        self.assertEqual([a[1:] for a in self.pacman_argvs(world)], [
+            ["-Sw", "--needed", "--noconfirm", "--", "alice", "gtk4"],
+            ["-S", "--needed", "--asdeps", "--noconfirm", "--", "alice", "gtk4"],
+            ["-D", "--asexplicit", "--", "alice"]])
+        self.assertEqual(world.installed, {"alice": "explicit", "gtk4": "dep"})
+
     def test_a_target_already_there_as_a_dependency_becomes_explicit(self):
         rig, world = self.world(installed={"bob": "dep", "charlie": "explicit"}, depends={"charlie": {"bob"}})
         world.builds = {0: {"bob-2-1-any.pkg.tar.zst": "bob"}}

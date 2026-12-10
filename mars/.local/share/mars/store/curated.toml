@@ -137,3 +137,8 @@ apps = ["com.valvesoftware.Steam", "com.heroicgameslauncher.hgl", "net.lutris.Lu
 [[list]]
 title = "Write code"
 apps = ["com.visualstudio.code", "dev.zed.Zed", "com.vscodium.codium", "com.sublimehq.SublimeText", "io.dbeaver.DBeaverCommunity", "com.getpostman.Postman"]
+
+# An app's Get also installs these packages when they aren't there (removing it leaves them)
+[[with]]
+app = "com.valvesoftware.Steam"
+packages = ["proton-ge-custom-bin"]
