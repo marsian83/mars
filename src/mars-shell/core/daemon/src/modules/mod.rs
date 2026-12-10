@@ -30,7 +30,6 @@ mod gesture;
 mod github;
 mod handlers;
 pub(super) mod helper_ops;
-mod history;
 mod hypr;
 pub(super) mod idle;
 mod input;
@@ -70,6 +69,7 @@ use std::sync::Arc;
 
 use crate::module::Module;
 use mars_core_clipboard::modules::clipboard;
+use mars_core_history::modules::history;
 use mars_core_inbox::modules::inbox;
 use mars_core_media::modules::media;
 use mars_core_secureboot::modules::secureboot;

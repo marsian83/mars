@@ -969,6 +969,7 @@ dependencies = [
  "lofty",
  "log",
  "mars-core-clipboard",
+ "mars-core-history",
  "mars-core-inbox",
  "mars-core-kit",
  "mars-core-media",
@@ -1037,6 +1038,21 @@ dependencies = [
  "mars-core-proto",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mars-core-history"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

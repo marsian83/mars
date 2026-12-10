@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 mars-core-kit.workspace = true
 mars-core-clipboard.workspace = true
+mars-core-history.workspace = true
 mars-core-inbox.workspace = true
 mars-core-media.workspace = true
 mars-core-secureboot.workspace = true
