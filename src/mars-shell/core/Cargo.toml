@@ -6,6 +6,7 @@ members = [
     "testkit",
     "modules/about",
     "modules/activity",
+    "modules/apps",
     "modules/clipboard",
     "modules/files",
     "modules/firewall",
@@ -58,6 +59,7 @@ mars-core-kit = { path = "kit" }
 mars-core-testkit = { path = "testkit" }
 mars-core-about = { path = "modules/about" }
 mars-core-activity = { path = "modules/activity" }
+mars-core-apps = { path = "modules/apps" }
 mars-core-clipboard = { path = "modules/clipboard" }
 mars-core-files = { path = "modules/files" }
 mars-core-firewall = { path = "modules/firewall" }

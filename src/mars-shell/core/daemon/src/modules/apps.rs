@@ -32,7 +32,7 @@ const SITE: &str = "site";
 const SITES_FOLDER: &str = "browser-sites";
 const SITE_EXTENSION: &str = "css";
 
-pub(super) struct Apps;
+pub struct Apps;
 
 impl Module for Apps {
     fn id(&self) -> &'static str {
