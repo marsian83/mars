@@ -1,12 +1,18 @@
 #!/usr/bin/python3 -I
 """Mars's pacman repositories: /etc/pacman.conf is Mars's, put back by every update.
 
-It lists Arch's core and extra, then includes three files:
+It lists Mars's own repository, mars, then Arch's core and extra, then includes three files:
   /etc/pacman.d/multilib.conf   Arch's 32-bit repository (Steam, Wine): on unless turned off
   /etc/pacman.d/mars-undo-held.conf  the IgnorePkg of the packages an undone update brought
                                 (mars-undo writes it; this makes it when it is missing, as pacman
                                 refuses an Include that isn't there)
   /etc/pacman.d/local.conf      this machine's own options and repositories, only added to
+
+Where the mars-mirrorlist package put /etc/pacman.d/mars-mirrorlist, [mars] reads it, above
+[core]; without it there is no [mars]. Where the mars-snapshot package put
+/etc/pacman.d/mars-snapshot, core, extra and multilib read one fixed day of the Arch Archive
+from it, as Mars's packages ask for exact Arch versions; without it (a machine run from a git
+checkout) they read Arch's mirrorlist.
 
 Whenever pacman.conf isn't Mars's (the first time, or edited by hand since), what it has
 beyond Mars's (an IgnorePkg, another repository) moves to local.conf, and what can't move as
@@ -30,6 +36,9 @@ BACKUP = Path("/etc/pacman.conf.before-mars")
 LOCAL = Path("/etc/pacman.d/local.conf")
 MULTILIB = Path("/etc/pacman.d/multilib.conf")
 HELD = Path("/etc/pacman.d/mars-undo-held.conf")
+MIRRORLIST = Path("/etc/pacman.d/mirrorlist")
+SNAPSHOT = Path("/etc/pacman.d/mars-snapshot")
+MARS_MIRRORLIST = Path("/etc/pacman.d/mars-mirrorlist")
 
 MARS_OPTIONS = """\
 HoldPkg = pacman glibc
@@ -39,29 +48,6 @@ ParallelDownloads = 5
 DownloadUser = alpm
 SigLevel = Required DatabaseOptional
 LocalFileSigLevel = Optional
-"""
-
-MARS_CONF = f"""\
-# Mars's pacman settings. Every Mars update puts this file back as it is: this machine's own
-# options and repositories go in /etc/pacman.d/local.conf, read last.
-# Multilib (32-bit: Steam, Wine): mars-multilib on|off
-
-[options]
-{MARS_OPTIONS}
-[core]
-Include = /etc/pacman.d/mirrorlist
-
-[extra]
-Include = /etc/pacman.d/mirrorlist
-
-Include = /etc/pacman.d/multilib.conf
-Include = /etc/pacman.d/mars-undo-held.conf
-Include = /etc/pacman.d/local.conf
-"""
-
-MULTILIB_ON = """\
-[multilib]
-Include = /etc/pacman.d/mirrorlist
 """
 
 MULTILIB_OFF = """\
@@ -78,8 +64,56 @@ LOCAL_HEAD = """\
 """
 
 ARCH_REPOS = {"core", "extra", "multilib"}
+MARS_REPO = "mars"
+MARSS_REPOS = ARCH_REPOS | {MARS_REPO}
 OPTIONS = "options"
 FIRST_ARCH_REPO = "core"
+
+
+def arch_servers(snapshot: bool) -> Path:
+    return SNAPSHOT if snapshot else MIRRORLIST
+
+
+def mars_conf(snapshot: bool | None = None, mars_repo: bool | None = None) -> str:
+    """Mars's pacman.conf, by default for what this machine has: [mars] and the snapshot where
+    their files are."""
+    arch = arch_servers(SNAPSHOT.exists() if snapshot is None else snapshot)
+    if mars_repo is None:
+        mars_repo = MARS_MIRRORLIST.exists()
+    mars = f"[mars]\nInclude = {MARS_MIRRORLIST}\n\n" if mars_repo else ""
+    return f"""\
+# Mars's pacman settings. Every Mars update puts this file back as it is: this machine's own
+# options and repositories go in /etc/pacman.d/local.conf, read last.
+# Multilib (32-bit: Steam, Wine): mars-multilib on|off
+
+[options]
+{MARS_OPTIONS}
+{mars}[core]
+Include = {arch}
+
+[extra]
+Include = {arch}
+
+Include = /etc/pacman.d/multilib.conf
+Include = /etc/pacman.d/mars-undo-held.conf
+Include = /etc/pacman.d/local.conf
+"""
+
+
+def mars_confs() -> list[str]:
+    """Every form of Mars's pacman.conf, with or without [mars] and the snapshot."""
+    return [mars_conf(snapshot, mars_repo) for snapshot in (False, True) for mars_repo in (False, True)]
+
+
+def multilib_conf(snapshot: bool | None = None) -> str:
+    """multilib.conf turned on, reading SNAPSHOT's servers (default: whether it is installed)."""
+    arch = arch_servers(SNAPSHOT.exists() if snapshot is None else snapshot)
+    return f"[multilib]\nInclude = {arch}\n"
+
+
+def multilib_marss(text: str | None) -> bool:
+    """Whether TEXT is a multilib.conf Mars wrote: on in either form, or off."""
+    return text in (multilib_conf(False), multilib_conf(True), MULTILIB_OFF)
 
 
 def directive(line: str) -> str:
@@ -108,11 +142,11 @@ def lines_by_section(text: str) -> list[tuple[str, str]]:
 
 
 def sections(text: str) -> dict[str, list[str]]:
-    """The machine's own part of a pacman.conf: options beyond Mars's, repos beyond Arch's."""
+    """The machine's own part of a pacman.conf: options beyond Mars's, repos beyond Mars's and Arch's."""
     ours = {directive(line) for line in MARS_OPTIONS.splitlines()}
     found: dict[str, list[str]] = {OPTIONS: []}
     for section, line in lines_by_section(text):
-        if section in ARCH_REPOS or (section == OPTIONS and line in ours):
+        if section in MARSS_REPOS or (section == OPTIONS and line in ours):
             continue
         lines = found.setdefault(section, [])
         if line and line not in lines:
@@ -142,23 +176,27 @@ def local_with(local: str | None, old: str) -> str | None:
     return local.rstrip("\n") + "\n\n" + render(added)
 
 
+def served(repo: str) -> str:
+    return "Mars's mirrors" if repo == MARS_REPO else "Arch's mirrors"
+
+
 def notes(old: str, local: str | None) -> list[str]:
     """What moving OLD's lines to local.conf can't keep as it was."""
     found = lines_by_section(old)
-    marss = set(lines_by_section(MARS_CONF))
+    marss = {line for conf in mars_confs() for line in lines_by_section(conf)}
     said = []
     before_arch = []
     for section, _ in found:
         if section == FIRST_ARCH_REPO:
             break
-        if section != OPTIONS and section not in before_arch:
+        if section not in (OPTIONS, MARS_REPO) and section not in before_arch:
             before_arch.append(section)
     said += [f"[{name}] now comes after Arch's repositories, not before core" for name in before_arch]
     old_keys = {key(line) for section, line in found if section == OPTIONS and line}
     said += [f"{line} is on again (Mars's default)" for line in MARS_OPTIONS.splitlines()
              if key(line) not in old_keys]
-    said += [f"[{section}] {line} is gone (Arch's mirrors serve {section})" for section, line in found
-             if section in ARCH_REPOS and line and (section, line) not in marss]
+    said += [f"[{section}] {line} is gone ({served(section)} serve {section})" for section, line in found
+             if section in MARSS_REPOS and line and (section, line) not in marss]
     if local is not None:
         have = sections(local)
         said += [f"[{name}] stays as local.conf has it: change it there" for name, lines in sections(old).items()
@@ -176,18 +214,20 @@ def read(path: Path) -> str | None:
 def changes() -> list[tuple[Path, str, str]]:
     """Each file to write, in an order that never leaves pacman.conf including a missing file."""
     todo = []
+    marss = mars_conf()
     conf = read(CONF)
     local = read(LOCAL)
-    old = conf if conf is not None and conf != MARS_CONF else ""
+    old = conf if conf is not None and conf not in mars_confs() else ""
     moved = local_with(local, old)
     if moved is not None:
         todo.append((LOCAL, moved, "this machine's own pacman options and repositories"))
-    if read(MULTILIB) not in (MULTILIB_ON, MULTILIB_OFF):
-        todo.append((MULTILIB, MULTILIB_ON, "multilib on: Steam, Wine and other 32-bit apps"))
+    if read(MULTILIB) not in (multilib_conf(), MULTILIB_OFF):
+        todo.append((MULTILIB, multilib_conf(), "multilib on: Steam, Wine and other 32-bit apps"))
     if read(HELD) is None:
         todo.append((HELD, HELD_NONE, "the packages mars-undo holds back (none yet)"))
-    if conf != MARS_CONF:
-        todo.append((CONF, MARS_CONF, "Mars's repositories: core, extra, multilib"))
+    if conf != marss:
+        repo_list = "mars, core, extra, multilib" if MARS_MIRRORLIST.exists() else "core, extra, multilib"
+        todo.append((CONF, marss, f"Mars's repositories: {repo_list}"))
     return todo
 
 
@@ -212,13 +252,13 @@ def write(path: Path, text: str) -> None:
 
 def apply() -> None:
     conf = read(CONF)
-    if conf is not None and conf != MARS_CONF:
+    if conf is not None and conf not in mars_confs():
         for note in notes(conf, read(LOCAL)):
             print(f"{CONF}: {note}", file=sys.stderr)
         if not BACKUP.exists():
             write(BACKUP, conf)
     multilib_now = read(MULTILIB)
-    if multilib_now is not None and multilib_now not in (MULTILIB_ON, MULTILIB_OFF):
+    if multilib_now is not None and not multilib_marss(multilib_now):
         print(f"{MULTILIB}: changed by hand, so multilib is on again (mars-multilib off turns it off)",
               file=sys.stderr)
     for path, text, _ in changes():
@@ -258,7 +298,7 @@ def multilib(state: str) -> int:
             print("Multilib stays on while these are installed (remove them first): "
                   + " ".join(held), file=sys.stderr)
             return 1
-    write(MULTILIB, MULTILIB_ON if state == "on" else MULTILIB_OFF)
+    write(MULTILIB, multilib_conf() if state == "on" else MULTILIB_OFF)
     apply()
     if state == "on":
         print("Multilib is on. The next update or Store refresh downloads its package list.")

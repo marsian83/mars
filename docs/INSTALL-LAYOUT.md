@@ -174,7 +174,7 @@ Mars's file for them changed, and, on a running system, the sockets restarted an
 | `/etc/fstab` | filesystem's, and the machine's | the installer writes it (boot partition mounted on first use); apply.sh still moves an older checkout's |
 | `/etc/resolv.conf` | filesystem's | the install script links resolved's stub where resolved is on |
 | `/etc/xdg/xdg-desktop-portal/hyprland-portals.conf` | xdg-desktop-portal-hyprland owns the `share` one | not root's: `mars-desktop`'s file in `/etc` (`install-desktop`, SYSCONFDIR) |
-| `/etc/pacman.conf` | pacman's | the installer; `lib/mars/root/repos` (multilib switch) after it. Not run from the install script while the `[mars]` repo and snapshot layout is open |
+| `/etc/pacman.conf` | pacman's | the installer; then the install script runs `lib/mars/root/repos` at each install and update: `[mars]` above core (`/etc/pacman.d/mars-mirrorlist`), Arch's core, extra and multilib from the day `/etc/pacman.d/mars-snapshot` names; the multilib switch rewrites it too |
 | `/etc/systemd/network/*.network`, `zram-generator.conf`, `/etc/sbctl/sbctl.conf` | the machine's choice (only where networkd is Mars's, a swap file exists, the @boot-state subvolume exists) | the install script, from `share/mars/system` |
 | groups, the login shell, `mars-session@USER`, `/swapfile`, snapper's limits | per account or per disk | the installer, for the account it makes |
 

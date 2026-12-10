@@ -50,8 +50,11 @@ class Repos(unittest.TestCase):
         self.multilib = self.root / "pacman.d/multilib.conf"
         self.held = self.root / "pacman.d/mars-undo-held.conf"
         self.backup = self.root / "pacman.conf.before-mars"
+        self.snapshot = self.root / "pacman.d/mars-snapshot"
+        self.mars_mirrorlist = self.root / "pacman.d/mars-mirrorlist"
         for name, path in (("CONF", self.conf), ("LOCAL", self.local), ("HELD", self.held),
-                           ("MULTILIB", self.multilib), ("BACKUP", self.backup)):
+                           ("MULTILIB", self.multilib), ("BACKUP", self.backup),
+                           ("SNAPSHOT", self.snapshot), ("MARS_MIRRORLIST", self.mars_mirrorlist)):
             patcher = mock.patch.object(repos, name, path)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -65,7 +68,7 @@ class Repos(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         on = mock.patch.object(repos, "multilib_on",
-                               lambda: self.multilib.read_text() == repos.MULTILIB_ON)
+                               lambda: self.multilib.read_text() == repos.multilib_conf())
         on.start()
         self.addCleanup(on.stop)
 
@@ -85,7 +88,7 @@ class Repos(unittest.TestCase):
         with mock.patch("sys.stderr") as stderr:
             repos.apply()
         stderr.write.assert_not_called()
-        self.assertEqual(self.conf.read_text(), repos.MARS_CONF)
+        self.assertEqual(self.conf.read_text(), repos.mars_conf())
         self.assertEqual(self.backup.read_text(), STOCK)
         local = self.local.read_text()
         self.assertIn("[options]\nIgnorePkg = libcamera libcamera-ipa\n", local)
@@ -119,12 +122,12 @@ class Repos(unittest.TestCase):
         self.conf.write_text(STOCK)
         repos.apply()
         local = self.local.read_text()
-        edited = repos.MARS_CONF.replace("[options]\n", "[options]\nColor\nIgnorePkg = libcamera libcamera-ipa\n")
+        edited = repos.mars_conf().replace("[options]\n", "[options]\nColor\nIgnorePkg = libcamera libcamera-ipa\n")
         self.conf.write_text(edited + "\n[mine]\nServer = file:///x\n\n[custom]\nServer = file:///y\n")
         self.assertEqual(len(repos.pending()), 2)
         with mock.patch("sys.stderr"):
             repos.apply()
-        self.assertEqual(self.conf.read_text(), repos.MARS_CONF)
+        self.assertEqual(self.conf.read_text(), repos.mars_conf())
         self.assertEqual(self.local.read_text(), local + "\n[options]\nColor\n\n[mine]\nServer = file:///x\n")
         self.assertEqual(self.backup.read_text(), STOCK)
         self.assertEqual(self.pacman_conf("--repo-list"), ["core", "extra", "multilib", "custom", "mine"])
@@ -143,12 +146,12 @@ class Repos(unittest.TestCase):
         self.assertEqual(repos.notes(STOCK, None), [])
 
     def test_a_hand_edit_of_marss_file_gets_no_false_notes(self):
-        edited = repos.MARS_CONF.replace("[options]\n", "[options]\nColor\n")
+        edited = repos.mars_conf().replace("[options]\n", "[options]\nColor\n")
         self.assertEqual(repos.notes(edited, None), [])
 
     def test_a_repo_local_conf_already_has_is_said_not_moved(self):
         self.local.write_text("[options]\n\n[custom]\nServer = file:///old\n")
-        self.conf.write_text(repos.MARS_CONF + "\n[custom]\nServer = file:///new\n")
+        self.conf.write_text(repos.mars_conf() + "\n[custom]\nServer = file:///new\n")
         self.assertEqual(repos.notes(self.conf.read_text(), self.local.read_text()),
                          ["[custom] stays as local.conf has it: change it there"])
         with mock.patch("sys.stderr"):
@@ -157,7 +160,7 @@ class Repos(unittest.TestCase):
 
     def test_an_option_set_back_to_an_earlier_value_takes_effect(self):
         self.local.write_text("[options]\nParallelDownloads = 10\n\n[options]\nParallelDownloads = 20\n")
-        self.conf.write_text(repos.MARS_CONF.replace("ParallelDownloads = 5", "ParallelDownloads = 10"))
+        self.conf.write_text(repos.mars_conf().replace("ParallelDownloads = 5", "ParallelDownloads = 10"))
         repos.apply()
         self.assertEqual(self.pacman_conf("ParallelDownloads"), ["10"])
 
@@ -166,7 +169,7 @@ class Repos(unittest.TestCase):
         self.installed(["lib32-glibc"])
         with mock.patch.object(repos, "multilib_on", lambda: None), mock.patch("sys.stderr"):
             self.assertEqual(repos.multilib("off"), 1)
-        self.assertEqual(self.multilib.read_text(), repos.MULTILIB_ON)
+        self.assertEqual(self.multilib.read_text(), repos.multilib_conf())
 
     def test_off_stays_off_through_updates(self):
         repos.apply()
@@ -183,7 +186,7 @@ class Repos(unittest.TestCase):
         self.installed(["glibc", "lib32-glibc", "steam"], multilib_repo=["steam", "lib32-glibc"])
         with mock.patch("sys.stderr"):
             self.assertEqual(repos.multilib("off"), 1)
-        self.assertEqual(self.multilib.read_text(), repos.MULTILIB_ON)
+        self.assertEqual(self.multilib.read_text(), repos.multilib_conf())
 
     def test_a_lib32_package_holds_it_on_without_a_synced_list(self):
         repos.apply()
@@ -196,7 +199,7 @@ class Repos(unittest.TestCase):
         self.installed(["steam"], multilib_repo=None)
         with mock.patch("sys.stderr"):
             self.assertEqual(repos.multilib("off"), 1)
-        self.assertEqual(self.multilib.read_text(), repos.MULTILIB_ON)
+        self.assertEqual(self.multilib.read_text(), repos.multilib_conf())
 
     def test_on_again_also_puts_marss_pacman_conf_back(self):
         self.multilib.write_text(repos.MULTILIB_OFF)
@@ -204,7 +207,7 @@ class Repos(unittest.TestCase):
         self.installed([])
         with mock.patch("sys.stdout"):
             repos.multilib("on")
-        self.assertEqual(self.multilib.read_text(), repos.MULTILIB_ON)
+        self.assertEqual(self.multilib.read_text(), repos.multilib_conf())
         self.assertEqual(self.pacman_conf("--repo-list"), ["core", "extra", "multilib", "custom"])
 
     def test_the_held_file_is_made_when_missing_and_never_overwritten(self):
@@ -218,15 +221,86 @@ class Repos(unittest.TestCase):
         self.assertEqual(self.pacman_conf("IgnorePkg"), ["alice", "bob"])
 
     def test_the_held_file_is_pending_before_pacman_conf_includes_it(self):
-        self.conf.write_text(repos.MARS_CONF)
-        self.multilib.write_text(repos.MULTILIB_ON)
+        self.conf.write_text(repos.mars_conf())
+        self.multilib.write_text(repos.multilib_conf())
         self.local.write_text(repos.LOCAL_HEAD + "\n[options]\n")
         self.assertEqual([str(path) for path, _, _ in repos.changes()], [str(self.held)])
+
+    def packaged(self, mirrorlist=True):
+        self.snapshot.write_text("Server = https://archive.archlinux.org/repos/2026/12/01/$repo/os/$arch\n")
+        if mirrorlist:
+            self.mars_mirrorlist.write_text(
+                "Server = https://github.com/marsian83/mars-packages/releases/download/$repo\n")
+
+    def test_a_checkout_machine_reads_arch_mirrors_and_has_no_mars_repo(self):
+        self.conf.write_text(STOCK)
+        repos.apply()
+        conf = self.conf.read_text()
+        self.assertNotIn("[mars]", conf)
+        self.assertEqual(conf.count("Include = /etc/pacman.d/mirrorlist\n"), 2)
+        self.assertNotIn("mars-snapshot", conf)
+        self.assertEqual(self.multilib.read_text(), "[multilib]\nInclude = /etc/pacman.d/mirrorlist\n")
+        self.assertEqual(self.pacman_conf("--repo-list"), ["core", "extra", "multilib", "custom"])
+
+    def test_the_snapshot_serves_core_extra_and_multilib(self):
+        self.packaged(mirrorlist=False)
+        self.conf.write_text(STOCK)
+        repos.apply()
+        self.assertNotIn("[mars]", self.conf.read_text())
+        self.assertNotIn("/etc/pacman.d/mirrorlist", self.conf.read_text())
+        self.assertEqual(self.pacman_conf("--repo-list"), ["core", "extra", "multilib", "custom"])
+        for repo, arch in (("core", "core"), ("extra", "extra"), ("multilib", "multilib")):
+            self.assertIn(f"Server = https://archive.archlinux.org/repos/2026/12/01/{arch}/os/x86_64",
+                          self.pacman_conf("--repo", repo))
+        self.assertEqual(repos.pending(), [])
+
+    def test_the_mars_repo_comes_before_core(self):
+        self.packaged()
+        repos.apply()
+        self.assertEqual(self.pacman_conf("--repo-list"), ["mars", "core", "extra", "multilib"])
+        self.assertIn("Server = https://github.com/marsian83/mars-packages/releases/download/mars",
+                      self.pacman_conf("--repo", "mars"))
+        self.assertEqual(repos.notes(self.conf.read_text(), None), [])
+        self.assertEqual(repos.pending(), [])
+
+    def test_a_mars_multilib_file_follows_the_snapshot_and_off_stays_off(self):
+        repos.apply()
+        self.assertEqual(self.multilib.read_text(), repos.multilib_conf(False))
+        self.packaged()
+        self.assertEqual(len(repos.pending()), 2)
+        with mock.patch("sys.stderr") as stderr:
+            repos.apply()
+        stderr.write.assert_not_called()
+        self.assertFalse(self.backup.exists())
+        self.assertEqual(self.multilib.read_text(), repos.multilib_conf(True))
+        self.installed([])
+        with mock.patch("sys.stdout"):
+            self.assertEqual(repos.multilib("off"), 0)
+        self.snapshot.unlink()
+        repos.apply()
+        self.assertEqual(self.multilib.read_text(), repos.MULTILIB_OFF)
+        self.assertEqual(self.pacman_conf("--repo-list"), ["mars", "core", "extra"])
+
+    def test_an_old_mars_repo_is_not_moved_to_local_conf(self):
+        self.packaged()
+        old = STOCK.replace("#[core-testing]", "[mars]\nServer = https://example.com/$repo\n\n#[core-testing]")
+        self.conf.write_text(old)
+        said = repos.notes(old, None)
+        self.assertIn("[mars] Server = https://example.com/$repo is gone (Mars's mirrors serve mars)", said)
+        self.assertFalse(any("now comes after" in note for note in said))
+        with mock.patch("sys.stderr"):
+            repos.apply()
+        self.assertNotIn("[mars]", self.local.read_text())
+        self.assertNotIn("example.com", self.local.read_text())
+        self.assertEqual(self.conf.read_text(), repos.mars_conf())
+        self.assertEqual(self.pacman_conf("--repo-list"), ["mars", "core", "extra", "multilib", "custom"])
+        self.assertEqual(self.pacman_conf("--repo", "mars")[-1],
+                         "Server = https://github.com/marsian83/mars-packages/releases/download/mars")
 
     def test_a_stale_multilib_file_is_replaced(self):
         self.multilib.write_text("[multilib]\nServer = http://old/\n")
         repos.apply()
-        self.assertEqual(self.multilib.read_text(), repos.MULTILIB_ON)
+        self.assertEqual(self.multilib.read_text(), repos.multilib_conf())
 
 
 if __name__ == "__main__":
