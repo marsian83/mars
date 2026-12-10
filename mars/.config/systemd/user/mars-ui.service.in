@@ -11,6 +11,7 @@ StartLimitIntervalSec=60
 StartLimitBurst=4
 
 [Service]
+Environment=MARS_PREFIX=@MARS_PREFIX@
 Type=simple
 Environment=GLIBC_TUNABLES=glibc.malloc.arena_max=4
 ExecStart=@MARS_PREFIX@/bin/mars-ui --profile live

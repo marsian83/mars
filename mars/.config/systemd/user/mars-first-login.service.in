@@ -9,4 +9,6 @@ Environment=MARS_PREFIX=@MARS_PREFIX@
 ExecStart=@MARS_PREFIX@/lib/mars/libexec/mars-first-login
 
 [Install]
-WantedBy=default.target
+# default.target for the account's first login; graphical-session-pre.target again at every
+# session start, also when the user manager outlived the last session
+WantedBy=default.target graphical-session-pre.target

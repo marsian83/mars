@@ -7,6 +7,7 @@ After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
+Environment=MARS_PREFIX=@MARS_PREFIX@
 Type=oneshot
 Slice=app-mars\x2ddictation.slice
 ExecStart=@MARS_PREFIX@/lib/mars/bin/mars-dictate install

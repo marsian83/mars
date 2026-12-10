@@ -11,6 +11,7 @@ StartLimitIntervalSec=120
 StartLimitBurst=5
 
 [Service]
+Environment=MARS_PREFIX=@MARS_PREFIX@
 Slice=app-mars\x2dinbox.slice
 Type=simple
 Environment=MARS_INBOX_UNIT=%n

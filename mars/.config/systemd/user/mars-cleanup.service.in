@@ -3,6 +3,7 @@ Description=Cleanup: keeps each cache folder inside its budget, deletes files le
 ConditionFileIsExecutable=@MARS_PREFIX@/bin/mars-cleanup
 
 [Service]
+Environment=MARS_PREFIX=@MARS_PREFIX@
 Type=oneshot
 ExecStart=@MARS_PREFIX@/bin/mars-cleanup
 Slice=background.slice

@@ -11,6 +11,7 @@ StartLimitIntervalSec=60
 StartLimitBurst=4
 
 [Service]
+Environment=MARS_PREFIX=@MARS_PREFIX@
 Type=notify
 ExecStart=@MARS_PREFIX@/bin/mars-core --profile live
 Restart=always

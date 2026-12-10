@@ -5,6 +5,7 @@ PartOf=graphical-session.target
 ConditionPathExists=/sys/class/leds/samsung-galaxybook::kbd_backlight
 
 [Service]
+Environment=MARS_PREFIX=@MARS_PREFIX@
 Slice=app-mars\x2dlaptop.slice
 Type=simple
 Restart=always

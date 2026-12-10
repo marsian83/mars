@@ -8,6 +8,7 @@ PartOf=graphical-session.target
 ConditionPathExists=/sys/bus/platform/drivers/samsung-galaxybook
 
 [Service]
+Environment=MARS_PREFIX=@MARS_PREFIX@
 Slice=app-mars\x2dlaptop.slice
 Type=simple
 Restart=on-failure

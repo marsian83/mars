@@ -7,6 +7,7 @@ PartOf=graphical-session.target
 ConditionPathExists=%h/.local/share/mars-dictate/ready
 
 [Service]
+Environment=MARS_PREFIX=@MARS_PREFIX@
 Slice=app-mars\x2ddictation.slice
 Type=simple
 Restart=always
