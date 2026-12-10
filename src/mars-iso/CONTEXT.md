@@ -156,7 +156,7 @@ sd-encrypt and Plymouth, made for an installed disk) stay out of it.
   user and before its first session, so mars-first-login seeds around them and the Welcome stays
   out.
 - The installer session is sway, not Hyprland: Hyprland finds no renderer on qxl, vboxvideo or
-  the firmware's framebuffer (`/etc/mars/session-display`), where sway draws with pixman, and the
+  the firmware's framebuffer (`/usr/lib/mars/root/session-display`), where sway draws with pixman, and the
   keyboard step must switch the layout while the session runs (`swaymsg input`), which a
   kiosk compositor such as cage can't.
 - The graphical installer is the image's own `/usr/bin/mars-ui installer`, run as mars-live and
