@@ -28,6 +28,11 @@ pub enum DiskChange {
         from_bytes: u64,
         to_bytes: u64,
     },
+    FilesystemShrunk {
+        partuuid: String,
+        from_bytes: u64,
+        to_bytes: u64,
+    },
     FileAddedToEsp {
         path: String,
     },
@@ -54,6 +59,7 @@ pub enum UnfinishedAction {
     Remove,
     Finish,
     Leave,
+    Forget,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

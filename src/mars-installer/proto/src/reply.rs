@@ -63,6 +63,7 @@ pub enum AnswerProblem {
     KeyCodeOutOfRange,
     ModifierLast,
     KeyBeforeLast,
+    NotConnected,
 }
 
 #[cfg(test)]

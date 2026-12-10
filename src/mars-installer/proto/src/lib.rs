@@ -20,6 +20,7 @@ pub use answer::AnswerKind;
 pub use answer::CopilotDefault;
 pub use answer::CopilotKey;
 pub use answer_values::AnswerValues;
+pub use answer_values::CopilotChoice;
 pub use answer_values::KeyboardValue;
 pub use answer_values::UserValue;
 pub use catalog::CatalogKeyboard;

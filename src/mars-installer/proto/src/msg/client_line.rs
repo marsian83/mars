@@ -220,6 +220,20 @@ mod tests {
     }
 
     #[test]
+    fn an_escaped_accent_in_a_secret_reads_as_the_accent() {
+        let line = r#"{"t":"answer","id":3,"answer":{"kind":"disk_passphrase","value":"pa\"ss \u00e9 é","repeat":"pa\"ss \u00e9 é"}}"#;
+        let read = ClientMsg::from_line(line.as_bytes()).unwrap();
+        let Request::Answer {
+            answer: Answer::DiskPassphrase { value, repeat, .. },
+        } = &read.request
+        else {
+            panic!("a passphrase answer")
+        };
+        assert_eq!(value.expose(), "pa\"ss é é");
+        assert_eq!(repeat.expose(), value.expose());
+    }
+
+    #[test]
     fn a_line_without_an_id_or_with_an_unknown_request_does_not_read() {
         assert!(ClientMsg::from_line(br#"{"t":"check_passphrase","value":"x"}"#).is_err());
         assert!(ClientMsg::from_line(br#"{"t":"format_everything","id":1}"#).is_err());

@@ -20,4 +20,30 @@ pub enum UnfinishedStage {
     ShrunkOnly,
     Partial,
     Complete,
+    UnreadableRecord,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreadable_record_is_offered_to_be_forgotten() {
+        let found = UnfinishedInstall {
+            disk: DiskId("serial-A".to_owned()),
+            model: "Disk A".to_owned(),
+            stage: UnfinishedStage::UnreadableRecord,
+            offers: vec![UnfinishedAction::Forget, UnfinishedAction::Leave],
+        };
+        let wire = serde_json::to_value(&found).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({"disk": "serial-A", "model": "Disk A",
+                               "stage": "unreadable_record", "offers": ["forget", "leave"]})
+        );
+        assert_eq!(
+            serde_json::from_value::<UnfinishedInstall>(wire).unwrap(),
+            found
+        );
+    }
 }

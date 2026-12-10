@@ -1,6 +1,8 @@
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::answer::CopilotDefault;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerValues {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -18,9 +20,27 @@ pub struct AnswerValues {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wifi_ssid: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub copilot: Option<bool>,
+    pub copilot: Option<CopilotChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secure_boot_after_first_start: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopilotChoice {
+    Skipped,
+    Dictation,
+    RightCtrl,
+}
+
+impl From<Option<CopilotDefault>> for CopilotChoice {
+    fn from(default: Option<CopilotDefault>) -> Self {
+        match default {
+            None => Self::Skipped,
+            Some(CopilotDefault::Dictation) => Self::Dictation,
+            Some(CopilotDefault::RightCtrl) => Self::RightCtrl,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,7 +82,7 @@ mod tests {
                 full_name: "Alice Example".to_owned(),
             }),
             wifi_ssid: Some("Home".to_owned()),
-            copilot: Some(false),
+            copilot: Some(CopilotChoice::Skipped),
             ..AnswerValues::default()
         };
         let wire = serde_json::to_value(&values).unwrap();
@@ -72,12 +92,28 @@ mod tests {
                 "keyboard": {"layout": "de", "variant": "nodeadkeys"},
                 "user": {"name": "alice", "full_name": "Alice Example"},
                 "wifi_ssid": "Home",
-                "copilot": false
+                "copilot": "skipped"
             })
         );
         assert_eq!(
             serde_json::from_value::<AnswerValues>(wire).unwrap(),
             values
         );
+    }
+
+    #[test]
+    fn the_copilot_value_names_what_the_key_does() {
+        let cases = [
+            (None, "skipped"),
+            (Some(CopilotDefault::Dictation), "dictation"),
+            (Some(CopilotDefault::RightCtrl), "right_ctrl"),
+        ];
+        for (default, wire) in cases {
+            let choice = CopilotChoice::from(default);
+            assert_eq!(
+                serde_json::to_value(choice).unwrap(),
+                serde_json::json!(wire)
+            );
+        }
     }
 }

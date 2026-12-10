@@ -44,8 +44,6 @@ pub enum Answer {
     },
     Wifi {
         copy_profile: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        ssid: Option<String>,
     },
     SecureBootAfterFirstStart {
         enroll: bool,
@@ -146,26 +144,11 @@ mod tests {
     }
 
     #[test]
-    fn a_wifi_answer_names_the_network_it_copies() {
-        let line = r#"{"kind":"wifi","copy_profile":true,"ssid":"Home"}"#;
+    fn a_wifi_answer_says_only_whether_to_copy() {
+        let line = r#"{"kind":"wifi","copy_profile":true}"#;
         let answer: Answer = serde_json::from_str(line).unwrap();
-        assert!(
-            answer
-                == Answer::Wifi {
-                    copy_profile: true,
-                    ssid: Some("Home".to_owned())
-                }
-        );
+        assert!(answer == Answer::Wifi { copy_profile: true });
         assert_eq!(serde_json::to_string(&answer).unwrap(), line);
-        let without: Answer =
-            serde_json::from_str(r#"{"kind":"wifi","copy_profile":false}"#).unwrap();
-        assert!(
-            without
-                == Answer::Wifi {
-                    copy_profile: false,
-                    ssid: None
-                }
-        );
     }
 
     #[test]

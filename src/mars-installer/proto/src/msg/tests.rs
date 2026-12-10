@@ -59,8 +59,7 @@ fn every_request_survives_the_wire() {
         json!({"t": "answer", "id": 14, "answer": {"kind": "disk_passphrase_same_as_login",
                "accept_weak": false}}),
         json!({"t": "answer", "id": 15, "answer": {"kind": "theme", "name": "mars"}}),
-        json!({"t": "answer", "id": 16, "answer": {"kind": "wifi", "copy_profile": true,
-               "ssid": "Home"}}),
+        json!({"t": "answer", "id": 16, "answer": {"kind": "wifi", "copy_profile": true}}),
         json!({"t": "answer", "id": 16, "answer": {"kind": "wifi", "copy_profile": false}}),
         json!({"t": "answer", "id": 17, "answer": {"kind": "secure_boot_after_first_start",
                "enroll": true}}),
@@ -69,6 +68,7 @@ fn every_request_survives_the_wire() {
         json!({"t": "retry", "id": 20}),
         json!({"t": "cancel", "id": 20}),
         json!({"t": "unfinished", "id": 21, "action": "install_again"}),
+        json!({"t": "unfinished", "id": 21, "action": "forget"}),
         json!({"t": "repair", "id": 22, "action": {"kind": "start"}}),
         json!({"t": "repair", "id": 22, "action": {"kind": "unlock", "disk": "serial-A",
                "secret": "x"}}),
@@ -167,6 +167,26 @@ fn a_repair_names_the_system_it_set_aside_and_the_startup_files_it_wrote() {
         json!({"t": "changed_safely", "changes": [
             {"t": "system_set_aside", "kept_as": "@old-20261210-120000"},
             {"t": "startup_files_written"}
+        ]})
+    );
+    assert_eq!(serde_json::from_value::<DiskEffect>(wire).unwrap(), effect);
+}
+
+#[test]
+fn a_shrunk_filesystem_is_a_change_of_its_own_before_the_table_shows_it() {
+    let effect = DiskEffect::ChangedSafely {
+        changes: vec![DiskChange::FilesystemShrunk {
+            partuuid: "c0ffee00-0000-4000-8000-000000000003".to_owned(),
+            from_bytes: 500_000_000_000,
+            to_bytes: 300_000_000_000,
+        }],
+    };
+    let wire = serde_json::to_value(&effect).unwrap();
+    assert_eq!(
+        wire,
+        json!({"t": "changed_safely", "changes": [
+            {"t": "filesystem_shrunk", "partuuid": "c0ffee00-0000-4000-8000-000000000003",
+             "from_bytes": 500_000_000_000_u64, "to_bytes": 300_000_000_000_u64}
         ]})
     );
     assert_eq!(serde_json::from_value::<DiskEffect>(wire).unwrap(), effect);
