@@ -134,8 +134,8 @@ std::expected<SPlace, std::string> placeFor(const SLaunch& launch) {
     const auto WS = workspaceNamed(launch.workspace);
     if (!WS || !WS->m_monitor)
         return std::unexpected("no such workspace");
-    if (!isDwindle(WS->space()))
-        return std::unexpected("layout is not dwindle");
+    if (!WS->space())
+        return std::unexpected("workspace has no layout");
     if (Fullscreen::controller()->hasFullscreen(WS, std::nullopt))
         return std::unexpected("workspace has a fullscreen window");
     SPlace place{.ws = WS, .plan = {}, .floatBox = {}};
@@ -150,7 +150,8 @@ std::expected<SPlace, std::string> placeFor(const SLaunch& launch) {
         if (!BOX)
             return std::unexpected(BOX.error());
         place.floatBox = *BOX;
-    }
+    } else if (!isDwindle(WS->space()))
+        return std::unexpected("layout is not dwindle");
     return place;
 }
 
