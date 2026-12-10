@@ -1,0 +1,18 @@
+# Mars's system units, on for a new install (pkg/mars-system.install presets each one once, so
+# one turned off later stays off). Installed as /usr/lib/systemd/system-preset/90-mars.preset.
+enable mars-energy.socket
+enable mars-power.socket
+enable mars-locale.socket
+enable mars-firewall.socket
+enable mars-fingerprint.socket
+enable mars-secureboot.socket
+enable mars-wifi-network.socket
+enable mars-wifi-network-tidy.path
+enable mars-tmp.service
+enable mars-tmp-old.timer
+enable mars-drivers-boot.service
+enable mars-galaxybook.service
+enable mars-memory.service
+enable swapfile.swap
+enable systemd-oomd.service
+enable linux-modules-cleanup.service
