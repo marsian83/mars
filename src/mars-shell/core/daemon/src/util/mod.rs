@@ -24,6 +24,7 @@ pub mod fontconfig;
 pub mod heap;
 pub mod helper;
 pub mod helper_child;
+pub mod icon_rect;
 pub mod idle_inhibitor;
 pub mod inotify;
 pub mod jobs;

@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
 use crate::util::app_scope::Intent;
+use crate::util::icon_rect::IconRect;
 
 pub(crate) const MODULE: &str = "launch";
 pub(super) const STARTED: &str = "launch.started";
@@ -40,6 +41,7 @@ pub(super) struct Started {
     pub unit: Option<String>,
     pub asked: Asked,
     pub at_ms: i64,
+    pub from: Option<IconRect>,
 }
 
 #[derive(Serialize, Deserialize)]

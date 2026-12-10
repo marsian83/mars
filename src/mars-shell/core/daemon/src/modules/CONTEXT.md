@@ -304,9 +304,10 @@ here: a scope named for an installed entry is a launch.
   as the direct call did (it ran after `spawn()` returned, i.e. after exec): the stream adds
   well under a frame, far less than any app needs to map a window. A `spawn.cmd` as an app whose
   program is an installed entry's id is a launch too.
-- Intents: spawn gives a unit at most one `app_scope::Intent` before the scope exists
-  (`set_intent`), and the stream takes it at `UnitNew` (`take_intent`, also when the unit names
-  no entry, so none is left behind). `NoWindow`: `spawn::start_in_background` (gamemode's
+- Intents: spawn gives a unit at most one `app_scope::UnitLaunch` (an `Intent` and the icon rect
+  the launch came from, `from`) before the scope exists (`set_launch`, only when either is set),
+  and the stream takes it at `UnitNew` (`take_launch`, also when the unit names no entry, so none
+  is left behind). `from` goes on to the card's `reserve` (nil without one). `NoWindow`: `spawn::start_in_background` (gamemode's
   `steam -silent`, Activity's feature switches), dropped, no card. `NewWindow`: a `spawn.app`
   (launcher, `mars-app ID:ACTION`) of an entry action whose id is `new-…window` (`new-window`,
   `new-private-window`, `new-empty-window`): the app's own word that the launch opens a window

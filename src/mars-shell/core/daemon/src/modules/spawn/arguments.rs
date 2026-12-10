@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::args;
 use crate::mailbox::CmdError;
+use crate::util::icon_rect::IconRect;
 
 pub(super) struct Args<'args>(pub(super) &'args Value);
 
@@ -34,6 +35,15 @@ impl Args<'_> {
         list.iter()
             .map(|item| item.as_str().map(String::from).ok_or_else(wrong))
             .collect()
+    }
+
+    pub(super) fn icon_rect(&self, key: &str) -> Result<Option<IconRect>, CmdError> {
+        match self.0.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => IconRect::of_json(value).map(Some).ok_or_else(|| {
+                CmdError::bad_request(format!("{key}: [x, y, w, h] in logical pixels"))
+            }),
+        }
     }
 
     pub(super) fn process_id(&self, key: &str) -> Result<u32, CmdError> {

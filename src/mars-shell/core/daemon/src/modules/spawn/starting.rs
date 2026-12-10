@@ -12,8 +12,9 @@ use crate::mailbox::CmdError;
 use crate::options;
 use crate::util;
 use crate::util::activatable_app::ActivationError;
-use crate::util::app_scope::{self, APP_SLICE, AppScope, AppStartError, Intent};
+use crate::util::app_scope::{self, APP_SLICE, AppScope, AppStartError, Intent, UnitLaunch};
 use crate::util::desktop::{self, AppIndex};
+use crate::util::icon_rect::IconRect;
 use crate::util::user_manager::UserManager;
 use crate::util::xdg;
 
@@ -47,6 +48,7 @@ pub(super) async fn start_all(hub: &Hub, request: Request) -> Result<(), CmdErro
             }
         }
     }
+    let from = request.from;
     let launches = launches(request, &apps)?;
     if let Some(cwd) = launches.iter().find_map(|launch| launch.cwd.as_ref())
         && !cwd.is_dir()
@@ -58,7 +60,7 @@ pub(super) async fn start_all(hub: &Hub, request: Request) -> Result<(), CmdErro
     }
     for launch in &launches {
         log::info!("starting {:?}", launch.argv);
-        start(launch).await?;
+        start(launch, from).await?;
     }
     Ok(())
 }
@@ -78,10 +80,10 @@ pub(crate) async fn start_in_background(
         token: None,
         intent: Some(Intent::NoWindow),
     };
-    start(&launch).await
+    start(&launch, None).await
 }
 
-async fn start(launch: &Launch) -> Result<(), CmdError> {
+async fn start(launch: &Launch, from: Option<IconRect>) -> Result<(), CmdError> {
     let mut command = Command::new(&launch.argv[0]);
     command
         .args(&launch.argv[1..])
@@ -95,12 +97,16 @@ async fn start(launch: &Launch) -> Result<(), CmdError> {
     let started = match launch.scope.as_ref().map(app_scope_of) {
         None => util::spawn_detached(command).map_err(AppStartError::from),
         Some(app_scope) => {
-            if let Some(intent) = launch.intent {
-                app_scope::set_intent(&app_scope.unit, intent);
+            let noted = UnitLaunch {
+                intent: launch.intent,
+                from,
+            };
+            if noted != UnitLaunch::default() {
+                app_scope::set_launch(&app_scope.unit, noted);
             }
             let placed = in_new_scope(command, &app_scope).await;
             if placed.is_err() {
-                let _forgotten = app_scope::take_intent(&app_scope.unit);
+                let _forgotten = app_scope::take_launch(&app_scope.unit);
             }
             placed
         }

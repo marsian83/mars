@@ -445,11 +445,13 @@ Glyphs are sent as Nerd Font code points.
   its own folder when the core is down, answers `not_found`, or the arguments aren't one link or
   path; a core refusal other than `not_found` is exit 4 with the reason, as xdg-open's "action
   failed".
-  `spawn.app {desktop_id, action?, files?, token?}` runs the entry's (or the action's) Exec line
+  `spawn.app {desktop_id, action?, files?, token?, from?}` runs the entry's (or the action's) Exec line
   with its field codes expanded (one start per file for `%f`/`%u`), inside `xdg-terminal-exec -e` for a
   Terminal=true entry, in its `Path`, in a scope `app-DESKTOP-ID-HEX8.scope` described as
   "Name - GenericName" with `SourcePath` the entry file, as `uwsm-app -- ID[:ACTION] FILE...` did.
   `not_found` for no such entry or action; `failed` for an Exec line that can't take the files.
+  `from` ([x, y, w, h] in global logical px, `bad_request` otherwise) is the icon the launch
+  came from (the dock's): its launch card grows out of it (`reserve`'s `from`).
   Every scope is in `app-graphical.slice`, made over D-Bus (StartTransientUnit) while the program
   is held before exec, so it never runs outside it; a refused scope is `failed` and nothing runs.
   Every start: setsid, stdio on /dev/null, cwd `cwd` or $HOME, no `LD_PRELOAD`/`PYTHONPATH`, no

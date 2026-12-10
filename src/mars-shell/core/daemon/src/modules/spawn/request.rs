@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use crate::util::activatable_app::{ActivatableApp, Activation};
 use crate::util::app_scope::{APP_SLICE, Intent};
+use crate::util::icon_rect::IconRect;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Asked {
@@ -53,6 +54,7 @@ pub(super) struct Request {
     pub(super) program: Program,
     pub(super) cwd: Option<PathBuf>,
     pub(super) token: Option<String>,
+    pub(super) from: Option<IconRect>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -78,4 +80,5 @@ pub(super) struct BusLaunch {
     pub(super) app: ActivatableApp,
     pub(super) activation: Activation,
     pub(super) intent: Option<Intent>,
+    pub(super) from: Option<IconRect>,
 }

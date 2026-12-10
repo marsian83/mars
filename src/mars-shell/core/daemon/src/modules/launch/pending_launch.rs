@@ -6,6 +6,7 @@ use tokio::time::Instant;
 use super::app_identity::AppIdentity;
 use super::commands::{Asked, Started};
 use crate::util;
+use crate::util::icon_rect::IconRect;
 
 pub(super) const STARTING_TEXT_AFTER: Duration = Duration::from_secs(3);
 pub(super) const GIVE_UP_AFTER: Duration = Duration::from_secs(12);
@@ -52,6 +53,7 @@ pub(super) struct PendingLaunch {
     pub app_was: AppWas,
     started_at_ms: i64,
     pub identity: AppIdentity,
+    pub from: Option<IconRect>,
     started: Instant,
     pub phase: Phase,
     pub reserved: bool,
@@ -87,6 +89,7 @@ impl PendingLaunch {
             app_was,
             started_at_ms: started.at_ms,
             identity,
+            from: started.from,
             started: now,
             phase: Phase::Waiting,
             reserved: false,
@@ -227,6 +230,7 @@ pub(super) fn sample(token: &str, mars: bool, classes: &[&str]) -> (Started, App
         unit: Some(format!("app-Hyprland-sample-{token}.scope")),
         asked: Asked::AnyWindow,
         at_ms: 0,
+        from: None,
     };
     let identity = AppIdentity {
         name: "Sample".into(),

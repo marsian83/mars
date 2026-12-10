@@ -14,6 +14,7 @@ pub(super) fn launches(request: Request, apps: &AppIndex) -> Result<Vec<Launch>,
         program,
         cwd,
         token,
+        ..
     } = request;
     let (argv, scope) = match program {
         Program::Command { argv, started } => {

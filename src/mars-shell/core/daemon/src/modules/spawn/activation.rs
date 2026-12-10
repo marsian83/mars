@@ -29,6 +29,7 @@ pub(super) fn bus_launch_of(request: &Request, apps: &AppIndex) -> Option<BusLau
         app,
         activation: Activation::of(action.as_deref(), parameter.as_deref(), files)?,
         intent: intent_of_action(action.as_deref()),
+        from: request.from,
     })
 }
 
@@ -54,9 +55,10 @@ pub(super) async fn activate(
         app,
         activation,
         intent,
+        from,
     } = bus_launch;
     log::info!("activating {desktop_id} on the session bus: {activation}");
-    let launch = ActivationLaunch::told(hub, desktop_id, *intent);
+    let launch = ActivationLaunch::told(hub, desktop_id, *intent, *from);
     let activated = app.activate(session, activation, token).await;
     if activated.is_err()
         && let Some(launch) = launch

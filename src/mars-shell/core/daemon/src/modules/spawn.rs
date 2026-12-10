@@ -96,6 +96,7 @@ pub(super) async fn start_app_with_files(
         },
         cwd: None,
         token: token.map(String::from),
+        from: None,
     };
     start_all(hub, request).await
 }
@@ -115,6 +116,7 @@ pub(super) async fn start_app_action(
         },
         cwd: None,
         token: token.map(String::from),
+        from: None,
     };
     start_all(hub, request).await
 }

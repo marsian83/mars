@@ -310,7 +310,7 @@ fn stop(pid: u32) {
 
 fn reserve_tail(unit: &str) -> String {
     format!(
-        "\"Slow App\", false, \"slow-app\", \"{}\", 150)",
+        "\"Slow App\", false, \"slow-app\", \"{}\", 150, nil)",
         unit.replace('\\', "\\\\")
     )
 }
@@ -443,7 +443,7 @@ fn a_settings_window_core_starts_gets_its_entrys_scope_and_a_card() {
     eventually(LONG_WAIT, || !desk.reservations().is_empty());
     assert!(
         desk.reservations()[0].contains(&format!(
-            "\"Settings\", true, \"com.marslinux.settings\", \"{}\", 150)",
+            "\"Settings\", true, \"com.marslinux.settings\", \"{}\", 150, nil)",
             scope.unit
         )),
         "{:?}",
@@ -704,7 +704,7 @@ fn an_app_on_the_bus_opens_its_new_window_through_the_bus_with_one_card_and_no_s
     assert_eq!(reservations.len(), 1, "{reservations:?}");
     assert!(
         reservations[0].contains(&format!("p.reserve(\"{}\"", row["id"].as_str().unwrap()))
-            && reservations[0].contains("\"Term\", false, \"org.example.term\", nil, 150)"),
+            && reservations[0].contains("\"Term\", false, \"org.example.term\", nil, 150, nil)"),
         "claimed by class only: {reservations:?}"
     );
     assert!(
@@ -794,7 +794,10 @@ fn an_app_the_bus_cant_start_runs_its_exec_line_and_its_bus_card_goes() {
     assert_eq!(desk.launches().len(), 1, "{:?}", desk.launches());
     let reservations = desk.reservations();
     assert_eq!(reservations.len(), 2, "{reservations:?}");
-    assert!(reservations[0].contains(", nil, 150)"), "{reservations:?}");
+    assert!(
+        reservations[0].contains(", nil, 150, nil)"),
+        "{reservations:?}"
+    );
     let bus_token = reservations[0]
         .split("p.reserve(\"")
         .nth(1)
