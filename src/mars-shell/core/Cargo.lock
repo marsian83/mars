@@ -975,6 +975,7 @@ dependencies = [
  "mars-core-audio",
  "mars-core-bar",
  "mars-core-bluetooth",
+ "mars-core-calendar",
  "mars-core-clicks",
  "mars-core-clipboard",
  "mars-core-display",
@@ -1157,6 +1158,25 @@ dependencies = [
  "serde_json",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-calendar"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-handlers",
+ "mars-core-kit",
+ "mars-core-launcher",
+ "mars-core-proto",
+ "mars-fetch",
+ "regex",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
