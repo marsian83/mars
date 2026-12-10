@@ -22,7 +22,7 @@ and sleeps, and what a shut lid does with no other screen.
   core's start and by `--print-idle-steps`; a machine where it can't run counts as physical.
   The lid, the power key and Sleep in the session panel sleep in a virtual machine too.
 - The file is per machine like monitors.lua: gitignored in the repo, linked into ~/.config/hypr by
-  stow, written through the link (arrangement's `written_if_changed`, which says whether it
+  stow, written through the link (`util::atomic_file::written_if_changed`, which says whether it
   wrote: only a write restarts hypridle).
 - `idle.set` writes only the steps whose time changes (the page sends the later steps it
   raised), so a step left on its default keeps following the default.

@@ -13,19 +13,26 @@ above it, not the whole daemon:
   contract (`Module`, `Ctx`), options, `stall` and `util`.
 - `modules/NAME/` (`mars-core-NAME`): one module. It depends on the kit and on the modules it
   uses, never on one that uses it. Modules that use each other both ways share a crate:
-  `mars-core-files` is files, fileops, trash, props, drives and the helper's ops.
-- `daemon/` (`mars-core`): main, the listeners, the supervisor, the registry
-  (`modules/mod.rs`) and every module that isn't a crate of its own yet.
+  `mars-core-files` is files, fileops, trash, props, drives and the helper's ops,
+  `mars-core-handlers` is handlers and spawn, `mars-core-arrangement` is arrangement and link.
+- `modules/theme-settings/` and `modules/hypr-socket/`: the half of theme and of hypr that
+  many modules read (the settings file, schemes, choice, colours and trial; the socket, monitor
+  and plugins). theme and hypr hand them on (`pub use`), so `theme::settings_file` and
+  `hypr::socket` are one path from every crate, and a reader depends on the low crate alone.
+- `daemon/` (`mars-core`): main, the listeners, the supervisor and the registry
+  (`modules/mod.rs`). No module is compiled in it.
 - `testkit/` (`mars-core-testkit`): what the tests of several crates share. It depends on none
   of ours and is only ever a dev-dependency.
 
-While modules move out one by one:
+How they fit together:
 
-- A file's crate is not its folder's. The kit's and a module crate's sources still sit under
-  `daemon/src`; `kit/src/lib.rs` and `modules/NAME/src/modules.rs` name them with `#[path]`,
-  and every crate root imports the kit's modules by name (`use mars_core_kit::{hub, util}`), so
-  `crate::util::...` and `crate::modules::NAME::...` mean the same in every crate and no path
-  in a module changed.
+- A file's crate is not its folder's. The kit's and the modules' sources sit under
+  `daemon/src`. `kit/src/lib.rs` names its files with `#[path]`; a module crate's
+  `src/lib.rs` puts `#[path]` on an inline `modules` that points at `daemon/src/modules`,
+  declares its own module in it and imports the modules it uses (`use
+  mars_core_idle::modules::idle;`). Every crate root imports the kit's modules by name (`use
+  mars_core_kit::{hub, util}`), so `crate::util::...` and `crate::modules::NAME::...` mean the
+  same in every crate. The crates made first do the same from `src/modules.rs`.
 - What a module uses from the kit or from another module's crate has to be `pub` there;
   `pub(crate)` now stops at the crate. `unreachable_pub` (a workspace lint) flags a `pub` that
   nothing outside can reach.
@@ -41,10 +48,11 @@ While modules move out one by one:
 - `tests/fixtures` stays in `daemon/`. A module crate's tests reach it from their own
   `CARGO_MANIFEST_DIR` (`../../daemon/tests/fixtures`); goldens are `include_str!`, relative to
   the source file.
-- To move a module out: give it `modules/NAME/` (copy a small one such as `history`), list it
-  in the workspace and in `daemon/Cargo.toml`, replace its `mod NAME;` in `modules/mod.rs`
-  with `use mars_core_NAME::modules::NAME;`, and make `pub` what the compiler then calls
-  private.
+- A new module: give it `modules/NAME/` (copy a small one such as `tripwire`), list it in the
+  workspace and in `daemon/Cargo.toml`, and add `use mars_core_NAME::modules::NAME;` to
+  `modules/mod.rs`. Using another module is a dependency on its crate and a `use` of it inside
+  the crate's `modules`. When two would use each other, the shared piece moves down (into the
+  kit, or the lower of the two); they share a crate only when they are one thing.
 
 ## Dependencies and why each is here
 
