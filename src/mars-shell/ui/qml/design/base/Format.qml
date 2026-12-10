@@ -282,13 +282,21 @@ QtObject {
     function cameraDoing(app: var): string {
         return app.live ? "Using your camera" : "Stopped using your camera"
     }
+    function microphoneDoing(app: var): string {
+        return app.live ? "Using your microphone" : "Stopped using your microphone"
+    }
+    function inUseKinds(camera: bool, microphone: bool, screen: bool): string {
+        const kinds = [camera ? "camera" : "", microphone ? "microphone" : "", screen ? "screen" : ""].filter(kind => kind !== "")
+        const said = names(kinds, kinds.length)
+        return said === "" ? "" : `${said.charAt(0).toUpperCase()}${said.slice(1)} in use`
+    }
     function inUseSentence(apps: var, doing: var, what: string): string {
         return apps.length === 0 ? ""
              : apps.length === 1 ? `${inUseName(apps[0])} · ${doing(apps[0])}`
              : `${apps.length} apps ${apps.every(app => app.live) ? "are using" : "used"} your ${what}`
     }
     function inUseRecently(entry: var): string {
-        const did = entry.camera ? "Used your camera" : entry.picture ? "Took a picture of your screen" : "Used your screen"
+        const did = entry.camera ? "Used your camera" : entry.microphone ? "Used your microphone" : entry.picture ? "Took a picture of your screen" : "Used your screen"
         return `${did} · ${since(entry.at * 1000)}`
     }
 }

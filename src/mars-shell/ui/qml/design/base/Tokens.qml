@@ -324,6 +324,7 @@ QtObject {
     readonly property color clawdColour: "#D97757"
     readonly property color inUseScreen: Theme.purple
     readonly property color inUseCamera: Theme.green
+    readonly property color inUseMicrophone: Theme.orange
     readonly property int heroAbove: 4
     readonly property int heroBelow: 12
     readonly property int heroCompactAbove: 2

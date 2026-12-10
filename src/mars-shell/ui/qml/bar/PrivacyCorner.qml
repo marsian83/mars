@@ -24,6 +24,7 @@ LayerSurface {
 
     Topic { id: captureTopic; name: corner.has("capture") ? "capture" : "" }
     Topic { id: cameraTopic; name: corner.has("camera.in_use") ? "camera.in_use" : "" }
+    Topic { id: microphoneTopic; name: corner.has("audio.in_use") ? "audio.in_use" : "" }
     Topic { id: active; name: button.inUse && corner.has("hypr.active") ? "hypr.active" : "" }
 
     Fade {
@@ -43,6 +44,7 @@ LayerSurface {
                 gone: !fade.visible
                 capture: captureTopic
                 camera: cameraTopic
+                microphone: microphoneTopic
             }
         }
     }

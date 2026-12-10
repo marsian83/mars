@@ -95,6 +95,7 @@ DelegateChooser {
             id: privacyItem
             capture: Topic { name: barItems.has("capture") ? "capture" : "" }
             camera: Topic { name: barItems.has("camera.in_use") ? "camera.in_use" : "" }
+            microphone: Topic { name: barItems.has("audio.in_use") ? "audio.in_use" : "" }
             slideRight: !barItems.atEnd("privacy")
             Component.onCompleted: barItems.anchorPlaced("privacy", privacyItem.module)
         }
