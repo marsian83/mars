@@ -49,7 +49,6 @@ use crate::steps::StepContext;
 use crate::steps::StepError;
 use crate::steps::TemporaryKey;
 use crate::steps::failure;
-use crate::steps::failure::erased_and_unfinished;
 use crate::steps::write_image::CopyControl;
 
 pub(super) type LiveContext = StepContext<RealRunner, RealDevices>;
@@ -135,9 +134,6 @@ pub(crate) fn exact_account(
     plan: &PlanBody,
     windows_esp: Option<&EspWritten>,
 ) -> StepError {
-    if error.disk_effect != erased_and_unfinished() {
-        return error;
-    }
     failure::told_for_plan(step, error, plan, windows_esp)
 }
 

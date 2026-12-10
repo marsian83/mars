@@ -26,7 +26,7 @@ pub(super) fn judged(
             UnfinishedStage::Complete,
             &[UnfinishedAction::Finish, UnfinishedAction::Leave],
         ),
-        (Some(_), _, _) if removable => offer(
+        _ if removable => offer(
             UnfinishedStage::Partial,
             &[
                 UnfinishedAction::InstallAgain,
@@ -45,7 +45,6 @@ fn by_variable(phase: Phase) -> Verdict {
         Phase::Preflight | Phase::Done => Verdict::CleanUp,
         Phase::ShrinkPlanned
         | Phase::ShrinkRunning
-        | Phase::ShrinkChecked
         | Phase::ShrinkFsDone => offer(
             UnfinishedStage::ShrinkInterrupted,
             &[UnfinishedAction::Leave],
@@ -121,6 +120,21 @@ mod tests {
         assert_eq!(
             judged(Some(RootName::Installing), None, None, false),
             partial()
+        );
+    }
+
+    #[test]
+    fn a_beside_install_cut_before_its_journal_can_be_removed_from_its_record() {
+        assert_eq!(
+            judged(None, None, Some(Phase::PartitionsPlanned), true),
+            offer(
+                UnfinishedStage::Partial,
+                &[
+                    UnfinishedAction::InstallAgain,
+                    UnfinishedAction::Remove,
+                    UnfinishedAction::Leave,
+                ],
+            )
         );
     }
 

@@ -10,6 +10,7 @@ use super::install_log::described;
 use super::live_steps::LiveSteps;
 use super::live_steps::journal_failed;
 use super::unfinished;
+use super::unfinished::BesideRemoval;
 use super::unfinished::FoundInstall;
 use super::work_mount;
 use super::write_access;
@@ -83,12 +84,22 @@ impl LiveSteps {
             StepError::new(ErrorCode::DiskChanged, effect.clone())
                 .because(FailureReason::UnfinishedNotBeside)
         })?;
-        let windows_esp = WindowsEsp::of_plan(&removal.plan.body);
-        if let (Some(esp), Some(written)) = (&windows_esp, &removal.windows_esp) {
-            esp_windows::remove_ours_from_windows_esp(&self.ctx, esp, written).await?;
-        }
-        let removed =
-            steps::undo_beside_partitions(&self.ctx, &removal.plan, &removal.chosen).await?;
+        let removed = match removal {
+            BesideRemoval::Journal {
+                plan,
+                chosen,
+                windows_esp,
+            } => {
+                if let (Some(esp), Some(written)) = (WindowsEsp::of_plan(&plan.body), windows_esp) {
+                    esp_windows::remove_ours_from_windows_esp(&self.ctx, &esp, written).await?;
+                }
+                steps::undo_beside_partitions(&self.ctx, plan, chosen).await?
+            }
+            BesideRemoval::Record { record, chosen } => {
+                steps::undo_recorded_partitions(&self.ctx, record, &found.disk_path, chosen)
+                    .await?
+            }
+        };
         self.forget_variable(&removed)?;
         *self.found.lock().await = None;
         Ok(removed)

@@ -260,6 +260,15 @@ pub(crate) fn change(change: &DiskChange) -> String {
         DiskChange::FirmwareEntryAdded { .. } => "A start-up entry was added.".to_owned(),
         DiskChange::StartupFilesWritten => "Mars's start-up files were written again.".to_owned(),
         DiskChange::SystemSetAside { .. } => "The old system was kept aside, as it was.".to_owned(),
+        DiskChange::NeighbourUnverified { .. } => {
+            "The shrunk partition couldn't be read back. Check it before you use it.".to_owned()
+        }
+        DiskChange::FilesystemRepaired { .. } => {
+            "The partition's file system needed a repair, so nothing was shrunk.".to_owned()
+        }
+        DiskChange::StartupOrderMayHaveChanged => {
+            "The computer's start-up order may have changed.".to_owned()
+        }
     }
 }
 

@@ -20,6 +20,7 @@ use super::work_mount;
 use super::work_mount::Mounting;
 use crate::journal::DiskJournal;
 use crate::journal::EspWritten;
+use crate::journal::InstallMode;
 use crate::journal::JOURNAL_DIR;
 use crate::journal::JournalRecord;
 use crate::journal::NvramRecord;
@@ -49,10 +50,16 @@ pub(super) struct FoundInstall {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct BesideRemoval {
-    pub(super) plan: Plan,
-    pub(super) chosen: ChosenDisk,
-    pub(super) windows_esp: Option<EspWritten>,
+pub(super) enum BesideRemoval {
+    Journal {
+        plan: Plan,
+        chosen: ChosenDisk,
+        windows_esp: Option<EspWritten>,
+    },
+    Record {
+        record: NvramRecord,
+        chosen: ChosenDisk,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +112,7 @@ pub(super) async fn find(ctx: &LiveContext, log: &InstallLog) -> Unfinished {
         };
         nvram_matched |= nvram_here.is_some();
         let journal_phase = on_disk.journal.as_ref().map(|record| record.phase);
-        let removal = beside_removal(disk, &on_disk);
+        let removal = beside_removal(disk, &on_disk, nvram_here);
         let verdict = judged(
             on_disk.root.map(|(name, _)| name),
             journal_phase,
@@ -139,20 +146,37 @@ pub(super) async fn find(ctx: &LiveContext, log: &InstallLog) -> Unfinished {
     unfinished
 }
 
-fn beside_removal(disk: &ScannedDisk, on_disk: &OnDisk) -> Option<BesideRemoval> {
-    let record = on_disk.journal.as_ref()?;
-    record.plan.beside.as_ref()?;
-    Some(BesideRemoval {
-        plan: Plan {
-            body: record.plan.clone(),
-            digest: record.plan_digest.clone(),
-        },
-        chosen: ChosenDisk {
-            id: disk.view.id.clone(),
-            sequence: disk.view.sequence?,
-        },
-        windows_esp: record.windows_esp.clone(),
-    })
+fn beside_removal(
+    disk: &ScannedDisk,
+    on_disk: &OnDisk,
+    nvram: Option<&NvramRecord>,
+) -> Option<BesideRemoval> {
+    let chosen = ChosenDisk {
+        id: disk.view.id.clone(),
+        sequence: disk.view.sequence?,
+    };
+    match (&on_disk.journal, nvram) {
+        (Some(journal), _) => {
+            journal.plan.beside.as_ref()?;
+            Some(BesideRemoval::Journal {
+                plan: Plan {
+                    body: journal.plan.clone(),
+                    digest: journal.plan_digest.clone(),
+                },
+                chosen,
+                windows_esp: journal.windows_esp.clone(),
+            })
+        }
+        (None, Some(record))
+            if record.mode == InstallMode::Beside && !record.partitions.is_empty() =>
+        {
+            Some(BesideRemoval::Record {
+                record: record.clone(),
+                chosen,
+            })
+        }
+        (None, _) => None,
+    }
 }
 
 fn found_install(

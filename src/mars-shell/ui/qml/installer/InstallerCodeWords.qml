@@ -47,7 +47,10 @@ QtObject {
         file_added_to_esp: change => `A start-up file was added: ${change.path}`,
         firmware_entry_added: () => "A start-up entry was added.",
         startup_files_written: () => "Mars's start-up files were written again.",
-        system_set_aside: () => "The old system was kept aside, as it was."
+        system_set_aside: () => "The old system was kept aside, as it was.",
+        neighbour_unverified: () => "The shrunk partition couldn't be read back. Check it before you use it.",
+        filesystem_repaired: () => "The partition's file system needed a repair, so nothing was shrunk.",
+        startup_order_may_have_changed: () => "The computer's start-up order may have changed."
     })
 
     readonly property var needs: ({

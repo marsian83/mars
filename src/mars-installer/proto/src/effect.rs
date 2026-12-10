@@ -38,6 +38,13 @@ pub enum DiskChange {
     SystemSetAside {
         kept_as: String,
     },
+    NeighbourUnverified {
+        partuuid: String,
+    },
+    FilesystemRepaired {
+        partuuid: String,
+    },
+    StartupOrderMayHaveChanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
