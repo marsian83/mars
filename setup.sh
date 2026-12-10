@@ -593,6 +593,14 @@ fi
 -- made in Settings or a new theme applies over them until Hyprland next loads its settings.
 -- Mars's updates never change this file. See https://wiki.hypr.land/ for what goes here.
 EOF
+# hyprtoolkit (the screen-share picker, Hyprland's own dialogs) reads its look from this one
+# file. It is the user's like the rest of the folder, and loads the look mars-theme writes.
+[ -e ~/.config/hypr/hyprtoolkit.conf ] || cat >~/.config/hypr/hyprtoolkit.conf <<'EOF'
+# The look of the screen-share picker and Hyprland's own dialogs. The first line loads Mars's,
+# which follows the theme; your own lines go under it and win. Mars's updates never change
+# this file.
+source = ~/.config/mars/theme/hyprtoolkit.conf
+EOF
 
 # monitors.lua is per machine (mars-core writes it from Settings > Arrangement). A machine set
 # up before Hyprland 0.57 has its monitor= lines in monitors.conf instead: carry them over.

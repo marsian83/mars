@@ -43,8 +43,8 @@ Fonts reach apps three ways. Through fontconfig (templates/fontconfig-fonts.conf
 apps asking for the generic names follow with no reload (VS Code's editor, Lens, Overview).
 Through gsettings org.gnome.desktop.interface font-name, document-font-name and
 monospace-font-name (apply only; the size already set is kept), which GTK apps and the settings
-portal pick up at once. And through generated files: Ghostty (reloaded on SIGUSR2), foot (its
-next window) and VS Code's workbench.css.
+portal pick up at once. And through generated files: Ghostty (reloaded on SIGUSR2), foot and
+hyprtoolkit's windows (their next one) and VS Code's workbench.css.
 Needs an app restart or reload for a new family: VS Code ("Developer: Reload Window"), the
 Firefox family (its page default fonts follow fontconfig at start), and any app that read fontconfig at its own
 start (Qt/GTK apps keep their font list until restarted).
