@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+mars-prefix.workspace = true
 mars-core-kit.workspace = true
 mars-core-activity.workspace = true
 mars-core-hypr-socket.workspace = true

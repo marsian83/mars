@@ -3,7 +3,6 @@ use std::fs;
 use serde_json::Value;
 use serde_json::json;
 
-use crate::hub;
 use crate::modules::hypr::socket;
 use crate::util::shell_words;
 use crate::util::xdg;
@@ -43,7 +42,7 @@ pub(super) fn kernel_release() -> Option<String> {
 
 pub(super) async fn mars_json() -> Value {
     deployed_from_checkout().await.unwrap_or_else(
-        || json!({"version": hub::build_id(), "changes": false, "deployed": Value::Null}),
+        || json!({"version": option_env!("MARS_BUILD").unwrap_or(env!("CARGO_PKG_VERSION")), "changes": false, "deployed": Value::Null}),
     )
 }
 
