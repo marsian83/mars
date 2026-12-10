@@ -27,10 +27,12 @@ calculator: ui-tree
 install-calculator: calculator
 	DESTDIR=$(DESTDIR) cmake --install $(UI_BUILD) --prefix $(PREFIX) --component calculator
 
-install: all
-	install -C -Dm755 -t $(BIN_DIR) $(addprefix $(CARGO_TARGET_DIR)/release/,$(CORE_BINARIES))
-	DESTDIR=$(DESTDIR) cmake --install $(UI_BUILD) --prefix $(PREFIX)
+install-data:
 	install -C -Dm644 ui/qml/settings/index.json $(SHARE_DIR)/settings-index.json
 	install -C -Dm644 ui/feels.json $(SHARE_DIR)/feels.json
 
-.PHONY: all core ui-tree ui calculator install-calculator install
+install: all install-data
+	install -C -Dm755 -t $(BIN_DIR) $(addprefix $(CARGO_TARGET_DIR)/release/,$(CORE_BINARIES))
+	DESTDIR=$(DESTDIR) cmake --install $(UI_BUILD) --prefix $(PREFIX)
+
+.PHONY: all core ui-tree ui calculator install-calculator install-data install

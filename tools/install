@@ -5,10 +5,11 @@
 #   install projects       make -C src/P install for each P in $PROJECTS ("all": every project
 #                          whose Makefile installs under PREFIX)
 #   install dev-install    the same tree in a dev prefix (PREFIX, ~/.local/share/mars/dev unless
-#                          given): links into this checkout for files and scripts, links to the
-#                          builds for programs, plus what the session reads from home (rendered
-#                          units, the D-Bus file, environment.d). Run again, it adds what is new
-#                          and drops what it made before that has no source any more.
+#                          given): links into this checkout for files and scripts (programs are
+#                          each project's `make install PREFIX=...`, which setup.sh runs), plus
+#                          what the session reads from home (rendered units, the D-Bus files,
+#                          environment.d). Run again, it adds what is new and drops what it made
+#                          before that has no source any more.
 #   install dev-uninstall  removes what dev-install made, nothing else
 # A dev prefix keeps the list of what it made in share/mars/dev-installed.
 set -euo pipefail
@@ -253,8 +254,6 @@ lay_out() {
   files "$share/mars/dbus" "$P/share/mars/dbus"
   place "$share/mars/features.toml" "$P/share/mars/features.toml"
   place mars/.config/mars/cleanup.toml "$P/share/mars/cleanup.toml"
-  place src/mars-shell/ui/feels.json "$P/share/mars/feels.json"
-  place src/mars-shell/ui/qml/settings/index.json "$P/share/mars/settings-index.json"
 
   tree "$share/mars/bin" "$P/lib/mars/bin"
   command_links "$share/mars/bin"
@@ -277,31 +276,17 @@ lay_out() {
   render uwsm/.config/uwsm/env.in "$P/share/uwsm/env-hyprland.d/50-mars"
 }
 
-# A dev prefix's programs are the copies setup.sh installs in home (~/.local/bin and
-# ~/.local/share/mars), never the build trees: an install is when a build goes live. One a
-# build has installed into the prefix itself (a real file) is used instead.
-dev_builds() {
-  local bin=$HOME/.local/bin home_mars=$HOME/.local/share/mars name so
-  for name in mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-store mars-ui \
-    mars-shell-send mars-nightlight mars-caret mars-inbox; do
-    dev_link "$bin/$name" "$P/bin/$name" "$bin/$name"
+# The activation files for names other packages also serve (share/mars/dbus), put in front for
+# this account as mars-first-login does it for every account: a link, so an edit follows
+claimed_dbus_names() {
+  local f
+  for f in "$P"/share/mars/dbus/*.service; do
+    dev_link "$f" "$data_home/dbus-1/services/${f##*/}" "$f"
   done
-  dev_link "$bin/mars-link" "$P/lib/mars/libexec/mars-link" "$bin/mars-link"
-  for name in mars-gio-launch mars-mount; do
-    dev_link "$home_mars/libexec/$name" "$P/lib/mars/libexec/$name" "$home_mars/libexec/$name"
-  done
-  for so in "$home_mars"/plugins/*.so; do
-    dev_link "$so" "$P/lib/mars/plugins/${so##*/}" "$so"
-  done
-  dev_link "$HOME/.local/lib/mars/qml" "$P/lib/mars/qml" "$HOME/.local/lib/mars/qml"
 }
 dev_extras() {
-  local f
   dev_link "$repo/src/mars-dictate" "$P/lib/mars/dictate" "$repo/src/mars-dictate"
-  for f in mars-link.apk mars-link.apk.version; do
-    dev_link "$repo/src/mars-link/app/$f" "$P/share/mars/link/$f" "$repo/src/mars-link/app/$f"
-  done
-  dev_builds
+  claimed_dbus_names
   write_file "$P/share/mars/dev-checkout" <<<"$repo"
   write_file "$config/environment.d/50-mars.conf" <<EOF
 # Mars from a dev prefix (make dev-install in $repo): its programs and files ahead of /usr's
