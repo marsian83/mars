@@ -21,6 +21,13 @@ only way in, and nothing says why. `fingerprint.matched` tints the mark and leav
 stays shown under the leave); `fingerprint.missed` takes the wrong-password path, the same shake
 (the mark shakes with the field's place) and the same counted line.
 
+## Camera and screen in use
+
+While an app reads a camera or the screen, `LockPrivacy` says so in the top right corner with a
+"Turn Camera Off" button, and never which app: names stay behind the password. It is on the veils
+too, so it doesn't appear only once the lock is in place. There is no way to turn the camera back
+on from here; the camera key or the panel does.
+
 ## Veils: the motion around the lock
 
 A lock surface hides the desktop from its first frame (Hyprland draws black under it), so the

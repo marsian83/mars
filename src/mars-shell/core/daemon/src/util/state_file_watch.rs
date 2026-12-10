@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use crate::util::inotify::{self, Inotify, Watch};
 
-pub(crate) struct StateFileWatch {
+pub struct StateFileWatch {
     inotify: Inotify,
     folder: PathBuf,
     file: &'static str,
@@ -16,7 +16,7 @@ fn comes_or_goes() -> Watch {
 }
 
 impl StateFileWatch {
-    pub(crate) fn new(folder: PathBuf, file: &'static str) -> io::Result<StateFileWatch> {
+    pub fn new(folder: PathBuf, file: &'static str) -> io::Result<StateFileWatch> {
         let inotify = Inotify::new()?;
         let parent_watch = folder
             .parent()
@@ -33,7 +33,7 @@ impl StateFileWatch {
     }
 
     #[must_use]
-    pub(crate) fn path(&self) -> PathBuf {
+    pub fn path(&self) -> PathBuf {
         self.folder.join(self.file)
     }
 
@@ -44,7 +44,7 @@ impl StateFileWatch {
         self.folder_watch = self.inotify.add(&self.folder, inotify::dir_changes()).ok();
     }
 
-    pub(crate) async fn changed(&mut self) -> io::Result<()> {
+    pub async fn changed(&mut self) -> io::Result<()> {
         let folder_name = self
             .folder
             .file_name()

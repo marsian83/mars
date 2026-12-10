@@ -11,7 +11,7 @@ use crate::mailbox::Mailbox;
 use crate::module::Module;
 
 impl Hub {
-    pub(crate) fn declare_module(&self, module: &Arc<dyn Module>) {
+    pub fn declare_module(&self, module: &Arc<dyn Module>) {
         for (name, kind) in module.topics() {
             self.declare(&name, kind, module.id());
         }
@@ -26,7 +26,7 @@ impl Hub {
         self.set_list("core.modules", rows);
     }
 
-    pub(crate) fn module_status(
+    pub fn module_status(
         &self,
         id: &str,
         status: ModuleStatus,
@@ -45,7 +45,7 @@ impl Hub {
         self.set_list("core.modules", rows);
     }
 
-    pub(crate) fn mark_not_ready(&self, owner: &str) {
+    pub fn mark_not_ready(&self, owner: &str) {
         let mut hub = self.lock();
         let hub = &mut *hub;
         for (name, entry) in hub
@@ -68,7 +68,7 @@ impl Hub {
         }
     }
 
-    pub(crate) fn reopen(&self, owner: &str) {
+    pub fn reopen(&self, owner: &str) {
         let hub = self.lock();
         let Some(mailbox) = hub.mailboxes.get(owner) else {
             return;

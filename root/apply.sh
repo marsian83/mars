@@ -14,8 +14,10 @@ aur_built=("$@")
 # packages.txt for this machine (root/packages reads it). A list that can't be read stops
 # here, in both modes: going on would find nothing to install and report nothing.
 packages=$(root/packages repo) || exit 2
+# the package that owns the kernel whose modules are in DIR (/usr/lib/modules/VERSION)
+kernel_owner() { pacman -Qqo "$1/vmlinuz" 2>/dev/null; }
 # DKMS builds against the running kernel's headers, whichever kernel package that is
-kernel_package=$(pacman -Qqo "/usr/lib/modules/$(uname -r)/vmlinuz" 2>/dev/null) &&
+kernel_package=$(kernel_owner "/usr/lib/modules/$(uname -r)") &&
   packages+=" $kernel_package-headers"
 # shellcheck disable=SC2086  # word-splitting the package list is the point
 missing=$(pacman -T $packages | tr '\n' ' ')
@@ -307,6 +309,22 @@ small_gib=$(((mem_kb + 1048575) / 1048576))
 # In a container (building an image) the kernel and its devices are the host's: files and
 # units are put in place, and what would apply them to the running kernel waits for the first boot
 own_kernel() { ! systemd-detect-virt -q --container; }
+# MODULE loads after the restart, not now: an upgrade (this run's or an earlier one) replaced the
+# running kernel, so no package owns its files any more (kept, vmlinuz too: a kernel built by
+# hand puts none there), and a kernel a package owns here has the module (DKMS built it for that
+# one only).
+loads_after_restart() {
+  local running=/usr/lib/modules/$(uname -r) kernel
+  [ -e "$running/vmlinuz" ] && ! kernel_owner "$running" >/dev/null || return 1
+  for kernel in /usr/lib/modules/*/vmlinuz; do
+    kernel=${kernel%/vmlinuz}
+    [ "$kernel" != "$running" ] && kernel_owner "$kernel" >/dev/null &&
+      modinfo -k "${kernel##*/}" "$1" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+# v4l2loopback (the cameras apps see) can't load now and loads after the restart
+loopback_waits() { ! modprobe -nq v4l2loopback && loads_after_restart v4l2loopback; }
 # an Intel IPU7 camera on this machine (its driver is loaded)
 camera_here() { own_kernel && [ -d /sys/module/intel_ipu7 ]; }
 can_hibernate() {
@@ -389,17 +407,33 @@ camera_programs_pending() {
   done
   return 0
 }
-install_camera_program() {
+# install_camera_file NAME MODE [SHA256]: build/NAME copied in root-owned, only when it is
+# the file SHA256 pins if one is given
+install_camera_file() {
   local temporary
   temporary=$(mktemp) || return 1
   if camera_program "$1" >"$temporary" && [ -s "$temporary" ] &&
-    install -D -m755 -o root -g root "$temporary" "$camera_lib/$1"; then
+    { [ -z "${3:-}" ] || sha256sum -c --status <<<"$3  $temporary"; } &&
+    install -D -m"$2" -o root -g root "$temporary" "$camera_lib/$1"; then
     rm -f "$temporary"
   else
     rm -f "$temporary"
     return 1
   fi
 }
+# Auto framing's face finder, which src/mars-camera/face-model.sh downloaded into the build
+# folder as face-finder.onnx: installed only as the file src/mars-camera/face-model pins (its
+# sha256), read as the owner like the programs. Without it the streams run as before, with
+# Auto framing unavailable. Each file is hashed at most once: the installed one first, the
+# built one only when that differs. A finder under another name is an earlier pin's.
+face_model=face-finder.onnx
+read -r face_model_sha _ 2>/dev/null <src/mars-camera/face-model
+face_model_pending() {
+  [ -n "$face_model_sha" ] && camera_program_ok "$face_model" &&
+    ! sha256sum -c --status <<<"$face_model_sha  $camera_lib/$face_model" 2>/dev/null &&
+    [ "$(camera_program "$face_model" | sha256sum)" = "$face_model_sha  -" ]
+}
+stale_face_models() { find "$camera_lib" -maxdepth 1 -name '*.onnx' ! -name "$face_model" 2>/dev/null; }
 # .built is the last thing intel.sh writes: a folder without it is mid-build. The stamp is its
 # content and a list of every file (path, type, size, time, link target), recorded at install:
 # the copy differs from the owner's folder (links out are dropped), so the two aren't compared
@@ -492,13 +526,16 @@ if [ "$mode" = check ]; then
   [ -e /usr/lib/systemd/system/linux-modules-cleanup.service ] &&
     ! systemctl is-enabled -q linux-modules-cleanup.service 2>/dev/null &&
     pending+=("enable linux-modules-cleanup (the old kernel's modules go after the restart)")
-  own_kernel && [ ! -d /sys/module/v4l2loopback ] &&
+  own_kernel && [ ! -d /sys/module/v4l2loopback ] && ! loopback_waits &&
     pending+=("load v4l2loopback (the cameras apps see)")
   camera_user || pending+=("the mars-camera user (it owns the cameras)")
   for p in $(camera_programs_pending); do
     pending+=("$camera_lib/$p (the camera service)")
   done
   intel_pending && pending+=("$camera_lib/intel (Intel's camera stack, from ~/.local/opt/mars-camera)")
+  face_model_pending && pending+=("$camera_lib/$face_model (Auto framing's face finder)")
+  stale_models=$(stale_face_models)
+  [ -n "$stale_models" ] && pending+=("remove $(tr '\n' ' ' <<<"$stale_models")(an earlier face finder)")
   [ -n "$(camera_acl_nodes)" ] && pending+=("the cameras stop being open to the logged-in user (apps get them through the camera service)")
   { [ -x $camera_lib/mars-camerad ] || [ -n "$(camera_programs_pending)" ]; } &&
     ! systemctl is-enabled -q mars-camera.service 2>/dev/null && pending+=("enable mars-camera.service (every camera)")
@@ -800,7 +837,13 @@ if own_kernel; then
     modprobe -r v4l2loopback 2>/dev/null || true
   fi
   [ $modules = 1 ] && { systemctl restart systemd-modules-load.service || pkg_failed=1; }
-  [ -d /sys/module/v4l2loopback ] || modprobe v4l2loopback || pkg_failed=1
+  if [ -d /sys/module/v4l2loopback ] || modprobe v4l2loopback; then
+    :
+  elif loopback_waits; then
+    echo "v4l2loopback (the cameras apps see) loads after the restart: the kernel was replaced" >&2
+  else
+    pkg_failed=1
+  fi
 fi
 for old in $(old_camera_dkms); do
   dkms remove "$old" --all >/dev/null || pkg_failed=1
@@ -889,11 +932,20 @@ done
 # The camera service: its programs and Intel's stack copied in (see camera_lib above), then
 # started again on what changed, which turns a camera in use off for a moment
 for p in $(camera_programs_pending); do
-  if install_camera_program "$p"; then camera_restart=1; else pkg_failed=1; fi
+  if install_camera_file "$p" 755; then camera_restart=1; else pkg_failed=1; fi
 done
 if intel_pending; then
   if install_intel; then camera_restart=1; else echo "couldn't copy $intel_built" >&2; pkg_failed=1; fi
 fi
+if face_model_pending; then
+  if install_camera_file "$face_model" 644 "$face_model_sha"; then
+    camera_restart=1
+  else
+    echo "couldn't install $face_model" >&2
+    pkg_failed=1
+  fi
+fi
+stale_face_models | xargs -r rm -f
 if [ -x $camera_lib/mars-camerad ]; then
   systemctl is-enabled -q mars-camera.service || systemctl enable -q mars-camera.service
   if own_kernel && { [ $camera_restart = 1 ] || ! systemctl is-active -q mars-camera.service; }; then

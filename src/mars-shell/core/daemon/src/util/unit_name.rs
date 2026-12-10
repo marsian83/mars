@@ -8,7 +8,7 @@ const ESCAPED_BYTE_DIGITS: usize = 2;
 const HEX: u32 = 16;
 
 #[must_use]
-pub(crate) fn unescaped(name: &str) -> String {
+pub fn unescaped(name: &str) -> String {
     let mut plain = String::with_capacity(name.len());
     let mut rest = name;
     while let Some((before, after)) = rest.split_once(ESCAPE) {
@@ -30,7 +30,7 @@ pub(crate) fn unescaped(name: &str) -> String {
 }
 
 #[must_use]
-pub(crate) fn without_suffix(unit: &str) -> &str {
+pub fn without_suffix(unit: &str) -> &str {
     UNIT_SUFFIXES
         .iter()
         .find_map(|suffix| unit.strip_suffix(suffix))
@@ -38,12 +38,12 @@ pub(crate) fn without_suffix(unit: &str) -> &str {
 }
 
 #[must_use]
-pub(crate) fn plain_name(unit: &str) -> String {
+pub fn plain_name(unit: &str) -> String {
     unescaped(without_suffix(unit))
 }
 
 #[must_use]
-pub(crate) fn app_identifier(unit: &str, desktops: &[String]) -> Option<String> {
+pub fn app_identifier(unit: &str, desktops: &[String]) -> Option<String> {
     let name = plain_name(unit);
     let name = name.strip_prefix(APP_PREFIX)?;
     let name = name.split_once(WORK_SCOPE).map_or(name, |(app, _)| app);
@@ -57,7 +57,7 @@ pub(crate) fn app_identifier(unit: &str, desktops: &[String]) -> Option<String> 
 }
 
 #[must_use]
-pub(crate) fn without_random_suffix(identifier: &str) -> &str {
+pub fn without_random_suffix(identifier: &str) -> &str {
     match identifier.rsplit_once('-') {
         Some((name, last)) if looks_random(last) => name,
         _ => identifier,
@@ -69,7 +69,7 @@ fn looks_random(part: &str) -> bool {
 }
 
 #[must_use]
-pub(crate) fn shorter_guesses(identifier: &str) -> Vec<&str> {
+pub fn shorter_guesses(identifier: &str) -> Vec<&str> {
     let mut guesses = vec![identifier];
     let mut rest = identifier;
     while let Some((shorter, _)) = rest.rsplit_once('-') {

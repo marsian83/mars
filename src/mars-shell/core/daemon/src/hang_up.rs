@@ -7,7 +7,7 @@ const OPEN_FILES: &str = "/proc/self/fd";
 const ANYWHERE: &str = "/";
 const LAST_STANDARD_STREAM: RawFd = 2;
 
-pub(super) fn on_all_but_files_and_folders() {
+pub fn on_all_but_files_and_folders() {
     let no_reading_or_writing = OFlags::PATH | OFlags::CLOEXEC;
     let Ok(unusable) = rustix::fs::open(ANYWHERE, no_reading_or_writing, Mode::empty()) else {
         return;
@@ -47,7 +47,7 @@ mod tests {
     use std::process::{Child, Stdio};
     use std::time::{Duration, Instant};
 
-    use crate::util::test_process::running_only;
+    use mars_core_testkit::running_only;
 
     const CALLS: &str = "MARS_CORE_TEST_HANG_UP_CALLS";
     const ANSWER_LIMIT: Duration = Duration::from_secs(10);

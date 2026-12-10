@@ -10,6 +10,7 @@ use super::archive;
 use super::folders::PlaceFacts;
 use super::listing::{Facts, MOST_ROWS};
 use super::mime::MimeDb;
+use crate::modules::helper_ops;
 use crate::util::helper::{HelperError, HelperPool, Reply};
 use crate::util::helper_child::Request;
 use crate::util::wire_path::{self, StoredPath};
@@ -30,7 +31,7 @@ pub(super) struct FolderHelpers(HelperPool<PathBuf>);
 
 impl Default for FolderHelpers {
     fn default() -> FolderHelpers {
-        FolderHelpers(HelperPool::new(STAYS_IDLE))
+        FolderHelpers(HelperPool::new(helper_ops::program(), STAYS_IDLE))
     }
 }
 
@@ -208,7 +209,7 @@ mod tests {
 
     use super::super::super::fileops::mounts;
     use super::*;
-    use crate::util::dead_mount::DeadMount;
+    use mars_core_testkit::DeadMount;
 
     #[tokio::test]
     async fn a_folder_on_a_dead_mount_answers_an_error_within_the_limit() {

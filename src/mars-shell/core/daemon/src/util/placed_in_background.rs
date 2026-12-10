@@ -2,10 +2,7 @@ use super::user_manager::UserManager;
 
 const SLICE: &str = "background.slice";
 
-pub(crate) async fn placed_in_background(unit_prefix: &str, pid: u32) {
-    if cfg!(test) {
-        return;
-    }
+pub async fn placed_in_background(unit_prefix: &str, pid: u32) {
     let Ok(manager) = UserManager::shared().await else {
         return;
     };

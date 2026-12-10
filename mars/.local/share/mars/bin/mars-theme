@@ -2,7 +2,7 @@
 """mars-theme: render the chosen scheme (theme/schemes/*.toml over theme/base.toml) into every
 app's color file. The choice is per machine, in ~/.config/mars/settings.toml ([theme] scheme,
 accent; [wallpaper] file, else the scheme's default_wallpaper where the system ships it; [fonts] size; [fonts.text] and [fonts.code] id, family; [browser] follow_theme, translucent, sites; [browser.site] <site>;
-[terminal] prompt; [corners] each radius),
+[terminal] prompt; [corners] each radius, level),
 written by the Settings app (or MARS_THEME_SETTINGS, the file of a choice the Settings app is
 trying before it is saved).
 
@@ -29,7 +29,7 @@ Template placeholders (in theme/templates/*):
   bg_deepest: in_between)
   {{wallpaper}}   absolute path of the wallpaper symlink (stable across changes)
   {{font_text}}   the chosen text family (default Geist)
-  {{corner_NAME}} a corner radius in px (theme/corners.toml, or settings.toml's [corners]);
+  {{corner_NAME}} a corner radius in px (theme/corners.toml, or settings.toml's [corners], scaled by its level);
                   {{corner_power}} is the corner's shape, the same one the shell draws
   {{font_code}}   the chosen coding family (default GeistMono Nerd Font)
   {{zsh_prompt}}  the chosen Oh My Zsh theme, one of theme/prompts/prompts.json (an unknown
@@ -43,8 +43,8 @@ Fonts reach apps three ways. Through fontconfig (templates/fontconfig-fonts.conf
 apps asking for the generic names follow with no reload (VS Code's editor, Lens, Overview).
 Through gsettings org.gnome.desktop.interface font-name, document-font-name and
 monospace-font-name (apply only; the size already set is kept), which GTK apps and the settings
-portal pick up at once. And through generated files: Ghostty (reloaded on SIGUSR2), foot (its
-next window) and VS Code's workbench.css.
+portal pick up at once. And through generated files: Ghostty (reloaded on SIGUSR2), foot and
+hyprtoolkit's windows (their next one) and VS Code's workbench.css.
 Needs an app restart or reload for a new family: VS Code ("Developer: Reload Window"), the
 Firefox family (its page default fonts follow fontconfig at start), and any app that read fontconfig at its own
 start (Qt/GTK apps keep their font list until restarted).
@@ -218,16 +218,37 @@ def zsh_prompt(settings: dict) -> str:
     return offered["default"]
 
 
+CORNER_SHARES = {"window": "window", "card": "card", "control": "controls", "small": "controls"}
+LARGEST_CORNER_SHARE = 4.0
+
+
+def corner_share(shares: dict, name: str) -> float:
+    """A level's share of one corner, held to 0..LARGEST_CORNER_SHARE as core holds it; a
+    missing or unreadable one is 1 (Default's)."""
+    share = shares.get(name)
+    if isinstance(share, bool) or not isinstance(share, (int, float)) or not math.isfinite(share):
+        return 1.0
+    return min(max(float(share), 0.0), LARGEST_CORNER_SHARE)
+
+
 def corners(settings: dict) -> dict[str, str]:
-    """Each corner radius from theme/corners.toml, replaced by settings.toml's [corners];
-    `power`, the corner's shape, is the repo's only (the shell is built with it)."""
+    """Each corner radius from theme/corners.toml, replaced by settings.toml's [corners], then
+    scaled by the share the chosen `level` has of it ([levels.NAME]; Default and an unknown
+    level have none) and rounded half up, as core shows it; `power`, the corner's shape, is
+    the repo's only (the shell is built with it)."""
     defaults = read_toml(THEME_SRC / "corners.toml")
     picked = settings.get("corners", {})
+    level = picked.get("level")
+    shares = defaults.get("levels", {}).get(level, {}) if isinstance(level, str) else {}
     found = {}
     for name, default in defaults.items():
+        if name == "levels":
+            continue
         value = default if name == "power" else picked.get(name, default)
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             raise ThemeError(f"corner {name} = {value!r}: not a whole number of pixels")
+        if name in CORNER_SHARES:
+            value = math.floor(value * corner_share(shares, CORNER_SHARES[name]) + 0.5)
         found[f"corner_{name}"] = str(value)
     return found
 

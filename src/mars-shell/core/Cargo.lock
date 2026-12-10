@@ -969,7 +969,19 @@ dependencies = [
  "kamadak-exif",
  "lofty",
  "log",
+ "mars-core-clipboard",
+ "mars-core-history",
+ "mars-core-inbox",
+ "mars-core-keyring",
+ "mars-core-kit",
+ "mars-core-media",
  "mars-core-proto",
+ "mars-core-secureboot",
+ "mars-core-startup",
+ "mars-core-testkit",
+ "mars-core-users",
+ "mars-core-vpn",
+ "mars-core-wifi",
  "mars-fetch",
  "mars-picture",
  "mars-prefix",
@@ -1010,6 +1022,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-clipboard"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "regex",
+ "serde_json",
+ "sha1",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "mars-core-ctl"
 version = "0.1.0"
 dependencies = [
@@ -1019,12 +1046,198 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-history"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-inbox"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-media",
+ "mars-core-proto",
+ "mars-fetch",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-keyring"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "anyhow",
+ "cbc",
+ "futures-util",
+ "hkdf",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "num-bigint",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fastrand",
+ "futures-util",
+ "jiff",
+ "log",
+ "mars-core-proto",
+ "mars-core-testkit",
+ "mars-fetch",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-media"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "png",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "zbus",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "mars-core-proto"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "mars-core-secureboot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-startup"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-testkit"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
+name = "mars-core-users"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-picture",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-vpn"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fastrand",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-wifi"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

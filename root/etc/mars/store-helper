@@ -13,9 +13,12 @@
                                 the upgrade (and cache trim) if --system-first, the repo PKGs as
                                 dependencies, each AUR build in order (--target PKGs explicit, other
                                 new ones as dependencies, the rest keep their reason), then removes
-                                what the job added that nothing needs, whatever the end
+                                what the job added that nothing needs, whatever the end. A repo PKG
+                                that is also a --target (an app installed with an AUR one it comes
+                                with) is made explicit before the builds, so it stays if one fails
 
-Flags come in that order, once each; --target is required and names built PKGs. update never builds, as its
+Flags come in that order, once each; --target is required and names built PKGs, and may also name
+--repo PKGs. update never builds, as its
 password is kept. Names are package names, commits 40 hex digits, at most 500 names and bases in
 all. Anything else exits 2 before acting.
 
@@ -502,6 +505,8 @@ def install_built(job: Job, call: Call) -> dict:
             job.run(["pacman", "-Sw", "--needed", "--noconfirm", "--", *call.names], "download")
             job.run(["pacman", "-S", "--needed", "--asdeps", "--noconfirm", "--", *call.names], "install",
                     True, quiet=True)
+            if apps := [n for n in call.names if n in call.targets]:
+                job.run(["pacman", "-D", "--asexplicit", "--", *apps], "install")
         for n, (base, commit, packages) in enumerate(call.builds):
             files = build(job, n, base, commit, packages)
             there = installed() & set(packages)
@@ -677,7 +682,8 @@ def parse(args: list[str]) -> Call | None:
         if not found or not all(found):
             return None
         builds = [(m[1], m[2], m[3].split(",")) for m in found]
-        if not targets or not set(targets) <= {p for _, _, packages in builds for p in packages}:
+        made = {p for _, _, packages in builds for p in packages}
+        if not set(targets) & made or not set(targets) <= made | set(names):
             return None
     total = len(names) + len(targets) + sum(1 + len(packages) for _, _, packages in builds)
     if verb == "repair" and names:

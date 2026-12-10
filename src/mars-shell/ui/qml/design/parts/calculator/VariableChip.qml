@@ -22,7 +22,7 @@ Item {
     Tint {
         width: chip.width
         height: chip.height
-        radius: Tokens.control
+        radius: Tokens.pillCorner(height)
         level: hover.hovered || chip.held ? Tokens.selected : Tokens.fill
         firm: tap.pressed ? Tokens.padKeyFillPressed : 0
     }

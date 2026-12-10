@@ -19,7 +19,7 @@ FocusScope {
     property real textAlign: 0
     property real textSize: big ? Tokens.heroText : Tokens.body
     property bool error: false
-    property real radius: Tokens.control
+    property real radius: Tokens.controlCorner(height)
     readonly property bool focused: textInput.activeFocus
     readonly property bool hero: kind === "hero"
     readonly property bool bare: kind === "bare"
@@ -58,7 +58,8 @@ FocusScope {
         id: ground
         anchors.fill: parent
         visible: !field.big
-        radius: field.radius
+        Concentric.minimum: field.radius
+        radius: Concentric.largest
         color: Theme.alpha(Theme.fg, field.focused && !field.inline ? Tokens.fillFocus : Tokens.fill)
         border.width: field.edge
         border.color: field.inline && field.error ? Theme.red

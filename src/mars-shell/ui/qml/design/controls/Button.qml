@@ -48,6 +48,7 @@ Nudge {
     readonly property bool isIcon: kind === "icon"
     readonly property bool isPrimary: kind === "primary"
     readonly property bool isLink: kind === "link"
+    readonly property bool cornered: !rounded && !isIcon
     readonly property bool danger: tone === "danger"
     readonly property real primaryPadX: 14
     readonly property real plainPadX: 8
@@ -59,7 +60,8 @@ Nudge {
         id: body
         width: Math.max(button.naturalWidth, button.width)
         height: button.height > 0 ? button.height : button.naturalHeight
-        radius: button.rounded ? height / 2 : button.isIcon ? Tokens.small : Tokens.control
+        Concentric.minimum: button.cornered ? Tokens.controlCorner(height) : -1
+        radius: button.rounded ? Tokens.pillCorner(height) : button.isIcon ? Tokens.pill : Concentric.largest
         color: button.isPrimary ? (hover.hovered ? Theme.shade(Theme.accent, 1.08) : Theme.accent)
              : button.isLink ? Theme.alpha(Theme.fg, 0)
              : (tap.pressed || button.checked) && !button.isIcon ? Theme.alpha(button.ink, Tokens.selected)

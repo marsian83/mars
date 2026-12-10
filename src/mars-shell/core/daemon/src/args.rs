@@ -2,19 +2,19 @@ use serde_json::Value;
 
 use crate::mailbox::CmdError;
 
-pub(super) fn text<'a>(args: &'a Value, key: &str) -> Result<&'a str, CmdError> {
+pub fn text<'a>(args: &'a Value, key: &str) -> Result<&'a str, CmdError> {
     args.get(key)
         .and_then(Value::as_str)
         .ok_or_else(|| CmdError::bad_request(format!("{key}: a string")))
 }
 
-pub(super) fn flag(args: &Value, key: &str) -> Result<bool, CmdError> {
+pub fn flag(args: &Value, key: &str) -> Result<bool, CmdError> {
     args.get(key)
         .and_then(Value::as_bool)
         .ok_or_else(|| CmdError::bad_request(format!("{key}: true or false")))
 }
 
-pub(super) fn filled_text<'a>(args: &'a Value, key: &str) -> Result<&'a str, CmdError> {
+pub fn filled_text<'a>(args: &'a Value, key: &str) -> Result<&'a str, CmdError> {
     let filled = crate::util::py::strip(text(args, key)?);
     if filled.is_empty() {
         return Err(CmdError::bad_request(format!("{key}: not empty")));
@@ -22,7 +22,7 @@ pub(super) fn filled_text<'a>(args: &'a Value, key: &str) -> Result<&'a str, Cmd
     Ok(filled)
 }
 
-pub(super) fn optional_text<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, CmdError> {
+pub fn optional_text<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, CmdError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(text)),
@@ -30,14 +30,14 @@ pub(super) fn optional_text<'a>(args: &'a Value, key: &str) -> Result<Option<&'a
     }
 }
 
-pub(super) fn activation_token(args: &Value) -> Result<Option<String>, CmdError> {
+pub fn activation_token(args: &Value) -> Result<Option<String>, CmdError> {
     Ok(optional_text(args, "token")?
         .filter(|token| !token.is_empty())
         .map(String::from))
 }
 
 #[must_use]
-pub(super) fn lenient_text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+pub fn lenient_text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
 }
 

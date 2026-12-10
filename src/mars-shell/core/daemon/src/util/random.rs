@@ -5,7 +5,7 @@ use std::process;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[must_use]
-pub(crate) fn random_hex() -> String {
+pub fn random_hex() -> String {
     let mut bytes = [0_u8; 8];
     if File::open("/dev/urandom")
         .and_then(|mut source| source.read_exact(&mut bytes))

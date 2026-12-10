@@ -43,7 +43,8 @@ Nudge {
     Tint {
         width: key.width
         height: key.height
-        radius: Tokens.control
+        Concentric.minimum: Tokens.controlCorner(height)
+        radius: Concentric.largest
         level: key.accentGround ? 0 : hover.hovered ? key.hoverFill : key.restFill
         firm: !key.accentGround && (key.down || key.lit) ? Tokens.padKeyFillPressed : 0
     }
@@ -52,7 +53,8 @@ Nudge {
         visible: key.accentGround
         width: key.width
         height: key.height
-        radius: Tokens.control
+        Concentric.minimum: Tokens.controlCorner(height)
+        radius: Concentric.largest
         color: key.locked ? Theme.alpha(Theme.accent, Tokens.padKeyLockedFill)
              : hover.hovered ? Theme.shade(Theme.accent, Tokens.padKeyEqualsHover)
              : Theme.accent

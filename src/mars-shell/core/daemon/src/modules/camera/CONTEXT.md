@@ -34,7 +34,7 @@ one `ok` (`ok\t0|1`, the off value, for `on`/`off`) / `err\tWORDS` line.
 ## Choices: settings.toml, pushed to the service
 
 - settings.toml `[camera]` holds the shared presets (`[camera.presets."NAME"]`, `order`) and a
-  table per camera, `[camera.cameras."KEY"]` (`preset`, `fps`, `mirror`, `effects`,
+  table per camera, `[camera.cameras."KEY"]` (`preset`, `fps`, `mirror`, `effects`, `framing`,
   `[...values]`). A camera key can hold dots (a USB serial, a port path), so the per-camera table
   is written whole as one entry of `camera.cameras` (`Entry::Table`), never by a dotted table
   name.
@@ -44,8 +44,21 @@ one `ok` (`ok\t0|1`, the off value, for `on`/`off`) / `err\tWORDS` line.
   them; only a camera the service took them for counts as sent (a refused or failed `set` makes it
   unsent again, so the next snapshot sends it again), and a camera that leaves is forgotten. Core
   doesn't follow logind: a session that becomes active again is caught by the reconnection (the
-  service refuses an inactive one, so at most 5 s late) or by that retry. A camera with no table is left at the service's defaults (effects on for the
-  builtin camera and phones, off for USB). A dev core sends nothing.
+  service refuses an inactive one, so at most 5 s late) or by that retry. A camera with no table is left at the service's defaults (effects and Auto framing on for the
+  builtin camera and phones, off for USB).
+- Mirror, Effects and Auto framing are the per-camera flags (`flag.rs`, the one list): one word
+  each for the settings.toml key, the `set` field, the `camera.set` argument and the topic's
+  `flags`; settings.toml's reader takes every boolean in a camera's table and leaves the meaning
+  to `Flag`. Mirror has core's own default (off for every kind), so it is always written and
+  always sent (`mirror=0|1`, as services before the flag list expect). Effects and Auto framing
+  are the service's: with no choice they are neither written nor sent, and shown as the service's
+  default for the camera's kind (on for the builtin camera and phones, off for USB);
+  `Flag::unchosen` must follow the service's own.
+- Whether Auto framing runs comes from the service: the 10th field of its `camera` line, the
+  effective state (`on`, `off` (also while effects are off), `unavailable` while the stream
+  can't load its face finder), absent from a service older than the field, which reads as
+  `off`. The ui shows the choice (`flags`) and uses this only to disable the row or say why.
+  A dev core sends nothing.
 - Old settings move once (`old_settings.rs`): the flat `preset`, `fps`, `mirror`, `effects`,
   `[camera.values]` one camera had before tables become a camera's table (unless it has one) and
   go, in one write, as soon as a snapshot has a camera: the builtin one, else the selected one,
@@ -80,14 +93,36 @@ Activity's meter) over the time between the two replies. It is the laptop's draw
 camera's share. The stream's CPU and memory aren't read: it runs as `mars-camera`, and that
 user's `/proc` isn't readable from the session.
 
-## Who else uses each camera
+## Who uses each camera (`in_use.rs`, `use_board.rs`)
 
-A process uses a camera when one of its `/proc/PID/fd` links points at that camera's `device`.
-Programs whose `comm` starts with `mars-camera` are the service's (`comm` is cut at 15 bytes).
-A browser reads the camera from a child process with an unhelpful name, so the holder's
-ancestors are matched against Hyprland's window pids, and a window is named by its class's
-desktop entry. Rescanned on every snapshot and every sample, only while the topic is followed
-(`apps` is empty otherwise); Hyprland is asked only when someone holds a device.
+The privacy indicator's camera half, topic `camera.in_use`, and each camera's `apps` in `camera`.
+Looked up on every snapshot of the service in which a camera is read (and off isn't set), 400 ms
+after a camera began to stream, and every 3 s while one streams (`use_watch.rs`): v4l2loopback
+gives one reader at a time its frames and says only 0 or 1, so several apps share a camera through
+PipeWire, whose apps come and go with no word from the service. A look runs as a task, one at a
+time, so a slow `pw-dump` never holds up the module. No camera read, nothing runs.
+
+- The service says how many read a camera and which processes hold a preview (VIEWERS,
+  `SO_PEERCRED` pids). A preview by mars-ui (the MainPID of `mars-ui.service`) or by the
+  Settings window core started (`settings.window`'s `pid`) lights nothing: the person is looking
+  at it. Any other counts, since any program of theirs may ask for one.
+- The rest read the loopback device. v4l2loopback says how many stream, never who, so every
+  process with the device open is listed (`/proc/PID/fd`), named by its unit as the screen's
+  viewers are (`util::viewers`), else by its program. One that only holds it open while another
+  streams is listed too: over-telling, not under-telling.
+- `pipewire` holds the device for apps that reach cameras through it; `pw-dump`'s links to the
+  node with that `api.v4l2.path` name them.
+- More streams than processes holding the device means a reader whose `/proc/PID/fd` can't be read (another
+  user's, or one that made itself undumpable): it shows as "An app". Only a look 400 ms or
+  more into the streaming says so, because a capture of core's own may end between the snapshot
+  and the scan; the camera takes longer than that to give its first picture. A service older than VIEWERS counts mars-ui's
+  previews as readers without saying so, and then nothing unnamed is shown.
+- Core's own photo and clip processes (the clip's pid and every finishing capture's) are no app.
+  By pid, not by being core's child: apps started through core's `spawn` are its children.
+- An app that stops stays 3 s (`live` false), then is `recent`, as on the capture board.
+- A program connecting to a stream's preview socket while the shell holds a preview open isn't
+  seen: the socket takes any process of the same user. Nor is one that maps the loopback without
+  streaming while only the shell holds a preview.
 
 ## Photos and clips (the Inbox's camera)
 
@@ -117,7 +152,4 @@ already in the frames.
 - A photo (up to 5 s) and a kept clip's finish (up to 10 s) run as tasks of the module
   (`finishing.rs`) that answer the command when done, so snapshots, notices and other commands
   keep flowing meanwhile. Dropped with the module, they kill their gst (`kill_on_drop`).
-- A capture reads the loopback, so it would show in its camera's `apps`: the running clip's pid
-  and every finishing capture's are left out. By pid, not by being core's child or descendant:
-  apps started through core's `spawn` are its children (`util::app_scope` keeps the parent).
 - A failure's `msg` is gst's first `ERROR: from element …: WORDS`, else its last stderr line.

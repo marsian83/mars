@@ -8,6 +8,8 @@
 #   whatever the screen shows a moment later (hyprshot --freeze unfreezes before grim).
 # - Only one at a time: pressing the key again while picking cancels it.
 # - Saved to ~/$HYPRSHOT_DIR (and copied), or with --clipboard only copied.
+# - The keys run it through mars-core (mars-shell screenshot), so the privacy indicator knows
+#   its captures as Mars's own; run by anything else, they show as that app's.
 
 mode=region clipboard=0
 for arg; do

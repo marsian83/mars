@@ -1,6 +1,35 @@
 [workspace]
 resolver = "3"
-members = ["proto", "daemon", "ctl", "bench", "picture", "recolour", "depth", "cleanup", "textmatch", "fetch", "storecat", "storebuild", "store", "collections", "wallthumbs", "prefix"]
+members = [
+    "proto",
+    "kit",
+    "testkit",
+    "modules/clipboard",
+    "modules/history",
+    "modules/inbox",
+    "modules/keyring",
+    "modules/media",
+    "modules/secureboot",
+    "modules/startup",
+    "modules/users",
+    "modules/vpn",
+    "modules/wifi",
+    "daemon",
+    "ctl",
+    "bench",
+    "picture",
+    "recolour",
+    "depth",
+    "cleanup",
+    "textmatch",
+    "fetch",
+    "storecat",
+    "storebuild",
+    "store",
+    "collections",
+    "wallthumbs",
+    "prefix",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +39,18 @@ publish = false
 [workspace.dependencies]
 mars-core-proto = { path = "proto" }
 mars-prefix = { path = "prefix" }
+mars-core-kit = { path = "kit" }
+mars-core-testkit = { path = "testkit" }
+mars-core-clipboard = { path = "modules/clipboard" }
+mars-core-history = { path = "modules/history" }
+mars-core-inbox = { path = "modules/inbox" }
+mars-core-keyring = { path = "modules/keyring" }
+mars-core-media = { path = "modules/media" }
+mars-core-secureboot = { path = "modules/secureboot" }
+mars-core-startup = { path = "modules/startup" }
+mars-core-users = { path = "modules/users" }
+mars-core-vpn = { path = "modules/vpn" }
+mars-core-wifi = { path = "modules/wifi" }
 mars-textmatch = { path = "textmatch" }
 mars-fetch = { path = "fetch" }
 mars-store-catalog = { path = "storecat" }

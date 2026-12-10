@@ -102,7 +102,8 @@ FocusScope {
         id: ground
         width: field.width
         height: Math.max(Tokens.fieldHeight, field.inputPlace.y + field.lineHeight + 2 * field.padY)
-        radius: Tokens.control
+        Concentric.minimum: Tokens.controlCorner(Math.min(height, Tokens.fieldHeight))
+        radius: Concentric.largest
         color: Theme.alpha(Theme.fg, field.focused ? Tokens.fillFocus : Tokens.fill)
         border.width: field.edge
         border.color: field.focused ? Theme.alpha(Theme.accent, Tokens.focusAlpha) : Theme.alpha(Theme.accent, 0)

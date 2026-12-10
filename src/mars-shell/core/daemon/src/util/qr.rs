@@ -21,7 +21,7 @@ async fn drawn(text: &str) -> io::Result<Output> {
     qrencode.wait_with_output().await
 }
 
-pub(crate) async fn rows(text: &str) -> Option<Vec<String>> {
+pub async fn rows(text: &str) -> Option<Vec<String>> {
     let out = drawn(text).await.ok().filter(|out| out.status.success())?;
     let ascii = String::from_utf8_lossy(&out.stdout);
     let rows: Vec<String> = ascii

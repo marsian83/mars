@@ -7,9 +7,9 @@ mod bar;
 mod bluetooth;
 mod calendar;
 mod camera;
+mod capture;
 mod claude;
 mod clicks;
-mod clipboard;
 mod core;
 mod corners;
 mod depth;
@@ -30,18 +30,14 @@ mod gesture;
 mod github;
 mod handlers;
 pub(super) mod helper_ops;
-mod history;
 mod hypr;
 pub(super) mod idle;
-mod inbox;
 mod input;
-mod keyring;
 mod launch;
 pub(super) mod launcher;
 mod lens;
 mod link;
 mod lock;
-pub(super) mod media;
 mod notify;
 mod osd;
 mod pointer;
@@ -51,37 +47,42 @@ mod power;
 mod props;
 mod record;
 mod region;
-mod secureboot;
 mod session;
 mod settings;
 mod setup;
 mod sounds;
 mod spawn;
-mod startup;
 mod store;
 mod terminal;
 mod test;
 pub(super) mod theme;
 mod trash;
 mod undone;
-mod users;
 mod viewer;
-mod vpn;
 pub(super) mod wallpaper;
 mod welcome;
-mod wifi;
 mod windows;
 
 use std::sync::Arc;
 
 use crate::module::Module;
+use mars_core_clipboard::modules::clipboard;
+use mars_core_history::modules::history;
+use mars_core_inbox::modules::inbox;
+use mars_core_keyring::modules::keyring;
+use mars_core_media::modules::media;
+use mars_core_secureboot::modules::secureboot;
+use mars_core_startup::modules::startup;
+use mars_core_users::modules::users;
+use mars_core_vpn::modules::vpn;
+use mars_core_wifi::modules::wifi;
 
 use crate::options::{Options, Profile};
 use crate::util::arrivals::ArrivalBoard;
 use crate::util::trash_news::TrashNews;
 use files::archive::unlocked::Unlocked;
 use files::renaming::ShownPlans;
-pub(super) use notify::Quieters;
+use notify::Quieters;
 
 pub(super) fn mark_modules_of_off_features(opts: &Options) {
     if opts.wants("activity") && opts.may_act("activity") {
@@ -95,7 +96,7 @@ pub(super) async fn put_back_before_exit(opts: &Options) {
     }
 }
 
-fn every_module() -> Vec<Arc<dyn Module>> {
+fn every_module(quieters: &Quieters) -> Vec<Arc<dyn Module>> {
     let mut modules: Vec<Arc<dyn Module>> = vec![
         Arc::new(theme::Theme),
         Arc::new(portal::Portal),
@@ -104,14 +105,15 @@ fn every_module() -> Vec<Arc<dyn Module>> {
         Arc::new(settings::Settings),
         Arc::new(store::Store),
         Arc::new(hypr::Hypr),
-        Arc::new(claude::Claude),
-        Arc::new(notify::Notify),
+        Arc::new(claude::Claude(quieters.clone())),
+        Arc::new(notify::Notify(quieters.clone())),
         Arc::new(undone::UndoneNotice),
         Arc::new(launcher::Launcher),
         Arc::new(lens::Lens),
         Arc::new(media::Media),
         Arc::new(power::Power),
         Arc::new(record::Record),
+        Arc::new(capture::Capture),
         Arc::new(setup::Setup),
         Arc::new(dictate::Dictate),
         Arc::new(github::GitHub),
@@ -197,10 +199,11 @@ fn file_modules() -> Vec<Arc<dyn Module>> {
 }
 
 pub(super) fn for_profile(opts: &Options) -> anyhow::Result<Vec<Arc<dyn Module>>> {
-    let mut all = every_module();
+    let quieters = Quieters::default();
+    let mut all = every_module(&quieters);
     if opts.profile == Profile::Test {
-        all.push(Arc::new(test::Test::new("test")));
-        all.push(Arc::new(test::Test::new("test2")));
+        all.push(Arc::new(test::Test::new("test", quieters.clone())));
+        all.push(Arc::new(test::Test::new("test2", quieters)));
     }
     if let Some(wanted) = &opts.modules {
         for id in wanted {

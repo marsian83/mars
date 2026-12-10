@@ -30,7 +30,7 @@
 #define FILE_SIZE 640
 #define LINE_SIZE 1024
 #define MOST_UNSENT (256 << 10)
-#define SNAPSHOT_SIZE (MOST_CAMERAS * 640 + KEY_SIZE + 64)
+#define SNAPSHOT_SIZE (MOST_CAMERAS * 640 + MOST_CLIENTS * sizeof(",2147483647") + KEY_SIZE + 64)
 
 #define STOP_GRACE_MS 1500
 #define KILL_AFTER_MS 1500
@@ -88,6 +88,8 @@ struct camera {
 	char syspath[SYSPATH_SIZE];
 	char conf_path[FILE_SIZE];
 	bool effects;
+	bool framing;
+	char framing_said[ENGINE_SIZE];
 	int number;
 	int device;
 	char device_path[NODE_SIZE];
@@ -125,6 +127,7 @@ struct camera {
 struct client {
 	int fd;
 	uid_t uid;
+	pid_t pid;
 	int64_t since_ms;
 	char in[LINE_SIZE];
 	size_t in_length;
@@ -221,10 +224,10 @@ void read_switch(struct daemon *d);
 void read_selected(struct daemon *d);
 void prune_confs(struct daemon *d);
 bool set_off(struct daemon *d, bool off);
-void read_effects(struct camera *c);
+void read_switches(struct camera *c);
 void make_conf(struct daemon *d, struct camera *c);
 int open_listener(const char *path, int backlog);
-bool peer_allowed(int fd, uid_t *uid);
+bool peer_allowed(int fd, uid_t *uid, pid_t *pid);
 void on_client_arrived(struct daemon *d);
 void on_client(struct daemon *d, struct client *cl, short revents);
 void notice(struct daemon *d, const char *format, ...) __attribute__((format(printf, 2, 3)));

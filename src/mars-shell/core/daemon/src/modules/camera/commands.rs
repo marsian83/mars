@@ -1,4 +1,5 @@
 use std::fmt::Display;
+use std::iter;
 
 use serde_json::{Map, Value, json};
 use tokio::task;
@@ -6,6 +7,7 @@ use tokio::task;
 use super::choice::Choice;
 use super::control::{self, ControlError};
 use super::finishing::Capturing;
+use super::flag::Flag;
 use super::knob::{FPS_CHOICES, Knob};
 use super::picture::{self, Picture};
 use super::presets::built_in_named;
@@ -20,9 +22,6 @@ use crate::modules::theme::trial::{Mode, SettingsFiles};
 
 pub(super) const VALUES_ARG: &str = "values";
 const FPS_ARG: &str = "fps";
-const MIRROR_ARG: &str = "mirror";
-const EFFECTS_ARG: &str = "effects";
-pub(super) const SET_ARGS_BESIDE_VALUES: [&str; 3] = [FPS_ARG, MIRROR_ARG, EFFECTS_ARG];
 const NAME_ARG: &str = "name";
 const PRESET_ARG: &str = "preset";
 const BEFORE_ARG: &str = "before";
@@ -80,7 +79,10 @@ pub(super) struct TableWrite {
     entries: Vec<(String, Entry)>,
 }
 
-#[must_use]
+pub(super) fn set_args_beside_values() -> impl Iterator<Item = &'static str> {
+    iter::once(FPS_ARG).chain(Flag::ALL.into_iter().map(Flag::key))
+}
+
 pub(super) fn camera_write(camera: &str, choice: &Choice) -> TableWrite {
     TableWrite {
         table: CAMERA_CAMERAS,
@@ -190,21 +192,18 @@ impl Runner {
     fn set(&self, args: &Value) -> Result<Vec<TableWrite>, CmdError> {
         let values = args.get(VALUES_ARG);
         let fps = args.get(FPS_ARG);
-        if values.is_none()
-            && SET_ARGS_BESIDE_VALUES
-                .iter()
-                .all(|arg| args.get(arg).is_none())
-        {
+        if values.is_none() && set_args_beside_values().all(|arg| args.get(arg).is_none()) {
+            let beside: Vec<&str> = set_args_beside_values().collect();
             return Err(CmdError::bad_request(format!(
-                "{VALUES_ARG}, {FPS_ARG}, {MIRROR_ARG} or {EFFECTS_ARG}"
+                "one of {VALUES_ARG}, {}",
+                beside.join(", ")
             )));
         }
         let (camera, mut choice) = self.edited_camera()?;
-        if args.get(MIRROR_ARG).is_some() {
-            choice.mirror = args::flag(args, MIRROR_ARG)?;
-        }
-        if args.get(EFFECTS_ARG).is_some() {
-            choice.effects = Some(args::flag(args, EFFECTS_ARG)?);
+        for flag in Flag::ALL {
+            if args.get(flag.key()).is_some() {
+                choice.flags.insert(flag, args::flag(args, flag.key())?);
+            }
         }
         if let Some(values) = values {
             let values = values

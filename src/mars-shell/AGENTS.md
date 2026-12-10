@@ -63,7 +63,12 @@ A reviewer should not be able to tell an agent wrote it. That means none of the 
 ```
 core/            Rust workspace: the system daemon (rules: core/RUST-RULES.md)
   proto/         the wire protocol: messages, framing, merge patches, list diffs, a client
-  daemon/        mars-core: hub (topics, fan-out), supervisor, front door, modules/<name>/
+  kit/           mars-core-kit: what every module is built on: hub (topics, fan-out),
+                 mailboxes, the module contract, shared system code (core/CONTEXT.md)
+  modules/<name>/  one crate per module that has moved out of the daemon
+  daemon/        mars-core: supervisor, front door, the module registry, and
+                 src/modules/<name>/ for every module (also those with a crate of their own)
+  testkit/       what the tests of several crates share
   ctl/           mars-core-ctl, the command line for the socket
   bench/         benchmarks
   goldens/       expected outputs recorded from the old Python shell (*.jsonl), kept as fixed data
@@ -114,6 +119,12 @@ ui/              Qt Quick UI process (rules: ui/UI-RULES.md, ui/DESIGN-RULES.md)
   `tools/devonlycheck.py` fails when anything that reaches a machine names the rig.
 - `tools/check` runs every check (format, lints, the comment rule, context file sizes, tests).
   A change is done when it passes.
+- While a change is being written, run only the tests it touches: `cargo test -p
+  mars-core-NAME` for a module with a crate of its own (`core/modules/`), else `cargo test -p
+  mars-core --test FILE` or a name filter. The lints and `tools/check` run once, when the batch
+  is ready to hand over, not after every edit: most modules still share the daemon's crate, so
+  a unit-test run there compiles all of it a second time and `cargo clippy --all-targets` twice
+  more.
 - Test against the dev profile (`mars-core --profile dev --dir <tmp>`): it refuses every command
   that would change the system. Acting commands are tested only with the user present:
   never start a core with `--allow` on your own, not even to see a confirm prompt.

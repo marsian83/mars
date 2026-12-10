@@ -5,14 +5,14 @@ const PASSWD: &str = "/etc/passwd";
 const PASSWD_UNDER_ROOT: &str = "etc/passwd";
 const REAL_NAME_END: char = ',';
 
-pub(crate) struct Accounts {
+pub struct Accounts {
     users: Vec<(u32, String)>,
     groups: Vec<(u32, String)>,
 }
 
 impl Accounts {
     #[must_use]
-    pub(crate) fn read() -> Accounts {
+    pub fn read() -> Accounts {
         Accounts::parse(
             &fs::read_to_string(PASSWD).unwrap_or_default(),
             &fs::read_to_string("/etc/group").unwrap_or_default(),
@@ -20,7 +20,7 @@ impl Accounts {
     }
 
     #[must_use]
-    pub(crate) fn parse(passwd: &str, group: &str) -> Accounts {
+    pub fn parse(passwd: &str, group: &str) -> Accounts {
         Accounts {
             users: names_and_ids(passwd),
             groups: names_and_ids(group),
@@ -28,23 +28,23 @@ impl Accounts {
     }
 
     #[must_use]
-    pub(crate) fn user_name(&self, uid: u32) -> Option<&str> {
+    pub fn user_name(&self, uid: u32) -> Option<&str> {
         name_of(&self.users, uid)
     }
 
     #[must_use]
-    pub(crate) fn group_name(&self, gid: u32) -> Option<&str> {
+    pub fn group_name(&self, gid: u32) -> Option<&str> {
         name_of(&self.groups, gid)
     }
 }
 
 #[must_use]
-pub(crate) fn login_shell(uid: u32) -> Option<String> {
+pub fn login_shell(uid: u32) -> Option<String> {
     login_shell_in(&fs::read_to_string(PASSWD).ok()?, uid).map(String::from)
 }
 
 #[must_use]
-pub(crate) fn shown_name(root: &Path, uid: u32) -> Option<String> {
+pub fn shown_name(root: &Path, uid: u32) -> Option<String> {
     shown_name_in(&fs::read_to_string(root.join(PASSWD_UNDER_ROOT)).ok()?, uid)
 }
 

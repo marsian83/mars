@@ -1,7 +1,7 @@
 use tokio::sync::watch;
 
 #[derive(Clone)]
-pub(crate) struct TrashNews {
+pub struct TrashNews {
     touched: watch::Sender<()>,
 }
 
@@ -14,12 +14,12 @@ impl Default for TrashNews {
 }
 
 impl TrashNews {
-    pub(crate) fn touched(&self) {
+    pub fn touched(&self) {
         self.touched.send_replace(());
     }
 
     #[must_use]
-    pub(crate) fn follow(&self) -> watch::Receiver<()> {
+    pub fn follow(&self) -> watch::Receiver<()> {
         self.touched.subscribe()
     }
 }

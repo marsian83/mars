@@ -103,7 +103,8 @@ impl Window {
         };
         let window = WindowState::after(self.published, seen);
         self.published = Some(window);
-        ctx.state(settings_window::TOPIC, window.to_value());
+        let started = self.watched.as_ref().and_then(Watched::started_pid);
+        ctx.state(settings_window::TOPIC, window.to_value(started));
     }
 
     fn handle(&mut self, ctx: &Ctx, cmd: Cmd) {

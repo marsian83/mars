@@ -88,7 +88,7 @@ impl Lens {
             .await
             .map_err(|e| failed(&e))?;
         let path = self.dir.join(format!("screen-{}.ppm", self.generation));
-        let shot = match shot::take(&path).await {
+        let shot = match shot::take(&self.ctx.hub, &path).await {
             Ok(shot) => Arc::new(shot),
             Err(error) => {
                 self.ctx.hub.tell(

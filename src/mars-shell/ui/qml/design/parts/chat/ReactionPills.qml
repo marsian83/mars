@@ -84,7 +84,7 @@ Flow {
             readonly property bool mine: !!modelData.mine
             implicitWidth: label.implicitWidth + 2 * pills.padX
             implicitHeight: label.implicitHeight + 2 * pills.padY
-            radius: height / 2
+            radius: Tokens.pillCorner(height)
             color: mine ? Theme.alpha(Theme.accent, pills.mineAlpha)
                         : Theme.alpha(Theme.fg, Tokens.fill + (hover.hovered && pills.answerable ? Tokens.hover : 0))
             border.width: 1

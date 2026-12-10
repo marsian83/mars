@@ -25,14 +25,16 @@ Item {
 
     RoundedBox {
         anchors.fill: parent
-        radius: Tokens.control
+        Concentric.minimum: Tokens.control
+        radius: Concentric.largest
         visible: !cellItem.selected
         color: hover.hovered ? Theme.alpha(Theme.fg, Tokens.hoverBare) : Theme.alpha(Theme.fg, 0)
         Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
     }
     RoundedBox {
         anchors.fill: parent
-        radius: Tokens.control
+        Concentric.minimum: Tokens.control
+        radius: Concentric.largest
         visible: cellItem.selected
         color: Theme.alpha(Theme.fg, Tokens.selected)
     }

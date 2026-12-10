@@ -7,11 +7,11 @@ use crate::hub::Hub;
 use crate::mailbox::{CANCELED, CmdError};
 use crate::util::wire_path;
 
-pub(crate) const PICK: &str = "files.pick";
+pub const PICK: &str = "files.pick";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum PickMode {
+pub enum PickMode {
     #[default]
     Open,
     Save,
@@ -21,20 +21,20 @@ pub(crate) enum PickMode {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum Pattern {
+pub enum Pattern {
     Glob(String),
     Mime(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Filter {
+pub struct Filter {
     pub name: String,
     pub patterns: Vec<Pattern>,
 }
 
 impl Filter {
     #[must_use]
-    pub(crate) fn of_globs(name: &str, globs: &[&str]) -> Filter {
+    pub fn of_globs(name: &str, globs: &[&str]) -> Filter {
         let patterns = globs.iter().map(|glob| Pattern::Glob(glob.to_string()));
         Filter {
             name: name.to_string(),
@@ -43,7 +43,7 @@ impl Filter {
     }
 
     #[must_use]
-    pub(crate) fn of_mime_types(name: &str, types: &[&str]) -> Filter {
+    pub fn of_mime_types(name: &str, types: &[&str]) -> Filter {
         let patterns = types.iter().map(|mime| Pattern::Mime(mime.to_string()));
         Filter {
             name: name.to_string(),
@@ -54,7 +54,7 @@ impl Filter {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub(crate) struct AskingApp {
+pub struct AskingApp {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -65,7 +65,7 @@ pub(crate) struct AskingApp {
 
 impl AskingApp {
     #[must_use]
-    pub(crate) fn of_the_shell(name: &str, icon: &str) -> AskingApp {
+    pub fn of_the_shell(name: &str, icon: &str) -> AskingApp {
         AskingApp {
             id: None,
             name: name.to_string(),
@@ -74,7 +74,7 @@ impl AskingApp {
     }
 
     #[must_use]
-    pub(crate) fn of_id(id: &str) -> AskingApp {
+    pub fn of_id(id: &str) -> AskingApp {
         AskingApp {
             id: (!id.is_empty()).then(|| id.to_string()),
             ..AskingApp::default()
@@ -83,7 +83,7 @@ impl AskingApp {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Choice(
+pub struct Choice(
     pub String,
     pub String,
     pub Vec<(String, String)>,
@@ -115,7 +115,7 @@ fn first_of_each_id(entries: Vec<(String, String)>, most: usize) -> Vec<(String,
 
 impl Choice {
     #[must_use]
-    pub(crate) fn offered(choices: Vec<Choice>) -> Vec<Choice> {
+    pub fn offered(choices: Vec<Choice>) -> Vec<Choice> {
         let named = choices.into_iter().map(|choice| (choice.0.clone(), choice));
         let mut seen = std::collections::HashSet::new();
         named
@@ -154,7 +154,7 @@ impl Choice {
     }
 
     #[must_use]
-    pub(crate) fn answered(&self, picked: &[(String, String)]) -> (String, String) {
+    pub fn answered(&self, picked: &[(String, String)]) -> (String, String) {
         let value = picked
             .iter()
             .find(|(id, value)| *id == self.0 && self.takes(value))
@@ -163,7 +163,7 @@ impl Choice {
     }
 
     #[must_use]
-    pub(crate) fn shown(&self) -> Value {
+    pub fn shown(&self) -> Value {
         let options = self
             .2
             .iter()
@@ -178,7 +178,7 @@ impl Choice {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct PickArgs {
+pub struct PickArgs {
     pub mode: PickMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<String>,
@@ -217,7 +217,7 @@ pub(crate) struct PickArgs {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct PickAnswer {
+pub struct PickAnswer {
     #[serde(with = "wire_path::many")]
     pub paths: Vec<PathBuf>,
     #[serde(default)]
@@ -226,7 +226,7 @@ pub(crate) struct PickAnswer {
     pub choices: Vec<(String, String)>,
 }
 
-pub(crate) struct Ask<'a> {
+pub struct Ask<'a> {
     pub app: AskingApp,
     pub key: &'a str,
     pub title: &'a str,
@@ -250,7 +250,7 @@ impl Ask<'_> {
     }
 }
 
-pub(crate) async fn picked(hub: &Hub, args: &PickArgs) -> Result<PickAnswer, CmdError> {
+pub async fn picked(hub: &Hub, args: &PickArgs) -> Result<PickAnswer, CmdError> {
     let args = serde_json::to_value(args)
         .map_err(|error| CmdError::bad_request(format!("{PICK}: {error}")))?;
     let answer = hub
@@ -261,7 +261,7 @@ pub(crate) async fn picked(hub: &Hub, args: &PickArgs) -> Result<PickAnswer, Cmd
         .map_err(|error| CmdError::new("internal", format!("{PICK} answered: {error}")))
 }
 
-pub(crate) async fn files_chosen(hub: &Hub, ask: &Ask<'_>) -> Result<Vec<PathBuf>, CmdError> {
+pub async fn files_chosen(hub: &Hub, ask: &Ask<'_>) -> Result<Vec<PathBuf>, CmdError> {
     match picked(hub, &ask.pick()).await {
         Ok(answer) => Ok(answer.paths),
         Err(error) if error.code == CANCELED => Ok(Vec::new()),

@@ -134,7 +134,9 @@ async fn in_new_scope(command: Command, app_scope: &AppScope) -> Result<(), AppS
     let manager = UserManager::shared()
         .await
         .map_err(|error| AppStartError::Scope(error.into()))?;
-    app_scope::spawn_in_new_scope(command, app_scope, manager).await
+    let child = app_scope::spawn_in_new_scope(command, app_scope, manager).await?;
+    util::reaped_when_done(child);
+    Ok(())
 }
 
 fn home_dir() -> Option<PathBuf> {

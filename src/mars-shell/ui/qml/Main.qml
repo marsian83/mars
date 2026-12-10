@@ -51,6 +51,13 @@ QtObject {
                 output: modelData
             }
         },
+        Instantiator {
+            model: Shell.outputs
+            delegate: PrivacyCorner {
+                required property string modelData
+                output: modelData
+            }
+        },
         Topic {
             name: "ui"
             onEvent: (name, data) => {
@@ -95,6 +102,7 @@ QtObject {
         PanelSlot { name: "vpn"; Vpn {} },
         PanelSlot { name: "devices"; Devices {} },
         PanelSlot { name: "fileops"; FileJobs {} },
+        PanelSlot { name: "privacy"; Privacy {} },
         ShelfWhileDragging {},
         PanelSlot { name: "claude"; Claude {} },
         PanelSlot { name: "claude-popup"; warm: true; ClaudePopup {} },

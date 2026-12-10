@@ -32,20 +32,20 @@ hl.bind("SUPER + COMMA", dsp.exec_cmd("mars-shell send notifications dismiss-lat
 hl.bind("SUPER + SHIFT + COMMA", dsp.exec_cmd("mars-shell send notifications dismiss-all"), { id = "shell.dismiss-all-notifications", description = "Dismiss all notifications", demo = "dismiss-all" })
 
 mars_bind_group("Capture")
-hl.bind("CTRL + SHIFT + ALT + PRINT", dsp.exec_cmd("pkill hyprpicker || hyprpicker -a"), { id = "capture.pick-color", description = "Pick a color", demo = "color-pick" })
+hl.bind("CTRL + SHIFT + ALT + PRINT", dsp.exec_cmd("mars-shell pick-color"), { id = "capture.pick-color", description = "Pick a color", demo = "color-pick" })
 
 -- Screen freezes while you pick; pressing again cancels instead of starting another.
-hl.bind("PRINT", dsp.exec_cmd("mars-screenshot region"), { id = "capture.region", description = "Screenshot region", demo = "shot-region" })
-hl.bind("CTRL + PRINT", dsp.exec_cmd("mars-screenshot region --clipboard"), { id = "capture.region-to-clipboard", description = "Screenshot region to clipboard", demo = "shot-region-copy" })
+hl.bind("PRINT", dsp.exec_cmd("mars-shell screenshot region"), { id = "capture.region", description = "Screenshot region", demo = "shot-region" })
+hl.bind("CTRL + PRINT", dsp.exec_cmd("mars-shell screenshot region --clipboard"), { id = "capture.region-to-clipboard", description = "Screenshot region to clipboard", demo = "shot-region-copy" })
 
-hl.bind("SUPER + PRINT", dsp.exec_cmd("mars-screenshot window"), { id = "capture.window", description = "Screenshot window", demo = "shot-window" })
-hl.bind("CTRL + SUPER + PRINT", dsp.exec_cmd("mars-screenshot window --clipboard"),
+hl.bind("SUPER + PRINT", dsp.exec_cmd("mars-shell screenshot window"), { id = "capture.window", description = "Screenshot window", demo = "shot-window" })
+hl.bind("CTRL + SUPER + PRINT", dsp.exec_cmd("mars-shell screenshot window --clipboard"),
     { id = "capture.window-to-clipboard", description = "Screenshot window to clipboard", demo = "shot-window-copy" })
 
-hl.bind("SHIFT + PRINT", dsp.exec_cmd("mars-toggle-screen-record"), { id = "capture.record", description = "Record the screen", demo = "record" })
-hl.bind("CTRL + SHIFT + PRINT", dsp.exec_cmd("mars-toggle-screen-record --clipboard"), { id = "capture.record-to-clipboard", description = "Record the screen to clipboard", demo = "record-copy" })
+hl.bind("SHIFT + PRINT", dsp.exec_cmd("mars-shell record"), { id = "capture.record", description = "Record the screen", demo = "record" })
+hl.bind("CTRL + SHIFT + PRINT", dsp.exec_cmd("mars-shell record --clipboard"), { id = "capture.record-to-clipboard", description = "Record the screen to clipboard", demo = "record-copy" })
 
--- hl.bind("SUPER + SHIFT + PRINT", dsp.exec_cmd("mars-toggle-screen-record"))
+-- hl.bind("SUPER + SHIFT + PRINT", dsp.exec_cmd("mars-shell record"))
 
 mars_bind_group("Shell")
 hl.bind("SUPER + V", dsp.exec_cmd("mars-shell toggle clipboard"), { id = "shell.clipboard", description = "Clipboard history", demo = "clipboard" })

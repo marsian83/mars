@@ -7,7 +7,7 @@ const LINE_END: char = '\n';
 const CUT_MARK: char = '…';
 
 #[must_use]
-pub(crate) fn process_name(proc_root: &Path, pid: u32) -> String {
+pub fn process_name(proc_root: &Path, pid: u32) -> String {
     let process = proc_root.join(pid.to_string());
     let kernel_name = fs::read_to_string(process.join("comm"))
         .map(|name| name.trim_end_matches(LINE_END).to_string())

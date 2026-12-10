@@ -13,7 +13,7 @@ use super::topic::{Topic, snapshot};
 use crate::mailbox::{Caller, Cmd, Mailbox, Reply};
 use crate::options::Profile;
 
-pub(crate) type Shown = Arc<BTreeSet<String>>;
+pub type Shown = Arc<BTreeSet<String>>;
 
 pub(super) struct Inner {
     pub(super) session: String,

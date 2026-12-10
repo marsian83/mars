@@ -40,7 +40,6 @@ InsetCard {
             visible: !card.wide && card.media.still !== ""
             width: visible ? Tokens.messageLinkThumb : 0
             height: width
-            radius: Tokens.small
             source: visible ? "file://" + card.media.still : ""
         }
         CardWords {

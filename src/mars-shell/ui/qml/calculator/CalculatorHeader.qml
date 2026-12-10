@@ -31,7 +31,6 @@ Item {
             visible: header.historyButton
             width: Tokens.buttonHeight
             height: Tokens.buttonHeight
-            corner: Tokens.control
             glyph: Tokens.glyphHistory
             glyphAlpha: Tokens.secondaryAlpha
             tip: "History"

@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use runner::Runner;
 
-pub(super) struct History;
+pub struct History;
 
 impl Module for History {
     fn id(&self) -> &'static str {

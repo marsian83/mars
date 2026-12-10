@@ -1,3 +1,6 @@
+use std::fs;
+use std::path::Path;
+
 use serde_json::Value;
 use serde_json::json;
 
@@ -25,21 +28,43 @@ const SWITCHES: [&str; 6] = [
 const RENDER_SCALES: [f64; 3] = [0.5, 0.67, 0.77];
 const SCALE_TOLERANCE: f64 = 0.001;
 const OVERLAY_PROGRAM: &str = "mangohud";
+const INSTALLED_PACKAGES: &str = "var/lib/pacman/local";
+const STEAM_PACKAGE: &str = "steam";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Installed {
-    upscaler: bool,
-    overlay: bool,
+    pub(super) steam: bool,
+    pub(super) upscaler: bool,
+    pub(super) overlay: bool,
 }
 
 impl Installed {
     #[must_use]
     pub(super) fn on_this_machine() -> Installed {
+        let sysroot = util::system_root();
         Installed {
-            upscaler: steam_play::ge_proton(&util::system_root()).is_some(),
+            steam: has_package(&sysroot, STEAM_PACKAGE),
+            upscaler: steam_play::ge_proton(&sysroot).is_some(),
             overlay: util::which(OVERLAY_PROGRAM).is_some(),
         }
     }
+}
+
+fn has_package(sysroot: &Path, wanted: &str) -> bool {
+    let Ok(folders) = fs::read_dir(sysroot.join(INSTALLED_PACKAGES)) else {
+        return false;
+    };
+    folders.flatten().any(|folder| {
+        folder
+            .file_name()
+            .to_str()
+            .and_then(package_name)
+            .is_some_and(|name| name == wanted)
+    })
+}
+
+fn package_name(folder: &str) -> Option<&str> {
+    folder.rsplitn(3, '-').nth(2)
 }
 
 pub(super) fn entries(args: &Value) -> Result<Vec<(&'static str, Entry)>, CmdError> {
@@ -91,6 +116,7 @@ pub(super) fn state(choices: &GameModeSetting, game: Option<&str>, installed: In
         },
         "upscaler_installed": installed.upscaler,
         "overlay_installed": installed.overlay,
+        "steam_installed": installed.steam,
     })
 }
 
@@ -115,6 +141,18 @@ mod tests {
         assert_eq!(playing["holds_notifications"], true);
         assert_eq!(playing["mutes_clicks"], false);
         assert_eq!(playing["performance"], false);
+    }
+
+    #[test]
+    fn a_package_folder_is_its_name_then_version_and_release() {
+        assert_eq!(package_name("steam-1.0.0.85-1"), Some("steam"));
+        assert_eq!(
+            package_name("steam-native-runtime-1.0.0.75-2"),
+            Some("steam-native-runtime")
+        );
+        assert_eq!(package_name("lib32-mesa-1:25.1.0-1"), Some("lib32-mesa"));
+        assert_eq!(package_name("steam-1.0"), None);
+        assert_eq!(package_name("ALPM_DB_VERSION"), None);
     }
 
     #[test]

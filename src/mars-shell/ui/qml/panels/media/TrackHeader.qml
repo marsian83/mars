@@ -36,8 +36,7 @@ Row {
 
             Shadow {
                 card: artBox
-                Concentric.minimum: Tokens.control
-                radius: Concentric.largest
+                radius: picture.radius
                 room: Tokens.shadowArtRoom
                 layers: {
                     const low = Tokens.shadowArtLow[0], high = Tokens.shadowArt[0], l = lifted.value
@@ -46,7 +45,7 @@ Row {
             }
             RoundedBox {
                 anchors.fill: parent
-                Concentric.minimum: Tokens.control
+                Concentric.minimum: Tokens.small
                 color: Theme.alpha(Theme.fg, Tokens.fill)
             }
             Glyph {
@@ -59,7 +58,7 @@ Row {
             RoundImage {
                 id: picture
                 anchors.fill: parent
-                Concentric.minimum: Tokens.control
+                Concentric.minimum: Tokens.small
                 radius: Concentric.largest
                 source: header.cover
             }

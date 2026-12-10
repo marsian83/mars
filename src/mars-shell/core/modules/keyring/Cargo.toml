@@ -1,0 +1,27 @@
+[package]
+name = "mars-core-keyring"
+description = "mars-core's keyring module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+aes.workspace = true
+anyhow.workspace = true
+cbc.workspace = true
+futures-util.workspace = true
+hkdf.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+num-bigint.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

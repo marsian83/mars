@@ -9,9 +9,10 @@ Item {
     property bool padded: false
     property bool blurred: true
     property real corner: Tokens.card
+    property real defaultCorner: Tokens.defaultCard
     property real ground: Tokens.glassAlpha
     property real inset: padded ? Tokens.pad : 0
-    readonly property real radius: pill ? shownHeight / 2 : corner
+    readonly property real radius: pill ? shownHeight / 2 : Tokens.heldCorner(corner, defaultCorner, Math.min(shownWidth, shownHeight))
     readonly property int hairline: 1
     default property alias content: inner.data
     property alias backdrop: backdropHolder.data
@@ -75,6 +76,7 @@ Item {
         width: glass.shownWidth
         height: glass.shownHeight
         Concentric.radius: glass.radius
+        Concentric.defaultRadius: glass.pill ? glass.radius : glass.defaultCorner
 
         Shadow {
             card: cardFace
@@ -86,6 +88,7 @@ Item {
         GlassFace {
             anchors.fill: parent
             radius: glass.radius
+            defaultRadius: glass.pill ? glass.radius : glass.defaultCorner
             ground: glass.ground
             hairline: glass.hairline
             blurred: glass.blurred

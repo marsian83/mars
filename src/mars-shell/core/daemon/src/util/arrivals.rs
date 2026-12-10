@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::watch;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Arrival {
+pub struct Arrival {
     pub folder: PathBuf,
     pub name: String,
     pub job: String,
@@ -19,7 +19,7 @@ struct Shared {
 }
 
 #[derive(Clone)]
-pub(crate) struct ArrivalBoard {
+pub struct ArrivalBoard {
     shared: Arc<Shared>,
 }
 
@@ -35,7 +35,7 @@ impl Default for ArrivalBoard {
 }
 
 impl ArrivalBoard {
-    pub(crate) fn set(&self, arrivals: Vec<Arrival>) {
+    pub fn set(&self, arrivals: Vec<Arrival>) {
         let mut current = self.lock();
         if *current == arrivals {
             return;
@@ -46,7 +46,7 @@ impl ArrivalBoard {
     }
 
     #[must_use]
-    pub(crate) fn in_folder(&self, folder: &Path) -> Vec<Arrival> {
+    pub fn in_folder(&self, folder: &Path) -> Vec<Arrival> {
         self.lock()
             .iter()
             .filter(|arrival| arrival.folder == folder)
@@ -55,7 +55,7 @@ impl ArrivalBoard {
     }
 
     #[must_use]
-    pub(crate) fn subscribe(&self) -> watch::Receiver<()> {
+    pub fn subscribe(&self) -> watch::Receiver<()> {
         self.shared.changes.subscribe()
     }
 
@@ -68,7 +68,7 @@ impl ArrivalBoard {
 }
 
 #[must_use]
-pub(crate) fn only_fractions_moved(was: &[Arrival], now: &[Arrival]) -> bool {
+pub fn only_fractions_moved(was: &[Arrival], now: &[Arrival]) -> bool {
     was.len() == now.len()
         && was.iter().zip(now).all(|(was, now)| {
             was.folder == now.folder
@@ -80,17 +80,17 @@ pub(crate) fn only_fractions_moved(was: &[Arrival], now: &[Arrival]) -> bool {
 }
 
 #[must_use]
-pub(crate) fn part_name(name: &str, job: &str) -> String {
+pub fn part_name(name: &str, job: &str) -> String {
     format!(".{name}{PART_MARK}{job}")
 }
 
 #[must_use]
-pub(crate) fn arriving_name(temp: &str) -> Option<(&str, &str)> {
+pub fn arriving_name(temp: &str) -> Option<(&str, &str)> {
     let (name, job) = temp.strip_prefix('.')?.rsplit_once(PART_MARK)?;
     (!name.is_empty() && !job.is_empty()).then_some((name, job))
 }
 
-pub(crate) const PART_MARK: &str = ".mars-part-";
+pub const PART_MARK: &str = ".mars-part-";
 
 #[cfg(test)]
 mod tests {

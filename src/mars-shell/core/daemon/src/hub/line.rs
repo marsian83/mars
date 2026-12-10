@@ -4,6 +4,7 @@ use mars_core_proto::FromCore;
 
 pub(super) type Line = Arc<[u8]>;
 
-pub(crate) fn line(msg: &FromCore) -> Line {
+#[must_use]
+pub fn line(msg: &FromCore) -> Line {
     msg.to_line().into()
 }

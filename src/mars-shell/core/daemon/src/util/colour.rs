@@ -4,7 +4,7 @@ const ONE_SIXTH: f64 = 1.0 / 6.0;
 const TWO_THIRDS: f64 = 2.0 / 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Rgba {
+pub struct Rgba {
     pub red: u8,
     pub green: u8,
     pub blue: u8,
@@ -12,7 +12,7 @@ pub(crate) struct Rgba {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Hls {
+pub struct Hls {
     pub hue: f64,
     pub lightness: f64,
     pub saturation: f64,
@@ -20,7 +20,7 @@ pub(crate) struct Hls {
 
 impl Rgba {
     #[must_use]
-    pub(crate) fn from_hex(text: &str) -> Option<Rgba> {
+    pub fn from_hex(text: &str) -> Option<Rgba> {
         let digits = text.strip_prefix('#')?;
         if !digits.is_ascii() || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
             return None;
@@ -49,35 +49,35 @@ impl Rgba {
     }
 
     #[must_use]
-    pub(crate) fn from_rrggbb(text: &str) -> Option<Rgba> {
+    pub fn from_rrggbb(text: &str) -> Option<Rgba> {
         (text.len() == "#RRGGBB".len())
             .then(|| Rgba::from_hex(text))
             .flatten()
     }
 
     #[must_use]
-    pub(crate) fn is_opaque(self) -> bool {
+    pub fn is_opaque(self) -> bool {
         self.alpha == u8::MAX
     }
 
     #[must_use]
-    pub(crate) fn units(self) -> [f64; 3] {
+    pub fn units(self) -> [f64; 3] {
         [self.red, self.green, self.blue].map(|channel| f64::from(channel) / CHANNEL_MAX)
     }
 
     #[must_use]
-    pub(crate) fn alpha_unit(self) -> f64 {
+    pub fn alpha_unit(self) -> f64 {
         f64::from(self.alpha) / CHANNEL_MAX
     }
 
     #[must_use]
-    pub(crate) fn hex(self) -> String {
+    pub fn hex(self) -> String {
         hex([self.red, self.green, self.blue])
     }
 }
 
 #[must_use]
-pub(crate) fn hex(rgb: [u8; 3]) -> String {
+pub fn hex(rgb: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
 }
 
@@ -86,7 +86,7 @@ pub(crate) fn hex(rgb: [u8; 3]) -> String {
     reason = "max and min are one of the channels themselves, compared as colorsys does"
 )]
 #[must_use]
-pub(crate) fn hls_of(rgb: [f64; 3]) -> Hls {
+pub fn hls_of(rgb: [f64; 3]) -> Hls {
     let [r, g, b] = rgb;
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
@@ -134,7 +134,7 @@ fn channel(m1: f64, m2: f64, hue: f64) -> f64 {
 }
 
 #[must_use]
-pub(crate) fn rgb_of(hls: Hls) -> [f64; 3] {
+pub fn rgb_of(hls: Hls) -> [f64; 3] {
     let Hls {
         hue,
         lightness: l,

@@ -6,7 +6,7 @@ use super::bus_call::{self, CallError, Target};
 use super::file_uri;
 use crate::options::Profile;
 
-pub(crate) const PATH: &str = "/org/freedesktop/FileManager1";
+pub const PATH: &str = "/org/freedesktop/FileManager1";
 const LIVE_NAME: &str = "org.freedesktop.FileManager1";
 const DEV_NAME: &str = "org.mars.DevFileManager1";
 const INTERFACE: &str = "org.freedesktop.FileManager1";
@@ -14,24 +14,20 @@ const SHOW_ITEMS: &str = "ShowItems";
 const ANSWER_WITHIN: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
-pub(crate) enum ShowError {
+pub enum ShowError {
     NoFileManager,
     Failed(CallError),
 }
 
 #[must_use]
-pub(crate) fn bus_name(profile: Profile) -> &'static str {
+pub fn bus_name(profile: Profile) -> &'static str {
     match profile {
         Profile::Live => LIVE_NAME,
         Profile::Dev | Profile::Test => DEV_NAME,
     }
 }
 
-pub(crate) async fn show_item(
-    name: &str,
-    file: &Path,
-    token: Option<&str>,
-) -> Result<(), ShowError> {
+pub async fn show_item(name: &str, file: &Path, token: Option<&str>) -> Result<(), ShowError> {
     let session = activatable_app::session()
         .await
         .map_err(|error| ShowError::Failed(error.into()))?;

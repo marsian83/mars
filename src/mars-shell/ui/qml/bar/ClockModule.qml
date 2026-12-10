@@ -12,7 +12,7 @@ Item {
 
     Tint {
         anchors.fill: parent
-        Concentric.minimum: Tokens.small
+        Concentric.minimum: Tokens.smallCorner(height)
         level: clockMouse.containsMouse ? Tokens.hoverBare : 0
     }
     ClockLine {

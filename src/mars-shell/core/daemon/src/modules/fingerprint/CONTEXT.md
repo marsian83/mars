@@ -72,7 +72,8 @@ At start: one sysfs scan and one netlink socket (USB add/remove uevents rescan; 
 subsystems' messages are skipped on their bytes, util/CONTEXT.md "Kernel uevents"). libfprint's
 hwdb is parsed once and again only when its mtime changes. fprintd is activated only while the
 page follows `fingerprint` with a reader listed, while the unlock prompt shows with a reader
-listed, the switch on and the lid open, by PAM, or once when a reader only fprintd can confirm
+listed, the switch on and the lid open, by PAM, as a touch is offered
+to an administrator prompt (`offer_touch`), or once when a reader only fprintd can confirm
 is detected (Reader listing). No reader: never. The lid's
 evdev node (the input device whose `capabilities/sw` has SW_LID) is open only while the prompt
 wants the reader, opened before the lid state is read so a change between the two isn't lost.
@@ -122,7 +123,10 @@ are never listed. `maker` is the device's sysfs `manufacturer`, else null. Paths
   caller runs under the user's `user@UID.service` (mars-core does) or that session's scope. The
   flag it writes names mars-core's pid and pidfd id, and the gate takes it only in a polkit helper
   started for a connection from that same process: the socket must be asked from mars-core
-  itself, never a helper process. The answer is waited for 4 s at most: the gate takes the flag
+  itself, never a helper process. While that answer is on its way `offer_touch` also wakes
+  fprintd (a call with no reply waited for): it exits after 30 s unused and takes 0.5 s or more
+  to start, which the prompt would otherwise spend after PAM reached pam_fprintd. A refused offer
+  woke it for nothing, and it exits again by itself. The answer is waited for 4 s at most: the gate takes the flag
   only while it is 10 s fresh, so the conversation the polkit module opens next must start well
   inside that.
 

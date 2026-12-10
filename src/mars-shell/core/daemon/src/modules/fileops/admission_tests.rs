@@ -6,7 +6,7 @@ use super::commands;
 use super::job::{JobKind, Request};
 use super::mounts::FILE_SYSTEM_LIMIT;
 use super::tests::Scratch;
-use crate::util::dead_mount::DeadMount;
+use mars_core_testkit::DeadMount;
 
 fn empty_one(trash: PathBuf) -> Request {
     Request {

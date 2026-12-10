@@ -9,6 +9,8 @@ SettingsPage {
     readonly property var selected: cameras.find(entry => entry.key === camera.selected) ?? null
     readonly property bool hasCamera: selected !== null
     readonly property bool effectsOn: !!selected?.effects
+    readonly property string framing: selected?.framing ?? "off"
+    readonly property var flags: camera.flags ?? ({})
     readonly property bool powerKnown: camera.usage?.watts !== null && camera.usage?.watts !== undefined
     readonly property var presets: camera.presets ?? []
     readonly property var ranges: camera.ranges ?? ({})
@@ -113,11 +115,24 @@ SettingsPage {
         }
         SettingsRow {
             title: "Effects"
-            sub: page.effectsOn ? "Your look and noise reduction, for every app" : "Off: apps get the camera’s own picture"
+            sub: !page.effectsOn ? "Off: apps get the camera’s own picture"
+                : page.framing === "on" ? "Your look, noise reduction and Auto framing, for every app"
+                : "Your look and noise reduction, for every app"
             trail: Component {
                 Switch {
-                    checked: !!page.selected?.effects
+                    checked: !!page.flags.effects
                     act: (on, done) => page.runFor("camera.effects", "camera.set", { effects: on }, done)
+                }
+            }
+        }
+        SettingsRow {
+            enabled: page.effectsOn && page.framing !== "unavailable"
+            title: "Auto framing"
+            sub: page.framing === "unavailable" ? "Not available: its face finder isn’t installed" : "Keeps the people in view centred, slowly panning and zooming"
+            trail: Component {
+                Switch {
+                    checked: page.framing !== "unavailable" && !!page.flags.framing
+                    act: (on, done) => page.runFor("camera.framing", "camera.set", { framing: on }, done)
                 }
             }
         }
@@ -176,7 +191,7 @@ SettingsPage {
             sub: "Flips the picture left to right, for every app"
             trail: Component {
                 Switch {
-                    checked: !!page.camera.mirror
+                    checked: !!page.flags.mirror
                     act: (on, done) => page.runFor("camera.mirror", "camera.set", { mirror: on }, done)
                 }
             }

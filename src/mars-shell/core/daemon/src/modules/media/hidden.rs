@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fs;
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -7,6 +6,7 @@ use tokio::time::Instant;
 use super::mpris;
 use super::streams::Stream;
 use super::text;
+use crate::util::process_stat;
 
 const KEY_PREFIX: &str = "stream:";
 const ANCESTRY_STEPS: usize = 16;
@@ -53,9 +53,7 @@ fn descends(pid: u32, ancestor: u32, parent_of: &impl Fn(u32) -> Option<u32>) ->
 
 #[must_use]
 pub(super) fn parent_in_proc(pid: u32) -> Option<u32> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, after_name) = stat.rsplit_once(')')?;
-    after_name.split_whitespace().nth(1)?.parse().ok()
+    process_stat::of(pid).map(|stat| stat.parent)
 }
 
 fn by_process(endpoints: &[Endpoint]) -> Vec<(u32, Vec<&Endpoint>)> {

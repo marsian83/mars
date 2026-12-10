@@ -6,6 +6,17 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+mars-core-kit.workspace = true
+mars-core-clipboard.workspace = true
+mars-core-history.workspace = true
+mars-core-inbox.workspace = true
+mars-core-keyring.workspace = true
+mars-core-media.workspace = true
+mars-core-secureboot.workspace = true
+mars-core-startup.workspace = true
+mars-core-users.workspace = true
+mars-core-vpn.workspace = true
+mars-core-wifi.workspace = true
 mars-core-proto.workspace = true
 mars-fetch.workspace = true
 mars-picture.workspace = true
@@ -46,6 +57,7 @@ harfrust.workspace = true
 xkbcommon.workspace = true
 
 [dev-dependencies]
+mars-core-testkit.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::io;
 use std::os::fd::OwnedFd;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,11 +21,46 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use super::lines::read_line;
 use super::placed_in_background;
 
-pub(crate) const SUBCOMMAND: &str = "helper";
+pub const SUBCOMMAND: &str = "helper";
+pub const TEST_CHILD: &str = "MARS_CORE_TEST_HELPER";
+const TEST_CHILD_TEST: &str = "helper_child";
+const THIS_PROGRAM: &str = "/proc/self/exe";
 const SCOPE_PREFIX: &str = "mars-core-helper";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Program {
+    Core,
+    TestBinary,
+}
+
+impl Program {
+    fn command(self) -> Command {
+        let mut command = Command::new(THIS_PROGRAM);
+        match self {
+            Program::Core => command.arg0("mars-core").arg(SUBCOMMAND),
+            Program::TestBinary => command
+                .args([TEST_CHILD_TEST, "--exact", "--nocapture", "-q"])
+                .env(TEST_CHILD, "1"),
+        };
+        command
+    }
+
+    fn placement(self) -> Placement {
+        match self {
+            Program::Core => Placement::InBackground,
+            Program::TestBinary => Placement::WithItsParent,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    InBackground,
+    WithItsParent,
+}
+
 #[derive(Debug)]
-pub(crate) enum Reply {
+pub enum Reply {
     Note(Value),
     Done(Value),
     Failed(Failure),
@@ -32,13 +68,13 @@ pub(crate) enum Reply {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Failure {
+pub struct Failure {
     pub code: String,
     pub msg: String,
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum HelperError {
+pub enum HelperError {
     #[error("starting a helper: {0}")]
     Spawn(#[from] io::Error),
     #[error("the helper stopped")]
@@ -66,32 +102,43 @@ enum Lifetime {
 }
 
 #[derive(Clone)]
-pub(crate) struct Helper {
+pub struct Helper {
     ops: UnboundedSender<Op>,
     pidfd: Arc<OwnedFd>,
     pid: u32,
     ids: Arc<AtomicU64>,
 }
 
-pub(crate) struct Call {
+pub struct Call {
     id: u64,
     replies: UnboundedReceiver<Reply>,
     helper: Helper,
 }
 
 impl Helper {
-    pub(crate) fn spawn(idle: Duration) -> Result<Helper, HelperError> {
-        Helper::start(helper_command(), Lifetime::EndsWithCoreOrIdle(idle), None)
+    pub fn spawn(program: Program, idle: Duration) -> Result<Helper, HelperError> {
+        Helper::start(
+            program.command(),
+            program.placement(),
+            Lifetime::EndsWithCoreOrIdle(idle),
+            None,
+        )
     }
 
-    pub(crate) fn spawn_program(path: &Path, args: &[&str]) -> Result<Helper, HelperError> {
+    pub fn spawn_program(path: &Path, args: &[&str]) -> Result<Helper, HelperError> {
         let mut command = Command::new(path);
         command.args(args);
-        Helper::start(command, Lifetime::EndsWhenInputCloses, None)
+        Helper::start(
+            command,
+            Placement::InBackground,
+            Lifetime::EndsWhenInputCloses,
+            None,
+        )
     }
 
     fn start(
         mut command: Command,
+        placement: Placement,
         lifetime: Lifetime,
         home: Option<Box<dyn Home>>,
     ) -> Result<Helper, HelperError> {
@@ -125,7 +172,7 @@ impl Helper {
             idle,
             home,
         };
-        tokio::spawn(running.run(pid));
+        tokio::spawn(running.run(pid, placement));
         Ok(Helper {
             ops,
             pidfd: Arc::new(pidfd),
@@ -134,7 +181,7 @@ impl Helper {
         })
     }
 
-    pub(crate) fn call(&self, op: &str, args: Value) -> Result<Call, HelperError> {
+    pub fn call(&self, op: &str, args: Value) -> Result<Call, HelperError> {
         let id = self.ids.fetch_add(1, Ordering::Relaxed);
         let (replies, received) = mpsc::unbounded_channel();
         let line = Down::Call {
@@ -153,11 +200,11 @@ impl Helper {
         })
     }
 
-    pub(crate) fn close_input(&self) {
+    pub fn close_input(&self) {
         self.ops.send(Op::CloseInput).ok();
     }
 
-    pub(crate) fn kill(&self) {
+    pub fn kill(&self) {
         if let Err(error) = rustix::process::pidfd_send_signal(&*self.pidfd, Signal::KILL)
             && error != rustix::io::Errno::SRCH
         {
@@ -165,9 +212,8 @@ impl Helper {
         }
     }
 
-    #[cfg(test)]
     #[must_use]
-    pub(crate) fn pid(&self) -> u32 {
+    pub fn pid(&self) -> u32 {
         self.pid
     }
 
@@ -177,11 +223,11 @@ impl Helper {
 }
 
 impl Call {
-    pub(crate) async fn next(&mut self) -> Reply {
+    pub async fn next(&mut self) -> Reply {
         self.replies.recv().await.unwrap_or(Reply::Gone)
     }
 
-    pub(crate) async fn answer(mut self) -> Result<Value, HelperError> {
+    pub async fn answer(mut self) -> Result<Value, HelperError> {
         loop {
             match self.next().await {
                 Reply::Note(_) => {}
@@ -192,7 +238,7 @@ impl Call {
         }
     }
 
-    pub(crate) async fn answer_within(mut self, quiet: Duration) -> Result<Value, HelperError> {
+    pub async fn answer_within(mut self, quiet: Duration) -> Result<Value, HelperError> {
         loop {
             match self.next_within(quiet).await? {
                 Reply::Note(_) => {}
@@ -203,7 +249,7 @@ impl Call {
         }
     }
 
-    pub(crate) async fn next_within(&mut self, quiet: Duration) -> Result<Reply, HelperError> {
+    pub async fn next_within(&mut self, quiet: Duration) -> Result<Reply, HelperError> {
         if let Ok(reply) = tokio::time::timeout(quiet, self.next()).await {
             return Ok(reply);
         }
@@ -217,7 +263,7 @@ impl Call {
     }
 
     #[must_use]
-    pub(crate) fn teller(&self) -> Teller {
+    pub fn teller(&self) -> Teller {
         Teller {
             id: self.id,
             helper: self.helper.clone(),
@@ -225,25 +271,25 @@ impl Call {
     }
 
     #[must_use]
-    pub(crate) fn helper(&self) -> &Helper {
+    pub fn helper(&self) -> &Helper {
         &self.helper
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct Teller {
+pub struct Teller {
     id: u64,
     helper: Helper,
 }
 
 impl Teller {
-    pub(crate) fn tell(&self, body: Value) {
+    pub fn tell(&self, body: Value) {
         let line = Down::Tell { id: self.id, body }.encode();
         self.helper.ops.send(Op::Tell(line)).ok();
     }
 
     #[must_use]
-    pub(crate) fn helper(&self) -> &Helper {
+    pub fn helper(&self) -> &Helper {
         &self.helper
     }
 }
@@ -276,8 +322,9 @@ impl<K: Eq + Hash + Send + Sync> Home for PoolHome<K> {
     }
 }
 
-pub(crate) struct HelperPool<K> {
+pub struct HelperPool<K> {
     members: Arc<Members<K>>,
+    program: Program,
     idle: Duration,
 }
 
@@ -285,6 +332,7 @@ impl<K> Clone for HelperPool<K> {
     fn clone(&self) -> HelperPool<K> {
         HelperPool {
             members: Arc::clone(&self.members),
+            program: self.program,
             idle: self.idle,
         }
     }
@@ -292,14 +340,15 @@ impl<K> Clone for HelperPool<K> {
 
 impl<K: Eq + Hash + Clone + Send + Sync + 'static> HelperPool<K> {
     #[must_use]
-    pub(crate) fn new(idle: Duration) -> HelperPool<K> {
+    pub fn new(program: Program, idle: Duration) -> HelperPool<K> {
         HelperPool {
             members: Arc::new(Mutex::new(HashMap::new())),
+            program,
             idle,
         }
     }
 
-    pub(crate) fn call(&self, key: &K, op: &str, args: Value) -> Result<Call, HelperError> {
+    pub fn call(&self, key: &K, op: &str, args: Value) -> Result<Call, HelperError> {
         let mut members = lock(&self.members);
         let helper = if let Some(helper) = members.get(key).filter(|helper| !helper.is_gone()) {
             helper.clone()
@@ -309,7 +358,8 @@ impl<K: Eq + Hash + Clone + Send + Sync + 'static> HelperPool<K> {
                 key: key.clone(),
             };
             let helper = Helper::start(
-                helper_command(),
+                self.program.command(),
+                self.program.placement(),
                 Lifetime::EndsWithCoreOrIdle(self.idle),
                 Some(Box::new(home)),
             )?;
@@ -350,9 +400,9 @@ struct Running {
 }
 
 impl Running {
-    async fn run(mut self, pid: u32) {
+    async fn run(mut self, pid: u32, placement: Placement) {
         let mut placing = std::pin::pin!(placed_in_background(SCOPE_PREFIX, pid));
-        let mut placed = false;
+        let mut placed = placement == Placement::WithItsParent;
         let mut asked = false;
         let mut line = Vec::new();
         loop {
@@ -475,35 +525,45 @@ fn opened_pidfd(pid: u32) -> io::Result<OwnedFd> {
     Ok(rustix::process::pidfd_open(pid, PidfdFlags::empty())?)
 }
 
-#[cfg(not(test))]
-fn helper_command() -> Command {
-    use std::os::unix::process::CommandExt;
-    let mut command = Command::new("/proc/self/exe");
-    command.arg0("mars-core").arg(SUBCOMMAND);
-    command
-}
-
 #[cfg(test)]
-pub(crate) const TEST_CHILD: &str = "MARS_CORE_TEST_HELPER";
-
-#[cfg(test)]
-fn helper_command() -> Command {
-    let mut command = super::test_process::running_only("util::helper_child::tests::child");
-    command.env(TEST_CHILD, "1");
-    command
-}
-
-#[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
     use std::time::Instant;
 
     use serde_json::json;
 
     use super::*;
-    use crate::util::dead_mount::DeadMount;
+    use crate::util::helper_child::Request;
+    use mars_core_testkit::DeadMount;
 
     const SHORT_IDLE: Duration = Duration::from_millis(200);
+
+    pub(crate) fn answer(request: Request) {
+        match request.op.as_str() {
+            "test.echo" => echo(request),
+            "test.hang" => hang(request),
+            "test.crash" => std::process::abort(),
+            _ => {
+                let msg = format!("no helper op {}", request.op);
+                request.fail("bad_request", &msg);
+            }
+        }
+    }
+
+    fn echo(mut request: Request) {
+        request.note(json!({"step": 1}));
+        let told = request
+            .take_told()
+            .and_then(|told| told.recv_timeout(Duration::from_secs(5)).ok());
+        let args = request.args.clone();
+        request.done(json!({"args": args, "told": told}));
+    }
+
+    fn hang(request: Request) {
+        let path = request.args["path"].as_str().unwrap_or("/").to_string();
+        let found = std::fs::read_dir(path).map(Iterator::count);
+        request.done(json!({"count": found.ok()}));
+    }
 
     fn is_running(pid: u32) -> bool {
         Path::new(&format!("/proc/{pid}")).exists()
@@ -522,7 +582,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_call_gets_notes_hears_tells_and_ends_with_its_answer() {
-        let helper = Helper::spawn(Duration::ZERO).unwrap();
+        let helper = Helper::spawn(Program::TestBinary, Duration::ZERO).unwrap();
         let pid = helper.pid();
         let mut call = helper.call("test.echo", json!({"a": 1})).unwrap();
         drop(helper);
@@ -538,7 +598,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_crash_fails_only_its_calls_and_the_next_call_starts_a_new_helper() {
-        let pool = HelperPool::new(Duration::from_secs(30));
+        let pool = HelperPool::new(Program::TestBinary, Duration::from_secs(30));
         let crashed = pool.call(&1, "test.crash", Value::Null).unwrap();
         let first = crashed.helper().pid();
         assert!(matches!(crashed.answer().await, Err(HelperError::Gone)));
@@ -553,7 +613,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_idle_helper_exits_and_leaves_nothing_behind() {
-        let pool = HelperPool::new(SHORT_IDLE);
+        let pool = HelperPool::new(Program::TestBinary, SHORT_IDLE);
         let call = pool.call(&"a", "test.echo", json!({})).unwrap();
         let pid = call.helper().pid();
         call.helper().kill();
@@ -574,7 +634,7 @@ mod tests {
             eprintln!("no FUSE here, skipped");
             return;
         };
-        let pool = HelperPool::new(SHORT_IDLE);
+        let pool = HelperPool::new(Program::TestBinary, SHORT_IDLE);
         let path = mount.path.to_string_lossy().into_owned();
         let started = Instant::now();
         let call = pool.call(&0, "test.hang", json!({"path": path})).unwrap();

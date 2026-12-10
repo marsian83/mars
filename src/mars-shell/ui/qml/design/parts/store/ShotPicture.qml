@@ -6,7 +6,7 @@ Item {
 
     property string path
     property string blurhash
-    Concentric.minimum: Tokens.control
+    Concentric.minimum: Tokens.small
     property real radius: Concentric.largest
     property color ground: "transparent"
     property bool decoding: false

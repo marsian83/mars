@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type};
 use zbus::{Connection, MatchRule, MessageStream};
 
-use crate::modules::media::mpris::json_of;
 use crate::util::bus_call::{self, Call, CallError, Target};
+use crate::util::bus_json::json_of;
 use crate::util::objmgr;
 
 const SERVICE: &str = "org.freedesktop.Accounts";

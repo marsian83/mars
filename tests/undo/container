@@ -419,6 +419,48 @@ case_sign_images() {
   expect "0 signed linked no-signing" "$status $(signed "$stored") $(same "$state/images/$n.efi" "$stored") $([ -e "$stored.signing" ] && echo signing || echo no-signing)"
 }
 
+case_after_signs_systemd_boot() {
+  undo_stubs
+  local boot=/usr/lib/systemd/boot/efi/systemd-bootx64.efi inode
+  mkdir -p "${boot%/*}" && cp /usr/lib/systemd/boot/efi/linuxx64.efi.stub "$boot"
+  # no keys: nothing signed
+  printf '99\tis gone\n' >"$state/undo-missing"
+  "$undo" after 2>/dev/null
+  expect gone "$(gone "$boot.signed")"
+  # keys, and the signed copy an undo took back: signed again, nothing left beside it
+  sbctl_keys_here
+  printf '99\tis gone\n' >"$state/undo-missing"
+  "$undo" after 2>/dev/null
+  expect "signed gone 1" "$(signed "$boot.signed") $(gone "$boot.signed.new") $(wc -l </srv/sbctl-signed)"
+  # signed already: left as it is
+  inode=$(stat -c %i "$boot.signed")
+  printf '99\tis gone\n' >"$state/undo-missing"
+  "$undo" after 2>/dev/null
+  expect "$inode 1" "$(stat -c %i "$boot.signed") $(wc -l </srv/sbctl-signed)"
+  # one signed with other keys: signed with these
+  sbctl_keys_here
+  printf '99\tis gone\n' >"$state/undo-missing"
+  "$undo" after 2>/dev/null
+  expect "signed 2" "$(signed "$boot.signed") $(wc -l </srv/sbctl-signed)"
+  # a package manager running: left to it, the lock left as it was
+  rm -f "$boot.signed"
+  touch "$lock"
+  printf '99\tis gone\n' >"$state/undo-missing"
+  "$undo" after 2>/dev/null
+  expect "gone lock" "$(gone "$boot.signed") $([ -e "$lock" ] && echo lock || echo no-lock)"
+  rm -f "$lock"
+  # sbctl failing: after still finishes, nothing left beside it, no lock left behind
+  printf '#!/bin/bash\nexit 1\n' >/usr/bin/sbctl
+  printf '99\tis gone\n' >"$state/undo-missing"
+  "$undo" after 2>/dev/null && status=0 || status=$?
+  expect "0 gone gone no-lock" "$status $(gone "$boot.signed") $(gone "$boot.signed.new" "$state/undo-missing") $([ -e "$lock" ] && echo lock || echo no-lock)"
+  # no systemd-boot: nothing to sign
+  rm -f "$boot"
+  printf '99\tis gone\n' >"$state/undo-missing"
+  "$undo" after 2>/dev/null && status=0 || status=$?
+  expect "0 gone" "$status $(gone "$boot.signed")"
+}
+
 case_dedup_after_undo() {
   undo_stubs
   sbctl_keys_here
@@ -785,6 +827,7 @@ reset() {
   pacman -U --noconfirm --overwrite '*' "$pkgs"/{alpha-2,beta-1,built-1,gamma-1}-1-any.pkg.tar.zst >/dev/null 2>&1 ||
     { echo "container: couldn't reset the stand-ins before ${case:-the first case}" >&2; exit 1; }
   rm -rf "$state" /efi /run/mars-undo /run/mars-store
+  rm -f /usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed /usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed.new
   mkdir -p "$state" /efi/loader/entries /efi/EFI/mars
   cp /usr/lib/systemd/boot/efi/linuxx64.efi.stub /efi/EFI/mars/mars.efi
   printf 'title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n' >/efi/loader/entries/mars.conf

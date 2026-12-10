@@ -7,13 +7,13 @@ use rustix::fs::Access;
 const DEFAULT_PATH: &str = "/bin:/usr/bin";
 
 #[must_use]
-pub(crate) fn which(command: &str) -> Option<PathBuf> {
+pub fn which(command: &str) -> Option<PathBuf> {
     let path = env::var_os("PATH").map(|path| path.to_string_lossy().into_owned());
     which_in(command, path.as_deref())
 }
 
 #[must_use]
-pub(crate) fn which_outside(command: &str, skipped_dirs: &[PathBuf]) -> Option<PathBuf> {
+pub fn which_outside(command: &str, skipped_dirs: &[PathBuf]) -> Option<PathBuf> {
     let path = env::var("PATH").unwrap_or_else(|_| DEFAULT_PATH.to_string());
     first_outside(command, &path, skipped_dirs)
 }

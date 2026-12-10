@@ -2,7 +2,7 @@
 
 The resident desktop shell (bar, panels, launcher, lock screen, Settings, Files) and the apps
 built on its design system, such as the Store and the Calculator. Words that belong to all of
-Mars (Mars, Update, Feature) are defined here too.
+Mars (Mars, Update, Feature, Extension) are defined here too.
 
 ## Mars
 
@@ -27,6 +27,14 @@ Dictation or Devices. A feature that another needs refuses to go off unless the 
 off too; a feature that is off costs nothing.
 Code: its services and core modules are listed in `features.toml`.
 _Avoid_: service (a feature may have several), module (core's), plugin, add-on
+
+**Extension**:
+Something a person chooses to install that adds to Mars itself: it uses core's topics and
+commands and the shell's design system, so it looks and moves like the rest of the shell and
+costs nothing while unused. Mars ships without it and never installs one unasked. An **App**
+is a separate program Mars only launches; a **Feature** comes with Mars and is switched off,
+not removed.
+_Avoid_: plugin (that is Hyprland's), add-on, app, integration
 
 **Off list**:
 The features the user switched off. An update never turns them back on.
@@ -207,6 +215,20 @@ _Avoid_: rounded rectangle, smooth corners, circular corners
 Corners nested so the inner corner is the outer corner minus the gap between them, which keeps
 the two edges parallel all the way round.
 _Avoid_: nested radius, inner radius
+
+**Corner level**:
+The one Corners pick in Settings > Theme (Sharp, Default, Rounder) that scales every corner
+from the four sizes by its share: windows, panels and controls each by their own.
+_Avoid_: corner style, roundness, radius preset
+
+**Pill limit**:
+How round a corner may get against the side it sits on, as a share of that side: Rounder
+holds a corner short of making a box a capsule, Default and Sharp leave it alone.
+_Avoid_: max radius, clamp
+
+**Pill corner**:
+The corner of a chip, tag or text pill: a full capsule, or the small corner in Sharp.
+_Avoid_: pill radius, height / 2
 
 ## Motion
 
@@ -1057,6 +1079,23 @@ Answering a notification by typing in its own card, in a toast or in the centre.
 _Avoid_: quick reply
 
 ## Bar panels
+
+**Privacy indicator**:
+The bar item that shows while an app uses a camera or the screen, and its panel, which names each
+app and what it uses, stops a capture and turns the camera off. Only apps light it; Mars's own
+captures and previews never do. The microphone is meant to join it.
+_Avoid_: recording dot, screen share icon, privacy dot
+
+**Screen capture**:
+An app reading the screen's pixels through the compositor: a picture (one frame) or a recording
+or share (frames until it stops).
+_Avoid_: screencast (Hyprland's word for its event), screenshare, screen grab
+
+**Mars's own capture**:
+A screen capture by a process mars-core started for it (the PRINT keys, the color picker,
+Lens's shot) or by a child of one, or by mars-ui's own process (the overview's cards). Told by
+who started the process, never by its name or its unit's.
+_Avoid_: system capture, trusted capture
 
 **Clawd**:
 The pixel crab on the Claude bar item. It hops when a Claude Code session asks something and

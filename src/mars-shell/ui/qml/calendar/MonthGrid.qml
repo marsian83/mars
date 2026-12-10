@@ -46,7 +46,8 @@ Item {
 
             Tint {
                 anchors.fill: parent
-                radius: Tokens.control
+                Concentric.minimum: Tokens.control
+                radius: Concentric.largest
                 level: hover.hovered ? Tokens.hoverBare : 0
                 firm: cell.chosen ? Tokens.selected : 0
             }

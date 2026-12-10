@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ModuleStatus {
+pub enum ModuleStatus {
     Starting,
     Running,
     Observe,

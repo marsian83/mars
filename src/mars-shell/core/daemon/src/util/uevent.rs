@@ -10,18 +10,18 @@ use tokio::time;
 const KERNEL_BROADCAST_GROUP: u32 = 1;
 const MESSAGE_MOST_BYTES: usize = 8192;
 const FIELD_SEPARATOR: u8 = 0;
-pub(crate) const USB: &[u8] = b"SUBSYSTEM=usb\0";
+pub const USB: &[u8] = b"SUBSYSTEM=usb\0";
 
-pub(crate) struct Uevents(AsyncFd<OwnedFd>);
+pub struct Uevents(AsyncFd<OwnedFd>);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Uevent {
+pub struct Uevent {
     fields: Vec<(String, String)>,
 }
 
 impl Uevent {
     #[must_use]
-    pub(crate) fn parse(message: &[u8]) -> Uevent {
+    pub fn parse(message: &[u8]) -> Uevent {
         let fields = message
             .split(|byte| *byte == FIELD_SEPARATOR)
             .filter_map(|field| {
@@ -34,7 +34,7 @@ impl Uevent {
     }
 
     #[must_use]
-    pub(crate) fn field(&self, key: &str) -> Option<&str> {
+    pub fn field(&self, key: &str) -> Option<&str> {
         self.fields
             .iter()
             .find(|(name, _)| name == key)
@@ -43,7 +43,7 @@ impl Uevent {
 }
 
 impl Uevents {
-    pub(crate) fn open() -> io::Result<Uevents> {
+    pub fn open() -> io::Result<Uevents> {
         let fd = net::socket_with(
             AddressFamily::NETLINK,
             SocketType::DGRAM,
@@ -57,7 +57,7 @@ impl Uevents {
         Ok(Uevents(super::readable_fd(fd)?))
     }
 
-    pub(crate) async fn event(&self, needle: &[u8], settle: Duration) -> io::Result<()> {
+    pub async fn event(&self, needle: &[u8], settle: Duration) -> io::Result<()> {
         loop {
             let mut guard = self.0.readable().await?;
             let hit = drain_any_carrying(guard.get_inner(), needle);
@@ -70,7 +70,7 @@ impl Uevents {
         }
     }
 
-    pub(crate) async fn messages_carrying(&self, needle: &[u8]) -> io::Result<Vec<Uevent>> {
+    pub async fn messages_carrying(&self, needle: &[u8]) -> io::Result<Vec<Uevent>> {
         loop {
             let mut guard = self.0.readable().await?;
             let read = drained_carrying(guard.get_inner(), needle);

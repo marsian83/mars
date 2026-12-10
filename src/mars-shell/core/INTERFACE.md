@@ -539,7 +539,7 @@ Glyphs are sent as Nerd Font code points.
   first, at most 30: the rows and pages of `ui/qml/settings/index.json` matched by the
   launcher's text matching (typos forgiven in titles). A page's own result has `title` equal
   to `page_name`. The launcher offers the same rows (modules/settings/CONTEXT.md).
-- State `settings.window {open: b, generation: n}`: whether a Settings window runs (core's
+- State `settings.window {open: b, generation: n, pid: i?}`: whether a Settings window runs (core's
   child, or one found by `settings.pid`). `generation` grows by one each time `open` changes
   (also when a window ended while the settings module restarted), never when one started before
   this core is found, so two changes read together still differ. Modules that hold something for the window (a tried theme, an arrangement
@@ -590,12 +590,18 @@ Glyphs are sent as Nerd Font code points.
   from a Steam launch (gamemode/CONTEXT.md).
 - State `gamemode {on: b, game: s?, holds_notifications: b, mutes_clicks: b, performance: b,
   choices: {hold_notifications: b, mute_clicks: b, keep_awake: b, performance_on_battery: b,
-  upscale: b, render_scale: n, overlay: b}, upscaler_installed: b, overlay_installed: b}`.
+  upscale: b, render_scale: n, overlay: b}, upscaler_installed: b, overlay_installed: b,
+  steam_installed: b}`.
   `game` is the window's title while `on`. Each of `holds_notifications`, `mutes_clicks` and
   `performance` is `on` and its switch (`performance` is `performance_on_battery`'s).
   `upscaler_installed`: GE-Proton's package is installed (`/usr/share/steam/compatibilitytools.d/
-  proton-ge-custom`); `overlay_installed`: `mangohud` is on PATH. Defaults: the
-  first three switches on, the rest off, `render_scale` 0.67.
+  proton-ge-custom`); `overlay_installed`: `mangohud` is on PATH; `steam_installed`: the
+  `steam` package is installed. All three are read at start, on a focus change and when a pacman
+  transaction ends. Defaults: the first three switches on, the rest off, `render_scale` 0.67.
+- With Steam installed and GE-Proton not, one notification (app `Play`, action "Open Play
+  settings") offers it, once per account (`$XDG_STATE_HOME/mars/ge-proton-offered`), never
+  while a Store job runs. Its answer `gamemode.ge_offer_answered {}` → `{}` opens Settings on
+  the `game` page.
 - Command `gamemode.set {hold_notifications?, mute_clicks?, keep_awake?, performance_on_battery?,
   upscale?, overlay?: b, render_scale?: 0.5 | 0.67 | 0.77}` → `{}` once settings.toml has them
   and the state shows them. At least one key; anything else is `bad_request`. Acting.
@@ -694,33 +700,41 @@ Glyphs are sent as Nerd Font code points.
   values and `fps`), `order` (preset names as arranged; names missing from it follow, built-ins
   first in their own order, then own ones by name); per camera `[camera.cameras."KEY"]`:
   `preset` (a name; absent = `Natural`; "" once its preset was forgotten), `fps`, `mirror`,
-  `effects` (absent: the service's
-  default), `[...values]` (integers). Values missing read as neutral, out of range as clamped.
+  `effects` and `framing` (Auto framing; absent: the service's default, on for the builtin
+  camera and phones, off for USB), `[...values]` (integers). Values missing read as neutral, out of range as clamped.
   The old flat `preset`, `fps`, `mirror`, `effects`, `[camera.values]` move, once, to the builtin
   camera (else the selected one, else the first; unless it has a table) in one write that removes
   them. An old `selected` goes to the service as `select` once its camera is in a snapshot, and
   is removed only when the service answered `ok` (or already had it selected).
 - Each camera's choices go to the service as `set KEY name=value…` (every value, `fps`,
-  `mirror`, `effects` when chosen): for every camera with a table, whenever it shows in a
+  `mirror`, and `effects` and `framing` when chosen): for every camera with a table, whenever it shows in a
   snapshot it wasn't in, on every (re)connection, and after each command that changes them; a
   refused or failed one is sent again with the next snapshot (never by a dev core).
 - State `camera {service: b, off: b, cameras: [{key, kind: "builtin"|"usb"|"link", name, device, live: b,
-  readers: i, effects: b, engine: "intel"|"libcamera"|"v4l2"|"remote"|"failed"|null, apps: [s]}],
+  readers: i, effects: b, engine: "intel"|"libcamera"|"v4l2"|"remote"|"failed"|null,
+  framing: "on"|"off"|"unavailable", apps: [s]}],
   selected: s|null, on: b, source: s|null, recording: b, preset: s|null, edited: b, values:
   {exposure, shadows, warmth, saturation, contrast, brightness, skin, denoise, sharpness: i},
-  fps: i, mirror: b, presets: [{name, own: b, values: {...}, fps: i}], ranges: {KEY: {min, max,
+  fps: i, flags: {mirror: b, effects: b, framing: b}, presets: [{name, own: b, values: {...}, fps: i}], ranges: {KEY: {min, max,
   neutral, step}}, fps_choices: [30, 24, 15], usage: {watts: f|null}|null}`.
   - `service`: core has the service's snapshot (false before the first, while it is unreachable
     or refusing this session).
   - `off`, and each camera but `apps`, from the service's latest snapshot; no service: no
     cameras, `off` false. `engine` "failed": the camera's stream ended with an error and the
     service is trying it again; null: no stream. `off`: the camera key (or `camera.switch`) has
-    every camera off. Camera `name`s are unique.
+    every camera off. Camera `name`s are unique. `framing`: whether Auto framing runs, "off"
+    while it or the camera's effects are off, "unavailable" while it is chosen but its face
+    finder (the model in `/usr/lib/mars-camera` or onnxruntime) isn't there, so the picture
+    stays whole.
   - `selected`: the camera Settings edits and the Inbox captures from, the service's (its
     snapshot's `selected`; its default the builtin one, else the first); null with no camera.
+  - `apps`: the apps reading that camera, by name (an unnamed one is left out).
   - `on`: the selected camera is `live` and not `off`; `source` its `engine` while on (never
     "failed"), else null.
-  - `preset`, `edited`, `values`, `fps`, `mirror` are the selected camera's. `preset`: the
+  - `preset`, `edited`, `values`, `fps`, `flags` are the selected camera's. `flags`: the
+    choices of `mirror` (never chosen: off), `effects` and `framing` (never chosen: the service's
+    default for the camera's kind, on for builtin and link, off for usb); `{}` with no camera. They are
+    choices: the camera's own `effects` and `framing` say what runs. `preset`: the
     chosen one while it exists, `edited` when the values or fps differ from it; else the first
     preset (arranged order) with exactly these values and fps (`edited` false); else null
     (`edited` true).
@@ -743,10 +757,11 @@ Glyphs are sent as Nerd Font code points.
   settings.toml is written and the state shows it; the choice goes to the service after the
   reply (a service that isn't there gets it when it comes; its refusal is logged and tried again
   with the next snapshot):
-  - `camera.set {values?: {KEY: n}, fps?: i, mirror?: b, effects?: b}`: the selected camera's;
-    numbers rounded and clamped to `ranges`; none of the keys, an unknown key, a non-number, a
-    non-boolean mirror or effects or an fps not in `fps_choices` is `bad_request`; no camera is
-    `unavailable` "there's no camera". `mirror` and `effects` are no preset's: presets neither
+  - `camera.set {values?: {KEY: n}, fps?: i, mirror?: b, effects?: b, framing?: b}`: the
+    selected camera's; numbers rounded and clamped to `ranges`; none of the keys, an unknown key,
+    a non-number, a non-boolean mirror, effects or framing or an fps not in `fps_choices` is
+    `bad_request`; no camera is `unavailable` "there's no camera". `mirror`, `effects` and
+    `framing` are no preset's: presets neither
     set nor compare them. The chosen preset stays (so `edited` turns true). Fire-and-forget
     calls are latest-wins per set of keys.
   - `camera.preset {name}`: the selected camera's values and fps become the preset's, and it is
@@ -2664,15 +2679,29 @@ placeholder. Nothing runs while the list is empty.
 ### 3.1v `corners`
 - The corner radii of the shell and of Hyprland's windows, in px: the repo's
   `theme/corners.toml` (found as the schemes are, theme/CONTEXT.md), each replaced by
-  settings.toml's `[corners]`. Its `power` is the corners' shape, not a radius: the ui is built
-  with it and mars-theme gives it to Hyprland, so it is never in the state or the settings.
-- State `corners {window, card, control, small}`: `i` each, the radii in effect; `{}` when
-  the repo's file can't be read.
+  settings.toml's `[corners]`, then scaled by the chosen level's shares. Its `power` is the
+  corners' shape, not a radius: the ui is built with it and mars-theme gives it to Hyprland, so
+  it is never in the state or the settings.
+- The level (the Corners setting: `sharp`, `default`, `rounder`) is `[corners] level` (absent
+  is `default`; an unknown name reads as `default`). Sharp and Rounder follow Default: each is a
+  share of Default's sizes, `[levels.NAME]` in corners.toml (`window`, `card`, `controls` for
+  both control and small, and `pill_limit`); a share the table leaves out is 1.
+- State `corners {level, window, card, control, small, pillLimit, controlShare, defaults}`: `level` its
+  name; `window`, `card` `i`, the level's radii rounded half up; `control`, `small` `f`, the
+  level's corner of a 30 px control and a 24 px one (the ui sizes them by height); `pillLimit`
+  `f`, the share of a shape's shorter side a derived corner may grow to (0.5, a capsule, when
+  the level has none, never below the shape's Default corner); `controlShare` `f`, the
+  controls' share of Default; `defaults {window, card, control, small}` `i`, the sizes at Default
+  (the floor the limit keeps to). `{}` when the repo's
+  file can't be read or lacks one of the four sizes.
 - Command `corners.set {NAME: i|null, ...}` → `{}` once settings.toml has them and the state
   shows them. `null` puts that corner back to the repo's default. A name the file doesn't list,
   a value that isn't a whole number from 0 to 64, or no names → `bad_request`, nothing written.
   Acting. A theme apply (coalesced, theme/CONTEXT.md) runs behind it: mars-theme writes the window
   radius into Hyprland's look.
+- Command `corners.level {level}` → `{}` once settings.toml has it and the state shows it
+  (`default` removes the key). Saved at once, never tried. No level or an unknown one →
+  `bad_request`, nothing written. Acting. A theme apply runs behind it, as for `corners.set`.
 
 ### 3.1w `store`
 - The Store window and its backend. Core starts `mars-ui --app store` (app id
@@ -3063,8 +3092,35 @@ placeholder. Nothing runs while the list is empty.
 - Owns: `/tmp/wf-recorder.pid` and `.start` (re-read on `send bar recording`, checked with
   `kill(pid, 0)` every 1 s only while recording).
 - State `record {on: b, since: ts?, seconds: n}` (whole seconds, 1 s while on; the pill words it with Format.clock). **As built:** + `beat: b`
-  (the glyph's dim half-second); `since` is float seconds as the pid file has it. Command `record.toggle`
-  (runs `mars-toggle-screen-record`).
+  (the glyph's dim half-second); `since` is float seconds as the pid file has it. Starting and
+  stopping is `capture.record` (3.17a).
+
+### 3.17b `camera.in_use`
+- Who reads a camera, for the privacy indicator; from the `camera` module (camera/CONTEXT.md).
+- State `camera.in_use {apps: [{key, name: s?, icon: s?, cameras: [KEY], since: ts, live: b}],
+  recent: [{key, name: s?, icon: s?, at: ts, picture: false}], off: b}`. `name` null is an app that
+  can't be told ("An app"); an app that stops stays 3 s (`live` false); `off`: every camera is
+  switched off. mars-ui's previews and core's own captures are never listed.
+
+### 3.17a `capture`
+- Owns: nothing on disk. Follows socket2 (`marscapture>>` from the mars-capture plugin, else
+  Hyprland's `screencastv2>>`), asks `hl.plugin.mars_capture.list()` on connect and on
+  `configreloaded`, runs `pw-dump` once per capture through xdg-desktop-portal-hyprland.
+- State `capture {apps: [{key, name: s?, icon: s?, shares: [{kind: "screen"|"window"|"area"|
+  "workspace", target}], since: ts, live: b, picture: b, portal: b, stoppable: b}], recent:
+  [{key, name: s?, icon: s?, at: ts, picture: b}], named: b}`. `name` null is an app that can't
+  be told ("An app"). A capture that ends stays 3 s (`live` false); `picture` is one that lasted
+  under 1.5 s. Mars's own captures (GLOSSARY) are never listed.
+- Command `capture.stop {key}` -> `{stopped: n}`; `not_found` when nothing of that app can be
+  stopped.
+- Mars's capture tools, run by this module so their captures are known as its own (all `{}`,
+  `unavailable` when the program can't start, `--allow capture` in a dev core):
+  `capture.screenshot {area: "region"|"window"|"screen" = region, clipboard: b}`
+  (`mars-screenshot`), `capture.record {clipboard: b}` (`mars-toggle-screen-record`: starts a
+  recording, or stops the one going), `capture.pick_color` (`hyprpicker -a`, or closes the one
+  open). Front door: `screenshot [AREA] [--clipboard]`, `record [--clipboard]`, `pick-color`.
+- `capture.shot {output, path}` -> `{}` once grim has written the PPM: Lens's shot. Only core's
+  own modules (hub.ask) may; a client gets `denied`.
 
 ### 3.18 `claude`
 - Owns: inotify on `~/.claude/sessions/` (or `$CLAUDE_CONFIG_DIR`; created if missing; 40 ms settle),

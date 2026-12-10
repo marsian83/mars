@@ -11,7 +11,7 @@ struct HeardNetworks {
 }
 
 #[derive(Default)]
-pub(crate) struct Order {
+pub struct Order {
     heard: Option<HeardNetworks>,
     place: BTreeMap<String, usize>,
 }

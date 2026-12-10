@@ -7,7 +7,7 @@ use crate::util::xdg;
 const DEFAULT_DATA_DIRS: &str = "/usr/local/share:/usr/share";
 
 #[must_use]
-pub(crate) fn current_desktops() -> Vec<String> {
+pub fn current_desktops() -> Vec<String> {
     env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()
         .split(':')
@@ -17,7 +17,7 @@ pub(crate) fn current_desktops() -> Vec<String> {
 }
 
 #[must_use]
-pub(crate) fn data_dirs() -> Vec<PathBuf> {
+pub fn data_dirs() -> Vec<PathBuf> {
     let mut dirs = vec![xdg::data()];
     let data = env::var("XDG_DATA_DIRS")
         .ok()
@@ -32,7 +32,7 @@ pub(crate) fn data_dirs() -> Vec<PathBuf> {
 }
 
 #[must_use]
-pub(crate) fn languages() -> Vec<String> {
+pub fn languages() -> Vec<String> {
     let get = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
     let value = get("LANGUAGE")
         .or_else(|| get("LC_ALL"))
@@ -98,7 +98,7 @@ pub(super) fn variants(locale: &str) -> Vec<String> {
 }
 
 #[must_use]
-pub(crate) fn path_dirs() -> Vec<PathBuf> {
+pub fn path_dirs() -> Vec<PathBuf> {
     env::var_os("PATH")
         .map(|path| env::split_paths(&path).collect())
         .unwrap_or_default()

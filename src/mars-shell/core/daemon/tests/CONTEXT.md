@@ -188,8 +188,8 @@ local. Bindings come back lowercased ("SUPER+q").
 ## front_modules.rs
 
 record, setup and dictate driven through the front door the way mars-toggle-screen-record,
-setup.sh and mars-dictate drive them (datagrams of words). PATH is an empty directory so
-`record.toggle` can't find the real script (it would record).
+setup.sh and mars-dictate drive them (datagrams of words). The capture tools run with PATH an
+empty directory, so `capture.record` can't find the real script (it would record).
 
 ## github_account.rs
 
@@ -395,6 +395,8 @@ GetSessionByPID fails, so the session comes from the user's `Display` (`7`). The
 shell script given as `MARS_POLKIT_HELPER`: it logs how it was started, the cookie and each
 answer, says a fingerprint-style info line (first run only: PAM's info would clear the wrong-password error), asks once and says SUCCESS only for "right". The
 real helper, its socket and PAM are never reached. The no-ui test waits out core's 10 s.
+An `until MARK` step also ends once the core that started the helper is gone: core leaves an
+abandoned helper running, and one waiting on a mark no test writes (`never`) would outlive its test.
 Fingerprint steps: modules/fingerprint/CONTEXT.md, "Tests".
 
 ## link.rs (common/link.rs)

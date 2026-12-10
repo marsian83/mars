@@ -123,6 +123,15 @@ create "$hypr/user.lua" <<'EOF'
 -- Mars's updates never change this file. See https://wiki.hypr.land/ for what goes here.
 EOF
 
+# hyprtoolkit (the screen-share picker, Hyprland's own dialogs) reads its look from this one
+# file. It is the user's like the rest of the folder, and loads the look mars-theme writes.
+create "$hypr/hyprtoolkit.conf" <<'EOF'
+# The look of the screen-share picker and Hyprland's own dialogs. The first line loads Mars's,
+# which follows the theme; your own lines go under it and win. Mars's updates never change
+# this file.
+source = ~/.config/mars/theme/hyprtoolkit.conf
+EOF
+
 # The screens: an older monitors.conf's monitor= lines (before Hyprland 0.57) carried over, else
 # each screen at its preferred mode
 if [ ! -e "$hypr/monitors.lua" ] && [ ! -L "$hypr/monitors.lua" ]; then

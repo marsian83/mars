@@ -3,7 +3,7 @@ use std::io;
 use mars_core_proto::line::MAX_LINE;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 
-pub(crate) async fn read_line(
+pub async fn read_line(
     reader: &mut (impl AsyncBufRead + Unpin),
     buf: &mut Vec<u8>,
 ) -> io::Result<bool> {

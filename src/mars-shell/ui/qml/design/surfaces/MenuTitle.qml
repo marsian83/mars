@@ -12,7 +12,8 @@ RoundedBox {
 
     implicitWidth: words.implicitWidth + 2 * padX
     implicitHeight: words.implicitHeight + 2 * padY
-    radius: Tokens.control
+    Concentric.minimum: Tokens.smallCorner(height)
+    radius: Concentric.largest
     color: Theme.alpha(Theme.fg, hover.hovered || tap.pressed ? Tokens.hoverBare : 0)
     Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
 

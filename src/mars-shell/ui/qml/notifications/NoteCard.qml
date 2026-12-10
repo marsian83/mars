@@ -10,6 +10,7 @@ Swipe {
     property int edgeWay: -1
     property int lines: 4
     property int gap: 0
+    property real inset: 0
     signal activate()
     signal action(string key)
     signal copyCode()
@@ -34,9 +35,12 @@ Swipe {
         height: card.gap + box.height
         Item {
             id: box
+            readonly property real corner: Math.max(0, Tokens.heldCorner(Tokens.card, Tokens.defaultCard, Math.min(width, height)) - card.inset)
             y: card.gap
             width: card.width
             height: Math.max(lead.height, texts.implicitHeight) + card.padTop + card.padBottom
+            Concentric.radius: corner
+            Concentric.defaultRadius: Math.max(0, Tokens.defaultCard - card.inset)
 
             Glass {
                 visible: card.glass
@@ -46,8 +50,7 @@ Swipe {
             Tint {
                 visible: !card.glass
                 anchors.fill: parent
-                Concentric.minimum: Tokens.control
-                radius: Concentric.largest
+                radius: box.corner
                 level: Tokens.fill + (hover.hovered ? Tokens.hover : 0)
             }
 
@@ -63,7 +66,6 @@ Swipe {
                     visible: !!card.note && !!card.note.picture && status !== Image.Error
                     width: 40
                     height: 40
-                    radius: Tokens.control
                     source: card.note && card.note.picture ? "file://" + card.note.picture : ""
                 }
                 Icon {

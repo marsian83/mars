@@ -13,6 +13,11 @@ AppWindow {
     }
 
     property string current: "theme"
+
+    Loader {
+        active: Shell.dev
+        sourceComponent: AppHands { surface: app.contentItem }
+    }
     property SettingsPage shownPage: null
     property bool saving: false
     property real pageOpens: 0
@@ -222,6 +227,7 @@ AppWindow {
     }
 
     FocusScope {
+        objectName: "settings.app"
         width: app.width
         height: app.height
         focus: true

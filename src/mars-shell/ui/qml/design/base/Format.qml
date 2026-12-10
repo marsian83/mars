@@ -262,4 +262,33 @@ QtObject {
                   document: "Document", spreadsheet: "Spreadsheet", slides: "Presentation", text: "Text",
                   code: "Code", archive: "Archive" })[kind] ?? "File"
     }
+    function inUseName(app: var): string {
+        return app.name ?? "An app"
+    }
+    function inUseWhat(share: var): string {
+        return share.kind === "window" ? `the window “${share.target}”`
+             : share.kind === "workspace" ? `workspace ${share.target}`
+             : "your screen"
+    }
+    function inUseDoing(app: var): string {
+        const shares = app.shares ?? []
+        const what = shares.length === 0 ? "your screen"
+                   : inUseWhat(shares[0]) + (shares.length > 1 ? ` and ${shares.length - 1} more` : "")
+        if (app.picture)
+            return `Took a picture of ${what}`
+        const verb = app.portal ? "sharing" : "recording"
+        return app.live ? `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${what}` : `Stopped ${verb} ${what}`
+    }
+    function cameraDoing(app: var): string {
+        return app.live ? "Using your camera" : "Stopped using your camera"
+    }
+    function inUseSentence(apps: var, doing: var, what: string): string {
+        return apps.length === 0 ? ""
+             : apps.length === 1 ? `${inUseName(apps[0])} · ${doing(apps[0])}`
+             : `${apps.length} apps ${apps.every(app => app.live) ? "are using" : "used"} your ${what}`
+    }
+    function inUseRecently(entry: var): string {
+        const did = entry.camera ? "Used your camera" : entry.picture ? "Took a picture of your screen" : "Used your screen"
+        return `${did} · ${since(entry.at * 1000)}`
+    }
 }

@@ -101,6 +101,7 @@ fn route(hub: &Hub, words: &[String]) -> String {
             );
             "ui".into()
         }
+        ["screenshot" | "record" | "pick-color", ..] => to_module(hub, "capture", &words),
         ["send", "bar", "recording", ..] => to_module(hub, "record", &words[2..]),
         ["send", "bar", rest @ ..] => ui_send(hub, "bar", rest),
         ["send", "polkit", "preview"] => ui_send(hub, "polkit", &["preview"]),

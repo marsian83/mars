@@ -7,7 +7,7 @@ use super::hub_handle::Hub;
 use crate::mailbox::{CAPACITY, Caller, Cmd, CmdError, Delivery, Reply};
 
 impl Hub {
-    pub(crate) fn route(&self, client: ClientId, id: Option<String>, verb: String, args: Value) {
+    pub fn route(&self, client: ClientId, id: Option<String>, verb: String, args: Value) {
         let (out, role) = {
             let hub = self.lock();
             let Some(connection) = hub.clients.get(&client) else {
@@ -32,7 +32,11 @@ impl Hub {
         self.deliver(&owner, cmd, Delivery::LatestWins);
     }
 
-    pub(crate) fn tell(&self, module: &str, verb: &str, args: Value) -> bool {
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "only some callers act on whether the module is there"
+    )]
+    pub fn tell(&self, module: &str, verb: &str, args: Value) -> bool {
         if self.mailbox(module).is_none() {
             return false;
         }
@@ -49,7 +53,8 @@ impl Hub {
         true
     }
 
-    pub(crate) fn ask(
+    #[must_use]
+    pub fn ask(
         &self,
         verb: &str,
         args: Value,
@@ -68,7 +73,7 @@ impl Hub {
         rx
     }
 
-    pub(crate) fn forward(&self, module: &str, cmd: Cmd) {
+    pub fn forward(&self, module: &str, cmd: Cmd) {
         self.deliver(module, cmd, Delivery::InOrder);
     }
 

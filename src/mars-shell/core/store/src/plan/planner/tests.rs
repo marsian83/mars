@@ -112,3 +112,13 @@ fn a_packages_plan_installs_or_removes_named_packages_under_its_title() {
         );
     }
 }
+
+#[test]
+fn a_provided_name_drops_its_version() {
+    assert_eq!(
+        provided_name("proton-ge-custom=GE.Proton11_17"),
+        "proton-ge-custom"
+    );
+    assert_eq!(provided_name("proton"), "proton");
+    assert_eq!(provided_name("libfoo>=2"), "libfoo");
+}

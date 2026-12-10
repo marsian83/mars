@@ -75,7 +75,7 @@ fn actions(text: &str, listed: Option<&str>, langs: &[String]) -> Vec<Action> {
 }
 
 #[must_use]
-pub(crate) fn semicolon_list(value: Option<&str>) -> Vec<String> {
+pub fn semicolon_list(value: Option<&str>) -> Vec<String> {
     value
         .map(|value| {
             value
@@ -96,11 +96,11 @@ fn executable_word(exec: &str) -> String {
 }
 
 #[must_use]
-pub(crate) fn localized(
-    fields: &HashMap<String, String>,
-    key: &str,
-    langs: &[String],
-) -> Option<String> {
+#[expect(
+    clippy::implicit_hasher,
+    reason = "the fields are always a parsed entry's, kept in the std map"
+)]
+pub fn localized(fields: &HashMap<String, String>, key: &str, langs: &[String]) -> Option<String> {
     langs
         .iter()
         .find_map(|lang| fields.get(&format!("{key}[{lang}]")))
@@ -109,7 +109,7 @@ pub(crate) fn localized(
 }
 
 #[must_use]
-pub(crate) fn icon_string(icon: &str) -> String {
+pub fn icon_string(icon: &str) -> String {
     if icon.starts_with('/') {
         return icon.to_string();
     }
@@ -161,7 +161,7 @@ fn unescape(value: &str) -> String {
 }
 
 #[must_use]
-pub(crate) fn installed(program: &str, path: &[PathBuf]) -> bool {
+pub fn installed(program: &str, path: &[PathBuf]) -> bool {
     if program.contains('/') {
         return is_executable(Path::new(program));
     }

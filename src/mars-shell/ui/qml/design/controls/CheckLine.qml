@@ -30,7 +30,8 @@ Item {
     Tint {
         id: ground
         anchors.fill: parent
-        radius: Tokens.small
+        Concentric.minimum: Tokens.control
+        radius: Concentric.largest
         level: hover.hovered ? Tokens.hoverBare : 0
         firm: tap.pressed ? Tokens.selected : 0
     }

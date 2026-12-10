@@ -5,7 +5,6 @@ use serde_json::{Map, Value};
 use super::knob::{DEFAULT_FPS, FPS_CHOICES, KNOB_COUNT, Knob};
 
 pub(super) const FPS_KEY: &str = "fps";
-pub(super) const MIRROR_KEY: &str = "mirror";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Picture {

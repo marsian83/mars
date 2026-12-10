@@ -49,7 +49,8 @@ order; the ui keeps at most one `lens.pick` waiting instead.
 
 ## Outside facts
 
-- The shot is `grim -o OUTPUT -t ppm -` of Hyprland's focused monitor, asked fresh (the
+- The shot is `grim -o OUTPUT -t ppm PATH` of Hyprland's focused monitor, run by the capture
+  module (`capture.shot`) so the privacy indicator knows it as Mars's own, asked fresh (the
   `hypr.monitors` topic can trail a focus change). PPM because core and Qt both read it
   without decoding work, and tesseract and zbarimg take it as it is. The logical size is the
   picture's over the monitor's scale. `MARS_CORE_LENS_PICTURE` (a PPM) stands in for the screen

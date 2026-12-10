@@ -7,7 +7,7 @@ use std::process::{Child, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::util::fuse_holder::{self, HELD, LEAVE, MOUNTED};
+use crate::fuse_holder::{self, HELD, LEAVE, MOUNTED};
 
 const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 const LEAVING_ALONE_LIMIT: Duration = Duration::from_secs(5);
@@ -15,7 +15,7 @@ const OWN_PROCESS_GROUP: i32 = 0;
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
-pub(crate) struct DeadMount {
+pub struct DeadMount {
     pub path: PathBuf,
     holder: Child,
     line: Mutex<Option<UnixStream>>,
@@ -24,7 +24,7 @@ pub(crate) struct DeadMount {
 }
 
 impl DeadMount {
-    pub(crate) fn new(path: &Path) -> io::Result<DeadMount> {
+    pub fn new(path: &Path) -> io::Result<DeadMount> {
         let alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         std::fs::create_dir_all(path)?;
         let (line, holder_end) = UnixStream::pair()?;
@@ -50,12 +50,12 @@ impl DeadMount {
     }
 
     #[must_use]
-    pub(crate) fn stuck_threads(&self) -> usize {
+    pub fn stuck_threads(&self) -> usize {
         self.answer_to(HELD).unwrap_or(0)
     }
 
     #[must_use]
-    pub(crate) fn stuck_after_leaving(mut self) -> usize {
+    pub fn stuck_after_leaving(mut self) -> usize {
         self.leave()
     }
 
@@ -111,7 +111,7 @@ mod tests {
     use std::process::Command;
 
     use super::*;
-    use crate::util::test_process::running_only;
+    use crate::test_process::running_only;
 
     const STUCK_AT: &str = "MARS_CORE_TEST_STUCK_AT";
     const ABOUT_TO_LOOK: &str = "MARS_CORE_TEST_STUCK_ABOUT_TO_LOOK";
@@ -192,13 +192,12 @@ mod tests {
         let mount_point = std::fs::canonicalize(&folder).unwrap();
         let about_to_look = folder.with_extension("about-to-look");
         std::fs::remove_file(&about_to_look).ok();
-        let mut stuck =
-            running_only("util::dead_mount::tests::process_stuck_on_its_own_dead_mount")
-                .env(STUCK_AT, &mount_point)
-                .env(ABOUT_TO_LOOK, &about_to_look)
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
+        let mut stuck = running_only("dead_mount::tests::process_stuck_on_its_own_dead_mount")
+            .env(STUCK_AT, &mount_point)
+            .env(ABOUT_TO_LOOK, &about_to_look)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
         let mounted_or_gave_up = waited_until(KILLED_LIMIT, || {
             about_to_look.exists() || !matches!(stuck.try_wait(), Ok(None))
         });

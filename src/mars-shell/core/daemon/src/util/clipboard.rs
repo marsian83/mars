@@ -10,26 +10,26 @@ const WL_COPY: &str = "wl-copy";
 const GIVE_UP_AFTER: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Error)]
-pub(crate) enum CopyError {
+pub enum CopyError {
     #[error("{WL_COPY}: {0}")]
     Run(#[from] io::Error),
     #[error("{WL_COPY} failed")]
     Failed,
 }
 
-pub(crate) async fn copy_text(text: &str) -> Result<(), CopyError> {
+pub async fn copy_text(text: &str) -> Result<(), CopyError> {
     let mut command = Command::new(WL_COPY);
     command.args(["--", text]);
     finish(command, None).await
 }
 
-pub(crate) async fn copy_secret(text: &str) -> Result<(), CopyError> {
+pub async fn copy_secret(text: &str) -> Result<(), CopyError> {
     let mut command = Command::new(WL_COPY);
     command.arg("--sensitive");
     finish(command, Some(text.as_bytes())).await
 }
 
-pub(crate) async fn copy_bytes(mime: Option<&str>, bytes: &[u8]) -> Result<(), CopyError> {
+pub async fn copy_bytes(mime: Option<&str>, bytes: &[u8]) -> Result<(), CopyError> {
     let mut command = Command::new(WL_COPY);
     if let Some(mime) = mime {
         command.args(["--type", mime]);

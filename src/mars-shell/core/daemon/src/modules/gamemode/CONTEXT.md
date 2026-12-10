@@ -65,6 +65,26 @@ game's own full-size window. One window, so the frames still go straight to the 
   to `Proton-GE` in every release, so a game set to it survives updates. Its name is read from
   that folder's `compatibilitytool.vdf`.
 
+## What is installed
+
+`steam_installed`, `upscaler_installed` and `overlay_installed` are read at start, when the
+focused window changes (a GE-Proton or MangoHud put in place by hand is no package) and each
+time a pacman transaction ends: an inotify watch on `/var/lib/pacman` (under `MARS_SYSROOT`)
+sees `db.lck` go. Steam is the
+package named exactly `steam`: a folder `steam-<pkgver>-<pkgrel>` in pacman's local database
+(`steam-native-runtime` is another package). Without the watch (no inotify), they follow focus changes only.
+
+## Offering GE-Proton
+
+- With Steam installed and GE-Proton not, one notification offers it and points at Settings >
+  Play, which installs it through the Store. Asked at start and after each transaction.
+- Once only: the flag `$XDG_STATE_HOME/mars/ge-proton-offered` is written after the post is
+  accepted. Removing it brings the offer back.
+- Not while the Store installs: a Store job holds an exclusive flock on `/run/mars-store/lock`
+  from before its password prompt to its end, and installing Steam with GE-Proton takes several
+  transactions over minutes. Each check takes a shared lock without waiting and lets it go;
+  when the Store holds it, it asks again every 30 s, and only then is there a timer.
+
 ## How a game reaches the screen
 
 Not core's: a Hyprland window rule (hypr/.config/hypr/windows.lua) makes `steam_app_*` windows

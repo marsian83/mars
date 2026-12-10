@@ -15,12 +15,12 @@ impl FollowedTopics {
     }
 }
 
-pub(crate) struct Follower {
+pub struct Follower {
     pub(super) changes: mpsc::UnboundedReceiver<String>,
 }
 
 impl Follower {
-    pub(crate) async fn changed_topics(&mut self) -> BTreeSet<String> {
+    pub async fn changed_topics(&mut self) -> BTreeSet<String> {
         let mut changed = BTreeSet::new();
         if let Some(first) = self.changes.recv().await {
             changed.insert(first);

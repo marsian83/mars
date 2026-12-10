@@ -5,7 +5,11 @@ ui, the locker and scripts. The design is `INTERFACE.md`.
 
 ```
 proto/     mars-core-proto: messages, framing, merge patches, list diffs, a mirror, a client
-daemon/    mars-core: the hub, the supervisor, the front door, the modules
+kit/       mars-core-kit: what every module is built on (the hub, mailboxes, the module
+           contract, options, shared system code); its sources still sit in daemon/src
+modules/   one crate per module that has moved out of the daemon (CONTEXT.md)
+daemon/    mars-core: the supervisor, the front door, the registry, the other modules
+testkit/   mars-core-testkit: what the tests of several crates share
 ctl/       mars-core-ctl: sub | snap | call | topics
 bench/     M1, M2, M6 (bench/run.sh), the Qt decoder for M1, the launcher's hot path,
            idle.py (wake-ups and PSS with every module)

@@ -66,6 +66,32 @@ impl Engine {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Framing {
+    Off,
+    On,
+    Unavailable,
+}
+
+impl Framing {
+    fn named(name: &str) -> Option<Framing> {
+        Some(match name {
+            "off" => Framing::Off,
+            "on" => Framing::On,
+            "unavailable" => Framing::Unavailable,
+            _ => return None,
+        })
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Framing::Off => "off",
+            Framing::On => "on",
+            Framing::Unavailable => "unavailable",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CameraFacts {
     pub key: String,
@@ -76,6 +102,8 @@ pub(super) struct CameraFacts {
     pub readers: u32,
     pub effects: bool,
     pub engine: Option<Engine>,
+    pub framing: Framing,
+    pub previewers: Option<Vec<u32>>,
 }
 
 impl CameraFacts {
@@ -91,7 +119,17 @@ impl CameraFacts {
             readers: next()?.parse().ok()?,
             effects: next()? == FLAG_SET,
             engine: Engine::named(next()?),
+            framing: next().and_then(Framing::named).unwrap_or(Framing::Off),
+            previewers: next()
+                .map(|pids| pids.split(',').filter_map(|pid| pid.parse().ok()).collect()),
         })
+    }
+
+    #[must_use]
+    pub(super) fn streams(&self) -> usize {
+        let readers = usize::try_from(self.readers).unwrap_or(usize::MAX);
+        let previews = self.previewers.as_ref().map_or(0, Vec::len);
+        readers.saturating_sub(previews)
     }
 
     #[must_use]
@@ -105,6 +143,7 @@ impl CameraFacts {
             "readers": self.readers,
             "effects": self.effects,
             "engine": self.engine.map(Engine::as_str),
+            "framing": self.framing.as_str(),
             "apps": apps,
         })
     }
@@ -126,6 +165,13 @@ impl Snapshot {
     #[must_use]
     pub(super) fn camera(&self, key: &str) -> Option<&CameraFacts> {
         self.cameras.iter().find(|camera| camera.key == key)
+    }
+
+    pub(super) fn read_cameras(&self) -> impl Iterator<Item = &CameraFacts> {
+        let off = self.off;
+        self.cameras
+            .iter()
+            .filter(move |camera| !off && camera.readers > 0)
     }
 
     #[must_use]
@@ -184,7 +230,7 @@ mod tests {
     fn a_snapshot_ends_at_end_and_notices_come_between() {
         let heard = heard_all(&[
             "off\t0",
-            "camera\tacpi:OVTI02E1:00\tbuiltin\tBuilt-in Camera\t/dev/video9\t1\t2\t1\tintel",
+            "camera\tacpi:OVTI02E1:00\tbuiltin\tBuilt-in Camera\t/dev/video9\t1\t2\t1\tintel\tunavailable",
             "camera\tusb:046d:0825@pci-0000:00:14.0-usb-0:1:1.0\tusb\tWebcam C270\t/dev/video10\t0\t0\t0\tfailed",
             "camera\tbroken\tsatellite\tX\t/dev/video11\t0\t0\t0\tnone",
             "end",
@@ -210,6 +256,8 @@ mod tests {
         assert_eq!(builtin.readers, 2);
         assert_eq!(builtin.engine, Some(Engine::Intel));
         assert_eq!(first.cameras[1].engine, Some(Engine::Failed));
+        assert_eq!(builtin.framing, Framing::Unavailable);
+        assert_eq!(first.cameras[1].framing, Framing::Off);
         assert_eq!(key, "acpi:OVTI02E1:00");
         assert!(second.off);
         assert!(second.cameras.is_empty());

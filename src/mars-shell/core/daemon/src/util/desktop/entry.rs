@@ -6,7 +6,7 @@ use super::app_index::{BINARY_PACKAGE_SUFFIX, identity_key, last_dotted_part, pr
 use crate::util::exec_line::{self, EntryFields, ExecError};
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Entry {
+pub struct Entry {
     pub id: String,
     pub name: String,
     pub display_name: String,
@@ -31,14 +31,14 @@ pub(crate) struct Entry {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Action {
+pub struct Action {
     pub id: String,
     pub label: String,
     pub exec: String,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
-pub(crate) enum StartError {
+pub enum StartError {
     #[error("{entry} has no action {action}")]
     NoAction { entry: String, action: String },
     #[error("{entry}: {reason}")]
@@ -47,7 +47,7 @@ pub(crate) enum StartError {
 
 impl Entry {
     #[must_use]
-    pub(crate) fn should_show(&self, desktops: &[String]) -> bool {
+    pub fn should_show(&self, desktops: &[String]) -> bool {
         if self.no_display {
             return false;
         }
@@ -61,7 +61,7 @@ impl Entry {
             .any(|desktop| self.not_show_in.contains(desktop))
     }
 
-    pub(crate) fn command_lines(
+    pub fn command_lines(
         &self,
         action: Option<&str>,
         files: &[String],
@@ -92,7 +92,7 @@ impl Entry {
     }
 
     #[must_use]
-    pub(crate) fn description(&self) -> String {
+    pub fn description(&self) -> String {
         if self.generic_name.is_empty() || self.generic_name == self.name {
             return self.name.clone();
         }
@@ -100,7 +100,7 @@ impl Entry {
     }
 
     #[must_use]
-    pub(crate) fn window_classes(&self) -> Vec<String> {
+    pub fn window_classes(&self) -> Vec<String> {
         let id = identity_key(&self.id);
         let program = program_name(&self.executable);
         let without_bin = program

@@ -4,6 +4,10 @@ import QtQuick
 Item {
     id: shot
 
+    readonly property real corner: Concentric.largest
+
+    Concentric.minimum: Tokens.small
+
     property string source
     property string thumb
     property string loopFile
@@ -32,7 +36,7 @@ Item {
 
     RoundedBox {
         anchors.fill: parent
-        radius: Tokens.control
+        radius: shot.corner
         visible: !shot.sticker && !shot.shown
         color: Theme.alpha(Theme.fg, shot.groundAlpha)
     }
@@ -72,7 +76,7 @@ Item {
         source: shot.loopFile
         paused: !shot.moving
         fill: true
-        radius: Tokens.control
+        radius: shot.corner
     }
     MediaMark {
         id: mark
@@ -101,7 +105,7 @@ Item {
     RoundedBox {
         visible: shot.more !== ""
         anchors.fill: parent
-        radius: Tokens.control
+        radius: shot.corner
         color: Qt.rgba(0, 0, 0, mark.groundAlpha)
         Txt {
             anchors.centerIn: parent

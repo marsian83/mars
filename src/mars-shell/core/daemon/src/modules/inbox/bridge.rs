@@ -7,7 +7,7 @@ use zbus::proxy::MethodFlags;
 use zbus::zvariant::{DynamicDeserialize, DynamicType, OwnedValue};
 
 use crate::mailbox::CmdError;
-use crate::modules::media::mpris::json_of;
+use crate::util::bus_json::json_of;
 
 #[derive(Debug, Error)]
 pub(super) enum BridgeError {

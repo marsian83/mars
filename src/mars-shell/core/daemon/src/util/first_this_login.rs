@@ -3,7 +3,7 @@ use std::path::Path;
 
 use tokio::fs::OpenOptions;
 
-pub(crate) async fn first_this_login(login_dir: &Path, name: &str) -> bool {
+pub async fn first_this_login(login_dir: &Path, name: &str) -> bool {
     let mark = login_dir.join(name);
     let made = OpenOptions::new()
         .write(true)

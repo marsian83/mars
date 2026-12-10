@@ -6,7 +6,7 @@ use mars_core_proto::Role;
 use super::inner::{Inner, close_unfollowed};
 use super::outbox::Outbox;
 
-pub(crate) type ClientId = u64;
+pub type ClientId = u64;
 
 pub(super) struct Client {
     pub(super) role: Role,

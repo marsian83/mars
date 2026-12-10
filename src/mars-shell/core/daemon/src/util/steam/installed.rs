@@ -14,11 +14,11 @@ const LIBRARY_FOLDER_DEPTH: usize = 2;
 const MANIFEST_DEPTH: usize = 1;
 
 #[must_use]
-pub(crate) fn root() -> PathBuf {
+pub fn root() -> PathBuf {
     xdg::data().join("Steam")
 }
 
-pub(crate) struct Manifest {
+pub struct Manifest {
     pub app_id: String,
     pub name: String,
     pub last_played: Option<f64>,
@@ -51,7 +51,7 @@ fn library_folders(root: &Path) -> Vec<PathBuf> {
 }
 
 #[must_use]
-pub(crate) fn manifests(root: &Path) -> Vec<Manifest> {
+pub fn manifests(root: &Path) -> Vec<Manifest> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
     for folder in library_folders(root) {
@@ -79,12 +79,12 @@ pub(crate) fn manifests(root: &Path) -> Vec<Manifest> {
 }
 
 #[must_use]
-pub(crate) fn is_launched(info: Option<&AppInfo>) -> bool {
+pub fn is_launched(info: Option<&AppInfo>) -> bool {
     info.is_none_or(|info| KINDS_LAUNCHED.contains(&info.kind.to_lowercase().as_str()))
 }
 
 #[must_use]
-pub(crate) fn launched_app_ids(root: &Path) -> Vec<String> {
+pub fn launched_app_ids(root: &Path) -> Vec<String> {
     let info_by_app = app_info::of_every_app(root);
     manifests(root)
         .into_iter()
@@ -99,7 +99,7 @@ mod tests {
     use std::process;
 
     use super::*;
-    use crate::util::steam::app_info::tests::encoded;
+    use mars_core_testkit::steam_app_info::encoded;
 
     fn install(root: &Path, app_id: &str, name: &str) {
         fs::write(

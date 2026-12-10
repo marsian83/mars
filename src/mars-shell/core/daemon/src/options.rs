@@ -10,7 +10,7 @@ use std::time::Duration;
 use mars_core_proto::paths;
 use thiserror::Error;
 
-pub(super) const USAGE: &str =
+pub const USAGE: &str =
     "usage: mars-core [--profile live|dev|test] [--dir PATH] [--allow MOD,...] \
 [--modules MOD,...] [--observe]
        mars-core --print-idle-steps
@@ -27,7 +27,7 @@ const TEST_STALL_CHECK: Duration = Duration::from_millis(200);
 const TEST_MODULES: &str = "test,test2";
 
 #[derive(Debug, Error)]
-pub(super) enum OptionsError {
+pub enum OptionsError {
     #[error("unknown profile {0:?}")]
     UnknownProfile(String),
     #[error("unknown MARS_CORE_PROFILE {0:?}")]
@@ -49,7 +49,7 @@ pub(super) enum OptionsError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Profile {
+pub enum Profile {
     Live,
     Dev,
     Test,
@@ -70,7 +70,7 @@ impl FromStr for Profile {
 
 impl Profile {
     #[must_use]
-    pub(super) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Profile::Live => "live",
             Profile::Dev => "dev",
@@ -80,7 +80,7 @@ impl Profile {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Options {
+pub struct Options {
     pub profile: Profile,
     pub dir: PathBuf,
     pub socket: PathBuf,
@@ -135,7 +135,7 @@ fn profile_from_env() -> Result<Profile, OptionsError> {
 }
 
 impl Options {
-    pub(super) fn from_args() -> Result<Options, OptionsError> {
+    pub fn from_args() -> Result<Options, OptionsError> {
         let args = Args::parse()?;
         let profile = match args.profile {
             Some(profile) => profile,
@@ -193,11 +193,11 @@ impl Options {
     }
 
     #[must_use]
-    pub(super) fn may_act(&self, id: &str) -> bool {
+    pub fn may_act(&self, id: &str) -> bool {
         !self.observe || self.allow.contains(id)
     }
 
-    pub(super) fn check_writes(&self) -> Result<(), OptionsError> {
+    pub fn check_writes(&self) -> Result<(), OptionsError> {
         if self.profile != Profile::Dev || !self.may_act("power") || !self.wants("power") {
             return Ok(());
         }
@@ -217,13 +217,13 @@ impl Options {
     }
 
     #[must_use]
-    pub(super) fn wants(&self, id: &str) -> bool {
+    pub fn wants(&self, id: &str) -> bool {
         self.modules
             .as_ref()
             .is_none_or(|modules| modules.contains(id))
     }
 
-    pub(super) fn export_env(&self) -> io::Result<()> {
+    pub fn export_env(&self) -> io::Result<()> {
         if self.profile == Profile::Live {
             return Ok(());
         }
@@ -248,7 +248,7 @@ fn is_inside(path: &Path, base: &Path) -> bool {
 }
 
 #[must_use]
-pub(super) fn user_dir(var: &str) -> Option<OsString> {
+pub fn user_dir(var: &str) -> Option<OsString> {
     match env::var_os(format!("MARS_CORE_USER_{var}")) {
         Some(value) if value.is_empty() => None,
         Some(value) => Some(value),

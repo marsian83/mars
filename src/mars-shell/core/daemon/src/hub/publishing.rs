@@ -16,7 +16,7 @@ use super::outgoing::{Outgoing, list_change, rows_in};
 use super::topic::{Topic, unknown_topic};
 
 impl Hub {
-    pub(crate) fn set_state(&self, topic: &str, mut value: Value) {
+    pub fn set_state(&self, topic: &str, mut value: Value) {
         patch::normalize(&mut value);
         let mut hub = self.lock();
         let hub = &mut *hub;
@@ -50,7 +50,7 @@ impl Hub {
         }
     }
 
-    pub(crate) fn merge_state(&self, topic: &str, change: &Value) {
+    pub fn merge_state(&self, topic: &str, change: &Value) {
         let Some(mut value) = self.get(topic) else {
             return unknown_topic(topic);
         };
@@ -58,7 +58,7 @@ impl Hub {
         self.set_state(topic, value);
     }
 
-    pub(crate) fn set_list(&self, topic: &str, mut rows: Vec<Value>) {
+    pub fn set_list(&self, topic: &str, mut rows: Vec<Value>) {
         for row in &mut rows {
             patch::normalize(row);
         }
@@ -120,7 +120,7 @@ impl Hub {
         true
     }
 
-    pub(crate) fn set_val(&self, topic: &str, value: Value) {
+    pub fn set_val(&self, topic: &str, value: Value) {
         let mut hub = self.lock();
         let hub = &mut *hub;
         let Some(entry) = hub.topics.get_mut(topic) else {
@@ -134,7 +134,7 @@ impl Hub {
         }
     }
 
-    pub(crate) fn emit(&self, channel: &str, ev: &str, data: Value) {
+    pub fn emit(&self, channel: &str, ev: &str, data: Value) {
         let mut hub = self.lock();
         let Some(entry) = hub.topics.get(channel) else {
             return unknown_topic(channel);

@@ -222,6 +222,9 @@ Where feels.json's `means` and a rule here disagree, `means` wins and this file 
   token first.
 - Corners are knobs: `window`, `card`, `control`, `small` (and `pill`, a capsule). Every rounded
   box is a `RoundedBox`, the same curve as the card shaders; `Rectangle` only fills square.
+  A control's corner comes from its height (`Tokens.controlCorner(h)`, `smallCorner(h)`), so a
+  taller one is rounder by the same share. Text pills use `Tokens.pillCorner(h)`, which the
+  Sharp corners setting squares; only things round by nature use `Tokens.pill`.
 - Corners nest concentrically. A container declares `Concentric.radius` (Glass, menus, groups,
   inset cards, an app window); an item inside it takes `Concentric.minimum` (its knob) and gets,
   per corner, the container's radius minus its distance from that corner, never below the knob.

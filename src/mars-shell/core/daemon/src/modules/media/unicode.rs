@@ -60,7 +60,7 @@ fn tables() -> &'static Tables {
 }
 
 #[must_use]
-pub(crate) fn alnum(c: char) -> bool {
+pub fn alnum(c: char) -> bool {
     let point = u32::from(c);
     let ranges = &tables().alnum;
     let i = ranges.partition_point(|r| r.last < point);
@@ -68,7 +68,7 @@ pub(crate) fn alnum(c: char) -> bool {
 }
 
 #[must_use]
-pub(crate) fn casefold(s: &str) -> String {
+pub fn casefold(s: &str) -> String {
     let t = tables();
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {

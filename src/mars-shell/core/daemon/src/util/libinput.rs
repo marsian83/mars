@@ -23,7 +23,7 @@ const LIBINPUT: &CStr = c"libinput.so.10";
 const LIBUDEV: &CStr = c"libudev.so.1";
 const ASSIGNED: c_int = 0;
 
-pub(crate) type Handle = *mut c_void;
+pub type Handle = *mut c_void;
 
 #[repr(C)]
 struct Interface {
@@ -65,7 +65,7 @@ type ToInt = unsafe extern "C" fn(Handle) -> c_int;
 type Destroy = unsafe extern "C" fn(Handle);
 
 #[derive(Debug, Error)]
-pub(crate) enum SeatError {
+pub enum SeatError {
     #[error(transparent)]
     Load(#[from] LoadError),
     #[error("libudev made no context")]
@@ -76,7 +76,7 @@ pub(crate) enum SeatError {
     Seat(String),
 }
 
-pub(crate) struct Libinput {
+pub struct Libinput {
     path_create_context: PathCreateContext,
     path_add_device: AddDevice,
     udev_create_context: UdevCreateContext,
@@ -91,7 +91,7 @@ pub(crate) struct Libinput {
 }
 
 impl Libinput {
-    pub(crate) fn load() -> Result<Libinput, LoadError> {
+    pub fn load() -> Result<Libinput, LoadError> {
         let library = DynamicLibrary::open(LIBINPUT)?;
         let found = |name: &CStr| library.symbol(name);
         // SAFETY: each symbol has the C signature libinput.h gives it: the type transmuted to.
@@ -124,11 +124,12 @@ impl Libinput {
         }
     }
 
-    pub(crate) fn symbol(&self, name: &CStr) -> Result<*mut c_void, LoadError> {
+    pub fn symbol(&self, name: &CStr) -> Result<*mut c_void, LoadError> {
         self.library.symbol(name)
     }
 
-    pub(crate) fn open_device(&self, device_path: &CStr) -> Option<(Context<'_>, Device<'_>)> {
+    #[must_use]
+    pub fn open_device(&self, device_path: &CStr) -> Option<(Context<'_>, Device<'_>)> {
         // SAFETY: the interface is static, so it outlives the context.
         let raw = unsafe { (self.path_create_context)(&raw const INTERFACE, ptr::null_mut()) };
         let context = self.adopt(raw)?;
@@ -146,7 +147,7 @@ impl Libinput {
         ))
     }
 
-    pub(crate) fn open_seat(&self, seat: &CStr) -> Result<Context<'_>, SeatError> {
+    pub fn open_seat(&self, seat: &CStr) -> Result<Context<'_>, SeatError> {
         let udev_library = DynamicLibrary::open(LIBUDEV)?;
         // SAFETY: udev_new and udev_unref have these signatures in libudev.h.
         let (new_udev, unref_udev) = unsafe {
@@ -182,26 +183,26 @@ impl Libinput {
     }
 }
 
-pub(crate) struct Device<'lib> {
+pub struct Device<'lib> {
     raw: Handle,
     library: PhantomData<&'lib Libinput>,
 }
 
 impl Device<'_> {
     #[must_use]
-    pub(crate) fn as_raw(&self) -> Handle {
+    pub fn as_raw(&self) -> Handle {
         self.raw
     }
 }
 
-pub(crate) struct Context<'lib> {
+pub struct Context<'lib> {
     library: &'lib Libinput,
     raw: Handle,
 }
 
 impl Context<'_> {
     #[must_use]
-    pub(crate) fn as_fd(&self) -> BorrowedFd<'_> {
+    pub fn as_fd(&self) -> BorrowedFd<'_> {
         // SAFETY: the context is live as long as self.
         let fd = unsafe { (self.library.get_fd)(self.raw) };
         // SAFETY: libinput keeps this fd open until the context is unreffed, which needs self.
@@ -209,19 +210,19 @@ impl Context<'_> {
     }
 
     #[must_use]
-    pub(crate) fn wait_until_readable(&self) -> bool {
+    pub fn wait_until_readable(&self) -> bool {
         let fd = self.as_fd();
         let mut readable = [PollFd::new(&fd, PollFlags::IN)];
         rustix::event::poll(&mut readable, None).is_ok_and(|ready| ready > 0)
     }
 
-    pub(crate) fn dispatch(&self) {
+    pub fn dispatch(&self) {
         // SAFETY: the context is live as long as self.
         unsafe { (self.library.dispatch)(self.raw) };
     }
 
     #[must_use]
-    pub(crate) fn next_event(&self) -> Option<Event<'_>> {
+    pub fn next_event(&self) -> Option<Event<'_>> {
         // SAFETY: the context is live as long as self.
         let raw = unsafe { (self.library.get_event)(self.raw) };
         if raw.is_null() {
@@ -241,20 +242,20 @@ impl Drop for Context<'_> {
     }
 }
 
-pub(crate) struct Event<'ctx> {
+pub struct Event<'ctx> {
     library: &'ctx Libinput,
     raw: Handle,
 }
 
 impl Event<'_> {
     #[must_use]
-    pub(crate) fn kind(&self) -> c_int {
+    pub fn kind(&self) -> c_int {
         // SAFETY: the event is live until its drop.
         unsafe { (self.library.event_type)(self.raw) }
     }
 
     #[must_use]
-    pub(crate) fn as_raw(&self) -> Handle {
+    pub fn as_raw(&self) -> Handle {
         self.raw
     }
 }

@@ -59,7 +59,8 @@ Nudge {
         id: ground
         width: appCard.width
         height: appCard.height
-        radius: Tokens.card
+        Concentric.minimum: Tokens.control
+        radius: Concentric.largest
         color: appCard.art
     }
 
@@ -76,7 +77,8 @@ Nudge {
     RoundedBox {
         width: appCard.width
         height: appCard.height
-        radius: Tokens.card
+        Concentric.minimum: Tokens.control
+        radius: Concentric.largest
         gradient: Gradient {
             GradientStop { position: appCard.fadeFrom; color: Theme.alpha(appCard.art, 0) }
             GradientStop { position: appCard.fadeTo; color: appCard.art }
@@ -86,7 +88,8 @@ Nudge {
     Tint {
         width: appCard.width
         height: appCard.height
-        radius: Tokens.card
+        Concentric.minimum: Tokens.control
+        radius: Concentric.largest
         level: hover.hovered ? Tokens.hover : 0
         firm: tap.pressed ? Tokens.selected : 0
     }

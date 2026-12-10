@@ -100,6 +100,18 @@ pub(super) async fn device(connection: &Connection) -> Result<Presence, CallErro
     }))
 }
 
+pub(super) async fn wake() {
+    if let Err(error) = send_wake().await {
+        log::info!("fingerprint: fprintd wasn't woken ahead of its first use ({error})");
+    }
+}
+
+async fn send_wake() -> zbus::Result<()> {
+    let connection = objmgr::system_bus().await?;
+    let manager = objmgr::plain(&connection, FPRINT, MANAGER_PATH, MANAGER).await?;
+    manager.call_noreply("GetDefaultDevice", &()).await
+}
+
 pub(super) async fn serves_a_device() -> bool {
     let connection = match objmgr::system_bus().await {
         Ok(connection) => connection,

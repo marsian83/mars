@@ -13,6 +13,7 @@ use super::index::{Index, NodeKind};
 use super::names::Spelling;
 use super::note::ArchiveNote;
 use super::rebuild::{Changes, Compression, Tool};
+use crate::modules::helper_ops;
 use crate::util::helper::{Helper, HelperError, Reply};
 use crate::util::wire_path::wire_path;
 
@@ -105,7 +106,7 @@ fn made_archives(scratch: &Scratch) -> Vec<PathBuf> {
 }
 
 async fn called(op: &str, args: Value) -> (Result<Value, HelperError>, Vec<Value>) {
-    let mut call = Helper::spawn(Duration::ZERO)
+    let mut call = Helper::spawn(helper_ops::program(), Duration::ZERO)
         .unwrap()
         .call(op, args)
         .unwrap();
@@ -652,7 +653,7 @@ async fn a_failed_7z_extraction_leaves_no_work_folder() {
 
 #[tokio::test]
 async fn a_dropped_reading_stops_its_reader() {
-    let helper = Helper::spawn(Duration::ZERO).unwrap();
+    let helper = Helper::spawn(helper_ops::program(), Duration::ZERO).unwrap();
     let pid = helper.pid();
     let mut call = helper.call("test.echo", json!({})).unwrap();
     assert!(matches!(call.next().await, Reply::Note(_)));

@@ -90,6 +90,17 @@ DelegateChooser {
     }
 
     DelegateChoice {
+        roleValue: "privacy"
+        PrivacyModule {
+            id: privacyItem
+            capture: Topic { name: barItems.has("capture") ? "capture" : "" }
+            camera: Topic { name: barItems.has("camera.in_use") ? "camera.in_use" : "" }
+            slideRight: !barItems.atEnd("privacy")
+            Component.onCompleted: barItems.anchorPlaced("privacy", privacyItem.module)
+        }
+    }
+
+    DelegateChoice {
         roleValue: "inbox"
         InboxModule {
             id: inboxItem

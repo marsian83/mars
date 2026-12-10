@@ -319,7 +319,7 @@ Popover {
                 objectName: "emoji.search"
                 width: parent.width
                 kind: "search"
-                Concentric.minimum: Tokens.control
+                Concentric.minimum: Tokens.controlCorner(height)
                 radius: Concentric.largest
                 placeholder: "Search"
                 onEdited: text => {

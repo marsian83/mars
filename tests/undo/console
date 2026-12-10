@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Drives a Proxmox VM's serial console (serial0: socket) on the host it runs on:
-     console VMID [--answer PASSPHRASE] [--until TEXT] [--count N] [--timeout SECONDS] [--log FILE]
-Answers each disk passphrase prompt with PASSPHRASE (none: leaves the prompt waiting), and
+     console VMID [--answer-file FILE] [--until TEXT] [--count N] [--timeout SECONDS] [--log FILE]
+Answers each disk passphrase prompt with the passphrase in FILE, read here so it never shows in
+a process list (none: leaves the prompt waiting), and
 stops once TEXT has appeared N times (1) or after the timeout. Exit 0 when it did, 1 otherwise."""
 import argparse
 import atexit
@@ -13,12 +14,16 @@ import time
 
 parser = argparse.ArgumentParser()
 parser.add_argument("vmid")
-parser.add_argument("--answer")
+parser.add_argument("--answer-file")
 parser.add_argument("--until")
 parser.add_argument("--count", type=int, default=1)
 parser.add_argument("--timeout", type=float, default=300)
 parser.add_argument("--log")
 args = parser.parse_args()
+answer = None
+if args.answer_file is not None:
+    with open(args.answer_file, "rb") as f:
+        answer = f.read().rstrip(b"\n")
 
 PROMPT = b"Please enter passphrase for disk"
 # the socket takes one client: one left by a test that was stopped would keep this one out
@@ -69,10 +74,10 @@ while time.monotonic() < deadline:
         log.write(data)
         log.flush()
     seen += data
-    if args.answer is not None and seen.count(PROMPT) > answered:
+    if answer is not None and seen.count(PROMPT) > answered:
         answered = seen.count(PROMPT)
         time.sleep(0.5)
-        sock.sendall(args.answer.encode() + b"\r")
+        sock.sendall(answer + b"\r")
     while args.until and args.until.encode() in seen:
         found += 1
         if found >= args.count:

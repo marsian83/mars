@@ -17,6 +17,7 @@ use super::rebuild;
 use super::unlocked::Unlocked;
 use super::unpack::{Copied, CopyRoots};
 use crate::mailbox::Reply as CmdReply;
+use crate::modules::helper_ops;
 use crate::util::fingerprint::Fingerprint;
 use crate::util::helper::Helper;
 use crate::util::inotify::Happened;
@@ -239,7 +240,7 @@ impl Archives {
         opened.state = State::loading();
         opened.forget_password(&self.unlocked);
         let args = json!({"archive": wire_path(archive), "password": opened.lock.password});
-        let called = Helper::spawn(EXITS_WITH_THE_CALL)
+        let called = Helper::spawn(helper_ops::program(), EXITS_WITH_THE_CALL)
             .and_then(|helper| helper.call("archives.list", args));
         let archive = archive.to_path_buf();
         opened.reading = Some(match called {

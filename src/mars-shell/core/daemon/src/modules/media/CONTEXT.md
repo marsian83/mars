@@ -132,7 +132,8 @@ Players come from zbus. Only this is read: PlaybackStatus, Metadata, CanPlay, Ca
 CanGoPrevious, CanSeek, Position (asked, as it isn't announced), and the root Identity.
 Methods are called only by the acting verbs.
 
-- `json_of` turns MPRIS values into JSON; other modules reuse it.
+- MPRIS values become JSON through `util::bus_json::json_of`, as every module's D-Bus
+  values do.
 - The signal match rules are added before the names are listed, so nothing slips between.
   NameOwnerChanged is matched with `arg0namespace` on MPRIS names only: without it every other
   client on the bus coming and going would wake the module.

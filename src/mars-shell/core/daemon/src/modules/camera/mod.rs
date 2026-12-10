@@ -6,6 +6,8 @@ mod clip;
 mod commands;
 mod control;
 mod finishing;
+mod flag;
+mod in_use;
 mod knob;
 mod loopback_users;
 mod old_settings;
@@ -15,6 +17,8 @@ mod requests;
 mod runner;
 mod snapshot;
 mod usage;
+mod use_board;
+mod use_watch;
 
 use mars_core_proto::Kind;
 use serde_json::Value;
@@ -30,7 +34,10 @@ impl Module for Camera {
     }
 
     fn topics(&self) -> Vec<(String, Kind)> {
-        vec![(runner::TOPIC.into(), Kind::State)]
+        vec![
+            (runner::TOPIC.into(), Kind::State),
+            (runner::IN_USE_TOPIC.into(), Kind::State),
+        ]
     }
 
     fn latest_key(&self, verb: &str, args: &Value) -> Option<String> {
@@ -42,7 +49,7 @@ impl Module for Camera {
             .and_then(Value::as_object)
             .map(|values| values.keys().map(String::as_str).collect())
             .unwrap_or_default();
-        for key in commands::SET_ARGS_BESIDE_VALUES {
+        for key in commands::set_args_beside_values() {
             if args.get(key).is_some() {
                 keys.push(key);
             }

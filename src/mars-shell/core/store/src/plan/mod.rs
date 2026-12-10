@@ -12,6 +12,12 @@ pub(crate) use planner::KeptPlans;
 pub(crate) use planner::Planned;
 pub(crate) use planner::Planner;
 
+const CURATED_FILE: &str = "store/curated.toml";
+
+pub(crate) fn curated_file() -> PathBuf {
+    mars_prefix::share().join(CURATED_FILE)
+}
+
 pub(crate) fn user_folder(variable: &str, under_home: &str) -> PathBuf {
     env::var_os(variable)
         .map(PathBuf::from)

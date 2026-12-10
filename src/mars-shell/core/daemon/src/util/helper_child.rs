@@ -7,14 +7,16 @@ use std::thread;
 use mars_core_proto::child::{Down, Up};
 use serde_json::Value;
 
+use super::helper::TEST_CHILD;
+
 #[derive(Clone)]
-pub(crate) struct Writer {
+pub struct Writer {
     id: u64,
     out: Arc<Mutex<io::Stdout>>,
 }
 
 impl Writer {
-    pub(crate) fn note(&self, body: Value) {
+    pub fn note(&self, body: Value) {
         self.write(&Up::Note { id: self.id, body });
     }
 
@@ -29,7 +31,7 @@ impl Writer {
 
 type Tells = Arc<Mutex<HashMap<u64, Sender<Value>>>>;
 
-pub(crate) struct Request {
+pub struct Request {
     pub op: String,
     pub args: Value,
     writer: Writer,
@@ -39,11 +41,11 @@ pub(crate) struct Request {
 }
 
 impl Request {
-    pub(crate) fn note(&self, body: Value) {
+    pub fn note(&self, body: Value) {
         self.writer.note(body);
     }
 
-    pub(crate) fn done(mut self, body: Value) {
+    pub fn done(mut self, body: Value) {
         self.answered = true;
         self.writer.write(&Up::Done {
             id: self.writer.id,
@@ -51,7 +53,7 @@ impl Request {
         });
     }
 
-    pub(crate) fn fail(mut self, code: &str, msg: &str) {
+    pub fn fail(mut self, code: &str, msg: &str) {
         self.answered = true;
         self.writer.write(&Up::Failed {
             id: self.writer.id,
@@ -61,12 +63,12 @@ impl Request {
     }
 
     #[must_use]
-    pub(crate) fn take_told(&mut self) -> Option<Receiver<Value>> {
+    pub fn take_told(&mut self) -> Option<Receiver<Value>> {
         self.told.take()
     }
 
     #[must_use]
-    pub(crate) fn writer(&self) -> Writer {
+    pub fn writer(&self) -> Writer {
         self.writer.clone()
     }
 }
@@ -84,7 +86,7 @@ impl Drop for Request {
     }
 }
 
-pub(crate) fn serve(dispatch: fn(Request)) -> ! {
+pub fn serve(dispatch: fn(Request)) -> ! {
     let out = Arc::new(Mutex::new(io::stdout()));
     let tells: Tells = Arc::default();
     for line in io::stdin().lock().split(b'\n') {
@@ -127,14 +129,18 @@ fn tells_of(tells: &Tells) -> std::sync::MutexGuard<'_, HashMap<u64, Sender<Valu
     tells.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::super::helper::TEST_CHILD;
-
-    #[test]
-    fn child() {
-        if std::env::var_os(TEST_CHILD).is_some() {
-            super::serve(crate::modules::helper_ops::run);
-        }
+pub fn serve_when_test_child(dispatch: fn(Request)) {
+    if std::env::var_os(TEST_CHILD).is_some() {
+        serve(dispatch);
     }
+}
+
+#[macro_export]
+macro_rules! helper_child_test {
+    ($answer:path) => {
+        #[test]
+        fn helper_child() {
+            $crate::util::helper_child::serve_when_test_child($answer);
+        }
+    };
 }

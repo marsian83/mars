@@ -6,7 +6,7 @@ use rustix::process::{self, Pid, Signal};
 
 const PROC: &str = "/proc";
 
-pub(crate) fn signal_each_named(command: &str, signal: Signal) {
+pub fn signal_each_named(command: &str, signal: Signal) {
     let uid = process::getuid().as_raw();
     let Ok(processes) = fs::read_dir(PROC) else {
         return;

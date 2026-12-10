@@ -137,6 +137,7 @@ Popover {
                             width: list.width
                             note: modelData
                             drafts: replyDrafts
+                            inset: card.padding + 1
                             gap: index > 0 ? 6 : 0
                             onActivate: center.activate(modelData)
                             onAction: key => center.action(modelData, key)

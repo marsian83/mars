@@ -290,6 +290,7 @@ mod tests {
             &saved(&[
                 "claude",
                 "calendar",
+                "privacy",
                 "recording",
                 "inbox",
                 "fileops",

@@ -79,7 +79,6 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: Tokens.mediaToggleWidth
         height: Tokens.mediaToggleHeight
-        corner: Tokens.control
         glyph: Tokens.glyphLyrics
         glyphSize: Tokens.mediaToggleGlyph
         glyphAlpha: Tokens.mediaToggleGlyphAlpha

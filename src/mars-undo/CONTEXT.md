@@ -37,6 +37,9 @@ every update since an older undo point (`undo-to`).
   over it) and gets its signed sum as a second name, so a `mars.efi` an undo put back is found
   stored, not copied again. `prune_points` drops the images, changes and points of the snapshots
   snapper dropped, and every stored name (a half-signed one too) whose inode no point holds.
+- `/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed`: systemd-boot signed with sbctl's keys,
+  which `bootctl update` installs. It is in `@`, so an undo to before the keys were made takes it
+  back; `after` signs it again (beside, then renamed) when the keys are there and it isn't signed.
 - `@boot-state/points/N.changes`: what point N's transaction changes, from `targets` and one
   `pacman -Q`: `NAME<TAB>OLD` per package it writes (`-` when not installed), `-NAME` per removal.
 - `@boot-state/points/N.to`: only for a point "Before you undid it": the point its undo went to.

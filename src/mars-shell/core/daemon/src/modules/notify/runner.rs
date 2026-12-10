@@ -14,6 +14,7 @@ use super::center::{Asking, Center, Out};
 use super::dnd_file;
 use super::note::{self, Call, Note, NoteError, Parsed, Picture, Sound};
 use super::picture;
+use super::quiet::Quieters;
 use super::row::row;
 use crate::module::Ctx;
 use crate::options::Profile;
@@ -47,6 +48,7 @@ impl ServerState {
 
 pub(super) struct Runner {
     pub(super) ctx: Ctx,
+    quieters: Quieters,
     bus: Bus,
     server: ServerState,
     pub(super) center: Center,
@@ -59,7 +61,7 @@ pub(super) struct Runner {
 }
 
 impl Runner {
-    pub(super) async fn start(ctx: Ctx) -> anyhow::Result<Runner> {
+    pub(super) async fn start(ctx: Ctx, quieters: Quieters) -> anyhow::Result<Runner> {
         let (dnd, dnd_until) = dnd_file::load(util::now_whole_s());
         ctx.state(
             "notify",
@@ -70,6 +72,7 @@ impl Runner {
         fs::create_dir_all(&pictures_dir)?;
         crate::set_mode(&pictures_dir, PICTURES_DIR_MODE)?;
         Ok(Runner {
+            quieters,
             server: if bus.owned {
                 ServerState::Owned
             } else {
@@ -181,7 +184,7 @@ impl Runner {
     }
 
     pub(super) async fn notify(&mut self, note: Note, asking: Asking, now: Instant) {
-        let verdict = self.ctx.quieters.verdict(&note);
+        let verdict = self.quieters.verdict(&note);
         let out = self.center.notify(note, asking, verdict, now);
         self.apply(out).await;
     }

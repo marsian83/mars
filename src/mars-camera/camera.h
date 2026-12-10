@@ -18,16 +18,21 @@
 #define CAMERA_GATE_OPEN 'o'
 #define CAMERA_GATE_CLOSE 'c'
 #define CAMERA_GATE_SHARE 's'
+#define CAMERA_GATE_HANG_UP 'h'
 #define CAMERA_SAID_READY "ready"
 #define CAMERA_SAID_HELD "held"
 #define CAMERA_SAID_SHUT "shut"
 #define CAMERA_SAID_PREVIEW "preview"
+#define CAMERA_SAID_FRAMING "framing"
+#define CAMERA_FRAMING_READY "ready"
+#define CAMERA_FRAMING_UNAVAILABLE "unavailable"
 #define CAMERA_KEYFRAME_BIT 0x01
 #define CAMERA_AU_HEADER_SIZE 11
 #define CAMERA_EXIT_RESTART_NOW 75
 
 #define CAMERA_INTEL_DIR "/usr/lib/mars-camera/intel"
 #define CAMERA_PSYS "/dev/ipu7-psys0"
+#define CAMERA_FACE_MODEL "/usr/lib/mars-camera/face-finder.onnx"
 
 #define PREVIEW_WIDTH 960
 #define PREVIEW_HEIGHT 540
@@ -56,6 +61,7 @@ enum setting_index {
 	SETTING_EFFECTS,
 	SETTING_FPS,
 	SETTING_MIRROR,
+	SETTING_FRAMING,
 	SETTING_EXPOSURE,
 	SETTING_SHADOWS,
 	SETTING_WARMTH,
@@ -81,6 +87,7 @@ static const struct setting settings[SETTING_COUNT] = {
 	[SETTING_EFFECTS] = { "effects", 0, 1, 1, true },
 	[SETTING_FPS] = { "fps", 5, 30, 30, true },
 	[SETTING_MIRROR] = { "mirror", 0, 1, 0, true },
+	[SETTING_FRAMING] = { "framing", 0, 1, 1, true },
 	[SETTING_EXPOSURE] = { "exposure", -3, 3, 0, false },
 	[SETTING_SHADOWS] = { "shadows", -100, 100, 0, false },
 	[SETTING_WARMTH] = { "warmth", -100, 100, 0, false },
@@ -102,7 +109,7 @@ static inline int setting_index(const char *name)
 
 static inline double setting_default(int k, enum kind kind)
 {
-	return k == SETTING_EFFECTS ? kind != USB : settings[k].neutral;
+	return k == SETTING_EFFECTS || k == SETTING_FRAMING ? kind != USB : settings[k].neutral;
 }
 
 static inline void read_settings(const char *path, enum kind kind, double *values, bool *have)

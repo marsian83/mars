@@ -38,7 +38,7 @@ Item {
         id: pill
 
         readonly property real ringHalf: height / 2
-        readonly property real restCorner: progressButton.primary ? Tokens.control : ringHalf
+        readonly property real restCorner: progressButton.primary ? Tokens.controlCorner(height) : Tokens.pillCorner(height)
         readonly property real halfWidth: width / 2 + (ringHalf - width / 2) * narrow.value
 
         anchors.right: parent.right

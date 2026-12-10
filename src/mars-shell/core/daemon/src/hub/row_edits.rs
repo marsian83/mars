@@ -10,7 +10,7 @@ use super::publishing::send_change;
 use super::topic::unknown_topic;
 
 #[derive(Debug)]
-pub(crate) enum RowEdit {
+pub enum RowEdit {
     Insert { at: usize, row: Value },
     Remove { at: usize },
     Move { from: usize, to: usize },
@@ -18,7 +18,7 @@ pub(crate) enum RowEdit {
 }
 
 impl Hub {
-    pub(crate) fn edit_list(&self, topic: &str, edits: Vec<RowEdit>) {
+    pub fn edit_list(&self, topic: &str, edits: Vec<RowEdit>) {
         if edits.is_empty() {
             return;
         }

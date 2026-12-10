@@ -1,0 +1,12 @@
+[package]
+name = "mars-core-testkit"
+description = "What the tests of several crates share: a mount that never answers, one test of this binary run as a child"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustix.workspace = true
+
+[lints]
+workspace = true

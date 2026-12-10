@@ -16,7 +16,8 @@ use super::topic::{Topic, snapshot};
 use crate::mailbox::{CmdError, Reply};
 
 impl Hub {
-    pub(crate) fn add_client(&self, role: Role) -> (ClientId, Arc<Outbox>) {
+    #[must_use]
+    pub fn add_client(&self, role: Role) -> (ClientId, Arc<Outbox>) {
         let mut hub = self.lock();
         let id = hub.next_client;
         hub.next_client += 1;
@@ -54,7 +55,7 @@ impl Hub {
         (id, out)
     }
 
-    pub(crate) fn drop_client(&self, id: ClientId) {
+    pub fn drop_client(&self, id: ClientId) {
         let mut hub = self.lock();
         let had_surfaces = hub
             .clients
@@ -67,7 +68,7 @@ impl Hub {
         }
     }
 
-    pub(crate) fn subscribe(&self, client: ClientId, id: Option<String>, topics: &[String]) {
+    pub fn subscribe(&self, client: ClientId, id: Option<String>, topics: &[String]) {
         let mut hub = self.lock();
         let Some(connection) = hub.clients.get(&client) else {
             return;
@@ -123,11 +124,11 @@ impl Hub {
         }
     }
 
-    pub(crate) fn subscribed(&self, topic: &str) -> Option<watch::Receiver<bool>> {
+    pub fn subscribed(&self, topic: &str) -> Option<watch::Receiver<bool>> {
         self.lock().topics.get(topic).map(Topic::watch_subscribed)
     }
 
-    pub(crate) fn unsubscribe(&self, client: ClientId, id: Option<String>, topics: &[String]) {
+    pub fn unsubscribe(&self, client: ClientId, id: Option<String>, topics: &[String]) {
         let mut hub = self.lock();
         let Some(connection) = hub.clients.get_mut(&client) else {
             return;
@@ -146,7 +147,7 @@ impl Hub {
         Reply::to(&out, id).ok(json!({}));
     }
 
-    pub(crate) fn resync(&self, client: ClientId, topic: &str) {
+    pub fn resync(&self, client: ClientId, topic: &str) {
         let hub = self.lock();
         let Some(connection) = hub.clients.get(&client) else {
             return;
@@ -166,7 +167,7 @@ impl Hub {
         }
     }
 
-    pub(crate) fn resnap_if_drained(&self, out: &Arc<Outbox>) {
+    pub fn resnap_if_drained(&self, out: &Arc<Outbox>) {
         let hub = self.lock();
         for name in out.take_dirty_if_drained() {
             if let Some(entry) = hub
@@ -180,14 +181,15 @@ impl Hub {
         }
     }
 
-    pub(crate) fn set_shown(&self, client: ClientId, surfaces: Vec<String>) {
+    pub fn set_shown(&self, client: ClientId, surfaces: Vec<String>) {
         if let Some(connection) = self.lock().clients.get_mut(&client) {
             connection.shown = surfaces;
         }
         self.publish_shown();
     }
 
-    pub(crate) fn shown(&self) -> watch::Receiver<Shown> {
+    #[must_use]
+    pub fn shown(&self) -> watch::Receiver<Shown> {
         self.lock().shown.subscribe()
     }
 

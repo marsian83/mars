@@ -36,6 +36,7 @@ LayerSurface {
 
         Glass {
             corner: Tokens.window
+            defaultCorner: Tokens.defaultWindow
             RoundImage {
                 width: aside.pictureWidth
                 height: width / Tokens.welcomePictureAspect

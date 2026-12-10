@@ -19,7 +19,7 @@ Item {
     readonly property int side: 64
     readonly property int room: 24
     readonly property int gap: 6
-    readonly property int corner: Tokens.small
+    readonly property real corner: Tokens.small
     readonly property real seeThrough: 0.7
     readonly property var fan: [[0, 0, 0, 0], [9, -2, 7, 0.1], [-8, 3, -8, 0.18]]
     readonly property var shadow: [[6, 12, 0.22], [1, 2, 0.4]]

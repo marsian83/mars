@@ -7,12 +7,12 @@ use zbus::{Connection, MatchRule, Message, MessageStream};
 const BUS: &str = "org.freedesktop.DBus";
 
 #[derive(Clone, Copy)]
-pub(crate) enum Watched<'a> {
+pub enum Watched<'a> {
     Name(&'a str),
     Namespace(&'a str),
 }
 
-pub(crate) fn rule(watched: Watched<'_>) -> zbus::Result<MatchRule<'static>> {
+pub fn rule(watched: Watched<'_>) -> zbus::Result<MatchRule<'static>> {
     let builder = MatchRule::builder()
         .msg_type(MessageType::Signal)
         .sender(BUS)?
@@ -25,7 +25,7 @@ pub(crate) fn rule(watched: Watched<'_>) -> zbus::Result<MatchRule<'static>> {
     .map(MatchRuleBuilder::build)
 }
 
-pub(crate) async fn stream(
+pub async fn stream(
     connection: &Connection,
     watched: Watched<'_>,
     queued: usize,
@@ -33,14 +33,14 @@ pub(crate) async fn stream(
     MessageStream::for_match_rule(rule(watched)?, connection, Some(queued)).await
 }
 
-pub(crate) enum Change {
+pub enum Change {
     Vanished,
     Taken(String),
 }
 
 impl Change {
     #[must_use]
-    pub(crate) fn owner(self) -> Option<String> {
+    pub fn owner(self) -> Option<String> {
         match self {
             Change::Vanished => None,
             Change::Taken(owner) => Some(owner),
@@ -49,7 +49,7 @@ impl Change {
 }
 
 #[must_use]
-pub(crate) fn changed(message: &Message) -> Option<Change> {
+pub fn changed(message: &Message) -> Option<Change> {
     let (_name, _old, new) = message
         .body()
         .deserialize::<(String, String, String)>()
@@ -61,7 +61,7 @@ pub(crate) fn changed(message: &Message) -> Option<Change> {
     })
 }
 
-pub(crate) async fn current(connection: &Connection, name: &str) -> Option<String> {
+pub async fn current(connection: &Connection, name: &str) -> Option<String> {
     let bus = DBusProxy::new(connection).await.ok()?;
     let owner = bus
         .get_name_owner(BusName::try_from(name.to_owned()).ok()?)

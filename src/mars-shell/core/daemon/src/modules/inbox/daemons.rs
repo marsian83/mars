@@ -14,8 +14,8 @@ use super::services::Presence;
 use super::view::Service;
 use super::{Daemon, DaemonProps, Ev, Reader};
 use crate::module::Ctx;
-use crate::modules::media::mpris::json_of;
 use crate::options::Profile;
+use crate::util::bus_json::json_of;
 use crate::util::name_owner::{self, Watched};
 use crate::util::send_if_listening;
 

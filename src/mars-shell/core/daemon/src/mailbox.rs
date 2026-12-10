@@ -11,21 +11,21 @@ use tokio::sync::Notify;
 use crate::hub::{ClientId, Outbox, line};
 use crate::module::Module;
 
-pub(super) const CAPACITY: usize = 64;
+pub const CAPACITY: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Delivery {
+pub enum Delivery {
     LatestWins,
     InOrder,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Caller {
+pub struct Caller {
     pub client: ClientId,
     pub role: Option<Role>,
 }
 
-pub(super) struct Cmd {
+pub struct Cmd {
     pub verb: String,
     pub args: Value,
     pub from: Caller,
@@ -33,7 +33,8 @@ pub(super) struct Cmd {
 }
 
 impl Cmd {
-    pub(super) fn short(&self) -> &str {
+    #[must_use]
+    pub fn short(&self) -> &str {
         self.verb
             .split_once('.')
             .map_or(self.verb.as_str(), |(_, short)| short)
@@ -41,41 +42,49 @@ impl Cmd {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct CmdError {
+pub struct CmdError {
     pub code: &'static str,
     pub msg: String,
     pub detail: Option<Value>,
 }
 
-pub(crate) const CANCELED: &str = "canceled";
+pub const CANCELED: &str = "canceled";
 
 impl CmdError {
-    pub(super) fn new(code: &'static str, msg: String) -> CmdError {
+    #[must_use]
+    pub fn new(code: &'static str, msg: String) -> CmdError {
         CmdError {
             code,
             msg,
             detail: None,
         }
     }
-    pub(super) fn bad_request(msg: String) -> CmdError {
+    #[must_use]
+    pub fn bad_request(msg: String) -> CmdError {
         CmdError::new("bad_request", msg)
     }
-    pub(super) fn unknown(msg: String) -> CmdError {
+    #[must_use]
+    pub fn unknown(msg: String) -> CmdError {
         CmdError::new("unknown", msg)
     }
-    pub(super) fn denied(msg: String) -> CmdError {
+    #[must_use]
+    pub fn denied(msg: String) -> CmdError {
         CmdError::new("denied", msg)
     }
-    pub(super) fn unavailable(msg: String) -> CmdError {
+    #[must_use]
+    pub fn unavailable(msg: String) -> CmdError {
         CmdError::new("unavailable", msg)
     }
-    pub(super) fn not_found(msg: String) -> CmdError {
+    #[must_use]
+    pub fn not_found(msg: String) -> CmdError {
         CmdError::new("not_found", msg)
     }
-    pub(super) fn canceled(msg: String) -> CmdError {
+    #[must_use]
+    pub fn canceled(msg: String) -> CmdError {
         CmdError::new(CANCELED, msg)
     }
-    pub(super) fn with_detail(mut self, detail: Value) -> CmdError {
+    #[must_use]
+    pub fn with_detail(mut self, detail: Value) -> CmdError {
         self.detail = Some(detail);
         self
     }
@@ -129,23 +138,24 @@ impl Slot {
     }
 }
 
-pub(super) struct Reply {
+pub struct Reply {
     slot: Option<Arc<Slot>>,
 }
 
 impl Reply {
-    pub(super) fn none() -> Reply {
+    #[must_use]
+    pub fn none() -> Reply {
         Reply { slot: None }
     }
 
-    pub(super) fn to(out: &Arc<Outbox>, id: Option<String>) -> Reply {
+    pub fn to(out: &Arc<Outbox>, id: Option<String>) -> Reply {
         Reply {
             slot: id.map(|id| Slot::new(Dest::Client(Arc::clone(out), id))),
         }
     }
 
     #[must_use]
-    pub(super) fn local() -> (
+    pub fn local() -> (
         Reply,
         tokio::sync::oneshot::Receiver<Result<Value, CmdError>>,
     ) {
@@ -183,15 +193,15 @@ impl Reply {
         unanswered.timer = Some(task.abort_handle());
     }
 
-    pub(super) fn ok(self, data: Value) {
+    pub fn ok(self, data: Value) {
         self.send(Ok(data));
     }
 
-    pub(super) fn err(self, error: CmdError) {
+    pub fn err(self, error: CmdError) {
         self.send(Err(error));
     }
 
-    pub(super) fn send(mut self, answer: Result<Value, CmdError>) {
+    pub fn send(mut self, answer: Result<Value, CmdError>) {
         if let Some(dest) = self.slot.take().and_then(|slot| slot.take()) {
             dest.send(answer);
         }
@@ -227,7 +237,7 @@ struct Queued {
     cmd: Cmd,
 }
 
-pub(super) struct Mailbox {
+pub struct Mailbox {
     queue: Mutex<VecDeque<Queued>>,
     wake: Notify,
     running: AtomicBool,
@@ -235,7 +245,7 @@ pub(super) struct Mailbox {
 }
 
 impl Mailbox {
-    pub(super) fn new(module: Arc<dyn Module>) -> Arc<Mailbox> {
+    pub fn new(module: Arc<dyn Module>) -> Arc<Mailbox> {
         Arc::new(Mailbox {
             queue: Mutex::new(VecDeque::new()),
             wake: Notify::new(),
@@ -244,7 +254,7 @@ impl Mailbox {
         })
     }
 
-    pub(super) fn push(&self, cmd: Cmd, delivery: Delivery) -> Result<(), Cmd> {
+    pub fn push(&self, cmd: Cmd, delivery: Delivery) -> Result<(), Cmd> {
         if let Some(after) = self.module.timeout(&cmd.verb) {
             cmd.reply.arm(after);
         }
@@ -269,7 +279,7 @@ impl Mailbox {
         Ok(())
     }
 
-    pub(super) fn push_internal(&self, cmd: Cmd) {
+    pub fn push_internal(&self, cmd: Cmd) {
         lock(&self.queue).push_back(Queued {
             latest_key: None,
             cmd,
@@ -277,7 +287,7 @@ impl Mailbox {
         self.wake.notify_one();
     }
 
-    pub(super) async fn recv(&self) -> Cmd {
+    pub async fn recv(&self) -> Cmd {
         loop {
             if let Some(queued) = lock(&self.queue).pop_front() {
                 return queued.cmd;
@@ -286,18 +296,18 @@ impl Mailbox {
         }
     }
 
-    pub(super) fn drain(&self) -> Vec<Cmd> {
+    pub fn drain(&self) -> Vec<Cmd> {
         lock(&self.queue)
             .drain(..)
             .map(|queued| queued.cmd)
             .collect()
     }
 
-    pub(super) fn set_running(&self, on: bool) {
+    pub fn set_running(&self, on: bool) {
         self.running.store(on, Ordering::Relaxed);
     }
 
-    pub(super) fn is_running(&self) -> bool {
+    pub fn is_running(&self) -> bool {
         self.running.load(Ordering::Relaxed)
     }
 }

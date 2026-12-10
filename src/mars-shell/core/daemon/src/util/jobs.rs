@@ -4,18 +4,18 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use tokio::task::AbortHandle;
 
 #[derive(Default)]
-pub(crate) struct StopOnDrop {
+pub struct StopOnDrop {
     stop: Arc<AtomicBool>,
     tasks: Vec<AbortHandle>,
 }
 
 impl StopOnDrop {
     #[must_use]
-    pub(crate) fn flag(&self) -> StopFlag {
+    pub fn flag(&self) -> StopFlag {
         StopFlag(Arc::clone(&self.stop))
     }
 
-    pub(crate) fn owns(&mut self, task: AbortHandle) {
+    pub fn owns(&mut self, task: AbortHandle) {
         self.tasks.push(task);
     }
 }
@@ -30,37 +30,37 @@ impl Drop for StopOnDrop {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct StopFlag(Arc<AtomicBool>);
+pub struct StopFlag(Arc<AtomicBool>);
 
 impl StopFlag {
     #[must_use]
-    pub(crate) fn is_set(&self) -> bool {
+    pub fn is_set(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn set(&self) {
+    pub fn set(&self) {
         self.0.store(true, Ordering::Relaxed);
     }
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct PauseGate(Arc<(Mutex<bool>, Condvar)>);
+pub struct PauseGate(Arc<(Mutex<bool>, Condvar)>);
 
 impl PauseGate {
-    pub(crate) fn pause(&self) {
+    pub fn pause(&self) {
         *self.paused() = true;
     }
 
-    pub(crate) fn resume(&self) {
+    pub fn resume(&self) {
         *self.paused() = false;
         self.0.1.notify_all();
     }
 
-    pub(crate) fn wake(&self) {
+    pub fn wake(&self) {
         self.0.1.notify_all();
     }
 
-    pub(crate) fn wait_while_paused(&self, stop: &StopFlag) {
+    pub fn wait_while_paused(&self, stop: &StopFlag) {
         let paused = self.paused();
         let _released = self
             .0

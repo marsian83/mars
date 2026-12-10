@@ -10,7 +10,7 @@ Item {
     property bool recolour: false
     property real strength: Tokens.recolourStrength
     property real from: 0
-    property real radius: Tokens.control
+    property real radius: Concentric.largest
     property bool fit: false
     property bool bare: false
     property bool shared: false
@@ -25,6 +25,8 @@ Item {
     readonly property real coverScale: natural.width > 0 && natural.height > 0 ? Math.max(width / natural.width, height / natural.height) : 0
     readonly property size shown: fit || coverScale <= 0 ? Qt.size(1, 1)
         : Qt.size(width / (natural.width * coverScale), height / (natural.height * coverScale))
+
+    Concentric.minimum: Tokens.small
 
     RoundedBox {
         anchors.fill: parent

@@ -3,6 +3,7 @@
 #include <QQmlEngine>
 #include <algorithm>
 
+#include "pilllimit.h"
 #include "roundedbox.h"
 
 namespace {
@@ -80,6 +81,14 @@ void Concentric::setMinimum(qreal minimum)
     }
 }
 
+void Concentric::setDefaultRadius(qreal radius)
+{
+    if (radius == m_defaultRadius)
+        return;
+    m_defaultRadius = radius;
+    Q_EMIT defaultRadiusChanged();
+}
+
 QRectF Concentric::bounds() const
 {
     return m_bounds.value_or(QRectF(0, 0, m_item->width(), m_item->height()));
@@ -94,6 +103,15 @@ void Concentric::setBounds(const QRectF &bounds)
 }
 
 qreal Concentric::largest() const { return std::ranges::max(m_corners); }
+
+qreal Concentric::defaultLargest() const { return std::ranges::max(m_defaultCorners); }
+
+qreal Concentric::radiusAtDefault() const
+{
+    if (m_defaultRadius >= 0)
+        return m_defaultRadius;
+    return isNested() ? defaultLargest() : m_radius;
+}
 
 Concentric *Concentric::declaredContainer(const QQuickItem *item)
 {
@@ -121,6 +139,9 @@ void Concentric::resolve()
     const std::vector<QQuickItem *> path = pathToContainer();
     for (QQuickItem *step : path)
         link(step, &QQuickItem::parentChanged, &Concentric::resolve);
+    link(m_item, &QQuickItem::widthChanged, &Concentric::recompute);
+    link(m_item, &QQuickItem::heightChanged, &Concentric::recompute);
+    link(PillLimit::instance(), &PillLimit::changed, &Concentric::recompute);
     if (!m_item->parentItem())
         return;
     if (m_container)
@@ -134,12 +155,12 @@ void Concentric::followContainer(const std::vector<QQuickItem *> &path)
         link(step, &QQuickItem::xChanged, &Concentric::recompute);
         link(step, &QQuickItem::yChanged, &Concentric::recompute);
     }
-    for (QQuickItem *sized : {m_item, m_container->m_item}) {
-        link(sized, &QQuickItem::widthChanged, &Concentric::recompute);
-        link(sized, &QQuickItem::heightChanged, &Concentric::recompute);
-    }
+    link(m_container->m_item, &QQuickItem::widthChanged, &Concentric::recompute);
+    link(m_container->m_item, &QQuickItem::heightChanged, &Concentric::recompute);
     link(m_container.data(), &Concentric::radiusChanged, &Concentric::containerRadiusChanged);
     link(m_container.data(), &Concentric::boundsChanged, &Concentric::recompute);
+    link(m_container.data(), &Concentric::defaultRadiusChanged, &Concentric::recompute);
+    link(m_container.data(), &Concentric::cornersChanged, &Concentric::recompute);
 }
 
 void Concentric::containerRadiusChanged()
@@ -163,15 +184,28 @@ void Concentric::recompute()
 {
     if (m_container && !m_container->m_item->isAncestorOf(m_item))
         return;
-    const Radii corners =
-        m_container ? cornersInContainer() : Radii{m_minimum, m_minimum, m_minimum, m_minimum};
-    if (corners == m_corners)
+    const PillLimit *limit = PillLimit::instance();
+    Radii corners{};
+    Radii atDefault{};
+    if (m_container) {
+        cornersInContainer(corners, atDefault);
+    } else {
+        corners.fill(m_minimum);
+        atDefault.fill(limit->atDefault(m_minimum));
+    }
+    const qreal side = std::min(m_item->width(), m_item->height());
+    std::ranges::transform(corners, atDefault, corners.begin(),
+                           [limit, side](qreal corner, qreal byDefault) {
+                               return limit->held(corner, byDefault, side);
+                           });
+    if (corners == m_corners && atDefault == m_defaultCorners)
         return;
     m_corners = corners;
+    m_defaultCorners = atDefault;
     Q_EMIT cornersChanged();
 }
 
-Concentric::Radii Concentric::cornersInContainer() const
+void Concentric::cornersInContainer(Radii &corners, Radii &atDefault) const
 {
     const QRectF box = m_container->bounds();
     QPointF offset;
@@ -181,9 +215,14 @@ Concentric::Radii Concentric::cornersInContainer() const
     const qreal top = offset.y() - box.top();
     const qreal right = box.right() - offset.x() - m_item->width();
     const qreal bottom = box.bottom() - offset.y() - m_item->height();
+    const Radii gaps = {std::max({left, top, 0.0}), std::max({right, top, 0.0}),
+                        std::max({right, bottom, 0.0}), std::max({left, bottom, 0.0})};
+    const qreal minimumAtDefault = PillLimit::instance()->atDefault(m_minimum);
     const qreal outer = m_container->m_radius;
-    const auto corner = [this, outer](qreal across, qreal down) {
-        return std::max(m_minimum, outer - std::max({across, down, 0.0}));
-    };
-    return {corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)};
+    const qreal outerAtDefault = m_container->radiusAtDefault();
+    std::ranges::transform(gaps, corners.begin(),
+                           [&](qreal gap) { return std::max(m_minimum, outer - gap); });
+    std::ranges::transform(gaps, atDefault.begin(), [&](qreal gap) {
+        return std::max(minimumAtDefault, outerAtDefault - gap);
+    });
 }

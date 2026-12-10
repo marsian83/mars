@@ -10,12 +10,12 @@ use zbus::proxy::MethodFlags;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 use zbus::{Connection, MatchRule, Message, MessageStream};
 
-use crate::modules::media::mpris::json_of;
+use crate::util::bus_json::json_of;
 use crate::util::name_owner::{self, Watched};
 
-pub(crate) type Objects = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
+pub type Objects = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
 
-pub(crate) type Update = Option<Objects>;
+pub type Update = Option<Objects>;
 
 type Properties = HashMap<String, OwnedValue>;
 type Interfaces = HashMap<String, Properties>;
@@ -26,7 +26,7 @@ const OBJECT_SIGNAL_QUEUE: usize = 1024;
 const BURST_GAP: Duration = Duration::from_millis(5);
 const ROOT: &str = "/";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
-pub(crate) const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+pub const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 fn json_properties(properties: &Properties) -> Map<String, Value> {
     properties
@@ -35,7 +35,7 @@ fn json_properties(properties: &Properties) -> Map<String, Value> {
         .collect()
 }
 
-pub(crate) async fn system_bus() -> zbus::Result<Connection> {
+pub async fn system_bus() -> zbus::Result<Connection> {
     match env::var("DBUS_SYSTEM_BUS_ADDRESS") {
         Ok(address) if !address.is_empty() => {
             zbus::connection::Builder::address(address.as_str())?
@@ -46,7 +46,7 @@ pub(crate) async fn system_bus() -> zbus::Result<Connection> {
     }
 }
 
-pub(crate) async fn managed_objects(
+pub async fn managed_objects(
     connection: &Connection,
     service: &str,
     root: &str,
@@ -114,14 +114,14 @@ impl Signals {
     }
 }
 
-pub(crate) async fn mirror(
+pub async fn mirror(
     connection: Connection,
     service: &'static str,
 ) -> zbus::Result<mpsc::UnboundedReceiver<Update>> {
     mirror_at(connection, service, ROOT).await
 }
 
-pub(crate) async fn mirror_at(
+pub async fn mirror_at(
     connection: Connection,
     service: &'static str,
     root: &'static str,
@@ -255,7 +255,7 @@ fn properties_changed(model: &mut Update, msg: &Message) {
     }
 }
 
-pub(crate) async fn get<B: serde::de::DeserializeOwned + zbus::zvariant::Type>(
+pub async fn get<B: serde::de::DeserializeOwned + zbus::zvariant::Type>(
     connection: &Connection,
     service: &str,
     path: &str,
@@ -269,7 +269,7 @@ pub(crate) async fn get<B: serde::de::DeserializeOwned + zbus::zvariant::Type>(
     reply.ok_or_else(|| zbus::Error::Failure("no reply".into()))
 }
 
-pub(crate) async fn plain(
+pub async fn plain(
     connection: &Connection,
     service: &str,
     path: &str,

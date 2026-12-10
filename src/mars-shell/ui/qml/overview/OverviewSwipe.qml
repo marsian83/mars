@@ -54,7 +54,7 @@ QtObject {
         const flick = Tokens.overviewFlickMmS
         const p = overview.progress
         if (was === "shot" && travel <= -Tokens.overviewShotMm)
-            Core.call("spawn.cmd", { argv: ["mars-screenshot", "screen"] }, Core.logged("overview: screenshot"))
+            Core.call("capture.screenshot", { area: "screen" }, Core.logged("overview: screenshot"))
         else if (was === "open" && (speed > flick || (p >= PinchMath.openAt && speed > -flick)))
             overview.settle()
         else if (was === "open")

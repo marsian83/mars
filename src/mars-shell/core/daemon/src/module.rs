@@ -9,14 +9,13 @@ use tokio::sync::watch;
 
 use crate::hub::{Hub, RowEdit, Shown};
 use crate::mailbox::{Cmd, CmdError, Mailbox};
-use crate::modules::Quieters;
 use crate::options::Options;
 
-pub(super) const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+pub const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(super) type BoxFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
+pub type BoxFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 
-pub(super) trait Module: Send + Sync + 'static {
+pub trait Module: Send + Sync + 'static {
     fn id(&self) -> &'static str;
 
     fn topics(&self) -> Vec<(String, Kind)> {
@@ -34,37 +33,34 @@ pub(super) trait Module: Send + Sync + 'static {
     fn run(&self, ctx: Ctx) -> BoxFuture;
 }
 
-pub(super) struct Host {
+pub struct Host {
     pub hub: Hub,
     pub opts: Arc<Options>,
-    pub quieters: Quieters,
 }
 
 #[derive(Clone)]
-pub(super) struct Ctx {
+pub struct Ctx {
     pub id: &'static str,
     pub hub: Hub,
     pub opts: Arc<Options>,
-    pub quieters: Quieters,
     mail: Arc<Mailbox>,
 }
 
 impl Ctx {
-    pub(super) fn new(id: &'static str, host: &Host, mail: Arc<Mailbox>) -> Ctx {
+    pub fn new(id: &'static str, host: &Host, mail: Arc<Mailbox>) -> Ctx {
         Ctx {
             id,
             hub: host.hub.clone(),
             opts: Arc::clone(&host.opts),
-            quieters: host.quieters.clone(),
             mail,
         }
     }
 
-    pub(super) async fn cmd(&self) -> Cmd {
+    pub async fn cmd(&self) -> Cmd {
         self.mail.recv().await
     }
 
-    pub(super) fn acting(&self) -> Result<(), CmdError> {
+    pub fn acting(&self) -> Result<(), CmdError> {
         if self.opts.may_act(self.id) {
             Ok(())
         } else {
@@ -75,7 +71,7 @@ impl Ctx {
         }
     }
 
-    pub(super) async fn observe_only(&self, topic: &str, value: Value) -> anyhow::Result<()> {
+    pub async fn observe_only(&self, topic: &str, value: Value) -> anyhow::Result<()> {
         self.state(topic, value);
         loop {
             let cmd = self.cmd().await;
@@ -86,31 +82,32 @@ impl Ctx {
         }
     }
 
-    pub(super) fn state(&self, topic: &str, value: Value) {
+    pub fn state(&self, topic: &str, value: Value) {
         self.hub.set_state(topic, value);
     }
 
-    pub(super) fn list(&self, topic: &str, rows: Vec<Value>) {
+    pub fn list(&self, topic: &str, rows: Vec<Value>) {
         self.hub.set_list(topic, rows);
     }
 
-    pub(super) fn edit_list(&self, topic: &str, edits: Vec<RowEdit>) {
+    pub fn edit_list(&self, topic: &str, edits: Vec<RowEdit>) {
         self.hub.edit_list(topic, edits);
     }
 
-    pub(super) fn val(&self, topic: &str, value: Value) {
+    pub fn val(&self, topic: &str, value: Value) {
         self.hub.set_val(topic, value);
     }
 
-    pub(super) fn event(&self, channel: &str, ev: &str, data: Value) {
+    pub fn event(&self, channel: &str, ev: &str, data: Value) {
         self.hub.emit(channel, ev, data);
     }
 
-    pub(super) fn shown(&self) -> watch::Receiver<Shown> {
+    #[must_use]
+    pub fn shown(&self) -> watch::Receiver<Shown> {
         self.hub.shown()
     }
 
-    pub(super) fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    pub fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,

@@ -13,7 +13,7 @@ const SUFFIX_LIST: &str = "/usr/share/publicsuffix/public_suffix_list.dat";
 #[cfg(test)]
 const SUFFIX_LIST: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/inbox/public_suffix_list.dat"
+    "/../../daemon/tests/fixtures/inbox/public_suffix_list.dat"
 );
 const SUFFIX_LIST_NOTE: &str = "//";
 const SCHEME: &str = "https://";
