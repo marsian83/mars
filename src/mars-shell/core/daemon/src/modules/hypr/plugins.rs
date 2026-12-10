@@ -9,6 +9,7 @@ pub(crate) const PRESS: &str = "mars-press";
 pub(crate) const THROW: &str = "mars-fling2snap";
 pub(crate) const SHAKE: &str = "mars-shake";
 pub(crate) const GLASS: &str = "mars-glass";
+pub(crate) const FLOAT: &str = "mars-float";
 pub(crate) const GLASS_DRAWING: &str = "drawing";
 pub(super) const STATUS_CHANGED: &str = "marsstatus";
 const LINE_START: &str = "plugin ";

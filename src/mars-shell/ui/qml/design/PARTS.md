@@ -140,6 +140,9 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
 - `BarShapeChoices` picks the bar's shape from `BarShapeSample`s over the wallpaper: the bar as a
   top-edge strip, a rounded strip set in from the edges, or three pills, in the panels' look
   (ground 1 while `solid`).
+- `LayoutChoices` picks the window layout (Settings > Windows) from `LayoutSample`s over the
+  wallpaper: windows splitting the screen, a row of columns running off both edges, or windows
+  overlapping, in the windows' glass in effect, the focused one at its ground.
 - `ChoiceCard` is every card picked in a `ChoiceGrid` (`SchemeCard`, `SoundThemeCard`,
   `PointerCard`'s card): the press nudge, Tab and Space/Enter, the `CardFace` with its chosen
   ring, the focus ring, hover and `ReleaseWithinBounds` tap, and `busy` as a spinner (after

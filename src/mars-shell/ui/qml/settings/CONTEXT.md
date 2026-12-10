@@ -184,6 +184,11 @@ Facts the code can't show:
 
 ## Windows
 
+- Layout leads the page: `LayoutChoices` (Tiling, Scrolling, Floating) and one nested row with
+  the chosen layout's option, from the topic's `layout`. Floating's sub line says when
+  `layout.float_installed` is false, but its switch stays on: snapping is Hyprland's own. The
+  Scrolling line names the width-cycle keys as `hypr.bindings` lists `window.cycle-width`, asked
+  once when the page is made, so a rebound key reads right; nothing is named when it is off.
 - Every choice saves and applies at once (`windows.set`), as Apps' do. Throw windows is
   disabled, its sub text saying so, while the topic's `throw.installed` is false (the plugin
   failed to build or load). Spacing's pills name no

@@ -8,6 +8,7 @@ hl.bind("SUPER + P", dsp.window.pseudo(), { id = "window.pseudo", description = 
 hl.bind("SUPER + grave", dsp.window.float(), { id = "window.float", description = "Toggle floating", demo = "float" })
 hl.bind("SUPER + F11", dsp.window.fullscreen({ mode = "fullscreen" }), { id = "window.fullscreen", description = "Force full screen", demo = "fullscreen" })
 hl.bind("SUPER + ALT + F11", dsp.window.fullscreen({ mode = "maximized" }), { id = "window.full-width", description = "Full width", demo = "maximize" })
+hl.bind("SUPER + R", dsp.layout("colresize +conf"), { id = "window.cycle-width", description = "Cycle column width", demo = "column-width" }) -- scrolling
 
 -- A family's ids end in "/" and the name of the key (focus.move/left, workspace.go/1):
 -- Settings > Shortcuts moves a family to other held modifiers as one.

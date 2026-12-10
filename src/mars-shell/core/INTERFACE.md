@@ -909,7 +909,12 @@ Glyphs are sent as Nerd Font code points.
 - How windows behave, kept in settings.toml's `[windows]`: `spacing` ("none", "compact" or
   "roomy"; absent or anything else is "compact"), `focus_follows_pointer`, `press` and `throw` (all
   true when absent), and `throw_carry` ("short", "medium" or "far"; absent or anything else is
-  "medium"), plus the Glass keys below. `press` is the mars-press Hyprland plugin's dent where a window is clicked or tapped
+  "medium"), `layout` ("tiling", "scrolling" or "floating"; absent or anything else is "tiling"),
+  `tiling_new_window` ("after" or "before": right or below, left or above; else "after"),
+  `scrolling_focus` ("fit" or "centre": the focused column fully in view or centred; else "fit")
+  and `floating_snap` (true when absent: a dragged floating window snaps to edges, in Floating
+  only), plus the Glass keys below. Floating is Hyprland's dwindle with every window floated by
+  a window rule, placed by the mars-float plugin (src/hypr/plugins/mars-float). `press` is the mars-press Hyprland plugin's dent where a window is clicked or tapped
   (src/hypr/plugins/mars-press); `throw` is the mars-fling2snap plugin's glide of a floating
   window let go quickly, which stays where it is thrown at an edge
   (src/hypr/plugins/mars-fling2snap), and `throw_carry` how far that glide carries.
@@ -932,7 +937,8 @@ Glyphs are sent as Nerd Font code points.
   edge the mars-glass plugin draws on panels, so a thin panel face shows as much rim and bend
   as a Clear window's face lets through (100 × (100 - 78) / max(100 - ground, 100 - 78), rounded).
 - State `windows {press: {on: b, installed: b}, throw: {on: b, installed: b, carry: s,
-  carry_seconds: n?}, shake: {on: b, installed: b}, focus_follows_pointer: b, spacing: {choice:
+  carry_seconds: n?}, shake: {on: b, installed: b}, focus_follows_pointer: b, layout: {choice: s,
+  tiling_new_window: s, scrolling_focus: s, floating_snap: b, float_installed: b}, spacing: {choice:
   s, inner: n?, outer: n?}, glass: {choice: s, focused: n, others: n, blur: n, darken: n, bend: n,
   ground: n, others_ground: n, rim: b, bend_installed: b, presets: {solid, frosted, clear:
   {focused, others, ground, others_ground, blur, darken, bend, rim}}}, panel_glass: {choice: s,
@@ -949,12 +955,12 @@ Glyphs are sent as Nerd Font code points.
   (src/hypr/plugins/mars-shake); its choice is not in settings.toml but the file
   `$XDG_STATE_HOME/mars/shake-off` (present = off), which mars-shake.lua and the `mars-shake`
   script read too. Each `installed`: `hypr.plugins` lists the plugin (mars-shake, mars-press,
-  mars-fling2snap for `throw`), published again when that changes; `carry_seconds`: Hyprland's
+  mars-fling2snap for `throw`, mars-float for `layout.float_installed`), published again when that changes; `carry_seconds`: Hyprland's
   `plugin:mars_fling2snap:carry`, the seconds of release speed a throw carries;
   `inner`/`outer`: Hyprland's `general:gaps_in`/`gaps_out` in px (null when they can't be
   asked). All are asked each time the state is published.
 - Command `windows.set {press?: b, throw?: b, shake?: b, focus_follows_pointer?: b, spacing?: s,
-  throw_carry?: s, glass?: s, glass_focused?: n, glass_others?: n, glass_blur?: n, glass_darken?:
+  throw_carry?: s, layout?: s, tiling_new_window?: s, scrolling_focus?: s, floating_snap?: b, glass?: s, glass_focused?: n, glass_others?: n, glass_blur?: n, glass_darken?:
   n, glass_bend?: n, glass_rim?: b, solid_apps?: [s], panel_glass?: s, panel_ground?: n,
   panel_darken?: n, panel_bend?: n, panel_rim?: b}` → `{}` once settings.toml has them and Hyprland has run
   `hypr/.config/hypr/window-choices.lua` again (`eval dofile`). `shake` writes or removes
@@ -2351,7 +2357,12 @@ placeholder. Nothing runs while the list is empty.
   `{id: s(num), num, label, active: b, …}` (golden-tested; labels follow `bar.numbering`, 3.1y).
   `hypr.overview {monitor?}` cards carry `label` and `key` (what is typed to pick the card:
   its digit, `+` for the new card, null past 10); a window's `opacity` (0-1) is what Hyprland
-  draws it at (Glass and window rules), which its capture leaves out.
+  draws it at (Glass and window rules), which its capture leaves out. The model says whether
+  its monitor is `focused`; a card carries `hidden {before: i, after: i}` (columns of a
+  scrolling strip past each edge), a window `in_view: b`. `hypr.scroll_strip {side:
+  "before"|"after", monitor?}` (acting) scrolls the focused monitor's current strip to bring
+  the nearest hidden column in -> `{model, shift: f}` (px the columns moved); `failed` when
+  nothing is hidden that way or the monitor isn't focused.
   **Acting:** `hypr.focus_window {address}` (`dispatch hl.dsp.focus({
   window = 'address:0x…' })`; an address that isn't `0x` + hex is `bad_request`),
   `hypr.focus_workspace {num}` (`… workspace = 'N' …`), `hypr.run_binding {keys}` (`eval

@@ -13,8 +13,6 @@ hl.config({
 
         -- Please see https://wiki.hypr.land/configuring/extra/tearing/ before you turn this on
         allow_tearing = false,
-
-        layout = "dwindle",
     },
 
     -- https://wiki.hypr.land/configuring/core/config-options/#decoration
@@ -75,9 +73,15 @@ hl.config({
     },
 
     -- See https://wiki.hypr.land/configuring/layouts/dwindle-layout/ for more
+    -- the layout and where a new window opens are window-choices.lua's (Settings > Windows > Layout)
     dwindle = {
         preserve_split = true,
-        force_split = 2,
+    },
+
+    -- the widths SUPER+R steps through, as Settings > Windows > Layout describes them
+    scrolling = {
+        column_width = 0.5,
+        explicit_column_widths = "0.333, 0.5, 0.667, 1.0",
     },
 
     -- See https://wiki.hypr.land/configuring/layouts/master-layout/ for more

@@ -61,3 +61,32 @@ fn a_carry_missing_or_unknown_in_the_file_is_medium_as_the_lua_reads_it() {
     assert_eq!(CARRIES.in_effect(Some("short")), "short");
     assert_eq!(CARRIES.in_effect(Some("far")), "far");
 }
+
+#[test]
+fn a_change_names_a_layout_or_its_options() {
+    let asked = entries(&json!({
+        "layout": "floating",
+        "tiling_new_window": "before",
+        "scrolling_focus": "centre",
+        "floating_snap": false,
+    }))
+    .unwrap();
+    assert_eq!(
+        asked,
+        [
+            (FLOATING_SNAP, Entry::Flag(false)),
+            (LAYOUT, Entry::Text("floating".into())),
+            (TILING_NEW_WINDOW, Entry::Text("before".into())),
+            (SCROLLING_FOCUS, Entry::Text("centre".into())),
+        ]
+    );
+    for wrong in [
+        json!({"layout": "stacking"}),
+        json!({"layout": true}),
+        json!({"tiling_new_window": "left"}),
+        json!({"scrolling_focus": "center"}),
+        json!({"floating_snap": "on"}),
+    ] {
+        assert_eq!(entries(&wrong).unwrap_err().code, "bad_request", "{wrong}");
+    }
+}

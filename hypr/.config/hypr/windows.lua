@@ -1,5 +1,16 @@
 -- See https://wiki.hypr.land/configuring/core/rules/window-rules/ for more
-hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
+-- Apps can't maximize themselves, except in the Floating layout: window-choices.lua turns
+-- this off there by its name
+hl.window_rule({ name = "mars-no-maximize", match = { class = ".*" }, suppress_event = "maximize" })
+-- The Floating layout (Settings > Windows > Layout): Hyprland has none, so every window floats.
+-- Declared once, here, with its effect; window-choices.lua declares it again with only the
+-- match and enabled.
+hl.window_rule({
+    name = "mars-floating-layout",
+    match = { class = ".*", workspace = "s[false]" },
+    enabled = false,
+    float = true,
+})
 
 -- Opacity comes from Settings > Windows > Glass (decoration.active_opacity and
 -- inactive_opacity, window-choices.lua). A rule below that must stay solid says "override".
