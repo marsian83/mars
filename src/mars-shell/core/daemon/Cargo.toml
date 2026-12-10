@@ -12,6 +12,7 @@ mars-core-activity.workspace = true
 mars-core-apps.workspace = true
 mars-core-arrangement.workspace = true
 mars-core-audio.workspace = true
+mars-core-bar.workspace = true
 mars-core-clicks.workspace = true
 mars-core-clipboard.workspace = true
 mars-core-files.workspace = true

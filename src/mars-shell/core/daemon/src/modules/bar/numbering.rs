@@ -7,7 +7,7 @@ pub(super) const FROM_ZERO: &str = "from_zero";
 pub(super) const FROM_ONE: &str = "from_one";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::modules) enum Numbering {
+pub enum Numbering {
     FromZero { zero_label: &'static str },
     FromOne,
 }
@@ -20,7 +20,7 @@ impl Default for Numbering {
 
 impl Numbering {
     #[must_use]
-    pub(in crate::modules) fn of_bar(bar: Option<&Value>) -> Numbering {
+    pub fn of_bar(bar: Option<&Value>) -> Numbering {
         let text = |key: &str| bar.and_then(|bar| bar.get(key)).and_then(Value::as_str);
         if text(BAR_NUMBERING) == Some(FROM_ONE) {
             return Numbering::FromOne;

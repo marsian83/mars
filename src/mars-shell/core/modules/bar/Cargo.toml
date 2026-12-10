@@ -1,0 +1,17 @@
+[package]
+name = "mars-core-bar"
+description = "mars-core's bar module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-hypr-socket.workspace = true
+mars-core-theme-settings.workspace = true
+mars-core-proto.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

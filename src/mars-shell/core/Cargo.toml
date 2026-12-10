@@ -9,6 +9,7 @@ members = [
     "modules/apps",
     "modules/arrangement",
     "modules/audio",
+    "modules/bar",
     "modules/clicks",
     "modules/clipboard",
     "modules/files",
@@ -67,6 +68,7 @@ mars-core-activity = { path = "modules/activity" }
 mars-core-apps = { path = "modules/apps" }
 mars-core-arrangement = { path = "modules/arrangement" }
 mars-core-audio = { path = "modules/audio" }
+mars-core-bar = { path = "modules/bar" }
 mars-core-clicks = { path = "modules/clicks" }
 mars-core-clipboard = { path = "modules/clipboard" }
 mars-core-files = { path = "modules/files" }

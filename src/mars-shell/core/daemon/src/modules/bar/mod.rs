@@ -20,13 +20,13 @@ use crate::modules::theme::settings_file::{
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 
 use item_runs::{ITEMS, ItemRuns};
-pub(in crate::modules) use numbering::Numbering;
+pub use numbering::Numbering;
 use numbering::{FROM_ONE, FROM_ZERO};
 use places::{End, LOGO_ENDS, Place, Places, WORKSPACES_PLACES};
 use shape::{Look, SHAPES};
 use zero_icon::ZeroIcon;
 
-pub(in crate::modules) const TOPIC: &str = "bar";
+pub const TOPIC: &str = "bar";
 const NUMBERINGS: Choice = Choice {
     key: BAR_NUMBERING,
     names: &[FROM_ZERO, FROM_ONE],
@@ -37,7 +37,7 @@ const PLACE_KEYS: [&str; 4] = [BAR_WORKSPACES, BAR_LOGO, BAR_START, BAR_END];
 const BIND_WORKSPACE_KEYS: &str = "mars_bind_workspace_keys()";
 const EVAL_TIMEOUT: Duration = Duration::from_secs(1);
 
-pub(super) struct Bar;
+pub struct Bar;
 
 impl Module for Bar {
     fn id(&self) -> &'static str {
