@@ -115,7 +115,7 @@ pub(crate) fn options_of(entry: &Disk, engine: &EngineView) -> Vec<DiskOption> {
                 let name = part.map_or_else(|| disk::UNNAMED.to_owned(), words::contents_name);
                 let checked = engine.shrink_check(&entry.id, partition);
                 let (keep_least, keep_most, still_needs_check) = match checked {
-                    Some(ShrinkCheckStatus::Clean {
+                    Some(ShrinkCheckStatus::Done {
                         min_keep_bytes,
                         max_keep_bytes,
                     }) => (*min_keep_bytes, *max_keep_bytes, false),

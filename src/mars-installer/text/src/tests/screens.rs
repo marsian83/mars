@@ -274,16 +274,13 @@ fn after_a_retry_the_first_open_question_comes_back() {
 
 #[test]
 fn a_failure_offers_each_of_its_actions_as_a_key() {
-    let mut rig = failed_at_keyboard(&["cancel", "repair", "save_log"]);
+    let mut rig = failed_at_keyboard(&["cancel", "save_log"]);
     let footer = rig.screen(Look::FULL)[23].clone();
     assert!(footer.contains("C Cancel the install"));
-    assert!(footer.contains("R Repair Mars"));
     assert!(footer.contains("S Save the log"));
     assert!(!footer.contains("Enter"));
     rig.press(Key::Char('c'));
     assert_eq!(rig.last_sent()["t"], "cancel");
-    rig.press(Key::Char('r'));
-    assert_eq!(rig.last_sent()["action"], json!({"kind": "start"}));
 }
 
 #[test]
@@ -346,7 +343,7 @@ fn a_watching_window_asks_before_taking_over() {
                                       "format": {"state": "done"}},
         "answers": {}, "needs": [{"need": "answer", "kind": "timezone"}],
         "disk_effect": {"t": "untouched"}, "can_cancel": true, "critical": false,
-        "finish_pressed": false, "failure": null, "busy": null, "shrink_checks": {},
+        "finish_pressed": false, "medium": "passed", "shrink_checks": {},
         "passphrase_same_as_login": false}}));
     let screen = rig.screen(Look::FULL);
     assert_eq!(

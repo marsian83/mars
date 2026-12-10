@@ -402,10 +402,10 @@ impl Flow {
                 disk::check_sub(&offer.name),
                 Tone::Quiet,
             ),
-            Some(ShrinkCheckStatus::Refused { why }) => {
+            Some(ShrinkCheckStatus::Failed { why }) => {
                 (disk::check(&offer.name), words::refusal(why), Tone::Danger)
             }
-            Some(ShrinkCheckStatus::Clean { .. }) | None => (
+            Some(ShrinkCheckStatus::Done { .. }) | None => (
                 disk::check(&offer.name),
                 disk::check_sub(&offer.name),
                 Tone::Quiet,

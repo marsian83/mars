@@ -107,7 +107,7 @@ pub(super) fn state(phase: &str) -> Value {
     json!({"t": "state", "state": {
         "phase": phase, "steps": {}, "answers": {}, "needs": [],
         "disk_effect": {"t": "untouched"}, "can_cancel": true, "critical": false,
-        "finish_pressed": false, "failure": null, "busy": null, "shrink_checks": {},
+        "finish_pressed": false, "medium": "passed", "shrink_checks": {},
         "passphrase_same_as_login": false
     }})
 }

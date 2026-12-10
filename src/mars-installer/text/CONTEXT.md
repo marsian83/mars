@@ -60,8 +60,8 @@ either way, so there is no boot entry for it.
   answers goes to the first of them. Whether the recovery key is saved is read from `needs`.
 - While the state says the engine is busy, or a request that holds the page is out, Enter and
   Esc wait, so no reply lands on a page that was left.
-- A failure offers exactly its actions: Enter for Retry, `C` cancel, `R` repair, `S` save the
-  log, and Enter powers off when none of Retry, Cancel or Repair is offered. The log goes only
+- A failure offers exactly its actions: Enter for Retry, `C` cancel, `S` save the log, and
+  Enter powers off when neither Retry nor Cancel is offered. The log goes only
   to the engine's `log_targets`.
 
 ## Repair

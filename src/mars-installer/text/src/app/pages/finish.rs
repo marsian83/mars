@@ -17,7 +17,6 @@ use crate::input::Key;
 use crate::words;
 use crate::words::finish;
 use crate::words::keys;
-use crate::words::repair;
 
 const CHANGES_SHOWN: usize = 4;
 const WAIT_BEFORE_SPINNER_TICKS: u64 = 3;
@@ -67,7 +66,6 @@ impl Flow {
             'c' if offered.contains(&ErrorAction::Cancel) => {
                 self.send(Request::Cancel, Pending::Cancel);
             }
-            'r' if offered.contains(&ErrorAction::Repair) => self.start_repair(),
             _ => {}
         }
     }
@@ -80,12 +78,10 @@ impl Flow {
     }
 
     fn only_power_off_left(&self) -> bool {
-        !self.failure_actions().iter().any(|action| {
-            matches!(
-                action,
-                ErrorAction::Retry | ErrorAction::Cancel | ErrorAction::Repair
-            )
-        })
+        !self
+            .failure_actions()
+            .iter()
+            .any(|action| matches!(action, ErrorAction::Retry | ErrorAction::Cancel))
     }
 
     pub(in crate::app) fn finish_proceed(&mut self) {
@@ -178,7 +174,6 @@ impl Flow {
             .filter_map(|action| match action {
                 ErrorAction::SaveLog => Some(Hint::new(keys::SAVE_LOG, finish::SAVE_LOG)),
                 ErrorAction::Cancel => Some(Hint::new(keys::CANCEL, finish::CANCEL)),
-                ErrorAction::Repair => Some(Hint::new(keys::REPAIR, repair::LINK)),
                 ErrorAction::Retry => None,
             })
             .collect()

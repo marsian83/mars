@@ -20,13 +20,18 @@ impl From<CatalogKeyboard> for Keyboard {
         } else {
             format!("{}+{}", entry.layout, entry.variant)
         };
+        let starts_as_us = entry.console_keymap.is_empty()
+            || (entry.console_keymap == PAIRLESS_KEYMAP && entry.layout != PAIRLESS_KEYMAP);
+        let keymap = if entry.console_keymap.is_empty() {
+            PAIRLESS_KEYMAP.to_owned()
+        } else {
+            entry.console_keymap
+        };
         Self {
             id,
             short: entry.layout.to_uppercase(),
-            starts_as_us: entry.console_keymap.is_none(),
-            keymap: entry
-                .console_keymap
-                .unwrap_or_else(|| PAIRLESS_KEYMAP.to_owned()),
+            starts_as_us,
+            keymap,
             layout: entry.layout,
             variant: entry.variant,
             name: entry.name,
@@ -39,12 +44,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_variant_joins_its_layout_in_the_id_and_a_missing_keymap_starts_as_us() {
+    fn a_variant_joins_its_layout_in_the_id_and_a_us_console_keymap_starts_as_us() {
         let keyboard = Keyboard::from(CatalogKeyboard {
             layout: "de".to_owned(),
             variant: "nodeadkeys".to_owned(),
             name: "German (no dead keys)".to_owned(),
-            console_keymap: None,
+            console_keymap: "us".to_owned(),
         });
         assert_eq!(keyboard.id, "de+nodeadkeys");
         assert_eq!(keyboard.short, "DE");

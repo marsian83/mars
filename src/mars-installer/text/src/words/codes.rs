@@ -110,6 +110,12 @@ pub(crate) fn reply_words(refused: &RequestRefusal) -> String {
         RequestRefusal::MarsHibernated => {
             "Mars is hibernated on this disk. Start Mars and shut it down first.".to_owned()
         }
+        RequestRefusal::MediumUnchecked => {
+            "The USB stick is still being checked. Try again in a moment.".to_owned()
+        }
+        RequestRefusal::MediumFailed => {
+            "This USB stick is damaged. Write it again, or use another stick.".to_owned()
+        }
     }
 }
 
@@ -154,6 +160,7 @@ pub(crate) fn problem_line(problem: AnswerProblem) -> &'static str {
         | AnswerProblem::KeyCodeOutOfRange
         | AnswerProblem::ModifierLast
         | AnswerProblem::KeyBeforeLast => "That key couldn't be saved.",
+        AnswerProblem::UserFirst => "Set up your account first.",
     }
 }
 

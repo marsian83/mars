@@ -12,6 +12,7 @@ use mars_install_proto::Plan;
 use mars_install_proto::Secret;
 use mars_install_proto::ShrinkCheckStatus;
 use mars_install_proto::UnfinishedInstall;
+use mars_install_proto::shrink_check_key;
 use serde_json::Value;
 
 pub(crate) struct OfferedPlan {
@@ -43,7 +44,6 @@ impl EngineView {
     pub(crate) fn hear(&mut self, msg: EngineMsg) {
         match msg {
             EngineMsg::Reply { .. }
-            | EngineMsg::Error { .. }
             | EngineMsg::Catalog { .. }
             | EngineMsg::SuggestedNames { .. } => {}
             EngineMsg::Control { yours } => self.in_control = Some(yours),
@@ -119,9 +119,4 @@ impl EngineView {
     pub(crate) fn controls(&self) -> bool {
         self.connected && self.in_control == Some(true)
     }
-}
-
-#[must_use]
-fn shrink_check_key(disk: &DiskId, partition: u32) -> String {
-    format!("{}/{partition}", disk.0)
 }
