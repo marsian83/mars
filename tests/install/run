@@ -160,7 +160,8 @@ expect "bin/mars-theme reaches the script" links_to "$dev/bin/mars-theme" "$repo
 expect "share/mars/zsh/setup.zsh links to the checkout's zshrc" links_to "$dev/share/mars/zsh/setup.zsh" "$repo/zsh/.zshrc"
 expect "GTK's settings in the prefix's etc/xdg" links_to "$dev/etc/xdg/gtk-4.0/settings.ini" "$repo/gtk/.config/gtk-4.0/settings.ini"
 expect "lib/mars/dictate links to the checkout" links_to "$dev/lib/mars/dictate" "$repo/src/mars-dictate"
-expect "the build shims are there" links_to "$dev/lib/mars/shims/cargo" "$repo/mars/.local/share/mars/shims/cargo"
+# the checkout's cargo is itself a link (to background): compare the link, not where it ends
+expect "the build shims are there" test "$(readlink "$dev/lib/mars/shims/cargo")" = "$repo/mars/.local/share/mars/shims/cargo"
 expect "dev-only helpers are there" test -L "$dev/lib/mars/libexec/mars-plugins-repair"
 expect "a build in the prefix stays" test -f "$dev/bin/mars-ui" -a ! -L "$dev/bin/mars-ui"
 expect "the checkout is recorded" test "$(cat "$dev/share/mars/dev-checkout")" = "$repo"
@@ -324,14 +325,17 @@ expect "the checkout's own files stay" test -f "$checkout/hypr/.config/hypr/bind
 lua=$(command -v lua || command -v luajit || true)
 if [ -n "$lua" ]; then
   loader_home=$tmp/loader
+  # Hyprland's require takes an absolute name as a path; plain Lua's turns its dots (.local, the
+  # scratch folder's name) into slashes
+  hypr_require='require = function(name) return assert(loadfile(name .. ".lua"))() end'
   mkdir -p "$loader_home/.local/share/mars/dev/share/mars/hypr"
   echo 'loaded = "dev"' >"$loader_home/.local/share/mars/dev/share/mars/hypr/hyprland.lua"
-  got=$(cd "$tmp" && env -u MARS_PREFIX HOME="$loader_home" LUA_PATH='?.lua' "$lua" -e \
-    "dofile('$stowed/.config/hypr/hyprland.lua') print(loaded)" 2>&1)
+  got=$(env -u MARS_PREFIX HOME="$loader_home" "$lua" -e "$hypr_require" \
+    -e "dofile('$stowed/.config/hypr/hyprland.lua') print(loaded)" 2>&1)
   expect "hyprland.lua falls back to the dev prefix" test "$got" = dev
   rm "$loader_home/.local/share/mars/dev/share/mars/hypr/hyprland.lua"
-  got=$(cd "$tmp" && env -u MARS_PREFIX HOME="$loader_home" LUA_PATH='?.lua' "$lua" -e \
-    "dofile('$stowed/.config/hypr/hyprland.lua')" 2>&1)
+  got=$(env -u MARS_PREFIX HOME="$loader_home" "$lua" -e "$hypr_require" \
+    -e "dofile('$stowed/.config/hypr/hyprland.lua')" 2>&1)
   expect "then to /usr" grep -qF "/usr/share/mars/hypr/hyprland" <<<"$got"
 else
   ok "hyprland.lua's fallback (no lua here to load it: skipped)"
