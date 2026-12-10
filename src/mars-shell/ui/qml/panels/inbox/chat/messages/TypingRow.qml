@@ -4,16 +4,31 @@ import QtQuick
 Item {
     id: typing
 
-    implicitHeight: Tokens.messageGap + bubble.implicitHeight
+    required property var typist
+    required property ChatView chatView
 
-    MessageBubble {
-        id: bubble
+    implicitHeight: Tokens.messageGap + body.implicitHeight
+
+    Row {
+        id: body
         y: Tokens.messageGap
-        contentWidth: dots.implicitWidth
-        DotsLoader {
-            id: dots
-            small: true
-            color: Theme.alpha(Theme.fg, Tokens.secondaryAlpha)
+        spacing: Tokens.messageFaceGap
+        Avatar {
+            visible: typing.chatView.group
+            anchors.verticalCenter: parent.verticalCenter
+            size: Tokens.faceS
+            name: typing.typist.who ?? ""
+            picture: typing.typist.avatar ?? ""
+            ink: typing.chatView.inkOf(typing.typist)
+        }
+        MessageBubble {
+            anchors.verticalCenter: parent.verticalCenter
+            contentWidth: dots.implicitWidth
+            DotsLoader {
+                id: dots
+                small: true
+                color: Theme.alpha(Theme.fg, Tokens.secondaryAlpha)
+            }
         }
     }
 }
