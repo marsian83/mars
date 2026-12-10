@@ -989,6 +989,7 @@ dependencies = [
  "mars-core-dock",
  "mars-core-drivers",
  "mars-core-emoji",
+ "mars-core-explorer",
  "mars-core-files",
  "mars-core-firewall",
  "mars-core-focus",
@@ -1402,6 +1403,24 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-explorer"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "mars-core-files",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-testkit",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

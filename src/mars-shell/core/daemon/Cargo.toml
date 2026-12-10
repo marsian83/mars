@@ -28,6 +28,7 @@ mars-core-display.workspace = true
 mars-core-dock.workspace = true
 mars-core-drivers.workspace = true
 mars-core-emoji.workspace = true
+mars-core-explorer.workspace = true
 mars-core-files.workspace = true
 mars-core-firewall.workspace = true
 mars-core-focus.workspace = true

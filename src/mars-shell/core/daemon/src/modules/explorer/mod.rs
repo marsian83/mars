@@ -43,7 +43,7 @@ const WINDOW: Window = Window {
     close_all: CLOSE_ALL,
 };
 
-pub(super) struct Explorer;
+pub struct Explorer;
 
 impl Module for Explorer {
     fn id(&self) -> &'static str {
