@@ -290,6 +290,9 @@ small_gib=$(((mem_kb + 1048575) / 1048576))
 # In a container (building an image) the kernel and its devices are the host's: files and
 # units are put in place, and what would apply them to the running kernel waits for the first boot
 own_kernel() { ! systemd-detect-virt -q --container; }
+# the running kernel isn't the installed one any more (this run's upgrade or an earlier one
+# replaced it): a module DKMS built for the new one loads only after the restart
+kernel_replaced() { ! pacman -Qqo "/usr/lib/modules/$(uname -r)/vmlinuz" >/dev/null 2>&1; }
 # an Intel IPU7 camera on this machine (its driver is loaded)
 camera_here() { own_kernel && [ -d /sys/module/intel_ipu7 ]; }
 can_hibernate() {
@@ -471,7 +474,7 @@ if [ "$mode" = check ]; then
   [ -e /usr/lib/systemd/system/linux-modules-cleanup.service ] &&
     ! systemctl is-enabled -q linux-modules-cleanup.service 2>/dev/null &&
     pending+=("enable linux-modules-cleanup (the old kernel's modules go after the restart)")
-  own_kernel && [ ! -d /sys/module/v4l2loopback ] &&
+  own_kernel && [ ! -d /sys/module/v4l2loopback ] && ! kernel_replaced &&
     pending+=("load v4l2loopback (the cameras apps see)")
   camera_user || pending+=("the mars-camera user (it owns the cameras)")
   for p in $(camera_programs_pending); do
@@ -778,7 +781,13 @@ if own_kernel; then
     modprobe -r v4l2loopback 2>/dev/null || true
   fi
   [ $modules = 1 ] && { systemctl restart systemd-modules-load.service || pkg_failed=1; }
-  [ -d /sys/module/v4l2loopback ] || modprobe v4l2loopback || pkg_failed=1
+  if [ -d /sys/module/v4l2loopback ]; then
+    :
+  elif kernel_replaced; then
+    echo "v4l2loopback (the cameras apps see) loads after the restart: the kernel was replaced" >&2
+  else
+    modprobe v4l2loopback || pkg_failed=1
+  fi
 fi
 for old in $(old_camera_dkms); do
   dkms remove "$old" --all >/dev/null || pkg_failed=1
