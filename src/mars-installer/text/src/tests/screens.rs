@@ -1,3 +1,4 @@
+use serde_json::Value;
 use serde_json::json;
 
 use super::RECOVERY_KEY;
@@ -117,6 +118,8 @@ fn the_keyboard_screen_suggests_layouts_and_searches_as_you_type() {
 fn the_account_screen_derives_the_names_and_hides_the_password() {
     let mut rig = at_account();
     rig.type_text("Alice Martin");
+    let asked = rig.suggest("alice", "alice-mars");
+    assert_eq!(asked["full_name"], "Alice Martin");
     rig.press(Key::Tab);
     rig.press(Key::Tab);
     rig.type_text("secret");
@@ -217,16 +220,23 @@ fn after_install_the_finish_screen_waits_then_says_ready() {
     assert_eq!(rig.last_sent()["t"], "restart");
 }
 
+fn failure(code: &str, step: &str, actions: &[&str]) -> Value {
+    json!({"code": code, "step": step,
+           "disk_effect": {"t": "changed_safely", "changes": [
+               {"t": "partition_table_written", "disk": "/dev/nvme0n1"}]},
+           "detail": null, "actions": actions})
+}
+
+fn failed_at_keyboard(actions: &[&str]) -> Rig {
+    let mut rig = at_keyboard();
+    let failure = failure("verify_failed", "write_image", actions);
+    rig.hear(json!({"t": "state_patch", "patch": {"phase": "failed", "failure": failure}}));
+    rig
+}
+
 #[test]
 fn a_failed_copy_offers_retry_and_saving_the_log() {
-    let mut rig = at_keyboard();
-    rig.hear(
-        json!({"t": "error", "code": "verify_failed", "step": "write_image",
-                    "disk_effect": {"t": "changed_safely", "changes": [
-                        {"t": "partition_table_written", "disk": "/dev/nvme0n1"}]},
-                    "detail": null, "actions": ["retry", "cancel", "save_log"]}),
-    );
-    rig.hear(json!({"t": "state_patch", "patch": {"phase": "failed"}}));
+    let mut rig = failed_at_keyboard(&["retry", "cancel", "save_log"]);
     let screen = rig.screen(Look::FULL);
     assert_eq!(row_with(&screen, "Mars couldn't finish copying").0, 2);
     let line = rig.text();
@@ -238,6 +248,7 @@ fn a_failed_copy_offers_retry_and_saving_the_log() {
     row_with(&screen, "Your answers   Kept");
     row_with(&screen, "The partition table on /dev/nvme0n1 was written.");
     assert!(screen[23].contains("S Save the log"));
+    assert!(screen[23].contains("C Cancel the install"));
     assert!(screen[23].trim_end().ends_with("Enter Retry"));
     rig.press(Key::Char('s'));
     assert!(
@@ -246,7 +257,84 @@ fn a_failed_copy_offers_retry_and_saving_the_log() {
     );
     assert_eq!(rig.last_sent()["t"], "rescan");
     rig.press(Key::Enter);
-    assert_eq!(rig.last_sent()["t"], "retry");
+    assert_eq!(rig.accept()["t"], "retry");
+}
+
+#[test]
+fn after_a_retry_the_first_open_question_comes_back() {
+    let mut rig = failed_at_keyboard(&["retry"]);
+    rig.press(Key::Enter);
+    rig.accept();
+    rig.hear(
+        json!({"t": "state_patch", "patch": {"phase": "asking", "failure": null,
+        "needs": [{"need": "answer", "kind": "timezone"}]}}),
+    );
+    assert_eq!(row_with(&rig.screen(Look::FULL), "Where are you?").0, 2);
+}
+
+#[test]
+fn a_failure_offers_each_of_its_actions_as_a_key() {
+    let mut rig = failed_at_keyboard(&["cancel", "repair", "save_log"]);
+    let footer = rig.screen(Look::FULL)[23].clone();
+    assert!(footer.contains("C Cancel the install"));
+    assert!(footer.contains("R Repair Mars"));
+    assert!(footer.contains("S Save the log"));
+    assert!(!footer.contains("Enter"));
+    rig.press(Key::Char('c'));
+    assert_eq!(rig.last_sent()["t"], "cancel");
+    rig.press(Key::Char('r'));
+    assert_eq!(rig.last_sent()["action"], json!({"kind": "start"}));
+}
+
+#[test]
+fn a_failure_with_nothing_left_to_try_offers_power_off() {
+    let mut rig = failed_at_keyboard(&["save_log"]);
+    assert!(
+        rig.screen(Look::FULL)[23]
+            .trim_end()
+            .ends_with("Enter Power off")
+    );
+    rig.press(Key::Char('c'));
+    assert!(rig.take_sent().is_empty());
+    rig.press(Key::Enter);
+    assert_eq!(rig.last_sent()["t"], "power_off");
+}
+
+#[test]
+fn saving_the_log_offers_only_the_engine_targets() {
+    let mut rig = failed_at_keyboard(&["save_log"]);
+    rig.hear(json!({"t": "log_targets", "targets": [
+        {"device": "/dev/sdb1", "label": "STICK", "size_bytes": 16_000_000_000_u64, "fs": "vfat"}]}));
+    rig.press(Key::Char('s'));
+    row_with(&rig.screen(Look::FULL), "(*) STICK (16 GB)");
+    rig.press(Key::Enter);
+    let save = rig.last_sent();
+    assert_eq!(save["t"], "save_log");
+    assert_eq!(save["to"], "/dev/sdb1");
+}
+
+#[test]
+fn the_first_screen_offers_to_try_mars() {
+    let mut rig = Rig::windows_laptop();
+    assert!(rig.screen(Look::FULL)[23].contains("T Try Mars"));
+    rig.press(Key::Char('t'));
+    assert_eq!(rig.last_sent()["t"], "try_mars");
+}
+
+#[test]
+fn an_engine_of_another_version_stops_the_front_end() {
+    let mut rig = Rig {
+        flow: crate::app::Flow::new(super::catalog(), super::wall()),
+        sent: Vec::new(),
+    };
+    rig.flow.connected();
+    let hello = rig.last_sent();
+    rig.hear(json!({"t": "reply", "id": hello["id"],
+                    "refused": {"code": "proto_mismatch", "engine": 2}}));
+    let screen = rig.screen(Look::FULL);
+    row_with(&screen, "This window and the installer don't match.");
+    rig.press(Key::Enter);
+    assert!(rig.take_sent().is_empty());
 }
 
 #[test]
@@ -258,7 +346,8 @@ fn a_watching_window_asks_before_taking_over() {
                                       "format": {"state": "done"}},
         "answers": {}, "needs": [{"need": "answer", "kind": "timezone"}],
         "disk_effect": {"t": "untouched"}, "can_cancel": true, "critical": false,
-        "finish_pressed": false}}));
+        "finish_pressed": false, "failure": null, "busy": null, "shrink_checks": {},
+        "passphrase_same_as_login": false}}));
     let screen = rig.screen(Look::FULL);
     assert_eq!(
         row_with(&screen, "Another installer window is open. Take over?").0,

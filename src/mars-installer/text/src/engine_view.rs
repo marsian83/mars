@@ -4,6 +4,7 @@ use mars_install_proto::DiskId;
 use mars_install_proto::EngineMsg;
 use mars_install_proto::Failure;
 use mars_install_proto::InstallState;
+use mars_install_proto::LogTarget;
 use mars_install_proto::Machine;
 use mars_install_proto::PassphraseStrength;
 use mars_install_proto::Phase;
@@ -19,12 +20,6 @@ pub(crate) struct OfferedPlan {
     pub(crate) bitlocker_ack: Option<BitlockerAck>,
 }
 
-pub(crate) struct ShrinkCheck {
-    pub(crate) disk: DiskId,
-    pub(crate) partition: u32,
-    pub(crate) status: ShrinkCheckStatus,
-}
-
 pub(crate) struct MeasuredStrength {
     pub(crate) id: u64,
     pub(crate) strength: PassphraseStrength,
@@ -38,17 +33,19 @@ pub(crate) struct EngineView {
     pub(crate) state: Option<InstallState>,
     pub(crate) machine: Option<Machine>,
     pub(crate) plan: Option<OfferedPlan>,
-    pub(crate) shrink_check: Option<ShrinkCheck>,
     pub(crate) strength: Option<MeasuredStrength>,
     pub(crate) recovery_key: Option<Secret>,
-    pub(crate) failure: Option<Failure>,
     pub(crate) unfinished: Option<UnfinishedInstall>,
+    pub(crate) log_targets: Vec<LogTarget>,
 }
 
 impl EngineView {
     pub(crate) fn hear(&mut self, msg: EngineMsg) {
         match msg {
-            EngineMsg::Reply { .. } => {}
+            EngineMsg::Reply { .. }
+            | EngineMsg::Error { .. }
+            | EngineMsg::Catalog { .. }
+            | EngineMsg::SuggestedNames { .. } => {}
             EngineMsg::Control { yours } => self.in_control = Some(yours),
             EngineMsg::State { state } => {
                 self.state_wire = serde_json::to_value(&state)
@@ -68,23 +65,12 @@ impl EngineView {
                     bitlocker_ack,
                 });
             }
-            EngineMsg::ShrinkCheck {
-                disk,
-                partition,
-                status,
-            } => {
-                self.shrink_check = Some(ShrinkCheck {
-                    disk,
-                    partition,
-                    status,
-                });
-            }
             EngineMsg::PassphraseStrength { id, strength } => {
                 self.strength = Some(MeasuredStrength { id, strength });
             }
             EngineMsg::RecoveryKey { key } => self.recovery_key = Some(key),
-            EngineMsg::Error { failure } => self.failure = Some(failure),
             EngineMsg::Unfinished { found } => self.unfinished = Some(found),
+            EngineMsg::LogTargets { targets } => self.log_targets = targets,
         }
     }
 
@@ -96,10 +82,27 @@ impl EngineView {
     }
 
     pub(crate) fn lost(&mut self) {
-        *self = Self {
-            recovery_key: self.recovery_key.take(),
-            ..Self::default()
-        };
+        *self = Self::default();
+    }
+
+    #[must_use]
+    pub(crate) fn failure(&self) -> Option<&Failure> {
+        self.state.as_ref()?.failure.as_ref()
+    }
+
+    #[must_use]
+    pub(crate) fn busy(&self) -> bool {
+        self.state
+            .as_ref()
+            .is_some_and(|state| state.busy.is_some())
+    }
+
+    #[must_use]
+    pub(crate) fn shrink_check(&self, disk: &DiskId, partition: u32) -> Option<&ShrinkCheckStatus> {
+        self.state
+            .as_ref()?
+            .shrink_checks
+            .get(&shrink_check_key(disk, partition))
     }
 
     #[must_use]
@@ -116,4 +119,9 @@ impl EngineView {
     pub(crate) fn controls(&self) -> bool {
         self.connected && self.in_control == Some(true)
     }
+}
+
+#[must_use]
+fn shrink_check_key(disk: &DiskId, partition: u32) -> String {
+    format!("{}/{partition}", disk.0)
 }

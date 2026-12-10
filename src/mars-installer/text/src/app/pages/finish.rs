@@ -17,6 +17,7 @@ use crate::input::Key;
 use crate::words;
 use crate::words::finish;
 use crate::words::keys;
+use crate::words::repair;
 
 const CHANGES_SHOWN: usize = 4;
 const WAIT_BEFORE_SPINNER_TICKS: u64 = 3;
@@ -54,9 +55,37 @@ impl Flow {
             self.pick_log_target(key);
             return;
         }
-        if matches!(key, Key::Char('s' | 'S')) && self.shows() == Shows::Fail {
-            self.start_saving_log();
+        if self.shows() != Shows::Fail {
+            return;
         }
+        let Key::Char(letter) = key else {
+            return;
+        };
+        let offered = self.failure_actions();
+        match letter.to_ascii_lowercase() {
+            's' if offered.contains(&ErrorAction::SaveLog) => self.start_saving_log(),
+            'c' if offered.contains(&ErrorAction::Cancel) => {
+                self.send(Request::Cancel, Pending::Cancel);
+            }
+            'r' if offered.contains(&ErrorAction::Repair) => self.start_repair(),
+            _ => {}
+        }
+    }
+
+    fn failure_actions(&self) -> Vec<ErrorAction> {
+        self.engine
+            .failure()
+            .map(|failure| failure.actions.clone())
+            .unwrap_or_default()
+    }
+
+    fn only_power_off_left(&self) -> bool {
+        !self.failure_actions().iter().any(|action| {
+            matches!(
+                action,
+                ErrorAction::Retry | ErrorAction::Cancel | ErrorAction::Repair
+            )
+        })
     }
 
     pub(in crate::app) fn finish_proceed(&mut self) {
@@ -64,18 +93,14 @@ impl Flow {
             Shows::Ready => {
                 self.send(Request::Restart, Pending::Restart);
             }
-            Shows::Fail if self.retry_offered() => {
+            Shows::Fail if self.failure_actions().contains(&ErrorAction::Retry) => {
                 self.send(Request::Retry, Pending::Retry);
+            }
+            Shows::Fail if self.only_power_off_left() => {
+                self.send(Request::PowerOff, Pending::PowerOff);
             }
             Shows::Fail | Shows::Wait => {}
         }
-    }
-
-    fn retry_offered(&self) -> bool {
-        self.engine
-            .failure
-            .as_ref()
-            .is_some_and(|failure| failure.actions.contains(&ErrorAction::Retry))
     }
 
     #[must_use]
@@ -120,7 +145,7 @@ impl Flow {
     }
 
     fn fail_page(&self) -> Page {
-        let failure = self.engine.failure.as_ref();
+        let failure = self.engine.failure();
         let step = failure.and_then(|failure| failure.step);
         let title = if step == Some(Step::WriteImage) {
             finish::FAIL_COPY
@@ -132,13 +157,11 @@ impl Flow {
         } else {
             self.fail_rows()
         };
-        let hints = if self.log_pick.picking {
-            vec![Hint::new(keys::ENTER, finish::SAVE_LOG)]
+        let (hints, next) = if self.log_pick.picking {
+            (vec![Hint::new(keys::ENTER, finish::SAVE_LOG)], None)
         } else {
-            vec![Hint::new(keys::SAVE_LOG, finish::SAVE_LOG)]
+            (self.failure_hints(), self.failure_next())
         };
-        let next = (self.retry_offered() && !self.log_pick.picking)
-            .then(|| Hint::new(keys::ENTER, finish::RETRY));
         Page {
             title: title.to_owned(),
             line: failure.map(failure_line).unwrap_or_default(),
@@ -149,14 +172,31 @@ impl Flow {
         }
     }
 
+    fn failure_hints(&self) -> Vec<Hint> {
+        self.failure_actions()
+            .into_iter()
+            .filter_map(|action| match action {
+                ErrorAction::SaveLog => Some(Hint::new(keys::SAVE_LOG, finish::SAVE_LOG)),
+                ErrorAction::Cancel => Some(Hint::new(keys::CANCEL, finish::CANCEL)),
+                ErrorAction::Repair => Some(Hint::new(keys::REPAIR, repair::LINK)),
+                ErrorAction::Retry => None,
+            })
+            .collect()
+    }
+
+    fn failure_next(&self) -> Option<Hint> {
+        if self.failure_actions().contains(&ErrorAction::Retry) {
+            Some(Hint::new(keys::ENTER, finish::RETRY))
+        } else if self.only_power_off_left() {
+            Some(Hint::new(keys::ENTER, finish::POWER_OFF))
+        } else {
+            None
+        }
+    }
+
     fn fail_rows(&self) -> Vec<Row> {
         let mut rows = vec![label_row(finish::ANSWERS_KEPT, finish::KEPT)];
-        let changes = match self
-            .engine
-            .failure
-            .as_ref()
-            .map(|failure| &failure.disk_effect)
-        {
+        let changes = match self.engine.failure().map(|failure| &failure.disk_effect) {
             Some(DiskEffect::ChangedSafely { changes }) => changes.as_slice(),
             _ => &[],
         };

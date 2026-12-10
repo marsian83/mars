@@ -40,7 +40,6 @@ pub(crate) const ROLE: &str = "text";
 pub(crate) enum Effect {
     Send(ClientMsg),
     Wifi(WifiCommand),
-    Terminal(Vec<String>),
     Quit,
 }
 
@@ -57,6 +56,7 @@ pub(crate) struct Flow {
     pub(super) wall: Timestamp,
     pub(super) problem: Option<String>,
     pub(super) why: Option<String>,
+    pub(super) stopped: Option<String>,
     pub(super) locked_at: Option<Instant>,
     pub(super) done_at: Option<Instant>,
     pub(super) hello: HelloForm,
@@ -103,6 +103,7 @@ impl Flow {
             wall,
             problem: None,
             why: None,
+            stopped: None,
             locked_at: None,
             done_at: None,
             hello,
@@ -129,6 +130,9 @@ impl Flow {
 
     pub(crate) fn connected(&mut self) {
         self.engine.connected = true;
+        if self.stopped.is_some() {
+            return;
+        }
         self.send(
             Request::Hello {
                 proto: PROTO,
@@ -152,15 +156,28 @@ impl Flow {
 
     pub(crate) fn hear(&mut self, msg: EngineMsg) {
         let was = self.watch_points();
-        let reply = match &msg {
-            EngineMsg::Reply { id, refused } => Some((*id, refused.clone())),
-            _ => None,
-        };
-        self.engine.hear(msg);
-        if let Some((id, refused)) = reply {
-            if let Some(pending) = self.pending.remove(&id) {
-                self.replied(pending, refused);
+        match msg {
+            EngineMsg::Reply { id, refused } => {
+                if let Some(pending) = self.pending.remove(&id) {
+                    self.replied(pending, refused);
+                }
             }
+            EngineMsg::Catalog {
+                keyboards,
+                zones,
+                locales,
+            } => {
+                self.catalog.learn(keyboards, zones, &locales);
+                if self.hello.at >= self.catalog.languages.len() {
+                    self.hello.at = 0;
+                }
+            }
+            EngineMsg::SuggestedNames {
+                id,
+                username,
+                hostname,
+            } => self.hear_suggested_names(id, &username, &hostname),
+            other => self.engine.hear(other),
         }
         self.follow_engine(was);
     }
@@ -175,6 +192,9 @@ impl Flow {
             self.effects.push(Effect::Quit);
             return;
         }
+        if self.stopped.is_some() || self.open_terminal_screen().is_some() {
+            return;
+        }
         if self.engine.in_control == Some(false) {
             if *key == Key::Enter {
                 self.send(Request::TakeControl, Pending::TakeControl);
@@ -182,7 +202,9 @@ impl Flow {
             return;
         }
         if *key == Key::Escape && !self.page_takes_escape() {
-            self.back();
+            if !self.busy() {
+                self.back();
+            }
             return;
         }
         if *key == Key::Enter && !self.page_takes_enter() {
@@ -196,7 +218,7 @@ impl Flow {
 
     #[must_use]
     pub(super) fn busy(&self) -> bool {
-        self.pending.values().any(Pending::holds_the_page)
+        self.engine.busy() || self.pending.values().any(Pending::holds_the_page)
     }
 
     pub(super) fn send(&mut self, request: Request, pending: Pending) -> u64 {

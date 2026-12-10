@@ -2,6 +2,7 @@ mod repair;
 mod screens;
 mod typing;
 
+use std::collections::HashMap;
 use std::mem;
 
 use jiff::Timestamp;
@@ -92,6 +93,7 @@ fn catalog() -> Catalog {
                 name: "Nord".to_owned(),
             },
         ],
+        countries: HashMap::new(),
         live_zone: None,
         wifi: false,
     }
@@ -105,14 +107,14 @@ pub(super) fn state(phase: &str) -> Value {
     json!({"t": "state", "state": {
         "phase": phase, "steps": {}, "answers": {}, "needs": [],
         "disk_effect": {"t": "untouched"}, "can_cancel": true, "critical": false,
-        "finish_pressed": false
+        "finish_pressed": false, "failure": null, "busy": null, "shrink_checks": {},
+        "passphrase_same_as_login": false
     }})
 }
 
 pub(super) struct Rig {
     pub(super) flow: Flow,
     pub(super) sent: Vec<Value>,
-    pub(super) terminals: Vec<Vec<String>>,
 }
 
 impl Rig {
@@ -120,7 +122,6 @@ impl Rig {
         let mut rig = Self {
             flow: Flow::new(catalog(), wall()),
             sent: Vec::new(),
-            terminals: Vec::new(),
         };
         rig.flow.connected();
         let hello = rig.take_sent().remove(0);
@@ -168,11 +169,22 @@ impl Rig {
         for effect in self.flow.take_effects() {
             match effect {
                 Effect::Send(msg) => self.sent.push(serde_json::to_value(&msg).unwrap()),
-                Effect::Terminal(argv) => self.terminals.push(argv),
                 Effect::Wifi(_) | Effect::Quit => {}
             }
         }
         mem::take(&mut self.sent)
+    }
+
+    pub(super) fn suggest(&mut self, username: &str, hostname: &str) -> Value {
+        let asked = self
+            .take_sent()
+            .into_iter()
+            .rev()
+            .find(|sent| sent["t"] == "suggest_names")
+            .expect("names were asked for");
+        self.hear(json!({"t": "suggested_names", "id": asked["id"],
+                         "username": username, "hostname": hostname}));
+        asked
     }
 
     pub(super) fn last_sent(&mut self) -> Value {
@@ -258,6 +270,7 @@ pub(super) fn at_account() -> Rig {
 pub(super) fn at_passphrase() -> Rig {
     let mut rig = at_account();
     rig.type_text("Alice Martin");
+    rig.suggest("alice", "alice-mars");
     rig.press(Key::Tab);
     rig.press(Key::Tab);
     rig.type_text("pw");
@@ -284,6 +297,7 @@ pub(super) fn at_recovery() -> Rig {
 pub(super) fn at_zone() -> Rig {
     let mut rig = at_recovery();
     rig.hear(json!({"t": "recovery_key", "key": RECOVERY_KEY}));
+    rig.hear(json!({"t": "state_patch", "patch": {"needs": [{"need": "recovery_key_saved"}]}}));
     rig.press(Key::Char(' '));
     rig.press(Key::Enter);
     rig.accept();

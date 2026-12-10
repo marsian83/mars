@@ -96,6 +96,8 @@ fn a_search_with_no_match_keeps_the_last_pick() {
 fn the_account_sends_the_user_then_the_computer_name() {
     let mut rig = at_account();
     rig.type_text("Alice Martin");
+    let asked = rig.suggest("alice", "alice-mars");
+    assert_eq!(asked["full_name"], "Alice Martin");
     rig.press(Key::Tab);
     rig.press(Key::Tab);
     rig.type_text("pw");

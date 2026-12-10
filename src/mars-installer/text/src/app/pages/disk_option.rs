@@ -6,7 +6,7 @@ use mars_install_proto::PlanKind;
 use mars_install_proto::Region;
 use mars_install_proto::ShrinkCheckStatus;
 
-use crate::engine_view::ShrinkCheck;
+use crate::engine_view::EngineView;
 use crate::format;
 use crate::words;
 use crate::words::disk;
@@ -96,7 +96,7 @@ impl DiskOption {
 }
 
 #[must_use]
-pub(crate) fn options_of(entry: &Disk, check: Option<&ShrinkCheck>) -> Vec<DiskOption> {
+pub(crate) fn options_of(entry: &Disk, engine: &EngineView) -> Vec<DiskOption> {
     let mut found = Vec::new();
     for offer in &entry.beside {
         let refusal = refusal_words(&offer.availability);
@@ -113,9 +113,7 @@ pub(crate) fn options_of(entry: &Disk, check: Option<&ShrinkCheck>) -> Vec<DiskO
                     .iter()
                     .find(|part| part.number == Some(partition));
                 let name = part.map_or_else(|| disk::UNNAMED.to_owned(), words::contents_name);
-                let checked = check
-                    .filter(|check| check.disk == entry.id && check.partition == partition)
-                    .map(|check| &check.status);
+                let checked = engine.shrink_check(&entry.id, partition);
                 let (keep_least, keep_most, still_needs_check) = match checked {
                     Some(ShrinkCheckStatus::Clean {
                         min_keep_bytes,

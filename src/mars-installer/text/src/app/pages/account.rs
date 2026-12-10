@@ -1,5 +1,4 @@
 use mars_install_proto::Answer;
-use mars_install_proto::AnswerProblem;
 use mars_install_proto::Request;
 use mars_install_proto::Secret;
 
@@ -13,12 +12,9 @@ use crate::draw::Tone;
 use crate::field::Edit;
 use crate::field::TextField;
 use crate::input::Key;
-use crate::words;
 use crate::words::account;
 use crate::words::common;
 use crate::words::keys;
-
-const USER_NAME_MOST: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum AccountFocus {
@@ -42,27 +38,21 @@ pub(crate) struct AccountForm {
     pub(crate) user_name: TextField,
     pub(crate) password: TextField,
     pub(crate) repeat: TextField,
+    pub(crate) host_name: String,
+    pub(crate) suggestion: Option<Suggestion>,
     pub(crate) user_name_edited: bool,
     pub(crate) repeat_touched: bool,
     pub(crate) user_problem: Option<String>,
     pub(crate) focus: AccountFocus,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Suggestion {
+    id: u64,
+    from_full_name: bool,
+}
+
 impl AccountForm {
-    #[must_use]
-    pub(crate) fn host_name(&self) -> String {
-        if self.user_name.is_empty() {
-            String::new()
-        } else {
-            format!("{}{}", self.user_name.text(), account::HOST_SUFFIX)
-        }
-    }
-
-    #[must_use]
-    fn user_ok(&self) -> bool {
-        is_user_name(self.user_name.text())
-    }
-
     #[must_use]
     fn mismatch(&self) -> bool {
         self.repeat_touched && !self.repeat.is_empty() && self.password.text() != self.repeat.text()
@@ -71,7 +61,8 @@ impl AccountForm {
     #[must_use]
     fn complete(&self) -> bool {
         !self.full_name.text().trim().is_empty()
-            && self.user_ok()
+            && !self.user_name.is_empty()
+            && !self.host_name.is_empty()
             && !self.password.is_empty()
             && self.password.text() == self.repeat.text()
     }
@@ -98,33 +89,6 @@ impl AccountForm {
     }
 }
 
-#[must_use]
-pub(crate) fn is_user_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    (first.is_ascii_lowercase() || first == '_')
-        && name.len() <= USER_NAME_MOST
-        && chars.all(|rest| {
-            rest.is_ascii_lowercase() || rest.is_ascii_digit() || rest == '_' || rest == '-'
-        })
-}
-
-#[must_use]
-pub(crate) fn user_name_from(full_name: &str) -> String {
-    let first_word = full_name.split_whitespace().next().unwrap_or_default();
-    let kept: String = first_word
-        .to_lowercase()
-        .chars()
-        .filter(|letter| {
-            letter.is_ascii_lowercase() || letter.is_ascii_digit() || matches!(letter, '_' | '-')
-        })
-        .collect();
-    kept.trim_start_matches(|letter: char| !(letter.is_ascii_lowercase() || letter == '_'))
-        .to_owned()
-}
-
 impl Flow {
     pub(in crate::app) fn account_key(&mut self, key: &Key) {
         let by = match key {
@@ -144,12 +108,14 @@ impl Flow {
         let form = &mut self.account;
         match focus {
             AccountFocus::FullName if !form.user_name_edited => {
-                let derived = user_name_from(form.full_name.text());
-                form.user_name.set(&derived);
+                let full_name = form.full_name.text().to_owned();
+                self.suggest_names(full_name, true);
             }
             AccountFocus::UserName => {
                 form.user_name_edited = !form.user_name.is_empty();
                 form.user_problem = None;
+                let user_name = form.user_name.text().to_owned();
+                self.suggest_names(user_name, false);
             }
             AccountFocus::Repeat => {
                 form.repeat_touched =
@@ -157,6 +123,31 @@ impl Flow {
             }
             AccountFocus::FullName | AccountFocus::Password => {}
         }
+    }
+
+    fn suggest_names(&mut self, from: String, from_full_name: bool) {
+        let id = self.send(
+            Request::SuggestNames { full_name: from },
+            Pending::SuggestNames,
+        );
+        self.account.suggestion = Some(Suggestion { id, from_full_name });
+    }
+
+    pub(in crate::app) fn hear_suggested_names(
+        &mut self,
+        id: u64,
+        user_name: &str,
+        host_name: &str,
+    ) {
+        let form = &mut self.account;
+        let Some(suggestion) = form.suggestion.filter(|asked| asked.id == id) else {
+            return;
+        };
+        form.suggestion = None;
+        if suggestion.from_full_name && !form.user_name_edited {
+            form.user_name.set(user_name);
+        }
+        form.host_name = host_name.to_owned();
     }
 
     pub(in crate::app) fn account_proceed(&mut self) {
@@ -178,7 +169,7 @@ impl Flow {
 
     pub(in crate::app) fn send_hostname(&mut self) {
         let answer = Answer::Hostname {
-            name: self.account.host_name(),
+            name: self.account.host_name.clone(),
         };
         self.send(Request::Answer { answer }, Pending::Hostname);
     }
@@ -188,10 +179,6 @@ impl Flow {
         let form = &self.account;
         let user_note = match &form.user_problem {
             Some(problem) => (problem.clone(), Tone::Danger),
-            None if !form.user_name.is_empty() && !form.user_ok() => (
-                words::problem_line(AnswerProblem::BadCharacter).to_owned(),
-                Tone::Danger,
-            ),
             None => (account::home(form.user_name.text()), Tone::Quiet),
         };
         let repeat_note = form
@@ -220,9 +207,8 @@ impl Flow {
             labelled_field(account::REPEAT, &form.repeat, true, None, repeat_note)
                 .focused_if(focused(AccountFocus::Repeat)),
         ];
-        let host = form.host_name();
-        if !host.is_empty() {
-            rows.push(Row::text(&account::host(&host), Tone::Quiet));
+        if !form.host_name.is_empty() {
+            rows.push(Row::text(&account::host(&form.host_name), Tone::Quiet));
         }
         Page {
             title: account::TITLE.to_owned(),
@@ -232,26 +218,5 @@ impl Flow {
             next: Some(Hint::new(keys::ENTER, common::NEXT).on_if(form.complete())),
             ..Page::default()
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_account_name_comes_from_the_first_name() {
-        assert_eq!(user_name_from("  Alice Martin"), "alice");
-        assert_eq!(user_name_from("3D Bob"), "d");
-        assert_eq!(user_name_from(""), "");
-    }
-
-    #[test]
-    fn account_names_follow_the_engine_rules() {
-        assert!(is_user_name("alice"));
-        assert!(is_user_name("_bob-2"));
-        assert!(!is_user_name("Alice"));
-        assert!(!is_user_name("2alice"));
-        assert!(!is_user_name(""));
     }
 }

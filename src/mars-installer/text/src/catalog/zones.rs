@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 
 use jiff::Timestamp;
+use jiff::tz;
 use jiff::tz::TimeZone;
+use mars_install_proto::CatalogZone;
 
 use crate::format;
 
 const UTC: &str = "UTC";
-const ZONE_COLUMNS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Place {
@@ -50,34 +51,42 @@ impl Zone {
 }
 
 #[must_use]
-pub(crate) fn places_of(zone_tab: &str, countries_tab: &str) -> Vec<Place> {
-    let countries: HashMap<&str, &str> = rows_of(countries_tab)
-        .filter_map(|columns| Some((*columns.first()?, *columns.get(1)?)))
-        .collect();
-    let mut places: Vec<Place> = rows_of(zone_tab)
-        .filter(|columns| columns.len() >= ZONE_COLUMNS)
-        .map(|columns| {
-            let id = columns[2];
-            let country = columns[0]
-                .split(',')
-                .next()
-                .and_then(|code| countries.get(code))
-                .copied()
-                .unwrap_or_default();
-            Place {
-                id: id.to_owned(),
-                city: id.rsplit('/').next().unwrap_or(id).replace('_', " "),
-                country: country.to_owned(),
-            }
+pub(crate) fn countries_of(countries_tab: &str) -> HashMap<String, String> {
+    rows_of(countries_tab)
+        .filter_map(|columns| {
+            Some((
+                (*columns.first()?).to_owned(),
+                (*columns.get(1)?).to_owned(),
+            ))
         })
-        .collect();
-    places.sort_by(|left, right| left.id.cmp(&right.id));
-    places.push(Place {
-        id: UTC.to_owned(),
-        city: UTC.to_owned(),
-        country: String::new(),
-    });
-    places
+        .collect()
+}
+
+#[must_use]
+pub(crate) fn zones_of(
+    entries: Vec<CatalogZone>,
+    countries: &HashMap<String, String>,
+) -> Vec<Zone> {
+    entries
+        .into_iter()
+        .filter_map(|entry| {
+            let tz = tz::db().get(&entry.id).ok()?;
+            let place = Place {
+                city: entry
+                    .id
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&entry.id)
+                    .replace('_', " "),
+                country: countries
+                    .get(&entry.country_code)
+                    .cloned()
+                    .unwrap_or_default(),
+                id: entry.id,
+            };
+            Some(Zone { place, tz })
+        })
+        .collect()
 }
 
 fn rows_of(table: &str) -> impl Iterator<Item = Vec<&str>> {
@@ -100,14 +109,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn places_name_their_city_and_country_and_end_with_utc() {
-        let zone_tab = "# comment\nDE\t+5230+01322\tEurope/Berlin\nAR\t-3436-05827\tAmerica/Argentina/Buenos_Aires\n";
-        let countries = "# codes\nAR\tArgentina\nDE\tGermany\n";
-        let places = places_of(zone_tab, countries);
-        assert_eq!(places[0].city, "Buenos Aires");
-        assert_eq!(places[0].country, "Argentina");
-        assert_eq!(places[1].id, "Europe/Berlin");
-        assert_eq!(places[2].id, "UTC");
+    fn zones_name_their_city_and_country() {
+        let countries = countries_of("# codes\nAR\tArgentina\nDE\tGermany\n");
+        let entries = vec![CatalogZone {
+            id: "America/Argentina/Buenos_Aires".to_owned(),
+            country_code: "AR".to_owned(),
+        }];
+        let zones = zones_of(entries, &countries);
+        assert_eq!(zones[0].place.city, "Buenos Aires");
+        assert_eq!(zones[0].place.country, "Argentina");
     }
 
     #[test]

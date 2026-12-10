@@ -21,6 +21,8 @@ pub(crate) mod keys {
     pub(crate) const NEXT_FIELD: &str = "Next field";
     pub(crate) const REPAIR: &str = "R";
     pub(crate) const LEAVE: &str = "L";
+    pub(crate) const CANCEL: &str = "C";
+    pub(crate) const TRY: &str = "T";
 }
 
 pub(crate) mod control {
@@ -68,6 +70,7 @@ pub(crate) mod progress {
 pub(crate) mod hello {
     pub(crate) const LINE: &str = "Install Mars on this computer, or try it first. Nothing changes until you pick a disk and confirm.";
     pub(crate) const INSTALL: &str = "Install Mars";
+    pub(crate) const TRY: &str = "Try Mars";
     pub(crate) const LANGUAGE: &str = "Language";
     pub(crate) const WAITING: &str = "Waiting for the installer to start…";
 }
@@ -241,7 +244,6 @@ pub(crate) mod account {
     pub(crate) const PASSWORD: &str = "Password";
     pub(crate) const REPEAT: &str = "Repeat it";
     pub(crate) const MISMATCH: &str = "The passwords don't match.";
-    pub(crate) const HOST_SUFFIX: &str = "-mars";
     pub(crate) const FILL_FIRST: &str = "Fill in your name, account name and the password twice.";
 
     #[must_use]
@@ -387,6 +389,8 @@ pub(crate) mod finish {
     pub(crate) const FAIL_COPY: &str = "Mars couldn't finish copying";
     pub(crate) const FAIL_OTHER: &str = "Mars couldn't finish installing";
     pub(crate) const RETRY: &str = "Retry";
+    pub(crate) const CANCEL: &str = "Cancel the install";
+    pub(crate) const POWER_OFF: &str = "Power off";
     pub(crate) const SAVE_LOG: &str = "Save the log";
     pub(crate) const SAVE_TO: &str = "Save the log to";
     pub(crate) const NO_STICK: &str = "Plug in a USB stick with room on it, then try again.";
@@ -506,7 +510,11 @@ pub(crate) mod repair {
     pub(crate) const TASK_WAIT: &str = "Keep the computer on until this is done.";
     pub(crate) const RESTARTING: &str = "Restarting…";
     pub(crate) const RESTART: &str = "Restart";
-    pub(crate) const TERMINAL_FAILED: &str = "The terminal couldn't open.";
+
+    #[must_use]
+    pub(crate) fn terminal_open(screen: u8) -> String {
+        format!("A terminal is open on screen {screen}. Type exit there to come back.")
+    }
 
     #[must_use]
     pub(crate) fn found(model: &str) -> String {

@@ -37,7 +37,6 @@ pub(crate) struct RepairForm {
     pub(crate) undo_at: usize,
     pub(crate) undo_at_next_start: bool,
     pub(crate) restart: Restart,
-    pub(crate) terminal_wanted: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -182,8 +181,22 @@ impl Flow {
         self.send(request, Pending::LeaveRepair);
     }
 
-    pub(crate) fn terminal_closed(&mut self, started: bool) {
-        self.problem = (!started).then(|| repair::TERMINAL_FAILED.to_owned());
+    #[must_use]
+    pub(in crate::app) fn open_terminal_screen(&self) -> Option<u8> {
+        self.repair_state()?
+            .terminal
+            .as_ref()
+            .filter(|terminal| terminal.open)
+            .map(|terminal| terminal.vt)
+    }
+
+    #[must_use]
+    pub(in crate::app) fn terminal_page(&self, screen: u8) -> Page {
+        Page {
+            title: repair::TERMINAL.to_owned(),
+            line: repair::terminal_open(screen),
+            ..Page::default()
+        }
     }
 
     pub(in crate::app) fn repair_find_key(&mut self, key: &Key) {

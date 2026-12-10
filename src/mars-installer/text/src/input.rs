@@ -1,8 +1,4 @@
-use std::sync::Condvar;
-use std::sync::Mutex;
-use std::sync::PoisonError;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
 
 use ratatui::crossterm::event;
 use ratatui::crossterm::event::Event as TerminalEvent;
@@ -65,74 +61,8 @@ impl Key {
     }
 }
 
-const LOOK_FOR_PAUSE_EVERY: Duration = Duration::from_millis(50);
-
-#[derive(Default)]
-struct Gate {
-    paused: bool,
-    parked: bool,
-}
-
-#[derive(Default)]
-pub(crate) struct KeyGate {
-    gate: Mutex<Gate>,
-    changed: Condvar,
-}
-
-impl KeyGate {
-    pub(crate) fn pause(&self) {
-        let mut gate = self.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        gate.paused = true;
-        while !gate.parked {
-            gate = self
-                .changed
-                .wait(gate)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-
-    pub(crate) fn resume(&self) {
-        let mut gate = self.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        gate.paused = false;
-        self.changed.notify_all();
-    }
-
-    fn park_while_paused(&self) {
-        let mut gate = self.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        if !gate.paused {
-            return;
-        }
-        gate.parked = true;
-        self.changed.notify_all();
-        while gate.paused {
-            gate = self
-                .changed
-                .wait(gate)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-        gate.parked = false;
-    }
-
-    fn park_for_good(&self) {
-        let mut gate = self.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        gate.parked = true;
-        self.changed.notify_all();
-    }
-}
-
-pub(crate) fn read_terminal(events: &Sender<Event>, gate: &KeyGate) {
-    read_until_gone(events, gate);
-    gate.park_for_good();
-}
-
-fn read_until_gone(events: &Sender<Event>, gate: &KeyGate) {
+pub(crate) fn read_terminal(events: &Sender<Event>) {
     loop {
-        gate.park_while_paused();
-        match event::poll(LOOK_FOR_PAUSE_EVERY) {
-            Ok(true) => {}
-            Ok(false) => continue,
-            Err(_) => return,
-        }
         let Ok(heard) = event::read() else {
             return;
         };

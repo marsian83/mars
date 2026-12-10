@@ -374,7 +374,7 @@ fn a_mars_refused_as_hibernated_shows_the_reason() {
 }
 
 #[test]
-fn the_terminal_runs_the_engine_command_once_it_is_ready() {
+fn an_open_terminal_says_which_screen_it_is_on_until_it_closes() {
     let mut rig = at_actions(false);
     for _ in 0..3 {
         rig.press(Key::Down);
@@ -388,22 +388,19 @@ fn the_terminal_runs_the_engine_command_once_it_is_ready() {
     let open = rig.last_sent();
     assert_eq!(open["action"], json!({"kind": "open_terminal"}));
     rig.hear(json!({"t": "reply", "id": open["id"]}));
-    rig.take_sent();
-    assert!(rig.terminals.is_empty());
-    let argv = [
-        "/usr/bin/nsenter",
-        "--target",
-        "41",
-        "--mount",
-        "--",
-        "/usr/bin/arch-chroot",
-        "/target",
-    ];
-    rig.hear(repair_patch(&json!({"terminal": {"argv": argv}})));
-    rig.take_sent();
-    assert_eq!(rig.terminals, vec![argv.map(str::to_owned).to_vec()]);
-    rig.flow.terminal_closed(false);
-    assert!(rig.text().contains("The terminal couldn't open."));
+    rig.hear(repair_patch(&json!({"terminal": {"open": true, "vt": 3}})));
+    row_with(
+        &rig.screen(Look::FULL),
+        "A terminal is open on screen 3. Type exit there to come back.",
+    );
+    rig.press(Key::Enter);
+    rig.press(Key::Escape);
+    assert!(rig.take_sent().is_empty());
+    rig.hear(repair_patch(&json!({"terminal": {"open": false, "vt": 3}})));
+    assert_eq!(
+        row_with(&rig.screen(Look::FULL), "What should be repaired?").0,
+        2
+    );
 }
 
 #[test]

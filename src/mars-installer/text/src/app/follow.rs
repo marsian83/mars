@@ -4,8 +4,8 @@ use mars_install_proto::AnswerKind;
 use mars_install_proto::AnswerStatus;
 use mars_install_proto::Need;
 use mars_install_proto::Phase;
+use zeroize::Zeroizing;
 
-use super::flow::Effect;
 use super::flow::Flow;
 use super::step::Step;
 
@@ -62,7 +62,23 @@ impl Flow {
 
     #[must_use]
     pub(super) fn failed(&self) -> bool {
-        self.engine.phase() == Some(Phase::Failed) || (self.locked && self.engine.failure.is_some())
+        match self.engine.phase() {
+            Some(Phase::Failed) => true,
+            Some(Phase::Unfinished | Phase::Repairing) | None => false,
+            Some(_) => self.engine.failure().is_some(),
+        }
+    }
+
+    #[must_use]
+    pub(super) fn needs(&self, need: Need) -> bool {
+        self.engine
+            .state
+            .as_ref()
+            .is_some_and(|state| state.needs.contains(&need))
+    }
+
+    pub(super) fn ask_what_is_missing(&mut self, needs: &[Need]) {
+        self.go(first_unanswered(needs));
     }
 
     #[must_use]
@@ -94,15 +110,28 @@ impl Flow {
             self.leave_unfinished();
         }
         if self.failed() && !was.failed {
+            self.forget_secrets();
             self.go(Step::Finish);
+        } else if was.failed && !self.failed() {
+            self.place();
+            return;
         }
         if self.done() && self.done_at.is_none() {
             self.done_at = Some(Instant::now());
             self.engine.recovery_key = None;
+            self.forget_secrets();
         }
         if self.step == Step::Disk {
             self.disk_settle();
         }
+    }
+
+    fn forget_secrets(&mut self) {
+        self.account.password.clear();
+        self.account.repeat.clear();
+        self.passphrase.value.clear();
+        self.passphrase.repeat.clear();
+        self.passphrase.checked = Zeroizing::default();
     }
 
     fn follow_repair(&mut self, was_repairing: bool) {
@@ -112,16 +141,6 @@ impl Flow {
         }
         if !was_repairing && !self.step.repairs() {
             self.go(self.repair_place());
-        }
-        if self.repair.terminal_wanted {
-            let argv = self
-                .repair_state()
-                .and_then(|repair| repair.terminal.as_ref())
-                .map(|terminal| terminal.argv.clone());
-            if let Some(argv) = argv {
-                self.repair.terminal_wanted = false;
-                self.effects.push(Effect::Terminal(argv));
-            }
         }
         self.restart_after_undo();
     }
@@ -138,10 +157,14 @@ impl Flow {
 
     fn place(&mut self) {
         self.placed = true;
+        let failed = self.failed();
         let Some(state) = &self.engine.state else {
             return;
         };
         let language_given = state.answers.get(&AnswerKind::Language) == Some(&AnswerStatus::Valid);
+        if state.answers.contains_key(&AnswerKind::DiskPassphrase) {
+            self.passphrase.same = state.passphrase_same_as_login;
+        }
         let (locked, step) = match state.phase {
             Phase::Unfinished => (false, Step::Unfinished),
             Phase::Booting | Phase::Scanning | Phase::Reviewing if language_given => {
@@ -157,7 +180,7 @@ impl Flow {
             | Phase::Checking
             | Phase::FirmwareEntry
             | Phase::Finalizing => {
-                let step = if state.finish_pressed {
+                let step = if state.finish_pressed || failed {
                     Step::Finish
                 } else {
                     first_unanswered(&state.needs)

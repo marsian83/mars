@@ -1,3 +1,4 @@
+use mars_install_proto::Need;
 use mars_install_proto::Request;
 
 use crate::app::flow::Flow;
@@ -17,7 +18,6 @@ const GROUP_MARK: char = '-';
 #[derive(Default)]
 pub(crate) struct RecoveryForm {
     pub(crate) saved: bool,
-    pub(crate) acked: bool,
 }
 
 #[must_use]
@@ -52,7 +52,7 @@ impl Flow {
             self.why = Some(recovery::TICK_FIRST.to_owned());
             return;
         }
-        if self.recovery.acked {
+        if !self.needs(Need::RecoveryKeySaved) {
             self.forward();
             return;
         }

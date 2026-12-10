@@ -119,6 +119,15 @@ impl Flow {
 
     #[must_use]
     pub(crate) fn page(&self) -> Page {
+        if let Some(stopped) = &self.stopped {
+            return Page {
+                title: stopped.clone(),
+                ..Page::default()
+            };
+        }
+        if let Some(screen) = self.open_terminal_screen() {
+            return self.terminal_page(screen);
+        }
         if self.engine.in_control == Some(false) {
             return self.control_page();
         }

@@ -32,9 +32,16 @@ impl Flow {
     }
 
     pub(in crate::app) fn hello_key(&mut self, key: &Key) {
-        if matches!(key, Key::Char('r' | 'R')) {
-            self.start_repair();
-            return;
+        match key {
+            Key::Char('r' | 'R') => {
+                self.start_repair();
+                return;
+            }
+            Key::Char('t' | 'T') => {
+                self.try_mars();
+                return;
+            }
+            _ => {}
         }
         let count = self.catalog.languages.len();
         let at = match key {
@@ -51,6 +58,14 @@ impl Flow {
         if self.catalog.live_zone.is_none() {
             self.zone.chosen = language.zone.to_owned();
         }
+    }
+
+    fn try_mars(&mut self) {
+        if !self.engine.connected {
+            self.why = Some(hello::WAITING.to_owned());
+            return;
+        }
+        self.send(Request::TryMars, Pending::TryMars);
     }
 
     pub(in crate::app) fn hello_proceed(&mut self) {
@@ -81,6 +96,7 @@ impl Flow {
             hints: vec![
                 Hint::new(keys::ARROWS, hello::LANGUAGE),
                 Hint::new(keys::REPAIR, repair::LINK),
+                Hint::new(keys::TRY, hello::TRY),
             ],
             next: Some(Hint::new(keys::ENTER, hello::INSTALL).on_if(self.engine.connected)),
             ..Page::default()

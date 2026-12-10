@@ -12,6 +12,11 @@ mars-installer-text [--socket PATH] [--data DIR]
 (`mars-installd --fixture fixtures/windows-11-laptop.json --socket /tmp/f.sock`) to try it
 without a disk. `--data` defaults to `/usr/share/mars/installer`; only its `themes/` is read.
 
+A hello the engine refuses (`proto_mismatch`) stops the front end on that refusal's words; it
+sends nothing more. `T` on the first screen sends `try_mars`: the engine swaps the installer
+session for the live desktop, which offers "Install Mars" again. This front end waits on tty2
+either way, so there is no boot entry for it.
+
 ## Layout
 
 - `app/`: `Flow`, the whole front end as plain state. Keys, engine messages, Wi-Fi news and
@@ -25,8 +30,11 @@ without a disk. `--data` defaults to `/usr/share/mars/installer`; only its `them
   `InstallerCodeWords.qml`) are copied as they are; only key hints and the takeover question
   are this front end's own.
 - `engine_view.rs`: the engine's state (full state plus RFC 7396 patches, through
-  `mars_core_proto::patch`) and its last plan, scan, strength, key and error.
-- `catalog/`: keyboards, places, languages and themes read once at start.
+  `mars_core_proto::patch`) and its last plan, scan, strength, key and log targets. Failures,
+  busy work and shrink checks are read from the state only, so a reconnect never shows a stale
+  one. Everything is dropped when the engine goes away.
+- `catalog/`: keyboards, places and languages as the engine's `catalog` fact lists them (the
+  same lists it checks answers against), and the themes read once at start.
 - `main.rs`: three threads (keys, engine reader, nmcli worker) feed one channel; the main loop
   draws, waits up to 100 ms for an event, ticks, and reconnects every second while the engine
   is gone.
@@ -45,12 +53,16 @@ without a disk. `--data` defaults to `/usr/share/mars/installer`; only its `them
 
 - When another window holds control, the front end shows the engine's progress and asks
   "Another installer window is open. Take over?"; `take_control` is sent only on Enter.
-- On first control and state it places itself by the engine's phase: before Confirm at the
-  start, after Confirm at the first question the engine still needs, while installing or after
-  at the finish screen. Disk choices lock once confirmed.
-- The engine sends the recovery key once, to whoever is in control then. A front end that takes
-  over after that never gets it, so its recovery screen waits for a key that won't come. The
-  engine needs to resend a held key on `take_control`.
+- On first control and state, and again when a failure clears (Retry or Cancel), it places
+  itself by the engine's phase, `needs` and `finish_pressed`: before Confirm at the start, after
+  Confirm at the first question the engine still needs, with a failure or while installing at
+  the finish screen. Disk choices lock once confirmed. A refused Finish that names missing
+  answers goes to the first of them. Whether the recovery key is saved is read from `needs`.
+- While the state says the engine is busy, or a request that holds the page is out, Enter and
+  Esc wait, so no reply lands on a page that was left.
+- A failure offers exactly its actions: Enter for Retry, `C` cancel, `R` repair, `S` save the
+  log, and Enter powers off when none of Retry, Cancel or Repair is offered. The log goes only
+  to the engine's `log_targets`.
 
 ## Repair
 
@@ -62,32 +74,33 @@ without a disk. `--data` defaults to `/usr/share/mars/installer`; only its `them
   the task, the actions or the list, by what the state holds.
 - An undo with "Restart when it's set up" sends `when: now`, then `restart` once the task is
   done. Undo point dates are shown in the live system's zone (UTC when it has none).
-- Open a terminal: once `repair.terminal.argv` is in the state, the front end hands the VT to
-  it and draws again when it ends. The key reader is parked first (`input::KeyGate`) so the
-  command gets every key, raw mode and the alternate screen are left, and the command runs as
-  a plain child. Interactive bash takes the terminal's foreground group for itself, so Ctrl+C
-  there never reaches this process. The front end runs as `mars-live`, which can't enter the
-  engine's mount namespace: the engine must hand back a command that user may run.
+- Open a terminal: the engine runs the root shell on a free VT of its own and switches to it.
+  While `repair.terminal.open` holds, this front end only says which screen it is on and takes
+  no keys but Ctrl+C; the engine switches back when the shell exits.
 - The log is saved the same way as after a failed install (`app/pages/save_log.rs`). The
   engine refuses `rescan` while repairing, so a stick plugged in after Repair started isn't
   offered until Repair is left.
 
 ## Data
 
-- Keyboards: `/usr/share/X11/xkb/rules/base.xml` paired with
-  `/usr/share/systemd/kbd-model-map` for each layout's console keymap; a layout with no console
-  keymap says it starts as US.
-- Places: `/usr/share/zoneinfo/zone.tab` with country names from `iso3166.tab` (the GUI takes
-  them from Qt, so a few read differently); the starting place is the `/etc/localtime` link.
-- Languages: the GUI's twelve, kept to the ones `/usr/share/i18n/SUPPORTED` lists.
+- Places name their country from `/usr/share/zoneinfo/iso3166.tab` by the engine's country
+  code (the GUI takes the names from Qt, so a few read differently); times and offsets are
+  worked out here. The starting place is the `/etc/localtime` link.
+- A keyboard with no console keymap in the catalog says it starts as US.
+- Languages: the GUI's twelve, kept to the ones the catalog's locales list.
 
 ## What it leaves out
 
-- The Copilot key question. The GUI catches the key's press; a VT or serial console passes no
-  key codes for it (it reaches the terminal as nothing or as a plain modifier chord), so it
-  can't be asked here. The engine doesn't require the answer.
+- The Copilot key step. The GUI catches the key's press; a VT or serial console passes no key
+  codes for it (it reaches the terminal as nothing or as a plain modifier chord), so it can't be
+  asked here. The engine doesn't require the answer.
 - Wi-Fi when `/usr/bin/nmcli` is missing: the screen is skipped and not answered. With nmcli,
   it runs the GUI's commands; a password goes on nmcli's stdin, never its command line.
 - The look screen offers theme names only, and is skipped when there are no themes.
 - Ctrl+C quits the front end; the engine keeps running and another front end can take over.
-- Account names drop accented letters instead of folding them to ASCII.
+- Account and computer names: the engine suggests both (`suggest_names`) as the name is
+  typed; an edited account name asks again for the computer name alone. The front end keeps no
+  name rules of its own; the engine's refusal says what is wrong.
+- "Use my password" sends `disk_passphrase_same_as_login`; the engine copies the password it
+  holds. Passwords and passphrases are cleared once the install is done or failed, and request
+  lines are zeroed after they are written.

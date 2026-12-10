@@ -75,7 +75,7 @@ impl Flow {
     #[must_use]
     pub(in crate::app) fn disk_options(&self) -> Vec<DiskOption> {
         self.chosen_disk()
-            .map(|entry| options_of(entry, self.engine.shrink_check.as_ref()))
+            .map(|entry| options_of(entry, &self.engine))
             .unwrap_or_default()
     }
 
@@ -394,11 +394,8 @@ impl Flow {
             return Row::default();
         };
         let status = self
-            .engine
-            .shrink_check
-            .as_ref()
-            .filter(|check| check.partition == offer.partition)
-            .map(|check| &check.status);
+            .chosen_disk()
+            .and_then(|entry| self.engine.shrink_check(&entry.id, offer.partition));
         let (button, note, tone) = match status {
             Some(ShrinkCheckStatus::Running { .. }) => (
                 disk::CHECKING.to_owned(),

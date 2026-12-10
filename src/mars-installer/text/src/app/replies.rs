@@ -21,15 +21,20 @@ impl Flow {
             | Pending::CheckPassphrase
             | Pending::Rescan
             | Pending::Restart
+            | Pending::Retry
+            | Pending::Cancel
+            | Pending::PowerOff
+            | Pending::TryMars
+            | Pending::SuggestNames
             | Pending::Unfinished
             | Pending::StartRepair
+            | Pending::OpenTerminal
             | Pending::LeaveRepair => {}
             Pending::Unlock => {
                 self.repair.secret.clear();
                 self.go(Step::RepairActions);
             }
             Pending::RepairOrder => self.go(Step::RepairTask),
-            Pending::OpenTerminal => self.repair.terminal_wanted = true,
             Pending::TakeControl => self.placed = false,
             Pending::Plan => {
                 self.confirm.reset();
@@ -41,11 +46,8 @@ impl Flow {
                 self.forward();
             }
             Pending::User => self.send_hostname(),
-            Pending::RecoverySaved => {
-                self.recovery.acked = true;
-                self.forward();
-            }
             Pending::Language
+            | Pending::RecoverySaved
             | Pending::Keyboard
             | Pending::Hostname
             | Pending::Passphrase
@@ -53,14 +55,13 @@ impl Flow {
             | Pending::Timezone
             | Pending::Theme => self.forward(),
             Pending::Finish => self.go(Step::Finish),
-            Pending::Retry => self.engine.failure = None,
             Pending::SaveLog { name } => self.why = Some(finish::log_saved(&name)),
         }
     }
 
     fn refused(&mut self, pending: Pending, refused: &RequestRefusal) {
         match pending {
-            Pending::CheckPassphrase | Pending::Rescan => {}
+            Pending::CheckPassphrase | Pending::Rescan | Pending::SuggestNames => {}
             Pending::User => self.account.user_problem = Some(words::reply_words(refused)),
             Pending::SaveLog { .. } => self.problem = Some(finish::LOG_FAILED.to_owned()),
             Pending::Unfinished => {
@@ -71,12 +72,18 @@ impl Flow {
                 self.repair.secret.clear();
                 self.repair.secret_problem = Some(words::reply_words(refused));
             }
+            Pending::Hello => self.stopped = Some(words::reply_words(refused)),
+            Pending::Finish => {
+                if let RequestRefusal::AnswersMissing { needs } = refused {
+                    self.ask_what_is_missing(needs);
+                }
+                self.show_refusal(Some(refused));
+            }
             Pending::Restart => {
                 self.repair.restart = Restart::NotAsked;
                 self.show_refusal(Some(refused));
             }
-            Pending::Hello
-            | Pending::TakeControl
+            Pending::TakeControl
             | Pending::Language
             | Pending::Plan
             | Pending::CheckShrink
@@ -88,8 +95,10 @@ impl Flow {
             | Pending::Wifi
             | Pending::Timezone
             | Pending::Theme
-            | Pending::Finish
             | Pending::Retry
+            | Pending::Cancel
+            | Pending::PowerOff
+            | Pending::TryMars
             | Pending::StartRepair
             | Pending::Unlock
             | Pending::RepairOrder

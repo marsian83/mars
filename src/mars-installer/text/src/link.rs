@@ -10,6 +10,9 @@ use std::thread;
 
 use mars_install_proto::ClientMsg;
 use mars_install_proto::EngineMsg;
+use mars_install_proto::RequestRefusal;
+use serde_json::Value;
+use zeroize::Zeroizing;
 
 use crate::event::Event;
 
@@ -28,7 +31,8 @@ impl Link {
     }
 
     pub(crate) fn send_unless_gone(&mut self, msg: &ClientMsg) {
-        let mut line = serde_json::to_vec(msg).expect("a request has only string keys");
+        let mut line =
+            Zeroizing::new(serde_json::to_vec(msg).expect("a request has only string keys"));
         line.push(b'\n');
         self.stream.write_all(&line).ok();
     }
@@ -45,7 +49,8 @@ fn read_engine(stream: UnixStream, events: &Sender<Event>) {
         let Ok(line) = line else {
             break;
         };
-        let Ok(msg) = serde_json::from_str::<EngineMsg>(&line) else {
+        let line = Zeroizing::new(line);
+        let Some(msg) = engine_msg_of(&line) else {
             continue;
         };
         if events.send(Event::Engine(msg)).is_err() {
@@ -53,4 +58,37 @@ fn read_engine(stream: UnixStream, events: &Sender<Event>) {
         }
     }
     events.send(Event::EngineLost).ok();
+}
+
+fn engine_msg_of(line: &str) -> Option<EngineMsg> {
+    match serde_json::from_str::<EngineMsg>(line) {
+        Ok(msg) => Some(msg),
+        Err(_) => {
+            let id = serde_json::from_str::<Value>(line)
+                .ok()?
+                .get("id")?
+                .as_u64()?;
+            Some(EngineMsg::Reply {
+                id,
+                refused: Some(RequestRefusal::BadMessage),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reply_the_front_end_cannot_read_is_refused_for_its_id() {
+        let msg = engine_msg_of(r#"{"t":"reply","id":4,"refused":{"code":"new_code"}}"#);
+        assert!(
+            msg == Some(EngineMsg::Reply {
+                id: 4,
+                refused: Some(RequestRefusal::BadMessage)
+            })
+        );
+        assert!(engine_msg_of(r#"{"t":"new_fact"}"#).is_none());
+    }
 }

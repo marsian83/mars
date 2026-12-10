@@ -17,6 +17,10 @@ pub(crate) enum Pending {
     Theme,
     Finish,
     Retry,
+    Cancel,
+    PowerOff,
+    TryMars,
+    SuggestNames,
     Restart,
     SaveLog { name: String },
     Rescan,
@@ -33,7 +37,11 @@ impl Pending {
     pub(crate) fn holds_the_page(&self) -> bool {
         !matches!(
             self,
-            Self::CheckPassphrase | Self::CheckShrink | Self::Rescan | Self::SaveLog { .. }
+            Self::CheckPassphrase
+                | Self::CheckShrink
+                | Self::Rescan
+                | Self::SuggestNames
+                | Self::SaveLog { .. }
         )
     }
 }

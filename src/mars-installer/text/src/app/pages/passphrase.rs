@@ -23,7 +23,6 @@ use crate::words::passphrase;
 
 const SETTLE_TICKS: u64 = 2;
 const METER_BARS: u8 = 4;
-const SAME_ALONE_SCORE: u8 = 2;
 const SUB_INDENT: u16 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -85,10 +84,7 @@ impl Flow {
     }
 
     fn only_same(&self) -> bool {
-        self.passphrase.same
-            && self
-                .strength()
-                .is_some_and(|strength| strength.score > SAME_ALONE_SCORE)
+        self.passphrase.same && self.strength().is_some_and(|strength| !strength.weak)
     }
 
     fn weak(&self) -> bool {
@@ -195,11 +191,15 @@ impl Flow {
             self.passphrase.warned = true;
             return;
         }
-        let answer = Answer::DiskPassphrase {
-            value: Secret::new(self.passphrase_value().to_owned()),
-            repeat: Secret::new(self.passphrase_repeat().to_owned()),
-            accept_weak: self.strength().is_some_and(|strength| strength.weak),
-            accept_untypable: untypable > 0,
+        let answer = if self.passphrase.same {
+            Answer::DiskPassphraseSameAsLogin
+        } else {
+            Answer::DiskPassphrase {
+                value: Secret::new(self.passphrase_value().to_owned()),
+                repeat: Secret::new(self.passphrase_repeat().to_owned()),
+                accept_weak: self.strength().is_some_and(|strength| strength.weak),
+                accept_untypable: untypable > 0,
+            }
         };
         self.problem = None;
         self.send(Request::Answer { answer }, Pending::Passphrase);

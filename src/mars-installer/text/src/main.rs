@@ -18,8 +18,6 @@ mod tests;
 use std::env;
 use std::io;
 use std::path::Path;
-use std::process::Command;
-use std::sync::Arc;
 use std::sync::mpsc;
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::RecvTimeoutError;
@@ -31,21 +29,15 @@ use std::time::Instant;
 use anyhow::Context;
 use jiff::Timestamp;
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::cursor::Show;
 use ratatui::crossterm::event::DisableBracketedPaste;
 use ratatui::crossterm::event::EnableBracketedPaste;
 use ratatui::crossterm::execute;
-use ratatui::crossterm::terminal::EnterAlternateScreen;
-use ratatui::crossterm::terminal::LeaveAlternateScreen;
-use ratatui::crossterm::terminal::disable_raw_mode;
-use ratatui::crossterm::terminal::enable_raw_mode;
 
 use crate::app::Effect;
 use crate::app::Flow;
 use crate::args::Options;
 use crate::catalog::Catalog;
 use crate::event::Event;
-use crate::input::KeyGate;
 use crate::link::Link;
 use crate::look::Look;
 use crate::wifi::Wifi;
@@ -59,7 +51,6 @@ struct Session {
     socket: Box<Path>,
     events: Sender<Event>,
     heard: Receiver<Event>,
-    keys: Arc<KeyGate>,
     link: Option<Link>,
     wifi: Option<Wifi>,
     next_try: Instant,
@@ -86,7 +77,6 @@ fn main() -> anyhow::Result<()> {
         socket: options.socket.into_boxed_path(),
         events,
         heard,
-        keys: Arc::new(KeyGate::default()),
         link: None,
         wifi,
         next_try: Instant::now(),
@@ -95,10 +85,9 @@ fn main() -> anyhow::Result<()> {
     let mut terminal = ratatui::try_init().context("taking over the terminal")?;
     execute!(io::stdout(), EnableBracketedPaste).context("asking for pastes as one event")?;
     let keys = session.events.clone();
-    let gate = Arc::clone(&session.keys);
     thread::Builder::new()
         .name("keys".to_owned())
-        .spawn(move || input::read_terminal(&keys, &gate))
+        .spawn(move || input::read_terminal(&keys))
         .context("starting the key reader")?;
     let ran = session.run(&mut terminal);
     execute!(io::stdout(), DisableBracketedPaste).ok();
@@ -110,7 +99,7 @@ impl Session {
     fn run(&mut self, terminal: &mut DefaultTerminal) -> anyhow::Result<()> {
         loop {
             self.connect_when_due();
-            if self.carry_out_effects(terminal)? {
+            if self.carry_out_effects() {
                 return Ok(());
             }
             let look = self.look;
@@ -148,7 +137,7 @@ impl Session {
         }
     }
 
-    fn carry_out_effects(&mut self, terminal: &mut DefaultTerminal) -> anyhow::Result<bool> {
+    fn carry_out_effects(&mut self) -> bool {
         for effect in self.flow.take_effects() {
             match effect {
                 Effect::Send(msg) => {
@@ -161,34 +150,10 @@ impl Session {
                         wifi.order(command);
                     }
                 }
-                Effect::Terminal(argv) => self.hand_over(terminal, &argv)?,
-                Effect::Quit => return Ok(true),
+                Effect::Quit => return true,
             }
         }
-        Ok(false)
-    }
-
-    fn hand_over(&mut self, terminal: &mut DefaultTerminal, argv: &[String]) -> anyhow::Result<()> {
-        let Some((program, args)) = argv.split_first() else {
-            return Ok(());
-        };
-        self.keys.pause();
-        execute!(
-            io::stdout(),
-            DisableBracketedPaste,
-            LeaveAlternateScreen,
-            Show
-        )
-        .context("giving the terminal to the command")?;
-        disable_raw_mode().context("giving the terminal to the command")?;
-        let started = Command::new(program).args(args).status().is_ok();
-        enable_raw_mode().context("taking the terminal back")?;
-        execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)
-            .context("taking the terminal back")?;
-        terminal.clear().context("taking the terminal back")?;
-        self.keys.resume();
-        self.flow.terminal_closed(started);
-        Ok(())
+        false
     }
 
     fn handle(&mut self, event: Event) {
