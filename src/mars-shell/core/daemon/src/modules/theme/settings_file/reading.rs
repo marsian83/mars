@@ -8,17 +8,18 @@ use super::keys::{
     BAR, BAR_BACKGROUND, BAR_END, BAR_LOGO, BAR_NUMBERING, BAR_SHAPE, BAR_SOLID, BAR_START,
     BAR_WORKSPACES, BAR_ZERO_ICON, BATTERY, BATTERY_SAVER_BELOW, BATTERY_WARN_AT, BROWSER, CAMERA,
     CAMERA_EACH, CAMERA_EFFECTS, CAMERA_FPS, CAMERA_MIRROR, CAMERA_ORDER, CAMERA_OWN_PRESETS,
-    CAMERA_PRESET, CAMERA_SELECTED, CAMERA_VALUES, CLOCK, CLOCK_HOURS24, CODE_FONT, CORNERS,
-    FILE_MANAGER, FILES, FINGERPRINT, FINGERPRINT_NAMES, FINGERPRINT_UNLOCK, FOCUS_FOLLOWS_POINTER,
-    FOLLOW_THEME, FONT_FAMILY, FONT_ID, FONT_SIZE, FONTS, GAME_MODE, GLASS, GLASS_BEND, GLASS_BLUR,
-    GLASS_DARKEN, GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM, HOLD_NOTIFICATIONS, IDLE, IDLE_DIM,
-    IDLE_LID, IDLE_LOCK, IDLE_SCREEN_OFF, IDLE_SLEEP, KEEP_AWAKE, MUTE_CLICKS, NIGHTLIGHT,
-    NIGHTLIGHT_FROM, NIGHTLIGHT_LATITUDE, NIGHTLIGHT_LONGITUDE, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_TO,
-    NIGHTLIGHT_WARMTH, NOTIFICATIONS_VOLUME, OVERLAY, PANEL_BEND, PANEL_DARKEN, PANEL_EDGE,
-    PANEL_GLASS, PANEL_GROUND, PANEL_RIM, PERFORMANCE_ON_BATTERY, POINTER, POINTER_COLOUR,
-    POINTER_FILL, POINTER_OUTLINE, POINTER_SIZE, POINTER_THEME, PRESS, PROMPT, RENDER_SCALE, SITE,
-    SITES, SOLID_APPS, SOUNDS, SPACING, SYSTEM_VOLUME, TERMINAL, TEXT_FONT, THEME, THROW,
-    THROW_CARRY, TRANSLUCENT, UPSCALE, WALLPAPER, WINDOWS,
+    CAMERA_PRESET, CAMERA_SELECTED, CAMERA_VALUES, CLOCK, CLOCK_HOURS24, CODE_FONT, CORNER_LEVEL,
+    CORNERS, FILE_MANAGER, FILES, FINGERPRINT, FINGERPRINT_NAMES, FINGERPRINT_UNLOCK,
+    FOCUS_FOLLOWS_POINTER, FOLLOW_THEME, FONT_FAMILY, FONT_ID, FONT_SIZE, FONTS, GAME_MODE, GLASS,
+    GLASS_BEND, GLASS_BLUR, GLASS_DARKEN, GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM,
+    HOLD_NOTIFICATIONS, IDLE, IDLE_DIM, IDLE_LID, IDLE_LOCK, IDLE_SCREEN_OFF, IDLE_SLEEP,
+    KEEP_AWAKE, MUTE_CLICKS, NIGHTLIGHT, NIGHTLIGHT_FROM, NIGHTLIGHT_LATITUDE,
+    NIGHTLIGHT_LONGITUDE, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_TO, NIGHTLIGHT_WARMTH,
+    NOTIFICATIONS_VOLUME, OVERLAY, PANEL_BEND, PANEL_DARKEN, PANEL_EDGE, PANEL_GLASS, PANEL_GROUND,
+    PANEL_RIM, PERFORMANCE_ON_BATTERY, POINTER, POINTER_COLOUR, POINTER_FILL, POINTER_OUTLINE,
+    POINTER_SIZE, POINTER_THEME, PRESS, PROMPT, RENDER_SCALE, SITE, SITES, SOLID_APPS, SOUNDS,
+    SPACING, SYSTEM_VOLUME, TERMINAL, TEXT_FONT, THEME, THROW, THROW_CARRY, TRANSLUCENT, UPSCALE,
+    WALLPAPER, WINDOWS,
 };
 use super::table_values::{
     favourites_in, flag_in, flags_under, integer_in, integers_in, number_in, picks_in, text_in,
@@ -26,9 +27,9 @@ use super::table_values::{
 };
 use super::types::{
     BarSetting, BatterySetting, BrowserSetting, CameraChoice, CameraSetting, ClockSetting,
-    DEFAULT_SOUND_VOLUME, FilesSetting, FingerprintSetting, FontChoice, FontsSetting,
-    GameModeSetting, IdleSetting, NightlightSetting, PointerSetting, Settings, SettingsError,
-    SoundsSetting, TerminalSetting, ThemeChoice, WallpaperSetting, WindowsSetting,
+    CornersSetting, DEFAULT_SOUND_VOLUME, FilesSetting, FingerprintSetting, FontChoice,
+    FontsSetting, GameModeSetting, IdleSetting, NightlightSetting, PointerSetting, Settings,
+    SettingsError, SoundsSetting, TerminalSetting, ThemeChoice, WallpaperSetting, WindowsSetting,
 };
 use crate::modules::fonts::text_size::TextSize;
 
@@ -83,7 +84,7 @@ pub(super) fn settings_in(document: &DocumentMut) -> Settings {
         terminal: TerminalSetting {
             prompt: text_in(document.get(TERMINAL).and_then(Item::as_table), PROMPT),
         },
-        corners: integers_in(document.get(CORNERS).and_then(Item::as_table)),
+        corners: corners_in(document.get(CORNERS).and_then(Item::as_table)),
         pointer: pointer_in(document.get(POINTER).and_then(Item::as_table)),
         bar: bar_in(document.get(BAR).and_then(Item::as_table)),
         clock: ClockSetting {
@@ -139,6 +140,13 @@ pub(super) fn battery_in(table: Option<&Table>) -> BatterySetting {
     BatterySetting {
         warn_at: integer_in(table, BATTERY_WARN_AT),
         saver_below: integer_in(table, BATTERY_SAVER_BELOW),
+    }
+}
+
+pub(super) fn corners_in(table: Option<&Table>) -> CornersSetting {
+    CornersSetting {
+        sizes: integers_in(table),
+        level: text_in(table, CORNER_LEVEL),
     }
 }
 

@@ -2664,15 +2664,29 @@ placeholder. Nothing runs while the list is empty.
 ### 3.1v `corners`
 - The corner radii of the shell and of Hyprland's windows, in px: the repo's
   `theme/corners.toml` (found as the schemes are, theme/CONTEXT.md), each replaced by
-  settings.toml's `[corners]`. Its `power` is the corners' shape, not a radius: the ui is built
-  with it and mars-theme gives it to Hyprland, so it is never in the state or the settings.
-- State `corners {window, card, control, small}`: `i` each, the radii in effect; `{}` when
-  the repo's file can't be read.
+  settings.toml's `[corners]`, then scaled by the chosen level's shares. Its `power` is the
+  corners' shape, not a radius: the ui is built with it and mars-theme gives it to Hyprland, so
+  it is never in the state or the settings.
+- The level (the Corners setting: `sharp`, `default`, `rounder`) is `[corners] level` (absent
+  is `default`; an unknown name reads as `default`). Sharp and Rounder follow Default: each is a
+  share of Default's sizes, `[levels.NAME]` in corners.toml (`window`, `card`, `controls` for
+  both control and small, and `pill_limit`); a share the table leaves out is 1.
+- State `corners {level, window, card, control, small, pillLimit, controlShare, defaults}`: `level` its
+  name; `window`, `card` `i`, the level's radii rounded half up; `control`, `small` `f`, the
+  level's corner of a 30 px control and a 24 px one (the ui sizes them by height); `pillLimit`
+  `f`, the share of a shape's shorter side a derived corner may grow to (0.5, a capsule, when
+  the level has none, never below the shape's Default corner); `controlShare` `f`, the
+  controls' share of Default; `defaults {window, card, control, small}` `i`, the sizes at Default
+  (the floor the limit keeps to). `{}` when the repo's
+  file can't be read or lacks one of the four sizes.
 - Command `corners.set {NAME: i|null, ...}` → `{}` once settings.toml has them and the state
   shows them. `null` puts that corner back to the repo's default. A name the file doesn't list,
   a value that isn't a whole number from 0 to 64, or no names → `bad_request`, nothing written.
   Acting. A theme apply (coalesced, theme/CONTEXT.md) runs behind it: mars-theme writes the window
   radius into Hyprland's look.
+- Command `corners.level {level}` → `{}` once settings.toml has it and the state shows it
+  (`default` removes the key). Saved at once, never tried. No level or an unknown one →
+  `bad_request`, nothing written. Acting. A theme apply runs behind it, as for `corners.set`.
 
 ### 3.1w `store`
 - The Store window and its backend. Core starts `mars-ui --app store` (app id

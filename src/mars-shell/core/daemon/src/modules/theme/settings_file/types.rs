@@ -304,6 +304,12 @@ impl Default for FingerprintSetting {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::modules) struct CornersSetting {
+    pub sizes: BTreeMap<String, i64>,
+    pub level: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(in crate::modules) struct Settings {
     pub theme: ThemeChoice,
@@ -316,7 +322,7 @@ pub(in crate::modules) struct Settings {
     pub windows: WindowsSetting,
     pub files: FilesSetting,
     pub terminal: TerminalSetting,
-    pub corners: BTreeMap<String, i64>,
+    pub corners: CornersSetting,
     pub pointer: PointerSetting,
     pub bar: BarSetting,
     pub clock: ClockSetting,

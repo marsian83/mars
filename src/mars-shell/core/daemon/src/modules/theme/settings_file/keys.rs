@@ -66,6 +66,7 @@ pub(super) const FILE_MANAGER: &str = "file_manager";
 pub(in crate::modules) const TERMINAL: &str = "terminal";
 pub(in crate::modules) const PROMPT: &str = "prompt";
 pub(in crate::modules) const CORNERS: &str = "corners";
+pub(in crate::modules) const CORNER_LEVEL: &str = "level";
 pub(in crate::modules) const BAR: &str = "bar";
 pub(in crate::modules) const BAR_BACKGROUND: &str = "background";
 pub(in crate::modules) const BAR_SHAPE: &str = "shape";

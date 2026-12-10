@@ -1,5 +1,16 @@
 power = 4
-window = 12
-card = 24
-control = 10
+window = 16
+card = 22
+control = 9
 small = 6
+
+[levels.sharp]
+window = 0.0
+card = 0.0
+controls = 0.3
+
+[levels.rounder]
+window = 1.75
+card = 1.45
+controls = 1.25
+pill_limit = 0.38
