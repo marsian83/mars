@@ -1,0 +1,31 @@
+# mars-desktop's install script: turns on, for every account, the user units its preset names
+# (docs/INSTALL-LAYOUT.md). A unit is preset once, new ones on an upgrade too, so a later
+# `systemctl --global disable` stays. --global only edits /etc/systemd/user, so this works in
+# pacstrap's chroot as well.
+
+_mars_state=/var/lib/mars
+_mars_preset=/usr/lib/systemd/user-preset/90-mars.preset
+_mars_preset_done=$_mars_state/user-preset-done
+
+_mars_user_presets() {
+  local unit
+  mkdir -p "$_mars_state"
+  touch "$_mars_preset_done"
+  for unit in $(sed -n 's/^enable[[:space:]]\+\([^[:space:]]\+\).*/\1/p' "$_mars_preset"); do
+    grep -qxF "$unit" "$_mars_preset_done" && continue
+    [ -e "/usr/lib/systemd/user/$unit" ] || [ -e "/etc/systemd/user/$unit" ] || continue
+    systemctl --global preset -q "$unit" && echo "$unit" >>"$_mars_preset_done"
+  done
+}
+
+post_install() {
+  _mars_user_presets
+}
+
+post_upgrade() {
+  _mars_user_presets
+}
+
+post_remove() {
+  rm -f "$_mars_preset_done"
+}
