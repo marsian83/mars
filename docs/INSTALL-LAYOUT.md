@@ -24,6 +24,11 @@ Mars's programs and files through it (shell `${MARS_PREFIX:-/usr}`, Lua `mars_pr
 | `share/applications/`, `share/xdg-desktop-portal/portals/` | desktop entries, `mars.portal` | `mars/.local/share` |
 | `share/pipewire/`, `share/wireplumber/` | PipeWire and WirePlumber settings and scripts | `mars/.config`, `mars/.local/share/wireplumber` |
 | `share/uwsm/env-hyprland.d/50-mars` | the session's environment: `MARS_PREFIX`, PATH, toolkit settings. uwsm sources `uwsm/env-DESKTOP.d/*` from every XDG data and config folder, `/usr/share` first and `~/.config` last, so the person's own env files win | `uwsm/.config/uwsm/env.in` |
+| `share/mars/zsh/` | `zshrc` (loads `setup.zsh`, the shell's setup and Oh My Zsh, then `aliases.zsh`) and `user-zshrc`, the `~/.zshrc` mars-first-login makes | `zsh/` |
+| `share/mars/{ghostty,foot}/` | the terminals' settings, which the account's config loads | `ghostty/.config/ghostty`, `foot/.config/foot` |
+| `share/mars/{btop,vscode,electron}/` | btop's, VS Code's (and its background picture) and the flags files' defaults, copied into home once | `btop`, `vscode`, `electron` |
+| `SYSCONFDIR/xdg/gtk-{3,4}.0/settings.ini` | GTK's settings, under the person's own | `gtk/.config` |
+| `SYSCONFDIR/makepkg.conf.d/mars.conf` | AUR builds without tests, LTO or debug packages | `mars/.config/pacman/makepkg.conf` |
 | `SYSCONFDIR/xdg/xdg-desktop-portal/hyprland-portals.conf` | which portal serves what (`/etc` for `/usr`; the package xdg-desktop-portal-hyprland owns the `share` one) | `mars/.config/xdg-desktop-portal` |
 
 A file that names a program path is a template, `NAME.in`, with `@MARS_PREFIX@` replaced at
@@ -40,7 +45,13 @@ and the build queue's shims.
 only where missing, `~/.config/hypr/hyprland.lua` (it requires `$MARS_PREFIX/share/mars/hypr/hyprland`,
 reading `MARS_PREFIX` when Hyprland loads it, so one file serves `/usr` and a dev prefix),
 `user.lua`, `monitors.lua`, `idle-steps.conf`, and for an account new to Mars the Welcome and
-dictation-off seeds. It never writes over a file that exists. It runs again at every session
+dictation-off seeds. Over Mars's other defaults it makes the person's files the same way: for zsh,
+foot and Ghostty a small file that loads the prefix's, their own lines after it (`~/.zshrc`,
+`foot.ini` with `include=`; Ghostty's `config` names the prefix's and then `user` beside it, as
+Ghostty reads named files after the one naming them), for a dev prefix a `makepkg.conf` that
+sources its etc's, and a copy of btop's, VS Code's `settings.json` and the code and Electron flags
+files (those apps read only their own file). Mars's aliases are in `share/mars/zsh/aliases.zsh`;
+a person's own go in `~/.zshrc` or `$ZSH_CUSTOM`. It never writes over a file that exists. It runs again at every session
 start (`graphical-session-pre.target`), also when the user manager outlived the last session. It also links each file of
 `share/mars/dbus` into `~/.local/share/dbus-1/services` where nothing is there (a link, so an
 update follows), FileManager1's only while Settings leaves Files the file manager (`[files]
@@ -74,8 +85,8 @@ The same tree for a machine run from this checkout:
   in `~/.local/share/dbus-1/services`. The claimed D-Bus names (all but FileManager1's, which follows
   Settings > Files and is mars-first-login's) are linked there as mars-first-login links them.
 - `~/.config/environment.d/50-mars.conf` sets `MARS_PREFIX`, puts the prefix's shims, scripts
-  and programs first on PATH, and the prefix's `share` first in `XDG_DATA_DIRS` (uwsm's env file,
-  desktop entries). It takes effect at the next login.
+  and programs first on PATH, the prefix's `share` first in `XDG_DATA_DIRS` (uwsm's env file,
+  desktop entries) and its `etc/xdg` first in `XDG_CONFIG_DIRS` (GTK's settings, the portals). It takes effect at the next login.
 - `share/mars/dev-checkout` holds the checkout's path, for tools that only make sense there.
 
 It never replaces a file it didn't make, outside the prefix; links to nothing or into the
@@ -110,6 +121,14 @@ also makes a stowed `~/.config/hypr` real files and carries an old `monitors.con
 layout has them, and the old home copies stay; they go on the first run whose Hyprland started
 with the prefix. `mars-gio-launch` stays a link to the prefix's while the session's
 `GIO_LAUNCH_DESKTOP` still names it.
+
+Mars's defaults for zsh, the terminals, btop, VS Code, the flags files and makepkg were stow's
+links into the checkout, written through by apps and people. `tools/move-defaults` (run before
+`mars-first-login`) makes each the account's own: a link still as git has it goes (and
+`mars-first-login` makes the file over the prefix's); one written through is kept, for `~/.zshrc`
+and Oh My Zsh's `aliases.zsh` only the lines added after Mars's, under the file that loads Mars's
+(else the whole file), and the checkout's copy is made git's again, the edited one kept in
+`~/.local/state/mars/moved-defaults`. stow no longer links them.
 
 When `MARS_PREFIX` doesn't reach Hyprland, the `hyprland.lua` stub tries the dev prefix
 (`~/.local/share/mars/dev`) before `/usr`.

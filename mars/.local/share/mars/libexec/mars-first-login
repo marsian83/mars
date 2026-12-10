@@ -12,6 +12,10 @@
 #                                   other packages also serve, so they are put in front per
 #                                   account; FileManager1's only while Settings leaves Files the
 #                                   file manager ([files] file_manager)
+#   ~/.zshrc, foot's and Ghostty's   a small file that loads Mars's settings, the person's own after
+#   config, makepkg.conf (dev prefix)
+#   btop.conf, VS Code's settings,   a copy of Mars's, the app's and the person's from then on
+#   the Electron and code flags
 # An account new to Mars (no state folder yet) also gets the Welcome at its first login, and
 # starts with dictation off: nothing of it downloads until it is turned on.
 # An account set up before the prefix is moved over while no Hyprland of its runs (a running one
@@ -156,6 +160,40 @@ if [ ! -e "$hypr/idle-steps.conf" ]; then
     steps='# Per machine, not in git. setup.sh writes the default steps here once mars-core is built.'
   fi
   printf '%s\n' "$steps" | create "$hypr/idle-steps.conf"
+fi
+
+# Mars's defaults for the shell and a few apps (share/mars). zsh, foot and Ghostty get a small
+# file that loads them, the person's own lines after it (Ghostty's in "user" beside its config:
+# it reads the files a config names after the config itself, in order, so a line in the config
+# would lose to Mars's). btop, VS Code and the Electron wrappers read only their own file (btop
+# and VS Code write theirs), so they get a copy. makepkg reads a package's /etc/makepkg.conf.d
+# itself; a dev prefix's is loaded from home.
+mars=$prefix/share/mars
+copy() { # copy SOURCE FILE: SOURCE into FILE, when Mars has it
+  [ -f "$1" ] && create "$2" <"$1"
+}
+copy "$mars/zsh/user-zshrc" "${ZDOTDIR:-$HOME}/.zshrc"
+if [ -f "$mars/foot/foot.ini" ]; then
+  printf '%s\n' "# Loads Mars's foot settings. Your own lines go below, and win over them." \
+    "include=$mars/foot/foot.ini" | create "$config/foot/foot.ini"
+fi
+if [ -f "$mars/ghostty/config" ]; then
+  printf '%s\n' "# Loads Mars's Ghostty settings, then yours: they go in \"user\" next to this file." \
+    "config-file = $mars/ghostty/config" 'config-file = ?user' | create "$config/ghostty/config"
+fi
+copy "$mars/btop/btop.conf" "$config/btop/btop.conf"
+copy "$mars/vscode/settings.json" "$config/Code/User/settings.json"
+copy "$mars/vscode/code-flags.conf" "$config/code-flags.conf"
+copy "$mars/electron/electron-flags.conf" "$config/electron-flags.conf"
+# The picture the theme's VS Code stylesheet finds beside its settings: a link, so an update follows
+picture=$config/Code/User/ethereum.png
+if [ -f "$mars/vscode/ethereum.png" ] && [ ! -e "$picture" ] && [ ! -L "$picture" ]; then
+  mkdir -p "${picture%/*}" && ln -sT "$mars/vscode/ethereum.png" "$picture"
+fi
+makepkg=$prefix/etc/makepkg.conf.d/mars.conf
+if [ "$prefix" != /usr ] && [ -f "$makepkg" ]; then
+  printf '%s\n' "# Loads Mars's build settings from its dev prefix. Your own lines go below." \
+    "source $makepkg" | create "$config/pacman/makepkg.conf"
 fi
 
 # Settings > Files' "file manager" switch, read as mars-core reads it: anything but a plain false

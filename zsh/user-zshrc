@@ -1,0 +1,10 @@
+# Loads Mars's zsh settings: its prompt, history, Oh My Zsh and aliases. Your own lines go
+# below, and win over them. Mars's updates never change this file.
+for _mars_zshrc in ${MARS_PREFIX:+$MARS_PREFIX/share/mars/zsh/zshrc} \
+  ~/.local/share/mars/dev/share/mars/zsh/zshrc /usr/share/mars/zsh/zshrc; do
+  if [[ -r $_mars_zshrc ]]; then
+    source $_mars_zshrc
+    break
+  fi
+done
+unset _mars_zshrc

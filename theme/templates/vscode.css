@@ -210,8 +210,9 @@
     display: none;
 }
 
-/* ~/.config/Code/User/ethereum.png (stowed from vscode/), relative to this file in
- * ~/.vscode/extensions/local_mars.mars-theme/. VS Code serves .png from anywhere. */
+/* ~/.config/Code/User/ethereum.png (mars-first-login links it from share/mars/vscode),
+ * relative to this file in ~/.vscode/extensions/local_mars.mars-theme/. VS Code serves .png
+ * from anywhere. */
 .letterpress {
     background-image: url("../../../.config/Code/User/ethereum.png") !important;
     scale: -1.5 1.5;

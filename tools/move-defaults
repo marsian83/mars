@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Moves an account set up with stow off its links to Mars's defaults (setup.sh runs it before
+# mars-first-login). ~/.zshrc and Oh My Zsh's aliases.zsh, Ghostty's and foot's config, btop.conf,
+# VS Code's settings, the code and Electron flags and makepkg.conf were stow's links into the
+# checkout, and apps, installers and people wrote through them. Each link becomes the account's
+# own, and nothing written through it is lost:
+#   still Mars's (as git has it)  the link goes: mars-first-login makes the file that loads the
+#                                 prefix's copy (~/.zshrc is made here, for the aliases below)
+#   written to                    kept: for ~/.zshrc and the aliases, the lines added after
+#                                 Mars's, under the file that loads Mars's; else the whole file,
+#                                 which then no longer loads Mars's. The checkout's copy is
+#                                 Mars's again, the edited one kept in ~/.local/state/mars/moved-defaults.
+#   btop, VS Code, the flags      a copy of what the link reached (the app's own file from now on)
+# Run again, it finds no links and does nothing.
+#   tools/move-defaults [CHECKOUT]   (the one it is in unless given)
+set -uo pipefail
+repo=$(cd "${1:-$(dirname "$(readlink -f "$0")")/..}" && pwd -P) || exit 1
+mars=${MARS_PREFIX:-/usr}/share/mars
+moved=${XDG_STATE_HOME:-$HOME/.local/state}/mars/moved-defaults
+# The prefix isn't laid out: the links stay until a run where it is
+[ -f "$mars/zsh/user-zshrc" ] || exit 0
+cd "$repo" || exit 1
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/mars-move-defaults.XXXXXX") || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+linked() { [ -L "$1" ] && [ "$(readlink -f "$1")" = "$repo/$2" ]; } # linked FILE SRC
+# edited SRC: the checkout's copy differs from git's (also when git can't tell)
+edited() { ! git diff --quiet HEAD -- "$1" 2>/dev/null; }
+# added SRC: what was written after Mars's lines of SRC, when those are still as git has them
+added() {
+  local n
+  git show "HEAD:$1" >"$tmp/mars" 2>/dev/null || return 1
+  n=$(stat -c %s "$tmp/mars")
+  cmp -s -n "$n" "$tmp/mars" "$1" || return 1
+  tail -c "+$((n + 1))" "$1"
+}
+# write FILE: stdin into FILE, whole, then renamed over it: over a link, never through it
+write() {
+  local part
+  part=$(mktemp "${1%/*}/.${1##*/}.XXXXXX") || return 1
+  if cat >"$part" && chmod 644 "$part" && mv -fT "$part" "$1"; then return 0; fi
+  rm -f "$part"
+  return 1
+}
+moved_sources=(zsh/.zshrc zsh/.oh-my-zsh/custom/aliases.zsh ghostty/.config/ghostty/config
+  foot/.config/foot/foot.ini mars/.config/pacman/makepkg.conf btop/.config/btop/btop.conf
+  vscode/.config/Code/User/settings.json vscode/.config/code-flags.conf
+  electron/.config/electron-flags.conf)
+# only_moved_edits: nothing else in the checkout is changed, so it is no working tree where
+# someone develops (whose edit to SRC may be meant for the repo)
+only_moved_edits() {
+  local changed
+  changed=$(git status --porcelain --untracked-files=no | cut -c4- | grep -vxF -f <(printf '%s\n' "${moved_sources[@]}")) || true
+  [ -z "$changed" ]
+}
+# mars_again SRC: the checkout's copy back to git's (worktree only), the edited one kept aside
+# first; in a checkout with other changes it is left as it is and said
+mars_again() {
+  mkdir -p "$moved" && cp "$1" "$moved/${1//\//_}.$(date +%s)" || return 1
+  if only_moved_edits; then
+    git restore --source=HEAD --worktree -- "$1"
+  else
+    echo "move-defaults: $1 in the checkout still has your edits (now also in your own file); restore it with git when you're ready" >&2
+  fi
+}
+
+# ~/.zshrc: the file that loads Mars's, with what was added after Mars's lines
+zsh_src=zsh/.zshrc
+if linked ~/.zshrc "$zsh_src"; then
+  if ! edited "$zsh_src"; then
+    write ~/.zshrc <"$mars/zsh/user-zshrc"
+  elif added "$zsh_src" >"$tmp/added"; then
+    cat "$mars/zsh/user-zshrc" "$tmp/added" | write ~/.zshrc && mars_again "$zsh_src"
+  else
+    write ~/.zshrc <~/.zshrc && mars_again "$zsh_src"
+  fi
+fi
+
+# Oh My Zsh's aliases.zsh: Mars's zshrc loads Mars's aliases now. Ones added go to ~/.zshrc,
+# after it; a ~/.zshrc that doesn't load Mars's keeps the file as it was, a real one.
+aliases=~/.oh-my-zsh/custom/aliases.zsh
+aliases_src=zsh/.oh-my-zsh/custom/aliases.zsh
+if linked "$aliases" "$aliases_src"; then
+  if ! grep -qs 'share/mars/zsh/zshrc' ~/.zshrc; then
+    write "$aliases" <"$aliases" && { ! edited "$aliases_src" || mars_again "$aliases_src"; }
+  elif ! edited "$aliases_src"; then
+    rm "$aliases"
+  else
+    added "$aliases_src" >"$tmp/added" || cat "$aliases_src" >"$tmp/added"
+    { printf '\n# Your aliases (from ~/.oh-my-zsh/custom/aliases.zsh)\n' && cat "$tmp/added"; } >>~/.zshrc &&
+      rm "$aliases" && mars_again "$aliases_src"
+  fi
+fi
+
+# The files that load Mars's (mars-first-login makes them where the link was), else kept whole
+loaders=(.config/ghostty/config ghostty/.config/ghostty/config
+  .config/foot/foot.ini foot/.config/foot/foot.ini
+  .config/pacman/makepkg.conf mars/.config/pacman/makepkg.conf)
+for ((i = 0; i < ${#loaders[@]}; i += 2)); do
+  file=$HOME/${loaders[i]} src=${loaders[i + 1]}
+  linked "$file" "$src" || continue
+  if edited "$src"; then
+    write "$file" <"$file" && mars_again "$src"
+  else
+    rm "$file"
+  fi
+done
+
+# The files an app reads alone (and btop and VS Code write): a copy of what the link reached
+copies=(.config/btop/btop.conf btop/.config/btop/btop.conf
+  .config/Code/User/settings.json vscode/.config/Code/User/settings.json
+  .config/code-flags.conf vscode/.config/code-flags.conf
+  .config/electron-flags.conf electron/.config/electron-flags.conf)
+for ((i = 0; i < ${#copies[@]}; i += 2)); do
+  file=$HOME/${copies[i]} src=${copies[i + 1]}
+  linked "$file" "$src" || continue
+  write "$file" <"$file" && { ! edited "$src" || mars_again "$src"; }
+done
+
+# VS Code's picture: mars-first-login links it from the prefix
+picture=~/.config/Code/User/ethereum.png
+if linked "$picture" vscode/.config/Code/User/ethereum.png; then rm "$picture"; fi
+exit 0
