@@ -987,6 +987,7 @@ dependencies = [
  "mars-core-dictate",
  "mars-core-display",
  "mars-core-dock",
+ "mars-core-drivers",
  "mars-core-files",
  "mars-core-firewall",
  "mars-core-focus",
@@ -1368,6 +1369,21 @@ dependencies = [
  "serde_json",
  "tokio",
  "toml_edit",
+]
+
+[[package]]
+name = "mars-core-drivers"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "mars-core-about",
+ "mars-core-activity",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

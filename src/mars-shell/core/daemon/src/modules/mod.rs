@@ -1,4 +1,3 @@
-mod drivers;
 mod emoji;
 mod explorer;
 mod fingerprint;
@@ -41,6 +40,7 @@ use mars_core_depth::modules::depth;
 use mars_core_dictate::modules::dictate;
 use mars_core_display::modules::display;
 use mars_core_dock::modules::dock;
+use mars_core_drivers::modules::drivers;
 use mars_core_files::modules::{drives, fileops, files, props, trash};
 use mars_core_firewall::modules::firewall;
 use mars_core_focus::modules::focus;
