@@ -16,9 +16,12 @@
 #   - reboot: the session at the lock screen, nothing failed, plugins from the prefix,
 #     ~/.config/hypr's own files real files with their content; then setup.sh by its key once
 #     more, after which no old home copy is left
-# Root's half: what root/apply.sh has pending is applied over SSH with sudo before each run
-# that may need it (a person types the password into the prompt); a prompt that shows anyway is
-# answered by typing the password, except in the second run, where any prompt is a FAIL.
+# Root's half: what root/apply.sh has pending is applied over SSH with sudo before the run that
+# brings the VM to OLD_REF (a person types the password into the prompt). The first run after
+# the pull asks the way it asks a person: the prompt is answered by typing the password. Applied
+# before that run, a pacman transaction would reload systemd while the old unit files are links
+# into the checkout that the pull left dangling, which no person's machine goes through. In the
+# second run any prompt is a FAIL.
 # Prints PASS/FAIL lines; everything lands in ~/.cache/mars/migrate/<time>/. Exit 1 on any FAIL.
 set -uo pipefail
 target=${1:?usage: run PVE_HOST:VMID [OLD_REF] [NEW_REF]}
@@ -147,7 +150,6 @@ fi
 check record before
 say "git pull to NEW_REF, then SUPER+SHIFT+R"
 check pull "$new"
-apply_root new
 check_pw setup new
 check updated
 check_pw lock
