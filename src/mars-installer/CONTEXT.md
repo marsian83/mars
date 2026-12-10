@@ -182,8 +182,27 @@ set and `rustfmt.toml` here are copies of that workspace's.
   NVRAM record lives in the session and gets each later phase too), shrunk by
   `shrink_neighbour`, partitioned by `partition_beside`, rolled back by
   `undo_beside_partitions`, and needs a firmware entry (`add_firmware_entry_on_shared_esp`).
-  Plans that share Windows' ESP are not offered yet: mount, boot setup and checks still assume
-  our own ESP at `/efi`.
+- A plan that shares Windows' ESP (`BootPlace::WindowsEsp`) gets an XBOOTLDR (`mars-boot`,
+  label `MARS-BOOT`) mounted at `/boot` for the UKI and `loader/entries/mars.conf`; Windows' ESP
+  is mounted read-only at `/efi` and gets only `EFI/systemd/systemd-bootx64.efi` (the signed
+  copy, no `bootctl install`) and `loader/loader.conf` (`timeout 3`). S12 writes them with
+  `put_loader_on_windows_esp`: it pictures the ESP (path to SHA-256), journals the picture and
+  our files' hashes in the record's `windows_esp` before writing, writes only new files, and
+  requires the ESP to read back as the picture plus ours. `remove_ours_from_windows_esp` (on
+  failure, rollback and Remove) deletes only files whose hash still matches, and folders that
+  did not hold files before. S13 checks the ESP against that picture, the loader bytes against
+  the signed copy, and leaves Windows' own files out of `sbctl verify`.
+- S13 on a beside plan requires the table to be the plan's: the two new partitions, every kept
+  partition identical to the preflight read, except the shrunk one, which must end where the
+  plan said.
+- A beside step that fails with nothing more exact to say reports what changed
+  (`failure::changed_beside`): the shrink, the two new partitions and any files on Windows'
+  ESP, with the other system intact; never "erased".
+- The firmware entry reuses only an entry labelled `Mars` that starts our loader, so another
+  Linux's entry for the same path is never taken over.
+- Power is read by `scan::mains_power` from one folder: `/sys/class/power_supply`, or in a
+  `test-hooks` build `/run/mars-install/test-hooks/power_supply` when it exists
+  (`SystemView.power_supplies`).
 - B1, B2 and B3 run as their own sandboxed units and leave `medium.json`, `luks.json` and
   `hardware.json` in `/run/mars-install/{medium,luks,hardware}`. Preflight waits up to 30 minutes
   for the medium check and refuses a failed one; Keys use the calibrated Argon2id cost when there
@@ -225,7 +244,10 @@ root. `tests/fixtures/*.json` are recorded `lsblk` trees with made-up serials; t
 give the engine a fake `/proc`, `/sys` and `/dev` (empty files stand in for devices).
 `FakeRunner` and `FakeDevices` exist only with the `test-support` feature, which the tests turn on through the
 crate's dev-dependency on itself. `fingerprint_of` needs a real block device and is tested in
-the VM rig.
+the VM rig. The beside write tests (`tests/beside_shrink.rs`, `tests/beside_writes.rs`) run the
+real steps against `beside_support::FakeDisks`, whose table changes when a scripted `sfdisk`
+runs (`FakeRunner::when_run`); `FakeRunner::reply_after` gives a tool a new answer once another
+has run, so a filesystem reads back smaller after its resize.
 `mars-installd scan` prints the scan of the machine it runs on (read-only; unprivileged it can't
 read partitions, so disks come back as "can't tell").
 `engine/tests/fixture_run.rs` runs the engine over a real socket against the shipped fixtures.

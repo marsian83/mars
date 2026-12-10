@@ -116,7 +116,7 @@ async fn write_entry<R: Runner, D: Devices>(
     let reusable = before.entries.keys().copied().find(|number| {
         before
             .option(*number)
-            .is_some_and(|option| ours.starts_our_loader(&option))
+            .is_some_and(|option| ours.is_ours(&option))
     });
     let (number, created) = match reusable {
         Some(number) => (number, None),
@@ -211,7 +211,7 @@ fn check_written(
 ) -> Result<(), StepError> {
     let entry_is_ours = after
         .option(number)
-        .is_some_and(|option| option.is_active() && ours.starts_our_loader(&option));
+        .is_some_and(|option| option.is_active() && ours.is_ours(&option));
     let first = after.order().ok().and_then(|order| order.first().copied());
     let next = after.next().ok().flatten();
     let others_untouched = before

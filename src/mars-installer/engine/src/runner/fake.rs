@@ -18,6 +18,7 @@ type ToolEffect = Box<dyn Fn() + Send + Sync>;
 pub struct FakeRunner {
     replies: Mutex<HashMap<String, VecDeque<Scripted>>>,
     effects: HashMap<String, ToolEffect>,
+    rescripts: HashMap<String, Vec<(String, Scripted)>>,
     log: Mutex<Vec<RecordedCall>>,
 }
 
@@ -60,6 +61,22 @@ impl FakeRunner {
         self.effects.insert(script_key.to_owned(), effect);
     }
 
+    pub fn reply_after(
+        &mut self,
+        trigger_key: &str,
+        script_key: &str,
+        exit_code: i32,
+        stdout: &str,
+    ) {
+        self.rescripts
+            .entry(trigger_key.to_owned())
+            .or_default()
+            .push((
+                script_key.to_owned(),
+                Scripted::output(exit_code, stdout, ""),
+            ));
+    }
+
     pub fn time_out(&mut self, script_key: &str) {
         self.replace(script_key, Scripted::TimedOut);
     }
@@ -89,6 +106,16 @@ impl FakeRunner {
         self.replies
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn rescript_after(&self, trigger_key: &str) {
+        let Some(rescripts) = self.rescripts.get(trigger_key) else {
+            return;
+        };
+        let mut replies = self.replies.lock().unwrap_or_else(PoisonError::into_inner);
+        for (script_key, scripted) in rescripts {
+            replies.insert(script_key.clone(), VecDeque::from([scripted.clone()]));
+        }
     }
 
     fn next_reply(&self, script_key: &str) -> Option<Scripted> {
@@ -141,6 +168,7 @@ impl Runner for FakeRunner {
                 if let Some(effect) = self.effects.get(&script_key) {
                     effect();
                 }
+                self.rescript_after(&script_key);
                 (exit_code, stdout, stderr)
             }
             Scripted::TimedOut => {

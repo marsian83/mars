@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io;
+use std::os::unix::fs::symlink;
+use std::path::Path;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -10,6 +12,8 @@ use mars_efi::BootNumber;
 use mars_efi::DirStore;
 use mars_efi::Guid as EfiGuid;
 use mars_efi::Variable;
+use mars_efi::VariableName;
+use mars_efi::encode_boot_numbers;
 use mars_install_proto::Availability;
 use mars_install_proto::BesideKind;
 use mars_install_proto::BesideOption;
@@ -247,6 +251,34 @@ impl FakeDisks {
         let mut tables = self.tables.lock().unwrap();
         tables.get_mut(path).unwrap().sha256[0] ^= 0xff;
     }
+
+    pub(crate) fn change(&self, path: &str, change: impl FnOnce(&mut Gpt)) {
+        let mut tables = self.tables.lock().unwrap();
+        let table = tables.get_mut(path).unwrap();
+        let TableKind::Gpt(gpt) = &mut table.kind else {
+            panic!("only a GPT is changed in these tests");
+        };
+        change(gpt);
+        table.sha256[1] = table.sha256[1].wrapping_add(1);
+    }
+
+    pub(crate) fn gpt(&self, path: &str) -> Gpt {
+        match &self.tables.lock().unwrap().get(path).unwrap().kind {
+            TableKind::Gpt(gpt) => gpt.clone(),
+            _ => panic!("{path} holds no GPT"),
+        }
+    }
+}
+
+fn extents_of(gpt: &Gpt) -> Vec<PartitionExtent> {
+    gpt.entries
+        .iter()
+        .map(|entry| PartitionExtent {
+            number: entry.number,
+            start_bytes: entry.first_lba * SECTOR,
+            size_bytes: (entry.last_lba - entry.first_lba + 1) * SECTOR,
+        })
+        .collect()
 }
 
 impl DiskReads for FakeDisks {
@@ -256,19 +288,21 @@ impl DiskReads for FakeDisks {
         _system: &SystemView,
     ) -> Result<Fingerprint, FingerprintError> {
         let tables = self.tables.lock().unwrap();
-        let sha = tables
-            .get(&disk.view.path)
-            .map_or([0; 32], |table| table.sha256);
-        let partitions = disk
-            .view
-            .partitions
-            .iter()
-            .map(|partition| PartitionExtent {
-                number: partition.number.unwrap(),
-                start_bytes: partition.start_bytes,
-                size_bytes: partition.size_bytes,
-            })
-            .collect();
+        let table = tables.get(&disk.view.path);
+        let sha = table.map_or([0; 32], |table| table.sha256);
+        let partitions = match table.map(|table| &table.kind) {
+            Some(TableKind::Gpt(gpt)) => extents_of(gpt),
+            _ => disk
+                .view
+                .partitions
+                .iter()
+                .map(|partition| PartitionExtent {
+                    number: partition.number.unwrap(),
+                    start_bytes: partition.start_bytes,
+                    size_bytes: partition.size_bytes,
+                })
+                .collect(),
+        };
         Ok(Fingerprint {
             device_number: disk.device_number,
             disk_seq: disk.view.sequence.unwrap(),
@@ -405,16 +439,10 @@ impl Rig {
     }
 
     pub(crate) fn ntfs(&mut self, device: &str, volume_bytes: u64, floor_bytes: u64) {
-        let info = format!(
-            "Cluster size       : 4096 bytes\nCurrent volume size: {volume_bytes} bytes ({} MB)\nYou might resize at {floor_bytes} bytes or {} MB (freeing {} MB).\n",
-            volume_bytes / 1_000_000,
-            floor_bytes / 1_000_000,
-            (volume_bytes - floor_bytes) / 1_000_000
-        );
         self.runner.reply(
             &format!("/usr/bin/ntfsresize --info --no-progress-bar {device}"),
             0,
-            &info,
+            &ntfs_info(volume_bytes, floor_bytes),
         );
         self.ntfs_flags(device, 0);
         self.runner.reply(
@@ -467,35 +495,29 @@ impl Rig {
     }
 
     pub(crate) fn boot_entry(&self, number: u16, partuuid: &str, description: &str, loader: &str) {
-        let signature = *EfiGuid::from_str(partuuid).unwrap().as_bytes();
-        let mut hard_drive = Vec::new();
-        hard_drive.extend_from_slice(&1u32.to_le_bytes());
-        hard_drive.extend_from_slice(&2048u64.to_le_bytes());
-        hard_drive.extend_from_slice(&532_480u64.to_le_bytes());
-        hard_drive.extend_from_slice(&signature);
-        hard_drive.extend_from_slice(&[2, 2]);
-        let mut file: Vec<u8> = loader.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        file.extend_from_slice(&[0, 0]);
-        let mut path = Vec::new();
-        for (kind, subtype, data) in [
-            (4u8, 1u8, hard_drive),
-            (4, 4, file),
-            (0x7f, 0xff, Vec::new()),
-        ] {
-            path.push(kind);
-            path.push(subtype);
-            path.extend_from_slice(&u16::try_from(4 + data.len()).unwrap().to_le_bytes());
-            path.extend_from_slice(&data);
-        }
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(&1u32.to_le_bytes());
-        bytes.extend_from_slice(&u16::try_from(path.len()).unwrap().to_le_bytes());
-        for unit in description.encode_utf16().chain([0]) {
-            bytes.extend_from_slice(&unit.to_le_bytes());
-        }
-        bytes.extend_from_slice(&path);
         let name = BootNumber(number).variable_name();
-        self.efivars.put(&name, &Variable::stored(bytes)).unwrap();
+        let option = load_option(partuuid, description, loader);
+        self.efivars.put(&name, &Variable::stored(option)).unwrap();
+    }
+
+    pub(crate) fn boot_order(&self, order: &[u16]) {
+        let numbers: Vec<BootNumber> = order.iter().copied().map(BootNumber).collect();
+        self.efivars
+            .put(
+                &VariableName::global("BootOrder"),
+                &Variable::stored(encode_boot_numbers(&numbers)),
+            )
+            .unwrap();
+    }
+
+    pub(crate) fn partition_node(&self, disk_index: usize, number: u32) {
+        let spec = &self.specs[disk_index];
+        partition_node(
+            self.work.path(),
+            spec.path.trim_start_matches("/dev/"),
+            number,
+            &partuuid(disk_index, number),
+        );
     }
 
     pub(crate) fn ext(
@@ -591,6 +613,63 @@ impl Rig {
             encrypt: false,
         }
     }
+}
+
+pub(crate) fn ntfs_info(volume_bytes: u64, floor_bytes: u64) -> String {
+    format!(
+        "Cluster size       : 4096 bytes\nCurrent volume size: {volume_bytes} bytes ({} MB)\nYou might resize at {floor_bytes} bytes or {} MB (freeing {} MB).\n",
+        volume_bytes / 1_000_000,
+        floor_bytes / 1_000_000,
+        (volume_bytes - floor_bytes) / 1_000_000
+    )
+}
+
+pub(crate) fn load_option(partuuid: &str, description: &str, loader: &str) -> Vec<u8> {
+    let signature = *EfiGuid::from_str(partuuid).unwrap().as_bytes();
+    let mut hard_drive = Vec::new();
+    hard_drive.extend_from_slice(&1u32.to_le_bytes());
+    hard_drive.extend_from_slice(&2048u64.to_le_bytes());
+    hard_drive.extend_from_slice(&532_480u64.to_le_bytes());
+    hard_drive.extend_from_slice(&signature);
+    hard_drive.extend_from_slice(&[2, 2]);
+    let mut file: Vec<u8> = loader.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    file.extend_from_slice(&[0, 0]);
+    let mut path = Vec::new();
+    for (kind, subtype, data) in [
+        (4u8, 1u8, hard_drive),
+        (4, 4, file),
+        (0x7f, 0xff, Vec::new()),
+    ] {
+        path.push(kind);
+        path.push(subtype);
+        path.extend_from_slice(&u16::try_from(4 + data.len()).unwrap().to_le_bytes());
+        path.extend_from_slice(&data);
+    }
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&u16::try_from(path.len()).unwrap().to_le_bytes());
+    for unit in description.encode_utf16().chain([0]) {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes.extend_from_slice(&path);
+    bytes
+}
+
+pub(crate) fn partition_node(work: &Path, disk_name: &str, number: u32, partuuid: &str) {
+    let name = format!("{disk_name}{number}");
+    fs::write(work.join("root/dev").join(&name), "").unwrap();
+    let by_partuuid = work.join("root/dev/disk/by-partuuid");
+    fs::create_dir_all(&by_partuuid).unwrap();
+    symlink(format!("../../{name}"), by_partuuid.join(partuuid)).unwrap();
+    let in_devices = work
+        .join("sys/devices/virtual/test")
+        .join(disk_name)
+        .join(&name);
+    fs::create_dir_all(&in_devices).unwrap();
+    fs::write(in_devices.join("partition"), format!("{number}\n")).unwrap();
+    let class = work.join("sys/class/block");
+    fs::create_dir_all(&class).unwrap();
+    symlink(&in_devices, class.join(&name)).unwrap();
 }
 
 const PEEK_SCRIPT: &str =

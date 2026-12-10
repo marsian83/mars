@@ -1,0 +1,516 @@
+#![expect(clippy::unwrap_used, reason = "tests stop at the first surprise")]
+
+#[allow(
+    dead_code,
+    reason = "the scan, plan and write tests each use part of the shared rig"
+)]
+mod beside_support;
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use beside_support::Ctx;
+use beside_support::Rig;
+use beside_support::SECTOR;
+use beside_support::block_on;
+use beside_support::disk_of;
+use beside_support::free_region;
+use beside_support::guid;
+use beside_support::load_option;
+use beside_support::partition_node;
+use beside_support::partuuid;
+use beside_support::plan_of;
+use beside_support::scan_of;
+use beside_support::windows_disk;
+use mars_efi::BootNumber;
+use mars_efi::FirmwareSnapshot;
+use mars_efi::Variable;
+use mars_efi::VariableName;
+use mars_efi::VariableStore;
+use mars_efi::encode_boot_numbers;
+use mars_install_proto::DiskEffect;
+use mars_install_proto::Plan;
+use mars_install_proto::PlanKind;
+use mars_install_proto::PlannedPartition;
+use mars_installd::journal::DiskJournal;
+use mars_installd::journal::EspWritten;
+use mars_installd::journal::InstallId;
+use mars_installd::journal::JOURNAL_FORMAT;
+use mars_installd::journal::JournalRecord;
+use mars_installd::journal::Phase;
+use mars_installd::plan::ChosenDisk;
+use mars_installd::steps::FirmwareEntry;
+use mars_installd::steps::StepError;
+use mars_installd::steps::StepErrorCode;
+use mars_installd::steps::add_firmware_entry_on_shared_esp;
+use mars_installd::steps::esp_windows::EspFiles;
+use mars_installd::steps::esp_windows::LOADER_CONF_FILE;
+use mars_installd::steps::esp_windows::LOADER_FILE;
+use mars_installd::steps::esp_windows::WindowsEsp;
+use mars_installd::steps::esp_windows::picture_of;
+use mars_installd::steps::esp_windows::put_loader_on_windows_esp;
+use mars_installd::steps::esp_windows::remove_ours_from_windows_esp;
+use mars_installd::steps::firmware_entry::LOADER_PATH;
+use mars_installd::steps::partition_beside;
+use mars_installd::steps::undo_beside_partitions;
+use mars_installd::table::Gpt;
+use mars_installd::table::GptEntry;
+use serde_json::Value;
+use serde_json::json;
+
+const DISK: &str = "/dev/vda";
+const NO_AUTO_BIT: u64 = 1 << 63;
+const WINDOWS_LOADER: &str = "EFI/Microsoft/Boot/bootmgfw.efi";
+const SYSTEMD_BOOT: &[u8] = b"signed systemd-boot";
+const LOADER_CONF: &str = "timeout 3\neditor no\n";
+
+struct Beside {
+    rig: Rig,
+    ctx: Ctx,
+    plan: Plan,
+}
+
+impl Beside {
+    fn free_space() -> Self {
+        let mut rig = Rig::new(vec![windows_disk(256 * 1024, 100 * 1024, true)]);
+        rig.windows_ready();
+        let mut ctx = rig.context();
+        let vda = disk_of(&scan_of(&ctx, &rig.state), DISK);
+        let request = rig.request(
+            0,
+            PlanKind::FreeSpace {
+                region: free_region(&vda),
+            },
+        );
+        let plan = plan_of(&ctx, &rig.state, &request).unwrap();
+        ctx.runner.reply("/usr/bin/partx --update /dev/vda", 0, "");
+        ctx.runner
+            .reply("/usr/bin/udevadm settle --timeout=30", 0, "");
+        Self { rig, ctx, plan }
+    }
+
+    fn chosen(&self) -> ChosenDisk {
+        ChosenDisk {
+            id: self.rig.specs[0].id(),
+            sequence: self.rig.specs[0].sequence,
+        }
+    }
+
+    fn gpt(&self) -> Gpt {
+        self.rig.fake_disks.gpt(DISK)
+    }
+
+    fn times_run(&self, key: &str) -> usize {
+        self.ctx
+            .runner
+            .command_lines()
+            .iter()
+            .filter(|line| *line == key)
+            .count()
+    }
+
+    fn script_appends(&mut self, which: &[u32]) {
+        let before = self.gpt();
+        let dump = "/usr/bin/sfdisk --json /dev/vda";
+        self.ctx.runner.reply(dump, 0, &sfdisk_json(&before));
+        let mut after = before;
+        for planned in self.plan.body.partitions.clone() {
+            let key = append_key(planned.number);
+            self.ctx.runner.reply(&key, 0, "");
+            if !which.contains(&planned.number) {
+                continue;
+            }
+            let added = entry_of(&planned);
+            after.entries.push(added.clone());
+            let disks = Arc::clone(&self.rig.fake_disks);
+            let work = self.rig.work.path().to_path_buf();
+            let partuuid = planned.partuuid.clone();
+            self.ctx.runner.when_run(
+                &key,
+                Box::new(move || {
+                    disks.change(DISK, |gpt| gpt.entries.push(added.clone()));
+                    partition_node(&work, "vda", added.number, &partuuid);
+                }),
+            );
+        }
+        let last = append_key(self.plan.body.partitions[1].number);
+        self.ctx
+            .runner
+            .reply_after(&last, dump, 0, &sfdisk_json(&after));
+    }
+
+    fn script_deletes(&mut self) {
+        for planned in &self.plan.body.partitions {
+            let number = planned.number;
+            let key = format!("/usr/bin/sfdisk --lock=yes --no-reread --delete {DISK} {number}");
+            self.ctx.runner.reply(&key, 0, "");
+            let disks = Arc::clone(&self.rig.fake_disks);
+            self.ctx.runner.when_run(
+                &key,
+                Box::new(move || {
+                    disks.change(DISK, |gpt| {
+                        gpt.entries.retain(|entry| entry.number != number);
+                    });
+                }),
+            );
+        }
+    }
+}
+
+fn append_key(number: u32) -> String {
+    format!("/usr/bin/sfdisk --lock=yes --no-reread -N {number} {DISK}")
+}
+
+fn entry_of(planned: &PlannedPartition) -> GptEntry {
+    GptEntry {
+        number: planned.number,
+        type_guid: guid(&planned.type_guid),
+        unique_guid: guid(&planned.partuuid),
+        first_lba: planned.start_bytes / SECTOR,
+        last_lba: (planned.start_bytes + planned.size_bytes) / SECTOR - 1,
+        attributes: if planned.no_auto { NO_AUTO_BIT } else { 0 },
+        name: planned.name.clone(),
+    }
+}
+
+fn sfdisk_json(gpt: &Gpt) -> String {
+    let partitions: Vec<Value> = gpt
+        .entries
+        .iter()
+        .map(|entry| {
+            json!({
+                "node": format!("{DISK}{}", entry.number),
+                "start": entry.first_lba,
+                "size": entry.last_lba - entry.first_lba + 1,
+                "type": entry.type_guid.to_string().to_ascii_uppercase(),
+                "uuid": entry.unique_guid.to_string().to_ascii_uppercase(),
+                "name": entry.name,
+            })
+        })
+        .collect();
+    json!({ "partitiontable": { "label": "gpt", "partitions": partitions } }).to_string()
+}
+
+#[test]
+fn free_space_gets_exactly_the_two_planned_partitions_and_loses_them_on_undo() {
+    let mut beside = Beside::free_space();
+    let before = beside.gpt();
+    beside.script_appends(&[5, 6]);
+    beside.script_deletes();
+    let made = block_on(partition_beside(
+        &beside.ctx,
+        &beside.plan,
+        &beside.chosen(),
+    ))
+    .unwrap();
+    assert_eq!(made.esp.kernel_name, "vda5");
+    assert_eq!(made.root.kernel_name, "vda6");
+    let after = beside.gpt();
+    assert_eq!(after.entries[..before.entries.len()], before.entries[..]);
+    let planned: Vec<GptEntry> = beside.plan.body.partitions.iter().map(entry_of).collect();
+    assert_eq!(after.entries[before.entries.len()..], planned[..]);
+    let undone = block_on(undo_beside_partitions(
+        &beside.ctx,
+        &beside.plan,
+        &beside.chosen(),
+    ))
+    .unwrap();
+    assert!(matches!(undone, DiskEffect::RolledBack));
+    assert_eq!(beside.gpt(), before);
+}
+
+#[test]
+fn an_append_that_reads_back_wrong_is_taken_back_out() {
+    let mut beside = Beside::free_space();
+    let before = beside.gpt();
+    beside.script_appends(&[5]);
+    beside.script_deletes();
+    let error = block_on(partition_beside(
+        &beside.ctx,
+        &beside.plan,
+        &beside.chosen(),
+    ))
+    .unwrap_err();
+    assert_eq!(error.code, StepErrorCode::VerifyFailed);
+    assert!(matches!(error.disk_effect, DiskEffect::RolledBack));
+    assert_eq!(beside.gpt(), before);
+    let delete_root = format!("/usr/bin/sfdisk --lock=yes --no-reread --delete {DISK} 6");
+    assert_eq!(beside.times_run(&delete_root), 0);
+}
+
+#[test]
+fn free_space_that_filled_since_the_review_is_not_written() {
+    let mut beside = Beside::free_space();
+    beside.script_appends(&[5, 6]);
+    let squatter = entry_of(&beside.plan.body.partitions[0]);
+    beside.rig.fake_disks.change(DISK, |gpt| {
+        gpt.entries.push(GptEntry {
+            number: 7,
+            unique_guid: guid("b0000000-0000-4000-8000-000000000007"),
+            ..squatter
+        });
+    });
+    let error = block_on(partition_beside(
+        &beside.ctx,
+        &beside.plan,
+        &beside.chosen(),
+    ))
+    .unwrap_err();
+    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert!(matches!(error.disk_effect, DiskEffect::Untouched));
+    assert_eq!(beside.times_run(&append_key(5)), 0);
+}
+
+struct SharedEsp {
+    beside: Beside,
+    esp: WindowsEsp,
+    dir: PathBuf,
+    journal: DiskJournal,
+}
+
+impl SharedEsp {
+    fn new() -> Self {
+        let mut beside = Beside::free_space();
+        beside.rig.partition_node(0, 1);
+        let esp = WindowsEsp::of_plan(&beside.plan.body).unwrap();
+        assert_eq!(esp.partuuid, partuuid(0, 1));
+        let dir = beside.rig.path("windows-esp");
+        put_file(&dir, WINDOWS_LOADER, b"windows loader");
+        put_file(&dir, "EFI/BOOT/BOOTX64.EFI", b"fallback loader");
+        let work = dir.display().to_string();
+        let device = format!("/dev/disk/by-partuuid/{}", esp.partuuid);
+        for options in ["ro", "rw"] {
+            beside.ctx.runner.reply(
+                &format!("/usr/bin/mount -t vfat -o {options},nodev,nosuid,noexec {device} {work}"),
+                0,
+                "",
+            );
+        }
+        beside
+            .ctx
+            .runner
+            .reply(&format!("/usr/bin/umount {work}"), 0, "");
+        beside
+            .ctx
+            .runner
+            .reply(&format!("/usr/bin/sync -f {work}"), 0, "");
+        let journal = journal_for(&beside, Phase::Writing);
+        Self {
+            beside,
+            esp,
+            dir,
+            journal,
+        }
+    }
+
+    fn rw_mounts(&self) -> usize {
+        let device = format!("/dev/disk/by-partuuid/{}", self.esp.partuuid);
+        self.beside.times_run(&format!(
+            "/usr/bin/mount -t vfat -o rw,nodev,nosuid,noexec {device} {}",
+            self.dir.display()
+        ))
+    }
+
+    fn put(&mut self) -> Result<EspWritten, StepError> {
+        block_on(put_loader_on_windows_esp(
+            &self.beside.ctx,
+            &self.esp,
+            &files(),
+            &mut self.journal,
+        ))
+    }
+
+    fn remove(&self, written: &EspWritten) -> Result<(), StepError> {
+        block_on(remove_ours_from_windows_esp(
+            &self.beside.ctx,
+            &self.esp,
+            written,
+        ))
+    }
+}
+
+fn journal_for(beside: &Beside, phase: Phase) -> DiskJournal {
+    let boot = beside.rig.path("mars-boot");
+    fs::create_dir_all(&boot).unwrap();
+    let record = JournalRecord {
+        format: JOURNAL_FORMAT,
+        install_id: InstallId::random(),
+        iso_build: "2026.12.10".to_owned(),
+        plan: beside.plan.body.clone(),
+        plan_digest: beside.plan.digest.clone(),
+        firmware: None,
+        phase,
+        finished: Vec::new(),
+        windows_esp: None,
+    };
+    block_on(DiskJournal::create(&boot, record)).unwrap()
+}
+
+fn put_file(root: &std::path::Path, relative: &str, content: &[u8]) {
+    let path = root.join(relative);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+}
+
+fn files() -> EspFiles<'static> {
+    EspFiles {
+        loader: SYSTEMD_BOOT,
+        loader_conf: LOADER_CONF,
+    }
+}
+
+#[test]
+fn our_loader_goes_onto_windows_esp_beside_its_files_and_comes_back_off() {
+    let mut shared = SharedEsp::new();
+    let before = picture_of(&shared.dir).unwrap();
+    let written = shared.put().unwrap();
+    assert_eq!(written.before, before);
+    assert_eq!(shared.journal.record().windows_esp.as_ref(), Some(&written));
+    let dir = &shared.dir;
+    assert_eq!(fs::read(dir.join(LOADER_FILE)).unwrap(), SYSTEMD_BOOT);
+    assert_eq!(
+        fs::read_to_string(dir.join(LOADER_CONF_FILE)).unwrap(),
+        LOADER_CONF
+    );
+    assert_eq!(
+        fs::read(dir.join(WINDOWS_LOADER)).unwrap(),
+        b"windows loader"
+    );
+    shared.remove(&written).unwrap();
+    assert_eq!(picture_of(&shared.dir).unwrap(), before);
+    assert!(!shared.dir.join("EFI/systemd").exists());
+    assert!(!shared.dir.join("loader").exists());
+    assert!(shared.dir.join("EFI/Microsoft/Boot").is_dir());
+}
+
+#[test]
+fn a_second_try_takes_off_what_the_first_left_before_writing_again() {
+    let mut shared = SharedEsp::new();
+    let before = picture_of(&shared.dir).unwrap();
+    let first = shared.put().unwrap();
+    let second = shared.put().unwrap();
+    assert_eq!(first, second);
+    assert_eq!(second.before, before);
+    assert_eq!(shared.rw_mounts(), 3);
+    assert_eq!(
+        fs::read(shared.dir.join(LOADER_FILE)).unwrap(),
+        SYSTEMD_BOOT
+    );
+}
+
+#[test]
+fn an_esp_that_already_holds_another_linux_loader_is_left_alone() {
+    let mut shared = SharedEsp::new();
+    put_file(&shared.dir, LOADER_FILE, b"another linux's systemd-boot");
+    let before = picture_of(&shared.dir).unwrap();
+    let error = shared.put().unwrap_err();
+    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(shared.rw_mounts(), 0);
+    assert_eq!(picture_of(&shared.dir).unwrap(), before);
+    assert_eq!(shared.journal.record().windows_esp, None);
+}
+
+#[test]
+fn an_esp_that_windows_boot_manager_does_not_name_is_left_alone() {
+    let mut shared = SharedEsp::new();
+    shared
+        .beside
+        .rig
+        .boot_entry(0, &partuuid(0, 1), "Linux Boot Manager", LOADER_PATH);
+    let before = picture_of(&shared.dir).unwrap();
+    let error = shared.put().unwrap_err();
+    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(shared.rw_mounts(), 0);
+    assert_eq!(picture_of(&shared.dir).unwrap(), before);
+}
+
+#[test]
+fn an_esp_without_the_windows_loader_is_left_alone() {
+    let mut shared = SharedEsp::new();
+    fs::remove_file(shared.dir.join(WINDOWS_LOADER)).unwrap();
+    let error = shared.put().unwrap_err();
+    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(shared.rw_mounts(), 0);
+}
+
+#[test]
+fn a_loader_someone_replaced_since_is_not_removed() {
+    let mut shared = SharedEsp::new();
+    let written = shared.put().unwrap();
+    fs::write(shared.dir.join(LOADER_FILE), b"replaced since").unwrap();
+    let error = shared.remove(&written).unwrap_err();
+    assert_eq!(error.code, StepErrorCode::DiskChanged);
+    assert_eq!(
+        fs::read(shared.dir.join(LOADER_FILE)).unwrap(),
+        b"replaced since"
+    );
+}
+
+#[test]
+fn the_firmware_entry_on_a_shared_esp_never_takes_over_another_linux_entry() {
+    let mut beside = Beside::free_space();
+    beside.rig.partition_node(0, 1);
+    let esp = partuuid(0, 1);
+    beside
+        .rig
+        .boot_entry(1, &esp, "Linux Boot Manager", LOADER_PATH);
+    beside.rig.boot_order(&[1, 0]);
+    let other_linux = beside
+        .rig
+        .efivars
+        .read(&BootNumber(1).variable_name())
+        .unwrap();
+    script_efibootmgr(&mut beside, &esp);
+    let mut journal = journal_for(&beside, Phase::Checked);
+    let entry = block_on(add_firmware_entry_on_shared_esp(
+        &beside.ctx,
+        &mut journal,
+        &esp,
+    ))
+    .unwrap();
+    assert!(matches!(entry, FirmwareEntry::Added(BootNumber(2))));
+    let after = FirmwareSnapshot::take(&*beside.rig.efivars).unwrap();
+    assert_eq!(after.order().unwrap()[0], BootNumber(2));
+    assert_eq!(
+        beside
+            .rig
+            .efivars
+            .read(&BootNumber(1).variable_name())
+            .unwrap(),
+        other_linux
+    );
+}
+
+fn script_efibootmgr(beside: &mut Beside, esp: &str) {
+    let create = format!(
+        "/usr/bin/efibootmgr --create-only --disk {DISK} --part 1 --loader {LOADER_PATH} --label Mars"
+    );
+    let writes: [(String, VariableName, Vec<u8>); 3] = [
+        (
+            create,
+            BootNumber(2).variable_name(),
+            load_option(esp, "Mars", LOADER_PATH),
+        ),
+        (
+            "/usr/bin/efibootmgr --bootorder 0002,0001,0000".to_owned(),
+            VariableName::global("BootOrder"),
+            encode_boot_numbers(&[BootNumber(2), BootNumber(1), BootNumber(0)]),
+        ),
+        (
+            "/usr/bin/efibootmgr --bootnext 0002".to_owned(),
+            VariableName::global("BootNext"),
+            encode_boot_numbers(&[BootNumber(2)]),
+        ),
+    ];
+    for (key, name, data) in writes {
+        beside.ctx.runner.reply(&key, 0, "");
+        let efivars = Arc::clone(&beside.rig.efivars);
+        beside.ctx.runner.when_run(
+            &key,
+            Box::new(move || {
+                efivars.put(&name, &Variable::stored(data.clone())).unwrap();
+            }),
+        );
+    }
+}
