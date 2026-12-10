@@ -11,6 +11,7 @@ use super::Event;
 use super::InstallSteps;
 use super::Job;
 use super::RepairSteps;
+use super::Requester;
 use super::RunId;
 use super::ShrinkTarget;
 use super::effect::KeyChange;
@@ -103,11 +104,26 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             action,
             result: steps.resolve_unfinished(&found, action).await,
         },
-        Job::SaveLog { requester, to } => Event::Answered {
-            requester,
-            result: steps.save_log(&to).await,
+        Job::CheckMedium => Event::MediumChecked {
+            result: steps.medium_check().await,
         },
-        Job::Power { requester, action } => Event::Answered {
+        Job::LogTargets { run, in_use } => Event::LogTargetsRead {
+            run,
+            result: steps.log_targets(&in_use).await,
+        },
+        Job::SaveLog {
+            requester,
+            to,
+            in_use,
+        } => Event::Answered {
+            requester,
+            result: steps.save_log(&to, &in_use).await,
+        },
+        Job::TryMars { requester } => Event::Answered {
+            requester,
+            result: steps.try_mars().await,
+        },
+        Job::Power { requester, action } => Event::Powered {
             requester,
             result: steps.power(action).await,
         },
@@ -124,9 +140,14 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             requester,
             result: steps.unlock(&mars, secret.as_ref()).await,
         },
-        Job::OpenTerminal { requester, mars } => Event::TerminalReady {
+        Job::OpenTerminal {
             requester,
-            result: steps.open_terminal(&mars).await,
+            run,
+            mars,
+        } => Event::TerminalClosed {
+            requester,
+            run,
+            result: open_terminal(steps, &mars, requester, run, &sink).await,
         },
         Job::Lock { requester, mars } => Event::Locked {
             requester,
@@ -136,7 +157,7 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             run,
             result: repair(steps, &mars, order, run, &sink).await,
         },
-        Job::CheckShrink { target } => return check_shrink(steps, target, &sink).await,
+        Job::CheckShrink { run, target } => return check_shrink(steps, run, target, &sink).await,
         Job::Commit { run, install } => {
             return commit(steps, &install, &Reporter { sink: &sink, run }).await;
         }
@@ -167,21 +188,44 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
     sink.send_if_listening(event);
 }
 
-async fn check_shrink<S: InstallSteps>(steps: &S, target: ShrinkTarget, sink: &EventSink) {
+async fn check_shrink<S: InstallSteps>(
+    steps: &S,
+    run: RunId,
+    target: ShrinkTarget,
+    sink: &EventSink,
+) {
     let report = |progress| {
         sink.send_if_listening(Event::ShrinkChecked {
+            run,
             target: target.clone(),
-            status: ShrinkCheckStatus::Running { progress },
+            status: ShrinkCheckStatus::Running {
+                progress: Some(progress),
+            },
         });
     };
     let status = match steps.check_shrink(&target, &report).await {
-        Ok(bounds) => ShrinkCheckStatus::Clean {
+        Ok(bounds) => ShrinkCheckStatus::Done {
             min_keep_bytes: bounds.min_keep_bytes,
             max_keep_bytes: bounds.max_keep_bytes,
         },
-        Err(why) => ShrinkCheckStatus::Refused { why },
+        Err(why) => ShrinkCheckStatus::Failed { why },
     };
-    sink.send_if_listening(Event::ShrinkChecked { target, status });
+    sink.send_if_listening(Event::ShrinkChecked {
+        run,
+        target,
+        status,
+    });
+}
+
+async fn open_terminal<S: RepairSteps>(
+    steps: &S,
+    mars: &UnlockedMars,
+    requester: Requester,
+    run: RunId,
+    sink: &EventSink,
+) -> Result<(), StepError> {
+    let opened_on = |vt| sink.send_if_listening(Event::TerminalOpened { requester, run, vt });
+    steps.open_terminal(mars, &opened_on).await
 }
 
 async fn commit<S: InstallSteps>(steps: &S, install: &Confirmed, report: &Reporter<'_>) {

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::mem;
 use std::panic;
 use std::sync::Arc;
 
@@ -6,12 +7,14 @@ use mars_core_proto::patch;
 use mars_install_proto::ClientMsg;
 use mars_install_proto::EngineMsg;
 use mars_install_proto::RequestRefusal;
+use mars_install_proto::Secret;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::mpsc::Sender;
 use tokio::task::AbortHandle;
 use tokio::task::JoinSet;
+use zeroize::Zeroizing;
 
 use super::ConnId;
 use super::Effect;
@@ -21,15 +24,32 @@ use super::Requester;
 use super::Routed;
 use super::Sessions;
 use super::effect::Audience;
+use super::effect::JobGroup;
 use super::jobs;
 use super::jobs::EventSink;
 use super::sessions::Greeting;
 use super::sessions::Handover;
 
+const SECRET_LINE_BYTES: usize = 512;
+
+pub enum Outgoing {
+    Shared(Arc<str>),
+    Secret(Zeroizing<String>),
+}
+
+impl AsRef<str> for Outgoing {
+    fn as_ref(&self) -> &str {
+        match self {
+            Self::Shared(line) => &**line,
+            Self::Secret(line) => line.as_str(),
+        }
+    }
+}
+
 pub enum Inbound {
     Joined {
         conn: ConnId,
-        outbox: Sender<Arc<str>>,
+        outbox: Sender<Outgoing>,
     },
     Message {
         conn: ConnId,
@@ -56,7 +76,7 @@ pub async fn run_engine<S: InstallSteps>(
         sessions: Sessions::default(),
         outboxes: BTreeMap::new(),
         jobs: JoinSet::new(),
-        work: Vec::new(),
+        stoppable: Vec::new(),
         sink: EventSink(events_out),
         published: Value::Null,
     };
@@ -75,12 +95,13 @@ pub async fn run_engine<S: InstallSteps>(
                 let effects = engine.install.on_event(event);
                 engine.apply(effects);
             }
-            Some(joined) = engine.jobs.join_next() => {
-                if let Err(error) = joined
-                    && error.is_panic()
-                {
-                    panic::resume_unwind(error.into_panic());
-                }
+            Some(joined) = engine.jobs.join_next_with_id() => {
+                let ended = match joined {
+                    Ok((id, ())) => id,
+                    Err(error) if error.is_panic() => panic::resume_unwind(error.into_panic()),
+                    Err(error) => error.id(),
+                };
+                engine.stoppable.retain(|job| job.handle.id() != ended);
             }
         }
         engine.publish_state();
@@ -91,11 +112,16 @@ struct Engine<S> {
     steps: Arc<S>,
     install: Install,
     sessions: Sessions,
-    outboxes: BTreeMap<ConnId, Sender<Arc<str>>>,
+    outboxes: BTreeMap<ConnId, Sender<Outgoing>>,
     jobs: JoinSet<()>,
-    work: Vec<AbortHandle>,
+    stoppable: Vec<StoppableJob>,
     sink: EventSink,
     published: Value,
+}
+
+struct StoppableJob {
+    group: JobGroup,
+    handle: AbortHandle,
 }
 
 impl<S: InstallSteps> Engine<S> {
@@ -161,8 +187,16 @@ impl<S: InstallSteps> Engine<S> {
 
     fn resend_unsaved_recovery_key(&mut self, controller: ConnId) {
         if let Some(key) = self.install.unsaved_recovery_key() {
-            self.send(controller, &EngineMsg::RecoveryKey { key });
+            self.send_recovery_key(controller, key);
         }
+    }
+
+    fn send_recovery_key(&mut self, controller: ConnId, key: Secret) {
+        let msg = EngineMsg::RecoveryKey { key };
+        let mut bytes = Zeroizing::new(Vec::with_capacity(SECRET_LINE_BYTES));
+        serde_json::to_writer(&mut *bytes, &msg).expect("engine messages are plain data");
+        let line = String::from_utf8(mem::take(&mut *bytes)).expect("serde_json writes UTF-8");
+        self.send_line(controller, Outgoing::Secret(Zeroizing::new(line)));
     }
 
     fn apply(&mut self, effects: Vec<Effect>) {
@@ -175,24 +209,30 @@ impl<S: InstallSteps> Engine<S> {
                 Effect::Reply { to, refused } => self.reply(to, refused),
                 Effect::ShowRecoveryKey(key) => {
                     if let Some(controller) = self.sessions.controller() {
-                        self.send(controller, &EngineMsg::RecoveryKey { key });
+                        self.send_recovery_key(controller, key);
                     }
                 }
                 Effect::Start(job) => {
-                    let install_work = job.is_install_work();
+                    let group = job.group();
                     let run = jobs::run_job(Arc::clone(&self.steps), job, self.sink.clone());
                     let handle = self.jobs.spawn(run);
-                    if install_work {
-                        self.work.push(handle);
+                    if let Some(group) = group {
+                        self.stoppable.push(StoppableJob { group, handle });
                     }
                 }
-                Effect::StopWork => {
-                    for handle in self.work.drain(..) {
-                        handle.abort();
-                    }
-                }
+                Effect::Stop(group) => self.stop(group),
             }
         }
+    }
+
+    fn stop(&mut self, group: JobGroup) {
+        self.stoppable.retain(|job| {
+            let stops = job.group == group;
+            if stops {
+                job.handle.abort();
+            }
+            !stops
+        });
     }
 
     fn publish_state(&mut self) {
@@ -219,15 +259,15 @@ impl<S: InstallSteps> Engine<S> {
         let line = line_of(msg);
         let greeted: Vec<ConnId> = self.sessions.greeted().collect();
         for conn in greeted {
-            self.send_line(conn, Arc::clone(&line));
+            self.send_line(conn, Outgoing::Shared(Arc::clone(&line)));
         }
     }
 
     fn send(&mut self, conn: ConnId, msg: &EngineMsg) {
-        self.send_line(conn, line_of(msg));
+        self.send_line(conn, Outgoing::Shared(line_of(msg)));
     }
 
-    fn send_line(&mut self, conn: ConnId, line: Arc<str>) {
+    fn send_line(&mut self, conn: ConnId, line: Outgoing) {
         let Some(outbox) = self.outboxes.get(&conn) else {
             return;
         };

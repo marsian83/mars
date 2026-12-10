@@ -13,7 +13,15 @@ pub(super) struct Repair {
     pub(super) found: Vec<FoundMars>,
     pub(super) unlocked: Option<UnlockedMars>,
     pub(super) task: Option<RepairTask>,
-    pub(super) terminal: Option<Terminal>,
+    pub(super) terminal: TerminalSession,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TerminalSession {
+    NeverOpened,
+    Opening,
+    Open { vt: u8 },
+    Closed { vt: Option<u8> },
 }
 
 impl Repair {
@@ -24,7 +32,7 @@ impl Repair {
             found: Vec::new(),
             unlocked: None,
             task: None,
-            terminal: None,
+            terminal: TerminalSession::NeverOpened,
         }
     }
 
@@ -34,13 +42,34 @@ impl Repair {
             .is_some_and(|task| matches!(task.status, RepairTaskStatus::Running { .. }))
     }
 
+    pub(super) fn terminal_in_use(&self) -> bool {
+        matches!(
+            self.terminal,
+            TerminalSession::Opening | TerminalSession::Open { .. }
+        )
+    }
+
+    pub(super) fn occupied(&self) -> bool {
+        self.task_running() || self.terminal_in_use()
+    }
+
     pub(super) fn view(&self) -> RepairState {
         RepairState {
             looking: self.looking,
             found: self.found.clone(),
             unlocked: self.unlocked.clone(),
             task: self.task.clone(),
-            terminal: self.terminal.clone(),
+            terminal: self.terminal_view(),
+        }
+    }
+
+    fn terminal_view(&self) -> Option<Terminal> {
+        match self.terminal {
+            TerminalSession::Open { vt } => Some(Terminal { open: true, vt }),
+            TerminalSession::Closed { vt: Some(vt) } => Some(Terminal { open: false, vt }),
+            TerminalSession::NeverOpened
+            | TerminalSession::Opening
+            | TerminalSession::Closed { vt: None } => None,
         }
     }
 }

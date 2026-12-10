@@ -22,6 +22,7 @@ pub enum ErrorCode {
     NotEnoughSpace,
     ImageDamaged,
     FirmwareRefused,
+    FirmwareRestoreFailed,
     PowerLost,
     Cancelled,
     AnswerRefused,

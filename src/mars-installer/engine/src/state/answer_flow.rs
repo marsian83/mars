@@ -36,7 +36,9 @@ impl Install {
 
     pub(super) fn keymap_read(&mut self, keymap: &str, typable: Option<TypableSet>) -> Vec<Effect> {
         self.answers.learn_typable(keymap, typable);
-        self.converge_keys()
+        let mut effects = self.converge_keys();
+        effects.extend(self.start_applying_when_ready());
+        effects
     }
 
     pub(super) fn check_passphrase(&self, requester: Requester, value: &Secret) -> Vec<Effect> {
@@ -73,7 +75,7 @@ impl Install {
 
     pub(super) fn finish(&mut self, requester: Requester) -> Vec<Effect> {
         let needs = self.needs_before_finish();
-        if !needs.is_empty() {
+        if !needs.is_empty() || self.answers.final_answers().is_none() {
             return refuse(requester, RequestRefusal::AnswersMissing { needs });
         }
         let Some(work) = self.work.as_mut() else {
@@ -92,27 +94,23 @@ impl Install {
             return Vec::new();
         };
         let formatted = work.has_finished(Step::Format);
-        if !asking || !formatted || !work.install.encrypts() || work.keys.busy {
+        if !asking || !formatted || !work.install.encrypts() || work.keys.busy() {
             return Vec::new();
         }
         let Some(current) = self.answers.valid_passphrase() else {
             return Vec::new();
         };
-        let change = match work.keys.enrolled.take() {
+        let change = match &work.keys.enrolled {
             None => KeyChange::Enrol {
                 passphrase: Arc::clone(&current),
             },
-            Some(old) if old.expose() == current.expose() => {
-                work.keys.enrolled = Some(old);
-                return Vec::new();
-            }
+            Some(old) if old.expose() == current.expose() => return Vec::new(),
             Some(old) => KeyChange::Replace {
-                old,
+                old: Arc::clone(old),
                 new: Arc::clone(&current),
             },
         };
-        work.keys.enrolled = Some(current);
-        work.keys.busy = true;
+        work.keys.changing_to = Some(current);
         vec![Effect::Start(Job::Keys {
             run: work.run,
             install: Arc::clone(&work.install),
@@ -127,7 +125,7 @@ impl Install {
         let ready = self.phase == Phase::Writing
             && work.finish_pressed
             && work.has_finished(Step::WriteImage)
-            && !work.keys.busy;
+            && !work.keys.busy();
         if !ready {
             return Vec::new();
         }

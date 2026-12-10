@@ -2,16 +2,21 @@ mod confirm;
 mod flow;
 mod handover;
 mod keys;
+mod log_targets;
 mod repair;
+mod shrink_checks;
+mod survey;
 mod validity;
-
-use std::fs;
 
 use mars_install_proto::Answer;
 use mars_install_proto::Availability;
+use mars_install_proto::CatalogKeyboard;
+use mars_install_proto::CatalogZone;
 use mars_install_proto::Contents;
 use mars_install_proto::Disk;
+use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
+use mars_install_proto::ErrorCode;
 use mars_install_proto::Firmware;
 use mars_install_proto::FoundMars;
 use mars_install_proto::Machine;
@@ -29,7 +34,6 @@ use mars_install_proto::Step;
 use mars_install_proto::Transport;
 use mars_install_proto::TypedWord;
 use mars_install_proto::UnfinishedInstall;
-use tempfile::TempDir;
 
 use super::Command;
 use super::Confirmation;
@@ -44,6 +48,7 @@ use super::RunId;
 use super::effect::StepNews;
 use crate::answers::AnswerRules;
 use crate::answers::TypableSet;
+use crate::steps::StepError;
 
 const ALICE: ConnId = ConnId(1);
 const TB: u64 = 1_000_204_886_016;
@@ -51,27 +56,25 @@ const DIGEST: &str = "digest-of-the-reviewed-plan";
 
 struct Driver {
     install: Install,
-    _dirs: TempDir,
     requests: u64,
 }
 
-fn answer_rules() -> (TempDir, AnswerRules) {
-    let dirs = tempfile::tempdir().unwrap();
-    let zoneinfo_dir = dirs.path().join("zoneinfo");
-    let keymaps_dir = dirs.path().join("keymaps");
-    fs::create_dir_all(zoneinfo_dir.join("Europe")).unwrap();
-    fs::write(zoneinfo_dir.join("Europe/Berlin"), b"TZif2").unwrap();
-    fs::create_dir_all(&keymaps_dir).unwrap();
-    for keymap in ["us", "de"] {
-        fs::write(keymaps_dir.join(format!("{keymap}.map.gz")), b"").unwrap();
-    }
-    let rules = AnswerRules {
-        zoneinfo_dir,
-        keymaps_dir,
+fn answer_rules() -> AnswerRules {
+    let keyboard = |layout: &str, name: &str| CatalogKeyboard {
+        layout: layout.to_owned(),
+        variant: String::new(),
+        name: name.to_owned(),
+        console_keymap: layout.to_owned(),
+    };
+    AnswerRules {
+        keyboards: vec![keyboard("us", "English (US)"), keyboard("de", "German")],
+        zones: vec![CatalogZone {
+            id: "Europe/Berlin".to_owned(),
+            country_code: "DE".to_owned(),
+        }],
         locales: vec!["en_US.UTF-8".to_owned()],
         themes: vec!["mars".to_owned()],
-    };
-    (dirs, rules)
+    }
 }
 
 impl Driver {
@@ -80,12 +83,16 @@ impl Driver {
     }
 
     fn starting_with(unfinished: Option<UnfinishedInstall>) -> Self {
-        let (dirs, rules) = answer_rules();
-        let mut install = Install::new(rules, unfinished);
+        let mut driver = Self::with_unchecked_medium(unfinished);
+        driver.event(Event::MediumChecked { result: Ok(()) });
+        driver
+    }
+
+    fn with_unchecked_medium(unfinished: Option<UnfinishedInstall>) -> Self {
+        let mut install = Install::new(answer_rules(), unfinished);
         install.start();
         Self {
             install,
-            _dirs: dirs,
             requests: 0,
         }
     }
@@ -349,5 +356,14 @@ fn jobs(effects: &[Effect]) -> Vec<&Job> {
             Effect::Start(job) => Some(job),
             _ => None,
         })
+        .filter(|job| !matches!(job, Job::LogTargets { .. }))
         .collect()
+}
+
+fn tool_error() -> StepError {
+    StepError {
+        code: ErrorCode::ToolFailed,
+        disk_effect: DiskEffect::Untouched,
+        detail: None,
+    }
 }

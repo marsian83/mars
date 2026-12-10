@@ -19,6 +19,7 @@ pub(super) enum Command {
     CheckShrink(ShrinkTarget),
     Confirm(Confirmation),
     CheckPassphrase(Secret),
+    SuggestNames(String),
     Answer(Answer),
     RecoveryKeySaved,
     Finish,
@@ -27,6 +28,7 @@ pub(super) enum Command {
     Unfinished(UnfinishedAction),
     Repair(RepairAction),
     SaveLog(String),
+    TryMars,
     Restart,
     PowerOff,
 }
@@ -45,6 +47,7 @@ pub(super) enum CommandKind {
     CheckShrink,
     Confirm,
     CheckPassphrase,
+    SuggestNames,
     Answer,
     RecoveryKeySaved,
     Finish,
@@ -53,6 +56,7 @@ pub(super) enum CommandKind {
     Unfinished,
     Repair,
     SaveLog,
+    TryMars,
     Restart,
     PowerOff,
 }
@@ -66,6 +70,7 @@ impl Command {
             Self::CheckShrink(_) => CommandKind::CheckShrink,
             Self::Confirm(_) => CommandKind::Confirm,
             Self::CheckPassphrase(_) => CommandKind::CheckPassphrase,
+            Self::SuggestNames(_) => CommandKind::SuggestNames,
             Self::Answer(_) => CommandKind::Answer,
             Self::RecoveryKeySaved => CommandKind::RecoveryKeySaved,
             Self::Finish => CommandKind::Finish,
@@ -74,6 +79,7 @@ impl Command {
             Self::Unfinished(_) => CommandKind::Unfinished,
             Self::Repair(_) => CommandKind::Repair,
             Self::SaveLog(_) => CommandKind::SaveLog,
+            Self::TryMars => CommandKind::TryMars,
             Self::Restart => CommandKind::Restart,
             Self::PowerOff => CommandKind::PowerOff,
         }
@@ -118,6 +124,7 @@ impl From<Request> for Routed {
                 bitlocker_key_ack,
             }),
             Request::CheckPassphrase { value } => Command::CheckPassphrase(value),
+            Request::SuggestNames { full_name } => Command::SuggestNames(full_name),
             Request::Answer { answer } => Command::Answer(answer),
             Request::RecoveryKeySaved => Command::RecoveryKeySaved,
             Request::Finish => Command::Finish,
@@ -126,6 +133,7 @@ impl From<Request> for Routed {
             Request::Unfinished { action } => Command::Unfinished(action),
             Request::Repair { action } => Command::Repair(action),
             Request::SaveLog { to } => Command::SaveLog(to),
+            Request::TryMars => Command::TryMars,
             Request::Restart => Command::Restart,
             Request::PowerOff => Command::PowerOff,
         };

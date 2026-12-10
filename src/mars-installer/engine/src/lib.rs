@@ -1,5 +1,6 @@
 pub mod answers;
 pub mod calibration;
+pub mod catalog;
 pub mod cli;
 pub mod devices;
 pub mod fixture;
@@ -18,3 +19,4 @@ pub mod steps;
 pub mod table;
 pub mod test_hooks;
 pub mod units;
+mod wire_name;

@@ -1,3 +1,4 @@
+use mars_install_proto::BusyKind;
 use mars_install_proto::DiskId;
 use mars_install_proto::FoundMars;
 use mars_install_proto::Phase;
@@ -7,7 +8,6 @@ use mars_install_proto::RepairTask;
 use mars_install_proto::RepairTaskStatus;
 use mars_install_proto::RequestRefusal;
 use mars_install_proto::Secret;
-use mars_install_proto::Terminal;
 use mars_install_proto::UnlockedMars;
 
 use super::Effect;
@@ -16,11 +16,12 @@ use super::Job;
 use super::Requester;
 use super::RunId;
 use super::UnlockFailed;
-use super::failure::error_code;
 use super::failure::failure_of;
+use super::failure::step_failed;
 use super::install::refuse;
 use super::install::reply_ok;
 use super::repair::Repair;
+use super::repair::TerminalSession;
 use super::repair_steps::RepairOrder;
 use super::resume::Resume;
 use crate::steps::StepError;
@@ -71,7 +72,7 @@ impl Install {
             }
             Err(error) => {
                 repair.found = Vec::new();
-                refuse_failed(requester, &error)
+                refuse(requester, step_failed(&error))
             }
         }
     }
@@ -80,14 +81,15 @@ impl Install {
         let Some(repair) = &self.repair else {
             return refuse(requester, RequestRefusal::WrongState);
         };
-        if repair.looking || repair.task_running() {
+        if repair.looking || repair.occupied() {
             return refuse(requester, RequestRefusal::Busy);
         }
         let Some(mars) = repair.unlocked.clone() else {
-            self.close_repair();
-            return vec![reply_ok(requester)];
+            let mut effects = self.close_repair();
+            effects.push(reply_ok(requester));
+            return effects;
         };
-        self.waiting = true;
+        self.waiting = Some(BusyKind::Lock);
         vec![Effect::Start(Job::Lock { requester, mars })]
     }
 
@@ -96,23 +98,24 @@ impl Install {
         requester: Requester,
         result: Result<(), StepError>,
     ) -> Vec<Effect> {
-        self.waiting = false;
+        self.waiting = None;
         match result {
             Ok(()) => {
-                self.close_repair();
-                vec![reply_ok(requester)]
+                let mut effects = self.close_repair();
+                effects.push(reply_ok(requester));
+                effects
             }
-            Err(error) => refuse_failed(requester, &error),
+            Err(error) => refuse(requester, step_failed(&error)),
         }
     }
 
-    fn close_repair(&mut self) {
+    fn close_repair(&mut self) -> Vec<Effect> {
         self.repair = None;
-        self.phase = if self.unfinished.is_some() {
-            Phase::Unfinished
-        } else {
-            self.survey_phase()
-        };
+        if self.unfinished.is_some() {
+            self.phase = Phase::Unfinished;
+            return Vec::new();
+        }
+        self.enter_survey()
     }
 
     fn unlock(
@@ -135,7 +138,7 @@ impl Install {
             mars: mars.clone(),
             secret,
         };
-        self.waiting = true;
+        self.waiting = Some(BusyKind::Unlock);
         vec![Effect::Start(job)]
     }
 
@@ -144,7 +147,7 @@ impl Install {
         requester: Requester,
         result: Result<UnlockedMars, UnlockFailed>,
     ) -> Vec<Effect> {
-        self.waiting = false;
+        self.waiting = None;
         let Some(repair) = self.repair.as_mut() else {
             return refuse(requester, RequestRefusal::WrongState);
         };
@@ -154,13 +157,13 @@ impl Install {
                 vec![reply_ok(requester)]
             }
             Err(UnlockFailed::WrongSecret) => refuse(requester, RequestRefusal::WrongSecret),
-            Err(UnlockFailed::Step(error)) => refuse_failed(requester, &error),
+            Err(UnlockFailed::Step(error)) => refuse(requester, step_failed(&error)),
         }
     }
 
     fn writable_mars(&self) -> Result<UnlockedMars, RequestRefusal> {
         let repair = self.repair.as_ref().ok_or(RequestRefusal::WrongState)?;
-        if repair.task_running() {
+        if repair.occupied() {
             return Err(RequestRefusal::Busy);
         }
         let mars = repair.unlocked.as_ref().ok_or(RequestRefusal::WrongState)?;
@@ -242,34 +245,53 @@ impl Install {
             Ok(mars) => mars,
             Err(why) => return refuse(requester, why),
         };
-        self.waiting = true;
-        vec![Effect::Start(Job::OpenTerminal { requester, mars })]
-    }
-
-    pub(super) fn terminal_ready(
-        &mut self,
-        requester: Requester,
-        result: Result<Terminal, StepError>,
-    ) -> Vec<Effect> {
-        self.waiting = false;
         let Some(repair) = self.repair.as_mut() else {
             return refuse(requester, RequestRefusal::WrongState);
         };
-        match result {
-            Ok(terminal) => {
-                repair.terminal = Some(terminal);
-                vec![reply_ok(requester)]
+        repair.terminal = TerminalSession::Opening;
+        vec![Effect::Start(Job::OpenTerminal {
+            requester,
+            run: repair.run,
+            mars,
+        })]
+    }
+
+    pub(super) fn terminal_opened(
+        &mut self,
+        requester: Requester,
+        run: RunId,
+        vt: u8,
+    ) -> Vec<Effect> {
+        let Some(repair) = self.repair.as_mut().filter(|repair| repair.run == run) else {
+            return Vec::new();
+        };
+        repair.terminal = TerminalSession::Open { vt };
+        vec![reply_ok(requester)]
+    }
+
+    pub(super) fn terminal_closed(
+        &mut self,
+        requester: Requester,
+        run: RunId,
+        result: &Result<(), StepError>,
+    ) -> Vec<Effect> {
+        let Some(repair) = self.repair.as_mut().filter(|repair| repair.run == run) else {
+            return Vec::new();
+        };
+        match repair.terminal {
+            TerminalSession::Open { vt } => {
+                repair.terminal = TerminalSession::Closed { vt: Some(vt) };
+                Vec::new()
             }
-            Err(error) => refuse_failed(requester, &error),
+            TerminalSession::Opening => {
+                repair.terminal = TerminalSession::Closed { vt: None };
+                let refused = result.as_ref().err().map(step_failed);
+                vec![Effect::Reply {
+                    to: requester,
+                    refused,
+                }]
+            }
+            TerminalSession::NeverOpened | TerminalSession::Closed { .. } => Vec::new(),
         }
     }
-}
-
-fn refuse_failed(requester: Requester, error: &StepError) -> Vec<Effect> {
-    refuse(
-        requester,
-        RequestRefusal::StepFailed {
-            error: error_code(error.code),
-        },
-    )
 }

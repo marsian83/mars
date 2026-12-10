@@ -1,5 +1,7 @@
 use mars_install_proto::BitlockerAck;
+use mars_install_proto::BusyKind;
 use mars_install_proto::EngineMsg;
+use mars_install_proto::MediumCheck;
 
 use super::*;
 
@@ -147,4 +149,37 @@ fn cancel_on_review_drops_the_plan_and_writes_nothing() {
     assert!(replied_ok(&effects) && jobs(&effects).is_empty());
     assert_eq!(driver.phase(), Phase::Scanning);
     assert_eq!(driver.install.view().plan_id, None);
+}
+
+#[test]
+fn confirm_waits_for_the_medium_check_and_never_follows_a_failed_one() {
+    let mut driver = Driver::with_unchecked_medium(None)
+        .scanned_with(machine(Vec::new()))
+        .planned(true);
+    assert_eq!(driver.install.view().medium, MediumCheck::Checking);
+    assert_eq!(
+        refusal(&driver.send(Command::Confirm(right_confirmation()))),
+        Some(RequestRefusal::MediumUnchecked)
+    );
+    driver.event(Event::MediumChecked {
+        result: Err(tool_error()),
+    });
+    assert_eq!(driver.install.view().medium, MediumCheck::Failed);
+    assert_eq!(
+        refusal(&driver.send(Command::Confirm(right_confirmation()))),
+        Some(RequestRefusal::MediumFailed)
+    );
+    assert_eq!(driver.phase(), Phase::Reviewing);
+}
+
+#[test]
+fn confirm_is_refused_while_a_rescan_runs_so_the_scan_cannot_drop_the_plan() {
+    let mut driver = Driver::reviewing(true);
+    driver.send(Command::Rescan);
+    assert_eq!(driver.install.view().busy, Some(BusyKind::Scan));
+    assert_eq!(
+        refusal(&driver.send(Command::Confirm(right_confirmation()))),
+        Some(RequestRefusal::Busy)
+    );
+    assert_eq!(driver.phase(), Phase::Reviewing);
 }

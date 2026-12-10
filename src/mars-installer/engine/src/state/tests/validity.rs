@@ -1,4 +1,3 @@
-use mars_install_proto::DiskEffect;
 use mars_install_proto::RepairAction;
 use mars_install_proto::UnfinishedAction;
 use mars_install_proto::UnfinishedStage;
@@ -6,15 +5,14 @@ use mars_install_proto::UnfinishedStage;
 use super::*;
 use crate::state::CommandKind;
 use crate::state::ShrinkTarget;
-use crate::steps::StepError;
-use crate::steps::StepErrorCode;
 
-const ALL_KINDS: [CommandKind; 15] = [
+const ALL_KINDS: [CommandKind; 17] = [
     CommandKind::Rescan,
     CommandKind::Plan,
     CommandKind::CheckShrink,
     CommandKind::Confirm,
     CommandKind::CheckPassphrase,
+    CommandKind::SuggestNames,
     CommandKind::Answer,
     CommandKind::RecoveryKeySaved,
     CommandKind::Finish,
@@ -23,6 +21,7 @@ const ALL_KINDS: [CommandKind; 15] = [
     CommandKind::Unfinished,
     CommandKind::Repair,
     CommandKind::SaveLog,
+    CommandKind::TryMars,
     CommandKind::Restart,
     CommandKind::PowerOff,
 ];
@@ -50,6 +49,7 @@ fn sample(kind: CommandKind) -> Command {
         CommandKind::CheckPassphrase => {
             Command::CheckPassphrase(Secret::new("violet anchor".to_owned()))
         }
+        CommandKind::SuggestNames => Command::SuggestNames("Alice Example".to_owned()),
         CommandKind::Answer => Command::Answer(Answer::Wifi { copy_profile: true }),
         CommandKind::RecoveryKeySaved => Command::RecoveryKeySaved,
         CommandKind::Finish => Command::Finish,
@@ -58,6 +58,7 @@ fn sample(kind: CommandKind) -> Command {
         CommandKind::Unfinished => Command::Unfinished(UnfinishedAction::Leave),
         CommandKind::Repair => Command::Repair(RepairAction::Start),
         CommandKind::SaveLog => Command::SaveLog("/dev/sdb1".to_owned()),
+        CommandKind::TryMars => Command::TryMars,
         CommandKind::Restart => Command::Restart,
         CommandKind::PowerOff => Command::PowerOff,
     }
@@ -75,14 +76,7 @@ fn unfinished() -> UnfinishedInstall {
 fn failed_while_asking() -> Driver {
     let mut driver = Driver::asking(false);
     driver.step(Step::Format, StepNews::Started);
-    driver.step(
-        Step::Format,
-        StepNews::Failed(StepError {
-            code: StepErrorCode::ToolFailed,
-            disk_effect: DiskEffect::Untouched,
-            tool: None,
-        }),
-    );
+    driver.step(Step::Format, StepNews::Failed(tool_error()));
     driver
 }
 
@@ -132,9 +126,11 @@ fn accepted_in(phase: Phase) -> &'static [CommandKind] {
     match phase {
         Phase::Booting => &[
             K::CheckPassphrase,
+            K::SuggestNames,
             K::Answer,
             K::Repair,
             K::SaveLog,
+            K::TryMars,
             K::Restart,
             K::PowerOff,
         ],
@@ -143,9 +139,11 @@ fn accepted_in(phase: Phase) -> &'static [CommandKind] {
             K::Plan,
             K::CheckShrink,
             K::CheckPassphrase,
+            K::SuggestNames,
             K::Answer,
             K::Repair,
             K::SaveLog,
+            K::TryMars,
             K::Restart,
             K::PowerOff,
         ],
@@ -155,15 +153,18 @@ fn accepted_in(phase: Phase) -> &'static [CommandKind] {
             K::CheckShrink,
             K::Confirm,
             K::CheckPassphrase,
+            K::SuggestNames,
             K::Answer,
             K::Cancel,
             K::SaveLog,
+            K::TryMars,
             K::Restart,
             K::PowerOff,
         ],
-        Phase::Committing => &[K::CheckPassphrase, K::Answer, K::SaveLog],
+        Phase::Committing => &[K::CheckPassphrase, K::SuggestNames, K::Answer, K::SaveLog],
         Phase::Asking => &[
             K::CheckPassphrase,
+            K::SuggestNames,
             K::Answer,
             K::Finish,
             K::Cancel,
@@ -176,6 +177,7 @@ fn accepted_in(phase: Phase) -> &'static [CommandKind] {
         Phase::Done => &[K::SaveLog, K::Restart, K::PowerOff],
         Phase::Failed => &[
             K::CheckPassphrase,
+            K::SuggestNames,
             K::Answer,
             K::Retry,
             K::Cancel,

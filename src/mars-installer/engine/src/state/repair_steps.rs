@@ -1,12 +1,13 @@
 use mars_install_proto::FoundMars;
 use mars_install_proto::RepairJob;
 use mars_install_proto::Secret;
-use mars_install_proto::Terminal;
 use mars_install_proto::UndoWhen;
 use mars_install_proto::UnlockedMars;
 
 use super::ProgressSink;
 use crate::steps::StepError;
+
+pub type VtSink<'report> = &'report (dyn Fn(u8) + Send + Sync);
 
 pub trait RepairSteps: Send + Sync + 'static {
     fn find_mars(&self) -> impl Future<Output = Result<Vec<FoundMars>, StepError>> + Send;
@@ -33,7 +34,8 @@ pub trait RepairSteps: Send + Sync + 'static {
     fn open_terminal(
         &self,
         mars: &UnlockedMars,
-    ) -> impl Future<Output = Result<Terminal, StepError>> + Send;
+        opened_on: VtSink<'_>,
+    ) -> impl Future<Output = Result<(), StepError>> + Send;
     fn lock(&self, mars: &UnlockedMars) -> impl Future<Output = Result<(), StepError>> + Send;
 }
 

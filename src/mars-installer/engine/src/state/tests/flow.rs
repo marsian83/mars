@@ -12,25 +12,17 @@ use mars_install_proto::UnfinishedStage;
 
 use super::*;
 use crate::state::effect::Audience;
-use crate::steps::StepError;
-use crate::steps::StepErrorCode;
+use crate::state::effect::JobGroup;
 
 fn tool_failed(disk_effect: DiskEffect) -> StepNews {
     StepNews::Failed(StepError {
-        code: StepErrorCode::ToolFailed,
         disk_effect,
-        tool: None,
+        ..tool_error()
     })
 }
 
-fn failure_of(effects: &[Effect]) -> Option<&Failure> {
-    effects.iter().find_map(|effect| match effect {
-        Effect::Send {
-            to: Audience::All,
-            msg: EngineMsg::Error { failure },
-        } => Some(failure),
-        _ => None,
-    })
+fn failure_of(driver: &Driver) -> Failure {
+    driver.install.view().failure.expect("a failure in the state")
 }
 
 #[test]
@@ -152,8 +144,11 @@ fn a_failed_copy_mid_questions_offers_retry_and_cancel() {
     driver.step(Step::WriteImage, StepNews::Started);
     let effects = driver.step(Step::WriteImage, tool_failed(DiskEffect::Untouched));
     assert_eq!(driver.phase(), Phase::Failed);
-    assert!(matches!(effects.first(), Some(Effect::StopWork)));
-    let failure = failure_of(&effects).unwrap();
+    assert!(matches!(
+        effects.first(),
+        Some(Effect::Stop(JobGroup::InstallWork))
+    ));
+    let failure = failure_of(&driver);
     assert_eq!(failure.step, Some(Step::WriteImage));
     assert_eq!(
         failure.actions,
@@ -162,13 +157,6 @@ fn a_failed_copy_mid_questions_offers_retry_and_cancel() {
             ErrorAction::Cancel,
             ErrorAction::SaveLog
         ]
-    );
-    assert!(
-        driver
-            .install
-            .facts()
-            .iter()
-            .any(|fact| matches!(fact, EngineMsg::Error { .. }))
     );
 
     let old_run = driver.run();
@@ -179,6 +167,7 @@ fn a_failed_copy_mid_questions_offers_retry_and_cancel() {
         [Job::WriteImage { .. }]
     ));
     assert_eq!(driver.phase(), Phase::Asking);
+    assert_eq!(driver.install.view().failure, None);
     assert_eq!(
         driver.install.view().steps[&Step::Format],
         StepStatus::Pending
@@ -198,8 +187,8 @@ fn a_failed_copy_mid_questions_offers_retry_and_cancel() {
 fn a_commit_failure_can_only_be_left() {
     let mut driver = Driver::committing(false);
     driver.step(Step::Preflight, StepNews::Started);
-    let effects = driver.step(Step::Preflight, tool_failed(DiskEffect::Untouched));
-    let failure = failure_of(&effects).unwrap();
+    driver.step(Step::Preflight, tool_failed(DiskEffect::Untouched));
+    let failure = failure_of(&driver);
     assert_eq!(failure.actions, [ErrorAction::Cancel, ErrorAction::SaveLog]);
     assert_eq!(
         refusal(&driver.send(Command::Retry)),
@@ -209,6 +198,7 @@ fn a_commit_failure_can_only_be_left() {
     assert!(replied_ok(&effects));
     assert!(matches!(jobs(&effects).as_slice(), [Job::Scan { .. }]));
     assert_eq!(driver.phase(), Phase::Scanning);
+    assert_eq!(driver.install.view().failure, None);
 }
 
 #[test]
@@ -216,9 +206,9 @@ fn a_failure_after_finish_retries_from_the_failed_step() {
     let mut driver = Driver::applying();
     driver.steps_pass(&[Step::ApplyAnswers, Step::MachinePackages]);
     driver.step(Step::BootSetup, StepNews::Started);
-    let effects = driver.step(Step::BootSetup, tool_failed(DiskEffect::Untouched));
+    driver.step(Step::BootSetup, tool_failed(DiskEffect::Untouched));
     assert_eq!(
-        failure_of(&effects).unwrap().actions,
+        failure_of(&driver).actions,
         [ErrorAction::Retry, ErrorAction::SaveLog]
     );
     assert_eq!(
@@ -240,7 +230,10 @@ fn a_failure_after_finish_retries_from_the_failed_step() {
 fn cancel_while_asking_stops_the_copy_and_rolls_back() {
     let mut driver = Driver::asking(false);
     let effects = driver.send(Command::Cancel);
-    assert!(matches!(effects.first(), Some(Effect::StopWork)));
+    assert!(matches!(
+        effects.first(),
+        Some(Effect::Stop(JobGroup::InstallWork))
+    ));
     assert!(matches!(jobs(&effects).as_slice(), [Job::RollBack { .. }]));
     assert!(!replied_ok(&effects));
     assert!(!driver.install.view().can_cancel);
@@ -264,18 +257,14 @@ fn a_failed_rollback_is_a_failure_that_only_saves_the_log() {
     let effects = driver.event(Event::RolledBack {
         requester,
         result: Err(StepError {
-            code: StepErrorCode::ToolFailed,
             disk_effect: DiskEffect::Unfinished {
                 next_boot_offers: vec![UnfinishedAction::InstallAgain],
             },
-            tool: None,
+            ..tool_error()
         }),
     });
     assert_eq!(driver.phase(), Phase::Failed);
-    assert_eq!(
-        failure_of(&effects).unwrap().actions,
-        [ErrorAction::SaveLog]
-    );
+    assert_eq!(failure_of(&driver).actions, [ErrorAction::SaveLog]);
     assert!(matches!(
         refusal(&effects),
         Some(RequestRefusal::StepFailed { .. })
@@ -285,16 +274,12 @@ fn a_failed_rollback_is_a_failure_that_only_saves_the_log() {
 #[test]
 fn a_failed_boot_scan_can_be_retried() {
     let mut driver = Driver::booting();
-    let effects = driver.event(Event::Scanned {
+    driver.event(Event::Scanned {
         requester: None,
-        result: Err(StepError {
-            code: StepErrorCode::ToolFailed,
-            disk_effect: DiskEffect::Untouched,
-            tool: None,
-        }),
+        result: Err(tool_error()),
     });
     assert_eq!(
-        failure_of(&effects).unwrap().actions,
+        failure_of(&driver).actions,
         [ErrorAction::Retry, ErrorAction::SaveLog]
     );
     let effects = driver.send(Command::Retry);
@@ -380,4 +365,61 @@ fn a_rejected_answer_says_why() {
             problems: vec![AnswerProblem::BadCharacter]
         })
     );
+}
+
+#[test]
+fn finish_waits_while_a_new_keyboard_is_still_loading() {
+    let mut driver = Driver::asking(false).answered();
+    let effects = driver.send(Command::Answer(Answer::Keyboard {
+        layout: "de".to_owned(),
+        variant: String::new(),
+        keymap: "de".to_owned(),
+    }));
+    assert!(matches!(jobs(&effects).as_slice(), [Job::LoadKeymap { .. }]));
+    assert!(matches!(
+        refusal(&driver.send(Command::Finish)),
+        Some(RequestRefusal::AnswersMissing { .. })
+    ));
+    assert_eq!(driver.phase(), Phase::Asking);
+    driver.event(Event::KeymapRead {
+        keymap: "de".to_owned(),
+        typable: Some(TypableSet::printable_ascii()),
+    });
+    assert!(replied_ok(&driver.send(Command::Finish)));
+    let effects = driver.steps_pass(&[Step::Format, Step::WriteImage]);
+    assert!(matches!(jobs(&effects).as_slice(), [Job::Finish { .. }]));
+    assert_eq!(driver.phase(), Phase::Applying);
+}
+
+#[test]
+fn a_failed_remove_stays_on_the_unfinished_install_and_says_why() {
+    let found = UnfinishedInstall {
+        disk: DiskId("serial-A".to_owned()),
+        model: "Example SSD".to_owned(),
+        stage: UnfinishedStage::Partial,
+        offers: vec![UnfinishedAction::Remove, UnfinishedAction::Leave],
+    };
+    let mut driver = Driver::starting_with(Some(found)).scanned_with(machine(Vec::new()));
+    let effects = driver.send(Command::Unfinished(UnfinishedAction::Remove));
+    assert!(matches!(jobs(&effects).as_slice(), [Job::Unfinished { .. }]));
+    assert_eq!(
+        refusal(&driver.send(Command::Rescan)),
+        Some(RequestRefusal::Busy)
+    );
+    let requester = driver.requester();
+    let effects = driver.event(Event::UnfinishedResolved {
+        requester,
+        action: UnfinishedAction::Remove,
+        result: Err(tool_error()),
+    });
+    assert!(matches!(
+        refusal(&effects),
+        Some(RequestRefusal::StepFailed { .. })
+    ));
+    assert_eq!(driver.phase(), Phase::Unfinished);
+    assert_eq!(failure_of(&driver).code, ErrorCode::ToolFailed);
+    let effects = driver.send(Command::Unfinished(UnfinishedAction::Leave));
+    assert!(replied_ok(&effects));
+    assert_eq!(driver.phase(), Phase::Scanning);
+    assert_eq!(driver.install.view().failure, None);
 }

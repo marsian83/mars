@@ -1,8 +1,10 @@
 use std::sync::Arc;
 
 use mars_install_proto::DiskEffect;
+use mars_install_proto::DiskId;
 use mars_install_proto::EngineMsg;
 use mars_install_proto::FoundMars;
+use mars_install_proto::LogTarget;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
 use mars_install_proto::Progress;
@@ -10,7 +12,6 @@ use mars_install_proto::RequestRefusal;
 use mars_install_proto::Secret;
 use mars_install_proto::ShrinkCheckStatus;
 use mars_install_proto::Step;
-use mars_install_proto::Terminal;
 use mars_install_proto::UnfinishedAction;
 use mars_install_proto::UnfinishedInstall;
 use mars_install_proto::UnlockedMars;
@@ -56,7 +57,13 @@ pub(super) enum Effect {
     },
     ShowRecoveryKey(Secret),
     Start(Job),
-    StopWork,
+    Stop(JobGroup),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum JobGroup {
+    InstallWork,
+    ShrinkChecks,
 }
 
 pub(super) enum Job {
@@ -68,7 +75,13 @@ pub(super) enum Job {
         request: PlanRequest,
     },
     CheckShrink {
+        run: RunId,
         target: ShrinkTarget,
+    },
+    CheckMedium,
+    LogTargets {
+        run: RunId,
+        in_use: Vec<DiskId>,
     },
     LoadKeymap {
         keymap: String,
@@ -104,6 +117,10 @@ pub(super) enum Job {
     SaveLog {
         requester: Requester,
         to: String,
+        in_use: Vec<DiskId>,
+    },
+    TryMars {
+        requester: Requester,
     },
     Power {
         requester: Requester,
@@ -125,6 +142,7 @@ pub(super) enum Job {
     },
     OpenTerminal {
         requester: Requester,
+        run: RunId,
         mars: UnlockedMars,
     },
     Lock {
@@ -140,11 +158,29 @@ pub(super) enum KeyChange {
 
 impl Job {
     #[must_use]
-    pub(super) fn is_install_work(&self) -> bool {
-        matches!(
-            self,
-            Self::Commit { .. } | Self::WriteImage { .. } | Self::Keys { .. } | Self::Finish { .. }
-        )
+    pub(super) fn group(&self) -> Option<JobGroup> {
+        match self {
+            Self::Commit { .. }
+            | Self::WriteImage { .. }
+            | Self::Keys { .. }
+            | Self::Finish { .. } => Some(JobGroup::InstallWork),
+            Self::CheckShrink { .. } => Some(JobGroup::ShrinkChecks),
+            Self::Scan { .. }
+            | Self::Plan { .. }
+            | Self::CheckMedium
+            | Self::LogTargets { .. }
+            | Self::LoadKeymap { .. }
+            | Self::RollBack { .. }
+            | Self::Unfinished { .. }
+            | Self::SaveLog { .. }
+            | Self::TryMars { .. }
+            | Self::Power { .. }
+            | Self::FindMars { .. }
+            | Self::Unlock { .. }
+            | Self::Repair { .. }
+            | Self::OpenTerminal { .. }
+            | Self::Lock { .. } => None,
+        }
     }
 }
 
@@ -159,8 +195,16 @@ pub(super) enum Event {
         result: Result<Plan, PlanRefusal>,
     },
     ShrinkChecked {
+        run: RunId,
         target: ShrinkTarget,
         status: ShrinkCheckStatus,
+    },
+    MediumChecked {
+        result: Result<(), StepError>,
+    },
+    LogTargetsRead {
+        run: RunId,
+        result: Result<Vec<LogTarget>, StepError>,
     },
     KeymapRead {
         keymap: String,
@@ -188,6 +232,10 @@ pub(super) enum Event {
         requester: Requester,
         result: Result<(), StepError>,
     },
+    Powered {
+        requester: Requester,
+        result: Result<(), StepError>,
+    },
     MarsFound {
         requester: Requester,
         run: RunId,
@@ -205,9 +253,15 @@ pub(super) enum Event {
         run: RunId,
         result: Result<UnlockedMars, StepError>,
     },
-    TerminalReady {
+    TerminalOpened {
         requester: Requester,
-        result: Result<Terminal, StepError>,
+        run: RunId,
+        vt: u8,
+    },
+    TerminalClosed {
+        requester: Requester,
+        run: RunId,
+        result: Result<(), StepError>,
     },
     Locked {
         requester: Requester,

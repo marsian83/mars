@@ -1,3 +1,4 @@
+use mars_install_proto::BusyKind;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::Phase;
 use mars_install_proto::RequestRefusal;
@@ -7,9 +8,10 @@ use super::Effect;
 use super::Install;
 use super::Job;
 use super::Requester;
-use super::failure::error_code;
+use super::failure::step_failed;
 use super::install::refuse;
 use super::install::reply_ok;
+use super::resume::Resume;
 use crate::steps::StepError;
 
 impl Install {
@@ -26,24 +28,22 @@ impl Install {
         }
         match action {
             UnfinishedAction::InstallAgain => {
-                if self
-                    .repair
-                    .as_ref()
-                    .is_some_and(|repair| repair.unlocked.is_some())
-                {
-                    return refuse(requester, RequestRefusal::WrongState);
-                }
+                self.stopped = None;
                 self.repair = None;
                 self.unfinished = None;
-                self.phase = self.survey_phase();
-                vec![reply_ok(requester)]
+                let mut effects = self.enter_survey();
+                effects.push(reply_ok(requester));
+                effects
             }
             UnfinishedAction::Leave => {
+                self.stopped = None;
                 self.unfinished = None;
+                let mut effects = Vec::new();
                 if self.repair.is_none() {
-                    self.phase = self.survey_phase();
+                    effects.extend(self.enter_survey());
                 }
-                vec![reply_ok(requester)]
+                effects.push(reply_ok(requester));
+                effects
             }
             UnfinishedAction::Remove | UnfinishedAction::Finish => {
                 let job = Job::Unfinished {
@@ -51,7 +51,8 @@ impl Install {
                     found: found.clone(),
                     action,
                 };
-                self.waiting = true;
+                self.stopped = None;
+                self.waiting = Some(BusyKind::UnfinishedAction);
                 vec![Effect::Start(job)]
             }
         }
@@ -63,14 +64,14 @@ impl Install {
         action: UnfinishedAction,
         result: Result<DiskEffect, StepError>,
     ) -> Vec<Effect> {
-        self.waiting = false;
+        self.waiting = None;
         let effect = match result {
             Ok(effect) => effect,
-            Err(error) if self.repair.is_some() => {
-                let error = error_code(error.code);
-                return refuse(requester, RequestRefusal::StepFailed { error });
+            Err(error) => {
+                let refusal = step_failed(&error);
+                self.record_failure(None, error, Resume::Nothing);
+                return refuse(requester, refusal);
             }
-            Err(error) => return self.failed_on_request(requester, error),
         };
         self.disk_effect = effect;
         self.unfinished = None;
@@ -80,18 +81,10 @@ impl Install {
         } else if action == UnfinishedAction::Finish {
             self.phase = Phase::Done;
         } else {
-            self.phase = self.survey_phase();
+            effects.extend(self.enter_survey());
             effects.extend(self.scan_again());
         }
         effects.push(reply_ok(requester));
         effects
-    }
-
-    pub(super) fn survey_phase(&self) -> Phase {
-        if self.survey.scan.is_some() {
-            Phase::Scanning
-        } else {
-            Phase::Booting
-        }
     }
 }

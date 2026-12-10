@@ -1,3 +1,4 @@
+use mars_install_proto::BusyKind;
 use mars_install_proto::EngineMsg;
 use mars_install_proto::InstallState;
 use mars_install_proto::Need;
@@ -25,18 +26,38 @@ impl Install {
             steps,
             answers: self.answers.statuses(),
             needs: self.needs(),
+            passphrase_same_as_login: self.answers.passphrase_same_as_login(),
             disk_effect: self.disk_effect.clone(),
-            can_cancel: !self.waiting && validity::accepts(self, CommandKind::Cancel),
+            can_cancel: self.waiting.is_none() && validity::accepts(self, CommandKind::Cancel),
             critical,
             finish_pressed: self.finish_pressed(),
+            medium: self.medium,
+            shrink_checks: self
+                .survey
+                .shrink_checks
+                .iter()
+                .map(|(key, check)| (key.clone(), check.status.clone()))
+                .collect(),
+            busy: self.busy(),
+            failure: self.stopped.as_ref().map(|stopped| stopped.failure.clone()),
             plan_id: self.survey.plan.as_ref().map(|current| current.id),
             repair: self.repair.as_ref().map(Repair::view),
         }
     }
 
+    fn busy(&self) -> Option<BusyKind> {
+        self.waiting
+            .or(self.survey.scanning.then_some(BusyKind::Scan))
+            .or(self.shrink_check_running().then_some(BusyKind::ShrinkCheck))
+    }
+
     #[must_use]
     pub(super) fn facts(&self) -> Vec<EngineMsg> {
-        let mut facts = Vec::new();
+        let mut facts = vec![EngineMsg::Catalog {
+            keyboards: self.rules.keyboards.clone(),
+            zones: self.rules.zones.clone(),
+            locales: self.rules.locales.clone(),
+        }];
         if let Some(machine) = &self.survey.scan {
             facts.push(EngineMsg::Scan {
                 machine: machine.clone(),
@@ -54,9 +75,9 @@ impl Install {
                 found: found.clone(),
             });
         }
-        if let Some(stopped) = &self.stopped {
-            facts.push(EngineMsg::Error {
-                failure: stopped.failure.clone(),
+        if self.survey.log_targets.asked.is_some() {
+            facts.push(EngineMsg::LogTargets {
+                targets: self.survey.log_targets.offered.clone(),
             });
         }
         facts

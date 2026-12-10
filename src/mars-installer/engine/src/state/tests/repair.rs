@@ -15,7 +15,6 @@ use super::*;
 use crate::state::UnlockFailed;
 use crate::state::repair_steps::RepairOrder;
 use crate::steps::StepError;
-use crate::steps::StepErrorCode;
 
 const PASSPHRASE: &str = "violet anchor drifts under copper lanterns";
 
@@ -48,11 +47,10 @@ fn unlock(secret: &str) -> Command {
     })
 }
 
-fn tool_failed() -> StepError {
+fn firmware_refused() -> StepError {
     StepError {
-        code: StepErrorCode::FirmwareRefused,
-        disk_effect: mars_install_proto::DiskEffect::Untouched,
-        tool: None,
+        code: ErrorCode::FirmwareRefused,
+        ..tool_error()
     }
 }
 
@@ -190,9 +188,9 @@ fn a_repair_task_runs_alone_and_ends_in_the_state() {
     let run = driver.repair_run();
     driver.event(Event::Repaired {
         run: RunId(run.0 + 1),
-        result: Err(tool_failed()),
+        result: Err(firmware_refused()),
     });
-    assert!(driver.install.repair_task_running());
+    assert!(driver.install.repair_occupied());
     driver.event(Event::Repaired {
         run,
         result: Ok(unlocked_mars(false)),
@@ -219,7 +217,7 @@ fn a_failed_task_names_what_failed_and_stays_in_repair() {
     );
     driver.event(Event::Repaired {
         run,
-        result: Err(tool_failed()),
+        result: Err(firmware_refused()),
     });
     let RepairTaskStatus::Failed { failure } = driver.repair_view().task.unwrap().status else {
         panic!("a failed task")
@@ -259,20 +257,70 @@ fn only_a_listed_undo_point_is_offered() {
 }
 
 #[test]
-fn the_terminal_is_described_in_the_state() {
+fn the_terminal_is_described_in_the_state_and_holds_repair_while_open() {
     let mut driver = Driver::unlocked(false);
     let effects = driver.send(Command::Repair(RepairAction::OpenTerminal));
     assert!(matches!(jobs(&effects)[..], [Job::OpenTerminal { .. }]));
     let requester = driver.requester();
-    let terminal = Terminal {
-        argv: vec!["/usr/bin/arch-chroot".to_owned(), "/target".to_owned()],
-    };
-    let effects = driver.event(Event::TerminalReady {
+    let run = driver.repair_run();
+    let effects = driver.event(Event::TerminalOpened {
         requester,
-        result: Ok(terminal.clone()),
+        run,
+        vt: 3,
     });
     assert!(replied_ok(&effects));
-    assert_eq!(driver.repair_view().terminal, Some(terminal));
+    assert_eq!(
+        driver.repair_view().terminal,
+        Some(Terminal { open: true, vt: 3 })
+    );
+    assert!(driver.install.repair_occupied());
+    assert_eq!(
+        refusal(&driver.send(Command::Repair(RepairAction::Leave))),
+        Some(RequestRefusal::Busy)
+    );
+    let effects = driver.event(Event::TerminalClosed {
+        requester,
+        run,
+        result: Ok(()),
+    });
+    assert!(effects.is_empty());
+    assert_eq!(
+        driver.repair_view().terminal,
+        Some(Terminal { open: false, vt: 3 })
+    );
+    assert!(!driver.install.repair_occupied());
+}
+
+#[test]
+fn a_terminal_that_never_opened_refuses_the_request() {
+    let mut driver = Driver::unlocked(false);
+    driver.send(Command::Repair(RepairAction::OpenTerminal));
+    let requester = driver.requester();
+    let run = driver.repair_run();
+    let effects = driver.event(Event::TerminalClosed {
+        requester,
+        run,
+        result: Err(tool_error()),
+    });
+    assert!(refusal(&effects).is_some());
+    assert_eq!(driver.repair_view().terminal, None);
+    assert!(!driver.install.repair_occupied());
+}
+
+#[test]
+fn unfinished_actions_wait_until_mars_is_locked_again() {
+    let found = UnfinishedInstall {
+        disk: DiskId("serial-C".to_owned()),
+        model: "Example SSD".to_owned(),
+        stage: UnfinishedStage::Partial,
+        offers: vec![UnfinishedAction::InstallAgain, UnfinishedAction::Leave],
+    };
+    let mut driver = Driver::unlocked(false);
+    driver.install.unfinished = Some(found);
+    assert_eq!(
+        refusal(&driver.send(Command::Unfinished(UnfinishedAction::Leave))),
+        Some(RequestRefusal::WrongState)
+    );
 }
 
 #[test]

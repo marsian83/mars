@@ -1,5 +1,7 @@
 use mars_install_proto::DiskEffect;
 use mars_install_proto::DiskId;
+use mars_install_proto::InstallKind;
+use mars_install_proto::LogTarget;
 use mars_install_proto::Machine;
 use mars_install_proto::Plan;
 use mars_install_proto::PlanKind;
@@ -26,6 +28,11 @@ pub trait InstallSteps: RepairSteps {
         progress: ProgressSink<'_>,
     ) -> impl Future<Output = Result<ShrinkBounds, Refusal>> + Send;
     fn typable_characters(&self, keymap: &str) -> impl Future<Output = Option<TypableSet>> + Send;
+    fn medium_check(&self) -> impl Future<Output = Result<(), StepError>> + Send;
+    fn log_targets(
+        &self,
+        in_use: &[DiskId],
+    ) -> impl Future<Output = Result<Vec<LogTarget>, StepError>> + Send;
 
     fn preflight(&self, install: &Confirmed) -> impl Future<Output = Result<(), StepError>> + Send;
     fn shrink(
@@ -78,7 +85,12 @@ pub trait InstallSteps: RepairSteps {
         found: &UnfinishedInstall,
         action: UnfinishedAction,
     ) -> impl Future<Output = Result<DiskEffect, StepError>> + Send;
-    fn save_log(&self, to: &str) -> impl Future<Output = Result<(), StepError>> + Send;
+    fn save_log(
+        &self,
+        to: &str,
+        in_use: &[DiskId],
+    ) -> impl Future<Output = Result<(), StepError>> + Send;
+    fn try_mars(&self) -> impl Future<Output = Result<(), StepError>> + Send;
     fn power(&self, action: PowerAction) -> impl Future<Output = Result<(), StepError>> + Send;
 }
 
@@ -138,5 +150,14 @@ impl Confirmed {
     #[must_use]
     pub fn erases_the_disk(&self) -> bool {
         self.kind == PlanKind::Whole
+    }
+
+    #[must_use]
+    pub fn install_kind(&self) -> InstallKind {
+        if self.erases_the_disk() {
+            InstallKind::WholeDisk
+        } else {
+            InstallKind::Beside
+        }
     }
 }

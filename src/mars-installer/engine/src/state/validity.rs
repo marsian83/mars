@@ -12,7 +12,7 @@ pub(super) fn accepts(install: &Install, kind: CommandKind) -> bool {
             matches!(phase, Phase::Scanning | Phase::Reviewing)
         }
         CommandKind::Confirm => phase == Phase::Reviewing,
-        CommandKind::Answer | CommandKind::CheckPassphrase => {
+        CommandKind::Answer | CommandKind::CheckPassphrase | CommandKind::SuggestNames => {
             !install.finish_pressed() && takes_answers(phase)
         }
         CommandKind::RecoveryKeySaved => {
@@ -30,13 +30,19 @@ pub(super) fn accepts(install: &Install, kind: CommandKind) -> bool {
             _ => false,
         },
         CommandKind::Unfinished => {
-            phase == Phase::Unfinished || (repairing_idle(install) && install.unfinished.is_some())
+            let offered = phase == Phase::Unfinished
+                || (repairing_idle(install) && install.unfinished.is_some());
+            offered && !install.mars_unlocked()
         }
         CommandKind::Repair => matches!(
             phase,
             Phase::Booting | Phase::Scanning | Phase::Unfinished | Phase::Repairing
         ),
         CommandKind::SaveLog => true,
+        CommandKind::TryMars => matches!(
+            phase,
+            Phase::Booting | Phase::Scanning | Phase::Reviewing
+        ),
         CommandKind::Restart | CommandKind::PowerOff => {
             nothing_running(phase) || repairing_idle(install)
         }
@@ -44,7 +50,7 @@ pub(super) fn accepts(install: &Install, kind: CommandKind) -> bool {
 }
 
 fn repairing_idle(install: &Install) -> bool {
-    install.phase == Phase::Repairing && !install.repair_task_running()
+    install.phase == Phase::Repairing && !install.repair_occupied()
 }
 
 fn takes_answers(phase: Phase) -> bool {

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use mars_install_proto::DiskEffect;
 use mars_install_proto::EngineMsg;
 use mars_install_proto::Machine;
+use mars_install_proto::MediumCheck;
 use mars_install_proto::Phase;
 use mars_install_proto::Plan;
 use mars_install_proto::RequestRefusal;
@@ -17,7 +18,8 @@ use super::PlanRefusal;
 use super::PlanRequest;
 use super::Requester;
 use super::bitlocker::surviving_bitlocker;
-use super::failure::error_code;
+use super::effect::JobGroup;
+use super::failure::step_failed;
 use super::install::CurrentPlan;
 use super::install::Work;
 use super::install::refuse;
@@ -47,15 +49,15 @@ impl Install {
             Ok(machine) => machine,
             Err(error) => return self.scan_failed(requester, error),
         };
-        if self.plan_disk_changed(&machine) {
+        let surveying = matches!(self.phase, Phase::Scanning | Phase::Reviewing);
+        if surveying && self.plan_disk_changed(&machine) {
             self.survey.plan = None;
-            if self.phase == Phase::Reviewing {
-                self.phase = Phase::Scanning;
-            }
+            self.phase = Phase::Scanning;
         }
         if self.phase == Phase::Booting {
             self.phase = Phase::Scanning;
         }
+        self.survey.log_targets.stale = true;
         self.survey.scan = Some(machine.clone());
         let mut effects = vec![send_all(EngineMsg::Scan { machine })];
         effects.extend(requester.map(reply_ok));
@@ -63,19 +65,23 @@ impl Install {
     }
 
     fn scan_failed(&mut self, requester: Option<Requester>, error: StepError) -> Vec<Effect> {
-        let mut effects: Vec<Effect> = requester
-            .map(|to| Effect::Reply {
-                to,
-                refused: Some(RequestRefusal::StepFailed {
-                    error: error_code(error.code),
-                }),
-            })
-            .into_iter()
-            .collect();
+        let reply = requester.map(|to| Effect::Reply {
+            to,
+            refused: Some(step_failed(&error)),
+        });
         if self.phase == Phase::Booting {
-            effects.extend(self.fail(None, error, Resume::Scan));
+            self.fail(None, error, Resume::Scan);
         }
-        effects
+        reply.into_iter().collect()
+    }
+
+    pub(super) fn enter_survey(&mut self) -> Vec<Effect> {
+        if self.survey.scan.is_some() {
+            self.phase = Phase::Scanning;
+            return Vec::new();
+        }
+        self.phase = Phase::Booting;
+        self.scan_again().into_iter().collect()
     }
 
     fn plan_disk_changed(&self, machine: &Machine) -> bool {
@@ -138,8 +144,13 @@ impl Install {
         requester: Requester,
         confirmation: &Confirmation,
     ) -> Vec<Effect> {
-        if self.survey.planning {
+        if self.survey.planning || self.survey.scanning {
             return refuse(requester, RequestRefusal::Busy);
+        }
+        match self.medium {
+            MediumCheck::Passed => {}
+            MediumCheck::Checking => return refuse(requester, RequestRefusal::MediumUnchecked),
+            MediumCheck::Failed => return refuse(requester, RequestRefusal::MediumFailed),
         }
         let Some(current) = &self.survey.plan else {
             return refuse(requester, RequestRefusal::StalePlan);
@@ -155,7 +166,9 @@ impl Install {
         self.work = Some(Work::new(run, Arc::clone(&install)));
         self.disk_effect = DiskEffect::Untouched;
         self.phase = Phase::Committing;
+        self.survey.shrink_checks.clear();
         vec![
+            Effect::Stop(JobGroup::ShrinkChecks),
             Effect::Start(Job::Commit { run, install }),
             reply_ok(requester),
         ]
