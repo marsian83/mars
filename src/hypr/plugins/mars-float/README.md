@@ -42,7 +42,7 @@ How it behaves:
 Minimizing animates on the shell's springs: the window shrinks into its app's icon in the dock
 while it fades, and takes no input from the moment it starts; with no icon known for it, it
 shrinks a little toward the bottom middle of its screen instead. Bringing it back plays the same
-path in reverse, with a small overshoot. Either one can be caught midway by the other
+path in reverse, landing without overshoot. Either one can be caught midway by the other
 and turns around from where the window is. The app is never told about a new size: only the
 drawing is scaled. With `animations:enabled = false`, or the `windowsOut` / `windowsIn`
 animation turned off, windows hide and come back at once.

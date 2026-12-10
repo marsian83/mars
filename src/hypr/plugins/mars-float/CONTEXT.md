@@ -95,8 +95,8 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   progress value, 0 at home and 1 at the icon, stepped every frame with hyprutils'
   `advanceSpring` on `mars_hypr::springCurve` (as mars-fling2snap's lift), so a reversal keeps
   where the window is drawn and how fast it moves. Leaving uses `LEAVE`; arriving uses `ENTER`'s
-  response with the damping that overshoots the scale by an absolute 3% of the window
-  (`dampingForOvershoot`), so a window coming back from far or from near bounces the same.
+  response, critically damped: a whole window passing its size and settling back reads as a
+  wobble, so it lands without overshoot.
   The window's own fade (`WINDOW_ALPHA_FADE`) runs on a critically damped spring through
   `registerSpring` / `springConfig` / `startSpring` (`spring:mars_float_leave` on `LEAVE`,
   `spring:mars_float_arrive` on `FADE`), never underdamped: the renderer doesn't clamp alpha, so an

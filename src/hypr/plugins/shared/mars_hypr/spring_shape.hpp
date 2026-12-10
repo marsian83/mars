@@ -21,11 +21,6 @@ namespace mars_hypr {
         };
     }
 
-    inline double dampingForOvershoot(double fraction) {
-        const double LOG = std::log(std::clamp(fraction, 0.005, 0.5));
-        return -LOG / std::sqrt(std::numbers::pi * std::numbers::pi + LOG * LOG);
-    }
-
     inline double overshoot(double remaining, double towardGoal, const SSpring& spring) {
         const double S0    = -remaining;
         const double V0    = towardGoal;

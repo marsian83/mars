@@ -43,7 +43,6 @@ namespace mars_float {
         using Clock = std::chrono::steady_clock;
 
         constexpr double      PLAIN_SCALE       = 0.85;
-        constexpr double      OVERSHOOT         = 0.03;
         constexpr double      DAMAGE_MARGIN     = 2;
         constexpr double      ALPHA_STEPS       = 255;
         constexpr double      REST_PROGRESS     = 0.0005;
@@ -297,9 +296,8 @@ namespace mars_float {
             return mars_hypr::springOf(FEEL_LEAVE.response, FEEL_LEAVE.damping);
         }
 
-        mars_hypr::SSpring arriveShape(double scaleSpan) {
-            const double DAMPING = scaleSpan > 0 ? mars_hypr::dampingForOvershoot(OVERSHOOT / scaleSpan) : FEEL_ENTER.damping;
-            return mars_hypr::springOf(FEEL_ENTER.response, DAMPING);
+        mars_hypr::SSpring arriveShape() {
+            return mars_hypr::springOf(FEEL_ENTER.response, 1.0);
         }
 
         SMap mapOf(const CBox& main, const SEnd& end, const SPose& pose) {
@@ -649,7 +647,7 @@ namespace mars_float {
             m.speed    = 0;
         }
         m.way  = eWay::ARRIVING;
-        m.pose = mars_hypr::springCurve(arriveShape(1 - endOf(m, w, MAIN).scale), 1);
+        m.pose = mars_hypr::springCurve(arriveShape(), 1);
         if (w->isInputBlockedReasonAnyOf(MINIMIZING))
             w->setInputBlocked(MINIMIZING, false);
         if (!fade(m, w, fromHidden ? std::optional<float>{0.F} : std::nullopt)) {
