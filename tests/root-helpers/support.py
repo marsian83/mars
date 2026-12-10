@@ -20,8 +20,8 @@ def load(name: str):
     return module
 
 
-def shared():
-    """mars_socket.py, the module the socket helpers share and import from their own folder."""
+def shared(name: str = "mars_socket"):
+    """A module the helpers share and import from their own folder (mars_socket, mars_files)."""
     if str(HELPERS) not in sys.path:
         sys.path.append(str(HELPERS))
-    return importlib.import_module("mars_socket")
+    return importlib.import_module(name)

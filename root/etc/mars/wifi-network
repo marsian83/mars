@@ -107,7 +107,6 @@ without following a link.
 
 import contextlib
 import errno
-import fcntl
 import functools
 import grp
 import ipaddress
@@ -118,13 +117,13 @@ import secrets
 import stat
 import subprocess
 import sys
-import tempfile
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import mars_files  # noqa: E402
 from mars_socket import Caller, authorized, peer, serve  # noqa: E402
 
 KEY = "AddressOverride"
@@ -362,20 +361,8 @@ def passphrase(text: str) -> str | None:
 
 def written_atomically(path: Path, text: str, mode: int,
                        owner: tuple[int, int] | None = None) -> None:
-    """text at path, all of it or none: a temp file beside it, synced, renamed over it."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".mars-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, mode)
-        if owner is not None and os.geteuid() == 0:
-            os.chown(tmp, *owner)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    """text at path, all of it or none (mars_files.written), owned by owner when root."""
+    mars_files.written(path, text, mode, owner if owner is not None and os.geteuid() == 0 else None)
 
 
 def rewrite(path: Path, text: str, address: str | None) -> None:
@@ -750,12 +737,8 @@ def locked():
     folder = state_dir()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
-    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    with mars_files.locked(folder, 0o700):
         yield
-    finally:
-        os.close(fd)
 
 
 def status(network: Network) -> dict:

@@ -26,8 +26,10 @@ import re
 import socket
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from mars_files import written  # noqa: E402
 
 WG_DIR = Path("/etc/wireguard")
 INDEX = Path("/var/lib/mars-vpn/profiles.json")
@@ -245,10 +247,7 @@ def write_index() -> None:
             entries.append({"name": conf.stem, "provider": "", "endpoints": [], "address": [],
                             "dns": [], "full": False, "error": str(e)})
     INDEX.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=INDEX.parent, delete=False) as f:
-        json.dump(entries, f, indent=1)
-    os.chmod(f.name, 0o644)
-    os.replace(f.name, INDEX)
+    written(INDEX, json.dumps(entries, indent=1), 0o644)
 
 
 def read_configs(names: list[str]) -> list[str]:
@@ -283,10 +282,7 @@ def install(name: str, text: str) -> None:
     if any(v.lower() == "true" for v in iface.get("saveconfig", [])):
         fail(f"{name}: SaveConfig = true would let wg-quick rewrite it; not importing it")
     WG_DIR.mkdir(mode=0o700, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=WG_DIR, delete=False) as f:
-        os.fchmod(f.fileno(), 0o600)
-        f.write(text if text.endswith("\n") else text + "\n")
-    os.replace(f.name, dest)
+    written(dest, text if text.endswith("\n") else text + "\n", 0o600)
 
 
 def remove(name: str) -> None:

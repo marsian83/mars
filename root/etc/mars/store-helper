@@ -79,6 +79,9 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from mars_files import written  # noqa: E402
+
 SELF = "/etc/mars/store-helper"
 SCOPE = "mars-store-job"
 RUN = Path("/run/mars-store")
@@ -161,13 +164,7 @@ def say(**fields) -> None:
 
 
 def write_file(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".new")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
-    try:
-        os.write(fd, text.encode())
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+    written(path, text, 0o644)
 
 
 def query(args: list[str]) -> str:

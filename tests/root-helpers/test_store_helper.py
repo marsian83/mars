@@ -365,9 +365,11 @@ class Jobs(StoreCase):
         target = rig.root.path / "passwd"
         target.write_text("root:x:0:0\n")
         (rig.helper.STATE / "removed.new").symlink_to(target)
-        with self.assertRaises(OSError):
-            rig.helper.note_removed(["alice"], True)
+        rig.helper.REMOVED.symlink_to(target)
+        rig.helper.note_removed(["alice"], True)
         self.assertEqual(target.read_text(), "root:x:0:0\n")
+        self.assertFalse(rig.helper.REMOVED.is_symlink())
+        self.assertEqual(rig.helper.read_removed(), {"alice"})
 
     def test_a_failed_pacman_before_any_change_says_unchanged(self):
         argv = ("pacman", "-Sw", "--needed", "--noconfirm", "--", "alice")
