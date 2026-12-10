@@ -477,6 +477,36 @@ fn an_undo_now_restarts_the_machine_once_it_is_armed() {
 }
 
 #[test]
+fn an_undo_now_waits_for_a_log_save_before_it_restarts() {
+    let mut driver = Driver::unlocked(false);
+    driver.send(Command::Repair(RepairAction::UndoToSnapshot {
+        snapshot: 4,
+        when: UndoWhen::Now,
+    }));
+    let run = driver.repair_run();
+    driver.send(Command::SaveLog("/dev/sdb1".to_owned()));
+    let saver = driver.requester();
+    let effects = driver.event(Event::Repaired {
+        run,
+        result: Ok(unlocked_mars(false)),
+    });
+    assert!(jobs(&effects).is_empty());
+    assert_eq!(driver.install.view().busy, Some(BusyKind::SaveLog));
+    let effects = driver.event(Event::LogSaved {
+        requester: saver,
+        result: Ok(()),
+    });
+    assert!(replied_ok(&effects));
+    assert!(matches!(
+        jobs(&effects)[..],
+        [Job::Power {
+            requester: None,
+            action: PowerAction::Restart
+        }]
+    ));
+}
+
+#[test]
 fn an_undo_at_the_next_start_leaves_the_restart_to_the_person() {
     let mut driver = Driver::unlocked(false);
     let later = RepairAction::UndoToSnapshot {

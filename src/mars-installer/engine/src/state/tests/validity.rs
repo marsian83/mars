@@ -280,6 +280,22 @@ fn the_machine_stays_on_while_the_copy_runs_after_a_failed_key_change() {
 }
 
 #[test]
+fn restart_is_taken_once_the_install_is_done_before_its_job_has_ended() {
+    let mut driver = in_phase(Phase::Finalizing);
+    driver.step(Step::Finalize, StepNews::Done);
+    assert_eq!(driver.phase(), Phase::Done);
+    assert!(driver.install.work_jobs > 0);
+    let effects = driver.send(Command::Restart);
+    assert!(matches!(
+        jobs(&effects).as_slice(),
+        [Job::Power {
+            action: crate::state::PowerAction::Restart,
+            ..
+        }]
+    ));
+}
+
+#[test]
 fn one_log_save_at_a_time_and_no_power_action_during_it() {
     let mut driver = Driver::scanning();
     let effects = driver.send(Command::SaveLog("/dev/sdb1".to_owned()));

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::mem;
 use std::sync::Arc;
 
 use mars_install_proto::BitlockerAck;
@@ -53,6 +54,7 @@ pub struct Install {
     pub(super) medium: MediumCheck,
     pub(super) waiting: Option<BusyKind>,
     pub(super) saving_log: bool,
+    pub(super) restart_after_log: bool,
     pub(super) work_jobs: usize,
     runs_started: u64,
 }
@@ -200,6 +202,7 @@ impl Install {
             medium: MediumCheck::Checking,
             waiting: None,
             saving_log: false,
+            restart_after_log: false,
             work_jobs: 0,
             runs_started: 0,
         }
@@ -236,7 +239,8 @@ impl Install {
     }
 
     pub(super) fn something_runs(&self) -> bool {
-        self.work_jobs > 0 || self.waiting.is_some() || self.saving_log
+        let work_runs = self.work_jobs > 0 && self.phase != Phase::Done;
+        work_runs || self.saving_log
     }
 
     fn take_command(&mut self, requester: Requester, command: Command) -> Vec<Effect> {
@@ -327,7 +331,11 @@ impl Install {
             } => self.unfinished_resolved(requester, action, result),
             Event::LogSaved { requester, result } => {
                 self.saving_log = false;
-                vec![reply_with(requester, &result)]
+                let mut effects = vec![reply_with(requester, &result)];
+                if mem::take(&mut self.restart_after_log) && self.waiting.is_none() {
+                    effects.extend(self.power(None, PowerAction::Restart));
+                }
+                effects
             }
             Event::TriedMars { requester, result } => {
                 self.waiting = None;

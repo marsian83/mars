@@ -246,7 +246,9 @@ impl Install {
             Ok(mars) => {
                 repair.unlocked = Some(mars);
                 task.status = RepairTaskStatus::Done;
-                if restart {
+                if restart && self.saving_log {
+                    self.restart_after_log = true;
+                } else if restart {
                     return self.power(None, PowerAction::Restart);
                 }
             }
