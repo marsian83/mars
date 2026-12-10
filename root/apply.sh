@@ -306,6 +306,8 @@ loads_after_restart() {
   done
   return 1
 }
+# v4l2loopback (the cameras apps see) can't load now and loads after the restart
+loopback_waits() { ! modprobe -nq v4l2loopback && loads_after_restart v4l2loopback; }
 # an Intel IPU7 camera on this machine (its driver is loaded)
 camera_here() { own_kernel && [ -d /sys/module/intel_ipu7 ]; }
 can_hibernate() {
@@ -503,8 +505,7 @@ if [ "$mode" = check ]; then
   [ -e /usr/lib/systemd/system/linux-modules-cleanup.service ] &&
     ! systemctl is-enabled -q linux-modules-cleanup.service 2>/dev/null &&
     pending+=("enable linux-modules-cleanup (the old kernel's modules go after the restart)")
-  own_kernel && [ ! -d /sys/module/v4l2loopback ] &&
-    { modprobe -nq v4l2loopback || ! loads_after_restart v4l2loopback; } &&
+  own_kernel && [ ! -d /sys/module/v4l2loopback ] && ! loopback_waits &&
     pending+=("load v4l2loopback (the cameras apps see)")
   camera_user || pending+=("the mars-camera user (it owns the cameras)")
   for p in $(camera_programs_pending); do
@@ -816,7 +817,7 @@ if own_kernel; then
   [ $modules = 1 ] && { systemctl restart systemd-modules-load.service || pkg_failed=1; }
   if [ -d /sys/module/v4l2loopback ] || modprobe v4l2loopback; then
     :
-  elif loads_after_restart v4l2loopback; then
+  elif loopback_waits; then
     echo "v4l2loopback (the cameras apps see) loads after the restart: the kernel was replaced" >&2
   else
     pkg_failed=1
