@@ -41,8 +41,8 @@ impl WindowState {
     }
 
     #[must_use]
-    pub(super) fn to_value(self) -> Value {
-        json!({ "open": self.open, "generation": self.generation })
+    pub(super) fn to_value(self, started_pid: Option<u32>) -> Value {
+        json!({ "open": self.open, "generation": self.generation, "pid": started_pid })
     }
 }
 
@@ -67,6 +67,12 @@ impl SettingsWindow {
         WindowState::published(hub)
             .filter(|window| window.open)
             .map(|window| window.generation)
+    }
+
+    #[must_use]
+    pub(in crate::modules) fn pid_started_by_core(hub: &Hub) -> Option<u32> {
+        let pid = hub.get(TOPIC)?.get("pid")?.as_u64()?;
+        u32::try_from(pid).ok()
     }
 
     pub(in crate::modules) async fn left_over(&mut self) {

@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::task;
 use tokio::time::Instant;
 
@@ -13,19 +13,21 @@ use super::clip::Clip;
 use super::commands;
 use super::control::{self, ControlError, ControlWatch};
 use super::finishing::Finishing;
+use super::flag::Flag;
 use super::knob::{self, FPS_CHOICES};
-use super::loopback_users::{self, Holder};
 use super::presets::{NATURAL, Preset, Presets};
 use super::requests::{Answered, Asked, Requests};
 use super::snapshot::{self, CameraFacts, Engine, Heard, Snapshot};
 use super::usage::{Sample, Usage};
+use super::use_watch::{Looked, UseWatch};
 use crate::module::Ctx;
-use crate::modules::hypr;
+use crate::modules::settings::SettingsWindow;
 use crate::modules::theme::settings_file::CameraSetting;
 use crate::modules::theme::trial::SettingsFiles;
 use crate::util;
 
 pub(super) const TOPIC: &str = "camera";
+pub(super) const IN_USE_TOPIC: &str = "camera.in_use";
 const SAMPLE_EVERY: Duration = Duration::from_secs(2);
 const BLOCKED_NOTICE_KEY: &str = "mars-camera-blocked";
 
@@ -44,16 +46,10 @@ pub(super) struct Runner {
     pub(super) finishing: Finishing,
     pub(super) old_selection_asked: bool,
     followed: bool,
-    apps: BTreeMap<PathBuf, Vec<String>>,
+    use_watch: UseWatch,
     usage: Option<Usage>,
     last_sample: Option<Sample>,
     next_sample_at: Option<Instant>,
-}
-
-#[derive(Default)]
-struct Look {
-    sample: Option<Sample>,
-    holders: Vec<Holder>,
 }
 
 impl Runner {
@@ -77,7 +73,7 @@ impl Runner {
             finishing: Finishing::default(),
             old_selection_asked: false,
             followed: false,
-            apps: BTreeMap::new(),
+            use_watch: UseWatch::default(),
             usage: None,
             last_sample: None,
             next_sample_at: None,
@@ -141,6 +137,8 @@ impl Runner {
         self.followed = *followed.borrow_and_update();
         self.looked_again().await?;
         loop {
+            let use_look_at = self.use_watch.next_look_at();
+            let use_expires_at = self.use_watch.next_deadline();
             tokio::select! {
                 cmd = self.ctx.cmd() => self.command(cmd).await,
                 heard = control.heard() => self.heard(heard).await?,
@@ -152,6 +150,12 @@ impl Runner {
                     self.looked_again().await?;
                 }
                 () = util::sleep_until(self.next_sample_at) => self.sampled().await?,
+                () = self.use_watch.found() => self.use_found(),
+                () = util::sleep_until(use_look_at) => self.use_looked_for(),
+                () = util::sleep_until(use_expires_at) => {
+                    self.use_watch.expire();
+                    self.publish_in_use();
+                }
                 exit = capturing::clip_exit(self.clip.as_mut()) => self.clip_ended_itself(exit).await,
             }
         }
@@ -272,71 +276,67 @@ impl Runner {
     }
 
     async fn looked_again(&mut self) -> anyhow::Result<()> {
-        let look = self.looked().await?;
         let sampled_camera = self
             .last_sample
             .as_ref()
             .map(|sample| sample.camera.as_str());
         let live_camera = self.sampled_camera().map(|camera| camera.key.as_str());
         if sampled_camera != live_camera {
-            self.next_sample_at = look.sample.as_ref().map(|_| Instant::now() + SAMPLE_EVERY);
-            self.last_sample = look.sample;
+            self.last_sample = self.sample_taken().await?;
+            self.next_sample_at = self
+                .last_sample
+                .as_ref()
+                .map(|_| Instant::now() + SAMPLE_EVERY);
             self.usage = None;
         }
-        self.apps = self.app_names(look.holders).await?;
-        self.publish();
+        self.use_looked_for();
         Ok(())
     }
 
+    fn use_looked_for(&mut self) {
+        let mut own_captures = self.finishing.pids().to_vec();
+        own_captures.extend(self.clip.as_ref().and_then(Clip::pid));
+        self.use_watch.look(Looked {
+            root: self.root.clone(),
+            snapshot: self.snapshot.clone(),
+            own_captures,
+            settings_pid: SettingsWindow::pid_started_by_core(&self.ctx.hub),
+        });
+        self.publish();
+        self.publish_in_use();
+    }
+
+    fn use_found(&mut self) {
+        if self.use_watch.wants_another_look() {
+            self.use_looked_for();
+        } else {
+            self.publish();
+            self.publish_in_use();
+        }
+    }
+
     async fn sampled(&mut self) -> anyhow::Result<()> {
-        let look = self.looked().await?;
-        self.usage = match (&look.sample, &self.last_sample) {
+        let sample = self.sample_taken().await?;
+        self.usage = match (&sample, &self.last_sample) {
             (Some(now), Some(earlier)) if now.camera == earlier.camera => {
                 Some(now.usage_since(earlier))
             }
             _ => None,
         };
-        self.next_sample_at = look.sample.as_ref().map(|_| Instant::now() + SAMPLE_EVERY);
-        self.last_sample = look.sample;
-        self.apps = self.app_names(look.holders).await?;
+        self.next_sample_at = sample.as_ref().map(|_| Instant::now() + SAMPLE_EVERY);
+        self.last_sample = sample;
         self.publish();
         Ok(())
     }
 
-    async fn looked(&self) -> anyhow::Result<Look> {
-        if self.snapshot.cameras.is_empty() || !self.followed {
-            return Ok(Look::default());
-        }
-        let root = self.root.clone();
-        let devices: Vec<PathBuf> = self
-            .snapshot
-            .cameras
-            .iter()
-            .map(|camera| camera.device.clone())
-            .collect();
-        let mut own_captures = self.finishing.pids().to_vec();
-        own_captures.extend(self.clip.as_ref().and_then(Clip::pid));
-        let live = self.sampled_camera().map(|camera| camera.key.clone());
-        let look = task::spawn_blocking(move || Look {
-            holders: loopback_users::holders(&root, &devices, &own_captures),
-            sample: live.map(|camera| Sample::taken(&root, camera)),
-        });
-        Ok(look.await?)
-    }
-
-    async fn app_names(
-        &self,
-        holders: Vec<Holder>,
-    ) -> anyhow::Result<BTreeMap<PathBuf, Vec<String>>> {
-        if holders.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let windows = match hypr::query("clients").await {
-            Ok(Value::Array(windows)) => windows,
-            Ok(_) | Err(_) => Vec::new(),
+    async fn sample_taken(&self) -> anyhow::Result<Option<Sample>> {
+        let Some(camera) = self.sampled_camera() else {
+            return Ok(None);
         };
-        let names = task::spawn_blocking(move || loopback_users::app_names(&holders, &windows));
-        Ok(names.await?)
+        let root = self.root.clone();
+        let camera = camera.key.clone();
+        let sample = task::spawn_blocking(move || Sample::taken(&root, camera)).await?;
+        Ok(Some(sample))
     }
 
     fn shown_preset(&self, choice: &Choice) -> (Option<String>, bool) {
@@ -360,11 +360,28 @@ impl Runner {
         self.snapshot
             .cameras
             .iter()
-            .map(|camera| {
-                let apps = self.apps.get(&camera.device).map_or(&[][..], Vec::as_slice);
-                camera.to_json(apps)
+            .map(|camera| camera.to_json(&self.use_watch.names_on(&camera.key)))
+            .collect()
+    }
+
+    fn chosen_flags(&self, choice: &Choice) -> Map<String, Value> {
+        let Some(camera) = self.selected() else {
+            return Map::new();
+        };
+        Flag::ALL
+            .into_iter()
+            .map(|flag| {
+                (
+                    flag.key().to_string(),
+                    json!(choice.flag(flag, camera.kind)),
+                )
             })
             .collect()
+    }
+
+    fn publish_in_use(&self) {
+        self.ctx
+            .state(IN_USE_TOPIC, self.use_watch.view(self.snapshot.off));
     }
 
     pub(super) fn publish(&self) {
@@ -394,7 +411,7 @@ impl Runner {
                 "edited": edited,
                 "values": choice.picture.values_json(),
                 "fps": choice.picture.fps,
-                "mirror": choice.mirror,
+                "flags": self.chosen_flags(&choice),
                 "presets": presets,
                 "ranges": knob::ranges_json(),
                 "fps_choices": FPS_CHOICES,

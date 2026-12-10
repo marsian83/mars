@@ -1,7 +1,6 @@
 mod board;
 mod event;
 mod own;
-mod portal_readers;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -25,8 +24,9 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::hypr::socket;
 use crate::util::process_stat::Ancestor;
-use crate::util::{now_s, sleep_until};
-use board::{Board, EntryId, Moment};
+use crate::util::sleep_until;
+use crate::util::viewers::Moment;
+use board::{Board, EntryId};
 use event::CaptureEvent;
 use own::OwnProcesses;
 use session::{Session, SessionId};
@@ -85,13 +85,6 @@ struct Picker {
     handle: OwnedFd,
 }
 
-fn now() -> Moment {
-    Moment {
-        at: Instant::now(),
-        wall: now_s(),
-    }
-}
-
 impl Watcher {
     fn new(ended: UnboundedSender<Ancestor>) -> Watcher {
         Watcher {
@@ -112,16 +105,16 @@ impl Watcher {
                     self.start(&session).await;
                 }
             }
-            CaptureEvent::Stopped(id) => self.board.end(id, now()),
+            CaptureEvent::Stopped(id) => self.board.end(id, Moment::now()),
             CaptureEvent::PluginGone => {
                 self.named = false;
                 self.board.unname_live();
             }
             CaptureEvent::UnnamedStarted(share) if !self.named => {
-                self.board.start_unnamed(&share, now());
+                self.board.start_unnamed(&share, Moment::now());
             }
             CaptureEvent::UnnamedStopped(share) if !self.named => {
-                self.board.end_unnamed(&share, now());
+                self.board.end_unnamed(&share, Moment::now());
             }
             CaptureEvent::UnnamedStarted(_) | CaptureEvent::UnnamedStopped(_) => {}
         }
@@ -148,7 +141,7 @@ impl Watcher {
         self.plugin_is_here();
         let live = event::listed(&answer);
         let ids: Vec<SessionId> = live.iter().map(|session| session.id).collect();
-        self.board.end_named_except(&ids, now());
+        self.board.end_named_except(&ids, Moment::now());
         let new: Vec<Session> = live
             .into_iter()
             .filter(|session| !self.board.knows(session.id))
@@ -163,8 +156,12 @@ impl Watcher {
         let Some(watching) = viewer::watching(session, &self.own).await else {
             return;
         };
-        self.board
-            .start(EntryId::Named(session.id), &session.share, watching, now());
+        self.board.start(
+            EntryId::Named(session.id),
+            &session.share,
+            watching,
+            Moment::now(),
+        );
     }
 
     async fn answer(&mut self, ctx: &Ctx, cmd: Cmd) {

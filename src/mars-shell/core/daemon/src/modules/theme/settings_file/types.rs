@@ -146,8 +146,7 @@ pub(in crate::modules) struct CameraChoice {
     pub preset: Option<String>,
     pub fps: Option<i64>,
     pub values: BTreeMap<String, i64>,
-    pub mirror: Option<bool>,
-    pub effects: Option<bool>,
+    pub flags: BTreeMap<String, bool>,
 }
 
 impl CameraChoice {

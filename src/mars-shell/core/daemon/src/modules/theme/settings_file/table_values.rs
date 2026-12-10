@@ -54,17 +54,18 @@ pub(super) fn picks_in(sounds: Option<&Table>) -> BTreeMap<String, String> {
         .collect()
 }
 
-pub(super) fn flags_under(table: Option<&Table>, key: &str) -> BTreeMap<String, bool> {
-    let Some(flags) = table
-        .and_then(|table| table.get(key))
-        .and_then(Item::as_table)
-    else {
-        return BTreeMap::new();
-    };
-    flags
+pub(super) fn flags_of(table: &Table) -> BTreeMap<String, bool> {
+    table
         .iter()
         .filter_map(|(name, flag)| Some((name.to_string(), flag.as_bool()?)))
         .collect()
+}
+
+pub(super) fn flags_under(table: Option<&Table>, key: &str) -> BTreeMap<String, bool> {
+    table
+        .and_then(|table| table.get(key))
+        .and_then(Item::as_table)
+        .map_or_else(BTreeMap::new, flags_of)
 }
 
 pub(super) fn number_in(table: Option<&Table>, key: &str) -> Option<f64> {

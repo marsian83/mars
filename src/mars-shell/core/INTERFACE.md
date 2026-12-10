@@ -539,7 +539,7 @@ Glyphs are sent as Nerd Font code points.
   first, at most 30: the rows and pages of `ui/qml/settings/index.json` matched by the
   launcher's text matching (typos forgiven in titles). A page's own result has `title` equal
   to `page_name`. The launcher offers the same rows (modules/settings/CONTEXT.md).
-- State `settings.window {open: b, generation: n}`: whether a Settings window runs (core's
+- State `settings.window {open: b, generation: n, pid: i?}`: whether a Settings window runs (core's
   child, or one found by `settings.pid`). `generation` grows by one each time `open` changes
   (also when a window ended while the settings module restarted), never when one started before
   this core is found, so two changes read together still differ. Modules that hold something for the window (a tried theme, an arrangement
@@ -694,33 +694,41 @@ Glyphs are sent as Nerd Font code points.
   values and `fps`), `order` (preset names as arranged; names missing from it follow, built-ins
   first in their own order, then own ones by name); per camera `[camera.cameras."KEY"]`:
   `preset` (a name; absent = `Natural`; "" once its preset was forgotten), `fps`, `mirror`,
-  `effects` (absent: the service's
-  default), `[...values]` (integers). Values missing read as neutral, out of range as clamped.
+  `effects` and `framing` (Auto framing; absent: the service's default, on for the builtin
+  camera and phones, off for USB), `[...values]` (integers). Values missing read as neutral, out of range as clamped.
   The old flat `preset`, `fps`, `mirror`, `effects`, `[camera.values]` move, once, to the builtin
   camera (else the selected one, else the first; unless it has a table) in one write that removes
   them. An old `selected` goes to the service as `select` once its camera is in a snapshot, and
   is removed only when the service answered `ok` (or already had it selected).
 - Each camera's choices go to the service as `set KEY name=value…` (every value, `fps`,
-  `mirror`, `effects` when chosen): for every camera with a table, whenever it shows in a
+  `mirror`, and `effects` and `framing` when chosen): for every camera with a table, whenever it shows in a
   snapshot it wasn't in, on every (re)connection, and after each command that changes them; a
   refused or failed one is sent again with the next snapshot (never by a dev core).
 - State `camera {service: b, off: b, cameras: [{key, kind: "builtin"|"usb"|"link", name, device, live: b,
-  readers: i, effects: b, engine: "intel"|"libcamera"|"v4l2"|"remote"|"failed"|null, apps: [s]}],
+  readers: i, effects: b, engine: "intel"|"libcamera"|"v4l2"|"remote"|"failed"|null,
+  framing: "on"|"off"|"unavailable", apps: [s]}],
   selected: s|null, on: b, source: s|null, recording: b, preset: s|null, edited: b, values:
   {exposure, shadows, warmth, saturation, contrast, brightness, skin, denoise, sharpness: i},
-  fps: i, mirror: b, presets: [{name, own: b, values: {...}, fps: i}], ranges: {KEY: {min, max,
+  fps: i, flags: {mirror: b, effects: b, framing: b}, presets: [{name, own: b, values: {...}, fps: i}], ranges: {KEY: {min, max,
   neutral, step}}, fps_choices: [30, 24, 15], usage: {watts: f|null}|null}`.
   - `service`: core has the service's snapshot (false before the first, while it is unreachable
     or refusing this session).
   - `off`, and each camera but `apps`, from the service's latest snapshot; no service: no
     cameras, `off` false. `engine` "failed": the camera's stream ended with an error and the
     service is trying it again; null: no stream. `off`: the camera key (or `camera.switch`) has
-    every camera off. Camera `name`s are unique.
+    every camera off. Camera `name`s are unique. `framing`: whether Auto framing runs, "off"
+    while it or the camera's effects are off, "unavailable" while it is chosen but its face
+    finder (the model in `/usr/lib/mars-camera` or onnxruntime) isn't there, so the picture
+    stays whole.
   - `selected`: the camera Settings edits and the Inbox captures from, the service's (its
     snapshot's `selected`; its default the builtin one, else the first); null with no camera.
+  - `apps`: the apps reading that camera, by name (an unnamed one is left out).
   - `on`: the selected camera is `live` and not `off`; `source` its `engine` while on (never
     "failed"), else null.
-  - `preset`, `edited`, `values`, `fps`, `mirror` are the selected camera's. `preset`: the
+  - `preset`, `edited`, `values`, `fps`, `flags` are the selected camera's. `flags`: the
+    choices of `mirror` (never chosen: off), `effects` and `framing` (never chosen: the service's
+    default for the camera's kind, on for builtin and link, off for usb); `{}` with no camera. They are
+    choices: the camera's own `effects` and `framing` say what runs. `preset`: the
     chosen one while it exists, `edited` when the values or fps differ from it; else the first
     preset (arranged order) with exactly these values and fps (`edited` false); else null
     (`edited` true).
@@ -743,10 +751,11 @@ Glyphs are sent as Nerd Font code points.
   settings.toml is written and the state shows it; the choice goes to the service after the
   reply (a service that isn't there gets it when it comes; its refusal is logged and tried again
   with the next snapshot):
-  - `camera.set {values?: {KEY: n}, fps?: i, mirror?: b, effects?: b}`: the selected camera's;
-    numbers rounded and clamped to `ranges`; none of the keys, an unknown key, a non-number, a
-    non-boolean mirror or effects or an fps not in `fps_choices` is `bad_request`; no camera is
-    `unavailable` "there's no camera". `mirror` and `effects` are no preset's: presets neither
+  - `camera.set {values?: {KEY: n}, fps?: i, mirror?: b, effects?: b, framing?: b}`: the
+    selected camera's; numbers rounded and clamped to `ranges`; none of the keys, an unknown key,
+    a non-number, a non-boolean mirror, effects or framing or an fps not in `fps_choices` is
+    `bad_request`; no camera is `unavailable` "there's no camera". `mirror`, `effects` and
+    `framing` are no preset's: presets neither
     set nor compare them. The chosen preset stays (so `edited` turns true). Fire-and-forget
     calls are latest-wins per set of keys.
   - `camera.preset {name}`: the selected camera's values and fps become the preset's, and it is
@@ -3079,6 +3088,13 @@ placeholder. Nothing runs while the list is empty.
 - State `record {on: b, since: ts?, seconds: n}` (whole seconds, 1 s while on; the pill words it with Format.clock). **As built:** + `beat: b`
   (the glyph's dim half-second); `since` is float seconds as the pid file has it. Starting and
   stopping is `capture.record` (3.17a).
+
+### 3.17b `camera.in_use`
+- Who reads a camera, for the privacy indicator; from the `camera` module (camera/CONTEXT.md).
+- State `camera.in_use {apps: [{key, name: s?, icon: s?, cameras: [KEY], since: ts, live: b}],
+  recent: [{key, name: s?, icon: s?, at: ts, picture: false}], off: b}`. `name` null is an app that
+  can't be told ("An app"); an app that stops stays 3 s (`live` false); `off`: every camera is
+  switched off. mars-ui's previews and core's own captures are never listed.
 
 ### 3.17a `capture`
 - Owns: nothing on disk. Follows socket2 (`marscapture>>` from the mars-capture plugin, else

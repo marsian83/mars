@@ -85,6 +85,7 @@
   {"page": "arrangement", "title": "Time zone", "words": ["night light location"]},
   {"page": "camera", "title": "Camera", "words": ["webcam", "choose camera", "usb webcam", "external camera"]},
   {"page": "camera", "title": "Effects", "words": ["camera effects", "noise reduction"]},
+  {"page": "camera", "title": "Auto framing", "words": ["follow my face", "centre me", "face tracking", "keep me in frame", "auto zoom", "framing"]},
   {"page": "camera", "title": "Preset", "words": ["camera preset"]},
   {"page": "camera", "title": "Look", "words": ["camera look", "filters"]},
   {"page": "camera", "title": "Warmth", "words": ["white balance", "colour temperature"]},

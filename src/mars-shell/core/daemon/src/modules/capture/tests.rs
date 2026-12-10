@@ -3,12 +3,12 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::time::Instant;
 
-use super::board::{Board, EntryId, Moment, Route};
+use super::board::{Board, EntryId, Route};
 use super::event::{CaptureEvent, event_of, listed};
-use super::portal_readers::{Reader, readers};
 use super::session::{Kind, Session, SessionId, Share};
 use super::tools::{Area, Kept, Tool};
-use super::viewer::{Viewer, Watching};
+use super::viewer::Watching;
+use crate::util::viewers::{Moment, Viewer};
 
 fn screen(target: &str) -> Share {
     Share {
@@ -115,39 +115,6 @@ fn the_list_is_the_start_lines_of_live_captures() {
     assert_eq!(ids, [1, 2]);
     assert_eq!(sessions[1].share.kind, Kind::Workspace);
     assert!(listed("").is_empty());
-}
-
-#[test]
-fn the_portals_readers_are_the_apps_linked_to_its_nodes() {
-    let dump = json!([
-        {"id": 30, "type": "PipeWire:Interface:Client", "info": {"props": {"pipewire.sec.pid": 500}}},
-        {"id": 31, "type": "PipeWire:Interface:Client", "info": {"props": {"pipewire.sec.pid": 777}}},
-        {"id": 32, "type": "PipeWire:Interface:Client", "info": {"props": {"pipewire.sec.pid": "888"}}},
-        {"id": 33, "type": "PipeWire:Interface:Client", "info": {"props": {"pipewire.sec.pid": 600, "pipewire.access.portal.app_id": "", "application.process.id": 901}}},
-        {"id": 34, "type": "PipeWire:Interface:Client", "info": {"props": {"pipewire.sec.pid": 600, "pipewire.access.portal.app_id": "org.example.Cast", "application.process.id": 2}}},
-        {"id": 40, "type": "PipeWire:Interface:Node", "info": {"props": {"client.id": 30}}},
-        {"id": 41, "type": "PipeWire:Interface:Node", "info": {"props": {"client.id": 31}}},
-        {"id": 42, "type": "PipeWire:Interface:Node", "info": {"props": {"client.id": "32"}}},
-        {"id": 43, "type": "PipeWire:Interface:Node", "info": {"props": {"client.id": 33}}},
-        {"id": 44, "type": "PipeWire:Interface:Node", "info": {"props": {"client.id": 34}}},
-        {"id": 50, "type": "PipeWire:Interface:Link", "info": {"output-node-id": 40, "input-node-id": 41}},
-        {"id": 51, "type": "PipeWire:Interface:Link", "info": {"output-node-id": 40, "input-node-id": 41}},
-        {"id": 52, "type": "PipeWire:Interface:Link", "info": {"output-node-id": 40, "input-node-id": 42}},
-        {"id": 53, "type": "PipeWire:Interface:Link", "info": {"output-node-id": 41, "input-node-id": 40}},
-        {"id": 54, "type": "PipeWire:Interface:Link", "info": {"output-node-id": 40, "input-node-id": 43}},
-        {"id": 55, "type": "PipeWire:Interface:Link", "info": {"output-node-id": 40, "input-node-id": 44}},
-    ]);
-    assert_eq!(
-        readers(&dump, 500),
-        [
-            Reader::Process(777),
-            Reader::Process(888),
-            Reader::Process(901),
-            Reader::Sandboxed("org.example.Cast".to_string()),
-        ]
-    );
-    assert!(readers(&dump, 999).is_empty());
-    assert!(readers(&json!({"not": "a list"}), 500).is_empty());
 }
 
 #[test]

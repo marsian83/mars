@@ -1,20 +1,20 @@
 use super::choice::Choice;
 use super::commands;
 use super::control::{self, ControlError};
+use super::flag::Flag;
 use super::requests::Asked;
 use super::runner::Runner;
 use super::snapshot::CameraFacts;
 use crate::modules::theme::settings_file::{
-    CAMERA_EACH, CAMERA_EFFECTS, CAMERA_FPS, CAMERA_MIRROR, CAMERA_PRESET, CAMERA_SELECTED,
-    CAMERA_VALUES, Entry,
+    CAMERA_EACH, CAMERA_FPS, CAMERA_PRESET, CAMERA_SELECTED, CAMERA_VALUES, Entry,
 };
 
 const FLAT_KEYS: [&str; 5] = [
     CAMERA_PRESET,
     CAMERA_FPS,
     CAMERA_VALUES,
-    CAMERA_MIRROR,
-    CAMERA_EFFECTS,
+    Flag::Mirror.key(),
+    Flag::Effects.key(),
 ];
 
 fn selected_forgotten() -> (String, Entry) {

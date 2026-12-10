@@ -94,6 +94,14 @@ impl Watched {
         Some(Watched::Adopted { pid, exited })
     }
 
+    #[must_use]
+    pub(super) fn started_pid(&self) -> Option<u32> {
+        match self {
+            Watched::Child(child) => child.id(),
+            Watched::Adopted { .. } => None,
+        }
+    }
+
     pub(in crate::modules) fn alive(&mut self) -> bool {
         match self {
             Watched::Child(child) => matches!(child.try_wait(), Ok(None)),

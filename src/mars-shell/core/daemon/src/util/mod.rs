@@ -57,6 +57,7 @@ pub(super) mod tree_walk;
 pub(super) mod uevent;
 pub(super) mod unit_name;
 pub(super) mod user_manager;
+pub(super) mod viewers;
 pub(super) mod windows_names;
 pub(super) mod wire_name;
 pub(super) mod wire_path;

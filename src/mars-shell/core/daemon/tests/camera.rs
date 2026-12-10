@@ -195,8 +195,9 @@ impl Service {
 fn camera_line(key: &str, kind: &str, device: &str, live: bool, readers: u32) -> String {
     let engine = if kind == "builtin" { "intel" } else { "v4l2" };
     let effects = u8::from(kind == "builtin");
+    let framing = if kind == "builtin" { "on" } else { "off" };
     format!(
-        "camera\t{key}\t{kind}\t{key}\t{device}\t{}\t{readers}\t{effects}\t{engine}\n",
+        "camera\t{key}\t{kind}\t{key}\t{device}\t{}\t{readers}\t{effects}\t{engine}\t{framing}\n",
         u8::from(live)
     )
 }
@@ -377,6 +378,7 @@ fn the_old_choices_move_to_the_builtin_camera_and_reach_the_service_when_it_come
     assert_eq!(moved["fps"], 24);
     assert_eq!(moved["preset"], "Warm");
     assert_eq!(moved["edited"], true);
+    assert_eq!(moved["flags"]["effects"], false);
     assert_eq!(moved["cameras"][1]["kind"], "usb");
     eventually(SOON, || {
         room.file("settings.toml").contains("[camera.cameras.")
@@ -408,6 +410,26 @@ fn the_old_choices_move_to_the_builtin_camera_and_reach_the_service_when_it_come
         "a camera with no choices gets none"
     );
     assert!(!room.root.join("config/mars/camera.conf").exists());
+}
+
+#[test]
+fn a_cameras_own_table_is_shown_and_sent_as_stored() {
+    let room = Room::new("own-table");
+    fs::write(
+        room.root.join("config/mars/settings.toml"),
+        format!("[camera.cameras.\"{BUILTIN}\"]\neffects = false\n"),
+    )
+    .unwrap();
+    let service = room.service(&snapshot(false, &[builtin(false, 0)]));
+    let core = room.core(&[]);
+    let shown = selected_state(&core);
+    assert_eq!(shown["flags"]["effects"], false);
+    assert_eq!(shown["flags"]["mirror"], false);
+    assert_eq!(shown["flags"]["framing"], true);
+    eventually(SOON, || !service.last_set().is_empty());
+    let set = service.last_set();
+    assert!(set.starts_with(&format!("set\t{BUILTIN}\t")), "{set}");
+    assert!(set.ends_with("\tfps=30\tmirror=0\teffects=0"), "{set}");
 }
 
 #[test]
@@ -468,7 +490,7 @@ fn without_a_builtin_camera_the_old_choices_move_to_the_selected_one() {
     let service = room.service(&snapshot(false, &[webcam(false, 0)]));
     let core = room.core(&[]);
     eventually(SOON, || state(&core)["fps"] == 24);
-    assert_eq!(state(&core)["mirror"], true);
+    assert_eq!(state(&core)["flags"]["mirror"], true);
     let settings = room.file("settings.toml");
     assert!(
         settings.contains(&format!("[camera.cameras.\"{WEBCAM}\"]")),
@@ -593,6 +615,54 @@ fn an_app_opening_a_camera_while_off_is_told_by_an_acting_core_only() {
 }
 
 #[test]
+fn flags_are_set_saved_and_pushed() {
+    let room = Room::new("flags");
+    let service = room.service(&snapshot(false, &[builtin(false, 0)]));
+    let core = room.core(&[]);
+    selected_state(&core);
+    let mut ui = core.client(Role::Ui);
+    ui.call("camera.set", json!({"values": {"warmth": 10}}))
+        .unwrap()
+        .unwrap();
+
+    ui.call("camera.set", json!({"mirror": true, "effects": false}))
+        .unwrap()
+        .unwrap();
+    let mirrored = state(&core);
+    assert_eq!(mirrored["flags"]["mirror"], true);
+    assert_eq!(mirrored["flags"]["effects"], false);
+    assert_eq!(
+        mirrored["flags"]["framing"], true,
+        "the choice, while effects are off"
+    );
+    assert_eq!(
+        mirrored["values"]["warmth"], 10,
+        "mirroring keeps the values"
+    );
+    assert!(room.file("settings.toml").contains("mirror = true\n"));
+    assert!(room.file("settings.toml").contains("effects = false\n"));
+    eventually(SOON, || {
+        service.last_set().ends_with("\tmirror=1\teffects=0")
+    });
+    ui.call("camera.set", json!({"framing": false}))
+        .unwrap()
+        .unwrap();
+    assert!(room.file("settings.toml").contains("framing = false\n"));
+    assert_eq!(state(&core)["flags"]["framing"], false);
+    eventually(SOON, || {
+        service.last_set().ends_with("\teffects=0\tframing=0")
+    });
+    ui.call("camera.preset", json!({"name": "Natural"}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        state(&core)["flags"]["mirror"],
+        true,
+        "a preset doesn't unmirror"
+    );
+}
+
+#[test]
 fn values_are_set_clamped_saved_and_pushed_and_bad_ones_are_refused() {
     let room = Room::new("set");
     let service = room.service(&snapshot(false, &[builtin(false, 0)]));
@@ -600,6 +670,11 @@ fn values_are_set_clamped_saved_and_pushed_and_bad_ones_are_refused() {
     let natural = selected_state(&core);
     assert_eq!(natural["preset"], "Natural");
     assert_eq!(natural["edited"], false);
+    assert_eq!(
+        natural["flags"]["effects"], true,
+        "unchosen: the builtin camera's default"
+    );
+    assert_eq!(natural["flags"]["framing"], true);
 
     let mut ui = core.client(Role::Ui);
     ui.call(
@@ -622,29 +697,11 @@ fn values_are_set_clamped_saved_and_pushed_and_bad_ones_are_refused() {
         pushed.contains("\tdenoise=100\t") && pushed.contains("\tfps=15\t")
     });
 
-    ui.call("camera.set", json!({"mirror": true, "effects": false}))
-        .unwrap()
-        .unwrap();
-    let mirrored = state(&core);
-    assert_eq!(mirrored["mirror"], true);
-    assert_eq!(
-        mirrored["values"]["warmth"], 10,
-        "mirroring keeps the values"
-    );
-    assert!(room.file("settings.toml").contains("mirror = true\n"));
-    assert!(room.file("settings.toml").contains("effects = false\n"));
-    eventually(SOON, || {
-        service.last_set().ends_with("\tmirror=1\teffects=0")
-    });
-    ui.call("camera.preset", json!({"name": "Natural"}))
-        .unwrap()
-        .unwrap();
-    assert_eq!(state(&core)["mirror"], true, "a preset doesn't unmirror");
-
     for wrong in [
         json!({}),
         json!({"mirror": 1}),
         json!({"effects": "yes"}),
+        json!({"framing": 1}),
         json!({"fps": 20}),
         json!({"values": {"glow": 1}}),
         json!({"values": {"warmth": "warm"}}),
@@ -853,11 +910,10 @@ fn a_service_that_restarts_is_found_again_and_given_the_choices_again() {
 fn the_cameras_facts_follow_the_service_and_power_is_sampled_only_while_on() {
     let room = Room::new("live");
     room.package_energy(1_000_000);
-    room.add_process(4100, "mars-camera-str", Some("/dev/video9"));
-    room.add_process(4200, "ffmpeg", Some("/dev/video9"));
-    room.add_process(4250, "obs", Some("/dev/video10"));
-    room.add_process(4300, "bash", None);
-    let service = room.service(&snapshot(false, &[builtin(false, 0), webcam(false, 0)]));
+    room.add_process(5_000_200, "ffmpeg", Some("/dev/video9"));
+    room.add_process(5_000_250, "obs", Some("/dev/video10"));
+    room.add_process(5_000_300, "bash", None);
+    let service = room.service(&snapshot(false, &[builtin(false, 1), webcam(false, 0)]));
     let core = room.core(&[]);
     assert_eq!(selected_state(&core)["on"], false);
     let _follower = following(&core);
@@ -872,6 +928,7 @@ fn the_cameras_facts_follow_the_service_and_power_is_sampled_only_while_on() {
     assert_eq!(on["cameras"][0]["apps"], json!(["ffmpeg"]));
     assert_eq!(on["cameras"][0]["readers"], 2);
     assert_eq!(on["cameras"][0]["device"], "/dev/video9");
+    assert_eq!(on["cameras"][0]["framing"], "on");
     assert_eq!(on["cameras"][1]["apps"], json!(["obs"]));
     assert_eq!(on["usage"], Value::Null, "one sample makes no usage yet");
 
@@ -884,6 +941,117 @@ fn the_cameras_facts_follow_the_service_and_power_is_sampled_only_while_on() {
     assert_eq!(off["source"], Value::Null);
     assert_eq!(off["usage"], Value::Null);
     assert_eq!(off["off"], true);
+}
+
+fn watched_by(line: &str, viewers: &str) -> String {
+    format!("{}\t{viewers}\n", line.trim_end())
+}
+
+fn using(core: &Core) -> Vec<(Value, bool)> {
+    snap(&core.socket(), "camera.in_use")["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|app| (app["name"].clone(), app["live"].as_bool().unwrap()))
+        .collect()
+}
+
+#[test]
+fn an_app_reading_a_camera_is_shown_to_whoever_asks_and_held_after_it_stops() {
+    let room = Room::new("in-use");
+    room.add_process(5_000_200, "ffmpeg", Some("/dev/video9"));
+    let service = room.service(&snapshot(false, &[watched_by(&builtin(false, 0), "")]));
+    let core = room.core(&[]);
+    selected_state(&core);
+    assert!(
+        using(&core).is_empty(),
+        "a camera only held open isn't read"
+    );
+
+    service.says(&snapshot(false, &[watched_by(&builtin(true, 1), "")]));
+    eventually(SOON, || using(&core) == [(json!("ffmpeg"), true)]);
+    let shown = snap(&core.socket(), "camera.in_use");
+    assert_eq!(shown["apps"][0]["cameras"], json!([BUILTIN]));
+
+    service.says(&snapshot(true, &[watched_by(&builtin(false, 1), "")]));
+    eventually(SOON, || using(&core) == [(json!("ffmpeg"), false)]);
+    eventually(A_SAMPLE_LATER, || using(&core).is_empty());
+    let after = snap(&core.socket(), "camera.in_use");
+    assert_eq!(after["recent"][0]["name"], "ffmpeg");
+    assert_eq!(after["off"], true);
+}
+
+#[test]
+fn a_reader_nobody_can_name_is_still_shown() {
+    let room = Room::new("unnamed");
+    room.add_process(5_000_200, "ffmpeg", Some("/dev/video9"));
+    let service = room.service(&snapshot(false, &[watched_by(&builtin(true, 2), "")]));
+    let core = room.core(&[]);
+    eventually(SOON, || {
+        using(&core) == [(json!("ffmpeg"), true), (Value::Null, true)]
+    });
+    service.says(&snapshot(false, &[watched_by(&builtin(true, 1), "")]));
+    eventually(SOON, || {
+        using(&core) == [(json!("ffmpeg"), true), (Value::Null, false)]
+    });
+}
+
+#[test]
+fn a_shown_reader_stays_lit_however_often_the_service_speaks() {
+    let room = Room::new("chatty");
+    let service = room.service(&snapshot(false, &[watched_by(&builtin(true, 1), "")]));
+    let core = room.core(&[]);
+    eventually(SOON, || using(&core) == [(Value::Null, true)]);
+    for readers in 0..20 {
+        let others = webcam(false, readers % 2);
+        service.says(&snapshot(
+            false,
+            &[watched_by(&builtin(true, 1), ""), watched_by(&others, "")],
+        ));
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(using(&core), [(Value::Null, true)]);
+    }
+}
+
+#[test]
+fn an_app_that_takes_over_a_camera_unannounced_is_shown() {
+    let room = Room::new("taken-over");
+    room.add_process(5_000_200, "ffmpeg", Some("/dev/video9"));
+    let _service = room.service(&snapshot(false, &[watched_by(&builtin(true, 1), "")]));
+    let core = room.core(&[]);
+    eventually(SOON, || using(&core) == [(json!("ffmpeg"), true)]);
+    fs::remove_dir_all(room.root.join("proc/5000200")).unwrap();
+    room.add_process(5_000_201, "mpv", Some("/dev/video9"));
+    eventually(A_SAMPLE_LATER, || {
+        using(&core).contains(&(json!("mpv"), true))
+    });
+}
+
+#[test]
+fn a_preview_by_another_program_than_the_shell_counts() {
+    let room = Room::new("previewed");
+    let previewer = format!("{}", process::id());
+    let service = room.service(&snapshot(
+        false,
+        &[watched_by(&builtin(true, 1), &previewer)],
+    ));
+    let core = room.core(&[]);
+    eventually(SOON, || using(&core).len() == 1);
+    service.says(&snapshot(
+        false,
+        &[watched_by(&builtin(true, 1), "5000900")],
+    ));
+    eventually(SOON, || using(&core).contains(&(Value::Null, true)));
+}
+
+#[test]
+fn an_older_service_that_names_no_previews_lights_nothing_by_itself() {
+    let room = Room::new("older-service");
+    let _service = room.service(&snapshot(false, &[builtin(true, 1)]));
+    let core = room.core(&[]);
+    eventually(SOON, || state(&core)["on"] == true);
+    thread::sleep(Duration::from_secs(1));
+    assert!(using(&core).is_empty());
 }
 
 #[test]
@@ -1110,7 +1278,7 @@ fn a_kept_clip_is_finished_by_eos_and_a_dropped_one_is_deleted() {
 #[test]
 fn a_clip_nobody_else_watches_is_dropped() {
     let room = Room::new("dropped");
-    room.add_process(4200, "ffmpeg", Some("/dev/video9"));
+    room.add_process(5_000_200, "ffmpeg", Some("/dev/video9"));
     let service = room.service(&snapshot(false, &[builtin(true, 2)]));
     let core = room.core(&[]);
     eventually(SOON, || state(&core)["on"] == true);

@@ -16,6 +16,11 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
   Effects off the stream passes the camera's picture through untouched (only the frame rate
   applies: src/mars-camera), so Preset, Camera and Look are disabled (`enabled: false`, the shared
   faded look of rows, sliders, switches and pills) and Effects' sub line says so.
+- The Mirror, Effects and Auto framing switches show the choice (`camera.flags`), never what
+  runs: Auto framing keeps showing its choice while Effects is off, only disabled. What runs (the
+  camera's `effects` and `framing`) disables rows and words the sub lines: Effects names Auto
+  framing only while it runs, and Auto framing says why when it is `unavailable`, and then shows
+  off, since it can't run whatever was chosen.
 - The preview is `VideoCompare` on `VideoFeed`'s `camera:KEY` source (src/video/CONTEXT.md, "The
   camera preview"): left of the divider the camera alone, right of it with the look. It plays
   only while the page shows; holding it is what keeps the camera on, so leaving the page or

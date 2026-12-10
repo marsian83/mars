@@ -4,12 +4,10 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::session::{SessionId, Share};
-use super::viewer::{Viewer, Watching};
+use super::viewer::Watching;
+use crate::util::viewers::{HOLD, Moment, RecentViewers, Took, Viewer};
 
-const HOLD: Duration = Duration::from_secs(3);
 const PICTURE_LONGEST: Duration = Duration::from_millis(1500);
-const RECENT_FOR: Duration = Duration::from_mins(10);
-const RECENT_MOST: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EntryId {
@@ -21,12 +19,6 @@ pub(super) enum EntryId {
 pub(super) enum Route {
     Direct,
     Portal,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Moment {
-    pub at: Instant,
-    pub wall: f64,
 }
 
 #[derive(Debug)]
@@ -48,17 +40,10 @@ impl Entry {
     }
 }
 
-#[derive(Debug)]
-struct Recent {
-    viewer: Viewer,
-    ended: Moment,
-    picture: bool,
-}
-
 #[derive(Debug, Default)]
 pub(super) struct Board {
     entries: Vec<Entry>,
-    recent: Vec<Recent>,
+    recent: RecentViewers,
     next_unnamed: u64,
 }
 
@@ -184,8 +169,7 @@ impl Board {
         for entry in gone {
             self.remember(&entry);
         }
-        self.recent
-            .retain(|recent| now < recent.ended.at + RECENT_FOR);
+        self.recent.expire(now);
     }
 
     fn remember(&mut self, entry: &Entry) {
@@ -199,18 +183,12 @@ impl Board {
         if still_shown {
             return;
         }
-        let picture = entry.picture();
-        self.recent
-            .retain(|recent| recent.viewer.key != entry.viewer.key);
-        self.recent.insert(
-            0,
-            Recent {
-                viewer: entry.viewer.clone(),
-                ended,
-                picture,
-            },
-        );
-        self.recent.truncate(RECENT_MOST);
+        let took = if entry.picture() {
+            Took::Picture
+        } else {
+            Took::Longer
+        };
+        self.recent.remember(&entry.viewer, ended, took);
     }
 
     #[must_use]
@@ -219,11 +197,7 @@ impl Board {
             .entries
             .iter()
             .filter_map(|entry| entry.ended.map(|ended| ended.at + HOLD));
-        let recents = self
-            .recent
-            .iter()
-            .map(|recent| recent.ended.at + RECENT_FOR);
-        holds.chain(recents).min()
+        holds.chain(self.recent.next_deadline()).min()
     }
 
     #[must_use]
@@ -238,18 +212,7 @@ impl Board {
             .into_iter()
             .map(|viewer| self.app_view(viewer))
             .collect();
-        let recent: Vec<Value> = self
-            .recent
-            .iter()
-            .map(|recent| {
-                json!({
-                    "key": recent.viewer.key, "name": recent.viewer.name,
-                    "icon": recent.viewer.icon, "at": recent.ended.wall,
-                    "picture": recent.picture,
-                })
-            })
-            .collect();
-        json!({"apps": apps, "recent": recent, "named": named})
+        json!({"apps": apps, "recent": self.recent.view(), "named": named})
     }
 
     fn app_view(&self, viewer: &Viewer) -> Value {
