@@ -148,9 +148,15 @@ on "sudo -n sed -i '/^\[$repo_name\]/,/^\$/d' /etc/pacman.conf &&
 on "grep -A3 '^\[$repo_name\]' /etc/pacman.conf"
 
 say "installing mars"
-# the keyring first (an older snapshot's may not know today's packagers), then Arch, then Mars
-logged "$out/pacman-syu.log" "pacman -Syu" on "sudo -n pacman -Sy --needed --noconfirm archlinux-keyring >/dev/null &&
-  sudo -n pacman -Su --noconfirm"
+# Arch as it was on the day mars-snapshot names, the day Mars's packages pin their Arch versions
+# to: the installer reads Arch from that day too. The keyring first (an older snapshot's may not
+# know that day's packagers), then Arch (-uu: the VM's own day may be later), then Mars.
+day=$(find "$repo_dir" -maxdepth 1 -name 'mars-snapshot-*.pkg.tar.zst' -printf '%f\n' |
+  sed -n 's/^mars-snapshot-\([0-9]\{4\}\)\([0-9]\{2\}\)\([0-9]\{2\}\)-.*/\1\/\2\/\3/p' | sort | tail -1)
+[ -n "$day" ] || { echo "FAIL  a mars-snapshot package in $repo_dir"; verdict=1; exit 1; }
+on "echo 'Server = https://archive.archlinux.org/repos/$day/\$repo/os/\$arch' | sudo -n tee /etc/pacman.d/mirrorlist >/dev/null"
+logged "$out/pacman-syu.log" "pacman -Syu (Arch of $day)" on "sudo -n pacman -Syy --needed --noconfirm archlinux-keyring >/dev/null &&
+  sudo -n pacman -Suu --noconfirm"
 logged "$out/pacman-mars.log" "pacman -S mars" on "sudo -n pacman -S --needed --noconfirm mars"
 grep -E '^(error|warning):|^:: ' "$out/pacman-mars.log" | head -20
 on "pacman -Q | grep -E '^mars(-| )'" | tee "$out/installed.txt"
