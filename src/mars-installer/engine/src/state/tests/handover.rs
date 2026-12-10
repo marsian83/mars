@@ -10,7 +10,7 @@ fn unsaved_key(driver: &Driver) -> Option<String> {
 #[test]
 fn the_recovery_key_is_kept_for_the_next_controller_until_it_is_saved() {
     let mut driver = Driver::asking(true).answered();
-    driver.send(passphrase(super::keys::STRONG));
+    driver.send(passphrase(keys::STRONG));
     driver.steps_pass(&[Step::Format]);
     assert_eq!(unsaved_key(&driver), None);
     let run = driver.run();

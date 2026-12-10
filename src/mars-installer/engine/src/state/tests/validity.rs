@@ -225,7 +225,7 @@ fn the_recovery_key_can_be_marked_saved_only_once_shown() {
         refusal(&driver.send(Command::RecoveryKeySaved)),
         Some(RequestRefusal::WrongState)
     );
-    driver.send(passphrase(super::keys::STRONG));
+    driver.send(passphrase(keys::STRONG));
     driver.steps_pass(&[Step::Format]);
     let run = driver.run();
     driver.event(Event::RecoveryKey {

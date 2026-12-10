@@ -736,7 +736,7 @@ fn node_of(index: usize, spec: &DiskSpec) -> Value {
     })
 }
 
-pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
