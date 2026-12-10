@@ -59,21 +59,7 @@ impl Flow {
             },
         ];
         if self.encrypt() {
-            let same = self
-                .engine
-                .state
-                .as_ref()
-                .is_some_and(|state| state.passphrase_same_as_login);
-            let value = if same {
-                review::SAME_PASS
-            } else {
-                review::OWN_PASS
-            };
-            lines.push(ReviewLine {
-                step: Step::Passphrase,
-                label: review::PASSPHRASE,
-                value: self.answer_shown(AnswerKind::DiskPassphrase, Some(value.to_owned())),
-            });
+            lines.push(self.passphrase_line());
         }
         if self.catalog.wifi {
             let network = values
@@ -95,17 +81,41 @@ impl Flow {
             value: self.answer_shown(AnswerKind::Timezone, zone),
         });
         if !self.catalog.themes.is_empty() {
-            let theme = values
-                .and_then(|values| values.theme.as_deref())
-                .and_then(|id| self.catalog.theme(id))
-                .map(|theme| theme.name.clone());
-            lines.push(ReviewLine {
-                step: Step::Look,
-                label: review::LOOK,
-                value: self.answer_shown(AnswerKind::Theme, theme),
-            });
+            lines.push(self.look_line());
         }
         lines
+    }
+
+    fn passphrase_line(&self) -> ReviewLine {
+        let same = self
+            .engine
+            .state
+            .as_ref()
+            .is_some_and(|state| state.passphrase_same_as_login);
+        let value = if same {
+            review::SAME_PASS
+        } else {
+            review::OWN_PASS
+        };
+        ReviewLine {
+            step: Step::Passphrase,
+            label: review::PASSPHRASE,
+            value: self.answer_shown(AnswerKind::DiskPassphrase, Some(value.to_owned())),
+        }
+    }
+
+    fn look_line(&self) -> ReviewLine {
+        let theme = self
+            .engine
+            .answer_values()
+            .and_then(|values| values.theme.as_deref())
+            .and_then(|id| self.catalog.theme(id))
+            .map(|theme| theme.name.clone());
+        ReviewLine {
+            step: Step::Look,
+            label: review::LOOK,
+            value: self.answer_shown(AnswerKind::Theme, theme),
+        }
     }
 
     fn answer_shown(&self, kind: AnswerKind, value: Option<String>) -> String {

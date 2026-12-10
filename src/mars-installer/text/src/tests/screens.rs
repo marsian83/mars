@@ -209,8 +209,10 @@ fn a_reply_for_a_step_that_was_left_changes_nothing() {
     let finish = rig.last_sent();
     let failure = failure("verify_failed", "write_image", &["retry"]);
     rig.hear(json!({"t": "state_patch", "patch": {"phase": "failed", "failure": failure}}));
-    rig.hear(json!({"t": "reply", "id": finish["id"], "refused": {"code": "answers_missing",
-                    "needs": [{"need": "answer", "kind": "timezone"}]}}));
+    rig.hear(
+        json!({"t": "reply", "id": finish["id"], "refused": {"code": "answers_missing",
+                    "needs": [{"need": "answer", "kind": "timezone"}]}}),
+    );
     assert_eq!(
         row_with(&rig.screen(Look::FULL), "Mars couldn't finish copying").0,
         2
@@ -298,7 +300,7 @@ fn a_kept_account_continues_without_the_password_again() {
         2
     );
     assert!(rig.text().contains("Alice Martin"));
-    assert!(rig.flow.account.password.is_empty());
+    assert!(rig.flow.account().password.is_empty());
     rig.press(&Key::Enter);
     assert!(rig.take_sent().iter().all(|sent| sent["t"] != "answer"));
     assert_eq!(row_with(&rig.screen(Look::FULL), "Lock the disk").0, 2);
@@ -328,8 +330,8 @@ fn an_edited_account_needs_the_password_again() {
 #[test]
 fn the_login_password_is_cleared_once_the_engine_takes_it() {
     let rig = at_passphrase();
-    assert!(rig.flow.account.password.is_empty());
-    assert!(rig.flow.account.repeat.is_empty());
+    assert!(rig.flow.account().password.is_empty());
+    assert!(rig.flow.account().repeat.is_empty());
 }
 
 fn failure(code: &str, step: &str, actions: &[&str]) -> Value {

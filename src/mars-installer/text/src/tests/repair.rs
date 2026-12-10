@@ -417,9 +417,11 @@ fn an_open_terminal_says_which_screen_it_is_on_and_enter_closes_it() {
 #[test]
 fn a_terminal_that_left_mars_mounted_shows_its_failure() {
     let mut rig = at_actions(false);
-    rig.hear(repair_patch(&json!({"terminal": {"open": false, "vt": 3, "failed": {
+    rig.hear(repair_patch(
+        &json!({"terminal": {"open": false, "vt": 3, "failed": {
         "code": "firmware_refused", "step": null, "disk_effect": {"t": "untouched"},
-        "detail": null, "actions": ["save_log"]}}})));
+        "detail": null, "actions": ["save_log"]}}}),
+    ));
     let text = rig.text();
     assert!(text.contains("What should be repaired?"));
     assert!(text.contains("The computer's firmware refused the new start-up entry."));

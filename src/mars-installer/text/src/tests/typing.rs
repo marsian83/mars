@@ -133,8 +133,10 @@ fn strength(rig: &mut Rig, weak: bool, untypable: &[usize]) {
         .rev()
         .find(|sent| sent["t"] == "check_passphrase")
         .expect("the passphrase was measured");
-    rig.hear(json!({"t": "passphrase_strength", "id": check["id"], "score": 1, "weak": weak,
-                    "feedback": [], "untypable": untypable}));
+    rig.hear(
+        json!({"t": "passphrase_strength", "id": check["id"], "score": 1, "weak": weak,
+                    "feedback": [], "untypable": untypable}),
+    );
 }
 
 fn typed_passphrase(text: &str) -> Rig {

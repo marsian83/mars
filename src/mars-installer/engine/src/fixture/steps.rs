@@ -138,19 +138,14 @@ impl PlannedFailure {
 }
 
 impl FixtureSteps {
-    async fn simulate(&self, step: Step, install: &Confirmed) -> Result<(), StepError> {
+    async fn simulate(&self, step: Step) -> Result<(), StepError> {
         time::sleep(self.timing.step).await;
-        self.failure_at(step, None, install)
+        self.failure_at(step, None)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "each argument is a separate input of one call and no subset of them is passed around together"
-    )]
     async fn simulate_progress(
         &self,
         step: Step,
-        install: &Confirmed,
         length: Duration,
         total: u64,
         progress: ProgressSink<'_>,
@@ -159,18 +154,13 @@ impl FixtureSteps {
         for tick in 1..=ticks {
             time::sleep(self.timing.tick).await;
             let done = share(total, tick, ticks);
-            self.failure_at(step, Some(share(PERCENT, tick, ticks)), install)?;
+            self.failure_at(step, Some(share(PERCENT, tick, ticks)))?;
             progress(Progress { done, total });
         }
         Ok(())
     }
 
-    fn failure_at(
-        &self,
-        step: Step,
-        percent: Option<u64>,
-        install: &Confirmed,
-    ) -> Result<(), StepError> {
+    fn failure_at(&self, step: Step, percent: Option<u64>) -> Result<(), StepError> {
         let Some(fail) = self
             .fail
             .as_ref()
@@ -248,82 +238,70 @@ impl InstallSteps for FixtureSteps {
         Some(TypableSet::printable_ascii().with(beyond))
     }
 
-    async fn preflight(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.simulate(Step::Preflight, install).await
+    async fn preflight(&self, _: &Confirmed) -> Result<(), StepError> {
+        self.simulate(Step::Preflight).await
     }
 
-    async fn shrink(
-        &self,
-        install: &Confirmed,
-        progress: ProgressSink<'_>,
-    ) -> Result<(), StepError> {
+    async fn shrink(&self, _: &Confirmed, progress: ProgressSink<'_>) -> Result<(), StepError> {
         let length = self.timing.shrink;
-        self.simulate_progress(Step::Shrink, install, length, PERCENT, progress)
+        self.simulate_progress(Step::Shrink, length, PERCENT, progress)
             .await
     }
 
-    async fn partition(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.simulate(Step::Partition, install).await
+    async fn partition(&self, _: &Confirmed) -> Result<(), StepError> {
+        self.simulate(Step::Partition).await
     }
 
-    async fn format(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.simulate(Step::Format, install).await
+    async fn format(&self, _: &Confirmed) -> Result<(), StepError> {
+        self.simulate(Step::Format).await
     }
 
     async fn write_image(
         &self,
-        install: &Confirmed,
+        _: &Confirmed,
         progress: ProgressSink<'_>,
     ) -> Result<(), StepError> {
         let (length, total) = (self.timing.copy, self.timing.copy_bytes);
-        self.simulate_progress(Step::WriteImage, install, length, total, progress)
+        self.simulate_progress(Step::WriteImage, length, total, progress)
             .await
     }
 
-    async fn enrol_keys(
-        &self,
-        install: &Confirmed,
-        _passphrase: &Secret,
-    ) -> Result<Secret, StepError> {
-        self.simulate(Step::Keys, install).await?;
+    async fn enrol_keys(&self, _: &Confirmed, _passphrase: &Secret) -> Result<Secret, StepError> {
+        self.simulate(Step::Keys).await?;
         Ok(Secret::new(self.recovery_key.clone()))
     }
 
     async fn replace_passphrase(
         &self,
-        install: &Confirmed,
+        _: &Confirmed,
         _old: &Secret,
         _new: &Secret,
     ) -> Result<(), StepError> {
-        self.simulate(Step::Keys, install).await
+        self.simulate(Step::Keys).await
     }
 
-    async fn apply_answers(
-        &self,
-        install: &Confirmed,
-        _answers: &FinalAnswers,
-    ) -> Result<(), StepError> {
-        self.simulate(Step::ApplyAnswers, install).await
+    async fn apply_answers(&self, _: &Confirmed, _answers: &FinalAnswers) -> Result<(), StepError> {
+        self.simulate(Step::ApplyAnswers).await
     }
 
-    async fn machine_packages(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.simulate(Step::MachinePackages, install).await
+    async fn machine_packages(&self, _: &Confirmed) -> Result<(), StepError> {
+        self.simulate(Step::MachinePackages).await
     }
 
-    async fn boot_setup(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.simulate(Step::BootSetup, install).await
+    async fn boot_setup(&self, _: &Confirmed) -> Result<(), StepError> {
+        self.simulate(Step::BootSetup).await
     }
 
-    async fn checks(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.simulate(Step::Checks, install).await
+    async fn checks(&self, _: &Confirmed) -> Result<(), StepError> {
+        self.simulate(Step::Checks).await
     }
 
-    async fn firmware_entry(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.simulate(Step::FirmwareEntry, install).await
+    async fn firmware_entry(&self, _: &Confirmed) -> Result<(), StepError> {
+        self.simulate(Step::FirmwareEntry).await
     }
 
-    async fn finalize(&self, install: &Confirmed) -> Result<(), StepError> {
-        self.simulate(Step::Finalize, install).await
+    async fn finalize(&self, _: &Confirmed) -> Result<(), StepError> {
+        self.simulate(Step::Finalize).await
     }
 
     async fn roll_back(&self, install: &Confirmed) -> Result<DiskEffect, StepError> {

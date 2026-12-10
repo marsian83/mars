@@ -18,6 +18,7 @@ pub(super) struct WatchPoints {
     unfinished: bool,
     failed: bool,
     repairing: bool,
+    before_confirm: bool,
 }
 
 const ASKED_IN_ORDER: [(Step, &[Need]); 5] = [
@@ -61,6 +62,7 @@ impl Flow {
             unfinished: self.engine.phase() == Some(Phase::Unfinished),
             failed: self.failed(),
             repairing: self.repairing(),
+            before_confirm: self.before_confirm(),
         }
     }
 
@@ -115,7 +117,7 @@ impl Flow {
             self.follow_repair(was.repairing);
             return;
         }
-        if self.locked && self.before_confirm() {
+        if self.locked && self.before_confirm() && !was.before_confirm {
             self.place();
             return;
         }

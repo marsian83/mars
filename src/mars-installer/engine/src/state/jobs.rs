@@ -219,6 +219,10 @@ async fn check_shrink<S: InstallSteps>(
     });
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the terminal job needs the steps, the unlocked Mars and its close signal, plus the requester, run and sink its events go to"
+)]
 async fn open_terminal<S: RepairSteps>(
     steps: &S,
     mars: &UnlockedMars,

@@ -87,6 +87,10 @@ pub enum Request {
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "t", rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a message is built, serialised and dropped at once, never kept in bulk"
+)]
 pub enum EngineMsg {
     Reply {
         id: u64,

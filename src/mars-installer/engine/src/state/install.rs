@@ -333,12 +333,11 @@ impl Install {
             }
             Event::Powered { requester, result } => {
                 self.waiting = None;
-                match requester {
-                    Some(requester) => vec![reply_with(requester, &result)],
-                    None => {
-                        self.restart_failed(result);
-                        Vec::new()
-                    }
+                if let Some(requester) = requester {
+                    vec![reply_with(requester, &result)]
+                } else {
+                    self.restart_failed(result);
+                    Vec::new()
                 }
             }
             Event::JobEnded { group } => {

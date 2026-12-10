@@ -51,6 +51,9 @@ mod tests {
         assert_eq!(Options::parse(&words("--socket")), Err(UsageError));
         assert_eq!(Options::parse(&words("--sock x")), Err(UsageError));
         assert_eq!(Options::parse(&words("--data x")), Err(UsageError));
-        assert_eq!(Options::parse(&words("--socket a --socket b")), Err(UsageError));
+        assert_eq!(
+            Options::parse(&words("--socket a --socket b")),
+            Err(UsageError)
+        );
     }
 }

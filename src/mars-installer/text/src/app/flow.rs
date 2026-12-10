@@ -249,10 +249,7 @@ impl Flow {
 
     #[must_use]
     pub(super) fn offers_cancel(&self) -> bool {
-        let failure_offers = self.failed()
-            && self
-                .failure_actions()
-                .contains(&ErrorAction::Cancel);
+        let failure_offers = self.failed() && self.failure_actions().contains(&ErrorAction::Cancel);
         failure_offers || (self.locked && !self.failed() && self.engine.can_cancel())
     }
 
@@ -365,5 +362,12 @@ impl Flow {
 
     pub(super) fn show_refusal(&mut self, refused: Option<&RequestRefusal>) {
         self.problem = refused.map(words::reply_words);
+    }
+}
+
+#[cfg(test)]
+impl Flow {
+    pub(crate) fn account(&self) -> &AccountForm {
+        &self.account
     }
 }

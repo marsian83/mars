@@ -39,7 +39,10 @@ impl Flow {
     }
 
     fn refill_language(&mut self) {
-        let Some(locale) = self.engine.answer_values().and_then(|values| values.locale.as_deref())
+        let Some(locale) = self
+            .engine
+            .answer_values()
+            .and_then(|values| values.locale.as_deref())
         else {
             return;
         };
@@ -54,7 +57,10 @@ impl Flow {
     }
 
     fn refill_keyboard(&mut self) {
-        let Some(held) = self.engine.answer_values().and_then(|values| values.keyboard.as_ref())
+        let Some(held) = self
+            .engine
+            .answer_values()
+            .and_then(|values| values.keyboard.as_ref())
         else {
             return;
         };
@@ -99,7 +105,11 @@ impl Flow {
     }
 
     fn refill_zone(&mut self) {
-        let Some(zone) = self.engine.answer_values().and_then(|values| values.zone.clone()) else {
+        let Some(zone) = self
+            .engine
+            .answer_values()
+            .and_then(|values| values.zone.clone())
+        else {
             return;
         };
         self.zone.chosen = zone;
@@ -107,11 +117,19 @@ impl Flow {
     }
 
     fn refill_look(&mut self) {
-        let Some(theme) = self.engine.answer_values().and_then(|values| values.theme.as_deref())
+        let Some(theme) = self
+            .engine
+            .answer_values()
+            .and_then(|values| values.theme.as_deref())
         else {
             return;
         };
-        if let Some(at) = self.catalog.themes.iter().position(|known| known.id == theme) {
+        if let Some(at) = self
+            .catalog
+            .themes
+            .iter()
+            .position(|known| known.id == theme)
+        {
             self.look.at = at;
         }
     }

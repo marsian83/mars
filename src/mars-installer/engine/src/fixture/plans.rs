@@ -25,10 +25,10 @@ use crate::plan::TableSeen;
 use crate::plan::plan_whole_disk;
 use crate::scan::DeviceNumber;
 use crate::scan::ScannedDisk;
+use crate::scan::XBOOTLDR_TYPE;
 use crate::state::PlanRefusal;
 use crate::state::PlanRequest;
 use crate::state::ShrinkBounds;
-use crate::scan::XBOOTLDR_TYPE;
 use crate::units;
 use crate::units::MIB;
 

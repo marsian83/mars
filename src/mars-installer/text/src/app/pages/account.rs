@@ -236,7 +236,9 @@ impl Flow {
             line: account::LINE.to_owned(),
             rows,
             hints: vec![Hint::new(keys::TAB, keys::NEXT_FIELD)],
-            next: Some(Hint::new(keys::ENTER, common::NEXT).on_if(form.complete(self.account_kept()))),
+            next: Some(
+                Hint::new(keys::ENTER, common::NEXT).on_if(form.complete(self.account_kept())),
+            ),
             ..Page::default()
         }
     }

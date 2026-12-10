@@ -52,12 +52,12 @@ fn theme_of(id: &str, text: &str) -> Option<CatalogTheme> {
             continue;
         }
         if let Some(header) = line.strip_prefix('[') {
-            section = header
+            header
                 .split(']')
                 .next()
                 .unwrap_or_default()
                 .trim()
-                .to_owned();
+                .clone_into(&mut section);
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {

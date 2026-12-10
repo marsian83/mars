@@ -67,13 +67,13 @@ impl LiveSteps {
         opened_on: VtSink<'_>,
         close: TerminalClose,
     ) -> Result<(), StepError> {
-        let switch = ConsoleSwitch::open().map_err(console_failed)?;
-        let consoles = switch.consoles().map_err(console_failed)?;
+        let switch = ConsoleSwitch::open().map_err(|error| console_failed(&error))?;
+        let consoles = switch.consoles().map_err(|error| console_failed(&error))?;
         let vt = consoles
             .first_free_from(FIRST_TERMINAL_VT)
             .ok_or_else(|| refused(ErrorCode::ToolFailed, "every console is in use".to_owned()))?;
         let screen = u8::try_from(vt).expect("a console number below 16 fits a byte");
-        let tty = console::open_vt(vt).map_err(console_failed)?;
+        let tty = console::open_vt(vt).map_err(|error| console_failed(&error))?;
         let shown = ConsoleShown {
             switch,
             back_to: consoles.active,
@@ -81,7 +81,7 @@ impl LiveSteps {
         let scope = scope_name(vt);
         let mut child = shell_command(target, &tty, &scope)
             .and_then(|mut command| command.spawn())
-            .map_err(console_failed)?;
+            .map_err(|error| console_failed(&error))?;
         let end = match shown.switch.activate(vt) {
             Ok(()) => {
                 self.log.line(&format!(
@@ -115,7 +115,7 @@ impl LiveSteps {
                 ErrorCode::ToolFailed,
                 format!("waiting for the shell on console {vt}: {error}"),
             )),
-            ShellEnd::NotShown(error) => Err(console_failed(error)),
+            ShellEnd::NotShown(error) => Err(console_failed(&error)),
         };
         ended.and(stopped)
     }
@@ -132,7 +132,7 @@ impl LiveSteps {
     }
 }
 
-fn console_failed(error: io::Error) -> StepError {
+fn console_failed(error: &io::Error) -> StepError {
     refused(
         ErrorCode::ToolFailed,
         format!("opening a console for the terminal: {error}"),

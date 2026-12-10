@@ -273,7 +273,7 @@ mod tests {
     fn a_check_unit_that_ended_without_a_result_is_a_failed_check() {
         let out = tempfile::tempdir().unwrap();
         assert_eq!(
-            wait_with(out.path(), UnitState::Ended, Duration::from_secs(60)),
+            wait_with(out.path(), UnitState::Ended, Duration::from_mins(1)),
             not_checked(MediumFault::CheckNotRun)
         );
     }
@@ -297,7 +297,7 @@ mod tests {
         let passed = MediumResult::Passed { files: 3, bytes: 9 };
         result_file::write_result(out.path(), RESULT_FILE, &passed).unwrap();
         assert_eq!(
-            wait_with(out.path(), UnitState::Ended, Duration::from_secs(60)),
+            wait_with(out.path(), UnitState::Ended, Duration::from_mins(1)),
             passed
         );
     }

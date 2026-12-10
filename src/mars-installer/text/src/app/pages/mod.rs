@@ -44,7 +44,6 @@ use crate::draw::Tone;
 use crate::input::Key;
 use crate::words;
 use crate::words::common;
-use crate::words::finish;
 use crate::words::keys;
 
 const SPINNER: [char; 4] = ['-', '\\', '|', '/'];
@@ -157,7 +156,8 @@ impl Flow {
             page.hints.push(Hint::new(keys::ESCAPE, common::BACK));
         }
         if self.offers_cancel() && !self.page_takes_escape() {
-            page.hints.push(Hint::new(keys::CANCEL, finish::CANCEL));
+            page.hints
+                .push(Hint::new(keys::CANCEL, words::finish::CANCEL));
         }
         if self.busy()
             && let Some(next) = &mut page.next

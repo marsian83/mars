@@ -85,11 +85,9 @@ impl Flow {
             rows,
             picture: key.map(qr_rows).unwrap_or_default(),
             hints: vec![Hint::new(keys::SPACE, keys::TICK)],
-            next: Some(
-                Hint::new(keys::ENTER, common::NEXT).on_if(
-                    !self.needs(Need::RecoveryKeySaved) || (key.is_some() && self.recovery.saved),
-                ),
-            ),
+            next: Some(Hint::new(keys::ENTER, common::NEXT).on_if(
+                !self.needs(Need::RecoveryKeySaved) || (key.is_some() && self.recovery.saved),
+            )),
             ..Page::default()
         }
     }
