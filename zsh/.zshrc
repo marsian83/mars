@@ -127,7 +127,7 @@ add-zsh-hook precmd _mars_theme_zsh
 source $ZSH/oh-my-zsh.sh
 
 # User configuration
-export PATH="$HOME/.local/share/mars/bin:$PATH"
+export PATH="${MARS_PREFIX:-/usr}/lib/mars/bin:$PATH"
 # export MANPATH="/usr/local/man:$MANPATH"
 
 # You may need to manually set your language environment
@@ -192,4 +192,4 @@ export PATH="$CRE_INSTALL/bin:$PATH"
 
 # Builds (cargo, cmake, make, ninja, makepkg) run in background.slice so the desktop stays smooth
 # while they work: last, so it is ahead of ~/.cargo/bin
-export PATH="$HOME/.local/share/mars/shims:$PATH"
+export PATH="${MARS_PREFIX:-/usr}/lib/mars/shims:$PATH"

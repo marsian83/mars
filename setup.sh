@@ -5,6 +5,9 @@ if [ "$EUID" -eq 0 ]; then
   echo "setup.sh: run it as your user, without sudo (it asks for sudo itself when needed)" >&2
   exit 1
 fi
+# A machine run from this checkout runs Mars from a dev prefix (docs/INSTALL-LAYOUT.md): this
+# checkout's files and scripts linked there, its programs what the builds below install there
+export MARS_PREFIX=$HOME/.local/share/mars/dev
 
 # One run at a time: pressing SUPER+SHIFT+R again while it runs just says so. flock holds
 # the lock and -o keeps it out of this script's children, so a daemon started below
@@ -20,35 +23,19 @@ if [ -z "$MARS_SETUP_LOCKED" ]; then
   [ $status = 75 ] || exit $status
   # already running: bring its sheet back (hidden with Esc?)
   if kill -0 "$(cat "$running" 2>/dev/null)" 2>/dev/null; then
-    ~/.local/bin/mars-shell-send open setup 2>/dev/null
+    "$MARS_PREFIX/bin/mars-shell-send" open setup 2>/dev/null
     exit 75
   fi
   if [ -t 0 ]; then
     echo "setup.sh: waiting for a build to finish"
   else
-    ~/.local/bin/mars-shell-send send setup step "$(date +%s)" "Waiting for a build to finish" 2>/dev/null
+    "$MARS_PREFIX/bin/mars-shell-send" send setup step "$(date +%s)" "Waiting for a build to finish" 2>/dev/null
   fi
   MARS_SETUP_LOCKED=1 exec flock -o "$lock" "$(readlink -f "$0")" "$@"
 fi
 unset MARS_SETUP_LOCKED # (or a daemon started below would hand it to a later run)
 echo $$ >"$running"
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
-# A machine new to Mars has no state folder yet: checked before anything below makes one. Its
-# first login opens the Welcome; with no welcome.json (every machine set up before it) it never
-# shows. Written here, so a first run stopped part way still has it. It also starts with
-# dictation off: nothing of it downloads until it is turned on (the Welcome, its window, or
-# Settings > Activity). A settings.toml that already has a [features] table keeps its own.
-mars_state=${XDG_STATE_HOME:-$HOME/.local/state}/mars
-if [ ! -d "$mars_state" ]; then
-  mkdir -p "$mars_state"
-  echo '{"stage":"first"}' >"$mars_state/welcome.json"
-  mars_settings=~/.config/mars/settings.toml
-  if ! grep -qx '\[features\]' "$mars_settings" 2>/dev/null; then
-    mkdir -p "${mars_settings%/*}"
-    [ -s "$mars_settings" ] && echo >>"$mars_settings"
-    printf '[features]\noff = ["dictation"]\n' >>"$mars_settings"
-  fi
-fi
 
 # Keeping a second machine current is `git pull` + SUPER+SHIFT+R (this script), so
 # everything a change needs has to happen here: packages, system files, builds,
@@ -72,7 +59,7 @@ notifier_up() {
 # sheet VERB [TEXT]: tell the sheet (step, pause, done, problems). Straight to the shell's
 # socket, never through `mars-shell`: with nothing listening (mid-restart) that would start
 # the shell and wait for it. No shell, no sheet; the run doesn't wait for one.
-send=~/.local/bin/mars-shell-send
+send=$MARS_PREFIX/bin/mars-shell-send
 sheet() {
   [ -t 0 ] || [ ! -x "$send" ] || "$send" send setup "$1" "$epoch" "${@:2}" 2>/dev/null
   return 0
@@ -111,6 +98,32 @@ if [ -d projects ]; then
   mkdir -p ~/.cache/mars
   mv projects ~/.cache/mars/old-projects-"$(date +%Y%m%d-%H%M%S)"
 fi
+
+# ── The dev prefix ──
+# tools/install dev-install (make dev-install): this checkout's files and scripts linked into
+# MARS_PREFIX, and what the session reads from home (units rendered from their templates, the
+# D-Bus files, environment.d). First, before anything below writes ~/.local/state/mars.
+# systemd ignores a drop-in dir that is itself a symlink (an older stow made some): real ones
+# first, so what is rendered or linked into them lands in home, not in this checkout.
+for src in mars/.config/systemd/user/*.d ghostty/.config/systemd/user/*.d; do
+  d=~/.config/systemd/user/${src##*/}
+  [ -L "$d" ] && rm "$d"
+  mkdir -p "$d"
+done
+# setup.sh used to copy FileManager1's activation file into home; mars-first-login links it now
+fm1=~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service
+[ -f "$fm1" ] && [ ! -L "$fm1" ] && grep -qsx 'SystemdService=mars-core.service' "$fm1" && rm "$fm1"
+# A machine set up before mars-first-login has a monitors.lua (or the older monitors.conf):
+# looked at before it makes one (the pointer speed below)
+set_up_before=0
+[ -e ~/.config/hypr/monitors.lua ] || [ -e ~/.config/hypr/monitors.conf ] && set_up_before=1
+if ! out=$(PREFIX=$MARS_PREFIX tools/install dev-install 2>&1); then
+  problem "the dev prefix wasn't laid out" "$(tail -n 3 <<<"$out")"
+fi
+[ -n "$out" ] && echo "$out" >&2
+# What an account keeps of its own, made where missing (as at each login, by its unit): the
+# Hyprland files, the Welcome and dictation-off for an account new to Mars, the D-Bus names
+mars/.local/share/mars/libexec/mars-first-login
 
 # ── AUR packages ──
 # packages.txt "aur:" lines that aren't installed: pacman can't fetch them, so build them
@@ -226,6 +239,9 @@ if [ ${#aur_todo[@]} -eq 0 ] || pacman -T "${aur_todo[@]}" >/dev/null; then
   done
 fi
 
+# mars-theme renders mars-shell's springs too (share/mars/feels.json, mars-shell's to install)
+make -s -C src/mars-shell install-data PREFIX="$MARS_PREFIX" ||
+  problem "mars-shell's data didn't install" "make -C src/mars-shell install-data"
 # Render the chosen theme scheme first: the configs stowed below import its output.
 if ! err=$(./mars/.local/share/mars/bin/mars-theme render 2>&1 >/dev/null); then
   echo "$err" >&2
@@ -237,10 +253,10 @@ if ! err=$(./mars/.local/share/mars/bin/mars-theme gsettings 2>&1 >/dev/null); t
   problem "GTK fonts not set" "$err"
 fi
 
-# The session's variables (uwsm/env, PATH aside) as NAME=VALUE lines, shell-quoted
+# The session's variables (the uwsm env file, PATH aside) as NAME=VALUE lines, shell-quoted
 uwsm_env() (
-  . ./uwsm/.config/uwsm/env
-  for v in $(grep -oP '^export \K\w+' uwsm/.config/uwsm/env | grep -vx PATH); do
+  . <(sed "s|@MARS_PREFIX@|$MARS_PREFIX|g" uwsm/.config/uwsm/env.in)
+  for v in $(grep -oP '^export \K\w+' uwsm/.config/uwsm/env.in | grep -vx PATH); do
     printf '%s=%q\n' "$v" "${!v}"
   done
 )
@@ -289,20 +305,21 @@ build() { # build "FAILURE MESSAGE" CMD...
   build_pids+=($!)
   build_msgs+=("$msg")
 }
+# Every build installs into the dev prefix (PREFIX=$MARS_PREFIX).
 # The Hyprland plugins (mars-press, -drag, -glide, -swipe, -hyprskeleton, -resize, -shake, -caret; every Makefile
-# that installs into ~/.local/share/mars/plugins); must exist before the reload below.
+# that installs into lib/mars/plugins); must exist before the reload below.
 # mars-hypr-plugins.path runs the same script after a Hyprland update that skipped this.
 build "the Hyprland plugins failed to build" mars/.local/share/mars/bin/mars-hypr-plugins build
 # mars-shell-send: how keys and scripts reach the shell in ~1 ms
-build "mars-shell-send failed to build" make -s -C src/mars-shell-send install
+build "mars-shell-send failed to build" make -s -C src/mars-shell-send install PREFIX="$MARS_PREFIX"
 # mars-gio-launch: apps GLib starts (GTK apps opening links and files, the desktop portal)
-# get a scope of their own and a launch card; uwsm/env points GIO_LAUNCH_DESKTOP at it
-build "mars-gio-launch failed to build" make -s -C src/mars-gio-launch install
+# get a scope of their own and a launch card; the uwsm env file points GIO_LAUNCH_DESKTOP at it
+build "mars-gio-launch failed to build" make -s -C src/mars-gio-launch install PREFIX="$MARS_PREFIX"
 # mars-mount: connects a network share for the shell and answers its questions (login, a
 # new host's key) through mars-core, so gvfs keeps a remembered password itself
-build "mars-mount failed to build" make -s -C src/mars-mount install
+build "mars-mount failed to build" make -s -C src/mars-mount install PREFIX="$MARS_PREFIX"
 # mars-nightlight: the night light, fading the screen warmer on a schedule
-build "mars-nightlight failed to build" make -s -C src/mars-nightlight install
+build "mars-nightlight failed to build" make -s -C src/mars-nightlight install PREFIX="$MARS_PREFIX"
 # mars-camera: every camera, run by a system service (mars-camera.service) as its own user.
 # Built here into src/mars-camera/build; root/apply.sh installs that into /usr/lib/mars-camera
 # at the next run, in its password prompt. What the old user service left: its programs, and
@@ -364,8 +381,8 @@ feature_off() {
 }
 export -f feature_off
 
-# mars-shell (src/mars-shell): mars-core (Rust) and mars-ui (Qt Quick), installed into
-# ~/.local/bin, only when their source changed (or they aren't there). Several minutes the
+# mars-shell (src/mars-shell): mars-core (Rust) and mars-ui (Qt Quick), installed into the
+# prefix's bin, only when their source changed (or they aren't there). Several minutes the
 # first time, build trees in ~/.cache/mars; the shell starts at the end of the run, once
 # it's built. A failed build is tried again next run.
 shell_src=(src/mars-shell/Makefile src/mars-shell/core/Cargo.toml src/mars-shell/core/Cargo.lock
@@ -377,11 +394,13 @@ shell_src=(src/mars-shell/Makefile src/mars-shell/core/Cargo.toml src/mars-shell
   src/mars-shell/core/collections
   src/mars-shell/ui/CMakeLists.txt src/mars-shell/ui/feels.json src/mars-shell/ui/src src/mars-shell/ui/calculator
   src/mars-shell/ui/qml src/mars-shell/ui/shaders)
-if changed mars-shell-src "${shell_src[@]}" || [ ! -x ~/.local/bin/mars-ui ] || [ ! -x ~/.local/bin/mars-core ] ||
-  [ ! -x ~/.local/bin/mars-recolour ] || [ ! -x ~/.local/bin/mars-depth ] || [ ! -x ~/.local/bin/mars-cleanup ] ||
-  [ ! -x ~/.local/bin/mars-store ]; then
-  build "mars-shell failed to build" sh -c 'make -s -C src/mars-shell install || { rm -f "$0"; exit 1; }' \
-    "$stamps/mars-shell-src"
+shell_built=1
+for name in mars-ui mars-core mars-recolour mars-depth mars-cleanup mars-store; do
+  [ -x "$MARS_PREFIX/bin/$name" ] || shell_built=0
+done
+if changed mars-shell-src "${shell_src[@]}" || [ $shell_built = 0 ]; then
+  build "mars-shell failed to build" sh -c 'make -s -C src/mars-shell install PREFIX="$1" || { rm -f "$0"; exit 1; }' \
+    "$stamps/mars-shell-src" "$MARS_PREFIX"
 fi
 
 # Scratch build trees agents leave in ~/.cache/mars (one per task, 1-20 GB each, a few
@@ -451,43 +470,33 @@ stow -R zsh
 # build (~2 GB) and its logs
 rm -rf ~/.config/anyrun "$aur_cache/anyrun" "$aur_cache/anyrun.log" ~/.cache/anyrun-clip*
 
-# systemd ignores a drop-in dir that is itself a symlink, so make it real and let
-# stow link just the .conf inside (see ghostty/.config/systemd/user/*.service.d).
-# (systemd picks it up at the daemon-reload below.)
-d=~/.config/systemd/user/app-com.mitchellh.ghostty.service.d
-[ -L "$d" ] && rm "$d"
-mkdir -p "$d"
+# (the drop-in dirs stow links into were made real above; systemd reads them at the
+# daemon-reload below)
 stow -R ghostty
 stow -R foot
-# Same for every drop-in dir mars has: the screen-sharing portal's (it gives up after 5 quick
-# failures, as when Hyprland restarts under it) and the shell's CPU and memory shares.
-for src in mars/.config/systemd/user/*.d; do
-  d=~/.config/systemd/user/${src##*/}
-  [ -L "$d" ] && rm "$d"
-  mkdir -p "$d"
-done
 # mars-core's key and click stream keeps the volume core gives it (mars-core.conf there), and
 # other programs may add their own PipeWire client files, so the folder stays real.
 mkdir -p ~/.config/pipewire/client.conf.d
 # ~/.config/mars holds the theme mars-theme writes and the shell's settings beside the
 # night light's schedule, so it stays a real folder too.
 mkdir -p ~/.config/mars
-stow -R mars
+# Not the templates (NAME.in: dev-install renders them into home), nor the D-Bus files for names
+# other packages also serve (dev-install and mars-first-login link them from the prefix)
+mars_stow=(--ignore='\.in$' --ignore='dbus-1/services/org\.(freedesktop\.Notifications|gnome\.keyring\.[A-Za-z]+)\.service')
+stow -R "${mars_stow[@]}" mars
 killall -SIGUSR2 ghostty
 
 stow -R btop
 pkill -SIGUSR2 btop
 
 # hypr/input.lua once gave every machine a pointer speed of 0.3; it now reads it from
-# settings.toml's [input]. A machine set up before that (it has a monitors.lua, or the older
-# monitors.conf, before the step below makes one) keeps it, written once into [input] unless
-# that already has one; a new one starts on libinput's speed. Under the lock on ~/.config/mars
-# that mars-core takes for its writes; a settings.toml that doesn't parse is left alone and
-# tried again next run.
+# settings.toml's [input]. A machine set up before that (set_up_before, above) keeps it, written
+# once into [input] unless that already has one; a new one starts on libinput's speed. Under the
+# lock on ~/.config/mars that mars-core takes for its writes; a settings.toml that doesn't parse
+# is left alone and tried again next run.
 input_moved=${XDG_STATE_HOME:-$HOME/.local/state}/mars/input-moved
 if [ ! -e "$input_moved" ]; then
-  if [ ! -e ~/.config/hypr/monitors.lua ] && [ ! -e ~/.config/hypr/monitors.conf ] ||
-    python3 -I - ~/.config/mars <<'EOF'; then
+  if [ $set_up_before = 0 ] || python3 -I - ~/.config/mars <<'EOF'; then
 import fcntl, os, re, sys, tomllib
 folder = sys.argv[1]
 lock = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
@@ -530,111 +539,55 @@ EOF
   fi
 fi
 
-# Mars's Hyprland settings are read where they are, in this repo, through
-# ~/.local/share/mars/config/hypr: Hyprland through ~/.config/hypr/hyprland.lua, which only
-# requires them, and hypridle through its unit's drop-in. The rest of ~/.config/hypr is the
-# machine's or the user's (monitors.lua, idle-steps.conf, user.lua), and updates never write
-# into it.
-mars_hypr=~/.local/share/mars/config/hypr
-mkdir -p "${mars_hypr%/*}" ~/.config/hypr
-# Linked to this checkout when it isn't linked to one yet, or that one is gone (moved): running
-# this from another copy doesn't take the desktop's settings with it.
-if [ ! -e "$mars_hypr" ]; then
-  ln -sfn "$PWD/hypr/.config/hypr" "$mars_hypr"
-elif [ "$(readlink -f "$mars_hypr")" != "$PWD/hypr/.config/hypr" ]; then
-  echo "setup.sh: Hyprland's settings are read from $(readlink -f "$mars_hypr"), not from this copy" >&2
-fi
-hyprland_entry=~/.config/hypr/hyprland.lua
-entry_line='require(os.getenv("HOME") .. "/.local/share/mars/config/hypr/hyprland")'
-# Whole, then renamed over the old one: Hyprland reloads on each change in the folder, and a
-# reload never finds it half written or gone
-write_hyprland_entry() {
-  local entry
-  entry=$(mktemp ~/.config/hypr/.hyprland.lua.XXXXXX)
-  printf '%s\n' "-- Loads Mars's Hyprland settings. Your own lines go in user.lua next to this file." \
-    "$entry_line" >"$entry"
-  chmod 644 "$entry"
-  mv -fT "$entry" "$hyprland_entry"
-}
-if [ -L "$hyprland_entry" ] && [ "$(readlink -f "$hyprland_entry")" = "$PWD/hypr/.config/hypr/hyprland.lua" ]; then
-  # Once per machine: ~/.config/hypr held links into this repo (stow). The machine's own files
-  # among them (untracked here) become real files the same way, then the links go.
-  while IFS= read -r f; do
-    l=~/.config/hypr/$f
-    [ -L "$l" ] && [ "$(readlink -f "$l")" = "$PWD/hypr/.config/hypr/$f" ] || continue
-    copy=$(mktemp "${l%/*}/.${f##*/}.XXXXXX")
-    cp "$l" "$copy" && chmod 644 "$copy" && mv -fT "$copy" "$l" && rm "hypr/.config/hypr/$f"
-  done < <(git ls-files --others -- hypr/.config/hypr | sed 's|^hypr/.config/hypr/||')
-  write_hyprland_entry
-  stow -D hypr
-  find ~/.config/hypr -mindepth 1 -type d -empty -delete
-elif [ ! -e "$hyprland_entry" ] || grep -q 'AUTOGENERATED HYPRLAND CONFIG' "$hyprland_entry"; then
-  # none yet (or a link to nothing), or the stock one Hyprland writes when it starts and finds none
-  write_hyprland_entry
-elif ! grep -qF "$entry_line" "$hyprland_entry"; then
-  echo "setup.sh: ~/.config/hypr/hyprland.lua is your own and doesn't load Mars's settings" >&2
-fi
-[ -e ~/.config/hypr/user.lua ] || cat >~/.config/hypr/user.lua <<'EOF'
--- Your own Hyprland lines. They load after Mars's settings, so they win over them; a change
--- made in Settings or a new theme applies over them until Hyprland next loads its settings.
--- Mars's updates never change this file. See https://wiki.hypr.land/ for what goes here.
-EOF
-
-# monitors.lua is per machine (mars-core writes it from Settings > Arrangement). A machine set
-# up before Hyprland 0.57 has its monitor= lines in monitors.conf instead: carry them over.
-# Otherwise start on a plain default.
-if [ ! -e ~/.config/hypr/monitors.lua ]; then
-  python3 - ~/.config/hypr/monitors.conf >~/.config/hypr/monitors.lua <<'EOF'
-import sys
-print("-- Per machine, not in git. mars-core rewrites this from Settings > Arrangement.")
-rules = []
-try:
-    for line in open(sys.argv[1]):
-        key, _, value = line.split("#")[0].partition("=")
-        if key.strip() == "monitor" and value.strip():
-            rules.append([f.strip() for f in value.split(",")])
-except OSError:
-    pass
-for f in rules or [["", "preferred", "auto", "auto"]]:
-    if len(f) > 1 and f[1] == "disable":
-        print(f'hl.monitor({{ output = "{f[0]}", disabled = true }})')
-        continue
-    fields = dict(zip(["output", "mode", "position", "scale"], f[:4]))
-    fields.update(zip(f[4::2], f[5::2]))  # trailing key, value pairs: vrr, mirror, transform, ...
-    def lua(v):
-        try:
-            float(v)
-            return v
-        except ValueError:
-            return f'"{v}"'
-    print("hl.monitor({ " + ", ".join(f"{k} = {lua(v)}" for k, v in fields.items()) + " })")
-EOF
-fi
-# hypridle's steps are per machine too (untracked): mars-core rewrites them from Settings >
-# Lock & Sleep at its start, but a core that only observes never does, and a file with no
-# steps never locks. A new file gets the default steps from mars-core itself; before the first
-# build has installed it, a stand-in line that the run swaps for them once the build is done.
+# hypridle's steps: one mars-first-login made before mars-core was built is a stand-in line, which
+# becomes the default steps from mars-core itself once the build below is done (a file with no
+# steps never locks)
 idle_steps=~/.config/hypr/idle-steps.conf
 idle_stand_in='# Per machine, not in git. setup.sh writes the default steps here once mars-core is built.'
 default_idle_steps() { # true when it wrote them
-  { [ ! -e "$idle_steps" ] || [ "$(cat "$idle_steps")" = "$idle_stand_in" ]; } &&
-    [ -x ~/.local/bin/mars-core ] &&
-    ~/.local/bin/mars-core --print-idle-steps >"$tmp/idle-steps" &&
+  [ "$(cat "$idle_steps" 2>/dev/null)" = "$idle_stand_in" ] &&
+    [ -x "$MARS_PREFIX/bin/mars-core" ] &&
+    "$MARS_PREFIX/bin/mars-core" --print-idle-steps >"$tmp/idle-steps" &&
     mv -f "$tmp/idle-steps" "$idle_steps"
 }
-default_idle_steps || [ -e "$idle_steps" ] || echo "$idle_stand_in" >"$idle_steps"
 
-stow -R mars
-# A service deleted upstream leaves its enable link (absolute, into this repo) dangling:
-# stop it and drop the link.
-find ~/.config/systemd/user -xtype l -lname "$PWD/*" | while read -r l; do
-  systemctl --user stop "${l##*/}" 2>/dev/null
-  rm "$l"
+# Links stow made to files since deleted or renamed upstream (a unit now a NAME.in template,
+# uwsm's env): stow -R only looks at the files a package still has. Only links into the package.
+for pkg in zsh ghostty foot mars btop uwsm vscode electron; do
+  while IFS= read -r -d '' dir; do
+    target=$HOME${dir#"$pkg"}
+    [ -d "$target" ] || continue
+    while IFS= read -r -d '' l; do
+      [[ $(readlink -m "$l") == "$PWD/$pkg/"* ]] && rm "$l"
+    done < <(find "$target" -maxdepth 1 -xtype l -print0)
+  done < <(find "$pkg" -type d -print0)
 done
+rmdir ~/.config/uwsm 2>/dev/null
+# An enable link is absolute, into this checkout when the unit file was stow's: dangling once
+# that file went. A unit now rendered from a template (dev-install wrote it into
+# ~/.config/systemd/user) is enabled again below on that file; a unit deleted upstream is
+# stopped. Either way the link goes.
+reenable=()
+while IFS= read -r -d '' l; do
+  unit=${l##*/}
+  case $unit in
+    *@*.*) unit_file=${unit%%@*}@.${unit##*.} ;;
+    *) unit_file=$unit ;;
+  esac
+  if [ -e ~/.config/systemd/user/"$unit_file" ]; then
+    [[ ${l%/*} == *.wants || ${l%/*} == *.requires ]] && reenable+=("$unit")
+  else
+    systemctl --user stop "$unit" 2>/dev/null
+  fi
+  rm "$l"
+done < <(find ~/.config/systemd/user -xtype l -lname "$PWD/*" -print0)
 # mars-portal (gone: mars-core's portal module serves its name now) was started by D-Bus, not
 # enabled, so the loop above doesn't see it: stop one still holding the name
 systemctl --user -q is-active mars-portal.service && systemctl --user stop mars-portal.service
 systemctl --user daemon-reload
+[ ${#reenable[@]} -gt 0 ] && systemctl --user enable "${reenable[@]}"
+# Makes an account's own files where missing, at each login before the session (setup.sh ran it above)
+systemctl --user enable mars-first-login.service
 # The shell is mars-core.service + mars-ui.service (src/mars-shell). They are enabled here
 # and started at the end of the run, once the build has installed them. reset-failed: after a
 # fix, start them again even if they gave up earlier.
@@ -674,7 +627,7 @@ feature_off clipboard || systemctl --user enable --now mars-clipboard.service
 # Ghostty runs as a service per window group: enable it, but don't start a window
 systemctl --user enable app-com.mitchellh.ghostty.service 2>/dev/null
 # hypridle reads its config at start
-changed hypridle hypr/.config/hypr/hypridle.conf mars/.config/systemd/user/hypridle.service.d && systemctl --user try-restart hypridle.service
+changed hypridle hypr/.config/hypr/hypridle.conf ~/.config/systemd/user/hypridle.service.d && systemctl --user try-restart hypridle.service
 # mars-dictate.service waits for its install (src/mars-dictate/install.sh, a unit so that
 # switching dictation off stops it and each login resumes it): its venv and ~5 GB of models
 # the first time (minutes), then one GPU compile; a second when nothing changed. Its progress
@@ -712,7 +665,7 @@ changed mars-dictate src/mars-dictate/mars_dictate && ! feature_off dictation &&
 # Every feature's service lives in its own slice (app-mars\x2dFEATURE.slice beside its unit
 # file). A running service moves into a new slice only when it restarts: do that once, when its
 # unit file or its slice file changed (the daemon-reload above has read them).
-units=mars/.config/systemd/user
+units=~/.config/systemd/user
 moved_to_slice() { # moved_to_slice FEATURE UNIT_FILE UNIT...
   local feature=$1 file=$2
   shift 2
@@ -732,46 +685,26 @@ moved_to_slice clipboard mars-clipboard.service mars-clipboard.service
 # mars-core's portal module makes running GTK 4 apps take up new theme colours:
 # xdg-desktop-portal asks it for settings (mars/.config/xdg-desktop-portal), but reads which
 # backends to ask only when it starts. (A screen share running right then stops.)
-if changed xdg-portal-config ~/.config/xdg-desktop-portal ~/.local/share/xdg-desktop-portal; then
+if changed xdg-portal-config ~/.config/xdg-desktop-portal ~/.local/share/xdg-desktop-portal "$MARS_PREFIX/share/xdg-desktop-portal"; then
   systemctl --user try-restart xdg-desktop-portal.service
 fi
-# "Show in folder" from other apps reaches the explorer through org.freedesktop.FileManager1
-# (mars/.local/share/mars/dbus). The user-level activation file shadows every other file
-# manager's, so it is there only while settings.toml leaves [files] file_manager on (read as
-# mars-core reads it: anything but a plain false in a [files] table is on, an inline
-# `files = {..}` too). Off, mars-core never takes the name, and a request must start the
-# other file manager instead of waiting on mars-core.
-fm1=~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service
-if python3 -I - ~/.config/mars/settings.toml <<'EOF'; then
-import re, sys, tomllib
-try:
-    text = open(sys.argv[1], encoding="utf-8").read()
-    files = tomllib.loads(text).get("files")
-except (OSError, ValueError):
-    sys.exit(1)
-root_keys = re.split(r"(?m)^\s*\[", text, maxsplit=1)[0]
-inline = re.search(r"""(?m)^\s*(files|"files"|'files')\s*=""", root_keys)
-sys.exit(0 if isinstance(files, dict) and not inline and files.get("file_manager") is False else 1)
-EOF
-  grep -qsx 'SystemdService=mars-core.service' "$fm1" && rm "$fm1"
-else
-  mkdir -p "${fm1%/*}"
-  cmp -s mars/.local/share/mars/dbus/org.freedesktop.FileManager1.service "$fm1" ||
-    cp mars/.local/share/mars/dbus/org.freedesktop.FileManager1.service "$fm1"
-fi
+# "Show in folder" from other apps reaches the explorer through org.freedesktop.FileManager1:
+# mars-first-login (run above) links its activation file while settings.toml leaves [files]
+# file_manager on, and takes it away when off. The bus rereads activation files when told to.
 if changed file-manager1-activation "$fm1"; then
   gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
     --method org.freedesktop.DBus.ReloadConfig >/dev/null || rm -f "$stamps/file-manager1-activation"
 fi
 # gnome-keyring's password prompts are mars-core's (module keyring): its activation files
-# (mars/.local/share/dbus-1/services) shadow gcr-prompter's once the bus rereads them
-if changed keyring-prompter-activation mars/.local/share/dbus-1/services/org.gnome.keyring.*.service; then
+# (linked from share/mars/dbus) shadow gcr-prompter's once the bus rereads them
+services=${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services
+if changed keyring-prompter-activation "$services"/org.gnome.keyring.*.service; then
   gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
     --method org.freedesktop.DBus.ReloadConfig >/dev/null || rm -f "$stamps/keyring-prompter-activation"
 fi
-# The Calculator starts on the session bus (mars/.local/share/dbus-1/services): the bus reads
-# a new or changed activation file only when told to
-if changed calculator-activation mars/.local/share/dbus-1/services/com.marslinux.calculator.service; then
+# The Calculator starts on the session bus (its activation file rendered into home): the bus
+# reads a new or changed activation file only when told to
+if changed calculator-activation "$services"/com.marslinux.calculator.service; then
   gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
     --method org.freedesktop.DBus.ReloadConfig >/dev/null || rm -f "$stamps/calculator-activation"
 fi
@@ -850,12 +783,18 @@ pkill -f 'mars-osd --daemon'
 # be running: stop it, and mars-shell's takes over
 pkill -f '^/usr/lib/polkit-kde-authentication-agent-1'
 
-stow -R uwsm
-# uwsm loads env at login; hand its exports to the running session now, so services
-# (mars-shell) and the apps they start get them without logging out. mars-shell is
-# restarted further down when this changes.
+# uwsm loads its env file at login (share/uwsm/env-hyprland.d/50-mars, found through
+# XDG_DATA_DIRS, which environment.d/50-mars.conf points at the prefix); hand its exports to the
+# running session now, so services (mars-shell) and the apps they start get them without logging
+# out. mars-shell is restarted further down when this changes.
 eval "vars=($(uwsm_env))"
 systemctl --user set-environment "${vars[@]}"
+# environment.d puts the prefix first on PATH from the next login; the running session's
+# services get it now
+prefix_path=$MARS_PREFIX/lib/mars/shims:$MARS_PREFIX/lib/mars/bin:$MARS_PREFIX/bin
+manager_path=$(systemctl --user show-environment | sed -n 's/^PATH=//p')
+[[ ":$manager_path:" == *":$MARS_PREFIX/bin:"* ]] ||
+  systemctl --user set-environment "PATH=$prefix_path${manager_path:+:$manager_path}"
 
 # waybar was replaced by mars-shell's bar (panels/bar), and then stood in for it while
 # mars-shell couldn't run (mars-bar-fallback.service, gone too): stop one still running,
@@ -867,7 +806,7 @@ rmdir ~/.config/waybar 2>/dev/null
 stow -R vscode
 stow -R electron
 
-# Zen: background tabs unload when memory runs low (mars/.local/share/mars/data/zen-user.js),
+# Zen: background tabs unload when memory runs low (share/mars/data/zen-user.js),
 # linked into every profile; read when Zen starts. A user.js of your own is left alone.
 for prefs in ~/.zen/*/prefs.js ~/.config/zen/*/prefs.js; do
   [ -e "$prefs" ] || continue
@@ -876,7 +815,7 @@ for prefs in ~/.zen/*/prefs.js ~/.config/zen/*/prefs.js; do
     echo "setup.sh: ${js/#$HOME/~} is your own, so Zen's memory settings aren't linked in" >&2
     continue
   fi
-  ln -sfn ~/.local/share/mars/data/zen-user.js "$js"
+  ln -sfn "$MARS_PREFIX/share/mars/data/zen-user.js" "$js"
 done
 
 # stow icons
@@ -894,9 +833,14 @@ fi
 default_idle_steps && systemctl --user try-restart hypridle.service
 # A rebuilt mars-caret or mars-nightlight replaces the file the running one was started from:
 # restart its unit on the new one.
-changed mars-caret ~/.local/bin/mars-caret && systemctl --user try-restart mars-caret.service
-changed mars-nightlight ~/.local/bin/mars-nightlight && ! feature_off nightlight &&
+changed mars-caret "$MARS_PREFIX/bin/mars-caret" && systemctl --user try-restart mars-caret.service
+changed mars-nightlight "$MARS_PREFIX/bin/mars-nightlight" && ! feature_off nightlight &&
   systemctl --user try-restart mars-nightlight.service
+# One started on a unit that names the prefix before its build there was done (the move to the
+# prefix restarts every feature's unit above) failed: start it now that its program is there
+systemctl --user reset-failed mars-caret.service mars-nightlight.service 2>/dev/null
+systemctl --user start mars-caret.service
+feature_off nightlight || systemctl --user start mars-nightlight.service
 changed mars-clamshell mars/.local/share/mars/bin/mars-clamshell &&
   systemctl --user try-restart mars-clamshell.service
 
@@ -906,21 +850,89 @@ changed mars-clamshell mars/.local/share/mars/bin/mars-clamshell &&
 # file: plugins built for the new one refuse to load into the old one.
 # This session's Hyprland, not another one running beside it (a plugin test rig)
 hypr_pid=$(head -1 "${XDG_RUNTIME_DIR:-/run/user/$UID}/hypr/${HYPRLAND_INSTANCE_SIGNATURE:-none}/hyprland.lock" 2>/dev/null)
+hypr_current=0
+[ -n "$hypr_pid" ] && [ "$(readlink "/proc/$hypr_pid/exe")" = /usr/bin/Hyprland ] && hypr_current=1
+
+# ── A machine set up before the dev prefix ──
+# Its hyprland.lua requires Mars's settings through ~/.local/share/mars/config/hypr (a link into
+# this checkout), and its programs are the copies setup.sh installed into home, ~/.local/bin first
+# on PATH. A session started before the prefix (environment.d names it from the next login) gets
+# MARS_PREFIX and the prefix's PATH now, so Hyprland's settings, its keys and what they start
+# find the prefix.
+if [ $hypr_current = 1 ] && ! tr '\0' '\n' <"/proc/$hypr_pid/environ" | grep -qx "MARS_PREFIX=$MARS_PREFIX"; then
+  hypr_path=$(tr '\0' '\n' <"/proc/$hypr_pid/environ" | sed -n 's/^PATH=//p')
+  hyprctl eval "hl.env([[MARS_PREFIX]], [[$MARS_PREFIX]])" >/dev/null
+  hyprctl eval "hl.env([[PATH]], [[$prefix_path${hypr_path:+:$hypr_path}]])" >/dev/null
+fi
+# The old line becomes mars-first-login's (the prefix read when Hyprland loads it), whole, then
+# renamed over the old file: Hyprland reloads on each change in the folder. Not while an older
+# Hyprland than the installed one runs: the plugins in the prefix are built for the new one.
+old_entry='require(os.getenv("HOME") .. "/.local/share/mars/config/hypr/hyprland")'
+hyprland_entry=~/.config/hypr/hyprland.lua
+if grep -qxF "$old_entry" "$hyprland_entry" 2>/dev/null && { [ -z "$hypr_pid" ] || [ $hypr_current = 1 ]; }; then
+  entry=$(mktemp ~/.config/hypr/.hyprland.lua.XXXXXX)
+  awk -v old="$old_entry" '$0 == old {
+      print "local prefix = os.getenv(\"MARS_PREFIX\") or \"\""
+      print "require((prefix ~= \"\" and prefix or \"/usr\") .. \"/share/mars/hypr/hyprland\")"
+      next
+    } { print }' "$hyprland_entry" >"$entry" && chmod 644 "$entry" && mv -fT "$entry" "$hyprland_entry"
+  rm -f "$entry"
+fi
+# retire OLD NEW: Mars's own old copy OLD goes once NEW, what replaces it in the prefix, is there
+retire() {
+  [ -e "$2" ] && [ -f "$1" ] && rm -f "$1"
+  return 0
+}
+for name in mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-store mars-ui \
+  mars-shell-send mars-nightlight mars-caret mars-inbox; do
+  retire ~/.local/bin/$name "$MARS_PREFIX/bin/$name"
+done
+retire ~/.local/bin/mars-link "$MARS_PREFIX/lib/mars/libexec/mars-link"
+retire ~/.local/share/mars/libexec/mars-mount "$MARS_PREFIX/lib/mars/libexec/mars-mount"
+for name in mars-link.apk mars-link.apk.version; do
+  retire ~/.local/share/mars/link/$name "$MARS_PREFIX/share/mars/link/$name"
+done
+rmdir ~/.local/share/mars/link 2>/dev/null
+if [ -e "$MARS_PREFIX/lib/mars/qml/Mars/Calculator" ] && [ -d ~/.local/lib/mars/qml/Mars/Calculator ]; then
+  rm -rf ~/.local/lib/mars/qml/Mars/Calculator
+  rmdir ~/.local/lib/mars/qml/Mars ~/.local/lib/mars/qml ~/.local/lib/mars 2>/dev/null
+fi
+# GLib starts every app through the GIO_LAUNCH_DESKTOP a session started with, and fails each
+# launch when it is gone: the old one stays a link to the prefix's until no session names it
+old_gio=~/.local/share/mars/libexec/mars-gio-launch
+if [ -e "$MARS_PREFIX/lib/mars/libexec/mars-gio-launch" ] && [ -e "$old_gio" ]; then
+  if systemctl --user show-environment | grep -qxF "GIO_LAUNCH_DESKTOP=$old_gio"; then
+    [ -L "$old_gio" ] || ln -sfT "$MARS_PREFIX/lib/mars/libexec/mars-gio-launch" "$old_gio"
+  else
+    rm -f "$old_gio"
+  fi
+fi
+# The old plugins and the settings link, once hyprland.lua no longer loads through them
+if ! grep -qF '/.local/share/mars/config/hypr/' "$hyprland_entry" 2>/dev/null; then
+  for so in ~/.local/share/mars/plugins/*.so; do
+    retire "$so" "$MARS_PREFIX/lib/mars/plugins/${so##*/}"
+  done
+  retire ~/.local/share/mars/plugins/.hyprland-version.h "$MARS_PREFIX/lib/mars/plugins/.hyprland-version.h"
+  rmdir ~/.local/share/mars/plugins 2>/dev/null
+  old_hypr=~/.local/share/mars/config/hypr
+  [ -L "$old_hypr" ] && [[ $(readlink -m "$old_hypr") == */hypr/.config/hypr ]] && rm "$old_hypr"
+  rmdir ~/.local/share/mars/config 2>/dev/null
+fi
+
 # What Hyprland reads from Mars (monitors.lua and user.lua are the machine's and the user's, and
 # Hyprland reloads them by itself when they change)
-hyprland_files=(~/.local/share/mars/plugins/*.so hypr/.config/hypr/*.lua hypr/.config/hypr/bindings)
+hyprland_files=("$MARS_PREFIX"/lib/mars/plugins/*.so hypr/.config/hypr/*.lua hypr/.config/hypr/bindings)
 browser_files=("$theme/browser.css" "$theme/zen.css" "$theme/firefox-theme/manifest.json" "$theme/browser-sites.css")
-shell_files=(~/.local/bin/mars-core ~/.local/bin/mars-ui uwsm/.config/uwsm/env
-  mars/.config/systemd/user/mars-core.service mars/.config/systemd/user/mars-ui.service
-  mars/.config/systemd/user/mars-core.service.d mars/.config/systemd/user/mars-ui.service.d)
-if [ -n "$hypr_pid" ] && [ "$(readlink "/proc/$hypr_pid/exe")" = /usr/bin/Hyprland ]; then
+shell_files=("$MARS_PREFIX/bin/mars-core" "$MARS_PREFIX/bin/mars-ui" uwsm/.config/uwsm/env.in
+  "$units/mars-core.service" "$units/mars-ui.service" "$units/mars-core.service.d" "$units/mars-ui.service.d")
+if [ $hypr_current = 1 ]; then
   # Only when its config or a plugin changed: a reload re-applies the monitors, and the
   # screens can blink. New theme colours alone just run looknfeel.lua again (as mars-theme does).
   if changed hyprland "${hyprland_files[@]}"; then
     step "Reloading Hyprland"
     # A reload neither swaps a rebuilt plugin nor loads one it already listed: swap them here, before it
-    for so in ~/.local/share/mars/plugins/*.so; do
-      if grep -qF "/${so##*/} (deleted)" "/proc/$hypr_pid/maps" 2>/dev/null; then
+    for so in "$MARS_PREFIX"/lib/mars/plugins/*.so; do
+      if grep -qF "$(readlink -f "$so") (deleted)" "/proc/$hypr_pid/maps" 2>/dev/null; then
         hyprctl plugin unload "$so" >/dev/null
         hyprctl plugin load "$so" >/dev/null
       fi
