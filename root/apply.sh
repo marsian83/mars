@@ -14,8 +14,10 @@ aur_built=("$@")
 # packages.txt for this machine (root/packages reads it). A list that can't be read stops
 # here, in both modes: going on would find nothing to install and report nothing.
 packages=$(root/packages repo) || exit 2
+# the package that owns the kernel whose modules are in DIR (/usr/lib/modules/VERSION)
+kernel_owner() { pacman -Qqo "$1/vmlinuz" 2>/dev/null; }
 # DKMS builds against the running kernel's headers, whichever kernel package that is
-kernel_package=$(pacman -Qqo "/usr/lib/modules/$(uname -r)/vmlinuz" 2>/dev/null) &&
+kernel_package=$(kernel_owner "/usr/lib/modules/$(uname -r)") &&
   packages+=" $kernel_package-headers"
 # shellcheck disable=SC2086  # word-splitting the package list is the point
 missing=$(pacman -T $packages | tr '\n' ' ')
@@ -290,16 +292,17 @@ small_gib=$(((mem_kb + 1048575) / 1048576))
 # In a container (building an image) the kernel and its devices are the host's: files and
 # units are put in place, and what would apply them to the running kernel waits for the first boot
 own_kernel() { ! systemd-detect-virt -q --container; }
-# the running kernel isn't the installed one any more (this run's upgrade or an earlier one
-# replaced it): no package owns it, and a package owns another kernel here, so a module DKMS
-# built for that one loads only after the restart.
-kernel_replaced() {
+# MODULE loads after the restart, not now: an upgrade (this run's or an earlier one) replaced the
+# running kernel, so no package owns its files any more (kept, vmlinuz too: a kernel built by
+# hand puts none there), and a kernel a package owns here has the module (DKMS built it for that
+# one only).
+loads_after_restart() {
   local running=/usr/lib/modules/$(uname -r) kernel
-  # a packaged kernel's files, kept after its package moved on (a kernel built by hand puts no
-  # vmlinuz there)
-  [ -e "$running/vmlinuz" ] && ! pacman -Qqo "$running/vmlinuz" >/dev/null 2>&1 || return 1
+  [ -e "$running/vmlinuz" ] && ! kernel_owner "$running" >/dev/null || return 1
   for kernel in /usr/lib/modules/*/vmlinuz; do
-    [ "${kernel%/vmlinuz}" != "$running" ] && pacman -Qqo "$kernel" >/dev/null 2>&1 && return 0
+    kernel=${kernel%/vmlinuz}
+    [ "$kernel" != "$running" ] && kernel_owner "$kernel" >/dev/null &&
+      modinfo -k "${kernel##*/}" "$1" >/dev/null 2>&1 && return 0
   done
   return 1
 }
@@ -500,7 +503,8 @@ if [ "$mode" = check ]; then
   [ -e /usr/lib/systemd/system/linux-modules-cleanup.service ] &&
     ! systemctl is-enabled -q linux-modules-cleanup.service 2>/dev/null &&
     pending+=("enable linux-modules-cleanup (the old kernel's modules go after the restart)")
-  own_kernel && [ ! -d /sys/module/v4l2loopback ] && ! kernel_replaced &&
+  own_kernel && [ ! -d /sys/module/v4l2loopback ] &&
+    { modprobe -nq v4l2loopback || ! loads_after_restart v4l2loopback; } &&
     pending+=("load v4l2loopback (the cameras apps see)")
   camera_user || pending+=("the mars-camera user (it owns the cameras)")
   for p in $(camera_programs_pending); do
@@ -810,12 +814,12 @@ if own_kernel; then
     modprobe -r v4l2loopback 2>/dev/null || true
   fi
   [ $modules = 1 ] && { systemctl restart systemd-modules-load.service || pkg_failed=1; }
-  if [ -d /sys/module/v4l2loopback ]; then
+  if [ -d /sys/module/v4l2loopback ] || modprobe v4l2loopback; then
     :
-  elif kernel_replaced; then
+  elif loads_after_restart v4l2loopback; then
     echo "v4l2loopback (the cameras apps see) loads after the restart: the kernel was replaced" >&2
   else
-    modprobe v4l2loopback || pkg_failed=1
+    pkg_failed=1
   fi
 fi
 for old in $(old_camera_dkms); do
