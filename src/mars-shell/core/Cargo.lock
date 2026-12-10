@@ -971,6 +971,7 @@ dependencies = [
  "mars-core-clipboard",
  "mars-core-firewall",
  "mars-core-focus",
+ "mars-core-github",
  "mars-core-history",
  "mars-core-inbox",
  "mars-core-keyring",
@@ -1069,6 +1070,19 @@ dependencies = [
  "serde_json",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-github"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
