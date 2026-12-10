@@ -1,5 +1,5 @@
 # Every VS Code update replaces its workbench page; put the mars loader back
-# (root/etc/mars/vscode-patch, installed by root/apply.sh).
+# (/usr/lib/mars/root/vscode-patch, installed by root/apply.sh).
 [Trigger]
 Type = Path
 Operation = Install

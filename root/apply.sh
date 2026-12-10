@@ -119,13 +119,18 @@ old_wifi_helper=/etc/mars/wifi-address
 # The root helpers (root/etc/mars here) live where the mars-system package puts them, root's and
 # read-only to everyone else, parents included (docs/INSTALL-LAYOUT.md, "The system side"). They
 # were copies in /etc/mars before: those go at the end of apply, once nothing in /etc names them
-# (a PAM stack's first line keeps its old marker text, which names no program).
+# (a PAM stack's first line keeps its old marker text, a comment that names no program).
 helpers=/usr/lib/mars/root
 old_helpers=/etc/mars
 helper_changed() { [ -f "$1" ] && ! cmp -s "$1" "$helpers/${1##*/}"; }
+# Only lines that run a program count, so a comment naming an old path never keeps the copies
 old_helpers_named() {
-  grep -rsh '/etc/mars/' /etc/pam.d /etc/systemd/system /etc/pacman.d/hooks /etc/udev/rules.d \
-    /etc/default/grub.d /etc/polkit-1/rules.d /usr/share/polkit-1/actions | grep -qv 'written by /etc/mars/'
+  grep -rsqE '^[[:space:]]*Exec[A-Za-z]*[[:space:]]*=.*/etc/mars/' /etc/systemd/system /etc/pacman.d/hooks ||
+    grep -rsqE '^[^#]*(RUN|PROGRAM|IMPORT\{program\})\+?=[^#]*/etc/mars/' /etc/udev/rules.d ||
+    grep -rsqE '^[[:space:]]*[^#[:space:]][^#]*pam_exec\.so[^#]*/etc/mars/' /etc/pam.d ||
+    grep -rsqE 'exec\.path"?>[[:space:]]*/etc/mars/' /usr/share/polkit-1/actions ||
+    grep -rsqE '^[[:space:]]*[^#/*[:space:]].*/etc/mars/' /etc/polkit-1/rules.d /etc/sudoers /etc/sudoers.d \
+      /etc/default/grub.d
 }
 old_helpers_left() { [ -d $old_helpers ] && ! old_helpers_named; }
 # The Store's polkit actions under the apps' old id prefix
