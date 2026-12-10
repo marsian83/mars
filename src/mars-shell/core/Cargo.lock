@@ -985,6 +985,7 @@ dependencies = [
  "mars-core-setup",
  "mars-core-startup",
  "mars-core-testkit",
+ "mars-core-undone",
  "mars-core-users",
  "mars-core-vpn",
  "mars-core-wifi",
@@ -1277,6 +1278,18 @@ name = "mars-core-testkit"
 version = "0.1.0"
 dependencies = [
  "rustix",
+]
+
+[[package]]
+name = "mars-core-undone"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -18,6 +18,7 @@ members = [
     "modules/session",
     "modules/setup",
     "modules/startup",
+    "modules/undone",
     "modules/users",
     "modules/vpn",
     "modules/wifi",
@@ -60,6 +61,7 @@ mars-core-secureboot = { path = "modules/secureboot" }
 mars-core-session = { path = "modules/session" }
 mars-core-setup = { path = "modules/setup" }
 mars-core-startup = { path = "modules/startup" }
+mars-core-undone = { path = "modules/undone" }
 mars-core-users = { path = "modules/users" }
 mars-core-vpn = { path = "modules/vpn" }
 mars-core-wifi = { path = "modules/wifi" }

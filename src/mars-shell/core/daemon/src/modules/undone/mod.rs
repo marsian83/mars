@@ -28,7 +28,7 @@ const STORE_PAGE: &str = "installed";
 const SETTINGS_PAGE: &str = "about";
 const HISTORY_ROW: &str = "Update History";
 
-pub(super) struct UndoneNotice;
+pub struct UndoneNotice;
 
 impl Module for UndoneNotice {
     fn id(&self) -> &'static str {
