@@ -15,6 +15,7 @@ use super::JOURNAL_FORMAT;
 use super::JournalRecord;
 use super::Phase;
 use super::StepName;
+use crate::test_hooks;
 use crate::units;
 
 pub const JOURNAL_DIR: &str = "mars-install";
@@ -154,6 +155,7 @@ impl DiskJournal {
         file.sync_all().await.map_err(write_error(&path))?;
         sync_dir(&self.dir).await.map_err(write_error(&self.dir))?;
         self.sequence = sequence;
+        test_hooks::phase_written(self.record.phase);
         Ok(())
     }
 }

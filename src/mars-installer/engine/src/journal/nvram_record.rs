@@ -8,6 +8,7 @@ use serde::Serialize;
 use super::InstallId;
 use super::JournalError;
 use super::Phase;
+use crate::test_hooks;
 
 pub const NVRAM_VARIABLE: &str = "MarsInstall";
 const NVRAM_RECORD_LIMIT: usize = 1024;
@@ -39,7 +40,10 @@ impl NvramRecord {
         let written = Variable::stored(data);
         store.write(&name, &written).map_err(nvram_error)?;
         match store.read(&name).map_err(nvram_error)? {
-            Some(read_back) if read_back == written => Ok(()),
+            Some(read_back) if read_back == written => {
+                test_hooks::phase_written(self.phase);
+                Ok(())
+            }
             _ => Err(JournalError::NvramReadBackDiffers),
         }
     }
