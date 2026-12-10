@@ -386,6 +386,8 @@ system_dest() {
     etc/systemd/network/* | etc/systemd/zram-generator.conf) echo "$kept/${f#etc/}" ;;
     etc/sbctl/sbctl.conf | etc/os-release | etc/pam.d/login | etc/pam.d/passwd) echo "$kept/${f#etc/}" ;;
     etc/pam.d/*) echo "$lib/pam.d/${f#etc/pam.d/}" ;;
+    # polkit's package makes /usr/share/polkit-1/rules.d 755 root:root, which system_file's
+    # directories match (/etc's is 750 root:polkitd), so pacman finds no permission difference
     etc/polkit-1/rules.d/*) echo "$share/polkit-1/rules.d/${f#etc/polkit-1/rules.d/}" ;;
     etc/udev/*) echo "$lib/udev/${f#etc/udev/}" ;;
     etc/tmpfiles.d/* | etc/sysusers.d/* | etc/modprobe.d/* | etc/modules-load.d/* | etc/sysctl.d/*)
