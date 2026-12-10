@@ -23,6 +23,7 @@ pub mod nodes;
 pub mod partition;
 pub mod preflight;
 mod scope;
+mod sfdisk;
 mod sfdisk_dump;
 mod shrink;
 mod shrink_fs;

@@ -1,4 +1,3 @@
-use std::fmt::Write;
 use std::path::Path;
 use std::time::Duration;
 
@@ -14,23 +13,18 @@ use super::disk_reads::table_now;
 use super::failure::erased_and_unfinished;
 use super::nodes;
 use super::preflight::still_the_planned_disk;
-use super::sfdisk_dump::NO_AUTO_ATTRIBUTE;
-use super::sfdisk_dump::SfdiskTable;
+use super::sfdisk;
 use super::tool;
 use crate::devices::Devices;
 use crate::plan::ChosenDisk;
+use crate::runner::WIPEFS;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 use crate::table::TableKind;
+use crate::table::matches_planned;
 
-const WIPEFS: &str = "/usr/bin/wipefs";
-const SFDISK: &str = "/usr/bin/sfdisk";
-const PARTX: &str = "/usr/bin/partx";
-const UDEVADM: &str = "/usr/bin/udevadm";
-const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
-const SETTLE_TIMEOUT: Duration = Duration::from_secs(40);
-const SETTLE_WAIT: &str = "--timeout=30";
-pub(super) const NO_AUTO_BIT: u64 = 1 << 63;
+const WRITE_TIMEOUT: Duration = Duration::from_mins(1);
+
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Partitioned {
@@ -69,24 +63,8 @@ pub async fn partition_whole_disk<R: Runner, D: Devices>(
     }
     let wipe_disk = ToolCall::write(WIPEFS, &["--all", "--lock=yes", disk_path], WRITE_TIMEOUT);
     tool::succeeded(&ctx.runner, &wipe_disk, &erased).await?;
-    let write_table = ToolCall::write(
-        SFDISK,
-        &[
-            "--lock=yes",
-            "--wipe",
-            "always",
-            "--wipe-partitions",
-            "always",
-            disk_path,
-        ],
-        WRITE_TIMEOUT,
-    )
-    .with_input(script);
-    tool::succeeded(&ctx.runner, &write_table, &erased).await?;
-    let tell_kernel = ToolCall::write(PARTX, &["--update", disk_path], WRITE_TIMEOUT);
-    tool::succeeded(&ctx.runner, &tell_kernel, &erased).await?;
-    let settle = ToolCall::new(UDEVADM, &["settle", SETTLE_WAIT], SETTLE_TIMEOUT);
-    tool::succeeded(&ctx.runner, &settle, &erased).await?;
+    sfdisk::write_table(&ctx.runner, disk_path, script, &erased).await?;
+    sfdisk::tell_kernel(&ctx.runner, disk_path, &erased).await?;
     verify_table(ctx, plan, disk_path, sector_bytes).await?;
     let disk_kernel_name = Path::new(disk_path)
         .file_name()
@@ -104,30 +82,15 @@ pub async fn partition_whole_disk<R: Runner, D: Devices>(
 }
 
 fn sfdisk_script(plan: &Plan, sector_bytes: u64) -> Result<String, StepError> {
-    let mut script = String::from("label: gpt\nunit: sectors\n\n");
+    let mut script = String::from(sfdisk::GPT_HEADER);
     for partition in &plan.body.partitions {
-        let (Some(start), Some(size)) = (
-            sectors(partition.start_bytes, sector_bytes),
-            sectors(partition.size_bytes, sector_bytes),
-        ) else {
+        let Some(line) = sfdisk::partition_line(partition, sector_bytes) else {
             return Err(
                 StepError::new(StepErrorCode::DiskChanged, DiskEffect::Untouched)
                     .about("the plan does not fall on the disk's sectors".to_owned()),
             );
         };
-        write!(
-            script,
-            "start={start}, size={size}, type={}, uuid={}, name=\"{}\"",
-            partition.type_guid.to_ascii_uppercase(),
-            partition.partuuid.to_ascii_uppercase(),
-            partition.name
-        )
-        .expect("writing to a String never fails");
-        if partition.no_auto {
-            write!(script, ", attrs=\"{NO_AUTO_ATTRIBUTE}\"")
-                .expect("writing to a String never fails");
-        }
-        script.push('\n');
+        script.push_str(&line);
     }
     Ok(script)
 }
@@ -139,10 +102,8 @@ async fn verify_table<R: Runner, D: Devices>(
     sector_bytes: u64,
 ) -> Result<(), StepError> {
     let erased = erased_and_unfinished();
-    let dump = ToolCall::new(SFDISK, &["--json", disk_path], WRITE_TIMEOUT);
-    let output = tool::succeeded(&ctx.runner, &dump, &erased).await?;
-    let listed = SfdiskTable::parse(&output.stdout)
-        .map_err(|error| verify_failed(&format!("sfdisk --json: {error}")))?;
+    let listed =
+        sfdisk::dump(&ctx.runner, disk_path, &erased, StepErrorCode::VerifyFailed).await?;
     if !listed.is_exactly(&plan.body.partitions, sector_bytes) {
         return Err(verify_failed("sfdisk lists a table other than the plan"));
     }
@@ -158,17 +119,7 @@ async fn verify_table<R: Runner, D: Devices>(
             .entries
             .iter()
             .zip(&plan.body.partitions)
-            .all(|(entry, planned)| {
-                let attributes = if planned.no_auto { NO_AUTO_BIT } else { 0 };
-                entry.number == planned.number
-                    && Some(entry.first_lba) == sectors(planned.start_bytes, sector_bytes)
-                    && Some(entry.last_lba + 1)
-                        == sectors(planned.start_bytes + planned.size_bytes, sector_bytes)
-                    && entry.type_guid.to_string() == planned.type_guid.to_ascii_lowercase()
-                    && entry.unique_guid.to_string() == planned.partuuid.to_ascii_lowercase()
-                    && entry.name == planned.name
-                    && entry.attributes == attributes
-            });
+            .all(|(entry, planned)| matches_planned(entry, planned, sector_bytes));
     if matches_plan {
         Ok(())
     } else {
@@ -201,12 +152,6 @@ pub(super) fn new_partition<R: Runner, D: Devices>(
         node: nodes::partuuid_path(&planned.partuuid),
         kernel_name: node.kernel_name,
     })
-}
-
-pub(crate) fn sectors(bytes: u64, sector_bytes: u64) -> Option<u64> {
-    bytes
-        .is_multiple_of(sector_bytes)
-        .then(|| bytes / sector_bytes)
 }
 
 fn verify_failed(what: &str) -> StepError {

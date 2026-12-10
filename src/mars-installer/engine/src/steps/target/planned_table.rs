@@ -1,12 +1,12 @@
-use mars_install_proto::PlannedPartition;
 use mars_install_proto::PlannedShrink;
 
 use super::layout::InstalledDisk;
 use crate::table::GptEntry;
 use crate::table::PartitionTable;
 use crate::table::TableKind;
-
-const NO_AUTO_ATTRIBUTE: u64 = 1 << 63;
+use crate::table::is_shrink_target;
+use crate::table::matches_planned;
+use crate::table::shrunk_as_planned;
 
 pub fn table_is_planned(table: &PartitionTable, disk: &InstalledDisk) -> Result<(), String> {
     let TableKind::Gpt(gpt) = &table.kind else {
@@ -22,7 +22,7 @@ pub fn table_is_planned(table: &PartitionTable, disk: &InstalledDisk) -> Result<
     }
     for partition in planned {
         let entry = entry_numbered(&gpt.entries, partition.number)?;
-        if !entry_is_planned(entry, partition, disk.logical_sector_bytes) {
+        if !matches_planned(entry, partition, disk.logical_sector_bytes) {
             return Err(format!(
                 "partition {} differs from the plan",
                 partition.number
@@ -34,7 +34,7 @@ pub fn table_is_planned(table: &PartitionTable, disk: &InstalledDisk) -> Result<
         let shrunk = disk
             .shrink
             .as_ref()
-            .filter(|shrink| is_the_shrunk_entry(was, shrink));
+            .filter(|shrink| is_shrink_target(was, shrink));
         let kept_as_planned = match shrunk {
             Some(shrink) => shrunk_as_planned(was, now, shrink, disk.logical_sector_bytes),
             None => now == was,
@@ -56,61 +56,6 @@ fn entry_numbered(entries: &[GptEntry], number: u32) -> Result<&GptEntry, String
         .ok_or_else(|| format!("partition {number} is missing"))
 }
 
-fn is_the_shrunk_entry(entry: &GptEntry, shrink: &PlannedShrink) -> bool {
-    entry.number == shrink.partition
-        && entry
-            .unique_guid
-            .to_string()
-            .eq_ignore_ascii_case(&shrink.partuuid)
-}
-
-fn shrunk_as_planned(
-    was: &GptEntry,
-    now: &GptEntry,
-    shrink: &PlannedShrink,
-    sector_bytes: u64,
-) -> bool {
-    let end_bytes = now
-        .last_lba
-        .checked_add(1)
-        .and_then(|end| end.checked_mul(sector_bytes));
-    now.unique_guid == was.unique_guid
-        && now.type_guid == was.type_guid
-        && now.first_lba == was.first_lba
-        && now.name == was.name
-        && now.attributes == was.attributes
-        && end_bytes == Some(shrink.new_end_bytes())
-}
-
-fn entry_is_planned(entry: &GptEntry, planned: &PlannedPartition, sector_bytes: u64) -> bool {
-    let start_bytes = entry.first_lba.checked_mul(sector_bytes);
-    let size_bytes = entry
-        .last_lba
-        .checked_sub(entry.first_lba)
-        .and_then(|span| span.checked_add(1))
-        .and_then(|sectors| sectors.checked_mul(sector_bytes));
-    start_bytes == Some(planned.start_bytes)
-        && size_bytes == Some(planned.size_bytes)
-        && entry
-            .type_guid
-            .to_string()
-            .eq_ignore_ascii_case(&planned.type_guid)
-        && entry
-            .unique_guid
-            .to_string()
-            .eq_ignore_ascii_case(&planned.partuuid)
-        && entry.name == planned.name
-        && entry.attributes == planned_attributes(planned)
-}
-
-fn planned_attributes(planned: &PlannedPartition) -> u64 {
-    if planned.no_auto {
-        NO_AUTO_ATTRIBUTE
-    } else {
-        0
-    }
-}
-
 #[must_use]
 pub fn root_is_named(table: &PartitionTable, disk: &InstalledDisk, name: &str) -> bool {
     let TableKind::Gpt(gpt) = &table.kind else {
@@ -118,10 +63,7 @@ pub fn root_is_named(table: &PartitionTable, disk: &InstalledDisk, name: &str) -
     };
     gpt.entries.iter().any(|entry| {
         entry.number == disk.root.number
-            && entry
-                .unique_guid
-                .to_string()
-                .eq_ignore_ascii_case(&disk.root.partuuid)
+            && entry.unique_guid.matches_text(&disk.root.partuuid)
             && entry.name == name
     })
 }
@@ -129,6 +71,7 @@ pub fn root_is_named(table: &PartitionTable, disk: &InstalledDisk, name: &str) -
 #[cfg(test)]
 mod tests {
     use mars_install_proto::PartitionRole;
+    use mars_install_proto::PlannedPartition;
     use mars_install_proto::ShrinkFs;
 
     use super::*;

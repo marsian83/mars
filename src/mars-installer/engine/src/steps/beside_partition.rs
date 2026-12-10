@@ -1,6 +1,3 @@
-use std::fmt::Write;
-use std::time::Duration;
-
 use mars_install_proto::BesidePlan;
 use mars_install_proto::BootPlace;
 use mars_install_proto::DiskEffect;
@@ -19,14 +16,10 @@ use super::beside_disk::scanned_disk_at;
 use super::beside_disk::scanned_disk_now;
 use super::disk_reads::fingerprint_now;
 use super::nodes;
-use super::partition::NO_AUTO_BIT;
 use super::partition::new_partition;
-use super::partition::sectors;
-use super::sfdisk_dump::NO_AUTO_ATTRIBUTE;
-use super::sfdisk_dump::SfdiskTable;
+use super::sfdisk;
 use super::shrink_guard::shrunk_effect;
 use super::shrink_table::read_gpt;
-use super::tool;
 use crate::devices::Devices;
 use crate::journal::NvramRecord;
 use crate::journal::RecordedPartition;
@@ -34,15 +27,10 @@ use crate::plan::ChosenDisk;
 use crate::plan::PartitionExtent;
 use crate::plan::TableSeen;
 use crate::runner::Runner;
-use crate::runner::ToolCall;
 use crate::table::Gpt;
+use crate::table::matches_planned;
+use crate::table::sectors;
 
-const SFDISK: &str = "/usr/bin/sfdisk";
-const PARTX: &str = "/usr/bin/partx";
-const UDEVADM: &str = "/usr/bin/udevadm";
-const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
-const SETTLE_TIMEOUT: Duration = Duration::from_secs(40);
-const SETTLE_WAIT: &str = "--timeout=30";
 const ESP_TYPE: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 const XBOOTLDR_TYPE: &str = "bc13c2ff-59e6-4262-a352-b275fd6f7172";
 
@@ -176,10 +164,7 @@ async fn check_room<R: Runner, D: Devices>(
     sector: u64,
     effect: &DiskEffect,
 ) -> Result<(), StepError> {
-    let dump = ToolCall::new(SFDISK, &["--json", disk_path], WRITE_TIMEOUT);
-    let output = tool::succeeded(&ctx.runner, &dump, effect).await?;
-    let listed = SfdiskTable::parse(&output.stdout)
-        .map_err(|error| changed(effect, &format!("sfdisk --json: {error}")))?;
+    let listed = sfdisk::dump(&ctx.runner, disk_path, effect, StepErrorCode::DiskChanged).await?;
     let wanted = before
         .entries
         .iter()
@@ -207,11 +192,7 @@ async fn check_room<R: Runner, D: Devices>(
             .iter()
             .any(|entry| first <= entry.last_lba && entry.first_lba <= last);
         let taken = before.entries.iter().any(|entry| {
-            entry.number == planned.number
-                || entry
-                    .unique_guid
-                    .to_string()
-                    .eq_ignore_ascii_case(&planned.partuuid)
+            entry.number == planned.number || entry.unique_guid.matches_text(&planned.partuuid)
         });
         let outside = first < before.first_usable_lba || last > before.last_usable_lba;
         let node_exists = nodes::partition_by_partuuid(&ctx.system, &planned.partuuid).is_ok();
@@ -231,26 +212,16 @@ async fn write_and_verify<R: Runner, D: Devices>(
     effect: &DiskEffect,
 ) -> Result<(), StepError> {
     for partition in planned {
-        let script = script_line(partition, sector)
+        let line = sfdisk::partition_line(partition, sector)
             .ok_or_else(|| changed(effect, "the plan does not fall on the disk's sectors"))?;
-        let number = partition.number.to_string();
-        let write = ToolCall::write(
-            SFDISK,
-            &["--lock=yes", "--no-reread", "-N", &number, disk_path],
-            WRITE_TIMEOUT,
-        )
-        .with_input(script);
-        tool::succeeded(&ctx.runner, &write, effect).await?;
+        sfdisk::write_partition(&ctx.runner, disk_path, partition.number, line, effect).await?;
     }
-    tell_kernel(ctx, disk_path, effect).await?;
+    sfdisk::tell_kernel(&ctx.runner, disk_path, effect).await?;
     let after = read_gpt(ctx, disk_path, effect).await?;
     verify_added(before, &after, planned, sector)
         .map_err(|why| StepError::new(StepErrorCode::VerifyFailed, effect.clone()).about(why))?;
-    let dump = ToolCall::new(SFDISK, &["--json", disk_path], WRITE_TIMEOUT);
-    let output = tool::succeeded(&ctx.runner, &dump, effect).await?;
-    let listed = SfdiskTable::parse(&output.stdout).map_err(|error| {
-        StepError::new(StepErrorCode::VerifyFailed, effect.clone()).about(error.to_string())
-    })?;
+    let listed =
+        sfdisk::dump(&ctx.runner, disk_path, effect, StepErrorCode::VerifyFailed).await?;
     let wanted = after
         .entries
         .iter()
@@ -261,34 +232,6 @@ async fn write_and_verify<R: Runner, D: Devices>(
             .about("sfdisk lists a table other than the one read back".to_owned()));
     }
     Ok(())
-}
-
-async fn tell_kernel<R: Runner, D: Devices>(
-    ctx: &StepContext<R, D>,
-    disk_path: &str,
-    effect: &DiskEffect,
-) -> Result<(), StepError> {
-    let update = ToolCall::write(PARTX, &["--update", disk_path], WRITE_TIMEOUT);
-    tool::succeeded(&ctx.runner, &update, effect).await?;
-    let settle = ToolCall::new(UDEVADM, &["settle", SETTLE_WAIT], SETTLE_TIMEOUT);
-    tool::succeeded(&ctx.runner, &settle, effect).await?;
-    Ok(())
-}
-
-fn script_line(partition: &PlannedPartition, sector: u64) -> Option<String> {
-    let start = sectors(partition.start_bytes, sector)?;
-    let size = sectors(partition.size_bytes, sector)?;
-    let mut line = format!(
-        "start={start}, size={size}, type={}, uuid={}, name=\"{}\"",
-        partition.type_guid.to_ascii_uppercase(),
-        partition.partuuid.to_ascii_uppercase(),
-        partition.name
-    );
-    if partition.no_auto {
-        write!(line, ", attrs=\"{NO_AUTO_ATTRIBUTE}\"").expect("writing to a String never fails");
-    }
-    line.push('\n');
-    Some(line)
 }
 
 fn verify_added(
@@ -309,17 +252,10 @@ fn verify_added(
         }
     }
     for partition in planned {
-        let attributes = if partition.no_auto { NO_AUTO_BIT } else { 0 };
-        let found = after.entries.iter().any(|entry| {
-            entry.number == partition.number
-                && Some(entry.first_lba) == sectors(partition.start_bytes, sector)
-                && Some(entry.last_lba + 1)
-                    == sectors(partition.start_bytes + partition.size_bytes, sector)
-                && entry.type_guid.to_string() == partition.type_guid.to_ascii_lowercase()
-                && entry.unique_guid.to_string() == partition.partuuid.to_ascii_lowercase()
-                && entry.name == partition.name
-                && entry.attributes == attributes
-        });
+        let found = after
+            .entries
+            .iter()
+            .any(|entry| matches_planned(entry, partition, sector));
         if !found {
             return Err(format!("partition {} is not as planned", partition.number));
         }
@@ -391,12 +327,11 @@ async fn remove_ours<R: Runner, D: Devices>(
     let before = read_gpt(ctx, disk_path, &unfinished).await?;
     let mut deleted = Vec::new();
     for recorded in &ours.partitions {
-        let Some(entry) = before.entries.iter().find(|entry| {
-            entry
-                .unique_guid
-                .to_string()
-                .eq_ignore_ascii_case(&recorded.partuuid)
-        }) else {
+        let Some(entry) = before
+            .entries
+            .iter()
+            .find(|entry| entry.unique_guid.matches_text(&recorded.partuuid))
+        else {
             continue;
         };
         let same = entry.number == recorded.number
@@ -408,13 +343,7 @@ async fn remove_ours<R: Runner, D: Devices>(
                 "a partition of ours was changed; leaving it",
             ));
         }
-        let number = recorded.number.to_string();
-        let delete = ToolCall::write(
-            SFDISK,
-            &["--lock=yes", "--no-reread", "--delete", disk_path, &number],
-            WRITE_TIMEOUT,
-        );
-        tool::succeeded(&ctx.runner, &delete, &unfinished).await?;
+        sfdisk::delete_partition(&ctx.runner, disk_path, recorded.number, &unfinished).await?;
         deleted.push(entry.number);
     }
     let after = read_gpt(ctx, disk_path, &unfinished).await?;
@@ -432,7 +361,7 @@ async fn remove_ours<R: Runner, D: Devices>(
         None => DiskEffect::RolledBack,
     };
     if !deleted.is_empty() {
-        tell_kernel(ctx, disk_path, &removed).await?;
+        sfdisk::tell_kernel(&ctx.runner, disk_path, &removed).await?;
     }
     Ok(removed)
 }

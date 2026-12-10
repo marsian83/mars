@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use mars_install_proto::DiskEffect;
 use mars_install_proto::PlannedShrink;
 
@@ -7,21 +5,15 @@ use super::StepContext;
 use super::StepError;
 use super::StepErrorCode;
 use super::disk_reads::table_now;
-use super::partition::sectors;
-use super::tool;
+use super::sfdisk;
 use crate::devices::Devices;
 use crate::runner::Runner;
-use crate::runner::ToolCall;
 use crate::table::Gpt;
 use crate::table::GptEntry;
 use crate::table::TableKind;
-
-const SFDISK: &str = "/usr/bin/sfdisk";
-const PARTX: &str = "/usr/bin/partx";
-const UDEVADM: &str = "/usr/bin/udevadm";
-const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
-const SETTLE_TIMEOUT: Duration = Duration::from_secs(40);
-const SETTLE_WAIT: &str = "--timeout=30";
+use crate::table::is_shrink_target;
+use crate::table::same_identity;
+use crate::table::sectors;
 
 pub(crate) async fn read_gpt<R: Runner, D: Devices>(
     ctx: &StepContext<R, D>,
@@ -39,13 +31,7 @@ pub(crate) async fn read_gpt<R: Runner, D: Devices>(
 pub(crate) fn entry_of(gpt: &Gpt, shrink: &PlannedShrink) -> Option<GptEntry> {
     gpt.entries
         .iter()
-        .find(|entry| {
-            entry.number == shrink.partition
-                && entry
-                    .unique_guid
-                    .to_string()
-                    .eq_ignore_ascii_case(&shrink.partuuid)
-        })
+        .find(|entry| is_shrink_target(entry, shrink))
         .cloned()
 }
 
@@ -72,18 +58,15 @@ pub(crate) async fn edit<R: Runner, D: Devices>(
         return Err(StepError::new(StepErrorCode::DiskChanged, effect.clone())
             .about("the shrink does not fall on the disk's sectors".to_owned()));
     };
-    let number = shrink.partition.to_string();
-    let write = ToolCall::write(
-        SFDISK,
-        &["--lock=yes", "--no-reread", "-N", &number, disk_path],
-        WRITE_TIMEOUT,
+    sfdisk::write_partition(
+        &ctx.runner,
+        disk_path,
+        shrink.partition,
+        sfdisk::resize_line(start, size),
+        effect,
     )
-    .with_input(format!("start={start}, size={size}\n"));
-    tool::succeeded(&ctx.runner, &write, effect).await?;
-    let tell_kernel = ToolCall::write(PARTX, &["--update", disk_path], WRITE_TIMEOUT);
-    tool::succeeded(&ctx.runner, &tell_kernel, effect).await?;
-    let settle = ToolCall::new(UDEVADM, &["settle", SETTLE_WAIT], SETTLE_TIMEOUT);
-    tool::succeeded(&ctx.runner, &settle, effect).await?;
+    .await?;
+    sfdisk::tell_kernel(&ctx.runner, disk_path, effect).await?;
     Ok(())
 }
 
@@ -115,12 +98,7 @@ pub(crate) fn verify(
             }
             continue;
         }
-        let same_identity = now.type_guid == was.type_guid
-            && now.unique_guid == was.unique_guid
-            && now.name == was.name
-            && now.attributes == was.attributes
-            && now.first_lba == was.first_lba;
-        if !same_identity {
+        if !same_identity(was, now) {
             return Err(format!("partition {} lost its identity", was.number));
         }
         if now.last_lba + 1 != new_end {

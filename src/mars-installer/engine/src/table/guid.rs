@@ -12,6 +12,11 @@ impl Guid {
     }
 
     #[must_use]
+    pub fn matches_text(&self, text: &str) -> bool {
+        self.to_string().eq_ignore_ascii_case(text)
+    }
+
+    #[must_use]
     pub fn is_zero(&self) -> bool {
         *self == Self::ZERO
     }

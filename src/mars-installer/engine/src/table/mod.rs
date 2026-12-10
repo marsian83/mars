@@ -1,6 +1,7 @@
 mod bytes;
 mod gpt;
 mod guid;
+mod planned;
 mod read;
 
 pub use gpt::Gpt;
@@ -9,6 +10,13 @@ pub use gpt::GptDamage;
 pub use gpt::GptEntry;
 pub use gpt::HeaderFault;
 pub use guid::Guid;
+pub use planned::NO_AUTO_BIT;
+pub use planned::is_shrink_target;
+pub use planned::matches_planned;
+pub use planned::no_auto_sfdisk_attribute;
+pub use planned::same_identity;
+pub use planned::sectors;
+pub use planned::shrunk_as_planned;
 pub use read::MbrEntry;
 pub use read::PartitionTable;
 pub use read::TableKind;
