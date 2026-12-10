@@ -1,4 +1,4 @@
-pub(crate) mod archive;
+pub mod archive;
 mod bookmarks;
 pub(crate) mod commands;
 mod details;
@@ -13,7 +13,7 @@ mod left_folders;
 pub(crate) mod listing;
 mod markdown;
 mod memory;
-pub(crate) mod mime;
+pub mod mime;
 pub(crate) mod moving;
 pub(crate) mod naming;
 pub(crate) mod order;
@@ -28,7 +28,7 @@ pub(crate) mod places;
 pub(crate) mod recent;
 #[cfg(test)]
 mod rename_tests;
-pub(crate) mod renaming;
+pub mod renaming;
 mod search;
 mod serving;
 mod shown_rows;
@@ -63,7 +63,7 @@ use recent::{DeviceFinds, Found};
 use renaming::ShownPlans;
 use serving::Serving;
 
-pub(super) struct Files {
+pub struct Files {
     pub arrivals: ArrivalBoard,
     pub unlocked: Unlocked,
     pub shown_plans: ShownPlans,

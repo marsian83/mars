@@ -32,7 +32,7 @@ pub(super) struct Pattern {
 
 impl MimeDb {
     #[must_use]
-    pub(crate) fn load() -> MimeDb {
+    pub fn load() -> MimeDb {
         let folders: Vec<PathBuf> = desktop::data_dirs()
             .into_iter()
             .map(|dir| dir.join("mime"))
@@ -41,7 +41,8 @@ impl MimeDb {
         MimeDb::from_folders(folders)
     }
 
-    pub(crate) fn from_folders(folders: Vec<PathBuf>) -> MimeDb {
+    #[must_use]
+    pub fn from_folders(folders: Vec<PathBuf>) -> MimeDb {
         let mut db = MimeDb::default();
         for folder in &folders {
             if let Ok(text) = fs::read_to_string(folder.join("globs2")) {

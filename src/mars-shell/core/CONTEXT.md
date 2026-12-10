@@ -12,7 +12,8 @@ above it, not the whole daemon:
 - `kit/` (`mars-core-kit`): what every module is built on: the hub, mailboxes, the module
   contract (`Module`, `Ctx`), options, `stall` and `util`.
 - `modules/NAME/` (`mars-core-NAME`): one module. It depends on the kit and on the modules it
-  uses, never on one that uses it.
+  uses, never on one that uses it. Modules that use each other both ways share a crate:
+  `mars-core-files` is files, fileops, trash, props, drives and the helper's ops.
 - `daemon/` (`mars-core`): main, the listeners, the supervisor, the registry
   (`modules/mod.rs`) and every module that isn't a crate of its own yet.
 - `testkit/` (`mars-core-testkit`): what the tests of several crates share. It depends on none

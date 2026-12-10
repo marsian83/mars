@@ -8,7 +8,7 @@ mod row;
 mod servers;
 mod shares;
 mod udisks;
-pub(crate) mod uri_path;
+pub mod uri_path;
 
 pub(crate) use address::is_share_address;
 
@@ -35,7 +35,7 @@ use free_space::FreeSpace;
 use row::Row;
 use servers::{Change, RecentServers};
 
-pub(super) struct Drives;
+pub struct Drives;
 
 const FAMILY: &str = "drives.list/*";
 const SERVERS: &str = "drives.servers";

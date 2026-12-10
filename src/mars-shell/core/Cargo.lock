@@ -969,6 +969,7 @@ dependencies = [
  "lofty",
  "log",
  "mars-core-clipboard",
+ "mars-core-files",
  "mars-core-firewall",
  "mars-core-focus",
  "mars-core-github",
@@ -1048,6 +1049,32 @@ dependencies = [
  "mars-core-proto",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mars-core-files"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "jiff",
+ "kamadak-exif",
+ "lofty",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-testkit",
+ "mars-fetch",
+ "md-5",
+ "pulldown-cmark",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+ "zune-jpeg",
 ]
 
 [[package]]

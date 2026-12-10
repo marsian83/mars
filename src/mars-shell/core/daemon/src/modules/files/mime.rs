@@ -11,13 +11,13 @@ use loader::{Match, Pattern};
 pub(super) use glob::glob_matches;
 pub(crate) use kind::Kind;
 
-pub(crate) const FOLDER: &str = "inode/directory";
+pub const FOLDER: &str = "inode/directory";
 pub(super) const BROKEN_LINK: &str = "inode/symlink";
 pub(super) const UNKNOWN: &str = "application/octet-stream";
 pub(super) const MARKDOWN: &str = "text/markdown";
 
 #[derive(Default)]
-pub(crate) struct MimeDb {
+pub struct MimeDb {
     literals: HashMap<String, Match>,
     suffixes: HashMap<String, Match>,
     case_sensitive_suffixes: HashMap<String, Match>,
@@ -29,7 +29,7 @@ pub(crate) struct MimeDb {
 
 impl MimeDb {
     #[must_use]
-    pub(crate) fn by_name(&self, name: &str) -> &str {
+    pub fn by_name(&self, name: &str) -> &str {
         let lower = name.to_lowercase();
         if let Some(found) = self.literals.get(&lower) {
             return &found.mime;
@@ -71,7 +71,7 @@ impl MimeDb {
     }
 
     #[must_use]
-    pub(crate) fn canonical<'db>(&'db self, mime: &'db str) -> &'db str {
+    pub fn canonical<'db>(&'db self, mime: &'db str) -> &'db str {
         self.aliases.get(mime).map_or(mime, String::as_str)
     }
 
@@ -87,7 +87,8 @@ impl MimeDb {
         self.lineage(mime).contains(&wanted)
     }
 
-    pub(crate) fn lineage<'db>(&'db self, mime: &'db str) -> Vec<&'db str> {
+    #[must_use]
+    pub fn lineage<'db>(&'db self, mime: &'db str) -> Vec<&'db str> {
         let mut seen = vec![self.canonical(mime)];
         let mut at = 0;
         while at < seen.len() {

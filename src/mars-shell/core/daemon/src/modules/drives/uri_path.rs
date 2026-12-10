@@ -12,7 +12,7 @@ const FILE_SCHEME: &str = "file:";
 const GVFS_PROBE: Duration = Duration::from_secs(2);
 
 #[must_use]
-pub(crate) fn absolute_path(text: &str) -> Option<String> {
+pub fn absolute_path(text: &str) -> Option<String> {
     let path = if text.starts_with(FILE_SCHEME) {
         file_uri::uri_path_buf(text)?
     } else {
@@ -24,7 +24,7 @@ pub(crate) fn absolute_path(text: &str) -> Option<String> {
     Some(wire_path(&path).into_owned())
 }
 
-pub(crate) async fn gvfs_mounts() -> Vec<String> {
+pub async fn gvfs_mounts() -> Vec<String> {
     let folder = places::gvfs_folder();
     let listed = tokio::task::spawn_blocking(move || mount_names(&folder));
     match tokio::time::timeout(GVFS_PROBE, listed).await {
@@ -50,12 +50,12 @@ fn mount_names(folder: &Path) -> Vec<String> {
 }
 
 #[must_use]
-pub(crate) fn is_share(uri: &str) -> bool {
+pub fn is_share(uri: &str) -> bool {
     Remote::of(uri).is_some()
 }
 
 #[must_use]
-pub(crate) fn local_path(uri: &str, mounts: &[String]) -> Option<String> {
+pub fn local_path(uri: &str, mounts: &[String]) -> Option<String> {
     if let Some(remote) = Remote::of(uri) {
         let path = remote.mounted_at(mounts, &places::gvfs_folder())?;
         return Some(wire_path(&path).into_owned());

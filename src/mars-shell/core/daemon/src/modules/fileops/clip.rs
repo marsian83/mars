@@ -14,7 +14,7 @@ const URI_LIST: &str = "text/uri-list";
 const CUT_SELECTION: &str = "application/x-kde-cutselection";
 const PLAIN_TEXT_UTF8: &str = "text/plain;charset=utf-8";
 const PLAIN_TEXT: &str = "text/plain";
-pub(in crate::modules) const CLIPBOARD_TYPES: [&str; 5] = [
+pub const CLIPBOARD_TYPES: [&str; 5] = [
     COPIED_FILES,
     URI_LIST,
     CUT_SELECTION,

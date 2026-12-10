@@ -1,0 +1,12 @@
+#[path = "../../../daemon/src/modules/drives/mod.rs"]
+pub mod drives;
+#[path = "../../../daemon/src/modules/fileops/mod.rs"]
+pub mod fileops;
+#[path = "../../../daemon/src/modules/files/mod.rs"]
+pub mod files;
+#[path = "../../../daemon/src/modules/helper_ops.rs"]
+pub mod helper_ops;
+#[path = "../../../daemon/src/modules/props/mod.rs"]
+pub mod props;
+#[path = "../../../daemon/src/modules/trash/mod.rs"]
+pub mod trash;

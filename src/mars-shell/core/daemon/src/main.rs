@@ -36,7 +36,7 @@ fn main() {
         .nth(1)
         .is_some_and(|arg| arg == util::helper::SUBCOMMAND)
     {
-        util::helper_child::serve(modules::helper_ops::run);
+        util::helper_child::serve(mars_core_files::modules::helper_ops::run);
     }
     if std::env::args_os()
         .nth(1)
@@ -160,9 +160,6 @@ fn set_mode(path: &Path, mode: u32) -> anyhow::Result<()> {
     fs::set_permissions(path, Permissions::from_mode(mode))
         .with_context(|| format!("chmod {}", path.display()))
 }
-
-#[cfg(test)]
-mars_core_kit::helper_child_test!(modules::helper_ops::run);
 
 #[cfg(test)]
 mars_core_testkit::dead_mount_holder_test!();
