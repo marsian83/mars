@@ -220,6 +220,8 @@ struct World {
     _user_manager: FakeUserManager,
 }
 
+const SETTINGS_INDEX: &str = include_str!("../../../ui/qml/settings/index.json");
+
 fn world(name: &str) -> World {
     let dir = env::temp_dir().join(format!("mars-core-zen-{}-{name}", process::id()));
     remove_dir_if_present(&dir);
@@ -236,6 +238,9 @@ fn world(name: &str) -> World {
         fs::create_dir_all(zen.join(profile)).unwrap();
     }
     fs::write(zen.join("profiles.ini"), PROFILES).unwrap();
+    let share = dir.join("prefix/share/mars");
+    fs::create_dir_all(&share).unwrap();
+    fs::write(share.join("settings-index.json"), SETTINGS_INDEX).unwrap();
     let path_in = |sub: &str| dir.join(sub).display().to_string();
     let variables = vec![
         ("XDG_DATA_HOME".to_string(), path_in("data")),
@@ -247,6 +252,7 @@ fn world(name: &str) -> World {
         ),
         ("PATH".to_string(), format!("{}:/usr/bin", bin.display())),
         ("MARS_CORE_ZEN_HOME".to_string(), path_in("zen")),
+        ("MARS_PREFIX".to_string(), path_in("prefix")),
         (
             "DBUS_SESSION_BUS_ADDRESS".to_string(),
             user_manager.address().to_string(),
