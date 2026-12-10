@@ -988,6 +988,7 @@ dependencies = [
  "mars-core-display",
  "mars-core-dock",
  "mars-core-drivers",
+ "mars-core-emoji",
  "mars-core-files",
  "mars-core-firewall",
  "mars-core-focus",
@@ -1384,6 +1385,23 @@ dependencies = [
  "serde_json",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-emoji"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "harfrust",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

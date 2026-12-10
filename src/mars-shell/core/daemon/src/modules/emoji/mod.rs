@@ -19,7 +19,7 @@ use crate::module::Ctx;
 use crate::module::Module;
 use picker::Picker;
 
-pub(super) struct Emoji;
+pub struct Emoji;
 
 impl Module for Emoji {
     fn id(&self) -> &'static str {
