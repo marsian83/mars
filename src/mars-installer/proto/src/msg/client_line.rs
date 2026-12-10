@@ -204,11 +204,12 @@ mod tests {
         let line = serde_json::to_vec(&msg).unwrap();
         let read = ClientMsg::from_line(&line).unwrap();
         let Request::Answer {
-            answer: Answer::User {
-                password: read_password,
-                full_name,
-                ..
-            },
+            answer:
+                Answer::User {
+                    password: read_password,
+                    full_name,
+                    ..
+                },
         } = &read.request
         else {
             panic!("a user answer")

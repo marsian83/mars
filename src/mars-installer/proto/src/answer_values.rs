@@ -46,8 +46,7 @@ mod tests {
         let wire = serde_json::to_value(AnswerValues::default()).unwrap();
         assert_eq!(wire, serde_json::json!({}));
         let from_nulls: AnswerValues =
-            serde_json::from_value(serde_json::json!({"hostname": null, "copilot": null}))
-                .unwrap();
+            serde_json::from_value(serde_json::json!({"hostname": null, "copilot": null})).unwrap();
         assert_eq!(from_nulls, AnswerValues::default());
     }
 
@@ -76,6 +75,9 @@ mod tests {
                 "copilot": false
             })
         );
-        assert_eq!(serde_json::from_value::<AnswerValues>(wire).unwrap(), values);
+        assert_eq!(
+            serde_json::from_value::<AnswerValues>(wire).unwrap(),
+            values
+        );
     }
 }
