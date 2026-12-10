@@ -250,13 +250,7 @@ async fn unit_watch() -> zbus::Result<UnitWatch> {
         .await?;
     let unit: OwnedObjectPath = reply.body().deserialize()?;
     connection
-        .call_method(
-            Some(SYSTEMD),
-            SYSTEMD_PATH,
-            Some(MANAGER),
-            "Subscribe",
-            &(),
-        )
+        .call_method(Some(SYSTEMD), SYSTEMD_PATH, Some(MANAGER), "Subscribe", &())
         .await?;
     let properties = PropertiesProxy::builder(&connection)
         .destination(SYSTEMD)?
