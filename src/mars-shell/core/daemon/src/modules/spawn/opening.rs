@@ -44,7 +44,10 @@ pub(super) async fn open(hub: &Hub, uri: String, token: Option<String>) -> Resul
 }
 
 fn real_xdg_open() -> Option<PathBuf> {
-    util::which_outside(XDG_OPEN, &[mars_prefix::shims(), xdg::home().join(OLD_SHIMS)])
+    util::which_outside(
+        XDG_OPEN,
+        &[mars_prefix::shims(), xdg::home().join(OLD_SHIMS)],
+    )
 }
 
 pub(super) fn app_program(AppOpening { app, argument }: AppOpening) -> Program {

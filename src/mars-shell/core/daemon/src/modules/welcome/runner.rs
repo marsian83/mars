@@ -278,7 +278,9 @@ impl Runner {
 
 async fn pictures_folder() -> Option<PathBuf> {
     let folder = mars_prefix::share().join(PICTURES_FOLDER);
-    let is_folder = tokio::fs::metadata(&folder).await.is_ok_and(|meta| meta.is_dir());
+    let is_folder = tokio::fs::metadata(&folder)
+        .await
+        .is_ok_and(|meta| meta.is_dir());
     is_folder.then_some(folder)
 }
 
