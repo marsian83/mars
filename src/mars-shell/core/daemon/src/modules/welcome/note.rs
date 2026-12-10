@@ -8,7 +8,7 @@ const OPEN: &str = "open";
 const OPEN_LABEL: &str = "Open";
 
 #[must_use]
-pub(crate) fn things_left(left: usize) -> String {
+pub fn things_left(left: usize) -> String {
     if left == 1 {
         "1 thing left".into()
     } else {

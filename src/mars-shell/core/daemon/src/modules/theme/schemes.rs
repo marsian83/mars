@@ -12,11 +12,11 @@ use mars_wallpaper_collections::{
     COLLECTION_FORMS, SCHEME_EXTENSION, recolour_collections, scheme_collections, string_list,
 };
 
-pub(super) use mars_wallpaper_collections::{BASE_FILE, schemes_dir};
+pub use mars_wallpaper_collections::{BASE_FILE, schemes_dir};
 
 const SOURCE_FOLDER: &str = "theme";
 
-pub(in crate::modules) const ROLES: [&str; 17] = [
+pub const ROLES: [&str; 17] = [
     "bg",
     "bg_alt",
     "surface",
@@ -44,11 +44,11 @@ const SYNTAX_ROLES: [&str; 7] = [
     "operator",
     "parameter",
 ];
-pub(super) const ACCENT: &str = "accent";
+pub const ACCENT: &str = "accent";
 const DEFAULT_SCHEME: &str = "mars";
 
 #[derive(Debug, Error)]
-pub(in crate::modules) enum SchemeError {
+pub enum SchemeError {
     #[error("{}: {source}", path.display())]
     Io { path: PathBuf, source: io::Error },
     #[error("{} isn't TOML: {source}", path.display())]
@@ -61,13 +61,15 @@ pub(in crate::modules) enum SchemeError {
     UnknownRole(String),
 }
 
+pub const SCHEMES_TOPIC: &str = "theme.schemes";
+
 #[must_use]
-pub(in crate::modules) fn source_dir() -> Option<PathBuf> {
+pub fn source_dir() -> Option<PathBuf> {
     Some(mars_prefix::share().join(SOURCE_FOLDER)).filter(|folder| folder.is_dir())
 }
 
 #[must_use]
-pub(in crate::modules) fn is_scheme_id(id: &str) -> bool {
+pub fn is_scheme_id(id: &str) -> bool {
     !id.is_empty()
         && id
             .chars()
@@ -75,7 +77,7 @@ pub(in crate::modules) fn is_scheme_id(id: &str) -> bool {
 }
 
 #[must_use]
-pub(in crate::modules) fn is_role(name: &str) -> bool {
+pub fn is_role(name: &str) -> bool {
     ROLES.contains(&name)
 }
 
@@ -92,7 +94,7 @@ fn hex_colour(value: &str) -> Option<String> {
     Rgba::from_rrggbb(value).map(|colour| colour.hex().to_ascii_uppercase())
 }
 
-pub(super) fn document_at(path: &Path) -> Result<DocumentMut, SchemeError> {
+pub fn document_at(path: &Path) -> Result<DocumentMut, SchemeError> {
     let text = fs::read_to_string(path).map_err(|source| match source.kind() {
         io::ErrorKind::NotFound => SchemeError::NotFound(path.display().to_string()),
         _ => SchemeError::Io {
@@ -222,7 +224,7 @@ fn scheme_files(source: &Path) -> Vec<PathBuf> {
 }
 
 #[must_use]
-pub(super) fn listing(source: &Path) -> Value {
+pub fn listing(source: &Path) -> Value {
     let mut schemes: Vec<Scheme> = scheme_files(source)
         .iter()
         .filter_map(|path| {
@@ -255,7 +257,7 @@ pub(super) fn listing(source: &Path) -> Value {
 }
 
 #[must_use]
-pub(in crate::modules) fn chosen_scheme(source: Option<&Path>, choice: &ThemeChoice) -> String {
+pub fn chosen_scheme(source: Option<&Path>, choice: &ThemeChoice) -> String {
     if let Some(scheme) = &choice.scheme {
         return scheme.clone();
     }
@@ -266,7 +268,7 @@ pub(in crate::modules) fn chosen_scheme(source: Option<&Path>, choice: &ThemeCho
 }
 
 #[must_use]
-pub(in crate::modules) fn shown_accent(choice: &ThemeChoice) -> String {
+pub fn shown_accent(choice: &ThemeChoice) -> String {
     choice
         .accent
         .clone()
@@ -275,7 +277,7 @@ pub(in crate::modules) fn shown_accent(choice: &ThemeChoice) -> String {
 }
 
 #[must_use]
-pub(in crate::modules) fn chosen_accent(choice: &ThemeChoice) -> String {
+pub fn chosen_accent(choice: &ThemeChoice) -> String {
     choice
         .accent
         .clone()
@@ -283,10 +285,7 @@ pub(in crate::modules) fn chosen_accent(choice: &ThemeChoice) -> String {
         .unwrap_or_else(|| ACCENT.to_string())
 }
 
-pub(in crate::modules) fn palette_of(
-    source: &Path,
-    choice: &ThemeChoice,
-) -> Result<Vec<String>, SchemeError> {
+pub fn palette_of(source: &Path, choice: &ThemeChoice) -> Result<Vec<String>, SchemeError> {
     let id = chosen_scheme(Some(source), choice);
     if !is_scheme_id(&id) {
         return Err(SchemeError::NotFound(id));

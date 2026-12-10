@@ -82,7 +82,7 @@ Shift+Enter opens another the same way. An entry with `Terminal=true` runs in th
 (`spawn.cmd {argv, terminal: true}`) with its Exec line split as GLib's g_shell_parse_argv
 splits it (util/shell_words.rs; field codes like `%F` dropped). An Exec line that doesn't split
 (an open quote) falls back to `spawn.app`. Each opening counts as a use in
-`launcher.json` (20 stamps kept per app, written through a `.tmp`).
+`launcher.json` (20 stamps kept per app, one write at a time).
 An action ranks on its words alone: its app's uses don't lift it (Steam's games once put its
 "Settings" action over the system's Settings). A window whose title is just its app's name, and
 the app's only window, gets no row of its own: the app's Running row already goes to it.

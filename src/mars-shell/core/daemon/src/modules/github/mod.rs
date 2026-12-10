@@ -8,7 +8,7 @@ use mars_core_proto::Kind;
 use crate::module::{BoxFuture, Ctx, Module};
 use runner::Runner;
 
-pub(super) struct GitHub;
+pub struct GitHub;
 
 impl Module for GitHub {
     fn id(&self) -> &'static str {

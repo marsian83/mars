@@ -4,6 +4,7 @@
 #include "pad.hpp"
 #include "report.hpp"
 #include "spring.hpp"
+#include "strip.hpp"
 #include "mars_hypr/hooks.hpp"
 #include "mars_hypr/version.hpp"
 
@@ -67,6 +68,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
 APICALL EXPORT void PLUGIN_EXIT() {
     g_renderListener.reset();
+    stripStop();
     g_swipe = {};
     reportOver();
     closePad();

@@ -7,7 +7,7 @@ mod drm_client;
 mod energy;
 mod history;
 mod layout;
-pub(in crate::modules) mod memory_info;
+pub mod memory_info;
 mod memory_kill;
 mod off_list;
 mod pending;
@@ -15,7 +15,7 @@ mod process;
 mod row;
 mod sampler;
 mod smoothing;
-pub(in crate::modules) mod summary;
+pub mod summary;
 mod switching;
 mod throughput;
 #[cfg(test)]
@@ -44,7 +44,7 @@ use switching::Switcher;
 use user_units::UserUnits;
 use watching::Watching;
 
-pub(super) struct Activity;
+pub struct Activity;
 
 enum Woke {
     Subscription,
@@ -115,11 +115,12 @@ impl Module for Activity {
     }
 }
 
-pub(super) fn module_switched_off(module: &str) -> bool {
+#[must_use]
+pub fn module_switched_off(module: &str) -> bool {
     switching::module_off_file(module).exists()
 }
 
-pub(super) fn mark_modules_of_off_features() {
+pub fn mark_modules_of_off_features() {
     let off = OffList::read(&settings_path());
     let features = read_catalog(&catalog_path()).unwrap_or_else(|error| {
         log::warn!("{error}");

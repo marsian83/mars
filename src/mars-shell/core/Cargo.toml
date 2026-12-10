@@ -4,16 +4,77 @@ members = [
     "proto",
     "kit",
     "testkit",
+    "modules/about",
+    "modules/activity",
+    "modules/apps",
+    "modules/arrangement",
+    "modules/audio",
+    "modules/bar",
+    "modules/bluetooth",
+    "modules/calendar",
+    "modules/camera",
+    "modules/capture",
+    "modules/claude",
+    "modules/clicks",
     "modules/clipboard",
+    "modules/core",
+    "modules/corners",
+    "modules/depth",
+    "modules/dictate",
+    "modules/display",
+    "modules/dock",
+    "modules/drivers",
+    "modules/emoji",
+    "modules/explorer",
+    "modules/files",
+    "modules/fingerprint",
+    "modules/firewall",
+    "modules/focus",
+    "modules/fonts",
+    "modules/gamemode",
+    "modules/gesture",
+    "modules/github",
+    "modules/handlers",
     "modules/history",
+    "modules/hypr",
+    "modules/hypr-socket",
+    "modules/idle",
     "modules/inbox",
+    "modules/input",
     "modules/keyring",
+    "modules/launch",
+    "modules/launcher",
+    "modules/lens",
+    "modules/lock",
     "modules/media",
+    "modules/notify",
+    "modules/osd",
+    "modules/pointer",
+    "modules/polkit",
+    "modules/portal",
+    "modules/power",
+    "modules/record",
+    "modules/region",
     "modules/secureboot",
+    "modules/session",
+    "modules/settings",
+    "modules/setup",
+    "modules/sounds",
     "modules/startup",
+    "modules/store",
+    "modules/terminal",
+    "modules/test",
+    "modules/theme",
+    "modules/theme-settings",
+    "modules/tripwire",
+    "modules/undone",
     "modules/users",
+    "modules/viewer",
     "modules/vpn",
+    "modules/wallpaper",
+    "modules/welcome",
     "modules/wifi",
+    "modules/windows",
     "daemon",
     "ctl",
     "bench",
@@ -41,16 +102,77 @@ mars-core-proto = { path = "proto" }
 mars-prefix = { path = "prefix" }
 mars-core-kit = { path = "kit" }
 mars-core-testkit = { path = "testkit" }
+mars-core-about = { path = "modules/about" }
+mars-core-activity = { path = "modules/activity" }
+mars-core-apps = { path = "modules/apps" }
+mars-core-arrangement = { path = "modules/arrangement" }
+mars-core-audio = { path = "modules/audio" }
+mars-core-bar = { path = "modules/bar" }
+mars-core-bluetooth = { path = "modules/bluetooth" }
+mars-core-calendar = { path = "modules/calendar" }
+mars-core-camera = { path = "modules/camera" }
+mars-core-capture = { path = "modules/capture" }
+mars-core-claude = { path = "modules/claude" }
+mars-core-clicks = { path = "modules/clicks" }
 mars-core-clipboard = { path = "modules/clipboard" }
+mars-core-core = { path = "modules/core" }
+mars-core-corners = { path = "modules/corners" }
+mars-core-depth = { path = "modules/depth" }
+mars-core-dictate = { path = "modules/dictate" }
+mars-core-display = { path = "modules/display" }
+mars-core-dock = { path = "modules/dock" }
+mars-core-drivers = { path = "modules/drivers" }
+mars-core-emoji = { path = "modules/emoji" }
+mars-core-explorer = { path = "modules/explorer" }
+mars-core-files = { path = "modules/files" }
+mars-core-fingerprint = { path = "modules/fingerprint" }
+mars-core-firewall = { path = "modules/firewall" }
+mars-core-focus = { path = "modules/focus" }
+mars-core-fonts = { path = "modules/fonts" }
+mars-core-gamemode = { path = "modules/gamemode" }
+mars-core-gesture = { path = "modules/gesture" }
+mars-core-github = { path = "modules/github" }
+mars-core-handlers = { path = "modules/handlers" }
 mars-core-history = { path = "modules/history" }
+mars-core-hypr = { path = "modules/hypr" }
+mars-core-hypr-socket = { path = "modules/hypr-socket" }
+mars-core-idle = { path = "modules/idle" }
 mars-core-inbox = { path = "modules/inbox" }
+mars-core-input = { path = "modules/input" }
 mars-core-keyring = { path = "modules/keyring" }
+mars-core-launch = { path = "modules/launch" }
+mars-core-launcher = { path = "modules/launcher" }
+mars-core-lens = { path = "modules/lens" }
+mars-core-lock = { path = "modules/lock" }
 mars-core-media = { path = "modules/media" }
+mars-core-notify = { path = "modules/notify" }
+mars-core-osd = { path = "modules/osd" }
+mars-core-pointer = { path = "modules/pointer" }
+mars-core-polkit = { path = "modules/polkit" }
+mars-core-portal = { path = "modules/portal" }
+mars-core-power = { path = "modules/power" }
+mars-core-record = { path = "modules/record" }
+mars-core-region = { path = "modules/region" }
 mars-core-secureboot = { path = "modules/secureboot" }
+mars-core-session = { path = "modules/session" }
+mars-core-settings = { path = "modules/settings" }
+mars-core-setup = { path = "modules/setup" }
+mars-core-sounds = { path = "modules/sounds" }
 mars-core-startup = { path = "modules/startup" }
+mars-core-store = { path = "modules/store" }
+mars-core-terminal = { path = "modules/terminal" }
+mars-core-test = { path = "modules/test" }
+mars-core-theme = { path = "modules/theme" }
+mars-core-theme-settings = { path = "modules/theme-settings" }
+mars-core-tripwire = { path = "modules/tripwire" }
+mars-core-undone = { path = "modules/undone" }
 mars-core-users = { path = "modules/users" }
+mars-core-viewer = { path = "modules/viewer" }
 mars-core-vpn = { path = "modules/vpn" }
+mars-core-wallpaper = { path = "modules/wallpaper" }
+mars-core-welcome = { path = "modules/welcome" }
 mars-core-wifi = { path = "modules/wifi" }
+mars-core-windows = { path = "modules/windows" }
 mars-textmatch = { path = "textmatch" }
 mars-fetch = { path = "fetch" }
 mars-store-catalog = { path = "storecat" }

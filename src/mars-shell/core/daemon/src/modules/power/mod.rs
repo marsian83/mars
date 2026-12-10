@@ -26,7 +26,7 @@ use watcher::Watcher;
 
 const PANEL: &str = "power";
 
-pub(super) struct Power;
+pub struct Power;
 
 impl Module for Power {
     fn id(&self) -> &'static str {

@@ -73,6 +73,10 @@ impl Ctx {
 
     pub async fn observe_only(&self, topic: &str, value: Value) -> anyhow::Result<()> {
         self.state(topic, value);
+        self.refuse_every_command().await
+    }
+
+    pub async fn refuse_every_command(&self) -> anyhow::Result<()> {
         loop {
             let cmd = self.cmd().await;
             let refusal = self

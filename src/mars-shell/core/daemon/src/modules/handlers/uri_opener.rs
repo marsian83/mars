@@ -14,13 +14,13 @@ const SCHEME_END: char = ':';
 const SCHEME_MARKS: [char; 3] = ['+', '-', '.'];
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct AppOpening {
+pub struct AppOpening {
     pub app: String,
     pub argument: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Opening {
+pub enum Opening {
     App(AppOpening),
     ShowInFolder {
         file: String,
@@ -105,7 +105,7 @@ fn file_opening(read: &Read, path: String) -> Result<Opening, CmdError> {
 }
 
 #[must_use]
-pub(crate) fn no_app_or_file_manager(opened_as: &str) -> CmdError {
+pub fn no_app_or_file_manager(opened_as: &str) -> CmdError {
     let message = format!("no app opens {opened_as}, and no file manager shows its folder");
     no_app(opened_as, message)
 }

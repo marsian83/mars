@@ -11,6 +11,7 @@ use super::rows::PERSISTENT;
 use super::rows::key;
 use super::rows::label;
 use super::socket::query;
+use super::strip;
 use super::window_opacity::WindowOpacities;
 use crate::modules::bar::Numbering;
 use crate::util::py;
@@ -24,14 +25,16 @@ pub(super) struct Answers {
     pub clients: Value,
     pub opacities: WindowOpacities,
     pub rounding: i64,
+    pub strips_run_right: bool,
 }
 
 pub(super) async fn read(monitor: Option<&str>, numbering: Numbering) -> io::Result<Option<Value>> {
-    let (monitors, workspaces, clients, rounding) = tokio::join!(
+    let (monitors, workspaces, clients, rounding, direction) = tokio::join!(
         query("monitors"),
         query("workspaces"),
         query("clients"),
         query("getoption decoration:rounding"),
+        query(strip::DIRECTION_OPTION),
     );
     let clients = clients?;
     let answers = Answers {
@@ -40,6 +43,7 @@ pub(super) async fn read(monitor: Option<&str>, numbering: Numbering) -> io::Res
         opacities: WindowOpacities::read(&clients).await,
         clients,
         rounding: py::int_of(rounding.ok().as_ref().and_then(|r| r.get("int"))),
+        strips_run_right: strip::runs_right(direction.ok().as_ref()),
     };
     Ok(model(&answers, monitor, numbering))
 }
@@ -63,21 +67,31 @@ pub(super) fn model(
     let size = monitor.logical_size();
     let origin = (f64::from(monitor.x), f64::from(monitor.y));
     let active = monitor.active_workspace?;
+    let screen = (f64::from(size.width), f64::from(size.height));
     let mut spaces = workspace_ids(&answers.workspaces, name, active);
-    place_windows(&mut spaces, answers, origin);
+    place_windows(&mut spaces, answers, origin, screen);
+    let strips = if answers.strips_run_right {
+        open_strips(&answers.workspaces)
+    } else {
+        BTreeSet::new()
+    };
     let new_num = spaces.keys().next_back().copied().unwrap_or(0) + 1;
     let mut rows: Vec<Value> = spaces
         .into_iter()
         .map(|(num, windows)| {
+            let columns: &[Value] = if strips.contains(&num) { &windows } else { &[] };
+            let hidden = strip::hidden_counts(columns, screen.0);
             json!({"num": num, "label": label(num, numbering), "key": key(num, numbering),
-                   "new": false, "windows": windows})
+                   "new": false, "hidden": hidden, "windows": windows})
         })
         .collect();
     rows.push(
-        json!({"num": new_num, "label": NEW_LABEL, "key": NEW_LABEL, "new": true, "windows": []}),
+        json!({"num": new_num, "label": NEW_LABEL, "key": NEW_LABEL, "new": true,
+                     "hidden": strip::hidden_counts(&[], screen.0), "windows": []}),
     );
     Some(json!({
         "monitor": name,
+        "focused": monitor.focused,
         "width": size.width,
         "height": size.height,
         "pixel_width": monitor.pixel_width,
@@ -113,6 +127,17 @@ fn workspace_ids(workspaces: &Value, monitor: &str, active: i64) -> BTreeMap<i64
     ids.into_iter().map(|n| (n, Vec::new())).collect()
 }
 
+fn open_strips(workspaces: &Value) -> BTreeSet<i64> {
+    workspaces
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|w| w["tiledLayout"].as_str() == Some(strip::SCROLLING_LAYOUT))
+        .filter(|w| !py::flag(w.get("hasfullscreen"), false))
+        .map(|w| py::int_of(w.get("id")))
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Stacking {
     fullscreen: bool,
@@ -120,7 +145,12 @@ struct Stacking {
     recency: i64,
 }
 
-fn place_windows(spaces: &mut BTreeMap<i64, Vec<Value>>, answers: &Answers, origin: (f64, f64)) {
+fn place_windows(
+    spaces: &mut BTreeMap<i64, Vec<Value>>,
+    answers: &Answers,
+    origin: (f64, f64),
+    screen: (f64, f64),
+) {
     let mut placed: BTreeMap<i64, Vec<(Value, Stacking)>> = BTreeMap::new();
     for client in answers.clients.as_array().into_iter().flatten() {
         let num = py::int_of(client.pointer("/workspace/id"));
@@ -132,15 +162,20 @@ fn place_windows(spaces: &mut BTreeMap<i64, Vec<Value>>, answers: &Answers, orig
         let age = client
             .get("focusHistoryID")
             .map_or(UNFOCUSED_AGE, |age| py::int_of(Some(age)));
+        let x = py::number(client["at"].get(0), 0.0) - origin.0;
+        let y = py::number(client["at"].get(1), 0.0) - origin.1;
+        let w = py::number(client["size"].get(0), 0.0);
+        let h = py::number(client["size"].get(1), 0.0);
         let window = json!({
             "address": client["address"].as_str().unwrap_or(""),
             "stable_id": stable_id(&client["stableId"]),
             "title": client["title"].as_str().unwrap_or(""),
             "class": client["class"].as_str().unwrap_or(""),
-            "x": py::number(client["at"].get(0), 0.0) - origin.0,
-            "y": py::number(client["at"].get(1), 0.0) - origin.1,
-            "w": py::number(client["size"].get(0), 0.0),
-            "h": py::number(client["size"].get(1), 0.0),
+            "x": x,
+            "y": y,
+            "w": w,
+            "h": h,
+            "in_view": strip::in_view(x, y, w, h, screen),
             "floating": floating,
             "fullscreen": fullscreen,
             "opacity": answers.opacities.of(client),
@@ -237,6 +272,7 @@ mod tests {
                 ]),
             },
             rounding: 5,
+            strips_run_right: true,
         }
     }
 
@@ -309,6 +345,29 @@ mod tests {
                 ("7", &json!("7")),
                 ("+", &json!("+")),
             ]
+        );
+    }
+
+    #[test]
+    fn a_scrolling_workspace_counts_the_columns_hidden_past_each_edge() {
+        let mut read = answers();
+        read.workspaces[1]["tiledLayout"] = json!("scrolling");
+        read.clients[0]["at"] = json!([1920 - 900, 40]);
+        let m = model(&read, None, Numbering::default()).unwrap();
+        let seven = &m["workspaces"][4];
+        assert_eq!(seven["hidden"], json!({"before": 1, "after": 0}));
+        assert_eq!(seven["windows"][0]["in_view"], json!(false));
+        assert_eq!(seven["windows"][1]["in_view"], json!(true));
+        assert_eq!(
+            m["workspaces"][1]["hidden"],
+            json!({"before": 0, "after": 0})
+        );
+        assert_eq!(m["focused"], json!(true));
+        read.workspaces[1]["hasfullscreen"] = json!(true);
+        let covered = model(&read, None, Numbering::default()).unwrap();
+        assert_eq!(
+            covered["workspaces"][4]["hidden"],
+            json!({"before": 0, "after": 0})
         );
     }
 

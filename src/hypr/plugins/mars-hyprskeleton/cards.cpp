@@ -5,33 +5,81 @@
 
 namespace mars_hyprskeleton {
 
+double glideMs() {
+    static const double MS = settleMs(FEEL_FIT);
+    return MS;
+}
+
+bool gliding(const SCard& c, const Time::steady_tp& now) {
+    return c.boxAt && sinceMs(*c.boxAt, now) < glideMs();
+}
+
+CBox shownBox(const SCard& c, const Time::steady_tp& now) {
+    if (!gliding(c, now) || c.box.empty())
+        return c.box;
+    const double K = spring(FEEL_FIT, sinceMs(*c.boxAt, now));
+    const auto&  A = c.boxFrom;
+    const auto&  B = c.box;
+    return {A.x + (B.x - A.x) * K, A.y + (B.y - A.y) * K, std::max(1.0, A.w + (B.w - A.w) * K), std::max(1.0, A.h + (B.h - A.h) * K)};
+}
+
 void damageCard(const SCard& c) {
     if (c.box.empty())
         return;
     CBox b = c.box.copy().expand(std::ceil(c.box.w * 0.02) + 4);
+    if (gliding(c, Time::steadyNow())) {
+        const double X0 = std::min(c.box.x, c.boxFrom.x), Y0 = std::min(c.box.y, c.boxFrom.y);
+        const double X1 = std::max(c.box.x + c.box.w, c.boxFrom.x + c.boxFrom.w), Y1 = std::max(c.box.y + c.box.h, c.boxFrom.y + c.boxFrom.h);
+        b                = CBox{X0, Y0, X1 - X0, Y1 - Y0}.expand(std::ceil(std::max(X1 - X0, Y1 - Y0) * 0.05) + 4);
+    }
     if (const auto WS = c.workspace.lock(); WS && WS->m_renderOffset)
         b.translate(WS->m_renderOffset->value());
     g_pHyprRenderer->damageBox(b);
 }
 
-SPresence presence(const SCard& c, const Time::steady_tp& now) {
-    static const double ARRIVE_MS = std::max(settleMs(FEEL_ENTER), settleMs(FEEL_FADE));
-    const double        T         = sinceMs(c.bornAt, now);
-    double              s         = FROM_SCALE + (1 - FROM_SCALE) * spring(FEEL_ENTER, T);
-    double              a         = std::clamp(spring(FEEL_FADE, T), 0.0, 1.0);
-    if (T >= ARRIVE_MS) {
-        s = 1;
-        a = 1;
+void moveCard(SCard& c, const CBox& to) {
+    if (to == c.box)
+        return;
+    const auto NOW = Time::steadyNow();
+    damageCard(c);
+    if (!c.box.empty()) {
+        c.boxFrom = shownBox(c, NOW);
+        c.boxAt   = NOW;
     }
+    c.box = to;
+    damageCard(c);
+    ensureStageListener();
+}
+
+void growFrom(SCard& c, const CBox& from) {
+    c.grows       = true;
+    c.boxFrom     = from;
+    c.boxAt       = c.bornAt;
+    c.contentFrom = std::clamp(std::min(from.w, from.h) / ICON_PX, 0.2, 1.0);
+}
+
+SPresence arrival(const SCard& c, double t) {
+    static const double ARRIVE_MS = std::max(settleMs(FEEL_ENTER), settleMs(FEEL_FADE));
+    const double        A         = t >= ARRIVE_MS ? 1 : std::clamp(spring(FEEL_FADE, t), 0.0, 1.0);
+    if (c.grows) {
+        const double K = t >= glideMs() ? 1 : spring(FEEL_FIT, t);
+        return {.box = {}, .scale = 1, .alpha = A, .content = c.contentFrom + (1 - c.contentFrom) * K};
+    }
+    const double S = t >= ARRIVE_MS ? 1 : FROM_SCALE + (1 - FROM_SCALE) * spring(FEEL_ENTER, t);
+    return {.box = {}, .scale = S, .alpha = A, .content = S};
+}
+
+SPresence presence(const SCard& c, const Time::steady_tp& now) {
+    auto p = arrival(c, sinceMs(c.bornAt, now));
     if (c.leaveAt) {
         const double OUT = sinceMs(*c.leaveAt, now);
-        const double T0  = sinceMs(c.bornAt, *c.leaveAt);
-        const double S0  = T0 >= ARRIVE_MS ? 1 : FROM_SCALE + (1 - FROM_SCALE) * spring(FEEL_ENTER, T0);
-        const double A0  = T0 >= ARRIVE_MS ? 1 : std::clamp(spring(FEEL_FADE, T0), 0.0, 1.0);
-        s                = S0 + (FROM_SCALE - S0) * spring(FEEL_LEAVE, OUT);
-        a                = OUT > LEAVE_LIMIT_MS ? 0 : A0 * (1 - std::clamp(spring(FEEL_FADE, OUT), 0.0, 1.0));
+        const auto   P0  = arrival(c, sinceMs(c.bornAt, *c.leaveAt));
+        p.scale          = P0.scale + (FROM_SCALE - P0.scale) * spring(FEEL_LEAVE, OUT);
+        p.alpha          = OUT > LEAVE_LIMIT_MS ? 0 : P0.alpha * (1 - std::clamp(spring(FEEL_FADE, OUT), 0.0, 1.0));
+        p.content        = P0.content * p.scale / P0.scale;
     }
-    return {s, a};
+    p.box = shownBox(c, now);
+    return p;
 }
 
 double handoffAlpha(const SCard& c) {
@@ -46,7 +94,7 @@ double handoffAlpha(const SCard& c) {
 bool animating(const SCard& c, const Time::steady_tp& now) {
     static const double ARRIVE_MS  = std::max(settleMs(FEEL_ENTER), settleMs(FEEL_FADE));
     static const double CAPTION_MS = settleMs(FEEL_FADE);
-    if (c.leaveAt || c.claimed || c.focus->isBeingAnimated())
+    if (c.leaveAt || c.claimed || c.focus->isBeingAnimated() || gliding(c, now))
         return true;
     if (sinceMs(c.bornAt, now) < ARRIVE_MS)
         return true;

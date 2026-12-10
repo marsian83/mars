@@ -82,12 +82,15 @@ fn reserve_code(launch: &PendingLaunch) -> String {
     let class = lua_or_nil(&launch.identity.class_hint);
     let scope = launch.unit.as_deref().map_or_else(lua_nil, lua_string);
     let show_after_ms = SHOW_CARD_AFTER.as_millis();
+    let from = launch
+        .from
+        .map_or_else(lua_nil, |icon| lua_string(&icon.to_string()));
     let pattern = lua_string(&class_pattern(&launch.identity.classes));
     format!(
         "local {PLUGIN} = hl.plugin and hl.plugin.mars_hyprskeleton; \
          if not {PLUGIN} then error('mars_hyprskeleton is not loaded') end; \
          local ok, why = {PLUGIN}.reserve({token}, nil, {icon}, {name}, {mars}, {class}, \
-         {scope}, {show_after_ms}); \
+         {scope}, {show_after_ms}, {from}); \
          if not ok then error(tostring(why)) end; \
          ok, why = {PLUGIN}.claim_next({token}, {pattern}); \
          if not ok then {PLUGIN}.release({token}); error(tostring(why)) end"
@@ -154,7 +157,35 @@ fn class_alternative(class: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tokio::time::Instant;
+
+    use super::super::pending_launch::sample;
     use super::*;
+    use crate::util::icon_rect::IconRect;
+
+    #[test]
+    fn a_card_grows_from_the_icon_it_was_launched_from_and_from_nowhere_otherwise() {
+        let (mut started, identity) = sample("t", false, &["zen"]);
+        let plain = PendingLaunch::new(started.clone(), identity.clone(), &[], Instant::now());
+        assert!(
+            reserve_code(&plain).contains("\"app-Hyprland-sample-t.scope\", 150, nil); "),
+            "{}",
+            reserve_code(&plain)
+        );
+        started.from = Some(IconRect {
+            x: 900,
+            y: 1030,
+            w: 48,
+            h: 48,
+        });
+        let docked = PendingLaunch::new(started, identity, &[], Instant::now());
+        assert!(
+            reserve_code(&docked)
+                .contains("\"app-Hyprland-sample-t.scope\", 150, \"900,1030,48,48\"); "),
+            "{}",
+            reserve_code(&docked)
+        );
+    }
 
     #[test]
     fn a_lua_string_escapes_quotes_backslashes_and_control_characters() {

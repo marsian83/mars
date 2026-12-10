@@ -31,6 +31,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from mars_files import written  # noqa: E402
+
 CONF = Path("/etc/pacman.conf")
 BACKUP = Path("/etc/pacman.conf.before-mars")
 LOCAL = Path("/etc/pacman.d/local.conf")
@@ -236,18 +239,7 @@ def pending() -> list[str]:
 
 
 def write(path: Path, text: str) -> None:
-    part = path.with_name(path.name + ".mars-new")
-    with open(part, "w") as file:
-        file.write(text)
-        file.flush()
-        os.fsync(file.fileno())
-    part.chmod(0o644)
-    part.replace(path)
-    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(folder)
-    finally:
-        os.close(folder)
+    written(path, text, 0o644)
 
 
 def apply() -> None:

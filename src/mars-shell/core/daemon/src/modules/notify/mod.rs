@@ -4,7 +4,7 @@ mod code;
 mod commands;
 mod dnd_file;
 mod markup;
-pub(super) mod note;
+pub mod note;
 mod note_ids;
 mod picture;
 mod quiet;
@@ -19,9 +19,9 @@ use mars_core_proto::Kind;
 use crate::module::{BoxFuture, Ctx, Module};
 use runner::Runner;
 
-pub(crate) use quiet::Quieters;
+pub use quiet::Quieters;
 
-pub(super) struct Notify(pub(super) Quieters);
+pub struct Notify(pub Quieters);
 
 impl Module for Notify {
     fn id(&self) -> &'static str {

@@ -40,7 +40,7 @@ const PACMAN_LOCK: &str = "db.lck";
 const KEEP_UNIT: &str = "mars-drivers-keep.service";
 const SETTINGS_PAGE: &str = "drivers";
 
-pub(super) struct Drivers;
+pub struct Drivers;
 
 impl Module for Drivers {
     fn id(&self) -> &'static str {

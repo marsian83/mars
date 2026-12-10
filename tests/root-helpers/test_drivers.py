@@ -342,9 +342,11 @@ class Drivers(unittest.TestCase):
         target = self.base / "shadow"
         target.write_text("root:secret\n")
         (self.state / ".trial.new").symlink_to(target)
-        with self.assertRaises(OSError):
-            self.install()
+        (self.state / "trial").symlink_to(target)
+        self.assertEqual(self.install()[0], 0)
         self.assertEqual(target.read_text(), "root:secret\n")
+        self.assertFalse((self.state / "trial").is_symlink())
+        self.assertEqual(self.read("trial")["to"], "nvidia")
 
 
 if __name__ == "__main__":

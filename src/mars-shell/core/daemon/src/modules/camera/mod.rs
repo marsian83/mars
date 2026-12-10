@@ -26,7 +26,7 @@ use serde_json::Value;
 use crate::module::{BoxFuture, Ctx, Module};
 use runner::Runner;
 
-pub(super) struct Camera;
+pub struct Camera;
 
 impl Module for Camera {
     fn id(&self) -> &'static str {

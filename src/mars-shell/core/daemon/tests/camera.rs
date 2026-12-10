@@ -922,7 +922,10 @@ fn the_cameras_facts_follow_the_service_and_power_is_sampled_only_while_on() {
     });
 
     service.says(&snapshot(false, &[builtin(true, 2), webcam(true, 1)]));
-    eventually(SOON, || state(&core)["on"] == true);
+    eventually(SOON, || {
+        let now = state(&core);
+        now["on"] == true && now["cameras"][1]["apps"] == json!(["obs"])
+    });
     let on = state(&core);
     assert_eq!(on["source"], "intel");
     assert_eq!(on["cameras"][0]["apps"], json!(["ffmpeg"]));

@@ -28,7 +28,7 @@ use paths::cache_dir;
 use paths::config_path;
 use task::CalendarTask;
 
-pub(super) struct Calendar;
+pub struct Calendar;
 
 impl Module for Calendar {
     fn id(&self) -> &'static str {

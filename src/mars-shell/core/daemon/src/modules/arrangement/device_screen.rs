@@ -3,9 +3,9 @@ use serde_json::{Value, json};
 use super::geometry::Size;
 use super::pointers::{Edges, Fold, Physical, Shape};
 
-pub(in crate::modules) type EdgesRow = (i32, i32, i32, i32);
-pub(in crate::modules) type FoldRow = (String, i32, i32, i32, i32, String);
-pub(in crate::modules) type ScreenRow = (
+pub type EdgesRow = (i32, i32, i32, i32);
+pub type FoldRow = (String, i32, i32, i32, i32, String);
+pub type ScreenRow = (
     u32,
     u32,
     u32,
@@ -63,7 +63,7 @@ impl DeviceScreen {
     }
 }
 
-pub(in crate::modules) fn screen_json(row: ScreenRow) -> Option<Value> {
+pub fn screen_json(row: ScreenRow) -> Option<Value> {
     DeviceScreen::from_row(row).as_ref().map(DeviceScreen::json)
 }
 

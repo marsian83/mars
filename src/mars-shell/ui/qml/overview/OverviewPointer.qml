@@ -7,6 +7,10 @@ MouseArea {
     required property OverviewStage scene
     required property Overview overview
 
+    property real wheelTurned: 0
+    property bool wheelStepped: false
+    readonly property int wheelNotch: 120
+
     hoverEnabled: true
     acceptedButtons: Qt.LeftButton | Qt.RightButton
 
@@ -24,6 +28,7 @@ MouseArea {
         const found = scene.hit(x, y)
         overview.hover = found ? found.num : -1
         overview.hoverWindow = found && found.window ? found.window.address : ""
+        overview.hoverBadge = found ? found.badge : 0
         if (found)
             overview.selected = -1
     }
@@ -32,7 +37,7 @@ MouseArea {
         const press = scene.press
         if (!press.found || !press.found.window || Math.hypot(x - press.x, y - press.y) <= Tokens.overviewDragPx)
             return
-        const r = scene.windowRect(press.found.card, press.found.window)
+        const r = scene.windowRect(press.found.card, press.found.window, press.found.num)
         scene.drag = { window: press.found.window, from: press.found.num,
                        grab: Qt.point(press.x - r.x, press.y - r.y), size: Qt.size(r.width, r.height) }
         if (press.found.num === overview.model.active)
@@ -83,11 +88,33 @@ MouseArea {
         scene.forget()
         if (!press.found)
             overview.cancel(false)
+        else if (press.found.badge)
+            overview.scrollStrip(press.found.num, press.found.badge)
         else
             overview.choose(press.found.num, press.found.window ? press.found.window.address : "")
+    }
+    onWheel: wheel => {
+        if (wheel.phase === Qt.ScrollMomentum)
+            return
+        if (wheel.phase === Qt.ScrollBegin) {
+            wheelTurned = 0
+            wheelStepped = false
+        }
+        const turned = wheel.angleDelta.x !== 0 ? wheel.angleDelta.x : wheel.angleDelta.y
+        if (turned === 0 || wheelStepped)
+            return
+        wheelTurned = Math.sign(turned) === Math.sign(wheelTurned) ? wheelTurned + turned : turned
+        if (Math.abs(wheelTurned) < wheelNotch)
+            return
+        const found = scene.hit(wheel.x, wheel.y)
+        if (found && overview.interactive)
+            overview.scrollStrip(found.num, wheelTurned < 0 ? 1 : -1)
+        wheelTurned = 0
+        wheelStepped = wheel.phase !== Qt.NoScrollPhase
     }
     onExited: {
         overview.hover = -1
         overview.hoverWindow = ""
+        overview.hoverBadge = 0
     }
 }

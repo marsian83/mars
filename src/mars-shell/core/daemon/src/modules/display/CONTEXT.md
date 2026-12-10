@@ -73,7 +73,7 @@ is on, as the OSD, launcher and hotkey service read them. All sysfs paths sit un
   so a quick `from` then `to` are both kept).
 - Core renders the table to `$XDG_STATE_HOME/mars/nightlight.conf` (key=value, the daemon's
   format) at start (acting only) and after each set, written by rename only when the text
-  changed (arrangement's `written_if_changed`); only a write is followed by `reload` on
+  changed (`util::atomic_file::written_if_changed`); only a write is followed by `reload` on
   `$XDG_RUNTIME_DIR/mars-nightlight.sock`. A daemon that isn't running is logged, not an error:
   it reads the file when it starts. Not beside settings.toml: it is generated, like the
   daemon's other state, and never edited by hand.

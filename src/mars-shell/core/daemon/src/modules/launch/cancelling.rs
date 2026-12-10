@@ -6,7 +6,7 @@ use crate::util::user_manager::{Stopped, UserManager};
 const UNIFIED_HIERARCHY: &str = "0::";
 
 pub(super) async fn stop_unless_it_has_a_window(unit: &str) {
-    let clients = match hypr::query("clients").await {
+    let clients = match hypr::socket::query("clients").await {
         Ok(clients) => clients,
         Err(error) => {
             log::warn!("{unit} not stopped: no windows to check against ({error})");

@@ -1,8 +1,8 @@
 mod commands;
 mod settings_index;
 mod settings_window;
-pub(super) mod watched;
-pub(super) mod window_process;
+pub mod watched;
+pub mod window_process;
 
 use mars_core_proto::Kind;
 use mars_textmatch::Typos;
@@ -13,10 +13,10 @@ use crate::args;
 use crate::hub::Hub;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
-pub(super) use settings_index::SettingsIndex;
-pub(super) use settings_index::SettingsLink;
-pub(super) use settings_index::Titles;
-pub(super) use settings_window::SettingsWindow;
+pub use settings_index::SettingsIndex;
+pub use settings_index::SettingsLink;
+pub use settings_index::Titles;
+pub use settings_window::SettingsWindow;
 use settings_window::{Seen, WindowState};
 use watched::Watched;
 
@@ -29,7 +29,7 @@ const RAISE: &str = "settings.raise";
 const CLOSE: &str = "settings.close";
 const RESULTS_SHOWN: usize = 30;
 
-pub(super) struct Settings;
+pub struct Settings;
 
 impl Module for Settings {
     fn id(&self) -> &'static str {

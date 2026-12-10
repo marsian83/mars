@@ -14,7 +14,7 @@ use crate::options::Profile;
 use helper::HelperPlace;
 use serving::{Serving, TOPIC};
 
-pub(super) struct Polkit;
+pub struct Polkit;
 
 impl Module for Polkit {
     fn id(&self) -> &'static str {

@@ -7,7 +7,7 @@ pub(crate) mod password;
 pub(crate) mod path;
 pub(crate) mod rebuild;
 mod sevenzip;
-pub(crate) mod unlocked;
+pub mod unlocked;
 pub(crate) mod unpack;
 
 #[cfg(test)]

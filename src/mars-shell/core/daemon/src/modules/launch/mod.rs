@@ -32,12 +32,12 @@ use icon_file::IconFolders;
 use pending_launch::{AppWas, PendingLaunch};
 use skeleton::Eval;
 
-pub(super) use activation_launch::ActivationLaunch;
-pub(super) use commands::{Placement, WindowEvent};
+pub use activation_launch::ActivationLaunch;
+pub use commands::{Placement, WindowEvent};
 
 const TOPIC: &str = "launch";
 
-pub(super) struct Launch;
+pub struct Launch;
 
 impl Module for Launch {
     fn id(&self) -> &'static str {
@@ -174,7 +174,7 @@ fn identity_of(desktop_id: &str) -> Option<AppIdentity> {
 }
 
 async fn open_classes() -> io::Result<Vec<String>> {
-    Ok(classes_of(&hypr::query("clients").await?))
+    Ok(classes_of(&hypr::socket::query("clients").await?))
 }
 
 fn classes_of(clients: &Value) -> Vec<String> {

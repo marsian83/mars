@@ -969,19 +969,80 @@ dependencies = [
  "kamadak-exif",
  "lofty",
  "log",
+ "mars-core-about",
+ "mars-core-activity",
+ "mars-core-apps",
+ "mars-core-arrangement",
+ "mars-core-audio",
+ "mars-core-bar",
+ "mars-core-bluetooth",
+ "mars-core-calendar",
+ "mars-core-camera",
+ "mars-core-capture",
+ "mars-core-claude",
+ "mars-core-clicks",
  "mars-core-clipboard",
+ "mars-core-core",
+ "mars-core-corners",
+ "mars-core-depth",
+ "mars-core-dictate",
+ "mars-core-display",
+ "mars-core-dock",
+ "mars-core-drivers",
+ "mars-core-emoji",
+ "mars-core-explorer",
+ "mars-core-files",
+ "mars-core-fingerprint",
+ "mars-core-firewall",
+ "mars-core-focus",
+ "mars-core-fonts",
+ "mars-core-gamemode",
+ "mars-core-gesture",
+ "mars-core-github",
+ "mars-core-handlers",
  "mars-core-history",
+ "mars-core-hypr",
+ "mars-core-hypr-socket",
+ "mars-core-idle",
  "mars-core-inbox",
+ "mars-core-input",
  "mars-core-keyring",
  "mars-core-kit",
+ "mars-core-launch",
+ "mars-core-launcher",
+ "mars-core-lens",
+ "mars-core-lock",
  "mars-core-media",
+ "mars-core-notify",
+ "mars-core-osd",
+ "mars-core-pointer",
+ "mars-core-polkit",
+ "mars-core-portal",
+ "mars-core-power",
  "mars-core-proto",
+ "mars-core-record",
+ "mars-core-region",
  "mars-core-secureboot",
+ "mars-core-session",
+ "mars-core-settings",
+ "mars-core-setup",
+ "mars-core-sounds",
  "mars-core-startup",
+ "mars-core-store",
+ "mars-core-terminal",
+ "mars-core-test",
  "mars-core-testkit",
+ "mars-core-theme",
+ "mars-core-theme-settings",
+ "mars-core-tripwire",
+ "mars-core-undone",
  "mars-core-users",
+ "mars-core-viewer",
  "mars-core-vpn",
+ "mars-core-wallpaper",
+ "mars-core-welcome",
  "mars-core-wifi",
+ "mars-core-windows",
  "mars-fetch",
  "mars-picture",
  "mars-prefix",
@@ -1010,6 +1071,100 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-about"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-activity",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-activity"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-handlers",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml_edit",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-apps"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-arrangement"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-handlers",
+ "mars-core-hypr-socket",
+ "mars-core-idle",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml_edit",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-audio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-sounds",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-bar"
+version = "0.1.0"
+dependencies = [
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "mars-core-bench"
 version = "0.1.0"
 dependencies = [
@@ -1019,6 +1174,103 @@ dependencies = [
  "serde_json",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-bluetooth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-idle",
+ "mars-core-kit",
+ "mars-core-media",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-calendar"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-handlers",
+ "mars-core-kit",
+ "mars-core-launcher",
+ "mars-core-proto",
+ "mars-fetch",
+ "regex",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-camera"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-capture"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-claude"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-idle",
+ "mars-core-kit",
+ "mars-core-notify",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-clicks"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -1037,12 +1289,301 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-core"
+version = "0.1.0"
+dependencies = [
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-corners"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml_edit",
+]
+
+[[package]]
 name = "mars-core-ctl"
 version = "0.1.0"
 dependencies = [
  "mars-core-proto",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mars-core-depth"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "mars-core-activity",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-dictate"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-activity",
+ "mars-core-kit",
+ "mars-core-proto",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-display"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-dock"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "mars-core-windows",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml_edit",
+]
+
+[[package]]
+name = "mars-core-drivers"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "mars-core-about",
+ "mars-core-activity",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-emoji"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "harfrust",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-explorer"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "mars-core-files",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-testkit",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-files"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "jiff",
+ "kamadak-exif",
+ "lofty",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-testkit",
+ "mars-fetch",
+ "md-5",
+ "pulldown-cmark",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "mars-core-fingerprint"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-firewall"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-focus"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-fonts"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml_edit",
+]
+
+[[package]]
+name = "mars-core-gamemode"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-handlers",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "rustix",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-gesture"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-github"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-fetch",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-handlers"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-files",
+ "mars-core-kit",
+ "mars-core-launch",
+ "mars-core-proto",
+ "mars-core-viewer",
+ "rustix",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
@@ -1058,6 +1599,52 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "mars-core-hypr"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "log",
+ "mars-core-bar",
+ "mars-core-hypr-socket",
+ "mars-core-input",
+ "mars-core-kit",
+ "mars-core-launch",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "mars-core-windows",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml_edit",
+ "xkbcommon",
+]
+
+[[package]]
+name = "mars-core-hypr-socket"
+version = "0.1.0"
+dependencies = [
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-idle"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
@@ -1079,6 +1666,21 @@ dependencies = [
  "thiserror",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-input"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-gesture",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1124,6 +1726,80 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-launch"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-launcher"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-bluetooth",
+ "mars-core-display",
+ "mars-core-hypr",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-testkit",
+ "mars-core-welcome",
+ "mars-core-wifi",
+ "mars-fetch",
+ "mars-textmatch",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "regex",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-lens"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "png",
+ "regex",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-lock"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "mars-core-media"
 version = "0.1.0"
 dependencies = [
@@ -1147,12 +1823,141 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-notify"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-sounds",
+ "regex",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-osd"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-display",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-pointer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fastrand",
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "png",
+ "resvg",
+ "rustix",
+ "serde_json",
+ "sha1",
+ "thiserror",
+ "tokio",
+ "toml_edit",
+]
+
+[[package]]
+name = "mars-core-polkit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-fingerprint",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-portal"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-power"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "jiff",
+ "log",
+ "mars-core-display",
+ "mars-core-idle",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "mars-core-proto"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "mars-core-record"
+version = "0.1.0"
+dependencies = [
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-region"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
@@ -1170,6 +1975,64 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-session"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "mars-core-settings"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-textmatch",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-setup"
+version = "0.1.0"
+dependencies = [
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-sounds"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-clicks",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "serde_json",
+ "sha1",
+ "thiserror",
+ "tokio",
+ "toml_edit",
+]
+
+[[package]]
 name = "mars-core-startup"
 version = "0.1.0"
 dependencies = [
@@ -1181,10 +2044,106 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-store"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-terminal"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-test"
+version = "0.1.0"
+dependencies = [
+ "mars-core-kit",
+ "mars-core-notify",
+ "mars-core-proto",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "mars-core-testkit"
 version = "0.1.0"
 dependencies = [
  "rustix",
+]
+
+[[package]]
+name = "mars-core-theme"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "mars-core-theme-settings",
+ "mars-core-wallpaper",
+ "mars-wallpaper-collections",
+ "regex",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml_edit",
+]
+
+[[package]]
+name = "mars-core-theme-settings"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-wallpaper-collections",
+ "regex",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "toml_edit",
+]
+
+[[package]]
+name = "mars-core-tripwire"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-undone"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "log",
+ "mars-core-kit",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1206,6 +2165,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-viewer"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-files",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-settings",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "mars-core-vpn"
 version = "0.1.0"
 dependencies = [
@@ -1220,6 +2193,38 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-wallpaper"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-depth",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "mars-fetch",
+ "mars-wallpaper-collections",
+ "serde",
+ "serde_json",
+ "sha1",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mars-core-welcome"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-input",
+ "mars-core-kit",
+ "mars-core-proto",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -1239,6 +2244,21 @@ dependencies = [
  "thiserror",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-windows"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-hypr-socket",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

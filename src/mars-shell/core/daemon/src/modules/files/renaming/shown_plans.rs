@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use super::planned::{PlannedRename, Refusal};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Revision(pub u64);
+pub struct Revision(pub u64);
 
 #[derive(Clone, Debug)]
 pub(crate) struct ShownPlan {
@@ -21,7 +21,7 @@ struct Plans {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct ShownPlans(Arc<Mutex<Plans>>);
+pub struct ShownPlans(Arc<Mutex<Plans>>);
 
 impl ShownPlans {
     #[must_use]

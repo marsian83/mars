@@ -1,0 +1,15 @@
+[package]
+name = "mars-core-hypr-socket"
+description = "what mars-core's modules read of hypr: Hyprland's socket, its monitors and its plugins"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-proto.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

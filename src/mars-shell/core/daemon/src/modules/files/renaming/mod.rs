@@ -17,4 +17,4 @@ pub(crate) use preview::{Preview, ROWS_FAMILY, STATE_FAMILY};
 pub(crate) use rule::Rule;
 #[cfg(test)]
 pub(crate) use shown_plans::ShownPlan;
-pub(crate) use shown_plans::{Revision, ShownPlans};
+pub use shown_plans::{Revision, ShownPlans};

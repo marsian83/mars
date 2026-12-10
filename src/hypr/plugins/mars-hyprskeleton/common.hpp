@@ -48,15 +48,20 @@
 #include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/helpers/math/Expression.hpp>
 #include <hyprland/src/helpers/TagKeeper.hpp>
+#include <hyprland/src/desktop/history/WindowHistoryTracker.hpp>
+#include <hyprland/src/plugins/PluginSystem.hpp>
 #include <hyprgraphics/image/Image.hpp>
 #include <lua.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <ranges>
 #include <regex>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <typeinfo>
@@ -82,6 +87,11 @@ constexpr double FROM_SCALE   = 0.90;
 constexpr double SETTLE_MS    = 400;
 constexpr double LAYER_WAIT_MS = 2000;
 constexpr int    RETRY_MS     = 30;
+constexpr double GUESS_W      = 0.60;
+constexpr double GUESS_H      = 0.65;
+constexpr double CASCADE_PX   = 32;
+constexpr size_t SIZES_KEPT   = 64;
+inline const std::string MARS_FLOAT_RULE = "mars-floating-layout";
 
 inline struct SConfig {
     SP<Config::Values::CColorValue>  bg;

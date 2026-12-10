@@ -4,13 +4,14 @@ use serde_json::{Map, Value};
 
 use super::socket;
 
-pub(crate) const TOPIC: &str = "hypr.plugins";
-pub(crate) const PRESS: &str = "mars-press";
-pub(crate) const THROW: &str = "mars-fling2snap";
-pub(crate) const SHAKE: &str = "mars-shake";
-pub(crate) const GLASS: &str = "mars-glass";
-pub(crate) const GLASS_DRAWING: &str = "drawing";
-pub(super) const STATUS_CHANGED: &str = "marsstatus";
+pub const TOPIC: &str = "hypr.plugins";
+pub const PRESS: &str = "mars-press";
+pub const THROW: &str = "mars-fling2snap";
+pub const SHAKE: &str = "mars-shake";
+pub const GLASS: &str = "mars-glass";
+pub const FLOAT: &str = "mars-float";
+pub const GLASS_DRAWING: &str = "drawing";
+pub const STATUS_CHANGED: &str = "marsstatus";
 const LINE_START: &str = "plugin ";
 const READ: &str = "local lines = {} \
     for _, plugin in pairs(hl.get_loaded_plugins()) do \
@@ -24,11 +25,12 @@ const READ: &str = "local lines = {} \
     end \
     return table.concat(lines, '\\n')";
 
-pub(crate) fn loaded(plugins: &Value, name: &str) -> bool {
+#[must_use]
+pub fn loaded(plugins: &Value, name: &str) -> bool {
     plugins.get(name).is_some()
 }
 
-pub(crate) fn says(plugins: &Value, name: &str, field: &str) -> bool {
+pub fn says(plugins: &Value, name: &str, field: &str) -> bool {
     plugins
         .get(name)
         .and_then(|status| status.get(field))
@@ -36,7 +38,7 @@ pub(crate) fn says(plugins: &Value, name: &str, field: &str) -> bool {
         .unwrap_or(false)
 }
 
-pub(super) async fn read() -> io::Result<Value> {
+pub async fn read() -> io::Result<Value> {
     let answer = socket::lua_returned(READ).await?;
     parsed(&answer).ok_or_else(|| {
         io::Error::new(

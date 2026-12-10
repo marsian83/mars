@@ -2,12 +2,27 @@ local dsp = hl.dsp
 
 mars_bind_group("Windows")
 hl.bind("SUPER + W", dsp.window.close(), { id = "window.close", description = "Close window", demo = "close" })
+hl.bind("ALT + F4", function()
+    local workspace = hl.get_active_workspace()
+    if not hl.get_active_window() and workspace and workspace.windows == 0 then
+        hl.dispatch(dsp.exec_cmd("mars-shell toggle session"))
+    else
+        hl.dispatch(dsp.window.close())
+    end
+end, { id = "window.close-or-power", description = "Close window, or power menu on an empty desktop", demo = "close" })
 
+hl.bind("SUPER + M", function()
+    if hl.plugin.mars_float and hl.plugin.mars_float.minimize then
+        hl.plugin.mars_float.minimize()
+    end
+end, { id = "window.minimize", description = "Minimize window (floating desks)", demo = "minimize" })
+hl.bind("SUPER + D", dsp.exec_cmd("mars-shell toggle dock"), { id = "dock.toggle", description = "Show or hide the dock (floating desks)" })
 hl.bind("SUPER + SLASH", dsp.layout("togglesplit"), { id = "window.toggle-split", description = "Toggle split", demo = "split" }) -- dwindle
 hl.bind("SUPER + P", dsp.window.pseudo(), { id = "window.pseudo", description = "Pseudo window", demo = "pseudo" }) -- dwindle
 hl.bind("SUPER + grave", dsp.window.float(), { id = "window.float", description = "Toggle floating", demo = "float" })
 hl.bind("SUPER + F11", dsp.window.fullscreen({ mode = "fullscreen" }), { id = "window.fullscreen", description = "Force full screen", demo = "fullscreen" })
 hl.bind("SUPER + ALT + F11", dsp.window.fullscreen({ mode = "maximized" }), { id = "window.full-width", description = "Full width", demo = "maximize" })
+hl.bind("SUPER + R", dsp.layout("colresize +conf"), { id = "window.cycle-width", description = "Cycle column width", demo = "column-width" }) -- scrolling
 
 -- A family's ids end in "/" and the name of the key (focus.move/left, workspace.go/1):
 -- Settings > Shortcuts moves a family to other held modifiers as one.

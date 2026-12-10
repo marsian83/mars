@@ -33,6 +33,9 @@ import subprocess
 import sys
 import time
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from mars_files import written  # noqa: E402
+
 STATE = "/var/lib/mars-drivers"
 MODPROBE = "/run/modprobe.d"
 PACKAGE_MODPROBE = "/usr/lib/modprobe.d"
@@ -63,20 +66,7 @@ def read_state(name: str) -> dict | None:
 
 def write_file(folder: str, name: str, text: str) -> None:
     os.makedirs(folder, mode=0o755, exist_ok=True)
-    temp = os.path.join(folder, f".{name}.new")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
-    try:
-        os.write(fd, text.encode())
-        os.fchmod(fd, 0o644)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.rename(temp, os.path.join(folder, name))
-    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    written(os.path.join(folder, name), text, 0o644)
 
 
 def write_state(name: str, values: dict) -> None:

@@ -38,7 +38,7 @@ pub(super) const NOW: Purpose = Purpose::Now(Lid::Open);
 
 pub(super) fn fixture_answer(name: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/arrangement")
+        .join("../../daemon/tests/fixtures/arrangement")
         .join(name);
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }

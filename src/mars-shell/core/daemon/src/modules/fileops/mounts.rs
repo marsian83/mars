@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use super::super::files::trash::{self, Mount, MountTable};
 
-pub(crate) const FILE_SYSTEM_LIMIT: Duration = Duration::from_secs(2);
+pub const FILE_SYSTEM_LIMIT: Duration = Duration::from_secs(2);
 
 const NETWORK: &[&str] = &["nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "afs", "ceph"];
 const SERVER_NUMBERED: &[&str] = &["nfs", "nfs4", "ceph"];
@@ -130,7 +130,7 @@ fn numbers_files_on_the_server(mount: &Mount) -> bool {
 }
 
 #[must_use]
-pub(crate) fn stallable_top(path: &Path) -> Option<PathBuf> {
+pub fn stallable_top(path: &Path) -> Option<PathBuf> {
     stallable_top_in(&MountTable::read(), path)
 }
 

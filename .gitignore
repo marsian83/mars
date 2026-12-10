@@ -57,6 +57,10 @@ mars/.local/share/mars/plugins/mars-fling2snap.so
 src/hypr/plugins/mars-pinch/mars-pinch.so
 mars/.local/share/mars/plugins/mars-pinch.so
 
+# built by src/hypr/plugins/mars-float/Makefile
+src/hypr/plugins/mars-float/mars-float.so
+mars/.local/share/mars/plugins/mars-float.so
+
 # built by setup.sh (make -C src/mars-shell-send)
 src/mars-shell-send/mars-shell-send
 

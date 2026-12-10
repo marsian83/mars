@@ -1,0 +1,24 @@
+[package]
+name = "mars-core-wallpaper"
+description = "mars-core's wallpaper module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-depth.workspace = true
+mars-core-theme-settings.workspace = true
+anyhow.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+mars-fetch.workspace = true
+mars-wallpaper-collections.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

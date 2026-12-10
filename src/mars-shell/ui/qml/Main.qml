@@ -51,6 +51,7 @@ QtObject {
                 output: modelData
             }
         },
+        Dock { id: dockPart },
         Instantiator {
             model: Shell.outputs
             delegate: PrivacyCorner {
@@ -119,6 +120,7 @@ QtObject {
         PanelSlot { id: setupSlot; name: "setup"; Setup {} },
         PanelSlot { name: "welcome"; Welcome {} },
         PanelSlot { id: polkitSlot; name: "polkit"; Polkit {} },
+        PanelSlot { id: tripwireSlot; name: "tripwire"; Tripwire {} },
         PanelSlot { id: pickerSlot; name: "picker"; releaseMs: 0; onReleased: prompts.pickNext(); Picker {} },
         Topic {
             name: "setup"
@@ -150,6 +152,8 @@ QtObject {
             onListChanged: {
                 if (list.some(p => p.kind === "auth"))
                     polkitSlot.open([])
+                if (list.some(p => p.kind === "group.added"))
+                    tripwireSlot.open([])
                 pickNext()
             }
         },
@@ -157,6 +161,11 @@ QtObject {
             model: Shell.dev ? 1 : 0
             delegate: Drive { main: main }
             onObjectAdded: (index, object) => main.register("hands", object)
+        },
+        Instantiator {
+            model: Shell.dev ? 1 : 0
+            delegate: DockStandIn { dock: dockPart }
+            onObjectAdded: (index, object) => main.register("dock-sample", object)
         },
         Instantiator {
             model: Shell.gallery ? 1 : 0
@@ -169,6 +178,7 @@ QtObject {
         for (const p of parts)
             if (typeof p.make === "function")
                 register(p.name, p)
+        register("dock", dockPart)
     }
 
     property bool barShown: false

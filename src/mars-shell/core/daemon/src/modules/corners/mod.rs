@@ -11,7 +11,7 @@ use crate::module::{BoxFuture, Ctx, Module};
 
 const TOPIC: &str = "corners";
 
-pub(super) struct Corners;
+pub struct Corners;
 
 impl Module for Corners {
     fn id(&self) -> &'static str {

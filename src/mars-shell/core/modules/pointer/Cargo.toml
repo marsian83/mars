@@ -1,0 +1,27 @@
+[package]
+name = "mars-core-pointer"
+description = "mars-core's pointer module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-hypr-socket.workspace = true
+mars-core-theme-settings.workspace = true
+anyhow.workspace = true
+fastrand.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+mars-fetch.workspace = true
+png.workspace = true
+resvg.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml_edit.workspace = true
+
+[lints]
+workspace = true

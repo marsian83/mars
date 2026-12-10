@@ -1,4 +1,4 @@
-pub(in crate::modules) mod hardware;
+pub mod hardware;
 mod software;
 
 use serde_json::Value;
@@ -12,7 +12,7 @@ use hardware::Hardware;
 
 const READ: &str = "about.read";
 
-pub(super) struct About;
+pub struct About;
 
 impl Module for About {
     fn id(&self) -> &'static str {

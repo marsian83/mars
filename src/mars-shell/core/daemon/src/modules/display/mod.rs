@@ -11,16 +11,13 @@ mod night_state;
 mod state;
 mod watches;
 
-#[cfg(test)]
-pub(crate) use backlight::floor_of;
-pub(crate) use backlight::{
-    Backlight, BacklightError, Direction, Step, Stepped, brightnessctl, keyboard_step, read_first,
-    read_keyboard, set_level_command, step_command,
+pub use backlight::{
+    Backlight, BacklightError, Direction, Step, Stepped, brightnessctl, floor_of, keyboard_step,
+    read_first, read_keyboard, set_level_command, step_command,
 };
-pub(crate) use lights::{keyboard_light, name_of, panel_backlight};
-pub(crate) use night_light::NightLightNow;
-#[cfg(test)]
-pub(super) use state::percent;
+pub use lights::{keyboard_light, name_of, panel_backlight};
+pub use night_light::NightLightNow;
+pub use state::percent;
 
 use std::time::Duration;
 
@@ -47,7 +44,7 @@ use watches::is_ours;
 
 const LOOK_FOR_BACKLIGHT_EVERY: Duration = Duration::from_secs(30);
 
-pub(super) struct Display;
+pub struct Display;
 
 impl Module for Display {
     fn id(&self) -> &'static str {

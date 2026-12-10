@@ -14,6 +14,7 @@ pub(super) fn launches(request: Request, apps: &AppIndex) -> Result<Vec<Launch>,
         program,
         cwd,
         token,
+        ..
     } = request;
     let (argv, scope, past_shims) = match program {
         Program::Command { argv, started } => {
@@ -104,7 +105,7 @@ fn opens_a_new_window(action: &str) -> bool {
 }
 
 #[must_use]
-pub(crate) fn new_window_action(entry: &Entry) -> Option<&str> {
+pub fn new_window_action(entry: &Entry) -> Option<&str> {
     entry
         .actions
         .iter()

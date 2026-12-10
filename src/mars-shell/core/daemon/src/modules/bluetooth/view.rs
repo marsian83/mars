@@ -8,8 +8,8 @@ use crate::util::objmgr::Objects;
 use crate::util::py;
 
 pub(super) const BLUEZ: &str = "org.bluez";
-pub(crate) const ADAPTER: &str = "org.bluez.Adapter1";
-pub(crate) const DEVICE: &str = "org.bluez.Device1";
+pub const ADAPTER: &str = "org.bluez.Adapter1";
+pub const DEVICE: &str = "org.bluez.Device1";
 const BATTERY: &str = "org.bluez.Battery1";
 
 const GLYPH_ON: &str = "\u{F00AF}";
@@ -45,7 +45,7 @@ fn icon_info(icon: Option<&str>) -> (&'static str, &'static str) {
 }
 
 #[must_use]
-pub(crate) fn paired(objs: Option<&Objects>) -> Value {
+pub fn paired(objs: Option<&Objects>) -> Value {
     let Some(objs) = objs else {
         return json!({"available": false, "powered": false, "devices": []});
     };

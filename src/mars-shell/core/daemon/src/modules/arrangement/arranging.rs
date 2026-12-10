@@ -27,8 +27,8 @@ use super::things::{self, Shown};
 use super::trial::Trial;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
-use crate::modules::claude::awake::shell_runtime_dir;
 use crate::modules::hypr::socket;
+use crate::util::atomic_file::written_if_changed;
 use crate::util::system_root;
 
 const SETTLE: Duration = Duration::from_secs(1);
@@ -147,7 +147,7 @@ impl Arranging {
     pub(super) async fn start(ctx: Ctx, place_rows: PlaceRows) -> anyhow::Result<Arranging> {
         let acting = ctx.acting().is_ok();
         let smooth_file = ctx.opts.dir.join(SMOOTH_FILE);
-        let trying_marker = shell_runtime_dir(&ctx).join(TRYING_MARKER);
+        let trying_marker = ctx.opts.shell_runtime_dir().join(TRYING_MARKER);
         let (smooth_at, marker) = (smooth_file.clone(), trying_marker.clone());
         let (remembered, smooth) = task::spawn_blocking(move || {
             if acting && let Err(error) = removed_if_present(&marker) {
@@ -442,9 +442,9 @@ impl Arranging {
         let monitors_text =
             (!self.monitors_lua_unreadable).then(|| monitors_lua::text_of(&self.saved));
         blocking(move || {
-            files::written_if_changed(&files::layout_path(), &layout_text)?;
+            written_if_changed(&files::layout_path(), &layout_text)?;
             if let Some(text) = monitors_text {
-                files::written_if_changed(&files::monitors_path(), &text)?;
+                written_if_changed(&files::monitors_path(), &text)?;
             }
             Ok(())
         })

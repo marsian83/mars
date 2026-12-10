@@ -1,4 +1,5 @@
 mod glass;
+mod layout;
 mod named_app;
 mod panel_look;
 mod terminal_glass;
@@ -16,9 +17,10 @@ use crate::modules::hypr::plugins;
 use crate::modules::hypr::socket;
 use crate::modules::theme::choice::Choice;
 use crate::modules::theme::settings_file::{
-    Entry, FOCUS_FOLLOWS_POINTER, GLASS, GLASS_BEND, GLASS_BLUR, GLASS_DARKEN, GLASS_FOCUSED,
-    GLASS_OTHERS, GLASS_RIM, PANEL_BEND, PANEL_DARKEN, PANEL_GLASS, PANEL_GROUND, PANEL_RIM, PRESS,
-    SOLID_APPS, SPACING, THROW, THROW_CARRY, Update, WINDOWS, WindowsSetting,
+    Entry, FLOATING_SNAP, FOCUS_FOLLOWS_POINTER, GLASS, GLASS_BEND, GLASS_BLUR, GLASS_DARKEN,
+    GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM, LAYOUT, PANEL_BEND, PANEL_DARKEN, PANEL_GLASS,
+    PANEL_GROUND, PANEL_RIM, PRESS, SCROLLING_FOCUS, SOLID_APPS, SPACING, THROW, THROW_CARRY,
+    TILING_NEW_WINDOW, Update, WINDOWS, WindowsSetting,
 };
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util::desktop;
@@ -27,8 +29,8 @@ use glass::Look;
 use named_app::NamedApp;
 use panel_look::{PanelLook, WindowsGlass};
 
-const TOPIC: &str = "windows";
-const SWITCHES: [&str; 3] = [PRESS, THROW, FOCUS_FOLLOWS_POINTER];
+pub const TOPIC: &str = "windows";
+const SWITCHES: [&str; 4] = [PRESS, THROW, FOCUS_FOLLOWS_POINTER, FLOATING_SNAP];
 const SPACINGS: Choice = Choice {
     key: SPACING,
     names: &["none", "compact", "roomy"],
@@ -42,15 +44,15 @@ const CARRIES: Choice = Choice {
 const SHAKE: &str = "shake";
 const SHAKE_OFF_FILE: &str = "mars/shake-off";
 const CARRY_OPTION: &str = "getoption plugin:mars_fling2snap:carry";
-pub(super) const MODULE: &str = "windows";
-pub(super) const HYPRLAND_RELOADED: &str = "windows.hyprland_reloaded";
+pub const MODULE: &str = "windows";
+pub const HYPRLAND_RELOADED: &str = "windows.hyprland_reloaded";
 const INNER_GAP_OPTION: &str = "getoption general:gaps_in";
 const OUTER_GAP_OPTION: &str = "getoption general:gaps_out";
 const CLIENTS_QUERY: &str = "clients";
 const CHOICES_FILE: &str = "window-choices.lua";
 const EVAL_TIMEOUT: Duration = Duration::from_secs(1);
 
-pub(super) struct Windows;
+pub struct Windows;
 
 impl Module for Windows {
     fn id(&self) -> &'static str {
@@ -170,6 +172,7 @@ impl Choices {
                     "installed": self.has(plugins::SHAKE),
                 },
                 "focus_follows_pointer": self.chosen.focus_follows_pointer,
+                "layout": layout::published(&self.chosen, self.has(plugins::FLOAT)),
                 "spacing": {
                     "choice": SPACINGS.in_effect(self.chosen.spacing.as_deref()),
                     "inner": inner,
@@ -234,8 +237,9 @@ impl Choices {
         entries.extend(panel_look::entries(args, &self.chosen, &windows_glass)?);
         if entries.is_empty() && shake.is_none() {
             return Err(CmdError::bad_request(format!(
-                "{}, {SHAKE}, {SPACING}, {THROW_CARRY}, {GLASS}, {GLASS_FOCUSED}, {GLASS_OTHERS}, \
-                 {GLASS_BLUR}, {GLASS_DARKEN}, {GLASS_BEND}, {GLASS_RIM}, {SOLID_APPS}, \
+                "{}, {SHAKE}, {SPACING}, {THROW_CARRY}, {LAYOUT}, {TILING_NEW_WINDOW}, \
+                 {SCROLLING_FOCUS}, {GLASS}, {GLASS_FOCUSED}, {GLASS_OTHERS}, {GLASS_BLUR}, \
+                 {GLASS_DARKEN}, {GLASS_BEND}, {GLASS_RIM}, {SOLID_APPS}, \
                  {PANEL_GLASS}, {PANEL_GROUND}, {PANEL_DARKEN}, {PANEL_BEND} or \
                  {PANEL_RIM}",
                 SWITCHES.join(", ")
@@ -308,7 +312,8 @@ fn entries(args: &Value) -> Result<Vec<(&'static str, Entry)>, CmdError> {
             Some(_) => return Err(CmdError::bad_request(format!("{key}: true or false"))),
         }
     }
-    for choice in [SPACINGS, CARRIES] {
+    let choices = [SPACINGS, CARRIES].into_iter().chain(layout::CHOICES);
+    for choice in choices {
         if let Some(asked) = args.get(choice.key) {
             entries.push((choice.key, choice.entry(asked)?));
         }

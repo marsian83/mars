@@ -1,0 +1,20 @@
+[package]
+name = "mars-core-settings"
+description = "mars-core's settings module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+mars-textmatch.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

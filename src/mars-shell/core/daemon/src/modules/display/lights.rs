@@ -14,7 +14,7 @@ struct Panel {
 }
 
 #[must_use]
-pub(crate) fn panel_backlight(root: &Path) -> Option<PathBuf> {
+pub fn panel_backlight(root: &Path) -> Option<PathBuf> {
     let panels = connected_panels(root);
     by_name(&root.join("sys/class/backlight"))
         .into_iter()
@@ -22,14 +22,14 @@ pub(crate) fn panel_backlight(root: &Path) -> Option<PathBuf> {
 }
 
 #[must_use]
-pub(crate) fn keyboard_light(root: &Path) -> Option<PathBuf> {
+pub fn keyboard_light(root: &Path) -> Option<PathBuf> {
     by_name(&root.join("sys/class/leds"))
         .into_iter()
         .find(|led| name_of(led).contains(KEYBOARD_LIGHT))
 }
 
 #[must_use]
-pub(crate) fn name_of(device: &Path) -> String {
+pub fn name_of(device: &Path) -> String {
     device
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())

@@ -23,7 +23,7 @@ use crate::module::Ctx;
 use crate::module::Module;
 use session::Lens as Session;
 
-pub(super) struct Lens;
+pub struct Lens;
 
 impl Module for Lens {
     fn id(&self) -> &'static str {

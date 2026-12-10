@@ -110,6 +110,15 @@ bool shapesFloat(Desktop::Rule::CWindowRuleEffectContainer::storageType e) {
     }
 }
 
+bool placesFloat(Desktop::Rule::CWindowRuleEffectContainer::storageType e) {
+    using namespace Desktop::Rule;
+    return e == WINDOW_RULE_EFFECT_FLOAT || e == WINDOW_RULE_EFFECT_MOVE || e == WINDOW_RULE_EFFECT_SIZE || e == WINDOW_RULE_EFFECT_CENTER;
+}
+
+bool marsFloatLoaded() {
+    return g_pPluginSystem && std::ranges::any_of(g_pPluginSystem->getAllPlugins(), [](const CPlugin* p) { return p && p->m_name == "mars-float"; });
+}
+
 std::string propName(uint32_t mask) {
     for (const auto& NAME : Desktop::Rule::allMatchPropStrings())
         if (const auto P = Desktop::Rule::matchPropFromString(NAME); P && (mask & *P))
@@ -134,6 +143,7 @@ struct SRuleWalk {
     std::set<std::string> unsureTags;
     SStaticRules          rules;
     std::string           unsurePlace, unsureShape, unreadable;
+    bool                  ownPlacement = false;
 };
 
 enum eWalk : uint8_t {
@@ -221,6 +231,8 @@ void walkRules(SRuleWalk& walk, eWalk pass) {
             continue;
         }
         for (const auto& e : RULE->effects()) {
+            if (placesFloat(e.key) && RULE->name() != MARS_FLOAT_RULE)
+                walk.ownPlacement = true;
             if (!applyEffect(walk.rules, e) && walk.unreadable.empty())
                 walk.unreadable = std::format("rule {} is unreadable", LABEL);
             if (const auto* TAG = std::get_if<std::string>(&e.value); TAG && e.key == WINDOW_RULE_EFFECT_TAG && pass == WALK_FIRST) {
@@ -269,11 +281,68 @@ std::expected<SPlacement, std::string> placementFor(const std::string& appClass,
         return std::unexpected("floats, but not on the focused workspace");
     if (s.reshaped)
         return std::unexpected("floats with a border, decorate or size limit rule");
-    if (!s.size)
-        return std::unexpected("floats without a size rule");
-    if (!s.position && !s.center.value_or(false))
-        return std::unexpected("floats without center or move");
-    return SPlacement{.floating = true, .size = *s.size, .position = s.position};
+    return SPlacement{.floating = true, .size = s.size, .position = s.position, .byMarsFloat = !walk.ownPlacement && marsFloatLoaded(), .appClass = appClass};
+}
+
+std::vector<std::pair<std::string, Vector2D>> g_sizes;
+
+void rememberSize(const std::string& appClass, const Vector2D& size) {
+    if (appClass.empty() || size.x < 1 || size.y < 1)
+        return;
+    std::erase_if(g_sizes, [&](const auto& e) { return e.first == appClass; });
+    g_sizes.emplace_back(appClass, size);
+    if (g_sizes.size() > SIZES_KEPT)
+        g_sizes.erase(g_sizes.begin());
+}
+
+void forgetSizes() {
+    g_sizes.clear();
+    g_sizes.shrink_to_fit();
+}
+
+std::optional<Vector2D> rememberedSize(const std::string& appClass) {
+    const auto IT = std::ranges::find_if(g_sizes, [&](const auto& e) { return e.first == appClass; });
+    return IT == g_sizes.end() ? std::nullopt : std::optional{IT->second};
+}
+
+std::optional<CBox> marsFloatPlace(const std::string& appClass) {
+    std::filesystem::path state;
+    if (const char* dir = std::getenv("XDG_STATE_HOME"); dir && dir[0] == '/')
+        state = dir;
+    else if (const char* home = std::getenv("HOME"); home && home[0] == '/')
+        state = std::filesystem::path{home} / ".local" / "state";
+    else
+        return std::nullopt;
+    std::ifstream       in(state / "mars" / "float-places");
+    std::string         line;
+    std::optional<CBox> found;
+    while (std::getline(in, line)) {
+        std::istringstream row{line};
+        double             x = 0, y = 0, w = 0, h = 0;
+        std::string        name;
+        if (!(row >> x >> y >> w >> h) || w < 1 || h < 1)
+            continue;
+        std::getline(row >> std::ws, name);
+        if (name == appClass)
+            found = CBox{x, y, w, h};
+    }
+    return found;
+}
+
+std::optional<CBox> newestOfClass(const std::string& appClass, const PHLWORKSPACE& ws) {
+    const auto HISTORY = Desktop::History::windowTracker()->historyForWorkspace(ws);
+    for (const auto& ref : HISTORY | std::views::reverse) {
+        const auto W = ref.lock();
+        if (W && W->mapped() && !W->isHidden() && W->isFloating() && W->metadata().appID() == appClass)
+            return W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+    }
+    return std::nullopt;
+}
+
+CBox clampInto(const CBox& box, const CBox& area) {
+    const double W = std::min(box.w, area.w);
+    const double H = std::min(box.h, area.h);
+    return CBox{std::clamp(box.x, area.x, area.x + area.w - W), std::clamp(box.y, area.y, area.y + area.h - H), W, H};
 }
 
 std::optional<Vector2D> evaluate(const Math::SExpressionVec2& expr, const PHLMONITOR& mon, std::optional<Vector2D> windowSize) {
@@ -303,6 +372,22 @@ std::optional<Vector2D> evaluate(const Math::SExpressionVec2& expr, const PHLMON
     return first;
 }
 
+CBox guessedBox(const SPlacement& plan, const PHLWORKSPACE& ws, const PHLMONITOR& mon, const SP<Layout::CSpace>& space) {
+    const CBox AREA = plan.byMarsFloat ? mon->logicalBoxMinusReserved() : space->workArea(true);
+    const auto SIZE = rememberedSize(plan.appClass).value_or(Vector2D{AREA.w * GUESS_W, AREA.h * GUESS_H});
+    CBox       box{AREA.middle() - SIZE / 2.0, SIZE};
+    if (plan.byMarsFloat) {
+        if (const auto PLACE = marsFloatPlace(plan.appClass))
+            box = CBox{AREA.pos() + PLACE->pos(), PLACE->size()};
+        if (const auto NEWEST = newestOfClass(plan.appClass, ws))
+            box = CBox{NEWEST->pos() + Vector2D{CASCADE_PX, CASCADE_PX}, box.size()};
+    } else if (plan.position) {
+        if (const auto POS = evaluate(*plan.position, mon, SIZE))
+            box = CBox{*POS + mon->logicalBox().pos(), SIZE};
+    }
+    return clampInto(box, AREA).round().expand(borderSize());
+}
+
 std::expected<CBox, std::string> floatingBox(const SPlacement& plan, const PHLWORKSPACE& ws) {
     static auto PONSCREEN = CConfigValue<Config::INTEGER>("misc:new_float_force_onscreen");
     static auto PGRAB     = CConfigValue<Config::INTEGER>("general:extend_border_grab_area");
@@ -310,7 +395,9 @@ std::expected<CBox, std::string> floatingBox(const SPlacement& plan, const PHLWO
     const auto  SPACE     = ws ? ws->space() : nullptr;
     if (!MON || !SPACE)
         return std::unexpected("no monitor");
-    const auto SIZE = evaluate(plan.size, MON, std::nullopt);
+    if (!plan.size)
+        return guessedBox(plan, ws, MON, SPACE);
+    const auto SIZE = evaluate(*plan.size, MON, std::nullopt);
     if (!SIZE || SIZE->x < 1 || SIZE->y < 1)
         return std::unexpected("size rule depends on the window or cursor");
     const auto& AREA = SPACE->workArea(true);

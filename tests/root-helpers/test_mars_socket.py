@@ -31,6 +31,12 @@ class Request(unittest.TestCase):
         self.assertEqual(self.read(b"on"), "on")
         self.assertEqual(self.read(b"on\xff\n"), "on�\n")
 
+    def test_a_helper_can_wait_less_and_read_utf8(self):
+        with mock.patch.object(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO("undo dö\n".encode()))), \
+                mock.patch.object(mars_socket.signal, "alarm") as alarm:
+            self.assertEqual(mars_socket.request(16, True, within=2, encoding="utf-8"), "undo dö\n")
+        self.assertEqual(alarm.call_args_list, [mock.call(2), mock.call(0)])
+
     def test_a_whole_line_is_nothing_when_cut_short_or_too_long(self):
         self.assertEqual(self.read(b"x" * 40 + b"\n", whole_line=True), "")
         self.assertEqual(self.read(b"status", whole_line=True), "")
@@ -141,6 +147,15 @@ class Asking(unittest.TestCase):
         self.assertEqual((caller.pid, caller.uid), (os.getpid(), os.getuid()))
         self.assertEqual(mars_socket.pid_of(caller.pidfd), os.getpid())
         self.assertTrue(mars_socket.alive(caller.pidfd))
+
+    def test_the_peer_uid_alone_leaves_no_fd_behind(self):
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        before = set(os.listdir("/proc/self/fd"))
+        with mock.patch.object(sys, "stdin", ours):
+            self.assertEqual(mars_socket.peer_uid(), os.getuid())
+        self.assertEqual(set(os.listdir("/proc/self/fd")), before)
 
 
 if __name__ == "__main__":

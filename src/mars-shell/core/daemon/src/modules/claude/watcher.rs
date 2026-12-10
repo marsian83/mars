@@ -75,7 +75,7 @@ impl Watcher {
             dir_watches: Inotify::new()?,
             sessions_watch: None,
             seen_watch: None,
-            awake: Awake::new(awake::shell_runtime_dir(&ctx)),
+            awake: Awake::new(ctx.opts.shell_runtime_dir()),
             awake_watch: None,
             transcript_watches: Inotify::new()?,
             followed: HashMap::new(),

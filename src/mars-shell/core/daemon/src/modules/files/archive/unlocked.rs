@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::util::fingerprint::Fingerprint;
 
 #[derive(Clone, Default)]
-pub(crate) struct Unlocked(Arc<Mutex<Vec<(Fingerprint, String)>>>);
+pub struct Unlocked(Arc<Mutex<Vec<(Fingerprint, String)>>>);
 
 impl Unlocked {
     pub(crate) fn keep(&self, archive: Fingerprint, password: &str) {

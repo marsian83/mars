@@ -30,7 +30,7 @@ use runner::{Runner, TOPIC};
 const TRY_TIMEOUT: Duration = Duration::from_mins(5);
 const PICTURES_TIMEOUT: Duration = Duration::from_mins(2);
 
-pub(super) struct Pointer;
+pub struct Pointer;
 
 impl Module for Pointer {
     fn id(&self) -> &'static str {

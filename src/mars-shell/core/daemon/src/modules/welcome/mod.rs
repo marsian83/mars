@@ -17,9 +17,9 @@ use serde_json::Value;
 use crate::module::{BoxFuture, Ctx, Module};
 use runner::{Runner, TOPIC};
 
-pub(super) use note::things_left;
+pub use note::things_left;
 
-pub(super) struct Welcome;
+pub struct Welcome;
 
 impl Module for Welcome {
     fn id(&self) -> &'static str {

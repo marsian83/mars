@@ -33,12 +33,12 @@ use commands::Read;
 use defaults_watch::{DefaultsWatch, Settling};
 use opening::{Launch, NO_APP, OpenRequest};
 use search_path::SearchPath;
-pub(super) use terminals::ChosenTerminal;
-pub(super) use uri_opener::{AppOpening, Opening, no_app_or_file_manager};
+pub use terminals::ChosenTerminal;
+pub use uri_opener::{AppOpening, Opening, no_app_or_file_manager};
 
 const DEFAULTS: &str = "handlers.defaults";
 
-pub(super) struct Handlers;
+pub struct Handlers;
 
 impl Module for Handlers {
     fn id(&self) -> &'static str {
@@ -256,11 +256,11 @@ fn read_now() -> Result<Read, CmdError> {
 }
 
 #[must_use]
-pub(super) fn chosen_terminal() -> Option<(String, Option<String>)> {
+pub fn chosen_terminal() -> Option<(String, Option<String>)> {
     terminals::chosen_entry()
 }
 
-pub(super) fn default_opening(uri: &str) -> Result<Opening, CmdError> {
+pub fn default_opening(uri: &str) -> Result<Opening, CmdError> {
     uri_opener::default_opening(&read_now()?, uri)
 }
 

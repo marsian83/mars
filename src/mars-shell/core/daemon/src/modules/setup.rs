@@ -14,7 +14,7 @@ const SAME_RUN_WITHIN_S: f64 = 0.5;
 const TITLE: &str = "Refreshing your setup";
 const COMPLETE_SOUND: &str = "complete";
 
-pub(super) struct Setup;
+pub struct Setup;
 
 impl Module for Setup {
     fn id(&self) -> &'static str {

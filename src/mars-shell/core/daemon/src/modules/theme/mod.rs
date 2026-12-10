@@ -1,15 +1,9 @@
 mod applying;
-pub(in crate::modules) mod choice;
 mod choosing;
-mod colors;
-pub(in crate::modules) mod mars_theme;
-mod rendering;
-pub(in crate::modules) mod schemes;
-pub(in crate::modules) mod settings_file;
-pub(in crate::modules) mod trial;
+pub mod mars_theme;
 mod trying;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,18 +15,21 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use crate::modules::settings::SettingsWindow;
 use crate::util::inotify::{Event, Inotify, dir_changes};
-use crate::util::xdg;
 use applying::Applier;
 use choosing::Setting;
+pub use mars_core_theme_settings::modules::theme::{
+    choice, colors, rendering, schemes, settings_file, trial,
+};
+use rendering::theme_dir;
+use schemes::SCHEMES_TOPIC;
 use trial::{Mode, SettingsFiles, TRIAL_FILE};
 
-pub(in crate::modules) const SCHEMES_TOPIC: &str = "theme.schemes";
 const COLORS_FILE: &str = "colors.css";
 const SETTLE: Duration = Duration::from_millis(40);
 const MISSING_RETRY: Duration = Duration::from_secs(30);
 const APPLY_TIMEOUT: Duration = Duration::from_mins(3);
 
-pub(super) struct Theme;
+pub struct Theme;
 
 impl Module for Theme {
     fn id(&self) -> &'static str {
@@ -167,7 +164,7 @@ async fn handle(setting: Setting<'_>, cmd: Cmd) {
 }
 
 #[derive(Default)]
-pub(super) struct Shown {
+pub struct Shown {
     without_mtime: Option<Value>,
 }
 
@@ -245,11 +242,6 @@ fn touches(events: &[Event], watch: i32, name: &str) -> bool {
     events
         .iter()
         .any(|event| event.wd == watch && event.name_text() == Some(name))
-}
-
-#[must_use]
-pub(in crate::modules) fn theme_dir() -> PathBuf {
-    xdg::config().join("mars/theme")
 }
 
 async fn publish_schemes(ctx: &Ctx, source: Option<&Path>) {

@@ -75,10 +75,6 @@ SettingsPage {
         pick: accentPick
         onPicked: role => page.tryAccent(role)
     }
-    Gap { wide: false }
-    CornersRow {
-        run: page.run
-    }
 
     Header { text: "Wallpaper"; above: Tokens.groupGap }
     WallpaperSection {

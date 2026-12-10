@@ -18,7 +18,7 @@ const MODIFIER_CODES: [u16; 8] = [29, 97, 42, 54, 56, 100, 125, 126];
 const UNSAFE_IN_NAME: [char; 2] = ['"', '\\'];
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(crate) struct CopilotKey {
+pub struct CopilotKey {
     version: Number,
     device: String,
     press: Vec<u16>,
@@ -28,13 +28,13 @@ pub(crate) struct CopilotKey {
 }
 
 impl CopilotKey {
-    pub(crate) async fn recorded() -> Option<CopilotKey> {
+    pub async fn recorded() -> Option<CopilotKey> {
         let text = fs::read_to_string(xdg::state().join(RECORD)).await.ok()?;
         CopilotKey::parsed(&text)
     }
 
     #[must_use]
-    pub(crate) fn parsed(text: &str) -> Option<CopilotKey> {
+    pub fn parsed(text: &str) -> Option<CopilotKey> {
         let key: CopilotKey = serde_json::from_str(text).ok()?;
         key.is_whole().then_some(key)
     }

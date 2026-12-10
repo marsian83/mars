@@ -3,8 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::keys::{FILE_NAME, THEME, WALLPAPER};
+use super::text_size::TextSize;
 use super::*;
-use crate::modules::fonts::text_size::TextSize;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = env::temp_dir().join(format!("mars-settings-{}-{name}", std::process::id()));
@@ -268,6 +268,29 @@ fn the_windows_table_defaults_on_and_round_trips_beside_the_others() {
         "{text}"
     );
     assert!(text.contains("scheme = \"nord\" # mine"), "{text}");
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_layout_keys_round_trip_and_snapping_defaults_on() {
+    let path = scratch("layout");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let settings = update_table(
+        &path,
+        WINDOWS,
+        &[
+            (LAYOUT, Entry::Text("scrolling".into())),
+            (SCROLLING_FOCUS, Entry::Text("centre".into())),
+        ],
+    )
+    .unwrap();
+    assert_eq!(settings.windows.layout.as_deref(), Some("scrolling"));
+    assert_eq!(settings.windows.scrolling_focus.as_deref(), Some("centre"));
+    assert_eq!(settings.windows.tiling_new_window, None);
+    assert_eq!(settings.windows.floating_snap, None);
+    let settings = update_table(&path, WINDOWS, &[(FLOATING_SNAP, Entry::Flag(false))]).unwrap();
+    assert_eq!(settings.windows.floating_snap, Some(false));
+    assert_eq!(settings.windows.layout.as_deref(), Some("scrolling"));
     fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
 

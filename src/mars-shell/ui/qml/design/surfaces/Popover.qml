@@ -136,26 +136,11 @@ LayerSurface {
         }
     }
 
-    property Instantiator otherScreens: Instantiator {
-        active: popover.isOpen && !popover.floating && popover.screenName !== ""
-        model: Shell.outputs.filter(output => output !== popover.screenName)
-        delegate: LayerSurface {
-            id: elsewhere
-            required property string modelData
-            name: popover.name + ".elsewhere"
-            output: modelData
-            layer: LayerSurface.Overlay
-            anchors: LayerSurface.AnchorTop | LayerSurface.AnchorBottom | LayerSurface.AnchorLeft | LayerSurface.AnchorRight
-            exclusiveZone: -1
-            keyboard: LayerSurface.KeyboardNone
-            shown: true
-            MouseArea {
-                width: elsewhere.width
-                height: elsewhere.height
-                acceptedButtons: Qt.AllButtons
-                onPressed: mouse => popover.pressedOutside(elsewhere.modelData, mouse.button, mouse.x, mouse.y)
-            }
-        }
+    property OtherScreens otherScreens: OtherScreens {
+        active: popover.isOpen && !popover.floating
+        name: `${popover.name}.elsewhere`
+        here: popover.screenName
+        onPressed: (output, button, x, y) => popover.pressedOutside(output, button, x, y)
     }
 
     MouseArea {

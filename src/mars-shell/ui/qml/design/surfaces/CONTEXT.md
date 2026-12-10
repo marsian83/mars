@@ -52,6 +52,19 @@
   `awayTo` (an offset from its centre; null fades it in place) and the layer unmaps; `away`
   false brings both back. Closing settles the card (`Presence.settle` ends a trip under way), so
   the next open enters from the middle, not from where a trip was headed.
+- `systemModal` (every system-modal prompt: the password and keyring sheet, the tripwire's): no
+  press outside closes it (`backdropCloses` follows it), and every other output gets a frost of
+  its own, shown with the sheet's, so the question covers every screen while its card and the
+  keyboard stay on the one it opened on. Those frosts take presses: the sheet's own layer
+  already takes every press on its screen, so the other screens match it. An ordinary frost
+  lets presses through.
+- `OtherScreens` is the one way to lay something over every output but one that takes presses:
+  a Popover's catchers (a press there closes it, `pressedOutside`) and a system-modal Sheet's
+  frosts (`frosted`, drawn with `FrostFace`, the frost's own look). It leaves out `here` (the
+  surface's own `screenName`, fixed once its window exists, not the focused output, so a focus
+  change doesn't double one screen and bare another) and follows `Shell.outputs` live through a
+  `KeyOrder`, so plugging a screen in or out makes or drops only that screen's layer and the
+  others don't blink.
 - Lightbox: the fixed point mapping the hero's rect b onto the source's rect s is
   o = (s - r b) / (1 - r), r = s.width / b.width, so Presence can grow it out of a point.
   A key other than Escape, Return, Enter and Space is handed to `keyPressed` (and still swallowed).
@@ -113,6 +126,10 @@ differs from the drawn card.
   padded content box never reaches the corners anyway); resizing the window per frame.
 
 ## Menu
+
+`MenuLayer` is the menu for an item on a surface with no room for it (the dock): a Popover over
+the whole output holding a `Menu`, opened over a rect given in the output's coordinates and
+closed with the menu, so it takes the keys and closes on a press outside like any other menu.
 
 While it fades after a choice, or after `leave()` from its `overChoices` (a field's Enter), it
 still has the keyboard: the card is disabled while leaving, which drops Qt's focus, so the keys

@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use serving::Serving;
 
-pub(super) struct Props;
+pub struct Props;
 
 impl Module for Props {
     fn id(&self) -> &'static str {

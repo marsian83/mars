@@ -6,16 +6,13 @@ mod supervisor;
 mod systemd;
 
 use std::fs;
-use std::fs::Permissions;
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt;
 use std::panic::AssertUnwindSafe;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use mars_core_kit::{EXIT_PANICKED, args, hang_up, hub, mailbox, module, options, stall, util};
+use mars_core_kit::{EXIT_PANICKED, hang_up, hub, mailbox, module, options, stall, util};
 use rustix::process;
 use rustix::process::Signal;
 use tokio::signal::unix::{SignalKind, signal};
@@ -36,7 +33,7 @@ fn main() {
         .nth(1)
         .is_some_and(|arg| arg == util::helper::SUBCOMMAND)
     {
-        util::helper_child::serve(modules::helper_ops::run);
+        util::helper_child::serve(mars_core_files::modules::helper_ops::run);
     }
     if std::env::args_os()
         .nth(1)
@@ -105,7 +102,7 @@ fn options_or_exit() -> Options {
 async fn run(opts: Options, systemd: Systemd) -> anyhow::Result<()> {
     let opts = Arc::new(opts);
     fs::create_dir_all(&opts.dir).with_context(|| format!("creating {}", opts.dir.display()))?;
-    set_mode(&opts.dir, PRIVATE_DIR_MODE)?;
+    util::file_mode::set_mode(&opts.dir, PRIVATE_DIR_MODE)?;
     let mut fds = systemd.listen_fds();
     let pidfile = listen::Pidfile::claim(&opts.pidfile)?;
     let (core_fd, front_fd) = (fds.remove("core"), fds.remove("front"));
@@ -155,14 +152,6 @@ async fn wait_for_signal() {
         _ = interrupt.recv() => {}
     }
 }
-
-fn set_mode(path: &Path, mode: u32) -> anyhow::Result<()> {
-    fs::set_permissions(path, Permissions::from_mode(mode))
-        .with_context(|| format!("chmod {}", path.display()))
-}
-
-#[cfg(test)]
-mars_core_kit::helper_child_test!(modules::helper_ops::run);
 
 #[cfg(test)]
 mars_core_testkit::dead_mount_holder_test!();

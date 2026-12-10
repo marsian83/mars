@@ -1,4 +1,3 @@
-use std::env;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -10,11 +9,12 @@ use super::opening::SHIM_GUARD;
 use super::request::{Launch, Program, Request, ScopeFor};
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
-use crate::options;
 use crate::util;
 use crate::util::activatable_app::ActivationError;
-use crate::util::app_scope::{self, APP_SLICE, AppScope, AppStartError, Intent};
+use crate::util::app_scope::{self, APP_SLICE, AppScope, AppStartError, Intent, UnitLaunch};
+use crate::util::child_env::child_env;
 use crate::util::desktop::{self, AppIndex};
+use crate::util::icon_rect::IconRect;
 use crate::util::user_manager::UserManager;
 use crate::util::xdg;
 
@@ -48,6 +48,7 @@ pub(super) async fn start_all(hub: &Hub, request: Request) -> Result<(), CmdErro
             }
         }
     }
+    let from = request.from;
     let launches = launches(request, &apps)?;
     if let Some(cwd) = launches.iter().find_map(|launch| launch.cwd.as_ref())
         && !cwd.is_dir()
@@ -59,15 +60,12 @@ pub(super) async fn start_all(hub: &Hub, request: Request) -> Result<(), CmdErro
     }
     for launch in &launches {
         log::info!("starting {:?}", launch.argv);
-        start(launch).await?;
+        start(launch, from).await?;
     }
     Ok(())
 }
 
-pub(crate) async fn start_in_background(
-    argv: &[&str],
-    slice: Option<&str>,
-) -> Result<(), CmdError> {
+pub async fn start_in_background(argv: &[&str], slice: Option<&str>) -> Result<(), CmdError> {
     let argv: Vec<String> = argv.iter().map(ToString::to_string).collect();
     let launch = Launch {
         scope: Some(command_scope(
@@ -80,10 +78,10 @@ pub(crate) async fn start_in_background(
         intent: Some(Intent::NoWindow),
         past_shims: false,
     };
-    start(&launch).await
+    start(&launch, None).await
 }
 
-async fn start(launch: &Launch) -> Result<(), CmdError> {
+async fn start(launch: &Launch, from: Option<IconRect>) -> Result<(), CmdError> {
     let mut command = Command::new(&launch.argv[0]);
     command
         .args(&launch.argv[1..])
@@ -100,12 +98,16 @@ async fn start(launch: &Launch) -> Result<(), CmdError> {
     let started = match launch.scope.as_ref().map(app_scope_of) {
         None => util::spawn_detached(command).map_err(AppStartError::from),
         Some(app_scope) => {
-            if let Some(intent) = launch.intent {
-                app_scope::set_intent(&app_scope.unit, intent);
+            let noted = UnitLaunch {
+                intent: launch.intent,
+                from,
+            };
+            if noted != UnitLaunch::default() {
+                app_scope::set_launch(&app_scope.unit, noted);
             }
             let placed = in_new_scope(command, &app_scope).await;
             if placed.is_err() {
-                let _forgotten = app_scope::take_intent(&app_scope.unit);
+                let _forgotten = app_scope::take_launch(&app_scope.unit);
             }
             placed
         }
@@ -150,29 +152,5 @@ fn io_text(error: &io::Error) -> String {
     match text.find(" (os error") {
         Some(errno_at) => text[..errno_at].to_string(),
         None => text,
-    }
-}
-
-pub(crate) fn child_env(command: &mut Command, token: Option<&str>) {
-    for var in [
-        "LD_PRELOAD",
-        "PYTHONPATH",
-        "XDG_ACTIVATION_TOKEN",
-        "DESKTOP_STARTUP_ID",
-    ] {
-        command.env_remove(var);
-    }
-    for var in ["XDG_STATE_HOME", "XDG_CACHE_HOME"] {
-        let marker = format!("MARS_CORE_USER_{var}");
-        if env::var_os(&marker).is_some() {
-            match options::user_dir(var) {
-                Some(value) => command.env(var, value),
-                None => command.env_remove(var),
-            };
-            command.env_remove(marker);
-        }
-    }
-    if let Some(token) = token {
-        command.env("XDG_ACTIVATION_TOKEN", token);
     }
 }

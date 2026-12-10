@@ -25,7 +25,7 @@ use ge_offer::GeOffer;
 use playing::Playing;
 use transactions::Transactions;
 
-pub(super) struct GameMode;
+pub struct GameMode;
 
 impl Module for GameMode {
     fn id(&self) -> &'static str {

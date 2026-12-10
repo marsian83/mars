@@ -1,81 +1,77 @@
-mod about;
-mod activity;
-mod apps;
-mod arrangement;
-mod audio;
-mod bar;
-mod bluetooth;
-mod calendar;
-mod camera;
-mod capture;
-mod claude;
-mod clicks;
-mod core;
-mod corners;
-mod depth;
-mod dictate;
-mod display;
-mod drivers;
-mod drives;
-mod emoji;
-mod explorer;
-mod fileops;
-mod files;
-mod fingerprint;
-mod firewall;
-mod focus;
-mod fonts;
-mod gamemode;
-mod gesture;
-mod github;
-mod handlers;
-pub(super) mod helper_ops;
-mod hypr;
-pub(super) mod idle;
-mod input;
-mod launch;
-pub(super) mod launcher;
-mod lens;
-mod link;
-mod lock;
-mod notify;
-mod osd;
-mod pointer;
-mod polkit;
-mod portal;
-mod power;
-mod props;
-mod record;
-mod region;
-mod session;
-mod settings;
-mod setup;
-mod sounds;
-mod spawn;
-mod store;
-mod terminal;
-mod test;
-pub(super) mod theme;
-mod trash;
-mod undone;
-mod viewer;
-pub(super) mod wallpaper;
-mod welcome;
-mod windows;
-
 use std::sync::Arc;
 
 use crate::module::Module;
+use mars_core_about::modules::about;
+use mars_core_activity::modules::activity;
+use mars_core_apps::modules::apps;
+use mars_core_arrangement::modules::arrangement;
+use mars_core_arrangement::modules::link;
+use mars_core_audio::modules::audio;
+use mars_core_bar::modules::bar;
+use mars_core_bluetooth::modules::bluetooth;
+use mars_core_calendar::modules::calendar;
+use mars_core_camera::modules::camera;
+use mars_core_capture::modules::capture;
+use mars_core_claude::modules::claude;
+use mars_core_clicks::modules::clicks;
 use mars_core_clipboard::modules::clipboard;
+use mars_core_core::modules::core;
+use mars_core_corners::modules::corners;
+use mars_core_depth::modules::depth;
+use mars_core_dictate::modules::dictate;
+use mars_core_display::modules::display;
+use mars_core_dock::modules::dock;
+use mars_core_drivers::modules::drivers;
+use mars_core_emoji::modules::emoji;
+use mars_core_explorer::modules::explorer;
+use mars_core_files::modules::{drives, fileops, files, props, trash};
+use mars_core_fingerprint::modules::fingerprint;
+use mars_core_firewall::modules::firewall;
+use mars_core_focus::modules::focus;
+use mars_core_fonts::modules::fonts;
+use mars_core_gamemode::modules::gamemode;
+use mars_core_gesture::modules::gesture;
+use mars_core_github::modules::github;
+use mars_core_handlers::modules::handlers;
+use mars_core_handlers::modules::spawn;
 use mars_core_history::modules::history;
+use mars_core_hypr::modules::hypr;
+pub(super) use mars_core_idle::modules::idle;
 use mars_core_inbox::modules::inbox;
+use mars_core_input::modules::input;
 use mars_core_keyring::modules::keyring;
+use mars_core_launch::modules::launch;
+pub(super) use mars_core_launcher::modules::launcher;
+use mars_core_lens::modules::lens;
+use mars_core_lock::modules::lock;
 use mars_core_media::modules::media;
+use mars_core_notify::modules::notify;
+use mars_core_osd::modules::osd;
+use mars_core_pointer::modules::pointer;
+use mars_core_polkit::modules::polkit;
+use mars_core_portal::modules::portal;
+use mars_core_power::modules::power;
+use mars_core_record::modules::record;
+use mars_core_region::modules::region;
 use mars_core_secureboot::modules::secureboot;
+use mars_core_session::modules::session;
+use mars_core_settings::modules::settings;
+use mars_core_setup::modules::setup;
+use mars_core_sounds::modules::sounds;
 use mars_core_startup::modules::startup;
+use mars_core_store::modules::store;
+use mars_core_terminal::modules::terminal;
+use mars_core_test::modules::test;
+pub(super) use mars_core_theme::modules::theme;
+use mars_core_tripwire::modules::tripwire;
+use mars_core_undone::modules::undone;
 use mars_core_users::modules::users;
+use mars_core_viewer::modules::viewer;
 use mars_core_vpn::modules::vpn;
+pub(super) use mars_core_wallpaper::modules::wallpaper;
+use mars_core_welcome::modules::welcome;
 use mars_core_wifi::modules::wifi;
+use mars_core_windows::modules::windows;
 
 use crate::options::{Options, Profile};
 use crate::util::arrivals::ArrivalBoard;
@@ -144,7 +140,6 @@ fn every_module(quieters: &Quieters) -> Vec<Arc<dyn Module>> {
         Arc::new(windows::Windows),
         Arc::new(input::Input),
         Arc::new(idle::Idle),
-        Arc::new(bar::Bar),
         Arc::new(session::Session),
         Arc::new(lock::Lock),
         Arc::new(fingerprint::Fingerprint),
@@ -154,13 +149,19 @@ fn every_module(quieters: &Quieters) -> Vec<Arc<dyn Module>> {
         Arc::new(keyring::Keyring),
         Arc::new(welcome::Welcome),
     ];
+    modules.extend(surface_modules());
     modules.extend(machine_modules());
     modules.extend(file_modules());
     modules
 }
 
+fn surface_modules() -> Vec<Arc<dyn Module>> {
+    vec![Arc::new(bar::Bar), Arc::new(dock::Dock)]
+}
+
 fn machine_modules() -> Vec<Arc<dyn Module>> {
     vec![
+        Arc::new(tripwire::Tripwire),
         Arc::new(users::Users),
         Arc::new(region::Region),
         Arc::new(firewall::Firewall),

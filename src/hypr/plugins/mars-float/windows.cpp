@@ -1,0 +1,119 @@
+#include "windows.hpp"
+#include "listen.hpp"
+#include "minimize.hpp"
+#include "modes.hpp"
+#include "placement.hpp"
+#include "places.hpp"
+
+namespace mars_float {
+
+    namespace {
+
+        using Config::Actions::TOGGLE_ACTION_DISABLE;
+        using Config::Actions::TOGGLE_ACTION_ENABLE;
+
+        struct SClaim {
+            SP<Layout::ITarget> target;
+            PHLWINDOW           window;
+            CBox                box;
+        };
+
+        bool tiledHere(const PHLWINDOW& w) {
+            return !w->isFloating() && !isFullscreen(w) && (!w->isHidden() || w->grouping().group());
+        }
+
+        void floatAndPlace(const PHLWINDOW& w) {
+            markFloatedByMode(w, true);
+            std::ignore = Config::Actions::floatWindow(TOGGLE_ACTION_ENABLE, w);
+            placeArrival(w);
+        }
+
+    }
+
+    void floatInPlace(const std::vector<PHLWINDOW>& windows) {
+        std::vector<SClaim> claims;
+        for (const auto& w : windows) {
+            if (!tiledHere(w))
+                continue;
+            markFloatedByMode(w, true);
+            const auto TARGET = w->layoutTarget();
+            if (!TARGET || !TARGET->space() || std::ranges::any_of(claims, [&](const SClaim& c) { return c.target == TARGET; }))
+                continue;
+            const auto SHOWN = TARGET->window();
+            claims.push_back({.target = TARGET, .window = w, .box = goalBox(SHOWN ? SHOWN : w)});
+        }
+
+        double offScreenStep = 0;
+        for (const auto& claim : claims) {
+            std::ignore = Config::Actions::floatWindow(TOGGLE_ACTION_ENABLE, claim.window);
+            const auto AREA = usableArea(claim.window);
+            if (!AREA || !claim.target->floating())
+                continue;
+            auto box = claim.box;
+            if (!whollyIn(box, *AREA)) {
+                box = CBox{AREA->middle() - box.size() / 2.0 + Vector2D{offScreenStep, offScreenStep}, box.size()};
+                offScreenStep += CASCADE_STEP_PX;
+            }
+            g_layoutManager->setTargetGeom(clampInto(box, *AREA), claim.target);
+        }
+    }
+
+    void tileAgain(const PHLWINDOW& w) {
+        if (!floatedByMode(w) || isPinned(w))
+            return;
+        markFloatedByMode(w, false);
+        if (w->isFloating())
+            std::ignore = Config::Actions::floatWindow(TOGGLE_ACTION_DISABLE, w);
+    }
+
+    void placeOpened(const PHLWINDOW& w) {
+        if (isOverrideRedirect(w) || !onFloatingWorkspace(w))
+            return;
+        if (!w->isFloating()) {
+            later(w, eLater::ARRIVED);
+            return;
+        }
+        if (isPinned(w) || floatsOnItsOwn(w))
+            return;
+        markFloatedByMode(w, true);
+        if (!w->grouping().group())
+            placeArrival(w);
+    }
+
+    void settle(const PHLWINDOW& w, eArrival how) {
+        if (!w->mapped() || isOverrideRedirect(w) || !w->m_workspace)
+            return;
+        if (!onFloatingWorkspace(w) || isFullscreen(w))
+            restoreMinimized(w);
+        if (w->m_workspace->type() == Workspace::eWorkspaceType::SPECIAL)
+            return;
+        if (!onFloatingWorkspace(w)) {
+            tileAgain(w);
+            return;
+        }
+        if (!tiledHere(w))
+            return;
+        if (how == eArrival::IN_PLACE)
+            floatInPlace({w});
+        else
+            floatAndPlace(w);
+    }
+
+    void tileStrays() {
+        const auto WINDOWS = Desktop::windowState()->windows();
+        for (const auto& w : WINDOWS)
+            if (w && w->mapped() && floatedByMode(w) && !onFloatingWorkspace(w))
+                tileAgain(w);
+    }
+
+    void rememberPlace(const PHLWINDOW& w) {
+        if (!w->mapped() || !floatedByMode(w) || !w->isFloating() || isFullscreen(w) || !onFloatingWorkspace(w))
+            return;
+        const auto AREA = usableArea(w);
+        if (!AREA)
+            return;
+        const auto BOX = goalBox(w);
+        places::remember(w->metadata().appID(), {.offset = BOX.pos() - AREA->pos(), .size = BOX.size()});
+    }
+
+}

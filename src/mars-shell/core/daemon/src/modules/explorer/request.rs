@@ -1,11 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+use crate::modules::drives::uri_path::absolute_path;
 use crate::modules::settings::window_process;
-use crate::util::file_uri;
-use crate::util::wire_path::{path_from_text, wire_path};
 
 const PLACE_SCHEMES: [&str; 2] = ["trash:", "phone://"];
-const FILE_SCHEME: &str = "file:";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Request {
@@ -42,8 +40,8 @@ impl Request {
     pub(super) fn cleaned(self) -> Request {
         Request {
             folders: kept(self.folders, location),
-            items: kept(self.items, local_path),
-            properties: kept(self.properties, local_path),
+            items: kept(self.items, absolute_path),
+            properties: kept(self.properties, absolute_path),
             token: self.token.filter(|token| !token.is_empty()),
         }
     }
@@ -67,20 +65,7 @@ pub(super) fn location(text: &str) -> Option<String> {
     if PLACE_SCHEMES.iter().any(|scheme| text.starts_with(scheme)) {
         return Some(text.to_string());
     }
-    local_path(text)
-}
-
-#[must_use]
-pub(in crate::modules) fn local_path(text: &str) -> Option<String> {
-    let path = if text.starts_with(FILE_SCHEME) {
-        file_uri::uri_path_buf(text)?
-    } else {
-        path_from_text(text)
-    };
-    if !path.is_absolute() {
-        return None;
-    }
-    Some(wire_path(&path).into_owned())
+    absolute_path(text)
 }
 
 #[must_use]

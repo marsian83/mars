@@ -8,31 +8,31 @@ use super::keys::{
     BAR, BAR_BACKGROUND, BAR_END, BAR_LOGO, BAR_NUMBERING, BAR_SHAPE, BAR_SOLID, BAR_START,
     BAR_WORKSPACES, BAR_ZERO_ICON, BATTERY, BATTERY_SAVER_BELOW, BATTERY_WARN_AT, BROWSER, CAMERA,
     CAMERA_EACH, CAMERA_FPS, CAMERA_ORDER, CAMERA_OWN_PRESETS, CAMERA_PRESET, CAMERA_SELECTED,
-    CAMERA_VALUES, CLOCK, CLOCK_HOURS24, CODE_FONT, CORNER_LEVEL, CORNERS, FILE_MANAGER, FILES,
-    FINGERPRINT, FINGERPRINT_NAMES, FINGERPRINT_UNLOCK, FOCUS_FOLLOWS_POINTER, FOLLOW_THEME,
-    FONT_FAMILY, FONT_ID, FONT_SIZE, FONTS, GAME_MODE, GLASS, GLASS_BEND, GLASS_BLUR, GLASS_DARKEN,
-    GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM, HOLD_NOTIFICATIONS, IDLE, IDLE_DIM, IDLE_LID,
-    IDLE_LOCK, IDLE_SCREEN_OFF, IDLE_SLEEP, KEEP_AWAKE, MUTE_CLICKS, NIGHTLIGHT, NIGHTLIGHT_FROM,
-    NIGHTLIGHT_LATITUDE, NIGHTLIGHT_LONGITUDE, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_TO,
+    CAMERA_VALUES, CLOCK, CLOCK_HOURS24, CODE_FONT, CORNER_LEVEL, CORNER_WEBSITES, CORNERS, FILE_MANAGER, FILES,
+    FINGERPRINT, FINGERPRINT_NAMES, FINGERPRINT_UNLOCK, FLOATING_SNAP, FOCUS_FOLLOWS_POINTER,
+    FOLLOW_THEME, FONT_FAMILY, FONT_ID, FONT_SIZE, FONTS, GAME_MODE, GLASS, GLASS_BEND, GLASS_BLUR,
+    GLASS_DARKEN, GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM, HOLD_NOTIFICATIONS, IDLE, IDLE_DIM,
+    IDLE_LID, IDLE_LOCK, IDLE_SCREEN_OFF, IDLE_SLEEP, KEEP_AWAKE, LAYOUT, MUTE_CLICKS, NIGHTLIGHT,
+    NIGHTLIGHT_FROM, NIGHTLIGHT_LATITUDE, NIGHTLIGHT_LONGITUDE, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_TO,
     NIGHTLIGHT_WARMTH, NOTIFICATIONS_VOLUME, OVERLAY, PANEL_BEND, PANEL_DARKEN, PANEL_EDGE,
     PANEL_GLASS, PANEL_GROUND, PANEL_RIM, PERFORMANCE_ON_BATTERY, POINTER, POINTER_COLOUR,
-    POINTER_FILL, POINTER_OUTLINE, POINTER_SIZE, POINTER_THEME, PRESS, PROMPT, RENDER_SCALE, SITE,
-    SITES, SOLID_APPS, SOUNDS, SPACING, SYSTEM_VOLUME, TERMINAL, TEXT_FONT, THEME, THROW,
-    THROW_CARRY, TRANSLUCENT, UPSCALE, WALLPAPER, WINDOWS,
+    POINTER_FILL, POINTER_OUTLINE, POINTER_SIZE, POINTER_THEME, PRESS, PROMPT, RENDER_SCALE,
+    SCROLLING_FOCUS, SITE, SITES, SOLID_APPS, SOUNDS, SPACING, SYSTEM_VOLUME, TERMINAL, TEXT_FONT,
+    THEME, THROW, THROW_CARRY, TILING_NEW_WINDOW, TRANSLUCENT, UPSCALE, WALLPAPER, WINDOWS,
 };
 use super::table_values::{
     favourites_in, flag_in, flags_of, flags_under, integer_in, integers_in, number_in, picks_in,
     text_in, texts_in,
 };
+use super::text_size::TextSize;
 use super::types::{
     BarSetting, BatterySetting, BrowserSetting, CameraChoice, CameraSetting, ClockSetting,
     CornersSetting, DEFAULT_SOUND_VOLUME, FilesSetting, FingerprintSetting, FontChoice,
     FontsSetting, GameModeSetting, IdleSetting, NightlightSetting, PointerSetting, Settings,
     SettingsError, SoundsSetting, TerminalSetting, ThemeChoice, WallpaperSetting, WindowsSetting,
 };
-use crate::modules::fonts::text_size::TextSize;
 
-pub(in crate::modules) fn read_settings(path: &Path) -> Result<Settings, SettingsError> {
+pub fn read_settings(path: &Path) -> Result<Settings, SettingsError> {
     Ok(settings_in(&document(path)?))
 }
 
@@ -146,6 +146,7 @@ pub(super) fn corners_in(table: Option<&Table>) -> CornersSetting {
     CornersSetting {
         sizes: integers_in(table),
         level: text_in(table, CORNER_LEVEL),
+        websites: flag_in(table, CORNER_WEBSITES).unwrap_or(false),
     }
 }
 
@@ -237,6 +238,10 @@ pub(super) fn windows_in(table: Option<&Table>) -> WindowsSetting {
         focus_follows_pointer: flag_in(table, FOCUS_FOLLOWS_POINTER)
             .unwrap_or(defaults.focus_follows_pointer),
         spacing: text_in(table, SPACING),
+        layout: text_in(table, LAYOUT),
+        tiling_new_window: text_in(table, TILING_NEW_WINDOW),
+        scrolling_focus: text_in(table, SCROLLING_FOCUS),
+        floating_snap: flag_in(table, FLOATING_SNAP),
         glass: text_in(table, GLASS),
         glass_focused: integer_in(table, GLASS_FOCUSED),
         glass_others: integer_in(table, GLASS_OTHERS),
@@ -269,7 +274,7 @@ pub(super) fn game_mode_in(table: Option<&Table>) -> GameModeSetting {
 }
 
 #[must_use]
-pub(in crate::modules) fn settings_or_default(path: &Path) -> Settings {
+pub fn settings_or_default(path: &Path) -> Settings {
     read_settings(path).unwrap_or_else(|error| {
         log::warn!("{error}");
         Settings::default()

@@ -7,7 +7,7 @@ use crate::module::Ctx;
 
 const HELD_LIMIT: usize = 16;
 
-pub(in crate::modules) struct Window {
+pub struct Window {
     pub label: &'static str,
     pub app: &'static str,
     pub desktop_id: &'static str,
@@ -17,11 +17,11 @@ pub(in crate::modules) struct Window {
     pub close_all: &'static str,
 }
 
-pub(in crate::modules) trait Requested: Serialize {
+pub trait Requested: Serialize {
     fn token(&self) -> Option<&str>;
 }
 
-pub(in crate::modules) struct WindowProcess<R> {
+pub struct WindowProcess<R> {
     window: &'static Window,
     watched: Option<Watched>,
     starting: bool,
@@ -30,7 +30,8 @@ pub(in crate::modules) struct WindowProcess<R> {
 }
 
 impl<R: Requested> WindowProcess<R> {
-    pub(in crate::modules) fn new(window: &'static Window) -> Self {
+    #[must_use]
+    pub fn new(window: &'static Window) -> Self {
         Self {
             window,
             watched: None,
@@ -40,7 +41,7 @@ impl<R: Requested> WindowProcess<R> {
         }
     }
 
-    pub(in crate::modules) fn state(&self) -> Map<String, Value> {
+    pub fn state(&self) -> Map<String, Value> {
         let mut state = Map::new();
         state.insert("running".into(), json!(self.watched.is_some()));
         state.insert("ready".into(), json!(self.ready));
@@ -48,11 +49,11 @@ impl<R: Requested> WindowProcess<R> {
         state
     }
 
-    pub(in crate::modules) fn is_ready(&self) -> bool {
+    pub fn is_ready(&self) -> bool {
         self.ready
     }
 
-    pub(in crate::modules) fn dead(&mut self) -> bool {
+    pub fn dead(&mut self) -> bool {
         self.watched
             .as_mut()
             .is_some_and(|watched| !watched.alive())
@@ -64,7 +65,7 @@ impl<R: Requested> WindowProcess<R> {
         self.ready = false;
     }
 
-    pub(in crate::modules) fn running(&mut self, ctx: &Ctx) -> bool {
+    pub fn running(&mut self, ctx: &Ctx) -> bool {
         if self.dead() {
             self.lost();
         }
@@ -74,18 +75,18 @@ impl<R: Requested> WindowProcess<R> {
         self.watched.is_some()
     }
 
-    pub(in crate::modules) fn left(&mut self) {
+    pub fn left(&mut self) {
         self.ready = false;
     }
 
-    pub(in crate::modules) fn announced(&mut self, ctx: &Ctx) {
+    pub fn announced(&mut self, ctx: &Ctx) {
         self.running(ctx);
         self.starting = false;
         self.ready = true;
         self.flush(ctx);
     }
 
-    pub(in crate::modules) fn show(&mut self, ctx: &Ctx, request: R) -> Result<(), CmdError> {
+    pub fn show(&mut self, ctx: &Ctx, request: R) -> Result<(), CmdError> {
         if self.running(ctx) && self.ready {
             ctx.event(self.window.events, self.window.show, json!(request));
             return Ok(());
@@ -98,11 +99,7 @@ impl<R: Requested> WindowProcess<R> {
         Ok(())
     }
 
-    pub(in crate::modules) fn start(
-        &mut self,
-        ctx: &Ctx,
-        token: Option<&str>,
-    ) -> Result<(), CmdError> {
+    pub fn start(&mut self, ctx: &Ctx, token: Option<&str>) -> Result<(), CmdError> {
         self.ready = false;
         let window = self.window;
         match Watched::started(ctx, window.app, window.desktop_id, token) {
@@ -118,25 +115,25 @@ impl<R: Requested> WindowProcess<R> {
         }
     }
 
-    pub(in crate::modules) fn close_all(&mut self, ctx: &Ctx) {
+    pub fn close_all(&mut self, ctx: &Ctx) {
         self.held.clear();
         if self.running(ctx) {
             ctx.event(self.window.events, self.window.close_all, json!({}));
         }
     }
 
-    pub(in crate::modules) async fn ended(&mut self) -> String {
+    pub async fn ended(&mut self) -> String {
         match &mut self.watched {
             Some(watched) => watched.ended().await,
             None => std::future::pending().await,
         }
     }
 
-    pub(in crate::modules) fn is_watching(&self) -> bool {
+    pub fn is_watching(&self) -> bool {
         self.watched.is_some()
     }
 
-    pub(in crate::modules) fn gone(&mut self, ctx: &Ctx) {
+    pub fn gone(&mut self, ctx: &Ctx) {
         let label = self.window.label;
         let never_ready = std::mem::take(&mut self.starting);
         self.lost();

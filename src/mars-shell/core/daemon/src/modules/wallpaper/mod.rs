@@ -6,7 +6,7 @@ mod depth_maps;
 mod depth_shown;
 mod download;
 mod fit;
-pub(in crate::modules) mod following;
+pub mod following;
 mod moving;
 mod names;
 mod recolouring;
@@ -29,8 +29,8 @@ use tokio::task::JoinSet;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use crate::modules::depth;
+use crate::modules::theme::schemes::{self, SCHEMES_TOPIC};
 use crate::modules::theme::trial::{Mode, SettingsFiles, TRIAL_FILE};
-use crate::modules::theme::{SCHEMES_TOPIC, schemes};
 use crate::util;
 use crate::util::inotify::{Event, Inotify, dir_changes};
 use depth_maps::DepthMaps;
@@ -43,7 +43,7 @@ use thumbs::Thumbs;
 const SET_TIMEOUT: Duration = Duration::from_mins(3);
 const THUMB_TIMEOUT: Duration = Duration::from_mins(2);
 
-pub(super) struct Wallpaper;
+pub struct Wallpaper;
 
 impl Module for Wallpaper {
     fn id(&self) -> &'static str {

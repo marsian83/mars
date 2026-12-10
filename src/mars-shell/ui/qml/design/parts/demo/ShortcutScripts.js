@@ -17,7 +17,7 @@ function tiles(split, splitY) {
     return {
         full: [0, 0, 1, 1], left: [0, 0, s, 1], right: [s, 0, r, 1], top: [0, 0, 1, t], bottom: [0, t, 1, 1 - t],
         rightTop: [s, 0, r, t], rightBottom: [s, t, r, 1 - t], pseudo: [s + r * 0.15, 0.2, r * 0.7, 0.6],
-        float: [0.22, 0.12, 0.56, 0.7], floatMoved: [0.4, 0.24, 0.56, 0.7], floatWide: [0.22, 0.12, 0.7, 0.84]
+        nextColumn: [s, 0, 0.5, 1], float: [0.22, 0.12, 0.56, 0.7], floatMoved: [0.4, 0.24, 0.56, 0.7], floatWide: [0.22, 0.12, 0.7, 0.84]
     }
 }
 
@@ -109,7 +109,9 @@ const scripts = {
     "pseudo": { scene: scene(two, { focus: 1 }), taps: [[null, at(1, { tile: "pseudo" })], [null, at(1, { tile: "right" })]] },
     "float": { scene: scene(two, { focus: 1 }), taps: [[null, also(at(1, { tile: "float", lifted: true }), at(0, { tile: "full" }))], [null, also(at(1, { tile: "right", lifted: false }), at(0, { tile: "left" }))]] },
     "fullscreen": { scene: scene(two), taps: [[null, also(at(0, { tile: "fullscreen" }), { cover: true })], [null, also(at(0, { tile: "left" }), { cover: false })]] },
+    "minimize": { scene: { windows: [win("editor", "float"), win("chat", "float", { lifted: true })], focus: 1 }, taps: [[null, also(at(1, { shown: false }), { focus: 0 })], [null, also(at(1, { shown: true }), { focus: 1 })]] },
     "maximize": { scene: scene(two), taps: [[null, at(0, { tile: "full" })], [null, at(0, { tile: "left" })]] },
+    "column-width": { scene: { windows: [win("editor", "left"), win("terminal", "nextColumn")] }, taps: [[null, { split: 2 / 3 }], [null, { split: 1 }], [null, { split: 1 / 3 }], [null, { split: 0.5 }]] },
     "focus": { scene: scene(three), taps: [["→", { focus: 1 }], ["↓", { focus: 2 }], ["←", { focus: 0 }]] },
     "swap": { scene: scene(two), taps: [["→", also(at(0, { tile: "right" }), at(1, { tile: "left" }))], ["←", also(at(0, { tile: "left" }), at(1, { tile: "right" }))]] },
     "cycle": { scene: scene(three), taps: [[null, { focus: 1 }], [null, { focus: 2 }], [null, { focus: 0 }]] },

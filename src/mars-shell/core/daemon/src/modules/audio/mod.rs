@@ -37,7 +37,7 @@ const LIST_TOPICS: [&str; 4] = [
     "audio.recording",
 ];
 
-pub(super) struct Audio;
+pub struct Audio;
 
 impl Module for Audio {
     fn id(&self) -> &'static str {

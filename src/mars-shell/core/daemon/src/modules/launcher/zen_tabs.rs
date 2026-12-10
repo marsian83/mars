@@ -222,7 +222,7 @@ pub(super) async fn switch_to(hub: Hub, folder: PathBuf, args: Value) -> Result<
             "Zen didn't switch to the tab".into(),
         ));
     };
-    let clients = hypr::query("clients")
+    let clients = hypr::socket::query("clients")
         .await
         .map_err(|error| CmdError::new("failed", format!("Hyprland: {error}")))?;
     let address = zen_window(&clients, zen, title.as_deref().unwrap_or(""))

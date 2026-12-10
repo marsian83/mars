@@ -4,13 +4,13 @@ const SMALLEST_SCALE: f64 = 0.25;
 const UNSCALED: f64 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct LogicalSize {
+pub struct LogicalSize {
     pub width: i32,
     pub height: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Monitor {
+pub struct Monitor {
     pub name: String,
     pub focused: bool,
     pub x: i32,
@@ -25,7 +25,7 @@ pub(crate) struct Monitor {
 
 impl Monitor {
     #[must_use]
-    pub(crate) fn all(answer: &Value) -> Vec<Monitor> {
+    pub fn all(answer: &Value) -> Vec<Monitor> {
         answer
             .as_array()
             .into_iter()
@@ -35,7 +35,7 @@ impl Monitor {
     }
 
     #[must_use]
-    pub(crate) fn from_hyprland(monitor: &Value) -> Option<Monitor> {
+    pub fn from_hyprland(monitor: &Value) -> Option<Monitor> {
         let whole = |key: &str| monitor.get(key).and_then(Value::as_i64).unwrap_or(0);
         let pixels = |key: &str| u32::try_from(whole(key)).unwrap_or(0);
         let position = |key: &str| i32::try_from(whole(key)).unwrap_or(0);
@@ -68,7 +68,7 @@ impl Monitor {
     }
 
     #[must_use]
-    pub(crate) fn logical_size(&self) -> LogicalSize {
+    pub fn logical_size(&self) -> LogicalSize {
         logical_size(
             self.pixel_width,
             self.pixel_height,
@@ -79,7 +79,7 @@ impl Monitor {
 }
 
 #[must_use]
-pub(crate) fn focused_or_first(monitors: &[Monitor]) -> Option<&Monitor> {
+pub fn focused_or_first(monitors: &[Monitor]) -> Option<&Monitor> {
     monitors
         .iter()
         .find(|m| m.focused)
@@ -87,12 +87,12 @@ pub(crate) fn focused_or_first(monitors: &[Monitor]) -> Option<&Monitor> {
 }
 
 #[must_use]
-pub(crate) fn sideways(transform: u8) -> bool {
+pub fn sideways(transform: u8) -> bool {
     transform % 2 == 1
 }
 
 #[must_use]
-pub(crate) fn usable_scale(scale: f64) -> f64 {
+pub fn usable_scale(scale: f64) -> f64 {
     scale.max(SMALLEST_SCALE)
 }
 
@@ -101,12 +101,7 @@ pub(crate) fn usable_scale(scale: f64) -> f64 {
     clippy::cast_possible_truncation,
     reason = "a mode is a few thousand pixels across, and the scale at least a quarter"
 )]
-pub(crate) fn logical_size(
-    pixel_width: u32,
-    pixel_height: u32,
-    scale: f64,
-    transform: u8,
-) -> LogicalSize {
+pub fn logical_size(pixel_width: u32, pixel_height: u32, scale: f64, transform: u8) -> LogicalSize {
     let scale = usable_scale(scale);
     let width = (f64::from(pixel_width) / scale).round() as i32;
     let height = (f64::from(pixel_height) / scale).round() as i32;

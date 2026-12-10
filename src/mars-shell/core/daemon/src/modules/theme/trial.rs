@@ -6,24 +6,24 @@ use super::settings_file::{
     self, Edit, Entry, Settings, SettingsError, Update, WhenMissing, locked_folder,
 };
 
-pub(in crate::modules) const TRIAL_FILE: &str = "trial-settings.toml";
+pub const TRIAL_FILE: &str = "trial-settings.toml";
 const SAVED_TABLES: [&str; 4] = ["theme", "wallpaper", "terminal", "pointer"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::modules) enum Mode {
+pub enum Mode {
     Try,
     Save,
 }
 
 #[derive(Clone, Debug)]
-pub(in crate::modules) struct SettingsFiles {
+pub struct SettingsFiles {
     pub saved: PathBuf,
     pub trial: PathBuf,
 }
 
 impl SettingsFiles {
     #[must_use]
-    pub(in crate::modules) fn of(core_dir: &Path) -> SettingsFiles {
+    pub fn of(core_dir: &Path) -> SettingsFiles {
         SettingsFiles {
             saved: settings_file::settings_path(),
             trial: core_dir.join(TRIAL_FILE),
@@ -31,12 +31,12 @@ impl SettingsFiles {
     }
 
     #[must_use]
-    pub(in crate::modules) fn trying(&self) -> bool {
+    pub fn trying(&self) -> bool {
         self.trial.exists()
     }
 
     #[must_use]
-    pub(in crate::modules) fn in_effect(&self) -> &Path {
+    pub fn in_effect(&self) -> &Path {
         if self.trying() {
             &self.trial
         } else {
@@ -44,16 +44,16 @@ impl SettingsFiles {
         }
     }
 
-    pub(in crate::modules) fn read_in_effect(&self) -> Result<Settings, SettingsError> {
+    pub fn read_in_effect(&self) -> Result<Settings, SettingsError> {
         settings_file::read_settings(self.in_effect())
     }
 
     #[must_use]
-    pub(in crate::modules) fn in_effect_or_default(&self) -> Settings {
+    pub fn in_effect_or_default(&self) -> Settings {
         settings_file::settings_or_default(self.in_effect())
     }
 
-    pub(in crate::modules) fn written(
+    pub fn written(
         &self,
         mode: Mode,
         table_name: &str,
@@ -75,7 +75,7 @@ impl SettingsFiles {
         self.read_in_effect()
     }
 
-    pub(in crate::modules) fn written_in_effect_if(
+    pub fn written_in_effect_if(
         &self,
         table_name: &str,
         entries: &[(&str, Entry)],
@@ -93,11 +93,11 @@ impl SettingsFiles {
         settings_file::edited(&trial, still_wanted)
     }
 
-    pub(in crate::modules) fn saved_from_trial(&self) -> Result<(), SettingsError> {
+    pub fn saved_from_trial(&self) -> Result<(), SettingsError> {
         settings_file::copied_tables(&self.saved, &self.trial, &SAVED_TABLES)
     }
 
-    pub(in crate::modules) fn trial_ended(&self) -> Result<Option<Settings>, SettingsError> {
+    pub fn trial_ended(&self) -> Result<Option<Settings>, SettingsError> {
         let folder_lock = locked_folder(&self.trial)?;
         if !self.trial.exists() {
             return Ok(None);
@@ -118,7 +118,7 @@ impl SettingsFiles {
     }
 
     #[must_use]
-    pub(in crate::modules) fn uses(&self, file: &Path) -> bool {
+    pub fn uses(&self, file: &Path) -> bool {
         let references = |settings: Settings| {
             settings.wallpaper.file.as_deref() == Some(file)
                 || settings.wallpaper.original.as_deref() == Some(file)

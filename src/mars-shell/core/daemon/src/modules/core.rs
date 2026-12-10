@@ -14,7 +14,7 @@ fn panes_file() -> PathBuf {
     xdg::state().join("mars/panes.json")
 }
 
-pub(super) struct Core;
+pub struct Core;
 
 impl Module for Core {
     fn id(&self) -> &'static str {

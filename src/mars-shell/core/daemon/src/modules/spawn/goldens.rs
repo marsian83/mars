@@ -13,6 +13,7 @@ use crate::modules::handlers::AppOpening;
 use crate::util::activatable_app::Activation;
 use crate::util::app_scope::{APP_SLICE, Intent};
 use crate::util::desktop::{Action, AppIndex, Entry};
+use crate::util::icon_rect::IconRect;
 
 const GOLDENS: &str = include_str!("../../../../goldens/spawn.jsonl");
 const SHELL: &str = "/bin/zsh";
@@ -179,8 +180,21 @@ fn bad_commands_are_refused_before_anything_runs() {
             },
             cwd: Some("/tmp".into()),
             token: Some("abc".into()),
+            from: None,
         })
     );
+}
+
+#[test]
+fn an_icon_that_isnt_four_numbers_is_refused() {
+    for from in [json!([1, 2, 3]), json!("1,2,3,4")] {
+        let args = json!({"desktop_id": "a.desktop", "from": from});
+        assert_eq!(
+            planned("spawn.app", &args).unwrap_err().code,
+            "bad_request",
+            "{args}"
+        );
+    }
 }
 
 #[test]
@@ -519,6 +533,25 @@ fn only_a_dbus_activatable_entry_starts_on_the_bus_and_its_action_keeps_its_inte
     ] {
         assert_eq!(bus_launch_for(&args), None, "{args}");
     }
+}
+
+#[test]
+fn the_icon_an_app_is_launched_from_reaches_the_launch_and_the_bus() {
+    let icon = Some(IconRect {
+        x: 900,
+        y: 1030,
+        w: 48,
+        h: 48,
+    });
+    let docked = json!({"desktop_id": "org.example.Term.desktop", "from": [900, 1030.2, 48, 48]});
+    assert_eq!(
+        request_of(planned("spawn.app", &docked).unwrap()).from,
+        icon
+    );
+    assert_eq!(bus_launch_for(&docked).unwrap().from, icon);
+    let plain = json!({"desktop_id": "org.example.Term.desktop", "from": null});
+    assert_eq!(request_of(planned("spawn.app", &plain).unwrap()).from, None);
+    assert_eq!(bus_launch_for(&plain).unwrap().from, None);
 }
 
 #[test]

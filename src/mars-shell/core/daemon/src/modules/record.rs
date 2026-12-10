@@ -17,7 +17,7 @@ use crate::util::{now_s, py, sleep_until};
 const TICK: Duration = Duration::from_secs(1);
 const DEFAULT_DIR: &str = "/tmp";
 
-pub(super) struct Record;
+pub struct Record;
 
 impl Module for Record {
     fn id(&self) -> &'static str {

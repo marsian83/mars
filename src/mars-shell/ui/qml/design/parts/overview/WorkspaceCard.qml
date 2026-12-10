@@ -21,6 +21,11 @@ Item {
     property string hoverWindow: ""
     property string dragged: ""
     property bool picked: false
+    property real slide: 0
+    property bool scrollable: false
+    property int litBadge: 0
+    property int badgeInset: 0
+    readonly property var hidden: workspace.hidden
     readonly property real shrink: place.width / Math.max(1, monitor.width)
     Concentric.minimum: Tokens.control
     readonly property real corner: Concentric.largest * zoom * lens
@@ -48,6 +53,10 @@ Item {
     width: place.width
     height: place.height
 
+    function slideOf(w: var): real {
+        return w.floating || w.fullscreen ? 0 : slide
+    }
+
     DepthPose {
         id: wallpaperDepth
         hasDepthMap: wallpaperPicture.depthMapSource.toString() !== ""
@@ -72,41 +81,45 @@ Item {
         shared: true
         parallax: wallpaperDepth
     }
-    Repeater {
-        model: card.windows
-        Item {
-            id: shown
-            required property var modelData
-            readonly property bool framed: card.framed.includes(modelData.stable_id)
-            x: modelData.x * card.shrink
-            y: modelData.y * card.shrink
-            width: modelData.w * card.shrink
-            height: modelData.h * card.shrink
-            visible: modelData.address !== card.dragged
+    Item {
+        anchors.fill: parent
+        clip: true
+        Repeater {
+            model: card.windows
+            Item {
+                id: shown
+                required property var modelData
+                readonly property bool framed: card.framed.includes(modelData.stable_id)
+                x: (modelData.x + card.slideOf(modelData)) * card.shrink
+                y: modelData.y * card.shrink
+                width: modelData.w * card.shrink
+                height: modelData.h * card.shrink
+                visible: modelData.address !== card.dragged
 
-            RoundedBox {
-                anchors.fill: parent
-                visible: !shown.framed
-                radius: card.rounding * card.shrink
-                color: Theme.bgAlt
-                Text {
-                    anchors.centerIn: parent
-                    text: shown.modelData.class
-                    color: Theme.alpha(Theme.fg, card.nameAlpha)
-                    font.family: Tokens.fontText
-                    font.pixelSize: Math.max(card.nameLeast, Math.min(Tokens.title, shown.width / card.nameShare))
-                    renderType: Text.QtRendering
+                RoundedBox {
+                    anchors.fill: parent
+                    visible: !shown.framed
+                    radius: card.rounding * card.shrink
+                    color: Theme.bgAlt
+                    Text {
+                        anchors.centerIn: parent
+                        text: shown.modelData.class
+                        color: Theme.alpha(Theme.fg, card.nameAlpha)
+                        font.family: Tokens.fontText
+                        font.pixelSize: Math.max(card.nameLeast, Math.min(Tokens.title, shown.width / card.nameShare))
+                        renderType: Text.QtRendering
+                    }
                 }
-            }
-            LivePicture {
-                anchors.fill: parent
-                opacity: shown.modelData.opacity
-                capture: card.capture
-                key: shown.modelData.stable_id
-                radius: card.rounding * card.shrink
-                clipRect: Qt.rect(-shown.x, -shown.y, card.width, card.height)
-                clipRadius: card.corner
-                tint: card.hovered === shown.modelData ? Theme.alpha(Theme.fg, card.hoverTint) : "transparent"
+                LivePicture {
+                    anchors.fill: parent
+                    opacity: shown.modelData.opacity
+                    capture: card.capture
+                    key: shown.modelData.stable_id
+                    radius: card.rounding * card.shrink
+                    clipRect: Qt.rect(-shown.x, -shown.y, card.width, card.height)
+                    clipRadius: card.corner
+                    tint: card.hovered === shown.modelData ? Theme.alpha(Theme.fg, card.hoverTint) : "transparent"
+                }
             }
         }
     }
@@ -143,7 +156,7 @@ Item {
     }
     RingEdge {
         visible: card.hovered !== null
-        x: card.hovered ? card.hovered.x * card.shrink : 0
+        x: card.hovered ? (card.hovered.x + card.slideOf(card.hovered)) * card.shrink : 0
         y: card.hovered ? card.hovered.y * card.shrink : 0
         width: card.hovered ? card.hovered.w * card.shrink : 0
         height: card.hovered ? card.hovered.h * card.shrink : 0
@@ -156,6 +169,25 @@ Item {
         radius: card.corner
         thickness: card.edgeWidth[card.edge]
         color: Theme.alpha(Theme.fg, card.edgeAlpha[card.edge] * card.zoom)
+    }
+    StripBadge {
+        x: card.badgeInset * card.lens
+        y: card.height / 2
+        scale: card.lens
+        count: card.hidden.before
+        strength: card.zoom
+        acts: card.scrollable
+        lit: card.litBadge < 0
+    }
+    StripBadge {
+        x: card.width - card.badgeInset * card.lens
+        y: card.height / 2
+        scale: card.lens
+        after: true
+        count: card.hidden.after
+        strength: card.zoom
+        acts: card.scrollable
+        lit: card.litBadge > 0
     }
     CardLabel {
         visible: card.zoom > 0.01

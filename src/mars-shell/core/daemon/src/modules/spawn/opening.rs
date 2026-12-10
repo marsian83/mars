@@ -39,6 +39,7 @@ pub(super) async fn open(hub: &Hub, uri: String, token: Option<String>) -> Resul
         program,
         cwd: None,
         token,
+        from: None,
     };
     start_all(hub, request).await
 }

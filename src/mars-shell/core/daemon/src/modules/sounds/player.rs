@@ -11,7 +11,7 @@ use super::events::EventId;
 
 const PW_PLAY: &str = "pw-play";
 const MEDIA_ROLE: &str = "Notification";
-pub(in crate::modules) const SYSTEM_SOUND_PROPERTY: &str = "mars.system-sound";
+pub const SYSTEM_SOUND_PROPERTY: &str = "mars.system-sound";
 const REPEAT_DROPPED_WITHIN: Duration = Duration::from_millis(150);
 const MOST_PLAYING_AT_ONCE: usize = 4;
 

@@ -75,21 +75,21 @@ pub(super) enum Picture {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Reply {
+pub enum Reply {
     Sending { text: String },
     Sent,
     Failed { text: String, error: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Sound {
+pub enum Sound {
     Silent,
     Event(String),
     File(String),
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Note {
+pub struct Note {
     pub id: u32,
     pub app: String,
     pub app_id: String,

@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
 use crate::util::app_scope::Intent;
+use crate::util::icon_rect::IconRect;
 
 pub(crate) const MODULE: &str = "launch";
 pub(super) const STARTED: &str = "launch.started";
@@ -40,6 +41,7 @@ pub(super) struct Started {
     pub unit: Option<String>,
     pub asked: Asked,
     pub at_ms: i64,
+    pub from: Option<IconRect>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -104,7 +106,7 @@ pub(super) fn arguments<T: for<'de> Deserialize<'de>>(args: Value) -> Result<T, 
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Placement {
+pub enum Placement {
     Tiled,
     Floating,
 }
@@ -119,7 +121,7 @@ impl Placement {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum WindowEvent {
+pub enum WindowEvent {
     Opened { class: String },
     Claimed { token: String },
     Reserved { token: String, placement: Placement },
@@ -129,7 +131,7 @@ pub(crate) enum WindowEvent {
 
 impl WindowEvent {
     #[must_use]
-    pub(crate) fn heard(line: &[u8]) -> Option<WindowEvent> {
+    pub fn heard(line: &[u8]) -> Option<WindowEvent> {
         let line = str::from_utf8(line).ok()?.trim_end();
         if let Some(fields) = line.strip_prefix(OPEN_WINDOW_EVENT) {
             let fields: Vec<&str> = fields.splitn(OPEN_WINDOW_FIELDS, ',').collect();
@@ -166,7 +168,7 @@ impl WindowEvent {
     }
 
     #[must_use]
-    pub(crate) fn changes_slots(&self) -> bool {
+    pub fn changes_slots(&self) -> bool {
         !matches!(
             self,
             WindowEvent::Opened { .. }
@@ -178,7 +180,7 @@ impl WindowEvent {
         )
     }
 
-    pub(crate) fn tell(&self, hub: &Hub) {
+    pub fn tell(&self, hub: &Hub) {
         let (verb, args) = match self {
             WindowEvent::Opened { class } => (WINDOW_OPENED, json!({"class": class})),
             WindowEvent::Claimed { token } => (CLAIMED, json!({"token": token})),

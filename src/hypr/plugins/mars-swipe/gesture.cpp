@@ -3,6 +3,7 @@
 #include "drive.hpp"
 #include "pad.hpp"
 #include "spring.hpp"
+#include "strip.hpp"
 
 namespace mars_swipe {
 
@@ -17,6 +18,9 @@ void onBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGest
     const auto ACTIVE = MON ? MON->m_activeWorkspace : nullptr;
     const bool CAUGHT = springRunning(ACTIVE);
     const bool RUBBER = CAUGHT && tracked(ACTIVE)->rubber;
+
+    if (!CAUGHT && g_enabled->value() && stripBegin(self, e))
+        return;
 
     ORIGINAL(self, e);
 
@@ -53,15 +57,7 @@ void onBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGest
     uni.m_delta        = RAW;
 }
 
-void onUpdate(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestureUpdate& e) {
-    const auto ORIGINAL = reinterpret_cast<Update>(g_updateHook->m_original);
-
-    if (!g_enabled->value() || !sessionMatches(self) || !e.swipe) {
-        g_swipe.active = g_swipe.active && g_enabled->value() && sessionMatches(self);
-        ORIGINAL(self, e);
-        return;
-    }
-
+void feed(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestureUpdate& e) {
     const double INVERT = inverted() ? -1.0 : 1.0;
     if (g_swipe.evdev && g_pad.fd >= 0) {
         const IPointer::SSwipeUpdateEvent UNIT_X{.delta = {1.0, 0.0}};
@@ -74,7 +70,25 @@ void onUpdate(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGes
         return;
     }
 
-    drive(self->distance(e) * INVERT, e.swipe->timeMs * 1000U);
+    follow(self->distance(e) * INVERT, e.swipe->timeMs * 1000U);
+}
+
+void onUpdate(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestureUpdate& e) {
+    const auto ORIGINAL = reinterpret_cast<Update>(g_updateHook->m_original);
+
+    if (g_swipe.onStrip) {
+        if (g_swipe.active && e.swipe)
+            feed(self, e);
+        return;
+    }
+
+    if (!g_enabled->value() || !sessionMatches(self) || !e.swipe) {
+        g_swipe.active = g_swipe.active && g_enabled->value() && sessionMatches(self);
+        ORIGINAL(self, e);
+        return;
+    }
+
+    feed(self, e);
 }
 
 void onEnd(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestureEnd& e) {
@@ -83,6 +97,13 @@ void onEnd(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestur
     if (padDriving())
         drainPad();
     padWatch(false);
+
+    if (g_swipe.onStrip) {
+        stripEnd(e);
+        g_swipe = {};
+        ORIGINAL(self, e);
+        return;
+    }
 
     if (!g_enabled->value() || !sessionMatches(self)) {
         g_swipe = {};
@@ -107,9 +128,7 @@ void onEnd(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestur
     const Vector2D FROM     = BEGIN->m_renderOffset->value();
     const double   OFFSET   = axis(FROM, VERTICAL);
     const double   PROGRESS = -OFFSET / PAGE;
-    const uint32_t LAST     = g_swipe.samples.empty() ? 0 : g_swipe.samples.back().time;
-    const uint32_t END_TIME = e.swipe && std::abs(sc<int64_t>(sc<int32_t>(e.swipe->timeMs * 1000U - LAST))) < 1000000 ? e.swipe->timeMs * 1000U : LAST;
-    const double   FINGER_V = std::clamp(releaseVelocity(END_TIME) / D, -MAX_PAGES_PER_S, MAX_PAGES_PER_S);
+    const double   FINGER_V = releasePagesPerS(e);
 
     double slope = 1.0;
     if (g_swipe.edge)
@@ -122,7 +141,7 @@ void onEnd(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestur
     const double PROJECTED = PROGRESS + PAGES_V * std::max<double>(g_projection->value(), 0.0);
     const int    SIDE      = sign(uni.m_delta);
     const bool   SAME_SIDE = sign(PROJECTED) == SIDE || (std::abs(PROGRESS) < FLOOR_PROGRESS && sign(PAGES_V) == SIDE);
-    const bool   FLICK     = sign(PAGES_V) == SIDE && std::abs(PAGES_V) >= (g_swipe.evdev ? FLICK_MM_S / pageMm() : FLICK_SPEED);
+    const bool   FLICK     = sign(PAGES_V) == SIDE && std::abs(PAGES_V) >= flickPagesPerS();
     const bool   COMMIT    = !g_swipe.edge && SIDE != 0 && ((std::abs(PROJECTED) > 0.5 && SAME_SIDE) || FLICK);
     const bool   RUBBER    = g_swipe.edge;
 

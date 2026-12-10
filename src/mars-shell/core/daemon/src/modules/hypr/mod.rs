@@ -7,14 +7,12 @@ mod gesture;
 mod goldens;
 mod key_combo;
 mod layout;
-pub(super) mod monitor;
 mod overview;
 mod pinch;
-pub(super) mod plugins;
 mod rows;
 mod shortcuts;
 mod slots;
-pub(super) mod socket;
+mod strip;
 mod swipe;
 mod window_opacity;
 
@@ -29,14 +27,14 @@ use crate::module::BoxFuture;
 use crate::module::Ctx;
 use crate::module::Module;
 
-pub(super) use key_combo::KeyCombo;
+pub use key_combo::KeyCombo;
 use layout::Layout;
+pub use mars_core_hypr_socket::modules::hypr::{monitor, plugins, socket};
 use shortcuts::Shortcuts;
-pub(super) use socket::query;
 
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
 
-pub(super) struct Hypr;
+pub struct Hypr;
 
 impl Module for Hypr {
     fn id(&self) -> &'static str {
@@ -57,7 +55,9 @@ impl Module for Hypr {
     }
 
     fn latest_key(&self, verb: &str, _args: &Value) -> Option<String> {
-        let each_counts = verb == "hypr.move_window" || shortcuts::VERBS.contains(&verb);
+        let each_counts = verb == "hypr.move_window"
+            || verb == commands::SCROLL_STRIP
+            || shortcuts::VERBS.contains(&verb);
         (!each_counts).then(|| verb.to_string())
     }
 

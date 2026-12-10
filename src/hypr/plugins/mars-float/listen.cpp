@@ -1,0 +1,150 @@
+#include "listen.hpp"
+#include "minimize.hpp"
+#include "modes.hpp"
+#include "motion.hpp"
+#include "windows.hpp"
+
+#include <concepts>
+
+namespace mars_float {
+
+    namespace {
+
+        void doNow(const PHLWINDOW& w, eLater what) {
+            switch (what) {
+                case eLater::ARRIVED: settle(w, eArrival::PLACED); break;
+                case eLater::FULLSCREEN_CHANGED: settle(w, eArrival::IN_PLACE); break;
+                case eLater::DRAG_ENDED: rememberPlace(w); break;
+                case eLater::FOCUSED_WHILE_MINIMIZED: moveFocusOffHidden(w); break;
+                case eLater::LEFT: finishLeaving(w); break;
+            }
+        }
+
+        void runDue() {
+            if (!g_listening)
+                return;
+            const auto DUE = std::move(g_listening->due);
+            g_listening->due.clear();
+            for (const auto& item : DUE) {
+                if (g_broken || !g_listening)
+                    return;
+                if (const auto W = item.window.lock())
+                    guarded("finishing a window change", [&] { doNow(W, item.what); });
+            }
+        }
+
+        void unwatch(const PHLWINDOWREF& w) {
+            std::erase_if(g_listening->watched, [&](const SWatched& entry) { return entry.window.expired() || entry.window == w; });
+        }
+
+        void onStateRequest(const PHLWINDOWREF& ref, const Desktop::View::SBackendStateRequest& request) {
+            const auto W = ref.lock();
+            if (W && request.minimized)
+                setMinimized(W, *request.minimized);
+        }
+
+        void watch(const PHLWINDOW& w) {
+            if (std::ranges::any_of(g_listening->watched, [&](const SWatched& entry) { return entry.window == w; }))
+                return;
+            g_listening->watched.push_back({
+                .window       = w,
+                .stateRequest = w->backend().m_events.stateRequest.listen([ref = PHLWINDOWREF{w}](const Desktop::View::SBackendStateRequest& request) {
+                    if (!g_broken)
+                        guarded("a minimize request", [&] { onStateRequest(ref, request); });
+                }),
+            });
+        }
+
+        void onOpened(const PHLWINDOW& w) {
+            showReopened(w);
+            watch(w);
+            placeOpened(w);
+        }
+
+        void onClosed(const PHLWINDOW& w) {
+            rememberPlace(w);
+            forgetClosed(w);
+            unwatch(w);
+        }
+
+        void onButton(const IPointer::SButtonEvent& e) {
+            if (e.state != WL_POINTER_BUTTON_STATE_RELEASED)
+                return;
+            const auto TARGET = g_layoutManager->dragController()->target();
+            if (const auto W = TARGET ? TARGET->window() : nullptr)
+                later(W, eLater::DRAG_ENDED);
+        }
+
+        template <typename Fn>
+        auto when(const char* where, Fn fn) {
+            return [where, fn]<typename... Args>(Args&&... args) -> void
+                requires std::invocable<const Fn&, Args&...>
+            {
+                if (!g_broken)
+                    guarded(where, [&] { fn(args...); });
+            };
+        }
+
+        void listenToEvents(std::vector<CHyprSignalListener>& events) {
+            auto& bus = Event::bus()->m_events;
+            events.push_back(bus.window.open.listen(when("a window opening", [](PHLWINDOW w) { onOpened(w); })));
+            events.push_back(bus.window.close.listen(when("a window closing", [](PHLWINDOW w) { onClosed(w); })));
+            events.push_back(bus.window.destroy.listen(when("a window going away", [](PHLWINDOWREF w) { unwatch(w); })));
+            events.push_back(bus.window.moveToWorkspace.listen(when("a window moving", [](PHLWINDOW w, PHLWORKSPACE) { later(w, eLater::ARRIVED); })));
+            events.push_back(bus.window.fullscreen.listen(when("a fullscreen change", [](PHLWINDOW w) { later(w, eLater::FULLSCREEN_CHANGED); })));
+            events.push_back(bus.window.urgent.listen(when("an activation", [](PHLWINDOW w) { onActivated(w); })));
+            events.push_back(bus.window.active.listen(when("a focus change", [](PHLWINDOW w, Desktop::eFocusReason reason) { onFocused(w, reason); })));
+            events.push_back(bus.window.minimize.listen(when("a minimize request", [](PHLWINDOW w, bool minimized) {
+                if (w)
+                    setMinimized(w, minimized);
+            })));
+            events.push_back(bus.input.mouse.button.listen(when("a button release", [](IPointer::SButtonEvent e, Event::SCallbackInfo&) { onButton(e); })));
+            events.push_back(bus.workspace.createdLate.listen(when("a new workspace", [](PHLWORKSPACEREF ws) { followChoice(ws.lock()); })));
+            events.push_back(bus.workspace.renamed.listen(when("a renamed workspace", [](PHLWORKSPACEREF ws) { followChoice(ws.lock()); })));
+            events.push_back(bus.workspace.removed.listen(when("a removed workspace", [](PHLWORKSPACEREF ws) { forgetWorkspace(ws); })));
+        }
+
+    }
+
+    bool listening() {
+        return g_listening.has_value();
+    }
+
+    void startListening() {
+        if (g_listening)
+            return;
+        g_listening.emplace();
+        g_listening->dueTimer = makeShared<CEventLoopTimer>(std::nullopt, [](SP<CEventLoopTimer>, void*) {
+            if (!g_broken)
+                runDue();
+        }, nullptr);
+        g_pEventLoopManager->addTimer(g_listening->dueTimer);
+        listenToEvents(g_listening->events);
+        for (const auto& w : Desktop::windowState()->windows())
+            if (w && w->mapped())
+                watch(w);
+    }
+
+    void stopListening() {
+        if (g_listening && g_listening->dueTimer)
+            g_pEventLoopManager->removeTimer(g_listening->dueTimer);
+        g_listening.reset();
+    }
+
+    void later(const PHLWINDOW& w, eLater what) {
+        if (!g_listening || !w)
+            return;
+        g_listening->due.push_back({.window = w, .what = what});
+        if (g_listening->dueTimer && !g_listening->dueTimer->armed())
+            g_listening->dueTimer->updateTimeout(std::chrono::milliseconds(0));
+    }
+
+    void dropLater() {
+        if (!g_listening)
+            return;
+        g_listening->due.clear();
+        if (g_listening->dueTimer)
+            g_listening->dueTimer->updateTimeout(std::nullopt);
+    }
+
+}

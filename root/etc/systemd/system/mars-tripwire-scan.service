@@ -1,0 +1,41 @@
+[Unit]
+Description=mars tripwire: ask people about groups their accounts gained
+Documentation=file:///etc/mars/tripwire
+After=local-fs.target systemd-sysusers.service
+# No start limit: hitting one would fail mars-tripwire-scan.path, which then stops watching
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/etc/mars/tripwire scan
+# It reads /etc/passwd, /etc/group and /etc/gshadow (root's 0600: read by the owner's bits, no
+# capability needed) and writes only its StateDirectory, readable by all so mars-core can follow
+# its own account's pending changes
+StateDirectory=mars-tripwire
+StateDirectoryMode=0755
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+# a change made while the watch wasn't running (another system, a rescue boot) is seen at boot
+WantedBy=multi-user.target

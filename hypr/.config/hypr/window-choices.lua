@@ -25,6 +25,51 @@ hl.config({
     },
 })
 
+-- Settings > Windows > Layout. The layout, the split side and snapping are Settings' keys: each
+-- change in Settings writes them again, over anything user.lua set. Floating needs mars-float
+-- (without it the windows stay tiled, in the layout they were in).
+-- Switching to it leaves the tiled layout underneath as it is, so the windows open at the switch
+-- float exactly where they are; a reload sets Hyprland's own (dwindle) underneath. A rule floats
+-- every new window outside the special workspaces, and mars-float places them and floats or
+-- tiles again the ones open when the layout changes.
+local floating = chosen.layout == "floating" and loaded["mars-float"] == true
+
+local tiled_layouts = { tiling = "dwindle", scrolling = "scrolling" }
+local split_sides = { before = 1, after = 2 }
+local fit_methods = { centre = 0, fit = 1 }
+
+if chosen.layout ~= "floating" then
+    hl.config({ general = { layout = tiled_layouts[chosen.layout] or tiled_layouts.tiling } })
+end
+
+hl.config({
+    general = {
+        snap = {
+            enabled = floating and chosen.floating_snap ~= false,
+            respect_gaps = true,
+        },
+    },
+    dwindle = {
+        force_split = split_sides[chosen.tiling_new_window] or split_sides.after,
+    },
+    scrolling = {
+        focus_fit_method = fit_methods[chosen.scrolling_focus] or fit_methods.fit,
+    },
+})
+
+-- declared in windows.lua with their effects; as with mars-always-solid below, only the name,
+-- the match and enabled go here
+hl.window_rule({
+    name = "mars-floating-layout",
+    match = { class = ".*", workspace = "s[false]" },
+    enabled = floating,
+})
+hl.window_rule({ name = "mars-no-maximize", match = { class = ".*" }, enabled = not floating })
+
+if loaded["mars-float"] then
+    hl.config({ plugin = { mars_float = { workspaces = floating and "*" or "" } } })
+end
+
 if loaded["mars-press"] then
     hl.config({ plugin = { mars_press = { enabled = chosen.press ~= false } } })
 end

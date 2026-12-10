@@ -79,7 +79,11 @@ pub(super) fn state_of(defaults: &Defaults, setting: &CornersSetting) -> Value {
             log::warn!("corners.toml lacks one of window, card, control and small");
             json!({})
         },
-        |shown| json!(shown),
+        |shown| {
+            let mut state = json!(shown);
+            state["websites"] = json!(setting.websites);
+            state
+        },
     )
 }
 
@@ -153,8 +157,19 @@ mod tests {
         let setting = CornersSetting {
             sizes: Sizes::new(),
             level: Some("round".into()),
+            websites: false,
         };
         assert_eq!(level_of(&setting), Level::Default);
+    }
+
+    #[test]
+    fn the_state_says_whether_websites_are_square() {
+        let setting = CornersSetting {
+            level: Some("sharp".into()),
+            websites: true,
+            ..CornersSetting::default()
+        };
+        assert_eq!(state_of(&defaults(), &setting)["websites"], json!(true));
     }
 
     #[test]

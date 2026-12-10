@@ -275,6 +275,12 @@ lists_incomplete() {
 address_kept=/var/lib/mars/wifi-address-kept
 networkd_mark=/var/lib/mars/networkd-ours
 tidy_path=mars-wifi-network-tidy.path
+# /etc/mars/tripwire: a person is asked about each group their account gains (Confirm or Undo).
+# The path unit starts a scan when /etc/group or /etc/gshadow change, the socket takes the
+# answers, the scan service also runs at boot and after every apply; its first run records what is
+# there and asks nothing
+tripwire_units=(mars-tripwire.socket mars-tripwire-scan.path)
+tripwire_known=/var/lib/mars-tripwire/known.json
 networkd_is_ours() {
   systemctl is-enabled -q systemd-networkd 2>/dev/null || return 1
   local f
@@ -611,6 +617,13 @@ if [ "$mode" = check ]; then
   networkd_marked || pending+=("$networkd_mark (whether Settings > Wi-Fi may set a network's addresses and DNS)")
   systemctl is-enabled -q $tidy_path 2>/dev/null || pending+=("enable $tidy_path (a forgotten Wi-Fi network's addresses and DNS go with it)")
   systemctl is-active -q $tidy_path 2>/dev/null || pending+=("start $tidy_path")
+  for unit in "${tripwire_units[@]}" mars-tripwire-scan.service; do
+    systemctl is-enabled -q $unit 2>/dev/null || pending+=("enable $unit (you are asked about groups your account gains)")
+  done
+  for unit in "${tripwire_units[@]}"; do
+    systemctl is-active -q $unit 2>/dev/null || pending+=("start $unit")
+  done
+  [ -e $tripwire_known ] || pending+=("a first look at the accounts' groups (/etc/mars/tripwire)")
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/vscode-patch check)
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/firewall check)
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/browser-hook check)
@@ -871,8 +884,12 @@ if [ $hwdb = 1 ]; then
   own_kernel && udevadm trigger --action=change --subsystem-match=input --property-match=ID_INPUT_KEYBOARD=1
 fi
 
-in_input || gpasswd -a "$owner" input >/dev/null
-in_network || gpasswd -a "$owner" network >/dev/null
+# Mars adds these on purpose: /etc/mars/tripwire add makes the change and records it as known
+# under its lock, so the person is never asked about Mars's own change. A person who pressed Undo
+# on one of these gets it back at the next apply without being asked, on purpose: Mars needs them
+added_on_purpose() { /etc/mars/tripwire add "$owner" "$1" || pkg_failed=1; }
+in_input || added_on_purpose input
+in_network || added_on_purpose network
 shell_unseen && once $shell_kept to_zsh
 
 # sudo drop-ins (root/etc/sudoers.d): each is checked with visudo on its own, then the whole
@@ -919,7 +936,7 @@ changed_sockets=" "
 for f in "${old_oomd_files[@]}"; do
   [ -e "$f" ] && rm -f "$f" && units=1
 done
-for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket $tidy_path; do
+for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket $tidy_path "${tripwire_units[@]}"; do
   changed root/etc/systemd/system/$socket && changed_sockets+="$socket "
 done
 camera_restart=0
@@ -980,13 +997,16 @@ fi
 # (/usr/lib/mars/root/fingerprint), for Settings > Fingerprint and the administrator prompts.
 # mars-secureboot.socket: Secure Boot's state for anyone, and enrolling sbctl's keys for an
 # admin's password (/usr/lib/mars/root/secureboot), for the Welcome and Settings > Firewall. A changed
-# socket file takes effect once the socket restarts.
-for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket $tidy_path; do
+# socket file takes effect once the socket restarts. The tripwire units: see tripwire_units.
+for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket $tidy_path "${tripwire_units[@]}"; do
   systemctl is-enabled -q $socket || systemctl enable -q $socket
   if [[ $changed_sockets == *" $socket "* ]] || ! systemctl is-active -q $socket; then
     systemctl restart $socket || pkg_failed=1
   fi
 done
+systemctl is-enabled -q mars-tripwire-scan.service || systemctl enable -q mars-tripwire-scan.service
+# a scan every run: the first look, and a group change made while the path unit restarted
+systemctl start mars-tripwire-scan.service || pkg_failed=1
 # /tmp on the disk (root/etc/tmpfiles.d/tmp.conf, the empty tmp.mount above): both take effect
 # at the next boot, since the RAM disk can't come off while programs are using it.
 store_dirs=0

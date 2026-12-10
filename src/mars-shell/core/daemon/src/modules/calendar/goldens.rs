@@ -117,7 +117,7 @@ fn absent_from<'days>(days: &'days [String], others: &[String]) -> Vec<&'days St
 
 #[test]
 fn made_up_calendars_against_their_python() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../goldens/calendar");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/calendar");
     let (mut cases, mut entries, mut views) = (0, 0, 0);
     let mut gathered = GatheredByZone::new();
     for line in GOLDENS.lines() {

@@ -2,12 +2,12 @@ use serde_json::{Value, json};
 
 use super::look::Look;
 
-pub(in crate::modules) type Row = (String, String, String, String, bool);
+pub type Row = (String, String, String, String, bool);
 
 const UNNAMED: &str = "Unnamed device";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::modules) enum Link {
+pub enum Link {
     NotLinked,
     Cable,
     Wifi,
@@ -16,7 +16,8 @@ pub(in crate::modules) enum Link {
 }
 
 impl Link {
-    pub(in crate::modules) fn named(word: &str) -> Link {
+    #[must_use]
+    pub fn named(word: &str) -> Link {
         match word {
             "" => Link::NotLinked,
             "cable" => Link::Cable,
@@ -27,7 +28,7 @@ impl Link {
     }
 
     #[must_use]
-    pub(in crate::modules) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Link::NotLinked => "",
             Link::Cable => "cable",

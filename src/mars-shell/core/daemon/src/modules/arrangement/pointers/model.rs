@@ -6,7 +6,7 @@ use super::super::device_screen::EdgesRow;
 use super::super::device_screen::FoldRow;
 use crate::modules::link::devices::Link;
 
-pub(in crate::modules) type PointerRow = (
+pub type PointerRow = (
     String,
     String,
     String,
@@ -21,9 +21,9 @@ pub(in crate::modules) type PointerRow = (
     String,
     String,
 );
-pub(in crate::modules) type DisplayRow = (String, bool, String, String);
-pub(in crate::modules) type FaceRow = (String, Vec<String>, String);
-pub(in crate::modules) type PlaceRow = (String, i32, i32, i32, i32);
+pub type DisplayRow = (String, bool, String, String);
+pub type FaceRow = (String, Vec<String>, String);
+pub type PlaceRow = (String, i32, i32, i32, i32);
 pub(crate) type PlaceRows = watch::Sender<Option<Vec<PlaceRow>>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

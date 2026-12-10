@@ -23,7 +23,7 @@ mod journal;
 mod lane;
 mod manifest;
 mod metadata;
-pub(crate) mod mounts;
+pub mod mounts;
 mod placing;
 mod plan;
 mod progress;
@@ -94,13 +94,13 @@ use super::files::renaming::ShownPlans;
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::arrivals::ArrivalBoard;
 use crate::util::trash_news::TrashNews;
-pub(in crate::modules) use clip::CLIPBOARD_TYPES;
+pub use clip::CLIPBOARD_TYPES;
 use serving::Serving;
 
 const TOPIC: &str = "fileops.jobs";
 const SUMMARY: &str = "fileops.summary";
 
-pub(super) struct FileOps {
+pub struct FileOps {
     pub arrivals: ArrivalBoard,
     pub unlocked: Unlocked,
     pub trash_news: TrashNews,

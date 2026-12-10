@@ -1,0 +1,23 @@
+[package]
+name = "mars-core-dictate"
+description = "mars-core's dictate module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+mars-core-activity.workspace = true
+anyhow.workspace = true
+jiff.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+regex.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

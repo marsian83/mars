@@ -117,6 +117,7 @@ the code can't show.
 - Callers ignore errors, so every method returns at once and drops what it can't use (logged).
   `smb://`/`sftp://` URIs are matched to `$XDG_RUNTIME_DIR/gvfs` mount names (host, share, user,
   port); listing that folder runs off the bus task with a 2 s limit, and only when such a URI
-  came. Decoded parts that are `.`, `..` or hold a `/` drop the URI.
+  came. Decoded parts that are `.`, `..` or hold a `/` drop the URI. The matching is
+  `drives::uri_path`, which a paste of copied share URIs (`fileops`) reads too.
 - A path that isn't UTF-8 is kept exactly, in the wire form of INTERFACE ("Paths"); the ui
   passes it on to `files.*` topics as it came.

@@ -151,7 +151,8 @@ fn a_catalog_that_breaks_a_rule_is_refused() {
 
 #[test]
 fn the_repo_catalog_reads_with_its_defaults_first() {
-    let repo_catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../theme/fonts.toml");
+    let repo_catalog =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../theme/fonts.toml");
     let catalog = Catalog::read(&repo_catalog).unwrap();
     let listing = catalog.listing();
     assert_eq!(listing["text"][0]["family"], "Geist");

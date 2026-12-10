@@ -39,7 +39,7 @@ const FMT_CHUNK_BYTES: u32 = 16;
 const PCM_FORMAT: u16 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::modules) enum Typing {
+pub enum Typing {
     Keys,
     Clicks,
 }
@@ -151,10 +151,7 @@ fn wav(pcm: &[i16]) -> Vec<u8> {
     file
 }
 
-pub(in crate::modules) async fn burst_wav(
-    cuts: &Cuts<PathBuf>,
-    typing: Typing,
-) -> Result<Vec<u8>, DecodeError> {
+pub async fn burst_wav(cuts: &Cuts<PathBuf>, typing: Typing) -> Result<Vec<u8>, DecodeError> {
     let samples = decoded_cuts(cuts, &[]).await?;
     let pcm = samples.map(|sample| Arc::clone(&sample.pcm));
     Ok(wav(&rendered(&pcm, &script(typing))))

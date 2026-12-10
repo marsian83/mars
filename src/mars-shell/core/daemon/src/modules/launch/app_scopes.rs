@@ -7,12 +7,14 @@ use crate::hub::Hub;
 use crate::util;
 use crate::util::app_scope;
 use crate::util::desktop;
+use crate::util::icon_rect::IconRect;
 use crate::util::user_manager::{UnitChange, UserManager};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Starting {
     desktop_id: String,
     asked: Asked,
+    from: Option<IconRect>,
 }
 
 pub(super) async fn follow(hub: Hub) {
@@ -55,14 +57,23 @@ pub(super) async fn follow(hub: Hub) {
 }
 
 fn starting_of(unit: &str) -> Option<Starting> {
-    let asked = asked_of(app_scope::take_intent(unit))?;
+    let noted = app_scope::take_launch(unit).unwrap_or_default();
+    let asked = asked_of(noted.intent)?;
     let desktop_id = app_scope::desktop_id_of_unit(unit)?;
-    Some(Starting { desktop_id, asked })
+    Some(Starting {
+        desktop_id,
+        asked,
+        from: noted.from,
+    })
 }
 
 async fn announce(hub: &Hub, manager: &UserManager, unit: String, launch: Starting) {
     let at_ms = util::now_ms();
-    let Starting { desktop_id, asked } = launch;
+    let Starting {
+        desktop_id,
+        asked,
+        from,
+    } = launch;
     let known_id = desktop_id.clone();
     let installed =
         tokio::task::spawn_blocking(move || desktop::installed_apps().entry(&known_id).is_some())
@@ -94,6 +105,7 @@ async fn announce(hub: &Hub, manager: &UserManager, unit: String, launch: Starti
         unit: Some(unit),
         asked,
         at_ms,
+        from,
     };
     tell_started(hub, &started, async move {
         let _exited = exit.readable().await;
@@ -103,12 +115,19 @@ async fn announce(hub: &Hub, manager: &UserManager, unit: String, launch: Starti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::util::app_scope::Intent;
+    use crate::util::app_scope::{Intent, UnitLaunch};
+
+    fn intended(intent: Intent) -> UnitLaunch {
+        UnitLaunch {
+            intent: Some(intent),
+            from: None,
+        }
+    }
 
     #[test]
     fn a_scope_spawn_started_in_the_background_is_no_launch() {
         let unit = app_scope::fresh_unit_name("steam");
-        app_scope::set_intent(&unit, Intent::NoWindow);
+        app_scope::set_launch(&unit, intended(Intent::NoWindow));
         assert_eq!(starting_of(&unit), None);
         assert_eq!(
             starting_of(&unit).map(|launch| launch.asked),
@@ -120,12 +139,13 @@ mod tests {
     #[test]
     fn a_new_window_action_is_carried_and_a_scope_without_an_intent_asks_for_any_window() {
         let unit = app_scope::fresh_unit_name("zen");
-        app_scope::set_intent(&unit, Intent::NewWindow);
+        app_scope::set_launch(&unit, intended(Intent::NewWindow));
         assert_eq!(
             starting_of(&unit),
             Some(Starting {
                 desktop_id: "zen.desktop".into(),
                 asked: Asked::NewWindow,
+                from: None,
             })
         );
         let elsewhere = "app-glib-zen-1234.scope";
@@ -136,10 +156,36 @@ mod tests {
     }
 
     #[test]
+    fn the_icon_a_launch_came_from_is_carried_with_any_window_asked() {
+        let unit = app_scope::fresh_unit_name("zen");
+        let icon = IconRect {
+            x: 900,
+            y: 1030,
+            w: 48,
+            h: 48,
+        };
+        app_scope::set_launch(
+            &unit,
+            UnitLaunch {
+                intent: None,
+                from: Some(icon),
+            },
+        );
+        assert_eq!(
+            starting_of(&unit),
+            Some(Starting {
+                desktop_id: "zen.desktop".into(),
+                asked: Asked::AnyWindow,
+                from: Some(icon),
+            })
+        );
+    }
+
+    #[test]
     fn an_intent_on_a_unit_that_names_no_entry_is_still_taken() {
         let unit = "app-com.mitchellh.ghostty.service";
-        app_scope::set_intent(unit, Intent::NewWindow);
+        app_scope::set_launch(unit, intended(Intent::NewWindow));
         assert_eq!(starting_of(unit), None);
-        assert_eq!(app_scope::take_intent(unit), None);
+        assert_eq!(app_scope::take_launch(unit), None);
     }
 }

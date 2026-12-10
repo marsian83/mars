@@ -1,14 +1,14 @@
 """What the root helpers systemd hands one socket connection each share (/usr/lib/mars/root/firewall,
-/usr/lib/mars/root/locale, /usr/lib/mars/root/wifi-network): the one request line they read, the one answer line
-they write, who is asking and whether polkit lets them.
+/usr/lib/mars/root/locale, /usr/lib/mars/root/wifi-network, /usr/lib/mars/root/tripwire): the one request line they
+read, the one answer line they write, who is asking and whether polkit lets them.
 
 A helper imports this from its own folder (/usr/lib/mars/root, root's; the checkout's root/etc/mars when
 root/apply.sh check runs one as the user), which it appends to sys.path itself since
 `python3 -I` leaves the script's folder out. It is never run on its own.
 
 The request: one line of at most the helper's limit of bytes, sent within
-REQUEST_WITHIN_SECONDS, or SIGALRM ends the process with no answer. A helper that needs the
-whole line reads one cut short or too long as "".
+REQUEST_WITHIN_SECONDS (or the helper's own, shorter WITHIN), or SIGALRM ends the process with no
+answer. A helper that needs the whole line reads one cut short or too long as "".
 
 The caller is the process at the socket's other end. SO_PEERCRED names its pid and uid and
 SO_PEERPIDFD (Linux 6.5+) hands over a pidfd for it. Its start time and real uid (/proc/PID/
@@ -20,7 +20,8 @@ caller that can't be named so is denied. While pkcheck waits (on a password), th
 pidfd is watched too: a caller that exits first is denied and pkcheck is ended, so polkit
 takes its ask down instead of leaving it up until the unit times out. A helper that has work
 to finish after the ask gives it a deadline (within): an ask still open then is denied and
-ended the same way.
+ended the same way. A helper that answers by account alone (tripwire) never asks polkit and
+takes only the uid (peer_uid).
 """
 
 import os
@@ -44,14 +45,15 @@ class Caller(NamedTuple):
     pidfd: int
 
 
-def request(limit: int, whole_line: bool = False) -> str:
+def request(limit: int, whole_line: bool = False, within: int = REQUEST_WITHIN_SECONDS,
+            encoding: str = "ascii") -> str:
     """The request line from stdin, the connection systemd handed over."""
-    signal.alarm(REQUEST_WITHIN_SECONDS)
+    signal.alarm(within)
     line = sys.stdin.buffer.readline(limit)
     signal.alarm(0)
     if whole_line and not line.endswith(b"\n"):
         return ""
-    return line.decode("ascii", "replace")
+    return line.decode(encoding, "replace")
 
 
 def serve(answer: Callable[[str], str], limit: int, whole_line: bool = False) -> None:
@@ -136,6 +138,14 @@ def authorized(action: str, caller: Caller, interactive: bool = True,
             check.terminate()
             return False
         return check.returncode == 0
+
+
+def peer_uid() -> int:
+    """The uid of the process at the other end of stdin, for a helper that answers by account
+    alone and never asks polkit: SO_PEERCRED only, so no pidfd to close and no 6.5 kernel needed."""
+    with socket.socket(fileno=os.dup(sys.stdin.fileno())) as connection:
+        creds = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+    return struct.unpack("3i", creds)[1]
 
 
 def peer() -> Caller:

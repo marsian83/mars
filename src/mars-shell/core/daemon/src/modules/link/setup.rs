@@ -7,7 +7,7 @@ use zbus::zvariant::{DeserializeDict, Type};
     rename_all = "camelCase",
     crate = "zbus::zvariant"
 )]
-pub(in crate::modules) struct SetupStatus {
+pub struct SetupStatus {
     state: String,
     closed: String,
     detail: String,

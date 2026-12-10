@@ -9,9 +9,9 @@ use super::night_state::{Clock, NightState, Words};
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
-use crate::modules::arrangement::files::written_if_changed;
 use crate::modules::theme::settings_file::{NIGHTLIGHT, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_WARMTH};
 use crate::modules::theme::trial::{Mode, SettingsFiles};
+use crate::util::atomic_file::written_if_changed;
 use crate::util::xdg;
 
 const NIGHT_LIGHT: &str = "mars-nightlight";
@@ -168,7 +168,7 @@ impl NightLight {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct NightLightNow {
+pub struct NightLightNow {
     pub on: bool,
     pub stated: String,
 }
@@ -183,7 +183,7 @@ fn schedule_in(hub: &Hub) -> Schedule {
 
 impl NightLightNow {
     #[must_use]
-    pub(crate) fn read(runtime: &Path, hub: &Hub) -> Option<NightLightNow> {
+    pub fn read(runtime: &Path, hub: &Hub) -> Option<NightLightNow> {
         let state = NightState::read(runtime)?;
         let Words { stated, .. } = state.words(&clock_in(hub), schedule_in(hub), Timestamp::now());
         Some(NightLightNow {
@@ -193,7 +193,7 @@ impl NightLightNow {
     }
 
     #[must_use]
-    pub(crate) fn in_topic(display: &Value) -> Option<NightLightNow> {
+    pub fn in_topic(display: &Value) -> Option<NightLightNow> {
         let shown = display.get("nightlight")?;
         Some(NightLightNow {
             on: shown.get("on")?.as_bool()?,

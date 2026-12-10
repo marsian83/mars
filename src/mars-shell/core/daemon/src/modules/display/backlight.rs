@@ -16,20 +16,20 @@ const FLOOR_SHARE: f64 = 0.01;
 const STEP_PERCENT: i64 = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Direction {
+pub enum Direction {
     Up,
     Down,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Step {
+pub struct Step {
     pub direction: Direction,
     pub percent: i64,
 }
 
 impl Step {
     #[must_use]
-    pub(crate) fn parse(arg: &str) -> Option<Step> {
+    pub fn parse(arg: &str) -> Option<Step> {
         let direction = match arg {
             "up" => Direction::Up,
             "down" => Direction::Down,
@@ -45,14 +45,14 @@ impl Step {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Stepped {
+pub enum Stepped {
     AtTop,
     AtFloor,
     Brightnessctl(Vec<String>),
 }
 
 #[must_use]
-pub(crate) fn step_command(backlight: &Backlight, step: Step) -> Stepped {
+pub fn step_command(backlight: &Backlight, step: Step) -> Stepped {
     let floor = floor_of(backlight.max_brightness);
     let change = match step.direction {
         Direction::Up if backlight.brightness >= backlight.max_brightness => return Stepped::AtTop,
@@ -71,14 +71,14 @@ pub(crate) fn step_command(backlight: &Backlight, step: Step) -> Stepped {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Backlight {
+pub struct Backlight {
     pub name: String,
     pub brightness: i64,
     pub max_brightness: i64,
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum BacklightError {
+pub enum BacklightError {
     #[error("{}: not a number", .0.display())]
     Unreadable(PathBuf),
     #[error("brightnessctl: {0}")]
@@ -90,20 +90,20 @@ pub(crate) enum BacklightError {
 }
 
 #[must_use]
-pub(crate) fn floor_of(top: i64) -> i64 {
+pub fn floor_of(top: i64) -> i64 {
     1.max(py::round(top as f64 * FLOOR_SHARE))
 }
 
 #[must_use]
-pub(crate) fn keyboard_step(top: i64) -> i64 {
+pub fn keyboard_step(top: i64) -> i64 {
     1.max(py::round(top as f64 * STEP_PERCENT as f64 / 100.0))
 }
 
-pub(crate) fn read_first() -> Result<Option<Backlight>, BacklightError> {
+pub fn read_first() -> Result<Option<Backlight>, BacklightError> {
     level_of(panel_backlight(&system_root()))
 }
 
-pub(crate) fn read_keyboard() -> Result<Option<Backlight>, BacklightError> {
+pub fn read_keyboard() -> Result<Option<Backlight>, BacklightError> {
     level_of(keyboard_light(&system_root()))
 }
 
@@ -122,7 +122,7 @@ fn level_of(light: Option<PathBuf>) -> Result<Option<Backlight>, BacklightError>
     }))
 }
 
-pub(crate) fn brightnessctl(args: &[String]) -> Result<(), BacklightError> {
+pub fn brightnessctl(args: &[String]) -> Result<(), BacklightError> {
     let status = Command::new("brightnessctl")
         .args(args)
         .stdin(Stdio::null())
@@ -146,7 +146,7 @@ pub(super) fn set_level(device: &str, value: i64) -> Result<(), BacklightError> 
 }
 
 #[must_use]
-pub(crate) fn set_level_command(device: &str, value: i64) -> Vec<String> {
+pub fn set_level_command(device: &str, value: i64) -> Vec<String> {
     vec![
         "-q".into(),
         "-d".into(),

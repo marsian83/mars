@@ -24,7 +24,7 @@ const RECORDED_HOST: &str = "laptop";
 const NAME_CELLS: usize = 16;
 const CUT_MARK: char = '\u{2026}';
 
-pub(super) struct Terminal;
+pub struct Terminal;
 
 impl Module for Terminal {
     fn id(&self) -> &'static str {

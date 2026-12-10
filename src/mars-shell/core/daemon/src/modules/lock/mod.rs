@@ -23,7 +23,7 @@ const CONFIG_DIR: &str = "MARS_PAM_DIR";
 const CHECK_LIMIT: Duration = Duration::from_mins(1);
 const REFUSED: &str = "Authentication failed";
 
-pub(super) struct Lock;
+pub struct Lock;
 
 impl Module for Lock {
     fn id(&self) -> &'static str {

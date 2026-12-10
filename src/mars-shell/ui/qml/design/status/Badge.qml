@@ -23,7 +23,7 @@ RoundedBox {
 
     width: side
     height: width
-    radius: width / 2
+    radius: Tokens.pillCorner(width)
     border.width: small ? 2 : 0
     border.color: Theme.bg
     color: tint !== "" ? Theme.alpha(Theme.role(tint), tintAlpha)

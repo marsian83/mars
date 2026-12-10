@@ -1,48 +1,32 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-Row {
+SampleChoices {
     id: choices
 
     required property var wallpaper
     property var look: null
     property bool solid: false
-    property string chosen
-    property var act: null
 
-    readonly property var shapes: [
+    options: [
         { key: "full", name: "Full bar" },
         { key: "islands", name: "Islands" },
         { key: "floating", name: "Floating" }
     ]
+    sample: Component {
+        WallpaperSample {
+            id: backdrop
+            property string key
+            property real corner
+            radius: backdrop.corner
+            wallpaper: choices.wallpaper
 
-    spacing: Tokens.trailGap
-
-    HeldPick { id: hold; inEffect: choices.chosen }
-
-    Repeater {
-        model: choices.shapes
-        SampleChoice {
-            id: choice
-            required property var modelData
-            name: choice.modelData.name
-            chosen: choice.modelData.key === hold.shown
-            busy: hold.holds(choice.modelData.key)
-            onPicked: hold.choose(choice.modelData.key, choices.act)
-
-            WallpaperSample {
-                id: backdrop
+            BarShapeSample {
                 anchors.fill: parent
-                radius: choice.corner
-                wallpaper: choices.wallpaper
-
-                BarShapeSample {
-                    anchors.fill: parent
-                    behind: backdrop.picture
-                    shape: choice.modelData.key
-                    look: choices.look
-                    solid: choices.solid
-                }
+                behind: backdrop.picture
+                shape: backdrop.key
+                look: choices.look
+                solid: choices.solid
             }
         }
     }

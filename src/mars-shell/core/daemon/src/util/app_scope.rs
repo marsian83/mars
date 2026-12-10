@@ -23,6 +23,7 @@ use tokio::process::Child;
 use zbus::zvariant::Value;
 
 use super::desktop;
+use super::icon_rect::IconRect;
 use super::random_hex;
 use super::user_manager::ScopeError;
 use super::user_manager::UserManager;
@@ -41,7 +42,7 @@ const PARTS_APART: char = '-';
 const ESCAPE: u8 = b'\\';
 const ESCAPED_BYTE: &[u8] = b"x";
 
-static UNIT_INTENTS: Mutex<BTreeMap<String, Intent>> = Mutex::new(BTreeMap::new());
+static UNIT_LAUNCHES: Mutex<BTreeMap<String, UnitLaunch>> = Mutex::new(BTreeMap::new());
 const ESCAPED_DIGITS: usize = 2;
 const HEX: u32 = 16;
 const PID_BYTES: usize = size_of::<u32>();
@@ -58,6 +59,12 @@ pub struct AppScope {
 pub enum Intent {
     NoWindow,
     NewWindow,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnitLaunch {
+    pub intent: Option<Intent>,
+    pub from: Option<IconRect>,
 }
 
 #[derive(Debug, Error)]
@@ -87,18 +94,18 @@ impl AppScope {
     }
 }
 
-pub fn set_intent(unit: &str, intent: Intent) {
-    unit_intents(|intents| intents.insert(unit.to_string(), intent));
+pub fn set_launch(unit: &str, launch: UnitLaunch) {
+    unit_launches(|launches| launches.insert(unit.to_string(), launch));
 }
 
 #[must_use]
-pub fn take_intent(unit: &str) -> Option<Intent> {
-    unit_intents(|intents| intents.remove(unit))
+pub fn take_launch(unit: &str) -> Option<UnitLaunch> {
+    unit_launches(|launches| launches.remove(unit))
 }
 
-fn unit_intents<T>(change: impl FnOnce(&mut BTreeMap<String, Intent>) -> T) -> T {
-    let mut intents = UNIT_INTENTS.lock().unwrap_or_else(PoisonError::into_inner);
-    change(&mut intents)
+fn unit_launches<T>(change: impl FnOnce(&mut BTreeMap<String, UnitLaunch>) -> T) -> T {
+    let mut launches = UNIT_LAUNCHES.lock().unwrap_or_else(PoisonError::into_inner);
+    change(&mut launches)
 }
 
 #[must_use]
@@ -255,12 +262,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_units_intent_is_taken_once() {
+    fn a_units_launch_is_taken_once() {
         let unit = fresh_unit_name("steam");
-        assert_eq!(take_intent(&unit), None);
-        set_intent(&unit, Intent::NewWindow);
-        assert_eq!(take_intent(&unit), Some(Intent::NewWindow));
-        assert_eq!(take_intent(&unit), None);
+        assert_eq!(take_launch(&unit), None);
+        let launch = UnitLaunch {
+            intent: Some(Intent::NewWindow),
+            from: None,
+        };
+        set_launch(&unit, launch);
+        assert_eq!(take_launch(&unit), Some(launch));
+        assert_eq!(take_launch(&unit), None);
     }
 
     #[test]

@@ -120,11 +120,10 @@ ui/              Qt Quick UI process (rules: ui/UI-RULES.md, ui/DESIGN-RULES.md)
 - `tools/check` runs every check (format, lints, the comment rule, context file sizes, tests).
   A change is done when it passes.
 - While a change is being written, run only the tests it touches: `cargo test -p
-  mars-core-NAME` for a module with a crate of its own (`core/modules/`), else `cargo test -p
-  mars-core --test FILE` or a name filter. The lints and `tools/check` run once, when the batch
-  is ready to hand over, not after every edit: most modules still share the daemon's crate, so
-  a unit-test run there compiles all of it a second time and `cargo clippy --all-targets` twice
-  more.
+  mars-core-NAME` for the module's crate (`core/modules/`), `cargo test -p mars-core --test
+  FILE` for the daemon's own. The lints and `tools/check` run once, when the batch is ready to
+  hand over, not after every edit: a change in the kit or in a crate many others use
+  recompiles everything above it.
 - Test against the dev profile (`mars-core --profile dev --dir <tmp>`): it refuses every command
   that would change the system. Acting commands are tested only with the user present:
   never start a core with `--allow` on your own, not even to see a confirm prompt.

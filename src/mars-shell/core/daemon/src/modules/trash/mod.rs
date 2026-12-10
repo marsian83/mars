@@ -1,6 +1,6 @@
 mod info;
 mod items;
-pub(super) mod lookup;
+pub mod lookup;
 #[cfg(test)]
 mod lookup_tests;
 mod mount_notice;
@@ -14,7 +14,7 @@ use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::trash_news::TrashNews;
 use serving::Serving;
 
-pub(super) struct Trash(pub TrashNews);
+pub struct Trash(pub TrashNews);
 
 const FAMILIES: &[(&str, Kind)] = &[
     ("trash.items/*", Kind::List),

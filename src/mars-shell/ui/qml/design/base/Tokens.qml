@@ -715,9 +715,32 @@ QtObject {
     readonly property int overviewDragPx: 8
     readonly property int overviewPointedPx: 18
     readonly property int overviewMovedReadMs: 120
+    readonly property int overviewStripOwedMost: 4
     readonly property real overviewTravelMm: 30
     readonly property real overviewFlickMmS: 100
     readonly property real overviewShotMm: 10
+    readonly property int dockIcon: 48
+    readonly property int dockPad: 8
+    readonly property int dockEdge: 8
+    readonly property int dockSlab: dockIcon + 2 * dockPad
+    readonly property int dockRoomAbove: 340
+    readonly property int dockMarkWidth: 6
+    readonly property int dockMarkFocusedWidth: 12
+    readonly property int dockMarkHeight: 4
+    readonly property int dockMarkGap: 3
+    readonly property int dockMarkBelow: 2
+    readonly property real dockMarkRing: 1.2
+    readonly property int dockMarksMost: 4
+    readonly property real dockPressScale: 0.84
+    readonly property int dockPopupWaitMs: 400
+    readonly property int dockPopupLeaveMs: 180
+    readonly property int dockPopupPad: 12
+    readonly property int dockPopupRise: 8
+    readonly property int dockPictureHeight: 120
+    readonly property real dockPictureAspect: 1.6
+    readonly property int dockTitleGap: 6
+    readonly property real dockMinimizedAlpha: 0.5
+    readonly property int dockLiveFps: 15
     readonly property real lockTravelMm: 36
     readonly property real lockFlickMmS: 100
     readonly property real lockCommitAt: 0.5

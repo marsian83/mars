@@ -7,7 +7,7 @@ use super::reading::settings_in;
 use super::types::{Settings, SettingsError};
 
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::modules) enum Entry {
+pub enum Entry {
     Text(String),
     Flag(bool),
     Number(f64),
@@ -56,7 +56,7 @@ fn entry_item(entry: &Entry) -> Option<Item> {
     })
 }
 
-pub(in crate::modules) fn update_table(
+pub fn update_table(
     path: &Path,
     table_name: &str,
     entries: &[(&str, Entry)],
@@ -66,12 +66,12 @@ pub(in crate::modules) fn update_table(
     })
 }
 
-pub(in crate::modules) enum Update {
+pub enum Update {
     Written(Settings),
     Unchanged(Settings),
 }
 
-pub(in crate::modules) fn update_table_if(
+pub fn update_table_if(
     path: &Path,
     table_name: &str,
     entries: &[(&str, Entry)],
@@ -87,20 +87,20 @@ pub(in crate::modules) fn update_table_if(
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::modules) enum WhenMissing<'seed> {
+pub enum WhenMissing<'seed> {
     StartEmpty,
     StartFrom(&'seed Path),
     Leave,
 }
 
-pub(in crate::modules) struct Edit<'edit> {
+pub struct Edit<'edit> {
     pub path: &'edit Path,
     pub when_missing: WhenMissing<'edit>,
     pub table_name: &'edit str,
     pub entries: &'edit [(&'edit str, Entry)],
 }
 
-pub(in crate::modules) fn edited(
+pub fn edited(
     edit: &Edit<'_>,
     still_wanted: impl FnOnce(&Settings) -> bool,
 ) -> Result<Update, SettingsError> {

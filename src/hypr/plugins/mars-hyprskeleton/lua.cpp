@@ -23,6 +23,16 @@ int ok(lua_State* L) {
     return 1;
 }
 
+std::optional<CBox> rectArg(const std::string& text) {
+    double x = 0, y = 0, w = 0, h = 0;
+    int    used = 0;
+    if (std::sscanf(text.c_str(), " %lf , %lf , %lf , %lf %n", &x, &y, &w, &h, &used) != 4 || sc<size_t>(used) != text.size())
+        return std::nullopt;
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) || !std::isfinite(h) || w < 1 || h < 1)
+        return std::nullopt;
+    return CBox{x, y, w, h};
+}
+
 int luaReserve(lua_State* L) {
     const auto TOKEN = stringArg(L, 1);
     if (TOKEN.empty())
@@ -37,13 +47,20 @@ int luaReserve(lua_State* L) {
         if (!std::isfinite(delayMs) || delayMs < 0)
             return fail(L, "show_after_ms must be 0 or more");
     }
+    std::optional<CBox> from;
+    if (const auto TEXT = stringArg(L, 9); !TEXT.empty()) {
+        from = rectArg(TEXT);
+        if (!from)
+            return fail(L, "from must be x,y,w,h");
+    }
     SLaunch launch{.workspace = stringArg(L, 2),
                    .icon      = stringArg(L, 3),
                    .name      = stringArg(L, 4),
                    .appClass  = stringArg(L, 6),
                    .scope     = stringArg(L, 7),
                    .caption   = "",
-                   .mars      = lua_gettop(L) >= 5 && lua_toboolean(L, 5)};
+                   .mars      = lua_gettop(L) >= 5 && lua_toboolean(L, 5),
+                   .from      = from};
     const auto PLACE = placeFor(launch);
     if (!PLACE)
         return fail(L, PLACE.error());

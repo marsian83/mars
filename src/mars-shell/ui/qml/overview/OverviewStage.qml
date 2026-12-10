@@ -21,7 +21,9 @@ Item {
     readonly property point shift: PinchMath.shift(target, Qt.size(width, height), zoom, grip)
     readonly property var activeSpace: spaces.find(s => s.num === model?.active) ?? null
     readonly property bool shotShown: !overview.composed && capture.framed.includes("screen")
-    readonly property bool activeLive: (activeSpace?.windows ?? []).every(w => capture.framed.includes(w.stable_id))
+    readonly property bool activeLive: (activeSpace?.windows ?? []).every(w => !w.in_view || capture.framed.includes(w.stable_id))
+    readonly property int badgeInset: 26
+    readonly property int badgeTall: 44
     readonly property bool activeCovered: shotShown && !activeLive
     readonly property bool activeClear: overview.shown && !activeCovered
     property real depthZoom: 0
@@ -36,9 +38,33 @@ Item {
         return Qt.rect(r.x * lens + shift.x + offset.x, r.y * lens + shift.y + offset.y, r.width * lens, r.height * lens)
     }
 
-    function windowRect(card: rect, w: var): rect {
+    function slideOf(num: int): real {
+        return model && num === model.active ? stripSlide.value : 0
+    }
+
+    function scrollable(num: int): bool {
+        return model !== null && model.focused && num === model.active
+    }
+
+    function windowRect(card: rect, w: var, num: int): rect {
         const f = card.width / monitor.width
-        return Qt.rect(card.x + w.x * f, card.y + w.y * f, w.w * f, w.h * f)
+        const slid = w.floating || w.fullscreen ? 0 : slideOf(num)
+        return Qt.rect(card.x + (w.x + slid) * f, card.y + w.y * f, w.w * f, w.h * f)
+    }
+
+    function badgeAt(x: real, y: real, card: rect, space: var): int {
+        if (!scrollable(space.num) || Math.abs(y - (card.y + card.height / 2)) > badgeTall / 2)
+            return 0
+        if (x - card.x < badgeInset * 2 && space.hidden.before > 0)
+            return -1
+        if (card.x + card.width - x < badgeInset * 2 && space.hidden.after > 0)
+            return 1
+        return 0
+    }
+
+    function slideFrom(px: real): void {
+        stripSlide.jump(stripSlide.value + px)
+        stripSlide.target = 0
     }
 
     function within(x: real, y: real, r: rect): bool {
@@ -51,11 +77,12 @@ Item {
             const label = Qt.rect(card.x, card.y + card.height, card.width, PinchMath.label)
             if (!within(x, y, card) && !within(x, y, label))
                 continue
+            const badge = within(x, y, card) ? badgeAt(x, y, card, spaces[i]) : 0
             let found = null
             for (const w of spaces[i].windows)
-                if (within(x, y, windowRect(card, w)))
+                if (w.in_view && within(x, y, windowRect(card, w, spaces[i].num)))
                     found = w
-            return { num: spaces[i].num, window: found, card: card }
+            return { num: spaces[i].num, window: badge ? null : found, card: card, badge: badge }
         }
         return null
     }
@@ -80,6 +107,11 @@ Item {
         value: activeStepBackShare.value
         when: !stage.overview.closing
         restoreMode: Binding.RestoreNone
+    }
+
+    Spring {
+        id: stripSlide
+        feel: Feels.glide
     }
 
     Spring {
@@ -133,6 +165,10 @@ Item {
             current: stage.model !== null && modelData.num === stage.model.active
             shotShown: stage.shotShown
             covered: current && stage.activeCovered
+            slide: stage.slideOf(modelData.num)
+            badgeInset: stage.badgeInset
+            scrollable: stage.scrollable(modelData.num)
+            litBadge: stage.overview.hover === modelData.num ? stage.overview.hoverBadge : 0
             hoverWindow: stage.overview.hoverWindow
             dragged: stage.drag ? stage.drag.window.address : ""
             picked: (stage.overview.hover === modelData.num && (!stage.drag || stage.drag.from !== modelData.num))

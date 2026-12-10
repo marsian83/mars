@@ -40,7 +40,7 @@ Settings window is open (`unavailable` otherwise); the preview keeps that window
 It ends at the next `fonts.size`, saved or refused (a dev core's `denied` too), or when
 `settings.window` no longer shows that generation open (the window closed or crashed
 mid-drag). The stops are a const table
-(`text_size.rs`); a factor that isn't one reads as 1, in core and in mars-theme alike.
+(`theme/settings_file/text_size.rs`); a factor that isn't one reads as 1, in core and in mars-theme alike.
 
 Text size multiplies only text; Arrangement > Size scales every pixel. They multiply, and
 neither writes the other. Where it reaches:

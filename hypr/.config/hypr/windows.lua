@@ -1,5 +1,16 @@
 -- See https://wiki.hypr.land/configuring/core/rules/window-rules/ for more
-hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
+-- Apps can't maximize themselves, except in the Floating layout: window-choices.lua turns
+-- this off there by its name
+hl.window_rule({ name = "mars-no-maximize", match = { class = ".*" }, suppress_event = "maximize" })
+-- The Floating layout (Settings > Windows > Layout): Hyprland has none, so every window floats.
+-- Declared once, here, with its effect; window-choices.lua declares it again with only the
+-- match and enabled.
+hl.window_rule({
+    name = "mars-floating-layout",
+    match = { class = ".*", workspace = "s[false]" },
+    enabled = false,
+    float = true,
+})
 
 -- Opacity comes from Settings > Windows > Glass (decoration.active_opacity and
 -- inactive_opacity, window-choices.lua). A rule below that must stay solid says "override".
@@ -46,6 +57,9 @@ hl.layer_rule({ match = { namespace = "mars-lockveil" }, no_anim = true })
 -- the bar slides out of the top edge when SUPER+SHIFT+SPACE hides or shows it; Hyprland moves
 -- the last frame, so the shell draws nothing extra
 hl.layer_rule({ match = { namespace = "mars-bar" }, animation = "slide top" })
+-- the dock slides its slab out itself before it unmaps: Hyprland's own slide would blur behind
+-- the whole surface, the slab's shadow room included
+hl.layer_rule({ match = { namespace = "mars-dock" }, no_anim = true })
 -- the shell's wallpaper crossfades on its own spring
 hl.layer_rule({ match = { namespace = "mars-wallpaper" }, no_anim = true })
 -- mars-shell's layers (its panels, the toasts, the lightbox, the frost under a sheet):

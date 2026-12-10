@@ -38,7 +38,7 @@ async fn a_launch_reserves_and_claims_in_one_eval_for_its_classes() {
             "local p = hl.plugin and hl.plugin.mars_hyprskeleton; ",
             "if not p then error('mars_hyprskeleton is not loaded') end; ",
             "local ok, why = p.reserve(\"ab12\", nil, nil, \"Sample\", false, \"zen\", ",
-            "\"app-Hyprland-sample-ab12.scope\", 150); ",
+            "\"app-Hyprland-sample-ab12.scope\", 150, nil); ",
             "if not ok then error(tostring(why)) end; ",
             "ok, why = p.claim_next(\"ab12\", \"^(?:[zZ][eE][nN]|[zZ][eE][nN]-[bB][rR][oO][wW][sS][eE][rR])$\"); ",
             "if not ok then p.release(\"ab12\"); error(tostring(why)) end"

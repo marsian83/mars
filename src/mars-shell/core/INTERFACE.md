@@ -445,11 +445,13 @@ Glyphs are sent as Nerd Font code points.
   its own folder when the core is down, answers `not_found`, or the arguments aren't one link or
   path; a core refusal other than `not_found` is exit 4 with the reason, as xdg-open's "action
   failed".
-  `spawn.app {desktop_id, action?, files?, token?}` runs the entry's (or the action's) Exec line
+  `spawn.app {desktop_id, action?, files?, token?, from?}` runs the entry's (or the action's) Exec line
   with its field codes expanded (one start per file for `%f`/`%u`), inside `xdg-terminal-exec -e` for a
   Terminal=true entry, in its `Path`, in a scope `app-DESKTOP-ID-HEX8.scope` described as
   "Name - GenericName" with `SourcePath` the entry file, as `uwsm-app -- ID[:ACTION] FILE...` did.
   `not_found` for no such entry or action; `failed` for an Exec line that can't take the files.
+  `from` ([x, y, w, h] in global logical px, `bad_request` otherwise) is the icon the launch
+  came from (the dock's): its launch card grows out of it (`reserve`'s `from`).
   Every scope is in `app-graphical.slice`, made over D-Bus (StartTransientUnit) while the program
   is held before exec, so it never runs outside it; a refused scope is `failed` and nothing runs.
   Every start: setsid, stdio on /dev/null, cwd `cwd` or $HOME, no `LD_PRELOAD`/`PYTHONPATH`, no
@@ -909,7 +911,12 @@ Glyphs are sent as Nerd Font code points.
 - How windows behave, kept in settings.toml's `[windows]`: `spacing` ("none", "compact" or
   "roomy"; absent or anything else is "compact"), `focus_follows_pointer`, `press` and `throw` (all
   true when absent), and `throw_carry` ("short", "medium" or "far"; absent or anything else is
-  "medium"), plus the Glass keys below. `press` is the mars-press Hyprland plugin's dent where a window is clicked or tapped
+  "medium"), `layout` ("tiling", "scrolling" or "floating"; absent or anything else is "tiling"),
+  `tiling_new_window` ("after" or "before": right or below, left or above; else "after"),
+  `scrolling_focus` ("fit" or "centre": the focused column fully in view or centred; else "fit")
+  and `floating_snap` (true when absent: a dragged floating window snaps to edges, in Floating
+  only), plus the Glass keys below. Floating is Hyprland's dwindle with every window floated by
+  a window rule, placed by the mars-float plugin (src/hypr/plugins/mars-float). `press` is the mars-press Hyprland plugin's dent where a window is clicked or tapped
   (src/hypr/plugins/mars-press); `throw` is the mars-fling2snap plugin's glide of a floating
   window let go quickly, which stays where it is thrown at an edge
   (src/hypr/plugins/mars-fling2snap), and `throw_carry` how far that glide carries.
@@ -932,7 +939,8 @@ Glyphs are sent as Nerd Font code points.
   edge the mars-glass plugin draws on panels, so a thin panel face shows as much rim and bend
   as a Clear window's face lets through (100 × (100 - 78) / max(100 - ground, 100 - 78), rounded).
 - State `windows {press: {on: b, installed: b}, throw: {on: b, installed: b, carry: s,
-  carry_seconds: n?}, shake: {on: b, installed: b}, focus_follows_pointer: b, spacing: {choice:
+  carry_seconds: n?}, shake: {on: b, installed: b}, focus_follows_pointer: b, layout: {choice: s,
+  tiling_new_window: s, scrolling_focus: s, floating_snap: b, float_installed: b}, spacing: {choice:
   s, inner: n?, outer: n?}, glass: {choice: s, focused: n, others: n, blur: n, darken: n, bend: n,
   ground: n, others_ground: n, rim: b, bend_installed: b, presets: {solid, frosted, clear:
   {focused, others, ground, others_ground, blur, darken, bend, rim}}}, panel_glass: {choice: s,
@@ -949,12 +957,12 @@ Glyphs are sent as Nerd Font code points.
   (src/hypr/plugins/mars-shake); its choice is not in settings.toml but the file
   `$XDG_STATE_HOME/mars/shake-off` (present = off), which mars-shake.lua and the `mars-shake`
   script read too. Each `installed`: `hypr.plugins` lists the plugin (mars-shake, mars-press,
-  mars-fling2snap for `throw`), published again when that changes; `carry_seconds`: Hyprland's
+  mars-fling2snap for `throw`, mars-float for `layout.float_installed`), published again when that changes; `carry_seconds`: Hyprland's
   `plugin:mars_fling2snap:carry`, the seconds of release speed a throw carries;
   `inner`/`outer`: Hyprland's `general:gaps_in`/`gaps_out` in px (null when they can't be
   asked). All are asked each time the state is published.
 - Command `windows.set {press?: b, throw?: b, shake?: b, focus_follows_pointer?: b, spacing?: s,
-  throw_carry?: s, glass?: s, glass_focused?: n, glass_others?: n, glass_blur?: n, glass_darken?:
+  throw_carry?: s, layout?: s, tiling_new_window?: s, scrolling_focus?: s, floating_snap?: b, glass?: s, glass_focused?: n, glass_others?: n, glass_blur?: n, glass_darken?:
   n, glass_bend?: n, glass_rim?: b, solid_apps?: [s], panel_glass?: s, panel_ground?: n,
   panel_darken?: n, panel_bend?: n, panel_rim?: b}` → `{}` once settings.toml has them and Hyprland has run
   `hypr/.config/hypr/window-choices.lua` again (`eval dofile`). `shake` writes or removes
@@ -2351,7 +2359,12 @@ placeholder. Nothing runs while the list is empty.
   `{id: s(num), num, label, active: b, …}` (golden-tested; labels follow `bar.numbering`, 3.1y).
   `hypr.overview {monitor?}` cards carry `label` and `key` (what is typed to pick the card:
   its digit, `+` for the new card, null past 10); a window's `opacity` (0-1) is what Hyprland
-  draws it at (Glass and window rules), which its capture leaves out.
+  draws it at (Glass and window rules), which its capture leaves out. The model says whether
+  its monitor is `focused`; a card carries `hidden {before: i, after: i}` (columns of a
+  scrolling strip past each edge), a window `in_view: b`. `hypr.scroll_strip {side:
+  "before"|"after", monitor?}` (acting) scrolls the focused monitor's current strip to bring
+  the nearest hidden column in -> `{model, shift: f}` (px the columns moved); `failed` when
+  nothing is hidden that way or the monitor isn't focused.
   **Acting:** `hypr.focus_window {address}` (`dispatch hl.dsp.focus({
   window = 'address:0x…' })`; an address that isn't `0x` + hex is `bad_request`),
   `hypr.focus_workspace {num}` (`… workspace = 'N' …`), `hypr.run_binding {keys}` (`eval
@@ -2686,13 +2699,16 @@ placeholder. Nothing runs while the list is empty.
   is `default`; an unknown name reads as `default`). Sharp and Rounder follow Default: each is a
   share of Default's sizes, `[levels.NAME]` in corners.toml (`window`, `card`, `controls` for
   both control and small, and `pill_limit`); a share the table leaves out is 1.
-- State `corners {level, window, card, control, small, pillLimit, controlShare, defaults}`: `level` its
+- State `corners {level, window, card, control, small, pillLimit, controlShare, defaults,
+  websites}`: `level` its
   name; `window`, `card` `i`, the level's radii rounded half up; `control`, `small` `f`, the
   level's corner of a 30 px control and a 24 px one (the ui sizes them by height); `pillLimit`
   `f`, the share of a shape's shorter side a derived corner may grow to (0.5, a capsule, when
   the level has none, never below the shape's Default corner); `controlShare` `f`, the
   controls' share of Default; `defaults {window, card, control, small}` `i`, the sizes at Default
-  (the floor the limit keeps to). `{}` when the repo's
+  (the floor the limit keeps to); `websites` `b`, `[corners] websites` (absent is false): web
+  pages lose their corners too, in Sharp only (mars-theme adds the rule to browser-sites.css). `{}`
+  when the repo's
   file can't be read or lacks one of the four sizes.
 - Command `corners.set {NAME: i|null, ...}` → `{}` once settings.toml has them and the state
   shows them. `null` puts that corner back to the repo's default. A name the file doesn't list,
@@ -2702,6 +2718,9 @@ placeholder. Nothing runs while the list is empty.
 - Command `corners.level {level}` → `{}` once settings.toml has it and the state shows it
   (`default` removes the key). Saved at once, never tried. No level or an unknown one →
   `bad_request`, nothing written. Acting. A theme apply runs behind it, as for `corners.set`.
+- Command `corners.websites {websites: b}` → `{}` once settings.toml has it and the state shows
+  it (`false` removes the key). Not a boolean → `bad_request`. Acting. A theme apply runs behind
+  it, which restyles open browsers.
 
 ### 3.1w `store`
 - The Store window and its backend. Core starts `mars-ui --app store` (app id
@@ -2858,6 +2877,43 @@ placeholder. Nothing runs while the list is empty.
 - Command `bar.reset_places {}` → `{}`: removes `workspaces`, `logo`, `start` and `end` from
   `[bar]`, so the places are the defaults again; the shape, solidity, numbering and icon stay.
   Acting.
+
+### 3.1y2 `dock`
+- The dock on floating workspaces (mars-float's `plugin:mars_float:workspaces`: empty none, `*`
+  every workspace, else a comma list of workspace names). Follows socket2 (Hyprland's workspace,
+  monitor and window lines, `marsfloat>>minimized,ADDR,1|0`), asks
+  `hl.plugin.mars_float.minimized()` and the option on connect, on `configreloaded` and when
+  `windows` or `hypr.plugins` changes. No plugin: nothing floats, nothing is minimized.
+- State `dock {shown: b, apps: [{id, name, icon, pinned: b, windows: [{address, title,
+  minimized: b, focused: b, stable_id, w: f, h: f}]}]}`. `shown`: the focused monitor's active
+  workspace floats. `apps`: the pinned ones in settings.toml's order (those installed), then the
+  others with a window on that workspace, in the order they arrived there. `id` is the desktop
+  id without `.desktop` (a window no entry claims: its class, `name` the class, `icon` "");
+  `icon` the entry's Icon. `windows`: that app's mapped windows on the workspace, minimized ones
+  included, oldest first; `w`/`h` their size in layout px. While not `shown` the apps stay as
+  last published.
+- Pins: settings.toml `[dock] pinned = [id]`; absent is `["com.marslinux.files", "zen",
+  "com.mitchellh.ghostty", "com.marslinux.store", "com.marslinux.settings"]`.
+- Commands, all acting but `dock.slots` (`--allow dock`; focusing also needs `hypr`, launching
+  `spawn`), each -> `{}`: `dock.activate {app, token?}`: no window here -> `spawn.app` as
+  `dock.new_window` does, so an app open on another desk opens a window here with its launch card (with
+  `from`, the app's icon rect, when `dock.slots` gave one); all minimized -> the one minimized
+  last comes back; the focused window is the app's only visible one here -> it minimizes; else
+  the next visible window after the focused one (wrapping), or this app's last used one when
+  another app is in front. `dock.focus {address}` (brings a
+  minimized one back, through `hypr.focus_window`), `dock.minimize {address}` (`failed` when
+  the plugin refuses), `dock.close {address}`, `dock.new_window {app, token?}` (the entry's
+  `new-window` or `new-empty-window` action when it has one, `from` as for activate), `dock.quit {app}` (closes its
+  windows on this workspace), `dock.pin {app, index?}` (an installed app only, else
+  `not_found`; already pinned moves it), `dock.unpin {app}`. An address not in the dock is
+  `not_found`; a missing `app` or `address`, or an `index` that isn't a whole number from 0, is
+  `bad_request`.
+- `dock.slots {rects: {APP_ID: [x, y, w, h]}}` -> `{}`: where each dock icon is, in global
+  logical px, sent by the ui when they change (`bad_request` unless every rect is four numbers
+  with a positive size). Replaces the whole map; also taken in observe mode. Core then aims
+  minimizing: `hl.plugin.mars_float.targets(TEXT)`, one line `0xADDR x,y,w,h` per window on the
+  shown workspace whose app has a rect, sent only when that text changes (and again after the
+  plugin reloads); "" once when the dock hides. No `targets` in the plugin: nothing is sent.
 
 ### 3.10 `display`
 - Owns: backlight (the connected built-in panel's, see the module's CONTEXT.md; writes through logind

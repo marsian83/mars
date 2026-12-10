@@ -122,7 +122,9 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
   layer would cut the chosen ring off, which reaches outside the row.
 - `SampleChoice` is one small drawing picked from a row (Glass/Material looks, the bar's Shape):
   its children are the drawing, filling its tile, under the chosen and focus rings, press nudge,
-  keys and `busy` spinner; its row holds the pick through a HeldPick as GlyphChoices.
+  keys and `busy` spinner. `SampleChoices` is the row: its `options` ({key, name}) each get a
+  `SampleChoice` drawing the `sample` component, which takes `key` and `corner`, and it holds
+  the pick through a HeldPick as GlyphChoices. Glass, Shape and Layout are each one.
 - `WallpaperSample` is the current wallpaper at a sample's size (one shared decode for all, since
   no smaller copy of the applied, recoloured picture exists) in a `RoundedLayer`, which cuts a
   full-width bar at its corners. A `GlassPane` on it is a glass shape at `area` (shares of the
@@ -140,6 +142,9 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
 - `BarShapeChoices` picks the bar's shape from `BarShapeSample`s over the wallpaper: the bar as a
   top-edge strip, a rounded strip set in from the edges, or three pills, in the panels' look
   (ground 1 while `solid`).
+- `LayoutChoices` picks the window layout (Settings > Windows) from `LayoutSample`s over the
+  wallpaper: windows splitting the screen, a row of columns running off both edges, or windows
+  overlapping, in the windows' glass in effect, the focused one at its ground.
 - `ChoiceCard` is every card picked in a `ChoiceGrid` (`SchemeCard`, `SoundThemeCard`,
   `PointerCard`'s card): the press nudge, Tab and Space/Enter, the `CardFace` with its chosen
   ring, the focus ring, hover and `ReleaseWithinBounds` tap, and `busy` as a spinner (after
@@ -451,3 +456,10 @@ and no steps. With `sbctl` false (keys in, sbctl removed) it says updates won't 
 sbctl is installed again, with no button and no steps. A refusal only the reply
 carries (another session acting, one already running, no answer) and a restart that didn't
 start show the reply until the state moves.
+
+## The dock's parts (parts/dock)
+
+`DockIcon` is an app's icon in the dock: it sinks to `dockPressScale` on `PRESS` and comes back on
+`SNAP`, and draws its window marks (`DockMarks`) under it, outside its
+own box. `DockPicture` is one window in the popup: a live picture (or the app icon while there is
+no frame), the accent ring for the focused window, the close button on hover, and the title.

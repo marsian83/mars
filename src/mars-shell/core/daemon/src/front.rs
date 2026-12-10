@@ -30,7 +30,7 @@ pub(super) fn bind(opts: &Options, activated: Option<OwnedFd>) -> anyhow::Result
     }
     listen::remove_if_present(path);
     let socket = UnixDatagram::bind(path).with_context(|| format!("binding {}", path.display()))?;
-    crate::set_mode(path, listen::PRIVATE_SOCKET_MODE)?;
+    crate::util::file_mode::set_mode(path, listen::PRIVATE_SOCKET_MODE)?;
     Ok(socket)
 }
 
@@ -105,6 +105,7 @@ fn route(hub: &Hub, words: &[String]) -> String {
         ["send", "bar", "recording", ..] => to_module(hub, "record", &words[2..]),
         ["send", "bar", rest @ ..] => ui_send(hub, "bar", rest),
         ["send", "polkit", "preview"] => ui_send(hub, "polkit", &["preview"]),
+        ["send", "tripwire", "preview"] => ui_send(hub, "tripwire", &["preview"]),
         ["send", panel, rest @ ..] => match *panel {
             "osd" => to_module(hub, "osd", rest),
             "notifications" => to_module(hub, "notify", rest),

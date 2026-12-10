@@ -249,8 +249,8 @@ mod tests {
 
     #[test]
     fn snap_lands_where_the_shared_fixture_says() {
-        let fixture =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arrangement/snap.json");
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../daemon/tests/fixtures/arrangement/snap.json");
         let cases: Value = serde_json::from_str(&fs::read_to_string(fixture).unwrap()).unwrap();
         let cases = cases.as_array().unwrap();
         assert_eq!(cases.len(), 105);

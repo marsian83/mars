@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use thiserror::Error;
 use toml_edit::TomlError;
 
-use crate::modules::fonts::text_size::TextSize;
+use super::text_size::TextSize;
 
 #[derive(Debug, Error)]
-pub(in crate::modules) enum SettingsError {
+pub enum SettingsError {
     #[error("{}: {source}", path.display())]
     Io { path: PathBuf, source: io::Error },
     #[error("{} isn't TOML: {source}", path.display())]
@@ -18,15 +18,15 @@ pub(in crate::modules) enum SettingsError {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct ThemeChoice {
+pub struct ThemeChoice {
     pub scheme: Option<String>,
     pub accent: Option<String>,
 }
 
-pub(in crate::modules) const DEFAULT_STRENGTH: f64 = 0.85;
+pub const DEFAULT_STRENGTH: f64 = 0.85;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::modules) struct WallpaperSetting {
+pub struct WallpaperSetting {
     pub file: Option<PathBuf>,
     pub original: Option<PathBuf>,
     pub origin: Option<String>,
@@ -53,7 +53,7 @@ impl Default for WallpaperSetting {
 pub(super) const DEFAULT_SOUND_VOLUME: f64 = 0.7;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::modules) struct SoundsSetting {
+pub struct SoundsSetting {
     pub theme: Option<String>,
     pub notifications_volume: f64,
     pub system_volume: f64,
@@ -72,7 +72,7 @@ impl Default for SoundsSetting {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::modules) struct BrowserSetting {
+pub struct BrowserSetting {
     pub follow_theme: bool,
     pub translucent: bool,
     pub sites: bool,
@@ -92,7 +92,7 @@ impl Default for BrowserSetting {
 
 impl BrowserSetting {
     #[must_use]
-    pub(in crate::modules) fn site_on(&self, id: &str) -> bool {
+    pub fn site_on(&self, id: &str) -> bool {
         self.site.get(id).copied().unwrap_or(true)
     }
 }
@@ -104,7 +104,7 @@ pub(super) const DEFAULT_RENDER_SCALE: f64 = 0.67;
     clippy::struct_excessive_bools,
     reason = "each one is a switch of its own on the Settings page"
 )]
-pub(in crate::modules) struct GameModeSetting {
+pub struct GameModeSetting {
     pub hold_notifications: bool,
     pub mute_clicks: bool,
     pub keep_awake: bool,
@@ -129,20 +129,20 @@ impl Default for GameModeSetting {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::modules) struct FontChoice {
+pub struct FontChoice {
     pub id: String,
     pub family: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct FontsSetting {
+pub struct FontsSetting {
     pub text: Option<FontChoice>,
     pub code: Option<FontChoice>,
     pub size: TextSize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct CameraChoice {
+pub struct CameraChoice {
     pub preset: Option<String>,
     pub fps: Option<i64>,
     pub values: BTreeMap<String, i64>,
@@ -151,13 +151,13 @@ pub(in crate::modules) struct CameraChoice {
 
 impl CameraChoice {
     #[must_use]
-    pub(in crate::modules) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         *self == CameraChoice::default()
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct CameraSetting {
+pub struct CameraSetting {
     pub flat: CameraChoice,
     pub cameras: BTreeMap<String, CameraChoice>,
     pub selected: Option<String>,
@@ -166,12 +166,16 @@ pub(in crate::modules) struct CameraSetting {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::modules) struct WindowsSetting {
+pub struct WindowsSetting {
     pub press: bool,
     pub throw: bool,
     pub throw_carry: Option<String>,
     pub focus_follows_pointer: bool,
     pub spacing: Option<String>,
+    pub layout: Option<String>,
+    pub tiling_new_window: Option<String>,
+    pub scrolling_focus: Option<String>,
+    pub floating_snap: Option<bool>,
     pub glass: Option<String>,
     pub glass_focused: Option<i64>,
     pub glass_others: Option<i64>,
@@ -196,6 +200,10 @@ impl Default for WindowsSetting {
             throw_carry: None,
             focus_follows_pointer: true,
             spacing: None,
+            layout: None,
+            tiling_new_window: None,
+            scrolling_focus: None,
+            floating_snap: None,
             glass: None,
             glass_focused: None,
             glass_others: None,
@@ -215,7 +223,7 @@ impl Default for WindowsSetting {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::modules) struct FilesSetting {
+pub struct FilesSetting {
     pub file_manager: bool,
 }
 
@@ -226,12 +234,12 @@ impl Default for FilesSetting {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct TerminalSetting {
+pub struct TerminalSetting {
     pub prompt: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct PointerSetting {
+pub struct PointerSetting {
     pub theme: Option<String>,
     pub colour: Option<String>,
     pub fill: Option<String>,
@@ -240,7 +248,7 @@ pub(in crate::modules) struct PointerSetting {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct BarSetting {
+pub struct BarSetting {
     pub background: Option<String>,
     pub shape: Option<String>,
     pub solid: Option<bool>,
@@ -253,7 +261,7 @@ pub(in crate::modules) struct BarSetting {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::modules) struct ClockSetting {
+pub struct ClockSetting {
     pub hours24: bool,
 }
 
@@ -264,7 +272,7 @@ impl Default for ClockSetting {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct IdleSetting {
+pub struct IdleSetting {
     pub dim: Option<i64>,
     pub lock: Option<i64>,
     pub screen_off: Option<i64>,
@@ -273,13 +281,13 @@ pub(in crate::modules) struct IdleSetting {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct BatterySetting {
+pub struct BatterySetting {
     pub warn_at: Option<i64>,
     pub saver_below: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(in crate::modules) struct NightlightSetting {
+pub struct NightlightSetting {
     pub schedule: Option<String>,
     pub from: Option<String>,
     pub to: Option<String>,
@@ -289,7 +297,7 @@ pub(in crate::modules) struct NightlightSetting {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::modules) struct FingerprintSetting {
+pub struct FingerprintSetting {
     pub unlock: bool,
     pub names: BTreeMap<String, String>,
 }
@@ -304,13 +312,14 @@ impl Default for FingerprintSetting {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::modules) struct CornersSetting {
+pub struct CornersSetting {
     pub sizes: BTreeMap<String, i64>,
     pub level: Option<String>,
+    pub websites: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(in crate::modules) struct Settings {
+pub struct Settings {
     pub theme: ThemeChoice,
     pub wallpaper: WallpaperSetting,
     pub sounds: SoundsSetting,

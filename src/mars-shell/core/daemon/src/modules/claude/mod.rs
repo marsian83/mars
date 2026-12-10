@@ -1,5 +1,5 @@
 mod acts;
-pub(super) mod awake;
+pub mod awake;
 mod files;
 #[cfg(test)]
 mod goldens;
@@ -11,7 +11,7 @@ mod publishing;
 mod remotes;
 mod scanning;
 mod session;
-pub(super) mod text;
+pub mod text;
 mod view;
 mod watcher;
 mod windows;
@@ -25,7 +25,7 @@ use crate::modules::notify::Quieters;
 use scanning::unseen;
 use watcher::Watcher;
 
-pub(super) struct Claude(pub(super) Quieters);
+pub struct Claude(pub Quieters);
 
 impl Module for Claude {
     fn id(&self) -> &'static str {

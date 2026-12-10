@@ -1,0 +1,33 @@
+[package]
+name = "mars-core-files"
+description = "mars-core's files, fileops, trash, props, drives and helper_ops modules"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mars-core-kit.workspace = true
+anyhow.workspace = true
+futures-util.workspace = true
+jiff.workspace = true
+kamadak-exif.workspace = true
+lofty.workspace = true
+log.workspace = true
+mars-core-proto.workspace = true
+mars-fetch.workspace = true
+md-5.workspace = true
+pulldown-cmark.workspace = true
+regex.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zbus.workspace = true
+zune-jpeg.workspace = true
+
+[dev-dependencies]
+mars-core-testkit.workspace = true
+
+[lints]
+workspace = true

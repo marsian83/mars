@@ -31,12 +31,12 @@ const PAIRING_LIMIT: Duration = Duration::from_secs(20);
 const QUEUED_SIGNALS: usize = 64;
 
 #[derive(Clone)]
-pub(in crate::modules) struct Service {
+pub struct Service {
     proxy: zbus::Proxy<'static>,
 }
 
 impl Service {
-    pub(in crate::modules) async fn new(connection: &Connection) -> zbus::Result<Service> {
+    pub async fn new(connection: &Connection) -> zbus::Result<Service> {
         let proxy = objmgr::plain(connection, NAME, PATH, INTERFACE).await?;
         Ok(Service { proxy })
     }
@@ -54,226 +54,180 @@ impl Service {
         Ok(reply.unwrap_or_default())
     }
 
-    pub(in crate::modules) async fn devices(&self) -> Result<Vec<Row>, CallError> {
+    pub async fn devices(&self) -> Result<Vec<Row>, CallError> {
         self.call("Devices", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn start_pairing(&self) -> Result<String, CallError> {
+    pub async fn start_pairing(&self) -> Result<String, CallError> {
         self.call("StartPairing", &(), PAIRING_LIMIT).await
     }
 
-    pub(in crate::modules) async fn start_setup(&self) -> Result<String, CallError> {
+    pub async fn start_setup(&self) -> Result<String, CallError> {
         self.call("StartSetup", &(), PAIRING_LIMIT).await
     }
 
-    pub(in crate::modules) async fn stop_setup(&self) -> Result<(), CallError> {
+    pub async fn stop_setup(&self) -> Result<(), CallError> {
         self.call("StopSetup", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn setup(&self) -> Result<SetupStatus, CallError> {
+    pub async fn setup(&self) -> Result<SetupStatus, CallError> {
         self.call("Setup", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn group_state(&self) -> Result<GroupState, CallError> {
+    pub async fn group_state(&self) -> Result<GroupState, CallError> {
         self.call("GroupState", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn answer_pairing(&self, accept: bool) -> Result<bool, CallError> {
+    pub async fn answer_pairing(&self, accept: bool) -> Result<bool, CallError> {
         self.call("AnswerPairing", &(accept,), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn cancel_pairing(&self) -> Result<(), CallError> {
+    pub async fn cancel_pairing(&self) -> Result<(), CallError> {
         self.call("CancelPairing", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn pairing_closes_at(&self) -> u64 {
+    pub async fn pairing_closes_at(&self) -> u64 {
         self.call("PairingClosesAt", &(), ANSWER_LIMIT)
             .await
             .unwrap_or_default()
     }
 
-    pub(in crate::modules) async fn sound(&self) -> Result<Vec<SoundRow>, CallError> {
+    pub async fn sound(&self) -> Result<Vec<SoundRow>, CallError> {
         self.call("Sound", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn together(&self) -> Result<Together, CallError> {
+    pub async fn together(&self) -> Result<Together, CallError> {
         self.call("Together", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn set_together(
-        &self,
-        sinks: &[String],
-        description: &str,
-    ) -> Result<(), CallError> {
+    pub async fn set_together(&self, sinks: &[String], description: &str) -> Result<(), CallError> {
         self.call("SetTogether", &(sinks, description), ANSWER_LIMIT)
             .await
     }
 
-    pub(in crate::modules) async fn forget(&self, id: &str) -> Result<bool, CallError> {
+    pub async fn forget(&self, id: &str) -> Result<bool, CallError> {
         self.call("Forget", &(id,), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn set_opens_links(
-        &self,
-        id: &str,
-        on: bool,
-    ) -> Result<bool, CallError> {
+    pub async fn set_opens_links(&self, id: &str, on: bool) -> Result<bool, CallError> {
         self.call("SetOpensLinks", &(id, on), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn ping(&self, id: &str) -> Result<bool, CallError> {
+    pub async fn ping(&self, id: &str) -> Result<bool, CallError> {
         self.call("Ping", &(id,), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn look_now(&self) -> Result<(), CallError> {
+    pub async fn look_now(&self) -> Result<(), CallError> {
         self.call("LookNow", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn transfers(&self) -> Result<Vec<TransferRow>, CallError> {
+    pub async fn transfers(&self) -> Result<Vec<TransferRow>, CallError> {
         self.call("Transfers", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn send_files(
-        &self,
-        key: &str,
-        paths: &[String],
-    ) -> Result<u64, CallError> {
+    pub async fn send_files(&self, key: &str, paths: &[String]) -> Result<u64, CallError> {
         self.call("SendFiles", &(key, paths), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn send_text(
-        &self,
-        key: &str,
-        text: &str,
-    ) -> Result<bool, CallError> {
+    pub async fn send_text(&self, key: &str, text: &str) -> Result<bool, CallError> {
         self.call("SendText", &(key, text), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn open_url(
-        &self,
-        key: &str,
-        url: &str,
-    ) -> Result<bool, CallError> {
+    pub async fn open_url(&self, key: &str, url: &str) -> Result<bool, CallError> {
         self.call("OpenUrl", &(key, url), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn cancel_transfer(&self, id: u64) -> Result<bool, CallError> {
+    pub async fn cancel_transfer(&self, id: u64) -> Result<bool, CallError> {
         self.call("CancelTransfer", &(id,), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn device_info(&self) -> Result<Vec<InfoRow>, CallError> {
+    pub async fn device_info(&self) -> Result<Vec<InfoRow>, CallError> {
         self.call("DeviceInfo", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn ask_device_info(&self) -> Result<(), CallError> {
+    pub async fn ask_device_info(&self) -> Result<(), CallError> {
         self.call("AskDeviceInfo", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn cameras(&self) -> Result<Vec<CameraRow>, CallError> {
+    pub async fn cameras(&self) -> Result<Vec<CameraRow>, CallError> {
         self.call("Cameras", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn set_camera_offered(
-        &self,
-        key: &str,
-        on: bool,
-    ) -> Result<(), CallError> {
+    pub async fn set_camera_offered(&self, key: &str, on: bool) -> Result<(), CallError> {
         self.call("SetCameraOffered", &(key, on), ANSWER_LIMIT)
             .await
     }
 
-    pub(in crate::modules) async fn microphone_source(&self) -> Result<String, CallError> {
+    pub async fn microphone_source(&self) -> Result<String, CallError> {
         self.call("MicrophoneSource", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn set_microphone_source(
-        &self,
-        key: &str,
-    ) -> Result<(), CallError> {
+    pub async fn set_microphone_source(&self, key: &str) -> Result<(), CallError> {
         self.call("SetMicrophoneSource", &(key,), ANSWER_LIMIT)
             .await
     }
 
-    pub(in crate::modules) async fn set_speaker(
-        &self,
-        key: &str,
-        on: bool,
-    ) -> Result<bool, CallError> {
+    pub async fn set_speaker(&self, key: &str, on: bool) -> Result<bool, CallError> {
         self.call("SetSpeaker", &(key, on), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn set_display(
-        &self,
-        key: &str,
-        on: bool,
-    ) -> Result<(), CallError> {
+    pub async fn set_display(&self, key: &str, on: bool) -> Result<(), CallError> {
         self.call("SetDisplay", &(key, on), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn pointers(&self) -> Result<Vec<PointerRow>, CallError> {
+    pub async fn pointers(&self) -> Result<Vec<PointerRow>, CallError> {
         self.call("Pointers", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn screens(&self) -> Result<Vec<(String, ScreenRow)>, CallError> {
+    pub async fn screens(&self) -> Result<Vec<(String, ScreenRow)>, CallError> {
         self.call("Screens", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn displays(&self) -> Result<Vec<DisplayRow>, CallError> {
+    pub async fn displays(&self) -> Result<Vec<DisplayRow>, CallError> {
         self.call("Displays", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn faces(&self) -> Result<Vec<FaceRow>, CallError> {
+    pub async fn faces(&self) -> Result<Vec<FaceRow>, CallError> {
         self.call("Faces", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn place_pointers(
-        &self,
-        rows: &[PlaceRow],
-    ) -> Result<(), CallError> {
+    pub async fn place_pointers(&self, rows: &[PlaceRow]) -> Result<(), CallError> {
         self.call("PlacePointers", &(rows,), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn bluetooth_audio(&self) -> Result<Vec<String>, CallError> {
+    pub async fn bluetooth_audio(&self) -> Result<Vec<String>, CallError> {
         self.call("BluetoothAudio", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn set_bluetooth_audio(
-        &self,
-        key: &str,
-        on: bool,
-    ) -> Result<bool, CallError> {
+    pub async fn set_bluetooth_audio(&self, key: &str, on: bool) -> Result<bool, CallError> {
         self.call("SetBluetoothAudio", &(key, on), ANSWER_LIMIT)
             .await
     }
 
-    pub(in crate::modules) async fn pair_bluetooth(&self, key: &str) -> Result<bool, CallError> {
+    pub async fn pair_bluetooth(&self, key: &str) -> Result<bool, CallError> {
         self.call("PairBluetooth", &(key,), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn pointer_sharing(&self) -> Result<Vec<String>, CallError> {
+    pub async fn pointer_sharing(&self) -> Result<Vec<String>, CallError> {
         self.call("PointerSharing", &(), ANSWER_LIMIT).await
     }
 
-    pub(in crate::modules) async fn set_pointer_sharing(
-        &self,
-        key: &str,
-        on: bool,
-    ) -> Result<(), CallError> {
+    pub async fn set_pointer_sharing(&self, key: &str, on: bool) -> Result<(), CallError> {
         self.call("SetPointerSharing", &(key, on), ANSWER_LIMIT)
             .await
     }
 }
 
-pub(in crate::modules) async fn owner(connection: &Connection) -> Option<String> {
+pub async fn owner(connection: &Connection) -> Option<String> {
     name_owner::current(connection, NAME).await
 }
 
-pub(in crate::modules) enum Heard {
+pub enum Heard {
     Owner(Option<String>),
     Said { sender: String, said: Said },
 }
 
-pub(in crate::modules) enum Said {
+pub enum Said {
     DevicesChanged,
     SoundChanged,
     TransferChanged(TransferRow),
@@ -296,13 +250,13 @@ pub(in crate::modules) enum Said {
     Other,
 }
 
-pub(in crate::modules) struct Signals {
+pub struct Signals {
     owners: MessageStream,
     said: MessageStream,
 }
 
 impl Signals {
-    pub(in crate::modules) async fn listen(connection: &Connection) -> zbus::Result<Signals> {
+    pub async fn listen(connection: &Connection) -> zbus::Result<Signals> {
         let said = MatchRule::builder()
             .msg_type(MessageType::Signal)
             .interface(INTERFACE)?
@@ -314,7 +268,7 @@ impl Signals {
         })
     }
 
-    pub(in crate::modules) async fn next(&mut self) -> Option<Heard> {
+    pub async fn next(&mut self) -> Option<Heard> {
         loop {
             let heard = tokio::select! {
                 Some(message) = self.owners.next() => message.ok().and_then(|m| name_owner::changed(&m)).map(|change| Heard::Owner(change.owner())),

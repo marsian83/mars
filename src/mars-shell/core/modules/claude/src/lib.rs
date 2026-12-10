@@ -1,0 +1,10 @@
+use mars_core_kit::{hub, mailbox, module, util};
+
+#[path = "../../../daemon/src/modules"]
+pub mod modules {
+    use mars_core_hypr_socket::modules::hypr;
+    use mars_core_idle::modules::idle;
+    use mars_core_notify::modules::notify;
+
+    pub mod claude;
+}

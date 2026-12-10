@@ -10,6 +10,7 @@ QtObject {
         [Qt.Key_Left]: -1, [Qt.Key_H]: -1, [Qt.Key_Right]: 1, [Qt.Key_L]: 1,
         [Qt.Key_Tab]: 1, [Qt.Key_Backtab]: -1
     })
+    readonly property var slides: ({ [Qt.Key_Left]: -1, [Qt.Key_H]: -1, [Qt.Key_Right]: 1, [Qt.Key_L]: 1 })
     readonly property var rows: ({ [Qt.Key_Up]: -1, [Qt.Key_K]: -1, [Qt.Key_Down]: 1, [Qt.Key_J]: 1 })
     readonly property var picks: [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space]
 
@@ -37,6 +38,10 @@ QtObject {
             return
         const nums = overview.model.workspaces.map(w => w.num)
         const at = from(nums)
+        if (event.modifiers & Qt.ShiftModifier && event.key in slides) {
+            overview.scrollStrip(overview.model.active, slides[event.key])
+            return
+        }
         if (event.key in steps || event.key in rows) {
             const to = step(event.key, at, nums.length)
             if (to >= 0 && to < nums.length) {

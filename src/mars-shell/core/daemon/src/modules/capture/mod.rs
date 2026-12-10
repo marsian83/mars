@@ -32,14 +32,14 @@ use own::OwnProcesses;
 use session::{Session, SessionId};
 use tools::Tool;
 
-pub(super) const TOPIC: &str = "capture";
+pub const TOPIC: &str = "capture";
 const LIST: &str = "local space = hl.plugin and hl.plugin.mars_capture \
     if space then return space.list() end \
     return 'absent'";
 const ABSENT: &str = "absent";
 const CORE_ITSELF: u64 = 0;
 
-pub(super) struct Capture;
+pub struct Capture;
 
 impl Module for Capture {
     fn id(&self) -> &'static str {

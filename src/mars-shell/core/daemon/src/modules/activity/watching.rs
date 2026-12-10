@@ -167,7 +167,7 @@ impl Sampling {
 
 impl Watching {
     pub(super) async fn open(hub: Hub) -> Watching {
-        let monitors = hypr::query("monitors").await.unwrap_or(Value::Null);
+        let monitors = hypr::socket::query("monitors").await.unwrap_or(Value::Null);
         let screen = summary::screen_json(&monitors);
         let sampling = task::spawn_blocking(move || Sampling::open(screen))
             .await

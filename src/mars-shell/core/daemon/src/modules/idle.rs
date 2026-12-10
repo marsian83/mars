@@ -9,21 +9,21 @@ use serde_json::{Value, json};
 use crate::hub::{Follower, Hub};
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
-use crate::modules::arrangement::files::written_if_changed;
 use crate::modules::theme::choice::Choice;
 use crate::modules::theme::settings_file::{
     BATTERY, BATTERY_SAVER_BELOW, BATTERY_WARN_AT, BatterySetting, Entry, IDLE, IDLE_LID,
     IdleSetting,
 };
 use crate::modules::theme::trial::{Mode, SettingsFiles};
+use crate::util::atomic_file::written_if_changed;
 use crate::util::charge::{self, Levels, SAVER_BELOW_CHOICES, WARN_AT_CHOICES};
 use crate::util::user_manager::UserManager;
 use crate::util::xdg;
 use machine::Machine;
 use steps::Steps;
 
-pub(in crate::modules) const TOPIC: &str = "idle";
-pub(crate) const PRINT_DEFAULT_STEPS: &str = "--print-idle-steps";
+pub const TOPIC: &str = "idle";
+pub const PRINT_DEFAULT_STEPS: &str = "--print-idle-steps";
 const LISTENERS_FILE: &str = "hypr/idle-steps.conf";
 const HYPRIDLE: &str = "hypridle.service";
 const CHOICES: &str = "choices";
@@ -34,7 +34,7 @@ const LIDS: Choice = Choice {
     default: "sleep",
 };
 
-pub(super) struct Idle;
+pub struct Idle;
 
 impl Module for Idle {
     fn id(&self) -> &'static str {
@@ -220,7 +220,7 @@ impl Choices {
 }
 
 #[must_use]
-pub(crate) fn default_steps_text() -> String {
+pub fn default_steps_text() -> String {
     Steps::in_effect(&IdleSetting::default(), Machine::detected()).hypridle_text()
 }
 
@@ -242,7 +242,7 @@ fn chosen_battery_levels(hub: &Hub, core_dir: &Path) -> Levels {
     battery_levels(hub.get(TOPIC).as_ref()).unwrap_or_else(|| saved_battery_levels(core_dir))
 }
 
-pub(in crate::modules) async fn starting_battery_levels(ctx: &Ctx) -> Levels {
+pub async fn starting_battery_levels(ctx: &Ctx) -> Levels {
     let (hub, dir) = (ctx.hub.clone(), ctx.opts.dir.clone());
     tokio::task::spawn_blocking(move || chosen_battery_levels(&hub, &dir))
         .await
@@ -259,7 +259,7 @@ fn battery_levels(idle: Option<&Value>) -> Option<Levels> {
     ))
 }
 
-pub(in crate::modules) struct ChosenLevel<T> {
+pub struct ChosenLevel<T> {
     topic: Follower,
     hub: Hub,
     now: T,
@@ -267,7 +267,7 @@ pub(in crate::modules) struct ChosenLevel<T> {
 }
 
 impl<T: Copy + PartialEq> ChosenLevel<T> {
-    pub(in crate::modules) async fn follow(ctx: &Ctx, of: fn(Levels) -> T) -> ChosenLevel<T> {
+    pub async fn follow(ctx: &Ctx, of: fn(Levels) -> T) -> ChosenLevel<T> {
         let topic = ctx.hub.follow(&[TOPIC]);
         let now = of(starting_battery_levels(ctx).await);
         ChosenLevel {
@@ -279,11 +279,11 @@ impl<T: Copy + PartialEq> ChosenLevel<T> {
     }
 
     #[must_use]
-    pub(in crate::modules) fn now(&self) -> T {
+    pub fn now(&self) -> T {
         self.now
     }
 
-    pub(in crate::modules) async fn changed(&mut self) -> Option<T> {
+    pub async fn changed(&mut self) -> Option<T> {
         self.topic.changed_topics().await;
         let chosen = (self.of)(battery_levels(self.hub.get(TOPIC).as_ref())?);
         if chosen == self.now {
@@ -295,6 +295,6 @@ impl<T: Copy + PartialEq> ChosenLevel<T> {
 }
 
 #[must_use]
-pub(in crate::modules) fn warn_at(levels: Levels) -> i64 {
+pub fn warn_at(levels: Levels) -> i64 {
     levels.warn_at
 }

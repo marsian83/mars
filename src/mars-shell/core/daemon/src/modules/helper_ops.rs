@@ -9,7 +9,7 @@ pub(crate) fn program() -> Program {
     }
 }
 
-pub(crate) fn run(request: Request) {
+pub fn run(request: Request) {
     match request.op.as_str() {
         "files.read_folder" => super::files::folder_helpers::read_folder(request),
         "files.read_names" => super::files::folder_helpers::read_names(request),

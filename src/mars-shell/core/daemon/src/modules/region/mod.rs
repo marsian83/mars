@@ -15,7 +15,7 @@ use current::Current;
 
 const PASSWORD_ASKS_AND_LOCALEDEF: Duration = Duration::from_mins(6);
 
-pub(super) struct Region;
+pub struct Region;
 
 impl Module for Region {
     fn id(&self) -> &'static str {

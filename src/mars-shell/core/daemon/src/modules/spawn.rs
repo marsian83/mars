@@ -23,10 +23,10 @@ use planning::{plan, users_shell};
 use request::{Asked, Program, Request};
 use starting::start_all;
 
-pub(super) use launches::new_window_action;
-pub(super) use starting::{child_env, start_in_background};
+pub use launches::new_window_action;
+pub use starting::start_in_background;
 
-pub(super) struct Spawn;
+pub struct Spawn;
 
 impl Module for Spawn {
     fn id(&self) -> &'static str {
@@ -73,15 +73,11 @@ fn handle(ctx: &Ctx, cmd: Cmd, terminal: &Arc<Mutex<ChosenTerminal>>) {
     });
 }
 
-pub(super) async fn open_as_app(
-    hub: &Hub,
-    uri: &str,
-    token: Option<String>,
-) -> Result<(), CmdError> {
+pub async fn open_as_app(hub: &Hub, uri: &str, token: Option<String>) -> Result<(), CmdError> {
     open(hub, uri.to_string(), token).await
 }
 
-pub(super) async fn start_app_with_files(
+pub async fn start_app_with_files(
     hub: &Hub,
     desktop_id: &str,
     files: &[String],
@@ -96,11 +92,12 @@ pub(super) async fn start_app_with_files(
         },
         cwd: None,
         token: token.map(String::from),
+        from: None,
     };
     start_all(hub, request).await
 }
 
-pub(super) async fn start_app_action(
+pub async fn start_app_action(
     hub: &Hub,
     desktop_id: &str,
     action: Option<&str>,
@@ -115,6 +112,7 @@ pub(super) async fn start_app_action(
         },
         cwd: None,
         token: token.map(String::from),
+        from: None,
     };
     start_all(hub, request).await
 }

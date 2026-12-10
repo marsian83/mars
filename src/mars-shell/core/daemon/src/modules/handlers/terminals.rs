@@ -20,7 +20,7 @@ const ACTION_MARK: char = ':';
 const DATA_FOLDER: &str = "xdg-terminal-exec";
 
 #[derive(Default)]
-pub(crate) struct ChosenTerminal {
+pub struct ChosenTerminal {
     last: Option<LastChoice>,
 }
 

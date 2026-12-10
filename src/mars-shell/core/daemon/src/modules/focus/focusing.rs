@@ -145,7 +145,7 @@ pub(super) async fn put_back_leftovers(manager: &UserManager) -> Result<(), Join
     Ok(())
 }
 
-pub(crate) async fn put_back_before_exit() {
+pub async fn put_back_before_exit() {
     let putting_back = async {
         let manager = UserManager::connect().await?;
         put_back_leftovers(&manager).await?;

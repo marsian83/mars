@@ -1,5 +1,6 @@
 // Follows the fingers: turns finger travel into workspace preview offsets and measures the release velocity.
 #include "drive.hpp"
+#include "strip.hpp"
 
 namespace mars_swipe {
 
@@ -39,15 +40,24 @@ double releaseVelocity(uint32_t endTime) {
     return SLOPE * REST;
 }
 
-void drive(double step, uint32_t timeUs) {
-    auto&      uni   = *g_pUnifiedWorkspaceSwipe;
-    const auto BEGIN = uni.m_workspaceBegin;
+uint32_t releaseTime(const ITrackpadGesture::STrackpadGestureEnd& e) {
+    const uint32_t LAST = g_swipe.samples.empty() ? 0 : g_swipe.samples.back().time;
+    return e.swipe && std::abs(sc<int64_t>(sc<int32_t>(e.swipe->timeMs * 1000U - LAST))) < 1000000 ? e.swipe->timeMs * 1000U : LAST;
+}
 
+void record(double step, uint32_t timeUs) {
     g_swipe.raw += step;
     g_swipe.finger += step;
     g_swipe.samples.push_back({timeUs, g_swipe.finger});
     while (g_swipe.samples.size() > 64)
         g_swipe.samples.pop_front();
+}
+
+void drive(double step, uint32_t timeUs) {
+    auto&      uni   = *g_pUnifiedWorkspaceSwipe;
+    const auto BEGIN = uni.m_workspaceBegin;
+
+    record(step, timeUs);
     if (step == 0.0)
         return;
 
@@ -110,6 +120,21 @@ void drive(double step, uint32_t timeUs) {
     BEGIN->updateWindowDecos();
     NEIGHBOR->updateWindowDecos();
     g_pHyprRenderer->damageMonitor(MON);
+}
+
+double releasePagesPerS(const ITrackpadGesture::STrackpadGestureEnd& e) {
+    return std::clamp(releaseVelocity(releaseTime(e)) / swipeDistance(), -MAX_PAGES_PER_S, MAX_PAGES_PER_S);
+}
+
+void follow(double step, uint32_t timeUs) {
+    if (!g_swipe.onStrip) {
+        drive(step, timeUs);
+        return;
+    }
+    if (!g_swipe.active)
+        return;
+    record(step, timeUs);
+    stripFollow(step);
 }
 
 }

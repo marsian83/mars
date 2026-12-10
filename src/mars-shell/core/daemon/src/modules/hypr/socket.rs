@@ -57,12 +57,12 @@ async fn request_within(text: &str, limit: Duration) -> io::Result<Vec<u8>> {
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, format!("{text}: no answer")))?
 }
 
-pub(crate) async fn query(what: &str) -> io::Result<Value> {
+pub async fn query(what: &str) -> io::Result<Value> {
     let answer = request(&json_request(what)).await?;
     parse_answer(what, &answer)
 }
 
-pub(super) async fn query_each(whats: &[String]) -> io::Result<Vec<Option<Value>>> {
+pub async fn query_each(whats: &[String]) -> io::Result<Vec<Option<Value>>> {
     if whats.is_empty() {
         return Ok(Vec::new());
     }
@@ -82,30 +82,30 @@ pub(super) async fn query_each(whats: &[String]) -> io::Result<Vec<Option<Value>
     }
 }
 
-pub(super) async fn lua(verb: LuaVerb, code: &str) -> io::Result<String> {
+pub async fn lua(verb: LuaVerb, code: &str) -> io::Result<String> {
     let answer = request(&format!("{} {code}", verb.as_str())).await?;
     Ok(String::from_utf8_lossy(&answer).trim().to_string())
 }
 
-pub(crate) async fn lua_returned(code: &str) -> io::Result<String> {
+pub async fn lua_returned(code: &str) -> io::Result<String> {
     lua(LuaVerb::Repl, code).await
 }
 
-pub(crate) async fn dispatch(code: &str) -> io::Result<String> {
+pub async fn dispatch(code: &str) -> io::Result<String> {
     lua(LuaVerb::Dispatch, code).await
 }
 
-pub(crate) async fn set_cursor(theme: &str, size: u32) -> io::Result<String> {
+pub async fn set_cursor(theme: &str, size: u32) -> io::Result<String> {
     let answer = request_within(&format!("setcursor {theme} {size}"), SET_CURSOR_TIMEOUT).await?;
     Ok(String::from_utf8_lossy(&answer).trim().to_string())
 }
 
-pub(crate) async fn eval_within(code: &str, limit: Duration) -> io::Result<String> {
+pub async fn eval_within(code: &str, limit: Duration) -> io::Result<String> {
     let answer = request_within(&format!("{} {code}", LuaVerb::Eval.as_str()), limit).await?;
     Ok(String::from_utf8_lossy(&answer).trim().to_string())
 }
 
-pub(crate) async fn config_file_runs_again(name: &str) -> io::Result<()> {
+pub async fn config_file_runs_again(name: &str) -> io::Result<()> {
     let code = format!("{RUN_AGAIN_FUNCTION}([[{name}]])");
     let answer = eval_within(&code, RUN_AGAIN_TIMEOUT).await?;
     if answer == RAN {
@@ -116,7 +116,7 @@ pub(crate) async fn config_file_runs_again(name: &str) -> io::Result<()> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LuaVerb {
+pub enum LuaVerb {
     Dispatch,
     Eval,
     Repl,
@@ -132,11 +132,11 @@ impl LuaVerb {
     }
 }
 
-pub(crate) async fn events() -> io::Result<UnixStream> {
+pub async fn events() -> io::Result<UnixStream> {
     UnixStream::connect(instance_dir()?.join(EVENT_SOCKET)).await
 }
 
-pub(crate) fn query_blocking(what: &str) -> io::Result<Value> {
+pub fn query_blocking(what: &str) -> io::Result<Value> {
     let mut stream = BlockingUnixStream::connect(instance_dir()?.join(QUERY_SOCKET))?;
     stream.set_read_timeout(Some(QUERY_TIMEOUT))?;
     stream.set_write_timeout(Some(QUERY_TIMEOUT))?;

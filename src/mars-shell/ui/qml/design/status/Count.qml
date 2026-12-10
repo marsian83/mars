@@ -13,7 +13,7 @@ RoundedBox {
     readonly property color ground: quiet ? Theme.alpha(Theme.fg, Tokens.trackAlpha) : accent ? Theme.accent : Theme.fg
     implicitWidth: dot ? dotSize : Math.max(8, digits.implicitWidth) + 10
     implicitHeight: dot ? dotSize : Tokens.countHeight
-    radius: height / 2
+    radius: Tokens.pillCorner(height)
     color: ground
     Txt {
         id: digits

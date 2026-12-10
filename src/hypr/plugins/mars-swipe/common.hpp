@@ -94,6 +94,7 @@ struct SSwipe {
     bool                edge       = false;
     bool                beyond     = false;
     bool                evdev      = false;
+    bool                onStrip    = false;
     uint32_t            fingers    = 0;
     Vector2D            gain;
     std::deque<SSample> samples;
@@ -213,6 +214,10 @@ inline bool sessionMatches(CWorkspaceSwipeGesture* self) {
 
 inline double pageMm() {
     return std::max<double>(g_pageMm->value(), 1.0);
+}
+
+inline double flickPagesPerS() {
+    return g_swipe.evdev ? FLICK_MM_S / pageMm() : FLICK_SPEED;
 }
 
 }

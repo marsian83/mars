@@ -555,7 +555,7 @@ pub(super) fn length_text(secs: f64) -> String {
 }
 
 #[must_use]
-pub(crate) fn left_text(secs: f64) -> String {
+pub fn left_text(secs: f64) -> String {
     if secs < MINUTE_S {
         return length_text(secs);
     }
