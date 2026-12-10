@@ -1,0 +1,22 @@
+# Pacman's keyring for this machine: its own secret key, and Arch's packagers' keys trusted with
+# it. Mars's system image carries none (src/mars-iso/build-image), so a machine started from it,
+# live or installed, makes one at its first start; a machine that has one never runs this. A
+# keyring left half made is removed, and made again at the next start.
+[Unit]
+Description=Pacman's keyring for this machine
+ConditionDirectoryNotEmpty=!/etc/pacman.d/gnupg
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate
+ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || rm -rf /etc/pacman.d/gnupg'
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/etc/pacman.d
+
+[Install]
+WantedBy=multi-user.target

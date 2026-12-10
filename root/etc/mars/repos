@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-"""Mars's pacman repositories: /etc/pacman.conf is Mars's, put back by every update.
+"""Mars's pacman repositories: /etc/pacman.conf is Mars's, put back by every update. Its options
+unpack no documentation and none of Hyprland's own wallpapers, on every machine as on the image.
 
 It lists Mars's own repository, mars, then Arch's core and extra, then includes three files:
   /etc/pacman.d/multilib.conf   Arch's 32-bit repository (Steam, Wine): on unless turned off
@@ -53,6 +54,8 @@ SigLevel = Required DatabaseOptional
 LocalFileSigLevel = Optional
 """
 
+NO_EXTRACT = "NoExtract = usr/share/doc/* usr/share/gtk-doc/* usr/share/info/* usr/share/hypr/wall*.png\n"
+
 MULTILIB_OFF = """\
 # Multilib is off. mars-multilib on turns it back on.
 """
@@ -90,7 +93,7 @@ def mars_conf(snapshot: bool | None = None, mars_repo: bool | None = None) -> st
 # Multilib (32-bit: Steam, Wine): mars-multilib on|off
 
 [options]
-{MARS_OPTIONS}
+{MARS_OPTIONS}{NO_EXTRACT}
 {mars}[core]
 Include = {arch}
 
@@ -146,7 +149,7 @@ def lines_by_section(text: str) -> list[tuple[str, str]]:
 
 def sections(text: str) -> dict[str, list[str]]:
     """The machine's own part of a pacman.conf: options beyond Mars's, repos beyond Mars's and Arch's."""
-    ours = {directive(line) for line in MARS_OPTIONS.splitlines()}
+    ours = {directive(line) for line in (MARS_OPTIONS + NO_EXTRACT).splitlines()}
     found: dict[str, list[str]] = {OPTIONS: []}
     for section, line in lines_by_section(text):
         if section in MARSS_REPOS or (section == OPTIONS and line in ours):
