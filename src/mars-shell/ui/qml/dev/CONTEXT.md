@@ -8,7 +8,9 @@ A test's hands on the panels, inside the process (`Hands`: no one's pointer or k
 compositor focus). Registered as the panel `hands`, so the dev core's front door reaches it:
 `open hands VERB ARGS...`. Items are found by `objectName` in every registered panel's surfaces
 (`contentItem`, and `surfaces` when a panel has more). `OBJ` may be `@PANEL`: whatever has the
-keyboard in that panel's window (`key @calendar Left`).
+keyboard in that panel's window (`key @calendar Left`). An app process (Settings) takes the
+same words as `open apphands VERB ARGS...` through `AppHands` (it reads them off `core.front`),
+searching its own window.
 
 - `click OBJ [X Y]`, `rclick`, `ctrlclick`, `shiftclick`: a press and release; X Y in the item,
   default its middle.
