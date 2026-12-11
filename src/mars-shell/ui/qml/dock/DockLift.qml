@@ -7,6 +7,8 @@ LayerSurface {
     required property DockDrag drag
     required property real dockTop
     readonly property bool settled: !across.running && !along.running && !fade.running && face.still
+    readonly property int riseFree: Tokens.dockRemoveRise + Tokens.dockIcon
+    readonly property int riseCeiling: Tokens.chipHeight + 2 * Tokens.gap
 
     name: "dock-lift"
     layer: LayerSurface.Top
@@ -17,9 +19,19 @@ LayerSurface {
     shown: drag.active
     implicitHeight: Tokens.dockRoomAbove + Tokens.dockSlab + Tokens.dockEdge
 
+    function heldAlong(): real {
+        const raw = drag.origin.y + drag.travel.y
+        const rise = drag.origin.y - raw
+        if (rise <= riseFree)
+            return raw
+        const give = drag.origin.y - (riseCeiling - dockTop) - riseFree
+        const extra = give * (rise - riseFree) / (give + rise - riseFree)
+        return drag.origin.y - (riseFree + extra)
+    }
+
     function follow(): void {
         across.jump(drag.origin.x + drag.travel.x)
-        along.jump(drag.origin.y + drag.travel.y)
+        along.jump(heldAlong())
         fade.jump(1)
     }
 

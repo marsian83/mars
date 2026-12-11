@@ -78,7 +78,11 @@ handler, `DockLift` draws the lifted icon.
   hides. The pointer grab of the press keeps the handler fed outside the dock surface. The copy's
   place is the icon's place in the dock's surface at the press plus the pointer's travel since
   (the grab offset is kept), written with `jump()`: not its place in the slab, which shifts under
-  the pointer when the row grows or shrinks mid-drag. On let-go two springs (`ARRIVE`) carry it
+  the pointer when the row grows or shrinks mid-drag. Sideways it tracks the pointer one to one so
+  the gap follows the finger, but the upward rise is held: past `riseFree` it rubber-bands toward a
+  ceiling (`riseCeiling`, room for the Remove pill) it never passes, so the surface is only as tall
+  as it needs and the icon can't be dragged up off it and vanish. The raw travel still drives
+  `removing` and the gap, so removal triggers at `dockRemoveRise` whatever the copy is drawn at. On let-go two springs (`ARRIVE`) carry it
   to `landingAt`, which follows the slot while the row still lays out, and the copy drops the
   pointed size so the hand-back doesn't jump. The drag ends when copy and springs rest.
 - The copy draws `DockDrag.app`, the dragged app as core last listed it: an unpin takes the app
