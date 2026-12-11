@@ -13,11 +13,10 @@ Row {
     visible: name !== ""
     spacing: Tokens.iconGap
 
-    Icon {
+    AppIcon {
         id: appIcon
         anchors.verticalCenter: parent.verticalCenter
         name: line.icon
-        symbolic: false
         size: Tokens.leadIcon
     }
     Column {

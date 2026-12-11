@@ -55,12 +55,12 @@ Item {
         font.family: Tokens.fontEmoji
         size: leadBox.flagSize * Tokens.emojiScale
     }
-    Icon {
+    AppIcon {
         id: leadIcon
         anchors.centerIn: parent
-        visible: !!leadBox.iconNames && leadBox.icon.toString() === "" && !missing
+        visible: !!leadBox.iconNames && leadBox.iconNames.length > 0 && leadBox.icon.toString() === ""
         names: leadBox.iconNames
-        symbolic: false
+        glyph: leadBox.lead
         size: Tokens.leadIcon
     }
     RoundedBox {

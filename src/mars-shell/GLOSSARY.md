@@ -211,6 +211,14 @@ The shape every corner has: a superellipse whose curve meets the straight edge s
 same in the shell and in Hyprland.
 _Avoid_: rounded rectangle, smooth corners, circular corners
 
+**Icon tile**:
+The squircle every app's icon is drawn in, filled by the icon itself or by a color behind it.
+_Avoid_: icon background, icon plate, icon mask
+
+**Icon color**:
+The Settings > Apps pick for app icons: Original (their own colors) or Tinted (the accent's).
+_Avoid_: icon theme, monochrome icons, icon style
+
 **Concentric**:
 Corners nested so the inner corner is the outer corner minus the gap between them, which keeps
 the two edges parallel all the way round.

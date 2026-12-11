@@ -14,6 +14,8 @@ SettingsPage {
         text: "Text editor", images: "Images", video: "Video", music: "Music", pdf: "PDF" })
     readonly property var roleKinds: ({ browser: "web pages", text: "text files", images: "images", video: "videos",
         music: "audio files" })
+    readonly property var iconColors: [{ key: "original", name: "Original" }, { key: "tinted", name: "Tinted" }]
+    readonly property HeldPick iconColor: HeldPick { inEffect: appsTopic.data.icon_color ?? "original" }
     readonly property var namedRoles: (defaultsTopic.data.roles ?? []).filter(known => roleNames[known.role] !== undefined)
 
     function setBrowser(change: var, then: var): void {
@@ -36,6 +38,18 @@ SettingsPage {
                 Switch {
                     checked: !!appsTopic.data.theme_apps
                     act: (on, done) => page.run("apps.theme_apps", { on: on }, done)
+                }
+            }
+        }
+        SettingsRow {
+            title: "Icon color"
+            sub: "Tinted app icons match the theme"
+            trail: Component {
+                Segmented {
+                    objectName: "settings.apps.icon_color"
+                    choices: page.iconColors
+                    chosen: page.iconColor.shown
+                    onPicked: key => page.iconColor.choose(key, (color, done) => page.run("apps.icon_color", { color: color }, done))
                 }
             }
         }

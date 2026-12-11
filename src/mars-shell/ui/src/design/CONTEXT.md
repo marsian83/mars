@@ -242,3 +242,32 @@ turns islands on is placed against the boxes that shape lays out, never the ones
   on FADE; a new `glass` (the material's opacity being dragged) takes effect at once, as the
   panels' does. A move of the islands at rest (an item opening) is taken at once; during a
   glide it becomes the glide's new target.
+
+## App icons
+
+`IconTheme` is the one place that turns an icon's name into a file, on the GUI thread (QIcon isn't
+safe off it), for `image://icon` and `AppIcon` alike. `IconFiles` looks through the theme's folders
+itself, by exact name: a `Scalable` drawing first, then the folder of 256 px or the smallest above
+it, else the largest. It keeps what it found and what it didn't until a theme's folder or an
+applications folder changes: a package that brings icons rewrites `icon-theme.cache` in the theme's
+folder, and an app put in a home folder brings a desktop entry. `IconTheme.revision` then moves,
+and QML passes it along only as a binding dependency. core's `launch/icon_file.rs` stays: it answers in another process,
+for a plugin that wants about 128 px.
+
+An app's picture is `image://appicon/LOOK/SMALL/SIDE/MODIFIED/FILE` (FILE in base64), drawn on the
+provider's own two threads: Qt has one image thread for everything. `AppIconShelf` keeps the latest
+4 MB of finished ones, and one it holds is named `image://keptappicon/...` instead, which Qt draws
+at once: a list whose delegates are rebuilt on each key press doesn't blink. A picture that couldn't be
+drawn is kept too, as none.
+
+- The verdict and the color behind the icon are worked out once per file and modification time,
+  on a 256 px drawing, and every size uses them. A picture up to `Tokens.appIconSmall` logical px fills at
+  least 0.8 of the tile, so a row's icon isn't a dot.
+- `original` is the finished picture. `own`, `tinted` and `tile` (no file) hold amounts, not
+  colors, for `appicon.frag`: red the light ink, green the dark ink, blue the sun's, alpha the
+  squircle; what the inks leave is the tile's.
+- `own` swaps the two colors Mars's icons are drawn in for pure red and blue before decoding, so a
+  new one must use exactly those (mars/.local/share/mars/brand/README.md); a file without both is
+  drawn as any app's.
+- A frame is a band along the edge on three sides or more, then a clear step to another even
+  color, 5 or 10 of 100 in: a framed square zoomed to fill would lose its rim to the squircle.

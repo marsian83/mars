@@ -10,8 +10,6 @@ Item {
     property bool pointed: false
     property int slotsFromPointed: 0
     readonly property bool otherPointed: slotsFromPointed !== 0
-    readonly property real glyphShare: 0.5
-    readonly property real tileCorner: 0.22
 
     implicitWidth: Tokens.dockIcon
     implicitHeight: Tokens.dockIcon
@@ -59,26 +57,10 @@ Item {
             Translate { x: pull.value }
         ]
 
-        Icon {
-            id: picture
+        AppIcon {
             anchors.fill: parent
-            visible: !missing
-            symbolic: false
             size: Tokens.dockIcon
             names: dockIcon.icon !== "" ? [dockIcon.icon] : null
-        }
-        RoundedBox {
-            anchors.fill: parent
-            visible: picture.missing
-            radius: Math.round(dockIcon.width * dockIcon.tileCorner)
-            color: Theme.alpha(Theme.fg, Tokens.fill)
-
-            Glyph {
-                anchors.centerIn: parent
-                text: Tokens.glyphApps
-                font.pixelSize: Math.round(dockIcon.width * dockIcon.glyphShare)
-                color: Theme.alpha(Theme.fg, Tokens.secondaryAlpha)
-            }
         }
     }
 

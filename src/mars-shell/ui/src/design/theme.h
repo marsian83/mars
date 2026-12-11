@@ -65,6 +65,7 @@ public:
     Q_INVOKABLE static QColor alpha(const QColor &c, double a);
     Q_INVOKABLE static QColor shade(const QColor &c, double f);
     Q_INVOKABLE static QColor mix(const QColor &a, const QColor &b, double t);
+    Q_INVOKABLE static QColor mixEvenly(const QColor &a, const QColor &b, double t);
     static QColor parse(const QString &css);
 
 Q_SIGNALS:

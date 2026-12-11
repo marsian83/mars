@@ -13,11 +13,10 @@ Item {
     implicitWidth: size
     implicitHeight: size
 
-    Icon {
+    AppIcon {
         id: icon
         anchors.fill: parent
         visible: slot.hasIcon
-        symbolic: false
         size: slot.size
         name: slot.lead && slot.lead.path ? slot.lead.path : ""
         names: slot.lead && !slot.lead.path && slot.lead.icons ? slot.lead.icons : null

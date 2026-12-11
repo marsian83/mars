@@ -9,7 +9,7 @@ QtObject {
     readonly property var sample: ({
         shown: true,
         apps: [
-            { id: "com.marslinux.files", name: "Files", icon: "system-file-manager", pinned: true, windows: [
+            { id: "com.marslinux.files", name: "Files", icon: "com.marslinux.files", pinned: true, windows: [
                 { address: "0xa1", title: "Documents", minimized: false, focused: false, stable_id: "a1", w: 1100, h: 700 }] },
             { id: "zen", name: "Zen Browser", icon: "zen-browser", pinned: true, windows: [
                 { address: "0xb1", title: "Alice's reading list", minimized: false, focused: true, stable_id: "b1", w: 1400, h: 900 },

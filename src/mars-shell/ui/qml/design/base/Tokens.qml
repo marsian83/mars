@@ -21,6 +21,17 @@ QtObject {
     readonly property Topic windowsTopic: Topic { name: "windows" }
     readonly property Topic cornersTopic: Topic { name: "corners" }
     readonly property Topic barTopic: Topic { name: "bar" }
+    readonly property Topic appsTopic: Topic { name: "apps" }
+    readonly property bool tintedAppIcons: appsTopic.data.icon_color === "tinted"
+    readonly property int appIconSmall: 24
+    readonly property real appIconTintTop: 0.34
+    readonly property real appIconTintBottom: 0.2
+    readonly property real appIconDarkShare: 0.28
+    readonly property real appIconLightShare: 0.8
+    readonly property color appIconTileTop: tintedAppIcons ? Theme.mixEvenly(Theme.bg, Theme.accent, appIconTintTop) : Theme.surface
+    readonly property color appIconTileBottom: tintedAppIcons ? Theme.mixEvenly(Theme.bg, Theme.accent, appIconTintBottom) : Theme.surface
+    readonly property color appIconLightInk: tintedAppIcons ? Theme.mix(Theme.accent, Qt.rgba(1, 1, 1, 1), appIconLightShare) : Theme.fg
+    readonly property color appIconDarkInk: Theme.mix(Theme.accent, Theme.bg, appIconDarkShare)
     readonly property var corners: cornersTopic.data
     readonly property FontLoader textFace: FontLoader { source: tokens.fileUrl(tokens.fonts.text?.file) }
     readonly property FontLoader codeFace: FontLoader { source: tokens.fileUrl(tokens.fonts.code?.file) }

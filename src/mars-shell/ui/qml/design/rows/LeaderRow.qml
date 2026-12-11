@@ -47,12 +47,12 @@ Item {
                 visible: picture.visible || markGlyph.text !== ""
                 width: Tokens.iconSize
                 height: Tokens.iconSize
-                Icon {
+                AppIcon {
                     id: picture
                     anchors.fill: parent
-                    visible: !!leader.iconNames && !missing
+                    visible: !!leader.iconNames
                     names: leader.iconNames
-                    symbolic: false
+                    glyph: leader.glyph
                     size: Tokens.iconSize
                 }
                 Glyph {

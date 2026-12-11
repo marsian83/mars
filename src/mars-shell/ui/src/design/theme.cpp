@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "core/client.h"
+#include "design/oklab.h"
 #include "design/savedlook.h"
 #include "motion/spring.h"
 
@@ -214,6 +215,11 @@ QColor Theme::mix(const QColor &a, const QColor &b, double t)
     auto lerp = [t](float x, float y) { return float(x + (y - x) * t); };
     return QColor::fromRgbF(lerp(a.redF(), b.redF()), lerp(a.greenF(), b.greenF()),
                             lerp(a.blueF(), b.blueF()), lerp(a.alphaF(), b.alphaF()));
+}
+
+QColor Theme::mixEvenly(const QColor &a, const QColor &b, double t)
+{
+    return oklab::mix(a, b, t);
 }
 
 QColor Theme::parse(const QString &css)

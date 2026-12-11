@@ -52,7 +52,6 @@ Item {
         size: header.iconSize
         source: (header.app.icon ?? "") !== "" ? header.app.icon : header.startIcon
         glyph: (header.app.glyph ?? "") !== "" ? header.app.glyph : header.startGlyph
-        ink: header.ink
     }
 
     Column {

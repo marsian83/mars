@@ -9,7 +9,7 @@ Item {
     required property string name
     property string summary
     property string kicker
-    property int iconSize: picture.rowSize
+    property int iconSize: Tokens.storeRowIcon
     property string nameRole: "strong"
     property color ink: Theme.fg
     property bool summaryError: false
@@ -26,7 +26,6 @@ Item {
         size: lockup.iconSize
         source: lockup.icon
         glyph: lockup.glyph
-        ink: lockup.ink
     }
 
     Column {

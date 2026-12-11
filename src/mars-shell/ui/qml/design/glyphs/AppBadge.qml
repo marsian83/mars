@@ -12,12 +12,11 @@ Item {
     width: Tokens.badgeLarge
     height: Tokens.badgeLarge
 
-    Icon {
+    AppIcon {
         id: picture
         anchors.fill: parent
         visible: mark.pictured
         name: mark.icon
-        symbolic: false
         size: Tokens.badgeLarge
     }
     Badge {

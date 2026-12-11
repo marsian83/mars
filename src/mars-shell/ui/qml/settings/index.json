@@ -52,6 +52,7 @@
   {"page": "bar", "title": "Workspace 0 icon", "words": ["workspace zero", "home workspace icon"]},
   {"page": "apps", "title": "Apps", "words": ["applications", "app theming"]},
   {"page": "apps", "title": "Theme apps", "words": ["app colours", "app colors", "gtk theme", "qt theme", "vs code theme", "recolour apps"]},
+  {"page": "apps", "title": "Icon color", "words": ["icon colour", "app icons", "tinted icons", "monochrome icons", "icon theme"]},
   {"page": "apps", "title": "Default apps", "words": ["default browser", "default terminal", "open with", "mail app", "file manager", "pdf viewer", "default applications", "text editor", "image viewer", "photo viewer", "video player", "music player", "file associations"]},
   {"page": "apps", "title": "Open at login", "words": ["startup apps", "autostart", "login items", "launch at login", "start at login", "run at startup", "open at startup"]},
   {"page": "apps", "title": "Mars services", "words": ["background services", "daemons", "background apps"]},

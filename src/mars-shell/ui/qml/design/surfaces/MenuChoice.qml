@@ -91,11 +91,10 @@ Item {
                     size: entry.owner.pictureSize
                     picture: choiceLead.emoji ? "" : choiceLead.picture
                 }
-                Icon {
+                AppIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !!choiceLead.iconNames && !missing
+                    visible: !!choiceLead.iconNames
                     names: choiceLead.iconNames
-                    symbolic: false
                     size: entry.owner.pictureSize
                 }
                 StatusEmoji {

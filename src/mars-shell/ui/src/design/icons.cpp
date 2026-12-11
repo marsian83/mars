@@ -1,16 +1,28 @@
 #include "icons.h"
 
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QIcon>
+#include <QJSEngine>
 #include <QSettings>
 #include <QStandardPaths>
+
+#include <chrono>
+
+#include "appiconimage.h"
+#include "appiconpicture.h"
+#include "appiconshelf.h"
+#include "keptappiconimage.h"
 
 using namespace Qt::StringLiterals;
 
 namespace {
 
 constexpr QSize kUnrequestedIconSize(64, 64);
+constexpr std::chrono::milliseconds kChangesSettle{1000};
 
 QString gtkIconThemeName()
 {
@@ -24,13 +36,6 @@ QString gtkIconThemeName()
             return name;
     }
     return u"Adwaita"_s;
-}
-
-QIcon lookup(const QString &name)
-{
-    if (name.startsWith(u'/'))
-        return QFileInfo::exists(name) ? QIcon(name) : QIcon();
-    return QIcon::fromTheme(name);
 }
 
 }
@@ -55,8 +60,8 @@ QPixmap IconProvider::requestPixmap(const QString &id, QSize *size, const QSize 
     const QString name = QUrl::fromPercentEncoding(id.toUtf8());
     const QSize want =
         requested.isValid() && !requested.isEmpty() ? requested : kUnrequestedIconSize;
-    const QIcon icon = lookup(name);
-    QPixmap pm = icon.isNull() ? QPixmap() : icon.pixmap(want);
+    const QString file = IconTheme::instance()->file(name);
+    QPixmap pm = file.isEmpty() ? QPixmap() : QIcon(file).pixmap(want);
     if (!pm.isNull() && pm.size() != want)
         pm = pm.scaled(want, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     if (size)
@@ -64,26 +69,84 @@ QPixmap IconProvider::requestPixmap(const QString &id, QSize *size, const QSize 
     return pm;
 }
 
+IconTheme::IconTheme(QObject *parent) : QObject(parent)
+{
+    m_settled.setSingleShot(true);
+    m_settled.setInterval(kChangesSettle);
+    connect(&m_settled, &QTimer::timeout, this, &IconTheme::lookAgain);
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_settled,
+            qOverload<>(&QTimer::start));
+    watch();
+}
+
+IconTheme *IconTheme::instance()
+{
+    static IconTheme *theme = new IconTheme(QCoreApplication::instance());
+    return theme;
+}
+
 IconTheme *IconTheme::create(QQmlEngine *, QJSEngine *)
 {
-    return new IconTheme;
+    QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership);
+    return instance();
 }
 
-bool IconTheme::has(const QString &name) const
+void IconTheme::watch()
 {
-    if (name.isEmpty())
-        return false;
-    if (name.startsWith(u'/'))
-        return QFileInfo::exists(name);
-    return QIcon::hasThemeIcon(name);
+    QStringList folders =
+        m_files.folders() + QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+    const QStringList watched = m_watcher.directories();
+    folders.removeIf([&watched](const QString &folder) {
+        return watched.contains(folder) || !QFileInfo(folder).isDir();
+    });
+    folders.removeDuplicates();
+    if (!folders.isEmpty())
+        m_watcher.addPaths(folders);
 }
 
-QString IconTheme::first(const QVariant &names) const
+void IconTheme::lookAgain()
 {
-    for (const QVariant &v : names.toList()) {
-        const QString n = v.toString();
-        if (has(n))
-            return n;
+    m_files.forget();
+    m_own.clear();
+    watch();
+    ++m_revision;
+    Q_EMIT revisionChanged();
+}
+
+QString IconTheme::first(const QVariant &names, int)
+{
+    for (const QVariant &listed : names.toList()) {
+        const QString name = listed.toString();
+        if (!file(name).isEmpty())
+            return name;
     }
     return {};
+}
+
+QString IconTheme::firstFile(const QVariant &names, int revision)
+{
+    return file(first(names, revision));
+}
+
+bool IconTheme::own(const QString &file, int)
+{
+    const QFileInfo info(file);
+    if (!info.fileName().startsWith(u"com.marslinux.") || info.suffix() != u"svg")
+        return false;
+    const auto known = m_own.constFind(file);
+    if (known != m_own.constEnd())
+        return *known;
+    QFile svg(file);
+    return *m_own.insert(file, svg.open(QIODevice::ReadOnly) && appicon::hasBothInks(svg.readAll()));
+}
+
+QUrl IconTheme::picture(const QString &look, const QString &file, int pixels, bool small, int) const
+{
+    const bool blank = file.isEmpty();
+    const qint64 modified = blank ? 0 : QFileInfo(file).lastModified().toMSecsSinceEpoch();
+    const QString id = AppIconAsked{look, file, modified, pixels, small}.id();
+    const bool atOnce = blank || AppIconShelf::instance().holds(id);
+    const QString provider =
+        atOnce ? KeptAppIconImageProvider::providerId() : AppIconImageProvider::providerId();
+    return QUrl(u"image://%1/%2"_s.arg(provider, id));
 }

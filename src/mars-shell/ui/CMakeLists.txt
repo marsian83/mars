@@ -140,6 +140,13 @@ qt_add_qml_module(mars-ui
         src/design/fingerprintprint.h src/design/fingerprintprint.cpp
         src/design/leveltrace.h src/design/leveltrace.cpp
         src/design/icons.h src/design/icons.cpp
+        src/design/oklab.h src/design/oklab.cpp
+        src/design/iconfile.h src/design/iconfile.cpp
+        src/design/appiconjudge.h src/design/appiconjudge.cpp
+        src/design/appiconpicture.h src/design/appiconpicture.cpp
+        src/design/appiconshelf.h src/design/appiconshelf.cpp
+        src/design/appiconimage.h src/design/appiconimage.cpp
+        src/design/keptappiconimage.h src/design/keptappiconimage.cpp
         src/design/paletteimage.h src/design/paletteimage.cpp
         src/design/blurhashimage.h src/design/blurhashimage.cpp
         src/design/osdicon.h src/design/osdicon.cpp
@@ -206,6 +213,7 @@ qt_add_shaders(mars-ui "shaders"
         shaders/edgefade.frag
         shaders/pill.frag
         shaders/tint.frag
+        shaders/appicon.frag
         shaders/round.frag
         shaders/roundmask.frag
         shaders/expand.frag
@@ -269,7 +277,7 @@ else()
     target_compile_definitions(mars-ui PRIVATE MARS_UI_RIG=0)
 endif()
 set_source_files_properties(src/core/client.cpp PROPERTIES COMPILE_DEFINITIONS MARS_UI_BUILD="${MARS_UI_BUILD}")
-set_source_files_properties(src/design/cornermath.cpp PROPERTIES COMPILE_DEFINITIONS "${corner_shape}")
+set_source_files_properties(src/design/cornermath.cpp src/design/appiconjudge.cpp PROPERTIES COMPILE_DEFINITIONS "${corner_shape}")
 file(STRINGS "${corners_file}" installer_corner_lines REGEX "^[a-z]+ = [0-9]+$")
 list(FILTER installer_corner_lines EXCLUDE REGEX "^power ")
 list(TRANSFORM installer_corner_lines REPLACE " = " "=")

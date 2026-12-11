@@ -133,3 +133,5 @@ batch's z order, so a material's vertex shader uses locations 0-6 only.
   The corner's radius is picked by the quadrant the pixel is in. The border lies inside the
   bounds as a Rectangle's does: fill cover `edgeCover(d)`, inner cover `edgeCover(d + width)`,
   out = fill * inner + border * (cover - inner), premultiplied.
+- `appicon.frag`: an app's icon from the amounts of three inks over a tile that runs from
+  `tileTop` to `tileBottom` (src/design/CONTEXT.md, "App icons").

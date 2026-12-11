@@ -317,8 +317,7 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
   whether the system is unchanged, so nothing adds that a second time.
 - `ScriptFiles`: an AUR package's build files read-only (`ReadText` in the code font), in a
   capped scroll box, with the pinned commit under them.
-- `AppIcon`: the icon file, else a neutral tile with the row's glyph (the apps glyph when none)
-  at the same size; nothing while a file loads.
+- The Store's icons are the shell's `AppIcon` by `source`, a missing one showing the row's glyph.
 - Words over art take the theme's ink that stands out on the brand colour (`bgAlt` when the
   card has none). Screenshots come through `store.shot`. `ShotPicture` is the one shot picture
   (cards and the strip): the shot's BlurHash, decoded at once at 32 px on the long side and
@@ -459,6 +458,15 @@ and no steps. With `sbctl` false (keys in, sbctl removed) it says updates won't 
 sbctl is installed again, with no button and no steps. A refusal only the reply
 carries (another session acting, one already running, no answer) and a restart that didn't
 start show the reply until the state moves.
+
+## App icons (glyphs/AppIcon)
+
+`AppIcon` is every app's icon, in one squircle, by `name`, `names` (the first the theme has) or
+`source` (a file). `Icon` is only for symbolic icons in one color. An icon nobody has is `missing`
+and shows `glyph` (the apps glyph when none) on the same tile; while one loads, the tile alone.
+`ThemeIcon` is any other theme icon (a notification's `dialog-warning`), drawn as it is. Most are
+one finished picture; Mars's own (`com.marslinux.*`) and every one in Tinted are drawn by `AppIconInk` from the inks' amounts, so a theme change only moves uniforms (`Tokens.appIcon*`).
+How an icon is fitted: src/design/CONTEXT.md, "App icons".
 
 ## The dock's parts (parts/dock)
 

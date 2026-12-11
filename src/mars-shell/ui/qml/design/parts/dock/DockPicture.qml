@@ -48,9 +48,8 @@ Item {
                 radius: frame.Concentric.largest
                 color: Theme.alpha(Theme.fg, Tokens.fill)
 
-                Icon {
+                AppIcon {
                     anchors.centerIn: parent
-                    symbolic: false
                     size: Tokens.dockIcon
                     names: tile.icon !== "" ? [tile.icon] : null
                 }

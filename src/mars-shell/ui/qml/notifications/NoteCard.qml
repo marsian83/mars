@@ -59,8 +59,10 @@ Swipe {
                 x: card.padLeft
                 y: card.padTop
                 width: 40
-                height: picture.visible ? 40 : appIcon.visible ? 32 : bell.implicitHeight
-                readonly property string iconName: card.note && card.note.icons ? IconTheme.first(card.note.icons) : ""
+                height: picture.visible ? 40 : appIcon.visible || themeIcon.visible ? lead.iconSize : bell.implicitHeight
+                readonly property string iconName: card.note && card.note.icons ? IconTheme.first(card.note.icons, IconTheme.revision) : ""
+                readonly property bool iconIsApp: !!card.note && !!card.note.icon_is_app
+                readonly property int iconSize: 32
                 RoundImage {
                     id: picture
                     visible: !!card.note && !!card.note.picture && status !== Image.Error
@@ -68,17 +70,23 @@ Swipe {
                     height: 40
                     source: card.note && card.note.picture ? "file://" + card.note.picture : ""
                 }
-                Icon {
+                AppIcon {
                     id: appIcon
-                    visible: !picture.visible && lead.iconName !== ""
+                    visible: !picture.visible && lead.iconIsApp && lead.iconName !== ""
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: lead.iconName
-                    symbolic: false
-                    size: 32
+                    size: lead.iconSize
+                }
+                ThemeIcon {
+                    id: themeIcon
+                    visible: !picture.visible && !lead.iconIsApp && lead.iconName !== ""
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    name: lead.iconIsApp ? "" : lead.iconName
+                    size: lead.iconSize
                 }
                 Glyph {
                     id: bell
-                    visible: !picture.visible && !appIcon.visible
+                    visible: !picture.visible && !appIcon.visible && !themeIcon.visible
                     width: 40
                     text: Tokens.glyphBell
                     font.pixelSize: Tokens.bellGlyph

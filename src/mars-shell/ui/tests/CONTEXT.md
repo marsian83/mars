@@ -37,6 +37,15 @@ Checks and measurements.
   CMakeLists.txt's `corner_shape` and theme/corners.toml's `power`: `python3 -I tests/cornercheck.py`. Rows may differ by 1 px:
   the region is whole pixels, and the flattest row's area and its centre differ by more than half.
 
+## App icons
+
+- `iconcheck.cpp`: what the judge (src/design/appiconjudge.cpp) decides for drawn shapes, and the
+  pictures made from it: `c++ -O2 -std=c++20 -fPIC -DCORNER_POWER=4.0 -Isrc tests/iconcheck.cpp
+  src/design/appiconjudge.cpp src/design/appiconpicture.cpp src/design/oklab.cpp
+  $(pkg-config --cflags --libs Qt6Gui) -o IC && ./IC
+  ../../../mars/.local/share/icons/hicolor/scalable/apps` (the folder of Mars's own icons, each of
+  which must hold both inks).
+
 ## Measurements (rerun when the host, PanelSlot or a panel's model changes)
 
 - `panelmem.py`: smaps_rollup PSS and private (clean + dirty) at 1 s (bar only, before the warm
