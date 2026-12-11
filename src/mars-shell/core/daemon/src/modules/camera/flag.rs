@@ -29,6 +29,10 @@ impl Flag {
 
     #[must_use]
     pub(super) fn unchosen(self, kind: CameraKind) -> bool {
-        self.cores_default().unwrap_or(kind != CameraKind::Usb)
+        match self {
+            Flag::Mirror => false,
+            Flag::Effects => kind != CameraKind::Usb,
+            Flag::Framing => kind == CameraKind::Builtin,
+        }
     }
 }

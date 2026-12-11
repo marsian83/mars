@@ -285,8 +285,8 @@ from the defaults (no file at all when none do); the camera's stream gets the pa
 and applies changes at once (a removed file too), except `fps` (and `effects`, and `framing` where
 Auto framing can run, on a USB camera, which change the mode it captures), which restart it as above. Names and ranges are checked against the table below
 (`settings` in `camera.h`, which both programs read) before anything is written; `effects` is
-0|1, by default 1 for the built-in camera and linked devices, 0 for USB, as is `framing` (Auto
-framing). Effects off sets every picture setting to neutral and Auto framing off (the sensor's turn and a phone's rotation stay). Missing keys
+0|1, by default 1 for the built-in camera and linked devices, 0 for USB; `framing` (Auto
+framing) is 1 only for the built-in camera, the one that can't be aimed. Effects off sets every picture setting to neutral and Auto framing off (the sensor's turn and a phone's rotation stay). Missing keys
 are neutral. A camera's file is touched whenever the camera is found; a linked device's file
 unseen for 30 days goes (at start and when a new linked camera comes), and past 64 of them
 the oldest go.
@@ -350,7 +350,7 @@ The keys of each camera's settings file (above). "camera" rows are the built-in 
 | `shadows` | -100–100 | 0 | camera | icamerasrc `wdr-level` 0–200 |
 | `warmth` | -100–100 | 0 | camera | 0: auto white balance; else `awb-mode=cct_range` around 4000 K + 15 K per step (Settings offers -100 cool, 50 warm, 100 extra warm) |
 | `mirror` | 0–1 | 0 | stream | flips left to right (the turn the picture takes anyway), live |
-| `framing` | 0–1 | 1 (USB 0) | stream | Auto framing (below), live (a USB camera restarts) |
+| `framing` | 0–1 | 1 (linked and USB 0) | stream | Auto framing (below), live (a USB camera restarts) |
 | `saturation` | 0–200 | 100 | look | |
 | `contrast` | 50–150 | 100 | look | |
 | `brightness` | -50–50 | 0 | look | |

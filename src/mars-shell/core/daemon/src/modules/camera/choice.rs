@@ -127,6 +127,10 @@ mod tests {
         assert!(!choice.flag(Flag::Effects, CameraKind::Usb));
         assert!(!choice.flag(Flag::Framing, CameraKind::Builtin));
         assert!(!choice.flag(Flag::Mirror, CameraKind::Builtin));
+        let unchosen = Choice::default();
+        assert!(unchosen.flag(Flag::Framing, CameraKind::Builtin));
+        assert!(!unchosen.flag(Flag::Framing, CameraKind::Link));
+        assert!(!unchosen.flag(Flag::Framing, CameraKind::Usb));
         assert!(!choice.flag(Flag::Mirror, CameraKind::Usb));
     }
 }

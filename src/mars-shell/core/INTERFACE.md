@@ -724,8 +724,8 @@ Glyphs are sent as Nerd Font code points.
   values and `fps`), `order` (preset names as arranged; names missing from it follow, built-ins
   first in their own order, then own ones by name); per camera `[camera.cameras."KEY"]`:
   `preset` (a name; absent = `Natural`; "" once its preset was forgotten), `fps`, `mirror`,
-  `effects` and `framing` (Auto framing; absent: the service's default, on for the builtin
-  camera and phones, off for USB), `[...values]` (integers). Values missing read as neutral, out of range as clamped.
+  `effects` and `framing` (Auto framing; absent: the service's default, effects on for all
+  but USB, framing for the builtin camera alone), `[...values]` (integers). Values missing read as neutral, out of range as clamped.
   The old flat `preset`, `fps`, `mirror`, `effects`, `[camera.values]` move, once, to the builtin
   camera (else the selected one, else the first; unless it has a table) in one write that removes
   them. An old `selected` goes to the service as `select` once its camera is in a snapshot, and
@@ -757,7 +757,7 @@ Glyphs are sent as Nerd Font code points.
     "failed"), else null.
   - `preset`, `edited`, `values`, `fps`, `flags` are the selected camera's. `flags`: the
     choices of `mirror` (never chosen: off), `effects` and `framing` (never chosen: the service's
-    default for the camera's kind, on for builtin and link, off for usb); `{}` with no camera. They are
+    default for the camera's kind: effects on for all but usb, framing for builtin alone); `{}` with no camera. They are
     choices: the camera's own `effects` and `framing` say what runs. `preset`: the
     chosen one while it exists, `edited` when the values or fps differ from it; else the first
     preset (arranged order) with exactly these values and fps (`edited` false); else null

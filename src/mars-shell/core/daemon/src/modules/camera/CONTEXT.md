@@ -44,15 +44,15 @@ one `ok` (`ok\t0|1`, the off value, for `on`/`off`) / `err\tWORDS` line.
   them; only a camera the service took them for counts as sent (a refused or failed `set` makes it
   unsent again, so the next snapshot sends it again), and a camera that leaves is forgotten. Core
   doesn't follow logind: a session that becomes active again is caught by the reconnection (the
-  service refuses an inactive one, so at most 5 s late) or by that retry. A camera with no table is left at the service's defaults (effects and Auto framing on for the
-  builtin camera and phones, off for USB).
+  service refuses an inactive one, so at most 5 s late) or by that retry. A camera with no table is left at the service's defaults (effects on for the
+  builtin camera and phones, Auto framing for the builtin camera alone).
 - Mirror, Effects and Auto framing are the per-camera flags (`flag.rs`, the one list): one word
   each for the settings.toml key, the `set` field, the `camera.set` argument and the topic's
   `flags`; settings.toml's reader takes every boolean in a camera's table and leaves the meaning
   to `Flag`. Mirror has core's own default (off for every kind), so it is always written and
   always sent (`mirror=0|1`, as services before the flag list expect). Effects and Auto framing
   are the service's: with no choice they are neither written nor sent, and shown as the service's
-  default for the camera's kind (on for the builtin camera and phones, off for USB);
+  default for the camera's kind (Effects on for all but USB, Auto framing for the builtin alone);
   `Flag::unchosen` must follow the service's own.
 - Whether Auto framing runs comes from the service: the 10th field of its `camera` line, the
   effective state (`on`, `off` (also while effects are off), `unavailable` while the stream

@@ -109,7 +109,14 @@ static inline int setting_index(const char *name)
 
 static inline double setting_default(int k, enum kind kind)
 {
-	return k == SETTING_EFFECTS || k == SETTING_FRAMING ? kind != USB : settings[k].neutral;
+	switch (k) {
+	case SETTING_EFFECTS:
+		return kind != USB;
+	case SETTING_FRAMING:
+		return kind == BUILTIN;
+	default:
+		return settings[k].neutral;
+	}
 }
 
 static inline void read_settings(const char *path, enum kind kind, double *values, bool *have)
