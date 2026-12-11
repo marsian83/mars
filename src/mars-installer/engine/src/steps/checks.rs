@@ -396,7 +396,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             ],
             EspPlace::Windows { .. } => vec![uki.as_str(), boot_files::SYSTEMD_BOOT_SIGNED],
         };
-        let esp_path = format!("SYSTEMD_ESP_PATH={}", layout::ESP_MOUNT_POINT);
+        let esp_path = format!("SYSTEMD_ESP_PATH={}", self.disk.esp.boot_mount_point());
         let mut args = vec![esp_path.as_str(), SBCTL, "--json", "verify"];
         args.extend(&required);
         let output = self
