@@ -3,6 +3,7 @@ use serde_json::Value;
 use crate::mailbox::CmdError;
 
 const ON_NEEDED: &str = "on: true or false";
+const LENS_NEEDED: &str = "lens: a lens the device has";
 const ID_NEEDED: &str = "id: a transfer's id";
 const THE_LAPTOP: &str = "";
 
@@ -11,6 +12,7 @@ pub(super) enum Switch {
     Display { key: String, on: bool },
     Speaker { key: String, on: bool },
     CameraOffered { key: String, on: bool },
+    CameraLens { key: String, lens: String },
     MicrophoneSource(String),
     CancelTransfer(u64),
 }
@@ -20,6 +22,7 @@ pub(super) fn switch_for(verb: &str, args: &Value) -> Option<Result<Switch, CmdE
         "link.extend" => keyed(args).map(|(key, on)| Switch::Display { key, on }),
         "link.sound" => keyed(args).map(|(key, on)| Switch::Speaker { key, on }),
         "link.webcam" => keyed(args).map(|(key, on)| Switch::CameraOffered { key, on }),
+        "link.lens" => lens(args).map(|(key, lens)| Switch::CameraLens { key, lens }),
         "link.microphone" => keyed(args).map(|(key, on)| Switch::MicrophoneSource(source(key, on))),
         "link.cancel_transfer" => args
             .get("id")
@@ -44,6 +47,16 @@ pub(super) fn on(args: &Value) -> Result<bool, CmdError> {
 fn keyed(args: &Value) -> Result<(String, bool), CmdError> {
     let key = super::send::key(args)?.to_string();
     Ok((key, on(args)?))
+}
+
+fn lens(args: &Value) -> Result<(String, String), CmdError> {
+    let key = super::send::key(args)?.to_string();
+    let lens = args
+        .get("lens")
+        .and_then(Value::as_str)
+        .filter(|lens| !lens.is_empty())
+        .ok_or_else(|| CmdError::bad_request(LENS_NEEDED.into()))?;
+    Ok((key, lens.to_string()))
 }
 
 #[cfg(test)]
@@ -82,6 +95,13 @@ mod tests {
             }
         );
         assert_eq!(
+            switched("link.lens", &json!({"key": "k", "lens": "back"})),
+            Switch::CameraLens {
+                key: "k".into(),
+                lens: "back".into()
+            }
+        );
+        assert_eq!(
             switched("link.microphone", &on),
             Switch::MicrophoneSource("k".into())
         );
@@ -102,6 +122,8 @@ mod tests {
         let refused = switch_for("link.extend", &json!({"on": true})).unwrap();
         assert_eq!(refused.unwrap_err().code, "bad_request");
         let refused = switch_for("link.webcam", &json!({"on": true})).unwrap();
+        assert_eq!(refused.unwrap_err().code, "bad_request");
+        let refused = switch_for("link.lens", &json!({"key": "k", "lens": ""})).unwrap();
         assert_eq!(refused.unwrap_err().code, "bad_request");
         assert!(switch_for("link.pair", &json!({})).is_none());
     }

@@ -8,6 +8,7 @@ use super::devices::Device;
 use super::info::Info;
 
 pub(super) const DEVICES_TOPIC: &str = "link.devices";
+pub(super) const LENSES_TOPIC: &str = "link.lenses";
 const APP_TOO_OLD: &str = "app";
 const NO_ROUTE: &str = "route";
 const CONTROLS: [&str; 5] = ["sound", "webcam", "microphone", "pointer", "extend"];
@@ -34,6 +35,13 @@ impl Seen<'_> {
     fn last_linked(&self, device: &Device) -> Option<u64> {
         self.info.get(&device.key).and_then(Info::last_linked)
     }
+}
+
+pub(super) fn lenses_json(rows: &[CameraRow]) -> Value {
+    rows.iter()
+        .filter(|(_, state, ..)| state != CAMERA_WITHHELD)
+        .map(|(key, _, _, lens, lenses)| (key.clone(), json!({"lens": lens, "lenses": lenses})))
+        .collect()
 }
 
 pub(super) fn withheld_cameras(rows: Vec<CameraRow>) -> Vec<String> {

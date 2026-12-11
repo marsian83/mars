@@ -158,6 +158,10 @@ impl Service {
             .await
     }
 
+    pub async fn set_camera_lens(&self, key: &str, lens: &str) -> Result<(), CallError> {
+        self.call("SetCameraLens", &(key, lens), ANSWER_LIMIT).await
+    }
+
     pub async fn microphone_source(&self) -> Result<String, CallError> {
         self.call("MicrophoneSource", &(), ANSWER_LIMIT).await
     }

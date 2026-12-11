@@ -9,7 +9,7 @@ use super::device_kind::{self, DeviceKind};
 use super::devices::Device;
 use super::info::{self, Info};
 use super::linking::{NOT_RUNNING, refused};
-use super::panel::{self, CameraRow, DEVICES_TOPIC, Seen};
+use super::panel::{self, CameraRow, DEVICES_TOPIC, LENSES_TOPIC, Seen};
 use super::send::{self, Delivery, Offered};
 use super::service::Service;
 use super::switches::{self, Switch};
@@ -114,8 +114,10 @@ impl Reach {
         self.info.clear();
         self.cameras_withheld = None;
         self.microphone.clear();
+        self.ctx.state(LENSES_TOPIC, json!({}));
         if present {
             self.ask_transfers();
+            self.cameras_changed();
             if self.shown {
                 self.ask_panel();
             }
@@ -150,13 +152,11 @@ impl Reach {
     }
 
     pub(super) fn cameras_changed(&self) {
-        if self.shown {
-            let owner = self.owner;
-            self.ask(move |service| async move {
-                let rows = service.cameras().await;
-                Came::Cameras { owner, rows }
-            });
-        }
+        let owner = self.owner;
+        self.ask(move |service| async move {
+            let rows = service.cameras().await;
+            Came::Cameras { owner, rows }
+        });
     }
 
     pub(super) fn arrangement_changed(&self) {
@@ -217,7 +217,6 @@ impl Reach {
             }
         });
         self.info_changed();
-        self.cameras_changed();
         self.ask(|service| async move { Came::Microphone(service.microphone_source().await) });
     }
 
@@ -254,6 +253,7 @@ impl Reach {
         }
         match rows {
             Ok(rows) => {
+                self.ctx.state(LENSES_TOPIC, panel::lenses_json(&rows));
                 self.cameras_withheld = Some(panel::withheld_cameras(rows));
                 self.publish_panel();
             }
@@ -429,6 +429,10 @@ impl Reach {
             Switch::CameraOffered { key, on } => {
                 named(&key)?;
                 Box::pin(async move { done(service.set_camera_offered(&key, on).await) })
+            }
+            Switch::CameraLens { key, lens } => {
+                named(&key)?;
+                Box::pin(async move { done(service.set_camera_lens(&key, &lens).await) })
             }
             Switch::MicrophoneSource(key) => {
                 if !key.is_empty() {

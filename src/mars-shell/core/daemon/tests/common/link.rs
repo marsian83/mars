@@ -277,6 +277,10 @@ impl LinkIface {
         self.called(format!("SetCameraOffered {device} {on}"));
     }
 
+    fn set_camera_lens(&self, device: &str, lens: &str) {
+        self.called(format!("SetCameraLens {device} {lens}"));
+    }
+
     fn cameras(&self) -> fdo::Result<Vec<CameraRow>> {
         self.state
             .lock()

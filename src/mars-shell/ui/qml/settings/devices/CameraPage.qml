@@ -8,6 +8,10 @@ SettingsPage {
     readonly property var cameras: camera.cameras ?? []
     readonly property var selected: cameras.find(entry => entry.key === camera.selected) ?? null
     readonly property bool hasCamera: selected !== null
+    readonly property string linkedPrefix: "link:"
+    readonly property string linkedDevice: selected?.kind === "link" ? selected.key.slice(linkedPrefix.length) : ""
+    readonly property var linkedLens: lensesTopic.data[linkedDevice] ?? null
+    readonly property var lensNames: ({ "front": "Front", "back": "Back" })
     readonly property bool effectsOn: !!selected?.effects
     readonly property string framing: selected?.framing ?? "off"
     readonly property var flags: camera.flags ?? ({})
@@ -56,6 +60,7 @@ SettingsPage {
         return preview.showing ? "" : "Starting the camera…"
     }
     Topic { id: cameraTopic; name: "camera" }
+    Topic { id: lensesTopic; name: page.linkedDevice !== "" ? "link.lenses" : "" }
     aside: Menu { id: pageMenu }
 
     component ValueRow: SliderRow {
@@ -110,6 +115,17 @@ SettingsPage {
                     choices: page.cameras.map(entry => ({ key: entry.key, name: entry.name }))
                     chosen: page.selected?.key ?? null
                     act: (key, done) => page.runFor("camera.select", "camera.select", { key: key }, done)
+                }
+            }
+        }
+        SettingsRow {
+            visible: (page.linkedLens?.lenses.length ?? 0) > 1
+            title: "Lens"
+            below: Component {
+                PillRow {
+                    choices: (page.linkedLens?.lenses ?? []).map(lens => ({ key: lens, name: page.lensNames[lens] ?? lens }))
+                    chosen: page.linkedLens?.lens ?? null
+                    act: (lens, done) => page.runFor("link.lens", "link.lens", { key: page.linkedDevice, lens: lens }, done)
                 }
             }
         }

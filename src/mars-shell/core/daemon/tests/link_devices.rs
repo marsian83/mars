@@ -89,6 +89,7 @@ fn the_panels_commands_become_the_services_calls() {
     call("link.sound", json!({"key": "phone-key", "on": true})).unwrap();
     call("link.webcam", json!({"key": "phone-key", "on": true})).unwrap();
     call("link.webcam", json!({"key": "phone-key", "on": false})).unwrap();
+    call("link.lens", json!({"key": "phone-key", "lens": "back"})).unwrap();
     call("link.microphone", json!({"key": "phone-key", "on": true})).unwrap();
     assert_eq!(
         fake.calls(),
@@ -99,6 +100,7 @@ fn the_panels_commands_become_the_services_calls() {
             "SetSpeaker phone-key true",
             "SetCameraOffered phone-key true",
             "SetCameraOffered phone-key false",
+            "SetCameraLens phone-key back",
             "SetMicrophoneSource phone-key|",
         ]
     );
@@ -241,4 +243,28 @@ fn the_panels_webcam_is_off_until_the_service_answers_and_on_for_a_device_with_n
     );
     rt.block_on(fake.set_cameras(vec![withheld]));
     eventually(LONG_WAIT, || phone()["webcam"] == false);
+}
+
+#[test]
+fn a_devices_lenses_are_told_while_no_panel_is_shown() {
+    let bus = Bus::start(BusKind::Session);
+    let rt = runtime();
+    let fake = rt.block_on(Fake::start(&bus.address, phone_and_tablet("wifi")));
+    let core = link_core(&bus);
+    eventually(LONG_WAIT, || {
+        snap(&core.socket(), "link.bar")["glyph"] == "phone"
+    });
+    let row = |key: &str, state: &str| {
+        (
+            key.to_string(),
+            state.to_string(),
+            String::new(),
+            "front".to_string(),
+            vec!["back".to_string(), "front".to_string()],
+        )
+    };
+    let rows = vec![row("phone-key", "ready"), row("tab-key", "withheld")];
+    rt.block_on(fake.set_cameras(rows));
+    let told = json!({"phone-key": {"lens": "front", "lenses": ["back", "front"]}});
+    eventually(LONG_WAIT, || snap(&core.socket(), "link.lenses") == told);
 }

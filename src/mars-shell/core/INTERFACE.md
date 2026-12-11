@@ -1174,6 +1174,9 @@ Glyphs are sent as Nerd Font code points.
   `Format.bytesOf(done, total)`), then `ended` (`Format.recent`). `ended`: when core first saw
   the row finished, null while it runs. `path`: where a received `done` file (or folder) was
   saved, null for every other row.
+- State `link.lenses`: `{KEY: {lens, lenses: [s]}}`, the camera of every linked device that offers
+  one, by the device's key: `lens` the one in use ("front"|"back"), `lenses` those it has. Kept
+  while no panel is shown, for Settings > Camera.
 - State `drag {active: b, sendable: b, what: "files"|"url"|"text"|null, image: b, x: f?, y: f?}`
   (hypr module, from the mars-drag plugin; nothing happens between drags). `x, y`: the pointer
   in the global layout's logical px from `marsdrag>>move` (null until the first move of this
@@ -1187,7 +1190,8 @@ Glyphs are sent as Nerd Font code points.
     (several files) and `SendFiles` of the pick; `{}` when cancelled. `bad_request` when nothing
     in it can be sent; `failed` "NAME isn't connected" or the service's words. No timeout.
   - `link.extend {key, on}` (`SetDisplay`), `link.sound {key, on}` (`SetSpeaker`),
-    `link.webcam {key, on}` (`SetCameraOffered(key, on)`), `link.microphone {key, on}`
+    `link.webcam {key, on}` (`SetCameraOffered(key, on)`), `link.lens {key, lens}`
+    (`SetCameraLens`, kept per device; a running camera switches at once), `link.microphone {key, on}`
     (`SetMicrophoneSource(key or "")`). The pointer has no `link` verb: it is
     `arrangement.device {id, pointer}`.
   - `link.cancel_transfer {id}`: `CancelTransfer`; `not_found` unless it is running.

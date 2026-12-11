@@ -29,7 +29,7 @@ use crate::modules::idle;
 use crate::modules::settings::SettingsWindow;
 use bar::BAR_TOPIC;
 use linking::{Linking, SOUND_TOPIC, TOPIC};
-use panel::DEVICES_TOPIC;
+use panel::{DEVICES_TOPIC, LENSES_TOPIC};
 use reach::Reach;
 use service::{Service, Signals};
 
@@ -49,6 +49,7 @@ impl Module for Link {
             (SOUND_TOPIC.into(), Kind::State),
             (BAR_TOPIC.into(), Kind::State),
             (DEVICES_TOPIC.into(), Kind::State),
+            (LENSES_TOPIC.into(), Kind::State),
         ]
     }
 
