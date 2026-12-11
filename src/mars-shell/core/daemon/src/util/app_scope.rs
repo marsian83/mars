@@ -25,7 +25,7 @@ use zbus::zvariant::Value;
 use super::desktop;
 use super::icon_rect::IconRect;
 use super::random_hex;
-use super::user_manager::ScopeError;
+use super::user_manager::JobError;
 use super::user_manager::UserManager;
 
 pub const APP_SLICE: &str = "app-graphical.slice";
@@ -72,7 +72,7 @@ pub enum AppStartError {
     #[error(transparent)]
     Start(#[from] io::Error),
     #[error("{0}")]
-    Scope(#[from] ScopeError),
+    Scope(#[from] JobError),
 }
 
 impl AppScope {

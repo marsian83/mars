@@ -55,6 +55,10 @@ struct Window {
 
 impl Window {
     fn start(allowing: bool) -> Window {
+        Window::start_with(allowing, &[])
+    }
+
+    fn start_with(allowing: bool, more_env: &[(&str, &str)]) -> Window {
         let root = scratch();
         let data = root.join("data");
         let config = root.join("config");
@@ -73,15 +77,14 @@ impl Window {
         if !allowing {
             args.extend(["--profile", "dev"]);
         }
-        let core = Core::start_with(
-            &args,
-            &[
-                ("XDG_DATA_HOME", data.to_str().unwrap()),
-                ("XDG_CONFIG_HOME", config.to_str().unwrap()),
-                ("XDG_RUNTIME_DIR", run.to_str().unwrap()),
-                ("PATH", bin.to_str().unwrap()),
-            ],
-        );
+        let mut env = vec![
+            ("XDG_DATA_HOME", data.to_str().unwrap()),
+            ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+            ("XDG_RUNTIME_DIR", run.to_str().unwrap()),
+            ("PATH", bin.to_str().unwrap()),
+        ];
+        env.extend_from_slice(more_env);
+        let core = Core::start_with(&args, &env);
         let cache = core.dir.join("cache").join("mars-dictate");
         Window {
             core,
@@ -318,6 +321,7 @@ fn an_observing_core_lists_but_changes_nothing() {
         ("dictate.copy", json!({"text": "x"})),
         ("dictate.turn_off", json!({})),
         ("dictate.retest", json!({})),
+        ("dictate.set_up_gpu", json!({})),
     ];
     for (verb, args) in calls_made {
         let refused = window.call(verb, args).unwrap_err();
@@ -374,4 +378,66 @@ fn setting_up_shows_the_install_and_ready_once_it_is() {
     eventually(LONG_WAIT, || {
         window.topic("dictate.setup")["cleanup_off"].is_null()
     });
+}
+
+struct GpuMachine {
+    window: Window,
+    packages: PathBuf,
+}
+
+impl GpuMachine {
+    fn start(allowing: bool) -> GpuMachine {
+        let system = scratch();
+        let card = system.join("sys/class/drm/card0/device");
+        fs::create_dir_all(&card).unwrap();
+        fs::write(card.join("vendor"), "0x8086\n").unwrap();
+        fs::write(card.join("device"), "0x7d55\n").unwrap();
+        let packages = system.join("var/lib/pacman/local");
+        fs::create_dir_all(&packages).unwrap();
+        let window = Window::start_with(allowing, &[("MARS_SYSROOT", system.to_str().unwrap())]);
+        fs::write(window.data.join("ready"), "").unwrap();
+        GpuMachine { window, packages }
+    }
+
+    fn gpu_support(&self) -> Value {
+        self.window.topic("dictate.setup")["gpu_support"].clone()
+    }
+
+    fn install_runtime(&self) {
+        fs::create_dir_all(self.packages.join("intel-compute-runtime-26.40.40196.8-1")).unwrap();
+        fs::create_dir_all(self.packages.join("ocl-icd-2.3.3-1")).unwrap();
+    }
+}
+
+#[test]
+fn gpu_support_is_read_again_when_packages_change() {
+    let machine = GpuMachine::start(false);
+    let mut follower = machine.window.core.client(Role::Ctl);
+    follower.sub(&["dictate.setup"]).unwrap().unwrap();
+    eventually(LONG_WAIT, || machine.gpu_support()["state"] == "missing");
+    machine.install_runtime();
+    eventually(LONG_WAIT, || machine.gpu_support().is_null());
+    assert_eq!(machine.window.topic("dictate.setup")["state"], "ready");
+}
+
+#[test]
+fn an_arrived_runtime_whose_install_run_fails_offers_to_try_again() {
+    let machine = GpuMachine::start(true);
+    let mut follower = machine.window.core.client(Role::Ctl);
+    follower.sub(&["dictate.setup"]).unwrap().unwrap();
+    eventually(LONG_WAIT, || machine.gpu_support()["state"] == "missing");
+    let refused = machine
+        .window
+        .call("dictate.set_up_gpu", json!({}))
+        .unwrap_err();
+    assert!(refused.starts_with("unavailable"), "{refused}");
+    machine.install_runtime();
+    eventually(LONG_WAIT, || machine.gpu_support()["state"] == "failed");
+    assert_eq!(
+        machine
+            .window
+            .call("dictate.set_up_gpu", json!({}))
+            .unwrap(),
+        json!({})
+    );
 }

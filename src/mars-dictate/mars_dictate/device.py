@@ -1,7 +1,8 @@
 """Where the models run, and whether this machine is quick enough for cleanup.
 
 Speech to text runs on the GPU when OpenVINO finds one, and on the CPU otherwise: OpenVINO
-reaches only Intel GPUs, and of those only Gen12 and newer with the runtime Mars installs.
+reaches only Intel GPUs, and of those only Gen12 and newer with Intel's compute runtime, which
+the Dictation window offers to install.
 A 2-core i5-7Y54 hears a sentence in a third of the time it took to say, every word right,
 so every machine gets speech to text.
 

@@ -41,6 +41,11 @@
   (`dictate.pill`, `dictate.level`); the springs and the painting are `design/parts/voice/VoicePill.qml`.
 - The Dictation window binds to `dictate.history` (rows carry `day`, `sub`, `icons`),
   `dictate.words`, `dictate.snippets` and `dictate.settings`.
+- Its Settings tab opens with GPU support (`dictate/GpuSupport.qml`) while
+  `dictate.setup.gpu_support` is set: Install is a PlanFlow with `jobTitles: ["GPU support"]`;
+  core sees the packages arrive and runs the setup itself, so the window sends nothing after
+  the job. `failed` offers Try Again (`dictate.set_up_gpu`). Its flow is `seeing` only while the
+  Settings tab is current in a shown, ready window.
 
 ## Quirks kept on purpose
 

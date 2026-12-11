@@ -2832,7 +2832,8 @@ GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinent
   `held: {version, also: [{name, version}]}` (else null): `version` the one it installs, `also`
   the other skipped packages it needs, named as targets too, versions as people see them. Its job
   updates the system with them all, then ends their holds. `store.plan {kind: packages, title,
-  install: [name] | remove: [name]}` plans named packages (Settings > Drivers): its plan's `kind`
+  install: [name] | remove: [name]}` plans named packages (Settings > Drivers, Dictation's GPU
+  support): its plan's `kind`
   is `install` or `remove`, and an install is always `system_first`.
 - State `store.installed {count, updates: {count, apps, system, bytes, restart}, held: {apps,
   system}, summary}` (`updates`, the badge and Update all count only real updates; `held` counts
@@ -3453,14 +3454,28 @@ GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinent
   is watched only while someone follows the topic. Also `cleanup_off: s|null`, only when
   `ready`: why cleanup is off on this machine ("too slow on this machine (about 17 s a
   correction)"), from `~/.local/share/mars-dictate/cleanup-off`, which the dictation daemon
-  writes while it is.
+  writes while it is. And `gpu_support: {state: "missing"|"setting_up"|"failed", packages: [s],
+  share: f|null}|null`, only when `ready`, on a machine with a Gen12-or-newer Intel GPU (a
+  `/sys/class/drm/cardN` bound to the `xe` driver, or of vendor 0x8086 with a device id on the
+  fixed list of Gen12-and-newer ones). `missing`: one of `packages` (`intel-compute-runtime`,
+  `ocl-icd`) isn't installed, so dictation runs on the processor and the window offers Install
+  (`store.plan {kind: packages, title: "GPU support", install: packages}`). Once they are (from
+  the window, the Store or a terminal: pacman's local database is watched while the topic is
+  followed and dictation is ready), core runs `mars-dictate-install.service` (after a run already
+  going ends, once more) and it reads `setting_up` until systemd says that run ended: it
+  compiles for the GPU (and may download the cleanup model again, `share` as above) and restarts
+  the daemon (an observing core runs nothing and shows null). `failed`: that run didn't end
+  well, until the runtime goes or the `dictation` switch moves (turning it on runs the install
+  again). Read when the topic gains a follower while dictation is ready, not at start.
 - `dictate.turn_on {}`: `unavailable` when `unsupported`; otherwise switches the `dictation`
   feature on (`activity.feature`, which enables and starts `mars-dictate-install.service`),
   answering `{}` once it has, or its error. `dictate.turn_off {}`: switches it off (the install
   unit stops, ending a download part way). Both act. `dictate.switched {}` is Activity's word
   that the switch moved. `dictate.retest {}` runs `mars-dictate retest` (cleanup's speed is
   measured again, and its model downloaded again if it was deleted), answering `{}` once it
-  ran or `failed` with what it printed; acting.
+  ran or `failed` with what it printed; acting. `dictate.set_up_gpu {}` (acting): runs the
+  install unit again after `gpu_support` reads `failed` (Try Again), answering `{}` once it is
+  `setting_up`; `unavailable` in any other state.
 
 ### 3.24 `inbox` (bridge to the separate Rust daemons)
 - Owns: discovery of `org.mars.Inbox.*` (`ListNames` + `NameOwnerChanged`, Demo hidden unless the

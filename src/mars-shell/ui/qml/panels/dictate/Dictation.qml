@@ -39,6 +39,7 @@ AppWindow {
     readonly property bool setupKnown: setupTopic.ready
     readonly property bool ready: setupKnown && setupTopic.data.state === "ready"
     readonly property string cleanupOff: setupTopic.data.cleanup_off ?? ""
+    readonly property var gpuSupport: setupTopic.data.gpu_support ?? null
     readonly property var settings: settingsTopic.data
     readonly property var history: historyTopic.list
     readonly property var words: wordsTopic.list
@@ -237,6 +238,7 @@ AppWindow {
                 below: topBar.height
                 windowWidth: win.width
                 windowHeight: win.height
+                GpuSupport { id: gpuSupportPart; gpu: win.gpuSupport; seeing: win.shown && win.ready && settingsPage.current }
                 Repeater {
                     model: win.switches
                     Column {
@@ -244,7 +246,7 @@ AppWindow {
                         required property var modelData
                         required property int index
                         width: settingsPage.width
-                        Header { first: section.index === 0; text: section.modelData[0] }
+                        Header { first: section.index === 0 && !gpuSupportPart.visible; text: section.modelData[0] }
                         Group {
                             width: parent.width
                             Repeater {

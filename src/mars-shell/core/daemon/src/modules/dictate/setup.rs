@@ -2,15 +2,23 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::mpsc::UnboundedSender;
+use tokio::time::Instant;
 
+use super::gpu_runtime::{self, GpuRuntime, RunEnd, SetUp};
+use super::install_unit::{self, UserInstallUnit};
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::Ctx;
 use crate::modules::activity;
+use crate::util;
 use crate::util::inotify::{self, Event, Inotify};
+use crate::util::installed_package;
 use crate::util::memory_info::MemoryBytes;
+use crate::util::user_manager::JobError;
 use crate::util::xdg;
 
 pub(super) const TOPIC: &str = "dictate.setup";
@@ -19,6 +27,7 @@ pub(super) const TURN_ON: &str = "dictate.turn_on";
 pub(super) const TURN_OFF: &str = "dictate.turn_off";
 pub(super) const SWITCHED: &str = "dictate.switched";
 pub(super) const RETEST: &str = "dictate.retest";
+pub(super) const SET_UP_GPU: &str = "dictate.set_up_gpu";
 const READY_FILE: &str = "ready";
 const CLEANUP_OFF_FILE: &str = "cleanup-off";
 const DICTATE: &str = "mars-dictate";
@@ -30,6 +39,9 @@ const PROGRESS_FILE: &str = "install.json";
 const NEEDED_MEMORY_BYTES: u64 = 7 * 1024 * 1024 * 1024;
 const CPU_INFO: &str = "/proc/cpuinfo";
 const NEEDED_CPU_FLAG: &str = "avx2";
+const DATABASE_SETTLE: Duration = Duration::from_millis(500);
+
+pub(super) type GpuRunEnded = Result<(), JobError>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -120,6 +132,14 @@ pub(super) struct Facts {
     pub(super) lacking: Option<Lack>,
     pub(super) on: bool,
     pub(super) ready: bool,
+    pub(super) gpu_runtime: GpuRuntime,
+}
+
+impl Facts {
+    #[must_use]
+    fn dictation_ready(self) -> bool {
+        self.lacking.is_none() && self.on && self.ready
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -163,7 +183,26 @@ pub(super) fn setup_json(
         _ => None,
     };
     let cleanup_off = cleanup_off.filter(|_| state == SetupState::Ready);
-    json!({"state": state, "share": share, "message": message, "cleanup_off": cleanup_off})
+    let gpu_support = facts
+        .gpu_runtime
+        .shown()
+        .filter(|_| state == SetupState::Ready)
+        .map(|shown| {
+            json!({
+                "state": shown,
+                "packages": gpu_runtime::PACKAGES,
+                "share": progress
+                    .share()
+                    .filter(|_| facts.gpu_runtime == GpuRuntime::SettingUp),
+            })
+        });
+    json!({
+        "state": state,
+        "share": share,
+        "message": message,
+        "cleanup_off": cleanup_off,
+        "gpu_support": gpu_support,
+    })
 }
 
 fn read_cleanup_off(file: &Path) -> Option<String> {
@@ -171,9 +210,10 @@ fn read_cleanup_off(file: &Path) -> Option<String> {
     Some(why.trim().to_owned()).filter(|why| !why.is_empty())
 }
 
-struct ProgressWatch {
+struct SetupWatch {
     inotify: Inotify,
-    folder: i32,
+    progress_folder: i32,
+    database: Option<i32>,
 }
 
 pub(super) struct Setup {
@@ -183,25 +223,41 @@ pub(super) struct Setup {
     cleanup_off_file: PathBuf,
     cleanup_off: Option<String>,
     progress_file: PathBuf,
-    watch: Option<ProgressWatch>,
+    system_root: PathBuf,
+    local_database: PathBuf,
+    watch: Option<SetupWatch>,
+    database_settles_at: Option<Instant>,
+    gpu_run_ends: UnboundedSender<GpuRunEnded>,
 }
 
 impl Setup {
-    pub(super) fn new(ctx: Ctx, data_dir: &Path) -> Setup {
+    pub(super) fn new(
+        ctx: Ctx,
+        data_dir: &Path,
+        gpu_run_ends: UnboundedSender<GpuRunEnded>,
+    ) -> Setup {
         let ready_file = data_dir.join(READY_FILE);
         let cleanup_off_file = data_dir.join(CLEANUP_OFF_FILE);
+        let system_root = util::system_root();
+        let local_database =
+            installed_package::local_database(&installed_package::pacman_database(&system_root));
         let setup = Setup {
             ctx,
             facts: Facts {
                 lacking: Lack::read(),
                 on: !activity::module_switched_off(MODULE),
                 ready: ready_file.exists(),
+                gpu_runtime: GpuRuntime::NotOffered,
             },
             ready_file,
             cleanup_off: read_cleanup_off(&cleanup_off_file),
             cleanup_off_file,
             progress_file: xdg::cache().join(CACHE_FOLDER).join(PROGRESS_FILE),
+            system_root,
+            local_database,
             watch: None,
+            database_settles_at: None,
+            gpu_run_ends,
         };
         setup.publish();
         setup
@@ -218,35 +274,54 @@ impl Setup {
         }
     }
 
+    pub(super) fn database_settles_at(&self) -> Option<Instant> {
+        self.database_settles_at
+    }
+
     pub(super) fn set_followed(&mut self, followed: bool) {
         if !followed {
             self.watch = None;
+            self.database_settles_at = None;
             return;
         }
         if self.watch.is_none() {
             self.watch = watch_progress(&self.progress_file);
+            self.follow_database();
             self.publish();
         }
     }
 
-    pub(super) fn progress_changed(&self, events: &[Event]) {
+    pub(super) fn files_changed(&mut self, events: &[Event]) {
         let Some(watch) = &self.watch else { return };
-        let touched = events
-            .iter()
-            .any(|event| event.wd == watch.folder && event.name_text() == Some(PROGRESS_FILE));
-        if touched {
+        let progress_touched = events.iter().any(|event| {
+            event.wd == watch.progress_folder && event.name_text() == Some(PROGRESS_FILE)
+        });
+        let database_touched = events.iter().any(|event| Some(event.wd) == watch.database);
+        if database_touched {
+            self.database_settles_at = Some(Instant::now() + DATABASE_SETTLE);
+        }
+        if progress_touched {
             self.publish();
         }
+    }
+
+    pub(super) fn database_settled(&mut self) {
+        self.database_settles_at = None;
+        self.read_gpu_runtime();
+        self.publish();
     }
 
     pub(super) fn data_changed(&mut self) {
         self.facts.ready = self.ready_file.exists();
         self.cleanup_off = read_cleanup_off(&self.cleanup_off_file);
+        self.follow_database();
         self.publish();
     }
 
     pub(super) fn switched(&mut self, cmd: Cmd) {
         self.facts.on = !activity::module_switched_off(MODULE);
+        self.facts.gpu_runtime = self.facts.gpu_runtime.after_switch();
+        self.follow_database();
         self.publish();
         cmd.reply.ok(json!({}));
     }
@@ -291,6 +366,79 @@ impl Setup {
         });
     }
 
+    pub(super) fn set_up_gpu(&mut self, cmd: Cmd) {
+        if let Err(denied) = self.ctx.acting() {
+            return cmd.reply.err(denied);
+        }
+        if self.facts.gpu_runtime != GpuRuntime::Failed {
+            return cmd.reply.err(CmdError::unavailable(
+                "GPU support isn't waiting to be set up again".into(),
+            ));
+        }
+        self.facts.gpu_runtime = GpuRuntime::SettingUp;
+        self.start_gpu_run();
+        self.publish();
+        cmd.reply.ok(json!({}));
+    }
+
+    pub(super) fn gpu_run_ended(&mut self, ended: GpuRunEnded) {
+        let end = match ended {
+            Ok(()) => RunEnd::Done,
+            Err(error) => {
+                log::warn!("dictate: setting up GPU support: {error}");
+                RunEnd::Failed
+            }
+        };
+        self.facts.gpu_runtime = self.facts.gpu_runtime.after_run(end);
+        self.publish();
+    }
+
+    fn follow_database(&mut self) {
+        let wanted = self.facts.dictation_ready();
+        let Some(watch) = &mut self.watch else { return };
+        match (watch.database, wanted) {
+            (None, true) => {
+                watch.database = watch
+                    .inotify
+                    .add(&self.local_database, inotify::dir_changes())
+                    .inspect_err(|error| {
+                        log::info!("dictate: not watching pacman's database: {error}");
+                    })
+                    .ok();
+            }
+            (Some(database), false) => {
+                watch.inotify.remove(database);
+                watch.database = None;
+                self.database_settles_at = None;
+                return;
+            }
+            (Some(_), true) | (None, false) => return,
+        }
+        self.read_gpu_runtime();
+    }
+
+    fn read_gpu_runtime(&mut self) {
+        let found = GpuRuntime::read(&self.system_root, &self.local_database);
+        let set_up = if self.facts.on && self.ctx.acting().is_ok() {
+            SetUp::Allowed
+        } else {
+            SetUp::NotAllowed
+        };
+        let before = self.facts.gpu_runtime;
+        self.facts.gpu_runtime = before.after_reading(found, set_up);
+        if before != GpuRuntime::SettingUp && self.facts.gpu_runtime == GpuRuntime::SettingUp {
+            self.start_gpu_run();
+        }
+    }
+
+    fn start_gpu_run(&self) {
+        let ends = self.gpu_run_ends.clone();
+        self.ctx.spawn(async move {
+            let ended = install_unit::ran_after_any_going(&UserInstallUnit).await;
+            util::send_if_listening(&ends, ended);
+        });
+    }
+
     fn set_feature_on(&self, cmd: Cmd, on: bool) {
         let switched = self
             .ctx
@@ -312,14 +460,15 @@ impl Setup {
     }
 }
 
-fn watch_progress(file: &Path) -> Option<ProgressWatch> {
+fn watch_progress(file: &Path) -> Option<SetupWatch> {
     let folder = file.parent()?;
     fs::create_dir_all(folder).ok()?;
     let inotify = Inotify::new().ok()?;
-    let watched = inotify.add(folder, inotify::dir_changes()).ok()?;
-    Some(ProgressWatch {
+    let progress_folder = inotify.add(folder, inotify::dir_changes()).ok()?;
+    Some(SetupWatch {
         inotify,
-        folder: watched,
+        progress_folder,
+        database: None,
     })
 }
 
@@ -331,6 +480,7 @@ mod tests {
         lacking: None,
         on: true,
         ready: false,
+        gpu_runtime: GpuRuntime::NotOffered,
     };
 
     fn progress(text: &str) -> InstallProgress {
@@ -342,7 +492,7 @@ mod tests {
         let downloading = progress(r#"{"phase": "download", "done": 250, "total": 1000}"#);
         assert_eq!(
             setup_json(ON, &downloading, None),
-            json!({"state": "installing", "share": 0.25, "message": null, "cleanup_off": null})
+            json!({"state": "installing", "share": 0.25, "message": null, "cleanup_off": null, "gpu_support": null})
         );
         let converting = progress(r#"{"phase": "convert", "done": 0, "total": 0}"#);
         assert_eq!(converting.share(), None);
@@ -358,12 +508,12 @@ mod tests {
             progress(r#"{"phase": "failed", "done": 0, "total": 0, "message": "No network."}"#);
         assert_eq!(
             setup_json(ON, &failed, None),
-            json!({"state": "failed", "share": null, "message": "No network.", "cleanup_off": null})
+            json!({"state": "failed", "share": null, "message": "No network.", "cleanup_off": null, "gpu_support": null})
         );
         let off = Facts { on: false, ..ON };
         assert_eq!(
             setup_json(off, &failed, None),
-            json!({"state": "off", "share": null, "message": null, "cleanup_off": null})
+            json!({"state": "off", "share": null, "message": null, "cleanup_off": null, "gpu_support": null})
         );
     }
 
@@ -428,7 +578,7 @@ mod tests {
         };
         assert_eq!(
             setup_json(old, &InstallProgress::default(), None),
-            json!({"state": "unsupported", "share": null, "message": "Dictation needs a newer processor.", "cleanup_off": null})
+            json!({"state": "unsupported", "share": null, "message": "Dictation needs a newer processor.", "cleanup_off": null, "gpu_support": null})
         );
     }
 
@@ -439,5 +589,54 @@ mod tests {
         let ready = Facts { ready: true, ..ON };
         assert_eq!(setup_json(ready, &nothing, why)["cleanup_off"], json!(why));
         assert_eq!(setup_json(ON, &nothing, why)["cleanup_off"], Value::Null);
+    }
+
+    #[test]
+    fn gpu_support_shows_only_once_dictation_is_ready() {
+        let nothing = InstallProgress::default();
+        let without_runtime = Facts {
+            gpu_runtime: GpuRuntime::Missing,
+            ..ON
+        };
+        let ready = Facts {
+            ready: true,
+            ..without_runtime
+        };
+        assert_eq!(
+            setup_json(ready, &nothing, None)["gpu_support"],
+            json!({"state": "missing", "packages": ["intel-compute-runtime", "ocl-icd"], "share": null})
+        );
+        assert_eq!(
+            setup_json(without_runtime, &nothing, None)["gpu_support"],
+            Value::Null
+        );
+        let with_runtime = Facts { ready: true, ..ON };
+        assert_eq!(
+            setup_json(with_runtime, &nothing, None)["gpu_support"],
+            Value::Null
+        );
+    }
+
+    #[test]
+    fn setting_up_the_gpu_shares_the_download_while_dictation_stays_ready() {
+        let downloading = progress(r#"{"phase": "download", "done": 250, "total": 1000}"#);
+        let setting_up = Facts {
+            ready: true,
+            gpu_runtime: GpuRuntime::SettingUp,
+            ..ON
+        };
+        let shown = setup_json(setting_up, &downloading, None);
+        assert_eq!(shown["state"], "ready");
+        assert_eq!(shown["share"], Value::Null);
+        assert_eq!(shown["gpu_support"]["state"], "setting_up");
+        assert_eq!(shown["gpu_support"]["share"], 0.25);
+        let failed = Facts {
+            gpu_runtime: GpuRuntime::Failed,
+            ..setting_up
+        };
+        assert_eq!(
+            setup_json(failed, &downloading, None)["gpu_support"],
+            json!({"state": "failed", "packages": ["intel-compute-runtime", "ocl-icd"], "share": null})
+        );
     }
 }

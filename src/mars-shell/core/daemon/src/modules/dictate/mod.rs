@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod goldens;
+mod gpu_runtime;
 mod history;
+mod install_unit;
 mod pill;
 mod settings;
 mod setup;
@@ -14,6 +16,7 @@ use std::time::Duration;
 
 use mars_core_proto::Kind;
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::mailbox::{Cmd, CmdError};
@@ -89,7 +92,8 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
     ctx.val("dictate.level", json!(0.0));
     let mut window = Window::new(ctx.clone(), store::data_dir());
     window.publish_all();
-    let mut setup = Setup::new(ctx.clone(), window.dir());
+    let (gpu_run_ends, mut gpu_run_ended) = mpsc::unbounded_channel();
+    let mut setup = Setup::new(ctx.clone(), window.dir(), gpu_run_ends);
     let mut setup_followed = ctx
         .hub
         .subscribed(setup::TOPIC)
@@ -110,8 +114,10 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
                 setup.set_followed(*setup_followed.borrow_and_update());
             }
             events = setup.events(), if setup.is_watching() => {
-                setup.progress_changed(&events?);
+                setup.files_changed(&events?);
             }
+            () = sleep_until(setup.database_settles_at()) => setup.database_settled(),
+            Some(ended) = gpu_run_ended.recv() => setup.gpu_run_ended(ended),
             () = sleep_until(window.settles_at()) => window.settled(),
             () = sleep_until(timers.next_due()) => {
                 for timer in timers.take_due(Instant::now()) {
@@ -184,6 +190,10 @@ async fn command(
         }
         setup::RETEST => {
             setup.retest(cmd);
+            Vec::new()
+        }
+        setup::SET_UP_GPU => {
+            setup.set_up_gpu(cmd);
             Vec::new()
         }
         other => {

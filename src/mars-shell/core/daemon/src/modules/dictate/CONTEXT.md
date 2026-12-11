@@ -58,6 +58,38 @@ bars are the ui's.
 - `cleanup_off` is the daemon's word (`cleanup-off` in the data folder), seen through the same
   watch: whether cleanup is quick enough is measured in Python (mars_dictate/device.py), so
   core only shows it. `dictate.retest` runs `mars-dictate retest` and so changes nothing here.
+- `gpu_support` (gpu_runtime.rs): Intel's compute runtime is not part of a Mars install (it
+  pulls intel-graphics-compiler, a large share of the ISO) and only dictation uses it, so the
+  window offers it through the Store's PlanFlow. `PACKAGES` is the one list of what it takes:
+  `intel-compute-runtime` and `ocl-icd`, since OpenVINO's GPU plugin loads `libOpenCL.so.1`,
+  which the runtime doesn't depend on. The window takes the list from the topic.
+- It is offered only where it helps: the runtime covers Gen12 and newer only. A card counts when
+  it is bound to the `xe` kernel driver (`util::pci::bound_driver`; xe drives nothing older, so
+  chips newer than the table count too), or when its Intel device id is in `GEN12_OR_NEWER`.
+  That table is the TGL, RKL, ADL-S, ADL-P, ADL-N, RPL-S, RPL-P/U, DG1, DG2 (Arc A-series),
+  ATS-M, MTL, ARL, LNL, BMG and PTL ids of the kernel's `include/drm/intel/pciids.h` (torvalds
+  master, commit aee2d33da882, fetched 2026-12-11; PVC is left out). An allow-list, not a list
+  of older ids: an id missing from it only hides the offer, where a missing older id would offer
+  a runtime that can't run. Cards under `MARS_SYSROOT`.
+- Installed means both folders in pacman's local database (`util::installed_package`, which
+  honours `MARS_STORE_PACMAN_DB`). It is read only while the topic is followed and dictation is
+  ready: the folder is watched then (inotify, beside the progress file's watch), and a change
+  is read 0.5 s after the last event, so a pacman transaction reads once. Installs from the
+  window, the Store or a terminal all count. Nothing is read at core start.
+- Going from missing to present while dictation is on and core may act starts
+  `mars-dictate-install.service` (install_unit.rs) rather than restarting the daemon:
+  install.sh sees Intel's OpenCL driver arrive (its `gpu.stamp`), compiles for the GPU and
+  restarts the daemon itself, so the daemon never compiles at the same time. That run leaves
+  `ready` in place, so the state says `setting_up` until systemd's own end of the start job
+  (`UserManager::ran`, its `JobRemoved`; for a oneshot, ExecStart exiting) comes back through
+  the module's channel: done clears it, anything else (failed, canceled, no user manager) reads
+  `failed`, with Try Again (`dictate.set_up_gpu`). Not the progress file: it can be stale (a
+  run that never started, a window closed during the run).
+- A run already going when the runtime arrives (`activating`) started before it, so it may
+  compile for the CPU: core waits for its end (StartUnit merges into its job), whatever it was,
+  then starts the unit once more. Starts use mode `fail`, so a stop already queued (dictation
+  switched off) wins; the switch moving forgets `failed`, since turning on runs the install
+  again. A core restart during a run forgets it; the next login's run catches the change.
 
 ## The window's files (window.rs)
 

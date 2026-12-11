@@ -1,9 +1,11 @@
 use futures_util::{Stream, StreamExt};
+use serde::Serialize;
 use thiserror::Error;
 use tokio::sync::OnceCell;
 use zbus::Connection;
 use zbus::Proxy;
 use zbus::message::Message;
+use zbus::zvariant::DynamicType;
 use zbus::zvariant::OwnedObjectPath;
 use zbus::zvariant::Value;
 
@@ -13,11 +15,14 @@ const SERVICE: &str = "org.freedesktop.systemd1";
 const PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const SERVICE_UNIT: &str = "org.freedesktop.systemd1.Service";
+const UNIT: &str = "org.freedesktop.systemd1.Unit";
+const ACTIVATING: &str = "activating";
 const FAIL_IF_TAKEN: &str = "fail";
 const LASTS_UNTIL_REBOOT: bool = true;
 const JOB_REMOVED: &str = "JobRemoved";
 const JOB_DONE: &str = "done";
 const REPLACE_QUEUED_JOBS: &str = "replace";
+const KEEP_QUEUED_JOBS: &str = "fail";
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 const UNIT_NEW: &str = "UnitNew";
 const UNIT_REMOVED: &str = "UnitRemoved";
@@ -25,7 +30,7 @@ const UNIT_REMOVED: &str = "UnitRemoved";
 static SHARED: OnceCell<UserManager> = OnceCell::const_new();
 
 #[derive(Debug, Error)]
-pub enum ScopeError {
+pub enum JobError {
     #[error(transparent)]
     Bus(#[from] zbus::Error),
     #[error("starting {unit} ended as {result}")]
@@ -108,6 +113,24 @@ impl UserManager {
         self.proxy.call::<_, _, ()>("Reload", &()).await
     }
 
+    pub async fn ran(&self, unit: &str) -> Result<(), JobError> {
+        self.job_ended(unit, "StartUnit", &(unit, KEEP_QUEUED_JOBS))
+            .await
+    }
+
+    pub async fn is_starting(&self, unit: &str) -> zbus::Result<bool> {
+        let path: OwnedObjectPath = match self.proxy.call("GetUnit", &(unit,)).await {
+            Ok(path) => path,
+            Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == NO_SUCH_UNIT => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        let loaded = objmgr::plain(self.proxy.connection(), SERVICE, path.as_str(), UNIT).await?;
+        let state: String = loaded.get_property("ActiveState").await?;
+        Ok(state == ACTIVATING)
+    }
+
     pub async fn try_restart(&self, unit: &str) -> zbus::Result<()> {
         self.proxy
             .call::<_, _, OwnedObjectPath>("TryRestartUnit", &(unit, REPLACE_QUEUED_JOBS))
@@ -129,11 +152,18 @@ impl UserManager {
         &self,
         name: &str,
         properties: Properties<'_>,
-    ) -> Result<(), ScopeError> {
-        let mut removed_jobs = self.proxy.receive_signal(JOB_REMOVED).await?;
+    ) -> Result<(), JobError> {
         let no_auxiliary_units: Vec<(&str, Properties<'_>)> = Vec::new();
         let body = (name, FAIL_IF_TAKEN, properties, no_auxiliary_units);
-        let job: OwnedObjectPath = self.proxy.call("StartTransientUnit", &body).await?;
+        self.job_ended(name, "StartTransientUnit", &body).await
+    }
+
+    async fn job_ended<B>(&self, unit: &str, method: &str, body: &B) -> Result<(), JobError>
+    where
+        B: Serialize + DynamicType,
+    {
+        let mut removed_jobs = self.proxy.receive_signal(JOB_REMOVED).await?;
+        let job: OwnedObjectPath = self.proxy.call(method, body).await?;
         while let Some(signal) = removed_jobs.next().await {
             let (_, removed, _, result): (u32, OwnedObjectPath, String, String) =
                 signal.body().deserialize()?;
@@ -143,12 +173,12 @@ impl UserManager {
             if result == JOB_DONE {
                 return Ok(());
             }
-            return Err(ScopeError::JobEnded {
-                unit: name.to_string(),
+            return Err(JobError::JobEnded {
+                unit: unit.to_string(),
                 result,
             });
         }
-        Err(ScopeError::ManagerGone(name.to_string()))
+        Err(JobError::ManagerGone(unit.to_string()))
     }
 
     pub async fn start_scope(&self, name: &str, slice: &str, pids: &[u32]) -> zbus::Result<()> {

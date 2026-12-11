@@ -19,11 +19,23 @@ the code can't show.
 
 ## Machines without a GPU OpenVINO can use (device.py)
 
-OpenVINO's GPU plugin needs an Intel GPU with Intel's compute runtime, and the one Mars installs
-(intel-compute-runtime) covers Gen12 and newer only: Gen8-Gen11 (2014-2020 laptops) need the
-AUR's -legacy build, which conflicts with intel-media-driver. AMD and NVIDIA GPUs are never
-seen. All of these run on the CPU. Measured on a 2-core i5-7Y54 (4.5 W, the slowest AVX2 chip
-at hand), 2026-12-09:
+OpenVINO's GPU plugin needs an Intel GPU with Intel's compute runtime. intel-compute-runtime
+covers Gen12 and newer only: Gen8-Gen11 (2014-2020 laptops) need the AUR's -legacy build, which
+conflicts with intel-media-driver. AMD and NVIDIA GPUs are never seen. All of these run on the
+CPU.
+
+The runtime (with intel-graphics-compiler, a large share of the ISO) isn't part of a Mars
+install: only dictation uses it, and dictation is opt-in. On a Gen12-or-newer Intel GPU without
+it, the Dictation window says it runs on the processor and offers Install (a Store plan of
+`intel-compute-runtime` and `ocl-icd`, the `libOpenCL.so.1` OpenVINO loads, which the runtime
+doesn't pull in). mars-core sees them arrive in pacman's database, from there or anywhere,
+and runs `mars-dictate-install.service`; install.sh, seeing Intel's OpenCL driver arrive in
+`/etc/OpenCL/vendors` (its `intel*` files only, kept in `gpu.stamp` in the data folder, so
+another maker's OpenCL driver changes nothing), compiles for the GPU and restarts the daemon.
+The cleanup verdict is kept per device, so the GPU is measured afresh and a cleanup model
+deleted on the CPU is downloaded again.
+
+Measured on a 2-core i5-7Y54 (4.5 W, the slowest AVX2 chip at hand), 2026-12-09:
 
 - Speech to text: a third of the speech's length (6 s for 18 s), no word wrong on LibriSpeech
   samples, 2.4 GB at peak (vs 1.0-1.3 GB on the GPU). Live, with the words in progress read

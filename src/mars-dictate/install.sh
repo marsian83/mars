@@ -131,22 +131,33 @@ rm -f "$parakeet/encoder-model.onnx" "$parakeet/encoder-model.onnx.data" \
 # the cleanup model runs text-only (cleanup.py): an older install's vision parts can go
 rm -f "$qwen"/openvino_vision_* "$qwen"/openvino_mtp_*
 
+# OpenVINO reaches a GPU through Intel's OpenCL driver (intel-compute-runtime), which comes only
+# when the Dictation window's Install asks for it; mars-core starts this run once it has. Intel's
+# driver arriving or going means compiling again for the device used now; another maker's
+# OpenCL driver changes nothing here. A stamp missing on an earlier install takes the drivers
+# there as its own.
+gpu_drivers=$(ls /etc/OpenCL/vendors 2>/dev/null | grep '^intel')
+[ -e "$data/gpu.stamp" ] || echo "$gpu_drivers" >"$data/gpu.stamp"
+gpu_changed=0
+[ "$(cat "$data/gpu.stamp")" = "$gpu_drivers" ] || gpu_changed=1
+
 # Compile both once (cached in ~/.cache/mars-dictate) and measure whether cleanup is quick
 # enough here (mars_dictate/device.py): on first install, when the venv (OpenVINO) changed,
-# and when models came
-if [ $first = 1 ] || [ $rebuilt = 1 ] || [ $fetched = 1 ]; then
+# when models came, and when the GPU driver changed
+if [ $first = 1 ] || [ $rebuilt = 1 ] || [ $fetched = 1 ] || [ $gpu_changed = 1 ]; then
   echo "compiling the models"
   progress compile
   PYTHONPATH=$here "$venv/bin/python" -m mars_dictate prepare || fail "Couldn't load its models."
   kept_off && drop_cleanup_model
+  echo "$gpu_drivers" >"$data/gpu.stamp"
 fi
 
 touch "$data/ready"
 progress done
 # The service waits for "ready". One already running restarts if it's on an old venv's
-# libraries, or a model changed under it: setup.sh restarts it for new code at once, and
-# that code may want a model this run only now made.
-if [ $rebuilt = 1 ] || [ $converted = 1 ] || [ $fetched = 1 ]; then
+# libraries, a model changed under it, or it would now run on another device: setup.sh
+# restarts it for new code at once, and that code may want a model this run only now made.
+if [ $rebuilt = 1 ] || [ $converted = 1 ] || [ $fetched = 1 ] || [ $gpu_changed = 1 ]; then
   systemctl --user restart mars-dictate.service
 else
   systemctl --user start mars-dictate.service

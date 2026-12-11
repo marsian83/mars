@@ -15,7 +15,7 @@ use crate::options::Profile;
 use crate::util::app_scope;
 use crate::util::app_scope::AppScope;
 use crate::util::child_env::child_env;
-use crate::util::user_manager::{ScopeError, UserManager};
+use crate::util::user_manager::{JobError, UserManager};
 use crate::util::{self, xdg};
 
 const PROGRAM: &str = "mars-ui";
@@ -145,7 +145,7 @@ async fn into_app_scope(scope: AppScope, pid: u32) {
                 .started_scope(&scope.unit, scope.properties(pid))
                 .await
         }
-        Err(error) => Err(ScopeError::from(error)),
+        Err(error) => Err(JobError::from(error)),
     };
     if let Err(error) = moved {
         log::warn!("pid {pid} not moved to {}: {error}", scope.unit);

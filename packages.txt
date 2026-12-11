@@ -21,9 +21,9 @@ mesa
 # graphics, by the maker of the chips the machine has. The kernel and mesa drive all three
 # (NVIDIA's through nouveau); these are the parts beside them: each maker's Vulkan driver
 # (games, GTK 4 apps; on NVIDIA from Turing on, mesa runs OpenGL on it too, through zink),
-# and for Intel its VA driver (mesa has AMD's) and the GPU runtime dictation's models run
-# on (src/mars-dictate)
-gpu-intel: vulkan-intel intel-media-driver intel-compute-runtime ocl-icd
+# and for Intel its VA driver (mesa has AMD's). Intel's compute runtime isn't here: only
+# dictation uses it, and the Dictation window installs it when asked
+gpu-intel: vulkan-intel intel-media-driver
 gpu-amd: vulkan-radeon
 gpu-nvidia: vulkan-nouveau
 # a phone or tablet's speaker and microphone as sound devices (mars-link's sound): its PipeWire

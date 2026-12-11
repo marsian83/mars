@@ -79,3 +79,9 @@ The daemon's service to other programs, seen by a person as synced lyrics: the w
 recording and when each was said or sung (mars-shell's synced lyrics use it; "hear" in
 Lowering is the microphone's, a different use). It uses the dictation's own speech to text.
 _Avoid_: transcribing for others, lyric sync (that is the shell's use of it)
+
+**GPU support**:
+Intel's compute runtime and the OpenCL loader, which let the models run on a Gen12-or-newer
+Intel graphics chip instead of the processor. Not part of a Mars install; the Dictation window
+offers Install, then sets it up (one compile for the GPU), or says it couldn't, with Try Again.
+_Avoid_: GPU acceleration, GPU runtime (the code's name for the packages' state)
