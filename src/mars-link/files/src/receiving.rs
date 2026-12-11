@@ -26,6 +26,7 @@ use crate::wire;
 use crate::wire::Chunk;
 
 const ACK_EVERY_BYTES: u64 = 512 * 1024;
+const ACK_EVERY: Duration = Duration::from_secs(1);
 const RESEND_AGAIN: Duration = Duration::from_secs(1);
 const IDLE_TICK: Duration = Duration::from_millis(500);
 
@@ -91,6 +92,7 @@ pub(crate) async fn run(
         expected: Position::default(),
         written: Position::default(),
         acked: Position::default(),
+        acked_at: Instant::now(),
         resend_asked: None,
         data_at: Instant::now(),
         told_progress: (Instant::now(), u64::MAX),
@@ -127,6 +129,7 @@ struct Receiving<'a> {
     expected: Position,
     written: Position,
     acked: Position,
+    acked_at: Instant,
     resend_asked: Option<(Position, Instant)>,
     data_at: Instant,
     told_progress: (Instant, u64),
@@ -230,10 +233,12 @@ impl Receiving<'_> {
             Report::Written(at) => {
                 self.written = at;
                 let unacked = self.layout.bytes_before(at) - self.layout.bytes_before(self.acked);
-                if (unacked >= ACK_EVERY_BYTES || at.file > self.acked.file)
-                    && at < self.layout.end()
-                {
+                let due = unacked >= ACK_EVERY_BYTES
+                    || at.file > self.acked.file
+                    || self.acked_at.elapsed() >= ACK_EVERY;
+                if due && at < self.layout.end() {
                     self.acked = at;
+                    self.acked_at = Instant::now();
                     self.say(wire::ack(self.transfer, at, false)).await?;
                 }
                 Ok(())

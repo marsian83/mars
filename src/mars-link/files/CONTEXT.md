@@ -34,7 +34,8 @@ it never goes through JSON or base64. A binary message starts with byte 0 (no JS
   one message is exactly one link record. Every file sends at least one chunk (an empty file one
   empty chunk), so positions are `(file, offset)` and `(count, 0)` is the end.
 - `mars.file.ack` `{transfer, file, offset, resend}`: the receiver has everything before that
-  position on disk (sent every 512 KiB written, at each file's end, and `(count, 0)` at the end).
+  position on disk (sent every 512 KiB written or second, so a link under 64 KB/s beats the sender's 8 s
+  rewind, at each file's end, and `(count, 0)` at the end).
   `resend: true` asks the sender to go back to it.
 - `mars.file.cancel` `{transfer, reason}`: "canceled" (a person), "failed" (couldn't read or
   save), "stalled" (no data for a minute), "unknown" (a chunk for a transfer this side doesn't
