@@ -21,7 +21,9 @@ const GUEST_LAYER: &str = "guest";
 const ENGINE_STAGE: &str = "engine-stage";
 const ENGINE_DIR: &str = "usr/lib/mars-installer";
 const ENGINE_NAME: &str = "mars-installd";
-const LAYER_PREFIX: &str = "mars-iso/layer/";
+const LAYER_DIR: &str = "mars-iso/layer";
+const LAYER_ROOT: &str = "mars-iso";
+const LAYER_TOPS: [&str; 2] = ["etc", "usr"];
 const SERIAL_CONSOLE: [&str; 2] = ["console=ttyS0,115200", "console=tty0"];
 const READY_MARK: &str = "ready";
 const KEY_CHARACTERS: usize = 16;
@@ -208,7 +210,14 @@ fn stage_engine(installd: &Path, stage: &Path) -> anyhow::Result<()> {
             installd.display()
         )
     })?;
-    let mut path = engine.as_path();
+    pin_times(&engine, stage)?;
+    let layer_dir = stage.join(LAYER_DIR);
+    fs::create_dir_all(&layer_dir)?;
+    pin_times(&layer_dir, stage)
+}
+
+fn pin_times(staged: &Path, stage: &Path) -> anyhow::Result<()> {
+    let mut path = staged;
     while path.starts_with(stage) && path != stage {
         File::open(path)?.set_modified(UNIX_EPOCH)?;
         path = path.parent().context("a staged path has a parent")?;
@@ -217,14 +226,20 @@ fn stage_engine(installd: &Path, stage: &Path) -> anyhow::Result<()> {
 }
 
 fn guest_layer(layer: &Path, stage: &Path) -> anyhow::Result<Vec<u8>> {
-    let output = Command::new("bsdtar")
-        .args([
-            "--format", "newc", "--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root",
-        ])
-        .args(["-s", &format!(",^,{LAYER_PREFIX},S")])
+    let mut command = Command::new("bsdtar");
+    command.args([
+        "--format", "newc", "--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root",
+    ]);
+    for top in LAYER_TOPS {
+        command.args(["-s", &format!(",^{top},{LAYER_DIR}/{top},S")]);
+    }
+    let output = command
+        .arg("-C")
+        .arg(stage)
+        .args(["-cf", "-", LAYER_ROOT])
         .arg("-C")
         .arg(layer)
-        .args(["-cf", "-", "etc", "usr"])
+        .args(LAYER_TOPS)
         .arg("-C")
         .arg(stage)
         .arg("usr")

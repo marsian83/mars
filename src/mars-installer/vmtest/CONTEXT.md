@@ -37,7 +37,9 @@ runs are skipped.
   `.linux`, `.initrd` and `.cmdline` sections) and boot them directly, with a cpio of `guest/`
   appended to the initramfs. The command line is the one a UEFI
   boot gets, `lockdown=integrity` included; a case's `kernel_words` go after it. The `mars-live`
-  hook copies the cpio over the root (`/mars-iso/layer`). The cpio also carries the test build of `mars-installd` at
+  hook copies the cpio over the root (`/mars-iso/layer`). The cpio carries entries for `mars-iso/`
+  and `mars-iso/layer/` themselves: the kernel makes no missing folders while it unpacks, so
+  without them every file in it is dropped and the guest never starts its services. The cpio also carries the test build of `mars-installd` at
   `usr/lib/mars-installer/`, over the ISO's own, so the cut cases can pause while a release ISO
   never has the hooks; its file times are fixed, so the live cache's key (the ISO and the cpio's
   bytes) changes only when the guest files or the engine do. Only the newest live cache is kept.
