@@ -48,6 +48,8 @@
 #define BUILTIN_NAME "Built-in Camera"
 #define LINK_MARK "Linked: "
 #define LINK_NAME "Camera"
+#define CAMERA_SELECTED_LINK "selected"
+#define CAMERA_OFF_FILE "switched-off"
 
 struct udev;
 struct udev_monitor;
@@ -166,9 +168,11 @@ struct daemon {
 	int leftover_timer;
 	bool leftover_armed;
 	bool off;
+	bool off_told;
 	bool restart_service;
 	time_t started_at;
 	char selected[KEY_SIZE];
+	char selected_device[NODE_SIZE];
 	struct camera cameras[MOST_CAMERAS];
 	struct client clients[MOST_CLIENTS];
 	struct leftover leftovers[MOST_LEFTOVERS];

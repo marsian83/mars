@@ -157,7 +157,7 @@ plugged in later, takes the port form.
 
 The daemon adds each camera's device through `/dev/v4l2loopback` (`V4L2LOOPBACK_CTL_ADD`;
 the module loads with `devices=0`), named after the camera: the USB product name, "Built-in
-Camera" (mars-inbox looks it up by that name), or "Linked: " and the linked device's name
+Camera", or "Linked: " and the linked device's name
 ("Linked: Camera" if it sends none), cut to 31 bytes on a character boundary; a second camera
 of the same name gets " 2". A linked device chooses its own name, so the daemon puts the mark
 in front itself: no linked camera can pass for the built-in one or a USB camera, in apps'
@@ -221,7 +221,8 @@ left of a unit is dropped when the pipe fails (the stream gone) instead of waiti
 `/var/lib/mars-camera/off` present means off, through reboots, until the key or Settings
 turns it back on. While off no stream runs for any camera: a running one is ended at once,
 and apps still streaming get black frames, ten a second, so a call carries on with a black
-picture instead of a frozen one. An app starting to read any camera while off sends
+picture instead of a frozen one. `/run/mars-camera/switched-off` is there while it is off, for
+a program that only wants to know (the Inbox in a call). An app starting to read any camera while off sends
 `notice blocked` (once per reader arriving) so the session can say "Camera is off". Switching
 off shuts each running stream's gate at once, before its SIGTERM. `on` is open to any program
 running as the seat user, as `off` is: the switch keeps apps out while it's off, not a program
@@ -259,7 +260,8 @@ camera	KEY	KIND	NAME	/dev/videoN	LIVE	READERS	EFFECTS	ENGINE	FRAMING	VIEWERS
 end
 ```
 
-`selected` is the camera Settings edits and the Inbox captures from: the one chosen with
+`selected` is the camera Settings edits and the Inbox uses (`/run/mars-camera/selected` is a link
+to its device, for a program that wants only that one): the one chosen with
 `select` while it is shown, else the built-in camera, else the first; no line with no camera.
 One `camera` line per present camera: KIND `builtin|usb|link`, NAME its device's name (unique,
 " 2" and so on), LIVE 1 while its stream runs, READERS the apps streaming from its device

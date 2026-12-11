@@ -903,8 +903,48 @@ int client_wait_ms(const struct daemon *d)
 	return (int)soonest;
 }
 
+static void link_selected(struct daemon *d)
+{
+	const struct camera *selected = selected_camera(d);
+	const char *device = selected ? selected->device_path : "";
+	if (strcmp(device, d->selected_device) == 0)
+		return;
+	char path[FILE_SIZE], fresh[FILE_SIZE + 8];
+	snprintf(path, sizeof(path), "%s/" CAMERA_SELECTED_LINK, d->runtime_dir);
+	snprintf(fresh, sizeof(fresh), "%s.new", path);
+	unlink(fresh);
+	bool linked = device[0] ? symlink(device, fresh) == 0 && rename(fresh, path) == 0 : unlink(path) == 0;
+	if (!linked) {
+		say("%s: %s", path, strerror(errno));
+		return;
+	}
+	snprintf(d->selected_device, sizeof(d->selected_device), "%s", device);
+}
+
+static void tell_off(struct daemon *d)
+{
+	if (d->off_told == d->off)
+		return;
+	char path[FILE_SIZE];
+	snprintf(path, sizeof(path), "%s/" CAMERA_OFF_FILE, d->runtime_dir);
+	if (d->off) {
+		int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+		if (fd < 0) {
+			say("%s: %s", path, strerror(errno));
+			return;
+		}
+		close(fd);
+	} else if (unlink(path) < 0 && errno != ENOENT) {
+		say("%s: %s", path, strerror(errno));
+		return;
+	}
+	d->off_told = d->off;
+}
+
 void publish(struct daemon *d)
 {
+	link_selected(d);
+	tell_off(d);
 	char text[SNAPSHOT_SIZE];
 	snapshot(d, text, sizeof(text));
 	if (strcmp(text, d->snapshot) == 0)
