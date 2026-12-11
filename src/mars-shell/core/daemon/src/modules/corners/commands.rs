@@ -80,7 +80,11 @@ pub(super) fn websites_change<'args>(
         .get(CORNER_WEBSITES)
         .and_then(Value::as_bool)
         .ok_or_else(|| CmdError::bad_request("websites: true or false".to_string()))?;
-    let entry = if square { Entry::Flag(true) } else { Entry::Absent };
+    let entry = if square {
+        Entry::Flag(true)
+    } else {
+        Entry::Absent
+    };
     Ok(vec![(CORNER_WEBSITES, entry)])
 }
 
