@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -55,6 +56,7 @@ pub(crate) fn context(
             proc: work_dir.join("proc"),
             root: work_dir.to_owned(),
             power_supplies: work_dir.join("sys/class/power_supply"),
+            held_read_only: BTreeSet::new(),
         },
         disks: Arc::new(TableOnly(table)),
         efivars: Arc::new(DirStore::new(work_dir.join("efivars"))),

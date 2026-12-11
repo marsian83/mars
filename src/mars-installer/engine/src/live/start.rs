@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -52,11 +53,12 @@ pub fn start() -> anyhow::Result<Live> {
         .with_context(|| format!("making {}", paths.install_log.display()))?;
     log.line(&format!("the engine starts on ISO build {iso_build}"));
     let mut steps = LiveSteps::new(paths, iso_build.to_owned(), log, None);
-    let found = run_to_end(async {
+    let (found, held) = run_to_end(async {
         let found = unfinished::find(&steps.ctx, &steps.log).await;
-        hold_disks_read_only(&steps.ctx, &steps.log).await;
-        found
+        let held = hold_disks_read_only(&steps.ctx, &steps.log).await;
+        (found, held)
     })?;
+    steps.ctx.system.held_read_only = held;
     *steps.found.get_mut() = found.found;
     Ok(Live {
         steps,
@@ -78,12 +80,13 @@ fn iso_build(cmdline: &str) -> Option<&str> {
         .filter(|build| !build.is_empty())
 }
 
-async fn hold_disks_read_only(ctx: &LiveContext, log: &InstallLog) {
+async fn hold_disks_read_only(ctx: &LiveContext, log: &InstallLog) -> BTreeSet<String> {
+    let mut held = BTreeSet::new();
     let scanned = match scan::scan(&ctx.runner, &ctx.devices, &ctx.system).await {
         Ok(scanned) => scanned,
         Err(error) => {
             log.line(&format!("no disk made read-only: {error}"));
-            return;
+            return held;
         }
     };
     for disk in scanned
@@ -98,15 +101,16 @@ async fn hold_disks_read_only(ctx: &LiveContext, log: &InstallLog) {
                 .iter()
                 .map(|partition| partition.path.as_str()),
         );
-        if let Err(error) = write_access::set_read_only(ctx, &devices, &DiskEffect::Untouched).await
-        {
-            log.line(&format!(
+        match write_access::made_read_only(ctx, &devices, &DiskEffect::Untouched).await {
+            Ok(switched) => held.extend(switched),
+            Err(error) => log.line(&format!(
                 "{} stays writable: {}",
                 disk.view.path,
                 described(&error)
-            ));
+            )),
         }
     }
+    held
 }
 
 fn in_use(whole: &Availability) -> bool {

@@ -106,6 +106,7 @@ pub(crate) async fn scan_for_beside<R: Runner, D: Devices>(
         let facts = judge::DiskFacts {
             firmware,
             node,
+            read_only: node.ro && !system.held_read_only.contains(&node.path),
             probes: &probes,
             in_use: &in_use,
             devices,

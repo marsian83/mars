@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests stop at the first surprise")]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
@@ -50,6 +51,7 @@ impl Rig {
             proc: root.path().join("proc"),
             root: root.path().join("root"),
             power_supplies: root.path().join("sys/class/power_supply"),
+            held_read_only: BTreeSet::new(),
         };
         fs::create_dir_all(system.proc.join("self")).unwrap();
         fs::create_dir_all(system.sys.join("firmware/efi")).unwrap();
@@ -340,6 +342,26 @@ fn a_filesystem_on_the_raw_disk_is_named() {
             label: Some("old".to_owned())
         })
     );
+}
+
+#[test]
+fn a_read_only_disk_is_refused() {
+    let mut rig = Rig::new();
+    rig.lsblk(&fixture_with(|tree| {
+        node(tree, &[1])["ro"] = Value::Bool(true);
+    }));
+    assert_eq!(rig.refusal("/dev/nvme0n1"), Refusal::ReadOnly);
+}
+
+#[test]
+fn a_disk_read_only_only_because_the_engine_holds_it_is_offered() {
+    let mut rig = Rig::new();
+    rig.lsblk(&fixture_with(|tree| {
+        node(tree, &[1])["ro"] = Value::Bool(true);
+    }));
+    rig.system.held_read_only.insert("/dev/nvme0n1".to_owned());
+    let nvme = disk(&rig.scanned(), "/dev/nvme0n1");
+    assert_eq!(nvme.whole, Availability::Available);
 }
 
 #[test]

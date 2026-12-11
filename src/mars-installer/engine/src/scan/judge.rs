@@ -17,6 +17,7 @@ pub(super) const MIN_DISK_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 pub(super) struct DiskFacts<'scan, D> {
     pub(super) firmware: Firmware,
     pub(super) node: &'scan BlockNode,
+    pub(super) read_only: bool,
     pub(super) probes: &'scan Probes<'scan>,
     pub(super) in_use: &'scan InUse,
     pub(super) devices: &'scan D,
@@ -84,7 +85,7 @@ fn disk_own_refusal<D: Devices>(facts: &DiskFacts<'_, D>, size: SizeRule) -> Opt
     if facts.firmware == Firmware::Bios {
         return Some(Refusal::NotUefi);
     }
-    if disk.ro {
+    if facts.read_only {
         return Some(Refusal::ReadOnly);
     }
     if size == SizeRule::Enforced && disk.size < MIN_DISK_BYTES {

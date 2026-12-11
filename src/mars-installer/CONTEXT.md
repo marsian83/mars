@@ -253,6 +253,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
   that disk: preflight on the target, Finish on the found install, save_log on the picked stick.
   `live/write_access.rs` clears only the flags that were set and puts back exactly those, also
   when the write fails.
+  The disks it set are kept in the system view (`held_read_only`), so a scan still offers them:
+  only a disk that is read-only for another reason is refused as read-only.
 - The keyboard, time zone and locale lists (`catalog/`) are read from the system: xkb's
   `base.lst` (each layout followed by its variants), the console keymap from
   `kbd-model-map` (exact layout+variant, then layout alone, then the layout's name, then `us`,

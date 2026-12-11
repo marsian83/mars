@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -609,6 +610,7 @@ impl Rig {
                 proc: root.join("proc"),
                 root: root.join("root"),
                 power_supplies: root.join("sys/class/power_supply"),
+                held_read_only: BTreeSet::new(),
             },
             disks: Arc::clone(&self.fake_disks) as Arc<dyn DiskReads>,
             efivars: Arc::clone(&self.efivars) as Arc<dyn mars_efi::VariableStore>,

@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "tests stop at the first surprise")]
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::fs::File;
@@ -144,6 +145,7 @@ impl Setup {
             proc: root.path().join("proc"),
             root: root.path().join("root"),
             power_supplies: root.path().join("sys/class/power_supply"),
+            held_read_only: BTreeSet::new(),
         };
         for dir in [
             "proc/self",

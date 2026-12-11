@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -12,6 +13,7 @@ pub struct SystemView {
     pub proc: PathBuf,
     pub root: PathBuf,
     pub power_supplies: PathBuf,
+    pub held_read_only: BTreeSet<String>,
 }
 
 impl SystemView {
@@ -22,6 +24,7 @@ impl SystemView {
             proc: PathBuf::from("/proc"),
             root: PathBuf::from("/"),
             power_supplies: super::live_power_supplies(),
+            held_read_only: BTreeSet::new(),
         }
     }
 
