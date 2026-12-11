@@ -1,0 +1,12 @@
+# The boot image carries the splash and Plymouth's settings: rebuilt when the theme's files
+# change, which mkinitcpio's own hook (kernels, initcpio files) doesn't watch
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = usr/share/plymouth/themes/mars/*
+
+[Action]
+Description = Putting Mars's boot splash in the boot image...
+When = PostTransaction
+Exec = /usr/bin/mkinitcpio -P
