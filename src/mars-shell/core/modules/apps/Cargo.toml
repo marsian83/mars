@@ -8,9 +8,13 @@ publish.workspace = true
 [dependencies]
 mars-core-kit.workspace = true
 mars-core-theme-settings.workspace = true
+mars-fetch.workspace = true
+jiff.workspace = true
 log.workspace = true
 mars-core-proto.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 
 [lints]

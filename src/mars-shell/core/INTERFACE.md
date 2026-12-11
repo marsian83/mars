@@ -581,13 +581,20 @@ Glyphs are sent as Nerd Font code points.
   `[browser.site]`, one key per site id; all true when absent.
 - App icons in the shell: `[apps] icon_color`, `"tinted"` or absent (the Icon color setting;
   only the ui reads it, mars-theme doesn't).
-- State `apps {theme_apps: b, icon_color: "original"|"tinted", browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
+- State `apps {theme_apps: b, icon_color: "original"|"tinted", tinted_icons: s, browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
   [{id, name, on: b}]}}}`. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH (looked up each time the state is
   published). `translucent` and `sites.on` are what mars-theme makes of them: false while
   `follow_theme` is off, whatever the file says. `list` is the repo's `theme/browser-sites/*.css`
   (found as the schemes are, theme/CONTEXT.md), sorted by name: `name` is the file's stem,
   `id` its lowercase, `on` that site's own key (kept while `sites` is off). The folder is
   watched, so a site file added or removed shows at once.
+- `tinted_icons`: the file of one-color app icons Tinted draws, empty while `icon_color` is
+  `original` or none is downloaded. It is mars-tinted-icons' `icons.json`
+  (`{version: 1, icons: [{ids: [s], paths: [{d: s, evenodd: b}]}]}`, on a 24 x 24 grid), kept in
+  `$XDG_CACHE_HOME/mars/tinted-icons/`; new contents come under a new name. Fetched when Tinted
+  is on and the kept one was last checked a week ago or more, and 15 minutes after a fetch fails. The set
+  is always fetched whole, so nobody is told which apps are installed. A set with anything but plain paths is
+  refused.
 - Command `apps.theme_apps {on: b}` → `{}`: writes `[apps] follow_theme` and applies the theme as
   `apps.browser` does. Acting.
 - Command `apps.icon_color {color: "original"|"tinted"}` → `{}` once settings.toml has it

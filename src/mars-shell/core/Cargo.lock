@@ -1173,11 +1173,15 @@ dependencies = [
 name = "mars-core-apps"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "log",
  "mars-core-kit",
  "mars-core-proto",
  "mars-core-theme-settings",
+ "mars-fetch",
+ "serde",
  "serde_json",
+ "thiserror",
  "tokio",
 ]
 

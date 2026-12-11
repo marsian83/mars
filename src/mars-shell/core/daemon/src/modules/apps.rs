@@ -1,10 +1,12 @@
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::pin;
 use std::sync::Arc;
 
 use mars_core_proto::Kind;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use tokio::task::JoinError;
 
 use crate::mailbox::{Cmd, CmdError};
@@ -17,6 +19,8 @@ use crate::modules::theme::settings_file::{
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util;
 use crate::util::inotify::{Inotify, dir_changes};
+
+mod tinted_icons;
 
 const TOPIC: &str = "apps";
 const BROWSER_PROGRAMS: [&str; 6] = [
@@ -49,10 +53,14 @@ impl Module for Apps {
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
         Box::pin(async move {
+            let (tinted, icons_wanted) = watch::channel(false);
+            let (icons_shown, mut icons_file) = watch::channel(None);
             let look = AppsLook {
                 files: SettingsFiles::of(&ctx.opts.dir),
                 sites_folder: schemes::source_dir()
                     .map(|theme| Arc::from(theme.join(SITES_FOLDER))),
+                tinted,
+                icons_file: icons_file.clone(),
             };
             let inotify = Inotify::new()?;
             if let Some(folder) = &look.sites_folder
@@ -61,8 +69,11 @@ impl Module for Apps {
                 log::warn!("{}: {error}", folder.display());
             }
             look.publish(&ctx).await?;
+            let mut icons = pin::pin!(tinted_icons::kept_fresh(icons_wanted, icons_shown));
             loop {
                 tokio::select! {
+                    never = &mut icons => match never {},
+                    Ok(()) = icons_file.changed() => look.publish(&ctx).await?,
                     events = inotify.events() => {
                         events?;
                         look.publish(&ctx).await?;
@@ -84,20 +95,27 @@ impl Module for Apps {
 struct AppsLook {
     files: SettingsFiles,
     sites_folder: Option<Arc<Path>>,
+    tinted: watch::Sender<bool>,
+    icons_file: watch::Receiver<Option<PathBuf>>,
+}
+
+struct LookInEffect {
+    state: Value,
+    icon_color: IconColor,
 }
 
 impl AppsLook {
     async fn publish(&self, ctx: &Ctx) -> Result<(), JoinError> {
         let files = self.files.clone();
         let sites_folder = self.sites_folder.clone();
-        let state = tokio::task::spawn_blocking(move || {
-            apps_state(
+        let look = tokio::task::spawn_blocking(move || {
+            LookInEffect::of(
                 &files.in_effect_or_default(),
                 &site_names(sites_folder.as_deref()),
             )
         })
         .await?;
-        ctx.state(TOPIC, state);
+        self.show(ctx, look);
         Ok(())
     }
 
@@ -128,15 +146,35 @@ impl AppsLook {
         let change = change?;
         let files = self.files.clone();
         let sites_folder = self.sites_folder.clone();
-        let state = tokio::task::spawn_blocking(move || {
+        let look = tokio::task::spawn_blocking(move || {
             let names = site_names(sites_folder.as_deref());
             let settings = change.written_to(&files, &names)?;
-            Ok::<_, CmdError>(apps_state(&settings, &names))
+            Ok::<_, CmdError>(LookInEffect::of(&settings, &names))
         })
         .await
         .map_err(|error| CmdError::new("internal", error.to_string()))??;
-        ctx.state(TOPIC, state);
+        self.show(ctx, look);
         Ok(())
+    }
+
+    fn show(&self, ctx: &Ctx, look: LookInEffect) {
+        self.tinted.send_if_modified(|tinted| {
+            let before = *tinted;
+            *tinted = look.icon_color == IconColor::Tinted;
+            *tinted != before
+        });
+        let mut state = look.state;
+        state["tinted_icons"] = json!(self.icons_file.borrow().as_deref().unwrap_or(Path::new("")));
+        ctx.state(TOPIC, state);
+    }
+}
+
+impl LookInEffect {
+    fn of(settings: &Settings, site_names: &[String]) -> LookInEffect {
+        LookInEffect {
+            state: apps_state(settings, site_names),
+            icon_color: settings.apps.icon_color,
+        }
     }
 }
 

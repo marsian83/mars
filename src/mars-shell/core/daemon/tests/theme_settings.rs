@@ -64,6 +64,9 @@ const TREES_URL: &str = "https://api.github.com/repos/dharmx/walls/git/trees/HEA
 const PICTURE_URL: &str =
     "https://raw.githubusercontent.com/dharmx/walls/HEAD/abstract/a_face%20in%20blue.png";
 const LISTINGS: &str = "cache/mars/wallpapers";
+const TINTED_ICONS_URL: &str =
+    "https://raw.githubusercontent.com/marsian83/mars-tinted-icons/main/icons.json";
+const TINTED_ICONS: &str = "cache/mars/tinted-icons";
 const REPO_LISTINGS: &str = "cache/mars/wallpapers/repos";
 
 struct Home {
@@ -1950,6 +1953,79 @@ fn the_icon_color_is_kept_only_while_it_is_tinted() {
         "{}",
         home.settings()
     );
+}
+
+#[test]
+fn tinted_icons_are_fetched_once_tinted_is_on() {
+    let home = Home::new("tinted-icons");
+    let icons =
+        r#"{"version":1,"icons":[{"ids":["alice"],"paths":[{"d":"M0 0z","evenodd":false}]}]}"#;
+    recorded(&home, TINTED_ICONS_URL, icons);
+    let core = home.core("theme,apps");
+    let socket = core.socket();
+    let folder = core.dir.join(TINTED_ICONS);
+    eventually(SHORT_WAIT, || {
+        snap(&socket, "apps")["tinted_icons"] == json!("")
+    });
+    let mut client = core.client(Role::Ctl);
+    let mut pick = |color: &str| {
+        client
+            .call("apps.icon_color", json!({"color": color}))
+            .unwrap()
+            .unwrap();
+    };
+    let shown = || PathBuf::from(snap(&socket, "apps")["tinted_icons"].as_str().unwrap());
+    let kept = || fs::read_dir(&folder).unwrap().count();
+    assert!(!folder.exists());
+    pick("tinted");
+    eventually(SHORT_WAIT, || shown().is_file());
+    let first = shown();
+    assert_eq!(fs::read_to_string(&first).unwrap(), icons);
+
+    pick("original");
+    eventually(SHORT_WAIT, || shown() == Path::new(""));
+    let newer = icons.replace("alice", "bob");
+    recorded(&home, TINTED_ICONS_URL, &newer);
+    pick("tinted");
+    eventually(SHORT_WAIT, || shown() == first);
+
+    pick("original");
+    let eight_days_ago = SystemTime::now() - Duration::from_hours(8 * 24);
+    fs::File::options()
+        .write(true)
+        .open(&first)
+        .unwrap()
+        .set_modified(eight_days_ago)
+        .unwrap();
+    pick("tinted");
+    eventually(SHORT_WAIT, || {
+        fs::read_to_string(shown()).is_ok_and(|text| text == newer)
+    });
+    assert_eq!(kept(), 1);
+}
+
+#[test]
+fn a_kept_set_of_tinted_icons_stays_while_the_fetch_fails() {
+    let home = Home::new("tinted-icons-offline");
+    refused(&home, TINTED_ICONS_URL);
+    let core = home.core("theme,apps");
+    let socket = core.socket();
+    let folder = core.dir.join(TINTED_ICONS);
+    fs::create_dir_all(&folder).unwrap();
+    let kept = folder.join("1.json");
+    fs::write(&kept, "{}").unwrap();
+    fs::File::open(&kept)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    let mut client = core.client(Role::Ctl);
+    client
+        .call("apps.icon_color", json!({"color": "tinted"}))
+        .unwrap()
+        .unwrap();
+    eventually(SHORT_WAIT, || {
+        snap(&socket, "apps")["tinted_icons"] == json!(kept)
+    });
 }
 
 const SITES_RECORDING_MARS_THEME: &str = r#"switches=$(grep -E '^(sites|youtube) = ' "$MARS_THEME_SETTINGS" | tr '\n' ' ')
