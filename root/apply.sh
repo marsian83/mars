@@ -365,10 +365,24 @@ camera_src=src/mars-camera/kernel
 camera_version=$(sed -n 's/^PACKAGE_VERSION="\(.*\)"/\1/p' $camera_src/dkms.conf 2>/dev/null)
 camera_kernels=$(sed -n 's/^BUILD_EXCLUSIVE_KERNEL="\(.*\)"/\1/p' $camera_src/dkms.conf 2>/dev/null)
 camera_dkms=/usr/src/mars-camera-$camera_version
+# The kernel its drivers are for: the installed one of the running kernel's kind, which is a newer
+# one when an update has replaced it and the machine hasn't restarted yet. The running one's DKMS
+# record is gone by then, while its modules stay (kernel-modules-hook), so DKMS refuses to install
+# for it.
+camera_kernel() {
+  local running kind modules
+  running=$(uname -r)
+  kind=$(cat "/usr/lib/modules/$running/pkgbase" 2>/dev/null) || kind=
+  for modules in /usr/lib/modules/*; do
+    [ -n "$kind" ] && [ "$(cat "$modules/pkgbase" 2>/dev/null)" = "$kind" ] && kernel_owner "$modules" >/dev/null &&
+      { echo "${modules##*/}"; return; }
+  done
+  echo "$running"
+}
 camera_kernel_pending() {
-  camera_here && [ -n "$camera_version" ] && [[ $(uname -r) =~ $camera_kernels ]] || return 1
+  camera_here && [ -n "$camera_version" ] && [[ $(camera_kernel) =~ $camera_kernels ]] || return 1
   ! diff -rq -x .git $camera_src $camera_dkms >/dev/null 2>&1 ||
-    ! dkms status -m mars-camera -v "$camera_version" -k "$(uname -r)" 2>/dev/null | grep -q installed
+    ! dkms status -m mars-camera -v "$camera_version" -k "$(camera_kernel)" 2>/dev/null | grep -q installed
 }
 # What the Galaxy Book fixes project installed for the camera, which this replaces: its
 # copy of ipu-bridge (DKMS), and module files whose loopback options would win over ours.
@@ -554,7 +568,7 @@ if [ "$mode" = check ]; then
   [ -n "$(camera_acl_nodes)" ] && pending+=("the cameras stop being open to the logged-in user (apps get them through the camera service)")
   { [ -x $camera_lib/mars-camerad ] || [ -n "$(camera_programs_pending)" ]; } &&
     ! systemctl is-enabled -q mars-camera.service 2>/dev/null && pending+=("enable mars-camera.service (every camera)")
-  camera_kernel_pending && pending+=("the camera's drivers (DKMS, for $(uname -r))")
+  camera_kernel_pending && pending+=("the camera's drivers (DKMS, for $(camera_kernel))")
   [ -n "$(old_camera_dkms)" ] && pending+=("remove $(old_camera_dkms | tr '\n' ' ')(the camera's drivers replace it)")
   for f in "${old_camera_files[@]}"; do
     [ -e "$f" ] && pending+=("remove $f (root/etc/modprobe.d/mars-camera.conf and modules-load.d/mars-camera-loopback.conf replace it)")
@@ -879,8 +893,9 @@ if camera_kernel_pending; then
   rm -rf $camera_dkms
   cp -r $camera_src $camera_dkms
   rm -f $camera_dkms/.git
-  if dkms install "mars-camera/$camera_version" -k "$(uname -r)"; then
-    modprobe intel-ipu7-psys || pkg_failed=1
+  drivers_kernel=$(camera_kernel)
+  if dkms install "mars-camera/$camera_version" -k "$drivers_kernel"; then
+    [ "$drivers_kernel" != "$(uname -r)" ] || modprobe intel-ipu7-psys || pkg_failed=1
   else
     pkg_failed=1
   fi
@@ -1178,7 +1193,7 @@ stub_resolv || ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 # in the folder stays
 if old_helpers_left; then
   for src in root/etc/mars/*; do
-    rm -f "$old_helpers/${src##*/}"
+    if [ -f "$src" ]; then rm -f "$old_helpers/${src##*/}"; fi
   done
   rm -rf "$old_helpers/__pycache__"
   rmdir $old_helpers 2>/dev/null || true
