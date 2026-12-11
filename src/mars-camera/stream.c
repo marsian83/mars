@@ -129,6 +129,7 @@ struct stream {
 	GstElement *pipeline;
 	GstElement *hal;
 	GstElement *post;
+	GstElement *fitted;
 	GstElement *turn;
 	GstElement *feed;
 	enum kind kind;
@@ -225,6 +226,24 @@ static const char *direction(int rotation, bool mirror)
 static const char *turn_direction(const struct stream *s)
 {
 	return direction(s->rotation, s->choices.effects && s->choices.mirror);
+}
+
+static char *upright_caps(int rotation, int width, int height)
+{
+	bool quarter = rotation == 90 || rotation == 270;
+	return g_strdup_printf("video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d,pixel-aspect-ratio=1/1",
+			       quarter ? height : width, quarter ? width : height);
+}
+
+static void turn_to(struct stream *s, int rotation)
+{
+	s->rotation = rotation;
+	if (s->fitted) {
+		char *caps = upright_caps(rotation, s->width, s->height);
+		gst_util_set_object_arg(G_OBJECT(s->fitted), "caps", caps);
+		g_free(caps);
+	}
+	gst_util_set_object_arg(G_OBJECT(s->turn), "video-direction", turn_direction(s));
 }
 
 static struct choices in_effect(const struct choices *chosen)
@@ -388,14 +407,20 @@ static char *camera_source(bool hal, int fps)
 			       CAMERA_HEIGHT, fps);
 }
 
-static char *remote_source(bool gpu)
+static char *remote_source(bool gpu, int width, int height)
 {
-	const char *decoder = gpu && element_exists("vah264dec") ? "vah264dec"
+	const char *decoder = gpu && element_exists("vah264dec") ? "vah264dec compliance=flexible"
 			      : element_exists("avdec_h264")       ? "avdec_h264"
 							   : "openh264dec";
-	return g_strdup_printf("appsrc name=feed is-live=true do-timestamp=true format=time "
-			       "caps=\"video/x-h264,stream-format=byte-stream,alignment=au\" ! h264parse ! %s",
-			       decoder);
+	char *upright = upright_caps(0, width, height);
+	char *fit = gpu ? g_strdup_printf(" ! vapostproc add-borders=true ! capsfilter name=fitted caps=\"%s\"", upright)
+			: g_strdup("");
+	char *source = g_strdup_printf("appsrc name=feed is-live=true do-timestamp=true format=time "
+				       "caps=\"video/x-h264,stream-format=byte-stream,alignment=au\" ! h264parse ! %s%s",
+				       decoder, fit);
+	g_free(upright);
+	g_free(fit);
+	return source;
 }
 
 static bool is_jpeg(guint32 format)
@@ -612,7 +637,8 @@ static char *pipeline_description(const struct plan *p)
 	if (p->effects && p->gpu) {
 		char *framed_size = p->framed ? g_strdup_printf(",width=%d,height=%d", p->width, p->height) : g_strdup("");
 		g_string_append_printf(description,
-			" ! vapostproc name=turn %svideo-direction=%s ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d ! tee name=camera "
+			" ! vapostproc name=turn %svideo-direction=%s ! "
+			"video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d,pixel-aspect-ratio=1/1 ! tee name=camera "
 			"camera. ! %s ! vapostproc name=post%s ! video/x-raw(memory:VAMemory),format=NV12%s ! tee name=looked "
 			"looked. ! %s ! vapostproc ! video/x-raw,format=YUY2,width=%d,height=%d ! %s",
 			p->turn_options, p->turn, p->work_width, p->work_height, branch,
@@ -621,7 +647,7 @@ static char *pipeline_description(const struct plan *p)
 	} else if (p->effects) {
 		g_string_append_printf(description,
 			" ! videoflip name=turn video-direction=%s ! videoconvertscale add-borders=true ! "
-			"video/x-raw,format=I420,width=%d,height=%d ! tee name=camera "
+			"video/x-raw,format=I420,width=%d,height=%d,pixel-aspect-ratio=1/1 ! tee name=camera "
 			"camera. ! %s ! videobalance name=post ! tee name=looked "
 			"looked. ! %s ! videoconvertscale ! video/x-raw,format=YUY2,width=%d,height=%d ! %s",
 			p->turn, p->work_width, p->work_height, branch, branch, p->width, p->height, out);
@@ -1174,10 +1200,8 @@ static gboolean on_hold_tick(gpointer data)
 static void push_unit(struct stream *s, const guint8 *unit, gsize length)
 {
 	int rotation = unit[1] | unit[2] << 8;
-	if (rotation != s->rotation) {
-		s->rotation = rotation;
-		gst_util_set_object_arg(G_OBJECT(s->turn), "video-direction", turn_direction(s));
-	}
+	if (rotation != s->rotation)
+		turn_to(s, rotation);
 	GstBuffer *buffer = gst_buffer_new_memdup(unit + CAMERA_AU_HEADER_SIZE, length - CAMERA_AU_HEADER_SIZE);
 	if (!(unit[0] & CAMERA_KEYFRAME_BIT))
 		GST_BUFFER_FLAG_SET(buffer, GST_BUFFER_FLAG_DELTA_UNIT);
@@ -1434,7 +1458,8 @@ int main(int argc, char **argv)
 		capture_height = CAMERA_HEIGHT;
 		snprintf(rate, sizeof(rate), "%d/1", s.choices.fps);
 	} else if (options.kind == LINK) {
-		source = remote_source(s.gpu);
+		source = remote_source(s.gpu, s.width, s.height);
+		turn_options = "";
 	} else {
 		bool roomy = s.choices.effects && s.choices.framing && s.can_frame;
 		struct pick pick = {
@@ -1496,6 +1521,7 @@ int main(int argc, char **argv)
 	g_free(description);
 	s.hal = named(s.pipeline, "hal");
 	s.post = named(s.pipeline, "post");
+	s.fitted = named(s.pipeline, "fitted");
 	s.turn = named(s.pipeline, "turn");
 	s.feed = named(s.pipeline, "feed");
 	s.plain_gate = named(s.pipeline, "plain_gate");

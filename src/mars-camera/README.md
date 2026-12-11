@@ -53,8 +53,15 @@ where it can and libcamera where it can't.
     YUY2, no noise reduction, look or mirror. On: the built-in camera's path from the noise
     reduction on.
   - `--kind link`: a linked device's H.264, fed by the daemon: `appsrc` → `h264parse` →
-    `vah264dec` → `vapostproc name=turn` (the device's rotation and Mirror, then letterboxed
-    with `add-borders`). No noise reduction (the device's own processing runs first).
+    `vah264dec` → `vapostproc add-borders` into `capsfilter name=fitted` → `vapostproc
+    name=turn` (the device's rotation and Mirror). `vapostproc` works out its borders from the
+    size before its own turn, so one that does both stretches a phone held upright; here the
+    borders are made first, into the loopback's size, or its sides swapped for a quarter turn,
+    and the turn changes no shape. Square pixels are asked for (`pixel-aspect-ratio=1/1`): a
+    scaler given only a size keeps the shape by making the pixels oblong, which nothing past
+    it heeds, and adds no borders. The decoder runs with `compliance=flexible`: by default it
+    holds frames back in case later ones belong before them (4 at 1080p level 4, 137 ms
+    measured), and a device never sends them out of order. No noise reduction (the device's own processing runs first).
   - From there: the look (`vapostproc name=post`, the Look settings below; it also crops for
     Auto framing, below), then YUY2 at the loopback's size (`VIDIOC_G_FMT` on fd 3; the daemon set it) to the gate, and through it
     into the loopback device for apps;
