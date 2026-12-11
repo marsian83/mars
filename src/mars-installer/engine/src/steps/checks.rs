@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -35,6 +34,7 @@ use crate::devices::Devices;
 use crate::journal::EspWritten;
 use crate::runner::BTRFS;
 use crate::runner::CRYPTSETUP;
+use crate::runner::ENV;
 use crate::runner::FINDMNT;
 use crate::runner::LSINITCPIO;
 use crate::runner::Runner;
@@ -387,15 +387,6 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
     }
 
     async fn signatures(&self) -> Result<(), StepError> {
-        let output = self
-            .run_output(&self.files.system.chrooted(SBCTL, &["verify"], QUICK))
-            .await?;
-        let report = sbctl_report::verify_report(&output.stdout, &output.stderr);
-        let signed = match self.expected.scope {
-            Scope::Fresh => sbctl_report::signed_files(&report, &self.windows_own_files())
-                .map_err(|line| self.wrong("verify the signatures", &line))?,
-            Scope::Repair => sbctl_report::every_signed_file(&report),
-        };
         let uki = boot_files::uki(&self.disk.esp);
         let required = match self.disk.esp {
             EspPlace::Ours => vec![
@@ -405,24 +396,14 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             ],
             EspPlace::Windows { .. } => vec![uki.as_str(), boot_files::SYSTEMD_BOOT_SIGNED],
         };
-        match required.iter().find(|path| !signed.contains(**path)) {
-            Some(unsigned) => Err(self.wrong(
-                "verify the signatures",
-                &format!("{unsigned} is not shown as signed"),
-            )),
-            None => Ok(()),
-        }
-    }
-
-    fn windows_own_files(&self) -> BTreeSet<String> {
-        let Some(written) = self.expected.windows_esp else {
-            return BTreeSet::new();
-        };
-        written
-            .before
-            .keys()
-            .map(|relative| format!("{}/{relative}", layout::ESP_MOUNT_POINT))
-            .collect()
+        let esp_path = format!("SYSTEMD_ESP_PATH={}", layout::ESP_MOUNT_POINT);
+        let mut args = vec![esp_path.as_str(), SBCTL, "--json", "verify"];
+        args.extend(&required);
+        let output = self
+            .run_output(&self.files.system.chrooted(ENV, &args, QUICK))
+            .await?;
+        sbctl_report::all_signed(&output.stdout, &output.stderr, &required)
+            .map_err(|why| self.wrong("verify the signatures", &why))
     }
 
     async fn swap_file(&self) -> Result<(), StepError> {

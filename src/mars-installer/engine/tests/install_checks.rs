@@ -197,6 +197,24 @@ impl Install {
         }
     }
 
+    fn verify_signatures(&self) -> String {
+        self.target()
+            .chrooted(
+                "/usr/bin/env",
+                &[
+                    "SYSTEMD_ESP_PATH=/efi",
+                    "/usr/bin/sbctl",
+                    "--json",
+                    "verify",
+                    "/efi/EFI/mars/mars.efi",
+                    boot_files::LOADER_ON_ESP,
+                    boot_files::FALLBACK_LOADER_ON_ESP,
+                ],
+                ANY,
+            )
+            .script_key()
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "it scripts every tool reply of the fake target in one list"
@@ -269,21 +287,14 @@ impl Install {
             0,
             &format!("etc/vconsole.conf\n{keymap}\n"),
         );
-        let loader_mark = if self.broken(Check::Signatures) {
-            "\u{2717} /efi/EFI/BOOT/BOOTX64.EFI is not signed"
-        } else {
-            "\u{2713} /efi/EFI/BOOT/BOOTX64.EFI is signed"
-        };
-        let unsigned_tool = if self.used {
-            "\u{2717} /efi/EFI/tools/shell.efi is not signed\n"
-        } else {
-            ""
-        };
+        let loader_signed = i8::from(!self.broken(Check::Signatures));
         runner.reply(
-            &target.chrooted("/usr/bin/sbctl", &["verify"], ANY).script_key(),
+            &self.verify_signatures(),
             0,
             &format!(
-                "Verifying file database and EFI images in /efi...\n{unsigned_tool}\u{2713} /efi/EFI/mars/mars.efi is signed\n\u{2713} /efi/EFI/systemd/systemd-bootx64.efi is signed\n{loader_mark}\n"
+                r#"[{{"file_name":"/efi/EFI/mars/mars.efi","is_signed":1}},{{"file_name":"{}","is_signed":1}},{{"file_name":"{}","is_signed":{loader_signed}}}]"#,
+                boot_files::LOADER_ON_ESP,
+                boot_files::FALLBACK_LOADER_ON_ESP,
             ),
         );
         runner.reply(
@@ -578,12 +589,7 @@ fn each_check_fails_on_its_own_broken_input() {
 fn a_tool_that_times_out_fails_its_check() {
     let install = Install::new(None);
     let mut runner = install.runner();
-    runner.time_out(
-        &install
-            .target()
-            .chrooted("/usr/bin/sbctl", &["verify"], ANY)
-            .script_key(),
-    );
+    runner.time_out(&install.verify_signatures());
     let failed = runtime()
         .block_on(install.check_with(runner, Scope::Fresh))
         .unwrap_err();
@@ -630,12 +636,9 @@ fn a_boot_image_sbctl_cannot_read_fails_with_its_warning() {
     let install = Install::new(None);
     let mut runner = install.runner();
     runner.complain(
-        &install
-            .target()
-            .chrooted("/usr/bin/sbctl", &["verify"], ANY)
-            .script_key(),
+        &install.verify_signatures(),
         0,
-        "\u{203c} /efi/EFI/mars/mars.efi does not exist\n",
+        "\u{203c} /efi/EFI/mars/mars.efi permission denied. Can't read file\n",
     );
     let failed = runtime()
         .block_on(install.check_with(runner, Scope::Fresh))
@@ -646,7 +649,7 @@ fn a_boot_image_sbctl_cannot_read_fails_with_its_warning() {
         detail
             .stderr_tail
             .iter()
-            .any(|line| line.ends_with("/efi/EFI/mars/mars.efi does not exist"))
+            .any(|line| line.ends_with("/efi/EFI/mars/mars.efi permission denied. Can't read file"))
     );
 }
 

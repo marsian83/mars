@@ -1,72 +1,46 @@
-use std::collections::BTreeSet;
+use serde::Deserialize;
 
-const SIGNED_MARK: &str = "\u{2713} ";
-const SIGNED_SUFFIX: &str = " is signed";
-const FAILURE_MARKS: [&str; 2] = ["\u{2717}", "\u{203c}"];
+const SIGNED: i8 = 1;
+const MISSING: i8 = -1;
 
-#[must_use]
-pub fn verify_report(stdout: &[u8], stderr: &[u8]) -> String {
-    format!(
-        "{}\n{}",
-        String::from_utf8_lossy(stdout),
-        String::from_utf8_lossy(stderr)
-    )
+#[derive(Deserialize)]
+struct VerifiedFile {
+    file_name: String,
+    is_signed: i8,
 }
 
-pub fn signed_files(
-    sbctl_verify: &str,
-    not_ours: &BTreeSet<String>,
-) -> Result<BTreeSet<String>, String> {
-    let report = VerifyReport::read(sbctl_verify);
-    match report
-        .failed
-        .into_iter()
-        .find(|failed| !not_ours.contains(&failed.path.to_ascii_lowercase()))
-    {
-        Some(failed) => Err(failed.line),
-        None => Ok(report.signed),
-    }
-}
-
-#[must_use]
-pub fn every_signed_file(sbctl_verify: &str) -> BTreeSet<String> {
-    VerifyReport::read(sbctl_verify).signed
-}
-
-struct FailedLine {
-    path: String,
-    line: String,
-}
-
-struct VerifyReport {
-    signed: BTreeSet<String>,
-    failed: Vec<FailedLine>,
-}
-
-impl VerifyReport {
-    fn read(sbctl_verify: &str) -> Self {
-        let mut report = Self {
-            signed: BTreeSet::new(),
-            failed: Vec::new(),
-        };
-        for line in sbctl_verify.lines().map(str::trim) {
-            let failed_path = FAILURE_MARKS
-                .iter()
-                .find_map(|mark| line.strip_prefix(mark))
-                .map(|rest| rest.split_whitespace().next().unwrap_or_default());
-            if let Some(path) = failed_path {
-                report.failed.push(FailedLine {
-                    path: path.to_owned(),
-                    line: line.to_owned(),
-                });
-            } else if let Some(path) = line
-                .strip_prefix(SIGNED_MARK)
-                .and_then(|rest| rest.strip_suffix(SIGNED_SUFFIX))
-            {
-                report.signed.insert(path.to_owned());
+pub fn all_signed(verify_json: &[u8], warnings: &[u8], required: &[&str]) -> Result<(), String> {
+    let verified: Vec<VerifiedFile> = if verify_json.trim_ascii().is_empty() {
+        Vec::new()
+    } else {
+        serde_json::from_slice(verify_json).map_err(|error| {
+            with_warnings(
+                format!("sbctl's report couldn't be read ({error})"),
+                warnings,
+            )
+        })?
+    };
+    for path in required {
+        match verified.iter().find(|file| file.file_name == *path) {
+            Some(file) if file.is_signed == SIGNED => {}
+            Some(file) if file.is_signed == MISSING => {
+                return Err(format!("{path} does not exist"));
             }
+            Some(_) => return Err(format!("{path} is not signed")),
+            None => return Err(unchecked(path, warnings)),
         }
-        report
+    }
+    Ok(())
+}
+
+fn unchecked(path: &str, warnings: &[u8]) -> String {
+    with_warnings(format!("sbctl gave no verdict on {path}"), warnings)
+}
+
+fn with_warnings(why: String, warnings: &[u8]) -> String {
+    match String::from_utf8_lossy(warnings).trim() {
+        "" => why,
+        said => format!("{why}: {said}"),
     }
 }
 
@@ -74,54 +48,54 @@ impl VerifyReport {
 mod tests {
     use super::*;
 
+    const UKI: &str = "/efi/EFI/mars/mars.efi";
+    const LOADER: &str = "/efi/EFI/BOOT/BOOTX64.EFI";
+
+    fn report(entries: &[(&str, i8)]) -> Vec<u8> {
+        let entries: Vec<String> = entries
+            .iter()
+            .map(|(path, signed)| format!(r#"{{"file_name":"{path}","is_signed":{signed}}}"#))
+            .collect();
+        format!("[{}]", entries.join(",")).into_bytes()
+    }
+
     #[test]
-    fn a_warning_on_stderr_counts_beside_the_verdicts_on_stdout() {
-        let report = verify_report(
-            "\u{2713} /efi/EFI/mars/mars.efi is signed\n".as_bytes(),
-            "\u{203c} /boot/EFI/mars/mars.efi does not exist\n".as_bytes(),
-        );
+    fn every_required_file_signed_passes() {
+        let json = report(&[(UKI, 1), (LOADER, 1)]);
+        assert_eq!(all_signed(&json, b"", &[UKI, LOADER]), Ok(()));
+    }
+
+    #[test]
+    fn an_unsigned_or_missing_file_fails_by_name() {
+        let unsigned = report(&[(UKI, 1), (LOADER, 0)]);
         assert_eq!(
-            signed_files(&report, &BTreeSet::new()),
-            Err("\u{203c} /boot/EFI/mars/mars.efi does not exist".to_owned())
+            all_signed(&unsigned, b"", &[UKI, LOADER]),
+            Err(format!("{LOADER} is not signed"))
         );
-    }
-
-    #[test]
-    fn every_unsigned_or_unreadable_file_fails() {
-        let report = "Verifying file database and EFI images in /efi...\n\u{2713} /efi/EFI/mars/mars.efi is signed\n\u{2717} /efi/EFI/BOOT/BOOTX64.EFI is not signed\n";
+        let missing = report(&[(UKI, -1)]);
         assert_eq!(
-            signed_files(report, &BTreeSet::new()),
-            Err("\u{2717} /efi/EFI/BOOT/BOOTX64.EFI is not signed".to_owned())
-        );
-        let unreadable = "\u{203c} /efi/EFI/mars/mars.efi failed to verify file\n";
-        assert!(signed_files(unreadable, &BTreeSet::new()).is_err());
-        let clean = "\u{2713} /efi/EFI/mars/mars.efi is signed\n";
-        assert!(
-            signed_files(clean, &BTreeSet::new())
-                .unwrap()
-                .contains("/efi/EFI/mars/mars.efi")
+            all_signed(&missing, b"", &[UKI]),
+            Err(format!("{UKI} does not exist"))
         );
     }
 
     #[test]
-    fn windows_own_files_may_be_unsigned_by_our_keys_and_nothing_else() {
-        let report = "\u{2713} /boot/EFI/mars/mars.efi is signed\n\u{2717} /efi/EFI/Microsoft/Boot/bootmgfw.efi is not signed\n";
-        let windows = BTreeSet::from(["/efi/efi/microsoft/boot/bootmgfw.efi".to_owned()]);
-        assert!(
-            signed_files(report, &windows)
-                .unwrap()
-                .contains("/boot/EFI/mars/mars.efi")
+    fn a_file_sbctl_left_out_fails_with_its_warning() {
+        let json = report(&[(UKI, 1)]);
+        let warning = format!("\u{203c} {LOADER} permission denied. Can't read file\n");
+        assert_eq!(
+            all_signed(&json, warning.as_bytes(), &[UKI, LOADER]),
+            Err(format!(
+                "sbctl gave no verdict on {LOADER}: \u{203c} {LOADER} permission denied. Can't read file"
+            ))
         );
-        let ours_unsigned = "\u{2717} /efi/EFI/systemd/systemd-bootx64.efi is not signed\n";
-        assert!(signed_files(ours_unsigned, &windows).is_err());
     }
 
     #[test]
-    fn a_used_system_counts_only_what_is_signed() {
-        let report = "\u{2713} /efi/EFI/mars/mars.efi is signed\n\u{2717} /efi/EFI/tools/shell.efi is not signed\n";
-        let signed = every_signed_file(report);
-        assert!(signed.contains("/efi/EFI/mars/mars.efi"));
-        assert!(!signed.contains("/efi/EFI/tools/shell.efi"));
-        assert!(signed_files(report, &BTreeSet::new()).is_err());
+    fn no_report_at_all_fails() {
+        assert!(all_signed(b"", b"", &[UKI]).is_err());
+        let warning = format!("{UKI} is not a valid EFI binary");
+        let stopped = all_signed(b"not json", warning.as_bytes(), &[UKI]).unwrap_err();
+        assert!(stopped.ends_with(&warning), "{stopped}");
     }
 }

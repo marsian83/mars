@@ -12,6 +12,7 @@ pub const DMSETUP: &str = "/usr/bin/dmsetup";
 pub const DUMPE2FS: &str = "/usr/bin/dumpe2fs";
 pub const E2FSCK: &str = "/usr/bin/e2fsck";
 pub const EFIBOOTMGR: &str = "/usr/bin/efibootmgr";
+pub const ENV: &str = "/usr/bin/env";
 pub const FINDMNT: &str = "/usr/bin/findmnt";
 pub const FSCK_FAT: &str = "/usr/bin/fsck.fat";
 pub const HEAD: &str = "/usr/bin/head";

@@ -37,6 +37,7 @@ pub use tool_paths::DMSETUP;
 pub use tool_paths::DUMPE2FS;
 pub use tool_paths::E2FSCK;
 pub use tool_paths::EFIBOOTMGR;
+pub use tool_paths::ENV;
 pub use tool_paths::FINDMNT;
 pub use tool_paths::FSCK_FAT;
 pub use tool_paths::HEAD;
