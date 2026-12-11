@@ -1,6 +1,8 @@
-# A getty starting on ttyS0 hangs up the descriptors opened before it, so every line opens the port afresh.
+# A getty starting on ttyS0 hangs up the descriptors opened before it, so every line opens the port afresh,
+# from a subshell: the port would become the controlling tty of the session leader that opened it, and the
+# hangup would end this script.
 say() {
-    printf '%s\n' "$1" > /dev/ttyS0
+    (printf '%s\n' "$1" > /dev/ttyS0)
 }
 
 fact() {
@@ -24,17 +26,16 @@ fact keyslots "$keyslots"
 bootctl status >/dev/null 2>&1
 fact bootctl_status "$?"
 # Beside Windows the ESP is Windows' own: only the files a Mars boot goes through are ours to sign.
-mars_boot_files() {
-    find /efi/EFI/systemd /efi/EFI/mars /boot/EFI/mars -iname '*.efi' 2>/dev/null
-    mountpoint -q /boot || find /efi/EFI/BOOT -iname '*.efi' 2>/dev/null
-}
-
-mapfile -t boot_files < <(mars_boot_files | sort -u)
+if mountpoint -q /boot; then
+    boot_files=(/boot/EFI/mars/mars.efi /efi/EFI/systemd/systemd-bootx64.efi)
+else
+    boot_files=(/efi/EFI/mars/mars.efi /efi/EFI/systemd/systemd-bootx64.efi /efi/EFI/BOOT/BOOTX64.EFI)
+fi
 if ! command -v sbctl >/dev/null; then
     fact sbctl_verify missing
-elif (( ${#boot_files[@]} )) \
-    && signed=$(sbctl --disable-landlock --json verify "${boot_files[@]}" 2>/dev/null | jq '[.[] | select(.is_signed == 1)] | length') \
-    && [[ $signed == "${#boot_files[@]}" ]]; then
+elif report=$(sbctl --disable-landlock --json verify "${boot_files[@]}") \
+    && printf '%s\n' "$report" >&2 \
+    && [[ $(jq '[.[] | select(.is_signed == 1)] | length' <<<"$report") == "${#boot_files[@]}" ]]; then
     fact sbctl_verify 0
 else
     fact sbctl_verify 1
