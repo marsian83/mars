@@ -69,9 +69,9 @@ async fn a_paired_device_is_dialled_after_its_beacon_and_pings_both_ways() {
     let record = read_record(&mut stream, &mut records).await;
     let packet: serde_json::Value =
         serde_json::from_slice(&opener.open(&record).unwrap().unwrap()).unwrap();
-    assert_eq!(packet["type"], "kdeconnect.ping");
+    assert_eq!(packet["type"], "mars.ping");
 
-    let ping = serde_json::json!({"id": 1, "type": "kdeconnect.ping", "body": {}});
+    let ping = serde_json::json!({"id": 1, "type": "mars.ping", "body": {}});
     stream
         .write_all(&sealer.seal(&serde_json::to_vec(&ping).unwrap()))
         .await

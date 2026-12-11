@@ -518,7 +518,7 @@ async fn small_messages_stay_prompt_during_a_big_transfer() {
 
     let mut slowest = [Duration::ZERO; 2];
     for round in 0..20 {
-        let ping = format!("{{\"type\":\"kdeconnect.ping\",\"round\":{round}}}").into_bytes();
+        let ping = format!("{{\"type\":\"mars.ping\",\"round\":{round}}}").into_bytes();
         let sent_at = Instant::now();
         assert!(
             laptop

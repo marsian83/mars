@@ -117,9 +117,8 @@ _Avoid_: Bluetooth link alone (it is a `LinkKind`, but the pointer route is a se
 ## The app
 
 **The app**:
-The Android app, "mars-link" (id `com.marslinux.link`), built from a fork of KDE Connect's
-Android client. Every laptop carries the signed release APK and serves or pushes it.
-_Avoid_: KDE Connect (only the packet style and plugin names come from it), mobile client
+The Android app, "mars-link" (id `com.marslinux.link`). Every laptop carries the signed release APK and serves or pushes it.
+_Avoid_: mobile client
 
 **App update**:
 The daemon pushing a newer signed APK to a linked device, only ever a higher version code.

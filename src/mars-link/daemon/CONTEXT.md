@@ -25,7 +25,7 @@ Subfolders keep their own CONTEXT.md: `setup/`, `files/` (with app updates), `me
   (`DeviceRow`, `PointerRow`, `ScreenRow`, `DisplayRow`, ...) that serialize as plain D-Bus
   structures, so the wire signatures are the tuples clients read (`a(ssss)`,
   `a(sssuuuddaua(iiii)a(siiiis)ss)`); a unit test pins each one.
-- `packet.rs`: KDE Connect style JSON packets (`{"id", "type", "body"}`), one per link message
+- `packet.rs`: JSON packets (`{"id", "type", "body"}`), one per link message
   (no newline framing), and `RECEIVED` / `SENT`: the packet types the daemon handles and sends.
 - `features.rs`: what each packet does. `mars.capabilities` comes from the device when a link
   opens (its own `incomingCapabilities` / `outgoingCapabilities`); the answer is ours, from
@@ -33,7 +33,7 @@ Subfolders keep their own CONTEXT.md: `setup/`, `files/` (with app updates), `me
   its types there. Every notification of the daemon's own goes through one `Notifier`
   (`desktop_notice.rs`): sent without auto-start, so a test bus never starts a notification
   server; bodies markup-escaped, since the server reads them as markup; one listener for the
-  Open (default) action, which `xdg-open`s what the note carries. `kdeconnect.ping`: the
+  Open (default) action, which `xdg-open`s what the note carries. `mars.ping`: the
   `Pinged` signal and a notification (the device's name and "Ping"). `mars.url.open` from a
   device (the app's share sheet): `open_url.rs` checks the link with the same rule as
   `OpenUrl` (http or https, a host, no spaces, at most 8 KiB) and it opens at once: only a
@@ -239,8 +239,8 @@ list `mars.clipboard` (an older app gets none until the laptop updates it).
   device, never back to the sender.
 - Link open: our latest copy goes out as `.connect` (a picture is read again and sent only if its
   hash still matches). Contents are never logged.
-- Android 10+ apps can't read the clipboard in the background: the app sends a copy through its
-  opt-in accessibility service, or when the person taps "Send clipboard" (`../app/CONTEXT.md`).
+- Android 10+ apps can't read the clipboard in the background: the app sends a copy when
+  the person taps "Send clipboard" (`../app/CONTEXT.md`).
 
 ## Pointer and keyboard on a device (`pointers.rs`)
 

@@ -1,14 +1,14 @@
 # Media control (`media/`)
 
-Answers the tablet's "Multimedia control" screen (KDE Connect's MPRIS plugin) from the laptop's
-`org.mpris.MediaPlayer2.*` players on the session bus. Protocol facts, taken from the fork's
+Answers the tablet's "Multimedia control" screen from the laptop's
+`org.mpris.MediaPlayer2.*` players on the session bus. Protocol facts, taken from the app's
 `plugins/mpris/MprisPlugin.kt`:
 
-- `kdeconnect.mpris.request` fields: `requestPlayerList`, `player` + `requestNowPlaying` /
+- `mars.mpris.request` fields: `requestPlayerList`, `player` + `requestNowPlaying` /
   `requestVolume` (both get the same full status), `action` (Play, Pause, PlayPause, Next,
   Previous, Stop), `Seek` (relative, **microseconds**), `SetPosition` (absolute, **milliseconds**),
   `setVolume` (0-100), `setLoopStatus`, `setShuffle`, `albumArtUrl` (asks for the art, below).
-- `kdeconnect.mpris` carries `playerList` (+ `supportAlbumArtPayload`, true) or one player's
+- `mars.mpris` carries `playerList` (+ `supportAlbumArtPayload`, true) or one player's
   status: title, artist (artists joined), album, `isPlaying`, `can*`, `pos` and `length` in ms
   (`length` -1 when unknown), `volume` (-1 when the player has none, which greys the slider),
   `albumArtUrl` (always sent, "" for none: the app keeps the last value of a missing field),

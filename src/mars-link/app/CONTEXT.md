@@ -16,12 +16,11 @@ writes the two files here: the APK, and
 
 ## The app's identity
 
-- Application id `com.marslinux.link`, label "mars-link". The Gradle `namespace` stays
-  `org.kde.kdeconnect_tp`: it names the generated `R` and `BuildConfig` classes that every KDE
-  source imports. Kotlin packages stay as they were. Package-keyed spots follow the id
+- Application id `com.marslinux.link`, label "mars-link". The Gradle `namespace` and the Kotlin root package
+  are the same name. Package-keyed spots follow the id
   (`${applicationId}.fileprovider`, `BuildConfig.APPLICATION_ID`, `context.packageName`).
 - Phones get the release build only. The debug build is `com.marslinux.link.debug`, signed with
-  the KDE debug key in the app's repo, for adb work on a test device; it is never served or
+  the SDK's own debug key, for adb work on a test device; it is never served or
   pushed, and it can't update or be updated by the release build.
 - Signed with the mars-link release key, which lives outside every repo:
   `${XDG_CONFIG_HOME:-~/.config}/mars-link/signing/release.jks` (PKCS12, alias `mars-link`,
@@ -133,7 +132,7 @@ Android gives a foreground service microphone access (11+) and, on 17, backgroun
 when the service has while-in-use capability, which comes from being (re)started while an
 activity of the app is visible. The service the boot receiver starts has none.
 
-- `SoundAccess.watchActivities` (in `KdeConnect.onCreate`): every activity resume calls
+- `SoundAccess.watchActivities` (in `LinkApp.onCreate`): every activity resume calls
   `BackgroundService.startWhileVisible` (a `startForegroundService` on the running service) and,
   when that worked, sets `hasWhileInUse` (a process-local flag; a new process starts without).
 - `BackgroundService.refreshForeground` calls `startForeground` with `connectedDevice`, plus
@@ -184,20 +183,19 @@ surface, `FrameGate.kt` drops frames, `CameraChoice.kt` picks size, rate and rot
 
 ## The device's face (`backends/mars/Face.kt`)
 
-Laptops draw a linked device with its home-screen wallpaper: its colours always, its picture when
-the person allows it.
+Laptops draw a linked device with its home-screen wallpaper: its colours always, a picture when
+the person picks one.
 - Colours: `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)` needs no permission and works for
   live wallpapers. `OnColorsChangedListener` (registered while the provider runs) is the only
   change signal: `ACTION_WALLPAPER_CHANGED` isn't delivered to manifest receivers.
-- Picture: since Android 13 only system apps, or apps with "All files access"
-  (`MANAGE_EXTERNAL_STORAGE`), can read the wallpaper image; READ_WALLPAPER_INTERNAL is
-  signature-only. So Settings has "Show my wallpaper", off by default; turning it on opens the
-  system's All files access page, and it counts as on only while that is granted. A live
-  wallpaper has no file: colours only.
-- The picture is the whole wallpaper, uncropped, 960 px on its long side, JPEG 85 (about
+- Picture: since Android 13 only system apps, or apps with "All files access", can read the
+  wallpaper image, and an app asking for that just for this is refused by stores. So Settings has
+  "Show my wallpaper", off by default; turning it on opens the photo picker (no permission), and
+  turning it off deletes the copy. It stays as picked when the wallpaper changes.
+- The picture is the whole picked one, uncropped, 960 px on its long side, JPEG 85 (about
   60-150 KB); the laptop crops it to the shape it draws, so one picture serves both
-  orientations. Kept in `filesDir/face.jpg` with its hash in preferences, made again only when
-  the colours change, so a link opening costs nothing.
+  orientations. Kept in `filesDir/face.jpg` with its hash in preferences, so a link opening
+  costs nothing.
 - Packets: `mars.face` (device → laptop, on every link and colour change):
   `{"colours": ["#rrggbb", ...up to 3], "picture": HASH}` (no `picture` when not shown). The
   laptop answers `mars.face.ask {"picture": HASH}` only for a hash it hasn't saved, and the
@@ -282,7 +280,7 @@ its `mars.capabilities` answer lists `mars.notification` (`LaptopNotifications.l
 
 ## Clipboard (`backends/mars/clipboard/`)
 
-Our own sync, no KDE plugin; the contract is `../daemon/CONTEXT.md`, "Clipboard". The app talks to a laptop only once that laptop's
+The contract is `../daemon/CONTEXT.md`, "Clipboard". The app talks to a laptop only once that laptop's
 `mars.capabilities` lists `mars.clipboard` (`ClipSync.capabilitiesTold`). Settings has a per-laptop
 "Clipboard" switch (on by default); switching it tells that laptop its capabilities again, with or
 without `mars.clipboard`, so neither side sends what the other drops. What the person
@@ -300,22 +298,10 @@ sheet text first checks the laptop speaks `mars.clipboard` ("can't take copies y
   sent transfer before any of its notices are looked at. Copies live in `cache/clipboard/` (the
   newest 4 kept, so a clipboard history's older pictures still paste) and go on the clipboard
   through `${applicationId}.fileprovider`.
-- Reading: Android 10+ lets only the focused app read the clipboard. With the accessibility
-  service off, the person sends by hand: "Send clipboard" on the ongoing notification (shown only
-  then), the quick settings tile and the home screen (`SendClipboardActivity` reads while focused).
-- `CopyWatchService`, opt-in ("Send copies on their own" in Settings, also listed on the welcome
-  screen): clicks, window changes and toasts only, no window content. While no
-  linked laptop speaks `mars.clipboard` with its switch on (`ClipSync.wanted`), it asks for no
-  events at all. A copy is a click on the system's "Copy" word (`android.R.string.copy`), the
-  system UI's clipboard overlay window, a window or toast containing the framework's `text_copied`,
-  or a system UI toast saying exactly its `clipboard_copied_toast` / `clipboard_overlay_text_copied`
-  (resolved by name, so any language; `CopySignals`, unit-tested); one copy per 600 ms, none for
-  1.5 s after the app set the clipboard itself. It then adds a 1x1 accessibility overlay for one
-  focus, reads the clipboard and removes it at once (at most 500 ms), so a clip marked
-  `EXTRA_IS_SENSITIVE` is always seen as one and never sent. After a copy is handled, its own
-  toast or overlay (the next one within 3 s) is ignored (`CopyEcho`).
-- Sideloaded on Android 13+, the switch is greyed out as a restricted setting: Settings offers
-  App info to allow it.
+- Reading: Android 10+ lets only the focused app read the clipboard. So the person sends by hand:
+  "Send clipboard" on the ongoing notification, the quick settings tile and the home screen (`SendClipboardActivity` reads while focused).
+- No accessibility service: it was the only way to notice a copy in the background, but declaring
+  one gets a downloaded APK blocked by Play Protect and a store review refused.
 
 ## Finding the laptop's group
 

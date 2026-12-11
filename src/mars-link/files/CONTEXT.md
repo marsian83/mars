@@ -24,7 +24,7 @@ notifications: callers hand it open files and hear back through `TransferEvent`s
 
 ## Wire
 
-Control packets are the KDE-style JSON packets (`{"id", "type", "body"}`); data is binary, so
+Control packets are the JSON packets (`{"id", "type", "body"}`); data is binary, so
 it never goes through JSON or base64. A binary message starts with byte 0 (no JSON packet can).
 
 - `mars.file.offer` `{transfer, files: [{name, size, mime}]}`. Transfer ids are random, below

@@ -191,7 +191,7 @@ impl Device {
 
     async fn status(&mut self) -> serde_json::Value {
         loop {
-            let body = self.receive("kdeconnect.mpris").await;
+            let body = self.receive("mars.mpris").await;
             if body.get("player").is_some() {
                 return body;
             }
@@ -201,11 +201,11 @@ impl Device {
     async fn player_list(&mut self) -> Vec<String> {
         for _ in 0..100 {
             self.send(
-                "kdeconnect.mpris.request",
+                "mars.mpris.request",
                 serde_json::json!({"requestPlayerList": true}),
             )
             .await;
-            let body = self.receive("kdeconnect.mpris").await;
+            let body = self.receive("mars.mpris").await;
             let list: Vec<String> = serde_json::from_value(body["playerList"].clone()).unwrap();
             if !list.is_empty() {
                 return list;
@@ -232,7 +232,7 @@ async fn expect_call(calls: &Calls, call: &str) {
 async fn check_status(device: &mut Device, art_url: &str) {
     device
         .send(
-            "kdeconnect.mpris.request",
+            "mars.mpris.request",
             serde_json::json!({"player": IDENTITY, "requestNowPlaying": true, "requestVolume": true}),
         )
         .await;
@@ -250,7 +250,7 @@ async fn check_status(device: &mut Device, art_url: &str) {
 
     device
         .send(
-            "kdeconnect.mpris.request",
+            "mars.mpris.request",
             serde_json::json!({"player": IDENTITY, "albumArtUrl": shown}),
         )
         .await;
@@ -267,21 +267,21 @@ async fn check_status(device: &mut Device, art_url: &str) {
 async fn send_controls(device: &mut Device, calls: &Calls) {
     device
         .send(
-            "kdeconnect.mpris.request",
+            "mars.mpris.request",
             serde_json::json!({"player": IDENTITY, "action": "PlayPause"}),
         )
         .await;
     expect_call(calls, "PlayPause").await;
     device
         .send(
-            "kdeconnect.mpris.request",
+            "mars.mpris.request",
             serde_json::json!({"player": IDENTITY, "Seek": 10_000_000}),
         )
         .await;
     expect_call(calls, "Seek 10000000").await;
     device
         .send(
-            "kdeconnect.mpris.request",
+            "mars.mpris.request",
             serde_json::json!({"player": IDENTITY, "setVolume": 30}),
         )
         .await;
@@ -351,6 +351,6 @@ async fn a_linked_device_lists_reads_controls_and_follows_a_player() {
     drop(emitter);
     drop(reference);
     drop(player_bus);
-    let gone = device.receive("kdeconnect.mpris").await;
+    let gone = device.receive("mars.mpris").await;
     assert_eq!(gone["playerList"], serde_json::json!([]));
 }

@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn other_packets_are_left_alone() {
-        assert!(read(br#"{"id":1,"type":"kdeconnect.ping","body":{}}"#).is_none());
+        assert!(read(br#"{"id":1,"type":"mars.ping","body":{}}"#).is_none());
         assert!(
             read(br#"{"id":1,"type":"mars.clipboard","body":{"text":"\"mars.file.offer"}}"#)
                 .is_none()

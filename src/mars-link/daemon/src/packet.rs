@@ -5,11 +5,11 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 
-pub(crate) const PING: &str = "kdeconnect.ping";
+pub(crate) const PING: &str = "mars.ping";
 pub(crate) const CABLE_PLUGGED: &str = "mars.cable.plugged";
 pub(crate) const CAPABILITIES: &str = "mars.capabilities";
-pub(crate) const MPRIS: &str = "kdeconnect.mpris";
-pub(crate) const MPRIS_REQUEST: &str = "kdeconnect.mpris.request";
+pub(crate) const MPRIS: &str = "mars.mpris";
+pub(crate) const MPRIS_REQUEST: &str = "mars.mpris.request";
 pub(crate) const CLIPBOARD: &str = "mars.clipboard";
 pub(crate) const CLIPBOARD_CONNECT: &str = "mars.clipboard.connect";
 pub(crate) const TEXT: &str = "mars.text";
