@@ -1,6 +1,10 @@
 name = "Catppuccin Macchiato"
 tags = ["pastel", "cool"]
 wallpapers = ["axax-loll/macchiato-wallpapers"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/catppuccin-macchiato.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "1f8c89806eb1c20be951d71395cd4063a6bd9e70d1bd8f1af33070e2fdf00fbc"
+default_wallpaper_depth_sha256 = "0e2a644cabd87fdd164abcb7a7e63548808ab1593d9ed80c8d4f0cae07e06b30"
 
 [colors]
 bg         = "#24273A"

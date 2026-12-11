@@ -11,6 +11,7 @@ use super::depth_shown::DepthSeen;
 use super::fit::Fit;
 use super::names::{origin_of_url, picture_name};
 use super::scheme_collections::SchemeCollections;
+use super::shipped::Shipped;
 use crate::module::Ctx;
 use crate::modules::depth::{self, ModelState};
 use crate::modules::theme::rendering::theme_dir;
@@ -20,7 +21,6 @@ use crate::util::xdg;
 
 const FILE_ORIGIN: &str = "file:";
 const WALLPAPER_LINK: &str = "wallpaper";
-const SHIPPED_WALLPAPERS: &str = "wallpapers";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Busy {
@@ -61,24 +61,24 @@ fn linked_wallpaper() -> Option<PathBuf> {
     Some(link.parent()?.join(target))
 }
 
-fn shipped_origin() -> Option<String> {
-    let linked = linked_wallpaper()?;
-    let origin = linked
-        .strip_prefix(mars_prefix::share().join(SHIPPED_WALLPAPERS))
-        .ok()?;
-    origin.to_str().map(str::to_owned)
-}
-
 fn state_of(
     settings: &Settings,
     scheme_collections: &SchemeCollections,
     busy: Busy,
+    shipped: Option<&Shipped>,
     depth: &Value,
 ) -> Value {
     let setting = &settings.wallpaper;
-    let origin = setting.origin.clone().or_else(shipped_origin);
+    let origin = setting
+        .origin
+        .clone()
+        .or_else(|| shipped.map(|shipped| shipped.origin.clone()));
+    let file = setting
+        .file
+        .clone()
+        .or_else(|| shipped.map(|shipped| shipped.picture.clone()));
     json!({
-        "file": setting.file.clone().or_else(linked_wallpaper),
+        "file": file.or_else(linked_wallpaper),
         "name": origin.as_deref().map(name_of),
         "origin": origin,
         "recolour": setting.made_for.is_some(),
@@ -186,16 +186,28 @@ struct Shown {
 
 impl Shown {
     fn state_of(&self, settings: &Settings, busy: Busy) -> Value {
+        let shipped = Shipped::shown_by(settings);
         let depth = DepthSeen {
             model: self.model,
             acting: self.acting,
             folder: &wallpaper_dir(),
             model_file: &depth::model_file(),
-            original: settings.wallpaper.original.as_deref(),
+            original: settings
+                .wallpaper
+                .original
+                .as_deref()
+                .filter(|_| shipped.is_none()),
+            shipped: shipped.as_ref().map(|shipped| shipped.picture.as_path()),
             failed_for: self.failed_for.as_deref(),
         }
         .shown();
-        state_of(settings, &self.scheme_collections, busy, &depth)
+        state_of(
+            settings,
+            &self.scheme_collections,
+            busy,
+            shipped.as_ref(),
+            &depth,
+        )
     }
 }
 

@@ -1,6 +1,10 @@
 name = "Rosé Pine Moon"
 tags = ["pastel", "muted"]
 wallpapers = ["archimedes64/rose-pine-wallpapers", "rose-pine/wallpapers"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/rose-pine-moon.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "9350c69c6b98044643aa0291d08b24e69ad44fa90331ff8a3604c647bf61a004"
+default_wallpaper_depth_sha256 = "d3538da4930f13b48e83b7f7be30fb0a19aacf3e78d11ac115fd54ab68c498f6"
 
 [colors]
 bg         = "#232136"

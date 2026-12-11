@@ -13,6 +13,7 @@ mod recolouring;
 mod repo_listings;
 mod scheme_collections;
 mod setting;
+mod shipped;
 mod state;
 mod thumbs;
 

@@ -285,13 +285,28 @@ pub fn chosen_accent(choice: &ThemeChoice) -> String {
         .unwrap_or_else(|| ACCENT.to_string())
 }
 
+#[must_use]
+pub fn default_wallpaper(source: &Path, id: &str) -> Option<String> {
+    if !is_scheme_id(id) {
+        return None;
+    }
+    document_at(&scheme_file(source, id))
+        .ok()?
+        .get("default_wallpaper")
+        .and_then(Item::as_str)
+        .map(String::from)
+}
+
+fn scheme_file(source: &Path, id: &str) -> PathBuf {
+    schemes_dir(source).join(format!("{id}.{SCHEME_EXTENSION}"))
+}
+
 pub fn palette_of(source: &Path, choice: &ThemeChoice) -> Result<Vec<String>, SchemeError> {
     let id = chosen_scheme(Some(source), choice);
     if !is_scheme_id(&id) {
         return Err(SchemeError::NotFound(id));
     }
-    let path = schemes_dir(source).join(format!("{id}.{SCHEME_EXTENSION}"));
-    let scheme = scheme_at(&path)?;
+    let scheme = scheme_at(&scheme_file(source, &id))?;
     let accent = chosen_accent(choice);
     let accent_colour = scheme
         .colour_of(&accent)

@@ -1,6 +1,10 @@
 name = "Everforest"
 tags = ["warm", "muted"]
 wallpapers = ["Apeiros-46B/everforest-walls"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/everforest.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "4d10fcd1aa94eb11c2dcc10f7941b73de2a3938238e41a9566530bd5136f3768"
+default_wallpaper_depth_sha256 = "ec29f32a08384326e429b52081c25098f69e7351f315e0b93cd091c10b4c8331"
 
 [colors]
 bg         = "#2D353B"

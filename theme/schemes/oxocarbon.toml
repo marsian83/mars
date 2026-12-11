@@ -1,6 +1,10 @@
 name = "Oxocarbon"
 tags = ["cool", "vivid"]
 wallpapers = ["dharmx/walls/monochrome", "krishna4a6av/Wallpapers/Oxocarbon"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/oxocarbon.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "12bcff38b54297d79353b542006fd39ce37763e2b7506632425d5830892411c7"
+default_wallpaper_depth_sha256 = "dbfd602a0ba98b384a7f4b728f959135e79e1ecddffb4a588cd8ec02090034b0"
 
 [colors]
 bg         = "#161616"

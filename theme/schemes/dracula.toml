@@ -1,6 +1,10 @@
 name = "Dracula"
 tags = ["vivid"]
 wallpapers = ["yukazakiri/themed-wallpapers/dracula", "dharmx/walls/outrun"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/dracula.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "5f44311003844e645f4c2cc75b4f043e63c29cf99823b66145059c62f1c75af0"
+default_wallpaper_depth_sha256 = "48cc6a48eb46b13818349bc1e33addbd753997fdbfeedb9a9050bd98b5ee82ee"
 
 [colors]
 bg         = "#282A36"

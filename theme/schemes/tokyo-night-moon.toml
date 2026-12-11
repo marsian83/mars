@@ -1,6 +1,10 @@
 name = "Tokyo Night Moon"
 tags = ["nord", "cool", "pastel"]
 wallpapers = ["yukazakiri/themed-wallpapers/tokyo-moon"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/tokyo-night-moon.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "cb69b888c6af5e947bbabefa6c4774cced0b5e1e7005e890cd922177cb75b10b"
+default_wallpaper_depth_sha256 = "56228ea720d6e0973d8dd580eb973020c9315a678cedb814741c94cea21cd287"
 
 [colors]
 bg         = "#222436"

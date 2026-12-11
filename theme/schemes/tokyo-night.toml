@@ -1,6 +1,10 @@
 name = "Tokyo Night"
 tags = ["nord", "cool", "vivid"]
 wallpapers = ["yukazakiri/themed-wallpapers/tokyo-storm"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/tokyo-night.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "64586c2827c7aabdf4f017d82420104c4dc208332ebd35344062ae2dc59d9528"
+default_wallpaper_depth_sha256 = "7f85c0a3223eafd4e61c55150705bd956788dfb8fc862be9a5f0f67ad21d29c9"
 
 [colors]
 bg         = "#1A1B26"

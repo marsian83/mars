@@ -744,6 +744,102 @@ fn a_picked_scheme_brings_the_first_picture_of_its_collection() {
     );
 }
 
+fn scheme_shipping(home: &Home, id: &str, picture: &str) {
+    let origin = format!("alice/walls/{picture}");
+    let scheme = MARS.replace("\"Mars\"", &format!("\"{id}\"")).replace(
+        "wallpapers = [",
+        &format!("default_wallpaper = \"{origin}\"\nwallpapers = ["),
+    );
+    let schemes = home.path("prefix/share/mars/theme/schemes");
+    fs::write(schemes.join(format!("{id}.toml")), scheme).unwrap();
+    let folder = home.path("prefix/share/mars/wallpapers/alice/walls");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(picture), "").unwrap();
+}
+
+fn shipping_scheme_added(home: &Home) {
+    scheme_shipping(home, "shipping", "sky.jpg");
+}
+
+#[test]
+fn a_picked_scheme_shows_the_picture_it_ships_before_one_of_its_collection() {
+    let home = Home::new("pick-shipped");
+    recorded(&home, NORDIC_TREES_URL, TREES);
+    shipping_scheme_added(&home);
+    let core = home.core("theme,wallpaper");
+    let mut client = core.client(Role::Ctl);
+    client
+        .call("theme.set", json!({"scheme": "arctic", "wallpaper": true}))
+        .unwrap()
+        .unwrap();
+    eventually(LONG_WAIT, || home.calls_of("mars-theme") == 1);
+    let arctic = tried_origin(&core);
+    let downloads = home.calls_of("curl");
+    assert_eq!(
+        scheme_picked(&core, "shipping"),
+        json!({"wallpaper": "changed"})
+    );
+    let tried = snap(&core.socket(), "wallpaper");
+    assert_eq!(tried["origin"], "alice/walls/sky.jpg");
+    assert_eq!(
+        tried["file"],
+        json!(home.path("prefix/share/mars/wallpapers/alice/walls/sky.jpg"))
+    );
+    assert_eq!(tried["saved"]["origin"], arctic);
+    assert_eq!(home.calls_of("curl"), downloads);
+    assert_eq!(
+        scheme_picked(&core, "shipping"),
+        json!({"wallpaper": "kept"})
+    );
+    assert_eq!(wallpaper_files(&core).len(), 1, "the saved one is kept");
+}
+
+#[test]
+fn a_shipped_picture_follows_a_chosen_accent_and_the_scheme() {
+    let home = Home::new("shipped-accent");
+    shipping_scheme_added(&home);
+    scheme_shipping(&home, "coast", "sea.jpg");
+    let core = home.core("theme,wallpaper");
+    let mut client = core.client(Role::Ctl);
+    let mut call = |verb: &str, args: Value| client.call(verb, args).unwrap().unwrap();
+    let wallpaper = || snap(&core.socket(), "wallpaper");
+    let shipped = json!(home.path("prefix/share/mars/wallpapers/alice/walls/sky.jpg"));
+    call("theme.set", json!({"scheme": "shipping"}));
+    eventually(LONG_WAIT, || wallpaper()["file"] == shipped);
+    eventually(LONG_WAIT, || home.calls_of("mars-theme") == 1);
+    assert_eq!(home.calls_of("mars-recolour"), 0);
+
+    call("theme.set", json!({"accent": "green"}));
+    eventually(LONG_WAIT, || wallpaper()["recolour"] == true);
+    assert_ne!(wallpaper()["file"], shipped);
+    assert_eq!(wallpaper()["origin"], "alice/walls/sky.jpg");
+    assert_eq!(wallpaper_files(&core).len(), 1);
+    eventually(LONG_WAIT, || home.calls_of("mars-theme") == 2);
+
+    call("wallpaper.follow", json!({"on": false}));
+    eventually(LONG_WAIT, || wallpaper()["file"] == shipped);
+    eventually(LONG_WAIT, || wallpaper_files(&core).is_empty());
+    call("wallpaper.follow", json!({"on": true}));
+    eventually(LONG_WAIT, || wallpaper()["recolour"] == true);
+    call("theme.set", json!({"scheme": "coast"}));
+    eventually(LONG_WAIT, || wallpaper()["origin"] == "alice/walls/sea.jpg");
+    eventually(LONG_WAIT, || wallpaper_files(&core).len() == 1);
+    assert_eq!(wallpaper()["recolour"], true);
+
+    let applied = home.calls_of("mars-theme");
+    call("theme.set", json!({"scheme": "mars"}));
+    eventually(LONG_WAIT, || home.calls_of("mars-theme") > applied);
+    let kept = wallpaper()["file"].clone();
+    assert!(Path::new(kept.as_str().unwrap()).is_file(), "{kept}");
+    assert_eq!(wallpaper()["origin"], "alice/walls/sea.jpg");
+
+    call("theme.set", json!({"scheme": "shipping"}));
+    eventually(LONG_WAIT, || wallpaper()["origin"] == "alice/walls/sky.jpg");
+    call("theme.set", json!({"accent": ""}));
+    eventually(LONG_WAIT, || wallpaper()["file"] == shipped);
+    eventually(LONG_WAIT, || wallpaper_files(&core).is_empty());
+}
+
 #[test]
 fn with_a_chosen_accent_a_picked_scheme_recolours_its_own_picture() {
     let home = Home::new("pick-accent");

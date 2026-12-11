@@ -1,6 +1,10 @@
 name = "Nord"
 tags = ["nord", "cool", "muted"]
 wallpapers = ["theistic/nordic-wallpapers", "linuxdotexe/nordic-wallpapers"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/nord.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "35dbf01b79f7fb5d85692a161bec82c3d74fe26ce3c51f0d685513671bb5b62f"
+default_wallpaper_depth_sha256 = "c75f94f7e23e9924d974ebdb9fc040a35bd1a30d2f867e11c8e41badd694a37d"
 
 [colors]
 bg         = "#2E3440"

@@ -2,10 +2,12 @@ name = "Mars"
 tags = ["warm", "vivid"]
 wallpapers = ["marsian83/mars-wallpapers"]
 # the picture before one is picked: owner/repo/path in a wallpaper repo, installed with the
-# system from that repo's commit, and refused unless it has that sha256
+# system from that repo's commit, and refused unless it has that sha256. Its depth map is beside
+# it, NAME-depth.png
 default_wallpaper = "marsian83/mars-wallpapers/olympus-mons.jpg"
-default_wallpaper_commit = "c5a329513038d6c2bd958ca0d46b5ae365a6fa60"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
 default_wallpaper_sha256 = "a52758dac68c1dd8f59f0ff6469b04688e4cf555a83d6ebc780f11ccd6bd01de"
+default_wallpaper_depth_sha256 = "6b0cf5bff0af02942dd0be4cdd07a79e1252ecaa8b19f1e25f432a7de66dfa82"
 
 [colors]
 bg         = "#121212"

@@ -41,8 +41,10 @@ A scheme's `default_wallpaper` (`owner/repo/path`) is the picture before one is 
 `root/apply.sh` downloads it to `/usr/share/mars/wallpapers/<owner/repo/path>` (an image built
 from the repo carries it, so a new machine needs no network), and mars-theme links it while
 `[wallpaper] file` is empty; a scheme without one keeps the picture shown. The download is
-pinned (`default_wallpaper_commit`, `default_wallpaper_sha256`). Core reads only the
-link: the wallpaper state's `origin` is that path. With no scheme chosen, base's `default` is in
+pinned (`default_wallpaper_commit`, `default_wallpaper_sha256`), and its depth map,
+`NAME-depth.png` beside it (`default_wallpaper_depth_sha256`), comes the same way. Core reads the key
+of the scheme chosen, not the link (which shows the trial while one is on): the wallpaper
+state's `origin` is that path, its `file` the picture. With no scheme chosen, base's `default` is in
 effect (`mars`).
 
 ## theme.set: instant, then applied once
@@ -167,7 +169,8 @@ Trying and saving:
   read from mars-theme's output, which holds the trial), so Settings draws both looks at once.
 - `theme.try` and `theme.set` take `"wallpaper": true` (the UI sends it when a scheme card
   is picked). The colours publish at once as always; core then picks the scheme's wallpaper:
-  its first favourite, else the first picture of its first collection in catalog order (cache,
+  its first favourite, else the one it ships (`[wallpaper]` loses its picture, so the default
+  shows, with no download, recoloured by the same rule), else the first picture of its first collection in catalog order (cache,
   or one fetch), recoloured or not by the same rule as a picture picked by hand, else nothing (the current one stays, following as before). A picture already in effect is
   kept. The picture is downloaded, then ONE coalesced apply does colours and wallpaper together,
   so the screen changes once. A task of the theme module waits for that, so its commands keep

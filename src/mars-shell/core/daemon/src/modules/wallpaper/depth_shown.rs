@@ -3,7 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::depth_files::{DepthFiles, Verdict};
+use super::depth_files::{self, DepthFiles, Verdict};
 use crate::modules::depth::ModelState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -26,6 +26,7 @@ pub(super) struct DepthSeen<'seen> {
     pub folder: &'seen Path,
     pub model_file: &'seen Path,
     pub original: Option<&'seen Path>,
+    pub shipped: Option<&'seen Path>,
     pub failed_for: Option<&'seen Path>,
 }
 
@@ -33,7 +34,7 @@ impl DepthSeen<'_> {
     #[must_use]
     pub(super) fn shown(&self) -> Value {
         let Some(original) = self.original else {
-            return Value::Null;
+            return self.shipped_shown();
         };
         let (Some(coming), Some(files)) =
             (self.coming(original), DepthFiles::of(original, self.folder))
@@ -47,6 +48,16 @@ impl DepthSeen<'_> {
             return Value::Null;
         }
         shown(None, ShownVerdict::Coming(coming))
+    }
+
+    fn shipped_shown(&self) -> Value {
+        if matches!(self.model, None | Some(ModelState::Off)) {
+            return Value::Null;
+        }
+        match self.shipped.and_then(depth_files::shipped_map) {
+            Some(map) => shown(Some(&map), ShownVerdict::Made(Verdict::Ready)),
+            None => Value::Null,
+        }
     }
 
     fn coming(&self, original: &Path) -> Option<Coming> {
@@ -99,6 +110,7 @@ mod tests {
             folder,
             model_file: Path::new(MODEL_FILE),
             original: Some(original),
+            shipped: None,
             failed_for: None,
         }
     }
@@ -147,6 +159,33 @@ mod tests {
         assert_eq!(observing.shown(), Value::Null);
         let elsewhere = Path::new("/elsewhere/1700-original.png");
         assert_eq!(seen(&scratch.0, elsewhere).shown(), Value::Null);
+    }
+
+    #[test]
+    fn a_shipped_picture_shows_the_map_beside_it_whatever_the_model_is_doing() {
+        let scratch = scratch("shipped");
+        let picture = scratch.0.join("nord.jpg");
+        let shipped = |model| {
+            DepthSeen {
+                model,
+                acting: false,
+                original: None,
+                shipped: Some(&picture),
+                ..seen(&scratch.0, &picture)
+            }
+            .shown()
+        };
+        assert_eq!(shipped(Some(ModelState::Ready)), Value::Null);
+        let map = scratch.0.join("nord-depth.png");
+        fs::write(&map, "").unwrap();
+        for model in [ModelState::Ready, ModelState::Offline, ModelState::Failed] {
+            assert_eq!(
+                shipped(Some(model)),
+                json!({"file": map, "verdict": "ready"})
+            );
+        }
+        assert_eq!(shipped(Some(ModelState::Off)), Value::Null);
+        assert_eq!(shipped(None), Value::Null);
     }
 
     #[test]

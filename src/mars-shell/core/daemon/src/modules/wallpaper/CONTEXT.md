@@ -54,7 +54,10 @@ other than the scheme's own is chosen (the picture would clash with it); any oth
 "Yours" included, is recoloured. Callers don't send `recolour`. The `wallpaper` topic's
 `recolours` is the rule's answer for each kind, so Settings' tiles show what a pick would give.
 A scheme pick keeps the chosen accent, so with one chosen it recolours the scheme's own picture
-too.
+too. The picture a scheme ships counts as made for it. Only while recoloured is it in
+`[wallpaper]`, with `original` in the shipped folder; each apply works it out again from the
+scheme, and takes it out once it isn't recoloured (`following::shipped_followed`). A scheme that ships none keeps the
+picture shown: clearing the keys would delete the file on screen.
 The rule is asked again on every apply, never stored: once a picture made for the scheme stops
 being recoloured (the accent is cleared, or follow turned off) its original is shown, and
 choosing an accent later recolours it. When it can't be asked (no `origin`, set before core kept
@@ -143,8 +146,9 @@ recolour, with the model the depth module keeps.
   and the remembered failure (`depth_shown.rs`): `ready`/`flat` with `file` whenever this
   model's facts and map are there; else, on a core that may run, `failed` (the model
   failed, or the run failed) or `working` (the model is coming, or a run is going or waits for
-  the queue). It is null while the feature is off, for a
-  picture core didn't place (the theme's own), and on a dev core with no map on disk: that
+  the queue). For a theme's shipped picture (none
+  picked) it is `ready` with the map shipped beside it, `NAME-depth.png`, without the model. It
+  is null while the feature is off, for a picture that has neither, and on a dev core with no map on disk: that
   core never runs, so `working` would never end. A run's seconds and peak resident memory come
   from its facts and are logged.
 

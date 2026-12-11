@@ -528,7 +528,7 @@ Glyphs are sent as Nerd Font code points.
   and are given only on a core that acts. `depth` is null (absent)
   while Depth effects are off (`depth {model: "off"}`, 3.1a2), for a wallpaper not set through
   core and on a dev core, whenever
-  no map is on disk.
+  no map is on disk. A theme's shipped picture is `ready` with the map shipped beside it.
   Commands `wallpaper.catalog
   {repo}` (`owner/repo` or `owner/repo/folder`) → `{pictures: [{name, url, bytes, origin,
   made_for: [scheme id]}]}` (GitHub, one listing per repo cached an hour), `wallpaper.set

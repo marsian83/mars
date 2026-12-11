@@ -1,6 +1,10 @@
 name = "Gruvbox Dark"
 tags = ["warm"]
 wallpapers = ["AngelJumbo/gruvbox-wallpapers"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/gruvbox-dark.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "713ca84a48c61a74481b57a7e0792343ef11389a8577dd6c3769ef0d8bf79f89"
+default_wallpaper_depth_sha256 = "43b7acd4ffd5a6d4a2c0ddf9bd8257d6aa888c783357827c5e12b374a7e4eb73"
 
 [colors]
 bg         = "#282828"

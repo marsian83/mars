@@ -11,6 +11,7 @@ use super::names::origin_of_url;
 use super::recolouring::{self, Recipe};
 use super::repo_listings::RepoListings;
 use super::scheme_collections::SchemeCollections;
+use super::shipped::Shipped;
 use super::state::{self, file_origin, wallpaper_dir};
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
@@ -23,6 +24,7 @@ use crate::util::now_ms;
 
 const WALLPAPER_TABLE: &str = "wallpaper";
 const FAVOURITES_TABLE: &str = "wallpaper.favourites";
+const PICTURE_KEYS: [&str; 5] = ["file", "original", "origin", "strength", "made_for"];
 const RETIRED_KEYS: [&str; 1] = ["recolour"];
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const JPEG_SIGNATURE: &[u8] = b"\xff\xd8\xff";
@@ -186,6 +188,9 @@ pub(super) struct InEffect {
 impl InEffect {
     #[must_use]
     pub(super) fn fit(&self, scheme_collections: &SchemeCollections) -> Option<Fit> {
+        if Shipped::is_shown_by(&self.settings.wallpaper) {
+            return Some(Fit::MadeForScheme);
+        }
         let origin = self.settings.wallpaper.origin.as_deref()?;
         let collections = scheme_collections.of_scheme(self.scheme.as_deref()?)?;
         Some(Fit::of(origin, collections))
@@ -241,6 +246,17 @@ async fn made_file(
     made
 }
 
+pub(super) fn picture_cleared() -> Vec<(&'static str, Entry)> {
+    PICTURE_KEYS.map(|key| (key, Entry::Absent)).to_vec()
+}
+
+fn files_of(setting: WallpaperSetting) -> Vec<PathBuf> {
+    [setting.file, setting.original]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 pub(super) enum Picked {
     Changed { replaced: Vec<PathBuf> },
     Kept,
@@ -290,6 +306,8 @@ impl Change<'_> {
         let favourite = current.favourites.get(scheme).and_then(|urls| urls.first());
         let url = if let Some(favourite) = favourite {
             favourite.clone()
+        } else if let Some(shipped) = self.shipped_by(scheme).await? {
+            return self.shipped_placed(&shipped, in_effect).await;
         } else if let Some(collection) = collections.first() {
             match catalog::first_picture(listings, collection).await? {
                 Some(url) => url,
@@ -298,7 +316,9 @@ impl Change<'_> {
         } else {
             return Ok(Picked::Kept);
         };
-        if current.origin.as_deref() == Some(origin_of_url(&url).as_str()) {
+        if !Shipped::is_shown_by(current)
+            && current.origin.as_deref() == Some(origin_of_url(&url).as_str())
+        {
             return Ok(Picked::Kept);
         }
         let request = Request {
@@ -307,6 +327,36 @@ impl Change<'_> {
         };
         let replaced = self.picture_placed(request, in_effect, collections).await?;
         Ok(Picked::Changed { replaced })
+    }
+
+    async fn shipped_by(&self, scheme: &str) -> Result<Option<Shipped>, CmdError> {
+        match self.source {
+            Some(source) => following::shipped_of(source, scheme.to_string()).await,
+            None => Ok(None),
+        }
+    }
+
+    async fn shipped_placed(
+        &self,
+        shipped: &Shipped,
+        in_effect: Settings,
+    ) -> Result<Picked, CmdError> {
+        if Shipped::is_shown_by(&in_effect.wallpaper) {
+            return Ok(Picked::Kept);
+        }
+        let entries = if Fit::MadeForScheme.recoloured(&in_effect) {
+            let recipe = Recipe {
+                palette: recolouring::palette(self.source, &in_effect.theme).await?,
+                strength: DEFAULT_STRENGTH,
+            };
+            following::shipped_recoloured(shipped, &recipe).await?.1
+        } else {
+            picture_cleared()
+        };
+        written(self.files, self.mode, entries).await?;
+        Ok(Picked::Changed {
+            replaced: files_of(in_effect.wallpaper),
+        })
     }
 
     async fn picture_placed(
@@ -342,11 +392,7 @@ impl Change<'_> {
             ("made_for", made_for),
         ];
         written(self.files, self.mode, entries).await?;
-        let previous = in_effect.wallpaper;
-        Ok([previous.file, previous.original]
-            .into_iter()
-            .flatten()
-            .collect())
+        Ok(files_of(in_effect.wallpaper))
     }
 
     pub(super) async fn follow_set(&self, on: bool) -> Result<(), CmdError> {

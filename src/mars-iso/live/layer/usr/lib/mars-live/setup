@@ -27,8 +27,8 @@ fail() {
 
 # The graphical installer is the image's own mars-ui, run as mars-live, reading the packages'
 # files where they are: the colour schemes (the engine's Look list), the Welcome's planet, and
-# Mars's wallpaper, the only one a scheme names (its default_wallpaper; the others show their
-# colours). This is the one list of them: build-iso checks it with --check
+# the wallpaper the Mars scheme names (its default_wallpaper). This is the one list of them:
+# build-iso checks it with --check
 check_installer() {
   [ -f "$scheme" ] || fail "$scheme is missing"
   wallpaper=$(sed -n 's/^default_wallpaper[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$scheme")

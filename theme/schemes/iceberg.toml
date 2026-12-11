@@ -1,6 +1,10 @@
 name = "Iceberg"
 tags = ["nord", "cool", "muted"]
 wallpapers = ["theistic/nordic-wallpapers", "linuxdotexe/nordic-wallpapers"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/iceberg.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "910b84f2da38ce5ead3ad35ade305ae57435b7adca464cf09959f9e1a2fe8311"
+default_wallpaper_depth_sha256 = "2c8c293dd7a07f80cf394ed8f808d823cb897d08a814610344fd7288516032d9"
 
 [colors]
 bg         = "#161821"

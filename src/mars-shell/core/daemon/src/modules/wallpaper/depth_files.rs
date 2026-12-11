@@ -49,6 +49,13 @@ pub(super) enum FactsError {
     OtherModel(String),
 }
 
+#[must_use]
+pub(super) fn shipped_map(picture: &Path) -> Option<PathBuf> {
+    let name = picture.file_stem()?.to_str()?;
+    let map = picture.with_file_name(format!("{name}{MAP_SUFFIX}"));
+    map.is_file().then_some(map)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct DepthFiles {
     pub map: PathBuf,

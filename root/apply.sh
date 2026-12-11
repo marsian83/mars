@@ -180,20 +180,23 @@ fetch_logo_dest=/usr/share/fastfetch/logos/mars
 default_wallpapers=/usr/share/mars/wallpapers
 wallpaper_max_bytes=$((64 * 1024 * 1024))
 scheme_value() { sed -n "s/^$2 *= *[\"']\([^\"']*\)[\"'] *\(#.*\)\?$/\1/p" "$1"; }
-# one line per wallpaper not yet in place: PICTURE COMMIT SHA256
+# one line per wallpaper, or depth map beside one, not yet in place: PICTURE COMMIT SHA256
 missing_wallpapers() {
-  local scheme picture commit sha256
+  local scheme picture commit sha256 depth_sha256 depth
   for scheme in theme/schemes/*.toml; do
     picture=$(scheme_value "$scheme" default_wallpaper)
     [ -n "$picture" ] || continue
     commit=$(scheme_value "$scheme" default_wallpaper_commit)
     sha256=$(scheme_value "$scheme" default_wallpaper_sha256)
+    depth_sha256=$(scheme_value "$scheme" default_wallpaper_depth_sha256)
     if [[ ! $picture =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+$ || /$picture/ == */../* ||
-      /$picture/ == *//* || ! $commit =~ ^[0-9a-f]{40}$ || ! $sha256 =~ ^[0-9a-f]{64}$ ]]; then
-      echo "$scheme: default_wallpaper needs owner/repo/path, its commit and its sha256" >&2
+      /$picture/ == *//* || ! $commit =~ ^[0-9a-f]{40}$ || ! $sha256 =~ ^[0-9a-f]{64}$ || ! $depth_sha256 =~ ^[0-9a-f]{64}$ ]]; then
+      echo "$scheme: default_wallpaper needs owner/repo/path, its commit, its sha256 and its depth map's" >&2
       return 1
     fi
     [ -f "$default_wallpapers/$picture" ] || echo "$picture $commit $sha256"
+    depth=${picture%.*}-depth.png
+    [ -f "$default_wallpapers/$depth" ] || echo "$depth $commit $depth_sha256"
   done
 }
 # the boot menu settings (root/etc/default/grub.d), only where GRUB is the bootloader

@@ -1,6 +1,10 @@
 name = "Catppuccin Mocha"
 tags = ["pastel", "cool"]
 wallpapers = ["orangci/walls-catppuccin-mocha", "SleepyCatHey/CozyPixels/Catppuccin"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/catppuccin-mocha.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "12b3765b5be65f179e9ef3bf8b81c126f4c1f73c932ea8d4426e5e000fabed55"
+default_wallpaper_depth_sha256 = "07751f6bcdc69b1d8f0c34dc1ccae8287abb781231c54a7a379b64bc7b4f6e82"
 
 [colors]
 bg         = "#1E1E2E"

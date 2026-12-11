@@ -1,6 +1,10 @@
 name = "Catppuccin Frappé"
 tags = ["pastel", "cool", "nord"]
 wallpapers = ["axax-loll/macchiato-wallpapers"]
+default_wallpaper = "marsian83/mars-wallpapers/defaults/catppuccin-frappe.jpg"
+default_wallpaper_commit = "289cb3526d7c0c6b98d18c0f6c8f84e5e33c3b10"
+default_wallpaper_sha256 = "79052d623bdf6d934fed624e4da2bb113a4e5dcd5ee70e6c0355b04775f64667"
+default_wallpaper_depth_sha256 = "28fe59f981293ee8be7bcd78e77711a4bdad65f3de1cf1891b321dec2853794a"
 
 [colors]
 bg         = "#303446"
