@@ -109,7 +109,7 @@ in_root() {
   systemd-nspawn --quiet --register=no --timezone=off --resolv-conf=off --link-journal=no -D "$root" "$@"
 }
 
-# The bundle's own scripts that run on the builder (the package list, the splash's Makefile) run
+# The bundle's own scripts that run on the builder (the package list) run
 # as nobody: whatever they would write outside their output folder, they can't
 unprivileged() {
   setpriv --reuid=nobody --regid=nobody --clear-groups -- "$@"

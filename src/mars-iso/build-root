@@ -5,7 +5,7 @@
 #   build-root BUNDLE     as root, on an Arch machine with arch-install-scripts, mars-keyring
 #                         and mars-mirrorlist (WORK: lib.sh)
 # BUNDLE is a git bundle holding the main branch to build (git bundle create X.bundle main):
-# what isn't packaged (the boot splash, the live layer, the installer) comes from its commit.
+# what isn't packaged (the live layer, the installer) comes from its commit.
 # The package cache is the host's.
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
@@ -15,7 +15,7 @@ conf=$work/pacman.conf
 snapshot=$work/mars-snapshot
 
 need_root
-need_tools pacstrap arch-chroot systemd-nspawn pacman gpg bsdtar git make setpriv
+need_tools pacstrap arch-chroot systemd-nspawn pacman gpg bsdtar git setpriv
 # The trust anchor is the builder's: pacstrap -K fills the root's keyring from the builder's
 # keyring packages (mars-keyring's keys with their trust), and [mars]'s address is the
 # builder's mirrorlist file, so neither is written into these scripts
@@ -59,18 +59,10 @@ rm -rf "$probe"
   done
 } >"$conf"
 
-# Before the packages, so their install scripts find both: @boot-state's mount point
-# (build-image makes it the subvolume), where sbctl keeps its keys, and the boot splash's theme,
-# which Plymouth's settings name. The installer's own mark on @boot-state (installer-layout) is
-# never here. The theme is installed by an unprivileged user into a folder of its own, then
-# copied in as root's, so the bundle's Makefile never writes to the builder
+# Before the packages, so mars-system's install script finds it: @boot-state's mount point
+# (build-image makes it the subvolume), where sbctl keeps its keys. The installer's own mark on
+# @boot-state (installer-layout) is never here
 install -d -m 0700 "$root/var/lib/mars-boot"
-splash=$work/splash
-rm -rf "$splash"
-install -d -o nobody -g nobody "$splash"
-unprivileged make -s -C "$src/src/mars-plymouth" install DESTDIR="$splash"
-cp -r --no-preserve=ownership "$splash/." "$root/"
-rm -rf "$splash"
 
 # the processors' microcode: the live image starts on any machine (the microcode hook puts it
 # in the boot image). syslinux, archiso's boot image hooks and the installer's sway are not
@@ -88,15 +80,13 @@ cmp -s "$snapshot" "$root/etc/pacman.d/mars-snapshot" ||
   die "the root's mars-snapshot is not the one this build read ([mars] moved it during the build): run it again"
 grep -qs '^[[:space:]]*Theme[[:space:]]*=[[:space:]]*mars[[:space:]]*$' "$root/etc/plymouth/plymouthd.conf" ||
   die "the root's plymouthd.conf doesn't choose the mars splash"
+[ -f "$root/usr/share/plymouth/themes/mars/mars.plymouth" ] || die "the root has no mars splash theme: mars-plymouth is missing"
 # What the installer runs on the installed disk: the undo's boot image hook, the boot image
 # settings that name it, and sudo for the wheel group the user joins
 [ -f "$root/usr/lib/initcpio/install/mars-undo" ] || die "the root has no mars-undo boot image hook: mars-undo is missing"
 [ -f "$root/etc/mkinitcpio.conf.d/00-mars-installed.conf" ] ||
   die "the root has no /etc/mkinitcpio.conf.d/00-mars-installed.conf: mars-system is missing it"
 [ -x "$root/usr/bin/sudo" ] || die "the root has no sudo"
-# ghostty is installed after mars-desktop's install script ran systemctl --global preset, so
-# its user unit missed the preset
-arch-chroot "$root" systemctl --global preset app-com.mitchellh.ghostty.service
 
 [ -x "$root/usr/bin/zsh" ] || die "the root has no zsh"
 arch-chroot "$root" useradd -m -G wheel -s /usr/bin/zsh "$user"
