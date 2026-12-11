@@ -30,6 +30,7 @@ use crate::files::FileTransfers;
 use crate::files::TransferRow;
 use crate::group_state::GroupStatus;
 use crate::open_url::url_packet;
+use crate::packet::CLIPBOARD;
 use crate::packet::PING;
 use crate::packet::Packet;
 use crate::packet::URL_OPEN;
@@ -50,6 +51,7 @@ pub(crate) const BUS_NAME: &str = "org.mars.Link";
 pub(crate) const OBJECT_PATH: &str = "/org/mars/Link";
 const CANT_OPEN_LINKS: &str = "has an app that can't open links yet";
 const NOT_PAIRED: &str = "isn't a paired device";
+const CANT_TAKE_TEXT: &str = "has an app that can't take text yet";
 const SETUP_SIGNAL_GAP: Duration = Duration::from_millis(250);
 
 #[derive(Serialize, Type)]
@@ -335,20 +337,15 @@ impl LinkService {
 
     async fn send_text(&self, device: &str, text: &str) -> fdo::Result<bool> {
         let packet = text_packet(text).map_err(fdo::Error::Failed)?;
+        self.refuse_unable(device, CLIPBOARD, CANT_TAKE_TEXT)
+            .await?;
         self.send_to_linked(device, packet).await
     }
 
     async fn open_url(&self, device: &str, url: &str) -> fdo::Result<bool> {
         let packet = url_packet(url).map_err(fdo::Error::Failed)?;
-        let linked = self
-            .node
-            .device(device)
-            .await
-            .map_err(stopping)?
-            .is_some_and(|view| view.is_linked());
-        if linked && !self.devices.supports(device, URL_OPEN) {
-            return Err(fdo::Error::Failed(format!("{device} {CANT_OPEN_LINKS}")));
-        }
+        self.refuse_unable(device, URL_OPEN, CANT_OPEN_LINKS)
+            .await?;
         self.send_to_linked(device, packet).await
     }
 
@@ -494,6 +491,19 @@ impl LinkService {
             return Ok(());
         }
         Err(fdo::Error::Failed(format!("{device} {NOT_PAIRED}")))
+    }
+
+    async fn refuse_unable(&self, device: &str, kind: &str, unable: &str) -> fdo::Result<()> {
+        let linked = self
+            .node
+            .device(device)
+            .await
+            .map_err(stopping)?
+            .is_some_and(|view| view.is_linked());
+        if linked && !self.devices.supports(device, kind) {
+            return Err(fdo::Error::Failed(format!("{device} {unable}")));
+        }
+        Ok(())
     }
 
     async fn send_to_linked(&self, device: &str, packet: Vec<u8>) -> fdo::Result<bool> {

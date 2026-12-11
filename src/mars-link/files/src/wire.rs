@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::layout::Position;
 use crate::transfers::AppUpdate;
+use crate::transfers::ClipboardCopy;
 use crate::transfers::FileInfo;
 use crate::transfers::TransferId;
 
@@ -56,6 +57,8 @@ pub(crate) struct Offer {
     pub(crate) files: Vec<FileInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) app: Option<AppUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) clipboard: Option<ClipboardCopy>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -173,13 +176,19 @@ pub(crate) fn chunk_message(
     message
 }
 
-pub(crate) fn offer(transfer: TransferId, files: &[FileInfo], app: Option<&AppUpdate>) -> Vec<u8> {
+pub(crate) fn offer(
+    transfer: TransferId,
+    files: &[FileInfo],
+    app: Option<&AppUpdate>,
+    clipboard: Option<ClipboardCopy>,
+) -> Vec<u8> {
     packet(
         OFFER,
         &Offer {
             transfer,
             files: files.to_vec(),
             app: app.cloned(),
+            clipboard,
         },
     )
 }
@@ -251,12 +260,30 @@ mod tests {
     fn other_packets_are_left_alone() {
         assert!(read(br#"{"id":1,"type":"kdeconnect.ping","body":{}}"#).is_none());
         assert!(
-            read(
-                br#"{"id":1,"type":"kdeconnect.clipboard","body":{"content":"\"mars.file.offer"}}"#
-            )
-            .is_none()
+            read(br#"{"id":1,"type":"mars.clipboard","body":{"text":"\"mars.file.offer"}}"#)
+                .is_none()
         );
         let cancel = cancel(TransferId(5), CANCELED);
         assert!(matches!(read(&cancel), Some(Ok(Message::Cancel(_)))));
+    }
+
+    #[test]
+    fn a_clipboard_offer_says_so_and_a_plain_one_stays_plain() {
+        let copy = ClipboardCopy {
+            timestamp: 42,
+            connect: true,
+        };
+        let files = [FileInfo {
+            name: "clipboard.png".to_owned(),
+            size: 3,
+            mime: "image/png".to_owned(),
+        }];
+        let Some(Ok(Message::Offer(told))) = read(&offer(TransferId(9), &files, None, Some(copy)))
+        else {
+            panic!("not an offer");
+        };
+        assert_eq!(told.clipboard, Some(copy));
+        let plain = offer(TransferId(9), &files, None, None);
+        assert!(!String::from_utf8_lossy(&plain).contains("\"clipboard\":"));
     }
 }

@@ -226,9 +226,46 @@ full body; laptop → device `mars.device.info.ask {}`. The laptop's side: `../d
 - Storage: `StatFs` on the data partition (`Environment.getDataDirectory()`, the same partition
   as the primary shared storage), read only on link open and on ask; a battery change reuses it.
 - `model` = `Build.MODEL`, `android` = `Build.VERSION.RELEASE`.
-- `playing` is always null: the app has no route to other apps' media sessions (no notification
-  listener; the MPRIS plugin only publishes the laptop's media). Filling it needs that access
-  granted by the user first.
+- `playing` is always null: the app reads no other app's media session (the notification listener
+  below skips media notifications; the MPRIS plugin only publishes the laptop's media).
+
+## Notifications on the laptop (`backends/mars/notify/`)
+
+The device's notifications show on linked laptops with their actions and reply; the packets and
+the laptop's side are in `../daemon/src/notifications/CONTEXT.md`. A laptop gets them only when
+its `mars.capabilities` answer lists `mars.notification` (`LaptopNotifications.laptopAnswered`).
+- `NotificationsListener` is a `NotificationListenerService`: "Notification access", granted in
+  Android's own list. A sideloaded app may find it greyed out as a restricted setting until App
+  info › ⋮ › "Allow restricted settings"; the app can't tell, so Settings shows both rows while
+  access is missing. On by default (the listener still runs only once access is granted):
+  Settings › "Notifications on the laptop" has the switch and one switch per app that has
+  posted (`NotifyChoices`, kept with labels in preferences).
+- Bound only while the switch is on: off calls `requestUnbind` (and clears every laptop with an
+  empty `active`), on calls `requestRebind`, as does `MarsLinkProvider.onStart` and a disconnect
+  while on (after an app update the system may leave it unbound).
+- What travels (`NotifyRules`, pure, `NotifyRulesTest`): not our own, not ongoing or a
+  foreground service, not a group summary, not media, importance LOW or above (MIN/NONE stay),
+  some words. Apps the laptop's Inbox already shows start off: `NotifyRules.INBOX_COVERED`, the
+  one list. `VISIBILITY_SECRET` (the notification's or the channel's override) sends only the app
+  and "New notification", no actions.
+- Actions: the first non-contextual action with a free-form `RemoteInput` is the reply; up to 3
+  others become buttons, never contextual (suggested) ones nor, from Android 12, ones whose
+  PendingIntent opens an activity. The action id is its index and travels with its label
+  (`NotifyRules.label`, cut as the laptop cuts it); when pressed, the live notification's action
+  at that index is used if its label still matches, else the first with that label, else nothing
+  (`NotifyRules.matching`). A reply fills the RemoteInput (source free-form) and sends the
+  PendingIntent; the laptop hears `.replied` (with `error` when the send throws). Actions and
+  replies are sent through one helper that, from Android 14, allows the PendingIntent to start
+  its activity from the background. An update whose MessagingStyle ends with the user's own
+  message (the reply echoed into the conversation) is remembered but not sent.
+- `silent`: importance LOW, an update with `FLAG_ONLY_ALERT_ONCE`, or the batch a link opens
+  with (also sent again when the laptop asks with `.resend`, after its notification server
+  restarted). Each key's last content is remembered, so an unchanged repost sends nothing.
+- Icons: the app's launcher icon at 96 px, PNG, hashed like the face's picture (`ShortHash`),
+  sent only when a laptop asks; an ask it can't serve is answered with no `png`. Labels and
+  icons need package visibility: the manifest's `<queries>` for launcher apps (no
+  `QUERY_ALL_PACKAGES`); an app without a launcher shows its package name and no icon.
+- One worker thread owns the state; contents are never logged.
 
 ## Links and text from the laptop (`backends/mars/OpenLink.kt`)
 
@@ -236,8 +273,47 @@ full body; laptop → device `mars.device.info.ask {}`. The laptop's side: `../d
   heads-up notification "Open link from <laptop>" (channel "Links from laptops") with the host;
   tapping opens the link in its default app. Only http/https with a host, at most 8 KiB
   (`OpenLinkTest`); anything else is dropped.
-- `kdeconnect.clipboard` with `announce: true` (the laptop's `SendText`) also shows a toast "Copied
-  from <laptop>"; ordinary clipboard sync stays silent.
+- `mars.clipboard` with `announce: true` (the laptop's `SendText`) also shows a toast "Copied
+  from <laptop>"; ordinary clipboard sync stays silent (below).
+
+## Clipboard (`backends/mars/clipboard/`)
+
+Our own sync, no KDE plugin; the contract is `../daemon/CONTEXT.md`, "Clipboard". The app lists
+`mars.clipboard` and `.connect` both ways and talks to a laptop only once that laptop's
+`mars.capabilities` lists `mars.clipboard` (`ClipSync.capabilitiesTold`). Settings has a per-laptop
+"Clipboard" switch (on by default; off drops its automatic copies both ways). What the person
+sends on purpose ("Send clipboard", share sheet text, the laptop's `SendText`) always goes; share
+sheet text first checks the laptop speaks `mars.clipboard` ("can't take copies yet").
+- `ClipSync` (one worker thread owns the state): the last copy's key (`text:` / `picture:` +
+  SHA-256), when it changed, and the copy itself. Key and time persist in SharedPreferences, so a
+  restart still knows what is newer; the copy itself is not kept, so nothing goes out on a link
+  open until the next copy. A copy with the known key is never sent again, so what the laptop just
+  set doesn't go back; the link-open rule is the daemon's (newer only). Copies to and from all
+  linked laptops; nothing is relayed between laptops. Contents never logged.
+- Pictures (`ClipPictures`, `ClipStore`): sent and received as clipboard file transfers (one
+  file, `clipboard` on the offer, at most 16 MiB, `image/*`), kept off Downloads and the transfer
+  notifications: `FileTransfers` hands every notice to `ClipPictures.took` first, which knows a
+  sent transfer before any of its notices are looked at. Copies live in `cache/clipboard/` (the
+  newest 4 kept, so a clipboard history's older pictures still paste) and go on the clipboard
+  through `${applicationId}.fileprovider`.
+- Reading: Android 10+ lets only the focused app read the clipboard. With the accessibility
+  service off, the person sends by hand: "Send clipboard" on the ongoing notification (shown only
+  then), the quick settings tile and the home screen (`SendClipboardActivity` reads while focused).
+- `CopyWatchService`, opt-in ("Send copies on their own" in Settings, also listed on the welcome
+  screen): clicks, selection changes, window changes and toasts only, no window content. While no
+  linked laptop speaks `mars.clipboard` with its switch on (`ClipSync.wanted`), it asks for no
+  events at all. A copy is a click on the system's "Copy" word (`android.R.string.copy`), the
+  system UI's clipboard overlay window, a window or toast containing the framework's `text_copied`,
+  or a system UI toast saying exactly its `clipboard_copied_toast` / `clipboard_overlay_text_copied`
+  (resolved by name, so any language; `CopySignals`, unit-tested); one copy per 600 ms, none for
+  1.5 s after the app set the clipboard itself. Text comes from the selection event's own text and
+  range only once that selection collapsed, within 2 s (a click with a live selection waits 300 ms
+  for it), in the same app for a click; never a password field's. With no such text (web views,
+  copy buttons, pictures) it adds a 1x1 accessibility overlay for one focus, reads the clipboard
+  and removes it at once (at most 500 ms); clips marked `EXTRA_IS_SENSITIVE` are never sent. After
+  a copy is handled, its own toast or overlay (the next one within 3 s) is ignored (`CopyEcho`).
+- Sideloaded on Android 13+, the switch is greyed out as a restricted setting: Settings offers
+  App info to allow it.
 
 ## Finding the laptop's group
 

@@ -18,6 +18,7 @@ use crate::devices::device_name;
 use crate::displays::Displays;
 use crate::files::FileTransfers;
 use crate::media::Media;
+use crate::notifications::Notifications;
 use crate::open_url;
 use crate::packet::CABLE_PLUGGED;
 use crate::packet::CAPABILITIES;
@@ -56,6 +57,7 @@ pub(crate) struct FeatureParts {
     pub(crate) cameras: Cameras,
     pub(crate) devices: Devices,
     pub(crate) notifier: Notifier,
+    pub(crate) notifications: Notifications,
 }
 
 pub(crate) struct Features {
@@ -70,6 +72,7 @@ pub(crate) struct Features {
     cameras: Cameras,
     devices: Devices,
     notifier: Notifier,
+    notifications: Notifications,
 }
 
 impl Features {
@@ -86,6 +89,7 @@ impl Features {
             cameras: parts.cameras,
             devices: parts.devices,
             notifier: parts.notifier,
+            notifications: parts.notifications,
         }
     }
 
@@ -135,7 +139,7 @@ impl Features {
             }
             CLIPBOARD | CLIPBOARD_CONNECT => {
                 if let Some(clipboard) = &self.clipboard {
-                    clipboard.on_packet(&packet);
+                    clipboard.on_packet(peer, &packet);
                 }
             }
             URL_OPEN => self.link_sent(peer, &packet.body),
@@ -146,6 +150,9 @@ impl Features {
             kind if self.displays.on_packet(peer, kind, &packet.body) => {}
             kind if self.sound.on_packet(peer, kind, &packet.body) => {}
             kind if self.cameras.on_packet(peer, kind, &packet.body) => {}
+            kind if Notifications::handles(kind) => {
+                self.notifications.on_packet(peer, kind, &packet.body);
+            }
             kind if self.pointers.bluetooth().is_some_and(|bluetooth| {
                 bluetooth.on_packet(&peer.to_string(), kind, &packet.body)
             }) => {}
@@ -199,13 +206,14 @@ impl Features {
         let unable_changed = self.devices.capabilities_told(&device, capabilities_told);
         self.send(peer, &capabilities()).await;
         if let Some(clipboard) = &self.clipboard {
-            clipboard.on_linked(peer).await;
+            clipboard.on_linked(peer);
         }
         let version = capabilities_told.get(APP_VERSION).and_then(Value::as_u64);
         self.files.offer_app_update(peer, version);
         if let Some(bluetooth) = self.pointers.bluetooth() {
             bluetooth.on_linked(peer);
         }
+        self.notifications.on_linked(peer);
         self.displays.capabilities_told();
         self.sound.capabilities_told();
         if unable_changed {

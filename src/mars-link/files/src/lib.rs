@@ -9,6 +9,7 @@ pub use names::FileKind;
 pub use names::mime_for;
 pub use names::safe_name;
 pub use transfers::AppUpdate;
+pub use transfers::ClipboardCopy;
 pub use transfers::Failure;
 pub use transfers::FileInfo;
 pub use transfers::Outcome;

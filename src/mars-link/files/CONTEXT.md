@@ -60,6 +60,15 @@ one, the app installs it). It runs at low priority: while any other transfer is 
 (sending, receiving or offered), it sends one chunk per 500 ms (about 128 KB/s), enough to keep the
 other side's one-minute stall check and the sender's 8 s rewind quiet, then full speed again.
 
+## Clipboard pictures
+
+`send_clipboard(peer, file, source, ClipboardCopy { timestamp, connect })` sends one copied
+picture like any file, with `clipboard: {timestamp, connect}` on the offer (ms of the copy;
+`connect` when it is the link-open sync, which the receiver takes only if newer than its own
+copy). `Offered.clipboard` carries it; the receiver keeps it off Downloads, notifications and
+transfer lists and puts it on its clipboard (`../daemon/CONTEXT.md`, "Clipboard"). Normal
+priority: a copy is something a person waits for.
+
 ## Moving between cable and Wi-Fi
 
 Resumed, not failed: the core keeps a network link and a cable link up at once and the two are

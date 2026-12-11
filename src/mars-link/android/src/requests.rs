@@ -12,6 +12,7 @@ use mars_link_core::LinkFailed;
 use mars_link_core::NodeHandle;
 use mars_link_core::Notice;
 use mars_link_core::Stopped;
+use mars_link_files::ClipboardCopy;
 use mars_link_files::FileInfo;
 use mars_link_files::Outcome;
 use mars_link_files::ReadyFiles;
@@ -73,6 +74,8 @@ enum Request {
     SendFiles {
         device: String,
         files: Vec<OfferedFile>,
+        #[serde(default)]
+        clipboard: Option<ClipboardCopy>,
     },
     AcceptFiles {
         transfer: TransferId,
@@ -118,6 +121,8 @@ enum Failed {
     BadFd(RawFd),
     #[error("{0} isn't linked")]
     NotLinked(String),
+    #[error("a clipboard copy is one file")]
+    NotOneClip,
 }
 
 pub(crate) async fn answer(node: &NodeHandle, files: &Transfers, request: &str) -> Value {
@@ -175,8 +180,13 @@ async fn answer_request(
         Request::SendFiles {
             device,
             files: offered,
+            clipboard,
         } => {
-            json!(send_files(node, files, &device, offered).await?.0)
+            json!(
+                send_files(node, files, &device, offered, clipboard)
+                    .await?
+                    .0
+            )
         }
         Request::AcceptFiles { transfer, fds } => {
             let opened = owned_files(&fds)?;
@@ -195,6 +205,7 @@ async fn send_files(
     files: &Transfers,
     device: &str,
     offered: Vec<OfferedFile>,
+    clipboard: Option<ClipboardCopy>,
 ) -> Result<TransferId, Failed> {
     let fds: Vec<RawFd> = offered.iter().map(|file| file.fd).collect();
     let opened = owned_files(&fds)?;
@@ -206,7 +217,7 @@ async fn send_files(
     if !linked {
         return Err(Failed::NotLinked(device.to_owned()));
     }
-    let described = offered
+    let mut described: Vec<FileInfo> = offered
         .into_iter()
         .map(|file| FileInfo {
             name: file.name,
@@ -214,7 +225,14 @@ async fn send_files(
             mime: file.mime,
         })
         .collect();
-    Ok(files.send(peer, described, Box::new(ReadyFiles::new(opened))))
+    let sources = Box::new(ReadyFiles::new(opened));
+    match clipboard {
+        Some(copy) if described.len() == 1 => {
+            Ok(files.send_clipboard(peer, described.remove(0), sources, copy))
+        }
+        Some(_) => Err(Failed::NotOneClip),
+        None => Ok(files.send(peer, described, sources)),
+    }
 }
 
 fn owned_files(fds: &[RawFd]) -> Result<Vec<File>, Failed> {
@@ -239,12 +257,14 @@ pub(crate) fn transfer_json(event: TransferEvent) -> Value {
             peer,
             files,
             app,
+            clipboard,
         } => json!({
             "kind": "fileOffer",
             "transfer": transfer,
             "device": peer.to_string(),
             "files": files,
             "app": app,
+            "clipboard": clipboard,
         }),
         TransferEvent::Progress {
             transfer,

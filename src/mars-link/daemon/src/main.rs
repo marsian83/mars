@@ -22,6 +22,7 @@ mod hold_release;
 mod marker;
 mod media;
 mod network_events;
+mod notifications;
 mod open_url;
 mod packet;
 mod pairing_request;
@@ -67,6 +68,7 @@ use crate::group_unit::GroupUnit;
 use crate::marker::Marker;
 use crate::media::Media;
 use crate::network_events::NetworkEvents;
+use crate::notifications::Notifications;
 use crate::pointers::Pointers;
 use crate::reach::Reach;
 use crate::setup::Setup;
@@ -163,6 +165,7 @@ async fn run(options: Options) -> anyhow::Result<()> {
     let devices = Devices::load(&state_dir);
     let pointers = Pointers::new(shared.clone(), bluetooth.clone(), &devices);
     let (files, file_events) = FileTransfers::new(handle.clone(), &devices);
+    let clipboard = watched_clipboard(radios, &handle, &devices, &files, &state_dir);
     let (displays, displaying) =
         Displays::start(handle.clone(), pointers.clone(), radios, &devices);
     let (sound, sounding) = Sound::start(handle.clone(), radios, &state_dir, &devices);
@@ -187,6 +190,7 @@ async fn run(options: Options) -> anyhow::Result<()> {
         bus.clone(),
         notifier.clone(),
         file_events,
+        clipboard.clone(),
     ));
     let _group_signalling = tokio::spawn(bus::signal_group(
         bus.clone(),
@@ -196,7 +200,8 @@ async fn run(options: Options) -> anyhow::Result<()> {
     universal::signal_moves(shared.as_ref(), &bus);
     bluetooth::follow(bluetooth.as_ref(), &bus, shared.clone());
     let media = Media::spawn(bus.clone(), handle.clone(), &devices);
-    let clipboard = watched_clipboard(radios, &handle);
+    let notifications =
+        Notifications::start(bus.clone(), handle.clone(), &devices, &state_dir, radios);
     let (plugged, on_plugged) = mpsc::channel(PLUGGED_QUEUE);
     let features = Features::new(FeatureParts {
         node: handle.clone(),
@@ -210,6 +215,7 @@ async fn run(options: Options) -> anyhow::Result<()> {
         cameras,
         devices: devices.clone(),
         notifier,
+        notifications,
     });
     let _signalling = tokio::spawn(bus::signal_notices(
         bus,
@@ -287,10 +293,16 @@ async fn marker(system: zbus::Connection, node: &NodeHandle) -> Option<Marker> {
         .ok()
 }
 
-fn watched_clipboard(radios: Radios, node: &NodeHandle) -> Option<Clipboard> {
-    let clipboard = radios.on().then(|| Clipboard::new(node.clone()))?;
-    tokio::spawn(clipboard.clone().watch());
-    Some(clipboard)
+fn watched_clipboard(
+    radios: Radios,
+    node: &NodeHandle,
+    devices: &Devices,
+    files: &FileTransfers,
+    state_dir: &Path,
+) -> Option<Clipboard> {
+    radios
+        .on()
+        .then(|| Clipboard::start(node.clone(), devices.clone(), files.transfers(), state_dir))
 }
 
 async fn claim_bus(service: LinkService) -> anyhow::Result<zbus::Connection> {

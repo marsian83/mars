@@ -34,6 +34,8 @@ use self::downloads::DownloadSinks;
 use self::downloads::PathSources;
 use crate::bus::LinkService;
 use crate::bus::OBJECT_PATH;
+use crate::clipboard::Clipboard;
+use crate::clipboard::PictureOffer;
 use crate::desktop_notice::Note;
 use crate::desktop_notice::Notifier;
 use crate::devices::Devices;
@@ -109,6 +111,10 @@ impl FileTransfers {
 
     pub(crate) fn on_message(&self, peer: PublicKey, message: &[u8]) -> bool {
         self.transfers.on_message(peer, message)
+    }
+
+    pub(crate) fn transfers(&self) -> Transfers {
+        self.transfers.clone()
     }
 
     pub(crate) async fn send(
@@ -205,55 +211,106 @@ impl FileTransfers {
         bus: Connection,
         notifier: Notifier,
         mut events: mpsc::UnboundedReceiver<TransferEvent>,
+        clipboard: Option<Clipboard>,
     ) {
         let emitter = SignalEmitter::new(&bus, OBJECT_PATH).expect("the object path is valid");
         while let Some(event) = events.recv().await {
-            let changed = match event {
-                TransferEvent::Offered {
-                    transfer,
-                    peer,
-                    app: Some(_),
-                    ..
-                } => {
-                    if self.transfers.refuse(transfer, Refusal::Declined) {
-                        log::info!("refused an app update from {peer}: laptops don't take them");
-                    }
-                    None
-                }
-                TransferEvent::Offered {
-                    transfer,
-                    peer,
-                    files,
-                    app: None,
-                } => self.offered(transfer, peer, files, &notifier).await,
-                TransferEvent::Progress {
-                    transfer,
-                    done,
-                    total,
-                } => self.progressed(transfer, done, total, &notifier).await,
-                TransferEvent::Saved {
-                    transfer, location, ..
-                } => {
-                    if let Some(job) = self.jobs().get_mut(&transfer) {
-                        job.saved.push(location);
-                    }
-                    None
-                }
-                TransferEvent::Ended { transfer, outcome } => {
-                    match self.updates.ended(transfer, outcome) {
-                        UpdateEnded::NotAnUpdate => self.ended(transfer, outcome, &notifier).await,
-                        UpdateEnded::Over => None,
-                        UpdateEnded::Retry(retry) => {
-                            self.retry_app_update(retry);
-                            None
-                        }
-                    }
-                }
-            };
+            let changed = self.on_event(event, clipboard.as_ref(), &notifier).await;
             if let Some(row) = changed
                 && let Err(error) = LinkService::transfer_changed(&emitter, &row).await
             {
                 log::debug!("a D-Bus signal was not sent: {error}");
+            }
+        }
+    }
+
+    async fn on_event(
+        &self,
+        event: TransferEvent,
+        clipboard: Option<&Clipboard>,
+        notifier: &Notifier,
+    ) -> Option<TransferRow> {
+        match event {
+            TransferEvent::Offered {
+                transfer,
+                peer,
+                app: Some(_),
+                ..
+            } => {
+                if self.transfers.refuse(transfer, Refusal::Declined) {
+                    log::info!("refused an app update from {peer}: laptops don't take them");
+                }
+                None
+            }
+            TransferEvent::Offered {
+                transfer,
+                peer,
+                files,
+                clipboard: Some(copy),
+                ..
+            } => {
+                let offer = PictureOffer {
+                    transfer,
+                    peer,
+                    files,
+                    copy,
+                };
+                self.picture_offered(clipboard, offer);
+                None
+            }
+            TransferEvent::Offered {
+                transfer,
+                peer,
+                files,
+                app: None,
+                clipboard: None,
+            } => self.offered(transfer, peer, files, notifier).await,
+            TransferEvent::Progress {
+                transfer,
+                done,
+                total,
+            } => self.progressed(transfer, done, total, notifier).await,
+            TransferEvent::Saved {
+                transfer, location, ..
+            } => {
+                if let Some(job) = self.jobs().get_mut(&transfer) {
+                    job.saved.push(location);
+                }
+                None
+            }
+            TransferEvent::Ended { transfer, outcome } => {
+                self.on_ended(transfer, outcome, clipboard, notifier).await
+            }
+        }
+    }
+
+    fn picture_offered(&self, clipboard: Option<&Clipboard>, offer: PictureOffer) {
+        match clipboard {
+            Some(clipboard) => clipboard.offered(offer),
+            None => {
+                if self.transfers.refuse(offer.transfer, Refusal::Declined) {
+                    log::info!("refused a copied picture from {}: no clipboard", offer.peer);
+                }
+            }
+        }
+    }
+
+    async fn on_ended(
+        &self,
+        transfer: TransferId,
+        outcome: Outcome,
+        clipboard: Option<&Clipboard>,
+        notifier: &Notifier,
+    ) -> Option<TransferRow> {
+        if clipboard.is_some_and(|clipboard| clipboard.ended(transfer, outcome)) {
+            return None;
+        }
+        match self.updates.ended(transfer, outcome) {
+            UpdateEnded::NotAnUpdate => self.ended(transfer, outcome, notifier).await,
+            UpdateEnded::Over => None,
+            UpdateEnded::Retry(retry) => {
+                self.retry_app_update(retry);
+                None
             }
         }
     }

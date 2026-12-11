@@ -41,6 +41,14 @@ pub struct AppUpdate {
     pub sha256: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct ClipboardCopy {
+    #[serde(default)]
+    pub timestamp: u64,
+    #[serde(default)]
+    pub connect: bool,
+}
+
 pub trait Sources: Send + 'static {
     fn open(&mut self, index: usize) -> io::Result<File>;
 }
@@ -128,6 +136,7 @@ pub enum TransferEvent {
         peer: PublicKey,
         files: Vec<FileInfo>,
         app: Option<AppUpdate>,
+        clipboard: Option<ClipboardCopy>,
     },
     Progress {
         transfer: TransferId,

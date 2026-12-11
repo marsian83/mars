@@ -167,6 +167,7 @@ impl Shared {
             peer,
             files,
             app: offer.app,
+            clipboard: offer.clipboard,
         });
     }
 }

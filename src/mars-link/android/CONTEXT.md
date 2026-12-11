@@ -60,12 +60,14 @@ One class, `com.marslinux.link.LinkCore`, all static:
     app restarts its own lookups beside it (the app's `Reach.lookNow`).
   - files (`../files` runs them; descriptors from `ParcelFileDescriptor.detachFd()`, owned and
     closed by Rust from then on, even when the request fails): `sendFiles` (`device`, `files`:
-    `[{name, size, mime, fd}]`, readable with `pread`) answers the transfer id; `acceptFiles`
+    `[{name, size, mime, fd}]`, readable with `pread`; `clipboard: {timestamp, connect}` makes it
+    a clipboard picture, exactly one file) answers the transfer id; `acceptFiles`
     (`transfer`, `fds`: one writable descriptor per offered file, in order), `refuseFiles`
     (`transfer`, `free` when it is for space), `cancelTransfer` (`transfer`) answer a bool.
 - File notices: `{"kind": "fileOffer", "transfer", "device", "files": [{name, size, mime}],
-  "app"}` (names already safe; `app` is null, or `{versionCode, sha256}` for a new build of the
-  app the laptop pushes: see `../files` CONTEXT.md, "App updates"), `transferProgress`
+  "app", "clipboard"}` (names already safe; `app` is null, or `{versionCode, sha256}` for a new build of the
+  app the laptop pushes: see `../files` CONTEXT.md, "App updates"; `clipboard` is null, or
+  `{timestamp, connect}` for a copied picture: `../files` CONTEXT.md, "Clipboard pictures"), `transferProgress`
   (`transfer`, `done`, `total`), `fileSaved` (`transfer`, `index`: that descriptor is written
   and closed), `transferEnded` (`transfer`, `outcome`: "done", "canceled" + `here`, "refused" +
   `free` when for space, "failed" + `reason`). File messages never reach the app as `message` notices.

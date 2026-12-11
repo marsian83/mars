@@ -13,8 +13,8 @@ use zbus::zvariant::Value;
 
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
-const APP_NAME: &str = "Phones and tablets";
-const ICON: &str = "phone-symbolic";
+pub(crate) const APP_NAME: &str = "Phones and tablets";
+pub(crate) const ICON: &str = "phone-symbolic";
 const OPEN_ACTION: &str = "default";
 const OPEN_LABEL: &str = "Open";
 const SERVER_TIMEOUT: i32 = -1;

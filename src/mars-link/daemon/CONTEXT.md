@@ -6,7 +6,7 @@ what is laptop-specific: D-Bus, the network watch, the hostname, the packets it 
 and the three ways a device reaches the laptop beside a shared network: the USB cable, the
 direct Wi-Fi group, and the Bluetooth marker that tells a device to join the group.
 Subfolders keep their own CONTEXT.md: `setup/`, `files/` (with app updates), `media/`,
-`sound/`, `cameras/`, `universal/`.
+`sound/`, `cameras/`, `universal/`, `notifications/` (a device's notifications on the desktop).
 
 - `main.rs`: state in `~/.local/state/mars-link` (the root helper reads the group's settings
   from there, so no `XDG_STATE_HOME`); starts the node with the hostname as the name sent to
@@ -30,7 +30,7 @@ Subfolders keep their own CONTEXT.md: `setup/`, `files/` (with app updates), `me
 - `features.rs`: what each packet does. `mars.capabilities` comes from the device when a link
   opens (its own `incomingCapabilities` / `outgoingCapabilities`); the answer is ours, from
   `RECEIVED` / `SENT`, and the app shows only the features both sides speak. A new feature adds
-  its types there. Every desktop notification goes through one `Notifier`
+  its types there. Every notification of the daemon's own goes through one `Notifier`
   (`desktop_notice.rs`): sent without auto-start, so a test bus never starts a notification
   server; bodies markup-escaped, since the server reads them as markup; one listener for the
   Open (default) action, which `xdg-open`s what the note carries. `kdeconnect.ping`: the
@@ -40,6 +40,7 @@ Subfolders keep their own CONTEXT.md: `setup/`, `files/` (with app updates), `me
   paired device's user can send one. A device whose `opens_links` is off (`SetOpensLinks`,
   kept in `devices.json`, shown in `Devices()`) gets a notification instead ("NAME sent a
   link", the link, Open); clicking it or Open opens the link, closing it drops it.
+  `mars.notification*` (a device's own notifications): `notifications/` (its CONTEXT.md).
   `mars.cable.plugged`: see the cable below.
 - `devices.rs`: the one registry of per-device facts. Kept across restarts in `devices.json`:
   face, the last `mars.display` body, model, android, the last link (unix seconds, stamped
@@ -48,13 +49,14 @@ Subfolders keep their own CONTEXT.md: `setup/`, `files/` (with app updates), `me
   temperature, storage, track. `sync` on every `DevicesChanged` applies
   that and forgets any key the core no longer pairs. `forget` drops the record and pictures and
   runs every hook a module registered from its constructor (`on_forget`: pointers and
-  Bluetooth, displays, sound, cameras, media watchers, the app-update ledger, `cables.json`), so
+  Bluetooth, displays, sound, cameras, media watchers, the app-update ledger, `cables.json`, the device's notifications), so
   `Forget` is the registry's forget plus the core's, never a list. Capabilities (the device's
   `incomingCapabilities`) are replaced on every `mars.capabilities`, before our answer goes
   out, and kept through an unlink (sound keeps a briefly unlinked device's nodes) until
   forgotten. `supports(key, kind)` is the only test: displays (`mars.display.start`), sound
   (`mars.audio.speaker` / `.microphone`), `OpenUrl` (`mars.url.open`; a linked device without it
-  is refused "has an app that can't open links yet") and `AskDeviceInfo` (only devices listing
+  is refused "has an app that can't open links yet"), `SendText` and clipboard sync
+(`mars.clipboard`) and `AskDeviceInfo` (only devices listing
   `mars.device.info.ask` are asked). The same test names the panel's controls a device's app
   can't do (`unable` in `DeviceInfo`): sound (`mars.audio.speaker`), microphone
   (`mars.audio.microphone`), webcam (`mars.camera.start`), extend (`mars.display.start`). The
@@ -202,21 +204,40 @@ once, which could drop a reply still waiting for credits; dropping the stream cl
 security level is asked, so a device connects without Bluetooth pairing: the link's own
 handshake authenticates both ends. Each accepted channel goes to `NodeHandle::accept_bluetooth`.
 
-## Clipboard (`clipboard.rs`)
+## Clipboard (`clipboard/`)
 
-Text only, both ways: `kdeconnect.clipboard` (`content`) on every change, and
-`kdeconnect.clipboard.connect` (`content`, `timestamp` in ms) when a link opens, which the other
-side applies only if newer than its own change (0 means unknown and is ignored).
+Text and pictures, both ways, between the laptop and every linked device whose capabilities
+list `mars.clipboard` (an older app gets none until the laptop updates it).
 
-- Watched with `wl-paste --type text --watch`, each copy printed as one base64 line. Its first
-  report is what was already copied when it started: the starting point (time unknown), not a
-  change, so a restart never pushes the clipboard to the tablet.
-- Copies a password manager marks (`x-kde-passwordManagerHint`) are not sent; nor is text over
-  1 MiB. Contents are never logged.
-- Set with `wl-copy`. The text just set comes back from the watcher and is not sent back: the
-  same text as the last known is never sent.
-- Android 10+ apps can't read the clipboard in the background, so the tablet sends its clipboard
-  only when asked (the app's notification has "Send clipboard").
+- Text: `mars.clipboard {text, announce?}` on every change, and `mars.clipboard.connect {text,
+  timestamp}` (ms) when a link opens, which the other side applies only if newer than its own
+  change (0 means unknown and is ignored). At most 1 MiB; an empty or longer one is dropped.
+  `announce: true` (only `SendText`) makes the device say "Copied from <laptop>"; sync is silent.
+- Pictures: one file through the file engine (`../files` CONTEXT.md, "Clipboard pictures"), its
+  offer marked `clipboard: {timestamp, connect}`, at most 16 MiB, `image/*` only. Received into a
+  memfd (never Downloads, no notification, no `Transfers` row), set with `wl-copy --type MIME`;
+  sent from a memfd, one clone per device. Not newer on a link's open, not one picture, or too
+  big: declined.
+- `wayland.rs`: `wl-paste --watch` prints the offered types of each copy (`choose`): a password
+  manager's hint (`x-kde-passwordManagerHint`) means nothing is read; any plain text type wins;
+  else the best picture (png, jpeg, webp, gif, then any bitmap; never svg). A copy only records
+  "changed now" and its types; `wl-paste --type` reads it (stopping past the cap) only while a
+  linked device speaks `mars.clipboard`, else later, when one links.
+- One worker task (`Worker`) owns the state and takes, in order, watcher reports, copies from
+  devices, picture offers and link opens, so a device copy never races a local one; a device copy
+  is dropped if a local copy was noticed after it arrived (a picture: after its offer).
+- `known.rs`: the one last-known copy (text, or a picture's mime and SHA-256), its fingerprint and
+  when it changed. A copy equal to it is never sent: what was just set from a device comes back
+  from the watcher and stops there. The time and fingerprint persist in `clipboard.json` in the
+  state dir. The first report of the daemon's first watcher (not of a restarted one) is the
+  starting point: the same fingerprint keeps the saved time; another counts as changed at start
+  for what a link-open copy must beat, but is never sent on a link open.
+- Relay: a copy from one device lands on the laptop and goes on at once to every other linked
+  device, never back to the sender.
+- Link open: our latest copy goes out as `.connect` (a picture is read again and sent only if its
+  hash still matches). Contents are never logged.
+- Android 10+ apps can't read the clipboard in the background: the app sends a copy through its
+  opt-in accessibility service, or when the person taps "Send clipboard" (`../app/CONTEXT.md`).
 
 ## Pointer and keyboard on a device (`pointers.rs`)
 
@@ -344,8 +365,9 @@ transfer, device key, sending, state ("sending", "receiving", "done", "canceled"
 "failed"), done and total bytes, detail (at the end: the sentence for "done" when sending, the
 saved file or folder when receiving, why otherwise).
 
-`SendText(s device, s text) -> b` puts text on that device's clipboard (`kdeconnect.clipboard` with
-`announce: true`: the app says "Copied from <laptop>"; the laptop's clipboard is left alone);
+`SendText(s device, s text) -> b` puts text on that device's clipboard (`mars.clipboard` with
+`announce: true`: the app says "Copied from <laptop>"; the laptop's clipboard is left alone; a
+linked device without `mars.clipboard` is refused "has an app that can't take text yet");
 `OpenUrl(s device, s url) -> b` sends `mars.url.open {url}` (http/https with a host, at most 8 KiB);
 both refused with words otherwise or when it isn't linked (`open_url.rs`, `tests/send_to_device.rs`).
 

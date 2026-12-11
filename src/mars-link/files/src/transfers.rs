@@ -21,6 +21,7 @@ mod types;
 pub(crate) use shared::Shared;
 pub(crate) use table::Afterwards;
 pub use types::AppUpdate;
+pub use types::ClipboardCopy;
 pub use types::Failure;
 pub use types::FileInfo;
 pub use types::Outcome;
@@ -30,6 +31,12 @@ pub use types::Sinks;
 pub use types::Sources;
 pub use types::TransferEvent;
 pub use types::TransferId;
+
+enum Purpose {
+    Files,
+    AppUpdate(AppUpdate),
+    Clipboard(ClipboardCopy),
+}
 
 #[derive(Clone)]
 pub struct Transfers {
@@ -70,7 +77,7 @@ impl Transfers {
         files: Vec<FileInfo>,
         sources: Box<dyn Sources>,
     ) -> TransferId {
-        self.start_sending(peer, files, sources, None)
+        self.start_sending(peer, files, sources, Purpose::Files)
     }
 
     #[must_use]
@@ -81,7 +88,18 @@ impl Transfers {
         source: Box<dyn Sources>,
         app: AppUpdate,
     ) -> TransferId {
-        self.start_sending(peer, vec![file], source, Some(app))
+        self.start_sending(peer, vec![file], source, Purpose::AppUpdate(app))
+    }
+
+    #[must_use]
+    pub fn send_clipboard(
+        &self,
+        peer: PublicKey,
+        file: FileInfo,
+        source: Box<dyn Sources>,
+        copy: ClipboardCopy,
+    ) -> TransferId {
+        self.start_sending(peer, vec![file], source, Purpose::Clipboard(copy))
     }
 
     fn start_sending(
@@ -89,8 +107,13 @@ impl Transfers {
         peer: PublicKey,
         files: Vec<FileInfo>,
         sources: Box<dyn Sources>,
-        app: Option<AppUpdate>,
+        purpose: Purpose,
     ) -> TransferId {
+        let (app, clipboard) = match purpose {
+            Purpose::Files => (None, None),
+            Purpose::AppUpdate(app) => (Some(app), None),
+            Purpose::Clipboard(copy) => (None, Some(copy)),
+        };
         let transfer = TransferId::random();
         let (input, heard) = mpsc::unbounded_channel();
         let entry = Entry::Sending {
@@ -105,6 +128,7 @@ impl Transfers {
             files,
             sources,
             app,
+            clipboard,
         };
         tokio::spawn(sending::run(Arc::clone(&self.shared), outgoing, heard));
         transfer
