@@ -1,5 +1,7 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
+use tokio::time;
 use zbus::Connection;
 use zbus::Proxy;
 use zbus::fdo::DBusProxy;
@@ -16,7 +18,8 @@ use crate::desktop_notice::ICON;
 
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
-const SERVER_TIMEOUT: i32 = -1;
+const NO_EXPIRY_OF_OURS: i32 = -1;
+const ANSWER_WAIT: Duration = Duration::from_secs(5);
 const LOW_URGENCY: u8 = 0;
 const NORMAL_URGENCY: u8 = 1;
 const CHAT_CATEGORY: &str = "im.received";
@@ -101,24 +104,30 @@ impl Server {
             note.body.as_str(),
             actions,
             hints,
-            SERVER_TIMEOUT,
+            NO_EXPIRY_OF_OURS,
         );
-        self.proxy
-            .call_with_flags::<_, _, u32>("Notify", MethodFlags::NoAutoStart.into(), &body)
-            .await
+        let call = self.proxy.call_with_flags::<_, _, u32>(
+            "Notify",
+            MethodFlags::NoAutoStart.into(),
+            &body,
+        );
+        let Ok(answer) = time::timeout(ANSWER_WAIT, call).await else {
+            log::warn!("the desktop's notifications don't answer");
+            return None;
+        };
+        answer
             .inspect_err(|error| log::debug!("a device's notification was not shown: {error}"))
             .ok()
             .flatten()
     }
 
     pub(crate) async fn close(&self, id: u32) {
-        self.proxy
-            .call_with_flags::<_, _, ()>(
-                "CloseNotification",
-                MethodFlags::NoAutoStart.into(),
-                &(id,),
-            )
-            .await
-            .ok();
+        let body = (id,);
+        let call = self.proxy.call_with_flags::<_, _, ()>(
+            "CloseNotification",
+            MethodFlags::NoAutoStart.into(),
+            &body,
+        );
+        time::timeout(ANSWER_WAIT, call).await.ok();
     }
 }

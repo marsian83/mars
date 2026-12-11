@@ -14,8 +14,8 @@ Device → laptop:
   package or no words drops it.
 - `mars.notification.removed {key}`: gone on the device (any reason).
 - `mars.notification.active {keys}`: sent after the batch a link opens with (or a `.resend`);
-  every shown note of that device not listed is closed. `.removed` and `.active` wait for room
-  in the queue (the link's reader waits); the rest drop when it is full.
+  every shown note of that device not listed is closed. A packet that finds the queue full
+  is dropped, and once the queue is empty the devices are asked to send everything again.
 - `mars.notification.icon {app, icon, png?}`: the answer to an ask. No `png` means the device
   can't serve it; the ask is dropped. Saved only when that device was asked for that icon;
   refused over 128 KiB, not a PNG, or not matching its hash.

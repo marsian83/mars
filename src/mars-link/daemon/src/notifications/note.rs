@@ -13,6 +13,7 @@ const LONGEST_APP: usize = 256;
 const LONGEST_NAME: usize = 120;
 const LONGEST_TITLE: usize = 300;
 const LONGEST_TEXT: usize = 4000;
+const LONGEST_ACTION_ID: usize = 32;
 const LONGEST_LABEL: usize = 60;
 const MOST_ACTIONS: usize = 3;
 
@@ -24,7 +25,7 @@ pub(crate) struct NoteAction {
 
 impl NoteAction {
     fn is_whole(&self) -> bool {
-        !self.id.is_empty() && !self.label.is_empty()
+        !self.id.is_empty() && self.id.len() <= LONGEST_ACTION_ID && !self.label.is_empty()
     }
 }
 

@@ -8,6 +8,9 @@ use std::collections::HashSet;
 use std::env;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use futures_lite::StreamExt;
@@ -72,10 +75,6 @@ impl Told {
             _ => return None,
         })
     }
-
-    fn must_arrive(&self) -> bool {
-        matches!(self, Self::Removed | Self::Active)
-    }
 }
 
 enum Event {
@@ -91,6 +90,7 @@ enum Event {
 #[derive(Clone)]
 pub(crate) struct Notifications {
     events: mpsc::Sender<Event>,
+    missed: Arc<AtomicBool>,
 }
 
 impl Notifications {
@@ -108,7 +108,9 @@ impl Notifications {
                 .try_send(Event::Forgotten(device.to_owned()))
                 .ok();
         });
+        let missed = Arc::new(AtomicBool::new(false));
         let parts = MirrorParts {
+            missed: Arc::clone(&missed),
             node,
             devices: devices.clone(),
             file: kept_file(radios),
@@ -120,26 +122,24 @@ impl Notifications {
                 Err(error) => log::warn!("device notifications can't reach the desktop: {error}"),
             }
         });
-        Self { events }
+        Self { events, missed }
     }
 
     pub(crate) fn handles(kind: &str) -> bool {
         Told::of(kind).is_some()
     }
 
-    pub(crate) async fn on_packet(&self, peer: PublicKey, kind: &str, body: &Value) {
+    pub(crate) fn on_packet(&self, peer: PublicKey, kind: &str, body: &Value) {
         let Some(told) = Told::of(kind) else {
             return;
         };
-        let must_arrive = told.must_arrive();
         let event = Event::Told {
             peer,
             told,
             body: body.clone(),
         };
-        if must_arrive {
-            self.events.send(event).await.ok();
-        } else if self.events.try_send(event).is_err() {
+        if self.events.try_send(event).is_err() {
+            self.missed.store(true, Ordering::Relaxed);
             log::debug!("{peer} sent {kind} faster than notifications keep up; dropped");
         }
     }
@@ -158,6 +158,7 @@ fn kept_file(radios: Radios) -> Option<PathBuf> {
 }
 
 struct MirrorParts {
+    missed: Arc<AtomicBool>,
     node: NodeHandle,
     devices: Devices,
     file: Option<PathBuf>,
@@ -165,6 +166,7 @@ struct MirrorParts {
 }
 
 struct Mirror {
+    missed: Arc<AtomicBool>,
     server: Server,
     node: NodeHandle,
     devices: Devices,
@@ -188,6 +190,7 @@ impl Mirror {
             })
             .unwrap_or_default();
         Self {
+            missed: parts.missed,
             server,
             node: parts.node,
             devices: parts.devices,
@@ -212,7 +215,12 @@ impl Mirror {
         self.served_by(&owner).await;
         loop {
             tokio::select! {
-                Some(event) = events.recv() => self.on_event(event).await,
+                Some(event) = events.recv() => {
+                    self.on_event(event).await;
+                    if events.is_empty() && self.missed.swap(false, Ordering::Relaxed) {
+                        self.ask_to_resend().await;
+                    }
+                }
                 Some(message) = signals.invoked.next() => {
                     if let Ok((id, action)) = message.body().deserialize::<(u32, String)>() {
                         self.invoked(id, &action).await;
@@ -300,6 +308,10 @@ impl Mirror {
         }
         let shown = self.book.shown(&device, &note.key);
         let replaces = shown.map_or(0, |shown| shown.id);
+        if !self.book.has_room(&device, &note.key) {
+            log::debug!("{peer} shows too many notifications; one more dropped");
+            return;
+        }
         self.show(peer, note, replaces, None).await;
     }
 
@@ -533,19 +545,5 @@ impl Mirror {
         if let Err(error) = write_private_json(file, &self.book) {
             log::warn!("{KEPT_FILE} could not be saved: {error}");
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn removals_and_the_active_list_wait_for_room_and_the_rest_may_drop() {
-        let waits = |kind| Told::of(kind).is_some_and(|told| told.must_arrive());
-        assert!(waits(NOTIFICATION_REMOVED) && waits(NOTIFICATION_ACTIVE));
-        assert!(!waits(NOTIFICATION) && !waits(NOTIFICATION_ICON));
-        assert!(Notifications::handles(NOTIFICATION_REPLIED));
-        assert!(!Notifications::handles(NOTIFICATION_REPLY));
     }
 }

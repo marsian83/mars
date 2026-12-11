@@ -9,6 +9,7 @@ use super::note::DeviceNote;
 use super::note::NoteAction;
 
 const MOST_DISMISSED: usize = 200;
+const MOST_SHOWN: usize = 200;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Shown {
@@ -69,6 +70,12 @@ impl Book {
 
     pub(crate) fn shown(&self, device: &str, key: &str) -> Option<&Shown> {
         self.devices.get(device)?.get(key)
+    }
+
+    pub(crate) fn has_room(&self, device: &str, key: &str) -> bool {
+        self.devices
+            .get(device)
+            .is_none_or(|notes| notes.len() < MOST_SHOWN || notes.contains_key(key))
     }
 
     pub(crate) fn shown_mut(&mut self, device: &str, key: &str) -> Option<&mut Shown> {
@@ -232,6 +239,19 @@ mod tests {
         }
         assert!(!book.was_dismissed(TABLET, "0", "f"));
         assert!(book.was_dismissed(TABLET, &MOST_DISMISSED.to_string(), "f"));
+    }
+
+    #[test]
+    fn one_device_shows_only_so_many_notes() {
+        let mut book = Book::default();
+        for index in 0..MOST_SHOWN {
+            let key = index.to_string();
+            assert!(book.has_room(TABLET, &key));
+            book.record(TABLET, &key, Shown::of(1, &note(&key, "hi")));
+        }
+        assert!(!book.has_room(TABLET, "one more"));
+        assert!(book.has_room(TABLET, "0"));
+        assert!(book.has_room("phone", "one more"));
     }
 
     #[test]
