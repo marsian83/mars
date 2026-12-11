@@ -272,6 +272,10 @@
 
   :root {
     color-scheme: dark !important;
+    /* The root element's background is painted across the whole canvas, so it covers the page
+     * however far it scrolls. body alone is viewport-tall while X scrolls an inner column, so
+     * past the first screen its own black showed through; setting it here is what fills that. */
+    background-color: var(--mars-bg) !important;
   }
   :root ::selection {
     background-color: color-mix(in srgb, var(--mars-accent) 30%, transparent) !important;
