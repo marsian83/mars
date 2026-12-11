@@ -24,6 +24,7 @@ const BDADDR_LE_PUBLIC: u8 = 1;
 const SOL_BLUETOOTH: libc::c_int = 274;
 const BT_SNDMTU: libc::c_int = 12;
 const BACKLOG: libc::c_int = 4;
+const MOST_PER_WRITE: usize = 4 * 1024;
 const ACCEPT_AGAIN_AFTER: Duration = Duration::from_secs(1);
 
 #[repr(C)]
@@ -127,7 +128,7 @@ fn check(result: libc::c_int) -> io::Result<()> {
 
 impl ChannelStream {
     fn new(socket: OwnedFd) -> io::Result<Self> {
-        let most_sent = usize::from(send_mtu(&socket)?.max(1));
+        let most_sent = usize::from(send_mtu(&socket)?).clamp(1, MOST_PER_WRITE);
         // SAFETY: an OwnedFd stays open and keeps its number for as long as the AsyncFd owns it.
         let socket = unsafe { AsyncFd::register(socket) }?;
         Ok(Self { socket, most_sent })

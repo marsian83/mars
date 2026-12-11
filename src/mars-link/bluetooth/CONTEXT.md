@@ -130,8 +130,10 @@ Device → laptop:
 
 - On `mars.bluetooth`: bonded to that address → open a GATT client (autoConnect) and write the
   token to the claim characteristic on every connection. Not bonded and not declined before
-  (or `ask`) → send `pair`, scan 30 s for the presence UUID, `createBond()` on the first
-  connectable result (LE, from the scan: never by address, which could go classic). Android
+  (or `ask`) → send `pair`, scan 30 s for the presence UUID (waiting for Android's scan limit
+  when it is reached), connect over LE to the first connectable result, then `createBond()` on
+  that connection (so it can't go classic). The bond must be asked for: one Android starts by
+  itself, for a protected write, never gets its keyboard and mouse connected. Android
   shows its "Pair with …?" dialog with the numbers: one tap, once. The passkey from
   `ACTION_PAIRING_REQUEST` (BLUETOOTH_CONNECT is enough to receive it) goes to the laptop.
   Declining is remembered until the laptop asks again.
