@@ -7,11 +7,15 @@ Column {
     required property var request
     required property var requester
     required property bool keyring
+    required property string fixedHeadline
+    readonly property bool opensKey: keyring || fixedHeadline !== ""
     readonly property string who: requester ? requester.app ?? requester.process : ""
 
     function headline(): string {
         if (!request)
             return ""
+        if (fixedHeadline !== "")
+            return fixedHeadline
         if (keyring) {
             const ring = request.keyring ? `the “${request.keyring}” keyring` : "a keyring"
             if (request.purpose === "create")
@@ -25,7 +29,7 @@ Column {
 
     function requesterGlyph(): string {
         if (!requester)
-            return keyring ? Tokens.glyphKey : Tokens.glyphLocked
+            return opensKey ? Tokens.glyphKey : Tokens.glyphLocked
         return requester.app ? Tokens.glyphApps : Tokens.glyphTerminal
     }
 
@@ -36,7 +40,7 @@ Column {
             anchors.horizontalCenter: parent.horizontalCenter
             icon: header.requester ? header.requester.icon ?? "" : ""
             glyph: header.requesterGlyph()
-            corner: header.requester ? (header.keyring ? Tokens.glyphKey : Tokens.glyphAdmin) : ""
+            corner: header.requester ? (header.opensKey ? Tokens.glyphKey : Tokens.glyphAdmin) : ""
         }
     }
     Txt {
@@ -47,11 +51,17 @@ Column {
         text: header.headline()
     }
     Item { width: 1; height: Tokens.authLineGap }
-    Txt {
+    ScrollBox {
+        id: message
         width: header.width
-        role: "meta"
-        wrapMode: Text.Wrap
-        horizontalAlignment: Text.AlignHCenter
-        text: header.request ? header.request.message ?? "" : ""
+        maxHeight: Tokens.authMessageMax
+        Txt {
+            width: header.width
+            role: "meta"
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
+            text: header.request ? header.request.message ?? "" : ""
+            onTextChanged: message.toTop()
+        }
     }
 }

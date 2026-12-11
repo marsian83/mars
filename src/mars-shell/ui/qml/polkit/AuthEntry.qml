@@ -14,7 +14,7 @@ Grow {
     signal keyPressed(var event)
 
     function take(typed: string): void {
-        field.clear()
+        clear()
         if (typed !== "")
             field.setText(typed)
         Qt.callLater(entry.focusTyping)
@@ -23,7 +23,11 @@ Grow {
         if (asking)
             field.focusField()
     }
-    function clear(): void { field.clear() }
+    function clear(): void { field.setText("") }
+    function forget(): void {
+        clear()
+        field.revealed = false
+    }
     function refuse(): void { mark.refuse() }
 
     Item {

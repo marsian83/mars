@@ -391,6 +391,9 @@ QtObject {
     readonly property int authPadBottom: 18
     readonly property int authBadgeBelow: 14
     readonly property int authLineGap: 6
+    readonly property int authFollowsWithin: 2000
+    readonly property int authQuietFor: 800
+    readonly property int authMessageMax: textSized(170)
     readonly property int authFieldAbove: 16
     readonly property int authStatusAbove: 8
     readonly property int authStatusHeight: textSized(16)

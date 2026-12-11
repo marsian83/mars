@@ -7,6 +7,7 @@ Txt {
     required property var request
     required property bool touching
     required property bool mismatched
+    required property string mismatch
     required property string refusal
     readonly property bool warns: touching ? refusal !== "" || !!request?.error
                                            : mismatched || (!!request && request.phase !== "checking" && !!request.error)
@@ -19,7 +20,7 @@ Txt {
         if (request.phase === "checking")
             return "Checking…"
         if (mismatched)
-            return "The passwords don't match"
+            return mismatch
         return request.error ?? request.info ?? ""
     }
 

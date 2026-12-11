@@ -5,37 +5,34 @@ Sheet {
     id: polkit
     name: "polkit"
     systemModal: true
-    property bool previewTouching: false
-    readonly property var preview: ({
-        id: "",
-        message: "Authentication is needed to run `/usr/bin/true' as the super user",
-        program: "/usr/bin/true",
-        action: "org.freedesktop.policykit.exec",
-        requester: { app: "Ghostty", icon: "com.mitchellh.ghostty", process: "pkexec", pid: 4242, command: "pkexec /usr/bin/true" },
-        phase: previewTouching ? "touching" : "asking",
-        ask: previewTouching ? null : { text: "Password:", echo: false },
-        touch: previewTouching ? { misses: 0 } : null,
-        failed: 0
-    })
     property bool previewing: false
     readonly property var asked: prompts.list.find(p => p.kind === "auth") ?? null
-    readonly property var request: asked ?? (previewing ? preview : null)
+    readonly property var request: asked ?? (previewing ? preview.request : null)
     readonly property bool keyring: !!request && request.source === "keyring"
+    readonly property var gnupg: !!request && request.source === "gnupg" ? gnupgWords.byPurpose[request.purpose] ?? gnupgWords.byPurpose.passphrase : null
+    readonly property bool messaging: !!gnupg && request?.purpose === "message"
     readonly property bool confirming: !!request && request.confirm === true
-    readonly property bool asking: !!request && request.phase === "asking"
+    readonly property bool asking: !held && !!request && request.phase === "asking"
     readonly property bool touching: !!request && request.phase === "touching"
     readonly property var ask: asking && !confirming ? request.ask : null
+    readonly property string askKey: ask ? JSON.stringify([request?.id, request?.purpose, request?.message, request?.failed, ask]) : ""
     readonly property bool choosingNew: !!ask && ask.new === true
     readonly property var requester: request ? request.requester ?? null : null
     readonly property bool blankNew: choosingNew && entry.text === ""
     readonly property bool confirmingBlank: keyring && confirming && request.blank_confirm === true
+    readonly property bool cancelLeads: confirmingBlank || (!!gnupg && confirming && !messaging)
+    readonly property bool refusable: !!request && request.refusable === true
     readonly property bool mismatched: choosingNew && again.text !== "" && again.text !== entry.text
-    readonly property bool takesLetters: touching || (passwordChosen && !asking)
+    readonly property bool takesLetters: !held && (touching || (passwordChosen && !asking))
     property string shookFor: ""
     property int shookAt: 0
     property string missesFor: ""
     property int missesAt: 0
     property var shownFor: null
+    property string shownSource: ""
+    property string lastSource: ""
+    property real lastLeftAt: 0
+    property bool held: false
     property bool detailsOpen: false
     property bool chosen: false
     property bool passwordChosen: false
@@ -46,7 +43,9 @@ Sheet {
         const asked = request ? request.ask : null
         if (!asked)
             return ""
-        if (request.source === "keyring") {
+        if (gnupg)
+            return gnupg.placeholder ?? ""
+        if (keyring) {
             if (asked.new)
                 return "New password"
             return request.keyring === "login" ? "Login password" : "Passphrase"
@@ -55,6 +54,12 @@ Sheet {
         if (said !== "" && said.toLowerCase() !== "password")
             return said
         return request.as_other ? `Password for ${request.as_other}` : "Your password"
+    }
+
+    function mainText(): string {
+        if (touching)
+            return "Use Password"
+        return request?.continue ?? (gnupg ? gnupg.button : keyring ? "Unlock" : "Authenticate")
     }
 
     function ready(): bool {
@@ -76,6 +81,8 @@ Sheet {
         if (request.choice)
             answer.chosen = chosen
         Core.call("prompt.answer", answer, Core.logged("polkit: answer"))
+        if (gnupg)
+            forgetTyped()
     }
 
     function usePassword(): void {
@@ -84,7 +91,7 @@ Sheet {
         passwordChosen = true
         touchRefusal = ""
         if (!asked) {
-            previewTouching = false
+            preview.kind = ""
             return
         }
         Core.call("prompt.password", { id: asked.id }, (ok, reply) => {
@@ -96,16 +103,18 @@ Sheet {
         })
     }
 
-    function dismiss(): void {
+    function dismiss(): void { turnDown({}) }
+
+    function turnDown(how: var): void {
         if (asked)
-            Core.call("prompt.cancel", { id: asked.id }, Core.logged("polkit: cancel"))
+            Core.call("prompt.cancel", Object.assign({ id: asked.id }, how), Core.logged("polkit: cancel"))
         else
             close()
     }
 
     function send(args: var): void {
         if (args[0] === "preview" && !asked) {
-            previewTouching = args[1] === "touch"
+            preview.kind = args[1] ?? ""
             previewing = true
             open([])
         }
@@ -147,27 +156,56 @@ Sheet {
         const id = request ? request.id : ""
         if (id === shownFor)
             return
+        holdAfterAnother(id)
         shownFor = id
         detailsOpen = false
         passwordChosen = false
         typedAhead = ""
         touchRefusal = ""
+        forgetTyped()
+        Qt.callLater(buttons.focusForRequest)
         chosen = request && request.choice ? request.choice.chosen : false
     }
 
+    function holdAfterAnother(id: string): void {
+        if (shownFor) {
+            lastSource = shownSource
+            lastLeftAt = Date.now()
+        }
+        shownSource = id === "" ? "" : request.source ?? "polkit"
+        const followsAnother = lastSource !== "" && Date.now() - lastLeftAt < Tokens.authFollowsWithin
+        held = id !== "" && followsAnother && [shownSource, lastSource].includes("gnupg")
+        if (held)
+            quiet.restart()
+        else
+            quiet.stop()
+    }
+
+    function forgetTyped(): void {
+        entry.forget()
+        again.setText("")
+        again.revealed = false
+    }
+
     function takeAsk(): void {
-        again.clear()
+        freshRequest()
+        again.setText("")
         entry.take(typedAhead)
         typedAhead = ""
         passwordChosen = false
     }
 
     function key(event: var): void {
+        if (held && event.key !== Qt.Key_Escape) {
+            quiet.restart()
+            event.accepted = true
+            return
+        }
         const letter = takesLetters ? ListKeys.typedLetter(event) : ""
         if (event.key === Qt.Key_Escape) {
             dismiss()
             event.accepted = true
-        } else if (confirming && !confirmingBlank && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+        } else if (confirming && !cancelLeads && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
             submit()
             event.accepted = true
         } else if (event.key === Qt.Key_Backspace && typedAhead !== "") {
@@ -180,6 +218,13 @@ Sheet {
         }
     }
 
+    AuthPreview { id: preview }
+    Timer {
+        id: quiet
+        interval: Tokens.authQuietFor
+        onTriggered: polkit.held = false
+    }
+    GnupgWords { id: gnupgWords }
     Topic {
         id: prompts
         name: "prompts"
@@ -196,17 +241,14 @@ Sheet {
         else if (prompts.ready && !previewing)
             close()
     }
-    onConfirmingBlankChanged: {
-        if (confirmingBlank)
-            cancel.forceActiveFocus()
-    }
-    onAskChanged: if (ask) takeAsk()
+    onRefusableChanged: Qt.callLater(buttons.focusForRequest)
+    onCancelLeadsChanged: Qt.callLater(buttons.focusForRequest)
+    onAskKeyChanged: if (askKey !== "") takeAsk()
     onTouchingChanged: touchRefusal = ""
     onGone: {
-        entry.clear()
-        again.clear()
+        forgetTyped()
         previewing = false
-        previewTouching = false
+        preview.kind = ""
         passwordChosen = false
         typedAhead = ""
     }
@@ -232,6 +274,7 @@ Sheet {
                 request: polkit.request
                 requester: polkit.requester
                 keyring: polkit.keyring
+                fixedHeadline: polkit.gnupg?.headline ?? ""
             }
             AuthDetails {
                 width: column.inner
@@ -260,7 +303,7 @@ Sheet {
                 visible: polkit.choosingNew
                 width: column.inner
                 password: true
-                placeholder: "Confirm password"
+                placeholder: polkit.gnupg?.again ?? "Confirm password"
                 enabled: polkit.asking
                 error: polkit.mismatched
                 onAccepted: {
@@ -284,35 +327,23 @@ Sheet {
                 request: polkit.request
                 touching: polkit.touching
                 mismatched: polkit.mismatched
+                mismatch: polkit.gnupg?.mismatch ?? "The passwords don't match"
                 refusal: polkit.touchRefusal
             }
             Item { width: 1; height: Tokens.authButtonsAbove }
-            Row {
+            AuthButtons {
                 id: buttons
-                spacing: Tokens.authButtonGap
-                readonly property real half: (column.inner - spacing) / 2
-                Button {
-                    id: cancel
-                    objectName: "polkit.cancel"
-                    width: buttons.half
-                    height: Math.max(Tokens.authButtonHeight, implicitHeight)
-                    kind: polkit.confirmingBlank ? "primary" : "plain"
-                    filled: !polkit.confirmingBlank
-                    text: polkit.request ? polkit.request.cancel ?? "Cancel" : "Cancel"
-                    onClicked: polkit.dismiss()
-                }
-                Button {
-                    objectName: "polkit.authenticate"
-                    width: buttons.half
-                    height: Math.max(Tokens.authButtonHeight, implicitHeight)
-                    kind: polkit.touching || polkit.confirmingBlank ? "plain" : "primary"
-                    filled: polkit.touching || polkit.confirmingBlank
-                    tone: polkit.confirmingBlank ? "danger" : ""
-                    text: polkit.touching ? "Use Password"
-                        : polkit.request ? polkit.request.continue ?? (polkit.keyring ? "Unlock" : "Authenticate") : "Authenticate"
-                    enabled: polkit.touching ? !polkit.passwordChosen : polkit.ready()
-                    onClicked: polkit.touching ? polkit.usePassword() : polkit.submit()
-                }
+                width: column.inner
+                cancelText: polkit.request?.cancel ?? "Cancel"
+                cancelShown: !polkit.messaging
+                cancelLeads: polkit.cancelLeads
+                mainText: polkit.mainText()
+                mainEnabled: polkit.touching ? !polkit.passwordChosen : polkit.ready()
+                mainQuiet: polkit.touching || polkit.cancelLeads
+                dangerous: polkit.confirmingBlank
+                cancelTakesKeys: polkit.cancelLeads && !polkit.refusable
+                onDismissed: polkit.turnDown(polkit.refusable ? { refused: true } : {})
+                onChosen: polkit.touching ? polkit.usePassword() : polkit.submit()
             }
         }
     }

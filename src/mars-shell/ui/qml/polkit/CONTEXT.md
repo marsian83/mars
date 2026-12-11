@@ -1,9 +1,9 @@
 # qml/polkit
 
-The password sheet, for polkit and for gnome-keyring. Core's sides are the `polkit` and `keyring`
+The password sheet, for polkit, gnome-keyring and GnuPG. Core's sides are the `polkit` and `keyring`
 modules (`core/daemon/src/modules/{polkit,keyring}/CONTEXT.md`): the sheet shows the first
 `auth` row of `prompts` and answers with `prompt.answer` / `prompt.cancel`. `source: "keyring"`
-marks a keyring row.
+marks a keyring row, `source: "gnupg"` one of GnuPG's (core's `pinentry` module).
 
 - Main.qml follows `prompts` and opens the slot when an `auth` row appears; the sheet closes
   itself once no `auth` row is left. A second request waits in core, so the sheet goes straight
@@ -23,6 +23,22 @@ marks a keyring row.
 - Keyring extras: `ask.new` shows a confirm field and holds the answer until both match;
   `confirm: true` hides the field (Enter answers yes); `choice` is a CheckLine sent as `chosen`;
   `continue`/`cancel` relabel the buttons.
+- GnuPG's words are all in `GnupgWords`, by `purpose`. Any program of the user's can make gpg-agent
+  ask with text of its choosing, so the headline is always Mars's own and says GnuPG, the caller's
+  text is plain and scrolls past `Tokens.authMessageMax`, and the requester's name is only under
+  Details. Nothing here may read as the polkit or keyring prompt.
+- GnuPG's confirms can destroy a key, so Cancel takes the keyboard there (Enter cancels), like the
+  blank-keyring confirm but without the red. A `refusable` one has a real No, which GnuPG may
+  remember for good: only a click on it says no (`refused: true`), Enter does nothing, Escape cancels. A `message` has one button, and Enter is it.
+- What was typed goes only to the row it was typed for: `freshRequest` (a new row id) and `takeAsk`
+  (`askKey` changed: a new ask, also on the same row) empty the fields, and a gnupg answer empties
+  them as it is sent. `askKey` is a string because every change to `prompts` makes new objects, and
+  an unrelated row must not wipe a half-typed password. Fields are emptied by setting their text:
+  `TextInput.clear()` leaves it in the undo history.
+- A GnuPG row taking another row's place, or the reverse, is `held`: the field is off and keys are
+  swallowed until none came for `Tokens.authQuietFor`. A program can end one prompt (kill its
+  pkexec) and raise its own while a login password is half typed; the rest must not reach it. A
+  row up to `Tokens.authFollowsWithin` after the last one left counts too.
 - A system-modal sheet (`Sheet.systemModal`): a frost on every screen, and a click on any of
   them does nothing.
   Escape and Cancel send `prompt.cancel`; the sheet closes when core takes the row away.
@@ -39,6 +55,8 @@ marks a keyring row.
 - `send polkit preview` shows the sheet with a preview request (Ghostty running pkexec) and no
   row behind it; it never reaches core, so nothing can be answered. `send polkit preview touch`
   shows it in the fingerprint step; Use Password or a letter there turns the preview to asking.
+  `gnupg`, `pin`, `new`, `confirm` and `message` there show GnuPG's. Core's front door passes only
+  the bare `preview`, so the rest work through the rig.
 
 ## Fingerprint step (`touching`)
 
