@@ -15,9 +15,13 @@ const LIVE_SESSION: &str = "mars-session@mars.service";
 
 impl LiveSteps {
     pub(super) async fn power_now(&self, action: PowerAction) -> Result<(), StepError> {
-        let mut session = self.session.lock().await;
-        let released = session.as_ref().and_then(|held| held.released.as_ref());
-        match (action, released) {
+        let released = self
+            .session
+            .lock()
+            .await
+            .take()
+            .and_then(|held| held.released);
+        match (action, &released) {
             (PowerAction::Restart, Some(released)) => {
                 self.log.line("restarting into the installed system");
                 done::restart(&self.ctx, released).await?;
@@ -25,7 +29,6 @@ impl LiveSteps {
             (PowerAction::Restart, None) => self.systemctl(&["reboot"]).await?,
             (PowerAction::PowerOff, _) => self.systemctl(&["poweroff"]).await?,
         }
-        session.take();
         Ok(())
     }
 

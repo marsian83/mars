@@ -264,6 +264,7 @@ impl LiveSteps {
             None => target::release_target(&self.ctx, &disk, &effect).await?,
         };
         session.released = Some(released);
+        session.prepared.let_shutdown_through();
         Ok(())
     }
 

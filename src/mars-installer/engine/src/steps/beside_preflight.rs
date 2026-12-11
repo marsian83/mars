@@ -87,7 +87,7 @@ pub async fn preflight_beside<R: Runner, D: Devices>(
         target: ConfirmedWholeDisk::of(disk),
         install_id: record.install_id.clone(),
         firmware,
-        inhibitor,
+        inhibitor: Some(inhibitor),
         record: Some(record),
         kept,
         ledger: DiskLedger::new(InstallKind::Beside),

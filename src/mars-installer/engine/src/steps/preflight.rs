@@ -47,7 +47,7 @@ pub struct Prepared {
     pub target: ConfirmedWholeDisk,
     pub install_id: InstallId,
     pub firmware: FirmwareSnapshot,
-    pub inhibitor: Inhibitor,
+    pub(super) inhibitor: Option<Inhibitor>,
     pub record: Option<NvramRecord>,
     pub kept: Vec<GptEntry>,
     pub ledger: DiskLedger,
@@ -63,6 +63,12 @@ pub enum NvramTestFailed {
     Differs,
     #[error("deleting the test variable: {0}")]
     Delete(io::Error),
+}
+
+impl Prepared {
+    pub fn let_shutdown_through(&mut self) {
+        self.inhibitor = None;
+    }
 }
 
 impl ConfirmedWholeDisk {
@@ -95,7 +101,7 @@ pub async fn preflight<R: Runner, D: Devices>(
         target: ConfirmedWholeDisk { disk },
         install_id: InstallId::random(),
         firmware,
-        inhibitor,
+        inhibitor: Some(inhibitor),
         record: None,
         kept: Vec::new(),
         ledger: DiskLedger::new(InstallKind::WholeDisk),
