@@ -106,6 +106,19 @@ done
 # the live root, and clears the seed flag on the copy it writes
 install -d "$work/image"
 rm -f "$raw"
+# Stamped as systemd-update-done would at a first start, against /usr's time once pinned below,
+# so the units that wait for a /usr update (ldconfig, hwdb, the journal catalog) don't redo the
+# image's work at every live start. The installer stamps the disk it writes again. The clamp
+# matches the pinning: /usr ends at SOURCE_DATE_EPOCH or older
+for made in etc/ld.so.cache usr/lib/udev/hwdb.bin var/lib/systemd/catalog/database; do
+  [ -s "$tree/@/$made" ] || die "the root lacks /$made, which the stamps say was made"
+done
+usr_nsec=$(stat -c %.9Y "$tree/@/usr")
+usr_nsec=${usr_nsec/./}
+((usr_nsec <= SOURCE_DATE_EPOCH * 1000000000)) || usr_nsec=$((SOURCE_DATE_EPOCH * 1000000000))
+for stamp in etc/.updated var/.updated; do
+  printf 'TIMESTAMP_NSEC=%s\n' "$usr_nsec" >"$tree/@/$stamp"
+done
 find "$tree" -newermt "@$SOURCE_DATE_EPOCH" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 truncate -s "$(($(du -sb "$tree" | cut -f1) * 2))" "$raw"
 btrfs_uuid=$(derived_uuid btrfs)
