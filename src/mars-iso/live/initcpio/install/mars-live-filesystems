@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# In place of mkinitcpio's filesystems hook, for the live boot image: the same file systems and
+# mount helpers, less those that can't hold a block device's data. The medium, or the disk
+# holding an ISO file (archiso_loop_mnt's img_dev), is a block device, and nothing here starts a
+# network, a cluster, flash chips (MTD) or a key, so network file systems (and their caches and
+# lock daemons), cluster ones, flash ones and ecryptfs could never be mounted before the switch.
+# After it the system image has all of them.
+
+build() {
+    local mount
+    add_all_modules -f 'nls' \
+        -f '/fs/(9p|afs|cachefiles|ceph|coda|dlm|ecryptfs|gfs2|jffs2|lockd|netfs|nfs|nfs_common|nfsd|ocfs2|orangefs|smb|ubifs|vboxsf)/' \
+        '/kernel/fs'
+    for mount in $(compgen -c mount.); do
+        case "${mount#mount.}" in
+            *fuse*|ecryptfs*|ddi|glusterfs|moosefs|crypt|crypt_LUKS|crypto_LUKS|rclone|sshfs|cifs|smb3|nfs*)
+                continue
+                ;;
+        esac
+        add_binary "$mount"
+    done
+}
+
+help() {
+    echo "The filesystems hook's file systems and mount helpers, less the network, cluster and flash ones."
+}

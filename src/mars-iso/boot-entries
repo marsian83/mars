@@ -3,14 +3,15 @@
 #   boot-entries PROFILE ROOT ROOTHASH VERSION
 # VERSION names the ISO (mars-VERSION-x86_64.iso): build-iso makes it from the date and the
 # build's hash, so a different build never takes an earlier one's name
-# UEFI has one way in and no menu: shim and the signed boot image (build-iso), which start the
-# graphical installer; the live system offers Try Mars and the text installer (tty2). The one
-# systemd-boot entry here only lets mkarchiso make the EFI partition and write the command line,
-# with the ISO's UUID, that build-iso puts in the boot image; build-iso then removes systemd-boot
-# and its entry from both the EFI partition and the ISO 9660 side.
-# BIOS (syslinux) keeps a menu: Install Mars, Install Mars (text), Try Mars; the live system reads
-# the last two's words (mars-live-generator).
-# Every entry's words (kernel_params, filled in by mkarchiso): the medium stays mounted
+# UEFI has one way in and no menu: shim, a GRUB with no menu and the signed boot image
+# (build-iso), which start the graphical installer; the live system offers Try Mars and the text
+# installer (tty2). The one systemd-boot entry here only gets mkarchiso to write the command line,
+# with the ISO's UUID, that build-iso puts in the boot image, and to give the ISO its EFI partition
+# (as a partition and as El Torito's UEFI image); build-iso then makes that partition anew and
+# removes systemd-boot and its entry.
+# BIOS starts no kernel: the installer needs UEFI, so syslinux only says so and offers a restart.
+# It stays so the ISO starts on a BIOS machine (USB or CD) and shows that, rather than nothing.
+# The boot image's words (kernel_params, filled in by mkarchiso): the medium stays mounted
 # (copytoram=n: the installer reads the image and the package store from it), no swap from any
 # disk the machine has, the boot splash, and the live root's dm-verity root hash. The
 # copy-on-write store is sized from memory by the mars-live hook.
@@ -26,34 +27,30 @@ releng=/usr/share/archiso/configs/releng
 live_words="quiet copytoram=n systemd.gpt_auto=0 systemd.swap=0 splash mars.verity=$roothash"
 
 rm -rf "$profile"
-install -d "$profile/efiboot/loader/entries"
-cp -a "$releng/syslinux" "$releng/pacman.conf" "$profile/"
+install -d "$profile/efiboot/loader/entries" "$profile/syslinux"
+cp -a "$releng/pacman.conf" "$profile/"
 cp -a "$releng/efiboot/loader/loader.conf" "$profile/efiboot/loader/"
 cp -a "$releng/efiboot/loader/entries/01-archiso-linux.conf" "$profile/efiboot/loader/entries/"
-rm -f "$profile"/syslinux/archiso_pxe*
-sed -i '/archiso_pxe/d' "$profile/syslinux/syslinux.cfg"
-# only the first entry of releng's BIOS menu: the speech one boots the same with a screen reader
-sed -i '/^# Accessibility boot option/,$d' "$profile/syslinux/archiso_sys-linux.cfg"
-sed -i 's/^TIMEOUT .*/TIMEOUT 30/' "$profile/syslinux/archiso_sys.cfg"
 
 loader=$profile/efiboot/loader/entries/01-archiso-linux.conf
-syslinux=$profile/syslinux/archiso_sys-linux.cfg
-for f in "$loader" "$syslinux"; do
-  sed -i -e 's/vmlinuz-linux$/vmlinuz-linux-zen/' -e 's/initramfs-linux\.img/initramfs-linux-zen.img/' "$f"
-done
-sed -i "s/^title .*/title    Install Mars/" "$loader"
-sed -i -e "s/^MENU LABEL .*/MENU LABEL Install Mars/" -e '/^TEXT HELP$/,/^ENDTEXT$/d' "$syslinux"
-bios_entry() {
-  local label=$1 title=$2 word=$3
-  sed -n '/^LABEL arch$/,/^APPEND /p' "$syslinux" |
-    sed -e "s/^LABEL .*/LABEL $label/" -e "s/^MENU LABEL .*/MENU LABEL $title/" -e "s/^APPEND .*/& $word/"
-}
-{
-  echo
-  bios_entry mars_text "Install Mars (text)" mars.installer=text
-  echo
-  bios_entry mars_try "Try Mars" mars.live=try
-} >>"$syslinux"
+sed -i -e 's/vmlinuz-linux$/vmlinuz-linux-zen/' -e 's/initramfs-linux\.img/initramfs-linux-zen.img/' \
+  -e "s/^title .*/title    Install Mars/" "$loader"
+
+# BIOS's one screen; build-iso checks the ISO carries it, word for word
+cat >"$profile/syslinux/syslinux.cfg" <<'EOF_CFG'
+UI menu.c32
+MENU TITLE Mars needs UEFI
+TIMEOUT 0
+DEFAULT restart
+
+LABEL restart
+MENU LABEL Restart
+COM32 reboot.c32
+TEXT HELP
+This stick started in legacy (BIOS) mode, which Mars can't use.
+Restart, open the boot menu and pick the stick's UEFI entry.
+ENDTEXT
+EOF_CFG
 
 # The packages mkarchiso checks for: the root's, and syslinux, whose files build-iso copies in
 # from the builder
@@ -61,11 +58,15 @@ bios_entry() {
 
 # No airootfs_image_tool_options: the squashfs is the system image (build-image), and its step
 # is marked done
+# "VENTOY COMPATIBLE" in the application id is Ventoy's mark for an ISO that finds its own file
+# (the mars-live hook): Ventoy then starts its loaders without changing what they read
+# bios.syslinux also gives the ISO its MBR (isohybrid), whose type-EF partition is where build-iso
+# finds the EFI partition to check it: without it build-iso would need the GPT's
 cat >"$profile/profiledef.sh" <<EOF
 iso_name="mars"
 iso_label="MARS_\$(date --date="@\${SOURCE_DATE_EPOCH:-\$(date +%s)}" +%Y%m)"
 iso_publisher="Mars"
-iso_application="Mars live"
+iso_application="Mars live (VENTOY COMPATIBLE)"
 iso_version="$version"
 install_dir="mars"
 bootmodes=('bios.syslinux' 'uefi.systemd-boot')

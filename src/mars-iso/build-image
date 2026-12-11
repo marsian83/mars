@@ -122,6 +122,15 @@ rm -rf "$tree"
 rm -rf "$medium"
 install -d "$medium/x86_64" "$medium/store"
 cp -al "$store/." "$medium/store/"
+# FAT can't hold ":" in a name, and pacman's file names carry the epoch after one: on a stick made
+# by copying the ISO's files (Rufus's ISO mode) the store would lose those packages. They take
+# "_" instead, as Rufus would write them; repo-add puts the names it is given in the database, so
+# pacman looks for the same ones
+for file in "$medium"/store/*:*; do
+  [ -e "$file" ] || continue
+  name=${file##*/}
+  mv -- "$file" "$medium/store/${name//:/_}"
+done
 repo-add --quiet --include-sigs "$medium/store/mars-machine.db.tar.zst" "$medium"/store/*.pkg.tar.zst
 # repo-add links pacman's names to its archives; the signed manifest takes only plain files
 for kind in db files; do

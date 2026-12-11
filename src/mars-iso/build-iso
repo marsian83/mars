@@ -9,7 +9,7 @@
 # MOK_KEY and MOK_CERT: the long-lived Machine Owner Key that signs the boot image (the dev pair:
 # make-dev-keys). The builder needs archiso, mkinitcpio-archiso and syslinux (their files are
 # copied in for the pack, never into the image), systemd-ukify, sbsigntools, shim-signed (AUR),
-# mtools, libisoburn, cryptsetup and binutils.
+# grub 2.14 or later, dosfstools, mtools, libisoburn, cryptsetup, squashfs-tools and binutils.
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
 . "$here/lib.sh"
@@ -24,6 +24,7 @@ pack_root=$pack/x86_64/airootfs
 live_boot=$work/live-boot
 bin=$work/installer-bin
 shim=/usr/share/shim-signed
+grub_dir=/usr/lib/grub/x86_64-efi
 stub=$root/usr/lib/systemd/boot/efi/linuxx64.efi.stub
 install_dir=mars
 # mkarchiso's private step names (the stamps below) and archiso's hook (whose _mnt_fs the
@@ -32,17 +33,22 @@ archiso_version=92
 archiso_hook_sha256=6e7263e703bf9bab16cbf054937f1595e70ed760e296ff8c4ef6967311b25623
 # the lowest shim generation (SBAT) that firmware revocations still let start
 shim_generation=4
+# the most the live boot image may weigh: the 2026-12-10 build's, without the live layer and
+# the file systems that can't hold the medium, comes to about 61 MiB, 40 of them the microcode
+# and the modules, which mkinitcpio stores uncompressed (they are compressed already)
+initramfs_limit_mib=66
 
 need_root
 [ -e "$work/built-root" ] || die "no finished root in $work (run build-root)"
 [ -e "$work/built-image" ] || die "no system image in $work (run build-image)"
-need_tools mkarchiso ukify sbsign sbverify objcopy mcopy mdel mdir mdeltree mmd mlabel openssl xorriso bsdtar veritysetup pacman
+need_tools mkarchiso ukify sbsign sbverify objcopy grub-mkimage mkfs.fat mcopy mmd blkid openssl xorriso bsdtar veritysetup pacman \
+  mksquashfs unsquashfs lsinitcpio
 installed=$(pacman -Q archiso | cut -d' ' -f2)
 [[ $installed == "$archiso_version"-* ]] || die "archiso $installed; this script knows $archiso_version"
 echo "$archiso_hook_sha256  /usr/lib/initcpio/hooks/archiso" | sha256sum -c --quiet - ||
   die "archiso's boot hook (mkinitcpio-archiso) is missing or not the version this script knows"
 [ -d /usr/lib/syslinux/bios ] || die "syslinux missing"
-for file in "$shim/shimx64.efi" "$shim/mmx64.efi" "$stub" "$work/roothash"; do
+for file in "$shim/shimx64.efi" "$shim/mmx64.efi" "$grub_dir/kernel.img" "$grub_dir/sbat.csv" "$stub" "$work/roothash"; do
   [ -f "$file" ] || die "$file missing"
 done
 roothash=$(cat "$work/roothash")
@@ -61,6 +67,21 @@ sbverify --list "$shim/shimx64.efi" 2>/dev/null | grep -q 'CN=Microsoft Corporat
 generation=$(objcopy -O binary --only-section=.sbat "$shim/shimx64.efi" /dev/stdout | awk -F, '$1 == "shim" { print $2 }')
 [[ $generation =~ ^[0-9]+$ ]] && ((generation >= shim_generation)) ||
   die "shim's SBAT generation is '${generation}', revoked below $shim_generation"
+# GRUB starts the UKI through shim's loader protocol, so that shim checks it: shim must offer the
+# protocol (shim 16) and GRUB must use it (GRUB 2.14); both carry its GUID. GRUB's SBAT
+# generation (upstream's sbat.csv, for the fixes the version has) must be one no revocation
+# this shim knows of refuses, its newest included
+loader_protocol='\x41\x20\x49\x1f\xdb\xfa\x59\x4e\x9e\x57\x7c\xaf\xe7\x3a\x55\xab'
+for file in "$shim/shimx64.efi" "$grub_dir/kernel.img"; do
+  LC_ALL=C grep -qaP "$loader_protocol" "$file" || die "$file lacks shim's loader protocol (shim 16, GRUB 2.14)"
+done
+grub_generation=$(awk -F, '$1 == "grub" { print $2 }' "$grub_dir/sbat.csv")
+# objcopy writes nothing, and succeeds, for a section the file lacks: the levels must be there
+sbat_level=$(objcopy -O binary --only-section=.sbatlevel "$shim/shimx64.efi" /dev/stdout | tr '\0' '\n')
+grep -q '^sbat,' <<<"$sbat_level" || die "$shim/shimx64.efi has no SBAT level (.sbatlevel)"
+revoked=$(awk -F, '$1 == "grub" && $2 + 0 > max { max = $2 + 0 } END { print max + 0 }' <<<"$sbat_level")
+[[ $grub_generation =~ ^[0-9]+$ ]] && ((grub_generation >= revoked)) ||
+  die "GRUB's SBAT generation is '${grub_generation}', revoked below $revoked by shim's newest SBAT level"
 # The MOK pair belongs together; mok.cer (DER) goes on the medium for MokManager's "Enroll key
 # from disk"
 [ "$(openssl x509 -in "$mok_cert" -noout -pubkey)" = "$(openssl pkey -in "$mok_key" -pubout)" ] ||
@@ -125,6 +146,35 @@ done < <(sed -n 's/^Exec[A-Za-z]*=[-+@!:]*\(\/[^ ]*\).*/\1/p' "$live"/layer/etc/
 in_root --read-only --bind-ro="$live:/run/mars-iso" /run/mars-iso/layer/usr/lib/mars-live/setup --check ||
   die "the image lacks what the graphical installer reads"
 
+# The live layer goes on the medium as an image of its own (live-layer.sfs), beside the system
+# image and never in it, so no install writes it to a disk. Like the system image it has a
+# dm-verity hash tree beside it; its root hash goes in the boot image (live-layer.roothash, put
+# there by mars-live's install hook), with which the mars-live hook opens it and copies it over
+# the mounted system image before the switch: it is checked as it is read, against the signed
+# boot image. The copy gives a folder the image already has (/etc, /usr/lib) the layer's mode and
+# owner, so every folder is 0755 and everything root's. zstd at its highest level costs only
+# build time
+layer_image=$work/live-image
+rm -rf "$layer_image"
+install -d "$layer_image"
+find "$live/layer" -type d -exec chmod 0755 {} +
+mksquashfs "$live/layer" "$layer_image/live-layer.sfs" -comp zstd -Xcompression-level 19 -b 1M \
+  -noappend -no-xattrs -no-exports -all-root -quiet -no-progress
+# Everything staged and checked above is in it, and nothing else
+diff <(cd "$live/layer" && find . -mindepth 1 | sed 's/^\.//' | sort) \
+  <(unsquashfs -d "" -l "$layer_image/live-layer.sfs" | grep . | sort) >/dev/null ||
+  die "the live layer's image doesn't hold the staged live layer"
+layer_bytes=$(stat -c %s "$layer_image/live-layer.sfs")
+((layer_bytes % 4096 == 0)) || die "the live layer's image is not whole 4096-byte blocks"
+layer_roothash=$(veritysetup format --data-block-size=4096 --hash-block-size=4096 \
+  --data-blocks="$((layer_bytes / 4096))" --salt="$(derived_id live-layer-salt)" \
+  --uuid="$(derived_uuid live-layer)" "$layer_image/live-layer.sfs" "$layer_image/live-layer.verity" |
+  sed -n 's/^Root hash:[[:space:]]*//p')
+[[ $layer_roothash =~ ^[0-9a-f]{64}$ ]] || die "veritysetup gave no root hash for the live layer"
+veritysetup verify "$layer_image/live-layer.sfs" "$layer_image/live-layer.verity" "$layer_roothash" ||
+  die "the live layer's image doesn't match its own root hash"
+echo "$layer_roothash" >"$live/live-layer.roothash"
+
 # The live kernel and boot image: mkinitcpio and its hooks are the root's own, run in a
 # read-only container that sees the staged live folder and writes only the boot image, here
 rm -rf "$live_boot"
@@ -136,6 +186,23 @@ in_root --read-only --bind-ro="$live:/run/mars-iso" --bind="$live_boot:/run/mars
   /usr/bin/mkinitcpio -c /run/mars-iso/mkinitcpio.conf -D /run/mars-iso/initcpio -D /usr/lib/initcpio \
   -k "$kernel" -g /run/mars-iso-boot/initramfs-linux-zen.img
 [ -s "$live_boot/initramfs-linux-zen.img" ] || die "mkinitcpio made no live boot image"
+# The boot image holds what finds, checks and mounts the two images, and the live layer's root
+# hash; the layer itself stays out. Firmware and shim read and check every byte of it before
+# the kernel starts, so it stays under a set size: one that grows past it is looked at first
+initramfs=$live_boot/initramfs-linux-zen.img
+initramfs_bytes=$(stat -c %s "$initramfs")
+((initramfs_bytes <= initramfs_limit_mib * 1048576)) ||
+  die "the live boot image is $((initramfs_bytes / 1048576)) MiB, over its ${initramfs_limit_mib} MiB"
+initramfs_files=$(lsinitcpio -l "$initramfs")
+! grep -q '^mars-iso/' <<<"$initramfs_files" || die "the live layer reached the live boot image"
+initramfs_check=$work/initramfs-check
+rm -rf "$initramfs_check"
+install -d "$initramfs_check"
+on_exit 'rm -rf "$initramfs_check"'
+(cd "$initramfs_check" && lsinitcpio -x --cpio "$initramfs")
+cmp -s "$initramfs_check/mars-live-layer.roothash" "$live/live-layer.roothash" ||
+  die "the live boot image doesn't carry the live layer's root hash"
+rm -rf "$initramfs_check"
 
 "$here/boot-entries" "$profile" "$root" "$roothash" "$version"
 
@@ -154,40 +221,50 @@ cp -a /usr/lib/syslinux/bios "$pack_root/usr/lib/syslinux/bios"
 
 # mkarchiso skips each step it finds a stamp for: here those that would install into its
 # airootfs (a custom airootfs, pacstrap, skel), the package list (written below from the
-# image's database) and the squashfs (the system image, with no checksum or signature beside it:
-# dm-verity covers it). The ISO itself waits for the EFI partition below: its step is marked done
-# until then. Its dates, label and ISO UUID come from SOURCE_DATE_EPOCH (lib.sh)
+# image's database), the squashfs (the system image, with no checksum or signature beside it:
+# dm-verity covers it) and the kernel and boot image's copy on the ISO 9660 side (only a BIOS
+# menu would start them, and BIOS starts none: boot-entries). The ISO itself waits for the EFI
+# partition below: its step is marked done until then. Its dates, label and ISO UUID come from
+# SOURCE_DATE_EPOCH (lib.sh)
 install -d "$pack/iso/$install_dir"
 for step in base._make_custom_airootfs base._make_packages base._make_customize_airootfs base._make_pkglist \
-  base._mkairootfs_squashfs base._prepare_airootfs_image iso._build_iso_image; do
+  base._mkairootfs_squashfs base._prepare_airootfs_image base._make_boot_on_iso9660 iso._build_iso_image; do
   touch "$pack/$step"
 done
 pacman -Q --root "$root" >"$pack/iso/$install_dir/pkglist.x86_64.txt"
 # The live root is the system image itself, where archiso looks for its squashfs, with its hash
-# tree, the package store and the manifest beside it
+# tree, the package store and the manifest beside it; the live layer's image and hash tree go
+# next to it, outside the manifest (the installer's medium check covers what an install copies;
+# dm-verity covers the live layer at every start)
 cp -al "$work/medium/." "$pack/iso/$install_dir/"
+install -m 0644 "$layer_image/live-layer.sfs" "$layer_image/live-layer.verity" "$pack/iso/$install_dir/x86_64/"
 install -d "$out"
 pack() { mkarchiso -v -w "$pack" -o "$out" "$profile"; }
 pack
 
-# Secure Boot: shim starts the one file next to it named grubx64.efi, here a UKI (kernel,
-# initramfs and command line as one image, so all of it is what gets trusted), signed with the
-# MOK. The first start with Secure Boot on stops in MokManager, where the person enrolls
+# Secure Boot: shim starts the one file next to it named grubx64.efi, here a GRUB made for this
+# ISO, which starts the UKI (kernel, initramfs and command line as one image, so all of it is
+# what gets trusted); both are signed with the MOK. The UKI is on the ISO 9660 side, once. The
+# EFI partition (what firmware starts: the appended partition, and the El Torito UEFI image) and
+# the ISO 9660 side (what tools that start an ISO from its files read, such as a stick holding
+# many ISOs) carry the same small loaders: shim as BOOTX64.EFI, MokManager, the GRUB and
+# mok.cer. The first start with Secure Boot on stops in MokManager, where the person enrolls
 # mok.cer; later releases signed with the same key start at once. Firmware without Secure Boot
-# starts it through shim the same way. lockdown keeps a trusted kernel from loading unsigned
-# code (kexec, unsigned modules: v4l2loopback, built by DKMS, stays out of this session).
-# The command line is the one mkarchiso wrote for systemd-boot (with this ISO's UUID); then
-# systemd-boot, its entry, the kernel files, the shells and memtest leave the EFI partition and
-# the ISO 9660 side's EFI files, which get the same shim, MokManager, UKI and mok.cer: there is
-# one way in on UEFI (32-bit UEFI loses its way in: Mars needs 64-bit firmware). The ISO 9660
-# side keeps the kernel and boot image for BIOS.
+# starts them the same way. lockdown keeps a trusted kernel from loading unsigned code (kexec,
+# unsigned modules: v4l2loopback, built by DKMS, stays out of this session). The command line is
+# the one mkarchiso wrote for systemd-boot (with this ISO's UUID); then systemd-boot and all
+# mkarchiso put on either side for it go. There is one way in on UEFI (32-bit UEFI loses its way
+# in: Mars needs 64-bit firmware).
 uki=$work/mars-live.efi
+uki_path=$install_dir/boot/x86_64/mars-live.efi
 esp=$pack/efiboot.img
 entry=$pack/loader/entries/01-archiso-linux.conf
 [ -f "$esp" ] && [ -f "$entry" ] || die "mkarchiso left no EFI partition or boot entry to build on"
 cmdline=$(sed -n 's/^options *//p' "$entry")
 [[ $cmdline == *archisosearchuuid=* && $cmdline == *"mars.verity=$roothash"* ]] ||
   die "the boot entry's command line lacks the ISO's UUID or the root hash: $cmdline"
+iso_uuid=$(sed -n 's/^.*archisosearchuuid=\([^ ]*\).*$/\1/p' <<<"$cmdline")
+[[ $iso_uuid =~ ^[0-9]{4}(-[0-9]{2}){6}$ ]] || die "the boot entry's ISO UUID is odd: $iso_uuid"
 [[ -f $stub && ! -L $stub ]] || die "$stub is not a plain file"
 ukify build --linux "$live_boot/vmlinuz-linux-zen" --initrd "$live_boot/initramfs-linux-zen.img" \
   --cmdline "$cmdline lockdown=integrity" --stub "$stub" --os-release "@$pack_root/etc/os-release" \
@@ -197,45 +274,167 @@ on_exit 'rm -f "$uki"'
 sbverify --cert "$mok_cert" "$uki" >/dev/null || die "the boot image's signature doesn't check against $mok_cert"
 [ "$(objcopy -O binary --only-section=.cmdline "$uki" /dev/stdout | tr -d '\0')" = "$cmdline lockdown=integrity" ] ||
   die "the boot image's command line is not the one built"
-for dir in loader "$install_dir" boot EFI; do
-  if mdir -i "$esp" "::/$dir" >/dev/null 2>&1; then mdeltree -i "$esp" "::/$dir"; fi
+
+# The GRUB, built from the builder's with only what its config needs; the config and the SBAT are
+# inside, so the MOK's signature covers them. Under Secure Boot GRUB locks itself down: it loads
+# no module from disk, and starts the UKI only through shim's loader protocol, where shim checks
+# it against the MOK (or its own certificate), its revocation lists and SBAT as when it starts a
+# file itself; a UKI that fails never runs. The config has no menu, timeout or shell
+# (--disable-cli), and runs in GRUB's simple parser (no "normal" module, so no if, and nothing of
+# normal's: crypto, cryptodisk, gettext). It finds the medium and starts the UKI with no words of
+# its own (the UKI's command line is signed with it): first the ISO 9660 volume by the ISO's UUID
+# (a stick written whole, a CD, Ventoy's disk), then the volume holding archiso's marker file
+# boot/UUID.uuid (on the ISO 9660 volume too, and on a stick made by copying the ISO's files:
+# Rufus's ISO mode, FAT32 by default or exFAT by choice); the second search, when it finds one,
+# decides. On a copied stick the first prints "no such device" before the UKI starts. Both look
+# first on the disk GRUB started from, so of two sticks whose builds share a UUID (one commit's)
+# each starts its own UKI: that disk is the root GRUB starts with, from its prefix "()/", whose
+# empty device GRUB fills with the disk it started from (cmdpath "(hd0,gpt2)/EFI/BOOT" gives
+# root "hd0"; a CD or Ventoy's disk gives "cd0"). The prefix is never read: nothing is loaded
+# after the embedded config, which ends in halt. If the UKI is missing or doesn't start, it says
+# so after a blank line (under what GRUB and shim printed), waits for Enter and turns the
+# computer off. vmtest's firmware-secure-boot-tampered waits for the message's start. NTFS,
+# Rufus's other choice, is left out: no file on the ISO needs more than FAT32 holds, and every
+# file system GRUB carries is one more parser it runs on each disk it searches. "chain" brings
+# efinet and net, used only by commands this config never runs.
+# The SBAT is upstream's sbat.csv (the grub generation the version has the fixes for) and a line
+# of Mars's own, so a Mars build can be revoked alone.
+grub=$work/grubx64.efi
+grub_config=$work/grub-early.cfg
+grub_sbat=$work/grub-sbat.csv
+grub_modules=(iso9660 fat exfat part_gpt part_msdos search chain echo read halt)
+grub_refusal="Mars couldn't find its start-up files on this USB stick, or they didn't pass the check. Make the stick again. Press Enter to turn the computer off."
+marker=/boot/$iso_uuid.uuid
+home_url=$(sed -n 's/^HOME_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$pack_root/etc/os-release")
+[[ $home_url =~ ^https://[A-Za-z0-9./_-]+$ ]] || die "the root's os-release has no HOME_URL for GRUB's SBAT: '$home_url'"
+{
+  cat "$grub_dir/sbat.csv"
+  echo "grub.mars,1,Mars,grub,$(pacman -Q grub | cut -d' ' -f2),$home_url"
+} >"$grub_sbat"
+cat >"$grub_config" <<EOF
+set start_disk="\$root"
+search --no-floppy --fs-uuid --set=root --hint="\$start_disk," $iso_uuid
+search --no-floppy --file --set=root --hint="\$start_disk," $marker
+chainloader /$uki_path
+boot
+echo
+echo "$grub_refusal"
+read
+halt
+EOF
+on_exit 'rm -f "$grub" "$grub.unsigned" "$grub_config" "$grub_sbat"'
+grub-mkimage --format x86_64-efi --directory "$grub_dir" --prefix '()/' --config "$grub_config" \
+  --sbat "$grub_sbat" --disable-cli --output "$grub.unsigned" "${grub_modules[@]}"
+sbsign --key "$mok_key" --cert "$mok_cert" --output "$grub" "$grub.unsigned"
+sbverify --cert "$mok_cert" "$grub" >/dev/null || die "GRUB's signature doesn't check against $mok_cert"
+grub_sbat_section=$(objcopy -O binary --only-section=.sbat "$grub" /dev/stdout | tr -d '\0')
+[ -n "$grub_sbat_section" ] || die "GRUB has no .sbat section"
+while read -r line; do
+  grep -qxF -- "$line" <<<"$grub_sbat_section" || die "GRUB's .sbat section lacks '$line'"
+done <"$grub_sbat"
+for search in "--fs-uuid --set=root --hint=\"\$start_disk,\" $iso_uuid" "--file --set=root --hint=\"\$start_disk,\" $marker"; do
+  LC_ALL=C grep -qaF -- "$search" "$grub" || die "GRUB's config doesn't search $search"
 done
-for file in shellx64.efi shellia32.efi; do
-  if mdir -i "$esp" "::/$file" >/dev/null 2>&1; then mdel -i "$esp" "::/$file"; fi
-done
+
+# The EFI partition, made anew for the loaders alone (mkarchiso's was sized for the kernel and
+# its boot image): their size and the same 8 MiB to spare mkarchiso leaves, rounded up to whole
+# MiB, labelled MARS_EFI with a volume id from the build's hash. EFI comes first in its root, then
+# mok.cer: firmware-secure-boot-mok picks it by that order in MokManager
+loaders=("$shim/shimx64.efi" "$shim/mmx64.efi" "$grub" "$mok_cer")
+esp_kib=$(du -bc "${loaders[@]}" | awk 'END { mib = $1 / 1048576 + 8; print (mib == int(mib) ? mib : int(mib) + 1) * 1024 }')
+esp_id=$(derived_id efi-partition)
+rm -f "$esp"
+mkfs.fat -C -n MARS_EFI -i "${esp_id:0:8}" "$esp" "$esp_kib" >/dev/null
 mmd -i "$esp" ::/EFI ::/EFI/BOOT
-mcopy -o -i "$esp" "$shim/shimx64.efi" ::/EFI/BOOT/BOOTx64.EFI
-mcopy -o -i "$esp" "$shim/mmx64.efi" ::/EFI/BOOT/mmx64.efi
-mcopy -o -i "$esp" "$uki" ::/EFI/BOOT/grubx64.efi
-mcopy -o -i "$esp" "$mok_cer" ::/mok.cer
-mlabel -i "$esp" ::MARS_EFI
+mcopy -i "$esp" "$shim/shimx64.efi" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$esp" "$shim/mmx64.efi" ::/EFI/BOOT/mmx64.efi
+mcopy -i "$esp" "$grub" ::/EFI/BOOT/grubx64.efi
+mcopy -i "$esp" "$mok_cer" ::/mok.cer
+# The ISO 9660 side: systemd-boot's files, the shells and memtest out, the same loaders and the
+# UKI in
 rm -rf "$pack/iso/loader" "$pack/iso/EFI" "$pack"/iso/shell*.efi "$pack/iso/boot/memtest86+"
-install -d "$pack/iso/EFI/BOOT"
-install -m 0644 "$shim/shimx64.efi" "$pack/iso/EFI/BOOT/BOOTx64.EFI"
+install -d "$pack/iso/EFI/BOOT" "$pack/iso/${uki_path%/*}"
+install -m 0644 "$shim/shimx64.efi" "$pack/iso/EFI/BOOT/BOOTX64.EFI"
 install -m 0644 "$shim/mmx64.efi" "$pack/iso/EFI/BOOT/mmx64.efi"
-install -m 0644 "$uki" "$pack/iso/EFI/BOOT/grubx64.efi"
+install -m 0644 "$grub" "$pack/iso/EFI/BOOT/grubx64.efi"
 install -m 0644 "$mok_cer" "$pack/iso/mok.cer"
+install -m 0644 "$uki" "$pack/iso/$uki_path"
 rm -f "$pack"/build.* "$pack"/iso.*
 pack
 
-# The ISO as built, checked: BIOS's entries kept their words (an older archiso dropped them), the
-# medium is the one build-image sealed (the release key's signature over every file, and its
-# dm-verity tree under the root hash the boot image carries), and the EFI files are the signed ones
+# The ISO as built, checked: BIOS shows only the UEFI screen and no bare kernel or initramfs is on
+# the ISO 9660 side, the medium is the one build-image sealed (the release key's signature over every
+# file, and its dm-verity tree under the root hash the boot image carries), the live layer's image
+# matches the root hash the boot image carries for it, the signed UKI is on the ISO 9660 side
+# once and nowhere else, the EFI partition holds the signed loaders and nothing else, the ISO
+# 9660 side the same loaders and only known files, all of which a FAT32 copy can hold
 [ "$iso" -nt "$esp" ] || die "mkarchiso wrote no $iso"
-bios_cfg=$(bsdtar -xOf "$iso" boot/syslinux/archiso_sys-linux.cfg)
-for word in copytoram=n systemd.gpt_auto=0 systemd.swap=0 splash "mars.verity=$roothash" archisosearchuuid= \
-  mars.installer=text mars.live=try; do
-  grep -q "^APPEND .*$word" <<<"$bios_cfg" || die "BIOS's boot entries lost $word"
-done
+bios_cfg=$(bsdtar -xOf "$iso" boot/syslinux/syslinux.cfg)
+[ "$bios_cfg" = "$(cat "$profile/syslinux/syslinux.cfg")" ] || die "BIOS's screen is not boot-entries' syslinux.cfg"
+bsdtar -tf "$iso" boot/syslinux/isolinux.bin >/dev/null 2>&1 || die "the ISO lost syslinux's BIOS loader"
 check=$(mktemp -d)
-on_exit 'umount "$check/iso" 2>/dev/null; rm -rf "$check"'
-install -d "$check/iso" "$check/result"
+on_exit 'umount "$check/esp" 2>/dev/null; umount "$check/iso" 2>/dev/null; rm -rf "$check"'
+install -d "$check/iso" "$check/esp" "$check/result"
 mount -o loop,ro "$iso" "$check/iso"
 "$bin/mars-installd" verify-medium "$check/iso/$install_dir" "$check/result" ||
   die "the built ISO fails the installer's medium check"
 veritysetup verify "$check/iso/$install_dir/x86_64/airootfs.sfs" "$check/iso/$install_dir/x86_64/airootfs.verity" "$roothash" ||
   die "the built ISO's image doesn't match the root hash its boot image carries"
-cmp -s "$check/iso/EFI/BOOT/grubx64.efi" "$uki" && cmp -s "$check/iso/EFI/BOOT/BOOTx64.EFI" "$shim/shimx64.efi" ||
-  die "the ISO 9660 side's EFI files are not the signed ones"
+veritysetup verify "$check/iso/$install_dir/x86_64/live-layer.sfs" "$check/iso/$install_dir/x86_64/live-layer.verity" \
+  "$layer_roothash" || die "the built ISO's live layer doesn't match the root hash its boot image carries"
 [ ! -e "$check/iso/loader" ] || die "systemd-boot's entries reached the ISO"
+kernels=$(find "$check/iso" \( -name 'vmlinuz*' -o -name 'initramfs*' -o -name '*-ucode.img' \) -print)
+[ -z "$kernels" ] || die "a bare kernel or initramfs reached the ISO 9660 side: $kernels"
+[ "$(blkid -p -o value -s UUID "$iso")" = "$iso_uuid" ] || die "the ISO's UUID is not $iso_uuid, which its GRUB looks for"
+[[ $(blkid -p -o value -s APPLICATION_ID "$iso") == *"VENTOY COMPATIBLE"* ]] ||
+  die "the ISO's application id lacks Ventoy's mark (boot-entries): Ventoy would change what its loaders read"
+cmp -s "$check/iso/$uki_path" "$uki" || die "the ISO 9660 side's $uki_path is not the signed UKI"
+sbverify --cert "$mok_cert" "$check/iso/$uki_path" >/dev/null || die "the ISO's UKI doesn't check against $mok_cert"
+copies=$(find "$check/iso" -type f -size "$(stat -c %s "$uki")c" -exec cmp -s {} "$uki" \; -print | wc -l)
+[ "$copies" = 1 ] || die "the UKI is on the ISO 9660 side $copies times"
+# names in lower case, sorted, on one line
+listing() {
+  tr '[:upper:]' '[:lower:]' | LC_ALL=C sort | paste -sd ' '
+}
+# Every file on the ISO 9660 side is a known one: the medium build-image made (the system image,
+# its hash tree, the manifest and the package store), the live layer's image and hash tree,
+# mkarchiso's package list, version and two grubenv files, archiso's marker, the loaders,
+# mok.cer and the UKI. syslinux's folder is BIOS's own (its programs and menus, from the
+# builder's syslinux, checked above), as long as none of it is an EFI program
+iso_files=$(cd "$check/iso" && find . -type f -printf '%P\n' | sed '/^boot\/syslinux\//{/\.efi$/I!d}' | listing)
+known_files=$({
+  (cd "$work/medium" && find . -type f -printf "$install_dir/%P\n")
+  printf '%s\n' "$install_dir/x86_64/live-layer.sfs" "$install_dir/x86_64/live-layer.verity" \
+    "$install_dir/pkglist.x86_64.txt" "$install_dir/version" "$install_dir/grubenv" boot/grub/grubenv "${marker#/}" \
+    EFI/BOOT/BOOTX64.EFI EFI/BOOT/mmx64.efi EFI/BOOT/grubx64.efi mok.cer "$uki_path"
+} | listing)
+[ "$iso_files" = "$known_files" ] ||
+  die "the ISO 9660 side's files are not the known ones: $(diff <(tr ' ' '\n' <<<"$known_files") <(tr ' ' '\n' <<<"$iso_files") | grep '^[<>]' | paste -sd ' ')"
+# A stick made by copying these files onto FAT32 (Rufus's ISO mode) holds every one: none is 4 GiB
+# or more, none has a character FAT refuses in its name, and no two names differ only in case
+too_big=$(cd "$check/iso" && find . -type f -size +4294967295c -printf '%P\n')
+[ -z "$too_big" ] || die "files too big for FAT32 (4 GiB): $too_big"
+bad_names=$(cd "$check/iso" && find . -name '*[:*?"<>|\\]*' -printf '%P\n')
+[ -z "$bad_names" ] || die "names FAT refuses: $bad_names"
+twins=$(cd "$check/iso" && find . -printf '%P\n' | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort | uniq -d)
+[ -z "$twins" ] || die "names FAT can't tell apart (they differ only in case): $twins"
+# The EFI partition is the ISO's MBR partition of type EF, mounted in place
+esp_start=
+for slot in 0 1 2 3; do
+  type=$(od -An -tu1 -j $((446 + 16 * slot + 4)) -N1 "$iso" | tr -d ' ')
+  if [ "$type" = 239 ]; then
+    esp_start=$(od -An -tu4 --endian=little -j $((446 + 16 * slot + 8)) -N4 "$iso" | tr -d ' ')
+    break
+  fi
+done
+[ -n "$esp_start" ] || die "the ISO has no EFI partition"
+mount -t vfat -o loop,ro,offset=$((esp_start * 512)) "$iso" "$check/esp"
+esp_files=$(cd "$check/esp" && find . -type f -printf '%P\n' | listing)
+[ "$esp_files" = "efi/boot/bootx64.efi efi/boot/grubx64.efi efi/boot/mmx64.efi mok.cer" ] ||
+  die "the EFI partition holds other files than the loaders: $esp_files"
+for pair in EFI/BOOT/BOOTX64.EFI:"$shim/shimx64.efi" EFI/BOOT/mmx64.efi:"$shim/mmx64.efi" \
+  EFI/BOOT/grubx64.efi:"$grub" mok.cer:"$mok_cer"; do
+  cmp -s "$check/esp/${pair%%:*}" "${pair#*:}" || die "the EFI partition's ${pair%%:*} is not the signed one"
+  cmp -s "$check/iso/${pair%%:*}" "${pair#*:}" || die "the ISO 9660 side's ${pair%%:*} is not the signed one"
+done
 echo "build-iso: done, $iso"

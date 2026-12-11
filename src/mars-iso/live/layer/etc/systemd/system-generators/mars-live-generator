@@ -2,8 +2,8 @@
 # What the live system starts. UEFI boots one way, with no menu (Secure Boot's shim starts one
 # signed boot image), so the graphical installer is the default and the live system offers the
 # rest: Try Mars from the installer (the engine's TryMars starts mars-session@mars), and the text
-# installer, which always waits on tty2. BIOS's menu (syslinux) still passes a word: the text
-# installer first (mars.installer=text, which switches to tty2) or the desktop (mars.live=try).
+# installer, which always waits on tty2. A kernel started directly, outside the signed boot image
+# (the VM tests), can ask for the text installer first: mars.installer=text switches to tty2.
 # The system image's own boot-time jobs for an installed disk (undo, swap) are masked: the live
 # system has no disk swap.
 set -eu
@@ -13,7 +13,6 @@ mode=install
 for word in $(cat /proc/cmdline); do
   case $word in
     mars.installer=text) mode=text ;;
-    mars.live=try) mode=try ;;
   esac
 done
 
@@ -38,7 +37,6 @@ want multi-user.target mars-pacman-keyring.service mars-medium-verify.service ma
 case $mode in
   install) want graphical.target mars-installer-session.service ;;
   text) want graphical.target mars-installer-text-first.service ;;
-  try) want graphical.target mars-session@mars.service ;;
 esac
 # tty2 is the text installer's: no login prompt there
 mask getty@tty2.service

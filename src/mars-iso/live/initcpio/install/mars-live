@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# The live layer (build-iso stages it with the installer's programs and sway at /run/mars-iso),
-# carried in the boot image, and what the hook needs to open the image through dm-verity and
-# give the Btrfs seed in it a device to write to.
+# What the hook needs to open the system image and the live layer's image through dm-verity,
+# give the Btrfs seed in the system image a device to write to, and copy the live layer over it.
+# The live layer is on the medium, not here: only its root hash is (build-iso writes it to
+# /run/mars-iso), so the layer is checked against the signed boot image. Under Ventoy it reads
+# the EFI variable VentoyOsParam (efivarfs) and mounts the ISO file from Ventoy's exFAT partition
+# through a loop device.
 
 build() {
     add_module dm-verity
     add_module btrfs
     add_module loop
+    add_module efivarfs
+    add_module exfat
+    add_module squashfs
     add_binary veritysetup
     add_binary btrfs
-    add_full_dir /run/mars-iso/layer '*' /run
+    add_file /run/mars-iso/live-layer.roothash /mars-live-layer.roothash 0644
     add_runscript
 }
 
 help() {
-    echo "Opens Mars's system image through dm-verity, adds a device in memory to it and lays the live layer over it."
+    echo "Finds the medium in an ISO file on a Ventoy stick, opens Mars's system image through dm-verity, adds a device in memory to it and copies the live layer, checked the same way, over it."
 }
