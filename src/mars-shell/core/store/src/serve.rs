@@ -81,11 +81,18 @@ enum Push {
     List(Vec<Value>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refresh {
+    Idle,
+    Downloading,
+}
+
 struct Server {
     out: Stdout,
     events: Sender<Event>,
     file: Arc<CatalogFile>,
     catalog: Option<Arc<Catalog>>,
+    refresh: Refresh,
     icons: CachedIcons,
     images: Images,
     live: Option<Arc<Live>>,
@@ -193,6 +200,7 @@ impl Server {
             }),
             file: Arc::new(file),
             catalog,
+            refresh: Refresh::Idle,
             live: None,
             online: true,
             follow: None,
@@ -212,8 +220,9 @@ impl Server {
         }
     }
 
-    fn refresh_if_stale(&self) -> io::Result<()> {
-        if self.catalog.is_some() && !self.file.is_stale() {
+    fn refresh_if_stale(&mut self) -> io::Result<()> {
+        if self.refresh == Refresh::Downloading || (self.catalog.is_some() && !self.file.is_stale())
+        {
             return Ok(());
         }
         let file = Arc::clone(&self.file);
@@ -222,11 +231,13 @@ impl Server {
             .name("catalog".to_string())
             .spawn(move || {
                 events.send(Event::Refreshed(file.refreshed())).ok();
-            })
-            .map(drop)
+            })?;
+        self.refresh = Refresh::Downloading;
+        self.publish_state()
     }
 
     fn refreshed(&mut self, outcome: Result<(), RefreshError>) -> io::Result<()> {
+        self.refresh = Refresh::Idle;
         match outcome {
             Ok(()) => match self.file.opened() {
                 Ok(catalog) => {
@@ -842,9 +853,16 @@ impl Server {
     }
 
     fn publish_state(&mut self) -> io::Result<()> {
+        let refreshing = self.refresh == Refresh::Downloading;
         let catalog = self.catalog.as_ref().map_or_else(
-            || json!({"ready": false, "built": null}),
-            |catalog| json!({"ready": true, "built": pages::unix_seconds(catalog.built())}),
+            || json!({"ready": false, "built": null, "refreshing": refreshing}),
+            |catalog| {
+                json!({
+                    "ready": true,
+                    "built": pages::unix_seconds(catalog.built()),
+                    "refreshing": refreshing,
+                })
+            },
         );
         let state = json!({
             "backend": "ready",

@@ -2794,7 +2794,8 @@ GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinent
   anything goes down; the rest are reads or touch only the Store's own cache and state. No
   backend (no window and `store.job` not followed, or it died) → `unavailable`. The catalog is
   refreshed only while the window runs, and on `store.catalog` (the welcome's apps page asks
-  once while no catalog is ready).
+  once while no catalog is ready, the open-with prompt each time it shows; a second call during
+  a download starts nothing).
 - Row `{id (app id or "pkg:NAME"), name, summary, icon: url|"", glyph, package, source:
   repo|aur, desktop: s|null, state: available|installed|update|working|unavailable, version?,
   to?}`; `working` rows join `store.job`. Open is `spawn.app` with `desktop`. `icon` fills in
@@ -2802,8 +2803,9 @@ GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinent
 - State `store.badge {count, bytes, restart, blocking_news}`: core's own, from
   `$XDG_STATE_HOME/mars/store/updates.json` (inotify; zeros and false without the file), no
   backend needed.
-- State `store {backend: starting|ready|failed, online, catalog: {ready, built}, other_pm,
-  half_done, news_blocking}`. Core sets `{backend: starting}` when it starts the backend and
+- State `store {backend: starting|ready|failed, online, catalog: {ready, built,
+  refreshing}, other_pm, half_done, news_blocking}`. `refreshing` while a newer catalog
+  downloads: an app `gone` from the old one may be in it. Core sets `{backend: starting}` when it starts the backend and
   `{backend: failed}` (nothing else) when it can't start or stops while the window runs; the
   backend's own value carries `ready`. `other_pm`: pacman's db.lck held by someone else.
 - State `store.categories {items: [{id, name, glyph, chips: [{id, name}]}]}`.

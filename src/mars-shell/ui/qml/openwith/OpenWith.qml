@@ -12,16 +12,24 @@ Sheet {
     readonly property bool backendReady: storeTopic.data.backend === "ready"
     readonly property bool catalogReady: storeTopic.data.catalog?.ready === true
     readonly property bool offline: storeTopic.data.online === false
-    readonly property bool pageReady: appTopic.data.ready === true && appTopic.data.gone !== true
-    readonly property bool canInstall: offer !== null && catalogReady && pageReady && !appTopic.data.installed
+    readonly property bool storeFailed: storeTopic.data.backend === "failed"
+    readonly property bool pageReady: catalogReady && appTopic.data.ready === true
+    readonly property bool refreshing: storeTopic.data.catalog?.refreshing === true
+    readonly property bool storeHasApp: pageReady && appTopic.data.gone !== true
+    readonly property bool checking: !storeFailed && !storeHasApp
+                                     && (!backendReady || !catalogAnswered || refreshing || (catalogReady && !pageReady))
+    readonly property bool canInstall: offer !== null && storeHasApp && !offline && !appTopic.data.installed
+    readonly property bool showsInstall: canInstall || checking || installing !== "" || opening
     readonly property bool installEnded: offer !== null && installing === offer.id && flow.jobEnded
                                          && flow.job.id !== staleJob && (flow.job.apps ?? []).includes(appId)
-    readonly property int choices: offer !== null && offer.can_show ? 3 : 2
+    readonly property int choices: 1 + (offer?.can_show === true ? 1 : 0) + (showsInstall ? 1 : 0)
     property string installing
     property string staleJob
     property string cancelled
     property string problem
     property bool catalogAsked: false
+    property bool catalogAnswered: false
+    property bool opening: false
 
     function fileName(): string {
         const files = offer?.files ?? []
@@ -31,12 +39,18 @@ Sheet {
     function words(): string {
         if (installing !== "")
             return `Installing ${offer.app_name}`
+        if (opening)
+            return `Opening ${offer.app_name}`
         if (canInstall)
             return `${offer.app_name} can open them.`
-        if (offline && !catalogReady)
-            return "Connect to the internet to install an app for them."
-        if (!catalogReady)
+        if (checking)
             return "Checking the Store"
+        if (appTopic.data.installed)
+            return `${offer.app_name} is installed. Pick it with Open With in Files.`
+        if (offline)
+            return "Connect to the internet to install an app for them."
+        if (storeFailed || !pageReady)
+            return "The Store isn't available right now."
         return "The Store has no app for them."
     }
     function install(): void {
@@ -69,7 +83,9 @@ Sheet {
                 problem = flow.job.error?.msg ?? `${row.app_name} wasn't installed.`
             return
         }
+        opening = true
         Launch.call("handlers.open", { paths: row.files, without_offer: true }, (ok, reply) => {
+            openWith.opening = false
             if (ok)
                 openWith.putAway()
             else
@@ -77,11 +93,19 @@ Sheet {
         })
         flow.dismissEndedJob()
     }
+    function forgetCatalog(): void {
+        catalogAsked = false
+        catalogAnswered = false
+    }
     function fetchCatalog(): void {
-        if (!isOpen || !backendReady || catalogReady || offline || catalogAsked)
+        if (!isOpen || !backendReady || catalogAsked)
             return
         catalogAsked = true
-        Core.call("store.catalog", {}, Core.logged("open with: fetch the Store's catalog"))
+        const log = Core.logged("open with: refresh the Store's catalog")
+        Core.call("store.catalog", {}, (ok, reply) => {
+            openWith.catalogAnswered = true
+            log(ok, reply)
+        })
     }
 
     onOfferIdChanged: {
@@ -89,9 +113,11 @@ Sheet {
         problem = ""
     }
     onInstallEndedChanged: if (installEnded) finishInstall()
-    onBackendReadyChanged: fetchCatalog()
-    onCatalogReadyChanged: fetchCatalog()
-    onOfflineChanged: fetchCatalog()
+    onBackendReadyChanged: {
+        if (!backendReady)
+            forgetCatalog()
+        fetchCatalog()
+    }
     onAskedChanged: {
         if (asked.length === 0 && prompts.ready)
             close()
@@ -100,7 +126,8 @@ Sheet {
         cancelOffer()
         installing = ""
         problem = ""
-        catalogAsked = false
+        opening = false
+        forgetCatalog()
     }
     onOpening: fetchCatalog()
 
@@ -146,7 +173,7 @@ Sheet {
                 spacing: Tokens.controlGap
                 Spinner {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: openWith.installing !== "" || (!openWith.catalogReady && !openWith.offline)
+                    visible: openWith.installing !== "" || openWith.opening || openWith.checking
                     spinning: visible
                 }
                 Txt {
@@ -175,7 +202,7 @@ Sheet {
                     width: parent.each
                     height: Math.max(Tokens.authButtonHeight, implicitHeight)
                     filled: true
-                    text: "Cancel"
+                    text: openWith.showsInstall ? "Cancel" : "Close"
                     onClicked: openWith.putAway()
                 }
                 Button {
@@ -189,9 +216,10 @@ Sheet {
                 }
                 Button {
                     objectName: "openwith.install"
+                    visible: openWith.showsInstall
                     width: parent.each
                     height: Math.max(Tokens.authButtonHeight, implicitHeight)
-                    enabled: openWith.canInstall && openWith.installing === ""
+                    enabled: openWith.canInstall && openWith.installing === "" && !openWith.opening
                     kind: "primary"
                     text: "Install"
                     onClicked: openWith.install()
