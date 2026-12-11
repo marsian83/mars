@@ -209,7 +209,11 @@ set and `rustfmt.toml` here are copies of that workspace's.
   repository is `SigLevel = PackageRequired DatabaseNever`: its database isn't signed (the
   medium's signed manifest covers it) and every package keeps Arch's signature, checked against
   the target's own keyring. `HookDir` masks mkinitcpio's and mars-undo's hooks by name with
-  `/dev/null` links, so nothing in the target's `/etc` needs restoring.
+  `/dev/null` links, so nothing in the target's `/etc` needs restoring. Afterwards the installed
+  `/etc/pacman.conf` must still require a signature on every repository package (`SigLevel` in
+  `[options]` and in each repository, `RemoteFileSigLevel`). `LocalFileSigLevel` is left out:
+  it covers only files root hands `pacman -U`, and Mars's repos helper keeps Arch's `Optional`
+  there for packages built on the machine.
 - Boot (S12): sbctl's keys only where Mars's `/etc/sbctl/sbctl.conf` (shipped by root/, never by
   the installer) keeps them in `@boot-state`; the installer only runs `sbctl create-keys`.
   `sbctl sign -s -o …efi.signed` first, because `bootctl install` copies the `.signed` loader when

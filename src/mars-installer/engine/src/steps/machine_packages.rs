@@ -52,6 +52,7 @@ const WEAK_PACKAGE_LEVELS: [&str; 6] = [
     "PackageTrustAll",
 ];
 const ACTION: &str = "install the machine packages";
+const HAND_INSTALLED_FILES: &str = "LocalFileSigLevel";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OfflineStore {
@@ -250,7 +251,8 @@ pub fn requires_signatures(pacman_conf: &str) -> bool {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        if !key.trim().ends_with("SigLevel") {
+        let key = key.trim();
+        if !key.ends_with("SigLevel") || key == HAND_INSTALLED_FILES {
             continue;
         }
         let levels: Vec<&str> = value.split_whitespace().collect();
@@ -260,7 +262,7 @@ pub fn requires_signatures(pacman_conf: &str) -> bool {
         if weakened {
             return false;
         }
-        if section == "options" && key.trim() == "SigLevel" {
+        if section == "options" && key == "SigLevel" {
             options_require = levels
                 .iter()
                 .any(|level| matches!(*level, "Required" | "PackageRequired"));
@@ -316,6 +318,14 @@ mod tests {
         let strict =
             "[options]\nSigLevel = Required DatabaseRequired\nLocalFileSigLevel = Required\n";
         assert!(requires_signatures(strict));
+        let remote = "[options]\nSigLevel = Required\nRemoteFileSigLevel = Optional\n";
+        assert!(!requires_signatures(remote));
+    }
+
+    #[test]
+    fn files_installed_by_hand_keep_their_own_level() {
+        let mars = "[options]\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Optional\n[mars]\nInclude = /etc/pacman.d/mars-mirrorlist\n";
+        assert!(requires_signatures(mars));
     }
 
     #[test]
