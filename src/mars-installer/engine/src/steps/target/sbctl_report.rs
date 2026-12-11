@@ -1,5 +1,8 @@
 use serde::Deserialize;
 
+use super::boot_files;
+use super::layout::EspPlace;
+
 const SIGNED: i8 = 1;
 const MISSING: i8 = -1;
 
@@ -9,7 +12,35 @@ struct VerifiedFile {
     is_signed: i8,
 }
 
-pub fn all_signed(verify_json: &[u8], warnings: &[u8], required: &[&str]) -> Result<(), String> {
+pub struct Verify {
+    pub esp_path: String,
+    pub files: Vec<String>,
+}
+
+impl Verify {
+    #[must_use]
+    pub fn of(esp: &EspPlace) -> Self {
+        let uki = boot_files::uki(esp);
+        let files = match esp {
+            EspPlace::Ours => vec![
+                uki,
+                boot_files::LOADER_ON_ESP.to_owned(),
+                boot_files::FALLBACK_LOADER_ON_ESP.to_owned(),
+            ],
+            EspPlace::Windows { .. } => vec![uki, boot_files::SYSTEMD_BOOT_SIGNED.to_owned()],
+        };
+        Self {
+            esp_path: format!("SYSTEMD_ESP_PATH={}", esp.boot_mount_point()),
+            files,
+        }
+    }
+}
+
+pub fn all_signed(
+    verify_json: &[u8],
+    warnings: &[u8],
+    required: &[impl AsRef<str>],
+) -> Result<(), String> {
     let verified: Vec<VerifiedFile> = if verify_json.trim_ascii().is_empty() {
         Vec::new()
     } else {
@@ -20,8 +51,8 @@ pub fn all_signed(verify_json: &[u8], warnings: &[u8], required: &[&str]) -> Res
             )
         })?
     };
-    for path in required {
-        match verified.iter().find(|file| file.file_name == *path) {
+    for path in required.iter().map(AsRef::as_ref) {
+        match verified.iter().find(|file| file.file_name == path) {
             Some(file) if file.is_signed == SIGNED => {}
             Some(file) if file.is_signed == MISSING => {
                 return Err(format!("{path} does not exist"));
@@ -88,6 +119,32 @@ mod tests {
             Err(format!(
                 "sbctl gave no verdict on {LOADER}: \u{203c} {LOADER} permission denied. Can't read file"
             ))
+        );
+    }
+
+    #[test]
+    fn on_our_own_esp_sbctl_checks_the_boot_image_and_both_loaders() {
+        let verify = Verify::of(&EspPlace::Ours);
+        assert_eq!(verify.esp_path, "SYSTEMD_ESP_PATH=/efi");
+        assert_eq!(
+            verify.files,
+            [
+                UKI,
+                boot_files::LOADER_ON_ESP,
+                boot_files::FALLBACK_LOADER_ON_ESP
+            ]
+        );
+    }
+
+    #[test]
+    fn beside_windows_sbctl_is_pointed_at_the_partition_holding_the_boot_image() {
+        let verify = Verify::of(&EspPlace::Windows {
+            partuuid: "8c2ba639-6454-456e-8bec-30bad8934e1a".to_owned(),
+        });
+        assert_eq!(verify.esp_path, "SYSTEMD_ESP_PATH=/boot");
+        assert_eq!(
+            verify.files,
+            ["/boot/EFI/mars/mars.efi", boot_files::SYSTEMD_BOOT_SIGNED]
         );
     }
 

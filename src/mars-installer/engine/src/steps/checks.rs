@@ -387,22 +387,13 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
     }
 
     async fn signatures(&self) -> Result<(), StepError> {
-        let uki = boot_files::uki(&self.disk.esp);
-        let required = match self.disk.esp {
-            EspPlace::Ours => vec![
-                uki.as_str(),
-                boot_files::LOADER_ON_ESP,
-                boot_files::FALLBACK_LOADER_ON_ESP,
-            ],
-            EspPlace::Windows { .. } => vec![uki.as_str(), boot_files::SYSTEMD_BOOT_SIGNED],
-        };
-        let esp_path = format!("SYSTEMD_ESP_PATH={}", self.disk.esp.boot_mount_point());
-        let mut args = vec![esp_path.as_str(), SBCTL, "--json", "verify"];
-        args.extend(&required);
+        let verify = sbctl_report::Verify::of(&self.disk.esp);
+        let mut args = vec![verify.esp_path.as_str(), SBCTL, "--json", "verify"];
+        args.extend(verify.files.iter().map(String::as_str));
         let output = self
             .run_output(&self.files.system.chrooted(ENV, &args, QUICK))
             .await?;
-        sbctl_report::all_signed(&output.stdout, &output.stderr, &required)
+        sbctl_report::all_signed(&output.stdout, &output.stderr, &verify.files)
             .map_err(|why| self.wrong("verify the signatures", &why))
     }
 
