@@ -66,9 +66,11 @@ impl Pins {
         update_table(settings, TABLE, &[(PINNED, Entry::Texts(self.0.clone()))]).map(drop)
     }
 
-    pub(super) fn pin(&mut self, app: &str, at: Option<usize>) {
+    pub(super) fn pin(&mut self, app: &str, before: Option<&str>) {
         self.unpin(app);
-        let at = at.map_or(self.0.len(), |at| at.min(self.0.len()));
+        let at = before
+            .and_then(|next| self.0.iter().position(|pinned| pinned == next))
+            .unwrap_or(self.0.len());
         self.0.insert(at, app.to_string());
     }
 
@@ -112,13 +114,15 @@ mod tests {
         let mut pins = Pins(vec!["a".into(), "b".into(), "c".into()]);
         pins.pin("d", None);
         assert_eq!(listed(&pins), ["a", "b", "c", "d"]);
-        pins.pin("c", Some(0));
+        pins.pin("c", Some("a"));
         assert_eq!(listed(&pins), ["c", "a", "b", "d"]);
-        pins.pin("a", Some(99));
+        pins.pin("a", Some("nothing"));
         assert_eq!(listed(&pins), ["c", "b", "d", "a"]);
+        pins.pin("d", Some("d"));
+        assert_eq!(listed(&pins), ["c", "b", "a", "d"]);
         pins.unpin("b");
         pins.unpin("nothing");
-        assert_eq!(listed(&pins), ["c", "d", "a"]);
+        assert_eq!(listed(&pins), ["c", "a", "d"]);
     }
 
     #[test]

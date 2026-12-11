@@ -47,3 +47,7 @@ The dock's half in core (INTERFACE 3.1y2). The plugin's side: `src/hypr/plugins/
   click during the shrink would otherwise minimize it again (a no-op) instead of bringing it back.
 - A click on an app whose focused window is its only visible one here minimizes it; with several
   visible it keeps cycling, so a click never hides one window of several.
+- `dock.pin`'s `index` counts the kept apps the dock shows, not the settings list: a pinned app
+  no installed entry claims is not in the row, so the ui's place is turned into "before this
+  app" (`Row::kept_at`) and the app goes in front of it in the list, whatever hidden pins sit
+  between.

@@ -749,6 +749,8 @@ QtObject {
     readonly property int dockMarksMost: 4
     readonly property real dockPointedScale: 1.1
     readonly property real dockUnpointedAlpha: 0.6
+    readonly property real dockRemovingAlpha: 0.5
+    readonly property int dockRemoveRise: 72
     readonly property var dockPullPx: [0, 4, 2, 1, 0]
     readonly property real dockEdgeLightAlpha: 0.36
     readonly property int dockEdgeLightReach: 110

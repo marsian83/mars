@@ -10,22 +10,48 @@ Reveal {
     required property var app
     required property int index
     required property int pointedAt
+    required property DockDrag drag
+    property real shift: 0
+    property bool liftCancelled: false
+    property bool vanished: false
     readonly property bool isPointed: index === pointedAt
+    readonly property bool carried: drag.appId === appId
+    readonly property bool hidden: vanished || (carried && drag.copyDrawn)
+    readonly property real drawnX: x + slide.value
     property var drawnApp: ({ id: appId, name: "", icon: "", pinned: false, windows: [] })
-    readonly property bool resting: revealed || (!open && share === 0)
+    readonly property bool resting: (revealed || (!open && share === 0)) && !slide.running
     readonly property alias icon: face
     signal activated()
     signal asked(Item icon)
     signal pointed(bool on)
     signal gone()
     signal rested()
+    signal liftStarted()
+    signal liftMoved(real dx, real dy)
+    signal liftOver(bool dropped)
 
     open: !arriving
     slideRight: false
     clips: false
     z: isPointed ? 1 : 0
+    transform: Translate { x: slide.value }
 
-    onAppChanged: if (app) drawnApp = app
+    function keepAt(drawn: real): void {
+        if (drawn !== drawnX)
+            slide.value = drawn - x
+    }
+
+    function finishLift(): void {
+        liftOver(!liftCancelled)
+    }
+
+    onAppChanged: {
+        if (!app)
+            return
+        drawnApp = app
+        if (!app.pinned)
+            vanished = false
+    }
     onLeavingChanged: if (leaving) open = false
     onShareChanged: if (leaving && share === 0) gone()
     onRestingChanged: if (resting) rested()
@@ -36,6 +62,13 @@ Reveal {
             open = true
     }
 
+    Spring {
+        id: slide
+        feel: Feels.glide
+        target: slot.shift
+        onTargetChanged: if (Tokens.reducedMotion) jump(target)
+    }
+
     Item {
         width: Tokens.dockIcon + Tokens.gap
         height: Tokens.dockIcon
@@ -44,6 +77,7 @@ Reveal {
         DockIcon {
             id: face
             x: Tokens.gap / 2
+            visible: !slot.hidden
             opacity: slot.share
             icon: slot.drawnApp.icon ?? ""
             windows: slot.drawnApp.windows
@@ -59,6 +93,27 @@ Reveal {
             id: tap
             gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: slot.activated()
+        }
+        DragHandler {
+            target: null
+            enabled: slot.revealed && !slot.leaving
+            onActiveChanged: {
+                if (active) {
+                    slot.liftCancelled = false
+                    slot.liftStarted()
+                } else {
+                    Qt.callLater(slot.finishLift)
+                }
+            }
+            onCentroidChanged: {
+                if (active)
+                    slot.liftMoved(centroid.scenePosition.x - centroid.scenePressPosition.x,
+                                   centroid.scenePosition.y - centroid.scenePressPosition.y)
+            }
+            onGrabChanged: transition => {
+                if (transition === PointerDevice.CancelGrabExclusive)
+                    slot.liftCancelled = true
+            }
         }
         SecondaryTap {
             onAsked: slot.asked(face)

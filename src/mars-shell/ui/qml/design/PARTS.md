@@ -472,6 +472,7 @@ How an icon is fitted: src/design/CONTEXT.md, "App icons".
 
 `DockIcon` is an app's icon in the dock: it sinks to `PRESS_SCALE` on `PRESS` and comes back on
 `SNAP`, and draws its window marks (`DockMarks`) under it, outside its
-own box. `DockEdgeLight` is the light on the slab's edge by the pointed
+own box. `removing` dims it to `dockRemovingAlpha` while it is dragged off to be
+removed. `DockEdgeLight` is the light on the slab's edge by the pointed
 icon. `DockPicture` is one window in the popup: a live picture (or the app icon while there is
 no frame), the accent ring for the focused window, the close button on hover, and the title.

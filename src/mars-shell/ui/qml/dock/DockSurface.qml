@@ -6,10 +6,11 @@ LayerSurface {
 
     required property var apps
     required property bool wanted
-    readonly property var surfaces: [surface, popup, menu]
+    readonly property var surfaces: [surface, popup, menu, lift]
     readonly property var monitor: monitors.list.find(row => row.id === surface.screenName) ?? null
     property string sentSlots: ""
     property bool raised: false
+    property int pinsAsked: 0
 
     name: "dock"
     layer: LayerSurface.Top
@@ -50,6 +51,25 @@ LayerSurface {
         act("slots", { rects: rects })
     }
 
+    function keep(app: string, index: int): void {
+        const logged = Core.logged("dock: pin")
+        const asked = ++pinsAsked
+        Core.call("dock.pin", { app: app, index: index }, (ok, error) => {
+            logged(ok, error)
+            if (asked === pinsAsked)
+                slab.orderAnswered()
+        })
+    }
+
+    function remove(app: string): void {
+        const logged = Core.logged("dock: unpin")
+        Core.call("dock.unpin", { app: app }, (ok, error) => {
+            logged(ok, error)
+            if (!ok)
+                slab.removalRefused(app)
+        })
+    }
+
     function activate(app: var): void {
         pointer.hush()
         act("activate", { app: app.id })
@@ -87,11 +107,14 @@ LayerSurface {
             Qt.callLater(reportSlots)
         } else {
             raised = false
+            dockDrag.end()
             pointer.hush()
             act("slots", { rects: {} })
         }
     }
     onSizeChanged: Qt.callLater(reportSlots)
+    onOutputChanged: dockDrag.end()
+    onWindowChanged: dockDrag.end()
     onMonitorChanged: Qt.callLater(reportSlots)
 
     Topic { id: monitors; name: surface.wanted ? "hypr.monitors" : "" }
@@ -119,10 +142,19 @@ LayerSurface {
         apps: surface.apps
     }
 
+    DockDrag { id: dockDrag }
+
+    DockLift {
+        id: lift
+        output: surface.output
+        drag: dockDrag
+        dockTop: lift.height - surface.height
+    }
+
     DockPopup {
         id: popup
         output: surface.output
-        app: pointer.shownApp !== "" ? surface.appOf(pointer.shownApp) : null
+        app: pointer.shownApp !== "" && !dockDrag.active ? surface.appOf(pointer.shownApp) : null
         centre: slab.x + slab.centreOf(popup.drawnId)
         onPicked: address => {
             pointer.hush()
@@ -146,7 +178,11 @@ LayerSurface {
         y: surface.height - Tokens.dockEdge - height
         transform: Translate { y: drop.value }
         apps: surface.apps
-        pointedApp: surface.raised ? pointer.pointedApp : ""
+        drag: dockDrag
+        pointedApp: surface.raised && !dockDrag.active ? pointer.pointedApp : ""
+        onHushAsked: pointer.hush()
+        onKeepAsked: (app, index) => surface.keep(app, index)
+        onRemoveAsked: app => surface.remove(app)
         onActivated: app => surface.activate(app)
         onAsked: (app, icon) => {
             pointer.hush()

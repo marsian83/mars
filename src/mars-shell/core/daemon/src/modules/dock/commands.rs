@@ -118,6 +118,14 @@ impl Row {
         Ok(json!({}))
     }
 
+    fn kept_at(&self, app: &str, at: Option<usize>) -> Option<String> {
+        self.apps
+            .iter()
+            .filter(|listed| listed.pinned && listed.id != app)
+            .nth(at?)
+            .map(|listed| listed.id.clone())
+    }
+
     fn window_here(&self, args: &Value) -> Result<&DeskWindow, CmdError> {
         let address = args
             .get("address")
@@ -135,9 +143,9 @@ impl Row {
         let settings = settings_path();
         let mut pins = Pins::read(&settings).await;
         if verb == "dock.pin" {
-            let at = index_arg(args)?;
+            let before = self.kept_at(&app, index_arg(args)?);
             installed(&*installed_apps().await?, &app)?;
-            pins.pin(&app, at);
+            pins.pin(&app, before.as_deref());
         } else {
             pins.unpin(&app);
         }
@@ -215,7 +223,9 @@ fn index_arg(args: &Value) -> Result<Option<usize>, CmdError> {
         .as_u64()
         .and_then(|index| usize::try_from(index).ok())
         .map(Some)
-        .ok_or_else(|| CmdError::bad_request("index: a place in the pinned apps, from 0".into()))
+        .ok_or_else(|| {
+            CmdError::bad_request("index: a place among the kept apps shown, from 0".into())
+        })
 }
 
 async fn installed_apps() -> Result<Arc<AppIndex>, CmdError> {
@@ -287,5 +297,49 @@ async fn closed(address: &str) -> Result<(), CmdError> {
         Ok(())
     } else {
         Err(CmdError::new("failed", format!("Hyprland: {answer}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::lineup::DockApp;
+    use super::*;
+
+    fn app(id: &str, pinned: bool) -> DockApp {
+        DockApp {
+            id: id.into(),
+            name: id.into(),
+            icon: String::new(),
+            pinned,
+            windows: Vec::new(),
+        }
+    }
+
+    fn row_of(apps: Vec<DockApp>) -> Row {
+        let mut row = Row::new(Pins::default());
+        row.apps = apps;
+        row
+    }
+
+    #[test]
+    fn a_place_among_the_kept_apps_shown_names_the_app_it_goes_before() {
+        let row = row_of(vec![
+            app("a", true),
+            app("b", true),
+            app("c", true),
+            app("running", false),
+        ]);
+        assert_eq!(row.kept_at("x", Some(0)).as_deref(), Some("a"));
+        assert_eq!(row.kept_at("x", Some(2)).as_deref(), Some("c"));
+        assert_eq!(row.kept_at("x", Some(3)), None);
+        assert_eq!(row.kept_at("x", None), None);
+    }
+
+    #[test]
+    fn the_app_being_placed_does_not_count_as_a_place() {
+        let row = row_of(vec![app("a", true), app("b", true), app("c", true)]);
+        assert_eq!(row.kept_at("a", Some(0)).as_deref(), Some("b"));
+        assert_eq!(row.kept_at("a", Some(2)), None);
+        assert_eq!(row.kept_at("c", Some(2)), None);
     }
 }

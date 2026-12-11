@@ -60,6 +60,8 @@ hl.layer_rule({ match = { namespace = "mars-bar" }, animation = "slide top" })
 -- the dock slides its slab out itself before it unmaps: Hyprland's own slide would blur behind
 -- the whole surface, the slab's shadow room included
 hl.layer_rule({ match = { namespace = "mars-dock" }, no_anim = true })
+-- the icon lifted out of the dock is drawn from the first frame of a drag
+hl.layer_rule({ match = { namespace = "mars-dock-lift" }, no_anim = true })
 -- the shell's wallpaper crossfades on its own spring
 hl.layer_rule({ match = { namespace = "mars-wallpaper" }, no_anim = true })
 -- mars-shell's layers (its panels, the toasts, the lightbox, the frost under a sheet):

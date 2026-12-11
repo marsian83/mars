@@ -2936,7 +2936,8 @@ GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinent
   the plugin refuses), `dock.close {address}`, `dock.new_window {app, token?}` (the entry's
   `new-…-window` action when it has one, `from` as for activate), `dock.quit {app}` (closes its
   windows on this workspace), `dock.pin {app, index?}` (an installed app only, else
-  `not_found`; already pinned moves it), `dock.unpin {app}`. An address not in the dock is
+  `not_found`; already pinned moves it; `index` is a place among the kept apps the dock shows,
+  from 0, with the app itself left out, and no `index` or one past the last puts it last), `dock.unpin {app}`. An address not in the dock is
   `not_found`; a missing `app` or `address`, or an `index` that isn't a whole number from 0, is
   `bad_request`.
 - `dock.slots {rects: {APP_ID: [x, y, w, h]}}` -> `{}`: where each dock icon is, in global

@@ -59,3 +59,51 @@ show or what a click does to a window; it only draws and asks.
 - A launch bounce plays when a click asks for an app with no window here.
 - Dev: `open dock-sample [few]` / `close dock-sample` at the dev front door show stand-in apps
   (`qml/dev/DockStandIn.qml`), since the rig has no Hyprland and core's topic never shows there.
+
+## Dragging icons
+
+`DockDrag` holds one drag at a time; `DockSlab` measures and moves, `DockSlot` carries the
+handler, `DockLift` draws the lifted icon.
+
+- A slot's `DragHandler` starts after the system's drag distance, so a tap, a right-click and the
+  popup work as before. A drag hushes the popup, suspends the pointed icon's swell, dim and pull
+  (`pointedApp` is empty while `DockDrag.active`) and keeps the popup closed. A drag that ends in
+  an ungrab (`CancelGrabExclusive`) lands home like a drop that changed nothing. The dock
+  surfaces take no keyboard, so Escape never reaches a drag.
+- The lifted icon is a copy drawn by `DockLift`, a surface of its own (`dock-lift`, like the
+  popup full width and `dockRoomAbove` above the dock, no input), mapped only while a drag from
+  the row is on. The dock's own surface is only as tall as the slab and its shadow, and making it
+  taller for a drag would be a size round trip with the compositor at the first frame of every
+  drag. The slot's own icon stays in place until the copy's first frame (`copyDrawn`), then
+  hides. The pointer grab of the press keeps the handler fed outside the dock surface. The copy's
+  place is the icon's place in the dock's surface at the press plus the pointer's travel since
+  (the grab offset is kept), written with `jump()`: not its place in the slab, which shifts under
+  the pointer when the row grows or shrinks mid-drag. On let-go two springs (`ARRIVE`) carry it
+  to `landingAt`, which follows the slot while the row still lays out, and the copy drops the
+  pointed size so the hand-back doesn't jump. The drag ends when copy and springs rest.
+- The copy draws `DockDrag.app`, the dragged app as core last listed it: an unpin takes the app
+  off the list while the copy is still fading.
+- Only kept apps (`pinned`) have an order. `gap` is the index among the other live icons where
+  the dragged one would sit, from where the copy's centre passes the others' resting centres. A
+  kept icon's gap stops after the last kept one; a running un-kept icon gets a gap before a kept
+  one or right after the last, which keeps it there, and anywhere else its gap is its own place,
+  so the row stays still. `home` is the gap that changes nothing, so the first running icon after
+  the kept ones is kept only by dropping it further left or from its menu.
+- Others make room by sliding (`DockSlot.shift` on `GLIDE`, a `Translate`), never by relayout:
+  the carried icon's room stays where it was and each icon after it closes up by `room`, each one
+  at or after the gap opens `room`. Dragging up past `dockRemoveRise` above the slab (kept icons
+  only) is `removing`: the gap goes home, the copy dims and says Remove (`StatusPill`).
+- Let-go: a changed gap reorders the model at once (`droppedOrder` is the shown order until
+  core's answer to the last `dock.pin {app, index}` arrives, then core's list rules again, which
+  is also the way back when core refuses; an earlier drop's answer leaves the newer order be) and
+  the copy lands on the new place. `sync` keeps every icon drawn where it was across a reorder
+  (`keepPlaces`), so a move, ours or core's, glides. A removal sends `dock.unpin`; an app with no
+  window here fades out where it was lifted while its room closes (`Reveal`), and its slot stays
+  hidden until it is gone (`vanished`; core refusing, or listing it as running, shows it again),
+  one with windows lands back and glides to its running place when core's list moves it. The
+  index is among the kept icons shown, which core maps to the settings list.
+- `dock.slots` is not sent while `DockDrag.active` (`iconsAtRest` is null) and goes out once
+  everything rests (`resting` includes the slide spring).
+- An app leaving the list mid-drag ends the drag unless it is the removal; so do the dock hiding
+  and its output or window changing. A list republished mid-drag re-measures (`followList`), and
+  the gap is found again from where the pointer is as the row lays out (`followRow`).

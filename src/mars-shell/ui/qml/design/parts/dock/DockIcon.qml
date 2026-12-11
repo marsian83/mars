@@ -8,8 +8,10 @@ Item {
     required property var windows
     property bool pressed: false
     property bool pointed: false
+    property bool removing: false
     property int slotsFromPointed: 0
     readonly property bool otherPointed: slotsFromPointed !== 0
+    readonly property bool still: !sink.running && !swell.running && !pull.running && !light.running
 
     implicitWidth: Tokens.dockIcon
     implicitHeight: Tokens.dockIcon
@@ -40,7 +42,7 @@ Item {
     Spring {
         id: light
         feel: Feels.glide
-        target: dockIcon.otherPointed ? Tokens.dockUnpointedAlpha : 1
+        target: dockIcon.removing ? Tokens.dockRemovingAlpha : dockIcon.otherPointed ? Tokens.dockUnpointedAlpha : 1
     }
 
     Item {

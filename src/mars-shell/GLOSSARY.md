@@ -1081,6 +1081,22 @@ _Avoid_: DND (in UI text), silent mode, quiet mode
 Answering a notification by typing in its own card, in a toast or in the centre.
 _Avoid_: quick reply
 
+## Dock
+
+**Kept app**:
+An app the user keeps in the dock: it stays in the row, in the user's order, when it has no window.
+The settings file calls them `pinned`; the menu says "Keep in dock" and "Remove from dock".
+_Avoid_: pinned (in UI text), favourite
+
+**Lifted icon**:
+The dock icon while it is dragged: a copy drawn above the slab in a surface of its own, following
+the pointer, while the icon's place in the row waits for it.
+_Avoid_: ghost, floating icon
+
+**Gap**:
+The room the others make in the dock's row where a dragged icon would land.
+_Avoid_: hole, slot (that is an icon's place in the row)
+
 ## Bar panels
 
 **Privacy indicator**:

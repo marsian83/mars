@@ -6,7 +6,9 @@ Glass {
 
     required property var apps
     required property string pointedApp
+    required property DockDrag drag
     property int pointedAt: -1
+    property var droppedOrder: null
     readonly property var byId: apps.reduce((found, app) => {
         found[app.id] = app
         return found
@@ -16,20 +18,42 @@ Glass {
     signal asked(var app, Item icon)
     signal pointed(string id, bool on)
     signal laidOut()
+    signal hushAsked()
+    signal keepAsked(string app, int index)
+    signal removeAsked(string app)
 
     width: row.implicitWidth + 2 * side
     height: Tokens.dockSlab
 
-    function centreOf(id: string): real {
+    function slotCentre(slot: DockSlot): real {
+        return hairline + row.x + slot.x + slot.width / 2
+    }
+
+    function restingPlace(slot: DockSlot): point {
+        return Qt.point(x + slotCentre(slot) - Tokens.dockIcon / 2, y + hairline + row.y)
+    }
+
+    function appOf(id: string): var {
+        return apps.find(app => app.id === id) ?? null
+    }
+
+    function slotFor(id: string): DockSlot {
         for (let i = 0; i < shownSlots.count; ++i) {
             const slot = shownSlots.itemAt(i) as DockSlot
             if (slot && slot.appId === id && !slot.leaving)
-                return hairline + row.x + slot.x + slot.width / 2
+                return slot
         }
-        return width / 2
+        return null
+    }
+
+    function centreOf(id: string): real {
+        const slot = slotFor(id)
+        return slot ? slotCentre(slot) : width / 2
     }
 
     function iconsAtRest(): var {
+        if (drag.active)
+            return null
         row.forceLayout()
         const icons = {}
         for (let i = 0; i < shownSlots.count; ++i) {
@@ -53,20 +77,53 @@ Glass {
         pointedAt = pointedApp === "" ? -1 : liveIndex(pointedApp)
     }
 
+    function wantedIds(): var {
+        const listed = apps.map(app => app.id)
+        if (!droppedOrder)
+            return listed
+        const ordered = droppedOrder.filter(id => listed.includes(id))
+        return ordered.concat(listed.filter(id => !ordered.includes(id)))
+    }
+
+    function drawnPlaces(): var {
+        row.forceLayout()
+        const places = {}
+        for (let i = 0; i < shownSlots.count; ++i) {
+            const slot = shownSlots.itemAt(i) as DockSlot
+            if (slot)
+                places[slot.appId] = slot.drawnX
+        }
+        return places
+    }
+
+    function keepPlaces(places: var): void {
+        row.forceLayout()
+        for (let i = 0; i < shownSlots.count; ++i) {
+            const slot = shownSlots.itemAt(i) as DockSlot
+            if (slot && !slot.carried && places[slot.appId] !== undefined)
+                slot.keepAt(places[slot.appId])
+        }
+    }
+
     function sync(animate: bool): void {
-        const wanted = apps.map(app => app.id)
+        const wanted = wantedIds()
+        let places = null
         for (let i = 0; i < slots.count; ++i)
             if (!slots.get(i).leaving && wanted.indexOf(slots.get(i).appId) < 0)
                 slots.setProperty(i, "leaving", true)
         let at = 0
         for (const id of wanted) {
             const found = liveIndex(id)
-            if (found < 0)
+            if (found < 0) {
                 slots.insert(at, { appId: id, leaving: false, arriving: animate })
-            else if (found !== at)
+            } else if (found !== at) {
+                places = places ?? drawnPlaces()
                 slots.move(found, found < at ? at - 1 : at, 1)
+            }
             at = liveIndex(id) + 1
         }
+        if (places)
+            keepPlaces(places)
         findPointed()
     }
 
@@ -80,11 +137,152 @@ Glass {
         }
     }
 
+    function measureAround(id: string): void {
+        let before = 0
+        let kept = 0
+        let seen = false
+        for (let i = 0; i < slots.count; ++i) {
+            const entry = slots.get(i)
+            if (entry.leaving)
+                continue
+            if (entry.appId === id) {
+                seen = true
+                continue
+            }
+            if (!seen)
+                ++before
+            if (appOf(entry.appId)?.pinned)
+                ++kept
+        }
+        drag.home = seen ? before : -1
+        drag.keptOthers = kept
+    }
+
+    function rawGapAt(x: real): int {
+        let before = 0
+        for (let i = 0; i < shownSlots.count; ++i) {
+            const slot = shownSlots.itemAt(i) as DockSlot
+            if (slot && !slot.leaving && !slot.carried && slotCentre(slot) < x)
+                ++before
+        }
+        return before
+    }
+
+    function makeRoom(): void {
+        let rank = 0
+        let passedCarried = false
+        for (let i = 0; i < shownSlots.count; ++i) {
+            const slot = shownSlots.itemAt(i) as DockSlot
+            if (!slot)
+                continue
+            if (slot.carried) {
+                passedCarried = true
+                slot.shift = 0
+                continue
+            }
+            const opens = drag.gap >= 0 && rank >= drag.gap ? drag.room : 0
+            const closes = drag.held && passedCarried ? drag.room : 0
+            slot.shift = opens - closes
+            if (!slot.leaving)
+                ++rank
+        }
+    }
+
+    function orderWith(id: string, at: int): var {
+        const order = []
+        for (let i = 0; i < slots.count; ++i) {
+            const entry = slots.get(i)
+            if (!entry.leaving && entry.appId !== id)
+                order.push(entry.appId)
+        }
+        order.splice(at, 0, id)
+        return order
+    }
+
+    function liftBegan(slot: DockSlot): void {
+        const app = appOf(slot.appId)
+        if (drag.active || !app)
+            return
+        const drawnAt = mapFromItem(slot.icon, 0, 0)
+        drag.begin(app, slot.width, Qt.point(x + drawnAt.x, y + drawnAt.y))
+        measureAround(slot.appId)
+        drag.rawGap = drag.home
+        drag.held = true
+        hushAsked()
+    }
+
+    function liftMoved(dx: real, dy: real): void {
+        if (!drag.held)
+            return
+        drag.travel = Qt.point(dx, dy)
+        followRow()
+    }
+
+    function liftOver(dropped: bool): void {
+        if (!drag.held)
+            return
+        const id = drag.appId
+        const removes = dropped && drag.removing
+        const leaves = removes && (appOf(id)?.windows.length ?? 0) === 0
+        const keepAt = dropped && !removes && drag.gap !== drag.home ? drag.gap : -1
+        drag.held = false
+        if (keepAt >= 0) {
+            droppedOrder = orderWith(id, keepAt)
+            sync(false)
+            keepAsked(id, keepAt)
+        } else if (removes) {
+            const removed = slotFor(id)
+            if (removed && leaves)
+                removed.vanished = true
+            removeAsked(id)
+        }
+        row.forceLayout()
+        const placed = slotFor(id)
+        drag.land(placed ? restingPlace(placed) : drag.origin, leaves)
+    }
+
+    function orderAnswered(): void {
+        droppedOrder = null
+        sync(true)
+    }
+
+    function removalRefused(id: string): void {
+        const slot = slotFor(id)
+        if (slot)
+            slot.vanished = false
+    }
+
+    function followList(): void {
+        if (!drag.active)
+            return
+        const app = appOf(drag.appId)
+        if (app) {
+            drag.app = app
+            measureAround(drag.appId)
+            followRow()
+            makeRoom()
+        } else if (!drag.landing) {
+            drag.end()
+        }
+    }
+
+    function followRow(): void {
+        if (drag.held) {
+            drag.rawGap = rawGapAt(drag.origin.x + drag.travel.x + Tokens.dockIcon / 2 - x)
+        } else if (drag.landing && !drag.vanishing) {
+            const slot = slotFor(drag.appId)
+            if (slot)
+                drag.landingAt = restingPlace(slot)
+        }
+    }
+
     onPointedAppChanged: findPointed()
     onAppsChanged: {
         sync(true)
+        followList()
         laidOut()
     }
+    onXChanged: followRow()
     Component.onCompleted: sync(false)
 
     backdrop: DockEdgeLight {
@@ -96,10 +294,24 @@ Glass {
 
     ListModel { id: slots }
 
+    Connections {
+        target: slab.drag
+
+        function onGapChanged(): void {
+            slab.makeRoom()
+        }
+
+        function onActiveChanged(): void {
+            if (!slab.drag.active)
+                slab.laidOut()
+        }
+    }
+
     Row {
         id: row
         x: slab.side - slab.hairline
         y: Tokens.dockPad - slab.hairline
+        onPositioningComplete: slab.followRow()
 
         Repeater {
             id: shownSlots
@@ -109,10 +321,14 @@ Glass {
                 id: slot
                 app: slab.byId[slot.appId] ?? null
                 pointedAt: slab.pointedAt
+                drag: slab.drag
                 onActivated: slab.activated(slot.drawnApp)
                 onAsked: icon => slab.asked(slot.drawnApp, icon)
                 onPointed: on => slab.pointed(slot.appId, on)
                 onRested: slab.laidOut()
+                onLiftStarted: slab.liftBegan(slot)
+                onLiftMoved: (dx, dy) => slab.liftMoved(dx, dy)
+                onLiftOver: dropped => slab.liftOver(dropped)
                 onGone: {
                     const id = slot.appId
                     Qt.callLater(() => slab.drop(id))
