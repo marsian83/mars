@@ -299,7 +299,7 @@ Topic `prompts` (list). A row never contains a secret.
 -> {"t":"cmd","id":"c10","do":"prompt.cancel","args":{"id":"p7"}}
 ```
 
-Kinds: `auth` (polkit and the keyring, one sheet: `requester` names the process asking, 3.5, 3.5a), `wifi.passphrase` (`network`, `name`, `note`), `bt.confirm` (`device`,
+Kinds: `auth` (polkit, the keyring and GnuPG, one sheet: `requester` names the process asking, 3.5, 3.5a, 3.5c), `wifi.passphrase` (`network`, `name`, `note`), `bt.confirm` (`device`,
 `name`, `code`), `bt.pin`, `bt.passkey`, `bt.passkey_shown` (`code`, `entered`), `bt.pin_shown`
 (`code`), `files.archive_password` (`archive`, `name`; owned by `files` while browsing or
 unpacking, by `fileops` for an extract job, then with the job's `window`; `phase` asking/checking,
@@ -322,6 +322,7 @@ What happens when there is no ui, or it goes away:
 | `wifi.passphrase` | iwd gets `Canceled "not now"` | same, unless `wifi` is in `ui.shown` | ask canceled, join fails (closing the panel cancels) |
 | `bt.*` | `Canceled "the panel closed"`; pairing only starts from a ui command anyway | same unless `bluetooth` shown | prompt canceled, `CancelPairing` |
 | `auth` | wait 10 s for a ui (it may be restarting), then reply `Cancelled` to polkitd **before PAM starts**, so faillock does not count it | the sheet is its own surface; it shows | if PAM has not asked yet: cancel (free). If it has: keep the conversation 30 s for a ui to come back (the prompt is in its snapshot); after that cancel, which counts as one failed login. Logged loudly |
+| `auth` from `gnupg` | `pinentry.begin` is refused, so another pinentry asks | the sheet is its own surface; it shows | kept 30 s for a ui to come back, then the ask is canceled |
 
 The PAM conversation (polkit helper) starts only once a ui is connected. Requests queue in the list
 in arrival order; the ui shows the first.
@@ -2520,6 +2521,28 @@ placeholder. Nothing runs while the list is empty.
   `chosen` when there is a choice. The password reaches gnome-keyring only through gcr's secret exchange.
   `prompt.cancel` answers "no".
 - State topic `keyring {prompter: "observing"|"ours"|"waiting"}`. Acts only where it may.
+
+### 3.5c `pinentry`
+GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinentry). No topic.
+- Commands, from a ctl client and with an id only (`denied` / `bad_request` otherwise):
+  - `pinentry.begin {pid: i|null}` → `{}`: opens the caller's session, or replaces it. `pid` is
+    the process gpg-agent works for. `unavailable` with no ui, `denied` where core may not act.
+  - `pinentry.ask {kind: "passphrase"|"confirm"|"message", description, prompt, error, ok, cancel,
+    new: b, refusable: b, pid}` (text or null) → when the user answers, with no timeout: `{text}` for a
+    passphrase, else `{}`. `canceled` when dismissed, `denied` when refused. `bad_request` with no session, for an
+    unknown kind, or while one is pending.
+  - `pinentry.done {}` → `{}`: takes the session's row away and cancels a pending ask. The session
+    stays. It ends with the caller's connection, which takes the row too.
+- Prompts kind `auth` with `source: "gnupg"`, `purpose` (`passphrase`, `pin`, `new`, `confirm` or
+  `message`), `message` (the description, up to 1000 letters, with its line breaks),
+  `requester` (or null), `continue`/`cancel` labels (or null), `phase` (`asking`, or `checking`
+  from an answer until the next ask), `ask {echo: false, new}` (null for a confirm or message,
+  which have `confirm: true`), `error` and `failed` (rises when a passphrase is asked again with
+  an error). The caller's text is shown as plain text: control and bidi characters are dropped
+  and lengths capped.
+- `prompt.answer {id, text}`: `text` for a passphrase, one line, not empty unless `ask.new`
+  (`bad_request` otherwise); ignored for a confirm or message. `prompt.cancel {id, refused}` also puts a
+  `checking` row away; `refused: true` is the No of a `refusable` confirm.
 
 ### 3.6 `wifi`
 - Owns: iwd object manager on the system bus; the iwd Agent at `/com/marslinux/shell/wifi_agent`

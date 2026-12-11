@@ -47,6 +47,7 @@ use mars_core_lock::modules::lock;
 use mars_core_media::modules::media;
 use mars_core_notify::modules::notify;
 use mars_core_osd::modules::osd;
+use mars_core_pinentry::modules::pinentry;
 use mars_core_pointer::modules::pointer;
 use mars_core_polkit::modules::polkit;
 use mars_core_portal::modules::portal;
@@ -145,14 +146,21 @@ fn every_module(quieters: &Quieters) -> Vec<Arc<dyn Module>> {
         Arc::new(fingerprint::Fingerprint),
         Arc::new(launch::Launch),
         Arc::new(spawn::Spawn),
-        Arc::new(polkit::Polkit),
-        Arc::new(keyring::Keyring),
         Arc::new(welcome::Welcome),
     ];
+    modules.extend(prompt_modules());
     modules.extend(surface_modules());
     modules.extend(machine_modules());
     modules.extend(file_modules());
     modules
+}
+
+fn prompt_modules() -> Vec<Arc<dyn Module>> {
+    vec![
+        Arc::new(polkit::Polkit),
+        Arc::new(keyring::Keyring),
+        Arc::new(pinentry::Pinentry),
+    ]
 }
 
 fn surface_modules() -> Vec<Arc<dyn Module>> {

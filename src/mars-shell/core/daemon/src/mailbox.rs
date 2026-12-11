@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::future::{self, Future};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -168,8 +169,22 @@ impl Reply {
         )
     }
 
-    fn wanted(&self) -> bool {
+    #[must_use]
+    pub fn wanted(&self) -> bool {
         self.slot.is_some()
+    }
+
+    pub fn caller_gone(&self) -> impl Future<Output = ()> + Send + use<> {
+        let caller = self.slot.as_ref().and_then(|slot| match &lock(&slot.0).to {
+            Some(Dest::Client(out, _)) => Some(Arc::clone(out)),
+            Some(Dest::Local(_)) | None => None,
+        });
+        async move {
+            match caller {
+                Some(out) => out.closed().await,
+                None => future::pending().await,
+            }
+        }
     }
 
     fn arm(&self, after: Duration) {

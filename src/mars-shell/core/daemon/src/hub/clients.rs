@@ -262,6 +262,19 @@ mod tests {
         assert!(!*subscribed.borrow_and_update());
     }
 
+    #[tokio::test]
+    async fn a_reply_hears_its_caller_leave_even_when_it_already_has() {
+        let hub = hub();
+        let (client, out) = hub.add_client(Role::Ctl);
+        let reply = Reply::to(&out, Some("c1".to_string()));
+        let gone = reply.caller_gone();
+        let early = tokio::time::timeout(Duration::from_millis(20), reply.caller_gone()).await;
+        assert!(early.is_err());
+        hub.drop_client(client);
+        gone.await;
+        reply.caller_gone().await;
+    }
+
     #[test]
     fn an_unknown_topic_has_nothing_to_watch() {
         assert!(hub().subscribed("nothing").is_none());

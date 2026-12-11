@@ -429,6 +429,10 @@ The authentication agent; its own CONTEXT.md.
 
 gnome-keyring's password prompter, drawn by the polkit sheet; its own CONTEXT.md.
 
+## pinentry (pinentry/, INTERFACE 3.5c)
+
+GnuPG's passphrases, drawn by the polkit sheet; its own CONTEXT.md.
+
 ## about (about/, its own CONTEXT.md, INTERFACE 3.25a)
 
 What Settings > About shows, read only when the page asks: no topic, nothing at start.

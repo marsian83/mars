@@ -1079,6 +1079,7 @@ dependencies = [
  "mars-core-media",
  "mars-core-notify",
  "mars-core-osd",
+ "mars-core-pinentry",
  "mars-core-pointer",
  "mars-core-polkit",
  "mars-core-portal",
@@ -1923,6 +1924,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-core-pinentry"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "mars-core-pointer"
 version = "0.1.0"
 dependencies = [
@@ -2371,6 +2386,15 @@ dependencies = [
  "png",
  "thiserror",
  "zune-jpeg",
+]
+
+[[package]]
+name = "mars-pinentry"
+version = "0.1.0"
+dependencies = [
+ "mars-core-proto",
+ "rustix",
+ "serde_json",
 ]
 
 [[package]]
