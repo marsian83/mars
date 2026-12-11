@@ -95,15 +95,19 @@ const UNNAMED: &str = "Calendar";
 pub(super) fn link(text: &str) -> Option<String> {
     static LINK: OnceLock<Regex> = OnceLock::new();
     let link_pattern = LINK.get_or_init(|| {
-        Regex::new(r"^(?:https?|webcal)://\S+$").expect("the link pattern is a valid regex")
+        Regex::new(r"^(?:https?|webcals?)://\S+$").expect("the link pattern is a valid regex")
     });
     let text = py::strip(text);
-    link_pattern
-        .is_match(text)
-        .then(|| match text.strip_prefix("webcal://") {
-            Some(rest) => format!("https://{rest}"),
-            None => text.to_string(),
-        })
+    if !link_pattern.is_match(text) {
+        return None;
+    }
+    let web_address = text
+        .strip_prefix("webcal://")
+        .or_else(|| text.strip_prefix("webcals://"));
+    Some(match web_address {
+        Some(rest) => format!("https://{rest}"),
+        None => text.to_string(),
+    })
 }
 
 #[must_use]
@@ -148,4 +152,23 @@ pub(super) fn config_text(calendars: &[Calendar]) -> String {
         text.push('\n');
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webcal_and_webcals_links_are_read_as_https() {
+        assert_eq!(
+            link(" webcal://example.org/a.ics ").as_deref(),
+            Some("https://example.org/a.ics")
+        );
+        assert_eq!(
+            link("webcals://example.org/a.ics").as_deref(),
+            Some("https://example.org/a.ics")
+        );
+        assert_eq!(link("webcal:example.org/a.ics"), None);
+        assert_eq!(link("ftp://example.org/a.ics"), None);
+    }
 }

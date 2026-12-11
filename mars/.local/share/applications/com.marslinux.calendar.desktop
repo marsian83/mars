@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+GenericName=Calendar
+Comment=Subscribe to a calendar link
+Exec=mars-shell open calendar %u
+Icon=x-office-calendar
+Terminal=false
+Categories=Office;Calendar;
+MimeType=x-scheme-handler/webcal;x-scheme-handler/webcals;
+NoDisplay=true
+StartupNotify=false

@@ -94,7 +94,7 @@ Popover {
     }
     function linkOf(text: string): string {
         const t = text.trim()
-        return /^(https?|webcal):\/\/\S+$/.test(t) ? t : ""
+        return /^(https?|webcals?):\/\/\S+$/.test(t) ? t : ""
     }
     function addCalendar(): void {
         const url = linkOf(listPage.adder.text)
@@ -126,13 +126,26 @@ Popover {
         else if (listPage.adder.text === "")
             listPage.adder.text = clipboardLink()
     }
+    function askedLink(words: var): string {
+        const word = words.length > 0 ? String(words[0]) : ""
+        return linkOf(word.replace(/^[A-Za-z]+/, scheme => scheme.toLowerCase()))
+    }
+    function showAskedLink(words: var): void {
+        const link = askedLink(words)
+        if (link === "")
+            return
+        addError = ""
+        pages.enter("calendars")
+        listPage.adder.text = link
+    }
     function getLink(): void {
         Launch.call("spawn.open", { uri: googleSettings }, reply("google"))
         awaitingLink = true
         close()
     }
 
-    onOpening: {
+    onAgain: words => showAskedLink(words)
+    onOpening: words => {
         pages.startAt("main")
         if (today !== "")
             showToday()
@@ -142,6 +155,7 @@ Popover {
             if (url !== "")
                 openCalendars(url)
         }
+        showAskedLink(words)
     }
     onKeyPressed: event => {
         if (pages.current !== "main") {

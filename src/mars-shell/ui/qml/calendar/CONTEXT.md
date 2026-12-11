@@ -9,3 +9,8 @@ makes every line that depends on the clock (`calendar`, `calendar.list`,
 - Removing a calendar or cancelling a timer takes two clicks on its x; the first arms it for 3 s.
 - Keys: arrows a day or a week, Page Up and Down a month, Home today, Escape on the Calendars
   page goes back.
+- `open calendar LINK` (what a `webcal:` link runs): the Calendars page opens with a link that
+  passes `linkOf` in the field, whether the panel was closed, open on another page or on that
+  page already (the link replaces what was typed). A link that fails `linkOf` is ignored and the
+  panel opens as usual. The field isn't focused, so no key press adds it: only the Add button
+  or Enter after the user focuses the field does.

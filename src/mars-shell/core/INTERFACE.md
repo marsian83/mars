@@ -3331,7 +3331,10 @@ GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinent
 - Commands: `calendar.add {url}` (errors "Already added", "That link isn't a calendar", "Couldn't
   open that link"; least-used colour; name from `X-WR-CALNAME`), `calendar.remove {id}` (deletes its
   cache), `calendar.join {id}`, `calendar.refresh`. The clipboard prefill is read by the ui (it needs
-  a focused surface) and passed as `url`.
+  a focused surface) and passed as `url`. A `webcal://` or `webcals://` link is read as `https://`.
+- A `webcal:` or `webcals:` link anywhere goes by `com.marslinux.calendar.desktop` (`Exec=mars-shell
+  open calendar %u`, `NoDisplay`) to `ui.open {panel: "calendar", args: [link]}`: the panel shows
+  the Calendars page with the link in its field, and nothing is added until Add is pressed.
 - **Acting:** `calendar.add {url}`, `calendar.remove {id}` and
   `calendar.join {id, token?}` act (`--allow calendar`); add's errors come back as code `failed` with
   the panel's words; join opens the gathered event's own link (the ui's `link` is ignored) as

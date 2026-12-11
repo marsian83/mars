@@ -18,6 +18,14 @@ Facts the code can't show. INTERFACE.md 3.20. Goldens: `core/goldens/calendar.js
   blocking pool), and so does midnight. A folder that isn't there yet is looked for again
   each minute.
 
+## Subscribing from a link
+
+`com.marslinux.calendar.desktop` (hidden from the launcher) is the handler of
+`x-scheme-handler/webcal` and `webcals`, found through its `MimeType` like any app without an
+explicit default. Its `Exec` goes through the front door as `ui.open {panel: "calendar", args:
+[link]}`; core does nothing with the link until the panel sends `calendar.add`, which only a press
+of Add does: any page can open a `webcal:` link, so a click must never subscribe by itself.
+
 ## Topics
 
 - `calendar`: loading, today, the hero (day, weekday, "November · Week 46"), the next event,
