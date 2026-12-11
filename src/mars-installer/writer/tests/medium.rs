@@ -51,7 +51,7 @@ impl KeyPair {
         let secret = dir.join(format!("{name}.key"));
         let public = dir.join(format!("{name}.pub"));
         let status = Command::new("/usr/bin/minisign")
-            .args(["-G", "-W", "-f", "-p"])
+            .args(["-G", "-E", "-W", "-f", "-p"])
             .arg(&public)
             .arg("-s")
             .arg(&secret)
