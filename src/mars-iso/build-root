@@ -50,10 +50,12 @@ servers=$(grep -v '^[[:space:]]*\(#\|$\)' "$snapshot" || true)
 rm -rf "$probe"
 
 # The build's pacman.conf: [mars] above Arch's repositories, so a package both have comes from
-# Mars. Arch's databases are not signed, its packages are
+# Mars. Arch's databases are not signed, its packages are. Hooks come from the root only: pacman's
+# default HookDir is the builder's /etc/pacman.d/hooks, where a hook named as a package's would
+# replace the package's own
 {
   printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required' 'LocalFileSigLevel = Required' \
-    'ParallelDownloads = 5' '' '[mars]' 'SigLevel = Required' "Include = $mars_mirrorlist"
+    'ParallelDownloads = 5' "HookDir = $root/etc/pacman.d/hooks" '' '[mars]' 'SigLevel = Required' "Include = $mars_mirrorlist"
   for repo in core extra multilib; do
     printf '\n%s\n' "[$repo]" 'SigLevel = Required DatabaseOptional' "Include = $snapshot"
   done
