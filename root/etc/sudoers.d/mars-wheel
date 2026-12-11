@@ -1,0 +1,5 @@
+# From ~/stow/root (root/apply.sh installs it, and the mars-system package).
+# wheel is Mars's admin group (docs/PRIVILEGE-RULES.md): its members may run anything as root
+# with their own password. Arch ships this rule commented out in /etc/sudoers, so a machine the
+# installer set up had no admin at all.
+%wheel ALL=(ALL:ALL) ALL
