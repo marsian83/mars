@@ -6,7 +6,8 @@
 btrfs-progs dosfstools efibootmgr sbctl snapper
 # the boot splash and the disk passphrase prompt (src/mars-plymouth)
 plymouth
-# shrinking Windows beside Mars (ntfsresize)
-ntfs-3g
+# what the installer runs: arch-chroot into the disk it writes, Windows's EFI partition read
+# (mtools), its NTFS checked and shrunk (ntfsprogs) and mounted (ntfs-3g), an XFS Linux checked
+arch-install-scripts mtools ntfs-3g ntfsprogs xfsprogs
 # the web browser Mars starts with
 zen-browser-bin

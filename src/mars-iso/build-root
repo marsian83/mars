@@ -90,6 +90,12 @@ grep -qs '^[[:space:]]*Theme[[:space:]]*=[[:space:]]*mars[[:space:]]*$' "$root/e
 [ -f "$root/etc/mkinitcpio.conf.d/00-mars-installed.conf" ] ||
   die "the root has no /etc/mkinitcpio.conf.d/00-mars-installed.conf: mars-system is missing it"
 [ -x "$root/usr/bin/sudo" ] || die "the root has no sudo"
+# Every program the installer's engine runs, as its tool lists name them: a package that drops
+# one (as ntfs-3g did ntfsresize) shows here, not as an install that stops halfway
+engine=$src/src/mars-installer/engine/src
+missing=$(grep -hoE '"/usr/[^"]+"' "$engine/runner/tool_paths.rs" "$engine/live/tools.rs" | tr -d '"' | sort -u |
+  while read -r tool; do [ -e "$root$tool" ] || printf ' %s' "$tool"; done)
+[ -z "$missing" ] || die "the root lacks what the installer runs:$missing"
 
 [ -x "$root/usr/bin/zsh" ] || die "the root has no zsh"
 arch-chroot "$root" useradd -m -G wheel -s /usr/bin/zsh "$user"
