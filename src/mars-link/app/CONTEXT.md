@@ -183,25 +183,18 @@ surface, `FrameGate.kt` drops frames, `CameraChoice.kt` picks size, rate and rot
 
 ## The device's face (`backends/mars/Face.kt`)
 
-Laptops draw a linked device with its home-screen wallpaper: its colours always, a picture when
-the person picks one.
+Laptops draw a linked device in its home-screen wallpaper's colours, never its picture.
 - Colours: `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)` needs no permission and works for
   live wallpapers. `OnColorsChangedListener` (registered while the provider runs) is the only
   change signal: `ACTION_WALLPAPER_CHANGED` isn't delivered to manifest receivers.
-- Picture: since Android 13 only system apps, or apps with "All files access", can read the
-  wallpaper image, and an app asking for that just for this is refused by stores. So Settings has
-  "Show my wallpaper", off by default; turning it on opens the photo picker (no permission), and
-  turning it off deletes the copy. It stays as picked when the wallpaper changes.
-- The picture is the whole picked one, uncropped, 960 px on its long side, JPEG 85 (about
-  60-150 KB); the laptop crops it to the shape it draws, so one picture serves both
-  orientations. Kept in `filesDir/face.jpg` with its hash in preferences, so a link opening
-  costs nothing.
-- Packets: `mars.face` (device → laptop, on every link and colour change):
-  `{"colours": ["#rrggbb", ...up to 3], "picture": HASH}` (no `picture` when not shown). The
-  laptop answers `mars.face.ask {"picture": HASH}` only for a hash it hasn't saved, and the
-  device sends `mars.face.picture {"picture": HASH, "jpeg": base64}`. HASH is the first 8 bytes
-  of the JPEG's SHA-256, lowercase hex; the laptop refuses a picture over 512 KiB, not a JPEG,
-  or not matching the hash it was told.
+- Some phones answer null (seen on a Galaxy S26 Ultra, Android 17); the device then sends its
+  system palette, `system_accent1_500`, `accent2_500` and `accent3_300` (Android 12+), which the
+  system derives from the wallpaper and any app may read.
+- No picture: since Android 14 reading the wallpaper image needs All files access or a system
+  permission (checked in `WallpaperManagerService`, Android 16 and One UI 8.5), and the person
+  chose no extra permission and no re-picking a photo after every wallpaper change.
+- Packet: `mars.face` (device → laptop, on every link and colour change):
+  `{"colours": ["#rrggbb", ...up to 3]}`.
 
 ## Device info (`backends/mars/info/`)
 
