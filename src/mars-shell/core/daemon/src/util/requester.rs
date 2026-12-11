@@ -2,10 +2,12 @@ use serde_json::{Value, json};
 use tokio::fs;
 
 use crate::util::desktop;
+use crate::util::file_chooser::AskingApp;
 use crate::util::unit_name::{app_identifier, shorter_guesses};
 
 const APP_UNIT_PREFIX: &str = "app-";
 const APP_UNIT_SUFFIXES: [&str; 2] = [".scope", ".service"];
+const INBOX_DAEMON_UNIT: &str = "mars-inbox@";
 const ARGUMENT_END: char = '\0';
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,7 +29,7 @@ impl Requester {
         let cgroup = fs::read_to_string(format!("{proc_dir}/cgroup"))
             .await
             .unwrap_or_default();
-        let app = app_unit(&cgroup).and_then(installed_app);
+        let app = app_in(&cgroup);
         Some(Requester {
             app: app.as_ref().map(|app| app.name.clone()),
             icon: app.and_then(|app| app.icon),
@@ -46,9 +48,31 @@ impl Requester {
     }
 }
 
+fn app_in(cgroup: &str) -> Option<AskingApp> {
+    if let Some(app) = app_unit(cgroup).and_then(installed_app) {
+        return Some(AskingApp {
+            id: None,
+            name: app.name,
+            icon: app.icon,
+        });
+    }
+    is_inbox_daemon(cgroup).then(AskingApp::inbox)
+}
+
+fn units(cgroup: &str) -> impl Iterator<Item = &str> {
+    cgroup
+        .lines()
+        .find_map(|line| line.strip_prefix("0::"))
+        .unwrap_or_default()
+        .rsplit('/')
+}
+
+fn is_inbox_daemon(cgroup: &str) -> bool {
+    units(cgroup).any(|unit| unit.starts_with(INBOX_DAEMON_UNIT))
+}
+
 fn app_unit(cgroup: &str) -> Option<&str> {
-    let path = cgroup.lines().find_map(|line| line.strip_prefix("0::"))?;
-    path.rsplit('/').find(|unit| {
+    units(cgroup).find(|unit| {
         unit.starts_with(APP_UNIT_PREFIX)
             && APP_UNIT_SUFFIXES
                 .iter()
@@ -83,6 +107,13 @@ mod tests {
         let service = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-mars\\x2dinbox.slice/mars-inbox.service\n";
         assert_eq!(app_unit(service), None);
         assert_eq!(app_unit("0::/system.slice/udisks2.service\n"), None);
+    }
+
+    #[test]
+    fn what_an_inbox_daemon_runs_is_the_inboxs() {
+        let daemon = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-mars\\x2dinbox.slice/mars-inbox@whatsapp.service\n";
+        assert_eq!(app_in(daemon), Some(AskingApp::inbox()));
+        assert_eq!(app_in("0::/system.slice/udisks2.service\n"), None);
     }
 
     #[test]
