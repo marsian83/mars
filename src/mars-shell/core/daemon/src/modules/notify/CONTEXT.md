@@ -82,7 +82,8 @@ is what lets `tests.rs` drive the timing with made-up instants.
   or it would ask about pausing Slack. Nothing reads the hold, so it is not published.
 - The same hold, from the `arrangement` topic: while `mirroring` and
   `choices.quiet_while_mirroring` are both true (a screen shown to others).
-- The history keeps 50; the oldest is closed with reason 2.
+- The history keeps 50; the oldest is closed with reason 1 (expired): nobody dismissed it, and
+  senders undo things on a dismissal.
 
 ## Inline reply (KDE's convention, not in the specification)
 

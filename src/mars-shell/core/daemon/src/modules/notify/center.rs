@@ -133,7 +133,7 @@ impl Center {
             self.history_newest_first.insert(0, note.clone());
             let kept = HISTORY_MAX.min(self.history_newest_first.len());
             for gone in self.history_newest_first.split_off(kept) {
-                self.closed(gone.id, CloseReason::Dismissed, out);
+                self.closed(gone.id, CloseReason::Expired, out);
             }
         }
         let quiet = self.dnd || self.holding_new_notes;

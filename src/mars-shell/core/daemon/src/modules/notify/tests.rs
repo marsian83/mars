@@ -359,7 +359,7 @@ fn the_history_keeps_50_and_closes_the_oldest() {
         out,
         [Out::Closed {
             id: first,
-            reason: CloseReason::Dismissed
+            reason: CloseReason::Expired
         }]
     );
     assert_eq!(c.history_newest_first.len(), HISTORY_MAX);
