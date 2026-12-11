@@ -5,7 +5,9 @@
 # installer, which always waits on tty2. A kernel started directly, outside the signed boot image
 # (the VM tests), can ask for the text installer first: mars.installer=text switches to tty2.
 # The system image's own boot-time jobs for an installed disk (undo, swap) are masked: the live
-# system has no disk swap.
+# system has no disk swap. So is systemd-firstboot: every live start is a first boot (the image's
+# machine-id is "uninitialized"), and its questions would stop the start on the console; the
+# installer asks them, and writes the answers to the disk it installs.
 set -eu
 normal=$1
 early=$2
@@ -41,6 +43,7 @@ esac
 # tty2 is the text installer's: no login prompt there
 mask getty@tty2.service
 mask autovt@tty2.service
+mask systemd-firstboot.service
 
 for unit in mars-undo-mark.service mars-undo-check.service mars-undo-after.service mars-undo-sleep.service; do
   mask "$unit"
