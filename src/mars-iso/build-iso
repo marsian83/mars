@@ -373,7 +373,7 @@ bios_cfg=$(bsdtar -xOf "$iso" boot/syslinux/syslinux.cfg)
 [ "$bios_cfg" = "$(cat "$profile/syslinux/syslinux.cfg")" ] || die "BIOS's screen is not boot-entries' syslinux.cfg"
 bsdtar -tf "$iso" boot/syslinux/isolinux.bin >/dev/null 2>&1 || die "the ISO lost syslinux's BIOS loader"
 check=$(mktemp -d)
-on_exit 'umount "$check/esp" 2>/dev/null; umount "$check/iso" 2>/dev/null; rm -rf "$check"'
+on_exit 'umount "$check/iso" 2>/dev/null; rm -rf "$check"'
 install -d "$check/iso" "$check/esp" "$check/result"
 mount -o loop,ro "$iso" "$check/iso"
 "$bin/mars-installd" verify-medium "$check/iso/$install_dir" "$check/result" ||
@@ -418,17 +418,21 @@ bad_names=$(cd "$check/iso" && find . -name '*[:*?"<>|\\]*' -printf '%P\n')
 [ -z "$bad_names" ] || die "names FAT refuses: $bad_names"
 twins=$(cd "$check/iso" && find . -printf '%P\n' | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort | uniq -d)
 [ -z "$twins" ] || die "names FAT can't tell apart (they differ only in case): $twins"
-# The EFI partition is the ISO's MBR partition of type EF, mounted in place
+# The EFI partition is the ISO's MBR partition of type EF, mounted in place through a loop device
+# of its own bounds (mount's loop option refuses one that overlaps the ISO's, mounted above)
 esp_start=
 for slot in 0 1 2 3; do
   type=$(od -An -tu1 -j $((446 + 16 * slot + 4)) -N1 "$iso" | tr -d ' ')
   if [ "$type" = 239 ]; then
     esp_start=$(od -An -tu4 --endian=little -j $((446 + 16 * slot + 8)) -N4 "$iso" | tr -d ' ')
+    esp_sectors=$(od -An -tu4 --endian=little -j $((446 + 16 * slot + 12)) -N4 "$iso" | tr -d ' ')
     break
   fi
 done
 [ -n "$esp_start" ] || die "the ISO has no EFI partition"
-mount -t vfat -o loop,ro,offset=$((esp_start * 512)) "$iso" "$check/esp"
+esp_dev=$(losetup --find --show --read-only --offset $((esp_start * 512)) --sizelimit $((esp_sectors * 512)) "$iso")
+on_exit 'umount "$check/esp" 2>/dev/null; losetup -d "$esp_dev"'
+mount -t vfat -o ro "$esp_dev" "$check/esp"
 esp_files=$(cd "$check/esp" && find . -type f -printf '%P\n' | listing)
 [ "$esp_files" = "efi/boot/bootx64.efi efi/boot/grubx64.efi efi/boot/mmx64.efi mok.cer" ] ||
   die "the EFI partition holds other files than the loaders: $esp_files"
