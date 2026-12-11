@@ -100,9 +100,18 @@ impl<R: Requested> WindowProcess<R> {
     }
 
     pub fn start(&mut self, ctx: &Ctx, token: Option<&str>) -> Result<(), CmdError> {
-        self.ready = false;
         let window = self.window;
-        match Watched::started(ctx, window.app, window.desktop_id, token) {
+        self.starts(Watched::started(ctx, window.app, window.desktop_id, token))
+    }
+
+    pub fn start_hidden(&mut self, ctx: &Ctx) -> Result<(), CmdError> {
+        let window = self.window;
+        self.starts(Watched::started_hidden(ctx, window.app, window.desktop_id))
+    }
+
+    fn starts(&mut self, started: Result<Watched, CmdError>) -> Result<(), CmdError> {
+        self.ready = false;
+        match started {
             Ok(started) => {
                 self.watched = Some(started);
                 self.starting = true;

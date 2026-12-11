@@ -9,7 +9,9 @@ The picture and PDF viewer's window process (INTERFACE 3.1q.1). Facts the code c
 - The viewer is warm-started when the explorer's process becomes ready, because opening a
   picture from Files is the common way in and a cold start is slow under load. The module
   follows the `explorer` topic and acts on the false-to-true change of `ready` only; acting on
-  every state would start it again each time it quits.
+  every state would start it again each time it quits. A core restart is such a change too, so
+  the warm start is `start_hidden`: its scope is noted `Intent::NoWindow`, or the launch module
+  would draw a launch card for a window that isn't coming.
 - The window process quits on its own when it has no window and Files isn't running. A warm
   start therefore costs nothing once Files closes.
 - Paths are cleaned with `drives::uri_path::absolute_path`, as the explorer's are, so a path

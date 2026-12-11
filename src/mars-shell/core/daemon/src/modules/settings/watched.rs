@@ -13,7 +13,7 @@ use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::options::Profile;
 use crate::util::app_scope;
-use crate::util::app_scope::AppScope;
+use crate::util::app_scope::{AppScope, Intent, UnitLaunch};
 use crate::util::child_env::child_env;
 use crate::util::user_manager::{JobError, UserManager};
 use crate::util::{self, xdg};
@@ -50,6 +50,19 @@ impl Watched {
         desktop_id: &str,
         token: Option<&str>,
     ) -> Result<Watched, CmdError> {
+        Self::spawned(ctx, app, token, window_scope(desktop_id))
+    }
+
+    pub fn started_hidden(ctx: &Ctx, app: &str, desktop_id: &str) -> Result<Watched, CmdError> {
+        Self::spawned(ctx, app, None, hidden_scope(desktop_id))
+    }
+
+    fn spawned(
+        ctx: &Ctx,
+        app: &str,
+        token: Option<&str>,
+        scope: AppScope,
+    ) -> Result<Watched, CmdError> {
         let profile = match ctx.opts.profile {
             Profile::Live => "live",
             Profile::Dev | Profile::Test => "dev",
@@ -64,12 +77,13 @@ impl Watched {
             .current_dir(xdg::home());
         child_env(&mut command, token);
         let child = util::spawn_in_own_session(command).map_err(|error| {
+            let _forgotten = app_scope::take_launch(&scope.unit);
             log::warn!("{PROGRAM}: {error}");
             CmdError::new("failed", format!("{PROGRAM}: {error}"))
         })?;
         log::info!("{app} started (pid {:?})", child.id());
         if let Some(pid) = child.id() {
-            ctx.spawn(into_app_scope(window_scope(desktop_id), pid));
+            ctx.spawn(into_app_scope(scope, pid));
         }
         Ok(Watched::Child(child))
     }
@@ -138,6 +152,16 @@ fn window_scope(desktop_id: &str) -> AppScope {
     }
 }
 
+fn hidden_scope(desktop_id: &str) -> AppScope {
+    let scope = window_scope(desktop_id);
+    let hidden = UnitLaunch {
+        intent: Some(Intent::NoWindow),
+        from: None,
+    };
+    app_scope::set_launch(&scope.unit, hidden);
+    scope
+}
+
 async fn into_app_scope(scope: AppScope, pid: u32) {
     let moved = match UserManager::shared().await {
         Ok(manager) => {
@@ -148,6 +172,24 @@ async fn into_app_scope(scope: AppScope, pid: u32) {
         Err(error) => Err(JobError::from(error)),
     };
     if let Err(error) = moved {
+        let _forgotten = app_scope::take_launch(&scope.unit);
         log::warn!("pid {pid} not moved to {}: {error}", scope.unit);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_hidden_start_says_that_no_window_is_coming() {
+        let desktop_id = "com.marslinux.viewer.desktop";
+        let shown = window_scope(desktop_id);
+        assert_eq!(app_scope::take_launch(&shown.unit), None);
+        let hidden = hidden_scope(desktop_id);
+        assert_eq!(
+            app_scope::take_launch(&hidden.unit).and_then(|launch| launch.intent),
+            Some(Intent::NoWindow)
+        );
     }
 }

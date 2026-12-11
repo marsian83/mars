@@ -88,7 +88,7 @@ impl Process {
         let became_ready = ready && !self.explorer_ready;
         self.explorer_ready = ready;
         if became_ready && !self.window.running(ctx) {
-            if let Err(error) = self.window.start(ctx, None) {
+            if let Err(error) = self.window.start_hidden(ctx) {
                 log::warn!("viewer: warm start: {}", error.msg);
             }
             self.publish(ctx);
