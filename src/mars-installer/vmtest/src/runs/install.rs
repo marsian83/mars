@@ -77,6 +77,7 @@ pub(crate) fn run(
         INSTALL_LIMIT,
         &mut |_| Ok(false),
     )?;
+    live.keep_install_log(&run.logs.join("install.log"))?;
     if !installed(stop, case.error, &mut findings) {
         return Ok(findings);
     }

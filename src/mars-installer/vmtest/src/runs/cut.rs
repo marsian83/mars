@@ -305,6 +305,7 @@ fn act(
                 INSTALL_LIMIT,
                 &mut |_| Ok(false),
             )?;
+            again.keep_install_log(&run.logs.join("install-again.log"))?;
             if !installed(stop, None, findings) {
                 return Ok(());
             }

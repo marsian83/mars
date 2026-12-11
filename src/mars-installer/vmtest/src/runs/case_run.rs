@@ -45,6 +45,8 @@ pub(crate) const AGENT_WAIT: Duration = Duration::from_mins(10);
 const ENGINE_WAIT: Duration = Duration::from_mins(5);
 const SCAN_WAIT: Duration = Duration::from_mins(10);
 const POWER_OFF_WAIT: Duration = Duration::from_mins(3);
+const QUICK_COMMAND: Duration = Duration::from_secs(30);
+const GUEST_INSTALL_LOG: &str = "/run/mars-install/engine/install.log";
 const ENGINE_READY_TOOL: &str = "/usr/lib/mars-vmtest/engine-ready";
 const TPM_STATE: &str = "tpm";
 const MOK_CERTIFICATE: &str = "mok.cer";
@@ -341,9 +343,18 @@ impl LiveSession {
         self.engine.scan.clone().context("the engine sent no scan")
     }
 
+    pub(crate) fn keep_install_log(&mut self, kept: &Path) -> anyhow::Result<()> {
+        let log = self
+            .agent
+            .output(&format!("cat {GUEST_INSTALL_LOG}"), QUICK_COMMAND)
+            .unwrap_or_else(|error| format!("the guest's install log wasn't read: {error:#}\n"));
+        fs::write(kept, log)?;
+        Ok(())
+    }
+
     pub(crate) fn power_off(mut self) -> anyhow::Result<()> {
         self.agent
-            .output("systemctl poweroff --no-block", Duration::from_secs(30))?;
+            .output("systemctl poweroff --no-block", QUICK_COMMAND)?;
         if !self.machine.wait_for_exit(POWER_OFF_WAIT)? {
             anyhow::bail!("the live system didn't power off within {POWER_OFF_WAIT:?}");
         }
