@@ -1,6 +1,7 @@
 // Keyboard focus held on a card while its window is on the way.
 #include "focus.hpp"
 #include "hooks.hpp"
+#include "scroll.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -18,6 +19,11 @@ void focusWindow(const PHLWINDOW& w) {
     g_focusing = true;
     Desktop::focusState()->rawWindowFocus(w, Desktop::FOCUS_REASON_OTHER);
     g_focusing = false;
+}
+
+SP<SCard> cardWithFocus() {
+    const auto CARD = g_hold.card.lock();
+    return CARD && !CARD->claimed && !CARD->leaveAt ? CARD : nullptr;
 }
 
 void stopHold() {
@@ -60,6 +66,7 @@ void takeFocus() {
     if (Desktop::focusState()->window())
         return retryHoldIn(RETRY_MS);
     g_hold.takenAt = Time::steadyNow();
+    scrollIntoView(CARD);
     setCloseHook(true);
     if (!WAS_TAKEN)
         showFocus(*CARD, true, sinceMs(CARD->bornAt, *g_hold.takenAt) < 1);
@@ -101,14 +108,26 @@ void holdFocus(const SP<SCard>& card) {
     takeFocus();
 }
 
-void letFocusGo(const SP<SCard>& card, bool restore) {
+PHLWINDOW endHold(const SP<SCard>& card) {
     if (!card || g_hold.card.lock() != card)
-        return;
-    const auto PREV  = g_hold.previous.lock();
-    const bool TAKEN = g_hold.takenAt.has_value();
+        return nullptr;
+    const auto PREV = g_hold.takenAt ? g_hold.previous.lock() : nullptr;
     stopHold();
-    if (restore && TAKEN && !Desktop::focusState()->window() && validMapped(PREV) && PREV->m_workspace && PREV->m_workspace->visible())
-        focusWindow(PREV);
+    return PREV;
+}
+
+void giveFocusBack(const PHLWINDOW& w) {
+    if (!Desktop::focusState()->window() && validMapped(w) && w->m_workspace && w->m_workspace->visible())
+        focusWindow(w);
+}
+
+void letFocusGo(const SP<SCard>& card, bool restore) {
+    if (const auto PREV = endHold(card); PREV && restore)
+        giveFocusBack(PREV);
+}
+
+void giveFocusBackLater(const PHLWINDOW& w) {
+    g_focusBack = g_pEventLoopManager->doLaterLock([WEAK = PHLWINDOWREF{w}] { giveFocusBack(WEAK.lock()); });
 }
 
 }

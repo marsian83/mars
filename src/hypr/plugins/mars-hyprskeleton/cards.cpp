@@ -14,23 +14,36 @@ bool gliding(const SCard& c, const Time::steady_tp& now) {
     return c.boxAt && sinceMs(*c.boxAt, now) < glideMs();
 }
 
+bool sliding(const SCard& c) {
+    return c.slidePos->isBeingAnimated() || c.slideSize->isBeingAnimated();
+}
+
+CBox slidBox(const SCard& c) {
+    return sliding(c) ? CBox{c.slidePos->value(), c.slideSize->value()} : c.box;
+}
+
 CBox shownBox(const SCard& c, const Time::steady_tp& now) {
     if (!gliding(c, now) || c.box.empty())
-        return c.box;
+        return slidBox(c);
     const double K = spring(FEEL_FIT, sinceMs(*c.boxAt, now));
     const auto&  A = c.boxFrom;
-    const auto&  B = c.box;
+    const auto   B = slidBox(c);
     return {A.x + (B.x - A.x) * K, A.y + (B.y - A.y) * K, std::max(1.0, A.w + (B.w - A.w) * K), std::max(1.0, A.h + (B.h - A.h) * K)};
+}
+
+CBox around(const CBox& a, const CBox& b) {
+    const double X0 = std::min(a.x, b.x), Y0 = std::min(a.y, b.y);
+    return {X0, Y0, std::max(a.x + a.w, b.x + b.w) - X0, std::max(a.y + a.h, b.y + b.h) - Y0};
 }
 
 void damageCard(const SCard& c) {
     if (c.box.empty())
         return;
-    CBox b = c.box.copy().expand(std::ceil(c.box.w * 0.02) + 4);
+    const auto AT = sliding(c) ? around(c.box, slidBox(c)) : c.box;
+    CBox       b  = AT.copy().expand(std::ceil(AT.w * 0.02) + 4);
     if (gliding(c, Time::steadyNow())) {
-        const double X0 = std::min(c.box.x, c.boxFrom.x), Y0 = std::min(c.box.y, c.boxFrom.y);
-        const double X1 = std::max(c.box.x + c.box.w, c.boxFrom.x + c.boxFrom.w), Y1 = std::max(c.box.y + c.box.h, c.boxFrom.y + c.boxFrom.h);
-        b                = CBox{X0, Y0, X1 - X0, Y1 - Y0}.expand(std::ceil(std::max(X1 - X0, Y1 - Y0) * 0.05) + 4);
+        b = around(AT, c.boxFrom);
+        b.expand(std::ceil(std::max(b.w, b.h) * 0.05) + 4);
     }
     if (const auto WS = c.workspace.lock(); WS && WS->m_renderOffset)
         b.translate(WS->m_renderOffset->value());
@@ -49,6 +62,25 @@ void moveCard(SCard& c, const CBox& to) {
     c.box = to;
     damageCard(c);
     ensureStageListener();
+}
+
+void slideCard(SCard& c, const CBox& to) {
+    const bool SHOWN = !c.box.empty() && c.bornAt != Time::steady_tp{};
+    damageCard(c);
+    *c.slidePos  = to.pos();
+    *c.slideSize = to.size();
+    c.box        = to;
+    if (!SHOWN)
+        return endSlide(c);
+    damageCard(c);
+    ensureStageListener();
+}
+
+void endSlide(SCard& c) {
+    damageCard(c);
+    c.slidePos->warp();
+    c.slideSize->warp();
+    damageCard(c);
 }
 
 void growFrom(SCard& c, const CBox& from) {
@@ -94,7 +126,7 @@ double handoffAlpha(const SCard& c) {
 bool animating(const SCard& c, const Time::steady_tp& now) {
     static const double ARRIVE_MS  = std::max(settleMs(FEEL_ENTER), settleMs(FEEL_FADE));
     static const double CAPTION_MS = settleMs(FEEL_FADE);
-    if (c.leaveAt || c.claimed || c.focus->isBeingAnimated() || gliding(c, now))
+    if (c.leaveAt || c.claimed || c.focus->isBeingAnimated() || sliding(c) || gliding(c, now))
         return true;
     if (sinceMs(c.bornAt, now) < ARRIVE_MS)
         return true;
@@ -175,6 +207,7 @@ void afterFrame() {
                 setHook(g_commitWindowHook, false);
                 setHook(g_predictSizeHook, false);
                 setHook(g_readRulesHook, false);
+                setHook(g_scrollingNewTargetHook, false);
             }
         });
 }

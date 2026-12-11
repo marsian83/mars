@@ -15,6 +15,7 @@ struct SRuleEngines : Desktop::Rule::IRule {
 
 struct SStaticRules {
     std::optional<bool>                  floating, fullscreen, maximize, pseudo, center;
+    std::optional<float>                 columnWidth;
     std::optional<int>                   fullscreenInternal, fullscreenClient;
     std::optional<Math::SExpressionVec2> size, position;
     std::string                          monitor, workspace, group;
@@ -73,6 +74,13 @@ bool applyEffect(SStaticRules& s, const Desktop::Rule::SWindowRuleEffect& e) {
         case WINDOW_RULE_EFFECT_MONITOR: return readEffect(e, s.monitor);
         case WINDOW_RULE_EFFECT_WORKSPACE: return readEffect(e, s.workspace);
         case WINDOW_RULE_EFFECT_GROUP: return readEffect(e, s.group);
+        case WINDOW_RULE_EFFECT_SCROLLING_WIDTH: {
+            float width = 0;
+            if (!readEffect(e, width))
+                return false;
+            s.columnWidth = width;
+            return true;
+        }
         case WINDOW_RULE_EFFECT_BORDER_SIZE:
         case WINDOW_RULE_EFFECT_DECORATE:
         case WINDOW_RULE_EFFECT_MIN_SIZE:
@@ -274,7 +282,7 @@ std::expected<SPlacement, std::string> placementFor(const std::string& appClass,
     if (!s.floating.value_or(false)) {
         if (s.pseudo.value_or(false))
             return std::unexpected("pseudo rule");
-        return SPlacement{};
+        return SPlacement{.columnWidth = s.columnWidth};
     }
     if (!walk.unsureShape.empty())
         return std::unexpected(walk.unsureShape);

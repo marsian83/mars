@@ -8,8 +8,8 @@ namespace mars_hyprskeleton {
 
 class CPlaceholder : public Layout::ITarget {
   public:
-    static SP<CPlaceholder> create(const std::string& token, const SP<SCard>& card) {
-        auto t    = SP<CPlaceholder>(new CPlaceholder(token, card));
+    static SP<CPlaceholder> create(const std::string& token, const SP<SCard>& card, std::optional<float> columnWidth) {
+        auto t    = SP<CPlaceholder>(new CPlaceholder(token, card, columnWidth));
         t->m_self = t;
         return t;
     }
@@ -43,9 +43,7 @@ class CPlaceholder : public Layout::ITarget {
     void damageEntire() override {
         ;
     }
-    void warpPositionSize() override {
-        ;
-    }
+    void warpPositionSize() override;
     void onUpdateSpace() override {
         ;
     }
@@ -59,16 +57,20 @@ class CPlaceholder : public Layout::ITarget {
     const CBox& box() const {
         return m_lastBox;
     }
+    std::optional<float> columnWidth() const {
+        return m_columnWidth;
+    }
     SP<SCard> card() const {
         return m_card.lock();
     }
 
   private:
-    CPlaceholder(std::string token, const SP<SCard>& card) : m_token(std::move(token)), m_card(card) {
+    CPlaceholder(std::string token, const SP<SCard>& card, std::optional<float> columnWidth) : m_token(std::move(token)), m_card(card), m_columnWidth(columnWidth) {
         ;
     }
     std::string m_token;
     WP<SCard>   m_card;
+    std::optional<float> m_columnWidth;
     bool        m_announced = false;
     CBox        m_lastBox;
 };

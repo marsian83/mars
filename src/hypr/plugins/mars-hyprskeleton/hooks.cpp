@@ -25,8 +25,11 @@ void onUpdateTiledAlgo(Layout::CAlgorithm* self, UP<Layout::ITiledAlgorithm>&& a
         for (const auto& r : g_reservations)
             if (r.target && r.target->space() && r.target->space()->algorithm().get() == self)
                 leaving.push_back(r.token);
-        for (const auto& t : leaving)
+        for (const auto& t : leaving) {
+            if (const auto BACK = endHold(find(t)->card.lock()))
+                giveFocusBackLater(BACK);
             drop(t, true);
+        }
     }
     reinterpret_cast<UpdateTiledAlgoFn>(g_updateTiledAlgoHook->m_original)(self, std::move(algo));
 }
@@ -135,6 +138,10 @@ void setHook(CFunctionHook* hook, bool on) {
     g_hooked[hook] = on ? hook->hook() : !hook->unhook();
 }
 
+bool hooked(CFunctionHook* hook) {
+    return hook && g_hooked[hook];
+}
+
 void setCloseHook(bool on) {
     setHook(g_closeWindowHook, on);
 }
@@ -148,6 +155,7 @@ void setHooks(bool cards, bool claims) {
         setHook(g_commitWindowHook, true);
         setHook(g_predictSizeHook, true);
         setHook(g_readRulesHook, true);
+        setHook(g_scrollingNewTargetHook, true);
     }
     if (cards && claims)
         return;
@@ -162,6 +170,7 @@ void setHooks(bool cards, bool claims) {
             setHook(g_commitWindowHook, false);
             setHook(g_predictSizeHook, false);
             setHook(g_readRulesHook, false);
+            setHook(g_scrollingNewTargetHook, false);
         }
     });
 }

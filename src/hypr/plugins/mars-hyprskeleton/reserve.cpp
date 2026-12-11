@@ -3,6 +3,7 @@
 #include "draw.hpp"
 #include "focus.hpp"
 #include "hooks.hpp"
+#include "scroll.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -34,11 +35,14 @@ void CPlaceholder::setPositionGlobal(const Layout::STargetBox& box, uint8_t flag
     m_announced = true;
     m_lastBox   = B;
     if (const auto CARD = m_card.lock()) {
-        damageCard(*CARD);
-        CARD->box       = B;
         CARD->workspace = m_space->workspace();
-        damageCard(*CARD);
+        slideCard(*CARD, B);
     }
+}
+
+void CPlaceholder::warpPositionSize() {
+    if (const auto CARD = m_card.lock())
+        endSlide(*CARD);
 }
 
 SReservation* find(const std::string& token) {
@@ -150,8 +154,8 @@ std::expected<SPlace, std::string> placeFor(const SLaunch& launch) {
         if (!BOX)
             return std::unexpected(BOX.error());
         place.floatBox = *BOX;
-    } else if (!isDwindle(WS->space()))
-        return std::unexpected("layout is not dwindle");
+    } else if (!isDwindle(WS->space()) && !isScrolling(WS->space()))
+        return std::unexpected("layout is neither dwindle nor scrolling");
     return place;
 }
 
@@ -174,6 +178,8 @@ void show(const std::string& token, const SPlace& place, bool delayed) {
         card->captionAt = Time::steadyNow();
     }
     Animation::mgr()->createAnimation(0.F, card->focus, Config::animationTree()->getAnimationPropertyConfig("border"), AVARDAMAGE_NONE);
+    Animation::mgr()->createAnimation(Vector2D{}, card->slidePos, Config::animationTree()->getAnimationPropertyConfig("windowsMove"), AVARDAMAGE_NONE);
+    Animation::mgr()->createAnimation(Vector2D{}, card->slideSize, Config::animationTree()->getAnimationPropertyConfig("windowsMove"), AVARDAMAGE_NONE);
     g_cards.push_back(card);
 
     const auto FOCUSED      = Desktop::focusState()->window();
@@ -190,10 +196,12 @@ void show(const std::string& token, const SPlace& place, bool delayed) {
         setHooks(true, true);
         post(std::format("reserved,{},{},floating", token, boxText(place.floatBox)));
     } else {
-        auto target = CPlaceholder::create(token, card);
-        r->target   = target;
         r->floating.reset();
         setHooks(true, true);
+        if (isScrolling(WS->space()) && !hooked(g_scrollingNewTargetHook))
+            return drop(token, false);
+        auto target = CPlaceholder::create(token, card, place.plan.columnWidth);
+        r->target   = target;
         g_layoutManager->newTarget(target, WS->space());
     }
     card->bornAt = Time::steadyNow();
@@ -218,6 +226,14 @@ bool wouldAutoGroup(const PHLWINDOW& w) {
     return FOCUSED && FOCUSED->grouping().group() && FOCUSED->m_workspace == w->m_workspace;
 }
 
+void slideFrom(const PHLWINDOW& w, const CBox& from, const CBox& to) {
+    w->presentation().setAnimationsToMove();
+    w->positionAnimation()->setValueAndWarp(from.pos());
+    w->sizeAnimation()->setValueAndWarp(from.size());
+    *w->positionAnimation() = to.pos();
+    *w->sizeAnimation()     = to.size();
+}
+
 void checkLandings() {
     for (const auto& c : g_cards) {
         if (!c->landing)
@@ -227,12 +243,18 @@ void checkLandings() {
         if (!W || !W->mapped())
             continue;
         const auto GOAL = W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
-        rememberSize(c->appClass, GOAL.size());
+        if (c->floating)
+            rememberSize(c->appClass, GOAL.size());
         const auto GOT = GOAL.copy().expand(borderSize());
         if (std::abs(GOT.x - c->box.x) < 1 && std::abs(GOT.y - c->box.y) < 1 && std::abs(GOT.w - c->box.w) < 1 && std::abs(GOT.h - c->box.h) < 1)
             continue;
         post(std::format("mismatch,{},{},{}", c->token, boxText(c->box), boxText(GOT)));
-        moveCard(*c, GOT);
+        if (c->floating)
+            moveCard(*c, GOT);
+        else if (!Fullscreen::controller()->isFullscreen(W)) {
+            slideFrom(W, shownBox(*c, Time::steadyNow()).expand(-borderSize()), GOAL);
+            slideCard(*c, GOT);
+        }
     }
 }
 
@@ -297,8 +319,10 @@ void onOpenEarly(PHLWINDOW w) {
         const auto TOKEN  = r.token;
         const auto CARD   = r.card.lock();
         std::erase_if(g_reservations, [&](const auto& x) { return x.token == TOKEN; });
-        if (TARGET)
+        if (TARGET) {
+            fitColumn(TARGET, w);
             TARGET->swap(WT);
+        }
         w->m_ruleApplicator->animationStyle().set("popin 100%", Desktop::Types::PRIORITY_SET_PROP);
         if (CARD) {
             if (g_hold.card.lock() == CARD)
@@ -311,7 +335,7 @@ void onOpenEarly(PHLWINDOW w) {
             });
             CARD->claimed = true;
             CARD->handoff = w;
-            if (CARD->floating) {
+            if (CARD->floating || isScrolling(WT->space())) {
                 CARD->landing  = true;
                 g_landingCheck = g_pEventLoopManager->doLaterLock([] { checkLandings(); });
             }
