@@ -1,9 +1,22 @@
 # mars-hyprskeleton
 
 A launch card: the moment an app is asked to open, a glass card with its icon holds the spot its
-window will take, and the window fades in over it when it maps. On a tiled (dwindle) workspace
-the card is a real layout slot, so the other windows make room at once; on a floating one it is
-drawn where the window will float.
+window will take, and the window fades in over it when it maps. On a tiled workspace (Tiling or
+Scrolling) the card is a real layout slot, so the other windows make room at once; on a floating
+one it is drawn where the window will float.
+
+## In Scrolling
+
+The card is a column of its own, right after the focused one, and the strip scrolls to show it.
+The window takes over that column, at its `scrolling_width` rule if it has one. A window that
+opens elsewhere on the strip glides into the column, and the card with it.
+
+- Hyprland's own code for a new column reads the target's window, which a card doesn't have, so
+  the plugin hooks `CScrollingAlgorithm::newTarget` and adds the card's column itself. With that
+  hook missing (a Hyprland where it moved), Scrolling gets no cards.
+- When the layout is switched under a card that holds the focus, the focus goes back only after
+  the switch: the new scrolling layout already listens for focus changes before it knows its
+  workspace, and one arriving then crashes Hyprland.
 
 ## Where a floating card goes
 
@@ -57,5 +70,5 @@ Events on Hyprland's event socket, `hyprskeleton>>`: `reserved`, `moved`, `misma
 
 ## Cost
 
-With no card nothing runs: the render, commit and rule hooks are on only while a card or a
-reservation exists, and the frame listener only while a card moves.
+With no card nothing runs: the render, commit, rule and new-column hooks are on only while a card
+or a reservation exists, and the frame listener only while a card moves.

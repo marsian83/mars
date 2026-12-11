@@ -6,10 +6,11 @@ namespace mars_hyprskeleton {
 
 struct SPlacement {
     bool                                 floating = false;
-    std::optional<Math::SExpressionVec2> size;
-    std::optional<Math::SExpressionVec2> position;
+    std::optional<float>                 columnWidth = {};
+    std::optional<Math::SExpressionVec2> size = {};
+    std::optional<Math::SExpressionVec2> position = {};
     bool                                 byMarsFloat = false;
-    std::string                          appClass;
+    std::string                          appClass = {};
 };
 
 std::expected<SPlacement, std::string> placementFor(const std::string& appClass, const PHLWORKSPACE& ws);

@@ -5,6 +5,7 @@
 #include "hooks.hpp"
 #include "lua.hpp"
 #include "reserve.hpp"
+#include "scroll.hpp"
 #include "mars_hypr/hooks.hpp"
 #include "mars_hypr/version.hpp"
 
@@ -47,6 +48,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_borderDrawHook      = mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "draw", "CHyprBorderDecoration::draw(", rc<void*>(&onBorderDraw));
     g_closeWindowHook     = mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "closeWindow", "Config::Actions::closeWindow(", rc<void*>(&onCloseWindow));
     g_readRulesHook       = mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "readStaticRules", "Desktop::Rule::CWindowRuleApplicator::readStaticRules(", rc<void*>(&onReadStaticRules));
+    g_scrollingNewTargetHook =
+        mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "newTarget", "Layout::Tiled::CScrollingAlgorithm::newTarget(", rc<void*>(&onScrollingNewTarget));
     g_renderFadeoutsHook  = mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "renderFadeouts",
                                                   "Render::IHyprRenderer::renderFadeouts(Render::CRenderContext&, Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>, "
                                                   "Desktop::eFadeoutPlane, Hyprutils::Memory::CSharedPointer<Workspace::CHLWorkspace>, Render::eSceneMode)",
@@ -69,11 +72,11 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     g_openEarlyListener.reset();
     g_workspaceRemovedListener.reset();
-    for (auto* hook : {g_updateTiledAlgoHook, g_renderWindowsHook, g_commitWindowHook, g_predictSizeHook, g_setGradientHook, g_borderDrawHook, g_closeWindowHook, g_renderFadeoutsHook, g_readRulesHook})
+    for (auto* hook : {g_updateTiledAlgoHook, g_renderWindowsHook, g_commitWindowHook, g_predictSizeHook, g_setGradientHook, g_borderDrawHook, g_closeWindowHook, g_renderFadeoutsHook, g_readRulesHook, g_scrollingNewTargetHook})
         if (hook)
             HyprlandAPI::removeFunctionHook(PHANDLE, hook);
     g_updateTiledAlgoHook = g_renderWindowsHook = g_commitWindowHook = g_predictSizeHook = g_setGradientHook = g_borderDrawHook = g_closeWindowHook = g_renderFadeoutsHook =
-        g_readRulesHook = nullptr;
+        g_readRulesHook = g_scrollingNewTargetHook = nullptr;
     g_hooked.clear();
     std::vector<std::string> tokens;
     for (const auto& r : g_reservations)
@@ -90,6 +93,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_activeListener.reset();
     g_tidy.reset();
     g_holdTidy.reset();
+    g_focusBack.reset();
     g_snapTidy.reset();
     g_lostTidy.reset();
     g_landingCheck.reset();

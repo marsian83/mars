@@ -13,6 +13,7 @@ inline CFunctionHook*          g_borderDrawHook      = nullptr;
 inline CFunctionHook*          g_closeWindowHook     = nullptr;
 inline CFunctionHook*          g_renderFadeoutsHook  = nullptr;
 inline CFunctionHook*          g_readRulesHook       = nullptr;
+inline CFunctionHook*          g_scrollingNewTargetHook = nullptr;
 
 inline UP<SEventLoopDoLaterLock> g_snapTidy;
 inline PHLWINDOWREF g_snapping;
@@ -30,6 +31,7 @@ void onRenderWindows(Render::IHyprRenderer* self, Render::CRenderContext& ctx, P
 void onRenderFadeouts(Render::IHyprRenderer* self, Render::CRenderContext& ctx, PHLMONITOR mon, Desktop::eFadeoutPlane plane, PHLWORKSPACE ws, Render::eSceneMode mode);
 void setHook(CFunctionHook* hook, bool on);
 void setCloseHook(bool on);
+bool hooked(CFunctionHook* hook);
 void setHooks(bool cards, bool claims);
 
 }

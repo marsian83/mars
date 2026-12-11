@@ -16,9 +16,13 @@ struct SFocusHold {
 inline SFocusHold              g_hold;
 inline CHyprSignalListener     g_activeListener;
 inline UP<SEventLoopDoLaterLock> g_holdTidy;
+inline UP<SEventLoopDoLaterLock> g_focusBack;
 
+SP<SCard> cardWithFocus();
 void stopHold();
 void holdFocus(const SP<SCard>& card);
+PHLWINDOW endHold(const SP<SCard>& card);
 void letFocusGo(const SP<SCard>& card, bool restore);
+void giveFocusBackLater(const PHLWINDOW& w);
 
 }

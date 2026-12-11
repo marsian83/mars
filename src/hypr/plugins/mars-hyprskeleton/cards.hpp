@@ -29,6 +29,7 @@ struct SCard {
     Time::steady_tp              captionAt;
     bool                         settledFrameOwed = true;
     PHLANIMVAR<float>            focus;
+    PHLANIMVAR<Vector2D>         slidePos, slideSize;
 };
 
 inline std::vector<SP<SCard>> g_cards;
@@ -45,6 +46,8 @@ struct SPresence {
 
 CBox shownBox(const SCard& c, const Time::steady_tp& now);
 void moveCard(SCard& c, const CBox& to);
+void slideCard(SCard& c, const CBox& to);
+void endSlide(SCard& c);
 void growFrom(SCard& c, const CBox& from);
 SPresence presence(const SCard& c, const Time::steady_tp& now);
 double handoffAlpha(const SCard& c);
