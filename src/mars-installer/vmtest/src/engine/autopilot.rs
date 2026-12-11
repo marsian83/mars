@@ -8,6 +8,7 @@ use mars_install_proto::AnswerKind;
 use mars_install_proto::AnswerStatus;
 use mars_install_proto::Failure;
 use mars_install_proto::InstallState;
+use mars_install_proto::MediumCheck;
 use mars_install_proto::Need;
 use mars_install_proto::Phase;
 use mars_install_proto::Request;
@@ -79,7 +80,7 @@ impl<'case> Autopilot<'case> {
     }
 
     fn act(&mut self, session: &mut EngineSession, state: &InstallState) -> anyhow::Result<()> {
-        if state.phase == Phase::Reviewing {
+        if state.phase == Phase::Reviewing && state.medium != MediumCheck::Checking {
             self.confirm(session)?;
         }
         let mut waiting = false;

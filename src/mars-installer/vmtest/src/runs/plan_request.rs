@@ -78,7 +78,7 @@ pub(crate) fn request(
         return Ok(PlanAnswer::Refused(refused));
     }
     session.wait_for(PLAN_WAIT, "the plan", |session| session.plan.is_some())?;
-    let offered = session.plan.take().context("the engine sent no plan")?;
+    let offered = session.plan.clone().context("the engine sent no plan")?;
     Ok(PlanAnswer::Offered(Box::new(RequestedPlan {
         kind,
         offered,

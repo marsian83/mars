@@ -23,6 +23,7 @@ use crate::line_channel::LineChannel;
 const ROLE: &str = "test";
 pub(crate) const REPLY_WAIT: Duration = Duration::from_mins(1);
 
+#[derive(Clone)]
 pub(crate) struct OfferedPlan {
     pub(crate) id: u64,
     pub(crate) plan: Plan,
