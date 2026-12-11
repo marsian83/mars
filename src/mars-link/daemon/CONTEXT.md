@@ -74,7 +74,11 @@ which laptop it is on and dials it (`open_cable`); the daemon answers (`accept_c
 
 - Which devices get switched: never every phone that charges here. A device whose USB serial was
   linked before (`cables.json`: serial → device key, still paired), or an Android device (an MTP
-  or adb interface) plugged in within 15 s of a linked device's `mars.cable.plugged`.
+  or adb interface) whose plug-in time matches a linked device's `mars.cable.plugged` within
+  15 s. The app sends that on plug-in and again whenever it links while plugged in, with `ago`
+  (ms since the plug), or `earlier: true` when the app started after it (then only a lone
+  Android device matches). The laptop's side of the time is the kernel's `connected_duration`,
+  so a device plugged in before the daemon started counts too.
 - A cable link that ends while the device stays plugged in (the app or the daemon restarted)
   opens the accessory again and waits; the greeting before the handshake (core CONTEXT.md,
   "Cables") makes both orders work. A cable link has no heartbeat yet: an app that is stopped
@@ -191,7 +195,9 @@ With the radios on, an L2CAP LE listener on proto's `BLUETOOTH_PSM` (0xC5, in th
 range, which needs no privilege), bound to any adapter, so a powered-off adapter just never
 connects. A `SOCK_STREAM` socket (stream reads; a `SOCK_SEQPACKET` read shorter than a packet
 loses the rest). Writes are cut to the channel's send MTU (`BT_SNDMTU`): the kernel refuses a
-larger one with EMSGSIZE. Shutdown does nothing: closing an L2CAP socket ends the channel at
+larger one with EMSGSIZE. They are also cut to 4 KiB: Android offers an MTU near 64 KiB, and the
+kernel splits one write into PDUs all at once, whose buffers (far bigger than their bytes) then
+pass the socket's send limit. That fails with EAGAIN on every try, so the link stands still. Shutdown does nothing: closing an L2CAP socket ends the channel at
 once, which could drop a reply still waiting for credits; dropping the stream closes it. No
 security level is asked, so a device connects without Bluetooth pairing: the link's own
 handshake authenticates both ends. Each accepted channel goes to `NodeHandle::accept_bluetooth`.

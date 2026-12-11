@@ -7,6 +7,7 @@ use zbus::object_server::SignalEmitter;
 
 use crate::app_log;
 use crate::bus::LinkService;
+use crate::cable::Plug;
 use crate::cameras::Cameras;
 use crate::clipboard::Clipboard;
 use crate::desktop_notice;
@@ -45,7 +46,7 @@ const APP_VERSION: &str = "appVersion";
 
 pub(crate) struct FeatureParts {
     pub(crate) node: NodeHandle,
-    pub(crate) plugged: mpsc::Sender<()>,
+    pub(crate) plugged: mpsc::Sender<Plug>,
     pub(crate) media: Media,
     pub(crate) clipboard: Option<Clipboard>,
     pub(crate) pointers: Pointers,
@@ -59,7 +60,7 @@ pub(crate) struct FeatureParts {
 
 pub(crate) struct Features {
     node: NodeHandle,
-    plugged: mpsc::Sender<()>,
+    plugged: mpsc::Sender<Plug>,
     media: Media,
     clipboard: Option<Clipboard>,
     pointers: Pointers,
@@ -117,7 +118,7 @@ impl Features {
                 LinkService::pinged(emitter, &peer.to_string()).await?;
             }
             CABLE_PLUGGED => {
-                self.plugged.try_send(()).ok();
+                self.plugged.try_send(Plug::told(&packet.body)).ok();
             }
             MPRIS_REQUEST => self.media.request(peer, packet.body),
             UPDATE_CHECK => self.check_update(peer, &packet.body),
