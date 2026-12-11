@@ -15,6 +15,46 @@ pub(crate) struct FirmwareBoot {
     pub(crate) menu: Vec<MenuStep>,
     #[serde(default)]
     pub(crate) install: Option<ReleaseInstall>,
+    #[serde(default)]
+    pub(crate) tamper: Option<Tamper>,
+    #[serde(default)]
+    pub(crate) stick: Option<Stick>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Stick {
+    Ventoy,
+    FileCopy,
+}
+
+impl FirmwareBoot {
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        if self.tamper.is_some()
+            && (self.keys != FirmwareKeys::MicrosoftWithMok
+                || !self.menu.is_empty()
+                || self.install.is_some()
+                || self.stick.is_some())
+        {
+            anyhow::bail!(
+                "{} tampers with the medium: it needs keys = \"microsoft_with_mok\" (so only the tampering can stop it) and no menu, install or stick",
+                self.name
+            );
+        }
+        if self.stick.is_some() && self.medium != Medium::Usb {
+            anyhow::bail!(
+                "{} starts from a USB stick made for the run: it needs medium = \"usb\"",
+                self.name
+            );
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Tamper {
+    BootImage,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -66,6 +106,67 @@ menu = [{ wait_s = 30 }, { key = "ret" }]
             [MenuStep::WaitS(30), MenuStep::Key("ret".to_owned())]
         );
         assert!(boot.install.is_none());
+        assert!(boot.tamper.is_none());
+        assert!(boot.stick.is_none());
+    }
+
+    #[test]
+    fn a_stick_boot_names_its_stick() {
+        let boot: FirmwareBoot = toml::from_str(
+            r#"
+name = "ventoy"
+tier = 3
+fixture = "blank-64g"
+medium = "usb"
+stick = "ventoy"
+"#,
+        )
+        .unwrap();
+        assert_eq!(boot.stick, Some(Stick::Ventoy));
+        assert_eq!(boot.keys, FirmwareKeys::None);
+        boot.validate().unwrap();
+        let copy: FirmwareBoot = toml::from_str(
+            r#"
+name = "file-copy"
+tier = 2
+fixture = "blank-64g"
+medium = "cdrom"
+keys = "microsoft_with_mok"
+stick = "file_copy"
+"#,
+        )
+        .unwrap();
+        assert_eq!(copy.stick, Some(Stick::FileCopy));
+        assert!(copy.validate().is_err());
+    }
+
+    #[test]
+    fn a_tampered_boot_reads_what_to_tamper_with() {
+        let boot: FirmwareBoot = toml::from_str(
+            r#"
+name = "tampered"
+tier = 2
+fixture = "blank-64g"
+medium = "usb"
+keys = "microsoft_with_mok"
+tamper = "boot_image"
+"#,
+        )
+        .unwrap();
+        assert_eq!(boot.tamper, Some(Tamper::BootImage));
+        boot.validate().unwrap();
+        assert!(
+            toml::from_str::<FirmwareBoot>(
+                r#"
+name = "tampered"
+tier = 2
+fixture = "blank-64g"
+medium = "usb"
+tamper = "kernel"
+"#,
+            )
+            .is_err()
+        );
     }
 
     #[test]

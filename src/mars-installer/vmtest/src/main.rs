@@ -4,6 +4,7 @@ mod findings;
 mod fixtures;
 mod guest;
 mod hex;
+mod host;
 mod line_channel;
 mod matrix;
 mod qemu;

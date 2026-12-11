@@ -3,14 +3,13 @@ mod guest_script;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::Context;
 
 pub(crate) use guest_script::disk_paths;
 pub(crate) use guest_script::run_prepared;
-use guest_script::script_with_disks;
+pub(crate) use guest_script::script_with_disks;
 
 use crate::guest::Agent;
 use crate::guest::DiskRequest;
@@ -27,6 +26,7 @@ use crate::qemu::LiveIso;
 use crate::qemu::Machine;
 use crate::qemu::MachineSpec;
 use crate::qemu::copy_empty_vars;
+use crate::qemu::create_image;
 use crate::workspace::Workspace;
 
 const FIXTURE_DIR: &str = "fixtures";
@@ -177,37 +177,6 @@ fn place_standins(agent: &mut Agent, spec: &FixtureSpec) -> anyhow::Result<()> {
 
 pub(crate) fn standin_path(name: &str) -> String {
     format!("{STANDIN_DIR}/standin-{name}.efi")
-}
-
-pub(crate) fn create_overlay(base: &Path, overlay: &Path) -> anyhow::Result<()> {
-    let mut command = Command::new("qemu-img");
-    command
-        .args(["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b"])
-        .arg(base)
-        .arg(overlay);
-    run_tool(&mut command)
-}
-
-fn create_image(path: &Path, size: &str) -> anyhow::Result<()> {
-    let mut command = Command::new("qemu-img");
-    command
-        .args(["create", "-q", "-f", "qcow2"])
-        .arg(path)
-        .arg(size);
-    run_tool(&mut command)
-}
-
-fn run_tool(command: &mut Command) -> anyhow::Result<()> {
-    let output = command
-        .output()
-        .with_context(|| format!("running {command:?}"))?;
-    if !output.status.success() {
-        anyhow::bail!(
-            "{command:?}: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(())
 }
 
 fn image_in(dir: &Path, disk: &DiskSpec) -> PathBuf {

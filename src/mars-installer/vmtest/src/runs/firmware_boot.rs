@@ -8,22 +8,34 @@ use super::installed_boot::type_line;
 use mars_install_proto::Step;
 
 use crate::findings::Findings;
+use crate::host::on_path;
 use crate::matrix::FirmwareBoot;
 use crate::matrix::FirmwareKeys;
 use crate::matrix::MachineOptions;
 use crate::matrix::MenuStep;
 use crate::matrix::ReleaseInstall;
+use crate::matrix::Stick;
+use crate::matrix::Tamper;
+use crate::qemu::DOWNLOAD_TOOL;
+use crate::qemu::LAYOUT_TOOL;
 use crate::qemu::Machine;
 use crate::qemu::VARS_TOOL;
+use crate::qemu::cached_release;
 use crate::qemu::chords;
+use crate::qemu::download_release;
+use crate::qemu::has_tamper_tools;
 use crate::qemu::has_vars_tool;
+use crate::qemu::release_name;
 use crate::report::Verdict;
 
 const UP_MARK: &str = "mars-vmtest: front end up";
 const DOWN_MARK: &str = "mars-vmtest: front end down";
+const SHIM_REFUSED_MARK: &str = "Verification failed";
+const REFUSED_MARK: &str = "Mars couldn't find its start-up files";
 const DONE_WORD: &str = "done";
 const FAILED_WORD: &str = "failed:";
 const FRONT_END_WAIT: Duration = Duration::from_mins(15);
+const REFUSAL_WAIT: Duration = Duration::from_mins(5);
 const STEP_MARK_WAIT: Duration = Duration::from_mins(5);
 const INSTALL_WAIT: Duration = Duration::from_hours(1);
 const PROMPT_WAIT: Duration = Duration::from_mins(5);
@@ -34,25 +46,76 @@ const TYPING_LAYOUT: &str = "us";
 const CHORD_JOIN: char = '+';
 const RUNNING: &str = "running";
 const SECURE_BOOT_ON: &str = "on";
+const SECURE_BOOT_OFF: &str = "off";
 
 pub(crate) fn run(run: &mut CaseRun<'_>, boot: &FirmwareBoot) -> anyhow::Result<Verdict> {
-    if boot.keys != FirmwareKeys::None {
-        if !has_vars_tool() {
-            return Ok(Verdict::Skipped(format!(
-                "enrolling Microsoft's keys needs {VARS_TOOL} (virt-firmware) on this host"
-            )));
-        }
-        run.enroll_microsoft_keys()?;
+    if let Some(why) = set_up_firmware(run, boot.keys)? {
+        return Ok(Verdict::Skipped(why));
     }
-    if boot.keys == FirmwareKeys::MicrosoftWithMok {
-        run.enroll_mok_from_medium()?;
+    if let Some(why) = set_up_medium(run, boot)? {
+        return Ok(Verdict::Skipped(why));
     }
     let options = MachineOptions {
         medium: boot.medium,
         ..MachineOptions::default()
     };
+    if boot.tamper.is_some() {
+        return refused(run, &options);
+    }
+    front_end(run, boot, &options)
+}
+
+fn set_up_firmware(run: &mut CaseRun<'_>, keys: FirmwareKeys) -> anyhow::Result<Option<String>> {
+    if keys != FirmwareKeys::None {
+        if !has_vars_tool() {
+            return Ok(Some(format!(
+                "enrolling Microsoft's keys needs {VARS_TOOL} (virt-firmware) on this host"
+            )));
+        }
+        run.enroll_microsoft_keys()?;
+    }
+    if keys == FirmwareKeys::MicrosoftWithMok {
+        run.enroll_mok_from_medium()?;
+    }
+    Ok(None)
+}
+
+fn set_up_medium(run: &mut CaseRun<'_>, boot: &FirmwareBoot) -> anyhow::Result<Option<String>> {
+    match (boot.stick, boot.tamper) {
+        (Some(Stick::Ventoy), _) => {
+            let release = match cached_release(&run.workspace.cache)? {
+                Some(release) => release,
+                None if on_path(DOWNLOAD_TOOL) => download_release(&run.workspace.cache)?,
+                None => {
+                    return Ok(Some(format!(
+                        "a Ventoy stick needs {} in the cache or {DOWNLOAD_TOOL} to fetch it",
+                        release_name()
+                    )));
+                }
+            };
+            run.make_ventoy_stick(&release)?;
+        }
+        (Some(Stick::FileCopy), _) => run.make_file_copy_stick()?,
+        (None, Some(Tamper::BootImage)) => {
+            if !has_tamper_tools() {
+                return Ok(Some(format!(
+                    "tampering with the medium needs {LAYOUT_TOOL} (libisoburn) and qemu-io (qemu-img) on this host"
+                )));
+            }
+            run.tamper_boot_image()?;
+        }
+        (None, None) => {}
+    }
+    Ok(None)
+}
+
+fn front_end(
+    run: &mut CaseRun<'_>,
+    boot: &FirmwareBoot,
+    options: &MachineOptions,
+) -> anyhow::Result<Verdict> {
     let mut findings = Findings::default();
-    let mut machine = run.boot_firmware(&options)?;
+    let mut machine = run.boot_firmware(options)?;
     walk(&mut machine, "menu", &boot.menu, &mut findings)?;
     match machine
         .serial
@@ -68,11 +131,41 @@ pub(crate) fn run(run: &mut CaseRun<'_>, boot: &FirmwareBoot) -> anyhow::Result<
     match &boot.install {
         Some(install) if findings.is_empty() => {
             if install_through_keys(run, &mut machine, install, &mut findings)? {
-                boot_installed(run, &options, install, &mut findings)?;
+                let secure_boot = if boot.keys == FirmwareKeys::None {
+                    SECURE_BOOT_OFF
+                } else {
+                    SECURE_BOOT_ON
+                };
+                boot_installed(run, options, install, secure_boot, &mut findings)?;
             }
         }
         _ => machine.cut_power()?,
     }
+    Ok(Verdict::Checked(findings))
+}
+
+fn refused(run: &mut CaseRun<'_>, options: &MachineOptions) -> anyhow::Result<Verdict> {
+    let mut findings = Findings::default();
+    let mut machine = run.boot_firmware(options)?;
+    let outcomes = [REFUSED_MARK, UP_MARK, DOWN_MARK];
+    let mut said = machine.serial.wait_for(
+        &[REFUSED_MARK, UP_MARK, DOWN_MARK, SHIM_REFUSED_MARK],
+        REFUSAL_WAIT,
+    )?;
+    if said == Some(outcomes.len()) {
+        run.timings
+            .mark("firmware_to_shim_refusal", machine.started());
+        said = machine.serial.wait_for(&outcomes, REFUSAL_WAIT)?;
+    }
+    match said {
+        Some(0) => run.timings.mark("firmware_to_refusal", machine.started()),
+        Some(_) => findings.note("the tampered boot image started".to_owned()),
+        None => findings.note(format!(
+            "GRUB never said {REFUSED_MARK:?} on the serial line within {REFUSAL_WAIT:?}"
+        )),
+    }
+    machine.screenshot("refused")?;
+    machine.cut_power()?;
     Ok(Verdict::Checked(findings))
 }
 
@@ -146,6 +239,7 @@ fn boot_installed(
     run: &mut CaseRun<'_>,
     options: &MachineOptions,
     install: &ReleaseInstall,
+    secure_boot: &str,
     findings: &mut Findings,
 ) -> anyhow::Result<()> {
     let mut machine = run.boot_disks(options)?;
@@ -188,9 +282,9 @@ fn boot_installed(
             fact("failed_units")
         ));
     }
-    if fact("secure_boot") != Some(SECURE_BOOT_ON) {
+    if fact("secure_boot") != Some(secure_boot) {
         findings.note(format!(
-            "the installed system started with Secure Boot {:?}, not on",
+            "the installed system started with Secure Boot {:?}, not {secure_boot}",
             fact("secure_boot")
         ));
     }

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::io::ErrorKind;
+use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -11,22 +12,32 @@ use mars_install_proto::Request;
 
 use crate::engine::EngineSession;
 use crate::fixtures::BuiltFixture;
-use crate::fixtures::create_overlay;
 use crate::fixtures::disk_paths;
 use crate::fixtures::run_prepared;
+use crate::fixtures::script_with_disks;
 use crate::guest::Agent;
 use crate::matrix::DiskSpec;
 use crate::matrix::FirmwareKind;
+use crate::matrix::FixtureSpec;
 use crate::matrix::MachineOptions;
 use crate::qemu::AttachedDisk;
 use crate::qemu::BootFrom;
+use crate::qemu::ImageFormat;
 use crate::qemu::LiveIso;
 use crate::qemu::Machine;
 use crate::qemu::MachineSpec;
+use crate::qemu::StickRecipe;
+use crate::qemu::copy_empty_vars;
+use crate::qemu::create_image;
+use crate::qemu::create_overlay;
 use crate::qemu::enroll_microsoft_keys;
 use crate::qemu::enroll_mok;
+use crate::qemu::file_copy_stick;
+use crate::qemu::file_sha256;
 use crate::qemu::firmware_boot_credentials;
 use crate::qemu::installed_check_credentials;
+use crate::qemu::tampered_medium;
+use crate::qemu::ventoy_stick;
 use crate::report::Timings;
 use crate::workspace::Workspace;
 
@@ -37,6 +48,9 @@ const POWER_OFF_WAIT: Duration = Duration::from_mins(3);
 const ENGINE_READY_TOOL: &str = "/usr/lib/mars-vmtest/engine-ready";
 const TPM_STATE: &str = "tpm";
 const MOK_CERTIFICATE: &str = "mok.cer";
+const TAMPERED_MEDIUM: &str = "medium.qcow2";
+const STICK_VARS: &str = "vars.fd";
+const STICK_LIMIT: Duration = Duration::from_mins(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BootKind {
@@ -60,6 +74,7 @@ pub(crate) struct CaseRun<'run> {
     firmware: FirmwareKind,
     vars: PathBuf,
     images: Vec<PathBuf>,
+    medium_image: Option<PathBuf>,
     boots: u32,
 }
 
@@ -84,7 +99,7 @@ impl<'run> CaseRun<'run> {
             .iter()
             .map(|disk| {
                 let overlay = logs.join(format!("disk-{}.qcow2", disk.name));
-                create_overlay(&fixture.image(disk), &overlay)?;
+                create_overlay(&fixture.image(disk), ImageFormat::Qcow2, &overlay)?;
                 Ok(overlay)
             })
             .collect::<anyhow::Result<Vec<PathBuf>>>()?;
@@ -99,6 +114,7 @@ impl<'run> CaseRun<'run> {
             firmware: fixture.spec.firmware,
             vars,
             images,
+            medium_image: None,
             boots: 0,
         })
     }
@@ -130,13 +146,98 @@ impl<'run> CaseRun<'run> {
 
     pub(crate) fn enroll_mok_from_medium(&mut self) -> anyhow::Result<()> {
         let certificate = self.logs.join(MOK_CERTIFICATE);
-        fs::write(&certificate, self.live.file(MOK_CERTIFICATE)?)
+        fs::write(&certificate, self.live.iso_file(MOK_CERTIFICATE)?)
             .with_context(|| format!("writing {}", certificate.display()))?;
         enroll_mok(&self.vars, &certificate)
     }
 
+    pub(crate) fn tamper_boot_image(&mut self) -> anyhow::Result<()> {
+        let overlay = self.logs.join(TAMPERED_MEDIUM);
+        tampered_medium(self.live, &overlay)?;
+        self.medium_image = Some(overlay);
+        Ok(())
+    }
+
+    pub(crate) fn make_ventoy_stick(&mut self, release: &Path) -> anyhow::Result<()> {
+        let iso_sha256 = file_sha256(&self.live.iso)?;
+        let tarball =
+            fs::read(release).with_context(|| format!("reading {}", release.display()))?;
+        self.make_stick(ventoy_stick(self.iso_bytes()?, &iso_sha256, tarball))
+    }
+
+    pub(crate) fn make_file_copy_stick(&mut self) -> anyhow::Result<()> {
+        self.make_stick(file_copy_stick(self.iso_bytes()?))
+    }
+
+    fn iso_bytes(&self) -> anyhow::Result<u64> {
+        Ok(fs::metadata(&self.live.iso)
+            .with_context(|| format!("reading {}", self.live.iso.display()))?
+            .len())
+    }
+
+    fn make_stick(&mut self, recipe: StickRecipe) -> anyhow::Result<()> {
+        let stick = self.logs.join(format!("{}.qcow2", recipe.name));
+        create_image(&stick, &recipe.disk.size)?;
+        let logs = self.logs.join(format!("00-{}", recipe.name));
+        fs::create_dir_all(&logs)?;
+        let vars = logs.join(STICK_VARS);
+        copy_empty_vars(&vars)?;
+        let spec = FixtureSpec {
+            disks: vec![recipe.disk],
+            script: None,
+            env: BTreeMap::new(),
+            firmware: FirmwareKind::Plain,
+            standins: Vec::new(),
+            neighbours: BTreeMap::new(),
+        };
+        let disks = [AttachedDisk {
+            spec: &spec.disks[0],
+            image: stick.clone(),
+        }];
+        let options = MachineOptions::default();
+        let machine_spec = MachineSpec {
+            logs: &logs,
+            firmware: FirmwareKind::Plain,
+            vars: &vars,
+            disks: &disks,
+            boot: BootFrom::Live { iso: self.live },
+            options: &options,
+        };
+        self.medium_image = Some(stick);
+        let mut machine = Machine::start(&machine_spec, &self.workspace.sockets)?;
+        let mut agent = machine.agent(AGENT_WAIT)?;
+        let paths = disk_paths(&mut agent, &spec)?;
+        let script = script_with_disks(&spec, &paths, &recipe.script);
+        let ran = agent.run(&script, &recipe.input, STICK_LIMIT)?;
+        fs::write(logs.join("stick.out"), &ran.stdout)?;
+        fs::write(logs.join("stick.err"), &ran.stderr)?;
+        if !ran.succeeded() {
+            anyhow::bail!(
+                "making the {} stick ended with {:?}:\n{}",
+                recipe.name,
+                ran.exit,
+                ran.stderr_tail()
+            );
+        }
+        agent.output("systemctl poweroff --no-block", Duration::from_secs(30))?;
+        if !machine.wait_for_exit(POWER_OFF_WAIT)? {
+            anyhow::bail!(
+                "the machine making the {} stick didn't power off within {POWER_OFF_WAIT:?}",
+                recipe.name
+            );
+        }
+        fs::remove_file(&vars).with_context(|| format!("removing {}", vars.display()))?;
+        self.timings.mark("stick", machine.started());
+        Ok(())
+    }
+
     pub(crate) fn discard_disks(&self) -> anyhow::Result<()> {
-        for file in self.images.iter().chain([&self.vars]) {
+        for file in self
+            .images
+            .iter()
+            .chain([&self.vars])
+            .chain(&self.medium_image)
+        {
             unless_missing(fs::remove_file(file))
                 .with_context(|| format!("removing {}", file.display()))?;
         }
@@ -190,6 +291,7 @@ impl<'run> CaseRun<'run> {
             BootKind::Live => BootFrom::Live { iso: self.live },
             BootKind::Firmware => BootFrom::Firmware {
                 iso: self.live,
+                medium_image: self.medium_image.as_deref(),
                 credentials: &credentials,
             },
             BootKind::Disks => BootFrom::Disks {

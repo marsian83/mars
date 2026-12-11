@@ -38,6 +38,7 @@ pub(crate) enum BootFrom<'boot> {
     },
     Firmware {
         iso: &'boot LiveIso,
+        medium_image: Option<&'boot Path>,
         credentials: &'boot [PathBuf],
     },
     Disks {
@@ -104,12 +105,28 @@ pub(crate) fn qemu_args(spec: &MachineSpec<'_>, sockets: &Path) -> ArgList {
     }
     match &spec.boot {
         BootFrom::Live { iso } => {
-            medium_args(&mut args, iso, spec.options.medium, MediumBoot::ByKernel);
+            medium_args(
+                &mut args,
+                &iso.iso,
+                None,
+                spec.options.medium,
+                MediumBoot::ByKernel,
+            );
             kernel_args(&mut args, iso, spec.options);
             channel_args(&mut args, sockets);
         }
-        BootFrom::Firmware { iso, credentials } => {
-            medium_args(&mut args, iso, spec.options.medium, MediumBoot::ByFirmware);
+        BootFrom::Firmware {
+            iso,
+            medium_image,
+            credentials,
+        } => {
+            medium_args(
+                &mut args,
+                &iso.iso,
+                *medium_image,
+                spec.options.medium,
+                MediumBoot::ByFirmware,
+            );
             credential_args(&mut args, credentials);
         }
         BootFrom::Disks { credentials } => credential_args(&mut args, credentials),
@@ -200,12 +217,22 @@ fn credential_args(args: &mut ArgList, credentials: &[PathBuf]) {
     }
 }
 
-fn medium_args(args: &mut ArgList, iso: &LiveIso, medium: Medium, boot: MediumBoot) {
+fn medium_args(
+    args: &mut ArgList,
+    iso: &Path,
+    medium_image: Option<&Path>,
+    medium: Medium,
+    boot: MediumBoot,
+) {
+    let (driver, image) = match medium_image {
+        Some(medium_image) => ("qcow2", medium_image),
+        None => ("raw", iso),
+    };
     let blockdev = json!({
-        "driver": "raw",
+        "driver": driver,
         "node-name": "medium",
         "read-only": true,
-        "file": {"driver": "file", "filename": iso.iso, "read-only": true},
+        "file": {"driver": "file", "filename": image, "read-only": true},
     });
     args.flag("-blockdev", blockdev.to_string());
     let mut device = match medium {
@@ -302,5 +329,43 @@ mod tests {
         );
         assert!(!line.contains("secure,value=on"));
         assert!(!line.contains("-kernel"));
+    }
+
+    fn firmware_line(live: &LiveIso, medium_image: Option<&Path>) -> String {
+        let options = MachineOptions::default();
+        let spec = MachineSpec {
+            logs: Path::new("/logs"),
+            firmware: FirmwareKind::Plain,
+            vars: Path::new("/logs/vars.fd"),
+            disks: &[],
+            boot: BootFrom::Firmware {
+                iso: live,
+                medium_image,
+                credentials: &[],
+            },
+            options: &options,
+        };
+        text(qemu_args(&spec, Path::new("/run/s")))
+    }
+
+    #[test]
+    fn a_firmware_boot_starts_the_iso_or_a_medium_image_made_for_the_run() {
+        let live = LiveIso {
+            iso: PathBuf::from("/out/mars.iso"),
+            kernel: PathBuf::from("/cache/kernel"),
+            initrd: PathBuf::from("/cache/initrd"),
+            words: Vec::new(),
+        };
+        let plain = firmware_line(&live, None);
+        assert!(plain.contains(r#""driver":"raw""#));
+        assert!(plain.contains("/out/mars.iso"));
+        assert!(
+            plain.contains("usb-storage,drive=medium,bus=xhci.0,port=1,removable=on,bootindex=0")
+        );
+        assert!(!plain.contains("-kernel"));
+        let tampered = firmware_line(&live, Some(Path::new("/logs/medium.qcow2")));
+        assert!(tampered.contains(r#""driver":"qcow2""#));
+        assert!(tampered.contains("/logs/medium.qcow2"));
+        assert!(!tampered.contains("/out/mars.iso"));
     }
 }

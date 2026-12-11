@@ -26,6 +26,12 @@ fi
 # only the firmware run with Microsoft's keys needs it; without it that run is skipped
 command -v virt-fw-vars >/dev/null ||
     echo "vmtest: virt-fw-vars (virt-firmware) missing: the Secure Boot firmware runs will be skipped" >&2
+# only the run that tampers with the medium needs it, to find the UKI on the ISO
+command -v xorriso >/dev/null ||
+    echo "vmtest: xorriso (libisoburn) missing: the tampered-medium run will be skipped" >&2
+# only the Ventoy run needs it, to fetch Ventoy's release once (pinned by its sha256) into the cache
+command -v curl >/dev/null ||
+    echo "vmtest: curl missing: the Ventoy run is skipped unless Ventoy's release is in $cache/ventoy" >&2
 if [ ! -w /dev/kvm ]; then
     echo "vmtest needs to open /dev/kvm (add this user to the kvm group)" >&2
     exit 2

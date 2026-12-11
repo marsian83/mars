@@ -26,15 +26,18 @@ Host needs: `qemu-base`, `edk2-ovmf`, `libarchive` (bsdtar), `swtpm`, `rust`, `/
 graphics runs also `qemu-hw-display-qxl`, `qemu-hw-display-virtio-gpu-gl`,
 `qemu-hw-display-virtio-vga-gl`, `qemu-ui-egl-headless` and a render node in `/dev/dri`
 (virtio-gl is skipped without one). For the Secure Boot firmware run also `virt-firmware`
-(`virt-fw-vars`); without it that run is skipped.
+(`virt-fw-vars`), for the tampered-medium run `libisoburn` (`xorriso`), and for the Ventoy run
+`curl` (once, to fetch Ventoy's release into `~/.cache/mars/vmtest/ventoy/`); without them those
+runs are skipped.
 
 ## How a run works
 
-- **Live boots** take the kernel, initramfs and command line out of the ISO's BIOS menu (the
-  first entry, `LABEL arch`, of `boot/syslinux/archiso_sys-linux.cfg`: on UEFI the ISO has only
-  shim and a boot image with its command line inside) and boot them directly, with a cpio of
-  `guest/` appended to the initramfs. The `mars-live` hook copies it over the root
-  (`/mars-iso/layer`). The cpio also carries the test build of `mars-installd` at
+- **Live boots** take the kernel, initramfs and command line out of the ISO's signed boot image
+  (the UKI `mars/boot/x86_64/mars-live.efi` on the ISO 9660 side, read with `bsdtar`; its
+  `.linux`, `.initrd` and `.cmdline` sections) and boot them directly, with a cpio of `guest/`
+  appended to the initramfs. The command line is the one a UEFI
+  boot gets, `lockdown=integrity` included; a case's `kernel_words` go after it. The `mars-live`
+  hook copies the cpio over the root (`/mars-iso/layer`). The cpio also carries the test build of `mars-installd` at
   `usr/lib/mars-installer/`, over the ISO's own, so the cut cases can pause while a release ISO
   never has the hooks; its file times are fixed, so the live cache's key (the ISO and the cpio's
   bytes) changes only when the guest files or the engine do. Only the newest live cache is kept.
@@ -48,19 +51,39 @@ graphics runs also `qemu-hw-display-qxl`, `qemu-hw-display-virtio-gpu-gl`,
   `mars-vmtest: front end up` (or `down`) on ttyS0. With `keys = "microsoft"`, `virt-fw-vars
   --enroll-redhat --secure-boot` (Microsoft's KEK and db, Secure Boot on) rewrites the run's copy
   of the variables and the run uses the Secure Boot firmware; shim then refuses the MOK-signed
-  boot image until `mok.cer` is enrolled from the stick, which `menu` (keys and waits, through
+  GRUB until `mok.cer` is enrolled from the stick, which `menu` (keys and waits, through
   QMP) does in MokManager, a screenshot per step. `keys = "microsoft_with_mok"` also puts the
-  ISO's `mok.cer` in shim's MokList (`virt-fw-vars --add-mok`), so shim starts the boot image
-  at once. With `install = { steps, passphrase }` the run goes on once the graphical installer
-  is up: `steps` (`key`, QEMU key codes joined by `+`; `type`, text in the us layout; `wait_s`;
+  `mok.cer` of the ISO (its ISO 9660 copy, the same bytes as the EFI partition's: build-iso checks)
+  in shim's MokList (`virt-fw-vars --add-mok`), so shim starts GRUB, and GRUB the UKI, at once.
+  With `tamper = "boot_image"` (only with `microsoft_with_mok`) the medium is a qcow2 overlay over
+  the ISO with one byte of the UKI's `.cmdline` flipped (its place from `xorriso -find ...
+  -exec report_lba`, checked against the byte read there); the run passes when GRUB's refusal
+  (`Mars couldn't find its start-up files`, written by build-iso) reaches the serial line, which
+  OVMF mirrors the console to, before the front end says anything: GRUB then waits on its prompt,
+  so nothing starts. Whether shim itself prints `Verification failed` when it refuses an image
+  GRUB hands it through its loader protocol is up to the shim version, so that line is only timed
+  (`firmware_to_shim_refusal`) when it shows.
+  With `install = { steps, passphrase }` the run goes on once the graphical installer is up: `steps` (`key`, QEMU key codes joined by `+`; `type`, text in the us layout; `wait_s`;
   `wait_for`, a serial mark) drive the release engine through the text installer on tty2, a
   screenshot per step. A second credential unit copies the engine's install log to ttyS0, and
   its step lines (`SECONDS STEP done`, `SECONDS STEP failed: ...`, whole lines only) say how the
   install ended: `finalize done`, or any step's `failed:`. A third (`firmware-boot/screen`)
   prints tty2's lines as they change (`mars-vmtest tty2: ...`), which is what a `wait_for`
   waits on: each page's first key waits for its title. The installed disk then
-  starts on the same firmware variables, Secure Boot still on, and passes when it is running
-  with Secure Boot on.
+  starts on the same firmware variables and passes when it is running with Secure Boot as the
+  firmware had it (on with `keys`, off without).
+  With `stick` (only with `medium = "usb"`) the medium is a USB stick made for the run in a live
+  boot (logs in `00-ventoy/` or `00-copy/`, `src/qemu/stick.rs`) on a blank qcow2 disk the ISO's
+  size plus 512 MiB; the firmware boot then starts from that image alone, without the ISO.
+  `stick = "ventoy"`: Ventoy's official Linux release, pinned by version and sha256 in
+  `src/qemu/ventoy.rs` and downloaded once into the cache, runs its own `Ventoy2Disk.sh -I` on
+  the disk, which then gets the ISO (read from the live medium, checked by the ISO's sha256 on
+  the host) and a `ventoy.json` that starts it without a menu. The firmware starts Ventoy, Ventoy
+  the ISO's loaders, and the `mars-live` hook finds the ISO file through `VentoyOsParam`.
+  `stick = "file_copy"`: the stick Rufus's ISO mode makes of a hybrid ISO: one MBR partition
+  (FAT32, type 0C, bootable) labelled with the ISO's label, holding the ISO 9660 side's files
+  (copied from `/run/archiso/bootmnt`, then compared with `diff -r`). GRUB and archiso's hook
+  find it by archiso's marker file, `boot/UUID.uuid`.
 - **Installed boots** start the disks with no medium. The check units in `installed/` reach the
   installed system as SMBIOS credentials (`systemd.extra-unit.*`, `systemd.unit-dropin.*`), so
   nothing is written to the disk under test. They print `mars-vmtest: passphrase prompt` from
@@ -92,8 +115,10 @@ graphics runs also `qemu-hw-display-qxl`, `qemu-hw-display-virtio-gpu-gl`,
   the screen shows more than one colour. `gui` is the installer session's sway with a window;
   `text` is the text installer, which waits on tty2 in every mode, with the session not running
   and tty2 on screen.
-- `[[firmware_boot]]`: a fixture, `medium`, optional `keys`, `menu` and `install`; passes when
-  the graphical installer comes up, and with `install` when the installed disk starts too.
+- `[[firmware_boot]]`: a fixture, `medium`, optional `keys`, `menu`, `install`, `tamper` and
+  `stick` (`ventoy` or `file_copy`); passes when the graphical installer comes up, with `install`
+  when the installed disk starts too, and with `tamper` when GRUB refuses the changed UKI
+  instead.
 
 ## What the engine must provide
 

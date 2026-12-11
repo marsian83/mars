@@ -30,6 +30,8 @@ pub(crate) use firmware_boot::FirmwareBoot;
 pub(crate) use firmware_boot::FirmwareKeys;
 pub(crate) use firmware_boot::MenuStep;
 pub(crate) use firmware_boot::ReleaseInstall;
+pub(crate) use firmware_boot::Stick;
+pub(crate) use firmware_boot::Tamper;
 pub(crate) use fixture_spec::Bus;
 pub(crate) use fixture_spec::DiskSpec;
 pub(crate) use fixture_spec::FirmwareKind;
@@ -102,6 +104,21 @@ impl Matrix {
     }
 
     fn validate(&self) -> anyhow::Result<()> {
+        self.validate_names()?;
+        for case in &self.cases {
+            self.validate_case(case)?;
+        }
+        for boot in &self.firmware_boots {
+            self.fixture(&boot.fixture)?;
+            boot.validate()?;
+        }
+        for cut in &self.cuts {
+            self.validate_cut(cut)?;
+        }
+        Ok(())
+    }
+
+    fn validate_names(&self) -> anyhow::Result<()> {
         let mut names = BTreeSet::new();
         let all_names = self
             .cases
@@ -115,37 +132,38 @@ impl Matrix {
                 anyhow::bail!("{MATRIX_FILE} names {name} twice");
             }
         }
-        for case in &self.cases {
-            let fixture = self.fixture(&case.fixture)?;
-            let named_disks = case
-                .refused
-                .iter()
-                .map(|refusal| &refusal.disk)
-                .chain(case.plan.iter().map(|plan| &plan.disk));
-            for disk in named_disks {
-                if fixture.disk(disk).is_none() {
-                    anyhow::bail!(
-                        "case {} names disk {disk}, which {} lacks",
-                        case.name,
-                        case.fixture
-                    );
-                }
-            }
-        }
-        for boot in &self.firmware_boots {
-            self.fixture(&boot.fixture)?;
-        }
-        for cut in &self.cuts {
-            let case = self
-                .case(&cut.case)
-                .with_context(|| format!("cut {} names no case {}", cut.name, cut.case))?;
-            if case.plan.is_none() {
+        Ok(())
+    }
+
+    fn validate_case(&self, case: &Case) -> anyhow::Result<()> {
+        let fixture = self.fixture(&case.fixture)?;
+        let named_disks = case
+            .refused
+            .iter()
+            .map(|refusal| &refusal.disk)
+            .chain(case.plan.iter().map(|plan| &plan.disk));
+        for disk in named_disks {
+            if fixture.disk(disk).is_none() {
                 anyhow::bail!(
-                    "cut {} cuts case {}, which installs nothing",
-                    cut.name,
-                    cut.case
+                    "case {} names disk {disk}, which {} lacks",
+                    case.name,
+                    case.fixture
                 );
             }
+        }
+        Ok(())
+    }
+
+    fn validate_cut(&self, cut: &CutCase) -> anyhow::Result<()> {
+        let case = self
+            .case(&cut.case)
+            .with_context(|| format!("cut {} names no case {}", cut.name, cut.case))?;
+        if case.plan.is_none() {
+            anyhow::bail!(
+                "cut {} cuts case {}, which installs nothing",
+                cut.name,
+                cut.case
+            );
         }
         Ok(())
     }

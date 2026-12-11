@@ -411,10 +411,11 @@ tier = 2
 fixture = "blank-64g"
 medium = "usb"
 
-# Secure Boot on with Microsoft's keys: shim refuses the MOK-signed boot image until mok.cer is
+# Secure Boot on with Microsoft's keys: shim refuses the MOK-signed GRUB until mok.cer is
 # enrolled from the stick in MokManager: OK on the refusal, a key at "Press any key", Enroll key
-# from disk, the first volume, mok.cer (after EFI/), Continue, Yes, Reboot. Each step leaves a
-# screenshot (menu-NN.png); if MokManager's menus move, fix the keys here.
+# from disk, the first volume (the EFI partition: firmware reads no ISO 9660), mok.cer (after
+# EFI/), Continue, Yes, Reboot. Then shim starts GRUB, which starts the UKI through shim. Each
+# step leaves a screenshot (menu-NN.png); if MokManager's menus move, fix the keys here.
 [[firmware_boot]]
 name = "firmware-secure-boot-mok"
 tier = 3
@@ -438,6 +439,28 @@ menu = [
     { key = "ret" },
 ]
 
+# Secure Boot on with the ISO's MOK in shim's list, from a CD: El Torito's UEFI image (the EFI
+# partition) starts shim, GRUB finds the ISO 9660 volume on the CD and starts the UKI through shim.
+[[firmware_boot]]
+name = "firmware-secure-boot-cdrom"
+tier = 2
+fixture = "blank-64g"
+medium = "cdrom"
+keys = "microsoft_with_mok"
+
+# The same stick with one byte of the UKI's signed command line changed (a qcow2 overlay over the
+# ISO): GRUB must say it couldn't start it (its refusal on the serial line) and nothing may start.
+# shim's own "Verification failed", when it reaches the serial line, is only timed.
+# firmware-secure-boot-cdrom and release-secure-boot-text show the untouched ISO starts on the
+# same firmware.
+[[firmware_boot]]
+name = "firmware-secure-boot-tampered"
+tier = 2
+fixture = "blank-64g"
+medium = "usb"
+keys = "microsoft_with_mok"
+tamper = "boot_image"
+
 # A release ISO the way a person meets it: the firmware with Secure Boot on and the ISO's MOK
 # already in shim's list (virt-fw-vars), the release engine (no guest layer, no test hooks), an
 # install through the text installer on tty2 driven by keys, then the installed disk started
@@ -452,6 +475,73 @@ tier = 2
 fixture = "blank-64g"
 medium = "usb"
 keys = "microsoft_with_mok"
+install = { passphrase = "plain test words", steps = [
+    { key = "ctrl+alt+f2" },
+    { wait_for = "install Mars here, in text" },
+    { key = "ret" },
+    { wait_for = "Install Mars on this computer" },
+    { key = "ret" },
+    { wait_for = "Where should Mars go?" },
+    { key = "ret" },
+    { wait_for = "Everything on it is erased" },
+    { type = "ERASE" },
+    { key = "ret" },
+    { wait_for = "Which keyboard do you have?" },
+    { key = "ret" },
+    { wait_for = "Who will use this computer?" },
+    { type = "alice" },
+    { key = "tab" },
+    { type = "Alice" },
+    { key = "tab" },
+    { type = "alice in the test machine" },
+    { key = "tab" },
+    { type = "alice in the test machine" },
+    { key = "ret" },
+    { wait_for = "Lock the disk" },
+    { type = "plain test words" },
+    { key = "tab" },
+    { type = "plain test words" },
+    { key = "tab" },
+    { key = "spc" },
+    { key = "ret" },
+    { wait_for = "Save your recovery key" },
+    { key = "spc" },
+    { key = "ret" },
+    { wait_for = "Where are you?" },
+    { key = "ret" },
+    { wait_for = "Choose a look" },
+    { key = "ret" },
+    { wait_for = "Check your answers" },
+    { key = "ret" },
+] }
+
+# A stick made by copying the ISO's files, as Rufus's ISO mode makes one for a hybrid ISO: in a
+# live boot, one MBR partition (FAT32, type 0C, bootable) labelled with the ISO's label, the ISO
+# 9660 side's files copied onto it and compared. Secure Boot on with the ISO's MOK in shim's list:
+# shim and GRUB start from the FAT partition, GRUB finds it by archiso's marker file
+# (boot/UUID.uuid), and archiso's hook finds it the same way.
+[[firmware_boot]]
+name = "firmware-file-copy"
+tier = 2
+fixture = "blank-64g"
+medium = "usb"
+keys = "microsoft_with_mok"
+stick = "file_copy"
+
+# The ISO as a file on a Ventoy stick, Secure Boot off: the official Ventoy release (pinned by
+# version and sha256 in src/qemu/ventoy.rs, fetched once into the cache) is installed on a blank
+# USB disk in a live boot, the ISO copied onto its exFAT partition (checked by its sha256) with a
+# ventoy.json that starts it at once. The firmware starts Ventoy, Ventoy starts the ISO's loaders,
+# and the mars-live hook finds the file through VentoyOsParam. The install goes to the fixture's
+# disk through the text installer, as in release-secure-boot-text (that the stick itself is never
+# offered is the engine's scan test the_stick_holding_the_iso_file_is_the_live_stick), and the
+# installed disk then starts with Secure Boot off.
+[[firmware_boot]]
+name = "firmware-ventoy"
+tier = 3
+fixture = "blank-64g"
+medium = "usb"
+stick = "ventoy"
 install = { passphrase = "plain test words", steps = [
     { key = "ctrl+alt+f2" },
     { wait_for = "install Mars here, in text" },
