@@ -93,8 +93,9 @@ grep -qs '^[[:space:]]*Theme[[:space:]]*=[[:space:]]*mars[[:space:]]*$' "$root/e
 # Every program the installer's engine runs, as its tool lists name them: a package that drops
 # one (as ntfs-3g did ntfsresize) shows here, not as an install that stops halfway
 engine=$src/src/mars-installer/engine/src
-missing=$(grep -hoE '"/usr/[^"]+"' "$engine/runner/tool_paths.rs" "$engine/live/tools.rs" | tr -d '"' | sort -u |
-  while read -r tool; do [ -e "$root$tool" ] || printf ' %s' "$tool"; done)
+tools=$(grep -hoE '"/usr/[^"]+"' "$engine/runner/tool_paths.rs" "$engine/live/tools.rs" | tr -d '"' | sort -u) ||
+  die "found none of the installer's programs in its tool lists"
+missing=$(for tool in $tools; do [ -x "$root$tool" ] || printf ' %s' "$tool"; done)
 [ -z "$missing" ] || die "the root lacks what the installer runs:$missing"
 
 [ -x "$root/usr/bin/zsh" ] || die "the root has no zsh"
