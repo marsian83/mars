@@ -189,12 +189,13 @@ never opens is dropped by `stepBack()`, which is also what Escape and the page's
 
 A picture's depth is posed by a `DepthPose`: `offset` sideways (in picture widths; the shader
 zooms 1 + 2.2 x |offset| per axis) and `back`, how far it has stepped back (0 the plain picture,
-1 all the way), which the shader gets as `push = back x stepBackGrowth` (0.03), back clamped to
-0..1 (the overview's zoom stretches past 1 under a pinch, and a push past 3 % runs out of the
-shader's 32 layers and tears): near things spread out from the centre by up to 3 % of the
-picture, as if it came toward you. `moves` is the one gate (a map whose verdict is `ready`,
-`Tokens.depthMapUrl`, and reduced motion off). At rest offset and back are exactly 0 (`plain`)
-and nothing redraws.
+1 all the way, -1 as far the other way), which the shader gets as `push = back x stepBackGrowth`
+(0.06), back clamped to -1..1 (the overview's zoom stretches past 1 under a pinch, and a push much
+larger runs out of the shader's 32 layers and tears): above 0 near things spread out from the
+centre, as if the picture came toward you; below 0 they draw in, as if it fell away. A negative
+push reads past the picture's edges, where the shader mirrors it. `moves` is the one gate (a map whose verdict is `ready`,
+`Tokens.depthMapUrl`, and reduced motion off). At rest offset and back are exactly 0 (`plain`),
+or `Parallax.restDepth`, and nothing redraws.
 - Each picture decodes its own map (`depthMapSource`, set with its source). A picture swaps its
   map, and switches the depth effect on or off, only while its pose is `plain` (or the picture
   isn't drawn), where map or no map draw the same: a map that lands mid-motion (a cold cache,
@@ -206,16 +207,21 @@ and nothing redraws.
 full reach (1.5 % of the picture's width) and `forward` (back). Content moves against the travel
 (a later workspace slides the near things left, as the windows go).
 
+`restDepth` is the `back` every motion returns to: 0, or -1 while the launcher is up. Changing it
+eases `forward` there on `SLIDE` without becoming the owning motion, since a nudge only steers
+`across` and a swipe shares `forward`'s rest: the two run at once. Under a step back or a settle it only
+changes where the settle ends.
+
 One motion owns it at a time, by rank: fingers or a step back, then the settle, then a nudge.
 - Step back: `stepBack()` jumps it all the way back, hidden under what covers the desktop.
-  Settle: `settle()` brings it forward to rest in one glide, back = (1 - t)^3 (1 + 3t) over
-  1.2 s, which starts and ends with no speed.
+  Settle: `settle()` brings it forward to `restDepth` in one glide, the way left being
+  (1 - t)^3 (1 + 3t) over 1.2 s, which starts and ends with no speed.
 - Nudge: out against the travel and back, (t / p)^2 ((1 - t) / (1 - p))^4 with its peak at
   p = 1/3, 0.6 of the reach, 1 s; also no speed at either end (a speed kick started it with a
   jolt), and a new nudge starts its path again. A nudge landing while a swipe, a step back or a settle owns it is part of that motion,
   so it never kicks a second time.
 - The paths steer the springs' targets (`TRACK`); a swipe retargets them (`TRACK`, against the
-  page's `shift`) and, let go, goes back to 0 on `SLIDE` (mars-swipe's spring) from the
+  page's `shift`) and, let go, goes back to 0 (`forward` to `restDepth`) on `SLIDE` (mars-swipe's spring) from the
   speed it had. The owner is cleared only when both springs have settled, so a swipe's own
   workspace change, which comes a few ms after `end`, is still its. They settle within half a
   pixel (`Spring.precision` in their own units), not the default 1e-3, whose tail redrew the

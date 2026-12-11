@@ -40,6 +40,9 @@ triggers; each output's layer moves on its own.
   jump, and a refused lock never reaches `Locked`, so it never steps back or settles. It settles
   forward on every output when the stage leaves `Locked`, as the veils start uncovering: the
   first moment the desktop is drawn again (under the lock no frames come).
+- While the launcher is up the picture sits at `restDepth` -1 (the opposite way from a step
+  back) on every output, unless the desktop is covered. It is a binding, not a motion started and
+  ended by the launcher: swipes, nudges and a settle all return to it, so none of them can lose it.
 - The overview's cards draw the wallpaper with their own pose: they step back with its zoom and
   hold that pose while a picked card grows (qml/overview/CONTEXT.md). This layer rests (jumps
   plain, hidden) the moment the overview shows, so nothing still moving under it surfaces later.

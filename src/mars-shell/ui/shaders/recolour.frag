@@ -68,9 +68,14 @@ vec2 pictureAt(vec2 screen)
     return cropOrigin + screen * cropSize;
 }
 
+vec2 mirrored(vec2 screen)
+{
+    return 1.0 - abs(1.0 - abs(screen));
+}
+
 float nearness(vec2 screen)
 {
-    return textureLod(depthMap, pictureAt(screen), 0.0).r;
+    return textureLod(depthMap, pictureAt(mirrored(screen)), 0.0).r;
 }
 
 float depthLayers(vec2 shift)
@@ -113,7 +118,7 @@ vec2 drawnFrom(vec2 screen)
 {
     if (parallaxShift == vec2(0.0) && parallaxPush == 0.0)
         return screen;
-    return parallaxed(screen);
+    return mirrored(parallaxed(screen));
 }
 
 void main()

@@ -6,6 +6,7 @@ LayerSurface {
 
     property int shownWorkspace: 0
     readonly property bool locked: SessionLock.stage === SessionLock.Locked
+    readonly property bool launcherShown: Shell.shown.includes("launcher")
     readonly property bool overviewShown: Shell.shown.includes("overview")
 
     name: "wallpaper"
@@ -74,6 +75,7 @@ LayerSurface {
     Parallax {
         id: depthMotion
         width: surface.screenSize.width
+        restDepth: surface.launcherShown && !surface.covered() ? -1 : 0
         hasDepthMap: picture.depthMapSource.toString() !== ""
     }
 

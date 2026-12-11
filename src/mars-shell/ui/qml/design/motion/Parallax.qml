@@ -18,6 +18,7 @@ DepthPose {
     offset: Qt.vector2d(across.value * reach, 0)
     back: forward.value
 
+    property real restDepth: 0
     property int motion: Parallax.Resting
     property bool fingersOn: false
     property real pathAt: 0
@@ -40,7 +41,7 @@ DepthPose {
         across.feel = Feels.track
         forward.feel = Feels.track
         across.target = -shift
-        forward.target = 0
+        forward.target = restDepth
     }
 
     function letGo(): void {
@@ -50,7 +51,7 @@ DepthPose {
         across.feel = Feels.slide
         forward.feel = Feels.slide
         across.target = 0
-        forward.target = 0
+        forward.target = restDepth
         restWhenStill()
     }
 
@@ -73,10 +74,18 @@ DepthPose {
         trace(Parallax.Settle)
     }
 
+    function easeToRest(): void {
+        if (!moves || motion === Parallax.SteppedBack || motion === Parallax.Settle)
+            return
+        forward.feel = Feels.slide
+        forward.target = restDepth
+    }
+
     function trace(path: int): void {
         motion = path
         across.feel = Feels.track
-        forward.feel = Feels.track
+        if (path === Parallax.Settle)
+            forward.feel = Feels.track
         pathAt = 0
         tracer.running = true
     }
@@ -89,25 +98,20 @@ DepthPose {
         return Math.pow(1 - at, 3) * (1 + 3 * at)
     }
 
-    function pointOnPath(at: real): vector2d {
-        if (motion === Parallax.Nudge)
-            return Qt.vector2d(nudgeSide * nudgeSize * nudgedBy(at), 0)
-        return Qt.vector2d(0, settleDepth * settledFrom(at))
-    }
-
     function advancePath(dt: real): void {
         const seconds = motion === Parallax.Nudge ? nudgeSeconds : settleSeconds
         pathAt = Math.min(1, pathAt + dt / seconds)
         if (pathAt === 1) {
             tracer.running = false
             across.target = 0
-            forward.target = 0
+            forward.target = restDepth
             restWhenStill()
             return
         }
-        const point = pointOnPath(pathAt)
-        across.target = point.x
-        forward.target = point.y
+        if (motion === Parallax.Nudge)
+            across.target = nudgeSide * nudgeSize * nudgedBy(pathAt)
+        else
+            forward.target = restDepth + (settleDepth - restDepth) * settledFrom(pathAt)
     }
 
     function restWhenStill(): void {
@@ -124,7 +128,13 @@ DepthPose {
         motion = Parallax.Resting
     }
 
-    onMovesChanged: if (!moves) rest()
+    onMovesChanged: {
+        if (moves)
+            easeToRest()
+        else
+            rest()
+    }
+    onRestDepthChanged: easeToRest()
 
     Spring { id: across; target: 0; precision: parallax.inPlaceReach; onSettled: parallax.restWhenStill() }
     Spring { id: forward; target: 0; precision: parallax.inPlaceGrowth; onSettled: parallax.restWhenStill() }
