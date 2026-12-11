@@ -36,6 +36,9 @@ use crate::report::Timings;
 use crate::report::Verdict;
 use crate::workspace::Workspace;
 
+const GIB: u64 = 1024 * 1024 * 1024;
+const ROOM_FOR_A_CASE: u64 = 16 * GIB;
+
 pub(crate) enum Selected<'matrix> {
     Install(&'matrix Case),
     Cut {
@@ -190,13 +193,16 @@ fn run_one(
 ) -> CaseReport {
     let logs = place.out.join(item.name());
     let mut timings = Timings::default();
-    let outcome = match built(
-        place.workspace,
-        place.matrix,
-        place.live,
-        item.fixture(),
-        fixtures,
-    ) {
+    let fixture = room_for_a_case(place.out).and_then(|()| {
+        built(
+            place.workspace,
+            place.matrix,
+            place.live,
+            item.fixture(),
+            fixtures,
+        )
+    });
+    let outcome = match fixture {
         Ok(fixture) => run_on(place, fixture, &logs, item, &mut timings),
         Err(error) => Outcome::from_result(Err(error)),
     };
@@ -207,6 +213,21 @@ fn run_one(
         timings,
         logs,
     }
+}
+
+fn room_for_a_case(out: &Path) -> anyhow::Result<()> {
+    let stats = rustix::fs::statvfs(out)
+        .with_context(|| format!("couldn't read the free space in {}", out.display()))?;
+    let free = stats.f_bavail.saturating_mul(stats.f_frsize);
+    if free < ROOM_FOR_A_CASE {
+        anyhow::bail!(
+            "{} has {} GiB free and a case may write {} GiB: QEMU pauses a machine whose disk can't grow, so the case would hang",
+            out.display(),
+            free / GIB,
+            ROOM_FOR_A_CASE / GIB
+        );
+    }
+    Ok(())
 }
 
 fn run_on(

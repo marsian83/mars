@@ -740,6 +740,7 @@ dependencies = [
  "anyhow",
  "mars-core-proto",
  "mars-install-proto",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
