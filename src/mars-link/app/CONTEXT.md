@@ -241,7 +241,9 @@ its `mars.capabilities` answer lists `mars.notification` (`LaptopNotifications.l
   Settings › "Notifications on the laptop" has the switch and one switch per app that has
   posted (`NotifyChoices`, kept with labels in preferences).
 - Bound only while the switch is on and a laptop that takes notifications is linked
-  (`requestRebind`; `requestUnbind` 30 s after the last one left). Off, or access taken away,
+  (`requestRebind`; `requestUnbind` 30 s after the last one left). Android binds it again when
+  the app's process restarts while still listing it as unbound, and then ignores an unbind;
+  `NotificationsListener.stop` asks for a rebind first, which puts that right. Off, or access taken away,
   clears every laptop with an empty `active`, also one that links later.
 - A link replaced while the laptop stayed linked (`linkReplaced`) may have lost packets, so
   everything goes again, silent; so does a send the link refused, 5 s later. At most 40 notes go.
