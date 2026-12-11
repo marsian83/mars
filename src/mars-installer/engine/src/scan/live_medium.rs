@@ -6,6 +6,7 @@ use super::in_use::InUse;
 use super::lsblk::BlockNode;
 
 const BOOT_MOUNT: &str = "/run/archiso/bootmnt";
+const ISO_FILE_MOUNT: &str = "/run/archiso/img_dev";
 
 struct MediumArguments<'cmdline> {
     uuid: Option<&'cmdline str>,
@@ -22,6 +23,7 @@ pub(super) fn live_disk_names(
     let named = medium_arguments(&cmdline, system);
     let is_medium = |node: &BlockNode| {
         in_use.is_mounted_at(node, BOOT_MOUNT)
+            || in_use.is_mounted_at(node, ISO_FILE_MOUNT)
             || (named.uuid.is_some() && node.uuid.as_deref() == named.uuid)
             || (named.label.is_some() && node.label.as_deref() == named.label)
             || named

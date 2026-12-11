@@ -40,9 +40,11 @@ set and `rustfmt.toml` here are copies of that workspace's.
   was read leaves its Linux root "can't tell"; one that fails after an error is added to that
   error's `stderr_tail` (`noting_cleanup`), never dropped.
 - The live medium is found by whichever the boot left: the device mounted at
-  `/run/archiso/bootmnt` (also behind a dm mapping, as the tree shows it under the stick), or
-  the kernel arguments `archisosearchuuid=`, `archisolabel=`, `archisodevice=` and `img_dev=`
-  (the disk holding an ISO file), which still name it after `copytoram`.
+  `/run/archiso/bootmnt` (the ISO 9660 volume, or a file-copy stick's FAT partition; also behind
+  a dm mapping, as the tree shows it under the stick), the one mounted at `/run/archiso/img_dev`
+  (the partition holding the ISO file when a Ventoy stick started Mars: see src/mars-iso
+  CONTEXT.md), or the kernel arguments `archisosearchuuid=`, `archisolabel=`, `archisodevice=`
+  and `img_dev=` (the disk holding an ISO file), which still name it after `copytoram`.
 - A plan is always made from a scan taken that moment (`plan_whole_disk_now`), never from one
   the front end looked at earlier; the request names the disk by id and by the disk sequence
   number the person saw, so a disk replugged since (same name, new sequence) is refused. The

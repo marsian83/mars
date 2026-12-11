@@ -220,6 +220,27 @@ fn the_live_stick_is_found_by_the_device_link_alone() {
 }
 
 #[test]
+fn the_stick_holding_the_iso_file_is_the_live_stick() {
+    let mut rig = Rig::new();
+    rig.write_proc(
+        "self/mountinfo",
+        &format!(
+            "{BASE_MOUNTS}\
+             30 22 8:1 / /run/archiso/img_dev ro shared:2 - exfat /dev/sda1 ro\n\
+             32 22 7:1 / /run/archiso/bootmnt ro shared:5 - iso9660 /dev/loop1 ro\n"
+        ),
+    );
+    rig.lsblk(&fixture_with(|tree| {
+        let partition = node(tree, &[0, 0]);
+        partition["uuid"] = Value::String("8F37-4BB9".to_owned());
+        partition["label"] = Value::String("Ventoy".to_owned());
+        partition["mountpoints"] =
+            Value::Array(vec![Value::String("/run/archiso/img_dev".to_owned())]);
+    }));
+    assert!(!listed_paths(&rig.scanned()).contains(&"/dev/sda".to_owned()));
+}
+
+#[test]
 fn a_windows_disk_is_offered_with_its_contents_named() {
     let nvme = disk(&Rig::new().scanned(), "/dev/nvme0n1");
     assert_eq!(nvme.id.0, "wwn-eui.0025388b91b2c3d4");
