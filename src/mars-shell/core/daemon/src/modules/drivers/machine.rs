@@ -1,10 +1,10 @@
 use std::fs;
 use std::path::Path;
 
-use super::installed;
 use super::pci_function::{self, PciFunction};
 use super::places::Places;
 use crate::modules::activity::summary;
+use crate::util::installed_package;
 use crate::util::sysfs;
 
 const MODULES: &str = "/usr/lib/modules";
@@ -133,18 +133,11 @@ fn kernels(modules: &Path, pacman_local: &Path) -> Vec<Kernel> {
 }
 
 fn owns_image(pacman_local: &Path, kernel: &Kernel) -> bool {
-    let Ok(entries) = fs::read_dir(pacman_local) else {
-        return false;
-    };
     let image = format!("usr/lib/modules/{}/{IMAGE}", kernel.release);
-    entries
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            entry.file_name().to_str().and_then(installed::package_name)
-                == Some(kernel.package.as_str())
-        })
-        .any(|entry| {
-            fs::read_to_string(entry.path().join(FILES))
+    installed_package::folders(pacman_local)
+        .filter(|folder| folder.name == kernel.package)
+        .any(|folder| {
+            fs::read_to_string(folder.path.join(FILES))
                 .is_ok_and(|files| files.lines().any(|line| line == image))
         })
 }

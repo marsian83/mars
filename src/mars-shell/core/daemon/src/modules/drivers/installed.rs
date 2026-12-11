@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
+use crate::util::installed_package;
+
 const DESC: &str = "desc";
 const NAME_FIELD: &str = "%NAME%";
 const VERSION_FIELD: &str = "%VERSION%";
@@ -33,29 +35,16 @@ impl Installed {
 
 #[must_use]
 pub(super) fn read(local: &Path, wanted: impl Fn(&str) -> bool) -> Installed {
-    let Ok(entries) = fs::read_dir(local) else {
-        return Installed::default();
-    };
     let mut installed = Installed::default();
-    for entry in entries.filter_map(Result::ok) {
-        let folder = entry.file_name();
-        let Some(name) = folder.to_str().and_then(package_name) else {
-            continue;
-        };
-        if wanted(name)
-            && let Some(package) = described(&entry.path().join(DESC), name)
+    for folder in installed_package::folders(local) {
+        if wanted(&folder.name)
+            && let Some(package) = described(&folder.path.join(DESC), &folder.name)
         {
-            installed.read.insert(name.to_string(), package);
+            installed.read.insert(folder.name.clone(), package);
         }
-        installed.names.insert(name.to_string());
+        installed.names.insert(folder.name);
     }
     installed
-}
-
-pub(super) fn package_name(folder: &str) -> Option<&str> {
-    let (rest, _release) = folder.rsplit_once('-')?;
-    let (name, _version) = rest.rsplit_once('-')?;
-    Some(name)
 }
 
 fn described(desc: &Path, name: &str) -> Option<InstalledPackage> {

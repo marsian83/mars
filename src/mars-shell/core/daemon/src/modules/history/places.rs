@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
 use crate::util;
+use crate::util::installed_package;
 
 const BOOT_STATE: &str = "var/lib/mars-boot";
 const RUN_STATE: &str = "run/mars-undo";
-const PACMAN_DB: &str = "var/lib/pacman";
 const EFIVARS: &str = "sys/firmware/efi/efivars";
 const KERNEL_MODULES: &str = "usr/lib/modules";
 const KERNEL_RELEASE: &str = "proc/sys/kernel/osrelease";
@@ -38,7 +38,7 @@ impl Places {
 
     #[must_use]
     pub(super) fn pacman_db(&self) -> PathBuf {
-        self.root.join(PACMAN_DB)
+        installed_package::pacman_database(&self.root)
     }
 
     #[must_use]

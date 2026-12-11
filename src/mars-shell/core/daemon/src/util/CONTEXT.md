@@ -86,7 +86,12 @@ core's end first, or the EOF would never come). The pid stays ours (unreaped) th
 it can't be reused. systemd sends `JobRemoved` to the job's requester without a `Subscribe()`;
 the signal stream is opened before the call, so a fast job is never missed. A process the app
 forks later is in the scope from birth. `UserManager::shared()` is the one connection spawning and launch cancelling use;
-`stop()` is `StopUnit(unit, "replace")` and reads systemd's `NoSuchUnit` as already gone.
+`stop()` is `StopUnit(unit, "replace")` and reads systemd's `NoSuchUnit` as already gone. `ran()`
+is `StartUnit(unit, "fail")` waited on the same way (`job_ended`, `JobError`): a stop already
+queued (a feature switched off) wins over it, and for a oneshot the job ends when ExecStart
+exits. A start merged into a job already queued answers that job's path, and systemd tracks the
+new requester too, so its `JobRemoved` still comes. `is_starting()` reads the unit's
+`ActiveState` (`activating`: a oneshot's ExecStart running; not loaded is not starting).
 Rejected: moving the pid after exec (settings/watched.rs
 still does this for mars-ui windows; anything forked first stays outside), and running
 `systemd-run --scope` as a wrapper (a process per launch, and its own pid in front of the app's).
@@ -305,6 +310,16 @@ then reach its own picker, not the live shell's, and nothing depends on portals.
 ## Sysfs (sysfs.rs)
 
 `text` and `int` read a kernel file: the text stripped, the integer parsed like Python's `int`.
+
+## PCI devices (pci.rs) and installed packages (installed_package.rs)
+
+The one reader of PCI ids: a sysfs class's numbered devices (`GRAPHICS` is `/sys/class/drm/cardN`,
+not its `cardN-eDP-1` connectors), their vendor, device and class from the hex files, the kernel
+driver bound to one (the `driver` link's name), and names from hwdata's `pci.ids` (About,
+Activity, Drivers, Dictation). The one reader of pacman's local database (`var/lib/pacman/local`,
+a folder `NAME-VERSION-RELEASE` per package): `pacman_database` is where it is for every module
+(`MARS_STORE_PACMAN_DB` when set, as the Store's backend reads it, else under the system root),
+`folders` lists the packages by name, `is_installed` asks for one.
 
 ## Package energy (package_energy/)
 

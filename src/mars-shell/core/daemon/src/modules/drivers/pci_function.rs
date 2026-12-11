@@ -1,11 +1,11 @@
 use std::fs;
 use std::path::Path;
 
+use crate::util::pci;
+use crate::util::pci::PciId;
 use crate::util::sysfs;
 
 const DEVICES: &str = "/sys/bus/pci/devices";
-const DRIVER_LINK: &str = "driver";
-const HEX_PREFIX: &str = "0x";
 const ID_PREFIX: &str = "pci:";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,8 +19,7 @@ pub(super) enum Group {
 pub(super) struct PciFunction {
     pub(super) address: String,
     pub(super) group: Group,
-    pub(super) vendor: String,
-    pub(super) device: String,
+    pub(super) id: PciId,
     pub(super) modalias: String,
     pub(super) driver: Option<String>,
 }
@@ -34,13 +33,6 @@ impl Group {
             0x0401 | 0x0403 => Some(Group::Sound),
             _ => None,
         }
-    }
-}
-
-impl PciFunction {
-    #[must_use]
-    pub(super) fn device_id(&self) -> u32 {
-        u32::from_str_radix(&self.device, 16).unwrap_or_default()
     }
 }
 
@@ -65,28 +57,16 @@ pub(super) fn grouped_functions(root: &Path) -> Vec<PciFunction> {
 
 #[must_use]
 pub(super) fn driver_of(root: &Path, address: &str) -> Option<String> {
-    bound_driver(&root.join(DEVICES.trim_start_matches('/')).join(address))
-}
-
-fn bound_driver(folder: &Path) -> Option<String> {
-    let target = fs::read_link(folder.join(DRIVER_LINK)).ok()?;
-    Some(target.file_name()?.to_str()?.to_string())
+    pci::bound_driver(&root.join(DEVICES.trim_start_matches('/')).join(address))
 }
 
 fn function_at(folder: &Path) -> Option<PciFunction> {
-    let class = u32::from_str_radix(hex_field(folder, "class")?.as_str(), 16).ok()?;
-    let group = Group::of_class(class)?;
+    let group = Group::of_class(pci::class_code(folder)?)?;
     Some(PciFunction {
         address: folder.file_name()?.to_str()?.to_string(),
         group,
-        vendor: hex_field(folder, "vendor")?,
-        device: hex_field(folder, "device")?,
+        id: PciId::read(folder)?,
         modalias: sysfs::text(&folder.join("modalias")).unwrap_or_default(),
-        driver: bound_driver(folder),
+        driver: pci::bound_driver(folder),
     })
-}
-
-fn hex_field(folder: &Path, name: &str) -> Option<String> {
-    let text = sysfs::text(&folder.join(name))?;
-    Some(text.trim_start_matches(HEX_PREFIX).to_ascii_lowercase())
 }

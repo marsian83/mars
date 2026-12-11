@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
-use std::path::PathBuf;
 
 use serde_json::Value;
 use serde_json::json;
@@ -12,12 +11,10 @@ use super::throughput::Rates;
 use crate::util::battery;
 use crate::util::battery::Batteries;
 use crate::util::memory_info::MemoryBytes;
+use crate::util::pci;
+use crate::util::pci::PciId;
 use crate::util::sysfs;
 
-pub const PCI_IDS: &str = "/usr/share/hwdata/pci.ids";
-const GPUS: &str = "/sys/class/drm";
-const GPU_PREFIX: &str = "card";
-const NPUS: &str = "/sys/class/accel";
 const BLOCK_DEVICES: &str = "/sys/dev/block";
 const ROOT: &str = "/";
 const FULL_SHARE: f64 = 100.0;
@@ -39,17 +36,20 @@ impl Specs {
     #[must_use]
     pub fn read(screen: Value) -> Specs {
         let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
-        let pci_ids = fs::read_to_string(PCI_IDS).unwrap_or_default();
+        let pci_names = fs::read_to_string(pci::NAMES).unwrap_or_default();
+        let root = Path::new(ROOT);
         let (cores, threads) = core_and_thread_counts(&cpuinfo);
         Specs {
             cpu_model: cpu_model(&cpuinfo),
             cores,
             threads,
-            gpus: pci_devices(Path::new(GPUS), GPU_PREFIX)
+            gpus: pci::devices(root, pci::GRAPHICS)
                 .iter()
-                .filter_map(|device| pci_name(device, &pci_ids))
+                .filter_map(|device| pci_name(device, &pci_names))
                 .collect(),
-            npu: first_pci_name(Path::new(NPUS), "accel", &pci_ids),
+            npu: pci::devices(root, pci::ACCELERATORS)
+                .first()
+                .and_then(|device| pci_name(device, &pci_names)),
             disk_model: root_disk_model().unwrap_or_default(),
             screen,
         }
@@ -86,58 +86,8 @@ pub(super) fn core_and_thread_counts(cpuinfo: &str) -> (usize, usize) {
     (cores.len().max(1).min(threads.max(1)), threads)
 }
 
-fn first_pci_name(class: &Path, prefix: &str, pci_ids: &str) -> Option<String> {
-    pci_name(pci_devices(class, prefix).first()?, pci_ids)
-}
-
-#[must_use]
-fn pci_devices(class: &Path, prefix: &str) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(class) else {
-        return Vec::new();
-    };
-    let mut devices: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            let name = entry.file_name().to_string_lossy().to_string();
-            name.strip_prefix(prefix)
-                .is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_digit()))
-        })
-        .map(|entry| entry.path().join("device"))
-        .collect();
-    devices.sort();
-    devices
-}
-
-#[must_use]
-fn pci_name(device: &Path, pci_ids: &str) -> Option<String> {
-    let id = |name: &str| {
-        sysfs::text(&device.join(name)).map(|id| id.trim_start_matches("0x").to_string())
-    };
-    pci_device_name(pci_ids, &id("vendor")?, &id("device")?)
-}
-
-#[must_use]
-pub fn pci_device_name(pci_ids: &str, vendor: &str, device: &str) -> Option<String> {
-    let mut in_vendor = false;
-    for line in pci_ids
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-    {
-        if !line.starts_with('\t') {
-            in_vendor = line.starts_with(vendor);
-            continue;
-        }
-        let Some(entry) = line.strip_prefix('\t').filter(|_| in_vendor) else {
-            continue;
-        };
-        if let Some(name) = entry
-            .strip_prefix(device)
-            .and_then(|rest| rest.strip_prefix("  "))
-        {
-            return Some(name.trim().to_string());
-        }
-    }
-    None
+fn pci_name(device: &Path, pci_names: &str) -> Option<String> {
+    PciId::read(device)?.name_in(pci_names)
 }
 
 fn root_disk_model() -> Option<String> {
@@ -323,16 +273,6 @@ mod tests {
                        processor\t: 2\nphysical id\t: 0\ncore id\t: 4\n";
         assert_eq!(cpu_model(cpuinfo), "Intel(R) Core(TM) Ultra 7 258V");
         assert_eq!(core_and_thread_counts(cpuinfo), (2, 3));
-    }
-
-    #[test]
-    fn a_pci_name_is_found_under_its_vendor_only() {
-        let ids = "1002  AMD\n\t64a0  Not this one\n8086  Intel Corporation\n# a note\n\t643e  Some NPU\n\t64a0  Arc Graphics 130V/140V GPU\n\t\t1234 5678  Subsystem\n";
-        assert_eq!(
-            pci_device_name(ids, "8086", "64a0").as_deref(),
-            Some("Arc Graphics 130V/140V GPU")
-        );
-        assert_eq!(pci_device_name(ids, "8086", "ffff"), None);
     }
 
     #[test]

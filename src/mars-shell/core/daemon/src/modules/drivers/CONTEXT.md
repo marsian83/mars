@@ -127,8 +127,9 @@ at=1765000000
 
 ## Detection (all under `MARS_SYSROOT`, tests only)
 
-- PCI functions from `/sys/bus/pci/devices/*`: `class`, `vendor`, `device`, `modalias`, the
-  `driver` link's name. Nothing else under the device is read: `power/` is never touched, so a
+- PCI functions from `/sys/bus/pci/devices/*`: `class`, `vendor`, `device` (read by
+  `util::pci`, as About, Activity and Dictation read theirs), `modalias`, the `driver` link's
+  name. Nothing else under the device is read: `power/` is never touched, so a
   sleeping NVIDIA card stays asleep. Groups by class: 0x0300/0x0302 graphics, 0x0280 network,
   0x0401/0x0403 sound; Bluetooth (USB) isn't listed. Names from hwdata's `pci.ids`, the
   bracketed name as About shows it. A hybrid is a machine with more than one graphics function.
@@ -163,6 +164,7 @@ at=1765000000
 - Microcode: `intel-ucode`/`amd-ucode` by `/proc/cpuinfo`'s vendor, as an install choice when
   missing.
 - Installed packages and versions from pacman's local db (`MARS_STORE_PACMAN_DB` as the Store
-  reads it, else `/var/lib/pacman`). `restart`: a choice's package installed after boot
+  reads it, else `/var/lib/pacman`; its folders listed by `util::installed_package`, the
+  `desc` files read here). `restart`: a choice's package installed after boot
   (`%INSTALLDATE%` > `/proc/stat` btime) whose module isn't in `/sys/module` → `to_use`; a module
   still loaded whose package is gone → `to_finish`.

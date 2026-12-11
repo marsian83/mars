@@ -2,10 +2,10 @@ use super::kernel_packages::KernelPackages;
 use super::pci_function::{Group, PciFunction};
 
 pub(super) const WL_MODULE: &str = "wl";
-const BROADCOM: &str = "14e4";
+const BROADCOM: u16 = 0x14e4;
 const BRIDGE_ONLY: &str = "bcma-pci-bridge";
 const ALIAS_PREFIX: &str = "alias ";
-const WL_ONLY_DEVICES: [&str; 3] = ["4365", "43a0", "43b1"];
+const WL_ONLY_DEVICES: [u16; 3] = [0x4365, 0x43a0, 0x43b1];
 
 pub(super) const WL_PACKAGES: KernelPackages = KernelPackages {
     prebuilt: wl_prebuilt_for,
@@ -15,13 +15,13 @@ pub(super) const WL_PACKAGES: KernelPackages = KernelPackages {
 
 #[must_use]
 pub(super) fn wl_drives(function: &PciFunction, modules_alias: impl Fn() -> String) -> bool {
-    if function.group != Group::Network || function.vendor != BROADCOM {
+    if function.group != Group::Network || function.id.vendor != BROADCOM {
         return false;
     }
     if function.driver.as_deref() == Some(WL_MODULE) {
         return true;
     }
-    let wl_only = WL_ONLY_DEVICES.contains(&function.device.as_str());
+    let wl_only = WL_ONLY_DEVICES.contains(&function.id.device);
     match function.driver.as_deref() {
         None if wl_only => true,
         None => !any_alias_matches(&modules_alias(), &function.modalias),

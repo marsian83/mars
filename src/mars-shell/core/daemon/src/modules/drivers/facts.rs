@@ -9,7 +9,7 @@ use super::out_of_tree;
 use super::places::Places;
 use super::trial_file::TrialState;
 use crate::modules::about::hardware;
-use crate::modules::activity::summary;
+use crate::util::pci;
 
 #[derive(Debug, Default)]
 pub(super) struct Loaded {
@@ -39,12 +39,12 @@ impl Facts {
                 || out_of_tree::WL_PACKAGES.carrying_the_module.contains(&name)
                 || microcode::wanted(name)
         });
-        let pci_ids = fs::read_to_string(places.system(summary::PCI_IDS)).unwrap_or_default();
+        let pci_names = fs::read_to_string(places.system(pci::NAMES)).unwrap_or_default();
         let names = machine
             .functions
             .iter()
             .filter_map(|function| {
-                let name = summary::pci_device_name(&pci_ids, &function.vendor, &function.device)?;
+                let name = function.id.name_in(&pci_names)?;
                 Some((
                     function.address.clone(),
                     hardware::marketing_name(&name).to_string(),

@@ -5,8 +5,8 @@ use super::pci_function::{Group, PciFunction};
 
 pub(super) const MODULE: &str = "nvidia";
 pub(super) const BUILT_IN_MODULE: &str = "nouveau";
-const VENDOR: &str = "10de";
-const FIRST_WITH_OPEN_MODULE: u32 = 0x1e00;
+const VENDOR: u16 = 0x10de;
+const FIRST_WITH_OPEN_MODULE: u16 = 0x1e00;
 const VIDEO_DECODE: &str = "libva-nvidia-driver";
 const LIB32_DRIVER: &str = "lib32-nvidia-utils";
 const LIB32_LOADER: &str = "lib32-vulkan-icd-loader";
@@ -19,12 +19,12 @@ pub(super) const PACKAGES: KernelPackages = KernelPackages {
 
 #[must_use]
 pub(super) fn is_nvidia_graphics(function: &PciFunction) -> bool {
-    function.group == Group::Graphics && function.vendor == VENDOR
+    function.group == Group::Graphics && function.id.vendor == VENDOR
 }
 
 #[must_use]
 pub(super) fn has_open_module(function: &PciFunction) -> bool {
-    function.device_id() >= FIRST_WITH_OPEN_MODULE
+    function.id.device >= FIRST_WITH_OPEN_MODULE
 }
 
 #[must_use]

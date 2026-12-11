@@ -103,7 +103,7 @@ fn pci_device(facts: &Facts, function: &PciFunction) -> Device {
             .names
             .get(&function.address)
             .cloned()
-            .unwrap_or_else(|| format!("Device {}:{}", function.vendor, function.device)),
+            .unwrap_or_else(|| format!("Device {}", function.id)),
         driver: driver_line(facts, function),
         note: None,
         choices: Vec::new(),

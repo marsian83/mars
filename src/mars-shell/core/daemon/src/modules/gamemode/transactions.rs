@@ -2,9 +2,9 @@ use std::future;
 use std::io;
 
 use crate::util;
+use crate::util::installed_package;
 use crate::util::state_file_watch::StateFileWatch;
 
-const PACMAN_DB: &str = "var/lib/pacman";
 const PACMAN_LOCK: &str = "db.lck";
 
 pub(super) struct Transactions {
@@ -14,7 +14,7 @@ pub(super) struct Transactions {
 impl Transactions {
     #[must_use]
     pub(super) fn watched() -> Transactions {
-        let folder = util::system_root().join(PACMAN_DB);
+        let folder = installed_package::pacman_database(&util::system_root());
         let lock = StateFileWatch::new(folder, PACMAN_LOCK)
             .inspect_err(|error| log::info!("gamemode: not watching pacman's lock: {error}"))
             .ok();

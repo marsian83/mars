@@ -11,7 +11,7 @@ client comes and the last one goes (the hub tells modules about topics with argu
 through `topic.open`/`topic.close`). The page unsubscribes whenever it leaves the screen, a
 workspace switch included, and what an app did meanwhile is what the user comes back to see;
 the minute bounds what an unseen page costs at 60 ticks. Opening reads the machine's specs
-once and opens the energy estimate; closing drops both, and from then on there is no timer
+(the GPU and NPU names through `util::pci`) once and opens the energy estimate; closing drops both, and from then on there is no timer
 and no read. The last value stays in the topic, so the next subscriber sees it before the
 first fresh tick replaces it.
 
