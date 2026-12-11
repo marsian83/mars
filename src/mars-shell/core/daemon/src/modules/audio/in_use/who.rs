@@ -7,6 +7,7 @@ use crate::util::viewers::Viewer;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Who {
     Own,
+    PassedOn,
     Process(u32),
     Claimed {
         pid: Option<u32>,
@@ -28,6 +29,9 @@ pub(super) fn who(reading: &Reading, facts: &Facts) -> Who {
         return Who::Unknown;
     };
     if facts.pulse == Some(pid) {
+        if reading.feeds_a_source {
+            return Who::PassedOn;
+        }
         return Who::Claimed {
             pid: reading.claimed_pid,
             name: reading.claimed_name.clone(),
@@ -42,7 +46,7 @@ pub(super) fn who(reading: &Reading, facts: &Facts) -> Who {
 
 pub(super) async fn viewer_of(who: Who) -> Option<Viewer> {
     let viewer = match who {
-        Who::Own => return None,
+        Who::Own | Who::PassedOn => return None,
         Who::Process(pid) => Viewer::of_process(pid).await,
         Who::Claimed { pid, name } => claimed(pid, name).await,
         Who::Unknown => None,

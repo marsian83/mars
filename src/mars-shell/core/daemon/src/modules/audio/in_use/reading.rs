@@ -3,6 +3,7 @@ use super::super::pw::{Model, Node, SOURCE};
 const NODE_RUNNING: i32 = 3;
 const SOURCE_CLASSES: [&str; 3] = [SOURCE, "Audio/Source/Virtual", "Audio/Duplex"];
 const NODE_CLIENT: &str = "client.id";
+const FILTER_GROUP: &str = "node.link-group";
 const CLAIMED_PID: &str = "application.process.id";
 const CLAIMED_NAME: &str = "application.name";
 
@@ -12,6 +13,7 @@ pub(super) struct Reading {
     pub client_pid: Option<u32>,
     pub claimed_pid: Option<u32>,
     pub claimed_name: Option<String>,
+    pub feeds_a_source: bool,
 }
 
 #[must_use]
@@ -68,6 +70,19 @@ fn reading(model: &Model, id: u32) -> Option<Reading> {
             .get(CLAIMED_NAME)
             .filter(|name| !name.trim().is_empty())
             .cloned(),
+        feeds_a_source: feeds_a_source(model, node),
+    })
+}
+
+fn feeds_a_source(model: &Model, reader: &Node) -> bool {
+    let shared = |key: &str| reader.props.get(key).filter(|value| !value.is_empty());
+    let (Some(group), Some(client)) = (shared(FILTER_GROUP), shared(NODE_CLIENT)) else {
+        return false;
+    };
+    model.nodes.iter().any(|(&id, node)| {
+        is_source(model, id)
+            && node.props.get(FILTER_GROUP) == Some(group)
+            && node.props.get(NODE_CLIENT) == Some(client)
     })
 }
 

@@ -66,7 +66,12 @@ The rule, by identity only, as capture/CONTEXT.md does for the screen:
   `application.process.binary` hide nothing here: any app can set them.
 - Who: the reader node's client's `pipewire.sec.pid`.
   - pipewire-pulse's: the app is named by `application.process.id` (`Viewer::of_process`), else
-    by `application.name`, else unknown. Only ever named, never hidden.
+    by `application.name`, else unknown. Only ever named, never hidden, with one exception: a
+    module loaded into it that turns a microphone into another one (the echo canceller of the
+    Inbox's calls, `module-echo-cancel`) reads with no app's name at all. Its capture is left
+    out when a source node has the same `node.link-group` and the same `client.id`: who reads
+    that source is the use, and is listed. The client id is PipeWire's word and each module has
+    its own client, so an app's stream that copies the group is still shown.
   - Any other is Mars's own, and lights nothing, when its lineage (`util::process_stat`, start
     times guard reused pids) holds the MainPID of one of the units above, with that process's
     start time. Else it is named by its pid; unknown when it is gone.

@@ -99,6 +99,7 @@ fn reading_by(client_pid: u32) -> Reading {
         client_pid: Some(client_pid),
         claimed_pid: None,
         claimed_name: None,
+        feeds_a_source: false,
     }
 }
 
@@ -157,6 +158,64 @@ fn properties_an_app_sets_on_its_stream_hide_nothing() {
     let found = readings(&model);
     assert_eq!(readers(&model), [ONE_MICROPHONE_CAPTURE, APP]);
     assert_eq!(who(&found[1], &facts()), Who::Process(APP_PID));
+}
+
+const CANCELLER_CAPTURE: u32 = 50;
+const CANCELLER_SOURCE: u32 = 51;
+
+fn echo_canceller(model: &mut Model, client_pid: u32, source_client: &str) {
+    let group = ("node.link-group", "echo-cancel-300-13");
+    node(
+        model,
+        CANCELLER_CAPTURE,
+        RUNNING,
+        &[
+            ("media.class", "Stream/Input/Audio"),
+            ("client.id", "102"),
+            group,
+        ],
+    );
+    node(
+        model,
+        CANCELLER_SOURCE,
+        RUNNING,
+        &[
+            ("media.class", "Audio/Source"),
+            ("client.id", source_client),
+            group,
+        ],
+    );
+    client(model, 102, client_pid);
+    link(model, 4, ONE_MICROPHONE, CANCELLER_CAPTURE);
+}
+
+#[test]
+fn an_echo_canceller_in_the_sound_server_is_its_readers_use_and_not_an_app() {
+    let mut model = one_microphone();
+    echo_canceller(&mut model, PULSE_PID, "102");
+    app_reading(&mut model, RUNNING, &[]);
+    link(&mut model, 2, CANCELLER_SOURCE, APP);
+    let found: Vec<Who> = readings(&model)
+        .iter()
+        .map(|reading| who(reading, &facts()))
+        .collect();
+    assert_eq!(found, [Who::Own, Who::Process(APP_PID), Who::PassedOn]);
+}
+
+#[test]
+fn a_filter_of_an_apps_own_or_one_naming_anothers_group_is_shown() {
+    let mut own = one_microphone();
+    echo_canceller(&mut own, APP_PID, "102");
+    assert_eq!(who(&readings(&own)[1], &facts()), Who::Process(APP_PID));
+    let mut borrowed = one_microphone();
+    echo_canceller(&mut borrowed, PULSE_PID, "103");
+    assert_eq!(
+        who(&readings(&borrowed)[1], &facts()),
+        Who::Claimed {
+            pid: None,
+            name: None
+        }
+    );
 }
 
 #[test]
