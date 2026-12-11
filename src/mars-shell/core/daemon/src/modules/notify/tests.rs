@@ -9,12 +9,13 @@ use serde_json::{Value, json};
 
 use super::center::{Asking, Center, CloseReason, HISTORY_MAX, Out, Post};
 use super::note::{
-    self, CRITICAL, Call, Hint, Image, LOW, NORMAL, Note, NoteError, Parsed, Picture, Reply, Sound,
+    self, CRITICAL, Call, Hint, IconWearer, Image, LOW, NORMAL, Note, NoteError, Parsed, Picture,
+    Reply, Sound,
 };
 use super::quiet::Verdict;
 use super::row::row;
 use super::{code, markup};
-use crate::util::desktop::{self, AppIndex};
+use crate::util::desktop::{self, AppIndex, Entry};
 
 const GOLDENS: &str = include_str!("../../../../goldens/notify.jsonl");
 const GOLDEN_LANGUAGES: [&str; 5] = ["de_DE.UTF-8", "de_DE", "de.UTF-8", "de", "C"];
@@ -154,6 +155,7 @@ fn note(id: u32, urgency: i64) -> Note {
         app: "App".into(),
         app_id: "app".into(),
         theme_icon: String::new(),
+        icon_wearer: IconWearer::NoApp,
         summary: format!("n{id}"),
         body_as_sent: String::new(),
         actions_but_default: vec![],
@@ -519,6 +521,7 @@ fn vpn_post(summary: &str) -> Post<'_> {
         summary,
         body: "",
         icon: "",
+        icon_wearer: IconWearer::NoApp,
         urgency: NORMAL,
         key: Some("vpn"),
         transient: false,
@@ -841,6 +844,29 @@ fn the_reply_hint_and_action_are_read_from_the_call() {
     let parsed = note::parse(7, call, &apps, 0.0).unwrap();
     assert_eq!(parsed.note.reply_label(), Some("Reply"));
     assert_eq!(parsed.note.reply_error.as_deref(), Some("Not connected"));
+}
+
+#[test]
+fn a_row_says_whether_its_icon_is_an_apps() {
+    let apps = AppIndex::of(&[Entry {
+        id: "chat.desktop".into(),
+        name: "Chat".into(),
+        icon: Some("chat-app".into()),
+        ..Entry::default()
+    }]);
+    let icon_is_app = |app_icon: &str, image_path: &str| {
+        let call = Call {
+            app_name: "Chat".into(),
+            app_icon: app_icon.into(),
+            hints: HashMap::from([("image-path".to_string(), Hint::Str(image_path.into()))]),
+            ..Call::default()
+        };
+        row(&note::parse(7, call, &apps, 0.0).unwrap().note)["icon_is_app"].clone()
+    };
+    assert_eq!(icon_is_app("", ""), json!(true));
+    assert_eq!(icon_is_app("chat-app", ""), json!(true));
+    assert_eq!(icon_is_app("dialog-warning", ""), json!(false));
+    assert_eq!(icon_is_app("", "battery-low"), json!(false));
 }
 
 #[test]

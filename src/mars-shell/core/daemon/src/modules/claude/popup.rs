@@ -180,7 +180,7 @@ fn already_known(note: &Note, known_kinds: &[bool]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::notify::note::Sound;
+    use crate::modules::notify::note::{IconWearer, Sound};
 
     fn session(id: &str, status: &str, since_ms: u64, entrypoint: &str) -> Session {
         Session::parse(&json!({
@@ -212,6 +212,7 @@ mod tests {
             app: app.into(),
             app_id: app.to_lowercase(),
             theme_icon: String::new(),
+            icon_wearer: IconWearer::NoApp,
             summary: summary.into(),
             body_as_sent: String::new(),
             actions_but_default: vec![],

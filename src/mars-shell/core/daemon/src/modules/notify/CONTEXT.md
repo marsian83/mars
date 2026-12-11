@@ -43,6 +43,8 @@ is what lets `tests.rs` drive the timing with made-up instants.
 
 - The app's name and icon come from its desktop entry: the `desktop-entry` hint, else the app
   name; `ENTRY.desktop`, then the lower-cased one.
+- `icon_is_app` is whether an installed app wears the icon: a caller may name any theme icon
+  (`dialog-warning`), and only an app's goes on the ui's icon tile.
 - A client that bundles several apps puts the real app name ahead of the summary, split by
   U+2063 (`"App" VIA "Name"`): the app becomes that name and the group `id/name`.
 - Default timeouts: low 4 s, normal 6 s, critical until dismissed. An app's timeout of 0 also

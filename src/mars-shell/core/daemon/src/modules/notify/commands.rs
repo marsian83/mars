@@ -8,6 +8,7 @@ use super::runner::Runner;
 use crate::args;
 use crate::mailbox::{Cmd, CmdError};
 use crate::util;
+use crate::util::desktop;
 
 type Answer = Result<Value, CmdError>;
 
@@ -140,6 +141,7 @@ impl Runner {
             summary: text("summary"),
             body: text("body"),
             icon: text("icon"),
+            icon_wearer: note::icon_wearer(&desktop::installed_apps(), text("icon")),
             urgency: args
                 .get("urgency")
                 .and_then(Value::as_i64)

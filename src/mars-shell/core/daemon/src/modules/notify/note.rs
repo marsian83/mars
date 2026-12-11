@@ -88,12 +88,19 @@ pub enum Sound {
     File(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconWearer {
+    App,
+    NoApp,
+}
+
 #[derive(Clone, Debug)]
 pub struct Note {
     pub id: u32,
     pub app: String,
     pub app_id: String,
     pub theme_icon: String,
+    pub icon_wearer: IconWearer,
     pub summary: String,
     pub body_as_sent: String,
     pub actions_but_default: Vec<(String, String)>,
@@ -201,9 +208,11 @@ pub(super) fn parse(
     let urgency = urgency(hints)?;
     let names = names(&call, entry, app_info.as_ref());
     let actions = split_default(action_pairs(&call.actions));
+    let theme_icon = theme_icon(&call, app_info.as_ref());
     let note = Note {
         id,
-        theme_icon: theme_icon(&call, app_info.as_ref()),
+        icon_wearer: icon_wearer(apps, &theme_icon),
+        theme_icon,
         code: code::one_time_code(&names.summary, &call.body),
         app: names.app,
         app_id: names.app_id,
@@ -267,6 +276,14 @@ fn sound_of(hints: &HashMap<String, Hint>, urgency: i64) -> Sound {
 
 fn is_path(icon: &str) -> bool {
     icon.starts_with('/') || icon.starts_with("file://")
+}
+
+pub(super) fn icon_wearer(apps: &AppIndex, icon: &str) -> IconWearer {
+    if apps.has_icon(icon) {
+        IconWearer::App
+    } else {
+        IconWearer::NoApp
+    }
 }
 
 fn theme_icon(call: &Call, app_info: Option<&desktop::App>) -> String {

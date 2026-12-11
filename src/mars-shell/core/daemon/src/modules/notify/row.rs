@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::center::group_of;
 use super::markup;
-use super::note::{CRITICAL, INLINE_REPLY_ACTION, Note, Reply};
+use super::note::{CRITICAL, INLINE_REPLY_ACTION, IconWearer, Note, Reply};
 use crate::util::py;
 
 const ACTIONS_SHOWN: usize = 3;
@@ -30,6 +30,7 @@ pub(super) fn row(note: &Note) -> Value {
         "app": note.app,
         "group": group_of(note),
         "icons": theme_icons,
+        "icon_is_app": note.icon_wearer == IconWearer::App,
         "picture": note.picture_file,
         "summary": py::split(&note.summary).join(" "),
         "body": markup::sanitize(&note.body_as_sent),

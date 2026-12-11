@@ -1,7 +1,9 @@
 use std::mem;
 use std::time::{Duration, Instant};
 
-use super::note::{self, CRITICAL, DEFAULT_ACTION, Note, Reply, Sound, default_timeout};
+use super::note::{
+    self, CRITICAL, DEFAULT_ACTION, IconWearer, Note, Reply, Sound, default_timeout,
+};
 use super::note_ids::NoteIds;
 use super::quiet::Verdict;
 use super::toasts::Toasts;
@@ -50,6 +52,7 @@ pub(super) struct Post<'a> {
     pub summary: &'a str,
     pub body: &'a str,
     pub icon: &'a str,
+    pub icon_wearer: IconWearer,
     pub urgency: i64,
     pub key: Option<&'a str>,
     pub transient: bool,
@@ -162,6 +165,7 @@ impl Center {
             app: post.app.into(),
             app_id: post.app.into(),
             theme_icon: post.icon.into(),
+            icon_wearer: post.icon_wearer,
             summary: post.summary.into(),
             body_as_sent: post.body.into(),
             actions_but_default: actions.but_default,

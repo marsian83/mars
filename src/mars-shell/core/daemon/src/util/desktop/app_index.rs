@@ -88,6 +88,12 @@ impl AppIndex {
     }
 
     #[must_use]
+    pub fn has_icon(&self, icon: &str) -> bool {
+        let listed = |entry: &Entry| entry.icon.as_deref() == Some(icon);
+        self.entries.iter().any(listed) || self.entry_for(icon).is_some()
+    }
+
+    #[must_use]
     pub fn entry_for(&self, identifier: &str) -> Option<&Entry> {
         let key = identity_key(identifier);
         if key.is_empty() {

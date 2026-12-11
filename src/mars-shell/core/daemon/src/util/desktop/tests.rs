@@ -40,6 +40,18 @@ fn name_for(index: &AppIndex, identifier: &str) -> Option<String> {
 }
 
 #[test]
+fn an_icon_is_an_apps_by_its_entry_or_by_a_name_the_app_goes_by() {
+    let mut mail = listed("org.example.Mail.desktop", "Mail", None);
+    mail.icon = Some("mail-app".into());
+    let index = AppIndex::of(&[mail]);
+    assert!(index.has_icon("mail-app"));
+    assert!(index.has_icon("org.example.Mail"));
+    for not_an_apps in ["dialog-warning", "battery-low", ""] {
+        assert!(!index.has_icon(not_an_apps), "{not_an_apps}");
+    }
+}
+
+#[test]
 fn an_app_is_found_by_any_of_the_names_it_goes_by() {
     let index = AppIndex::of(&[
         listed("org.mozilla.firefox.desktop", "Firefox", None),
