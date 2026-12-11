@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use super::depth_files::DepthFiles;
 use super::fit::Fit;
+use super::kept_favourites;
 use super::recolouring::{self, Recipe};
 use super::scheme_collections::SchemeCollections;
 use super::setting::{
@@ -189,14 +190,26 @@ async fn written_over(
 }
 
 pub async fn removed_if_unused(files: &SettingsFiles, file: &Path) {
+    removed_unless(files, file, kept_favourites::used_or_favourite).await;
+}
+
+pub(super) async fn broken_removed(files: &SettingsFiles, file: &Path) {
+    removed_unless(files, file, SettingsFiles::uses).await;
+}
+
+async fn removed_unless(
+    files: &SettingsFiles,
+    file: &Path,
+    kept: fn(&SettingsFiles, &Path) -> bool,
+) {
     let folder = wallpaper_dir();
     if file.parent() != Some(folder.as_path()) {
         return;
     }
     let files = files.clone();
     let checked = file.to_path_buf();
-    let in_use = tokio::task::spawn_blocking(move || files.uses(&checked)).await;
-    if !matches!(in_use, Ok(false)) {
+    let keep = tokio::task::spawn_blocking(move || kept(&files, &checked)).await;
+    if !matches!(keep, Ok(false)) {
         return;
     }
     removed(file).await;

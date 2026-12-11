@@ -1285,6 +1285,56 @@ fn a_wallpaper_is_kept_alone_on_disk() {
     assert_eq!(wallpaper_files(&core).len(), 2);
 }
 
+fn own_picture_set(home: &Home, client: &mut Client) {
+    let picked = home.path("mine.png");
+    fs::write(&picked, b"\x89PNG\r\n\x1a\nmine").unwrap();
+    let set = client
+        .call("wallpaper.set", json!({"path": picked.to_str().unwrap()}))
+        .unwrap();
+    assert_eq!(set.unwrap(), json!({}));
+}
+
+fn favoured(client: &mut Client, on: bool) {
+    let args = json!({"scheme": "ember", "url": PICTURE_URL, "on": on});
+    client.call("wallpaper.favourite", args).unwrap().unwrap();
+}
+
+#[test]
+fn a_favourite_stays_on_disk_and_is_downloaded_once() {
+    let home = Home::new("kept-favourite");
+    let core = home.core("theme,wallpaper");
+    let mut client = core.client(Role::Ctl);
+    set_from_github(&mut client);
+    favoured(&mut client, true);
+    let original = wallpaper_files(&core).remove(0);
+    let folder = core.dir.join("state/mars/wallpaper");
+    let map = original.replace("-original.png", "-depth.png");
+    fs::write(folder.join(&map), "").unwrap();
+    let downloads = || fetched_urls(&home).len();
+    let before = downloads();
+    assert!(before > 0);
+
+    own_picture_set(&home, &mut client);
+    let kept = wallpaper_files(&core);
+    assert!(kept.contains(&original), "{kept:?}");
+    assert!(kept.contains(&map), "{kept:?}");
+    assert_eq!(kept.len(), 4, "its recolour went: {kept:?}");
+
+    set_from_github(&mut client);
+    assert_eq!(downloads(), before, "the kept picture was used");
+    assert!(home.settings().contains(&original), "{}", home.settings());
+
+    favoured(&mut client, false);
+    assert!(
+        wallpaper_files(&core).contains(&original),
+        "still the wallpaper"
+    );
+    own_picture_set(&home, &mut client);
+    let left = wallpaper_files(&core);
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(!left.contains(&original), "{left:?}");
+}
+
 #[test]
 fn a_recoloured_wallpaper_follows_the_scheme_in_one_reload() {
     let home = Home::new("follow");

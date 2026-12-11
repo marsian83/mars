@@ -4,9 +4,11 @@ use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 
 use super::catalog;
+use super::depth_files::ORIGINAL_SUFFIX;
 use super::download::{self, MAX_PICTURE_BYTES};
 use super::fit::Fit;
 use super::following;
+use super::kept_favourites;
 use super::names::origin_of_url;
 use super::recolouring::{self, Recipe};
 use super::repo_listings::RepoListings;
@@ -136,7 +138,11 @@ async fn fetched_original(source: &Source, folder: &Path, stamp: i64) -> Result<
             return Err(error);
         }
     };
-    let original = folder.join(format!("{stamp}-original.{extension}"));
+    let stem = match source {
+        Source::Web(url) => kept_favourites::original_stem(url, stamp),
+        Source::Local(_) => format!("{stamp}{ORIGINAL_SUFFIX}"),
+    };
+    let original = folder.join(format!("{stem}.{extension}"));
     tokio::fs::rename(&part, &original)
         .await
         .map_err(|error| CmdError::new("failed", error.to_string()))?;
@@ -232,6 +238,7 @@ pub(super) struct Change<'change> {
 }
 
 async fn made_file(
+    files: &SettingsFiles,
     original: &Path,
     into: PathBuf,
     recipe: Option<&Recipe>,
@@ -241,7 +248,7 @@ async fn made_file(
     };
     let made = recolouring::recoloured(original, into, recipe).await;
     if made.is_err() {
-        removed(original).await;
+        following::broken_removed(files, original).await;
     }
     made
 }
@@ -380,9 +387,24 @@ impl Change<'_> {
         } else {
             None
         };
-        let original = fetched_original(&request.source, &folder, stamp).await?;
+        let kept = match &request.source {
+            Source::Web(url) => {
+                let (url, folder) = (url.clone(), folder.clone());
+                let wallpaper = in_effect.wallpaper.clone();
+                tokio::task::spawn_blocking(move || {
+                    kept_favourites::found(&url, &wallpaper, &folder)
+                })
+                .await
+                .map_err(|error| blocking_failed(&error))?
+            }
+            Source::Local(_) => None,
+        };
+        let original = match kept {
+            Some(kept) => kept,
+            None => fetched_original(&request.source, &folder, stamp).await?,
+        };
         let into = folder.join(format!("{stamp}.jpg"));
-        let file = made_file(&original, into, recipe.as_ref()).await?;
+        let file = made_file(self.files, &original, into, recipe.as_ref()).await?;
         let made_for = recipe.map_or(Entry::Absent, |recipe| Entry::Text(recipe.made_for()));
         let entries = vec![
             ("file", text_entry(&file)),
@@ -441,7 +463,11 @@ pub(super) async fn favourite_set(
 pub(super) async fn unused_swept(files: &SettingsFiles) {
     let folder = wallpaper_dir();
     let files = files.clone();
-    let swept = tokio::task::spawn_blocking(move || state::swept(&folder, |file| files.uses(file)));
+    let swept = tokio::task::spawn_blocking(move || {
+        state::swept(&folder, |file| {
+            kept_favourites::used_or_favourite(&files, file)
+        });
+    });
     if let Err(error) = swept.await {
         log::warn!("sweeping the wallpaper folder: {error}");
     }

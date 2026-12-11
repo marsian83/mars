@@ -83,12 +83,15 @@ stored, so a stale one goes the next time the table is written.
   The caches (`~/.cache/mars`), settings.toml (`~/.config/mars`) and core's runtime dir are
   real folders, not links.
 - Everything lives in `$XDG_STATE_HOME/mars/wallpaper/`: the original (`STAMP-original.png|jpg`,
-  named by its content, not its URL) and, when recoloured, `STAMP.jpg`. Every set or follow
+  the extension from its content; a downloaded one's STAMP ends in `-` and its URL's sha1) and, when recoloured, `STAMP.jpg`. Every set or follow
   makes new names: mars-theme restarts swaybg only when its link's target changes, so reusing
   `current.jpg` would leave the old picture on screen. The previous files are deleted only after
   mars-theme succeeded, and an acting core deletes any other file there at start, so only the
-  one wallpaper in use stays on disk. A picture the user chose is copied in; their file is never
+  wallpaper in use and favourites stay on disk. A picture the user chose is copied in; their file is never
   touched.
+- A favourite once downloaded keeps its original and depth files (`kept_favourites.rs`), and
+  picking it again downloads nothing. Un-favouriting deletes nothing at once: the next clean-up
+  at start takes it.
 - Downloads go through curl to a file (`mars_fetch::download`, shared with sounds: `--max-filesize`
   40 MB here, https only, redirects too), not through `mars_fetch::http`, which holds bodies in memory.
 

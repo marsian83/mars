@@ -8,7 +8,7 @@ use thiserror::Error;
 
 use super::setting::removed;
 
-const ORIGINAL_SUFFIX: &str = "-original";
+pub(super) const ORIGINAL_SUFFIX: &str = "-original";
 const MAP_SUFFIX: &str = "-depth.png";
 const FACTS_SUFFIX: &str = "-depth.json";
 const PART_EXTENSION: &str = "part";

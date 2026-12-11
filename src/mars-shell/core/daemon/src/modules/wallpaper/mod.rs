@@ -7,6 +7,7 @@ mod depth_shown;
 mod download;
 mod fit;
 pub mod following;
+mod kept_favourites;
 mod moving;
 mod names;
 mod recolouring;
