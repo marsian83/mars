@@ -13,7 +13,8 @@ FocusScope {
 
     readonly property var items: shown ? pictures(rowsTopic.list) : []
     readonly property int at: items.findIndex(item => item.id === currentId)
-    readonly property var current: at >= 0 ? items[at] : ({})
+    readonly property var current: items.find(item => item.id === currentId) ?? ({})
+    readonly property ViewerMessagePage page: stage.current as ViewerMessagePage
     readonly property MessageMedia media: MessageMedia { message: viewer.current }
     readonly property bool film: media.film && !current.gif
     readonly property string file: current.media ?? ""
@@ -36,7 +37,7 @@ FocusScope {
     }
     function openAt(messageId: string): void {
         currentId = messageId
-        shownPicture.fit()
+        page?.picture.fit()
         shown = true
         cover.enter()
         forceActiveFocus()
@@ -85,7 +86,7 @@ FocusScope {
         else if (event.key === Qt.Key_C && control)
             chatView.copyMedia(current)
         else
-            shownPicture.zoomedByKey(event)
+            page?.picture.zoomedByKey(event)
         event.accepted = true
     }
 
@@ -102,10 +103,17 @@ FocusScope {
                  .filter(part => part !== "").join(" · ")
             caption: viewer.current.caption ?? ""
             said: viewer.file === "" && viewer.shown ? "Fetching…" : ""
-            at: viewer.at
-            count: viewer.items.length
-            fingersTurn: viewer.shown && shownPicture.zoom <= 1
-            media: shownPicture.shownRect
+            entries: viewer.items
+            currentKey: viewer.currentId
+            keyOf: message => message.id
+            page: ViewerMessagePage {
+                gutter: stage.gutter
+                live: viewer.shown
+                film: viewer.film && viewer.file !== ""
+                playing: player.playbackState === MediaPlayer.PlayingState
+            }
+            fingersTurn: viewer.shown && (viewer.page?.picture.zoom ?? 1) <= 1
+            media: viewer.page?.picture.shownRect ?? Qt.rect(0, 0, 0, 0)
             strip: viewerStrip
             actions: [{ glyph: Tokens.glyphInbox, tip: "Show in chat", then: () => viewer.showInChat() },
                       { glyph: Tokens.glyphCopy, tip: "Copy (Ctrl+C)", then: () => viewer.chatView.copyMedia(viewer.current) },
@@ -113,31 +121,8 @@ FocusScope {
                         then: () => Launch.call("spawn.open", { uri: "file://" + viewer.file }, Core.logged("inbox: open outside")) },
                       { glyph: Tokens.glyphClose, tip: "Close (Escape)", then: () => viewer.close() }]
             onStepped: by => viewer.step(by)
-            onScrolled: (pixels, angle, phased, at) => shownPicture.scrolled(pixels, angle, phased, at)
+            onScrolled: (pixels, angle, phased, at) => viewer.page?.picture.scrolled(pixels, angle, phased, at)
             onDismissed: viewer.close()
-            before: ViewerPicture {
-                anchors.fill: parent
-                gutter: stage.gutter
-                message: viewer.items[viewer.at - 1] ?? {}
-            }
-            after: ViewerPicture {
-                anchors.fill: parent
-                gutter: stage.gutter
-                message: viewer.items[viewer.at + 1] ?? {}
-            }
-            ViewerPicture {
-                id: shownPicture
-                anchors.fill: parent
-                gutter: stage.gutter
-                message: viewer.current
-                live: viewer.shown
-                playing: player.playbackState === MediaPlayer.PlayingState
-                VideoOutput {
-                    id: output
-                    anchors.fill: parent
-                    visible: viewer.film && viewer.file !== ""
-                }
-            }
             MediaStrip {
                 id: viewerStrip
                 objectName: "inbox.viewer.strip"
@@ -146,6 +131,7 @@ FocusScope {
                 stills: viewer.items.map(message => viewer.media.stillOf(message))
                 at: viewer.at
                 towardNext: stage.towardNext
+                waits: viewer.page?.picture.loading ?? false
                 onPicked: index => viewer.step(index - viewer.at)
             }
         }
@@ -153,7 +139,7 @@ FocusScope {
     MediaPlayer {
         id: player
         source: viewer.shown && viewer.film && viewer.file !== "" ? "file://" + viewer.file : ""
-        videoOutput: output
+        videoOutput: viewer.page?.output ?? null
         audioOutput: AudioOutput {}
         onSourceChanged: if (source.toString() !== "") play()
     }

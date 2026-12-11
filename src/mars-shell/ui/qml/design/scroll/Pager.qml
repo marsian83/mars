@@ -5,11 +5,15 @@ Item {
     id: pager
 
     property int at: -1
-    property int count: 0
+    property var entries: []
+    property var keyOf: (entry, index) => index
+    property string currentKey
+    property alias pageDelegate: slots.delegate
     property bool fingersTurn: true
-    default property alias shown: shownPage.data
-    property alias before: beforePage.data
-    property alias after: afterPage.data
+    property PagerPage current: null
+    readonly property int count: entries.length
+    readonly property real offsetNow: offset.value
+    default property alias content: steady.data
     signal stepped(int by)
     signal scrolled(point pixels, point angle, bool phased, point at, bool zooms)
     signal tapped(point at)
@@ -40,10 +44,34 @@ Item {
     clip: true
 
     function beside(by: int): bool {
-        return at + by >= 0 && at + by < count
+        return at >= 0 && at + by >= 0 && at + by < entries.length
     }
     function stretched(px: real): real {
         return Tokens.resisted(px, Math.max(1, width))
+    }
+
+    function arrange(): void {
+        at = entries.findIndex((entry, index) => String(keyOf(entry, index)) === currentKey)
+        if (!slots.itemAt(slots.count - 1) || (at < 0 && entries.length > 0))
+            return
+        const pages = Array.from({ length: slots.count }, (_, slot) => slots.itemAt(slot) as PagerPage)
+        const wanted = [-1, 1, 0].filter(place => beside(place))
+                                 .map(place => ({ place: place, entry: entries[at + place], key: String(keyOf(entries[at + place], at + place)) }))
+        const unclaimed = pages.slice()
+        for (const one of wanted) {
+            const held = unclaimed.findIndex(page => page.entry !== null && page.key === one.key)
+            if (held >= 0)
+                one.page = unclaimed.splice(held, 1)[0]
+        }
+        for (const one of wanted) {
+            const page = one.page ?? unclaimed.shift()
+            page.key = one.key
+            page.place = one.place
+            page.entry = one.entry
+        }
+        for (const page of unclaimed)
+            page.entry = null
+        current = pages.find(page => page.entry !== null && page.place === 0) ?? null
     }
 
     function hold(): void {
@@ -153,7 +181,12 @@ Item {
         unclaimed = Qt.point(0, 0)
     }
 
-    onAtChanged: if (!holding && !carrying) offset.jump(0)
+    onCurrentKeyChanged: {
+        arrange()
+        if (!holding && !carrying)
+            offset.jump(0)
+    }
+    onEntriesChanged: arrange()
 
     Spring {
         id: offset
@@ -162,27 +195,17 @@ Item {
     }
     Timer { id: silence; interval: pager.letGoMs; onTriggered: pager.strokeEnded() }
 
-    Item {
-        id: beforePage
-        x: (offset.value - 1) * pager.page
-        width: pager.width
-        height: pager.height
-        visible: offset.value > 0
-        enabled: false
+    Repeater {
+        id: slots
+        model: 3
+        onItemAdded: (index, item) => {
+            (item as PagerPage).pager = pager
+            pager.arrange()
+        }
     }
     Item {
-        id: afterPage
-        x: (offset.value + 1) * pager.page
-        width: pager.width
-        height: pager.height
-        visible: offset.value < 0
-        enabled: false
-    }
-    Item {
-        id: shownPage
-        x: offset.value * pager.page
-        width: pager.width
-        height: pager.height
+        id: steady
+        anchors.fill: parent
     }
     Item {
         anchors.fill: parent

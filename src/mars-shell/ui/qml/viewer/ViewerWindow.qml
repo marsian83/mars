@@ -19,7 +19,7 @@ AppWindow {
         details: viewerWindow.shownDetails
     }
     readonly property var current: pictures.current
-    readonly property ViewerShown shownItem: showing
+    readonly property ViewerShown shownItem: (mediaStage.current as ViewerPage)?.shown ?? null
 
     function showPath(asked: string, askedOrder: string): void {
         if (askedOrder !== "")
@@ -80,7 +80,7 @@ AppWindow {
     ViewerSize {
         id: sizer
         details: viewerWindow.shownDetails
-        pdf: viewerWindow.shownItem.pdf?.document ?? null
+        pdf: viewerWindow.shownItem?.pdf?.document ?? null
         screenWidth: Screen.width
         screenHeight: Screen.height
         onKnownChanged: if (known && viewerWindow.openedSize.width === 0) viewerWindow.openedSize = fitted()
@@ -102,7 +102,7 @@ AppWindow {
         }
         BlurredGround {
             anchors.fill: parent
-            source: viewerWindow.current.kind === "pdf" ? null : showing
+            source: viewerWindow.current.kind === "pdf" ? null : mediaStage.pages
         }
         HoverHandler {
             property point restedAt
@@ -120,37 +120,25 @@ AppWindow {
             title: viewerWindow.title
             sub: [viewerWindow.pictures.items.length > 1 ? `${viewerWindow.pictures.at + 1} of ${viewerWindow.pictures.items.length}` : "",
                   viewerWindow.details?.kind_text ?? ""].filter(part => part !== "").join(" · ")
-            at: viewerWindow.pictures.at
-            count: viewerWindow.pictures.items.length
+            currentKey: viewerWindow.path
+            entries: viewerWindow.pictures.shown
+            keyOf: row => row.path
+            page: ViewerPage {
+                gutter: mediaStage.gutter
+                chromeShown: viewerWindow.chromeShown
+                animated: viewerWindow.shownDetails?.animated === true
+            }
             keptOpen: true
             chromeShown: viewerWindow.chromeShown
-            fingersTurn: !showing.zoomedIn
-            media: showing.shownRect
+            fingersTurn: !(viewerWindow.shownItem?.zoomedIn ?? false)
+            media: viewerWindow.shownItem?.shownRect ?? Qt.rect(0, 0, 0, 0)
             strip: viewerStrip
             actions: [{ glyph: Tokens.glyphFolder, tip: "Show in Files", then: () => viewerWindow.showInFiles() },
                       { glyph: Tokens.glyphDelete, tip: "Move to the Trash (Delete)", then: () => viewerWindow.trashCurrent() },
                       { glyph: Tokens.glyphClose, tip: "Close (Escape)", then: () => viewerWindow.leave() }]
             onStepped: by => viewerWindow.step(by)
-            onScrolled: (pixels, angle, phased, at, zooms) => showing.scrolled(pixels, angle, phased, at, zooms)
-            onLifted: showing.lifted()
-            before: ViewerShown {
-                anchors.fill: parent
-                gutter: mediaStage.gutter
-                row: viewerWindow.pictures.items[viewerWindow.pictures.at - 1] ?? {}
-            }
-            after: ViewerShown {
-                anchors.fill: parent
-                gutter: mediaStage.gutter
-                row: viewerWindow.pictures.items[viewerWindow.pictures.at + 1] ?? {}
-            }
-            ViewerShown {
-                id: showing
-                anchors.fill: parent
-                gutter: mediaStage.gutter
-                row: viewerWindow.current
-                live: true
-                chromeShown: viewerWindow.chromeShown
-            }
+            onScrolled: (pixels, angle, phased, at, zooms) => viewerWindow.shownItem?.scrolled(pixels, angle, phased, at, zooms)
+            onLifted: viewerWindow.shownItem?.lifted()
             MediaStrip {
                 id: viewerStrip
                 objectName: "viewer.strip"
@@ -159,6 +147,7 @@ AppWindow {
                 stills: viewerWindow.pictures.items.map(row => row.thumb ?? (row.kind === "pdf" ? "" : row.path))
                 at: viewerWindow.pictures.at
                 towardNext: mediaStage.towardNext
+                waits: viewerWindow.shownItem?.loading ?? false
                 onPicked: index => viewerWindow.step(index - viewerWindow.pictures.at)
             }
         }

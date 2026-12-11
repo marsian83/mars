@@ -11,6 +11,7 @@ FocusScope {
     property bool shown: false
     property Item returnTo: null
 
+    readonly property ZoomableShot shownPicture: (stage.current as ShotPage)?.picture ?? null
     readonly property var current: shots[at] ?? ({})
     readonly property bool currentFailed: StoreShots.failed(current.url ?? "")
 
@@ -24,11 +25,14 @@ FocusScope {
     function pathOf(shot: var): string {
         return StoreShots.pathOf(shot?.url ?? "")
     }
+    function keyAt(index: int): string {
+        return `${index} ${shots[index]?.url ?? ""}`
+    }
     function openAt(name: string, appShots: var, index: int): void {
         appName = name
         shots = appShots
         at = index
-        shownPicture.fit()
+        shownPicture?.fit()
         returnTo = Window.activeFocusItem
         shown = true
         cover.enter()
@@ -61,7 +65,7 @@ FocusScope {
         else if (event.key === Qt.Key_End)
             step(shots.length - 1 - at)
         else
-            shownPicture.zoomedByKey(event)
+            shownPicture?.zoomedByKey(event)
         event.accepted = true
     }
 
@@ -76,36 +80,17 @@ FocusScope {
             title: viewer.appName
             sub: viewer.shots.length > 1 ? `${viewer.at + 1} of ${viewer.shots.length}` : ""
             said: viewer.currentFailed ? "This screenshot couldn't be loaded" : ""
-            at: viewer.at
-            count: viewer.shots.length
-            fingersTurn: viewer.shown && shownPicture.zoom <= 1
-            media: shownPicture.shownRect
+            entries: viewer.shots
+            currentKey: viewer.keyAt(viewer.at)
+            keyOf: (shot, index) => viewer.keyAt(index)
+            page: ShotPage { gutter: stage.gutter }
+            fingersTurn: viewer.shown && (viewer.shownPicture?.zoom ?? 1) <= 1
+            media: viewer.shownPicture?.shownRect ?? Qt.rect(0, 0, 0, 0)
             strip: shotsStrip
             actions: [{ glyph: Tokens.glyphClose, tip: "Close (Escape)", then: () => viewer.close() }]
             onStepped: by => viewer.step(by)
-            onScrolled: (pixels, angle, phased, at) => shownPicture.scrolled(pixels, angle, phased, at)
+            onScrolled: (pixels, angle, phased, at) => viewer.shownPicture?.scrolled(pixels, angle, phased, at)
             onDismissed: viewer.close()
-            before: ZoomableShot {
-                id: beforeShot
-                anchors.fill: parent
-                gutter: stage.gutter
-                shot: viewer.shots[viewer.at - 1] ?? ({})
-                shotPath: viewer.pathOf(beforeShot.shot)
-            }
-            after: ZoomableShot {
-                id: afterShot
-                anchors.fill: parent
-                gutter: stage.gutter
-                shot: viewer.shots[viewer.at + 1] ?? ({})
-                shotPath: viewer.pathOf(afterShot.shot)
-            }
-            ZoomableShot {
-                id: shownPicture
-                anchors.fill: parent
-                gutter: stage.gutter
-                shot: viewer.current
-                shotPath: viewer.pathOf(viewer.current)
-            }
             MediaStrip {
                 id: shotsStrip
                 objectName: "store.viewer.strip"
@@ -114,6 +99,7 @@ FocusScope {
                 stills: viewer.shots.map(shot => viewer.pathOf(shot))
                 at: viewer.at
                 towardNext: stage.towardNext
+                waits: viewer.shownPicture?.loading ?? false
                 onPicked: index => viewer.step(index - viewer.at)
             }
         }

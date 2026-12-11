@@ -8,17 +8,21 @@ FocusScope {
     property string sub
     property string caption
     property string said
-    property int at: -1
-    property int count: 0
+    readonly property alias at: pager.at
+    property alias currentKey: pager.currentKey
     property bool fingersTurn: true
     property bool keptOpen: false
     property bool chromeShown: true
     property var actions: []
     property Item strip: null
     property rect media
-    default property alias picture: pager.shown
-    property alias before: pager.before
-    property alias after: pager.after
+    default property alias content: pager.content
+    property alias entries: pager.entries
+    property alias keyOf: pager.keyOf
+    property alias page: pager.pageDelegate
+    readonly property alias current: pager.current
+    readonly property alias pages: pager
+    readonly property alias count: pager.count
     readonly property alias stripPlace: stripRoom
     readonly property real towardNext: pager.towardNext
     signal stepped(int by)
@@ -113,8 +117,6 @@ FocusScope {
         Pager {
             id: pager
             anchors.fill: parent
-            at: stage.at
-            count: stage.count
             fingersTurn: stage.fingersTurn
             onStepped: by => stage.stepped(by)
             onScrolled: (pixels, angle, phased, at, zooms) => stage.scrolled(pixels, angle, phased, at, zooms)

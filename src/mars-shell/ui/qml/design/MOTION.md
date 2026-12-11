@@ -100,7 +100,12 @@ is nothing to decide). The end of a stroke passed on that way comes as `lifted()
 scrolls through Elastic (a PDF) coasts from the lift: a lift seen only after `letGoMs` of silence
 would measure no speed.
 The Pager owns the only wheel there, on an item above the pages; it takes every event (see
-"Wheels"). A mouse wheel has no scroll phase: tilted sideways it turns, rolled it zooms at the
+"Wheels"). Its three pages (`PagerPage`, made from the stage's `page`) are kept by `keyOf` their
+entry, so a step moves the neighbour's page, picture already drawn, into the middle and only the
+far neighbour loads. Pages whose files change under them instead make the picture just swiped in
+decode again, blank until it has. The shown one is named by `currentKey`, never by an index: an
+index and a list change one after the other, and between the two the wrong page is current.
+A mouse wheel has no scroll phase: tilted sideways it turns, rolled it zooms at the
 pointer. Zoom keeps the point under the pointer (or pinch centre) still; a zoomed picture never
 shows past its edges (`fitted` is its size at zoom 1). Side pages are disabled. With no Pager
 above it (Quick Look), `Zoomable.ownsWheel` reads the wheel itself, zooming only with Ctrl (a

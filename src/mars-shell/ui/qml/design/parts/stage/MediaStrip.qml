@@ -8,6 +8,7 @@ ListView {
     property int at: -1
     property real towardNext: 0
     property bool placed: false
+    property bool waits: false
     signal picked(int index)
 
     readonly property real pitch: Tokens.viewerStripThumb + spacing
@@ -65,6 +66,7 @@ ListView {
         id: cell
         required property string modelData
         required property int index
+        property bool arrived: false
         width: Tokens.viewerStripThumb
         height: strip.height
         opacity: index === strip.at ? 1 : hover.hovered ? Tokens.viewerStripHovered : Tokens.viewerStripAside
@@ -81,7 +83,8 @@ ListView {
                 id: thumbImage
                 anchors.fill: parent
                 radius: Tokens.small
-                source: Shell.fileUrl(cell.modelData)
+                source: strip.waits && !cell.arrived ? "" : Shell.fileUrl(cell.modelData)
+                onStatusChanged: if (status === Image.Ready) cell.arrived = true
             }
             FocusRing {
                 visible: cell.index === strip.at

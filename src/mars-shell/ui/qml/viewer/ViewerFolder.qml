@@ -16,11 +16,20 @@ QtObject {
     readonly property var items: listing.list.filter(row => row.kind === "image" || row.kind === "pdf")
     readonly property int at: items.findIndex(row => row.path === path)
     readonly property var current: withDetails(at >= 0 ? items[at] : standIn())
+    property string lastListed
+    readonly property var shown: at >= 0 || lastListed === path ? items : details ? [standIn()] : []
+
+    function noteListed(): void {
+        if (items.some(row => row.path === path))
+            lastListed = path
+    }
+    onAtChanged: noteListed()
+    onPathChanged: noteListed()
 
     function standIn(): var {
         if (!details)
             return {}
-        return { path: path, name: path.split("/").pop(), kind: details.kind ?? "" }
+        return { path: path, name: path.split("/").pop(), kind: details.kind ?? "", modified: details.modified }
     }
     function withDetails(row: var): var {
         if (!details || row.path !== path)
