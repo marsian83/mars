@@ -17,8 +17,6 @@ pub(crate) const DISPLAY: &str = "mars.display";
 pub(crate) const UPDATE_CHECK: &str = "mars.update.check";
 pub(crate) const UPDATE_LATEST: &str = "mars.update.latest";
 pub(crate) const FACE: &str = "mars.face";
-pub(crate) const FACE_PICTURE: &str = "mars.face.picture";
-pub(crate) const FACE_ASK: &str = "mars.face.ask";
 pub(crate) const DEVICE_INFO: &str = "mars.device.info";
 pub(crate) const DEVICE_INFO_ASK: &str = "mars.device.info.ask";
 pub(crate) const URL_OPEN: &str = "mars.url.open";
@@ -65,7 +63,6 @@ pub(crate) const RECEIVED: &[&str] = &[
     DISPLAY,
     UPDATE_CHECK,
     FACE,
-    FACE_PICTURE,
     DEVICE_INFO,
     URL_OPEN,
     DEBUG_LOG,
@@ -90,7 +87,6 @@ pub(crate) const RECEIVED: &[&str] = &[
 pub(crate) const SENT: &[&str] = &[
     PING,
     UPDATE_LATEST,
-    FACE_ASK,
     DEVICE_INFO_ASK,
     URL_OPEN,
     NOTIFICATION_ACTION,

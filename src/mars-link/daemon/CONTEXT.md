@@ -47,7 +47,7 @@ Subfolders keep their own CONTEXT.md: `setup/`, `files/` (with app updates), `me
   when the device links and when it unlinks, so a daemon that dies mid-link still has the
   start) (and the pairing request's model and screen once that device is paired). Live, cleared when the device unlinks: battery, charging,
   temperature, storage, track. `sync` on every `DevicesChanged` applies
-  that and forgets any key the core no longer pairs. `forget` drops the record and pictures and
+  that and forgets any key the core no longer pairs. `forget` drops the record and
   runs every hook a module registered from its constructor (`on_forget`: pointers and
   Bluetooth, displays, sound, cameras, media watchers, the app-update ledger, `cables.json`, the device's notifications), so
   `Forget` is the registry's forget plus the core's, never a list. Capabilities (the device's
@@ -352,10 +352,10 @@ says which are linked, `DeviceInfo()` when each was last. `DeviceInfoChanged(s)`
 differs, when the device links or unlinks (the stamp) and when its capabilities change what it
 can't do; `AskDeviceInfo()` sends `mars.device.info.ask {}` to every linked device.
 
-Faces: `Faces() -> a(sass)` (key, up to three "#rrggbb" wallpaper colours, the saved picture's
-path or "") for paired devices, and the signal `FacesChanged`; `faces.rs`, the packets in
-`../app/CONTEXT.md`, "The device's face". Pictures sit in `faces/` in the state folder, named
-`KEY-HASH.jpg`, so a new one is a new path.
+Faces: `Faces() -> a(sas)` (key, up to three "#rrggbb" wallpaper colours) for paired devices,
+and the signal `FacesChanged`; `faces.rs`, the packet in `../app/CONTEXT.md`, "The device's
+face". The `faces/` folder in the state folder (an older layout's `faces.json` and wallpaper
+pictures) is read once into `devices.json` if that is missing, then deleted at every start.
 
 Screens: `Screens() -> a(s(uuuddaua(iiii)a(siiiis)))` (key and the `PairingRequest` screen row,
 in the same units as that device's `Pointers()` row) for every paired device whose screen is

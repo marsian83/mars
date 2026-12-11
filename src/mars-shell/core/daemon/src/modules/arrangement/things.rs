@@ -155,10 +155,7 @@ pub(super) fn device(
 
 #[must_use]
 pub(super) fn face(face: Option<&Face>) -> Value {
-    face.map_or(
-        Value::Null,
-        |face| json!({"colours": face.colours, "picture": face.picture}),
-    )
+    face.map_or(Value::Null, |face| json!({"colours": face.colours}))
 }
 
 fn beside_json(beside: &Beside) -> Value {

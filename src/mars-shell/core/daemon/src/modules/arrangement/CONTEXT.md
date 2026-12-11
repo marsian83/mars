@@ -155,9 +155,8 @@ note left alone leaves it extended.
   false and `off` without one. `arrangement.display {id, on}` calls `SetDisplay(id, on)` from a
   spawned call so the loop isn't held; its refusal words become the `failed` error. Never
   saved; a dev core refuses it like every acting command.
-- Faces: `Faces()` rows `(key, colours, picture)` and `FacesChanged()`, followed like
-  `Displays`. Each device's `face` is `{colours, picture}` (picture an absolute path or "") or
-  null; the UI draws it in `DeviceOutline`.
+- Faces: `Faces()` rows `(key, colours)` and `FacesChanged()`, followed like `Displays`. Each
+  device's `face` is `{colours}` or null; the UI draws it in `DeviceOutline`.
 - Screens: `Screens()` rows `(key, screen)` (the `Pointers` row's shape part) for every paired
   device whose screen mars-link has kept, linked or not. Read with `Pointers` on every
   `PointersChanged`, which also fires when a device's display turns on or off (then both give

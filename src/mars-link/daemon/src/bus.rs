@@ -538,10 +538,7 @@ mod tests {
         let device_row = <(String, String, String, String, bool)>::SIGNATURE;
         assert_eq!(DeviceRow::SIGNATURE, device_row);
         assert_eq!(crate::send_command::DeviceRow::SIGNATURE, device_row);
-        assert_eq!(
-            FaceRow::SIGNATURE,
-            <(String, Vec<String>, String)>::SIGNATURE
-        );
+        assert_eq!(FaceRow::SIGNATURE, <(String, Vec<String>)>::SIGNATURE);
         assert_eq!(
             DisplayRow::SIGNATURE,
             <(String, bool, String, String)>::SIGNATURE

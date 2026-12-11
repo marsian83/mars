@@ -22,7 +22,7 @@ pub type PointerRow = (
     String,
 );
 pub type DisplayRow = (String, bool, String, String);
-pub type FaceRow = (String, Vec<String>, String);
+pub type FaceRow = (String, Vec<String>);
 pub type PlaceRow = (String, i32, i32, i32, i32);
 pub(crate) type PlaceRows = watch::Sender<Option<Vec<PlaceRow>>>;
 
@@ -49,15 +49,13 @@ impl Display {
 pub(crate) struct Face {
     pub key: DeviceKey,
     pub colours: Vec<String>,
-    pub picture: String,
 }
 
 impl Face {
-    pub(super) fn from_row((key, colours, picture): FaceRow) -> Face {
+    pub(super) fn from_row((key, colours): FaceRow) -> Face {
         Face {
             key: DeviceKey(key),
             colours,
-            picture,
         }
     }
 }

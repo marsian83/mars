@@ -18,10 +18,9 @@ use serde_json::Value;
 
 use crate::device_info::DeviceInfoRow;
 use crate::device_info::Info;
+use crate::faces;
 use crate::faces::Face;
 use crate::faces::FaceRow;
-use crate::faces::Pictures;
-use crate::faces::Told;
 use crate::faces::face_of;
 use crate::pairing_request::Asker;
 use crate::state_files::read_json;
@@ -112,7 +111,6 @@ pub(crate) struct Synced {
 #[derive(Clone)]
 pub(crate) struct Devices {
     file: PathBuf,
-    pictures: Pictures,
     book: Arc<Mutex<Book>>,
     hooks: Arc<Mutex<Vec<Hook>>>,
 }
@@ -120,15 +118,13 @@ pub(crate) struct Devices {
 impl Devices {
     pub(crate) fn load(state_dir: &Path) -> Self {
         let file = state_dir.join(KEPT_FILE);
-        let pictures = Pictures::new(state_dir);
         let kept: Option<HashMap<String, Kept>> = read_json(&file).unwrap_or_else(|error| {
             log::warn!("devices: {KEPT_FILE} could not be read: {error}");
             None
         });
         let migrating = kept.is_none();
         let kept = kept.unwrap_or_else(|| {
-            pictures
-                .told_before()
+            faces::told_before(state_dir)
                 .into_iter()
                 .map(|(key, face)| {
                     let kept = Kept {
@@ -145,7 +141,6 @@ impl Devices {
             .collect();
         let devices = Self {
             file,
-            pictures,
             book: Arc::new(Mutex::new(Book {
                 records,
                 ..Book::default()
@@ -154,8 +149,8 @@ impl Devices {
         };
         if migrating {
             devices.save(&lock(&devices.book));
-            devices.pictures.drop_told_before();
         }
+        faces::drop_old_folder(state_dir);
         devices
     }
 
@@ -218,7 +213,6 @@ impl Devices {
                 self.save(&book);
             }
         }
-        self.pictures.drop_all_but(device, "");
         let hooks: Vec<Hook> = lock(&self.hooks).clone();
         for hook in hooks {
             hook(device);
@@ -320,33 +314,19 @@ impl Devices {
         rows
     }
 
-    pub(crate) fn face_told(&self, device: &str, body: &Value) -> Told {
+    pub(crate) fn face_told(&self, device: &str, body: &Value) -> bool {
         let Some(face) = face_of(body) else {
             log::debug!("faces: {device} told a face that doesn't add up");
-            return Told::default();
+            return false;
         };
-        let ask = self.pictures.missing(device, &face);
         let mut book = lock(&self.book);
         let record = book.records.entry(device.to_owned()).or_default();
         if record.kept.face == face {
-            return Told {
-                changed: false,
-                ask,
-            };
+            return false;
         }
-        record.kept.face = face.clone();
+        record.kept.face = face;
         self.save(&book);
-        drop(book);
-        self.pictures.drop_all_but(device, &face.picture);
-        Told { changed: true, ask }
-    }
-
-    pub(crate) fn picture_sent(&self, device: &str, body: &Value) -> bool {
-        let face = lock(&self.book)
-            .records
-            .get(device)
-            .map(|record| record.kept.face.clone());
-        face.is_some_and(|face| self.pictures.save(device, &face, body))
+        true
     }
 
     pub(crate) fn faces(&self, paired: &[String]) -> Vec<FaceRow> {
@@ -355,7 +335,7 @@ impl Devices {
             .iter()
             .filter_map(|key| {
                 let face = &book.records.get(key)?.kept.face;
-                (*face != Face::default()).then(|| self.pictures.row(key, face))
+                (*face != Face::default()).then(|| FaceRow::new(key, face))
             })
             .collect()
     }

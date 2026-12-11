@@ -28,8 +28,6 @@ use crate::packet::DEBUG_LOG;
 use crate::packet::DEVICE_INFO;
 use crate::packet::DISPLAY;
 use crate::packet::FACE;
-use crate::packet::FACE_ASK;
-use crate::packet::FACE_PICTURE;
 use crate::packet::MPRIS_REQUEST;
 use crate::packet::PING;
 use crate::packet::Packet;
@@ -127,11 +125,6 @@ impl Features {
             MPRIS_REQUEST => self.media.request(peer, packet.body),
             UPDATE_CHECK => self.check_update(peer, &packet.body),
             FACE => self.face_told(emitter, peer, &packet.body).await?,
-            FACE_PICTURE => {
-                if self.devices.picture_sent(&peer.to_string(), &packet.body) {
-                    LinkService::faces_changed(emitter).await?;
-                }
-            }
             DEVICE_INFO => {
                 if self.devices.info_told(&peer.to_string(), &packet.body) {
                     LinkService::device_info_changed(emitter, &peer.to_string()).await?;
@@ -247,12 +240,7 @@ impl Features {
         peer: PublicKey,
         body: &Value,
     ) -> zbus::Result<()> {
-        let told = self.devices.face_told(&peer.to_string(), body);
-        if let Some(picture) = told.ask {
-            self.send(peer, &Packet::new(FACE_ASK, json!({ "picture": picture })))
-                .await;
-        }
-        if told.changed {
+        if self.devices.face_told(&peer.to_string(), body) {
             LinkService::faces_changed(emitter).await?;
         }
         Ok(())

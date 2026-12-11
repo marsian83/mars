@@ -346,13 +346,13 @@ mod tests {
         let arrangement = json!({"devices": [{
             "id": "tab", "width": 1280, "height": 800, "link": "wifi",
             "screen": screen_json(turned_phone()),
-            "face": {"colours": ["#112233"], "picture": "/f.jpg"},
+            "face": {"colours": ["#112233"]},
             "display": {"able": true, "state": "starting", "detail": ""},
         }]});
         let devices = shown(&arrangement, &HashMap::new());
         let tab = &devices[1];
         assert_eq!(tab["link"], "wifi");
-        assert_eq!(tab["face"]["picture"], "/f.jpg");
+        assert_eq!(tab["face"]["colours"][0], "#112233");
         assert_eq!(
             tab["extend"],
             json!({"able": true, "on": true, "state": "starting"})
@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn a_device_the_picture_does_not_hold_is_drawn_from_its_last_known_screen_and_face() {
         let record = screen_json(turned_phone()).expect("a screen with a size");
-        let face = json!({"colours": ["#445566"], "picture": ""});
+        let face = json!({"colours": ["#445566"]});
         let arrangement = json!({"devices": [], "paired": [
             {"id": "phone", "screen": record, "face": face},
         ]});

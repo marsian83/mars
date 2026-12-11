@@ -1,24 +1,13 @@
 use std::fs;
-use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use mars_link_core::LinkKind;
 use serde_json::json;
 
 use super::*;
-use crate::faces::JPEG_START;
-use crate::hash::hash_of;
 
 const KEY: &str = "devicekey";
-
-fn jpeg(fill: u8) -> Vec<u8> {
-    let mut bytes = JPEG_START.to_vec();
-    bytes.extend([fill; 64]);
-    bytes
-}
 
 fn view(key: &str, linked: bool) -> DeviceView {
     DeviceView {
@@ -104,62 +93,15 @@ mod tempdir {
 }
 
 #[test]
-fn colours_alone_need_no_picture() {
+fn colours_are_kept_lowercase_and_told_once() {
     let (_dir, devices) = devices();
-    let told = devices.face_told(KEY, &json!({"colours": ["#112233", "#AABBCC"]}));
-    assert_eq!(
-        told,
-        Told {
-            changed: true,
-            ask: None
-        }
-    );
-    let rows = devices.faces(&paired());
-    assert_eq!(rows[0], FaceRow::new(KEY, &["#112233", "#aabbcc"], ""));
-}
-
-#[test]
-fn a_new_picture_is_asked_for_once_and_kept() {
-    let (_dir, devices) = devices();
-    let bytes = jpeg(1);
-    let hash = hash_of(&bytes);
-    let body = json!({"colours": ["#112233"], "picture": hash});
-    assert_eq!(
-        devices.face_told(KEY, &body).ask.as_deref(),
-        Some(hash.as_str())
-    );
-    assert!(devices.picture_sent(
-        KEY,
-        &json!({"picture": hash, "jpeg": STANDARD.encode(&bytes)})
-    ));
-    assert_eq!(devices.face_told(KEY, &body), Told::default());
-    let picture = devices.faces(&paired())[0].picture().to_owned();
-    assert_eq!(fs::read(picture).expect("the saved picture"), bytes);
-}
-
-#[test]
-fn a_picture_that_does_not_match_its_hash_is_refused() {
-    let (_dir, devices) = devices();
-    let hash = hash_of(&jpeg(1));
-    devices.face_told(KEY, &json!({"colours": [], "picture": hash}));
-    let other = STANDARD.encode(jpeg(2));
-    assert!(!devices.picture_sent(KEY, &json!({"picture": hash, "jpeg": other})));
-    assert_eq!(devices.faces(&paired())[0].picture(), "");
-}
-
-#[test]
-fn a_new_wallpaper_drops_the_old_picture() {
-    let (_dir, devices) = devices();
-    let first = jpeg(1);
-    let first_hash = hash_of(&first);
-    devices.face_told(KEY, &json!({"colours": [], "picture": first_hash}));
-    devices.picture_sent(
-        KEY,
-        &json!({"picture": first_hash, "jpeg": STANDARD.encode(&first)}),
-    );
-    let old = devices.faces(&paired())[0].picture().to_owned();
-    devices.face_told(KEY, &json!({"colours": ["#000000"]}));
-    assert!(!Path::new(&old).exists());
+    let body = json!({"colours": ["#112233", "#AABBCC"]});
+    assert!(devices.face_told(KEY, &body));
+    assert!(!devices.face_told(KEY, &body));
+    let face = Face {
+        colours: vec!["#112233".to_owned(), "#aabbcc".to_owned()],
+    };
+    assert_eq!(devices.faces(&paired()), [FaceRow::new(KEY, &face)]);
 }
 
 #[test]
@@ -169,9 +111,8 @@ fn nonsense_faces_are_ignored() {
         json!({}),
         json!({"colours": ["red"]}),
         json!({"colours": ["#000000", "#000000", "#000000", "#000000"]}),
-        json!({"colours": [], "picture": "../../etc"}),
     ] {
-        assert_eq!(devices.face_told(KEY, &body), Told::default());
+        assert!(!devices.face_told(KEY, &body));
     }
     assert!(devices.faces(&paired()).is_empty());
 }
@@ -251,7 +192,7 @@ fn old_faces_move_into_the_one_file() {
     )
     .expect("the old file");
     assert_eq!(Devices::load(dir.path()).faces(&paired()).len(), 1);
-    assert!(!faces.join("faces.json").exists());
+    assert!(!faces.exists());
     assert_eq!(Devices::load(dir.path()).faces(&paired()).len(), 1);
 }
 
