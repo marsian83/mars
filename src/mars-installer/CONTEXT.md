@@ -197,6 +197,11 @@ set and `rustfmt.toml` here are copies of that workspace's.
   reaches `chpasswd` on fd 3 (`sh -c 'exec chpasswd <&3'` in the chroot), never argv or stdin;
   root is locked. `/var/lib/mars-tripwire/known.json` is deleted, so the tripwire's first scan
   on the new system records the account's groups instead of asking about them.
+- The desktop starts at boot as the account: `graphical.target.wants/mars-session@<account>.service`
+  links to the image's unit and `/var/lib/mars/session-at-boot` is left empty, the same pair
+  `root/apply.sh` writes on a checkout.
+- The account gets `~/.zshrc` from `/usr/share/mars/zsh/user-zshrc` unless useradd's skeleton
+  already gave it one, so zsh's new-user wizard never opens.
 - First-login files, byte for byte: `~/.local/state/mars/welcome.json` = `{"stage":"first"}`
   and a newline, or `{"stage":"first","hidden":["secureboot"]}` when the person said no to
   Secure Boot after the first start (the Welcome's own format: a hidden row keeps its Undo); `~/.config/mars/settings.toml` = the `[theme]` table when a scheme was picked,

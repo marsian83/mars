@@ -287,6 +287,7 @@ impl ApplyRun {
             "#de_DE.UTF-8 UTF-8\n#de_DE ISO-8859-1\n#en_US.UTF-8 UTF-8\n",
         );
         run.put("/usr/share/zoneinfo/Europe/Berlin", "TZif");
+        run.put("/usr/share/mars/zsh/user-zshrc", "mars zshrc");
         run.put("/home/mars/.config/mars/settings.toml", "live");
         for folder in ["var/lib/mars-tripwire", "home"] {
             fs::create_dir_all(run.root.path().join(folder)).unwrap();
@@ -385,6 +386,10 @@ impl ApplyRun {
                 let home = root.join("home/alice");
                 fs::create_dir(&home).unwrap();
                 chown(&home, Some(1000), Some(1000)).unwrap();
+                let skeleton = root.join("etc/skel/.zshrc");
+                if skeleton.exists() {
+                    fs::copy(&skeleton, home.join(".zshrc")).unwrap();
+                }
             }),
         );
         runner
@@ -469,6 +474,27 @@ fn applying_the_answers_replaces_the_live_user_and_writes_every_file() {
         run.read("/home/alice/.local/state/mars/copilot-key.json"),
         "{\"version\":1,\"device\":\"at-translated-set-2-keyboard\",\"press\":[125,42,193],\"holds\":true,\"burst_ms\":3,\"default\":\"right_ctrl\"}\n"
     );
+    assert_eq!(run.read("/home/alice/.zshrc"), "mars zshrc");
+    assert_eq!(
+        fs::read_link(
+            run.root
+                .path()
+                .join("etc/systemd/system/graphical.target.wants/mars-session@alice.service")
+        )
+        .unwrap(),
+        Path::new("/usr/lib/systemd/system/mars-session@.service")
+    );
+    assert_eq!(run.read("/var/lib/mars/session-at-boot"), "");
+}
+
+#[test]
+#[ignore = "it places root-owned files, so it runs only as root"]
+fn a_zshrc_the_skeleton_gave_the_account_is_kept() {
+    let run = ApplyRun::new();
+    run.put("/etc/skel/.zshrc", "skel zshrc");
+    let (_, result) = run.apply(run.runner(), &answers(), "hunter2");
+    result.unwrap();
+    assert_eq!(run.read("/home/alice/.zshrc"), "skel zshrc");
 }
 
 #[test]

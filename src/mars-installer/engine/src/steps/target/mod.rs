@@ -26,6 +26,7 @@ pub use first_login::CopilotDefault;
 pub use first_login::CopilotKey;
 pub use first_login::FirstLogin;
 pub use first_login::ThemeChoice;
+pub use first_login::ZSHRC;
 pub use first_login::settings_toml;
 pub use install_run::InstallRun;
 pub use keyboard::Keyboard;

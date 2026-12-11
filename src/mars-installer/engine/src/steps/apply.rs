@@ -23,6 +23,7 @@ use super::target::TargetEntry;
 use super::target::TargetFiles;
 use super::target::TargetSystem;
 use super::target::ThemeChoice;
+use super::target::ZSHRC;
 use super::target::account;
 use super::target::account::PasswdEntry;
 use super::target::entries;
@@ -52,6 +53,7 @@ const FIRST_ORDINARY_UID: u32 = 1000;
 const PASSWD_FILE: &str = "/etc/passwd";
 const GROUP_FILE: &str = "/etc/group";
 const TRIPWIRE_RECORD: &str = "/var/lib/mars-tripwire/known.json";
+const USER_ZSHRC: &str = "/usr/share/mars/zsh/user-zshrc";
 const ACTION: &str = "apply the answers";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,9 +104,11 @@ pub async fn apply_answers<R: Runner, D: Devices>(
     tool::succeeded(runner, &locale_gen, &effect).await?;
     let user = create_user(runner, &files, &answers.account, chpasswd_input).await?;
     let home = answers.account.home();
+    let zshrc = new_zshrc(&files, &home).await?;
     let first_login = FirstLogin {
         home: &home,
         owner: user,
+        zshrc: zshrc.as_deref(),
         theme: answers.theme.as_ref(),
         copilot_key: answers.copilot_key.as_ref(),
         secure_boot_after_first_start: answers.secure_boot_after_first_start,
@@ -113,6 +117,13 @@ pub async fn apply_answers<R: Runner, D: Devices>(
     let verify_fstab = target.chrooted(FINDMNT, &["--verify", "--tab-file", "/etc/fstab"], QUICK);
     tool::succeeded(runner, &verify_fstab, &effect).await?;
     Ok(Applied { user, swap })
+}
+
+async fn new_zshrc(files: &TargetFiles<'_>, home: &str) -> Result<Option<Vec<u8>>, StepError> {
+    if files.status(&format!("{home}/{ZSHRC}")).await?.is_some() {
+        return Ok(None);
+    }
+    Ok(Some(files.read(USER_ZSHRC).await?))
 }
 
 fn answers_are_well_formed(answers: &InstallAnswers) -> bool {
@@ -186,6 +197,7 @@ async fn system_entries(
             path: TRIPWIRE_RECORD.to_owned(),
         },
     ];
+    entries.extend(system_files::session_at_boot(&answers.account.username));
     if let Some(profile) = &answers.wifi_profile {
         let name = iwd_name(profile).ok_or_else(|| refused("the Wi-Fi network", files.effect))?;
         let contents = fs::read(profile).await.map_err(|error| {

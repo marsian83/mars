@@ -82,6 +82,7 @@ fn first_login_files_are_written_byte_for_byte() {
     let first_login = FirstLogin {
         home: HOME,
         owner: owner_of(root.path()),
+        zshrc: Some(b"zshrc"),
         theme: Some(&theme),
         copilot_key: Some(&key),
         secure_boot_after_first_start: true,
@@ -102,7 +103,9 @@ fn first_login_files_are_written_byte_for_byte() {
         fs::read_to_string(&copilot).unwrap(),
         "{\"version\":1,\"device\":\"AT Translated Set 2 keyboard\",\"press\":[42,125,110],\"holds\":false,\"burst_ms\":12,\"default\":\"dictation\"}\n"
     );
-    for file in [&settings, &welcome, &copilot] {
+    let zshrc = home.join(".zshrc");
+    assert_eq!(fs::read(&zshrc).unwrap(), b"zshrc");
+    for file in [&settings, &welcome, &copilot, &zshrc] {
         assert_eq!(mode_of(file), 0o644, "{}", file.display());
     }
     for folder in [
@@ -129,6 +132,7 @@ fn a_no_to_secure_boot_hides_its_welcome_row() {
     let first_login = FirstLogin {
         home: HOME,
         owner: owner_of(root.path()),
+        zshrc: None,
         theme: None,
         copilot_key: None,
         secure_boot_after_first_start: false,
@@ -156,6 +160,7 @@ fn placing_again_without_a_copilot_key_removes_the_old_record() {
     let with_key = FirstLogin {
         home: HOME,
         owner,
+        zshrc: None,
         theme: Some(&theme),
         copilot_key: Some(&key),
         secure_boot_after_first_start: true,
@@ -187,6 +192,7 @@ fn placing_never_follows_a_link_out_of_the_target() {
     let first_login = FirstLogin {
         home: HOME,
         owner: owner_of(root.path()),
+        zshrc: None,
         theme: Some(&theme),
         copilot_key: None,
         secure_boot_after_first_start: true,
@@ -683,8 +689,9 @@ impl BootRun {
             &format!("/usr/lib/modules/{version}/vmlinuz"),
             "kernel image",
         );
+        let pkgver = version.replace('-', ".");
         self.put(
-            &format!("/var/lib/pacman/local/{package}-{version}-1/files"),
+            &format!("/var/lib/pacman/local/{package}-{pkgver}-1/files"),
             &format!("%FILES%\nusr/\nusr/lib/modules/{version}/vmlinuz\n"),
         );
     }

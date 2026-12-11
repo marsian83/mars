@@ -11,6 +11,10 @@ const SECRET_FOLDER_MODE: u32 = 0o700;
 const ZONEINFO: &str = "/usr/share/zoneinfo";
 const IWD_STATE: &str = "/var/lib/iwd";
 const IWD_KINDS: [&str; 2] = ["psk", "open"];
+const SESSION_UNIT: &str = "/usr/lib/systemd/system/mars-session@.service";
+const SESSION_WANTS: &str = "/etc/systemd/system/graphical.target.wants";
+const MARS_STATE: &str = "/var/lib/mars";
+const SESSION_AT_BOOT_MARK: &str = "/var/lib/mars/session-at-boot";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HardwareClock {
@@ -99,6 +103,19 @@ pub fn zone_path(zone: &str) -> Option<String> {
                     .all(|character| character.is_ascii_alphanumeric() || "_+-".contains(character))
         });
     plain.then(|| format!("{ZONEINFO}/{zone}"))
+}
+
+#[must_use]
+pub fn session_at_boot(username: &str) -> Vec<TargetEntry> {
+    vec![
+        shared_folder(SESSION_WANTS),
+        TargetEntry::Link {
+            path: format!("{SESSION_WANTS}/mars-session@{username}.service"),
+            points_to: SESSION_UNIT.to_owned(),
+        },
+        shared_folder(MARS_STATE),
+        shared_file(SESSION_AT_BOOT_MARK, String::new()),
+    ]
 }
 
 #[must_use]

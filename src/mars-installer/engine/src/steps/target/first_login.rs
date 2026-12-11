@@ -4,6 +4,7 @@ use super::entries::Access;
 use super::entries::Owner;
 use super::entries::TargetEntry;
 
+pub const ZSHRC: &str = ".zshrc";
 const FILE_MODE: u32 = 0o644;
 const FOLDER_MODE: u32 = 0o755;
 const WELCOME_STAGE: &str = "{\"stage\":\"first\"}\n";
@@ -49,6 +50,7 @@ struct CopilotRecord<'key> {
 pub struct FirstLogin<'answers> {
     pub home: &'answers str,
     pub owner: Owner,
+    pub zshrc: Option<&'answers [u8]>,
     pub theme: Option<&'answers ThemeChoice>,
     pub copilot_key: Option<&'answers CopilotKey>,
     pub secure_boot_after_first_start: bool,
@@ -140,6 +142,13 @@ impl FirstLogin<'_> {
                 access,
             },
         ];
+        if let Some(zshrc) = self.zshrc {
+            entries.push(TargetEntry::File {
+                path: format!("{}/{ZSHRC}", self.home),
+                contents: zshrc.to_vec(),
+                access,
+            });
+        }
         let copilot_path = format!("{state}/copilot-key.json");
         entries.push(match self.copilot_key {
             Some(key) => TargetEntry::File {
