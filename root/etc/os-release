@@ -1,5 +1,7 @@
 NAME="Mars"
-PRETTY_NAME="Mars"
+PRETTY_NAME="Mars 1.0 Beta"
+VERSION="1.0 Beta"
+VERSION_ID=1.0
 ID=mars
 ID_LIKE=arch
 BUILD_ID=rolling
