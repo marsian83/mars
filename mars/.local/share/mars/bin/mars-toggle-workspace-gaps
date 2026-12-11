@@ -18,10 +18,11 @@ hyprctl -q eval "
 local ws = hl.get_active_workspace()
 if $off then
     hl.workspace_rule({ workspace = tostring(ws.id), gaps_out = hl.get_config('general.gaps_out'),
+        float_gaps = hl.get_config('general.float_gaps'),
         gaps_in = hl.get_config('general.gaps_in'), border_size = hl.get_config('general.border_size'),
         no_rounding = false })
 else
-    hl.workspace_rule({ workspace = tostring(ws.id), gaps_out = 0, gaps_in = 0, border_size = 0,
+    hl.workspace_rule({ workspace = tostring(ws.id), gaps_out = 0, gaps_in = 0, float_gaps = 0, border_size = 0,
         no_rounding = true })
 end
 local warps = hl.get_config('cursor.no_warps')

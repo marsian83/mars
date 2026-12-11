@@ -19,6 +19,8 @@ hl.config({
     general = {
         gaps_in = spacing.inner,
         gaps_out = spacing.outer,
+        -- a maximized floating window leaves this gap; Hyprland's own default is none
+        float_gaps = spacing.outer,
     },
     input = {
         follow_mouse = chosen.focus_follows_pointer == false and 0 or 1,
