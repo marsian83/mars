@@ -226,14 +226,13 @@ chat is still on screen. A new connection starts not online, whatever the last o
   carries as it is. Theirs arrives as access units. Both go to the shell through two named
   pipes it plays (in the account's runtime folder); the shell decodes and draws, nothing is
   decoded here.
-- Camera source: PipeWire's default camera, or mars-camera's loopback device read directly
-  where there is one (PipeWire's node for it offers a format the loopback then refuses, -22),
-  or whatever GStreamer source `MARS_INBOX_CAMERA` names (`videotestsrc is-live=true` to try
-  without one).
-- The camera key's switch is a file in mars-camera's runtime folder
-  (`mars-camera/switched-off`), there while the camera is switched off. mars-toggle-camera
-  makes and removes it; mars-camera gives every app black meanwhile. A laptop without the key
-  never has the file.
+- Camera source: the camera selected in Settings, through mars-camera's link to its device
+  (`/run/mars-camera/selected`; PipeWire's node for it offers a format the loopback then
+  refuses, -22). Selecting another one mid-call moves the call to it. Without the link,
+  PipeWire's default camera. `MARS_INBOX_CAMERA` names another GStreamer source instead
+  (`videotestsrc is-live=true` to try without one).
+- The camera key's switch is `/run/mars-camera/switched-off`, which mars-camera keeps there
+  while the camera is switched off, giving every app black meanwhile.
 - Asked for while the key has it off, the camera waits for the key and the call goes on
   without our picture. Switched off mid-call, our picture stops at once and comes back with
   the key. `follow` looks at the key every second while the camera is wanted and restarts a

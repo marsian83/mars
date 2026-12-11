@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -11,8 +11,9 @@ use crate::lock::lock;
 const FOLLOW_EVERY: Duration = Duration::from_secs(1);
 const RETRY_FIRST: Duration = Duration::from_secs(1);
 const RETRY_AT_MOST: Duration = Duration::from_secs(10);
-const CAMERA_KEY_SWITCH: &str = "mars-camera/switched-off";
-const CAMERA_LABEL: &str = "Built-in Camera";
+const SWITCHED_OFF: &str = "/run/mars-camera/switched-off";
+const DEFAULT_SOURCE: &str = "pipewiresrc do-timestamp=true";
+const SELECTED_CAMERA: &str = "/run/mars-camera/selected";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Key {
@@ -30,9 +31,11 @@ impl Keys {
     fn read(&self) -> Key {
         match self {
             Keys::Switch => {
-                let switched_off = std::env::var_os("XDG_RUNTIME_DIR")
-                    .is_some_and(|runtime| Path::new(&runtime).join(CAMERA_KEY_SWITCH).exists());
-                if switched_off { Key::Off } else { Key::On }
+                if Path::new(SWITCHED_OFF).exists() {
+                    Key::Off
+                } else {
+                    Key::On
+                }
             }
             #[cfg(test)]
             Keys::Fake(key) => *key.lock().unwrap(),
@@ -51,26 +54,29 @@ impl Retry {
     }
 }
 
-fn camera_source() -> String {
+fn selected_source() -> Option<String> {
     if let Ok(chosen) = std::env::var("MARS_INBOX_CAMERA")
         && !chosen.trim().is_empty()
     {
-        return chosen;
+        return Some(chosen);
     }
-    match loopback_camera() {
-        Some(device) => format!("v4l2src device={} do-timestamp=true", device.display()),
-        None => "pipewiresrc do-timestamp=true".to_string(),
-    }
+    let device = std::fs::read_link(SELECTED_CAMERA).ok()?;
+    Some(format!(
+        "v4l2src device={} do-timestamp=true",
+        device.display()
+    ))
 }
 
-fn loopback_camera() -> Option<PathBuf> {
-    std::fs::read_dir("/sys/class/video4linux")
-        .ok()?
-        .flatten()
-        .find_map(|entry| {
-            let name = std::fs::read_to_string(entry.path().join("name")).ok()?;
-            (name.trim() == CAMERA_LABEL).then(|| Path::new("/dev").join(entry.file_name()))
-        })
+fn move_to_selected(video: &Arc<Video>) {
+    let Some(selected) = selected_source() else {
+        return;
+    };
+    let moved = lock(&video.sending)
+        .as_ref()
+        .is_some_and(|now| now.source != selected);
+    if moved {
+        video.launch(None, &selected);
+    }
 }
 
 fn should_leave(video: &Video) -> bool {
@@ -106,7 +112,8 @@ fn on_key_on(video: &Arc<Video>, retry: &mut Retry) {
     }
     let running = lock(&video.sending).is_some();
     if !running && Instant::now() >= retry.next_try {
-        video.launch(None, &camera_source());
+        let source = selected_source().unwrap_or_else(|| DEFAULT_SOURCE.to_owned());
+        video.launch(None, &source);
         retry.next_try = Instant::now() + retry.wait;
         retry.wait = (retry.wait * 2).min(RETRY_AT_MOST);
     }
@@ -126,6 +133,7 @@ pub(super) async fn follow(video: Weak<Video>) {
             on_key_off(&this);
         } else {
             on_key_on(&this, &mut retry);
+            move_to_selected(&this);
         }
         tokio::select! {
             () = this.nudge.notified() => {}

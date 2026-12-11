@@ -51,6 +51,7 @@ pub(super) struct Sending {
     )]
     pub(super) pipeline: Child,
     pub(super) screen: Option<Screen>,
+    pub(super) source: String,
     pub(super) generation: u32,
     pub(super) flowing: Arc<AtomicBool>,
 }
@@ -204,6 +205,7 @@ impl Video {
         *slot = Some(Sending {
             pipeline: child,
             screen,
+            source: source.to_owned(),
             generation,
             flowing: Arc::clone(&flowing),
         });
