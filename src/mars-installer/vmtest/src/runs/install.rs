@@ -72,12 +72,10 @@ pub(crate) fn run(
         return Ok(findings);
     }
     let confirmed = Instant::now();
-    let stop = Autopilot::new(answers, case.bitlocker_tick).drive(
-        &mut live.engine,
-        INSTALL_LIMIT,
-        &mut |_| Ok(false),
+    let stop = live.drive_install(
+        Autopilot::new(answers, case.bitlocker_tick),
+        &run.logs.join("install.log"),
     )?;
-    live.keep_install_log(&run.logs.join("install.log"))?;
     if !installed(stop, case.error, &mut findings) {
         return Ok(findings);
     }

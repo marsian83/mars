@@ -277,35 +277,12 @@ fn act(
     match action {
         UnfinishedAction::Leave => Ok(()),
         UnfinishedAction::Forget => anyhow::bail!("a cut case never forgets the install record"),
-        UnfinishedAction::Remove => {
-            again
-                .engine
-                .wait_for(SETTLE_WAIT, "the removal", |session| {
-                    session.phase() == Some(Phase::Scanning)
-                })?;
-            let after = snapshot_partitions(run, &mut again.agent)?;
-            let target = run.disk(finished.target)?.serial();
-            let allow = Allowances {
-                shrunk: shrink_target(&target, finished.requested.kind),
-                esp_may_add: &[],
-            };
-            kept_partitions(&run.fixture.before, &after, &allow, findings);
-            no_new_partitions(&run.fixture.before, &after, findings);
-            compare_boot_entries(
-                &BootVariables::parse(&run.fixture.before.firmware)?,
-                &BootVariables::parse(&after.firmware)?,
-                FirmwareOutcome::NoEntry,
-                findings,
-            );
-            Ok(())
-        }
+        UnfinishedAction::Remove => check_removal(run, &mut again, finished, findings),
         UnfinishedAction::InstallAgain | UnfinishedAction::Finish => {
-            let stop = Autopilot::new(answers, case.bitlocker_tick).drive(
-                &mut again.engine,
-                INSTALL_LIMIT,
-                &mut |_| Ok(false),
+            let stop = again.drive_install(
+                Autopilot::new(answers, case.bitlocker_tick),
+                &run.logs.join("install-again.log"),
             )?;
-            again.keep_install_log(&run.logs.join("install-again.log"))?;
             if !installed(stop, None, findings) {
                 return Ok(());
             }
@@ -334,4 +311,32 @@ fn act(
             )
         }
     }
+}
+
+fn check_removal(
+    run: &mut CaseRun<'_>,
+    again: &mut LiveSession,
+    finished: &FinishedInstall<'_>,
+    findings: &mut Findings,
+) -> anyhow::Result<()> {
+    again
+        .engine
+        .wait_for(SETTLE_WAIT, "the removal", |session| {
+            session.phase() == Some(Phase::Scanning)
+        })?;
+    let after = snapshot_partitions(run, &mut again.agent)?;
+    let target = run.disk(finished.target)?.serial();
+    let allow = Allowances {
+        shrunk: shrink_target(&target, finished.requested.kind),
+        esp_may_add: &[],
+    };
+    kept_partitions(&run.fixture.before, &after, &allow, findings);
+    no_new_partitions(&run.fixture.before, &after, findings);
+    compare_boot_entries(
+        &BootVariables::parse(&run.fixture.before.firmware)?,
+        &BootVariables::parse(&after.firmware)?,
+        FirmwareOutcome::NoEntry,
+        findings,
+    );
+    Ok(())
 }

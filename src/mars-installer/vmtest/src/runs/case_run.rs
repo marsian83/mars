@@ -10,7 +10,10 @@ use anyhow::Context;
 use mars_install_proto::Machine as ScannedMachine;
 use mars_install_proto::Request;
 
+use super::install::INSTALL_LIMIT;
+use crate::engine::Autopilot;
 use crate::engine::EngineSession;
+use crate::engine::Stop;
 use crate::fixtures::BuiltFixture;
 use crate::fixtures::disk_paths;
 use crate::fixtures::run_prepared;
@@ -343,13 +346,21 @@ impl LiveSession {
         self.engine.scan.clone().context("the engine sent no scan")
     }
 
-    pub(crate) fn keep_install_log(&mut self, kept: &Path) -> anyhow::Result<()> {
+    pub(crate) fn drive_install(
+        &mut self,
+        mut autopilot: Autopilot<'_>,
+        kept: &Path,
+    ) -> anyhow::Result<Stop> {
+        let stop = autopilot.drive(&mut self.engine, INSTALL_LIMIT, &mut |_| Ok(false));
         let log = self
             .agent
             .output(&format!("cat {GUEST_INSTALL_LOG}"), QUICK_COMMAND)
             .unwrap_or_else(|error| format!("the guest's install log wasn't read: {error:#}\n"));
-        fs::write(kept, log)?;
-        Ok(())
+        let kept_log = fs::write(kept, log)
+            .with_context(|| format!("couldn't keep the install log at {}", kept.display()));
+        let stop = stop?;
+        kept_log?;
+        Ok(stop)
     }
 
     pub(crate) fn power_off(mut self) -> anyhow::Result<()> {

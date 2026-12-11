@@ -12,6 +12,8 @@ use mars_install_proto::MediumCheck;
 use mars_install_proto::Need;
 use mars_install_proto::Phase;
 use mars_install_proto::Request;
+use mars_install_proto::Step;
+use mars_install_proto::StepStatus;
 use mars_install_proto::TypedWord;
 use serde_json::Value;
 
@@ -71,8 +73,10 @@ impl<'case> Autopilot<'case> {
             let now = Instant::now();
             if now >= deadline {
                 anyhow::bail!(
-                    "the install didn't end within {limit:?} (phase {:?})",
-                    state.phase
+                    "the install didn't end within {limit:?} (phase {:?}, running {:?}, medium {:?})",
+                    state.phase,
+                    running_steps(&state),
+                    state.medium
                 );
             }
             session.pump((now + TICK).min(deadline))?;
@@ -158,4 +162,13 @@ impl<'case> Autopilot<'case> {
         self.answered.insert(kind);
         Ok(())
     }
+}
+
+fn running_steps(state: &InstallState) -> Vec<Step> {
+    state
+        .steps
+        .iter()
+        .filter(|(_, status)| matches!(status, StepStatus::Running { .. }))
+        .map(|(step, _)| *step)
+        .collect()
 }
