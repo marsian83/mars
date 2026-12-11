@@ -4,6 +4,7 @@ use mars_core_kit::{args, hub, mailbox, module, options, util};
 pub mod modules {
     use mars_core_files::modules::drives;
     use mars_core_files::modules::fileops;
+    use mars_core_files::modules::files;
     use mars_core_settings::modules::settings;
     use mars_core_theme_settings::modules::theme;
 

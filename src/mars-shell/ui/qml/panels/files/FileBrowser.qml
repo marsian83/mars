@@ -138,8 +138,11 @@ FocusScope {
     }
     function goToFile(into: string, path: string): void {
         goTo(into)
-        revealing = path
-        chosen = [path]
+        showChosen([path])
+    }
+    function showChosen(paths: list<string>): void {
+        revealing = paths[0]
+        chosen = paths
         revealListed()
     }
     function revealListed(): void {

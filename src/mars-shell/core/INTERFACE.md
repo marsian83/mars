@@ -1867,7 +1867,8 @@ when its last window closes.
 - State `explorer {name, owned, running, ready, held}`: the FileManager1 bus name asked for
   and whether core owns it; whether the window process runs and has said it is ready; how
   many requests wait for it.
-- `explorer.show {folders?: [loc], items?: [path], properties?: [path], token?}` → `{}`, not
+- `explorer.show {folders?: [loc], items?: [path], properties?: [path], token?, in_open_window?: b}` (`in_open_window`: items are selected in
+  a window already on their folder, where there is one) → `{}`, not
   acting. `loc` is an absolute path, a `file://` URI or a place location (`trash:`,
   `phone://KEY/`); items and properties are paths or `file://` URIs. Anything else is dropped
   and logged. With nothing left, one window opens at the last folder used (else Home).
@@ -1896,7 +1897,11 @@ when its last window closes.
   problems sends `ui.drop_files {types}` (the shell stops keeping a copy whose every type
   has that text); one that fails, is canceled or is gone from the list is forgotten.
 - Front door: `open explorer [LOC|URI]... [--select PATH...] [--token T]`, `toggle explorer`
-  (raise, or a new window when none is open), `close explorer`. Relative paths are refused.
+  (raise, or a new window when none is open), `close explorer`. Relative paths are refused. A
+  `LOC` that is a single compressed file (`.gz`, `.bz2`, `.xz`, `.zst`, `.lzma`, `.Z`, `.lz4`
+  by name) opens no window: it is unpacked beside itself as `fileops.extract {sources: [LOC],
+  into: its folder, on_clash: keep_both, reveal: true}`. A `LOC` that is any other regular file, not a browsable
+  archive, opens its folder with it selected.
 - D-Bus `org.freedesktop.FileManager1` at `/org/freedesktop/FileManager1` (dev/test cores:
   `org.mars.DevFileManager1`; a live core unless `[files] file_manager = false` in
   settings.toml, else no name and `name: ""`; `--allow explorer` keeps the dev name), asked for

@@ -29,6 +29,7 @@ fn front_door_words_make_one_request() {
             items: vec!["/t/a".into(), "/t/b".into()],
             properties: Vec::new(),
             token: Some("T".into()),
+            in_open_window: false,
         }))
     );
     assert_eq!(
@@ -54,6 +55,7 @@ fn items_and_properties_are_paths_only() {
         items: vec!["trash:".into(), "/a".into()],
         properties: vec!["file:///b".into()],
         token: Some(String::new()),
+        in_open_window: false,
     }
     .cleaned();
     assert_eq!(
@@ -63,6 +65,7 @@ fn items_and_properties_are_paths_only() {
             items: vec!["/a".into()],
             properties: vec!["/b".into()],
             token: None,
+            in_open_window: false,
         }
     );
 }

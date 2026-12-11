@@ -63,9 +63,22 @@ Item {
             const folder = Shell.parentPath(path)
             byFolder[folder] = (byFolder[folder] ?? []).concat([path])
         }
-        for (const folder in byFolder)
-            openWindow(folder, byFolder[folder])
+        for (const folder in byFolder) {
+            const open = request.in_open_window ? windowShowing(folder) : null
+            if (open)
+                open.reveal(byFolder[folder])
+            else
+                openWindow(folder, byFolder[folder])
+        }
         openProperties(listed("properties"), [], "")
+    }
+    function windowShowing(folder: string): ExplorerWindow {
+        for (let i = instantiator.count - 1; i >= 0; --i) {
+            const open = instantiator.objectAt(i) as ExplorerWindow
+            if (open?.shows(folder))
+                return open
+        }
+        return null
     }
     function indexOfKey(model: ListModel, key: int): int {
         for (let i = 0; i < model.count; ++i) {

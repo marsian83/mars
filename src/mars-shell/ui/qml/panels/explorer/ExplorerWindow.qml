@@ -21,6 +21,14 @@ AppWindow {
                                       || fileBrowser.menu.open
     readonly property bool typing: fileBrowser.Window.activeFocusItem instanceof TextInput
 
+    function shows(folder: string): bool {
+        return !fileBrowser.elsewhere && fileBrowser.folder === folder
+    }
+    function reveal(paths: list<string>): void {
+        fileBrowser.showChosen(paths)
+        if (!active)
+            raise()
+    }
     function status(): string {
         const count = fileBrowser.fileCount
         const chosen = fileBrowser.chosenFiles

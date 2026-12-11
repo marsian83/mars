@@ -15,6 +15,8 @@ pub(super) struct Request {
     pub properties: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_open_window: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +45,7 @@ impl Request {
             items: kept(self.items, absolute_path),
             properties: kept(self.properties, absolute_path),
             token: self.token.filter(|token| !token.is_empty()),
+            in_open_window: self.in_open_window,
         }
     }
 }

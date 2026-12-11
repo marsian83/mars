@@ -95,6 +95,23 @@ the code can't show.
   another, and any other folder is checked as usual. So stuck threads stay
   at one per hung mount (or hung local folder), and one hung mount never blocks the rest.
 
+## Compressed files opened by name
+
+`open explorer PATH` (what `Exec=mars-shell open explorer %U` of Files' entry runs, so
+xdg-open, a browser's download list and a double-click's `handlers.open` all arrive here) takes
+each `folders` entry that is a regular file whose name is a single compressed stream
+(`archive::path::is_stream_file`) out of the request and starts `fileops.extract` for it
+into its own folder with `on_clash: keep_both` and
+`reveal: true`; no window opens for it. The job itself has Files select its output when it ends
+`done` (fileops owns what it placed); a failure ends in fileops' notification, and a job that
+couldn't start opens the folder with the compressed file selected. Any other `folders` entry that is a regular file and
+not a browsable archive (an svgz, a text file) moves to `items`, so its parent opens with it
+selected instead of a window "inside" a file. The test has a 2 s limit
+(`FILE_SYSTEM_LIMIT`): past it the request opens as asked. FileManager1's `ShowFolders` and
+`explorer.show` do not do this; they show what they are given. Files' entry also declares
+the types, so a type that descends from one of them (svgz, gzipped fonts) with no app of its
+own reaches Files through the lineage walk of `handlers`, and then opens as a path.
+
 ## FileManager1
 
 - A live core asks for the name unless `settings.toml` has `[files] file_manager = false`

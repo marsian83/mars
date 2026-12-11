@@ -2,6 +2,7 @@ mod file_manager1;
 mod files_offer;
 mod last_folder;
 mod request;
+mod streams;
 #[cfg(test)]
 mod tests;
 
@@ -233,7 +234,7 @@ impl Process {
                 self.at_last_folder(ctx, request.token);
                 Ok(())
             }
-            Some(Front::Open(request)) => self.show(ctx, request),
+            Some(Front::Open(request)) => self.open(ctx, request),
             Some(Front::Toggle) if self.running(ctx) && self.window.is_ready() => {
                 ctx.event(EVENTS, RAISE, json!({}));
                 Ok(())
@@ -251,6 +252,14 @@ impl Process {
                 words.join(" ")
             ))),
         }
+    }
+
+    fn open(&mut self, ctx: &Ctx, request: Request) -> Result<(), CmdError> {
+        if request.folders.is_empty() {
+            return self.show(ctx, request);
+        }
+        ctx.spawn(streams::opened(ctx.hub.clone(), request));
+        Ok(())
     }
 
     fn at_last_folder(&mut self, ctx: &Ctx, token: Option<String>) {
