@@ -71,14 +71,44 @@ impl Default for SoundsSetting {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IconColor {
+    #[default]
+    Original,
+    Tinted,
+}
+
+impl IconColor {
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<IconColor> {
+        match name {
+            "original" => Some(IconColor::Original),
+            "tinted" => Some(IconColor::Tinted),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            IconColor::Original => "original",
+            IconColor::Tinted => "tinted",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppsSetting {
     pub follow_theme: bool,
+    pub icon_color: IconColor,
 }
 
 impl Default for AppsSetting {
     fn default() -> AppsSetting {
-        AppsSetting { follow_theme: true }
+        AppsSetting {
+            follow_theme: true,
+            icon_color: IconColor::default(),
+        }
     }
 }
 

@@ -573,7 +573,9 @@ Glyphs are sent as Nerd Font code points.
   app's colours: table `[apps]`, key `follow_theme` (the Theme apps switch; browsers and terminals
   don't go by it). The browser (the Firefox family): table `[browser]`, keys `follow_theme`, `translucent` and `sites`, and table
   `[browser.site]`, one key per site id; all true when absent.
-- State `apps {theme_apps: b, browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
+- App icons in the shell: `[apps] icon_color`, `"tinted"` or absent (the Icon color setting;
+  only the ui reads it, mars-theme doesn't).
+- State `apps {theme_apps: b, icon_color: "original"|"tinted", browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
   [{id, name, on: b}]}}}`. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH (looked up each time the state is
   published). `translucent` and `sites.on` are what mars-theme makes of them: false while
   `follow_theme` is off, whatever the file says. `list` is the repo's `theme/browser-sites/*.css`
@@ -582,6 +584,9 @@ Glyphs are sent as Nerd Font code points.
   watched, so a site file added or removed shows at once.
 - Command `apps.theme_apps {on: b}` → `{}`: writes `[apps] follow_theme` and applies the theme as
   `apps.browser` does. Acting.
+- Command `apps.icon_color {color: "original"|"tinted"}` → `{}` once settings.toml has it
+  (`original` takes the key out) and the state shows it; anything else is `bad_request`. Acting.
+  No theme apply.
 - Command `apps.browser {follow_theme?: b, translucent?: b, sites?: b, site?: {id, on: b}}` → `{}`
   once settings.toml (and a tried choice's file, while one is on) has them and the state shows
   them. At least one key; anything else is `bad_request`; a `site.id` not in `list` is
@@ -2431,7 +2436,8 @@ placeholder. Nothing runs while the list is empty.
   with reason 1: max 3, newest first, expiry timers, held while `notify.hold {on:true}` (pointer over
   the toasts), on release each gets max(1500 ms, half its remaining), no toasts while
   `notifications` is shown, DND keeps all but critical away, opening the center clears toasts.
-- List `notify.list {id, app, group, icons: [s], picture: path?, summary, body (sanitised markup:
+- List `notify.list {id, app, group, icons: [s], icon_is_app: b (an installed app's
+  icon, not just any theme icon), picture: path?, summary, body (sanitised markup:
   b, i, u, a href kept; img removed; br and newlines to spaces), actions: [[key, label]] (first 3),
   default: b, urgency: 0|1|2, critical: b, code: s?, resident: b, ts}`.
   List `notify.toasts {id}` (ids into `notify.list`, plus transient notes that are not kept:

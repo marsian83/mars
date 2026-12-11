@@ -1771,6 +1771,41 @@ fn the_theme_apps_switch_writes_its_table_and_applies() {
     });
 }
 
+#[test]
+fn the_icon_color_is_kept_only_while_it_is_tinted() {
+    let home = Home::new("icon-color");
+    let core = home.core("theme,apps");
+    let socket = core.socket();
+    eventually(SHORT_WAIT, || {
+        snap(&socket, "apps")["icon_color"] == json!("original")
+    });
+    let mut client = core.client(Role::Ctl);
+    for args in [json!({}), json!({"color": "neon"})] {
+        let refused = client.call("apps.icon_color", args).unwrap();
+        assert_eq!(refused.unwrap_err().code, "bad_request");
+    }
+    let mut pick = |color: &str| {
+        let done = client
+            .call("apps.icon_color", json!({"color": color}))
+            .unwrap();
+        assert_eq!(done.unwrap(), json!({}));
+        assert_eq!(snap(&socket, "apps")["icon_color"], json!(color));
+    };
+    pick("tinted");
+    assert!(
+        home.settings()
+            .contains("[apps]\nicon_color = \"tinted\"\n"),
+        "{}",
+        home.settings()
+    );
+    pick("original");
+    assert!(
+        !home.settings().contains("icon_color"),
+        "{}",
+        home.settings()
+    );
+}
+
 const SITES_RECORDING_MARS_THEME: &str = r#"switches=$(grep -E '^(sites|youtube) = ' "$MARS_THEME_SETTINGS" | tr '\n' ' ')
 echo "$switches" >> "$(dirname "$0")/browser""#;
 

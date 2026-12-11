@@ -11,7 +11,8 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::theme::schemes;
 use crate::modules::theme::settings_file::{
-    APPS, BROWSER, BROWSER_SITES, Entry, FOLLOW_THEME, SITES, Settings, SettingsError, TRANSLUCENT,
+    APPS, BROWSER, BROWSER_SITES, Entry, FOLLOW_THEME, ICON_COLOR, IconColor, SITES, Settings,
+    SettingsError, TRANSLUCENT,
 };
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util;
@@ -69,6 +70,7 @@ impl Module for Apps {
                     cmd = ctx.cmd() => match cmd.verb.as_str() {
                         "apps.browser" => look.set(&ctx, cmd, browser_change).await,
                         "apps.theme_apps" => look.set(&ctx, cmd, theme_apps_change).await,
+                        "apps.icon_color" => look.set_icon_color(&ctx, cmd).await,
                         verb => cmd
                             .reply
                             .err(CmdError::unknown(format!("no command {verb}"))),
@@ -109,6 +111,11 @@ impl AppsLook {
         if written.is_ok() {
             ctx.hub.tell("theme", "theme.apply", json!({}));
         }
+        cmd.reply.send(written.map(|()| json!({})));
+    }
+
+    async fn set_icon_color(&self, ctx: &Ctx, cmd: Cmd) {
+        let written = self.written(ctx, icon_color_change(&cmd.args)).await;
         cmd.reply.send(written.map(|()| json!({})));
     }
 
@@ -175,6 +182,7 @@ fn apps_state(settings: &Settings, site_names: &[String]) -> Value {
         .collect();
     json!({
         "theme_apps": settings.apps.follow_theme,
+        "icon_color": settings.apps.icon_color.name(),
         "browser": {
             "installed": BROWSER_PROGRAMS.iter().any(|program| util::which(program).is_some()),
             "follow_theme": follows,
@@ -251,6 +259,23 @@ fn theme_apps_change(args: &Value) -> Result<LookChange, CmdError> {
         }),
         _ => Err(CmdError::bad_request("on: true or false".into())),
     }
+}
+
+fn icon_color_change(args: &Value) -> Result<LookChange, CmdError> {
+    let color = args
+        .get("color")
+        .and_then(Value::as_str)
+        .and_then(IconColor::from_name)
+        .ok_or_else(|| CmdError::bad_request("color: original or tinted".into()))?;
+    let entry = match color {
+        IconColor::Original => Entry::Absent,
+        IconColor::Tinted => Entry::Text(color.name().into()),
+    };
+    Ok(LookChange {
+        table_name: APPS,
+        switches: vec![(ICON_COLOR, entry)],
+        site: None,
+    })
 }
 
 fn site_change(arg: &Value) -> Result<(String, bool), CmdError> {

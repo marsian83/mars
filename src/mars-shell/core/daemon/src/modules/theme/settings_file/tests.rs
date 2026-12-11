@@ -157,6 +157,13 @@ fn the_apps_table_defaults_on_and_round_trips_apart_from_the_browsers() {
     let text = fs::read_to_string(&path).unwrap();
     assert!(text.contains("scheme = \"nord\" # mine"), "{text}");
     assert!(text.contains("[apps]\nfollow_theme = false\n"), "{text}");
+    assert_eq!(settings.apps.icon_color, IconColor::Original);
+    let tinted = Entry::Text(IconColor::Tinted.name().into());
+    let settings = update_table(&path, APPS, &[(ICON_COLOR, tinted)]).unwrap();
+    assert_eq!(settings.apps.icon_color, IconColor::Tinted);
+    let unknown = Entry::Text("neon".into());
+    let settings = update_table(&path, APPS, &[(ICON_COLOR, unknown)]).unwrap();
+    assert_eq!(settings.apps.icon_color, IconColor::Original);
     fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
 

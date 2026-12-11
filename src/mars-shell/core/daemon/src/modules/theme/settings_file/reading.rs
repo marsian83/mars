@@ -12,8 +12,8 @@ use super::keys::{
     FILE_MANAGER, FILES, FINGERPRINT, FINGERPRINT_NAMES, FINGERPRINT_UNLOCK, FLOATING_SNAP,
     FOCUS_FOLLOWS_POINTER, FOLLOW_THEME, FONT_FAMILY, FONT_ID, FONT_SIZE, FONTS, GAME_MODE, GLASS,
     GLASS_BEND, GLASS_BLUR, GLASS_DARKEN, GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM,
-    HOLD_NOTIFICATIONS, IDLE, IDLE_DIM, IDLE_LID, IDLE_LOCK, IDLE_SCREEN_OFF, IDLE_SLEEP,
-    KEEP_AWAKE, LAYOUT, MUTE_CLICKS, NIGHTLIGHT, NIGHTLIGHT_FROM, NIGHTLIGHT_LATITUDE,
+    HOLD_NOTIFICATIONS, ICON_COLOR, IDLE, IDLE_DIM, IDLE_LID, IDLE_LOCK, IDLE_SCREEN_OFF,
+    IDLE_SLEEP, KEEP_AWAKE, LAYOUT, MUTE_CLICKS, NIGHTLIGHT, NIGHTLIGHT_FROM, NIGHTLIGHT_LATITUDE,
     NIGHTLIGHT_LONGITUDE, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_TO, NIGHTLIGHT_WARMTH,
     NOTIFICATIONS_VOLUME, OVERLAY, PANEL_BEND, PANEL_DARKEN, PANEL_EDGE, PANEL_GLASS, PANEL_GROUND,
     PANEL_RIM, PERFORMANCE_ON_BATTERY, POINTER, POINTER_COLOUR, POINTER_FILL, POINTER_OUTLINE,
@@ -29,9 +29,9 @@ use super::text_size::TextSize;
 use super::types::{
     AppsSetting, BarSetting, BatterySetting, BrowserSetting, CameraChoice, CameraSetting,
     ClockSetting, CornersSetting, DEFAULT_SOUND_VOLUME, FilesSetting, FingerprintSetting,
-    FontChoice, FontsSetting, GameModeSetting, IdleSetting, NightlightSetting, PointerSetting,
-    Settings, SettingsError, SoundsSetting, TerminalSetting, ThemeChoice, WallpaperSetting,
-    WindowsSetting,
+    FontChoice, FontsSetting, GameModeSetting, IconColor, IdleSetting, NightlightSetting,
+    PointerSetting, Settings, SettingsError, SoundsSetting, TerminalSetting, ThemeChoice,
+    WallpaperSetting, WindowsSetting,
 };
 
 pub fn read_settings(path: &Path) -> Result<Settings, SettingsError> {
@@ -103,6 +103,9 @@ pub(super) fn settings_in(document: &DocumentMut) -> Settings {
 fn apps_in(table: Option<&Table>) -> AppsSetting {
     AppsSetting {
         follow_theme: flag_in(table, FOLLOW_THEME).unwrap_or(AppsSetting::default().follow_theme),
+        icon_color: text_in(table, ICON_COLOR)
+            .and_then(|name| IconColor::from_name(&name))
+            .unwrap_or_default(),
     }
 }
 
