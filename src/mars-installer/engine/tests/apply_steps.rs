@@ -474,6 +474,14 @@ fn applying_the_answers_replaces_the_live_user_and_writes_every_file() {
         run.read("/home/alice/.local/state/mars/copilot-key.json"),
         "{\"version\":1,\"device\":\"at-translated-set-2-keyboard\",\"press\":[125,42,193],\"holds\":true,\"burst_ms\":3,\"default\":\"right_ctrl\"}\n"
     );
+}
+
+#[test]
+#[ignore = "it places root-owned files, so it runs only as root"]
+fn the_new_account_starts_the_desktop_at_boot_with_mars_zshrc() {
+    let run = ApplyRun::new();
+    let (_, result) = run.apply(run.runner(), &answers(), "hunter2");
+    result.unwrap();
     assert_eq!(run.read("/home/alice/.zshrc"), "mars zshrc");
     assert_eq!(
         fs::read_link(
