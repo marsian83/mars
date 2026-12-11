@@ -277,10 +277,15 @@ QImage squared(const QImage &picture)
     return icon;
 }
 
+Verdict loose(const QImage &icon, double share)
+{
+    return {Fit::Contain, boundsOver(icon, kVisibleAlpha), share};
+}
+
 Verdict verdictOn(const QImage &icon)
 {
     const QRect body = boundsOver(icon, kOpaqueAlpha);
-    const Verdict contained{Fit::Contain, boundsOver(icon, kVisibleAlpha), kContainShare};
+    const Verdict contained = loose(icon, kContainShare);
     if (body.isEmpty())
         return contained;
     const int shorter = std::min(body.width(), body.height());

@@ -15,8 +15,9 @@ Item {
     readonly property string file: IconTheme.firstFile(candidates, IconTheme.revision)
     readonly property bool own: IconTheme.own(file, IconTheme.revision)
     readonly property bool inked: own || Tokens.tintedAppIcons
-    readonly property string look: own ? "own" : inked ? "tinted" : "original"
-    readonly property bool missing: file === "" || picture.status === Image.Error
+    readonly property string logo: Tokens.tintedAppIcons && !own ? IconTheme.logo(candidates, file, IconTheme.revision) : ""
+    readonly property string look: own ? "own" : logo !== "" ? "logo" : inked ? "tinted" : "original"
+    readonly property bool missing: picture.file === "" || picture.status === Image.Error
     readonly property bool loaded: picture.status === Image.Ready
 
     implicitWidth: size
@@ -56,7 +57,7 @@ Item {
         anchors.fill: parent
         visible: !appIcon.inked
         size: appIcon.size
-        file: appIcon.file
-        look: appIcon.file !== "" ? appIcon.look : ""
+        file: appIcon.logo !== "" ? appIcon.logo : appIcon.file
+        look: file !== "" ? appIcon.look : ""
     }
 }

@@ -43,7 +43,7 @@ SettingsPage {
         }
         SettingsRow {
             title: "Icon color"
-            sub: "Tinted app icons match the theme"
+            sub: "Tinted app icons match the theme, downloaded from GitHub"
             trail: Component {
                 Segmented {
                     objectName: "settings.apps.icon_color"

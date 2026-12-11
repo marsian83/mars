@@ -16,6 +16,7 @@
 #include "appiconpicture.h"
 #include "appiconshelf.h"
 #include "keptappiconimage.h"
+#include "tintedicons.h"
 
 using namespace Qt::StringLiterals;
 
@@ -109,8 +110,37 @@ void IconTheme::lookAgain()
     m_files.forget();
     m_own.clear();
     watch();
+    moveOn();
+}
+
+void IconTheme::moveOn()
+{
     ++m_revision;
     Q_EMIT revisionChanged();
+}
+
+void IconTheme::readTintedIcons(const QString &file)
+{
+    if (file == m_tintedIcons)
+        return;
+    m_tintedIcons = file;
+    TintedIcons::instance().read(file);
+    moveOn();
+}
+
+QString IconTheme::logo(const QVariant &names, const QString &file, int)
+{
+    const auto stem = [](const QString &path) { return QFileInfo(path).completeBaseName(); };
+    const auto holds = [](const QString &name) { return TintedIcons::instance().holds(name); };
+    for (const QVariant &listed : names.toList()) {
+        const QString name = listed.toString();
+        const QString logo = name.startsWith(u'/') ? stem(name) : name;
+        if (holds(logo))
+            return logo;
+    }
+    if (file.isEmpty())
+        return {};
+    return holds(stem(file)) ? stem(file) : m_files.find(stem(file) + u"-symbolic"_s);
 }
 
 QString IconTheme::first(const QVariant &names, int)
@@ -143,7 +173,8 @@ bool IconTheme::own(const QString &file, int)
 QUrl IconTheme::picture(const QString &look, const QString &file, int pixels, bool small, int) const
 {
     const bool blank = file.isEmpty();
-    const qint64 modified = blank ? 0 : QFileInfo(file).lastModified().toMSecsSinceEpoch();
+    const QFileInfo drawnFrom(file.startsWith(u'/') ? file : m_tintedIcons);
+    const qint64 modified = blank ? 0 : drawnFrom.lastModified().toMSecsSinceEpoch();
     const QString id = AppIconAsked{look, file, modified, pixels, small}.id();
     const bool atOnce = blank || AppIconShelf::instance().holds(id);
     const QString provider =

@@ -147,6 +147,7 @@ qt_add_qml_module(mars-ui
         src/design/appiconshelf.h src/design/appiconshelf.cpp
         src/design/appiconimage.h src/design/appiconimage.cpp
         src/design/keptappiconimage.h src/design/keptappiconimage.cpp
+        src/design/tintedicons.h src/design/tintedicons.cpp
         src/design/paletteimage.h src/design/paletteimage.cpp
         src/design/blurhashimage.h src/design/blurhashimage.cpp
         src/design/osdicon.h src/design/osdicon.cpp

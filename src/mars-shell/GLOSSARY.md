@@ -219,6 +219,10 @@ _Avoid_: icon background, icon plate, icon mask
 The Settings > Apps pick for app icons: Original (their own colors) or Tinted (the accent's).
 _Avoid_: icon theme, monochrome icons, icon style
 
+**Tinted icons**:
+The one-color app icons Tinted draws, downloaded as one set (mars-tinted-icons). An app not in the set keeps its own icon, shaded in the accent.
+_Avoid_: logo pack, icon pack
+
 **Concentric**:
 Corners nested so the inner corner is the outer corner minus the gap between them, which keeps
 the two edges parallel all the way round.

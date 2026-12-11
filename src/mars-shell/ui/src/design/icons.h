@@ -36,6 +36,8 @@ public:
 
     Q_INVOKABLE QString first(const QVariant &names, int revision);
     Q_INVOKABLE QString firstFile(const QVariant &names, int revision);
+    Q_INVOKABLE QString logo(const QVariant &names, const QString &file, int revision);
+    Q_INVOKABLE void readTintedIcons(const QString &file);
     Q_INVOKABLE bool own(const QString &file, int revision);
     Q_INVOKABLE QUrl picture(const QString &look, const QString &file, int pixels, bool small,
                              int revision) const;
@@ -47,10 +49,12 @@ private:
     explicit IconTheme(QObject *parent);
     void watch();
     void lookAgain();
+    void moveOn();
 
     IconFiles m_files;
     QHash<QString, bool> m_own;
     QFileSystemWatcher m_watcher;
     QTimer m_settled;
+    QString m_tintedIcons;
     int m_revision = 0;
 };

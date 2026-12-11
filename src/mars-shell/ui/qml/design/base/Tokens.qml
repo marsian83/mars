@@ -23,6 +23,8 @@ QtObject {
     readonly property Topic barTopic: Topic { name: "bar" }
     readonly property Topic appsTopic: Topic { name: "apps" }
     readonly property bool tintedAppIcons: appsTopic.data.icon_color === "tinted"
+    readonly property string tintedIconsFile: tintedAppIcons ? appsTopic.data.tinted_icons ?? "" : ""
+    onTintedIconsFileChanged: IconTheme.readTintedIcons(tintedIconsFile)
     readonly property int appIconSmall: 24
     readonly property real appIconTintTop: 0.34
     readonly property real appIconTintBottom: 0.2

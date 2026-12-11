@@ -14,6 +14,8 @@ QImage inks(const QImage &icon, const Verdict &verdict, int side);
 
 QImage tintedInks(const QImage &icon, const Verdict &verdict, int side);
 
+QImage logoInks(QImage logo, int side, bool small);
+
 bool hasBothInks(const QByteArray &svg);
 
 QByteArray inkedSvg(const QByteArray &svg);

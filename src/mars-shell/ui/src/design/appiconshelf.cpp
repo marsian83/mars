@@ -1,6 +1,7 @@
 #include "appiconshelf.h"
 
 #include "appiconpicture.h"
+#include "tintedicons.h"
 
 #include <QBuffer>
 #include <QFile>
@@ -36,15 +37,24 @@ QImage pictureIn(const QString &path)
     return decoded(reader);
 }
 
+QImage pictureOf(QByteArray svg)
+{
+    QBuffer buffer(&svg);
+    QImageReader reader(&buffer, "svg");
+    return decoded(reader);
+}
+
 QImage inkedPictureIn(const QString &path)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return {};
-    QByteArray svg = appicon::inkedSvg(file.readAll());
-    QBuffer buffer(&svg);
-    QImageReader reader(&buffer, "svg");
-    return decoded(reader);
+    return pictureOf(appicon::inkedSvg(file.readAll()));
+}
+
+QImage logoNamed(const QString &logo)
+{
+    return logo.startsWith(u'/') ? pictureIn(logo) : pictureOf(TintedIcons::instance().svg(logo));
 }
 
 }
@@ -102,6 +112,10 @@ QImage AppIconShelf::drawn(const AppIconAsked &asked)
 {
     if (asked.look == u"tile")
         return appicon::blankTile(asked.side);
+    if (asked.look == u"logo") {
+        const QImage logo = logoNamed(asked.file);
+        return logo.isNull() ? QImage() : appicon::logoInks(logo, asked.side, asked.small);
+    }
     const bool own = asked.look == u"own";
     const QImage icon = own ? inkedPictureIn(asked.file) : pictureIn(asked.file);
     if (icon.isNull())

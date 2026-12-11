@@ -16,6 +16,8 @@ namespace appicon {
 namespace {
 
 constexpr double kSmallShare = 0.8;
+constexpr double kLogoShare = 0.56;
+constexpr double kSmallLogoShare = 0.66;
 constexpr int kTintSide = 160;
 constexpr auto kBone = "#e6dacb"_L1;
 constexpr auto kRust = "#e0683c"_L1;
@@ -214,6 +216,18 @@ QImage tintedInks(const QImage &icon, const Verdict &verdict, int side)
     if (worked != side)
         picture = picture.scaled(side, side, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     return cut(picture);
+}
+
+QImage logoInks(QImage logo, int side, bool small)
+{
+    const Verdict verdict = loose(logo, small ? kSmallLogoShare : kLogoShare);
+    if (verdict.drawn.isEmpty())
+        return {};
+    QPainter painter(&logo);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(logo.rect(), Qt::red);
+    painter.end();
+    return inks(logo, verdict, side);
 }
 
 bool hasBothInks(const QByteArray &svg)

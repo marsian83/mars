@@ -95,6 +95,16 @@ int main(int argc, char **argv)
                    "inks never cover more than the tile");
     }
 
+    for (const bool small : {false, true}) {
+        constexpr int kSide = 100;
+        const QImage logo = appicon::logoInks(circle(Qt::green), kSide, small);
+        const QRgb middle = logo.pixel(kSide / 2, kSide / 2);
+        const QRgb besideLogo = logo.pixel(10, kSide / 2);
+        expect(qRed(middle) == 255 && qGreen(middle) == 0, "a logo is all light ink");
+        expect(qRed(besideLogo) == 0 && qAlpha(besideLogo) == 255, "a logo sits on the tile");
+    }
+    expect(appicon::logoInks(empty, 100, false).isNull(), "an empty logo isn't drawn");
+
     constexpr int kShippedIcons = 6;
     const QDir shipped(argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString());
     const QStringList icons = shipped.entryList({QStringLiteral("com.marslinux.*.svg")}, QDir::Files);

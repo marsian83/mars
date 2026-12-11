@@ -263,9 +263,13 @@ drawn is kept too, as none.
 - The verdict and the color behind the icon are worked out once per file and modification time,
   on a 256 px drawing, and every size uses them. A picture up to `Tokens.appIconSmall` logical px fills at
   least 0.8 of the tile, so a row's icon isn't a dot.
-- `original` is the finished picture. `own`, `tinted` and `tile` (no file) hold amounts, not
+- `original` is the finished picture. `own`, `logo`, `tinted` and `tile` (no file) hold amounts, not
   colors, for `appicon.frag`: red the light ink, green the dark ink, blue the sun's, alpha the
   squircle; what the inks leave is the tile's.
+- `logo` is a one-color icon in the light ink, only in Tinted: FILE is a name in the downloaded
+  set (`TintedIcons`, core's `tinted_icons`) or the path of the app's own `-symbolic` icon. The
+  set goes by icon name first, then by the name of the file the theme gave. An app with neither
+  is `tinted`.
 - `own` swaps the two colors Mars's icons are drawn in for pure red and blue before decoding, so a
   new one must use exactly those (mars/.local/share/mars/brand/README.md); a file without both is
   drawn as any app's.

@@ -20,6 +20,8 @@ QImage squared(const QImage &picture);
 
 Verdict verdictOn(const QImage &icon);
 
+Verdict loose(const QImage &icon, double share);
+
 QColor meanColor(const QImage &icon);
 
 QColor tileColor(const QImage &icon);
