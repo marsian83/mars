@@ -22,6 +22,7 @@ fn empty_one(trash: PathBuf) -> Request {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     }
 }
 

@@ -200,6 +200,8 @@ pub(super) struct Request {
     pub partly_landed: Vec<Settled>,
     pub prints: Vec<SourcePrint>,
     pub renaming: Option<Vec<PlannedRename>>,
+    #[serde(default)]
+    pub reveal: bool,
 }
 
 impl Request {

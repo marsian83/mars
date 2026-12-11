@@ -209,6 +209,7 @@ fn every_field_set(kind: JobKind) -> Request {
             from: odd,
             to: "Trip 01.txt".into(),
         }]),
+        reveal: true,
     }
 }
 

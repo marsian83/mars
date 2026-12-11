@@ -57,6 +57,8 @@ mod empty_tests;
 #[cfg(test)]
 mod end_note_tests;
 #[cfg(test)]
+mod extract_stream_tests;
+#[cfg(test)]
 mod extract_tests;
 #[cfg(test)]
 mod helped_job_tests;

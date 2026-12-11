@@ -40,6 +40,7 @@ pub(super) fn request(args: &Value, plans: &ShownPlans) -> Result<Request, CmdEr
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: Some(renames),
+        reveal: false,
     })
 }
 

@@ -42,6 +42,19 @@ tools write without the flag.
   `parent_of`/`name_of`/`joined` live in `path.rs` only.
 - Folders missing from the archive are made from the paths below them.
 
+## Single compressed files
+
+`SINGLE_STREAMS` (gzip, bzip2, xz, zstd, lzma, compress, lz4) are not browsed: one stream has no
+folder. They are unpacked, by `fileops.extract` only (never by Quick Look, thumbnails, the
+picker or `files.unpack`), through the same `archives.extract` child, which gets `stream_as`:
+the output name, made by the core from the compressed file's own name (`path::unpacked_name`:
+`notes.txt.gz` -> `notes.txt`; the name stored inside the stream is never read; a name that
+would leave nothing usable keeps its whole name, so keep-both numbers it). The child opens it
+with libarchive's raw format (`archive_read_support_format_raw`, which `format_all` leaves out)
+and refuses a file whose filter pipeline is empty, since raw alone would copy any file. The
+size is not declared by a raw entry, so only the whole-extraction bomb limit applies. A
+tar.gz and the other tars keep browsing (their canonical type is not in the list).
+
 ## Extraction safety
 
 libarchive's disk writer with `SECURE_NODOTDOT | SECURE_SYMLINKS | SECURE_NOABSOLUTEPATHS`

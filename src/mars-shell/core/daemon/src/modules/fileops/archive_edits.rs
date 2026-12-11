@@ -101,6 +101,7 @@ fn edit_request(archive: PathBuf, sources: Vec<PathBuf>, edit: Edit, args: &Valu
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     }
 }
 

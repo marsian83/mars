@@ -32,6 +32,7 @@ fn compress(sources: &[PathBuf]) -> Request {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     }
 }
 

@@ -30,6 +30,7 @@ impl Serving {
                 partly_landed: cut.partly_landed,
                 prints: cut.prints,
                 renaming: None,
+                reveal: false,
             };
             let mut job = Job::new(cut.id, request, None, cut.started);
             job.settled = cut

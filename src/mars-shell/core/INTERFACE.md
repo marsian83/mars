@@ -2143,7 +2143,12 @@ updates to `arriving: null`. A folder being merged into carries `arriving` too.
   them answers `read_only`. The entries are unpacked into a hidden
   `.NAME.mars-part-JOB` folder in `into`, then placed like a move: clash scan, one ask,
   NOREPLACE, folders merge. Everything from an archive whose top is not one folder lands in a
-  folder named after the archive (`photos.zip` → `photos`, numbered when taken). Problems:
+  folder named after the archive (`photos.zip` → `photos`, numbered when taken). A source that
+  is a single compressed file (`notes.txt.gz`, also `.bz2 .xz .zst .lzma .Z .lz4`; no folder to
+  browse) unpacks to one file in `into` named as it without its last suffix (`notes.txt`; the
+  name stored in the stream is ignored), the original kept; a file that isn't compressed is
+  `unreadable`, past the bomb limit `bomb`. `reveal: true` (extract only): a job that ends `done`
+  has Files select what it placed (`explorer.show {items, in_open_window}`). Problems:
   `encrypted`, `bomb`, `unreadable`, `refused` (entries that would land outside, left out).
   Undo sends what was placed to the Trash.
 - `fileops.compress {sources, window?}` *acts* → `{job}`, kind `compress`: `sources` are

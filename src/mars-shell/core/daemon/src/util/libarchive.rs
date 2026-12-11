@@ -21,6 +21,7 @@ const WARN: c_int = -20;
 const FATAL: c_int = -30;
 const BLOCK_BYTES: usize = 64 * 1024;
 const ALL_FILTERS: c_int = -1;
+const NO_FILTER: c_int = 0;
 const TYPE_MASK: u32 = 0o170_000;
 const REGULAR: u32 = 0o100_000;
 const SYMLINK: u32 = 0o120_000;
@@ -66,6 +67,7 @@ pub struct Libarchive {
     read_new: NewArchive,
     support_filters: OnArchive,
     support_formats: OnArchive,
+    support_raw_format: OnArchive,
     add_passphrase: WithText,
     open_filename: OpenFile,
     next_header: NextHeader,
@@ -165,6 +167,9 @@ impl Libarchive {
                 support_formats: mem::transmute::<*mut c_void, OnArchive>(found(
                     c"archive_read_support_format_all",
                 )?),
+                support_raw_format: mem::transmute::<*mut c_void, OnArchive>(found(
+                    c"archive_read_support_format_raw",
+                )?),
                 add_passphrase: mem::transmute::<*mut c_void, WithText>(found(
                     c"archive_read_add_passphrase",
                 )?),
@@ -258,6 +263,22 @@ impl Reader<'_> {
         path: &CStr,
         password: Option<&CStr>,
     ) -> Result<Reader<'lib>, ArchiveError> {
+        Reader::open_formats(lib, path, password, lib.support_formats)
+    }
+
+    pub fn open_stream<'lib>(
+        lib: &'lib Libarchive,
+        path: &CStr,
+    ) -> Result<Reader<'lib>, ArchiveError> {
+        Reader::open_formats(lib, path, None, lib.support_raw_format)
+    }
+
+    fn open_formats<'lib>(
+        lib: &'lib Libarchive,
+        path: &CStr,
+        password: Option<&CStr>,
+        support_formats: OnArchive,
+    ) -> Result<Reader<'lib>, ArchiveError> {
         // SAFETY: archive_read_new takes nothing; a null result is checked below.
         let handle = unsafe { (lib.read_new)() };
         if handle.is_null() {
@@ -274,7 +295,7 @@ impl Reader<'_> {
         // SAFETY: handle is live and unopened; libarchive copies both C strings.
         let opened = unsafe {
             (lib.support_filters)(handle);
-            (lib.support_formats)(handle);
+            support_formats(handle);
             if let Some(password) = password {
                 (lib.add_passphrase)(handle, password.as_ptr());
             }
@@ -366,6 +387,11 @@ impl Reader<'_> {
                 .map(|filter| (self.lib.filter_code)(self.handle, filter))
                 .collect()
         }
+    }
+
+    #[must_use]
+    pub fn is_compressed(&self) -> bool {
+        self.filter_codes().iter().any(|&code| code != NO_FILTER)
     }
 
     pub fn rename_entry(&mut self, path: &CStr, hard_link: Option<&CStr>) {

@@ -90,6 +90,7 @@ pub(super) fn request(kind: JobKind, sources: &[&Path], into: Option<&Path>) -> 
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     };
     request.print_the_chosen_items();
     request

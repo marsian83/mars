@@ -40,6 +40,7 @@ fn copy_request(source: &Path, into: &Path) -> Request {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     }
 }
 
@@ -191,6 +192,7 @@ fn trash_request(kind: JobKind, trash: &Path) -> Request {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     }
 }
 
@@ -298,6 +300,7 @@ fn undo_request(plan: &UndoPlan) -> Request {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     }
 }
 
@@ -323,6 +326,7 @@ fn permissions_request(path: &Path) -> Request {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     }
 }
 

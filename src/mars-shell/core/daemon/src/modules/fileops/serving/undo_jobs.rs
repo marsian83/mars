@@ -49,6 +49,7 @@ impl Serving {
                     partly_landed: Vec::new(),
                     prints: Vec::new(),
                     renaming: None,
+                    reveal: false,
                 };
                 let mut job = Job::new(id, request, None, now_s());
                 job.undoing = Some(plan);

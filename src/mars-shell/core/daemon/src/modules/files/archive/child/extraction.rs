@@ -10,7 +10,9 @@ use super::super::sevenzip;
 use super::refusal::{Refusal, refusal};
 use super::{archive_arg, loaded, password_arg, size_of};
 use crate::util::helper_child::Request;
-use crate::util::libarchive::{DiskWriter, EXTRACT_SAFELY, EntryKind, Header, Reader, c_text};
+use crate::util::libarchive::{
+    DiskWriter, EXTRACT_SAFELY, EntryKind, Header, Libarchive, Reader, c_text,
+};
 use crate::util::wire_path::path_from_wire;
 
 const COPY_BYTES: usize = 256 * 1024;
@@ -18,6 +20,7 @@ const COPY_BYTES: usize = 256 * 1024;
 pub(in super::super) struct Picks {
     pub inner: Vec<String>,
     pub strip: String,
+    pub stream_as: Option<String>,
 }
 
 impl Picks {
@@ -37,6 +40,7 @@ impl Picks {
         Picks {
             inner: texts(&args["picks"]),
             strip: args["strip"].as_str().unwrap_or_default().to_string(),
+            stream_as: args["stream_as"].as_str().map(str::to_string),
         }
     }
 
@@ -45,6 +49,9 @@ impl Picks {
     }
 
     pub(in super::super) fn landing(&self, shown: &str) -> Option<String> {
+        if let Some(name) = &self.stream_as {
+            return Some(name.clone());
+        }
         if self.strip.is_empty() {
             return Some(shown.to_string());
         }
@@ -98,7 +105,7 @@ fn library_extracted(
     mut budget: Budget,
 ) -> Result<Value, Refusal> {
     let lib = loaded()?;
-    let mut reader = Reader::open(&lib, archive, password_arg(&request.args).as_deref())?;
+    let mut reader = opened(&lib, archive, request, picks)?;
     let legacy = Legacy::for_format(&reader.format());
     let mut writer = DiskWriter::new(&lib, EXTRACT_SAFELY)?;
     let mut entries = 0_u64;
@@ -148,6 +155,26 @@ fn library_extracted(
         entries += 1;
     }
     Ok(json!({"bytes": budget.written, "entries": entries, "refused": refused}))
+}
+
+fn opened<'lib>(
+    lib: &'lib Libarchive,
+    archive: &CStr,
+    request: &Request,
+    picks: &Picks,
+) -> Result<Reader<'lib>, Refusal> {
+    if picks.stream_as.is_none() {
+        return Ok(Reader::open(
+            lib,
+            archive,
+            password_arg(&request.args).as_deref(),
+        )?);
+    }
+    let reader = Reader::open_stream(lib, archive)?;
+    if !reader.is_compressed() {
+        return Err(refusal("unreadable", "It isn't a compressed file"));
+    }
+    Ok(reader)
 }
 
 fn by_the_tool(

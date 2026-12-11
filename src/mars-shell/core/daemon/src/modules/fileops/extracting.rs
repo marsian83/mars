@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::LazyCell;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -9,7 +10,9 @@ use serde_json::json;
 use tokio::runtime::Handle;
 
 use super::super::files::archive::Inside;
-use super::super::files::archive::path::{parent_of, split, split_from_wire};
+use super::super::files::archive::path::{
+    parent_of, split_for_extract, split_from_wire, unpacked_name,
+};
 use super::super::files::archive::unpack::bomb_limit;
 use super::super::files::mime::MimeDb;
 use super::super::files::naming;
@@ -39,6 +42,7 @@ struct Picked {
     inner: Vec<String>,
     strip: String,
     identity: Fingerprint,
+    stream_as: Option<String>,
 }
 
 impl Picked {
@@ -65,7 +69,7 @@ fn split_here(sources: &[PathBuf]) -> Vec<Split> {
     sources
         .iter()
         .map(|source| {
-            let inside = split(source, &mime)?;
+            let inside = split_for_extract(source, &mime)?;
             let identity = Fingerprint::read_through_links(&inside.archive).ok();
             Some((inside, identity))
         })
@@ -111,6 +115,7 @@ fn splits(work: &Work) -> Option<Vec<Split>> {
 
 fn picked(work: &Work) -> Option<Picked> {
     let mut found: Option<Picked> = None;
+    let mime = LazyCell::new(MimeDb::load);
     let splits = splits(work)?;
     for (source, split) in work.request.sources.iter().zip(splits) {
         let Some((inside, identity)) = split else {
@@ -130,6 +135,12 @@ fn picked(work: &Work) -> Option<Picked> {
             continue;
         };
         let strip = parent_of(&inside.inner).to_string();
+        let stream_as = inside
+            .archive
+            .file_name()
+            .and_then(OsStr::to_str)
+            .filter(|_| inside.inner.is_empty())
+            .and_then(|name| unpacked_name(&mime, name));
         match &mut found {
             None => {
                 found = Some(Picked {
@@ -137,6 +148,7 @@ fn picked(work: &Work) -> Option<Picked> {
                     inner: vec![inside.inner],
                     strip,
                     identity,
+                    stream_as,
                 });
             }
             Some(picked) if picked.archive == inside.archive && picked.strip == strip => {
@@ -170,7 +182,7 @@ pub(super) fn admitted(request: &Request) -> Result<Option<Lane>, CmdError> {
         .sources
         .first()
         .ok_or_else(|| CmdError::bad_request("sources: at least one".into()))?;
-    let inside = split(source, &mime)
+    let inside = split_for_extract(source, &mime)
         .ok_or_else(|| CmdError::not_found(format!("{} isn't in an archive", source.display())))?;
     let archive = rustix::fs::stat(&inside.archive)
         .map_err(|_| CmdError::not_found(format!("{} isn't there", inside.archive.display())))?;
@@ -264,6 +276,7 @@ fn unpacked(work: &Work, picked: &Picked, staging: &Path) -> Result<bool, Halt> 
             "into": wire_path(staging),
             "picks": picked.picks(),
             "strip": picked.strip,
+            "stream_as": picked.stream_as,
             "limit": bomb_limit(picked.bytes()),
             "password": password,
         });
@@ -358,7 +371,7 @@ fn placed_out(
     let staging = into.child(staging_name)?;
     let names = staging.names()?;
     let one_folder = names.len() == 1 && staging.child(&names[0]).is_ok();
-    if !picked.is_whole() || one_folder {
+    if !picked.is_whole() || one_folder || picked.stream_as.is_some() {
         moved_out(copier, picked, &staging, &names, into)?;
         return Ok(None);
     }

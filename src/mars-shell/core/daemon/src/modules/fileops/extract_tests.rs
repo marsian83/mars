@@ -42,7 +42,7 @@ fn zipped(scratch: &Scratch, name: &str, files: &[(&str, &str)]) -> PathBuf {
     archive
 }
 
-fn extract(sources: &[PathBuf], into: &Path) -> Request {
+pub(super) fn extract(sources: &[PathBuf], into: &Path) -> Request {
     Request {
         kind: JobKind::Extract,
         sources: sources.to_vec(),
@@ -56,10 +56,15 @@ fn extract(sources: &[PathBuf], into: &Path) -> Request {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     }
 }
 
-fn ran(request: Request, plan: Option<UndoPlan>, answer: impl Fn(&[Value]) -> Answer) -> Vec<Note> {
+pub(super) fn ran(
+    request: Request,
+    plan: Option<UndoPlan>,
+    answer: impl Fn(&[Value]) -> Answer,
+) -> Vec<Note> {
     ran_with_passwords(request, plan, answer, Vec::new(), Unlocked::default())
 }
 
@@ -117,7 +122,7 @@ fn ran_preparing(
     seen
 }
 
-fn never_asked(_: &[Value]) -> Answer {
+pub(super) fn never_asked(_: &[Value]) -> Answer {
     panic!("nothing should clash")
 }
 
@@ -149,7 +154,7 @@ fn undone(notes: Vec<Note>) -> Vec<Note> {
     ran(undo_request(), Some(plan), never_asked)
 }
 
-fn names(folder: &Path) -> Vec<String> {
+pub(super) fn names(folder: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(folder)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -163,7 +168,7 @@ fn mode_of(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o7777
 }
 
-fn asked(notes: &[Note]) -> bool {
+pub(super) fn asked(notes: &[Note]) -> bool {
     notes.iter().any(|note| matches!(note, Note::Asking { .. }))
 }
 

@@ -392,6 +392,10 @@ unpacking. Progress: share of the archive read. A whole archive with several top
 a folder named after it, given the mode `new_folder` gets (0777 less the umask) just before its
 rename. An archive whose identity can't be read is `unreadable` (it has no bomb limit to give).
 
+- A single compressed file (`notes.txt.gz`, files/archive/CONTEXT.md, "Single compressed files")
+  is a source like an archive, taken whole: its one output lands directly in `into` (never in a
+  folder named after it) by the same move code, so a name already there asks or follows
+  `on_clash`, and keep-both numbers it. The file is kept.
 - An extract is never a helped job (`JobKind::can_run_in_a_job_child`): the job child has no runtime to start the
   archive child and doesn't carry password prompts. Instead, sources on FUSE and network mounts
   are split into archive + entry by an `archives.split` helper call (2 s quiet limit), which

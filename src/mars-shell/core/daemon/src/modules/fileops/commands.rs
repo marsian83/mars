@@ -47,6 +47,7 @@ pub(super) fn request(kind: JobKind, args: &Value) -> Result<Request, CmdError> 
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: kind == JobKind::Extract && reveal(args)?,
     })
 }
 
@@ -71,6 +72,7 @@ fn permissions_request(args: &Value) -> Result<Request, CmdError> {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     })
 }
 
@@ -78,6 +80,13 @@ pub(super) fn on_clash(args: &Value) -> Result<Option<ClashAnswer>, CmdError> {
     match args::optional_text(args, "on_clash")? {
         None | Some("ask") => Ok(None),
         Some(answer) => clash_answer(answer, "on_clash").map(Some),
+    }
+}
+
+fn reveal(args: &Value) -> Result<bool, CmdError> {
+    match args.get("reveal") {
+        None | Some(Value::Null) => Ok(false),
+        Some(_) => args::flag(args, "reveal"),
     }
 }
 

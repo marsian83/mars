@@ -38,6 +38,7 @@ fn a_dead_jobs_pieces_go_and_what_was_cut_off_is_named() {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     };
     let mut journal = Journal::begin(&journals, JobId(7), &request, 1.0).unwrap();
     journal.temp_folder(&merged).unwrap();
@@ -160,6 +161,7 @@ fn copy_into(into: PathBuf) -> Request {
         partly_landed: Vec::new(),
         prints: Vec::new(),
         renaming: None,
+        reveal: false,
     }
 }
 

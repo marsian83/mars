@@ -27,7 +27,7 @@ use super::job_row::{Asks, Job};
 use super::journal;
 use super::lane::{self, Waiting};
 use super::summary;
-use super::undo::UndoBook;
+use super::undo::{UndoBook, Undoable};
 use super::work::{End, Note};
 use super::{SUMMARY, TOPIC};
 use crate::mailbox::{CmdError, Reply};
@@ -35,6 +35,7 @@ use crate::module::Ctx;
 use crate::util::arrivals::ArrivalBoard;
 use crate::util::sleep_until;
 use crate::util::trash_news::TrashNews;
+use crate::util::wire_path::wire_path;
 use making::Making;
 
 const TICK: Duration = Duration::from_millis(250);
@@ -235,9 +236,15 @@ impl Serving {
         if job.request.kind.reaches_into_trashes() {
             self.trash_news.touched();
         }
+        let placed = placed_by(job);
         job.end(end);
+        let revealed = job.request.reveal && job.phase == Phase::Done && !placed.is_empty();
         let note = end_note::note_of(job);
         self.post_end_note(note);
+        if revealed {
+            let items = json!({"items": placed, "in_open_window": true});
+            self.ctx.hub.tell("explorer", "explorer.show", items);
+        }
     }
 
     fn follow_clashes(&mut self, verb: &str, args: &Value) {
@@ -387,4 +394,14 @@ impl Serving {
         self.arrivals
             .set(self.jobs.iter().filter_map(Job::arrival).collect());
     }
+}
+
+fn placed_by(job: &Job) -> Vec<String> {
+    job.undoable
+        .iter()
+        .filter_map(|item| match item {
+            Undoable::Placed { now_at, .. } => Some(wire_path(now_at).into_owned()),
+            _ => None,
+        })
+        .collect()
 }

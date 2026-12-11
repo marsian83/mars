@@ -1,8 +1,10 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use super::super::mime::{Kind, MimeDb};
+use super::super::naming;
 use crate::util::fingerprint::Fingerprint;
 use crate::util::helper_child::Request;
 use crate::util::wire_path::{path_from_wire, wire_path};
@@ -24,13 +26,48 @@ pub(crate) struct Inside {
 }
 
 #[must_use]
-pub(crate) fn is_browsable(mime: &MimeDb, name: &str) -> bool {
+pub fn is_browsable(mime: &MimeDb, name: &str) -> bool {
     is_browsable_type(mime, mime.by_name(name))
 }
 
 #[must_use]
 pub(crate) fn is_browsable_type(mime: &MimeDb, found: &str) -> bool {
     mime.kind(found) == Kind::Archive && !SINGLE_STREAMS.contains(&mime.canonical(found))
+}
+
+#[must_use]
+pub(crate) fn is_single_stream(mime: &MimeDb, name: &str) -> bool {
+    SINGLE_STREAMS.contains(&mime.canonical(mime.by_name(name)))
+}
+
+#[must_use]
+pub(crate) fn unpacked_name(mime: &MimeDb, archive_name: &str) -> Option<String> {
+    if !is_single_stream(mime, archive_name) {
+        return None;
+    }
+    let stem = naming::stem(archive_name);
+    let own = naming::problem(OsStr::new(stem)).is_none();
+    Some(if own { stem } else { archive_name }.to_string())
+}
+
+#[must_use]
+pub(crate) fn split_for_extract(path: &Path, mime: &MimeDb) -> Option<Inside> {
+    split(path, mime).or_else(|| single_stream(path, mime))
+}
+
+#[must_use]
+pub fn is_stream_file(path: &Path, mime: &MimeDb) -> bool {
+    path.file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| is_single_stream(mime, name))
+        && path.symlink_metadata().is_ok_and(|found| found.is_file())
+}
+
+fn single_stream(path: &Path, mime: &MimeDb) -> Option<Inside> {
+    is_stream_file(path, mime).then(|| Inside {
+        archive: path.to_path_buf(),
+        inner: String::new(),
+    })
 }
 
 #[must_use]
@@ -96,7 +133,7 @@ pub(crate) fn split_in_child(request: Request) {
     let found: Vec<Value> = paths
         .iter()
         .map(|path| {
-            let inside = path_from_wire(path).and_then(|path| split(&path, &mime))?;
+            let inside = path_from_wire(path).and_then(|path| split_for_extract(&path, &mime))?;
             let identity = Fingerprint::read_through_links(&inside.archive).ok();
             Some(json!({
                 "archive": wire_path(&inside.archive),
@@ -166,6 +203,47 @@ mod tests {
             split(&folder.join("a.zip/d/x/"), &mime).map(|inside| inside.inner),
             Some("d/x".into())
         );
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_single_compressed_file_is_a_stream_beside_its_unpacked_name() {
+        let folder = tempfile_folder("stream");
+        let mime = system_types();
+        for (name, output) in [
+            ("notes.txt.gz", "notes.txt"),
+            ("dump.sql.zst", "dump.sql"),
+            ("a.b.bz2", "a.b"),
+            ("x.xz", "x"),
+            ("y.lzma", "y"),
+            ("z.lz4", "z"),
+            ("old.Z", "old"),
+        ] {
+            assert!(is_single_stream(&mime, name), "{name}");
+            assert_eq!(
+                unpacked_name(&mime, name).as_deref(),
+                Some(output),
+                "{name}"
+            );
+            std::fs::write(folder.join(name), b"x").unwrap();
+            assert_eq!(
+                split_for_extract(&folder.join(name), &mime),
+                Some(Inside {
+                    archive: folder.join(name),
+                    inner: String::new()
+                }),
+                "{name}"
+            );
+            assert_eq!(split(&folder.join(name), &mime), None, "{name}");
+            assert!(!is_browsable(&mime, name), "{name}");
+        }
+        for name in ["a.tar.gz", "a.zip", "a.txt", "a.tgz", "a.tar.zst"] {
+            assert!(!is_single_stream(&mime, name), "{name}");
+            assert_eq!(unpacked_name(&mime, name), None, "{name}");
+        }
+        std::fs::create_dir(folder.join("dir.gz")).unwrap();
+        assert_eq!(split_for_extract(&folder.join("dir.gz"), &mime), None);
+        assert_eq!(split_for_extract(&folder.join("none.gz"), &mime), None);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
