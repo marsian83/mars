@@ -169,6 +169,8 @@ poppler
 # video and audio files open in mpv until the viewer app's own player (libmpv, from the same
 # package) takes them over
 optional: mpv
+# text files open in micro, in a terminal, until the notes app is the text editor
+optional: micro
 # mars-theme refreshes the user's hicolor icon cache after it recolours an app icon there
 gtk-update-icon-cache
 # gone: what this setup used to install and has replaced, removed where it's still there

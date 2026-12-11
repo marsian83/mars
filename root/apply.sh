@@ -198,27 +198,18 @@ missing_wallpapers() {
 }
 # the boot menu settings (root/etc/default/grub.d), only where GRUB is the bootloader
 grub_here() { command -v grub-mkconfig >/dev/null && [ -f /boot/grub/grub.cfg ]; }
-# The Hyprland session's default apps, below any pick of the user's: Files for the folders and
-# archives its own entry declares, the viewer for the pictures and PDFs its entry declares, and mpv, when installed, for the video and audio types its
-# entry declares (both read now, so the list follows each entry's updates)
-files_entry=mars/.local/share/applications/com.marslinux.files.desktop
-viewer_entry=mars/.local/share/applications/com.marslinux.viewer.desktop
-mpv_entry=/usr/share/applications/mpv.desktop
-mimeapps_dest=/etc/xdg/hyprland-mimeapps.list
-# entry_defaults ENTRY ID [TYPES]: a default line naming ID for each type ENTRY declares that
-# matches the TYPES pattern (every type without one); nothing when ENTRY isn't installed
-entry_defaults() {
-  [ -f "$1" ] || return 0
-  sed -n 's/^MimeType=//p' "$1" | tr ';' '\n' | grep -E "${3:-.}" |
-    awk -v id="$2" '!seen[$0]++ { print $0 "=" id ";" }'
+# The Hyprland session's default apps are Mars's own list in a data folder
+# ($MARS_PREFIX/share/applications/hyprland-mimeapps.list, made by tools/mimeapps through
+# tools/install: dev-install here, the package elsewhere). /etc/xdg is the admin's, and its
+# list is read above every data folder, so the one an older apply.sh wrote there would hide
+# the new one: it goes, only while every line of it is one that apply.sh wrote.
+mimeapps_old=/etc/xdg/hyprland-mimeapps.list
+mimeapps_old_ours() {
+  [ -f $mimeapps_old ] || return 1
+  [ "$(head -n1 $mimeapps_old)" = '[Default Applications]' ] &&
+    ! tail -n +2 $mimeapps_old |
+      grep -qvE '^[^=[:space:]]+=(com\.marslinux\.(files|viewer)|mpv)\.desktop;$'
 }
-mimeapps_wanted() {
-  echo '[Default Applications]'
-  entry_defaults $files_entry com.marslinux.files.desktop
-  entry_defaults $viewer_entry com.marslinux.viewer.desktop
-  entry_defaults $mpv_entry mpv.desktop '^(video|audio)/'
-}
-mimeapps_changed() { ! cmp -s <(mimeapps_wanted) $mimeapps_dest; }
 # Docker, where it's installed, starts with the first `docker` command (docker.socket) and
 # not at every boot: docker.service was the one unit that made boot wait for the network
 # (network-online.target: 5.4 s of systemd-networkd-wait-online, then 1.7 s of its own), and
@@ -538,7 +529,7 @@ if [ "$mode" = check ]; then
   changed root/etc/pinentry/preexec && pending+=("/etc/pinentry/preexec (GnuPG asks for passphrases and PINs in the shell's own sheet)")
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/sbctl-home check $sbctl_conf)
   snapper_limits_pending && pending+=("$snapper_conf: ${snapper_limits[*]} (how many undo points are kept, fewer when the disk runs short)")
-  mimeapps_changed && pending+=("$mimeapps_dest (Files opens folders and archives, the viewer pictures and PDFs, mpv video and music, until other apps are chosen)")
+  mimeapps_old_ours && pending+=("$mimeapps_old (the default apps are in Mars's own data folder now)")
   [ -e /run/mars-store/lock ] || pending+=("/run/mars-store (the Store's lock)")
   [ -e /run/ufw.lock ] && [ -e /run/xtables.lock ] || pending+=("/run/ufw.lock, /run/xtables.lock (the firewall's locks, for Settings > Firewall)")
   [ -d /run/mars-hotspot ] && [ -d /run/mars-link-setup ] && [ -d /run/mars-link-group ] ||
@@ -809,7 +800,7 @@ changed root/etc/xdg/xdg-terminals.list &&
 # which mars-core keeps for gnome-keyring)
 changed root/etc/pinentry/preexec &&
   install -Dm644 root/etc/pinentry/preexec /etc/pinentry/preexec
-mimeapps_changed && mimeapps_wanted | install -Dm644 /dev/stdin $mimeapps_dest
+mimeapps_old_ours && rm -f $mimeapps_old
 
 # the Firefox family's startup hook (Zen, Firefox, LibreWolf...), which a running browser picks up
 # at its next start, and the theme Chromium's first profile starts on

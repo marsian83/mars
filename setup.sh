@@ -788,8 +788,9 @@ if changed calculator-activation "$services"/com.marslinux.calculator.service; t
     --method org.freedesktop.DBus.ReloadConfig >/dev/null || rm -f "$stamps/calculator-activation"
 fi
 # defaults and launcher history kept under the apps' old names (mars-files.desktop, the
-# dev.marsian ids) move to the new ones; Mars's own defaults (Files for folders, mpv) are
-# /etc/xdg/hyprland-mimeapps.list (root/apply.sh), never written into the user's list
+# dev.marsian ids) move to the new ones; Mars's own defaults (Files for folders, mpv, micro) are
+# share/applications/hyprland-mimeapps.list (tools/mimeapps, laid out by tools/install), never
+# written into the user's list
 config=${XDG_CONFIG_HOME:-$HOME/.config}
 for kept in "$config/mimeapps.list" "$config/hyprland-mimeapps.list" \
   "${XDG_DATA_HOME:-$HOME/.local/share}/applications/mimeapps.list" \

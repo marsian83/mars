@@ -37,6 +37,10 @@ templates() { (cd "$repo" && find mars uwsm ghostty -name '*.in' | sort); }
 dev_only_units='mars-hypr-plugins.path mars-hypr-plugins.service mars-calculator-rebuild.path mars-calculator-rebuild.service'
 
 # ── make install: a package's tree ──
+# mpv's entry is another package's: a stand-in, so the test needs no mpv
+mkdir -p "$tmp/mpv"
+printf '[Desktop Entry]\nName=mpv\nExec=mpv %%U\nMimeType=video/mp4;audio/flac;application/x-cue;\n' >"$tmp/mpv/mpv.desktop"
+export MARS_MPV_ENTRY=$tmp/mpv/mpv.desktop
 dest=$tmp/dest
 u=$dest/usr
 if run_make "$tmp/install.log" install DESTDIR="$dest"; then ok "make install"; else fail "make install" "$(cat "$tmp/install.log")"; fi
@@ -125,6 +129,28 @@ preset_missing=$(awk '$1 == "enable" && $2 ~ /^mars-/ { print $2 }' "$u/lib/syst
   while read -r unit; do [ -e "$u/lib/systemd/user/$unit" ] || echo "$unit"; done)
 lines "the preset names units that are there" "$preset_missing"
 
+# ── the default apps' list ──
+list=$u/share/applications/hyprland-mimeapps.list
+expect "the list names Files for folders" grep -qx 'inode/directory=com.marslinux.files.desktop;' "$list"
+expect "the list names the viewer for PDFs" grep -qx 'application/pdf=com.marslinux.viewer.desktop;' "$list"
+expect "the list names mpv for video" grep -qx 'video/mp4=mpv.desktop;' "$list"
+expect "the list names mpv for audio" grep -qx 'audio/flac=mpv.desktop;' "$list"
+expect "the list names Zen for web pages" grep -qx 'text/html=zen.desktop;' "$list"
+lines "mpv's other types are not claimed" "$(grep -x 'application/x-cue=.*' "$list")"
+expect "the list names micro for text" grep -qx 'text/plain=micro.desktop;' "$list"
+expect "the list names micro for JSON" grep -qx 'application/json=micro.desktop;' "$list"
+lines "the browser's and the viewer's types stay out of micro's lines" \
+  "$(grep -xE '(text/html|application/xhtml\+xml|image/svg\+xml)=micro\.desktop;' "$list")"
+lines "no type is named twice" "$(cut -d= -f1 "$list" | grep -v '^\[' | sort | uniq -d)"
+if MARS_MPV_ENTRY=$tmp/none run_make "$tmp/nompv.log" install-desktop DESTDIR="$tmp/nompv"; then
+  fail "a package build without mpv's entry fails"
+else
+  expect "and says why" grep -q 'mpv' "$tmp/nompv.log"
+fi
+lines "the list generator runs without an mpv entry (a dev prefix)" \
+  "$(MARS_MPV_ENTRY=$tmp/none "$repo/tools/mimeapps" 2>&1 >/dev/null)"
+lines "and then names no mpv" "$(MARS_MPV_ENTRY=$tmp/none "$repo/tools/mimeapps" | grep 'mpv.desktop')"
+
 # ── another prefix ──
 if run_make "$tmp/opt.log" install-desktop PREFIX=/opt/mars DESTDIR="$tmp/opt"; then
   expect "PREFIX=/opt/mars renders /opt/mars" grep -qx 'ExecStart=/opt/mars/bin/mars-core --profile live' \
@@ -156,6 +182,8 @@ links_to() { [ -L "$1" ] && [ "$(readlink -f "$1")" = "$2" ]; }
 expect "share/mars/hypr links to the checkout" links_to "$dev/share/mars/hypr" "$repo/hypr/.config/hypr"
 expect "share/mars/theme links to the checkout" links_to "$dev/share/mars/theme" "$repo/theme"
 expect "lib/mars/bin links to the checkout" links_to "$dev/lib/mars/bin" "$repo/mars/.local/share/mars/bin"
+expect "the default apps' list is in the prefix" test -f "$dev/share/applications/hyprland-mimeapps.list"
+expect "and in the manifest" grep -qxF "F	$dev/share/applications/hyprland-mimeapps.list" "$dev/share/mars/dev-installed"
 expect "bin/mars-theme reaches the script" links_to "$dev/bin/mars-theme" "$repo/mars/.local/share/mars/bin/mars-theme"
 expect "share/mars/zsh/setup.zsh links to the checkout's zshrc" links_to "$dev/share/mars/zsh/setup.zsh" "$repo/zsh/.zshrc"
 expect "GTK's settings in the prefix's etc/xdg" links_to "$dev/etc/xdg/gtk-4.0/settings.ini" "$repo/gtk/.config/gtk-4.0/settings.ini"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Lays Mars's desktop out under a prefix (docs/INSTALL-LAYOUT.md). The top-level Makefile runs it:
 #   install desktop        copies the desktop's files into $DESTDIR$PREFIX (PREFIX /usr), the
-#                          templates (NAME.in) rendered with @MARS_PREFIX@ = PREFIX
+#                          templates (NAME.in) rendered with @MARS_PREFIX@ = PREFIX, and the default
+#                          apps' list (tools/mimeapps; the build needs mpv's desktop entry)
 #   install projects       make -C src/P install for each P in $PROJECTS ("all": every project
 #                          whose Makefile installs under PREFIX)
 #   install dev-install    the same tree in a dev prefix (PREFIX, ~/.local/share/mars/dev unless
@@ -258,6 +259,18 @@ command_links() { # command_links SRC
   done < <(tracked_files "$1")
 }
 
+# Mars's default apps (tools/mimeapps), the Hyprland session's own list in a data folder: the
+# spec reads data folders' applications/DESKTOP-mimeapps.list below every config folder, so an
+# admin's /etc/xdg list and the person's own lists stay above it. A package build needs mpv's
+# entry (tools/mimeapps --require-mpv: a package without video defaults is a failed build); a
+# dev prefix leaves mpv's lines out until mpv is installed and this runs again.
+default_apps() {
+  local list strict=()
+  [ "$mode" = desktop ] && strict=(--require-mpv)
+  list=$("$repo/tools/mimeapps" "${strict[@]}") || die "the default apps list could not be made"
+  write_file "$P/share/applications/hyprland-mimeapps.list" <<<"$list"
+}
+
 lay_out() {
   local share=mars/.local/share d
   tree hypr/.config/hypr "$P/share/mars/hypr"
@@ -280,6 +293,7 @@ lay_out() {
   dbus_services "$share/dbus-1/services"
   files "$share/applications" "$P/share/applications"
   files "$share/icons" "$P/share/icons"
+  default_apps
   # Neovim reads nvim/site in every XDG data folder
   tree "$share/nvim/site" "$P/share/nvim/site"
   files "$share/xdg-desktop-portal/portals" "$P/share/xdg-desktop-portal/portals"

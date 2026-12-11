@@ -22,6 +22,7 @@ Mars's programs and files through it (shell `${MARS_PREFIX:-/usr}`, Lua `mars_pr
 | `share/mars/dbus/` | activation files for names other packages also serve (notifications, keyring prompts, FileManager1), put in front per account by a link each in `~/.local/share/dbus-1/services` | `mars/.local/share/mars/dbus`, `mars/.local/share/dbus-1/services` |
 | `share/dbus-1/services/` | the Calculator's and the portal backend's activation files | `mars/.local/share/dbus-1/services` |
 | `share/applications/`, `share/xdg-desktop-portal/portals/` | desktop entries, `mars.portal` | `mars/.local/share` |
+| `share/applications/hyprland-mimeapps.list` | the session's default apps (Files, the viewer, mpv, micro), a data folder's list that comes below the person's own and `/etc/xdg`'s | made by `tools/mimeapps` |
 | `share/pipewire/`, `share/wireplumber/` | PipeWire and WirePlumber settings and scripts | `mars/.config`, `mars/.local/share/wireplumber` |
 | `share/uwsm/env-hyprland.d/50-mars` | the session's environment: `MARS_PREFIX`, PATH, toolkit settings. uwsm sources `uwsm/env-DESKTOP.d/*` from every XDG data and config folder, `/usr/share` first and `~/.config` last, so the person's own env files win | `uwsm/.config/uwsm/env.in` |
 | `share/mars/zsh/` | `zshrc` (loads `setup.zsh`, the shell's setup and Oh My Zsh, then `aliases.zsh`) and `user-zshrc`, the `~/.zshrc` mars-first-login makes | `zsh/` |
@@ -30,6 +31,13 @@ Mars's programs and files through it (shell `${MARS_PREFIX:-/usr}`, Lua `mars_pr
 | `SYSCONFDIR/xdg/gtk-{3,4}.0/settings.ini` | GTK's settings, under the person's own | `gtk/.config` |
 | `SYSCONFDIR/makepkg.conf.d/mars.conf` | AUR builds without tests, LTO or debug packages | `mars/.config/pacman/makepkg.conf` |
 | `SYSCONFDIR/xdg/xdg-desktop-portal/hyprland-portals.conf` | which portal serves what (`/etc` for `/usr`; the package xdg-desktop-portal-hyprland owns the `share` one) | `mars/.config/xdg-desktop-portal` |
+
+`tools/mimeapps` reads the entries of Files and the viewer from the checkout and mpv's from the
+build machine (`MARS_MPV_ENTRY`, `/usr/share/applications/mpv.desktop`), so a package build needs
+mpv installed (a makedepends of mars-desktop) and fails without it, where a dev prefix leaves
+mpv's lines out until it is. micro's lines are a fixed list in the tool: its own entry declares
+`text/html` and none of the data formats. A checkout machine's `root/apply.sh` takes
+away the older list it wrote in `/etc/xdg/hyprland-mimeapps.list`, which would hide this one.
 
 A file that names a program path is a template, `NAME.in`, with `@MARS_PREFIX@` replaced at
 install: the units, the D-Bus files and the uwsm env. Desktop entries name bare programs and

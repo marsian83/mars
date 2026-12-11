@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Mars's default apps for the Hyprland session, as an XDG list (hyprland-mimeapps.list) on
+# stdout. A build-time tool, run by tools/install (desktop and dev-install), which puts it in
+# $PREFIX/share/applications: below any pick of the user's, above what apps declare.
+#   Files        every type its own entry declares (folders, archives)
+#   the viewer   every type its own entry declares (pictures, PDFs)
+#   the calendar every type its own entry declares (webcal links)
+#   mpv          the video/ and audio/ types mpv.desktop declares
+#   Zen          web pages and links: micro declares text/html too, and would win by its name
+#   micro        text, the data formats and code types below, until the notes app is the editor
+# The entries are read now, so the list follows their updates. A default naming an app that
+# isn't installed is skipped by GLib, so what Mars ships and the user removes does no harm.
+#   tools/mimeapps [--require-mpv]
+# mpv.desktop is read from MARS_MPV_ENTRY (default /usr/share/applications/mpv.desktop). It is
+# the one entry that is another package's, so a build without it would ship no video defaults:
+# --require-mpv (a package build) fails instead; otherwise its lines are left out.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)
+apps=$repo/mars/.local/share/applications
+mpv_entry=${MARS_MPV_ENTRY:-/usr/share/applications/mpv.desktop}
+
+require_mpv=
+case ${1:-} in
+  --require-mpv) require_mpv=1 ;;
+  '') ;;
+  *)
+    echo "usage: mimeapps [--require-mpv]" >&2
+    exit 2
+    ;;
+esac
+
+# entry_defaults ENTRY ID [TYPES]: a default line naming ID for each type ENTRY declares that
+# matches the TYPES pattern (every type without one)
+entry_defaults() {
+  sed -n 's/^MimeType=//p' "$1" | tr ';' '\n' | grep -E "${3:-.}" |
+    awk -v id="$2" '$0 != "" { print $0 "=" id ";" }' || true
+}
+
+# micro's own entry declares text/html, and none of the data formats: the list is Mars's.
+# Left out on purpose: text/html and application/xhtml+xml (the browser's) and image/svg+xml
+# (the viewer's). A type that descends from application/xml or text/plain and is declared by
+# another app (the browser for xhtml, the viewer for svg) keeps that app: the lookup asks the
+# type's own entry before its ancestors' defaults.
+micro_types='text/plain text/markdown text/csv text/css text/x-log text/x-readme text/x-patch
+application/json application/xml application/yaml application/toml
+text/javascript application/typescript text/x-shellscript
+text/x-python text/x-csrc text/x-chdr text/x-c++src text/x-c++hdr text/x-java text/rust text/x-go
+text/x-makefile text/x-cmake text/x-lua text/x-tex application/sql application/x-php application/x-ruby
+application/x-perl application/x-subrip'
+
+zen_types='text/html application/xhtml+xml x-scheme-handler/http x-scheme-handler/https'
+
+[ -f "$apps/com.marslinux.files.desktop" ] && [ -f "$apps/com.marslinux.viewer.desktop" ] &&
+  [ -f "$apps/com.marslinux.calendar.desktop" ] || {
+  echo "mimeapps: Mars's own entries are missing under $apps" >&2
+  exit 1
+}
+if [ ! -f "$mpv_entry" ] && [ -n "$require_mpv" ]; then
+  echo "mimeapps: $mpv_entry is missing: install mpv before this build (a makedepends of mars-desktop)" >&2
+  exit 1
+fi
+
+{
+  entry_defaults "$apps/com.marslinux.files.desktop" com.marslinux.files.desktop
+  entry_defaults "$apps/com.marslinux.viewer.desktop" com.marslinux.viewer.desktop
+  entry_defaults "$apps/com.marslinux.calendar.desktop" com.marslinux.calendar.desktop
+  [ ! -f "$mpv_entry" ] || entry_defaults "$mpv_entry" mpv.desktop '^(video|audio)/'
+  for type in $zen_types; do
+    echo "$type=zen.desktop;"
+  done
+  for type in $micro_types; do
+    echo "$type=micro.desktop;"
+  done
+} | awk -F= '!seen[$1]++' |
+  { echo '[Default Applications]'; cat; }
