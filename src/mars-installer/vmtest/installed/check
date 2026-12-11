@@ -1,5 +1,10 @@
+# A getty starting on ttyS0 hangs up the descriptors opened before it, so every line opens the port afresh.
+say() {
+    printf '%s\n' "$1" > /dev/ttyS0
+}
+
 fact() {
-    printf 'mars-vmtest fact %s=%s\n' "$1" "$2"
+    say "mars-vmtest fact $1=$2"
 }
 
 state=$(timeout 600 systemctl is-system-running --wait 2>/dev/null)
@@ -18,12 +23,21 @@ fact luks_uuid "$luks_uuid"
 fact keyslots "$keyslots"
 bootctl status >/dev/null 2>&1
 fact bootctl_status "$?"
+# Beside Windows the ESP is Windows' own: only the files a Mars boot goes through are ours to sign.
+mars_boot_files() {
+    find /efi/EFI/systemd /efi/EFI/mars /boot/EFI/mars -iname '*.efi' 2>/dev/null
+    mountpoint -q /boot || find /efi/EFI/BOOT -iname '*.efi' 2>/dev/null
+}
+
+mapfile -t boot_files < <(mars_boot_files | sort -u)
 if ! command -v sbctl >/dev/null; then
     fact sbctl_verify missing
-elif sbctl verify 2>&1 | grep -q 'is not signed'; then
-    fact sbctl_verify 1
-else
+elif (( ${#boot_files[@]} )) \
+    && signed=$(sbctl --disable-landlock --json verify "${boot_files[@]}" 2>/dev/null | jq '[.[] | select(.is_signed == 1)] | length') \
+    && [[ $signed == "${#boot_files[@]}" ]]; then
     fact sbctl_verify 0
+else
+    fact sbctl_verify 1
 fi
 secure_boot=$(od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')
 case "$secure_boot" in
@@ -32,4 +46,4 @@ case "$secure_boot" in
     *) fact secure_boot unknown ;;
 esac
 fact swaps "$(tail -n +2 /proc/swaps | awk '{print $1}' | paste -sd, -)"
-echo "mars-vmtest: checks done"
+say "mars-vmtest: checks done"

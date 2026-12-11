@@ -5,4 +5,5 @@ ConditionPathExists=/etc/initrd-release
 
 [Service]
 Type=oneshot
+RemainAfterExit=yes
 ExecStart=/usr/bin/sh -c 'echo "mars-vmtest: passphrase prompt" > /dev/ttyS0'
