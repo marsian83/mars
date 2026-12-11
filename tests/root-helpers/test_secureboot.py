@@ -643,7 +643,7 @@ class EnrollingMore(SecureBootCase):
         self.undo_esp[1].write_bytes(signed_pe(UNSIGNED, DB_CERTIFICATE))
         self.entries = self.esp / "loader/entries"
         self.entries.mkdir(parents=True)
-        (self.entries / "mars.conf").write_text("title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n")
+        (self.entries / "mars.conf").write_text("title Mars\nsort-key mars-1\nuki /EFI/mars/mars.efi\n")
         for number in (3, 4):
             (self.entries / f"mars-undo-{number}.conf").write_text(
                 f"title Undo the update of today\nuki /EFI/mars/undo-{number}.efi\n")

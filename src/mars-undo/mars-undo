@@ -128,7 +128,7 @@ esp_remove() {
   rm "$1/$2" && sync -f "$1"
 }
 
-main_entry_text() { printf 'title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n'; }
+main_entry_text() { printf 'title Mars\nsort-key mars-1\nuki /EFI/mars/mars.efi\n'; }
 
 # only the main entry is ever renamed; one found empty was caught by a power cut and is written
 # again from what it always holds

@@ -634,7 +634,7 @@ fn boot_setup_runs_the_whole_disk_sequence_and_writes_its_files() {
     );
     assert_eq!(
         boot.read("/efi/loader/entries/mars.conf"),
-        "title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n"
+        "title Mars\nsort-key mars-1\nuki /EFI/mars/mars.efi\n"
     );
     assert_eq!(mode_of(&boot.root.path().join("etc/kernel/cmdline")), 0o644);
 }
@@ -704,7 +704,7 @@ impl BootRun {
         );
         boot.put(
             "/efi/loader/entries/mars+2-1.conf",
-            "title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n",
+            "title Mars\nsort-key mars-1\nuki /EFI/mars/mars.efi\n",
         );
         boot.put(
             "/efi/loader/entries/mars-undo-12.conf",
@@ -742,7 +742,7 @@ fn repair_rewrites_the_counted_main_entry_and_leaves_a_chosen_splash() {
     assert_eq!(runner.command_lines(), boot.repair_lines());
     assert_eq!(
         boot.read("/efi/loader/entries/mars+2-1.conf"),
-        "title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n"
+        "title Mars\nsort-key mars-1\nuki /EFI/mars/mars.efi\n"
     );
     assert!(
         !boot

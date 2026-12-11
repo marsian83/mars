@@ -61,7 +61,7 @@ mod tests {
 
     #[test]
     fn the_one_entry_must_be_the_default() {
-        let listed = r#"[{"type":"type1","source":"esp","id":"mars.conf","title":"Mars Linux","isDefault":true,"isSelected":false},{"type":"auto","source":"esp","id":"auto-reboot-to-firmware-setup","isDefault":false}]"#;
+        let listed = r#"[{"type":"type1","source":"esp","id":"mars.conf","title":"Mars","isDefault":true,"isSelected":false},{"type":"auto","source":"esp","id":"auto-reboot-to-firmware-setup","isDefault":false}]"#;
         assert_eq!(only_default_entry(listed).as_deref(), Ok("mars.conf"));
         let not_default = r#"[{"type":"type1","id":"mars.conf","isDefault":false}]"#;
         assert!(only_default_entry(not_default).is_err());

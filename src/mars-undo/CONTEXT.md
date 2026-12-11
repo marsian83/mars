@@ -99,7 +99,7 @@ vfat has no atomic rename. Every write there goes to `NAME.new`, is fsynced, the
 removed, the new one renamed, and the file and then the whole partition (`sync -f`) are
 flushed. A UKI is never written over in place. Only the main entry is ever renamed; an entry
 file found empty (a rename a power cut caught) is written again from what it always holds
-(`title Mars Linux`, `sort-key mars-1`, `uki /EFI/mars/mars.efi`). An empty undo entry is
+(`title Mars`, `sort-key mars-1`, `uki /EFI/mars/mars.efi`). An empty undo entry is
 refused. The partition is only sure to hold two images: the main one and one undo image.
 
 ## The steps (`mars-undo` subcommands)

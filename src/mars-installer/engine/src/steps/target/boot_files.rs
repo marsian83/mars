@@ -147,7 +147,7 @@ pub fn loader_conf(esp: &EspPlace) -> &'static str {
 
 #[must_use]
 pub fn main_entry() -> String {
-    format!("title Mars Linux\nsort-key mars-1\nuki {UKI_ON_ESP}\n")
+    format!("title Mars\nsort-key mars-1\nuki {UKI_ON_ESP}\n")
 }
 
 #[must_use]
@@ -335,7 +335,7 @@ mod tests {
     fn the_main_entry_is_what_mars_undo_writes_again() {
         assert_eq!(
             main_entry(),
-            "title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n"
+            "title Mars\nsort-key mars-1\nuki /EFI/mars/mars.efi\n"
         );
     }
 }

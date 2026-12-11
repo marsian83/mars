@@ -181,7 +181,7 @@ impl Install {
         let os_release: &[u8] = if self.broken(Check::BootImageOs) {
             b"NAME=\"Other\"\nID=other\n"
         } else {
-            b"NAME=\"Mars Linux\"\nID=mars\n"
+            b"NAME=\"Mars\"\nID=mars\n"
         };
         let sections: [(&str, &[u8]); 5] = [
             (".osrel", os_release),
@@ -248,7 +248,7 @@ impl Install {
                 .script_key(),
             0,
             &format!(
-                "[{{\"type\":\"type1\",\"source\":\"esp\",\"id\":\"mars.conf\",\"title\":\"Mars Linux\",\"isDefault\":{listed_default},\"isSelected\":false}}{undo_entry}]\n"
+                "[{{\"type\":\"type1\",\"source\":\"esp\",\"id\":\"mars.conf\",\"title\":\"Mars\",\"isDefault\":{listed_default},\"isSelected\":false}}{undo_entry}]\n"
             ),
         );
         runner.reply(

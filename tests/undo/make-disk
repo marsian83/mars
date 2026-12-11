@@ -152,7 +152,7 @@ sbctl sign -s /efi/EFI/BOOT/BOOTX64.EFI >/dev/null
 mkdir -p /efi/EFI/mars /efi/loader/entries
 mkinitcpio -P >/dev/null
 sbctl sign -s /efi/EFI/mars/mars.efi >/dev/null
-printf 'title Mars Linux\nsort-key mars-1\nuki /EFI/mars/mars.efi\n' >/efi/loader/entries/mars.conf
+printf 'title Mars\nsort-key mars-1\nuki /EFI/mars/mars.efi\n' >/efi/loader/entries/mars.conf
 EOF
 install -m 600 -o 1000 -g 1000 "$keys" "$work/root/home/mars/.ssh/authorized_keys"
 printf 'timeout 3\nconsole-mode keep\n' >"$work/root/efi/loader/loader.conf"
