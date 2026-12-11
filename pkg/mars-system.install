@@ -88,9 +88,10 @@ _mars_apply() {
   "$_mars_root/browser-hook" || true
   "$_mars_root/vscode-patch" || true
   "$_mars_root/vpn-helper" index || true
-  # Mars's pacman.conf: [mars] and the Arch snapshot once their packages are in. Not in a container:
-  # a package build installs this package in one, and its pacman has no [mars] database
-  systemd-detect-virt -q --container || "$_mars_root/repos" || true
+  # Mars's pacman.conf: [mars] and the Arch snapshot once their packages are in. Not in a package
+  # build's container (systemd-nspawn), whose pacman has no [mars] database. pacstrap's chroot counts
+  # as a container too (its own PID namespace), and there it must run
+  [ "$(systemd-detect-virt --container)" = systemd-nspawn ] || "$_mars_root/repos" || true
   if _mars_booted; then
     # shellcheck disable=SC2086
     systemctl restart $_mars_sockets || true
