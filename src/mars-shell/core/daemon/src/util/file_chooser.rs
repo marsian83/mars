@@ -65,6 +65,16 @@ pub struct AskingApp {
 
 impl AskingApp {
     #[must_use]
+    pub fn settings() -> AskingApp {
+        AskingApp::of_id("com.marslinux.settings")
+    }
+
+    #[must_use]
+    pub fn inbox() -> AskingApp {
+        AskingApp::of_the_shell("Inbox", "com.marslinux.inbox")
+    }
+
+    #[must_use]
     pub fn of_the_shell(name: &str, icon: &str) -> AskingApp {
         AskingApp {
             id: None,

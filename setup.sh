@@ -879,8 +879,6 @@ for prefs in ~/.zen/*/prefs.js ~/.config/zen/*/prefs.js; do
   ln -sfn "$MARS_PREFIX/share/mars/data/zen-user.js" "$js"
 done
 
-# stow icons
-
 # ── The builds, then the reload ──
 if [ ${#build_pids[@]} -gt 0 ]; then
   step "Finishing the builds"
@@ -995,7 +993,7 @@ fi
 # Hyprland reloads them by itself when they change)
 hyprland_files=("$MARS_PREFIX"/lib/mars/plugins/*.so hypr/.config/hypr/*.lua hypr/.config/hypr/bindings)
 browser_files=("$theme/browser.css" "$theme/zen.css" "$theme/firefox-theme/manifest.json" "$theme/browser-sites.css")
-shell_files=("$MARS_PREFIX/bin/mars-core" "$MARS_PREFIX/bin/mars-ui" uwsm/.config/uwsm/env.in
+shell_files=("$MARS_PREFIX/bin/mars-core" "$MARS_PREFIX/bin/mars-ui" uwsm/.config/uwsm/env.in mars/.local/share/icons
   "$units/mars-core.service" "$units/mars-ui.service" "$units/mars-core.service.d" "$units/mars-ui.service.d")
 if [ $hypr_current = 1 ]; then
   # Only when its config or a plugin changed: a reload re-applies the monitors, and the
@@ -1018,8 +1016,8 @@ if [ $hypr_current = 1 ]; then
   if changed browser-colors "${browser_files[@]}"; then
     ./mars/.local/share/mars/bin/mars-theme restyle-browsers
   fi
-  # The shell holds its code from when it started: when the build above installed new
-  # binaries (or the session's environment, its units or their drop-ins changed: a new Slice= only
+  # The shell holds its code, and the icons it has drawn, from when it started: when the build above
+  # installed new binaries (or an icon, the session's environment, its units or their drop-ins changed: a new Slice= only
   # moves a running service on restart), restart it on them (a panel open right now just
   # closes).
   if changed mars-shell "${shell_files[@]}"; then

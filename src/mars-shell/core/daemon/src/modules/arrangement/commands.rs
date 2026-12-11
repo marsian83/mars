@@ -19,8 +19,6 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::util::file_chooser::{self, Ask, AskingApp, Filter};
 use crate::util::send_if_listening;
 
-const PROFILE_APP: &str = "Settings";
-const PROFILE_APP_ICON: &str = "preferences-system";
 const PROFILE_KEY: &str = "arrangement";
 const PROFILE_TITLE: &str = "Colour profile";
 const PROFILE_FILTER: &str = "ICC profiles";
@@ -395,7 +393,7 @@ impl Arranging {
 
 async fn profile_chosen(hub: &Hub) -> Result<Option<PathBuf>, CmdError> {
     let ask = Ask {
-        app: AskingApp::of_the_shell(PROFILE_APP, PROFILE_APP_ICON),
+        app: AskingApp::settings(),
         key: PROFILE_KEY,
         title: PROFILE_TITLE,
         filter: Some(Filter::of_globs(PROFILE_FILTER, &PROFILE_GLOBS)),

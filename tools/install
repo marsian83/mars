@@ -279,6 +279,7 @@ lay_out() {
   place tools/90-mars.preset "$P/lib/systemd/user-preset/90-mars.preset"
   dbus_services "$share/dbus-1/services"
   files "$share/applications" "$P/share/applications"
+  files "$share/icons" "$P/share/icons"
   # Neovim reads nvim/site in every XDG data folder
   tree "$share/nvim/site" "$P/share/nvim/site"
   files "$share/xdg-desktop-portal/portals" "$P/share/xdg-desktop-portal/portals"

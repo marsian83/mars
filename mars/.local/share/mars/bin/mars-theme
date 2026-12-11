@@ -66,6 +66,7 @@ Electron apps grow as whole windows. Qt 6 apps take it through the size in qt.js
 """
 
 import colorsys
+import hashlib
 import json
 import math
 import os
@@ -119,11 +120,17 @@ OUTPUT_OVERRIDES = {
     "gtk3.css": HOME / ".config/gtk-3.0/gtk.css",
     # fontconfig reads every conf.d file; 50- sorts after the system's 10-/45-/49- defaults
     "fontconfig-fonts.conf": HOME / ".config/fontconfig/conf.d/50-mars-fonts.conf",
-    # the Settings app's icon (Icon=com.marslinux.settings), the cog glyph in the scheme's text colour
-    "settings-icon.svg": HOME / ".local/share/icons/hicolor/scalable/apps/com.marslinux.settings.svg",
-    # the Files app's icon (Icon=com.marslinux.files), the folder glyph likewise
-    "files-icon.svg": HOME / ".local/share/icons/hicolor/scalable/apps/com.marslinux.files.svg",
 }
+# app icons an older mars-theme drew here, where they hide the ones Mars installs, each by its
+# template's SHA-256
+ICONS = HOME / ".local/share/icons/hicolor"
+DRAWN_ICONS = {
+    ICONS / "scalable/apps/com.marslinux.files.svg":
+        "722dc769ee1a5f60a9c003ac4b3b7fae0ae83de46481be034c9b5115fbefc06e",
+    ICONS / "scalable/apps/com.marslinux.settings.svg":
+        "fd7003f6360b663e3fac4059e60280650883ee7025c9678c50a9c825f5c27a5b",
+}
+DRAWN_ICON_FILL = re.compile(rb'fill="#[0-9A-F]{6}"')
 # the colours of other apps' windows, emptied when [apps] follow_theme is off
 APP_LOOK = frozenset({OUT_DIR / "gtk4.css", OUTPUT_OVERRIDES["gtk3.css"], OUTPUT_OVERRIDES["vscode.css"],
                       OUT_DIR / "nvim.lua"})
@@ -751,14 +758,21 @@ def set_gsettings() -> list[str]:
     return set_gsettings_fonts() + set_gsettings_text_scale() + set_gsettings_gtk_theme()
 
 
-def refresh_icon_cache(changed: set[Path]) -> None:
-    """GTK and Qt trust an icon-theme.cache while it is newer than the theme's own folder, and
-    a new icon deeper down leaves that folder's time alone: so a cache that's there is rebuilt.
-    None is made where there was none, or every later icon put there by hand would go unseen."""
-    icons = {OUTPUT_OVERRIDES["settings-icon.svg"], OUTPUT_OVERRIDES["files-icon.svg"]}
-    theme = OUTPUT_OVERRIDES["settings-icon.svg"].parents[2]
-    if icons & changed and (theme / "icon-theme.cache").exists():
-        subprocess.run(["gtk-update-icon-cache", "-q", "-t", "-f", str(theme)], check=False)
+def drawn_by_mars(icon: Path) -> bool:
+    if icon.is_symlink() or not icon.is_file():
+        return False
+    template = DRAWN_ICON_FILL.sub(b'fill="{{fg}}"', icon.read_bytes(), count=1)
+    return hashlib.sha256(template).hexdigest() == DRAWN_ICONS[icon]
+
+
+def remove_drawn_icons() -> None:
+    """An icon there with any other content is someone's own, and stays. GTK and Qt trust an icon-theme.cache while it is newer than the theme's own folder, and a
+    change deeper down leaves that folder's time alone: so a cache that's there is rebuilt."""
+    drawn = [icon for icon in DRAWN_ICONS if drawn_by_mars(icon)]
+    for icon in drawn:
+        icon.unlink()
+    if drawn and (ICONS / "icon-theme.cache").exists():
+        subprocess.run(["gtk-update-icon-cache", "-q", "-t", "-f", str(ICONS)], check=False)
 
 
 def reload_apps(changed: set[Path]) -> list[str]:
@@ -812,7 +826,7 @@ def main() -> int:
     wallpaper_changed = link_wallpaper(wallpaper)
     changed += [exts / "extensions.json" for exts in CODE_EXT_DIRS if register_code_ext(exts)]
     renew_code_listings(set(changed))
-    refresh_icon_cache(set(changed))
+    remove_drawn_icons()
     zed_theme_forgotten = False
     if chosen()["apps_follow"]:
         if choose_zed_theme():

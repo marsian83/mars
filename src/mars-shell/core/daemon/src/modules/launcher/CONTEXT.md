@@ -29,8 +29,6 @@ Facts the code can't show. Goldens in `core/goldens/launcher.jsonl`
 - An app's icon is a theme name or a path (Gio's `GIcon.to_string()`); a path goes out as
   `lead.path`, a name as `lead.icons`.
 - A `Symbol` row's glyph is drawn large in the text font (`lead.symbol`).
-- Our own apps lead with a glyph like the Panel rows: `X-Mars-Glyph=` in their desktop entry
-  (Settings: U+F0493, the cog) replaces `Icon=` in the launcher only; `Icon=` stays for the rest.
 - `keep` asks the ui to leave the selection where it is (a slow answer joined, a Thing changed
   while shown, a row was armed).
 

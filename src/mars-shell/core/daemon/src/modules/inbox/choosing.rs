@@ -7,8 +7,6 @@ use super::commands::arg;
 use crate::mailbox::Cmd;
 use crate::util::file_chooser::{self, Ask, AskingApp, Filter};
 
-const APP: &str = "Inbox";
-const APP_ICON: &str = "mail-message-new";
 const ATTACH_KEY: &str = "inbox.attach";
 const ATTACH_TITLE: &str = "Send a photo or a file";
 const STATUS_KEY: &str = "inbox.status";
@@ -17,7 +15,7 @@ const STATUS_FILTER: &str = "Photos and videos";
 const STATUS_MEDIA: [&str; 3] = ["image/jpeg", "image/png", "video/mp4"];
 
 fn ask_for(purpose: &str) -> Ask<'static> {
-    let app = AskingApp::of_the_shell(APP, APP_ICON);
+    let app = AskingApp::inbox();
     if purpose == "status" {
         return Ask {
             app,

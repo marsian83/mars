@@ -293,7 +293,8 @@ still reads that array as the exact bytes, so an older build's journal sweeps it
 
 The one way core asks the user for files: `files_chosen` sends `files.pick` through the hub to
 the `files` module (INTERFACE 3.1l) and waits for as long as the user takes; a cancel is an
-empty list. In-shell callers name themselves (`AskingApp::of_the_shell`) and give a `key` so
+empty list. In-shell callers name themselves (`AskingApp::of_id` where the app has a desktop entry, which
+the picker looks up; else `of_the_shell`) and give a `key` so
 each keeps its own last folder. They skip xdg-desktop-portal on purpose: a dev core's callers
 then reach its own picker, not the live shell's, and nothing depends on portals.conf.
 

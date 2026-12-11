@@ -208,10 +208,7 @@ impl Apps {
             score,
             format!("app:{}", app.entry.id),
         );
-        match &app.entry.glyph {
-            Some(glyph) => row.glyph.clone_from(glyph),
-            None => row.icon.clone_from(&app.entry.icon),
-        }
+        row.icon.clone_from(&app.entry.icon);
         row.app_used = Some(app.entry.id.clone());
         if let Some(window) = window {
             row.running = true;

@@ -5,8 +5,6 @@ use crate::mailbox::CmdError;
 use crate::util::file_chooser::{self, Ask, AskingApp, Filter};
 use crate::util::xdg;
 
-const APP: &str = "Settings";
-const APP_ICON: &str = "preferences-system";
 const KEY: &str = "fonts";
 const TITLE: &str = "Font";
 const FILTER: &str = "Fonts";
@@ -16,7 +14,7 @@ const DOWNLOADS_DIR: &str = "DOWNLOAD";
 pub(super) async fn file_chosen(hub: Hub) -> Result<Option<PathBuf>, CmdError> {
     let downloads = xdg::user_dir_named(DOWNLOADS_DIR);
     let ask = Ask {
-        app: AskingApp::of_the_shell(APP, APP_ICON),
+        app: AskingApp::settings(),
         key: KEY,
         title: TITLE,
         filter: Some(Filter::of_globs(FILTER, &GLOBS)),

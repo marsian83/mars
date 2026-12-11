@@ -5,7 +5,6 @@ GenericName=System Settings
 Comment=Change how this computer looks, sounds and behaves
 Exec=mars-shell open settings
 Icon=com.marslinux.settings
-X-Mars-Glyph=󰒓
 Terminal=false
 Categories=Settings;
 Keywords=preferences;system;control;panel;configure;options;theme;wallpaper;fonts;displays;arrangement;

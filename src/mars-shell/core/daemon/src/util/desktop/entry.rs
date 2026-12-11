@@ -15,7 +15,6 @@ pub struct Entry {
     pub executable: String,
     pub exec: String,
     pub icon: Option<String>,
-    pub glyph: Option<String>,
     pub wm_class: Option<String>,
     pub terminal: bool,
     pub dbus_activatable: bool,

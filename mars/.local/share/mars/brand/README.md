@@ -27,3 +27,17 @@ quarter of the mark's width on every side.
 Everything is plain filled paths (no masks, clip paths or gradients), so Qt's SVG
 renderer, librsvg and browsers draw it the same. Make PNG or ICO files from these
 with `rsvg-convert -w SIZE` (and `magick` for ICO); don't commit the results.
+
+## App icons
+
+Mars's own apps wear one family of icons,
+`mars/.local/share/icons/hicolor/scalable/apps/com.marslinux.APP.svg`, named in the app's
+desktop entry like any other app's. The files keep these colours in every theme, and other programs
+show them so; inside the shell the bone takes the theme's text colour and the rust its accent.
+`src/mars-shell/ui/src/design/appiconpicture.cpp` looks for those two exact colours,
+and an icon without both is drawn as any other app's.
+
+- Each is an outline (8 of 128 units) in bone `#e6dacb`, filled in its lower part.
+- One rust `#e0683c` planet in each, whole or half risen, as a part of the thing: the Store's
+  door, the Calculator's last key.
+- Fills and strokes only, no masks or gradients, as for the mark.

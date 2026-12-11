@@ -12,8 +12,6 @@ use crate::mailbox::{CANCELED, Cmd, CmdError, Reply};
 use crate::util::file_chooser::{self, AskingApp, PickArgs, PickMode};
 use crate::util::send_if_listening;
 
-const APP: &str = "Inbox";
-const APP_ICON: &str = "mail-message-new";
 const SAVE_KEY: &str = "inbox.save";
 const SAVE_TITLE: &str = "Save a copy";
 const WHEN_IN_NAMES: &str = "%Y-%m-%d at %H.%M.%S";
@@ -75,7 +73,7 @@ pub(super) fn suggested_name(message: &Msg, tz: &TimeZone) -> String {
 fn save_pick(name: String) -> PickArgs {
     PickArgs {
         mode: PickMode::Save,
-        app: AskingApp::of_the_shell(APP, APP_ICON),
+        app: AskingApp::inbox(),
         key: Some(SAVE_KEY.to_string()),
         title: Some(SAVE_TITLE.to_string()),
         name: Some(name),

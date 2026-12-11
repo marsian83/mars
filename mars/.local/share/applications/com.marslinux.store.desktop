@@ -5,7 +5,6 @@ GenericName=App Store
 Comment=Find, install and update apps
 Exec=mars-shell open store
 Icon=com.marslinux.store
-X-Mars-Glyph=󰏓
 Terminal=false
 Categories=System;PackageManager;
 Keywords=apps;install;update;software;packages;aur;pacman;

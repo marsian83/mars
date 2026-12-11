@@ -75,6 +75,16 @@ impl World {
         }
     }
 
+    fn install_settings(&self) {
+        let applications = self.home.join(".local/share/applications");
+        fs::create_dir_all(&applications).unwrap();
+        fs::write(
+            applications.join("com.marslinux.settings.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Settings\nExec=true\nIcon=com.marslinux.settings\n",
+        )
+        .unwrap();
+    }
+
     fn owned(self) -> World {
         eventually(SHORT_WAIT, || {
             snap(&self.core.socket(), "portal")["owned"] == true
@@ -248,6 +258,7 @@ fn closing_the_request_takes_the_pick_away() {
 #[test]
 fn the_wallpaper_page_asks_for_pictures_in_its_own_name() {
     let world = World::start("wallpaper", "wallpaper,files");
+    world.install_settings();
     let mut ui = world.core.client(Role::Ui);
     let socket = world.core.socket();
     let asked = thread::spawn(move || {
@@ -258,7 +269,7 @@ fn the_wallpaper_page_asks_for_pictures_in_its_own_name() {
     assert_eq!(row["title"], "Wallpaper");
     assert_eq!(
         row["app"],
-        json!({"name": "Settings", "icon": "preferences-system"})
+        json!({"name": "Settings", "icon": "com.marslinux.settings"})
     );
     assert_eq!(row["filters"], json!([{"name": "Pictures"}]));
     assert_eq!(row["folder"], format!("{}/Pictures", world.home.display()));

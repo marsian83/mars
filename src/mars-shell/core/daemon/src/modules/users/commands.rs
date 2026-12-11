@@ -14,8 +14,6 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::util::file_chooser::{self, Ask, AskingApp, Filter};
 use crate::util::xdg;
 
-const APP: &str = "Settings";
-const APP_ICON: &str = "preferences-system";
 const PICK_KEY: &str = "account-picture";
 const PICK_TITLE: &str = "Picture";
 const PICTURES: &str = "Pictures";
@@ -129,7 +127,7 @@ async fn scaled_to_fit(chosen: &Path) -> Result<Option<PathBuf>, CmdError> {
 async fn chosen_picture(hub: &Hub) -> Result<Option<PathBuf>, CmdError> {
     let pictures = xdg::user_dir_named(PICTURES_DIR);
     let ask = Ask {
-        app: AskingApp::of_the_shell(APP, APP_ICON),
+        app: AskingApp::settings(),
         key: PICK_KEY,
         title: PICK_TITLE,
         filter: Some(Filter::of_globs(PICTURES, &PICTURE_GLOBS)),
