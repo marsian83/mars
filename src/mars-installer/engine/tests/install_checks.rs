@@ -336,7 +336,11 @@ impl Install {
     }
 
     async fn check_in(&self, scope: Scope) -> Result<(), CheckFailed> {
-        let context = support::context(self.runner(), Some(self.table()), self.work.path());
+        self.check_with(self.runner(), scope).await
+    }
+
+    async fn check_with(&self, runner: FakeRunner, scope: Scope) -> Result<(), CheckFailed> {
+        let context = support::context(runner, Some(self.table()), self.work.path());
         let run = InstallRun {
             folder: self.run.path().display().to_string(),
         };
@@ -580,25 +584,8 @@ fn a_tool_that_times_out_fails_its_check() {
             .chrooted("/usr/bin/sbctl", &["verify"], ANY)
             .script_key(),
     );
-    let context = support::context(runner, Some(install.table()), install.work.path());
-    let run = InstallRun {
-        folder: install.run.path().display().to_string(),
-    };
-    let expected = Expected {
-        console_keymap: "us",
-        packages: &install.packages,
-        swap: Some(SwapFile { bytes: SWAP_BYTES }),
-        windows_esp: None,
-        scope: Scope::Fresh,
-    };
     let failed = runtime()
-        .block_on(check_install(
-            &context,
-            &install.target(),
-            &run,
-            &install.disk,
-            &expected,
-        ))
+        .block_on(install.check_with(runner, Scope::Fresh))
         .unwrap_err();
     assert_eq!(failed.check, Check::Signatures);
     assert!(matches!(failed.error.code, ErrorCode::ToolFailed));
@@ -636,6 +623,31 @@ fn checks_only_read() {
         .collect();
     assert!(writes.is_empty(), "{writes:?}");
     assert!(Path::new(&install.target().host_path(layout::SWAP_FILE)).exists());
+}
+
+#[test]
+fn a_boot_image_sbctl_cannot_read_fails_with_its_warning() {
+    let install = Install::new(None);
+    let mut runner = install.runner();
+    runner.complain(
+        &install
+            .target()
+            .chrooted("/usr/bin/sbctl", &["verify"], ANY)
+            .script_key(),
+        0,
+        "\u{203c} /efi/EFI/mars/mars.efi does not exist\n",
+    );
+    let failed = runtime()
+        .block_on(install.check_with(runner, Scope::Fresh))
+        .unwrap_err();
+    assert_eq!(failed.check, Check::Signatures);
+    let detail = failed.error.detail.unwrap();
+    assert!(
+        detail
+            .stderr_tail
+            .iter()
+            .any(|line| line.ends_with("/efi/EFI/mars/mars.efi does not exist"))
+    );
 }
 
 #[test]

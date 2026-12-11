@@ -4,6 +4,15 @@ const SIGNED_MARK: &str = "\u{2713} ";
 const SIGNED_SUFFIX: &str = " is signed";
 const FAILURE_MARKS: [&str; 2] = ["\u{2717}", "\u{203c}"];
 
+#[must_use]
+pub fn verify_report(stdout: &[u8], stderr: &[u8]) -> String {
+    format!(
+        "{}\n{}",
+        String::from_utf8_lossy(stdout),
+        String::from_utf8_lossy(stderr)
+    )
+}
+
 pub fn signed_files(
     sbctl_verify: &str,
     not_ours: &BTreeSet<String>,
@@ -64,6 +73,18 @@ impl VerifyReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_warning_on_stderr_counts_beside_the_verdicts_on_stdout() {
+        let report = verify_report(
+            "\u{2713} /efi/EFI/mars/mars.efi is signed\n".as_bytes(),
+            "\u{203c} /boot/EFI/mars/mars.efi does not exist\n".as_bytes(),
+        );
+        assert_eq!(
+            signed_files(&report, &BTreeSet::new()),
+            Err("\u{203c} /boot/EFI/mars/mars.efi does not exist".to_owned())
+        );
+    }
 
     #[test]
     fn every_unsigned_or_unreadable_file_fails() {

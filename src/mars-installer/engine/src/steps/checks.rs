@@ -40,6 +40,7 @@ use crate::runner::LSINITCPIO;
 use crate::runner::Runner;
 use crate::runner::SBCTL;
 use crate::runner::ToolCall;
+use crate::runner::ToolOutput;
 
 mod loader;
 
@@ -150,8 +151,12 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
     }
 
     async fn run(&self, call: &ToolCall<'_>) -> Result<String, StepError> {
-        let output = tool::succeeded(&self.context.runner, call, self.effect()).await?;
+        let output = self.run_output(call).await?;
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    async fn run_output(&self, call: &ToolCall<'_>) -> Result<ToolOutput, StepError> {
+        tool::succeeded(&self.context.runner, call, self.effect()).await
     }
 
     fn luks_uuid(&self) -> Option<&str> {
@@ -382,9 +387,10 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
     }
 
     async fn signatures(&self) -> Result<(), StepError> {
-        let report = self
-            .run(&self.files.system.chrooted(SBCTL, &["verify"], QUICK))
+        let output = self
+            .run_output(&self.files.system.chrooted(SBCTL, &["verify"], QUICK))
             .await?;
+        let report = sbctl_report::verify_report(&output.stdout, &output.stderr);
         let signed = match self.expected.scope {
             Scope::Fresh => sbctl_report::signed_files(&report, &self.windows_own_files())
                 .map_err(|line| self.wrong("verify the signatures", &line))?,
