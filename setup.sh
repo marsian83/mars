@@ -1013,6 +1013,19 @@ if [ $hypr_current = 1 ]; then
   elif changed hyprland-colors "$theme/hypr.lua"; then
     hyprctl eval 'mars_run_again([[looknfeel.lua]])' >/dev/null
   fi
+  # hyprsunset was the night light before mars-nightlight, and the first one to hold the
+  # screen's colour keeps it
+  pkill -x hyprsunset
+elif ! systemctl --user -q is-active graphical-session.target; then
+  # No session at all (the first run, from a terminal): nothing to reload or restart, and
+  # what is installed counts as applied, so the first SUPER+SHIFT+R in the session leaves it be
+  changed hyprland "${hyprland_files[@]}"
+  changed hyprland-colors "$theme/hypr.lua"
+  changed browser-colors "${browser_files[@]}"
+  changed mars-shell "${shell_files[@]}"
+fi
+# Nothing here asks Hyprland, so it also runs when pacman has replaced the running Hyprland's file
+if [ $hypr_current = 1 ] || systemctl --user -q is-active graphical-session.target; then
   # Running Firefox-family browsers load their look again when asked (mars/.local/share/mars/browser)
   if changed browser-colors "${browser_files[@]}"; then
     ./mars/.local/share/mars/bin/mars-theme restyle-browsers
@@ -1024,16 +1037,6 @@ if [ $hypr_current = 1 ]; then
   if changed mars-shell "${shell_files[@]}"; then
     try_restart mars-core.service mars-ui.service
   fi
-  # hyprsunset was the night light before mars-nightlight, and the first one to hold the
-  # screen's colour keeps it
-  pkill -x hyprsunset
-elif ! systemctl --user -q is-active graphical-session.target; then
-  # No session at all (the first run, from a terminal): nothing to reload or restart, and
-  # what is installed counts as applied, so the first SUPER+SHIFT+R in the session leaves it be
-  changed hyprland "${hyprland_files[@]}"
-  changed hyprland-colors "$theme/hypr.lua"
-  changed browser-colors "${browser_files[@]}"
-  changed mars-shell "${shell_files[@]}"
 fi
 
 # The shell, once its build is done: the first run on a machine starts it here
