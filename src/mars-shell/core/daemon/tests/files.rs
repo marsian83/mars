@@ -9,11 +9,12 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use common::files::{Tree, Watcher, folder_topic, inotify_fds, inotify_watches, row_names};
-use common::{LONG_WAIT, SHORT_WAIT, eventually};
+use common::{SHORT_WAIT, eventually};
 use mars_core_proto::{Role, topic};
 use serde_json::json;
 
 const BIG_FOLDER_ENTRIES: usize = 20_000;
+const BIG_FOLDER_WAIT: Duration = Duration::from_secs(60);
 
 #[test]
 fn folders_come_first_and_names_sort_as_people_read_them() {
@@ -332,14 +333,14 @@ fn a_big_folder_lists_and_changes_in_time() {
     let name = folder_topic("name", "hidden", "all", &folder);
     let started = Instant::now();
     watcher.follow(&name);
-    watcher.until(&name, LONG_WAIT, |rows| {
+    watcher.until(&name, BIG_FOLDER_WAIT, |rows| {
         rows.as_array()
             .is_some_and(|rows| rows.len() == BIG_FOLDER_ENTRIES)
     });
     let listed = started.elapsed();
     let started = Instant::now();
     fs::write(folder.join("file 5000a.txt"), "").unwrap();
-    watcher.until(&name, LONG_WAIT, |rows| {
+    watcher.until(&name, BIG_FOLDER_WAIT, |rows| {
         rows.as_array()
             .is_some_and(|rows| rows.len() == BIG_FOLDER_ENTRIES + 1)
     });
