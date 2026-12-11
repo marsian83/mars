@@ -16,7 +16,7 @@ ZoomablePicture {
         return Qt.size(frame.width * scale, frame.height * scale)
     }
 
-    file: ({ path: media.still, image: true, animated: media.animatedFile })
+    file: ({ path: media.still, thumb: media.thumb, image: true, animated: media.animatedFile })
     live: false
     shared: true
     drawsPicture: !clipFeed.showing && !(media.film && playing)

@@ -47,7 +47,6 @@ Item {
         ownsWheel: true
         visible: show.played === "" && show.peek === "" && !show.paged
         size: show.size
-        depth: picture.zoom > 1 ? Tokens.viewerDeepest : 1
         nearby: show.live && !show.looked.packed ? show.nearby : []
         marksMissing: true
         file: show.looked.pictured(show.file) ?? ({})

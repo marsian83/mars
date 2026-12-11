@@ -14,11 +14,14 @@ Item {
     property bool marksMissing: true
     property Image front: null
     readonly property bool wholeFile: file.image === true && (large || !file.thumb)
-    readonly property url source: sourceOf(file)
+    readonly property url source: size > 0 ? sourceOf(file) : ""
     readonly property bool drawn: front !== null && front.implicitWidth > 0
     readonly property bool shown: front?.status === Image.Ready
     readonly property bool expected: source.toString() !== "" && front?.status !== Image.Error
-    readonly property bool moving: large && file.animated === true && shown
+    readonly property bool loading: expected && !drawn
+    readonly property bool moving: large && file.animated === true && drawn
+    readonly property bool drawing: wholeFile && /\.svgz?$/i.test(file.path ?? "")
+    readonly property int longestDecode: drawing ? 4000 : 8000
     readonly property real pixels: Shell.devicePixelRatio(picture)
     readonly property AnimatedImage playingImage: motion.item as AnimatedImage
     readonly property size painted: playingImage?.status === Image.Ready ? Qt.size(playingImage.paintedWidth, playingImage.paintedHeight)
@@ -67,6 +70,14 @@ Item {
     onNearbyChanged: keepAhead()
     onShownChanged: keepAhead()
 
+    Image {
+        id: quickStandIn
+        anchors.fill: parent
+        visible: picture.loading
+        asynchronous: true
+        fillMode: Image.PreserveAspectFit
+        source: picture.large && picture.wholeFile && picture.file.thumb && !picture.drawn ? Shell.fileUrl(picture.file.thumb) : ""
+    }
     Repeater {
         id: slots
         model: picture.large ? 3 : 1
@@ -75,15 +86,19 @@ Item {
         Image {
             id: slot
             readonly property bool inFront: slot === picture.front
-            anchors.fill: parent
+            readonly property real fitting: picture.large && implicitWidth > 0 && implicitHeight > 0
+                                            ? Math.min(picture.width / implicitWidth, picture.height / implicitHeight) : 0
+            anchors.centerIn: parent
+            width: fitting > 0 ? implicitWidth * fitting : picture.width
+            height: fitting > 0 ? implicitHeight * fitting : picture.height
             visible: inFront && implicitWidth > 0 && picture.playingImage?.status !== Image.Ready
             asynchronous: true
             retainWhileLoading: true
             cache: picture.shared || !picture.large
             mipmap: inFront && picture.depth > 1
-            fillMode: picture.large ? Image.PreserveAspectFit : Image.PreserveAspectCrop
-            sourceSize: Qt.size(Math.ceil(picture.size * (inFront ? picture.depth : 1) * picture.pixels),
-                                Math.ceil(picture.size * (inFront ? picture.depth : 1) * picture.pixels))
+            fillMode: !picture.large ? Image.PreserveAspectCrop : picture.drawing ? Image.PreserveAspectFit : Image.Stretch
+            readonly property int decoded: Math.min(picture.longestDecode, Math.ceil(picture.size * (inFront ? picture.depth : 1) * picture.pixels))
+            sourceSize: Qt.size(decoded, decoded)
         }
     }
     Loader {
