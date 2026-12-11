@@ -1,7 +1,8 @@
+use super::documents::document_kind;
 use super::{FOLDER, MARKDOWN, UNKNOWN};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Kind {
+pub enum Kind {
     Folder,
     Image,
     Video,
@@ -16,28 +17,8 @@ pub(crate) enum Kind {
     Other,
 }
 
-const SPREADSHEETS: &[&str] = &[
-    "application/vnd.oasis.opendocument.spreadsheet",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "text/csv",
-    "text/tab-separated-values",
-];
-const SLIDES: &[&str] = &[
-    "application/vnd.oasis.opendocument.presentation",
-    "application/vnd.ms-powerpoint",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-];
-const DOCUMENTS: &[&str] = &[
-    "application/vnd.oasis.opendocument.text",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/rtf",
-    "application/epub+zip",
-    "application/x-mobipocket-ebook",
-    "application/vnd.ms-xpsdocument",
-    "image/vnd.djvu",
-];
+const SPREADSHEETS: &[&str] = &["text/csv", "text/tab-separated-values"];
+const DOCUMENTS: &[&str] = &["application/x-mobipocket-ebook", "image/vnd.djvu"];
 const ARCHIVES: &[&str] = &[
     "application/zip",
     "application/x-tar",
@@ -67,11 +48,11 @@ impl Kind {
         if mime == "application/pdf" {
             return Kind::Pdf;
         }
+        if let Some(kind) = lineage.iter().find_map(|mime| document_kind(mime)) {
+            return kind;
+        }
         if any_of(SPREADSHEETS) {
             return Kind::Spreadsheet;
-        }
-        if any_of(SLIDES) {
-            return Kind::Slides;
         }
         if any_of(DOCUMENTS) {
             return Kind::Document;

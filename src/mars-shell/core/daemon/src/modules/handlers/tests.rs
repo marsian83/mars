@@ -11,7 +11,7 @@ use tokio::time::Instant;
 
 use super::commands::Read;
 use super::defaults_watch::{Changes, LONGEST_WAIT, QUIET, Settling};
-use super::opening::{Launch, OpenRequest, launches};
+use super::opening::{Launch, OpenRequest, launches, sorted};
 use super::search_path::SearchPath;
 use super::terminals;
 use super::uri_opener::{AppOpening, Opened, Opening, default_opening};
@@ -399,13 +399,10 @@ fn a_symlinked_list_is_written_at_its_target() {
 }
 
 const GIO_SAYS: &str = include_str!("../../../tests/fixtures/handlers/gio_mime.tsv");
-const GIO_FIXTURE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../daemon/tests/fixtures/handlers/gio"
-);
+const DOCUMENTS_GIO_OPENS_AS_ARCHIVES: [&str; 1] =
+    ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"];
 
-#[test]
-fn associations_match_what_gio_answers_for_the_same_lists() {
+fn gio_fixture_read() -> Read {
     let fixture = Path::new(GIO_FIXTURE);
     let search = SearchPath {
         config_home: fixture.join("config"),
@@ -415,12 +412,52 @@ fn associations_match_what_gio_answers_for_the_same_lists() {
     };
     let apps = AppIndex::read(&search.data_dirs, &["C".to_string()], &desktop::path_dirs());
     let types = MimeDb::from_folders(vec![fixture.join("data/mime")]);
-    let read = Read::now(search, Arc::new(apps), types).unwrap();
+    Read::now(search, Arc::new(apps), types).unwrap()
+}
+
+#[test]
+fn documents_differ_from_gio_by_not_inheriting_the_archive_default() {
+    let read = gio_fixture_read();
+    for mime in DOCUMENTS_GIO_OPENS_AS_ARCHIVES {
+        let gio_default = GIO_SAYS
+            .lines()
+            .find_map(|line| line.strip_prefix(mime)?.strip_prefix('\t'))
+            .and_then(|rest| rest.split('\t').next())
+            .unwrap();
+        assert_eq!(gio_default, "archives.desktop", "{mime}");
+        let choices = read.choices(mime);
+        assert_eq!(choices.default, None, "{mime}");
+        assert!(
+            choices.recommended.is_empty() && choices.related.is_empty(),
+            "{mime}"
+        );
+    }
+    assert_eq!(
+        read.choices("application/zip").default.as_deref(),
+        Some("archives.desktop")
+    );
+    assert_eq!(
+        read.choices("application/epub+zip").default.as_deref(),
+        Some("archives.desktop")
+    );
+}
+
+const GIO_FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../daemon/tests/fixtures/handlers/gio"
+);
+
+#[test]
+fn associations_match_what_gio_answers_for_the_same_lists() {
+    let read = gio_fixture_read();
     let mut differ = Vec::new();
     for line in GIO_SAYS.lines() {
         let [mime, default, recommended] = line.split('\t').collect::<Vec<_>>()[..] else {
             panic!("a golden line has three fields: {line}");
         };
+        if DOCUMENTS_GIO_OPENS_AS_ARCHIVES.contains(&mime) {
+            continue;
+        }
         let choices = read.choices(mime);
         let ours = (
             choices.default.unwrap_or_default(),
@@ -450,7 +487,15 @@ fn shown(file: &str, opened_as: &str, folder: Option<(&str, &str)>) -> Opening {
             app: app.into(),
             argument: folder.into(),
         }),
+        offer: None,
     }
+}
+
+fn offered(opening: Opening) -> Option<(String, String)> {
+    let Opening::ShowInFolder { offer, .. } = opening else {
+        panic!("{opening:?} shows nothing in a folder");
+    };
+    offer.map(|offer| (offer.app.to_string(), offer.noun.to_string()))
 }
 
 #[test]
@@ -600,6 +645,146 @@ fn a_file_no_app_opens_is_still_shown_when_no_app_is_set_for_folders() {
         shown(&unknown, BINARY, None)
     );
     assert_eq!(default_opening(&read, &folder).unwrap_err().code, "no_app");
+}
+
+#[test]
+fn documents_never_fall_to_the_app_that_opens_zip_files() {
+    let world = World::new("documents");
+    world.app("archives.desktop", "MimeType=application/zip;");
+    world.app("folders.desktop", "MimeType=inode/directory;");
+    let read = world.read();
+    let zip = world.file("a.zip");
+    assert_eq!(
+        default_opening(&read, &zip).unwrap(),
+        opening("archives.desktop", &zip)
+    );
+    for name in ["a.docx", "a.xlsx", "a.pptx", "a.odt", "a.ods", "a.epub"] {
+        let document = world.file(name);
+        let shown = default_opening(&read, &document).unwrap();
+        assert!(
+            matches!(shown, Opening::ShowInFolder { .. }),
+            "{name}: {shown:?}"
+        );
+    }
+}
+
+#[test]
+fn an_app_declaring_a_document_type_or_the_users_pick_still_opens_it() {
+    let world = World::new("documents-claimed");
+    world.app("archives.desktop", "MimeType=application/zip;");
+    world.app(
+        "office.desktop",
+        "MimeType=application/vnd.oasis.opendocument.text;",
+    );
+    world.app("reader.desktop", "MimeType=application/epub+zip;");
+    let read = world.read();
+    let text = world.file("a.odt");
+    assert_eq!(
+        default_opening(&read, &text).unwrap(),
+        opening("office.desktop", &text)
+    );
+    let book = world.file("a.epub");
+    assert_eq!(
+        default_opening(&read, &book).unwrap(),
+        opening("reader.desktop", &book)
+    );
+    let sheet = world.file("a.xlsx");
+    fs::write(
+        world.config_list("mimeapps.list"),
+        "[Default Applications]\napplication/vnd.openxmlformats-officedocument.spreadsheetml.sheet=archives.desktop;\n",
+    )
+    .unwrap();
+    assert_eq!(
+        default_opening(&world.read(), &sheet).unwrap(),
+        opening("archives.desktop", &sheet)
+    );
+}
+
+#[test]
+fn rich_text_goes_to_a_text_editor_only_when_nothing_declares_it() {
+    let world = World::new("rtf");
+    world.app("editor.desktop", "MimeType=text/plain;");
+    world.app("folders.desktop", "MimeType=inode/directory;");
+    let read = world.read();
+    let rich = world.file("a.rtf");
+    assert!(matches!(
+        default_opening(&read, &rich).unwrap(),
+        Opening::ShowInFolder { .. }
+    ));
+    let note = world.file("a.txt");
+    assert_eq!(
+        default_opening(&read, &note).unwrap(),
+        opening("editor.desktop", &note)
+    );
+    world.app("word.desktop", "MimeType=application/rtf;");
+    assert_eq!(
+        default_opening(&world.read(), &rich).unwrap(),
+        opening("word.desktop", &rich)
+    );
+}
+
+#[test]
+fn a_document_nothing_opens_comes_with_the_app_to_suggest() {
+    let world = World::new("offers");
+    world.app("folders.desktop", "MimeType=inode/directory;");
+    let read = world.read();
+    let suggested = |name: &str| offered(default_opening(&read, &world.file(name)).unwrap());
+    let word = Some((
+        "org.libreoffice.LibreOffice".to_string(),
+        "documents".to_string(),
+    ));
+    assert_eq!(suggested("a.docx"), word);
+    assert_eq!(suggested("a.doc"), word);
+    assert_eq!(
+        suggested("a.xls").map(|(_, noun)| noun),
+        Some("spreadsheets".to_string())
+    );
+    assert_eq!(
+        suggested("a.pptx").map(|(_, noun)| noun),
+        Some("presentations".to_string())
+    );
+    assert_eq!(
+        suggested("a.odt").map(|(_, noun)| noun),
+        Some("documents".to_string())
+    );
+    assert_eq!(
+        suggested("a.epub"),
+        Some((
+            "com.github.johnfactotum.Foliate".to_string(),
+            "e-books".to_string()
+        ))
+    );
+    assert_eq!(suggested("a.bin"), None);
+    assert_eq!(suggested("a.7z"), None);
+}
+
+#[test]
+fn opening_files_with_no_app_offers_a_suggestion_only_for_known_types() {
+    let world = World::new("offer-open");
+    let word = world.file("a.docx");
+    let blob = world.file("a.bin");
+    let sheet = world.file("a.xlsx");
+    let note = world.file("a.txt");
+    world.app("editor.desktop", "MimeType=text/plain;");
+    let read = world.read();
+    let stuck = sorted(&read, &[note.clone(), word.clone(), sheet.clone()]).unwrap();
+    assert_eq!(
+        stuck.launches,
+        [Launch {
+            app: "editor.desktop".into(),
+            paths: vec![note]
+        }]
+    );
+    let found = stuck.offer(&read.types).unwrap();
+    assert_eq!(found.files, [word.clone(), sheet]);
+    assert_eq!(found.app_name, "LibreOffice");
+    let stuck = sorted(&read, &[blob, word.clone()]).unwrap();
+    assert_eq!(stuck.offer(&read.types), None);
+    world.app(
+        "office.desktop",
+        "MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;",
+    );
+    assert!(sorted(&world.read(), &[word]).unwrap().all_open());
 }
 
 #[test]

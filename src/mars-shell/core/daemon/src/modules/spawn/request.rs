@@ -7,7 +7,11 @@ use crate::util::icon_rect::IconRect;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Asked {
     Start(Request),
-    Open { uri: String, token: Option<String> },
+    Open {
+        uri: String,
+        token: Option<String>,
+        offer: bool,
+    },
     Adopt(Adoption),
 }
 

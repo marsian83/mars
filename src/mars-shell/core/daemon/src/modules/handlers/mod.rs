@@ -2,6 +2,7 @@ mod choices;
 mod commands;
 mod defaults_watch;
 mod mime_apps_list;
+mod offer;
 mod opening;
 mod roles;
 mod search_path;
@@ -31,12 +32,14 @@ use crate::util::desktop;
 use crate::util::sleep_until;
 use commands::Read;
 use defaults_watch::{DefaultsWatch, Settling};
+pub use offer::{Fallback, Offer, raise as raise_install_offer};
 use opening::{Launch, NO_APP, OpenRequest};
 use search_path::SearchPath;
 pub use terminals::ChosenTerminal;
 pub use uri_opener::{AppOpening, Opening, no_app_or_file_manager};
 
 const DEFAULTS: &str = "handlers.defaults";
+const PROMPT_CANCEL: &str = "prompt.cancel";
 
 pub struct Handlers;
 
@@ -180,6 +183,9 @@ impl Verb {
 }
 
 fn start_answering(ctx: &Ctx, cmd: Cmd, writes: &Arc<Mutex<()>>, wrote: &Arc<Notify>) {
+    if cmd.verb == PROMPT_CANCEL {
+        return put_away_offer(ctx, cmd);
+    }
     let Some(verb) = Verb::of(&cmd.verb) else {
         let error = CmdError::unknown(format!("no command {}", cmd.verb));
         return cmd.reply.err(error);
@@ -204,22 +210,39 @@ fn start_answering(ctx: &Ctx, cmd: Cmd, writes: &Arc<Mutex<()>>, wrote: &Arc<Not
         if writes.is_some() && answer.is_ok() {
             wrote.notify_one();
         }
-        let finished = match answer {
-            Ok(Answer::Done(value)) => Ok(value),
-            Ok(Answer::Opening {
-                launches,
-                token,
-                order,
-            }) => start(&hub, &launches, token.as_deref(), order.as_deref()).await,
-            Ok(Answer::NewWindow { app, action, token }) => {
-                spawn::start_app_action(&hub, &app, action.as_deref(), token.as_deref())
-                    .await
-                    .map(|()| json!({"app": app}))
-            }
-            Err(error) => Err(error),
-        };
-        reply.send(finished);
+        reply.send(carried_out(&hub, answer).await);
     });
+}
+
+async fn carried_out(hub: &Hub, answer: Result<Answer, CmdError>) -> Result<Value, CmdError> {
+    match answer {
+        Ok(Answer::Done(value)) => Ok(value),
+        Ok(Answer::Opening {
+            launches,
+            token,
+            order,
+        }) => start(hub, &launches, token.as_deref(), order.as_deref()).await,
+        Ok(Answer::Offered {
+            offer,
+            otherwise,
+            launches,
+            token,
+            order,
+        }) => {
+            if !offer::raise(hub, &offer, Fallback::Nothing) {
+                return Err(otherwise);
+            }
+            let mut started = start(hub, &launches, token.as_deref(), order.as_deref()).await?;
+            started["offered"] = json!(offer.app);
+            Ok(started)
+        }
+        Ok(Answer::NewWindow { app, action, token }) => {
+            spawn::start_app_action(hub, &app, action.as_deref(), token.as_deref())
+                .await
+                .map(|()| json!({"app": app}))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 enum Answer {
@@ -229,11 +252,28 @@ enum Answer {
         token: Option<String>,
         order: Option<String>,
     },
+    Offered {
+        offer: Offer,
+        otherwise: CmdError,
+        launches: Vec<Launch>,
+        token: Option<String>,
+        order: Option<String>,
+    },
     NewWindow {
         app: String,
         action: Option<String>,
         token: Option<String>,
     },
+}
+
+fn put_away_offer(ctx: &Ctx, cmd: Cmd) {
+    match args::filled_text(&cmd.args, "id") {
+        Ok(id) => {
+            ctx.hub.prompt_remove(id);
+            cmd.reply.ok(json!({}));
+        }
+        Err(error) => cmd.reply.err(error),
+    }
 }
 
 fn answered_holding(
@@ -269,11 +309,7 @@ fn answer(verb: Verb, request: &Value) -> Result<Answer, CmdError> {
     match verb {
         Verb::List => Ok(Answer::Done(read.list(args::filled_text(request, "mime")?))),
         Verb::All => Ok(Answer::Done(read.all())),
-        Verb::Open => Ok(Answer::Opening {
-            token: args::optional_text(request, "token")?.map(String::from),
-            order: args::optional_text(request, "order")?.map(String::from),
-            launches: opening::launches(&read, OpenRequest::parse(request)?)?,
-        }),
+        Verb::Open => open_or_offer(&read, request),
         Verb::NewWindow => {
             let mime = args::filled_text(request, "mime")?;
             let (_, choices) = read.opening_choices(mime);
@@ -302,6 +338,39 @@ fn answer(verb: Verb, request: &Value) -> Result<Answer, CmdError> {
             read.set_role(role, args::filled_text(request, "app")?)?;
             Ok(Answer::Done(json!({})))
         }
+    }
+}
+
+fn open_or_offer(read: &Read, request: &Value) -> Result<Answer, CmdError> {
+    let token = args::optional_text(request, "token")?.map(String::from);
+    let order = args::optional_text(request, "order")?.map(String::from);
+    let parsed = OpenRequest::parse(request)?;
+    if !parsed.offer || parsed.app.is_some() {
+        let launches = opening::launches(read, parsed)?;
+        return Ok(Answer::Opening {
+            launches,
+            token,
+            order,
+        });
+    }
+    let sorted = opening::sorted(read, &parsed.paths)?;
+    if sorted.all_open() {
+        return Ok(Answer::Opening {
+            launches: sorted.launches,
+            token,
+            order,
+        });
+    }
+    let otherwise = sorted.no_app();
+    match sorted.offer(&read.types) {
+        Some(offer) => Ok(Answer::Offered {
+            offer,
+            otherwise,
+            launches: sorted.launches,
+            token,
+            order,
+        }),
+        None => Err(otherwise),
     }
 }
 

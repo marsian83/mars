@@ -66,7 +66,7 @@ fn handle(ctx: &Ctx, cmd: Cmd, terminal: &Arc<Mutex<ChosenTerminal>>) {
                 let request = in_chosen_terminal(request, terminal).await;
                 start_all(&hub, request).await
             }
-            Asked::Open { uri, token } => open(&hub, uri, token).await,
+            Asked::Open { uri, token, offer } => open(&hub, uri, token, offer).await,
             Asked::Adopt(adoption) => adopt(adoption).await,
         };
         cmd.reply.send(started.map(|()| json!({})));
@@ -74,7 +74,7 @@ fn handle(ctx: &Ctx, cmd: Cmd, terminal: &Arc<Mutex<ChosenTerminal>>) {
 }
 
 pub async fn open_as_app(hub: &Hub, uri: &str, token: Option<String>) -> Result<(), CmdError> {
-    open(hub, uri.to_string(), token).await
+    open(hub, uri.to_string(), token, true).await
 }
 
 pub async fn start_app_with_files(

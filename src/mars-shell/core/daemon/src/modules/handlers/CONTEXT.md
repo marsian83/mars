@@ -30,6 +30,19 @@ winning file came from). Types and their parents come from `files::mime::MimeDb`
 - Each read (`Read::now`) indexes every level once (`choices.rs` `Lookup`: per level, type ->
   ids of each list group and type -> declaring entries), so a lookup is a few map hits per
   lineage type, cheap enough for `handlers.defaults` to look up every type of a role.
+- Documents are not archives. shared-mime-info makes every office, OpenDocument and e-book type
+  a subclass of `application/zip` (and RTF one of `text/plain`), so GLib's lookup lands a
+  `.docx` on whatever opens zip files, and Files opened it as an archive. A type in
+  `files/mime/documents.rs` (OOXML, OpenDocument, the old Office types, RTF, EPUB, XPS) is looked
+  up through `MimeDb::opening_lineage`: its own lineage minus those two generic parents, so an
+  app declaring the type, a `[Default Applications]` line naming it, or an app declaring one of its
+  other parents still wins, and only the zip and plain-text fallbacks are gone. The rule is
+  by type, not by app: any archive app installed later is kept off documents too. This is a
+  deliberate difference from GLib (`tests.rs` records it for `.odt` and `.xlsx` against the gio
+  golden); a program calling `g_app_info_get_default_for_type` itself still sees the archive app,
+  which only matters when that program is not started by us: everything in the shell, the
+  launcher, the xdg-open shim and Files asks this module. The same table gives the explorer its
+  kind, so `is_browsable` is false for these files and a double click never browses them.
 - `mimeinfo.cache` is never read; the desktop files' `MimeType` stand in for it. GLib reads the
   cache, which lists each type as written (sorted), so an app declaring an alias
   (`audio/x-flac`) comes after the apps declaring `audio/flac`: the declared keys are sorted
@@ -69,6 +82,21 @@ The answer is an `Opening`, so what may reach the real xdg-open is a matter of t
   never-runs rule above would be undone.
 - `UnhandledLink`: a link whose scheme has no default. Only this goes to the real xdg-open.
 
+A `ShowInFolder` also carries an `Offer` when `offer.rs` names an app for the type's kind
+(LibreOffice for office types and RTF, Foliate for EPUB, by catalog id: the Store's
+`org.libreoffice.LibreOffice`, which `curated.toml` links, and Flathub's
+`com.github.johnfactotum.Foliate`; not XPS, which LibreOffice can't open). With a UI connected
+(`ui.shown`), spawn then raises the prompt instead of showing the folder: a `prompts` row of kind
+`open.install` owned by this module, `{files, mime, noun, app, app_name, can_show}`, `can_show`
+true because showing the folder is the fallback the prompt must still offer. `handlers.open` without
+`app` does the same when every path without an app has an offer: it opens the others, and the
+prompt holds all the paths of the first offered app (`offered` in the reply, `can_show` false); a call with
+`app` never offers. Without a UI the old behaviour stays. `without_offer: true` on either call
+is how the prompt itself asks again (its Show in Files, and opening the file once the app is
+installed) without raising a second prompt. The module only removes the row on `prompt.cancel`;
+the install runs in the UI through the Store's own plan flow (qml/openwith/CONTEXT.md), so
+nothing installs without its confirmation.
+
 Text that is neither an absolute path nor a link (a relative path, a `file:` URI of another
 host) is refused with `bad_request`: xdg-open would read it as a file and pick by content. The
 xdg-open shim (`$MARS_PREFIX/lib/mars/shims`) keeps the same rule: it runs the real xdg-open only
@@ -100,14 +128,22 @@ to the last file written, so two quick picks can't both read the old state. Outs
 between any two of them.
 
 Distro defaults are not seeded into the user's list (they would look like the user's picks and
-undo them): `/etc/xdg/hyprland-mimeapps.list`, which `root/apply.sh` builds from the entries
-themselves (one `entry_defaults` for both: every type Files' `com.marslinux.files.desktop`
-declares, and the video and audio types `mpv.desktop` declares when mpv is installed), names
-Files for folders and the archives it browses. A `[Default Applications]` line of any level
-beats every level's associations for its type, so these win over declaring apps and lose to any
-pick of the user's. Two consequences, both intended: an archive app installed later doesn't take
-archives by declaring them (pick it once), and picking another Files app leaves archives on
-Files. Lines setup.sh seeded into users' lists before stay (no migration).
+undo them): `$MARS_PREFIX/share/applications/hyprland-mimeapps.list`, a data dir's list that the
+package ships and a dev prefix gets from `tools/install` (both made by `tools/mimeapps`, the
+one generator), names Files for folders and the archives it browses, the viewer for the
+pictures and PDFs, mpv (`mpv.desktop`'s video and audio types, read at build time) for video
+and music, and `micro.desktop` for text and the common code and data types (a fixed list
+there: micro's own entry declares `text/html` and none of JSON, YAML or TOML). `/etc/xdg` stays
+the admin's own: it is read above every data dir, and `root/apply.sh` removes the one it once
+wrote there. A `[Default Applications]` line of any level beats every level's associations for
+its type, so these win over declaring apps and lose to any pick of the user's. A type's own
+entry is asked before its ancestors' defaults, so `text/html` and `application/xhtml+xml` stay
+with the browser and `image/svg+xml` with the viewer though they descend from `text/plain` and
+`application/xml`, both micro's. Two consequences, both intended: an archive app installed later
+doesn't take archives by declaring them (pick it once), and picking another Files app leaves
+archives on Files. A default naming an app that isn't installed is skipped, so removing mpv or
+micro in the Store needs no change. Lines setup.sh seeded into users' lists before stay (no
+migration).
 
 ## Default apps (Settings > Apps)
 

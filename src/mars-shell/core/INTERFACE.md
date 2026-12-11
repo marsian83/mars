@@ -307,6 +307,10 @@ unpacking, by `fileops` for an extract job, then with the job's `window`; `phase
 extract from an archive unlocked while browsing doesn't ask again). The `*_shown` kinds are
 display-only; they end when BlueZ says so. The ui shakes on a rising `failed`.
 
+`open.install` (`files`, `mime`, `noun`, `app`, `app_name`, `can_show`): no app opens a file whose
+type has a suggested app (`handlers.open`, `spawn.open`; `noun` is how people say the type, "spreadsheets"; `app` a Store catalog id). Raised only while a ui is connected; owned by `handlers`,
+which removes it on `prompt.cancel`; the ui installs through `store.plan` / `store.run` and then opens the files with `handlers.open {without_offer: true}`. It has no `prompt.answer`.
+
 Polkit rows have one more phase, `touching`: the helper is in Mars's fingerprint step (the
 administrator prompts switch, 3.1o4). `ask` is null and `touch {misses: i}` is set; each
 PAM_ERROR_MSG in it (a no-match or one of pam_fprintd's retry hints, which can't be told apart)
@@ -440,7 +444,9 @@ Glyphs are sent as Nerd Font code points.
   placeholder). A path that doesn't exist is `not_found`. With no default app (or a relative path,
   or text that is no URI) `xdg-open URI` runs as an app, as before, found on PATH past
   `$MARS_PREFIX/lib/mars/shims` (no xdg-open there is `failed`), because the shim there asks this
-  command. The `xdg-open` shim
+  command. A file no app opens whose type has a suggested app (handlers/CONTEXT.md) raises the
+  `open.install` prompt (2.9) instead of showing its folder, while a ui is connected; `without_offer: true`
+  skips that and shows the folder as before. The `xdg-open` shim
   (`$MARS_PREFIX/lib/mars/shims`, first on every app's PATH) sends `spawn.open` for one link or path
   (relative paths made absolute, `XDG_ACTIVATION_TOKEN` as `token`) and runs the xdg-open past
   its own folder when the core is down, answers `not_found`, or the arguments aren't one link or
@@ -1597,6 +1603,11 @@ OnlyShowIn/NotShowIn), except a NoDisplay app the user named as default or added
 - `handlers.open {paths: [s], app?: id, token?, remember?: b, order?}` *acts* → `{launched: [{app,
   count}]}`. Without `app` each path opens with its type's default (as `list` answers), grouped
   per app; types without one fail the whole call with `no_app`, `detail: {mimes: [s]}`.
+  A path whose type has no app but a suggested one (office types, EPUB; handlers/CONTEXT.md)
+  raises the `open.install` prompt (2.9) when a ui is connected: the other
+  paths open, and the answer is `{launched, offered: "APP_ID"}`. A path with neither an app nor a
+  suggestion fails the call with `no_app` and nothing opens. `without_offer: true` turns that
+  off (the call fails with `no_app` as before); `app` set never offers.
   `remember` (only with `app`) puts the app first in `[Added Associations]` for the paths'
   types. Starts it as `spawn.app {desktop_id: ID, files: PATHS}` does (core expands the field codes). `phone://` paths are
   `bad_request` for now; a missing path is `not_found`. Paths whose app is the viewer
@@ -1640,7 +1651,7 @@ OnlyShowIn/NotShowIn), except a NoDisplay app the user named as default or added
   `terminal`: the app (with its `new-…window` action when it has one) goes first in
   `$XDG_CONFIG_HOME/xdg-terminals.list` (and a `{desktop}-xdg-terminals.list` there), its other
   lines kept; not a `TerminalEmulator` → `not_found`. Unknown role → `bad_request`.
-- `spawn.open {uri}` (3.0) asks the same lookup for one path or URI: a file's type, or
+- `spawn.open {uri, without_offer?: b}` (3.0) asks the same lookup for one path or URI: a file's type, or
   `x-scheme-handler/SCHEME` for a link; the default it answers is the app that opens it.
 
 ### 3.1o2 `startup` (Settings > Apps, Open at login)

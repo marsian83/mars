@@ -3,6 +3,7 @@ use std::path::Path;
 use serde_json::json;
 
 use super::commands::Read;
+use super::offer::{Offer, offer_for};
 use super::opening::{NO_APP, type_of};
 use crate::mailbox::CmdError;
 use crate::modules::files::mime;
@@ -26,6 +27,7 @@ pub enum Opening {
         file: String,
         opened_as: String,
         folder: Option<AppOpening>,
+        offer: Option<Offer>,
     },
     UnhandledLink(String),
 }
@@ -92,6 +94,7 @@ fn file_opening(read: &Read, path: String) -> Result<Opening, CmdError> {
     if opened_as == mime::FOLDER {
         return Err(nothing_opens());
     }
+    let offer = offer_for(&read.types, &path, &opened_as);
     let folder = Path::new(&path).parent().ok_or_else(nothing_opens)?;
     let folder = default_app(read, mime::FOLDER).map(|app| AppOpening {
         app,
@@ -101,6 +104,7 @@ fn file_opening(read: &Read, path: String) -> Result<Opening, CmdError> {
         file: path,
         opened_as,
         folder,
+        offer,
     })
 }
 

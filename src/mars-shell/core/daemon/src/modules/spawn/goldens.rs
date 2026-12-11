@@ -208,6 +208,19 @@ fn an_open_keeps_its_uri_and_token_until_the_default_app_is_known() {
         Asked::Open {
             uri: "https://example.org/".into(),
             token: Some("abc".into()),
+            offer: true,
+        }
+    );
+    assert_eq!(
+        planned(
+            "spawn.open",
+            &json!({"uri": "/t/a.docx", "without_offer": true})
+        )
+        .unwrap(),
+        Asked::Open {
+            uri: "/t/a.docx".into(),
+            token: None,
+            offer: false,
         }
     );
 }

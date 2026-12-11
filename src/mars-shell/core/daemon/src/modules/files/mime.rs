@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
+mod documents;
 mod glob;
 mod kind;
 mod loader;
@@ -9,7 +10,7 @@ mod loader;
 use loader::{Match, Pattern};
 
 pub(super) use glob::glob_matches;
-pub(crate) use kind::Kind;
+pub use kind::Kind;
 
 pub const FOLDER: &str = "inode/directory";
 pub(super) const BROKEN_LINK: &str = "inode/symlink";
@@ -100,6 +101,23 @@ impl MimeDb {
             at += 1;
         }
         seen
+    }
+
+    #[must_use]
+    pub fn opening_lineage<'db>(&'db self, mime: &'db str) -> Vec<&'db str> {
+        let lineage = self.lineage(mime);
+        if self.document_kind(mime).is_none() {
+            return lineage;
+        }
+        lineage
+            .into_iter()
+            .filter(|known| !documents::GENERIC_PARENTS.contains(known))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn document_kind(&self, mime: &str) -> Option<Kind> {
+        documents::document_kind(self.canonical(mime))
     }
 
     #[must_use]

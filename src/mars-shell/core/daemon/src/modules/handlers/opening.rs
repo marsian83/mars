@@ -6,6 +6,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::commands::Read;
+use super::offer::{Offer, offer_for};
 use crate::args;
 use crate::mailbox::CmdError;
 use crate::modules::files::mime;
@@ -25,6 +26,7 @@ pub(super) struct OpenRequest {
     pub paths: Vec<String>,
     pub app: Option<String>,
     pub remember: bool,
+    pub offer: bool,
 }
 
 impl OpenRequest {
@@ -57,20 +59,22 @@ impl OpenRequest {
         if remember && app.is_none() {
             return Err(CmdError::bad_request("remember: only with app".into()));
         }
+        let offer = match request.get("without_offer") {
+            None | Some(Value::Null) => true,
+            Some(Value::Bool(without)) => !*without,
+            Some(_) => return Err(CmdError::bad_request("without_offer: true or false".into())),
+        };
         Ok(OpenRequest {
             paths,
             app,
             remember,
+            offer,
         })
     }
 }
 
 pub(super) fn launches(read: &Read, request: OpenRequest) -> Result<Vec<Launch>, CmdError> {
-    let mut typed = Vec::new();
-    for path in request.paths {
-        let mime = type_of(&read.types, &path)?.to_string();
-        typed.push((path, mime));
-    }
+    let typed = typed(read, &request.paths)?;
     if let Some(app) = request.app {
         read.app_opening_files(&app)?;
         if request.remember {
@@ -86,13 +90,71 @@ pub(super) fn launches(read: &Read, request: OpenRequest) -> Result<Vec<Launch>,
         let paths = typed.into_iter().map(|(path, _)| path).collect();
         return Ok(vec![Launch { app, paths }]);
     }
-    by_default_app(read, typed)
+    let sorted = by_default_app(read, typed);
+    if sorted.all_open() {
+        Ok(sorted.launches)
+    } else {
+        Err(sorted.no_app())
+    }
 }
 
-fn by_default_app(read: &Read, typed: Vec<(String, String)>) -> Result<Vec<Launch>, CmdError> {
+#[derive(Debug)]
+pub(super) struct Sorted {
+    pub launches: Vec<Launch>,
+    without_app: Vec<(String, String)>,
+}
+
+impl Sorted {
+    #[must_use]
+    pub(super) fn no_app(&self) -> CmdError {
+        let mut mimes: Vec<&str> = Vec::new();
+        for (_, mime) in &self.without_app {
+            if !mimes.contains(&mime.as_str()) {
+                mimes.push(mime);
+            }
+        }
+        let message = format!("no app opens {}", mimes.join(", "));
+        CmdError::new(NO_APP, message).with_detail(json!({"mimes": mimes}))
+    }
+
+    #[must_use]
+    pub(super) fn all_open(&self) -> bool {
+        self.without_app.is_empty()
+    }
+
+    #[must_use]
+    pub(super) fn offer(&self, types: &MimeDb) -> Option<Offer> {
+        let mut offers = self
+            .without_app
+            .iter()
+            .map(|(path, mime)| offer_for(types, path, mime))
+            .collect::<Option<Vec<Offer>>>()?
+            .into_iter();
+        let mut first = offers.next()?;
+        for offer in offers {
+            if offer.app == first.app {
+                first.files.extend(offer.files);
+            }
+        }
+        Some(first)
+    }
+}
+
+pub(super) fn sorted(read: &Read, paths: &[String]) -> Result<Sorted, CmdError> {
+    Ok(by_default_app(read, typed(read, paths)?))
+}
+
+fn typed(read: &Read, paths: &[String]) -> Result<Vec<(String, String)>, CmdError> {
+    paths
+        .iter()
+        .map(|path| Ok((path.clone(), type_of(&read.types, path)?.to_string())))
+        .collect()
+}
+
+fn by_default_app(read: &Read, typed: Vec<(String, String)>) -> Sorted {
     let mut defaults: HashMap<String, (String, Option<String>)> = HashMap::new();
     let mut launches: Vec<Launch> = Vec::new();
-    let mut without_app: Vec<String> = Vec::new();
+    let mut without_app: Vec<(String, String)> = Vec::new();
     for (path, mime) in typed {
         let (opened_as, default) = defaults
             .entry(mime)
@@ -102,9 +164,7 @@ fn by_default_app(read: &Read, typed: Vec<(String, String)>) -> Result<Vec<Launc
             })
             .clone();
         let Some(app) = default else {
-            if !without_app.contains(&opened_as) {
-                without_app.push(opened_as);
-            }
+            without_app.push((path, opened_as));
             continue;
         };
         match launches.iter_mut().find(|launch| launch.app == app) {
@@ -115,11 +175,10 @@ fn by_default_app(read: &Read, typed: Vec<(String, String)>) -> Result<Vec<Launc
             }),
         }
     }
-    if !without_app.is_empty() {
-        let message = format!("no app opens {}", without_app.join(", "));
-        return Err(CmdError::new(NO_APP, message).with_detail(json!({"mimes": without_app})));
+    Sorted {
+        launches,
+        without_app,
     }
-    Ok(launches)
 }
 
 pub(super) fn type_of<'db>(types: &'db MimeDb, path: &str) -> Result<&'db str, CmdError> {

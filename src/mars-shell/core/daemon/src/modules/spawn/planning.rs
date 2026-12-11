@@ -25,7 +25,8 @@ pub(super) fn plan(verb: &str, args: &Value, shell: ShellOf) -> Result<Asked, Cm
             let uri = args
                 .non_empty_text("uri")?
                 .ok_or_else(|| CmdError::bad_request("uri: a string".into()))?;
-            return Ok(Asked::Open { uri, token });
+            let offer = !args.flag("without_offer")?;
+            return Ok(Asked::Open { uri, token, offer });
         }
         "spawn.adopt" => {
             return Ok(Asked::Adopt(Adoption {

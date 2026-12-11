@@ -123,7 +123,7 @@ impl Associations<'_> {
     pub(super) fn choices(&self, mime: &str) -> Choices {
         let mut blocked = HashSet::new();
         let mut choices = Choices::default();
-        for (at, mime) in self.types.lineage(mime).into_iter().enumerate() {
+        for (at, mime) in self.types.opening_lineage(mime).into_iter().enumerate() {
             let named_defaults = self.listed(Group::Defaults, mime);
             let associated = self.associated(mime, &mut blocked);
             if choices.default.is_none() {

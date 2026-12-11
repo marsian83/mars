@@ -4,7 +4,7 @@ use super::request::{Program, Request, Started};
 use super::starting::start_all;
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
-use crate::modules::handlers::{self, AppOpening, Opening};
+use crate::modules::handlers::{self, AppOpening, Fallback, Opening};
 use crate::util;
 use crate::util::file_manager::{self, ShowError};
 use crate::util::xdg;
@@ -13,7 +13,12 @@ const XDG_OPEN: &str = "xdg-open";
 const OLD_SHIMS: &str = ".local/share/mars/shims";
 pub(super) const SHIM_GUARD: &str = "MARS_XDG_OPEN_GUARD";
 
-pub(super) async fn open(hub: &Hub, uri: String, token: Option<String>) -> Result<(), CmdError> {
+pub(super) async fn open(
+    hub: &Hub,
+    uri: String,
+    token: Option<String>,
+    offer: bool,
+) -> Result<(), CmdError> {
     let opening = tokio::task::spawn_blocking(move || handlers::default_opening(&uri))
         .await
         .map_err(|error| CmdError::new("failed", error.to_string()))??;
@@ -23,7 +28,14 @@ pub(super) async fn open(hub: &Hub, uri: String, token: Option<String>) -> Resul
             file,
             opened_as,
             folder,
+            offer: suggested,
         } => {
+            if offer
+                && let Some(suggested) = suggested
+                && handlers::raise_install_offer(hub, &suggested, Fallback::ShowInFolder)
+            {
+                return Ok(());
+            }
             let shown_by = file_manager::bus_name(hub.profile());
             match file_manager::show_item(shown_by, Path::new(&file), token.as_deref()).await {
                 Ok(()) => return Ok(()),
