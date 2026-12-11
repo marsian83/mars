@@ -6,6 +6,7 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use super::super::pw::Model;
+use super::lineages::Lineages;
 use super::look::{self, Look};
 use super::microphones;
 use super::reading::{self, Reading};
@@ -14,6 +15,7 @@ use crate::util::viewers::{Moment, UseBoard};
 #[derive(Default)]
 pub(in super::super) struct InUseWatch {
     readings: Vec<Reading>,
+    lineages: Lineages,
     board: UseBoard,
     listed_readers: Vec<u32>,
     looking: JoinSet<Look>,
@@ -26,6 +28,7 @@ impl InUseWatch {
         if readings == self.readings {
             return;
         }
+        self.lineages.follow(&readings);
         self.readings = readings;
         if self.readings.is_empty() {
             return self.nothing_read();
@@ -37,7 +40,9 @@ impl InUseWatch {
     }
 
     fn look(&mut self) {
-        self.looking.spawn(look::look(self.readings.clone()));
+        let lineages = self.lineages.by_pid().clone();
+        self.looking
+            .spawn(look::look(self.readings.clone(), lineages));
     }
 
     fn nothing_read(&mut self) {

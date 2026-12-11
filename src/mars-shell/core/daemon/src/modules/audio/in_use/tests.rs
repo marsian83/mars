@@ -1,10 +1,13 @@
 use std::collections::HashMap;
+use std::process;
+use std::process::Command;
 
 use super::super::pw::{Client, Link, Model, Node};
+use super::lineages::Lineages;
 use super::microphones::{all_muted, microphones};
 use super::reading::{Reading, readings};
 use super::who::{Facts, Who, who};
-use crate::util::process_stat::Ancestor;
+use crate::util::process_stat::{self, Ancestor};
 
 const RUNNING: i32 = 3;
 const SUSPENDED: i32 = 1;
@@ -160,6 +163,28 @@ fn properties_an_app_sets_on_its_stream_hide_nothing() {
 fn a_process_below_a_mars_unit_is_its_own_unless_the_pid_was_reused() {
     assert_eq!(who(&reading_by(701), &facts()), Who::Own);
     assert_eq!(who(&reading_by(702), &facts()), Who::Process(702));
+}
+
+#[test]
+fn a_mars_reader_that_ends_before_it_is_looked_up_is_still_mars_own() {
+    let mut reader = Command::new("sleep").arg("60").spawn().unwrap();
+    let reading = reading_by(reader.id());
+    let mut lineages = Lineages::default();
+    lineages.follow(std::slice::from_ref(&reading));
+    reader.kill().unwrap();
+    reader.wait().unwrap();
+    lineages.follow(std::slice::from_ref(&reading));
+    assert!(process_stat::lineage(reader.id()).is_empty());
+    let mars_daemon = process::id();
+    let started = process_stat::of(mars_daemon).unwrap().started;
+    let facts = Facts {
+        own: vec![ancestor(mars_daemon, started)],
+        lineages: lineages.by_pid().clone(),
+        ..Facts::default()
+    };
+    assert_eq!(who(&reading, &facts), Who::Own);
+    lineages.follow(&[]);
+    assert!(lineages.by_pid().is_empty());
 }
 
 #[test]

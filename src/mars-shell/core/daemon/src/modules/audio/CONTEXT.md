@@ -79,9 +79,10 @@ The rule, by identity only, as capture/CONTEXT.md does for the screen:
   a unit that doesn't answer in time hides nothing (its readers show, and pulse apps show as
   pipewire-pulse when that one is late), and costs only itself.
 - Zero idle cost: the readings are worked out from the model after each message from PipeWire;
-  the MainPIDs and lineages are looked up only when that set changes and isn't empty, as a task
-  (one at a time, the next after it if the set changed meanwhile), so D-Bus never holds up the
-  module.
+  a reader's lineage is read from /proc the moment it is first seen and kept while it reads, so
+  a recorder gone before the lookup (a quick tap of the dictation key) is still Mars's own. The
+  MainPIDs are looked up only when that set changes and isn't empty, as a task (one at a time,
+  the next after it if the set changed meanwhile), so D-Bus never holds up the module.
 - `muted` is true only when every microphone a listed, live reader reads from is muted (the
   shown mute, as the Sound panel shows it); with no listed reader, the default input's mute.
   An app the Sound panel sent to another microphone (`audio.route`) reads that one, so the

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use tokio::task::{self, JoinSet};
@@ -30,8 +31,8 @@ pub(super) struct Look {
     pub listed_readers: Vec<u32>,
 }
 
-pub(super) async fn look(readings: Vec<Reading>) -> Look {
-    let facts = facts(&readings).await;
+pub(super) async fn look(readings: Vec<Reading>, lineages: HashMap<u32, Vec<Ancestor>>) -> Look {
+    let facts = facts(lineages).await;
     let mut look = Look::default();
     for reading in &readings {
         let Some(viewer) = who::viewer_of(who::who(reading, &facts)).await else {
@@ -48,21 +49,12 @@ pub(super) async fn look(readings: Vec<Reading>) -> Look {
     look
 }
 
-async fn facts(readings: &[Reading]) -> Facts {
-    let mains = main_pids().await;
-    let clients: Vec<u32> = readings
-        .iter()
-        .filter_map(|reading| reading.client_pid)
-        .filter(|pid| Some(*pid) != mains.pulse)
-        .collect();
-    let MainPids { pulse, own } = mains;
+async fn facts(lineages: HashMap<u32, Vec<Ancestor>>) -> Facts {
+    let MainPids { pulse, own } = main_pids().await;
     task::spawn_blocking(move || Facts {
         pulse,
         own: own.into_iter().filter_map(started).collect(),
-        lineages: clients
-            .into_iter()
-            .map(|pid| (pid, process_stat::lineage(pid)))
-            .collect(),
+        lineages,
     })
     .await
     .expect("reading /proc never panics")
