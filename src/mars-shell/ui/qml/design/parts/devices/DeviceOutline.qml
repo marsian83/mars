@@ -19,8 +19,7 @@ Item {
     readonly property var cutouts: shape && !mark ? shape.cutouts ?? [] : []
     readonly property var folds: shape && !mark ? shape.folds ?? [] : []
     readonly property list<string> colours: face && !mark ? face.colours ?? [] : []
-    readonly property string picture: face && !mark ? face.picture ?? "" : ""
-    readonly property bool painted: colours.length > 0 || picture !== ""
+    readonly property bool painted: colours.length > 0
     readonly property rect drawn: Qt.rect(body.x, body.y, body.width, body.height)
 
     Item {
@@ -31,26 +30,23 @@ Item {
 
         RoundedBox {
             anchors.fill: parent
-            visible: !outline.mark
+            visible: !outline.mark && !outline.painted
             topLeftRadius: outline.corners[0]
             topRightRadius: outline.corners[1]
             bottomRightRadius: outline.corners[2]
             bottomLeftRadius: outline.corners[3]
-            color: outline.colours.length > 0 ? outline.colours[0] : Theme.bgAlt
-            gradient: outline.colours.length > 1 ? wash : null
-            Gradient {
-                id: wash
-                GradientStop { position: 0; color: outline.colours[0] ?? Theme.bgAlt }
-                GradientStop { position: 1; color: outline.colours[outline.colours.length - 1] ?? Theme.bgAlt }
-            }
+            color: Theme.bgAlt
         }
 
-        RecolouredPicture {
+        ShaderEffect {
             anchors.fill: parent
-            visible: outline.picture !== ""
-            source: outline.picture !== "" ? "file://" + outline.picture : ""
-            radius: outline.corner
-            bare: true
+            visible: outline.painted
+            property size size: Qt.size(width, height)
+            property vector4d corners: Qt.vector4d(outline.corners[0], outline.corners[1], outline.corners[2], outline.corners[3])
+            property color base: outline.colours[0] ?? "transparent"
+            property color second: outline.colours[1] ?? base
+            property color third: outline.colours[2] ?? second
+            fragmentShader: "qrc:/shaders/aurora.frag.qsb"
         }
 
         RoundedBox {

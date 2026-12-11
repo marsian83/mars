@@ -87,6 +87,11 @@ batch's z order, so a material's vertex shader uses locations 0-6 only.
   orange, yellow, green, teal, accent_dim, purple and red at 0, .12, .25, .42, .58, .75, .9, 1.
 - `cornermarks.frag`: the brackets: corners of radius min(16, half a side), arms
   max(r, min(34, side / 2.5)), a 4.5 px line with round ends.
+- `aurora.frag`: a device's face (`DeviceOutline`): `base` lighter at the top, a darker pool of
+  it low left, `second` low right, `third` (lightened) top left; each pool fades linearly to
+  nothing at 70-75% of its ellipse, in the body's own fractions, so the look stretches with the
+  device's aspect. Clipped to the body by `roundedBox`, each quarter with its own `corners`
+  radius (x top left, then clockwise).
 - `wash.frag`: six radial gradients (stops 1, 0.45 at half, 0 at the
   edge) over each other, centres drifting 0.025 of the screen with sin/cos of `time`.
 - `recolour.frag`: the wallpaper recolour, the same formula as core's `mars-recolour` (one

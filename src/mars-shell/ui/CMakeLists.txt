@@ -232,6 +232,7 @@ qt_add_shaders(mars-ui "shaders"
         shaders/spotlight.frag
         shaders/cornermarks.frag
         shaders/wash.frag
+        shaders/aurora.frag
         shaders/picture.vert
         shaders/picture.frag
         shaders/roundedbox.vert

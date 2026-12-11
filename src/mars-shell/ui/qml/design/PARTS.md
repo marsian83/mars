@@ -158,10 +158,10 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
   in the box, so a turned phone lies on its side everywhere. With no record (a device that
   never told its screen, a pairing app too old to send one) it is `Tokens.deviceAspect`, the
   only fallback. Callers never pick an orientation or an aspect, and never by phone or tablet.
-- The `face` picture is the device's whole wallpaper, uncropped (src/mars-link/app/CONTEXT.md),
-  so it is cover-cropped into the body however the body is turned, never rotated: the device
-  itself re-crops its wallpaper when turned, it doesn't spin it. Colours make a wash under it;
-  a label then sits on a scrim. `mark` draws only an ink stroke (no face, holes or folds).
+- The `face` is the device's wallpaper colours (up to three, src/mars-link/app/CONTEXT.md), drawn
+  as `aurora.frag`: the first as the ground, the others as soft pools of light on it, so a device
+  reads as a lit screen without a picture of the wallpaper, and a label on it sits on a scrim.
+  No colours: a plain `bgAlt` body. `mark` draws only an ink stroke (no face, holes or folds).
 - `DevicePortrait` puts one in a filled tile with a status mark (spinner, check, red cross or
   exclamation, popping on POP).
 - `LookRings` (behind a device picture, sized to `DeviceOutline.drawn`, its `corners`): thin
