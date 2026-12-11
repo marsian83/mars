@@ -455,14 +455,14 @@ shell_src=(src/mars-shell/Makefile src/mars-shell/core/Cargo.toml src/mars-shell
   src/mars-shell/core/proto src/mars-shell/core/daemon/src src/mars-shell/core/ctl
   src/mars-shell/core/kit src/mars-shell/core/modules
   src/mars-shell/core/picture src/mars-shell/core/recolour src/mars-shell/core/depth
-  src/mars-shell/core/cleanup
+  src/mars-shell/core/cleanup src/mars-shell/core/pinentry
   src/mars-shell/core/store
   src/mars-shell/core/storecat src/mars-shell/core/fetch src/mars-shell/core/textmatch
   src/mars-shell/core/collections
   src/mars-shell/ui/CMakeLists.txt src/mars-shell/ui/feels.json src/mars-shell/ui/src src/mars-shell/ui/calculator
   src/mars-shell/ui/qml src/mars-shell/ui/shaders)
 shell_built=1
-for name in mars-ui mars-core mars-recolour mars-depth mars-cleanup mars-store; do
+for name in mars-ui mars-core mars-recolour mars-depth mars-cleanup mars-pinentry mars-store; do
   [ -x "$MARS_PREFIX/bin/$name" ] || shell_built=0
 done
 if changed mars-shell-src "${shell_src[@]}" || [ $shell_built = 0 ]; then
@@ -953,7 +953,7 @@ retire() {
   return 0
 }
 if session_on_prefix; then
-  for name in mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-store mars-ui \
+  for name in mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-pinentry mars-store mars-ui \
     mars-shell-send mars-nightlight mars-caret mars-inbox; do
     retire ~/.local/bin/$name "$MARS_PREFIX/bin/$name"
   done

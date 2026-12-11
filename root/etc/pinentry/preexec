@@ -1,9 +1,19 @@
-# Sourced by /usr/bin/pinentry (root/apply.sh installs this). On a screen it would pick
-# pinentry-gnome3, which needs gcr's system prompter; on Mars that name is mars-core's, which
-# answers only gnome-keyring, so gnome3 would fall back to curses and fail with no terminal.
+# Sourced by /usr/bin/pinentry (root/apply.sh installs this). On a screen GnuPG asks through
+# mars-pinentry, which comes back here with MARS_PINENTRY_FELL_BACK when the shell can't ask. Root
+# never runs it, nor one in home that another user owns: under sudo -E, HOME is still the
+# caller's. Without it, qt or gtk, since /usr/bin/pinentry would pick pinentry-gnome3, which needs
+# gcr's system prompter; on Mars that name is mars-core's, which answers only gnome-keyring, so
+# gnome3 would fall back to curses and fail with no terminal.
 # A user's own ~/.config/pinentry/preexec runs first, and a pinentry-program in
 # gpg-agent.conf never comes here.
 if [[ -n "$DISPLAY" || "$XDG_SESSION_TYPE" == "wayland" ]]; then
+	if [[ -z $MARS_PINENTRY_FELL_BACK ]] && ((EUID != 0)); then
+		for mars_pinentry in "$HOME/.local/share/mars/dev/bin/mars-pinentry" "$HOME/.local/bin/mars-pinentry" /usr/bin/mars-pinentry; do
+			[[ -f $mars_pinentry && -x $mars_pinentry ]] || continue
+			[[ -O $mars_pinentry || $mars_pinentry == /usr/* ]] || continue
+			exec "$mars_pinentry" "$@"
+		done
+	fi
 	for backend in qt gtk; do
 		lddout=$(ldd "/usr/bin/pinentry-$backend" 2>/dev/null) || continue
 		[[ "$lddout" == *'not found'* ]] && continue

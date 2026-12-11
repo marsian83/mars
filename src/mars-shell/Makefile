@@ -3,7 +3,7 @@ DESTDIR          ?=
 CACHE             = $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/mars
 CARGO_TARGET_DIR ?= $(CACHE)/shell-core-target
 UI_BUILD          = $(CACHE)/shell-ui-build
-CORE_BINARIES     = mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-store
+CORE_BINARIES     = mars-core mars-core-ctl mars-recolour mars-depth mars-cleanup mars-pinentry mars-store
 BIN_DIR           = $(DESTDIR)$(PREFIX)/bin
 SHARE_DIR         = $(DESTDIR)$(PREFIX)/share/mars
 

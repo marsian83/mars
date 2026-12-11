@@ -535,7 +535,7 @@ if [ "$mode" = check ]; then
   [ -n "$wallpapers" ] && pending+=("$default_wallpapers (each theme's first wallpaper)")
   changed root/etc/xdg/fastfetch/config.jsonc && pending+=("/etc/xdg/fastfetch/config.jsonc (fastfetch shows the Mars logo)")
   changed root/etc/xdg/xdg-terminals.list && pending+=("/etc/xdg/xdg-terminals.list (Ghostty is the terminal until one is chosen)")
-  changed root/etc/pinentry/preexec && pending+=("/etc/pinentry/preexec (GnuPG asks for passphrases and PINs in pinentry-qt)")
+  changed root/etc/pinentry/preexec && pending+=("/etc/pinentry/preexec (GnuPG asks for passphrases and PINs in the shell's own sheet)")
   mapfile -t -O ${#pending[@]} pending < <(root/etc/mars/sbctl-home check $sbctl_conf)
   snapper_limits_pending && pending+=("$snapper_conf: ${snapper_limits[*]} (how many undo points are kept, fewer when the disk runs short)")
   mimeapps_changed && pending+=("$mimeapps_dest (Files opens folders and archives, the viewer pictures and PDFs, mpv video and music, until other apps are chosen)")
@@ -805,8 +805,8 @@ changed root/etc/xdg/fastfetch/config.jsonc &&
 # The terminal xdg-terminal-exec picks until Settings > Apps writes the user's own list
 changed root/etc/xdg/xdg-terminals.list &&
   install -Dm644 root/etc/xdg/xdg-terminals.list /etc/xdg/xdg-terminals.list
-# GnuPG's pinentry on a screen: qt, then gtk (gnome3 needs gcr's prompter, which mars-core keeps
-# for gnome-keyring)
+# GnuPG's pinentry on a screen: mars-pinentry, then qt, then gtk (gnome3 needs gcr's prompter,
+# which mars-core keeps for gnome-keyring)
 changed root/etc/pinentry/preexec &&
   install -Dm644 root/etc/pinentry/preexec /etc/pinentry/preexec
 mimeapps_changed && mimeapps_wanted | install -Dm644 /dev/stdin $mimeapps_dest
