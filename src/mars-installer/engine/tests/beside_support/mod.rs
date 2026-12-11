@@ -473,7 +473,7 @@ impl Rig {
             "Windows\nhiberfil.sys\n",
         );
         self.runner.reply(
-            &format!("/usr/bin/bash -c {PEEK_SCRIPT} bash {device}"),
+            &format!("/usr/bin/bash -c {PEEK_SCRIPT} bash {device} /usr/bin/ntfscat /usr/bin/head"),
             0,
             head,
         );
@@ -688,8 +688,7 @@ pub(crate) fn partition_node(work: &Path, disk_name: &str, number: u32, partuuid
     symlink(&in_devices, class.join(&name)).unwrap();
 }
 
-const PEEK_SCRIPT: &str =
-    r#"/usr/bin/ntfscat -- "$1" /hiberfil.sys 2>/dev/null | /usr/bin/head -c 4096"#;
+const PEEK_SCRIPT: &str = r#""$2" -- "$1" /hiberfil.sys 2>/dev/null | "$3" -c 4096"#;
 
 pub(crate) fn hiberfil_head(magic: &str) -> String {
     format!("{magic}{}", "\0".repeat(4096 - magic.len()))

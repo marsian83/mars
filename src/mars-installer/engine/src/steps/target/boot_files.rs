@@ -331,11 +331,15 @@ mod tests {
         assert_ne!(loader_conf(&shared), loader_conf(&EspPlace::Ours));
     }
 
+    const MARS_UNDO: &str = include_str!("../../../../../mars-undo/mars-undo");
+
     #[test]
     fn the_main_entry_is_what_mars_undo_writes_again() {
-        assert_eq!(
-            main_entry(),
-            "title Mars\nsort-key mars-1\nuki /EFI/mars/mars.efi\n"
-        );
+        let printed = MARS_UNDO
+            .lines()
+            .find_map(|line| line.strip_prefix("main_entry_text() { printf '"))
+            .and_then(|rest| rest.split_once('\'').map(|(format, _)| format))
+            .expect("mars-undo prints its main entry with printf");
+        assert_eq!(main_entry(), printed.replace("\\n", "\n"));
     }
 }

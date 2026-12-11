@@ -312,7 +312,11 @@ impl ApplyRun {
     fn password_call_key(&self) -> String {
         let password = LockedBytes::copy_of(b"alice:hunter2\n").unwrap();
         self.target()
-            .chrooted_write("/usr/bin/sh", &["-c", "exec /usr/bin/chpasswd <&3"], ANY)
+            .chrooted_write(
+                "/usr/bin/sh",
+                &["-c", r#"exec "$1" <&3"#, "sh", "/usr/bin/chpasswd"],
+                ANY,
+            )
             .with_secret(ChildFd::Three, SecretKind::AccountPassword, &password)
             .script_key()
     }
@@ -337,7 +341,10 @@ impl ApplyRun {
                     "alice",
                 ],
             ),
-            chrooted("/usr/bin/sh", &["-c", "exec /usr/bin/chpasswd <&3"]),
+            chrooted(
+                "/usr/bin/sh",
+                &["-c", r#"exec "$1" <&3"#, "sh", "/usr/bin/chpasswd"],
+            ),
             chrooted("/usr/bin/passwd", &["--lock", "root"]),
             chrooted(
                 "/usr/bin/findmnt",

@@ -31,6 +31,7 @@ use super::target::swap;
 use super::target::system_files;
 use super::tool;
 use crate::devices::Devices;
+use crate::runner::CHPASSWD;
 use crate::runner::ChildFd;
 use crate::runner::FINDMNT;
 use crate::runner::LOCALE_GEN;
@@ -43,7 +44,7 @@ use crate::runner::USERADD;
 use crate::runner::USERDEL;
 use crate::runner::USERMOD;
 
-const CHPASSWD_FROM_FD_3: &str = "exec /usr/bin/chpasswd <&3";
+const CHPASSWD_FROM_FD_3: &str = r#"exec "$1" <&3"#;
 const MEMINFO: &str = "/proc/meminfo";
 const QUICK: Duration = Duration::from_mins(1);
 const LOCALE_GEN_TIMEOUT: Duration = Duration::from_mins(5);
@@ -256,7 +257,7 @@ async fn set_password<R: Runner>(
     drop(chpasswd_input);
     let call = files
         .system
-        .chrooted_write(SH, &["-c", CHPASSWD_FROM_FD_3], QUICK)
+        .chrooted_write(SH, &["-c", CHPASSWD_FROM_FD_3, "sh", CHPASSWD], QUICK)
         .with_secret(ChildFd::Three, SecretKind::AccountPassword, &password_line);
     tool::succeeded(runner, &call, files.effect).await?;
     Ok(())

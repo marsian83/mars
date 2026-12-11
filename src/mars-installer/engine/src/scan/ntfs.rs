@@ -7,14 +7,15 @@ use super::tool_text::first_number;
 use super::tool_text::run_bytes;
 use super::tool_text::value_after;
 use crate::runner::BASH;
+use crate::runner::HEAD;
+use crate::runner::NTFSCAT;
 use crate::runner::NTFSINFO;
 use crate::runner::NTFSLS;
 use crate::runner::NTFSRESIZE;
 use crate::runner::Runner;
 use crate::runner::ToolCall;
 
-const PEEK_SCRIPT: &str =
-    r#"/usr/bin/ntfscat -- "$1" /hiberfil.sys 2>/dev/null | /usr/bin/head -c 4096"#;
+const PEEK_SCRIPT: &str = r#""$2" -- "$1" /hiberfil.sys 2>/dev/null | "$3" -c 4096"#;
 const NTFS_TIMEOUT: Duration = Duration::from_mins(5);
 const PEEK_BYTES: usize = 4096;
 const DIRTY_BIT: u64 = 0x1;
@@ -133,7 +134,11 @@ async fn read_hiberfil<R: Runner>(runner: &R, device: &str) -> Hiberfil {
     if !listed {
         return Hiberfil::Absent;
     }
-    let peek = ToolCall::new(BASH, &["-c", PEEK_SCRIPT, "bash", device], NTFS_TIMEOUT);
+    let peek = ToolCall::new(
+        BASH,
+        &["-c", PEEK_SCRIPT, "bash", device, NTFSCAT, HEAD],
+        NTFS_TIMEOUT,
+    );
     match run_bytes(runner, &peek).await {
         Some(Ran {
             exit_code: 0,
