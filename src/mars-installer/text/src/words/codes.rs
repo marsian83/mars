@@ -445,12 +445,12 @@ pub(crate) fn job_done(job: RepairJob) -> &'static str {
 #[must_use]
 pub(crate) fn job_done_line(job: RepairJob) -> &'static str {
     match job {
-        RepairJob::FixStartup => "Take out the USB stick, then restart.",
+        RepairJob::FixStartup => "Restart, then take out the USB stick when the screen goes dark.",
         RepairJob::UndoToSnapshot => {
-            "It happens the next time this computer starts. Take out the USB stick, then restart."
+            "It happens the next time this computer starts. Restart, then take out the USB stick when the screen goes dark."
         }
         RepairJob::ReinstallKeepFiles => {
-            "Your files and accounts are where they were. Take out the USB stick, then restart."
+            "Your files and accounts are where they were. Restart, then take out the USB stick when the screen goes dark."
         }
     }
 }

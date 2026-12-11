@@ -414,9 +414,9 @@ pub(crate) mod finish {
     #[must_use]
     pub(crate) fn ready_line(encrypted: bool) -> &'static str {
         if encrypted {
-            "Take out the USB stick, then restart. At start, type your disk passphrase."
+            "Restart, then take out the USB stick when the screen goes dark. At start, type your disk passphrase."
         } else {
-            "Take out the USB stick, then restart."
+            "Restart, then take out the USB stick when the screen goes dark."
         }
     }
 

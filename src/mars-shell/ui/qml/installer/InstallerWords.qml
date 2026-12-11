@@ -269,8 +269,8 @@ QtObject {
     readonly property var finish: ({
         waiting: "Setting up Mars…",
         ready: "Mars is ready",
-        readyLine: encrypted => encrypted ? "Take out the USB stick, then restart. At start, type your disk passphrase."
-                                          : "Take out the USB stick, then restart.",
+        readyLine: encrypted => encrypted ? "Restart, then take out the USB stick when the screen goes dark. At start, type your disk passphrase."
+                                          : "Restart, then take out the USB stick when the screen goes dark.",
         took: "Installed in",
         checked: "Checked",
         checks: "Start-up entry, boot image, disk lock",

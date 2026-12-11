@@ -179,9 +179,9 @@ QtObject {
             reinstall_keep_files: "Mars is reinstalled"
         },
         doneLines: {
-            fix_startup: "Take out the USB stick, then restart.",
-            undo_to_snapshot: "It happens the next time this computer starts. Take out the USB stick, then restart.",
-            reinstall_keep_files: "Your files and accounts are where they were. Take out the USB stick, then restart."
+            fix_startup: "Restart, then take out the USB stick when the screen goes dark.",
+            undo_to_snapshot: "It happens the next time this computer starts. Restart, then take out the USB stick when the screen goes dark.",
+            reinstall_keep_files: "Your files and accounts are where they were. Restart, then take out the USB stick when the screen goes dark."
         },
         failed: {
             fix_startup: "Couldn't fix start-up",
