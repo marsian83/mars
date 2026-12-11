@@ -72,7 +72,7 @@ once; the daemon forwards only frames from a device it has started (wanted on).
 
 - `Cameras() -> a(ssssas)`: one row per linked device whose app told lenses, and one per withheld
   paired device (lens "" and no lenses while it isn't linked or told none): key, state, detail,
-  lens (the chosen one, else back, else the first), lenses. A paired device with no row is
+  lens (the chosen one, else front, else the first), lenses. A paired device with no row is
   offered. State: `withheld` (the user turned the device's camera off here: not offered), `off` (no feed: the camera service isn't running,
   or `--state` without a test feed; detail says which), `allow`, `denied`, `busy` (as the device
   tells, with a sentence), `starting` (wanted, no frame yet), `on` (frames arriving), `ready`.

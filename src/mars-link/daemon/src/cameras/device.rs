@@ -28,7 +28,7 @@ impl CameraRow {
     }
 }
 
-const PREFERRED_LENS: &str = "back";
+const PREFERRED_LENS: &str = "front";
 const OFF: &str = "off";
 const READY: &str = "ready";
 const STARTING: &str = "starting";
@@ -194,10 +194,10 @@ mod tests {
     }
 
     #[test]
-    fn the_back_lens_is_the_default_and_a_choice_it_lacks_is_passed_over() {
-        let both = device("idle", &["front", "back"]);
-        assert_eq!(both.lens_for(None), "back");
-        assert_eq!(both.lens_for(Some(&"front".to_owned())), "front");
+    fn the_front_lens_is_the_default_and_a_choice_it_lacks_is_passed_over() {
+        let both = device("idle", &["back", "front"]);
+        assert_eq!(both.lens_for(None), "front");
+        assert_eq!(both.lens_for(Some(&"back".to_owned())), "back");
         let front = device("idle", &["front"]);
         assert_eq!(front.lens_for(Some(&"back".to_owned())), "front");
         assert!(!device("idle", &[]).offerable());

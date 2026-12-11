@@ -207,10 +207,10 @@ fn row(key: &str, state: &str, lens: &str) -> CameraRow {
     (key, state, String::new(), lens, lenses())
 }
 
-async fn choose_the_front_lens(proxy: &Proxy<'_>, key: &str) {
-    let _: () = proxy.call("SetCameraLens", &(key, "front")).await.unwrap();
-    let front = row(key, "ready", "front");
-    cameras_once(proxy, |rows| rows == [front.clone()]).await;
+async fn choose_the_back_lens(proxy: &Proxy<'_>, key: &str) {
+    let _: () = proxy.call("SetCameraLens", &(key, "back")).await.unwrap();
+    let back = row(key, "ready", "back");
+    cameras_once(proxy, |rows| rows == [back.clone()]).await;
     let refused = proxy
         .call::<_, _, ()>("SetCameraLens", &(key, "side"))
         .await;
@@ -229,7 +229,7 @@ async fn withhold_and_offer_again(proxy: &Proxy<'_>, monitor: &mut Monitor, devi
         .await
         .unwrap();
     assert_eq!(monitor.heard().await, ToMonitor::Gone { key: key.clone() });
-    let withheld = row(&key, "withheld", "front");
+    let withheld = row(&key, "withheld", "back");
     cameras_once(proxy, |rows| rows == [withheld.clone()]).await;
     let _: () = proxy.call("SetCameraOffered", &(&key, true)).await.unwrap();
     let offer = ToMonitor::Offer {
@@ -238,7 +238,7 @@ async fn withhold_and_offer_again(proxy: &Proxy<'_>, monitor: &mut Monitor, devi
         lenses: lenses(),
     };
     assert_eq!(monitor.heard().await, offer);
-    let ready = row(&key, "ready", "front");
+    let ready = row(&key, "ready", "back");
     cameras_once(proxy, |rows| rows == [ready.clone()]).await;
 }
 
@@ -340,7 +340,10 @@ async fn start_streaming(rig: &mut Rig, monitor: &mut Monitor) {
     tell_state(&mut rig.device, "idle").await;
     assert_eq!(monitor.heard().await, offer(&key));
     monitor.tell(FromMonitor::Want { on: true, key }).await;
-    assert_eq!(rig.device.packet("mars.camera.start").await["lens"], "back");
+    assert_eq!(
+        rig.device.packet("mars.camera.start").await["lens"],
+        "front"
+    );
     tell_state(&mut rig.device, "streaming").await;
 }
 
@@ -366,7 +369,10 @@ async fn a_camera_withheld_while_it_streams_stops_and_starts_only_on_a_new_want(
     let kinds = rig.device.kinds_before_capabilities().await;
     assert!(!kinds.iter().any(|kind| kind == "mars.camera.start"));
     monitor.tell(FromMonitor::Want { on: true, key }).await;
-    assert_eq!(rig.device.packet("mars.camera.start").await["lens"], "back");
+    assert_eq!(
+        rig.device.packet("mars.camera.start").await["lens"],
+        "front"
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -443,16 +449,16 @@ async fn a_phone_camera_reaches_the_monitor_only_while_it_is_wanted() {
         lenses: lenses(),
     };
     assert_eq!(monitor.heard().await, offer);
-    let ready = row(&key, "ready", "back");
+    let ready = row(&key, "ready", "front");
     cameras_once(&proxy, |rows| rows == [ready.clone()]).await;
-    choose_the_front_lens(&proxy, &key).await;
+    choose_the_back_lens(&proxy, &key).await;
 
     let (on, key) = (true, key.clone());
     monitor.tell(FromMonitor::Want { on, key }).await;
     let start = device.packet("mars.camera.start").await;
     assert_eq!(
         start,
-        json!({"lens": "front", "width": 1920, "height": 1080, "fps": 30})
+        json!({"lens": "back", "width": 1920, "height": 1080, "fps": 30})
     );
     cameras_once(&proxy, |rows| rows[0].1 == "starting").await;
     tell_state(&mut device, "streaming").await;
@@ -464,7 +470,7 @@ async fn a_phone_camera_reaches_the_monitor_only_while_it_is_wanted() {
     let (on, key) = (false, device.key.clone());
     monitor.tell(FromMonitor::Want { on, key }).await;
     assert_eq!(device.packet("mars.camera.stop").await, json!({}));
-    let ready = row(&device.key, "ready", "front");
+    let ready = row(&device.key, "ready", "back");
     cameras_once(&proxy, |rows| rows == [ready.clone()]).await;
     withhold_and_offer_again(&proxy, &mut monitor, &device).await;
 
