@@ -1,11 +1,11 @@
 mod asks;
 mod icons;
 mod note;
+mod replies;
 mod server;
 mod shown;
 
 use std::collections::HashSet;
-use std::env;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,6 +26,7 @@ use self::icons::IconName;
 use self::icons::Icons;
 use self::note::DeviceNote;
 use self::note::device_action;
+use self::replies::Replies;
 use self::server::Server;
 use self::shown::Book;
 use self::shown::ServerChange;
@@ -44,10 +45,9 @@ use crate::packet::NOTIFICATION_REPLY;
 use crate::packet::NOTIFICATION_RESEND;
 use crate::packet::Packet;
 use crate::state_files::read_json;
+use crate::state_files::runtime_file;
 use crate::state_files::write_private_json;
 
-const RUNTIME_DIR: &str = "XDG_RUNTIME_DIR";
-const RUNTIME_FOLDER: &str = "mars-link";
 const KEPT_FILE: &str = "notifications.json";
 const QUEUE: usize = 256;
 const DISMISSED_BY_USER: u32 = 2;
@@ -129,15 +129,11 @@ impl Notifications {
         Told::of(kind).is_some()
     }
 
-    pub(crate) fn on_packet(&self, peer: PublicKey, kind: &str, body: &Value) {
+    pub(crate) fn on_packet(&self, peer: PublicKey, kind: &str, body: Value) {
         let Some(told) = Told::of(kind) else {
             return;
         };
-        let event = Event::Told {
-            peer,
-            told,
-            body: body.clone(),
-        };
+        let event = Event::Told { peer, told, body };
         if self.events.try_send(event).is_err() {
             self.missed.store(true, Ordering::Relaxed);
             log::debug!("{peer} sent {kind} faster than notifications keep up; dropped");
@@ -150,11 +146,7 @@ impl Notifications {
 }
 
 fn kept_file(radios: Radios) -> Option<PathBuf> {
-    if !radios.on() {
-        return None;
-    }
-    let folder = PathBuf::from(env::var_os(RUNTIME_DIR)?).join(RUNTIME_FOLDER);
-    Some(folder.join(KEPT_FILE))
+    radios.on().then(|| runtime_file(KEPT_FILE)).flatten()
 }
 
 struct MirrorParts {
@@ -174,6 +166,7 @@ struct Mirror {
     book: Book,
     icons: Icons,
     asks: IconAsks,
+    replies: Replies,
     resend_owed: bool,
 }
 
@@ -198,6 +191,7 @@ impl Mirror {
             book,
             icons: parts.icons,
             asks: IconAsks::default(),
+            replies: Replies::default(),
             resend_owed: false,
         }
     }
@@ -236,11 +230,13 @@ impl Mirror {
                         self.closed(id, reason).await;
                     }
                 }
+                (device, key) = self.replies.next_overdue() => {
+                    self.reply_overdue(&device, &key).await;
+                }
                 Some(owner) = owners.next() => {
                     let owner = owner.as_ref().map_or_else(String::new, ToString::to_string);
                     self.served_by(&owner).await;
                 }
-                else => return,
             }
         }
     }
@@ -292,7 +288,10 @@ impl Mirror {
         };
         let device = peer.to_string();
         let fingerprint = note.fingerprint();
-        if self.book.was_dismissed(&device, &note.key, &fingerprint) {
+        if self
+            .book
+            .was_dismissed(&device, &note.key, &fingerprint, note.posted)
+        {
             if note.clearable {
                 self.send(peer, NOTIFICATION_DISMISS, json!({ "key": note.key }))
                     .await;
@@ -303,6 +302,7 @@ impl Mirror {
             && shown.fingerprint == fingerprint
         {
             shown.clearable = note.clearable;
+            shown.posted = note.posted;
             shown.note = Some(note);
             return;
         }
@@ -413,6 +413,7 @@ impl Mirror {
         let Some(key) = body.get("key").and_then(Value::as_str) else {
             return;
         };
+        self.replies.answered(&device, key);
         let error = body.get("error").and_then(Value::as_str);
         let Some(error) = error else {
             if let Some(shown) = self.book.take(&device, key) {
@@ -487,6 +488,7 @@ impl Mirror {
             "text": text,
         });
         if self.send(peer, NOTIFICATION_REPLY, reply).await {
+            self.replies.sent(&owner.device, &owner.key);
             return;
         }
         let name = self.device_name(&owner.device).await;
@@ -494,13 +496,21 @@ impl Mirror {
         self.reshow_with_error(peer, &owner.key, error).await;
     }
 
+    async fn reply_overdue(&mut self, device: &str, key: &str) {
+        let Ok(peer) = device.parse::<PublicKey>() else {
+            return;
+        };
+        let name = self.device_name(device).await;
+        let error = format!("{name} didn't answer");
+        self.reshow_with_error(peer, key, error).await;
+    }
+
     async fn closed(&mut self, id: u32, reason: u32) {
         let Some((owner, shown)) = self.book.take_by_id(id) else {
             return;
         };
         if reason == DISMISSED_BY_USER {
-            self.book
-                .dismissed(&owner.device, &owner.key, &shown.fingerprint);
+            self.book.dismissed(&owner.device, &owner.key, &shown);
             if shown.clearable
                 && let Ok(peer) = owner.device.parse::<PublicKey>()
             {

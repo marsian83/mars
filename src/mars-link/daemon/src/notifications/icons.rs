@@ -16,8 +16,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::note::is_package;
-use crate::faces::hash_of;
-use crate::faces::is_hash;
+use crate::hash::hash_of;
+use crate::hash::is_hash;
 use crate::state_files::read_json;
 use crate::state_files::write_private_json;
 

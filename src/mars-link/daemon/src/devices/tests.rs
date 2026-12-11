@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::*;
 use crate::faces::JPEG_START;
-use crate::faces::hash_of;
+use crate::hash::hash_of;
 
 const KEY: &str = "devicekey";
 

@@ -2,8 +2,8 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::faces::hash_of;
-use crate::faces::is_hash;
+use crate::hash::hash_of;
+use crate::hash::is_hash;
 
 pub(crate) const REPLY_ACTION: &str = "inline-reply";
 const ACTION_PREFIX: &str = "device-action:";
@@ -51,6 +51,8 @@ pub(crate) struct DeviceNote {
     pub(crate) silent: bool,
     #[serde(default, skip_serializing)]
     pub(crate) clearable: bool,
+    #[serde(default, skip_serializing)]
+    pub(crate) posted: u64,
 }
 
 #[derive(Debug, PartialEq)]

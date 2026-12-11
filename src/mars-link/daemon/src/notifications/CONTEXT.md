@@ -8,10 +8,11 @@ which notifications travel; the laptop shows what it is told through
 
 Device → laptop:
 - `mars.notification {key, app, appName, title, text, icon?, actions: [{id, label}], reply?:
-  {id, label}, chat, silent, clearable}`: posted or updated. `key` is Android's notification key,
-  `app` the package, `icon` the 16-hex hash of the app's icon PNG (`faces::hash_of`). Read by
+  {id, label}, chat, silent, clearable, posted?}`: posted or updated. `key` is Android's notification key,
+  `app` the package, `icon` the 16-hex hash of the app's icon PNG (`hash::hash_of`). Read by
   `note.rs`: title 300, text 4000, labels 60 characters, at most 3 actions; no key, a bad
-  package or no words drops it.
+  package or no words drops it. `posted` (ms) tells a dismissed note from one posted again
+  with the same words.
 - `mars.notification.removed {key}`: gone on the device (any reason).
 - `mars.notification.active {keys}`: sent after the batch a link opens with (or a `.resend`);
   every shown note of that device not listed is closed. A packet that finds the queue full
@@ -52,7 +53,8 @@ active notification again, silent, then `.active`).
   `error` closes the note (notify shows "sent"), with one replaces it with `x-mars-reply-error`.
   A device that isn't linked gets "<device> isn't connected" at once, a note without a reply
   action "This notification no longer takes a reply". An id not in the book is another app's
-  (mars-inbox asks replies too) and is left alone; a note whose words aren't in memory (daemon
+  (mars-inbox asks replies too) and is left alone; a device that doesn't answer within 15 s
+  gets an error on the note (`replies.rs`); a note whose words aren't in memory (daemon
   restarted, device not linked since) can't show an error.
 
 ## The book (`shown.rs`)
@@ -68,9 +70,9 @@ active notification again, silent, then `.active`).
   If that dropped notes, every linked device that lists `.resend` is asked for its notes once a
   server owns the name again.
 - `NotificationClosed` reason 2 (the person dismissed it) sends `.dismiss` when clearable and
-  remembers key + fingerprint (200 per device, kept with the ids): the same notification sent again
+  remembers key, fingerprint and post time (200 per device, kept with the ids): the same notification sent again
   by a link opening is dismissed again, not shown. Expiry and our own closes only drop the id.
-  notify also closes with reason 2 when its history passes 50; that cancels on the device too.
+- At most 40 notes a device; the oldest is closed here, not on the device.
 - A link dropping leaves the notes: they are still true on the device, and a Wi-Fi blip would
   otherwise close and re-toast all of them. The next link's `active` tidies up. Actions while
   unlinked go nowhere. `Forget` closes every note of the device.

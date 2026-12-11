@@ -123,11 +123,10 @@ impl Server {
 
     pub(crate) async fn close(&self, id: u32) {
         let body = (id,);
-        let call = self.proxy.call_with_flags::<_, _, ()>(
-            "CloseNotification",
-            MethodFlags::NoAutoStart.into(),
-            &body,
-        );
-        time::timeout(ANSWER_WAIT, call).await.ok();
+        let unanswered = MethodFlags::NoAutoStart | MethodFlags::NoReplyExpected;
+        self.proxy
+            .call_with_flags::<_, _, ()>("CloseNotification", unanswered, &body)
+            .await
+            .ok();
     }
 }

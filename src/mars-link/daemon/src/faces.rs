@@ -11,10 +11,10 @@ use mars_link_core::write_private_atomic;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
-use sha2::Digest;
-use sha2::Sha256;
 use zbus::zvariant::Type;
 
+use crate::hash::hash_of;
+use crate::hash::is_hash;
 use crate::state_files::read_json;
 
 const DIR: &str = "faces";
@@ -23,7 +23,6 @@ const PICTURE_EXTENSION: &str = "jpg";
 const MOST_COLOURS: usize = 3;
 const MOST_PICTURE_BYTES: usize = 512 * 1024;
 pub(crate) const JPEG_START: &[u8] = &[0xff, 0xd8, 0xff];
-const HASH_BYTES: usize = 8;
 const PRIVATE_DIR: u32 = 0o700;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -192,17 +191,4 @@ fn is_colour(text: &str) -> bool {
     text.len() == 7
         && text.starts_with('#')
         && text[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-pub(crate) fn is_hash(text: &str) -> bool {
-    text.len() == HASH_BYTES * 2
-        && text
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-pub(crate) fn hash_of(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let start: [u8; HASH_BYTES] = std::array::from_fn(|index| digest[index]);
-    format!("{:016x}", u64::from_be_bytes(start))
 }

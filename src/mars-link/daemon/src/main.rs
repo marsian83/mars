@@ -18,6 +18,7 @@ mod files;
 mod group_check;
 mod group_state;
 mod group_unit;
+mod hash;
 mod hold_release;
 mod marker;
 mod media;
@@ -165,7 +166,7 @@ async fn run(options: Options) -> anyhow::Result<()> {
     let devices = Devices::load(&state_dir);
     let pointers = Pointers::new(shared.clone(), bluetooth.clone(), &devices);
     let (files, file_events) = FileTransfers::new(handle.clone(), &devices);
-    let clipboard = watched_clipboard(radios, &handle, &devices, &files, &state_dir);
+    let clipboard = watched_clipboard(radios, &handle, &devices, &files);
     let (displays, displaying) =
         Displays::start(handle.clone(), pointers.clone(), radios, &devices);
     let (sound, sounding) = Sound::start(handle.clone(), radios, &state_dir, &devices);
@@ -298,11 +299,10 @@ fn watched_clipboard(
     node: &NodeHandle,
     devices: &Devices,
     files: &FileTransfers,
-    state_dir: &Path,
 ) -> Option<Clipboard> {
     radios
         .on()
-        .then(|| Clipboard::start(node.clone(), devices.clone(), files.transfers(), state_dir))
+        .then(|| Clipboard::start(node.clone(), devices.clone(), files.transfers()))
 }
 
 async fn claim_bus(service: LinkService) -> anyhow::Result<zbus::Connection> {

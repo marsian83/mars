@@ -5,6 +5,7 @@ use std::time::Instant;
 use super::icons::IconName;
 
 const ASK_AGAIN_AFTER: Duration = Duration::from_secs(30);
+const MOST_ASKS: usize = 256;
 const GIVE_UP_AFTER: Duration = Duration::from_mins(10);
 
 pub(crate) struct Waiting {
@@ -40,6 +41,9 @@ impl IconAsks {
             ask.newest()
                 .is_some_and(|newest| now.duration_since(newest) < GIVE_UP_AFTER)
         });
+        if self.waiting.len() >= MOST_ASKS && !self.waiting.contains_key(name) {
+            return false;
+        }
         let ask = self.waiting.entry(name.clone()).or_default();
         if !ask
             .notes

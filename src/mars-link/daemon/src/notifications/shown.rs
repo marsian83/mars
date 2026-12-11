@@ -9,13 +9,15 @@ use super::note::DeviceNote;
 use super::note::NoteAction;
 
 const MOST_DISMISSED: usize = 200;
-const MOST_SHOWN: usize = 200;
+const MOST_SHOWN: usize = 40;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Shown {
     pub(crate) id: u32,
     pub(crate) fingerprint: String,
     pub(crate) clearable: bool,
+    #[serde(default)]
+    pub(crate) posted: u64,
     #[serde(default)]
     pub(crate) actions: Vec<NoteAction>,
     #[serde(default)]
@@ -30,6 +32,7 @@ impl Shown {
             id,
             fingerprint: note.fingerprint(),
             clearable: note.clearable,
+            posted: note.posted,
             actions: note.actions.clone(),
             reply: note.reply.clone(),
             note: Some(note.clone()),
@@ -49,12 +52,19 @@ pub(crate) enum ServerChange {
     New { lost_notes: bool },
 }
 
+#[derive(Serialize, Deserialize)]
+struct Dismissed {
+    key: String,
+    fingerprint: String,
+    posted: u64,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Book {
     server: String,
     devices: HashMap<String, HashMap<String, Shown>>,
     #[serde(default)]
-    dismissed: HashMap<String, VecDeque<(String, String)>>,
+    dismissed: HashMap<String, VecDeque<Dismissed>>,
 }
 
 impl Book {
@@ -118,7 +128,7 @@ impl Book {
 
     pub(crate) fn keep_only(&mut self, device: &str, active: &HashSet<String>) -> Vec<Shown> {
         if let Some(dismissed) = self.dismissed.get_mut(device) {
-            dismissed.retain(|(key, _)| active.contains(key));
+            dismissed.retain(|note| active.contains(&note.key));
         }
         let Some(notes) = self.devices.get_mut(device) else {
             return Vec::new();
@@ -143,26 +153,36 @@ impl Book {
             .unwrap_or_default()
     }
 
-    pub(crate) fn dismissed(&mut self, device: &str, key: &str, fingerprint: &str) {
+    pub(crate) fn dismissed(&mut self, device: &str, key: &str, shown: &Shown) {
         let dismissed = self.dismissed.entry(device.to_owned()).or_default();
-        dismissed.retain(|(old, _)| old != key);
+        dismissed.retain(|note| note.key != key);
         if dismissed.len() == MOST_DISMISSED {
             dismissed.pop_front();
         }
-        dismissed.push_back((key.to_owned(), fingerprint.to_owned()));
+        dismissed.push_back(Dismissed {
+            key: key.to_owned(),
+            fingerprint: shown.fingerprint.clone(),
+            posted: shown.posted,
+        });
     }
 
-    pub(crate) fn was_dismissed(&self, device: &str, key: &str, fingerprint: &str) -> bool {
+    pub(crate) fn was_dismissed(
+        &self,
+        device: &str,
+        key: &str,
+        fingerprint: &str,
+        posted: u64,
+    ) -> bool {
         self.dismissed.get(device).is_some_and(|dismissed| {
-            dismissed
-                .iter()
-                .any(|(old, seen)| old == key && seen == fingerprint)
+            dismissed.iter().any(|note| {
+                note.key == key && note.fingerprint == fingerprint && note.posted == posted
+            })
         })
     }
 
     pub(crate) fn removed_on_device(&mut self, device: &str, key: &str) -> Option<Shown> {
         if let Some(dismissed) = self.dismissed.get_mut(device) {
-            dismissed.retain(|(old, _)| old != key);
+            dismissed.retain(|note| note.key != key);
         }
         self.take(device, key)
     }
@@ -220,25 +240,35 @@ mod tests {
         assert!(book.shown(TABLET, "b").is_none());
     }
 
+    fn posted_at(key: &str, text: &str, posted: u64) -> Shown {
+        Shown {
+            posted,
+            ..Shown::of(1, &note(key, text))
+        }
+    }
+
     #[test]
     fn a_dismissed_note_stays_dismissed_until_it_changes_or_goes() {
         let mut book = Book::default();
-        let first = note("a", "hi").fingerprint();
+        let first = posted_at("a", "hi", 10);
+        let hi = first.fingerprint.as_str();
         book.dismissed(TABLET, "a", &first);
-        assert!(book.was_dismissed(TABLET, "a", &first));
-        assert!(!book.was_dismissed(TABLET, "a", &note("a", "again").fingerprint()));
+        assert!(book.was_dismissed(TABLET, "a", hi, 10));
+        assert!(!book.was_dismissed(TABLET, "a", hi, 20));
+        assert!(!book.was_dismissed(TABLET, "a", &note("a", "again").fingerprint(), 10));
         book.removed_on_device(TABLET, "a");
-        assert!(!book.was_dismissed(TABLET, "a", &first));
+        assert!(!book.was_dismissed(TABLET, "a", hi, 10));
     }
 
     #[test]
     fn the_dismissed_list_is_bounded() {
         let mut book = Book::default();
+        let shown = posted_at("any", "hi", 0);
         for index in 0..=MOST_DISMISSED {
-            book.dismissed(TABLET, &index.to_string(), "f");
+            book.dismissed(TABLET, &index.to_string(), &shown);
         }
-        assert!(!book.was_dismissed(TABLET, "0", "f"));
-        assert!(book.was_dismissed(TABLET, &MOST_DISMISSED.to_string(), "f"));
+        assert!(!book.was_dismissed(TABLET, "0", &shown.fingerprint, 0));
+        assert!(book.was_dismissed(TABLET, &MOST_DISMISSED.to_string(), &shown.fingerprint, 0));
     }
 
     #[test]
@@ -276,11 +306,11 @@ mod tests {
         let mut book = Book::default();
         book.served_by(":1.20");
         book.record(TABLET, "a", Shown::of(1, &note("a", "hi")));
-        let dismissed = note("b", "bye").fingerprint();
+        let dismissed = posted_at("b", "bye", 10);
         book.dismissed(TABLET, "b", &dismissed);
         let kept: Book = serde_json::from_str(&serde_json::to_string(&book).unwrap()).unwrap();
         assert_eq!(kept.shown(TABLET, "a").map(|shown| shown.id), Some(1));
-        assert!(kept.was_dismissed(TABLET, "b", &dismissed));
+        assert!(kept.was_dismissed(TABLET, "b", &dismissed.fingerprint, 10));
         assert_eq!(kept.server, ":1.20");
     }
 

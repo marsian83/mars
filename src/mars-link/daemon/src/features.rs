@@ -151,7 +151,7 @@ impl Features {
             kind if self.sound.on_packet(peer, kind, &packet.body) => {}
             kind if self.cameras.on_packet(peer, kind, &packet.body) => {}
             kind if Notifications::handles(kind) => {
-                self.notifications.on_packet(peer, kind, &packet.body);
+                self.notifications.on_packet(peer, kind, packet.body);
             }
             kind if self.pointers.bluetooth().is_some_and(|bluetooth| {
                 bluetooth.on_packet(&peer.to_string(), kind, &packet.body)
