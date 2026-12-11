@@ -38,12 +38,15 @@ Item {
         visible: opacity > 0
         opacity: viewerPdf.listShown && viewerPdf.listable ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
-        PdfPageList {
+        Loader {
             width: Tokens.pdfListWidth
             height: parent.height
-            document: opened
-            current: pages.current
-            onPicked: index => pages.toPage(index, true)
+            active: parent.visible
+            sourceComponent: PdfPageList {
+                document: opened
+                current: pages.current
+                onPicked: index => pages.toPage(index, true)
+            }
         }
     }
     PdfControls {
