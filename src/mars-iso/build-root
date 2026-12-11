@@ -65,11 +65,12 @@ rm -rf "$probe"
 install -d -m 0700 "$root/var/lib/mars-boot"
 
 # the processors' microcode: the live image starts on any machine (the microcode hook puts it
-# in the boot image). syslinux, archiso's boot image hooks and the installer's sway are not
+# in the boot image). The kernel's headers: DKMS builds the camera's modules (v4l2loopback, which
+# every camera app opens, and Intel's camera drivers) against them, here and at each kernel update. syslinux, archiso's boot image hooks and the installer's sway are not
 # here: the ISO takes them from the builder and the live layer (build-iso), so no install gets
 # them. -M: the root's mirrorlist is its package's, not the builder's
 mapfile -t image_packages < <(grep -v '^#' "$src/src/mars-iso/image-packages" | tr ' ' '\n' | grep .)
-pacstrap -C "$conf" -c -K -M "$root" base linux-zen linux-firmware amd-ucode intel-ucode mars \
+pacstrap -C "$conf" -c -K -M "$root" base linux-zen linux-zen-headers linux-firmware amd-ucode intel-ucode mars \
   "${image_packages[@]}"
 
 # What the packages' install scripts do, checked here, where a miss would otherwise show only on
