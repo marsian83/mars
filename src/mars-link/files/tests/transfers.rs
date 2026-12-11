@@ -29,6 +29,7 @@ use mars_link_core::Via;
 use mars_link_files::AppUpdate;
 use mars_link_files::FileInfo;
 use mars_link_files::Outcome;
+use mars_link_files::Purpose;
 use mars_link_files::ReadyFiles;
 use mars_link_files::Refusal;
 use mars_link_files::Sinks;
@@ -703,12 +704,10 @@ async fn an_app_update_says_so_and_waits_behind_other_transfers() {
             .unwrap();
         match event {
             TransferEvent::Offered {
-                transfer,
-                app: told,
-                ..
+                transfer, purpose, ..
             } => {
                 assert_eq!(transfer, update_transfer);
-                assert_eq!(told.as_ref(), Some(&app));
+                assert_eq!(purpose, Purpose::AppUpdate(app.clone()));
                 let sinks = Folder {
                     root: update_root.clone(),
                     discarded: Arc::new(AtomicUsize::new(0)),

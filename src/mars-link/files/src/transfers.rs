@@ -25,18 +25,13 @@ pub use types::ClipboardCopy;
 pub use types::Failure;
 pub use types::FileInfo;
 pub use types::Outcome;
+pub use types::Purpose;
 pub use types::ReadyFiles;
 pub use types::Refusal;
 pub use types::Sinks;
 pub use types::Sources;
 pub use types::TransferEvent;
 pub use types::TransferId;
-
-enum Purpose {
-    Files,
-    AppUpdate(AppUpdate),
-    Clipboard(ClipboardCopy),
-}
 
 #[derive(Clone)]
 pub struct Transfers {
@@ -109,17 +104,12 @@ impl Transfers {
         sources: Box<dyn Sources>,
         purpose: Purpose,
     ) -> TransferId {
-        let (app, clipboard) = match purpose {
-            Purpose::Files => (None, None),
-            Purpose::AppUpdate(app) => (Some(app), None),
-            Purpose::Clipboard(copy) => (None, Some(copy)),
-        };
         let transfer = TransferId::random();
         let (input, heard) = mpsc::unbounded_channel();
         let entry = Entry::Sending {
             peer,
             input,
-            background: app.is_some(),
+            background: matches!(purpose, Purpose::AppUpdate(_)),
         };
         self.shared.table().live.insert(transfer, entry);
         let outgoing = Outgoing {
@@ -127,8 +117,7 @@ impl Transfers {
             peer,
             files,
             sources,
-            app,
-            clipboard,
+            purpose,
         };
         tokio::spawn(sending::run(Arc::clone(&self.shared), outgoing, heard));
         transfer

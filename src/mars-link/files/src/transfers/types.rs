@@ -49,6 +49,13 @@ pub struct ClipboardCopy {
     pub connect: bool,
 }
 
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Purpose {
+    Files,
+    AppUpdate(AppUpdate),
+    Clipboard(ClipboardCopy),
+}
+
 pub trait Sources: Send + 'static {
     fn open(&mut self, index: usize) -> io::Result<File>;
 }
@@ -135,8 +142,7 @@ pub enum TransferEvent {
         transfer: TransferId,
         peer: PublicKey,
         files: Vec<FileInfo>,
-        app: Option<AppUpdate>,
-        clipboard: Option<ClipboardCopy>,
+        purpose: Purpose,
     },
     Progress {
         transfer: TransferId,

@@ -200,7 +200,7 @@ impl Hub {
         let spawned = Link::spawn(start, self.events.clone(), self.notices.room());
         self.tell_direct_group(&spawned);
         self.tell_networks(&spawned);
-        self.links.insert((link.peer, via), spawned);
+        let mut replaced = self.links.insert((link.peer, via), spawned).is_some();
         if via == Via::Bluetooth
             && link.side == Side::Answerer
             && self.links.remove(&(link.peer, Via::Network)).is_some()
@@ -210,6 +210,7 @@ impl Hub {
                 link.peer
             );
             self.announcing.restart();
+            replaced = true;
         }
         if via != Via::Bluetooth && self.links.remove(&(link.peer, Via::Bluetooth)).is_some() {
             log::info!(
@@ -217,6 +218,10 @@ impl Hub {
                 link.peer,
                 link.route
             );
+            replaced = true;
+        }
+        if replaced {
+            self.notify(Notice::LinkReplaced(link.peer));
         }
         if self.link_kind(link.peer) != before {
             self.notify(Notice::DevicesChanged);
@@ -234,6 +239,9 @@ impl Hub {
         self.links.remove(&(peer, via));
         if via == Via::Network || self.linked_via(peer).is_none() {
             self.announcing.restart();
+        }
+        if self.linked_via(peer).is_some() {
+            self.notify(Notice::LinkReplaced(peer));
         }
         self.notify(Notice::DevicesChanged);
     }

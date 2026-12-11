@@ -15,11 +15,10 @@ use tokio::time;
 use crate::layout::Layout;
 use crate::layout::Position;
 use crate::transfers::Afterwards;
-use crate::transfers::AppUpdate;
-use crate::transfers::ClipboardCopy;
 use crate::transfers::Failure;
 use crate::transfers::FileInfo;
 use crate::transfers::Outcome;
+use crate::transfers::Purpose;
 use crate::transfers::Refusal;
 use crate::transfers::Shared;
 use crate::transfers::Sources;
@@ -51,8 +50,7 @@ pub(crate) struct Outgoing {
     pub(crate) peer: PublicKey,
     pub(crate) files: Vec<FileInfo>,
     pub(crate) sources: Box<dyn Sources>,
-    pub(crate) app: Option<AppUpdate>,
-    pub(crate) clipboard: Option<ClipboardCopy>,
+    pub(crate) purpose: Purpose,
 }
 
 pub(crate) async fn run(
@@ -107,8 +105,7 @@ struct Sending<'a> {
     transfer: TransferId,
     peer: PublicKey,
     files: Vec<FileInfo>,
-    app: Option<AppUpdate>,
-    clipboard: Option<ClipboardCopy>,
+    purpose: Purpose,
     layout: Layout,
     sources: Box<dyn Sources>,
     opened: BTreeMap<usize, Arc<File>>,
@@ -139,8 +136,7 @@ impl<'a> Sending<'a> {
             transfer: outgoing.transfer,
             peer: outgoing.peer,
             files: outgoing.files,
-            app: outgoing.app,
-            clipboard: outgoing.clipboard,
+            purpose: outgoing.purpose,
             layout,
             sources: outgoing.sources,
             opened: BTreeMap::new(),
@@ -187,12 +183,7 @@ impl<'a> Sending<'a> {
     }
 
     async fn offer(&mut self) -> Step {
-        let offer = wire::offer(
-            self.transfer,
-            &self.files,
-            self.app.as_ref(),
-            self.clipboard,
-        );
+        let offer = wire::offer(self.transfer, &self.files, &self.purpose);
         let sent = self
             .shared
             .node
@@ -275,7 +266,7 @@ impl<'a> Sending<'a> {
     }
 
     fn held_back(&self) -> bool {
-        self.app.is_some()
+        matches!(self.purpose, Purpose::AppUpdate(_))
             && self.trickled_at.elapsed() < TRICKLE_GAP
             && self.shared.foreground_busy()
     }

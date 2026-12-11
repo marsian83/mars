@@ -33,8 +33,8 @@ serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["process", "io-util", "net"] }
 rustix = { workspace = true, optional = true, features = ["event", "fs", "mm", "pipe", "time"] }
-wayland-client = { version = "0.31", optional = true, default-features = false }
-wayland-protocols = { version = "0.32", optional = true, default-features = false, features = ["client", "staging", "unstable"] }
+wayland-client = { workspace = true, optional = true }
+wayland-protocols = { workspace = true, optional = true, features = ["staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", optional = true, default-features = false, features = ["client"] }
 gstreamer = { version = "0.25", optional = true, default-features = false, features = ["v1_24"] }
 gstreamer-app = { version = "0.25", optional = true, default-features = false }

@@ -10,6 +10,7 @@ use crate::layout::Position;
 use crate::transfers::AppUpdate;
 use crate::transfers::ClipboardCopy;
 use crate::transfers::FileInfo;
+use crate::transfers::Purpose;
 use crate::transfers::TransferId;
 
 pub const OFFER: &str = "mars.file.offer";
@@ -176,21 +177,29 @@ pub(crate) fn chunk_message(
     message
 }
 
-pub(crate) fn offer(
-    transfer: TransferId,
-    files: &[FileInfo],
-    app: Option<&AppUpdate>,
-    clipboard: Option<ClipboardCopy>,
-) -> Vec<u8> {
+pub(crate) fn offer(transfer: TransferId, files: &[FileInfo], purpose: &Purpose) -> Vec<u8> {
+    let (app, clipboard) = match purpose {
+        Purpose::Files => (None, None),
+        Purpose::AppUpdate(app) => (Some(app.clone()), None),
+        Purpose::Clipboard(copy) => (None, Some(*copy)),
+    };
     packet(
         OFFER,
         &Offer {
             transfer,
             files: files.to_vec(),
-            app: app.cloned(),
+            app,
             clipboard,
         },
     )
+}
+
+pub(crate) fn purpose(app: Option<AppUpdate>, clipboard: Option<ClipboardCopy>) -> Purpose {
+    match (app, clipboard) {
+        (Some(app), _) => Purpose::AppUpdate(app),
+        (None, Some(copy)) => Purpose::Clipboard(copy),
+        (None, None) => Purpose::Files,
+    }
 }
 
 pub(crate) fn answer(transfer: TransferId, refusal: Option<(&str, Option<u64>)>) -> Vec<u8> {
@@ -278,12 +287,13 @@ mod tests {
             size: 3,
             mime: "image/png".to_owned(),
         }];
-        let Some(Ok(Message::Offer(told))) = read(&offer(TransferId(9), &files, None, Some(copy)))
+        let Some(Ok(Message::Offer(told))) =
+            read(&offer(TransferId(9), &files, &Purpose::Clipboard(copy)))
         else {
             panic!("not an offer");
         };
         assert_eq!(told.clipboard, Some(copy));
-        let plain = offer(TransferId(9), &files, None, None);
+        let plain = offer(TransferId(9), &files, &Purpose::Files);
         assert!(!String::from_utf8_lossy(&plain).contains("\"clipboard\":"));
     }
 }

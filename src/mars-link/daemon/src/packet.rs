@@ -12,6 +12,7 @@ pub(crate) const MPRIS: &str = "kdeconnect.mpris";
 pub(crate) const MPRIS_REQUEST: &str = "kdeconnect.mpris.request";
 pub(crate) const CLIPBOARD: &str = "mars.clipboard";
 pub(crate) const CLIPBOARD_CONNECT: &str = "mars.clipboard.connect";
+pub(crate) const TEXT: &str = "mars.text";
 pub(crate) const DISPLAY: &str = "mars.display";
 pub(crate) const UPDATE_CHECK: &str = "mars.update.check";
 pub(crate) const UPDATE_LATEST: &str = "mars.update.latest";
@@ -110,6 +111,7 @@ pub(crate) const SENT: &[&str] = &[
     MPRIS,
     CLIPBOARD,
     CLIPBOARD_CONNECT,
+    TEXT,
     FILE_OFFER,
     FILE_ANSWER,
     FILE_ACK,

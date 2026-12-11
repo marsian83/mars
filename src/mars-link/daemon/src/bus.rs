@@ -30,9 +30,9 @@ use crate::files::FileTransfers;
 use crate::files::TransferRow;
 use crate::group_state::GroupStatus;
 use crate::open_url::url_packet;
-use crate::packet::CLIPBOARD;
 use crate::packet::PING;
 use crate::packet::Packet;
+use crate::packet::TEXT;
 use crate::packet::URL_OPEN;
 use crate::pairing_request::Asker;
 use crate::pointers::PlaceRow;
@@ -337,8 +337,7 @@ impl LinkService {
 
     async fn send_text(&self, device: &str, text: &str) -> fdo::Result<bool> {
         let packet = text_packet(text).map_err(fdo::Error::Failed)?;
-        self.refuse_unable(device, CLIPBOARD, CANT_TAKE_TEXT)
-            .await?;
+        self.refuse_unable(device, TEXT, CANT_TAKE_TEXT).await?;
         self.send_to_linked(device, packet).await
     }
 
@@ -426,6 +425,7 @@ pub(crate) async fn signal_notices(
                 LinkService::pointers_changed(&emitter).await.ok();
                 LinkService::devices_changed(&emitter).await
             }
+            Notice::LinkReplaced(_) => Ok(()),
             Notice::PairingRequest {
                 name,
                 device,

@@ -1122,6 +1122,8 @@ dependencies = [
  "socket2",
  "thiserror 2.0.21",
  "tokio",
+ "wayland-client",
+ "wayland-protocols",
  "zbus 5.19.0",
 ]
 

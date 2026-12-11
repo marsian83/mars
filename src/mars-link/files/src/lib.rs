@@ -13,6 +13,7 @@ pub use transfers::ClipboardCopy;
 pub use transfers::Failure;
 pub use transfers::FileInfo;
 pub use transfers::Outcome;
+pub use transfers::Purpose;
 pub use transfers::ReadyFiles;
 pub use transfers::Refusal;
 pub use transfers::Sinks;

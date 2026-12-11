@@ -240,9 +240,11 @@ its `mars.capabilities` answer lists `mars.notification` (`LaptopNotifications.l
   access is missing. On by default (the listener still runs only once access is granted):
   Settings › "Notifications on the laptop" has the switch and one switch per app that has
   posted (`NotifyChoices`, kept with labels in preferences).
-- Bound only while the switch is on: off calls `requestUnbind` (and clears every laptop with an
-  empty `active`), on calls `requestRebind`, as does `MarsLinkProvider.onStart` and a disconnect
-  while on (after an app update the system may leave it unbound).
+- Bound only while the switch is on and a laptop that takes notifications is linked
+  (`requestRebind`; `requestUnbind` 30 s after the last one left). Off, or access taken away,
+  clears every laptop with an empty `active`, also one that links later.
+- A link replaced while the laptop stayed linked (`linkReplaced`) may have lost packets, so
+  everything goes again, silent; so does a send the link refused, 5 s later. At most 40 notes go.
 - What travels (`NotifyRules`, pure, `NotifyRulesTest`): not our own, not ongoing or a
   foreground service, not a group summary, not media, importance LOW or above (MIN/NONE stay),
   some words. Apps the laptop's Inbox already shows start off: `NotifyRules.INBOX_COVERED`, the
@@ -257,7 +259,7 @@ its `mars.capabilities` answer lists `mars.notification` (`LaptopNotifications.l
   PendingIntent; the laptop hears `.replied` (with `error` when the send throws). Actions and
   replies are sent through one helper that, from Android 14, allows the PendingIntent to start
   its activity from the background. An update whose MessagingStyle ends with the user's own
-  message (the reply echoed into the conversation) is remembered but not sent.
+  message (the reply echoed into the conversation) is remembered but not sent, nor with a resend.
 - `silent`: importance LOW, an update with `FLAG_ONLY_ALERT_ONCE`, or the batch a link opens
   with (also sent again when the laptop asks with `.resend`, after its notification server
   restarted). Each key's last content is remembered, so an unchanged repost sends nothing.
@@ -273,19 +275,19 @@ its `mars.capabilities` answer lists `mars.notification` (`LaptopNotifications.l
   heads-up notification "Open link from <laptop>" (channel "Links from laptops") with the host;
   tapping opens the link in its default app. Only http/https with a host, at most 8 KiB
   (`OpenLinkTest`); anything else is dropped.
-- `mars.clipboard` with `announce: true` (the laptop's `SendText`) also shows a toast "Copied
-  from <laptop>"; ordinary clipboard sync stays silent (below).
+- `mars.text` (the laptop's `SendText`) goes on the clipboard with a toast "Copied from <laptop>";
+  ordinary clipboard sync stays silent (below).
 
 ## Clipboard (`backends/mars/clipboard/`)
 
-Our own sync, no KDE plugin; the contract is `../daemon/CONTEXT.md`, "Clipboard". The app lists
-`mars.clipboard` and `.connect` both ways and talks to a laptop only once that laptop's
+Our own sync, no KDE plugin; the contract is `../daemon/CONTEXT.md`, "Clipboard". The app talks to a laptop only once that laptop's
 `mars.capabilities` lists `mars.clipboard` (`ClipSync.capabilitiesTold`). Settings has a per-laptop
-"Clipboard" switch (on by default; off drops its automatic copies both ways). What the person
+"Clipboard" switch (on by default); switching it tells that laptop its capabilities again, with or
+without `mars.clipboard`, so neither side sends what the other drops. What the person
 sends on purpose ("Send clipboard", share sheet text, the laptop's `SendText`) always goes; share
 sheet text first checks the laptop speaks `mars.clipboard` ("can't take copies yet").
 - `ClipSync` (one worker thread owns the state): the last copy's key (`text:` / `picture:` +
-  SHA-256), when it changed, and the copy itself. Key and time persist in SharedPreferences, so a
+  SHA-256), when it was made, and the copy itself. Key and time persist in SharedPreferences, so a
   restart still knows what is newer; the copy itself is not kept, so nothing goes out on a link
   open until the next copy. A copy with the known key is never sent again, so what the laptop just
   set doesn't go back; the link-open rule is the daemon's (newer only). Copies to and from all
@@ -300,18 +302,16 @@ sheet text first checks the laptop speaks `mars.clipboard` ("can't take copies y
   service off, the person sends by hand: "Send clipboard" on the ongoing notification (shown only
   then), the quick settings tile and the home screen (`SendClipboardActivity` reads while focused).
 - `CopyWatchService`, opt-in ("Send copies on their own" in Settings, also listed on the welcome
-  screen): clicks, selection changes, window changes and toasts only, no window content. While no
+  screen): clicks, window changes and toasts only, no window content. While no
   linked laptop speaks `mars.clipboard` with its switch on (`ClipSync.wanted`), it asks for no
   events at all. A copy is a click on the system's "Copy" word (`android.R.string.copy`), the
   system UI's clipboard overlay window, a window or toast containing the framework's `text_copied`,
   or a system UI toast saying exactly its `clipboard_copied_toast` / `clipboard_overlay_text_copied`
   (resolved by name, so any language; `CopySignals`, unit-tested); one copy per 600 ms, none for
-  1.5 s after the app set the clipboard itself. Text comes from the selection event's own text and
-  range only once that selection collapsed, within 2 s (a click with a live selection waits 300 ms
-  for it), in the same app for a click; never a password field's. With no such text (web views,
-  copy buttons, pictures) it adds a 1x1 accessibility overlay for one focus, reads the clipboard
-  and removes it at once (at most 500 ms); clips marked `EXTRA_IS_SENSITIVE` are never sent. After
-  a copy is handled, its own toast or overlay (the next one within 3 s) is ignored (`CopyEcho`).
+  1.5 s after the app set the clipboard itself. It then adds a 1x1 accessibility overlay for one
+  focus, reads the clipboard and removes it at once (at most 500 ms), so a clip marked
+  `EXTRA_IS_SENSITIVE` is always seen as one and never sent. After a copy is handled, its own
+  toast or overlay (the next one within 3 s) is ignored (`CopyEcho`).
 - Sideloaded on Android 13+, the switch is greyed out as a restricted setting: Settings offers
   App info to allow it.
 

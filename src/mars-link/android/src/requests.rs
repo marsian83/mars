@@ -15,6 +15,7 @@ use mars_link_core::Stopped;
 use mars_link_files::ClipboardCopy;
 use mars_link_files::FileInfo;
 use mars_link_files::Outcome;
+use mars_link_files::Purpose;
 use mars_link_files::ReadyFiles;
 use mars_link_files::Refusal;
 use mars_link_files::TransferEvent;
@@ -256,15 +257,14 @@ pub(crate) fn transfer_json(event: TransferEvent) -> Value {
             transfer,
             peer,
             files,
-            app,
-            clipboard,
+            purpose,
         } => json!({
             "kind": "fileOffer",
             "transfer": transfer,
             "device": peer.to_string(),
             "files": files,
-            "app": app,
-            "clipboard": clipboard,
+            "app": if let Purpose::AppUpdate(app) = &purpose { Some(app) } else { None },
+            "clipboard": if let Purpose::Clipboard(copy) = &purpose { Some(copy) } else { None },
         }),
         TransferEvent::Progress {
             transfer,
@@ -306,6 +306,9 @@ fn device_key(device: &str) -> Result<PublicKey, Failed> {
 pub(crate) fn notice_json(notice: Notice) -> Value {
     match notice {
         Notice::DevicesChanged => json!({ "kind": "devicesChanged" }),
+        Notice::LinkReplaced(laptop) => {
+            json!({ "kind": "linkReplaced", "device": laptop.to_string() })
+        }
         Notice::PairingRequest { name, device, .. } => {
             json!({ "kind": "pairingRequest", "name": name, "device": device.to_string() })
         }

@@ -3,6 +3,7 @@ use mars_link_proto::PublicKey;
 #[derive(Debug)]
 pub enum Notice {
     DevicesChanged,
+    LinkReplaced(PublicKey),
     PairingRequest {
         name: String,
         device: PublicKey,

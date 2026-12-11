@@ -1,15 +1,15 @@
 mod known;
+mod offer;
 mod pictures;
+mod selection;
 mod wayland;
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -26,32 +26,33 @@ use mars_link_files::Transfers;
 use mars_link_proto::PublicKey;
 use serde_json::Value;
 use serde_json::json;
-use tokio::io::AsyncBufReadExt;
-use tokio::io::BufReader;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
-use tokio::time;
+use tokio::task;
 
 use self::known::Arrival;
 use self::known::Copied;
+use self::known::Fingerprint;
 use self::known::Known;
 use self::known::Resolved;
 use self::known::Saved;
 use self::known::UNKNOWN_TIME;
+use self::offer::Offer;
 use self::pictures::MemorySink;
-use self::wayland::LARGEST_PICTURE;
-use self::wayland::LONGEST_TEXT;
-use self::wayland::Offer;
-use self::wayland::TEXT_TYPE;
+use self::selection::Selected;
+use self::selection::Selection;
 use crate::devices::Devices;
 use crate::packet::CLIPBOARD;
 use crate::packet::CLIPBOARD_CONNECT;
 use crate::packet::Packet;
+use crate::packet::TEXT;
 use crate::state_files::read_json;
+use crate::state_files::runtime_file;
 use crate::state_files::write_private_json;
 
-const WATCHER_RESTART: Duration = Duration::from_secs(5);
+const LONGEST_TEXT: usize = 1 << 20;
+const LARGEST_PICTURE: usize = 16 << 20;
 const MOST_WAITING_TEXTS: usize = 16;
 const SAVED_FILE: &str = "clipboard.json";
 
@@ -68,6 +69,24 @@ pub(crate) struct PictureOffer {
     pub(crate) peer: PublicKey,
     pub(crate) files: Vec<FileInfo>,
     pub(crate) copy: ClipboardCopy,
+    offered_at_ms: u64,
+}
+
+impl PictureOffer {
+    pub(crate) fn now(
+        transfer: TransferId,
+        peer: PublicKey,
+        files: Vec<FileInfo>,
+        copy: ClipboardCopy,
+    ) -> Self {
+        Self {
+            transfer,
+            peer,
+            files,
+            copy,
+            offered_at_ms: now_ms(),
+        }
+    }
 }
 
 struct Arriving {
@@ -75,13 +94,21 @@ struct Arriving {
     mime: String,
     size: u64,
     arrival: Arrival,
-    offered_at_ms: u64,
     memory: File,
 }
 
 struct Picture {
     mime: String,
     bytes: Vec<u8>,
+    hash: Fingerprint,
+}
+
+impl Picture {
+    async fn hashed(mime: String, bytes: Vec<u8>) -> Option<Self> {
+        let hashing = task::spawn_blocking(move || (known::picture_hash(&bytes), bytes));
+        let (hash, bytes) = hashing.await.ok()?;
+        Some(Self { mime, bytes, hash })
+    }
 }
 
 enum Clip {
@@ -93,7 +120,10 @@ impl Clip {
     fn copied(&self) -> Copied {
         match self {
             Self::Text(text) => Copied::Text(text.clone()),
-            Self::Picture(picture) => Copied::picture(&picture.mime, &picture.bytes),
+            Self::Picture(picture) => Copied::Picture {
+                mime: picture.mime.clone(),
+                hash: picture.hash,
+            },
         }
     }
 }
@@ -102,16 +132,11 @@ struct FromDevice {
     peer: PublicKey,
     clip: Clip,
     arrival: Arrival,
-    arrived_at_ms: u64,
     _room: Option<OwnedSemaphorePermit>,
 }
 
 enum Job {
-    Watched {
-        offer: Offer,
-        noticed_at_ms: u64,
-        starting: bool,
-    },
+    Selected { selected: Selected, at_ms: u64 },
     FromDevice(FromDevice),
     PictureOffered(PictureOffer),
     Linked(PublicKey),
@@ -121,34 +146,36 @@ struct Worker {
     node: NodeHandle,
     devices: Devices,
     transfers: Transfers,
+    selection: Selection,
+    selected: u64,
     arriving: Arc<Mutex<HashMap<TransferId, Arriving>>>,
+    sending: HashMap<PublicKey, TransferId>,
     known: Known,
     saved: Saved,
-    saved_file: PathBuf,
+    saved_file: Option<PathBuf>,
 }
 
 impl Clipboard {
-    pub(crate) fn start(
-        node: NodeHandle,
-        devices: Devices,
-        transfers: Transfers,
-        state_dir: &Path,
-    ) -> Self {
+    pub(crate) fn start(node: NodeHandle, devices: Devices, transfers: Transfers) -> Self {
         let (jobs, heard) = mpsc::unbounded_channel();
         let arriving = Arc::default();
-        let saved_file = state_dir.join(SAVED_FILE);
-        let saved = load_saved(&saved_file);
+        let saved_file = runtime_file(SAVED_FILE);
+        let saved = saved_file.as_deref().map(load_saved).unwrap_or_default();
+        let (selection, changes) = Selection::follow();
         let worker = Worker {
             node,
             devices: devices.clone(),
             transfers,
+            selection,
+            selected: 0,
             arriving: Arc::clone(&arriving),
+            sending: HashMap::new(),
             known: Known::restored(saved),
             saved,
             saved_file,
         };
         tokio::spawn(worker.run(heard));
-        tokio::spawn(watch(jobs.clone()));
+        tokio::spawn(watch(changes, jobs.clone()));
         Self {
             jobs,
             devices,
@@ -170,7 +197,6 @@ impl Clipboard {
             peer,
             clip: Clip::Text(text),
             arrival,
-            arrived_at_ms: now_ms(),
             _room: Some(room),
         };
         self.jobs.send(Job::FromDevice(from)).ok();
@@ -203,14 +229,7 @@ impl Worker {
     async fn run(mut self, mut jobs: mpsc::UnboundedReceiver<Job>) {
         while let Some(job) = jobs.recv().await {
             match job {
-                Job::Watched {
-                    offer,
-                    noticed_at_ms,
-                    starting,
-                } => {
-                    self.known.noticed(offer, noticed_at_ms, starting);
-                    self.watched(noticed_at_ms).await;
-                }
+                Job::Selected { selected, at_ms } => self.selected(selected, at_ms).await,
                 Job::FromDevice(from) => self.take_device_copy(from).await,
                 Job::PictureOffered(offer) => self.picture_offered(offer).await,
                 Job::Linked(peer) => self.linked(peer).await,
@@ -219,33 +238,37 @@ impl Worker {
         }
     }
 
-    async fn watched(&mut self, noticed_at_ms: u64) {
+    async fn selected(&mut self, selected: Selected, at_ms: u64) {
+        self.selected = selected.id;
+        if selected.offer == Offer::Ours {
+            return;
+        }
+        self.known
+            .noticed(selected.offer, at_ms, selected.already_there);
         let targets = self.targets(None).await;
         if targets.is_empty() {
             return;
         }
         let (resolved, clip) = self.resolve_unread().await;
         if let (Resolved::Changed, Some(clip)) = (resolved, clip) {
-            self.share(&clip, noticed_at_ms, &targets).await;
+            self.share(&clip, &targets).await;
         }
     }
 
     async fn take_device_copy(&mut self, from: FromDevice) {
-        self.resolve_unread().await;
-        if self.known.changed_here_since(from.arrived_at_ms) {
-            log::debug!("a copy from {} lost to a newer one here", from.peer);
-            return;
+        if from.arrival.connect {
+            self.resolve_unread().await;
         }
-        let now = now_ms();
-        if !self.known.arrived(from.clip.copied(), from.arrival, now) {
+        if !self.known.arrived(from.clip.copied(), from.arrival) {
+            log::debug!("a copy from {} isn't newer than the one here", from.peer);
             return;
         }
         match &from.clip {
-            Clip::Text(text) => wayland::set(TEXT_TYPE, text.as_bytes()).await,
-            Clip::Picture(picture) => wayland::set(&picture.mime, &picture.bytes).await,
+            Clip::Text(text) => self.selection.set_text(text),
+            Clip::Picture(picture) => self.selection.set_picture(&picture.mime, &picture.bytes),
         }
         let targets = self.targets(Some(from.peer)).await;
-        self.share(&from.clip, now, &targets).await;
+        self.share(&from.clip, &targets).await;
     }
 
     async fn picture_offered(&mut self, offer: PictureOffer) {
@@ -254,10 +277,12 @@ impl Worker {
             peer,
             files,
             copy,
+            offered_at_ms,
         } = offer;
         let arrival = Arrival {
             timestamp: copy.timestamp,
             connect: copy.connect,
+            offered_at_ms,
         };
         if arrival.connect {
             self.resolve_unread().await;
@@ -280,7 +305,6 @@ impl Worker {
             mime: file.mime.clone(),
             size: file.size,
             arrival,
-            offered_at_ms: now_ms(),
             memory,
         };
         let mut waiting = lock(&self.arriving);
@@ -309,15 +333,15 @@ impl Worker {
                 self.node.send(peer, packet).await.ok();
             }
             Copied::Picture { mime, hash } => {
-                let Ok(Some(bytes)) = wayland::read(&mime, LARGEST_PICTURE).await else {
+                let Some(picture) = self.read_picture(mime).await else {
                     return;
                 };
-                if known::picture_hash(&bytes) == hash {
+                if picture.hash == hash {
                     let copy = ClipboardCopy {
                         timestamp: changed_at_ms,
                         connect: true,
                     };
-                    self.send_picture(&[peer], &Picture { mime, bytes }, copy);
+                    self.send_picture(&[peer], &picture, copy);
                 }
             }
         }
@@ -327,22 +351,27 @@ impl Worker {
         let Some(offer) = self.known.unread().cloned() else {
             return (Resolved::Same, None);
         };
-        let clip = read_offered(offer).await;
+        let clip = self.read_clip(offer).await;
         let resolved = self.known.resolve(clip.as_ref().map(Clip::copied));
         (resolved, clip)
     }
 
-    async fn share(&self, clip: &Clip, changed_at_ms: u64, targets: &[PublicKey]) {
+    async fn share(&mut self, clip: &Clip, targets: &[PublicKey]) {
+        for peer in targets {
+            self.stop_sending(peer);
+        }
+        let timestamp = self.known.changed_at_ms();
         match clip {
             Clip::Text(text) => {
-                let packet = Packet::new(CLIPBOARD, json!({ "text": text })).to_bytes();
+                let body = json!({ "text": text, "timestamp": timestamp });
+                let packet = Packet::new(CLIPBOARD, body).to_bytes();
                 for &peer in targets {
                     self.node.send(peer, packet.clone()).await.ok();
                 }
             }
             Clip::Picture(picture) => {
                 let copy = ClipboardCopy {
-                    timestamp: changed_at_ms,
+                    timestamp,
                     connect: false,
                 };
                 self.send_picture(targets, picture, copy);
@@ -350,7 +379,15 @@ impl Worker {
         }
     }
 
-    fn send_picture(&self, targets: &[PublicKey], picture: &Picture, copy: ClipboardCopy) {
+    fn stop_sending(&mut self, peer: &PublicKey) {
+        if let Some(before) = self.sending.remove(peer)
+            && self.transfers.cancel(before)
+        {
+            log::debug!("a copied picture on its way to {peer} gave way to a newer copy");
+        }
+    }
+
+    fn send_picture(&mut self, targets: &[PublicKey], picture: &Picture, copy: ClipboardCopy) {
         if targets.is_empty() {
             return;
         }
@@ -369,6 +406,7 @@ impl Worker {
             let source = Box::new(ReadyFiles::new(vec![source]));
             let transfer = self.transfers.send_clipboard(peer, file, source, copy);
             log::debug!("sending a copied picture to {peer} as transfer {transfer}");
+            self.sending.insert(peer, transfer);
         }
     }
 
@@ -385,48 +423,53 @@ impl Worker {
             .collect()
     }
 
+    async fn read_clip(&self, offer: Offer) -> Option<Clip> {
+        match offer {
+            Offer::Nothing | Offer::Ours | Offer::Secret => None,
+            Offer::Text(mime) => {
+                let bytes = self.read(&mime, LONGEST_TEXT).await?;
+                String::from_utf8(bytes).ok().map(Clip::Text)
+            }
+            Offer::Picture(mime) => self.read_picture(mime).await.map(Clip::Picture),
+        }
+    }
+
+    async fn read_picture(&self, mime: String) -> Option<Picture> {
+        let bytes = self.read(&mime, LARGEST_PICTURE).await?;
+        Picture::hashed(mime, bytes).await
+    }
+
+    async fn read(&self, mime: &str, largest: usize) -> Option<Vec<u8>> {
+        self.selection
+            .read(self.selected, mime, largest)
+            .await
+            .inspect_err(|error| log::debug!("reading the clipboard: {error}"))
+            .ok()
+            .flatten()
+    }
+
     fn save_if_changed(&mut self) {
         let saved = self.known.saved();
         if saved == self.saved {
             return;
         }
         self.saved = saved;
-        if let Err(error) = write_private_json(&self.saved_file, &saved) {
+        let Some(file) = &self.saved_file else {
+            return;
+        };
+        if let Err(error) = write_private_json(file, &saved) {
             log::warn!("clipboard: {SAVED_FILE} could not be written: {error}");
         }
     }
 }
 
-async fn watch(jobs: mpsc::UnboundedSender<Job>) {
-    let mut first_start = true;
-    loop {
-        if let Err(error) = follow_watcher(&jobs, &mut first_start).await {
-            log::warn!("the clipboard watcher: {error}");
-        }
-        if jobs.is_closed() {
+async fn watch(mut changes: mpsc::UnboundedReceiver<Selected>, jobs: mpsc::UnboundedSender<Job>) {
+    while let Some(selected) = changes.recv().await {
+        let at_ms = now_ms();
+        if jobs.send(Job::Selected { selected, at_ms }).is_err() {
             return;
         }
-        time::sleep(WATCHER_RESTART).await;
     }
-}
-
-async fn follow_watcher(
-    jobs: &mpsc::UnboundedSender<Job>,
-    first_start: &mut bool,
-) -> io::Result<()> {
-    let (_watcher, output) = wayland::watch_types()?;
-    let mut lines = BufReader::new(output).lines();
-    while let Some(types) = lines.next_line().await? {
-        let job = Job::Watched {
-            offer: wayland::choose(&types),
-            noticed_at_ms: now_ms(),
-            starting: std::mem::take(first_start),
-        };
-        if jobs.send(job).is_err() {
-            break;
-        }
-    }
-    Ok(())
 }
 
 async fn picture_arrived(jobs: mpsc::UnboundedSender<Job>, arriving: Arriving) {
@@ -435,19 +478,20 @@ async fn picture_arrived(jobs: mpsc::UnboundedSender<Job>, arriving: Arriving) {
         mime,
         size,
         arrival,
-        offered_at_ms,
         memory,
     } = arriving;
-    let read = tokio::task::spawn_blocking(move || pictures::read_all(&memory, size)).await;
+    let read = task::spawn_blocking(move || pictures::read_all(&memory, size)).await;
     let Ok(Ok(bytes)) = read else {
         log::warn!("a copied picture from {peer} couldn't be read back");
         return;
     };
+    let Some(picture) = Picture::hashed(mime, bytes).await else {
+        return;
+    };
     let from = FromDevice {
         peer,
-        clip: Clip::Picture(Picture { mime, bytes }),
+        clip: Clip::Picture(picture),
         arrival,
-        arrived_at_ms: offered_at_ms,
         _room: None,
     };
     jobs.send(Job::FromDevice(from)).ok();
@@ -470,7 +514,7 @@ pub(crate) fn text_packet(text: &str) -> Result<Vec<u8>, String> {
     if text.len() > LONGEST_TEXT {
         return Err("text over 1 MiB stays on the laptop".to_owned());
     }
-    Ok(Packet::new(CLIPBOARD, json!({ "text": text, "announce": true })).to_bytes())
+    Ok(Packet::new(TEXT, json!({ "text": text })).to_bytes())
 }
 
 fn text_arrival(kind: &str, body: &Value) -> Option<(String, Arrival)> {
@@ -484,38 +528,9 @@ fn text_arrival(kind: &str, body: &Value) -> Option<(String, Arrival)> {
             .and_then(Value::as_u64)
             .unwrap_or(UNKNOWN_TIME),
         connect: kind == CLIPBOARD_CONNECT,
+        offered_at_ms: now_ms(),
     };
     Some((text.to_owned(), arrival))
-}
-
-async fn read_offered(offer: Offer) -> Option<Clip> {
-    if matches!(offer, Offer::Nothing | Offer::Secret) || !still_offered(&offer).await {
-        return None;
-    }
-    let clip = read_clip(&offer).await?;
-    still_offered(&offer).await.then_some(clip)
-}
-
-async fn still_offered(offer: &Offer) -> bool {
-    wayland::offered().await.is_ok_and(|now| now == *offer)
-}
-
-async fn read_clip(offer: &Offer) -> Option<Clip> {
-    let read = match offer {
-        Offer::Nothing | Offer::Secret => return None,
-        Offer::Text => wayland::read_text().await.map(|text| text.map(Clip::Text)),
-        Offer::Picture(mime) => wayland::read(mime, LARGEST_PICTURE).await.map(|bytes| {
-            bytes.map(|bytes| {
-                Clip::Picture(Picture {
-                    mime: mime.clone(),
-                    bytes,
-                })
-            })
-        }),
-    };
-    read.inspect_err(|error| log::debug!("reading the clipboard: {error}"))
-        .ok()
-        .flatten()
 }
 
 fn now_ms() -> u64 {
@@ -534,23 +549,11 @@ mod tests {
         let (text, arrival) =
             text_arrival(CLIPBOARD, &json!({ "text": "hello" })).expect("a live copy");
         assert_eq!(text, "hello");
-        assert_eq!(
-            arrival,
-            Arrival {
-                timestamp: UNKNOWN_TIME,
-                connect: false
-            }
-        );
+        assert!(arrival.timestamp == UNKNOWN_TIME && !arrival.connect);
         let (_, arrival) =
             text_arrival(CLIPBOARD_CONNECT, &json!({ "text": "hi", "timestamp": 42 }))
                 .expect("a link-open copy");
-        assert_eq!(
-            arrival,
-            Arrival {
-                timestamp: 42,
-                connect: true
-            }
-        );
+        assert!(arrival.timestamp == 42 && arrival.connect);
     }
 
     #[test]
@@ -562,11 +565,11 @@ mod tests {
     }
 
     #[test]
-    fn send_text_announces_itself() {
+    fn sent_text_has_its_own_packet() {
         let packet = text_packet("note").expect("fits");
         let packet: Packet = serde_json::from_slice(&packet).expect("a packet");
-        assert_eq!(packet.kind, CLIPBOARD);
-        assert_eq!(packet.body, json!({ "text": "note", "announce": true }));
+        assert_eq!(packet.kind, TEXT);
+        assert_eq!(packet.body, json!({ "text": "note" }));
         assert!(text_packet("").is_err());
     }
 }

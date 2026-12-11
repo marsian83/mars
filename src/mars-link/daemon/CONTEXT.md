@@ -209,27 +209,30 @@ handshake authenticates both ends. Each accepted channel goes to `NodeHandle::ac
 Text and pictures, both ways, between the laptop and every linked device whose capabilities
 list `mars.clipboard` (an older app gets none until the laptop updates it).
 
-- Text: `mars.clipboard {text, announce?}` on every change, and `mars.clipboard.connect {text,
-  timestamp}` (ms) when a link opens, which the other side applies only if newer than its own
-  change (0 means unknown and is ignored). At most 1 MiB; an empty or longer one is dropped.
-  `announce: true` (only `SendText`) makes the device say "Copied from <laptop>"; sync is silent.
+- Text: `mars.clipboard {text, timestamp}` (ms) on every change, and `mars.clipboard.connect
+  {text, timestamp}` when a link opens, which the other side applies only if newer than its own
+  change (0 means unknown and is ignored). A copy keeps the time it was made, wherever it was
+  made, so linking again never brings an older one back. At most 1 MiB; an empty or longer one
+  is dropped. `mars.text {text}` (only `SendText`) is text sent by hand: always set, and the
+  device says "Copied from <laptop>".
 - Pictures: one file through the file engine (`../files` CONTEXT.md, "Clipboard pictures"), its
   offer marked `clipboard: {timestamp, connect}`, at most 16 MiB, `image/*` only. Received into a
-  memfd (never Downloads, no notification, no `Transfers` row), set with `wl-copy --type MIME`;
-  sent from a memfd, one clone per device. Not newer on a link's open, not one picture, or too
-  big: declined.
-- `wayland.rs`: `wl-paste --watch` prints the offered types of each copy (`choose`): a password
-  manager's hint (`x-kde-passwordManagerHint`) means nothing is read; any plain text type wins;
-  else the best picture (png, jpeg, webp, gif, then any bitmap; never svg). A copy only records
-  "changed now" and its types; `wl-paste --type` reads it (stopping past the cap) only while a
-  linked device speaks `mars.clipboard`, else later, when one links.
-- One worker task (`Worker`) owns the state and takes, in order, watcher reports, copies from
+  memfd (never Downloads, no notification, no `Transfers` row); sent from a memfd, one clone per
+  device. A newer copy cancels a picture still on its way. Not newer on a link's open, not one
+  picture, or too big: declined.
+- `wayland.rs` and `selection.rs`: one Wayland connection speaking ext-data-control, no helper
+  programs, asleep until the compositor says the selection changed. `offer.rs` picks from its
+  types: a password manager's hint (`x-kde-passwordManagerHint`) means nothing is read; any plain
+  text type wins; else the best picture (png, jpeg, webp, gif, then any bitmap; never svg). What
+  the daemon sets carries a type of its own, so its own copies are known without reading them. A
+  copy is read (3 s at most, stopping past the cap) only while a linked device speaks
+  `mars.clipboard`, else later, when one links. A lost connection is made again after 5 s.
+- One worker task (`Worker`) owns the state and takes, in order, selection changes, copies from
   devices, picture offers and link opens, so a device copy never races a local one; a device copy
   is dropped if a local copy was noticed after it arrived (a picture: after its offer).
 - `known.rs`: the one last-known copy (text, or a picture's mime and SHA-256), its fingerprint and
-  when it changed. A copy equal to it is never sent: what was just set from a device comes back
-  from the watcher and stops there. The time and fingerprint persist in `clipboard.json` in the
-  state dir. The first report of the daemon's first watcher (not of a restarted one) is the
+  when it changed. The time and fingerprint are kept in `$XDG_RUNTIME_DIR/mars-link/clipboard.json`
+  (memory, never the disk). What the clipboard already held when the daemon started is the
   starting point: the same fingerprint keeps the saved time; another counts as changed at start
   for what a link-open copy must beat, but is never sent on a link open.
 - Relay: a copy from one device lands on the laptop and goes on at once to every other linked
@@ -365,9 +368,8 @@ transfer, device key, sending, state ("sending", "receiving", "done", "canceled"
 "failed"), done and total bytes, detail (at the end: the sentence for "done" when sending, the
 saved file or folder when receiving, why otherwise).
 
-`SendText(s device, s text) -> b` puts text on that device's clipboard (`mars.clipboard` with
-`announce: true`: the app says "Copied from <laptop>"; the laptop's clipboard is left alone; a
-linked device without `mars.clipboard` is refused "has an app that can't take text yet");
+`SendText(s device, s text) -> b` puts text on that device's clipboard (`mars.text`: the app says "Copied from <laptop>"; the laptop's clipboard is left alone; a
+linked device without `mars.text` is refused "has an app that can't take text yet");
 `OpenUrl(s device, s url) -> b` sends `mars.url.open {url}` (http/https with a host, at most 8 KiB);
 both refused with words otherwise or when it isn't linked (`open_url.rs`, `tests/send_to_device.rs`).
 

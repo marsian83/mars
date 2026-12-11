@@ -160,14 +160,14 @@ impl Shared {
             };
             table.live.insert(transfer, entry);
         }
+        let purpose = wire::purpose(offer.app, offer.clipboard);
         let total: u64 = files.iter().map(|file| file.size).sum();
         log::info!("{peer} offers {} files, {total} bytes", files.len());
         self.emit(TransferEvent::Offered {
             transfer,
             peer,
             files,
-            app: offer.app,
-            clipboard: offer.clipboard,
+            purpose,
         });
     }
 }

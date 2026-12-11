@@ -64,6 +64,8 @@ One class, `com.marslinux.link.LinkCore`, all static:
     a clipboard picture, exactly one file) answers the transfer id; `acceptFiles`
     (`transfer`, `fds`: one writable descriptor per offered file, in order), `refuseFiles`
     (`transfer`, `free` when it is for space), `cancelTransfer` (`transfer`) answer a bool.
+- `{"kind": "linkReplaced", "device"}`: a device's link gave way to another while it stayed linked;
+  what was on its way may be lost.
 - File notices: `{"kind": "fileOffer", "transfer", "device", "files": [{name, size, mime}],
   "app", "clipboard"}` (names already safe; `app` is null, or `{versionCode, sha256}` for a new build of the
   app the laptop pushes: see `../files` CONTEXT.md, "App updates"; `clipboard` is null, or

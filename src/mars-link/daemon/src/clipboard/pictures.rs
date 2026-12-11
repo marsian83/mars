@@ -7,8 +7,8 @@ use mars_link_files::FileInfo;
 use mars_link_files::Sinks;
 use rustix::fs::MemfdFlags;
 
-use super::wayland::IMAGE_PREFIX;
-use super::wayland::LARGEST_PICTURE;
+use super::LARGEST_PICTURE;
+use super::offer::IMAGE_PREFIX;
 
 const MEMORY_FILE: &str = "mars-link-clipboard";
 

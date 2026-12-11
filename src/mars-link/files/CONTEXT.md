@@ -62,10 +62,12 @@ other side's one-minute stall check and the sender's 8 s rewind quiet, then full
 
 ## Clipboard pictures
 
+What a transfer is for is its `Purpose`: `Files`, `AppUpdate` or `Clipboard`.
+
 `send_clipboard(peer, file, source, ClipboardCopy { timestamp, connect })` sends one copied
 picture like any file, with `clipboard: {timestamp, connect}` on the offer (ms of the copy;
 `connect` when it is the link-open sync, which the receiver takes only if newer than its own
-copy). `Offered.clipboard` carries it; the receiver keeps it off Downloads, notifications and
+copy). `Purpose::Clipboard` carries it; the receiver keeps it off Downloads, notifications and
 transfer lists and puts it on its clipboard (`../daemon/CONTEXT.md`, "Clipboard"). Normal
 priority: a copy is something a person waits for.
 

@@ -19,6 +19,8 @@ env_logger.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["process", "fs"] }
+wayland-client.workspace = true
+wayland-protocols = { workspace = true, features = ["staging"] }
 zbus.workspace = true
 rustix = { workspace = true, features = ["fs", "event"] }
 nix = { workspace = true, features = ["signal"] }
@@ -37,4 +39,5 @@ libc.workspace = true
 workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 futures-util = { version = "0.3", default-features = false }

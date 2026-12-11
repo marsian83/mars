@@ -16,6 +16,7 @@ use mars_link_core::NodeHandle;
 use mars_link_core::lock;
 use mars_link_files::FileInfo;
 use mars_link_files::Outcome;
+use mars_link_files::Purpose;
 use mars_link_files::Refusal;
 use mars_link_files::TransferEvent;
 use mars_link_files::TransferId;
@@ -234,7 +235,7 @@ impl FileTransfers {
             TransferEvent::Offered {
                 transfer,
                 peer,
-                app: Some(_),
+                purpose: Purpose::AppUpdate(_),
                 ..
             } => {
                 if self.transfers.refuse(transfer, Refusal::Declined) {
@@ -246,15 +247,9 @@ impl FileTransfers {
                 transfer,
                 peer,
                 files,
-                clipboard: Some(copy),
-                ..
+                purpose: Purpose::Clipboard(copy),
             } => {
-                let offer = PictureOffer {
-                    transfer,
-                    peer,
-                    files,
-                    copy,
-                };
+                let offer = PictureOffer::now(transfer, peer, files, copy);
                 self.picture_offered(clipboard, offer);
                 None
             }
@@ -262,8 +257,7 @@ impl FileTransfers {
                 transfer,
                 peer,
                 files,
-                app: None,
-                clipboard: None,
+                purpose: Purpose::Files,
             } => self.offered(transfer, peer, files, notifier).await,
             TransferEvent::Progress {
                 transfer,

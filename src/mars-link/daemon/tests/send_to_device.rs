@@ -94,6 +94,7 @@ async fn text_and_links_reach_the_device_and_bad_ones_are_refused() {
     let sent = answer["outgoingCapabilities"].as_array().unwrap();
     assert!(sent.contains(&serde_json::json!("mars.url.open")));
     assert!(sent.contains(&serde_json::json!("mars.clipboard")));
+    assert!(sent.contains(&serde_json::json!("mars.text")));
     assert!(sent.contains(&serde_json::json!("mars.clipboard.connect")));
 
     let key = linked.key.clone();
@@ -101,18 +102,15 @@ async fn text_and_links_reach_the_device_and_bad_ones_are_refused() {
     assert!(words.contains("can't open links"), "{words}");
     let words = refusal(&proxy, "SendText", &key, "a note").await;
     assert!(words.contains("can't take text"), "{words}");
-    tell_capabilities(&mut linked, &["mars.url.open", "mars.clipboard"]).await;
+    tell_capabilities(&mut linked, &["mars.url.open", "mars.text"]).await;
 
     let done: bool = proxy
         .call("SendText", &(key.as_str(), "a note from the laptop"))
         .await
         .unwrap();
     assert!(done);
-    let body = next_of(&mut linked, "mars.clipboard").await;
-    assert_eq!(
-        body,
-        serde_json::json!({"text": "a note from the laptop", "announce": true})
-    );
+    let body = next_of(&mut linked, "mars.text").await;
+    assert_eq!(body, serde_json::json!({"text": "a note from the laptop"}));
 
     let url = "https://example.com/path?q=1#top";
     let done: bool = proxy.call("OpenUrl", &(key.as_str(), url)).await.unwrap();
