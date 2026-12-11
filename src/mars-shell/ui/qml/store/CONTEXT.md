@@ -114,6 +114,19 @@ module, as Settings is. Words: `src/mars-shell/GLOSSARY.md`, "Store". Topics and
 - Settings > Drivers uses the same flow through `askWith` (another verb that answers a plan,
   `drivers.plan`), with `follows` holding `store.job` while the page needs it and `dropped` when a
   sheet is dismissed (settings/devices/CONTEXT.md).
+- A caller outside the Store names the `store.plan {kind: packages}` titles it asks for in
+  `jobTitles`: a `store.job` with one of them and no `apps` is its job (`jobIsOurs`,
+  `ourJobRuns`), whenever it started, so a page made mid-job still shows it. Such a flow
+  dismisses only its own jobs, never the Store's, the Welcome's or Game's (an ended job left
+  there is replaced by the next `store.run` anyway). Its end is handled once per job id:
+  `ourJobEnded(job, problem, notice)`, `problem` being the error (not for a cancel) or, for a
+  done job whose pacman hooks failed, `changedWords` (the caller's lead-in: a job's `kind` says
+  install or remove, not what changed for the person) and which hooks; `notice` being what a
+  done job still has to say (a restart, `.pacnew` files), since the dismiss takes the Store's
+  own telling of it away. Then the job is dismissed, `store.job` staying followed until the
+  dismiss answers. A plan carries no caller tag: the title is already required and shown, and
+  a tag would run through the planner, the job and their tests for the same answer. Settings >
+  Drivers and the Dictation window's GPU support use it.
 - In the Welcome the sheets are `WindowDialog`s too: they land in the Welcome's own full-screen
   layer, over its card.
 - `store.dismiss`: a done job with nothing to read (no restart, hook errors or new settings

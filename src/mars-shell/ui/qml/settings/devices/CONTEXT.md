@@ -262,10 +262,12 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
   before the page was made, or kept after its sheet was dismissed mid-`store.run`, still shows on
   its row and blocks other changes. Use on the built-in driver plans the same remove as its
   driver's Remove, so such a job shows on the driver's row.
-- A driver job's end is handled once (by id): a failure shows in the page's banner, a done job
-  whose pacman hooks failed (`outcome.hook_errors`, a rebuilt initramfs or module) says so there
-  with its `.pacnew` count, a cancel shows nothing; then it is dismissed. An ended job already
-  there at a click is left to `askWith`'s own dismiss.
+- The page hands every listed choice's label to `PlanFlow.jobTitles`; PlanFlow handles a driver
+  job's end once (`ourJobEnded`): a failure, or a done job whose pacman hooks failed
+  (`outcome.hook_errors`, a rebuilt initramfs or module: "The driver changed, but..." whether it
+  installed or went back), shows in the page's banner; a restart or `.pacnew` files show in a
+  note under the summary until the next change; a cancel shows nothing; then it is dismissed.
+  An ended job of the page's already there at a click is left to `askWith`'s own dismiss.
 - Offline, an install is blocked with core's reason; a remove still works (it reads only
   pacman's local db), so Go back works offline.
 - The trial row (Keep, Go back) shows while `trial` is set; Keep only while the trial's driver is
