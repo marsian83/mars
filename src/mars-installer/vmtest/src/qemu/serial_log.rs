@@ -19,6 +19,14 @@ impl SerialLog {
         Self { path, read_upto: 0 }
     }
 
+    pub(crate) fn read_so_far(&self) -> usize {
+        self.read_upto
+    }
+
+    pub(crate) fn read_again_from(&mut self, read_so_far: usize) {
+        self.read_upto = self.read_upto.min(read_so_far);
+    }
+
     pub(crate) fn wait_for(
         &mut self,
         markers: &[&str],
@@ -147,6 +155,29 @@ mod tests {
         assert_eq!(
             log.wait_for_line(pick("one"), Duration::ZERO).unwrap(),
             None
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_was_passed_over_can_be_read_again() {
+        let dir = std::env::temp_dir().join(format!("mars-vmtest-again-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("serial.log");
+        fs::write(&path, "start\r\nready page\r\nfinalize done\r\n").unwrap();
+        let mut log = SerialLog::new(path);
+        assert_eq!(log.wait_for(&["start"], Duration::ZERO).unwrap(), Some(0));
+        let before = log.read_so_far();
+        assert_eq!(
+            log.wait_for_line(pick("finalize done"), Duration::ZERO)
+                .unwrap(),
+            Some("finalize done")
+        );
+        assert_eq!(log.wait_for(&["ready page"], Duration::ZERO).unwrap(), None);
+        log.read_again_from(before);
+        assert_eq!(
+            log.wait_for(&["ready page"], Duration::ZERO).unwrap(),
+            Some(0)
         );
         fs::remove_dir_all(dir).unwrap();
     }

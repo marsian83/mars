@@ -184,11 +184,13 @@ fn install_through_keys(
         machine.cut_power()?;
         return Ok(false);
     }
+    let before_the_end = machine.serial.read_so_far();
     let finished = machine.serial.wait_for_line(install_end, INSTALL_WAIT)?;
     machine.screenshot("install-end")?;
     match finished {
         Some(InstallEnd::Installed) => {
             run.timings.mark("firmware_to_installed", started);
+            machine.serial.read_again_from(before_the_end);
             if !walk(machine, "installed", &install.once_installed, findings)? {
                 machine.cut_power()?;
                 return Ok(false);
