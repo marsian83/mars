@@ -2,6 +2,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use mars_fetch::download::{self, DownloadError};
@@ -15,16 +16,41 @@ use crate::util::remove_if_present;
 use crate::util::xdg;
 
 const FOLDER: &str = "mars/models";
-const MODEL_FILE: &str = "depth-anything-v2-small-fp32.onnx";
-const PART_FILE: &str = "depth-anything-v2-small-fp32.onnx.part";
-const UNUSED_SINCE_FILE: &str = "depth-anything-v2-small-fp32.unused-since";
-const LOCK_FILE: &str = "depth-anything-v2-small-fp32.lock";
+const PIN_LINE: &str = include_str!("model-pin");
+const MODEL_SUFFIX: &str = ".onnx";
+const PART_SUFFIX: &str = ".part";
+const UNUSED_SINCE_SUFFIX: &str = ".unused-since";
+const LOCK_SUFFIX: &str = ".lock";
 const LOCK_FILE_MODE: u32 = 0o600;
-const MODEL_URL: &str = "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx";
-const MODEL_SHA256: &str = "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c";
-const MODEL_BYTES: u64 = 99_060_839;
 const LONGEST_DOWNLOAD: Duration = Duration::from_mins(30);
 const HASH_CHUNK_BYTES: usize = 1 << 20;
+
+static PIN: LazyLock<Pin> = LazyLock::new(|| {
+    Pin::read(PIN_LINE).expect("model-pin is one line: FILE BYTES SHA256 URL, FILE ending in .onnx")
+});
+
+struct Pin {
+    file: &'static str,
+    stem: &'static str,
+    bytes: u64,
+    sha256: &'static str,
+    url: &'static str,
+}
+
+impl Pin {
+    fn read(line: &'static str) -> Option<Pin> {
+        let mut fields = line.split_whitespace();
+        let file = fields.next()?;
+        let pin = Pin {
+            file,
+            stem: file.strip_suffix(MODEL_SUFFIX)?,
+            bytes: fields.next()?.parse().ok()?,
+            sha256: fields.next()?,
+            url: fields.next()?,
+        };
+        fields.next().is_none().then_some(pin)
+    }
+}
 
 #[derive(Debug, Error)]
 pub(super) enum FetchError {
@@ -70,11 +96,24 @@ impl ModelStore {
     }
 
     pub(super) fn model_file(&self) -> PathBuf {
-        self.folder.join(MODEL_FILE)
+        self.folder.join(PIN.file)
+    }
+
+    fn part_file(&self) -> PathBuf {
+        self.folder.join(format!("{}{PART_SUFFIX}", PIN.file))
+    }
+
+    fn unused_since_file(&self) -> PathBuf {
+        self.folder
+            .join(format!("{}{UNUSED_SINCE_SUFFIX}", PIN.stem))
+    }
+
+    fn lock_file(&self) -> PathBuf {
+        self.folder.join(format!("{}{LOCK_SUFFIX}", PIN.stem))
     }
 
     pub(super) fn has_model(&self) -> bool {
-        fs::metadata(self.model_file()).is_ok_and(|model| model.len() == MODEL_BYTES)
+        fs::metadata(self.model_file()).is_ok_and(|model| model.len() == PIN.bytes)
     }
 
     pub(super) async fn noted_unused(&self) -> io::Result<()> {
@@ -93,8 +132,8 @@ impl ModelStore {
 
     fn note_unused(&self) -> io::Result<()> {
         let _cleanup_kept_out = self.locked()?;
-        remove_if_present(&self.folder.join(PART_FILE))?;
-        let unused_since = self.folder.join(UNUSED_SINCE_FILE);
+        remove_if_present(&self.part_file())?;
+        let unused_since = self.unused_since_file();
         if unused_since.exists() {
             return Ok(());
         }
@@ -103,7 +142,7 @@ impl ModelStore {
 
     fn note_used(&self) -> io::Result<OnDisk> {
         let _cleanup_kept_out = self.locked()?;
-        remove_if_present(&self.folder.join(UNUSED_SINCE_FILE))?;
+        remove_if_present(&self.unused_since_file())?;
         Ok(if self.has_model() {
             OnDisk::Present
         } else {
@@ -113,7 +152,7 @@ impl ModelStore {
 
     fn locked(&self) -> io::Result<File> {
         fs::create_dir_all(&self.folder)?;
-        let path = self.folder.join(LOCK_FILE);
+        let path = self.lock_file();
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -136,11 +175,11 @@ impl ModelStore {
 
     pub(super) async fn fetched(&self) -> Result<(), FetchError> {
         tokio::fs::create_dir_all(&self.folder).await?;
-        let part = self.folder.join(PART_FILE);
-        download::downloaded_within(MODEL_URL, &part, MODEL_BYTES, LONGEST_DOWNLOAD).await?;
+        let part = self.part_file();
+        download::downloaded_within(PIN.url, &part, PIN.bytes, LONGEST_DOWNLOAD).await?;
         let hashed = part.clone();
         let sha256 = task::spawn_blocking(move || sha256_on_disk(&hashed)).await??;
-        if sha256 != MODEL_SHA256 {
+        if sha256 != PIN.sha256 {
             tokio::fs::remove_file(&part).await?;
             return Err(FetchError::Mismatch(sha256));
         }
@@ -183,22 +222,22 @@ mod tests {
         let store = ModelStore {
             folder: folder.clone(),
         };
-        fs::write(folder.join(PART_FILE), "half").unwrap();
+        fs::write(store.part_file(), "half").unwrap();
         store.note_unused().unwrap();
-        let first = fs::metadata(folder.join(UNUSED_SINCE_FILE))
+        let first = fs::metadata(store.unused_since_file())
             .unwrap()
             .modified()
             .unwrap();
         store.note_unused().unwrap();
-        let second = fs::metadata(folder.join(UNUSED_SINCE_FILE))
+        let second = fs::metadata(store.unused_since_file())
             .unwrap()
             .modified()
             .unwrap();
         assert_eq!(first, second);
-        assert!(!folder.join(PART_FILE).exists());
+        assert!(!store.part_file().exists());
         assert_eq!(store.note_used().unwrap(), OnDisk::Missing);
-        assert!(!folder.join(UNUSED_SINCE_FILE).exists());
-        assert!(folder.join(LOCK_FILE).is_file());
+        assert!(!store.unused_since_file().exists());
+        assert!(store.lock_file().is_file());
         fs::remove_dir_all(&folder).ok();
     }
 
@@ -210,10 +249,10 @@ mod tests {
         };
         let elsewhere = folder.join("elsewhere");
         fs::write(&elsewhere, "").unwrap();
-        fs::write(folder.join(UNUSED_SINCE_FILE), "").unwrap();
-        std::os::unix::fs::symlink(&elsewhere, folder.join(LOCK_FILE)).unwrap();
+        fs::write(store.unused_since_file(), "").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, store.lock_file()).unwrap();
         assert!(store.note_used().is_err());
-        assert!(folder.join(UNUSED_SINCE_FILE).exists());
+        assert!(store.unused_since_file().exists());
         fs::remove_dir_all(&folder).ok();
     }
 
@@ -223,9 +262,38 @@ mod tests {
         let store = ModelStore {
             folder: folder.clone(),
         };
-        fs::write(folder.join(MODEL_FILE), "").unwrap();
+        fs::write(store.model_file(), "").unwrap();
         assert!(!store.has_model());
         fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn the_pin_names_the_model_and_the_files_beside_it() {
+        let store = ModelStore {
+            folder: PathBuf::from("/models"),
+        };
+        assert_eq!(
+            store.model_file(),
+            Path::new("/models/depth-anything-v2-small-fp32.onnx")
+        );
+        assert_eq!(
+            store.unused_since_file(),
+            Path::new("/models/depth-anything-v2-small-fp32.unused-since")
+        );
+        assert_eq!(
+            store.lock_file(),
+            Path::new("/models/depth-anything-v2-small-fp32.lock")
+        );
+        assert_eq!(PIN.sha256.len(), 64);
+        assert!(PIN.url.starts_with("https://"));
+    }
+
+    #[test]
+    fn a_pin_with_a_missing_or_extra_field_is_refused() {
+        assert!(Pin::read("model.onnx 12 abc").is_none());
+        assert!(Pin::read("model.onnx 12 abc https://example.org/m more").is_none());
+        assert!(Pin::read("model.bin 12 abc https://example.org/m").is_none());
+        assert!(Pin::read("model.onnx twelve abc https://example.org/m").is_none());
     }
 
     #[test]

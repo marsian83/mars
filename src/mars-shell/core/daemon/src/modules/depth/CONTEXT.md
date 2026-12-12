@@ -9,11 +9,14 @@ observes (a dev core) makes no maps, even if the wallpaper module may act.
 
 ## The model store
 
-- `$XDG_STATE_HOME/mars/models/depth-anything-v2-small-fp32.onnx`. The ISO puts the same file
-  there in advance. Its stem is the model's id: `mars-depth` writes it into a map's facts, and
-  the wallpaper module runs again any map whose facts name another, so a new model gets a new
-  file name.
-- With Depth effects on and the file missing, it is downloaded at once from Hugging Face at a
+- `$XDG_STATE_HOME/mars/models/depth-anything-v2-small-fp32.onnx`. Its stem is the model's id:
+  `mars-depth` writes it into a map's facts, and the wallpaper module runs again any map whose
+  facts name another, so a new model gets a new file name.
+- `model-pin` (one line: `FILE BYTES SHA256 URL`) is the one place the model is named; the store
+  reads it at build time and derives the part, marker and lock names from FILE. mars-iso's
+  `build-image` reads it too and puts the file in the ISO's state seed, which the installer copies
+  into the new account's `~/.local/state`, so a fresh install has the model before its first start.
+- With Depth effects on and the file missing, it is downloaded at once from Hugging Face at the
   pinned revision, into `.onnx.part`, checked against the pinned sha256 and renamed into place.
   The part file is synced to disk before the rename, so a power cut can't leave an empty model.
   A wrong hash removes the part file and answers `failed`. The present file is trusted if its
