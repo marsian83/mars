@@ -1,16 +1,6 @@
 import type { ReactNode } from "react";
-import { release } from "../../../../lib/release";
 import { Container, Heading, Kicker } from "../../../../ui/Section";
-
-const talksTo: [string, string][] = [
-	["Arch Linux mirrors and the AUR", "Packages and updates"],
-	["GitHub", "Wallpaper collections and sound themes"],
-	["Hugging Face", "The depth model for wallpapers, downloaded once"],
-	["Google Translate", "Only when you ask for a translation"],
-	["dictionaryapi.dev", "Only when you ask the launcher to define a word"],
-	["OpenStreetMap", "Places shared in your messages"],
-	["Cloudflare", "Only if you turn on WARP"],
-];
+import { madeOf, needs, sendsHome, talksTo, testedOn } from "./facts";
 
 function Column({ title, children }: { title: string; children: ReactNode }) {
 	return (
@@ -20,6 +10,14 @@ function Column({ title, children }: { title: string; children: ReactNode }) {
 			</h3>
 			{children}
 		</div>
+	);
+}
+
+function Lines({ children }: { children: ReactNode }) {
+	return (
+		<ul className="flex flex-col gap-2 text-[0.9375rem] leading-6 text-dust-2">
+			{children}
+		</ul>
 	);
 }
 
@@ -37,34 +35,31 @@ export function Facts() {
 				<div className="grid gap-12 lg:grid-cols-12">
 					<div className="grid gap-12 sm:grid-cols-2 lg:col-span-6">
 						<Column title="It needs">
-							<ul className="flex flex-col gap-2 text-[0.9375rem] leading-6 text-dust-2">
-								<li>A {release.requirements}</li>
-								<li>For dictation, a graphics chip and 8 GB of memory</li>
-								<li>For the phone, an Android phone</li>
-							</ul>
+							<Lines>
+								{needs.map((line) => (
+									<li key={line}>{line}</li>
+								))}
+							</Lines>
 						</Column>
 						<Column title="Tested on">
-							<ul className="flex flex-col gap-2 text-[0.9375rem] leading-6 text-dust-2">
-								<li>A Samsung Galaxy Book5 Pro, every day</li>
-								<li>An older Intel laptop</li>
-								<li>A QEMU virtual machine</li>
-								<li className="text-dust-3">VirtualBox: doesn't work yet</li>
-								<li className="text-dust-3">
-									AMD and NVIDIA graphics: written for, not yet proven on real
-									hardware
-								</li>
-							</ul>
+							<Lines>
+								{testedOn.map(({ text, notYet }) => (
+									<li key={text} className={notYet ? "text-dust-3" : undefined}>
+										{text}
+									</li>
+								))}
+							</Lines>
 						</Column>
 						<Column title="Made of">
-							<ul className="flex flex-col gap-2 text-[0.9375rem] leading-6 text-dust-2">
-								<li>Arch Linux and Hyprland</li>
-								<li>A core in Rust, the interface in Qt Quick</li>
-								<li>{release.licence}, all of it</li>
-							</ul>
+							<Lines>
+								{madeOf.map((line) => (
+									<li key={line}>{line}</li>
+								))}
+							</Lines>
 						</Column>
 						<Column title="Sends home">
 							<p className="text-[0.9375rem] leading-6 text-dust-2">
-								Nothing. There is no telemetry and no account.
+								{sendsHome}
 							</p>
 						</Column>
 					</div>
