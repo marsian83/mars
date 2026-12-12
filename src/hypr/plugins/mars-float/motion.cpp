@@ -1,6 +1,8 @@
 #include "motion.hpp"
+#include "drawing.hpp"
 #include "listen.hpp"
 #include "minimize.hpp"
+#include "springs.hpp"
 #include "mars_hypr/reach.hpp"
 #include "mars_hypr/icon_rect.hpp"
 #include "mars_hypr/spring.hpp"
@@ -22,7 +24,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
-#include <format>
 #include <unordered_map>
 
 namespace mars_float {
@@ -44,7 +45,6 @@ namespace mars_float {
 
         constexpr double      PLAIN_SCALE       = 0.85;
         constexpr double      DAMAGE_MARGIN     = 2;
-        constexpr double      ALPHA_STEPS       = 255;
         constexpr double      REST_PROGRESS     = 0.0005;
         constexpr double      REST_SPEED        = 0.01;
         constexpr float       SETTLED           = 0.001F;
@@ -101,7 +101,6 @@ namespace mars_float {
             std::vector<SMotion>                motions;
             std::unordered_map<uintptr_t, CBox> targets;
             int                                 listenersActive = 0;
-            int                                 elementsDrawing = 0;
             SP<SModifierBefore>                 open;
             CHyprSignalListener                 framePre;
             CHyprSignalListener                 frameStage;
@@ -110,13 +109,6 @@ namespace mars_float {
         };
 
         SMoving moving;
-
-        template <typename Fn>
-        void drawGuarded(const char* where, Fn&& fn) {
-            ++moving.elementsDrawing;
-            guarded(where, fn);
-            --moving.elementsDrawing;
-        }
 
         class CMotionScaleElement : public IPassElement {
           public:
@@ -213,15 +205,6 @@ namespace mars_float {
             return IT == moving.motions.end() ? nullptr : &*IT;
         }
 
-        Vector2D drawnOffset(const PHLWINDOW& w) {
-            const auto PRESENTATION = w->presentation().renderPresentation();
-            return PRESENTATION.floatingOffset + PRESENTATION.workspaceOffset;
-        }
-
-        CBox mainBox(const PHLWINDOW& w) {
-            return w->getWindowMainSurfaceBox().translate(drawnOffset(w));
-        }
-
         CBox fullBox(const PHLWINDOW& w) {
             return w->getFullWindowBoundingBox().translate(drawnOffset(w));
         }
@@ -310,10 +293,6 @@ namespace mars_float {
             return {box.pos() * map.scale + map.shift, box.size() * map.scale};
         }
 
-        CBox monitorPixels(const CBox& global, const PHLMONITOR& mon) {
-            return global.copy().translate(-mon->m_position).scale(mon->m_scale).round();
-        }
-
         bool showsOn(const PHLMONITOR& mon, const CBox& global) {
             return mon && mon->m_enabled && !global.empty() && global.overlaps(mon->logicalBox());
         }
@@ -332,7 +311,7 @@ namespace mars_float {
 
         void place(SMotion& m, const PHLWINDOW& w, const PHLMONITOR& rendering) {
             followTarget(m, w);
-            const CBox MAIN = mainBox(w);
+            const CBox MAIN = drawnBox(w);
             if (MAIN.w < 1 || MAIN.h < 1) {
                 m.map.reset();
                 return;
@@ -385,17 +364,6 @@ namespace mars_float {
                 moving.sweep->updateTimeout(std::chrono::milliseconds(0));
         }
 
-        void dropQueuedElements() {
-            if (!g_pHyprRenderer)
-                return;
-            auto& ctx = g_pHyprRenderer->context();
-            for (const char* name : {SCALE_PASS_NAME, RESTORE_PASS_NAME}) {
-                ctx.m_pass.removeAllOfType(name);
-                if (ctx.m_currentPass)
-                    ctx.m_currentPass->removeAllOfType(name);
-            }
-        }
-
         bool stillMoving(SMotion& m, const PHLMONITOR& mon) {
             const auto W = m.window.lock();
             if (!W || !W->mapped()) {
@@ -433,14 +401,10 @@ namespace mars_float {
             releaseSoon();
         }
 
-        bool drawsMotion(const Render::CRenderContext& ctx) {
-            return ctx.m_mode == Render::RENDER_MODE_NORMAL && !ctx.m_renderingSnapshot;
-        }
-
         void onWindowStart(Render::CRenderContext& ctx, const PHLMONITOR& mon) {
             moving.open.reset();
             const auto     W = ctx.m_data.currentWindow.lock();
-            const SMotion* m = W && drawsMotion(ctx) ? motionOf(W) : nullptr;
+            const SMotion* m = W && drawsToScreen(ctx) ? motionOf(W) : nullptr;
             if (!m || !m->map)
                 return;
             moving.open          = makeShared<SModifierBefore>();
@@ -518,24 +482,18 @@ namespace mars_float {
             return w->mapped() && w->m_workspace && w->m_workspace->visible() && animationsOn(node);
         }
 
-        SP<SAnimationPropertyConfig> valuesOf(const char* node) {
-            const auto CONFIG = Config::animationTree()->getAnimationPropertyConfig(node);
-            const auto VALUES = CONFIG ? CONFIG->pValues.lock() : nullptr;
-            return VALUES ? VALUES : CONFIG;
-        }
-
         bool fade(SMotion& m, const PHLWINDOW& w, std::optional<float> from) {
             const bool  LEAVING = m.way == eWay::LEAVING;
             const float GOAL    = LEAVING ? 0.F : 1.F;
             auto&       var     = fadeOf(w);
             const float START   = from.value_or(var->value());
-            const auto  VALUES  = valuesOf(LEAVING ? "windowsOut" : "windowsIn");
-            if (std::abs(GOAL - START) < SETTLED || !VALUES)
+            if (std::abs(GOAL - START) < SETTLED)
                 return false;
-            const char* SPRING = LEAVING ? LEAVE_SPRING : ARRIVE_SPRING;
-            const auto  FEEL   = LEAVING ? FEEL_LEAVE : FEEL_FADE;
-            mars_hypr::registerSpring(SPRING, mars_hypr::springOf(FEEL.response, FEEL.damping), ALPHA_STEPS);
-            m.config = mars_hypr::springConfig(VALUES, std::format("spring:{}", SPRING));
+            const auto FEEL   = LEAVING ? FEEL_LEAVE : FEEL_FADE;
+            const auto CONFIG = springOn(LEAVING ? "windowsOut" : "windowsIn", LEAVING ? LEAVE_SPRING : ARRIVE_SPRING, mars_hypr::springOf(FEEL.response, FEEL.damping));
+            if (!CONFIG)
+                return false;
+            m.config = CONFIG;
             m.lost   = false;
             mars_hypr::startSpring(*var, START, GOAL, m.config, 0.F);
             var->setCallbackOnEnd(SMotionEnded{});
@@ -612,10 +570,14 @@ namespace mars_float {
         return M && M->way == eWay::LEAVING;
     }
 
+    bool inMotion(const PHLWINDOW& w) {
+        return motionOf(w) != nullptr;
+    }
+
     bool playLeaving(const PHLWINDOW& w) {
         if (!canPlay(w, "windowsOut"))
             return false;
-        const CBox MAIN = mainBox(w);
+        const CBox MAIN = drawnBox(w);
         if (MAIN.w < 1 || MAIN.h < 1)
             return false;
         wakeClock();
@@ -636,7 +598,7 @@ namespace mars_float {
         auto* existing = motionOf(w);
         if (!fromHidden && (!existing || existing->way != eWay::LEAVING))
             return false;
-        const CBox MAIN = mainBox(w);
+        const CBox MAIN = drawnBox(w);
         if (!canPlay(w, "windowsIn") || MAIN.w < 1 || MAIN.h < 1)
             return false;
         wakeClock();
@@ -687,8 +649,7 @@ namespace mars_float {
             forget(m, true);
         moving.open.reset();
         releaseSoon();
-        if (moving.elementsDrawing == 0)
-            dropQueuedElements();
+        dropQueuedElements({SCALE_PASS_NAME, RESTORE_PASS_NAME});
     }
 
 }

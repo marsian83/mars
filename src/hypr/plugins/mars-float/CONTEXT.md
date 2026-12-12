@@ -127,3 +127,39 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   the option emptied, an error, unload. `stopEveryMotion()` runs first in
   `restoreEveryMinimized()`.
 
+## Window buttons (`controls/`)
+
+- **Super is read by its key symbol**, on every keyboard: `input.keyboard.key` fires before
+  Hyprland updates the modifiers. The modifiers are read when the 200 ms timer fires, so
+  Super with another modifier already down shows nothing.
+- **Claiming the pointer.** Hyprland emits `input.mouse.button` and `input.mouse.move` before
+  its binds, its drags and the app, so cancelling them there is enough: SUPER + left drag works
+  everywhere but on a button. Cancelled motion leaves the app's hover stale;
+  `simulateMouseMovement()` refreshes it once the buttons let go of the pointer, always from the
+  0 ms `nudge` timer, since that can happen while a frame is drawn.
+- **The plugin sees the pointer before the lock screen does.** Cancelling it there would hand a
+  locked desktop's buttons to anyone, so `windowUnder` asks `g_pSessionLockManager`.
+  `InputManager::isLocked()` is something else: an app holding the pointer (a game).
+- **Pointing at a button takes pointer focus from the app.** Otherwise the app, still thinking
+  itself hovered, could open a tooltip whose popup (`CPopup::onMap` simulates a pointer move)
+  lands on the corner and takes the buttons away under the click.
+- **The cursor** is set as `CURSOR_OVERRIDE_SPECIAL_ACTION`, which outranks the resize cursor
+  Hyprland sets over a window's edge.
+- **Popups are drawn before `RENDER_POST_WINDOW`**, so the buttons would cover a menu: a window
+  with one over its corner takes none.
+- **Not an `IHyprWindowDecoration`**: adding one recalculates the window's layout, and
+  Hyprland keeps raw pointers to every decoration. A pass element at `RENDER_POST_WINDOW` costs
+  neither.
+- **Light or dark** is measured on the GPU and never read back: a one-pixel framebuffer gets
+  the corner's mean brightness, thresholded, the first time the buttons draw, and the buttons'
+  shader reads that pixel. It is kept until they have faded, so a page that changes under them
+  doesn't flip them. Framebuffer pixels are already in the monitor's rotated space, y down, so a
+  box in monitor pixels is a texture coordinate as it is, on rotated screens too.
+- **Sizes live in `buttons.hpp`** and reach the shader as `#define`s, so what is drawn and what
+  is clicked agree.
+- **Filling goes through `setFilled`**, not layout-aware: Hyprland's default fullscreen handler,
+  the only one a floating window gets, doesn't layer, so filling one window unfills the last.
+- **Destroying.** A `CCorner` is never destroyed from its own animation's callback: it asks for
+  the 0 ms sweep timer in `corners.cpp`, which also drops the render listener with the last corner.
+- **`libeis-1.0` in the Makefile** is only for a header `InputCapture.hpp` includes; Hyprland
+  depends on it.

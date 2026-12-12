@@ -1,4 +1,5 @@
 #include "listen.hpp"
+#include "controls/hold.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
 #include "motion.hpp"
@@ -18,6 +19,7 @@ namespace mars_float {
                 case eLater::DRAG_ENDED: rememberPlace(w); break;
                 case eLater::FOCUSED_WHILE_MINIMIZED: moveFocusOffHidden(w); break;
                 case eLater::LEFT: finishLeaving(w); break;
+                case eLater::RESTORED_FILLED: fillAgain(w); break;
             }
         }
 
@@ -64,6 +66,7 @@ namespace mars_float {
 
         void onClosed(const PHLWINDOW& w) {
             rememberPlace(w);
+            controls::forget(w);
             forgetClosed(w);
             unwatch(w);
         }
@@ -100,7 +103,12 @@ namespace mars_float {
                 if (w)
                     setMinimized(w, minimized);
             })));
-            events.push_back(bus.input.mouse.button.listen(when("a button release", [](IPointer::SButtonEvent e, Event::SCallbackInfo&) { onButton(e); })));
+            events.push_back(bus.input.mouse.button.listen(when("a mouse button", [](IPointer::SButtonEvent e, Event::SCallbackInfo& info) {
+                onButton(e);
+                info.cancelled |= controls::onButton(e);
+            })));
+            events.push_back(bus.input.mouse.move.listen(when("pointer motion", [](Vector2D pos, Event::SCallbackInfo& info) { info.cancelled |= controls::onMove(pos); })));
+            events.push_back(bus.input.keyboard.key.listen(when("a key", [](IKeyboard::SKeyEvent e, Event::SCallbackInfo&) { controls::onKey(e); })));
             events.push_back(bus.workspace.createdLate.listen(when("a new workspace", [](PHLWORKSPACEREF ws) { followChoice(ws.lock()); })));
             events.push_back(bus.workspace.renamed.listen(when("a renamed workspace", [](PHLWORKSPACEREF ws) { followChoice(ws.lock()); })));
             events.push_back(bus.workspace.removed.listen(when("a removed workspace", [](PHLWORKSPACEREF ws) { forgetWorkspace(ws); })));
@@ -122,12 +130,14 @@ namespace mars_float {
         }, nullptr);
         g_pEventLoopManager->addTimer(g_listening->dueTimer);
         listenToEvents(g_listening->events);
+        controls::start();
         for (const auto& w : Desktop::windowState()->windows())
             if (w && w->mapped())
                 watch(w);
     }
 
     void stopListening() {
+        controls::stop();
         if (g_listening && g_listening->dueTimer)
             g_pEventLoopManager->removeTimer(g_listening->dueTimer);
         g_listening.reset();

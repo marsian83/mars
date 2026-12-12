@@ -12,6 +12,7 @@ namespace mars_float {
         DRAG_ENDED,
         FOCUSED_WHILE_MINIMIZED,
         LEFT,
+        RESTORED_FILLED,
     };
 
     struct SLater {

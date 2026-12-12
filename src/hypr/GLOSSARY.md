@@ -96,6 +96,11 @@ which kinds of data it carries, so the shell can show its drag shelf. It changes
 drag.
 _Avoid_: drag and drop (the act itself)
 
+**Window buttons**:
+Minimize, fill and close, shown in the top-right corner of the floating window under the pointer
+while Super is held (mars-float). The shade is the soft dark or light patch under them.
+_Avoid_: title bar, titlebar buttons, window controls
+
 **Placeholder card**:
 The glass card that holds the slot where a launched app's window will open until the window
 arrives (mars-hyprskeleton, reserved by mars-core at launch).

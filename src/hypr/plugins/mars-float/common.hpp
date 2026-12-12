@@ -68,8 +68,12 @@ namespace mars_float {
         return w->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
     }
 
-    inline bool isFullscreen(const PHLWINDOW& w) {
-        return Fullscreen::controller()->isFullscreen(w);
+    inline bool isFullscreen(const PHLWINDOW& w, std::optional<Fullscreen::eFullscreenMode> mode = std::nullopt) {
+        return Fullscreen::controller()->isFullscreen(w, mode);
+    }
+
+    inline void setFilled(const PHLWINDOW& w, bool filled) {
+        Fullscreen::controller()->setFullscreenMode(w, filled ? Fullscreen::FSMODE_MAXIMIZED : Fullscreen::FSMODE_NONE);
     }
 
     inline bool isPinned(const PHLWINDOW& w) {

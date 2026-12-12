@@ -29,11 +29,6 @@ namespace mars_float {
                 socket->postEvent({.event = "marsfloat", .data = std::format("minimized,{:x},{}", rc<uintptr_t>(w.get()), minimized ? 1 : 0)});
         }
 
-        bool canMinimize(const PHLWINDOW& w) {
-            return w->mapped() && !w->isHidden() && w->isFloating() && !isFullscreen(w) && !isOverrideRedirect(w) && !isPinned(w) &&
-                !w->grouping().group() && !w->swallowing().swallowee() && onFloatingWorkspace(w);
-        }
-
         bool looksHidden(const PHLWINDOW& w) {
             return w->isHidden() || leaving(w);
         }
@@ -59,8 +54,12 @@ namespace mars_float {
                 Desktop::focusState()->rawWindowFocus(nullptr, Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
         }
 
+        auto recordOf(const PHLWINDOW& w) {
+            return std::ranges::find_if(g_minimized, [&](const SMinimized& entry) { return entry.window == w; });
+        }
+
         void dropRecord(const PHLWINDOW& w) {
-            std::erase_if(g_minimized, [&](const PHLWINDOWREF& ref) { return ref.expired() || ref == w; });
+            std::erase_if(g_minimized, [&](const SMinimized& entry) { return entry.window.expired() || entry.window == w; });
             std::erase_if(g_activated, [&](const PHLWINDOWREF& ref) { return ref.expired() || ref == w; });
         }
 
@@ -72,15 +71,20 @@ namespace mars_float {
         template <typename Wanted>
         void restoreWhere(Wanted&& wanted) {
             const auto MINIMIZED = g_minimized;
-            for (const auto& ref : MINIMIZED)
-                if (const auto W = ref.lock(); W && wanted(W))
+            for (const auto& entry : MINIMIZED)
+                if (const auto W = entry.window.lock(); W && wanted(W))
                     restoreMinimized(W);
         }
 
     }
 
     bool isMinimized(const PHLWINDOW& w) {
-        return std::ranges::any_of(g_minimized, [&](const PHLWINDOWREF& ref) { return ref == w; });
+        return recordOf(w) != g_minimized.end();
+    }
+
+    bool canMinimize(const PHLWINDOW& w) {
+        return w->mapped() && !w->isHidden() && w->isFloating() && !isFullscreen(w, Fullscreen::FSMODE_FULLSCREEN) && !isOverrideRedirect(w) && !isPinned(w) &&
+            !w->grouping().group() && !w->swallowing().swallowee() && onFloatingWorkspace(w);
     }
 
     void minimize(const PHLWINDOW& w) {
@@ -88,10 +92,13 @@ namespace mars_float {
             restoreMinimized(w);
         if (!canMinimize(w) || isMinimized(w))
             return;
+        const bool FILLED = isFullscreen(w, Fullscreen::FSMODE_MAXIMIZED);
+        if (FILLED)
+            setFilled(w, false);
         const bool FOCUSED = Desktop::focusState()->window() == w;
         if (w->backend().isX11())
             w->backend().setMinimized(true);
-        g_minimized.push_back(w);
+        g_minimized.push_back({.window = w, .filled = FILLED});
         if (FOCUSED)
             focusNext(w);
         if (!playLeaving(w))
@@ -112,8 +119,11 @@ namespace mars_float {
     }
 
     void restoreMinimized(const PHLWINDOW& w, bool animate) {
-        if (!isMinimized(w))
+        const auto RECORD = recordOf(w);
+        if (RECORD == g_minimized.end())
             return;
+        if (RECORD->filled)
+            later(w, eLater::RESTORED_FILLED);
         dropRecord(w);
         if (w->grouping().group())
             stopMotion(w);
@@ -164,6 +174,11 @@ namespace mars_float {
         g_closedHidden.erase(IT);
         if (w->isHidden() && !w->grouping().group())
             w->setHidden(false);
+    }
+
+    void fillAgain(const PHLWINDOW& w) {
+        if (w->mapped() && !isMinimized(w) && !isFullscreen(w) && onFloatingWorkspace(w))
+            setFilled(w, true);
     }
 
     void setMinimized(const PHLWINDOW& w, bool minimized) {

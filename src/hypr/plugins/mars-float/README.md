@@ -1,7 +1,8 @@
 # mars-float
 
 Floating workspaces. Choose Floating in Settings > Windows and every window floats where it
-was tiled; new windows open where their app last sat; an app's minimize button works.
+was tiled; new windows open where their app last sat; an app's minimize button works; holding
+Super shows buttons to close, fill or minimize the window under the pointer.
 Choose Tiling or Scrolling again and the windows it floated tile again.
 
 How it behaves:
@@ -37,7 +38,15 @@ How it behaves:
   back; switching workspaces does not. It also comes back when its workspace stops
   floating, when it is moved to a tiled workspace, and when the plugin is unloaded. On
   tiled workspaces a minimize request does nothing, as before. Each change is posted on
-  Hyprland's event socket as `marsfloat>>minimized,ADDRESS,1` (or `,0`).
+  Hyprland's event socket as `marsfloat>>minimized,ADDRESS,1` (or `,0`). A maximized window
+  comes back maximized.
+- **Window buttons.** Hold Super for 0.2 s and the window under the pointer shows minimize,
+  fill (or restore) and close in its top-right corner; they follow the pointer from window to
+  window. A shade under them is dark on a dark app and light on a light one. Letting go of
+  Super, any other key, or a click anywhere else hides them; a click already held down on a
+  button keeps them until the mouse is let go. A window that can't be minimized shows two buttons;
+  fullscreen windows, windows under 180x80, those with a menu open over the corner and those on
+  tiled workspaces show none, and nothing shows while the screen is locked.
 
 Minimizing animates on the shell's springs: the window shrinks into its app's icon in the dock
 while it fades, and takes no input from the moment it starts; with no icon known for it, it
@@ -62,10 +71,11 @@ animation turned off, windows hide and come back at once.
 With `workspaces` empty (Tiling and Scrolling), nothing: no hooks, no window or input
 listeners, no remembered spots in memory. One listener stays, on Hyprland's config refresh
 (a reload or an `hl.config` at run time), and compares the option with the last value. While some workspace floats it listens to window open, close,
-move, fullscreen, focus and minimize events and to button releases (one check: is a drag
-ending), and holds one listener per window for its minimize requests. Nothing runs per frame
+move, fullscreen, focus and minimize events, to mouse buttons, pointer motion and keys (one
+check each while Super is up), and holds one listener per window for its minimize requests. Nothing runs per frame
 and nothing polls, except while a window is minimizing or coming back: then two render
-listeners draw it, and they go away when the last such window settles.
+listeners draw it, and they go away when the last such window settles. The window buttons add
+one render listener while they show. Their shaders compile the first time Super is held.
 
 ## Settings
 
@@ -94,6 +104,14 @@ stay floating) and brings back minimized ones, at once, a window mid-animation i
 - `places.cpp`: the remembered spots and their file.
 - `minimize.cpp`: hiding, bringing back, and where focus goes.
 - `motion.cpp`: the minimize animation and the dock icons it aims at.
+- `springs.cpp`: a feel made into a spring Hyprland animates on.
+- `drawing.cpp`: what the minimize animation and the window buttons share to draw.
+- `controls/hold.cpp`: the window buttons' state: Super held, which window, which button.
+- `controls/aim.cpp`: the window under the pointer, if it may show buttons.
+- `controls/corners.cpp`: every corner on screen, drawn each frame and dropped once faded.
+- `controls/buttons.cpp`: which windows take buttons, where each button is and what it does.
+- `controls/corner.cpp`: one window's buttons: their fade, and the shade and hover they are drawn with.
+- `controls/paint.cpp`, `controls/shader.cpp`: drawing them.
 - `listen.cpp`: the listeners, on only while something floats, and the work put off until
   Hyprland has finished a change.
 - `main.cpp`: the option, turning on and off, `PLUGIN_*`.

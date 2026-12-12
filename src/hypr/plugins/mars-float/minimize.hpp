@@ -5,11 +5,17 @@
 
 namespace mars_float {
 
-    inline std::vector<PHLWINDOWREF> g_minimized;
+    struct SMinimized {
+        PHLWINDOWREF window;
+        bool         filled = false;
+    };
+
+    inline std::vector<SMinimized>   g_minimized;
     inline std::vector<PHLWINDOWREF> g_activated;
     inline std::vector<PHLWINDOWREF> g_closedHidden;
 
     bool isMinimized(const PHLWINDOW& w);
+    bool canMinimize(const PHLWINDOW& w);
     void minimize(const PHLWINDOW& w);
     void restoreMinimized(const PHLWINDOW& w, bool animate = false);
     void hideMinimized(const PHLWINDOW& w);
@@ -20,6 +26,7 @@ namespace mars_float {
     void onActivated(const PHLWINDOW& w);
     void forgetClosed(const PHLWINDOW& w);
     void showReopened(const PHLWINDOW& w);
+    void fillAgain(const PHLWINDOW& w);
     void setMinimized(const PHLWINDOW& w, bool minimized);
 
 }

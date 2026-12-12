@@ -1,6 +1,7 @@
 // mars-float: workspaces chosen in `workspaces` float their windows; off, the plugin listens to nothing but its option.
 #include "common.hpp"
 #include "choice.hpp"
+#include "controls/hold.hpp"
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
@@ -55,6 +56,7 @@ namespace mars_float {
 
         void stopAfterError() {
             dropLater();
+            controls::hideAll();
             restoreEveryMinimized();
         }
 
@@ -83,8 +85,8 @@ namespace mars_float {
 
         int luaMinimized(lua_State* L) {
             std::string lines;
-            for (const auto& ref : g_minimized)
-                if (const auto W = ref.lock())
+            for (const auto& entry : g_minimized)
+                if (const auto W = entry.window.lock())
                     lines += addressOf(W) + "\n";
             lua_pushlstring(L, lines.data(), lines.size());
             return 1;

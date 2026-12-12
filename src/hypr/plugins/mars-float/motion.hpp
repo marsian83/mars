@@ -10,6 +10,7 @@ namespace mars_float {
     bool playLeaving(const PHLWINDOW& w);
     bool playArriving(const PHLWINDOW& w, bool fromHidden);
     bool leaving(const PHLWINDOW& w);
+    bool inMotion(const PHLWINDOW& w);
     void finishLeaving(const PHLWINDOW& w);
     void stopMotion(const PHLWINDOW& w);
     void dropMotionOfClosed(const PHLWINDOW& w);
