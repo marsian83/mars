@@ -8,6 +8,7 @@ use super::DeviceNumber;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scan {
     pub firmware: Firmware,
+    pub secure_boot: bool,
     pub disks: Vec<ScannedDisk>,
 }
 
@@ -22,6 +23,7 @@ impl Scan {
     pub fn machine(&self) -> Machine {
         Machine {
             firmware: self.firmware,
+            secure_boot: self.secure_boot,
             disks: self.disks.iter().map(|disk| disk.view.clone()).collect(),
         }
     }

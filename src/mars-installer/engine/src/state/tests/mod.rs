@@ -313,6 +313,7 @@ fn partition(path: &str, number: u32, contents: Contents) -> Partition {
 fn machine(other_disk_partitions: Vec<Partition>) -> Machine {
     Machine {
         firmware: Firmware::Uefi,
+        secure_boot: false,
         disks: vec![
             disk("serial-A", "/dev/nvme0n1", Vec::new()),
             disk("serial-B", "/dev/sda", other_disk_partitions),

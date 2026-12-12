@@ -5,7 +5,14 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
+use mars_efi::Efivarfs;
+use mars_efi::VariableName;
+use mars_efi::VariableStore;
+
 use super::ScanError;
+
+const SECURE_BOOT: &str = "SecureBoot";
+const SECURE_BOOT_ENFORCED: u8 = 1;
 
 #[derive(Debug, Clone)]
 pub struct SystemView {
@@ -30,6 +37,14 @@ impl SystemView {
 
     pub(super) fn has_efi(&self) -> bool {
         self.sys.join("firmware/efi").is_dir()
+    }
+
+    pub(super) fn secure_boot_on(&self) -> bool {
+        Efivarfs::under(&self.sys)
+            .read(&VariableName::global(SECURE_BOOT))
+            .ok()
+            .flatten()
+            .is_some_and(|variable| variable.data == [SECURE_BOOT_ENFORCED])
     }
 
     pub(super) fn read_proc(&self, name: &str) -> Result<String, ScanError> {

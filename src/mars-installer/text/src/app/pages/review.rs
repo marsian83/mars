@@ -179,7 +179,7 @@ impl Flow {
 
     #[must_use]
     pub(in crate::app) fn review_page(&self) -> Page {
-        let rows = self
+        let mut rows: Vec<Row> = self
             .review_lines()
             .into_iter()
             .enumerate()
@@ -200,6 +200,10 @@ impl Flow {
                 Row::of(paras).focused_if(at == self.review.at)
             })
             .collect();
+        if self.secure_boot_on() {
+            rows.push(Row::blank());
+            rows.push(Row::text(review::SECURE_BOOT, Tone::Strong));
+        }
         Page {
             title: review::TITLE.to_owned(),
             line: review::LINE.to_owned(),

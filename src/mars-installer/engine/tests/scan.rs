@@ -389,6 +389,18 @@ fn legacy_boot_refuses_every_disk() {
 }
 
 #[test]
+fn secure_boot_is_on_only_when_the_firmware_enforces_it() {
+    let rig = Rig::new();
+    assert!(!rig.scanned().secure_boot);
+    let variable = "firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
+    fs::create_dir_all(rig.system.sys.join("firmware/efi/efivars")).unwrap();
+    fs::write(rig.system.sys.join(variable), [6, 0, 0, 0, 0]).unwrap();
+    assert!(!rig.scanned().secure_boot);
+    fs::write(rig.system.sys.join(variable), [6, 0, 0, 0, 1]).unwrap();
+    assert!(rig.scanned().secure_boot);
+}
+
+#[test]
 fn a_partition_blkid_may_not_open_refuses_the_disk_though_blkid_says_nothing_found() {
     let mut rig = Rig::new();
     rig.runner.complain(

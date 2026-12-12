@@ -108,6 +108,7 @@ mod tests {
     fn machine() -> Machine {
         Machine {
             firmware: Firmware::Uefi,
+            secure_boot: false,
             disks: vec![
                 disk("nvme0n1", Transport::Nvme, false, filesystem("ext4")),
                 disk("sda", Transport::Usb, false, filesystem("exfat")),

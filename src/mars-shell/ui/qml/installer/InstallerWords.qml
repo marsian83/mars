@@ -263,7 +263,8 @@ QtObject {
         offline: "Not connected",
         copilotChoices: { skipped: "Skipped", dictation: "Dictation", right_ctrl: "Right Ctrl" },
         checking: "Checking…",
-        missing: "Not answered yet"
+        missing: "Not answered yet",
+        secureBoot: "Secure Boot is on, and the installed Mars can't start while it is. When the install is done, turn it off in this computer's firmware settings as it restarts (often F2, F10, F12 or Del). Settings can turn it back on later."
     })
 
     readonly property var finish: ({
@@ -275,6 +276,7 @@ QtObject {
         checked: "Checked",
         checks: "Start-up entry, boot image, disk lock",
         private_: "Nothing about you or this computer was sent anywhere. Mars has no telemetry.",
+        secureBoot: "Before Mars can start, turn off Secure Boot: as the computer restarts, open its firmware settings (often F2, F10, F12 or Del) and switch Secure Boot off. Settings can turn it back on later.",
         restart: "Restart",
         failCopy: "Mars couldn't finish copying",
         failOther: "Mars couldn't finish installing",

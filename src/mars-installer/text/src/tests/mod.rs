@@ -312,6 +312,12 @@ pub(super) fn at_zone() -> Rig {
     rig
 }
 
+pub(super) fn secure_boot_on() -> Value {
+    let mut laptop: Value = serde_json::from_str(WINDOWS_LAPTOP).unwrap();
+    laptop["machine"]["secure_boot"] = json!(true);
+    json!({"t": "scan", "machine": laptop["machine"]})
+}
+
 pub(super) fn at_review() -> Rig {
     let mut rig = at_zone();
     rig.press(&Key::Enter);

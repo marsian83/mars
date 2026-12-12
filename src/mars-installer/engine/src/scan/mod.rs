@@ -118,5 +118,10 @@ pub(crate) async fn scan_for_beside<R: Runner, D: Devices>(
         beside.refuse(&path, Refusal::SharedId);
     }
     disk_view::sort_for_listing(&mut disks);
-    Ok((Scan { firmware, disks }, beside))
+    let scan = Scan {
+        firmware,
+        secure_boot: system.secure_boot_on(),
+        disks,
+    };
+    Ok((scan, beside))
 }

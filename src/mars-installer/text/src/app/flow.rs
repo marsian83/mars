@@ -297,6 +297,14 @@ impl Flow {
     }
 
     #[must_use]
+    pub(super) fn secure_boot_on(&self) -> bool {
+        self.engine
+            .machine
+            .as_ref()
+            .is_some_and(|machine| machine.secure_boot)
+    }
+
+    #[must_use]
     pub(super) fn steps(&self) -> Vec<Step> {
         steps(StepsShown {
             repair: self.engine.phase() == Some(Phase::Repairing) || self.step.repairs(),

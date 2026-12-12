@@ -278,6 +278,7 @@ mod tests {
         let target = DiskId("nvme0n1".to_owned());
         let erased_windows = Scan {
             firmware: Firmware::Uefi,
+            secure_boot: false,
             disks: vec![disk("nvme0n1", vec![ntfs()]), disk("sda", vec![])],
         };
         assert_eq!(
@@ -290,6 +291,7 @@ mod tests {
         );
         let kept_windows = Scan {
             firmware: Firmware::Uefi,
+            secure_boot: false,
             disks: vec![
                 disk("nvme0n1", vec![]),
                 disk("sda", vec![Contents::BitLocker]),
@@ -301,6 +303,7 @@ mod tests {
         );
         let kept_ntfs = Scan {
             firmware: Firmware::Uefi,
+            secure_boot: false,
             disks: vec![disk("nvme0n1", vec![]), disk("sda", vec![ntfs()])],
         };
         assert_eq!(clock_for(&kept_ntfs, &target, true), HardwareClock::Local);

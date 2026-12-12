@@ -90,6 +90,13 @@ InstallStep {
         }
         Txt {
             width: parent.width
+            visible: page.flow.secureBoot
+            role: "strong"
+            wrapMode: Text.Wrap
+            text: InstallerWords.review.secureBoot
+        }
+        Txt {
+            width: parent.width
             visible: page.problem !== ""
             role: "danger"
             wrapMode: Text.Wrap

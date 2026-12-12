@@ -370,6 +370,7 @@ pub(crate) mod review {
     pub(crate) const OFFLINE: &str = "Not connected";
     pub(crate) const CHECKING: &str = "Checking…";
     pub(crate) const MISSING: &str = "Not answered yet";
+    pub(crate) const SECURE_BOOT: &str = "Secure Boot is on, and the installed Mars can't start while it is. When the install is done, turn it off in this computer's firmware settings as it restarts (often F2, F10, F12 or Del). Settings can turn it back on later.";
 
     #[must_use]
     pub(crate) fn beside(name: &str, size: &str) -> String {
@@ -395,6 +396,7 @@ pub(crate) mod finish {
     pub(crate) const CHECKS: &str = "Start-up entry, boot image, disk lock";
     pub(crate) const PRIVATE: &str =
         "Nothing about you or this computer was sent anywhere. Mars has no telemetry.";
+    pub(crate) const SECURE_BOOT: &str = "Before Mars can start, turn off Secure Boot: as the computer restarts, open its firmware settings (often F2, F10, F12 or Del) and switch Secure Boot off. Settings can turn it back on later.";
     pub(crate) const RESTART: &str = "Restart";
     pub(crate) const FAIL_COPY: &str = "Mars couldn't finish copying";
     pub(crate) const FAIL_OTHER: &str = "Mars couldn't finish installing";

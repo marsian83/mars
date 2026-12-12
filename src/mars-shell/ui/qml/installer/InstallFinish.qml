@@ -70,6 +70,13 @@ InstallStep {
         visible: page.shows !== "wait"
         spacing: Tokens.gap
 
+        Txt {
+            width: parent.width
+            visible: page.shows === "ready" && page.flow.secureBoot
+            role: "strong"
+            wrapMode: Text.Wrap
+            text: InstallerWords.finish.secureBoot
+        }
         Group {
             width: parent.width
             visible: page.shows === "ready"

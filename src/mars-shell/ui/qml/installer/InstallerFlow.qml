@@ -32,6 +32,7 @@ QtObject {
 
     readonly property var disks: Engine.machine.disks ?? []
     readonly property bool scanned: Engine.machine.disks !== undefined
+    readonly property bool secureBoot: Engine.machine.secure_boot === true
     readonly property var logTargets: Engine.logTargets.map(target => ({ device: target.device,
                                                                          name: InstallerWords.finish.target(target.label ?? "", target.device, Format.bytes(target.size_bytes)) }))
 

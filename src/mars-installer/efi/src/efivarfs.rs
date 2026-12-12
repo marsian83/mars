@@ -16,7 +16,8 @@ use crate::store::refuse_unless_ours;
 use crate::variable_files;
 use crate::variable_files::VariableFiles;
 
-const EFIVARFS: &str = "/sys/firmware/efi/efivars";
+const SYS: &str = "/sys";
+const EFIVARFS_UNDER_SYS: &str = "firmware/efi/efivars";
 const NEW_VARIABLE_MODE: u32 = 0o644;
 
 pub struct Efivarfs {
@@ -26,8 +27,13 @@ pub struct Efivarfs {
 impl Efivarfs {
     #[must_use]
     pub fn live() -> Self {
+        Self::under(Path::new(SYS))
+    }
+
+    #[must_use]
+    pub fn under(sys: &Path) -> Self {
         Self {
-            dir: PathBuf::from(EFIVARFS),
+            dir: sys.join(EFIVARFS_UNDER_SYS),
         }
     }
 

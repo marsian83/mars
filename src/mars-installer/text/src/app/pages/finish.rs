@@ -123,6 +123,10 @@ impl Flow {
 
     fn ready_page(&self) -> Page {
         let mut rows = Vec::new();
+        if self.secure_boot_on() {
+            rows.push(Row::text(finish::SECURE_BOOT, Tone::Strong));
+            rows.push(Row::blank());
+        }
         if let (Some(locked_at), Some(done_at)) = (self.locked_at, self.done_at) {
             let took = format::duration(done_at.saturating_duration_since(locked_at));
             rows.push(label_row(finish::TOOK, &took));

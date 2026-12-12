@@ -10,6 +10,7 @@ use super::at_passphrase;
 use super::at_recovery;
 use super::at_review;
 use super::at_zone;
+use super::secure_boot_on;
 use crate::input::Key;
 use crate::look::Look;
 
@@ -245,6 +246,23 @@ fn review_lists_every_answer_with_the_disk_locked() {
     row_with(&screen, "Time zone        New York (UTC−5)");
     row_with(&screen, "Look             Nord");
     assert!(screen[23].trim_end().ends_with("Enter Install"));
+}
+
+#[test]
+fn with_secure_boot_on_review_and_ready_say_to_turn_it_off() {
+    const REVIEW_NOTE: &str = "Secure Boot is on, and the installed Mars can't start while it is.";
+    const READY_NOTE: &str = "Before Mars can start, turn off Secure Boot";
+    let mut rig = at_review();
+    rig.hear(answers_held());
+    assert!(!rig.text().contains(REVIEW_NOTE));
+    rig.hear(secure_boot_on());
+    row_with(&rig.screen(Look::FULL), REVIEW_NOTE);
+    rig.press(&Key::Enter);
+    rig.accept();
+    rig.hear(json!({"t": "state_patch", "patch": {"phase": "done"}}));
+    let screen = rig.screen(Look::FULL);
+    row_with(&screen, "Mars is ready");
+    row_with(&screen, READY_NOTE);
 }
 
 fn answers_held() -> Value {

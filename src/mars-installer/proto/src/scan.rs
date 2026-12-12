@@ -4,6 +4,8 @@ use serde::Serialize;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Machine {
     pub firmware: Firmware,
+    #[serde(default)]
+    pub secure_boot: bool,
     pub disks: Vec<Disk>,
 }
 
