@@ -1171,6 +1171,20 @@ _Avoid_: auth dialog, polkit dialog, keyring dialog, password prompt
 Where apps' saved passwords are kept, locked until the password is given.
 _Avoid_: wallet, password manager, secret service (in UI text)
 
+**Tripwire**:
+Mars's watch on the groups people's accounts are in: every group an account gains is put to
+its owner as a **Group change**, on a sheet over every screen. A name for code and docs only;
+the sheet says "Was this you?".
+Code: `/etc/mars/tripwire` (root), core's `tripwire` module, `ui/qml/tripwire`.
+_Avoid_: tripwire in UI text, alert, security notification (it is a question, not a notice)
+
+**Group change**:
+One group an account was added to, waiting for its owner to answer Confirm (it was them) or
+Undo (the account leaves the group; what already started with it keeps it until logout), or
+set aside with Later while the system can't take the answer. Leaving a group is never asked.
+_Avoid_: permission (that is an app's), privilege escalation, group request, keep (the old
+wire word for Confirm)
+
 ## Lock and idle
 
 **Lock screen**:

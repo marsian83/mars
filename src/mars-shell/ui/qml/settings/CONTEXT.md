@@ -163,7 +163,7 @@ Facts the code can't show:
 
 - A prompt row is tried as a scheme is (`terminal.prompt` with `try: true`), so the Save bar
   shows and Cancel or closing puts the saved one back; mars-theme writes the pick where
-  `.zshrc` reads it, so only terminals opened afterwards show it. The Save bar, Save and Cancel
+  Mars's zshrc reads it, so only terminals opened afterwards show it. The Save bar, Save and Cancel
   are SettingsApp's (`theme.trying`, any page), sent through the page in view so a failure
   shows in its banner. One prompt is tried at a time: a pick while one is out is ignored.
 - The preview is the page's `head`, so it stays put while the list scrolls, as Theme's does.

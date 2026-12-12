@@ -304,7 +304,8 @@ Kinds: `auth` (polkit, the keyring and GnuPG, one sheet: `requester` names the p
 (`code`), `files.archive_password` (`archive`, `name`; owned by `files` while browsing or
 unpacking, by `fileops` for an extract job, then with the job's `window`; `phase` asking/checking,
 `error` and `failed` after a wrong password; `prompt.cancel` leaves the archive `encrypted`; an
-extract from an archive unlocked while browsing doesn't ask again). The `*_shown` kinds are
+extract from an archive unlocked while browsing doesn't ask again), `group.added` (a group the
+account gained, 3.5b; answered `prompt.answer {id, choice}`, never by a timeout; set aside only once the root side couldn't take its answer). The `*_shown` kinds are
 display-only; they end when BlueZ says so. The ui shakes on a rising `failed`.
 
 `open.install` (`files`, `mime`, `noun`, `app`, `app_name`, `can_show`): no app opens a file whose
@@ -327,6 +328,7 @@ What happens when there is no ui, or it goes away:
 | `bt.*` | `Canceled "the panel closed"`; pairing only starts from a ui command anyway | same unless `bluetooth` shown | prompt canceled, `CancelPairing` |
 | `auth` | wait 10 s for a ui (it may be restarting), then reply `Cancelled` to polkitd **before PAM starts**, so faillock does not count it | the sheet is its own surface; it shows | if PAM has not asked yet: cancel (free). If it has: keep the conversation 30 s for a ui to come back (the prompt is in its snapshot); after that cancel, which counts as one failed login. Logged loudly |
 | `auth` from `gnupg` | `pinentry.begin` is refused, so another pinentry asks | the sheet is its own surface; it shows | kept 30 s for a ui to come back, then the ask is canceled |
+| `group.added` | stays; the root side keeps it, so it is asked again at the next login | the sheet is its own surface; it shows | stays; a new ui shows it from its snapshot |
 
 The PAM conversation (polkit helper) starts only once a ui is connected. Requests queue in the list
 in arrival order; the ui shows the first.
@@ -352,6 +354,7 @@ bindings, setup.sh and mars-dictate send to.
 | `toggle\|open\|close settings` | core `settings` (starts, raises or closes the Settings process) | same |
 | `toggle\|open\|close welcome` | core `welcome` (`welcome.toggle\|open\|close`, which sends the ui `ui.open\|ui.close {panel: "welcome"}`) | as `open` |
 | `send polkit preview` | ui | dropped |
+| `send tripwire preview` | ui | dropped |
 | anything else | logged `unknown message` | |
 
 Order: datagrams are handled in arrival order, so held keys stay in order. The CLIs that need an
@@ -2560,6 +2563,32 @@ placeholder. Nothing runs while the list is empty.
   `prompt.cancel` answers "no".
 - State topic `keyring {prompter: "observing"|"ours"|"waiting"}`. Acts only where it may.
 
+### 3.5b `tripwire`
+A group this account gained is asked about, Confirm or Undo (modules/tripwire/CONTEXT.md; the
+root side is `/etc/mars/tripwire`). No topic of its own: one `prompts` row per change.
+- Source: `/var/lib/mars-tripwire/users/UID/pending` (UID core's own), `[{group, at}]` (`at`
+  seconds), written whole by root. Followed by inotify; a row comes for each change in it and an
+  asking row goes when its change leaves the file (answered elsewhere, or the group was lost).
+- Prompts kind `group.added` {group, title, meaning, grave: b, at: ts, phase: "asking"|
+  "confirming"|"undoing"|"confirmed"|"removed"|"failed", note: s|null, error: s|null}. Core makes
+  `title` ("Your account was added to “docker”"), `meaning` (one line of what the group allows; a
+  plain line for a group it doesn't know) and `note` (null until answered; then only what is
+  certain: "Confirmed. Your account keeps this access." / "Removed. Anything already started
+  with it keeps it until you log out."). `grave`: the group reaches the whole computer or
+  watches the person (wheel, docker, input, video, adm...).
+- `prompt.answer {id, choice: "confirm"|"undo"}` → `{}` once the root side did it (`confirmed`
+  or `removed`); only for an `asking` or `failed` row (`bad_request` otherwise). Root answers in
+  fixed codes (`ok confirmed|removed`, `refused not-a-request|not-a-person|not-set-up|
+  not-pending`, `failed undo`) and core words each: a failure puts the row in `failed` with
+  `error`, and replies with the same words (`failed`; `unavailable` "This can't be answered yet:
+  run setup.sh." with no root socket or `not-set-up`; `denied` "The system refused the answer."
+  for another refusal). Root's own text is never shown. After `not-pending` core reads the file
+  again, so a change no longer in it goes.
+- `prompt.cancel {id}` puts an answered row away (the sheet's Done). A `failed` row is set aside
+  instead (the sheet's Later): gone until a change it hasn't seen is waiting or core starts
+  again. An `asking` or in-flight row is `bad_request` "Answer it first: Confirm or Undo.". Not
+  acting: no rows are published and every command is `denied`.
+
 ### 3.5c `pinentry`
 GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinentry). No topic.
 - Commands, from a ctl client and with an id only (`denied` / `bad_request` otherwise):
@@ -2737,7 +2766,7 @@ GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinent
 - The terminal's prompt: the Oh My Zsh theme new zsh shells load, one of the repo's
   `theme/prompts/prompts.json` (found as the schemes are, theme/CONTEXT.md; the folder is
   watched). Kept in settings.toml's `[terminal] prompt`; mars-theme renders it into
-  `~/.config/mars/theme/zsh`, which `.zshrc` sources, so only shells started afterwards follow.
+  `~/.config/mars/theme/zsh`, which Mars's zshrc sources, so only shells started afterwards follow.
 - State `terminal.prompts`: the file, `{default, columns, prompts: [{id, last, lines}]}` (`lines`
   are recorded terminal cells, `theme/prompts/record`), with the recorded user `alice` and host
   `laptop` swapped for this machine's `$USER` and short hostname (cut to 16 characters with `…`;
@@ -3259,6 +3288,8 @@ GnuPG's passphrases, for the `mars-pinentry` program gpg-agent runs (core/pinent
   (`mars-screenshot`), `capture.record {clipboard: b}` (`mars-toggle-screen-record`: starts a
   recording, or stops the one going), `capture.pick_color` (`hyprpicker -a`, or closes the one
   open). Front door: `screenshot [AREA] [--clipboard]`, `record [--clipboard]`, `pick-color`.
+- Front door `send capture taken saved|copied PATH`: `mars-screenshot` took one. Posts its
+  notification; a click on it opens the picture in the default app (`spawn.open`).
 - `capture.shot {output, path}` -> `{}` once grim has written the PPM: Lens's shot. Only core's
   own modules (hub.ask) may; a client gets `denied`.
 
