@@ -75,7 +75,7 @@ LayerSurface {
     Parallax {
         id: depthMotion
         width: surface.screenSize.width
-        restDepth: surface.launcherShown && !surface.covered() ? -1 : 0
+        restDepth: surface.launcherShown && !surface.covered() ? -0.5 : 0
         hasDepthMap: picture.depthMapSource.toString() !== ""
     }
 

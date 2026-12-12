@@ -212,7 +212,7 @@ or `Parallax.restDepth`, and nothing redraws.
 full reach (1.5 % of the picture's width) and `forward` (back). Content moves against the travel
 (a later workspace slides the near things left, as the windows go).
 
-`restDepth` is the `back` every motion returns to: 0, or -1 while the launcher is up. Changing it
+`restDepth` is the `back` every motion returns to: 0, or -0.5 while the launcher is up. Changing it
 eases `forward` there on `SLIDE` without becoming the owning motion, since a nudge only steers
 `across` and a swipe shares `forward`'s rest: the two run at once. Under a step back or a settle it only
 changes where the settle ends.
