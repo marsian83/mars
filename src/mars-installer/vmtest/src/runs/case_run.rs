@@ -40,6 +40,7 @@ use crate::qemu::file_sha256;
 use crate::qemu::firmware_boot_credentials;
 use crate::qemu::installed_check_credentials;
 use crate::qemu::tampered_medium;
+use crate::qemu::turn_secure_boot_off;
 use crate::qemu::ventoy_stick;
 use crate::report::Timings;
 use crate::workspace::Workspace;
@@ -154,6 +155,10 @@ impl<'run> CaseRun<'run> {
         fs::write(&certificate, self.live.iso_file(MOK_CERTIFICATE)?)
             .with_context(|| format!("writing {}", certificate.display()))?;
         enroll_mok(&self.vars, &certificate)
+    }
+
+    pub(crate) fn turn_secure_boot_off(&mut self) -> anyhow::Result<()> {
+        turn_secure_boot_off(&self.vars)
     }
 
     pub(crate) fn tamper_boot_image(&mut self) -> anyhow::Result<()> {

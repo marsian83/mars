@@ -19,6 +19,7 @@ pub(crate) use firmware::copy_empty_vars;
 pub(crate) use firmware::enroll_microsoft_keys;
 pub(crate) use firmware::enroll_mok;
 pub(crate) use firmware::has_vars_tool;
+pub(crate) use firmware::turn_secure_boot_off;
 pub(crate) use images::ImageFormat;
 pub(crate) use images::create_image;
 pub(crate) use images::create_overlay;

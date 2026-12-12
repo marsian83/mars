@@ -464,8 +464,10 @@ tamper = "boot_image"
 # A release ISO the way a person meets it: the firmware with Secure Boot on and the ISO's MOK
 # already in shim's list (virt-fw-vars), the release engine (no guest layer, no test hooks), an
 # install through the text installer on tty2 driven by keys (it takes over from the graphical
-# installer, which holds the engine from its first page), then the installed disk started
-# with Secure Boot still on. The engine's install log reaches the serial line
+# installer, which holds the engine from its first page). The review page and the ready page
+# (`once_installed`, walked after the install ends) say to turn Secure Boot off; the run does so
+# in the firmware's variables, as a person would in its settings, and the installed disk then
+# starts with Secure Boot off. The engine's install log reaches the serial line
 # (firmware-boot/mars-vmtest-install-log.service), which says when the install ended, and tty2's
 # lines as they change (firmware-boot/screen): each page's first key waits for its title. Each
 # step leaves a screenshot (install-NN.png): when the text installer's pages change, fix the
@@ -510,8 +512,11 @@ install = { passphrase = "alice in the test machine", steps = [
     { wait_for = "Choose a look" },
     { key = "ret" },
     { wait_for = "Check your answers" },
+    { wait_for = "Secure Boot is on, and the installed Mars can't start while it is." },
     { key = "ret" },
-] }
+], once_installed = [
+    { wait_for = "Before Mars can start, turn off Secure Boot" },
+], turn_secure_boot_off = true }
 
 # A stick made by copying the ISO's files, as Rufus's ISO mode makes one for a hybrid ISO: in a
 # live boot, one MBR partition (FAT32, type 0C, bootable) labelled with the ISO's label, the ISO

@@ -131,7 +131,11 @@ fn front_end(
     match &boot.install {
         Some(install) if findings.is_empty() => {
             if install_through_keys(run, &mut machine, install, &mut findings)? {
-                let secure_boot = if boot.keys == FirmwareKeys::None {
+                if install.turn_secure_boot_off {
+                    run.turn_secure_boot_off()?;
+                }
+                let secure_boot = if boot.keys == FirmwareKeys::None || install.turn_secure_boot_off
+                {
                     SECURE_BOOT_OFF
                 } else {
                     SECURE_BOOT_ON
@@ -183,7 +187,13 @@ fn install_through_keys(
     let finished = machine.serial.wait_for_line(install_end, INSTALL_WAIT)?;
     machine.screenshot("install-end")?;
     match finished {
-        Some(InstallEnd::Installed) => run.timings.mark("firmware_to_installed", started),
+        Some(InstallEnd::Installed) => {
+            run.timings.mark("firmware_to_installed", started);
+            if !walk(machine, "installed", &install.once_installed, findings)? {
+                machine.cut_power()?;
+                return Ok(false);
+            }
+        }
         Some(InstallEnd::Failed) => {
             findings.note("the install failed (its log is in serial.log)".to_owned());
             machine.cut_power()?;

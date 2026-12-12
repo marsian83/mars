@@ -14,6 +14,7 @@ const CODE_SECURE_BOOT: &str = "OVMF_CODE.secboot.4m.fd";
 const VARS_EMPTY: &str = "OVMF_VARS.4m.fd";
 pub(crate) const VARS_TOOL: &str = "virt-fw-vars";
 const SHIM_LOCK_GUID: &str = "605dab50-e046-4300-abb6-3dd810dd8b23";
+const SECURE_BOOT_ENABLE: &str = "SecureBootEnable";
 
 pub(crate) fn code(kind: FirmwareKind) -> PathBuf {
     let file = match kind {
@@ -65,6 +66,14 @@ pub(crate) fn enroll_mok(vars: &Path, certificate: &Path) -> anyhow::Result<()> 
         vars,
         &["--add-mok", SHIM_LOCK_GUID, certificate],
         "add the MOK to shim's list in",
+    )
+}
+
+pub(crate) fn turn_secure_boot_off(vars: &Path) -> anyhow::Result<()> {
+    change_vars(
+        vars,
+        &["--set-false", SECURE_BOOT_ENABLE],
+        "turn Secure Boot off in",
     )
 }
 

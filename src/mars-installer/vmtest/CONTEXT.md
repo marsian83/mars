@@ -71,9 +71,11 @@ runs are skipped.
   its step lines (`SECONDS STEP done`, `SECONDS STEP failed: ...`, whole lines only) say how the
   install ended: `finalize done`, or any step's `failed:`. A third (`firmware-boot/screen`)
   prints tty2's lines as they change (`mars-vmtest tty2: ...`), which is what a `wait_for`
-  waits on: each page's first key waits for its title. The installed disk then
-  starts on the same firmware variables and passes when it is running with Secure Boot as the
-  firmware had it (on with `keys`, off without).
+  waits on: each page's first key waits for its title; `once_installed` steps
+  are walked after the install ends. The installed disk then starts on the same firmware
+  variables and passes when it is running with Secure Boot as the firmware had it (on with
+  `keys`, off without), or off when the case sets `turn_secure_boot_off` (virt-fw-vars
+  `--set-false SecureBootEnable`, as a person turns it off in the firmware's settings).
   With `stick` (only with `medium = "usb"`) the medium is a USB stick made for the run in a live
   boot (logs in `00-ventoy/` or `00-copy/`, `src/qemu/stick.rs`) on a blank qcow2 disk the ISO's
   size plus 512 MiB; the firmware boot then starts from that image alone, without the ISO.

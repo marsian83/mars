@@ -81,6 +81,10 @@ pub(crate) struct ReleaseInstall {
     pub(crate) steps: Vec<MenuStep>,
     #[serde(default)]
     pub(crate) passphrase: Option<String>,
+    #[serde(default)]
+    pub(crate) once_installed: Vec<MenuStep>,
+    #[serde(default)]
+    pub(crate) turn_secure_boot_off: bool,
 }
 
 #[cfg(test)]
