@@ -68,6 +68,13 @@ LayerSurface {
         Qt.callLater(region)
     }
 
+    function holds(tid: string): bool {
+        for (let i = 0; i < items.count; ++i)
+            if (items.get(i).tid === tid)
+                return true
+        return false
+    }
+
     function drop(tid: string): void {
         for (let i = 0; i < items.count; ++i) {
             if (items.get(i).tid === tid && items.get(i).leaving) {
@@ -75,9 +82,11 @@ LayerSurface {
                 break
             }
         }
-        const c = Object.assign({}, cache)
-        delete c[tid]
-        cache = c
+        if (!holds(tid)) {
+            const c = Object.assign({}, cache)
+            delete c[tid]
+            cache = c
+        }
         if (items.count === 0) {
             hold(false)
             shown = false

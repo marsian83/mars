@@ -15,7 +15,9 @@
   as drawn mid-entrance, which is shrunk, lifted and inside a room still opening, so above the
   surface), taken again when a toast's room finishes opening or its card changes height.
   A toast comes in on `Presence` while the others make room (`Reveal`) and leaves on the shared
-  exit before its room closes; a replaced note changes in place.
+  exit before its room closes; a replaced note changes in place. One replaced while its
+  toast is leaving gets a second toast with the same id, so `cache` keeps a note until the last
+  toast with its id is gone.
 - A toast swipes off toward the screen's edge only; a center row either way, and its room folds
   up after it.
 - A card hidden under the pointer by its own x gets no leave event, so the toasts let go of the
