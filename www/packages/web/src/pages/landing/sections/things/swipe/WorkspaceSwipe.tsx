@@ -15,6 +15,7 @@ import { marsScheme } from "../../../../../lib/schemes";
 import { Icon } from "../../../../../ui/Icon";
 import { hexToRgb } from "../../../../../utils/cssColor";
 import { springValue } from "../../../../../utils/springValue";
+import { useBrowserValue } from "../../../../../utils/useBrowserValue";
 import { Stage, StageHint } from "../Chapter";
 import { type DepthWall, startDepthWall } from "./depthWall";
 import { Workspace, workspaces } from "./workspaces";
@@ -49,7 +50,7 @@ export function WorkspaceSwipe() {
 	);
 	const [active, setActive] = useState(0);
 	const [touched, setTouched] = useState(false);
-	const [clock] = useState(barClock);
+	const clock = useBrowserValue(barClock, "");
 
 	const motion = useRef({
 		page: springValue("PAGE"),

@@ -1,5 +1,6 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { Container, Heading, Kicker, Lede } from "../../../../ui/Section";
+import { useBrowserValue } from "../../../../utils/useBrowserValue";
 import {
 	CameraDrawing,
 	CupDrawing,
@@ -40,11 +41,13 @@ function Detail({
 	);
 }
 
+function timeZone() {
+	return Intl.DateTimeFormat().resolvedOptions().timeZone || "Your time zone";
+}
+
 export function SmallThings() {
 	const battery = useBatteryLevel();
-	const [zone] = useState(
-		() => Intl.DateTimeFormat().resolvedOptions().timeZone || "Your time zone",
-	);
+	const zone = useBrowserValue(timeZone, "Your time zone");
 	const percent = battery === null ? null : Math.round(battery * 100);
 
 	return (

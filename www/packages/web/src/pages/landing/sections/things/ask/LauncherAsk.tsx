@@ -3,6 +3,7 @@ import { type FormEvent, useId, useMemo, useState } from "react";
 import { spring } from "../../../../../lib/feels";
 import { Icon, type IconName } from "../../../../../ui/Icon";
 import { cn } from "../../../../../utils/cn";
+import { useInBrowser } from "../../../../../utils/useBrowserValue";
 import { Stage } from "../Chapter";
 import { type Row, rowFor } from "./when";
 
@@ -60,7 +61,8 @@ export function LauncherAsk() {
 	const [text, setText] = useState(examples[0] ?? "");
 	const [pending, setPending] = useState<Pending[]>([]);
 	const now = useMemo(() => new Date(), [text]);
-	const row = text.trim() ? rowFor(text, now) : null;
+	const inBrowser = useInBrowser();
+	const row = inBrowser && text.trim() ? rowFor(text, now) : null;
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();

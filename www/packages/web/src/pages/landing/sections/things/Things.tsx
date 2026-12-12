@@ -1,9 +1,9 @@
-import { useState } from "react";
 import lockUrl from "../../../../assets/images/screens/lock.webp";
 import overviewUrl from "../../../../assets/images/screens/overview.webp";
 import settingsUrl from "../../../../assets/images/screens/settings.webp";
 import storeUrl from "../../../../assets/images/screens/store.webp";
 import { Container, Heading, Kicker, Lede } from "../../../../ui/Section";
+import { useBrowserValue } from "../../../../utils/useBrowserValue";
 import { LauncherAsk } from "./ask/LauncherAsk";
 import { Chapter } from "./Chapter";
 import { PhoneEdge } from "./link/PhoneEdge";
@@ -53,11 +53,11 @@ const screens = [
 ];
 
 function timeZone() {
-	return Intl.DateTimeFormat().resolvedOptions().timeZone || "your time zone";
+	return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
 }
 
 export function Things() {
-	const [zone] = useState(timeZone);
+	const zone = useBrowserValue(timeZone, null);
 	return (
 		<section id="features" className="scroll-mt-8 pt-24 pb-12 sm:pt-32">
 			<Container>
@@ -85,7 +85,7 @@ export function Things() {
 					verb="Ask"
 					title="Say it the way you'd say it."
 					body="The launcher reads times the way people write them. It says back when it will ring before it sets anything."
-					note={`This box runs the launcher's own rules, in your time zone: ${zone}.`}
+					note={`This box runs the launcher's own rules, in your time zone${zone ? `: ${zone}` : ""}.`}
 					stage={<LauncherAsk />}
 				/>
 				<Chapter
