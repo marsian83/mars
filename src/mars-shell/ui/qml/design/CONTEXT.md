@@ -157,6 +157,8 @@ the keys, under the row's middle.
   accent); `ListRow.held` its cursor. `ListRow.clickModifiers` holds the keys held at its last click.
 - Button: primary is accent with bg ink at 600, hover shade 1.08, 14 px in; plain is bare until
   hovered, 4/8 px in; `tone: "danger"` turns the label red (Status tones); icon is 24 px square with SMALL corners. Disabled controls fade as one picture.
+- GlyphButton `bare`: no fill in any state (an icon beside a row's value); the glyph rests at
+  `glyphAlpha` and goes full on hover and press.
 - Button, GlyphButton, CheckLine and Tiles take Tab focus, show `FocusRing` (fg at `focusRingAlpha`,
   2 px; accent stays for "on"), press on `ListKeys.activates` (CheckLine: Space), set `Accessible` role,
   name (Button: text, else `tip`) and press; `activeFocusOnTab: false` where a panel's keys own Tab or Space (media, lens, composer).

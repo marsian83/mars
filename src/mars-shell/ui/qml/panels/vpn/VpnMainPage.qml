@@ -42,6 +42,7 @@ Page {
                     id: copyIp
                     CopyButton {
                         objectName: "vpn.ip.copy"
+                        bare: true
                         text: ipRow.ip
                     }
                 }

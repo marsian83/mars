@@ -10,6 +10,7 @@ Nudge {
     property real corner: Tokens.pill
     property bool on: false
     property bool filled: false
+    property bool bare: false
     property bool turning: false
     property string tip
     property string tipKeys
@@ -44,6 +45,7 @@ Nudge {
         height: button.height
         radius: Math.min(button.corner, height / 2)
         color: button.on ? Theme.fg
+             : button.bare ? "transparent"
              : tap.pressed ? Theme.alpha(Theme.fg, (button.filled ? Tokens.fill : 0) + Tokens.selected)
              : hover.hovered && button.enabled ? Theme.alpha(Theme.fg, button.filled ? Tokens.fill + Tokens.hover : Tokens.hoverBare)
              : Theme.alpha(Theme.fg, button.filled ? Tokens.fill : 0)
@@ -56,7 +58,7 @@ Nudge {
                 turning: button.turning
                 text: button.glyph
                 font.pixelSize: button.glyphSize
-                color: button.on ? Theme.bg : Theme.alpha(Theme.fg, button.enabled ? button.glyphAlpha : button.faded)
+                color: button.on ? Theme.bg : Theme.alpha(Theme.fg, !button.enabled ? button.faded : button.bare && !hover.hovered && !tap.pressed ? Tokens.glyphAlpha : button.glyphAlpha)
                 Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
             }
         }
