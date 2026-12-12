@@ -50,10 +50,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_readRulesHook       = mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "readStaticRules", "Desktop::Rule::CWindowRuleApplicator::readStaticRules(", rc<void*>(&onReadStaticRules));
     g_scrollingNewTargetHook =
         mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "newTarget", "Layout::Tiled::CScrollingAlgorithm::newTarget(", rc<void*>(&onScrollingNewTarget));
-    g_renderFadeoutsHook  = mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "renderFadeouts",
-                                                  "Render::IHyprRenderer::renderFadeouts(Render::CRenderContext&, Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>, "
-                                                  "Desktop::eFadeoutPlane, Hyprutils::Memory::CSharedPointer<Workspace::CHLWorkspace>, Render::eSceneMode)",
-                                                  rc<void*>(&onRenderFadeouts));
     if (!g_updateTiledAlgoHook->hook())
         throw std::runtime_error("[mars-hyprskeleton] could not hook updateTiledAlgo");
 
@@ -72,11 +68,10 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     g_openEarlyListener.reset();
     g_workspaceRemovedListener.reset();
-    for (auto* hook : {g_updateTiledAlgoHook, g_renderWindowsHook, g_commitWindowHook, g_predictSizeHook, g_setGradientHook, g_borderDrawHook, g_closeWindowHook, g_renderFadeoutsHook, g_readRulesHook, g_scrollingNewTargetHook})
+    for (auto* hook : {g_updateTiledAlgoHook, g_renderWindowsHook, g_commitWindowHook, g_predictSizeHook, g_setGradientHook, g_borderDrawHook, g_closeWindowHook, g_readRulesHook, g_scrollingNewTargetHook})
         if (hook)
             HyprlandAPI::removeFunctionHook(PHANDLE, hook);
-    g_updateTiledAlgoHook = g_renderWindowsHook = g_commitWindowHook = g_predictSizeHook = g_setGradientHook = g_borderDrawHook = g_closeWindowHook = g_renderFadeoutsHook =
-        g_readRulesHook = g_scrollingNewTargetHook = nullptr;
+    g_updateTiledAlgoHook = g_renderWindowsHook = g_commitWindowHook = g_predictSizeHook = g_setGradientHook = g_borderDrawHook = g_closeWindowHook = g_readRulesHook = g_scrollingNewTargetHook = nullptr;
     g_hooked.clear();
     std::vector<std::string> tokens;
     for (const auto& r : g_reservations)

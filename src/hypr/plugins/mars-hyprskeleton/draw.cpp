@@ -186,21 +186,61 @@ void drawCard(Render::CRenderContext& ctx, SCard& c, const PHLMONITOR& mon, cons
     }
 }
 
-void drawCards(Render::CRenderContext& ctx, const PHLMONITOR& mon, const PHLWORKSPACE& ws, Render::eSceneMode mode, bool floating) {
-    const auto NOW = Time::steadyNow();
-    for (const auto& c : g_cards) {
-        const auto CARD_WS = c->workspace.lock();
-        if (c->floating == floating && CARD_WS && shownOn(CARD_WS, mon, ws, mode))
-            drawCard(ctx, *c, mon, CARD_WS, NOW);
-    }
+struct SWindowScene {
+    Render::CRenderContext& ctx;
+    PHLMONITOR              mon;
+    PHLWORKSPACE            ws;
+    Render::eSceneMode      mode;
+    Time::steady_tp         now;
+    std::set<const SCard*>  drawn, bordered;
+};
+
+SWindowScene* g_scene = nullptr;
+
+PHLWORKSPACE workspaceInScene(const SWindowScene& scene, const SCard& c) {
+    const auto CARD_WS = c.workspace.lock();
+    return CARD_WS && shownOn(CARD_WS, scene.mon, scene.ws, scene.mode) ? CARD_WS : nullptr;
 }
 
-void drawHandoffBorders(Render::CRenderContext& ctx, const PHLMONITOR& mon, const PHLWORKSPACE& ws, Render::eSceneMode mode) {
-    const auto NOW = Time::steadyNow();
+void drawCardOnce(SWindowScene& scene, SCard& c) {
+    if (const auto CARD_WS = workspaceInScene(scene, c); CARD_WS && scene.drawn.insert(&c).second)
+        drawCard(scene.ctx, c, scene.mon, CARD_WS, scene.now);
+}
+
+void drawHandoffBorderOnce(SWindowScene& scene, const SCard& c) {
+    if (!c.claimed || handoffAlpha(c) <= 0)
+        return;
+    if (const auto CARD_WS = workspaceInScene(scene, c); CARD_WS && scene.bordered.insert(&c).second)
+        drawBorder(scene.ctx, c, scene.mon, CARD_WS, presence(c, scene.now));
+}
+
+void drawWithCards(Render::CRenderContext& ctx, const PHLMONITOR& mon, const PHLWORKSPACE& ws, Render::eSceneMode mode, const std::function<void()>& drawWindows) {
+    SWindowScene scene{.ctx = ctx, .mon = mon, .ws = ws, .mode = mode, .now = Time::steadyNow(), .drawn = {}, .bordered = {}};
+    const auto   OUTER = std::exchange(g_scene, &scene);
+    for (const auto& c : g_cards)
+        if (!c->floating)
+            drawCardOnce(scene, *c);
+    drawWindows();
     for (const auto& c : g_cards) {
-        const auto CARD_WS = c->workspace.lock();
-        if (c->claimed && handoffAlpha(*c) > 0 && CARD_WS && shownOn(CARD_WS, mon, ws, mode))
-            drawBorder(ctx, *c, mon, CARD_WS, presence(*c, NOW));
+        drawCardOnce(scene, *c);
+        drawHandoffBorderOnce(scene, *c);
+    }
+    g_scene = OUTER;
+}
+
+void drawAroundWindow(const Event::SRenderStageEvent& e) {
+    if (!g_scene || !e.context || &e.context->get() != &g_scene->ctx)
+        return;
+    const auto W = g_scene->ctx.m_data.currentWindow.lock();
+    if (!W)
+        return;
+    for (const auto& c : g_cards) {
+        if (!c->claimed || c->handoff.lock() != W)
+            continue;
+        if (e.stage == RENDER_PRE_WINDOW)
+            drawCardOnce(*g_scene, *c);
+        else if (e.stage == RENDER_POST_WINDOW)
+            drawHandoffBorderOnce(*g_scene, *c);
     }
 }
 

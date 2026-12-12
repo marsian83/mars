@@ -1,5 +1,6 @@
 // Placeholder card state: the cards, their animation and the frame listener that repaints them.
 #include "cards.hpp"
+#include "draw.hpp"
 #include "hooks.hpp"
 #include "reserve.hpp"
 
@@ -197,10 +198,8 @@ void afterFrame() {
             const auto NOW = Time::steadyNow();
             if (std::ranges::none_of(g_cards, [&](const auto& c) { return animating(*c, NOW) || c->settledFrameOwed; }))
                 g_stageListener.reset();
-            if (g_cards.empty()) {
+            if (g_cards.empty())
                 setHook(g_renderWindowsHook, false);
-                setHook(g_renderFadeoutsHook, false);
-            }
             if (!handingOff())
                 setHook(g_borderDrawHook, false);
             if (!placedAny()) {
@@ -217,6 +216,8 @@ void ensureStageListener() {
         g_stageListener = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& e) {
             if (e.stage == RENDER_POST)
                 afterFrame();
+            else if (e.stage == RENDER_PRE_WINDOW || e.stage == RENDER_POST_WINDOW)
+                drawAroundWindow(e);
         });
     for (const auto& c : g_cards)
         damageCard(*c);

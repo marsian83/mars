@@ -15,7 +15,6 @@ using SetGradientFn     = void (*)(CAnimatedDecorationGradient*, const Config::C
 using BorderDrawFn      = void (*)(CHyprBorderDecoration*, Render::CRenderContext&, PHLMONITOR, float const&, const Render::SWindowRenderPresentation&);
 using CloseWindowFn     = Config::Actions::ActionResult (*)(std::optional<PHLWINDOW>);
 using ReadRulesFn       = bool (*)(Desktop::Rule::CWindowRuleApplicator*, bool);
-using RenderFadeoutsFn  = void (*)(Render::IHyprRenderer*, Render::CRenderContext&, PHLMONITOR, Desktop::eFadeoutPlane, PHLWORKSPACE, Render::eSceneMode);
 
 Desktop::View::CWindow* g_committing          = nullptr;
 
@@ -117,19 +116,11 @@ std::optional<Vector2D> onPredictSize(Layout::CLayoutManager* self) {
 }
 
 void onRenderWindows(Render::IHyprRenderer* self, Render::CRenderContext& ctx, PHLMONITOR mon, PHLWORKSPACE ws, const Time::steady_tp& time, Render::eSceneMode mode) {
-    if (mon && ws && !g_cards.empty())
-        drawCards(ctx, mon, ws, mode, false);
-    reinterpret_cast<RenderWindowsFn>(g_renderWindowsHook->m_original)(self, ctx, mon, ws, time, mode);
-    if (mon && ws && !g_cards.empty())
-        drawHandoffBorders(ctx, mon, ws, mode);
-}
-
-void onRenderFadeouts(Render::IHyprRenderer* self, Render::CRenderContext& ctx, PHLMONITOR mon, Desktop::eFadeoutPlane plane, PHLWORKSPACE ws, Render::eSceneMode mode) {
-    reinterpret_cast<RenderFadeoutsFn>(g_renderFadeoutsHook->m_original)(self, ctx, mon, plane, ws, mode);
-    if (plane != Desktop::FADEOUT_PLANE_WINDOW_TILED || !mon || !ws || g_cards.empty())
-        return;
+    const auto DRAW_WINDOWS = [&] { reinterpret_cast<RenderWindowsFn>(g_renderWindowsHook->m_original)(self, ctx, mon, ws, time, mode); };
+    if (!mon || !ws || g_cards.empty())
+        return DRAW_WINDOWS();
     refreshFloating();
-    drawCards(ctx, mon, ws, mode, true);
+    drawWithCards(ctx, mon, ws, mode, DRAW_WINDOWS);
 }
 
 void setHook(CFunctionHook* hook, bool on) {
@@ -147,10 +138,8 @@ void setCloseHook(bool on) {
 }
 
 void setHooks(bool cards, bool claims) {
-    if (cards) {
+    if (cards)
         setHook(g_renderWindowsHook, true);
-        setHook(g_renderFadeoutsHook, true);
-    }
     if (claims) {
         setHook(g_commitWindowHook, true);
         setHook(g_predictSizeHook, true);
@@ -160,10 +149,8 @@ void setHooks(bool cards, bool claims) {
     if (cards && claims)
         return;
     g_tidy = g_pEventLoopManager->doLaterLock([] {
-        if (g_cards.empty()) {
+        if (g_cards.empty())
             setHook(g_renderWindowsHook, false);
-            setHook(g_renderFadeoutsHook, false);
-        }
         if (!handingOff())
             setHook(g_borderDrawHook, false);
         if (!placedAny()) {
