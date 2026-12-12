@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 W=$(cd "$(dirname "$0")" && pwd)
-TC=${TC:?set TC to a folder holding emsdk/ and Qt/6.12.1}
+TC=${TC:-${XDG_CACHE_HOME:-$HOME/.cache}/mars/wasm-tc}
 . "$TC/emsdk/emsdk_env.sh" >/dev/null 2>&1
 QT=$TC/Qt/6.12.1
 "$W/stage.sh"

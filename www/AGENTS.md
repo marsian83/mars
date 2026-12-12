@@ -17,8 +17,8 @@ aren't yours.
   - `stage.sh` copies the UI, `theme/corners.toml` and the shared plugin headers from the
     repo root, then lays `over/` (web stand-ins for windows, the bar and the terminal), `shim/`
     and `qmlstubs/` on top.
-  - `build.sh` builds it with Qt 6.12.1 for wasm and emsdk. Set `TC` to a folder that holds
-    `emsdk/` and `Qt/6.12.1`.
+  - `build.sh` builds it with Qt 6.12.1 for wasm and emsdk. `TC` is the folder that holds
+    `emsdk/` and `Qt/6.12.1` (default `~/.cache/mars/wasm-tc`).
   - `package.sh` writes the result to `packages/web/public/try` (gitignored).
   - `vm/` is the terminal's Buildroot machine (`BR`).
   - `demo/` builds the demo's data files.
