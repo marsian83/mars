@@ -1,6 +1,9 @@
 type Iso = { url: string; size: string };
 
-const iso: Iso | null = null;
+const iso: Iso | null = {
+	url: "https://pub-0077d525c6bf45e89e426eba3b8e0b63.r2.dev/mars-2026.12.12-93bc21c973c8-x86_64.iso",
+	size: "2.5 GB",
+};
 
 export const release: {
 	version: string;
