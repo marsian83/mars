@@ -16,6 +16,7 @@ hl.bind("SUPER + M", function()
         hl.plugin.mars_float.minimize()
     end
 end, { id = "window.minimize", description = "Minimize window (floating desks)", demo = "minimize" })
+hl.bind("SUPER + SHIFT + M", dsp.window.fullscreen({ mode = "maximized" }), { id = "window.maximize", description = "Maximize window", demo = "maximize" })
 hl.bind("SUPER + D", dsp.exec_cmd("mars-shell toggle dock"), { id = "dock.toggle", description = "Show or hide the dock (floating desks)" })
 hl.bind("SUPER + SLASH", dsp.layout("togglesplit"), { id = "window.toggle-split", description = "Toggle split", demo = "split" }) -- dwindle
 hl.bind("SUPER + P", dsp.window.pseudo(), { id = "window.pseudo", description = "Pseudo window", demo = "pseudo" }) -- dwindle
