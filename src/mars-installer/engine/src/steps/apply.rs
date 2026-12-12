@@ -7,6 +7,7 @@ use mars_install_proto::ErrorCode;
 use mars_install_proto::FailureReason;
 use mars_install_proto::Secret;
 use tokio::fs;
+use tokio::task;
 
 use super::StepContext;
 use super::StepError;
@@ -18,6 +19,7 @@ use super::target::HardwareClock;
 use super::target::InstalledDisk;
 use super::target::Keyboard;
 use super::target::Owner;
+use super::target::StateSeed;
 use super::target::SwapFile;
 use super::target::TargetEntry;
 use super::target::TargetFiles;
@@ -68,6 +70,7 @@ pub struct InstallAnswers {
     pub copilot_key: Option<CopilotKey>,
     pub hardware_clock: HardwareClock,
     pub secure_boot_after_first_start: bool,
+    pub state_seed: StateSeed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,9 +117,27 @@ pub async fn apply_answers<R: Runner, D: Devices>(
         secure_boot_after_first_start: answers.secure_boot_after_first_start,
     };
     files.place(first_login.entries()).await?;
+    files
+        .place(seed_entries(&answers.state_seed, &home, user, &effect).await?)
+        .await?;
     let verify_fstab = target.chrooted(FINDMNT, &["--verify", "--tab-file", "/etc/fstab"], QUICK);
     tool::succeeded(runner, &verify_fstab, &effect).await?;
     Ok(Applied { user, swap })
+}
+
+async fn seed_entries(
+    seed: &StateSeed,
+    home: &str,
+    owner: Owner,
+    effect: &DiskEffect,
+) -> Result<Vec<TargetEntry>, StepError> {
+    let folder = seed.folder.display().to_string();
+    let seed = seed.clone();
+    let home = home.to_owned();
+    task::spawn_blocking(move || seed.entries(&home, owner))
+        .await
+        .expect("listing the state seed has no panicking path")
+        .map_err(|error| failures::host_file_failed(&folder, &error, effect))
 }
 
 async fn new_zshrc(files: &TargetFiles<'_>, home: &str) -> Result<Option<Vec<u8>>, StepError> {

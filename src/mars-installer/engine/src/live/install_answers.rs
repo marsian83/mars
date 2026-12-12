@@ -10,6 +10,7 @@ use crate::steps::target::CopilotDefault;
 use crate::steps::target::CopilotKey;
 use crate::steps::target::HardwareClock;
 use crate::steps::target::Keyboard;
+use crate::steps::target::StateSeed;
 use crate::steps::target::ThemeChoice;
 
 pub(super) fn install_answers(
@@ -40,6 +41,7 @@ pub(super) fn install_answers(
         copilot_key: answers.copilot_key.as_ref().map(copilot_key),
         hardware_clock: clock,
         secure_boot_after_first_start: answers.secure_boot_after_first_start,
+        state_seed: StateSeed::on_the_medium(),
     }
 }
 

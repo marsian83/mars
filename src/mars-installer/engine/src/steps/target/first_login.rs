@@ -5,8 +5,9 @@ use super::entries::Owner;
 use super::entries::TargetEntry;
 
 pub const ZSHRC: &str = ".zshrc";
-const FILE_MODE: u32 = 0o644;
-const FOLDER_MODE: u32 = 0o755;
+pub(super) const FILE_MODE: u32 = 0o644;
+pub(super) const FOLDER_MODE: u32 = 0o755;
+pub(super) const STATE: &str = ".local/state";
 const WELCOME_STAGE: &str = "{\"stage\":\"first\"}\n";
 const WELCOME_STAGE_WITHOUT_SECURE_BOOT: &str =
     "{\"stage\":\"first\",\"hidden\":[\"secureboot\"]}\n";
@@ -121,7 +122,7 @@ impl FirstLogin<'_> {
             owner: self.owner,
         };
         let config = format!("{}/.config/mars", self.home);
-        let state = format!("{}/.local/state/mars", self.home);
+        let state = format!("{}/{STATE}/mars", self.home);
         let mut entries = vec![
             TargetEntry::Directory {
                 path: config.clone(),

@@ -1,10 +1,12 @@
 use std::fs::File;
 use std::io;
 use std::io::Read;
+use std::io::Seek;
 use std::io::Write;
 use std::os::fd::AsFd;
 use std::os::fd::OwnedFd;
 use std::path::Path;
+use std::path::PathBuf;
 
 use rustix::fs::AtFlags;
 use rustix::fs::Dir;
@@ -19,6 +21,7 @@ use rustix::io::Errno;
 
 const TEMPORARY_SUFFIX: &str = ".mars-new";
 const PERMISSION_BITS: u32 = 0o7777;
+const COMPARE_CHUNK_BYTES: usize = 1 << 20;
 const STAY_INSIDE: ResolveFlags = ResolveFlags::BENEATH
     .union(ResolveFlags::NO_SYMLINKS)
     .union(ResolveFlags::NO_MAGICLINKS);
@@ -50,6 +53,11 @@ pub enum TargetEntry {
         contents: Vec<u8>,
         access: Access,
     },
+    Copy {
+        path: String,
+        from: PathBuf,
+        access: Access,
+    },
     Link {
         path: String,
         points_to: String,
@@ -65,6 +73,7 @@ impl TargetEntry {
         match self {
             Self::Directory { path, .. }
             | Self::File { path, .. }
+            | Self::Copy { path, .. }
             | Self::Link { path, .. }
             | Self::Absent { path } => path,
         }
@@ -162,6 +171,7 @@ fn place(root: &OwnedFd, entry: &TargetEntry) -> io::Result<()> {
             contents,
             access,
         } => place_file(root, path, contents, *access),
+        TargetEntry::Copy { path, from, access } => place_copy(root, path, from, *access),
         TargetEntry::Link { path, points_to } => place_link(root, path, points_to),
         TargetEntry::Absent { path } => {
             let (parent, name) = split(path)?;
@@ -196,6 +206,40 @@ fn place_directory(root: &OwnedFd, path: &str, access: Access) -> io::Result<()>
 }
 
 fn place_file(root: &OwnedFd, path: &str, contents: &[u8], access: Access) -> io::Result<()> {
+    place_written(
+        root,
+        path,
+        access,
+        |file| file.write_all(contents),
+        |placed| Ok(read_to_end(placed)? == contents),
+    )
+}
+
+fn place_copy(root: &OwnedFd, path: &str, from: &Path, access: Access) -> io::Result<()> {
+    let source = File::from(rustix::fs::open(
+        from,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    place_written(
+        root,
+        path,
+        access,
+        |file| io::copy(&mut &source, file).map(drop),
+        |placed| {
+            (&source).rewind()?;
+            same_bytes(&source, &placed)
+        },
+    )
+}
+
+fn place_written(
+    root: &OwnedFd,
+    path: &str,
+    access: Access,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+    reads_back: impl FnOnce(File) -> io::Result<bool>,
+) -> io::Result<()> {
     let (parent, name) = split(path)?;
     let dir = open_dir(root, &parent)?;
     let temporary = format!("{name}{TEMPORARY_SUFFIX}");
@@ -207,12 +251,12 @@ fn place_file(root: &OwnedFd, path: &str, contents: &[u8], access: Access) -> io
         Mode::RUSR | Mode::WUSR,
     )?;
     let mut file = File::from(created);
-    file.write_all(contents)?;
+    write(&mut file)?;
     set_access(&file, access)?;
     file.sync_all()?;
     rustix::fs::renameat(&dir, temporary.as_str(), &dir, name.as_str())?;
     rustix::fs::fsync(&dir)?;
-    if read_file(&dir, &name)? != contents {
+    if !reads_back(open_file(&dir, &name)?)? {
         return Err(reads_back_differently());
     }
     check_access(&dir, &name, access)
@@ -262,6 +306,10 @@ fn check_access(dir: &OwnedFd, name: &str, access: Access) -> io::Result<()> {
 }
 
 fn read_file(dir: &OwnedFd, name: &str) -> io::Result<Vec<u8>> {
+    read_to_end(open_file(dir, name)?)
+}
+
+fn open_file(dir: &OwnedFd, name: &str) -> io::Result<File> {
     let opened = rustix::fs::openat2(
         dir,
         name,
@@ -269,9 +317,41 @@ fn read_file(dir: &OwnedFd, name: &str) -> io::Result<Vec<u8>> {
         Mode::empty(),
         STAY_INSIDE,
     )?;
+    Ok(File::from(opened))
+}
+
+fn read_to_end(mut file: File) -> io::Result<Vec<u8>> {
     let mut contents = Vec::new();
-    File::from(opened).read_to_end(&mut contents)?;
+    file.read_to_end(&mut contents)?;
     Ok(contents)
+}
+
+fn same_bytes(mut first: impl Read, mut second: impl Read) -> io::Result<bool> {
+    let mut first_chunk = vec![0; COMPARE_CHUNK_BYTES];
+    let mut second_chunk = vec![0; COMPARE_CHUNK_BYTES];
+    loop {
+        let read = read_up_to(&mut first, &mut first_chunk)?;
+        if read_up_to(&mut second, &mut second_chunk)? != read {
+            return Ok(false);
+        }
+        if read == 0 {
+            return Ok(true);
+        }
+        if first_chunk[..read] != second_chunk[..read] {
+            return Ok(false);
+        }
+    }
+}
+
+fn read_up_to(file: &mut impl Read, chunk: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < chunk.len() {
+        match file.read(&mut chunk[filled..])? {
+            0 => break,
+            read => filled += read,
+        }
+    }
+    Ok(filled)
 }
 
 fn remove_if_present(dir: &OwnedFd, name: &str) -> io::Result<()> {
@@ -361,6 +441,81 @@ mod tests {
             path: "/var/lib/nothing-here/file".to_owned(),
         };
         assert!(place_all(root.path(), &[absent]).is_ok());
+    }
+
+    #[test]
+    fn a_copied_file_has_the_source_bytes_and_the_owner_asked_for() {
+        let host = tempfile::TempDir::new().expect("a temporary folder is always made in tests");
+        let root = tempfile::TempDir::new().expect("a temporary folder is always made in tests");
+        let source = host.path().join("model.onnx");
+        let contents: Vec<u8> = (0..=u8::MAX)
+            .cycle()
+            .take(3 * COMPARE_CHUNK_BYTES + 7)
+            .collect();
+        std::fs::write(&source, &contents).expect("the scratch folder is writable");
+        let owner = Owner {
+            uid: rustix::process::getuid().as_raw(),
+            gid: rustix::process::getgid().as_raw(),
+        };
+        let access = Access::Exact { mode: 0o644, owner };
+        let entries = [
+            TargetEntry::Directory {
+                path: "/home/alice/models".to_owned(),
+                access: Access::Exact { mode: 0o755, owner },
+            },
+            TargetEntry::Copy {
+                path: "/home/alice/models/model.onnx".to_owned(),
+                from: source,
+                access,
+            },
+        ];
+        place_all(root.path(), &entries).expect("the copy is placed");
+        let copied = std::fs::read(root.path().join("home/alice/models/model.onnx"))
+            .expect("the copy is there");
+        assert_eq!(copied, contents);
+    }
+
+    #[test]
+    fn a_missing_or_linked_source_places_nothing() {
+        let host = tempfile::TempDir::new().expect("a temporary folder is always made in tests");
+        let root = tempfile::TempDir::new().expect("a temporary folder is always made in tests");
+        let real = host.path().join("real.onnx");
+        std::fs::write(&real, b"weights").expect("the scratch folder is writable");
+        let linked = host.path().join("linked.onnx");
+        std::os::unix::fs::symlink(&real, &linked).expect("the scratch folder takes links");
+        std::fs::create_dir(root.path().join("models")).expect("the scratch root is writable");
+        for from in [host.path().join("missing.onnx"), linked] {
+            let entry = TargetEntry::Copy {
+                path: "/models/model.onnx".to_owned(),
+                from,
+                access: Access::Exact {
+                    mode: 0o644,
+                    owner: Owner {
+                        uid: rustix::process::getuid().as_raw(),
+                        gid: rustix::process::getgid().as_raw(),
+                    },
+                },
+            };
+            assert!(place_all(root.path(), &[entry]).is_err());
+            let left = std::fs::read_dir(root.path().join("models"))
+                .expect("the folder is still there")
+                .count();
+            assert_eq!(left, 0);
+        }
+    }
+
+    #[test]
+    fn files_of_other_lengths_or_bytes_are_not_the_same() {
+        let host = tempfile::TempDir::new().expect("a temporary folder is always made in tests");
+        let file = |name: &str, contents: &[u8]| {
+            let path = host.path().join(name);
+            std::fs::write(&path, contents).expect("the scratch folder is writable");
+            File::open(path).expect("the file was just written")
+        };
+        assert!(same_bytes(file("a", b"abc"), file("b", b"abc")).unwrap());
+        assert!(!same_bytes(file("c", b"abc"), file("d", b"abcd")).unwrap());
+        assert!(!same_bytes(file("e", b"abc"), file("f", b"abd")).unwrap());
+        assert!(same_bytes(file("g", b""), file("h", b"")).unwrap());
     }
 
     #[test]

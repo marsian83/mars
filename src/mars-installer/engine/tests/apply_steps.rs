@@ -3,6 +3,7 @@
 mod support;
 
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::chown;
 use std::path::Path;
 use std::time::Duration;
@@ -28,6 +29,7 @@ use mars_installd::steps::target::EspPlace;
 use mars_installd::steps::target::HardwareClock;
 use mars_installd::steps::target::InstalledDisk;
 use mars_installd::steps::target::Keyboard;
+use mars_installd::steps::target::StateSeed;
 use mars_installd::steps::target::TargetSystem;
 use mars_installd::steps::target::ThemeChoice;
 use mars_installd::steps::target::mount_target;
@@ -266,12 +268,14 @@ fn answers() -> InstallAnswers {
         }),
         hardware_clock: HardwareClock::Local,
         secure_boot_after_first_start: true,
+        state_seed: StateSeed::on_the_medium(),
     }
 }
 
 struct ApplyRun {
     root: TempDir,
     work: TempDir,
+    seed: TempDir,
 }
 
 impl ApplyRun {
@@ -279,7 +283,11 @@ impl ApplyRun {
         let run = Self {
             root: TempDir::new().unwrap(),
             work: TempDir::new().unwrap(),
+            seed: TempDir::new().unwrap(),
         };
+        let models = run.seed.path().join("mars/models");
+        fs::create_dir_all(&models).unwrap();
+        fs::write(models.join("model.onnx"), "weights").unwrap();
         run.put("/etc/passwd", IMAGE_PASSWD);
         run.put("/etc/group", IMAGE_GROUP);
         run.put(
@@ -402,11 +410,17 @@ impl ApplyRun {
         password: &str,
     ) -> (FakeRunner, Result<Applied, StepError>) {
         let context = support::context(runner, None, self.work.path());
+        let answers = InstallAnswers {
+            state_seed: StateSeed {
+                folder: self.seed.path().to_owned(),
+            },
+            ..answers.clone()
+        };
         let result = runtime().block_on(apply_answers(
             &context,
             &self.target(),
             &encrypted(),
-            answers,
+            &answers,
             &Secret::new(password.to_owned()),
         ));
         (context.runner, result)
@@ -474,6 +488,18 @@ fn applying_the_answers_replaces_the_live_user_and_writes_every_file() {
         run.read("/home/alice/.local/state/mars/copilot-key.json"),
         "{\"version\":1,\"device\":\"at-translated-set-2-keyboard\",\"press\":[125,42,193],\"holds\":true,\"burst_ms\":3,\"default\":\"right_ctrl\"}\n"
     );
+}
+
+#[test]
+#[ignore = "it places root-owned files, so it runs only as root"]
+fn the_state_seed_becomes_the_account_s_own() {
+    let run = ApplyRun::new();
+    let (_, result) = run.apply(run.runner(), &answers(), "hunter2");
+    result.unwrap();
+    let model = "/home/alice/.local/state/mars/models/model.onnx";
+    assert_eq!(run.read(model), "weights");
+    let copied = fs::metadata(run.root.path().join(model.trim_start_matches('/'))).unwrap();
+    assert_eq!((copied.uid(), copied.mode() & 0o7777), (1000, 0o644));
 }
 
 #[test]
