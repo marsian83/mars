@@ -10,7 +10,7 @@
 		<meta name="color-scheme" content="dark" />
 		<meta
 			name="description"
-			content="Arch Linux with the desktop already made. Everything already works, and everything can still be changed. Try it in your browser."
+			content="Mars is a free Linux distribution: Arch Linux and Hyprland with the desktop already made. Everything works, and it can all be changed. Try it in your browser."
 		/>
 		<meta property="og:type" content="website" />
 		<meta property="og:site_name" content="Mars" />
@@ -28,18 +28,31 @@
 			content="Fun and Powerful Linux for Everyone, over a dithered orange Olympus Mons"
 		/>
 		<meta name="twitter:card" content="summary_large_image" />
-		<title>Mars: fun and powerful Linux</title>
+		<meta name="twitter:title" content="Mars: fun and powerful Linux" />
+		<meta
+			name="twitter:description"
+			content="Arch Linux with the desktop already made. Try it in your browser."
+		/>
+		<meta name="twitter:image" content="https://getmars.dev/og.png" />
+		<meta
+			name="twitter:image:alt"
+			content="Fun and Powerful Linux for Everyone, over a dithered orange Olympus Mons"
+		/>
+		<title>Mars: fun and powerful Linux, built on Arch and Hyprland</title>
+		<style>
+			#root[data-prerendered] {
+				visibility: hidden;
+			}
+		</style>
 	</head>
 	<body>
 		<div id="root"></div>
 		<noscript>
-			<p style="color: #f3e7df; font: 18px system-ui; padding: 4rem">
-				Mars is fun and powerful Linux. This page needs JavaScript; the source
-				is at
-				<a style="color: #f47a4d" href="https://github.com/marsian83/mars"
-					>github.com/marsian83/mars</a
-				>.
-			</p>
+			<style>
+				#root[data-prerendered] {
+					visibility: visible;
+				}
+			</style>
 		</noscript>
 		<script type="module" src="/src/main.tsx"></script>
 	</body>

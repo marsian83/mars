@@ -5,7 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
-		"build": "test -f public/try/index.html || { echo 'public/try is missing: run www/tools/web-mars/package.sh' >&2; exit 1; }; tsc -b && vite build",
+		"build": "test -f public/try/index.html || { echo 'public/try is missing: run www/tools/web-mars/package.sh' >&2; exit 1; }; tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir node_modules/.prerender && bun prerender.ts node_modules/.prerender/entry-server.js dist",
 		"preview": "vite preview",
 		"serve": "vite preview"
 	},

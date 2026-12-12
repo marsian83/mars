@@ -24,7 +24,8 @@ function tryInBrowser(): Plugin {
 	};
 }
 
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
 	server: { port: 3040, host: true },
+	publicDir: isSsrBuild ? false : "public",
 	plugins: [tryInBrowser(), react(), tailwindcss()],
-});
+}));
