@@ -59,7 +59,10 @@ else
 fi
 
 if [ "$clipboard" = 1 ]; then
-  file="$run/mars-screenshot.png" # kept only for the notification thumbnail
+  # For the notification: its thumbnail, and what a click on it opens (cleanup.toml clears them).
+  dir="${XDG_CACHE_HOME:-$HOME/.cache}/mars/screenshots"
+  mkdir -p "$dir"
+  file="$dir/$(date +%Y-%m-%d-%H%M%S)_screenshot.png"
 else
   dir="$HOME/${HYPRSHOT_DIR:-Pictures/screenshots}"
   mkdir -p "$dir"
@@ -75,9 +78,7 @@ exec 9>&- # done: the next press can start a new one
 
 wl-copy --type image/png <"$file"
 "${MARS_PREFIX:-/usr}/bin/mars-shell-send" send sounds play screen-capture 2>/dev/null
-quiet=(-h boolean:suppress-sound:true) # the shutter sound above is this note's sound
-if [ "$clipboard" = 1 ]; then
-  notify-send -a Screenshot "${quiet[@]}" -i "$file" "Screenshot copied" "In the clipboard"
-else
-  notify-send -a Screenshot "${quiet[@]}" -i "$file" "Screenshot saved" "${file/#$HOME/\~}"
-fi
+# mars-core posts the notification, so a click on it can open the picture.
+if [ "$clipboard" = 1 ]; then kept=copied; else kept=saved; fi
+"${MARS_PREFIX:-/usr}/bin/mars-shell-send" send capture taken "$kept" "$file" ||
+  notify-send -a Screenshot -h boolean:suppress-sound:true -i "$file" "Screenshot $kept"

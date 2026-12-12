@@ -37,6 +37,12 @@ folder = "mars-media/covers"
 max_files = 40
 
 [[job]]
+name = "clipboard-screenshots"
+folder = "mars/screenshots"
+max_age_days = 1
+max_megabytes = 100
+
+[[job]]
 name = "store-images"
 folder = "mars/store/images"
 max_megabytes = 250

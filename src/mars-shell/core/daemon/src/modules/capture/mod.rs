@@ -2,6 +2,7 @@ mod board;
 mod event;
 mod own;
 mod session;
+mod shot_notes;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -30,6 +31,7 @@ use board::{Board, EntryId};
 use event::CaptureEvent;
 use own::OwnProcesses;
 use session::{Session, SessionId};
+use shot_notes::{Shot, ShotNotes};
 use tools::Tool;
 
 pub const TOPIC: &str = "capture";
@@ -77,6 +79,7 @@ struct Watcher {
     named: bool,
     own: OwnProcesses,
     picker: Option<Picker>,
+    shot_notes: ShotNotes,
     ended: UnboundedSender<Ancestor>,
 }
 
@@ -92,6 +95,7 @@ impl Watcher {
             named: false,
             own: OwnProcesses::default(),
             picker: None,
+            shot_notes: ShotNotes::default(),
             ended,
         }
     }
@@ -168,6 +172,10 @@ impl Watcher {
         match cmd.verb.as_str() {
             "capture.stop" => self.stop(ctx, cmd).await,
             "capture.shot" => self.shoot(ctx, cmd),
+            shot_notes::ANSWERED => {
+                self.shot_notes.answered(ctx, &cmd.args);
+                cmd.reply.ok(json!({}));
+            }
             "capture.front" => self.front(ctx, &cmd.args).await,
             "capture.screenshot" | "capture.record" | "capture.pick_color" => {
                 let answer = match Tool::asked(&cmd.verb, &cmd.args) {
@@ -188,6 +196,9 @@ impl Watcher {
             .and_then(Value::as_array)
             .map(|words| words.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
+        if let Some(shot) = Shot::said(&words) {
+            return self.shot_notes.post(ctx, shot).await;
+        }
         let Some(tool) = Tool::said(&words) else {
             return log::info!("front door: no capture tool {}", words.join(" "));
         };

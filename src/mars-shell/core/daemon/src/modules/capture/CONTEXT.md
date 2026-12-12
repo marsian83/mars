@@ -71,3 +71,11 @@ PipeWire can and cannot say is here; the guarantee and its limits are in
 - `capture.stop {key}` calls `hl.plugin.mars_capture.stop(ID)` for each live named capture of
   that app. Hyprland ends the session; a wlr-screencopy client gets `failed` and may ask again,
   and then shows again.
+
+## Screenshot notes
+
+- `mars-screenshot` hands its notification to this module (`send capture taken`), which posts it
+  with a click that opens the picture. `notify-send -A` would have to stay running until each
+  note is dismissed.
+- A clipboard shot is kept under its own name in `~/.cache/mars/screenshots` (`cleanup.toml`
+  clears it), so an older note still opens its own picture.

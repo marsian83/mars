@@ -7,12 +7,13 @@ pub mod common;
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
 use common::user_manager::{FakeUserManager, ScopeStart};
-use common::{Bus, BusKind, Core, LONG_WAIT, eventually};
+use common::{Bus, BusKind, Core, LONG_WAIT, eventually, snap};
 use mars_core_proto::Role;
 use mars_core_proto::client::Client;
 use serde_json::json;
@@ -134,6 +135,13 @@ Exec=btop
 Terminal=true
 ";
 
+const PICTURES_ENTRY: &str = "[Desktop Entry]
+Type=Application
+Name=Pictures
+Exec=pictures %f
+MimeType=image/png;
+";
+
 struct Dirs {
     home: PathBuf,
     user_state: PathBuf,
@@ -151,6 +159,11 @@ struct Table {
 
 impl Table {
     fn new() -> Table {
+        Table::running("spawn")
+    }
+
+    fn running(modules: &str) -> Table {
+        let scratch = |name: &str| scratch(&format!("{modules}-{name}"));
         let dirs = Dirs {
             home: scratch("home"),
             user_state: scratch("user-state"),
@@ -166,6 +179,7 @@ impl Table {
             "xdg-open",
             "firefox",
             "btop",
+            "pictures",
             "refused-tool",
         ] {
             fake(&bin, &dirs.log, name);
@@ -174,9 +188,13 @@ impl Table {
         std::fs::create_dir_all(&applications).unwrap();
         std::fs::write(applications.join("firefox.desktop"), FIREFOX_ENTRY).unwrap();
         std::fs::write(applications.join("btop.desktop"), BTOP_ENTRY).unwrap();
+        std::fs::write(applications.join("pictures.desktop"), PICTURES_ENTRY).unwrap();
+        let mime = dirs.data.join("mime");
+        std::fs::create_dir_all(&mime).unwrap();
+        std::fs::write(mime.join("globs2"), "50:image/png:*.png\n").unwrap();
         let manager = FakeUserManager::start();
         let core = Core::start_with(
-            &["--modules", "spawn"],
+            &["--modules", modules],
             &[
                 ("PATH", bin.to_str().unwrap()),
                 ("HOME", dirs.home.to_str().unwrap()),
@@ -516,4 +534,53 @@ fn observe_mode_starts_nothing() {
     for d in [log, bin] {
         common::remove_dir_if_present(&d);
     }
+}
+
+fn note(core: &Core, summary: &str) -> Option<serde_json::Value> {
+    snap(&core.socket(), "notify.list")
+        .as_array()?
+        .iter()
+        .find(|note| note["summary"] == summary)
+        .cloned()
+}
+
+#[track_caller]
+fn click_note_of(core: &Core, kept: &str, shot: &Path, summary: &str) {
+    UnixDatagram::unbound()
+        .unwrap()
+        .send_to(
+            format!("send\0capture\0taken\0{kept}\0{}", shot.display()).as_bytes(),
+            core.front(),
+        )
+        .unwrap();
+    eventually(LONG_WAIT, || note(core, summary).is_some());
+    let note = note(core, summary).unwrap();
+    assert_eq!(note["app"], "Screenshot");
+    assert_eq!(note["default"], true);
+    core.client(Role::Ctl)
+        .call("notify.invoke", json!({"id": note["id"], "key": "default"}))
+        .unwrap()
+        .unwrap();
+}
+
+#[test]
+fn a_click_on_a_screenshots_note_opens_that_picture() {
+    let table = Table::running("spawn,handlers,notify,capture");
+    let shot = table.dirs.work.join("a shot.png");
+    std::fs::write(&shot, b"png").unwrap();
+    let path = shot.to_str().unwrap();
+
+    click_note_of(&table.core, "saved", &shot, "Screenshot saved");
+    started(&table.dirs.log, "pictures", &[path]);
+    click_note_of(&table.core, "copied", &shot, "Screenshot copied");
+    started(&table.dirs.log, "pictures", &[path]);
+
+    std::fs::remove_file(&shot).unwrap();
+    eventually(LONG_WAIT, || {
+        note(&table.core, "Screenshot saved").is_none()
+    });
+    click_note_of(&table.core, "saved", &shot, "Screenshot saved");
+    eventually(LONG_WAIT, || {
+        note(&table.core, "Screenshot not found").is_some()
+    });
 }

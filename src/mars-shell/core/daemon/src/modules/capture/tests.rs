@@ -6,6 +6,7 @@ use tokio::time::Instant;
 use super::board::{Board, EntryId, Route};
 use super::event::{CaptureEvent, event_of, listed};
 use super::session::{Kind, Session, SessionId, Share};
+use super::shot_notes::Shot;
 use super::tools::{Area, Kept, Tool};
 use super::viewer::Watching;
 use crate::util::viewers::{Moment, Viewer};
@@ -141,6 +142,22 @@ fn the_capture_keys_words_name_one_tool_each() {
         &[],
     ] {
         assert_eq!(Tool::said(wrong), None, "{wrong:?}");
+    }
+}
+
+#[test]
+fn a_taken_screenshot_is_told_by_how_it_was_kept_and_a_whole_path() {
+    let saved = Shot::said(&["taken", "saved", "/tmp/a b.png"]);
+    let copied = Shot::said(&["taken", "copied", "/tmp/a b.png"]);
+    assert!(saved.is_some() && copied.is_some());
+    assert_ne!(saved, copied);
+    for wrong in [
+        &["taken", "saved", "a.png"][..],
+        &["taken", "saved"],
+        &["taken", "/tmp/a.png"],
+        &["screenshot", "saved", "/tmp/a.png"],
+    ] {
+        assert_eq!(Shot::said(wrong), None, "{wrong:?}");
     }
 }
 
