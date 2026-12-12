@@ -1,7 +1,8 @@
-type Iso = { url: string; size: string };
+type Iso = { url: string; size: string; sha256Url: string };
 
 const iso: Iso | null = {
-	url: "https://pub-0077d525c6bf45e89e426eba3b8e0b63.r2.dev/mars-2026.12.12-93bc21c973c8-x86_64.iso",
+	url: "https://iso.getmars.dev/mars-2026.12.12-93bc21c973c8-x86_64.iso",
+	sha256Url: "https://iso.getmars.dev/mars-2026.12.12-93bc21c973c8-x86_64.iso.sha256",
 	size: "2.5 GB",
 };
 

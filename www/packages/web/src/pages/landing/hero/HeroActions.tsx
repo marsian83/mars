@@ -57,7 +57,14 @@ export function HeroActions({
 				)}
 			>
 				Free and open source · {release.requirements}
-				{iso ? ` · ${iso.size}` : null}
+				{iso ? (
+					<>
+						{` · ${iso.size} · `}
+						<a href={iso.sha256Url} className="underline underline-offset-2">
+							SHA-256
+						</a>
+					</>
+				) : null}
 			</p>
 		</div>
 	);

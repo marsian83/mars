@@ -45,7 +45,7 @@
 <script src="vm-term.js"></script>
 <script>
   const params = new URLSearchParams(location.search);
-  const live = params.has('live') || params.has('core');
+  const live = params.has('live');
   const statusEl = document.getElementById('status');
   const barEl = document.getElementById('bar');
   const screenEl = document.getElementById('screen');
@@ -370,8 +370,7 @@
       draw();
     }
 
-    const probeHooks = [];
-    const swallow = (e) => { if (!state.locked || !e.isTrusted) return; for (const hook of probeHooks) hook(e); e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); };
+    const swallow = (e) => { if (!state.locked || !e.isTrusted) return; e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); };
     for (const type of ['pointercancel', 'dragstart', 'selectstart', 'drag', 'dragenter', 'dragover']) {
       addEventListener(type, (e) => {
         if (!state.locked) return;
@@ -410,23 +409,6 @@
       draw();
     }, true);
 
-    if (new URLSearchParams(location.search).has('pointer')) {
-      const probe = document.createElement('pre');
-      probe.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:99;margin:0;padding:8px 10px;font:12px/1.35 monospace;color:#fff;background:#000c;border-radius:8px;pointer-events:none';
-      document.body.append(probe);
-      const counts = {};
-      const last = {};
-      const show = () => {
-        probe.textContent = `locked ${state.locked} (${document.pointerLockElement?.id ?? '-'})  moves ${state.moves}  broken ${state.broken}  focus ${document.hasFocus()}  id ${state.id}  buttons ${state.buttons}  held ${state.held?.className ?? '-'}\n`
-          + Object.keys(counts).sort().map((k) => `${k.padEnd(14)} ${String(counts[k]).padStart(5)}  ${((performance.now() - last[k]) / 1000).toFixed(1)}s ago`).join('\n');
-      };
-      for (const type of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'mousemove', 'mousedown', 'mouseup', 'click', 'dragstart', 'selectstart', 'lostpointercapture', 'blur', 'focus']) {
-        probeHooks.push((e) => { if (e.type !== type) return; counts[type] = (counts[type] ?? 0) + 1; last[type] = performance.now(); });
-        addEventListener(type, (e) => { if (!e.isTrusted) return; counts[type] = (counts[type] ?? 0) + 1; last[type] = performance.now(); }, true);
-      }
-      document.addEventListener('pointerlockerror', () => { counts.lockerror = (counts.lockerror ?? 0) + 1; last.lockerror = performance.now(); });
-      setInterval(show, 250);
-    }
 
     function release() {
       if (state.buttons) {
@@ -609,7 +591,7 @@
   });
 
   const sockets = new Map();
-  const coreUrl = params.get('core') ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/core`;
+  const coreUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/core`;
   globalThis.marsLink = {
     open(id) {
       if (demo) {
@@ -693,17 +675,6 @@
     g.shift = 0;
     g.samples = [];
     g.coast = performance.now() + 160;
-  }
-  if (new URLSearchParams(location.search).has('gestures')) {
-    const probe = document.createElement('pre');
-    probe.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:99;margin:0;padding:8px 10px;font:12px/1.35 monospace;color:#fff;background:#000c;border-radius:8px;pointer-events:none';
-    document.body.append(probe);
-    const lines = [];
-    addEventListener('wheel', (e) => {
-      lines.push(`${e.ctrlKey ? 'pinch' : 'wheel'} dx ${e.deltaX.toFixed(2)} dy ${e.deltaY.toFixed(2)} mode ${e.deltaMode}`);
-      lines.splice(0, lines.length - 14);
-      queueMicrotask(() => { probe.textContent = `${lines.join('\n')}\nshift ${gesture.shift.toFixed(2)}  rise ${gesture.rise.toFixed(1)}`; });
-    }, { capture: true, passive: true });
   }
   addEventListener('wheel', (e) => {
     if (!instance || !e.isTrusted) return;

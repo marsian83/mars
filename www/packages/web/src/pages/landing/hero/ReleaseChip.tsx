@@ -12,7 +12,7 @@ export function ReleaseChip({
 	const day = tone === "day";
 	return (
 		<a
-			href="#live"
+			href="#download"
 			className={cn(
 				"squircle group inline-flex items-center gap-2.5 rounded-full py-1.5 pr-3 pl-1.5 font-mono text-[0.8125rem] ring-1 transition-colors ring-inset",
 				day
