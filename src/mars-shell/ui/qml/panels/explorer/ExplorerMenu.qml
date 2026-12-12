@@ -50,7 +50,7 @@ QtObject {
     function extractTo(paths: list<string>): void {
         const archive = browser.archive?.path ?? ""
         const start = archive !== "" ? Shell.parentPath(archive) : browser.folder
-        Core.call("files.pick", { mode: "folder", app: { name: "Files" }, title: "Extract to", accept: "Extract", folder: start }, (ok, reply) => {
+        Core.call("files.pick", { mode: "folder", app: { id: "com.marslinux.files" }, title: "Extract to", accept: "Extract", folder: start }, (ok, reply) => {
             if (ok && reply.paths.length > 0)
                 menu.extract(paths, reply.paths[0])
             else if (!ok && reply.code !== "canceled")
