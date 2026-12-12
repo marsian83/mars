@@ -19,6 +19,7 @@ Nudge {
     readonly property real faded: Tokens.quietAlpha
     readonly property int dartPx: 6
     readonly property real popFrom: 0.72
+    readonly property color glyphColor: on ? Theme.bg : Theme.alpha(Theme.fg, !enabled ? faded : bare && !hover.hovered && !tap.pressed ? Tokens.glyphAlpha : glyphAlpha)
 
     pressed: tap.pressed
     activeFocusOnTab: true
@@ -58,7 +59,7 @@ Nudge {
                 turning: button.turning
                 text: button.glyph
                 font.pixelSize: button.glyphSize
-                color: button.on ? Theme.bg : Theme.alpha(Theme.fg, !button.enabled ? button.faded : button.bare && !hover.hovered && !tap.pressed ? Tokens.glyphAlpha : button.glyphAlpha)
+                color: button.glyphColor
                 Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
             }
         }
