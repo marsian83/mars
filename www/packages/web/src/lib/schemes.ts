@@ -1,0 +1,158 @@
+export type Scheme = {
+	id: string;
+	name: string;
+	bg: string;
+	bgAlt: string;
+	surface: string;
+	fg: string;
+	accent: string;
+};
+
+export const marsScheme: Scheme = {
+	id: "mars",
+	name: "Mars",
+	bg: "#0b0909",
+	bgAlt: "#141010",
+	surface: "#1e1716",
+	fg: "#f3e7df",
+	accent: "#f47a4d",
+};
+
+export const schemes: Scheme[] = [
+	marsScheme,
+	{
+		id: "gruvbox-dark",
+		name: "Gruvbox Dark",
+		bg: "#282828",
+		bgAlt: "#3C3836",
+		surface: "#504945",
+		fg: "#EBDBB2",
+		accent: "#FABD2F",
+	},
+	{
+		id: "gruvbox-material",
+		name: "Gruvbox Material",
+		bg: "#282828",
+		bgAlt: "#32302F",
+		surface: "#45403D",
+		fg: "#D4BE98",
+		accent: "#D8A657",
+	},
+	{
+		id: "everforest",
+		name: "Everforest",
+		bg: "#2D353B",
+		bgAlt: "#343F44",
+		surface: "#3D484D",
+		fg: "#D3C6AA",
+		accent: "#A7C080",
+	},
+	{
+		id: "nord",
+		name: "Nord",
+		bg: "#2E3440",
+		bgAlt: "#3B4252",
+		surface: "#434C5E",
+		fg: "#D8DEE9",
+		accent: "#88C0D0",
+	},
+	{
+		id: "nordic",
+		name: "Nordic",
+		bg: "#242933",
+		bgAlt: "#2E3440",
+		surface: "#3B4252",
+		fg: "#D8DEE9",
+		accent: "#88C0D0",
+	},
+	{
+		id: "iceberg",
+		name: "Iceberg",
+		bg: "#161821",
+		bgAlt: "#1E2132",
+		surface: "#272C42",
+		fg: "#C6C8D1",
+		accent: "#84A0C6",
+	},
+	{
+		id: "tokyo-night",
+		name: "Tokyo Night",
+		bg: "#1A1B26",
+		bgAlt: "#24283B",
+		surface: "#292E42",
+		fg: "#C0CAF5",
+		accent: "#7AA2F7",
+	},
+	{
+		id: "tokyo-night-moon",
+		name: "Tokyo Night Moon",
+		bg: "#222436",
+		bgAlt: "#1E2030",
+		surface: "#2F334D",
+		fg: "#C8D3F5",
+		accent: "#82AAFF",
+	},
+	{
+		id: "oxocarbon",
+		name: "Oxocarbon",
+		bg: "#161616",
+		bgAlt: "#262626",
+		surface: "#393939",
+		fg: "#DDE1E6",
+		accent: "#78A9FF",
+	},
+	{
+		id: "catppuccin-mocha",
+		name: "Catppuccin Mocha",
+		bg: "#1E1E2E",
+		bgAlt: "#313244",
+		surface: "#45475A",
+		fg: "#CDD6F4",
+		accent: "#CBA6F7",
+	},
+	{
+		id: "catppuccin-macchiato",
+		name: "Catppuccin Macchiato",
+		bg: "#24273A",
+		bgAlt: "#363A4F",
+		surface: "#494D64",
+		fg: "#CAD3F5",
+		accent: "#C6A0F6",
+	},
+	{
+		id: "catppuccin-frappe",
+		name: "Catppuccin Frappé",
+		bg: "#303446",
+		bgAlt: "#414559",
+		surface: "#51576D",
+		fg: "#C6D0F5",
+		accent: "#CA9EE6",
+	},
+	{
+		id: "dracula",
+		name: "Dracula",
+		bg: "#282A36",
+		bgAlt: "#343746",
+		surface: "#44475A",
+		fg: "#F8F8F2",
+		accent: "#BD93F9",
+	},
+	{
+		id: "rose-pine",
+		name: "Rosé Pine",
+		bg: "#191724",
+		bgAlt: "#1F1D2E",
+		surface: "#26233A",
+		fg: "#E0DEF4",
+		accent: "#C4A7E7",
+	},
+	{
+		id: "rose-pine-moon",
+		name: "Rosé Pine Moon",
+		bg: "#232136",
+		bgAlt: "#2A273F",
+		surface: "#393552",
+		fg: "#E0DEF4",
+		accent: "#C4A7E7",
+	},
+];

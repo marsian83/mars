@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mars, in your browser</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preload" href="mars-ui.0.wasm" as="fetch" crossorigin>
+<link rel="preload" href="mars-ui.1.wasm" as="fetch" crossorigin>
+<link rel="preload" href="demo-data.json" as="fetch" crossorigin>
+<style>
+  @font-face { font-family: Geist; src: url(fonts/Geist-Medium.otf); font-weight: 500; }
+  @font-face { font-family: Geist; src: url(fonts/Geist-Regular.otf); font-weight: 400; }
+  html, body { margin: 0; height: 100%; background: #0b0909; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+  #screen { position: fixed; inset: 0; transition: filter .25s ease-out; }
+  #pointer { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; display: none; will-change: transform; user-select: none; }
+  html.locked, html.locked * { cursor: none !important; user-select: none !important; -moz-user-select: none !important; -webkit-user-drag: none !important; }
+  #veil { position: fixed; inset: 0; display: grid; place-items: center; background: #0b0909;
+          transition: opacity .7s cubic-bezier(.2, .7, .2, 1); z-index: 2; }
+  #veil.gone { opacity: 0; pointer-events: none; }
+  #veil .stack { display: grid; justify-items: center; gap: 22px; font-family: Geist, system-ui, sans-serif; }
+  #veil h1 { margin: 0; color: #f0e9e4; font-weight: 500; font-size: clamp(48px, 9vw, 104px); letter-spacing: -.04em; }
+  #veil .line { width: 180px; height: 2px; border-radius: 2px; background: rgba(240, 233, 228, .12); overflow: hidden; }
+  #veil .line i { display: block; height: 100%; width: 100%; background: #ff8a4c; transform-origin: left;
+                  transform: scaleX(0); transition: transform .25s linear; }
+  #veil p { margin: 0; color: rgba(240, 233, 228, .5); font-size: 13px; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
+  #veil button { font: 500 14px Geist, system-ui, sans-serif; color: #0b0909; background: #f0e9e4; border: 0; border-radius: 999px;
+                 padding: 10px 20px; cursor: pointer; display: none; }
+  #hint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 18px;
+          font: 400 12.5px Geist, system-ui, sans-serif; color: rgba(240, 233, 228, .72); pointer-events: none;
+          padding: 9px 16px; border-radius: 12px; background: rgba(18, 18, 18, .55); backdrop-filter: blur(14px);
+          opacity: 0; transition: opacity .8s; z-index: 1; white-space: nowrap; }
+  #hint.shown { opacity: 1; }
+  #hint kbd { font: inherit; color: #f0e9e4; padding: 1px 6px; border-radius: 5px; background: rgba(255, 255, 255, .1); margin-right: 5px; }
+</style>
+<style id="cursors"></style>
+</head>
+<body>
+<div id="screen"></div>
+<div id="veil"><div class="stack"><h1>Mars</h1><div class="line"><i id="bar"></i></div><p id="status">Downloading</p><button id="again">Start Mars</button></div></div>
+<div id="hint"><span><kbd>Alt Space</kbd>find anything</span><span><kbd>Alt Enter</kbd>terminal</span><span><kbd>Alt 0–4</kbd>workspaces</span><span><kbd>Two fingers</kbd>swipe between them</span><span><kbd>Pinch</kbd>see them all</span></div>
+<script src="qtloader.js"></script>
+<script src="mars-ui.js"></script>
+<script src="demo-core.js"></script>
+<script src="vm-term.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const live = params.has('live') || params.has('core');
+  const statusEl = document.getElementById('status');
+  const barEl = document.getElementById('bar');
+  const screenEl = document.getElementById('screen');
+  const WASM_BYTES = 34500000;
+  const WASM_PARTS = ['mars-ui.0.wasm', 'mars-ui.1.wasm'];
+  let resolveInstance;
+  const ready = new Promise((resolve) => { resolveInstance = resolve; });
+  let instance = null;
+  ready.then((i) => { instance = i; });
+
+  function progress(fraction, text) {
+    barEl.style.transform = `scaleX(${Math.min(1, fraction)})`;
+    if (text) statusEl.textContent = text;
+  }
+
+  function wasmResponse(onBytes) {
+    const parts = WASM_PARTS.map((url) => fetch(url));
+    const body = new ReadableStream({
+      async start(controller) {
+        try {
+          for (const part of parts) {
+            const response = await part;
+            if (!response.ok) throw new Error(`${response.url}: ${response.status}`);
+            const reader = response.body.getReader();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              onBytes(value.byteLength);
+              controller.enqueue(value);
+            }
+          }
+          controller.close();
+        } catch (error) {
+          controller.error(error);
+        }
+      },
+    });
+    return new Response(body, { headers: { 'Content-Type': 'application/wasm' } });
+  }
+
+  async function streamedModule() {
+    let seen = 0;
+    let shown = 0;
+    const counted = (bytes) => {
+      seen += bytes;
+      const now = performance.now();
+      if (now - shown > 50) { shown = now; progress(0.9 * seen / WASM_BYTES, 'Downloading'); }
+    };
+    const module = await WebAssembly.compileStreaming(wasmResponse(counted))
+      .catch(async () => WebAssembly.compile(await wasmResponse(() => {}).arrayBuffer()));
+    progress(0.92, 'Starting');
+    performance.mark('wasm-compiled');
+    return module;
+  }
+
+  const written = new Map();
+  const landed = new Set(['/demo/olympus-mons.jpg', '/demo/olympus-mons-depth.png', '/home/web_user/.config/mars/theme/wallpaper']);
+  for (const path of landed) written.set(path, Promise.resolve());
+  function writeFile(path, bytes) {
+    const write = (FS) => {
+      FS.mkdirTree(path.slice(0, path.lastIndexOf('/')) || '/');
+      FS.writeFile(path, bytes);
+      landed.add(path);
+    };
+    if (instance) write(instance.FS);
+    else ready.then((i) => write(i.FS));
+    written.set(path, ready.then(() => {}));
+  }
+  function ensureFile(path) {
+    if (!written.has(path)) {
+      written.set(path, (async () => {
+        const response = await fetch('fs' + path);
+        if (!response.ok) throw new Error(`${path}: ${response.status}`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const { FS } = await ready;
+        FS.mkdirTree(path.slice(0, path.lastIndexOf('/')) || '/');
+        FS.writeFile(path, bytes);
+        landed.add(path);
+      })());
+      written.get(path).catch(() => written.delete(path));
+    }
+    return written.get(path);
+  }
+  async function readFile(path) {
+    await ensureFile(path).catch(() => {});
+    return (await ready).FS.readFile(path);
+  }
+  async function download(url, path) {
+    if (landed.has(path)) return path;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    writeFile(path, new Uint8Array(await response.arrayBuffer()));
+    await written.get(path);
+    return path;
+  }
+
+  let worker = null;
+  let jobs = 0;
+  const waiting = new Map();
+  function work(message, transfer = []) {
+    worker ??= new Worker('pictures-worker.js');
+    worker.onmessage = ({ data }) => {
+      const done = waiting.get(data.id);
+      waiting.delete(data.id);
+      if (data.error) done.reject(new Error(data.error));
+      else done.resolve(data.bytes);
+    };
+    const id = ++jobs;
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      worker.postMessage({ ...message, id }, transfer);
+    });
+  }
+  const recolours = new Map();
+  function recolour(source, palette, strength) {
+    const key = `${source}|${palette.join(',')}|${strength}`;
+    if (!recolours.has(key)) {
+      recolours.set(key, (async () => {
+        const bytes = (await readFile(source)).slice();
+        const out = await work({ kind: 'recolour', bytes, palette, strength }, [bytes.buffer]);
+        const path = `/demo/recoloured/${recolours.size}-${Date.now().toString(36)}.jpg`;
+        writeFile(path, out);
+        await written.get(path);
+        return path;
+      })());
+      recolours.get(key).catch(() => recolours.delete(key));
+    }
+    return recolours.get(key);
+  }
+  let thumbsRunning = 0;
+  const thumbQueue = [];
+  function thumb(url, path) {
+    if (landed.has(path)) return Promise.resolve(path);
+    return new Promise((resolve, reject) => {
+      thumbQueue.push(async () => {
+        try {
+          writeFile(path, await work({ kind: 'thumb', url }));
+          await written.get(path);
+          resolve(path);
+        } catch (e) {
+          reject({ code: 'unavailable', msg: 'Offline' });
+        }
+      });
+      pumpThumbs();
+    });
+  }
+  function pumpThumbs() {
+    while (thumbsRunning < 4 && thumbQueue.length) {
+      thumbsRunning += 1;
+      thumbQueue.shift()().finally(() => { thumbsRunning -= 1; pumpThumbs(); });
+    }
+  }
+
+  function chooseFile(accept) {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = accept;
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        resolve(file ? { name: file.name.replace(/[^\w.\- ]/g, '_'), bytes: new Uint8Array(await file.arrayBuffer()) } : null);
+      };
+      input.oncancel = () => resolve(null);
+      input.click();
+    });
+  }
+
+  const pointer = (() => {
+    const screen = document.getElementById('screen');
+    const drawn = document.createElement('img');
+    drawn.id = 'pointer';
+    drawn.alt = '';
+    drawn.draggable = false;
+    document.body.append(drawn);
+    const MAX_SCALE = 4;
+    const HOLD_MS = 700;
+    const state = {
+      shapes: {}, locked: false, ready: false, x: innerWidth / 2, y: innerHeight / 2, buttons: 0, held: null, hidden: false, shape: 'arrow',
+      scale: 1, velocity: 0, goal: 1, spring: 'grow', strokes: [], stroke: null, lastStroke: 0, frame: 0, shakes: () => true, id: 1, captured: null, lastPointerMove: 0, lockedAt: 0, moves: 0, broken: false,
+    };
+
+    const hidden = new CSSStyleSheet();
+    hidden.replaceSync(':host, * { cursor: none !important; user-select: none !important; -webkit-user-drag: none !important; }');
+    const nativeCapture = Element.prototype.setPointerCapture;
+    const nativeRelease = Element.prototype.releasePointerCapture;
+    Element.prototype.setPointerCapture = function (id) { if (!state.locked && !document.pointerLockElement) try { nativeCapture.call(this, id); state.captured = [this, id]; } catch {} };
+    Element.prototype.releasePointerCapture = function (id) { if (!state.locked) try { nativeRelease.call(this, id); } catch {} };
+
+    function deepest(x, y) {
+      let at = document.elementFromPoint(x, y);
+      while (at?.shadowRoot) {
+        const inner = at.shadowRoot.elementFromPoint(x, y);
+        if (!inner || inner === at) break;
+        at = inner;
+      }
+      return at ?? screen;
+    }
+
+    function shapeOf(target) {
+      for (let at = target; at && at !== document.body; at = at.parentElement ?? at.getRootNode()?.host) {
+        const wanted = at.style?.cursor;
+        if (wanted === 'pointer') return 'hand';
+        if (wanted === 'text') return 'text';
+        if (wanted === 'none') return 'none';
+        if (wanted) return 'arrow';
+      }
+      return 'arrow';
+    }
+
+    function draw() {
+      const picture = state.shapes[state.shape] ?? state.shapes.arrow;
+      const show = state.locked && state.ready && picture && !state.hidden && state.shape !== 'none';
+      drawn.style.display = show ? 'block' : 'none';
+      if (!show) return;
+      if (drawn.getAttribute('src') !== picture.src) drawn.src = picture.src;
+      const s = state.scale;
+      drawn.style.width = `${picture.w * s}px`;
+      drawn.style.height = `${picture.h * s}px`;
+      drawn.style.transform = `translate3d(${state.x - picture.hx * s}px, ${state.y - picture.hy * s}px, 0)`;
+    }
+
+    function send(type, from, extra = {}) {
+      const target = state.held ?? deepest(state.x, state.y);
+      const init = {
+        bubbles: true, cancelable: true, composed: true, view: window,
+        clientX: state.x, clientY: state.y, screenX: state.x, screenY: state.y,
+        pointerId: state.id, pointerType: 'mouse', isPrimary: true, width: 1, height: 1,
+        button: from?.button ?? -1, buttons: state.buttons,
+        ctrlKey: from?.ctrlKey ?? false, shiftKey: from?.shiftKey ?? false, altKey: from?.altKey ?? false, metaKey: from?.metaKey ?? false,
+        pressure: state.buttons ? 0.5 : 0, ...extra,
+      };
+      const event = type === 'wheel' ? new WheelEvent(type, init) : type.startsWith('pointer') ? new PointerEvent(type, init) : new MouseEvent(type, init);
+      const box = target.getBoundingClientRect();
+      const fixed = {
+        clientX: state.x, clientY: state.y, x: state.x, y: state.y, screenX: state.x, screenY: state.y,
+        pageX: state.x + scrollX, pageY: state.y + scrollY, offsetX: state.x - box.left, offsetY: state.y - box.top,
+        movementX: from?.movementX ?? 0, movementY: from?.movementY ?? 0,
+      };
+      for (const key in fixed) Object.defineProperty(event, key, { value: fixed[key], enumerable: true, configurable: true, writable: true });
+      target.dispatchEvent(event);
+      return target;
+    }
+
+    function animate() {
+      state.frame = 0;
+      const now = performance.now();
+      if (state.goal > 1 && now - state.lastStroke > HOLD_MS) { state.goal = 1; state.spring = 'settle'; }
+      const response = state.spring === 'grow' ? 0.22 : 0.3;
+      const damping = state.spring === 'grow' ? 0.72 : 1;
+      const k = (2 * Math.PI / response) ** 2;
+      const c = 2 * damping * Math.sqrt(k);
+      const dt = 1 / 60;
+      state.velocity += (k * (state.goal - state.scale) - c * state.velocity) * dt;
+      state.scale = Math.max(1, state.scale + state.velocity * dt);
+      draw();
+      if (Math.abs(state.goal - state.scale) > 0.002 || Math.abs(state.velocity) > 0.01 || state.goal > 1) state.frame = requestAnimationFrame(animate);
+      else { state.scale = state.goal; state.velocity = 0; draw(); }
+    }
+    const wake = () => { if (!state.frame) state.frame = requestAnimationFrame(animate); };
+
+    function shrinkNow() {
+      if (state.goal === 1 && state.scale === 1) return;
+      state.goal = 1;
+      state.spring = 'settle';
+      state.strokes = [];
+      wake();
+    }
+
+    function endStroke(now) {
+      const stroke = state.stroke;
+      state.stroke = null;
+      if (!stroke) return;
+      const length = Math.hypot(stroke.dx, stroke.dy);
+      const time = Math.max(1, stroke.end - stroke.start);
+      const speed = length / (time / 1000);
+      const big = state.goal > 1 || state.scale > 1.02;
+      if (big && length >= 20 && time < 450) state.lastStroke = now;
+      const quick = length >= 40 && time < 260 && speed > 700;
+      if (!quick) { state.strokes = []; return; }
+      state.strokes.push({ start: stroke.start, end: stroke.end, speed });
+      while (state.strokes.length && stroke.end - state.strokes[0].start > 900) state.strokes.shift();
+      if (big) {
+        state.goal = Math.min(MAX_SCALE, state.goal + (MAX_SCALE - 1) * 0.12 * Math.min(2, speed / 1400));
+        state.spring = 'grow';
+        state.lastStroke = now;
+        wake();
+      } else if (state.strokes.length >= 4) {
+        state.goal = 1 + (MAX_SCALE - 1) * 0.45;
+        state.spring = 'grow';
+        state.lastStroke = now;
+        wake();
+      }
+    }
+
+    function track(dx, dy) {
+      if (state.buttons || !state.shakes()) return;
+      const now = performance.now();
+      if (dx === 0 && dy === 0) return;
+      const stroke = state.stroke;
+      if (stroke && now - stroke.end > 120) { endStroke(now); state.strokes = []; }
+      if (state.stroke) {
+        const along = state.stroke.dx * dx + state.stroke.dy * dy;
+        const turn = along / (Math.hypot(state.stroke.dx, state.stroke.dy) * Math.hypot(dx, dy) || 1);
+        if (turn < -0.5) endStroke(now);
+      }
+      if (!state.stroke) state.stroke = { start: now, end: now, dx: 0, dy: 0 };
+      state.stroke.dx += dx;
+      state.stroke.dy += dy;
+      state.stroke.end = now;
+    }
+
+    function moved(e) {
+      if (e.movementX || e.movementY) state.moves++;
+      if (e.type === 'pointermove') state.lastPointerMove = performance.now();
+      else if (performance.now() - state.lastPointerMove < 80) return;
+      state.x = Math.max(0, Math.min(innerWidth - 1, state.x + e.movementX));
+      state.y = Math.max(0, Math.min(innerHeight - 1, state.y + e.movementY));
+      state.hidden = false;
+      track(e.movementX, e.movementY);
+      const target = send('pointermove', e);
+      state.shape = shapeOf(state.held ?? target);
+      draw();
+    }
+
+    const probeHooks = [];
+    const swallow = (e) => { if (!state.locked || !e.isTrusted) return; for (const hook of probeHooks) hook(e); e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); };
+    for (const type of ['pointercancel', 'dragstart', 'selectstart', 'drag', 'dragenter', 'dragover']) {
+      addEventListener(type, (e) => {
+        if (!state.locked) return;
+        if (e.isTrusted || type !== 'pointercancel') { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); }
+        if (type === 'pointercancel' && e.isTrusted) release();
+      }, { capture: true, passive: false });
+    }
+    for (const type of ['pointermove', 'pointerdown', 'pointerup', 'mousemove', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave']) {
+      addEventListener(type, (e) => {
+        if (!state.locked || !e.isTrusted) return;
+        swallow(e);
+        if (e.pointerType === 'mouse' && Number.isInteger(e.pointerId)) state.id = e.pointerId;
+        if (type === 'pointermove' || type === 'mousemove') moved(e);
+        else if (type === 'pointerdown') {
+          if (!state.moves && performance.now() - state.lockedAt > 600) {
+            state.broken = true;
+            document.exitPointerLock();
+            return;
+          }
+          state.buttons = e.buttons;
+          shrinkNow();
+          state.held = send('pointerdown', e);
+        } else if (type === 'pointerup') {
+          state.buttons = e.buttons;
+          const target = send('pointerup', e);
+          if (!state.buttons) state.held = null;
+          state.shape = shapeOf(target);
+          draw();
+        }
+      }, { capture: true, passive: false });
+    }
+
+    addEventListener('keydown', (e) => {
+      if (!state.locked || ['Alt', 'Control', 'Shift', 'Meta'].includes(e.key)) return;
+      state.hidden = true;
+      draw();
+    }, true);
+
+    if (new URLSearchParams(location.search).has('pointer')) {
+      const probe = document.createElement('pre');
+      probe.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:99;margin:0;padding:8px 10px;font:12px/1.35 monospace;color:#fff;background:#000c;border-radius:8px;pointer-events:none';
+      document.body.append(probe);
+      const counts = {};
+      const last = {};
+      const show = () => {
+        probe.textContent = `locked ${state.locked} (${document.pointerLockElement?.id ?? '-'})  moves ${state.moves}  broken ${state.broken}  focus ${document.hasFocus()}  id ${state.id}  buttons ${state.buttons}  held ${state.held?.className ?? '-'}\n`
+          + Object.keys(counts).sort().map((k) => `${k.padEnd(14)} ${String(counts[k]).padStart(5)}  ${((performance.now() - last[k]) / 1000).toFixed(1)}s ago`).join('\n');
+      };
+      for (const type of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'mousemove', 'mousedown', 'mouseup', 'click', 'dragstart', 'selectstart', 'lostpointercapture', 'blur', 'focus']) {
+        probeHooks.push((e) => { if (e.type !== type) return; counts[type] = (counts[type] ?? 0) + 1; last[type] = performance.now(); });
+        addEventListener(type, (e) => { if (!e.isTrusted) return; counts[type] = (counts[type] ?? 0) + 1; last[type] = performance.now(); }, true);
+      }
+      document.addEventListener('pointerlockerror', () => { counts.lockerror = (counts.lockerror ?? 0) + 1; last.lockerror = performance.now(); });
+      setInterval(show, 250);
+    }
+
+    function release() {
+      if (state.buttons) {
+        state.buttons = 0;
+        send('pointerup', { button: 0 });
+      }
+      state.held = null;
+    }
+
+    document.addEventListener('pointerlockchange', () => {
+      const now = document.pointerLockElement === screen;
+      if (now === state.locked) return;
+      if (!now) release();
+      if (now && state.captured) {
+        const [element, id] = state.captured;
+        state.captured = null;
+        try { nativeRelease.call(element, id); } catch {}
+      }
+      if (now) getSelection()?.removeAllRanges();
+      const inner = document.getElementById('qt-shadow-container')?.shadowRoot;
+      if (inner) inner.adoptedStyleSheets = [...inner.adoptedStyleSheets.filter((sheet) => sheet !== hidden), ...(now ? [hidden] : [])];
+      state.lockedAt = performance.now();
+      state.moves = 0;
+      state.locked = now;
+      document.documentElement.classList.toggle('locked', now);
+      state.scale = 1;
+      state.goal = 1;
+      draw();
+    });
+
+    screen.addEventListener('pointerdown', (e) => {
+      if (!state.locked && e.isTrusted && e.pointerType === 'mouse' && Number.isInteger(e.pointerId)) state.id = e.pointerId;
+    }, true);
+    screen.addEventListener('click', (e) => {
+      if (state.locked || state.broken || !state.ready || !e.isTrusted || e.button !== 0 || !screen.requestPointerLock) return;
+      state.x = e.clientX;
+      state.y = e.clientY;
+      const asked = screen.requestPointerLock();
+      asked?.catch?.(() => {});
+    }, true);
+
+    addEventListener('resize', () => {
+      state.x = Math.min(state.x, innerWidth - 1);
+      state.y = Math.min(state.y, innerHeight - 1);
+      draw();
+    });
+
+    return {
+      get shapes() { return state.shapes; },
+      set shapes(value) { state.shapes = value; },
+      draw,
+      set shakes(fn) { state.shakes = fn; },
+      at: () => state.locked ? [state.x, state.y] : null,
+      start() { state.ready = true; },
+      wheel(e) {
+        if (!state.locked || !e.isTrusted) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        send('wheel', e, { deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode });
+      },
+    };
+  })();
+
+  const cursorStyle = document.getElementById('cursors');
+  let cursorPictures = null;
+  let cursorSize = 24;
+  async function cursorImage(path, size, spot) {
+    const bytes = await readFile(path);
+    const type = path.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(2, devicePixelRatio || 1);
+    const box = Math.round(Math.min(64, size) * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = box;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const fit = Math.min(box / image.naturalWidth, box / image.naturalHeight);
+    ctx.drawImage(image, 0, 0, image.naturalWidth * fit, image.naturalHeight * fit);
+    const pixels = ctx.getImageData(0, 0, box, box).data;
+    let hot = [0, 0];
+    outer: for (let y = 0; y < box; y++) {
+      for (let x = 0; x < box; x++) {
+        if (pixels[(y * box + x) * 4 + 3] > 96) { hot = spot === 'centre' ? [box / 2, box / 2] : [x, y]; break outer; }
+      }
+    }
+    if (spot === 'centre') {
+      let minX = box, maxX = 0, minY = box, maxY = 0;
+      for (let y = 0; y < box; y++) for (let x = 0; x < box; x++) if (pixels[(y * box + x) * 4 + 3] > 96) {
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+      hot = [(minX + maxX) / 2, (minY + maxY) / 2];
+    }
+    const data = canvas.toDataURL('image/png');
+    const [hx, hy] = hot.map((v) => Math.round(v / scale));
+    const picture = { src: url, w: image.naturalWidth * fit / scale, h: image.naturalHeight * fit / scale, hx: hot[0] / scale, hy: hot[1] / scale };
+    return { css: `image-set(url(${data}) ${scale}x) ${hx} ${hy}`, picture };
+  }
+  async function cursor(pictures, size) {
+    cursorPictures = pictures;
+    cursorSize = size;
+    try {
+      const made = await Promise.all([cursorImage(pictures.arrow, size, 'tip'), cursorImage(pictures.hand, size, 'tip'), cursorImage(pictures.text, size, 'centre')]);
+      if (cursorPictures !== pictures || cursorSize !== size) {
+        for (const one of made) URL.revokeObjectURL(one.picture.src);
+        return;
+      }
+      for (const old of Object.values(pointer.shapes)) URL.revokeObjectURL(old.src);
+      pointer.shapes = { arrow: made[0].picture, hand: made[1].picture, text: made[2].picture };
+      pointer.draw();
+      const [arrow, hand, text] = made.map((one) => one.css);
+      const fallback = (css, plain) => `${css.replace(/image-set\((url\([^)]+\)) [\d.]+x\)/, '$1')}, ${plain}`;
+      cursorStyle.textContent = `
+        #screen, #screen * { cursor: ${fallback(arrow, 'default')}; cursor: ${arrow}, default; }
+        #screen [style*="cursor: pointer"] { cursor: ${fallback(hand, 'pointer')} !important; cursor: ${hand}, pointer !important; }
+        #screen [style*="cursor: text"] { cursor: ${fallback(text, 'text')} !important; cursor: ${text}, text !important; }`;
+    } catch (e) {
+      console.warn('cursor', e);
+    }
+  }
+
+  let audio = null;
+  function chime() {
+    audio ??= new AudioContext();
+    const t = audio.currentTime;
+    for (const [i, f] of [[0, 880], [1, 1320]]) {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.frequency.value = f;
+      osc.type = 'sine';
+      gain.gain.setValueAtTime(0, t + i * 0.09);
+      gain.gain.linearRampToValueAtTime(0.08, t + i * 0.09 + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.09 + 0.5);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t + i * 0.09);
+      osc.stop(t + i * 0.09 + 0.55);
+    }
+  }
+
+  function powerOff(text) {
+    const veil = document.getElementById('veil');
+    statusEl.textContent = text;
+    barEl.parentElement.style.display = 'none';
+    veil.classList.remove('gone');
+    const again = document.getElementById('again');
+    again.style.display = 'block';
+    again.onclick = () => location.reload();
+  }
+
+  const demo = live ? null : fetch('demo-data.json').then((r) => r.json()).then((data) => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone) Object.assign(data.topics.region.data, { time_zone: zone, time_zone_city: zone.split('/').pop().replace(/_/g, ' ') });
+    return createDemoCore(data, {
+      open: (app, page) => instance?.marsOpen(app, page ?? ''),
+      storeShow: (name) => setTimeout(() => instance?.marsOpen('store', name), 120),
+      web: (q, uri) => window.open(uri ?? `https://duckduckgo.com/?q=${encodeURIComponent(q)}`, '_blank', 'noopener'),
+      workspace: (n) => instance?.marsWorkspace?.(n),
+      gaps: (inner, outer) => instance?.marsGaps?.(inner, outer),
+      swipe: (shift) => instance?.marsSwipe?.(shift),
+      windows: () => instance?.marsWindows?.(),
+      focusWindow: (address) => instance?.marsFocusWindow?.(address),
+      moveWindow: (address, num) => instance?.marsMoveWindow?.(address, num),
+      fetchJson: (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(url); return r.json(); }),
+      has: (path) => landed.has(path),
+      ensureFile,
+      writeFile,
+      download,
+      recolour,
+      thumb,
+      chooseFile,
+      cursor,
+      cursorSize: (size) => cursorPictures && cursor(cursorPictures, size),
+      copy: (text) => navigator.clipboard?.writeText(text).catch(() => {}),
+      chime,
+      brightness: (level) => { screenEl.style.filter = level >= 0.99 ? '' : `brightness(${0.35 + 0.65 * level})`; },
+      reload: () => powerOff('Mars is off'),
+      sleep: () => powerOff('Mars is asleep'),
+    });
+  });
+
+  const sockets = new Map();
+  const coreUrl = params.get('core') ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/core`;
+  globalThis.marsLink = {
+    open(id) {
+      if (demo) {
+        demo.then(async (core) => {
+          const link = core.connect(async (line) => (await ready).marsLinkData(id, line + '\n'));
+          ready.then(() => core.applyGaps());
+          sockets.set(id, link);
+          const first = core.firstFiles();
+          await Promise.all(first.map((f) => ensureFile(f).catch(() => {})));
+          if (first[0]) {
+            try {
+              writeFile('/home/web_user/.config/mars/theme/wallpaper', (await ready).FS.readFile(first[0]));
+            } catch {}
+          }
+          (await ready).marsLinkOpened(id);
+        });
+        return;
+      }
+      const ws = new WebSocket(coreUrl);
+      sockets.set(id, ws);
+      ws.onopen = async () => (await ready).marsLinkOpened(id);
+      ws.onmessage = async (e) => (await ready).marsLinkData(id, e.data);
+      ws.onclose = async () => { sockets.delete(id); (await ready).marsLinkClosed(id); };
+    },
+    send(id, text) { sockets.get(id)?.send(text); },
+    close(id) { sockets.get(id)?.close?.(); sockets.delete(id); },
+  };
+
+  globalThis.marsTest = async (qml) => (await ready).marsTest(qml);
+  globalThis.marsOpen = async (app, page = '') => (await ready).marsOpen(app, page);
+  globalThis.marsPanel = async (verb, panel) => (await ready).marsPanel(verb, panel);
+  globalThis.marsDemo = demo;
+
+  const qtKeys = { Space: 0x20, Escape: 0x01000000, KeyQ: 0x51, KeyV: 0x56, KeyW: 0x57, Delete: 0x01000007,
+                   Enter: 0x01000004, NumpadEnter: 0x01000005 };
+  const swallow = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+  addEventListener('keydown', (e) => {
+    if (!e.altKey || e.metaKey) return;
+    const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
+    if (!digit && !(e.code in qtKeys)) return;
+    swallow(e);
+    if (e.repeat || !instance) return;
+    if (digit) {
+      demo?.then((core) => {
+        const d = Number(digit[1]);
+        const num = core.numbering() === 'from_one' ? (d === 0 ? 10 : d) : d + 1;
+        if (num >= 1 && num <= core.workspaces) core.focusWorkspace(num);
+      });
+      return;
+    }
+    const mods = 0x08000000 | (e.shiftKey ? 0x02000000 : 0) | (e.ctrlKey ? 0x04000000 : 0);
+    instance.marsKey(qtKeys[e.code], mods);
+  }, true);
+  addEventListener('keyup', (e) => { if (e.key === 'Alt') e.preventDefault(); }, true);
+
+  const gesture = { after: 0, shift: 0, active: false, timer: 0, samples: [], coast: 0, rise: 0, rising: false, riseTimer: 0, riseSamples: [] };
+  function settleThen(done, wait) {
+    return setTimeout(() => { gesture.after = setTimeout(done, 60); }, wait);
+  }
+  function endRise() {
+    const g = gesture;
+    if (!g.rising) { g.rise = 0; g.riseSamples = []; return; }
+    const last = g.riseSamples[g.riseSamples.length - 1];
+    const recent = g.riseSamples.filter((s) => last.t - s.t < 140);
+    const speed = recent.length > 1 ? (last.travel - recent[0].travel) / ((last.t - recent[0].t) / 1000 || 1) : g.rise * 10;
+    const travel = g.rise;
+    demo?.then((core) => core.rise('end', travel, speed));
+    g.rising = false;
+    g.rise = 0;
+    g.riseSamples = [];
+  }
+  function endSwipe() {
+    const g = gesture;
+    if (!g.active) return;
+    const last = g.samples[g.samples.length - 1];
+    const recent = last ? g.samples.filter((s) => last.t - s.t < 120) : [];
+    const speed = recent.length > 1 ? (last.shift - recent[0].shift) / ((last.t - recent[0].t) / 1000 || 1) : 0;
+    const shift = g.shift;
+    demo?.then((core) => core.swipeEnd(shift, speed));
+    g.active = false;
+    g.shift = 0;
+    g.samples = [];
+    g.coast = performance.now() + 160;
+  }
+  if (new URLSearchParams(location.search).has('gestures')) {
+    const probe = document.createElement('pre');
+    probe.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:99;margin:0;padding:8px 10px;font:12px/1.35 monospace;color:#fff;background:#000c;border-radius:8px;pointer-events:none';
+    document.body.append(probe);
+    const lines = [];
+    addEventListener('wheel', (e) => {
+      lines.push(`${e.ctrlKey ? 'pinch' : 'wheel'} dx ${e.deltaX.toFixed(2)} dy ${e.deltaY.toFixed(2)} mode ${e.deltaMode}`);
+      lines.splice(0, lines.length - 14);
+      queueMicrotask(() => { probe.textContent = `${lines.join('\n')}\nshift ${gesture.shift.toFixed(2)}  rise ${gesture.rise.toFixed(1)}`; });
+    }, { capture: true, passive: true });
+  }
+  addEventListener('wheel', (e) => {
+    if (!instance || !e.isTrusted) return;
+    const g = gesture;
+    if (e.ctrlKey) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      g.rise = Math.max(-45, Math.min(45, g.rise + px * 0.6));
+      clearTimeout(g.riseTimer);
+      clearTimeout(g.after);
+      g.riseTimer = settleThen(endRise, 200);
+      if (!g.rising && Math.abs(g.rise) < 1.5) return;
+      g.rising = true;
+      const t = performance.now();
+      g.riseSamples.push({ t, travel: g.rise });
+      if (g.riseSamples.length > 12) g.riseSamples.shift();
+      demo?.then((core) => core.rise('move', g.rise, 0));
+      return;
+    }
+    const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.2;
+    if (!g.active && performance.now() < g.coast) {
+      if (sideways) { e.preventDefault(); g.coast = performance.now() + 160; }
+      return;
+    }
+    if (!g.active && !sideways) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const px = e.deltaMode === 1 ? e.deltaX * 16 : e.deltaX;
+    g.shift = Math.max(-1.25, Math.min(1.25, g.shift + px / Math.max(220, Math.min(innerWidth * 0.25, 380))));
+    if (!g.active && Math.abs(g.shift) < 0.012) return;
+    g.active = true;
+    g.samples.push({ t: performance.now(), shift: g.shift });
+    if (g.samples.length > 12) g.samples.shift();
+    demo?.then((core) => core.swipe(g.shift));
+    clearTimeout(g.timer);
+    clearTimeout(g.after);
+    g.timer = settleThen(endSwipe, 140);
+  }, { capture: true, passive: false });
+
+  const scroll = { on: false, timer: 0, x: 0, y: 0, restX: 0, restY: 0 };
+  function endScroll() {
+    scroll.timer = 0;
+    if (!scroll.on) return;
+    scroll.on = false;
+    instance?.marsWheel(scroll.x, scroll.y, 0, 0, 2);
+  }
+  addEventListener('wheel', (e) => {
+    if (!instance?.marsWheel || !e.isTrusted || e.ctrlKey || e.deltaMode !== 0) return;
+    if (e.wheelDeltaY && Math.abs(e.wheelDeltaY) % 120 === 0 && Math.abs(e.deltaY) >= 50) return;
+    const box = screenEl.getBoundingClientRect();
+    const [x, y] = pointer.at() ?? [e.clientX, e.clientY];
+    if (x < box.left || y < box.top || x >= box.right || y >= box.bottom) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!scroll.on) {
+      scroll.on = true;
+      scroll.x = x - box.left;
+      scroll.y = y - box.top;
+      scroll.restX = scroll.restY = 0;
+      instance.marsWheel(scroll.x, scroll.y, 0, 0, 0);
+    }
+    scroll.restX -= e.deltaX / 2.5;
+    scroll.restY -= e.deltaY / 2.5;
+    const dx = Math.trunc(scroll.restX);
+    const dy = Math.trunc(scroll.restY);
+    scroll.restX -= dx;
+    scroll.restY -= dy;
+    instance.marsWheel(scroll.x, scroll.y, dx, dy, 1);
+    clearTimeout(scroll.timer);
+    scroll.timer = setTimeout(endScroll, 90);
+  }, { capture: true, passive: false });
+
+  addEventListener('wheel', (e) => pointer.wheel(e), { capture: true, passive: false });
+
+  let settled = null;
+  demo?.then((core) => {
+    settled = core;
+    pointer.shakes = () => core.topic('windows').data?.shake?.on !== false;
+  });
+  addEventListener('pointerdown', (e) => {
+    if (document.pointerLockElement && e.isTrusted) return;
+    if (!instance?.marsPress || e.altKey || (e.button !== 0 && e.button !== 2)) return;
+    if (!e.composedPath().includes(screenEl)) return;
+    if (settled && settled.topic('windows').data?.press?.on === false) return;
+    const box = screenEl.getBoundingClientRect();
+    instance.marsPress(e.clientX - box.left, e.clientY - box.top);
+  }, true);
+
+  function revealed() {
+    performance.mark('revealed');
+    pointer.start();
+    progress(1, 'Ready');
+    document.getElementById('veil').classList.add('gone');
+    const hint = document.getElementById('hint');
+    setTimeout(() => hint.classList.add('shown'), 900);
+    setTimeout(() => hint.classList.remove('shown'), 10000);
+    demo?.then((core) => {
+      setTimeout(() => core.notify('Mars', 'Welcome to Mars', 'This is the real Mars shell, compiled to WebAssembly. Press Alt+Space to find things, or Alt+Enter for a terminal.'), 1800);
+      setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => core.loadStore(), { timeout: 3000 }), 4000);
+      marsTerm.attach({
+        qt: instance,
+        call: (method, args) => core.command(method, args),
+        schemes: () => ({
+          ids: (core.topic('theme.schemes').data?.schemes ?? []).map((scheme) => scheme.id),
+          current: core.topic('theme').data?.scheme ?? '',
+        }),
+      });
+      let fetched = false;
+      const prefetch = () => {
+        if (fetched) return;
+        fetched = true;
+        removeEventListener('keydown', onAlt, true);
+        marsTerm.prefetch();
+      };
+      const onAlt = (event) => { if (event.altKey) prefetch(); };
+      addEventListener('keydown', onAlt, true);
+      setTimeout(() => (window.requestIdleCallback ?? setTimeout)(prefetch, { timeout: 1500 }), 1200);
+    });
+  }
+
+  qtLoad({
+    qt: {
+      containerElements: [screenEl],
+      preload: ['preload.json'],
+      entryFunction: window.mars_ui_entry,
+      module: streamedModule(),
+      onLoaded: () => { performance.mark('qt-loaded'); setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(revealed)), 120); },
+      onExit: (exit) => { statusEl.textContent = `Mars stopped (${exit.text ?? exit.code})`; },
+    },
+  }).then(resolveInstance, (error) => { statusEl.textContent = `Couldn't start: ${error}`; });
+</script>
+</body>
+</html>

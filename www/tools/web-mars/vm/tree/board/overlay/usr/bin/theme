@@ -1,0 +1,16 @@
+#!/bin/sh
+current=$(cat /run/mars/scheme 2>/dev/null)
+if [ -z "$1" ]; then
+    while IFS= read -r id; do
+        [ -n "$id" ] || continue
+        if [ "$id" = "$current" ]; then printf '\033[1;32m%s\033[0m\n' "$id"; else printf '%s\n' "$id"; fi
+    done < /run/mars/schemes
+    exit 0
+fi
+if ! grep -qx "$1" /run/mars/schemes 2>/dev/null; then
+    echo "theme: no scheme called $1" >&2
+    exit 1
+fi
+mars-host theme.set "{\"scheme\":\"$1\"}"
+printf '%s\n' "$1" > /run/mars/scheme
+echo "Mars is $1 now"

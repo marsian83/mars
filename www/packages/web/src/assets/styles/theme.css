@@ -1,0 +1,90 @@
+@theme {
+	--font-display: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+	--font-text: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+	--font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+	--color-space: #0b0909;
+	--color-space-2: #141010;
+	--color-space-3: #1e1716;
+	--color-dust: #f3e7df;
+	--color-dust-2: #cdbfb6;
+	--color-dust-3: #8f817a;
+	--color-hairline: rgb(243 231 223 / 0.12);
+	--color-sky: #f47a4d;
+	--color-sky-light: #ffb08a;
+	--color-ground: #b9341b;
+	--color-ground-deep: #5e1a0e;
+	--color-glass: rgb(26 20 19 / 0.85);
+
+	--radius-window: 12px;
+	--radius-card: 24px;
+	--radius-control: 10px;
+	--radius-small: 6px;
+
+	--animate-blink: blink 1.05s steps(1) infinite;
+	--animate-land: land 0.42s steps(6) both;
+	--animate-steam: steam 2.4s ease-in-out infinite;
+
+	@keyframes steam {
+		0%,
+		100% {
+			opacity: 0.75;
+			translate: 0 0;
+		}
+		50% {
+			opacity: 0.2;
+			translate: 0 -5px;
+		}
+	}
+
+	@keyframes blink {
+		50% {
+			opacity: 0;
+		}
+	}
+
+	@keyframes land {
+		0% {
+			opacity: 1;
+			filter: brightness(1.9);
+			translate: 0 -0.04em;
+		}
+		100% {
+			opacity: 1;
+			filter: none;
+			translate: 0 0;
+		}
+	}
+}
+
+@utility tone-night {
+	--word-ink: var(--color-dust);
+	--word-sky: var(--color-sky);
+	--word-sky-light: var(--color-sky-light);
+	--word-ground: var(--color-ground);
+	--word-rain-head: #fff3ea;
+}
+
+@utility tone-day {
+	--word-ink: var(--color-space);
+	--word-sky: #fff3ea;
+	--word-sky-light: #ffffff;
+	--word-ground: var(--color-ground-deep);
+	--word-rain-head: #ffffff;
+}
+
+@utility squircle {
+	corner-shape: superellipse(2);
+}
+
+@utility grain {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+@layer base {
+	button:not(:disabled),
+	[role="button"],
+	[role="tab"] {
+		cursor: pointer;
+	}
+}

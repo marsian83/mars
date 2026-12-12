@@ -69,6 +69,9 @@ Hyprland (0.57+) is configured in Lua: `hypr/.config/hypr/hyprland.lua` and the 
 
 Other machines get a change only once it is committed and pushed.
 
+`www/` is the website. No machine installs it, and nothing in `setup.sh`, `packages.txt` or
+`tools/install` touches it. Read `www/AGENTS.md` before working there.
+
 ## Before changing code
 
 - Under `src/mars-shell/`, read `src/mars-shell/AGENTS.md` first; an agent started at the repo

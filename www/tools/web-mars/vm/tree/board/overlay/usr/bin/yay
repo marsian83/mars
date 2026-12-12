@@ -1,0 +1,16 @@
+#!/bin/sh
+want=""
+for word in "$@"; do
+    case "$word" in -*) ;; *) want="$word"; break ;; esac
+done
+case "$1" in
+    -S*)
+        if [ -z "$want" ]; then echo "error: no targets specified (use -h for help)" >&2; exit 1; fi
+        printf '\033[1;34m::\033[0;1m Opening %s in the Store…\033[0m\n' "$want"
+        mars-host store.open "{\"app\":\"$want\"}"
+        ;;
+    *)
+        echo "This Mars runs in your browser: apps come from the Store (pacman -S name opens one)." >&2
+        exit 1
+        ;;
+esac

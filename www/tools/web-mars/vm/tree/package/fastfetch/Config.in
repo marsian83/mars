@@ -1,0 +1,8 @@
+config BR2_PACKAGE_FASTFETCH
+	bool "fastfetch"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	help
+	  A neofetch-like tool for fetching system information.
+
+	  https://github.com/fastfetch-cli/fastfetch

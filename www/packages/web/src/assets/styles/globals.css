@@ -1,0 +1,101 @@
+@import "tailwindcss";
+@import "./theme.css";
+
+@property --color-space {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #0b0909;
+}
+@property --color-space-2 {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #141010;
+}
+@property --color-space-3 {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #1e1716;
+}
+@property --color-dust {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #f3e7df;
+}
+@property --color-dust-2 {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #cdbfb6;
+}
+@property --color-dust-3 {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #8f817a;
+}
+@property --color-hairline {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: rgb(243 231 223 / 0.12);
+}
+@property --color-sky {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #f47a4d;
+}
+@property --color-sky-light {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #ffb08a;
+}
+@property --color-ground {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #b9341b;
+}
+@property --color-ground-deep {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #5e1a0e;
+}
+@property --color-glass {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: rgb(26 20 19 / 0.85);
+}
+
+@layer base {
+	html {
+		-webkit-text-size-adjust: 100%;
+		background: var(--color-space);
+		color-scheme: dark;
+		transition-property:
+			--color-space, --color-space-2, --color-space-3, --color-dust,
+			--color-dust-2, --color-dust-3, --color-hairline, --color-sky,
+			--color-sky-light, --color-ground, --color-ground-deep, --color-glass;
+		transition-duration: 150ms;
+		transition-timing-function: ease-out;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		html {
+			transition-duration: 0s;
+		}
+	}
+
+	body {
+		@apply bg-space font-text text-dust antialiased;
+	}
+
+	::selection {
+		@apply bg-sky text-space;
+	}
+
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-sky;
+	}
+}
+
+.pointer-found,
+.pointer-found * {
+	/* biome-ignore lint/complexity/noImportantStyles: hides every element's own cursor while the drawn one is shown */
+	cursor: none !important;
+}

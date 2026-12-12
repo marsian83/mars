@@ -1,0 +1,6 @@
+Welcome to Mars.
+
+The desktop around this window is the real Mars shell, compiled to WebAssembly.
+This terminal is a real Linux, running in your browser on an emulated PC (v86).
+
+Try: fastfetch · htop · theme · theme tokyo-night · open settings · pacman -S firefox

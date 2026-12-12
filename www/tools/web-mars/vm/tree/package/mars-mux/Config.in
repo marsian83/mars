@@ -1,0 +1,4 @@
+config BR2_PACKAGE_MARS_MUX
+	bool "mars-mux"
+	help
+	  Carries the web terminal's sessions over the virtio console.

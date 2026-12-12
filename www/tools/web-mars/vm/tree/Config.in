@@ -1,0 +1,2 @@
+source "$BR2_EXTERNAL_MARS_WEB_PATH/package/fastfetch/Config.in"
+source "$BR2_EXTERNAL_MARS_WEB_PATH/package/mars-mux/Config.in"

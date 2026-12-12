@@ -1,0 +1,24 @@
+Skip the nouveau probe when the toolchain's kernel headers predate its definitions.
+
+--- a/src/detection/gpu/gpu_drm.c	2026-12-05 20:24:02.127985983 +0530
++++ b/src/detection/gpu/gpu_drm.c	2026-12-05 20:24:12.524778767 +0530
+@@ -345,6 +345,11 @@
+     #endif
+ 
+ const char* ffDrmDetectNouveau(FFGPUResult* gpu, int fd) {
++#ifndef NOUVEAU_GETPARAM_GRAPH_UNITS
++    (void) gpu;
++    (void) fd;
++    return "nouveau headers unavailable";
++#else
+     struct drm_nouveau_getparam getparam = {};
+ 
+     getparam.param = NOUVEAU_GETPARAM_FB_SIZE;
+@@ -363,6 +368,7 @@
+     }
+ 
+     return nullptr;
++#endif
+ }
+ 
+ #endif // FF_HAVE_DRM

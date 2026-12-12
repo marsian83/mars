@@ -1,0 +1,27 @@
+{
+	"name": "mars-website",
+	"private": true,
+	"type": "module",
+	"packageManager": "bun@1.4.5",
+	"engines": {
+		"bun": ">=1.4.2"
+	},
+	"workspaces": {
+		"packages": [
+			"web"
+		],
+		"catalog": {}
+	},
+	"scripts": {
+		"fmt-lint": "biome check --write",
+		"typecheck": "tsc -b web",
+		"web:dev": "bun run --cwd web dev",
+		"web:build": "bun run --cwd web build",
+		"web:serve": "bun run --cwd web serve"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.5",
+		"@types/bun": "^1.4.5",
+		"typescript": "~5.9.3"
+	}
+}
