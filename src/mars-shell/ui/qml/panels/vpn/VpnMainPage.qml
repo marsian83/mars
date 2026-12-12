@@ -31,7 +31,21 @@ Page {
                 }
             }
             SettingsRow { title: "Location"; value: page.panel.busy !== null ? "—" : (page.panel.s.location ?? "") }
-            SettingsRow { title: "IP Address"; value: page.panel.busy !== null ? "—" : (page.panel.s.ip ?? ""); valueNum: true }
+            SettingsRow {
+                id: ipRow
+                readonly property string ip: page.panel.busy !== null ? "" : (page.panel.s.ip ?? "")
+                title: "IP Address"
+                value: page.panel.busy !== null ? "—" : ip
+                valueNum: true
+                trail: ipRow.ip !== "" ? copyIp : null
+                Component {
+                    id: copyIp
+                    CopyButton {
+                        objectName: "vpn.ip.copy"
+                        text: ipRow.ip
+                    }
+                }
+            }
         }
         Header { text: "Server" }
         Group {
