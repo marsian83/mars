@@ -2,24 +2,39 @@ import struct
 import sys
 import time
 
-PREFIX = "mars-vmtest tty2: "
+VT = 2
+SCREEN = f"tty{VT}"
+PREFIX = f"mars-vmtest {SCREEN}: "
 POLL = 0.25
 
 
 def screen():
     try:
-        with open("/dev/vcsa2", "rb") as attributes:
+        with open(f"/dev/vcsa{VT}", "rb") as attributes:
             rows, cols = struct.unpack("BB", attributes.read(2))
-        with open("/dev/vcsu2", "rb") as text:
+        with open(f"/dev/vcsu{VT}", "rb") as text:
             cells = text.read(rows * cols * 4).decode("utf-32-le", errors="replace")
     except OSError:
         return []
     return [cells[row * cols:(row + 1) * cols].rstrip() for row in range(rows)]
 
 
+def in_front():
+    try:
+        with open("/sys/class/tty/tty0/active") as active:
+            return active.read().strip()
+    except OSError:
+        return ""
+
+
 shown = []
+front = ""
 while True:
     lines = screen()
+    now = in_front()
+    if now != front and now == SCREEN:
+        shown = []
+    front = now
     for row, line in enumerate(lines):
         if line and (row >= len(shown) or shown[row] != line):
             print(PREFIX + line, flush=True)

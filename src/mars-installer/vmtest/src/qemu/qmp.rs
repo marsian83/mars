@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -9,7 +10,8 @@ use serde_json::json;
 use crate::line_channel::LineChannel;
 
 const REPLY_WAIT: Duration = Duration::from_mins(1);
-const KEY_HOLD_MS: u64 = 60;
+const KEY_HOLD: Duration = Duration::from_millis(60);
+const KEY_READ_GAP: Duration = Duration::from_millis(60);
 
 pub(crate) struct Qmp {
     channel: LineChannel,
@@ -61,7 +63,11 @@ impl Qmp {
             .iter()
             .map(|key| json!({"type": "qcode", "data": key}))
             .collect();
-        self.execute("send-key", &json!({"keys": keys, "hold-time": KEY_HOLD_MS}))?;
+        self.execute(
+            "send-key",
+            &json!({"keys": keys, "hold-time": KEY_HOLD.as_millis()}),
+        )?;
+        thread::sleep(KEY_HOLD + KEY_READ_GAP);
         Ok(())
     }
 }

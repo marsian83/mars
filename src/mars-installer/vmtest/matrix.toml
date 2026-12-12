@@ -463,7 +463,8 @@ tamper = "boot_image"
 
 # A release ISO the way a person meets it: the firmware with Secure Boot on and the ISO's MOK
 # already in shim's list (virt-fw-vars), the release engine (no guest layer, no test hooks), an
-# install through the text installer on tty2 driven by keys, then the installed disk started
+# install through the text installer on tty2 driven by keys (it takes over from the graphical
+# installer, which holds the engine from its first page), then the installed disk started
 # with Secure Boot still on. The engine's install log reaches the serial line
 # (firmware-boot/mars-vmtest-install-log.service), which says when the install ended, and tty2's
 # lines as they change (firmware-boot/screen): each page's first key waits for its title. Each
@@ -475,9 +476,11 @@ tier = 2
 fixture = "blank-64g"
 medium = "usb"
 keys = "microsoft_with_mok"
-install = { passphrase = "plain test words", steps = [
+install = { passphrase = "alice in the test machine", steps = [
     { key = "ctrl+alt+f2" },
     { wait_for = "install Mars here, in text" },
+    { key = "ret" },
+    { wait_for = "Another installer window is open. Take over?" },
     { key = "ret" },
     { wait_for = "Install Mars on this computer" },
     { key = "ret" },
@@ -489,22 +492,17 @@ install = { passphrase = "plain test words", steps = [
     { wait_for = "Which keyboard do you have?" },
     { key = "ret" },
     { wait_for = "Who will use this computer?" },
-    { type = "alice" },
-    { key = "tab" },
     { type = "Alice" },
+    { key = "tab" },
     { key = "tab" },
     { type = "alice in the test machine" },
     { key = "tab" },
     { type = "alice in the test machine" },
     { key = "ret" },
     { wait_for = "Lock the disk" },
-    { type = "plain test words" },
-    { key = "tab" },
-    { type = "plain test words" },
-    { key = "tab" },
-    { key = "spc" },
     { key = "ret" },
     { wait_for = "Save your recovery key" },
+    { wait_for = "keys done" },
     { key = "spc" },
     { key = "ret" },
     { wait_for = "Where are you?" },
@@ -542,9 +540,11 @@ tier = 3
 fixture = "blank-64g"
 medium = "usb"
 stick = "ventoy"
-install = { passphrase = "plain test words", steps = [
+install = { passphrase = "alice in the test machine", steps = [
     { key = "ctrl+alt+f2" },
     { wait_for = "install Mars here, in text" },
+    { key = "ret" },
+    { wait_for = "Another installer window is open. Take over?" },
     { key = "ret" },
     { wait_for = "Install Mars on this computer" },
     { key = "ret" },
@@ -556,22 +556,17 @@ install = { passphrase = "plain test words", steps = [
     { wait_for = "Which keyboard do you have?" },
     { key = "ret" },
     { wait_for = "Who will use this computer?" },
-    { type = "alice" },
-    { key = "tab" },
     { type = "Alice" },
+    { key = "tab" },
     { key = "tab" },
     { type = "alice in the test machine" },
     { key = "tab" },
     { type = "alice in the test machine" },
     { key = "ret" },
     { wait_for = "Lock the disk" },
-    { type = "plain test words" },
-    { key = "tab" },
-    { type = "plain test words" },
-    { key = "tab" },
-    { key = "spc" },
     { key = "ret" },
     { wait_for = "Save your recovery key" },
+    { wait_for = "keys done" },
     { key = "spc" },
     { key = "ret" },
     { wait_for = "Where are you?" },
