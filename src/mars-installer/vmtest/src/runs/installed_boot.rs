@@ -27,6 +27,8 @@ const RUNNING: &str = "running";
 const OUR_KEY_SLOTS: &str = "0,1";
 const MAPPED_ROOT: &str = "/dev/mapper/root";
 const CLEAN_EXIT: &str = "0";
+const DEPTH_MODEL_PIN: &str =
+    include_str!("../../../../mars-shell/core/daemon/src/modules/depth/model-pin");
 
 pub(crate) struct Unlock {
     passphrase: String,
@@ -191,6 +193,11 @@ fn check_facts(
     }
     findings.expect_equal("bootctl status", &Some(CLEAN_EXIT), &fact("bootctl_status"));
     findings.expect_equal("sbctl verify", &Some(CLEAN_EXIT), &fact("sbctl_verify"));
+    findings.expect_equal(
+        "the account's seeded depth model",
+        &Some(pinned_model()),
+        &fact("seeded_model").map(str::to_owned),
+    );
     if let Some(secure_boot) = &expected.secure_boot {
         findings.expect_equal(
             "Secure Boot",
@@ -198,6 +205,14 @@ fn check_facts(
             &fact("secure_boot"),
         );
     }
+}
+
+fn pinned_model() -> String {
+    DEPTH_MODEL_PIN
+        .split_whitespace()
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn entry_number(listing: &str, label: &str) -> Option<String> {
