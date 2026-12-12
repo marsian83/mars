@@ -13,6 +13,7 @@ pub(crate) const RATE: u32 = 16_000;
 pub(crate) const FRAME: usize = 960;
 
 const STREAM_NAME: &str = "WhatsApp call";
+const STREAM_ICON: &str = "com.marslinux.inbox";
 const SPEAKER_AHEAD: Duration = Duration::from_millis(60);
 const SPEAKER_STEP: Duration = Duration::from_millis(20);
 const RING_PERIOD_S: f32 = 3.0;
@@ -31,7 +32,9 @@ fn pw_record(target: Option<&str>) -> Command {
     command.args(["--latency", "20ms"]);
     command.args([
         "-P",
-        &format!("{{ media.role = \"Communication\" application.name = \"{STREAM_NAME}\" }}"),
+        &format!(
+            "{{ media.role = \"Communication\" application.name = \"{STREAM_NAME}\" application.icon-name = \"{STREAM_ICON}\" }}"
+        ),
     ]);
     if let Some(target) = target {
         command.args(["--target", target]);
@@ -48,6 +51,7 @@ fn pacat(target: Option<&str>) -> Command {
     command.arg(format!("--client-name={STREAM_NAME}"));
     command.arg(format!("--stream-name={STREAM_NAME}"));
     command.arg("--property=media.role=Communication");
+    command.arg(format!("--property=application.icon_name={STREAM_ICON}"));
     if let Some(target) = target {
         command.arg(format!("--device={target}"));
     }
