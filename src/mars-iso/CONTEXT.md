@@ -267,6 +267,12 @@ signed boot image, so Mars finds the file itself:
   each maker beyond what it lists on one with none, so the builder's own graphics never count;
   every maker's go in the package store, downloaded by the builder's pacman on the root's
   database (`pacman --root -Sw`), as sway is for the live layer.
+- The state seed (`mars/state-seed/` beside the store, in the manifest): what the installer
+  copies into the new account's `~/.local/state` (rooted there so no name on the medium starts
+  with a dot, which a file-copy stick could lose). `build-image` puts the depth model there as the depth module's
+  `model-pin` names it, downloaded once into `MARS_ISO_CACHE` and checked against the pin at
+  every build. It costs the ISO its 99 MB (a model's weights barely compress) and saves a
+  download at the first start of every install.
 - The live user starts with dictation and depth off (both download gigabytes, here into memory):
   the live setup writes its `settings.toml` and makes its state folder at each start, as the
   user and before its first session, so mars-first-login seeds around them and the Welcome stays

@@ -4,6 +4,8 @@
 # the release key, the MOK pair), and where the build lives comes from the environment:
 #   MARS_ISO_WORK   the build's folder (/var/lib/mars-iso/work)
 #   MARS_ISO_OUT    where build-iso writes the ISO (/var/lib/mars-iso/out)
+#   MARS_ISO_CACHE  downloads kept between builds, each checked against its pin at every build
+#                   (/var/lib/mars-iso/cache)
 # Inside WORK:
 #   src/            the bundle's commit, checked out once by build-root: live/, release.pub,
 #                   image-packages, the installer's programs and the seal tool all come from
@@ -12,6 +14,7 @@
 
 work=${MARS_ISO_WORK:-/var/lib/mars-iso/work}
 out=${MARS_ISO_OUT:-/var/lib/mars-iso/out}
+cache=${MARS_ISO_CACHE:-/var/lib/mars-iso/cache}
 src=$work/src
 root=$work/x86_64/airootfs
 user=mars

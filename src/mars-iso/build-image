@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Makes the system image from the build root: the root laid out as an installed disk holds it
 # (Btrfs, every subvolume at the top level), sealed for the installer's writer, with the package
-# store of the machine packages beside it, and the dm-verity hash tree the live system opens it
-# with. The ISO's live system runs from this same image, so the system is on the ISO once.
+# store of the machine packages and the state seed beside it, and the dm-verity hash tree the live
+# system opens it with. The ISO's live system runs from this same image, so the system is on the ISO once.
 #   build-image RELEASE_KEY     as root, after build-root and before build-iso (WORK: lib.sh);
 #                               RELEASE_KEY is the release's minisign secret key, matching
 #                               src/mars-installer/release.pub of the bundle's commit
@@ -19,7 +19,7 @@ bin=$work/installer-bin
 
 need_root
 [ -e "$work/built-root" ] || die "no finished root in $work (run build-root)"
-need_tools mkfs.btrfs btrfstune repo-add mksquashfs minisign veritysetup cargo pacman
+need_tools mkfs.btrfs btrfstune repo-add mksquashfs minisign veritysetup cargo pacman curl sha256sum
 compgen -G "$store/*.pkg.tar.zst" >/dev/null || die "the package store $store is empty"
 
 # The installer's programs and the seal tool, built from the bundle's commit: the engine carries
@@ -150,6 +150,28 @@ for kind in db files; do
   mv -f "$medium/store/mars-machine.$kind.tar.zst" "$medium/store/mars-machine.$kind"
 done
 
+# The state seed: what the installer copies into the new account's ~/.local/state, as the
+# account's own (no name on the medium starts with a dot, which a stick made by copying files
+# could lose). The depth model, as src/mars-shell's depth module pins it (model-pin: FILE BYTES
+# SHA256 URL), goes where that module keeps it, so Depth effects need no download at the first
+# start and mars-cleanup may still delete it once they are off. It is downloaded once into the
+# cache and checked against the pin at every build; its size is checked too, as the depth module
+# trusts the pin's BYTES to tell a whole file from a part
+pin=$src/src/mars-shell/core/daemon/src/modules/depth/model-pin
+read -r model_file model_bytes model_sha256 model_url extra <"$pin" || die "$pin is not one line"
+[[ -z $extra && $model_url == https://* && $model_file =~ ^[A-Za-z0-9._-]+\.onnx$ && $model_bytes =~ ^[0-9]+$ && $model_sha256 =~ ^[0-9a-f]{64}$ ]] ||
+  die "$pin is not FILE BYTES SHA256 URL"
+model=$cache/$model_file
+if ! sha256sum -c --status <<<"$model_sha256  $model" 2>/dev/null; then
+  install -d "$cache"
+  rm -f "$model.part"
+  curl -fsSL --proto =https --proto-redir =https --retry 3 --max-time 1800 -o "$model.part" "$model_url" || die "the depth model didn't download"
+  sha256sum -c --status <<<"$model_sha256  $model.part" || { rm -f "$model.part"; die "$model_url isn't the file $pin pins"; }
+  mv "$model.part" "$model"
+fi
+[ "$(stat -c %s "$model")" = "$model_bytes" ] || die "$pin's BYTES is not its file's size"
+install -D -m 0644 "$model" "$medium/state-seed/mars/models/$model_file"
+
 # The writer's seal (src/mars-installer/writer): x86_64/airootfs.sfs is a squashfs holding
 # the raw image under its own name (airootfs.img: archiso mounts that one as the live root) with
 # its block sums after it
@@ -171,11 +193,12 @@ roothash=$(veritysetup format --data-block-size=4096 --hash-block-size=4096 --da
 [[ $roothash =~ ^[0-9a-f]{64}$ ]] || die "veritysetup gave no root hash"
 echo "$roothash" >"$work/roothash"
 
-# mars-image/manifest and its signature cover the image, its hash tree and every file in store/.
+# mars-image/manifest and its signature cover the image, its hash tree and every file in store/
+# and state-seed/.
 # The signature is checked against the public key the installer is built with, so a key that
 # doesn't match it stops the build here, not the install
 "$seal" manifest --secret-key "$key" --public-key "$installer/release.pub" "$medium" \
-  x86_64/airootfs.sfs x86_64/airootfs.verity store
+  x86_64/airootfs.sfs x86_64/airootfs.verity store state-seed
 for file in x86_64/airootfs.sfs x86_64/airootfs.verity mars-image/manifest mars-image/manifest.minisig; do
   [ -f "$medium/$file" ] || die "the seal left no $file"
 done

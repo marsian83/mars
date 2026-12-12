@@ -73,6 +73,12 @@ The pacman repository on the ISO beside the system image: the packages only some
 (graphics, by maker), with Arch's signatures, from which the installer adds a machine's own.
 _Avoid_: offline mirror, cache, repo
 
+**State seed**:
+The files on the ISO, beside the package store and covered by its manifest, that the installer
+copies into the new account's `~/.local/state` as the account's own: today the depth model, so
+a fresh install needs no download for it.
+_Avoid_: home seed, skeleton, skel (that is useradd's `/etc/skel`, part of the system image)
+
 **Installer session**:
 sway on tty1 running the graphical installer full screen as `mars-live`. The text installer
 waits on tty2.
