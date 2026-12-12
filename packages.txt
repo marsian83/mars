@@ -75,8 +75,8 @@ swh-plugins noise-suppression-for-voice pipewire-audio
 stow python jq
 # the terminal's shell (zsh/.zshrc; setup.sh clones Oh My Zsh and its plugins): fzf for
 # completion menus, zoxide behind cd, eza behind ls, bat behind cat (less: its pager, which
-# a plain Arch lacks), keychain for the ssh key, tmux for the plugin of that name
-zsh fzf zoxide eza bat less keychain tmux
+# a plain Arch lacks), keychain for the ssh key
+zsh fzf zoxide eza bat less keychain
 # the terminal (ghostty/; the repo's prebuilt one, so updates never compile it)
 ghostty
 # which terminal opens (Settings > Apps > Terminal): xdg-terminals.list, read by mars-app -t,

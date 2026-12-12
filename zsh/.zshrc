@@ -104,7 +104,7 @@ zstyle ':fzf-tab:*' use-fzf-default-opts yes
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(git zoxide fzf-tab tmux zsh-syntax-highlighting zsh-autosuggestions)
+plugins=(git zoxide fzf-tab zsh-syntax-highlighting zsh-autosuggestions)
 [[ "$TERM_PROGRAM" == "vscode" ]] && . "$(code --locate-shell-integration-path zsh)"
 
 # zsh-completions only adds completion functions: on fpath before Oh My Zsh, which runs compinit
