@@ -20,6 +20,7 @@ Item {
     property real padTop: 6
     property real padLeft: 2
     property real padRight: 2
+    property real knobInset: 0
     readonly property real troughX: padLeft
     readonly property real troughWidth: width - padLeft - padRight
     readonly property int troughDrop: 3
@@ -29,7 +30,9 @@ Item {
     readonly property real disabledOpacity: 0.5
     readonly property int wheelNotch: 120
     readonly property real troughY: padTop + troughDrop
-    readonly property real knobX: troughX + fraction * troughWidth
+    readonly property real travelX: troughX + knobInset
+    readonly property real travelWidth: troughWidth - 2 * knobInset
+    readonly property real knobX: travelX + fraction * travelWidth
 
     implicitWidth: 200
     implicitHeight: troughY + knobBelowTrough + (marks.length ? tickGap + tickHeight + markLabel.implicitHeight : 0)
@@ -72,7 +75,7 @@ Item {
         return false
     }
     function valueAt(x: real): real {
-        return from + Math.max(0, Math.min(1, (x - troughX) / troughWidth)) * (to - from)
+        return from + Math.max(0, Math.min(1, (x - travelX) / travelWidth)) * (to - from)
     }
 
     RoundedBox {
@@ -123,7 +126,7 @@ Item {
             id: mark
             required property int index
             readonly property var markData: slider.marks[index]
-            readonly property real at: slider.troughX + (slider.to > slider.from ? (markData[0] - slider.from) / (slider.to - slider.from) : 0) * slider.troughWidth
+            readonly property real at: slider.travelX + (slider.to > slider.from ? (markData[0] - slider.from) / (slider.to - slider.from) : 0) * slider.travelWidth
             Rectangle {
                 x: Math.round(mark.at - 0.5)
                 y: slider.troughY + Tokens.sliderTrack + slider.tickGap

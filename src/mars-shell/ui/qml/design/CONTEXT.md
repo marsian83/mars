@@ -170,7 +170,9 @@ the keys, under the row's middle.
 - Field: a search field keeps the clear icon's room while hidden; its text sits 1 px lower
   (`translateY(0.5px)`); the hero's images keep 6 px to their right.
 - Slider: laid out 6 px above, 2 at the sides, trough 9 px down. A press on the trough warps
-  the knob there. Not focusable: the keys belong to the OSD.
+  the knob there. Not focusable: the keys belong to the OSD. A RowSlider's trough fills its
+  width, so it starts on the line of the row's title; only the knob's travel is inset
+  (`knobInset`), so the knob never passes the trough's ends.
 - SliderRow owns how a drag reaches core; a page only names the command. Values it hands out
   are snapped to `step` from `from` (`snappedValue` is the shown position snapped), and the knob
   holds the asked value through a HeldPick on the snapped `position`. `mode` names the way,

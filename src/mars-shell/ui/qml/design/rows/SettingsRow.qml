@@ -34,6 +34,7 @@ Item {
     property Component subLead: null
     property Component titleTrail: null
     property Component below: null
+    property bool leadBesideBelow: false
     property Component detail: null
     property bool expanded: false
     property bool titleStrong: false
@@ -87,6 +88,7 @@ Item {
     readonly property string shownValue: value !== "" || !pickable ? value
         : pickOptions.find(option => option !== null && option[1] === pickChosen)?.[0] ?? ""
     readonly property Item belowItem: belowLoader.item as Item
+    readonly property real belowHeight: belowItem ? belowItem.implicitHeight + belowGap : 0
     readonly property Item detailItem: detailLoader.item as Item
     property bool detailMade: false
     readonly property var groupHost: groupItem.parent ? groupItem.parent.parent : null
@@ -108,7 +110,7 @@ Item {
     }
     readonly property real bodyHeight: Math.max(roomy && size !== "short" ? Tokens.roomyRow : size === "tall" ? heightTall : size === "short" ? heightShort : heightNormal, texts.implicitHeight + (roomy ? 2 * Tokens.roomyRowRoom : titleLines > 1 ? wrappedTitleRoom : 0), fitsTrail ? tail.trailHeight + 2 * Tokens.roomyRowRoom : 0)
     width: parent ? parent.width : implicitWidth
-    implicitHeight: bodyHeight + sep + (belowItem ? belowItem.implicitHeight + belowGap : 0) + detailBox.implicitHeight
+    implicitHeight: bodyHeight + sep + belowHeight + detailBox.implicitHeight
     opacity: faded && fadeTrail ? fadedOpacity : 1
     implicitWidth: 200
 
@@ -124,7 +126,7 @@ Item {
         id: ground
         y: row.sep
         width: row.width
-        height: row.bodyHeight + (row.clickable && row.belowItem ? row.belowItem.implicitHeight + row.belowGap : 0)
+        height: row.bodyHeight + (row.clickable ? row.belowHeight : 0)
         topLeftRadius: row.first && !row.nested ? row.groupCorner : 0
         topRightRadius: row.first && !row.nested ? row.groupCorner : 0
         bottomLeftRadius: row.last && !row.expanded ? row.groupCorner : 0
@@ -141,7 +143,7 @@ Item {
         x: row.nested ? Tokens.textIndent : Tokens.pad
         y: row.sep
         width: visible ? row.leadWidth : 0
-        height: row.bodyHeight
+        height: row.bodyHeight + (row.leadBesideBelow ? row.belowHeight : 0)
         visible: row.lead !== "" || row.leadPicture !== "" || row.icon.toString() !== "" || row.hasMark || !!row.iconNames || row.leadControl !== null
         lead: row.lead
         leadClass: row.leadClass
@@ -228,7 +230,7 @@ Item {
 
     Grow {
         id: detailBox
-        y: row.sep + row.bodyHeight + (row.belowItem ? row.belowItem.implicitHeight + row.belowGap : 0)
+        y: row.sep + row.bodyHeight + row.belowHeight
         width: row.width
         open: row.expanded
         feel: row.growFeel

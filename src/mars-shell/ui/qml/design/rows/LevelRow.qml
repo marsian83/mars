@@ -12,6 +12,7 @@ SettingsRow {
 
     valueNum: true
     size: "short"
+    leadBesideBelow: true
     below: Component {
         RowSlider {
             objectName: level.objectName + ".slider"
