@@ -1853,9 +1853,9 @@ a new trial of an NVIDIA driver that went back or was turned off; `drivers.repor
 parts, their drivers and those drivers' kernel warnings, without the user's and the computer's
 name, addresses or serial numbers;
 `drivers.note_answered {id, key}` answers the trial notice
-and the driver offers. A driver offer: `notify.post` once ever per catalog device with an
-install offer ("A driver is available for your NAME", key `mars-drivers-offer-DEVICE_ID`, `default`
-and `open` open Settings > Drivers), looked for at start, on the fetched catalog changing, after
+and the driver offers. A driver offer: `notify.post` once ever per device (from the catalog, an
+NVIDIA card or Broadcom Wi-Fi) with a recommended install ("A driver is available for your NAME",
+key `mars-drivers-offer-DEVICE_ID`, `default` and `open` open Settings > Drivers), looked for at start, on the fetched catalog changing, after
 each pacman transaction and after device changes settle; ids of posts notify answered kept in
 `$XDG_STATE_HOME/mars/drivers-offered`. When a driver went back (`off` is `unkept` or
 `session_failed`), core says so once per `off` (critical, key `mars-drivers-back`, a click opens

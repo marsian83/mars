@@ -1507,8 +1507,9 @@ doesn't (`drivers.toml`), shipped with Mars and refreshed daily from the Store's
 _Avoid_: driver database, hardware list, quirks (fixes for one machine are not drivers)
 
 **Driver offer**:
-The one notification per device, ever, saying a driver catalog entry can be installed for it
-("A driver is available for your ..."), which opens Settings > Drivers.
+The one notification per device, ever, saying the driver Settings > Drivers recommends for it can
+be installed ("A driver is available for your ..."), which opens that page: a driver catalog entry,
+NVIDIA's driver or Broadcom's, never processor microcode.
 _Avoid_: driver suggestion, driver alert, prompt
 
 ## Video

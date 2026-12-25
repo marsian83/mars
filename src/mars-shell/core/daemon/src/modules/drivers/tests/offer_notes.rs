@@ -163,6 +163,92 @@ fn a_reader_the_standard_driver_supports_is_not_offered_a_driver() {
     assert!(machine.offered_now().is_empty());
 }
 
+#[test]
+fn a_card_nvidia_makes_a_driver_for_is_offered_it_once() {
+    let machine = hybrid_laptop("offer-nvidia", &[("7.3.6-arch1-1", "linux")]);
+    let first = machine.look(&BTreeSet::new());
+    assert_eq!(offered_ids(&first), [nvidia_id()]);
+    machine.shown(&first);
+    assert!(machine.offered_now().is_empty());
+}
+
+#[test]
+fn a_card_with_no_driver_to_install_is_not_offered_one() {
+    let pascal = Machine::new("offer-pascal");
+    pascal.pci(LAPTOP_NVIDIA, DISPLAY, ("10de", "1c8d"), Some("nouveau"));
+    pascal.kernel("7.3.6-arch1-1", "linux");
+    pascal.running("7.3.6-arch1-1", "");
+    assert!(pascal.offered_now().is_empty());
+
+    let locked = hybrid_laptop("offer-locked", &[("7.3.6-arch1-1", "linux")]);
+    locked.file(
+        "sys/kernel/security/lockdown",
+        "none [integrity] confidentiality\n",
+    );
+    assert!(locked.offered_now().is_empty());
+}
+
+#[test]
+fn a_card_with_a_driver_from_elsewhere_is_not_offered_another() {
+    for off in [None, Some("no_module"), Some("by_hand")] {
+        let machine = hybrid_laptop("offer-elsewhere", &[("7.3.6-arch1-1", "linux")]);
+        machine.nvidia_580_from_the_aur();
+        if let Some(why) = off {
+            machine.file(
+                "var/lib/mars-drivers/off",
+                &format!("why={why}\nkernel=7.3.6-arch1-1\nat=1\n"),
+            );
+        }
+        assert!(machine.offered_now().is_empty(), "{off:?}");
+    }
+}
+
+#[test]
+fn nvidias_driver_missing_for_one_kernel_is_not_a_new_offer() {
+    let machine = hybrid_laptop(
+        "offer-rest",
+        &[("7.3.6-arch1-1", "linux"), ("6.12.9-1-lts", "linux-lts")],
+    );
+    machine.package("nvidia-open", BOOTED_AT - 60);
+    assert_eq!(
+        choice(&machine.page(), &nvidia_id(), "rest")["action"],
+        json!("install")
+    );
+    assert!(machine.offered_now().is_empty());
+}
+
+#[tokio::test]
+async fn going_back_from_a_driver_installed_on_the_page_brings_no_offer_of_it() {
+    let machine = hybrid_laptop("offer-went-back", &[("7.3.6-arch1-1", "linux")]);
+    machine.package("nvidia-open", BOOTED_AT - 60);
+    let hub = notify_refusing(true, None);
+    let look = offered_with(&hub, &machine, &BTreeSet::new()).await;
+    assert!(look.offers.is_empty());
+    fs::remove_dir_all(machine.root.join("var/lib/pacman/local/nvidia-open-1.0-1")).unwrap();
+    assert!(machine.offered_now().is_empty());
+}
+
+#[test]
+fn a_wifi_card_only_broadcoms_driver_runs_is_offered_it() {
+    let machine = Machine::new("offer-broadcom");
+    machine.pci("0000:02:00.0", WIRELESS, ("14e4", "43a0"), None);
+    machine.pci("0000:03:00.0", WIRELESS, ("14e4", "4433"), Some("brcmfmac"));
+    machine.kernel("7.3.6-arch1-1", "linux");
+    machine.running("7.3.6-arch1-1", "");
+    assert_eq!(machine.offered_now(), ["pci:0000:02:00.0"]);
+}
+
+#[test]
+fn missing_processor_fixes_are_not_offered_as_a_driver() {
+    let machine = hybrid_laptop("offer-microcode", &[("7.3.6-arch1-1", "linux")]);
+    fs::remove_dir_all(machine.root.join("var/lib/pacman/local/intel-ucode-1.0-1")).unwrap();
+    assert_eq!(
+        choice(&machine.page(), "cpu", "microcode")["action"],
+        json!("install")
+    );
+    assert_eq!(machine.offered_now(), [nvidia_id()]);
+}
+
 struct FakeNotify;
 
 impl Module for FakeNotify {

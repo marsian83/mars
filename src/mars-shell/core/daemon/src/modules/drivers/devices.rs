@@ -10,7 +10,6 @@ use super::listed_only::ListedOnly;
 use super::makers;
 use super::microcode;
 use super::module_drivers;
-use super::nvidia;
 use super::pci_function::{self, Group, PciFunction};
 
 const CPU_ID: &str = "cpu";
@@ -139,14 +138,7 @@ pub(super) fn devices(facts: &Facts) -> Vec<Device> {
 }
 
 fn pci_device(facts: &Facts, function: &PciFunction) -> Device {
-    let offered = if nvidia::is_nvidia_graphics(function) {
-        Some(module_drivers::nvidia(facts, function))
-    } else if facts.wl_devices.contains(&function.address) {
-        Some(module_drivers::broadcom(facts, function))
-    } else {
-        None
-    };
-    let (card, choices) = match offered {
+    let (card, choices) = match module_drivers::offered(facts, function) {
         Some(offered) => (Some(offered.card), offered.choices),
         None => (None, Vec::new()),
     };

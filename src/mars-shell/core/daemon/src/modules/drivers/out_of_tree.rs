@@ -14,20 +14,26 @@ pub(super) const WL_PACKAGES: KernelPackages = KernelPackages {
 };
 
 #[must_use]
+pub(super) fn wl_may_drive(function: &PciFunction) -> bool {
+    function.group == Group::Network
+        && function.id.vendor == BROADCOM
+        && matches!(
+            function.driver.as_deref(),
+            None | Some(WL_MODULE | BRIDGE_ONLY)
+        )
+}
+
+#[must_use]
 pub(super) fn wl_drives(function: &PciFunction, modules_alias: impl Fn() -> String) -> bool {
-    if function.group != Group::Network || function.id.vendor != BROADCOM {
+    if !wl_may_drive(function) {
         return false;
     }
     if function.driver.as_deref() == Some(WL_MODULE) {
         return true;
     }
     let wl_only = WL_ONLY_DEVICES.contains(&function.id.device);
-    match function.driver.as_deref() {
-        None if wl_only => true,
-        None => !any_alias_matches(&modules_alias(), &function.modalias),
-        Some(BRIDGE_ONLY) => wl_only,
-        Some(_) => false,
-    }
+    wl_only
+        || (function.driver.is_none() && !any_alias_matches(&modules_alias(), &function.modalias))
 }
 
 #[must_use]

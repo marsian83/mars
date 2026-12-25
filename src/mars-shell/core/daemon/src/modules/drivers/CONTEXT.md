@@ -139,9 +139,13 @@ place both under `Places::under` with `fetched_file_in`/`shipped_file_in`.
 
 ## Driver offers (notifications, always)
 
-A catalog device whose offered choice is `install` and recommended (not retired, not installed,
-not a "system update adds support" note, not covered by stock) gets one notification, ever:
-"A driver is available for your NAME" (the entry's `name`), "Settings > Drivers can install it.",
+A device whose choice on the page is `install` and recommended gets one notification, ever: a
+catalog device (not retired, not installed, not a "system update adds support" note, not covered
+by stock), an NVIDIA card from Turing on, or a Broadcom card only `wl` drives
+(`module_drivers::may_have_a_driver`). The processor's microcode never does ("a driver" would be
+the wrong word), nor does a device with one of its drivers installed: that one is recorded as
+offered without a note, so going back from it doesn't bring the offer of what was just removed.
+"A driver is available for your NAME" (the page's name for it), "Settings > Drivers can install it.",
 key `mars-drivers-offer-DEVICE_ID`, body click or Open → `drivers.note_answered` → Settings >
 Drivers. Once posted (notify answered the `notify.post` without an error) the device id goes
 into `$XDG_STATE_HOME/mars/drivers-offered`, one id per line, and is never offered again,
@@ -152,8 +156,8 @@ recorded all the same. A record that exists but can't be read (anything but miss
 no posts and no write, logged once until a look reads it again. The record file and the post
 are `util::offered_record`, which ext's offer of a device's extension uses too.
 - Looked at once when core starts, when the fetched catalog changes, when pacman's `db.lck`
-  is deleted (every transaction ends so, a sync db refresh included: a driver removed, or its
-  package newly in a repo), and when device changes settle (the page's uevents and settling). Each look reads only the catalog and the attached
+  is deleted (every transaction ends so, a sync db refresh included: a driver installed, or its
+  package newly in a repo), and when device changes settle (the page's uevents and settling). Each look reads only the catalog and the devices'
   ids first; the page's full read (`Facts::read`, with the page's `Kept`, which it hands back)
   runs only when a matched, never-offered device is there that the last look didn't see, or on
   start, catalog and pacman changes. The attached ids skip PCI functions listed in a class

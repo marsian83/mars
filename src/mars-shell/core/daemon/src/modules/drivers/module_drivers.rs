@@ -22,7 +22,23 @@ pub(super) struct Offered {
 }
 
 #[must_use]
-pub(super) fn nvidia(facts: &Facts, function: &PciFunction) -> Offered {
+pub(super) fn may_have_a_driver(function: &PciFunction) -> bool {
+    (nvidia::is_nvidia_graphics(function) && nvidia::has_open_module(function))
+        || out_of_tree::wl_may_drive(function)
+}
+
+#[must_use]
+pub(super) fn offered(facts: &Facts, function: &PciFunction) -> Option<Offered> {
+    if nvidia::is_nvidia_graphics(function) {
+        Some(nvidia(facts, function))
+    } else if facts.wl_devices.contains(&function.address) {
+        Some(broadcom(facts, function))
+    } else {
+        None
+    }
+}
+
+fn nvidia(facts: &Facts, function: &PciFunction) -> Offered {
     let module = ModuleState::of(facts, &nvidia::PACKAGES);
     let restart = module.restart(facts, facts.loaded.nvidia);
     let standing = Standing::of(facts, function, module.installed(), restart);
@@ -38,8 +54,7 @@ pub(super) fn nvidia(facts: &Facts, function: &PciFunction) -> Offered {
     }
 }
 
-#[must_use]
-pub(super) fn broadcom(facts: &Facts, function: &PciFunction) -> Offered {
+fn broadcom(facts: &Facts, function: &PciFunction) -> Offered {
     let choice = wl_choice(facts, function);
     Offered {
         card: wl_card(facts, &choice),

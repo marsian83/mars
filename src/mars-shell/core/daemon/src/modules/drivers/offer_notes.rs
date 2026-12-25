@@ -5,9 +5,10 @@ use tokio::task::{JoinError, JoinHandle};
 
 use super::attached;
 use super::catalog::Catalog;
-use super::catalog_devices;
-use super::choice::Action;
+use super::choice::{Action, Choice};
+use super::devices::{self, Device};
 use super::facts::{Facts, Kept};
+use super::module_drivers;
 use super::notice;
 use super::pci_function;
 use super::places::Places;
@@ -41,6 +42,7 @@ pub(super) struct Look {
     pub(super) offers: Vec<DriverOffer>,
     pub(super) offered_before: BTreeSet<String>,
     pub(super) unoffered_here: BTreeSet<String>,
+    pub(super) installed_already: BTreeSet<String>,
     pub(super) kept: Option<Kept>,
 }
 
@@ -139,8 +141,9 @@ pub(super) async fn look_and_offer(
         }
     }
     let before = look.offered_before.clone();
+    let settled: BTreeSet<String> = posted.union(&look.installed_already).cloned().collect();
     let remembered =
-        tokio::task::spawn_blocking(move || places.offered_record().remember(&before, &posted))
+        tokio::task::spawn_blocking(move || places.offered_record().remember(&before, &settled))
             .await?;
     if let Err(error) = remembered {
         log::warn!("drivers: remembering the drivers offered: {error}");
@@ -154,7 +157,7 @@ pub(super) fn fresh_look(
     known: &BTreeSet<String>,
 ) -> Result<Look, RecordUnreadable> {
     let offered_before = places.offered_record().read()?;
-    let unoffered_here = unoffered_catalog_devices(places, &offered_before);
+    let unoffered_here = unoffered_devices(places, &offered_before);
     if unoffered_here.is_subset(known) {
         return Ok(Look {
             offered_before,
@@ -163,34 +166,37 @@ pub(super) fn fresh_look(
         });
     }
     let facts = Facts::read(places, true, HashSet::new(), kept);
-    let offers = install_offers(&facts)
+    let (installed, others): (Vec<Device>, Vec<Device>) = devices::devices(&facts)
         .into_iter()
-        .filter(|offer| !offered_before.contains(&offer.device_id))
-        .collect();
+        .filter(|device| unoffered_here.contains(&device.id))
+        .partition(|device| device.choices.iter().any(Choice::is_an_installed_driver));
     Ok(Look {
-        offers,
+        offers: install_offers(others),
+        installed_already: installed.into_iter().map(|device| device.id).collect(),
         offered_before,
         unoffered_here,
         kept: Some(facts.kept()),
     })
 }
 
-fn unoffered_catalog_devices(places: &Places, offered: &BTreeSet<String>) -> BTreeSet<String> {
+fn unoffered_devices(places: &Places, offered: &BTreeSet<String>) -> BTreeSet<String> {
     let catalog = Catalog::read(places.catalogs());
-    if catalog.entries.is_empty() {
-        return BTreeSet::new();
-    }
     let root = places.system("/");
     let grouped = pci_function::grouped_functions(&root);
-    attached::catalog_matches(&root, &catalog, &grouped)
+    let in_the_catalog = attached::catalog_matches(&root, &catalog, &grouped)
         .into_iter()
-        .map(|attached| attached.device_id)
+        .map(|attached| attached.device_id);
+    grouped
+        .iter()
+        .filter(|function| module_drivers::may_have_a_driver(function))
+        .map(|function| pci_function::id_of(&function.address))
+        .chain(in_the_catalog)
         .filter(|device_id| !offered.contains(device_id))
         .collect()
 }
 
-fn install_offers(facts: &Facts) -> Vec<DriverOffer> {
-    catalog_devices::devices(facts)
+fn install_offers(devices: Vec<Device>) -> Vec<DriverOffer> {
+    devices
         .into_iter()
         .filter(|device| {
             device

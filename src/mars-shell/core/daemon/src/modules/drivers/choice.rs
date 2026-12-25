@@ -106,6 +106,11 @@ impl Choice {
         self.recommended() && !self.installed && self.unavailable.is_none()
     }
 
+    #[must_use]
+    pub(super) fn is_an_installed_driver(&self) -> bool {
+        self.installed && self.action == Some(Action::Remove)
+    }
+
     fn recommended(&self) -> bool {
         matches!(self.source, Source::Recommended | Source::PartOfMarsAgain)
     }
