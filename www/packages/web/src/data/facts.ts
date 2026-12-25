@@ -9,9 +9,9 @@ export const needs = [
 export const testedOn: { text: string; notYet?: boolean }[] = [
 	{ text: "Intel graphics" },
 	{ text: "AMD graphics" },
+	{ text: "NVIDIA graphics" },
 	{ text: "QEMU virtual machines" },
 	{ text: "VirtualBox: doesn't work yet", notYet: true },
-	{ text: "NVIDIA graphics: written for, not yet proven", notYet: true },
 ];
 
 export const madeOf = [
