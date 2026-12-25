@@ -2,6 +2,7 @@
 #include "listen.hpp"
 #include "modes.hpp"
 #include "motion.hpp"
+#include "screens.hpp"
 
 #include <hyprland/src/desktop/view/window/WindowSwallowController.hpp>
 
@@ -98,6 +99,7 @@ namespace mars_float {
         const bool FOCUSED = Desktop::focusState()->window() == w;
         if (w->backend().isX11())
             w->backend().setMinimized(true);
+        parkOnScreen(w);
         g_minimized.push_back({.window = w, .filled = FILLED});
         if (FOCUSED)
             focusNext(w);
@@ -124,6 +126,7 @@ namespace mars_float {
             return;
         if (RECORD->filled)
             later(w, eLater::RESTORED_FILLED);
+        unpark(w);
         dropRecord(w);
         if (w->grouping().group())
             stopMotion(w);

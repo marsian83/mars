@@ -1,0 +1,245 @@
+#include "screens.hpp"
+#include "listen.hpp"
+#include "minimize.hpp"
+#include "modes.hpp"
+#include "placement.hpp"
+
+#include <hyprland/src/desktop/view/Group.hpp>
+#include <hyprland/src/layout/algorithm/Algorithm.hpp>
+#include <hyprland/src/state/MonitorState.hpp>
+
+#include <cmath>
+
+namespace mars_float {
+
+    namespace {
+
+        constexpr double SAME_PX        = 1.0;
+        constexpr double APP_RESIZE_PX  = 32.0;
+        constexpr double SAME_SHOWN_PX2 = 1.0;
+
+        struct SScreen {
+            Vector2D origin;
+            Vector2D size;
+            CBox     area;
+
+            bool     operator==(const SScreen&) const = default;
+        };
+
+        struct SHome {
+            CBox     box;
+            Vector2D screenSize;
+        };
+
+        struct SSeen {
+            WP<Layout::ITarget>  target;
+            SScreen              screen;
+            std::optional<SHome> home     = {};
+            CBox                 pushedTo = {};
+            std::optional<CBox>  spot     = {};
+            bool                 filled   = false;
+        };
+
+        std::vector<SSeen>     g_seen;
+
+        std::optional<SScreen> screenOf(const PHLWINDOW& w) {
+            const auto MONITOR = w->m_workspace->m_monitor.lock();
+            if (!MONITOR)
+                return std::nullopt;
+            const auto WHOLE = MONITOR->logicalBox();
+            return SScreen{.origin = WHOLE.pos(), .size = WHOLE.size(), .area = MONITOR->logicalBoxMinusReserved().translate(-WHOLE.pos())};
+        }
+
+        void forget(const SP<Layout::ITarget>& target) {
+            std::erase_if(g_seen, [&](const SSeen& s) { return s.target.expired() || s.target == target; });
+        }
+
+        bool inTabs(const PHLWINDOW& w) {
+            const auto GROUP = w->grouping().group();
+            return GROUP && GROUP->windows().size() > 1;
+        }
+
+        SSeen* seenOf(const PHLWINDOW& w) {
+            const auto IT = std::ranges::find_if(g_seen, [&](const SSeen& s) { return s.target == w->layoutTarget(); });
+            return IT == g_seen.end() ? nullptr : &*IT;
+        }
+
+        bool near(const Vector2D& a, const Vector2D& b, double px) {
+            return std::abs(a.x - b.x) <= px && std::abs(a.y - b.y) <= px;
+        }
+
+        bool leftWhereItWasPushed(const SSeen& seen, const CBox& box) {
+            return seen.home && near(box.pos(), seen.pushedTo.pos(), SAME_PX) && near(box.size(), seen.pushedTo.size(), APP_RESIZE_PX);
+        }
+
+        CBox boxOnScreen(const PHLWINDOW& w, const SSeen& seen, const SScreen& now) {
+            if (seen.spot)
+                return *seen.spot;
+            if (seen.filled || !inTabs(w))
+                return goalBox(w).translate(-(seen.filled ? seen.screen.origin : now.origin));
+            const auto SIZE = goalBox(w).size();
+            w->layoutTarget()->space()->algorithm()->recenter(w->layoutTarget());
+            return CBox{goalBox(w).pos() - seen.screen.origin, SIZE};
+        }
+
+        bool movedSinceSent(const PHLWINDOW& w, const CBox& spot, const SScreen& now) {
+            const auto SENT_TO = spot.pos() + now.origin;
+            const auto OVER    = State::monitorState()->query().vec(SENT_TO).run();
+            const auto SHIFTED = OVER ? SENT_TO - OVER->m_position + now.origin : SENT_TO;
+            const auto AT      = goalBox(w).pos();
+            return !near(AT, SENT_TO, SAME_PX) && !near(AT, SHIFTED, SAME_PX);
+        }
+
+        double shown(const CBox& box, const CBox& area) {
+            const auto PART = box.intersection(area);
+            return PART.w * PART.h;
+        }
+
+        bool showsLess(const CBox& box, const CBox& now, const CBox& before) {
+            return shown(box, now) + SAME_SHOWN_PX2 < shown(box, before);
+        }
+
+        CBox areaAtSize(const SScreen& screen, const Vector2D& size) {
+            return CBox{screen.area.pos(), screen.area.size() + size - screen.size};
+        }
+
+        CBox pushedInto(const PHLWINDOW& w, const CBox& box, const SScreen& screen) {
+            CBox       fitted   = box;
+            const auto SMALLEST = w->layoutTarget()->minSize().value_or(Vector2D{});
+            fitted.w            = std::max(std::min(box.w, screen.area.w), SMALLEST.x);
+            fitted.h            = std::max(std::min(box.h, screen.area.h), SMALLEST.y);
+            fitted.x            = std::max(std::min(box.x, screen.area.x + screen.area.w - fitted.w), screen.area.x);
+            fitted.y            = std::max(std::min(box.y, screen.area.y + screen.area.h - fitted.h), screen.area.y);
+            if (fitted.w > screen.area.w || fitted.h > screen.area.h)
+                return fitted;
+            const CBox AREA = screen.area.copy().translate(screen.origin);
+            return float_place::arrivalBox(AREA, fitted.translate(screen.origin), std::nullopt, float_place::showingParts(AREA, w->m_workspace, w, {})).translate(-screen.origin);
+        }
+
+        void fit(const PHLWINDOW& w, SSeen& seen, const SScreen& now) {
+            const CBox BOX  = boxOnScreen(w, seen, now);
+            const CBox FROM = BOX.copy().translate(seen.screen.origin);
+            CBox       to   = BOX;
+
+            const bool PUSHED = leftWhereItWasPushed(seen, BOX);
+            if (now.size != seen.screen.size) {
+                const SHome HOME = PUSHED ? *seen.home : SHome{.box = BOX, .screenSize = seen.screen.size};
+                to               = HOME.box;
+                seen.home.reset();
+                if (showsLess(HOME.box, now.area, areaAtSize(now, HOME.screenSize))) {
+                    to            = pushedInto(w, HOME.box, now);
+                    seen.home     = HOME;
+                    seen.pushedTo = to;
+                }
+            } else if (PUSHED && showsLess(BOX, now.area, seen.screen.area)) {
+                to            = pushedInto(w, seen.home->box, now);
+                seen.pushedTo = to;
+            }
+
+            seen.screen = now;
+            seen.filled = false;
+            if (isMinimized(w))
+                seen.spot = to;
+            else
+                seen.spot.reset();
+            g_layoutManager->setTargetGeom(to.copy().translate(now.origin), w->layoutTarget());
+            carryStep(w, FROM, goalBox(w));
+        }
+
+        bool followed(const PHLWINDOW& w) {
+            return w->mapped() && w->isFloating() && !isOverrideRedirect(w) && onFloatingWorkspace(w) && w->layoutTarget() && w->layoutTarget()->space();
+        }
+
+    }
+
+    void fitToScreen(const PHLWINDOW& w) {
+        if (w->windowTarget() != w->layoutTarget())
+            forget(w->windowTarget());
+        if (!followed(w)) {
+            forget(w->layoutTarget());
+            return;
+        }
+        const auto NOW = screenOf(w);
+        if (!NOW || (w->isHidden() && !isMinimized(w)))
+            return;
+        auto* seen = seenOf(w);
+        if (!seen)
+            seen = &g_seen.emplace_back(SSeen{.target = w->layoutTarget(), .screen = *NOW});
+        if (isFullscreen(w)) {
+            seen->filled = true;
+            return;
+        }
+        if (g_layoutManager->dragController()->target() == w->layoutTarget()) {
+            seen->home.reset();
+            seen->spot.reset();
+            seen->screen = *NOW;
+            return;
+        }
+        if (seen->spot && !seen->filled && !isMinimized(w) && movedSinceSent(w, *seen->spot, *NOW))
+            seen->spot.reset();
+        if (seen->screen != *NOW || seen->spot)
+            fit(w, *seen, *NOW);
+        seen->filled = false;
+    }
+
+    void leaveScreen(const PHLWINDOW& w) {
+        auto* seen = seenOf(w);
+        if (!seen || seen->spot || isFullscreen(w) || g_layoutManager->dragController()->target() == w->layoutTarget())
+            return;
+        const auto MONITOR = w->m_monitor.lock();
+        seen->spot         = goalBox(w).translate(-(MONITOR ? MONITOR->m_position : seen->screen.origin));
+    }
+
+    void fitEveryWindowLater() {
+        for (const auto& w : Desktop::windowState()->windows())
+            if (w && w->mapped() && w->isFloating())
+                later(w, eLater::SCREEN_CHANGED);
+    }
+
+    void fitPushedLater() {
+        for (const auto& s : g_seen)
+            if (s.home)
+                if (const auto TARGET = s.target.lock())
+                    later(TARGET->window(), eLater::SCREEN_CHANGED);
+    }
+
+    void parkOnScreen(const PHLWINDOW& w) {
+        fitToScreen(w);
+        auto* seen = seenOf(w);
+        if (!seen)
+            return;
+        if (const auto NOW = screenOf(w))
+            seen->spot = boxOnScreen(w, *seen, *NOW);
+    }
+
+    void unpark(const PHLWINDOW& w) {
+        fitToScreen(w);
+        if (auto* seen = seenOf(w))
+            seen->spot.reset();
+    }
+
+    void placedByHand(const PHLWINDOW& w) {
+        auto* seen = seenOf(w);
+        if (!seen || !seen->home)
+            return;
+        const CBox BOX = goalBox(w).translate(-seen->screen.origin);
+        if (!near(BOX.pos(), seen->pushedTo.pos(), SAME_PX) || !near(BOX.size(), seen->pushedTo.size(), SAME_PX))
+            seen->home.reset();
+    }
+
+    bool pushedAside(const PHLWINDOW& w) {
+        const auto* SEEN = seenOf(w);
+        return SEEN && leftWhereItWasPushed(*SEEN, goalBox(w).translate(-SEEN->screen.origin));
+    }
+
+    void forgetScreen(const PHLWINDOW& w) {
+        if (!inTabs(w))
+            forget(w->layoutTarget());
+    }
+
+    void forgetScreens() {
+        g_seen.clear();
+        g_seen.shrink_to_fit();
+    }
+
+}

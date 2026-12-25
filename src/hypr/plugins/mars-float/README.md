@@ -47,6 +47,14 @@ How it behaves:
   renamed. A file without that line loses its spots at the area's very corner, once: first
   windows used to open there as big as the screen. It is
   read when a workspace starts floating, never while windows move.
+- **Kept on screen.** When a monitor is unplugged, gets smaller or changes scale, and when a
+  window is sent to a smaller monitor, a window that would lose part of itself is pulled in whole,
+  made smaller only if it is bigger than the room there is, and stepped aside like a new one so two
+  don't land on each other. Once there is room again it goes back to exactly where it was and the
+  size it had, unless it was moved or resized meanwhile. Windows that lose nothing stay put, and
+  so does what someone left hanging off an edge. A minimized, maximized or fullscreen window is
+  pulled in when it comes back. The dock moving to the monitor in use moves no window, except one
+  already pulled in that it would cover. A spot a window was pulled to is not remembered for its app.
 - **Minimize.** An app's minimize request (the Wayland `set_minimized`, an X11 iconify, a
   taskbar through `wlr-foreign-toplevel`) hides a floating window on a floating workspace (not one in a group):
   it stays open but is not drawn and takes no input, and focus goes to the window used
@@ -88,7 +96,7 @@ animation turned off, windows hide and come back at once.
 With `workspaces` empty (Tiling and Scrolling), nothing: no hooks, no window or input
 listeners, no remembered spots in memory. One listener stays, on Hyprland's config refresh
 (a reload or an `hl.config` at run time), and compares the option with the last value. While some workspace floats it listens to window open, close,
-move, fullscreen, focus and minimize events, to mouse buttons, pointer motion and keys (one
+move, fullscreen, focus and minimize events, to monitors changing, workspaces changing monitor and the dock opening, to mouse buttons, pointer motion and keys (one
 check each while Super is up), and holds one listener per window for its minimize requests. Nothing runs per frame
 and nothing polls, except while a window is minimizing or coming back: then two render
 listeners draw it, and they go away when the last such window settles. The window buttons add
@@ -116,6 +124,7 @@ stay floating) and brings back minimized ones, at once, a window mid-animation i
 - `modes.cpp`: the state machine: each workspace Tiled or Floating, changed in `transition()`.
 - `windows.cpp`: floating in place, tiling again, settling a window that arrived or left
   fullscreen, remembering a spot.
+- `screens.cpp`: keeping windows on screen when their monitor shrinks, goes or comes back.
 - `placement.cpp`: where a new window goes (the rule itself is `../shared/mars_hypr/float_place.hpp`,
   shared with mars-hyprskeleton's launch card), and which windows float on their own account.
 - `expected.cpp`: a window counted as floating before its app is asked for a size.

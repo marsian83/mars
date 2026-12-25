@@ -4,6 +4,7 @@
 #include "modes.hpp"
 #include "placement.hpp"
 #include "places.hpp"
+#include "screens.hpp"
 
 namespace mars_float {
 
@@ -107,7 +108,7 @@ namespace mars_float {
     }
 
     void rememberPlace(const PHLWINDOW& w) {
-        if (!w->mapped() || !floatedByMode(w) || !w->isFloating() || isFullscreen(w) || !onFloatingWorkspace(w) || whereItStepped(w))
+        if (!w->mapped() || !floatedByMode(w) || !w->isFloating() || isFullscreen(w) || !onFloatingWorkspace(w) || whereItStepped(w) || pushedAside(w))
             return;
         const auto AREA = usableArea(w);
         if (!AREA)

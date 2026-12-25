@@ -5,6 +5,7 @@
 #include "modes.hpp"
 #include "motion.hpp"
 #include "placement.hpp"
+#include "screens.hpp"
 #include "stacking.hpp"
 #include "windows.hpp"
 
@@ -21,14 +22,23 @@ namespace mars_float {
             switch (what) {
                 case eLater::ARRIVED:
                     settle(w, eArrival::PLACED);
+                    fitToScreen(w);
                     stackArrived(w);
                     break;
                 case eLater::FULLSCREEN_CHANGED:
                     settle(w, eArrival::IN_PLACE);
+                    fitToScreen(w);
                     restack(w);
                     break;
-                case eLater::FLOATING_CHANGED: settle(w, eArrival::IN_PLACE); break;
-                case eLater::DRAG_ENDED: rememberPlace(w); break;
+                case eLater::FLOATING_CHANGED:
+                    settle(w, eArrival::IN_PLACE);
+                    fitToScreen(w);
+                    break;
+                case eLater::DRAG_ENDED:
+                    placedByHand(w);
+                    rememberPlace(w);
+                    break;
+                case eLater::SCREEN_CHANGED: fitToScreen(w); break;
                 case eLater::FOCUSED_WHILE_MINIMIZED: moveFocusOffHidden(w); break;
                 case eLater::LEFT: finishLeaving(w); break;
                 case eLater::RESTORED_FILLED: fillAgain(w); break;
@@ -76,11 +86,13 @@ namespace mars_float {
             showReopened(w);
             watch(w);
             placeOpened(w);
+            fitToScreen(w);
         }
 
         void onClosed(const PHLWINDOW& w) {
             rememberPlace(w);
             forgetStep(w);
+            forgetScreen(w);
             controls::forget(w);
             forgetClosed(w);
             unwatch(w);
@@ -113,7 +125,10 @@ namespace mars_float {
             events.push_back(bus.window.open.listen(when("a window opening", [](PHLWINDOW w) { onOpened(w); })));
             events.push_back(bus.window.close.listen(when("a window closing", [](PHLWINDOW w) { onClosed(w); })));
             events.push_back(bus.window.destroy.listen(when("a window going away", [](PHLWINDOWREF w) { unwatch(w); })));
-            events.push_back(bus.window.moveToWorkspace.listen(when("a window moving", [](PHLWINDOW w, PHLWORKSPACE) { later(w, eLater::ARRIVED); })));
+            events.push_back(bus.window.moveToWorkspace.listen(when("a window moving", [](PHLWINDOW w, PHLWORKSPACE) {
+                leaveScreen(w);
+                later(w, eLater::ARRIVED);
+            })));
             events.push_back(bus.window.fullscreen.listen(when("a fullscreen change", [](PHLWINDOW w) { later(w, eLater::FULLSCREEN_CHANGED); })));
             events.push_back(bus.window.floating.listen(when("a floating change", [](PHLWINDOW w) { later(w, eLater::FLOATING_CHANGED); })));
             events.push_back(bus.window.urgent.listen(when("an activation", [](PHLWINDOW w) { onActivated(w); })));
@@ -136,6 +151,9 @@ namespace mars_float {
                     stackPressed(g_pInputManager->getMouseCoordsInternal());
             })));
             events.push_back(bus.input.keyboard.key.listen(when("a key", [](IKeyboard::SKeyEvent e, Event::SCallbackInfo&) { controls::onKey(e); })));
+            events.push_back(bus.monitor.layoutChanged.listen(when("a screen change", [] { fitEveryWindowLater(); })));
+            events.push_back(bus.workspace.moveToMonitor.listen(when("a workspace changing screens", [](PHLWORKSPACE, PHLMONITOR) { fitEveryWindowLater(); })));
+            events.push_back(bus.layer.opened.listen(when("a bar or the dock opening", [](PHLLS) { fitPushedLater(); })));
             events.push_back(bus.workspace.createdLate.listen(when("a new workspace", [](PHLWORKSPACEREF ws) { followChoice(ws.lock()); })));
             events.push_back(bus.workspace.renamed.listen(when("a renamed workspace", [](PHLWORKSPACEREF ws) { followChoice(ws.lock()); })));
             events.push_back(bus.workspace.removed.listen(when("a removed workspace", [](PHLWORKSPACEREF ws) { forgetWorkspace(ws); })));
@@ -161,11 +179,13 @@ namespace mars_float {
         for (const auto& w : Desktop::windowState()->windows())
             if (w && w->mapped())
                 watch(w);
+        fitEveryWindowLater();
     }
 
     void stopListening() {
         dropExpected();
         forgetSteps();
+        forgetScreens();
         controls::stop();
         if (g_listening && g_listening->dueTimer)
             g_pEventLoopManager->removeTimer(g_listening->dueTimer);

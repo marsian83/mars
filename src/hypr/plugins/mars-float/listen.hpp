@@ -15,6 +15,7 @@ namespace mars_float {
         RESTORED_FILLED,
         BROUGHT_FORWARD,
         RESTACK,
+        SCREEN_CHANGED,
     };
 
     struct SLater {

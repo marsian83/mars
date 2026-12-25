@@ -57,6 +57,12 @@ namespace mars_float {
         return std::ranges::any_of(g_stepped, [&](const SStepped& s) { return s.window == w && s.box == goalBox(w); });
     }
 
+    void carryStep(const PHLWINDOW& w, const CBox& from, const CBox& to) {
+        for (auto& s : g_stepped)
+            if (s.window == w && s.box == from)
+                s.box = to;
+    }
+
     void forgetStep(const PHLWINDOW& w) {
         std::erase_if(g_stepped, [&](const SStepped& s) { return s.window.expired() || s.window == w; });
     }

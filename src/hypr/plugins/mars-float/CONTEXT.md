@@ -98,6 +98,26 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   The own-rule check reads the other rules with `CWindowRule::matches(w, false)`, which has
   no side effects, and skips the rule named `mars-floating-layout`.
 
+- **Hyprland never keeps a floating window on screen.** A workspace changing monitor moves its
+  windows by the difference between the monitors' positions, and a mode or scale change moves none.
+  What it does to the box differs by path, so `screens.cpp` reads each kind of window where it is right:
+  - The layout keeps its own box per target (`lastBox`), which unfilling and `recenter()` put back.
+    Placing, moving and resizing a window update it; a monitor or workspace moving does not. So `fit()`
+    sets the geometry even where nothing moves, and a filled window's box is read against the screen
+    it was last fitted to.
+  - A group is shifted once per tab, so its place is read from `lastBox` too.
+  - Hidden windows are skipped by some paths and shifted by others: a minimized window's spot is kept
+    relative to its screen (`spot`).
+  - A window sent to another monitor has its place converted twice (`moveWindowToWorkspace`, then
+    `movedTarget`), which goes wrong when it sat further out than the new monitor's edge. So `spot`
+    is read at `window.moveToWorkspace`, which fires before either (and after a filled window is
+    unfilled), and dropped if something placed the window since.
+- **The dock reserves its room on the focused monitor**, so the usable area changes every time
+  focus crosses. Only a change of the monitor's size moves windows (both sizes are compared with
+  the same edges taken off); a grown reserve only moves a window already pulled in.
+  Hyprland announces no change of a reserve, so `layer.opened` stands in for it: the shell's dock
+  opens anew on every screen it moves to.
+
 ## State
 
 - `g_modes` (`modes.hpp`): one `SWorkspaceMode` per workspace seen, keyed by the workspace
@@ -108,6 +128,11 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
 - `g_stepped` (`placement.cpp`): windows opened a step or more off their own spot, with the box they
   got. While the box is the same, closing one stores nothing, so an app's spot doesn't creep. Not
   kept across a plugin reload: a window stepped before it stores its spot as any other.
+- `g_seen` (`screens.cpp`): the screen each floating window or group (by layout target) was last placed on, and for one that was
+  pulled in, its `home` (box and screen size) and where it was pushed to. Every later screen is worked
+  out from the home, never from the pushed spot, so any number of changes ends where it began. A
+  window is still "where it was pushed" within 1 px of place and 32 px of size (apps round their
+  size to a grid). Not kept across a plugin reload.
 - Remembered spots are kept only for tagged windows, so dialogs, which share their app's
   class, never overwrite the main window's spot.
 
