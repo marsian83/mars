@@ -24,7 +24,6 @@ use crate::util::pci;
 #[derive(Debug, Default)]
 pub(super) struct Loaded {
     pub(super) nvidia: bool,
-    pub(super) nvidia_from_elsewhere: bool,
     pub(super) nvidia_version: Option<String>,
     pub(super) wl: bool,
 }
@@ -42,6 +41,7 @@ pub(super) struct Facts {
     pub(super) installed: Installed,
     pub(super) trial: TrialState,
     pub(super) loaded: Loaded,
+    pub(super) nvidia_from_elsewhere: bool,
     pub(super) names: HashMap<String, String>,
     pub(super) wl_devices: HashSet<String>,
     pub(super) missing_firmware: HashSet<String>,
@@ -87,7 +87,6 @@ impl Facts {
             catalog_packages,
             kept.repo,
         );
-        let loaded = loaded(places, &machine, &installed);
         Facts {
             is_laptop: about::is_laptop(&places.system("/")),
             fixes: hardware_fixes::installed(&places.system("/"), places.share()),
@@ -98,11 +97,12 @@ impl Facts {
             listed_only: listed_only::read(places),
             names: pci_names(places, &machine),
             wl_devices: wl_devices(places, &machine),
+            nvidia_from_elsewhere: nvidia_from_elsewhere(places, &machine, &installed),
             catalog,
             attached,
             installed,
             trial: TrialState::read(&places.state_folder()),
-            loaded,
+            loaded: loaded(places),
             missing_firmware,
             online,
             machine,
@@ -135,19 +135,28 @@ impl Facts {
     }
 }
 
-fn loaded(places: &Places, machine: &Machine, installed: &Installed) -> Loaded {
-    let nvidia = machine::module_loaded(places, nvidia::MODULE);
-    let by_mars = !nvidia::PACKAGES
-        .installed_module_packages(installed)
-        .is_empty();
+fn loaded(places: &Places) -> Loaded {
     Loaded {
-        nvidia,
-        nvidia_from_elsewhere: nvidia
-            && !by_mars
-            && machine::has_module_file(places, &machine.running_release, nvidia::MODULE),
+        nvidia: machine::module_loaded(places, nvidia::MODULE),
         nvidia_version: machine::module_version(places, nvidia::MODULE),
         wl: machine::module_loaded(places, out_of_tree::WL_MODULE),
     }
+}
+
+fn nvidia_from_elsewhere(places: &Places, machine: &Machine, installed: &Installed) -> bool {
+    let has_the_card = machine.functions.iter().any(nvidia::is_nvidia_graphics);
+    let by_mars = !nvidia::PACKAGES
+        .installed_module_packages(installed)
+        .is_empty();
+    let any_kernel_has_it = || {
+        machine
+            .kernels
+            .iter()
+            .any(|kernel| machine::has_module_file(places, &kernel.release, nvidia::MODULE))
+    };
+    has_the_card
+        && !by_mars
+        && (installed.has_provider_of(nvidia::MODULE_PROVIDED) || any_kernel_has_it())
 }
 
 fn catalog_packages(catalog: &Catalog, attached: &[Attached]) -> BTreeSet<String> {

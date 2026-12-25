@@ -16,7 +16,9 @@ const GOES_BACK: &str = "If you don't keep it, Mars goes back at the next restar
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Standing<'facts> {
+    OffFromElsewhere(&'facts Off),
     FromElsewhere,
+    UnusedFromElsewhere,
     TooOld,
     SignedOnly,
     Offered,
@@ -38,8 +40,12 @@ impl<'facts> Standing<'facts> {
         installed: bool,
         restart: Restart,
     ) -> Standing<'facts> {
-        if facts.loaded.nvidia_from_elsewhere && runs(function) {
-            return Standing::FromElsewhere;
+        if facts.nvidia_from_elsewhere {
+            return match &facts.trial.off {
+                Some(off) => Standing::OffFromElsewhere(off),
+                None if runs(function) => Standing::FromElsewhere,
+                None => Standing::UnusedFromElsewhere,
+            };
         }
         if !nvidia::has_open_module(function) {
             return Standing::TooOld;
@@ -78,10 +84,16 @@ impl<'facts> Standing<'facts> {
 #[must_use]
 pub(super) fn card(facts: &Facts, function: &PciFunction, standing: Standing<'_>) -> Card {
     match standing {
+        Standing::OffFromElsewhere(off) => off_from_elsewhere_card(function, off),
         Standing::FromElsewhere => Card::new(
             "Uses an NVIDIA driver that Mars didn't install. To use another one, remove it the \
              way you installed it.",
             vec![],
+        ),
+        Standing::UnusedFromElsewhere => Card::new(
+            "An NVIDIA driver that Mars didn't install is on this computer, but this card isn't \
+             using it. If you just installed it, restart.",
+            vec![CardAction::restart()],
         ),
         Standing::TooOld => Card::new(
             "Uses the built-in driver. NVIDIA no longer makes a driver for this card that Mars \
@@ -129,6 +141,45 @@ pub(super) fn card(facts: &Facts, function: &PciFunction, standing: Standing<'_>
         ),
         Standing::NotRunning => not_running_card(function.driver.is_none()),
     }
+}
+
+fn off_from_elsewhere_card(function: &PciFunction, off: &Off) -> Card {
+    let (why, back_on) = match off.why {
+        OffReason::NoModule => (
+            format!("isn't ready for {}", kernel_words(off)),
+            "Mars turns it back on once it's ready.",
+        ),
+        OffReason::ByHand | OffReason::Unkept | OffReason::SessionFailed => (
+            "is turned off".to_string(),
+            "To turn it back on, run mars-drivers on in a terminal, then restart.",
+        ),
+    };
+    let (now, actions) = if runs(function) {
+        (
+            "From the next restart this card uses the built-in one.",
+            vec![CardAction::restart()],
+        )
+    } else if function.driver.is_none() {
+        (
+            "This card has no driver right now. Restart to use the built-in one.",
+            vec![CardAction::restart()],
+        )
+    } else {
+        ("This card uses the built-in one.", vec![])
+    };
+    Card::new(
+        format!("The NVIDIA driver that Mars didn't install {why}. {now}"),
+        actions,
+    )
+    .with_note(Some(back_on))
+}
+
+fn kernel_words(off: &Off) -> String {
+    off.kernel
+        .as_ref()
+        .map_or("the new Linux".to_string(), |kernel| {
+            format!("Linux {kernel}")
+        })
 }
 
 fn go_back(label: &str) -> CardAction {
@@ -184,12 +235,7 @@ fn off_card(facts: &Facts, off: &Off, still_runs: bool) -> Card {
 }
 
 fn no_module_card(facts: &Facts, off: &Off, still_runs: bool, remove: CardAction) -> Card {
-    let kernel = off
-        .kernel
-        .as_ref()
-        .map_or("the new Linux".to_string(), |kernel| {
-            format!("Linux {kernel}")
-        });
+    let kernel = kernel_words(off);
     let now = if still_runs {
         "From the next restart this card uses the built-in one."
     } else {

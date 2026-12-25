@@ -1,6 +1,7 @@
 # NVIDIA's driver after any change to it or to a kernel (/usr/lib/mars/root/drivers hook): a kernel
 # without its module gets the built-in driver until one is built, and once nothing provides
-# the module, a trial or mask left behind goes. 95-: after DKMS (71-) built the module.
+# the module, a trial or mask left behind goes. A ready-built driver from elsewhere (the AUR's
+# nvidia-beta) is known by its modules in extramodules. 95-: after DKMS (71-) built the module.
 [Trigger]
 Type = Package
 Operation = Install
@@ -17,6 +18,7 @@ Operation = Install
 Operation = Upgrade
 Operation = Remove
 Target = usr/lib/modules/*/vmlinuz
+Target = usr/lib/modules/*/extramodules/nvidia*
 Target = usr/lib/modules/*/build/include/*
 Target = usr/src/*/dkms.conf
 

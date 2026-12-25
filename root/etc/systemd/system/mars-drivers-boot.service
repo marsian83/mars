@@ -4,8 +4,8 @@
 # boot writes them from /var/lib/mars-drivers before udev or modules-load loads any driver (the
 # udev daemon keeps the rules it read at its start for a few seconds, so before that too);
 # only after the root (and the folder it reads) is writable, not after every local mount,
-# which may wait for udev. Runs when there is a trial, a mask, or nvidia-utils' nouveau
-# blacklist to take the place of.
+# which may wait for udev. Runs when there is a trial, a mask, or a driver package's own file
+# (nvidia-utils.conf, nvidia-580xx-utils.conf), whose nouveau blacklist may need taking out.
 [Unit]
 Description=mars drivers: count a driver trial's boots, write the mask from its state
 DefaultDependencies=no
@@ -15,7 +15,7 @@ RequiresMountsFor=/var/lib/mars-drivers
 Before=systemd-udevd.service systemd-udev-trigger.service systemd-modules-load.service shutdown.target
 ConditionPathExists=|/var/lib/mars-drivers/trial
 ConditionPathExists=|/var/lib/mars-drivers/off
-ConditionPathExists=|/usr/lib/modprobe.d/nvidia-utils.conf
+ConditionPathExistsGlob=|/usr/lib/modprobe.d/nvidia*.conf
 
 [Service]
 Type=oneshot

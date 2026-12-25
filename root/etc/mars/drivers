@@ -15,11 +15,17 @@ waits to be kept, `off` while the mask applies. The modprobe files live in MODPR
 kmod reads it, mkinitcpio's modconf doesn't copy it into the boot image, and nothing in
 /etc/modprobe.d is ever touched). They follow the state: every change here writes both, and
 the boot unit writes them again from the state before udev or modules-load load a driver.
-`off` gives the mask: NVIDIA's modules blacklisted and their install refused. `off`, or
-nvidia-utils without a module provider (Go back keeps it when something else needs it), gives
-an empty file named like nvidia-utils' own, which takes the place of its nouveau blacklist,
-so the built-in driver drives the card. Removing the packages is the page's Go back, an
-ordinary Store job.
+`off` gives the mask: NVIDIA's modules blacklisted and their install refused. A driver package
+also keeps nouveau from loading, in a file of its own in PACKAGE_MODPROBE (DRIVER_FILES:
+nvidia-utils.conf, nvidia-580xx-utils.conf). While `off`, or once no NVIDIA module is left for any
+kernel (Go back keeps nvidia-utils when something else needs it), each such file gets a copy of
+the same name without those lines, which kmod reads in its place, so the built-in driver drives
+the card. The rest of the file stays: it also holds back nova, the kernel's other NVIDIA driver.
+A module can be there with no NVIDIA-MODULE provider (nvidia-340xx-dkms doesn't say it is one, and
+NVIDIA's own installer uses no package): its file is left alone. `off` refuses such a driver:
+the hook would clear `off` again, and the installer blocks nouveau in /etc/modprobe.d too, which
+comes before MODPROBE.
+Removing the packages is the page's Go back, an ordinary Store job.
 
 The hook: no NVIDIA-MODULE provider installed clears `trial` and `off`. Otherwise every
 kernel a package owns needs the module: one without it gets the mask (why=no_module), which
@@ -33,6 +39,7 @@ the mask goes, so no driver ever loads for the first time without a way back.
 Keep only ends a trial that has booted and whose driver drives the card.
 """
 
+import fnmatch
 import os
 import subprocess
 import sys
@@ -47,10 +54,11 @@ PACKAGE_MODPROBE = "/usr/lib/modprobe.d"
 MODULES = "/usr/lib/modules"
 SYSROOT = ""
 MASK = "mars-drivers-off.conf"
-NOUVEAU_MASK = "nvidia-utils.conf"
+DRIVER_FILES = "nvidia*.conf"
+UNBLOCKED_NOTE = "# Mars: a copy that lets the built-in driver load (/usr/lib/mars/root/drivers)\n"
 NVIDIA_MODULES = ("nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_uvm")
 MASK_TEXT = "".join(f"blacklist {m}\n" for m in NVIDIA_MODULES) + "".join(f"install {m} /bin/false\n" for m in NVIDIA_MODULES)
-NOUVEAU_MASK_TEXT = ""
+NOUVEAU_BLOCKS = (["blacklist", "nouveau"], ["install", "nouveau"])
 PROVIDERS = {"nvidia-open", "nvidia-open-dkms", "nvidia-open-lts"}
 TRIAL_BOOTS = 2
 WHYS = {"unkept", "session_failed", "no_module", "by_hand"}
@@ -106,13 +114,40 @@ def materialise(provider: bool | None = None) -> None:
         write_file(MODPROBE, MASK, MASK_TEXT)
     else:
         remove(os.path.join(MODPROBE, MASK))
-    blacklisted = os.path.exists(os.path.join(PACKAGE_MODPROBE, NOUVEAU_MASK))
-    if blacklisted and not off and provider is None:
-        provider = provider_installed()
-    if blacklisted and (off or not provider):
-        write_file(MODPROBE, NOUVEAU_MASK, NOUVEAU_MASK_TEXT)
-    else:
-        remove(os.path.join(MODPROBE, NOUVEAU_MASK))
+    copies = nouveau_unblocked()
+    if copies and not off and driver_left(provider):
+        copies = {}
+    for name, text in copies.items():
+        write_file(MODPROBE, name, text)
+    for name in driver_files(MODPROBE):
+        path = os.path.join(MODPROBE, name)
+        if name not in copies and (text_of(path) or "").startswith(UNBLOCKED_NOTE):
+            remove(path)
+
+
+def driver_files(folder: str) -> list:
+    try:
+        return sorted(fnmatch.filter(os.listdir(folder), DRIVER_FILES))
+    except FileNotFoundError:
+        return []
+
+
+def text_of(path: str) -> str | None:
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def nouveau_unblocked() -> dict:
+    copies = {}
+    for name in driver_files(PACKAGE_MODPROBE):
+        lines = (text_of(os.path.join(PACKAGE_MODPROBE, name)) or "").splitlines(keepends=True)
+        kept = [line for line in lines if line.split()[:2] not in NOUVEAU_BLOCKS]
+        if kept != lines:
+            copies[name] = UNBLOCKED_NOTE + "".join(kept)
+    return copies
 
 
 def kernels() -> list:
@@ -135,8 +170,18 @@ def kernels() -> list:
     return found
 
 
+def has_module(kernel: str) -> bool:
+    return run(["modinfo", "-k", kernel, "-F", "filename", "nvidia"]).returncode == 0
+
+
 def without_module() -> list:
-    return [k for k in kernels() if run(["modinfo", "-k", k, "-F", "filename", "nvidia"]).returncode != 0]
+    return [k for k in kernels() if not has_module(k)]
+
+
+def driver_left(provider: bool | None) -> bool:
+    if provider is None:
+        provider = provider_installed()
+    return provider or any(has_module(k) for k in kernels())
 
 
 def provider_installed() -> bool:
@@ -318,6 +363,10 @@ def main(argv: list) -> int:
     if verb == "again" and not rest:
         return again()
     if verb == "off" and not rest:
+        if not provider_installed():
+            print("drivers: no installed package says it provides NVIDIA's driver, so Mars can't turn it off."
+                  " One from NVIDIA's own installer goes with nvidia-uninstall.", file=sys.stderr)
+            return 1
         mask_on("by_hand")
         print("NVIDIA's driver is off from the next start; the built-in driver drives the card.")
         return 0

@@ -121,6 +121,16 @@ impl Machine {
         );
     }
 
+    fn nvidia_580_from_the_aur(&self) {
+        self.file(
+            "var/lib/pacman/local/nvidia-580xx-dkms-580.1-1/desc",
+            &format!(
+                "%NAME%\nnvidia-580xx-dkms\n\n%VERSION%\n580.1-1\n\n%INSTALLDATE%\n{BOOTED_AT}\n\n\
+                 %PROVIDES%\nNVIDIA-MODULE\nnvidia=580.1\n\n"
+            ),
+        );
+    }
+
     fn loaded(&self, module: &str) {
         self.file(&format!("sys/module/{module}/version"), "620.73.04\n");
     }

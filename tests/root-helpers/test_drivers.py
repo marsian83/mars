@@ -13,6 +13,13 @@ MASK = ("blacklist nvidia\nblacklist nvidia_drm\nblacklist nvidia_modeset\nblack
         "install nvidia /bin/false\ninstall nvidia_drm /bin/false\ninstall nvidia_modeset /bin/false\n"
         "install nvidia_uvm /bin/false\n")
 
+PACKAGED = ("# Blacklist nouveau and nova\nblacklist nouveau\nblacklist nova_core\nblacklist nova_drm\n\n"
+            "softdep nvidia post: nvidia-uvm nvidia-drm\n")
+
+
+def effective(path):
+    return "".join(line for line in path.read_text().splitlines(True) if not line.startswith("#"))
+
 
 class Machine:
     def __init__(self, root: Path):
@@ -20,6 +27,7 @@ class Machine:
         self.provider = True
         self.unowned = set()
         self.without_module = set()
+        self.module_no_package_provides = False
         self.calls = []
 
     def run(self, argv):
@@ -32,7 +40,8 @@ class Machine:
             kernel = Path(argv[2]).parent.name
             return Completed("linux\n", 1 if kernel in self.unowned else 0)
         if argv[0] == "modinfo":
-            return Completed(returncode=1 if argv[2] in self.without_module else 0)
+            built = (self.provider or self.module_no_package_provides) and argv[2] not in self.without_module
+            return Completed(returncode=0 if built else 1)
         if argv[:2] == ["systemctl", "reboot"]:
             return Completed()
         raise AssertionError(f"unexpected command {argv}")
@@ -84,13 +93,13 @@ class Drivers(unittest.TestCase):
         link.unlink()
         link.symlink_to(target)
 
-    def nvidia_utils(self):
+    def nvidia_utils(self, name="nvidia-utils.conf"):
         self.package_modprobe.mkdir(parents=True, exist_ok=True)
-        (self.package_modprobe / "nvidia-utils.conf").write_text("blacklist nouveau\n")
+        (self.package_modprobe / name).write_text(PACKAGED)
 
-    def nouveau_allowed(self):
-        path = self.modprobe / "nvidia-utils.conf"
-        return path.exists() and path.read_text() == ""
+    def nouveau_allowed(self, name="nvidia-utils.conf"):
+        path = self.modprobe / name
+        return path.exists() and "nouveau" not in effective(path)
 
     def main(self, *argv, stdin=""):
         out = io.StringIO()
@@ -243,6 +252,68 @@ class Drivers(unittest.TestCase):
         os.unlink(self.package_modprobe / "nvidia-utils.conf")
         self.main("hook")
         self.assertEqual(list(self.modprobe.iterdir()), [])
+
+    def test_every_packages_own_nouveau_blacklist_goes_while_its_driver_is_off(self):
+        names = ("nvidia-utils.conf", "nvidia-580xx-utils.conf", "nvidia-470xx-utils.conf")
+        for name in names:
+            self.nvidia_utils(name)
+        self.machine.without_module.add("7.3.6-zen1-1-zen")
+        self.main("hook")
+        for name in names:
+            self.assertTrue(self.nouveau_allowed(name), name)
+        self.machine.without_module.clear()
+        self.main("hook")
+        self.assertEqual(list(self.modprobe.iterdir()), [])
+
+    def test_only_the_lines_that_block_nouveau_are_left_out(self):
+        self.package_modprobe.mkdir(parents=True)
+        (self.package_modprobe / "nvidia-580xx-utils.conf").write_text(
+            PACKAGED + "  install\tnouveau /bin/false\noptions nvidia NVreg_X=1\n")
+        self.helper.mask_on("by_hand")
+        self.assertEqual(effective(self.modprobe / "nvidia-580xx-utils.conf"),
+                         "blacklist nova_core\nblacklist nova_drm\n\n"
+                         "softdep nvidia post: nvidia-uvm nvidia-drm\noptions nvidia NVreg_X=1\n")
+
+    def test_a_nouveau_blacklist_of_another_kind_of_package_stays(self):
+        self.nvidia_utils("bumblebee.conf")
+        self.nvidia_utils()
+        self.main("off")
+        self.assertTrue(self.nouveau_allowed())
+        self.assertFalse((self.modprobe / "bumblebee.conf").exists())
+
+    def test_a_driver_no_package_says_it_provides_keeps_its_nouveau_blacklist_and_is_not_turned_off(self):
+        self.nvidia_utils("nvidia-340xx.conf")
+        self.machine.provider = False
+        self.machine.module_no_package_provides = True
+        self.main("hook")
+        self.main("boot")
+        self.assertEqual(self.main("off")[0], 1)
+        self.assertIsNone(self.read("off"))
+        self.assertFalse(self.modprobe.exists())
+
+    def test_another_programs_modprobe_files_in_run_stay(self):
+        self.modprobe.mkdir(parents=True)
+        (self.modprobe / "other.conf").write_text("blacklist nouveau\n")
+        self.nvidia_utils()
+        self.main("off")
+        self.main("on")
+        self.assertEqual([p.name for p in self.modprobe.iterdir()], ["other.conf"])
+
+    def test_a_modprobe_file_that_can_not_be_read_as_text_stops_nothing(self):
+        self.package_modprobe.mkdir(parents=True)
+        (self.package_modprobe / "nvidia-folder.conf").mkdir()
+        (self.package_modprobe / "nvidia-gone.conf").symlink_to(self.base / "nowhere")
+        (self.package_modprobe / "nvidia-x.conf").write_bytes(b"# \xff\nblacklist nouveau\n")
+        self.assertEqual(self.main("off")[0], 0)
+        self.assertEqual([p.name for p in sorted(self.modprobe.iterdir())],
+                         ["mars-drivers-off.conf", "nvidia-x.conf"])
+
+    def test_the_boot_unit_runs_for_the_files_the_helper_copies(self):
+        unit = support.REPO / "root/etc/systemd/system/mars-drivers-boot.service"
+        condition = "ConditionPathExistsGlob=|"
+        globs = [line.removeprefix(condition) for line in unit.read_text().splitlines() if line.startswith(condition)]
+        helper = support.load("drivers")
+        self.assertEqual(globs, [f"{helper.PACKAGE_MODPROBE}/{helper.DRIVER_FILES}"])
 
     def test_without_nvidias_driver_the_hook_only_asks_pacman(self):
         self.machine.provider = False

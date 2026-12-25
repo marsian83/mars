@@ -37,9 +37,13 @@ off   = {why: "unkept"|"session_failed"|"no_module"|"by_hand", kernel: s|null, a
   `running` when `to` is bound to the device, else `not_running`.
 - A device has a `card` when it needs something or has a choice; core decides its words and its
   buttons, so the page only draws them. Everything else is a plain row. NVIDIA's card is one of
-  the `Standing`s in nvidia_card.rs, read in this order: from elsewhere (loaded, none of Mars's
-  three packages installed, and the running kernel's `modules.dep` lists the module: an AUR
-  package or NVIDIA's installer, left alone), too old, not installed (removed and still loaded,
+  the `Standing`s in nvidia_card.rs, read in this order: from elsewhere (none of Mars's three
+  packages installed, and either another one provides `NVIDIA-MODULE`, as the AUR's
+  `nvidia-580xx-dkms` does, or an installed kernel's `modules.dep` lists the module:
+  NVIDIA's own installer, or `nvidia-340xx-dkms`, which doesn't say it provides it), and then
+  off, in use or not in use, never with a choice, since Mars's packages conflict with such a
+  driver. The hook watches over the providers among them, so `off` can be about a driver from
+  elsewhere for any `why`. Then too old, not installed (removed and still loaded,
   signed drivers only, offered), its trial's `stage`, `off` and why, running, waiting for a
   restart, not running. While a trial didn't start or the driver isn't running, nvidia-utils
   still blacklists nouveau, so the card may have no driver at all: the words follow what is
@@ -259,9 +263,16 @@ at=1765000000
   in `/etc/modprobe.d` is ever written). Each change to the state writes them at once, and the
   boot unit writes them again from the state on every boot. `off` →
   `mars-drivers-off.conf` (blacklists `nvidia nvidia_drm nvidia_modeset nvidia_uvm` and
-  `install M /bin/false` for each). `off`, or `nvidia-utils` installed without an
-  `NVIDIA-MODULE` provider (Go back keeps it when something else needs it) → an empty
-  `nvidia-utils.conf` in place of the package's nouveau blacklist in `/usr/lib/modprobe.d`.
+  `install M /bin/false` for each). `off`, or no NVIDIA module left for any kernel (Go back keeps
+  `nvidia-utils` when something else needs it) → for every `nvidia*.conf` in `/usr/lib/modprobe.d`
+  that blocks nouveau, a copy of the same name without those lines, which kmod reads in its place:
+  modprobe.d has no way to undo a blacklist. Every NVIDIA driver package names its file so
+  (`nvidia-utils.conf`, the AUR's `nvidia-580xx-utils.conf`), and the boot unit's condition looks
+  for the same names; a package of another kind keeps its blacklist. A module with no
+  `NVIDIA-MODULE` provider counts as one left, or nouveau would take the card from
+  `nvidia-340xx-dkms`. `mars-drivers off` refuses such a driver: the hook clears an `off` without
+  a provider, and NVIDIA's installer writes its nouveau blacklist to `/etc/modprobe.d` too, which
+  kmod reads before `/run`.
   Root side: `/usr/lib/mars/root/drivers`.
 
 ## Decisions

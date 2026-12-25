@@ -29,7 +29,10 @@ pub(super) fn nvidia(facts: &Facts, function: &PciFunction) -> Offered {
     Offered {
         card: nvidia_card::card(facts, function, standing),
         choices: match standing {
-            Standing::FromElsewhere | Standing::TooOld => Vec::new(),
+            Standing::OffFromElsewhere(_)
+            | Standing::FromElsewhere
+            | Standing::UnusedFromElsewhere
+            | Standing::TooOld => Vec::new(),
             _ => nvidia_choices(facts, function, &module, restart),
         },
     }

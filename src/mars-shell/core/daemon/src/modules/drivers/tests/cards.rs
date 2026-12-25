@@ -290,3 +290,79 @@ fn a_second_linux_without_the_driver_can_get_it_too() {
     assert!(note.contains("remove NVIDIA's driver, then install it again"));
     assert_eq!(actions, ["change builtin"]);
 }
+
+#[test]
+fn a_driver_from_elsewhere_without_a_module_says_what_drives_the_card() {
+    for (bound_to, now, actions) in [
+        (Some("nvidia"), "From the next restart", vec!["restart"]),
+        (None, "no driver right now", vec!["restart"]),
+        (Some("nouveau"), "uses the built-in one", vec![]),
+    ] {
+        let machine = Machine::new("card-elsewhere-not-ready");
+        machine.pci(LAPTOP_NVIDIA, DISPLAY, ("10de", "1c8d"), bound_to);
+        machine.kernel("7.3.7-arch1-1", "linux");
+        machine.running("7.3.7-arch1-1", "");
+        machine.nvidia_580_from_the_aur();
+        machine.off("no_module");
+        let (text, note, shown) = machine.card();
+        assert!(
+            text.contains("isn't ready for Linux 7.3.7-arch1-1"),
+            "{text}"
+        );
+        assert!(text.contains(now), "{text}");
+        assert!(note.contains("turns it back on"));
+        assert_eq!(shown, actions);
+        assert_eq!(device(&machine.page(), &nvidia_id())["choices"], json!([]));
+    }
+}
+
+#[test]
+fn a_driver_from_elsewhere_turned_off_says_so_and_offers_no_other() {
+    let machine = laptop_with_nvidia("card-elsewhere-off", "nouveau");
+    machine.nvidia_580_from_the_aur();
+    machine.off("by_hand");
+    let (text, note, actions) = machine.card();
+    assert!(
+        text.contains("is turned off. This card uses the built-in one."),
+        "{text}"
+    );
+    assert!(note.contains("mars-drivers on"));
+    assert!(actions.is_empty());
+    assert_eq!(device(&machine.page(), &nvidia_id())["choices"], json!([]));
+}
+
+#[test]
+fn a_driver_from_elsewhere_the_card_does_not_use_yet_asks_for_a_restart() {
+    let machine = laptop_with_nvidia("card-elsewhere-new", "nouveau");
+    machine.nvidia_580_from_the_aur();
+    let (text, _, actions) = machine.card();
+    assert!(text.contains("isn't using it"), "{text}");
+    assert_eq!(actions, ["restart"]);
+    assert_eq!(device(&machine.page(), &nvidia_id())["choices"], json!([]));
+}
+
+#[test]
+fn a_driver_from_nvidias_installer_is_known_before_it_first_loads() {
+    let machine = laptop_with_nvidia("card-installer-new", "nouveau");
+    machine.file(
+        "usr/lib/modules/7.3.6-arch1-1/modules.dep",
+        "kernel/drivers/video/nvidia.ko.zst:\n",
+    );
+    let (text, _, actions) = machine.card();
+    assert!(text.contains("isn't using it"), "{text}");
+    assert_eq!(actions, ["restart"]);
+    assert_eq!(device(&machine.page(), &nvidia_id())["choices"], json!([]));
+}
+
+#[test]
+fn a_driver_from_elsewhere_is_known_after_an_update_took_the_running_linux_away() {
+    let machine = laptop_with_nvidia("card-elsewhere-updated", "nvidia");
+    machine.nvidia_580_from_the_aur();
+    machine.loaded("nvidia");
+    let (text, _, actions) = machine.card();
+    assert!(
+        text.contains("Uses an NVIDIA driver that Mars didn't install"),
+        "{text}"
+    );
+    assert!(actions.is_empty());
+}

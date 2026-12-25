@@ -4,6 +4,7 @@ use super::machine::Kernel;
 use super::pci_function::{Group, PciFunction};
 
 pub(super) const MODULE: &str = "nvidia";
+pub(super) const MODULE_PROVIDED: &str = "NVIDIA-MODULE";
 pub(super) const BUILT_IN_MODULE: &str = "nouveau";
 const VENDOR: u16 = 0x10de;
 const FIRST_WITH_OPEN_MODULE: u16 = 0x1e00;
@@ -76,10 +77,7 @@ pub(super) fn to_remove(installed: &Installed) -> Vec<String> {
 
 #[must_use]
 pub(super) fn wanted(name: &str) -> bool {
-    PACKAGES.carrying_the_module.contains(&name)
-        || name == VIDEO_DECODE
-        || name == LIB32_DRIVER
-        || kernel_packages::are_kernel_headers(name)
+    name.contains(MODULE) || kernel_packages::are_kernel_headers(name)
 }
 
 fn prebuilt_for(kernel: &str) -> Option<&'static str> {
