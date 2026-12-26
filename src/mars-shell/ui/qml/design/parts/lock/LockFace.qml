@@ -14,6 +14,12 @@ Item {
     property bool checking: false
     property bool takesTyping: false
     property bool leaving: false
+    property list<var> others: []
+    property string who: ""
+    property int pendingPerson: -1
+    property real musicTop: 0
+    property real musicOpened: 0
+    readonly property bool hasCompany: others.length > 0 && who !== ""
     property bool music: false
     property bool cameraInUse: false
     property bool microphoneInUse: false
@@ -67,6 +73,7 @@ Item {
     signal edited(string secret)
     signal cameraTurnedOff()
     signal microphoneMuteAsked()
+    signal personPicked(int uid)
     signal covered()
     signal uncovered()
 
@@ -197,9 +204,33 @@ Item {
 
     Extra {
         from: Tokens.lockLineFrom
+        wanted: face.hasCompany
+        x: (face.width - width) / 2
+        y: face.height * Tokens.lockNameTop
+        width: nameText.width
+        height: nameText.implicitHeight
+
+        Lift {
+            anchors.fill: parent
+            depth: face.liftDepth
+            Txt {
+                id: nameText
+                objectName: "lock.who"
+                width: Math.min(implicitWidth, face.width * Tokens.lockNameWidest)
+                elide: Text.ElideRight
+                text: face.who
+                color: "white"
+                size: face.height * Tokens.lockNameShare
+                font.weight: Font.Medium
+            }
+        }
+    }
+
+    Extra {
+        from: Tokens.lockLineFrom
         wanted: face.notes.hasLine
         x: (face.width - width) / 2
-        y: face.height * Tokens.lockLineTop
+        y: face.height * (face.hasCompany ? Tokens.lockLineUnderName : Tokens.lockLineTop)
         width: line.implicitWidth
         height: line.implicitHeight
 
@@ -253,6 +284,7 @@ Item {
             anchors.fill: parent
             dot: face.dot
             checking: face.checking
+            closed: face.pendingPerson >= 0
             secret: face.secret
             enabled: face.takesTyping
             focus: face.takesTyping
@@ -328,6 +360,31 @@ Item {
         Item {
             id: musicHolder
             anchors.fill: parent
+        }
+    }
+
+    Extra {
+        from: Tokens.lockMusicFrom
+        wanted: face.hasCompany && !face.leaving
+        x: (face.width - width) / 2
+        y: face.height - height - (face.music ? face.musicTop + face.height * Tokens.lockPeopleAboveMusic
+                                              : face.height * Tokens.lockPeopleBottom)
+        width: people.implicitWidth
+        height: people.implicitHeight
+
+        LockPeople {
+            id: people
+            anchors.fill: parent
+            opacity: 1 - face.musicOpened
+            visible: opacity > 0
+            enabled: face.takesTyping && face.musicOpened === 0 && face.pendingPerson < 0
+            others: face.others
+            unit: face.height * Tokens.lockPeopleShare
+            widest: face.width * Tokens.lockPeopleWidest
+            pending: face.pendingPerson
+            onPicked: uid => face.personPicked(uid)
+            onDismissed: field.take()
+            onTyped: text => field.takeTyped(text)
         }
     }
 }

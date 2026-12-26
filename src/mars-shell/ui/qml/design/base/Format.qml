@@ -293,6 +293,9 @@ QtObject {
             return `${shown.join(", ")} and ${others} ${others === 1 ? "other" : "others"}`
         return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`
     }
+    function personName(person: var): string {
+        return (person?.full_name || person?.name) ?? ""
+    }
     function failure(reply: var): string {
         return reply.msg ?? reply.code ?? ""
     }

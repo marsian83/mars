@@ -20,6 +20,17 @@ notification count, where a long reason is cut and the count never is; the field
 failures under it; music at the bottom; camera and microphone top right. The count is never who
 or what, and hides under Do Not Disturb.
 
+## Other people
+
+With two or more people who can sign in (`users/lock`), your name stands under the clock, the line
+moves down under it, and the others are at the foot (`LockPeople`): above the music's pill while
+music shows, and gone while its card is open. With one, nothing of this is made. A pick is
+`users.show`: that person's own desktop comes to the front with its own lock screen, and this one
+goes `behind` (the core's session module). From the pick on the typed password is cleared, the
+field takes nothing while the answer is awaited, and the fingerprint reader is let go, since the
+reader is the front person's. Typing here again, or 30 s with this desktop still in front (the
+other's never came), takes the reader back. Tab reaches them from the field, Escape goes back to it.
+
 ## Fingerprint
 
 `fingerprint.unlock` and `fingerprint.events` are followed only while the lock is held. The

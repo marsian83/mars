@@ -797,6 +797,7 @@ QtObject {
     readonly property real dockMinimizedAlpha: 0.5
     readonly property int dockLiveFps: 15
     readonly property real lockTravelMm: 36
+    readonly property int lockHandOverMs: 30000
     readonly property real lockFlickMmS: 100
     readonly property real lockCommitAt: 0.5
     readonly property real lockStretch: 0.06
@@ -807,7 +808,11 @@ QtObject {
     readonly property real lockClockMiddle: 0.418
     readonly property real lockDateTop: 0.238
     readonly property real lockDateShare: 0.0196
+    readonly property real lockNameTop: 0.576
+    readonly property real lockNameShare: 0.0225
+    readonly property real lockNameWidest: 0.5
     readonly property real lockLineTop: 0.6
+    readonly property real lockLineUnderName: 0.618
     readonly property real lockLineShare: 0.0142
     readonly property real lockLineWidest: 0.6
     readonly property real lockOwnTop: 0.034
@@ -818,6 +823,10 @@ QtObject {
     readonly property real lockFailureShare: 0.0169
     readonly property real lockRiseShare: 0.0124
     readonly property real lockMark: 0.0319
+    readonly property real lockPeopleShare: 0.0145
+    readonly property real lockPeopleBottom: 0.04
+    readonly property real lockPeopleWidest: 0.8
+    readonly property real lockPeopleAboveMusic: 0.02
     readonly property int lockCornerInset: 24
     readonly property int lockPreviewHeight: textSized(236)
     readonly property int lockPreviewClock: textSized(72)

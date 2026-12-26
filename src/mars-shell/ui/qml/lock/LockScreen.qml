@@ -19,6 +19,14 @@ QtObject {
     property int failures: 0
     property bool checking: false
     property bool fingerMatched: false
+    property int pendingPerson: -1
+    property int visit: 0
+    property bool handedOver: false
+    readonly property bool fingerUnlocks: held && !behind && !handedOver
+    readonly property bool leavable: !behind && pendingPerson < 0
+    readonly property bool behind: sessionTopic.data.behind === true
+    readonly property list<var> others: (usersTopic.data.others ?? []).filter(person => person.signs_in)
+    readonly property string who: usersTopic.data.me ? Format.personName(usersTopic.data.me) : ""
     readonly property bool fingerWaiting: unlockTopic.data.state === "waiting"
     readonly property bool fingerReading: fingerWaiting && unlockTopic.data.reading === true
     readonly property real stretchGive: 0.55
@@ -228,8 +236,14 @@ QtObject {
     }
 
     function check(password: string): void {
+        if (!leavable)
+            return
+        handedOver = false
+        const asked = visit
         checking = true
         Core.call("lock.check", { secret: password }, (ok, data) => {
+            if (asked !== visit)
+                return
             checking = false
             if (ok) {
                 leave()
@@ -238,6 +252,11 @@ QtObject {
             missed(data?.msg ?? qsTr("Authentication failed"))
             secret = ""
         })
+    }
+
+    function typed(text: string): void {
+        handedOver = false
+        secret = text
     }
 
     function turnCameraOff(): void {
@@ -258,6 +277,35 @@ QtObject {
         })
     }
 
+    function showPerson(uid: int): void {
+        if (pendingPerson >= 0 || checking || leaving)
+            return
+        pendingPerson = uid
+        failure = ""
+        secret = ""
+        const asked = visit
+        Core.call("users.show", { uid: uid }, (ok, reply) => {
+            Core.logged("lock: show another person's desktop")(ok, reply)
+            pendingPerson = -1
+            handedOver = ok && asked === visit && held
+            if (!ok)
+                failure = qsTr("That desktop couldn’t be shown")
+        })
+    }
+
+    function stay(): void {
+        visit += 1
+        checking = false
+        fingerMatched = false
+        secret = ""
+        failure = ""
+        handedOver = false
+        if (leaving && held) {
+            leaving = false
+            veiled = false
+        }
+    }
+
     function missed(message: string): void {
         failures += 1
         failure = qsTr("%1 (%2)").arg(message).arg(failures)
@@ -266,16 +314,25 @@ QtObject {
 
     onHeldChanged: {
         Shell.setShown("lock", held)
-        Shell.setShown("unlock", held)
         secret = ""
         failure = ""
         failures = 0
         checking = false
         fingerMatched = false
         privacyRefused = ""
+        pendingPerson = -1
+        handedOver = false
     }
+    onBehindChanged: if (behind) stay()
+    onFingerUnlocksChanged: Shell.setShown("unlock", fingerUnlocks)
     onBarTimeAwayChanged: Shell.setShown("lockveil", barTimeAway)
     onCompositorLockedChanged: if (compositorLocked && !held) lockNow()
+
+    property Timer handingOver: Timer {
+        interval: Tokens.lockHandOverMs
+        running: lock.handedOver
+        onTriggered: lock.handedOver = false
+    }
 
     property TextMetrics barDigits: TextMetrics {
         font.family: Tokens.fontText
@@ -308,10 +365,13 @@ QtObject {
     property Topic cameraTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("camera.in_use") >= 0 ? "camera.in_use" : "" }
     property Topic microphoneTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("audio.in_use") >= 0 ? "audio.in_use" : "" }
     property Topic captureTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("capture") >= 0 ? "capture" : "" }
-    property Topic unlockTopic: Topic { name: lock.held ? "fingerprint.unlock" : "" }
+    property Topic usersTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("users/*") >= 0 ? "users/lock" : "" }
+    property Topic unlockTopic: Topic { name: lock.fingerUnlocks ? "fingerprint.unlock" : "" }
     property Topic fingerEvents: Topic {
-        name: lock.held ? "fingerprint.events" : ""
+        name: lock.fingerUnlocks ? "fingerprint.events" : ""
         onEvent: (name, data) => {
+            if (!lock.leavable || !lock.fingerUnlocks)
+                return
             if (name === "fingerprint.matched") {
                 lock.fingerMatched = true
                 lock.leave()
@@ -347,6 +407,12 @@ QtObject {
                 fingerReading: lock.fingerReading
                 fingerMatched: lock.fingerMatched
                 music: surface.index === 0 && lock.musicPlaying
+                musicTop: nowBar.pillTop
+                musicOpened: nowBar.opened
+                others: lock.others
+                who: lock.who
+                pendingPerson: lock.pendingPerson
+                onPersonPicked: uid => lock.showPerson(uid)
                 cameraInUse: lock.cameraInUse
                 microphoneInUse: lock.microphoneInUse
                 microphoneMuted: lock.microphoneMuted
@@ -355,9 +421,10 @@ QtObject {
                 onCameraTurnedOff: lock.turnCameraOff()
                 onMicrophoneMuteAsked: lock.muteMicrophone()
                 onEntered: secret => lock.check(secret)
-                onEdited: typed => lock.secret = typed
+                onEdited: typed => lock.typed(typed)
 
                 LockNowBar {
+                    id: nowBar
                     active: face.music
                     width: surface.width
                     height: surface.height
@@ -410,6 +477,9 @@ QtObject {
                 wallpaper: lock.wallpaperTopic.data
                 notes: lock.notes
                 music: veil.index === 0 && lock.musicPlaying
+                musicTop: veilNowBar.pillTop
+                others: lock.others
+                who: lock.who
                 cameraInUse: lock.cameraInUse
                 microphoneInUse: lock.microphoneInUse
                 microphoneMuted: lock.microphoneMuted
@@ -423,6 +493,7 @@ QtObject {
                 Component.onDestruction: lock.veilGone(veilFace)
 
                 LockNowBar {
+                    id: veilNowBar
                     active: veilFace.music
                     width: veil.width
                     height: veil.height

@@ -6,9 +6,17 @@ Loader {
 
     readonly property real px: 1 / Screen.devicePixelRatio
     readonly property size canvas: Qt.size(1000, 900)
+    readonly property NowBar bar: (item as Feed)?.bar ?? null
+    readonly property real pillTop: bar ? (bar.pillBottom + bar.pillSize.height) * px : 0
+    readonly property real opened: bar?.opened ?? 0
 
-    sourceComponent: Item {
+    component Feed: Item {
+        required property NowBar bar
+    }
+
+    sourceComponent: Feed {
         id: feed
+        bar: nowBar
 
         property Topic nowTopic: Topic { name: "media.now" }
         property Topic lyricsTopic: Topic { name: "media.lyrics" }

@@ -5,6 +5,7 @@ FocusScope {
     id: field
 
     property bool checking: false
+    property bool closed: false
     required property real dot
     required property string secret
     readonly property alias text: textInput.text
@@ -23,6 +24,12 @@ FocusScope {
             textInput.text = secret
     }
     function take(): void { textInput.forceActiveFocus() }
+    function takeTyped(text: string): void {
+        take()
+        if (textInput.readOnly)
+            return
+        textInput.insert(textInput.cursorPosition, text)
+    }
 
     onSecretChanged: followSecret()
     Component.onCompleted: followSecret()
@@ -47,7 +54,7 @@ FocusScope {
         opacity: 0
         focus: true
         echoMode: TextInput.Password
-        readOnly: field.checking
+        readOnly: field.checking || field.closed
         onAccepted: if (text !== "") field.entered(text)
         onTextChanged: {
             typed.match()
