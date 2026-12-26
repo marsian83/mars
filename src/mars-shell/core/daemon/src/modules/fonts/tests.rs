@@ -16,7 +16,7 @@ use super::yours;
 use crate::modules::theme::settings_file::{self, FontChoice, FontsSetting};
 use crate::modules::theme::trial::SettingsFiles;
 
-const SYSTEM_FONT: &str = "/usr/share/fonts/OTF/Geist-Regular.otf";
+const FEW_EMOJI: &[u8] = include_bytes!("../../../tests/fixtures/emoji/few-emoji.ttf");
 
 const CATALOG_TOML: &str = r#"repo = "google/fonts"
 commit = "5bd87dfc525c8a0d1d8529d3684716e00c3fc59a"
@@ -80,6 +80,12 @@ fn folder_with_old_fonts(dir: &Path) -> PathBuf {
     )
     .unwrap();
     folder
+}
+
+fn font_in(dir: &Path) -> PathBuf {
+    let file = dir.join("few-emoji.ttf");
+    fs::write(&file, FEW_EMOJI).expect("the scratch folder accepts a font");
+    file
 }
 
 fn picked(file: &Path) -> Wanted {
@@ -175,24 +181,24 @@ fn the_repo_catalog_reads_with_its_defaults_first() {
 async fn a_picked_file_is_copied_in_beside_the_font_it_replaces() {
     let dir = scratch("picked");
     let folder = folder_with_old_fonts(&dir);
-    let installed = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
-        .await
-        .unwrap();
+    let file = font_in(&dir);
+    let installed = installed_with(&dir, &folder, picked(&file)).await.unwrap();
     let choice = FontChoice {
-        id: "file:Geist-Regular".into(),
-        family: "Geist".into(),
+        id: "file:few-emoji".into(),
+        family: "Few Emoji".into(),
     };
     assert_eq!(installed.choice.as_ref(), Some(&choice));
-    assert_eq!(installed.upright, Some(folder.join("Geist-Regular.otf")));
-    assert_eq!(names_in(&folder), ["Geist-Regular.otf", "Old[wght].ttf"]);
-    assert!(Path::new(SYSTEM_FONT).exists(), "copied, not moved");
+    assert_eq!(installed.upright, Some(folder.join("few-emoji.ttf")));
+    assert_eq!(names_in(&folder), ["Old[wght].ttf", "few-emoji.ttf"]);
+    assert_eq!(fs::read(&file).unwrap(), FEW_EMOJI, "copied, not moved");
+    assert_eq!(fs::read(folder.join("few-emoji.ttf")).unwrap(), FEW_EMOJI);
     let saved = settings_file::read_settings(&dir.join("config/settings.toml")).unwrap();
     assert_eq!(saved.fonts.text, Some(choice));
     assert_eq!(saved.fonts.code, None);
     let uprights = placed_uprights(&dir.join("fonts/mars"), &saved.fonts, &Catalog::default());
     assert_eq!(
         uprights.get(&FontKind::Text),
-        Some(&folder.join("Geist-Regular.otf"))
+        Some(&folder.join("few-emoji.ttf"))
     );
     fs::remove_dir_all(dir).unwrap();
 }
@@ -220,19 +226,23 @@ async fn a_file_that_isnt_a_font_changes_nothing() {
 async fn a_failed_download_changes_nothing() {
     let dir = scratch("download");
     let folder = folder_with_old_fonts(&dir);
+    let file = font_in(&dir);
     let unreachable = RemoteFile {
-        url: format!("file://{SYSTEM_FONT}"),
-        name: "Geist-Regular.otf".into(),
+        url: format!("file://{}", file.display()),
+        name: "few-emoji.ttf".into(),
     };
     let wanted = Wanted::Listed {
         choice: FontChoice {
-            id: "geist-copy".into(),
-            family: "Geist".into(),
+            id: "few-emoji".into(),
+            family: "Few Emoji".into(),
         },
         files: vec![unreachable],
     };
     let refused = installed_with(&dir, &folder, wanted).await;
-    assert_eq!(refused.unwrap_err().to_string(), "Couldn't download Geist");
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "Couldn't download Few Emoji"
+    );
     assert_eq!(
         names_in(&folder),
         [".Old-Italic[wght].ttf.incoming", "Old[wght].ttf"]
@@ -247,7 +257,7 @@ async fn a_settings_file_that_cant_be_written_leaves_the_fonts_as_they_were() {
     let folder = folder_with_old_fonts(&dir);
     fs::create_dir_all(dir.join("config")).unwrap();
     fs::write(dir.join("config/settings.toml"), "[fonts\n").unwrap();
-    let refused = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT))).await;
+    let refused = installed_with(&dir, &folder, picked(&font_in(&dir))).await;
     assert!(matches!(refused, Err(InstallError::Settings(_))));
     assert_eq!(
         names_in(&folder),
@@ -322,24 +332,26 @@ fn a_catalog_font_is_found_by_its_upright_file_once_placed() {
 async fn a_font_kept_twice_is_one_copy_listed_first() {
     let dir = scratch("kept");
     let folder = dir.join("yours/text");
+    let file = font_in(&dir);
     let other = dir.join("Other.otf");
-    fs::copy(SYSTEM_FONT, &other).unwrap();
+    fs::copy(&file, &other).unwrap();
     fs::OpenOptions::new()
         .append(true)
         .open(&other)
         .unwrap()
-        .set_len(fs::metadata(SYSTEM_FONT).unwrap().len() + 4)
+        .set_len(fs::metadata(&file).unwrap().len() + 4)
         .unwrap();
-    let first = yours::kept(&folder, Path::new(SYSTEM_FONT)).await.unwrap();
+    let first = yours::kept(&folder, &file).await.unwrap();
     let second = yours::kept(&folder, &other).await.unwrap();
     filetime_back(&second);
-    let again = yours::kept(&folder, Path::new(SYSTEM_FONT)).await.unwrap();
+    let again = yours::kept(&folder, &file).await.unwrap();
     assert_eq!(first, again);
     assert_eq!(names_in(&folder).len(), 2);
     let listed = yours::listed(folder.clone()).await;
     let files: Vec<&Path> = listed.iter().map(|font| font.file.as_path()).collect();
     assert_eq!(files, [first.as_path(), second.as_path()]);
-    assert_eq!(listed[0].family, "Geist");
+    assert_eq!(listed[0].family, "Few Emoji");
+    assert_eq!(listed[1].family, "Few Emoji");
     assert_eq!(listed[0].id, yours::id_of(&first));
     fs::remove_dir_all(dir).unwrap();
 }
@@ -376,7 +388,7 @@ async fn a_file_that_isnt_a_font_is_not_kept() {
 async fn going_back_to_a_font_leaves_its_file_untouched() {
     let dir = scratch("going-back");
     let folder = folder_with_old_fonts(&dir);
-    let first = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
+    let first = installed_with(&dir, &folder, picked(&font_in(&dir)))
         .await
         .unwrap();
     let file = first.upright.unwrap();
@@ -384,12 +396,12 @@ async fn going_back_to_a_font_leaves_its_file_untouched() {
     installed_with(&dir, &folder, Wanted::Default)
         .await
         .unwrap();
-    let again = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
+    let again = installed_with(&dir, &folder, picked(&font_in(&dir)))
         .await
         .unwrap();
     assert_eq!(again.upright.as_ref(), Some(&file));
     assert_eq!(fs::metadata(&file).unwrap().ino(), inode);
-    assert_eq!(names_in(&folder), ["Geist-Regular.otf", "Old[wght].ttf"]);
+    assert_eq!(names_in(&folder), ["Old[wght].ttf", "few-emoji.ttf"]);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -397,11 +409,11 @@ async fn going_back_to_a_font_leaves_its_file_untouched() {
 async fn another_file_of_the_same_family_goes_at_once() {
     let dir = scratch("namesake");
     let folder = folder_with_old_fonts(&dir);
-    fs::copy(SYSTEM_FONT, folder.join("Geist-Before.otf")).unwrap();
-    installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
+    fs::copy(font_in(&dir), folder.join("Geist-Before.otf")).unwrap();
+    installed_with(&dir, &folder, picked(&font_in(&dir)))
         .await
         .unwrap();
-    assert_eq!(names_in(&folder), ["Geist-Regular.otf", "Old[wght].ttf"]);
+    assert_eq!(names_in(&folder), ["Old[wght].ttf", "few-emoji.ttf"]);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -409,7 +421,7 @@ async fn another_file_of_the_same_family_goes_at_once() {
 async fn a_login_removes_every_font_but_the_one_in_use() {
     let dir = scratch("login");
     let folder = folder_with_old_fonts(&dir);
-    let installed = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
+    let installed = installed_with(&dir, &folder, picked(&font_in(&dir)))
         .await
         .unwrap();
     let setting = FontsSetting {
@@ -422,7 +434,7 @@ async fn a_login_removes_every_font_but_the_one_in_use() {
     let upright = uprights.get(&FontKind::Text).map(PathBuf::as_path);
     let in_use = names_in_use(FontKind::Text, &setting, &catalog, upright).unwrap();
     assert_eq!(replaced::all_removed(&folder, &in_use).await, 1);
-    assert_eq!(names_in(&folder), ["Geist-Regular.otf"]);
+    assert_eq!(names_in(&folder), ["few-emoji.ttf"]);
     assert_eq!(replaced::all_removed(&folder, &in_use).await, 0);
     fs::remove_dir_all(dir).unwrap();
 }

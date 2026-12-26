@@ -8,9 +8,6 @@ use std::path::PathBuf;
 use std::process;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
@@ -22,14 +19,13 @@ use super::eventually;
 use super::remove_dir_if_present;
 
 const SIGNATURE: &str = "DESK";
-const EVENT_POLL: Duration = Duration::from_millis(10);
 const HYPR_LISTENS_WITHIN: Duration = Duration::from_secs(3);
 
 pub struct Desk {
     pub root: PathBuf,
     window: Arc<Mutex<Value>>,
-    events: mpsc::Sender<String>,
-    hypr_listens: Arc<AtomicBool>,
+    events: UnixListener,
+    client: Mutex<Option<UnixStream>>,
 }
 
 #[must_use]
@@ -65,32 +61,11 @@ impl Desk {
         });
         let listening = UnixListener::bind(hypr.join(".socket2.sock")).unwrap();
         listening.set_nonblocking(true).unwrap();
-        let (events, sent) = mpsc::channel::<String>();
-        let hypr_listens = Arc::new(AtomicBool::new(false));
-        let heard = Arc::clone(&hypr_listens);
-        thread::spawn(move || {
-            let mut listener: Option<UnixStream> = None;
-            loop {
-                if let Ok((stream, _)) = listening.accept() {
-                    listener = Some(stream);
-                    heard.store(true, Ordering::SeqCst);
-                }
-                match sent.recv_timeout(EVENT_POLL) {
-                    Ok(event) => {
-                        if let Some(stream) = listener.as_mut() {
-                            stream.write_all(event.as_bytes()).ok();
-                        }
-                    }
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                }
-            }
-        });
         Desk {
             root,
             window,
-            events,
-            hypr_listens,
+            events: listening,
+            client: Mutex::new(None),
         }
     }
 
@@ -113,12 +88,15 @@ impl Desk {
 
     pub fn focus(&self, window: Value) {
         *self.window.lock().unwrap() = window;
+        let mut client = self.client.lock().unwrap();
         eventually(HYPR_LISTENS_WITHIN, || {
-            self.hypr_listens.load(Ordering::SeqCst)
+            while let Ok((stream, _)) = self.events.accept() {
+                *client = Some(stream);
+            }
+            client
+                .as_mut()
+                .is_some_and(|stream| stream.write_all(b"activewindow>>class,title\n").is_ok())
         });
-        self.events
-            .send("activewindow>>class,title\n".into())
-            .unwrap();
     }
 
     #[must_use]

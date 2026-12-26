@@ -265,7 +265,8 @@ folder is a `Scratch` that removes itself when dropped; a test binds it before i
 core, so the core, which keeps writing its state dir, has stopped by then. Fn+F11 is played by
 writing the profile file, which a recorded tree has watched by inotify; write access is taken
 away with mode 0444 on that file. The writes test adds `cpu0`, `cpu1` and a `cpufreq` folder
-with energy preferences (only `cpuN` count) and plays unplugging with `ADP1/online`. The guard test starts a dev core that may act
+with energy preferences (only `cpuN` count). Writing `ADP1/online` sends no uevent, so wait for
+the daemon to restore the battery's Quiet mode before choosing Balanced. The guard test starts a dev core that may act
 (`--allow power`) with a state dir outside its scratch dir and expects exit code 2; an
 observing core, or the core's own scratch dir, starts. Whether the details are open is saved to
 power.json only by a core that may act; in observe mode it stays in memory.

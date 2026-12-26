@@ -152,6 +152,7 @@ fn picks_a_mode_and_remembers_it_for_its_power_source(c: &mut Client, root: &Pat
     );
     assert_eq!(saved_state(state)["charger_profile"], "low-power");
     fs::write(root.join(ADAPTER_ONLINE), "0\n").unwrap();
+    eventually(NEXT_DAEMON_TICK, || file(root, PROFILE).trim() == "quiet");
     c.call("power.mode", json!({"name": "balanced"}))
         .unwrap()
         .unwrap();
@@ -160,6 +161,7 @@ fn picks_a_mode_and_remembers_it_for_its_power_source(c: &mut Client, root: &Pat
         "balanced",
         "on battery: remembered"
     );
+    assert_eq!(saved_state(state)["charger_profile"], "low-power");
     assert_eq!(
         fs::read_to_string(energy_preference(root, "cpu0")).unwrap(),
         "balance_power",

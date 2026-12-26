@@ -51,7 +51,8 @@ new follower's first rows are never an empty stand-in; gvfs shares join when `gi
   step stops the rest.
 - `DeviceBusy` comes back as `busy` with `detail.apps`: command names of the user's own
   processes whose cwd or an open fd is under one of the mounts (`/proc`, 200 ms budget;
-  `readlink` only, never a stat on the target).
+  `readlink` only, never a stat on the target). The test points its process list at the real
+  `/proc/PID` of its child so other processes cannot spend the scan budget.
 
 ## Network shares: a helper in a child
 

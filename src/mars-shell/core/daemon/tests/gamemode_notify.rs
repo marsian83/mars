@@ -48,6 +48,7 @@ impl Table {
         let path = format!("{}:{}", bin.display(), env::var("PATH").unwrap_or_default());
         let state = desk.root.join("state");
         let prefix = desk.root.join("prefix");
+        fs::create_dir_all(desk.root.join("var/lib/pacman/local")).unwrap();
         let sounds = prefix.join("share/mars/theme/sounds");
         fs::create_dir_all(&sounds).unwrap();
         fs::write(sounds.join("mars-belen.toml"), MARS_SOUNDS).unwrap();
@@ -56,6 +57,8 @@ impl Table {
             &[],
             &[
                 ("MARS_PREFIX", prefix.to_str().unwrap()),
+                ("MARS_SYSROOT", desk.root.to_str().unwrap()),
+                ("MARS_STORE_PACMAN_DB", ""),
                 ("DBUS_SESSION_BUS_ADDRESS", bus.address.as_str()),
                 ("XDG_STATE_HOME", state.to_str().unwrap()),
                 ("PATH", path.as_str()),
@@ -63,6 +66,7 @@ impl Table {
         );
         eventually(SOON, || snap(&core.socket(), "notify")["server"] == "owned");
         eventually(SOON, || snap(&core.socket(), "gamemode")["on"] == false);
+        assert_eq!(snap(&core.socket(), "gamemode")["steam_installed"], false);
         Table {
             desk,
             _bus: bus,

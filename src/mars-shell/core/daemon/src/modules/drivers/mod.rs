@@ -245,7 +245,8 @@ impl TrialNotice {
         }
         match self.change(state.trial.as_ref(), stage) {
             Some(NoticeChange::Post(note)) => {
-                if !ctx.hub.tell("notify", "notify.post", note) {
+                let sent = ctx.hub.tell("notify", "notify.post", note);
+                if !sent {
                     log::warn!("drivers: a driver trial waits, and notify isn't running");
                 }
             }

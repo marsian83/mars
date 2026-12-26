@@ -295,11 +295,9 @@ fn apps_in<R: BufRead>(source: R) -> Result<Vec<Component>, AppstreamError> {
                     inside.enter(&start)?;
                 }
             }
-            Event::Empty(start) => {
-                if attribute(&start, "xml:lang")?.is_none() {
-                    inside.enter(&start)?;
-                    inside.leave();
-                }
+            Event::Empty(start) if attribute(&start, "xml:lang")?.is_none() => {
+                inside.enter(&start)?;
+                inside.leave();
             }
             Event::Text(text) if inside.collecting.is_some() => {
                 inside.text.push_str(&text.unescape()?);
