@@ -4340,13 +4340,15 @@ State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_
 ### 3.25c `users`
 Settings > Users through accounts-daemon (modules/users/CONTEXT.md). Nothing runs while no
 `users/*` topic is followed.
-- State `users/all {me: {uid, name, full_name, picture, home, admin, last_sign_in}, others: [same], unavailable?: s}`:
+- State `users/all {me: {uid, name, full_name, picture, home, admin, signs_in, last_sign_in}, others: [same], first: uid|null, unavailable?: s}`:
   `name` the user name, `picture` accounts-daemon's copy of the picture (a path, "" when none;
   the path stays the same when the picture changes), `home` the home folder, `admin` account type Administrator. `last_sign_in` is Unix
-  seconds, null when the sign-in log has none.
+  seconds, null when the sign-in log has none. `signs_in`: a person's account that isn't locked and
+  has a login shell. `first`: whose lock screen the computer starts with, null for whoever used it last.
   `others` are the other non-system accounts by user name. Read on open and again on each
   change accounts-daemon signals while followed. Without accounts-daemon: `me` null,
   `unavailable` its error.
+- State `users/lock`: the same for the lock screen; `me` null and `others` empty with only one person.
 - Every command below is acting (`denied` on a dev core) and has no timeout (a polkit ask can
   wait). A dismissed or refused ask is `denied`; accounts-daemon's other errors `failed`.
 - `users.set_name {name}` → `{}`: your full name (trimmed).
@@ -4358,13 +4360,17 @@ Settings > Users through accounts-daemon (modules/users/CONTEXT.md). Nothing run
   `wrong_password` when PAM says `old` is wrong, `refused` with passwd's reason ("BAD PASSWORD: …"), `bad_request` for an empty `new`.
 - `users.add {full_name, name, password, admin}` → `{name}`: `name` must match
   `^[a-z_][a-z0-9_-]{0,31}$` (`bad_request`); the password is hashed (yescrypt) in core. If
-  the password can't be set, the new account is removed again and the answer is `failed`.
+  the password can't be set, the new account is removed again and the answer is `failed`. `refused`
+  for a name in use, or a home folder already there that isn't one kept for that name.
 - `users.set_password {uid, password}` → `{}`: a new password for someone who forgot theirs,
   hashed in core. What their old one locked (the login keyring) stays locked.
 - `users.remove {uid, delete_files?}` → `{}`: the home folder stays unless `delete_files` is true.
   `refused` while they are signed in, or when the folder to delete isn't only theirs.
 - `users.set_admin {uid, on}` → `{}`.
-- `set_password`, `remove` and `set_admin` are for others only: your own uid, or leaving no administrator, is
+- `users.show {uid}` → `{}`: that person's desktop to the front, started if they aren't signed in.
+  Only while your own is in front and locked; `failed` otherwise. Theirs shows its lock screen.
+- `users.set_first {uid: u|null}` → `{}`: `first`, for an administrator's password.
+- `show`, `set_password`, `remove` and `set_admin` are for others only: your own uid, or leaving no administrator, is
   `refused`; an unknown uid `not_found`. `remove` and `set_admin` run one at a time, each checking
   right before its call.
 - The passwords never reach a topic, a reply, an error or the log (cmdlog redacts them).

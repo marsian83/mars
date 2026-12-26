@@ -9,15 +9,14 @@ use zbus::{Connection, MatchRule, MessageStream};
 
 use crate::util::bus_call::{self, Call, CallError, Target};
 use crate::util::bus_json::json_of;
+use crate::util::login_session::{LOGIND, LOGIND_PATH, MANAGER};
 use crate::util::objmgr;
+use crate::util::people::signs_in;
 
 const SERVICE: &str = "org.freedesktop.Accounts";
 const PATH: &str = "/org/freedesktop/Accounts";
 const ACCOUNTS: &str = "org.freedesktop.Accounts";
 const USER: &str = "org.freedesktop.Accounts.User";
-const LOGIND: &str = "org.freedesktop.login1";
-const LOGIND_PATH: &str = "/org/freedesktop/login1";
-const LOGIND_MANAGER: &str = "org.freedesktop.login1.Manager";
 const LOGIND_USER: &str = "org.freedesktop.login1.User";
 const SIGNED_IN: [&str; 2] = ["online", "active"];
 const STANDARD: i32 = 0;
@@ -39,6 +38,7 @@ pub(super) struct Person {
     pub picture: String,
     pub home: String,
     pub admin: bool,
+    pub signs_in: bool,
     pub last_sign_in: Option<i64>,
 }
 
@@ -47,14 +47,18 @@ impl Person {
         if field(properties, "SystemAccount").as_bool() == Some(true) {
             return None;
         }
+        let uid = u32::try_from(field(properties, "Uid").as_u64()?).ok()?;
+        let locked = field(properties, "Locked").as_bool() == Some(true);
+        let name = field(properties, "UserName").as_str()?.to_string();
         Some(Person {
             path: path.to_string(),
-            uid: u32::try_from(field(properties, "Uid").as_u64()?).ok()?,
-            name: field(properties, "UserName").as_str()?.to_string(),
+            uid,
             full_name: text(properties, "RealName"),
             picture: text(properties, "IconFile"),
             home: text(properties, "HomeDirectory"),
             admin: field(properties, "AccountType").as_i64() == Some(i64::from(ADMINISTRATOR)),
+            signs_in: !locked && signs_in(&name, uid, &text(properties, "Shell")),
+            name,
             last_sign_in: field(properties, "LoginTime")
                 .as_i64()
                 .filter(|&seconds| seconds > 0),
@@ -69,8 +73,17 @@ impl Person {
             "picture": self.picture,
             "home": self.home,
             "admin": self.admin,
+            "signs_in": self.signs_in,
             "last_sign_in": self.last_sign_in,
         })
+    }
+
+    fn json_for_others(&self) -> Value {
+        let mut value = self.json();
+        if Path::new(&self.picture).starts_with(&self.home) {
+            value["picture"] = json!("");
+        }
+        value
     }
 }
 
@@ -94,8 +107,22 @@ pub(super) struct People {
 
 impl People {
     pub(super) fn json(&self) -> Value {
-        let others: Vec<Value> = self.others.iter().map(Person::json).collect();
+        let others: Vec<Value> = self.others.iter().map(Person::json_for_others).collect();
         json!({"me": self.me.json(), "others": others})
+    }
+
+    pub(super) fn person(&self, uid: u32) -> Option<&Person> {
+        if self.me.uid == uid {
+            return Some(&self.me);
+        }
+        self.other(uid)
+    }
+
+    pub(super) fn named(&self, name: &str) -> Option<&Person> {
+        self.others
+            .iter()
+            .chain([&self.me])
+            .find(|person| person.name == name)
     }
 
     pub(super) fn other(&self, uid: u32) -> Option<&Person> {
@@ -194,19 +221,8 @@ impl Accounts {
             .await
     }
 
-    pub(super) async fn create(&self, account: &NewAccount<'_>) -> Result<String, CallError> {
-        let body = (account.name, account.full_name, account_type(account.admin));
-        let path: OwnedObjectPath = self.ask(PATH, ACCOUNTS, "CreateUser", &body).await?;
-        Ok(path.to_string())
-    }
-
-    pub(super) async fn remove(&self, person: &Person, home: HomeFolder) -> Result<(), CallError> {
-        let body = (i64::from(person.uid), home == HomeFolder::Deleted);
-        self.ask(PATH, ACCOUNTS, "DeleteUser", &body).await
-    }
-
     pub(super) async fn signed_in(&self, person: &Person) -> Result<bool, CallError> {
-        let manager = logind(LOGIND_PATH, LOGIND_MANAGER);
+        let manager = logind(LOGIND_PATH, MANAGER);
         let users: Vec<LogindUser> = self.within(manager, "ListUsers", &(), READ_WITHIN).await?;
         let Some((_, _, path)) = users.iter().find(|(uid, _, _)| *uid == person.uid) else {
             return Ok(false);
@@ -216,15 +232,6 @@ impl Accounts {
             .within(user, "GetAll", &(LOGIND_USER,), READ_WITHIN)
             .await?;
         Ok(SIGNED_IN.contains(&text(&properties, "State").as_str()))
-    }
-
-    pub(super) async fn remove_made(&self, path: &str) -> Result<(), CallError> {
-        let made = self.person(path).await?.ok_or_else(|| {
-            CallError::Bus(zbus::Error::Failure(
-                "the new account reads as a system account".into(),
-            ))
-        })?;
-        self.remove(&made, HomeFolder::Kept).await
     }
 
     pub(super) async fn changes(&self) -> zbus::Result<MessageStream> {
@@ -339,6 +346,7 @@ mod tests {
             picture: String::new(),
             home: home.to_string(),
             admin: false,
+            signs_in: true,
             last_sign_in: None,
         }
     }
@@ -362,5 +370,25 @@ mod tests {
                 "{home}"
             );
         }
+    }
+
+    #[test]
+    fn a_picture_in_someone_elses_private_home_is_no_picture() {
+        let pictured = |uid, home: &str, picture: &str| Person {
+            picture: picture.to_string(),
+            ..person(uid, home)
+        };
+        let icons = "/var/lib/AccountsService/icons/charlie";
+        let shown = People {
+            me: pictured(1000, "/home/alice", "/home/alice/.face"),
+            others: vec![
+                pictured(1001, "/home/bob", "/home/bob/.face"),
+                pictured(1002, "/home/charlie", icons),
+            ],
+        }
+        .json();
+        assert_eq!(shown["me"]["picture"], "/home/alice/.face");
+        assert_eq!(shown["others"][0]["picture"], "");
+        assert_eq!(shown["others"][1]["picture"], icons);
     }
 }

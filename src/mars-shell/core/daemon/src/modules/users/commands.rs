@@ -10,6 +10,8 @@ use super::accounts::{Accounts, HomeFolder, NewAccount, People, Person};
 use super::crypt;
 use super::password::{self, NewPassword, PasswordError};
 use super::picture;
+use super::root_half;
+use super::root_half::FirstDesktop;
 use super::secret::Secret;
 use crate::hub::Hub;
 use crate::mailbox::{Cmd, CmdError};
@@ -39,7 +41,9 @@ pub(super) async fn answer(hub: Hub, accounts: Accounts, admin_turn: Arc<Mutex<(
         "users.set_picture" => set_picture(&hub, &accounts, &args).await,
         "users.password" => change_password(&mut args).await,
         "users.set_password" => set_password(&accounts, &mut args).await,
-        "users.add" => add(&accounts, &mut args).await,
+        "users.add" => add(&mut args).await,
+        "users.show" => show(&accounts, &args).await,
+        "users.set_first" => set_first(&accounts, &args).await,
         "users.remove" => {
             let _turn = admin_turn.lock().await;
             remove(&accounts, &args).await
@@ -179,7 +183,7 @@ async fn set_password(accounts: &Accounts, args: &mut Value) -> Result<Value, Cm
     Ok(json!({}))
 }
 
-async fn add(accounts: &Accounts, args: &mut Value) -> Result<Value, CmdError> {
+async fn add(args: &mut Value) -> Result<Value, CmdError> {
     let hashed = hashed_password(args).await?;
     let name = text_arg(args, "name")?;
     if !is_user_name(name) {
@@ -195,19 +199,7 @@ async fn add(accounts: &Accounts, args: &mut Value) -> Result<Value, CmdError> {
             .and_then(Value::as_bool)
             .unwrap_or_default(),
     };
-    let path = accounts
-        .create(&account)
-        .await
-        .map_err(|error| CmdError::from(&error))?;
-    if let Err(error) = accounts.set_password(&path, &hashed).await {
-        let message = match accounts.remove_made(&path).await {
-            Ok(()) => format!("{name} wasn't added: its password couldn't be set: {error}"),
-            Err(left) => format!(
-                "{name} was made without a password ({error}), and removing it failed: {left}"
-            ),
-        };
-        return Err(CmdError::new(FAILED, message));
-    }
+    root_half::add(&account, &hashed).await?;
     Ok(json!({"name": name}))
 }
 
@@ -218,29 +210,46 @@ async fn remove(accounts: &Accounts, args: &Value) -> Result<Value, CmdError> {
         .map_err(|error| CmdError::from(&error))?;
     let person = other_person(&people, args)?;
     if person.admin && people.administrators() == 1 {
-        return Err(CmdError::new(
-            REFUSED,
-            "The last administrator can't be removed".into(),
-        ));
+        return Err(CmdError::new(REFUSED, root_half::LAST_ADMINISTRATOR.into()));
     }
     let signed_in = accounts
         .signed_in(person)
         .await
         .map_err(|error| CmdError::from(&error))?;
     if signed_in {
-        return Err(CmdError::new(
-            REFUSED,
-            format!("{} is signed in. They have to sign out first", person.name),
-        ));
+        return Err(CmdError::new(REFUSED, root_half::signed_in(&person.name)));
     }
     let home = home_folder(args);
     if home == HomeFolder::Deleted {
         check_home_is_theirs(&people, person).await?;
     }
-    accounts
-        .remove(person, home)
+    root_half::remove(&person.name, home).await?;
+    Ok(json!({}))
+}
+
+async fn show(accounts: &Accounts, args: &Value) -> Result<Value, CmdError> {
+    let people = accounts
+        .people()
         .await
         .map_err(|error| CmdError::from(&error))?;
+    let person = other_person(&people, args)?;
+    root_half::show(&person.name).await?;
+    Ok(json!({}))
+}
+
+async fn set_first(accounts: &Accounts, args: &Value) -> Result<Value, CmdError> {
+    let first = if args.get("uid").is_some_and(Value::is_null) {
+        FirstDesktop::LastUsed
+    } else {
+        let uid = uid_arg(args)?;
+        let people = accounts
+            .people()
+            .await
+            .map_err(|error| CmdError::from(&error))?;
+        let person = people.person(uid).ok_or_else(|| no_account(uid))?;
+        FirstDesktop::Of(person.name.clone())
+    };
+    root_half::choose_first(&first).await?;
     Ok(json!({}))
 }
 
@@ -299,17 +308,22 @@ fn home_folder(args: &Value) -> HomeFolder {
 }
 
 fn other_person<'a>(people: &'a People, args: &Value) -> Result<&'a Person, CmdError> {
-    let uid = args
-        .get("uid")
-        .and_then(Value::as_u64)
-        .and_then(|uid| u32::try_from(uid).ok())
-        .ok_or_else(|| CmdError::bad_request("a uid is needed".into()))?;
+    let uid = uid_arg(args)?;
     if uid == people.me.uid {
         return Err(CmdError::new(REFUSED, "That's your own account".into()));
     }
-    people
-        .other(uid)
-        .ok_or_else(|| CmdError::not_found(format!("no account with uid {uid}")))
+    people.other(uid).ok_or_else(|| no_account(uid))
+}
+
+fn uid_arg(args: &Value) -> Result<u32, CmdError> {
+    args.get("uid")
+        .and_then(Value::as_u64)
+        .and_then(|uid| u32::try_from(uid).ok())
+        .ok_or_else(|| CmdError::bad_request("a uid is needed".into()))
+}
+
+fn no_account(uid: u32) -> CmdError {
+    CmdError::not_found(format!("no account with uid {uid}"))
 }
 
 fn is_user_name(name: &str) -> bool {
