@@ -123,8 +123,9 @@ test's own write.
 
 `Desk` is a fake Hyprland with one window in focus, which a test moves: the request socket
 answers `j/activewindow` with it (and `[]` to everything else), the event socket says
-`activewindow>>` when it changes. `focus` waits until core listens for events, or the event
-would be lost. A core from `desk.core` has its own config folder, and a system bus address
+`activewindow>>` when it changes. `focus` sends on the newest connection and waits for a
+successful write. After a restart a previous listener may have gone away before the new
+core connects. A core from `desk.core` has its own config folder, and a system bus address
 where nothing listens, so no test takes an idle inhibitor from the real logind. The game
 window is known by its class (`steam_app_70`); the other way a game is known, its process's
 ancestry, is unit-tested over a made-up `/proc` (`MARS_SYSROOT`).
@@ -161,11 +162,11 @@ would make a test wait that long.
 ## gamemode_notify.rs, gamemode_clicks.rs
 
 Core runs `hypr,gamemode` plus the follower on a `Desk`; focus moves onto a Steam game and off
-it. The notify core is on a private session bus (its own name, never the real server), with
-`XDG_STATE_HOME` in the desk, so the test can see that no DND file is written, and a fake
-`pw-play` first on PATH, which is how a note's sound is seen (`sounds` plays through it, from
-the repo's freedesktop catalog copied into the core's `MARS_PREFIX`). Notes
-are posted with `notify.post`. The clicks core is given a generated WAV; the sound thread
+it. The notify core has a private session bus and an empty pacman database under `MARS_SYSROOT`.
+Otherwise a host with Steam but no GE-Proton adds an offer to the toasts being counted.
+`XDG_STATE_HOME` is in the desk so the test can check no DND file appeared. A fake `pw-play`
+logs each sound from the Mars · Belén catalog in `MARS_PREFIX`. Notes are posted with
+`notify.post`. The clicks core is given a generated WAV. The sound thread
 (named `clicks`) is there once chosen, gone during a game, and back after it with no second
 `clicks.set`. That thread waits in the desk's Hyprland folder for the mars-clicks plugin, which
 never comes: no press is played.
@@ -300,6 +301,13 @@ the core fetch from it with `MARS_CORE_COVER_URLS`; curl is the real one.
 
 `Bus::core` waits for `notify {server: owned}`: the socket answers before the bus name is
 taken, and a slow (debug) build lost that race.
+
+## pointer.rs
+
+The icon folders and Hyprland socket are private, and `gsettings` only logs. The archives
+and generated themes use real `bsdtar` and `hyprcursor-util`. The one-pixel theme has only
+`left_ptr`, so the hand and text previews must fall back to the arrow. A second test
+changes a hand in place. The window-close test holds the packer until Settings exits.
 
 ## sounds_files.rs
 

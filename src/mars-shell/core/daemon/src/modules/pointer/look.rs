@@ -9,6 +9,12 @@ pub(super) const INSTALL_PREFIX: &str = "mars-pointer-";
 const INSTALL_HASH_DIGITS: usize = 8;
 const BUILDER_REVISION: u32 = 2;
 
+pub(super) fn generated_name(name: &str) -> bool {
+    name.strip_prefix(INSTALL_PREFIX).is_some_and(|suffix| {
+        suffix.len() == INSTALL_HASH_DIGITS && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Look {
     pub theme: PointerTheme,

@@ -16,6 +16,7 @@ FocusScope {
     property int retries: 0
     readonly property int firstRetryMs: 5000
     readonly property int longestRetryMs: 300000
+    property bool preparingTrial: false
     property real reach: 0
     property var lastSent: ({})
     readonly property int revealWaitMs: 1500

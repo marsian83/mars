@@ -513,8 +513,12 @@ _Avoid_: cursor, mouse cursor
 
 **Pointer theme**:
 A named set of pointer shapes drawn by one author, such as Bibata Modern Classic (the default)
-or another named theme. Settings > Pointer lists the ones Mars offers; the default comes first.
+or another named theme. Settings > Pointer lists the ones Mars offers first, then installed themes.
 _Avoid_: cursor theme, pointer style, cursor set
+
+**Installed themes**:
+Pointer themes found in the user's or the system's icon folders, plus themes kept through
+Install from file. A theme from a file is tried until Save keeps it or Cancel drops it.
 
 **Custom colours**:
 A fill and an outline the user picks for a pointer theme whose drawings can be recoloured, in

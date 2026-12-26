@@ -100,11 +100,32 @@ impl Module for Theme {
                             shown.reread(&ctx, source.as_deref(), &files).await;
                         }
                     }
-                    () = settings_window.left_over() => parts.setting(&mut shown, &mut tasks).drop_left_over_trial().await,
-                    cmd = ctx.cmd() => handle(parts.setting(&mut shown, &mut tasks), cmd).await,
+                    next = Request::next(&ctx, &mut settings_window) => next.handle(parts.setting(&mut shown, &mut tasks)).await,
                 }
             }
         })
+    }
+}
+
+enum Request {
+    Cleanup,
+    Command(Cmd),
+}
+
+impl Request {
+    async fn next(ctx: &Ctx, window: &mut SettingsWindow) -> Self {
+        tokio::select! {
+            biased;
+            () = window.left_over() => Self::Cleanup,
+            cmd = ctx.cmd() => Self::Command(cmd),
+        }
+    }
+
+    async fn handle(self, mut setting: Setting<'_>) {
+        match self {
+            Self::Cleanup => setting.drop_left_over_trial().await,
+            Self::Command(cmd) => handle_command(setting, cmd).await,
+        }
     }
 }
 
@@ -146,7 +167,7 @@ impl<'run> SettingParts<'run> {
     }
 }
 
-async fn handle(setting: Setting<'_>, cmd: Cmd) {
+async fn handle_command(setting: Setting<'_>, cmd: Cmd) {
     match cmd.verb.as_str() {
         "theme.set" => setting.set(cmd, Mode::Save).await,
         "theme.try" => setting.set(cmd, Mode::Try).await,

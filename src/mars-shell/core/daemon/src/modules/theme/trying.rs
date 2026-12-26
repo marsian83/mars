@@ -53,6 +53,11 @@ impl Setting<'_> {
 
     pub(super) async fn reverted(&mut self) -> Result<(), CmdError> {
         self.ctx.acting()?;
+        if let Ok(Err(error)) = self.ctx.hub.ask("pointer.cancel", json!({})).await
+            && error.code != "unknown"
+        {
+            log::warn!("cancelling a pending pointer choice: {}", error.msg);
+        }
         let files = self.files.clone();
         let Some(tried) = blocking(move || files.trial_ended()).await? else {
             return Ok(());
@@ -75,7 +80,12 @@ impl Setting<'_> {
     }
 
     pub(super) async fn drop_left_over_trial(&mut self) {
-        if !self.files.trying() {
+        let preparing = self
+            .ctx
+            .hub
+            .get("pointer")
+            .is_some_and(|state| state["importing"] == true || !state["busy"].is_null());
+        if !preparing && !self.files.trying() {
             return;
         }
         log::info!(

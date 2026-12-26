@@ -5,7 +5,8 @@ Item {
     id: section
 
     required property var scheme
-    required property string accentRole
+    required property string accentName
+    required property var renderedColors
     required property list<string> colours
     required property var wallpaper
     required property bool recolour
@@ -99,7 +100,7 @@ Item {
         comparing: section.comparing
         before: "Saved"
         after: "Now"
-        caption: section.scheme ? section.scheme.name + (section.accentRole !== "" ? ` · ${section.accentRole.replace("_", " ")} accent` : "") : ""
+        caption: section.scheme ? section.scheme.name + (section.accentName !== "" ? ` · ${section.accentName} accent` : "") : ""
         PreviewScreen {
             id: desk
             width: section.sceneWidth
@@ -111,6 +112,7 @@ Item {
             strength: section.strength
             panel: section.panel
             scheme: section.scheme
+            renderedColors: section.renderedColors
         }
         savedScene: SavedLook {
             width: section.sceneWidth
@@ -126,7 +128,8 @@ Item {
                 colours: section.savedTheme.palette ?? [],
                 strength: section.savedWallpaper.strength ?? Tokens.recolourStrength,
                 panel: section.panel,
-                scheme: section.savedScheme
+                scheme: section.savedScheme,
+                renderedColors: section.savedTheme.colors
             }
         }
     }

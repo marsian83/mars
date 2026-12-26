@@ -2,14 +2,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::look::INSTALL_PREFIX;
+use super::look;
 
 const HIDDEN: &str = ".";
 const NAME_END: char = '.';
 
 pub(super) fn installed_swept(icons: &Path, kept: &[String]) -> io::Result<Vec<PathBuf>> {
     removed_where(icons, |name| {
-        name.starts_with(INSTALL_PREFIX) && !is_named(kept, name)
+        look::generated_name(name) && !is_named(kept, name)
     })
 }
 
@@ -17,7 +17,7 @@ pub(super) fn unfinished_swept(icons: &Path, building: &[String]) -> io::Result<
     removed_where(icons, |name| {
         name.strip_prefix(HIDDEN)
             .and_then(name_before_suffix)
-            .is_some_and(|built| built.starts_with(INSTALL_PREFIX) && !is_named(building, built))
+            .is_some_and(|built| look::generated_name(built) && !is_named(building, built))
     })
 }
 

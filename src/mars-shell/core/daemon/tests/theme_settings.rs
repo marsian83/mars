@@ -5,6 +5,7 @@
 
 pub mod common;
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -1943,6 +1944,121 @@ fn fast_scheme_changes_end_on_the_last_one_asked_for() {
 }
 
 #[test]
+fn catppuccin_offers_fourteen_accents_without_changing_the_wallpaper_palette() {
+    let home = Home::new("accents");
+    let core = home.core_over("theme", &home.real_prefix());
+    let socket = core.socket();
+    eventually(LONG_WAIT, || {
+        scheme_ids(&socket).contains(&"catppuccin-mocha".to_string())
+    });
+    let listing = snap(&socket, "theme.schemes");
+    let schemes = listing["schemes"].as_array().unwrap();
+    let mut client = core.client(Role::Ctl);
+    for (id, flamingo) in [
+        ("catppuccin-mocha", "#F2CDCD"),
+        ("catppuccin-macchiato", "#F0C6C6"),
+        ("catppuccin-frappe", "#EEBEBE"),
+    ] {
+        let scheme = schemes.iter().find(|scheme| scheme["id"] == id).unwrap();
+        let accents = scheme["accents"].as_array().unwrap();
+        assert_eq!(accents.len(), 14);
+        assert_eq!(
+            accents[1],
+            json!({"role": "flamingo", "name": "Flamingo", "colour": flamingo})
+        );
+        let mut colours = BTreeSet::new();
+        for accent in accents {
+            assert!(colours.insert(accent["colour"].as_str().unwrap()));
+            let choice = json!({"scheme": id, "accent": accent["role"]});
+            client.call("theme.try", choice).unwrap().unwrap();
+            let mut expected = scheme["palette"].clone();
+            assert_eq!(expected.as_array().unwrap().len(), 17);
+            expected[8] = accent["colour"].clone();
+            assert_eq!(snap(&socket, "theme")["palette"], expected, "{id} {accent}");
+        }
+    }
+    let nord = schemes
+        .iter()
+        .find(|scheme| scheme["id"] == "nord")
+        .unwrap();
+    assert_eq!(nord["accents"], json!([]));
+}
+
+#[test]
+fn a_named_accent_follows_only_schemes_that_offer_it() {
+    let home = Home::new("accent-switch");
+    let core = home.core_over("theme,settings", &home.real_prefix());
+    let socket = core.socket();
+    let mut client = core.client(Role::Ctl);
+    settings_opened(&mut client, &socket);
+    let mocha = json!({"scheme": "catppuccin-mocha", "accent": "flamingo"});
+    client.call("theme.try", mocha).unwrap().unwrap();
+    client.call("settings.save", json!({})).unwrap().unwrap();
+    let saved = home.settings();
+    assert!(saved.contains("accent = \"flamingo\""));
+    client
+        .call("theme.try", json!({"scheme": "catppuccin-frappe"}))
+        .unwrap()
+        .unwrap();
+    let theme = snap(&socket, "theme");
+    assert_eq!(theme["accent"], "flamingo");
+    assert_eq!(theme["palette"][8], "#EEBEBE");
+    assert_eq!(theme["saved"]["palette"][8], "#F2CDCD");
+    client
+        .call("theme.try", json!({"scheme": "nord"}))
+        .unwrap()
+        .unwrap();
+    let nord = snap(&socket, "theme");
+    assert_eq!(nord["accent"], "");
+    assert_eq!(nord["palette"][8], "#88C0D0");
+    let refused = client
+        .call("theme.try", json!({"accent": "flamingo"}))
+        .unwrap();
+    assert_eq!(refused.unwrap_err().code, "bad_request");
+    assert_eq!(home.settings(), saved);
+    client.call("settings.revert", json!({})).unwrap().unwrap();
+    assert_eq!(snap(&socket, "theme")["palette"][8], "#F2CDCD");
+    client
+        .call("theme.set", json!({"scheme": "nord"}))
+        .unwrap()
+        .unwrap();
+    assert!(!home.settings().contains("accent"));
+}
+
+#[test]
+fn setting_a_scheme_checks_saved_and_tried_accents_separately() {
+    let home = Home::new("accent-save");
+    let core = home.core_over("theme", &home.real_prefix());
+    let socket = core.socket();
+    let mut client = core.client(Role::Ctl);
+    client
+        .call("theme.set", json!({"scheme": "nord", "accent": "green"}))
+        .unwrap()
+        .unwrap();
+    let saved = home.settings();
+    client
+        .call(
+            "theme.try",
+            json!({"scheme": "catppuccin-mocha", "accent": "pink"}),
+        )
+        .unwrap()
+        .unwrap();
+    let refused = client
+        .call("theme.set", json!({"accent": "flamingo"}))
+        .unwrap();
+    assert_eq!(refused.unwrap_err().code, "bad_request");
+    assert_eq!(home.settings(), saved);
+    assert_eq!(snap(&socket, "theme")["accent"], "pink");
+    client
+        .call("theme.set", json!({"scheme": "mars"}))
+        .unwrap()
+        .unwrap();
+    let theme = snap(&socket, "theme");
+    assert_eq!(theme["saved"]["accent"], "green");
+    assert_eq!(theme["accent"], "");
+}
+
+#[test]
 fn the_colours_shown_at_once_are_the_ones_mars_theme_writes() {
     let home = Home::new("render");
     let real = Path::new(REAL_REPO).join("mars/.local/share/mars/bin/mars-theme");
@@ -1953,15 +2069,25 @@ fn the_colours_shown_at_once_are_the_ones_mars_theme_writes() {
     let mut client = core.client(Role::Ctl);
     for choice in [
         json!({"scheme": "dracula", "accent": "green"}),
+        json!({"scheme": "catppuccin-mocha", "accent": "flamingo"}),
         json!({"scheme": "catppuccin-mocha", "accent": ""}),
     ] {
         let runs = home.calls_of("mars-theme");
         client.call("theme.set", choice.clone()).unwrap().unwrap();
         let shown = snap(&socket, "theme");
+        if choice["accent"] == "flamingo" {
+            assert_eq!(shown["colors"]["accent"], "#F2CDCD");
+            assert_eq!(shown["colors"]["terminal_6"], "#F2CDCD");
+        }
         eventually(LONG_WAIT, || home.calls_of("mars-theme") == runs + 1);
+        let accent = format!("{};", shown["colors"]["accent"].as_str().unwrap());
         eventually(LONG_WAIT, || {
-            fs::read_to_string(home.path(".config/mars/theme/colors.css"))
-                .is_ok_and(|text| text.contains(shown["colors"]["bg"].as_str().unwrap()))
+            fs::read_to_string(home.path(".config/mars/theme/colors.css")).is_ok_and(|text| {
+                text.lines().any(|line| {
+                    line.split_whitespace()
+                        .eq(["@define-color", "accent", &accent])
+                })
+            })
         });
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(

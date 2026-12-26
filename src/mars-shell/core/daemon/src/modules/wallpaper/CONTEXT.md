@@ -53,8 +53,8 @@ made for the scheme in effect keeps its own colours, unless the wallpaper follow
 other than the scheme's own is chosen (the picture would clash with it); any other picture,
 "Yours" included, is recoloured. Callers don't send `recolour`. The `wallpaper` topic's
 `recolours` is the rule's answer for each kind, so Settings' tiles show what a pick would give.
-A scheme pick keeps the chosen accent, so with one chosen it recolours the scheme's own picture
-too. The picture a scheme ships counts as made for it. Only while recoloured is it in
+A scheme pick keeps the chosen accent when the new scheme has that role. The scheme's own
+picture follows a retained accent too. The picture a scheme ships counts as made for it. Only while recoloured is it in
 `[wallpaper]`, with `original` in the shipped folder; each apply works it out again from the
 scheme, and takes it out once it isn't recoloured (`following::shipped_followed`). A scheme that ships none keeps the
 picture shown: clearing the keys would delete the file on screen.

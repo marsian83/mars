@@ -34,6 +34,11 @@ schemes folder and the theme folder (for base.toml) are watched, so a file added
 deleted shows at once; a file that doesn't parse or lacks a role is skipped and logged.
 `palette` in `theme.schemes` is the scheme's own; the accent choice replaces index 8 only in
 `theme`'s `palette` (the one in effect, which the recolour and Settings' preview shader use).
+An optional `[accents]` table lists swatches in display order. Each key names a hex colour
+in the scheme's `[colors]`, and the value is its display name. This lets a scheme offer
+extra colours such as Flamingo and label an existing role such as `orange` as Peach.
+Keys use ASCII letters, digits and underscores so mars-theme can resolve them by name.
+`accent` is reserved for the scheme's own colour. Extra colours never extend the 17 roles.
 The folder layout (`base.toml`, `schemes/*.toml`) and the two collection lists (base's
 `recolour`, a scheme's `wallpapers`) are read through `mars-wallpaper-collections`
 (`core/collections`), because the thumbnail job on GitHub reads the same files without core.
@@ -85,6 +90,10 @@ names it. The theme module watches the core dir for the trial file, so a trial s
 wallpaper module shows `trying` too. The theme module reverts a trial when `settings.window`'s
 generation changes, as a window starts or ends (a trial from before a window opened is left over, as `theme.try` from
 `mars-core-ctl` leaves one), and at its start when a trial file outlived its window.
+A pending window change takes priority over a queued theme command. Otherwise cleanup for
+the previous window could discard the first preview of the new one.
+Revert first cancels pending pointer work. An import or build can still be preparing
+the first trial when the user leaves the page or closes the window.
 
 ## Wire shapes (theme, wallpaper, settings)
 
@@ -128,6 +137,8 @@ Topics:
   own colours in the role order (bg bg_alt surface overlay fg fg_alt fg_bright teal accent
   accent_alt accent_dim comment red orange yellow green purple); the accent choice is NOT applied
   (`theme`'s `palette` has it). `wallpapers` is `[]` when the file has none. Hex is upper case, always 7 chars.
+  `"accents": [{"role": s, "name": s, "colour": "#RRGGBB"}]` in display order,
+  `[]` for Settings' usual eight swatches.
   `"tags": [s]` (`[]` when none), `"syntax": {"keyword", "function", "string",
   "number", "type", "operator", "parameter": "#RRGGBB"}` (the TOML's own names, only those the
   file has; `{}` without a `[syntax]` table), `"ansi": ["#RRGGBB" ×16]` (color0..color15 as
@@ -216,8 +227,10 @@ Commands (every one replies once; errors use the usual codes):
   `"accent": ""` or `"accent"` clears the override (the scheme's own). Applying to the other
   apps (mars-theme, plus the follow-recolour of the wallpaper) runs behind it, coalesced: never
   two at once; requests that arrive during a run make exactly one more run, with the latest
-  settings. Unknown scheme → `not_found`; an accent that isn't one of the 17 roles →
-  `bad_request`. A scheme change keeps the chosen accent role. Acting (a dev core answers
+  settings. Unknown scheme → `not_found`. An explicit accent must be one of the 17 roles
+  or a role in that scheme's `accents`, else `bad_request`. A scheme change keeps the
+  chosen role where available and clears it elsewhere. A set during a trial checks the
+  saved and tried choices separately before writing either. Acting (a dev core answers
   `denied`).
 - `wallpaper.catalog {"repo": "owner/repo"}` → `{"pictures": [{"name": s, "url": s,
   "bytes": i|null, "origin": s, "made_for": [scheme id]}]}` in the

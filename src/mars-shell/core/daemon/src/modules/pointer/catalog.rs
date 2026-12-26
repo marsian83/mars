@@ -45,6 +45,7 @@ pub(super) struct Recolouring {
 pub(super) enum ReadySource {
     Release { url: String, path: String },
     InRepo { path: String },
+    Local { cursors: PathBuf, imported: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,18 +154,31 @@ impl PointerTheme {
                 })
             })
             .collect();
-        json!({
+        let mut listing = json!({
             "id": self.id,
             "name": self.name,
             "author": self.author,
             "repo": self.repo,
             "license": self.license,
             "colours": colours,
-        })
+        });
+        if let ReadySource::Local { imported, .. } = self.first_colour().ready {
+            listing["source"] = json!(if imported { "imported" } else { "installed" });
+            listing["revision"] = json!(self.commit);
+        }
+        listing
     }
 }
 
 impl Catalog {
+    pub(super) fn include(&mut self, themes: impl IntoIterator<Item = PointerTheme>) {
+        self.themes.extend(themes);
+    }
+
+    pub(super) fn forget(&mut self, id: &str) {
+        self.themes.retain(|theme| theme.id != id);
+    }
+
     #[must_use]
     pub(super) fn read(dir: &Path) -> Catalog {
         let Ok(entries) = fs::read_dir(dir) else {

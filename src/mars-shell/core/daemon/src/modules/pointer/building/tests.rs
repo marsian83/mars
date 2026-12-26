@@ -102,6 +102,49 @@ fn nominal_sizes(xcursor: &[u8]) -> Vec<u32> {
         .collect()
 }
 
+#[test]
+fn malformed_pointer_files_do_not_expand_past_their_image_data() {
+    let mut repeated = xcursor_bytes(&[centre_square, left_half]);
+    let first = word(&repeated, 24);
+    repeated[36..40].copy_from_slice(&first.to_le_bytes());
+    repeated.truncate(40 + 36 + 4 * usize::try_from(SIDE * SIDE).unwrap());
+    assert!(!valid_xcursor(&repeated));
+    for (offset, value) in [(12, u32::MAX), (24, u32::MAX), (44, u32::MAX), (52, SIDE)] {
+        let mut malformed = xcursor_bytes(&[centre_square]);
+        malformed[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(!valid_xcursor(&malformed));
+    }
+}
+
+#[test]
+fn preview_follows_sibling_aliases_but_never_an_outside_file() {
+    let dir = scratch("outside-link");
+    let ready = ready_folder(&dir, &[centre_square]);
+    fs::write(dir.join("elsewhere"), xcursor_bytes(&[left_half])).unwrap();
+    unix_fs::symlink("../elsewhere", ready.join("hand2")).unwrap();
+    assert!(largest_png(&ready.join("default")).is_ok());
+    assert!(matches!(
+        largest_png(&ready.join("hand2")),
+        Err(BuildError::BadShapeName)
+    ));
+}
+
+#[test]
+fn a_tiny_nominal_size_cannot_expand_a_bitmap_without_limit() {
+    let dir = scratch("huge-rescale");
+    let ready = ready_folder(&dir, &[centre_square]);
+    let mut file = fs::read(ready.join("left_ptr")).unwrap();
+    file[20..24].copy_from_slice(&1_u32.to_le_bytes());
+    file[36..40].copy_from_slice(&1_u32.to_le_bytes());
+    fs::write(ready.join("left_ptr"), file).unwrap();
+    let mut wanted = request(None, ReadyMade::Xcursors(ready));
+    wanted.size = 96;
+    assert!(matches!(
+        build(&wanted, &dir.join("theme")),
+        Err(BuildError::TooLarge)
+    ));
+}
+
 fn first_image_spot(xcursor: &[u8]) -> [u32; 2] {
     let position = usize::try_from(word(xcursor, 16 + 8)).unwrap();
     [word(xcursor, position + 24), word(xcursor, position + 28)]

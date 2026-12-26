@@ -14,6 +14,10 @@ pub(in crate::modules::pointer) enum BuildError {
     },
     #[error("{} isn't an Xcursor file", path.display())]
     NotXcursor { path: PathBuf },
+    #[error("The pointer theme is too large.")]
+    TooLarge,
+    #[error("This pointer theme contains an invalid shape name or link.")]
+    BadShapeName,
     #[error("{} holds no pointer files", folder.display())]
     NoShapes { folder: PathBuf },
     #[error("{} isn't TOML: {source}", path.display())]

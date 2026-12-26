@@ -59,6 +59,16 @@ impl SettingsFiles {
         table_name: &str,
         entries: &[(&str, Entry)],
     ) -> Result<Settings, SettingsError> {
+        self.written_separately(mode, table_name, entries, entries)
+    }
+
+    pub fn written_separately(
+        &self,
+        mode: Mode,
+        table_name: &str,
+        saved: &[(&str, Entry)],
+        trial: &[(&str, Entry)],
+    ) -> Result<Settings, SettingsError> {
         let trial = Edit {
             path: &self.trial,
             when_missing: match mode {
@@ -66,10 +76,10 @@ impl SettingsFiles {
                 Mode::Save => WhenMissing::Leave,
             },
             table_name,
-            entries,
+            entries: trial,
         };
         if mode == Mode::Save {
-            settings_file::update_table(&self.saved, table_name, entries)?;
+            settings_file::update_table(&self.saved, table_name, saved)?;
         }
         settings_file::edited(&trial, |_| true)?;
         self.read_in_effect()

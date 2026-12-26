@@ -6,10 +6,11 @@ SettingsPage {
 
     readonly property var pointer: pointerTopic.data
     readonly property var themes: pointer.themes ?? []
+    readonly property var installed: themes.filter(theme => theme.source === "installed" || theme.source === "imported")
     readonly property var inEffect: pointer.in_effect ?? ({})
     readonly property var shown: lookPick.shown
     readonly property var shownTheme: themes.find(theme => theme.id === shown.theme) ?? null
-    readonly property list<string> firstDot: shownTheme ? shownTheme.colours[0].dot : []
+    readonly property list<string> firstDot: customShown ? shownTheme.colours[0].dot : []
     readonly property bool customShown: shown.colour === "custom" && shownTheme !== null
     readonly property bool sizesKnown: pointer.sizes !== undefined
     readonly property var sizes: pointer.sizes ?? ({})
@@ -53,23 +54,85 @@ SettingsPage {
     function openRepo(repo: string): void {
         launch("spawn.open", { uri: "https://github.com/" + repo }, null)
     }
+    function tryArchive(path: string, done: var): void {
+        run("pointer.import", { path: path }, (ok, reply) => {
+            done(ok, reply)
+            if (ok && page.visible)
+                Qt.callLater(installedThemes.revealChoice)
+        })
+    }
+    function install(path: string): void {
+        if (fileChoice.running || lookPick.holding)
+            return
+        fileChoice.run(path, done => {
+            if (path !== "") {
+                page.tryArchive(path, done)
+                return
+            }
+            page.runFor("pointer.import", "pointer.choose", {}, (ok, reply) => {
+                if (ok && reply.path && page.visible)
+                    page.tryArchive(reply.path, done)
+                else
+                    done(ok, reply)
+            })
+        })
+    }
 
     HeldPick { id: lookPick; inEffect: page.inEffect; matches: (look, effect) => page.sameLook(look, effect) }
+    preparingTrial: fileChoice.running || lookPick.holding
+    InFlight { id: fileChoice }
+    Pending { id: importing; active: fileChoice.running }
     Topic { id: pointerTopic; name: "pointer" }
     Topic { id: windowsTopic; name: "windows" }
-    aside: Menu { id: pageMenu }
+    aside: [
+        Menu { id: pageMenu },
+        DropZone {
+            anchors.fill: parent
+            bare: true
+            enabled: !fileChoice.running && !lookPick.holding
+            onDropped: path => page.install(path)
+        }
+    ]
     unreached: pointerThemes.unreached
     onAskedAgain: pointerThemes.askAgain()
 
-    Header { text: "Themes"; first: true }
+    Header {
+        text: "Themes"
+        first: true
+        trail: Component {
+            ProgressButton {
+                label: "Install from file…"
+                tip: "Choose or drop an Xcursor theme archive (ZIP or tar). Save keeps the theme."
+                busy: importing.shown
+                blocked: lookPick.holding ? "Wait for the pointer to finish changing" : ""
+                onClicked: page.install("")
+            }
+        }
+    }
     PointerThemes {
         id: pointerThemes
-        themes: page.themes
+        enabled: !fileChoice.running
+        themes: page.themes.filter(theme => !theme.source)
         shown: page.shown
         building: page.pointer.busy ?? ({})
         box: page.scroller
         onPicked: (theme, colour) => page.tryColour(theme, colour)
         onOpened: repo => page.openRepo(repo)
+    }
+    Header {
+        text: "Installed themes"
+        above: Tokens.groupGap
+        visible: page.installed.length > 0
+    }
+    PointerInstalled {
+        id: installedThemes
+        visible: page.installed.length > 0
+        enabled: !fileChoice.running
+        themes: page.installed
+        chosen: page.shown.theme ?? ""
+        building: page.pointer.busy?.theme ?? ""
+        box: page.scroller
+        onPicked: (theme, colour) => page.tryColour(theme, colour)
     }
 
     Header {
@@ -86,6 +149,7 @@ SettingsPage {
     }
     SettingsGroup {
         visible: page.customShown
+        enabled: !fileChoice.running
         SettingsRow {
             title: "Fill"
             trail: Component {
@@ -115,6 +179,7 @@ SettingsPage {
         SliderRow {
             id: sizeRow
             visible: page.sizesKnown
+            enabled: !fileChoice.running
             title: "Size"
             from: page.smallest
             to: page.largest

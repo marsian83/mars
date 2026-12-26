@@ -208,6 +208,12 @@ The Look & Feel and Desktop pages, apart from Theme (`../CONTEXT.md`). What ever
 
 ## Pointer
 
+- Install from file and a file dropped on the page both try an Xcursor archive
+  (`pointer.import`). The button asks `pointer.choose` for the path first. A cancelled chooser
+  leaves the current trial alone. Save keeps a new theme and Cancel discards it.
+- Installed themes are the `pointer.themes` entries with source `installed` or `imported`.
+  Their one colour needs no swatch. A single line scrolls with the page. A longer list makes
+  only the lines near its own view, so a large collection never asks for every preview on open.
 - A pointer theme, a colour dot, Custom colours and the size are tried (`pointer.try`), so the
   Save bar is SettingsApp's; Shake and Press in where you click save and apply at once
   (`windows.set`), as Windows' switches do, each greyed with its sub line saying why while

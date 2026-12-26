@@ -16,6 +16,7 @@ pub(super) struct Places {
     pub cards: PathBuf,
     pub work: PathBuf,
     pub icons: PathBuf,
+    pub imports: PathBuf,
     pub default_theme_file: PathBuf,
     pub state_file: PathBuf,
 }
@@ -31,6 +32,7 @@ impl Places {
             work: cache.join(WORK),
             default_theme_file: icons.join(DEFAULT_THEME_FILE),
             icons,
+            imports: xdg::data().join("mars/pointers"),
             state_file: xdg::user_state().join(STATE_FILE),
         }
     }

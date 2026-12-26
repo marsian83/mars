@@ -15,6 +15,11 @@ SettingsPage {
     readonly property var wallpaper: wallpaperTopic.data
 
     readonly property string accentRole: theme.accent === "accent" ? "" : (theme.accent ?? "")
+    readonly property list<string> defaultAccents: ["accent_alt", "accent_dim", "teal", "green", "yellow", "orange", "red", "purple"]
+    readonly property var accents: !scheme ? [] : scheme.accents?.length ? scheme.accents
+        : defaultAccents.map(role => ({ role: role, colour: scheme.colors[role], name: role.replace("_", " ") }))
+    readonly property var activeAccent: accentRole === "" ? null
+        : accents.find(dot => dot.role === accentRole) ?? accents.find(dot => dot.colour === scheme.colors[accentRole])
     readonly property real strength: wallpaper.strength ?? Tokens.recolourStrength
     readonly property list<string> colours: theme.palette ?? []
     readonly property string depthModel: depthTopic.data.model ?? ""
@@ -43,7 +48,7 @@ SettingsPage {
     }
 
     HeldPick { id: schemePick; inEffect: page.schemeId }
-    HeldPick { id: accentPick; inEffect: page.accentRole }
+    HeldPick { id: accentPick; inEffect: page.activeAccent?.role ?? page.accentRole }
     InFlight { id: tryingPicture }
     Topic { id: wallpaperTopic; name: "wallpaper" }
     Topic { id: depthTopic; name: "depth" }
@@ -55,7 +60,8 @@ SettingsPage {
         title: page.title
         glyph: page.glyph
         scheme: page.scheme
-        accentRole: page.accentRole
+        accentName: page.activeAccent?.name ?? page.accentRole.replace("_", " ")
+        renderedColors: page.theme.colors ?? ({})
         colours: page.colours
         wallpaper: page.wallpaper
         recolour: page.shownRecoloured
@@ -81,7 +87,7 @@ SettingsPage {
     Gap { wide: false }
     AccentRow {
         visible: page.scheme !== null
-        colors: page.scheme ? page.scheme.colors : ({})
+        offered: page.accents
         pick: accentPick
         onPicked: role => page.tryAccent(role)
     }

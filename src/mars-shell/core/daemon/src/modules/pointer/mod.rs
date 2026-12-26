@@ -5,8 +5,10 @@ mod catalog;
 mod choice;
 mod fetching;
 mod hex_colour;
+mod importing;
 mod installed_folders;
 mod installing;
+mod local;
 mod look;
 mod pictures;
 mod places;
@@ -25,6 +27,7 @@ use mars_core_proto::Kind;
 use serde_json::Value;
 
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
+pub use importing::{STAGE_POINTER, stage_pointer};
 use runner::{Runner, TOPIC};
 
 const TRY_TIMEOUT: Duration = Duration::from_mins(5);
@@ -43,7 +46,8 @@ impl Module for Pointer {
 
     fn timeout(&self, verb: &str) -> Option<Duration> {
         Some(match verb {
-            "pointer.try" => TRY_TIMEOUT,
+            "pointer.choose" => return None,
+            "pointer.try" | "pointer.import" => TRY_TIMEOUT,
             "pointer.pictures" => PICTURES_TIMEOUT,
             _ => DEFAULT_COMMAND_TIMEOUT,
         })
@@ -57,6 +61,6 @@ impl Module for Pointer {
     }
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
-        Box::pin(async move { Runner::start(ctx).await?.run().await })
+        Box::pin(async move { Box::pin(Runner::start(ctx).await?.run()).await })
     }
 }

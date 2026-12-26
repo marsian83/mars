@@ -12,6 +12,7 @@ Item {
     readonly property bool searching: query.text.trim() !== ""
     property var results: []
     property bool answered: false
+    property bool pickWhenAnswered: false
     property string failure: ""
     property int cursor: 0
     readonly property int setupLeft: welcomeTopic.data.stage === "after" ? welcomeTopic.data.left ?? 0 : 0
@@ -24,8 +25,9 @@ Item {
     }
     function search(text: string): void {
         cursor = 0
+        answered = false
+        pickWhenAnswered = false
         if (text.trim() === "") {
-            answered = false
             results = []
             return
         }
@@ -34,9 +36,16 @@ Item {
     function answer(text: string, ok: bool, reply: var): void {
         if (text !== query.text || reply?.code === "superseded")
             return
-        answered = true
         failure = ok ? "" : Format.failure(reply)
         results = ok ? reply.results ?? [] : []
+        answered = true
+        if (pickWhenAnswered)
+            accept()
+    }
+    function accept(): void {
+        pickWhenAnswered = searching && !answered
+        if (answered && results.length > 0)
+            pick(results[cursor])
     }
     function move(step: int): void {
         cursor = Math.max(0, Math.min(results.length - 1, cursor + step))
@@ -78,11 +87,9 @@ Item {
         y: heroTile.y + heroTile.height + Tokens.settingsHeroBelow
         width: side.width - 2 * Tokens.settingsSideX
         onTextChanged: side.search(query.text)
-        onStepped: step => side.move(step)
-        onAccepted: {
-            if (side.searching && side.results.length > 0)
-                side.pick(side.results[side.cursor])
-        }
+        onFocusedChanged: if (!focused) side.pickWhenAnswered = false
+        onStepped: step => { if (side.answered) side.move(step) }
+        onAccepted: side.accept()
     }
 
     ScrollBox {
@@ -143,7 +150,7 @@ Item {
                 padX: Tokens.pad
                 selected: index === side.cursor
                 onSelectedChanged: if (selected) scroll.reveal(hit, false)
-                onClicked: side.pick(modelData)
+                onClicked: if (side.answered) side.pick(modelData)
                 SideLabel {
                     glyph: side.glyphOf(hit.modelData.page)
                     text: hit.modelData.title

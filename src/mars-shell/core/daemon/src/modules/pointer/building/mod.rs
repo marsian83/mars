@@ -28,8 +28,9 @@ pub(super) use build_error::BuildError;
 pub(super) use build_request::BuildRequest;
 pub(super) use card_picture::largest_png;
 pub(super) use marker::without_hotspot_marker;
-pub(super) use ready_made::ReadyMade;
+pub(super) use ready_made::{MAX_ENTRIES, MAX_THEME_BYTES, ReadyMade, is_shape_name};
 pub(super) use recolour::{Recolour, Rgb, holds_stand_ins, recoloured};
+pub(super) use xcursor::{MAX_SHAPE_BYTES, valid_xcursor};
 pub(super) use xcursor_theme::drawn_size;
 
 pub(super) fn build(request: &BuildRequest, into: &Path) -> Result<(), BuildError> {

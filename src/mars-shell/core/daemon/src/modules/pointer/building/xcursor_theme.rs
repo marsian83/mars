@@ -6,14 +6,16 @@ use std::time::Duration;
 use resvg::tiny_skia::Pixmap;
 
 use super::build_error::BuildError;
+use super::ready_made::MAX_THEME_BYTES;
 use super::render::{rendered, resized};
 use super::shape::{Look, Shape};
 use super::spot::Spot;
-use super::xcursor::{CursorImage, read_xcursor, write_xcursor};
+use super::xcursor::{CursorImage, MAX_SHAPE_BYTES, MAX_SIDE, read_xcursor, write_xcursor};
 
 const SCALES: [u32; 2] = [1, 2];
 const CURSORS_FOLDER: &str = "cursors";
 const INDEX_THEME: &str = "index.theme";
+const PIXEL_BYTES: u64 = 4;
 
 pub(super) fn write_index_theme(name: &str, theme: &Path) -> Result<(), BuildError> {
     let path = theme.join(INDEX_THEME);
@@ -24,7 +26,18 @@ pub(super) fn write_index_theme(name: &str, theme: &Path) -> Result<(), BuildErr
 pub(super) fn write_cursors(shapes: &[Shape], size: u32, theme: &Path) -> Result<(), BuildError> {
     let folder = theme.join(CURSORS_FOLDER);
     fs::create_dir(&folder).map_err(BuildError::io("creating", &folder))?;
+    let mut remaining = MAX_THEME_BYTES;
     for shape in shapes {
+        if matches!(shape.look, Look::Bitmaps) {
+            let bytes: u64 = SCALES
+                .iter()
+                .map(|scale| bitmap_bytes(shape, size * scale))
+                .sum::<Result<_, _>>()?;
+            if bytes > MAX_SHAPE_BYTES || bytes > remaining {
+                return Err(BuildError::TooLarge);
+            }
+            remaining -= bytes;
+        }
         let images: Vec<CursorImage> = SCALES
             .iter()
             .flat_map(|scale| images_at(shape, size * scale))
@@ -36,6 +49,22 @@ pub(super) fn write_cursors(shapes: &[Shape], size: u32, theme: &Path) -> Result
         }
     }
     Ok(())
+}
+
+fn bitmap_bytes(shape: &Shape, nominal: u32) -> Result<u64, BuildError> {
+    shape
+        .ready
+        .bitmaps_nearest(nominal)
+        .expect("a shape shown with bitmaps has ready-made images")
+        .iter()
+        .map(|image| {
+            let [width, height] = dimensions(image, nominal);
+            if width > MAX_SIDE || height > MAX_SIDE {
+                return Err(BuildError::TooLarge);
+            }
+            Ok(u64::from(width) * u64::from(height) * PIXEL_BYTES)
+        })
+        .sum()
 }
 
 #[must_use]
@@ -72,8 +101,7 @@ fn images_at(shape: &Shape, nominal: u32) -> Vec<CursorImage> {
             .expect("a shape shown with bitmaps has ready-made images")
             .iter()
             .map(|image| {
-                let width = rescaled(image.width(), image.nominal, nominal);
-                let height = rescaled(image.height(), image.nominal, nominal);
+                let [width, height] = dimensions(image, nominal);
                 placed(
                     resized(&image.pixels, width, height),
                     nominal,
@@ -83,6 +111,10 @@ fn images_at(shape: &Shape, nominal: u32) -> Vec<CursorImage> {
             })
             .collect(),
     }
+}
+
+fn dimensions(image: &CursorImage, nominal: u32) -> [u32; 2] {
+    [image.width(), image.height()].map(|side| rescaled(side, image.nominal, nominal))
 }
 
 fn placed(pixels: Pixmap, nominal: u32, spot: Spot, delay: Duration) -> CursorImage {
