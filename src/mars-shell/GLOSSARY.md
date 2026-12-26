@@ -1030,9 +1030,9 @@ A row under "Default apps" on Settings > Apps (browser, terminal, text, images..
 app covers a whole set of file types at once.
 _Avoid_: category (that is the Store's), kind
 
-**Show in folder**:
-A behaviour with no label of its own: opening a file no app can open makes Files open its folder
-with the file chosen.
+**Show in Folder**:
+Open the containing folder in Files with the item chosen. Available for one search result or
+item in Recents. Files also does this when no app can open a file.
 _Avoid_: reveal (the code's word for scrolling a row into view)
 
 **Job**:

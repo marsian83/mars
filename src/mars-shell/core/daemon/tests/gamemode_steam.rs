@@ -64,6 +64,7 @@ fn setting_up_puts_mars_game_before_every_game_and_keeps_the_file_from_before() 
     let core = gamer.core(&[]);
     let page = GamesPage::opened(&core);
 
+    let proton_choices = fs::read(gamer.steam_play_file()).unwrap();
     let set_up = json!({"set_up": true, "then": {"frame_limit": 60}});
     assert_eq!(told(&core, "gamemode.change_steam", set_up.clone()), Ok(()));
     let shown = page.shows(&core);
@@ -87,6 +88,7 @@ fn setting_up_puts_mars_game_before_every_game_and_keeps_the_file_from_before() 
     let before = gamer.configs();
     assert_eq!(told(&core, "gamemode.change_steam", set_up), Ok(()));
     assert_eq!(gamer.configs(), before);
+    assert_eq!(fs::read(gamer.steam_play_file()).unwrap(), proton_choices);
     assert_eq!(calls(&gamer.bin), Vec::<String>::new());
 }
 

@@ -2,6 +2,15 @@
 
 Checks and measurements.
 
+## Files
+
+- `python3 -I ui/tests/filebrowsercheck.py` from mars-shell in a slot with `mars-ui` and
+  `mars-core` built. The rig loads a test root in place of the Files app in a temporary QML
+  tree. The browser, its menu and the dev core's files module run against a temporary Home,
+  offscreen. Recents and search key rows by path, the folder by name. Choosing Show in Folder,
+  Go to Path and a request that reuses the window must all switch back to folder keys before
+  placing the cursor.
+
 ## Motion (must stay exact)
 
 - `springcheck.cpp` + `springcheck.py`: the C++ maths (src/motion/springmath.cpp) against a

@@ -4,16 +4,26 @@ mod tests;
 
 use std::env;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::json;
+use tokio::task;
+use tokio::time::Instant;
 
-use crate::mailbox::{Cmd, CmdError};
-use crate::module::{BoxFuture, Ctx, Module};
-use crate::util::atomic_file::{Link, write_atomically};
+use crate::mailbox::Cmd;
+use crate::mailbox::CmdError;
+use crate::module::BoxFuture;
+use crate::module::Ctx;
+use crate::module::Module;
+use crate::util;
+use crate::util::atomic_file;
+use crate::util::atomic_file::Link;
 use crate::util::state_file_watch::StateFileWatch;
 use crate::util::xdg;
-use notice::{NoticeKind, Undone};
+use notice::NoticeKind;
+use notice::Undone;
 
 const BOOT_STATE: &str = "/var/lib/mars-boot";
 const BOOT_STATE_VAR: &str = "MARS_BOOT_STATE_DIR";
@@ -27,6 +37,7 @@ const OPEN_ACTION: &str = "default";
 const STORE_PAGE: &str = "installed";
 const SETTINGS_PAGE: &str = "about";
 const HISTORY_ROW: &str = "Update History";
+const RETRY_AFTER: Duration = Duration::from_secs(5);
 
 pub struct UndoneNotice;
 
@@ -38,15 +49,18 @@ impl Module for UndoneNotice {
     fn run(&self, ctx: Ctx) -> BoxFuture {
         Box::pin(async move {
             let mut watch = StateFileWatch::new(boot_state(), NOTICE_FILE)?;
-            show_once(&ctx, &watch).await;
+            let seen = seen_path();
+            let mut retry = show_once(&ctx, &watch, &seen).await;
             loop {
                 tokio::select! {
-                    changed = watch.changed() => {
-                        changed?;
-                        show_once(&ctx, &watch).await;
+                    changed = watch.changed() => changed?,
+                    () = util::sleep_until(retry) => {}
+                    cmd = ctx.cmd() => {
+                        answer(&ctx, cmd);
+                        continue;
                     }
-                    cmd = ctx.cmd() => answer(&ctx, cmd),
                 }
+                retry = show_once(&ctx, &watch, &seen).await;
             }
         })
     }
@@ -100,17 +114,15 @@ async fn read_text(path: &Path) -> Option<String> {
     }
 }
 
-async fn show_once(ctx: &Ctx, watch: &StateFileWatch) {
-    let Some(text) = read_text(&watch.path()).await else {
-        return;
-    };
+async fn show_once(ctx: &Ctx, watch: &StateFileWatch, seen_file: &Path) -> Option<Instant> {
+    let text = read_text(&watch.path()).await?;
     let Some(undone) = Undone::parse(&text) else {
         log::info!("undone: {} is not a notice", watch.path().display());
-        return;
+        return None;
     };
-    let seen = read_text(&seen_path()).await;
+    let seen = read_text(seen_file).await;
     if !undone.is_new(seen.as_deref()) {
-        return;
+        return None;
     }
     let waiting = match undone.waiting() {
         Some(waiting) => waiting,
@@ -123,21 +135,39 @@ async fn show_once(ctx: &Ctx, watch: &StateFileWatch) {
     let (summary, body) = undone.words(waiting);
     if ctx.acting().is_err() {
         log::info!("undone (observing): would notify {summary}: {body}");
-        return;
+        return None;
     }
+    ctx.hub.mailbox("notify")?;
     let (open_label, answer_to) = open_action(undone.kind);
-    let posted = ctx.hub.tell(
-        "notify",
+    let posted = ctx.hub.ask(
         "notify.post",
         json!({"app": APP, "summary": summary, "body": body, "icon": ICON,
                "key": format!("undone:{}", undone.kept),
                "actions": [[OPEN_ACTION, open_label]], "answer_to": answer_to}),
     );
-    if !posted {
-        log::info!("undone: no notifications here to tell {}", undone.kept);
-        return;
+    match posted.await {
+        Ok(Ok(_)) => remember(seen_file, undone.kept).await,
+        Ok(Err(error)) => {
+            log::info!("undone: posting {}: {}", undone.kept, error.msg);
+            return Some(Instant::now() + RETRY_AFTER);
+        }
+        Err(_) => {
+            log::info!("undone: no answer for {}", undone.kept);
+            return Some(Instant::now() + RETRY_AFTER);
+        }
     }
-    if let Err(error) = write_atomically(&seen_path(), undone.kept.as_bytes(), Link::Replace) {
-        log::warn!("undone: remembering {}: {error}", undone.kept);
+    None
+}
+
+async fn remember(path: &Path, kept: String) {
+    let file = path.to_owned();
+    let result = task::spawn_blocking(move || {
+        atomic_file::write_atomically(&file, kept.as_bytes(), Link::Replace)
+    })
+    .await;
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => log::warn!("undone: writing {}: {error}", path.display()),
+        Err(error) => log::warn!("undone: remembering the notice: {error}"),
     }
 }

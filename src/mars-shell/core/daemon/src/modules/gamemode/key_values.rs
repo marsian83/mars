@@ -98,7 +98,12 @@ pub(super) fn tabs(depth: usize) -> String {
 
 #[must_use]
 pub(super) fn line_start(text: &str, at: usize) -> usize {
-    text[..at].rfind('\n').map_or(0, |newline| newline + 1)
+    let start = text[..at].rfind('\n').map_or(0, |newline| newline + 1);
+    if text[start..at].trim().is_empty() {
+        start
+    } else {
+        at
+    }
 }
 
 impl Pair {

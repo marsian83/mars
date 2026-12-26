@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::task::{self, JoinError, JoinSet};
 use tokio::time;
+use tokio::time::Instant;
 
 use super::Watcher;
 use super::join_code::join_code_text;
@@ -373,7 +374,7 @@ impl Watcher {
                 self.rejoin(&s);
                 self.publish().await;
             }
-            TakesEffect::OnTheLink => self.addresses_changed(),
+            TakesEffect::OnTheLink => self.addresses.changed(Instant::now()),
         }
     }
 

@@ -1,18 +1,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::task;
 use tokio::time::Instant;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
-use super::host_addresses::addresses;
+use super::host_addresses;
 use super::watcher::Watcher;
 use super::{portal, view};
 use crate::util::bus_json::json_of;
 use crate::util::objmgr;
 
-const ADDRESSES_SETTLE: Duration = Duration::from_secs(20);
 const SIGNAL_LEVEL_PER_DBM: f64 = 100.0;
 
 impl Watcher {
@@ -38,9 +36,6 @@ impl Watcher {
         self.poll_hotspot().await;
         let s = view::read(self.objs.as_ref(), &self.signals);
         if !view::joined_states(&s.state) {
-            self.diag = None;
-            self.portal_for = None;
-            self.portal = None;
             self.publish().await;
             return;
         }
@@ -56,25 +51,15 @@ impl Watcher {
         self.diag = diagnostics
             .ok()
             .map(|m| m.into_iter().map(|(k, v)| (k, json_of(&v))).collect());
-        if self.info_for != s.connected || self.addresses_unsettled() {
-            self.info_for.clone_from(&s.connected);
+        if self.addresses.due(Instant::now()) {
             let ifname = s.ifname;
-            if let Ok(info) = task::spawn_blocking(move || addresses(&ifname)).await {
-                self.info = info;
-                self.info_read_at = Some(Instant::now());
+            match task::spawn_blocking(move || host_addresses::addresses(&ifname)).await {
+                Ok(info) => self.addresses.received(info, Instant::now()),
+                Err(error) => log::warn!("wifi: reading the joined network's addresses: {error}"),
             }
         }
         self.look_for_portal(s.connected.as_deref());
         self.publish().await;
-    }
-
-    pub(super) fn addresses_changed(&mut self) {
-        self.info_settles_by = Some(Instant::now() + ADDRESSES_SETTLE);
-    }
-
-    pub(super) fn addresses_unsettled(&self) -> bool {
-        self.info_settles_by
-            .is_some_and(|settled| self.info_read_at.is_none_or(|read_at| read_at <= settled))
     }
 
     pub(super) fn look_for_portal(&mut self, network: Option<&str>) {

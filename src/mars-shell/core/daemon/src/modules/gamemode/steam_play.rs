@@ -89,7 +89,7 @@ impl SteamPlay {
                 };
                 Some(Choice {
                     game: pair.key.clone(),
-                    whole: key_values::line_start(&self.text, pair.key.start)..end,
+                    whole: key_values::line_start(&self.text, pair.key.start - 1)..end,
                     depth: mapping.depth,
                     tool,
                 })
@@ -195,6 +195,22 @@ mod tests {
         assert!(added.contains("\"70\"\n") && added.matches("\"250\"").count() == 3);
         assert_eq!(config(&added).with(For::Game("70"), None), CONFIG);
         assert_eq!(before.with(For::Game("70"), None), CONFIG);
+    }
+
+    #[test]
+    fn changing_one_inline_mapping_preserves_its_neighbours() {
+        let compact = CONFIG.split_whitespace().collect::<Vec<_>>().join(" ");
+        let cleared = config(&compact).with(For::Game("728880"), None);
+        let after = config(&cleared);
+        assert!(after.tool_for(For::Game("728880")).is_none());
+        assert_eq!(after.tool_for(For::Game("381210")), Some("GE-Proton10-29"));
+        assert!(cleared.contains(r#""AutoUpdateWindowEnabled" "0""#));
+        let added = after.with(For::EveryOtherGame, Some(GE));
+        assert_eq!(config(&added).tool_for(For::EveryOtherGame), Some(GE));
+        assert_eq!(
+            config(&added).tool_for(For::Game("381210")),
+            Some("GE-Proton10-29")
+        );
     }
 
     #[test]

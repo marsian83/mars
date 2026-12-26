@@ -43,8 +43,8 @@ Contract: `core/INTERFACE.md` section 3.1l `files`. The picker window itself is 
   find", not "There's no": an unreadable folder or two names differing only by case also end here).
   A server address (`sftp://…`, answered with `address`) shows one "Connect to" row and Enter
   hands it to `connects`, which only the explorer sets; the picker shows no such row.
-  `goToFile` reveals once the row lists and `fileCount` has caught up (`onFileCountChanged`): the
-  chosen row arrives one binding before the count, and a reveal tried then is refused.
+  `showChosen` clears search and edits even in the current folder. A plain visit keeps them.
+  `goToFile` waits for `onFileCountChanged`: the row arrives one binding before the count.
   The empty-space tap keeps the default `DragThreshold` policy: a press that moves still moves
   the picker's window.
   Closing it focuses the list, not the browser scope: the scope's remembered focus item is the
@@ -310,7 +310,8 @@ Contract: `core/INTERFACE.md` section 3.1l `files`. The picker window itself is 
   `fileVerbs` it is the picker's menu (Open/Choose, Preview, Rename, Pin, New folder, Trash,
   Delete Forever…). The explorer sets `fileVerbs` to its `ExplorerMenu` (the verbs: open, cut,
   paste, trash with undo, Open with, Properties…) and the same function adds its entries, by
-  view (Trash, other views, archive, folder). A folder's menu offers New file beside New folder
+  view (Trash, other views, archive, folder). Show in Folder uses `goToFile` on a search result
+  or Recents row. A folder's menu offers New file beside New folder
   (explorer only): a plain "New text file" while `files.templates/all` is empty, else a "New file"
   list of "Text file" and the templates. Every label and hint comes from one builder and
   the `keys` table; `Menu.keyed` makes a hinted choice. `hiddenEntry` and `keyed` also serve the

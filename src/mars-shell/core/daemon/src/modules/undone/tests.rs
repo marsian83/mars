@@ -1,4 +1,20 @@
-use super::notice::{Undone, held_count};
+use std::collections::BTreeSet;
+use std::env;
+use std::fs;
+use std::future;
+use std::path::PathBuf;
+use std::process;
+use std::sync::Arc;
+use std::time::Duration;
+
+use mars_core_kit::hub::Hub;
+use mars_core_kit::module::Host;
+use mars_core_kit::options::Options;
+use mars_core_kit::options::Profile;
+use tokio::time;
+
+use super::notice::held_count;
+use super::*;
 
 const NOTICE: &str = r#"{"updated": "2026-12-08T14:03:00+01:00", "snapshot": 12, "kept": "@undone-20261209-061500"}"#;
 
@@ -96,4 +112,78 @@ fn an_undo_that_did_not_happen_holds_nothing() {
     assert_eq!(title, "Nothing was undone");
     assert!(!body.contains("package"));
     assert!(Undone::parse(NOTICE).expect("a notice").holds_packages());
+}
+
+struct Notifications;
+
+impl Module for Notifications {
+    fn id(&self) -> &'static str {
+        "notify"
+    }
+
+    fn run(&self, _ctx: Ctx) -> BoxFuture {
+        Box::pin(future::pending())
+    }
+}
+
+fn session() -> Ctx {
+    let opts = Arc::new(Options {
+        profile: Profile::Test,
+        dir: PathBuf::new(),
+        socket: PathBuf::new(),
+        front: PathBuf::new(),
+        pidfile: PathBuf::new(),
+        observe: false,
+        allow: BTreeSet::new(),
+        modules: None,
+        die_with_parent: false,
+        stall_check: Duration::from_secs(1),
+    });
+    let hub = Hub::new(&opts);
+    hub.declare_core_topics();
+    let modules: [Arc<dyn Module>; 2] = [Arc::new(Notifications), Arc::new(UndoneNotice)];
+    for module in &modules {
+        hub.declare_module(module);
+    }
+    let mail = hub.mailbox("undone").unwrap();
+    Ctx::new("undone", &Host { hub, opts }, mail)
+}
+
+#[tokio::test]
+async fn a_boot_notice_retries_until_notify_accepts_it_and_then_stays_seen() {
+    let folder = env::temp_dir().join(format!("mars-core-undone-{}", process::id()));
+    fs::create_dir(&folder).unwrap();
+    let seen = folder.join("seen");
+    let watch = StateFileWatch::new(folder.clone(), NOTICE_FILE).unwrap();
+    fs::write(watch.path(), NOTICE).unwrap();
+    let ctx = session();
+    let notify = ctx.hub.mailbox("notify").unwrap();
+    notify.set_running(false);
+    assert!(show_once(&ctx, &watch, &seen).await.is_some());
+    assert!(!seen.exists());
+    notify.set_running(true);
+    for accepted in [false, true] {
+        let answer = async {
+            let cmd = time::timeout(Duration::from_secs(2), notify.recv())
+                .await
+                .unwrap();
+            assert_eq!(cmd.verb, "notify.post");
+            assert_eq!(cmd.args["key"], "undone:@undone-20261209-061500");
+            assert_eq!(cmd.args["answer_to"], ANSWERED);
+            assert!(!seen.exists());
+            if accepted {
+                cmd.reply.ok(json!({"id": 1}));
+            }
+        };
+        let (retry, ()) = tokio::join!(show_once(&ctx, &watch, &seen), answer);
+        assert_eq!(retry.is_some(), !accepted);
+        assert_eq!(seen.exists(), accepted);
+    }
+    assert_eq!(
+        fs::read_to_string(&seen).unwrap(),
+        "@undone-20261209-061500"
+    );
+    assert!(show_once(&ctx, &watch, &seen).await.is_none());
+    assert!(notify.drain().is_empty());
+    fs::remove_dir_all(&folder).unwrap();
 }
