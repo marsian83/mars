@@ -1,8 +1,13 @@
 # /tmp is a folder on the disk that starts every boot empty (tmpfiles.d/tmp.conf). Deleting
 # what the last boot left there held the boot while it ran: 3.2 s for 53,000 files, before
-# anything else could start. This sets the old folder aside in one rename and makes an empty
-# /tmp, before tmp.conf is read, which then finds nothing to delete; mars-tmp-old.timer
-# deletes the old one a minute into the boot.
+# anything else could start. This makes an empty folder and swaps it with /tmp in one rename,
+# before tmp.conf is read, which then finds nothing to delete; mars-tmp-old.timer deletes the
+# old one a minute into the boot. Moving what is inside instead costs as much as deleting it.
+# - One swap (--exchange), so /tmp is never missing: systemd would make it for a service with
+#   PrivateTmp=disconnected that starts in between.
+# - Before the services that start this early with PrivateTmp=disconnected: their private /tmp
+#   is mounted on the folder, would go aside with it, and leave them in the shared one. So it
+#   waits only for a writable / (and a /tmp of its own), not for every disk.
 # - /.tmp-old is beside /tmp so the rename never has to copy (--no-copy: it fails instead).
 # - Skipped where /tmp is a filesystem of its own or a link. There, or if a step fails,
 #   tmp.conf empties /tmp as before.
@@ -10,7 +15,8 @@
 Description=An empty /tmp, the last boot's set aside
 DefaultDependencies=no
 Conflicts=shutdown.target
-After=local-fs.target
+After=systemd-remount-fs.service tmp.mount
+Before=systemd-oomd.service systemd-resolved.service systemd-timesyncd.service systemd-coredumpd.service
 Before=systemd-tmpfiles-setup.service shutdown.target
 ConditionPathIsMountPoint=!/tmp
 ConditionPathIsSymbolicLink=!/tmp
@@ -19,8 +25,8 @@ ConditionDirectoryNotEmpty=/tmp
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/mkdir -p -m 700 /.tmp-old
-ExecStart=/usr/bin/mv -T --no-copy /tmp /.tmp-old/%b
-ExecStart=/usr/bin/mkdir -m 1777 /tmp
+ExecStart=/usr/bin/mkdir -m 1777 /.tmp-old/%b
+ExecStart=/usr/bin/mv -T --no-copy --exchange /tmp /.tmp-old/%b
 
 [Install]
 WantedBy=sysinit.target
