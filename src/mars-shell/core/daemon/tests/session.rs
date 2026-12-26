@@ -27,7 +27,13 @@ const NOTIFIER_GLOBAL_NAME: u32 = 12;
 const LOCKED: u16 = 0;
 const UNLOCKED: u16 = 1;
 
-const ASKED_IN_ORDER: [(u32, u16); 4] = [(DISPLAY, 1), (DISPLAY, 0), (REGISTRY, 0), (NOTIFIER, 1)];
+const ASKED_IN_ORDER: [(u32, u16); 5] = [
+    (DISPLAY, 1),
+    (DISPLAY, 0),
+    (REGISTRY, 0),
+    (NOTIFIER, 1),
+    (DISPLAY, 0),
+];
 const GLOBALS: [(u32, &str, u32); 2] = [
     (9, "wl_seat", 7),
     (NOTIFIER_GLOBAL_NAME, "hyprland_lock_notifier_v1", 1),
@@ -66,7 +72,7 @@ fn locked_from_the_compositor_and_from_a_locker() {
     let dir = std::env::temp_dir().join(format!("mars-core-wl-{}", std::process::id()));
     fresh_dir(&dir);
     let path = dir.join("wayland-test");
-    let compositor = Compositor::serve(&path, &GLOBALS, 2);
+    let compositor = Compositor::serve(&path, &GLOBALS, 3);
     let core = Core::start_with(
         &["--modules", "session", "--observe"],
         &[("WAYLAND_DISPLAY", path.to_str().unwrap())],

@@ -24,7 +24,7 @@ const REGISTRY_BIND: u16 = 0;
 
 const DISPLAY_ERROR: u16 = 0;
 const REGISTRY_GLOBAL: u16 = 0;
-const CALLBACK_DONE: u16 = 0;
+pub const CALLBACK_DONE: u16 = 0;
 
 #[must_use]
 pub fn socket() -> Option<PathBuf> {
@@ -89,9 +89,7 @@ impl Connection {
         connection
             .request(DISPLAY, DISPLAY_GET_REGISTRY, &[REGISTRY])
             .await?;
-        connection
-            .request(DISPLAY, DISPLAY_SYNC, &[SYNC_CALLBACK])
-            .await?;
+        connection.sync(SYNC_CALLBACK).await?;
         loop {
             let event = connection.next_event().await?;
             match (event.object, event.opcode) {
@@ -127,6 +125,10 @@ impl Connection {
     pub async fn request(&mut self, object: u32, opcode: u16, args: &[u32]) -> io::Result<()> {
         let args: Vec<u8> = args.iter().flat_map(|arg| arg.to_ne_bytes()).collect();
         self.send(object, opcode, &args).await
+    }
+
+    pub async fn sync(&mut self, callback: u32) -> io::Result<()> {
+        self.request(DISPLAY, DISPLAY_SYNC, &[callback]).await
     }
 
     pub async fn next_event(&mut self) -> io::Result<Event> {

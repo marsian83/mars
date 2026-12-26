@@ -3635,10 +3635,10 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   `systemctl reboot`, waited on), the locker's presence.
 - State `session {locked: b, sleeping: b, resumed: ts?}`. Events `session.resumed` (the bar clock
   resyncs).
-- **As built:** `session {ready, locked, sleeping, resumed?, compositor:
-  "notifier"|"none"}`. `locked` is Hyprland's `hyprland_lock_notifier_v1` (core's own small
-  Wayland connection, the protocol hypridle follows; it covers any ext-session-lock locker) or a locker connected to core showing `lock`. logind gives only
-  `PrepareForSleep` (`LockedHint` is never set here). The event is
+- **As built:** `session {ready, locked, sleeping, behind, resumed?, compositor:
+  "notifier"|"none"}`. `behind`: another person's desktop is in front (always false with one person). `locked` is Hyprland's `hyprland_lock_notifier_v1` (core's own small
+  Wayland connection, the protocol hypridle follows; it covers any ext-session-lock locker) or a locker connected to core showing `lock`. logind gives
+  `PrepareForSleep` and the seat's desktop in front; `LockedHint` follows the compositor's lock. The event is
   `session.resumed {ts}` on the channel `session.events`. The bar's clock doesn't need it (the
   ui uses a CLOCK_REALTIME timerfd).
 - Commands: `session.lock|sleep|logout|poweroff|hibernate` act now (`--allow session`), each

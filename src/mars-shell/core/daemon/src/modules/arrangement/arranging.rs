@@ -32,6 +32,7 @@ use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::modules::hypr::socket;
 use crate::util::atomic_file::written_if_changed;
+use crate::util::behind::is_behind;
 use crate::util::system_root;
 
 const SETTLE: Duration = Duration::from_secs(1);
@@ -95,6 +96,7 @@ pub(super) struct Arranging {
     pub lid: Lid,
     pub unplugged: bool,
     pub sleep: Sleep,
+    pub behind: bool,
     pub screens_waking: ScreensWaking,
     workspaces_in_effect: Option<WorkspaceOwners>,
     pub settle_at: Option<Instant>,
@@ -160,6 +162,7 @@ impl Arranging {
         let acting = ctx.acting().is_ok();
         let unplugged = lid::unplugged(ctx.hub.get(lid::SUPPLY_TOPIC).as_ref());
         let sleep = Sleep::now(&ctx.hub);
+        let behind = is_behind(&ctx.hub);
         let smooth_file = ctx.opts.dir.join(SMOOTH_FILE);
         let smooth_at = smooth_file.clone();
         let (remembered, smooth) = task::spawn_blocking(move || {
@@ -183,6 +186,7 @@ impl Arranging {
             lid: Lid::Open,
             unplugged,
             sleep,
+            behind,
             screens_waking: ScreensWaking::default(),
             workspaces_in_effect: None,
             settle_at: Some(Instant::now()),

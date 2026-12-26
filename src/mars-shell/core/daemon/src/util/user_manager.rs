@@ -18,6 +18,8 @@ const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const SERVICE_UNIT: &str = "org.freedesktop.systemd1.Service";
 const UNIT: &str = "org.freedesktop.systemd1.Unit";
 const ACTIVATING: &str = "activating";
+const ACTIVE: &str = "active";
+const NO_JOB: u32 = 0;
 const FAIL_IF_TAKEN: &str = "fail";
 const LASTS_UNTIL_REBOOT: bool = true;
 const JOB_REMOVED: &str = "JobRemoved";
@@ -145,17 +147,41 @@ impl UserManager {
             .await
     }
 
+    pub async fn start(&self, unit: &str) -> zbus::Result<()> {
+        self.proxy
+            .call::<_, _, OwnedObjectPath>("StartUnit", &(unit, REPLACE_QUEUED_JOBS))
+            .await
+            .map(drop)
+    }
+
     pub async fn is_starting(&self, unit: &str) -> zbus::Result<bool> {
+        let Some(loaded) = self.loaded(unit).await? else {
+            return Ok(false);
+        };
+        let state: String = loaded.get_property("ActiveState").await?;
+        Ok(state == ACTIVATING)
+    }
+
+    pub async fn runs_or_is_queued(&self, unit: &str) -> zbus::Result<bool> {
+        let Some(loaded) = self.loaded(unit).await? else {
+            return Ok(false);
+        };
+        let state: String = loaded.get_property("ActiveState").await?;
+        let (job, _): (u32, OwnedObjectPath) = loaded.get_property("Job").await?;
+        Ok(state == ACTIVE || state == ACTIVATING || job != NO_JOB)
+    }
+
+    async fn loaded(&self, unit: &str) -> zbus::Result<Option<Proxy<'static>>> {
         let path: OwnedObjectPath = match self.proxy.call("GetUnit", &(unit,)).await {
             Ok(path) => path,
             Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == NO_SUCH_UNIT => {
-                return Ok(false);
+                return Ok(None);
             }
             Err(error) => return Err(error),
         };
-        let loaded = objmgr::plain(self.proxy.connection(), SERVICE, path.as_str(), UNIT).await?;
-        let state: String = loaded.get_property("ActiveState").await?;
-        Ok(state == ACTIVATING)
+        objmgr::plain(self.proxy.connection(), SERVICE, path.as_str(), UNIT)
+            .await
+            .map(Some)
     }
 
     pub async fn try_restart(&self, unit: &str) -> zbus::Result<()> {

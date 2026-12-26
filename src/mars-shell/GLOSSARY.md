@@ -85,6 +85,17 @@ the hotspot, Store installs), and trusts nothing the caller names. Rules:
 `docs/PRIVILEGE-RULES.md`.
 _Avoid_: sudo script, daemon (it is not resident unless the rules allow it), privileged process
 
+## People
+
+**Desktop**:
+One person's session: their Hyprland, shell and apps, on a terminal of its own. Several can run at
+once; one is in front.
+_Avoid_: seat (the screen and keyboard they share), login
+
+**Behind**:
+A desktop that runs while another person's is in front. It is always locked.
+_Avoid_: background (that is for tasks), inactive
+
 ## Core
 
 **Core**:

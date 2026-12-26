@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::future;
 use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,7 +10,7 @@ use tokio::time::Instant;
 
 use super::PANEL;
 use super::awake::Awake;
-use super::daemon::{Background, Effects};
+use super::daemon::{Background, BoostEvent, Effects};
 use super::events::{BAR_READ_EVERY, open_uevents, power_event, profile_changed, sleep_logged};
 use super::holds::{Holds, KeptHolds};
 use super::info::{Eta, ReadTime};
@@ -22,6 +23,7 @@ use super::watch::{PerformanceFlag, Woke};
 use crate::hub::Hub;
 use crate::module::Ctx;
 use crate::modules::idle;
+use crate::util::behind::is_behind;
 use crate::util::charge::Levels;
 use crate::util::state_file_watch::StateFileWatch;
 use crate::util::{mono, now_s, now_whole_s, sleep_until};
@@ -37,7 +39,8 @@ const PANEL_FIRST_WATTS_AFTER: Duration = Duration::from_millis(700);
 const GAME_MODE_TOPIC: &str = "gamemode";
 const LID_TOPIC: &str = "arrangement.lid";
 const MUSIC_TOPIC: &str = "media.now";
-const FOLLOWED: [&str; 3] = [GAME_MODE_TOPIC, LID_TOPIC, MUSIC_TOPIC];
+const SESSION_TOPIC: &str = "session";
+const FOLLOWED: [&str; 4] = [GAME_MODE_TOPIC, LID_TOPIC, MUSIC_TOPIC, SESSION_TOPIC];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reader {
@@ -88,7 +91,7 @@ impl Watcher {
         self.first_read().await;
         self.restore_awake().await;
         let mut followed = self.ctx.hub.follow(&FOLLOWED);
-        let mut background = self.start_background().await?;
+        let mut background = self.background_in_front().await?;
         let mut sleep_log = self.sleep_log_watch();
         let mut next = Some(Instant::now() + BAR_READ_EVERY);
         let mut panel_at = self.shown.then(|| Instant::now() + PANEL_FIRST_WATTS_AFTER);
@@ -105,14 +108,14 @@ impl Watcher {
                 r = power_event(uevents.as_ref()) => {
                     r?;
                     let woke = Woke { power_supply_event: true, ..Woke::default() };
-                    background.turn(woke).await?;
+                    turned(&mut background, woke).await?;
                     self.read(Reader::Bar).await;
                     next = Some(Instant::now() + REREAD_AFTER_PLUG);
                 }
-                () = tokio::time::sleep_until(background.due()) => {
-                    background.turn(Woke::default()).await?;
+                () = sleep_until(background.as_ref().map(Background::due)) => {
+                    turned(&mut background, Woke::default()).await?;
                 }
-                event = background.boost_event() => background.boosted(event).await,
+                event = next_boost(&mut background) => boosted(&mut background, event).await,
                 () = sleep_until(next) => {
                     self.read(Reader::Bar).await;
                     next = Some(Instant::now() + BAR_READ_EVERY);
@@ -124,12 +127,12 @@ impl Watcher {
                 r = profile_changed(profile.as_mut()) => {
                     r?;
                     let woke = Woke { profile_notified: true, ..Woke::default() };
-                    background.turn(woke).await?;
+                    turned(&mut background, woke).await?;
                     self.publish_mode().await;
                 }
                 () = sleep_logged(&mut sleep_log) => {
                     let woke = Woke { sleep_logged: true, ..Woke::default() };
-                    background.turn(woke).await?;
+                    turned(&mut background, woke).await?;
                 }
                 () = sleep_until(self.awake.next_check(now_whole_s())) => self.end_awake_if_due().await,
                 wake = next_holds_wake(&mut self.holds) => self.holds_woke(wake).await,
@@ -160,6 +163,13 @@ impl Watcher {
             .ok()
     }
 
+    async fn background_in_front(&self) -> anyhow::Result<Option<Background>> {
+        if is_behind(&self.ctx.hub) {
+            return Ok(None);
+        }
+        self.start_background().await.map(Some)
+    }
+
     async fn start_background(&self) -> anyhow::Result<Background> {
         let effects = self
             .ctx
@@ -176,15 +186,17 @@ impl Watcher {
         .await
     }
 
-    async fn follow_levels(&mut self, background: &mut Background, levels: Levels) {
+    async fn follow_levels(&mut self, background: &mut Option<Background>, levels: Levels) {
         self.levels = levels;
-        background.follow_levels(levels);
+        if let Some(background) = background {
+            background.follow_levels(levels);
+        }
         self.read(Reader::Bar).await;
     }
 
     async fn followed(
         &mut self,
-        background: &mut Background,
+        background: &mut Option<Background>,
         changed: &BTreeSet<String>,
     ) -> anyhow::Result<()> {
         if changed.contains(LID_TOPIC) {
@@ -193,7 +205,12 @@ impl Watcher {
         if changed.contains(MUSIC_TOPIC) {
             self.music_followed();
         }
-        if changed.contains(GAME_MODE_TOPIC) {
+        if changed.contains(SESSION_TOPIC) && background.is_some() == is_behind(&self.ctx.hub) {
+            *background = self.background_in_front().await?;
+        }
+        if changed.contains(GAME_MODE_TOPIC)
+            && let Some(background) = background
+        {
             let flag = performance_flag(&self.ctx.hub);
             background.follow_performance_flag(flag).await?;
         }
@@ -290,7 +307,7 @@ impl Watcher {
 
     async fn restore_awake(&mut self) {
         if self.ctx.acting().is_ok() {
-            self.awake = Awake::restore(now_whole_s()).await;
+            self.awake = Awake::restore(&self.ctx.hub, now_whole_s()).await;
         }
         self.ctx.state("power.awake", self.awake.topic());
     }
@@ -299,6 +316,26 @@ impl Watcher {
         if self.awake.end_if_due(now_whole_s()).await {
             self.ctx.state("power.awake", self.awake.topic());
         }
+    }
+}
+
+async fn turned(background: &mut Option<Background>, woke: Woke) -> anyhow::Result<()> {
+    match background {
+        Some(background) => background.turn(woke).await,
+        None => Ok(()),
+    }
+}
+
+async fn boosted(background: &mut Option<Background>, event: BoostEvent) {
+    if let Some(background) = background {
+        background.boosted(event).await;
+    }
+}
+
+async fn next_boost(background: &mut Option<Background>) -> BoostEvent {
+    match background {
+        Some(background) => background.boost_event().await,
+        None => future::pending().await,
     }
 }
 

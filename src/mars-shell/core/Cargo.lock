@@ -2199,6 +2199,7 @@ dependencies = [
  "log",
  "mars-core-kit",
  "mars-core-proto",
+ "rustix",
  "serde_json",
  "tokio",
  "zbus",

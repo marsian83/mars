@@ -87,7 +87,10 @@ hibernates, and what the lock screen shows.
   and hypridle's own screen-off step may have been the one that darkened them. A resume is
   arrangement's to light (arrangement/CONTEXT.md, "The lid"), which knows the lid and the other
   screens; here it only forgets that this darkened them, or the new watch's first "in use",
-  which comes at once, would light the panel under a shut lid.
+  which comes at once, would light the panel under a shut lid. The same holds for a return from
+  behind another person's desktop; behind it, nothing here lights or darkens. There Hyprland can't
+  set its screens: "on" fails, yet it counts them as on, and every later "on" does nothing, so the
+  desktop comes back black for good (2026-12-25).
 - Whether the page offers hibernation is read from the kernel and `/proc/swaps`, not asked of
   logind: `CanHibernate` also counts the swap free at that moment, so the row came and went with
   how full memory was at core's start.

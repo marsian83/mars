@@ -117,14 +117,17 @@ commands; its drag uses its own copy of `snap` (geometry.rs), and both copies ar
   screen and "sleep" sleeps; else the `lid` of the power source in use (Settings > Lock & Sleep,
   idle/CONTEXT.md, read from the `idle` topic): sleep, lock and screens off, or screens off.
   Sleeping is `mars-sleep` (hypridle locks before sleep).
-- An opened lid and a wake from sleep (`session`'s `resumed`) always turn the screens on and
-  redraw them (`waking.rs`): what darkened them may be this, a core before a restart, or a step
+- An opened lid, a wake from sleep (`session`'s `resumed`) and a return from behind another
+  person's desktop always turn the screens on and redraw them (`waking.rs`; never while behind,
+  where Hyprland's screens can't be set and only its own idea of them would change): what darkened them may be this, a core before a restart, or a step
   of hypridle's just before a sleep, and turning on a lit screen does nothing. The redraw is for
   Hyprland 0.57, which schedules no frame when its VT comes back, so the screen stayed on its
   last picture. Not under a shut lid with no other screen lit. One batch
   (`socket::wake_screens`): dpms on, then `force_idle(0)`, which counts as input (hypridle
   undims, its times start over), with the `r/` flag, Hyprland's own full redraw, which sets no
-  mode when none was lost. `force_renderer_reload` always sets the mode.
+  mode when none was lost. `force_renderer_reload` always sets the mode. A question goes first:
+  Hyprland answers it in its event loop, so its VT is its own again before the batch, or "on"
+  would fail and still count.
 - The wake has a task of its own, so a Hyprland that is slow to answer holds up nothing else. It
   waits 5 s for the answer, since Hyprland drops a request whose sender hung up (a wake took
   0.7 s), tries again for 10 s, and is dropped when the machine falls asleep again or the lid
@@ -135,6 +138,8 @@ commands; its drag uses its own copy of `snap` (geometry.rs), and both copies ar
 - `arrangement.lid {shut}` is published with the
   layout; power follows it to end a due shut lid, and so does any client that follows `arrangement.lid` (claude's one-shut lid toggle). Then the layout is applied for an open lid: the panel comes back unless it was turned
   off in Settings.
+- Behind another person's desktop (session's `behind`) a shut lid is theirs to answer; back in
+  front, the lid is read again.
 
 ## Trials
 

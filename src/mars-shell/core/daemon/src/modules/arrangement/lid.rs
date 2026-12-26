@@ -14,6 +14,7 @@ use super::rules::Lid;
 use crate::hub::Hub;
 use crate::modules::hypr::socket;
 use crate::modules::idle::{self, PoweredBy, ShutAlone, ShutLids};
+use crate::util::behind::is_behind;
 use crate::util::machine_sleep::machine_sleeps;
 
 const ACPI_CATCHES_UP: Duration = Duration::from_millis(200);
@@ -143,7 +144,7 @@ impl Arranging {
     }
 
     pub(super) async fn lid_shut(&mut self) {
-        if !self.acting() {
+        if !self.acting() || is_behind(&self.ctx.hub) {
             return;
         }
         let Some(wishes) = self.wishes().await else {

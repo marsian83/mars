@@ -19,6 +19,7 @@ const SCREENS_OFF: &str = r#"hl.dsp.dpms({ action = "off" })"#;
 const SCREENS_ON: &str = r#"hl.dsp.dpms({ action = "on" })"#;
 const AS_IF_USED: &str = "hl.dsp.force_idle(0)";
 const THEN_REDRAW: &str = "r/";
+const ANY_QUERY: &str = "splash";
 const RAN: &str = "ok";
 const RELOAD: &str = "reload";
 const RUN_AGAIN_FUNCTION: &str = "mars_run_again";
@@ -111,6 +112,7 @@ pub async fn light_screens() -> io::Result<String> {
 }
 
 pub async fn wake_screens() -> io::Result<()> {
+    request_within(ANY_QUERY, WAKE_TIMEOUT).await?;
     let dispatch = LuaVerb::Dispatch.as_str();
     let asked = format!("{BATCH}{dispatch} {SCREENS_ON};{THEN_REDRAW}{dispatch} {AS_IF_USED}");
     let answer = request_within(&asked, WAKE_TIMEOUT).await?;

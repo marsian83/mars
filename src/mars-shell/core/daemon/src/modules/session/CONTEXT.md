@@ -1,7 +1,7 @@
 # session: the read side
 
-Whether the screen is locked, and sleep and resume. Nothing here touches PAM, the locker,
-hypridle or logind's state.
+Whether the screen is locked, whose desktop is in front, and sleep and resume. Nothing here
+touches PAM or the locker.
 
 ## Where "locked" comes from
 
@@ -11,11 +11,36 @@ hypridle or logind's state.
 - Or a locker connected to core shows its `lock` surface (`ui.shown`).
 
 The conversation: bind the notifier (version 1) and ask for a notification object; then its
-`locked` (0) and `unlocked` (1) events, `locked` at once if the session is already locked. No
+`locked` (0) and `unlocked` (1) events, `locked` at once if the session is already locked and
+nothing if it isn't, so a `wl_display.sync` follows the asking: its answer with no `locked`
+before it means unlocked. No
 surface, no seat, no input. A protocol error or a hang-up ends it.
 
 State `compositor`: `notifier` while following it; `none` with no Wayland display (not tried
 again), a compositor without the notifier (asked again after 5 min), or between tries (5 s).
+
+## Several people (docs/adr/0008)
+
+- `behind`: the seat shows another person's desktop (`seat.rs`: seat0's `ActiveSession`, read again
+  on each of the seat's `PropertiesChanged`). Only your own desktop in front ends it: a text
+  console, anyone's, or no session at all leaves it as it was. A read that fails is tried again
+  after 5 s. So with one person `behind` is
+  always false and nothing below happens.
+- Unlocked while behind (Ctrl+Alt+F-key left it so, or its locker died) locks at once, and
+  again every 10 s until it is. The lock screen only leaves locked. What isn't known yet at the start (`None`) is told to nobody.
+- logind's `LockedHint` follows `compositor_locked`, from the live core only, and is told again
+  after 5 s when logind didn't take it. The root helper
+  `desktops` reads it: it shows no desktop, and leaves none, that isn't locked.
+- `used.rs`: an unlock tells the root helper (`used`) when someone else was the last to use the
+  computer; the next start may show that person's desktop. Being picked isn't enough: a desktop
+  nobody signs in to must not be the one every start shows. With one person nothing is asked.
+- `paused_units.rs` stops the user services that act on the whole computer while behind (all of
+  them, running or not, so one that is starting stops too) and starts those that ran again in
+  front; a unit that fails to is tried again after 5 s. Which ones is in `paused-units` in the core's own folder, so
+  a core restarted in between still starts them, and one the person had stopped stays stopped.
+- Others read it with `util::behind::is_behind`: power's background half ends and starts anew,
+  arrangement leaves the shut lid alone, once_locked neither darkens
+  nor lights: behind, Hyprland can't set its screens (arrangement/CONTEXT.md, "The lid").
 
 ## Sleep and resume
 

@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
+use crate::hub::Hub;
 use crate::util::idle_inhibitor::IdleInhibitor;
 use crate::util::xdg;
 
@@ -31,20 +32,20 @@ impl Awake {
         }
     }
 
-    pub(super) async fn restore(now_s: u64) -> Awake {
+    pub(super) async fn restore(hub: &Hub, now_s: u64) -> Awake {
         let mut awake = Awake::off();
         let saved = tokio::task::spawn_blocking(load).await.ok().flatten();
         if let Some(ends) = saved.filter(|ends| !has_ended(*ends, now_s))
-            && let Err(error) = awake.turn_on(ends).await
+            && let Err(error) = awake.turn_on(hub, ends).await
         {
             log::warn!("power: Stay Awake not restored: {error}");
         }
         awake
     }
 
-    pub(super) async fn turn_on(&mut self, ends: Ends) -> zbus::Result<()> {
+    pub(super) async fn turn_on(&mut self, hub: &Hub, ends: Ends) -> zbus::Result<()> {
         if self.held.is_none() {
-            self.held = Some(IdleInhibitor::take(WHY).await?);
+            self.held = Some(IdleInhibitor::take(hub, WHY).await?);
         }
         self.ends = Some(ends);
         save(Some(ends)).await;

@@ -9,6 +9,8 @@ Sysfs is read under `MARS_SYSROOT` ("/" when unset; tests point it at the record
 `MARS_POWER_STATE_DIR`, else `$XDG_STATE_HOME/mars`. The dev core's
 XDG_STATE_HOME is its scratch dir; MARS_POWER_STATE_DIR lets a dev core read the live
 files. Only `save_state` and apply.rs write, and only a core that may act calls them.
+Behind another person's desktop (session's `behind`) that background work is dropped, and started
+anew when this desktop is in front again: the desktop in front is the one that decides.
 
 ## When it reads
 
@@ -390,7 +392,8 @@ Two sources hold it, and it rests once neither does:
 ## Stay Awake (awake.rs)
 
 The panel's Stay Awake holds the same logind idle inhibitor game mode takes
-(`util/idle_inhibitor.rs`; why it stops every hypridle listener is in gamemode's CONTEXT). A
+(`util/idle_inhibitor.rs`; why it stops every hypridle listener is in gamemode's CONTEXT), let
+go while another person's desktop is in front: theirs decides when the computer rests. A
 closed lid still sleeps: only `idle` is blocked. The end is wall-clock, rechecked at least once
 a minute, so a suspend can't stretch a timed one (the same rule as notify's timed DND). It is
 kept in `power-awake.json` in core's runtime dir, so a core restart or redeploy takes it back,

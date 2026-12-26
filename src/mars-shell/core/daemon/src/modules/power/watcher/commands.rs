@@ -82,7 +82,7 @@ impl Watcher {
         self.ctx.acting()?;
         let turned_on = if on {
             let ends = for_s.map_or(Ends::WhenTurnedOff, |s| Ends::At(now_whole_s() + s));
-            self.awake.turn_on(ends).await
+            self.awake.turn_on(&self.ctx.hub, ends).await
         } else {
             self.awake.turn_off().await;
             Ok(())

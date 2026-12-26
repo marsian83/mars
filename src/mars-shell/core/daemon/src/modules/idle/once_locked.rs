@@ -9,6 +9,7 @@ use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::modules::hypr::socket;
 use crate::modules::theme::settings_file::{Entry, IDLE_ONCE_LOCKED};
+use crate::util::behind::is_behind;
 use crate::util::wayland::input_use::{Heeding, InputUse, InputUseWatch};
 
 const SESSION_TOPIC: &str = "session";
@@ -34,10 +35,28 @@ pub(super) fn entry(asked: &Value) -> Result<Entry, CmdError> {
         })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Away {
+    Asleep,
+    Behind,
+}
+
+impl Away {
+    fn now(hub: &Hub, session: &Value) -> Option<Away> {
+        if is_behind(hub) {
+            Some(Away::Behind)
+        } else if session["sleeping"] == true {
+            Some(Away::Asleep)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Lock {
     on: bool,
-    asleep: bool,
+    away: Option<Away>,
     resumed_at_ms: Option<i64>,
     kept_awake: bool,
     after: Option<Duration>,
@@ -52,7 +71,7 @@ impl Lock {
             .and_then(|idle| idle[IDLE_ONCE_LOCKED].as_u64());
         Lock {
             on: session["compositor_locked"] == true,
-            asleep: session["sleeping"] == true,
+            away: Away::now(hub, &session),
             resumed_at_ms: session["resumed"].as_i64(),
             kept_awake: awake["on"] == true,
             after: after.filter(|&after| after > 0).map(Duration::from_secs),
@@ -61,11 +80,20 @@ impl Lock {
 
     fn darkens_after(self) -> Option<Duration> {
         self.after
-            .filter(|_| self.on && !self.asleep && !self.kept_awake)
+            .filter(|_| self.on && self.away.is_none() && !self.kept_awake)
     }
 
     fn unlocked_since(self, before: Lock) -> bool {
         before.on && !self.on
+    }
+
+    fn lights_after(self, before: Lock) -> bool {
+        self.away != Some(Away::Behind) && self.unlocked_since(before)
+    }
+
+    fn others_light_since(self, before: Lock) -> bool {
+        let in_front_again = before.away == Some(Away::Behind) && self.away.is_none();
+        in_front_again || self.resumed_since(before)
     }
 
     fn resumed_since(self, before: Lock) -> bool {
@@ -99,10 +127,10 @@ pub(super) async fn darken_the_lock(ctx: Ctx) {
                 if watched_anew {
                     watch = watch_for(lock);
                 }
-                if lock.resumed_since(before) {
+                if lock.others_light_since(before) {
                     dark = false;
                 }
-                if lock.unlocked_since(before) || (dark && watched_anew && !lock.asleep) {
+                if lock.lights_after(before) || (dark && watched_anew && lock.away.is_none()) {
                     lit().await;
                     dark = false;
                 }
@@ -140,7 +168,7 @@ mod tests {
 
     const LOCKED: Lock = Lock {
         on: true,
-        asleep: false,
+        away: None,
         resumed_at_ms: None,
         kept_awake: false,
         after: Some(Duration::from_secs(30)),
@@ -155,7 +183,11 @@ mod tests {
                 ..LOCKED
             },
             Lock {
-                asleep: true,
+                away: Some(Away::Asleep),
+                ..LOCKED
+            },
+            Lock {
+                away: Some(Away::Behind),
                 ..LOCKED
             },
             Lock {
@@ -186,6 +218,22 @@ mod tests {
         assert!(resumed.resumed_since(LOCKED));
         assert!(!resumed.resumed_since(resumed));
         assert!(!LOCKED.resumed_since(resumed), "a session told anew");
+    }
+
+    #[test]
+    fn behind_another_desktop_nothing_lights_the_screens() {
+        let behind = Lock {
+            away: Some(Away::Behind),
+            ..LOCKED
+        };
+        let unlocked_behind = Lock {
+            on: false,
+            ..behind
+        };
+        assert!(!behind.lights_after(LOCKED));
+        assert!(!unlocked_behind.lights_after(behind));
+        assert!(LOCKED.others_light_since(behind));
+        assert!(!behind.others_light_since(LOCKED));
     }
 
     #[test]

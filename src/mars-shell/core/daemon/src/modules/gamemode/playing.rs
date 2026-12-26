@@ -133,7 +133,7 @@ impl Playing {
         if self.awake.is_some() {
             return;
         }
-        match IdleInhibitor::take(GAME_IS_PLAYED).await {
+        match IdleInhibitor::take(&ctx.hub, GAME_IS_PLAYED).await {
             Ok(inhibitor) => self.awake = Some(inhibitor),
             Err(error) => log::warn!("gamemode: the screen may sleep during the game: {error}"),
         }

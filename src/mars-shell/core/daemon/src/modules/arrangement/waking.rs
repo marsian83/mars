@@ -1,3 +1,4 @@
+use std::mem;
 use std::time::Duration;
 
 use tokio::task::JoinSet;
@@ -8,6 +9,7 @@ use super::arranging::Arranging;
 use super::rules::Lid;
 use crate::hub::Hub;
 use crate::modules::hypr::socket;
+use crate::util::behind::is_behind;
 
 pub(super) const SESSION_TOPIC: &str = "session";
 const KEEPS_TRYING: Duration = Duration::from_secs(10);
@@ -76,15 +78,21 @@ async fn woken() {
 
 impl Arranging {
     pub(super) async fn session_moved(&mut self) {
-        let before = self.sleep;
-        self.sleep = Sleep::now(&self.ctx.hub);
-        match self.sleep.turned_since(before) {
-            Turn::FellAsleep => self.screens_waking.give_up(),
-            Turn::Woke => {
-                let lid = self.lid_now().await;
-                self.screens_woken_under(lid);
-            }
-            Turn::Neither => {}
+        let was_behind = mem::replace(&mut self.behind, is_behind(&self.ctx.hub));
+        let before = mem::replace(&mut self.sleep, Sleep::now(&self.ctx.hub));
+        let turn = self.sleep.turned_since(before);
+        if self.behind || turn == Turn::FellAsleep {
+            self.screens_waking.give_up();
+            return;
+        }
+        if !was_behind && turn == Turn::Neither {
+            return;
+        }
+        let lid = self.lid_now().await;
+        if was_behind && lid != self.lid {
+            self.lid_moved().await;
+        } else {
+            self.screens_woken_under(lid);
         }
     }
 
