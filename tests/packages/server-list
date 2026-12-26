@@ -1,0 +1,137 @@
+#!/usr/bin/python3 -IB
+"""tests/packages/server-list [FILE]: Arch packages still arrive through the servers FILE lists
+(default /etc/pacman.d/mars-snapshot) when the Arch archive cuts downloads off.
+The pacman installed here reads FILE with each host replaced by one on this machine, into folders
+of its own, as any user. It leans on two things pacman doesn't document: the same CacheServer listed
+twice is asked twice, and one that fails is never left out for the rest of the transaction.
+Prints PASS/FAIL lines; exit 1 on any FAIL."""
+import contextlib
+import http.server
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+PACKAGES = [f"alice{n}" for n in range(1, 7)]
+# pacman counts errors by host name without the port, so each has an address of its own
+HOSTS = {"archive.archlinux.org": "127.0.0.1", "geo.mirror.pkgbuild.com": "127.0.0.2", "github.com": "127.0.0.3"}
+ARCHIVE, _, LISTS = HOSTS.values()
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address: str, files: Path, cuts: int):
+        super().__init__((address, 0), Answer)
+        self.files = files
+        self.cuts = cuts
+        self.cut = {}
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.shutdown()
+        self.server_close()
+
+
+class Answer(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        host = self.server.server_address[0]
+        name = os.path.basename(self.path)
+        file = self.server.files / name
+        if (host == LISTS) != name.startswith("test.db") or not file.is_file():
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        data = file.read_bytes()
+        resumed = re.match(r"bytes=(\d+)-", self.headers.get("Range", ""))
+        start = int(resumed[1]) if resumed else 0
+        self.send_response(206 if resumed else 200)
+        if resumed:
+            self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
+        self.send_header("Content-Length", str(len(data) - start))
+        self.end_headers()
+        cut = self.server.cut.get(name, 0)
+        if host == ARCHIVE and name.endswith(".zst") and cut < self.server.cuts:
+            self.server.cut[name] = cut + 1
+            self.wfile.write(data[start:start + (len(data) - start) // 3])
+            self.close_connection = True
+            return
+        self.wfile.write(data[start:])
+
+
+def quiet(*argv, **kwargs) -> None:
+    subprocess.run(argv, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, **kwargs)
+
+
+def make_packages(base: Path) -> Path:
+    files = base / "files"
+    files.mkdir()
+    home = base / "gpg"
+    home.mkdir(mode=0o700)
+    env = {**os.environ, "GNUPGHOME": str(home)}
+    quiet("gpg", "--batch", "--passphrase", "", "--quick-gen-key", "server-list test", "ed25519", "sign", "never", env=env)
+    for name in PACKAGES:
+        folder = base / name
+        folder.mkdir()
+        (folder / ".PKGINFO").write_text(f"pkgname = {name}\npkgbase = {name}\npkgver = 1-1\npkgdesc = test\narch = any\nsize = 1\n")
+        (folder / name).write_bytes(os.urandom(300_000))
+        package = files / f"{name}-1-1-any.pkg.tar.zst"
+        quiet("bsdtar", "-C", folder, "--zstd", "-cf", package, ".PKGINFO", name)
+        quiet("gpg", "--batch", "--detach-sign", package, env=env)
+    quiet("repo-add", files / "test.db.tar.gz", *files.glob("*.zst"))
+    quiet("gpgconf", "--kill", "all", env=env)
+    return files
+
+
+def download(base: Path, files: Path, servers: list[str], cuts: int) -> subprocess.CompletedProcess:
+    with tempfile.TemporaryDirectory(dir=base) as made, contextlib.ExitStack() as running:
+        run = Path(made)
+        here = {}
+        for host, address in HOSTS.items():
+            server = Server(address, files, cuts)
+            running.callback(server.close)
+            here[host] = f"http://{address}:{server.server_port}"
+        for folder in ("root", "db", "cache"):
+            (run / folder).mkdir()
+        lines = "\n".join(re.sub(r"https://([^/]+)", lambda m: here[m[1]], s) for s in servers)
+        conf = run / "pacman.conf"
+        conf.write_text("[options]\nArchitecture = auto\nSigLevel = Required DatabaseNever\nParallelDownloads = 5\n"
+                        f"DisableSandbox\n[test]\n{lines}\n")
+        as_root = [] if os.geteuid() == 0 else ["unshare", "-r"]
+        return subprocess.run([*as_root, "pacman", "--config", conf, "--gpgdir", base / "gpg", "--root", run / "root",
+                               "--dbpath", run / "db", "--cachedir", run / "cache", "--logfile", "/dev/null",
+                               "--noconfirm", "--noprogressbar", "-Syw", *PACKAGES], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"}, timeout=120)
+
+
+def main() -> int:
+    listed = Path(sys.argv[1] if len(sys.argv) > 1 else "/etc/pacman.d/mars-snapshot").read_text()
+    servers = re.findall(r"^(?:Cache)?Server = .+$", listed, re.M)
+    if unknown := {s.split("/")[2] for s in servers} - set(HOSTS):
+        print(f"FAIL  a server this check knows: {', '.join(sorted(unknown))}")
+        return 1
+    failed = False
+    with tempfile.TemporaryDirectory(prefix="mars-server-list-") as made:
+        base = Path(made)
+        files = make_packages(base)
+        for name, cuts in (("downloads work", 0), ("a download cut off once goes on", 1),
+                           ("one the archive keeps cutting off comes from Arch's mirror", 99)):
+            done = download(base, files, servers, cuts)
+            print(f"{'FAIL' if done.returncode else 'PASS'}  {name}", flush=True)
+            if done.returncode:
+                failed = True
+                print(done.stdout + done.stderr)
+    return failed
+
+
+sys.exit(main())

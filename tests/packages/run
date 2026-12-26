@@ -15,6 +15,7 @@
 # the session up at the lock screen, the preset's units active, nothing failed, plugins
 # from /usr, the password unlocks it, Settings opens, pacman -Qkk clean, and nothing of
 # Mars's in the account's home but first login's stubs and state.
+# Then tests/packages/server-list: updates still download when the Arch archive cuts them off.
 # With --update the VM first gets what machines run today, Mars from the published [mars]
 # (MARS_KEYRING names the folder with mars.gpg and mars-trusted), then REPO_DIR through the
 # Store's own update (store-helper update), as an existing machine would; REPO_DIR is then a
@@ -316,6 +317,11 @@ if [ -n "$update" ]; then
   on "pacman -Q | grep -E '^mars(-| )'" >"$out/updated.txt"
   reboot_vm
 fi
+say "the servers mars-snapshot lists, with an archive that cuts downloads off"
+if scp -q "${ssh_opts[@]}" "$here/server-list" "$admin@$ip:/tmp/mars-test-server-list"; then
+  on "/tmp/mars-test-server-list" | tee "$out/server-list.log"
+  [ "${PIPESTATUS[0]}" = 0 ] || verdict=1
+else echo "FAIL  server-list copied"; verdict=1; fi
 say "at the lock screen"
 check boot </dev/null
 say "unlocking, Settings"
