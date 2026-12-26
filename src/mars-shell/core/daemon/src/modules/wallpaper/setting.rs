@@ -149,6 +149,10 @@ pub(super) async fn picture_extension(file: &Path) -> Result<&'static str, CmdEr
         .read_to_end(&mut start)
         .await
         .map_err(|error| CmdError::new("failed", error.to_string()))?;
+    format_of(&start)
+}
+
+pub(super) fn format_of(start: &[u8]) -> Result<&'static str, CmdError> {
     if start.starts_with(PNG_SIGNATURE) {
         Ok("png")
     } else if start.starts_with(JPEG_SIGNATURE) {

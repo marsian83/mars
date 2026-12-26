@@ -5,8 +5,9 @@ Column {
     id: card
 
     required property string name
-    required property string author
-    required property var colours
+    property string author
+    property string sourceName
+    property var colours: []
     property var pictures: ({})
     property bool custom: false
     property bool chosen: false
@@ -44,6 +45,12 @@ Column {
         chosen: card.chosen
         busy: card.busy
         onPicked: card.picked()
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: card.name
+        Accessible.checked: card.chosen
+        Accessible.checkable: true
+        Accessible.onPressAction: if (face.enabled) card.picked()
+        TipHover { parent: face.hits; text: nameText.truncated ? card.name : "" }
 
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -57,7 +64,7 @@ Column {
                     required property string modelData
                     width: card.picture
                     height: card.picture
-                    source: card.pictures[image.modelData] ? "file://" + card.pictures[image.modelData] : ""
+                    source: Tokens.fileUrl(card.pictures[image.modelData])
                     sourceSize.width: card.picture
                     sourceSize.height: card.picture
                     fillMode: Image.PreserveAspectFit
@@ -94,14 +101,15 @@ Column {
             height: Math.max(byText.implicitHeight, link.implicitHeight)
             Txt {
                 id: byText
-                width: link.x - Tokens.controlGap
+                width: link.visible ? link.x - Tokens.controlGap : parent.width
                 height: parent.height
                 role: "sub"
                 elide: Text.ElideRight
-                text: `by ${card.author}`
+                text: card.sourceName || `by ${card.author}`
             }
             Button {
                 id: link
+                visible: card.sourceName === ""
                 x: parent.width - width
                 kind: "icon"
                 glyph: Tokens.glyphGitHub
@@ -112,7 +120,7 @@ Column {
     }
 
     Txt {
-        visible: !card.chosen
+        visible: !card.chosen && card.colours.length > 0
         width: card.width
         height: Tokens.swatch
         verticalAlignment: Text.AlignVCenter
@@ -120,7 +128,7 @@ Column {
         text: card.colours.length === 1 ? "1 colour" : `${card.colours.length} colours`
     }
     Flow {
-        visible: card.chosen
+        visible: card.chosen && card.colours.length > 0
         width: card.width
         spacing: Tokens.controlGap
         Repeater {

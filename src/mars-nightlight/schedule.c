@@ -198,6 +198,27 @@ static int collect_edges(const struct config *c, const struct place *p, struct d
     return n;
 }
 
+struct scheme_period scheme_at(const struct config *c, const struct place *p, time_t now) {
+    struct scheme_period period = {0};
+    if (c->mode == MODE_SUNSET && !p->known)
+        return period;
+    struct edge edges[EDGE_DAYS * 2];
+    struct date first = date_add(local_date(now), -EDGE_DAYS_BEFORE);
+    int n = collect_edges(c, p, first, EDGE_DAYS, edges);
+    for (int i = 0; i < n; i++) {
+        time_t at = edges[i].at;
+        if (edges[i].kind == EDGE_SUNRISE)
+            at += RAMP_SECONDS;
+        if (at <= now && at >= period.start) {
+            period.start = at;
+            period.night = edges[i].on;
+        }
+        if (at > now && (!period.end || at < period.end))
+            period.end = at;
+    }
+    return period;
+}
+
 static double ramp_value(double from, double to, time_t at, time_t t) {
     double progress = (double)(t - at) / RAMP_SECONDS;
     if (progress >= 1.0)

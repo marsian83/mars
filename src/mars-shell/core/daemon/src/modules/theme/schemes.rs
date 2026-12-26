@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 use thiserror::Error;
-use toml_edit::{DocumentMut, Item, TomlError};
+use toml_edit::{DocumentMut, Item, Table, TomlError};
 
 use super::settings_file::ThemeChoice;
 use crate::util::colour::Rgba;
@@ -76,15 +76,17 @@ pub fn is_scheme_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-#[must_use]
-pub fn is_role(name: &str) -> bool {
-    ROLES.contains(&name)
+struct Accent {
+    role: String,
+    name: String,
+    colour: String,
 }
 
 struct Scheme {
     id: String,
     name: String,
     colors: Vec<String>,
+    accents: Vec<Accent>,
     wallpapers: Vec<String>,
     tags: Vec<String>,
     syntax: Map<String, Value>,
@@ -134,22 +136,54 @@ fn scheme_at(path: &Path) -> Result<Scheme, SchemeError> {
         .ok_or_else(|| wrong("[colors] is missing".into()))?;
     let colors = ROLES
         .iter()
-        .map(|role| {
-            table
-                .get(role)
-                .and_then(Item::as_str)
-                .and_then(hex_colour)
-                .ok_or_else(|| wrong(format!("[colors] {role}: a #RRGGBB colour")))
-        })
-        .collect::<Result<Vec<String>, SchemeError>>()?;
+        .map(|role| colour_in(table, role).map_err(wrong))
+        .collect::<Result<Vec<_>, _>>()?;
+    let accents = accents_of(document.get("accents"), table).map_err(wrong)?;
     Ok(Scheme {
         id: id.to_string(),
         name: name.to_string(),
         colors,
+        accents,
         wallpapers,
         tags,
         syntax,
     })
+}
+
+fn colour_in(table: &Table, role: &str) -> Result<String, String> {
+    table
+        .get(role)
+        .and_then(Item::as_str)
+        .and_then(hex_colour)
+        .ok_or_else(|| format!("[colors] {role}: a #RRGGBB colour"))
+}
+
+fn accents_of(item: Option<&Item>, colors: &Table) -> Result<Vec<Accent>, String> {
+    let Some(item) = item else {
+        return Ok(Vec::new());
+    };
+    let table = item.as_table().ok_or("[accents] isn't a table")?;
+    let mut accents = Vec::new();
+    for (role, value) in table {
+        let name = value
+            .as_str()
+            .filter(|name| !name.trim().is_empty())
+            .ok_or_else(|| format!("[accents] {role}: a name"))?;
+        if role == ACCENT {
+            return Err(format!(
+                "[accents] {role:?} is reserved for the scheme's own accent"
+            ));
+        }
+        if role.is_empty() || !role.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(format!("[accents] {role:?} isn't a colour name"));
+        }
+        accents.push(Accent {
+            role: role.to_string(),
+            name: name.to_string(),
+            colour: colour_in(colors, role)?,
+        });
+    }
+    Ok(accents)
 }
 
 fn syntax_of(item: Option<&Item>) -> Result<Map<String, Value>, String> {
@@ -178,10 +212,18 @@ impl Scheme {
             .zip(&self.colors)
             .map(|(role, colour)| ((*role).to_string(), json!(colour)))
             .collect();
+        let accents: Vec<Value> = self
+            .accents
+            .iter()
+            .map(
+                |accent| json!({"role": accent.role, "name": accent.name, "colour": accent.colour}),
+            )
+            .collect();
         json!({
             "id": self.id,
             "name": self.name,
             "colors": colors,
+            "accents": accents,
             "palette": self.colors,
             "wallpapers": self.wallpapers,
             "tags": self.tags,
@@ -190,8 +232,13 @@ impl Scheme {
     }
 
     fn colour_of(&self, role: &str) -> Option<&String> {
-        let at = ROLES.iter().position(|known| *known == role)?;
-        self.colors.get(at)
+        if let Some(at) = ROLES.iter().position(|known| *known == role) {
+            return self.colors.get(at);
+        }
+        self.accents
+            .iter()
+            .find(|accent| accent.role == role)
+            .map(|accent| &accent.colour)
     }
 }
 

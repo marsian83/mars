@@ -50,7 +50,7 @@
  * rest in one go. The warning in front of a dangerous site (about:blocked) keeps its red */
 @-moz-document regexp("about:(?!blank|srcdoc|blocked|mozilla).*") {
   :root {
-    color-scheme: dark !important;
+    color-scheme: {{appearance}} !important;
 
     --background-color-canvas: var(--mars-bg) !important;
     --background-color-box: var(--mars-bg-alt) !important;
@@ -173,14 +173,14 @@
     --selected-background: rgba(var(--mars-accent-rgb), 0.3) !important;
     --link-selected-foreground: var(--mars-fg-bright) !important;
     --visited-link-foreground: var(--mars-purple) !important;
-    color-scheme: dark !important;
+    color-scheme: {{appearance}} !important;
   }
 }
 
 /* page source */
 @-moz-document url-prefix("view-source:") {
   :root {
-    color-scheme: dark !important;
+    color-scheme: {{appearance}} !important;
     background-color: var(--mars-bg) !important;
     color: var(--mars-fg) !important;
   }
@@ -225,7 +225,7 @@
 /* a folder opened in a tab */
 @-moz-document regexp("file://.*/") {
   :root {
-    color-scheme: dark !important;
+    color-scheme: {{appearance}} !important;
     background-color: var(--mars-bg) !important;
     color: var(--mars-fg) !important;
   }
@@ -272,7 +272,7 @@
   --mars-yellow: {{yellow}};
   --mars-green: {{green}};
   --mars-purple: {{purple}};
-  color-scheme: dark !important;
+  color-scheme: {{appearance}} !important;
 }
 
 /* the PDF's pages keep their colors */

@@ -7,6 +7,29 @@
 #include "daemon.h"
 #include "ipc.h"
 #include "nightlight.h"
+#include "settings.h"
+
+static int scheme_times(struct nightlight *n, const char *window) {
+    if (strcmp(window, "sunset") == 0) {
+        load_settings(n);
+        n->config.mode = MODE_SUNSET;
+        if (!n->place.known) {
+            puts("no-place");
+            return 0;
+        }
+    } else {
+        char morning[6], evening[6];
+        config_defaults(&n->config);
+        if (sscanf(window, "%5[0-9:]-%5[0-9:]", morning, evening) != 2 ||
+            strlen(morning) != 5 || strlen(evening) != 5 || strlen(window) != 11 ||
+            !config_set(&n->config, "to", morning) || !config_set(&n->config, "from", evening) ||
+            n->config.from_minute == n->config.to_minute)
+            return 2;
+    }
+    struct scheme_period period = scheme_at(&n->config, &n->place, time(NULL));
+    printf("%s %lld %lld\n", period.night ? "night" : "day", (long long)period.start, (long long)period.end);
+    return 0;
+}
 
 static int run_command(struct nightlight *n, const char *request) {
     int fd = connect_to(n->socket_path);
@@ -45,18 +68,20 @@ int main(int argc, char **argv) {
         usage();
         return 2;
     }
+    static struct nightlight n;
+    state_file(n.config_path, sizeof n.config_path, "XDG_STATE_HOME", ".local/state", "nightlight.conf");
+    if (argc == 3 && strcmp(argv[1], "--scheme-times") == 0)
+        return scheme_times(&n, argv[2]);
     const char *runtime = getenv("XDG_RUNTIME_DIR");
     if (!runtime || !*runtime) {
         fputs("mars-nightlight: XDG_RUNTIME_DIR is not set\n", stderr);
         return 1;
     }
-    static struct nightlight n;
     snprintf(n.socket_path, sizeof n.socket_path, "%s/mars-nightlight.sock", runtime);
     snprintf(n.state_path, sizeof n.state_path, "%s/mars-nightlight.state", runtime);
     const char *instance = getenv("HYPRLAND_INSTANCE_SIGNATURE");
     if (instance && *instance)
         snprintf(n.hypr_socket, sizeof n.hypr_socket, "%s/hypr/%s/.socket.sock", runtime, instance);
-    state_file(n.config_path, sizeof n.config_path, "XDG_STATE_HOME", ".local/state", "nightlight.conf");
     state_file(n.override_path, sizeof n.override_path, "XDG_STATE_HOME", ".local/state", "nightlight-override");
 
     if (argc == 2 && strcmp(argv[1], "--daemon") == 0)

@@ -21,7 +21,7 @@
     --zen-input-border-color: var(--mars-overlay) !important;
 
     --toolbar-text-color: var(--mars-fg) !important;
-    --toolbar-color-scheme: dark !important;
+    --toolbar-color-scheme: {{appearance}} !important;
 
     --arrowpanel-background: var(--mars-bg-alt) !important;
     --arrowpanel-color: var(--mars-fg) !important;
@@ -36,7 +36,7 @@
   #urlbar[breakout-extend],
   #zen-toast-container,
   .zen-browser-generic-background {
-    color-scheme: dark !important;
+    color-scheme: {{appearance}} !important;
   }
 
   /* the window behind the sidebar and around the page; in compact mode the sidebar floats

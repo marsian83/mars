@@ -10,6 +10,7 @@ use super::choosing;
 use super::font_kind::FontKind;
 use super::install_error::InstallError;
 use super::installing::{self, Installed, Job, Wanted};
+use super::profile;
 use super::replaced;
 use super::text_size::TextSize;
 use super::yours::{self, YourFont};
@@ -17,13 +18,16 @@ use crate::mailbox::{CmdError, Reply};
 use crate::module::Ctx;
 use crate::modules::settings::SettingsWindow;
 use crate::modules::theme::schemes;
-use crate::modules::theme::settings_file::{Entry, FONT_SIZE, FONTS, FontChoice, FontsSetting};
-use crate::modules::theme::trial::{Mode, SettingsFiles};
+use crate::modules::theme::settings_file;
+use crate::modules::theme::settings_file::{
+    FONT_SIZE, FONTS, FontChoice, FontsSetting, SettingsError,
+};
+use crate::modules::theme::trial::{Mode, SettingsFiles, TRIAL_FILE};
 use crate::util;
 use crate::util::fontconfig;
 use crate::util::inotify::{Inotify, dir_changes};
 
-const CATALOG_FILE: &str = "fonts.toml";
+pub(super) const CATALOG_FILE: &str = "fonts.toml";
 const LOGIN_MARK: &str = "replaced-fonts-removed";
 const CATALOG_SETTLE: Duration = Duration::from_millis(40);
 
@@ -75,6 +79,7 @@ pub(super) struct Runner {
     fonts_folder: PathBuf,
     settings: SettingsFiles,
     setting: FontsSetting,
+    profile_active: bool,
     yours: BTreeMap<FontKind, Vec<YourFont>>,
     preview: Option<Preview>,
     uprights: BTreeMap<FontKind, PathBuf>,
@@ -82,6 +87,27 @@ pub(super) struct Runner {
     waiting: VecDeque<Change>,
     installing: JoinSet<Finished>,
     pub choosing: JoinSet<Chosen>,
+}
+
+pub(super) struct ActiveFonts {
+    pub setting: FontsSetting,
+    pub profile_active: bool,
+}
+
+pub(super) fn active_in(files: &SettingsFiles) -> Result<ActiveFonts, SettingsError> {
+    let _trial_lock = settings_file::locked_folder(&files.trial)?;
+    let saved = settings_file::read_settings(&files.saved)?.fonts;
+    if !files.trying() {
+        return Ok(ActiveFonts {
+            setting: saved,
+            profile_active: false,
+        });
+    }
+    let setting = files.read_in_effect()?.fonts;
+    Ok(ActiveFonts {
+        profile_active: setting != saved,
+        setting,
+    })
 }
 
 fn catalog_read(file: &Path) -> Option<Catalog> {
@@ -154,6 +180,7 @@ impl Runner {
             fonts_folder,
             settings,
             setting,
+            profile_active: false,
             yours: BTreeMap::new(),
             preview: None,
             uprights,
@@ -182,10 +209,18 @@ impl Runner {
         let mut removed = 0;
         for kind in FontKind::ALL {
             let upright = self.uprights.get(&kind).map(PathBuf::as_path);
-            let Some(in_use) = names_in_use(kind, &self.setting, &self.catalog, upright) else {
+            let Some(mut in_use) = names_in_use(kind, &self.setting, &self.catalog, upright) else {
                 continue;
             };
             let folder = installing::kind_folder(&self.fonts_folder, kind);
+            let catalog = self.catalog.clone();
+            let saved =
+                tokio::task::spawn_blocking(move || installing::profile_files(kind, &catalog))
+                    .await;
+            let Ok(saved) = saved else {
+                continue;
+            };
+            in_use.extend(saved);
             removed += replaced::all_removed(&folder, &in_use).await;
         }
         if removed == 0 {
@@ -235,11 +270,36 @@ impl Runner {
         self.yours.get(&kind)?.iter().find(|font| font.id == id)
     }
 
-    pub(super) fn your_font_forgotten(&mut self, kind: FontKind, id: &str) {
+    pub(super) async fn your_font_forgotten(
+        &mut self,
+        kind: FontKind,
+        font: &YourFont,
+    ) -> Result<(), CmdError> {
+        if self.busy.is_some() {
+            return Err(CmdError::new(
+                "busy",
+                "Wait for the font change to finish.".into(),
+            ));
+        }
+        let id = font.id.as_str();
+        if !self.in_use(kind, id) {
+            let installed = installing::kind_folder(&self.fonts_folder, kind);
+            if yours::removed_copies(&installed, id).await? {
+                fontconfig::cache_refreshed(&self.fonts_folder)
+                    .await
+                    .map_err(InstallError::Cache)?;
+            }
+        }
+        if yours::digest(id).is_some() {
+            yours::removed_copies(&yours::yours_folder(kind), id).await?;
+        } else {
+            yours::removed(&font.file).await;
+        }
         if let Some(listed) = self.yours.get_mut(&kind) {
             listed.retain(|font| font.id != id);
         }
         self.publish();
+        Ok(())
     }
 
     #[must_use]
@@ -261,6 +321,8 @@ impl Runner {
                     .ok()
             });
         let mut settings_window = SettingsWindow::followed(&self.ctx.hub);
+        let trial_watch = inotify.add(&self.ctx.opts.dir, dir_changes())?;
+        self.trial_changed().await;
         loop {
             tokio::select! {
                 cmd = self.ctx.cmd() => self.command(cmd).await,
@@ -291,9 +353,47 @@ impl Runner {
                         tokio::time::sleep(CATALOG_SETTLE).await;
                         self.catalog_changed().await;
                     }
+                    if events.iter().any(|event| event.wd == trial_watch && event.name_text() == Some(TRIAL_FILE)) {
+                        self.trial_changed().await;
+                    }
                 }
             }
         }
+    }
+
+    async fn trial_changed(&mut self) {
+        let settings = self.settings.clone();
+        let folder = self.fonts_folder.clone();
+        let catalog = self.catalog.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            let active = active_in(&settings)?;
+            let uprights = placed_uprights(&folder, &active.setting, &catalog);
+            Ok::<_, SettingsError>((active, uprights))
+        })
+        .await;
+        let (active, uprights) = match read {
+            Ok(Ok(found)) => found,
+            Ok(Err(error)) => return log::warn!("fonts: reading the trial: {error}"),
+            Err(error) => return log::warn!("fonts: reading settings: {error}"),
+        };
+        self.profile_active = active.profile_active;
+        if self.setting != active.setting || self.uprights != uprights {
+            self.setting = active.setting;
+            self.uprights = uprights;
+            self.preview = None;
+            self.publish();
+        }
+    }
+
+    pub(super) fn may_change(&self) -> Result<(), CmdError> {
+        self.ctx.acting()?;
+        if self.profile_active {
+            return Err(CmdError::new(
+                "busy",
+                "Save or cancel the profile before changing fonts.".into(),
+            ));
+        }
+        Ok(())
     }
 
     async fn catalog_changed(&mut self) {
@@ -310,6 +410,9 @@ impl Runner {
     }
 
     pub(super) fn queued(&mut self, change: Change) {
+        if let Err(error) = self.may_change() {
+            return change.reply.err(error);
+        }
         self.waiting.push_back(change);
         self.start_next();
     }
@@ -326,6 +429,7 @@ impl Runner {
         let job = Job {
             folder: installing::kind_folder(&self.fonts_folder, change.kind),
             kind: change.kind,
+            catalog: self.catalog.clone(),
             settings: self.settings.clone(),
             wanted: change.wanted,
         };
@@ -441,11 +545,7 @@ impl Runner {
     }
 
     pub(super) async fn size_saved(&mut self, size: TextSize) -> Result<(), CmdError> {
-        let entry = if size.is_default() {
-            Entry::Absent
-        } else {
-            Entry::Number(size.factor())
-        };
+        let entry = profile::size_entry(size);
         let settings = self.settings.clone();
         let written = tokio::task::spawn_blocking(move || {
             settings.written(Mode::Save, FONTS, &[(FONT_SIZE, entry)])

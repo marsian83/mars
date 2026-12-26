@@ -224,6 +224,7 @@ async fn ready_made_cards(ask: &PictureAsk) -> Result<[Card; 3], CmdError> {
     let ready_identity = match &ask.look.colour.ready {
         ReadySource::Release { url, path } => format!("{url}#{path}"),
         ReadySource::InRepo { path } => format!("{}#{path}", ask.look.theme.repo_archive()),
+        ReadySource::Local { .. } => format!("{}#{}", ask.look.theme.id, ask.look.theme.commit),
     };
     let files = READY_MADE_NAMES.map(|names| {
         let described = format!("{ready_identity}#{}", names[0]);
@@ -273,11 +274,13 @@ async fn made_from_ready_files(ask: &PictureAsk, files: &[PathBuf; 3]) -> Result
 
 fn pictures_drawn(ready: &Path) -> Result<Vec<Vec<u8>>, InstallError> {
     let mut pictures = Vec::new();
+    let arrow = READY_MADE_NAMES[0];
     for names in READY_MADE_NAMES {
         let xcursor = names
             .iter()
+            .chain(&arrow)
             .map(|name| ready.join(name))
-            .find(|candidate| candidate.is_file())
+            .find(|candidate| candidate.is_file() && super::local::inside(candidate, ready))
             .ok_or_else(|| InstallError::NoReadyShape {
                 folder: ready.to_path_buf(),
                 shape: names[0],

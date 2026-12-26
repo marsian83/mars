@@ -9,7 +9,7 @@
   "contributes": {
     "configurationDefaults": { "workbench.colorTheme": "Mars" },
     "themes": [
-      { "id": "Mars", "label": "System Theme", "uiTheme": "vs-dark", "path": "./themes/mars-color-theme.json", "_watch": true }
+      { "id": "Mars", "label": "System Theme", "uiTheme": "{{code_appearance}}", "path": "./themes/mars-color-theme.json", "_watch": true }
     ]
   }
 }

@@ -49,6 +49,13 @@ on=1 until=1765080000 until_is=sunrise until_sun=1765081800 held=0 sunset=176502
 `preview KELVIN` (show that warmth now; it lasts 2 s after the last preview, then the screen
 fades back to what the schedule wants).
 
+**Theme schedule**: `mars-nightlight --scheme-times sunset` or `--scheme-times HH:MM-HH:MM`
+(daytime, local time) prints `day START END` or `night START END`, the current interval's
+inclusive start and exclusive end in epoch seconds. Sunset uses the same place as Night Light
+and prints `no-place` when none is known. The shell switches at sunrise itself, without the
+warmth ramp. A polar day or night is checked again at local midnight. This reads no daemon
+state and needs no running daemon, so Theme and Night Light can be scheduled independently.
+
 **Hold file (daemon-private): `$XDG_STATE_HOME/mars/nightlight-override`**: `on|off UNTIL`,
 UNTIL the epoch second the hold ends (0 = until turned off, schedule `off` only). Any other
 content, such as the old `on|off WARM SET_AT` line, is dropped on load.

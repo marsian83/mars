@@ -4,6 +4,7 @@ mod commands;
 mod font_kind;
 mod install_error;
 mod installing;
+mod profile;
 mod replaced;
 mod runner;
 #[cfg(test)]
@@ -16,6 +17,7 @@ use mars_core_proto::Kind;
 
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use crate::modules::theme::settings_file::text_size;
+pub use profile::profile_entries;
 use runner::Runner;
 
 const SET_TIMEOUT: Duration = Duration::from_mins(5);

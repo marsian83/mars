@@ -510,9 +510,24 @@ Glyphs are sent as Nerd Font code points.
   `{dark, colors, scheme, accent, palette}` for the saved choice, worked out from the scheme
   files as mars-theme would render them, so the Settings preview can draw the saved look beside
   the tried one; null otherwise. State `theme.schemes {schemes: [{id, name, colors, palette,
-  wallpapers}], recolour}` from the repo's `theme/schemes/*.toml` and `base.toml`. Command
+  wallpapers, accents}], recolour}` from the repo's `theme/schemes/*.toml` and `base.toml`.
+  `accents` lists `{role, name, colour}` swatches in order, or `[]` for the usual choices.
+  A scheme change keeps an accent it supports and otherwise uses its own. Command
   `theme.set {scheme?, accent?}` (acting; writes settings.toml and publishes the new colours
   at once; mars-theme runs behind it, coalesced), `theme.try`, `settings.save`, `settings.revert` (a tried choice lives in `<core dir>/trial-settings.toml` until `settings.save`). Schemes carry `tags`, `syntax`, `ansi`.
+
+- State `theme.schedule {mode, day, night, from, to, phase, next, error}`. Mode is `off`,
+  `sunset` or `custom`. Day and night are scheme IDs, from and to are local HH:MM times.
+  Phase is day, night or null. Next is an epoch second or null. Error is a message or null.
+  Command `theme.schedule` takes any nonempty subset of the first five fields and starts
+  or changes the trial. A manual selection lasts until the next boundary.
+- `theme.profiles {}` returns `{profiles: [{name, scheme, accent, wallpaper: bool}]}`.
+  The acting commands `theme.profile_save {name}`, `theme.profile_try {name}` and
+  `theme.profile_delete {name}` return `{}`. Save captures the current saved look. Try starts
+  a new trial shared by the theme, wallpaper, pointer and fonts. Neither replaces a trial.
+  `theme.profile_export {name}` returns `{path}` in Downloads. `theme.profile_import {}`
+  opens the file picker with no timeout and returns `{name}` or `{}` on cancel. Both are acting.
+  A name must be unique. Imports leave the active look unchanged.
 
 ### 3.1a2 `depth`
 - State `depth {model}`: `off` (Depth effects switched off), `downloading`, `offline` (curl
@@ -550,7 +565,8 @@ Glyphs are sent as Nerd Font code points.
   {url|path, strength?}` (core decides the recolour, as `recolours` says; without `strength` the picture is placed at `default_strength`)
   or `{shipped: true}` (alone: back to no picture picked, the scheme in effect's own; `not_found` when it ships none), `wallpaper.follow {on}`, `wallpaper.choose {}` → `{path}` (portal),
   `wallpaper.thumb {url}|{scheme}` → `{path}` (a small JPEG, kept in core's cache; `scheme` names that scheme's shipped picture, shrunk from disk), `wallpaper.strength {value}`, `wallpaper.favourite {scheme, url, on}` (references only), `wallpaper.save {url}` → `{path}` (a copy in Downloads/wallpapers),
-  `wallpaper.effects {darken?, blur?}` (each a strength from 0, off, to 100; always saved, even during a trial: effects are not part of a theme; the UI draws both), `wallpaper.yours_remove {path}`
+  `wallpaper.effects {darken?, blur?}` (0 to 100, zero off). Direct changes save immediately.
+  An appearance profile previews both values until Save or Cancel. `wallpaper.yours_remove {path}`
   (`yours` is `[{path, name, strength}]`, newest first, `strength` the picture's own, `default_strength` until one
   is sent with it; a kept picture shown has `origin` `file:` + its `path`).
   Recolouring runs in the child `mars-recolour`. Exact shapes: modules/theme/CONTEXT.md, "Wire shapes".
@@ -3241,13 +3257,22 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
 ### 3.1x `pointer`
 - The pointer theme, its colour and size (Settings > Pointer). The catalog is the repo's
   `theme/pointers/*.toml` (found as the schemes are, theme/CONTEXT.md; the folder is watched),
-  listed by each file's `order`. The choice is settings.toml's `[pointer] theme, colour, fill,
-  outline, size` (absent: `bibata-modern`, `classic`, 24), part of the trial (3.1a).
+  listed by each file's `order`, then local Xcursor themes. The choice is settings.toml's
+  `[pointer] theme, colour, fill, outline, size` (absent: `bibata-modern`, `classic`, 32),
+  part of the trial (3.1a).
 - State `pointer {themes: [{id, name, author, repo, license, colours: [{id, name, dot:
   ["#RRGGBB" fill, "#RRGGBB" outline]}]}], in_effect: Choice, saved: Choice, sizes: {smallest,
-  largest}, busy?: {theme, colour}}`, `sizes` the px range a try accepts (24..96), Choice = `{theme, colour, size, fill?, outline?}` (`fill`/`outline` only with
-  `colour: "custom"`; a choice the catalog no longer has shows as what is in effect instead).
-  `busy` while the tried or in-effect pointer downloads or builds.
+  largest}, busy?: {theme, colour}, importing?: true}`, `sizes` the px range a try accepts (24..96), Choice = `{theme, colour, size, fill?, outline?}` (`fill`/`outline` only with
+  `colour: "custom"`). A missing theme keeps its id while its generated pointer is still applied.
+  `importing` while reading an archive, `busy` while the tried or in-effect pointer downloads or builds.
+  A local theme also has `source` (`installed` from an icon directory or `imported` from
+  an archive), a `revision` to refresh its previews and one colour, `original`.
+- Command `pointer.choose {}` → `{path}` or `{}` on cancel. Opens the Settings file picker
+  for ZIP and tar archives. Choosing alone changes nothing.
+- Command `pointer.import {path}` → `{}` tries one Xcursor theme from an absolute archive
+  path at the current size. Save keeps the imported copy. Reverting discards it and restores
+  the saved choice. Neither operation modifies the archive or any manually installed theme.
+  Invalid paths → `bad_request`. Archive or build failures → `failed`. Both commands are acting.
 - Command `pointer.try {theme?, colour?, fill?, outline?, size?}` → `{}` once the new pointer
   shows everywhere; it goes into the trial (`settings.save` keeps it, `settings.revert` puts the
   saved one back). Missing keys keep the in-effect value; another theme without the in-effect

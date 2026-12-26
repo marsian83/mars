@@ -401,6 +401,7 @@ fn only_other_mars_pointer_folders_are_swept() {
         "mars-pointer-aaaaaaaa",
         "mars-pointer-bbbbbbbb",
         "mars-pointer-cccccccc",
+        "mars-pointer-handmade",
         ".mars-pointer-dddddddd.0a1b2c3d.building",
         ".mars-pointer-eeeeeeee.4e5f6a7b.building",
         "Adwaita",
@@ -429,7 +430,8 @@ fn only_other_mars_pointer_folders_are_swept() {
             "default",
             "mars-pointer-aaaaaaaa",
             "mars-pointer-bbbbbbbb",
-            "mars-pointer-file"
+            "mars-pointer-file",
+            "mars-pointer-handmade"
         ]
     );
     fs::remove_dir_all(&icons).unwrap();

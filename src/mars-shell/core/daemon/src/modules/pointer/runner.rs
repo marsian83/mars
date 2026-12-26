@@ -8,11 +8,11 @@ use tokio::task::{Id, JoinError, JoinSet};
 
 use super::applying::{self, Applied, Targets};
 use super::build_claim;
-use super::catalog::Catalog;
 use super::choice::{self, PointerChoice, PointerSize};
 use super::fetching::{Fetcher, Fetching};
 use super::installed_folders;
 use super::installing;
+use super::local::{Archive, Collection};
 use super::look::Look;
 use super::pictures::{self, PictureAsk};
 use super::places::Places;
@@ -25,10 +25,12 @@ use crate::modules::theme::schemes;
 use crate::modules::theme::settings_file::{self, SettingsError};
 use crate::modules::theme::trial::{SettingsFiles, TRIAL_FILE};
 use crate::options::Profile;
+use crate::util::file_chooser::{self, Ask, AskingApp, Filter};
 use crate::util::inotify::{Event, Inotify, dir_changes};
+use crate::util::xdg;
 
 pub(super) const TOPIC: &str = "pointer";
-const CATALOG_FOLDER: &str = "pointers";
+pub(super) const CATALOG_FOLDER: &str = "pointers";
 const CATALOG_SETTLE: Duration = Duration::from_millis(40);
 const LOGIN_POINTER: &str = "XCURSOR_THEME";
 
@@ -38,12 +40,21 @@ struct Choices {
     in_effect: PointerChoice,
 }
 
+struct Staged {
+    archive: Archive,
+    cmd: Cmd,
+    trial: TrialWhenAsked,
+    over: PointerChoice,
+}
+
 pub(super) struct Runner {
     ctx: Ctx,
     files: SettingsFiles,
     places: Places,
     catalog_dir: Option<PathBuf>,
-    catalog: Catalog,
+    collection: Collection,
+    imports: JoinSet<Option<Staged>>,
+    import_cancelled: bool,
     choices: Choices,
     settings_unreadable: bool,
     applied: Option<Applied>,
@@ -53,7 +64,7 @@ pub(super) struct Runner {
     redraws: Redraws,
     fetching: Fetching,
     fetcher: Fetcher,
-    pictures: JoinSet<()>,
+    requests: JoinSet<()>,
     last_kept: Vec<String>,
 }
 
@@ -62,11 +73,7 @@ impl Runner {
         let catalog_dir = schemes::source_dir().map(|theme| theme.join(CATALOG_FOLDER));
         let files = SettingsFiles::of(&ctx.opts.dir);
         let places = Places::of_this_core();
-        let read_dir = catalog_dir.clone();
-        let catalog = tokio::task::spawn_blocking(move || {
-            read_dir.as_deref().map(Catalog::read).unwrap_or_default()
-        })
-        .await?;
+        let collection = Collection::read(catalog_dir.clone(), places.imports.clone()).await?;
         let (fetching, fetcher) = Fetching::started();
         let switches = Switches::new(places.clone(), fetcher.clone());
         let redraws = Redraws::new(places.clone(), fetcher.clone());
@@ -77,7 +84,9 @@ impl Runner {
             files,
             places,
             catalog_dir,
-            catalog,
+            collection,
+            imports: JoinSet::new(),
+            import_cancelled: false,
             choices: Choices::default(),
             settings_unreadable: false,
             login_pointer: env::var(LOGIN_POINTER).ok().filter(|name| !name.is_empty()),
@@ -85,7 +94,7 @@ impl Runner {
             redraws,
             fetching,
             fetcher,
-            pictures: JoinSet::new(),
+            requests: JoinSet::new(),
             last_kept: Vec::new(),
         };
         runner.choices_read().await;
@@ -120,10 +129,23 @@ impl Runner {
                 Some(joined) = self.redraws.tasks.join_next_with_id(), if !self.redraws.tasks.is_empty() => {
                     self.redraws.done(joined);
                 }
-                Some(shown) = self.pictures.join_next(), if !self.pictures.is_empty() => {
+                Some(shown) = self.requests.join_next(), if !self.requests.is_empty() => {
                     if let Err(error) = shown {
-                        log::warn!("pointer pictures: {error}");
+                        log::warn!("a pointer request: {error}");
                     }
+                }
+                Some(import) = self.imports.join_next(), if !self.imports.is_empty() => {
+                    match import {
+                        Ok(Some(staged)) => self.imported(staged).await,
+                        Ok(None) => {}
+                        Err(error) => log::warn!("importing a pointer theme: {error}"),
+                    }
+                    self.publish();
+                }
+                changed = self.collection.watches.changed() => {
+                    changed?;
+                    tokio::time::sleep(CATALOG_SETTLE).await;
+                    self.catalog_changed().await;
                 }
                 events = inotify.events() => {
                     let events = events?;
@@ -140,6 +162,27 @@ impl Runner {
 
     async fn command(&mut self, cmd: Cmd) {
         match cmd.verb.as_str() {
+            "pointer.cancel" if cmd.from.role.is_none() => {
+                self.import_cancelled = true;
+                if self
+                    .switches
+                    .current
+                    .as_ref()
+                    .is_some_and(|switch| matches!(switch.asker, Asker::Try { .. }))
+                {
+                    self.switches.replace_current();
+                    self.refresh_imports().await;
+                    self.publish();
+                }
+                cmd.reply.ok(json!({}));
+            }
+            "pointer.choose" => self.choose(cmd),
+            "pointer.import" | "pointer.try" if !self.imports.is_empty() => {
+                cmd.reply.err(CmdError::unavailable(
+                    "A pointer theme is being imported.".into(),
+                ));
+            }
+            "pointer.import" => self.import(cmd),
             "pointer.try" => self.tried(cmd).await,
             "pointer.preview" => self.previewed_size(cmd).await,
             "pointer.pictures" => self.show_pictures(cmd),
@@ -149,16 +192,120 @@ impl Runner {
         }
     }
 
+    fn choose(&mut self, cmd: Cmd) {
+        if let Err(refusal) = self.ctx.acting() {
+            return cmd.reply.err(refusal);
+        }
+        let hub = self.ctx.hub.clone();
+        self.requests.spawn(async move {
+            let downloads = xdg::user_dir_named("DOWNLOAD");
+            let globs = [
+                "*.zip", "*.tar", "*.tar.*", "*.tgz", "*.txz", "*.tbz2", "*.tzst",
+            ];
+            let ask = Ask {
+                app: AskingApp::settings(),
+                key: "pointer",
+                title: "Install pointer theme",
+                filter: Some(Filter::of_globs("Pointer themes", &globs)),
+                multiple: false,
+                folder: downloads.as_deref(),
+            };
+            let answer = file_chooser::files_chosen(&hub, &ask).await.map(|paths| {
+                paths
+                    .first()
+                    .map_or_else(|| json!({}), |path| json!({"path": path}))
+            });
+            cmd.reply.send(answer);
+        });
+    }
+
+    fn import(&mut self, cmd: Cmd) {
+        if let Err(refusal) = self.ctx.acting() {
+            return cmd.reply.err(refusal);
+        }
+        let Some(path) = cmd.args["path"]
+            .as_str()
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+        else {
+            return cmd.reply.err(CmdError::bad_request(
+                "Choose a pointer theme archive.".into(),
+            ));
+        };
+        let root = self.places.imports.clone();
+        self.import_cancelled = false;
+        let files = self.files.clone();
+        let over = self.choices.in_effect.clone();
+        self.imports.spawn(async move {
+            let trial = trying::trial_when_asked(&files).await;
+            match Archive::stage(&path, &root).await {
+                Ok(archive) => Some(Staged {
+                    archive,
+                    cmd,
+                    trial,
+                    over,
+                }),
+                Err(error) => {
+                    cmd.reply.err(error);
+                    None
+                }
+            }
+        });
+        self.publish();
+    }
+
+    async fn imported(&mut self, staged: Staged) {
+        let Staged {
+            archive,
+            cmd,
+            trial,
+            over,
+        } = staged;
+        if self.import_cancelled || self.choices.in_effect != over {
+            archive.discard().await;
+            return cmd.reply.ok(json!({}));
+        }
+        let theme = match self
+            .collection
+            .pending
+            .offer(archive, &self.places.imports)
+            .await
+        {
+            Ok(theme) => theme,
+            Err(error) => return cmd.reply.err(error),
+        };
+        let choice = PointerChoice {
+            theme: theme.id.clone(),
+            colouring: choice::Colouring::Listed(theme.first_colour().id.clone()),
+            size: over.size,
+        };
+        self.collection.catalog.include([theme]);
+        let look = Look::exact(&self.collection.catalog, &choice)
+            .expect("a new theme has its first colour");
+        self.switch_to(
+            look,
+            Asker::Try {
+                reply: cmd.reply,
+                choice,
+                over,
+                trial,
+            },
+        )
+        .await;
+    }
+
     async fn tried(&mut self, cmd: Cmd) {
         if let Err(refusal) = self.ctx.acting() {
             return cmd.reply.err(refusal);
         }
         let over = self.choices.in_effect.clone();
         let base = self.shown_choice(&over);
-        let look = base.tried(&cmd.args, &self.catalog).and_then(|choice| {
-            Look::exact(&self.catalog, &choice)
-                .ok_or_else(|| CmdError::not_found(format!("no pointer {}", choice.theme)))
-        });
+        let look = base
+            .tried(&cmd.args, &self.collection.catalog)
+            .and_then(|choice| {
+                Look::exact(&self.collection.catalog, &choice)
+                    .ok_or_else(|| CmdError::not_found(format!("no pointer {}", choice.theme)))
+            });
         match look {
             Ok(look) => {
                 let trial = trying::trial_when_asked(&self.files).await;
@@ -206,7 +353,7 @@ impl Runner {
     }
 
     fn show_pictures(&mut self, cmd: Cmd) {
-        let look = match pictures::look_asked(&cmd.args, &self.catalog) {
+        let look = match pictures::look_asked(&cmd.args, &self.collection.catalog) {
             Ok(look) => look,
             Err(error) => return cmd.reply.err(error),
         };
@@ -216,20 +363,16 @@ impl Runner {
             fetcher: self.fetcher.clone(),
         };
         let reply = cmd.reply;
-        self.pictures.spawn(async move {
+        self.requests.spawn(async move {
             reply.send(pictures::pictures(&ask).await);
         });
     }
 
     async fn catalog_changed(&mut self) {
-        let Some(dir) = self.catalog_dir.clone() else {
-            return;
-        };
-        match tokio::task::spawn_blocking(move || Catalog::read(&dir)).await {
-            Ok(catalog) => self.catalog = catalog,
+        match Collection::read(self.catalog_dir.clone(), self.places.imports.clone()).await {
+            Ok(collection) => self.collection = collection,
             Err(error) => return log::warn!("reading the pointer themes: {error}"),
         }
-        self.publish();
         self.reconcile().await;
     }
 
@@ -246,6 +389,7 @@ impl Runner {
             Ok(Ok(choices)) => {
                 self.choices = choices;
                 self.settings_unreadable = false;
+                self.settle_imports().await;
             }
             Ok(Err(error)) => {
                 log::warn!("reading the pointer choice: {error}");
@@ -255,6 +399,32 @@ impl Runner {
                 log::warn!("reading the pointer choice: {error}");
                 self.settings_unreadable = true;
             }
+        }
+    }
+
+    async fn settle_imports(&mut self) {
+        if self.settings_unreadable || self.ctx.acting().is_err() {
+            return;
+        }
+        let preparing = self
+            .switches
+            .current
+            .as_ref()
+            .map_or("", |switch| switch.look.theme.id.as_str());
+        self.collection
+            .pending
+            .settle(
+                &mut self.collection.catalog,
+                &self.places.imports,
+                &self.choices.saved.theme,
+                &[&self.choices.in_effect.theme, preparing],
+            )
+            .await;
+    }
+
+    async fn refresh_imports(&mut self) {
+        if !self.collection.pending.is_empty() {
+            self.choices_read().await;
         }
     }
 
@@ -287,7 +457,7 @@ impl Runner {
         let readable = if self.settings_unreadable {
             None
         } else {
-            Look::chosen(&self.catalog, chosen)
+            Look::chosen(&self.collection.catalog, chosen)
         };
         match (readable, &self.applied) {
             (Some(look), _) => Some(look),
@@ -299,7 +469,7 @@ impl Runner {
                 );
                 None
             }
-            (None, None) => Look::in_effect(&self.catalog, chosen),
+            (None, None) => Look::in_effect(&self.collection.catalog, chosen),
         }
     }
 
@@ -328,36 +498,42 @@ impl Runner {
                     Asker::Try { reply, .. } => reply.err(error.into()),
                     Asker::Reconcile => log::warn!("pointer {}: {error}", switch.look.theme.name),
                 }
+                self.refresh_imports().await;
                 self.publish();
             }
         }
     }
 
     async fn finish(&mut self, look: Look, asker: Asker) {
-        match asker {
+        let response = match asker {
             Asker::Try {
                 reply,
                 choice,
                 trial,
                 ..
-            } => match self.tried_written(&choice, trial).await {
-                Ok(TrialWrite::Written) => {
-                    let applied = self.applied_now(&look).await;
-                    reply.send(applied.map(|()| json!({})));
-                }
-                Ok(TrialWrite::TrialEnded) => reply.ok(json!({})),
-                Err(error) => reply.err(error),
-            },
+            } => {
+                let result = match self.tried_written(&choice, trial).await {
+                    Ok(TrialWrite::Written) => self.applied_now(&look).await,
+                    Ok(TrialWrite::TrialEnded) => Ok(()),
+                    Err(error) => Err(error),
+                };
+                Some((reply, result))
+            }
             Asker::Reconcile => {
                 if let Err(error) = self.applied_now(&look).await {
                     log::warn!("pointer {}: {}", look.theme.name, error.msg);
                 }
+                None
             }
-        }
+        };
         if self.applied == Some(applied_of(&look)) {
             self.redraws.follow(&look).await;
         }
+        self.refresh_imports().await;
         self.publish();
+        if let Some((reply, result)) = response {
+            reply.send(result.map(|()| json!({})));
+        }
         self.sweep().await;
     }
 
@@ -403,7 +579,9 @@ impl Runner {
         }
         let chosen: Vec<String> = [&self.choices.saved, &self.choices.in_effect]
             .into_iter()
-            .map(|choice| Look::chosen(&self.catalog, choice).map(|look| look.install_name()))
+            .map(|choice| {
+                Look::chosen(&self.collection.catalog, choice).map(|look| look.install_name())
+            })
             .collect::<Option<_>>()?;
         let mut kept: Vec<String> = chosen
             .into_iter()
@@ -454,6 +632,7 @@ impl Runner {
         if !self.may_sweep() {
             return;
         }
+        Archive::clear_interrupted(&self.places.imports).await;
         let work = self.places.work.clone();
         let icons = self.places.icons.clone();
         let building = build_claim::names_being_built();
@@ -475,12 +654,17 @@ impl Runner {
     }
 
     fn shown_choice(&self, choice: &PointerChoice) -> PointerChoice {
-        Look::in_effect(&self.catalog, choice).map_or_else(|| choice.clone(), |look| look.choice)
+        let shown = if self.applied.is_some() {
+            Look::chosen(&self.collection.catalog, choice)
+        } else {
+            Look::in_effect(&self.collection.catalog, choice)
+        };
+        shown.map_or_else(|| choice.clone(), |look| look.choice)
     }
 
     fn publish(&self) {
         let mut state = json!({
-            "themes": self.catalog.listing(),
+            "themes": self.collection.catalog.listing(),
             "in_effect": self.shown_choice(&self.choices.in_effect).as_json(),
             "saved": self.shown_choice(&self.choices.saved).as_json(),
             "sizes": PointerSize::limits_json(),
@@ -488,11 +672,15 @@ impl Runner {
         if let Some(switch) = &self.switches.current {
             state["busy"] = switch.look.busy_json();
         }
+        if !self.imports.is_empty() {
+            state["importing"] = json!(true);
+        }
         self.ctx.state(TOPIC, state);
     }
 }
 
 fn choices_in(files: &SettingsFiles) -> Result<Choices, SettingsError> {
+    let _trial_lock = settings_file::locked_folder(&files.trial)?;
     let saved = settings_file::read_settings(&files.saved)?.pointer;
     let in_effect = files.read_in_effect()?.pointer;
     Ok(Choices {

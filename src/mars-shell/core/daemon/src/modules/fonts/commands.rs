@@ -6,7 +6,6 @@ use super::font_kind::{FontKind, UnknownKind};
 use super::installing::Wanted;
 use super::runner::{Answer, Change, Preview, Runner};
 use super::text_size::TextSize;
-use super::yours;
 use crate::mailbox::{Cmd, CmdError};
 use crate::modules::settings::SettingsWindow;
 use crate::modules::theme::settings_file::FontChoice;
@@ -48,7 +47,7 @@ impl Runner {
     }
 
     fn set(&mut self, cmd: Cmd) {
-        let wanted = self.ctx.acting().and_then(|()| self.set_wanted(&cmd.args));
+        let wanted = self.may_change().and_then(|()| self.set_wanted(&cmd.args));
         match wanted {
             Ok((kind, wanted)) => self.queued(Change {
                 kind,
@@ -88,7 +87,7 @@ impl Runner {
     }
 
     async fn size(&mut self, cmd: Cmd) {
-        let saved = match self.ctx.acting().and_then(|()| size_arg(&cmd.args)) {
+        let saved = match self.may_change().and_then(|()| size_arg(&cmd.args)) {
             Ok(size) => self.size_saved(size).await,
             Err(error) => Err(error),
         };
@@ -115,7 +114,7 @@ impl Runner {
     }
 
     async fn yours_remove(&mut self, cmd: Cmd) {
-        let found = self.ctx.acting().and_then(|()| {
+        let found = self.may_change().and_then(|()| {
             let kind = kind_arg(&cmd.args)?;
             let id = id_arg(&cmd.args)?;
             let font = self
@@ -127,21 +126,22 @@ impl Runner {
             Ok(found) => found,
             Err(error) => return cmd.reply.err(error),
         };
-        yours::removed(&font.file).await;
-        self.your_font_forgotten(kind, &font.id);
+        if let Err(error) = self.your_font_forgotten(kind, &font).await {
+            return cmd.reply.err(error);
+        }
         if !self.in_use(kind, &font.id) {
             return cmd.reply.ok(json!({}));
         }
         self.queued(Change {
             kind,
-            wanted: Wanted::Default,
+            wanted: Wanted::Forget { id: font.id },
             answer: Answer::Done,
             reply: cmd.reply,
         });
     }
 
     fn choose(&mut self, cmd: Cmd) {
-        match self.ctx.acting().and_then(|()| kind_arg(&cmd.args)) {
+        match self.may_change().and_then(|()| kind_arg(&cmd.args)) {
             Ok(kind) => {
                 let given = cmd
                     .args

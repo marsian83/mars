@@ -216,6 +216,16 @@ The one colour the user may pick to replace a scheme's own accent, everywhere. T
 may follow it.
 _Avoid_: highlight colour, primary, tint
 
+**Appearance profile**:
+A named look saved in Settings > Theme > Profiles. Trying one previews its scheme, accent,
+picture, darkening, blur, pointer, fonts and text size together. Save keeps the look and Cancel
+brings back the previous one. An exported profile carries the picture and references the fonts
+and pointer theme by name.
+
+**Automatic switching**:
+The schedule for changing colour schemes at sunrise and sunset or at two chosen local times.
+The day and night schemes can be chosen independently. The schedule waits during a trial.
+
 **mars-theme**:
 The script that writes the scheme, accent, fonts, corners and prompt into every app's own files
 and brings running apps onto them without a restart.
@@ -513,8 +523,12 @@ _Avoid_: cursor, mouse cursor
 
 **Pointer theme**:
 A named set of pointer shapes drawn by one author, such as Bibata Modern Classic (the default)
-or another named theme. Settings > Pointer lists the ones Mars offers; the default comes first.
+or another named theme. Settings > Pointer lists the ones Mars offers first, then installed themes.
 _Avoid_: cursor theme, pointer style, cursor set
+
+**Installed themes**:
+Pointer themes found in the user's or the system's icon folders, plus themes kept through
+Install from file. A theme from a file is tried until Save keeps it or Cancel drops it.
 
 **Custom colours**:
 A fill and an outline the user picks for a pointer theme whose drawings can be recoloured, in

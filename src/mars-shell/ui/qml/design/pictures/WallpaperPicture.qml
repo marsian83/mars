@@ -48,7 +48,10 @@ Item {
         if (slot !== incoming)
             return
         if (slot.status === Image.Error) {
-            empty(slot)
+            Qt.callLater(() => {
+                if (slot === picture.incoming && slot.status === Image.Error)
+                    picture.empty(slot)
+            })
             return
         }
         if (slot.status !== Image.Ready)

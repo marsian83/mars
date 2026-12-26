@@ -431,7 +431,8 @@ replaced the file), JSON lines on its stdin/stdout. A syscall stuck on FUSE or N
 stopped in a thread but dies with a SIGKILL to the process (sent through a pidfd, so no
 pid-reuse race).
 
-- Ops are named `MODULE.VERB` and listed in `modules/helper_ops.rs`; each request runs on
+- Ops are named `MODULE.VERB`. The daemon routes `pointer.stage` to the pointer crate and
+  the other ops to Files' `modules/helper_ops.rs`. Each request runs on
   its own thread in the child. Lines (`mars_core_proto::child`, shared with the Store): `{"id","op","args"}` and `{"id","tell"}` down;
   `{"id","note"}` (any number), then one `{"id","done"}` or `{"id","failed":{code,msg}}` up.
   A request dropped without an answer answers `failed`.

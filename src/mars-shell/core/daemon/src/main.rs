@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use mars_core_kit::{EXIT_PANICKED, hang_up, hooks, hub, mailbox, module, options, stall, util};
+use mars_core_pointer::modules::pointer;
 use rustix::process;
 use rustix::process::Signal;
 use tokio::signal::unix::{SignalKind, signal};
@@ -35,7 +36,10 @@ fn main() {
         .nth(1)
         .is_some_and(|arg| arg == util::helper::SUBCOMMAND)
     {
-        util::helper_child::serve(mars_core_files::modules::helper_ops::run);
+        util::helper_child::serve(|request| match request.op.as_str() {
+            pointer::STAGE_POINTER => pointer::stage_pointer(request),
+            _ => mars_core_files::modules::helper_ops::run(request),
+        });
     }
     if std::env::args_os()
         .nth(1)

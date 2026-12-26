@@ -142,6 +142,33 @@ static void test_dst_instants(void) {
     CHECK(after[0].on && after[0].at == wall(2026, 3, 29, 3, 30, CEST));
 }
 
+static void test_schemes(void) {
+    use_zone("Europe/Berlin");
+    struct config c = custom(21, 7);
+    time_t evening = wall(2026, 3, 28, 21, 0, CET);
+    time_t morning = wall(2026, 3, 29, 7, 0, CEST);
+    struct scheme_period night = scheme_at(&c, &nowhere, evening);
+    CHECK(night.night && night.start == evening && night.end == morning);
+    struct scheme_period day = scheme_at(&c, &nowhere, morning);
+    CHECK(!day.night && day.start == morning && day.end == wall(2026, 3, 29, 21, 0, CEST));
+    c = custom(7, 21);
+    CHECK(!scheme_at(&c, &nowhere, evening).night);
+    CHECK(scheme_at(&c, &nowhere, morning).night);
+    c.mode = MODE_SUNSET;
+    CHECK(scheme_at(&c, &nowhere, morning).end == 0);
+    struct place oslo = {true, 59.92, 10.75};
+    struct sun_day sun = sun_times((struct date){2026, 3, 29}, oslo.latitude, oslo.longitude);
+    night = scheme_at(&c, &oslo, sun.rise - 1);
+    CHECK(night.night && night.end == sun.rise);
+    day = scheme_at(&c, &oslo, sun.rise);
+    CHECK(!day.night && day.start == sun.rise && day.end == sun.set);
+    CHECK(scheme_at(&c, &oslo, sun.set).night);
+    struct place svalbard = {true, 78.0, 16.0};
+    day = scheme_at(&c, &svalbard, wall(2026, 6, 21, 12, 0, CEST));
+    CHECK(!day.night && day.end == wall(2026, 6, 22, 0, 0, CEST));
+    CHECK(scheme_at(&c, &svalbard, wall(2026, 12, 21, 12, 0, CET)).night);
+}
+
 static long gain_step(double gain) {
     return lround(gain * GAIN_STEPS);
 }
@@ -354,6 +381,7 @@ int main(int argc, char **argv) {
     test_sun();
     test_polar();
     test_dst_instants();
+    test_schemes();
     test_shade();
     test_override();
     test_zone(argv[1]);

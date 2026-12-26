@@ -44,11 +44,18 @@ pub(super) struct Catalog {
     code: Vec<Font>,
 }
 
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
 impl Font {
+    pub(super) fn file_names(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().map(|path| file_name(path))
+    }
+
     #[must_use]
     pub(super) fn upright_name(&self) -> Option<&str> {
-        let first = self.files.first()?;
-        first.rsplit('/').next()
+        self.file_names().next()
     }
 }
 
@@ -97,7 +104,7 @@ impl Catalog {
                     self.commit,
                     http::quote(path, Quoting::Path)
                 ),
-                name: path.rsplit('/').next().unwrap_or(path).to_string(),
+                name: file_name(path).to_owned(),
             })
             .collect()
     }

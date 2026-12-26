@@ -3,7 +3,7 @@
 // its colors swapped for palette roles.
 {
   "name": "Mars",
-  "type": "dark",
+  "type": "{{appearance}}",
   "semanticHighlighting": true,
   "colors": {
     "focusBorder": "{{bg_alt}}",

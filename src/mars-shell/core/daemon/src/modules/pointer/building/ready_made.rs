@@ -8,7 +8,11 @@ use toml_edit::{DocumentMut, Item, Table};
 
 use super::build_error::BuildError;
 use super::spot::Spot;
-use super::xcursor::{CursorImage, read_xcursor};
+use super::xcursor::{self, CursorImage, read_xcursor};
+
+pub(in crate::modules::pointer) const MAX_ENTRIES: usize = 2048;
+pub(in crate::modules::pointer) const MAX_THEME_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_IMAGES: usize = 16_384;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::modules::pointer) enum ReadyMade {
@@ -74,21 +78,38 @@ impl XcursorFolder {
     fn read(folder: &Path) -> Result<XcursorFolder, BuildError> {
         let mut listing = XcursorFolder::default();
         let entries = fs::read_dir(folder).map_err(BuildError::io("listing", folder))?;
-        for entry in entries {
+        let canonical = fs::canonicalize(folder).map_err(BuildError::io("reading", folder))?;
+        let mut remaining = MAX_THEME_BYTES;
+        for (index, entry) in entries.enumerate() {
+            if index >= MAX_ENTRIES {
+                return Err(BuildError::TooLarge);
+            }
             let entry = entry.map_err(BuildError::io("listing", folder))?;
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
+            if name.starts_with('.') {
+                continue;
+            }
+            if !is_shape_name(&name) {
+                return Err(BuildError::BadShapeName);
+            }
             let kind = entry
                 .file_type()
                 .map_err(BuildError::io("reading", &entry.path()))?;
             if kind.is_file() {
+                let info = entry
+                    .metadata()
+                    .map_err(BuildError::io("reading", &entry.path()))?;
+                remaining = remaining
+                    .checked_sub(info.len())
+                    .ok_or(BuildError::TooLarge)?;
                 listing.shape_files.push(name);
                 continue;
             }
             let Some(target) = kind
                 .is_symlink()
-                .then(|| link_target(&entry.path()))
+                .then(|| link_target(&entry.path(), &canonical))
                 .flatten()
             else {
                 continue;
@@ -103,17 +124,35 @@ impl XcursorFolder {
     }
 }
 
-fn link_target(link: &Path) -> Option<String> {
-    let target = fs::canonicalize(link).ok()?;
+pub(in crate::modules::pointer) fn is_shape_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+fn link_target(link: &Path, folder: &Path) -> Option<String> {
+    let target = xcursor::sibling(link, folder).ok()?;
     target.file_name()?.to_str().map(String::from)
 }
 
 fn xcursor_shapes(folder: &Path) -> Result<Vec<ReadyShape>, BuildError> {
     let mut listing = XcursorFolder::read(folder)?;
     let mut shapes = Vec::with_capacity(listing.shape_files.len());
+    let mut bytes = 0;
+    let mut count = 0;
     for name in listing.shape_files {
         let aliases = listing.aliases.remove(&name).unwrap_or_default();
-        shapes.push(xcursor_shape(folder, name, aliases)?);
+        let shape = xcursor_shape(folder, name, aliases)?;
+        for image in shape.bitmaps.values().flatten() {
+            bytes += image.pixels.data().len() as u64;
+            count += 1;
+        }
+        if bytes > MAX_THEME_BYTES || count > MAX_IMAGES {
+            return Err(BuildError::TooLarge);
+        }
+        shapes.push(shape);
     }
     Ok(shapes)
 }

@@ -7,3 +7,6 @@ pub mod modules {
 
     pub mod pointer;
 }
+
+#[cfg(test)]
+mars_core_kit::helper_child_test!(modules::pointer::stage_pointer);

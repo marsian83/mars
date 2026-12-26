@@ -43,6 +43,31 @@ pub fn read_settings(path: &Path) -> Result<Settings, SettingsError> {
     Ok(settings_in(&document(path)?))
 }
 
+#[derive(Default)]
+pub struct ThemeSchedule {
+    pub mode: Option<String>,
+    pub day: Option<String>,
+    pub night: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub started: Option<i64>,
+}
+
+impl ThemeSchedule {
+    pub fn read(path: &Path) -> Result<Self, SettingsError> {
+        let document = document(path)?;
+        let theme = document.get(THEME).and_then(Item::as_table);
+        Ok(Self {
+            mode: text_in(theme, "schedule"),
+            day: text_in(theme, "day"),
+            night: text_in(theme, "night"),
+            from: text_in(theme, "from"),
+            to: text_in(theme, "to"),
+            started: integer_in(theme, "period_start"),
+        })
+    }
+}
+
 pub(super) fn settings_in(document: &DocumentMut) -> Settings {
     let theme = document.get(THEME).and_then(Item::as_table);
     let sounds = document.get(SOUNDS).and_then(Item::as_table);

@@ -5,7 +5,7 @@
   "themes": [
     {
       "name": "System Theme",
-      "appearance": "dark",
+      "appearance": "{{appearance}}",
       "style": {
         "background": "#{{bg.rgba}}",
         "surface.background": "#{{bg_alt.rgba}}",

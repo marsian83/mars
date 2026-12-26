@@ -1,6 +1,8 @@
 mod applying;
 mod choosing;
 pub mod mars_theme;
+mod profiles;
+mod schedule;
 mod trying;
 
 use std::path::Path;
@@ -40,12 +42,14 @@ impl Module for Theme {
         vec![
             ("theme".into(), Kind::State),
             (SCHEMES_TOPIC.into(), Kind::State),
+            (schedule::TOPIC.into(), Kind::State),
         ]
     }
 
     fn timeout(&self, verb: &str) -> Option<Duration> {
         Some(match verb {
-            "theme.apply" | "theme.try" | "theme.set" => APPLY_TIMEOUT,
+            "theme.profile_import" => return None,
+            "theme.apply" | "theme.try" | "theme.set" | "theme.profile_try" => APPLY_TIMEOUT,
             _ => DEFAULT_COMMAND_TIMEOUT,
         })
     }
@@ -64,11 +68,13 @@ impl Module for Theme {
             let trial_watch = inotify.add(&ctx.opts.dir, dir_changes())?;
             let mut settings_window = SettingsWindow::followed(&ctx.hub);
             let parts = SettingParts::new(&ctx, source.as_deref(), &files, &applier);
-            let mut shown = Shown::default();
-            shown.reread(&ctx, source.as_deref(), &files).await;
-            publish_schemes(&ctx, source.as_deref()).await;
+            let mut shown = parts.initial(&mut tasks).await;
             loop {
                 tokio::select! {
+                    wake = shown.clock.wake() => {
+                        wake?;
+                        parts.setting(&mut shown, &mut tasks).switch_if_due().await;
+                    }
                     events = inotify.events() => {
                         let events = events?;
                         let colors_changed = colors_watch.is_some_and(|watch| touches(&events, watch, COLORS_FILE));
@@ -82,6 +88,9 @@ impl Module for Theme {
                         }
                         if schemes_changed {
                             publish_schemes(&ctx, source.as_deref()).await;
+                            if shown.clock.enabled() {
+                                parts.setting(&mut shown, &mut tasks).switch_if_due().await;
+                            }
                         }
                         if touches(&events, trial_watch, TRIAL_FILE) {
                             parts.setting(&mut shown, &mut tasks).shown_now().await;
@@ -100,11 +109,32 @@ impl Module for Theme {
                             shown.reread(&ctx, source.as_deref(), &files).await;
                         }
                     }
-                    () = settings_window.left_over() => parts.setting(&mut shown, &mut tasks).drop_left_over_trial().await,
-                    cmd = ctx.cmd() => handle(parts.setting(&mut shown, &mut tasks), cmd).await,
+                    next = Request::next(&ctx, &mut settings_window) => next.handle(parts.setting(&mut shown, &mut tasks)).await,
                 }
             }
         })
+    }
+}
+
+enum Request {
+    Cleanup,
+    Command(Cmd),
+}
+
+impl Request {
+    async fn next(ctx: &Ctx, window: &mut SettingsWindow) -> Self {
+        tokio::select! {
+            biased;
+            () = window.left_over() => Self::Cleanup,
+            cmd = ctx.cmd() => Self::Command(cmd),
+        }
+    }
+
+    async fn handle(self, mut setting: Setting<'_>) {
+        match self {
+            Self::Cleanup => setting.drop_left_over_trial().await,
+            Self::Command(cmd) => handle_command(setting, cmd).await,
+        }
     }
 }
 
@@ -130,6 +160,14 @@ impl<'run> SettingParts<'run> {
         }
     }
 
+    async fn initial(&self, tasks: &mut JoinSet<()>) -> Shown {
+        let mut shown = Shown::default();
+        shown.reread(self.ctx, self.source, self.files).await;
+        publish_schemes(self.ctx, self.source).await;
+        self.setting(&mut shown, tasks).switch_if_due().await;
+        shown
+    }
+
     fn setting<'call>(
         &'call self,
         shown: &'call mut Shown,
@@ -146,10 +184,17 @@ impl<'run> SettingParts<'run> {
     }
 }
 
-async fn handle(setting: Setting<'_>, cmd: Cmd) {
+async fn handle_command(setting: Setting<'_>, cmd: Cmd) {
     match cmd.verb.as_str() {
         "theme.set" => setting.set(cmd, Mode::Save).await,
         "theme.try" => setting.set(cmd, Mode::Try).await,
+        "theme.profiles"
+        | "theme.profile_save"
+        | "theme.profile_try"
+        | "theme.profile_export"
+        | "theme.profile_delete"
+        | "theme.profile_import" => setting.profile(cmd).await,
+        schedule::TOPIC => setting.change_schedule(cmd).await,
         "settings.save" => setting.save(cmd).await,
         "settings.revert" => setting.revert(cmd).await,
         "theme.apply" if cmd.from.role.is_none() => setting.applier.request(Some(cmd.reply)),
@@ -166,6 +211,7 @@ async fn handle(setting: Setting<'_>, cmd: Cmd) {
 #[derive(Default)]
 pub struct Shown {
     without_mtime: Option<Value>,
+    clock: schedule::Clock,
 }
 
 impl Shown {

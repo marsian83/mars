@@ -169,6 +169,17 @@ fn entries_written(
     table_name: &str,
     entries: &[(&str, Entry)],
 ) -> Result<Settings, SettingsError> {
+    apply_entries(document, path, table_name, entries)?;
+    replace_atomically(path, &document.to_string())?;
+    Ok(settings_in(document))
+}
+
+fn apply_entries(
+    document: &mut DocumentMut,
+    path: &Path,
+    table_name: &str,
+    entries: &[(&str, Entry)],
+) -> Result<(), SettingsError> {
     let not_a_table = || SettingsError::NotATable {
         path: path.to_path_buf(),
         name: table_name.to_string(),
@@ -187,8 +198,25 @@ fn entries_written(
             None => table.remove(key),
         };
     }
-    replace_atomically(path, &document.to_string())?;
-    Ok(settings_in(document))
+    Ok(())
+}
+
+pub fn start_trial(
+    saved: &Path,
+    trial: &Path,
+    tables: &[(&str, &[(&str, Entry)])],
+) -> Result<bool, SettingsError> {
+    let lock = locked_folder(trial)?;
+    if trial.exists() {
+        return Ok(false);
+    }
+    let mut snapshot = document(saved)?;
+    for (table, entries) in tables {
+        apply_entries(&mut snapshot, saved, table, entries)?;
+    }
+    replace_atomically(trial, &snapshot.to_string())?;
+    drop(lock);
+    Ok(true)
 }
 
 pub fn edited(

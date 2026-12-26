@@ -404,10 +404,18 @@ def spring_easing(response: float, damping: float, samples: int = 40) -> tuple[s
     return "linear(" + ", ".join(f"{p:.3f}".rstrip("0").rstrip(".") or "0" for p in points) + ")", last
 
 
+def dark_background(page: Color) -> bool:
+    red, green, blue = (int(page.rgb[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5
+
+
 def render(text: str, colors: dict[str, Color], name: str) -> str:
     feels = None
     choice = chosen()
     named = {key: choice[key] for key in ("font_text", "font_code", "qt_text_size", "zsh_prompt")} | choice["corners"]
+    dark = dark_background(colors["bg"])
+    named["appearance"] = "dark" if dark else "light"
+    named["code_appearance"] = "vs-dark" if dark else "vs"
 
     def sub(m: re.Match) -> str:
         nonlocal feels
@@ -752,9 +760,7 @@ def set_gsettings_gtk_theme() -> list[str]:
     """GTK 3 apps look through adw-gtk3, which reads the colours gtk3.css names; its dark
     variant is chosen when the scheme's page colour is dark. The same answer goes to
     color-scheme, which libadwaita apps and browsers read through the settings portal."""
-    page = load_palette()[0]["bg"]
-    red, green, blue = (int(page.rgb[i : i + 2], 16) / 255 for i in (0, 2, 4))
-    dark = 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5
+    dark = dark_background(load_palette()[0]["bg"])
     wanted = {"gtk-theme": "adw-gtk3-dark" if dark else "adw-gtk3",
               "color-scheme": "prefer-dark" if dark else "prefer-light"}
     done = []

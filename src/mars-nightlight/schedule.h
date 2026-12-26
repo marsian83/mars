@@ -38,6 +38,12 @@ struct edge {
     enum edge_kind kind;
 };
 
+struct scheme_period {
+    bool night;
+    time_t start;
+    time_t end;
+};
+
 enum hold_kind { HOLD_NONE, HOLD_ON, HOLD_OFF };
 
 struct hold {
@@ -68,6 +74,7 @@ time_t local_instant(struct date d, int minute_of_day);
 struct date local_date(time_t t);
 
 int day_edges(const struct config *c, const struct place *p, struct date d, struct edge out[2]);
+struct scheme_period scheme_at(const struct config *c, const struct place *p, time_t now);
 struct plan shade_at(const struct config *c, const struct place *p, struct hold hold, time_t now);
 struct hold hold_for(const struct config *c, const struct place *p, bool on, time_t now);
 struct hold hold_again(const struct config *c, const struct place *p, struct hold hold, time_t now);

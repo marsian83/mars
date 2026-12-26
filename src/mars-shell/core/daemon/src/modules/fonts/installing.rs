@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 
 use tokio::task::JoinSet;
 
-use super::catalog::RemoteFile;
+use super::catalog::{Catalog, RemoteFile};
 use super::font_kind::FontKind;
 use super::install_error::InstallError;
 use super::replaced;
 use super::yours;
-use crate::modules::theme::settings_file::{Entry, FONT_FAMILY, FONT_ID, FontChoice};
+use crate::modules::theme::settings_file::{self, Entry, FONT_FAMILY, FONT_ID, FontChoice};
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util::fontconfig;
 use crate::util::xdg;
@@ -31,6 +31,9 @@ pub(super) fn kind_folder(fonts_folder: &Path, kind: FontKind) -> PathBuf {
 
 pub(super) enum Wanted {
     Default,
+    Forget {
+        id: String,
+    },
     Listed {
         choice: FontChoice,
         files: Vec<RemoteFile>,
@@ -44,6 +47,7 @@ pub(super) enum Wanted {
 pub(super) struct Job {
     pub folder: PathBuf,
     pub kind: FontKind,
+    pub catalog: Catalog,
     pub settings: SettingsFiles,
     pub wanted: Wanted,
 }
@@ -72,8 +76,13 @@ pub(super) async fn installed(job: Job) -> Result<Installed, InstallError> {
     tokio::fs::create_dir_all(&job.folder)
         .await
         .map_err(InstallError::io(&job.folder))?;
+    let mut forgotten = None;
     let (choice, staged) = match job.wanted {
         Wanted::Default => (None, Vec::new()),
+        Wanted::Forget { id } => {
+            forgotten = Some(id);
+            (None, Vec::new())
+        }
         Wanted::Listed { choice, files } => {
             let staged: Vec<Staged> = files
                 .iter()
@@ -95,9 +104,16 @@ pub(super) async fn installed(job: Job) -> Result<Installed, InstallError> {
         removed_all(&staged).await;
         return Err(error);
     }
-    let in_use: BTreeSet<String> = staged.iter().map(|file| file.name.clone()).collect();
+    if let Some(id) = forgotten {
+        yours::removed_copies(&job.folder, &id).await?;
+    }
     let folder = job.folder.clone();
-    let upright = tokio::task::spawn_blocking(move || placed(&folder, &staged)).await??;
+    let (upright, in_use) = tokio::task::spawn_blocking(move || {
+        let mut kept = profile_files(job.kind, &job.catalog);
+        kept.extend(staged.iter().map(|file| file.name.clone()));
+        placed(&folder, &staged).map(|upright| (upright, kept))
+    })
+    .await??;
     let family = choice.as_ref().map(|choice| choice.family.as_str());
     replaced::unfinished_and_namesakes_removed(&job.folder, &in_use, family).await;
     Ok(Installed { choice, upright })
@@ -185,6 +201,18 @@ async fn removed_all(staged: &[Staged]) {
     }
 }
 
+pub(super) fn profile_files(kind: FontKind, catalog: &Catalog) -> BTreeSet<String> {
+    let mut kept = BTreeSet::new();
+    for id in settings_file::saved_font_ids(kind.as_str()) {
+        if let Some(font) = catalog.font(kind, &id) {
+            kept.extend(font.file_names().map(str::to_owned));
+        } else {
+            kept.extend(yours::file_names(&id));
+        }
+    }
+    kept
+}
+
 fn has_same_content(one: &Path, other: &Path) -> io::Result<bool> {
     if fs::metadata(one)?.len() != fs::metadata(other)?.len() {
         return Ok(false);
@@ -211,6 +239,12 @@ pub(super) fn placed_upright(
     catalog_upright: Option<&str>,
 ) -> Option<PathBuf> {
     if yours::is_picked_id(&choice.id) {
+        if let Some(digest) = yours::digest(&choice.id) {
+            return yours::installed_file(folder, &choice.id).or_else(|| {
+                let old = one_pick(folder)?;
+                (yours::content_sha1(&old).ok()? == digest).then_some(old)
+            });
+        }
         let entries = fs::read_dir(folder).ok()?;
         return entries
             .filter_map(Result::ok)
@@ -219,4 +253,19 @@ pub(super) fn placed_upright(
     }
     let upright = folder.join(catalog_upright?);
     upright.exists().then_some(upright)
+}
+
+fn one_pick(folder: &Path) -> Option<PathBuf> {
+    let mut entries = fs::read_dir(folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| !name.starts_with('.'))
+                && path.symlink_metadata().is_ok_and(|info| info.is_file())
+        });
+    let first = entries.next()?;
+    entries.next().is_none().then_some(first)
 }

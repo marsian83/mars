@@ -4,7 +4,10 @@
 )]
 
 pub mod common;
+#[path = "theme_settings/profiles.rs"]
+mod profiles;
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -423,6 +426,158 @@ fn trying_core(home: &Home, window_seconds: &str) -> Core {
 fn scheme_and_trying(socket: &Path) -> (Value, Value) {
     let theme = snap(socket, "theme");
     (theme["scheme"].clone(), theme["trying"].clone())
+}
+
+#[test]
+fn a_scheme_schedule_is_tried_saved_and_disabled_without_forgetting_the_choices() {
+    let home = Home::new("schedule");
+    logging_script(
+        &home.path("bin"),
+        "mars-nightlight",
+        r#"[ "$*" = "--scheme-times 07:15-19:00" ] || exit 2
+echo day 100 4102444800"#,
+    );
+    let mut core = trying_core(&home, "30");
+    let socket = core.socket();
+    let mut client = core.client(Role::Ctl);
+    let saved = home.settings();
+    assert_eq!(snap(&socket, "theme.schedule")["mode"], "off");
+    assert_eq!(home.calls_of("mars-nightlight"), 0);
+    let plan = json!({"mode": "custom", "day": "arctic", "night": "ember", "from": "07:15"});
+    client
+        .call("theme.schedule", plan.clone())
+        .unwrap()
+        .unwrap();
+    assert_eq!(scheme_and_trying(&socket), (json!("arctic"), json!(true)));
+    assert_eq!(snap(&socket, "theme.schedule")["phase"], "day");
+    assert_eq!(home.settings(), saved);
+    client.call("settings.revert", json!({})).unwrap().unwrap();
+    assert_eq!(snap(&socket, "theme.schedule")["mode"], "off");
+    assert_eq!(scheme_and_trying(&socket), (json!("mars"), json!(false)));
+    client.call("theme.schedule", plan).unwrap().unwrap();
+    client.call("settings.save", json!({})).unwrap().unwrap();
+    assert!(home.settings().contains("schedule = \"custom\""));
+    assert_eq!(scheme_and_trying(&socket), (json!("arctic"), json!(false)));
+    client
+        .call("theme.try", json!({"scheme": "mars"}))
+        .unwrap()
+        .unwrap();
+    client.call("settings.save", json!({})).unwrap().unwrap();
+    drop(client);
+    core.restart();
+    eventually(SHORT_WAIT, || {
+        snap(&socket, "theme.schedule")["phase"] == "day"
+    });
+    assert_eq!(
+        snap(&socket, "theme")["scheme"],
+        "mars",
+        "manual until the next edge"
+    );
+    let mut client = core.client(Role::Ctl);
+    let before = home.calls_of("mars-nightlight");
+    client
+        .call("theme.schedule", json!({"mode": "off"}))
+        .unwrap()
+        .unwrap();
+    client.call("settings.save", json!({})).unwrap().unwrap();
+    let schedule = snap(&socket, "theme.schedule");
+    assert_eq!(schedule["mode"], "off");
+    assert_eq!(schedule["day"], "arctic");
+    assert_eq!(schedule["night"], "ember");
+    assert_eq!(schedule["from"], "07:15");
+    assert_eq!(home.calls_of("mars-nightlight"), before);
+}
+
+#[test]
+fn the_scheme_timer_switches_at_an_edge_and_keeps_a_compatible_accent() {
+    let home = Home::new("schedule-timer");
+    logging_script(
+        &home.path("bin"),
+        "mars-nightlight",
+        r#"[ "$*" = "--scheme-times sunset" ] || exit 2
+if [ -e "$HOME/evening" ]; then
+    echo night 200 4102444800
+else
+    touch "$HOME/evening"
+    echo day 100 $(($(date +%s) + 1))
+fi"#,
+    );
+    fs::write(
+        home.path(".config/mars/settings.toml"),
+        "[theme]\nschedule = \"sunset\"\nscheme = \"arctic\"\nday = \"arctic\"\nnight = \"ember\"\naccent = \"green\"\nperiod_start = 100\n",
+    )
+    .unwrap();
+    let core = home.core("theme");
+    let socket = core.socket();
+    eventually(LONG_WAIT, || snap(&socket, "theme")["scheme"] == "ember");
+    assert_eq!(snap(&socket, "theme")["accent"], "green");
+    assert_eq!(snap(&socket, "theme.schedule")["phase"], "night");
+    assert!(home.settings().contains("period_start = 200"));
+    assert_eq!(home.calls_of("mars-nightlight"), 2);
+}
+
+#[test]
+fn a_switch_due_during_a_preview_waits_until_that_preview_ends() {
+    let home = Home::new("schedule-preview");
+    logging_script(
+        &home.path("bin"),
+        "mars-nightlight",
+        r#"cat "$HOME/period""#,
+    );
+    fs::write(home.path("period"), "day 100 4102444800").unwrap();
+    let core = trying_core(&home, "30");
+    let socket = core.socket();
+    let mut client = core.client(Role::Ctl);
+    let plan = json!({"mode": "sunset", "day": "arctic", "night": "ember"});
+    client.call("theme.schedule", plan).unwrap().unwrap();
+    client.call("settings.save", json!({})).unwrap().unwrap();
+    let before = home.settings();
+    client
+        .call("theme.try", json!({"scheme": "mars"}))
+        .unwrap()
+        .unwrap();
+    fs::write(home.path("period"), "night 200 4102444800").unwrap();
+    fs::write(
+        home.path("prefix/share/mars/theme/schemes/other.toml"),
+        MARS,
+    )
+    .unwrap();
+    eventually(SHORT_WAIT, || {
+        snap(&socket, "theme.schedule")["phase"].is_null()
+    });
+    assert_eq!(scheme_and_trying(&socket), (json!("mars"), json!(true)));
+    assert_eq!(home.settings(), before);
+    client.call("settings.revert", json!({})).unwrap().unwrap();
+    assert_eq!(scheme_and_trying(&socket), (json!("ember"), json!(false)));
+    assert_eq!(snap(&socket, "theme.schedule")["phase"], "night");
+}
+
+#[test]
+fn bad_schedules_do_not_start_a_trial_or_change_the_scheme() {
+    let home = Home::new("schedule-errors");
+    logging_script(&home.path("bin"), "mars-nightlight", "echo no-place");
+    let core = trying_core(&home, "30");
+    let before = home.settings();
+    let mut client = core.client(Role::Ctl);
+    for (change, code) in [
+        (json!({}), "bad_request"),
+        (json!({"mode": "always"}), "bad_request"),
+        (json!({"from": "24:00"}), "bad_request"),
+        (json!({"to": "07:00"}), "bad_request"),
+        (json!({"day": "../arctic"}), "not_found"),
+        (
+            json!({"mode": "sunset", "day": "arctic", "night": "ember"}),
+            "unavailable",
+        ),
+    ] {
+        let error = client.call("theme.schedule", change).unwrap().unwrap_err();
+        assert_eq!(error.code, code);
+    }
+    assert_eq!(
+        scheme_and_trying(&core.socket()),
+        (json!("mars"), json!(false))
+    );
+    assert_eq!(home.settings(), before);
 }
 
 #[test]
@@ -1943,6 +2098,122 @@ fn fast_scheme_changes_end_on_the_last_one_asked_for() {
 }
 
 #[test]
+fn catppuccin_offers_fourteen_accents_without_changing_the_wallpaper_palette() {
+    let home = Home::new("accents");
+    let core = home.core_over("theme", &home.real_prefix());
+    let socket = core.socket();
+    eventually(LONG_WAIT, || {
+        scheme_ids(&socket).contains(&"catppuccin-mocha".to_string())
+    });
+    let listing = snap(&socket, "theme.schemes");
+    let schemes = listing["schemes"].as_array().unwrap();
+    let mut client = core.client(Role::Ctl);
+    for (id, flamingo) in [
+        ("catppuccin-latte", "#DD7878"),
+        ("catppuccin-mocha", "#F2CDCD"),
+        ("catppuccin-macchiato", "#F0C6C6"),
+        ("catppuccin-frappe", "#EEBEBE"),
+    ] {
+        let scheme = schemes.iter().find(|scheme| scheme["id"] == id).unwrap();
+        let accents = scheme["accents"].as_array().unwrap();
+        assert_eq!(accents.len(), 14);
+        assert_eq!(
+            accents[1],
+            json!({"role": "flamingo", "name": "Flamingo", "colour": flamingo})
+        );
+        let mut colours = BTreeSet::new();
+        for accent in accents {
+            assert!(colours.insert(accent["colour"].as_str().unwrap()));
+            let choice = json!({"scheme": id, "accent": accent["role"]});
+            client.call("theme.try", choice).unwrap().unwrap();
+            let mut expected = scheme["palette"].clone();
+            assert_eq!(expected.as_array().unwrap().len(), 17);
+            expected[8] = accent["colour"].clone();
+            assert_eq!(snap(&socket, "theme")["palette"], expected, "{id} {accent}");
+        }
+    }
+    let nord = schemes
+        .iter()
+        .find(|scheme| scheme["id"] == "nord")
+        .unwrap();
+    assert_eq!(nord["accents"], json!([]));
+}
+
+#[test]
+fn a_named_accent_follows_only_schemes_that_offer_it() {
+    let home = Home::new("accent-switch");
+    let core = home.core_over("theme,settings", &home.real_prefix());
+    let socket = core.socket();
+    let mut client = core.client(Role::Ctl);
+    settings_opened(&mut client, &socket);
+    let mocha = json!({"scheme": "catppuccin-mocha", "accent": "flamingo"});
+    client.call("theme.try", mocha).unwrap().unwrap();
+    client.call("settings.save", json!({})).unwrap().unwrap();
+    let saved = home.settings();
+    assert!(saved.contains("accent = \"flamingo\""));
+    client
+        .call("theme.try", json!({"scheme": "catppuccin-frappe"}))
+        .unwrap()
+        .unwrap();
+    let theme = snap(&socket, "theme");
+    assert_eq!(theme["accent"], "flamingo");
+    assert_eq!(theme["palette"][8], "#EEBEBE");
+    assert_eq!(theme["saved"]["palette"][8], "#F2CDCD");
+    client
+        .call("theme.try", json!({"scheme": "nord"}))
+        .unwrap()
+        .unwrap();
+    let nord = snap(&socket, "theme");
+    assert_eq!(nord["accent"], "");
+    assert_eq!(nord["palette"][8], "#88C0D0");
+    let refused = client
+        .call("theme.try", json!({"accent": "flamingo"}))
+        .unwrap();
+    assert_eq!(refused.unwrap_err().code, "bad_request");
+    assert_eq!(home.settings(), saved);
+    client.call("settings.revert", json!({})).unwrap().unwrap();
+    assert_eq!(snap(&socket, "theme")["palette"][8], "#F2CDCD");
+    client
+        .call("theme.set", json!({"scheme": "nord"}))
+        .unwrap()
+        .unwrap();
+    assert!(!home.settings().contains("accent"));
+}
+
+#[test]
+fn setting_a_scheme_checks_saved_and_tried_accents_separately() {
+    let home = Home::new("accent-save");
+    let core = home.core_over("theme", &home.real_prefix());
+    let socket = core.socket();
+    let mut client = core.client(Role::Ctl);
+    client
+        .call("theme.set", json!({"scheme": "nord", "accent": "green"}))
+        .unwrap()
+        .unwrap();
+    let saved = home.settings();
+    client
+        .call(
+            "theme.try",
+            json!({"scheme": "catppuccin-mocha", "accent": "pink"}),
+        )
+        .unwrap()
+        .unwrap();
+    let refused = client
+        .call("theme.set", json!({"accent": "flamingo"}))
+        .unwrap();
+    assert_eq!(refused.unwrap_err().code, "bad_request");
+    assert_eq!(home.settings(), saved);
+    assert_eq!(snap(&socket, "theme")["accent"], "pink");
+    client
+        .call("theme.set", json!({"scheme": "mars"}))
+        .unwrap()
+        .unwrap();
+    let theme = snap(&socket, "theme");
+    assert_eq!(theme["saved"]["accent"], "green");
+    assert_eq!(theme["accent"], "");
+}
+
+#[test]
 fn the_colours_shown_at_once_are_the_ones_mars_theme_writes() {
     let home = Home::new("render");
     let real = Path::new(REAL_REPO).join("mars/.local/share/mars/bin/mars-theme");
@@ -1953,17 +2224,43 @@ fn the_colours_shown_at_once_are_the_ones_mars_theme_writes() {
     let mut client = core.client(Role::Ctl);
     for choice in [
         json!({"scheme": "dracula", "accent": "green"}),
+        json!({"scheme": "catppuccin-latte", "accent": "flamingo"}),
+        json!({"scheme": "catppuccin-mocha", "accent": "flamingo"}),
         json!({"scheme": "catppuccin-mocha", "accent": ""}),
     ] {
         let runs = home.calls_of("mars-theme");
         client.call("theme.set", choice.clone()).unwrap().unwrap();
         let shown = snap(&socket, "theme");
+        let light = choice["scheme"] == "catppuccin-latte";
+        assert_eq!(shown["dark"], !light);
+        if choice["accent"] == "flamingo" {
+            let flamingo = if light { "#DD7878" } else { "#F2CDCD" };
+            assert_eq!(shown["colors"]["accent"], flamingo);
+            assert_eq!(shown["colors"]["terminal_6"], flamingo);
+        }
         eventually(LONG_WAIT, || home.calls_of("mars-theme") == runs + 1);
+        let accent = format!("{};", shown["colors"]["accent"].as_str().unwrap());
         eventually(LONG_WAIT, || {
-            fs::read_to_string(home.path(".config/mars/theme/colors.css"))
-                .is_ok_and(|text| text.contains(shown["colors"]["bg"].as_str().unwrap()))
+            fs::read_to_string(home.path(".config/mars/theme/colors.css")).is_ok_and(|text| {
+                text.lines().any(|line| {
+                    line.split_whitespace()
+                        .eq(["@define-color", "accent", &accent])
+                })
+            })
         });
         std::thread::sleep(Duration::from_millis(300));
+        let appearance = if light { "light" } else { "dark" };
+        let zed = fs::read_to_string(home.path(".config/zed/themes/mars.json")).unwrap();
+        let zed: Value = serde_json::from_str(&zed).unwrap();
+        assert_eq!(zed["themes"][0]["appearance"], appearance);
+        let code =
+            fs::read_to_string(home.path(".vscode/extensions/local_mars.mars-theme/package.json"))
+                .unwrap();
+        let code: Value = serde_json::from_str(&code).unwrap();
+        assert_eq!(
+            code["contributes"]["themes"][0]["uiTheme"],
+            if light { "vs" } else { "vs-dark" }
+        );
         assert_eq!(
             snap(&socket, "theme"),
             shown,

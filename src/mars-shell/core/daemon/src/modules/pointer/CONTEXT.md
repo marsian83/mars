@@ -47,7 +47,37 @@ icon-theme folder; everything else here finds, downloads, applies and cleans up.
   drawn from the colour's ready-made `left_ptr`/`default`, `hand2`/`pointer`, `xterm`/`text`
   (the largest image, first frame), which needs that colour's archive.
 
-## Installed themes (`~/.local/share/icons/mars-pointer-<8 hex>/`)
+## Installed themes in Settings
+
+- Xcursor themes in `$XDG_DATA_HOME/icons`, `~/.icons` and each `$XDG_DATA_DIRS/icons`
+  use the first usable folder of each name, in that order. The folder identifies the theme
+  across upgrades. The display name comes from `[Icon Theme]` in `index.theme` when present.
+  A real Xcursor arrow distinguishes pointer themes from ordinary icon themes. The
+  `default` indirection and Mars's generated folders must not come back as choices.
+- A directory may be created after login or filled one file at a time. Watches cover the
+  nearest existing ancestor, the icon folder, each theme's index and its cursors. The
+  blocking scan only reads metadata, the index and an arrow signature. Cards decode on
+  demand using the theme revision, falling back to the arrow for a missing hand or text
+  shape. Building from these files uses the same two formats as downloaded themes.
+- Install from file accepts a ZIP or tar archive containing one `cursors/` directory.
+  A dedicated short-lived helper reads the archive through libarchive. It writes only a
+  new index, validated Xcursor files and aliases within the same directory. It ignores
+  other content, including install scripts and the separate `cursors_scalable` tree.
+  The archive limit is 96 MiB and the expanded limit is 128 MiB across 2048 entries.
+  The child has 10 seconds of CPU, 20 seconds of wall time and a 384 MiB data limit.
+- Sources live in `$XDG_DATA_HOME/mars/pointers/imported-<16 hex>`, separate from
+  generated files. A hidden work folder is renamed into place with a `.trial` marker.
+  The saved choice takes precedence over that marker after a restart. Save removes the
+  marker. An unclaimed trial is discarded once neither the active choice nor a pending
+  switch needs it. A live core clears interrupted imports at startup. The archive and
+  external themes stay owned by the user. Re-read the saved and tried choices under the
+  trial folder lock before discarding a source. Save may have happened while a different
+  pointer was being built.
+- Leaving the page while an import is pending also requests a revert. On revert or
+  window close the theme module waits for the internal `pointer.cancel` before ending the
+  trial, so a slow import cannot start a new trial after the page is gone.
+
+## Generated themes (`~/.local/share/icons/mars-pointer-<8 hex>/`)
 
 - The name is a hash of theme, commit, colour (or the custom colours) and `BUILDER_REVISION`,
   so a catalog update is a new folder, and so is a builder change that makes other files from
@@ -73,7 +103,7 @@ icon-theme folder; everything else here finds, downloads, applies and cleans up.
   runner): an install claims its name before anything else and holds the claim until its build
   ends; a second install of that name waits, then finds the folder and is done. Start-up
   leaves the claimed names' workbenches and `work/` trees alone.
-- After every switch, and when the saved or tried choice changes, every `mars-pointer-*`
+- After every switch, and when the saved or tried choice changes, every `mars-pointer-<8 hex>`
   folder is removed except the saved, the in-effect, the applied (what Hyprland shows), the
   session's login `XCURSOR_THEME` (apps started at login still load it) and those being built.
   At start the hidden unfinished ones go too. Nothing is swept while settings.toml or the trial

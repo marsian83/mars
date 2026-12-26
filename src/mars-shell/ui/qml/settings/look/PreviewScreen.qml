@@ -11,6 +11,7 @@ Item {
     required property real strength
     required property string panel
     required property var scheme
+    property var renderedColors: ({})
     property bool windows: true
 
     readonly property var note: ({ app: "WhatsApp", summary: "Mom", body: "Did you eat? Call me when you are free", ts: Clock.minute * 60000,
@@ -71,7 +72,7 @@ Item {
             height: screen.termRect.height
             DeskTerminal {
                 anchors.fill: parent
-                ansi: screen.scheme ? (screen.scheme.ansi ?? []) : []
+                ansi: (screen.scheme?.ansi ?? []).map((value, index) => screen.renderedColors["terminal_" + index] ?? value)
                 scheme: screen.scheme ? screen.scheme.id : ""
             }
         }

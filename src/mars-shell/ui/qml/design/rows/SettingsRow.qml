@@ -67,6 +67,7 @@ Item {
     property bool editAligned: false
     property bool editReplacesTitle: false
     property bool fitsTrail: false
+    readonly property real trailRoom: width - texts.x - Math.ceil(texts.titleAdvance) - Tokens.markGap - Tokens.pad
     property real clickedX
     readonly property Item flashArea: ground
     readonly property Item editSlot: slot

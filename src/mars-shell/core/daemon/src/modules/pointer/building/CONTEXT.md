@@ -16,7 +16,12 @@ a hyprcursor theme (`manifest.hl`, `hyprcursors/*.hlc`) and Xcursor files (`curs
 - The image size can differ from the nominal size, so click spots are kept as fractions of the
   image and placed again on every image written.
 - In a theme's `cursors/` folder the real files are the shapes; symlinks are other names for
-  them (often chains, and some point at hashes). Links are followed to the final file.
+  them (often chains, and some point at hashes). Links must resolve to a file in that same
+  directory. Shape names become filenames and lines in hyprcursor metadata.
+- External themes can come from the user's icon folders or archives. The reader bounds the
+  table, pixel count and image count, including repeated references to the same image.
+  A bitmap may grow when scaled to the requested size and double it, so the 32 MiB per
+  shape and 128 MiB per theme limits also apply to the resized output.
 - libXcursor picks the image set nearest the asked size; writing size and size x 2 covers
   1x and 2x screens.
 

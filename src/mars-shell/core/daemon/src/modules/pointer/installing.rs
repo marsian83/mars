@@ -205,6 +205,12 @@ pub(super) async fn colour_unpacked(
         Wanted::ReadyOnly => None,
     };
     let in_repo_ready = match &look.colour.ready {
+        ReadySource::Local { cursors, .. } => {
+            return Ok(Unpacked {
+                drawings: None,
+                ready: cursors.clone(),
+            });
+        }
         ReadySource::InRepo { path } => Some(path.as_str()),
         ReadySource::Release { .. } => None,
     };
@@ -245,6 +251,7 @@ pub(super) async fn colour_unpacked(
     let ready = match &look.colour.ready {
         ReadySource::Release { path, .. } => from_release.join(path),
         ReadySource::InRepo { path } => from_repo.join(path),
+        ReadySource::Local { .. } => unreachable!("a local theme was ready without a download"),
     };
     Ok(Unpacked {
         drawings: drawings.map(|folder| from_repo.join(folder)),

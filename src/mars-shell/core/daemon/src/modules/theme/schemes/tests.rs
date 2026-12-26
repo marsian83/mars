@@ -56,6 +56,20 @@ fn broken_files_are_skipped_and_the_rest_sorted_by_name() {
     )
     .unwrap();
     fs::write(schemes_dir(&dir).join("typo.toml"), "name = \"Typo\n").unwrap();
+    for (id, extra) in [
+        ("missing", "[accents]\nsky = \"Sky\""),
+        (
+            "invalid",
+            "sky-blue = \"#89DCEB\"\n[accents]\nsky-blue = \"Sky Blue\"",
+        ),
+        ("reserved", "[accents]\naccent = \"Default\""),
+    ] {
+        fs::write(
+            schemes_dir(&dir).join(format!("{id}.toml")),
+            format!("{NORD}{extra}\n"),
+        )
+        .unwrap();
+    }
     fs::write(schemes_dir(&dir).join("notes.txt"), "not a scheme").unwrap();
     let listing = listing(&dir);
     let ids: Vec<&str> = listing["schemes"]

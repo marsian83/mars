@@ -3,14 +3,15 @@ mod file_access;
 mod game_mode;
 mod id_set;
 mod keys;
+pub mod profile;
 mod reading;
 mod table_values;
 pub mod text_size;
 mod types;
 
 pub use editing::{
-    Edit, Entry, Update, WhenMissing, edited, edited_from, update_table, update_table_if,
-    your_pictures_entry,
+    Edit, Entry, Update, WhenMissing, edited, edited_from, start_trial, update_table,
+    update_table_if, your_pictures_entry,
 };
 pub use file_access::settings_path;
 pub use file_access::{copied_tables, locked_folder};
@@ -37,7 +38,8 @@ pub use keys::{
     SOUNDS, SPACING, SYSTEM_VOLUME, TERMINAL, TEXT_FONT_TABLE, THROW, THROW_CARRY,
     TILING_NEW_WINDOW, TRANSLUCENT, UPSCALE, WINDOWS, YOURS,
 };
-pub use reading::{read_settings, settings_or_default};
+pub use profile::saved_font_ids;
+pub use reading::{ThemeSchedule, read_settings, settings_or_default};
 pub use types::{
     BarSetting, BatterySetting, BrowserSetting, CameraChoice, CameraSetting, ClockSetting,
     CornersSetting, DEFAULT_STRENGTH, EFFECT_PERCENTS, FingerprintSetting, FontChoice,

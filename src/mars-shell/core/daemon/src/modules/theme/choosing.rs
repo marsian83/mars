@@ -1,9 +1,11 @@
+use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
 
 use super::applying::Applier;
+use super::schemes::SchemeError;
 use super::settings_file::{self, Entry, ThemeChoice};
 use super::trial::{Mode, SettingsFiles};
 use super::{Shown, colors, rendering, schemes};
@@ -13,60 +15,94 @@ use crate::module::Ctx;
 use crate::modules::wallpaper::following;
 use crate::util::now_ms;
 
-const THEME_TABLE: &str = "theme";
+pub(super) const THEME_TABLE: &str = "theme";
 
-struct Choice {
-    scheme: Option<String>,
-    accent: Option<String>,
+pub(super) fn failed(error: impl Display) -> CmdError {
+    CmdError::new("failed", error.to_string())
 }
 
-fn choice_of(args: &Value, source: &Path) -> Result<Choice, CmdError> {
-    let choice = Choice {
+pub(super) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, CmdError> + Send + 'static,
+) -> Result<T, CmdError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| CmdError::new("internal", error.to_string()))?
+}
+
+fn choice_of(args: &Value) -> Result<ThemeChoice, CmdError> {
+    let choice = ThemeChoice {
         scheme: args::optional_text(args, "scheme")?.map(String::from),
         accent: args::optional_text(args, "accent")?.map(String::from),
     };
     if choice.scheme.is_none() && choice.accent.is_none() {
         return Err(CmdError::bad_request("scheme or accent: a string".into()));
     }
-    if let Some(scheme) = &choice.scheme {
-        let file = schemes::schemes_dir(source).join(format!("{scheme}.toml"));
-        if !schemes::is_scheme_id(scheme) || !file.is_file() {
-            return Err(CmdError::not_found(format!("No scheme {scheme}")));
-        }
-    }
-    if let Some(accent) = &choice.accent
-        && !accent.is_empty()
-        && !schemes::is_role(accent)
-    {
-        return Err(CmdError::bad_request(format!(
-            "accent: {accent} isn't a colour role"
-        )));
-    }
     Ok(choice)
 }
 
-fn accent_entry(accent: String) -> Entry {
-    if accent.is_empty() || accent == schemes::ACCENT {
-        Entry::Absent
-    } else {
-        Entry::Text(accent)
+pub(super) fn entries_for(
+    source: &Path,
+    file: &Path,
+    choice: &ThemeChoice,
+) -> Result<Vec<(&'static str, Entry)>, CmdError> {
+    let mut theme = settings_file::read_settings(file)
+        .map_err(|error| CmdError::new("failed", error.to_string()))?
+        .theme;
+    let mut entries = Vec::new();
+    if let Some(scheme) = &choice.scheme {
+        theme.scheme.clone_from(&choice.scheme);
+        entries.push(("scheme", Entry::Text(scheme.clone())));
     }
+    if choice.accent.is_some() {
+        let accent = schemes::shown_accent(choice);
+        theme.accent = (!accent.is_empty()).then_some(accent);
+        entries.push((
+            "accent",
+            theme.accent.clone().map_or(Entry::Absent, Entry::Text),
+        ));
+    }
+    match schemes::palette_of(source, &theme) {
+        Ok(_) => {}
+        Err(SchemeError::UnknownRole(_)) if choice.accent.is_none() => {
+            entries.push(("accent", Entry::Absent));
+        }
+        Err(SchemeError::UnknownRole(role)) => {
+            return Err(CmdError::bad_request(format!(
+                "accent: {role} isn't a colour of this scheme"
+            )));
+        }
+        Err(SchemeError::NotFound(_)) => {
+            let scheme = schemes::chosen_scheme(Some(source), &theme);
+            return Err(CmdError::not_found(format!("No scheme {scheme}")));
+        }
+        Err(error) => return Err(CmdError::new("failed", error.to_string())),
+    }
+    Ok(entries)
 }
 
-async fn written(files: &SettingsFiles, mode: Mode, choice: Choice) -> Result<(), CmdError> {
-    let mut entries = Vec::new();
-    if let Some(scheme) = choice.scheme {
-        entries.push(("scheme", Entry::Text(scheme)));
-    }
-    if let Some(accent) = choice.accent {
-        entries.push(("accent", accent_entry(accent)));
-    }
+async fn written(
+    source: &Path,
+    files: &SettingsFiles,
+    mode: Mode,
+    choice: ThemeChoice,
+) -> Result<(), CmdError> {
+    let source = source.to_path_buf();
     let files = files.clone();
-    tokio::task::spawn_blocking(move || files.written(mode, THEME_TABLE, &entries))
-        .await
-        .map_err(|error| CmdError::new("internal", error.to_string()))?
-        .map(drop)
-        .map_err(|error| CmdError::new("failed", error.to_string()))
+    tokio::task::spawn_blocking(move || {
+        let in_effect = files.in_effect();
+        let entries = entries_for(&source, in_effect, &choice)?;
+        let result = if mode == Mode::Save && in_effect == files.trial {
+            let saved = entries_for(&source, &files.saved, &choice)?;
+            files.written_separately(mode, THEME_TABLE, &saved, &entries)
+        } else {
+            files.written(mode, THEME_TABLE, &entries)
+        };
+        result
+            .map(drop)
+            .map_err(|error| CmdError::new("failed", error.to_string()))
+    })
+    .await
+    .map_err(|error| CmdError::new("internal", error.to_string()))?
 }
 
 pub(super) fn choice_shown(state: &mut Value, source: Option<&Path>, theme: &ThemeChoice) {
@@ -113,7 +149,7 @@ pub(super) async fn expected_state(source: &Path, files: &SettingsFiles) -> Opti
         let mut state = colors::colors_state(&text, now_ms());
         choice_shown(&mut state, Some(&source), &settings.theme);
         trial_shown(&mut state, Some(&source), &files);
-        Ok::<Value, schemes::SchemeError>(state)
+        Ok::<Value, SchemeError>(state)
     })
     .await;
     match rendered {
@@ -153,8 +189,8 @@ impl Setting<'_> {
 
     async fn chosen(&mut self, args: &Value, mode: Mode) -> Result<(), CmdError> {
         self.ctx.acting()?;
-        let choice = choice_of(args, self.the_source()?)?;
-        written(self.files, mode, choice).await?;
+        let choice = choice_of(args)?;
+        written(self.the_source()?, self.files, mode, choice).await?;
         self.shown_now().await;
         Ok(())
     }

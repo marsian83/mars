@@ -9,14 +9,15 @@ use super::catalog::{Catalog, CatalogError, RemoteFile};
 use super::font_kind::FontKind;
 use super::install_error::InstallError;
 use super::installing::{self, Installed, Job, Wanted};
+use super::profile;
 use super::replaced;
-use super::runner::{names_in_use, placed_uprights};
+use super::runner::{active_in, names_in_use, placed_uprights};
 use super::text_size::TextSize;
 use super::yours;
-use crate::modules::theme::settings_file::{self, FontChoice, FontsSetting};
+use crate::modules::theme::settings_file::{self, FONTS, FontChoice, FontsSetting};
 use crate::modules::theme::trial::SettingsFiles;
 
-const SYSTEM_FONT: &str = "/usr/share/fonts/OTF/Geist-Regular.otf";
+const FEW_EMOJI: &[u8] = include_bytes!("../../../tests/fixtures/emoji/few-emoji.ttf");
 
 const CATALOG_TOML: &str = r#"repo = "google/fonts"
 commit = "5bd87dfc525c8a0d1d8529d3684716e00c3fc59a"
@@ -82,6 +83,12 @@ fn folder_with_old_fonts(dir: &Path) -> PathBuf {
     folder
 }
 
+fn font_in(dir: &Path) -> PathBuf {
+    let file = dir.join("few-emoji.ttf");
+    fs::write(&file, FEW_EMOJI).expect("the scratch folder accepts a font");
+    file
+}
+
 fn picked(file: &Path) -> Wanted {
     Wanted::Picked {
         id: yours::id_of(file),
@@ -97,6 +104,7 @@ async fn installed_with(
     let job = Job {
         folder: folder.to_path_buf(),
         kind: FontKind::Text,
+        catalog: Catalog::default(),
         settings: settings_in(dir),
         wanted,
     };
@@ -175,24 +183,24 @@ fn the_repo_catalog_reads_with_its_defaults_first() {
 async fn a_picked_file_is_copied_in_beside_the_font_it_replaces() {
     let dir = scratch("picked");
     let folder = folder_with_old_fonts(&dir);
-    let installed = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
-        .await
-        .unwrap();
+    let file = font_in(&dir);
+    let installed = installed_with(&dir, &folder, picked(&file)).await.unwrap();
     let choice = FontChoice {
-        id: "file:Geist-Regular".into(),
-        family: "Geist".into(),
+        id: "file:few-emoji".into(),
+        family: "Few Emoji".into(),
     };
     assert_eq!(installed.choice.as_ref(), Some(&choice));
-    assert_eq!(installed.upright, Some(folder.join("Geist-Regular.otf")));
-    assert_eq!(names_in(&folder), ["Geist-Regular.otf", "Old[wght].ttf"]);
-    assert!(Path::new(SYSTEM_FONT).exists(), "copied, not moved");
+    assert_eq!(installed.upright, Some(folder.join("few-emoji.ttf")));
+    assert_eq!(names_in(&folder), ["Old[wght].ttf", "few-emoji.ttf"]);
+    assert_eq!(fs::read(&file).unwrap(), FEW_EMOJI, "copied, not moved");
+    assert_eq!(fs::read(folder.join("few-emoji.ttf")).unwrap(), FEW_EMOJI);
     let saved = settings_file::read_settings(&dir.join("config/settings.toml")).unwrap();
     assert_eq!(saved.fonts.text, Some(choice));
     assert_eq!(saved.fonts.code, None);
     let uprights = placed_uprights(&dir.join("fonts/mars"), &saved.fonts, &Catalog::default());
     assert_eq!(
         uprights.get(&FontKind::Text),
-        Some(&folder.join("Geist-Regular.otf"))
+        Some(&folder.join("few-emoji.ttf"))
     );
     fs::remove_dir_all(dir).unwrap();
 }
@@ -220,19 +228,23 @@ async fn a_file_that_isnt_a_font_changes_nothing() {
 async fn a_failed_download_changes_nothing() {
     let dir = scratch("download");
     let folder = folder_with_old_fonts(&dir);
+    let file = font_in(&dir);
     let unreachable = RemoteFile {
-        url: format!("file://{SYSTEM_FONT}"),
-        name: "Geist-Regular.otf".into(),
+        url: format!("file://{}", file.display()),
+        name: "few-emoji.ttf".into(),
     };
     let wanted = Wanted::Listed {
         choice: FontChoice {
-            id: "geist-copy".into(),
-            family: "Geist".into(),
+            id: "few-emoji".into(),
+            family: "Few Emoji".into(),
         },
         files: vec![unreachable],
     };
     let refused = installed_with(&dir, &folder, wanted).await;
-    assert_eq!(refused.unwrap_err().to_string(), "Couldn't download Geist");
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "Couldn't download Few Emoji"
+    );
     assert_eq!(
         names_in(&folder),
         [".Old-Italic[wght].ttf.incoming", "Old[wght].ttf"]
@@ -247,7 +259,7 @@ async fn a_settings_file_that_cant_be_written_leaves_the_fonts_as_they_were() {
     let folder = folder_with_old_fonts(&dir);
     fs::create_dir_all(dir.join("config")).unwrap();
     fs::write(dir.join("config/settings.toml"), "[fonts\n").unwrap();
-    let refused = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT))).await;
+    let refused = installed_with(&dir, &folder, picked(&font_in(&dir))).await;
     assert!(matches!(refused, Err(InstallError::Settings(_))));
     assert_eq!(
         names_in(&folder),
@@ -318,28 +330,250 @@ fn a_catalog_font_is_found_by_its_upright_file_once_placed() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn profile_font(id: &str) -> FontChoice {
+    FontChoice {
+        id: id.into(),
+        family: "Untrusted profile name".into(),
+    }
+}
+
+fn saved_profile(dir: &Path, name: &str, id: &str) -> PathBuf {
+    let profiles = dir.join("mars/profiles");
+    fs::create_dir_all(&profiles).unwrap();
+    let path = profiles.join(format!("{name}.mars-profile"));
+    let header = json!({
+        "version": 1, "name": name, "scheme": "mars", "accent": "", "pointer": {},
+        "text": profile_font(id), "code": null, "size": 1, "darken": 0, "blur": 0,
+        "follow": false, "picture_bytes": 0
+    });
+    fs::write(&path, format!("{header}\n")).unwrap();
+    path
+}
+
+#[test]
+fn only_fonts_from_saved_profiles_survive_a_change_alongside_the_active_font() {
+    use std::process::Command;
+
+    let dir = scratch("profile-folder");
+    let child = Command::new(env::current_exe().unwrap())
+        .args([
+            "profile_font_cleanup_in_an_isolated_home",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("XDG_DATA_HOME", &dir)
+        .env("MARS_FONT_TEST_HOME", &dir)
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&child.stdout);
+    let errors = String::from_utf8_lossy(&child.stderr);
+    assert!(
+        child.status.success() && output.contains("1 passed"),
+        "{output}{errors}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "the parent test runs this in a private XDG_DATA_HOME"]
+async fn profile_font_cleanup_in_an_isolated_home() {
+    let Some(dir) = env::var_os("MARS_FONT_TEST_HOME").map(PathBuf::from) else {
+        return;
+    };
+    let folder = dir.join("fonts/mars/text");
+    fs::create_dir_all(&folder).unwrap();
+    let catalog = catalog_from(&dir, &CATALOG_TOML.replace("\"Inter\"", "\"Few Emoji\"")).unwrap();
+    let job = |wanted| Job {
+        folder: folder.clone(),
+        kind: FontKind::Text,
+        catalog: catalog.clone(),
+        settings: settings_in(&dir),
+        wanted,
+    };
+    let kept = yours::kept(&dir.join("mars/fonts/text"), &font_in(&dir))
+        .await
+        .unwrap();
+    let personal = profile_font(&yours::id_of(&kept));
+    let installed = folder.join(kept.file_name().unwrap());
+    saved_profile(&dir, "Personal", &personal.id);
+    let listed = saved_profile(&dir, "Listed", "inter");
+    for name in [
+        "Inter[opsz,wght].ttf",
+        "Inter-Italic[opsz,wght].ttf",
+        "old.ttf",
+    ] {
+        fs::write(folder.join(name), FEW_EMOJI).unwrap();
+    }
+    installing::installed(job(picked(&kept))).await.unwrap();
+    assert_eq!(names_in(&folder).len(), 3);
+    assert!(!folder.join("old.ttf").exists());
+    installing::installed(job(Wanted::Default)).await.unwrap();
+    let active = installing::placed_upright(&folder, &personal, None);
+    assert_eq!(active.as_deref(), Some(installed.as_path()));
+    for choice in [personal.clone(), profile_font("inter")] {
+        let profile = FontsSetting {
+            text: Some(choice),
+            ..FontsSetting::default()
+        };
+        profile::entries_in(&profile, &catalog, &dir.join("fonts/mars"))
+            .await
+            .unwrap();
+    }
+    installing::installed(job(picked(&kept))).await.unwrap();
+    let remove = Wanted::Forget {
+        id: personal.id.clone(),
+    };
+    installing::installed(job(remove)).await.unwrap();
+    assert!(!installed.exists());
+    assert!(installing::placed_upright(&folder, &personal, None).is_none());
+    assert_eq!(names_in(&folder).len(), 2);
+    fs::remove_file(listed).unwrap();
+    installing::installed(job(Wanted::Default)).await.unwrap();
+    let saved = installing::profile_files(FontKind::Text, &catalog);
+    assert_eq!(replaced::all_removed(&folder, &saved).await, 2);
+    assert!(names_in(&folder).is_empty());
+}
+
+#[tokio::test]
+async fn a_profile_needs_all_local_faces_and_takes_the_family_from_the_catalog() {
+    let dir = scratch("profile-catalog");
+    let folder = dir.join("fonts/mars");
+    let text = folder.join("text");
+    let catalog = catalog_from(&dir, &CATALOG_TOML.replace("\"Inter\"", "\"Few Emoji\"")).unwrap();
+    let profile = FontsSetting {
+        text: Some(profile_font("inter")),
+        code: Some(profile_font("geist-mono")),
+        size: TextSize::from_factor(1.3).unwrap(),
+    };
+    let entries = || profile::entries_in(&profile, &catalog, &folder);
+    let missing = entries().await.unwrap_err();
+    assert!(missing.msg.contains("Settings > Fonts"));
+    fs::create_dir_all(&text).unwrap();
+    fs::write(text.join("Inter[opsz,wght].ttf"), FEW_EMOJI).unwrap();
+    assert!(entries().await.is_err());
+    fs::write(text.join("Inter-Italic[opsz,wght].ttf"), FEW_EMOJI).unwrap();
+    let other = catalog_from(&dir, CATALOG_TOML).unwrap();
+    assert!(
+        profile::entries_in(&profile, &other, &folder)
+            .await
+            .is_err()
+    );
+    let entries = entries().await.unwrap();
+    let files = settings_in(&dir);
+    settings_file::start_trial(&files.saved, &files.trial, &[(FONTS, &entries)]).unwrap();
+    let active = active_in(&files).unwrap();
+    assert!(active.profile_active);
+    assert_eq!(active.setting.text.unwrap().family, "Few Emoji");
+    assert_eq!(active.setting.code, None);
+    assert_eq!(active.setting.size, profile.size);
+    assert!(!files.saved.exists());
+    files.saved_from_trial().unwrap();
+    files.trial_ended().unwrap();
+    let saved = active_in(&files).unwrap();
+    assert!(!saved.profile_active);
+    assert_eq!(saved.setting.text.unwrap().id, "inter");
+    assert_eq!(saved.setting.size, profile.size);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_personal_profile_needs_the_installed_file_with_the_right_digest_and_kind() {
+    use std::os::unix::fs::symlink;
+
+    let dir = scratch("profile-personal");
+    let folder = dir.join("fonts/mars");
+    let kept = yours::kept(&dir.join("yours/text"), &font_in(&dir))
+        .await
+        .unwrap();
+    let catalog = Catalog::default();
+    let mut profile = FontsSetting {
+        code: Some(profile_font(&yours::id_of(&kept))),
+        ..FontsSetting::default()
+    };
+    let wrong_kind = || profile::entries_in(&profile, &catalog, &folder);
+    assert!(wrong_kind().await.is_err());
+    installed_with(&dir, &folder.join("text"), picked(&kept))
+        .await
+        .unwrap();
+    assert!(wrong_kind().await.is_err());
+    profile.text = profile.code.take();
+    let resolve = || profile::entries_in(&profile, &catalog, &folder);
+    let entries = resolve().await.unwrap();
+    let files = settings_in(&dir);
+    settings_file::start_trial(&files.saved, &files.trial, &[(FONTS, &entries)]).unwrap();
+    let active = active_in(&files).unwrap();
+    assert!(!active.profile_active);
+    assert_eq!(active.setting.text.unwrap().family, "Few Emoji");
+    let installed = folder.join("text").join(kept.file_name().unwrap());
+    fs::remove_file(&installed).unwrap();
+    symlink(&kept, &installed).unwrap();
+    assert!(resolve().await.is_err());
+    fs::remove_file(&installed).unwrap();
+    fs::write(&installed, [FEW_EMOJI, &[0]].concat()).unwrap();
+    assert!(resolve().await.is_err());
+    for (bad_id, code) in [
+        ("file:../../outside", "bad_request"),
+        ("file", "bad_request"),
+        ("unknown", "not_found"),
+    ] {
+        profile.text = Some(profile_font(bad_id));
+        let error = profile::entries_in(&profile, &catalog, &folder)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, code);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn cancelling_a_profile_restores_the_installed_font_without_replacing_files() {
+    let dir = scratch("profile-cancel");
+    let folder = dir.join("fonts/mars/text");
+    let kept = yours::kept(&dir.join("yours/text"), &font_in(&dir))
+        .await
+        .unwrap();
+    let installed = installed_with(&dir, &folder, picked(&kept)).await.unwrap();
+    let files = settings_in(&dir);
+    let saved = fs::read(&files.saved).unwrap();
+    let defaults = FontsSetting::default();
+    let entries = profile::profile_entries(&defaults).await.unwrap();
+    settings_file::start_trial(&files.saved, &files.trial, &[(FONTS, &entries)]).unwrap();
+    let active = active_in(&files).unwrap();
+    assert!(active.profile_active);
+    assert_eq!(active.setting, defaults);
+    files.trial_ended().unwrap();
+    let restored = active_in(&files).unwrap();
+    assert!(!restored.profile_active);
+    assert_eq!(restored.setting.text, installed.choice);
+    assert_eq!(fs::read(&files.saved).unwrap(), saved);
+    assert_eq!(fs::read(installed.upright.unwrap()).unwrap(), FEW_EMOJI);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test]
 async fn a_font_kept_twice_is_one_copy_listed_first() {
     let dir = scratch("kept");
     let folder = dir.join("yours/text");
+    let file = font_in(&dir);
     let other = dir.join("Other.otf");
-    fs::copy(SYSTEM_FONT, &other).unwrap();
+    fs::copy(&file, &other).unwrap();
     fs::OpenOptions::new()
         .append(true)
         .open(&other)
         .unwrap()
-        .set_len(fs::metadata(SYSTEM_FONT).unwrap().len() + 4)
+        .set_len(fs::metadata(&file).unwrap().len() + 4)
         .unwrap();
-    let first = yours::kept(&folder, Path::new(SYSTEM_FONT)).await.unwrap();
+    let first = yours::kept(&folder, &file).await.unwrap();
     let second = yours::kept(&folder, &other).await.unwrap();
     filetime_back(&second);
-    let again = yours::kept(&folder, Path::new(SYSTEM_FONT)).await.unwrap();
+    let again = yours::kept(&folder, &file).await.unwrap();
     assert_eq!(first, again);
     assert_eq!(names_in(&folder).len(), 2);
     let listed = yours::listed(folder.clone()).await;
     let files: Vec<&Path> = listed.iter().map(|font| font.file.as_path()).collect();
     assert_eq!(files, [first.as_path(), second.as_path()]);
-    assert_eq!(listed[0].family, "Geist");
+    assert_eq!(listed[0].family, "Few Emoji");
+    assert_eq!(listed[1].family, "Few Emoji");
     assert_eq!(listed[0].id, yours::id_of(&first));
     fs::remove_dir_all(dir).unwrap();
 }
@@ -376,7 +610,7 @@ async fn a_file_that_isnt_a_font_is_not_kept() {
 async fn going_back_to_a_font_leaves_its_file_untouched() {
     let dir = scratch("going-back");
     let folder = folder_with_old_fonts(&dir);
-    let first = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
+    let first = installed_with(&dir, &folder, picked(&font_in(&dir)))
         .await
         .unwrap();
     let file = first.upright.unwrap();
@@ -384,12 +618,12 @@ async fn going_back_to_a_font_leaves_its_file_untouched() {
     installed_with(&dir, &folder, Wanted::Default)
         .await
         .unwrap();
-    let again = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
+    let again = installed_with(&dir, &folder, picked(&font_in(&dir)))
         .await
         .unwrap();
     assert_eq!(again.upright.as_ref(), Some(&file));
     assert_eq!(fs::metadata(&file).unwrap().ino(), inode);
-    assert_eq!(names_in(&folder), ["Geist-Regular.otf", "Old[wght].ttf"]);
+    assert_eq!(names_in(&folder), ["Old[wght].ttf", "few-emoji.ttf"]);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -397,11 +631,11 @@ async fn going_back_to_a_font_leaves_its_file_untouched() {
 async fn another_file_of_the_same_family_goes_at_once() {
     let dir = scratch("namesake");
     let folder = folder_with_old_fonts(&dir);
-    fs::copy(SYSTEM_FONT, folder.join("Geist-Before.otf")).unwrap();
-    installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
+    fs::copy(font_in(&dir), folder.join("Geist-Before.otf")).unwrap();
+    installed_with(&dir, &folder, picked(&font_in(&dir)))
         .await
         .unwrap();
-    assert_eq!(names_in(&folder), ["Geist-Regular.otf", "Old[wght].ttf"]);
+    assert_eq!(names_in(&folder), ["Old[wght].ttf", "few-emoji.ttf"]);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -409,7 +643,7 @@ async fn another_file_of_the_same_family_goes_at_once() {
 async fn a_login_removes_every_font_but_the_one_in_use() {
     let dir = scratch("login");
     let folder = folder_with_old_fonts(&dir);
-    let installed = installed_with(&dir, &folder, picked(Path::new(SYSTEM_FONT)))
+    let installed = installed_with(&dir, &folder, picked(&font_in(&dir)))
         .await
         .unwrap();
     let setting = FontsSetting {
@@ -422,7 +656,7 @@ async fn a_login_removes_every_font_but_the_one_in_use() {
     let upright = uprights.get(&FontKind::Text).map(PathBuf::as_path);
     let in_use = names_in_use(FontKind::Text, &setting, &catalog, upright).unwrap();
     assert_eq!(replaced::all_removed(&folder, &in_use).await, 1);
-    assert_eq!(names_in(&folder), ["Geist-Regular.otf"]);
+    assert_eq!(names_in(&folder), ["few-emoji.ttf"]);
     assert_eq!(replaced::all_removed(&folder, &in_use).await, 0);
     fs::remove_dir_all(dir).unwrap();
 }

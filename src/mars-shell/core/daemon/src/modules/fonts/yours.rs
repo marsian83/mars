@@ -19,6 +19,7 @@ const YOURS_ID_PREFIX: &str = "file:";
 const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
 const PART: &str = "part";
 const HASHED_CHUNK_BYTES: usize = 64 * 1024;
+const DIGEST_LENGTH: usize = 40;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct YourFont {
@@ -57,6 +58,40 @@ pub(super) fn is_font_of(file: &Path, picked_id: &str) -> bool {
         .and_then(|name| name.to_str())
         .is_some_and(is_kept_name);
     named_as_font && (picked_id == PICKED_FILE_ID || id_of(file) == picked_id)
+}
+
+pub(super) fn digest(id: &str) -> Option<&str> {
+    let digest = id.strip_prefix(YOURS_ID_PREFIX)?;
+    (digest.len() == DIGEST_LENGTH
+        && digest
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some(digest)
+}
+
+pub(super) fn file_names(id: &str) -> impl Iterator<Item = String> {
+    digest(id)
+        .into_iter()
+        .flat_map(|digest| FONT_EXTENSIONS.map(|extension| format!("{digest}.{extension}")))
+}
+
+pub(super) fn installed_file(folder: &Path, id: &str) -> Option<PathBuf> {
+    file_names(id)
+        .map(|name| folder.join(name))
+        .find(|path| path.symlink_metadata().is_ok_and(|info| info.is_file()))
+}
+
+pub(super) async fn removed_copies(folder: &Path, id: &str) -> Result<bool, InstallError> {
+    let mut removed = false;
+    for name in file_names(id) {
+        let file = folder.join(name);
+        match tokio::fs::remove_file(&file).await {
+            Ok(()) => removed = true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(InstallError::io(&file)(error)),
+        }
+    }
+    Ok(removed)
 }
 
 fn is_kept_name(name: &str) -> bool {
@@ -167,7 +202,7 @@ pub(super) async fn removed(file: &Path) {
     }
 }
 
-fn content_sha1(file: &Path) -> io::Result<String> {
+pub(super) fn content_sha1(file: &Path) -> io::Result<String> {
     let mut reader = fs::File::open(file)?;
     let mut hasher = Sha1::new();
     let mut chunk = vec![0; HASHED_CHUNK_BYTES];

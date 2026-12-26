@@ -16,7 +16,6 @@ SettingsGroup {
     readonly property int warmest: night.warmth_min ?? 0
     readonly property int coolest: night.warmth_max ?? 0
     readonly property int warmthStep: 100
-    readonly property int halfHours: 48
     readonly property string zoneCity: regionTopic.data.time_zone_city ?? regionTopic.data.time_zone ?? ""
     readonly property HeldPick schedulePick: HeldPick { inEffect: group.night.schedule }
     readonly property HeldPick fromPick: HeldPick { inEffect: group.night.from }
@@ -30,10 +29,6 @@ SettingsGroup {
     function timeAt(epoch: var): string {
         return epoch ? Format.timeOfDay(new Date(epoch * 1000)) : ""
     }
-    function wallTime(text: string): string {
-        const [hour, minute] = text.split(":").map(Number)
-        return Format.timeOfDay(new Date(2000, 0, 1, hour, minute))
-    }
     function sunTimes(): string {
         if (!night.sunset || !night.sunrise)
             return `No sunset or sunrise today where your time zone is (${zoneCity})`
@@ -44,14 +39,6 @@ SettingsGroup {
         if (placeKnown || sunset)
             offered.splice(1, 0, ["Sunset to Sunrise", "sunset"])
         return offered
-    }
-    function times(chosen: string, otherEnd: string): var {
-        const offered = Array.from({ length: halfHours }, (_, i) => `${Format.two(Math.floor(i / 2))}:${i % 2 ? "30" : "00"}`)
-            .filter(time => time !== otherEnd)
-        if (chosen && !offered.includes(chosen))
-            offered.push(chosen)
-        offered.sort()
-        return offered.map(time => [group.wallTime(time), time])
     }
 
     SettingsRow {
@@ -82,19 +69,19 @@ SettingsGroup {
         clickable: true
         onClicked: group.act("settings.open", { page: "region", row: "Time zone" }, null)
     }
-    SettingsRow {
+    ScheduleTimeRow {
         title: "From"
         visible: group.custom
         pickMenu: group.menu
-        pickOptions: group.times(group.fromPick.shown ?? "", group.toPick.shown ?? "")
+        otherEnd: group.toPick.shown ?? ""
         pickChosen: group.fromPick.shown
         onPickMade: time => group.fromPick.choose(time, (picked, done) => group.set({ from: picked }, done))
     }
-    SettingsRow {
+    ScheduleTimeRow {
         title: "To"
         visible: group.custom
         pickMenu: group.menu
-        pickOptions: group.times(group.toPick.shown ?? "", group.fromPick.shown ?? "")
+        otherEnd: group.fromPick.shown ?? ""
         pickChosen: group.toPick.shown
         onPickMade: time => group.toPick.choose(time, (picked, done) => group.set({ to: picked }, done))
     }
