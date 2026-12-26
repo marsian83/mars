@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -40,6 +41,7 @@ class StoreRig:
         helper.UNDO = base / "mars-undo"
         helper.CUT_OFF = base / "cut-off"
         helper.HELD = base / "held"
+        helper.RETRY_AFTER = (0, 0)
         outputs = dict(outputs or {})
         outputs.setdefault(("pacman-conf", "CacheDir"), f"{self.cache}\n")
         self.sub = FakeSubprocess(outputs, popen)
@@ -417,6 +419,7 @@ class Jobs(StoreCase):
         self.assertEqual(job(rig, "update", ["alice"]), 0)
         self.assertEqual(rig.pacman_calls(), [
             ["pacman", "-Sy", "--noconfirm"],
+            ["pacman", "-Sw", "--needed", "--noconfirm", "--", "archlinux-keyring"],
             ["pacman", "-S", "--needed", "--noconfirm", "--", "archlinux-keyring"],
             ["pacman", "-Swu", "--noconfirm", "--", "alice"],
             ["pacman", "-Su", "--needed", "--noconfirm", "--", "alice"]])
@@ -532,7 +535,68 @@ class Jobs(StoreCase):
         self.assertEqual(job(rig, "install", ["alice"]), 1)
         self.assertEqual(rig.said[-1]["failed"]["code"], "download_failed")
         self.assertTrue(rig.said[-1]["failed"]["unchanged"])
-        self.assertEqual(len(rig.pacman_calls()), 2)
+        self.assertEqual(rig.pacman_calls()[1:], [list(argv)] * 3)
+
+    def test_a_download_that_was_cut_off_goes_on_and_the_install_follows(self):
+        argv = ("pacman", "-Sw", "--needed", "--noconfirm", "--", "alice")
+        rig = self.rig(popen={argv: (["error: failed retrieving file 'alice.pkg.tar.zst.sig'"], 1)})
+        counted_from = []
+        popen = rig.sub.Popen
+
+        def second_try_works(asked, **kwargs):
+            if rig.sub.popens.count(list(argv)) == 1:
+                rig.sub.popen_script[argv] = ([], 0)
+            return popen(asked, **kwargs)
+
+        rig.sub.Popen = second_try_works
+        rig.helper.Job.count_downloads = lambda _, stop, before: counted_from.append(before)
+        (rig.cache / "bob.pkg.tar.zst").touch()
+        self.assertEqual(job(rig, "install", ["alice"]), 0)
+        self.assertEqual(rig.pacman_calls()[1:], [list(argv)] * 2 + [
+            ["pacman", "-S", "--needed", "--noconfirm", "--", "alice"]])
+        self.assertIs(counted_from[1], counted_from[2])
+
+    def test_a_download_cut_off_often_goes_on_while_each_try_brings_something(self):
+        argv = ("pacman", "-Sw", "--needed", "--noconfirm", "--", "alice")
+        for brings, tries in ((lambda n: "x" * n, 7), (lambda n: "same", 3)):
+            with self.subTest(tries=tries):
+                rig = self.rig(popen={argv: (["warning: failed to retrieve some files"], 1)})
+                popen = rig.sub.Popen
+
+                def bring(asked, **kwargs):
+                    if tuple(asked) == argv:
+                        n = rig.sub.popens.count(list(argv)) + 1
+                        (rig.cache / "alice.pkg.tar.zst.part").write_text(brings(n))
+                        if n == 7:
+                            rig.sub.popen_script[argv] = ([], 0)
+                    return popen(asked, **kwargs)
+
+                rig.sub.Popen = bring
+                self.assertEqual(job(rig, "install", ["alice"]), 0 if tries == 7 else 1)
+                self.assertEqual(rig.pacman_calls().count(list(argv)), tries)
+
+    def test_a_download_that_fails_for_another_reason_is_not_tried_again(self):
+        argv = ("pacman", "-Sw", "--needed", "--noconfirm", "--", "alice")
+        for said, code in (("error: not enough free disk space", "no_space"), ("error: target not found: alice", "not_found")):
+            with self.subTest(code=code):
+                rig = self.rig(popen={argv: ([said], 1)})
+                self.assertEqual(job(rig, "install", ["alice"]), 1)
+                self.assertEqual(rig.said[-1]["failed"]["code"], code)
+                self.assertEqual(rig.pacman_calls()[1:], [list(argv)])
+
+    def test_a_cancel_ends_the_wait_before_the_next_try(self):
+        argv = ["pacman", "-Sw", "--needed", "--noconfirm", "--", "alice"]
+        rig = self.rig(popen={tuple(argv): (["error: failed retrieving file 'alice.pkg.tar.zst'"], 1)})
+        rig.helper.RUN.mkdir(exist_ok=True)
+        rig.helper.RETRY_AFTER = (20,)
+        running = rig.helper.Job()
+        threading.Timer(0.2, running.cancel).start()
+        started = time.monotonic()
+        with self.assertRaises(rig.helper.Failed) as failed:
+            running.download(argv)
+        self.assertEqual(failed.exception.code, "canceled")
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(rig.pacman_calls(), [argv])
 
     def test_an_install_whose_sync_fails_stops_there_and_says_why(self):
         sync = ("pacman", "-Sy", "--noconfirm")
@@ -785,6 +849,7 @@ class Repair(StoreCase):
             ["pacman", "-Sy", "--noconfirm"],
             ["pacman", "-Swu", "--noconfirm"],
             ["pacman", "-Su", "--needed", "--noconfirm"],
+            ["pacman", "-Sw", "--noconfirm", "--", "alice", "bob"],
             ["pacman", "-S", "--noconfirm", "--", "alice", "bob"]])
 
     def undo_rig(self, **kwargs):
@@ -858,6 +923,7 @@ class Repair(StoreCase):
             ["pacman", "-Swu", "--noconfirm"],
             ["pacman", "-Su", "--needed", "--noconfirm"],
             [str(rig.helper.UNDO), "redo", "--noconfirm"],
+            ["pacman", "-Sw", "--noconfirm", "--", "alice"],
             ["pacman", "-S", "--noconfirm", "--", "alice"]])
 
     def test_a_lock_another_package_manager_holds_stops_before_the_upgrade(self):
@@ -876,7 +942,8 @@ class Repair(StoreCase):
         redo = (str(rig.helper.UNDO), "redo", "--noconfirm")
         rig.sub.popen_script[redo] = (["mars-store: changing", "mars-undo: not in a repository or pacman's cache"], 1)
         self.assertEqual(job(rig, "repair", []), 1)
-        self.assertEqual(rig.pacman_calls()[-2:], [list(redo), ["pacman", "-S", "--noconfirm", "--", "alice"]])
+        self.assertEqual(rig.pacman_calls()[-3:], [
+            list(redo), ["pacman", "-Sw", "--noconfirm", "--", "alice"], ["pacman", "-S", "--noconfirm", "--", "alice"]])
         failed = rig.said[-1]["failed"]
         self.assertEqual(failed["code"], "pacman_failed")
         self.assertEqual(failed["msg"], "Couldn't finish the update that was cut off: the log says what's left.")

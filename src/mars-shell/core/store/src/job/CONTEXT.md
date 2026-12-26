@@ -67,6 +67,11 @@ dotfiles); its line protocol is the contract this folder follows.
   `install-built` when it has repo packages; the plan was made from mars-store's own fresher copy,
   so pacman's could name a file the server no longer has, or not exist. `system_first` already
   upgrades with fresh lists. A `pacman_failed` reason ends with pacman's own last error.
+- A package download that was cut off (`download_failed`) goes on after 10 s, then 30 s, for as
+  long as the tries bring something: two pauses in a row that brought nothing new fail the job. The
+  servers `mars-snapshot` lists can't cover it: pacman asks for a package's
+  signature once, only where the package came from. The lists themselves (`-Sy`) get one try, so
+  someone offline hears it at once. `mars-update` does the same for its transactions.
 - Install reason is the helper's: a `--target` is explicit, another built package new to the
   system a dependency, one already installed keeps its reason. So the split siblings an app
   needs go with it when it is removed.

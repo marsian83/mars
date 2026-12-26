@@ -47,6 +47,9 @@ all. UNITs are plain system unit names (.service, .socket, .timer or .path, no t
 group names, each once; install-starting names at least one of them. Anything else exits 2 before
 acting.
 
+A package download that was cut off is tried again while the tries bring something (RETRY_AFTER);
+fetching the lists is not.
+
 SERVICES: install-starting and install-built start each UNIT (systemctl enable --now) once the
 install has succeeded, only where its file in UNITS belongs to a package of the call or one the
 job installed; another is logged and not started. The person who typed the password (pkexec's
@@ -285,6 +288,7 @@ FAILURES = [
                          "failed to synchronize all databases (download library error)")),
     ("not_found", ("target not found",)),
 ]
+RETRY_AFTER = (10, 30)
 MESSAGES = {
     "canceled": "Canceled.",
     "busy": "Another program is installing software. Try again when it's done.",
@@ -371,6 +375,7 @@ class Job:
         self.changed = False
         self.canceled = False
         self.canceled_late = False
+        self.cancel_asked = threading.Event()
         self.began = False
         self.cut_off = False
         self.carried = None
@@ -390,6 +395,8 @@ class Job:
                 self.changed = True
                 say(changing=False)
             self.canceled = self.canceled or self.canceled_late
+            if self.canceled:
+                self.cancel_asked.set()
 
     def listen(self) -> None:
         if sys.stdin is None:
@@ -416,6 +423,7 @@ class Job:
                 else:
                     os.killpg(proc.pid, signal.SIGINT)
             self.canceled = True
+            self.cancel_asked.set()
 
     def stop_before_change(self, proc) -> bool:
         if not any(hook.is_file() for hook in HOOKS):
@@ -442,10 +450,33 @@ class Job:
         except OSError:
             return False
 
+    def download(self, argv: list[str]) -> None:
+        """A download that was cut off goes on after a pause, for as long as tries bring something:
+        pacman keeps what had arrived, but asks for a package's signature once and stops at the
+        first file that fails."""
+        before = self.cache_entries()
+        most = self.cached_bytes()
+        pauses = iter(RETRY_AFTER)
+        while True:
+            try:
+                return self.run(argv, "download", before=before)
+            except Failed as e:
+                if e.code != "download_failed":
+                    raise
+                if (cached := self.cached_bytes()) > most:
+                    most = cached
+                    pauses = iter(RETRY_AFTER)
+                pause = next(pauses, None)
+                if pause is None:
+                    raise
+            say(log=f"The download was cut off. Trying again in {pause} seconds.")
+            self.cancel_asked.wait(pause)
+
     def run(self, argv: list[str], stage: str, transaction: bool = False, unit: str | None = None,
-            quiet: bool = False) -> None:
+            quiet: bool = False, before: set[str] | None = None) -> None:
         """quiet: this transaction only adds dependencies or takes back what the job added, so it
-        is not changing, and it runs even after a cancel."""
+        is not changing, and it runs even after a cancel.
+        before: the cache as it was, for a download that counts an earlier one's files too."""
         with self.lock:
             if self.canceled and not quiet:
                 raise Failed("canceled")
@@ -454,7 +485,8 @@ class Job:
                 say(stage=stage)
             if transaction:
                 reset_changing()
-            before = self.cache_entries() if stage == "download" else None
+            if before is None and stage == "download":
+                before = self.cache_entries()
             self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          process_group=0, text=True, errors="replace")
@@ -507,6 +539,16 @@ class Job:
             except OSError:
                 pass
         return found
+
+    def cached_bytes(self) -> int:
+        total = 0
+        for d in self.caches:
+            try:
+                total += sum(e.stat(follow_symlinks=False).st_size for e in os.scandir(d)
+                             if ".pkg.tar" in e.name and e.is_file(follow_symlinks=False))
+            except OSError:
+                pass
+        return total
 
     def count_downloads(self, stop: threading.Event, before: set[str]) -> None:
         last = -1
@@ -709,15 +751,16 @@ def upgrade(job: Job, names: list[str], anyway: bool = False, removing: list[str
         job.run(["pacman", "-Syy", "--noconfirm"], "download")
         end_holds(job)
     if query(["-Qu", "archlinux-keyring"]).strip():
+        job.download(["pacman", "-Sw", "--needed", "--noconfirm", "--", "archlinux-keyring"])
         job.run(["pacman", "-S", "--needed", "--noconfirm", "--", "archlinux-keyring"], "install", True)
     gone = blocking(removing) if removing else []
     if gone:
         with database_without(gone) as database:
-            job.run(["pacman", "-Swu", "--noconfirm", "--dbpath", str(database)], "download")
+            job.download(["pacman", "-Swu", "--noconfirm", "--dbpath", str(database)])
         take_out(job, gone, "-R")
         note_removed(gone, True)
     else:
-        job.run(["pacman", "-Swu", "--noconfirm", *targets], "download")
+        job.download(["pacman", "-Swu", "--noconfirm", *targets])
     try:
         job.run(["pacman", "-Su", "--needed", "--noconfirm", *targets], "install", True)
     except Failed as e:
@@ -778,7 +821,7 @@ def sync(job: Job) -> None:
 def install(job: Job, call: Call) -> dict:
     if not call.system_first:
         sync(job)
-    job.run(["pacman", "-Sw", "--needed", "--noconfirm", "--", *call.names], "download")
+    job.download(["pacman", "-Sw", "--needed", "--noconfirm", "--", *call.names])
     job.run(["pacman", "-S", "--needed", "--noconfirm", "--", *call.names], "install", True)
     note_removed(call.names, False)
     return {}
@@ -1045,7 +1088,7 @@ def listed(names: list[str]) -> str:
 def replace_packages(job: Job, names: list[str], replacing: list[str]) -> None:
     job.began = False
     allowed = replaceable(names, replacing)
-    job.run(["pacman", "-Sw", "--needed", "--noconfirm", "--", *names], "download")
+    job.download(["pacman", "-Sw", "--needed", "--noconfirm", "--", *names])
     write_file(REPLACING, "".join(f"{n}\n" for n in allowed))
     write_job(job.call.verb, job.call.names, {"names": names, "replacing": allowed})
     try:
@@ -1162,7 +1205,7 @@ def install_needs(job: Job, call: Call) -> None:
         return
     if not call.system_first:
         sync(job)
-    job.run(["pacman", "-Sw", "--needed", "--noconfirm", "--", *call.names], "download")
+    job.download(["pacman", "-Sw", "--needed", "--noconfirm", "--", *call.names])
     job.run(["pacman", "-S", "--needed", "--asdeps", "--noconfirm", "--", *call.names], "install",
             True, quiet=True)
     if apps := [n for n in call.names if n in call.targets]:
@@ -1311,6 +1354,7 @@ def repair(job: Job, call: Call) -> dict:
                     & native)
     broken = [n for n in broken if NAME.fullmatch(n)]
     if broken:
+        job.download(["pacman", "-Sw", "--noconfirm", "--", *broken])
         job.run(["pacman", "-S", "--noconfirm", "--", *broken], "install", True)
     if unfinished:
         raise unfinished
