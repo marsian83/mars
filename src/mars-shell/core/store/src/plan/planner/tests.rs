@@ -134,7 +134,7 @@ fn asks_keep_their_order_and_a_choice_knows_a_later_one_waits() {
     let (asks, asked) = mpsc::channel();
     let questions = [
         choice(),
-        Question::Plan(Box::new(Change::UpdateAll)),
+        Question::Plan(Box::new(Change::UpdateAll), Filter::All),
         choice(),
     ];
     for (call, question) in (1..).zip(questions) {

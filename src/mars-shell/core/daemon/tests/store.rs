@@ -261,6 +261,38 @@ fn following_the_job_keeps_a_backend_without_the_window_until_it_is_left() {
 }
 
 #[test]
+fn a_backend_kept_for_a_job_forgets_the_search_when_the_window_exits() {
+    let (core, bin) = core_with_a_stand_in_window_and_backend("search-exit", &[]);
+    let hold = core.dir.join("hold-open");
+    std::fs::write(&hold, []).unwrap();
+    common::logging_script(
+        &bin,
+        "mars-ui",
+        r#"while [ -f "${6%/*}/hold-open" ]; do sleep 0.02; done"#,
+    );
+    let mut follower = core.client(Role::Ctl);
+    follower.sub(&["store.job"]).unwrap().unwrap();
+    let mut client = core.client(Role::Ctl);
+    client.call("store.open", json!({})).unwrap().unwrap();
+    client
+        .call(
+            "store.query",
+            json!({"gen": 7, "text": "ink", "vaur": true}),
+        )
+        .unwrap()
+        .unwrap();
+    let results = || snap(&core.socket(), "store.results");
+    eventually(LONG_WAIT, || results()["gen"] == 7);
+    client.call("store.toggle", json!({})).unwrap().unwrap();
+    client.call("store.close", json!({})).unwrap().unwrap();
+    assert_eq!(results()["text"], "ink");
+    std::fs::remove_file(hold).unwrap();
+    eventually(LONG_WAIT, || results()["text"] == "");
+    client.call("store.catalog", json!({})).unwrap().unwrap();
+    common::remove_dir_if_present(&bin);
+}
+
+#[test]
 fn a_click_on_the_update_notification_opens_the_store_at_installed() {
     let (core, bin) = core_with_a_stand_in_window_and_backend("update-answered", &[]);
     let mut client = core.client(Role::Ctl);

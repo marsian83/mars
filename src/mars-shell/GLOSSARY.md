@@ -323,6 +323,12 @@ The Mars app that finds, installs, updates and removes software from the Arch re
 AUR.
 _Avoid_: installer, app center, software center, package manager
 
+**VAUR filter**:
+An optional check for the current Store window. It limits AUR search results to versions
+listed as reviewed by VAUR. An install also has to match VAUR's copy of every AUR build
+file, including dependencies.
+_Avoid_: trusted packages, safe packages
+
 **App**:
 Something a person launches: it has an icon, a name and a window. The Store browses apps.
 _Avoid_: program, application (in UI text)

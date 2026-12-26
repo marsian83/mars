@@ -7,6 +7,7 @@ Item {
     readonly property string restartWords: "Restart to finish."
     property bool seeing: false
     property bool follows: true
+    property bool vaur: false
     property int asked: 0
     property var plan: null
     property list<string> jobTitles
@@ -46,10 +47,14 @@ Item {
         return apps.length === 0 ? jobTitles.includes(job.title ?? "") : apps.some(app => jobApps.includes(app))
     }
     function ask(kind: string, id: string): void {
-        StorePlanning.id = ["install", "install_anyway"].includes(kind) ? id : ""
+        const installing = ["install", "install_anyway"].includes(kind)
+        StorePlanning.id = installing ? id : ""
         if (kind === "update_all" || kind === "repair")
             planSheet.wait(kind)
-        askWith("store.plan", id === "" ? { kind: kind } : { kind: kind, id: id }, kind, "")
+        const args = id === "" ? { kind: kind } : { kind: kind, id: id }
+        if (installing && vaur)
+            args.vaur = true
+        askWith("store.plan", args, kind, "")
     }
     function askWith(verb: string, args: var, kind: string, note: string): void {
         if (jobEnded)
@@ -69,12 +74,19 @@ Item {
                 planSheet.fail(kind, Format.failure(reply))
                 return
             }
-            flow.plan = flow.planFrom(reply.plan)
+            const nextPlan = flow.planFrom(reply.plan)
+            if (args.vaur === true && reply.plan.aur?.length > 0 && !nextPlan.vaurMatched) {
+                StorePlanning.id = ""
+                planSheet.fail(kind, "The Store did not confirm the VAUR check. Restart the Store and try again.")
+                return
+            }
+            flow.plan = nextPlan
             flow.planned()
         })
     }
     function planFrom(given: var): var {
         const first = given.system_first ?? null
+        const aur = given.aur ?? []
         return {
             id: given.id, kind: given.kind, title: given.title ?? "",
             packages: given.packages ?? [], download: given.download ?? 0,
@@ -85,6 +97,7 @@ Item {
             aurUpdates: given.aur_updates ?? [], aurUnread: given.aur_unread ?? [],
             aurChecked: given.aur_checked !== false, aurChecking: given.aur_checking === true,
             aurChosen: given.aur_chosen ?? [],
+            vaurMatched: aur.length > 0 && aur.every(piece => piece.vaur_match === true),
             endsHolds: given.ends_holds === true, held: given.held ?? null, replaces: given.replaces ?? [],
             removes: given.removes ?? [], aurWaits: given.aur_waits === true,
             services: { start: given.services?.start ?? [], join: given.services?.join ?? [] }

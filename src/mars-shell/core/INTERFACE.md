@@ -3088,9 +3088,12 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   catalog's apps whose package is one, and any `mars-ext-*` a repo offers or that is installed),
   as rows by name (an app's row when the catalog has one, else its `pkg:` row; `[]` when none).
 - List family `store.category/*` (arg `ID` or `ID/CHIP`): rows by popularity.
-- `store.query {gen, text}` → `{}`; state `store.results {gen, text, apps: [row] (≤60),
+- `store.query {gen, text, vaur?: bool}` → `{}`. State `store.results {gen, text, apps: [row] (≤60),
   packages: [row] (≤60), packages_first, more}`. `packages_first` is true when a package's
   name matches better than any app does, and the page then shows the packages above the apps.
+  An empty text cancels a search. With `vaur: true`, results echo that flag and keep repo
+  rows while `vaur_pending: true` or `vaur_error: s`. Only AUR rows whose name, base and
+  version match a VAUR review appear, marked `vaur_match: true`.
 - State family `store.app/*` (arg app id or `pkg:NAME`): `{ready, id, name, summary, icon,
   brand, kind: rich|bare, package, source, extension, button: {label, subtitle, disabled: s|null},
   installed: {version, size}|null, removable, part_of_mars, description: [s], shots: [{url, w,
@@ -3102,7 +3105,11 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   the page rests; `canceled` when its `store.app/*` page closes first, `unreachable` when its server didn't answer);
   `store.script {package}` → `{commit, files: [{name, text}]}`;
   `store.news_read {id}` → `{}`; `store.plan {kind: install|install_anyway|remove|update_all|repair,
-  id?}` → `{plan}` (may take seconds). `install_anyway` ("Install Anyway" on a skipped app) is a
+  id?, vaur?: bool}` → `{plan}` (may take seconds). For installs with `vaur: true`, each
+  `aur` and `first_aur` entry carries `vaur_match: true` and the AUR `commit` whose build
+  files matched VAUR. A missing review or different tree fails with `vaur_mismatch`.
+  An unavailable check fails with `unreachable`. Neither failure returns a plan.
+  `install_anyway` ("Install Anyway" on a skipped app) is a
   `system_first` install whose plan says `ends_holds: true` (every other plan `false`) and
   `held: {version, also: [{name, version}]}` (else null): `version` the one it installs, `also`
   the other skipped packages it needs, named as targets too, versions as people see them. Its job

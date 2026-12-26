@@ -6,12 +6,12 @@ use serde_json::Value;
 use thiserror::Error;
 
 const HEX_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-const INFO_URL: &str = "https://aur.archlinux.org/rpc/v5/info";
+pub(super) const INFO_URL: &str = "https://aur.archlinux.org/rpc/v5/info";
 const SEARCH_URL: &str = "https://aur.archlinux.org/rpc/v5/search";
 const AGENT: &str = "mars-store/1.0";
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const MOST_ANSWER_BYTES: u64 = 4 * 1024 * 1024;
-const MOST_NAMES_PER_INFO: usize = 100;
+pub(super) const MOST_NAMES_PER_INFO: usize = 100;
 const ERROR_ANSWER: &str = "error";
 const UNRESERVED_MARKS: &[u8] = b"-._~";
 
@@ -57,14 +57,23 @@ impl From<HttpErr> for RpcError {
 pub(crate) fn info(names: &[&str]) -> Result<Vec<AurRecord>, RpcError> {
     let mut records = Vec::new();
     for chunk in names.chunks(MOST_NAMES_PER_INFO) {
-        let query: Vec<String> = chunk
-            .iter()
-            .map(|name| format!("arg%5B%5D={}", percent_encoded(name)))
-            .collect();
-        let answer = asked(&format!("{INFO_URL}?{}", query.join("&")))?;
-        records.extend(results(&answer)?.iter().filter_map(record));
+        let answer = asked(&info_url(INFO_URL, chunk))?;
+        records.extend(
+            results(&answer)?
+                .iter()
+                .filter_map(record)
+                .filter(|entry| chunk.contains(&entry.name.as_str())),
+        );
     }
     Ok(records)
+}
+
+pub(super) fn info_url(endpoint: &str, names: &[&str]) -> String {
+    let query: Vec<String> = names
+        .iter()
+        .map(|name| format!("arg%5B%5D={}", percent_encoded(name)))
+        .collect();
+    format!("{endpoint}?{}", query.join("&"))
 }
 
 pub(crate) fn providers(name: &str) -> Result<Vec<String>, RpcError> {
@@ -79,12 +88,15 @@ pub(crate) fn providers(name: &str) -> Result<Vec<String>, RpcError> {
 }
 
 fn asked(url: &str) -> Result<Value, RpcError> {
-    let body = Request::new(url, AGENT)
+    let body = request(url).get()?;
+    Ok(serde_json::from_slice(&body)?)
+}
+
+pub(super) fn request(url: &str) -> Request<'_> {
+    Request::new(url, AGENT)
         .within(ANSWER_WITHIN)
         .up_to(MOST_ANSWER_BYTES)
         .https_only()
-        .get()?;
-    Ok(serde_json::from_slice(&body)?)
 }
 
 fn results(answer: &Value) -> Result<&[Value], RpcError> {
