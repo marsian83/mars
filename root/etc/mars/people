@@ -1,0 +1,437 @@
+#!/usr/bin/python3 -I
+"""Adding and removing people (Settings > Users), one request per connection of mars-people.socket.
+An administrator's password is asked for each one (com.marslinux.people.policy) and covers the whole
+of it: accounts-daemon alone would ask once to make the account and again for its password.
+
+  add NAME admin|standard HASH FULL NAME
+        useradd makes the account under a uid no account here had before (HIGHEST_UID): what
+        someone removed left outside their home (logs, temporary files, other disks) is never the
+        next person's. accounts-daemon can't be told a uid; it notices the account by itself.
+        chpasswd sets the password's hash (from stdin: a command line is everyone's to read), and
+        mars_people.set_up does the rest. Whatever fails takes the account away again.
+  remove NAME keep|delete
+        What they left running is ended first: a process outlives its account and would share its uid
+        with the next one made. Then the home folder is sealed (root's, mode 700, with KEPT
+        remembering whose uid its files have) and only then does accounts-daemon remove the account,
+        so being cut off never leaves files without an owner open. Files to delete go last, out of
+        /home first, so what a power cut leaves of them is nobody's. Kept ones come back when NAME
+        is added again. Fingerprints are kept by name, so they go.
+
+  people reopen NAME    (root, before each desktop starts: desktops ready) gives back a home folder
+        that its person is shut out of: a removal or a give_back that was cut off, or an undone one
+
+mars-undo takes the accounts back to before an update and leaves /home as it is, so an account can
+meet a home of another time: what is remembered about homes lives beside them (STATE), a uid that
+still owns one is never given out, and a home of NAME's whose uid nobody has is NAME's.
+
+The answer is a fixed code: ok | denied | refused CODE | failed CODE (programs' own words go to the
+journal).
+"""
+
+import contextlib
+import json
+import os
+import pwd
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+sys.path.append(os.path.dirname(os.path.realpath(__file__)))
+import mars_files  # noqa: E402
+import mars_people  # noqa: E402
+import mars_socket  # noqa: E402
+
+HOMES = "/home"
+STATE = f"{HOMES}/.mars-people"
+KEPT = f"{STATE}/kept"
+DELETING = f"{STATE}/deleting"
+HIGHEST_UID = f"{STATE}/highest-uid"
+DESKTOPS = "/var/lib/mars-desktops"
+FAILED_DESKTOPS = "/run/mars-desktops/failed"
+FINGERPRINTS = "/var/lib/fprint"
+PROC = "/proc"
+ADD_ACTION = "com.marslinux.people.add"
+REMOVE_ACTION = "com.marslinux.people.remove"
+NEW_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+HASH = re.compile(r"\$y\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{1,86}\$[./A-Za-z0-9]{43}")
+KINDS = {"standard": (), "admin": ("--groups", mars_people.ADMINS)}
+FILES = ("keep", "delete")
+KEEP_FILES = "false"
+LONGEST_FULL_NAME = 128
+SIGNED_IN = ("active", "online")
+ENDS_WITHIN = 10.0
+PASSWORD_WITHIN = 180.0
+WAIT_BETWEEN_LOOKS = 0.2
+ACCOUNTS = ("org.freedesktop.Accounts", "/org/freedesktop/Accounts", "org.freedesktop.Accounts")
+REQUEST_BYTES = 1024
+
+Ids = tuple[int, int]
+
+
+def told(*command: str, typed: str | None = None) -> None:
+    """Its stderr is the unit's, so the journal has it."""
+    subprocess.run(command, check=True, stdout=subprocess.DEVNULL, input=typed, text=True)
+
+
+def accounts_daemon(method: str, signature: str, *args: str) -> None:
+    """After --, a full name that starts with a dash is a name and not one of busctl's options."""
+    told("busctl", "--timeout=60", "--", "call", *ACCOUNTS, method, signature, *args)
+
+
+def uids_in_use() -> set[int]:
+    return {entry.pw_uid for entry in pwd.getpwall()}
+
+
+def home_owners() -> set[int]:
+    with os.scandir(HOMES) as homes:
+        return {home.stat(follow_symlinks=False).st_uid for home in homes}
+
+
+def highest_uid(least: int = 0) -> int:
+    """Of every account this computer is known to have had, and it is remembered."""
+    try:
+        with open(HIGHEST_UID, encoding="ascii") as kept:
+            known = int(kept.read())
+    except (FileNotFoundError, ValueError):
+        known = 0
+    taken = [uid for uid in uids_in_use() | home_owners() if uid in mars_people.UIDS]
+    highest = max(known, least, *taken, mars_people.UIDS.start - 1)
+    if highest != known:
+        mars_files.written(HIGHEST_UID, f"{highest}\n", 0o600)
+    return highest
+
+
+def made(name: str, kind: str, full_name: str) -> None:
+    uid = highest_uid() + 1
+    if uid not in mars_people.UIDS:
+        raise OSError(f"no uid is left after {uid - 1}")
+    told("useradd", "--create-home", "--user-group", "--uid", str(uid), "--comment", full_name,
+         *KINDS[kind], "--", name)
+
+
+def is_full_name(text: str) -> bool:
+    return len(text) <= LONGEST_FULL_NAME and ":" not in text and all(c.isprintable() for c in text)
+
+
+def kept_ids(name: str) -> list[Ids]:
+    """The uids and gids that the sealed home folder's files still have: more than one pair when
+    they were changing hands."""
+    try:
+        with open(f"{KEPT}/{name}", encoding="ascii") as record:
+            return [(int(uid), int(gid)) for uid, gid in map(str.split, record)]
+    except (FileNotFoundError, ValueError):
+        return []
+
+
+def remember_ids(name: str, kept: list[Ids]) -> None:
+    os.makedirs(KEPT, mode=0o700, exist_ok=True)
+    mars_files.written(f"{KEPT}/{name}", "".join(f"{uid} {gid}\n" for uid, gid in kept), 0o600)
+
+
+def left_files(name: str) -> list[Ids]:
+    """Whose ids the files in NAME's home folder have when no account's person can open it."""
+    try:
+        home = os.lstat(f"{HOMES}/{name}")
+    except FileNotFoundError:
+        return []
+    if home.st_uid == 0:
+        return kept_ids(name)
+    if stat.S_ISDIR(home.st_mode) and home.st_uid in mars_people.UIDS and home.st_uid not in uids_in_use():
+        return [(home.st_uid, home.st_gid)]
+    return []
+
+
+def ids_of(person: pwd.struct_passwd) -> Ids:
+    return person.pw_uid, person.pw_gid
+
+
+def has_home_of_its_name(person: pwd.struct_passwd) -> bool:
+    return person.pw_dir == f"{HOMES}/{person.pw_name}"
+
+
+def opened(home: str) -> int:
+    return os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+
+
+def owned(folder: int, uid: int, gid: int, mode: int) -> None:
+    os.fchown(folder, uid, gid)
+    os.fchmod(folder, mode)
+
+
+def seal(person: pwd.struct_passwd) -> int | None:
+    """The mode the home folder had, or None when there was nothing of theirs to seal."""
+    try:
+        folder = opened(person.pw_dir)
+    except FileNotFoundError:
+        return None
+    try:
+        was = os.fstat(folder)
+        if was.st_uid == 0:
+            return 0o700 if ids_of(person) in kept_ids(person.pw_name) else None
+        theirs = has_home_of_its_name(person)
+        left = left_files(person.pw_name) if theirs and was.st_uid != person.pw_uid else []
+        if was.st_uid != person.pw_uid and not left:
+            return None
+        if theirs:
+            remember_ids(person.pw_name, [*left, ids_of(person)])
+        owned(folder, 0, 0, 0o700)
+        os.fsync(folder)
+        return was.st_mode & 0o7777
+    finally:
+        os.close(folder)
+
+
+def give_back(person: pwd.struct_passwd, kept: list[Ids], mode: int = 0o700) -> None:
+    """Only what still has an old uid or gid changes hands, and no link is followed. It stays sealed
+    until all of it did, with the new ids remembered too, so being cut off loses nothing."""
+    others = [ids for ids in kept if ids != ids_of(person)]
+    folder = opened(person.pw_dir)
+    try:
+        if others:
+            remember_ids(person.pw_name, [*others, ids_of(person)])
+            owned(folder, 0, 0, 0o700)
+        for uid, gid in others:
+            if uid != person.pw_uid:
+                told("chown", "-hR", f"--from={uid}", str(person.pw_uid), person.pw_dir)
+            if gid != person.pw_gid:
+                told("chown", "-hR", f"--from=:{gid}", f":{person.pw_gid}", person.pw_dir)
+        owned(folder, person.pw_uid, person.pw_gid, mode)
+    finally:
+        os.close(folder)
+    unlinked(f"{KEPT}/{person.pw_name}")
+
+
+def shut_out(name: str) -> tuple[pwd.struct_passwd, list[Ids]] | None:
+    """Someone who can't open their own home folder, and whose ids its files have. A sealed one
+    counts only when it was sealed as theirs: the name alone could be another person's by now."""
+    person = mars_people.person(name)
+    if person is None or not has_home_of_its_name(person):
+        return None
+    left = left_files(name)
+    sealed = bool(left) and os.lstat(person.pw_dir).st_uid == 0
+    return (person, left) if left and (not sealed or ids_of(person) in left) else None
+
+
+def reopen(name: str) -> None:
+    if shut_out(name) is None:
+        return
+    with mars_files.locked(STATE, 0o700):
+        found = shut_out(name)
+        if found is not None:
+            give_back(*found)
+
+
+def unlinked(path: str) -> None:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def forget(name: str) -> None:
+    """What root remembers by name, which the next account of that name must not inherit."""
+    for choice in ("first", "last"):
+        try:
+            with open(f"{DESKTOPS}/{choice}", encoding="ascii") as file:
+                is_theirs = file.read().strip() == name
+        except FileNotFoundError:
+            continue
+        if is_theirs:
+            unlinked(f"{DESKTOPS}/{choice}")
+    for kept in (f"{DESKTOPS}/ready", FAILED_DESKTOPS):
+        unlinked(f"{kept}/{name}")
+    if os.path.lexists(f"{FINGERPRINTS}/{name}"):
+        shutil.rmtree(f"{FINGERPRINTS}/{name}")
+
+
+def why_not_add(name: str) -> str | None:
+    if mars_people.account(name) is not None:
+        return "refused name-taken"
+    if os.path.lexists(f"{HOMES}/{name}") and not left_files(name):
+        return "refused home-exists"
+    return None
+
+
+def add(name: str, kind: str, hashed: str, full_name: str) -> str:
+    if (not NEW_NAME.fullmatch(name) or kind not in KINDS or not HASH.fullmatch(hashed)
+            or not is_full_name(full_name)):
+        return "refused not-a-request"
+    refusal = why_not_add(name)
+    if refusal is not None:
+        return refusal
+    who = f"{name} as an administrator" if kind == "admin" else name
+    if not mars_socket.authorized(ADD_ACTION, mars_socket.peer(), within=PASSWORD_WITHIN, who=who):
+        return "denied"
+    with one_at_a_time():
+        return why_not_add(name) or added(name, kind, hashed, full_name)
+
+
+def added(name: str, kind: str, hashed: str, full_name: str) -> str:
+    left = left_files(name)
+    try:
+        made(name, kind, full_name)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"people: making {name}: {error}", file=sys.stderr)
+        return "failed create"
+    person = mars_people.account(name)
+    if person is None:
+        return "failed create"
+    try:
+        if left:
+            give_back(person, left)
+        mars_people.set_up(name)
+        told("chpasswd", "--encrypted", typed=f"{name}:{hashed}\n")
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"people: setting {name} up: {error}", file=sys.stderr)
+        try:
+            taken_away(person, "keep" if left else "delete")
+        except (OSError, subprocess.CalledProcessError):
+            return "failed half-made"
+        return "failed set-up"
+    return "ok"
+
+
+@contextlib.contextmanager
+def one_at_a_time():
+    """Two removals at once could each find the other administrator still there."""
+    with mars_files.locked(STATE, 0o700):
+        shutil.rmtree(DELETING, ignore_errors=True)
+        yield
+
+
+def taken_away(person: pwd.struct_passwd, files: str) -> None:
+    mode = seal(person)
+    highest_uid(person.pw_uid)
+    try:
+        accounts_daemon("DeleteUser", "xb", str(person.pw_uid), KEEP_FILES)
+    except subprocess.CalledProcessError:
+        if mars_people.account(person.pw_name) is not None:
+            if mode is not None:
+                give_back(person, kept_ids(person.pw_name), mode)
+            raise
+    kill_all(person.pw_uid)
+    forget(person.pw_name)
+    if files == "delete" and mode is not None and has_home_of_its_name(person):
+        deleted(person)
+
+
+def deleted(person: pwd.struct_passwd) -> None:
+    """A home that is a disk of its own can't be moved, and is emptied where it is."""
+    doomed = f"{DELETING}/{person.pw_uid}"
+    os.makedirs(DELETING, mode=0o700, exist_ok=True)
+    try:
+        os.rename(person.pw_dir, doomed)
+    except OSError:
+        doomed = person.pw_dir
+    shutil.rmtree(doomed)
+    unlinked(f"{KEPT}/{person.pw_name}")
+
+
+def login_state(uid: int) -> str | None:
+    """logind's word for them: active, online, lingering, closing, or None when it knows nobody."""
+    listed = subprocess.run(["loginctl", "list-users", "--json=short"], check=True,
+                            capture_output=True, text=True)
+    return next((user["state"] for user in json.loads(listed.stdout) if user["uid"] == uid), None)
+
+
+def processes(uid: int) -> list[int]:
+    found = []
+    for entry in os.listdir(PROC):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"{PROC}/{entry}/status", encoding="utf-8", errors="replace") as status:
+                uids = next(line for line in status if line.startswith("Uid:")).split()[1:]
+        except (FileNotFoundError, ProcessLookupError, StopIteration):
+            continue
+        if str(uid) in uids:
+            found.append(int(entry))
+    return found
+
+
+def kill_all(uid: int) -> None:
+    """Who signed in over SSH while the account was going has no account, but still runs."""
+    for pid in processes(uid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def ended(person: pwd.struct_passwd) -> bool:
+    if login_state(person.pw_uid) is None and not processes(person.pw_uid):
+        return True
+    for verb in ("disable-linger", "terminate-user"):
+        subprocess.run(["loginctl", verb, person.pw_name], stdout=subprocess.DEVNULL)
+    give_up_at = time.monotonic() + ENDS_WITHIN
+    while processes(person.pw_uid):
+        if time.monotonic() >= give_up_at:
+            return False
+        time.sleep(WAIT_BETWEEN_LOOKS)
+    return True
+
+
+def why_not(person: pwd.struct_passwd) -> str | None:
+    if login_state(person.pw_uid) in SIGNED_IN:
+        return "refused signed-in"
+    if mars_people.is_last_administrator(person.pw_name):
+        return "refused last-administrator"
+    return None
+
+
+def remove(name: str, files: str) -> str:
+    if not mars_people.NAME.fullmatch(name) or files not in FILES:
+        return "refused not-a-request"
+    person = mars_people.account(name)
+    if person is None or person.pw_uid not in mars_people.UIDS:
+        return "refused not-a-person"
+    caller = mars_socket.peer()
+    if person.pw_uid == caller.uid:
+        return "refused yourself"
+    try:
+        refusal = why_not(person)
+        if refusal is None and not mars_socket.authorized(
+                REMOVE_ACTION, caller, within=PASSWORD_WITHIN, who=name):
+            return "denied"
+        if refusal is not None:
+            return refusal
+        with one_at_a_time():
+            if mars_people.account(name) != person:
+                return "refused not-a-person"
+            refusal = why_not(person)
+            if refusal is not None:
+                return refusal
+            if not ended(person):
+                return "refused still-running"
+            taken_away(person, files)
+    except (subprocess.CalledProcessError, ValueError) as error:
+        print(f"people: removing {name}: {error}", file=sys.stderr)
+        return "failed remove"
+    except OSError as error:
+        print(f"people: the files of {name}: {error}", file=sys.stderr)
+        return "failed files"
+    return "ok"
+
+
+def answer(request: str) -> str:
+    match request.rstrip("\n").split(" ", 4):
+        case ["add", name, kind, hashed, full_name]:
+            return add(name, kind, hashed, full_name)
+        case ["remove", name, files]:
+            return remove(name, files)
+        case _:
+            return "refused not-a-request"
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case []:
+            mars_socket.serve(answer, REQUEST_BYTES, whole_line=True, encoding="utf-8")
+        case ["reopen", name]:
+            reopen(name)
+        case _:
+            sys.exit("usage: people [reopen NAME]")

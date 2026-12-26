@@ -132,13 +132,16 @@ def answered_first(check: subprocess.Popen, caller_pidfd: int, within: float | N
 
 
 def authorized(action: str, caller: Caller, interactive: bool = True,
-               within: float | None = None) -> bool:
+               within: float | None = None, **details: str) -> bool:
     """polkit's answer for the caller; interactive lets it ask for a password, which is
-    denied when not answered within seconds (None: as long as the unit lives)."""
+    denied when not answered within seconds (None: as long as the unit lives). details fill the
+    $(name)s in the policy's message, so the person asked reads what the password is for."""
     named = subject(caller)
     if named is None:
         return False
     argv = ["pkcheck", "--action-id", action, "--process", named]
+    for name, value in details.items():
+        argv += ["--detail", name, value]
     if interactive:
         argv.append("--allow-user-interaction")
     with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

@@ -110,6 +110,15 @@ class Asking(unittest.TestCase):
             ["--action-id", "a.b.c", "--process", subject, "--allow-user-interaction"],
             ["--action-id", "a.b.c", "--process", subject]])
 
+    def test_a_detail_goes_to_polkit_as_one_word_whatever_it_says(self):
+        self.assertTrue(mars_socket.authorized("a.b.c", self.me, who="--process 1; $(id)"))
+        self.assertIn("--detail who --process 1; $(id)", self.log.read_text())
+        with mock.patch.object(mars_socket.subprocess, "Popen", side_effect=RuntimeError) as asked:
+            with self.assertRaises(RuntimeError):
+                mars_socket.authorized("a.b.c", self.me, who="a b")
+        argv = asked.call_args[0][0]
+        self.assertEqual(argv[argv.index("--detail") + 1:][:2], ["who", "a b"])
+
     def test_a_caller_that_leaves_while_polkit_asks_is_denied_and_the_ask_ended(self):
         os.environ["MARS_TEST_PKCHECK_SLEEP"] = "30"
         caller = self.child(lives=0.5)

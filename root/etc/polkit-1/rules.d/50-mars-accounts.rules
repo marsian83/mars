@@ -1,0 +1,7 @@
+// mars-accounts: changing other people's accounts through accounts-daemon (their password, who is
+// an administrator) asks an admin's password each time. Its own default keeps the answer for five
+// minutes, in which any program of the session could make itself an administrator unasked.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.accounts.user-administration") return polkit.Result.AUTH_ADMIN;
+    return polkit.Result.NOT_HANDLED;
+});
