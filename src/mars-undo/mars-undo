@@ -1021,11 +1021,14 @@ arm() {
 
 # "ACTIVESTATE INVOCATIONID RESTARTS" of a unit in the system, or in the manager of any user
 # logind lists, lingering ones too (the first where it is up, else one where it failed): what
-# counts is that the updated software stays up, not that someone is logged in. A user's
+# counts is that the updated software stays up, not that someone is logged in. FOLLOWED, the
+# invocation seen before, is told for as long as it is up: another person signing in, whose unit
+# may be listed before it, is no restart. RESTARTS is the most any of them has, so one that stays
+# up never hides another's that keeps crashing. A user's
 # manager is asked as that user on its own socket: "--user -M USER@" opens a PAM login session
 # per question, which starts the manager, and its units, of a user who has just logged out.
 status_of() {
-  local scope=$1 unit=$2 uid gid line found=
+  local scope=$1 unit=$2 followed=${3:-} uid gid line id restarts most=0 found= up= mine=
   if [ "$scope" = system ]; then
     unit_status "$unit"
     return
@@ -1034,14 +1037,20 @@ status_of() {
     [ -S "/run/user/$uid/systemd/private" ] || continue
     line=$(unit_status "$unit" setpriv --reuid="$uid" --regid="$gid" --clear-groups \
       env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user) || continue
+    read -r _ id restarts <<<"$line"
+    [ "$restarts" -le "$most" ] || most=$restarts
     case ${line%% *} in
-      active | reloading) echo "$line"; return 0 ;;
+      active | reloading)
+        up=${up:-$line}
+        [ "$id" != "$followed" ] || mine=$line
+        ;;
       failed) found=$line ;;
       # another user's unit that is up only now and then shows through one that never was
       *) if [ -z "$found" ] || [[ $found == inactive* ]]; then found=$line; fi ;;
     esac
   done 3< <(each_user)
-  [ -n "$found" ] && echo "$found"
+  found=${mine:-${up:-$found}}
+  [ -n "$found" ] && echo "${found% *} $most"
 }
 
 # "UID GID" of every user logind lists, lingering ones too
@@ -1134,7 +1143,7 @@ record_watching() {
 # cut-off update, or whose watched unit gave up or crashed $crashes times, is never good.
 check() {
   local line scope unit i id active restarts waiting last= now=0 desktop
-  local -a scopes=() units=() seen=() since=() crashed=()
+  local -a scopes=() units=() seen=() since=() crashed=() counted=()
   local -A before=()
   # asked first; a pacman someone started in this boot holds its lock
   hold_if_cut_off "an update was cut off and isn't finished: this boot isn't good"
@@ -1147,13 +1156,13 @@ check() {
       say "$unit wasn't up before the update: not waiting for it"
       continue
     fi
-    scopes+=("$scope") units+=("$unit") seen+=("") since+=(0) crashed+=("")
+    scopes+=("$scope") units+=("$unit") seen+=("") since+=(0) crashed+=("") counted+=(0)
   done < <(watched)
   [ "${#units[@]}" -gt 0 ] || { good_boot; return 0; }
   while :; do
     waiting=
     for i in "${!units[@]}"; do
-      read -r active id restarts <<<"$(status_of "${scopes[i]}" "${units[i]}" || true)"
+      read -r active id restarts <<<"$(status_of "${scopes[i]}" "${units[i]}" "${seen[i]}" || true)"
       desktop=
       if [ "${scopes[i]} ${units[i]}" = "user $desktop_unit" ]; then
         desktop=$(desktop_crashes)
@@ -1174,11 +1183,13 @@ check() {
       if [ "${seen[i]}" != "$id" ]; then
         [ -z "${seen[i]}" ] || say "${units[i]} started again: counting from now"
         seen[i]=$id since[i]=$now
-      elif [ -n "$desktop" ] && [ "$desktop" != "${crashed[i]}" ]; then
+      elif [ "${restarts:-0}" -gt "${counted[i]}" ] ||
+        { [ -n "$desktop" ] && [ "$desktop" != "${crashed[i]}" ]; }; then
         say "${units[i]} started again: counting from now"
         since[i]=$now
       fi
       [ -z "$desktop" ] || crashed[i]=$desktop
+      counted[i]=${restarts:-0}
       [ $((now - since[i])) -ge "$stay_up" ] || waiting+=" ${units[i]}"
     done
     if [ -z "$waiting" ]; then
@@ -1197,8 +1208,9 @@ check() {
 # Hyprland that crashed is started again by start-hyprland inside the same unit, which systemd
 # never counts as a restart: session-hyprland notes each crash in the session's runtime folder (the
 # last 5 minutes of them; the third there starts it in safe mode), read as that user. "MOST NOTES":
-# the most any user has, then every user's notes, which change with each crash however many
-# notes it leaves (a crash drops those older than 5 minutes) and whichever user's it was.
+# the most any user has, then the notes of each user who has some, which change with each crash
+# however many notes it leaves (a crash drops those older than 5 minutes) and whichever user's it
+# was, and don't when someone signs in or out.
 desktop_crashes() {
   local uid gid notes count most=0 all=
   while read -r uid gid <&3; do
@@ -1208,7 +1220,7 @@ desktop_crashes() {
     count=0
     [ -z "$notes" ] || count=$(wc -l <<<"$notes")
     [ "$count" -le "$most" ] || most=$count
-    all+="$uid:${notes//$'\n'/,};"
+    [ -z "$notes" ] || all+="$uid:${notes//$'\n'/,};"
   done 3< <(each_user)
   echo "$most $all"
 }
