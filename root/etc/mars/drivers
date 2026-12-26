@@ -29,13 +29,14 @@ Removing the packages is the page's Go back, an ordinary Store job.
 
 The hook: no NVIDIA-MODULE provider installed clears `trial` and `off`. Otherwise every
 kernel a package owns needs the module: one without it gets the mask (why=no_module), which
-the hook takes away again once every kernel has it; a mask for any other reason stays until
+the hook takes away again once every kernel has it; a mask for another reason stays until
 Go back, Try again or `mars-drivers on`. With --installed (a provider was just installed; its
 targets on stdin) and every module there, a trial starts for the first NVIDIA display function,
 unless NVIDIA's driver already drives it (one provider replacing another). A driver nobody has
 kept yet when a kernel lacks its module is marked `trial=waits` in `off`: it gets its trial when
 the mask goes, so no driver Mars installs ever loads for the first time without a way back. Only
-those (PROVIDERS) have trials: one from elsewhere (the AUR) that replaces a driver on trial ends it.
+those (PROVIDERS) have trials: once one from elsewhere (the AUR) has replaced them, a trial ends,
+and so does the mask a failed one left (TRIAL_FAILED), which says nothing about the new driver.
 
 Keep only ends a trial that has booted and whose driver drives the card.
 """
@@ -62,6 +63,7 @@ MASK_TEXT = "".join(f"blacklist {m}\n" for m in NVIDIA_MODULES) + "".join(f"inst
 NOUVEAU_BLOCKS = (["blacklist", "nouveau"], ["install", "nouveau"])
 PROVIDERS = {"nvidia-open", "nvidia-open-dkms", "nvidia-open-lts"}
 TRIAL_BOOTS = 2
+TRIAL_FAILED = {"unkept", "session_failed"}
 WHYS = {"unkept", "session_failed", "no_module", "by_hand"}
 
 
@@ -230,6 +232,13 @@ def installed_providers() -> list:
     return sorted(PROVIDERS & set(run(["pacman", "-Qq"]).stdout.split()))
 
 
+def forget_trial() -> None:
+    remove(os.path.join(STATE, "trial"))
+    off = read_state("off")
+    if off is not None and off.get("why") in TRIAL_FAILED:
+        remove(os.path.join(STATE, "off"))
+
+
 def hook(installed: bool, targets: list) -> int:
     if not provider_installed():
         remove(os.path.join(STATE, "trial"))
@@ -237,7 +246,7 @@ def hook(installed: bool, targets: list) -> int:
         return 0
     ours = installed_providers()
     if not ours:
-        remove(os.path.join(STATE, "trial"))
+        forget_trial()
     off = read_state("off")
     display = nvidia_display()
     untried = installed and bool(PROVIDERS & set(targets)) and display is not None and display[1] != "nvidia"

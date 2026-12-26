@@ -430,6 +430,31 @@ class Drivers(unittest.TestCase):
             self.assertIsNone(self.read("off"))
             self.assertFalse(self.masked())
 
+    def test_a_trial_that_failed_does_not_turn_off_the_driver_from_elsewhere_that_replaces_it(self):
+        self.nvidia_utils("nvidia-580xx-utils.conf")
+        for why in ("unkept", "session_failed"):
+            self.helper.mask_on(why)
+            self.replace_with_one_from_elsewhere()
+            self.assertEqual(list(self.state.iterdir()), [], why)
+            self.assertEqual(list(self.modprobe.iterdir()), [], why)
+
+    def test_a_driver_from_elsewhere_without_its_module_waits_for_it_after_a_trial_that_failed(self):
+        self.helper.mask_on("session_failed")
+        self.machine.without_module.add("7.3.6-zen1-1-zen")
+        self.replace_with_one_from_elsewhere()
+        self.assertEqual(self.read("off")["why"], "no_module")
+        self.assertTrue(self.masked())
+        self.machine.without_module.clear()
+        self.main("hook")
+        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertFalse(self.masked())
+
+    def test_a_driver_turned_off_by_hand_stays_off_when_one_from_elsewhere_replaces_it(self):
+        self.main("off")
+        self.replace_with_one_from_elsewhere()
+        self.assertEqual(self.read("off")["why"], "by_hand")
+        self.assertTrue(self.masked())
+
     def test_a_driver_from_elsewhere_does_not_take_over_a_trial_that_waits(self):
         self.machine.without_module.add("7.3.6-zen1-1-zen")
         self.install()

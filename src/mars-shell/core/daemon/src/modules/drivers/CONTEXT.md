@@ -261,7 +261,9 @@ at=1765000000
   installed kernel without the module; `kernel` names it), `by_hand` (`mars-drivers off` on a
   TTY). The hook removes `off` once every kernel has the module again only when `why` is
   `no_module`; any other `off` stays until Go back removes the packages, Try again or
-  `mars-drivers on`.
+  `mars-drivers on`. Except `unkept` and `session_failed` once none of the drivers Mars installs is
+  left: they are how that driver's trial went, so one from elsewhere in its place isn't held to
+  them. `by_hand` stays.
 - `trial=waits` beside `no_module`: nobody has kept this driver yet (its trial was ended by a
   kernel without the module, or it was installed without one). When the hook removes that `off` it
   writes a new `trial`, so a driver Mars installs never loads for the first time without the way
