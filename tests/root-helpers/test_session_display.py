@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -61,6 +62,17 @@ class SessionDisplay(unittest.TestCase):
                 self.machine("kvm")
                 self.card("card0", driver)
                 self.assertEqual(self.run_helper("check").returncode, 1)
+
+    def test_asking_whether_it_can_draw_leaves_the_words_at_the_login_prompt(self):
+        self.issue.write_text("why")
+        for virt, driver, code in (("kvm", "qxl", 1), ("kvm", "virtio_gpu", 0), ("none", "qxl", 0)):
+            with self.subTest(virt=virt, driver=driver):
+                shutil.rmtree(self.drm)
+                self.drm.mkdir()
+                self.machine(virt)
+                self.card("card0", driver)
+                self.assertEqual(self.run_helper("can-draw").returncode, code)
+                self.assertEqual(self.issue.read_text(), "why")
 
     def test_one_drawable_display_among_others_passes(self):
         self.machine("kvm")

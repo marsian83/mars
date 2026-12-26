@@ -1,0 +1,334 @@
+#!/usr/bin/python3 -I
+"""The desktops of the people of this computer: one session each.
+
+  (no argument)   one request from mars-desktops.socket:
+                    show NAME         that person's locked desktop to the front
+                    used              the caller signed in: the next start may show theirs (last)
+                    first NAME|last   whose desktop the computer starts with
+  wait-front VT   (this and ready run through desktop-before) returns once that terminal is in
+                  front: Hyprland gets no input devices from logind in a session that isn't, and
+                  never asks again. At once with one person
+  ready NAME      before a desktop starts: what a new account needs (mars_people.set_up), and a
+                  home folder its person is shut out of (people reopen)
+  left UNIT       a desktop ended (ExecStopPost). Behind another one it stays ended: its person
+                  gets a new one when picked. In front, signing out shows someone else's locked
+                  one; a crash, or nobody else signed in, starts it again where it was
+  failed NAME     a desktop couldn't start, five times (OnFailure). If the screen shows its empty
+                  terminal, a locked desktop that runs takes its place, or else the first one of
+                  someone else that starts, or else the login prompt; FAILED remembers until the
+                  restart whose don't
+"""
+
+import fcntl
+import glob
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.append(os.path.dirname(os.path.realpath(__file__)))
+import mars_files  # noqa: E402
+import mars_people  # noqa: E402
+import mars_socket  # noqa: E402
+
+STATE = "/var/lib/mars-desktops"
+FAILED = "/run/mars-desktops/failed"
+READY = f"{STATE}/ready"
+RUN = "/run/systemd/system"
+LOCK = "/run/mars-desktops.lock"
+FRONT = "/sys/class/tty/tty0/active"
+ENABLED = "/etc/systemd/system/graphical.target.wants"
+DISPLAY_MANAGER = "/etc/systemd/system/display-manager.service"
+LY = "/etc/systemd/system/*.wants/ly@*.service"
+SESSION_DISPLAY = "/usr/lib/mars/root/session-display"
+PEOPLE = "/usr/lib/mars/root/people"
+FIRST_ACTION = "com.marslinux.desktops.first"
+OWN_VTS = range(7, 32)
+LOGIN_PROMPT_VT = "1"
+LOGIN_PROMPT_UNITS = ("mars-session-failed.service", "getty@tty1.service")
+BOOT_UNIT = "mars-session@{}.service"
+OTHER_UNIT = "mars-session-other@{}.service"
+UNIT = re.compile(rf"mars-session(?:-other)?@({mars_people.NAME.pattern})\.service")
+TERMINAL = re.compile(r"^TTYPath=/dev/tty(\d+)$", re.MULTILINE)
+ENDED = ("inactive", "failed")
+WAIT_BETWEEN_LOOKS = 0.2
+REQUEST_BYTES = 128
+PASSWORD_WITHIN = 180.0
+SESSION_FIELDS = ("Id", "Name", "User", "Seat", "Class", "Type", "VTNr", "State", "LockedHint")
+
+Session = dict[str, str]
+
+
+def told(*command: str) -> str:
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+
+
+def sessions() -> list[Session]:
+    found = []
+    for line in told("loginctl", "list-sessions", "--no-legend").splitlines():
+        asked = [f"--property={field}" for field in SESSION_FIELDS]
+        shown = subprocess.run(["loginctl", "show-session", line.split()[0], *asked],
+                               capture_output=True, text=True)
+        if shown.returncode == 0:
+            found.append(dict(row.split("=", 1) for row in shown.stdout.splitlines()))
+    return found
+
+
+def desktops() -> list[Session]:
+    return [session for session in sessions()
+            if session.get("Seat") == "seat0" and session.get("Class") == "user"
+            and session.get("Type") == "wayland" and session.get("State") != "closing"]
+
+
+def unit_state(unit: str) -> tuple[str, str]:
+    """Its ActiveState, and the number of its terminal."""
+    shown = told("systemctl", "show", "--property=ActiveState,TTYPath", unit)
+    state = next((line.partition("=")[2] for line in shown.splitlines() if line.startswith("ActiveState=")), "")
+    terminal = TERMINAL.search(shown)
+    return state, terminal[1] if terminal else ""
+
+
+def front_vt() -> str:
+    with open(FRONT, encoding="ascii") as front:
+        return front.read().strip().removeprefix("tty")
+
+
+def keep(name: str, value: str) -> None:
+    os.makedirs(STATE, mode=0o755, exist_ok=True)
+    mars_files.written(f"{STATE}/{name}", f"{value}\n", 0o644)
+
+
+def mark(folder: str, name: str) -> None:
+    os.makedirs(folder, mode=0o755, exist_ok=True)
+    mars_files.written(f"{folder}/{name}", "", 0o644)
+
+
+def unmark(folder: str, name: str) -> None:
+    try:
+        os.unlink(f"{folder}/{name}")
+    except FileNotFoundError:
+        pass
+
+
+def one_at_a_time():
+    """Only root may open it: anyone who can read a file can hold its lock."""
+    turn = open(os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600), "r+")
+    fcntl.flock(turn, fcntl.LOCK_EX)
+    return turn
+
+
+def switch_to(vt: str) -> None:
+    told("busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/seat/seat0",
+         "org.freedesktop.login1.Seat", "SwitchTo", "u", vt)
+
+
+def named_terminals() -> set[str]:
+    """The terminals of desktops that started but may have no session yet."""
+    taken = set()
+    for conf in glob.glob(f"{RUN}/{OTHER_UNIT.format('*')}.d/tty.conf"):
+        with open(conf, encoding="ascii") as text:
+            terminal = TERMINAL.search(text.read())
+        unit = os.path.basename(os.path.dirname(conf)).removesuffix(".d")
+        if terminal and unit_state(unit)[0] not in ENDED:
+            taken.add(terminal[1])
+    return taken
+
+
+def free_vt() -> str | None:
+    taken = {session.get("VTNr") for session in sessions()} | named_terminals()
+    return next((str(vt) for vt in OWN_VTS if str(vt) not in taken), None)
+
+
+def has_display_manager() -> bool:
+    """The desktops' units are skipped then (their Condition lines), which starting one never says.
+    As for systemd, a link to one that was uninstalled is none."""
+    return os.path.exists(DISPLAY_MANAGER) or bool(glob.glob(LY))
+
+
+def started(name: str) -> str:
+    if has_display_manager():
+        return "refused: a display manager shows the desktops here"
+    vt = free_vt()
+    if vt is None:
+        return "refused: no terminal is free"
+    unit = OTHER_UNIT.format(name)
+    folder = f"{RUN}/{unit}.d"
+    os.makedirs(folder, mode=0o755, exist_ok=True)
+    with open(f"{folder}/tty.conf", "w", encoding="ascii") as conf:
+        conf.write(f"[Service]\nTTYPath=/dev/tty{vt}\nUtmpIdentifier=tty{vt}\n"
+                   f"ExecStartPre=+/usr/lib/mars/root/desktop-before {name} {vt}\n")
+    told("systemctl", "daemon-reload")
+    subprocess.run(["systemctl", "reset-failed", unit], capture_output=True)
+    switch_to(vt)
+    told("systemctl", "start", "--no-block", unit)
+    return "ok"
+
+
+def started_unless_on_its_way(name: str) -> str:
+    """A desktop on its way has no session yet, and a second one for the same person can't start."""
+    for unit in (BOOT_UNIT.format(name), OTHER_UNIT.format(name)):
+        state, vt = unit_state(unit)
+        if state == "activating" and vt:
+            switch_to(vt)
+            return "ok"
+        if state not in ENDED:
+            return "refused: their last desktop is still ending"
+    return started(name)
+
+
+def show(name: str, caller_uid: int) -> str:
+    running = desktops()
+    front = next((session for session in running if session.get("State") == "active"), None)
+    if front is None or front.get("User") != str(caller_uid):
+        return "refused: only the desktop in front may ask"
+    if front.get("LockedHint") != "yes":
+        return "refused: lock the screen first"
+    account = mars_people.person(name)
+    if account is None:
+        return "refused: not a person of this computer"
+    theirs = next((session for session in running if session.get("User") == str(account.pw_uid)), None)
+    if theirs is None:
+        said = started_unless_on_its_way(name)
+    elif theirs["State"] == "active":
+        return "ok"
+    elif theirs.get("LockedHint") != "yes":
+        return "refused: their screen isn't locked"
+    else:
+        told("loginctl", "activate", theirs["Id"])
+        said = "ok"
+    if said == "ok":
+        unmark(FAILED, name)
+    return said
+
+
+def used(caller_uid: int) -> str:
+    front = next((session for session in desktops() if session.get("State") == "active"), None)
+    if front is None or front.get("User") != str(caller_uid) or front.get("LockedHint") != "no":
+        return "refused: only the desktop in use may say so"
+    if mars_people.person(front["Name"]) is None:
+        return "refused: not a person of this computer"
+    keep("last", front["Name"])
+    return "ok"
+
+
+def choose_first(choice: str) -> str:
+    if choice != "last" and mars_people.person(choice) is None:
+        return "refused: not a person of this computer"
+    if not mars_socket.authorized(FIRST_ACTION, mars_socket.peer(), within=PASSWORD_WITHIN):
+        return "denied"
+    with one_at_a_time():
+        keep("first", choice)
+    return "ok"
+
+
+def answer(request: str) -> str:
+    verb, _, rest = request.rstrip("\n").partition(" ")
+    if verb == "first":
+        return choose_first(rest)
+    if verb != "show" and request.rstrip("\n") != "used":
+        return "refused: not a request"
+    caller_uid = mars_socket.peer_uid()
+    with one_at_a_time():
+        try:
+            return show(rest, caller_uid) if verb == "show" else used(caller_uid)
+        except subprocess.CalledProcessError as error:
+            return f"failed: {' '.join(error.stderr.split())}"
+
+
+def wait_front(vt: str) -> None:
+    while front_vt() != vt and len(mars_people.everyone()) > 1:
+        time.sleep(WAIT_BETWEEN_LOOKS)
+
+
+def ready(name: str) -> None:
+    """Once per account, and never for one that had a desktop before READY was kept: its shell is
+    its person's choice by then."""
+    account = mars_people.person(name)
+    if account is None:
+        return
+    subprocess.run([PEOPLE, "reopen", name])
+    if os.path.exists(f"{READY}/{name}"):
+        return
+    if not os.path.lexists(f"{account.pw_dir}/.config/mars"):
+        mars_people.set_up(name)
+    mark(READY, name)
+
+
+def shown_instead(others: list[Session]) -> bool:
+    locked = [session for session in others if session.get("LockedHint") == "yes"]
+    if not locked:
+        return False
+    switch_to(min((session["VTNr"] for session in locked), key=int))
+    return True
+
+
+def left(unit: str) -> None:
+    named = UNIT.fullmatch(unit)
+    account = mars_people.person(named[1]) if named else None
+    if account is None:
+        return
+    if subprocess.run(["systemctl", "is-system-running"], capture_output=True,
+                      text=True).stdout.strip() == "stopping":
+        return
+    with one_at_a_time():
+        others = [session for session in desktops() if session.get("User") != str(account.pw_uid)]
+        if not others:
+            return
+        if unit_state(unit)[1] == front_vt():
+            signed_out = os.environ.get("SERVICE_RESULT") == "success"
+            if not signed_out or not shown_instead(others):
+                return
+        told("systemctl", "stop", "--no-block", unit)
+
+
+def enabled_people() -> list[str]:
+    units = sorted(os.path.basename(path) for path in glob.glob(f"{ENABLED}/{BOOT_UNIT.format('*')}"))
+    return [named[1] for named in map(UNIT.fullmatch, units) if named]
+
+
+def login_prompt() -> None:
+    """The boot's desktop took the place of the prompt, and nothing brings that back once it ended. A
+    desktop still on that terminal is left alone: starting the prompt would end it."""
+    boot_units = map(BOOT_UNIT.format, mars_people.everyone())
+    if all(unit_state(unit)[0] in ENDED for unit in boot_units):
+        told("systemctl", "start", "--no-block", *LOGIN_PROMPT_UNITS)
+    switch_to(LOGIN_PROMPT_VT)
+
+
+def failed(name: str) -> None:
+    others = [other for other in dict.fromkeys(enabled_people() + mars_people.everyone())
+              if other != name and mars_people.person(other) is not None]
+    if others and mars_people.person(name) is not None:
+        mark(FAILED, name)
+    account, running = mars_people.person(name), desktops()
+    if any(session.get("State") == "active" and (account is None or session.get("User") != str(account.pw_uid))
+           for session in running):
+        return
+    # a unit that never ran names its template's terminal
+    ran = [unit_state(unit.format(name)) for unit in (BOOT_UNIT, OTHER_UNIT)]
+    if front_vt() not in {vt for state, vt in ran if state != "inactive"} or (others and shown_instead(running)):
+        return
+    if others and subprocess.run([SESSION_DISPLAY, "can-draw"], capture_output=True).returncode == 0:
+        for other in others:
+            if not os.path.exists(f"{FAILED}/{other}") and started_unless_on_its_way(other) == "ok":
+                return
+    if front_vt() != LOGIN_PROMPT_VT:
+        login_prompt()
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case []:
+            mars_socket.serve(answer, REQUEST_BYTES, whole_line=True)
+        case ["wait-front", vt] if vt.isdigit():
+            wait_front(vt)
+        case ["ready", name]:
+            ready(name)
+        case ["left", unit]:
+            left(unit)
+        case ["failed", name]:
+            with one_at_a_time():
+                failed(name)
+        case _:
+            sys.exit("usage: desktops [wait-front VT | ready NAME | left UNIT | failed NAME]")

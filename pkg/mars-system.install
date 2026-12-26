@@ -9,7 +9,7 @@ _mars_state=/var/lib/mars
 # the units pkg/90-mars-system.preset turned on once: a later `systemctl disable` stays
 _mars_preset_done=$_mars_state/system-preset-done
 _mars_sockets="mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket
-  mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket mars-wifi-network-tidy.path
+  mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket mars-desktops.socket mars-people.socket mars-wifi-network-tidy.path
   mars-tripwire.socket mars-tripwire-scan.path mars-firewall-networks.path"
 
 _mars_booted() { [ -d /run/systemd/system ] && ! systemd-detect-virt -q --chroot; }

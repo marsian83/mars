@@ -21,4 +21,5 @@ The unit is named for the account (`mars-session@NAME`) and does not take system
 the @, and one without it would read the account from a generated file and run as root when
 the file is missing. It is skipped while a display manager is enabled.
 
-Status: accepted, 2026-12-03.
+Status: accepted, 2026-12-03. Changed by 0008, 2026-12-25: a computer can have several people, each
+with a session and lock screen of their own. There is still no greeter.

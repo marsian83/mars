@@ -1,0 +1,16 @@
+#!/bin/sh
+# desktop-before NAME VT, as root before a desktop starts (mars-session@, mars-session-other@):
+# asks `desktops` only when there is something to do. It is Python, whose own start would cost
+# every boot a third of a second.
+#   ready       the person's first desktop, or a home folder of theirs that a removal sealed or
+#               that has the uid of nobody (people reopen). It may take no longer than a start step
+#   wait-front  their terminal isn't the one in front
+PATH=/usr/bin
+root=/usr/lib/mars/root
+
+if [ ! -e "/var/lib/mars-desktops/ready/$1" ] || [ -e "/home/.mars-people/kept/$1" ] ||
+  [ "$(stat -c %U "/home/$1" 2>/dev/null)" = UNKNOWN ]; then
+  timeout 90 $root/desktops ready "$1" || :
+fi
+read -r front </sys/class/tty/tty0/active
+[ "$front" = "tty$2" ] || exec $root/desktops wait-front "$2"

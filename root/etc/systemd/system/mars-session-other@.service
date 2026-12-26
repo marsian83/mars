@@ -1,0 +1,34 @@
+# A second person's desktop, started by mars-desktops on a free terminal that its drop-in
+# names. It is mars-session@.service without what belongs to the boot: the splash, and tty1
+# with its login prompt, which starting would end every desktop that conflicts with it.
+[Unit]
+ConditionPathExists=/run/systemd/system/%n.d/tty.conf
+Description=Mars desktop for %i, beside the one the computer started with
+ConditionPathExists=!/etc/systemd/system/display-manager.service
+ConditionPathExistsGlob=!/etc/systemd/system/*.wants/ly@*.service
+Wants=dev-mars-display.device
+After=dev-mars-display.device
+After=systemd-user-sessions.service systemd-logind.service
+OnFailure=mars-desktop-failed@%i.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+User=%i
+PAMName=mars-session
+Environment=XDG_SESSION_TYPE=wayland
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+UtmpMode=user
+ExecStartPre=+/usr/bin/timeout 90 /usr/lib/mars/root/session-display check
+ExecStopPost=+/usr/lib/mars/root/desktops left %n
+ExecStart=/usr/bin/uwsm start -g -1 -- hyprland.desktop \
+    --path /usr/lib/mars/root/session-hyprland -- --locked-cmd \
+    "systemctl --user reset-failed mars-ui.service; systemctl --user start mars-ui.service"
+# waiting for the terminal (its drop-in's desktop-before) is no failed start
+TimeoutStartSec=infinity
+Restart=always
+RestartMode=direct

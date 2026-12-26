@@ -97,7 +97,7 @@ for one device, or a root helper that hands over only the events needed):
   through power use) stay that way; read them through a helper.
 - New system services start from `NoNewPrivileges=yes`, `ProtectSystem=strict`,
   `ProtectHome=read-only` and loosen only what they need. Units that run the user's session
-  (`mars-session@`) are exempt.
+  (`mars-session@`, `mars-session-other@`) are exempt.
 - No setuid or setcap binaries.
 
 ## Asking for a password

@@ -1,0 +1,30 @@
+# Someone's desktop couldn't start (mars-session@'s and mars-session-other@'s OnFailure, after
+# their five tries): with other people on the computer, one of theirs is shown instead.
+[Unit]
+Description=mars desktops: %i's couldn't start, so show another
+Documentation=file:///usr/lib/mars/root/desktops
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/mars/root/desktops failed %i
+StateDirectory=mars-desktops
+StateDirectoryMode=0755
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native

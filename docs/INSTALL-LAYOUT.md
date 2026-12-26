@@ -199,7 +199,7 @@ Mars's file for them changed, and, on a running system, the sockets restarted an
 | `/etc/xdg/xdg-desktop-portal/hyprland-portals.conf` | xdg-desktop-portal-hyprland owns the `share` one | not root's: `mars-desktop`'s file in `/etc` (`install-desktop`, SYSCONFDIR) |
 | `/etc/pacman.conf` | pacman's | the installer; then the install script runs `lib/mars/root/repos` at each install and update: `[mars]` above core (`/etc/pacman.d/mars-mirrorlist`), Arch's core, extra and multilib from the lists `/etc/pacman.d/mars-snapshot` points at, published beside `[mars]` for the day Mars was tested on; the multilib switch rewrites it too |
 | `/etc/systemd/network/*.network`, `zram-generator.conf`, `/etc/sbctl/sbctl.conf` | the machine's choice (only where networkd is Mars's, a swap file exists, the @boot-state subvolume exists) | the install script, from `share/mars/system` |
-| groups, the login shell, `mars-session@USER`, `/swapfile`, snapper's root config | per account or per disk | the installer, for the account it makes; `mars-undo` adds snapper's config where it is missing |
+| groups, the login shell, `mars-session@USER`, `/swapfile`, snapper's root config | per account or per disk | the installer, for the account it makes (`lib/mars/root/people` for one added later; `lib/mars/root/desktops` starts anyone else's desktop, `mars-session-other@USER`, also when one couldn't start, `mars-desktop-failed@USER`); `mars-undo` adds snapper's config where it is missing |
 
 A machine run from a checkout gets the same files from `root/apply.sh`, which copies (never
 links) the helpers into `/usr/lib/mars/root` and the rest where it always has (`/etc`), and

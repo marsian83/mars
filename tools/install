@@ -450,6 +450,8 @@ system_side() {
   # systemd-sleep runs hooks from /usr/lib only
   install -d -m755 "$P/lib/systemd/system-sleep"
   ln -sfnT "$PREFIX/lib/mars/root/sleep-hook" "$P/lib/systemd/system-sleep/mars"
+  install -d -m755 "$P/lib/systemd/system-generators"
+  ln -sfnT "$PREFIX/lib/mars/root/desktops-generator" "$P/lib/systemd/system-generators/mars-desktops"
   system_file pkg/90-mars-system.preset "$P/lib/systemd/system-preset/90-mars.preset" 644
   # every hardware fix's match, for the hw helper; the fixes themselves are mars-hw-ID packages
   "${MAKE:-make}" -s -C "$repo/src/mars-hw" install-table PREFIX="$PREFIX" DESTDIR="$destdir"

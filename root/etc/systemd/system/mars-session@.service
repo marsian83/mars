@@ -24,6 +24,11 @@
 #   ends at that login prompt and not at a black screen; mars-session-failed.service puts the
 #   reason above the prompt. The check runs as root (+): with PAMName= a command run as the
 #   user would open a login session of its own.
+# - Other people's desktops are mars-session-other@ on terminals of their own, started from the
+#   lock screen (/usr/lib/mars/root/desktops). With several people, any desktop starts only while its
+#   terminal is in front (desktop-before). Logging out while someone else is signed in ends this one and shows theirs.
+#   Whose desktop this is at boot can be another person's than the enabled one (desktops-generator).
+#   One that can't start leaves the screen to another person's (mars-desktop-failed@).
 [Unit]
 Description=Mars desktop for %i
 ConditionPathExists=!/etc/systemd/system/display-manager.service
@@ -32,7 +37,7 @@ Wants=dev-mars-display.device
 After=dev-mars-display.device
 After=systemd-user-sessions.service systemd-logind.service plymouth-quit.service getty@tty1.service
 Conflicts=getty@tty1.service plymouth-quit.service
-OnFailure=plymouth-quit.service getty@tty1.service mars-session-failed.service mars-drivers-failed.service
+OnFailure=plymouth-quit.service getty@tty1.service mars-session-failed.service mars-drivers-failed.service mars-desktop-failed@%i.service
 StartLimitIntervalSec=60
 StartLimitBurst=5
 
@@ -48,12 +53,17 @@ StandardInput=tty-fail
 StandardOutput=journal
 UtmpIdentifier=tty1
 UtmpMode=user
-ExecStartPre=-+/usr/bin/plymouth update --status=resolve
-ExecStartPre=+/usr/lib/mars/root/session-display check
-ExecStartPre=-+/usr/bin/plymouth quit --retain-splash
+ExecStartPre=-+/usr/bin/timeout 90 /usr/bin/plymouth update --status=resolve
+ExecStartPre=+/usr/bin/timeout 90 /usr/lib/mars/root/session-display check
+ExecStartPre=-+/usr/bin/timeout 90 /usr/bin/plymouth quit --retain-splash
+ExecStartPre=+/usr/lib/mars/root/desktop-before %i 1
+ExecStopPost=+/usr/lib/mars/root/desktops left %n
 ExecStart=/usr/bin/uwsm start -g -1 -- hyprland.desktop \
     --path /usr/lib/mars/root/session-hyprland -- --locked-cmd \
     "systemctl --user reset-failed mars-ui.service; systemctl --user start mars-ui.service"
+# waiting for the terminal, which only happens with several people, is no failed start, so every
+# other step has its limit on its own line
+TimeoutStartSec=infinity
 Restart=always
 RestartMode=direct
 

@@ -180,6 +180,8 @@ old_oomd_files=(/etc/systemd/system/user@.service.d/90-oomd-hangfix.conf
 # /usr/lib/mars/root/sleep-hook (the sleep log; Bluetooth and the card reader off while asleep), linked where
 # systemd-sleep looks
 sleep_hook=/usr/lib/systemd/system-sleep/mars
+# read by systemd at the start of every boot, from /etc too
+desktops_generator=/etc/systemd/system-generators/mars-desktops
 # The system's logo, named by LOGO= in root/etc/os-release and found in /usr/share/pixmaps, where
 # Arch keeps its own
 os_logo=mars/.local/share/mars/brand/mars-mark.svg
@@ -641,6 +643,7 @@ if [ "$mode" = check ]; then
   done
   systemctl is-enabled -q systemd-oomd.service 2>/dev/null ||
     pending+=("enable systemd-oomd (closes the app stalling the desktop on memory)")
+  [ "$(readlink $desktops_generator)" = /usr/lib/mars/root/desktops-generator ] || pending+=("link $desktops_generator (whose desktop the computer starts with)")
   [ "$(readlink $sleep_hook)" = /usr/lib/mars/root/sleep-hook ] || pending+=("link $sleep_hook (sleep log; Bluetooth, card reader off while asleep)")
   for f in root/etc/mkinitcpio.conf.d/*.conf; do
     not_here "$f" && continue
@@ -664,7 +667,7 @@ if [ "$mode" = check ]; then
   [ -d /var/lib/mars-drivers ] || pending+=("/var/lib/mars-drivers (Settings > Drivers: a driver trial and the way back)")
   systemctl is-enabled -q mars-drivers-boot.service 2>/dev/null ||
     pending+=("enable mars-drivers-boot (a driver trial not kept goes back to the built-in driver)")
-  for socket in "mars-energy.socket (CPU energy readings for Activity, the power panel and the camera)" "mars-power.socket (power mode, charge limit and when a sleep hibernates)" "mars-locale.socket (language and formats)" "mars-firewall.socket (Settings > Firewall)" "mars-wifi-network.socket (a Wi-Fi network's address, password and DNS)" "mars-fingerprint.socket (Settings > Fingerprint, administrator prompts)" "mars-secureboot.socket (turning Secure Boot on)"; do
+  for socket in "mars-energy.socket (CPU energy readings for Activity, the power panel and the camera)" "mars-power.socket (power mode, charge limit and when a sleep hibernates)" "mars-locale.socket (language and formats)" "mars-firewall.socket (Settings > Firewall)" "mars-wifi-network.socket (a Wi-Fi network's address, password and DNS)" "mars-fingerprint.socket (Settings > Fingerprint, administrator prompts)" "mars-secureboot.socket (turning Secure Boot on)" "mars-desktops.socket (signing in to another person's desktop)" "mars-people.socket (adding and removing people)"; do
     systemctl is-enabled -q "${socket%% *}" 2>/dev/null || pending+=("enable $socket")
     systemctl is-active -q "${socket%% *}" 2>/dev/null || pending+=("start $socket")
   done
@@ -1072,7 +1075,7 @@ changed_sockets=" "
 for f in "${old_oomd_files[@]}"; do
   [ -e "$f" ] && rm -f "$f" && units=1
 done
-for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket $tidy_path $firewall_path "${tripwire_units[@]}"; do
+for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket mars-desktops.socket mars-people.socket $tidy_path $firewall_path "${tripwire_units[@]}"; do
   changed root/etc/systemd/system/$socket && changed_sockets+="$socket "
 done
 camera_restart=0
@@ -1136,10 +1139,13 @@ fi
 # $firewall_path are kept running the same way. mars-fingerprint.socket: fingerprint for administrator prompts on (an
 # admin's password) and off (the seat), and the one-shot offer of the fingerprint step
 # (/usr/lib/mars/root/fingerprint), for Settings > Fingerprint and the administrator prompts.
+# mars-desktops.socket: another person's desktop brought to the front, for whoever's locked one is in
+# front, and whose starts first for an admin's password (/usr/lib/mars/root/desktops).
+# mars-people.socket: adding and removing people for an admin's password (/usr/lib/mars/root/people).
 # mars-secureboot.socket: Secure Boot's state for anyone, and enrolling sbctl's keys for an
 # admin's password (/usr/lib/mars/root/secureboot), for the Welcome and Settings > Secure Boot. A changed
 # socket file takes effect once the socket restarts. The tripwire units: see tripwire_units.
-for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket $tidy_path $firewall_path "${tripwire_units[@]}"; do
+for socket in mars-energy.socket mars-power.socket mars-locale.socket mars-firewall.socket mars-fingerprint.socket mars-secureboot.socket mars-wifi-network.socket mars-desktops.socket mars-people.socket $tidy_path $firewall_path "${tripwire_units[@]}"; do
   systemctl is-enabled -q $socket || systemctl enable -q $socket
   if [[ $changed_sockets == *" $socket "* ]] || ! systemctl is-active -q $socket; then
     systemctl restart $socket || pkg_failed=1
@@ -1257,6 +1263,8 @@ done
 # parameter, done once below with Mars's own
 hw_needs=$(src/mars-hw/apply apply) || pkg_failed=1
 ln -sfn /usr/lib/mars/root/sleep-hook $sleep_hook
+install -d -m755 "${desktops_generator%/*}"
+ln -sfn /usr/lib/mars/root/desktops-generator $desktops_generator
 # the boot image leaves out the graphics driver where that is safe (root/etc/mkinitcpio.conf.d/mars.conf);
 # before GRUB below, whose config looks at the image's hooks
 initcpio=0

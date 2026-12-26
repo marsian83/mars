@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<!-- Settings > Users' "When the computer starts, show", asked by /usr/lib/mars/root/desktops: it is the
+     same for everyone on the computer, so an admin every time. -->
+<policyconfig>
+  <action id="com.marslinux.desktops.first">
+    <description>Choose whose lock screen shows when the computer starts</description>
+    <message>Choosing who the computer starts with needs an administrator's password.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

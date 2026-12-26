@@ -10,6 +10,8 @@ enable mars-firewall-networks.service
 enable mars-fingerprint.socket
 enable mars-secureboot.socket
 enable mars-wifi-network.socket
+enable mars-desktops.socket
+enable mars-people.socket
 enable mars-wifi-network-tidy.path
 enable mars-tripwire.socket
 enable mars-tripwire-scan.path

@@ -2,6 +2,7 @@
 # The display the desktop starts on, for mars-session@.service.
 #
 #   session-display check   exit 1 when Hyprland can't draw on any display this machine has
+#   session-display can-draw  the same answer, changing nothing (desktops failed asks it)
 #   session-display failed  write why the desktop didn't start where the login prompt shows it
 #
 # check: in a virtual machine whose only display drivers are qxl, vboxvideo or the firmware's
@@ -62,11 +63,13 @@ reason() {
   esac
 }
 
+can_draw() { ! systemd-detect-virt --vm --quiet || drawable; }
+
 case ${1-} in
+  can-draw) can_draw ;;
   check)
     rm -f "$issue"
-    systemd-detect-virt --vm --quiet || exit 0
-    drawable && exit 0
+    can_draw && exit 0
     echo "no display Hyprland can draw on: $(display_drivers | sort -u | paste -sd, -)" >&2
     exit 1
     ;;
@@ -79,7 +82,7 @@ case ${1-} in
     } >"$issue"
     ;;
   *)
-    echo "usage: session-display check|failed" >&2
+    echo "usage: session-display check|failed|can-draw" >&2
     exit 2
     ;;
 esac

@@ -1,0 +1,20 @@
+[Unit]
+Description=mars desktops: switching to another person's desktop, and whose starts first
+Documentation=file:///usr/lib/mars/root/desktops
+
+[Socket]
+ListenStream=/run/mars/desktops.sock
+SocketMode=0666
+DirectoryMode=0755
+Accept=yes
+PollLimitIntervalSec=2s
+PollLimitBurst=4000
+# MaxConnectionsPerSource is what turns away one person's flood. The two others count what it turns
+# away too: a low poll limit let the queue keep everyone else out, and past the trigger limit
+# systemd closes the socket for good
+TriggerLimitIntervalSec=0
+MaxConnections=16
+MaxConnectionsPerSource=2
+
+[Install]
+WantedBy=sockets.target
