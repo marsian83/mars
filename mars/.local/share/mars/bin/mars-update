@@ -127,6 +127,38 @@ run() {
   return $status
 }
 
+# the size of the packages in pacman's cache, partly downloaded ones too
+cached_bytes() {
+  local -a caches
+  mapfile -t caches < <(pacman-conf CacheDir)
+  find "${caches[@]:-/var/cache/pacman/pkg}" -maxdepth 1 -type f -name '*.pkg.tar*' -printf '%s\n' 2>/dev/null |
+    awk '{ total += $1 } END { printf "%d\n", total }'
+}
+# transaction TITLE CMD...: run, and again after a pause when its download was cut off, for as long
+# as tries bring something: pacman keeps what had arrived, but asks for a package's signature once
+# and stops at the first file that fails. Any other failure is final
+transaction() {
+  local most cached pause
+  local -a pauses=(10 30)
+  most=$(cached_bytes)
+  while ! run "$@"; do
+    tail -n +"$from" "$log" | grep -q '^warning: failed to retrieve some files' || return 1
+    cached=$(cached_bytes)
+    if ((cached > most)); then
+      most=$cached
+      pauses=(10 30)
+    fi
+    [ ${#pauses[@]} -gt 0 ] || return 1
+    pause=${pauses[0]}
+    pauses=("${pauses[@]:1}")
+    warn "$1" "the download was cut off, trying again in $pause s"
+    sleep "$pause" &
+    child=$!
+    wait "$child"
+    child=''
+  done
+}
+
 [ "$fancy" = 1 ] && printf '\e[?25l'
 printf '%smars-update%s  %s%s%s\n\n' "$b" "$n" "$d" "$HOSTNAME" "$n"
 
@@ -247,15 +279,15 @@ if [ ${#repo_packages[@]} -gt 0 ]; then
   mapfile -t repo_packages < <(printf '%s\n' "${repo_packages[@]}" | grep -vxF -f <(pacman-conf IgnorePkg))
   repos=(apart pacman -Sy --needed --noconfirm -- "${repo_packages[@]}")
   title="Updating Mars's repositories"
-  if [ ${#repo_packages[@]} -gt 0 ] && ! run "$title" "${repos[@]}" &&
-    { sudo -n true 2>/dev/null || { password; ! run "$title" "${repos[@]}"; }; }; then
+  if [ ${#repo_packages[@]} -gt 0 ] && ! transaction "$title" "${repos[@]}" &&
+    { sudo -n true 2>/dev/null || { password; ! transaction "$title" "${repos[@]}"; }; }; then
     system_failed "Updating Mars's repositories failed"
   fi
   release_holds -Syy
 fi
 # a password that ran out partway asks again, and the upgrade picks up where it stopped
-if ! run "Upgrading the system" "${upgrade[@]}" &&
-  { sudo -n true 2>/dev/null || { password; ! run "Upgrading the system" "${upgrade[@]}"; }; }; then
+if ! transaction "Upgrading the system" "${upgrade[@]}" &&
+  { sudo -n true 2>/dev/null || { password; ! transaction "Upgrading the system" "${upgrade[@]}"; }; }; then
   system_failed "System upgrade failed"
 fi
 # what the cut-off update left unfinished and the upgrade didn't redo: mars-undo reinstalls it,

@@ -14,7 +14,7 @@ import support
 from fakes_store_vpn import BASH, STUB, TempRoot
 
 SCRIPT = support.REPO / "mars/.local/share/mars/bin/mars-update"
-TOOLS = ("awk", "cat", "cut", "dirname", "env", "grep", "head", "mkdir", "mktemp", "paste", "readlink", "rm",
+TOOLS = ("awk", "cat", "cut", "dirname", "env", "find", "grep", "head", "mkdir", "mktemp", "paste", "readlink", "rm",
          "sed", "setsid", "tail", "test", "tr", "wc")
 SUDO = """#!{bash}
 [ "$1" = -k ] && exec {stubs}/sudo-locked
@@ -284,6 +284,55 @@ class MarsUpdate(unittest.TestCase):
         result = rig.run()
         self.assertEqual(result.returncode, 1)
         self.assertNotIn(["mars-store", "update-aur"], rig.calls())
+
+    def cut_off(self, rig, times: int, brings: str = ":", summary: str = "unexpected error") -> Path:
+        """pacman -Syu is cut off that many times, and each time does what brings says first."""
+        tries = rig.root.path / "tries"
+        cache = rig.root.path / "pkg"
+        cache.mkdir()
+        rig.reply("pacman-conf CacheDir", f"{cache}\n")
+        (rig.stubs / "pacman").write_text(
+            f'#!{BASH}\n[ "$1" = -Syu ] || exit 0\necho try >>{tries}\nn=$(wc -l <{tries})\n[ "$n" -le {times} ] || exit 0\n'
+            f'cd {cache}\n{brings}\necho "warning: failed to retrieve some files"\n'
+            f'echo "error: failed to commit transaction ({summary})"\nexit 1\n')
+        return tries
+
+    def test_an_upgrade_whose_download_was_cut_off_goes_on(self):
+        for summary in ("failed to retrieve some files", "download library error", "unexpected error"):
+            with self.subTest(summary=summary):
+                rig = self.rig()
+                tries = self.cut_off(rig, 1, summary=summary)
+                result = rig.run()
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(tries.read_text(), "try\n" * 2)
+                self.assertIn("trying again in 10 s", result.stdout)
+
+    def test_a_download_cut_off_often_goes_on_while_each_try_brings_something(self):
+        rig = self.rig()
+        tries = self.cut_off(rig, 6, "echo more >>alice.pkg.tar.zst.part")
+        result = rig.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(tries.read_text(), "try\n" * 7)
+
+    def test_a_download_that_only_brings_the_same_again_is_given_up(self):
+        rig = self.rig()
+        tries = self.cut_off(rig, 99, 'mkdir "download-$n"; echo same >alice.pkg.tar.zst')
+        self.assertEqual(rig.run().returncode, 1)
+        self.assertEqual(tries.read_text(), "try\n" * 3)
+
+    def test_a_download_cut_off_three_times_fails_the_update(self):
+        rig = self.rig()
+        rig.reply("pacman -Syu --noconfirm",
+                  "warning: failed to retrieve some files\nerror: failed to commit transaction (unexpected error)\n", 1)
+        self.assertEqual(rig.run().returncode, 1)
+        self.assertEqual(rig.calls().count(["pacman", "-Syu", "--noconfirm"]), 3)
+
+    def test_an_upgrade_that_fails_for_another_reason_runs_once(self):
+        rig = self.rig()
+        rig.reply("pacman -Syu --noconfirm", "error: failed retrieving file 'alice'\n"
+                  "error: failed to commit transaction (conflicting files)\n", 1)
+        self.assertEqual(rig.run().returncode, 1)
+        self.assertEqual(rig.calls().count(["pacman", "-Syu", "--noconfirm"]), 1)
 
     def test_ctrl_c_in_a_terminal_ends_the_aur_part_and_not_the_update(self):
         rig = self.rig()
