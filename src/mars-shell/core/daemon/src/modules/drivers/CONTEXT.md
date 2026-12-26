@@ -226,7 +226,10 @@ boots=0
   of the first display-class (0x0300/0x0302) function of vendor 10de, `from` its bound driver
   then (empty when none), `boots=0`. No trial when that function is already bound to `nvidia`
   (one provider replacing another on a machine that kept the driver). A transaction that
-  removes the last provider deletes `trial` and `off`.
+  removes the last provider deletes `trial` and `off`. Only the drivers Mars installs have
+  trials, so one from elsewhere (the AUR's 580) that replaces them deletes `trial`: counting on
+  would turn off a driver nobody put on trial. One of Mars's own replacing another leaves it
+  counting.
 - An installed kernel, here and in core alike, is a `/usr/lib/modules/KVER` folder with a
   `vmlinuz` that a package owns (pacman's local db lists it), one per `pkgbase`; a folder left
   behind for the running kernel isn't one.
@@ -245,8 +248,8 @@ boots=0
 - `mars-drivers-keep.service` deletes `trial`, only once it has booted and `device` is bound to
   `to`; `mars-drivers-again.service` removes `off` and writes a new `trial`, only while a provider
   is installed with a module for every kernel (it only removes `off` when NVIDIA's driver still
-  drives the card). The active local session may start Keep without a password, an admin's also
-  Try again (polkit rule). Nothing keeps by itself.
+  drives the card, or isn't one Mars installs). The active local session may start Keep without a
+  password, an admin's also Try again (polkit rule). Nothing keeps by itself.
 
 `off` (0644), present while the mask applies:
 ```
@@ -261,7 +264,8 @@ at=1765000000
   `mars-drivers on`.
 - `trial=waits` beside `no_module`: nobody has kept this driver yet (its trial was ended by a
   kernel without the module, or it was installed without one). When the hook removes that `off` it
-  writes a new `trial`, so a driver never loads for the first time without the way back.
+  writes a new `trial`, so a driver Mars installs never loads for the first time without the way
+  back. A driver from elsewhere that has replaced it by then gets none.
 - The modprobe files follow the state and live in `/run/modprobe.d` (mkinitcpio's `modconf`
   copies `/etc/modprobe.d` and `/usr/lib/modprobe.d` into the boot image, not `/run`; nothing
   in `/etc/modprobe.d` is ever written). Each change to the state writes them at once, and the

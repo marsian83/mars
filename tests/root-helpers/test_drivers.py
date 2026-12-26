@@ -25,6 +25,7 @@ class Machine:
     def __init__(self, root: Path):
         self.root = root
         self.provider = True
+        self.packages = ["linux-zen", "nvidia-open-dkms", "nvidia-utils"]
         self.unowned = set()
         self.without_module = set()
         self.module_no_package_provides = False
@@ -35,7 +36,7 @@ class Machine:
         if argv[:2] == ["pacman", "-T"]:
             return Completed(returncode=0 if self.provider else 127)
         if argv == ["pacman", "-Qq"]:
-            return Completed("linux-zen\nnvidia-open-dkms\nnvidia-utils\n")
+            return Completed("".join(f"{name}\n" for name in self.packages))
         if argv[:2] == ["pacman", "-Qqo"]:
             kernel = Path(argv[2]).parent.name
             return Completed("linux\n", 1 if kernel in self.unowned else 0)
@@ -411,6 +412,49 @@ class Drivers(unittest.TestCase):
         self.main("hook")
         self.assertIsNone(self.read("trial"))
         self.assertIsNone(self.read("off"))
+
+    def replace_with_one_from_elsewhere(self):
+        self.machine.packages = ["linux-zen", "nvidia-580xx-dkms", "nvidia-580xx-utils"]
+        self.main("hook")
+
+    def test_a_driver_from_elsewhere_that_replaces_the_one_on_trial_is_never_turned_off(self):
+        for boots_before in (0, 1):
+            self.machine.packages = ["linux-zen", "nvidia-open-dkms", "nvidia-utils"]
+            self.install()
+            for _ in range(boots_before):
+                self.main("boot")
+            self.replace_with_one_from_elsewhere()
+            self.assertIsNone(self.read("trial"))
+            self.main("boot")
+            self.main("boot")
+            self.assertIsNone(self.read("off"))
+            self.assertFalse(self.masked())
+
+    def test_a_driver_from_elsewhere_does_not_take_over_a_trial_that_waits(self):
+        self.machine.without_module.add("7.3.6-zen1-1-zen")
+        self.install()
+        self.replace_with_one_from_elsewhere()
+        self.assertEqual(self.read("off")["why"], "no_module")
+        self.assertNotIn("trial", self.read("off"))
+        self.machine.without_module.clear()
+        self.main("hook")
+        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertFalse(self.masked())
+
+    def test_one_of_mars_drivers_replacing_another_leaves_the_trial_counting(self):
+        self.install()
+        self.main("boot")
+        self.bind("0000:01:00.0", "nvidia")
+        self.machine.packages = ["linux-zen", "nvidia-open", "nvidia-utils"]
+        self.install("nvidia-open\n")
+        self.assertEqual(self.read("trial")["boots"], "1")
+
+    def test_a_driver_from_elsewhere_turned_on_again_has_no_trial(self):
+        self.machine.packages = ["linux-zen", "nvidia-580xx-dkms", "nvidia-580xx-utils"]
+        self.main("off")
+        self.assertEqual(self.main("again")[0], 0)
+        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertFalse(self.masked())
 
     def test_an_unreadable_boot_count_goes_back(self):
         self.install()

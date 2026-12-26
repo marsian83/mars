@@ -34,7 +34,8 @@ Go back, Try again or `mars-drivers on`. With --installed (a provider was just i
 targets on stdin) and every module there, a trial starts for the first NVIDIA display function,
 unless NVIDIA's driver already drives it (one provider replacing another). A driver nobody has
 kept yet when a kernel lacks its module is marked `trial=waits` in `off`: it gets its trial when
-the mask goes, so no driver ever loads for the first time without a way back.
+the mask goes, so no driver Mars installs ever loads for the first time without a way back. Only
+those (PROVIDERS) have trials: one from elsewhere (the AUR) that replaces a driver on trial ends it.
 
 Keep only ends a trial that has booted and whose driver drives the card.
 """
@@ -234,10 +235,13 @@ def hook(installed: bool, targets: list) -> int:
         remove(os.path.join(STATE, "trial"))
         mask_off(provider=False)
         return 0
+    ours = installed_providers()
+    if not ours:
+        remove(os.path.join(STATE, "trial"))
     off = read_state("off")
     display = nvidia_display()
     untried = installed and bool(PROVIDERS & set(targets)) and display is not None and display[1] != "nvidia"
-    trial_waits = off is not None and off.get("trial") == "waits"
+    trial_waits = bool(ours) and off is not None and off.get("trial") == "waits"
     missing = without_module()
     if missing:
         if off is None or off.get("why") == "no_module":
@@ -250,7 +254,7 @@ def hook(installed: bool, targets: list) -> int:
     if untried:
         start_trial(display, [t for t in targets if t])
     elif trial_waits and display is not None:
-        start_trial(display, installed_providers())
+        start_trial(display, ours)
     elif off is not None and off.get("why") == "no_module":
         mask_off(provider=True)
     else:
@@ -290,10 +294,11 @@ def again() -> int:
     if display is None:
         print("drivers: no NVIDIA graphics here", file=sys.stderr)
         return 1
-    if display[1] == "nvidia":
-        mask_off(provider=True)
+    ours = installed_providers()
+    if ours and display[1] != "nvidia":
+        start_trial(display, ours)
     else:
-        start_trial(display, installed_providers())
+        mask_off(provider=True)
     return 0
 
 
