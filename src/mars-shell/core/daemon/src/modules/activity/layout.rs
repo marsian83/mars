@@ -15,7 +15,9 @@ use super::row::Action;
 use super::row::Row;
 use super::row::RowKind;
 use super::row::State;
+use crate::util::accounts;
 use crate::util::desktop::App;
+use crate::util::people::PEOPLE_UIDS;
 use crate::util::unit_name::app_identifier;
 use crate::util::unit_name::plain_name;
 use crate::util::unit_name::shorter_guesses;
@@ -44,6 +46,10 @@ const SYSTEM_ROW: &str = "system/";
 const APP_ROW: &str = "app/";
 const SERVICES_ROW: &str = "services";
 const OTHER_ROW: &str = "other";
+const PERSON_ROW: &str = "person/";
+const PEOPLES_SLICE: &str = "user.slice";
+const PERSON_SLICE: &str = "user-";
+const PERSON_MANAGER: &str = "user@";
 const CGROUP_ROOT: &str = "/sys/fs/cgroup";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,8 +149,11 @@ pub(super) fn rows(places: &Places, lookup: &Lookup<'_>) -> Vec<Row> {
     for row in &mut all {
         list_processes(row);
     }
+    let people = person_rows(places);
+    let other = other_row(places, &people);
+    all.extend(people);
     all.push(services_row(&places.system, &all));
-    all.push(other_row(places));
+    all.push(other);
     all
 }
 
@@ -179,10 +188,39 @@ fn services_row(system_slice: &Path, rows: &[Row]) -> Row {
     row
 }
 
-fn other_row(places: &Places) -> Row {
+fn person_rows(places: &Places) -> Vec<Row> {
+    let slices = places.cgroup_root.join(PEOPLES_SLICE);
+    child_cgroups(&slices)
+        .iter()
+        .filter_map(|slice| {
+            let uid: u32 = slice
+                .strip_prefix(PERSON_SLICE)?
+                .strip_suffix(SLICE)?
+                .parse()
+                .ok()?;
+            let path = slices.join(slice);
+            let runs_a_session = path.join(format!("{PERSON_MANAGER}{uid}.service")).is_dir();
+            if places.user.starts_with(&path) || !PEOPLE_UIDS.contains(&uid) || !runs_a_session {
+                return None;
+            }
+            let name = accounts::shown_name(places.proc.parent()?, uid)?;
+            let mut row = Row::plain(
+                format!("{PERSON_ROW}{uid}"),
+                RowKind::System,
+                format!("{name}, signed in"),
+            );
+            row.cgroups = vec![path];
+            Some(row)
+        })
+        .collect()
+}
+
+fn other_row(places: &Places, people: &[Row]) -> Row {
     let mut row = Row::plain(OTHER_ROW.into(), RowKind::System, "Other".into());
     row.cgroups = vec![places.cgroup_root.clone()];
     row.counted_elsewhere = vec![places.user.clone(), places.system.clone()];
+    row.counted_elsewhere
+        .extend(people.iter().flat_map(|person| person.cgroups.clone()));
     row
 }
 
@@ -757,6 +795,36 @@ mod tests {
         }
         assert!(services.pids.is_empty() && other.pids.is_empty());
         assert!(services.actions.is_empty() && other.actions.is_empty());
+    }
+
+    #[test]
+    fn someone_else_signed_in_is_one_row_that_names_none_of_their_apps() {
+        let places = tree("people");
+        let slices = places.cgroup_root.join("user.slice");
+        for folder in [
+            "user-1001.slice/user@1001.service/app.slice/app-Hyprland-secret-1a2b3c4d.scope",
+            "user-1002.slice/session-9.scope",
+            "user-0.slice/user@0.service",
+        ] {
+            fs::create_dir_all(slices.join(folder)).unwrap();
+        }
+        fs::create_dir_all(places.cgroup_root.join("etc")).unwrap();
+        fs::write(
+            places.cgroup_root.join("etc/passwd"),
+            "bob:x:1001:1001:Bob Ross:/home/bob:/usr/bin/zsh\n\
+             eve:x:1002:1002::/home/eve:/usr/bin/zsh\n",
+        )
+        .unwrap();
+        let rows = person_rows(&places);
+        let [bob] = rows.as_slice() else {
+            panic!("one person is signed in: {rows:?}")
+        };
+        assert_eq!(bob.name, "Bob Ross, signed in");
+        assert_eq!(bob.cgroups, [slices.join("user-1001.slice")]);
+        assert!(bob.pids.is_empty() && bob.actions.is_empty() && bob.units.is_empty());
+        let other = other_row(&places, &rows);
+        assert!(other.counted_elsewhere.contains(&bob.cgroups[0]));
+        fs::remove_dir_all(&places.cgroup_root).unwrap();
     }
 
     #[test]

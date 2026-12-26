@@ -121,8 +121,9 @@ counters of what the last layout found.
   Only Sound and Portals restart. Hyprland and mars-core never do. Two rows close the group so
   the groups add up to the machine: `services` ("System services") is the system manager's
   system.slice less the units a feature counts, its busy units as children; `other` ("Other")
-  is the rest of the cgroup tree (the kernel's own work, TTY/SSH logins, other users). Neither
-  lists processes or acts.
+  is the rest of the cgroup tree (the kernel's own work, TTY/SSH logins). Another person signed in
+  is a row of their own (`person/UID`, "Bob, signed in"), their whole `user-UID.slice` as one figure: which
+  apps they run is theirs. None of these lists processes or acts.
 - An app's children are its windows (Hyprland clients whose pid is in its cgroups) and its
   processes over 1% CPU or 100 MB that own no window.
 - The kernel keeps 15 bytes of a process's name (`comm`). A name that long is completed from
