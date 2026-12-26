@@ -48,13 +48,19 @@ WindowDialog {
             scriptProblem = Format.failure(reply)
             return
         }
+        const pinned = packages.find(piece => piece.package === name)?.commit
+        if (pinned && pinned !== reply.commit) {
+            scriptProblem = "The AUR version changed. Cancel and start again to review the new build files."
+            return
+        }
         scriptCommit = reply.commit ?? ""
         scriptFiles = reply.files ?? []
     }
     function packageWords(piece: var): string {
         const named = packages.length > 1 || updatesAll ? `${piece.package}: ` : ""
         const by = (piece.maintainer ?? "") !== "" ? `Community package by ${piece.maintainer}.` : "Community package with no maintainer."
-        return `${named}${by} Runs a build script on this computer.`
+        const match = piece.vaur_match === true ? " Build files exactly match VAUR’s reviewed copies." : ""
+        return `${named}${by} Runs a build script on this computer.${match}`
     }
 
     title: updatesAll ? `Update all adds ${Format.count(packages.length, "new package", "new packages")}` : `Install ${plan?.title ?? ""}`.trim()

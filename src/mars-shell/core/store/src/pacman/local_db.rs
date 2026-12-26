@@ -37,6 +37,7 @@ pub(crate) struct LocalPackage<'db> {
     pub(crate) version: &'db str,
     pub(crate) installed_size: u64,
     pub(crate) reason: InstallReason,
+    pub(crate) groups: &'db str,
     pub(crate) provides: &'db str,
     pub(crate) conflicts: &'db str,
     pub(crate) base: &'db str,
@@ -49,6 +50,7 @@ struct LocalRecord {
     version: Span,
     installed_size: u64,
     reason: InstallReason,
+    groups: Span,
     provides: Span,
     conflicts: Span,
     base: Span,
@@ -180,6 +182,7 @@ impl LocalDb {
             version: self.text.text(record.version),
             installed_size: record.installed_size,
             reason: record.reason,
+            groups: self.text.text(record.groups),
             provides: self.text.text(record.provides),
             conflicts: self.text.text(record.conflicts),
             base: self.text.text(record.base),
@@ -194,6 +197,7 @@ fn local_record(desc: &str, text: &mut TextPool) -> Result<LocalRecord, DamagedD
     let mut version = None;
     let mut installed_size = 0;
     let mut reason = InstallReason::Explicit;
+    let mut groups = Span::default();
     let mut provides = Span::default();
     let mut conflicts = Span::default();
     let mut base = Span::default();
@@ -204,6 +208,7 @@ fn local_record(desc: &str, text: &mut TextPool) -> Result<LocalRecord, DamagedD
             "NAME" => name = Some(text.keep(section.value)),
             "VERSION" => version = Some(text.keep(section.value)),
             "SIZE" => installed_size = section.number()?,
+            "GROUPS" => groups = text.keep(section.value),
             "REASON" if section.number()? == DEPENDENCY_REASON => {
                 reason = InstallReason::Dependency;
             }
@@ -220,6 +225,7 @@ fn local_record(desc: &str, text: &mut TextPool) -> Result<LocalRecord, DamagedD
         version: version.ok_or_else(|| desc::missing("VERSION"))?,
         installed_size,
         reason,
+        groups,
         provides,
         conflicts,
         base,
@@ -299,7 +305,7 @@ pub(super) mod tests {
         %BUILDDATE%\n1794117838\n\n%PACKAGER%\nAlice <alice@example.org>\n\n\
         %SIZE%\n250000000\n\n%PROVIDES%\nwebbrowser\n\n";
     pub(crate) const FOREIGN_DESC: &str = "%NAME%\nlocalsend-bin\n\n%VERSION%\n1.17.0-1\n\n\
-        %BUILDDATE%\n1794117000\n\n%PACKAGER%\nUnknown Packager\n\n%REASON%\n1\n\n";
+        %BUILDDATE%\n1794117000\n\n%PACKAGER%\nUnknown Packager\n\n%REASON%\n1\n\n%GROUPS%\nlocal-tools\n\n";
 
     pub(crate) fn local_db_folder(test: &str, descs: &[(&str, &str)]) -> PathBuf {
         let folder = env::temp_dir().join(format!("mars-store-local-{}-{test}", process::id()));

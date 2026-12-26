@@ -1,7 +1,4 @@
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
-
-use mars_pacman::vercmp;
 
 use crate::aur::AurWaiting;
 use crate::aur::Newer;
@@ -88,12 +85,9 @@ impl WaitingAurApp {
 
 #[must_use]
 pub(crate) fn still_waits(update_of: &[String], to: &str, packages: &PackageDbs) -> bool {
-    update_of.iter().any(|name| {
-        packages.is_foreign(name)
-            && packages
-                .installed(name)
-                .is_some_and(|installed| vercmp(to, installed.version) == Ordering::Greater)
-    })
+    update_of
+        .iter()
+        .any(|name| packages.takes_from_aur(name, to))
 }
 
 #[cfg(test)]

@@ -119,7 +119,7 @@ pub(crate) fn newer(dbs: &PackageDbs) -> Result<NewerRecords, RpcError> {
     let foreign: Vec<&str> = dbs
         .all_installed()
         .map(|package| package.name)
-        .filter(|name| dbs.is_foreign(name))
+        .filter(|name| dbs.checks_aur(name))
         .collect();
     let mut records = rpc::info(&foreign)?;
     records.retain(|record| dbs.takes_from_aur(&record.name, &record.version));

@@ -24,6 +24,7 @@ use serde_json::json;
 
 use crate::aur::AurLookups;
 use crate::aur::Landed;
+use crate::aur::vaur::Filter;
 use crate::cached_icons::CachedIcons;
 use crate::catalog_file::CatalogFile;
 use crate::catalog_file::RefreshError;
@@ -87,7 +88,7 @@ const JOB: &str = "store.job";
 enum Event {
     Line(Vec<u8>),
     InputEnded,
-    Refreshed(Result<(), RefreshError>),
+    Refreshed(Result<Arc<Catalog>, RefreshError>),
     Found(Found),
     Fetched(Fetched),
     LiveRead(Result<Live, PackageDbsError>),
@@ -108,6 +109,7 @@ enum Push {
 enum Refresh {
     Idle,
     Downloading,
+    Failed,
 }
 
 struct Server {
@@ -126,6 +128,7 @@ struct Server {
     searcher: Option<Searcher>,
     latest_query: u64,
     latest_text: Option<String>,
+    latest_filter: Filter,
     last_found: Option<Found>,
     planner: Option<Planner>,
     plans: KeptPlans,
@@ -273,6 +276,7 @@ impl Server {
             searcher: None,
             latest_query: 0,
             latest_text: None,
+            latest_filter: Filter::All,
             last_found: None,
             planner: None,
             plans: KeptPlans::default(),
@@ -301,6 +305,9 @@ impl Server {
         if online {
             self.look_for_aur_updates();
             self.look_up_failed_again();
+            if self.latest_filter == Filter::Vaur {
+                self.search_latest()?;
+            }
             if self.catalog_wanted {
                 self.refresh_if_stale()?;
             }
@@ -313,6 +320,10 @@ impl Server {
             return;
         };
         aur.forget_failed();
+        self.want_open_apps();
+    }
+
+    fn want_open_apps(&mut self) {
         let open_apps: Vec<String> = self
             .families
             .iter()
@@ -465,26 +476,27 @@ impl Server {
         thread::Builder::new()
             .name("catalog".to_string())
             .spawn(move || {
-                events.send(Event::Refreshed(file.refreshed())).ok();
+                events
+                    .send(Event::Refreshed(file.refreshed().map(Arc::new)))
+                    .ok();
             })?;
         self.refresh = Refresh::Downloading;
         self.publish_state()
     }
 
-    fn refreshed(&mut self, outcome: Result<(), RefreshError>) -> io::Result<()> {
-        self.refresh = Refresh::Idle;
+    fn refreshed(&mut self, outcome: Result<Arc<Catalog>, RefreshError>) -> io::Result<()> {
         match outcome {
-            Ok(()) => {
+            Ok(catalog) => {
+                self.refresh = Refresh::Idle;
                 self.network.catalog_retry.forget();
-                match self.file.opened() {
-                    Ok(catalog) => {
-                        self.catalog = Some(Arc::new(catalog));
-                        return self.publish_all();
-                    }
-                    Err(error) => log::warn!("opening the new catalog: {error}"),
-                }
+                self.catalog = Some(catalog);
+                self.want_open_apps();
+                self.last_found = None;
+                self.publish_all()?;
+                return self.search_latest();
             }
             Err(error) => {
+                self.refresh = Refresh::Failed;
                 log::info!("keeping the old catalog: {error}");
                 if self.network.online && error.is_unanswered() {
                     self.network.catalog_retry.unreached(Instant::now());
@@ -591,7 +603,7 @@ impl Server {
         if matches!(change, Change::UpdateAll) {
             self.want_current_aur_updates();
         }
-        self.planner().plan(id, change);
+        self.planner().plan(id, change, Filter::asked(args));
         Ok(())
     }
 
@@ -1051,8 +1063,30 @@ impl Server {
         let generation = args.get("gen").and_then(Value::as_u64).unwrap_or_default();
         let text = args.get("text").and_then(Value::as_str).unwrap_or_default();
         self.latest_query = generation;
+        self.latest_filter = Filter::asked(args);
+        self.last_found = None;
+        if text.is_empty() {
+            self.latest_text = None;
+            self.searcher = None;
+            return self.empty_results();
+        }
         self.latest_text = Some(text.to_string());
         self.search_latest()
+    }
+
+    fn empty_results(&mut self) -> io::Result<()> {
+        let mut empty = json!({
+            "gen": self.latest_query,
+            "text": self.latest_text.as_deref().unwrap_or_default(),
+            "apps": [],
+            "packages": [],
+            "packages_first": false,
+            "more": false,
+        });
+        if self.latest_filter == Filter::Vaur {
+            empty["vaur"] = json!(true);
+        }
+        self.note(RESULTS, Push::Snap(empty))
     }
 
     fn search_latest(&mut self) -> io::Result<()> {
@@ -1061,14 +1095,7 @@ impl Server {
         };
         let generation = self.latest_query;
         let Some(catalog) = &self.catalog else {
-            let empty = json!({
-                "gen": generation,
-                "text": text,
-                "apps": [],
-                "packages": [],
-                "more": false,
-            });
-            return self.note(RESULTS, Push::Snap(empty));
+            return self.empty_results();
         };
         let Some(live) = &self.live else {
             return Ok(());
@@ -1076,6 +1103,7 @@ impl Server {
         let query = Query {
             generation,
             text: text.clone(),
+            filter: self.latest_filter,
             catalog: Arc::clone(catalog),
             live: Arc::clone(live),
         };
@@ -1091,7 +1119,14 @@ impl Server {
     }
 
     fn found(&mut self, found: Found) -> io::Result<()> {
-        if found.generation != self.latest_query {
+        if found.generation != self.latest_query
+            || self.latest_text.as_ref() != Some(&found.text)
+            || self.latest_filter != found.filter()
+            || !self
+                .catalog
+                .as_ref()
+                .is_some_and(|catalog| Arc::ptr_eq(catalog, &found.catalog))
+        {
             return Ok(());
         }
         self.last_found = Some(found);
@@ -1281,14 +1316,16 @@ impl Server {
     fn publish_state(&mut self) -> io::Result<()> {
         let refreshing = self.refresh == Refresh::Downloading;
         let unreached = self.network.catalog_retry.is_unreached();
+        let failed = self.refresh == Refresh::Failed;
         let catalog = self.catalog.as_ref().map_or_else(
-            || json!({"ready": false, "built": null, "refreshing": refreshing, "unreached": unreached}),
+            || json!({"ready": false, "built": null, "refreshing": refreshing, "unreached": unreached, "failed": failed}),
             |catalog| {
                 json!({
                     "ready": true,
                     "built": pages::unix_seconds(catalog.built()),
                     "refreshing": refreshing,
                     "unreached": unreached,
+                    "failed": failed,
                 })
             },
         );
@@ -1383,26 +1420,43 @@ fn shot_failure_code(failure: Failure) -> &'static str {
     }
 }
 
-fn results(pages: &Pages<'_>, found: &Found) -> Result<Value, CatalogError> {
-    let mut apps = Vec::new();
-    let mut unlinked = Vec::new();
-    for &index in &found.apps {
-        if pages.is_unlinked(index)? {
-            unlinked.push(pages.package_row(pages.catalog.app(index)?.package)?);
-        } else {
-            apps.push(pages.app_row(index)?);
+#[derive(Default)]
+struct SearchRows {
+    rows: Vec<Value>,
+    best: Option<f64>,
+}
+
+impl SearchRows {
+    fn push(&mut self, found: &Found, mut row: Value, score: f64) {
+        if found.include(&mut row) {
+            self.rows.push(row);
+            self.best = Some(self.best.map_or(score, |best| best.max(score)));
         }
     }
-    let mut packages = unlinked;
-    for name in &found.packages {
-        packages.push(pages.package_row(name)?);
+}
+
+fn results(pages: &Pages<'_>, found: &Found) -> Result<Value, CatalogError> {
+    let mut apps = SearchRows::default();
+    let mut packages = SearchRows::default();
+    for &(index, score) in &found.apps {
+        if pages.is_unlinked(index)? {
+            let name = pages.catalog.app(index)?.package;
+            packages.push(found, pages.package_row(name)?, score);
+        } else {
+            apps.push(found, pages.app_row(index)?, score);
+        }
     }
-    Ok(json!({
+    for (name, score) in &found.packages {
+        packages.push(found, pages.package_row(name)?, *score);
+    }
+    let mut result = json!({
         "gen": found.generation,
         "text": found.text,
-        "apps": apps,
-        "packages": packages,
-        "packages_first": found.packages_first,
+        "apps": apps.rows,
+        "packages": packages.rows,
+        "packages_first": packages.best > apps.best,
         "more": found.more,
-    }))
+    });
+    found.note_reviews(&mut result);
+    Ok(result)
 }

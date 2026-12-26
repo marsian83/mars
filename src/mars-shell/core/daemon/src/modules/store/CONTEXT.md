@@ -16,6 +16,11 @@ it or must not depend on it.
   idle exit (`Helper::spawn_program`). A mars-store still finishing a job when a new one starts
   holds the Mars lock, which the new one reports as stage `elsewhere`; the old one's notes are
   no longer applied (its follow task is aborted on close).
+- The search and its VAUR opt-in belong to the window. An empty query on window exit
+  stops a backend kept for a job or a follower from repeating that search on the next
+  package or catalog change. A close request can precede exit, and a toggle can raise the window.
+- `store.plan` and `store.choose_aur` have three minutes for the package lists, AUR lookups, clones and dependency
+  resolution. The optional VAUR check alone can take the usual 30-second command timeout.
 - One standing `follow` call carries every push. Its notes are `{topic, snap}` (a state's whole
   value), `{topic, set}` (a merge patch into a state) or `{topic, list}` (a list's rows), applied
   to the hub as they come. Only `store` and `store.*` topics are accepted, never core's own

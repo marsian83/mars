@@ -26,6 +26,7 @@ Column {
         id: appRow
         width: result.width
         row: result.entry
+        kicker: result.entry.vaur_match === true ? "VAUR version match" : ""
         selected: result.selected
         onActiveFocusChanged: if (activeFocus) result.reached()
         onAimed: (source, parts, corner, id) => result.aimed(source, parts, corner, id)

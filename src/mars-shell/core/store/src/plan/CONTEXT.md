@@ -33,6 +33,9 @@ worked out before the password prompt (STORE-BUILD.plan.md contract §4).
   304. One refresh serves every plan for 5 minutes, and a lock on `sync/`
   keeps `mars-store check` and an open Store from downloading into it at once. A remove reads only
   `local`, so it never downloads.
+- For an install or Update all with the VAUR filter on, all selected AUR builds (including dependencies) need a
+  fresh version and tree match before the Store can issue a plan id. The helper still gets
+  the original pinned AUR commits. See ../aur/CONTEXT.md.
 - Behind: an install whose `-Sp` list holds a package that is already installed, or that would
   break one, is a partial upgrade (the new app needs newer versions of installed packages). The plan becomes
   `-Sup --needed -- APP` and `system_first` counts the updates in it.

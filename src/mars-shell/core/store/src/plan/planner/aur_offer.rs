@@ -14,6 +14,7 @@ use crate::aur;
 use crate::aur::AlsoBuilt;
 use crate::aur::AurPlan;
 use crate::aur::AurUpdate;
+use crate::aur::vaur::Filter;
 use crate::installed::AurAnswer;
 use crate::installed::package_shown;
 use crate::installed::still_waits;
@@ -28,6 +29,7 @@ mod tests;
 
 pub(crate) struct AurChoice {
     pub(super) builds: AurPlan,
+    pub(super) filter: Filter,
     pub(super) offer: Arc<AurOffer>,
     bases: Vec<String>,
 }
@@ -64,6 +66,7 @@ impl AurChoice {
         let offer = kept.offer.as_ref().ok_or(ChoiceError::StillChecking)?;
         Ok(AurChoice {
             builds: offer.builds_of(&bases)?,
+            filter: Filter::asked(&kept.plan),
             offer: Arc::clone(offer),
             bases,
         })
@@ -129,7 +132,7 @@ impl AurOffer {
         let mut unread: Vec<String> = waiting
             .unread
             .iter()
-            .filter(|package| packages.is_foreign(package))
+            .filter(|package| packages.checks_aur(package))
             .map(|package| {
                 names
                     .get(package)

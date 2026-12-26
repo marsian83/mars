@@ -210,12 +210,22 @@ impl Repository {
         })
     }
 
+    pub(super) fn piped(&self) -> Command {
+        let mut git = self.command();
+        git.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        mars_fetch::stop_with_core(&mut git);
+        git
+    }
+
     fn command(&self) -> Command {
         let mut command = Command::new(GIT);
         command
             .env_clear()
             .env("PATH", env::var_os("PATH").unwrap_or_default())
             .envs(READ_ALONE)
+            .env("GIT_NO_LAZY_FETCH", "1")
             .args(GIT_SETTINGS)
             .arg("--git-dir")
             .arg(&self.git_folder);
