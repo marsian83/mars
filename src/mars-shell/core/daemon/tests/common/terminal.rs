@@ -106,6 +106,7 @@ impl Desk {
                 ("MARS_SYSROOT", root.to_str().unwrap()),
                 ("PATH", &path),
                 ("SHELL", "/usr/bin/bash"),
+                ("ZDOTDIR", ""),
             ],
         )
     }
@@ -128,6 +129,12 @@ impl Desk {
     #[must_use]
     pub fn read(&self, file: &str) -> Option<String> {
         fs::read_to_string(self.path(file)).ok()
+    }
+
+    #[must_use]
+    pub fn zsh_line(&self) -> String {
+        let setup = self.path("prefix/share/mars/zsh/zshrc");
+        format!("source {}", setup.display())
     }
 
     #[must_use]

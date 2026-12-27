@@ -3,9 +3,9 @@ use std::str::CharIndices;
 
 const ESCAPABLE_IN_DOUBLE_QUOTES: [char; 4] = ['"', '\\', '$', '`'];
 
-pub(super) struct ShellLine<'line> {
-    pub(super) code: &'line str,
-    pub(super) commands: Vec<Vec<String>>,
+pub struct ShellLine<'line> {
+    pub code: &'line str,
+    pub commands: Vec<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -38,7 +38,8 @@ impl Words {
     }
 }
 
-pub(super) fn parsed(line: &str) -> ShellLine<'_> {
+#[must_use]
+pub fn parsed(line: &str) -> ShellLine<'_> {
     let mut words = Words::default();
     let mut chars = line.char_indices();
     let mut code = line;

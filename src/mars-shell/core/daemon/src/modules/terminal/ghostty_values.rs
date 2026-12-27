@@ -24,8 +24,8 @@ pub(super) async fn without_our_file(our_file: &Path) -> Option<Values> {
     let mut defaults = Command::new(GHOSTTY);
     defaults.args([SHOW_CONFIG, "--default"]);
     let (defaults, own) = tokio::join!(said(defaults), said(without(our_file)));
-    let mut config = defaults?;
-    config.extend(own?);
+    let mut config = settings_in(&defaults?);
+    config.extend(settings_in(&own?));
     Some(values_in(&config))
 }
 
@@ -43,7 +43,13 @@ fn without(our_file: &Path) -> Command {
     hidden
 }
 
-async fn said(mut command: Command) -> Option<HashMap<String, String>> {
+pub(super) async fn shown_config() -> Option<String> {
+    let mut plain = Command::new(GHOSTTY);
+    plain.arg(SHOW_CONFIG);
+    said(plain).await
+}
+
+async fn said(mut command: Command) -> Option<String> {
     command
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -63,7 +69,7 @@ async fn said(mut command: Command) -> Option<HashMap<String, String>> {
             return None;
         }
     };
-    Some(settings_in(&String::from_utf8_lossy(&output.stdout)))
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn settings_in(shown: &str) -> HashMap<String, String> {

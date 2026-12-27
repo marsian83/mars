@@ -73,6 +73,7 @@ Groups come in the order of `GROUPS`, any other after them.
 - A shell's own prompt is the only place that takes text without running it: a terminal's start-up
   input would run a line that holds a newline.
 - Only our zsh setup reads the variable, so `settings.commands` says whether the person's shell is a
-  zsh whose `~/.zshrc` loads it (`zsh`), and the page offers neither typing nor the keys without it.
+  zsh whose `~/.zshrc` surely loads it (`zsh`, `util/zsh_setup.rs`), and the page offers neither
+  typing nor the keys without it.
 - The shell is started through `env`, so Ghostty doesn't see a zsh and leaves out its shell
   integration (finished-command notices, a new tab in the same folder) in that one window.

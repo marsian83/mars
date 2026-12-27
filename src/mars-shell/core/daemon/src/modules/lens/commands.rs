@@ -13,6 +13,7 @@ use super::session::{Lens, Opened, Overlay, Screen, Step, language_name};
 use super::shot::{self, Area};
 use super::translate;
 use crate::mailbox::{Cmd, CmdError};
+use crate::util::xdg;
 
 fn number(args: &Value, key: &str) -> Result<f64, CmdError> {
     args.get(key)
@@ -296,7 +297,7 @@ impl Lens {
             }
             "lens.save" => {
                 let path = acts::save(self.chosen()?).await.map_err(|e| failed(&e))?;
-                let body = acts::tilde(&path);
+                let body = xdg::tilde(&path);
                 self.ctx.hub.tell(
                     "notify",
                     "notify.post",

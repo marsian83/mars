@@ -12,25 +12,22 @@ use crate::mailbox::CmdError;
 use crate::util::accounts;
 use crate::util::atomic_file::{Link, write_atomically};
 use crate::util::xdg;
+use crate::util::zsh_setup::{Loads, loads_our_setup};
 
 const ZSH: &str = "zsh";
-const ZSHRC: &str = ".zshrc";
-const LOADER_OF_OUR_SETUP: &str = "mars/zsh/zshrc";
 const ENV: &str = "/usr/bin/env";
 const TYPED_FILE_VARIABLE: &str = "MARS_TYPED_COMMAND_FILE";
 
 pub(super) async fn zsh_with_our_setup() -> Option<String> {
     let shell = accounts::users_shell().filter(|shell| is_zsh(shell))?;
-    let zshrc = fs::read(xdg::home().join(ZSHRC)).await.ok()?;
-    loads_our_setup(&String::from_utf8_lossy(&zshrc)).then_some(shell)
+    let loads = task::spawn_blocking(|| loads_our_setup(&xdg::home()))
+        .await
+        .expect("reading a file doesn't panic");
+    (loads == Loads::Yes).then_some(shell)
 }
 
 fn is_zsh(shell: &str) -> bool {
     Path::new(shell).file_name().is_some_and(|name| name == ZSH)
-}
-
-fn loads_our_setup(zshrc: &str) -> bool {
-    zshrc.contains(LOADER_OF_OUR_SETUP) || zshrc.contains(TYPED_FILE_VARIABLE)
 }
 
 pub(super) async fn type_in_a_terminal(
@@ -83,18 +80,6 @@ fn terminal_reading(waiting: &Path, shell: &str, asked: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_zshrc_that_loads_marss_setup_types() {
-        assert!(loads_our_setup(
-            "for f in ~/.local/share/mars/dev/share/mars/zsh/zshrc /usr/share/mars/zsh/zshrc; do\n"
-        ));
-        assert!(loads_our_setup(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../../../zsh/.zshrc"
-        ))));
-        assert!(!loads_our_setup("export PATH=$HOME/bin:$PATH\n"));
-    }
 
     #[test]
     fn only_zsh_is_zsh() {

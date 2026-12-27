@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::options;
 
@@ -14,6 +14,15 @@ fn dir(variable: &str, under_home: &str) -> PathBuf {
     env::var_os(variable)
         .filter(|dir| !dir.is_empty())
         .map_or_else(|| home().join(under_home), PathBuf::from)
+}
+
+#[must_use]
+pub fn tilde(path: &Path) -> String {
+    let home = home();
+    match path.strip_prefix(&home) {
+        Ok(rest) if !home.as_os_str().is_empty() => format!("~/{}", rest.display()),
+        _ => path.display().to_string(),
+    }
 }
 
 #[must_use]

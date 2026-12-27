@@ -10,7 +10,11 @@ const GHOSTTY: &str = "ghostty";
 
 pub fn ghostty_file_follows(file: &Path, text: Option<&str>) -> io::Result<()> {
     if placed(file, text)? {
-        util::signal_each_named(GHOSTTY, Signal::USR2);
+        ghostty_reads_its_files();
     }
     Ok(())
+}
+
+pub fn ghostty_reads_its_files() {
+    util::signal_each_named(GHOSTTY, Signal::USR2);
 }

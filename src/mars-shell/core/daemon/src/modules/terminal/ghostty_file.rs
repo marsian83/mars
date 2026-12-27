@@ -4,7 +4,7 @@ use super::choices::Chosen;
 use super::values::{RightClick, TextSize};
 use crate::modules::theme::rendering::theme_dir;
 
-const FILE_NAME: &str = "ghostty-terminal";
+pub(super) const FILE_NAME: &str = "ghostty-terminal";
 const SECONDS_IN_A_MINUTE: u64 = 60;
 
 pub(super) fn path() -> PathBuf {

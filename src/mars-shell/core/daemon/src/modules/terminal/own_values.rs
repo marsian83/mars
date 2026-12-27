@@ -29,6 +29,10 @@ impl OwnValues {
         self.asking = followed.then(ask);
     }
 
+    pub(super) fn ask_again(&mut self) {
+        self.follow(self.are_followed);
+    }
+
     pub(super) fn last(&self) -> Values {
         self.last
     }

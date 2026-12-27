@@ -6,7 +6,7 @@ use crate::modules::theme::settings_file::TerminalSetting;
 use crate::util::atomic_file::placed;
 
 const FILE_NAME: &str = "bash";
-const GHOSTTY_FILE_NAME: &str = "ghostty-bash";
+pub(super) const GHOSTTY_FILE_NAME: &str = "ghostty-bash";
 const GHOSTTY_CONFIG: &str = "bash/ghostty-prompt.conf";
 const BASH_OWN_PROMPT: &str = "bash";
 

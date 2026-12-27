@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::super::shell::Shell;
-use super::shell_line;
-use crate::util::xdg;
+use crate::util::{shell_line, xdg};
 
 const BASH_STOCK_PROMPTS: [&str; 2] = [r"[\u@\h \W]\$ ", r"\s-\v\$ "];
 const BEFORE_AN_ASSIGNMENT: [&str; 9] = [

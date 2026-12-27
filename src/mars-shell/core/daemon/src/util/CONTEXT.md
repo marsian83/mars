@@ -285,6 +285,8 @@ The only reader of `HOME` and `XDG_*`: `home`, `config`, `data`, `state`, `cache
 follow the environment as the core sees it, so a dev core is moved into its scratch dir. The
 `user_state` and `user_cache` pair is the user's own value (`options::user_dir`): use it only
 for what another program of the user's owns (cliphist's history, the inbox's saved state).
+`tilde` writes a path for people to read. `zsh_setup.rs` (does `~/.zshrc` load Mars's setup) and
+`shell_line.rs` (a shell line's commands and words): modules/terminal/CONTEXT.md.
 
 Mars's own installed files (theme data, the settings index, catalogs, scripts, helpers) are
 under `MARS_PREFIX` (default `/usr`), read once, through the `mars-prefix` crate (`core/prefix`):

@@ -11,6 +11,7 @@ use super::shell::Shell;
 use super::values::Values;
 use super::{PROMPTS_TOPIC, TOPIC, at_start, own_prompt};
 use crate::module::Ctx;
+use crate::modules::theme::ghostty_file::ghostty_reads_its_files;
 use crate::modules::theme::schemes;
 use crate::modules::theme::settings_file::TerminalSetting;
 use crate::modules::theme::trial::SettingsFiles;
@@ -48,6 +49,12 @@ impl Page {
         self.state_is_followed = followed;
         self.own_values.follow(followed);
         self.publish_state(ctx).await
+    }
+
+    pub(super) async fn ghostty_loads_more(&mut self) -> Result<(), JoinError> {
+        tokio::task::spawn_blocking(ghostty_reads_its_files).await?;
+        self.own_values.ask_again();
+        Ok(())
     }
 
     pub(super) async fn prompts_followed(

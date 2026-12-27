@@ -3121,7 +3121,7 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   `cursor_blink`, `suggest`, `colour`, `copy_on_select`, `right_click` (`menu`|`paste`),
   `notify`, `notify_after` (10|60|300 s), `ask_before_closing`.
 - The shell is the login shell in the user database (never `$SHELL`), read each time a topic
-  is followed. Both topics are made only while followed.
+  is followed. All three topics are made only while followed.
 - State `terminal.prompts {shell, listed, default, columns, prompts: [{id, last, lines}], own?}`:
   `shell` the program's name; `listed` false for a shell without a list (then `default` is `""`,
   `columns` 0, `prompts` empty). zsh, fish and bash read the repo's `theme/prompts/prompts.json`,
@@ -3139,6 +3139,15 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   here is the person's own Ghostty's (`ghostty +show-config` without our file), Mars's defaults
   when Ghostty can't be asked. Asking takes up to a second, so the state first has the last values
   known, then the new ones.
+- State `terminal.lines {theme, terminal, bash, zsh}`: the lines the person's own files need for
+  Mars's settings to reach them, each `{file, lines: [{text, does}]}` (the file with `~/`) or null:
+  nothing is missing, or core can't tell. `theme` (colours and the code font), `terminal` (the rows
+  of Settings > Terminal) and `bash` (its prompts; null for another login shell) go at the end of
+  the person's own Ghostty config, `zsh` (null for another login shell) at the top of `~/.zshrc`.
+  `does` is `loads_ours`, or for a line that undoes something in the way: `lets_go_of_the_font` (a
+  font set there; with `theme`) or `lets_go_of_the_cursor` (the one Ghostty's prompt draws; with
+  `terminal`). Looked for again as the files change. The state first comes once the first look has
+  ended; later follows start from what was last found.
 - Command `terminal.prompt {id}` → `{}`: picks for the login shell, saved at once (a running
   trial gets it too). No `id` → `bad_request`; an id the shell's list doesn't have →
   `not_found`, nothing written; a fish file in the way that Mars didn't write → `failed`, naming

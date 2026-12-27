@@ -69,14 +69,6 @@ async fn blocking<T: Send + 'static>(
         .map_err(ActError::from)
 }
 
-pub(super) fn tilde(path: &Path) -> String {
-    let home = xdg::home();
-    match path.strip_prefix(&home) {
-        Ok(rest) if !home.as_os_str().is_empty() => format!("~/{}", rest.display()),
-        _ => path.display().to_string(),
-    }
-}
-
 async fn unused_path(folder: &Path, stem: &str) -> PathBuf {
     let mut path = folder.join(format!("{stem}.png"));
     let mut count = 1;
@@ -92,7 +84,7 @@ pub(super) async fn save(picture: Arc<Picture>) -> Result<PathBuf, ActError> {
     let folder = pictures.join(SAVE_FOLDER);
     let stamp = jiff::Zoned::now().strftime("%Y-%m-%d-%H%M%S").to_string();
     let written = |path: &Path, source| ActError::Write {
-        path: tilde(path),
+        path: xdg::tilde(path),
         source,
     };
     fs::create_dir_all(&folder)
@@ -173,7 +165,7 @@ pub(super) async fn image_search_page(picture: Arc<Picture>) -> Result<PathBuf, 
     let now = jiff::Timestamp::now().as_millisecond();
     let path = folder.join(format!("lens-upload-{now}.html"));
     let written = |source| ActError::Write {
-        path: tilde(&path),
+        path: xdg::tilde(&path),
         source,
     };
     let action = format!("{IMAGE_SEARCH_UPLOAD}?hl=en&st={now}");

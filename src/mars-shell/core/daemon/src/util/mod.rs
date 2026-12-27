@@ -65,6 +65,7 @@ pub mod requester;
 pub mod root_socket;
 pub mod saved_prefs;
 pub mod shared_walk;
+pub mod shell_line;
 pub mod shell_words;
 pub mod shown_text;
 pub mod state_file_watch;
@@ -84,6 +85,7 @@ pub mod windows_names;
 pub mod wire_name;
 pub mod wire_path;
 pub mod xdg;
+pub mod zsh_setup;
 
 mod finished;
 mod first_this_login;
