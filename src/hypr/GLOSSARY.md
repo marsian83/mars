@@ -184,6 +184,12 @@ largest gap inside it, and what the key is for until Settings says otherwise (th
 call: Right Ctrl where dictation can't run). `$XDG_STATE_HOME/mars/copilot-key.json`.
 _Avoid_: profile, map
 
+**Key watch**:
+Listening to the keys for the Copilot key and the number pad, which only show themselves when
+pressed (`key-watch.lua`): while Settings shows the keyboard, or, on a machine without a key record,
+for the one press after a dictation.
+_Avoid_: key logger, listener
+
 **Hold back**:
 Keeping a key of the sequence from Hyprland for a few milliseconds, until the rest shows whether
 it is the Copilot key (then it is dropped) or a key of its own (then it goes on, in order).

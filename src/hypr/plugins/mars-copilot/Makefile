@@ -1,7 +1,8 @@
 # Build:     make
 # Install:   make install   (to $(DESTDIR)$(PREFIX)/lib/mars/plugins, PREFIX /usr unless given; safe while loaded)
 # Test:      make test      (the sequence, without Hyprland)
-# Rig test:  make rig-test  (a private headless Hyprland and a scripted keyboard: rig/run)
+# Rig test:  make rig-test  (a private headless Hyprland and a scripted keyboard: rig/run, and
+#                            rig/key-watch for how a machine without a key record learns the key)
 # Rebuild after every Hyprland update; a stale build refuses to load (no crash).
 
 CXX      ?= g++
@@ -41,6 +42,7 @@ rig/fake-keyboard.so: rig/fake_keyboard.cpp $(SHARED) Makefile $(wildcard $(HYPR
 
 rig-test: mars-copilot.so rig/fake-keyboard.so
 	./rig/run
+	./rig/key-watch
 
 install: mars-copilot.so
 	install -C -Dm755 mars-copilot.so $(DEST)/mars-copilot.so

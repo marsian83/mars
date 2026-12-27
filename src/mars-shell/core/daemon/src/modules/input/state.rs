@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::TOPIC;
 use super::catalog::{self, NamedLayout, RULES_LIST};
+use super::copilot_key::CopilotWatch;
 use super::devices::Attached;
 use super::hyprland::{InEffect, Speeds, copilot_key_in_effect};
 use super::keyboard::{AccentKey, Keyboard, SwitchKey};
@@ -12,7 +13,12 @@ use super::swapped::{Swapped, offered};
 use crate::module::Ctx;
 use crate::modules::theme::settings_file::InputSetting;
 
-pub(super) async fn publish(ctx: &Ctx, attached: Option<&Attached>, stored: &InputSetting) {
+pub(super) async fn publish(
+    ctx: &Ctx,
+    attached: Option<&Attached>,
+    stored: &InputSetting,
+    copilot_watch: Option<CopilotWatch>,
+) {
     let (in_effect, speeds, copilot_key) =
         tokio::join!(InEffect::read(), Speeds::read(), copilot_key_in_effect());
     let read = in_effect.and_then(|in_effect| Ok((in_effect, speeds?)));
@@ -34,6 +40,7 @@ pub(super) async fn publish(ctx: &Ctx, attached: Option<&Attached>, stored: &Inp
         "caps": keyboard.caps().key(),
         "accent_key": keyboard.accent().map(AccentKey::key),
         "accent_keys": accent_keys_offered(&keyboard).await,
+        "copilot_watch": copilot_watch.filter(|_| copilot_key.is_null()),
         "copilot_key": copilot_key,
     });
     add(&mut state, feel(&in_effect, speeds));

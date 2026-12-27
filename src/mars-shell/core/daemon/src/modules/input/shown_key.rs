@@ -3,6 +3,7 @@ use serde_json::json;
 use super::copilot_key::CopilotKey;
 
 const COPILOT: &str = "copilot";
+const SLOW_COPILOT: &str = "copilot-slow";
 const NUMBER_PAD: &str = "number-pad";
 const RECORD_VERSION: u32 = 1;
 
@@ -10,6 +11,7 @@ const RECORD_VERSION: u32 = 1;
 pub(super) enum ShownKey {
     NumberPad { keyboard: String },
     Copilot { record: String },
+    SlowCopilot,
 }
 
 impl ShownKey {
@@ -20,6 +22,7 @@ impl ShownKey {
             NUMBER_PAD => Some(ShownKey::NumberPad {
                 keyboard: about.to_string(),
             }),
+            SLOW_COPILOT => Some(ShownKey::SlowCopilot),
             COPILOT => copilot_record(about).map(|record| ShownKey::Copilot { record }),
             _ => None,
         }
@@ -69,6 +72,14 @@ mod tests {
             Some(ShownKey::NumberPad {
                 keyboard: "acme-k8".into()
             })
+        );
+    }
+
+    #[test]
+    fn a_copilot_press_too_slow_for_firmware_makes_no_record() {
+        assert_eq!(
+            ShownKey::heard("copilot-slow acme-k8"),
+            Some(ShownKey::SlowCopilot)
         );
     }
 

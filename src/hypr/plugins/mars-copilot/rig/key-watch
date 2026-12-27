@@ -1,0 +1,206 @@
+#!/bin/bash
+# How a machine without a key record learns its Copilot key (make rig-test runs this too): a private
+# headless Hyprland (../../shared/rig) with a home of its own, the scripted keyboard
+# (fake_keyboard.cpp) and the real Lua files. Each case presses keys and compares what Hyprland told:
+# "start" and "stop" are dictation's, the rest what key-watch.lua says to mars-core.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+RIG=$HERE/../../shared/rig/rig
+export RIG_RT=${RIG_RT:-/tmp/mars-key-watch-$(id -u)}
+SCRATCH=$(mktemp -d)
+export HOME=$SCRATCH/home RIG_WALLPAPER=/nonexistent
+RECORD=$HOME/.local/state/mars/copilot-key.json
+KEY=mars-copilot-test
+failures=0
+read_to=0
+now=1000
+
+mkdir -p "$HOME/.config/mars/theme" "$(dirname "$RECORD")" "$SCRATCH/keyboard"
+echo 'return { fg = "rgb(ffffff)", border_glow = "rgb(ffffff)", border_inactive = "rgb(000000)" }' > "$HOME/.config/mars/theme/hypr.lua"
+cp "$HERE/fake-keyboard.so" "$SCRATCH/keyboard/"
+cp "$HERE/key-watch.lua" "$SCRATCH/keyboard/rig.lua"
+ln -s "$(cd "$HERE/../../../../../hypr/.config/hypr" && pwd)" "$SCRATCH/keyboard/hypr"
+
+h() {
+  local out
+  out=$("$RIG" h eval "$1")
+  if [ "$out" != ok ]; then
+    echo "FAIL eval: $out"
+    failures=$((failures + 1))
+  fi
+}
+# press "CODE+AFTER_MS CODE-AFTER_MS ...": the keys down and up, each so long after the one before
+press() {
+  local step lua=""
+  for step in $1; do
+    [[ $step =~ ^([0-9]+)([+-])([0-9]+)$ ]]
+    now=$((now + BASH_REMATCH[3]))
+    lua+="hl.plugin.mars_copilot_rig.key(${BASH_REMATCH[1]}, $([ "${BASH_REMATCH[2]}" = + ] && echo true || echo false), $now) "
+  done
+  now=$((now + 1000))
+  h "$lua"
+}
+told() {
+  sleep 0.2
+  local all
+  all=$(sed -n 's/^.*custom>>//p' "$("$RIG" dir)/s2.log")
+  echo "$all" | tail -n "+$((read_to + 1))" | sed 's/^ran mars-dictate //; s/^mars-key //' | paste -sd ,
+  return 0
+}
+check() {
+  local got wanted=$2
+  got=$(told)
+  read_to=$(sed -n 's/^.*custom>>//p' "$("$RIG" dir)/s2.log" | wc -l)
+  if [ "$got" = "$wanted" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: told '$got', wanted '$wanted'"
+    failures=$((failures + 1))
+  fi
+}
+is() {
+  h "hl.dispatch(hl.dsp.event(tostring($2)))"
+  check "$1" "$3"
+}
+reload() { "$RIG" h reload >/dev/null; sleep 0.5; }
+settings_open() { h 'mars_run_again("key-watch.lua")'; }
+settings_asks() { h "mars_settings_asks_for_copilot_key($1)"; }
+focus() { h "hl.dispatch(hl.dsp.focus({ window = \"class:$1\" }))"; }
+window() {
+  "$RIG" client "$1" >/dev/null
+  for _ in $(seq 50); do "$RIG" h clients | grep -q "class: $1" && break; sleep 0.1; done
+}
+settings_closed() { h 'if mars_stop_watching_keys then mars_stop_watching_keys() end'; }
+LISTENING='mars_stop_watching_keys ~= nil'
+HELD="125+0 42+1 193+1 193-400 42-1 125-1"
+AT_ONCE="125+0 42+1 193+1 193-1 42-0 125-1"
+SLOW="125+0 42+27 193+27 193-400 42-1 125-1"
+SUPER_BY_HAND="125+0 42+200 193+300 193-100 42-50 125-50"
+SUPER_THEN_THE_KEY="125+0 42+300 193+1 193-400 42-1 125-50"
+SHIFT_THEN_THE_KEY="42+0 125+300 193+1 193-400 125-1 42-50"
+CTRL_AND_THE_KEY="29+0 125+300 42+1 193+1 193-400 42-1 125-1 29-50"
+ALT_AND_THE_KEY="56+0 125+300 42+1 193+1 193-400 42-1 125-1 56-50"
+LEARNED="copilot true 2 125,42,193 $KEY"
+
+trap '"$RIG" stop; rm -rf "$SCRATCH"' EXIT
+"$RIG" start "$SCRATCH/keyboard/fake-keyboard.so" >/dev/null || exit 1
+reload
+
+window com.marslinux.settings
+window another-app
+
+is "nothing listens before the key is used" "$LISTENING" false
+press "20+0 20-50 71+100 71-50"
+check "ordinary keys tell nothing" ""
+
+press "$HELD"
+check "the first press dictates and tells nothing" "start,stop"
+is "then the next one is listened for" "$LISTENING" true
+press "20+0 20-50 71+100 71-50"
+check "ordinary keys and the number pad tell nothing meanwhile" ""
+press "$HELD"
+check "the next press dictates and is learned" "start,$LEARNED,stop"
+is "and nothing listens any more" "$LISTENING" false
+
+reload
+press "$AT_ONCE"
+check "press and release at once: the first press" "start,stop"
+press "$AT_ONCE"
+check "press and release at once: learned as a key that can't be held" "start,copilot false 2 125,42,193 $KEY,stop"
+
+reload
+press "$HELD"
+press "193+0 193-100 42+100 193+50 193-100 42-50"
+check "F23 alone and F23 with Shift are no Copilot key" "start,stop,stop,stop"
+is "and the next one is still listened for" "$LISTENING" true
+press "$SUPER_BY_HAND"
+check "Super held by hand before a real F23 is not learned" "start,stop"
+press "$SUPER_THEN_THE_KEY"
+check "nor is the key pressed with Super held by hand" "start,stop"
+press "$SHIFT_THEN_THE_KEY"
+check "nor with Shift held by hand" "start,stop"
+is "and the next one is still listened for" "$LISTENING" true
+press "$CTRL_AND_THE_KEY"
+check "Ctrl and the key: the dictation typed again, the key learned without Ctrl" "again,$LEARNED,stop"
+is "and nothing listens any more" "$LISTENING" false
+
+reload
+press "$HELD"
+press "$ALT_AND_THE_KEY"
+check "Alt and the key: the Dictation window, the key learned without Alt" "start,stop,ran mars-shell toggle dictation history,$LEARNED,stop"
+press "$HELD"
+is "the next dictation starts it again" "$LISTENING" "start,stop,true"
+press "$SLOW"
+check "54 ms inside the press is not learned" "start,stop"
+is "and ends the listening" "$LISTENING" false
+
+reload
+press "$HELD"
+check "before a reload" "start,stop"
+reload
+is "a config reload ends the listening" "$LISTENING" false
+press "$HELD"
+check "after a reload the first press only dictates" "start,stop"
+press "$HELD"
+check "and the next is learned" "start,$LEARNED,stop"
+
+reload
+press "$HELD"
+h 'rig_ten_minutes_over()'
+is "ten minutes end the listening" "$LISTENING" "start,stop,false"
+press "$HELD"
+check "after them the first press only dictates" "start,stop"
+settings_open
+focus com.marslinux.settings
+is "opening Settings meanwhile ends the ten minutes" "rig_ten_minutes_run()" false
+is "and Settings listens" "$LISTENING" true
+press "$HELD"
+check "Settings on a page that didn't ask: the press dictates and is learned" "start,$LEARNED,stop"
+settings_asks true
+press "$HELD"
+check "Settings on the page that asks: the press is learned, without dictation" "$LEARNED,stop"
+press "$HELD"
+check "Settings: only the first press goes without dictation" "start,$LEARNED,stop"
+settings_asks true
+settings_asks false
+press "$HELD"
+check "Settings on another page again: the press dictates" "start,$LEARNED,stop"
+press "71+0 71-50"
+check "Settings: the number pad tells" "number-pad $KEY"
+settings_closed
+is "Settings closed: nothing listens" "$LISTENING" false
+
+reload
+settings_open
+settings_asks true
+focus another-app
+press "$HELD"
+check "Settings open behind another app: the press dictates and is learned" "start,$LEARNED,stop"
+focus com.marslinux.settings
+press "$SUPER_BY_HAND"
+check "Settings: a real F23 with Super held by hand tells nothing and dictates" "start,stop"
+press "$SUPER_THEN_THE_KEY"
+check "Settings: nor does the key with Super held by hand" "start,stop"
+press "$SHIFT_THEN_THE_KEY"
+check "Settings: nor with Shift held by hand" "start,stop"
+press "$SLOW"
+check "Settings: 54 ms inside the press is told as too slow" "copilot-slow $KEY,stop"
+press "193+0 193-100 42+100 193+50 193-100 42-50"
+check "Settings: F23 alone and with Shift tell nothing" "stop,stop"
+press "$HELD"
+check "Settings: a quick press after them is learned" "start,$LEARNED,stop"
+settings_closed
+
+echo "{\"version\":1,\"device\":\"$KEY\",\"press\":[125,42,193],\"holds\":true,\"burst_ms\":2}" > "$RECORD"
+h 'mars_run_again("copilot-key.lua")'
+press "$HELD"
+check "with a record the press only dictates" "start,stop"
+is "and starts no listening" "$LISTENING" false
+settings_open
+settings_asks true
+press "$HELD"
+check "with a record it dictates with Settings open too" "start,$LEARNED,stop"
+settings_closed
+
+echo "$failures failed"
+[ "$failures" = 0 ]

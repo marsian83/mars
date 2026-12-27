@@ -7,6 +7,8 @@ SettingsSubpage {
     required property KeyboardPage page
     readonly property var input: page.input
     readonly property var copilot: input.copilot_key ?? null
+    readonly property string copilotWatch: input.copilot_watch ?? ""
+    readonly property bool copilotTooSlow: copilotWatch === "too_slow"
     readonly property var dictation: dictationTopic.data
     readonly property bool dictationSupported: dictation.state !== "unsupported"
     readonly property var copilotChoices: [["Dictation", "dictation"], ["Right Ctrl", "right_ctrl"], ["Super", "super"], ["Super + Shift", "super_shift"]]
@@ -22,7 +24,7 @@ SettingsSubpage {
     }
     function copilotNote(): string {
         const wanted = copilotChoices.find(option => option[1] === copilot.wanted)?.[0] ?? ""
-        const meanwhile = dictationSupported ? "Until then the key dictates." : "Until then the key does nothing."
+        const meanwhile = dictationSupported ? "Until then the key dictates." : "Until then the key opens the Dictation window."
         if (copilot.choice !== copilot.wanted)
             return copilot.installed ? `The key couldn't be set up as ${wanted}. ${meanwhile}`
                                      : `${wanted} needs the mars-copilot plugin, which isn't loaded in Hyprland. ${meanwhile}`
@@ -35,7 +37,14 @@ SettingsSubpage {
         return ""
     }
 
-    Topic { id: dictationTopic; name: more.copilot ? "dictate.setup" : "" }
+    function unchangeableNote(): string {
+        return dictationSupported ? "This key can't be changed, so it stays on Dictation"
+                                  : "This key can't be changed. It opens the Dictation window, but dictation can't run on this computer."
+    }
+
+    Topic { id: dictationTopic; name: more.copilot || more.copilotTooSlow ? "dictate.setup" : "" }
+
+    Topic { name: more.visible && more.copilotWatch === "listening" ? "input.copilot_press" : "" }
 
     SettingsGroup {
         SettingsRow {
@@ -46,6 +55,11 @@ SettingsSubpage {
             pickOptions: more.copilot ? more.copilotOptions() : []
             pickChosen: more.copilot ? more.copilot.wanted : ""
             onPickMade: key => more.page.set({ copilot_key: key }, null)
+        }
+        SettingsRow {
+            visible: more.copilotWatch !== ""
+            title: "Copilot key"
+            sub: more.copilotTooSlow ? more.unchangeableNote() : "If your keyboard has one, press it to choose what it does"
         }
         SettingsRow {
             title: "Accent key"

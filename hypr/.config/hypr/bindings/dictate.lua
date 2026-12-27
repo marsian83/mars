@@ -9,12 +9,26 @@
 -- bindings/media.lua) stays apart by its missing Super+Shift. Settings > Shortcuts lists these
 -- and keeps them as they are. When Settings gives the key to Right Ctrl, Super or Super+Shift, they
 -- step aside; copilot-key.lua runs this again after every change.
+-- Without a key record, using the key is also how Mars learns it. One press can't tell: Super and
+-- Shift are down by the time a bind runs, and when they went down is what sets the key apart from a
+-- hand on Super. So a press has the next one listened to (key-watch.lua), and mars-core then writes
+-- the record.
 local exec = hl.dsp.exec_cmd
 local IDS = { "dictation.hold", "dictation.again", "dictation.learn", "dictation.window" }
 
+local function start_and_learn_the_key()
+    if mars_settings_takes_copilot_key and mars_settings_takes_copilot_key() then
+        return
+    end
+    hl.dispatch(exec("mars-dictate start"))
+    if not mars_stop_watching_keys then
+        loadfile(mars_hypr_dir .. "key-watch.lua")("next")
+    end
+end
+
 function mars_bind_dictation()
     local key = mars_copilot_key
-        or { combo = "SUPER + SHIFT + code:201", trigger = "code:201", holds = true, choice = "dictation" }
+        or { recorded = true, combo = "SUPER + SHIFT + code:201", trigger = "code:201", holds = true, choice = "dictation" }
     if mars_dictation_stop then
         mars_dictation_stop:remove()
         mars_dictation_stop = nil
@@ -27,7 +41,8 @@ function mars_bind_dictation()
     end
     mars_bind_group("Dictation")
     if key.holds then
-        hl.bind(key.combo, exec("mars-dictate start"), { id = "dictation.hold", description = "Dictate (hold)", demo = "dictate" })
+        local start = key.recorded and exec("mars-dictate start") or start_and_learn_the_key
+        hl.bind(key.combo, start, { id = "dictation.hold", description = "Dictate (hold)", demo = "dictate" })
         -- The release must always arrive, or it keeps listening after the key is up. transparent:
         -- pressing any other key while holding this one "shadows" its binds (Hyprland's way of
         -- stopping a held key's binds once it's part of a combo), and a shadowed release never

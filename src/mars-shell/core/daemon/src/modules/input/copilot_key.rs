@@ -78,6 +78,13 @@ impl CopilotKey {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub(super) enum CopilotWatch {
+    Listening,
+    TooSlow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) enum CopilotChoice {
     Dictation,
     RightCtrl,

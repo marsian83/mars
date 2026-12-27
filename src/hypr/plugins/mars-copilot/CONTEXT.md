@@ -15,7 +15,7 @@ section of `src/hypr/GLOSSARY.md` (Copilot key, key record, hold back, one-shot)
 | `api.hpp/.cpp` | `hl.plugin.mars_copilot.set{...}` and `status()` |
 | `main.cpp` | `PLUGIN_*`, `disableAfterError` |
 | `test/sequence_test.cpp` | `make test`: each choice on a holding and a non-holding key, flushes, one-shots, stop |
-| `rig/` | `make rig-test`: `fake_keyboard.cpp` (a test plugin: an `Aquamarine::IKeyboard` named `mars-copilot-test` given to `CInputManager::newKeyboard`, keys sent from Lua, a log of what Hyprland went on with) and `run` (cases through `../shared/rig`) |
+| `rig/` | `make rig-test`: `fake_keyboard.cpp` (a test plugin: an `Aquamarine::IKeyboard` named `mars-copilot-test` given to `CInputManager::newKeyboard`, keys sent from Lua, a log of what Hyprland went on with), `run` (cases through `../shared/rig`) and `key-watch` (how a machine without a key record learns the key: the real Lua files, `key-watch.lua` their config) |
 
 Lua side: `hypr/.config/hypr/copilot-key.lua` reads the key record and the choice and calls
 `set`; `bindings/dictate.lua` binds dictation to the sequence only while the choice is dictation.
@@ -111,7 +111,8 @@ on a machine of ours:
   key: a lost Shift is better than a stuck one.
 - Firmware that sends the sequence's releases just before any other key's press (seen on an HP) can't
   be combined with a key while held, whatever the choice. Its log has 54 ms inside the sequence, more
-  than `key-watch.lua` takes for one press, so Settings makes no key record there.
+  than `key-watch.lua` takes for one press, so Settings makes no key record there and says that the
+  key can't be changed.
 - A burst split by a stall or a click goes on as the hand's Super and Shift, and its trigger still
   counts. With Right Ctrl on that ASUS, Left Shift let go during such a hold can leave Super down
   until its next release: nothing tells the firmware's Super from the hand's there.

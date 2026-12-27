@@ -23,6 +23,7 @@ pub use copilot_key::CopilotKey;
 pub use keyboard::layout_switch_combos;
 
 const TOPIC: &str = "input";
+const COPILOT_PRESS: &str = "input.copilot_press";
 pub const MODULE: &str = "input";
 pub const HYPRLAND_RELOADED: &str = "input.hyprland_reloaded";
 pub const LAYOUT_SWITCHED: &str = "input.layout_switched";
@@ -36,7 +37,10 @@ impl Module for Input {
     }
 
     fn topics(&self) -> Vec<(String, Kind)> {
-        vec![(TOPIC.into(), Kind::State)]
+        vec![
+            (TOPIC.into(), Kind::State),
+            (COPILOT_PRESS.into(), Kind::State),
+        ]
     }
 
     fn latest_key(&self, _verb: &str, _args: &Value) -> Option<String> {

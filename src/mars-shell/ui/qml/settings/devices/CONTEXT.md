@@ -191,12 +191,19 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
   Hyprland). It shows `wanted`, what was asked, not `choice`, what the key does now: when they
   differ (mars-copilot not loaded, or it refused the key) the sub line says why, in the words
   Pointer uses for a missing plugin, and what the key does meanwhile: copilot-key.lua leaves it
-  on dictation's binds, which do nothing where dictation is `unsupported`. Dictation is left out
+  on dictation's binds, which open the Dictation window where dictation is `unsupported` (its service never
+  runs there, and mars-dictate opens the window then). Dictation is left out
   of the choices while `dictate.setup` is `unsupported`, unless it is the one asked (then its
   `message` is the sub line): pick menus have no disabled choice with a reason. On a key that
   holds, Right Ctrl and Super say how to add Shift: the firmware holds Left Shift down itself, so
   the hand's press of it never arrives (mars-copilot's CONTEXT.md). `dictate.setup` is followed only while the
   row can show.
+- "Copilot key" stands in its place while the topic has `copilot_watch`: there is no key record and
+  the page can hear keys. It shows on keyboards without the key too (nothing can tell them apart), and
+  says so. A press makes the record and the row above takes over; after one too slow for a record
+  ("too_slow") it says what the key goes on doing. While the row asks for a press the page follows
+  `input.copilot_press`, so that press starts no dictation; anywhere else in Settings it does. A Copilot key that doesn't send F23 with
+  Super is never heard: the line stays as it is.
 - `TouchpadRows` shows only while the topic's `has_touchpad`, `MouseRows` only while a mouse is
   connected (`has_mouse`); "Right-click by pressing" only for a `clickpad`, a touchpad with real
   buttons has a right one.

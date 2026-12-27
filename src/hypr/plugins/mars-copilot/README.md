@@ -73,7 +73,7 @@ without the key, or with it on Dictation, never loads it.
 ```sh
 make install     # $(PREFIX)/lib/mars/plugins/mars-copilot.so (PREFIX /usr unless given); mars-hypr-plugins does this on setup
 make test        # the sequence, without Hyprland (test/sequence_test.cpp)
-make rig-test    # a private headless Hyprland and a scripted keyboard (rig/run)
+make rig-test    # a private headless Hyprland and a scripted keyboard (rig/run, rig/key-watch)
 ```
 
 To remove: unload it and delete this folder. `copilot-key.lua` finds no `mars-copilot.so` and

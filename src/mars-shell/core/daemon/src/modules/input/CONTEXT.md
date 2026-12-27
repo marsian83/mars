@@ -56,7 +56,17 @@ Settings > Keyboard & Mouse (core/INTERFACE.md 3.1i2). Facts the code can't show
   Hyprland and tells of those two keys alone (`custom>>mars-key ...`, passed on by the hypr module
   as `input.key_shown`); nothing else typed leaves Hyprland. A config reload drops the watch, so
   it is started again then. A number pad pressed on a built-in keyboard is remembered
-  (`number_pad`); a Copilot key without a record gets one.
+  (`number_pad`); a Copilot key without a record gets one. The
+  firmware sends Super, Shift and F23 within 30 ms. Up to 120 ms is slow firmware (an HP takes 54):
+  no record, and `copilot_watch` says "too_slow". Super or Shift held for longer is a hand, and tells
+  nothing: the kernel drops the firmware's own press of a key that is already down, so a record made
+  then would lack it. Ctrl and Alt are no part of the key and are left out.
+- The dictation bind lets a press go to Settings instead only while `input.copilot_press` is followed
+  (`mars_settings_asks_for_copilot_key`, told again with every new watch). The page that asks for the
+  press follows it, so the key dictates as always in every other place, Settings' other pages too.
+- A Copilot key is also learned with nobody following the topic: without a record the dictation bind
+  has key-watch.lua listen for the next press (`run with "next"`, ten minutes at most). Core only
+  gets the same event, and writes a record only when there is none.
 - Hyprland switches layouts on the keyboard that was pressed only. `shared_layout.rs` keeps the
   others on the same one: on `activelayout` (the hypr module's `input.layout_switched`) and when a
   keyboard arrives. A switch by hand is one keyboard's index differing from the last one seen on

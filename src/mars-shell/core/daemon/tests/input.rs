@@ -361,6 +361,85 @@ fn keys_that_show_themselves_are_kept_and_listened_for_only_while_followed() {
 }
 
 #[test]
+fn a_copilot_key_nobody_recorded_is_asked_for_and_a_slow_press_is_answered() {
+    let run = scratch("copilot");
+    let events = event_socket(&run);
+    let hyprland = Hyprland::start(&run);
+    let core = core_with(&run, "hypr,input");
+    let (mut events, _) = events.accept().unwrap();
+    let mut page = followed(&core);
+    let watch = |state: &str| snap(&core.socket(), "input")["copilot_watch"] == json!(state);
+    eventually(SHOWS_WITHIN, || watch("listening"));
+    writeln!(events, "custom>>mars-key copilot-slow acme-desk").unwrap();
+    eventually(SHOWS_WITHIN, || watch("too_slow"));
+    let record = core.dir.join("state/mars/copilot-key.json");
+    assert!(!record.exists());
+    let stop = "eval if mars_stop_watching_keys then mars_stop_watching_keys() end";
+    hyprland.asked.lock().unwrap().clear();
+    page.unsub(&["input"]).unwrap();
+    eventually(SHOWS_WITHIN, || hyprland.was_asked(stop));
+    page.sub(&["input"]).unwrap().unwrap();
+    eventually(SHOWS_WITHIN, || watch("listening"));
+}
+
+#[test]
+fn a_press_is_settings_own_only_while_its_page_asks_for_one() {
+    let run = scratch("asks");
+    let events = event_socket(&run);
+    let hyprland = Hyprland::start(&run);
+    let core = core_with(&run, "hypr,input");
+    let (mut events, _) = events.accept().unwrap();
+    let asks = |asks: bool| {
+        let verb = "mars_settings_asks_for_copilot_key";
+        hyprland.was_asked(&format!("eval if {verb} then {verb}({asks}) end"))
+    };
+    let mut page = followed(&core);
+    let listening = || snap(&core.socket(), "input")["copilot_watch"] == json!("listening");
+    eventually(SHOWS_WITHIN, listening);
+    assert!(!asks(true));
+    page.sub(&["input.copilot_press"]).unwrap().unwrap();
+    eventually(SHOWS_WITHIN, || asks(true));
+    hyprland.asked.lock().unwrap().clear();
+    writeln!(events, "configreloaded>>").unwrap();
+    eventually(SHOWS_WITHIN, || asks(true));
+    page.unsub(&["input.copilot_press"]).unwrap();
+    eventually(SHOWS_WITHIN, || asks(false));
+}
+
+#[test]
+fn a_copilot_key_is_recorded_with_nobody_following_and_never_over_a_record() {
+    let run = scratch("learned");
+    attach(&run, &[BUILT_IN_KEYBOARD]);
+    let events = event_socket(&run);
+    let hyprland = Hyprland::start(&run);
+    let core = core_with(&run, "hypr,input");
+    let (mut events, _) = events.accept().unwrap();
+    let record = core.dir.join("state/mars/copilot-key.json");
+    writeln!(
+        events,
+        "custom>>mars-key copilot true 3 125,42,193 acme-desk"
+    )
+    .unwrap();
+    eventually(SHOWS_WITHIN, || {
+        hyprland.was_asked("eval mars_run_again([[copilot-key.lua]])")
+    });
+    let kept = fs::read_to_string(&record).unwrap();
+    assert!(kept.contains("acme-desk"), "{kept}");
+    writeln!(
+        events,
+        "custom>>mars-key copilot false 9 125,42,193 acme-other"
+    )
+    .unwrap();
+    let built_in = "at-translated-set-2-keyboard";
+    writeln!(events, "custom>>mars-key number-pad {built_in}").unwrap();
+    let _page = followed(&core);
+    eventually(SHOWS_WITHIN, || {
+        snap(&core.socket(), "input")["number_pad"] == json!(true)
+    });
+    assert_eq!(fs::read_to_string(&record).unwrap(), kept);
+}
+
+#[test]
 fn switching_the_layout_switches_every_keyboard() {
     let run = scratch("layouts");
     attach(&run, &[BUILT_IN_KEYBOARD, DESK_KEYBOARD]);

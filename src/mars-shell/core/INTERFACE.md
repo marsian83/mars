@@ -1149,7 +1149,7 @@ Glyphs are sent as Nerd Font code points.
   right_click_corner: b?, accent_key: s?, accent_keys: [s], num_lock: b?, number_pad: b,
   keyboards: [{key, name, built_in: b, swapped: b}], has_touchpad: b?, clickpad: b?, has_mouse: b?,
   copilot_key: {choice, default, wanted, holds: b,
-  installed: b, rewrites: b}?}`: what Hyprland
+  installed: b, rewrites: b}?, copilot_watch: s?}`: what Hyprland
   has (`getoption`, asked while followed: at follow, after each `input.set`, after each config
   load and about a second after a device comes or goes), so null when it can't be asked. `layouts` in Hyprland's order (the first is the one in use at login),
   named from `/usr/share/X11/xkb/rules/base.lst` (a variant missing there takes its layout's name,
@@ -1168,6 +1168,11 @@ Glyphs are sent as Nerd Font code points.
   (dictation when missing or unknown), `holds` the record's, `installed` whether mars-copilot is
   loaded. `choice` and `wanted` differ while mars-copilot isn't loaded or refused the key: the key
   stays on dictation's binds meanwhile. `rewrites`: mars-copilot's `status().rewriting`.
+  `copilot_watch`, only without a key record: "listening" while a press of the Copilot key would be
+  heard and make one, "too_slow" after a press too slow for one; null when keys can't be heard.
+- Topic `input.copilot_press` (state, never has a value): following it is asking for that press. While
+  it is followed and Settings is the active window, the next press of the key makes its key record
+  without starting a dictation; the one after it dictates again.
 - Command `input.set {layouts?: [{layout, variant?}], switch_with?: s, caps?: s, repeat_rate?: i,
   repeat_delay?: i, sensitivity?: f, natural_scroll_mouse?: b, natural_scroll_touchpad?: b,
   tap_to_click?: b, scroll_speed?: f, copilot_key?: s, accent_key?: s, num_lock?: b,

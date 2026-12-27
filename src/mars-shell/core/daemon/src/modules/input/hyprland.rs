@@ -15,6 +15,10 @@ const TOUCHPADS_FILE: &str = "touchpad-feel.lua";
 const COPILOT_KEY_FILE: &str = "copilot-key.lua";
 const KEY_WATCH_FILE: &str = "key-watch.lua";
 const STOP_WATCHING_KEYS: &str = "if mars_stop_watching_keys then mars_stop_watching_keys() end";
+const SETTINGS_ASKS: &str = "if mars_settings_asks_for_copilot_key then \
+    mars_settings_asks_for_copilot_key(true) end";
+const SETTINGS_ASKS_NO_MORE: &str = "if mars_settings_asks_for_copilot_key then \
+    mars_settings_asks_for_copilot_key(false) end";
 const SPEEDS: &str = "local from = mars_input_defaults \
     return table.concat({ tostring(from.sensitivity), tostring(from.scroll_speed), \
     tostring(from.mouse_scroll_speed), tostring(mars_touchpad_sensitivity) }, ' ')";
@@ -264,6 +268,15 @@ pub(super) async fn stop_watching_keys() -> io::Result<()> {
     socket::lua(LuaVerb::Eval, STOP_WATCHING_KEYS)
         .await
         .map(drop)
+}
+
+pub(super) async fn settings_asks_for_copilot_key(asks: bool) -> io::Result<()> {
+    let said = if asks {
+        SETTINGS_ASKS
+    } else {
+        SETTINGS_ASKS_NO_MORE
+    };
+    socket::lua(LuaVerb::Eval, said).await.map(drop)
 }
 
 pub(super) async fn copilot_key_in_effect() -> Value {
