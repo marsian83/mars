@@ -87,6 +87,17 @@ DarkStage {
         })
     }
 
+    function askDelete(button: Item): void {
+        const asked = { service: person.service, chat: "status@broadcast", message: post.id, everyone: true }
+        const wasPaused = paused
+        setPaused(true)
+        deleteMenu.confirmWithAnswer(button, "Delete", "Delete this post?", confirmed => {
+            setPaused(wasPaused)
+            if (confirmed)
+                Core.call("inbox.delete", asked, Core.logged("inbox: delete"))
+        })
+    }
+
     Binding {
         target: postViewer
         property: "progress"
@@ -204,7 +215,7 @@ DarkStage {
                 spacing: Tokens.chatTailGap
                 PillButton { text: "Seen by …"; glyph: Tokens.glyphSeen }
                 PillButton { text: "Add"; glyph: Tokens.glyphPlus; onClicked: { postViewer.close(); postViewer.addAsked() } }
-                PillButton { id: deleteButton; glyph: Tokens.glyphDelete; tip: "Delete this post"; onClicked: deleteMenu.confirm(deleteButton, "Delete", "Delete this post?", () => Core.call("inbox.delete", { service: postViewer.person.service, chat: "status@broadcast", message: postViewer.post.id, everyone: true }, Core.logged("inbox: delete"))) }
+                PillButton { id: deleteButton; glyph: Tokens.glyphDelete; tip: "Delete this post"; onClicked: postViewer.askDelete(deleteButton) }
             }
             Txt {
                 anchors.horizontalCenter: parent.horizontalCenter
