@@ -1,4 +1,4 @@
-// A scripted virtual pointer for the rig: stdin lines move it, press and release the left button, wait and glide (README.md).
+// A scripted virtual pointer for the rig: stdin lines move it, press and release the left button, wait, glide and scroll (README.md).
 #define _POSIX_C_SOURCE 200809L
 #include <linux/input-event-codes.h>
 #include <stdio.h>
@@ -82,9 +82,40 @@ static void nudge(double dx, double dy, double ms, int steps) {
     }
 }
 
+// Fingers on a touchpad, then lifted: the last event is the stop that a wheel never sends. The
+// source goes after the axis, as Hyprland starts a new event at each axis.
+static void scroll(double dy, double ms, int steps, int lift) {
+    if (steps < 1)
+        steps = 1;
+    for (int i = 0; i < steps; i++) {
+        zwlr_virtual_pointer_v1_axis(pointer, nowMs(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_double(dy / steps));
+        zwlr_virtual_pointer_v1_axis_source(pointer, WL_POINTER_AXIS_SOURCE_FINGER);
+        zwlr_virtual_pointer_v1_frame(pointer);
+        wl_display_flush(display);
+        sleepMs(ms / steps);
+    }
+    if (!lift)
+        return;
+    zwlr_virtual_pointer_v1_axis_source(pointer, WL_POINTER_AXIS_SOURCE_FINGER);
+    zwlr_virtual_pointer_v1_axis_stop(pointer, nowMs(), WL_POINTER_AXIS_VERTICAL_SCROLL);
+    zwlr_virtual_pointer_v1_frame(pointer);
+    wl_display_flush(display);
+}
+
+static void turnWheel(int notches) {
+    const int way = notches < 0 ? -1 : 1;
+    for (int i = 0; i != notches; i += way) {
+        zwlr_virtual_pointer_v1_axis_source(pointer, WL_POINTER_AXIS_SOURCE_WHEEL);
+        zwlr_virtual_pointer_v1_axis_discrete(pointer, nowMs(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(15 * way), way);
+        zwlr_virtual_pointer_v1_frame(pointer);
+        wl_display_flush(display);
+        sleepMs(30);
+    }
+}
+
 static void run(const char* line) {
     double x, y, ms;
-    int    steps;
+    int    steps, lift;
     if (sscanf(line, "a %lf %lf", &x, &y) == 2)
         moveTo(x, y);
     else if (line[0] == 'd' || line[0] == 'u')
@@ -95,6 +126,10 @@ static void run(const char* line) {
         glide(x, y, ms, steps);
     else if (sscanf(line, "r %lf %lf %lf %d", &x, &y, &ms, &steps) == 4)
         nudge(x, y, ms, steps);
+    else if (sscanf(line, "f %lf %lf %d %d", &y, &ms, &steps, &lift) == 4)
+        scroll(y, ms, steps, lift);
+    else if (sscanf(line, "w %d", &steps) == 1)
+        turnWheel(steps);
     else if (line[0] != '\n' && line[0] != '#')
         fprintf(stderr, "vptr: unknown line: %s", line);
 }
