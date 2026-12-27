@@ -14,7 +14,7 @@ RowGroup {
     onMoved: row => {
         if (!side.holds(scroll, row))
             return
-        scroll.reveal(row, true)
+        scroll.reveal(row, false)
     }
 
     ScrollBox {
