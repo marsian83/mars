@@ -136,6 +136,9 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
   `sub` (or `empty`/`caption`). `ListOrSegmented` shows `choices` as a `ChoiceList` under a
   `Header` (`label`) while `listed`, else as a `Segmented` strip; it fills `room` as a list and
   fits its strip within it.
+- `MissingLines` says what needs a line in a file of the person's own (`needing`, `where`, `ending`) and
+  gives the lines as one block with a copy button, and says under it which of them undoes something the
+  person set; `missing` is a `{file, lines}` of `terminal.lines`, nothing shows at null.
 - `AppPickList` is the app picker of Settings' add dialogs: search, list, and one line for
   "none" or a failure (`failure`, the owner's too). `load(verb)` asks core afresh and drops an
   earlier load's late answer.

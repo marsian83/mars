@@ -17,6 +17,9 @@ The Look & Feel and Desktop pages, apart from most of Theme (`../CONTEXT.md`). W
 - Text size, cursor, copying, the command notices and bash's prompts work only in Ghostty. When the
   default terminal (`handlers.defaults`, role `terminal`) is another, they are hidden and the
   preview draws Ghostty's defaults; with bash the prompt list and preview go too.
+- Rows that would change nothing are left out: with a Ghostty or zsh file of one's own that doesn't
+  load Mars's (`terminal.lines`), `MissingLines` stands in their place with the exact line to add.
+  Theme and Fonts show theirs beside what the line brings.
 - `TerminalPreview` sits in the page's `aside` over room the `head` keeps, so it stays put while
   the Prompt subpage slides under it (`SettingsSubpage.headRoom`). Its height is fixed, so nothing
   below moves with the text size or a recording's length: it shows the last rows, as a terminal

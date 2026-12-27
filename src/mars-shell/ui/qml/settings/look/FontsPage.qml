@@ -17,6 +17,7 @@ SettingsPage {
 
     Topic { id: catalogTopic; name: "fonts.catalog" }
     Topic { id: fontsTopic; name: "fonts" }
+    Topic { id: linesTopic; name: "terminal.lines" }
 
     component FontGroup: SettingsGroup {
         id: group
@@ -139,6 +140,13 @@ SettingsPage {
         letters: "Aa Gg Jj Qq Rr   0123456789   & ? !"
     }
     Header { text: "Code"; above: Tokens.groupGap; busy: codeGroup.elsewhereBusy }
+    MissingLines {
+        needing: "Ghostty needs"
+        missing: linesTopic.data.theme
+        ending: " to follow your theme and code font"
+        topPadding: 0
+        bottomPadding: Tokens.pad
+    }
     FontGroup {
         id: codeGroup
         kind: "code"

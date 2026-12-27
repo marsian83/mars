@@ -47,6 +47,7 @@ SettingsPage {
     InFlight { id: tryingPicture }
     Topic { id: wallpaperTopic; name: "wallpaper" }
     Topic { id: depthTopic; name: "depth" }
+    Topic { id: linesTopic; name: "terminal.lines" }
 
     head: PreviewSection {
         id: preview
@@ -87,6 +88,11 @@ SettingsPage {
     }
 
     AppLookGroup { host: page }
+    MissingLines {
+        needing: "Ghostty needs"
+        missing: linesTopic.data.theme
+        ending: " to follow your theme and code font"
+    }
 
     Header { text: "Wallpaper"; above: Tokens.groupGap }
     SettingsGroup {

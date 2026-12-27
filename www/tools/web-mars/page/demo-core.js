@@ -148,6 +148,7 @@
     const TERMINAL = { shell: 'zsh', text_size: 'default', cursor: 'block', cursor_blink: false, suggest: true, colour: true,
       copy_on_select: false, right_click: 'menu', notify: true, notify_after: 10, ask_before_closing: false };
     topics.set('terminal', { seq: 1, ready: true, data: { ...TERMINAL, ...topics.get('terminal')?.data } });
+    topics.set('terminal.lines', { seq: 1, ready: true, data: { theme: null, terminal: null, bash: null, zsh: null } });
     topics.set('terminal.prompts', { seq: 1, ready: true, data: { shell: 'zsh', listed: true, own: null, ...topics.get('terminal.prompts')?.data } });
 
     const PICTURE = { upscale: 'off', latest_dlss: false, frame_limit: 0, overlay: 'off', graphics_chip: 'dedicated' };

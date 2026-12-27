@@ -10,14 +10,20 @@ SettingsPage {
     readonly property string shell: offered.shell ?? ""
     readonly property var terminalApp: (defaultsTopic.data.roles ?? []).find(role => role.role === "terminal")?.app ?? null
     readonly property bool ghostty: terminalApp === null || terminalApp.id === "com.mitchellh.ghostty.desktop"
-    readonly property bool known: promptsTopic.ready && terminalTopic.ready && defaultsTopic.ready
-    readonly property bool promptsOffered: prompts.length > 0 && (ghostty || shell !== "bash")
+    readonly property bool known: promptsTopic.ready && terminalTopic.ready && linesTopic.ready && defaultsTopic.ready
+    readonly property var missing: linesTopic.data
+    readonly property bool ghosttyFollows: ghostty && !missing.terminal
+    readonly property bool shellFollows: !missing.zsh && (shell !== "bash" || ghostty && !missing.bash)
+    readonly property bool promptsOffered: prompts.length > 0 && shellFollows
     readonly property string shownPromptId: promptPick.shown ?? ""
     readonly property var shownPrompt: prompts.find(prompt => prompt.id === shownPromptId) ?? null
     readonly property bool previewShown: known && promptsOffered && shownPrompt !== null
     readonly property real previewTop: Math.max(headTop, promptPage.bodyTop)
-    readonly property bool typingChoices: shell === "zsh" || shell === "fish"
-    readonly property string drawnCursor: ghostty && ["bar", "underline"].includes(cursorPick.shown) ? cursorPick.shown : "block"
+    readonly property bool typingChoices: shellFollows && (shell === "zsh" || shell === "fish")
+    readonly property bool promptsNeedGhostty: shell === "bash" && !shellFollows
+    readonly property string ghosttyWords: ghosttyFollows ? "Prompts need" : `${promptsNeedGhostty ? "Prompts, text size" : "Text size"}, cursor and copying need`
+    readonly property var ghosttyMissing: ({ file: (missing.terminal ?? missing.bash)?.file ?? "", lines: [...missing.terminal?.lines ?? [], ...missing.bash?.lines ?? []] })
+    readonly property string drawnCursor: ghosttyFollows && ["bar", "underline"].includes(cursorPick.shown) ? cursorPick.shown : "block"
     readonly property bool drawnSuggestions: suggestPick.shown !== false
     readonly property bool drawnColours: shell !== "zsh" || colourPick.shown !== false
 
@@ -58,6 +64,7 @@ SettingsPage {
     Topic { id: promptsTopic; name: "terminal.prompts" }
     Topic { id: terminalTopic; name: "terminal" }
     Topic { id: defaultsTopic; name: "handlers.defaults" }
+    Topic { id: linesTopic; name: "terminal.lines" }
 
     listShown: known
     onPromptsOfferedChanged: if (!promptsOffered) showMain()
@@ -75,9 +82,9 @@ SettingsPage {
         height: implicitHeight
         lines: page.shownPrompt?.lines ?? []
         columns: page.offered.columns ?? 0
-        textSize: page.ghostty ? sizePick.shown ?? "default" : "default"
+        textSize: page.ghosttyFollows ? sizePick.shown ?? "default" : "default"
         cursorShape: page.drawnCursor
-        blinking: page.ghostty && blinkPick.shown === true
+        blinking: page.ghosttyFollows && blinkPick.shown === true
         suggestions: page.drawnSuggestions
         colours: page.drawnColours
     }
@@ -93,7 +100,7 @@ SettingsPage {
         text: `Mars has no prompts for ${page.shell}`
     }
     SettingsGroup {
-        visible: page.promptsOffered || page.ghostty
+        visible: page.promptsOffered || page.ghosttyFollows
         SettingsRow {
             visible: page.promptsOffered
             title: "Prompt"
@@ -103,21 +110,21 @@ SettingsPage {
             onClicked: page.enter("prompt")
         }
         SegmentedRow {
-            visible: page.ghostty
+            visible: page.ghosttyFollows
             title: "Text size"
             choices: [{ key: "small", name: "Small" }, { key: "default", name: "Default" }, { key: "large", name: "Large" }, { key: "larger", name: "Larger" }]
             chosen: sizePick.shown
             act: key => page.choose(sizePick, key, null)
         }
         SegmentedRow {
-            visible: page.ghostty
+            visible: page.ghosttyFollows
             title: "Cursor"
             choices: [{ key: "block", name: "Block" }, { key: "bar", name: "Line" }, { key: "underline", name: "Underline" }]
             chosen: cursorPick.shown
             act: key => page.choose(cursorPick, key, null)
         }
         SwitchRow {
-            visible: page.ghostty
+            visible: page.ghosttyFollows
             title: "Blinking cursor"
             key: blinkPick.key
             values: blinkPick.values
@@ -127,7 +134,17 @@ SettingsPage {
     PageNote {
         visible: !page.ghostty
         topPadding: Tokens.pad
-        text: `${page.shell === "bash" ? "Prompts, text size" : "Text size"}, cursor and copying need Ghostty. Your terminal is ${page.terminalApp?.name ?? ""}.`
+        text: `${page.ghosttyWords} Ghostty. Your terminal is ${page.terminalApp?.name ?? ""}.`
+    }
+    MissingLines {
+        needing: page.ghosttyWords
+        missing: page.ghostty ? page.ghosttyMissing : null
+    }
+    MissingLines {
+        needing: "Prompts, suggestions and coloured commands need"
+        where: "at the top of"
+        ending: ". Mars’s aliases and Oh My Zsh come with it"
+        missing: page.missing.zsh
     }
 
     Header {
@@ -156,11 +173,11 @@ SettingsPage {
     }
 
     Header {
-        visible: page.ghostty
+        visible: page.ghosttyFollows
         text: "Copy and paste"
     }
     SettingsGroup {
-        visible: page.ghostty
+        visible: page.ghosttyFollows
         SwitchRow {
             title: "Copy as soon as you select"
             sub: "Ctrl+C copies too"
@@ -178,11 +195,11 @@ SettingsPage {
     }
 
     Header {
-        visible: page.ghostty
+        visible: page.ghosttyFollows
         text: "While a command runs"
     }
     SettingsGroup {
-        visible: page.ghostty
+        visible: page.ghosttyFollows
         SwitchRow {
             title: "Tell me when a long command ends"
             sub: "A notification, if you’re in another window"

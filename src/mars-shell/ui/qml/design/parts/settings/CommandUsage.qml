@@ -12,7 +12,7 @@ Item {
 
     function shownCode(): string {
         return usage.pieces.map(piece => {
-            const text = Format.escaped(piece.text)
+            const text = Format.escaped(piece.text).replace(/\n/g, "<br>")
             return piece.blank ? `<font color="${Theme.accent}">${text}</font>` : text
         }).join("")
     }
@@ -45,6 +45,7 @@ Item {
             role: "sub"
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
+            visible: text !== ""
             text: example.usage.description
         }
     }
