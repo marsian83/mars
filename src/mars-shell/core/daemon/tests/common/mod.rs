@@ -40,6 +40,7 @@ use rustix::process::Signal;
 pub const SHORT_WAIT: Duration = Duration::from_secs(2);
 pub const LONG_WAIT: Duration = Duration::from_secs(5);
 pub const SAVED_WITHIN: Duration = Duration::from_secs(30);
+pub const GIVES_UP_AFTER: Duration = Duration::from_mins(1);
 const STARTUP_LIMIT: Duration = Duration::from_secs(5);
 const STARTUP_POLL: Duration = Duration::from_millis(10);
 const STOP_LIMIT: Duration = Duration::from_secs(3);
@@ -358,9 +359,20 @@ pub fn die_with_parent(command: &mut Command) {
 }
 
 pub fn logging_script(dir: &Path, name: &str, body: &str) {
+    script(dir, name, &format!("{}\n{body}", logs_call(dir, name)));
+}
+
+pub fn script_logging_when_done(dir: &Path, name: &str, body: &str) {
+    script(dir, name, &format!("{body}\n{}\n", logs_call(dir, name)));
+}
+
+fn logs_call(dir: &Path, name: &str) -> String {
+    format!("echo \"{name} $*\" >> {}/calls", dir.display())
+}
+
+fn script(dir: &Path, name: &str, text: &str) {
     let path = dir.join(name);
-    let logs_call = format!("echo \"{name} $*\" >> {}/calls", dir.display());
-    fs::write(&path, format!("#!/bin/sh\n{logs_call}\n{body}")).unwrap();
+    fs::write(&path, format!("#!/bin/sh\n{text}")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 

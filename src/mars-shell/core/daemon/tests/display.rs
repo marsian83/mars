@@ -15,7 +15,7 @@ use std::process;
 use std::thread;
 use std::time::Duration;
 
-use common::{Core, SHORT_WAIT, eventually, next, snap};
+use common::{Core, GIVES_UP_AFTER, SHORT_WAIT, eventually, next, snap};
 use mars_core_proto::client::Client;
 use mars_core_proto::{FromCore, Role};
 use serde_json::{Value, json};
@@ -438,7 +438,7 @@ fn fake_brightnessctl(bin: &Path, root: &Path) {
          case \"$3:$last\" in intel_backlight:*[!0-9]*) ;; intel_backlight:*) echo $last > {} ;; esac\n",
         file.display()
     );
-    common::logging_script(bin, "brightnessctl", &body);
+    common::script_logging_when_done(bin, "brightnessctl", &body);
 }
 
 fn calls_since(bin: &Path, from: usize) -> Vec<String> {
@@ -484,12 +484,12 @@ fn boost_goes_up_and_back(root: &Path, ui: &mut Client, bin: &Path) {
     ui.call("display.boost", json!({"on": true}))
         .unwrap()
         .unwrap();
-    eventually(SHORT_WAIT, || calls_since(bin, from).len() == 8);
+    eventually(GIVES_UP_AFTER, || calls_since(bin, from).len() == 8);
     assert_eq!(calls_since(bin, from), set_values(&BOOSTED_FROM_100));
     ui.call("display.boost", json!({"on": false}))
         .unwrap()
         .unwrap();
-    eventually(SHORT_WAIT, || calls_since(bin, from).len() == 16);
+    eventually(GIVES_UP_AFTER, || calls_since(bin, from).len() == 16);
     assert_eq!(calls_since(bin, from)[8..], set_values(&BACK_TO_100));
 }
 
@@ -498,7 +498,7 @@ fn boost_leaves_a_brightness_set_meanwhile(root: &Path, ui: &mut Client, bin: &P
     ui.call("display.boost", json!({"on": true}))
         .unwrap()
         .unwrap();
-    eventually(SHORT_WAIT, || calls_since(bin, from).len() == 8);
+    eventually(GIVES_UP_AFTER, || calls_since(bin, from).len() == 8);
     write(&backlight(root).join("brightness"), "250\n");
     ui.call("display.boost", json!({"on": false}))
         .unwrap()
@@ -517,9 +517,9 @@ fn boost_ends_when_the_ui_goes(core: &Core, root: &Path, bin: &Path) {
     ui.call("display.boost", json!({"on": true}))
         .unwrap()
         .unwrap();
-    eventually(SHORT_WAIT, || calls_since(bin, from).len() == 8);
+    eventually(GIVES_UP_AFTER, || calls_since(bin, from).len() == 8);
     drop(ui);
-    eventually(SHORT_WAIT, || calls_since(bin, from).len() == 16);
+    eventually(GIVES_UP_AFTER, || calls_since(bin, from).len() == 16);
     assert_eq!(calls_since(bin, from)[8..], set_values(&BACK_TO_100));
 }
 

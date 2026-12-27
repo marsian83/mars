@@ -53,7 +53,10 @@ programs on the desktop. Units named with `refused` are refused.
 
 `common::next`, `until` and `eventually` take whole seconds (`secs: u64`): every call site passes
 a small literal, and a `Duration` there would only add `Duration::from_secs` to each one. The
-seconds are a limit for a slow machine, not a timing the test checks.
+seconds are a limit for a slow machine, not a timing the test checks. Tests run at the builds' low
+priority, where one program start can take a second: a wait for something that needs several of them
+gets `GIVES_UP_AFTER`. A fake that a test writes behind (`brightnessctl`) logs its call last
+(`script_logging_when_done`), or its own write can still come after the test's.
 
 ## audio.rs
 
