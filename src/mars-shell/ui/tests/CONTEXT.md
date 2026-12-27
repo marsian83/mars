@@ -15,6 +15,10 @@ Checks and measurements.
 - `themecheck.py REPO_ROOT`: mars-theme's `spring_easing` (loaded from the repo's mars-theme)
   against the same reference stepper: the same CSS `linear()` easing for every spring.
 
+- `motion/motioncheck.cpp` (run by `tools/check`): what `Spring` does with Reduce motion on, off, and
+  turned while it moves: how many frames, what it passes, how often it says `settled`. A project of
+  its own with a small `Mars` module: a stand-in `Tokens` and the few parts it looks at.
+
 ## Liquid
 
 - `liquidcheck.cpp`: the liquid's maths (src/motion/liquidmath.cpp, no Qt): untouched it stays

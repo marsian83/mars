@@ -9,10 +9,7 @@ Window {
     title: InstallerWords.windowTitle
     color: Theme.bg
 
-    Component.onCompleted: {
-        Tokens.reducedMotion = Host.reducedMotion
-        Host.watch(app)
-    }
+    Component.onCompleted: Host.watch(app)
 
     InstallerFlow {
         id: installer

@@ -63,6 +63,7 @@ class Spring : public QObject, public QQmlParserStatus, public Animated
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY valueChanged)
     Q_PROPERTY(QPointF feel READ feel WRITE setFeel NOTIFY feelChanged)
     Q_PROPERTY(double precision READ precision WRITE setPrecision NOTIFY precisionChanged)
+    Q_PROPERTY(bool essential MEMBER m_essential NOTIFY essentialChanged)
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
 public:
     explicit Spring(QObject *parent = nullptr);
@@ -93,17 +94,22 @@ Q_SIGNALS:
     void targetChanged();
     void feelChanged();
     void precisionChanged();
+    void essentialChanged();
     void runningChanged();
     void settled();
 
 private:
     void start();
+    bool arrive();
+    bool advanceReduced(double dt);
+    void land();
     bool atRest() const { return m_value == m_target && m_speed == 0; }
 
     double m_value = 0, m_speed = 0, m_target = 0, m_k = 0, m_c = 0;
     double m_precision = motion::kSettledDistance;
     QPointF m_feel;
     bool m_running = false, m_complete = false, m_valueSet = false;
+    bool m_essential = false;
     QPointer<FrameClock> m_clock;
 };
 

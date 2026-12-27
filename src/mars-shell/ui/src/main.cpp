@@ -23,6 +23,7 @@
 #include "shell/keyboardfocus.h"
 #include "shell/measurementswitches.h"
 #include "shell/qmlhotreload.h"
+#include "shell/reducemotion.h"
 #include "shell/shell.h"
 
 Q_IMPORT_QML_PLUGIN(Mars_KitPlugin)
@@ -158,6 +159,7 @@ int main(int argc, char **argv)
     Feels::load();
     Shell::instance()->configure(arguments->shell);
     CoreClient::instance()->start(socket, process.coreRole);
+    followReduceMotion();
     if (servesApplication)
         DesktopApplication::instance()->serve(process.desktopFile);
 

@@ -4,9 +4,17 @@
 #include <cmath>
 #include <numbers>
 
+#include "motion.h"
+
 namespace {
 
 constexpr double kEnvelopeSettledDistance = 1e-3;
+
+bool isFade(QPointF feel)
+{
+    static const QPointF fade = Feels::fade();
+    return feel == fade;
+}
 
 }
 
@@ -134,14 +142,41 @@ void Spring::start()
 
 bool Spring::advance(double dt)
 {
+    if (Motion::reduced())
+        return advanceReduced(dt);
     const bool moving = motion::step(m_value, m_speed, m_target, m_k, m_c, dt, m_precision);
     Q_EMIT valueChanged();
     if (moving)
         return true;
+    return arrive();
+}
+
+bool Spring::arrive()
+{
     m_running = false;
     Q_EMIT runningChanged();
     Q_EMIT settled();
     return m_running;
+}
+
+bool Spring::advanceReduced(double dt)
+{
+    if (isFade(m_feel))
+        motion::step(m_value, m_speed, m_target, m_k, m_c, dt, m_precision);
+    else if (m_essential)
+        motion::approach(m_value, m_speed, m_target, m_feel.x(), dt, m_precision);
+    else
+        land();
+    Q_EMIT valueChanged();
+    if (!m_running || !atRest())
+        return m_running;
+    return arrive();
+}
+
+void Spring::land()
+{
+    m_value = m_target;
+    m_speed = 0;
 }
 
 bool Spring::finish()

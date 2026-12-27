@@ -43,6 +43,27 @@ reference stepper, curve by curve.
 - A `Presence` adds its `FrameTicker` after its springs, so its end rules see the springs'
   values of the same frame (the clock runs items in the order they were added).
 
+## Reduce motion
+
+`Motion.reduced` is the one value, false until core's `accessibility` topic says otherwise
+(`src/shell/reducemotion`, followed once in main() for every window of the process) or the installer
+is started with `--reduced-motion`. C++ asks it; QML reads it as `Tokens.reducedMotion`. It is the
+process's, not an engine's, so the saved look's second engine follows it too.
+
+With it on, a `Spring`:
+- on `Feels.fade` runs as always: that feel means opacity, and a fade is not movement;
+- marked `essential` goes to its target at damping 1 and never past it: for what isn't movement but
+  is drawn on another feel (progress, a tint), and for what the fingers just let go of. A speed
+  that would carry it past is cut to the fastest one that still stops there, `2π / response` times
+  the way left. mars-swipe cuts its own the same way, so the windows and the bar's pill land together;
+- of any other kind is at its target on the next frame.
+
+That one frame is a whole run (`running` true, the value, `running` false, `settled` once), not the
+jump a hidden window makes: what moves a list only while its spring is `running` (`Glide`) still
+moves it, and a target followed by a speed settles once. The frame that shows it is the first one
+drawn after the change, since the clock ticks before the scene is synced. The switch is asked on
+every step, so turning it on ends what is moving on the next frame.
+
 ## Feels
 
 - The numbers live only in `ui/feels.json`, compiled in as `:/feels.json`. `Feels` declares a

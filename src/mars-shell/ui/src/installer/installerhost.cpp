@@ -79,9 +79,8 @@ InstallerHost *InstallerHost::create(QQmlEngine *, QJSEngine *)
 
 InstallerHost::InstallerHost(QObject *parent) : QObject(parent) {}
 
-void InstallerHost::configure(bool reducedMotion)
+void InstallerHost::configure()
 {
-    m_reducedMotion = reducedMotion;
     m_dictationFits = dictationRunsHere();
 }
 

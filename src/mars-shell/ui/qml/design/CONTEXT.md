@@ -111,8 +111,8 @@ in Settings (Sharp, Default, Rounder; INTERFACE 3.1v).
 
 ## Reduced motion
 
-`Tokens.reducedMotion` is the one switch, read only by design components; nothing sets it today
-(core's `theme` topic has no such field). `Tokens.springy(feel)` gives an overshooting feel's
+`Tokens.reducedMotion` is the one switch, read only by design components; it is `Motion.reduced`,
+set from core (src/motion/CONTEXT.md, "Reduce motion"). `Tokens.springy(feel)` gives an overshooting feel's
 damping-1 version while it is on. Presence and Menu then only fade, Pages and SlideStack jump,
 Marquee stops and elides, the rest start at full size or jump.
 

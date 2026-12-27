@@ -134,6 +134,7 @@ set(MARS_UI_SHARED_SOURCES
     src/shell/calculatorupdate.h src/shell/calculatorupdate.cpp
     src/shell/framepacer.h src/shell/framepacer.cpp
     src/shell/sparebuffers.h src/shell/sparebuffers.cpp
+    src/motion/motion.h src/motion/motion.cpp
     src/motion/spring.h src/motion/spring.cpp
     src/motion/frameclock.cpp
     src/motion/frameticker.cpp
@@ -214,6 +215,7 @@ set(MARS_UI_DESKTOP_SOURCES
     src/shell/arguments.h src/shell/arguments.cpp
     src/shell/instancelock.h src/shell/instancelock.cpp
     src/shell/keyboardfocus.h src/shell/keyboardfocus.cpp
+    src/shell/reducemotion.h src/shell/reducemotion.cpp
     src/shell/wayland.cpp
     src/overview/capturesession.h src/overview/capturesession.cpp
     src/overview/captureclient.h src/overview/captureclient.cpp

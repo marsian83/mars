@@ -17,8 +17,8 @@ mars-ui installer [--socket PATH] [--data DIR] [--reduced-motion]
 - `--data` defaults to `/usr/share/mars`, where the packages put Mars's data. The window reads
   only `welcome/` there (the planet textures the Welcome uses); the themes and their wallpapers
   come from the engine's catalog.
-- `--reduced-motion` sets `Tokens.reducedMotion`: pages switch without sliding, the planet stands
-  still. Nothing else sets it, since the live session has no settings yet.
+- `--reduced-motion` turns `Motion.reduced` on: pages switch without sliding, the planet stands
+  still. Nothing else sets it here, since the live session has no settings yet.
 - It runs under sway (`src/mars-iso/live/layer/usr/lib/mars-live/sway.conf`) as one xdg
   toplevel that sway makes fullscreen; no layer shell, no blur. On a software renderer
   (llvmpipe, softpipe, swrast, or Qt's software backend) `Host.softwareRendering` turns on and the
@@ -284,7 +284,7 @@ safe change with no words is left out.
 - `qml/design/parts/installer/StrengthMeter.qml`: the passphrase meter: four bars and a word;
   the first bar lights even at score 0, so "very weak" never reads as "not measured".
 - `src/installer/`: `main.cpp` (flags), `engineclient` (`Engine`), `installerlook` (`Look`:
-  seeds the theme and corners topics), `installerhost` (`Host`: reduced motion, software
+  seeds the theme and corners topics), `installerhost` (`Host`: software
   rendering, whether Dictation fits), `catalog` (`Catalog`), `livekeyboard` (`LiveKeyboard`:
   sway's layout, the Copilot key's device),  `wifi` (`InstallerWifi`), `zoneclock` (`Zones`: time, day and
   UTC offset in a zone), `qrmatrix` (`QrMatrix`: QR modules from libqrencode, in-process, so the

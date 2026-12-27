@@ -1415,7 +1415,7 @@ QtObject {
     readonly property int planetSpeedMs: 80
     readonly property real planetFacing: 4.2
 
-    property bool reducedMotion: false
+    readonly property bool reducedMotion: Motion.reduced
     readonly property real noOvershoot: 1
     readonly property real elasticResist: 0.55
 

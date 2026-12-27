@@ -13,6 +13,7 @@
 #include "installer/handsfeed.h"
 #include "installer/installerhost.h"
 #include "installer/installerlook.h"
+#include "motion/motion.h"
 #include "motion/spring.h"
 #include "shell/enginesetup.h"
 #include "shell/qmlhotreload.h"
@@ -91,7 +92,8 @@ int installerMain(int &argc, char **argv)
     QGuiApplication::setDesktopFileName(u"com.marslinux.installer"_s);
 
     Feels::load();
-    InstallerHost::instance()->configure(arguments->reducedMotion);
+    Motion::instance()->setReduced(arguments->reducedMotion);
+    InstallerHost::instance()->configure();
     InstallerLook::instance()->seed();
     InstallerCatalog::instance()->configure(arguments->data);
     EngineClient::instance()->start(arguments->socket);
