@@ -1,4 +1,3 @@
-use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -6,10 +5,11 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::counting::{Count, Kind, ROWS, Row, RowCount};
-use super::last_counts::Saved;
+use super::counting::{Count, Row, RowCount, Space};
+use super::last_counts::{Growth, LastCounts, Saved, big_growth};
 use super::removing::{Ended, Removing};
-use super::telling::{KNOWN_FREE, Told};
+use super::row_order::{RowOrder, counted, whole_bytes};
+use super::telling::{KNOWN_FREE, Told, WAITED_FOR};
 use super::warnings::is_low;
 use crate::args;
 use crate::mailbox::CmdError;
@@ -24,7 +24,6 @@ pub(super) const ROW_LIST: &str = "storage.rows";
 pub(super) const INSIDE: &str = "storage.inside";
 pub(super) const COUNT_OP: &str = "storage.count";
 const CONFIRMED: &str = "confirmed";
-const SMALLEST_SHOWN: u64 = 1_000_000;
 const FRESH_FOR: Duration = Duration::from_mins(2);
 
 pub(super) struct Page {
@@ -32,9 +31,62 @@ pub(super) struct Page {
     is_open: bool,
     open_rows: BTreeSet<String>,
     counting: Option<Call>,
+    is_outdated: bool,
     shown: Option<Told>,
+    order: RowOrder,
+    grew: Grew,
     fresh_until: Option<Instant>,
     removing: Removing,
+}
+
+#[derive(Clone, Copy)]
+enum Wanted {
+    BySomebodyWaiting,
+    InTheBackground { known_free: Option<u64> },
+}
+
+#[derive(Default)]
+enum Grew {
+    #[default]
+    NotAskedYet,
+    Told {
+        growth: Growth,
+        used_then: u64,
+    },
+    Nothing,
+}
+
+impl Grew {
+    fn at_first(growth: Option<Growth>, used: u64) -> Grew {
+        growth.map_or(Grew::Nothing, |growth| Grew::Told {
+            used_then: used.saturating_sub(growth.bytes),
+            growth,
+        })
+    }
+
+    fn follow(&mut self, found: Option<Growth>, space: &Space) {
+        match self {
+            Grew::NotAskedYet => *self = Grew::at_first(found, space.used),
+            Grew::Told { growth, used_then } => {
+                if let Some(found) = found.filter(|found| found.since == growth.since) {
+                    *growth = found;
+                    return;
+                }
+                growth.bytes = space.used.saturating_sub(*used_then);
+                if growth.bytes < big_growth(space.total) {
+                    *self = Grew::Nothing;
+                }
+            }
+            Grew::Nothing => {}
+        }
+    }
+
+    fn told(&self) -> Option<&Growth> {
+        match self {
+            Grew::Told { growth, .. } => Some(growth),
+            Grew::NotAskedYet | Grew::Nothing => None,
+        }
+    }
 }
 
 impl Drop for Page {
@@ -52,7 +104,10 @@ impl Page {
             is_open: false,
             open_rows: BTreeSet::new(),
             counting: None,
+            is_outdated: false,
             shown: None,
+            order: RowOrder::default(),
+            grew: Grew::default(),
             fresh_until: None,
         }
     }
@@ -61,14 +116,21 @@ impl Page {
         self.stop_counting();
         self.forget();
         if self.is_open {
-            self.start_counting(None);
+            self.starts_from_the_last_count();
+            self.start_counting(Wanted::BySomebodyWaiting);
         }
     }
 
     pub(super) fn count_quietly(&mut self) {
-        self.stop_counting();
-        if self.is_open {
-            self.start_counting(None);
+        if !self.is_open {
+            self.stop_counting();
+        } else if self.shows_a_whole_count() {
+            self.stop_counting();
+            self.start_counting(Wanted::InTheBackground { known_free: None });
+        } else if self.counting.is_some() {
+            self.is_outdated = true;
+        } else {
+            self.start_counting(Wanted::BySomebodyWaiting);
         }
     }
 
@@ -103,9 +165,13 @@ impl Page {
         self.stop_counting();
         self.fresh_until = None;
         if is_open {
-            self.publish();
-            let free = self.shown.as_ref().map(|shown| shown.count.space.free);
-            self.start_counting(free);
+            let is_waited_for = self.shown.is_none();
+            self.starts_from_the_last_count();
+            if is_waited_for {
+                self.start_counting(Wanted::BySomebodyWaiting);
+            } else {
+                self.keeps_counting();
+            }
             return;
         }
         self.removing.forget_what_stayed();
@@ -114,6 +180,31 @@ impl Page {
         } else {
             self.forget();
         }
+    }
+
+    fn starts_from_the_last_count(&mut self) {
+        self.order = RowOrder::default();
+        if let Some(shown) = &self.shown {
+            self.order.follow(&shown.count, None);
+            self.publish();
+            return;
+        }
+        let Ok(space) = DiskSpace::of(&xdg::home()) else {
+            return;
+        };
+        let last = LastCounts::read();
+        self.grew = Grew::at_first(
+            last.growth_until_now(space.used(), space.total),
+            space.used(),
+        );
+        let told = Told {
+            count: Count::not_begun(Space::from(space)),
+            before: last.newest().cloned(),
+            growth: None,
+        };
+        self.order.follow(&told.count, told.before.as_ref());
+        self.shown = Some(told);
+        self.publish();
     }
 
     pub(super) fn row_is_open(&mut self, topic: &str, is_open: bool) {
@@ -145,6 +236,7 @@ impl Page {
         match reply {
             Reply::Note(count) => self.counted(count),
             Reply::Failed(failure) => self.gave_up(&failure.msg),
+            Reply::Done(_) if self.shows_a_whole_count() => self.keeps_counting(),
             Reply::Done(_) | Reply::Gone => self.gave_up("its helper stopped"),
         }
     }
@@ -177,6 +269,7 @@ impl Page {
         let is_clean = taken.is_some_and(|taken| taken.took_everything());
         if let Some(shown) = self.shown.as_mut().filter(|_| is_clean) {
             shown.count.is_rid_of(row, DiskSpace::of(&xdg::home()).ok());
+            self.order.follow(&shown.count, None);
             self.publish();
         }
         if self.is_open && is_as_it_was {
@@ -189,12 +282,29 @@ impl Page {
         }
     }
 
-    fn start_counting(&mut self, known_free: Option<u64>) {
+    fn keeps_counting(&mut self) {
+        let shown = self.shown.as_ref().filter(|_| !self.is_outdated);
+        let known_free = shown.map(|shown| shown.count.space.free);
+        self.stop_counting();
+        self.start_counting(Wanted::InTheBackground { known_free });
+    }
+
+    fn start_counting(&mut self, wanted: Wanted) {
+        self.is_outdated = false;
         if self.removing.is_busy() {
             return;
         }
-        let started = Helper::spawn(Program::Core, Duration::ZERO)
-            .and_then(|helper| helper.call(COUNT_OP, json!({KNOWN_FREE: known_free})));
+        let (helper, args) = match wanted {
+            Wanted::BySomebodyWaiting => (
+                Helper::spawn_waited_for(Program::Core, Duration::ZERO),
+                json!({WAITED_FOR: true}),
+            ),
+            Wanted::InTheBackground { known_free } => (
+                Helper::spawn(Program::Core, Duration::ZERO),
+                json!({KNOWN_FREE: known_free}),
+            ),
+        };
+        let started = helper.and_then(|helper| helper.call(COUNT_OP, args));
         match started {
             Ok(call) => self.counting = Some(call),
             Err(error) => self.gave_up(&error.to_string()),
@@ -216,6 +326,8 @@ impl Page {
 
     fn forget(&mut self) {
         self.shown = None;
+        self.order = RowOrder::default();
+        self.grew = Grew::default();
         self.ctx.state(DISK, json!({"counting": true}));
         self.ctx.list(ROW_LIST, Vec::new());
     }
@@ -225,6 +337,10 @@ impl Page {
             Ok(told) if !told.count.is_done && self.shows_a_whole_count() => {}
             Ok(told) => {
                 let is_whole = told.count.is_done;
+                self.order.follow(&told.count, told.before.as_ref());
+                if is_whole {
+                    self.grew.follow(told.growth.clone(), &told.count.space);
+                }
                 self.shown = Some(told);
                 self.publish();
                 if is_whole {
@@ -236,15 +352,10 @@ impl Page {
     }
 
     fn publish(&self) {
-        let Some(Told {
-            count,
-            before,
-            growth,
-        }) = &self.shown
-        else {
+        let Some(Told { count, before, .. }) = &self.shown else {
             return;
         };
-        let rows = rows_on_the_wire(count, before.as_ref());
+        let rows = rows_on_the_wire(count, before.as_ref(), self.order.rows());
         let safe: u64 = rows
             .iter()
             .filter_map(|row| row["safe_bytes"].as_u64())
@@ -264,10 +375,11 @@ impl Page {
                 "free": space.free,
                 "low": low,
                 "counting": !count.is_done,
+                "counted_bytes": count.counted_bytes(),
                 "counted_at": before.as_ref().map(|before| before.at),
                 "safe_bytes": safe,
                 "may_free_less": count.may_free_less,
-                "grew": growth,
+                "grew": self.grew.told(),
             }),
         );
     }
@@ -297,57 +409,42 @@ async fn next_reply(counting: Option<&mut Call>) -> Reply {
     }
 }
 
-fn rows_on_the_wire(count: &Count, before: Option<&Saved>) -> Vec<Value> {
-    let mut too_small = 0;
-    let shown = ROWS.iter().filter_map(|(row, id, kind)| {
-        let before = before.and_then(|before| before.rows.get(*id)).copied();
-        let mut wire = on_the_wire(count, *row, *kind, before)?;
-        let bytes = wire["bytes"].as_u64().unwrap_or_default();
-        if *row == Row::Rest {
-            wire["bytes"] = json!(bytes + too_small);
-        } else if bytes < SMALLEST_SHOWN && wire["known"] != "not_yet" {
-            too_small += bytes;
-            return None;
-        }
-        let size = if *kind == Kind::Safe && wire["known"] == "now" {
-            wire["safe_bytes"].as_u64()
-        } else {
-            wire["bytes"].as_u64()
-        };
-        wire["folder"] = json!(count.folders.get(*id));
-        let is_unknown = wire["known"] == "not_yet";
-        let place = (is_unknown, Reverse(size.filter(|_| !is_unknown)));
-        Some((place, wire))
-    });
-    let mut shown: Vec<_> = shown.collect();
-    shown.sort_by_key(|(place, _)| *place);
-    shown.into_iter().map(|(_, wire)| wire).collect()
+fn rows_on_the_wire(count: &Count, before: Option<&Saved>, order: &[Row]) -> Vec<Value> {
+    let rows = order.iter();
+    rows.map(|row| on_the_wire(count, *row, before)).collect()
 }
 
-fn on_the_wire(count: &Count, row: Row, kind: Kind, before: Option<u64>) -> Option<Value> {
+fn on_the_wire(count: &Count, row: Row, before: Option<&Saved>) -> Value {
     let none = RowCount::default();
-    let counted = count.rows.iter().find(|counted| counted.id == row.id());
-    let counted = counted.unwrap_or(&none);
-    let (bytes, known) = match before {
-        _ if counted.is_counted => (counted.bytes, "now"),
-        Some(before) => (before, "before"),
-        None => (counted.bytes, "not_yet"),
+    let counted = counted(count, row).unwrap_or(&none);
+    let known_before = before.filter(|before| before.rows.contains_key(row.id()));
+    let (known, bytes, safe_bytes, items) = match known_before {
+        _ if counted.is_counted || count.is_done => {
+            let bytes = whole_bytes(count, counted);
+            ("now", bytes, counted.safe_bytes, counted.items)
+        }
+        Some(before) => (
+            "before",
+            before.rows[row.id()],
+            before.safe_bytes(row),
+            before.items.get(row.id()).copied().unwrap_or_default(),
+        ),
+        None => ("not_yet", counted.bytes, 0, 0),
     };
-    (bytes > 0).then(|| {
-        json!({
-            "id": row.id(),
-            "kind": kind.as_str(),
-            "bytes": bytes,
-            "safe_bytes": counted.safe_bytes,
-            "known": known,
-            "used_by": counted.used_by,
-            "items": counted.items,
-            "names": counted.names,
-            "asks_first": counted.asks_first,
-            "asked_about": counted.asks_first.then(|| count.asked_about(row)),
-            "asked_names": counted.asks_first.then(|| count.asked_names(row, &xdg::home())),
-            "removable": row.is_removed_by_storage() || row.is_removed_by_root(),
-        })
+    json!({
+        "id": row.id(),
+        "kind": row.kind().as_str(),
+        "bytes": bytes,
+        "safe_bytes": safe_bytes,
+        "known": known,
+        "used_by": counted.used_by,
+        "items": items,
+        "names": counted.names,
+        "folder": count.folders.get(row.id()),
+        "asks_first": counted.asks_first,
+        "asked_about": counted.asks_first.then(|| count.asked_about(row)),
+        "asked_names": counted.asks_first.then(|| count.asked_names(row, &xdg::home())),
+        "removable": row.is_removed_by_storage() || row.is_removed_by_root(),
     })
 }
 
@@ -398,39 +495,115 @@ mod tests {
     }
 
     #[test]
-    fn the_biggest_come_first_and_what_nobody_knows_yet_stays_last() {
-        let count = Count {
+    fn a_row_says_what_it_was_until_it_is_counted_and_keeps_its_place() {
+        let mut count = Count {
             rows: vec![
                 counted(Row::Trash, 2, 2, true),
-                counted(Row::BrowserCaches, 9, 1, true),
-                counted(Row::Shaders, 3, 3, true),
-                counted(Row::Games, 50, 0, false),
-                counted(Row::Apps, 20, 0, false),
-                counted(Row::Videos, 5, 0, true),
+                counted(Row::BrowserCaches, 9, 1, false),
+                counted(Row::Videos, 5, 0, false),
+                counted(Row::Games, 1, 0, false),
             ],
             folders: BTreeMap::from([("videos".to_string(), "/home/alice/Films".to_string())]),
             ..Count::default()
         };
+        let saved = |row: Row, bytes: u64| (row.id().to_string(), bytes * GB);
         let before = Saved {
-            at: 1,
-            used: 90 * GB,
-            rows: BTreeMap::from([("projects".to_string(), 7 * GB)]),
+            rows: BTreeMap::from([
+                saved(Row::BrowserCaches, 8),
+                saved(Row::Trash, 7),
+                saved(Row::Games, 6),
+            ]),
+            safe: BTreeMap::from([saved(Row::BrowserCaches, 3), saved(Row::Trash, 7)]),
+            items: BTreeMap::from([(Row::BrowserCaches.id().to_string(), 4)]),
+            ..Saved::default()
         };
-        let rows = rows_on_the_wire(&count, Some(&before));
-        let ids: Vec<&str> = rows.iter().filter_map(|row| row["id"].as_str()).collect();
+        let order = [Row::BrowserCaches, Row::Videos, Row::Trash, Row::Games];
+        let told = |count: &Count| -> Vec<Value> {
+            let rows = rows_on_the_wire(count, Some(&before), &order);
+            let rows = rows.iter();
+            rows.map(|row| {
+                json!([
+                    row["id"],
+                    row["known"],
+                    row["bytes"],
+                    row["safe_bytes"],
+                    row["items"]
+                ])
+            })
+            .collect()
+        };
         assert_eq!(
-            ids,
+            told(&count),
             [
-                "projects",
-                "videos",
-                "shaders",
-                "trash",
-                "browser_caches",
-                "games",
-                "apps"
+                json!(["browser_caches", "before", 8 * GB, 3 * GB, 4]),
+                json!(["videos", "not_yet", 5 * GB, 0, 0]),
+                json!(["trash", "now", 2 * GB, 2 * GB, 0]),
+                json!(["games", "before", 6 * GB, 0, 0]),
             ]
         );
+        count.is_done = true;
+        assert_eq!(
+            told(&count),
+            [
+                json!(["browser_caches", "now", 9 * GB, GB, 0]),
+                json!(["videos", "now", 5 * GB, 0, 0]),
+                json!(["trash", "now", 2 * GB, 2 * GB, 0]),
+                json!(["games", "now", GB, 0, 0]),
+            ]
+        );
+        let rows = rows_on_the_wire(&count, Some(&before), &order);
         assert_eq!(rows[1]["folder"], "/home/alice/Films");
         assert_eq!(rows[0]["folder"], Value::Null);
+    }
+
+    #[test]
+    fn rows_too_small_to_show_are_in_the_rest() {
+        let mut small = counted(Row::Logs, 0, 0, true);
+        small.bytes = 400_000;
+        let count = Count {
+            rows: vec![small, counted(Row::Rest, 0, 0, true)],
+            is_done: true,
+            ..Count::default()
+        };
+        let mut order = RowOrder::default();
+        order.follow(&count, None);
+        let rows = rows_on_the_wire(&count, None, order.rows());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            (&rows[0]["id"], &rows[0]["bytes"]),
+            (&json!("rest"), &json!(400_000))
+        );
+    }
+
+    #[test]
+    fn what_grew_comes_with_the_page_or_not_at_all() {
+        let growth = |bytes: u64, since| {
+            Some(Growth {
+                bytes: bytes * GB,
+                since,
+                rows: Vec::new(),
+            })
+        };
+        let used = |used: u64| Space {
+            used: used * GB,
+            total: 1000 * GB,
+            ..Space::default()
+        };
+        let told = |grew: &Grew| {
+            let growth = grew.told()?;
+            Some((growth.bytes / GB, growth.since))
+        };
+        let mut grew = Grew::at_first(None, 100 * GB);
+        grew.follow(growth(9, 1), &used(109));
+        assert_eq!(told(&grew), None);
+        let mut grew = Grew::at_first(growth(9, 1), 109 * GB);
+        grew.follow(growth(10, 1), &used(110));
+        assert_eq!(told(&grew), Some((10, 1)));
+        for another_or_none in [growth(30, 0), None] {
+            grew.follow(another_or_none, &used(111));
+            assert_eq!(told(&grew), Some((11, 1)), "it keeps what it compares with");
+        }
+        grew.follow(None, &used(102));
+        assert_eq!(told(&grew), None);
     }
 }

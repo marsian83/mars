@@ -460,9 +460,15 @@ fn a_shared_download_is_not_called_counted_before_all_its_names_are_seen() {
     let own = world.file(".bun/install/cache/own", 2);
     fs::hard_link(&own, world.home.join(".root/elsewhere")).unwrap();
     let mut told = Vec::new();
-    count(&world.layout(), 1, &StopFlag::default(), |count| {
-        told.push(count);
-    });
+    count(
+        &world.layout(),
+        1,
+        Pace::SomebodyWaits,
+        &StopFlag::default(),
+        |count| {
+            told.push(count);
+        },
+    );
     let (last, early) = told.split_last().unwrap();
     assert!(row(last, Row::ProjectDownloads).is_counted);
     for count in early {
@@ -664,7 +670,15 @@ fn a_folder_that_holds_a_folder_of_the_persons_is_never_a_candidate() {
     };
     let seen = world.counted().removable["project_downloads"].clone();
     assert_eq!(seen.len(), 2);
-    let candidates = Candidate::worked_out_again(&layout, Row::ProjectDownloads, &seen);
-    let names: Vec<_> = candidates.iter().map(|one| one.name.as_str()).collect();
-    assert_eq!(names, ["pip"]);
+    let may_go = || -> Vec<String> {
+        let candidates = Candidate::worked_out_again(&layout, Row::ProjectDownloads, &seen);
+        candidates.into_iter().map(|one| one.name).collect()
+    };
+    assert_eq!(may_go(), ["pip"]);
+    fs::remove_file(world.home.join(".cache/yarn/films/film")).unwrap();
+    assert_eq!(
+        may_go(),
+        ["pip"],
+        "an empty folder of the person's stays too"
+    );
 }

@@ -19,7 +19,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use super::lines::read_line;
-use super::placed_in_background;
+use super::placed_in_background::{placed_among_apps, placed_in_background};
 
 pub const SUBCOMMAND: &str = "helper";
 pub const TEST_CHILD: &str = "MARS_CORE_TEST_HELPER";
@@ -51,12 +51,30 @@ impl Program {
             Program::TestBinary => Placement::WithItsParent,
         }
     }
+
+    fn placement_when_waited_for(self) -> Placement {
+        match self {
+            Program::Core => Placement::AmongApps,
+            Program::TestBinary => Placement::WithItsParent,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Placement {
     InBackground,
+    AmongApps,
     WithItsParent,
+}
+
+impl Placement {
+    async fn takes(self, pid: u32) {
+        match self {
+            Placement::InBackground => placed_in_background(SCOPE_PREFIX, pid).await,
+            Placement::AmongApps => placed_among_apps(SCOPE_PREFIX, pid).await,
+            Placement::WithItsParent => {}
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -120,6 +138,15 @@ impl Helper {
         Helper::start(
             program.command(),
             program.placement(),
+            Lifetime::EndsWithCoreOrIdle(idle),
+            None,
+        )
+    }
+
+    pub fn spawn_waited_for(program: Program, idle: Duration) -> Result<Helper, HelperError> {
+        Helper::start(
+            program.command(),
+            program.placement_when_waited_for(),
             Lifetime::EndsWithCoreOrIdle(idle),
             None,
         )
@@ -406,8 +433,8 @@ struct Running {
 
 impl Running {
     async fn run(mut self, pid: u32, placement: Placement) {
-        let mut placing = std::pin::pin!(placed_in_background(SCOPE_PREFIX, pid));
-        let mut placed = placement == Placement::WithItsParent;
+        let mut placing = std::pin::pin!(placement.takes(pid));
+        let mut placed = false;
         let mut asked = false;
         let mut line = Vec::new();
         loop {

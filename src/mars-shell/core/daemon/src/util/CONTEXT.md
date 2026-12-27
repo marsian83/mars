@@ -443,7 +443,8 @@ pid-reuse race).
   slow but live mount can stream a big folder.
 - Children are moved into background.slice right after spawn (`placed_in_background`, also
   used for the wallpaper module's `mars-depth`: a transient scope, best
-  effort: no bus leaves them in the core's cgroup) and get the parent-death signal, which
+  effort: no bus leaves them in the core's cgroup), or into app.slice when somebody waits for
+  what they do (`Helper::spawn_waited_for`), and get the parent-death signal, which
   follows the forking thread: spawn only from async tasks, never inside `spawn_blocking`.
 - The child's stdout is the wire: nothing in a helper op may print.
 - `spawn_program` runs another program on the same wire (mars-store): no idle exit, no

@@ -84,9 +84,15 @@ impl World {
 
     pub(in super::super) fn counted(&self) -> Count {
         let mut last = None;
-        count(&self.layout(), 4, &StopFlag::default(), |count| {
-            last = Some(count);
-        });
+        count(
+            &self.layout(),
+            4,
+            Pace::SomebodyWaits,
+            &StopFlag::default(),
+            |count| {
+                last = Some(count);
+            },
+        );
         let last = last.unwrap();
         assert!(last.is_done);
         last

@@ -115,7 +115,7 @@ counters of what the last layout found.
   scope: rows are keyed by the app, so two scopes of one app are one row. focus's `<scope>-work-N.scope` take their
   parent scope's row. A unit that resolves to no installed app and has no window is a system
   row: a background program (hypridle), not an app. Identifiers starting `mars-` are never apps.
-- System: session.slice (Hyprland's `wayland-wm@` unit is "Desktop"; pipewire, wireplumber and
+- System: session.slice (Hyprland's `wayland-wm@` unit is "Desktop", with mars-core's helpers that somebody waits for; pipewire, wireplumber and
   pipewire-pulse are one "Sound" row; every `xdg-desktop-portal*` unit, also the GTK one in
   app.slice, is "Portals"), background.slice as one row, and any other user unit by its name.
   Only Sound and Portals restart. Hyprland and mars-core never do. Two rows close the group so

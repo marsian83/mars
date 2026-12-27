@@ -15,10 +15,11 @@ use std::env;
 use std::fs;
 use std::fs::Permissions;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{Bus, BusKind, Core, eventually, logging_script, snap, until};
@@ -298,32 +299,85 @@ fn the_page_gets_rows_that_add_up_and_the_count_is_kept_for_the_user_only() {
     assert!(!fs::read_to_string(&kept).unwrap().contains("zen"));
 }
 
+fn never_answers(file: &Path) {
+    let only_mine = rustix::fs::Mode::from_raw_mode(0o600);
+    let fifo = rustix::fs::FileType::Fifo;
+    rustix::fs::mknodat(rustix::fs::CWD, file, fifo, only_mine, 0).unwrap();
+}
+
+fn a_swap_list_that_never_answers(world: &World) -> PathBuf {
+    let swaps = world.root.join("proc/swaps");
+    never_answers(&swaps);
+    swaps
+}
+
+fn helpers_of(core: &Core) -> Vec<String> {
+    let children = format!("/proc/{0}/task/{0}/children", core.pid());
+    let children = fs::read_to_string(children).unwrap();
+    children
+        .split_whitespace()
+        .map(ToString::to_string)
+        .collect()
+}
+
 #[test]
 fn a_page_that_closes_ends_its_count() {
     let world = World::new("page-closed");
-    let never_answers = world.root.join("proc/swaps");
-    let only_mine = rustix::fs::Mode::from_raw_mode(0o600);
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &never_answers,
-        rustix::fs::FileType::Fifo,
-        only_mine,
-        0,
-    )
-    .unwrap();
+    a_swap_list_that_never_answers(&world);
     let core = world.core();
-    let helpers = || {
-        let children = format!("/proc/{0}/task/{0}/children", core.pid());
-        fs::read_to_string(children)
-            .unwrap()
-            .split_whitespace()
-            .count()
-    };
     let mut client = core.client(Role::Ui);
     client.sub(&["storage.disk"]).unwrap().unwrap();
-    eventually(SHOWN_WITHIN, || helpers() == 1);
+    eventually(SHOWN_WITHIN, || helpers_of(&core).len() == 1);
     drop(client);
-    eventually(SHOWN_WITHIN, || helpers() == 0);
+    eventually(SHOWN_WITHIN, || helpers_of(&core).is_empty());
+}
+
+#[test]
+fn emptying_the_trash_during_a_first_count_doesnt_start_it_over() {
+    let world = World::new("emptied-meanwhile");
+    let swaps = a_swap_list_that_never_answers(&world);
+    let core = world.core_with("storage,notify,fileops");
+    let trash = core.own_home().join(".local/share/Trash");
+    for folder in ["files", "info"] {
+        fs::create_dir_all(trash.join(folder)).unwrap();
+    }
+    let old = trash.join("files/old");
+    fs::write(&old, "old").unwrap();
+    let from = "[Trash Info]\nPath=/tmp/old\nDeletionDate=2026-01-01T10:00:00\n";
+    fs::write(trash.join("info/old.trashinfo"), from).unwrap();
+
+    let mut client = core.client(Role::Ui);
+    client
+        .sub(&["storage.disk", "fileops.jobs"])
+        .unwrap()
+        .unwrap();
+    eventually(SHOWN_WITHIN, || helpers_of(&core).len() == 1);
+    let counting = helpers_of(&core).remove(0);
+    let mut ctl = core.client(Role::Ctl);
+    ctl.call("fileops.purge", json!({"trash": trash}))
+        .unwrap()
+        .unwrap();
+    let mut mirror = Mirror::new();
+    until(&mut client, SHOWN_WITHIN, |message| {
+        mirror.apply(message).unwrap();
+        mirror
+            .get("fileops.jobs")
+            .is_some_and(|jobs| jobs[0]["phase"] == "done")
+    });
+    assert!(!old.exists());
+    let watched_until = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < watched_until {
+        assert!(helpers_of(&core).contains(&counting), "it started over");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    fs::write(&swaps, "").unwrap();
+    until(&mut client, A_COUNT_ENDS_WITHIN, |message| {
+        mirror.apply(message).unwrap();
+        mirror
+            .get("storage.disk")
+            .is_some_and(|disk| disk["counting"] == false)
+    });
 }
 
 fn with_a_browser_cache(core: &Core) -> PathBuf {
@@ -368,6 +422,47 @@ fn a_row_is_removed_and_leaves_the_page() {
     eventually(SHOWN_WITHIN, || {
         snap(&core.socket(), "storage.removing") == json!([])
     });
+}
+
+#[test]
+fn a_page_opened_again_during_a_removal_counts_when_it_is_over() {
+    let world = World::new("removal-goes-on");
+    let core = world.core();
+    let page = with_a_browser_cache(&core);
+    counted(&core);
+    let record = core.dir.join("state/mars/storage/set-aside.json");
+    fs::create_dir_all(record.parent().unwrap()).unwrap();
+    never_answers(&record);
+
+    let mut client = core.client(Role::Ui);
+    client.sub(&["storage.disk"]).unwrap().unwrap();
+    client
+        .call("storage.remove", json!({"row": "browser_caches"}))
+        .unwrap()
+        .unwrap();
+    drop(client);
+    eventually(SHOWN_WITHIN, || {
+        snap(&core.socket(), "storage.disk")["total"] == Value::Null
+    });
+
+    let mut client = core.client(Role::Ui);
+    client.sub(&["storage.disk"]).unwrap().unwrap();
+    let mut mirror = Mirror::new();
+    let mut shows = |client: &mut Client, wanted: &dyn Fn(&Value) -> bool| {
+        until(client, A_COUNT_ENDS_WITHIN, |message| {
+            mirror.apply(message).unwrap();
+            mirror.get("storage.disk").is_some_and(wanted)
+        });
+    };
+    shows(&mut client, &|disk| {
+        disk["counting"] == true && disk["total"].is_u64()
+    });
+    assert!(page.exists());
+    let answer = fs::File::options().write(true).open(&record).unwrap();
+    fs::remove_file(&record).unwrap();
+    drop(answer);
+    shows(&mut client, &|disk| disk["counting"] == false);
+    assert!(!page.exists());
 }
 
 const DOWNLOADED: &str = "var/cache/pacman/pkg/alice-2-1-any.pkg.tar.zst";

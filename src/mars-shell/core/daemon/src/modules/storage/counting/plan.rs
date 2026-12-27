@@ -157,6 +157,7 @@ pub(super) struct Plan {
     pub(super) owners: Owners,
     pub(super) parts: Vec<Part>,
     pub(super) roots: Vec<Root>,
+    empty_and_not_safe: Vec<PathBuf>,
 }
 
 type PartKey = (Row, Option<String>, Programs);
@@ -168,6 +169,7 @@ impl Plan {
             owners: Owners::new(),
             parts: Vec::new(),
             roots: Vec::new(),
+            empty_and_not_safe: Vec::new(),
         };
         let mut known: BTreeMap<PartKey, usize> = BTreeMap::new();
         for place in places {
@@ -184,7 +186,16 @@ impl Plan {
             let Ok(stat) = rustix::fs::lstat(&path) else {
                 continue;
             };
-            if !is_folder(&stat) || !plan.owners.takes(&path, Owner::Itself) {
+            if !is_folder(&stat) {
+                continue;
+            }
+            if is_empty(&path) {
+                if !place.row.is_safe() {
+                    plan.empty_and_not_safe.push(path);
+                }
+                continue;
+            }
+            if !plan.owners.takes(&path, Owner::Itself) {
                 continue;
             }
             let key = (place.row, place.item.clone(), place.programs);
@@ -211,6 +222,18 @@ impl Plan {
         }
         plan
     }
+
+    #[must_use]
+    pub(super) fn holds_what_isnt_safe(&self, folder: &Path) -> bool {
+        let counted = self.roots.iter().filter(|root| !root.slot.row.is_safe());
+        let counted = counted.map(|root| &root.path);
+        let mut all = counted.chain(&self.empty_and_not_safe);
+        all.any(|path| path.starts_with(folder))
+    }
+}
+
+fn is_empty(folder: &Path) -> bool {
+    fs::read_dir(folder).is_ok_and(|mut inside| inside.next().is_none())
 }
 
 #[cfg(test)]

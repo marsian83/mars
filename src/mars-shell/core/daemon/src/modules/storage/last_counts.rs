@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use super::counting::{Count, Row};
+use super::counting::{Count, Kind, Row};
 use super::private_file;
 use crate::util::xdg;
 
@@ -23,6 +23,17 @@ pub(super) struct Saved {
     pub(super) at: i64,
     pub(super) used: u64,
     pub(super) rows: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub(super) safe: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub(super) items: BTreeMap<String, usize>,
+}
+
+impl Saved {
+    #[must_use]
+    pub(super) fn safe_bytes(&self, row: Row) -> u64 {
+        self.safe.get(row.id()).copied().unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +61,17 @@ fn with_builds_in_projects(rows: &BTreeMap<String, u64>) -> BTreeMap<String, u64
     rows
 }
 
+#[must_use]
+pub(super) fn big_growth(total: u64) -> u64 {
+    (total / BIG_PART_OF_THE_DISK).clamp(SMALLEST_GROWTH, ALWAYS_BIG_GROWTH)
+}
+
+fn last_much_smaller(before: &[Saved], used: u64, total: u64) -> Option<&Saved> {
+    let big = big_growth(total);
+    let mut before = before.iter();
+    before.find(|then| used.saturating_sub(then.used) >= big)
+}
+
 impl LastCounts {
     #[must_use]
     pub(super) fn read() -> LastCounts {
@@ -75,6 +97,18 @@ impl LastCounts {
                 .iter()
                 .map(|row| (row.id.clone(), row.bytes))
                 .collect(),
+            safe: count
+                .rows
+                .iter()
+                .filter(|row| Row::named(&row.id).is_some_and(|row| row.kind() == Kind::Safe))
+                .map(|row| (row.id.clone(), row.safe_bytes))
+                .collect(),
+            items: count
+                .rows
+                .iter()
+                .filter(|row| row.items > 0)
+                .map(|row| (row.id.clone(), row.items))
+                .collect(),
         };
         let mut kept = vec![newest];
         let mut since = 0;
@@ -90,12 +124,18 @@ impl LastCounts {
     }
 
     #[must_use]
-    pub(super) fn growth(&self, total: u64) -> Option<Growth> {
-        let (now, before) = self.newest_first.split_first()?;
-        let big = (total / BIG_PART_OF_THE_DISK).clamp(SMALLEST_GROWTH, ALWAYS_BIG_GROWTH);
-        let then = before
-            .iter()
-            .find(|then| now.used.saturating_sub(then.used) >= big)?;
+    pub(super) fn growth_until_now(&self, used: u64, total: u64) -> Option<Growth> {
+        let then = last_much_smaller(&self.newest_first, used, total)?;
+        Some(Growth {
+            bytes: used - then.used,
+            since: then.at,
+            rows: Vec::new(),
+        })
+    }
+
+    #[must_use]
+    pub(super) fn growth_until(&self, now: &Saved, total: u64) -> Option<Growth> {
+        let then = last_much_smaller(&self.newest_first, now.used, total)?;
         let before_that = with_builds_in_projects(&then.rows);
         let mut rows: Vec<(String, u64)> = with_builds_in_projects(&now.rows)
             .iter()
@@ -137,17 +177,37 @@ mod tests {
         }
     }
 
+    fn counted_later(before: &LastCounts, videos: u64, at: i64) -> (LastCounts, Option<Growth>) {
+        let after = before.with(&count(videos), at);
+        let growth = before.growth_until(&after.newest_first[0], 1000 * GB);
+        (after, growth)
+    }
+
     #[test]
     fn the_first_count_grew_by_nothing_and_growth_names_the_shortest_time() {
-        let first = LastCounts::default().with(&count(10), 0);
-        assert_eq!(first.growth(1000 * GB), None);
-        let a_little = first.with(&count(12), 2 * DAY);
-        assert_eq!(a_little.growth(1000 * GB), None);
-        assert_eq!(a_little.growth(100 * GB).unwrap().since, 0);
-        let more = a_little.with(&count(20), 2 * DAY + HOUR / 2);
-        let growth = more.growth(1000 * GB).unwrap();
+        let (first, growth) = counted_later(&LastCounts::default(), 10, 0);
+        assert_eq!(growth, None);
+        let (a_little, growth) = counted_later(&first, 12, 2 * DAY);
+        assert_eq!(growth, None);
+        let on_a_small_disk = first.growth_until(&a_little.newest_first[0], 100 * GB);
+        assert_eq!(on_a_small_disk.unwrap().since, 0);
+        let (_, growth) = counted_later(&a_little, 20, 2 * DAY + HOUR / 2);
+        let growth = growth.unwrap();
         assert_eq!((growth.bytes, growth.since), (8 * GB, 2 * DAY));
         assert_eq!(growth.rows, [("videos".to_string(), 8 * GB)]);
+    }
+
+    #[test]
+    fn a_count_compares_with_the_same_one_the_page_opened_with() {
+        let (older, _) = counted_later(&LastCounts::default(), 18, 0);
+        let (newer, _) = counted_later(&older, 10, 3 * HOUR);
+        let opened = newer.growth_until_now(120 * GB, 1000 * GB).unwrap();
+        let (kept, growth) = counted_later(&newer, 20, 6 * HOUR);
+        let growth = growth.unwrap();
+        assert_eq!((opened.bytes, opened.since), (10 * GB, 3 * HOUR));
+        assert_eq!((growth.bytes, growth.since), (opened.bytes, opened.since));
+        assert_eq!(growth.rows, [("videos".to_string(), 10 * GB)]);
+        assert!(kept.newest_first.iter().all(|saved| saved.at != 3 * HOUR));
     }
 
     #[test]
@@ -158,22 +218,21 @@ mod tests {
             rows: rows
                 .map(|(row, size)| (row.id().to_string(), size * GB))
                 .into(),
+            ..Saved::default()
         };
-        let counts = LastCounts {
-            newest_first: vec![
-                saved(
-                    DAY,
-                    106,
-                    [(Row::Projects, 10), (Row::OldBuilds, 42), (Row::Videos, 6)],
-                ),
-                saved(
-                    0,
-                    100,
-                    [(Row::Projects, 50), (Row::OldBuilds, 0), (Row::Videos, 2)],
-                ),
-            ],
+        let now = saved(
+            DAY,
+            106,
+            [(Row::Projects, 10), (Row::OldBuilds, 42), (Row::Videos, 6)],
+        );
+        let before = LastCounts {
+            newest_first: vec![saved(
+                0,
+                100,
+                [(Row::Projects, 50), (Row::OldBuilds, 0), (Row::Videos, 2)],
+            )],
         };
-        let rows = counts.growth(500 * GB).unwrap().rows;
+        let rows = before.growth_until(&now, 500 * GB).unwrap().rows;
         let grown = [(Row::Videos, 4), (Row::Projects, 2)];
         assert_eq!(
             rows,

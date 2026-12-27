@@ -13,7 +13,7 @@ use super::plan::{Plan, SameDisk};
 use super::projects::{Build, Trail};
 use super::rows::Row;
 use super::slots::Slot;
-use super::{MOST_THREADS, Planned, planned, seconds_now};
+use super::{Planned, THREADS, planned, seconds_now};
 use crate::util::fingerprint::{Fingerprint, ItemId};
 use crate::util::jobs::StopFlag;
 use crate::util::shared_walk::{Root, SharedWalk};
@@ -79,14 +79,9 @@ impl Candidate {
         } else {
             folders_of(&plan, row, seen)
         };
-        candidates.retain(|candidate| holds_nothing_else(&plan, &candidate.folder));
+        candidates.retain(|candidate| !plan.holds_what_isnt_safe(&candidate.folder));
         candidates
     }
-}
-
-fn holds_nothing_else(plan: &Plan, folder: &Path) -> bool {
-    let mut others = plan.roots.iter().filter(|root| !root.slot.row.is_safe());
-    !others.any(|root| root.path.starts_with(folder))
 }
 
 fn as_counted(folder: &Path, seen: &[Removable]) -> Option<ItemId> {
@@ -133,11 +128,7 @@ fn old_builds(layout: &Layout, disk: &SameDisk, plan: &Plan, seen: &[Removable])
         })
     });
     let roots = roots.collect();
-    let threads = if disk.turns(&layout.root) {
-        1
-    } else {
-        MOST_THREADS
-    };
+    let threads = if disk.turns(&layout.root) { 1 } else { THREADS };
     let stop = StopFlag::default();
     SharedWalk::new(&counter, &stop, &AtomicUsize::new(threads)).run(roots, threads);
     let builds = finding::old_builds(counter.builds(), None, layout, disk, now);

@@ -1934,13 +1934,15 @@ page opened again within 2 minutes shows its last full count. After a count it l
 parts on the way, when that moved by 200 MB. `storage.count {}` counts again from nothing (Try Again). What belongs to which row, and what makes it
 safe: modules/storage/CONTEXT.md.
 
-- State `storage.disk {total, used, free, low: b, counting: b, counted_at: s|null, safe_bytes, may_free_less: b, grew: {bytes, since: s, rows:
+- State `storage.disk {total, used, free, low: b, counting: b, counted_bytes, counted_at: s|null, safe_bytes, may_free_less: b, grew: {bytes, since: s, rows:
   [[ID, bytes]]}|null}`, bytes and seconds. `used` is total - free. `safe_bytes` is what removing all safe rows would free now, or less when `may_free_less` (btrfs).
-  `{counting: true}` alone before the first numbers, `{failed: true}` when the count couldn't be made. `grew` only after a count, when the disk filled by a lot since an earlier one.
+  `{counting: true}` alone before the first numbers, `{failed: true}` when the count couldn't be made. `counted_bytes`: how much of `used` this count has found so far.
+  `grew`: the disk filled by a lot since an earlier count, settled when the page opens; its `rows` are empty until the count is whole.
 - List `storage.rows [{id, kind: "safe"|"look"|"big"|"rest", bytes, safe_bytes, known: "now"|"before"|"not_yet", used_by: [s],
-  items: n, names: [s], asks_first: bool, asked_about: s|null, asked_names: [s]|null, removable: bool, folder?: path}]`, only rows of 1 MB or more (what is smaller is in `rest`), the biggest of each kind first (safe rows by `safe_bytes`), `not_yet` last. `names`: the 3 biggest
+  items: n, names: [s], asks_first: bool, asked_about: s|null, asked_names: [s]|null, removable: bool, folder?: path}]`, the biggest first (safe rows by `safe_bytes`). While `counting` the rows and their order stay as they
+  were when the page opened: those of the last count, or at a first one those whose folder is there, in a fixed order. The first whole count sorts once; later ones on an open page only take rows away or add them at the end. Of a whole count only rows of 1 MB or more (what is smaller is in `rest`). `names`: the 3 biggest
   things of `project_downloads`, `coding_tools` and `ai_models`, and what is known to be in `rest`. `folder` is what Files opens. The rows come before the `storage.disk` they belong to. When all are `now` their `bytes` add up to `used`. `before`: the last count's
-  number, until this count has its own. While `counting`, `safe_bytes` doesn't know yet which files programs have open: act on it only after. `safe_bytes` is less than `bytes` where a program uses a part (`used_by`), or
+  number, until this count has its own. `safe_bytes` and `items` are the last count's too. While `counting`, `safe_bytes` doesn't know yet which files programs have open: act on it only after. `safe_bytes` is less than `bytes` where a program uses a part (`used_by`), or
   files are shared with something that stays. `removable`: `storage.remove` takes the row. `asks_first`: only with `confirmed: asked_about`, as the disk doesn't note when files are read, so nobody knows whether an old build is still run. `asked_names`: every project that would lose its build, a name that isn't the only one of its kind as `~/PATH`.
 - State `storage.drive {parts: [{kind: "start_up"|"windows"|"mars"|"other"|"unused", bytes}], health: {state: "good"|"may_be_failing"|"failing",
   worn?: percent, errors?: n}|null}`: the drive home is on, read each time somebody starts to follow it. `parts` only when Windows is on that drive too.

@@ -35,7 +35,7 @@ const SHELL_UNIT: &str = "mars-ui.service";
 const MARS_PROGRAM: &str = "mars-";
 const WORK_SCOPE: &str = "-work-";
 const SCOPE: &str = ".scope";
-const DESKTOP_UNIT: &str = "wayland-wm@";
+const DESKTOP_UNITS: [&str; 2] = ["wayland-wm@", "mars-core-helper-"];
 const SOUND_UNITS: [&str; 3] = [
     "pipewire.service",
     "wireplumber.service",
@@ -453,7 +453,10 @@ fn app_of(
 }
 
 fn add_system_unit(system: &mut BTreeMap<String, Row>, unit: &Unit) {
-    let (id, name, actions) = if unit.name.starts_with(DESKTOP_UNIT) {
+    let (id, name, actions) = if DESKTOP_UNITS
+        .iter()
+        .any(|begins| unit.name.starts_with(begins))
+    {
         ("desktop".to_string(), "Desktop".to_string(), Vec::new())
     } else if SOUND_UNITS.contains(&unit.name.as_str()) {
         (

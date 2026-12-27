@@ -4,11 +4,14 @@ What fills the disk (Settings > Storage), removing what is safe to remove, and t
 
 ## The count
 
-**Who counts.** A helper process of core (`counting.rs`, `telling.rs`), started when the page opens and killed when it closes. It runs in the
-background slice, so apps and games come first, it can't hold core's loop up, and its memory is gone with it. Core (`page.rs`) only
+**Who counts.** A helper process of core (`counting.rs`, `telling.rs`), started when the page opens and killed when it closes. It
+can't hold core's loop up, and its memory is gone with it. Core (`page.rs`) only
 passes on what it says, four times a second. A report asks which rows are finished before it reads their sizes, never after.
 
-**Kept true while it is open.** The helper stays until the page closes. It looks at the free space every 5 s and counts again once 200 MB
+**The count somebody waits for** has its scope among the apps and ends when it is whole. A second helper then follows, in the
+background slice, where builds and other programs come first.
+
+**Kept true while it is open.** The second helper stays until the page closes. It looks at the free space every 5 s and counts again once 200 MB
 moved, after a rest of ten times what the last count took (2 minutes at most). Core shows such a count only when it is whole, so the numbers never step back.
 
 **One walk, one owner.** `places.rs` is a table: a folder, the row it belongs to, the programs that use it. `owners.rs` makes a tree of
@@ -16,8 +19,11 @@ it, and each file belongs to the nearest folder of the table above it. A folder 
 two rows count the same file, and a folder is read once. `util/shared_walk.rs` is the walk: several threads, one shared list of
 folders, the newest first, so that the list stays short.
 
-**Not felt.** Four threads, but one on a disk that turns (`queue/rotational`), while a Steam game runs, or while programs wait for the
-processor (`/proc/pressure/cpu` over 20 % in the last 10 seconds). The helper is last in line for the processor (nice 19), which the disk's queue follows. It looks again four times a second, for a game every 5 seconds.
+**As many reads at once as help.** The count hardly computes, it waits for the disk: on a busy SSD one small read takes milliseconds. So the count
+somebody waits for has 16 threads. The one that follows has 4, or one while programs wait for the
+processor (`/proc/pressure/cpu` over 20 % in the last 10 seconds). Either has one on a disk that turns (`queue/rotational`) or while a Steam game runs. It looks again four times a second, for a game every 5 seconds.
+Only the count of an opened page or of Try Again is waited for. When a whole count shows already, the next one goes slowly; when the Trash changes
+during a waited-for count, that one goes on and a slow one follows.
 
 **What is read.** Home, the system's logs, crash reports and temporary folders, pacman's downloads, Steam's libraries: what is on
 home's disk only. `/usr` isn't read; packages say their size themselves. Other btrfs subvolumes of the same disk are, `.snapshots` never.
@@ -35,6 +41,16 @@ needs less than a third, all rows shrink. When the sum isn't too big nothing sho
 less than its size (`may_free_less`). The Explorer shows the size before that. What ext4 keeps back is a row of its own.
 
 **Mars or Apps** (`packages.rs`). Mars is its own packages (`mars_pacman::OwnPackages`), the kernels, and all they need. The rest are apps.
+
+**Nothing moves while it counts** (`row_order.rs`). The order of the rows is set when the page opens: what was biggest at the last count, or the
+table's order at a first one, with the rows whose folder has something in it. Core reads the last count itself, so rows and numbers show before the helper has said
+anything. While it counts, rows change their numbers and never their place. The first whole count sorts once and brings what only
+the end knows (old builds, projects at a first count, what is worth a look). A swap file nothing uses waits for that sort even when the last count
+saw it, as the page says it can be deleted. Later ones on an open page keep the order: a row
+with nothing left goes, a new one comes last. The page (`StorageFacts.qml`) puts a new order off while the pointer or the keyboard is on a row, and while
+it is scrolled down past the first one, as what the person reads would move; a row that is gone stands there empty until then. Why a row can't go, or
+not all of it, is said once the count is whole, so no line grows or shrinks on the way.
+What grew stands above the rows, so whether it is told is settled at the opening too, from the free space and the last counts. Which rows grew comes with the whole count, against the same earlier one; when that count no longer finds the growth, the line goes with the sort.
 
 ## What is safe
 
@@ -88,7 +104,7 @@ folders of others can't be seen. If `/proc` can't be read, everything is in use.
 ## What grew
 
 `last_counts.rs` keeps the newest count and one for each age (an hour, a day, a week, a month, three months) in
-`$XDG_STATE_HOME/mars/storage-count.json`: ids of rows and sizes, no name of a folder or a game. Growth is told from 2 % of the disk or 5 GB,
+`$XDG_STATE_HOME/mars/storage-count.json`: ids of rows, sizes and how many things, no name of a folder or a game. Growth is told from 2 % of the disk or 5 GB,
 whichever is less, but never under 1 GB, for the shortest time that explains it.
 
 ## The drive

@@ -60,7 +60,32 @@ pub(in super::super) struct Count {
     pub(in super::super) removable: BTreeMap<String, Vec<Removable>>,
 }
 
+impl From<DiskSpace> for Space {
+    fn from(disk: DiskSpace) -> Space {
+        Space {
+            total: disk.total,
+            used: disk.used(),
+            free: disk.free,
+            kept_back: 0,
+        }
+    }
+}
+
 impl Count {
+    #[must_use]
+    pub(in super::super) fn not_begun(space: Space) -> Count {
+        Count {
+            space,
+            ..Count::default()
+        }
+    }
+
+    #[must_use]
+    pub(in super::super) fn counted_bytes(&self) -> u64 {
+        let counted: u64 = self.rows.iter().map(|row| row.bytes).sum();
+        counted.min(self.space.used)
+    }
+
     #[must_use]
     pub(in super::super) fn asks_first(&self, row: Row) -> bool {
         let mut rows = self.rows.iter();

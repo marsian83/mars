@@ -6,6 +6,7 @@ mod last_counts;
 mod page;
 mod private_file;
 mod removing;
+mod row_order;
 mod taking;
 mod telling;
 mod warnings;
@@ -120,7 +121,7 @@ pub fn help(request: Request) {
     if request.op == removing::REMOVE_OP {
         taking::take(request);
     } else {
-        telling::count(&request);
+        telling::count(request);
     }
 }
 

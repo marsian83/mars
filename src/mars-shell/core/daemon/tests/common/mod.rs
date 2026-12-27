@@ -97,11 +97,16 @@ impl Core {
         core
     }
 
+    #[must_use]
+    pub fn own_home(&self) -> PathBuf {
+        self.dir.join(OWN_HOME)
+    }
+
     fn spawn(&mut self) {
         let log = File::create(self.dir.join("core.log")).unwrap();
         let empty_prefix = self.dir.join(EMPTY_PREFIX);
         fs::create_dir_all(&empty_prefix).unwrap();
-        let own_home = self.dir.join(OWN_HOME);
+        let own_home = self.own_home();
         fs::create_dir_all(&own_home).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_mars-core"));
         for folder in USER_FOLDERS {

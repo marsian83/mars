@@ -58,18 +58,26 @@ use swap::SwapFiles;
 
 const TOLD_EVERY: Duration = Duration::from_millis(250);
 const LOOK_FOR_PROGRAMS_EVERY: Duration = Duration::from_secs(5);
-const MOST_THREADS: usize = 4;
+const THREADS: usize = 4;
+const THREADS_WHEN_WAITED_FOR: usize = 16;
 const BUSY_PERCENT: f64 = 20.0;
 const PRESSURE: &str = "proc/pressure/cpu";
 const PACMAN_DB: &str = "var/lib/pacman";
 const LOCKED: [(&str, &str); 2] = [("var/lib/docker", "Docker"), (".snapshots", "undo points")];
-const ONLY_KNOWN_AT_THE_END: [Row; 5] = [
+const ONLY_KNOWN_AT_THE_END: [Row; 6] = [
+    Row::AppDownloads,
     Row::OldBuilds,
     Row::Projects,
     Row::Files,
     Row::Installers,
     Row::PartialDownloads,
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Pace {
+    SomebodyWaits,
+    LetsOthersGoFirst,
+}
 
 struct Facts {
     disk: SameDisk,
@@ -84,6 +92,7 @@ struct Facts {
 }
 
 struct Counting<'run> {
+    pace: Pace,
     layout: &'run Layout,
     facts: &'run Facts,
     plan: &'run Plan,
@@ -97,8 +106,12 @@ struct Found {
     app_downloads: Option<u64>,
 }
 
-pub(super) fn counted(stop: &StopFlag, tell: impl FnMut(Count)) {
-    count(&Layout::of_this_user(), MOST_THREADS, stop, tell);
+pub(super) fn counted(pace: Pace, stop: &StopFlag, tell: impl FnMut(Count)) {
+    let threads = match pace {
+        Pace::SomebodyWaits => THREADS_WHEN_WAITED_FOR,
+        Pace::LetsOthersGoFirst => THREADS,
+    };
+    count(&Layout::of_this_user(), threads, pace, stop, tell);
 }
 
 struct Planned {
@@ -116,7 +129,13 @@ fn planned(layout: &Layout) -> Planned {
     Planned { disk, games, plan }
 }
 
-fn count(layout: &Layout, threads: usize, stop: &StopFlag, mut tell: impl FnMut(Count)) {
+fn count(
+    layout: &Layout,
+    threads: usize,
+    pace: Pace,
+    stop: &StopFlag,
+    mut tell: impl FnMut(Count),
+) {
     let Planned { disk, games, plan } = planned(layout);
     let own = OwnPackages::read(
         &layout.root.join(PACMAN_DB),
@@ -142,6 +161,7 @@ fn count(layout: &Layout, threads: usize, stop: &StopFlag, mut tell: impl FnMut(
     };
     let counter = Counter::new(&plan.owners, facts.disk.holds_subvolumes(), facts.now);
     let counting = Counting {
+        pace,
         layout,
         facts: &facts,
         plan: &plan,
@@ -152,10 +172,10 @@ fn count(layout: &Layout, threads: usize, stop: &StopFlag, mut tell: impl FnMut(
 
 impl Counting<'_> {
     fn run(&self, threads: usize, stop: &StopFlag, tell: &mut impl FnMut(Count)) {
-        let most_at_once = AtomicUsize::new(threads);
+        let mut running = Running::now(&self.layout.root).ok();
+        let most_at_once = AtomicUsize::new(self.at_once(threads, running.as_ref()));
         let walk = SharedWalk::new(self.counter, stop, &most_at_once);
         let is_over = AtomicBool::new(false);
-        let mut running = Running::now(&self.layout.root).ok();
         let reporting = thread::current();
         let roots = self.roots();
         thread::scope(|scope| {
@@ -168,9 +188,7 @@ impl Counting<'_> {
             while !is_over.load(Ordering::Acquire) && !walking.is_finished() {
                 tell(self.report(running.as_ref(), &Found::default(), false));
                 thread::park_timeout(TOLD_EVERY);
-                let steps_aside = running.as_ref().is_some_and(Running::has_a_game)
-                    || others_wait_for_the_processor(&self.layout.root);
-                most_at_once.store(if steps_aside { 1 } else { threads }, Ordering::Relaxed);
+                most_at_once.store(self.at_once(threads, running.as_ref()), Ordering::Relaxed);
                 if looked_at.elapsed() > LOOK_FOR_PROGRAMS_EVERY {
                     running = Running::now(&self.layout.root).ok();
                     looked_at = Instant::now();
@@ -197,6 +215,13 @@ impl Counting<'_> {
         let mut count = self.report(running.as_ref(), &found, true);
         count.removable = self.removable(&found);
         tell(count);
+    }
+
+    fn at_once(&self, threads: usize, running: Option<&Running>) -> usize {
+        let steps_aside = running.is_some_and(Running::has_a_game)
+            || self.pace == Pace::LetsOthersGoFirst
+                && others_wait_for_the_processor(&self.layout.root);
+        if steps_aside { 1 } else { threads }
     }
 
     fn removable(&self, found: &Found) -> BTreeMap<String, Vec<Removable>> {
