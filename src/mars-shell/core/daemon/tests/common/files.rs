@@ -7,7 +7,7 @@ use mars_core_proto::mirror::Mirror;
 use mars_core_proto::{Role, ToCore, topic};
 use serde_json::Value;
 
-use super::{Core, LONG_WAIT};
+use super::{Core, GIVES_UP_AFTER};
 
 pub const JOBS: &str = "fileops.jobs";
 
@@ -151,7 +151,7 @@ impl Watcher {
 
     #[track_caller]
     pub fn ended(&mut self, job: &Value) -> Value {
-        let rows = self.until(JOBS, LONG_WAIT, |rows| ended_row(rows, job).is_some());
+        let rows = self.until(JOBS, GIVES_UP_AFTER, |rows| ended_row(rows, job).is_some());
         ended_row(&rows, job).unwrap().clone()
     }
 
