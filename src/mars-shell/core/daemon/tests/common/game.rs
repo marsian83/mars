@@ -8,9 +8,6 @@ use std::path::PathBuf;
 use std::process;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,7 +20,6 @@ use super::remove_dir_if_present;
 
 const SIGNATURE: &str = "DESK";
 const ABOUT_SHARES: &str = "mars_capture";
-const EVENT_POLL: Duration = Duration::from_millis(10);
 const HYPR_LISTENS_WITHIN: Duration = Duration::from_secs(3);
 
 struct Shares {
@@ -35,8 +31,7 @@ pub struct Desk {
     pub root: PathBuf,
     window: Arc<Mutex<Value>>,
     shares: Arc<Mutex<Shares>>,
-    events: mpsc::Sender<String>,
-    hypr_listens: Arc<AtomicBool>,
+    listener: Arc<Mutex<Option<UnixStream>>>,
 }
 
 #[must_use]
@@ -81,34 +76,18 @@ impl Desk {
             }
         });
         let listening = UnixListener::bind(hypr.join(".socket2.sock")).unwrap();
-        listening.set_nonblocking(true).unwrap();
-        let (events, sent) = mpsc::channel::<String>();
-        let hypr_listens = Arc::new(AtomicBool::new(false));
-        let heard = Arc::clone(&hypr_listens);
+        let listener = Arc::new(Mutex::new(None));
+        let latest = Arc::clone(&listener);
         thread::spawn(move || {
-            let mut listener: Option<UnixStream> = None;
-            loop {
-                if let Ok((stream, _)) = listening.accept() {
-                    listener = Some(stream);
-                    heard.store(true, Ordering::SeqCst);
-                }
-                match sent.recv_timeout(EVENT_POLL) {
-                    Ok(event) => {
-                        if let Some(stream) = listener.as_mut() {
-                            stream.write_all(event.as_bytes()).ok();
-                        }
-                    }
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                }
+            for stream in listening.incoming().flatten() {
+                *latest.lock().unwrap() = Some(stream);
             }
         });
         Desk {
             root,
             window,
             shares,
-            events,
-            hypr_listens,
+            listener,
         }
     }
 
@@ -142,10 +121,13 @@ impl Desk {
     }
 
     pub fn hypr_says(&self, event: &str) {
+        let line = format!("{event}\n");
         eventually(HYPR_LISTENS_WITHIN, || {
-            self.hypr_listens.load(Ordering::SeqCst)
+            let mut listener = self.listener.lock().unwrap();
+            listener
+                .as_mut()
+                .is_some_and(|core| core.write_all(line.as_bytes()).is_ok())
         });
-        self.events.send(format!("{event}\n")).unwrap();
     }
 
     #[must_use]

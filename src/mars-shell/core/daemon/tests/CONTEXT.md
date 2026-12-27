@@ -127,8 +127,8 @@ test's own write.
 
 `Desk` is a fake Hyprland with one window in focus, which a test moves: the request socket
 answers `j/activewindow` with it (and `[]` to everything else), the event socket says
-`activewindow>>` when it changes. `focus` waits until core listens for events, or the event
-would be lost. A core from `desk.core` has its own config folder, and a system bus address
+`activewindow>>` when it changes. `focus` waits until a running core listens for events, a
+restarted one too, or the event would be lost. A core from `desk.core` has its own config folder, and a system bus address
 where nothing listens, so no test takes an idle inhibitor from the real logind. The game
 window is known by its class (`steam_app_70`); the other way a game is known, its process's
 ancestry, is unit-tested over a made-up `/proc` (`MARS_SYSROOT`).
