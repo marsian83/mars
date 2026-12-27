@@ -53,7 +53,7 @@ Column {
             settle: (value, done) => rows.page.set({ mouse_scroll_speed: value }, done)
         }
         SettingsRow {
-            title: "Main button"
+            title: "Click with"
             sub: rows.input.left_handed ? "The left one opens menus" : "The right one opens menus"
             pickMenu: rows.page.pageMenu
             pickOptions: [["Left", false], ["Right", true]]

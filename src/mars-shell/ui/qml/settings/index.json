@@ -155,7 +155,7 @@
   {"page": "input", "title": "Acceleration", "words": ["mouse acceleration", "pointer precision", "flat profile", "raw input"]},
   {"page": "input", "title": "Natural scrolling", "words": ["reverse scrolling", "scroll direction", "invert scroll"]},
   {"page": "input", "title": "Scroll speed", "words": ["scrolling speed", "touchpad scroll", "trackpad scroll", "wheel speed"]},
-  {"page": "input", "title": "Main button", "words": ["left handed", "swap mouse buttons", "primary button"]},
+  {"page": "input", "title": "Click with", "words": ["main button", "left handed", "swap mouse buttons", "primary button"]},
   {"page": "input", "title": "Middle-click pastes", "words": ["middle click", "paste selection", "primary selection"]},
   {"page": "drivers", "title": "Drivers", "words": ["driver", "nvidia", "graphics driver", "gpu driver", "proprietary driver", "nouveau", "firmware", "microcode", "broadcom", "wifi driver", "wi-fi driver", "bluetooth driver", "sound driver", "camera driver", "webcam driver", "processor", "keep driver", "go back to built-in driver", "driver trial", "nvidia off", "black screen", "driver went back", "try nvidia again", "hardware fixes", "set up for your laptop", "set up for your computer", "special setup"]},
   {"page": "drivers", "title": "Firmware", "words": ["firmware update", "bios update", "uefi update"]},
