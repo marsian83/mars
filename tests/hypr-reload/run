@@ -1,0 +1,72 @@
+#!/bin/bash
+# tests/hypr-reload/run: a settings file that is gone while Hyprland loads (an update takes it away
+# before it writes the new one) is loaded when it is back. A private headless Hyprland with a copy of
+# hypr/.config/hypr, and an empty home and PATH, so nothing of yours is read or started. No root.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+RIG=$ROOT/src/hypr/plugins/shared/rig
+work=$(mktemp -d)
+settings=$work/share/mars/hypr
+failures=0
+[ "$RIG/aqrender.so" -nt "$RIG/aqrender.c" ] || cc -shared -fPIC -O2 -o "$RIG/aqrender.so" "$RIG/aqrender.c" || exit 1
+
+mkdir -p "$work/run" "$work"/home/.config/{hypr,mars/theme} "$work/no-programs" "$(dirname "$settings")"
+chmod 700 "$work/run"
+cp -r "$ROOT/hypr/.config/hypr" "$settings"
+# what starts programs or loads plugins is not what this checks
+for name in autostart bindings/media; do : > "$settings/$name.lua"; done
+for file in "$settings"/mars-*.lua; do
+  grep -q 'plugin.load' "$file" && : > "$file"
+done
+echo 'return setmetatable({}, { __index = function(_, name) return name:find("rounding") and 2 or "rgb(808080)" end })' > "$work/home/.config/mars/theme/hypr.lua"
+echo "require('$settings/hyprland')" > "$work/home/.config/hypr/hyprland.lua"
+
+h() { XDG_RUNTIME_DIR=$work/run HYPRLAND_INSTANCE_SIGNATURE=$(basename "$work"/run/hypr/*/) hyprctl "$@"; }
+switches() { h eval 'error(type(mars_switch_step))' | grep -o 'nil$\|function$'; }
+errors() { h configerrors | tr -d '\n'; }
+loads() { grep -ac 'configreloaded' "$work/events"; }
+check() {
+  if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', wanted '$3'"; failures=$((failures + 1)); fi
+}
+
+env -i HOME="$work/home" PATH="$work/no-programs" XDG_RUNTIME_DIR="$work/run" LD_PRELOAD="$RIG/aqrender.so" \
+  LIBSEAT_BACKEND=disabled-for-test AQ_DRM_DEVICES=/nonexistent-drm HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1 \
+  LANG=C.UTF-8 /usr/bin/Hyprland > "$work/log" 2>&1 < /dev/null &
+hyprland=$!
+listener=
+trap 'kill $hyprland $listener; wait $hyprland 2>/dev/null; rm -r "$work"' EXIT
+for _ in $(seq 50); do h version > /dev/null 2>&1 && break; sleep 0.2; done
+h output create headless HEADLESS-1 > /dev/null
+python3 -I "$RIG/s2.py" "$work"/run/hypr/*/.socket2.sock "$work/events" > /dev/null 2>&1 &
+listener=$!
+sleep 1
+
+check "the settings load" "$(errors) $(switches)" " function"
+
+mv "$settings/switcher.lua" "$work/kept.lua"
+h reload > /dev/null; sleep 0.3
+check "without the file Hyprland says so" "$(errors | grep -o "switcher' not found")" "switcher' not found"
+check "and what it does is gone" "$(switches)" "nil"
+before=$(loads); sleep 1.5
+check "a file that stays away brings no reload" "$(($(loads) - before))" "0"
+cp "$work/kept.lua" "$settings/switcher.lua"; sleep 1.2
+check "back, it is loaded" "$(errors) $(switches)" " function"
+check "with one reload" "$(($(loads) - before))" "1"
+
+
+submap() { h submap | tr -d '\n'; }
+for how in "as it is" "with a mistake in it" "gone"; do
+  h eval 'hl.dispatch(hl.dsp.submap("mars-switcher"))' > /dev/null
+  held=$(submap)
+  case $how in
+    with*) echo 'nonsense(' > "$settings/switcher.lua" ;;
+    gone) rm "$settings/switcher.lua" ;;
+  esac
+  h reload > /dev/null; sleep 0.3
+  check "loaded while Alt+Tab is open, with switcher.lua $how, the keys are the desktop's" "$held $(submap)" "mars-switcher default"
+  cp "$work/kept.lua" "$settings/switcher.lua"; sleep 1.2
+done
+check "and it switches again" "$(errors) $(switches)" " function"
+
+[ "$failures" = 0 ] && echo "all good" || { echo "$failures failed"; exit 1; }

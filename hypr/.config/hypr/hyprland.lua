@@ -30,12 +30,15 @@ elseif mars_hypr_dir == mars_user_dir then
     mars_plugin_dir = os.getenv("HOME") .. "/.local/share/mars/plugins/"
     mars_libexec_dir = '"$(dirname "$(readlink -f \'' .. mars_user_dir .. 'hyprland.lua\')")"/../../../mars/.local/share/mars/libexec/'
 end
-local errors = {}
+local LOOKS_AGAIN_MS = 500
+local errors, missing = {}, {}
 
+-- a file with a mistake in it only adds to Hyprland's own list of errors; what fails here wasn't found
 local function run(path)
     local ok, err = pcall(require, path)
     if not ok then
         errors[#errors + 1] = tostring(err)
+        missing[#missing + 1] = path .. ".lua"
     end
 end
 
@@ -168,6 +171,23 @@ if mars_motion_reduced or mars_solid_again then
             mars_solid_again()
         end
     end)
+end
+
+-- An update takes a file away before it writes the new one, and Hyprland loads the settings again right
+-- then. It only watches the files it found, so without this what that file does stays gone.
+if #missing > 0 then
+    local waiting
+    waiting = hl.timer(function()
+        for _, path in ipairs(missing) do
+            local file = io.open(path)
+            if file then
+                file:close()
+                waiting:set_enabled(false)
+                hl.dispatch(hl.dsp.reload_config())
+                return
+            end
+        end
+    end, { timeout = LOOKS_AGAIN_MS, type = "repeat" })
 end
 
 if #errors > 0 then
