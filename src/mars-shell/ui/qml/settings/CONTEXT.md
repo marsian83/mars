@@ -301,7 +301,7 @@ because a `FrameTicker` with an interval changes the picture inside a frame, and
 second one for each step;
 the pointer moves its colours as a thick liquid, `Liquid` in src/design/CONTEXT.md, at the
 screen's full rate, and they flow back to the plain animation in about 5 s),
-`Segmented` (thumb edges on LEAD and TRAIL), `Pending` (true after `pendingShownAfterMs`),
+`Segmented` (thumb edges on LEAP and GATHER), `Pending` (true after `pendingShownAfterMs`),
 `RecolourEffect` (an invisible Image is its own texture provider), `CompareDivider` +
 `PictureLabel` (shared by the picture compare and the screen preview) and `ScreenPreview`: a
 scene the size of the real output in a box of the output's shape, under a camera that glides

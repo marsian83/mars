@@ -208,6 +208,8 @@ private:
     MARS_FEEL(melt, "MELT")
     MARS_FEEL(lead, "LEAD")
     MARS_FEEL(trail, "TRAIL")
+    MARS_FEEL(leap, "LEAP")
+    MARS_FEEL(gather, "GATHER")
     MARS_FEEL(reveal, "REVEAL")
     MARS_FEEL(thrown, "THROW")
     MARS_FEEL(slide, "SLIDE")

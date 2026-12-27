@@ -62,7 +62,11 @@ Item {
     }
 
     HeldPick { id: hold; inEffect: segmented.chosen }
-    PillEdges { id: edges }
+    PillEdges {
+        id: edges
+        ahead: Feels.leap
+        behind: Feels.gather
+    }
 
     function reveal(item: Item): void {
         if (!item || !strip.interactive)
@@ -98,9 +102,10 @@ Item {
         RoundedBox {
             id: thumb
             visible: segmented.chosenItem !== null
-            x: edges.left
+            readonly property real endX: Math.min(edges.right, track.width - segmented.inset)
+            x: Math.max(edges.left, segmented.inset)
             y: segmented.inset
-            width: edges.right - edges.left
+            width: endX - x
             height: row.height
             radius: Math.max(Tokens.smallCorner(height), track.radius - segmented.inset)
             color: segmented.onStage ? Qt.rgba(1, 1, 1, segmented.stageThumbAlpha) : Theme.surface

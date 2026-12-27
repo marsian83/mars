@@ -214,7 +214,8 @@ or dialog, or, that hidden by then, to the nearest scope still showing: with not
 - Segmented draws a choice with `drawn: true` as its `face`, a component given `choice`, with the
   choice's name as the tip (a controller's player lights).
 - Segmented takes `act` the same way (a HeldPick on `chosen`; without `act` it follows `chosen`
-  alone). A `chosen` not among `choices` shows no thumb. Disabled, it fades to `disabledAlpha`.
+  alone). A `chosen` not among `choices` shows no thumb. Its `PillEdges` go on `LEAP` and `GATHER`,
+  which bounce: the drawn thumb stops at the track's ends, so there it presses in instead of leaving. Disabled, it fades to `disabledAlpha`.
 - RoundChoices is a mode picked from discs with a glyph each (`RoundChoice`: accent with bg ink
   when chosen, else a quiet fill), `act` and `chosen` as Segmented's. The discs share the row's
   width and a name wraps to two lines under its disc. Keys are strings: the discs follow them
@@ -414,7 +415,7 @@ or dialog, or, that hidden by then, to the nearest scope still showing: with not
 - A paged card that walks through a fixed list of pages (the Welcome) moves with
   `step(name, forward)` instead: no nav bar, no `backTo`, and `StepFooter` under it (a hairline,
   `PageDots` in the middle, Back and Continue on the right). `PageDots` moves its current pill on
-  `PillEdges` (motion): the edge going ahead on `LEAD`, the other on `TRAIL`, as `Segmented`, the
+  `PillEdges` (motion): the edge going `ahead` on `LEAD`, the one `behind` on `TRAIL`, as the
   bar's workspace pill and the demo bar do.
 
 ## Blocked tiles, disclosure lines, stacked glyphs

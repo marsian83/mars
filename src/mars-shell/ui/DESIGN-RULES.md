@@ -83,7 +83,8 @@ Where feels.json's `means` and a rule here disagree, `means` wins and this file 
   - a card taking its content's new size: `FIT` (Popover and Sheet cards do it themselves)
   - going: `LEAVE`; opacity with any of these: `FADE` (quicker than the scale beside it)
   - a value moving (a level, a number's bar, a scroll, a room-opener's height): `GLIDE`
-  - a finger's level: `TRACK`; a page let go of: `PAGE`; a pill sliding: `LEAD` + `TRAIL`
+  - a finger's level: `TRACK`; a page let go of: `PAGE`; the bar's pill sliding: `LEAD` + `TRAIL`;
+    a strip of choices' thumb: `LEAP` + `GATHER`
   - a toggle's mark: `SNAP`; an icon reacting: `POP`; a refusal: `WOBBLE`; a press: `PRESS`
   - a rubber band let go: `STRETCH`; something floating away: `DRIFT`
 - Never `SpringAnimation`, `SmoothedAnimation` or a `NumberAnimation` with an easing for motion.
