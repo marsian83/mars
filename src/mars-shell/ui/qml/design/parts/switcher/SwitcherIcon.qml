@@ -28,12 +28,12 @@ Item {
 
     Spring {
         id: place
-        feel: Tokens.springy(Feels.fit)
+        feel: Feels.fit
         target: switcherIcon.centre - (switcherIcon.resting || Tokens.reducedMotion ? 0 : Math.sign(switcherIcon.stepsFromPicked) * Tokens.switcherLean)
     }
     Spring {
         id: swell
-        feel: Tokens.springy(Feels.fit)
+        feel: Feels.fit
         target: switcherIcon.picked && !Tokens.reducedMotion ? Tokens.switcherPickedScale : 1
     }
     Spring {

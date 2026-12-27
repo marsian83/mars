@@ -7,6 +7,7 @@ Item {
     required property LiveCapture capture
     required property var window
     required property WindowStill still
+    required property int place
     required property int stepsAhead
     required property int count
     required property size radii
@@ -15,8 +16,10 @@ Item {
     property bool hovered: false
     readonly property bool picked: stepsAhead === 0
     readonly property real quarter: Math.PI / 2
-    readonly property real apart: 2 * Math.PI / Math.max(1, count - 1)
-    readonly property real restingAngle: picked ? quarter : quarter - apart * (stepsAhead - 0.5)
+    readonly property bool turns: !Tokens.reducedMotion
+    readonly property real apart: 2 * Math.PI / Math.max(1, turns ? count - 1 : count)
+    readonly property real turningAngle: picked ? quarter : quarter - apart * (stepsAhead - 0.5)
+    readonly property real restingAngle: turns ? turningAngle : quarter - apart * (place + 0.5)
     readonly property real depth: 1 + Tokens.switcherOrbitDepth * Math.sin(angle.value)
     readonly property size centreSize: fitted(centreRoom, 1)
     readonly property size moonSize: fitted(moonRoom, depth)
@@ -34,15 +37,8 @@ Item {
     }
 
     function turn(): void {
-        const wanted = nearestTurn(restingAngle, angle.target)
-        const out = picked ? 0 : 1
-        if (Tokens.reducedMotion) {
-            angle.jump(wanted)
-            away.jump(out)
-            return
-        }
-        angle.target = wanted
-        away.target = out
+        angle.target = nearestTurn(restingAngle, angle.target)
+        away.target = picked ? 0 : 1
     }
 
     x: Math.cos(angle.value) * away.value * radii.width - width / 2
@@ -57,8 +53,8 @@ Item {
         away.jump(picked ? 0 : 1)
     }
 
-    Spring { id: angle; feel: Tokens.springy(Feels.fit) }
-    Spring { id: away; feel: Tokens.springy(Feels.fit) }
+    Spring { id: angle; feel: Feels.fit }
+    Spring { id: away; feel: Feels.fit }
     Spring {
         id: shade
         feel: Feels.fade

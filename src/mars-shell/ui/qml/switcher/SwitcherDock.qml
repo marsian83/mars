@@ -38,12 +38,12 @@ SwitcherDesign {
 
     Spring {
         id: rise
-        feel: Tokens.springy(Feels.enter)
+        feel: Feels.enter
         target: row.out || row.fromDock ? 0 : Tokens.dockSlab + Tokens.dockEdge
     }
     Spring {
         id: previewCentre
-        feel: Tokens.springy(Feels.fit)
+        feel: Feels.fit
         target: Math.max(Tokens.dockEdge + preview.width / 2,
                          Math.min(row.centreAt(row.switcher.pickedAt), row.width - Tokens.dockEdge - preview.width / 2))
         onTargetChanged: if (!row.out) jump(target)
@@ -96,6 +96,7 @@ SwitcherDesign {
                 required property int index
                 readonly property size fit: row.fitted(model)
                 current: index === row.switcher.pickedAt
+                resizesCard: true
                 anchors.horizontalCenter: words.horizontalCenter
                 anchors.bottom: words.top
                 anchors.bottomMargin: Tokens.gap

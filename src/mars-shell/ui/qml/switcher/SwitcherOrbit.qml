@@ -48,6 +48,7 @@ SwitcherDesign {
                 capture: orbit.switcher.capture
                 window: model
                 still: orbit.switcher.stillOf(index)
+                place: index
                 stepsAhead: orbit.switcher.pickedAt < 0 ? index + 1 : (index - orbit.switcher.pickedAt + orbit.count) % Math.max(orbit.count, 1)
                 count: orbit.count
                 radii: orbit.radii

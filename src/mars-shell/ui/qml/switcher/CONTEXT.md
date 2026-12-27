@@ -40,9 +40,11 @@ the designs show them in more than one place.
 
 - Dock: the dock's own slab is hidden (`Dock.covered`) and drawn again here, starting from its width
   and its icons' places, so it seems to stretch. The real one keeps its room and its surface; hiding
-  the surface would move every tiled window.
+  the surface would move every tiled window. With Reduce motion the preview has its new size at once,
+  so its picture changes at once too (`resizesCard`): a wider one still fading would stick out of it.
 - Orbit: a window's width and height are animated, not a scale: round.frag's edge is made for the
   size it is drawn at and goes jagged when scaled. Its pictures are `solid`: without a card behind
-  them the ring shows through windows that are glass.
+  them the ring shows through windows that are glass. With Reduce motion the ring stands still: every
+  window has a place of its own there, and only the picked one leaves it, for the middle.
 - Pictures: `TileRows` (src/design) lays them out. Tiles get smaller to a least height before a second row starts, and smaller again once
   the rows are taller than the screen.
