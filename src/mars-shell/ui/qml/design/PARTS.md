@@ -374,7 +374,8 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
   anything around it. Only the label changing (Install to Open) changes its width. `squared`
   gives a plain one the corners of an ordinary button: Settings has no pills. `leading` is for one
   in a line of buttons: it starts at its left edge and takes Cancel's room only while Cancel is
-  offered, so a short label leaves no gap before it.
+  offered, so a short label leaves no gap before it. A trailing one with something to its left
+  (Remove beside Open on the app page) sets `width: pillWidth` while idle for the same reason.
 - At rest while busy, the button itself is the ring's circle: the mask's layer is on only while
   the box moves or while `blocked` fades it as one picture.
 - The stage line under it (the header's subtitle, a row's summary) is the caller's: it swaps in

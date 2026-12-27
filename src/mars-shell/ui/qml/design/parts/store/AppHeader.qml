@@ -125,6 +125,7 @@ Item {
             }
             AppButton {
                 id: button
+                width: header.installed ? pillWidth : implicitWidth
                 visible: (header.app.button ?? null) !== null
                 primary: true
                 row: header.row
