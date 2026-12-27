@@ -1,0 +1,168 @@
+/* What Mars's features draw over a page, in the browser's own window. The colours are the
+ * theme's (theme/templates/zen.css), the browser's own while it isn't followed. */
+
+.mars-scroll-to-top,
+.mars-pull-to-reload {
+  --face: var(--mars-surface, var(--arrowpanel-background));
+  --ink: var(--mars-fg-bright, var(--arrowpanel-color));
+  --edge: var(--mars-edge, var(--arrowpanel-border-color));
+  --lit: var(--mars-accent, var(--zen-primary-color));
+
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--mars-round-corner, 50%);
+  /* Zen makes a squircle of every corner in its window */
+  corner-shape: round;
+  background: var(--face);
+  color: var(--ink);
+  /* the edge is a shadow too: a see-through border is drawn in four pieces, and while the
+     button moves the seams between them show as a cross */
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 4px 16px rgb(0 0 0 / 0.28);
+}
+
+.mars-scroll-to-top {
+  appearance: none;
+  align-self: end;
+  /* --lift: past what the site keeps in this place itself */
+  margin: 0 24px calc(24px + var(--lift, 0px));
+
+  &[place="bottom_right"] {
+    justify-self: end;
+  }
+
+  &[place="top_center"] {
+    align-self: start;
+    margin-block: calc(24px + var(--lift, 0px)) 0;
+  }
+
+  padding: 0;
+  transition:
+    opacity 180ms ease-out,
+    scale 260ms cubic-bezier(0.34, 1.4, 0.64, 1),
+    background-color 120ms ease-out;
+
+  &::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    margin-top: 5px;
+    border: solid currentColor;
+    border-width: 2px 0 0 2px;
+    border-radius: 1px;
+    rotate: 45deg;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--ink) 12%, var(--face));
+  }
+
+  &:active {
+    scale: 0.92;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lit);
+    outline-offset: 2px;
+  }
+
+  @starting-style {
+    opacity: 0;
+    scale: 0.7;
+  }
+
+  &[leaving] {
+    opacity: 0;
+    scale: 0.8;
+    pointer-events: none;
+  }
+}
+
+.mars-pull-to-reload {
+  /* how far the page is pulled, 0 to 1: it moves as the stretched page does */
+  --pulled: 0;
+
+  align-self: start;
+  margin-top: -44px;
+  pointer-events: none;
+  translate: 0 calc(var(--pulled) * 60px);
+  transition: opacity 90ms ease-out;
+
+  & svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: calc(0.35 + var(--pulled) * 0.65);
+    rotate: calc((var(--pulled) - 1) * 270deg);
+  }
+
+  /* resting fingers or none: gone by the time the page would be back */
+  &[still] {
+    opacity: 0;
+    transition: opacity 450ms ease-in;
+  }
+
+  &[reloading] {
+    background: var(--lit);
+    color: var(--mars-bg, white);
+    animation: mars-caught 260ms cubic-bezier(0.34, 1.7, 0.64, 1);
+    transition:
+      background-color 140ms ease-out,
+      color 140ms ease-out;
+  }
+
+  &[reloading] svg {
+    animation: mars-reloading 700ms linear infinite;
+  }
+
+  /* back with the page, which takes about as long to spring back */
+  &[leaving] {
+    translate: 0 0;
+    transition: translate 420ms cubic-bezier(0.22, 0.8, 0.3, 1);
+  }
+}
+
+@keyframes mars-caught {
+  from {
+    scale: 0.86;
+  }
+}
+
+@keyframes mars-reloading {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mars-scroll-to-top,
+  .mars-pull-to-reload[leaving] {
+    transition: opacity 180ms ease-out;
+    scale: none;
+  }
+
+  .mars-pull-to-reload[leaving] {
+    translate: 0 calc(var(--pulled) * 60px);
+    opacity: 0;
+  }
+
+  .mars-pull-to-reload[reloading] {
+    animation: none;
+  }
+
+  .mars-pull-to-reload svg,
+  .mars-pull-to-reload[reloading] svg {
+    animation: none;
+    rotate: none;
+  }
+}

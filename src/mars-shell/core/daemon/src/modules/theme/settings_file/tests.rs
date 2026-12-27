@@ -210,6 +210,27 @@ fn the_browser_table_defaults_on_and_round_trips_beside_the_others() {
     assert!(!settings.browser.site_on("youtube"));
     assert!(settings.browser.site_on("elsewhere"));
     assert!(!settings.browser.sites, "{:?}", settings.browser);
+    let settings = update_table(
+        &path,
+        BROWSER_FEATURES,
+        &[("pull_to_reload", Entry::Flag(false))],
+    )
+    .unwrap();
+    assert!(!settings.browser.feature_on("pull_to_reload"));
+    assert!(settings.browser.feature_on("send_to_device"));
+    assert_eq!(settings.browser.scroll_to_top, TopButton::BottomRight);
+    for (entry, place) in [
+        (Entry::Text("top_center".into()), TopButton::TopCenter),
+        (Entry::Flag(false), TopButton::Nowhere),
+        (Entry::Flag(true), TopButton::BottomRight),
+        (Entry::Text("elsewhere".into()), TopButton::BottomRight),
+        (Entry::Absent, TopButton::BottomRight),
+    ] {
+        let settings = update_table(&path, BROWSER_FEATURES, &[(SCROLL_TO_TOP, entry)]).unwrap();
+        assert_eq!(settings.browser.scroll_to_top, place);
+        assert!(!settings.browser.feature_on("pull_to_reload"));
+    }
+    assert!(!settings.browser.site_on("youtube"));
     let text = fs::read_to_string(&path).unwrap();
     assert!(text.contains("scheme = \"nord\" # mine"), "{text}");
     assert!(

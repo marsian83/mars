@@ -1,0 +1,295 @@
+"""The world a browser is tested in: a hidden Hyprland (src/hypr/plugins/shared/rig) with Mars's
+picture-in-picture rules, Zen with a new profile and this checkout's hook, a web server with the
+test pages, and a stand-in for mars-core. Nothing of the person's own is read or written."""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from marionette import Marionette
+
+REPO = Path(__file__).resolve().parents[2]
+RIG = REPO / "src/hypr/plugins/shared/rig/rig"
+HOOK = REPO / "mars/.local/share/mars/browser"
+PLAYER_LUA = REPO / "hypr/.config/hypr/picture-in-picture.lua"
+ZEN = "/opt/zen-browser-bin/zen-bin"
+SCREEN = (1920, 1080)
+SHOTS = os.environ.get("BROWSER_TEST_SHOTS")
+# the add-ons and mods Zen starts with are downloads, and open pages of their own
+PREFS = {
+    "app.update.enabled": False,
+    "datareporting.policy.dataSubmissionEnabled": False,
+    "mars.extensions.seeded": "uBlock0@raymondhill.net sponsorBlocker@ajay.app",
+    "mars.mods.seeded": "a6335949-4465-4b71-926c-4a52d34bc9c0",
+    "media.autoplay.default": 0,
+    "zen.welcome-screen.seen": True,
+}
+
+
+class Pages(SimpleHTTPRequestHandler):
+    """The files of a folder. stalled.webm starts and never goes on, as a video that buffers."""
+
+    def log_message(self, *_):
+        pass
+
+    def end_headers(self):
+        # tests write other pages under the same name, and the browser would show the one it kept
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def do_GET(self):
+        time.sleep(self.server.waits)
+        if self.path != "/stalled.webm":
+            super().do_GET()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "video/webm")
+        self.send_header("Content-Length", "9000000")
+        self.end_headers()
+        self.server.over.wait()
+
+
+class Core:
+    """Answers as mars-core does for the devices linked, and keeps what it is asked to send."""
+
+    def __init__(self, path: Path):
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        path.unlink(missing_ok=True)
+        self.path = path
+        self.devices: list[dict] = []
+        self.sent: list[dict] = []
+        self.refusal: str | None = None
+        self.clients: list[socket.socket] = []
+        self.door = socket.socket(socket.AF_UNIX)
+        self.door.bind(str(path))
+        self.door.listen()
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def stop(self) -> None:
+        # a socket being waited on stays open until it is shut down
+        for opened in (self.door, *self.clients):
+            opened.shutdown(socket.SHUT_RDWR)
+        self.door.close()
+        self.path.unlink()
+
+    def link(self, *names: str) -> None:
+        self.devices = [{"key": f"key-{name}", "name": name, "link": "wifi"} for name in names]
+        self.devices.append({"key": "key-away", "name": "Away", "link": ""})
+        for client in self.clients:
+            self._say(client, {"t": "set", "topic": "link", "data": {"devices": self.devices}})
+
+    @staticmethod
+    def _say(client: socket.socket, message: dict) -> None:
+        client.sendall(json.dumps(message).encode() + b"\n")
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                client, _ = self.door.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._hear, args=(client,), daemon=True).start()
+
+    def _hear(self, client: socket.socket) -> None:
+        with client:
+            self._answer(client)
+        if client in self.clients:
+            self.clients.remove(client)
+
+    def _answer(self, client: socket.socket) -> None:
+        for line in client.makefile():
+            message = json.loads(line)
+            match message["t"]:
+                case "hello":
+                    self._say(client, {"t": "welcome", "proto": 1})
+                case "sub":
+                    self.clients.append(client)
+                    self._say(client, {"t": "snap", "topic": "link", "data": {"devices": self.devices}})
+                case "cmd" if self.refusal:
+                    self._say(client, {"t": "err", "id": message["id"], "code": "failed", "msg": self.refusal})
+                case "cmd":
+                    self.sent.append(message["args"])
+                    self._say(client, {"t": "ok", "id": message["id"], "data": {}})
+
+
+class Desktop:
+    def __init__(self, **prefs):
+        self.prefs = {**PREFS, **prefs}
+        # short names: Hyprland's sockets go in here, and a socket's path has room for 107 bytes
+        self.folder = Path(tempfile.mkdtemp(prefix="mb-", dir="/tmp"))
+        self.runtime = self.folder / "r"
+        self.home = self.folder / "home"
+        self.state = self.home / ".local/state/mars/picture-in-picture"
+        self.pages = self.folder / "pages"
+        self.pages.mkdir()
+        self.browser: Marionette | None = None
+        self.zen: subprocess.Popen | None = None
+        self.server: ThreadingHTTPServer | None = None
+        try:
+            self._start()
+        except BaseException:
+            self.close()
+            raise
+
+    def _start(self) -> None:
+        self._start_screen()
+        self.start_core()
+        self._make_videos()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Pages, directory=str(self.pages)))
+        self.server.daemon_threads = True
+        self.server.over = threading.Event()
+        self.server.waits = 0
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self._start_zen()
+
+    def start_core(self) -> None:
+        self.core = Core(self.runtime / "mars/core.sock")
+
+    def rig(self, *args: str, words: str | None = None) -> str:
+        env = {**os.environ, "RIG_RT": str(self.runtime), "RIG_WALLPAPER": "/nonexistent"}
+        done = subprocess.run([RIG, *args], env=env, input=words, capture_output=True, text=True, timeout=120)
+        return done.stdout.strip()
+
+    def _start_screen(self) -> None:
+        self.state.parent.mkdir(parents=True)
+        self.rig("start")
+        rules = self.folder / "player.lua"
+        rules.write_text(f"local os = {{ getenv = function() return nil end }}\n{PLAYER_LUA.read_text()}"
+                         .replace('os.getenv("HOME")', json.dumps(str(self.home))))
+        answer = self.rig("h", "eval", f"dofile({json.dumps(str(rules))})")
+        if answer != "ok":
+            raise RuntimeError(f"Hyprland didn't take the rules: {answer}")
+
+    def _make_videos(self) -> None:
+        for name, size in (("wide", "1280x720"), ("wide-small", "640x360"), ("tall", "720x1280")):
+            subprocess.run(
+                ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=10", "-t", "20",
+                 "-c:v", "libvpx", "-b:v", "500k", str(self.pages / f"{name}.webm")],
+                check=True,
+            )  # fmt: skip
+        subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=0x008000:s=640x360", "-frames:v", "1",
+             "-pix_fmt", "rgb24", str(self.pages / "green.png")],
+            check=True,
+        )  # fmt: skip
+        subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=200x200", "-frames:v", "1",
+             str(self.pages / "red planet.png")],
+            check=True,
+        )  # fmt: skip
+
+    def _start_zen(self) -> None:
+        profile = self.home / "profile"
+        profile.mkdir(parents=True)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        prefs = {**self.prefs, "marionette.port": port}
+        lines = [f"user_pref({json.dumps(name)}, {json.dumps(value)});" for name, value in prefs.items()]
+        (profile / "user.js").write_text("\n".join(lines))
+        prefix = self.folder / "prefix/share/mars"
+        prefix.mkdir(parents=True)
+        shutil.copytree(HOOK, prefix / "browser")
+        self.log = self.folder / "zen.log"
+        env = {
+            "HOME": str(self.home),
+            "PATH": "/usr/bin",
+            "LANG": "C.UTF-8",
+            "XDG_RUNTIME_DIR": str(self.runtime),
+            "WAYLAND_DISPLAY": "wayland-1",
+            "HYPRLAND_INSTANCE_SIGNATURE": next((self.runtime / "hypr").iterdir()).name,
+            "MARS_PREFIX": str(self.folder / "prefix"),
+            "MOZ_CRASHREPORTER_DISABLE": "1",
+            "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1",
+        }
+        command = [ZEN, "--no-remote", "--profile", str(profile), "--marionette", "--remote-allow-system-access"]
+        with self.log.open("w") as log:
+            self.zen = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+        # a machine busy with builds takes most of a minute to start it
+        self.browser = Marionette(port, timeout=90)
+
+    def apply_settings(self, text: str) -> None:
+        """What a change in Settings leads to: settings.toml, then mars-theme, which writes the
+        browser's file and asks a running one to read it again. The commands it would reach other
+        programs with do nothing here."""
+        (self.home / ".config/mars").mkdir(parents=True, exist_ok=True)
+        (self.home / ".config/mars/settings.toml").write_text(text)
+        prefix, commands = self.folder / "theme-prefix", self.folder / "commands"
+        if not prefix.exists():
+            (prefix / "share/mars").mkdir(parents=True)
+            (prefix / "share/mars/theme").symlink_to(REPO / "theme")
+            (prefix / "share/mars/feels.json").symlink_to(REPO / "src/mars-shell/ui/feels.json")
+            commands.mkdir()
+            for name in ("pkill", "pgrep", "systemctl", "gsettings", "hyprctl", "gtk-update-icon-cache"):
+                (commands / name).symlink_to("/usr/bin/false")
+        env = {
+            "HOME": str(self.home),
+            "PATH": str(commands),
+            "LANG": "C.UTF-8",
+            "XDG_RUNTIME_DIR": str(self.runtime),
+            "MARS_PREFIX": str(prefix),
+        }
+        subprocess.run([sys.executable, REPO / "mars/.local/share/mars/bin/mars-theme"], env=env, check=True,
+                       capture_output=True, timeout=120)  # fmt: skip
+
+    def page(self, name: str, body: str) -> str:
+        (self.pages / name).write_text(f"<!doctype html><meta charset=utf-8><title>{name}</title>{body}")
+        return f"http://127.0.0.1:{self.server.server_port}/{name}"
+
+    @staticmethod
+    def _script(lines: tuple[str, ...], at: tuple[int, int]) -> str:
+        # it has to move before a window takes its scrolling
+        x, y = at
+        return "\n".join([f"a {x - 5} {y}", "s 50", f"a {x} {y}", "s 50", *lines]) + "\n"
+
+    def pointer(self, *lines: str, at: tuple[int, int] = (900, 600)) -> None:
+        self.rig("pointer", words=self._script(lines, at))
+
+    @contextmanager
+    def fingers_down(self, *lines: str, at: tuple[int, int] = (900, 600)) -> Iterator[None]:
+        """The fingers stay on the touchpad after the last of lines, and are lifted at the end."""
+        env = {**os.environ, "RIG_RT": str(self.runtime)}
+        with subprocess.Popen([RIG, "pointer"], env=env, stdin=subprocess.PIPE, text=True) as touchpad:
+            touchpad.stdin.write(self._script(lines, at))
+            touchpad.stdin.flush()
+            try:
+                yield
+            finally:
+                touchpad.stdin.write("f 0 1 1 1\n")
+
+    def windows(self) -> list[dict]:
+        return json.loads(self.rig("h", "-j", "clients"))
+
+    def players(self) -> list[dict]:
+        return [window for window in self.windows() if window["initialTitle"] == "Picture-in-Picture"]
+
+    def shot(self, name: str) -> None:
+        if SHOTS:
+            time.sleep(0.6)  # past whatever is still arriving
+            self.rig("shot", str(Path(SHOTS) / f"{name}.png"))
+
+    def close(self) -> None:
+        if self.server:
+            self.server.over.set()
+            self.server.shutdown()
+        if self.browser:
+            self.browser.link.close()
+        if self.zen:
+            self.zen.terminate()
+            try:
+                self.zen.wait(20)
+            except subprocess.TimeoutExpired:
+                self.zen.kill()
+        self.rig("stop")
+        shutil.rmtree(self.folder, ignore_errors=True)

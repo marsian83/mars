@@ -18,10 +18,12 @@
 //    choice): each Zen Mod listed in mods.json and each extension listed in extensions.json
 //    (its id: where to download it) is installed once per profile; one removed later stays
 //    removed
+//  - features, in Zen only as well (features.sys.mjs): picture-in-picture fixes, sending to a
+//    device, scroll to top, pull to reload
 //
 // Asking a running browser: connect to $XDG_RUNTIME_DIR/mars-browser/<app>/<pid>.sock (app:
 // its name in lowercase, "zen", "firefox"...), write one line, read one line of JSON back.
-//   restyle     -> {"ok": true}
+//   restyle     -> {"ok": true}, the features' switches read again too
 //   tabs        -> {"tabs": [{id, title, url, space, pinned, essential, selected, last_used}]}
 //                  (space and essential are Zen's; elsewhere null and false)
 //                  (web pages only, never a private window's)
@@ -41,6 +43,8 @@
 //   stop-screen <id> -> {"ok": true} once the tab's screen or window share is told to stop, the
 //                  way the browser's own Stop Sharing does it; {"ok": false} for a tab that
 //                  shares none
+//   log         -> {"said": [the last errors of Mars's own code here and of picture-in-picture]}:
+//                  a browser started from the desktop writes them nowhere
 
 const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
 const { PrivateBrowsingUtils } = ChromeUtils.importESModule(
@@ -53,6 +57,8 @@ const { AddonManager } = ChromeUtils.importESModule(
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  applyFeatureChoices: "resource://mars/features.sys.mjs",
+  letPagesReadMars: "resource://mars/pages.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   askForSystemLanguage: "resource://mars/language.sys.mjs",
   followSystemLanguage: "resource://mars/language.sys.mjs",
@@ -88,6 +94,7 @@ const themeSheets = ["browser.css", ...(IS_ZEN ? ["zen.css"] : []), "browser-sit
   name => inFolder(themeFolder, name)
 );
 const loaded = new Map();
+const featureChoices = inFolder(themeFolder, "browser-features.json");
 const themeAddon = inFolder(themeFolder, "firefox-theme");
 
 Services.io
@@ -467,7 +474,9 @@ async function answerTo(request) {
   const [verb, argument] = request.trim().split(" ");
   if (verb === "restyle") {
     restyle();
-    if (!IS_ZEN) {
+    if (IS_ZEN) {
+      lazy.applyFeatureChoices(featureChoices);
+    } else {
       await followTheme();
     }
     return { ok: true };
@@ -478,6 +487,9 @@ async function answerTo(request) {
   if (verb === "focus") {
     return focusTab(argument);
   }
+  if (verb === "log") {
+    return { said: saidLately() };
+  }
   if (verb === "screen-asked") {
     return screenAsked();
   }
@@ -485,6 +497,23 @@ async function answerTo(request) {
     return stopScreen(argument);
   }
   return { ok: false };
+}
+
+function saidLately() {
+  const about = /resource:\/\/mars|Mars |pictureinpicture|PictureInPicture/;
+  const kept = Cc["@mozilla.org/consoleAPI-storage;1"].getService(Ci.nsIConsoleAPIStorage);
+  const said = kept.getEvents().map(({ timeStamp, arguments: words, filename }) => ({
+    timeStamp,
+    message: `${words.map(String).join(" ")} (${filename})`,
+  }));
+  const thrown = Services.console
+    .getMessageArray()
+    .map(({ timeStamp, message }) => ({ timeStamp, message }));
+  return [...said, ...thrown]
+    .filter(({ message }) => about.test(message))
+    .sort((one, other) => one.timeStamp - other.timeStamp)
+    .slice(-50)
+    .map(({ timeStamp, message }) => `${new Date(timeStamp).toISOString()} ${message}`);
 }
 
 function textOutput(transport, flags) {
@@ -633,7 +662,13 @@ function machineDefaults() {
 
 const systemLanguage = () => lazy.askForSystemLanguage();
 
-for (const part of [restyle, sharedDefaults, machineDefaults, systemLanguage]) {
+function readyForFeatures() {
+  if (IS_ZEN) {
+    lazy.letPagesReadMars();
+  }
+}
+
+for (const part of [restyle, sharedDefaults, machineDefaults, systemLanguage, readyForFeatures]) {
   try {
     part();
   } catch (error) {
@@ -652,6 +687,7 @@ Services.obs.addObserver(function firstWindow(window) {
   if (IS_ZEN) {
     seedMods(window).catch(console.error);
     seedExtensions().catch(console.error);
+    lazy.applyFeatureChoices(featureChoices);
   } else {
     followTheme().catch(console.error);
     followThemeWhenPicked();

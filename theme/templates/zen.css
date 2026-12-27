@@ -11,6 +11,7 @@
   }
 
   :root {
+    --mars-round-corner: {{corner_round}};
     --zen-branding-dark: var(--mars-bg) !important;
     --zen-branding-paper: var(--mars-fg-bright) !important;
     --zen-themed-toolbar-bg-transparent: transparent !important;

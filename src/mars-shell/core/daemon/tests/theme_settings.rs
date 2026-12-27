@@ -2331,6 +2331,91 @@ fn the_browser_switches_write_their_table_and_apply() {
 }
 
 #[test]
+fn a_browser_feature_is_switched_by_its_id() {
+    let home = Home::new("browser-feature");
+    logging_script(&home.path("bin"), "zen-browser", "exit 0");
+    logging_script(
+        &home.path("bin"),
+        "mars-theme",
+        BROWSER_RECORDING_MARS_THEME,
+    );
+    let core = home.core("theme,apps");
+    let socket = core.socket();
+    eventually(SHORT_WAIT, || {
+        snap(&socket, "apps")["browser"]["features"]["able"] == json!(true)
+    });
+    let mut client = core.client(Role::Ctl);
+    client
+        .call(
+            "apps.browser",
+            json!({"feature": {"id": "pull_to_reload", "on": false}}),
+        )
+        .unwrap()
+        .unwrap();
+    let features = snap(&socket, "apps")["browser"]["features"].clone();
+    assert!(
+        features["list"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"id": "pull_to_reload", "on": false})),
+        "{features}"
+    );
+    let unknown = client
+        .call(
+            "apps.browser",
+            json!({"feature": {"id": "elsewhere", "on": false}}),
+        )
+        .unwrap();
+    assert_eq!(unknown.unwrap_err().code, "not_found");
+    assert!(
+        fs::read_to_string(home.path(".config/mars/settings.toml"))
+            .unwrap()
+            .contains("[browser.feature]\npull_to_reload = false\n")
+    );
+}
+
+#[test]
+fn the_button_to_the_top_goes_where_it_is_asked_to() {
+    let home = Home::new("top-button");
+    logging_script(
+        &home.path("bin"),
+        "mars-theme",
+        BROWSER_RECORDING_MARS_THEME,
+    );
+    let core = home.core("theme,apps");
+    let socket = core.socket();
+    let place = || snap(&socket, "apps")["browser"]["features"]["scroll_to_top"].clone();
+    eventually(SHORT_WAIT, || place() == json!("bottom_right"));
+    let mut client = core.client(Role::Ctl);
+    for (asked, kept) in [
+        ("top_center", "scroll_to_top = \"top_center\"\n"),
+        ("none", "scroll_to_top = false\n"),
+        ("bottom_center", "scroll_to_top = \"bottom_center\"\n"),
+    ] {
+        client
+            .call("apps.scroll_to_top", json!({"place": asked}))
+            .unwrap()
+            .unwrap();
+        assert_eq!(place(), json!(asked));
+        let text = fs::read_to_string(home.path(".config/mars/settings.toml")).unwrap();
+        assert!(
+            text.contains(&format!("[browser.feature]\n{kept}")),
+            "{text}"
+        );
+    }
+    client
+        .call("apps.scroll_to_top", json!({"place": "bottom_right"}))
+        .unwrap()
+        .unwrap();
+    let text = fs::read_to_string(home.path(".config/mars/settings.toml")).unwrap();
+    assert!(!text.contains("scroll_to_top"), "{text}");
+    for args in [json!({}), json!({"place": "left"})] {
+        let refused = client.call("apps.scroll_to_top", args).unwrap();
+        assert_eq!(refused.unwrap_err().code, "bad_request");
+    }
+}
+
+#[test]
 fn a_translucent_browser_counts_as_solid_while_transparency_is_reduced() {
     let home = Home::new("browser-solid");
     logging_script(&home.path("bin"), "mars-theme", "exit 0");

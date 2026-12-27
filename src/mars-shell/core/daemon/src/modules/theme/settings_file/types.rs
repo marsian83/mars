@@ -124,6 +124,38 @@ impl IconColor {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TopButton {
+    #[default]
+    BottomRight,
+    BottomCenter,
+    TopCenter,
+    Nowhere,
+}
+
+impl TopButton {
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<TopButton> {
+        match name {
+            "bottom_right" => Some(TopButton::BottomRight),
+            "bottom_center" => Some(TopButton::BottomCenter),
+            "top_center" => Some(TopButton::TopCenter),
+            "none" => Some(TopButton::Nowhere),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            TopButton::BottomRight => "bottom_right",
+            TopButton::BottomCenter => "bottom_center",
+            TopButton::TopCenter => "top_center",
+            TopButton::Nowhere => "none",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppsSetting {
     pub follow_theme: bool,
@@ -145,6 +177,8 @@ pub struct BrowserSetting {
     pub translucent: bool,
     pub sites: bool,
     pub site: BTreeMap<String, bool>,
+    pub feature: BTreeMap<String, bool>,
+    pub scroll_to_top: TopButton,
 }
 
 impl Default for BrowserSetting {
@@ -154,6 +188,8 @@ impl Default for BrowserSetting {
             translucent: true,
             sites: true,
             site: BTreeMap::new(),
+            feature: BTreeMap::new(),
+            scroll_to_top: TopButton::default(),
         }
     }
 }
@@ -162,6 +198,11 @@ impl BrowserSetting {
     #[must_use]
     pub fn site_on(&self, id: &str) -> bool {
         self.site.get(id).copied().unwrap_or(true)
+    }
+
+    #[must_use]
+    pub fn feature_on(&self, id: &str) -> bool {
+        self.feature.get(id).copied().unwrap_or(true)
     }
 }
 

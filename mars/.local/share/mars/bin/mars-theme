@@ -7,7 +7,7 @@
 """mars-theme: render the chosen scheme (theme/schemes/*.toml over theme/base.toml) into every
 app's color file. The choice is per machine, in ~/.config/mars/settings.toml ([theme] scheme,
 accent; [wallpaper] file, else the scheme's default_wallpaper where the system ships it; [fonts] size; [fonts.text] and [fonts.code] id, family; [apps] follow_theme;
-[browser] follow_theme, translucent, sites; [browser.site] <site>;
+[browser] follow_theme, translucent, sites; [browser.site] <site>; [browser.feature] <feature>;
 [accessibility] reduce_transparency;
 [terminal] prompt, suggest, colour; [corners] each radius, level, websites),
 written by the Settings app (or MARS_THEME_SETTINGS, the file of a choice the Settings app is
@@ -35,6 +35,7 @@ Template placeholders (in theme/templates/*):
   {{wallpaper}}   absolute path of the wallpaper symlink (stable across changes)
   {{font_text}}   the chosen text family (default Geist)
   {{corner_NAME}} a corner radius in px (theme/corners.toml, or settings.toml's [corners], scaled by its level);
+                  {{corner_round}} is that of a round button, with its unit;
                   {{corner_power}} is the corner's shape, the same one the shell draws
   {{font_code}}   the chosen coding family (default GeistMono Nerd Font)
   {{zsh_prompt}}  the chosen Oh My Zsh theme, one of theme/prompts/prompts.json (an unknown
@@ -184,7 +185,9 @@ SOLID_ZEN = """
 }
 """
 SHARP_WEBSITES = "\n*, *::before, *::after { border-radius: 0 !important; }\n"
-BROWSER_LOOK = frozenset({BROWSER_SHEET, ZEN_SHEET, FIREFOX_THEME, BROWSER_SITES})
+# which of the hook's features are on ([browser.feature]; features.sys.mjs beside the hook)
+BROWSER_FEATURES = OUT_DIR / "browser-features.json"
+BROWSER_LOOK = frozenset({BROWSER_SHEET, ZEN_SHEET, FIREFOX_THEME, BROWSER_SITES, BROWSER_FEATURES})
 ZEN_PREFS = OUT_DIR / "zen-prefs.json"
 BROWSER_SOCKETS = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "mars-browser"
 
@@ -303,6 +306,8 @@ def corners(settings: dict) -> dict[str, str]:
         if name in CORNER_SHARES:
             value = math.floor(value * corner_share(shares, CORNER_SHARES[name]) + 0.5)
         found[f"corner_{name}"] = str(value)
+    # what is round by nature, a button that is a circle: Sharp squares it as it does the pills
+    found["corner_round"] = f"{found['corner_small']}px" if level == "sharp" else "50%"
     return found
 
 
@@ -324,6 +329,7 @@ def chosen() -> dict:
         "transparency_reduced": solid,
         "browser_sites": follows and browser.get("sites", True),
         "browser_site": browser.get("site", {}),
+        "browser_feature": browser.get("feature", {}),
         "font_text": font_family(settings, "text", "Geist"),
         "font_code": font_family(settings, "code", "GeistMono Nerd Font"),
         "text_scale": text_scale(settings),
@@ -492,6 +498,7 @@ def build() -> tuple[dict[Path, str], Path | None]:
         for site in browser_sites(choice) if site["on"])
     if choice["sharp_websites"]:
         outputs[BROWSER_SITES] += SHARP_WEBSITES
+    outputs[BROWSER_FEATURES] = json.dumps(choice["browser_feature"], sort_keys=True) + "\n"
     # Zen makes its window see-through or solid when it starts, so this waits for its next
     # start (templates/zen.css goes by the same pref)
     outputs[ZEN_PREFS] = json.dumps(

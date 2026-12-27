@@ -83,6 +83,7 @@ lines "packaged layout" "$(
   share/mars/hypr/bindings/utilities.lua share/mars/theme/base.toml share/mars/theme/schemes \
   share/mars/features.toml share/mars/cleanup.toml share/mars/feels.json share/mars/settings-index.json \
   share/mars/data/emoji.tsv share/mars/brand/mars-mark.svg share/mars/browser/startup.sys.mjs share/mars/browser/language.sys.mjs \
+  share/mars/browser/features/pull-to-reload.sys.mjs share/mars/browser/localization/en-US/mars.ftl share/mars/hypr/picture-in-picture.lua \
   share/mars/store/curated/browsers.toml share/mars/welcome/curiosity.webp \
   share/mars/dbus/org.freedesktop.FileManager1.service share/mars/dbus/org.freedesktop.Notifications.service \
   lib/mars/bin/mars-theme lib/mars/bin/mars-shell lib/mars/libexec/mars-first-login lib/mars/libexec/mars-refresh \

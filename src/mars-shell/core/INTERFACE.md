@@ -609,11 +609,14 @@ Glyphs are sent as Nerd Font code points.
 - Other programs' options that mars-theme renders, kept in settings.toml. Every
   app's colours: table `[apps]`, key `follow_theme` (the Theme apps switch; browsers and terminals
   don't go by it). The browser (the Firefox family): table `[browser]`, keys `follow_theme`, `translucent` and `sites`, and table
-  `[browser.site]`, one key per site id; all true when absent.
+  `[browser.site]`, one key per site id, and `[browser.feature]`, one per feature id;
+  all true when absent. There too `scroll_to_top`: `"bottom_center"`, `"top_center"`, `false` for
+  none, or absent for the bottom right.
 - App icons in the shell: `[apps] icon_color`, `"tinted"` or absent (the Icon colour setting;
   only the ui reads it, mars-theme doesn't).
 - State `apps {theme_apps: b, icon_color: "original"|"tinted", tinted_icons: s, browser: {installed: b, zen_installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
-  [{id, name, on: b}]}}}`. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH,
+  [{id, name, on: b}]}, features: {able: b, list: [{id, on: b}], scroll_to_top: "bottom_right"|"bottom_center"|"top_center"|"none"}}}`. `features`: what Mars adds to Zen
+  (`share/mars/browser/features.sys.mjs`), `able` when Zen is installed; the ui words them. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH,
   `zen_installed`: `zen-browser` is (both looked up each time the state is published). `translucent` and `sites.on` are what mars-theme makes of them: false while
   `follow_theme` is off, whatever the file says, and `translucent` also while Reduce transparency
   (3.1i1) is on: `translucent: true` then turns that off. `list` is the repo's `theme/browser-sites/*.css`
@@ -632,9 +635,11 @@ Glyphs are sent as Nerd Font code points.
 - Command `apps.icon_color {color: "original"|"tinted"}` → `{}` once settings.toml has it
   (`original` takes the key out) and the state shows it; anything else is `bad_request`. Acting.
   No theme apply.
-- Command `apps.browser {follow_theme?: b, translucent?: b, sites?: b, site?: {id, on: b}}` → `{}`
+- Command `apps.scroll_to_top {place}` → `{}`: where Zen's button to the top is, a name of
+  `features.scroll_to_top`; anything else is `bad_request`. Acting; applies the theme as `apps.browser` does.
+- Command `apps.browser {follow_theme?: b, translucent?: b, sites?: b, site?: {id, on: b}, feature?: {id, on: b}}` → `{}`
   once settings.toml (and a tried choice's file, while one is on) has them and the state shows
-  them. At least one key; anything else is `bad_request`; a `site.id` not in `list` is
+  them. At least one key; anything else is `bad_request`; a `site.id` or `feature.id` not in its `list` is
   `not_found` and nothing is written. Acting. A theme apply (coalesced, theme/CONTEXT.md) runs
   behind it: a running Zen takes the colours and the sites' styles at once; its window turns
   see-through or solid only at its next start.

@@ -14,8 +14,8 @@ use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::theme::reduced_transparency;
 use crate::modules::theme::schemes;
 use crate::modules::theme::settings_file::{
-    APPS, BROWSER, BROWSER_SITES, Entry, FOLLOW_THEME, ICON_COLOR, IconColor, SITES, Settings,
-    SettingsError, TRANSLUCENT,
+    APPS, BROWSER, BROWSER_FEATURES, BROWSER_SITES, Entry, FOLLOW_THEME, ICON_COLOR, IconColor,
+    SCROLL_TO_TOP, SITES, Settings, SettingsError, TRANSLUCENT, TopButton,
 };
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util;
@@ -37,6 +37,9 @@ const BROWSER_PROGRAMS: [&str; 6] = [
 ];
 const BROWSER_SWITCHES: [&str; 3] = [FOLLOW_THEME, TRANSLUCENT, SITES];
 const SITE: &str = "site";
+const FEATURE: &str = "feature";
+const FEATURES_BROWSER: &str = "zen-browser";
+const BROWSER_FEATURE_IDS: [&str; 3] = ["picture_in_picture", "pull_to_reload", "send_to_device"];
 const SITES_FOLDER: &str = "browser-sites";
 const SITE_EXTENSION: &str = "css";
 
@@ -93,6 +96,7 @@ impl Module for Apps {
                             look.follow_transparency(&ctx).await?;
                             cmd.reply.send(Ok(json!({})));
                         }
+                        "apps.scroll_to_top" => look.set(&ctx, cmd, scroll_to_top_change).await,
                         "apps.theme_apps" => look.set(&ctx, cmd, theme_apps_change).await,
                         "apps.icon_color" => look.set_icon_color(&ctx, cmd).await,
                         verb => cmd
@@ -272,6 +276,10 @@ fn apps_state(settings: &Settings, site_names: &[String]) -> Value {
             json!({"id": id, "name": name, "on": browser.site_on(&id)})
         })
         .collect();
+    let features: Vec<Value> = BROWSER_FEATURE_IDS
+        .iter()
+        .map(|id| json!({"id": id, "on": browser.feature_on(id)}))
+        .collect();
     json!({
         "theme_apps": settings.apps.follow_theme,
         "icon_color": settings.apps.icon_color.name(),
@@ -281,6 +289,11 @@ fn apps_state(settings: &Settings, site_names: &[String]) -> Value {
             "follow_theme": follows,
             "translucent": settings.browser_is_translucent(),
             "sites": {"on": follows && browser.sites, "list": sites},
+            "features": {
+                "able": util::which(FEATURES_BROWSER).is_some(),
+                "list": features,
+                "scroll_to_top": browser.scroll_to_top.name(),
+            },
         }
     })
 }
@@ -289,6 +302,7 @@ struct LookChange {
     table_name: &'static str,
     switches: Vec<(&'static str, Entry)>,
     site: Option<(String, bool)>,
+    feature: Option<(String, bool)>,
 }
 
 impl LookChange {
@@ -303,19 +317,25 @@ impl LookChange {
         {
             return Err(CmdError::not_found(format!("no site {id}")));
         }
+        if let Some((id, _)) = &self.feature
+            && !BROWSER_FEATURE_IDS.contains(&id.as_str())
+        {
+            return Err(CmdError::not_found(format!("no feature {id}")));
+        }
         if !self.switches.is_empty() {
             files
                 .written(Mode::Save, self.table_name, &self.switches)
                 .map_err(failed)?;
         }
-        if let Some((id, on)) = &self.site {
-            files
-                .written(
-                    Mode::Save,
-                    BROWSER_SITES,
-                    &[(id.as_str(), Entry::Flag(*on))],
-                )
-                .map_err(failed)?;
+        for (table_name, choice) in [
+            (BROWSER_SITES, &self.site),
+            (BROWSER_FEATURES, &self.feature),
+        ] {
+            if let Some((id, on)) = choice {
+                files
+                    .written(Mode::Save, table_name, &[(id.as_str(), Entry::Flag(*on))])
+                    .map_err(failed)?;
+            }
         }
         files.read_in_effect().map_err(failed)
     }
@@ -330,16 +350,19 @@ fn browser_change(args: &Value) -> Result<LookChange, CmdError> {
             Some(_) => return Err(CmdError::bad_request(format!("{key}: true or false"))),
         }
     }
-    let site = args.get(SITE).map(site_change).transpose()?;
-    if switches.is_empty() && site.is_none() {
+    let site = choice_in(args, SITE)?;
+    let feature = choice_in(args, FEATURE)?;
+    if switches.is_empty() && site.is_none() && feature.is_none() {
         return Err(CmdError::bad_request(
-            "follow_theme, translucent or sites: true or false, or site: {id, on}".into(),
+            "follow_theme, translucent or sites: true or false, or site or feature: {id, on}"
+                .into(),
         ));
     }
     Ok(LookChange {
         table_name: BROWSER,
         switches,
         site,
+        feature,
     })
 }
 
@@ -349,9 +372,31 @@ fn theme_apps_change(args: &Value) -> Result<LookChange, CmdError> {
             table_name: APPS,
             switches: vec![(FOLLOW_THEME, Entry::Flag(*on))],
             site: None,
+            feature: None,
         }),
         _ => Err(CmdError::bad_request("on: true or false".into())),
     }
+}
+
+fn scroll_to_top_change(args: &Value) -> Result<LookChange, CmdError> {
+    let place = args
+        .get("place")
+        .and_then(Value::as_str)
+        .and_then(TopButton::from_name)
+        .ok_or_else(|| {
+            CmdError::bad_request("place: bottom_right, bottom_center, top_center or none".into())
+        })?;
+    let entry = match place {
+        TopButton::BottomRight => Entry::Absent,
+        TopButton::Nowhere => Entry::Flag(false),
+        TopButton::BottomCenter | TopButton::TopCenter => Entry::Text(place.name().into()),
+    };
+    Ok(LookChange {
+        table_name: BROWSER_FEATURES,
+        switches: vec![(SCROLL_TO_TOP, entry)],
+        site: None,
+        feature: None,
+    })
 }
 
 fn icon_color_change(args: &Value) -> Result<LookChange, CmdError> {
@@ -368,17 +413,21 @@ fn icon_color_change(args: &Value) -> Result<LookChange, CmdError> {
         table_name: APPS,
         switches: vec![(ICON_COLOR, entry)],
         site: None,
+        feature: None,
     })
 }
 
-fn site_change(arg: &Value) -> Result<(String, bool), CmdError> {
-    let id = arg.get("id").and_then(Value::as_str);
-    let on = arg.get("on").and_then(Value::as_bool);
+fn choice_in(args: &Value, key: &str) -> Result<Option<(String, bool)>, CmdError> {
+    let Some(choice) = args.get(key) else {
+        return Ok(None);
+    };
+    let id = choice.get("id").and_then(Value::as_str);
+    let on = choice.get("on").and_then(Value::as_bool);
     match (id, on) {
-        (Some(id), Some(on)) => Ok((id.to_string(), on)),
-        _ => Err(CmdError::bad_request(
-            "site: {id, on: true or false}".into(),
-        )),
+        (Some(id), Some(on)) => Ok(Some((id.to_string(), on))),
+        _ => Err(CmdError::bad_request(format!(
+            "{key}: {{id, on: true or false}}"
+        ))),
     }
 }
 

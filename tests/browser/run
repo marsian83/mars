@@ -1,0 +1,7 @@
+#!/bin/sh
+# The browser features Mars adds to Zen, tried in a hidden desktop with a scripted touchpad
+# (desktop.py). Run it before a new Zen version is taken: they lean on the browser's insides.
+#   tests/browser/run                       everything, about 2 minutes
+#   tests/browser/run PullToReload          one part
+#   BROWSER_TEST_SHOTS=DIR tests/browser/run  also leaves pictures there
+cd "$(dirname "$0")" && exec python3 test_features.py -v "$@"
