@@ -1652,7 +1652,8 @@ comes from.
 - State `activity {summary, energy, groups, kept_busy}`:
   - `summary`: `cpu {model, cores, threads, percent}`, `memory {total_bytes, used_bytes}`
     (used = total - available), `gpu {name, busy_percent, memory_bytes}`, `npu {name}?`,
-    `disk {model, total_bytes, used_bytes}` (the root filesystem), `battery {percent,
+    `disk {model, total_bytes, used_bytes}` (the root filesystem; used = total - what a person can still fill,
+    so what the disk keeps back counts as used, as in About), `battery {percent,
     health_percent, cycles, charging}?`, `screen {name, width, height, refresh_hz}?` (the
     built-in panel, else the first). `percent` and `busy_percent` are of the whole machine.
   - `energy`: the energy estimate's own object (`measured`, `total_w`, `package_w`, `rest_w`,

@@ -1,8 +1,8 @@
 # about
 
 `about.read` (INTERFACE 3.25a) gathers the facts each time the About page opens; nothing is
-kept or watched. The processor's model and cores are read by Activity's functions, the disk by its
-`RootSpace` (activity/summary.rs), the memory fallback by util/memory_info.rs: not copies.
+kept or watched. The processor's model and cores are read by Activity's functions, the disk by
+`util/disk_space.rs`, which Activity and Storage use too, the memory fallback by util/memory_info.rs: not copies.
 Drivers uses `hardware_fixes`, `is_laptop` and the report's private words from here.
 
 ## The facts
@@ -28,7 +28,7 @@ Drivers uses `hardware_fixes`, `is_laptop` and the report's private words from h
 - Memory: online memory blocks times their size, not `MemTotal`, which leaves out what firmware
   and the kernel keep (a 32 GB machine reports about 31 GB). `MemTotal` only where
   `/sys/devices/system/memory` can't be read.
-- Disk: `RootSpace`, the root filesystem, free as `f_bavail` (what a user can still write).
+- Disk: `DiskSpace`, the root filesystem, free as `f_bavail` (what a user can still write).
 - Mars version: `{version, changes, deployed}` either way. In a dev prefix (one holding
   `$MARS_PREFIX/share/mars/dev-checkout`), what `setup.sh` deployed,
   `~/.local/state/mars/deployed` ("SHORT-HASH[+changes] EPOCH", written at the end of each run;

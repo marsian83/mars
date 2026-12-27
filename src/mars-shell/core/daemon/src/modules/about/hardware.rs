@@ -7,7 +7,8 @@ use serde_json::json;
 use super::graphics::{self, Graphics};
 use super::machine::{Firmware, Machine};
 use super::processor::Processor;
-use crate::modules::activity::summary::{RootSpace, core_and_thread_counts, cpu_model};
+use crate::modules::activity::summary::{core_and_thread_counts, cpu_model};
+use crate::util::disk_space::DiskSpace;
 use crate::util::memory_info::MemoryBytes;
 use crate::util::sysfs;
 
@@ -25,7 +26,7 @@ pub(super) struct Hardware {
     cores: usize,
     pub(super) graphics: Vec<Graphics>,
     pub(super) memory_bytes: u64,
-    disk: RootSpace,
+    disk: DiskSpace,
 }
 
 impl Hardware {
@@ -41,7 +42,7 @@ impl Hardware {
             graphics: graphics::read(root),
             memory_bytes: installed_memory(Path::new(MEMORY_BLOCKS))
                 .unwrap_or_else(|| MemoryBytes::read().total),
-            disk: RootSpace::read(),
+            disk: DiskSpace::of_the_system(),
         }
     }
 

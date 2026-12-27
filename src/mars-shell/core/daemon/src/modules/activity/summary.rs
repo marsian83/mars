@@ -8,6 +8,7 @@ use serde_json::json;
 use super::history::History;
 use super::sampler::Sample;
 use super::throughput::Rates;
+use crate::util::disk_space::DiskSpace;
 use crate::util::memory_info::MemoryBytes;
 use crate::util::pci;
 use crate::util::sysfs;
@@ -199,35 +200,12 @@ pub(super) fn summary_json(specs: &Specs, live: &Live<'_>, sample: &Sample) -> V
     })
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RootSpace {
-    pub total: u64,
-    pub used: u64,
-    pub free: u64,
-}
-
-impl RootSpace {
-    #[must_use]
-    pub fn read() -> RootSpace {
-        rustix::fs::statvfs(ROOT)
-            .map(|stats| {
-                let block = stats.f_frsize;
-                RootSpace {
-                    total: stats.f_blocks * block,
-                    used: (stats.f_blocks - stats.f_bfree) * block,
-                    free: stats.f_bavail * block,
-                }
-            })
-            .unwrap_or_default()
-    }
-}
-
 fn disk_json(model: &str, rates: Option<Rates>) -> Value {
-    let space = RootSpace::read();
+    let space = DiskSpace::of_the_system();
     json!({
         "model": model,
         "total_bytes": space.total,
-        "used_bytes": space.used,
+        "used_bytes": space.used(),
         "bytes_per_second": rates.map(|rates| rates.disk_bytes_per_second),
     })
 }
