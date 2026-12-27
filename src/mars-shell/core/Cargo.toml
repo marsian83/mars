@@ -6,6 +6,7 @@ members = [
     "kit",
     "testkit",
     "modules/about",
+    "modules/accessibility",
     "modules/activity",
     "modules/apps",
     "modules/arrangement",
@@ -116,6 +117,7 @@ mars-prefix = { path = "prefix" }
 mars-core-kit = { path = "kit" }
 mars-core-testkit = { path = "testkit" }
 mars-core-about = { path = "modules/about" }
+mars-core-accessibility = { path = "modules/accessibility" }
 mars-core-activity = { path = "modules/activity" }
 mars-core-apps = { path = "modules/apps" }
 mars-core-arrangement = { path = "modules/arrangement" }

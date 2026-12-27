@@ -388,6 +388,11 @@ pub struct InputSetting {
     pub touchpad_sensitivity: Option<f64>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AccessibilitySetting {
+    pub reduce_motion: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
     pub theme: ThemeChoice,
@@ -412,4 +417,5 @@ pub struct Settings {
     pub nightlight: NightlightSetting,
     pub fingerprint: FingerprintSetting,
     pub input: InputSetting,
+    pub accessibility: AccessibilitySetting,
 }

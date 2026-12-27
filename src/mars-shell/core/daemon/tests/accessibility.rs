@@ -1,0 +1,185 @@
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test stops at the first value it didn't expect, at the line that met it"
+)]
+
+pub mod common;
+
+use std::env;
+use std::fs;
+use std::path::Path;
+use std::path::PathBuf;
+use std::process;
+
+use common::Core;
+use common::snap;
+use mars_core_proto::Role;
+use mars_core_proto::client::Client;
+use serde_json::Value;
+use serde_json::json;
+
+const TOPIC: &str = "accessibility";
+const SET: &str = "accessibility.set";
+const SPACED_BY_HAND: &str = "# mine\n[windows]\nspacing   =   \"roomy\"\n";
+
+struct Home {
+    folder: PathBuf,
+}
+
+impl Home {
+    fn new(name: &str) -> Home {
+        let folder = format!("mars-core-accessibility-{}-{name}", process::id());
+        let folder = env::temp_dir().join(folder);
+        common::remove_dir_if_present(&folder);
+        fs::create_dir_all(folder.join("mars")).unwrap();
+        Home { folder }
+    }
+
+    fn with_settings(name: &str, settings: &str) -> Home {
+        let home = Home::new(name);
+        fs::write(home.settings_path(), settings).unwrap();
+        home
+    }
+
+    fn settings_path(&self) -> PathBuf {
+        self.folder.join("mars/settings.toml")
+    }
+
+    fn settings(&self) -> Option<String> {
+        fs::read_to_string(self.settings_path()).ok()
+    }
+
+    fn core(&self) -> Core {
+        Core::start_with(
+            &["--modules", TOPIC],
+            &[("XDG_CONFIG_HOME", self.folder.to_str().unwrap())],
+        )
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        common::remove_dir_if_present(&self.folder);
+    }
+}
+
+fn reduced(socket: &Path) -> Value {
+    snap(socket, TOPIC)
+}
+
+fn set(page: &mut Client, reduce_motion: bool) {
+    page.call(SET, json!({"reduce_motion": reduce_motion}))
+        .unwrap()
+        .unwrap();
+}
+
+#[test]
+fn off_is_the_default_and_a_start_writes_no_file() {
+    let home = Home::new("default");
+    let core = home.core();
+    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    assert_eq!(home.settings(), None);
+}
+
+#[test]
+fn anything_but_true_in_the_file_reads_as_off_and_the_file_stays_as_it_is() {
+    for (name, settings) in [
+        ("text", "[accessibility]\nreduce_motion = \"yes\"\n"),
+        ("number", "[accessibility]\nreduce_motion = 1\n"),
+        ("not-a-table", "accessibility = true\n"),
+        ("broken", "[accessibility\nreduce_motion = true\n"),
+        ("elsewhere", "[windows]\nreduce_motion = true\n"),
+    ] {
+        let home = Home::with_settings(name, settings);
+        let core = home.core();
+        assert_eq!(
+            reduced(&core.socket()),
+            json!({"reduce_motion": false}),
+            "{name}"
+        );
+        assert_eq!(home.settings().as_deref(), Some(settings), "{name}");
+    }
+}
+
+#[test]
+fn on_is_published_kept_across_a_restart_and_off_takes_the_key_away() {
+    let home = Home::with_settings("kept", SPACED_BY_HAND);
+    let mut core = home.core();
+    let mut page = core.client(Role::Ctl);
+    set(&mut page, true);
+    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": true}));
+    let on = home.settings().unwrap();
+    assert!(on.starts_with(SPACED_BY_HAND), "{on}");
+    assert!(on.contains("[accessibility]\nreduce_motion = true"), "{on}");
+    core.restart();
+    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": true}));
+    let mut page = core.client(Role::Ctl);
+    set(&mut page, false);
+    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    let off = home.settings().unwrap();
+    assert!(off.starts_with(SPACED_BY_HAND), "{off}");
+    assert!(!off.contains("reduce_motion"), "{off}");
+}
+
+#[test]
+fn asking_for_what_is_already_so_writes_nothing() {
+    let home = Home::with_settings("same", SPACED_BY_HAND);
+    let core = home.core();
+    let mut page = core.client(Role::Ctl);
+    set(&mut page, false);
+    assert_eq!(home.settings().as_deref(), Some(SPACED_BY_HAND));
+    let missing = Home::new("same-missing");
+    let core = missing.core();
+    let mut page = core.client(Role::Ctl);
+    set(&mut page, false);
+    assert_eq!(missing.settings(), None);
+}
+
+#[test]
+fn a_change_that_names_no_true_or_false_is_refused_and_changes_nothing() {
+    let home = Home::with_settings("refused", SPACED_BY_HAND);
+    let core = home.core();
+    let mut page = core.client(Role::Ctl);
+    for wrong in [
+        json!({}),
+        json!({"reduce_motion": "on"}),
+        json!({"reduce_motion": 1}),
+        json!({"reduce_motion": null}),
+    ] {
+        let refused = page.call(SET, wrong).unwrap().unwrap_err();
+        assert_eq!(refused.code, "bad_request");
+    }
+    let unknown = page.call("accessibility.toggle", json!({})).unwrap();
+    assert_eq!(unknown.unwrap_err().code, "unknown");
+    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    assert_eq!(home.settings().as_deref(), Some(SPACED_BY_HAND));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_left_alone_and_the_switch_stays_off() {
+    let broken = "[windows\nspacing = \"roomy\"\n";
+    let home = Home::with_settings("broken-set", broken);
+    let core = home.core();
+    let mut page = core.client(Role::Ctl);
+    let failed = page
+        .call(SET, json!({"reduce_motion": true}))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(failed.code, "failed");
+    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    assert_eq!(home.settings().as_deref(), Some(broken));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_does_not_pass_for_off() {
+    let broken = "[accessibility]\nreduce_motion = true\n[windows\n";
+    let home = Home::with_settings("broken-off", broken);
+    let core = home.core();
+    let mut page = core.client(Role::Ctl);
+    let failed = page
+        .call(SET, json!({"reduce_motion": false}))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(failed.code, "failed");
+    assert_eq!(home.settings().as_deref(), Some(broken));
+}

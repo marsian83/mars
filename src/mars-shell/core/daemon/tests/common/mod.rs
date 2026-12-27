@@ -109,6 +109,7 @@ impl Core {
             .args(&self.args)
             .env("MARS_CORE_LOG", "info")
             .env("DBUS_SESSION_BUS_ADDRESS", DEAD_BUS)
+            .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
             .env("WAYLAND_DISPLAY", NO_DISPLAY)
             .env_remove("DISPLAY")
             .env_remove("GH_TOKEN")

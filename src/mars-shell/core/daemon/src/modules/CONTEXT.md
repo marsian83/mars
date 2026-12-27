@@ -404,6 +404,10 @@ lens/CONTEXT.md is its interface.
 Settings > Windows: the layout, spacing, focus, the plugins' switches and the windows' and
 panels' glass, saved in `[windows]` and applied by running window-choices.lua again.
 
+## accessibility (accessibility/, its own CONTEXT.md, INTERFACE 3.1i1)
+
+Reduce motion, one switch for the shell, Hyprland, the plugins and apps: settings.toml `[accessibility]`.
+
 ## input (input/, its own CONTEXT.md, INTERFACE 3.1i2)
 
 Settings > Keyboard & Mouse: settings.toml `[input]`, applied by running its hypr/input*.lua again.

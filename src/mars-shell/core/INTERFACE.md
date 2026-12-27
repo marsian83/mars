@@ -1072,6 +1072,14 @@ Glyphs are sent as Nerd Font code points.
   as `solid_apps` rows are. `failed` when Hyprland can't be asked. Asked on each "Add app…"
   click, not a topic: Settings is a `ctl` client, so no `ui.shown` says when the page shows.
 
+### 3.1i1 `accessibility`
+- State `accessibility {reduce_motion: b}`: Reduce motion, kept as `reduce_motion = true` in
+  settings.toml's `[accessibility]` and absent when off. Off unless the file says `true`: a missing
+  file, another value or a file that can't be read are all off.
+- Command `accessibility.set {reduce_motion: b}` writes it and publishes it before the reply. Asking
+  for what is already so writes nothing. Anything but true or false is `bad_request`; a file that
+  can't be read or written is `failed`, and the switch stays as it was. Acting.
+
 ### 3.1i2 `input` (Settings > Keyboard & Mouse)
 - Kept in settings.toml's `[input]`: `kb_layout`, `kb_variant`, `kb_options` (xkb lists, comma
   separated), `kb_model` (never written here), `repeat_rate` (keys a second), `repeat_delay` (ms),

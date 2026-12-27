@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::module::Module;
 use mars_core_about::modules::about;
+use mars_core_accessibility::modules::accessibility;
 use mars_core_activity::modules::activity;
 use mars_core_apps::modules::apps;
 use mars_core_arrangement::modules::arrangement;
@@ -148,7 +149,19 @@ fn every_module(hooks: &Hooks) -> Vec<Arc<dyn Module>> {
         Arc::new(corners::Corners),
         Arc::new(activity::Activity),
         Arc::new(windows::Windows),
+        Arc::new(accessibility::Accessibility),
         Arc::new(input::Input),
+    ];
+    modules.extend(session_modules());
+    modules.extend(prompt_modules());
+    modules.extend(surface_modules(hooks));
+    modules.extend(machine_modules());
+    modules.extend(file_modules());
+    modules
+}
+
+fn session_modules() -> Vec<Arc<dyn Module>> {
+    vec![
         Arc::new(idle::Idle),
         Arc::new(session::Session),
         Arc::new(lock::Lock),
@@ -156,12 +169,7 @@ fn every_module(hooks: &Hooks) -> Vec<Arc<dyn Module>> {
         Arc::new(launch::Launch),
         Arc::new(spawn::Spawn),
         Arc::new(welcome::Welcome),
-    ];
-    modules.extend(prompt_modules());
-    modules.extend(surface_modules(hooks));
-    modules.extend(machine_modules());
-    modules.extend(file_modules());
-    modules
+    ]
 }
 
 fn prompt_modules() -> Vec<Arc<dyn Module>> {

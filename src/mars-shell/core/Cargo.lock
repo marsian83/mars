@@ -1114,6 +1114,7 @@ dependencies = [
  "lofty",
  "log",
  "mars-core-about",
+ "mars-core-accessibility",
  "mars-core-activity",
  "mars-core-apps",
  "mars-core-arrangement",
@@ -1233,6 +1234,18 @@ dependencies = [
  "tokio",
  "toml_edit",
  "zbus",
+]
+
+[[package]]
+name = "mars-core-accessibility"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "mars-core-kit",
+ "mars-core-proto",
+ "mars-core-theme-settings",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
