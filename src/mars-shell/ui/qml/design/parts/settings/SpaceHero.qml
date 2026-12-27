@@ -10,6 +10,7 @@ Column {
     property bool low: false
     property bool keyed: false
     property string line
+    property string longestLine: line
     readonly property real keySize: 10
     readonly property real keyCorner: 3
     readonly property string freeWords: Format.driveSize(free)
@@ -65,12 +66,22 @@ Column {
         }
         Txt {
             id: words
-            readonly property real firstLineHeight: height / Math.max(1, lineCount)
+            readonly property real firstLineHeight: implicitHeight / Math.max(1, lineCount)
             width: parent.width - (hero.keyed ? hero.keySize + parent.spacing : 0)
+            height: Math.max(implicitHeight, longest.implicitHeight)
             role: "sub"
             num: true
             wrapMode: Text.Wrap
             text: hero.line
+            Txt {
+                id: longest
+                visible: false
+                width: words.width
+                role: words.role
+                num: true
+                wrapMode: Text.Wrap
+                text: hero.longestLine
+            }
         }
     }
 }

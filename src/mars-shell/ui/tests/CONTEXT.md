@@ -26,6 +26,12 @@ Checks and measurements.
   the veil is whole, a locked face never has an opacity under 1, and a swipe given up leaves no veil.
   A property the lock newly sets on a part has to be added to `Blank.qml`.
 
+## Storage's rows
+
+- `storage/storagecheck.cpp` (run by `tools/check`): `StorageFacts` as it is: while a hand is on the
+  rows a new order waits, a row that is gone stands empty in its place, and the line about what grew
+  neither comes nor goes; all of it follows when the hand leaves.
+
 ## Liquid
 
 - `liquidcheck.cpp`: the liquid's maths (src/motion/liquidmath.cpp, no Qt): untouched it stays

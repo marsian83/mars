@@ -6,7 +6,10 @@ SettingsPage {
 
     readonly property bool seen: OnScreen.shown
     readonly property int shownAtFirst: 3
-    readonly property var grew: facts.disk?.grew ?? null
+    readonly property real longestCount: 888.8e9
+    readonly property var grew: facts.grew
+    readonly property var rowGroups: [safeGroup, lookGroup, bigGroup, restGroup]
+    readonly property Item firstGroup: rowGroups.find(group => group.visible) ?? null
     property bool failed: false
     property bool allSafe: false
     readonly property var homeTrash: (trashTopic.data.trashes ?? []).find(trash => !trash.top) ?? null
@@ -15,18 +18,17 @@ SettingsPage {
     readonly property var safeShown: folded ? facts.safe.slice(0, shownAtFirst) : facts.safe
     readonly property var safeHidden: folded ? facts.safe.slice(shownAtFirst) : []
     property bool safeWereShown: false
+    readonly property bool readsFurtherDown: firstGroup !== null && scroller.viewTop > scroller.topOf(firstGroup)
+    readonly property bool handsOn: rowGroups.some(group => group.pointed || byKeys && ListKeys.holds(group, Window.activeFocusItem))
 
-    function diskTold(disk: var): void {
-        failed = disk.failed === true
-        if (failed) {
-            facts.disk = null
-            facts.rows = []
-        } else if (disk.total !== undefined)
-            facts.disk = disk
-    }
-    function rowsTold(): void {
-        if (rowsTopic.list.length > 0)
-            facts.rows = rowsTopic.list
+    function told(): void {
+        if (!diskTopic.ready)
+            return
+        failed = diskTopic.data.failed === true
+        if (failed)
+            facts.take(null, [])
+        else if (diskTopic.data.total !== undefined)
+            facts.take(diskTopic.data, rowsTopic.list.length > 0 ? rowsTopic.list : facts.rows)
     }
     function showAllSafe(): void {
         const first = safeHidden[0]
@@ -39,6 +41,9 @@ SettingsPage {
             removal.rowsMoved()
         safeWereShown = safeShown.length > 0
     }
+    function heroLine(disk: var): string {
+        return disk === null ? "" : words.heroLine(disk, facts.fromBefore, facts.safe.length > 0)
+    }
     function tryAgain(): void {
         run("storage.count", {}, null)
     }
@@ -49,13 +54,14 @@ SettingsPage {
     listShown: facts.known || failed
 
     Topic {
+        id: diskTopic
         name: page.seen ? "storage.disk" : ""
-        onChanged: if (ready) page.diskTold(data)
+        onChanged: Qt.callLater(page.told)
     }
     Topic {
         id: rowsTopic
         name: page.seen ? "storage.rows" : ""
-        onListChanged: Qt.callLater(page.rowsTold)
+        onListChanged: Qt.callLater(page.told)
     }
     Topic {
         name: page.seen ? "storage.drive" : ""
@@ -65,7 +71,7 @@ SettingsPage {
         id: trashTopic
         name: page.seen && facts.safe.includes("trash") ? "trash.summary/all" : ""
     }
-    StorageFacts { id: facts }
+    StorageFacts { id: facts; isHeld: page.handsOn || page.readsFurtherDown }
     StorageWords { id: words }
     StorageRemoval {
         id: removal
@@ -99,8 +105,9 @@ SettingsPage {
         total: facts.disk?.total ?? 0
         safe: facts.disk?.safe_bytes ?? 0
         low: facts.disk?.low === true
-        keyed: facts.known && !facts.disk.counting && facts.disk.safe_bytes > 0
-        line: facts.known ? words.heroLine(facts.disk, facts.fromBefore, facts.safe.length > 0) : ""
+        keyed: facts.settled && facts.disk.safe_bytes > 0
+        line: page.heroLine(facts.disk)
+        longestLine: facts.known && facts.keepsRoom ? words.heroLine(Object.assign({}, facts.disk, { counting: true, counted_bytes: page.longestCount, counted_at: facts.keptFrom }), facts.keptFrom !== null, facts.safe.length > 0) : line
     }
     Gap { visible: page.grew !== null }
     SettingsGroup {
@@ -109,7 +116,7 @@ SettingsPage {
             objectName: "storage.grew"
             size: "tall"
             title: page.grew !== null ? words.grewTitle(page.grew) : ""
-            sub: page.grew !== null ? words.grewSub(page.grew) : ""
+            sub: page.grew !== null ? words.grewSub(page.grew, facts.disk.counting) : ""
             subNum: true
             subLines: 2
         }
@@ -142,6 +149,7 @@ SettingsPage {
     }
     Header { visible: facts.look.length > 0; text: "Worth a look" }
     StorageGroup {
+        id: lookGroup
         keys: facts.look
         delegate: Component {
             LookRow {
@@ -168,9 +176,9 @@ SettingsPage {
         }
     }
     Header { visible: facts.big.length > 0; text: "Biggest things" }
-    Biggest { keys: facts.big }
+    Biggest { id: bigGroup; keys: facts.big }
     Header { visible: facts.rest.length > 0; text: "Everything else" }
-    Biggest { keys: facts.rest }
+    Biggest { id: restGroup; keys: facts.rest }
     Header { visible: driveGroup.visible; text: "This drive" }
     SettingsGroup {
         id: driveGroup

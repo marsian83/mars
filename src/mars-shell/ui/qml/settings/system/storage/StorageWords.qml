@@ -31,7 +31,10 @@ QtObject {
         project_downloads: "The tools fetch them again",
         coding_tools: "What you build apps with",
         ai_models: "What apps downloaded to run on this computer",
-        projects: "Code you work on"
+        projects: "Code you work on",
+        installers: "Files that install an app",
+        partial_downloads: "Files that never arrived whole",
+        unused_swap: "Room for when memory runs out"
     })
     readonly property var insideNames: ({
         logs: "Logs", mars: "Previews and other small caches", crashes: "Crash reports", temporary: "Temporary files", steam: "Steam and Proton", saves: "What games saved"
@@ -39,6 +42,7 @@ QtObject {
     readonly property var restNames: ({ games: "Smaller games", apps: "Smaller apps", projects: "Smaller projects" })
     readonly property var partNames: ({ start_up: "Start-up", windows: "Windows", mars: "Mars", other: "Other", unused: "Unused" })
     readonly property string nothingToFree: "Shared with things that stay, so removing it frees nothing"
+    readonly property real smallestShown: 1e6
     readonly property int mostNamed: 2
     readonly property int mostAskedAbout: 40
     readonly property int hoursOfADay: 24
@@ -56,7 +60,8 @@ QtObject {
         return line.charAt(0).toUpperCase() + line.slice(1)
     }
     function sub(row: var): string {
-        if (untilCounted[row.id] && (row.known !== "now" || row.items === 0))
+        const lacksNames = ["project_downloads", "coding_tools", "ai_models"].includes(row.id) && row.names.length === 0
+        if (untilCounted[row.id] && (row.items === 0 || lacksNames))
             return untilCounted[row.id]
         switch (row.id) {
         case "old_builds": return `${Format.count(row.items, "project", "projects")} you haven’t touched in a month. They can be built again.`
@@ -64,7 +69,7 @@ QtObject {
         case "coding_tools":
         case "ai_models": return someOf(row)
         case "projects": return Format.count(row.items, "project", "projects")
-        case "games": return row.items > 0 ? Format.count(row.items, "game", "games") : ""
+        case "games": return row.items > 0 ? Format.count(row.items, "game", "games") : "What you installed in Steam"
         }
         return subs[row.id] ?? ""
     }
@@ -89,6 +94,8 @@ QtObject {
         return `${names} ${users.length === 1 ? "is open and keeps" : "are open and keep"} another ${kept}`
     }
     function whyNothing(row: var): string {
+        if (row.bytes < smallestShown)
+            return "Nothing left to remove"
         return row.id === "app_downloads" ? "Mars keeps these in case an update goes wrong" : nothingToFree
     }
     function inUse(row: var): string {
@@ -132,7 +139,7 @@ QtObject {
     }
     function lookSub(row: var, inside: var): string {
         if (inside.length === 0)
-            return ""
+            return untilCounted[row.id]
         const dates = inside.map(item => item.at).sort((one, other) => one - other)
         const first = inside[0]
         if (row.id === "unused_swap")
@@ -179,15 +186,19 @@ QtObject {
     function grewTitle(grew: var): string {
         return `${Format.bytes(grew.bytes)} more than ${roughlyAgo(grew.since)}`
     }
-    function grewSub(grew: var): string {
+    function grewSub(grew: var, counting: bool): string {
+        if (grew.rows.length === 0)
+            return counting ? "Looking for what grew" : "In many small things"
         const parts = grew.rows.slice(0, mostNamed)
         const one = part => title({ id: part[0], items: 0, names: [] })
         return parts.map((part, at) => `${one(part)}${at === 0 ? " grew" : ""} by ${Format.bytes(part[1])}`).join(", ")
     }
     function heroLine(disk: var, fromBefore: bool, hasSafeRows: bool): string {
         const safe = `${disk.may_free_less ? "up to " : ""}${Format.bytes(disk.safe_bytes)}`
-        if (disk.counting)
-            return fromBefore && disk.counted_at ? `Still counting. Faded numbers are from ${roughlyAgo(disk.counted_at)}.` : "Still counting"
+        if (disk.counting) {
+            const soFar = disk.counted_bytes > 0 ? `Counted ${Format.bytes(disk.counted_bytes)} so far` : "Counting"
+            return fromBefore && disk.counted_at ? `${soFar}. Faded numbers are from ${roughlyAgo(disk.counted_at)}.` : soFar
+        }
         if (disk.low)
             return disk.safe_bytes > 0 ? `Almost full. You can free ${safe} right now.` : "Almost full. Look through the biggest things below."
         if (disk.safe_bytes > 0)

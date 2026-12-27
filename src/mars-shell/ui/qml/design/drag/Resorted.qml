@@ -12,7 +12,10 @@ Translate {
     y: offset.value
 
     onIndexChanged: moved = true
-    Component.onCompleted: lastY = item.y
+    Component.onCompleted: {
+        lastY = item.y
+        moved = false
+    }
 
     readonly property Spring offset: Spring { feel: Feels.glide; target: 0 }
     readonly property Connections place: Connections {

@@ -6,9 +6,10 @@ SettingsGroup {
 
     property var keys: []
     property Component delegate: null
+    readonly property bool pointed: pointer.hovered
 
     visible: keys.length > 0
-    onKeysChanged: Qt.callLater(follow)
+    onKeysChanged: follow()
     Component.onCompleted: follow()
 
     function rowOf(key: string): Item {
@@ -23,6 +24,7 @@ SettingsGroup {
         order.follow(keys)
     }
 
+    HoverHandler { id: pointer }
     KeyOrder { id: order }
     Repeater {
         id: rows

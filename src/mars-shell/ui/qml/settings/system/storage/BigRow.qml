@@ -13,8 +13,9 @@ SettingsRow {
     readonly property var openable: ["games", "mars_builds", "projects", "coding_tools", "ai_models", "apps", "app_data", "logs"]
     readonly property var told: facts.row(key)
     readonly property string folder: told.folder ?? ""
-    readonly property bool opens: openable.includes(key) && told.items > 0
-    readonly property bool leaves: !opens && folder !== ""
+    readonly property bool holdsSeveral: openable.includes(key) && told.items > 0
+    readonly property bool opens: holdsSeveral && told.known === "now"
+    readonly property bool leaves: !holdsSeveral && folder !== ""
 
     objectName: "storage." + key
     size: "tall"
