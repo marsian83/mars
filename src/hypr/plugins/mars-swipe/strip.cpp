@@ -37,18 +37,50 @@ namespace {
     constexpr size_t MIN_COLUMNS          = 2;
     constexpr double LANDED_PX            = 0.5;
 
+    // While it lives, the tape goes only where it is shown. Hyprland scrolls to the focused column on any refresh, and
+    // moving off a maximized column or onto it makes one.
+    class CTapeHold {
+      public:
+        explicit CTapeHold(const SP<SScrollingData>& data) : m_data(data) {
+            data->controller->getScrollInhibitor() = {.isInhibited = true, .offsetWhenInhibited = data->controller->getOffset()};
+        }
+
+        ~CTapeHold() {
+            if (const auto DATA = m_data.lock())
+                DATA->controller->getScrollInhibitor().isInhibited = false;
+        }
+
+        CTapeHold(const CTapeHold&)            = delete;
+        CTapeHold& operator=(const CTapeHold&) = delete;
+
+        void show(double offset) {
+            const auto DATA = m_data.lock();
+            if (!DATA)
+                return;
+            DATA->controller->getScrollInhibitor().offsetWhenInhibited = offset;
+            DATA->controller->setOffset(offset);
+            DATA->recalculate(true);
+        }
+
+      private:
+        WP<SScrollingData> m_data;
+    };
+
     struct SStrip {
         PHLWORKSPACEREF              workspace;
         PHLMONITORREF                monitor;
         WP<Layout::ITiledAlgorithm>  algorithm;
         WP<SColumnData>              startColumn;
         WP<SColumnData>              shownColumn;
+        WP<SColumnData>              focused;
         double                       startOffset = 0;
         double                       drawnOffset = 0;
         double                       overscroll  = 0;
         int                          tape        = 1;
         bool                         horizontal  = true;
         bool                         stretches   = true;
+        UP<CTapeHold>                hold;
+        CHyprSignalListener          focus;
     };
 
     // The strip on its way to where it was let go for, while Reduce motion is on: the tape itself moves, as it does
@@ -57,9 +89,13 @@ namespace {
         PHLMONITORREF               monitor;
         PHLWORKSPACEREF             workspace;
         WP<Layout::ITiledAlgorithm> algorithm;
-        double                      offset = 0;
-        double                      goal   = 0;
+        WP<SColumnData>             focused;
+        WP<SColumnData>             inView;
+        double                      goal = 0;
         CLanding                    landing;
+        UP<CTapeHold>               hold;
+        CHyprSignalListener         drawn;
+        CHyprSignalListener         focus;
     };
 
     SStrip                  g_strip;
@@ -79,6 +115,17 @@ namespace {
 
     SScrollingData& dataOf(CScrollingAlgorithm& algo) {
         return *(algo.*reach(SScrollingDataOf{}));
+    }
+
+    UP<CTapeHold> holdTape(CScrollingAlgorithm& algo) {
+        return makeUnique<CTapeHold>(algo.*reach(SScrollingDataOf{}));
+    }
+
+    // A maximized column is one of the strip's own: the swipe goes on from it to the columns beside it.
+    bool covered(const PHLWORKSPACE& ws) {
+        const auto& CONTROLLER = Fullscreen::controller();
+        const auto  OVER       = CONTROLLER->getFullscreenWindow(ws);
+        return OVER && !(CONTROLLER->layoutManagedFS(OVER) && CONTROLLER->isFullscreen(OVER, Fullscreen::FSMODE_MAXIMIZED));
     }
 
     bool fullscreenOnOne() {
@@ -151,8 +198,7 @@ namespace {
 
     void place(CScrollingAlgorithm& algo) {
         const auto MON  = g_strip.monitor.lock();
-        auto&      data = dataOf(algo);
-        auto&      tape = *data.controller;
+        auto&      tape = *dataOf(algo).controller;
         const auto VIEW = algo.primaryViewportSize();
         if (!MON || VIEW <= 0.0)
             return;
@@ -164,26 +210,69 @@ namespace {
         const double HIGH   = std::max({LENGTH - VIEW, g_strip.startOffset, g_strip.drawnOffset});
         const double DRAWN  = g_strip.stretches ? limited(WANTED, LOW, HIGH, VIEW) : std::clamp(WANTED, LOW, HIGH);
         const double KEPT   = std::max(DRAWN, 0.0);
-        tape.setOffset(KEPT);
         showOverscroll(g_strip.workspace.lock(), DRAWN - KEPT);
-        data.recalculate(true);
+        g_strip.hold->show(KEPT);
         g_pHyprRenderer->damageMonitor(MON);
     }
 
     CScrollingAlgorithm* landingStrip() {
         const auto WS   = g_landing ? g_landing->workspace.lock() : nullptr;
         auto*      algo = scrollingOf(WS);
-        if (!algo || g_landing->algorithm.expired() || g_landing->algorithm.get() != algo || dataOf(*algo).controller->getOffset() != g_landing->offset)
+        if (!algo || g_landing->algorithm.expired() || g_landing->algorithm.get() != algo)
             return nullptr;
         return algo;
     }
 
-    void showLanding(CScrollingAlgorithm& algo, double offset) {
-        auto& data        = dataOf(algo);
-        g_landing->offset = offset;
-        data.controller->setOffset(offset);
-        data.recalculate(true);
+    void showLanding(double offset) {
+        g_landing->hold->show(offset);
         g_pHyprRenderer->damageMonitor(g_landing->monitor.lock());
+    }
+
+    void leaveStrip() {
+        settleOverscroll(g_strip.workspace.lock(), g_strip.overscroll, g_strip.horizontal, g_strip.tape);
+        g_strip        = {};
+        g_swipe.active = false;
+    }
+
+    // The reasons Hyprland's scrolling layout scrolls for. The rest focus what is under the pointer, or fall back to it.
+    bool picksColumn(Desktop::eFocusReason reason) {
+        return Desktop::isHardInputFocusReason(reason) || reason == Desktop::FOCUS_REASON_DISPATCH_FOCUSWINDOW ||
+            reason == Desktop::FOCUS_REASON_DISPATCH_MOVEWINDOWINTOGROUP || reason == Desktop::FOCUS_REASON_GROUP_CURRENT_WINDOW_CHANGE ||
+            reason == Desktop::FOCUS_REASON_SWITCH_TO_WINDOW_SOFT;
+    }
+
+    void scrollTo(CScrollingAlgorithm& algo, const SP<SColumnData>& column) {
+        auto& data = dataOf(algo);
+        data.centerOrFitCol(column);
+        data.recalculate();
+    }
+
+    // Someone who picks a column while the fingers rest, or during the landing, gets that one.
+    void onFocus(PHLWINDOW, Desktop::eFocusReason reason) {
+        auto*      algo    = g_landing ? landingStrip() : liveStrip();
+        auto&      focused = g_landing ? g_landing->focused : g_strip.focused;
+        const auto NOW     = algo ? algo->currentColumn() : nullptr;
+        if (!NOW || NOW == focused.lock())
+            return;
+        focused = NOW;
+        if (!picksColumn(reason))
+            return;
+        if (g_landing)
+            g_landing.reset();
+        else
+            leaveStrip();
+        scrollTo(*algo, NOW);
+    }
+
+    // The next step needs a frame of its own, and one asked for before this frame is drawn is this frame.
+    void onLandingDrawn(const Event::SRenderStageEvent& e) {
+        if (e.stage == RENDER_POST && g_landing && g_landing->monitor == e.monitor)
+            g_pHyprRenderer->damageMonitor(e.monitor);
+    }
+
+    SP<SColumnData> columnInView(CScrollingAlgorithm& algo) {
+        const auto COLUMN = algo.currentColumn();
+        return COLUMN && dataOf(algo).visible(COLUMN, true) ? COLUMN : nullptr;
     }
 
     void startLanding(const PHLWORKSPACE& ws, const PHLMONITOR& mon, CScrollingAlgorithm& algo, double from, double speed) {
@@ -194,16 +283,26 @@ namespace {
             .monitor   = mon,
             .workspace = ws,
             .algorithm = ws->space()->algorithm()->tiledAlgo(),
+            .focused   = algo.currentColumn(),
+            .inView    = columnInView(algo),
             .goal      = GOAL,
             .landing   = CLanding{GOAL - from, speed * sign(GOAL - from), LANDED_PX},
+            .hold      = holdTape(algo),
+            .drawn     = Event::bus()->m_events.render.stage.listen(onLandingDrawn),
+            .focus     = Event::bus()->m_events.window.active.listen(onFocus),
         };
-        showLanding(algo, from);
+        showLanding(from);
     }
 
     void finishLanding() {
-        if (auto* algo = landingStrip())
-            showLanding(*algo, g_landing->goal);
+        auto*      algo   = landingStrip();
+        const auto INVIEW = algo ? g_landing->inView.lock() : nullptr;
+        if (algo)
+            showLanding(g_landing->goal);
         g_landing.reset();
+        // A column made wider on the way no longer fits where the landing was going.
+        if (INVIEW && !dataOf(*algo).visible(INVIEW, true))
+            scrollTo(*algo, INVIEW);
     }
 
     bool landingShown() {
@@ -228,6 +327,7 @@ namespace {
 }
 
 bool stripBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestureBegin& e) {
+    leaveStrip();
     const bool BACKWARD   = e.direction == TRACKPAD_GESTURE_DIR_LEFT || e.direction == TRACKPAD_GESTURE_DIR_UP;
     const bool HORIZONTAL = e.direction == TRACKPAD_GESTURE_DIR_LEFT || e.direction == TRACKPAD_GESTURE_DIR_RIGHT;
     const bool VERTICAL   = e.direction == TRACKPAD_GESTURE_DIR_UP || e.direction == TRACKPAD_GESTURE_DIR_DOWN;
@@ -237,7 +337,7 @@ bool stripBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadG
 
     const auto MON = Desktop::focusState()->monitor();
     const auto WS  = MON ? MON->m_activeWorkspace : nullptr;
-    if (!WS || MON->m_activeSpecialWorkspace || Fullscreen::controller()->hasFullscreen(WS))
+    if (!WS || MON->m_activeSpecialWorkspace || covered(WS))
         return false;
 
     auto* algo = scrollingOf(WS);
@@ -246,22 +346,25 @@ bool stripBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadG
     auto&        data = dataOf(*algo);
     auto&        tape = *data.controller;
     const double VIEW = algo->primaryViewportSize();
-    if (data.columns.size() < MIN_COLUMNS || tape.isPrimaryHorizontal() != HORIZONTAL || VIEW <= 0.0 || tape.getScrollInhibitor().isInhibited)
+    const bool   LANDING = landingStrip() == algo;
+    if (data.columns.size() < MIN_COLUMNS || tape.isPrimaryHorizontal() != HORIZONTAL || VIEW <= 0.0 || (tape.getScrollInhibitor().isInhibited && !LANDING))
         return false;
     if (!WS->m_renderOffset || WS->m_renderOffset->isBeingAnimated() || WS->m_renderOffset->value() != Vector2D{})
         return false;
 
     const int    TAPE   = tape.isReversed() ? -1 : 1;
     const int    SIDE   = (BACKWARD ? -1 : 1) * (e.scale < 0 ? -1 : 1) * (inverted() ? -1 : 1);
-    const bool   LANDING = landingStrip() == algo;
-    const double OFFSET  = LANDING ? g_landing->goal : tape.getOffset();
-    const double DRAWN   = LANDING ? g_landing->offset : OFFSET - TAPE * drawnBehind(*algo, HORIZONTAL);
+    const double OFFSET = LANDING ? g_landing->goal : tape.getOffset();
+    const double DRAWN  = LANDING ? tape.getOffset() : OFFSET - TAPE * drawnBehind(*algo, HORIZONTAL);
     const bool   ONWARD = SIDE * TAPE > 0;
     const bool   HIDDEN = ONWARD ? DRAWN + VIEW < stripLength(*algo) - END_SLACK_PX : DRAWN > END_SLACK_PX;
     if (!HIDDEN)
         return false;
 
-    g_landing.reset();
+    if (LANDING)
+        g_landing.reset();
+    else
+        finishLanding();
     self->cancel();
     self->ITrackpadGesture::begin(e);
 
@@ -274,11 +377,14 @@ bool stripBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadG
         .algorithm   = WS->space()->algorithm()->tiledAlgo(),
         .startColumn = algo->currentColumn(),
         .shownColumn = algo->getColumnAtViewportCenter(),
+        .focused     = algo->currentColumn(),
         .startOffset = OFFSET,
         .drawnOffset = DRAWN,
         .tape        = TAPE,
         .horizontal  = HORIZONTAL,
         .stretches   = !mars_hypr::reducedMotion(),
+        .hold        = holdTape(*algo),
+        .focus       = Event::bus()->m_events.window.active.listen(onFocus),
     };
     g_swipe.evdev = padBegin();
     return true;
@@ -295,6 +401,7 @@ void stripFollow(double step) {
 }
 
 void stripEnd(const ITrackpadGesture::STrackpadGestureEnd& e) {
+    g_strip.hold.reset();
     auto* algo = g_swipe.active ? liveStrip() : nullptr;
     if (!algo) {
         stripStop();
@@ -332,9 +439,7 @@ void stripEnd(const ITrackpadGesture::STrackpadGestureEnd& e) {
     const auto GOAL     = g_strip.startOffset;
     const auto WS       = g_strip.workspace.lock();
     const bool STRAIGHT = !g_strip.stretches;
-    settleOverscroll(g_strip.workspace.lock(), g_strip.overscroll, g_strip.horizontal, g_strip.tape);
-    g_strip        = {};
-    g_swipe.active = false;
+    leaveStrip();
     const bool UNMOVED = landed && (landed == START || landed == AT_START);
     if (CANCELLED || UNMOVED) {
         tape.setOffset(GOAL);
@@ -358,7 +463,7 @@ void stripLandingStep(const PHLMONITOR& mon) {
     if (LEFT == 0.0)
         finishLanding();
     else
-        showLanding(*algo, g_landing->goal - LEFT);
+        showLanding(g_landing->goal - LEFT);
 }
 
 void stripStop() {
@@ -366,9 +471,7 @@ void stripStop() {
     const auto WS   = g_strip.workspace.lock();
     auto*      algo = g_swipe.onStrip && g_swipe.active ? scrollingOf(WS) : nullptr;
     const bool SAME = sameAlgorithm(algo);
-    settleOverscroll(WS, g_strip.overscroll, g_strip.horizontal, g_strip.tape);
-    g_strip         = {};
-    g_swipe.active  = false;
+    leaveStrip();
     if (SAME)
         algo->snapToGrid();
 }
