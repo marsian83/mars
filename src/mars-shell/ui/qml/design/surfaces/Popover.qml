@@ -76,6 +76,7 @@ LayerSurface {
         isOpen = false
         placing = false
         appearWait.stop()
+        Array.from(window?.contentItem.children ?? []).forEach(over => (over as MenuOverlay)?.leaveAsked())
         closing()
         if (!seenUntilGone)
             Shell.setShown(name, false)

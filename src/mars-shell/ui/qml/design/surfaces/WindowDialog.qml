@@ -9,6 +9,7 @@ FocusScope {
     property real cardWidth: Tokens.windowDialogWidth
     property Item firstFocus: null
     property Item returnTo: null
+    property Item _returnScope: null
     property bool scrimDismisses: true
     default property alias content: body.data
     property alias buttons: buttonRow.data
@@ -27,8 +28,10 @@ FocusScope {
             return
         if (parent !== window.contentItem)
             parent = window.contentItem
-        if (!isOpen)
-            returnTo = window.activeFocusItem
+        if (!isOpen) {
+            returnTo = ListKeys.openerOf(window.activeFocusItem)
+            _returnScope = ListKeys.scopeAround(returnTo)
+        }
         isOpen = true
         presence.enter()
         if (firstFocus)
@@ -41,12 +44,9 @@ FocusScope {
             return
         isOpen = false
         presence.leave(null)
-        const back = returnTo
+        const back = returnTo ?? _returnScope
         returnTo = null
-        if (back)
-            back.forceActiveFocus()
-        else
-            ListKeys.letGo(dialog)
+        ListKeys.giveBack(dialog, back)
     }
     function enterByTab(forward: bool): void {
         const stop = nextItemInFocusChain(forward)

@@ -13,6 +13,9 @@ Item {
     property Item _marked: null
     property var whenAnswered: null
     property Item returnTo: null
+    property Item _returnScope: null
+    property Page _page: null
+    readonly property bool _pageGone: open && _page !== null && (!_page.visible || (_page.pages !== null && _page.pages.current !== _page.name))
     property Component overChoices: null
     property Component underChoices: null
     property bool upward: false
@@ -81,7 +84,9 @@ Item {
         }
         const had = item.Window.window.activeFocusItem
         if (!open && had && !_inside(had))
-            returnTo = had
+            _returnsTo(ListKeys.openerOf(had))
+        if (item !== overlay.parent)
+            _page = _pageAround(item)
         overlay.parent = root
         const p = item.mapToItem(root, x, y)
         choices = list
@@ -122,15 +127,14 @@ Item {
         if (_marked) _marked.held = false
         _marked = null
         held = null
-        if (hadKeys && returnTo?.visible)
-            returnTo.forceActiveFocus()
-        else if (hadKeys)
-            ListKeys.letGo(overlay)
+        if (hadKeys)
+            ListKeys.giveBack(overlay, returnTo ?? _returnScope)
         closed()
         settle(false)
     }
 
     onVisibleChanged: if (!visible && open) leave()
+    on_PageGoneChanged: if (_pageGone) leave()
 
     function _said(choice: var): bool {
         return choice === null || choice.indexOf("heading") >= 2
@@ -142,6 +146,16 @@ Item {
         return choice.slice(0, 2).concat(choice.slice(2).map(style => style === "checked" ? "unchecked" : style === "unchecked" ? "checked" : style))
     }
 
+    function _returnsTo(item: Item): void {
+        returnTo = item
+        _returnScope = ListKeys.scopeAround(item)
+    }
+    function _pageAround(item: Item): Page {
+        let at = item
+        while (at && !(at as Page))
+            at = at.parent
+        return at as Page
+    }
     function _inside(item: Item): bool {
         for (let p = item; p; p = p.parent)
             if (p === overlay)
@@ -164,7 +178,7 @@ Item {
 
     function chooseAt(index: int): void {
         const choice = choices[index]
-        if (leaving || _said(choice) || choice.indexOf("disabled") >= 2)
+        if (!open || leaving || _said(choice) || choice.indexOf("disabled") >= 2)
             return
         const call = choice[1]
         if (_checkable(choice)) {
@@ -185,7 +199,7 @@ Item {
         const w = overlay.Window.window
         const now = w ? w.activeFocusItem : null
         if (now && !_inside(now))
-            returnTo = now
+            _returnsTo(now)
         if (open)
             catcher.forceActiveFocus()
     }
@@ -202,9 +216,14 @@ Item {
         }
     }
 
-    Item {
+    MenuOverlay {
         id: overlay
+        readonly property bool windowShown: Window.window?.visible ?? true
+        opener: menu.returnTo
+        leaving: menu.leaving
+        onLeaveAsked: if (menu.open) menu.leave()
         visible: menu.open
+        onWindowShownChanged: if (!windowShown && menu.open) menu.dismiss()
         z: 1000
         anchors.fill: parent
 

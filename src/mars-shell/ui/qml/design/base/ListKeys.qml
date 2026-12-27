@@ -26,6 +26,33 @@ QtObject {
         for (let at = outer.Window.activeFocusItem; holds(outer, at); at = at.parent)
             at.focus = false
     }
+    function openerOf(item: Item): Item {
+        for (let at = item; at; at = at.parent) {
+            const menu = at as MenuOverlay
+            if (menu)
+                return menu.leaving ? openerOf(menu.opener) : item
+        }
+        return item
+    }
+    function scopeAround(item: Item): Item {
+        let at = item?.parent ?? null
+        while (at && !(at as FocusScope))
+            at = at.parent
+        return at
+    }
+    function giveBack(outer: Item, opener: Item): void {
+        let hidden = null
+        let showing = opener
+        while (showing && !showing.visible) {
+            hidden = showing
+            showing = scopeAround(showing)
+        }
+        if (hidden?.focus)
+            hidden.focus = false
+        showing?.forceActiveFocus()
+        if (holds(outer, outer.Window.activeFocusItem))
+            letGo(outer)
+    }
     function stopIn(outer: Item): Item {
         if (!outer.visible || !outer.enabled)
             return null

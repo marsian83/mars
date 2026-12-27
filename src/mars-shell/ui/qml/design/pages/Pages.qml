@@ -138,7 +138,17 @@ Item {
         gone.forEach(page => pageLeft(page))
     }
 
-    onPageLeft: name => _sendHome(find(name))
+    function _releaseKeys(page: Page): void {
+        const focused = page?.Window.activeFocusItem ?? null
+        if (focused && ListKeys.holds(page, focused))
+            ListKeys.giveBack(page, focused)
+    }
+
+    onPageLeft: name => {
+        const left = find(name)
+        _sendHome(left)
+        _releaseKeys(left)
+    }
 
     Binding {
         when: pages.folded

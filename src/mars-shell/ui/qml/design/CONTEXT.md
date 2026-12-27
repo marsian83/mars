@@ -148,8 +148,9 @@ still moves itself: don't declare one inside a positioner (ScrollBox's and Panel
 `scrimDismisses: false` keeps it open on a scrim press (a question holding a job). A SettingsRow
 naming a file sets `titleElide: Text.ElideMiddle` so the extension stays. A clickable row whose click opens a Menu
 opens it at `clickedX` (the click's x in the row) under the row, holding the row (`held`); from
-the keys, under the row's middle. A Menu leaves when the page it is declared in goes, so another page opened from outside
-never has it over it: declare it in the page, not in something that hides while it is open.
+the keys, under the row's middle. A Menu leaves with the page it was opened from or is declared in, with its
+panel and with its window, so nothing opened later has it over it. The keyboard goes back to what opened a menu
+or dialog, or, that hidden by then, to the nearest scope still showing: with nothing focused, Escape is dead (`ListKeys.giveBack`).
 
 ## Controls
 
