@@ -1,0 +1,155 @@
+#!/bin/bash
+# mars-swipe's rig test (make rig-test builds what it loads first): a private headless Hyprland
+# (../../shared/rig) with two screens and scripted fingers (fake_fingers.cpp), Reduce motion on. Each case
+# interrupts a fade somewhere and looks for what stayed behind. Not in here: how a fade looks, the lock screen,
+# an error in the middle of a frame, and the strip of a scrolling workspace.
+# run [SWIPE.SO]: another build of the plugin
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+RIG=$HERE/../../shared/rig/rig
+SWIPE=$(realpath "${1:-$HERE/../mars-swipe.so}")
+UNCHECKED=$HERE/unchecked.so
+export RIG_RT=${RIG_RT:-/tmp/mars-swipe-rig-$(id -u)}
+SEEN=$RIG_RT/mars-swipe-rig.seen
+failures=0
+
+h() {
+  local out
+  out=$("$RIG" h "$@" 2>&1)
+  [ "$out" = ok ] || echo "$*: $out" >&2
+}
+fingers() { h eval "hl.plugin.mars_swipe_rig.$1"; }
+rest_after() { fingers "down() hl.plugin.mars_swipe_rig.move($1, 4)"; sleep 0.3; }
+go_on() { fingers "move($1, 4)"; sleep 0.3; }
+lift() { fingers 'up()'; }
+# until everything is where it belongs, or the check that follows says what isn't
+landed() {
+  sleep 0.2
+  for _ in $(seq 40); do [ -z "$(left)" ] && break; sleep 0.1; done
+  sleep 0.1
+}
+open() { h dispatch "hl.dsp.focus({ workspace = $1 })"; sleep 0.4; }
+screen() { h dispatch "hl.dsp.focus({ monitor = \"$1\" })"; }
+load() { h plugin load "$1"; reduce_motion true; }
+reduce_motion() { h eval "hl.config({ plugin = { mars_swipe = { reduced_motion = $1 } } })"; }
+shown_on() {
+  "$RIG" h -j monitors | python3 -I -c 'import json, sys
+print(next(m["activeWorkspace"]["name"] for m in json.load(sys.stdin) if m["name"] == sys.argv[1]))' "$1"
+}
+notes() { grep -c "without a fade from now on" "$RIG_RT/hl.log"; }
+is() {
+  if [ "$2" = "$3" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: got '$2', wanted '$3'"
+    failures=$((failures + 1))
+  fi
+}
+left() {
+  rm -f "$SEEN"
+  fingers "left_behind('$SEEN')"
+  [ -f "$SEEN" ] && tr '\n' ' ' < "$SEEN" || echo "no answer"
+}
+nothing_left() { is "$1" "$(left)" ""; }
+window() {
+  "$RIG" client "$1" > /dev/null
+  for _ in $(seq 100); do "$RIG" h -j clients | grep -q "\"class\": \"$1\"" && return; sleep 0.1; done
+  echo "FAIL no window $1"; exit 1
+}
+
+"$RIG" start "$SWIPE" "$HERE/fake-fingers.so" > /dev/null || exit 1
+trap '"$RIG" stop' EXIT
+reduce_motion true
+for n in 1 2 3; do open $n; window "w$n"; done
+h output create headless HEADLESS-2
+sleep 1
+screen HEADLESS-2
+for n in 11 12; do open $n; window "w$n"; done
+open 11
+screen HEADLESS-1
+
+open 1; rest_after -60; lift; landed
+is "a swipe changes the workspace" "$(shown_on HEADLESS-1)" 2
+nothing_left "a swipe leaves nothing behind"
+
+open 1; rest_after -10; lift; landed
+is "a short one doesn't" "$(shown_on HEADLESS-1)" 1
+nothing_left "and leaves nothing behind"
+
+open 1; rest_after -60
+h eval "hl.plugin.mars_swipe_rig.up() hl.plugin.mars_swipe_rig.left_behind('$SEEN')
+  hl.dispatch(hl.dsp.focus({ monitor = 'HEADLESS-2' }))
+  hl.plugin.mars_swipe_rig.down() hl.plugin.mars_swipe_rig.move(-20, 4)"
+sleep 0.3
+is "a landing is under way" "$(cat "$SEEN")" "1 drawn"
+lift; landed
+nothing_left "and a swipe on the other screen meanwhile"
+
+# Within one frame, before the landing was drawn once: fingers lifted, something changes, fingers down again and
+# toward the workspace the landing draws, then the other way.
+# in_one_frame FROM CHANGE TOWARD BACK
+in_one_frame() {
+  screen HEADLESS-1; open "$1"; rest_after -60
+  h eval "hl.plugin.mars_swipe_rig.up() hl.plugin.mars_swipe_rig.left_behind('$SEEN')
+    $2
+    hl.plugin.mars_swipe_rig.down() hl.plugin.mars_swipe_rig.nudge($3) hl.plugin.mars_swipe_rig.nudge($4)"
+  is "a landing is under way" "$(cat "$SEEN")" "$1 drawn"
+  lift; landed
+}
+in_one_frame 2 "hl.dispatch(hl.dsp.focus({ workspace = 1 }))" -20 60
+nothing_left "and a key and new fingers in the same frame"
+in_one_frame 1 "hl.dispatch(hl.dsp.workspace.move({ workspace = 1, monitor = 'HEADLESS-2' }))
+  hl.dispatch(hl.dsp.focus({ monitor = 'HEADLESS-2' }))" 20 -60
+nothing_left "and its workspace moved to another screen, new fingers there"
+h dispatch "hl.dsp.workspace.move({ workspace = 1, monitor = 'HEADLESS-1' })"
+
+screen HEADLESS-1; open 1; rest_after -60; open 3; lift; landed
+is "a key while the fingers rest wins" "$(shown_on HEADLESS-1)" 3
+nothing_left "a key while the fingers rest"
+
+open 1; rest_after 60; go_on -50; lift; landed
+is "toward nothing, then back: no way to make up for first" "$(shown_on HEADLESS-1)" 2
+nothing_left "toward nothing, then back"
+
+open 1; h dispatch 'hl.dsp.window.fullscreen()'; rest_after -60; lift; landed
+is "from a full-screen window" "$(shown_on HEADLESS-1)" 2
+nothing_left "from a full-screen window"
+rest_after 60; lift; landed
+is "and back to it" "$(shown_on HEADLESS-1)" 1
+nothing_left "and back to it"
+h dispatch 'hl.dsp.window.fullscreen()'
+
+open 1; rest_after -60; reduce_motion false; go_on -10; lift; landed
+is "the switch turned off while the fingers rest" "$(shown_on HEADLESS-1)" 2
+nothing_left "the switch turned off while the fingers rest"
+reduce_motion true
+
+open 1; rest_after -60; h plugin unload "$SWIPE"
+nothing_left "the plugin unloaded while the fingers rest"
+lift; landed; load "$SWIPE"
+
+open 1; rest_after -60
+"$RIG" h --batch "eval hl.plugin.mars_swipe_rig.up() hl.plugin.mars_swipe_rig.left_behind('$SEEN') ; plugin unload $SWIPE" > /dev/null
+is "a landing is under way" "$(cat "$SEEN")" "1 drawn"
+nothing_left "and the plugin unloaded"
+landed; load "$SWIPE"
+
+screen HEADLESS-2; rest_after -60; h output remove HEADLESS-2; sleep 0.5; lift; landed
+nothing_left "the screen unplugged while the fingers rest"
+is "no error in any of them" "$(notes)" 0
+
+h plugin unload "$SWIPE"
+h plugin load "$UNCHECKED"
+open 1; rest_after -60; lift; landed
+is "a Hyprland it wasn't checked on, Reduce motion off: the usual swipe" "$(shown_on HEADLESS-1) $(notes)" "2 0"
+reduce_motion true
+open 1; rest_after -60
+nothing_left "with it on: nothing changes under the fingers"
+lift; landed
+is "the workspace changes when they lift" "$(shown_on HEADLESS-1)" 2
+nothing_left "and nothing stays behind"
+open 1; rest_after -60; lift; landed
+is "the journal is told once" "$(notes)" 1
+
+if kill -0 "$("$RIG" pid)" 2> /dev/null; then echo "ok   Hyprland is still there"; else echo "FAIL Hyprland is gone"; failures=$((failures + 1)); fi
+[ $failures = 0 ]

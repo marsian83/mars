@@ -1,15 +1,23 @@
 // The three hooks on CWorkspaceSwipeGesture (begin, update, end) and the hook handles they read the originals from.
 #include "gesture.hpp"
 #include "drive.hpp"
+#include "fade.hpp"
 #include "pad.hpp"
 #include "spring.hpp"
 #include "strip.hpp"
+#include "mars_hypr/motion.hpp"
 
 namespace mars_swipe {
 
 using Begin  = void (*)(CWorkspaceSwipeGesture*, const ITrackpadGesture::STrackpadGestureBegin&);
 using Update = void (*)(CWorkspaceSwipeGesture*, const ITrackpadGesture::STrackpadGestureUpdate&);
 using End    = void (*)(CWorkspaceSwipeGesture*, const ITrackpadGesture::STrackpadGestureEnd&);
+
+void caughtAt(double raw) {
+    g_swipe.raw        = raw;
+    g_swipe.caught     = true;
+    g_swipe.caughtSign = sign(raw);
+}
 
 void onBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestureBegin& e) {
     const auto ORIGINAL = reinterpret_cast<Begin>(g_beginHook->m_original);
@@ -18,8 +26,9 @@ void onBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGest
     const auto ACTIVE = MON ? MON->m_activeWorkspace : nullptr;
     const bool CAUGHT = springRunning(ACTIVE);
     const bool RUBBER = CAUGHT && tracked(ACTIVE)->rubber;
+    const auto FADING = fadeCatch(ACTIVE);
 
-    if (!CAUGHT && g_enabled->value() && stripBegin(self, e))
+    if (!CAUGHT && !FADING && g_enabled->value() && stripBegin(self, e))
         return;
 
     ORIGINAL(self, e);
@@ -37,6 +46,14 @@ void onBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGest
     g_swipe.active  = true;
     g_swipe.session = self->m_sessionID;
     g_swipe.evdev   = padBegin();
+    g_swipe.fades   = mars_hypr::reducedMotion();
+
+    if (FADING && g_swipe.fades && BEGIN == ACTIVE) {
+        uni.m_delta = FADING->side * FADING->shown * swipeDistance();
+        caughtAt(uni.m_delta);
+        fadeFrom(uni, *FADING);
+        return;
+    }
 
     if (!CAUGHT || BEGIN != ACTIVE)
         return;
@@ -50,10 +67,8 @@ void onBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGest
     if (std::abs(RAW) < 1e-3)
         return;
 
-    g_swipe.raw        = RAW;
-    g_swipe.caught     = true;
-    g_swipe.caughtSign = sign(RAW);
-    uni.m_delta        = RAW;
+    caughtAt(RAW);
+    uni.m_delta = RAW;
 }
 
 void feed(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestureUpdate& e) {
@@ -83,6 +98,10 @@ void onUpdate(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGes
 
     if (!g_enabled->value() || !sessionMatches(self) || !e.swipe) {
         g_swipe.active = g_swipe.active && g_enabled->value() && sessionMatches(self);
+        if (!g_swipe.active) {
+            fadeStop();
+            g_swipe.fades = false;
+        }
         ORIGINAL(self, e);
         return;
     }
@@ -104,6 +123,7 @@ void onEnd(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestur
     }
 
     if (!g_enabled->value() || !sessionMatches(self)) {
+        fadeStop();
         g_swipe = {};
         ORIGINAL(self, e);
         return;
@@ -113,6 +133,7 @@ void onEnd(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestur
     const auto MON   = uni.m_monitor.lock();
     const auto BEGIN = uni.m_workspaceBegin;
     if (!MON || !BEGIN || !BEGIN->m_renderOffset) {
+        fadeStop();
         g_swipe = {};
         ORIGINAL(self, e);
         return;
@@ -125,11 +146,14 @@ void onEnd(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestur
     const double   D        = swipeDistance();
     const Vector2D FROM     = BEGIN->m_renderOffset->value();
     const double   OFFSET   = axis(FROM, VERTICAL);
-    const double   PROGRESS = -OFFSET / PAGE;
+    const bool     FADES    = g_swipe.fades;
+    const double   PROGRESS = FADES ? fadeShown(uni) : -OFFSET / PAGE;
     const double   FINGER_V = releasePagesPerS(e);
 
     double slope = 1.0;
-    if (g_swipe.edge)
+    if (FADES)
+        slope = std::abs(PROGRESS) < 1.0 ? 1.0 : 0.0;
+    else if (g_swipe.edge)
         slope = rubberSlope(g_swipe.raw / D * PAGE, PAGE);
     else if (g_swipe.beyond)
         slope = rubberSlope((std::abs(g_swipe.raw) - D) / D * PAGE, PAGE);
@@ -158,6 +182,15 @@ void onEnd(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadGestur
         return;
 
     const auto     ACTIVE  = MON->m_activeWorkspace;
+    if (FADES) {
+        const double SHOWN = std::abs(PROGRESS);
+        if (ACTIVE != BEGIN)
+            fadeLand({.active = ACTIVE, .other = BEGIN, .side = -SIDE, .shown = 1.0 - SHOWN}, -SIDE * PAGES_V);
+        else
+            fadeLand({.active = BEGIN, .other = NEIGHBOR, .side = SIDE, .shown = SHOWN}, SIDE * PAGES_V);
+        return;
+    }
+
     const Vector2D GOAL    = BEGIN->m_renderOffset->goal();
     const double   SETTLE  = capVelocity(axis(GOAL - FROM, VERTICAL), CONTENT_V, (ACTIVE != BEGIN ? PAGE_OVERSHOOT : HOME_OVERSHOOT) * PAGE);
     if (ACTIVE != BEGIN) {

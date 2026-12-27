@@ -52,8 +52,14 @@ What changes compared to plain Hyprland:
   pointer is not warped. A swipe started while the columns are still gliding picks them up
   where they are drawn.
 
-- **With Reduce motion on, the strip of a scrolling workspace has no rubber band.** It follows the
-  fingers as before, stops at its ends, and let go it goes straight to its column, never past it.
+- **With Reduce motion on, the page fades instead of sliding.** Both workspaces stay in place and
+  one turns into the other under the fingers, by the same reading (`page_mm` is the whole way) and
+  with the same rule for which one wins. The bar and the wallpaper don't change at all. Let go, the rest of the fade finishes straight, never past its end, and can
+  be caught again from what is shown. Toward a side with nothing there, and past a full page, nothing
+  happens. Around a full-screen window the bar shows for the whole swipe, as it does without Reduce
+  motion. While a special workspace is open on top, the change comes when the fingers lift. In a
+  scrolling workspace the strip still follows the fingers, without the rubber band, and goes
+  straight to its column. How it is drawn: `CONTEXT.md`.
 - **No torn strip while a workspace slides.** Hyprland's workspace animation redraws only
   the boxes of the windows that move, and that left a strip of the
   previous frame on screen (fixed with `debug:damage_tracking 0`). While a workspace on a monitor is sliding or fading, or a
@@ -62,8 +68,8 @@ What changes compared to plain Hyprland:
 
 - **Tells the shell where the page is.** Each frame Hyprland draws during a swipe it posts
   `marsswipe>>move,SESSION,MONITOR,FROM,TO,SHIFT` on Hyprland's event socket: `SHIFT` is how
-  far the page has moved in pages, positive toward the next workspace and past 1 while
-  stretched; `TO` the workspace sliding in, `FROM` while none exists yet (a new one, or a
+  far the page has moved in pages (how far the fade has come, with Reduce motion), positive toward
+  the next workspace and past 1 while stretched; `TO` the workspace sliding in, `FROM` while none exists yet (a new one, or a
   stretch at an end). `marsswipe>>end,MONITOR` comes the first frame the swipe is
   over, however it ended (landed, cancelled, config reloaded, plugin unloaded).
   The shell's wallpaper and bar follow these, so they move with the page, stretch included.
@@ -91,7 +97,8 @@ check of the workspaces before each frame Hyprland draws anyway). The touchpad i
 contact, then left alone for a second, so using it wakes the compositor for nothing more than
 once a second, and no timer runs once the fingers are gone. During a swipe, a little arithmetic
 per touchpad frame (~145 a second on this pad); scrolling a strip also lays out that workspace's
-windows each frame, as Hyprland does when it scrolls one.
+windows each frame, as Hyprland does when it scrolls one. The fade draws a second workspace and one
+full-screen copy per frame while it runs, and keeps nothing afterwards.
 
 How the touchpad is found: at each swipe start, the touchpads Hyprland has (libinput's
 sysname, e.g. `event7`), checked for multitouch slots with a resolution in units/mm. The
@@ -121,7 +128,7 @@ its deltas (libinput doesn't apply natural scrolling to gestures, so neither doe
 | `projection` | `0.15` | seconds of release speed added before deciding to switch |
 | `stretch` | `0.05` | farthest the rubber band pulls past an end, as a share of the screen |
 | `page_mm` | `32` | finger travel in mm that moves one whole workspace (times the gesture's `scale`) |
-| `reduced_motion` | `false` | the strip above without its rubber band; `hypr/motion.lua` sets it while Reduce motion is on. Read when a swipe begins, so changing it mid-swipe waits for the next one |
+| `reduced_motion` | `false` | the fade above; `hypr/motion.lua` sets it while Reduce motion is on. Read when a swipe begins, so changing it mid-swipe waits for the next one |
 
 While it is on, `gestures:workspace_swipe_cancel_ratio` and
 `workspace_swipe_min_speed_to_force` no longer matter for the trackpad swipe.

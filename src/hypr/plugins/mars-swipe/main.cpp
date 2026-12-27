@@ -1,5 +1,6 @@
 // mars-swipe: three-finger workspace swipe that follows the fingers and settles with a spring.
 #include "common.hpp"
+#include "fade.hpp"
 #include "gesture.hpp"
 #include "pad.hpp"
 #include "report.hpp"
@@ -77,6 +78,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     g_renderListener.reset();
     stripStop();
+    fadeExit();
     g_swipe = {};
     reportOver();
     riseStop();

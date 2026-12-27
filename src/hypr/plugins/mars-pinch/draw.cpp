@@ -3,6 +3,7 @@
 #include "gesture.hpp"
 #include "spaces.hpp"
 #include "state.hpp"
+#include "mars_hypr/frame_copy.hpp"
 
 namespace mars_pinch {
 
@@ -28,26 +29,8 @@ namespace mars_pinch {
         SRect    g_slot;
 
         bool takeSnapshot(Render::CRenderContext& ctx) {
-            auto* source = dynamic_cast<Render::GL::CGLFramebuffer*>(ctx.m_data.currentFB.get());
-            if (!source || !source->getTexture() || source->m_size.x < 1 || source->m_size.y < 1)
+            if (!mars_hypr::copyFrame(ctx, g.snapshot, "mars-pinch snapshot"))
                 return false;
-            if (!g.snapshot)
-                g.snapshot = g_pHyprRenderer->createFB("mars-pinch snapshot");
-            if (!g.snapshot->alloc(source->m_size.x, source->m_size.y, source->m_drmFormat))
-                return false;
-            auto* target = dynamic_cast<Render::GL::CGLFramebuffer*>(g.snapshot.get());
-            if (!target || !target->getTexture())
-                return false;
-            target->setImageDescription(source->imageDescription());
-
-            const auto  BACKEND = g_pHyprRenderer->glBackend();
-            const GLint W = sc<GLint>(source->m_size.x), H = sc<GLint>(source->m_size.y);
-            Render::GL::CFramebufferBindingGuard bindings{BACKEND};
-            BACKEND->disableScissor();
-            BACKEND->bindFramebuffer(GL_READ_FRAMEBUFFER, source->getFBID());
-            BACKEND->bindFramebuffer(GL_DRAW_FRAMEBUFFER, target->getFBID());
-            glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-
             g.snapshotFresh = true;
             return true;
         }

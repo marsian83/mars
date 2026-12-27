@@ -1,5 +1,6 @@
 // Tells the shell where the swiped page is drawn and when the swipe is over, as marsswipe>> lines on Hyprland's event socket.
 #include "report.hpp"
+#include "fade.hpp"
 
 #include <hyprland/src/ipc/s2/S2.hpp>
 
@@ -32,7 +33,7 @@ namespace {
         const auto   NEIGHBOR = neighbor(uni);
         const auto   TO       = (NEIGHBOR ? NEIGHBOR->numberedID() : std::nullopt).value_or(*FROM);
         const bool   VERTICAL = verticalStyle(BEGIN);
-        const double SHIFT    = -axis(BEGIN->m_renderOffset->value(), VERTICAL) / pageSize(MON, VERTICAL);
+        const double SHIFT    = g_swipe.fades ? fadeShown(uni) : -axis(BEGIN->m_renderOffset->value(), VERTICAL) / pageSize(MON, VERTICAL);
         const auto   LINE     = std::format("move,{},{},{},{},{:.4f}", uni.sessionID(), MON->m_name, *FROM, TO, SHIFT);
         if (LINE == g_report.last)
             return;

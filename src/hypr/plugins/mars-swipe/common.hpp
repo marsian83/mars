@@ -95,6 +95,7 @@ struct SSwipe {
     bool                beyond     = false;
     bool                evdev      = false;
     bool                onStrip    = false;
+    bool                fades      = false;
     uint32_t            fingers    = 0;
     Vector2D            gain;
     std::deque<SSample> samples;

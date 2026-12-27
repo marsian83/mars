@@ -1,5 +1,6 @@
 // Follows the fingers: turns finger travel into workspace preview offsets and measures the release velocity.
 #include "drive.hpp"
+#include "fade.hpp"
 #include "strip.hpp"
 
 namespace mars_swipe {
@@ -84,6 +85,9 @@ void drive(double step, uint32_t timeUs) {
     if (!MON || !BEGIN || !BEGIN->m_renderOffset)
         return;
 
+    if (g_swipe.fades)
+        fadeFollow(uni);
+
     const bool   VERTICAL = verticalStyle(BEGIN);
     const double PAGE     = pageSize(MON, VERTICAL);
     const double D        = swipeDistance();
@@ -93,6 +97,10 @@ void drive(double step, uint32_t timeUs) {
 
     if (uni.m_initialDirection != 0 && uni.m_initialDirection != sign(g_swipe.raw)) {
         g_swipe.raw = 0;
+        return;
+    }
+    if (g_swipe.fades) {
+        g_swipe.raw = uni.m_delta;
         return;
     }
 
