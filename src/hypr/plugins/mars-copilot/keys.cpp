@@ -55,6 +55,12 @@ namespace mars_copilot {
                 g_pInputManager->onKeyboardKey(event, keyboard);
         }
 
+        struct SPressed : IKeyboard {
+            static bool set(IKeyboard* keyboard, uint32_t code, bool pressed) {
+                return (keyboard->*(&SPressed::updatePressed))(code, pressed);
+            }
+        };
+
         void passXkb(IKeyboard* keyboard, uint32_t xkbKey, bool pressed) {
             if (g_hooked)
                 rc<FXkb>(g_xkbHook->m_original)(keyboard, xkbKey, pressed);
@@ -66,9 +72,11 @@ namespace mars_copilot {
             return {.timeMs = step.timeMs, .keycode = step.code, .state = step.pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED};
         }
 
-        // what CKeyboard does with a key after updatePressed, so binds, the focused app or input
-        // method, other keyboards' shared state and the modifiers all see a key like any other
+        // what CKeyboard does with a key, so binds, the focused app or input method, other keyboards'
+        // shared state and the modifiers all see a key like any other
         void deliver(const SP<IKeyboard>& keyboard, const SStep& step) {
+            if (keyboard == g_keyboard.lock())
+                SPressed::set(keyboard.get(), step.code, step.pressed);
             passKey(eventOf(step), keyboard);
             passXkb(keyboard.get(), step.code + 8, step.pressed);
         }
@@ -116,13 +124,16 @@ namespace mars_copilot {
         void keyboardGone() {
             g_later.keyboardGone = false;
             auto steps           = g_sequence->stop(nowMs());
-            g_sequence->takeOwed();
+            g_sequence.emplace(SSetup{g_sequence->setup()});
             g_keyboard.reset();
             g_keyboardGone.reset();
             std::erase_if(steps, [](const SStep& step) { return step.current || step.pressed; });
             const auto SEAT = g_pSeatManager->m_keyboard.lock();
-            if (SEAT && SEAT->m_enabled && SEAT->m_allowed)
-                deliverAll(steps, SEAT);
+            if (!SEAT || !SEAT->m_enabled || !SEAT->m_allowed)
+                return;
+            // one that keyboard has down too is its own to let go
+            std::erase_if(steps, [&SEAT](const SStep& step) { return SEAT->getPressed(step.code); });
+            deliverAll(steps, SEAT);
         }
 
         // A 0 ms timer: its timerfd is set from the idle callback after the current batch
@@ -166,12 +177,6 @@ namespace mars_copilot {
             });
         }
 
-        // a release swallowed on the recorded keyboard that the seat still has down came from another
-        // keyboard: Hyprland held that one's release back while ours was in m_pressed
-        bool seatOwes(const SStep& released) {
-            return !released.pressed && !g_sequence->holdsDown(released.code) && std::ranges::contains(g_pInputManager->getKeysFromAllKBs(), released.code);
-        }
-
         void onKeyboardKey(CInputManager*, const IKeyboard::SKeyEvent& event, SP<IKeyboard> keyboard) {
             g_skip = {};
             if (g_broken || !g_sequence || !keyboard || !keyboard->m_enabled || !keyboard->m_allowed) {
@@ -191,14 +196,18 @@ namespace mars_copilot {
             for (const auto& step : steps) {
                 if (step.current) {
                     passed = true;
+                    // a key held back until now wasn't down for CKeyboard, so it leaves its xkb update out
+                    const bool LEFT_OUT = OWN && SPressed::set(keyboard.get(), event.keycode, PRESSED);
                     passKey(event, keyboard);
+                    if (LEFT_OUT)
+                        passXkb(keyboard.get(), event.keycode + 8, PRESSED);
                 } else if (const auto TARGET = OWN ? keyboard : g_keyboard.lock())
                     deliver(TARGET, step);
             }
             if (!passed) {
-                // the key itself, without its xkb update: ours never had it down
-                if (OWN && g_sequence && seatOwes({.code = event.keycode, .pressed = PRESSED}))
-                    passKey(event, keyboard);
+                // CKeyboard noted the swallowed key before this ran: what is down is what went on
+                if (OWN && g_sequence)
+                    SPressed::set(keyboard.get(), event.keycode, g_sequence->holdsDown(event.keycode));
                 g_skip = {.keyboard = keyboard.get(), .xkbKey = event.keycode + 8, .pressed = PRESSED};
             }
             sync();

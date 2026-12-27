@@ -189,7 +189,9 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
   Pointer uses for a missing plugin, and what the key does meanwhile: copilot-key.lua leaves it
   on dictation's binds, which do nothing where dictation is `unsupported`. Dictation is left out
   of the choices while `dictate.setup` is `unsupported`, unless it is the one asked (then its
-  `message` is the sub line): pick menus have no disabled choice with a reason. `dictate.setup` is followed only while the
+  `message` is the sub line): pick menus have no disabled choice with a reason. On a key that
+  holds, Right Ctrl and Super say how to add Shift: the firmware holds Left Shift down itself, so
+  the hand's press of it never arrives (mars-copilot's CONTEXT.md). `dictate.setup` is followed only while the
   row can show.
 - `TouchpadRows` shows only while the topic's `has_touchpad`, `MouseRows` only while a mouse is
   connected (`has_mouse`); "Right-click by pressing" only for a `clickpad`, a touchpad with real

@@ -7,7 +7,7 @@
 -- Super+Shift+F23 for as long as the key is down. F23 is code:201: by keysym, xkb names it
 -- XF86TouchpadOff, so binds name the code, and a plain F23 (a touchpad-off key,
 -- bindings/media.lua) stays apart by its missing Super+Shift. Settings > Shortcuts lists these
--- and keeps them as they are. When Settings gives the key to Right Ctrl or Super+Shift, they
+-- and keeps them as they are. When Settings gives the key to Right Ctrl, Super or Super+Shift, they
 -- step aside; copilot-key.lua runs this again after every change.
 local exec = hl.dsp.exec_cmd
 local IDS = { "dictation.hold", "dictation.again", "dictation.learn", "dictation.window" }

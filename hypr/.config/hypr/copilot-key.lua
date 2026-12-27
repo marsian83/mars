@@ -10,9 +10,9 @@
 -- run; missing: "dictation"). Without a record the key is the one this file was written on
 -- (Super+Shift+F23, held) and stays dictation's.
 --
--- What it is for: [input] copilot_key in ~/.config/mars/settings.toml, "dictation", "right_ctrl"
--- or "super_shift"; unset or anything else, the record's default. Dictation binds the sequence
--- (bindings/dictate.lua); the other two have mars-copilot rewrite it into those keys on that
+-- What it is for: [input] copilot_key in ~/.config/mars/settings.toml, "dictation", "right_ctrl",
+-- "super" or "super_shift"; unset or anything else, the record's default. Dictation binds the sequence
+-- (bindings/dictate.lua); the others have mars-copilot rewrite it into those keys on that
 -- keyboard (src/hypr/plugins/mars-copilot).
 --
 -- mars_copilot_key, for the binds and for mars-dictate's Esc:
@@ -27,7 +27,7 @@
 --   installed whether mars-copilot is loaded (hl.plugin.mars_copilot), or is being loaded
 -- Runs again from outside Hyprland after a change: hyprctl eval 'mars_run_again([[copilot-key.lua]])'.
 
-local CHOICES = { dictation = true, right_ctrl = true, super_shift = true }
+local CHOICES = { dictation = true, right_ctrl = true, super = true, super_shift = true }
 local MODIFIERS = { [29] = "CTRL", [97] = "CTRL", [42] = "SHIFT", [54] = "SHIFT",
     [56] = "ALT", [100] = "ALT", [125] = "SUPER", [126] = "SUPER" }
 local ORDER = { "SUPER", "CTRL", "ALT", "SHIFT" }
@@ -75,7 +75,7 @@ local default = record and record.default or "dictation"
 local chosen = dofile(mars_hypr_dir .. "mars-settings.lua")("input").copilot_key
 local wanted = CHOICES[chosen] and chosen or default
 
--- The other two need a record and mars-copilot, which is asked for only for them: a machine without the
+-- The others need a record and mars-copilot, which is asked for only for them: a machine without the
 -- key, or with it on dictation, never loads it, and a reload that no longer asks unloads it. Hyprland loads
 -- what was asked for after a config pass and reloads, so the next pass finds it. Run again from outside
 -- (Settings), this file asks for that reload itself: a reload starts Lua afresh, so only a run again finds

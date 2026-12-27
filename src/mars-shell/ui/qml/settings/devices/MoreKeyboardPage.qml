@@ -9,7 +9,7 @@ SettingsSubpage {
     readonly property var copilot: input.copilot_key ?? null
     readonly property var dictation: dictationTopic.data
     readonly property bool dictationSupported: dictation.state !== "unsupported"
-    readonly property var copilotChoices: [["Dictation", "dictation"], ["Right Ctrl", "right_ctrl"], ["Super + Shift", "super_shift"]]
+    readonly property var copilotChoices: [["Dictation", "dictation"], ["Right Ctrl", "right_ctrl"], ["Super", "super"], ["Super + Shift", "super_shift"]]
     readonly property var accentChoices: [["Off", "off"], ["Right Alt", "right_alt"], ["Right Ctrl", "right_ctrl"]]
     readonly property string accentKey: input.accent_key ?? ""
     readonly property string accentKeyName: accentChoices.find(option => option[1] === accentKey)?.[0] ?? ""
@@ -30,6 +30,8 @@ SettingsSubpage {
             return dictation.message ?? ""
         if (!copilot.holds && copilot.wanted !== "dictation")
             return "This key can't be held: tap it, then press the other key."
+        if (copilot.wanted === "super" || copilot.wanted === "right_ctrl")
+            return "For shortcuts with Shift, press Shift first or use Right Shift."
         return ""
     }
 

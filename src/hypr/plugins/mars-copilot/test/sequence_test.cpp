@@ -2,8 +2,11 @@
 // back and flushed, one-shots ended by a key, a click or the timeout, owed releases carried over); make test.
 #include "../sequence.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace mars_copilot;
@@ -71,7 +74,7 @@ namespace {
         expectTrue("right ctrl, holding: nothing held back once down", !seq.holdingBack());
         expect("right ctrl, holding: C goes on", seq.key(C, true, 300, true), {cur()});
         expect("right ctrl, holding: C up goes on", seq.key(C, false, 350, true), {cur()});
-        expect("right ctrl, holding: first key up lets go of Ctrl", seq.key(F23, false, 400, true), {up(CODE_RIGHT_CTRL, 400)});
+        expect("right ctrl, holding: F23 up lets go of Ctrl", seq.key(F23, false, 400, true), {up(CODE_RIGHT_CTRL, 400)});
         expect("right ctrl, holding: Shift up swallowed", seq.key(SHIFT, false, 401, true), {});
         expect("right ctrl, holding: Super up swallowed", seq.key(META, false, 402, true), {});
         expect("right ctrl, holding: then keys are plain", seq.key(T, true, 500, true), {cur()});
@@ -80,8 +83,8 @@ namespace {
     void rightCtrlHoldingOtherOrder() {
         auto seq = make(eTarget::RIGHT_CTRL, true);
         tap(seq, "right ctrl, released Super first", {down(CODE_RIGHT_CTRL, 102)});
-        expect("right ctrl, released Super first: Ctrl up", seq.key(META, false, 400, true), {up(CODE_RIGHT_CTRL, 400)});
-        expect("right ctrl, released Super first: F23 up swallowed", seq.key(F23, false, 401, true), {});
+        expect("right ctrl, released Super first: Super up swallowed", seq.key(META, false, 400, true), {});
+        expect("right ctrl, released Super first: F23 up lets go of Ctrl", seq.key(F23, false, 401, true), {up(CODE_RIGHT_CTRL, 401)});
         expect("right ctrl, released Super first: Shift up swallowed", seq.key(SHIFT, false, 402, true), {});
         expect("right ctrl, released Super first: a later Super is held back", seq.key(META, true, 600, true), {});
         expect("right ctrl, released Super first: and goes on with its release", seq.key(META, false, 650, true), {down(META, 600), cur()});
@@ -107,9 +110,9 @@ namespace {
         expect("super+shift, holding: trigger swallowed", seq.key(F23, true, 102, true), {});
         expect("super+shift, holding: T with Super+Shift", seq.key(T, true, 300, true), {cur()});
         expect("super+shift, holding: T up", seq.key(T, false, 320, true), {cur()});
-        expect("super+shift, holding: Shift up goes on", seq.key(SHIFT, false, 400, true), {cur()});
-        expect("super+shift, holding: F23 up swallowed", seq.key(F23, false, 401, true), {});
-        expect("super+shift, holding: Super up goes on", seq.key(META, false, 402, true), {cur()});
+        expect("super+shift, holding: Shift up swallowed", seq.key(SHIFT, false, 400, true), {});
+        expect("super+shift, holding: F23 up lets go of both", seq.key(F23, false, 401, true), {up(SHIFT, 401), up(META, 401)});
+        expect("super+shift, holding: Super up swallowed", seq.key(META, false, 402, true), {});
     }
 
     void superShiftOneShot() {
@@ -126,6 +129,243 @@ namespace {
         expect("super+shift, one-shot: T up lets go of both", seq.key(T, false, 950, false), {cur(), up(SHIFT, 950), up(META, 950)});
     }
 
+    // what the seat ends up with: every key event Hyprland goes on with, applied to a set of keys
+    struct SSeat {
+        CSequence             seq;
+        std::vector<uint32_t> down = {};
+
+        void key(uint32_t code, bool pressed, uint32_t ms) {
+            for (const auto& step : seq.key(code, pressed, ms, true))
+                apply(step.current ? code : step.code, step.current ? pressed : step.pressed);
+        }
+
+        void timeout(uint32_t ms) {
+            for (const auto& step : seq.timeout(ms))
+                apply(step.code, step.pressed);
+        }
+
+        void copilotDown(uint32_t ms, std::vector<uint32_t> heard = PRESS) {
+            for (const auto code : heard)
+                key(code, true, ms++);
+        }
+
+        void apply(uint32_t code, bool pressed) {
+            std::erase(down, code);
+            if (pressed)
+                down.push_back(code);
+            std::ranges::sort(down);
+        }
+    };
+
+    void expectDown(const std::string& name, const SSeat& seat, std::vector<uint32_t> want) {
+        std::ranges::sort(want);
+        std::string got;
+        for (const auto code : seat.down)
+            got += std::to_string(code) + " ";
+        expectTrue(name + " (down: " + got + ")", seat.down == want);
+    }
+
+    void superHolding() {
+        auto seq = make(eTarget::SUPER, true);
+        expect("super, holding: Super goes on at once", seq.key(META, true, 100, true), {cur()});
+        expect("super, holding: Shift held back", seq.key(SHIFT, true, 101, true), {});
+        expect("super, holding: trigger swallowed", seq.key(F23, true, 102, true), {});
+        expect("super, holding: T with Super", seq.key(T, true, 300, true), {cur()});
+        expect("super, holding: T up", seq.key(T, false, 320, true), {cur()});
+        expect("super, holding: F23 up lets go of Super", seq.key(F23, false, 400, true), {up(META, 400)});
+        expect("super, holding: Shift up swallowed", seq.key(SHIFT, false, 401, true), {});
+        expect("super, holding: Super up swallowed", seq.key(META, false, 402, true), {});
+        expect("super, holding: a later Super goes on", seq.key(META, true, 600, true), {cur()});
+        expect("super, holding: and its release", seq.key(META, false, 650, true), {cur()});
+    }
+
+    void superOneShot() {
+        auto seq = make(eTarget::SUPER, false);
+        expect("super, one-shot: Super at once", seq.key(META, true, 100, true), {cur()});
+        expect("super, one-shot: Shift held back", seq.key(SHIFT, true, 101, true), {});
+        expect("super, one-shot: trigger swallowed", seq.key(F23, true, 102, true), {});
+        expect("super, one-shot: F23 up swallowed", seq.key(F23, false, 103, true), {});
+        expect("super, one-shot: Shift up swallowed", seq.key(SHIFT, false, 103, true), {});
+        expect("super, one-shot: Super up swallowed", seq.key(META, false, 104, true), {});
+        expect("super, one-shot: Left Shift by hand goes on", seq.key(SHIFT, true, 500, true), {cur()});
+        expect("super, one-shot: T with both", seq.key(T, true, 700, true), {cur()});
+        expect("super, one-shot: T up lets go of Super only", seq.key(T, false, 750, true), {cur(), up(META, 750)});
+        expect("super, one-shot: Shift up is the hand's", seq.key(SHIFT, false, 800, true), {cur()});
+    }
+
+    // While the firmware holds Left Shift down the hand's press of it never arrives, only its
+    // release, and some firmware then sends no Super release either.
+    void handsLeftShiftWhileHeld() {
+        for (const auto& [target, held] : {std::pair{eTarget::RIGHT_CTRL, std::vector<uint32_t>{CODE_RIGHT_CTRL}}, std::pair{eTarget::SUPER, std::vector<uint32_t>{META}},
+                                           std::pair{eTarget::SUPER_SHIFT, std::vector<uint32_t>{META, SHIFT}}}) {
+            const std::string NAME = "Left Shift let go while held, target " + std::to_string(int(target));
+            SSeat             seat{make(target, true)};
+            seat.copilotDown(100);
+            seat.key(SHIFT, false, 500);
+            expectDown(NAME + ": the target stays down", seat, held);
+            seat.key(F23, false, 900);
+            expectDown(NAME + ": F23 up lets go, with no Super release", seat, {});
+
+            seat.copilotDown(2000, {SHIFT, F23});
+            expectDown(NAME + ": the next press without its Super", seat, held);
+            seat.key(F23, false, 2500);
+            seat.key(SHIFT, false, 2501);
+            seat.key(META, false, 2502);
+            expectDown(NAME + ": and its release", seat, {});
+            seat.key(META, true, 3000);
+            seat.timeout(3010);
+            expectDown(NAME + ": then Super is plain", seat, {META});
+            seat.key(META, false, 3100);
+            expectDown(NAME + ": and lets go", seat, {});
+        }
+    }
+
+    void secondLeftShiftWhileHeld() {
+        SSeat seat{make(eTarget::SUPER, true)};
+        seat.copilotDown(100);
+        seat.key(SHIFT, false, 500);
+        seat.key(SHIFT, true, 700);
+        seat.key(T, true, 800);
+        expectDown("Left Shift again while held: it arrives now", seat, {META, SHIFT, T});
+        seat.key(T, false, 850);
+        seat.key(SHIFT, false, 900);
+        expectDown("Left Shift again while held: let go", seat, {META});
+        seat.key(F23, false, 1100);
+        expectDown("Left Shift again while held: F23 up lets go of Super", seat, {});
+
+        SSeat super{make(eTarget::SUPER, true)};
+        super.copilotDown(100);
+        super.key(META, false, 500);
+        super.key(META, true, 700);
+        super.key(META, false, 750);
+        expectDown("Left Super by hand while held: the key still holds Super", super, {META});
+        super.key(F23, false, 1100);
+        super.key(SHIFT, false, 1101);
+        expectDown("Left Super by hand while held: F23 up lets go", super, {});
+    }
+
+    void leftShiftFirst() {
+        SSeat shift{make(eTarget::SUPER, true)};
+        shift.key(SHIFT, true, 100);
+        shift.copilotDown(500, {META, F23});
+        expectDown("Left Shift first: Super and Shift", shift, {META, SHIFT});
+        shift.key(T, true, 600);
+        shift.key(T, false, 650);
+        shift.key(F23, false, 700);
+        expectDown("Left Shift first: F23 up lets go of Super", shift, {SHIFT});
+        shift.key(SHIFT, false, 701);
+        shift.key(META, false, 702);
+        expectDown("Left Shift first: the firmware's Shift release is the only one there is", shift, {});
+
+        SSeat up{make(eTarget::SUPER, true)};
+        up.key(SHIFT, true, 100);
+        up.copilotDown(500, {META, F23});
+        up.key(SHIFT, false, 600);
+        expectDown("Left Shift first, let go first: Super stays", up, {META});
+        up.key(F23, false, 700);
+        up.key(META, false, 701);
+        expectDown("Left Shift first, let go first: all up", up, {});
+
+        SSeat ctrl{make(eTarget::RIGHT_CTRL, true)};
+        ctrl.key(SHIFT, true, 100);
+        ctrl.copilotDown(500, {META, F23});
+        expectDown("Left Shift first, right ctrl: Ctrl and Shift", ctrl, {CODE_RIGHT_CTRL, SHIFT});
+        ctrl.key(F23, false, 700);
+        ctrl.key(SHIFT, false, 701);
+        ctrl.key(META, false, 702);
+        expectDown("Left Shift first, right ctrl: all up", ctrl, {});
+    }
+
+    void otherModifierFirst() {
+        SSeat super{make(eTarget::SUPER, true)};
+        super.key(META, true, 100);
+        super.copilotDown(500, {SHIFT, F23});
+        expectDown("Left Super first: Super", super, {META});
+        super.key(META, false, 600);
+        expectDown("Left Super first, let go: the key still holds it", super, {META});
+        super.key(F23, false, 700);
+        super.key(SHIFT, false, 701);
+        expectDown("Left Super first: all up", super, {});
+
+        SSeat both{make(eTarget::SUPER, true)};
+        both.key(META, true, 100);
+        both.key(SHIFT, true, 200);
+        both.key(T, true, 300);
+        both.key(T, false, 350);
+        both.key(F23, true, 500);
+        expectDown("both first: Super and Shift, no F23", both, {META, SHIFT});
+        both.key(F23, false, 700);
+        both.key(SHIFT, false, 701);
+        both.key(META, false, 702);
+        expectDown("both first: all up", both, {});
+
+        SSeat right{make(eTarget::SUPER, true)};
+        right.key(CODE_RIGHT_SHIFT, true, 100);
+        right.copilotDown(500);
+        expectDown("Right Shift first: Super and Shift", right, {META, CODE_RIGHT_SHIFT});
+        right.key(F23, false, 700);
+        right.key(SHIFT, false, 701);
+        right.key(META, false, 702);
+        expectDown("Right Shift first: it stays, the hand's own", right, {CODE_RIGHT_SHIFT});
+    }
+
+    void modifierFirstOneShot() {
+        for (const auto& [target, first, rest, held] :
+             {std::tuple{eTarget::SUPER, SHIFT, std::vector<uint32_t>{META, F23}, std::vector<uint32_t>{META, SHIFT}},
+              std::tuple{eTarget::RIGHT_CTRL, SHIFT, std::vector<uint32_t>{META, F23}, std::vector<uint32_t>{CODE_RIGHT_CTRL, SHIFT}},
+              std::tuple{eTarget::RIGHT_CTRL, META, std::vector<uint32_t>{SHIFT, F23}, std::vector<uint32_t>{CODE_RIGHT_CTRL, META}}}) {
+            const std::string NAME = "one-shot with " + std::to_string(first) + " first, target " + std::to_string(int(target));
+            SSeat             seat{make(target, false)};
+            seat.key(first, true, 100);
+            seat.copilotDown(500, rest);
+            seat.key(F23, false, 503);
+            seat.key(SHIFT, false, 503);
+            seat.key(META, false, 504);
+            expectDown(NAME + ": both stay after the tap", seat, held);
+            seat.key(T, true, 900);
+            seat.key(T, false, 950);
+            expectDown(NAME + ": let go after the next key", seat, {});
+        }
+    }
+
+    void targetsOwnKeyByHand() {
+        SSeat last{make(eTarget::RIGHT_CTRL, true)};
+        last.copilotDown(100);
+        last.key(CODE_RIGHT_CTRL, true, 200);
+        last.key(F23, false, 300);
+        last.key(SHIFT, false, 301);
+        last.key(META, false, 302);
+        expectDown("Right Ctrl by hand too, let go last: the hand still has it", last, {CODE_RIGHT_CTRL});
+        last.key(CODE_RIGHT_CTRL, false, 400);
+        expectDown("Right Ctrl by hand too, let go last: up", last, {});
+
+        SSeat first{make(eTarget::RIGHT_CTRL, true)};
+        first.copilotDown(100);
+        first.key(CODE_RIGHT_CTRL, true, 200);
+        first.key(CODE_RIGHT_CTRL, false, 300);
+        expectDown("Right Ctrl by hand too, let go first: the key still has it", first, {CODE_RIGHT_CTRL});
+        first.key(F23, false, 400);
+        expectDown("Right Ctrl by hand too, let go first: up", first, {});
+    }
+
+    void triggerReleaseMissed() {
+        for (const auto target : {eTarget::RIGHT_CTRL, eTarget::SUPER, eTarget::SUPER_SHIFT}) {
+            const std::string NAME = "F23's release missed, target " + std::to_string(int(target));
+            SSeat             seat{make(target, true)};
+            seat.copilotDown(100);
+            seat.key(SHIFT, false, 500);
+            expectTrue(NAME + ": still held with one up", !seat.down.empty());
+            seat.key(META, false, 501);
+            expectDown(NAME + ": let go once the others are up", seat, {});
+            seat.copilotDown(1000);
+            expectTrue(NAME + ": works again", !seat.down.empty());
+            seat.key(F23, false, 1500);
+            seat.key(SHIFT, false, 1501);
+            seat.key(META, false, 1502);
+            expectDown(NAME + ": and lets go", seat, {});
+        }
+    }
+
     void realSuperThenT() {
         auto seq = make(eTarget::RIGHT_CTRL, true);
         expect("Super then T: Super held back", seq.key(META, true, 100, true), {});
@@ -140,7 +380,8 @@ namespace {
         auto seq = make(eTarget::RIGHT_CTRL, true);
         seq.key(META, true, 100, true);
         seq.key(SHIFT, true, 101, true);
-        expect("trigger past the window: a plain key, after the others", seq.key(F23, true, 150, true), {down(META, 100), down(SHIFT, 101), cur()});
+        expect("trigger past the window: Super and Shift go on as the hand's, then Ctrl", seq.key(F23, true, 150, true),
+               {down(META, 100), down(SHIFT, 101), down(CODE_RIGHT_CTRL, 150)});
     }
 
     void mouseFlush() {
@@ -302,6 +543,15 @@ int main() {
     rightCtrlOneShot();
     superShiftHolding();
     superShiftOneShot();
+    superHolding();
+    superOneShot();
+    handsLeftShiftWhileHeld();
+    secondLeftShiftWhileHeld();
+    leftShiftFirst();
+    otherModifierFirst();
+    modifierFirstOneShot();
+    targetsOwnKeyByHand();
+    triggerReleaseMissed();
     realSuperThenT();
     lateTrigger();
     mouseFlush();

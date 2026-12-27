@@ -48,29 +48,33 @@ original through the trampolines (`deliver`), which is all `CKeyboard` does afte
 (`objdump -d /usr/bin/Hyprland`: two direct calls of `onKeyboardKey`, one tail jump to
 `updateXkbStateWithKey`), so every key goes through the patched entries.
 
-Not done by a delivered key: `updatePressed`. A held-back key is already in `m_pressed` from its
-own arrival; an injected Ctrl_R never is, which only matters to `shareKeyFromAllKBs` (another
-keyboard's Ctrl_R release while ours is down would not be held back for it).
-
-A swallowed press stays in the recorded keyboard's `m_pressed` all the same (`updatePressed` runs
-before the hook), so `shareKeyFromAllKBs` holds back another keyboard's release of that code while
-ours is down: an external Super let go while the Copilot key is down would stay down at the seat.
-So a swallowed release whose code the seat still has down (`getKeysFromAllKBs`, the seat's
-`m_pressed`) and that isn't the target's own (`holdsDown`) goes on as a key, without its xkb update:
-Hyprland lets the seat go unless a keyboard still holds it. Binds see that release too.
+The recorded keyboard's `m_pressed` is kept as what went on, not what arrived, because
+`shareKeyFromAllKBs` reads it: a code any keyboard has there stays down at the seat. `updatePressed`
+runs before the hook, so a swallowed key is put back (`SPressed::set`: down only if `holdsDown`), and
+`deliver` notes each key it delivers. A held-back key let go before the window runs out had no
+`m_pressed` to change, so `CKeyboard` leaves its xkb update out: the hook then notes the release and
+does that update itself (`LEFT_OUT`), or the key stays down. Without that a Super release the firmware never sends would
+keep Super down at the seat, and another keyboard's Super let go while the Copilot key is down would
+wait for ours. `updatePressed` is protected and exported; `SPressed` is a derived type that names it.
 
 ## The sequence (`sequence.cpp`)
 
-- Matching: the recorded keyboard's presses must come as `press` in order, each within the window
-  (`windowMs(burst_ms)` = max(2 × burst, 8) ms, by the events' own times) of the one before.
+- Matching (`place`): the recorded keyboard's presses must come as `press` in order, each within the
+  window (`windowMs(burst_ms)` = max(2 × burst, 8) ms, by the events' own times) of the one before. A
+  key of it that is down already (`m_arrived`) counts as come: the kernel sends no second press.
   A prefix key in the target (`passesAtOnce`) goes on at once; any other is held back. Anything
   else, from any keyboard, a release, the timer or a mouse button flushes the held keys in order
   (`flush`). The trigger completes it (`triggered`): held keys and the trigger owe a swallowed
-  release (`m_swallowUp`), target keys the sequence didn't send go down (`m_down`).
-- Holding key (`HELD`): the first release of any sequence key lets go of `m_down` (Ctrl_R); the
-  target keys the firmware sent pass their own releases.
-- Non-holding key (`ONE_SHOT`): every release of the burst is swallowed, the firmware's own
-  target keys join `m_down`, and `m_down` is let go after the release of the first non-modifier
+  release (`m_swallowUp`), target keys that aren't down yet go down (`m_down`). A target key of the
+  sequence that went on already joins `m_down` too and owes a swallowed release, so the target is let
+  go in one place whatever releases the firmware sends.
+- Holding key (`HELD`): the trigger's release lets go of `m_down` (`endsHold`), or, should it never
+  come, the last release of the others (so the hand letting go of
+  both Left Shift and Left Super while the key is down ends it early). Not the first release: see "Shift with a key that holds".
+- A target key the hand presses as well, and the sequence doesn't have (Ctrl_R), is left to the
+  hand's own release when `m_down` is let go.
+- Non-holding key (`ONE_SHOT`): every release of the burst is swallowed (a modifier the hand held
+  first joins `m_down`: the firmware lets go of that one too, at once), and `m_down` is let go after the release of the first non-modifier
   key pressed from then on, on any keyboard (`afterPassed`), or after a mouse button pressed
   during it is let go (`mouseButton`, then `afterMouseButton` once Hyprland has handled the
   release, so the app sees the click with the modifier), or `ONE_SHOT_MS` (5 s) after the last
@@ -88,6 +92,30 @@ Hyprland lets the seat go unless a keyboard still holds it. Binds see that relea
 - `wait()` says when `timeout` is due (the window while holding back, `ONE_SHOT_MS` during a
   one-shot, else never) and `wantsMouse()` whether buttons matter; the plugin arms the timer and
   keeps the mouse listener by them after every event.
+
+## Shift with a key that holds
+
+From the kernel's and libinput's source and key logs people posted of their laptops, not measured
+on a machine of ours:
+
+- Copilot key held, then Left Shift: the kernel has 42 down from the firmware, so the hand's press is
+  a repeat (`value` 2, atkbd's `test_bit`), which libinput drops (`fallback_process_key`), or a press the
+  input core drops. `EVIOCGKEY` says 42 is down either way. Nothing here can tell, so Settings says
+  to press Shift first or use Right Shift. Pressed a second time it does arrive, and goes on.
+- The hand's release of it does arrive (42 up), and some firmware (seen on an ASUS) then sends only the
+  trigger's release for the key: Super's never comes. So the first release must not end the hold, and
+  Super can't be left to its own release. The kernel still has 125 down after that: the next Copilot
+  press arrives without it (`place` allows it), and the hand's next Left Super press is lost.
+- Left Shift held first: the firmware's Shift release comes with the key's, also while the hand is still
+  on Shift, and that firmware sends no second one when the hand lets go. So Shift is let go with the
+  key: a lost Shift is better than a stuck one.
+- Firmware that sends the sequence's releases just before any other key's press (seen on an HP) can't
+  be combined with a key while held, whatever the choice. Its log has 54 ms inside the sequence, more
+  than `key-watch.lua` takes for one press, so Settings makes no key record there.
+- A burst split by a stall or a click goes on as the hand's Super and Shift, and its trigger still
+  counts. With Right Ctrl on that ASUS, Left Shift let go during such a hold can leave Super down
+  until its next release: nothing tells the firmware's Super from the hand's there.
+- "Swap Alt and Super" on the built-in keyboard swaps this Super too: xkb reads 125 as Alt.
 
 ## Hooks in and out
 
@@ -109,7 +137,7 @@ ready in the same `epoll_wait`, so the timerfd is ready at the next `epoll_wait`
 already gone by it. Events that arrive by the next `epoll_wait` may come before or after it; only
 what was ready with the event that asked for it is sure to come first. So:
 - a hold-back timeout after a stalled loop comes after the keys libinput already had, and the
-  events' own times (`IN_TIME`) decide; a key that re-armed the timer meanwhile cancels it;
+  events' own times decide; a key that re-armed the timer meanwhile cancels it;
 - a one-shot ended by a click lets go after Hyprland has sent the button release to the app;
 - a destroyed keyboard's held keys are let go once `destroyKeyboard` has given the seat another
   keyboard: releases only, through the seat's keyboard (`g_pSeatManager->m_keyboard`) if it is

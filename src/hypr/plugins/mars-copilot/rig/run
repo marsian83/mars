@@ -51,6 +51,10 @@ check "lone Super: goes on when the window runs out" "125+ mods=64"
 keys 'k(125, false, 2300)'
 check "lone Super: its release" "125- mods=0"
 
+keys 'k(125, true, 2350) k(125, false, 2354)'
+h 'hl.plugin.mars_copilot_rig.seat()'
+check "lone Super, let go before the window runs out: whole, and up" "125+ 125- seat= mods=0"
+
 keys 'k(125, true, 2400) k(20, true, 2402) k(20, false, 2450) k(125, false, 2500)'
 check "Super+T: Super flushed before T" "125+ 20+ 20- 125- mods=0"
 
@@ -59,6 +63,15 @@ keys 'k(125, true, 3000) k(42, true, 3001) k(193, true, 3002) k(193, false, 3003
 check "super+shift, one-shot: stays down after the tap" "125+ 42+ mods=65"
 keys 'k(20, true, 3500) k(20, false, 3550)'
 check "super+shift, one-shot: let go after the next key" "20+ 20- 42- 125- mods=0"
+
+set_key 'holds = false, act = "super"'
+keys 'k(42, true, 3600)'
+sleep 0.1
+keys 'k(125, true, 3700) k(193, true, 3702) k(193, false, 3703) k(42, false, 3703) k(125, false, 3704)'
+check "Left Shift, then super, one-shot: both stay down after the tap" "42+ 125+ mods=65"
+keys 'k(20, true, 3800) k(20, false, 3850)'
+h 'hl.plugin.mars_copilot_rig.seat()'
+check "Left Shift, then super, one-shot: Super+Shift+T, then up" "20+ 20- 42- 125- seat= mods=0"
 
 set_key 'holds = false, act = "right_ctrl"'
 keys 'k(125, true, 4000) k(42, true, 4001) k(193, true, 4002) k(193, false, 4003) k(42, false, 4003) k(125, false, 4004)'
@@ -94,7 +107,7 @@ keys 'k(125, true, 5600) k(42, true, 5601) k(193, true, 5602)'
 keys 'k(125, false, 5700, 2)'
 keys 'k(193, false, 5800) k(42, false, 5801) k(125, false, 5802)'
 h 'hl.plugin.mars_copilot_rig.seat()'
-check "Super held on another keyboard too: the seat lets go of it once both have" "125+ 97+ 125- 97- 125- seat= mods=0"
+check "Super held on another keyboard too: the seat lets go of it with that one" "125+ 97+ 125- 97- seat= mods=0"
 
 keys 'k(125, true, 5900) k(42, true, 5901) k(193, true, 5902)'
 h 'hl.plugin.mars_copilot_rig.drop(1)'
@@ -103,6 +116,145 @@ h 'hl.plugin.mars_copilot_rig.seat()'
 check "keyboard gone while holding: Ctrl_R let go through the other one" "97+ 97- seat= mods=0" 2
 h 'hl.plugin.mars_copilot_rig.make(1)'
 h 'hl.plugin.mars_copilot_rig.drop(2)'
+
+SEAT='hl.plugin.mars_copilot_rig.seat()'
+set_key 'holds = true, act = "super"'
+keys 'k(125, true, 10000) k(42, true, 10001) k(193, true, 10002)'
+check "super: the key down is Super" "125+ mods=64"
+keys 'k(20, true, 10100) k(20, false, 10150)'
+check "super: T goes on with Super" "20+ 20- mods=64"
+keys 'k(54, true, 10200) k(20, true, 10250) k(20, false, 10260)'
+check "super, then Right Shift: Super+Shift+T" "54+ 20+ 20- mods=65"
+keys 'k(54, false, 10300) k(193, false, 10400) k(42, false, 10401) k(125, false, 10402)'
+h "$SEAT"
+check "super: the key up lets go of it" "54- 125- seat= mods=0"
+
+keys 'k(42, true, 10500)'
+sleep 0.1
+keys 'k(125, true, 10600) k(193, true, 10602) k(20, true, 10700) k(20, false, 10750)'
+check "Left Shift, then super: Super+Shift+T" "42+ 125+ 20+ 20- mods=65"
+keys 'k(193, false, 10800) k(42, false, 10801) k(125, false, 10802)'
+h "$SEAT"
+check "Left Shift, then super: all up" "125- 42- seat= mods=0"
+
+keys 'k(54, true, 10900)'
+keys 'k(125, true, 11000) k(42, true, 11001) k(193, true, 11002) k(20, true, 11100) k(20, false, 11150)'
+check "Right Shift, then super: Super+Shift+T" "54+ 125+ 20+ 20- mods=65"
+keys 'k(193, false, 11200) k(42, false, 11201) k(125, false, 11202)'
+check "Right Shift, then super: Shift stays while the hand holds it" "125- mods=1"
+keys 'k(54, false, 11300)'
+check "Right Shift, then super: Shift up" "54- mods=0"
+
+keys 'k(125, true, 11310)'
+keys 'k(42, true, 11320) k(42, false, 11324) k(125, false, 11330)'
+h "$SEAT"
+check "Left Super held, a quick Left Shift: both up" "125+ 42+ 42- 125- seat= mods=0"
+
+keys 'k(125, true, 11400)'
+keys 'k(42, true, 11500) k(193, true, 11502) k(20, true, 11600) k(20, false, 11650)'
+check "Left Super, then super: Super+T" "125+ 20+ 20- mods=64"
+keys 'k(193, false, 11700) k(42, false, 11701) k(125, false, 11702)'
+h "$SEAT"
+check "Left Super, then super: all up" "125- seat= mods=0"
+
+set_key 'holds = true, act = "right_ctrl"'
+keys 'k(125, true, 11800) k(42, true, 11801) k(193, true, 11802) k(97, true, 11850)'
+keys 'k(193, false, 11900) k(42, false, 11901) k(125, false, 11902)'
+check "right ctrl, then the hand's own Right Ctrl: Ctrl stays with the hand" "97+ mods=4"
+keys 'k(97, false, 11950)'
+h "$SEAT"
+check "right ctrl, then the hand's own Right Ctrl: up" "97- seat= mods=0"
+
+for act in right_ctrl:4:97 super:64:125 super_shift:65:42,125; do
+  IFS=: read -r name mods seat <<< "$act"
+  set_key "holds = true, act = \"$name\""
+  keys 'k(125, true, 12000) k(42, true, 12001) k(193, true, 12002)'
+  keys 'k(42, false, 12500)'
+  h 'hl.plugin.mars_copilot_rig.clear()'
+  h "$SEAT"
+  check "$name, Left Shift let go while held: still down" "seat=$seat mods=$mods"
+  keys 'k(193, false, 12900)'
+  h 'hl.plugin.mars_copilot_rig.clear()'
+  h "$SEAT"
+  check "$name, then F23 up and no Super release: nothing stuck" "seat= mods=0"
+  keys 'k(42, true, 13000) k(193, true, 13002)'
+  h 'hl.plugin.mars_copilot_rig.clear()'
+  h "$SEAT"
+  check "$name, the next press comes without its Super: down" "seat=$seat mods=$mods"
+  keys 'k(193, false, 13100) k(42, false, 13101) k(125, false, 13102)'
+  h 'hl.plugin.mars_copilot_rig.clear()'
+  h "$SEAT"
+  check "$name, the next press: let go" "seat= mods=0"
+  keys 'k(125, true, 13200) k(42, true, 13201) k(193, true, 13202) k(42, false, 13300) k(125, false, 13301)'
+  h 'hl.plugin.mars_copilot_rig.clear()'
+  h "$SEAT"
+  check "$name, F23's release missed: let go with the last of the others" "seat= mods=0"
+done
+
+set_key 'holds = true, act = "super"'
+h 'hl.plugin.mars_copilot_rig.make(2)'
+keys 'k(125, true, 14000, 2)'
+keys 'k(125, true, 14100) k(42, true, 14101) k(193, true, 14102)'
+keys 'k(125, false, 14200, 2)'
+h "$SEAT"
+check "another keyboard's Super let go first: Super stays" "125+ 125+ 125- seat=125 mods=64"
+keys 'k(193, false, 14300) k(42, false, 14301) k(125, false, 14302)'
+h "$SEAT"
+check "another keyboard's Super let go first: then gone" "125- seat= mods=0"
+keys 'k(125, true, 14400) k(42, true, 14401) k(193, true, 14402)'
+keys 'k(125, true, 14500, 2)'
+keys 'k(193, false, 14600) k(42, false, 14601)'
+h "$SEAT"
+check "another keyboard's Super let go last: Super stays, with no Super release from this one yet" "125+ 125+ 125- seat=125 mods=0"
+check "another keyboard's Super let go last: it still has it" "mods=64" 2
+keys 'k(125, false, 14650) k(125, false, 14700, 2)'
+h "$SEAT"
+check "another keyboard's Super let go last: then gone" "125- seat= mods=0" 2
+
+keys 'k(125, true, 14800) k(42, true, 14801) k(193, true, 14802)'
+keys 'k(125, true, 14850, 2)'
+h 'hl.plugin.mars_copilot_rig.drop(1)'
+sleep 0.1
+h 'hl.plugin.mars_copilot_rig.clear()'
+h "$SEAT"
+check "super, unplugged while another keyboard holds Super: that one keeps it" "seat=125 mods=64" 2
+keys 'k(125, false, 14900, 2)'
+h "$SEAT"
+check "super, unplugged while another keyboard holds Super: then gone" "125- seat= mods=0" 2
+h 'hl.plugin.mars_copilot_rig.make(1)'
+
+for act in right_ctrl super super_shift; do
+  set_key "holds = true, act = \"$act\""
+  keys 'k(125, true, 15000) k(42, true, 15001) k(193, true, 15002)'
+  h 'hl.plugin.mars_copilot_rig.drop(1)'
+  sleep 0.1
+  h 'hl.plugin.mars_copilot_rig.clear()'
+  h "$SEAT"
+  check "$act, unplugged while held: nothing stuck" "seat= mods=0" 2
+  h 'hl.plugin.mars_copilot_rig.make(1)'
+  keys 'k(193, true, 15500) k(193, false, 15550)'
+  check "$act, plugged in again: F23 alone is not the key" "193+ 193- mods=0"
+done
+h 'hl.plugin.mars_copilot_rig.drop(2)'
+
+at() { "$RIG" h -j clients | python3 -Ic 'import json, sys; print(*next((c["at"] for c in json.load(sys.stdin) if c["class"] == "n1"), []))'; }
+set_key 'holds = true, act = "super"'
+h 'hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })'
+h 'hl.bind("SUPER + SUPER_L", function() hl.plugin.mars_copilot_rig.note("tapped") end, { release = true })'
+"$RIG" client n1 >/dev/null
+for _ in $(seq 50); do [ -n "$(at)" ] && break; sleep 0.1; done
+h 'hl.dispatch(hl.dsp.window.float({ window = "class:n1" }))'
+sleep 0.5
+read -r x y <<< "$(at)"
+keys 'k(125, true, 16000) k(42, true, 16001) k(193, true, 16002)'
+printf 'a %s %s\nd\ns 50\ng %s %s 200 20\nu\n' $((x + 60)) $((y + 60)) $((x + 160)) $((y + 110)) | "$RIG" pointer
+keys 'k(193, false, 16500) k(42, false, 16501) k(125, false, 16502)'
+sleep 0.5
+h 'hl.plugin.mars_copilot_rig.clear()'
+moved=$(at)
+if [ "$moved" = "$((x + 100)) $((y + 50))" ]; then echo "ok   super and a drag: the window moves"; else echo "FAIL super and a drag: from $x $y to $moved"; failures=$((failures + 1)); fi
+keys 'k(125, true, 17000) k(42, true, 17001) k(193, true, 17002) k(193, false, 17100) k(42, false, 17101) k(125, false, 17102)'
+check "super, tapped: a bind on Super's own release sees one tap" "125+ 125- tapped mods=0"
 
 h 'hl.plugin.mars_copilot.set({ device = "mars-copilot-test", press = { 125, 42, 193 }, burst_ms = 1000, holds = true, act = "right_ctrl" })'
 keys 'k(125, true, 6500)'

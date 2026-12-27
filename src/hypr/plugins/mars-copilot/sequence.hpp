@@ -27,6 +27,7 @@ namespace mars_copilot {
 
     enum class eTarget : uint8_t {
         RIGHT_CTRL,
+        SUPER,
         SUPER_SHIFT,
     };
 
@@ -88,17 +89,22 @@ namespace mars_copilot {
       private:
         enum class ePhase : uint8_t {
             IDLE,
-            HELD, // a holding key is down: the target is down until its first key comes up
+            HELD, // a holding key is down: the target is down until its trigger comes up
             ONE_SHOT, // a non-holding key was tapped: the target is down until the next key is let go
         };
 
         std::vector<SStep> onPress(uint32_t code, uint32_t timeMs);
         std::vector<SStep> onRelease(uint32_t code, uint32_t timeMs);
+        // where `code` comes in the sequence, past the keys of it that are down already
+        std::optional<size_t> place(uint32_t code) const;
+        void               pass(std::vector<SStep>& out, uint32_t code);
         void               triggered(std::vector<SStep>& out, uint32_t timeMs);
         void               flush(std::vector<SStep>& out);
         void               letGo(std::vector<SStep>& out, uint32_t timeMs);
         void               afterPassed(std::vector<SStep>& out, uint32_t code, bool pressed, uint32_t timeMs);
         bool               passesAtOnce(uint32_t code) const;
+        bool               wentOn(uint32_t code) const;
+        bool               endsHold(uint32_t code) const;
 
         SSetup                  m_setup;
         std::vector<uint32_t>   m_target;
@@ -108,9 +114,9 @@ namespace mars_copilot {
         size_t                  m_matched = 0; // keys of the sequence seen so far, in order
         uint32_t                m_lastMs  = 0; // when the last of them came
         std::vector<SStep>      m_held; // presses held back, in order
-        std::vector<uint32_t>   m_passed; // keys of the sequence that went on at once (the target's own)
+        std::vector<uint32_t>   m_arrived; // keys the keyboard has down, whatever became of them
         std::vector<uint32_t>   m_down; // target keys down that are this plugin's to let go
-        std::vector<uint32_t>   m_swallowUp; // keys whose press never went on: their release doesn't either
+        std::vector<uint32_t>   m_swallowUp; // keys whose release doesn't go on: their press never did, or the target took them over
         std::optional<uint32_t> m_oneShotKey; // the key whose release ends the one-shot
         bool                    m_oneShotButton = false; // a mouse button pressed during the one-shot
     };

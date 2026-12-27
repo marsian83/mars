@@ -1081,8 +1081,8 @@ Glyphs are sent as Nerd Font code points.
   `sensitivity` (-1..1, the mouse; the touchpad too without its own `touchpad_sensitivity`),
   `mouse_acceleration`, `left_handed`, `middle_click_paste`, `natural_scroll_mouse`,
   `natural_scroll_touchpad`, `tap_to_click`, `right_click_corner`, `scroll_speed` (the touchpad's
-  `scroll_factor`), `mouse_scroll_speed`, `copilot_key` ("dictation", "right_ctrl" or
-  "super_shift"), `number_pad` (a built-in number pad was pressed once; written by core). `hypr/.config/hypr/input.lua` (keymap), `input-feel.lua`
+  `scroll_factor`), `mouse_scroll_speed`, `copilot_key` ("dictation", "right_ctrl",
+  "super" or "super_shift"), `number_pad` (a built-in number pad was pressed once; written by core). `hypr/.config/hypr/input.lua` (keymap), `input-feel.lua`
   (repeat, pointer) and `copilot-key.lua` (the Copilot key) read them; a key missing is that
   file's default (repeat 40/600, touchpad natural scrolling and tap on, acceleration and middle-click paste on,
   Num Lock off, factor 0.4 and the mouse's 1, the system's
@@ -1121,7 +1121,7 @@ Glyphs are sent as Nerd Font code points.
   left_handed?: b, middle_click_paste?: b, mouse_scroll_speed?: f, right_click_corner?: b}` → `{}` once settings.toml has them and
   Hyprland has run again the part they touch (`eval dofile`): input.lua for keymap keys (layouts,
   switch_with, caps, accent_key, num_lock, swap_alt_super), copilot-key.lua for `copilot_key`, input-feel.lua for the rest; each runs
-  even if one before it fails. `copilot_key` is "dictation", "right_ctrl" or "super_shift", and
+  even if one before it fails. `copilot_key` is "dictation", "right_ctrl", "super" or "super_shift", and
   `bad_request` on a machine with no key record (core reads it as leniently as the Lua: any
   number from 1 up to 2 is version 1, an unknown `default` is dictation); the record's
   default removes the key from settings.toml instead of writing it, so a later default applies. At least one key; anything else is

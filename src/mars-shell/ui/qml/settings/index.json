@@ -143,7 +143,7 @@
   {"page": "input", "title": "Key repeat rate", "words": ["repeat speed", "typematic", "key repeat"]},
   {"page": "input", "title": "Try it here", "words": ["test keyboard", "test repeat"]},
   {"page": "input", "title": "More keyboard settings", "words": ["advanced keyboard"]},
-  {"page": "input", "title": "Copilot key acts as", "words": ["copilot", "copilot key", "ai key", "copilot as ctrl", "right ctrl", "dictation key", "remap copilot"]},
+  {"page": "input", "title": "Copilot key acts as", "words": ["copilot", "copilot key", "ai key", "copilot as ctrl", "copilot as super", "right ctrl", "dictation key", "remap copilot"]},
   {"page": "input", "title": "Accent key", "words": ["compose key", "accents", "special characters", "umlaut", "type é"]},
   {"page": "input", "title": "Num Lock on at login", "words": ["num lock", "numlock", "number pad", "numpad"]},
   {"page": "input", "title": "Swap Alt and Super", "words": ["mac keyboard", "apple keyboard", "swap command", "swap option", "windows key", "alt and super"]},

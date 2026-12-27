@@ -74,10 +74,12 @@ namespace mars_copilot {
         SSetup setup;
         if (ACT == "right_ctrl")
             setup.target = eTarget::RIGHT_CTRL;
+        else if (ACT == "super")
+            setup.target = eTarget::SUPER;
         else if (ACT == "super_shift")
             setup.target = eTarget::SUPER_SHIFT;
         else
-            return fail(L, "act is right_ctrl, super_shift or none");
+            return fail(L, "act is right_ctrl, super, super_shift or none");
 
         const auto DEVICE = stringField(L, "device");
         if (!DEVICE || DEVICE->empty())

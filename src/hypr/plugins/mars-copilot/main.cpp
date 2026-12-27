@@ -52,7 +52,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw;
     }
 
-    return {PLUGIN, "the Copilot key as Right Ctrl or Super+Shift", "marsian", "0.1"};
+    return {PLUGIN, "the Copilot key as Right Ctrl, Super or Super+Shift", "marsian", "0.1"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {

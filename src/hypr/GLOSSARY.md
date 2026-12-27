@@ -175,7 +175,7 @@ _Avoid_: transparent, opaque
 The laptop key whose firmware sends a fixed sequence of keys, modifiers then a trigger
 (Super+Shift+F23), instead of a key of its own. A **holding** key keeps the sequence down while
 the key is; other firmware sends the press and the release at once. Settings gives it to
-Dictation, Right Ctrl or Super+Shift; mars-copilot makes it the last two.
+Dictation, Right Ctrl, Super or Super+Shift; mars-copilot makes it the last three.
 _Avoid_: AI key, F23 (only its trigger)
 
 **Key record**:

@@ -66,7 +66,7 @@ modifiers, added }` that hypr/shortcuts.lua reads with `loadfile(path, "t", {})`
   trigger (with any modifiers: `j/binds` JSON has no `ignore_mods`) is its hold key; a user-set
   dictation key belongs to its own setting. The Copilot key's refusals hold only while
   `dictation.hold` is bound (copilot-key.lua binds it from the key record, and forgets it while
-  the key is Right Ctrl or Super+Shift): its trigger with any modifiers, bare Escape, and `mars_copilot_key.escape` (the
+  the key is Right Ctrl, Super or Super+Shift): its trigger with any modifiers, bare Escape, and `mars_copilot_key.escape` (the
   key's modifiers + Escape, none for a key that can't hold), read by `repl` at each judgement.
   Nothing is cached: `j/binds` and that `repl` are read on every ask, and Settings asks
   `hypr.bindings` each time the Shortcuts page opens, so a rerun of copilot-key.lua needs no

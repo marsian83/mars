@@ -9,6 +9,7 @@
 #include <aquamarine/input/Input.hpp>
 #include <lua.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <stdexcept>
@@ -83,10 +84,12 @@ namespace mars_copilot_rig {
         return 0;
     }
 
-    // seat(): the keys the seat has down (CInputManager::m_pressed), as "seat=a,b " in the log
+    // seat(): the keys the seat has down (CInputManager::m_pressed) by code, as "seat=a,b " in the log
     int luaSeat(lua_State*) {
         std::string keys;
-        for (const auto CODE : g_pInputManager->getKeysFromAllKBs())
+        auto        down = g_pInputManager->getKeysFromAllKBs();
+        std::ranges::sort(down);
+        for (const auto CODE : down)
             keys += (keys.empty() ? "" : ",") + std::to_string(CODE);
         g_seen += "seat=" + keys + " ";
         return 0;
@@ -95,6 +98,12 @@ namespace mars_copilot_rig {
     // note(text): a word in the log, between keys
     int luaNote(lua_State* L) {
         g_seen += std::string{luaL_checkstring(L, 1)} + " ";
+        return 0;
+    }
+
+    // clear(): forgets the log, for a check of what is down only
+    int luaClear(lua_State*) {
+        g_seen.clear();
         return 0;
     }
 
@@ -129,7 +138,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     make(0);
 
     for (const auto& [name, fn] : {std::pair{"key", luaKey}, std::pair{"make", luaMake}, std::pair{"drop", luaDrop}, std::pair{"seat", luaSeat},
-                                   std::pair{"note", luaNote}, std::pair{"seen", luaSeen}})
+                                   std::pair{"note", luaNote}, std::pair{"clear", luaClear}, std::pair{"seen", luaSeen}})
         if (!HyprlandAPI::addLuaFunction(PHANDLE, LUA_NS, name, fn))
             throw std::runtime_error(std::string{"["} + PLUGIN + "] registering hl.plugin." + LUA_NS + "." + name + " failed");
 

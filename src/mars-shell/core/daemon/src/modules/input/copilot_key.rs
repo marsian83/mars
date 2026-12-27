@@ -81,13 +81,15 @@ impl CopilotKey {
 pub(super) enum CopilotChoice {
     Dictation,
     RightCtrl,
+    Super,
     SuperShift,
 }
 
 impl CopilotChoice {
-    const ALL: [CopilotChoice; 3] = [
+    const ALL: [CopilotChoice; 4] = [
         CopilotChoice::Dictation,
         CopilotChoice::RightCtrl,
+        CopilotChoice::Super,
         CopilotChoice::SuperShift,
     ];
 
@@ -96,6 +98,7 @@ impl CopilotChoice {
         match self {
             CopilotChoice::Dictation => "dictation",
             CopilotChoice::RightCtrl => "right_ctrl",
+            CopilotChoice::Super => "super",
             CopilotChoice::SuperShift => "super_shift",
         }
     }
@@ -283,11 +286,10 @@ mod tests {
     }
 
     #[test]
-    fn a_choice_is_one_of_three_names() {
-        assert_eq!(
-            "right_ctrl".parse::<CopilotChoice>().unwrap(),
-            CopilotChoice::RightCtrl
-        );
+    fn a_choice_is_one_of_four_names() {
+        for name in ["dictation", "right_ctrl", "super", "super_shift"] {
+            assert_eq!(name.parse::<CopilotChoice>().unwrap().key(), name);
+        }
         assert_eq!(
             "ctrl".parse::<CopilotChoice>().unwrap_err().code,
             "bad_request"
