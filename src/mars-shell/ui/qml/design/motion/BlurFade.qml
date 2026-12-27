@@ -16,7 +16,7 @@ Item {
     Spring { id: shown; feel: Feels.fade; target: face.current ? 1 : 0 }
     Spring {
         id: size
-        feel: face.current ? Tokens.springy(Feels.enter) : Feels.leave
+        feel: face.current ? Feels.enter : Feels.leave
         target: face.current ? 1 : face.away
     }
     Component.onCompleted: {

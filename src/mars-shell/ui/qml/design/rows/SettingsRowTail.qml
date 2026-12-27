@@ -87,7 +87,7 @@ Row {
             renderType: Text.QtRendering
             rotation: 90 * turn.value
         }
-        Spring { id: turn; feel: Tokens.springy(Feels.fit); target: tail.expanded ? 1 : 0 }
+        Spring { id: turn; feel: Feels.fit; target: tail.expanded ? 1 : 0 }
     }
     Glyph {
         visible: tail.chevron || tail.pickable

@@ -25,7 +25,7 @@ Item {
             redEdge = edgeMaker.createObject(around) as Flash
     }
 
-    Spring { id: wobble; feel: Tokens.springy(Feels.wobble) }
+    Spring { id: wobble; feel: Feels.wobble }
 
     Component {
         id: edgeMaker

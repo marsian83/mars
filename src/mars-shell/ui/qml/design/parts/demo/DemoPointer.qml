@@ -35,8 +35,8 @@ Item {
     Spring { id: px; feel: pointer.brisk ? Feels.track : Feels.glide; target: pointer.at.x }
     Spring { id: py; feel: pointer.brisk ? Feels.track : Feels.glide; target: pointer.at.y }
     Spring { id: fade; feel: Feels.fade; target: pointer.shown ? 1 : 0 }
-    Spring { id: growth; feel: pointer.grow > 0 ? Tokens.springy(Feels.snap) : Feels.glide; target: pointer.grow }
-    Spring { id: ring; feel: Tokens.springy(Feels.pop); target: pointer.pressed ? 1 : 0 }
+    Spring { id: growth; feel: pointer.grow > 0 ? Feels.snap : Feels.glide; target: pointer.grow }
+    Spring { id: ring; feel: Feels.pop; target: pointer.pressed ? 1 : 0 }
 
     RoundedBox {
         x: -width / 2

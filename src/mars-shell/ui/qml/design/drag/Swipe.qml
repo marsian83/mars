@@ -77,7 +77,7 @@ Item {
             slide.feel = Feels.leave
             slide.target = way * width * overshootOut
         } else {
-            slide.feel = Tokens.springy(Feels.stretch)
+            slide.feel = Feels.stretch
             slide.target = 0
         }
         slide.speed = allowed ? speed : 0
@@ -115,7 +115,7 @@ Item {
     Spring {
         id: slide
         essential: true
-        feel: Tokens.springy(Feels.stretch)
+        feel: Feels.stretch
         onValueChanged: {
             if (swipe.going && Math.abs(value) >= swipe.width && running) {
                 jump(target)

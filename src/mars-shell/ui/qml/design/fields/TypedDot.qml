@@ -14,7 +14,7 @@ RoundedBox {
 
     Spring {
         id: pop
-        feel: Tokens.springy(Feels.pop)
+        feel: Feels.pop
         value: typedDot.popFrom
         target: 1
     }

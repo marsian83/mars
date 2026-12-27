@@ -13,7 +13,7 @@ BarModule {
     onFinishedChanged: {
         if (finished > shownFinished && Window.window && Window.window.visible) {
             nudge.setScale(Tokens.finishedPop, false, Feels.pop)
-            nudge.setScale(1, true, Tokens.springy(Feels.pop))
+            nudge.setScale(1, true, Feels.pop)
         }
         shownFinished = finished
     }

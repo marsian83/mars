@@ -75,8 +75,8 @@ Item {
         }
     ]
 
-    Spring { id: px; feel: spot.thrown ? Tokens.springy(Feels.arrive) : Feels.glide; target: spot.held ? spot.carry.at.x : spot.place.x; onSettled: spot.restIfStill() }
-    Spring { id: py; feel: spot.thrown ? Tokens.springy(Feels.arrive) : Feels.glide; target: spot.held ? spot.carry.at.y : spot.place.y; onSettled: spot.restIfStill() }
+    Spring { id: px; feel: spot.thrown ? Feels.arrive : Feels.glide; target: spot.held ? spot.carry.at.x : spot.place.x; onSettled: spot.restIfStill() }
+    Spring { id: py; feel: spot.thrown ? Feels.arrive : Feels.glide; target: spot.held ? spot.carry.at.y : spot.place.y; onSettled: spot.restIfStill() }
     Spring { id: pw; feel: Feels.glide; target: spot.place.width }
     Spring { id: ph; feel: Feels.glide; target: spot.place.height }
 

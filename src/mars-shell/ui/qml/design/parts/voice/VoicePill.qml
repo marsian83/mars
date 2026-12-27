@@ -51,7 +51,7 @@ LayerSurface {
     property real clock: 0
     property int lastSeq: -1
 
-    Spring { id: width_; feel: Tokens.springy(Feels.enter); Component.onCompleted: jump(voicePill.wListen) }
+    Spring { id: width_; feel: Feels.enter; Component.onCompleted: jump(voicePill.wListen) }
     Envelope { id: voice; feel: Feels.syllable }
     Envelope { id: aura; feel: Feels.aura }
     Spring { id: armed; essential: true; feel: Feels.glide }
@@ -60,10 +60,10 @@ LayerSurface {
     Spring { id: caption; feel: Feels.glide }
     Spring { id: barsAlpha; essential: true; feel: Feels.glide; Component.onCompleted: jump(1) }
     Spring { id: textA; essential: true; feel: Feels.glide }
-    Spring { id: check; feel: Tokens.springy(Feels.snap) }
+    Spring { id: check; feel: Feels.snap }
     Spring { id: glowS; essential: true; feel: Feels.glide }
-    Spring { id: shake; feel: Tokens.springy(Feels.wobble) }
-    Spring { id: textW; feel: Tokens.springy(Feels.enter) }
+    Spring { id: shake; feel: Feels.wobble }
+    Spring { id: textW; feel: Feels.enter }
     Spring { id: textX; feel: Feels.track }
 
     function wanted(): real {

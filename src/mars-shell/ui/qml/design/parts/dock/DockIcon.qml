@@ -24,19 +24,19 @@ Item {
     }
 
     onPressedChanged: {
-        sink.feel = pressed ? Feels.press : Tokens.springy(Feels.snap)
+        sink.feel = pressed ? Feels.press : Feels.snap
         sink.target = pressed ? Feels.pressScale : 1
     }
 
     Spring { id: sink; feel: Feels.press; target: 1 }
     Spring {
         id: swell
-        feel: Tokens.springy(Feels.fit)
+        feel: Feels.fit
         target: dockIcon.pointed && !Tokens.reducedMotion ? Tokens.dockPointedScale : 1
     }
     Spring {
         id: pull
-        feel: Tokens.springy(Feels.fit)
+        feel: Feels.fit
         target: dockIcon.pullToPointed()
     }
     Spring {

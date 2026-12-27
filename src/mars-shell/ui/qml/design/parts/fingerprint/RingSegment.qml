@@ -36,7 +36,7 @@ Item {
     Component.onCompleted: settle()
 
     Spring { id: shine; feel: Feels.fade }
-    Spring { id: grow; feel: Tokens.springy(Feels.pop) }
+    Spring { id: grow; feel: Feels.pop }
 
     Arc {
         anchors.fill: parent

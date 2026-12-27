@@ -39,7 +39,7 @@ RoundedBox {
     Spring { id: cx; feel: Feels.page; target: pad.at.x }
     Spring { id: cy; feel: Feels.page; target: pad.at.y }
     Spring { id: gap; feel: Feels.page; target: pad.spread }
-    Spring { id: contact; feel: Tokens.springy(Feels.pop); target: pad.touching ? 1 : 0 }
+    Spring { id: contact; feel: Feels.pop; target: pad.touching ? 1 : 0 }
     Spring { id: shown; feel: Feels.fade; target: pad.touching ? 1 : 0 }
 
     Repeater {

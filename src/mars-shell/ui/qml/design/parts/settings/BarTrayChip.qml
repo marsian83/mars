@@ -37,7 +37,7 @@ Item {
     Spring {
         id: pop
         essential: true
-        feel: Tokens.springy(Feels.arrive)
+        feel: Feels.arrive
         Component.onCompleted: if (tile.pops) target = 1
         onSettled: if (tile.pops) tile.popped()
     }

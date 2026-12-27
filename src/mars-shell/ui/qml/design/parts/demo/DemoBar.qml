@@ -53,7 +53,7 @@ Item {
     Component.onCompleted: place(true)
 
     onPulseChanged: if (pulse >= 0) pulsed = pulse
-    Spring { id: beat; feel: Tokens.springy(Feels.pop); target: bar.pulse >= 0 ? 1 : 0 }
+    Spring { id: beat; feel: Feels.pop; target: bar.pulse >= 0 ? 1 : 0 }
     Spring { id: wide; feel: Feels.glide; target: bar.workspace }
     PillEdges { id: ends }
 

@@ -30,7 +30,7 @@ Item {
 
     Spring {
         id: lifted
-        feel: tile.hot ? Tokens.springy(Feels.enter) : Feels.leave
+        feel: tile.hot ? Feels.enter : Feels.leave
         target: tile.hot && !Tokens.reducedMotion ? 1 : 0
     }
     Spring { id: named; feel: Feels.fade; target: tile.hot ? 1 : 0 }

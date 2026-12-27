@@ -22,7 +22,7 @@ Item {
 
     Spring {
         id: room
-        feel: Tokens.reducedMotion ? Feels.fade : Tokens.springy(Feels.arrive)
+        feel: Tokens.reducedMotion ? Feels.fade : Feels.arrive
         onSettled: arrive.arrived = true
     }
     property CardFollows follows: CardFollows { item: arrive; moving: room.running }

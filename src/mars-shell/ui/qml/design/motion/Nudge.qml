@@ -48,7 +48,7 @@ Item {
 
     onPressedChanged: setScale((hovered ? lift : 1.0) * (pressed ? Feels.pressScale : 1.0), true, Feels.press)
     onHoveredChanged: if (lift !== 1.0)
-        setScale(hovered ? lift : 1.0, true, hovered ? Tokens.springy(Feels.snap) : Feels.glide)
+        setScale(hovered ? lift : 1.0, true, hovered ? Feels.snap : Feels.glide)
 
     Spring { id: side; feel: nudge.feel; target: 0 }
     Spring { id: size; feel: Feels.glide; target: 1 }

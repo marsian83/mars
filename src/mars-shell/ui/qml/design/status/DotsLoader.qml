@@ -47,12 +47,12 @@ Item {
 
     readonly property bool finished: !hopping
 
-    Spring { id: h0; essential: true; feel: Tokens.springy(Feels.pop) }
-    Spring { id: h1; essential: true; feel: Tokens.springy(Feels.pop) }
-    Spring { id: h2; essential: true; feel: Tokens.springy(Feels.pop) }
+    Spring { id: h0; essential: true; feel: Feels.pop }
+    Spring { id: h1; essential: true; feel: Feels.pop }
+    Spring { id: h2; essential: true; feel: Feels.pop }
     Spring { id: spread; feel: Feels.glide; target: 1 }
     Spring { id: mark; essential: true; feel: Feels.glide; target: 0; onValueChanged: canvas.requestPaint() }
-    Spring { id: pop; feel: Tokens.springy(Feels.pop); target: 1 }
+    Spring { id: pop; feel: Feels.pop; target: 1 }
 
     FrameTicker {
         id: ticker

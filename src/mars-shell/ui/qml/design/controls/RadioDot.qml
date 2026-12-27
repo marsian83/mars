@@ -19,7 +19,7 @@ Item {
 
     Spring {
         id: fill
-        feel: Tokens.springy(Feels.snap)
+        feel: Feels.snap
     }
 
     RoundedBox {

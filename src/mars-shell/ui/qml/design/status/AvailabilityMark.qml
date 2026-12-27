@@ -30,7 +30,7 @@ Nudge {
     onKindChanged: {
         if (pops && _shown !== "" && kind !== "" && kind !== _shown && mapped) {
             setScale(popFrom, false, Feels.pop)
-            setScale(1, true, Tokens.springy(Feels.pop))
+            setScale(1, true, Feels.pop)
         }
         _shown = kind
     }

@@ -18,7 +18,7 @@ Item {
     property alias backdrop: backdropHolder.data
 
     property bool fitsContent: false
-    property point fitFeel: Tokens.springy(Feels.fit)
+    property point fitFeel: Feels.fit
     property point holdAt: Qt.point(0, 0)
     property int roomsMoving: 0
     readonly property real shownWidth: fitsContent ? fitWidth.value : width

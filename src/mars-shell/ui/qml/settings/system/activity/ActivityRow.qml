@@ -30,7 +30,7 @@ SettingsRow {
     subTone: needsOff !== "" && !off ? "attention" : ""
     faded: off
     fadeTrail: false
-    growFeel: Tokens.springy(Feels.fit)
+    growFeel: Feels.fit
     clickable: true
     onClicked: expanded = !expanded
     transform: Resorted { item: entry; index: entry.index }

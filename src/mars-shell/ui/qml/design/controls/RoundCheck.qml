@@ -52,12 +52,12 @@ Item {
 
     Spring {
         id: fill
-        feel: Tokens.springy(Feels.snap)
+        feel: Feels.snap
         onValueChanged: mark.requestPaint()
     }
     Spring {
         id: dash
-        feel: Tokens.springy(Feels.snap)
+        feel: Feels.snap
         onValueChanged: mark.requestPaint()
     }
 

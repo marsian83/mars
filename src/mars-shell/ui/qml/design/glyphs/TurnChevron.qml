@@ -14,5 +14,5 @@ Glyph {
     renderType: Text.QtRendering
     rotation: opensBelow ? 90 - 180 * turn.value : 90 * turn.value
 
-    Spring { id: turn; feel: Tokens.springy(Feels.fit); target: chevron.open ? 1 : 0 }
+    Spring { id: turn; feel: Feels.fit; target: chevron.open ? 1 : 0 }
 }

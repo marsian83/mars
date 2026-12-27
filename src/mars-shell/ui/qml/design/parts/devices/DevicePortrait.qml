@@ -41,5 +41,5 @@ RoundedBox {
         glyph: portrait.done ? Tokens.glyphCheck : portrait.mark === "failed" ? Tokens.glyphExclamation : Tokens.glyphClose
         scale: pop.value
     }
-    Spring { id: pop; feel: Tokens.springy(Feels.pop); target: 1 }
+    Spring { id: pop; feel: Feels.pop; target: 1 }
 }

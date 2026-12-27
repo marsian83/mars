@@ -15,7 +15,7 @@ Grow {
     property int seconds: 0
 
     open: false
-    feel: Tokens.springy(Feels.fit)
+    feel: Feels.fit
     onKeptRowChanged: follow()
     onMayMoveChanged: follow()
     onFoldedChanged: follow()

@@ -106,7 +106,7 @@ Item {
         flip.jump(0)
     }
 
-    Spring { id: open; essential: true; feel: Tokens.springy(Feels.enter) }
+    Spring { id: open; essential: true; feel: Feels.enter }
     Spring { id: flip; essential: true; feel: Feels.glide }
 
     Item {

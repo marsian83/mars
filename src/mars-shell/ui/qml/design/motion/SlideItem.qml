@@ -25,8 +25,8 @@ Item {
     visible: shown.value > 0.001
     enabled: present
 
-    Spring { id: across; feel: Tokens.springy(Feels.fit); target: slot.wide }
-    Spring { id: room; feel: Tokens.springy(Feels.fit); target: slot.present ? 1 : 0 }
+    Spring { id: across; feel: Feels.fit; target: slot.wide }
+    Spring { id: room; feel: Feels.fit; target: slot.present ? 1 : 0 }
     Spring { id: shown; feel: Feels.fade; target: slot.present ? 1 : 0 }
 
     Item {

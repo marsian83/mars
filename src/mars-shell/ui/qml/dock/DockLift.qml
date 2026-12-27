@@ -83,11 +83,11 @@ LayerSurface {
 
     Spring {
         id: across
-        feel: Tokens.springy(Feels.arrive)
+        feel: Feels.arrive
     }
     Spring {
         id: along
-        feel: Tokens.springy(Feels.arrive)
+        feel: Feels.arrive
     }
     Spring {
         id: fade

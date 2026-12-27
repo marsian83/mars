@@ -113,7 +113,6 @@ in Settings (Sharp, Default, Rounder; INTERFACE 3.1v).
 
 `Tokens.reducedMotion` is the one switch, read only by design components; it is `Motion.reduced`,
 set from core (src/motion/CONTEXT.md, "Reduce motion": what a spring does then, and `essential`).
-`Tokens.springy(feel)` gives an overshooting feel's damping-1 version while it is on.
 Presence, Menu, Pages, SlideStack, Reveal and Grow then only fade, a cover fades in place
 (`CoverPose`), loops that decorate stop, Marquee stops and elides, the rest start at full size or
 jump. `tools/motionrules.py` (in tools/check) finds what goes around it.

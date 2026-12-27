@@ -11,7 +11,7 @@ Item {
     readonly property real restingAlpha: !shown ? 0 : reading || matched ? 1 : Tokens.markRestAlpha
     readonly property real restingScale: !shown ? Tokens.markFrom : reading && !matched ? Tokens.markReadingScale : 1
     property bool entering: false
-    readonly property point scaleFeel: !shown ? Feels.leave : entering ? Tokens.springy(Feels.enter) : Feels.press
+    readonly property point scaleFeel: !shown ? Feels.leave : entering ? Feels.enter : Feels.press
 
     function refuse(): void {
         shake.play()
@@ -34,7 +34,7 @@ Item {
 
     Spring { id: alpha; feel: Feels.fade; target: mark.restingAlpha }
     Spring { id: grow; feel: mark.scaleFeel; target: mark.restingScale }
-    Spring { id: pop; feel: Tokens.springy(Feels.pop); target: 1 }
+    Spring { id: pop; feel: Feels.pop; target: 1 }
     Shake { id: shake; around: mark; corner: mark.size / 2 }
 
     FingerprintPrint {

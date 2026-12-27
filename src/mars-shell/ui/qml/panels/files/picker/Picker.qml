@@ -223,7 +223,7 @@ AppWindow {
         fitsContent: picker.folding
         onSettled: picker.folding = false
         holdAt: Qt.point(0.5, 0)
-        fitFeel: picker.grown ? Tokens.springy(Feels.fit) : Feels.leave
+        fitFeel: picker.grown ? Feels.fit : Feels.leave
 
         FocusScope {
             id: content

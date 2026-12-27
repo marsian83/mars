@@ -17,7 +17,7 @@ QtObject {
             if (child && typeof child.setScale === "function" && child.lift !== undefined)
                 nudges.push(child)
         for (const nudge of nudges)
-            nudge.setScale(start, false, Tokens.springy(Feels.snap))
+            nudge.setScale(start, false, Feels.snap)
         _queue = nudges
         _timer.stop()
         _growNext()
@@ -30,7 +30,7 @@ QtObject {
         if (!nudge)
             return
         const shown = nudge.visible && nudge.Window.window !== null && nudge.Window.window.visible
-        nudge.setScale(nudge.hovered ? nudge.lift : 1.0, shown, Tokens.springy(Feels.snap))
+        nudge.setScale(nudge.hovered ? nudge.lift : 1.0, shown, Feels.snap)
     }
 
     property Timer _timer: Timer {

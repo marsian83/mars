@@ -64,10 +64,10 @@ DarkStage {
     Concentric.minimum: Tokens.control
     radius: Concentric.largest
 
-    Spring { id: wide; feel: Tokens.springy(Feels.fit); target: stage.targetWidth }
-    Spring { id: tall; feel: Tokens.springy(Feels.fit); target: stage.targetHeight }
-    Spring { id: toBar; feel: Tokens.springy(Feels.fit); target: stage.bar ? 1 : 0 }
-    Spring { id: toSmall; feel: Tokens.springy(Feels.fit); target: stage.card.collapsed ? 1 : 0 }
+    Spring { id: wide; feel: Feels.fit; target: stage.targetWidth }
+    Spring { id: tall; feel: Feels.fit; target: stage.targetHeight }
+    Spring { id: toBar; feel: Feels.fit; target: stage.bar ? 1 : 0 }
+    Spring { id: toSmall; feel: Feels.fit; target: stage.card.collapsed ? 1 : 0 }
 
     PhotoBackdrop {
         anchors.fill: parent

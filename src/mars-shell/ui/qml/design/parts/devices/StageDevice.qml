@@ -19,7 +19,7 @@ StageTile {
 
     Spring {
         id: size
-        feel: Tokens.springy(Feels.enter)
+        feel: Feels.enter
         target: device.chosen ? 1 : device.restScale
     }
     Spring {

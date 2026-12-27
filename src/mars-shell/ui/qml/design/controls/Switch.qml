@@ -60,7 +60,7 @@ Item {
     }
 
     HeldPick { id: hold; inEffect: sw.checked }
-    Spring { id: slide; feel: Tokens.springy(Feels.snap) }
+    Spring { id: slide; feel: Feels.snap }
     Spring { id: press; feel: Feels.press }
 
     RoundedBox {

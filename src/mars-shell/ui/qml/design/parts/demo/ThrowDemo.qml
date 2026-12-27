@@ -115,7 +115,7 @@ Item {
         if (distance < 1)
             return
         const towardRest = (flickSpeed.x * along.x + flickSpeed.y * along.y) / distance
-        const capped = hand.glideSpeed(distance * lifeSize, towardRest * lifeSize, Tokens.springy(Feels.thrown)) / lifeSize
+        const capped = hand.glideSpeed(distance * lifeSize, towardRest * lifeSize, Feels.thrown) / lifeSize
         thrown.fling(Qt.point(along.x / distance * capped, along.y / distance * capped))
     }
 
@@ -168,7 +168,7 @@ Item {
                 focused: true
                 lifted: true
                 held: demo.held
-                moveFeel: Tokens.springy(Feels.thrown)
+                moveFeel: Feels.thrown
             }
         }
         DemoPointer {

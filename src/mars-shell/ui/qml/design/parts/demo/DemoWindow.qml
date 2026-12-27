@@ -57,12 +57,12 @@ Item {
     Spring { id: py; feel: window.moveFeel; target: window.place.y }
     Spring { id: pw; feel: Feels.glide; target: window.place.width }
     Spring { id: ph; feel: Feels.glide; target: window.place.height }
-    Spring { id: arrival; feel: window.shown ? Tokens.springy(Feels.enter) : Feels.leave; target: window.shown ? 1 : 0 }
+    Spring { id: arrival; feel: window.shown ? Feels.enter : Feels.leave; target: window.shown ? 1 : 0 }
     Spring { id: fade; feel: Feels.fade; target: window.shown ? 1 : 0 }
     Spring { id: alpha; feel: Feels.glide; target: window.solid ? 1 : window.translucent }
     Spring { id: lit; feel: Feels.fade; target: window.focused ? 1 : 0 }
     Spring { id: lift; feel: Feels.glide; target: window.lifted ? 1 : 0 }
-    Spring { id: hold; feel: Tokens.springy(Feels.thrown); target: window.held ? 1 : 0 }
+    Spring { id: hold; feel: Feels.thrown; target: window.held ? 1 : 0 }
     Spring { id: dent; feel: Feels.press; target: window.dented ? 1 : 0 }
     Spring { id: sinking; feel: Feels.glide; target: window.sunk ? 1 : 0 }
     Spring { id: flashing; feel: Feels.fade; target: window.flash ? 1 : 0 }

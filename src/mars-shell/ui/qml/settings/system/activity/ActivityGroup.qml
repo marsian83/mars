@@ -28,7 +28,7 @@ Column {
     Grow {
         width: group.width
         open: group.unfolded
-        feel: Tokens.springy(Feels.fit)
+        feel: Feels.fit
         SettingsGroup {
             width: group.width
             Repeater {

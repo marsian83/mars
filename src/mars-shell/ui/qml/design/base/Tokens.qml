@@ -1416,7 +1416,6 @@ QtObject {
     readonly property real planetFacing: 4.2
 
     readonly property bool reducedMotion: Motion.reduced
-    readonly property real noOvershoot: 1
     readonly property real elasticResist: 0.55
 
     function unit(x: real): real { return Math.min(1, Math.max(0, x)) }
@@ -1537,8 +1536,5 @@ QtObject {
     function unresisted(shown: real, reach: real, mostShare: real): real {
         const share = Math.min(Math.abs(shown) / reach, mostShare)
         return Math.sign(shown) * (1 / (1 - share) - 1) * reach / elasticResist
-    }
-    function springy(feel: point): point {
-        return reducedMotion ? Qt.point(feel.x, Math.max(feel.y, noOvershoot)) : feel
     }
 }

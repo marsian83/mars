@@ -151,7 +151,7 @@ Item {
         border.color: Theme.accent
         scale: Math.max(0, ringOn.value)
         opacity: Tokens.unit(ringOn.value)
-        Spring { id: ringOn; feel: Tokens.springy(Feels.pop); target: screen.scene.ring ? 1 : 0 }
+        Spring { id: ringOn; feel: Feels.pop; target: screen.scene.ring ? 1 : 0 }
     }
 
     DemoCard {

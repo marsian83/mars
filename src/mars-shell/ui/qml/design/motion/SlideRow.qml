@@ -12,7 +12,7 @@ Item {
     implicitWidth: staying.reduce((sum, slot) => sum + slot.wide, 0) + spacing * Math.max(0, staying.length - 1)
     implicitHeight: staying.reduce((most, slot) => Math.max(most, slot.height * slot.wide / slot.natural), 0)
 
-    Spring { id: gap; feel: Tokens.springy(Feels.fit); target: row.spacing }
+    Spring { id: gap; feel: Feels.fit; target: row.spacing }
 
     Component.onCompleted: {
         slots.forEach((slot, index) => {

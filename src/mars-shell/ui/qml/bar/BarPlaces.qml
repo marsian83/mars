@@ -56,7 +56,7 @@ Item {
             islandHeight: Tokens.barIslandHeight
             fillHeight: Tokens.barModuleHeight
             feel: Feels.glide
-            landFeel: Tokens.springy(Feels.arrive)
+            landFeel: Feels.arrive
             faces.shape: barPlaces.shape
             faces.solid: barPlaces.solid
             faces.glass: Tokens.glassAlpha

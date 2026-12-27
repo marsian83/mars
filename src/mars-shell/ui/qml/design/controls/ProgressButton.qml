@@ -31,8 +31,8 @@ Item {
     implicitWidth: leading && !offersCancel ? pillWidth : Math.max(pillWidth, cancelRoom)
     implicitHeight: face.naturalHeight
 
-    Spring { id: narrow; feel: Tokens.springy(Feels.fit); target: progressButton.busy ? 1 : 0 }
-    Spring { id: shown; essential: true; feel: progressButton.busy ? Feels.fade : Tokens.springy(Feels.pop); target: progressButton.busy ? 0 : 1 }
+    Spring { id: narrow; feel: Feels.fit; target: progressButton.busy ? 1 : 0 }
+    Spring { id: shown; essential: true; feel: progressButton.busy ? Feels.fade : Feels.pop; target: progressButton.busy ? 0 : 1 }
     Spring { id: ringShown; feel: Feels.fade; target: progressButton.busy ? 1 : 0 }
     Spring { id: measured; feel: Feels.fade; target: progressButton.progress >= 0 ? 1 : 0 }
     Spring { id: swept; essential: true; feel: Feels.glide; target: Tokens.unit(progressButton.progress) }
