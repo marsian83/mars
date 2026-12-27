@@ -28,6 +28,9 @@ hl.config({
     },
 })
 
+-- read by switcher.lua at each Alt+Tab
+mars_switcher_shown = chosen.switcher ~= "none"
+
 -- Settings > Windows > Layout. The layout, the split side and snapping are Settings' keys: each
 -- change in Settings writes them again, over anything user.lua set. Floating needs mars-float
 -- (without it the windows stay tiled, in the layout they were in).

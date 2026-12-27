@@ -10,6 +10,8 @@ Item {
     property bool onStage: false
     property int cursor: -1
     property Component face: null
+    property Component preview: null
+    property int pointedIndex: -1
     signal picked(var key)
 
     readonly property real inset: 2
@@ -66,6 +68,18 @@ Item {
         id: edges
         ahead: Feels.leap
         behind: Feels.gather
+    }
+    HoverHandler { id: over }
+    Loader {
+        active: segmented.preview !== null
+        sourceComponent: ExplainerCard {
+            explained: segmented
+            wanted: over.hovered && segmented.pointedIndex >= 0
+            heading: choice?.name ?? ""
+            text: choice?.says ?? ""
+            demo: segmented.preview
+            choice: segmented.choices[segmented.pointedIndex] ?? null
+        }
     }
 
     function reveal(item: Item): void {
@@ -140,6 +154,7 @@ Item {
                 Item {
                     id: button
                     required property var modelData
+                    required property int index
                     readonly property bool on: modelData.key === segmented.shown
                     objectName: "segment." + modelData.key
                     Accessible.role: Accessible.RadioButton
@@ -167,7 +182,11 @@ Item {
                         onLoaded: item.choice = Qt.binding(() => button.modelData)
                     }
                     TipHover { text: drawing.active ? button.modelData.name : "" }
-                    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+                    HoverHandler {
+                        id: hover
+                        cursorShape: Qt.PointingHandCursor
+                        onHoveredChanged: if (hovered) segmented.pointedIndex = button.index
+                    }
                     TapHandler {
                         gesturePolicy: TapHandler.ReleaseWithinBounds
                         onTapped: if (!button.on) segmented.pick(button.modelData.key)

@@ -31,7 +31,9 @@ Where feels.json's `means` and a rule here disagree, `means` wins and this file 
     Cancel and Done, opened from a button, never from a › row.
   - An ⓘ opens an **explainer** while hovered or focused: a large card saying what the setting
     does, animated where that helps, holding no control. It takes the place of a sub line that
-    only explains; a sub line saying the row's state stays. Nothing else pops over a page.
+    only explains; a sub line saying the row's state stays. A strip of choices that are easier shown
+    than named opens the same card for the choice under the pointer (`Segmented.preview`). Nothing
+    else pops over a page.
 
 ## 1. When to animate at all
 

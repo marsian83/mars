@@ -1022,8 +1022,8 @@ Glyphs are sent as Nerd Font code points.
   `tiling_new_window` ("after" or "before": right or below, left or above; else "after"),
   `scrolling_focus` ("fit" or "centre": the focused column fully in view or centred; else "fit")
   and `floating_snap` (true when absent: a dragged floating window snaps to edges, in Floating
-  only), `switcher` ("dock", "orbit" or "pictures": how Alt+Tab shows the windows, 3.1y3; else
-  "dock"), plus the Glass keys below. Floating is Hyprland's dwindle with every window floated by
+  only), `switcher` ("dock", "orbit" or "pictures": how Alt+Tab shows the windows, 3.1y3; "none": it
+  shows nothing and each Tab goes to the next window; else "dock"), plus the Glass keys below. Floating is Hyprland's dwindle with every window floated by
   a window rule, placed by the mars-float plugin (src/hypr/plugins/mars-float). `press` is the mars-press Hyprland plugin's dent where a window is clicked or tapped
   (src/hypr/plugins/mars-press); `throw` is the mars-fling2snap plugin's glide of a floating
   window let go quickly, which stays where it is thrown at an edge
@@ -3541,7 +3541,7 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   workspace's, last used first, minimized ones last; `app`, `name` and `icon` as in `dock`'s apps
   (`app` is its `id`). `style` is `windows`' `switcher` choice when it opened. Closed, the windows
   and `selected` stay as they were, and `picked` says whether one was chosen. A quick tap is never
-  shown, so nothing is published for it.
+  shown, so nothing is published for it, nor for any while `switcher` is "none".
 - Commands, acting, each -> `{}`: `switcher.point {address}` (selects it), `switcher.pick
   {address}` (goes to it), `switcher.cancel`. An address not listed is `not_found`, a missing one
   `bad_request`, Hyprland refusing `failed`. After it closed they do nothing.

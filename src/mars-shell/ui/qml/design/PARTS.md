@@ -321,7 +321,12 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
 - `InfoMark` is the ⓘ beside a row's title (`titleTrail`): after `explainerHoverMs` of hover or
   on keyboard focus it opens the explainer under it, a `TipWindow` (input passes through, so
   nothing in it can be pressed) with `heading`, `text` and an optional `demo`, loaded only while
-  open. Escape or leaving the ⓘ closes it.
+  open. Escape or leaving the ⓘ closes it. The card is `ExplainerCard`, and `Segmented.preview`
+  opens the same one for the choice under the pointer: `preview` is a demo with a `choice` property,
+  the heading the choice's name and the text its `says`. It keeps the last choice shown, so crossing
+  the gap between two buttons doesn't close it.
+- `SwitcherDemo` plays Alt+Tab as each choice of the switcher setting shows it. Its overlay
+  (`DemoSwitcher`) copies the arrangement of `switcher/`: change one, change both.
 - `SegmentedRow` is a row whose control is a `Segmented`: beside its words, or under them when the
   row is narrower than `stripBesideFrom`. A `Segmented` is one Tab stop: left and right move
   a ring over its choices, Space picks (Enter too on a Settings page, `RowAround.activates`), so nothing is chosen on the way past.

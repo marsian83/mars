@@ -74,7 +74,7 @@ fn a_change_names_a_layout_or_its_options() {
 
 #[test]
 fn a_change_names_one_of_the_switchers_and_the_dock_is_the_one_without_a_choice() {
-    for switcher in ["dock", "orbit", "pictures"] {
+    for switcher in ["dock", "orbit", "pictures", "none"] {
         let asked = entries(&json!({"switcher": switcher})).unwrap();
         assert_eq!(asked, [(SWITCHER, Entry::Text(switcher.into()))]);
     }

@@ -29,9 +29,10 @@ SettingsPage {
         custom: "Set each part yourself."
     })
     readonly property var switcherSentences: ({
-        dock: "Your windows line up in a dock, with the picked one above it.",
-        orbit: "The picked window sits in the middle and the others circle it.",
-        pictures: "Every window side by side."
+        dock: "A dock of windows, the picked one above it.",
+        orbit: "The picked window, the others around it.",
+        pictures: "Every window side by side.",
+        none: "Straight to the next window."
     })
     readonly property var presetLook: glassPick.shown === "custom" ? glass : glass.presets?.[glassPick.shown] ?? glass
     readonly property var scene: ({
@@ -282,7 +283,9 @@ SettingsPage {
             trail: Component {
                 Segmented {
                     objectName: "settings.switcher"
-                    choices: [{ key: "dock", name: "Dock" }, { key: "orbit", name: "Orbit" }, { key: "pictures", name: "Pictures" }]
+                    choices: [{ key: "dock", name: "Dock" }, { key: "orbit", name: "Orbit" }, { key: "pictures", name: "Pictures" }, { key: "none", name: "None" }]
+                        .map(choice => Object.assign(choice, { says: page.switcherSentences[choice.key] }))
+                    preview: Component { SwitcherDemo {} }
                     chosen: switcherPick.shown
                     onPicked: key => page.choose(switcherPick, "switcher", key)
                 }

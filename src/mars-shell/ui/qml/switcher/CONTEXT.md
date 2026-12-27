@@ -4,6 +4,7 @@ What Alt+Tab shows while Alt is held. When it opens, which window is picked and 
 decided in `hypr/.config/hypr/switcher.lua`; core's `switcher` topic (INTERFACE 3.1y3) says so, and
 the pointer answers through `switcher.point`, `switcher.pick` and `switcher.cancel`. The design
 (`dock`, `orbit`, `pictures`) is the Alt + Tab setting on the Windows page; only the chosen one is loaded.
+With `none` the Lua sends nothing, so this never opens.
 
 - The surface takes no keyboard: the keys are Hyprland's submap, and a layer that took focus would
   take it from the very window a quick tap goes back to.

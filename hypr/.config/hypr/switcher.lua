@@ -1,6 +1,8 @@
 -- Alt+Tab: the windows of this workspace, last used first. A tap goes to the window before this one,
 -- and a second tap comes back; holding the modifier shows them all and letting go picks one. The
 -- keys and the focus are all here, so it works without the shell; the shell only draws it.
+-- With None chosen in Settings (mars_switcher_shown is false, window-choices.lua) nothing is drawn and
+-- no key is taken: each Tab goes to the next window at once.
 -- It hears about it, through mars-core, as Hyprland events:
 --   custom>>mars-switch show PLACE ADDRESS ADDRESS ...   PLACE counts from 0
 --   custom>>mars-switch at PLACE
@@ -19,6 +21,8 @@ local CHECKED_EVERY_MS = 1000
 -- xkb codes of both Ctrls, Alts and Supers, and Caps Lock, which can be made any of them
 local MODIFIERS = { 37, 105, 64, 108, 133, 134, 66 }
 local NEVER_FOCUSED = math.huge
+-- between the focused window's place, 0, and the next one's
+local JUST_BEFORE = 0.5
 -- farther than any pointer moves, in logical px
 local NO_HOVER_PX = 1000000
 -- how long to wait for the shell's layer to go, in case it never came
@@ -31,6 +35,7 @@ local DOCK_LAYER = "mars-switcher-dock"
 local LAYERS = { [DOCK_LAYER] = 0.46, ["mars-switcher-pictures"] = 0.46, ["mars-switcher-orbit"] = 0.83 }
 
 local open -- { windows = { address, ... }, at, held = { [code] = true }, shown, ... } while it is open
+local passed -- { from, to, watch }: Tab went past other windows, but a tap still goes back to where it began
 
 local show_soon, check_held
 local hover -- the pointer's own threshold, kept while it may focus nothing
@@ -57,7 +62,7 @@ end
 -- a group shows one of its windows and hides the others, so it counts as one; a minimized window
 -- is hidden without a group, and comes after every other. Windows under a fullscreen one count too,
 -- though Hyprland says they take no input.
-local function windows_here()
+local function windows_here(with_minimized)
     local active = hl.get_active_window()
     local workspace = active and active.workspace or hl.get_active_workspace()
     if not workspace then
@@ -66,8 +71,11 @@ local function windows_here()
     local found = {}
     for _, window in ipairs(hl.get_windows({ workspace = workspace })) do
         local minimized = window.hidden and not window.group
-        if (minimized or not window.hidden) and not takes_no_focus(window) then
+        if (minimized and with_minimized or not window.hidden) and not takes_no_focus(window) then
             local order = window.focus_history_id or -1
+            if passed and passed.from == window.address then
+                order = JUST_BEFORE
+            end
             found[#found + 1] = {
                 address = window.address,
                 minimized = minimized,
@@ -119,11 +127,34 @@ local function after(ms, run)
     hl.timer(run, { timeout = ms, type = "oneshot" })
 end
 
+local function forget_start()
+    if passed then
+        passed.watch:remove()
+        passed = nil
+    end
+end
+
+local function remember_start(was)
+    local now = was.windows[was.at]
+    local active = hl.get_active_window()
+    forget_start()
+    if was.from and now ~= was.from and active and active.address == now then
+        passed = { from = was.from, to = now }
+        passed.watch = hl.on("window.active", function(window)
+            if window and window.address ~= now then
+                forget_start()
+            end
+        end)
+    end
+end
+
 -- the keyboard first: whatever fails after this, the keys are the desktop's again
 local function closed(how)
     local was = open
     open = nil
-    hl.dispatch(dsp.submap("reset"))
+    if was.drawn then
+        hl.dispatch(dsp.submap("reset"))
+    end
     for _, watch in ipairs(was.watches) do
         watch:remove()
     end
@@ -138,11 +169,15 @@ end
 
 local function picked()
     local was = closed("picked")
-    go_to(was.windows[was.at])
+    if was.drawn then
+        go_to(was.windows[was.at])
+    else
+        remember_start(was)
+    end
 end
 
 local function show()
-    if open and not open.shown then
+    if open and open.drawn and not open.shown then
         open.shown = true
         hold_hover()
         tell("show " .. (open.at - 1) .. " " .. table.concat(open.windows, " "))
@@ -152,7 +187,9 @@ end
 local function moved_to(at)
     if at ~= open.at then
         open.at = at
-        if open.shown then
+        if not open.drawn then
+            go_to(open.windows[at])
+        elseif open.shown then
             tell("at " .. (at - 1))
         end
     end
@@ -232,7 +269,8 @@ function mars_switch_step(by)
         step(by)
         return
     end
-    local windows, active = windows_here()
+    local drawn = mars_switcher_shown ~= false
+    local windows, active = windows_here(drawn)
     if #windows == 0 then
         return
     end
@@ -246,8 +284,13 @@ function mars_switch_step(by)
         go_to(windows[at])
         return
     end
-    open = { windows = windows, at = at, held = held, shown = false, fresh = false, watches = {} }
-    hl.dispatch(dsp.submap(SUBMAP))
+    open = { windows = windows, at = at, from = active, held = held, drawn = drawn, shown = false, fresh = false, watches = {} }
+    if drawn then
+        hl.dispatch(dsp.submap(SUBMAP))
+        show_soon:set_enabled(true)
+    else
+        go_to(windows[at])
+    end
     open.watches = {
         hl.on("input.keyboard.key", heard_key),
         hl.on("window.close", window_went),
@@ -255,7 +298,12 @@ function mars_switch_step(by)
             closed("cancelled")
         end),
     }
-    show_soon:set_enabled(true)
+    if not drawn then
+        -- a click or a closed window moves the focus too, and Tab goes on from there
+        open.watches[#open.watches + 1] = hl.on("window.active", function(window)
+            open.at = window and place_of(window.address) or open.at
+        end)
+    end
     check_held:set_enabled(true)
 end
 

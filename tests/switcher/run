@@ -175,6 +175,37 @@ in_order
 h 'mars_run_binding("ALT+tab")'
 check "run without a key held it is a tap" "$(focused) $(submap) $(told)" "b default "
 
+h 'mars_switcher_shown = false'
+in_order
+keys $ALT+; tab
+check "with None, Tab goes there at once" "$(focused) $(submap)" "b default"
+tab
+check "and on to the next" "$(focused)" "a"
+keys $ALT-; sleep 0.3
+check "with None the shell is told nothing" "$(focused) $(told)" "a "
+keys $ALT+; tab; keys $ALT-
+check "and a tap after goes back to where it began" "$(focused)" "c"
+keys $ALT+; tab; keys $ALT-
+check "and a second tap comes back" "$(focused)" "a"
+in_order
+keys $ALT+; tab; tab; keys $ALT-; focus b; focus a
+keys $ALT+; tab; keys $ALT-
+check "a window used since is the one a tap goes to" "$(focused)" "b"
+in_order
+keys $ALT+ $TAB+; sleep 1.2; keys $TAB- $ALT-
+check "with None a held Tab stops at the last too" "$(focused)" "a"
+keys $F+; before=$(handed_on); keys $F-
+keys $ALT+; tab; keys $F+; during=$(handed_on); keys $F- $ALT-
+check "with None no key is taken" "$during" "seat=33,56"
+in_order
+keys $ALT+; tab; focus a; tab; keys $ALT-
+check "with None Tab goes on from a window focused on the way" "$(focused)" "c"
+in_order
+keys $ALT+; tab; focus c; tab; keys $ALT-
+check "and from one before it" "$(focused)" "b"
+h 'mars_switcher_shown = true'
+in_order; focus b
+
 # a layer closing blurs only behind what is less see-through than the shade over the screen
 TOKENS=$ROOT/src/mars-shell/ui/qml/design/base/Tokens.qml
 token() { grep -oP "real $1: \K[0-9.]+" "$TOKENS"; }
@@ -193,6 +224,18 @@ keys $ALT-
 sleep 0.1
 check "a window closed while it is open leaves the list" "$(focused)" "b"
 check "and the shell is told the list again" "$(told | grep -o 'show' | wc -l)" "2"
+
+h 'mars_switcher_shown = false'
+"$RIG" client g > /dev/null; sleep 0.4
+focus d; focus a; focus g; focus b
+keys $ALT+; tab
+h "hl.dispatch(hl.dsp.window.close({ window = 'class:g' }))"
+sleep 0.4
+landed=$(focused); tab
+next=$(focused); keys $ALT-
+case $landed in b) wanted=a ;; a) wanted=d ;; *) wanted=d ;; esac
+check "with None Tab goes on from where a closed window left the focus ($landed)" "$next" "$wanted"
+h 'mars_switcher_shown = true'
 
 h 'hl.dispatch(hl.dsp.focus({ workspace = 2 }))'
 "$RIG" client e > /dev/null; sleep 0.4; forget

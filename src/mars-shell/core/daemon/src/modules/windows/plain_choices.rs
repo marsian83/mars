@@ -19,7 +19,7 @@ pub(super) const CARRIES: Choice = Choice {
 };
 pub const SWITCHERS: Choice = Choice {
     key: SWITCHER,
-    names: &["dock", "orbit", "pictures"],
+    names: &["dock", "orbit", "pictures", "none"],
     default: "dock",
 };
 

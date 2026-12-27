@@ -708,7 +708,8 @@ _Avoid_: expander, accordion, disclosure, expand (a page opening out of an item)
 **Explainer**:
 The large card an ⓘ next to a setting opens while the pointer rests on it (or the ⓘ has keyboard
 focus), saying what it does, with an animation where one helps. It holds no control, so it
-closes as soon as the pointer leaves the ⓘ, or on Escape.
+closes as soon as the pointer leaves the ⓘ, or on Escape. A choice best seen before it is picked
+opens the same card while the pointer is on it.
 _Avoid_: tooltip, popover, help, info popup
 
 **Trying**:
@@ -1277,7 +1278,8 @@ _Avoid_: thumbnail, screenshot
 
 **Dock**, **Orbit**, **Pictures**:
 The switcher's three designs: the windows in a dock with the picked one above it, the picked one in
-the middle with the others circling it, or all of them side by side.
+the middle with the others circling it, or all of them side by side. **None** in Settings is no
+switcher: Alt+Tab goes straight to the next window.
 _Avoid_: style names of other systems, themes
 
 ## Bar panels
