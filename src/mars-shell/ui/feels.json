@@ -16,6 +16,7 @@
     "STRETCH": {"response": 0.275, "damping": 0.37, "means": "a rubber band let go (the OSD pulled past its end): bouncy back"},
     "TRACK":   {"response": 0.168, "damping": 1.0,  "means": "a level following a finger: closely, still not a jump"},
     "PAGE":    {"response": 0.28,  "damping": 1.0,  "means": "a page let go of (or stepped to): on with the finger's speed, no overshoot"},
+    "RIGID":   {"response": 0.28,  "damping": 1.0,  "means": "Reduce motion: a workspace let go of after a swipe goes straight to its place, never past it"},
     "MELT":    {"response": 0.5,   "damping": 0.95, "means": "one digit melting into the next on the lock's clock: unhurried, settling without a visible swing"},
     "COVER":   {"response": 0.38,  "damping": 1.0,  "means": "the lock drawn over the desktop or taken off it, the bar's clock flying with it: a whole-screen flight on with the finger's speed, no overshoot"},
     "LEAD":    {"response": 0.22,  "damping": 1.0,  "means": "the front edge of a pill sliding to a new place (the bar's workspace)..."},

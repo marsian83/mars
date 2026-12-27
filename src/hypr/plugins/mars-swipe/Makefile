@@ -15,7 +15,7 @@ SHARED := $(wildcard ../shared/mars_hypr/*.hpp)
 
 all: mars-swipe.so
 
-FEEL_NAMES = SLIDE
+FEEL_NAMES = SLIDE RIGID
 include ../shared/feels.mk
 
 HYPR_VERSION_H = /usr/include/hyprland/src/version.h

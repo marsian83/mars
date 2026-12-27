@@ -1,8 +1,10 @@
 // Scrolls a scrolling-layout workspace's strip of columns under the fingers and lands it on a column when they lift.
 #include "strip.hpp"
 #include "drive.hpp"
+#include "landing.hpp"
 #include "spring.hpp"
 #include "pad.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/reach.hpp"
 
 #include <hyprland/src/desktop/view/window/Window.hpp>
@@ -12,6 +14,8 @@
 #include <hyprland/src/layout/target/Target.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+
+#include <optional>
 
 namespace mars_swipe {
     using SScrollingDataOf = mars_hypr::SPrivate<struct ScrollingData, SP<Layout::Tiled::SScrollingData> Layout::Tiled::CScrollingAlgorithm::*>;
@@ -31,6 +35,7 @@ namespace {
     constexpr double END_SLACK_PX         = 1.0;
     constexpr double MAX_PROJECTION_VIEWS = 2.0;
     constexpr size_t MIN_COLUMNS          = 2;
+    constexpr double LANDED_PX            = 0.5;
 
     struct SStrip {
         PHLWORKSPACEREF              workspace;
@@ -43,9 +48,22 @@ namespace {
         double                       overscroll  = 0;
         int                          tape        = 1;
         bool                         horizontal  = true;
+        bool                         stretches   = true;
     };
 
-    SStrip g_strip;
+    // The strip on its way to where it was let go for, while Reduce motion is on: the tape itself moves, as it does
+    // under the fingers, because the windows' own animations are off then.
+    struct SLanding {
+        PHLMONITORREF               monitor;
+        PHLWORKSPACEREF             workspace;
+        WP<Layout::ITiledAlgorithm> algorithm;
+        double                      offset = 0;
+        double                      goal   = 0;
+        CLanding                    landing;
+    };
+
+    SStrip                  g_strip;
+    std::optional<SLanding> g_landing;
 
     CScrollingAlgorithm* scrollingOf(const PHLWORKSPACE& ws) {
         const auto SPACE     = ws ? ws->space() : nullptr;
@@ -144,12 +162,54 @@ namespace {
         const double WANTED = g_strip.drawnOffset + g_strip.tape * g_swipe.raw / swipeDistance() * PAGE;
         const double LOW    = std::min({0.0, g_strip.startOffset, g_strip.drawnOffset});
         const double HIGH   = std::max({LENGTH - VIEW, g_strip.startOffset, g_strip.drawnOffset});
-        const double DRAWN  = limited(WANTED, LOW, HIGH, VIEW);
+        const double DRAWN  = g_strip.stretches ? limited(WANTED, LOW, HIGH, VIEW) : std::clamp(WANTED, LOW, HIGH);
         const double KEPT   = std::max(DRAWN, 0.0);
         tape.setOffset(KEPT);
         showOverscroll(g_strip.workspace.lock(), DRAWN - KEPT);
         data.recalculate(true);
         g_pHyprRenderer->damageMonitor(MON);
+    }
+
+    CScrollingAlgorithm* landingStrip() {
+        const auto WS   = g_landing ? g_landing->workspace.lock() : nullptr;
+        auto*      algo = scrollingOf(WS);
+        if (!algo || g_landing->algorithm.expired() || g_landing->algorithm.get() != algo || dataOf(*algo).controller->getOffset() != g_landing->offset)
+            return nullptr;
+        return algo;
+    }
+
+    void showLanding(CScrollingAlgorithm& algo, double offset) {
+        auto& data        = dataOf(algo);
+        g_landing->offset = offset;
+        data.controller->setOffset(offset);
+        data.recalculate(true);
+        g_pHyprRenderer->damageMonitor(g_landing->monitor.lock());
+    }
+
+    void startLanding(const PHLWORKSPACE& ws, const PHLMONITOR& mon, CScrollingAlgorithm& algo, double from, double speed) {
+        const double GOAL = dataOf(algo).controller->getOffset();
+        if (!ws || !mon || std::abs(GOAL - from) < LANDED_PX)
+            return;
+        g_landing = SLanding{
+            .monitor   = mon,
+            .workspace = ws,
+            .algorithm = ws->space()->algorithm()->tiledAlgo(),
+            .goal      = GOAL,
+            .landing   = CLanding{GOAL - from, speed * sign(GOAL - from), LANDED_PX},
+        };
+        showLanding(algo, from);
+    }
+
+    void finishLanding() {
+        if (auto* algo = landingStrip())
+            showLanding(*algo, g_landing->goal);
+        g_landing.reset();
+    }
+
+    bool landingShown() {
+        const auto MON = g_landing->monitor.lock();
+        const auto WS  = g_landing->workspace.lock();
+        return MON && MON->m_enabled && WS && WS->m_monitor.lock() == MON && MON->m_activeWorkspace == WS;
     }
 
     SP<SColumnData> flickedPast(CScrollingAlgorithm& algo, const SP<SColumnData>& from, int direction) {
@@ -193,13 +253,15 @@ bool stripBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadG
 
     const int    TAPE   = tape.isReversed() ? -1 : 1;
     const int    SIDE   = (BACKWARD ? -1 : 1) * (e.scale < 0 ? -1 : 1) * (inverted() ? -1 : 1);
-    const double OFFSET = tape.getOffset();
-    const double DRAWN  = OFFSET - TAPE * drawnBehind(*algo, HORIZONTAL);
+    const bool   LANDING = landingStrip() == algo;
+    const double OFFSET  = LANDING ? g_landing->goal : tape.getOffset();
+    const double DRAWN   = LANDING ? g_landing->offset : OFFSET - TAPE * drawnBehind(*algo, HORIZONTAL);
     const bool   ONWARD = SIDE * TAPE > 0;
     const bool   HIDDEN = ONWARD ? DRAWN + VIEW < stripLength(*algo) - END_SLACK_PX : DRAWN > END_SLACK_PX;
     if (!HIDDEN)
         return false;
 
+    g_landing.reset();
     self->cancel();
     self->ITrackpadGesture::begin(e);
 
@@ -216,6 +278,7 @@ bool stripBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadG
         .drawnOffset = DRAWN,
         .tape        = TAPE,
         .horizontal  = HORIZONTAL,
+        .stretches   = !mars_hypr::reducedMotion(),
     };
     g_swipe.evdev = padBegin();
     return true;
@@ -256,7 +319,8 @@ void stripEnd(const ITrackpadGesture::STrackpadGestureEnd& e) {
     const auto   SHOWN   = algo->getColumnAtViewportCenter();
 
     const double LENGTH    = stripLength(*algo);
-    double       projected = tape.getOffset() + REACH;
+    const double HELD      = tape.getOffset();
+    double       projected = HELD + REACH;
     if (fitsFocused() && LENGTH > VIEW)
         projected = std::clamp(projected, 0.0, LENGTH - VIEW);
     auto landed = algo->snapToProjectedOffset(projected / VIEW);
@@ -265,7 +329,9 @@ void stripEnd(const ITrackpadGesture::STrackpadGestureEnd& e) {
             landed = NEXT;
     }
 
-    const auto GOAL = g_strip.startOffset;
+    const auto GOAL     = g_strip.startOffset;
+    const auto WS       = g_strip.workspace.lock();
+    const bool STRAIGHT = !g_strip.stretches;
     settleOverscroll(g_strip.workspace.lock(), g_strip.overscroll, g_strip.horizontal, g_strip.tape);
     g_strip        = {};
     g_swipe.active = false;
@@ -273,13 +339,30 @@ void stripEnd(const ITrackpadGesture::STrackpadGestureEnd& e) {
     if (CANCELLED || UNMOVED) {
         tape.setOffset(GOAL);
         data.recalculate();
+    } else if (landed)
+        algo->focusColumn(landed);
+    if (STRAIGHT)
+        startLanding(WS, MON, *algo, HELD, SPEED);
+}
+
+void stripLandingStep(const PHLMONITOR& mon) {
+    if (!g_landing || (landingShown() && g_landing->monitor.lock() != mon))
+        return;
+    auto* algo = landingShown() ? landingStrip() : nullptr;
+    if (!algo) {
+        finishLanding();
         return;
     }
-    if (landed)
-        algo->focusColumn(landed);
+
+    const double LEFT = g_landing->landing.step();
+    if (LEFT == 0.0)
+        finishLanding();
+    else
+        showLanding(*algo, g_landing->goal - LEFT);
 }
 
 void stripStop() {
+    finishLanding();
     const auto WS   = g_strip.workspace.lock();
     auto*      algo = g_swipe.onStrip && g_swipe.active ? scrollingOf(WS) : nullptr;
     const bool SAME = sameAlgorithm(algo);

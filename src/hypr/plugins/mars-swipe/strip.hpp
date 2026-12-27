@@ -8,5 +8,6 @@ bool stripBegin(CWorkspaceSwipeGesture* self, const ITrackpadGesture::STrackpadG
 void stripFollow(double step);
 void stripEnd(const ITrackpadGesture::STrackpadGestureEnd& e);
 void stripStop();
+void stripLandingStep(const PHLMONITOR& mon);
 
 }

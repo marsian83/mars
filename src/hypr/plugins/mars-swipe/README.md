@@ -52,6 +52,8 @@ What changes compared to plain Hyprland:
   pointer is not warped. A swipe started while the columns are still gliding picks them up
   where they are drawn.
 
+- **With Reduce motion on, the strip of a scrolling workspace has no rubber band.** It follows the
+  fingers as before, stops at its ends, and let go it goes straight to its column, never past it.
 - **No torn strip while a workspace slides.** Hyprland's workspace animation redraws only
   the boxes of the windows that move, and that left a strip of the
   previous frame on screen (fixed with `debug:damage_tracking 0`). While a workspace on a monitor is sliding or fading, or a
@@ -119,6 +121,7 @@ its deltas (libinput doesn't apply natural scrolling to gestures, so neither doe
 | `projection` | `0.15` | seconds of release speed added before deciding to switch |
 | `stretch` | `0.05` | farthest the rubber band pulls past an end, as a share of the screen |
 | `page_mm` | `32` | finger travel in mm that moves one whole workspace (times the gesture's `scale`) |
+| `reduced_motion` | `false` | the strip above without its rubber band; `hypr/motion.lua` sets it while Reduce motion is on. Read when a swipe begins, so changing it mid-swipe waits for the next one |
 
 While it is on, `gestures:workspace_swipe_cancel_ratio` and
 `workspace_swipe_min_speed_to_force` no longer matter for the trackpad swipe.
@@ -127,9 +130,8 @@ While it is on, `gestures:workspace_swipe_cancel_ratio` and
 gain when the touchpad is read directly).
 
 The defaults are the tuned values (a normal stroke here is 15-28 mm, so 32 mm per
-workspace takes a typical swipe ~75% of the way). Changing an option with
-`hyprctl eval 'hl.config(...)'` shows up in `hyprctl getoption` but does not reach the
-running plugin; to try a value, change the default in `main.cpp` and reload the plugin.
+workspace takes a typical swipe ~75% of the way). To try a value, set it in the running session:
+`hyprctl eval 'hl.config({plugin={mars_swipe={page_mm=40}}})'`; the next swipe uses it.
 
 Known: a rubber band released while still moving outward carries on ~45 px further past
 the edge before it returns (only the speed toward the goal is capped).

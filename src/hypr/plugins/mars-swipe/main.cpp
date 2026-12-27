@@ -8,6 +8,7 @@
 #include "strip.hpp"
 #include "touch.hpp"
 #include "mars_hypr/hooks.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
 
 namespace mars_swipe {
@@ -51,6 +52,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
                                              SFloatValueOptions{.min = 10.F, .max = 300.F});
     for (const auto& v : std::array<SP<Config::Values::IValue>, 6>{g_enabled, g_response, g_dampingRatio, g_projection, g_stretch, g_pageMm})
         HyprlandAPI::addConfigValueV2(PHANDLE, v);
+    mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_swipe:reduced_motion");
 
     g_beginHook  = mars_hypr::createHook(PHANDLE, "mars-swipe", "begin", "CWorkspaceSwipeGesture::begin(", reinterpret_cast<void*>(&onBegin));
     g_updateHook = mars_hypr::createHook(PHANDLE, "mars-swipe", "update", "CWorkspaceSwipeGesture::update(", reinterpret_cast<void*>(&onUpdate));
@@ -60,6 +62,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw std::runtime_error("[mars-swipe] hooking failed");
 
     g_renderListener = Event::bus()->m_events.render.pre.listen([](PHLMONITOR mon) {
+        stripLandingStep(mon);
         if (mon && workspaceMoving(mon))
             g_pHyprRenderer->damageMonitor(mon);
         reportSwipe();
