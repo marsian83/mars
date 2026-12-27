@@ -67,7 +67,7 @@ SearchedGroups {
         visible: page.matches(modelData)
         title: modelData.title
         clickable: command
-        focusable: command
+        takesKeys: true
         chevron: command
         onClicked: page.open(modelData.command)
         trail: command ? commandName : keyCaps

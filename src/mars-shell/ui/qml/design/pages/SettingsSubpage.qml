@@ -38,6 +38,9 @@ Page {
                 id: list
                 anchors.fill: parent
                 maxHeight: height
+                followsFocus: subpage.settings?.byKeys ?? false
+                coveredAbove: edges.fade
+                coveredBelow: edges.fade + (subpage.settings?.saveBarShown ? Tokens.saveBarRoom : 0)
                 Column {
                     id: rowsColumn
                     x: subpage.navInset

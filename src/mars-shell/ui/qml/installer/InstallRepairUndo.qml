@@ -44,7 +44,6 @@ InstallStep {
             SwitchRow {
                 title: InstallerWords.repair.restartNow
                 sub: InstallerWords.repair.restartNowSub
-                focusable: true
                 key: "now"
                 values: ({ now: page.restartNow })
                 act: (change, done) => {

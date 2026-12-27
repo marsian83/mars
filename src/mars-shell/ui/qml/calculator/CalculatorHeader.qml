@@ -16,6 +16,7 @@ Item {
     Segmented {
         x: Tokens.pad
         y: Tokens.pad + (Tokens.buttonHeight - height) / 2
+        activeFocusOnTab: false
         choices: header.keypads
         chosen: header.scientific ? "scientific" : "simple"
         onPicked: key => header.keypadPicked(key === "scientific")

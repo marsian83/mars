@@ -14,11 +14,9 @@ SettingsRow {
     below: stacked ? underWords : null
 
     component Strip: Segmented {
-        focusable: true
         choices: row.choices
         chosen: row.chosen
         act: row.act
-        Accessible.name: row.title
     }
     Component {
         id: besideWords

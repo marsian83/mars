@@ -13,6 +13,8 @@ FocusScope {
     property bool saveBarShown: false
     property bool unreached: false
     readonly property bool online: internetTopic.data.online !== false
+    readonly property bool byKeys: keys.on
+    property bool landingOwed: false
     property int retries: 0
     readonly property int firstRetryMs: 5000
     readonly property int longestRetryMs: 300000
@@ -68,6 +70,11 @@ FocusScope {
     function showMain(): void {
         stopRevealing()
         stack.startAt("main")
+    }
+    function landKeys(): void {
+        landingOwed = !visible
+        if (visible)
+            keys.land(stack.currentPage, false)
     }
     function subpageWith(rowTitle: string): SettingsSubpage {
         for (let at = 0; at < stack.pageItems.length; ++at) {
@@ -179,7 +186,12 @@ FocusScope {
         return null
     }
 
+    Keys.onTabPressed: event => event.accepted = keys.goOn(1)
+    Keys.onBacktabPressed: event => event.accepted = keys.goOn(-1)
+    Keys.onPressed: event => event.accepted = keys.steer(event.key)
     onVisibleChanged: {
+        if (visible && landingOwed)
+            landKeys()
         if (!visible)
             stopRevealing()
         else if (revealState.title !== "" && revealState.following === null)
@@ -203,6 +215,7 @@ FocusScope {
         }
     }
 
+    PageKeys { id: keys; window: page.visible ? page.Window.window : null; stack: stack }
     QtObject {
         id: revealState
         property string title
@@ -257,6 +270,15 @@ FocusScope {
                 text: page.title
             }
             Item {
+                id: titleTrailBox
+                z: 1
+                x: page.inset + page.contentWidth - width
+                y: pageTitle.y + (pageTitle.height - height) / 2
+                width: childrenRect.x + childrenRect.width
+                height: childrenRect.y + childrenRect.height
+                visible: pageTitle.visible
+            }
+            Item {
                 id: headBox
                 x: page.inset
                 y: pageTitle.visible && height === 0 ? pageTitle.y + pageTitle.height : page.headTop
@@ -284,30 +306,8 @@ FocusScope {
                 glyph: Tokens.glyphOffline
                 text: page.online ? "Couldn’t load everything · trying again" : "Offline · connect to the internet to see the rest"
             }
-            FadeEdges {
-                id: edges
-                y: unreachedLine.y + unreachedLine.height
-                width: page.width
-                height: page.height - y
-                fade: Tokens.groupGap
-                hold: pinBox.height > 0 ? fade + pinBox.height : 0
-                ScrollBox {
-                    id: list
-                    anchors.fill: parent
-                    maxHeight: height
-                    visible: page.listShown
-                    reach: page.reach
-                    onEndReached: page.endReached()
-                    Column {
-                        id: content
-                        x: page.inset
-                        width: page.contentWidth
-                        topPadding: edges.fade
-                        bottomPadding: Tokens.settingsPaneBottom + (page.saveBarShown ? Tokens.saveBarRoom : 0)
-                    }
-                }
-            }
             MouseArea {
+                z: 1
                 y: edges.y
                 width: page.width
                 height: edges.hold
@@ -322,13 +322,31 @@ FocusScope {
                     height: childrenRect.height
                 }
             }
-            Item {
-                id: titleTrailBox
-                x: page.inset + page.contentWidth - width
-                y: pageTitle.y + (pageTitle.height - height) / 2
-                width: childrenRect.x + childrenRect.width
-                height: childrenRect.y + childrenRect.height
-                visible: pageTitle.visible
+            FadeEdges {
+                id: edges
+                y: unreachedLine.y + unreachedLine.height
+                width: page.width
+                height: page.height - y
+                fade: Tokens.groupGap
+                hold: pinBox.height > 0 ? fade + pinBox.height : 0
+                ScrollBox {
+                    id: list
+                    anchors.fill: parent
+                    maxHeight: height
+                    followsFocus: page.byKeys
+                    coveredAbove: Math.max(edges.fade, edges.hold)
+                    coveredBelow: edges.fade + (page.saveBarShown ? Tokens.saveBarRoom : 0)
+                    visible: page.listShown
+                    reach: page.reach
+                    onEndReached: page.endReached()
+                    Column {
+                        id: content
+                        x: page.inset
+                        width: page.contentWidth
+                        topPadding: edges.fade
+                        bottomPadding: Tokens.settingsPaneBottom + (page.saveBarShown ? Tokens.saveBarRoom : 0)
+                    }
+                }
             }
         }
     }

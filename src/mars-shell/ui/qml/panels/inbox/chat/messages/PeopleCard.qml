@@ -21,6 +21,7 @@ Column {
 
     Segmented {
         id: tabs
+        Accessible.name: "Reactions"
         visible: card.groups.length > 1
         choices: [{ key: "", name: `All ${card.everyone.length}` }]
             .concat(card.groups.map(([key, people]) => ({ key: key, name: `${key} ${people.length}` })))

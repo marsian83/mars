@@ -20,6 +20,7 @@ Column {
     ChoiceList {
         visible: picker.listed
         width: picker.width
+        Accessible.name: picker.label
         choices: picker.choices
         chosen: picker.chosen
         onPicked: key => picker.picked(key)
@@ -27,6 +28,7 @@ Column {
     Segmented {
         id: strip
         visible: !picker.listed
+        Accessible.name: picker.label
         width: picker.width
         choices: picker.choices
         chosen: picker.chosen

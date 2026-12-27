@@ -115,6 +115,7 @@ WindowDialog {
         enabled: !dialog.sending
     }
     Segmented {
+        Accessible.name: "What it does"
         choices: [{ key: "app", name: "Open an app" }, { key: "command", name: "Run a command" }]
         chosen: dialog.runs
         enabled: !dialog.sending

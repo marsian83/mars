@@ -24,7 +24,7 @@ SettingsPage {
         return words.every(word => text.includes(word))
     }
     function enterFromList(subpage: SettingsSubpage): void {
-        focusedInList = Window.activeFocusItem
+        focusedInList = byKeys ? null : Window.activeFocusItem
         entered = subpage
         enter(subpage.name)
         subpage.forceActiveFocus()

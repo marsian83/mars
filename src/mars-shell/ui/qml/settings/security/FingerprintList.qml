@@ -45,7 +45,8 @@ Column {
             const row = printRows.itemAt(at) as PrintRow
             if (row?.key === owner.landOn) {
                 owner.landOn = ""
-                row.forceActiveFocus()
+                if (owner.byKeys)
+                    row.takeKeys()
                 return
             }
         }

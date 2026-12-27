@@ -37,9 +37,8 @@ SettingsRow {
     busy: waiting.shown
     expanded: chosen
     detailChevron: false
-    Accessible.name: family
-    Accessible.role: Accessible.RadioButton
-    Accessible.checked: chosen
+    spokenRole: Accessible.RadioButton
+    spokenChosen: chosen
 
     leadControl: Component {
         RadioDot { chosen: row.chosen }

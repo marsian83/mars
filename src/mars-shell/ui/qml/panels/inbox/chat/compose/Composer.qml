@@ -299,6 +299,7 @@ FocusScope {
             implicitHeight: replyChoice.implicitHeight + Tokens.messageGap
             Segmented {
                 id: replyChoice
+                activeFocusOnTab: false
                 y: Tokens.messageGap
                 choices: [{ key: "sender", name: "Reply" }, { key: "everyone", name: "Reply all" }]
                 chosen: composing.everyone ? "everyone" : "sender"

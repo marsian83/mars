@@ -41,7 +41,6 @@ SettingsPage {
         SwitchRow {
             title: "Set time automatically"
             sub: page.checkedWords()
-            focusable: true
             enabled: page.region.ntp_available === true
             key: "ntp"
             values: page.region
@@ -91,7 +90,6 @@ SettingsPage {
             visible: page.windowsFound
             title: "Keep the time right in Windows"
             sub: "Stores the time the way Windows expects"
-            focusable: true
             key: "windows_time"
             values: page.region
             act: page.set

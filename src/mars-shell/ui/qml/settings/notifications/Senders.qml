@@ -39,7 +39,6 @@ Column {
             objectName: "notifications.all"
             visible: !senders.all && senders.list.length > senders.shortList
             title: `Show All ${Format.number(senders.list.length)} Apps`
-            focusable: true
             clickable: true
             onClicked: senders.all = true
         }

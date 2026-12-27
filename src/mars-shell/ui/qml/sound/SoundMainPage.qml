@@ -34,6 +34,7 @@ Page {
         objectName: objectPrefix
         enabled: level !== null && level !== undefined && level.listed !== false
         opacity: enabled ? 1 : mutedOpacity
+        name: level ? level.label : ""
         glyph: level ? level.glyph : ""
         muted: !level || level.muted
         amount: lv.level ? lv.level.volume : 0

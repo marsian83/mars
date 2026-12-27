@@ -48,6 +48,7 @@ WindowDialog {
         id: form
         width: parent.width
         maxHeight: dialog.bodyMost
+        followsFocus: dialog.isOpen
         spacing: Tokens.fieldGap
         visible: !dialog.finished
 
@@ -58,6 +59,7 @@ WindowDialog {
             width: parent.width
             placeholder: "What you did, and what went wrong"
             input.Accessible.name: "What happened?"
+            input.activeFocusOnTab: true
             onKeyPressed: event => dialog.leaveField(event)
         }
         Txt { width: parent.width; role: "sub"; text: "Send with it" }

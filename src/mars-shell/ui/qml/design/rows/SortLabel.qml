@@ -12,6 +12,11 @@ Item {
     implicitWidth: words.implicitWidth + 2 * Tokens.controlGap
     implicitHeight: words.implicitHeight + Tokens.controlGap
     activeFocusOnTab: true
+    Accessible.role: Accessible.RadioButton
+    Accessible.name: `Sort by ${label.text}`
+    Accessible.checkable: true
+    Accessible.checked: label.on
+    Accessible.onPressAction: label.picked()
     Keys.onPressed: event => {
         if (ListKeys.activates(event)) {
             event.accepted = true

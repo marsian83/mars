@@ -23,7 +23,6 @@ SettingsRow {
     signal applied(var reply)
 
     clickable: true
-    focusable: true
     busy: change.running || (expanded && found === null)
     expanded: accordion.opened === key
     onClicked: accordion.toggle(row, key)

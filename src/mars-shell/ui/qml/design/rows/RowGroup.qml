@@ -4,6 +4,7 @@ import QtQuick
 FocusScope {
     id: group
 
+    property bool returnsToSelected: false
     signal moved(ListRow row)
 
     function rowsIn(item: Item): list<ListRow> {
@@ -19,12 +20,6 @@ FocusScope {
         }
         return found
     }
-    function holds(outer: Item, item: Item): bool {
-        for (let at = item; at; at = at.parent)
-            if (at === outer)
-                return true
-        return false
-    }
     function land(row: ListRow): void {
         if (!row)
             return
@@ -35,15 +30,24 @@ FocusScope {
         const rows = rowsIn(group)
         land(rows.find(row => row.selected) ?? rows[0] ?? null)
     }
+    function forgetRow(): void {
+        for (const row of rowsIn(group))
+            row.focus = false
+    }
     function step(by: int): void {
         const rows = rowsIn(group)
-        const at = rows.findIndex(row => holds(row, group.Window.activeFocusItem))
+        const at = rows.findIndex(row => ListKeys.holds(row, group.Window.activeFocusItem))
         land(rows[at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + by))] ?? null)
     }
 
     activeFocusOnTab: true
     Accessible.role: Accessible.List
-    onActiveFocusChanged: if (activeFocus && group.Window.activeFocusItem === group) enter()
+    onActiveFocusChanged: {
+        if (returnsToSelected && !activeFocus && group.Window.active)
+            forgetRow()
+        else if (activeFocus && group.Window.activeFocusItem === group)
+            enter()
+    }
     Keys.onPressed: event => {
         const by = event.key === Qt.Key_Up ? -1 : event.key === Qt.Key_Down ? 1 : 0
         if (by !== 0) {

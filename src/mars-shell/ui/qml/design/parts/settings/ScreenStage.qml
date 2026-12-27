@@ -46,6 +46,8 @@ Item {
     property string barFrom
     property string aimed
     property var mainSpot: null
+    property ScreenSpot keyed: null
+    readonly property string keysWords: keyed?.keysWords ?? ""
     property var spotsById: ({})
     property bool ready: false
     readonly property var carriedThing: things.find(thing => thing.id === carriedId) ?? devices.find(device => device.id === carriedId) ?? null
@@ -117,6 +119,20 @@ Item {
         ready = ready || things.length > 0
     }
     onDevicesChanged: sync()
+    function beside(id: string, from: point, across: int, down: int): point {
+        carriedId = id
+        const thing = carriedThing
+        const others = snap.others
+        if (!thing || others.length === 0)
+            return from
+        const left = Math.min(...others.map(other => other.x))
+        const right = Math.max(...others.map(other => other.x + other.width))
+        const top = Math.min(...others.map(other => other.y))
+        const bottom = Math.max(...others.map(other => other.y + other.height))
+        snap.held = Qt.point(across < 0 ? left - thing.width : across > 0 ? right : from.x,
+                             down < 0 ? top - thing.height : down > 0 ? bottom : from.y)
+        return snap.landing
+    }
     function zoomAt(at: point, factor: real): void {
         if (!laidOut)
             return
@@ -224,7 +240,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             role: "caption"
-            text: stage.hint
+            text: stage.keysWords !== "" ? stage.keysWords : stage.hint
         }
 
         LandingSlot {

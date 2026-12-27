@@ -39,6 +39,7 @@ Column {
     Slider {
         id: slider
         objectName: "power.limit"
+        Accessible.name: "Charge Limit"
         width: parent.width
         from: chargeLimit.limitState.min ?? 50
         to: 100

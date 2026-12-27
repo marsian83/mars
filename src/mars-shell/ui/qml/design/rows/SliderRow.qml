@@ -53,7 +53,6 @@ SettingsRow {
             to: row.to
             step: row.step
             pageStep: row.pageStep
-            activeFocusOnTab: row.focusable
             marks: row.marks
             onMoved: at => {
                 row.ask(at)

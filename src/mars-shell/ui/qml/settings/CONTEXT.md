@@ -262,6 +262,34 @@ nothing is polled. `history` gives the time of the last update and `arrangement`
   is dropped. The form scrolls as a
   whole where the window is too low for it, so its buttons stay. A click beside the sheet closes it only while nothing is typed.
 
+## The keyboard
+
+Everything a mouse can do on a page, Tab reaches: a new part that takes a click takes Tab, Space and
+Enter too, shows a focus ring and has an `Accessible` name. The sidebar is one stop (a `RowGroup`).
+So is a list or a grid where one of several is chosen (pictures, fonts, prompts, colours): Tab enters at
+the chosen one and leaves the whole list, the arrows, Home and End move inside without choosing. `PickLists`
+(design/pages) finds such a list by itself: a positioner with two or more children whose first stop has the
+role RadioButton. What else a pick holds (its colours, its remove button) is reached with Tab from it.
+Opening a subpage with a key puts focus on its back button, and going back returns it to the row that
+opened it (`PageKeys.carry`); with the mouse, focus stays where it was and nothing scrolls
+to it (`byKeys`, from `KeyDriven`). On a wallpaper F is the heart and S saves it; the picture says so
+while it has focus.
+
+When the row with focus goes (a device, a picture, an app removed), focus moves to the next row in its
+list, or the one before if it was the last. `KeysPlace` (design/pages) does it for every page: it notes
+the row's list and neighbours while the row has focus, so a list that rebuilds all its rows works too. It
+lays the list out before it looks (`forceLayout`): new rows all sit at 0 until then.
+A page does nothing for it; it only calls a row's `takeKeys` to land on one it has just made. If only the
+row's button goes, focus waits on the row without a ring, so a second Enter never lands on the next row's
+button. Tab goes on from there (`PageKeys.goOn`): Qt would start again at the top of the window.
+
+A page that a row of another page opens is still invisible then, its fade having not begun, and Qt gives no
+focus to what is invisible: `landKeys` waits for it.
+
+Mouse-only on purpose: the map (Date & Language; the city search does the job), the colour plane (the
+hex field), a fingerprint's suggested names (the name field), zooming the Arrangement picture, Activity's
+column widths, and its "Using the most" rows (the column headings sort the same way).
+
 ## Camera, Arrangement, Phones & Tablets, Keyboard & Mouse, Drivers
 
 Their notes are in `devices/CONTEXT.md` (Arrangement's also holds the Night Light group).

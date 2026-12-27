@@ -45,6 +45,13 @@ FocusScope {
         returnTo = null
         if (back)
             back.forceActiveFocus()
+        else
+            ListKeys.letGo(dialog)
+    }
+    function enterByTab(forward: bool): void {
+        const stop = nextItemInFocusChain(forward)
+        if (ListKeys.holds(dialog, stop))
+            stop.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
     }
     function shake(): void { shaker.play() }
     function dismiss(): void {
@@ -57,9 +64,15 @@ FocusScope {
     anchors.fill: parent
     z: underMenus
     visible: isOpen || presence.moving
+    TabFence.active: true
     Keys.onPressed: event => {
-        if (dialog.isOpen && event.key === Qt.Key_Escape) {
+        if (!dialog.isOpen)
+            return
+        if (event.key === Qt.Key_Escape) {
             dialog.dismiss()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            dialog.enterByTab(event.key === Qt.Key_Tab)
             event.accepted = true
         }
     }

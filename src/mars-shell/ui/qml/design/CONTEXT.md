@@ -148,7 +148,8 @@ still moves itself: don't declare one inside a positioner (ScrollBox's and Panel
 `scrimDismisses: false` keeps it open on a scrim press (a question holding a job). A SettingsRow
 naming a file sets `titleElide: Text.ElideMiddle` so the extension stays. A clickable row whose click opens a Menu
 opens it at `clickedX` (the click's x in the row) under the row, holding the row (`held`); from
-the keys, under the row's middle.
+the keys, under the row's middle. A Menu leaves when the page it is declared in goes, so another page opened from outside
+never has it over it: declare it in the page, not in something that hides while it is open.
 
 ## Controls
 
@@ -161,12 +162,13 @@ the keys, under the row's middle.
   hovered, 4/8 px in; `tone: "danger"` turns the label red (Status tones); icon is 24 px square with SMALL corners. Disabled controls fade as one picture.
 - GlyphButton `bare`: no fill in any state (an icon beside a row's value); the glyph rests at
   `glyphAlpha` and goes full on hover and press.
-- Button, GlyphButton, CheckLine and Tiles take Tab focus, show `FocusRing` (fg at `focusRingAlpha`,
-  2 px; accent stays for "on"), press on `ListKeys.activates` (CheckLine: Space), set `Accessible` role,
-  name (Button: text, else `tip`) and press; `activeFocusOnTab: false` where a panel's keys own Tab or Space (media, lens, composer).
+- Button, GlyphButton, CheckLine, Tiles, Switch, Slider, Segmented, DropZone and a Page's back button take Tab focus, show `FocusRing` (fg at `focusRingAlpha`,
+  2 px; accent stays for "on"), press on `ListKeys.activates` (a Slider has arrows only; CheckLine: Space; Switch and Segmented: Space, and Enter only on a Settings page, so a sheet's or the installer's main button keeps Enter: `RowAround.takesEnter`), set `Accessible` role,
+  name (Button: text, else `tip`; Switch, Slider, Segmented: their row's title) and press; `activeFocusOnTab: false` where a panel's keys own Tab or Space (media, lens, composer).
 - RowGroup: one Tab stop over the ListRows inside it, found by walking its children on a key
   (nothing kept). Entering focuses the selected row, else the first; Up/Down/Home/End move,
-  Enter/Space click, Menu/Shift+F10 emit the row's `menuAsked(x, y)` at its lower left, Shift+Tab leaves; `moved(row)` lets the owner scroll. A focused ListRow
+  Enter/Space click, Menu/Shift+F10 emit the row's `menuAsked(x, y)` at its lower left, Shift+Tab leaves; `moved(row)` lets the owner scroll. Coming back lands on the row left, or with
+  `returnsToSelected` on the selected one. A focused ListRow
   draws as its cursor; outside a group it takes no Tab. Panels set a row's `Accessible.name`.
 - Tile: fg at HOVER, twice on hover, solid fg when chosen with bg ink.
 - `Shake` is the wrong-password wobble (`play()`, `offset`): the Polkit card and the lock field
@@ -174,7 +176,7 @@ the keys, under the row's middle.
 - Field: a search field keeps the clear icon's room while hidden; its text sits 1 px lower
   (`translateY(0.5px)`); the hero's images keep 6 px to their right.
 - Slider: laid out 6 px above, 2 at the sides, trough 9 px down. A press on the trough warps
-  the knob there. Not focusable: the keys belong to the OSD. A RowSlider's trough fills its
+  the knob there. Arrows, Page Up/Down, Home and End move it once it has Tab focus. A RowSlider's trough fills its
   width, so it starts on the line of the row's title; only the knob's travel is inset
   (`knobInset`), so the knob never passes the trough's ends.
 - SliderRow owns how a drag reaches core; a page only names the command. Values it hands out

@@ -16,6 +16,22 @@ QtObject {
         const k = event.key
         return k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter
     }
+    function holds(outer: Item, item: Item): bool {
+        for (let at = item; at; at = at.parent)
+            if (at === outer)
+                return true
+        return false
+    }
+    function letGo(outer: Item): void {
+        for (let at = outer.Window.activeFocusItem; holds(outer, at); at = at.parent)
+            at.focus = false
+    }
+    function stopIn(outer: Item): Item {
+        if (!outer.visible || !outer.enabled)
+            return null
+        const first = outer.activeFocusOnTab ? outer : outer.nextItemInFocusChain(true)
+        return holds(outer, first) ? first : null
+    }
     function leaveBack(scope: Item): void {
         scope.nextItemInFocusChain(false)?.forceActiveFocus(Qt.BacktabFocusReason)
     }

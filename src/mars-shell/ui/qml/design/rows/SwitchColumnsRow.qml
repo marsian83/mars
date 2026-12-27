@@ -22,7 +22,6 @@ SettingsRow {
                         id: cellSwitch
                         objectName: `${row.objectName}.${cell.modelData.key}`
                         anchors.horizontalCenter: parent.horizontalCenter
-                        activeFocusOnTab: true
                         enabled: row.switchable
                         Accessible.name: `${row.title}, ${cell.modelData.title}`
                         checked: !!row.values[cell.modelData.key]

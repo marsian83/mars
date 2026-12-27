@@ -210,6 +210,7 @@ Where feels.json's `means` and a rule here disagree, `means` wins and this file 
 - Hover doesn't choose. In a pick list the keyboard's choice and the pointer's hover are
   separate (browse mode).
 - Keyboard selection and focus move instantly. No fade on a row the arrow keys just reached.
+- Anything a mouse can press in Settings, Tab can reach.
 - Focus is visible on anything the keyboard can reach: fg at `Tokens.selected` (rows, menu
   entries) or the field's accent edge. The chosen row is fg at `selected`, never the accent.
   Accent means on; orange means waiting on you; red means danger or off.

@@ -79,6 +79,8 @@ set_source_files_properties(
     qml/design/base/StorePlanning.qml
     qml/design/base/StoreShots.qml
     qml/design/motion/DepthHandoff.qml
+    qml/design/pages/PickLists.qml
+    qml/design/rows/RowAround.qml
     qml/design/surfaces/HungPanels.qml
     qml/installer/InstallerWords.qml
     qml/installer/InstallerCodeWords.qml
@@ -182,6 +184,8 @@ set(MARS_UI_SHARED_SOURCES
     src/design/rowlines.h src/design/rowlines.cpp
     src/design/pixelsnap.h src/design/pixelsnap.cpp
     src/design/onscreen.h src/design/onscreen.cpp
+    src/design/keydriven.h src/design/keydriven.cpp
+    src/design/tabfence.h src/design/tabfence.cpp
     src/design/liquid.h src/design/liquid.cpp
     src/design/liquidtexture.h src/design/liquidtexture.cpp
     src/design/terminalpicture.h src/design/terminalpicture.cpp

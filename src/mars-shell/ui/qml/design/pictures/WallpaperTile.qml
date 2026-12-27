@@ -26,6 +26,11 @@ Nudge {
 
     readonly property bool ready: picture.status === Image.Ready
     readonly property bool lost: picture.status === Image.Error
+    readonly property string keysWords: [
+        tile.favourable && !tile.removable ? tile.favourite ? "F to unfavourite" : "F to favourite" : "",
+        tile.savable && !tile.saved ? "S to save" : "",
+        tile.removable ? "Delete to remove" : ""
+    ].filter(words => words !== "").join(" · ")
     readonly property real labelAbove: 14
     readonly property real labelPad: 8
     readonly property real labelBelow: 5
@@ -41,6 +46,13 @@ Nudge {
         property string tip
         readonly property bool hovered: tipHover.hovered
         signal tapped()
+        function press(): void {
+            if (mark.pops) {
+                beat.jump(Tokens.heartPopFrom)
+                beat.target = 1
+            }
+            mark.tapped()
+        }
         x: tile.width - (width + tile.markInset) * (place + 1)
         y: tile.markInset
         width: Tokens.iconButton
@@ -61,19 +73,20 @@ Nudge {
         TipHover { id: tipHover; text: mark.tip }
         TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
-            onTapped: {
-                if (mark.pops) {
-                    beat.jump(Tokens.heartPopFrom)
-                    beat.target = 1
-                }
-                mark.tapped()
-            }
+            onTapped: mark.press()
         }
     }
 
     pressed: tap.pressed
     activeFocusOnTab: true
+    Accessible.role: Accessible.RadioButton
+    Accessible.name: tile.name
+    Accessible.description: tile.keysWords
+    Accessible.checkable: true
+    Accessible.checked: tile.chosen
+    Accessible.onPressAction: tile.picked()
     Keys.onPressed: event => {
+        const plain = event.modifiers === Qt.NoModifier && !event.isAutoRepeat
         if (ListKeys.activates(event)) {
             event.accepted = true
             tile.picked()
@@ -83,6 +96,12 @@ Nudge {
         } else if (ListKeys.asksMenu(event) && tile.tunable) {
             event.accepted = true
             tile.tuneAsked()
+        } else if (event.key === Qt.Key_F && plain && tile.favourable && !tile.removable) {
+            event.accepted = true
+            heart.press()
+        } else if (event.key === Qt.Key_S && plain && tile.savable) {
+            event.accepted = true
+            saveMark.press()
         }
     }
 
@@ -113,11 +132,11 @@ Nudge {
         height: tile.height
         clip: true
         opacity: tile.pointed || tile.activeFocus ? 1 : 0
-        visible: opacity > 0 && tile.name !== ""
+        visible: opacity > 0 && (tile.name !== "" || hint.visible)
         Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
         RoundedBox {
             width: tile.width
-            height: name.implicitHeight + tile.labelAbove + tile.labelBelow
+            height: words.implicitHeight + tile.labelAbove + tile.labelBelow
             anchors.bottom: parent.bottom
             bottomLeftRadius: picture.radius
             bottomRightRadius: picture.radius
@@ -125,14 +144,25 @@ Nudge {
                 GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0) }
                 GradientStop { position: 1; color: Qt.rgba(0, 0, 0, Tokens.pictureLabelAlpha) }
             }
-            StageLabel {
-                id: name
+            Column {
+                id: words
                 x: tile.labelPad
                 y: tile.labelAbove
                 width: parent.width - 2 * tile.labelPad
-                elide: Text.ElideRight
-                size: Tokens.caption
-                text: tile.name
+                StageLabel {
+                    width: words.width
+                    visible: text !== ""
+                    size: Tokens.caption
+                    text: tile.name
+                }
+                StageLabel {
+                    id: hint
+                    width: words.width
+                    visible: tile.activeFocus && text !== ""
+                    size: Tokens.caption
+                    quiet: true
+                    text: tile.keysWords
+                }
             }
         }
     }
@@ -150,11 +180,12 @@ Nudge {
     }
     ChosenRing {
         chosen: tile.chosen
+        aimed: tile.activeFocus
     }
 
     CornerMark {
         id: heart
-        visible: tile.favourable && !tile.removable && (tile.favourite || tile.pointed)
+        visible: tile.favourable && !tile.removable && (tile.favourite || tile.pointed || tile.activeFocus)
         tint: tile.favourite ? Theme.red : "white"
         glyph: tile.favourite ? Tokens.glyphHeart : Tokens.glyphHeartOutline
         pops: true
@@ -162,7 +193,7 @@ Nudge {
     }
     CornerMark {
         id: saveMark
-        visible: tile.savable && (tile.pointed || tile.saving)
+        visible: tile.savable && (tile.pointed || tile.activeFocus || tile.saving)
         place: tile.favourable && !tile.removable ? 1 : 0
         glyph: savingShown.shown ? "" : tile.saved ? Tokens.glyphCheck : Tokens.glyphDownloads
         tip: tile.saved ? "Saved to Downloads/wallpapers" : "Save to Downloads/wallpapers"

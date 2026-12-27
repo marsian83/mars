@@ -91,64 +91,80 @@ Item {
         y: query.y + query.height + Tokens.settingsHeroBelow
         width: side.width - 2 * Tokens.settingsSideX
         height: side.height - y - Tokens.settingsSideY
-        ListRow {
-            padX: Tokens.pad
-            visible: !side.searching && side.setupLeft > 0
-            onClicked: Core.call("welcome.open", {}, Core.logged("settings: finish setting up"))
-            SideLabel {
-                glyph: Tokens.glyphStar
-                text: "Finish setting up"
-                Count {
-                    value: side.setupLeft
-                    accent: true
-                }
-            }
-        }
-        Repeater {
-            model: side.sections
+        RowGroup {
+            width: scroll.width
+            implicitHeight: rows.implicitHeight
+            activeFocusOnTab: !side.searching || side.results.length > 0
+            Accessible.name: side.searching ? "Results" : "Pages"
+            returnsToSelected: true
+            onMoved: line => scroll.reveal(line, false)
             Column {
-                id: entry
-                required property var modelData
-                required property int index
-                readonly property bool chosen: modelData.key === side.current
-                readonly property int before: side.listedBefore(index)
-                width: scroll.width
-                visible: !side.searching && side.listed.includes(modelData.key)
-                onChosenChanged: if (chosen) scroll.reveal(entry, true)
-                Header {
-                    visible: entry.before < 0 || side.sections[entry.before].heading !== entry.modelData.heading
-                    first: entry.before < 0
-                    text: entry.modelData.heading
-                }
+                id: rows
+                width: parent.width
                 ListRow {
-                    id: row
+                    Accessible.name: "Finish setting up"
                     padX: Tokens.pad
-                    selected: entry.chosen
-                    onClicked: side.picked(entry.modelData.key)
+                    visible: !side.searching && side.setupLeft > 0
+                    onClicked: Core.call("welcome.open", {}, Core.logged("settings: finish setting up"))
                     SideLabel {
-                        glyph: entry.modelData.glyph
-                        text: entry.modelData.name
-                        strong: row.selected
+                        glyph: Tokens.glyphStar
+                        text: "Finish setting up"
+                        Count {
+                            value: side.setupLeft
+                            accent: true
+                        }
                     }
                 }
-            }
-        }
-        Repeater {
-            model: side.searching ? side.results : []
-            ListRow {
-                id: hit
-                required property var modelData
-                required property int index
-                readonly property bool pageItself: !modelData.row
-                padX: Tokens.pad
-                selected: index === side.cursor
-                onSelectedChanged: if (selected) scroll.reveal(hit, false)
-                onClicked: side.pick(modelData)
-                SideLabel {
-                    glyph: side.glyphOf(hit.modelData.page)
-                    text: hit.modelData.title
-                    sub: hit.pageItself ? "" : hit.modelData.page_name
-                    strong: hit.selected
+                Repeater {
+                    model: side.sections
+                    Column {
+                        id: entry
+                        required property var modelData
+                        required property int index
+                        readonly property bool chosen: modelData.key === side.current
+                        readonly property int before: side.listedBefore(index)
+                        width: scroll.width
+                        visible: !side.searching && side.listed.includes(modelData.key)
+                        onChosenChanged: if (chosen) scroll.reveal(entry, true)
+                        Header {
+                            visible: entry.before < 0 || side.sections[entry.before].heading !== entry.modelData.heading
+                            first: entry.before < 0
+                            text: entry.modelData.heading
+                        }
+                        ListRow {
+                            id: row
+                            Accessible.name: entry.modelData.name
+                            padX: Tokens.pad
+                            selected: entry.chosen
+                            onClicked: side.picked(entry.modelData.key)
+                            SideLabel {
+                                glyph: entry.modelData.glyph
+                                text: entry.modelData.name
+                                strong: row.selected
+                            }
+                        }
+                    }
+                }
+                Repeater {
+                    model: side.searching ? side.results : []
+                    ListRow {
+                        id: hit
+                        required property var modelData
+                        required property int index
+                        readonly property bool pageItself: !modelData.row
+                        Accessible.name: pageItself ? modelData.title : `${modelData.title}, ${modelData.page_name}`
+                        padX: Tokens.pad
+                        selected: index === side.cursor
+                        onSelectedChanged: if (selected) scroll.reveal(hit, false)
+                        onActiveFocusChanged: if (activeFocus) side.cursor = index
+                        onClicked: side.pick(modelData)
+                        SideLabel {
+                            glyph: side.glyphOf(hit.modelData.page)
+                            text: hit.modelData.title
+                            sub: hit.pageItself ? "" : hit.modelData.page_name
+                            strong: hit.selected
+                        }
+                    }
                 }
             }
         }

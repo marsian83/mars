@@ -54,8 +54,6 @@ SettingsRow {
             }
             Switch {
                 anchors.verticalCenter: parent.verticalCenter
-                activeFocusOnTab: true
-                Accessible.name: row.title
                 checked: row.on
                 act: (on, done) => row.act({ night: on }, done)
             }

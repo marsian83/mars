@@ -22,6 +22,11 @@ Nudge {
 
     pressed: tap.pressed
     activeFocusOnTab: true
+    Accessible.role: Accessible.RadioButton
+    Accessible.name: swatch.labelled ? swatch.text : swatch.tip
+    Accessible.checkable: true
+    Accessible.checked: swatch.chosen
+    Accessible.onPressAction: swatch.picked()
     Keys.onPressed: event => {
         if (ListKeys.activates(event)) {
             event.accepted = true

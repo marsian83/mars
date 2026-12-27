@@ -12,7 +12,7 @@ RowGroup {
     readonly property real rowWidth: width - 2 * Tokens.pad
 
     onMoved: row => {
-        if (!side.holds(scroll, row))
+        if (!ListKeys.holds(scroll, row))
             return
         scroll.reveal(row, false)
     }

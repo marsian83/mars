@@ -9,7 +9,6 @@ SettingsRow {
 
     nested: rows.nested
     nestedInset: rows.nestedInset
-    focusable: true
     title: "Run with"
     sub: restarting.shown ? "Restarting Steam"
        : game?.pinned !== null ? "Only for this game"

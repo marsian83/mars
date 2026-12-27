@@ -11,12 +11,19 @@ Item {
 
     implicitWidth: 2 * (Tokens.switchKnob + 2 * knobInset)
     implicitHeight: Tokens.switchKnob + 2 * knobInset
+    activeFocusOnTab: true
     Accessible.role: Accessible.CheckBox
+    Accessible.name: RowAround.titleOf(sw)
     Accessible.checkable: true
     Accessible.checked: sw.shownOn
     Accessible.onToggleAction: sw.flip(!sw.shownOn)
     Accessible.onPressAction: sw.flip(!sw.shownOn)
-    Keys.onSpacePressed: sw.flip(!sw.shownOn)
+    Keys.onPressed: event => {
+        if (!RowAround.activates(sw, event))
+            return
+        event.accepted = true
+        sw.flip(!sw.shownOn)
+    }
     opacity: enabled ? 1 : 0.5
     layer.enabled: !enabled
     PixelSnap.active: layer.enabled

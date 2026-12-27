@@ -10,9 +10,16 @@ FocusScope {
     property var catalog: []
     property bool fetched: false
     property int loads: 0
+    property int cursor: -1
     readonly property string query: search.text.trim().toLowerCase()
     readonly property var offered: catalog.filter(app => picker.matches(app))
     signal picked(var app)
+
+    onOfferedChanged: cursor = -1
+    function step(by: int): void {
+        cursor = Math.max(0, Math.min(offered.length - 1, cursor + by))
+        offeredList.reveal(cursor)
+    }
 
     function matches(app: var): bool {
         return query === "" || app.name.toLowerCase().includes(query) || app.id.toLowerCase().includes(query)
@@ -50,7 +57,14 @@ FocusScope {
             placeholder: "Search apps"
             onAccepted: {
                 if (picker.offered.length > 0)
-                    picker.picked(picker.offered[0])
+                    picker.picked(picker.offered[Math.max(0, picker.cursor)])
+            }
+            onKeyPressed: event => {
+                const by = event.key === Qt.Key_Down ? 1 : event.key === Qt.Key_Up ? -1 : 0
+                if (by === 0 || picker.offered.length === 0)
+                    return
+                event.accepted = true
+                picker.step(by)
             }
         }
         ScrollList {
@@ -61,6 +75,9 @@ FocusScope {
             delegate: PickRow {
                 id: appRow
                 required property var modelData
+                required property int index
+                Accessible.name: appRow.modelData.name
+                held: appRow.index === picker.cursor
                 width: offeredList.width - offeredList.indicatorRoom
                 selected: appRow.modelData.id === picker.chosen
                 lead: appRow.modelData.icon ? ({ icons: [appRow.modelData.icon] }) : ({ glyph: Tokens.glyphApps })

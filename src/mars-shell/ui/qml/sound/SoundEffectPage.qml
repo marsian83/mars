@@ -236,6 +236,7 @@ Page {
                     text: page.names.bandNames[split.index]
                     trail: Component {
                         Switch {
+                            Accessible.name: page.names.bandNames[split.index]
                             checked: !!split.values && split.values.on
                             act: (on, done) => page.panel.editEffects("audio.effects.set", { path: `${page.at}/bands/${split.index}/on`, value: on }, done)
                         }

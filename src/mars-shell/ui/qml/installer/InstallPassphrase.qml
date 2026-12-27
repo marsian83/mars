@@ -59,7 +59,6 @@ InstallStep {
                 id: sameLine
                 title: InstallerWords.passphrase.same
                 sub: InstallerWords.passphrase.sameSub
-                focusable: true
                 key: "same"
                 values: ({ same: page.flow.samePass })
                 act: (change, done) => {

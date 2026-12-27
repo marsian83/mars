@@ -54,6 +54,23 @@ Item {
             radius: Tokens.control
             color: backHover.hovered ? Theme.alpha(Theme.fg, Tokens.hoverBare) : Theme.alpha(Theme.fg, 0)
             Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: `Back to ${backLabel.text}`
+            Accessible.onPressAction: page.pages.stepBack()
+            Keys.enabled: navbar.visible
+            Keys.onPressed: event => {
+                if (ListKeys.activates(event)) {
+                    event.accepted = true
+                    page.pages.stepBack()
+                }
+            }
+            FocusRing {
+                parent: navbar
+                visible: backButton.activeFocus
+                around: backButton
+                cornerRadius: backButton.radius
+            }
             Row {
                 id: backRow
                 x: 4

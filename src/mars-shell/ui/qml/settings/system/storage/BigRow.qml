@@ -23,7 +23,6 @@ SettingsRow {
     subNum: true
     spokenTrail: words.size(told.bytes, told.known)
     clickable: opens || leaves
-    focusable: clickable
     chevron: leaves
     tip: leaves ? "Open in Files" : ""
     expanded: opens && accordion.opened === key

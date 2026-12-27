@@ -76,6 +76,5 @@ About and Play are in `../CONTEXT.md`, About's Update History below.
     keeps its size.
   - Remove (`StorageRemoval`) asks core for the row and shows `storage.removing`; only the Trash asks first, with the same words as in Files, and
     empties home's Trash alone, as that is the size the row shows. App downloads ask for the password; what the helper refuses the row says in words (`whyFailed`).
-  - When a row with the keyboard's focus goes, the next safe row's button gets it.
   - `storage.inside/ID` is followed for an open row and for the rows under Worth a look, whose dates and paths come from it.
   - Rows open in place where core has something to list, or go to Files (›) where core gave a folder.

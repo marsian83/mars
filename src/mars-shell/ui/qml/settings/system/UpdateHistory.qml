@@ -71,6 +71,7 @@ WindowDialog {
         width: parent.width
         visible: sheet.history.points.length > 0
         maxHeight: Tokens.updateHistoryListMost
+        followsFocus: sheet.isOpen
         SettingsGroup {
             width: list.width - list.indicatorRoom
             Repeater {

@@ -119,20 +119,13 @@ SettingsRow {
     subTone: shownEdited ? "on" : ""
     editReplacesTitle: true
     clickable: !editing
-    activeFocusOnTab: clickable
+    takesKeys: true
+    spokenTitle: `Preset: ${title}`
+    spokenRole: Accessible.ButtonMenu
     onSubjectKeyChanged: forgetSubject()
     onClicked: openMenu()
     onUndoableChanged: if (!undoable) toast.dismiss()
     onVisibleChanged: if (!visible) toast.dismiss()
-    Keys.onPressed: event => {
-        if (!clickable || !ListKeys.activates(event))
-            return
-        event.accepted = true
-        openMenu()
-    }
-    Accessible.role: Accessible.ButtonMenu
-    Accessible.name: `Preset: ${title}, ${sub}`
-    Accessible.onPressAction: if (clickable) openMenu()
 
     titleTrail: Component {
         Glyph {
@@ -144,12 +137,6 @@ SettingsRow {
     trail: editing ? namingButtons : shownEdited ? editedButtons : null
     below: problem !== "" ? problemWords : null
 
-    FocusRing {
-        visible: row.activeFocus
-        around: row.flashArea
-        cornerRadius: (row.flashArea as RoundedBox)?.topLeftRadius ?? 0
-        z: 1
-    }
     HeldPick { id: pick; inEffect: row.chosen }
     InlineEdit {
         id: nameEdit

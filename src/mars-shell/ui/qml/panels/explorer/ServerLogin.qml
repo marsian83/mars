@@ -94,6 +94,7 @@ Column {
         visible: login.asksPassword && login.ask?.remember === true
         label: "Remember"
         Segmented {
+            Accessible.name: "Remember"
             choices: login.keeps
             chosen: login.remember
             onPicked: key => login.remember = key

@@ -69,6 +69,10 @@ The Devices pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the c
 - Tiles are keyed by the thing's id (a ListModel synced on each publish, as the wallpaper rows
   are), so a publish never remakes them and a newly plugged screen arrives on its own. A carry, a
   bar carry or an aim whose screen is gone is let go.
+- Each lit screen and device in the picture is a Tab stop: Enter picks it. An arrow shows it on
+  that side of all the others (`ScreenStage.beside`, the same `Snap` as a drag); nothing reaches core until
+  Enter puts it down. Escape or leaving it takes it back.
+  The hint line says which keys work while a tile has focus (`keysWords`).
 - Where a dragged screen lands is `Snap` (src/arrangement): the prototype's rule, held to core's
   copy by `tests/snapcheck` over core's `snap.json`. The slot shows that landing while held; let
   go, the screen springs there on `ARRIVE` with the pointer's speed (as a `Reorder` drop does).

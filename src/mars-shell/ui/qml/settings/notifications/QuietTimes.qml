@@ -26,8 +26,6 @@ Column {
     Topic { id: gameTopic; name: "gamemode" }
     Topic { id: arrangementTopic; name: "arrangement" }
 
-    component WhileRow: SwitchRow { focusable: true }
-
     Header { text: "Quiet times" }
     SettingsGroup {
         SettingsRow {
@@ -36,8 +34,6 @@ Column {
             sub: !times.dnd ? "" : `${times.untilTime !== "" ? `Until ${times.untilTime}` : "Until you turn it off"}. No pop-ups or sounds.`
             trail: Component {
                 Switch {
-                    activeFocusOnTab: true
-                    Accessible.name: "Do Not Disturb"
                     checked: times.dnd
                     act: (on, done) => times.setDnd(on, "morning", done)
                 }
@@ -56,21 +52,21 @@ Column {
             menu: times.menu
             act: (change, done) => times.page.run("notify.choose", change, done)
         }
-        WhileRow {
+        SwitchRow {
             objectName: "notifications.game"
             title: "While you play a game"
             key: "hold_notifications"
             values: gameTopic.data.choices ?? ({})
             act: (change, done) => times.page.run("gamemode.set", change, done)
         }
-        WhileRow {
+        SwitchRow {
             objectName: "notifications.sharing"
             title: "While you share your screen"
             key: "while_sharing"
             values: times.notify
             act: (change, done) => times.page.run("notify.choose", change, done)
         }
-        WhileRow {
+        SwitchRow {
             objectName: "notifications.mirroring"
             title: "While you mirror your screen"
             key: "quiet_while_mirroring"

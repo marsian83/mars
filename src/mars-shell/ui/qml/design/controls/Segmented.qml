@@ -8,7 +8,6 @@ Item {
     property var chosen: null
     property var act: null
     property bool onStage: false
-    property bool focusable: false
     property int cursor: -1
     property Component face: null
     signal picked(var key)
@@ -27,12 +26,13 @@ Item {
     readonly property Item underCursor: cursor >= 0 ? buttons.itemAt(cursor) : null
     readonly property bool mapped: visible && Window.window !== null && Window.window.visible
 
-    activeFocusOnTab: focusable
+    activeFocusOnTab: true
     onActiveFocusChanged: cursor = activeFocus ? Math.max(0, chosenIndex) : -1
     Accessible.role: Accessible.Grouping
+    Accessible.name: RowAround.titleOf(segmented)
     Keys.onPressed: event => {
         const step = event.key === Qt.Key_Right ? 1 : event.key === Qt.Key_Left ? -1 : 0
-        if (step === 0 && !ListKeys.activates(event))
+        if (step === 0 && !RowAround.activates(segmented, event))
             return
         event.accepted = true
         if (step !== 0)

@@ -61,13 +61,11 @@ SettingsRow {
     sub: stage !== "" ? stage : standing.words
     subTone: stage !== "" ? "" : standing.tone
     clickable: true
-    focusable: true
     expanded: accordion.opened === extensionId
     onClicked: accordion.toggle(row, extensionId)
     trail: Component {
         Switch {
             objectName: row.objectName + ".switch"
-            activeFocusOnTab: true
             Accessible.name: standing.name
             checked: standing.on
             act: (on, done) => row.setOn(on, done)

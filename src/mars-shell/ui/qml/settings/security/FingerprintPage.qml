@@ -57,6 +57,7 @@ SettingsPage {
         showFailure("", "")
         renamingSlot = row.key
         renameEdit.row = row
+        renameEdit.byKeys = fingerprintPage.byKeys
         renameEdit.begin(row.name)
     }
     function rename(text: string): var {
@@ -117,10 +118,15 @@ SettingsPage {
 
     InlineEdit {
         id: renameEdit
+        property bool byKeys: false
         textAlign: 0
         maxLength: Tokens.fingerprintNameMost
         commit: text => fingerprintPage.rename(text)
-        onDone: fingerprintPage.forgetNameFailure()
+        onDone: {
+            fingerprintPage.forgetNameFailure()
+            if (renameEdit.byKeys && !renameEdit.wasLeft)
+                renameEdit.row?.takeKeys()
+        }
     }
 
     SlideStack {

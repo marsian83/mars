@@ -17,6 +17,11 @@ Nudge {
 
     pressed: tap.pressed
     activeFocusOnTab: true
+    Accessible.role: Accessible.RadioButton
+    Accessible.name: (card.nameLine as Txt)?.text ?? ""
+    Accessible.checkable: true
+    Accessible.checked: card.chosen
+    Accessible.onPressAction: card.picked()
     Keys.onPressed: event => {
         if (ListKeys.activates(event)) {
             event.accepted = true

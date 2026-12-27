@@ -37,7 +37,6 @@ SettingsRow {
     title: shownName
     sub: admin ? `Administrator · ${lastSignIn}` : lastSignIn
     clickable: true
-    focusable: true
     expanded: accordion.opened === key
     onClicked: accordion.toggle(row, key)
     detail: Component {
@@ -48,7 +47,6 @@ SettingsRow {
                 sub: row.canManage ? "Can add people and change the whole system" : "Only an administrator can change this"
                 trail: Component {
                     Switch {
-                        activeFocusOnTab: true
                         enabled: row.canManage
                         checked: row.admin
                         act: (on, done) => row.adminAsked(on, done)
@@ -62,7 +60,6 @@ SettingsRow {
                 sub: "If they forgot the old one"
                 visible: row.canManage
                 clickable: true
-                focusable: true
                 onClicked: row.passwordAsked()
             }
             SettingsRow {
@@ -72,7 +69,6 @@ SettingsRow {
                 destructive: true
                 visible: row.canManage
                 clickable: true
-                focusable: true
                 onClicked: row.removeAsked()
             }
         }

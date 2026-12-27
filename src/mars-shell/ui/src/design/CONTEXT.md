@@ -170,6 +170,23 @@ off.
 One-shot motion that picks animate-or-jump keeps the plain `visible` check: a window isn't
 exposed until its first configure, and a late frame callback would make it jump.
 
+## KeyDriven
+
+`KeyDriven { window }` is `on` once a key that moves or presses things is used (Tab; arrows, Enter and
+Space outside a text field) until the next pointer press, wheel or touch. Typing changes nothing.
+Scrolling to what has focus and moving focus for somebody hang on it (`SettingsPage.byKeys`), so
+somebody using the mouse never sees either. It filters the window's events, so each Settings page
+gives it a window only while the page is visible.
+
+It hands the window a Tab press itself and tells `tabbed(from, step)` when that is done, before anything is
+drawn. Moving focus on from a handler of the focus change instead goes wrong: Qt is still giving focus to
+the scopes around the item then, and takes it back from an item outside them.
+
+## TabFence
+
+`TabFence.active` on an item keeps Tab going round inside it and lets Tab from outside pass it by. It is
+Qt's own flag (`QQuickItemPrivate::isTabFence`, what a modal `Popup` uses), which QML can't reach.
+
 ## RoundedBox
 
 A `Rectangle` with radius draws circular corners; `RoundedBox` draws the superellipse every card

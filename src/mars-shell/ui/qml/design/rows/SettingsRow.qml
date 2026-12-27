@@ -26,7 +26,6 @@ Item {
     property var pickChosen
     property string size: ""
     property bool clickable: false
-    property bool focusable: false
     property bool pending: false
     property bool busy: false
     property bool held: false
@@ -36,7 +35,11 @@ Item {
     property bool revealed: false
     property Component extra: null
     property Component trail: null
+    property bool takesKeys: roomy
+    property string spokenTitle: title
     property string spokenTrail
+    property int spokenRole: choice ? Accessible.RadioButton : pickable ? Accessible.ButtonMenu : Accessible.Button
+    property bool spokenChosen: check
     property Component leadControl: null
     property Component subLead: null
     property Component subTrail: null
@@ -150,14 +153,22 @@ Item {
     }
 
     Loader {
+        id: keysLoader
         y: row.sep
         width: row.width
         height: row.bodyHeight
-        active: row.focusable && (row.clickable || row.pickable)
+        active: row.takesKeys && (row.clickable || row.pickable)
         sourceComponent: RowKeys {
             around: ground
-            label: [row.title, row.sub, row.spokenTrail].filter(words => words !== "").join(", ")
-            onActivated: row.activate()
+            label: [row.spokenTitle, row.shownValue, row.sub, row.spokenTrail].filter(words => words !== "").join(", ")
+            role: row.spokenRole
+            chosen: row.spokenChosen
+            folds: row.detail !== null && row.detailChevron
+            unfolded: row.expanded
+            onActivated: {
+                row.clickedX = row.width / 2
+                row.activate()
+            }
         }
     }
 
@@ -270,6 +281,11 @@ Item {
             sourceComponent: row.detail
             opacity: height > 0 ? Tokens.unit(detailBox.implicitHeight / height) : 0
         }
+    }
+    function takeKeys(): bool {
+        const keys = keysLoader.item as Item
+        keys?.forceActiveFocus(Qt.TabFocusReason)
+        return keys !== null
     }
     function activate(): void {
         if (pickable)

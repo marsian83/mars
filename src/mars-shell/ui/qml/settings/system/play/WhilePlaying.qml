@@ -11,7 +11,6 @@ Column {
     width: parent ? parent.width : implicitWidth
 
     component ChoiceSwitch: SwitchRow {
-        focusable: true
         values: switches.choices
         act: (change, done) => switches.page.run("gamemode.set", change, done)
     }

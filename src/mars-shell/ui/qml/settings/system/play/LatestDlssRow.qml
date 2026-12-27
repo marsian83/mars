@@ -15,8 +15,6 @@ SettingsRow {
     enabled: !rows.onLinux
     trail: Component {
         Switch {
-            activeFocusOnTab: true
-            Accessible.name: "Latest DLSS"
             checked: row.rows.picture.latest_dlss
             act: (on, done) => row.rows.changes.choose(row.rows.game, "latest_dlss", on, done)
         }

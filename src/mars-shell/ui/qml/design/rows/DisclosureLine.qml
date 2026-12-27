@@ -12,6 +12,11 @@ Item {
     implicitWidth: (line.glyph !== "" ? lead.implicitWidth + words.spacing : 0) + label.implicitWidth + words.spacing + chevron.width
     implicitHeight: words.implicitHeight
     activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: line.text
+    Accessible.expandable: true
+    Accessible.expanded: line.open
+    Accessible.onPressAction: line.toggled()
     Keys.onPressed: event => {
         if (ListKeys.activates(event)) {
             event.accepted = true

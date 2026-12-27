@@ -122,11 +122,15 @@ Item {
         if (_marked) _marked.held = false
         _marked = null
         held = null
-        if (hadKeys && returnTo)
+        if (hadKeys && returnTo?.visible)
             returnTo.forceActiveFocus()
+        else if (hadKeys)
+            ListKeys.letGo(overlay)
         closed()
         settle(false)
     }
+
+    onVisibleChanged: if (!visible && open) leave()
 
     function _said(choice: var): bool {
         return choice === null || choice.indexOf("heading") >= 2
@@ -238,6 +242,14 @@ Item {
         FocusScope {
             id: card
             objectName: "menu.card"
+            function step(d: int): void {
+                if (menu.choices.length > 0) {
+                    column.move(d)
+                    return
+                }
+                const from = ListKeys.holds(card, card.Window.activeFocusItem) ? card.Window.activeFocusItem : card
+                from.nextItemInFocusChain(d > 0)?.forceActiveFocus(d > 0 ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+            }
             readonly property real widestChoice: Array.from({ length: entries.count }, (_, i) => entries.itemAt(i)?.naturalWidth ?? 0)
                                                       .reduce((widest, choice) => Math.max(widest, choice), 0)
             readonly property real widestPart: Math.max(overPart.active ? overPart.implicitWidth : 0, menu.heading !== "" ? Math.min(headingText.implicitWidth, menu.headingMost) : 0,
@@ -257,6 +269,7 @@ Item {
             height: h
             opacity: Math.max(0, Math.min(1, alpha.value))
             enabled: !menu.leaving
+            TabFence.active: true
             Concentric.radius: Tokens.menuCorner
             Concentric.defaultRadius: Tokens.defaultMenuCorner
             Accessible.role: Accessible.PopupMenu
@@ -274,6 +287,9 @@ Item {
             Keys.onUpPressed: column.move(-1)
             Keys.onDownPressed: column.move(1)
             Keys.onReturnPressed: column.focusIndex >= 0 ? menu.chooseAt(column.focusIndex) : column.move(1)
+            Keys.onSpacePressed: column.focusIndex >= 0 ? menu.chooseAt(column.focusIndex) : column.move(1)
+            Keys.onTabPressed: step(1)
+            Keys.onBacktabPressed: step(-1)
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
                     column.focusIndex = event.key === Qt.Key_Home ? -1 : menu.choices.length

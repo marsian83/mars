@@ -30,13 +30,5 @@ SettingsRow {
         FingerprintMark { size: Tokens.printRowMark }
     }
     onClicked: askWhat(clickedX)
-    Keys.onPressed: event => {
-        if (!clickable || !ListKeys.activates(event))
-            return
-        event.accepted = true
-        askWhat(width / 2)
-    }
-    Accessible.role: Accessible.ButtonMenu
-    Accessible.name: name
-    Accessible.onPressAction: if (clickable) askWhat(width / 2)
+    spokenRole: Accessible.ButtonMenu
 }

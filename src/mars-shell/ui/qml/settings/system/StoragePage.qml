@@ -14,7 +14,7 @@ SettingsPage {
     readonly property bool folded: !allSafe && facts.safe.length > shownAtFirst + 1
     readonly property var safeShown: folded ? facts.safe.slice(0, shownAtFirst) : facts.safe
     readonly property var safeHidden: folded ? facts.safe.slice(shownAtFirst) : []
-    property var safeBefore: []
+    property bool safeWereShown: false
 
     function diskTold(disk: var): void {
         failed = disk.failed === true
@@ -28,33 +28,22 @@ SettingsPage {
         if (rowsTopic.list.length > 0)
             facts.rows = rowsTopic.list
     }
-    function hasFocus(row: Item): bool {
-        for (let item = row ? page.Window.activeFocusItem : null; item; item = item.parent)
-            if (item === row)
-                return true
-        return false
-    }
     function showAllSafe(): void {
         const first = safeHidden[0]
-        const byKeyboard = hasFocus(moreRow)
         allSafe = true
-        if (byKeyboard)
+        if (byKeys)
             Qt.callLater(() => (safeGroup.rowOf(first) as SafeRow)?.takeFocus())
     }
-    function keepFocus(shown: var): void {
-        const at = safeBefore.findIndex(key => !shown.includes(key) && hasFocus(safeGroup.rowOf(key)))
-        const next = safeBefore.slice(at + 1).concat(safeBefore.slice(0, at).reverse()).find(key => shown.includes(key))
-        if (at >= 0 && next)
-            Qt.callLater(() => (safeGroup.rowOf(next) as SafeRow)?.takeFocus())
-        if (safeBefore.length > 0)
+    function safeRowsMoved(): void {
+        if (safeWereShown)
             removal.rowsMoved()
-        safeBefore = shown
+        safeWereShown = safeShown.length > 0
     }
     function tryAgain(): void {
         run("storage.count", {}, null)
     }
 
-    onSafeShownChanged: keepFocus(safeShown)
+    onSafeShownChanged: safeRowsMoved()
     onSeenChanged: if (!seen) removal.trashTrouble = ""
     aside: ConfirmDialog { id: asking; objectName: "storage.ask" }
     listShown: facts.known || failed
@@ -141,14 +130,12 @@ SettingsPage {
             }
         }
         SettingsRow {
-            id: moreRow
             objectName: "storage.more"
             visible: page.folded
             size: "tall"
             title: `${page.safeHidden.length} more`
             sub: page.safeHidden.map(id => words.title(facts.row(id))).join(", ")
             clickable: true
-            focusable: true
             chevron: true
             onClicked: page.showAllSafe()
         }

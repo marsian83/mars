@@ -23,7 +23,6 @@ SettingsRow {
     visible: game !== null
     title: game?.name ?? ""
     sub: game === null ? "" : facts.summary(game)
-    focusable: true
     clickable: true
     expanded: game !== null && accordion.opened === game.id
     onClicked: accordion.toggle(row, game.id)

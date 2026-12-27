@@ -71,7 +71,6 @@ Column {
         SettingsRow {
             visible: list.many && !list.all
             title: `Show All ${Format.number(list.facts.games.length)} Games`
-            focusable: true
             clickable: true
             onClicked: list.showAll()
         }

@@ -90,7 +90,7 @@ The Security pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the 
   the edit ends.
   The banner is about the last action only: leaving the page, starting an add, a rename or a
   remove clears it.
-- A print's row opens a Menu at the click (design/CONTEXT.md, `clickedX`): Rename (`InlineEdit` on the row, Enter saves, Escape cancels; no
+- A print's row opens a Menu at the click, or at its middle from the keyboard (design/CONTEXT.md, `clickedX`): Rename (`InlineEdit` on the row, Enter saves, Escape cancels; no
   password, nothing reaches fprintd) and Remove… (asked again in the Menu's own nested heading).
   The row spins while core lists its slot in `removing`. While anything is being removed, core
   refuses other removes, renames and adds, so rows, "Add a fingerprint" and Remove all

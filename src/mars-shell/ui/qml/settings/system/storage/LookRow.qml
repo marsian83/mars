@@ -22,7 +22,6 @@ SettingsRow {
     subNum: true
     spokenTrail: words.size(told.bytes, told.known)
     clickable: explained
-    focusable: explained
     expanded: explained && accordion.opened === key
     onClicked: accordion.toggle(row, key)
     extra: Component {

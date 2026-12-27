@@ -3,6 +3,7 @@ import QtQuick
 
 Item {
     id: volume
+    property string name
     property string glyph
     property bool muted: false
     property real amount: 0
@@ -29,6 +30,7 @@ Item {
     }
     RowSlider {
         objectName: volume.objectName + ".slider"
+        Accessible.name: volume.name
         x: Tokens.textIndent
         width: valueText.x - Tokens.markGap - x
         anchors.verticalCenter: parent.verticalCenter

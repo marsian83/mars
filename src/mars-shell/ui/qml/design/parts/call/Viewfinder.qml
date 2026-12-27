@@ -121,6 +121,7 @@ FocusScope {
                     current: !viewfinder.recording
                     Segmented {
                         id: modes
+                        Accessible.name: "Camera mode"
                         anchors.fill: parent
                         onStage: true
                         choices: [{ key: "photo", name: "Photo" }, { key: "video", name: "Video" }]

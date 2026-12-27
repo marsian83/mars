@@ -14,6 +14,12 @@ Item {
     width: parent ? parent.width : implicitWidth
     implicitHeight: Tokens.headerAbove + tall
     activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: fold.text
+    Accessible.description: fold.trail
+    Accessible.expandable: true
+    Accessible.expanded: fold.open
+    Accessible.onPressAction: fold.toggled()
     Keys.onPressed: event => {
         if (ListKeys.activates(event)) {
             event.accepted = true

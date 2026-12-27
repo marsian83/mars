@@ -72,6 +72,7 @@ WindowDialog {
         onAccepted: dialog.submit()
     }
     Segmented {
+        Accessible.name: "Protocol"
         objectName: "firewall.allow.protocol"
         enabled: !dialog.sending
         choices: dialog.protocols

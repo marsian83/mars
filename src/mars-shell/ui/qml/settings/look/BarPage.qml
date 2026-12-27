@@ -62,6 +62,7 @@ SettingsPage {
         BarPlacesEditor {
             width: parent.width
             bar: page.bar
+            byKeys: page.byKeys
             run: (verb, args, then) => page.runFor("bar.places", verb, args, then)
         }
     }

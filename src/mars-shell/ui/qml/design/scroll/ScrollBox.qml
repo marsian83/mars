@@ -5,6 +5,9 @@ Elastic {
     id: box
 
     property real maxHeight: 1e6
+    property bool followsFocus: false
+    property real coveredAbove: 0
+    property real coveredBelow: 0
     property alias spacing: column.spacing
     property alias flick: scroller
     default property alias rows: column.data
@@ -24,10 +27,13 @@ Elastic {
         return top
     }
     function intoView(top: real, bottom: real, animate: bool): void { glide.intoView(top, bottom, animate) }
-    function reveal(item: Item, animate: bool): void {
+    function layOutAround(item: Item): void {
         for (let at = item; at !== null && at !== column; at = at.parent)
             (at as Column)?.forceLayout()
         column.forceLayout()
+    }
+    function reveal(item: Item, animate: bool): void {
+        layOutAround(item)
         showWhole(item, animate)
         revealing.item = item
         revealing.atEnd = false
@@ -46,6 +52,17 @@ Elastic {
     function showWhole(item: Item, animate: bool): void {
         const top = topOf(item)
         intoView(top, top + item.height, animate)
+    }
+    function showFocused(item: Item): void {
+        if (!ListKeys.holds(column, item))
+            return
+        layOutAround(item)
+        const top = topOf(item) - coveredAbove
+        const bottom = topOf(item) + item.height + coveredBelow
+        const isTall = bottom - top > scroller.height
+        const isHidden = isTall ? bottom <= viewTop || top >= viewBottom : top < viewTop || bottom > viewBottom
+        if (isHidden)
+            intoView(top - Tokens.roomyRow, isTall ? top + scroller.height - Tokens.roomyRow : bottom, false)
     }
     function followRevealed(): void {
         if (revealing.atEnd) {
@@ -90,6 +107,12 @@ Elastic {
         target: column
         enabled: revealing.running
         function onImplicitHeightChanged(): void { box.followRevealed() }
+    }
+
+    Connections {
+        target: box.Window.window
+        enabled: box.followsFocus
+        function onActiveFocusItemChanged(): void { box.showFocused(box.Window.window.activeFocusItem) }
     }
 
     Glide {

@@ -39,7 +39,17 @@ Item {
     opacity: enabled ? 1 : disabledOpacity
     layer.enabled: !enabled
     PixelSnap.active: layer.enabled
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Slider
+    Accessible.name: RowAround.titleOf(slider)
+    Accessible.onIncreaseAction: slider.moveOnce(slider.value + slider.step)
+    Accessible.onDecreaseAction: slider.moveOnce(slider.value - slider.step)
 
+    function moveOnce(wanted: real): void {
+        held = value
+        moveByHand(wanted)
+        released()
+    }
     function moveByHand(v: real): void {
         const clamped = Math.max(from, Math.min(to, v))
         const was = shown
@@ -99,9 +109,7 @@ Item {
         if (isNaN(wanted))
             return
         event.accepted = true
-        slider.held = slider.value
-        slider.moveByHand(wanted)
-        slider.released()
+        slider.moveOnce(wanted)
     }
 
     RoundedBox {

@@ -138,6 +138,7 @@ SettingsGroup {
         height: choice.height + Tokens.settingsCardPad
         Segmented {
             id: choice
+            Accessible.name: "Wallpapers"
             x: Tokens.settingsCardPad
             y: Tokens.settingsCardPad
             width: Math.min(implicitWidth, tabsRow.width - 2 * Tokens.settingsCardPad)

@@ -42,7 +42,6 @@ SettingsPage {
             sub: "Choose what plays for a new notification"
             chevron: true
             clickable: true
-            focusable: true
             onClicked: page.run("settings.open", { page: "sounds", row: "Notifications" }, null)
         }
     }

@@ -34,6 +34,7 @@ WindowDialog {
     }
 
     Segmented {
+        Accessible.name: sheet.title
         choices: sheet.shelves
         chosen: sheet.shelf
         onPicked: key => sheet.shelf = key

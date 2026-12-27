@@ -39,6 +39,7 @@ Column {
             Switch {
                 id: toggle
                 objectName: "power.switch." + sw.row.id
+                Accessible.name: sw.row.title
                 x: sw.width - width
                 y: sw.above + (sw.height - sw.above - height) / 2
                 checked: !!sw.row.on

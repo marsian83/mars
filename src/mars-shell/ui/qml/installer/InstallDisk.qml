@@ -198,7 +198,6 @@ InstallStep {
                 title: InstallerWords.disk.size
                 value: page.option?.kind === "shrink" ? InstallerWords.disk.sizeOf(Format.bytes(page.flow.marsBytes), page.option.name,
                                                                                Format.bytes(page.option.part.size_bytes - page.flow.marsBytes)) : ""
-                focusable: true
                 position: page.flow.marsBytes
                 from: page.marsLeast
                 to: page.marsMost
@@ -209,7 +208,6 @@ InstallStep {
             SwitchRow {
                 title: InstallerWords.disk.encrypt
                 sub: page.flow.encrypt ? InstallerWords.disk.encryptOn : InstallerWords.disk.encryptOff
-                focusable: true
                 key: "encrypt"
                 values: ({ encrypt: page.flow.encrypt })
                 act: (change, done) => {

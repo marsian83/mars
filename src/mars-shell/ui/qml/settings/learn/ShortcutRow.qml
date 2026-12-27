@@ -10,6 +10,8 @@ SettingsRow {
 
     title: binding.description
     clickable: true
+    takesKeys: true
+    spokenTrail: Array.from(binding.combos, combo => Array.from(combo).join(" ")).join(", ")
     chevron: true
     value: binding.state === "off" ? "Off" : binding.state === "changed" ? "Changed" : ""
     sub: binding.state === "taken" ? `${firstDefault} is used by ${binding.taken_by}` : ""

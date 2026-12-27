@@ -10,6 +10,8 @@ SettingsRow {
     property bool applying: false
 
     clickable: true
+    spokenRole: Accessible.RadioButton
+    spokenChosen: chosen
     busy: waiting.shown
     below: Component {
         CardFace {

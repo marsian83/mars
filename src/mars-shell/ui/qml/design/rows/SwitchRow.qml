@@ -10,7 +10,6 @@ SettingsRow {
 
     trail: Component {
         Switch {
-            activeFocusOnTab: row.focusable
             checked: !!row.values[row.key]
             act: (on, done) => row.act({ [row.key]: on }, done)
         }

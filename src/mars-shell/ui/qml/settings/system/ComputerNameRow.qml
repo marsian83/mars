@@ -53,6 +53,7 @@ SettingsRow {
     busy: nameEdit.waiting
     editAligned: true
     clickable: !nameEdit.editing
+    takesKeys: false
     onClicked: begin()
     trail: nameEdit.editing ? null : shownName
 

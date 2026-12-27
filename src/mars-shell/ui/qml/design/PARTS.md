@@ -229,8 +229,12 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
   are `nested` (a lead one step in, at `textIndent`); under a Group's last row the last one
   rounds to its corners. Revealed rows (the glossary's) are `revealed`: at the page's left
   edge with no divider above, so they read as one block with the row they open under.
-- `SettingsRow.focusable` makes a clickable or pickable row a Tab stop: Enter and Space do what a
-  click does, with a focus ring and a button's role for screen readers (`RowKeys`).
+- A clickable or pickable `SettingsRow` inside a `SettingsGroup` is a Tab stop: Enter and Space do what
+  a click does, with a focus ring (`RowKeys`). Screen readers hear title, value and `sub`, and a role
+  that follows the row (`spokenRole`, `spokenChosen`, `spokenTitle`). `takeKeys()` hands it focus.
+  `takesKeys` turns the stop on for a row outside a SettingsGroup, or off where the row's own button is it.
+- `ScrollBox.followsFocus` scrolls to what Tab reaches, only when it is cut off or under
+  `coveredAbove`/`coveredBelow` (a faded edge, a pinned head, the Save bar).
 - `SettingsRow.leadSize` gives a row a bigger picture (44 px, `Tokens.extensionPicture`) with the
   row grown to fit it; `leadDimmed` fades the picture alone. `ExtensionAbout` is what opens under
   such a row, in line with its words: what it is for, what it can do through Mars, its buttons
@@ -298,8 +302,10 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
 - `NameLine.org`: a Slack Connect company after the name, in tertiary ink, at most half the room.
 - `WindowDialog` (ConfirmDialog is one) sits under menus (z), so a row's
   Menu opens over it, gives the keyboard back to what had it when it closes, and closes on a press
-  outside after the press. `leading` holds what sits apart at the left of the button line (the
-  clash question's "Compare…", the rename's summary), in a row as wide as the buttons leave.
+  outside after the press. Tab goes round inside it (`TabFence`, as in a `Menu`, where it moves like the
+  arrows), so nothing behind it can be reached or pressed by key. `leading` holds what sits apart at
+  the left of the button line (the clash question's "Compare…", the rename's summary), in a row as
+  wide as the buttons leave.
   The card grows with its content and never scrolls by itself: content that can get long goes in a
   `ScrollBox` with `maxHeight: bodyMost`, the height left in the window beside the title and the
   buttons (`cardMost` is the same for the width). Both read the window's size, not the dialog's,
@@ -309,8 +315,8 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
   nothing in it can be pressed) with `heading`, `text` and an optional `demo`, loaded only while
   open. Escape or leaving the ⓘ closes it.
 - `SegmentedRow` is a row whose control is a `Segmented`: beside its words, or under them when the
-  row is narrower than `stripBesideFrom`. A `focusable` `Segmented` is one Tab stop: left and right move
-  a ring over its choices, Space or Enter picks, so nothing is chosen on the way past.
+  row is narrower than `stripBesideFrom`. A `Segmented` is one Tab stop: left and right move
+  a ring over its choices, Space picks (Enter too on a Settings page, `RowAround.activates`), so nothing is chosen on the way past.
 - `SettingsRow.leadSize` widens a lead and the row with it, `leadTall` makes room for one taller than
   it is wide; `nestedInset` is where `nested` rows
   start, for rows opened under a wider lead.

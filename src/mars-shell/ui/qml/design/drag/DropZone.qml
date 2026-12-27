@@ -15,6 +15,17 @@ Item {
     readonly property real padY: 24
 
     implicitHeight: bare ? 0 : column.implicitHeight + 2 * padY
+    activeFocusOnTab: !bare
+    Accessible.role: Accessible.Button
+    Accessible.name: zone.text
+    Accessible.ignored: zone.bare
+    Accessible.onPressAction: zone.clicked()
+    Keys.onPressed: event => {
+        if (zone.bare || !ListKeys.activates(event))
+            return
+        event.accepted = true
+        zone.clicked()
+    }
 
     RoundedBox {
         id: ground
@@ -29,6 +40,11 @@ Item {
         visible: !zone.bare
         radius: ground.radius
         color: zone.lit ? Theme.accent : Theme.alpha(Theme.fg, restAlpha)
+    }
+    FocusRing {
+        visible: zone.activeFocus
+        around: ground
+        cornerRadius: ground.radius
     }
     Column {
         id: column

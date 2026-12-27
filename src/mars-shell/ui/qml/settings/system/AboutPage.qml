@@ -89,7 +89,6 @@ SettingsPage {
             title: "Update History…"
             sub: "See past updates, or undo one"
             clickable: true
-            focusable: true
             onClicked: historySheet.show()
         }
     }
@@ -113,7 +112,6 @@ SettingsPage {
             sub: "Mars collects the details. You check them before anything is sent."
             subLines: 2
             clickable: true
-            focusable: true
             onClicked: report.begin()
         }
     }

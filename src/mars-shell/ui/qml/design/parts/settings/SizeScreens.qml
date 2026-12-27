@@ -8,6 +8,7 @@ Item {
     required property var sizes
     required property int chosen
     required property int best
+    property int cursor: -1
     signal picked(int index)
 
     readonly property real screenHeight: Math.round(Tokens.sizeScreen / Tokens.wallpaperAspect)
@@ -29,8 +30,25 @@ Item {
             return "Larger text"
         return index === sizes.length - 1 ? "More space" : ""
     }
+    function spoken(index: int): string {
+        return [named(index), `${sizes[index].width} × ${sizes[index].height}`].filter(words => words !== "").join(", ")
+    }
 
     implicitHeight: row.implicitHeight
+    activeFocusOnTab: true
+    onActiveFocusChanged: cursor = activeFocus ? chosen : -1
+    Accessible.role: Accessible.Grouping
+    Accessible.name: RowAround.titleOf(screens)
+    Keys.onPressed: event => {
+        const step = event.key === Qt.Key_Right ? 1 : event.key === Qt.Key_Left ? -1 : 0
+        if (step === 0 && !RowAround.activates(screens, event))
+            return
+        event.accepted = true
+        if (step !== 0)
+            cursor = Math.max(0, Math.min(sizes.length - 1, cursor + step))
+        else if (cursor !== chosen)
+            picked(cursor)
+    }
 
     Row {
         id: row
@@ -47,6 +65,11 @@ Item {
                     id: face
                     width: Tokens.sizeScreen
                     height: screens.screenHeight
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: screens.spoken(choice.index)
+                    Accessible.checkable: true
+                    Accessible.checked: choice.index === screens.chosen
+                    Accessible.onPressAction: screens.picked(choice.index)
                     WallpaperPicture {
                         anchors.fill: parent
                         wallpaper: screens.wallpaper
@@ -89,6 +112,7 @@ Item {
                         corner: Tokens.small
                         chosen: choice.index === screens.chosen
                         hovered: hover.hovered
+                        aimed: choice.index === screens.cursor
                     }
                     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {

@@ -63,7 +63,6 @@ Column {
             visible: now.game !== null
             title: "More for this game"
             sub: "These change the next time it starts"
-            focusable: true
             clickable: true
             expanded: now.accordion.opened === now.playing.id
             onClicked: now.accordion.toggle(more, now.playing.id)

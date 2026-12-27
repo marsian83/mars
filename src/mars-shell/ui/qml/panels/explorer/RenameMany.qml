@@ -251,6 +251,7 @@ WindowDialog {
         width: parent.width
         label: "Case"
         Segmented {
+            Accessible.name: "Case"
             choices: renaming.cases
             chosen: renaming.caseStyle
             onPicked: key => renaming.setCase(key)
@@ -260,6 +261,7 @@ WindowDialog {
         width: parent.width
         label: "Change"
         Segmented {
+            Accessible.name: "Change"
             choices: renaming.changes
             chosen: renaming.change
             onPicked: key => renaming.setChange(key)
@@ -272,6 +274,7 @@ WindowDialog {
             spacing: Tokens.gap
             Switch {
                 anchors.verticalCenter: parent.verticalCenter
+                Accessible.name: "Also rename what’s inside folders"
                 checked: renaming.inside
                 onToggled: on => renaming.setInside(on)
             }

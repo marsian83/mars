@@ -80,7 +80,6 @@ SettingsPage {
             objectName: "users.password"
             title: "Change password…"
             clickable: true
-            focusable: true
             onClicked: passwordDialog.ask()
         }
     }
@@ -107,7 +106,6 @@ SettingsPage {
             titleColor: Theme.accent
             enabled: page.amAdmin
             clickable: true
-            focusable: true
             onClicked: addDialog.ask()
         }
     }

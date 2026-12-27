@@ -108,6 +108,7 @@ ComposeStrip {
             height: Math.max(several.height, sendButton.height) + Tokens.pad
             Switch {
                 id: several
+                Accessible.name: "Several answers"
                 onToggled: on => checked = on
                 anchors.bottom: parent.bottom
             }

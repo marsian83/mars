@@ -22,6 +22,9 @@ Item {
     readonly property bool moving: held || thrown || landed
     readonly property bool follows: !isDevice && thing.use === "mirror" && stage.mainSpot !== null && stage.mainSpot !== spot
     property bool landed: false
+    property bool stepping: false
+    property int moves: 0
+    readonly property string keysWords: !movable ? "" : stepping ? "Enter to place it, Esc to undo" : "Arrow keys move it"
     property point landing
     property bool thrown: false
     property bool placedOnce: false
@@ -47,16 +50,74 @@ Item {
             return
         thrown = true
         if (at.x !== thing.x || at.y !== thing.y) {
-            landing = at
-            landed = true
-            stage.placed(thing.id, at, () => spot.landed = false)
+            sendTo(at)
         }
         px.speed = speed.x
         py.speed = speed.y
     }
+    function step(across: int, down: int): void {
+        const at = stage.beside(thingId, landed ? landing : Qt.point(thing.x, thing.y), across, down)
+        if (at.x === thing.x && at.y === thing.y) {
+            takeBack()
+            return
+        }
+        ++moves
+        landing = at
+        landed = true
+        stepping = true
+    }
+    function putDown(): void {
+        stepping = false
+        sendTo(landing)
+    }
+    function sendTo(at: point): void {
+        const move = ++moves
+        landing = at
+        landed = true
+        stage.placed(thingId, at, () => {
+            if (move === spot.moves)
+                spot.landed = false
+        })
+    }
+    function takeBack(): void {
+        if (!stepping)
+            return
+        stepping = false
+        landed = false
+    }
     function restIfStill(): void {
         if (!px.running && !py.running)
             thrown = false
+    }
+
+    activeFocusOnTab: isLit
+    Accessible.role: Accessible.RadioButton
+    Accessible.name: thing.label
+    Accessible.description: keysWords
+    Accessible.checkable: true
+    Accessible.checked: stage.picked === thingId
+    Accessible.onPressAction: stage.chose(thingId)
+    Keys.onPressed: event => {
+        const across = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : 0
+        const down = event.key === Qt.Key_Up ? -1 : event.key === Qt.Key_Down ? 1 : 0
+        if (ListKeys.activates(event))
+            stepping ? putDown() : stage.chose(thingId)
+        else if (movable && !carry.pressed && (across !== 0 || down !== 0))
+            step(across, down)
+        else if (stepping && event.key === Qt.Key_Escape)
+            takeBack()
+        else
+            return
+        event.accepted = true
+    }
+    onActiveFocusChanged: {
+        if (activeFocus) {
+            stage.keyed = spot
+            return
+        }
+        takeBack()
+        if (stage.keyed === spot)
+            stage.keyed = null
     }
 
     x: place.x
@@ -123,7 +184,7 @@ Item {
         name: spot.thing.use === "mirror" ? "" : spot.thing.label
         barShare: spot.isMain ? Tokens.barHeight / spot.thing.height : 0
         chosen: spot.stage.lit > 1 && spot.stage.picked === spot.thingId
-        aimed: spot.stage.aimed === spot.thingId
+        aimed: spot.activeFocus || spot.stage.aimed === spot.thingId
         lifted: spot.held
         dimmed: spot.thing.use === "mirror"
         shown: spot.isLit
@@ -149,6 +210,7 @@ Item {
         preventStealing: true
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
         onPressed: mouse => {
+            spot.stage.keyed?.takeBack()
             spot.stage.chose(spot.thingId)
             if (!spot.movable)
                 return

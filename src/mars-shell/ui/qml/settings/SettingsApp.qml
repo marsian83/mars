@@ -93,7 +93,14 @@ AppWindow {
             return
         if (trying)
             revert()
+        const carriesKeys = shownPage?.byKeys && shownPage.activeFocus
         current = key
+        if (carriesKeys)
+            Qt.callLater(app.landKeys)
+    }
+
+    function landKeys(): void {
+        shownPage?.landKeys()
     }
 
     Topic { id: themeTopic; name: "theme" }
@@ -298,15 +305,6 @@ AppWindow {
             x: side.width
             width: parent.width - x
             height: parent.height
-            SaveBar {
-                z: 1
-                x: (parent.width - width) / 2
-                y: parent.height - height - Tokens.saveBarBelow
-                shown: app.trying
-                busy: app.saving
-                onSaved: app.save()
-                onCancelled: app.revert()
-            }
             Repeater {
                 model: app.sections
                 Fade {
@@ -348,6 +346,15 @@ AppWindow {
                         }
                     }
                 }
+            }
+            SaveBar {
+                z: 1
+                x: (parent.width - width) / 2
+                y: parent.height - height - Tokens.saveBarBelow
+                shown: app.trying
+                busy: app.saving
+                onSaved: app.save()
+                onCancelled: app.revert()
             }
         }
     }

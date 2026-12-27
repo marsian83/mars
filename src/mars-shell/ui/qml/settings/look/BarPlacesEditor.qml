@@ -6,6 +6,7 @@ Item {
 
     required property var bar
     required property var run
+    required property bool byKeys
     readonly property var places: bar.places ?? ({})
     readonly property string connector: Screen.name
     readonly property real screenAspect: Screen.width / Screen.height
@@ -156,11 +157,13 @@ Item {
             placesEditor.leavers = placesEditor.leavers.filter(other => other.id !== id)
             placesEditor.layout.letGo(id, 0)
         })
-        forceActiveFocus()
+        if (!byKeys)
+            forceActiveFocus()
     }
     function putOn(id: string): void {
         ask(moves.putOn(id, expected ?? bar), null)
-        forceActiveFocus()
+        if (!byKeys)
+            forceActiveFocus()
     }
     function step(id: string, way: int): void {
         ask(moves.stepped(id, way, expected ?? bar), null)

@@ -80,6 +80,7 @@ Item {
         spacing: Tokens.pad
         Segmented {
             objectName: "inbox.calls.part"
+            Accessible.name: "Calls"
             visible: !page.searching
             choices: [{ key: "recent", name: "Recent" }, { key: "people", name: "People" }]
             chosen: page.part

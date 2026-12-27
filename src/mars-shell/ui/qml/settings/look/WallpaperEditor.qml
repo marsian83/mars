@@ -53,6 +53,7 @@ FocusScope {
                 Slider {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Tokens.strengthSlider
+                    Accessible.name: "Strength"
                     value: editor.strength
                     step: 0.05
                     onMoved: value => editor.strength = value
