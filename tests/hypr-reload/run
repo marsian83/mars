@@ -1,23 +1,33 @@
 #!/bin/bash
 # tests/hypr-reload/run: a settings file that is gone while Hyprland loads (an update takes it away
 # before it writes the new one) is loaded when it is back. A private headless Hyprland with a copy of
-# hypr/.config/hypr, and an empty home and PATH, so nothing of yours is read or started. No root.
+# hypr/.config/hypr, and an empty home and a PATH without programs of yours, so nothing of yours is read or started. No root.
+# And a plugin that is built only after its settings are there, as an update brings them, is loaded.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 RIG=$ROOT/src/hypr/plugins/shared/rig
 work=$(mktemp -d)
 settings=$work/share/mars/hypr
+plugins=$work/lib/mars/plugins
+PLUGINS=$ROOT/src/hypr/plugins
+RECORD=$work/home/.local/state/mars/copilot-key.json
 failures=0
 [ "$RIG/aqrender.so" -nt "$RIG/aqrender.c" ] || cc -shared -fPIC -O2 -o "$RIG/aqrender.so" "$RIG/aqrender.c" || exit 1
 
-mkdir -p "$work/run" "$work"/home/.config/{hypr,mars/theme} "$work/no-programs" "$(dirname "$settings")"
+for name in mars-zoom mars-copilot; do
+  make -s -C "$PLUGINS/$name" > /dev/null || { echo "FAIL $name doesn't build"; exit 1; }
+done
+
+mkdir -p "$work/run" "$work"/home/.config/{hypr,mars/theme} "$(dirname "$RECORD")" "$work/no-programs" "$(dirname "$settings")" "$plugins"
 chmod 700 "$work/run"
 cp -r "$ROOT/hypr/.config/hypr" "$settings"
-# what starts programs or loads plugins is not what this checks
+# Hyprland finds the functions a plugin hooks with these
+ln -s /usr/bin/{nm,c++filt} "$work/no-programs/"
+# what starts programs, or loads a plugin other than the two below, is not what this checks
 for name in autostart bindings/media; do : > "$settings/$name.lua"; done
 for file in "$settings"/mars-*.lua; do
-  grep -q 'plugin.load' "$file" && : > "$file"
+  [ "${file##*/}" = mars-zoom.lua ] || ! grep -qE 'plugin\.load|mars_load_plugin' "$file" || : > "$file"
 done
 echo 'return setmetatable({}, { __index = function(_, name) return name:find("rounding") and 2 or "rgb(808080)" end })' > "$work/home/.config/mars/theme/hypr.lua"
 echo "require('$settings/hyprland')" > "$work/home/.config/hypr/hyprland.lua"
@@ -25,6 +35,9 @@ echo "require('$settings/hyprland')" > "$work/home/.config/hypr/hyprland.lua"
 h() { XDG_RUNTIME_DIR=$work/run HYPRLAND_INSTANCE_SIGNATURE=$(basename "$work"/run/hypr/*/) hyprctl "$@"; }
 switches() { h eval 'error(type(mars_switch_step))' | grep -o 'nil$\|function$'; }
 errors() { h configerrors | tr -d '\n'; }
+plugin() { h plugin list | grep -o "Plugin $1" || echo none; }
+copilot_key() { h eval 'error(mars_copilot_key.choice)' | grep -oE '(dictation|right_ctrl)$'; }
+copilot_key_again() { h eval 'mars_run_again("copilot-key.lua")' > /dev/null; sleep 0.7; }
 loads() { grep -ac 'configreloaded' "$work/events"; }
 check() {
   if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', wanted '$3'"; failures=$((failures + 1)); fi
@@ -54,6 +67,25 @@ cp "$work/kept.lua" "$settings/switcher.lua"; sleep 1.2
 check "back, it is loaded" "$(errors) $(switches)" " function"
 check "with one reload" "$(($(loads) - before))" "1"
 
+check "a plugin that isn't built yet is not asked for" "$(errors) $(plugin mars-zoom)" " none"
+cp "$PLUGINS/mars-zoom/mars-zoom.so" "$plugins/"
+h reload > /dev/null; sleep 0.7
+check "built, the next reload loads it" "$(errors) $(plugin mars-zoom)" " Plugin mars-zoom"
+h reload > /dev/null; sleep 0.7
+check "and it stays" "$(plugin mars-zoom)" "Plugin mars-zoom"
+rm "$plugins/mars-zoom.so"; h reload > /dev/null; sleep 0.7
+check "taken away, it goes" "$(errors) $(plugin mars-zoom)" " none"
+
+echo '{"version":1,"device":"a-keyboard","press":[125,42,193],"holds":true,"burst_ms":2}' > "$RECORD"
+printf '[input]\ncopilot_key = "right_ctrl"\n' > "$work/home/.config/mars/settings.toml"
+copilot_key_again
+check "the Copilot key set to Right Ctrl, its plugin not built: it stays dictation's" "$(errors) $(plugin mars-copilot) $(copilot_key)" " none dictation"
+cp "$PLUGINS/mars-copilot/mars-copilot.so" "$plugins/"
+copilot_key_again
+check "built, setting the key loads it" "$(errors) $(plugin mars-copilot) $(copilot_key)" " Plugin mars-copilot right_ctrl"
+printf '[input]\ncopilot_key = "dictation"\n' > "$work/home/.config/mars/settings.toml"
+copilot_key_again
+check "back to dictation, it goes" "$(errors) $(plugin mars-copilot) $(copilot_key)" " none dictation"
 
 submap() { h submap | tr -d '\n'; }
 for how in "as it is" "with a mistake in it" "gone"; do
