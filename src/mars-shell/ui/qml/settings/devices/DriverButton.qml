@@ -8,7 +8,7 @@ ProgressButton {
     required property string device
     required property var choice
     readonly property string choiceId: choice.id ?? ""
-    readonly property bool working: changes.works(device, choiceId)
+    readonly property bool working: changes.turns && changes.works(device, choiceId)
     readonly property var job: changes.jobOf(device, choiceId)
     readonly property var actionWords: ({ use: "Use", install: "Install", remove: "Remove" })
 

@@ -19,7 +19,10 @@ Item {
     property string startedJob
     property bool dismissing: false
     property bool continuing: false
+    property bool agreed: false
+    property string phase
 
+    readonly property bool turns: ourJobRuns || phase === "runs" || (phase === "plans" && (agreed || slowPlan.shown))
     readonly property var job: jobTopic.data
     readonly property bool followed: jobTopic.ready
     readonly property bool jobEnded: ["done", "failed", "canceled"].includes(job.stage ?? "")
@@ -63,13 +66,14 @@ Item {
         const mine = ++asked
         plan = null
         continuing = false
+        phase = "plans"
         revision.drop()
         planSheet.note = note
         Core.call(verb, args, (ok, reply) => {
             if (mine !== flow.asked)
                 return
             if (!ok) {
-                StorePlanning.id = ""
+                flow.waitForAnswer()
                 planSheet.fail(kind, Format.failure(reply))
                 return
             }
@@ -99,6 +103,10 @@ Item {
             || plan.news.length > 0 || !plan.enoughSpace || plan.replaces.length > 0
             || plan.services.start.length > 0
     }
+    function waitForAnswer(): void {
+        StorePlanning.id = ""
+        phase = "asks"
+    }
     function planned(): void {
         if (plan.endsHolds)
             askPastHolds()
@@ -114,11 +122,14 @@ Item {
     function askPastHolds(): void {
         const mine = asked
         const version = plan.held?.version ?? ""
+        const planning = StorePlanning.id
+        waitForAnswer()
         holdsDialog.askWithAnswer(`Install ${[plan.title, version].filter(part => part !== "").join(" ")} anyway?`,
                                   pastHoldsWords(plan.title, plan.held?.also ?? []), "Install Anyway", confirmed => {
             if (mine !== flow.asked)
                 return
             if (confirmed) {
+                StorePlanning.id = planning
                 flow.showPlanned()
                 return
             }
@@ -128,6 +139,7 @@ Item {
     }
     function drop(): void {
         StorePlanning.id = ""
+        phase = ""
         continuing = false
         asked++
     }
@@ -141,7 +153,7 @@ Item {
     }
     function showPlanned(): void {
         if (needsPlanSheet()) {
-            StorePlanning.id = ""
+            waitForAnswer()
             planSheet.show(plan)
             settleAur()
         }
@@ -167,6 +179,7 @@ Item {
             return
         }
         continuing = true
+        phase = "runs"
         planSheet.running = true
         planSheet.problem = ""
         if (!revision.choosing)
@@ -182,6 +195,8 @@ Item {
         planSheet.running = false
         if (plan.enoughSpace)
             afterPlanSheet()
+        else
+            waitForAnswer()
     }
     function takeChecked(given: var): void {
         plan = planFrom(given)
@@ -194,6 +209,7 @@ Item {
     }
     function choiceFailed(problem: string): void {
         continuing = false
+        waitForAnswer()
         planSheet.running = false
         planSheet.problem = problem
     }
@@ -202,12 +218,13 @@ Item {
             run()
             return
         }
-        StorePlanning.id = ""
+        waitForAnswer()
         planSheet.close()
         aurSheet.show(plan)
     }
     function run(): void {
         const mine = asked
+        phase = "runs"
         planSheet.running = true
         aurSheet.running = true
         Core.call("store.run", { plan: plan.id }, (ok, reply) => {
@@ -226,6 +243,7 @@ Item {
             aurSheet.close()
             return
         }
+        waitForAnswer()
         if (aurSheet.isOpen) {
             aurSheet.problem = problem
             return
@@ -246,9 +264,12 @@ Item {
     }
     function endOurJob(): void {
         const ended = job
+        const mine = asked
         dismissEndedJob()
         handledJob = ended.id
         ourJobEnded(ended, problemOf(ended), noticeOf(ended))
+        if (mine === asked && phase === "runs")
+            phase = ""
     }
     function problemOf(ended: var): string {
         if (ended.stage === "failed" && ended.error?.code !== "canceled")
@@ -270,6 +291,7 @@ Item {
         return [restart, joined, kept].filter(words => words !== "").join(" ")
     }
 
+    Pending { id: slowPlan; active: flow.phase === "plans" }
     Topic { id: jobTopic; name: flow.follows || flow.dismissing ? "store.job" : "" }
 
     AurRevision {
@@ -286,6 +308,7 @@ Item {
         onAurPicked: flow.settleAur()
         onDismissed: {
             flow.asked++
+            flow.phase = ""
             flow.continuing = false
             revision.drop()
             flow.dropped()
@@ -296,6 +319,7 @@ Item {
         onContinued: flow.run()
         onDismissed: {
             flow.asked++
+            flow.phase = ""
             flow.dropped()
         }
     }

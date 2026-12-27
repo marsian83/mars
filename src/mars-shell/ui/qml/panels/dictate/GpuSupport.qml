@@ -18,6 +18,8 @@ Column {
     property string notice
 
     function install(): void {
+        if (installing)
+            return
         installing = true
         failure = ""
         notice = ""
@@ -62,7 +64,7 @@ Column {
             trail: Component {
                 ProgressButton {
                     label: support.setUpFailed ? "Try Again" : "Install"
-                    busy: support.installing || support.runs || support.settingUp
+                    busy: (support.installing && flow.turns) || support.runs || support.settingUp
                     progress: support.progress()
                     cancellable: support.runs && support.job.cancellable === true
                     onClicked: {

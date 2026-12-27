@@ -11,7 +11,7 @@ Column {
     readonly property var card: device.card ?? ({})
     readonly property var actions: card.actions ?? []
     readonly property string note: card.note ?? ""
-    readonly property bool working: deviceId !== "" && changes.busyDevice === deviceId
+    readonly property bool working: deviceId !== "" && changes.turns && changes.busyDevice === deviceId
     readonly property int workingAction: working ? actionThatWorks() : -1
     signal acted(var action, Item from)
 
@@ -25,7 +25,7 @@ Column {
     function blockedWords(action: var, works: bool): string {
         if (action.do === "change")
             return changes.blockedWords(works, choiceOf(action))
-        return changes.busy || held ? "Another driver change is under way" : ""
+        return changes.turns || held ? "Another driver change is under way" : ""
     }
 
     Header { text: driverCard.device.heading ?? ""; above: Tokens.groupGap }

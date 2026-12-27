@@ -51,6 +51,10 @@ What every page shares is in `../CONTEXT.md`; where the list comes from, `module
   After "Remove" it is planned again; the same packages run, another list is asked about again.
   While the password prompt is open packages can still change, and the root helper works the list
   out for itself then.
+- The button turns only once "Remove" is agreed to, or while a plan is slow. Behind the open
+  question it is still "Remove…". A press while the plan is made or the question is open does nothing.
+- Every package that goes with an app is one nothing else needs, so the question counts them in
+  what it frees and names only other apps.
 - Leaving the page takes the question back. Once agreed to it goes on, as in the Store, unless the
   second plan has another list: then there is nobody to ask, and nothing is removed.
 - The page leaves when the app is gone from core's list, whoever removed it.

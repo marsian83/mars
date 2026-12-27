@@ -25,6 +25,7 @@ Item {
     readonly property bool jobRuns: flow.ourJobRuns
     readonly property var jobChoice: jobRuns ? choiceTitled(flow.job.title, devices) : null
     readonly property bool busy: changing || jobRuns
+    readonly property bool turns: flow.turns || slowAsk.shown
     readonly property bool restartOffered: devices.some(device => (device.card?.actions ?? []).some(action => action.do === "restart"))
     readonly property string pageNotice: restartOffered ? jobNotice.replace(flow.restartWords, "").trim() : jobNotice
     readonly property string busyDevice: changing ? askedDevice : jobChoice?.device ?? ""
@@ -59,13 +60,15 @@ Item {
         return works(device, choice) ? Format.storeStage(jobOf(device, choice)) : ""
     }
     function blockedWords(working: bool, choice: var): string {
-        if (busy && !working)
+        if (turns && !working)
             return "Another driver change is under way"
         if (choice.unavailable)
             return choice.unavailable
         return choice.action === "install" ? offline : ""
     }
     function change(device: string, choice: var): void {
+        if (busy)
+            return
         asked()
         jobNotice = ""
         changing = true
@@ -82,8 +85,8 @@ Item {
         if (waitingAsk === null || !flow.followed)
             return
         const ask = waitingAsk
-        waitingAsk = null
         flow.askWith("drivers.plan", ask.args, ask.kind, "")
+        waitingAsk = null
     }
     function finish(): void {
         changing = false
@@ -98,6 +101,7 @@ Item {
         finish()
     }
 
+    Pending { id: slowAsk; active: changes.waitingAsk !== null || flow.phase === "plans" }
     Topic { id: driversTopic; name: changes.shown || changes.changing ? "drivers" : "" }
     Connections {
         target: flow

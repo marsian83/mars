@@ -94,6 +94,13 @@ Checks and measurements.
   Qt writes the import path of every module in a project into all its programs, and a second module
   `Mars` in `ui/CMakeLists.txt` hides the real one from `mars-ui`.
 
+## App removal
+
+- `removal/removalcheck.cpp` (run by `tools/check`): the real `AppRemoval` and `PlanFlow` with
+  stand-ins for core, the question and the sheets beside it. When the button turns (planning, the
+  question open, agreed, cancelled, failed, a slow plan), that a second press asks nothing twice,
+  and the question's words. A CMake project of its own, for the reason `savedlook` is one.
+
 ## Measurements (rerun when the host, PanelSlot or a panel's model changes)
 
 - `panelmem.py`: smaps_rollup PSS and private (clean + dirty) at 1 s (bar only, before the warm

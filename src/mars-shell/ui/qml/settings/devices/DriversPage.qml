@@ -14,6 +14,8 @@ SettingsPage {
     readonly property var fixes: driverChanges.fixes
 
     function act(device: var, action: var, from: Item): void {
+        if (driverChanges.busy && ["keep", "again", "restart"].includes(action.do))
+            return
         switch (action.do) {
         case "change":
             driverChanges.change(device.id, (device.choices ?? []).find(choice => choice.id === action.choice))

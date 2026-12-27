@@ -7,7 +7,7 @@ SegmentedRow {
     required property PictureRows rows
     required property string key
     required property string words
-    readonly property bool installs: rows.changes.installsFor(rows.game, key)
+    readonly property bool installs: rows.changes.installTurns && rows.changes.installsFor(rows.game, key)
     readonly property bool failed: rows.changes.failedFor(rows.game, key)
 
     readonly property bool restarts: restarting.shown || restarting.active && rows.changes.restarting?.installed === true

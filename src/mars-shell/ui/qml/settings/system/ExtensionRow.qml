@@ -108,7 +108,7 @@ SettingsRow {
                     squared: true
                     leading: true
                     label: "Remove…"
-                    busy: row.removing
+                    busy: row.jobs.turnsFor(row.pkg, standing.name)
                     blocked: row.jobs.blockedWords(row.pkg, standing.name)
                     progress: row.jobs.progressOf(row.pkg, standing.name)
                     cancellable: row.removing && row.jobs.cancellable

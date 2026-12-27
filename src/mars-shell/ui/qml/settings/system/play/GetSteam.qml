@@ -5,7 +5,7 @@ EmptyState {
     id: empty
 
     required property PlayChanges changes
-    readonly property bool gets: changes.installsFor(null, "steam")
+    readonly property bool gets: changes.installTurns && changes.installsFor(null, "steam")
     readonly property bool couldNot: changes.failedFor(null, "steam")
 
     glyph: Tokens.glyphGame

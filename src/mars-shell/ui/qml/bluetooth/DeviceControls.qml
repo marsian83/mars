@@ -28,6 +28,7 @@ Column {
     readonly property var part: turnedOn ? (extension?.parts ?? []).find(each => each.layer === "device") ?? null : null
     readonly property bool pageFailed: extensionPage.status === Loader.Error
     readonly property bool installing: asked !== "" && asked === pkg
+    readonly property bool turns: installing && flow.turns
     readonly property bool jobRuns: installing && flow.ourJobRuns
     readonly property real progress: jobRuns ? flow.job.fraction ?? -1 : -1
     readonly property string shows: shownNow()
@@ -44,7 +45,7 @@ Column {
     function words(): string {
         if (problem !== "")
             return problem
-        if (installing)
+        if (turns)
             return (jobRuns ? Format.storeStage(flow.job) : "") || "Installing"
         if (pageFailed)
             return `The ${extensionName} extension couldn't show its settings.`
@@ -57,6 +58,8 @@ Column {
         return `${productName} settings come with its extension.`
     }
     function install(): void {
+        if (installing)
+            return
         problem = ""
         asked = pkg
         flow.ask("install", pkg)
@@ -135,7 +138,7 @@ Column {
                 visible: controls.shows === "get" && !controls.fetched
                 primary: true
                 label: "Get"
-                busy: controls.installing
+                busy: controls.turns
                 progress: controls.progress
                 cancellable: controls.jobRuns && flow.job.cancellable === true
                 onClicked: controls.install()

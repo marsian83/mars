@@ -162,6 +162,11 @@ module, as Settings is. Words: `src/mars-shell/GLOSSARY.md`, "Store". Topics and
   repair always; an install or remove only with `system_first`, any Arch news, or too little
   space), then the first-AUR sheet when `first_aur` lists packages, then `store.run {plan: id}`.
   A plain repo install runs at once. The password prompt comes from polkit after `store.run`.
+- `PlanFlow.turns` is the one word for "show a spinner", for every button on this flow: the job
+  runs or was just sent, or a plan is being made after the person `agreed` or for longer than
+  `Pending` waits. It is false while anything is asked (`phase` "asks"), so no button works behind
+  a question. A caller with a question of its own calls `waitForAnswer()` as it opens it, and binds
+  `agreed` where the person's yes comes before a second plan.
 - Update all's sheet lists the plan's `aur_updates` under "From the AUR" (`AurUpdates`), "Checking the
   AUR…" while the plan is `aur_checking` (`store.check_aur` then answers with them). The choice is
   the sheet's (`chosenAur`) and starts from each update's `selected` (core leaves the marked ones

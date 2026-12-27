@@ -23,6 +23,7 @@ Sheet {
     readonly property bool installEnded: offer !== null && installing === offer.id && flow.jobEnded
                                          && flow.job.id !== staleJob && (flow.job.apps ?? []).includes(appId)
     readonly property int choices: 1 + (offer?.can_show === true ? 1 : 0) + (showsInstall ? 1 : 0)
+    readonly property bool installTurns: installing !== "" && flow.turns
     property string installing
     property string staleJob
     property string cancelled
@@ -37,7 +38,7 @@ Sheet {
         return files.length > 1 ? `${first} and ${files.length - 1} more` : first
     }
     function words(): string {
-        if (installing !== "")
+        if (installTurns)
             return `Installing ${offer.app_name}`
         if (opening)
             return `Opening ${offer.app_name}`
@@ -173,7 +174,7 @@ Sheet {
                 spacing: Tokens.controlGap
                 Spinner {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: openWith.installing !== "" || openWith.opening || openWith.checking
+                    visible: openWith.installTurns || openWith.opening || openWith.checking
                     spinning: visible
                 }
                 Txt {

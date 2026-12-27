@@ -23,6 +23,7 @@ Item {
     readonly property bool jobRuns: flow.ourJobRuns
     readonly property bool cancellable: jobRuns && job.cancellable === true
     readonly property bool busy: asked !== "" || jobRuns
+    readonly property bool turns: flow.turns || ended
 
     onInstalledChanged: if (ended && listShowsIt()) finish()
 
@@ -33,11 +34,17 @@ Item {
     function appOf(pkg: string): string {
         return `pkg:${pkg}`
     }
+    function isFor(which: var, pkg: string, name: string): bool {
+        return which.title === name || (which.apps ?? []).includes(appOf(pkg))
+    }
     function works(pkg: string, name: string): bool {
-        return asked === pkg || (asked === "" && jobRuns && (job.title === name || (job.apps ?? []).includes(appOf(pkg))))
+        return jobRuns ? isFor(job, pkg, name) : asked === pkg
+    }
+    function turnsFor(pkg: string, name: string): bool {
+        return turns && works(pkg, name)
     }
     function blockedWords(pkg: string, name: string): string {
-        return busy && !works(pkg, name) ? "Another extension is being changed" : ""
+        return turns && !works(pkg, name) ? "Another extension is being changed" : ""
     }
     function progressOf(pkg: string, name: string): real {
         return works(pkg, name) && jobRuns ? job.fraction ?? -1 : -1
@@ -47,12 +54,16 @@ Item {
     }
     function askRemove(button: Item, pkg: string, name: string, size: string): void {
         const freed = size !== "" ? ` This frees ${size}.` : ""
+        if (busy)
+            return
         menu.confirm(button, "Remove", `Remove ${name}?${freed}`, () => {
             jobs.begin("remove", pkg, name)
             flow.askWith("store.plan", { kind: "packages", title: name, remove: [pkg] }, "remove", "")
         })
     }
     function get(pkg: string, name: string): void {
+        if (busy)
+            return
         begin("install", pkg, name)
         flow.ask("install", appOf(pkg))
     }
@@ -76,8 +87,10 @@ Item {
         if (problem !== "")
             failed(problem)
         jobNotice = notice
+        if (asked !== "" && !isFor(outcome, asked, askedName))
+            return
         ended = true
-        if (outcome.stage !== "done" || listShowsIt())
+        if (outcome.stage !== "done" || asked === "" || listShowsIt())
             finish()
     }
 
@@ -88,6 +101,7 @@ Item {
     }
     PlanFlow {
         id: flow
+        agreed: jobs.verb === "remove"
         follows: jobs.needed || jobs.asked !== ""
         seeing: jobs.shown
         ownsEveryJob: false

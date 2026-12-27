@@ -21,14 +21,20 @@ Item {
     readonly property bool jobRuns: flow.ourJobRuns
     readonly property bool cancellable: jobRuns && flow.job.cancellable === true
     readonly property bool gone: asked !== null && facts.appWith(asked.id) === null
-    readonly property bool working: asked !== null ? asked.id === app.id : jobRuns
-    readonly property string blocked: asked !== null && !working ? "Another app is being removed" : ""
+    readonly property string shownId: app.id
+    readonly property bool here: asked === null || asked.id === app.id
+    readonly property bool turns: flow.turns || ended
+    readonly property bool working: here && turns
+    readonly property string blocked: !here && turns ? "Another app is being removed" : ""
     readonly property real progress: working && jobRuns ? flow.job.fraction ?? -1 : -1
 
     onShownChanged: if (!shown) letGoOfQuestion()
+    onShownIdChanged: letGoOfQuestion()
     onGoneChanged: if (gone && ended) Qt.callLater(removal.finish)
 
     function ask(from: Item): void {
+        if (asked !== null)
+            return
         started()
         notice = ""
         button = from
@@ -46,11 +52,12 @@ Item {
             return
         }
         sent = false
-        if (!shown || button === null) {
+        if (!shown || !here || button === null) {
             flow.drop()
             finish()
             return
         }
+        flow.waitForAnswer()
         menu.confirmWithAnswer(button, "Remove", questionFor(planned, names), confirmed => {
             if (!confirmed) {
                 flow.drop()
@@ -65,7 +72,9 @@ Item {
     function questionFor(planned: var, names: list<string>): string {
         const others = facts.listed.filter(app => app.id !== asked.id && names.includes(app.package)).map(app => app.name)
         const together = others.length === 0 ? "" : `${Format.listed(others)} ${others.length === 1 ? "goes" : "go"} too.`
-        const freed = planned.installedDelta < 0 ? `This frees ${Format.bytes(-planned.installedDelta)}.` : ""
+        const hasParts = names.some(name => name !== asked.package && !facts.listed.some(app => app.package === name))
+        const parts = hasParts ? `, including parts only ${others.length === 0 ? "it uses" : "they use"}` : ""
+        const freed = planned.installedDelta < 0 ? `This frees ${Format.bytes(-planned.installedDelta)}${parts}.` : ""
         const stays = `Your files and ${others.length === 0 ? "its" : "their"} settings stay.`
         return [`Remove ${asked.name}?`, together, freed, stays].filter(words => words !== "").join(" ")
     }
@@ -101,6 +110,7 @@ Item {
     }
     PlanFlow {
         id: flow
+        agreed: removal.sent
         follows: (removal.shown && removal.app.removable) || removal.asked !== null
         seeing: removal.shown
         ownsEveryJob: false

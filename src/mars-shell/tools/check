@@ -81,6 +81,7 @@ if [[ $ui ]]; then
   step "motion" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/motion-check" && cmake -S ui/tests/motion -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-motion-check" -silent'
   step "lock veil" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/lock-check" && cmake -S ui/tests/lock -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-lock-check" -silent'
   step "storage rows" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/storage-check" && cmake -S ui/tests/storage -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-storage-check" -silent'
+  step "app removal" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/removal-check" && cmake -S ui/tests/removal -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-removal-check" -silent'
   if command -v clang-format >/dev/null; then
     step "c++ format" bash -c 'clang-format --dry-run -Werror ui/src/*/*.cpp ui/src/*/*.h ui/src/*.cpp ui/calculator/*.cpp ui/calculator/*.h'
   else

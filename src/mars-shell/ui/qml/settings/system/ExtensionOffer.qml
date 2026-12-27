@@ -10,7 +10,7 @@ SettingsRow {
     required property bool offline
     readonly property string extensionId: device.product?.extension ?? ""
     readonly property string pkg: `mars-ext-${extensionId}`
-    readonly property bool getting: jobs.works(pkg, extensionName)
+    readonly property bool getting: jobs.turnsFor(pkg, extensionName)
     readonly property string stage: jobs.stageOf(pkg, extensionName)
     readonly property string named: extensionName !== "" ? extensionName : "its extension"
 

@@ -14,6 +14,7 @@ Item {
     property var restarting: null
     property bool cancelsEarly: false
     readonly property bool installs: waiting !== null
+    readonly property bool installTurns: installs && flow.turns
     readonly property bool steamRestarts: restarting !== null || (facts.listed.changing ?? null) !== null
     readonly property var job: flow.job
     readonly property bool installCancels: flow.ourJobRuns && job.cancellable === true
@@ -145,6 +146,8 @@ Item {
                    () => page.run("gamemode.restart_game", { pid: open.pid }, null))
     }
     function getSteam(): void {
+        if (installs)
+            return
         failed = null
         install({ game: null, key: "steam", app: facts.steamApp, done: () => {} })
     }
@@ -193,6 +196,7 @@ Item {
     }
     PlanFlow {
         id: flow
+        agreed: changes.waiting?.key !== "steam"
         follows: changes.seen || changes.installs
         ownsEveryJob: false
         onOurJobRunsChanged: if (ourJobRuns && changes.cancelsEarly) changes.cancelJob()
