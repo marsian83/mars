@@ -109,15 +109,9 @@ SettingsPage {
 
     Header { text: "Holding a key down" }
     SettingsGroup {
-        SliderRow {
-            id: delayRow
-            title: "Delay until repeat"
-            from: 150
-            to: 1000
-            step: 10
-            position: page.input.repeat_delay ?? 600
-            value: `${delayRow.snappedValue} ms`
-            settle: (value, done) => page.set({ repeat_delay: Math.round(value) }, done)
+        RepeatDelayRow {
+            page: page
+            input: page.input
         }
         SliderRow {
             id: rateRow

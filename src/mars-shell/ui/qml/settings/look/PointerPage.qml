@@ -11,13 +11,6 @@ SettingsPage {
     readonly property var shownTheme: themes.find(theme => theme.id === shown.theme) ?? null
     readonly property list<string> firstDot: shownTheme ? shownTheme.colours[0].dot : []
     readonly property bool customShown: shown.colour === "custom" && shownTheme !== null
-    readonly property bool sizesKnown: pointer.sizes !== undefined
-    readonly property var sizes: pointer.sizes ?? ({})
-    readonly property int smallest: sizes.smallest ?? 0
-    readonly property int largest: sizes.largest ?? 0
-    readonly property int sizeInEffect: inEffect.size ?? smallest
-    readonly property var shake: windowsTopic.data.shake ?? ({})
-    readonly property bool shakeInstalled: !!shake.installed
     readonly property var press: windowsTopic.data.press ?? ({})
     readonly property bool pressInstalled: !!press.installed
 
@@ -112,35 +105,14 @@ SettingsPage {
 
     Gap {}
     SettingsGroup {
-        SliderRow {
-            id: sizeRow
-            visible: page.sizesKnown
+        PointerSizeRow {
             title: "Size"
-            from: page.smallest
-            to: page.largest
-            step: 1
-            position: page.sizeInEffect
-            value: `${sizeRow.snappedValue} px`
-            preview: size => Core.send("pointer.preview", { size: size })
-            settle: (size, done) => page.attempt({ size: size }, done)
+            page: page
+            pointer: page.pointer
         }
-        SettingsRow {
-            title: "Shake pointer to find it"
-            sub: page.shakeInstalled || !windowsTopic.ready ? "" : "The mars-shake plugin isn't loaded in Hyprland."
-            titleTrail: Component {
-                InfoMark {
-                    heading: "Shake pointer to find it"
-                    text: "Lost the pointer? Shake the mouse or swipe back and forth on the touchpad, and it grows for a moment."
-                    demo: Component { ShortcutDemo { binding: ({ combos: [], demo: "shake" }); inputs: false } }
-                }
-            }
-            enabled: page.shakeInstalled
-            trail: Component {
-                Switch {
-                    checked: !!page.shake.on
-                    act: (on, done) => page.run("windows.set", { shake: on }, done)
-                }
-            }
+        ShakeRow {
+            page: page
+            windows: windowsTopic
         }
         SettingsRow {
             title: "Press in where you click"

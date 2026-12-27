@@ -62,6 +62,7 @@ Column {
             id: more
             visible: now.game !== null
             title: "More for this game"
+            holds: ["Run with"]
             sub: "These change the next time it starts"
             clickable: true
             expanded: now.accordion.opened === now.playing.id

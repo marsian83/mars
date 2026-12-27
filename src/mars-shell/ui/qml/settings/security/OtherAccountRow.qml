@@ -35,6 +35,7 @@ SettingsRow {
         }
     }
     title: shownName
+    holds: canManage ? ["Administrator", "Set a new password…"] : ["Administrator"]
     sub: admin ? `Administrator · ${lastSignIn}` : lastSignIn
     clickable: true
     expanded: accordion.opened === key

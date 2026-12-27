@@ -450,6 +450,7 @@ QtObject {
 
     readonly property int countHeight: textSized(18)
     readonly property string glyphInbox: "\u{F0361}"
+    readonly property string glyphAccessibility: "\u{F29A}"
     readonly property string glyphAccounts: "\u{F0B55}"
     readonly property string glyphArchive: "\u{F120E}"
     readonly property string glyphStarred: "\u{F04D2}"

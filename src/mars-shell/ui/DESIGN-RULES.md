@@ -19,12 +19,14 @@ Where feels.json's `means` and a rule here disagree, `means` wins and this file 
 - A panel may compose its own choreography (the OSD, the dictation pill) from `Spring` +
   `Feels.<name>` only. The moment a second panel wants the same move, it moves to `design/`.
 - Never write inspirations into code or comments. Describe what the thing does.
-- More of a setting opens in one of three ways, picked by what is inside, never by taste
+- More of a setting opens in one of a few ways, picked by what is inside, never by taste
   (`docs/adr/0012-settings-open-deeper-three-ways.md`):
   - One or two rows that matter only while a switch is on are **revealed rows** under it.
   - Anything to look through or adjust (several settings, a list, a preview) is a
     **subpage**: a row ending in ›, sliding in from the right on `Pages` like a panel's pages,
     ‹ and Escape going back.
+  - A few settings that belong to one row may **unfold** in it, one row at a time and never a
+    fold inside a fold; the row names the titles it `holds`, so search can open it.
   - A task that ends in a decision (add, change a password, confirm) is a **sheet** with
     Cancel and Done, opened from a button, never from a › row.
   - An ⓘ opens an **explainer** while hovered or focused: a large card saying what the setting

@@ -58,6 +58,7 @@ files = ["ofl/publicsans/PublicSans[wght].ttf", "ofl/publicsans/PublicSans-Itali
 [[text]]
 id = "atkinson-hyperlegible-next"
 family = "Atkinson Hyperlegible Next"
+easy_to_read = true
 files = ["ofl/atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext[wght].ttf", "ofl/atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext-Italic[wght].ttf"]
 
 [[text]]
@@ -202,6 +203,7 @@ files = ["ofl/sometypemono/SometypeMono[wght].ttf", "ofl/sometypemono/SometypeMo
 [[code]]
 id = "atkinson-hyperlegible-mono"
 family = "Atkinson Hyperlegible Mono"
+easy_to_read = true
 files = ["ofl/atkinsonhyperlegiblemono/AtkinsonHyperlegibleMono[wght].ttf", "ofl/atkinsonhyperlegiblemono/AtkinsonHyperlegibleMono-Italic[wght].ttf"]
 
 [[code]]

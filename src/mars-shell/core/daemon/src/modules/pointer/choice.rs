@@ -30,6 +30,7 @@ impl PointerSize {
         json!({
             "smallest": PointerSize::SMALLEST.px(),
             "largest": PointerSize::LARGEST.px(),
+            "default": PointerSize::DEFAULT.px(),
         })
     }
 

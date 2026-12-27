@@ -4,7 +4,6 @@ import QtQuick
 Page {
     id: page
     required property Sound panel
-    required property SoundNames names
     required property Topic sinks
     required property Topic sources
     required property Topic streams
@@ -16,7 +15,6 @@ Page {
     readonly property var app: (recording ? recordings : streams).list.find(row => row.node === panel.appNode) ?? null
     readonly property var devices: (recording ? sources : sinks).list
     readonly property var current: panel.audioState[recording ? "source" : "sink"] ?? null
-    readonly property var balanceRange: [-1, 1]
     readonly property bool sameSound: !!panel.effectsState.same_sound && !!app && (!app.target || app.target === current?.name)
 
     function route(to: var): void {
@@ -68,14 +66,11 @@ Page {
         Group {
             width: parent.width
             visible: !page.recording
-            SoundParamRow {
+            BalanceRow {
                 objectName: "sound.appPage.balance"
-                names: page.names
-                label: "Balance"
-                unit: "balance"
-                range: page.balanceRange
+                title: "Balance"
                 enabled: !page.sameSound
-                current: page.app ? page.app.balance : 0
+                balance: page.app ? page.app.balance : 0
                 onMoved: v => Core.send("audio.balance", { node: page.panel.appNode, balance: v })
             }
         }

@@ -13,7 +13,6 @@ Page {
     backName: mic ? "Input" : "Output"
     readonly property var current: panel.audioState[mic ? "source" : "sink"] ?? null
     readonly property bool isDefault: !!current && current.name === panel.tuned
-    readonly property var balanceRange: [-1, 1]
     readonly property var boostRange: [0, 24]
 
     function tuningLine(): string {
@@ -60,14 +59,11 @@ Page {
                     }
                 }
             }
-            SoundParamRow {
+            BalanceRow {
                 objectName: "sound.device.balance"
+                title: "Balance"
                 visible: !page.mic
-                names: page.names
-                label: "Balance"
-                unit: "balance"
-                range: page.balanceRange
-                current: page.tuning ? page.tuning.balance : 0
+                balance: page.tuning ? page.tuning.balance : 0
                 onMoved: v => Core.send("audio.effects.output", { device: page.panel.tuned, balance: v })
             }
             SettingsRow {

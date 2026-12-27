@@ -48,6 +48,7 @@ Item {
     property bool leadBesideBelow: false
     property Component detail: null
     property bool expanded: false
+    property list<string> holds: []
     property bool titleStrong: false
     property string titleRole: titleStrong ? "strong" : ""
     property bool destructive: false
@@ -94,7 +95,7 @@ Item {
     readonly property real leadGlyphAlpha: 0.75
     readonly property int flagSize: Tokens.textSized(18)
     readonly property int tickSize: Tokens.title
-    readonly property int valueMaxChars: 22
+    property int valueMaxChars: 22
     readonly property real averageCharWidth: 0.6
     property Item groupItem: row
     readonly property bool first: groupItem.Positioner.isFirstItem

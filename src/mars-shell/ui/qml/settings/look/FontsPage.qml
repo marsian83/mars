@@ -6,8 +6,6 @@ SettingsPage {
 
     readonly property var catalog: catalogTopic.data
     readonly property var fonts: fontsTopic.data
-    readonly property var textSize: fonts.size ?? ({})
-    readonly property var sizeSteps: textSize.steps ?? []
 
     readonly property var remoteRows: [...textGroup.listedRows, ...codeGroup.listedRows]
 
@@ -15,11 +13,6 @@ SettingsPage {
     onAskedAgain: {
         for (const row of remoteRows)
             row.loadAgain()
-    }
-
-    function sizeStepAt(factor: real): int {
-        const at = sizeSteps.findIndex(step => step.factor === factor)
-        return at < 0 ? sizeSteps.findIndex(step => step.factor === 1) : at
     }
 
     Topic { id: catalogTopic; name: "fonts.catalog" }
@@ -83,7 +76,7 @@ SettingsPage {
                 words: group.words
                 paragraph: group.paragraph
                 letters: group.letters
-                note: index === 0 ? "Default" : ""
+                note: index === 0 ? "Default" : modelData.easy_to_read ? "Easy to read" : ""
                 near: listedNear.near
                 chosen: fontPick.shown === modelData.id
                 applying: fontPick.holds(modelData.id)
@@ -129,20 +122,12 @@ SettingsPage {
     }
 
     SettingsGroup {
-        visible: page.sizeSteps.length > 0
-        SliderRow {
+        visible: sizeRow.steps.length > 0
+        TextSizeRow {
             id: sizeRow
-            title: "Text size"
+            page: page
+            textSize: page.fonts.size
             sub: "Browsers and some apps grow as whole windows. To make everything bigger, use Arrangement > Size."
-            valueNum: false
-            from: 0
-            to: Math.max(1, page.sizeSteps.length - 1)
-            step: 1
-            marks: page.sizeSteps.map((_, index) => [index, ""])
-            position: page.sizeStepAt(page.textSize.factor ?? 1)
-            value: page.sizeSteps[sizeRow.snappedValue]?.name ?? ""
-            preview: at => Core.send("fonts.size.preview", { factor: page.sizeSteps[at].factor })
-            settle: (at, done) => page.run("fonts.size", { factor: page.sizeSteps[at].factor }, done)
         }
     }
     Header { text: "Text"; above: Tokens.groupGap; busy: textGroup.elsewhereBusy }

@@ -33,6 +33,7 @@ pub(super) struct RemoteFile {
 pub(super) struct Font {
     pub id: String,
     pub family: String,
+    easy_to_read: bool,
     files: Vec<String>,
 }
 
@@ -113,7 +114,7 @@ impl Catalog {
                         .into_iter()
                         .next()
                         .map(|file| file.url);
-                    json!({"id": font.id, "family": font.family, "preview": preview})
+                    json!({"id": font.id, "family": font.family, "preview": preview, "easy_to_read": font.easy_to_read})
                 })
                 .collect()
         };
@@ -185,6 +186,7 @@ fn font_in(table: &Table) -> Result<Font, String> {
     Ok(Font {
         id: text_of("id")?,
         family: text_of("family")?,
+        easy_to_read: table.get("easy_to_read").and_then(Item::as_bool) == Some(true),
         files,
     })
 }

@@ -298,6 +298,9 @@ fn the_published_size_limits_are_what_a_try_accepts() {
     let smallest = limits["smallest"].as_i64().unwrap();
     let largest = limits["largest"].as_i64().unwrap();
     assert!(smallest < largest);
+    let unset = PointerChoice::default().size.px();
+    assert_eq!(limits["default"], unset);
+    assert!((smallest..=largest).contains(&i64::from(unset)));
     for accepted in [smallest, largest] {
         assert_eq!(
             choice::size_asked(&json!(accepted)).unwrap().px(),

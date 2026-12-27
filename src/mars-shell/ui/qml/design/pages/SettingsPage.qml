@@ -107,6 +107,7 @@ FocusScope {
     function stopRevealing(): void {
         revealTimer.stop()
         revealState.title = ""
+        revealState.unfoldedOne = false
         revealState.following = null
         revealState.column = content
         revealState.scroller = list
@@ -114,7 +115,7 @@ FocusScope {
     function lookForRow(): void {
         if (!visible)
             return
-        const found = shownTitled(revealState.column, revealState.title)
+        const found = shownTitled(revealState.column, revealState.title) ?? unfolded(revealState.column, revealState.title)
         if (found === null) {
             flashInPlace(shownTitled(asideBox, revealState.title))
             return
@@ -172,6 +173,25 @@ FocusScope {
         }
         return null
     }
+    function unfolded(item: Item, rowTitle: string): Item {
+        if (revealState.unfoldedOne)
+            return null
+        for (let at = 0; at < item.children.length; ++at) {
+            const child = item.children[at]
+            if (!child.visible)
+                continue
+            const row = child as SettingsRow
+            if (row?.holds.includes(rowTitle) && row.clickable && !row.expanded) {
+                revealState.unfoldedOne = true
+                row.clicked()
+                return shownTitled(row, rowTitle)
+            }
+            const inner = unfolded(child, rowTitle)
+            if (inner !== null)
+                return inner
+        }
+        return null
+    }
     function shownTitled(item: Item, rowTitle: string): Item {
         for (let at = 0; at < item.children.length; ++at) {
             const child = item.children[at]
@@ -179,6 +199,9 @@ FocusScope {
                 continue
             if ((child as SettingsRow)?.title === rowTitle || (child as Header)?.text === rowTitle)
                 return child
+            const row = child as SettingsRow
+            if (row !== null && row.detail !== null && !row.expanded)
+                continue
             const inner = shownTitled(child, rowTitle)
             if (inner !== null)
                 return inner
@@ -219,6 +242,7 @@ FocusScope {
     QtObject {
         id: revealState
         property string title
+        property bool unfoldedOne: false
         property Item following: null
         property Item column: content
         property ScrollBox scroller: list

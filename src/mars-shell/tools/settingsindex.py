@@ -30,6 +30,9 @@ TOKEN = re.compile(
     r"|(?P<open>\{)"
     r"|(?P<close>\})"
 )
+HOLDS = re.compile(r"\bholds\s*:([^\n]*)")
+TEXT = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+FOLD = re.compile(r"\bdetail\s*:\s*Component\s*\{")
 PROP = re.compile(r'(title|text)\s*:\s*"((?:[^"\\\n]|\\.)*)"')
 
 
@@ -93,18 +96,48 @@ def titles_in(text, rows, headers):
     return found
 
 
-def page_titles(page_type, files, by_type, rows, headers):
+def held_titles_in(text):
+    return {json.loads(title) for titles in HOLDS.findall(text) for title in TEXT.findall(titles)}
+
+
+def folds_in(text):
+    for fold in FOLD.finditer(text):
+        depth = 1
+        for token in TOKEN.finditer(text, fold.end()):
+            depth += 1 if token.group("typed") or token.group("open") else -1 if token.group("close") else 0
+            if depth == 0:
+                yield text[fold.end() : token.start()]
+                break
+
+
+def without_folds(text):
+    for fold in folds_in(text):
+        text = text.replace(fold, "")
+    return text
+
+
+def folded_titles_in(text, files, by_type, rows, headers):
     titles = set()
+    for fold in folds_in(text):
+        titles |= titles_in(fold, rows, headers)
+        titles |= titles_of(USED_TYPE.findall(fold), files, by_type, rows, headers)[0]
+    return titles
+
+
+def titles_of(types, files, by_type, rows, headers):
+    titles = set()
+    held = set()
     seen = set()
-    waiting = [page_type]
+    waiting = list(types)
     while waiting:
         for path in by_type.get(waiting.pop(), []):
             if path in seen:
                 continue
             seen.add(path)
             titles |= titles_in(files[path], rows, headers)
+            held |= held_titles_in(files[path])
             waiting.extend(USED_TYPE.findall(files[path]))
-    return titles
+    return titles, held, seen
 
 
 def sections():
@@ -140,7 +173,11 @@ def problems_with(index, pages):
                 problems.append(f"index: {key}'s first entry must be the page, {named[key]!r}")
             continue
         listed[key].add(title)
-    for key, name, titles in pages_with_titles(pages):
+    for key, name, titles, held, unheld in pages_with_titles(pages):
+        for title in sorted(held - titles):
+            problems.append(f"index: {key} has a fold that holds {title!r}, a row of no such title")
+        for title in sorted(unheld):
+            problems.append(f"index: {key} has {title!r} only in a fold whose row doesn't list it in holds")
         if key not in seen_pages:
             problems.append(f"index: no entry for the page {key} ({name!r})")
         for title in sorted(titles - listed[key] - {name}):
@@ -155,8 +192,14 @@ def pages_with_titles(pages):
     rows = types_based_on(ROW_ROOT, files)
     headers = types_based_on(HEADER, files)
     by_type = page_files(files)
+    outside_folds = {path: without_folds(text) for path, text in files.items()}
     for key, name, page_type in pages:
-        yield key, name, page_titles(page_type, files, by_type, rows, headers) if page_type else set()
+        titles, held, paths = titles_of([page_type] if page_type else [], files, by_type, rows, headers)
+        unheld = set()
+        for path in paths:
+            unheld |= folded_titles_in(files[path], files, by_type, rows, headers) - held_titles_in(files[path])
+        unfolded, _, _ = titles_of([page_type] if page_type else [], outside_folds, by_type, rows, headers)
+        yield key, name, titles, held, unheld - unfolded
 
 
 def main():

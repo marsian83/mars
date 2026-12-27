@@ -2290,6 +2290,10 @@ fn the_browser_switches_write_their_table_and_apply() {
         snap(&socket, "apps")["browser"]["installed"] == json!(true)
     });
     assert_eq!(browser_switches(&socket), json!([true, true, true]));
+    assert_eq!(
+        snap(&socket, "apps")["browser"]["zen_installed"],
+        json!(true)
+    );
     let mut client = core.client(Role::Ctl);
     let done = client
         .call("apps.browser", json!({"follow_theme": false}))

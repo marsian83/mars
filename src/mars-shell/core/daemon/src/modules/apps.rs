@@ -24,8 +24,9 @@ use crate::util::inotify::{Inotify, dir_changes};
 mod tinted_icons;
 
 const TOPIC: &str = "apps";
+const ZEN_PROGRAM: &str = "zen-browser";
 const BROWSER_PROGRAMS: [&str; 6] = [
-    "zen-browser",
+    ZEN_PROGRAM,
     "firefox",
     "firefox-developer-edition",
     "librewolf",
@@ -265,6 +266,7 @@ fn apps_state(settings: &Settings, site_names: &[String]) -> Value {
         "icon_color": settings.apps.icon_color.name(),
         "browser": {
             "installed": BROWSER_PROGRAMS.iter().any(|program| util::which(program).is_some()),
+            "zen_installed": util::which(ZEN_PROGRAM).is_some(),
             "follow_theme": follows,
             "translucent": settings.browser_is_translucent(),
             "sites": {"on": follows && browser.sites, "list": sites},

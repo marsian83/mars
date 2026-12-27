@@ -151,7 +151,7 @@ Popover {
             SoundEffectPage { panel: sound; names: soundNames; menu: sharedMenu }
             SoundAddPage { panel: sound; names: soundNames }
             SoundSeveralPage { panel: sound; sinks: sinkRows }
-            SoundAppPage { panel: sound; names: soundNames; sinks: sinkRows; sources: sourceRows; streams: streamRows; recordings: recordingRows }
+            SoundAppPage { panel: sound; sinks: sinkRows; sources: sourceRows; streams: streamRows; recordings: recordingRows }
         }
     }
 }

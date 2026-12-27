@@ -200,8 +200,10 @@ QtObject {
     function lastJoined(ms: real): string {
         if (!ms)
             return "Never"
-        const text = since(ms)
-        return text.charAt(0).toUpperCase() + text.slice(1)
+        return capitalised(since(ms))
+    }
+    function capitalised(words: string): string {
+        return words.charAt(0).toUpperCase() + words.slice(1)
     }
     function timeOfDay(when: date): string {
         return Qt.formatTime(when, timePattern)

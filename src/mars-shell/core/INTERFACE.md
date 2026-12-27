@@ -611,9 +611,9 @@ Glyphs are sent as Nerd Font code points.
   `[browser.site]`, one key per site id; all true when absent.
 - App icons in the shell: `[apps] icon_color`, `"tinted"` or absent (the Icon color setting;
   only the ui reads it, mars-theme doesn't).
-- State `apps {theme_apps: b, icon_color: "original"|"tinted", tinted_icons: s, browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
-  [{id, name, on: b}]}}}`. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH (looked up each time the state is
-  published). `translucent` and `sites.on` are what mars-theme makes of them: false while
+- State `apps {theme_apps: b, icon_color: "original"|"tinted", tinted_icons: s, browser: {installed: b, zen_installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
+  [{id, name, on: b}]}}}`. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH,
+  `zen_installed`: `zen-browser` is (both looked up each time the state is published). `translucent` and `sites.on` are what mars-theme makes of them: false while
   `follow_theme` is off, whatever the file says, and `translucent` also while Reduce transparency
   (3.1i1) is on: `translucent: true` then turns that off. `list` is the repo's `theme/browser-sites/*.css`
   (found as the schemes are, theme/CONTEXT.md), sorted by name: `name` is the file's stem,
@@ -727,8 +727,8 @@ Glyphs are sent as Nerd Font code points.
   catalog as it was). Fonts come from one pinned commit of `google/fonts` on
   raw.githubusercontent.com; the first font of each kind is the default and is installed by
   packages.txt, so it has no files.
-- State `fonts.catalog {text: [{id, family, preview: url|null}], code: [...]}`, in the file's
-  order, the default first. `preview` is the raw URL of the font's upright face (its first
+- State `fonts.catalog {text: [{id, family, preview: url|null, easy_to_read: b}], code: [...]}`, in the file's
+  order, the default first. `easy_to_read` is the file's own, for letters made hard to mix up. `preview` is the raw URL of the font's upright face (its first
   file); null for a font with no files.
 - State `fonts {text: {id, family, file: path?}, code: {...}, busy: "text"|"code"?, yours:
   {text: [{id, family, file}], code: [...]}, size: {factor, shown, steps: [{factor, name}]}}`.
@@ -3043,7 +3043,7 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   bar: {glyph, tooltip}}`. Lists `audio.sinks`, `audio.sources` `{id: node name, node: i, label,
   icon: s, default: b}` (only plugged-in ports and no `node.link-group` unless default; duplicate
   labels numbered), `audio.streams` (subscribed while the Sound
-  panel or media panel shows) `{id, node: i, label, detail: s?, icons: [s], volume: f, muted: b,
+  panel or media panel shows, or Accessibility's Easier listening is open with Same sound on) `{id, node: i, label, detail: s?, icons: [s], volume: f, muted: b,
   pid: i?, running: b}`.
 - Commands: `audio.set {node|kind, volume?, mute?}` (fire-and-forget latest wins while dragging;
   up from muted unmutes), `audio.nudge {kind, by: f}` -> `{value, before, muted, push}` (cap 1.0,
@@ -3349,10 +3349,10 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
 - The pointer theme, its colour and size (Settings > Pointer). The catalog is the repo's
   `theme/pointers/*.toml` (found as the schemes are, theme/CONTEXT.md; the folder is watched),
   listed by each file's `order`. The choice is settings.toml's `[pointer] theme, colour, fill,
-  outline, size` (absent: `bibata-modern`, `classic`, 24), part of the trial (3.1a).
+  outline, size` (absent: `bibata-modern`, `classic`, 32), part of the trial (3.1a).
 - State `pointer {themes: [{id, name, author, repo, license, colours: [{id, name, dot:
   ["#RRGGBB" fill, "#RRGGBB" outline]}]}], in_effect: Choice, saved: Choice, sizes: {smallest,
-  largest}, busy?: {theme, colour}}`, `sizes` the px range a try accepts (24..96), Choice = `{theme, colour, size, fill?, outline?}` (`fill`/`outline` only with
+  largest, default}, busy?: {theme, colour}}`, `sizes` the px range a try accepts (24..96), Choice = `{theme, colour, size, fill?, outline?}` (`fill`/`outline` only with
   `colour: "custom"`; a choice the catalog no longer has shows as what is in effect instead).
   `busy` while the tried or in-effect pointer downloads or builds.
 - Command `pointer.try {theme?, colour?, fill?, outline?, size?}` → `{}` once the new pointer

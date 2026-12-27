@@ -75,6 +75,7 @@ set_source_files_properties(
     qml/design/base/Format.qml
     qml/design/base/ListKeys.qml
     qml/design/base/EmojiAsk.qml
+    qml/design/base/BalanceWords.qml
     qml/design/base/KeyboardWords.qml
     qml/design/base/StorePlanning.qml
     qml/design/base/StoreShots.qml

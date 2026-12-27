@@ -52,13 +52,10 @@ Column {
             value: rows.page.percent(scrollRow.snappedValue / rows.defaultScrollSpeed)
             settle: (value, done) => rows.page.set({ mouse_scroll_speed: value }, done)
         }
-        SettingsRow {
-            title: "Click with"
-            sub: rows.input.left_handed ? "The left one opens menus" : "The right one opens menus"
+        MainButtonRow {
+            page: rows.page
+            input: rows.input
             pickMenu: rows.page.pageMenu
-            pickOptions: [["Left", false], ["Right", true]]
-            pickChosen: !!rows.input.left_handed
-            onPickMade: right => rows.page.set({ left_handed: right }, null)
         }
         SettingsRow {
             title: "Middle-click pastes"

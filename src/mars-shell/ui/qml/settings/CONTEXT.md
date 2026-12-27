@@ -62,7 +62,9 @@ Facts the code can't show:
   there and flashes it once, then keeps it in view while the content's height still changes
   (topic data arriving above it) until the height holds for a few ticks. Not found once the
   height holds (hidden or conditional row), it scrolls to the nearest visible group holding a
-  hidden one, else the page top, and stops. A scroll, wheel or click, or the page hiding, stops
+  hidden one, else the page top, and stops. A row in a closed fold isn't there to find, so the row that unfolds names the
+  titles it `holds`, and the first such row on the page is unfolded, one a search (`tools/settingsindex.py` checks that the
+  titles exist, and that a title found only in a fold is held). A scroll, wheel or click, or the page hiding, stops
   it. The sidebar's search (`ListSearch`; Ctrl+F) asks `settings.search`
   on each key (`NewestCall`) and lists the results in place of the sections; Enter opens the
   selected one, opening its `row` (null for a page's own result). Arrows and Ctrl+J/K/N/P move;

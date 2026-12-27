@@ -46,6 +46,7 @@ AppWindow {
         { key: "users", name: "Users", glyph: Tokens.glyphAccounts, heading: "Security", page: usersPage },
         { key: "firewall", name: "Firewall", glyph: Tokens.glyphFirewall, heading: "Security", page: firewallPage },
         { key: "secureboot", name: "Secure Boot", glyph: Tokens.glyphSecureBoot, heading: "Security", needs: "secureboot", page: secureBootPage },
+        { key: "accessibility", name: "Accessibility", glyph: Tokens.glyphAccessibility, heading: "System", page: accessibilityPage },
         { key: "activity", name: "Activity", glyph: Tokens.glyphActivity, heading: "System", page: activityPage },
         { key: "storage", name: "Storage", glyph: Tokens.glyphStorage, heading: "System", page: storagePage },
         { key: "region", name: "Date & Language", glyph: Tokens.glyphEarth, heading: "System", page: regionPage },
@@ -214,6 +215,11 @@ AppWindow {
     Component {
         id: driversPage
         DriversPage {}
+    }
+
+    Component {
+        id: accessibilityPage
+        AccessibilityPage {}
     }
 
     Component {

@@ -60,7 +60,6 @@ QtObject {
     })
     readonly property string minus: "−"
 
-    readonly property real centreSnap: 0.04
     readonly property var logUnits: ["Hz", "ms", "ratio", "q"]
 
     function unitOf(kind: string, key: string): string {
@@ -78,8 +77,6 @@ QtObject {
             return Math.round(v * 100) / 100
         if (unit === "percent")
             return Math.round(v)
-        if (unit === "balance")
-            return Math.abs(v) < centreSnap ? 0 : Math.round(v * 100) / 100
         return Math.round(v * 10) / 10
     }
     function db(v: real): string {
@@ -96,7 +93,6 @@ QtObject {
         case "ms": return (v < 10 ? v.toFixed(1) : Math.round(v)) + " ms"
         case "ratio": return (v < 10 && v % 1 ? v.toFixed(1) : Math.round(v)) + ":1"
         case "percent": return Math.round(v) + "%"
-        case "balance": return Math.abs(v) < 0.005 ? "Centre" : (v < 0 ? "L " : "R ") + Math.round(Math.abs(v) * 100)
         default: return v.toFixed(2)
         }
     }

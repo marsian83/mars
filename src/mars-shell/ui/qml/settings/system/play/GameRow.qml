@@ -22,6 +22,7 @@ SettingsRow {
     }
     visible: game !== null
     title: game?.name ?? ""
+    holds: ["Run with"]
     sub: game === null ? "" : facts.summary(game)
     clickable: true
     expanded: game !== null && accordion.opened === game.id

@@ -3,6 +3,14 @@
 Settings pages under the System heading. Activity's notes are in `activity/CONTEXT.md`;
 About and Play are in `../CONTEXT.md`, About's Update History below.
 
+- Accessibility (`AccessibilityPage`, `accessibility/`, core `accessibility`, INTERFACE 3.1i1) names what would help, never a
+  condition. Everything in its folds but Same sound also has a page of its own (Fonts, Pointer, Keyboard & Mouse, the
+  Sound panel): one setting shown twice, through the same row (`design/parts/settings`, `design/rows/BalanceRow`), so a
+  change to one belongs in that row. Its pointer size is tried like Pointer's, Save bar and all.
+  - A closed fold (`UnfoldingRow`) says under its title what differs from the default. Shake off isn't said there: it isn't a size.
+  - Balance is the default output's. While Same sound is on and its fold is open the page follows `audio.streams` and `audio.sinks`, to name one
+    app that plays on another output, where Same sound doesn't reach (one aimed at an output that is gone plays on the default); nothing watches for that otherwise.
+  - The colour row sends a pick of the colour already chosen too: a pick is how one sees the flash.
 - Update History (`UpdateHistory.qml`, core `history`, the undo points mars-undo keeps): About
   follows the topic; its hero's "updated yesterday" is the topic's `updated` (the last system
   update), else when setup.sh last ran. The "Update History…" row opens the list, a `WindowDialog` as Arrangement's

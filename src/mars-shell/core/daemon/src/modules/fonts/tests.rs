@@ -3,7 +3,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::catalog::{Catalog, CatalogError, RemoteFile};
 use super::font_kind::FontKind;
@@ -111,12 +111,12 @@ fn the_catalog_lists_each_kind_with_the_raw_url_of_its_upright_face() {
         catalog.listing(),
         json!({
             "text": [
-                {"id": "geist", "family": "Geist", "preview": null},
-                {"id": "inter", "family": "Inter", "preview": "https://raw.githubusercontent.com/google/fonts/5bd87dfc525c8a0d1d8529d3684716e00c3fc59a/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf"},
+                {"id": "geist", "family": "Geist", "preview": null, "easy_to_read": false},
+                {"id": "inter", "family": "Inter", "preview": "https://raw.githubusercontent.com/google/fonts/5bd87dfc525c8a0d1d8529d3684716e00c3fc59a/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf", "easy_to_read": false},
             ],
             "code": [
-                {"id": "geist-mono", "family": "GeistMono Nerd Font", "preview": null},
-                {"id": "space-mono", "family": "Space Mono", "preview": "https://raw.githubusercontent.com/google/fonts/5bd87dfc525c8a0d1d8529d3684716e00c3fc59a/ofl/spacemono/SpaceMono-Regular.ttf"},
+                {"id": "geist-mono", "family": "GeistMono Nerd Font", "preview": null, "easy_to_read": false},
+                {"id": "space-mono", "family": "Space Mono", "preview": "https://raw.githubusercontent.com/google/fonts/5bd87dfc525c8a0d1d8529d3684716e00c3fc59a/ofl/spacemono/SpaceMono-Regular.ttf", "easy_to_read": false},
             ],
         })
     );
@@ -169,6 +169,19 @@ fn the_repo_catalog_reads_with_its_defaults_first() {
     assert_eq!(listing["code"][0]["family"], "GeistMono Nerd Font");
     assert_eq!(listing["text"].as_array().unwrap().len(), 25);
     assert_eq!(listing["code"].as_array().unwrap().len(), 17);
+    for (kind, family) in [
+        ("text", "Atkinson Hyperlegible Next"),
+        ("code", "Atkinson Hyperlegible Mono"),
+    ] {
+        let easy: Vec<&Value> = listing[kind]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|font| font["easy_to_read"] == true)
+            .map(|font| &font["family"])
+            .collect();
+        assert_eq!(easy, [family]);
+    }
 }
 
 #[tokio::test]
