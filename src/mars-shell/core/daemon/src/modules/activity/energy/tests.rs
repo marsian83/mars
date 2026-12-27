@@ -126,14 +126,19 @@ fn watts(summary: &Value, key: &str) -> f64 {
         .unwrap_or_else(|| panic!("{key} is null in {summary}"))
 }
 
+fn second_later(energy: &mut Energy, rows: &[RowUsage<'_>]) -> EnergyTick {
+    let package = read_once(&energy.root);
+    energy.tick_with(package, Duration::ZERO, SECOND, rows)
+}
+
 fn run_idle_and_busy(machine: &mut Machine, energy: &mut Energy, ticks: usize) -> EnergyTick {
-    let mut last = energy.tick(SECOND, &[usage("busy", 0.0), usage("quiet", 0.0)]);
+    let mut last = second_later(energy, &[usage("busy", 0.0), usage("quiet", 0.0)]);
     for tick in 0..ticks {
         let busy = tick % 2 == 0;
         let (microjoules, cpu) = if busy { (6_000_000, 1) } else { (2_000_000, 0) };
         machine.spend(microjoules, cpu);
         let busy_cpu = if busy { 1.0 } else { 0.0 };
-        last = energy.tick(SECOND, &[usage("busy", busy_cpu), usage("quiet", 0.0)]);
+        last = second_later(energy, &[usage("busy", busy_cpu), usage("quiet", 0.0)]);
     }
     last
 }
@@ -179,16 +184,31 @@ fn a_row_with_no_cpu_or_gpu_time_is_exactly_zero() {
 fn the_counter_wrapping_still_reads_forward() {
     let mut machine = Machine::new("wrap").with_package(WRAPS_AT - 1_000_000);
     let mut energy = machine.open();
-    energy.tick(SECOND, &[usage("busy", 0.0)]);
+    second_later(&mut energy, &[usage("busy", 0.0)]);
     for _ in 0..3 {
         machine.spend(3_000_000, 0);
-        let result = energy.tick(SECOND, &[usage("busy", 0.0)]);
+        let result = second_later(&mut energy, &[usage("busy", 0.0)]);
         assert!(
             (watts(&result.summary, "package_w") - 3.0).abs() < 0.05,
             "{}",
             result.summary
         );
     }
+}
+
+#[test]
+fn a_slow_answer_lengthens_the_time_its_energy_was_spent_in() {
+    let mut machine = Machine::new("slow").with_package(1_000_000);
+    let mut energy = machine.open();
+    second_later(&mut energy, &[usage("busy", 0.0)]);
+    machine.spend(4_000_000, 1);
+    let package = read_once(&energy.root);
+    let result = energy.tick_with(package, SECOND, SECOND, &[usage("busy", 1.0)]);
+    assert!(
+        (watts(&result.summary, "package_w") - 2.0).abs() < 0.01,
+        "{}",
+        result.summary
+    );
 }
 
 #[test]
@@ -200,7 +220,7 @@ fn without_a_meter_rows_get_levels_from_their_time_alone() {
         usage("clock", 0.02),
         usage("asleep", 0.0),
     ];
-    let result = energy.tick(SECOND, &rows);
+    let result = second_later(&mut energy, &rows);
     assert_eq!(result.summary["measured"], false);
     assert!(result.summary["total_w"].is_null());
     assert_eq!(result.summary["meters"], json!([]));
@@ -216,10 +236,10 @@ fn on_battery_the_rest_is_battery_draw_minus_the_package() {
         .with_package(1_000_000)
         .with_battery("Discharging", 9_000_000);
     let mut energy = machine.open();
-    let mut result = energy.tick(SECOND, &[usage("busy", 0.0)]);
+    let mut result = second_later(&mut energy, &[usage("busy", 0.0)]);
     for _ in 0..5 {
         machine.spend(4_000_000, 1);
-        result = energy.tick(SECOND, &[usage("busy", 1.0)]);
+        result = second_later(&mut energy, &[usage("busy", 1.0)]);
     }
     let summary = &result.summary;
     assert_eq!(summary["meters"], json!(["package", "battery"]));
@@ -251,7 +271,7 @@ fn energy_since_open_is_a_share_of_the_full_battery() {
 fn a_battery_alone_measures_the_whole_machine_while_discharging() {
     let machine = Machine::new("battery-only").with_battery("Discharging", 7_000_000);
     let mut energy = machine.open();
-    let result = energy.tick(SECOND, &[usage("busy", 0.5)]);
+    let result = second_later(&mut energy, &[usage("busy", 0.5)]);
     assert_eq!(result.summary["measured"], true);
     assert!((watts(&result.summary, "total_w") - 7.0).abs() < 0.01);
     assert!(result.summary["package_w"].is_null());
@@ -263,7 +283,7 @@ fn charging_tells_the_time_to_the_charge_limit() {
         .with_battery("Charging", 10_000_000)
         .with_charge_limit(80);
     let mut energy = machine.open();
-    let result = energy.tick(SECOND, &[usage("busy", 0.0)]);
+    let result = second_later(&mut energy, &[usage("busy", 0.0)]);
     let hours = (50.0 * 0.8 - 35.0) / 10.0;
     assert!(
         (watts(&result.summary, "hours_to_full") - hours).abs() < 0.01,
@@ -277,7 +297,7 @@ fn charging_tells_the_time_to_the_charge_limit() {
 fn a_charging_battery_is_no_meter() {
     let machine = Machine::new("charging").with_battery("Charging", 7_000_000);
     let mut energy = machine.open();
-    let result = energy.tick(SECOND, &[usage("busy", 0.5)]);
+    let result = second_later(&mut energy, &[usage("busy", 0.5)]);
     assert_eq!(result.summary["measured"], false);
     assert_eq!(result.summary["meters"], json!(["battery"]));
 }
@@ -301,11 +321,11 @@ fn a_busy_machine_with_no_quiet_samples_still_shares_watts_among_rows() {
     let mut machine = Machine::new("busy-start").with_package(1_000_000);
     let mut energy = machine.open();
     let row = [usage("build", BUSY_CORES as f64)];
-    energy.tick(SECOND, &row);
-    let mut last = energy.tick(SECOND, &row);
+    second_later(&mut energy, &row);
+    let mut last = second_later(&mut energy, &row);
     for _ in 0..TICKS {
         machine.spend(BUSY_WATTS * 1_000_000, BUSY_CORES);
-        last = energy.tick(SECOND, &row);
+        last = second_later(&mut energy, &row);
     }
     let summary = &last.summary;
     let package = watts(summary, "package_w");

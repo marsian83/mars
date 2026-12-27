@@ -243,6 +243,8 @@ estimated apart.
    its time moved on by how long the reply took, so a slow or throttled reply stretches the
    CPU interval and the energy interval alike, and the split divides this tick's watts among
    this tick's rows. A failed read drops the last reading, so the next pairs with nothing.
+   The tests' made-up seconds take no time to read (`tick_with`), or the machine's load would show
+   in the watts.
 2. The machine's batteries (`util::battery`) while `Discharging`: their rate in watts. Whole
    machine, but the EC updates it every few seconds.
 3. None: watts are null, levels come from the model's prior rates alone.

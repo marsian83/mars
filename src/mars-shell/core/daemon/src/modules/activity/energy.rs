@@ -132,11 +132,21 @@ impl Energy {
     }
 
     pub(super) fn tick(&mut self, elapsed: Duration, rows: &[RowUsage<'_>]) -> EnergyTick {
-        self.tick += 1;
-        self.seconds_since_open += elapsed.as_secs_f64();
         let asked = Instant::now();
         let package = read_once(&self.root);
-        self.mark_usage(rows, asked.elapsed());
+        self.tick_with(package, asked.elapsed(), elapsed, rows)
+    }
+
+    fn tick_with(
+        &mut self,
+        package: Option<PackageReading>,
+        waited: Duration,
+        elapsed: Duration,
+        rows: &[RowUsage<'_>],
+    ) -> EnergyTick {
+        self.tick += 1;
+        self.seconds_since_open += elapsed.as_secs_f64();
+        self.mark_usage(rows, waited);
         self.take_package_reading(package);
         let battery = self.battery.as_ref().map(Battery::read);
         let measured = self.measure(battery.as_ref());
