@@ -95,6 +95,17 @@ end
 -- core reads it. The presets' numbers are in glass-presets.toml beside this file, which mars-core
 -- reads too.
 local presets_file = mars_hypr_dir .. "glass-presets.toml"
+-- Settings > Accessibility > Reduce transparency: Solid in effect for windows and panels, the
+-- person's own choices left as they are in the file (core does the same: settings_file/transparency.rs)
+local reduced = read_table("accessibility").reduce_transparency == true
+if reduced then
+    for key in pairs(chosen) do
+        if key:match("^glass") or key:match("^panel_") then
+            chosen[key] = nil
+        end
+    end
+    chosen.glass, chosen.panel_glass = "solid", "solid"
+end
 local frosted = read_table("windows.frosted", presets_file)
 local window_preset = read_table("windows." .. tostring(chosen.glass), presets_file)
 if next(window_preset) == nil then
@@ -154,20 +165,35 @@ end
 local glass = loaded["mars-glass"]
 local squeeze = glass and 0 or darken / 100
 
-hl.config({
-    decoration = {
-        active_opacity = focused / 100,
-        inactive_opacity = others / 100,
-        blur = {
-            enabled = blur > 0,
-            size = blur > 0 and math.max(1, math.floor(blur * 9 / 100 + 0.5)) or 0,
-            passes = blur_passes,
-            brightness = 0.8172 * (1 - 0.7 * squeeze),
-            contrast = 0.8916 * (1 - 0.6 * squeeze),
-            vibrancy = 0.1696 + 0.6 * squeeze,
-        },
+local decoration = {
+    active_opacity = focused / 100,
+    inactive_opacity = others / 100,
+    blur = {
+        enabled = blur > 0,
+        size = blur > 0 and math.max(1, math.floor(blur * 9 / 100 + 0.5)) or 0,
+        passes = blur_passes,
+        brightness = 0.8172 * (1 - 0.7 * squeeze),
+        contrast = 0.8916 * (1 - 0.6 * squeeze),
+        vibrancy = 0.1696 + 0.6 * squeeze,
     },
-})
+}
+hl.config({ decoration = decoration })
+
+-- hyprland.lua calls it once everything has loaded, so an opacity in user.lua doesn't undo Reduce
+-- transparency at the next reload
+mars_solid_again = reduced and function()
+    hl.config({ decoration = decoration })
+    if loaded["mars-hyprskeleton"] then
+        hl.config({ plugin = { mars_hyprskeleton = { glass_alpha = 1 } } })
+    end
+end or nil
+
+-- The card a launched app's window opens in is glass by itself (its own default is 0.85). Written
+-- only for Reduce transparency and once after it, so a value from user.lua stays otherwise.
+if loaded["mars-hyprskeleton"] and (reduced or mars_launch_card_was_solid) then
+    hl.config({ plugin = { mars_hyprskeleton = { glass_alpha = reduced and 1 or 0.85 } } })
+end
+mars_launch_card_was_solid = reduced
 
 if glass then
     hl.config({ plugin = { mars_glass = { bend = bend, rim = rim, darken = darken } } })

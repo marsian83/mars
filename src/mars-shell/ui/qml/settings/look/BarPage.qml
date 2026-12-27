@@ -23,6 +23,7 @@ SettingsPage {
 
     readonly property var windowGlass: windowsTopic.data.glass ?? ({})
     readonly property var glass: windowsTopic.data.panel_glass ?? ({})
+    readonly property bool transparencyReduced: windowsTopic.data.transparency_reduced === true
     readonly property string glassChoice: glass.choice ?? "clear"
     readonly property var glassNames: ({ follow: "Follow windows", clear: "Clear", frosted: "Frosted", solid: "Solid", custom: "Custom" })
     readonly property string zeroIconName: (bar.zero_icons ?? []).find(icon => icon.key === bar.zero_icon)?.name ?? ""
@@ -31,7 +32,7 @@ SettingsPage {
     readonly property var samplePresets: {
         const windowPresets = page.windowGlass.presets ?? ({})
         const own = page.glass.presets ?? ({})
-        const shown = { follow: page.windowGlass }
+        const shown = { follow: windowsTopic.data.own_glass ?? page.windowGlass }
         for (const key in own)
             shown[key] = Object.assign({ blur: windowPresets[key]?.blur ?? 0 }, own[key])
         return shown
@@ -87,7 +88,7 @@ SettingsPage {
     SettingsGroup {
         SettingsRow {
             title: "Material"
-            sub: page.solidBar ? "Panels" : "Panels and bar"
+            sub: page.transparencyReduced ? "Solid while Reduce transparency is on." : page.solidBar ? "Panels" : "Panels and bar"
             value: page.glassNames[page.glassChoice] ?? ""
             chevron: true
             clickable: true
@@ -138,6 +139,7 @@ SettingsPage {
             chosen: page.glassChoice
             shape: page.shape
             solidBar: page.solidBar
+            transparencyReduced: page.transparencyReduced
             setGlass: page.setGlass
             runFor: page.runFor
         },

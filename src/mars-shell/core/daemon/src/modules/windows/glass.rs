@@ -132,7 +132,7 @@ impl Look {
         glass
     }
 
-    fn shown(self, presets: &GlassPresets, bend_installed: bool) -> Value {
+    pub(super) fn shown(self, presets: &GlassPresets, bend_installed: bool) -> Value {
         json!({
             "focused": self.focused,
             "others": self.others,

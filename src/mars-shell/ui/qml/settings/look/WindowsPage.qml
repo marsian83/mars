@@ -14,6 +14,7 @@ SettingsPage {
     readonly property string spacing: windowsTopic.data.spacing?.choice ?? ""
     readonly property var glass: windowsTopic.data.glass ?? ({})
     readonly property string glassChoice: glass.choice ?? "frosted"
+    readonly property bool transparencyReduced: windowsTopic.data.transparency_reduced === true
     readonly property bool customShown: glassPick.shown === "custom"
     readonly property var solidApps: windowsTopic.data.solid_apps ?? []
     readonly property list<string> solidClasses: solidApps.map(app => app.class)
@@ -22,7 +23,7 @@ SettingsPage {
     readonly property bool floatInstalled: !!layout.float_installed
     readonly property bool floatMissing: windowsTopic.ready && !floatInstalled
     readonly property var glassSentences: ({
-        solid: "Nothing shows through.",
+        solid: page.transparencyReduced ? "Reduce transparency is on. Another look turns it off." : "Nothing shows through.",
         frosted: "Soft and calm. The default.",
         clear: "Like glass: sharp behind, darker, lit at the edges.",
         custom: "Set each part yourself."

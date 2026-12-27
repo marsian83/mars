@@ -410,7 +410,8 @@ panels' glass, saved in `[windows]` and applied by running window-choices.lua ag
 
 ## accessibility (accessibility/, its own CONTEXT.md, INTERFACE 3.1i1)
 
-Reduce motion, one switch for the shell, Hyprland, the plugins and apps: settings.toml `[accessibility]`.
+The switches of settings.toml's `[accessibility]`: Reduce motion, the zoom keys, the same sound in both ears and
+Reduce transparency. Each part they reach reads its own.
 
 ## input (input/, its own CONTEXT.md, INTERFACE 3.1i2)
 

@@ -18,7 +18,7 @@ use crate::util::inotify::{Event, Inotify, dir_changes};
 use applying::Applier;
 use choosing::Setting;
 pub use mars_core_theme_settings::modules::theme::{
-    choice, colors, rendering, schemes, settings_file, trial,
+    choice, colors, reduced_transparency, rendering, schemes, settings_file, trial,
 };
 use rendering::theme_dir;
 use schemes::SCHEMES_TOPIC;

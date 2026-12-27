@@ -4,9 +4,9 @@ use toml_edit::{DocumentMut, Item};
 
 use super::glass::Look;
 use super::panel_look::PanelLook;
+use crate::modules::theme::settings_file::SOLID;
 
 const SHIPPED_FILE: &str = "hypr/glass-presets.toml";
-const SOLID: &str = "solid";
 const FROSTED: &str = "frosted";
 const CLEAR: &str = "clear";
 

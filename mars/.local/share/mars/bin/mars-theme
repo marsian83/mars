@@ -8,6 +8,7 @@
 app's color file. The choice is per machine, in ~/.config/mars/settings.toml ([theme] scheme,
 accent; [wallpaper] file, else the scheme's default_wallpaper where the system ships it; [fonts] size; [fonts.text] and [fonts.code] id, family; [apps] follow_theme;
 [browser] follow_theme, translucent, sites; [browser.site] <site>;
+[accessibility] reduce_transparency;
 [terminal] prompt; [corners] each radius, level, websites),
 written by the Settings app (or MARS_THEME_SETTINGS, the file of a choice the Settings app is
 trying before it is saved).
@@ -167,6 +168,20 @@ FIREFOX_THEME = OUTPUT_OVERRIDES["firefox-theme.json"]
 BROWSER_SITES = OUT_DIR / "browser-sites.css"
 # every corner of every web page square, for Sharp's [corners] websites; a user sheet's
 # !important wins over the page's own
+# last in Zen's sheet while Reduce transparency is on: a running Zen keeps its see-through window until
+# its next start, but reads the sheet at once
+SOLID_ZEN = """
+@-moz-document url-prefix("chrome://"), regexp("about:(?!blank|srcdoc).*") {
+  .zen-browser-generic-background {
+    --zen-main-browser-background: var(--mars-bg) !important;
+  }
+
+  .zen-toolbar-background {
+    background: var(--mars-bg) !important;
+    backdrop-filter: none !important;
+  }
+}
+"""
 SHARP_WEBSITES = "\n*, *::before, *::after { border-radius: 0 !important; }\n"
 BROWSER_LOOK = frozenset({BROWSER_SHEET, ZEN_SHEET, FIREFOX_THEME, BROWSER_SITES})
 ZEN_PREFS = OUT_DIR / "zen-prefs.json"
@@ -292,13 +307,15 @@ def chosen() -> dict:
     theme = settings.get("theme", {})
     browser = settings.get("browser", {})
     follows = browser.get("follow_theme", True)
+    solid = settings.get("accessibility", {}).get("reduce_transparency") is True
     return {
         "scheme": theme.get("scheme", base.get("default", "mars")),
         "accent": theme.get("accent", ""),
         "wallpaper": settings.get("wallpaper", {}).get("file", ""),
         "apps_follow": settings.get("apps", {}).get("follow_theme", True),
         "browser_follows": follows,
-        "browser_translucent": follows and browser.get("translucent", True),
+        "browser_translucent": follows and browser.get("translucent", True) and not solid,
+        "transparency_reduced": solid,
         "browser_sites": follows and browser.get("sites", True),
         "browser_site": browser.get("site", {}),
         "font_text": font_family(settings, "text", "Geist"),
@@ -458,6 +475,8 @@ def build() -> tuple[dict[Path, str], Path | None]:
     if not choice["browser_follows"]:
         for look in (BROWSER_SHEET, ZEN_SHEET, FIREFOX_THEME):
             outputs[look] = ""
+    elif choice["transparency_reduced"]:
+        outputs[ZEN_SHEET] += SOLID_ZEN
     site_colors = colors | in_between(colors)
     outputs[BROWSER_SITES] = "\n".join(
         render(site["file"].read_text(), site_colors, f"browser-sites/{site['file'].name}")

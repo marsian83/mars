@@ -12,6 +12,19 @@ The same sound in both ears is a step of the audio module's output chain (its CO
 reads the choice itself, each time it finds PipeWire and when it is told `audio.same_sound`, so a core that starts with
 it on finds the chain it left running and doesn't rebuild it.
 
+Reduce transparency is worked out in one place for core, `Settings::windows_in_effect` and
+`browser_is_translucent` (`theme/settings_file/transparency.rs`), and once more by each part that reads
+settings.toml without core: `hypr/window-choices.lua` (`tests/hypr-glass/run`) and mars-theme. What was
+chosen is never rewritten, so turning it off needs nothing put back. The windows and apps modules are told and
+read the file again; they turn it off themselves, by asking for `accessibility.set`, when someone picks
+something that lets the desktop through. It covers what is Mars's to draw: windows, panels, the bar, menus,
+the launch card, Ghostty's own background, and Zen's grounds (a running Zen's window stays see-through until its next start,
+so its sheet covers what shows the desktop until then). An app that makes its own window
+see-through still is, and so are the shades laid over the whole screen (the pinch, the overview, the switcher, behind a sheet or the file picker).
+An opacity in user.lua doesn't undo it: `hyprland.lua` sets Solid's again when everything has loaded. When
+Hyprland can't be told, the shell and Ghostty change before the windows do; Hyprland's next load and the next
+change in Settings > Windows make up for it, and so does core's next start while it is on.
+
 ## Reduce motion
 
 apps.rs sets the two dconf keys apps read. The person's own values, "never set" included, go into

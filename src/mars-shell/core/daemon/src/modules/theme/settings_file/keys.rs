@@ -13,6 +13,7 @@ pub const SYSTEM_VOLUME: &str = "system_volume";
 pub(super) const PICK: &str = "pick";
 pub const ACCESSIBILITY: &str = "accessibility";
 pub const ACCESSIBILITY_REDUCE_MOTION: &str = "reduce_motion";
+pub const ACCESSIBILITY_REDUCE_TRANSPARENCY: &str = "reduce_transparency";
 pub const ACCESSIBILITY_ZOOM_KEYS: &str = "zoom_keys";
 pub const ACCESSIBILITY_SAME_SOUND: &str = "same_sound";
 pub const APPS: &str = "apps";

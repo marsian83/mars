@@ -614,7 +614,8 @@ Glyphs are sent as Nerd Font code points.
 - State `apps {theme_apps: b, icon_color: "original"|"tinted", tinted_icons: s, browser: {installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
   [{id, name, on: b}]}}}`. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH (looked up each time the state is
   published). `translucent` and `sites.on` are what mars-theme makes of them: false while
-  `follow_theme` is off, whatever the file says. `list` is the repo's `theme/browser-sites/*.css`
+  `follow_theme` is off, whatever the file says, and `translucent` also while Reduce transparency
+  (3.1i1) is on: `translucent: true` then turns that off. `list` is the repo's `theme/browser-sites/*.css`
   (found as the schemes are, theme/CONTEXT.md), sorted by name: `name` is the file's stem,
   `id` its lowercase, `on` that site's own key (kept while `sites` is off). The folder is
   watched, so a site file added or removed shows at once.
@@ -1035,12 +1036,13 @@ Glyphs are sent as Nerd Font code points.
   ground: n, others_ground: n, rim: b, bend_installed: b, presets: {solid, frosted, clear:
   {focused, others, ground, others_ground, blur, darken, bend, rim}}}, panel_glass: {choice: s,
   ground: n, darken: n, bend: n, rim: b, blur: n, least_ground: n, presets: {solid, frosted,
-  clear: {ground, darken, bend, rim}}}, lens_draws: b, solid_apps: [{class: s, name: s, icon:
+  clear: {ground, darken, bend, rim}}}, transparency_reduced: b, own_glass?, lens_draws: b, solid_apps: [{class: s, name: s, icon:
   s}]}`.
   `ground`/`others_ground`: the ground the shell's own windows draw at that opacity (the panel
   formula above); `least_ground`: the floor; `panel_glass.blur`: the blur the compositor puts
   behind panels and the bar (the windows', or Frosted's while they have none). `bend_installed`: `hypr.plugins` lists
-  mars-glass. `lens_draws`: the plugin's lens is drawing (its status says `drawing`: its hooks are
+  mars-glass. `transparency_reduced`: Reduce transparency (3.1i1) is on, so `glass` and
+  `panel_glass` read as Solid whatever `[windows]` holds; `own_glass`, there only then, has the numbers of `glass` as they were chosen. `lens_draws`: the plugin's lens is drawing (its status says `drawing`: its hooks are
   in), so it lights the rims; false while it falls back to Hyprland's plain blur. `presets`: the numbers each preset choice
   writes (the UI draws its samples from them). A `solid_apps` row is named as `apps` names a
   window class: `name` the desktop entry's (else the class), `icon` its icon name ("" when none).
@@ -1075,8 +1077,8 @@ Glyphs are sent as Nerd Font code points.
   click, not a topic: Settings is a `ctl` client, so no `ui.shown` says when the page shows.
 
 ### 3.1i1 `accessibility`
-- State `accessibility {reduce_motion: b, zoom_keys: b, same_sound: b}`: Reduce motion, Super + Ctrl with
-  Plus, Minus and 0 zooming the screen, and the same sound in both ears. Each is kept as `true` under its own name in
+- State `accessibility {reduce_motion: b, zoom_keys: b, same_sound: b, reduce_transparency: b}`: Reduce motion, Super + Ctrl with
+  Plus, Minus and 0 zooming the screen, the same sound in both ears, and nothing the desktop shows through. Each is kept as `true` under its own name in
   settings.toml's `[accessibility]` and absent when off. Off unless the file says `true`: a missing
   file, another value or a file that can't be read are all off.
 - Command `accessibility.set {KEY: b}`, one key at a time, writes it and publishes it before the reply.
@@ -1087,10 +1089,14 @@ Glyphs are sent as Nerd Font code points.
 - `same_sound`: the audio module is told (`audio.same_sound {}`: it reads the choice again) and plays half of
   each side in both, on the default output. The reply doesn't wait for the sound to change; what goes
   wrong is `failed` in `audio.effects`.
+- `reduce_transparency`: the windows' and the panels' glass and the launch card are Solid at once, and Zen's
+  grounds at once too, its window from Zen's next start, while `[windows]` and `[browser]` keep what was chosen. `windows` and `apps` publish what is in
+  effect. Another glass than Solid (`windows.set`), or `apps.browser {translucent: true}`, is saved and turns it
+  off; Solid, or nothing about glass, leaves it on and what was chosen as it is, and `translucent: false` is saved as asked.
 - `reduce_motion`: Hyprland runs `hypr/.config/hypr/motion.lua` again after every set, for its
   animations and the plugins' `reduced_motion`.
-- When Hyprland can't be reached the answer to either of these two is `failed` and the choice is kept: asking
-  again, or Hyprland's next start or reload, reads it.
+- When Hyprland can't be reached the answer to `zoom_keys` or `reduce_motion` is `failed` and the
+  choice is kept: asking again, or Hyprland's next start or reload, reads it.
 - Apps are told through the portal (3.1b) and two dconf keys, `enable-animations` and the
   accessibility `reduced-motion`; the keys follow the reply, which doesn't wait for them. A person's
   own values come back when it goes off; what they changed while it was on stays.

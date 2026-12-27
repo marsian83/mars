@@ -389,8 +389,13 @@ pub struct InputSetting {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch of the Accessibility page is on or off on its own"
+)]
 pub struct AccessibilitySetting {
     pub reduce_motion: bool,
+    pub reduce_transparency: bool,
     pub zoom_keys: bool,
     pub same_sound: bool,
 }

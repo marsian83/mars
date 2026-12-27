@@ -2,11 +2,13 @@ mod glass;
 mod glass_presets;
 mod layout;
 mod named_app;
+mod options;
 mod panel_look;
+mod plain_choices;
+mod reduced_transparency;
+mod shake;
 mod terminal_glass;
 
-use std::io;
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mars_core_proto::Kind;
@@ -16,40 +18,24 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::hypr::plugins;
 use crate::modules::hypr::socket;
-use crate::modules::theme::choice::Choice;
+use crate::modules::theme;
 use crate::modules::theme::settings_file::{
-    Entry, FLOATING_SNAP, FOCUS_FOLLOWS_POINTER, GLASS, GLASS_BEND, GLASS_BLUR, GLASS_DARKEN,
-    GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM, LAYOUT, PANEL_BEND, PANEL_DARKEN, PANEL_GLASS,
-    PANEL_GROUND, PANEL_RIM, PRESS, SCROLLING_FOCUS, SOLID_APPS, SPACING, THROW, THROW_CARRY,
-    TILING_NEW_WINDOW, Update, WINDOWS, WindowsSetting,
+    GLASS, GLASS_BEND, GLASS_BLUR, GLASS_DARKEN, GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM, LAYOUT,
+    PANEL_BEND, PANEL_DARKEN, PANEL_GLASS, PANEL_GROUND, PANEL_RIM, SCROLLING_FOCUS, SOLID_APPS,
+    SPACING, Settings, THROW_CARRY, TILING_NEW_WINDOW, Update, WINDOWS, WindowsSetting,
 };
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util::desktop;
-use crate::util::xdg;
 use glass::Look;
 use glass_presets::GlassPresets;
 use named_app::NamedApp;
 use panel_look::{PanelLook, WindowsGlass};
+use plain_choices::{CARRIES, SPACINGS, SWITCHES};
+use shake::SHAKE;
 
 pub const TOPIC: &str = "windows";
-const SWITCHES: [&str; 4] = [PRESS, THROW, FOCUS_FOLLOWS_POINTER, FLOATING_SNAP];
-const SPACINGS: Choice = Choice {
-    key: SPACING,
-    names: &["none", "compact", "roomy"],
-    default: "compact",
-};
-const CARRIES: Choice = Choice {
-    key: THROW_CARRY,
-    names: &["short", "medium", "far"],
-    default: "medium",
-};
-const SHAKE: &str = "shake";
-const SHAKE_OFF_FILE: &str = "mars/shake-off";
-const CARRY_OPTION: &str = "getoption plugin:mars_fling2snap:carry";
 pub const MODULE: &str = "windows";
 pub const HYPRLAND_RELOADED: &str = "windows.hyprland_reloaded";
-const INNER_GAP_OPTION: &str = "getoption general:gaps_in";
-const OUTER_GAP_OPTION: &str = "getoption general:gaps_out";
 const CLIENTS_QUERY: &str = "clients";
 const CHOICES_FILE: &str = "window-choices.lua";
 const EVAL_TIMEOUT: Duration = Duration::from_secs(1);
@@ -73,10 +59,10 @@ impl Module for Windows {
         Box::pin(async move {
             let files = SettingsFiles::of(&ctx.opts.dir);
             let saved = files.clone();
-            let (chosen, shipped_solid_apps, glass_presets) =
+            let (settings, shipped_solid_apps, glass_presets) =
                 tokio::task::spawn_blocking(move || {
                     (
-                        saved.in_effect_or_default().windows,
+                        saved.in_effect_or_default(),
                         glass::shipped_solid_apps(),
                         GlassPresets::shipped(),
                     )
@@ -85,13 +71,16 @@ impl Module for Windows {
             let mut plugin_changes = ctx.hub.follow(&[plugins::TOPIC]);
             let mut windows = Choices {
                 files,
-                chosen,
+                in_effect: settings.windows_in_effect(),
+                transparency_is_reduced: settings.accessibility.reduce_transparency,
+                chosen: settings.windows,
                 shipped_solid_apps,
                 glass_presets,
                 plugins: None,
+                hyprland_missed_it: false,
             };
             if ctx.acting().is_ok() {
-                windows.terminal_follows().await;
+                windows.caught_up_at_start().await;
             }
             windows.plugins_changed(&ctx).await;
             loop {
@@ -107,9 +96,12 @@ impl Module for Windows {
 struct Choices {
     files: SettingsFiles,
     chosen: WindowsSetting,
+    in_effect: WindowsSetting,
+    transparency_is_reduced: bool,
     shipped_solid_apps: String,
     glass_presets: GlassPresets,
     plugins: Option<Value>,
+    hyprland_missed_it: bool,
 }
 
 impl Choices {
@@ -121,10 +113,52 @@ impl Choices {
                 self.publish(ctx).await;
                 cmd.reply.send(Ok(json!({})));
             }
+            theme::reduced_transparency::TOLD_TO_WINDOWS if cmd.from.role.is_none() => {
+                let done = self.transparency_followed(ctx).await;
+                self.publish(ctx).await;
+                reduced_transparency::log_if_missed(&done);
+                cmd.reply.send(done.map(|()| json!({})));
+            }
             verb => cmd
                 .reply
                 .err(CmdError::unknown(format!("no command {verb}"))),
         }
+    }
+
+    fn take(&mut self, settings: Settings) {
+        self.in_effect = settings.windows_in_effect();
+        self.transparency_is_reduced = settings.accessibility.reduce_transparency;
+        self.chosen = settings.windows;
+    }
+
+    async fn read_again(&mut self) -> Result<(), CmdError> {
+        let files = self.files.clone();
+        let settings = tokio::task::spawn_blocking(move || files.read_in_effect())
+            .await
+            .map_err(|error| CmdError::new("internal", error.to_string()))?
+            .map_err(|error| CmdError::new("failed", error.to_string()))?;
+        self.take(settings);
+        Ok(())
+    }
+
+    async fn caught_up_at_start(&self) {
+        self.terminal_follows().await;
+        if self.transparency_is_reduced {
+            reduced_transparency::log_if_missed(&choices_run_again().await);
+        }
+    }
+
+    async fn transparency_followed(&mut self, ctx: &Ctx) -> Result<(), CmdError> {
+        let shown_before = self.in_effect.clone();
+        self.read_again().await?;
+        let up_to_date = self.in_effect == shown_before && !self.hyprland_missed_it;
+        if up_to_date || ctx.acting().is_err() {
+            return Ok(());
+        }
+        self.terminal_follows().await;
+        let told = choices_run_again().await;
+        self.hyprland_missed_it = told.is_err();
+        told
     }
 
     async fn plugins_changed(&mut self, ctx: &Ctx) {
@@ -159,47 +193,50 @@ impl Choices {
         if self.plugins.is_none() {
             return;
         }
-        let (carry_seconds, inner, outer, shake_off, solid_apps) = tokio::join!(
-            seconds(CARRY_OPTION),
-            gap(INNER_GAP_OPTION),
-            gap(OUTER_GAP_OPTION),
-            tokio::fs::try_exists(shake_off_file()),
+        let (carry_seconds, inner, outer, shake_is_off, solid_apps) = tokio::join!(
+            options::carry_seconds(),
+            options::inner_gap(),
+            options::outer_gap(),
+            shake::is_off(),
             self.solid_apps()
         );
         let bend_installed = self.bend_installed();
         let presets = &self.glass_presets;
-        ctx.state(
-            TOPIC,
-            json!({
-                "press": {
-                    "on": self.chosen.press,
-                    "installed": self.has(plugins::PRESS),
-                },
-                "throw": {
-                    "on": self.chosen.throw,
-                    "installed": self.has(plugins::THROW),
-                    "carry": CARRIES.in_effect(self.chosen.throw_carry.as_deref()),
-                    "carry_seconds": carry_seconds,
-                },
-                "shake": {
-                    "on": !shake_off.unwrap_or(false),
-                    "installed": self.has(plugins::SHAKE),
-                },
-                "focus_follows_pointer": self.chosen.focus_follows_pointer,
-                "layout": layout::published(&self.chosen, self.has(plugins::FLOAT)),
-                "spacing": {
-                    "choice": SPACINGS.in_effect(self.chosen.spacing.as_deref()),
-                    "inner": inner,
-                    "outer": outer,
-                },
-                "glass": Look::in_effect(&self.chosen, presets)
-                    .published(&self.chosen, presets, bend_installed),
-                "panel_glass": PanelLook::in_effect(&self.chosen, presets, bend_installed)
-                    .published(&self.chosen, presets, bend_installed),
-                "lens_draws": self.lens_draws(),
-                "solid_apps": solid_apps,
-            }),
-        );
+        let mut state = json!({
+            "press": {
+                "on": self.chosen.press,
+                "installed": self.has(plugins::PRESS),
+            },
+            "throw": {
+                "on": self.chosen.throw,
+                "installed": self.has(plugins::THROW),
+                "carry": CARRIES.in_effect(self.chosen.throw_carry.as_deref()),
+                "carry_seconds": carry_seconds,
+            },
+            "shake": {
+                "on": !shake_is_off,
+                "installed": self.has(plugins::SHAKE),
+            },
+            "focus_follows_pointer": self.chosen.focus_follows_pointer,
+            "layout": layout::published(&self.chosen, self.has(plugins::FLOAT)),
+            "spacing": {
+                "choice": SPACINGS.in_effect(self.chosen.spacing.as_deref()),
+                "inner": inner,
+                "outer": outer,
+            },
+            "glass": Look::in_effect(&self.in_effect, presets)
+                .published(&self.in_effect, presets, bend_installed),
+            "panel_glass": PanelLook::in_effect(&self.in_effect, presets, bend_installed)
+                .published(&self.in_effect, presets, bend_installed),
+            "transparency_reduced": self.transparency_is_reduced,
+            "lens_draws": self.lens_draws(),
+            "solid_apps": solid_apps,
+        });
+        if self.transparency_is_reduced {
+            state["own_glass"] =
+                Look::in_effect(&self.chosen, presets).shown(presets, bend_installed);
+        }
+        ctx.state(TOPIC, state);
     }
 
     async fn solid_apps(&self) -> Vec<NamedApp> {
@@ -241,8 +278,8 @@ impl Choices {
 
     async fn applied(&mut self, ctx: &Ctx, args: &Value) -> Result<(), CmdError> {
         ctx.acting()?;
-        let shake = shake_asked(args)?;
-        let mut entries = entries(args)?;
+        let shake = shake::asked(args)?;
+        let mut entries = plain_choices::entries(args)?;
         let glass_entries = glass::entries(args, &self.chosen, &self.glass_presets)?;
         let windows_glass = WindowsGlass {
             look: Look::after(&self.chosen, &self.glass_presets, &glass_entries),
@@ -262,7 +299,11 @@ impl Choices {
             )));
         }
         if let Some(on) = shake {
-            shake_set(on, self.has(plugins::SHAKE)).await?;
+            shake::set(on, self.has(plugins::SHAKE)).await?;
+        }
+        let lets_through = reduced_transparency::lets_through(&entries);
+        if self.transparency_is_reduced && !lets_through {
+            entries.retain(|(key, _)| !reduced_transparency::is_glass(key));
         }
         if entries.is_empty() {
             return Ok(());
@@ -273,14 +314,18 @@ impl Choices {
                 .await
                 .map_err(|error| CmdError::new("internal", error.to_string()))?
                 .map_err(|error| CmdError::new("failed", error.to_string()))?;
-        self.chosen = settings.windows;
+        self.take(settings);
+        if self.transparency_is_reduced && lets_through {
+            theme::reduced_transparency::given_up(ctx).await?;
+            self.read_again().await?;
+        }
         self.terminal_follows().await;
         choices_run_again().await
     }
 
     async fn terminal_follows(&self) {
         if let Err(error) = terminal_glass::ghostty_follows(
-            &self.chosen,
+            &self.in_effect,
             &self.shipped_solid_apps,
             &self.glass_presets,
         )
@@ -306,7 +351,7 @@ impl Choices {
         .await;
         match written {
             Ok(Ok(Update::Written(settings))) => {
-                self.chosen = settings.windows;
+                self.take(settings);
                 if let Err(error) = choices_run_again().await {
                     log::debug!(
                         "windows: Hyprland takes the panels' edge at its next load: {}",
@@ -325,92 +370,6 @@ async fn choices_run_again() -> Result<(), CmdError> {
     socket::config_file_runs_again(CHOICES_FILE)
         .await
         .map_err(|error| CmdError::new("failed", error.to_string()))
-}
-
-fn entries(args: &Value) -> Result<Vec<(&'static str, Entry)>, CmdError> {
-    let mut entries = Vec::new();
-    for key in SWITCHES {
-        match args.get(key) {
-            None => {}
-            Some(Value::Bool(on)) => entries.push((key, Entry::Flag(*on))),
-            Some(_) => return Err(CmdError::bad_request(format!("{key}: true or false"))),
-        }
-    }
-    let choices = [SPACINGS, CARRIES].into_iter().chain(layout::CHOICES);
-    for choice in choices {
-        if let Some(asked) = args.get(choice.key) {
-            entries.push((choice.key, choice.entry(asked)?));
-        }
-    }
-    Ok(entries)
-}
-
-fn shake_asked(args: &Value) -> Result<Option<bool>, CmdError> {
-    match args.get(SHAKE) {
-        None => Ok(None),
-        Some(Value::Bool(on)) => Ok(Some(*on)),
-        Some(_) => Err(CmdError::bad_request(format!("{SHAKE}: true or false"))),
-    }
-}
-
-async fn shake_set(on: bool, plugin_loaded: bool) -> Result<(), CmdError> {
-    let off_file = shake_off_file();
-    let kept = if on {
-        removed_if_there(&off_file).await
-    } else {
-        made_if_missing(&off_file).await
-    };
-    kept.map_err(|error| CmdError::new("failed", format!("{}: {error}", off_file.display())))?;
-    if !plugin_loaded {
-        return Ok(());
-    }
-    let code = format!("hl.config({{ plugin = {{ mars_shake = {{ enabled = {on} }} }} }})");
-    let answer = socket::eval_within(&code, EVAL_TIMEOUT)
-        .await
-        .map_err(|error| CmdError::new("failed", error.to_string()))?;
-    if answer == "ok" {
-        Ok(())
-    } else {
-        Err(CmdError::new("failed", answer))
-    }
-}
-
-async fn removed_if_there(file: &Path) -> io::Result<()> {
-    match tokio::fs::remove_file(file).await {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        removed => removed,
-    }
-}
-
-async fn made_if_missing(file: &Path) -> io::Result<()> {
-    if let Some(folder) = file.parent() {
-        tokio::fs::create_dir_all(folder).await?;
-    }
-    tokio::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(file)
-        .await
-        .map(drop)
-}
-
-fn shake_off_file() -> PathBuf {
-    xdg::user_state().join(SHAKE_OFF_FILE)
-}
-
-async fn gap(option: &str) -> Option<i64> {
-    let answer = socket::query(option).await.ok()?;
-    answer["css"]
-        .as_str()?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()
-}
-
-async fn seconds(option: &str) -> Option<f64> {
-    socket::query(option).await.ok()?["float"].as_f64()
 }
 
 #[cfg(test)]

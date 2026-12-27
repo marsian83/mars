@@ -10,6 +10,8 @@ use mars_core_proto::client::CallError;
 use super::{LONG_WAIT, eventually};
 
 const SIGNATURE: &str = "SIG";
+const ASKS_FOR_PLUGINS: &str = "hl.get_loaded_plugins()";
+const PLUGINS: &str = "plugin mars-glass drawing=true";
 
 pub struct Hyprland {
     run: PathBuf,
@@ -32,8 +34,13 @@ impl Hyprland {
                 let mut buffer = [0u8; 1024];
                 let read = stream.read(&mut buffer).unwrap_or(0);
                 let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+                let answer = if request.contains(ASKS_FOR_PLUGINS) {
+                    PLUGINS
+                } else {
+                    *said.lock().unwrap()
+                };
                 heard.lock().unwrap().push(request);
-                stream.write_all(said.lock().unwrap().as_bytes()).ok();
+                stream.write_all(answer.as_bytes()).ok();
             }
         });
         Hyprland {

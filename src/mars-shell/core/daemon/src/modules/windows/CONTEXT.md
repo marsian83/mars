@@ -38,6 +38,10 @@ Ghostty keeps its text solid (terminal_glass.rs): core writes the focused number
 it is always solid) into `theme/ghostty-glass` and sends SIGUSR2 when the text changes, before the
 Lua runs, and window-choices.lua fades only an unfocused Ghostty, by others/focused, in
 `mars-terminal-glass` (an opacity effect added again wins over the earlier ones).
+Reduce transparency (accessibility/CONTEXT.md) makes both glasses Solid without touching their keys:
+`chosen` is the file's, `in_effect` what is published and what the terminal follows. A change is always
+worked out from `chosen`, so a slider or Follow windows goes on from the person's own numbers. The panels'
+edge is caught up from `chosen` too, as the Lua uses none while Solid.
 Panel glass (panel_look.rs, Settings > Bar & Panels): `panel_glass` is "clear" by default. Core
 writes the numbers in effect to the `panel_*` keys with each choice, and while following whenever a
 `windows.set` leaves them different from what following gives, so window-choices.lua only reads

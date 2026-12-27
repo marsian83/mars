@@ -4,11 +4,11 @@ use std::os::unix::fs::MetadataExt;
 use rustix::io::Errno;
 use rustix::process::{self, Pid, Signal};
 
-const PROC: &str = "/proc";
+const PROC: &str = "proc";
 
 pub fn signal_each_named(command: &str, signal: Signal) {
     let uid = process::getuid().as_raw();
-    let Ok(processes) = fs::read_dir(PROC) else {
+    let Ok(processes) = fs::read_dir(super::system_root().join(PROC)) else {
         return;
     };
     for found in processes.flatten() {

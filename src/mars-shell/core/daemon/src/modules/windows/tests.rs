@@ -1,4 +1,6 @@
+use super::plain_choices::entries;
 use super::*;
+use crate::modules::theme::settings_file::{Entry, FLOATING_SNAP, FOCUS_FOLLOWS_POINTER};
 
 #[test]
 fn a_change_names_switches_or_one_of_the_spacings_or_carries() {
@@ -23,27 +25,6 @@ fn a_change_names_switches_or_one_of_the_spacings_or_carries() {
         json!({"throw_carry": 0.3}),
     ] {
         assert_eq!(entries(&wrong).unwrap_err().code, "bad_request", "{wrong}");
-    }
-}
-
-#[test]
-fn shake_is_a_switch_of_its_own() {
-    assert_eq!(shake_asked(&json!({"shake": true})).unwrap(), Some(true));
-    assert_eq!(
-        shake_asked(&json!({"shake": false, "press": true})).unwrap(),
-        Some(false)
-    );
-    assert_eq!(shake_asked(&json!({"press": true})).unwrap(), None);
-    for wrong in [
-        json!({"shake": "on"}),
-        json!({"shake": 1}),
-        json!({"shake": null}),
-    ] {
-        assert_eq!(
-            shake_asked(&wrong).unwrap_err().code,
-            "bad_request",
-            "{wrong}"
-        );
     }
 }
 

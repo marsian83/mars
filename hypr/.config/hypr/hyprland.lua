@@ -134,11 +134,17 @@ function mars_run_again(file)
     dofile(mars_hypr_dir .. file)
 end
 
--- Reduce motion wins over a person's own animations, wherever they set them: in user.lua, or below
--- the line that loads this file. So what it changes goes on once more when everything has loaded.
-if mars_motion_reduced then
+-- Reduce motion and Reduce transparency win over a person's own animations and opacity, wherever
+-- they set them: in user.lua, or below the line that loads this file. So what they change goes on
+-- once more when everything has loaded.
+if mars_motion_reduced or mars_solid_again then
     hl.on("config.reloaded", function()
-        mars_run_again("motion.lua")
+        if mars_motion_reduced then
+            mars_run_again("motion.lua")
+        end
+        if mars_solid_again then
+            mars_solid_again()
+        end
     end)
 end
 

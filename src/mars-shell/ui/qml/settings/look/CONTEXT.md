@@ -95,6 +95,8 @@ The Look & Feel and Desktop pages, apart from Theme (`../CONTEXT.md`). What ever
 - Material is the panels' glass (`windows.set` `panel_glass`/`panel_*`; core's `windows.panel_glass`),
   Windows' `GlassRow` led by Follow windows (the windows' glass in effect), its samples in the chosen shape,
   on the Material subpage with the Solid bar switch (`bar.set {solid}`, hidden while the glass is Solid).
+  While Reduce transparency is on core publishes Solid for both glasses (`transparency_reduced`); Glass and
+  Material say so instead of what Solid is, since picking another look there turns it off.
   Custom look (shown only while Custom is picked) opens the sliders, Windows' Custom rows without Blur (panels and
   preset samples take the windows' blur), Opacity starting at core's `least_ground`.
 - Items are moved on the bar drawn at the top of the page (`BarPlacesEditor`): the bar itself

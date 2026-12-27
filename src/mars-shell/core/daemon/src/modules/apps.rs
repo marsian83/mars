@@ -11,6 +11,7 @@ use tokio::task::JoinError;
 
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
+use crate::modules::theme::reduced_transparency;
 use crate::modules::theme::schemes;
 use crate::modules::theme::settings_file::{
     APPS, BROWSER, BROWSER_SITES, Entry, FOLLOW_THEME, ICON_COLOR, IconColor, SITES, Settings,
@@ -79,7 +80,11 @@ impl Module for Apps {
                         look.publish(&ctx).await?;
                     }
                     cmd = ctx.cmd() => match cmd.verb.as_str() {
-                        "apps.browser" => look.set(&ctx, cmd, browser_change).await,
+                        "apps.browser" => look.set_browser(&ctx, cmd).await,
+                        reduced_transparency::TOLD_TO_APPS if cmd.from.role.is_none() => {
+                            look.follow_transparency(&ctx).await?;
+                            cmd.reply.send(Ok(json!({})));
+                        }
                         "apps.theme_apps" => look.set(&ctx, cmd, theme_apps_change).await,
                         "apps.icon_color" => look.set_icon_color(&ctx, cmd).await,
                         verb => cmd
@@ -130,6 +135,43 @@ impl AppsLook {
             ctx.hub.tell("theme", "theme.apply", json!({}));
         }
         cmd.reply.send(written.map(|()| json!({})));
+    }
+
+    async fn set_browser(&self, ctx: &Ctx, cmd: Cmd) {
+        let wants_translucent = cmd.args.get(TRANSLUCENT) == Some(&Value::Bool(true));
+        let let_through = match self.written(ctx, browser_change(&cmd.args)).await {
+            Ok(()) if wants_translucent => self.let_through_again(ctx).await,
+            written => written.map(|()| false),
+        };
+        if matches!(let_through, Ok(false)) {
+            ctx.hub.tell("theme", "theme.apply", json!({}));
+        }
+        cmd.reply.send(let_through.map(|_| json!({})));
+    }
+
+    async fn let_through_again(&self, ctx: &Ctx) -> Result<bool, CmdError> {
+        let internal = |error: JoinError| CmdError::new("internal", error.to_string());
+        let files = self.files.clone();
+        let accessibility =
+            tokio::task::spawn_blocking(move || files.in_effect_or_default().accessibility)
+                .await
+                .map_err(internal)?;
+        if accessibility.reduce_transparency {
+            reduced_transparency::given_up(ctx).await?;
+            self.publish(ctx).await.map_err(internal)?;
+        }
+        Ok(accessibility.reduce_transparency)
+    }
+
+    async fn follow_transparency(&self, ctx: &Ctx) -> Result<(), JoinError> {
+        self.publish(ctx).await?;
+        let files = self.files.clone();
+        let browser =
+            tokio::task::spawn_blocking(move || files.in_effect_or_default().browser).await?;
+        if browser.follow_theme && browser.translucent {
+            ctx.hub.tell("theme", "theme.apply", json!({}));
+        }
+        Ok(())
     }
 
     async fn set_icon_color(&self, ctx: &Ctx, cmd: Cmd) {
@@ -224,7 +266,7 @@ fn apps_state(settings: &Settings, site_names: &[String]) -> Value {
         "browser": {
             "installed": BROWSER_PROGRAMS.iter().any(|program| util::which(program).is_some()),
             "follow_theme": follows,
-            "translucent": follows && browser.translucent,
+            "translucent": settings.browser_is_translucent(),
             "sites": {"on": follows && browser.sites, "list": sites},
         }
     })

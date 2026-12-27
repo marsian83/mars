@@ -9,6 +9,7 @@ SettingsSubpage {
     required property string chosen
     required property string shape
     required property bool solidBar
+    required property bool transparencyReduced
     required property var setGlass
     required property var runFor
 
@@ -24,6 +25,7 @@ SettingsSubpage {
             followsWindows: true
             barShape: material.shape
             solidBar: material.solidBar
+            transparencyReduced: material.transparencyReduced
             act: (key, done) => material.setGlass({ panel_glass: key }, done)
         }
     }

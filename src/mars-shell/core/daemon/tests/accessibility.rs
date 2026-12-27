@@ -243,7 +243,7 @@ fn the_zoom_keys_are_a_choice_of_their_own_and_only_their_file_runs_again() {
     assert_eq!(home.hyprland.heard(1), [MOTION_RUNS_AGAIN]);
     let mut page = core.client(Role::Ctl);
     done_or_unheard(page.call(SET, json!({"zoom_keys": true})).unwrap());
-    let both = json!({"reduce_motion": true, "zoom_keys": true, "same_sound": false});
+    let both = json!({"reduce_motion": true, "reduce_transparency": false, "zoom_keys": true, "same_sound": false});
     assert_eq!(snap(&core.socket(), TOPIC), both);
     assert_eq!(
         home.hyprland.heard(2),

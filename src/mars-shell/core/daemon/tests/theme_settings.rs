@@ -2327,6 +2327,44 @@ fn the_browser_switches_write_their_table_and_apply() {
 }
 
 #[test]
+fn a_translucent_browser_counts_as_solid_while_transparency_is_reduced() {
+    let home = Home::new("browser-solid");
+    logging_script(&home.path("bin"), "mars-theme", "exit 0");
+    let core = home.core("theme,apps,accessibility");
+    let socket = core.socket();
+    eventually(SHORT_WAIT, || {
+        browser_switches(&socket) == json!([true, true, true])
+    });
+    let mut client = core.client(Role::Ctl);
+    let mut asked = |verb: &str, args: Value| client.call(verb, args).unwrap().unwrap();
+    asked("accessibility.set", json!({"reduce_transparency": true}));
+    eventually(SHORT_WAIT, || {
+        browser_switches(&socket) == json!([true, false, true])
+    });
+    eventually(LONG_WAIT, || home.calls_of("mars-theme") == 1);
+    assert!(
+        !home.settings().contains("translucent"),
+        "{}",
+        home.settings()
+    );
+    asked("apps.browser", json!({"translucent": true}));
+    assert_eq!(browser_switches(&socket), json!([true, true, true]));
+    assert_eq!(
+        snap(&socket, "accessibility")["reduce_transparency"],
+        json!(false),
+        "picking what lets the desktop through ends it"
+    );
+    eventually(LONG_WAIT, || home.calls_of("mars-theme") == 2);
+    asked("accessibility.set", json!({"reduce_transparency": true}));
+    asked("apps.browser", json!({"translucent": false}));
+    assert!(home.settings().contains("translucent = false"));
+    assert_eq!(
+        snap(&socket, "accessibility")["reduce_transparency"],
+        json!(true)
+    );
+}
+
+#[test]
 fn the_theme_apps_switch_writes_its_table_and_applies() {
     let home = Home::new("theme-apps");
     logging_script(

@@ -9,9 +9,10 @@ use super::saving;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::modules::hypr::socket;
+use crate::modules::theme::reduced_transparency::{TOLD_TO_APPS, TOLD_TO_WINDOWS};
 use crate::modules::theme::settings_file::{
-    ACCESSIBILITY_REDUCE_MOTION, ACCESSIBILITY_SAME_SOUND, ACCESSIBILITY_ZOOM_KEYS,
-    AccessibilitySetting,
+    ACCESSIBILITY_REDUCE_MOTION, ACCESSIBILITY_REDUCE_TRANSPARENCY, ACCESSIBILITY_SAME_SOUND,
+    ACCESSIBILITY_ZOOM_KEYS, AccessibilitySetting,
 };
 use crate::modules::theme::trial::SettingsFiles;
 
@@ -61,6 +62,12 @@ impl<'run> Switch<'run> {
         self.publish(chosen);
         let told = match change {
             Change::ReduceMotion(_) => self.motion_follows(chosen).await,
+            Change::ReduceTransparency(_) => {
+                let hub = &self.ctx.hub;
+                hub.tell("windows", TOLD_TO_WINDOWS, json!({}));
+                hub.tell("apps", TOLD_TO_APPS, json!({}));
+                Ok(())
+            }
             Change::ZoomKeys(_) => socket::config_file_runs_again(ZOOM_KEYS_FILE).await,
             Change::SameSound(_) => {
                 self.ctx.hub.tell("audio", "audio.same_sound", json!({}));
@@ -84,6 +91,7 @@ impl<'run> Switch<'run> {
             TOPIC,
             json!({
                 ACCESSIBILITY_REDUCE_MOTION: chosen.reduce_motion,
+                ACCESSIBILITY_REDUCE_TRANSPARENCY: chosen.reduce_transparency,
                 ACCESSIBILITY_ZOOM_KEYS: chosen.zoom_keys,
                 ACCESSIBILITY_SAME_SOUND: chosen.same_sound,
             }),

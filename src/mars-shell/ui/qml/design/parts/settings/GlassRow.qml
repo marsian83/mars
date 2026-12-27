@@ -11,10 +11,11 @@ SettingsRow {
     property bool followsWindows: false
     property string barShape: ""
     property bool solidBar: false
+    property bool transparencyReduced: false
 
     readonly property var sentences: ({
         follow: "Matches the windows' glass.",
-        solid: "Nothing shows through.",
+        solid: row.transparencyReduced ? "Reduce transparency is on. Another look turns it off." : "Nothing shows through.",
         frosted: row.followsWindows ? "Soft and calm." : "Soft and calm. The default.",
         clear: "Like glass: sharp behind, darker, lit at the edges.",
         custom: "Set each part yourself."
