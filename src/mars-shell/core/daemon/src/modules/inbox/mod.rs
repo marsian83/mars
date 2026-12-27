@@ -4,6 +4,7 @@ mod acting;
 mod availability;
 mod bridge;
 mod bubble;
+mod call_manner;
 mod channel_acts;
 mod chat_acts;
 mod chat_lists;
@@ -259,6 +260,8 @@ struct Reader {
     own: me::OwnStatus,
     pauses: pauses::Pauses,
     ringer: ringing::Ringer,
+    held_calls: call_manner::HeldBack,
+    phone_calls_counted: BTreeSet<String>,
     writer: saved::Writer,
     phone: phone::PhoneData,
 }
@@ -300,6 +303,8 @@ impl Reader {
             own: me::OwnStatus::default(),
             pauses,
             ringer: ringing::Ringer::default(),
+            held_calls: call_manner::HeldBack::default(),
+            phone_calls_counted: BTreeSet::new(),
             writer,
             phone: phone::PhoneData::default(),
         }

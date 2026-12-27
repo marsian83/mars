@@ -73,7 +73,7 @@ else
 fi
 
 if ! grim "${target[@]}" "$file"; then
-  notify-send -a Screenshot -u critical "Screenshot failed" "grim ${target[*]}"
+  notify-send -a Screenshot -h boolean:x-mars-own:true -u critical "Screenshot failed" "grim ${target[*]}"
   exit 1
 fi
 [ -n "$freeze" ] && kill "$freeze" 2>/dev/null
@@ -84,4 +84,4 @@ wl-copy --type image/png <"$file"
 # mars-core posts the notification, so a click on it can open the picture.
 if [ "$clipboard" = 1 ]; then kept=copied; else kept=saved; fi
 "${MARS_PREFIX:-/usr}/bin/mars-shell-send" send capture taken "$kept" "$file" ||
-  notify-send -a Screenshot -h boolean:suppress-sound:true -i "$file" "Screenshot $kept"
+  notify-send -a Screenshot -h boolean:x-mars-own:true -h boolean:suppress-sound:true -i "$file" "Screenshot $kept"

@@ -29,7 +29,7 @@ pill() {
 CTL="${MARS_PREFIX:-/usr}/bin/mars-core-ctl"
 
 failed() {
-    notify-send -a "Screen recording" -u critical "Recording failed" "$1"
+    notify-send -a "Screen recording" -h boolean:x-mars-own:true -u critical "Recording failed" "$1"
     exit 1
 }
 
@@ -46,15 +46,16 @@ if [[ -f "$PIDFILE" ]]; then
         FILE=$(cat "$FILEFILE" 2>/dev/null)
         [[ -f "$FILE" ]] || FILE=$(ls -t "$DIR"/*.mp4 | head -n1)
 
-        if [[ -f "$CLIPBOARD_FLAG" ]]; then
-            printf 'file://%s' "$FILE" | wl-copy --type text/uri-list
-            notify-send -a "Screen recording" "Recording copied" "In the clipboard"
-        else
-            notify-send -a "Screen recording" "Recording saved" "${FILE/#$HOME/\~}"
-        fi
-
+        [[ -f "$CLIPBOARD_FLAG" ]] && COPY=1 || COPY=
         rm -f "$PIDFILE" "$STARTFILE" "$FILEFILE" "$CLIPBOARD_FLAG"
         pill
+
+        if [[ -n "$COPY" ]]; then
+            printf 'file://%s' "$FILE" | wl-copy --type text/uri-list
+            notify-send -a "Screen recording" -h boolean:x-mars-own:true "Recording copied" "In the clipboard"
+        else
+            notify-send -a "Screen recording" -h boolean:x-mars-own:true "Recording saved" "${FILE/#$HOME/\~}"
+        fi
         exit
     fi
     rm -f "$PIDFILE" "$STARTFILE" "$FILEFILE" "$CLIPBOARD_FLAG"

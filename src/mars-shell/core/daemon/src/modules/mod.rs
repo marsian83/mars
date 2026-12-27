@@ -110,7 +110,7 @@ fn every_module(hooks: &Hooks) -> Vec<Arc<dyn Module>> {
         Arc::new(settings::Settings),
         Arc::new(store::Store),
         Arc::new(hypr::Hypr),
-        Arc::new(notify::Notify(hooks.clone())),
+        Arc::new(notify::Notify::new(hooks.clone())),
         Arc::new(undone::UndoneNotice),
         Arc::new(launcher::Launcher),
         Arc::new(lens::Lens),

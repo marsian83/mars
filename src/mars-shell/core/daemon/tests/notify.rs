@@ -11,7 +11,7 @@ use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use common::{Bus, BusKind, Core, SHORT_WAIT, eventually, next, snap};
+use common::{Bus, BusKind, Core, SAVED_WITHIN, SHORT_WAIT, eventually, next, snap};
 use futures_util::StreamExt;
 use mars_core_proto::Role;
 use mars_core_proto::client::Client;
@@ -416,20 +416,61 @@ fn do_not_disturb_from_the_front_door_is_kept_in_its_file() {
         m.get("notify").unwrap()["dnd"] == true
     });
     let file = core.dir.join("state/mars/notifications.json");
-    eventually(SHORT_WAIT, || {
+    eventually(SAVED_WITHIN, || {
         fs::read_to_string(&file).is_ok_and(|t| t.contains("true"))
     });
     app.notify("quiet please", "", &[], no_hints());
-    let mut critical = HashMap::new();
-    critical.insert("urgency", zvariant::Value::U8(2));
-    let id = app.notify("but this", "", &[], critical);
+    let mut urgent = HashMap::new();
+    urgent.insert("urgency", zvariant::Value::U8(2));
+    app.notify("says it is urgent", "", &[], urgent.clone());
+    urgent.insert("x-mars-own", zvariant::Value::Bool(true));
+    let ours = app.notify("the screen didn't lock", "", &[], urgent);
     wait(&mut c, &mut m, 2, |m| {
-        ids(m, "notify.toasts") == [id.to_string()]
+        ids(m, "notify.toasts") == [ours.to_string()]
     });
     door.send_to(b"send\0notifications\0dnd\0whatever", core.front())
         .unwrap();
     wait(&mut c, &mut m, 2, |m| {
         m.get("notify").unwrap()["dnd"] == false
+    });
+}
+
+#[test]
+fn whatever_key_is_turned_off_mars_itself_still_speaks_and_is_never_listed() {
+    let bus = Bus::start(BusKind::Session);
+    let core = bus.core(&[]);
+    let app = App::connect(&bus);
+    let (mut settings, mut m) = following(&core, &["notify.toasts", "notify.list", "notify.apps"]);
+    let off = |key: &str| json!({"key": key, "level": "off"});
+    for key in [
+        "Test App",
+        "name:test app",
+        "other",
+        "mars",
+        "name:mars",
+        "x-mars-own",
+    ] {
+        settings.call("notify.app", off(key)).unwrap().unwrap();
+    }
+    assert!(settings.call("notify.app", off("")).unwrap().is_err());
+    app.notify("from the app that is off", "", &[], no_hints());
+    let mut hints = HashMap::new();
+    hints.insert("x-mars-own", zvariant::Value::Bool(true));
+    let ours = app.notify("the screen didn't lock", "", &[], hints);
+    wait(&mut settings, &mut m, 2, |m| {
+        ids(m, "notify.toasts") == [ours.to_string()]
+    });
+    assert_eq!(ids(&m, "notify.list"), [ours.to_string()]);
+    let listed = m.get("notify.list").unwrap()[0]["key"].clone();
+    assert!(
+        listed.is_null() || listed == "",
+        "no key to act on: {listed}"
+    );
+    wait(&mut settings, &mut m, 2, |m| {
+        let apps = m.get("notify.apps").unwrap().as_array().unwrap();
+        let sent = |app: &&Value| app["count"] != 0;
+        let senders: Vec<&Value> = apps.iter().filter(sent).collect();
+        senders.len() == 1 && senders[0]["id"] == "name:test app"
     });
 }
 
@@ -446,9 +487,11 @@ fn do_not_disturb_for_a_while_ends_by_itself_and_its_end_is_kept() {
         m.get("notify").unwrap()["dnd_until"].is_u64()
     });
     let file = core.dir.join("state/mars/notifications.json");
-    eventually(SHORT_WAIT, || {
-        fs::read_to_string(&file).is_ok_and(|t| t.contains("until"))
-    });
+    let saved = || -> Value {
+        let text = fs::read_to_string(&file).unwrap_or_default();
+        serde_json::from_str(&text).unwrap_or_default()
+    };
+    eventually(SAVED_WITHIN, || saved()["until"].is_u64());
     ctl.call("notify.dnd", json!({"on": true, "for_s": 1}))
         .unwrap()
         .unwrap();
@@ -459,8 +502,9 @@ fn do_not_disturb_for_a_while_ends_by_itself_and_its_end_is_kept() {
         let state = m.get("notify").unwrap();
         state["dnd"] == false && state["dnd_until"].is_null()
     });
-    eventually(SHORT_WAIT, || {
-        fs::read_to_string(&file).is_ok_and(|t| t.contains("false") && !t.contains("until"))
+    eventually(SAVED_WITHIN, || {
+        let saved = saved();
+        saved["dnd"] == false && saved["until"].is_null()
     });
     ctl.call("notify.dnd", json!({"on": true, "for_s": 3600}))
         .unwrap()

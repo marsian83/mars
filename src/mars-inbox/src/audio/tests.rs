@@ -1,21 +1,6 @@
 use super::*;
 
 #[test]
-fn the_ring_is_whole_frames_and_not_loud() {
-    let frames = ring_frames();
-    assert_eq!(frames.len(), 50);
-    assert!(frames.iter().all(|frame| frame.len() == FRAME));
-    let peak = frames
-        .iter()
-        .flatten()
-        .map(|s| s.unsigned_abs())
-        .max()
-        .unwrap();
-    assert!(peak > 2000 && peak < 9000, "peak {peak}");
-    assert!(frames.last().unwrap().iter().all(|&s| s == 0));
-}
-
-#[test]
 fn the_ringback_is_two_buzzes_then_quiet() {
     let frames = ringback_frames();
     assert_eq!(frames.len(), 50);

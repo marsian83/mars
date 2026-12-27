@@ -197,8 +197,22 @@ after a minute. A dev core only looks on disk. Every place of a loaded page asks
   own, answered without Bluetooth; when the phone's WhatsApp is another account, only the
   phone's call rings and it shows.
 - While the call in `inbox.call` rings, the laptop rings: `sounds.ring` starts when a call starts
-  ringing and stops when none does, when Answer or Decline was pressed (`taking`, `ending`) and while Do Not Disturb
-  is on. The sounds module owns the repeating; the Inbox only says start and stop.
+  ringing and stops when none does, when Answer or Decline was pressed (`taking`, `ending`) and when notify's rules say
+  so. The sounds module owns the repeating; the Inbox only says start and stop.
+- Whether a call shows and rings is one answer (`call_manner.rs`), read from `notify`'s `calls` under
+  the app's key (`inbox/whatsapp`, `inbox/phone` for every linked phone), so the ring can't sound
+  without its card. In a quiet time neither comes, unless the app has Show During Do Not Disturb: the
+  ringing call goes out with `quiet: true` and the ui opens nothing, and it stays so if it is answered
+  elsewhere; answered here (`taking`) it shows. Of several calls the ones let through come first. While
+  others see the screen a call says only what `SAID_TO_ANYONE` lists, from its ring to its end: no name,
+  number or picture. One that begins in the middle takes them away, and they come back after it. The
+  call that shares the screen itself keeps its faces while nothing else shares, records or mirrors it:
+  its people are the ones who see it.
+  Until notify has published its rules a call rings and says as little.
+- The ring is core's alone, one loop for however many calls ring; the services' daemons make no sound.
+  `silent` in the Call dict (a muted chat) keeps the card and drops the ring.
+- A phone's call is counted once as it rings (`notify.count`, "Phone Calls"), since it posts no note
+  to be counted by.
 - `inbox.overview` {empty, views, status_services}: the peek's empty text, the switcher's views
   with their unread counts. The peek's line under its title ("3 unread · WhatsApp · Telegram") was
   removed 2026-11-19; the goldens still record it.

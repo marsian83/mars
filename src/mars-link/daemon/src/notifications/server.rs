@@ -15,6 +15,7 @@ use zbus::zvariant::Value;
 use super::note::LaptopNote;
 use crate::desktop_notice::APP_NAME;
 use crate::desktop_notice::ICON;
+use crate::desktop_notice::OWN_HINT;
 
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
@@ -23,6 +24,9 @@ const ANSWER_WAIT: Duration = Duration::from_secs(5);
 const LOW_URGENCY: u8 = 0;
 const NORMAL_URGENCY: u8 = 1;
 const CHAT_CATEGORY: &str = "im.received";
+const APP_KEY_HINT: &str = "x-mars-app-key";
+const APP_NAME_HINT: &str = "x-mars-app-name";
+const KEY_PREFIX: &str = "link/";
 const REPLY_ERROR_HINT: &str = "x-mars-reply-error";
 const NO_TOAST_HINT: &str = "x-mars-no-toast";
 const POSTED_MS_HINT: &str = "x-mars-posted-ms";
@@ -117,7 +121,17 @@ impl Server {
 }
 
 fn hints(note: &LaptopNote) -> HashMap<&'static str, Value<'_>> {
-    let mut hints = HashMap::from([("resident", Value::Bool(true))]);
+    let mut hints = match &note.app {
+        Some(app) => {
+            let key = Value::from(format!("{KEY_PREFIX}{}", app.package));
+            HashMap::from([
+                (APP_KEY_HINT, key),
+                (APP_NAME_HINT, Value::from(app.name.as_str())),
+            ])
+        }
+        None => HashMap::from([(OWN_HINT, Value::Bool(true))]),
+    };
+    hints.insert("resident", Value::Bool(true));
     if note.silent {
         hints.insert("urgency", Value::U8(LOW_URGENCY));
         hints.insert("suppress-sound", Value::Bool(true));
@@ -143,6 +157,7 @@ fn hints(note: &LaptopNote) -> HashMap<&'static str, Value<'_>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::note::App;
     use super::*;
 
     #[test]
@@ -154,6 +169,20 @@ mod tests {
         note.reply_error = Some("The app didn't take the reply".to_owned());
         assert!(!hints(&note).contains_key(NO_TOAST_HINT));
         assert!(hints(&note).contains_key(REPLY_ERROR_HINT));
+    }
+
+    #[test]
+    fn a_devices_app_is_named_by_its_package_and_our_own_notice_by_none() {
+        let mut note = LaptopNote::plain("Alice".to_owned(), "hi");
+        assert_eq!(hints(&note)[OWN_HINT], Value::Bool(true));
+        note.app = Some(App {
+            package: "org.example.chat".to_owned(),
+            name: "Chat".to_owned(),
+        });
+        let hints = hints(&note);
+        assert_eq!(hints[APP_KEY_HINT], Value::from("link/org.example.chat"));
+        assert_eq!(hints[APP_NAME_HINT], Value::from("Chat"));
+        assert!(!hints.contains_key(OWN_HINT));
     }
 
     #[test]

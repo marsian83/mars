@@ -39,6 +39,7 @@ use crate::util;
 use mars_fetch::http;
 use mars_fetch::http::Http;
 
+const MODULES: &str = "core.modules";
 const SLOW_AFTER_TYPING_STOPS: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +78,7 @@ pub(super) struct Runner {
     pub(super) slow_side: SlowSide,
     pub(super) results: ShownResults,
     pub(super) timekeeper: Timekeeper,
+    notify_start: Option<u64>,
 }
 
 impl Runner {
@@ -115,12 +117,15 @@ impl Runner {
             answers_sender,
             answers,
             shown: false,
+            notify_start: None,
         }
     }
 
     pub(super) async fn run(mut self) -> anyhow::Result<()> {
         let mut shown_rx = self.ctx.shown();
         self.shown = shown_rx.borrow().contains("launcher");
+        let mut modules = self.ctx.hub.follow(&[MODULES]);
+        self.follow_notify();
         self.publish(SlowSide::Settled, Selection::Reset);
         loop {
             tokio::select! {
@@ -132,6 +137,7 @@ impl Runner {
                 Some(answer) = self.answers.recv() => self.got_slow(answer),
                 Some(answer) = self.pages.answers.recv() => self.got_pages(answer),
                 Some(arrived) = self.tabs.arrived.recv() => self.got_tabs(arrived),
+                _ = modules.changed_topics() => self.follow_notify(),
                 changed_topics = self.follower.changed_topics() => {
                     if self.shown {
                         self.refresh_things(&changed_topics);
@@ -172,6 +178,10 @@ impl Runner {
                 let answer = self.ctx.acting().and_then(|()| self.activate(&cmd.args));
                 cmd.reply.send(answer);
             }
+            timer_commands::RING_CLOSED if cmd.from.role.is_some() => {
+                let message = format!("{} is core's own", timer_commands::RING_CLOSED);
+                cmd.reply.err(CmdError::denied(message));
+            }
             verb if timer_commands::VERBS.contains(&verb) => self.keep_time(cmd),
             zen_tabs::FOCUS_TAB => self.switch_to_tab(cmd),
             "launcher.things" => {
@@ -183,6 +193,22 @@ impl Runner {
                 cmd.reply.err(CmdError::unknown(message));
             }
         }
+    }
+
+    fn follow_notify(&mut self) {
+        let modules = self.ctx.hub.get(MODULES).unwrap_or_default();
+        let start = modules
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|module| module["id"] == "notify" && module["status"] == "running")
+            .and_then(|module| module["restarts"].as_u64());
+        if start.is_some() && start != self.notify_start {
+            let timekeeper = self.timekeeper.clone();
+            self.ctx
+                .spawn(async move { timekeeper.show_all_again().await });
+        }
+        self.notify_start = start;
     }
 
     fn keep_time(&self, cmd: Cmd) {

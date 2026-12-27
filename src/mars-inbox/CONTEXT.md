@@ -69,7 +69,7 @@ memory to be shown later.
 - Speakers go through `pacat`, not `pw-play`: `pw-play` waits on its input when a frame is a
   moment late and holds nothing to cover it (a hole in the sound each time), where PipeWire's
   Pulse server holds `SPEAKER_AHEAD` of the stream and refills itself after running dry.
-- The speaker step (20 ms) is the call's own step and so the ring's: a bigger step would use
+- The speaker step (20 ms) is the call's own step and so the ringback's: a bigger step would use
   up all the stream holds ahead between two of them.
 - A stream that ends while its channel lives is opened again after 200 ms, doubling up to 2 s
   while it keeps ending (PipeWire's session manager restarting ends `pw-record` and `pacat`,
@@ -84,9 +84,10 @@ memory to be shown later.
   The session's defaults are never changed: whatever follows them (EasyEffects) would follow
   them into the canceller and around in a loop. One a crash left behind is cleared by the
   next start. `MARS_INBOX_ECHO_CANCEL=off` turns it off.
-- The ring is two soft notes (784 and 987.8 Hz) with a quick rise and long fall, then quiet,
-  over a 3 s period. The ringback the caller hears is two 0.4 s buzzes of 400 + 450 Hz, then
-  quiet.
+- An incoming call makes no sound here: core rings for it (its `inbox` module, from the `Call`
+  property), so the sound chosen in Settings and the quiet times hold for every call. `Call.silent`
+  is what core can't know: the chat is muted. The ringback the caller hears is ours: two 0.4 s
+  buzzes of 400 + 450 Hz, then quiet, over a 3 s period.
 
 ## Screen share (`screen.rs`)
 

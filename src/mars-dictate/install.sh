@@ -25,7 +25,7 @@ progress() {
 fail() {
   echo "$1"
   progress failed "$1"
-  [ -e "$data/ready" ] && notify-send -u critical "Dictation: $1" "See ~/.cache/mars-dictate/install.log"
+  [ -e "$data/ready" ] && notify-send -h boolean:x-mars-own:true -u critical "Dictation: $1" "See ~/.cache/mars-dictate/install.log"
   exit 1
 }
 # Stopped part way (switched off, or the session ended): no notification, the window offers to
@@ -162,5 +162,5 @@ if [ $rebuilt = 1 ] || [ $converted = 1 ] || [ $fetched = 1 ] || [ $gpu_changed 
 else
   systemctl --user start mars-dictate.service
 fi
-[ $first = 1 ] && notify-send "Dictation is ready" "Hold the Copilot key and talk; let go and it's typed."
+[ $first = 1 ] && notify-send -h boolean:x-mars-own:true "Dictation is ready" "Hold the Copilot key and talk; let go and it's typed."
 echo "done"

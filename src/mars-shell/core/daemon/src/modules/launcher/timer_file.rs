@@ -11,6 +11,8 @@ use std::path::Path;
 use rustix::fs::FlockOperation;
 use serde_json::Value;
 
+use super::timers::{self, RINGING};
+
 fn changed_under_lock<T>(file: &Path, change: impl FnOnce(&mut Vec<Value>) -> T) -> io::Result<T> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
@@ -43,6 +45,16 @@ pub(super) fn add(file: &Path, entry: Value) -> io::Result<()> {
     changed_under_lock(file, |entries| entries.push(entry))
 }
 
+pub(super) fn start_ringing(file: &Path, id: &str) -> io::Result<Option<Value>> {
+    changed_under_lock(file, |entries| {
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry["id"] == id && !timers::rings(entry))?;
+        entry[RINGING] = Value::Bool(true);
+        Some(entry.clone())
+    })
+}
+
 pub(super) fn take(file: &Path, id: &str) -> io::Result<Option<Value>> {
     changed_under_lock(file, |entries| {
         let (taken, kept): (Vec<Value>, Vec<Value>) = mem::take(entries)
@@ -51,4 +63,36 @@ pub(super) fn take(file: &Path, id: &str) -> io::Result<Option<Value>> {
         *entries = kept;
         taken.into_iter().next()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::process;
+
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_ringing_entry_rings_once_and_is_kept_until_it_is_taken() {
+        let file = env::temp_dir().join(format!("mars-timers-{}.json", process::id()));
+        let tea = json!({"id": "a", "due": 5.0, "kind": "timer", "label": "Tea"});
+        let egg = json!({"id": "b", "due": 9.0, "kind": "timer", "label": "Egg"});
+        for entry in [&tea, &egg] {
+            add(&file, entry.clone()).expect("added");
+        }
+        let rung = start_ringing(&file, "a").expect("read").expect("rings");
+        assert_eq!(rung["label"], "Tea");
+        assert_eq!(start_ringing(&file, "a").expect("read"), None);
+        assert_eq!(start_ringing(&file, "gone").expect("read"), None);
+        let ids = |list: Vec<timers::Pending>| -> Vec<String> {
+            list.into_iter().map(|pending| pending.id).collect()
+        };
+        assert_eq!(ids(timers::load(&file)), ["b"]);
+        assert_eq!(ids(timers::still_ringing(&file)), ["a"]);
+        assert!(take(&file, "a").expect("read").is_some());
+        assert!(timers::still_ringing(&file).is_empty());
+        fs::remove_file(&file).expect("removed");
+    }
 }

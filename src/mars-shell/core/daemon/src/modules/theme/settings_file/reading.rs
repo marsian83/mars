@@ -17,14 +17,14 @@ use super::keys::{
     IDLE_CHARGER_TIMES, IDLE_DIM, IDLE_LID, IDLE_LOCK, IDLE_ONCE_LOCKED, IDLE_POWER_BUTTON,
     IDLE_SCREEN_OFF, IDLE_SLEEP, INPUT, INPUT_NUM_LOCK, INPUT_NUMBER_PAD, INPUT_SWAP_ALT_SUPER,
     INPUT_TOUCHPAD_SENSITIVITY, LAYOUT, LOCK_SCREEN, LOCK_SCREEN_MESSAGE, LOCK_SCREEN_MUSIC,
-    LOCK_SCREEN_NOTIFICATIONS, NIGHTLIGHT, NIGHTLIGHT_FROM, NIGHTLIGHT_LATITUDE,
-    NIGHTLIGHT_LONGITUDE, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_TO, NIGHTLIGHT_WARMTH,
-    NOTIFICATIONS_VOLUME, PANEL_BEND, PANEL_DARKEN, PANEL_EDGE, PANEL_GLASS, PANEL_GROUND,
-    PANEL_RIM, POINTER, POINTER_COLOUR, POINTER_FILL, POINTER_OUTLINE, POINTER_SIZE, POINTER_THEME,
-    PRESS, PROMPT, SCROLLING_FOCUS, SITE, SITES, SOLID_APPS, SOUNDS, SPACING, SYSTEM_VOLUME,
-    TERMINAL, TEXT_FONT, THEME, THROW, THROW_CARRY, TILING_NEW_WINDOW, TRANSLUCENT, WALLPAPER,
-    WINDOWS,
+    NIGHTLIGHT, NIGHTLIGHT_FROM, NIGHTLIGHT_LATITUDE, NIGHTLIGHT_LONGITUDE, NIGHTLIGHT_SCHEDULE,
+    NIGHTLIGHT_TO, NIGHTLIGHT_WARMTH, NOTIFICATIONS, NOTIFICATIONS_VOLUME, PANEL_BEND,
+    PANEL_DARKEN, PANEL_EDGE, PANEL_GLASS, PANEL_GROUND, PANEL_RIM, POINTER, POINTER_COLOUR,
+    POINTER_FILL, POINTER_OUTLINE, POINTER_SIZE, POINTER_THEME, PRESS, PROMPT, SCROLLING_FOCUS,
+    SITE, SITES, SOLID_APPS, SOUNDS, SPACING, SYSTEM_VOLUME, TERMINAL, TEXT_FONT, THEME, THROW,
+    THROW_CARRY, TILING_NEW_WINDOW, TRANSLUCENT, WALLPAPER, WINDOWS,
 };
+use super::notifications::{locked_notes_in, notifications_in};
 use super::table_values::{
     favourites_in, flag_in, flags_of, flags_under, integer_in, integers_in, number_in, picks_in,
     text_in, texts_in, your_pictures_in,
@@ -86,6 +86,7 @@ pub(super) fn settings_in(document: &DocumentMut) -> Settings {
         clock: clock_in(document.get(CLOCK).and_then(Item::as_table)),
         idle: idle_in(document.get(IDLE).and_then(Item::as_table)),
         lock_screen: lock_screen_in(document.get(LOCK_SCREEN).and_then(Item::as_table)),
+        notifications: notifications_in(document.get(NOTIFICATIONS).and_then(Item::as_table)),
         battery: battery_in(document.get(BATTERY).and_then(Item::as_table)),
         nightlight: nightlight_in(document.get(NIGHTLIGHT).and_then(Item::as_table)),
         fingerprint: fingerprint_in(document.get(FINGERPRINT).and_then(Item::as_table)),
@@ -191,7 +192,7 @@ fn lock_screen_in(table: Option<&Table>) -> LockScreenSetting {
     LockScreenSetting {
         message: text_in(table, LOCK_SCREEN_MESSAGE),
         music: flag_in(table, LOCK_SCREEN_MUSIC),
-        notifications: flag_in(table, LOCK_SCREEN_NOTIFICATIONS),
+        notifications: locked_notes_in(table),
     }
 }
 

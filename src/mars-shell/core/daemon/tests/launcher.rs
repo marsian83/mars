@@ -16,9 +16,12 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
+use common::Bus;
+use common::BusKind;
 use common::Core;
 use common::next;
 use common::remove_dir_if_present;
+use common::snap;
 use common::user_manager::FakeUserManager;
 use mars_core_proto::Role;
 use mars_core_proto::client::Client;
@@ -462,7 +465,7 @@ fn an_app_starts_through_spawn_and_counts_as_used() {
     let mut scoped = scoped_apps(&user_manager);
     scoped.sort();
     assert_eq!(scoped, ["firefox", "firefox", r"xdg\x2dterminal\x2dexec"]);
-    common::eventually(Duration::from_secs(3), || {
+    common::eventually(common::SAVED_WITHIN, || {
         (
             uses_of(&core, "firefox.desktop"),
             uses_of(&core, "htop.desktop"),
@@ -708,51 +711,83 @@ fn a_timer_is_set_through_systemd(core: &Core, ui: &mut Client, results: &mut Re
     assert!(armed.ends_with(&expected_end), "{armed}");
 }
 
-fn ringing_takes_it_off_sounds_and_notifies(core: &Core, ui: &mut Client, bin: &Path) {
-    let id = timers_file(core)[0]["id"].as_str().unwrap().to_string();
-    ui.call("launcher.ring", json!({"id": id}))
-        .unwrap()
-        .unwrap();
-    assert!(timers_file(core).is_empty());
+fn rows(core: &Core, topic: &str) -> Vec<Value> {
+    snap(&core.socket(), topic).as_array().unwrap().clone()
+}
+
+fn one_tea_rings(core: &Core) -> String {
     common::eventually(Duration::from_secs(3), || {
-        !programs_run(bin, "notify-send").is_empty()
+        rows(core, "notify.toasts").len() == 1 && rows(core, "notify.list").len() == 1
     });
+    let note = rows(core, "notify.list").remove(0);
+    assert_eq!(
+        (&note["app"], &note["summary"], &note["critical"]),
+        (&json!("Timer"), &json!("Tea"), &json!(true))
+    );
+    assert_eq!(
+        note["actions"],
+        json!([["snooze", "Snooze 5 min"], ["stop", "Stop"]])
+    );
+    let body = note["body"].as_str().unwrap();
+    assert!(body.starts_with("10 min timer, set at "), "{body}");
+    let kept = timers_file(core);
+    assert_eq!((kept.len(), &kept[0]["ringing"]), (1, &json!(true)));
+    note["id"].as_str().unwrap().to_string()
+}
+
+fn ringing_sounds_and_shows_once_even_in_do_not_disturb(core: &Core, ui: &mut Client, bin: &Path) {
+    ui.call("notify.dnd", json!({"on": true})).unwrap().unwrap();
+    let id = timers_file(core)[0]["id"].as_str().unwrap().to_string();
+    for _ in 0..2 {
+        ui.call("launcher.ring", json!({"id": id}))
+            .unwrap()
+            .unwrap();
+        one_tea_rings(core);
+    }
     common::eventually(Duration::from_secs(3), || {
         !programs_run(bin, "pw-play").is_empty()
     });
     assert_eq!(
-        programs_run(bin, "pw-play"),
-        [
-            "pw-play --media-role Notification --properties { state.restore-props = false mars.system-sound = true } --volume 0.700 /usr/share/sounds/mars-belen/stereo/alarm-clock-elapsed.oga"
-        ]
+        programs_run(bin, "pw-play")[0],
+        "pw-play --media-role Notification --properties { state.restore-props = false mars.system-sound = true } --volume 0.700 /usr/share/sounds/mars-belen/stereo/alarm-clock-elapsed.oga"
     );
-    let shown = programs_run(bin, "notify-send")[0].clone();
-    assert!(
-        shown.starts_with(
-            "notify-send --wait -u critical -h boolean:suppress-sound:true -a Timer -i alarm-symbolic -A snooze=Snooze 5 min -A stop=Stop -- Tea 10 min timer, set at "
-        ),
-        "{shown}"
-    );
+}
+
+fn a_restart_rings_it_again_once_and_snooze_sets_it_again(core: &mut Core, bin: &Path) {
+    let before = programs_run(bin, "pw-play").len();
+    core.restart();
+    let mut ui = core.client(Role::Ui);
+    let note = one_tea_rings(core);
+    common::eventually(Duration::from_secs(3), || {
+        programs_run(bin, "pw-play").len() > before
+    });
+    let id = timers_file(core)[0]["id"].as_str().unwrap().to_string();
     ui.call("launcher.ring", json!({"id": id}))
         .unwrap()
         .unwrap();
-    assert_eq!(programs_run(bin, "pw-play").len(), 1, "rung once");
+    assert_eq!(
+        one_tea_rings(core),
+        note,
+        "the unit and the restart ring it once"
+    );
+    ui.call("notify.invoke", json!({"id": note, "key": "snooze"}))
+        .unwrap()
+        .unwrap();
+    common::eventually(Duration::from_secs(3), || {
+        let kept = timers_file(core);
+        kept.len() == 1 && kept[0]["ringing"] == Value::Null
+    });
+    let again = timers_file(core).remove(0);
+    assert_eq!(
+        (&again["label"], &again["length"]),
+        (&json!("Tea"), &json!(300.0))
+    );
+    assert!(rows(core, "notify.list").is_empty());
 }
 
-fn snooze_and_cancel(core: &Core, ui: &mut Client, bin: &Path) {
-    ui.call(
-        "launcher.snooze",
-        json!({"kind": "reminder", "label": "call"}),
-    )
-    .unwrap()
-    .unwrap();
-    let saved = timers_file(core);
-    assert_eq!(
-        (saved[0]["kind"].clone(), saved[0]["length"].clone()),
-        (json!("reminder"), json!(0.0))
-    );
-    let id = saved[0]["id"].as_str().unwrap().to_string();
-    assert!(programs_run(bin, "systemd-run")[1].contains("--description=Reminder: call"));
+fn cancelled_and_closed_ones_are_gone(core: &Core, bin: &Path) {
+    let mut ui = core.client(Role::Ui);
+    let id = timers_file(core)[0]["id"].as_str().unwrap().to_string();
     ui.call("launcher.cancel_timer", json!({"id": id}))
         .unwrap()
         .unwrap();
@@ -764,6 +799,21 @@ fn snooze_and_cancel(core: &Core, ui: &mut Client, bin: &Path) {
         programs_run(bin, "systemctl --user stop")[0],
         format!("systemctl --user stop mars-timer-{id}.timer")
     );
+    let call = json!({"kind": "reminder", "label": "call", "due": 1.0, "length": 0.0});
+    ui.call("launcher.set_timer", call).unwrap().unwrap();
+    let id = timers_file(core)[0]["id"].as_str().unwrap().to_string();
+    ui.call("launcher.ring", json!({"id": id}))
+        .unwrap()
+        .unwrap();
+    common::eventually(Duration::from_secs(3), || {
+        rows(core, "notify.list").len() == 1
+    });
+    let note = rows(core, "notify.list").remove(0);
+    assert_eq!(note["actions"], json!([["snooze", "Snooze 5 min"]]));
+    ui.call("notify.dismiss", json!({"id": note["id"]}))
+        .unwrap()
+        .unwrap();
+    common::eventually(Duration::from_secs(3), || timers_file(core).is_empty());
 }
 
 #[test]
@@ -771,13 +821,7 @@ fn copy_web_shell_and_timer_rows_act() {
     let (dir, mut variables) = world("rows", "0");
     variables.push(("SHELL".into(), "/bin/sh".into()));
     let bin = dir.join("bin");
-    for program in [
-        "xdg-open",
-        "wl-copy",
-        "systemd-run",
-        "pw-play",
-        "notify-send",
-    ] {
+    for program in ["xdg-open", "wl-copy", "systemd-run", "pw-play"] {
         common::logging_script(&bin, program, "");
     }
     common::logging_script(&bin, "systemctl", "");
@@ -794,7 +838,7 @@ fn copy_web_shell_and_timer_rows_act() {
         user_manager.address().into(),
     ));
     variables.push(("XDG_CURRENT_DESKTOP".into(), "Hyprland".into()));
-    let mut core = start_core("launcher,clipboard,spawn,sounds", &variables, &[]);
+    let mut core = start_core("launcher,clipboard,spawn,sounds,notify", &variables, &[]);
     let mut results = Results::follow(&core);
     let mut ui = core.client(Role::Ui);
     copy_web_and_shell_rows_act(&mut ui, &mut results, &bin);
@@ -805,8 +849,9 @@ fn copy_web_shell_and_timer_rows_act() {
     scoped.sort();
     assert_eq!(scoped, ["sh", "xdg\\x2dopen"]);
     a_timer_is_set_through_systemd(&core, &mut ui, &mut results, &bin);
-    ringing_takes_it_off_sounds_and_notifies(&core, &mut ui, &bin);
-    snooze_and_cancel(&core, &mut ui, &bin);
+    ringing_sounds_and_shows_once_even_in_do_not_disturb(&core, &mut ui, &bin);
+    a_restart_rings_it_again_once_and_snooze_sets_it_again(&mut core, &bin);
+    cancelled_and_closed_ones_are_gone(&core, &bin);
 
     let forgotten =
         json!([{"id": "abc", "due": 1.0, "kind": "alarm", "label": "", "length": 0, "set": 0}]);
@@ -817,12 +862,58 @@ fn copy_web_shell_and_timer_rows_act() {
     .unwrap();
     core.restart();
     common::eventually(Duration::from_secs(3), || {
-        programs_run(&bin, "systemd-run").len() == 3
+        programs_run(&bin, "systemd-run").len() == 4
     });
     assert!(
-        programs_run(&bin, "systemd-run")[2].contains("--unit=mars-timer-abc"),
+        programs_run(&bin, "systemd-run")[3].contains("--unit=mars-timer-abc"),
         "set again at start"
     );
+    drop(core);
+    remove_dir_if_present(&dir);
+}
+
+#[test]
+fn a_timer_that_rings_before_there_are_notifications_shows_once_there_are() {
+    let (dir, mut variables) = world("late", "0");
+    let bus = Bus::start(BusKind::Session);
+    variables.push(("DBUS_SESSION_BUS_ADDRESS".into(), bus.address.clone()));
+    common::logging_script(&dir.join("bin"), "systemd-run", "exit 1");
+    let mut core = start_core("launcher,sounds,notify", &variables, &[]);
+    core.stop();
+    let rings = json!([{"id": "abc", "due": 1.0, "kind": "alarm", "label": "Tea", "length": 0,
+                        "set": 0, "ringing": true}]);
+    fs::create_dir_all(core.dir.join("state/mars")).unwrap();
+    fs::write(core.dir.join("state/mars/timers.json"), rings.to_string()).unwrap();
+    let pictures = core.dir.join("notify");
+    remove_dir_if_present(&pictures);
+    fs::write(&pictures, "").unwrap();
+    core.restart();
+    common::eventually(Duration::from_secs(5), || {
+        core.log().contains("module notify: ")
+            && core
+                .log()
+                .contains("no notification yet for a timer that rings")
+    });
+    fs::remove_file(&pictures).unwrap();
+    common::eventually(Duration::from_secs(8), || {
+        rows(&core, "notify.toasts").len() == 1
+    });
+    let mut ui = core.client(Role::Ui);
+    let note = rows(&core, "notify.list").remove(0);
+    assert_eq!(
+        (&note["app"], &note["summary"]),
+        (&json!("Alarm"), &json!("Tea"))
+    );
+    let closed = json!({"key": "mars-timer-abc", "answer": null});
+    let refused = ui.call("launcher.ring_closed", closed).unwrap();
+    assert_eq!(refused.unwrap_err().code, "denied", "only core ends a ring");
+    ui.call("notify.invoke", json!({"id": note["id"], "key": "snooze"}))
+        .unwrap()
+        .unwrap();
+    common::eventually(Duration::from_secs(3), || {
+        let kept = timers_file(&core);
+        kept.len() == 1 && kept[0]["ringing"] == Value::Null
+    });
     drop(core);
     remove_dir_if_present(&dir);
 }

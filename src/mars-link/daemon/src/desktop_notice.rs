@@ -15,6 +15,7 @@ const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 pub(crate) const APP_NAME: &str = "Phones and tablets";
 pub(crate) const ICON: &str = "phone-symbolic";
+pub(crate) const OWN_HINT: &str = "x-mars-own";
 const OPEN_ACTION: &str = "default";
 const OPEN_LABEL: &str = "Open";
 const SERVER_TIMEOUT: i32 = -1;
@@ -70,7 +71,7 @@ impl Notifier {
         } else {
             Vec::new()
         };
-        let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
+        let mut hints: HashMap<&str, Value<'_>> = HashMap::from([(OWN_HINT, Value::Bool(true))]);
         if let Some(percent) = note.progress {
             hints.insert("value", Value::I32(i32::from(percent)));
             hints.insert("suppress-sound", Value::Bool(true));

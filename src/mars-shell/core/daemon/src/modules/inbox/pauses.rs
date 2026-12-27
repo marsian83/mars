@@ -108,13 +108,13 @@ impl Reader {
             .collect()
     }
 
-    pub(super) fn dnd_changed(&mut self) {
+    pub(super) fn notify_changed(&mut self) {
+        self.publish_call();
         let (on, from) = dnd_of(&self.ctx.hub);
         if on == self.pauses.dnd {
             return;
         }
         self.pauses.dnd = on;
-        self.ring_settled();
         if on {
             self.pauses.ours.retain(|_, ours| !ours.given_up);
             if from != DND_AS_SAVED {

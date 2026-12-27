@@ -217,25 +217,6 @@ impl Reopen {
     clippy::cast_possible_truncation,
     reason = "the level is scaled to stay well inside the 16-bit range"
 )]
-fn ring_frames() -> Vec<Vec<i16>> {
-    const NOTES: [(f32, f32, f32); 2] = [(0.0, 0.42, 784.0), (0.5, 0.55, 987.8)];
-    let mut samples = silent_period();
-    for (start, length, hz) in NOTES {
-        let (first, count) = (sample_count(start), sample_count(length));
-        for i in 0..count {
-            let t = i as f32 / RATE as f32;
-            let envelope = (t / 0.012).min(1.0) * (-4.5 * t / length).exp();
-            let tone = (TAU * hz * t).sin() + 0.35 * (TAU * hz * 2.0 * t).sin();
-            samples[first + i] = (tone * envelope * 5200.0) as i16;
-        }
-    }
-    whole_frames(&samples)
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the level is scaled to stay well inside the 16-bit range"
-)]
 fn ringback_frames() -> Vec<Vec<i16>> {
     const BUZZES: [(f32, f32); 2] = [(0.0, 0.4), (0.6, 0.4)];
     const EDGE_S: f32 = 0.01;
@@ -275,10 +256,6 @@ impl Drop for Ring {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
     }
-}
-
-pub(crate) fn ring() -> Result<Ring> {
-    looped(&ring_frames(), None)
 }
 
 pub(crate) fn ringback(target: Option<&str>) -> Result<Ring> {

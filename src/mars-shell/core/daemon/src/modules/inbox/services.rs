@@ -1,13 +1,16 @@
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use super::call_manner::PHONE_CALLS;
 use super::chat_lists::Spec;
 use super::chats::{self, ChatKey, Item};
 use super::conversations::{Phase, waiting_model};
 use super::view::{self, Service};
 use super::{Reader, RecentChats, Tag, look, now_s, order, ringing, status};
 
+const NOTIFY: &str = "notify";
 const RECENT: u32 = 40;
 const RECENT_SETTLE: Duration = Duration::from_secs(3);
 pub(super) const STATUS_TICK: Duration = Duration::from_mins(1);
@@ -58,9 +61,8 @@ impl Reader {
         self.ctx
             .list("inbox.services", list.iter().map(|s| s.row()).collect());
         self.ctx.state("inbox.bar", view::bar(&list));
-        let call = view::call(&self.call_sources());
-        let ringing = ringing::ringing_of(&call);
-        self.ctx.state("inbox.call", call);
+        self.publish_call();
+        let list = self.services();
         let views: Vec<Value> = chats::views(&list, "", &self.hidden_in_all)
             .into_iter()
             .chain(chats::calls_lines(self.phone.state.as_ref()))
@@ -78,7 +80,39 @@ impl Reader {
             json!({"empty": chats::why_empty(&list), "views": views,
                    "status_services": self.status_services()}),
         );
-        self.ring_for(ringing);
+    }
+
+    pub(super) fn publish_call(&mut self) {
+        let calls = view::calls_most_pressing_first(&self.call_sources());
+        self.count_phone_calls(&calls);
+        let told = self
+            .held_calls
+            .told(self.ctx.hub.get(NOTIFY).as_ref(), calls);
+        self.ring_for(told.rings_for);
+        self.ctx.state("inbox.call", told.card);
+    }
+
+    fn count_phone_calls(&mut self, calls: &[Value]) {
+        let known: BTreeSet<String> = calls
+            .iter()
+            .filter(|call| call["phone"] == true)
+            .map(ringing::id)
+            .collect();
+        self.phone_calls_counted.retain(|id| known.contains(id));
+        for call in calls.iter().filter(|call| call["phone"] == true) {
+            if let Some(id) = ringing::ringing_of(call)
+                && self.phone_calls_counted.insert(id)
+            {
+                self.count_phone_call();
+            }
+        }
+    }
+
+    fn count_phone_call(&self) {
+        let from = json!({"key": PHONE_CALLS, "name": "Phone Calls", "icon": "call-start"});
+        if !self.ctx.hub.tell(NOTIFY, "notify.count", from) {
+            log::debug!("inbox: no notify module to count a phone call");
+        }
     }
 
     pub(super) fn service_changed(&mut self, name: &str, presence: Presence) {

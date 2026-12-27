@@ -127,7 +127,8 @@ impl Network for LiveNetwork {
         self.hub.tell(
             "notify",
             "notify.post",
-            json!({"app": "VPN", "summary": title, "body": body, "icon": icon,
+            json!({"app": "VPN", "summary": title, "body": body,
+                   "said_to_others": {"summary": title}, "icon": icon,
                    "urgency": urgency, "key": "mars-vpn"}),
         );
     }

@@ -8,13 +8,19 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::center::{Asking, Center, CloseReason, HISTORY_MAX, Out, Post};
+use super::choices::Choices;
+use super::holds::Holds;
+use super::night::Night;
 use super::note::{
     self, CRITICAL, Call, Hint, IconWearer, Image, LOW, NORMAL, Note, NoteError, Parsed, Picture,
     Reply, Sound,
 };
+use super::origin::{Origin, Sender};
 use super::quiet::Verdict;
 use super::row::{epoch_ms, row};
+use super::rules::Rules;
 use super::{code, markup};
+use crate::modules::theme::settings_file::NotificationsSetting;
 use crate::util::desktop::{self, AppIndex, Entry};
 
 const GOLDENS: &str = include_str!("../../../../goldens/notify.jsonl");
@@ -153,6 +159,7 @@ pub(super) fn note(id: u32, urgency: i64) -> Note {
     Note {
         id,
         app: "App".into(),
+        app_for_others: None,
         app_id: "app".into(),
         theme_icon: String::new(),
         icon_wearer: IconWearer::NoApp,
@@ -172,10 +179,32 @@ pub(super) fn note(id: u32, urgency: i64) -> Note {
         reply_error: None,
         sound: note::sound_by_urgency(urgency),
         answer_to: None,
+        is_call: false,
+        origin: Origin::App(Sender {
+            key: "app".into(),
+            name: "App".into(),
+            icon: String::new(),
+        }),
     }
 }
 
-fn arrive(
+pub(super) fn warning() -> Note {
+    Note {
+        origin: Origin::mars(true),
+        ..note(0, CRITICAL)
+    }
+}
+
+pub(super) fn center(dnd: bool) -> Center {
+    let night = Night::saved(&NotificationsSetting::default());
+    let rules = Rules {
+        holds: Holds::new(dnd, true, night, None),
+        choices: Choices::default(),
+    };
+    Center::new(rules, None)
+}
+
+pub(super) fn arrive(
     c: &mut Center,
     mut n: Note,
     replaces: u32,
@@ -197,7 +226,7 @@ const MS: fn(u64) -> Duration = Duration::from_millis;
 #[test]
 fn a_toast_leaves_on_time_and_the_note_stays_in_the_center() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (id, out) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     assert_eq!(out, [Out::Sound(note::sound_by_urgency(NORMAL))]);
     assert_eq!(c.next_deadline(), Some(t0 + MS(6000)));
@@ -219,7 +248,7 @@ fn a_toast_leaves_on_time_and_the_note_stays_in_the_center() {
 #[test]
 fn a_transient_toast_is_closed_with_reason_2_when_it_leaves() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let mut n = note(0, NORMAL);
     n.transient = true;
     let (id, _) = arrive(&mut c, n, 0, None, t0);
@@ -231,7 +260,7 @@ fn a_transient_toast_is_closed_with_reason_2_when_it_leaves() {
             reason: CloseReason::Dismissed
         }]
     );
-    c.set_dnd(true);
+    c.set_dnd(true, None, t0);
     let mut n = note(0, NORMAL);
     n.transient = true;
     let (id, out) = arrive(&mut c, n, 0, None, t0);
@@ -247,7 +276,7 @@ fn a_transient_toast_is_closed_with_reason_2_when_it_leaves() {
 #[test]
 fn three_toasts_at_most_the_oldest_goes_to_the_center() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let ids: Vec<u32> = (0..4)
         .map(|i| arrive(&mut c, note(0, NORMAL), 0, None, t0 + MS(i)).0)
         .collect();
@@ -258,7 +287,7 @@ fn three_toasts_at_most_the_oldest_goes_to_the_center() {
 #[test]
 fn a_replacement_keeps_its_place_and_starts_its_timer_again() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (a, _) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     let (b, _) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     let (again, _) = arrive(&mut c, note(0, NORMAL), a, None, t0 + MS(5000));
@@ -285,7 +314,7 @@ fn a_replacement_keeps_its_place_and_starts_its_timer_again() {
 #[test]
 fn hovering_holds_the_toasts_then_each_gets_half_its_whole_timeout() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (a, _) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     c.set_hovered(true, t0 + MS(5000));
     assert_eq!(c.next_deadline(), None);
@@ -313,7 +342,7 @@ fn hovering_holds_the_toasts_then_each_gets_half_its_whole_timeout() {
 #[test]
 fn sync_keys_replace_and_a_live_replaces_id_wins() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let key = "x-canonical-private-synchronous:vpn";
     let (a, _) = arrive(&mut c, note(0, NORMAL), 0, Some(key), t0);
     let (a2, _) = arrive(&mut c, note(0, NORMAL), 0, Some(key), t0);
@@ -339,7 +368,7 @@ fn sync_keys_replace_and_a_live_replaces_id_wins() {
 
 #[test]
 fn ids_wrap_after_u32_max_back_to_1() {
-    let mut c = Center::new(false);
+    let mut c = center(false);
     assert_eq!(c.ids.assign(0, None), 1);
     c.ids.set_next(u32::MAX);
     assert_eq!(c.ids.assign(0, None), u32::MAX);
@@ -350,7 +379,7 @@ fn ids_wrap_after_u32_max_back_to_1() {
 fn the_history_keeps_50_and_closes_the_oldest() {
     let t0 = Instant::now();
     let dnd_keeps_toasts_out_of_the_way = true;
-    let mut c = Center::new(dnd_keeps_toasts_out_of_the_way);
+    let mut c = center(dnd_keeps_toasts_out_of_the_way);
     let (first, _) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     for _ in 1..HISTORY_MAX {
         arrive(&mut c, note(0, NORMAL), 0, None, t0);
@@ -369,7 +398,7 @@ fn the_history_keeps_50_and_closes_the_oldest() {
 #[test]
 fn the_dismiss_keys_expire_toasts_and_keep_the_notes() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (a, _) = arrive(&mut c, note(0, CRITICAL), 0, None, t0);
     let (b, _) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     assert!(c.dismiss_latest().is_empty(), "no NotificationClosed");
@@ -390,7 +419,7 @@ fn the_dismiss_keys_expire_toasts_and_keep_the_notes() {
 #[test]
 fn a_click_sends_the_token_first_then_the_action_and_dismisses() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let mut n = note(0, NORMAL);
     n.default = true;
     let (id, _) = arrive(&mut c, n.clone(), 0, None, t0);
@@ -455,7 +484,7 @@ fn live_note(c: &mut Center) -> Note {
 #[test]
 fn a_note_shown_elsewhere_is_closed_as_expired_and_kept_nowhere() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let held = live_note(&mut c);
     let id = held.id;
     assert_eq!(
@@ -471,7 +500,7 @@ fn a_note_shown_elsewhere_is_closed_as_expired_and_kept_nowhere() {
 #[test]
 fn a_maybe_is_held_back_300_ms_and_then_counts_as_no() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let held = live_note(&mut c);
     let id = held.id;
     assert!(c.notify(held, Asking::First, Verdict::Maybe, t0).is_empty());
@@ -486,7 +515,7 @@ fn a_maybe_is_held_back_300_ms_and_then_counts_as_no() {
 #[test]
 fn a_note_its_app_closed_while_held_back_is_dropped() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let held = live_note(&mut c);
     let gone = held.id;
     c.notify(held, Asking::First, Verdict::Maybe, t0);
@@ -502,7 +531,7 @@ fn a_note_its_app_closed_while_held_back_is_dropped() {
 #[test]
 fn opening_the_center_takes_the_toasts_without_closing_them() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let mut n = note(0, NORMAL);
     n.transient = true;
     let (id, _) = arrive(&mut c, n.clone(), 0, None, t0);
@@ -523,7 +552,7 @@ fn opening_the_center_takes_the_toasts_without_closing_them() {
     );
 }
 
-fn vpn_post(summary: &str) -> Post<'_> {
+pub(super) fn vpn_post(summary: &str) -> Post<'_> {
     Post {
         app: "VPN",
         summary,
@@ -536,13 +565,15 @@ fn vpn_post(summary: &str) -> Post<'_> {
         silent: false,
         actions: &[],
         answer_to: None,
+        closed_to: None,
+        origin: Origin::mars(true),
     }
 }
 
 #[test]
 fn post_and_notify_send_with_the_same_key_replace_each_other() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let posted = c.post(&vpn_post("Reconnecting"), 0.0);
     let posted_id = posted.id;
     c.notify(posted, Asking::First, Verdict::NotShown, t0);
@@ -561,7 +592,7 @@ fn post_and_notify_send_with_the_same_key_replace_each_other() {
 #[test]
 fn a_withdrawn_post_is_closed_by_its_key_once() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let posted = c.post(&vpn_post("Reconnecting"), 0.0);
     let posted_id = posted.id;
     c.notify(posted, Asking::First, Verdict::NotShown, t0);
@@ -582,7 +613,7 @@ fn a_withdrawn_post_is_closed_by_its_key_once() {
 #[test]
 fn a_modules_post_tells_it_which_action_was_taken() {
     let t0 = Instant::now();
-    let mut c = Center::new(true);
+    let mut c = center(true);
     let actions = [("pause".to_string(), "Pause".to_string())];
     let asked = Post {
         urgency: CRITICAL,
@@ -593,7 +624,7 @@ fn a_modules_post_tells_it_which_action_was_taken() {
     let posted = c.post(&asked, 0.0);
     let id = posted.id;
     c.notify(posted, Asking::First, Verdict::NotShown, t0);
-    assert_eq!(c.toasts().count(), 1, "critical gets through DND");
+    assert_eq!(c.toasts().count(), 1, "our own warnings get through");
     let out = c.invoke(id, "pause", None).unwrap();
     assert!(out.contains(&Out::Answered {
         verb: "inbox.pause_toast".into(),
@@ -603,9 +634,41 @@ fn a_modules_post_tells_it_which_action_was_taken() {
 }
 
 #[test]
+fn a_module_hears_once_how_its_post_went_away() {
+    let t0 = Instant::now();
+    let actions = [("snooze".to_string(), "Snooze".to_string())];
+    let ring = Post {
+        actions: &actions,
+        closed_to: Some("launcher.ring_closed"),
+        ..vpn_post("Tea")
+    };
+    let told = |out: &[Out]| -> Vec<Option<String>> {
+        out.iter()
+            .filter_map(|out| match out {
+                Out::ToldClosed { answer, .. } => Some(answer.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    for (leaves, answer) in [("snooze", Some("snooze".to_string())), ("", None)] {
+        let mut c = center(false);
+        let posted = c.post(&ring, 0.0);
+        let id = posted.id;
+        c.notify(posted, Asking::First, Verdict::NotShown, t0);
+        let out = if leaves.is_empty() {
+            c.dismiss(id)
+        } else {
+            c.invoke(id, leaves, None).unwrap()
+        };
+        assert_eq!(told(&out), [answer]);
+        assert_eq!(told(&c.dismiss(id)), []);
+    }
+}
+
+#[test]
 fn a_posts_default_action_is_a_click_on_its_body() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let actions = [
         ("default".to_string(), "Open".to_string()),
         ("open".to_string(), "Open".to_string()),
@@ -632,16 +695,16 @@ fn a_posts_default_action_is_a_click_on_its_body() {
 }
 
 #[test]
-fn do_not_disturb_says_so_and_keeps_toasts_away_but_critical() {
+fn do_not_disturb_says_so_and_keeps_toasts_away_but_our_warnings() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
-    let (crit, _) = arrive(&mut c, note(0, CRITICAL), 0, None, t0);
-    arrive(&mut c, note(0, NORMAL), 0, None, t0);
-    let out = c.set_dnd(true);
+    let mut c = center(false);
+    let (warned, _) = arrive(&mut c, warning(), 0, None, t0);
+    arrive(&mut c, note(0, CRITICAL), 0, None, t0);
+    let out = c.set_dnd(true, None, t0);
     assert_eq!(
         out,
         [
-            Out::SaveDnd(true),
+            Out::Save,
             Out::OsdWords(vec![
                 "show".into(),
                 "notifications-disabled-symbolic".into(),
@@ -649,14 +712,14 @@ fn do_not_disturb_says_so_and_keeps_toasts_away_but_critical() {
             ])
         ]
     );
-    assert_eq!(toast_ids(&c), [crit]);
-    arrive(&mut c, note(0, NORMAL), 0, None, t0);
-    let (crit2, _) = arrive(&mut c, note(0, CRITICAL), 0, None, t0);
-    assert_eq!(toast_ids(&c), [crit2, crit]);
+    assert_eq!(toast_ids(&c), [warned]);
+    arrive(&mut c, note(0, CRITICAL), 0, None, t0);
+    let (warned_again, _) = arrive(&mut c, warning(), 0, None, t0);
+    assert_eq!(toast_ids(&c), [warned_again, warned]);
     c.set_panel_open(true);
     assert_eq!(
-        c.set_dnd(false),
-        [Out::SaveDnd(false)],
+        c.set_dnd(false, None, t0),
+        [Out::Save],
         "no OSD pill while the center is open"
     );
 }
@@ -664,7 +727,7 @@ fn do_not_disturb_says_so_and_keeps_toasts_away_but_critical() {
 #[test]
 fn clearing_a_group_closes_its_notes_only() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let mut other = note(0, NORMAL);
     other.app_id = "other".into();
     let (a, _) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
@@ -689,7 +752,7 @@ fn clearing_a_group_closes_its_notes_only() {
 #[test]
 fn a_one_time_code_is_copied_and_its_toast_goes() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let mut n = note(0, NORMAL);
     n.code = Some("123456".into());
     let (id, _) = arrive(&mut c, n, 0, None, t0);
@@ -727,7 +790,7 @@ fn reply_of(c: &Center, id: u32) -> Option<Reply> {
 #[test]
 fn a_reply_is_signalled_and_the_note_waits_for_its_app() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (id, _) = arrive(&mut c, chat_note(), 0, None, t0);
     assert_eq!(
         c.reply(id, "on my way").unwrap(),
@@ -750,7 +813,7 @@ fn a_reply_is_signalled_and_the_note_waits_for_its_app() {
 #[test]
 fn only_a_live_note_with_an_inline_reply_action_takes_a_reply() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (plain, _) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     assert!(c.reply(plain, "hi").is_none());
     assert!(c.reply(999, "hi").is_none());
@@ -759,7 +822,7 @@ fn only_a_live_note_with_an_inline_reply_action_takes_a_reply() {
 #[test]
 fn closed_by_its_app_while_sending_it_shows_sent_then_goes() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (id, _) = arrive(&mut c, chat_note(), 0, None, t0);
     c.reply(id, "on my way");
     assert_eq!(
@@ -789,7 +852,7 @@ fn closed_by_its_app_while_sending_it_shows_sent_then_goes() {
 #[test]
 fn a_replacement_with_the_error_hint_fails_the_reply_and_keeps_its_text() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (id, _) = arrive(&mut c, chat_note(), 0, None, t0);
     c.reply(id, "on my way");
     arrive(&mut c, chat_note(), id, None, t0);
@@ -827,7 +890,7 @@ fn a_replacement_with_the_error_hint_fails_the_reply_and_keeps_its_text() {
 #[test]
 fn an_error_hint_with_no_reply_sent_is_ignored() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let mut n = chat_note();
     n.reply_error = Some("Not connected".into());
     let (id, _) = arrive(&mut c, n, 0, None, t0);
@@ -921,7 +984,7 @@ fn message_sound() -> Vec<Sound> {
 #[test]
 fn a_new_toast_sounds_once_and_its_replacements_stay_quiet() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (id, out) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     assert_eq!(sounds_in(&out), message_sound());
     let (again, out) = arrive(&mut c, note(0, NORMAL), id, None, t0 + MS(100));
@@ -932,7 +995,7 @@ fn a_new_toast_sounds_once_and_its_replacements_stay_quiet() {
         note(0, NORMAL),
         0,
         Some("x-dunst-stack-tag:progress"),
-        t0,
+        t0 + MS(10_000),
     );
     assert_eq!(sounds_in(&out), message_sound());
     let (same, out) = arrive(
@@ -940,12 +1003,12 @@ fn a_new_toast_sounds_once_and_its_replacements_stay_quiet() {
         note(0, NORMAL),
         0,
         Some("x-dunst-stack-tag:progress"),
-        t0,
+        t0 + MS(10_000),
     );
     assert_eq!(same, keyed);
     assert!(sounds_in(&out).is_empty(), "an update by sync key");
-    c.expire_due_toasts(t0 + MS(6000));
-    let (_, out) = arrive(&mut c, note(0, NORMAL), id, None, t0 + MS(7000));
+    c.expire_due_toasts(t0 + MS(20_000));
+    let (_, out) = arrive(&mut c, note(0, NORMAL), id, None, t0 + MS(30_000));
     assert!(
         sounds_in(&out).is_empty(),
         "still live in the center: an update"
@@ -953,9 +1016,9 @@ fn a_new_toast_sounds_once_and_its_replacements_stay_quiet() {
 }
 
 #[test]
-fn do_not_disturb_and_the_open_center_keep_all_but_critical_toasts_quiet() {
+fn do_not_disturb_and_the_open_center_keep_all_but_our_warnings_quiet() {
     let t0 = Instant::now();
-    let mut c = Center::new(true);
+    let mut c = center(true);
     let mut transient = note(0, NORMAL);
     transient.transient = true;
     let (_, out) = arrive(&mut c, transient, 0, None, t0);
@@ -963,8 +1026,13 @@ fn do_not_disturb_and_the_open_center_keep_all_but_critical_toasts_quiet() {
     let (_, out) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     assert!(sounds_in(&out).is_empty());
     let (_, out) = arrive(&mut c, note(0, CRITICAL), 0, None, t0);
+    assert!(
+        sounds_in(&out).is_empty(),
+        "an app can't get through by being urgent"
+    );
+    let (_, out) = arrive(&mut c, warning(), 0, None, t0);
     assert_eq!(sounds_in(&out), [Sound::Event("dialog-warning".into())]);
-    c.set_dnd(false);
+    c.set_dnd(false, None, t0);
     c.set_panel_open(true);
     let (_, out) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     assert!(
@@ -1036,7 +1104,7 @@ fn hints_choose_the_sound() {
 #[test]
 fn a_post_can_be_silent() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let quiet = Post {
         silent: true,
         ..vpn_post("Connected")
@@ -1073,7 +1141,7 @@ fn without_toast(posted_epoch_s: f64) -> Note {
 #[test]
 fn a_note_without_a_toast_is_only_kept() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (id, out) = arrive(&mut c, without_toast(5.0), 0, None, t0);
     assert!(out.is_empty(), "no sound either: {out:?}");
     assert!(toast_ids(&c).is_empty());
@@ -1083,7 +1151,7 @@ fn a_note_without_a_toast_is_only_kept() {
 #[test]
 fn a_note_without_a_toast_updates_one_still_up_and_leaves_its_time() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (id, _) = arrive(&mut c, posted_at(5.0), 0, None, t0);
     let mut update = without_toast(5.0);
     update.summary = "with its icon".into();
@@ -1101,7 +1169,7 @@ fn a_note_without_a_toast_updates_one_still_up_and_leaves_its_time() {
 #[test]
 fn the_history_is_in_the_order_the_notes_were_posted() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let (newest, _) = arrive(&mut c, posted_at(30.0), 0, None, t0);
     let (oldest, _) = arrive(&mut c, without_toast(10.0), 0, None, t0);
     let (middle, _) = arrive(&mut c, without_toast(20.0), 0, None, t0);
@@ -1117,7 +1185,7 @@ fn the_history_is_in_the_order_the_notes_were_posted() {
 #[test]
 fn a_full_history_closes_an_old_note_that_comes_late() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     for _ in 0..HISTORY_MAX {
         arrive(&mut c, without_toast(20.0), 0, None, t0);
     }
@@ -1156,7 +1224,7 @@ fn a_note_has_the_time_its_sender_gives_but_never_a_later_one() {
 #[test]
 fn a_note_without_a_toast_has_none_even_if_critical_and_a_transient_one_is_closed() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let critical = Note {
         no_toast: true,
         ..note(0, CRITICAL)
@@ -1182,7 +1250,7 @@ fn a_note_without_a_toast_has_none_even_if_critical_and_a_transient_one_is_close
 fn a_note_without_a_toast_is_kept_the_same_in_dnd_and_with_the_panel_open() {
     let t0 = Instant::now();
     for (dnd, panel_open) in [(true, false), (false, true), (true, true)] {
-        let mut c = Center::new(dnd);
+        let mut c = center(dnd);
         c.set_panel_open(panel_open);
         let (id, out) = arrive(&mut c, without_toast(5.0), 0, None, t0);
         assert!(out.is_empty() && toast_ids(&c).is_empty(), "{out:?}");
@@ -1193,7 +1261,7 @@ fn a_note_without_a_toast_is_kept_the_same_in_dnd_and_with_the_panel_open() {
 #[test]
 fn a_held_back_note_still_toasts_with_the_update_that_asked_for_none() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let held = live_note(&mut c);
     let update = Note {
         no_toast: true,
@@ -1212,10 +1280,10 @@ fn a_held_back_note_still_toasts_with_the_update_that_asked_for_none() {
 #[test]
 fn only_what_came_since_the_lock_and_is_still_there_is_counted() {
     let t0 = Instant::now();
-    let mut c = Center::new(false);
+    let mut c = center(false);
     let before = live_note(&mut c);
     c.notify(before, Asking::Again, Verdict::NotShown, t0);
-    assert_eq!(c.arrived_while_locked(), 0);
+    assert_eq!(c.arrived_while_locked().count(), 0);
     c.set_locked(true);
     let first = live_note(&mut c);
     let second = live_note(&mut c);
@@ -1226,11 +1294,11 @@ fn only_what_came_since_the_lock_and_is_still_there_is_counted() {
     for note in [first.clone(), first.clone(), second, passing] {
         c.notify(note, Asking::Again, Verdict::NotShown, t0);
     }
-    assert_eq!(c.arrived_while_locked(), 2);
+    assert_eq!(c.arrived_while_locked().count(), 2);
     c.close_by_app(first.id, t0);
-    assert_eq!(c.arrived_while_locked(), 1);
+    assert_eq!(c.arrived_while_locked().count(), 1);
     c.set_locked(true);
-    assert_eq!(c.arrived_while_locked(), 1);
+    assert_eq!(c.arrived_while_locked().count(), 1);
     c.set_locked(false);
-    assert_eq!(c.arrived_while_locked(), 0);
+    assert_eq!(c.arrived_while_locked().count(), 0);
 }

@@ -137,31 +137,31 @@ pub(super) fn bar(list: &[&Service]) -> Value {
     json!({"on": !list.is_empty(), "unread": unread, "state": state, "tooltip": lines.join("\n"), "glyph": GLYPH_INBOX})
 }
 
-pub(super) fn call(by_name: &[&Service]) -> Value {
-    let ringing =
-        |c: &Map<String, Value>| c.get("state").and_then(Value::as_str) == Some("ringing");
-    let calls: Vec<(&Service, Map<String, Value>)> = by_name
+pub(super) fn calls_most_pressing_first(by_name: &[&Service]) -> Vec<Value> {
+    let mut calls: Vec<(u8, Value)> = by_name
         .iter()
-        .map(|s| (*s, s.call_now()))
-        .filter(|(_, c)| !c.is_empty())
+        .map(|s| (s, s.call_now()))
+        .filter(|(_, call)| !call.is_empty())
+        .map(|(s, mut call)| {
+            let presses = pressing(&call);
+            call.insert("service".into(), s.name.clone().into());
+            call.insert("service_name".into(), s.call_source_name(by_name).into());
+            call.insert("on".into(), true.into());
+            (presses, Value::Object(call))
+        })
         .collect();
-    let flag = |c: &Map<String, Value>, key| c.get(key).and_then(Value::as_bool) == Some(true);
-    let own = |c: &Map<String, Value>| !flag(c, "phone");
-    let answers_here = |c: &Map<String, Value>| flag(c, "answer") || flag(c, "taking");
-    let first = calls
-        .iter()
-        .find(|(_, c)| ringing(c) && own(c))
-        .or_else(|| calls.iter().find(|(_, c)| ringing(c) && answers_here(c)))
-        .or_else(|| calls.iter().find(|(_, c)| ringing(c)))
-        .or_else(|| calls.first());
-    let Some((s, c)) = first else {
-        return json!({"on": false});
-    };
-    let mut out = c.clone();
-    out.insert("service".into(), s.name.clone().into());
-    out.insert("service_name".into(), s.call_source_name(by_name).into());
-    out.insert("on".into(), true.into());
-    Value::Object(out)
+    calls.sort_by_key(|(presses, _)| *presses);
+    calls.into_iter().map(|(_, call)| call).collect()
+}
+
+fn pressing(call: &Map<String, Value>) -> u8 {
+    let flag = |key| call.get(key).and_then(Value::as_bool) == Some(true);
+    match call.get("state").and_then(Value::as_str) {
+        Some("ringing") if !flag("phone") => 0,
+        Some("ringing") if flag("answer") || flag("taking") => 1,
+        Some("ringing") => 2,
+        _ => 3,
+    }
 }
 
 #[cfg(test)]
@@ -218,6 +218,13 @@ mod call_tests {
             bus: String::new(),
             props,
         }
+    }
+
+    fn call(by_name: &[&Service]) -> Value {
+        calls_most_pressing_first(by_name)
+            .into_iter()
+            .next()
+            .unwrap_or(json!({"on": false}))
     }
 
     #[test]

@@ -17,8 +17,8 @@ FORGET = ["mars-core-ctl", "call", "video_encoder.forget", "family=ffmpeg"]
 VA = {"kind": "va", "encoder": "h264_vaapi", "node": "/dev/dri/renderD129"}
 SOFTWARE = {"kind": "software", "encoder": "libx264"}
 LOCK = "mars-screen-record.lock"
-NO_ENCODER = ["notify-send", "-a", "Screen recording", "-u", "critical", "Recording failed",
-              "This computer has no working video encoder."]
+NO_ENCODER = ["notify-send", "-a", "Screen recording", "-h", "boolean:x-mars-own:true",
+              "-u", "critical", "Recording failed", "This computer has no working video encoder."]
 NO_SHELL = NO_ENCODER[:-1] + ["The Mars shell isn't running."]
 DIED = NO_ENCODER[:-1]
 WAIT_SECONDS = 10

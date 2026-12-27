@@ -27,6 +27,7 @@ use serde_json::Value;
 use serde_json::json;
 
 const SOON: Duration = Duration::from_secs(3);
+const QUIET_SETTLES_WITHIN: Duration = Duration::from_secs(8);
 const CRITICAL: i64 = 2;
 const SAME_SOUND_DROPPED_WITHIN: Duration = Duration::from_millis(200);
 const MARS_SOUNDS: &str = include_str!("../../../../../theme/sounds/mars-belen.toml");
@@ -104,16 +105,24 @@ impl Table {
         self.desk.root.join("state/mars/notifications.json")
     }
 
+    fn a_game_holds(&self) -> bool {
+        snap(&self.core.socket(), "gamemode")["holds_notifications"] == true
+    }
+
     fn notify_state(&self) -> Value {
         snap(&self.core.socket(), "notify")
     }
 }
 
 fn post(ctl: &mut Client, summary: &str, urgency: i64) -> u64 {
+    post_from("Test", ctl, summary, urgency)
+}
+
+fn post_from(app: &str, ctl: &mut Client, summary: &str, urgency: i64) -> u64 {
     let posted = ctl
         .call(
             "notify.post",
-            json!({"app": "Test", "summary": summary, "urgency": urgency}),
+            json!({"app": app, "summary": summary, "urgency": urgency}),
         )
         .unwrap()
         .unwrap();
@@ -132,9 +141,7 @@ fn a_game_holds_new_notes_without_being_do_not_disturb() {
     eventually(SOON, || table.sounds_played() == 1);
 
     table.desk.focus(a_game("Half-Life"));
-    eventually(SOON, || {
-        snap(&table.core.socket(), "gamemode")["holds_notifications"] == true
-    });
+    eventually(SOON, || table.a_game_holds());
 
     thread::sleep(SAME_SOUND_DROPPED_WITHIN);
     let held = post(&mut ctl, "during the game", 1);
@@ -148,30 +155,41 @@ fn a_game_holds_new_notes_without_being_do_not_disturb() {
     );
     assert_eq!(table.sounds_played(), 1, "and it made no sound");
 
-    post(&mut ctl, "needs you", CRITICAL);
-    eventually(SOON, || table.toasted() == 2);
-    eventually(SOON, || table.sounds_played() == 2);
+    post(&mut ctl, "says it is urgent", CRITICAL);
+    eventually(SOON, || table.summaries("notify.list").len() == 3);
+    assert_eq!(
+        table.toasted(),
+        1,
+        "an app can't get through by being urgent"
+    );
+    assert_eq!(
+        table.notify_state()["quiet"],
+        json!({"holds": ["game"], "waiting": 2})
+    );
 
     assert_eq!(table.notify_state()["dnd"], false);
     assert_eq!(table.notify_state()["dnd_from"], before["dnd_from"]);
     assert!(!table.dnd_file().exists(), "no DND file was written");
 
     table.desk.focus(another_window());
-    eventually(SOON, || {
-        snap(&table.core.socket(), "gamemode")["holds_notifications"] == false
-    });
+    eventually(SOON, || !table.a_game_holds());
     assert_eq!(
         table.summaries("notify.list").len(),
         3,
         "nothing is replayed, nothing is lost"
     );
-    assert_eq!(table.toasted(), 2, "nothing is replayed as a toast");
+    assert!(table.toasted() <= 1, "nothing is replayed as a toast");
+    eventually(QUIET_SETTLES_WITHIN, || {
+        table.notify_state()["missed"]["text"] == "2 notifications while you played"
+    });
 
     thread::sleep(SAME_SOUND_DROPPED_WITHIN);
-    post(&mut ctl, "after the game", 1);
-    eventually(SOON, || table.toasted() == 3);
+    post_from("Another", &mut ctl, "after the game", 1);
     eventually(SOON, || {
-        table.sounds_played() == 3 || {
+        table.summaries("notify.list")[0] == "after the game" && table.toasted() >= 1
+    });
+    eventually(SOON, || {
+        table.sounds_played() == 2 || {
             eprintln!("{:?}", calls(&table.bin));
             false
         }
@@ -184,16 +202,12 @@ fn a_game_holds_new_notes_without_being_do_not_disturb() {
 fn a_restarted_core_holds_notes_for_a_game_already_on() {
     let mut table = Table::new("restart");
     table.desk.focus(a_game("Half-Life"));
-    eventually(SOON, || {
-        snap(&table.core.socket(), "gamemode")["holds_notifications"] == true
-    });
+    eventually(SOON, || table.a_game_holds());
     table.core.restart();
     eventually(SOON, || {
         snap(&table.core.socket(), "notify")["server"] == "owned"
     });
-    eventually(SOON, || {
-        snap(&table.core.socket(), "gamemode")["holds_notifications"] == true
-    });
+    eventually(SOON, || table.a_game_holds());
     let mut ctl = table.core.client(Role::Ctl);
     post(&mut ctl, "late", 1);
     eventually(SOON, || table.summaries("notify.list") == ["late"]);

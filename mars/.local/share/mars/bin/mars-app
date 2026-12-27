@@ -35,7 +35,7 @@ usage() {
 failed() {
   echo "mars-app: $1" >&2
   if [ ! -t 2 ] && command -v notify-send >/dev/null; then
-    notify-send -a mars-app -u critical "Couldn't start it" "$1"
+    notify-send -a mars-app -h boolean:x-mars-own:true -u critical "Couldn't start it" "$1"
   fi
   exit 1
 }

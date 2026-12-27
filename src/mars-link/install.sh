@@ -17,7 +17,7 @@ exec >"$cache/link-install.log" 2>&1
 
 fail() {
   echo "$1"
-  notify-send -a "Phones and tablets" -u critical "mars-link: $1" "See ~/.cache/mars/link-install.log"
+  notify-send -a "Phones and tablets" -h boolean:x-mars-own:true -u critical "mars-link: $1" "See ~/.cache/mars/link-install.log"
   exit 1
 }
 

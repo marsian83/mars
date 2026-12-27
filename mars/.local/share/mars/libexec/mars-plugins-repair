@@ -31,7 +31,7 @@ flock 9
 names=$(missing)
 [ -n "$names" ] || exit 0
 
-notify-send -a Mars -h string:x-canonical-private-synchronous:mars-plugins \
+notify-send -a Mars -h boolean:x-mars-own:true -h string:x-canonical-private-synchronous:mars-plugins \
   "Updating desktop plugins" "Hyprland was updated; swipe, glide and the rest are back in a minute."
 : >"$log"
 pids=()
@@ -44,8 +44,8 @@ hyprctl reload >/dev/null
 
 names=$(missing)
 if [ -n "$names" ]; then
-  notify-send -a Mars -u critical -h string:x-canonical-private-synchronous:mars-plugins \
+  notify-send -a Mars -h boolean:x-mars-own:true -u critical -h string:x-canonical-private-synchronous:mars-plugins \
     "Desktop plugins didn't load" "$(echo $names): see ${log/#$HOME/\~}"
 else
-  notify-send -a Mars -h string:x-canonical-private-synchronous:mars-plugins "Desktop plugins updated"
+  notify-send -a Mars -h boolean:x-mars-own:true -h string:x-canonical-private-synchronous:mars-plugins "Desktop plugins updated"
 fi

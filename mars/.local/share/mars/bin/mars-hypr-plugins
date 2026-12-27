@@ -28,7 +28,7 @@ trap 'rm -rf "$tmp"' EXIT
 notify() {
   gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
     --method org.freedesktop.DBus.NameHasOwner org.freedesktop.Notifications 2>/dev/null |
-    grep -q true && notify-send -a Desktop -h string:x-canonical-private-synchronous:mars-plugins "$@"
+    grep -q true && notify-send -a Desktop -h boolean:x-mars-own:true -h string:x-canonical-private-synchronous:mars-plugins "$@"
 }
 
 if [ "$mode" = after-update ]; then

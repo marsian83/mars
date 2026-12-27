@@ -54,6 +54,6 @@ body="Open windows had to close."
 [[ -n $report ]] && body+=" Crash report: ${report/#$HOME/\~}"
 for _ in $(seq 60); do
     busctl --user status org.freedesktop.Notifications >/dev/null 2>&1 &&
-        exec notify-send -a Desktop -u critical "The desktop crashed and was restarted" "$body"
+        exec notify-send -a Desktop -h boolean:x-mars-own:true -u critical "The desktop crashed and was restarted" "$body"
     sleep 0.25
 done

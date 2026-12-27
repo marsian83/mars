@@ -10,6 +10,7 @@ mod viewer;
 
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::time::Duration;
 
 use mars_core_proto::Kind;
 use std::os::fd::OwnedFd;
@@ -41,6 +42,8 @@ const LIST: &str = "local space = hl.plugin and hl.plugin.mars_capture \
     return 'absent'";
 const ABSENT: &str = "absent";
 const CORE_ITSELF: u64 = 0;
+const ASKED_AGAIN_AFTER: Duration = Duration::from_millis(250);
+const ASKED_AGAIN_AFTER_AT_MOST: Duration = Duration::from_secs(30);
 
 pub struct Capture;
 
@@ -59,7 +62,7 @@ impl Module for Capture {
             ctx.spawn(event::watch(sender));
             let (ended, mut endings) = mpsc::unbounded_channel();
             let mut watcher = Watcher::new(ended);
-            ctx.state(TOPIC, watcher.board.view(watcher.named));
+            ctx.state(TOPIC, watcher.view());
             loop {
                 tokio::select! {
                     Some(event) = events.recv() => watcher.take(event).await,
@@ -67,11 +70,14 @@ impl Module for Capture {
                     () = sleep_until(watcher.board.next_deadline()) => {
                         watcher.board.expire(Instant::now());
                     }
+                    () = sleep_until(watcher.unanswered.map(|unanswered| unanswered.asked_again_at)) => {
+                        watcher.sync_with_plugin().await;
+                    }
                     () = watcher.sites.changed() => watcher.name_sites(),
                     cmd = ctx.cmd() => watcher.answer(&ctx, cmd).await,
                 }
                 watcher.sites.follow(watcher.board.live_askers());
-                ctx.state(TOPIC, watcher.board.view(watcher.named));
+                ctx.state(TOPIC, watcher.view());
             }
         })
     }
@@ -81,10 +87,30 @@ struct Watcher {
     board: Board,
     sites: BrowserSites,
     named: bool,
+    looked: bool,
+    unanswered: Option<Unanswered>,
     own: OwnProcesses,
     picker: Option<Picker>,
     shot_notes: ShotNotes,
     ended: UnboundedSender<Ancestor>,
+}
+
+#[derive(Clone, Copy)]
+struct Unanswered {
+    waits: Duration,
+    asked_again_at: Instant,
+}
+
+impl Unanswered {
+    fn after(before: Option<Unanswered>) -> Unanswered {
+        let waits = before.map_or(ASKED_AGAIN_AFTER, |before| {
+            (2 * before.waits).min(ASKED_AGAIN_AFTER_AT_MOST)
+        });
+        Unanswered {
+            waits,
+            asked_again_at: Instant::now() + waits,
+        }
+    }
 }
 
 struct Picker {
@@ -98,11 +124,17 @@ impl Watcher {
             board: Board::default(),
             sites: BrowserSites::new(Device::Screen),
             named: false,
+            looked: false,
+            unanswered: None,
             own: OwnProcesses::default(),
             picker: None,
             shot_notes: ShotNotes::default(),
             ended,
         }
+    }
+
+    fn view(&self) -> Value {
+        self.board.view(self.named, self.looked)
     }
 
     async fn take(&mut self, event: CaptureEvent) {
@@ -137,9 +169,16 @@ impl Watcher {
     }
 
     async fn sync_with_plugin(&mut self) {
-        let Ok(answer) = socket::lua_returned(LIST).await else {
-            return;
+        let answer = match socket::lua_returned(LIST).await {
+            Ok(answer) => answer,
+            Err(error) => {
+                log::warn!("capture: asking who captures the screen: {error}");
+                self.unanswered = Some(Unanswered::after(self.unanswered));
+                return;
+            }
         };
+        self.unanswered = None;
+        self.looked = true;
         if answer == ABSENT {
             if self.named {
                 self.named = false;

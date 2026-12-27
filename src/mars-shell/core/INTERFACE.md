@@ -705,10 +705,8 @@ Glyphs are sent as Nerd Font code points.
   and `power` follow this state and each reads its own flag; no `gamemode` state means every
   flag is false. `keep_awake` is this module's own: a logind idle inhibitor (`idle`, `block`)
   held while `on`, in a core that may act.
-  - `notify`, while `holds_notifications`: a new note that isn't critical is kept in
-    `notify.list` and neither toasted nor sounded, as under DND; but `notify {dnd, dnd_from}`,
-    the DND file and the OSD pill don't change, toasts already up stay, and nothing is replayed
-    when the flag drops.
+  - `notify`, while `holds_notifications`: one of its quiet times (3.4). `notify {dnd, dnd_from}`
+    doesn't change, toasts already up stay, and nothing is replayed when the flag drops.
   - `clicks`, while `mutes_clicks`: as while `session.locked`, the sound thread is stopped and
     the device freed; the chosen sounds are kept.
   - `power`, while `performance` and on battery: the power mode is `performance`, as the
@@ -954,7 +952,7 @@ Glyphs are sent as Nerd Font code points.
   `sleep`, or `idle`'s `lid` for the power source in use `sleep`), locks and darkens (`lock`) or darkens (`nothing`). An
   opened lid always lights the screens and redraws them, and so does a resume (`session`'s
   `resumed`), unless the lid is shut with no other screen lit. State `arrangement.lid {shut: b}`, which power follows. Only a live core locks or sleeps.
-- Followers: `notify` holds new notes, as for game mode's `holds_notifications` (3.1e), while
+- Followers: `notify` holds new notes (3.4) while
   `mirroring` and `choices.quiet_while_mirroring` are both true.
 - Devices: `devices: [Device]` beside `things`, every device mars-link (3.1j's
   service) has linked and that told it its display, with or without a way for input to reach
@@ -2614,18 +2612,41 @@ placeholder. Nothing runs while the list is empty.
 - **Toast lifetime moves to core**, so it works with the ui closed and transient notes still close
   with reason 1: max 3, newest first, expiry timers, held while `notify.hold {on:true}` (pointer over
   the toasts), on release each gets max(1500 ms, half its remaining), no toasts while
-  `notifications` is shown, DND keeps all but critical away, opening the center clears toasts.
+  `notifications` is shown, none in a quiet time (below), opening the center clears toasts.
 - List `notify.list {id, app, group, icons: [s], icon_is_app: b (an installed app's
   icon, not just any theme icon), picture: path?, summary, body (sanitised markup:
   b, i, u, a href kept; img removed; br and newlines to spaces), actions: [[key, label]] (first 3),
-  default: b, urgency: 0|1|2, critical: b, code: s?, resident: b, ts}`.
+  default: b, urgency: 0|1|2, critical: b, code: s?, resident: b, ts, key: s (whose it is, "" for
+  Mars's own)}`.
   List `notify.toasts {id}` (ids into `notify.list`, plus transient notes that are not kept:
-  those rows carry the full note). State `notify {dnd: b, server: "owned"|"lost"|"starting",
-  dnd_from, while_locked: i}` (`while_locked`: the kept notes that came since the session locked
-  and are still there, 0 while unlocked; `dnd_from`: the last `notify.dnd`'s `from`, "" for a key or the front door,
-  "saved" as read back at start).
+  those rows carry the full note; while others see the screen a row has the app's name and "New
+  notification" or "Incoming call" in place of its words, and one of Mars's own its
+  `said_to_others`).
+- State `notify {dnd: b, dnd_until: i?, dnd_for: "morning"|i?, dnd_from, server: "owned"|"lost"|"starting", quiet:
+  {holds: ["dnd"|"sharing"|"recording"|"mirroring"|"game"|"night"], night_ends: i?, waiting: i}?,
+  missed: {count: i, hold: s?, text: s}?, calls: {apps: {KEY: M}, others: M, only_one_app_shares: b} (M {shows: b, rings: b,
+  without_its_words: b}), while_sharing: b, night: {on: b, days: [mon…sun], from: "HH:MM", to:
+  "HH:MM"}, while_locked: i, while_locked_apps: [{name, icon}]}` (`while_locked`: the kept notes that
+  came since the session locked and are still there, 0 while unlocked or quiet; `dnd_for`: how long
+  was asked for, null for until turned off; `dnd_from`: the last
+  `notify.dnd`'s `from`, "" for a key or the front door, "saved" as read back at start).
+- List `notify.apps {id: KEY, name, icon, count: i, level: "show"|"quiet"|"off", until: i?, sound: b,
+  stays: b, in_quiet: b}`: who sent something in the last 7 days or has a choice, busiest first.
+  Made only while followed; `ready: false` before its first publish.
+- **Quiet times:** DND, a screen shared, recorded or mirrored, a game in front, the night. Any of them
+  holds every app's notes back, critical or not, unless the app's choice says `in_quiet`; Mars's own
+  critical notes and its timers always show. When the last one ends, one line and one OSD pill say how
+  many came. notify/CONTEXT.md has the rules.
+- Commands for the choices: `notify.app {key, level?, for_s?, sound?, stays?, in_quiet?}`,
+  `notify.choose {while_sharing?, night?, night_days?, night_from?, night_to?}`, `notify.lift {}` (Turn
+  Off for Now: what holds at this moment, never DND). **Any client may send them**, like every other
+  setting: Settings is a `ctl` client itself, and a program running as the user could write the files
+  directly. Values are bounded and refused with `bad_request`, never clamped: `key` 1 to 100
+  characters, `for_s` 1 to 604800 and only with `level` quiet or off, `HH:MM` times that differ, at
+  least one day; `failed` past 500 apps. No key reaches Mars's own notes.
+  `notify.count {key, name, icon?}` (a note the module showed itself) is `denied` to clients.
 - Commands: `notify.dismiss {id}` (reason 2), `notify.dismiss_latest`, `notify.dismiss_all`,
-  `notify.clear`, `notify.clear_group {group}`, `notify.dnd {on?|toggle, from?}` (OSD pill
+  `notify.clear`, `notify.clear_group {group}`, `notify.dnd {on?|toggle, for_s?, until?: "morning" (the next 8:00), from?}` (OSD pill
   when the center is not shown; the center's button sends `from: "center"`), `notify.invoke {id, key, token?}` (emits `ActivationToken` when a
   token came, then `ActionInvoked`; dismisses unless resident; the ui creates the token because it
   needs a Wayland surface), `notify.copy_code {id}` (wl-copy + OSD "Copied CODE"), `notify.hold {on}`.
@@ -2633,13 +2654,21 @@ placeholder. Nothing runs while the list is empty.
   `post(app, summary, body, icon, urgency, key, actions) -> id`, `on_action(id, fn)`,
   `notify.incoming` hooks (`hooks.rs`, with the 300 ms "maybe"). Replaces `notify-send` in the power and VPN
   daemons, setup, timers, Bluetooth errors, the doorbell.
-- Stored: `~/.local/state/mars/notifications.json {"dnd": b}`. History is not stored.
+- Stored: `~/.local/state/mars/notifications.json` (DND, the night turned off, the apps' choices),
+  `notification-counts.json` beside it (names and counts per day), settings.toml's `[notifications]`
+  (`while_sharing`, `night*`). History is not stored.
 - **Acting:** the real name is served by the live profile and by a dev or
   test core with `--allow notify`; otherwise `org.mars.DevNotifications`. Dismiss, clear, invoke,
   DND and copy_code act on the name served.
 - **As built:** `notify.post {app, summary, body, icon, urgency, key, transient,
-  suppress_sound, actions: [[key, label]], answer_to}`: `answer_to` (a verb, from a module
-  only) is told `{id, key}` when one of the note's actions is invoked. A `default` key is a
+  suppress_sound, actions: [[key, label]], answer_to, closed_to, shows_in_quiet, said_to_others:
+  {summary, body}?}`: `answer_to` (a verb,
+  from a module only) is told `{id, key}` when one of the note's actions is invoked, `closed_to` (the
+  same) `{key, answer: key?}` once when the note is gone, whatever took it away (`key` the post's own,
+  `answer` the action's). `said_to_others` is what others may read of a note with words the person typed or named, and
+  replaces them while the screen is shared, recorded or mirrored; a note that passes a quiet time
+  with such words must send it. A note posted this way
+  by a module is Mars's own; `shows_in_quiet` lets one that isn't critical through a quiet time. A `default` key is a
   click on the note's body, not a button.
 - **As built:** `notify.withdraw {key}` closes the live note posted under that
   key, as its app would; nothing under the key is not an error. `power` withdraws its
@@ -3543,7 +3572,8 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
 - `[idle]` also keeps `power_button` ("sleep", "menu", "power_off" or "nothing"; default "sleep"
   with a battery, "menu" without) and `once_locked` (30, 60, 300, or 0 for the screen-off step's
   own time; default 30). `[lock_screen]` keeps `message` (one line of at most 60 characters),
-  `music` (default true) and `notifications` (default false).
+  `music` (default true) and `notifications` ("none", "count" or "apps"; default "none"). An old
+  `true` or `false` there reads as "count" and "none" and is never written again.
 - `hibernate_after` is not in settings.toml: root's `/etc/systemd/sleep.conf.d/zz-mars-hibernate.conf`
   holds it (7200, 21600, 43200, 86400, or 0 for never; default 43200), written through the
   `mars-power` socket.
@@ -3552,7 +3582,7 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   always above it.
 - State `idle {on_battery?: {dim: i, lock: i, screen_off: i, sleep: i, lid: s}, on_charger: {…the
   same}, has_lid: b, power_button: s, once_locked: i, hibernate_after?: i, lock_screen:
-  {message: s, music: b, notifications: b}, virtual_machine: b, battery?:
+  {message: s, music: b, notifications: "none"|"count"|"apps"}, virtual_machine: b, battery?:
   {warn_at: i, saver_below: i, choices: {warn_at: [i], saver_below: [i]}}}`, the values in effect
   and the levels each may take (Settings offers these); `virtual_machine` is what
   `systemd-detect-virt --vm` said at core's start (the page says why sleep is never there);
@@ -3561,7 +3591,7 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   disk.
 - Command `idle.set {on_battery?: {dim?: i, lock?: i, screen_off?: i, sleep?: i, lid?: s}, on_charger?:
   {…the same}, power_button?: s, once_locked?: i, hibernate_after?: i, lock_screen?: {message?: s,
-  music?: b, notifications?: b}, battery?: {warn_at?: i, saver_below?: i}}` → `{}` (acting;
+  music?: b, notifications?: s}, battery?: {warn_at?: i, saver_below?: i}}` → `{}` (acting;
   refused on the dev core). Seconds run 0 to 86400; within a set the steps that aren't never must
   keep the order dim ≤ lock ≤ screen_off ≤ sleep after the change, else `bad_request` (the page
   sends the other steps along, moved to the new time); a set that names nothing, or `on_battery` on a
@@ -3694,7 +3724,8 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   `configreloaded`, runs `pw-dump` once per capture through xdg-desktop-portal-hyprland.
 - State `capture {apps: [{key, name: s?, icon: s?, shares: [{kind: "screen"|"window"|"area"|
   "workspace", target}], since: ts, live: b, picture: b, portal: b, stoppable: b}], recent:
-  [{key, name: s?, icon: s?, at: ts, picture: b}], named: b}`. `name` null is an app that can't
+  [{key, name: s?, icon: s?, at: ts, picture: b}], named: b, looked: b}`. `looked` is false until
+  Hyprland first answered who is capturing: an empty list before that says nothing. `name` null is an app that can't
   be told ("An app"). A capture that ends stays 3 s (`live` false); `picture` is one that lasted
   under 1.5 s. Mars's own captures (GLOSSARY) are never listed.
 - Command `capture.stop {key}` -> `{stopped: n}` (captures ended, plus browser tabs told to
@@ -3750,8 +3781,8 @@ change, or `forget` (modules/video_encoder/CONTEXT.md). No topic: nothing shows 
   `launcher.timers {id, kind, label, due: ts, set: ts, length: s?, sub: s}` (also the calendar's).
 - Commands: `launcher.query {gen, text}` (fire-and-forget; results for the newest `gen` only),
   `launcher.activate {gen, row, alt: b}` -> `{close: b, armed: b, title: s?}` (confirm rows arm on
-  the first Enter), `launcher.ring {id}`, `launcher.snooze {kind, label}`,
-  `launcher.cancel_timer {id}`. "Collected on each open" = when `launcher` enters `ui.shown`.
+  the first Enter), `launcher.ring {id}`, `launcher.cancel_timer {id}`,
+  `launcher.ring_closed {key, answer?}` (notify's `closed_to`, `denied` to clients). "Collected on each open" = when `launcher` enters `ui.shown`.
 - **As built (Things):** the Things are made from the topics `wifi`,
   `wifi.bar`, `wifi.networks`, `bluetooth.paired`, `audio`, `audio.sinks`, `display`, `vpn`,
   `vpn.places`, `power.mode`, `power.battery`, `wifi.hotspot`, `notify`, `media.now`,
@@ -3783,7 +3814,7 @@ change, or `forget` (modules/video_encoder/CONTEXT.md). No topic: nothing shows 
   `spawn.open {uri}`; `:sh` `spawn.cmd {argv: [$SHELL, -c, CMD], app:
   true}` (Shift: `{argv: [$SHELL, -c, "CMD; exec $SHELL"], terminal: true}`); bindings
   `hypr.run_binding {keys}`; a new timer `launcher.set_timer {kind, label, length, due}`. `launcher.ring {id}`,
-  `launcher.snooze {kind, label}`, `launcher.cancel_timer {id}` act (launcher/CONTEXT.md
+  `launcher.cancel_timer {id}` act (launcher/CONTEXT.md
   "Keeping timers"); pending timers systemd forgot are set again when the module starts.
 - **As built (Zen pages):** rows `page:URL` (caption `Bookmark` or `History`, sub the
   site, history with "visited …", lead Zen's icon) from a copy of Zen's `places.sqlite` and its
@@ -3959,7 +3990,10 @@ change, or `forget` (modules/video_encoder/CONTEXT.md). No topic: nothing shows 
   pairing_code, account}` sorted by name, state `inbox.bar {on, unread,
   state: "quiet"|"unread"|"away", tooltip, glyph}` (the bar icon's `Feed.view()`, golden-tested),
   state `inbox.call` (the Call dict with `service` and `on: true`, or `{on: false}`: a state topic
-  can't keep a null key). Discovery by ListNames + NameOwnerChanged (arg0namespace), properties by
+  can't keep a null key; `quiet: true` on a ringing call that notify's rules hold back, so no card
+  opens; while others see the screen, for the whole call, only what `call_manner.rs`'s `SAID_TO_ANYONE`
+  lists goes out: no name, number or picture. `silent: true` is a call from a muted chat: a card, no
+  ring). Discovery by ListNames + NameOwnerChanged (arg0namespace), properties by
   GetAll (never auto-starting) + PropertiesChanged; no other method is called, so nothing is
   sent, marked read or changed on a real account (tested with a fake daemon that logs every
   method). The Demo daemon is listed in the dev and test profiles.

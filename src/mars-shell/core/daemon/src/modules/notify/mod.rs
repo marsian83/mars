@@ -1,27 +1,56 @@
 mod bus;
 mod center;
+mod choices;
+mod choosing;
+mod clock;
 mod code;
 mod commands;
-mod dnd_file;
+mod desktop_now;
+mod first_look;
+mod holds;
 mod hooked;
+mod length;
 mod markup;
+mod night;
 pub mod note;
 mod note_ids;
+mod origin;
 mod picture;
+mod published;
 mod quiet;
 mod row;
+mod rules;
 mod runner;
+mod saved;
+mod senders;
+mod sound_limit;
 #[cfg(test)]
 mod tests;
 mod toasts;
+mod unseen;
+mod writer;
 
 use mars_core_proto::Kind;
 
 use crate::hooks::Hooks;
 use crate::module::{BoxFuture, Ctx, Module};
 use runner::Runner;
+use writer::Disk;
 
-pub struct Notify(pub Hooks);
+pub struct Notify {
+    hooks: Hooks,
+    disk: Disk,
+}
+
+impl Notify {
+    #[must_use]
+    pub fn new(hooks: Hooks) -> Notify {
+        Notify {
+            hooks,
+            disk: Disk::default(),
+        }
+    }
+}
 
 impl Module for Notify {
     fn id(&self) -> &'static str {
@@ -30,14 +59,15 @@ impl Module for Notify {
 
     fn topics(&self) -> Vec<(String, Kind)> {
         vec![
-            ("notify.list".into(), Kind::List),
-            ("notify.toasts".into(), Kind::List),
-            ("notify".into(), Kind::State),
+            (published::LIST_TOPIC.into(), Kind::List),
+            (published::TOASTS_TOPIC.into(), Kind::List),
+            (published::APPS_TOPIC.into(), Kind::List),
+            (published::TOPIC.into(), Kind::State),
         ]
     }
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
-        let hooks = self.0.clone();
-        Box::pin(async move { Runner::start(ctx, hooks).await?.run().await })
+        let (hooks, disk) = (self.hooks.clone(), self.disk.clone());
+        Box::pin(async move { Runner::start(ctx, hooks, disk).await?.run().await })
     }
 }

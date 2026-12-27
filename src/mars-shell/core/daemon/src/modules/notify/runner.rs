@@ -2,46 +2,52 @@ use std::collections::HashSet;
 use std::fs;
 use std::mem;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use futures_util::StreamExt;
-use serde_json::json;
-use tokio::sync::{mpsc, oneshot};
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant as TokioInstant;
 
 use super::bus::{self, Bus, Request, Serving};
 use super::center::{Asking, Center, Out};
-use super::dnd_file;
+use super::desktop_now::{self, DesktopNow};
+use super::first_look::FirstLook;
+use super::holds::Holds;
 use super::hooked::{Hooked, ask_hooks};
+use super::night::Night;
 use super::note::{self, Call, Note, NoteError, Parsed, Picture, Sound};
+use super::origin::Origin;
 use super::picture;
+use super::published::{APPS_TOPIC, TOPIC};
 use super::quiet::{self, Verdict};
-use super::row::row;
+use super::rules::{Passage, Rules};
+use super::saved::{self, Saved};
+use super::senders::{self, Senders, Sent};
+use super::writer::{Disk, Writer};
 use crate::hooks::{Hooks, NOTIFY_INCOMING};
 use crate::module::Ctx;
+use crate::modules::theme::trial::SettingsFiles;
 use crate::options::Profile;
 use crate::util;
 use crate::util::clipboard;
 use crate::util::desktop;
 use crate::util::file_mode::set_mode;
+use crate::util::wall_alarm::WallAlarm;
 
 const CENTER_SURFACE: &str = "notifications";
 const PICTURES_DIR_MODE: u32 = 0o700;
 const DND_AS_SAVED: &str = "saved";
-const GAMEMODE_TOPIC: &str = "gamemode";
-const ARRANGEMENT_TOPIC: &str = "arrangement";
-const SESSION_TOPIC: &str = "session";
-const DND_END_RECHECK: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ServerState {
+pub(super) enum ServerState {
     Starting,
     Owned,
     Lost,
 }
 
 impl ServerState {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             ServerState::Starting => "starting",
             ServerState::Owned => "owned",
@@ -56,7 +62,7 @@ pub(super) struct Runner {
     hook_asks: mpsc::UnboundedSender<Hooked>,
     hook_answers: mpsc::UnboundedReceiver<Hooked>,
     bus: Bus,
-    server: ServerState,
+    pub(super) server: ServerState,
     pub(super) center: Center,
     pictures_dir: PathBuf,
     pictures_written: HashSet<PathBuf>,
@@ -64,16 +70,30 @@ pub(super) struct Runner {
     pictures_serial: u64,
     center_shown: bool,
     pub(super) dnd_from: String,
-    pub(super) dnd_until: Option<u64>,
+    pub(super) settings: SettingsFiles,
+    pub(super) alarm: WallAlarm,
+    pub(super) senders: Senders,
+    pub(super) apps_followed: watch::Receiver<bool>,
+    pub(super) first_look: FirstLook,
+    pub(super) desktop: Option<DesktopNow>,
+    pub(super) writer: Writer,
+    pub(super) a_choice_changed: bool,
 }
 
 impl Runner {
-    pub(super) async fn start(ctx: Ctx, hooks: Hooks) -> anyhow::Result<Runner> {
-        let (dnd, dnd_until) = dnd_file::load(util::now_whole_s());
+    pub(super) async fn start(ctx: Ctx, hooks: Hooks, disk: Disk) -> anyhow::Result<Runner> {
+        let writer = Writer::after_the_last_one(disk).await;
+        let saved = Saved::load(&saved::file(), util::now_whole_s());
         ctx.state(
-            "notify",
-            json!({"dnd": dnd, "dnd_until": dnd_until, "server": ServerState::Starting.as_str(), "dnd_from": DND_AS_SAVED, "while_locked": 0}),
+            TOPIC,
+            json!({"dnd": saved.dnd, "dnd_until": saved.dnd_until, "server": ServerState::Starting.as_str(), "dnd_from": DND_AS_SAVED, "while_locked": 0}),
         );
+        let settings = SettingsFiles::of(&ctx.opts.dir);
+        let center = center_as_saved(saved, &settings);
+        let apps_followed = ctx
+            .hub
+            .subscribed(APPS_TOPIC)
+            .expect("the module declares its topic before it runs");
         let bus = bus::start(serving(&ctx)).await?;
         let pictures_dir = ctx.opts.dir.join("notify");
         fs::create_dir_all(&pictures_dir)?;
@@ -90,7 +110,7 @@ impl Runner {
             } else {
                 ServerState::Lost
             },
-            center: Center::new(dnd),
+            center,
             bus,
             pictures_dir,
             pictures_written: HashSet::new(),
@@ -98,34 +118,34 @@ impl Runner {
             pictures_serial: 0,
             center_shown: false,
             dnd_from: DND_AS_SAVED.into(),
-            dnd_until,
+            settings,
+            alarm: WallAlarm::new()?,
+            senders: Senders::load(&senders::file()),
+            apps_followed,
+            first_look: FirstLook::default(),
+            desktop: None,
+            writer,
+            a_choice_changed: false,
             ctx,
         })
     }
 
     pub(super) async fn run(mut self) -> anyhow::Result<()> {
         let mut shown_rx = self.ctx.shown();
-        let mut holders = self
-            .ctx
-            .hub
-            .follow(&[GAMEMODE_TOPIC, ARRANGEMENT_TOPIC, SESSION_TOPIC]);
-        self.hold_new_notes();
-        self.count_while_locked();
+        let mut followed = self.ctx.hub.follow(&desktop_now::TOPICS);
+        self.keep_time().await;
+        self.follow_the_desktop().await;
         self.center_shown = shown_rx.borrow().contains(CENTER_SURFACE);
         self.center.set_panel_open(self.center_shown);
         let mut name_lost = zbus::fdo::DBusProxy::new(&self.bus.conn)
             .await?
             .receive_name_lost()
             .await?;
+        self.list_the_chosen();
         self.publish();
+        self.set_alarm()?;
         loop {
-            let due = self
-                .center
-                .next_deadline()
-                .into_iter()
-                .chain(self.dnd_end_check())
-                .min()
-                .map(TokioInstant::from_std);
+            let due = self.next_due();
             tokio::select! {
                 request = self.bus.calls.recv() => match request {
                     Some(Request::Notify(call, reply)) => self.arrived(call, reply).await,
@@ -136,6 +156,8 @@ impl Runner {
                     None => anyhow::bail!("the D-Bus server stopped"),
                 },
                 () = util::sleep_until(due) => self.due().await,
+                rang = self.alarm.rang_or_clock_set() => rang?,
+                followed = self.apps_followed.changed() => followed?,
                 cmd = self.ctx.cmd() => self.command(cmd).await,
                 changed = shown_rx.changed() => {
                     changed?;
@@ -145,44 +167,32 @@ impl Runner {
                         self.center.set_panel_open(shown);
                     }
                 }
-                _ = holders.changed_topics() => {
-                    self.hold_new_notes();
-                    self.count_while_locked();
+                _ = followed.changed_topics() => {
+                    if self.desktop_is_as_before() {
+                        continue;
+                    }
+                    self.follow_the_desktop().await;
                 }
                 Some(hooked) = self.hook_answers.recv() => self.hook_answered(hooked).await,
                 Some(signal) = name_lost.next() => self.name_lost(&signal),
+                () = self.writer.one_is_written() => continue,
             }
+            let wall = self.wall_time();
+            self.tell_time(&wall).await;
             self.publish();
+            self.alarm.set(self.center.next_wall_change(&wall))?;
             self.sweep_pictures().await;
         }
     }
 
-    fn hold_new_notes(&mut self) {
-        let for_a_game = self
-            .ctx
-            .hub
-            .get(GAMEMODE_TOPIC)
-            .and_then(|gamemode| gamemode.get("holds_notifications")?.as_bool())
-            .unwrap_or(false);
-        let while_mirroring = self
-            .ctx
-            .hub
-            .get(ARRANGEMENT_TOPIC)
-            .is_some_and(|arrangement| {
-                arrangement["mirroring"] == true
-                    && arrangement["choices"]["quiet_while_mirroring"] == true
-            });
+    fn next_due(&self) -> Option<TokioInstant> {
         self.center
-            .set_holding_new_notes(for_a_game || while_mirroring);
-    }
-
-    fn count_while_locked(&mut self) {
-        let locked = self
-            .ctx
-            .hub
-            .get(SESSION_TOPIC)
-            .is_some_and(|session| session["compositor_locked"] == true);
-        self.center.set_locked(locked);
+            .next_deadline()
+            .into_iter()
+            .chain(self.senders.write_by())
+            .chain(self.first_look.ends_at())
+            .min()
+            .map(TokioInstant::from_std)
     }
 
     fn name_lost(&mut self, signal: &zbus::fdo::NameLost) {
@@ -207,15 +217,29 @@ impl Runner {
                 return;
             }
         };
+        let replaces = self.center.ids.is_live(id);
         self.center.ids.make_live(id);
         answer_caller(reply, Ok(id));
         note.picture_file = self.picture_file(id, picture).await;
+        if !replaces && !note.no_toast {
+            self.count(&note.origin);
+        }
+        self.catch_up().await;
         self.notify(note, Asking::First, Instant::now()).await;
     }
 
     pub(super) async fn notify(&mut self, note: Note, asking: Asking, now: Instant) {
+        let passage = self.center.rules.passage(&note.origin);
+        if matches!(passage, Passage::Shown(_))
+            && !self.first_look.is_over()
+            && !note.origin.passes_every_quiet_time()
+        {
+            self.first_look.wait(note);
+            return;
+        }
         let event = quiet::hook_event(&note, asking == Asking::Again);
-        if self.hooks.wanted(&NOTIFY_INCOMING, &event) {
+        let nowhere_to_show = matches!(passage, Passage::Dropped | Passage::OnlyListed);
+        if !nowhere_to_show && self.hooks.wanted(&NOTIFY_INCOMING, &event) {
             let hooked = Hooked {
                 note,
                 asking,
@@ -245,27 +269,40 @@ impl Runner {
         self.apply(out).await;
     }
 
-    fn dnd_end_check(&self) -> Option<Instant> {
-        let left = self.dnd_until?.saturating_sub(util::now_whole_s());
-        Some(Instant::now() + Duration::from_secs(left).min(DND_END_RECHECK))
+    pub(super) fn count(&mut self, origin: &Origin) {
+        let Some(sender) = origin.sender() else {
+            return;
+        };
+        let sent = Sent {
+            key: &sender.key,
+            name: &sender.name,
+            icon: &sender.icon,
+        };
+        let today = self.wall_time().date();
+        let choices = &self.center.rules.choices;
+        self.senders
+            .count(sent, today, Instant::now(), |key| choices.has(key));
     }
 
-    async fn end_timed_dnd(&mut self) {
-        if self
-            .dnd_until
-            .is_some_and(|until| until <= util::now_whole_s())
-        {
-            self.dnd_until = None;
-            self.dnd_from.clear();
-            let out = self.center.set_dnd(false);
-            self.apply(out).await;
-        }
+    pub(super) fn write_counts(&mut self) {
+        let choices = &self.center.rules.choices;
+        self.senders
+            .forget_old(self.wall_time().date(), |key| choices.has(key));
+        let text = self.senders.text_to_write();
+        self.writer
+            .write(senders::file(), move |file| senders::write(file, &text));
     }
 
     async fn due(&mut self) {
-        self.end_timed_dnd().await;
         let now = Instant::now();
-        let out = self.center.expire_due_toasts(now);
+        if self.senders.write_by().is_some_and(|by| by <= now) {
+            self.write_counts();
+        }
+        if self.first_look.ends_at().is_some_and(|at| at <= now) {
+            self.follow_the_desktop().await;
+        }
+        let mut out = self.center.expire_due_toasts(now);
+        out.extend(self.center.settle_quiet(now));
         self.apply(out).await;
         self.center.take_down_sent_replies(now);
         for note in self.center.due_waiting(now) {
@@ -307,6 +344,7 @@ impl Runner {
         let used: HashSet<PathBuf> = self
             .center
             .notes()
+            .chain(self.first_look.waiting())
             .filter_map(|note| note.picture_file.as_ref().map(PathBuf::from))
             .chain(self.pictures_at_hooks.iter().cloned())
             .collect();
@@ -321,12 +359,17 @@ impl Runner {
         }
     }
 
-    pub(super) async fn apply(&self, out: Vec<Out>) {
+    pub(super) async fn apply(&mut self, out: Vec<Out>) {
         for effect in out {
             match effect {
                 Out::Closed { id, reason } => self.bus.closed(id, reason.code()).await,
                 Out::Invoked { id, key } => self.bus.invoked(id, &key).await,
-                Out::Answered { verb, id, key } => self.answer(&verb, id, &key),
+                Out::Answered { verb, id, key } => {
+                    self.tell_poster(&verb, json!({"id": id, "key": key}));
+                }
+                Out::ToldClosed { verb, key, answer } => {
+                    self.tell_poster(&verb, json!({"key": key, "answer": answer}));
+                }
                 Out::Replied { id, text } => self.bus.replied(id, &text).await,
                 Out::Token { id, token } => self.bus.token(id, &token).await,
                 Out::OsdWords(words) => {
@@ -342,26 +385,20 @@ impl Runner {
                     }
                 }
                 Out::Sound(sound) => self.sound(&sound),
-                Out::SaveDnd(on) => {
-                    let until = self.dnd_until;
-                    if let Err(error) =
-                        tokio::task::spawn_blocking(move || dnd_file::save(on, until)).await
-                    {
-                        log::warn!("notify: saving Do Not Disturb: {error}");
-                    }
+                Out::Save => {
+                    let saved = self.center.saved();
+                    self.a_choice_changed = true;
+                    self.writer
+                        .write(saved::file(), move |file| saved.write(file));
                 }
             }
         }
     }
 
-    fn answer(&self, verb: &str, id: u32, key: &str) {
+    fn tell_poster(&self, verb: &str, args: Value) {
         let module = verb.split_once('.').map_or(verb, |(module, _)| module);
-        if !self
-            .ctx
-            .hub
-            .tell(module, verb, json!({"id": id, "key": key}))
-        {
-            log::info!("notify: no {module} module to hear what note {id} was answered");
+        if !self.ctx.hub.tell(module, verb, args) {
+            log::info!("notify: no {module} module to hear what became of its note");
         }
     }
 
@@ -375,25 +412,23 @@ impl Runner {
             log::debug!("notify: no sounds module to play a note's sound");
         }
     }
+}
 
-    pub(super) fn publish(&self) {
-        let history = &self.center.history_newest_first;
-        let kept: HashSet<u32> = history.iter().map(|note| note.id).collect();
-        self.ctx
-            .list("notify.list", history.iter().map(row).collect());
-        let toasts = self.center.toasts().map(|note| {
-            if kept.contains(&note.id) {
-                json!({"id": note.id.to_string()})
-            } else {
-                row(note)
-            }
-        });
-        self.ctx.list("notify.toasts", toasts.collect());
-        self.ctx.state(
-            "notify",
-            json!({"dnd": self.center.dnd, "dnd_until": self.dnd_until, "server": self.server.as_str(), "dnd_from": self.dnd_from, "while_locked": self.center.arrived_while_locked()}),
-        );
-    }
+fn center_as_saved(saved: Saved, settings: &SettingsFiles) -> Center {
+    let chosen = settings.in_effect_or_default().notifications;
+    let holds = Holds::new(
+        saved.dnd,
+        chosen.while_sharing,
+        Night::saved(&chosen),
+        saved.night_off_until,
+    );
+    let rules = Rules {
+        holds,
+        choices: saved.choices,
+    };
+    let mut center = Center::new(rules, saved.dnd_until);
+    center.dnd_for = saved.dnd_for;
+    center
 }
 
 fn serving(ctx: &Ctx) -> Serving {

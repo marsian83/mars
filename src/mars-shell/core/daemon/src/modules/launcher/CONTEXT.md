@@ -114,14 +114,19 @@ doesn't.
   beside core's own binary: a dev core's timers ring into that dev core. One whose core isn't
   running is lost to that core until a core re-arms it.
 - The length counts from Enter, not from typing (`set_timer`'s due is used only without one).
-- `launcher.ring` takes the entry off, sounds `alarm-clock-elapsed` (the chosen sound theme's)
-  and shows a critical notification (`suppress-sound`, so it doesn't ring twice) through
-  `notify-send --wait` in a shell. A timer or alarm rings over and over (`sounds.ring`, which
-  ends by itself after 2 minutes) and has a Stop button; a reminder plays once.
-- Once the notification is closed (Stop, Snooze or dismissed) the shell calls `launcher.quiet
-  {id}`, which stops the sound when no other one is still ringing. Snooze then runs
-  `launcher.snooze`, which sets a new one 5 minutes on. An id already gone (cancelled as it came
-  due) does nothing.
+- `launcher.ring` marks the entry `ringing`, sounds `alarm-clock-elapsed` (the chosen sound theme's)
+  and posts a critical note of Mars's own (`notify.post`, `suppress_sound`, so it doesn't ring twice),
+  which shows in every quiet time. A timer or alarm rings over and over (`sounds.ring`, which ends by
+  itself after 2 minutes) and has a Stop button; a reminder plays once.
+- Once the note is gone (Stop, Snooze, dismissed) notify tells `launcher.ring_closed {key, answer}`,
+  refused from any client. The sound stops when no other one is still ringing, Snooze sets a new one
+  5 minutes on, and only then the entry leaves the file. An id already gone (cancelled as it came due)
+  or already ringing does nothing.
+- So a timer is never lost and never rings twice: an entry still marked `ringing` when the module
+  starts had no answer (core restarted, the user logged out), and rings again. When `notify` starts
+  again (`core.modules`), every ringing one's note is posted again, under its key, without a new sound.
+- Its label is what the person typed, so the note has `said_to_others`: "Reminder", "Timer" or "Alarm"
+  with its time, and the failed one "Couldn't set a reminder".
 - At the module's start a core that may act sets again every pending timer systemd doesn't list
   (a reboot); one past due rings a second later.
 - A timer systemd-run refuses is posted as "Couldn't set NAME" and answered `failed`; it stays

@@ -17,7 +17,7 @@ exec >"$cache/inbox-install.log" 2>&1
 
 fail() {
   echo "$1"
-  notify-send -a Inbox -u critical "Inbox: $1" "See ~/.cache/mars/inbox-install.log"
+  notify-send -a Inbox -h boolean:x-mars-own:true -u critical "Inbox: $1" "See ~/.cache/mars/inbox-install.log"
   exit 1
 }
 

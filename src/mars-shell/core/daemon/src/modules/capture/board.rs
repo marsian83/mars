@@ -308,7 +308,7 @@ impl Board {
     }
 
     #[must_use]
-    pub(super) fn view(&self, named: bool) -> Value {
+    pub(super) fn view(&self, named: bool, looked: bool) -> Value {
         let mut firsts: Vec<&Viewer> = Vec::new();
         for entry in &self.entries {
             if !firsts.iter().any(|viewer| viewer.key == entry.viewer.key) {
@@ -319,7 +319,7 @@ impl Board {
             .into_iter()
             .map(|viewer| self.app_view(viewer))
             .collect();
-        json!({"apps": apps, "recent": self.recent.view(), "named": named})
+        json!({"apps": apps, "recent": self.recent.view(), "named": named, "looked": looked})
     }
 
     fn app_view(&self, viewer: &Viewer) -> Value {

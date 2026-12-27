@@ -2009,10 +2009,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "futures-util",
+ "jiff",
  "log",
  "mars-core-kit",
  "mars-core-proto",
  "mars-core-sounds",
+ "mars-core-theme-settings",
  "mars-ext",
  "regex",
  "serde_json",

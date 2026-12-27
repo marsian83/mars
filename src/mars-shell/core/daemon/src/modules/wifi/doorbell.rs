@@ -204,6 +204,7 @@ async fn ask_to_notify(conn: &Connection, mac: &str, summary: &str) -> zbus::Res
     let hints: HashMap<&str, Variant<'_>> = HashMap::from([
         ("urgency", Variant::from(NORMAL_URGENCY)),
         ("category", Variant::from("network")),
+        ("x-mars-own", Variant::from(true)),
         (
             "x-canonical-private-synchronous",
             Variant::from(key.as_str()),

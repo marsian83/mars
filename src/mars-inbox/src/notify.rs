@@ -44,6 +44,7 @@ trait Notifications {
 }
 
 pub(crate) const INLINE_REPLY: &str = "inline-reply";
+const APP_KEY_HINT: &str = "x-mars-app-key";
 const REPLY_ERROR_HINT: &str = "x-mars-reply-error";
 
 static PROXY: OnceCell<NotificationsProxy<'static>> = OnceCell::const_new();
@@ -67,6 +68,7 @@ pub(crate) struct Notification<'a> {
     pub actions: &'a [(&'a str, &'a str)],
     pub replaces: u32,
     pub critical: bool,
+    pub silent: bool,
     pub category: &'a str,
     pub reply_error: Option<&'a str>,
 }
@@ -78,12 +80,16 @@ pub(crate) fn escape(text: &str) -> String {
 }
 
 pub(crate) async fn send(n: Notification<'_>) -> Result<u32> {
-    let mut hints: HashMap<&str, Value> = HashMap::new();
+    let app_key = format!("inbox/{}", n.app.to_lowercase());
+    let mut hints: HashMap<&str, Value> = HashMap::from([(APP_KEY_HINT, Value::from(app_key))]);
     if !n.category.is_empty() {
         hints.insert("category", Value::from(n.category));
     }
     if n.critical {
         hints.insert("urgency", Value::from(2u8));
+    }
+    if n.silent {
+        hints.insert("suppress-sound", Value::from(true));
     }
     if let Some(path) = n.image.and_then(Path::to_str) {
         hints.insert("image-path", Value::from(path));

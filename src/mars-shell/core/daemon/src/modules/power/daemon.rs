@@ -197,7 +197,8 @@ impl World for Machine {
         };
         let post = json!({"app": "Power", "summary": notice.title, "body": notice.body,
                           "icon": notice.icon, "urgency": urgency, "key": notice.tag,
-                          "suppress_sound": notice.sound_instead.is_some()});
+                          "suppress_sound": notice.sound_instead.is_some(),
+                          "shows_in_quiet": notice.is_low_battery_warning()});
         match self.acting() {
             Some(hub) => drop(hub.tell("notify", "notify.post", post)),
             None => log::info!("power (observing): would notify {post}"),

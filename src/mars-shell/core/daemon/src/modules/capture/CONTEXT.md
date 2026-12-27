@@ -11,7 +11,10 @@ PipeWire can and cannot say is here; the guarantee and its limits are in
   ext-image-copy-capture session, with the process holding the Wayland connection (README). `hl.plugin.mars_capture.list()` gives
   the same start lines for the captures live now; core asks on every connect and every
   `configreloaded` (Hyprland reloads its config after a plugin loads or unloads), ends what the
-  list no longer has and starts what it adds. `gone` is posted on unload.
+  list no longer has and starts what it adds. `gone` is posted on unload. A question Hyprland doesn't
+  answer (it is busy at a login) is asked again, 250 ms later and then twice as long each time, 30 s at
+  most; `looked` is false until the first answer, so notify doesn't take our first, empty list for
+  "nobody shares".
 - Without the plugin, Hyprland's own `screencastv2>>1|0,KIND,TARGET` still says that something
   captures, but not who, and it calls a capture stopped 0.5 s after its last frame even while the
   client waits for the next one. Those captures are shown as "An app", can't be stopped, and

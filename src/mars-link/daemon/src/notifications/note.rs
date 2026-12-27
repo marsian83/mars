@@ -85,7 +85,14 @@ pub(crate) struct DeviceNote {
 }
 
 #[derive(Debug, PartialEq)]
+pub(crate) struct App {
+    pub(crate) package: String,
+    pub(crate) name: String,
+}
+
+#[derive(Debug, PartialEq)]
 pub(crate) struct LaptopNote {
+    pub(crate) app: Option<App>,
     pub(crate) replaces: u32,
     pub(crate) summary: String,
     pub(crate) body: String,
@@ -100,6 +107,7 @@ pub(crate) struct LaptopNote {
 impl LaptopNote {
     pub(crate) fn plain(summary: String, body: &str) -> Self {
         Self {
+            app: None,
             replaces: 0,
             summary,
             body: escaped(body),
@@ -174,6 +182,10 @@ impl DeviceNote {
             actions.push(reply.label.clone());
         }
         LaptopNote {
+            app: Some(App {
+                package: self.app.clone(),
+                name: self.app_name.clone(),
+            }),
             replaces: 0,
             summary: format!("{} on {device_name}{APP_SEPARATOR}{heading}", self.app_name),
             body: escaped(body),

@@ -16,6 +16,7 @@ pub(crate) struct Call {
     pub incoming: bool,
     pub video: bool,
     pub muted: bool,
+    pub silent: bool,
     pub since: i64,
     pub camera: bool,
     pub their_video: bool,
@@ -32,7 +33,7 @@ pub(crate) struct Call {
 
 impl Call {
     pub(super) fn dict(self) -> HashMap<String, OwnedValue> {
-        let fields: [(&str, Value); 20] = [
+        let fields: [(&str, Value); 21] = [
             ("id", self.id.into()),
             ("chat", self.chat.into()),
             ("name", self.name.into()),
@@ -41,6 +42,7 @@ impl Call {
             ("incoming", self.incoming.into()),
             ("video", self.video.into()),
             ("muted", self.muted.into()),
+            ("silent", self.silent.into()),
             ("since", self.since.into()),
             ("camera", self.camera.into()),
             ("their_video", self.their_video.into()),

@@ -72,7 +72,8 @@ them. The surface is listed in README.md; this file holds what the types don't s
   (theirs, and yours to show you yourself; empty without video). `turned` is quarter turns to
   show their picture (their phone's way up). `camera_note` is "" nothing, "off" (the camera
   key) or "silent" (on, no picture has come). `sharing` is a screen or window shared in the
-  camera's place. For a group call `people` is `(id, name, state, hand raised, picture file
+  camera's place. `silent` is a call from a muted chat: the shell shows it and doesn't ring (the ring
+  is the shell's alone, never ours). For a group call `people` is `(id, name, state, hand raised, picture file
   or "")` of everyone but you, `hand` is your own, and `pictures` is `(id, pipe, quarter
   turns)` of those with a camera on, each its own pipe (`video_in` is a two-person call's).
 - `Availability`: presence ("active", "away", "" unknown), paused, huddling and a custom

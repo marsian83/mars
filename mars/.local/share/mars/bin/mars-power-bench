@@ -308,7 +308,7 @@ def main(argv):
     if awake:
         awake.terminate()
     if not quiet:
-        subprocess.run(["notify-send", "-a", "Power", "Power test done",
+        subprocess.run(["notify-send", "-a", "Power", "-h", "boolean:x-mars-own:true", "Power test done",
                         f"{label}: {run.get('battery_w', run.get('package_w', '?'))} W"], check=False)
     return 0
 

@@ -84,6 +84,9 @@ active notification again: `.active`, then the batch).
 - `silent` (the device wouldn't sound, or a resent note posted over a minute ago) → low urgency,
   `suppress-sound` and `x-mars-no-toast`: the note goes to the center and only updates a toast
   still up. A failed reply's note leaves that last hint out, so it shows.
+- `x-mars-app-key` is `link/PACKAGE`, so a device's app has one choice in Settings whatever its name;
+  `x-mars-app-name` is its name without the device's, for a screen others see. A notice of our own has
+  `x-mars-own` instead, as `desktop_notice.rs`'s have.
 - `x-mars-posted-ms` is `posted`, left out when the device didn't say: the center orders by it. `chat` → category `im.received`.
 - A reply is the `inline-reply` action. `NotificationReplied` sends `.reply`; `.replied` without
   `error` closes the note (notify shows "sent"), with one replaces it with `x-mars-reply-error`.

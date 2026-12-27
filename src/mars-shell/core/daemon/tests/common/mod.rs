@@ -38,6 +38,7 @@ use rustix::process::Signal;
 
 pub const SHORT_WAIT: Duration = Duration::from_secs(2);
 pub const LONG_WAIT: Duration = Duration::from_secs(5);
+pub const SAVED_WITHIN: Duration = Duration::from_secs(30);
 const STARTUP_LIMIT: Duration = Duration::from_secs(5);
 const STARTUP_POLL: Duration = Duration::from_millis(10);
 const STOP_LIMIT: Duration = Duration::from_secs(3);

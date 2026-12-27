@@ -354,6 +354,18 @@ core calls; the core observes, so the log may hold reads only. The Gmail test ru
 `MARS_CORE_LOG=info,mars_core::cmd=debug`, so every command it gets is in `core.log`, which is
 where the app password must not appear.
 
+## inbox_calls.rs
+
+Calls and the quiet times, against a fake daemon's `Call` property, a fake `pw-play` that logs each ring,
+and `common/game.rs`'s Desk for a shared screen: who shows first when two call, what a shared screen
+leaves of a call, a held call answered on the phone, a muted chat, a sound set to None, and one ring
+that starts again with core.
+
+## capture_notify.rs
+
+The Desk again. `Desk::lists_shares` is what Hyprland answers about running captures, and after how
+long: a core restarted in the middle of a share is tested in the time before that answer.
+
 ## inbox_mail.rs
 
 A fake Gmail daemon (zbus, private session bus) with the methods of GMAIL-NEXT: Folders,

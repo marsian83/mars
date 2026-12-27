@@ -22,6 +22,6 @@ for _ in $(seq 80); do
     [ $asked = 0 ] && "$send" open lock ${1:+"$1"} 2>/dev/null && asked=1
     sleep 0.1
 done
-notify-send -a Desktop -u critical "The screen didn't lock" \
+notify-send -a Desktop -h boolean:x-mars-own:true -u critical "The screen didn't lock" \
     "The shell (mars-ui) didn't answer: journalctl --user -u mars-ui" 2>/dev/null
 exit 1

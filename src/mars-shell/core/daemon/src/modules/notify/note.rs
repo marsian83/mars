@@ -5,6 +5,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use super::code;
+use super::origin::{Named, Origin, shortened};
 use crate::modules::sounds;
 use crate::util::desktop::{self, AppIndex};
 use crate::util::file_uri;
@@ -20,6 +21,7 @@ const UNNAMED_APP: &str = "Notification";
 pub(super) const DEFAULT_ACTION: &str = "default";
 pub(super) const INLINE_REPLY_ACTION: &str = "inline-reply";
 const REPLY_ERROR_HINT: &str = "x-mars-reply-error";
+const APP_NAME_HINT: &str = "x-mars-app-name";
 const NO_TOAST_HINT: &str = "x-mars-no-toast";
 const POSTED_MS_HINT: &str = "x-mars-posted-ms";
 const SYNC_HINTS: [&str; 3] = [
@@ -32,6 +34,7 @@ pub(super) const SUPPRESS_SOUND_HINT: &str = "suppress-sound";
 const SOUND_FILE_HINT: &str = "sound-file";
 const SOUND_NAME_HINT: &str = "sound-name";
 const CATEGORY_HINT: &str = "category";
+const CALL_CATEGORY: &str = "call.incoming";
 const CHAT_CATEGORIES: [&str; 2] = ["im.received", "im"];
 const NOTE_SOUND: &str = "message";
 const CHAT_SOUND: &str = "message-new-instant";
@@ -104,6 +107,7 @@ pub enum IconWearer {
 pub struct Note {
     pub id: u32,
     pub app: String,
+    pub app_for_others: Option<String>,
     pub app_id: String,
     pub theme_icon: String,
     pub icon_wearer: IconWearer,
@@ -123,6 +127,8 @@ pub struct Note {
     pub reply_error: Option<String>,
     pub sound: Sound,
     pub answer_to: Option<String>,
+    pub is_call: bool,
+    pub origin: Origin,
 }
 
 #[derive(Debug, Error)]
@@ -196,6 +202,7 @@ impl Hint {
 struct Names {
     app: String,
     app_id: String,
+    inner_app: Option<String>,
     summary: String,
 }
 
@@ -216,12 +223,25 @@ pub(super) fn parse(
     let names = names(&call, entry, app_info.as_ref());
     let actions = split_default(action_pairs(&call.actions));
     let theme_icon = theme_icon(&call, app_info.as_ref());
+    let named = Named {
+        app_name: &call.app_name,
+        installed: apps
+            .entry_for(entry)
+            .or_else(|| apps.entry_for(&call.app_name)),
+        inner_app: names.inner_app.as_deref(),
+        icon: &theme_icon,
+    };
+    let origin = Origin::of_call(hints, &named, urgency == CRITICAL);
     let note = Note {
         id,
         icon_wearer: icon_wearer(apps, &theme_icon),
         theme_icon,
         code: code::one_time_code(&names.summary, &call.body),
         app: names.app,
+        app_for_others: hints
+            .get(APP_NAME_HINT)
+            .and_then(Hint::as_str)
+            .map(shortened),
         app_id: names.app_id,
         summary: names.summary,
         body_as_sent: call.body,
@@ -245,6 +265,8 @@ pub(super) fn parse(
             .map(String::from),
         sound: sound_of(hints, urgency),
         answer_to: None,
+        is_call: hints.get(CATEGORY_HINT).and_then(Hint::as_str) == Some(CALL_CATEGORY),
+        origin,
     };
     Ok(Parsed { note, picture })
 }
@@ -347,6 +369,7 @@ fn names(call: &Call, entry: &str, app_info: Option<&desktop::App>) -> Names {
         if !inner_app.is_empty() {
             return Names {
                 app: inner_app.to_string(),
+                inner_app: Some(inner_app.to_string()),
                 app_id: format!("{app_id}/{inner_app}"),
                 summary: summary.to_string(),
             };
@@ -355,6 +378,7 @@ fn names(call: &Call, entry: &str, app_info: Option<&desktop::App>) -> Names {
     Names {
         app,
         app_id,
+        inner_app: None,
         summary: call.summary.clone(),
     }
 }

@@ -4,8 +4,9 @@ use super::note::Note;
 
 const SHORTEST_STAY_AFTER_HOVER: Duration = Duration::from_millis(1500);
 
-struct Toast {
-    note: Note,
+pub(super) struct Toast {
+    pub(super) note: Note,
+    pub(super) shows_words: bool,
     deadline: Option<Instant>,
 }
 
@@ -27,7 +28,19 @@ impl Toasts {
             toast.deadline = deadline;
             return;
         }
-        self.oldest_first.push(Toast { note, deadline });
+        self.oldest_first.push(Toast {
+            note,
+            shows_words: true,
+            deadline,
+        });
+    }
+
+    pub(super) fn show_words(&mut self, id: u32, shows_words: bool) {
+        for toast in &mut self.oldest_first {
+            if toast.note.id == id {
+                toast.shows_words = shows_words;
+            }
+        }
     }
 
     pub(super) fn update(&mut self, note: &Note) -> bool {
@@ -79,22 +92,13 @@ impl Toasts {
         }
     }
 
-    fn ids_where(&self, wanted: impl Fn(&Toast) -> bool) -> Vec<u32> {
-        self.oldest_first
-            .iter()
-            .filter(|toast| wanted(toast))
-            .map(|toast| toast.note.id)
-            .collect()
-    }
-
     #[must_use]
     pub(super) fn due(&self, now: Instant) -> Vec<u32> {
-        self.ids_where(|toast| toast.deadline.is_some_and(|deadline| deadline <= now))
-    }
-
-    #[must_use]
-    pub(super) fn not_critical(&self) -> Vec<u32> {
-        self.ids_where(|toast| toast.note.urgency != super::note::CRITICAL)
+        self.oldest_first
+            .iter()
+            .filter(|toast| toast.deadline.is_some_and(|deadline| deadline <= now))
+            .map(|toast| toast.note.id)
+            .collect()
     }
 
     pub(super) fn next_deadline(&self) -> Option<Instant> {
@@ -112,6 +116,10 @@ impl Toasts {
             };
             toast.deadline = (!hovered).then(|| now + SHORTEST_STAY_AFTER_HOVER.max(timeout / 2));
         }
+    }
+
+    pub(super) fn shown_newest_first(&self) -> impl Iterator<Item = &Toast> {
+        self.oldest_first.iter().rev()
     }
 
     pub(super) fn newest_first(&self) -> impl Iterator<Item = &Note> {

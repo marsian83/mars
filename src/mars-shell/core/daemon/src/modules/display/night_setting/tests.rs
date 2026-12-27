@@ -126,18 +126,3 @@ fn an_empty_custom_window_is_refused_only_when_asked() {
     );
     assert!(empty.changed_by(&json!({"to": "06:00"})).is_ok());
 }
-
-#[test]
-fn wall_times_read_only_as_two_digit_pairs() {
-    assert_eq!("00:00".parse(), Ok(WallTime { hour: 0, minute: 0 }));
-    assert_eq!(
-        "23:59".parse(),
-        Ok(WallTime {
-            hour: 23,
-            minute: 59
-        })
-    );
-    assert_eq!("7:00".parse::<WallTime>(), Err(()));
-    assert_eq!("07-00".parse::<WallTime>(), Err(()));
-    assert_eq!(WallTime::MORNING.to_string(), "07:00");
-}

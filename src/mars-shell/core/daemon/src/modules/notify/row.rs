@@ -3,9 +3,50 @@ use serde_json::{Value, json};
 use super::center::group_of;
 use super::markup;
 use super::note::{CRITICAL, INLINE_REPLY_ACTION, IconWearer, Note, Reply};
+use super::origin::{Origin, shortened};
 use crate::util::py;
 
 const ACTIONS_SHOWN: usize = 3;
+
+#[must_use]
+pub(super) fn row_without_its_words(note: &Note) -> Value {
+    let app = note.app_for_others.as_deref();
+    let app = app.or(note.origin.sender().map(|sender| sender.name.as_str()));
+    if let Origin::Mars { said_to_others, .. } = &note.origin {
+        let Some(said) = said_to_others else {
+            return row(note);
+        };
+        return row(&Note {
+            summary: said.summary.clone(),
+            body_as_sent: said.body.clone(),
+            picture_file: None,
+            code: None,
+            reply: None,
+            ..note.clone()
+        });
+    }
+    let summary = if note.is_call {
+        "Incoming call"
+    } else {
+        "New notification"
+    };
+    let actions = if note.is_call {
+        note.actions_but_default.clone()
+    } else {
+        Vec::new()
+    };
+    row(&Note {
+        app: app.unwrap_or(&note.app).into(),
+        app_id: String::new(),
+        summary: summary.into(),
+        body_as_sent: String::new(),
+        actions_but_default: actions,
+        picture_file: None,
+        code: None,
+        reply: None,
+        ..note.clone()
+    })
+}
 
 #[must_use]
 pub(super) fn row(note: &Note) -> Value {
@@ -27,8 +68,9 @@ pub(super) fn row(note: &Note) -> Value {
         .collect();
     json!({
         "id": note.id.to_string(),
-        "app": note.app,
+        "app": shortened(&note.app),
         "group": group_of(note),
+        "key": note.origin.key(),
         "icons": theme_icons,
         "icon_is_app": note.icon_wearer == IconWearer::App,
         "picture": note.picture_file,

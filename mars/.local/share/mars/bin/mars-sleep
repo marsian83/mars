@@ -15,7 +15,7 @@ holders=$(busctl --timeout=2 --json=short call org.freedesktop.login1 /org/freed
   jq -r '[.data[0][] | select((.[3] | startswith("block")) and (.[0] | split(":") | index("sleep")))
           | .[1] + (if .[2] == "" then "" else " (" + .[2] + ")" end)] | unique | join(", ")' 2>/dev/null)
 [ -n "$holders" ] && {
-  notify-send -a Power -i weather-clear-night-symbolic \
+  notify-send -a Power -h boolean:x-mars-own:true -i weather-clear-night-symbolic \
     -h string:x-canonical-private-synchronous:mars-power-sleep-culprit \
     "Couldn't sleep" "Kept awake by $holders" < /dev/null > /dev/null 2>&1 &
 }

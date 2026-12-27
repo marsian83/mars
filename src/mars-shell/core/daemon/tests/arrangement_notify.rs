@@ -89,8 +89,9 @@ fn notes_wait_quietly_while_a_screen_mirrors_when_chosen() {
     ui.call("arrangement.choose", json!({"quiet_while_mirroring": true}))
         .unwrap()
         .unwrap();
+    eventually(SOON, || toasted(&core) == 0);
     ui.call("arrangement.revert", json!({})).unwrap().unwrap();
     eventually(SOON, || !mirroring(&core));
     post(&mut ctl, "back to one picture each");
-    eventually(SOON, || toasted(&core) == 2);
+    eventually(SOON, || toasted(&core) == 1);
 }

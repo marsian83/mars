@@ -1160,7 +1160,7 @@ the first Enter shows what it will do, the second does it.
 _Avoid_: dangerous row
 
 **Timer**:
-A countdown or reminder set by typing it in the launcher. It rings as a critical notification
+A countdown or reminder set by typing it in the launcher. It rings as a notification that shows in every quiet time,
 with Snooze and shows in the calendar.
 _Avoid_: alarm
 
@@ -1195,17 +1195,34 @@ A notification shown for a moment in the corner by the Mars logo, held while the
 over it.
 _Avoid_: banner, popup, bubble
 
-**Notification centre**:
+**Notifications panel**:
 The panel the Mars logo opens, titled Notifications: every kept notification, grouped by app, with Do Not Disturb at
-its head.
-_Avoid_: notification panel, tray, history
+its head. The code calls it the center.
+_Avoid_: notification centre (in UI text), tray, history
+
+**Quiet time**:
+Any time new notifications wait in the panel with no toast and no sound: Do Not Disturb, the night, a game, a screen
+shared, recorded or mirrored. Mars's own warnings and timers still show.
+_Avoid_: focus, focus mode, silent mode
+
+**Hold**:
+One reason it is quiet now (core's word). Several can be there at once.
+_Avoid_: using it in UI text
 
 **Do Not Disturb**:
-The switch that keeps toasts away (critical ones still show); notifications wait in the centre.
+The quiet time the user switches on by hand, for a while or until switched off.
 _Avoid_: DND (in UI text), silent mode, quiet mode
 
+**Turn Off for Now**:
+Ends the quiet that is there now and nothing after it: this share, this game, this night.
+_Avoid_: snooze, pause
+
+**Quiet** (an app's choice):
+Its notifications go straight to the panel, with no toast and no sound. **Off**: they are not kept at all.
+_Avoid_: mute, block
+
 **Inline reply**:
-Answering a notification by typing in its own card, in a toast or in the centre.
+Answering a notification by typing in its own card, in a toast or in the Notifications panel.
 _Avoid_: quick reply
 
 ## Dock

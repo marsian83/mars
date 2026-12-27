@@ -27,7 +27,7 @@ flock -n 9 || exit 0
 
 fail() {
   echo "$1"
-  notify-send -a Camera -u critical "Camera: $1" "See ~/.cache/mars/camera-install.log"
+  notify-send -a Camera -h boolean:x-mars-own:true -u critical "Camera: $1" "See ~/.cache/mars/camera-install.log"
   exit 1
 }
 

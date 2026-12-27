@@ -3,14 +3,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use log::{info, warn};
+use log::info;
 use whatsapp_rust::types::call::{CallAction, IncomingCall};
 use whatsapp_rust::types::events::Event;
 use whatsapp_rust::{Client, Jid};
 
 use super::finish::{End, close_note, finish};
 use super::state::{ANSWER, DECLINE, Live, changed};
-use crate::audio;
 use crate::bus::Call;
 use crate::clock::whole_secs;
 use crate::lock::lock;
@@ -26,14 +25,6 @@ struct Offer<'a> {
     video: bool,
     group: bool,
     group_jid: Option<&'a Jid>,
-}
-
-fn do_not_disturb() -> bool {
-    let Ok(root) = crate::state_root() else {
-        return false;
-    };
-    std::fs::read_to_string(root.join("notifications.json"))
-        .is_ok_and(|text| text.contains("\"dnd\": true"))
 }
 
 fn action_name(action: &CallAction) -> String {
@@ -133,7 +124,6 @@ async fn ended_elsewhere(wa: &Arc<Wa>, call_id: &str) {
         }
     };
     if let Some(live) = ours {
-        drop(live.ring);
         close_note(live.note).await;
         changed(wa).await;
     }
@@ -185,14 +175,9 @@ async fn on_offer(wa: &Arc<Wa>, client: &Arc<Client>, offer: &Offer<'_>) {
         Some(jid) => media::picture(wa, client, jid).await,
         None => None,
     };
-    let muted = wa.store.muted(&chat) || do_not_disturb();
-    let ring = if muted {
-        None
-    } else {
-        audio::ring().map_err(|e| warn!("can't ring: {e}")).ok()
-    };
     let info = Call {
         id: offer.id.to_string(),
+        silent: wa.store.muted(&chat),
         chat,
         name: name.clone(),
         picture: picture
@@ -208,7 +193,7 @@ async fn on_offer(wa: &Arc<Wa>, client: &Arc<Client>, offer: &Offer<'_>) {
         group: offer.group,
         ..Call::default()
     };
-    *lock(&wa.calls.live) = Some(Live::new(info, Some(call.clone()), None, ring, None));
+    *lock(&wa.calls.live) = Some(Live::new(info, Some(call.clone()), None, None, None));
     changed(wa).await;
     info!("call {}: ringing", offer.id);
     ring_notification(wa, &name, &body, picture.as_deref()).await;
@@ -224,6 +209,7 @@ async fn ring_notification(wa: &Wa, name: &str, body: &str, picture: Option<&Pat
         image: picture,
         actions: &[(ANSWER, "Answer"), (DECLINE, "Decline")],
         critical: true,
+        silent: true,
         category: "call.incoming",
         ..Default::default()
     })

@@ -54,7 +54,7 @@ fn share_by_zen(board: &mut Board, id: u64, now: Moment) {
 }
 
 fn live_keys(board: &Board) -> Vec<String> {
-    board.view(true)["apps"]
+    board.view(true, true)["apps"]
         .as_array()
         .unwrap()
         .iter()
@@ -236,7 +236,7 @@ fn a_single_picture_is_held_then_remembered() {
         at(start, 0.0),
     );
     board.end(SessionId(1), at(start, 0.4));
-    let shown = board.view(true);
+    let shown = board.view(true, true);
     assert_eq!(shown["apps"][0]["name"], "Ghostty");
     assert_eq!(shown["apps"][0]["live"], false);
     assert_eq!(shown["apps"][0]["picture"], true);
@@ -247,9 +247,9 @@ fn a_single_picture_is_held_then_remembered() {
     );
 
     board.expire(start + Duration::from_secs(2));
-    assert_eq!(board.view(true)["apps"].as_array().unwrap().len(), 1);
+    assert_eq!(board.view(true, true)["apps"].as_array().unwrap().len(), 1);
     board.expire(start + Duration::from_secs_f64(3.4));
-    let shown = board.view(true);
+    let shown = board.view(true, true);
     assert!(shown["apps"].as_array().unwrap().is_empty());
     assert_eq!(
         shown["recent"],
@@ -259,7 +259,12 @@ fn a_single_picture_is_held_then_remembered() {
         }])
     );
     board.expire(start + Duration::from_secs(700));
-    assert!(board.view(true)["recent"].as_array().unwrap().is_empty());
+    assert!(
+        board.view(true, true)["recent"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(board.next_deadline(), None);
 }
 
@@ -288,7 +293,7 @@ fn a_recording_is_live_and_stoppable_until_it_ends() {
         },
         at(start, 1.0),
     );
-    let shown = board.view(true);
+    let shown = board.view(true, true);
     let obs = &shown["apps"][0];
     assert_eq!(shown["apps"].as_array().unwrap().len(), 1);
     assert_eq!(obs["live"], true);
@@ -301,13 +306,13 @@ fn a_recording_is_live_and_stoppable_until_it_ends() {
     assert_eq!(board.stops_of("obs").sessions, [SessionId(4), SessionId(5)]);
 
     board.end(SessionId(4), at(start, 60.0));
-    let shown = board.view(true);
+    let shown = board.view(true, true);
     assert_eq!(
         shown["apps"][0]["shares"],
         json!([{"kind": "window", "target": "Notes"}])
     );
     board.end(SessionId(5), at(start, 61.0));
-    let shown = board.view(true);
+    let shown = board.view(true, true);
     assert_eq!(shown["apps"][0]["picture"], false);
     assert!(board.stops_of("obs").sessions.is_empty());
 }
@@ -325,7 +330,7 @@ fn a_portal_share_shows_every_app_reading_it() {
         },
         at(start, 0.0),
     );
-    let shown = board.view(true);
+    let shown = board.view(true, true);
     assert_eq!(shown["apps"][0]["name"], "Zen");
     assert_eq!(shown["apps"][1]["name"], "Discord");
     assert_eq!(shown["apps"][1]["portal"], true);
@@ -339,14 +344,14 @@ fn without_the_plugin_captures_are_counted_by_what_they_show() {
     board.start_unnamed(&screen("eDP-1"), at(start, 0.0));
     board.start_unnamed(&screen("eDP-1"), at(start, 1.0));
     board.end_unnamed(&screen("eDP-1"), at(start, 2.0));
-    let shown = board.view(false);
+    let shown = board.view(false, true);
     assert_eq!(shown["named"], false);
     assert_eq!(shown["apps"][0]["key"], "unknown");
     assert_eq!(shown["apps"][0]["name"], json!(null));
     assert_eq!(shown["apps"][0]["live"], true);
     assert_eq!(shown["apps"][0]["stoppable"], false);
     board.end_unnamed(&screen("eDP-1"), at(start, 3.0));
-    assert_eq!(board.view(false)["apps"][0]["live"], false);
+    assert_eq!(board.view(false, true)["apps"][0]["live"], false);
 }
 
 #[test]
@@ -355,7 +360,7 @@ fn without_the_plugin_a_short_capture_is_not_called_a_picture() {
     let mut board = Board::default();
     board.start_unnamed(&screen("eDP-1"), at(start, 0.0));
     board.end_unnamed(&screen("eDP-1"), at(start, 0.5));
-    assert_eq!(board.view(false)["apps"][0]["picture"], false);
+    assert_eq!(board.view(false, true)["apps"][0]["picture"], false);
 }
 
 #[test]
@@ -373,9 +378,9 @@ fn a_plugin_that_leaves_hands_its_captures_to_hyprlands_count() {
     );
     board.unname_live();
     assert!(board.stops_of("obs").sessions.is_empty());
-    assert_eq!(board.view(false)["apps"][0]["name"], "OBS");
+    assert_eq!(board.view(false, true)["apps"][0]["name"], "OBS");
     board.end_unnamed(&screen("eDP-1"), at(start, 5.0));
-    assert_eq!(board.view(false)["apps"][0]["live"], false);
+    assert_eq!(board.view(false, true)["apps"][0]["live"], false);
 }
 
 #[test]
@@ -397,7 +402,7 @@ fn a_plugin_list_ends_what_it_no_longer_lists() {
     assert!(!board.knows(SessionId(1)));
     assert!(board.knows(SessionId(2)));
     board.drop_unnamed();
-    assert_eq!(board.view(true)["apps"].as_array().unwrap().len(), 2);
+    assert_eq!(board.view(true, true)["apps"].as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -473,7 +478,7 @@ fn a_site_row_stops_its_own_shares_whole_and_its_tabs_in_shared_ones() {
         assert!(stops.sessions.is_empty(), "{key} shares its captures");
         assert_eq!(stops.tabs, [(zen_browser.clone(), tab.to_string())]);
     }
-    let view = board.view(true);
+    let view = board.view(true, true);
     let stoppable: Vec<&Value> = view["apps"]
         .as_array()
         .unwrap()
@@ -497,7 +502,7 @@ fn a_site_opened_in_another_tab_keeps_its_row() {
     );
     let both = [at_site("meet.example", &["3", "5"])];
     board.rename(id, &zen(), &both, at(start, 2.0));
-    let apps = board.view(true)["apps"].clone();
+    let apps = board.view(true, true)["apps"].clone();
     assert_eq!(apps.as_array().unwrap().len(), 1);
     assert_eq!(apps[0]["since"], json!(1000.0));
     assert_eq!(apps[0]["tabs"], json!(["3", "5"]));
@@ -551,7 +556,7 @@ fn a_site_that_leaves_soon_after_joining_a_long_share_took_no_picture() {
         &[at_site("meet.example", &["3"])],
         at(start, 60.5),
     );
-    let apps = board.view(true)["apps"].clone();
+    let apps = board.view(true, true)["apps"].clone();
     let docs = apps
         .as_array()
         .unwrap()

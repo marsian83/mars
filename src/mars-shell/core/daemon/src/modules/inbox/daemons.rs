@@ -263,7 +263,7 @@ async fn sleep_until(at: Option<Instant>) {
 pub(super) async fn run(ctx: Ctx) -> anyhow::Result<()> {
     let conn = Connection::session().await?;
     let (tx, mut rx) = mpsc::unbounded_channel::<Ev>();
-    let mut dnd = ctx.hub.follow(&[NOTIFY]);
+    let mut notify = ctx.hub.follow(&[NOTIFY]);
     let mut reader = Reader::new(ctx.clone(), conn.clone(), tx);
     let mut discovery = Discovery {
         show_demo: ctx.opts.profile != Profile::Live,
@@ -309,7 +309,7 @@ pub(super) async fn run(ctx: Ctx) -> anyhow::Result<()> {
                 reader.window_shown_changed(shown);
             }
             cmd = ctx.cmd() => reader.command(cmd),
-            _ = dnd.changed_topics() => reader.dnd_changed(),
+            _ = notify.changed_topics() => reader.notify_changed(),
         }
         reader.follow_watches();
     }

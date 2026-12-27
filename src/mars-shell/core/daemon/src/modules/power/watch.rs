@@ -69,6 +69,13 @@ pub(super) struct Notice<'text> {
     pub sound_instead: Option<&'text str>,
 }
 
+impl Notice<'_> {
+    #[must_use]
+    pub(super) fn is_low_battery_warning(&self) -> bool {
+        self.sound_instead == Some(LOW_BATTERY_SOUND)
+    }
+}
+
 pub(super) trait World {
     fn mono(&self) -> f64;
     fn boot(&self) -> f64;

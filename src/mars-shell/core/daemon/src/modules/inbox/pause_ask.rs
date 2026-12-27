@@ -75,6 +75,7 @@ impl Reader {
         let note = json!({
             "app": "Inbox", "summary": format!("Also pause {app} notifications?"),
             "body": titles.join("\n"), "icon": TOAST_ICON, "urgency": CRITICAL,
+            "said_to_others": {"summary": format!("Also pause {app} notifications?")},
             "actions": [["pause", format!("Pause {app} too")], ["leave", "Not now"],
                         ["remember", "Remember my choice"]],
             "answer_to": ANSWERED_BY_TOAST,

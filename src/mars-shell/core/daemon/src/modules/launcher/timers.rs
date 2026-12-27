@@ -19,6 +19,7 @@ const GLYPH_TIMER: &str = "\u{F051B}";
 const GLYPH_REMINDER: &str = "\u{F009E}";
 const ASKED_SCORE: f64 = 120.0;
 const SCORE: f64 = 95.0;
+pub(super) const RINGING: &str = "ringing";
 const WORDS: &str = "timer timers reminder reminders alarm alarms countdown";
 
 pub(super) fn kind_name(kind: &str) -> &'static str {
@@ -48,15 +49,37 @@ pub struct Pending {
     pub set: f64,
 }
 
+fn entries(path: &Path) -> Vec<Value> {
+    let read = fs::read(path)
+        .ok()
+        .and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+    match read {
+        Some(Value::Array(entries)) => entries,
+        _ => Vec::new(),
+    }
+}
+
+#[must_use]
+pub(super) fn rings(entry: &Value) -> bool {
+    entry[RINGING] == true
+}
+
 #[must_use]
 pub fn load(path: &Path) -> Vec<Pending> {
-    let Ok(text) = fs::read(path) else {
-        return vec![];
-    };
-    let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(&text) else {
-        return vec![];
-    };
-    items.iter().filter_map(pending_of).collect()
+    entries(path)
+        .iter()
+        .filter(|entry| !rings(entry))
+        .filter_map(pending_of)
+        .collect()
+}
+
+#[must_use]
+pub(super) fn still_ringing(path: &Path) -> Vec<Pending> {
+    entries(path)
+        .iter()
+        .filter(|entry| rings(entry))
+        .filter_map(pending_of)
+        .collect()
 }
 
 #[must_use]

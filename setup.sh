@@ -72,7 +72,7 @@ step() {
 problem() {
   trouble=1
   echo "setup.sh: $1${2:+ ($2)}" >&2
-  notifier_up && notify-send -a Setup -u critical "setup.sh: $1" "$2"
+  notifier_up && notify-send -a Setup -h boolean:x-mars-own:true -u critical "setup.sh: $1" "$2"
 }
 # stow ARGS: stow, but a failure (a conflict with a file that is not ours) is reported with
 # stow's own words, the keybind having nowhere to show them
@@ -85,7 +85,7 @@ stow() {
 }
 notice() {
   echo "setup.sh: $1: $2" >&2
-  notifier_up && notify-send -a Setup -u critical "$1" "$2"
+  notifier_up && notify-send -a Setup -h boolean:x-mars-own:true -u critical "$1" "$2"
   return 0
 }
 step "Checking what changed"
@@ -307,7 +307,7 @@ make -s -C src/mars-shell install-data PREFIX="$MARS_PREFIX" ||
 # Render the chosen theme scheme first: the configs stowed below import its output.
 if ! err=$(./mars/.local/share/mars/bin/mars-theme render 2>&1 >/dev/null); then
   echo "$err" >&2
-  notifier_up && notify-send -a Setup -u critical "setup.sh aborted" "$err"
+  notifier_up && notify-send -a Setup -h boolean:x-mars-own:true -u critical "setup.sh aborted" "$err"
   exit 1
 fi
 # GTK's interface fonts follow the chosen fonts (the fontconfig file is in the render above)

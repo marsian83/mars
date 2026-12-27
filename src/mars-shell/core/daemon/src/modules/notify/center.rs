@@ -1,13 +1,20 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::time::{Duration, Instant};
 
-use super::note::{
-    self, CRITICAL, DEFAULT_ACTION, IconWearer, Note, Reply, Sound, default_timeout,
-};
+use super::length::Length;
+use super::note::{self, DEFAULT_ACTION, IconWearer, Note, Reply, Sound, default_timeout};
 use super::note_ids::NoteIds;
+use super::origin::Origin;
 use super::quiet::Verdict;
-use super::toasts::Toasts;
+use super::rules::{Manner, Passage, Rules};
+use super::sound_limit::SoundLimit;
+use super::toasts::{Toast, Toasts};
+use super::unseen::Unseen;
+
+mod quieting;
+
+use quieting::QuietBefore;
 
 pub(super) const HISTORY_MAX: usize = 50;
 const TOASTS_MAX: usize = 3;
@@ -31,14 +38,35 @@ impl CloseReason {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Out {
-    Closed { id: u32, reason: CloseReason },
-    Invoked { id: u32, key: String },
-    Answered { verb: String, id: u32, key: String },
-    Replied { id: u32, text: String },
-    Token { id: u32, token: String },
+    Closed {
+        id: u32,
+        reason: CloseReason,
+    },
+    Invoked {
+        id: u32,
+        key: String,
+    },
+    Answered {
+        verb: String,
+        id: u32,
+        key: String,
+    },
+    ToldClosed {
+        verb: String,
+        key: String,
+        answer: Option<String>,
+    },
+    Replied {
+        id: u32,
+        text: String,
+    },
+    Token {
+        id: u32,
+        token: String,
+    },
     OsdWords(Vec<String>),
     CopyToClipboard(String),
-    SaveDnd(bool),
+    Save,
     Sound(Sound),
 }
 
@@ -60,6 +88,13 @@ pub(super) struct Post<'a> {
     pub silent: bool,
     pub actions: &'a [(String, String)],
     pub answer_to: Option<&'a str>,
+    pub closed_to: Option<&'a str>,
+    pub origin: Origin,
+}
+
+struct ClosedTo {
+    verb: String,
+    key: String,
 }
 
 struct Waiting {
@@ -75,26 +110,36 @@ struct SentShown {
 pub(super) struct Center {
     pub history_newest_first: Vec<Note>,
     toasts: Toasts,
-    pub dnd: bool,
-    holding_new_notes: bool,
+    pub rules: Rules,
+    pub dnd_until: Option<u64>,
+    pub dnd_for: Option<Length>,
+    quiet_before: QuietBefore,
+    pub unseen: Unseen,
+    sound_limit: SoundLimit,
     panel_open: bool,
     pub ids: NoteIds,
     waiting: Vec<Waiting>,
+    told_when_closed: HashMap<u32, ClosedTo>,
     sent_shown: Vec<SentShown>,
     arrived_while_locked: Option<HashSet<u32>>,
 }
 
 impl Center {
     #[must_use]
-    pub(super) fn new(dnd: bool) -> Center {
+    pub(super) fn new(rules: Rules, dnd_until: Option<u64>) -> Center {
         Center {
             history_newest_first: Vec::new(),
             toasts: Toasts::default(),
-            dnd,
-            holding_new_notes: false,
+            quiet_before: QuietBefore::of(&rules.holds),
+            dnd_for: None,
+            rules,
+            dnd_until,
+            unseen: Unseen::default(),
+            sound_limit: SoundLimit::default(),
             panel_open: false,
             ids: NoteIds::default(),
             waiting: Vec::new(),
+            told_when_closed: HashMap::new(),
             sent_shown: Vec::new(),
             arrived_while_locked: None,
         }
@@ -128,16 +173,19 @@ impl Center {
     }
 
     fn show(&mut self, mut note: Note, now: Instant, out: &mut Vec<Out>) {
+        let passage = self.rules.passage(&note.origin);
+        if passage == Passage::Dropped {
+            self.forget(note.id);
+            self.closed(note.id, CloseReason::Expired, out);
+            return;
+        }
         let replacing = self.find(note.id).is_some();
         let before = self.find(note.id).and_then(|shown| shown.reply.clone());
         note.reply = reply_after_replacement(before, note.reply_error.take());
         self.history_newest_first.retain(|kept| kept.id != note.id);
         if !note.transient {
             self.keep_by_time(note.clone());
-            let kept = HISTORY_MAX.min(self.history_newest_first.len());
-            for gone in self.history_newest_first.split_off(kept) {
-                self.closed(gone.id, CloseReason::Expired, out);
-            }
+            self.push_the_oldest_out(out);
         }
         if !self.ids.is_live(note.id) {
             self.toasts.remove(note.id);
@@ -145,22 +193,53 @@ impl Center {
         }
         if !note.transient
             && !replacing
+            && passage != Passage::OnlyListed
             && let Some(arrived) = &mut self.arrived_while_locked
         {
             arrived.insert(note.id);
         }
+        if !matches!(passage, Passage::Shown(_)) {
+            self.toasts.remove(note.id);
+        }
         if note.no_toast && self.toasts.update(&note) {
             return;
         }
-        let quiet = self.dnd || self.holding_new_notes;
-        let toasted = !note.no_toast && !self.panel_open && (!quiet || note.urgency == CRITICAL);
-        if toasted {
-            if !replacing && note.sound != Sound::Silent {
-                out.push(Out::Sound(note.sound.clone()));
+        match passage {
+            Passage::Shown(manner) if !note.no_toast && !self.panel_open => {
+                let was_not_heard = self.unseen.gone(note.id);
+                if !replacing || was_not_heard {
+                    self.sound(&note, manner, now, out);
+                }
+                self.show_toast(note, manner, now, out);
             }
-            self.show_toast(note, now, out);
-        } else if note.transient {
-            self.closed(note.id, CloseReason::Dismissed, out);
+            _ if note.transient => self.closed(note.id, CloseReason::Dismissed, out),
+            Passage::Held(hold) if !note.no_toast => self.unseen.held(note.id, hold),
+            _ => {}
+        }
+    }
+
+    fn push_the_oldest_out(&mut self, out: &mut Vec<Out>) {
+        while self.history_newest_first.len() > HISTORY_MAX {
+            let Some(at) = self
+                .history_newest_first
+                .iter()
+                .rposition(|note| !self.told_when_closed.contains_key(&note.id))
+            else {
+                return;
+            };
+            let gone = self.history_newest_first.remove(at).id;
+            self.unseen.gone(gone);
+            self.closed(gone, CloseReason::Expired, out);
+        }
+    }
+
+    fn sound(&mut self, note: &Note, manner: Manner, now: Instant, out: &mut Vec<Out>) {
+        if !manner.sounds || note.sound == Sound::Silent {
+            return;
+        }
+        let sender = note.origin.sender();
+        if sender.is_none_or(|sender| self.sound_limit.allows(&sender.key, now)) {
+            out.push(Out::Sound(note.sound.clone()));
         }
     }
 
@@ -185,9 +264,20 @@ impl Center {
         let sync_key = post.key.map(|key| format!("{POST_SYNC_HINT}:{key}"));
         let id = self.ids.assign_live(sync_key);
         let actions = note::split_default(post.actions.to_vec());
+        match (post.closed_to, post.key) {
+            (Some(verb), Some(key)) => self.told_when_closed.insert(
+                id,
+                ClosedTo {
+                    verb: verb.into(),
+                    key: key.into(),
+                },
+            ),
+            _ => self.told_when_closed.remove(&id),
+        };
         Note {
             id,
             app: post.app.into(),
+            app_for_others: None,
             app_id: post.app.into(),
             theme_icon: post.icon.into(),
             icon_wearer: post.icon_wearer,
@@ -211,11 +301,18 @@ impl Center {
                 note::sound_by_urgency(post.urgency)
             },
             answer_to: post.answer_to.map(String::from),
+            is_call: false,
+            origin: post.origin.clone(),
         }
     }
 
-    fn show_toast(&mut self, note: Note, now: Instant, out: &mut Vec<Out>) {
+    fn show_toast(&mut self, mut note: Note, manner: Manner, now: Instant, out: &mut Vec<Out>) {
+        if manner.stays {
+            note.timeout = None;
+        }
+        let id = note.id;
         self.toasts.show(note, now);
+        self.toasts.show_words(id, !manner.without_its_words);
         while self.toasts.len() > TOASTS_MAX {
             let Some(oldest) = self.toasts.oldest() else {
                 break;
@@ -257,6 +354,7 @@ impl Center {
             .into_iter()
             .chain(waiting)
             .chain(sent)
+            .chain(self.unseen.settles_at())
             .min()
     }
 
@@ -264,9 +362,17 @@ impl Center {
         self.toasts.set_hovered(hovered, now);
     }
 
+    #[must_use]
+    pub(super) fn keeps(&self, id: u32) -> bool {
+        self.history_newest_first.iter().any(|note| note.id == id)
+    }
+
     pub(super) fn set_panel_open(&mut self, shown: bool) {
         if shown && !self.panel_open {
             self.toasts.clear();
+        }
+        if !shown && self.panel_open {
+            self.unseen.all_seen();
         }
         self.panel_open = shown;
     }
@@ -274,6 +380,17 @@ impl Center {
     fn closed(&mut self, id: u32, reason: CloseReason, out: &mut Vec<Out>) {
         if self.ids.end(id) {
             out.push(Out::Closed { id, reason });
+            self.tell_closed(id, None, out);
+        }
+    }
+
+    fn tell_closed(&mut self, id: u32, answer: Option<&str>, out: &mut Vec<Out>) {
+        if let Some(ClosedTo { verb, key }) = self.told_when_closed.remove(&id) {
+            out.push(Out::ToldClosed {
+                verb,
+                key,
+                answer: answer.map(String::from),
+            });
         }
     }
 
@@ -285,6 +402,7 @@ impl Center {
     }
 
     fn no_longer_waits(&mut self, id: u32) {
+        self.unseen.gone(id);
         if let Some(arrived) = &mut self.arrived_while_locked {
             arrived.remove(&id);
         }
@@ -296,9 +414,12 @@ impl Center {
         }
     }
 
-    #[must_use]
-    pub(super) fn arrived_while_locked(&self) -> usize {
-        self.arrived_while_locked.as_ref().map_or(0, HashSet::len)
+    pub(super) fn arrived_while_locked(&self) -> impl Iterator<Item = &Note> {
+        self.history_newest_first.iter().filter(|note| {
+            self.arrived_while_locked
+                .as_ref()
+                .is_some_and(|arrived| arrived.contains(&note.id))
+        })
     }
 
     pub(super) fn close_by_app(&mut self, id: u32, now: Instant) -> Vec<Out> {
@@ -372,32 +493,6 @@ impl Center {
         out
     }
 
-    pub(super) fn set_holding_new_notes(&mut self, held: bool) {
-        self.holding_new_notes = held;
-    }
-
-    pub(super) fn set_dnd(&mut self, on: bool) -> Vec<Out> {
-        let mut out = vec![Out::SaveDnd(on)];
-        self.dnd = on;
-        if on {
-            for id in self.toasts.not_critical() {
-                self.expire(id, &mut out);
-            }
-        }
-        if !self.panel_open {
-            let (icon, text) = if on {
-                ("notifications-disabled-symbolic", "Do Not Disturb On")
-            } else {
-                (
-                    "preferences-system-notifications-symbolic",
-                    "Do Not Disturb Off",
-                )
-            };
-            out.push(Out::OsdWords(vec!["show".into(), icon.into(), text.into()]));
-        }
-        out
-    }
-
     pub(super) fn invoke(&mut self, id: u32, key: &str, token: Option<&str>) -> Option<Vec<Out>> {
         let note = self.find_live(id)?;
         let (has_default, resident) = (note.default, note.resident);
@@ -425,6 +520,7 @@ impl Center {
             });
         }
         if !resident {
+            self.tell_closed(id, Some(key), &mut out);
             out.extend(self.dismiss(id));
         } else if key == DEFAULT_ACTION {
             self.toasts.remove(id);
@@ -478,6 +574,10 @@ impl Center {
 
     pub(super) fn toasts(&self) -> impl Iterator<Item = &Note> {
         self.toasts.newest_first()
+    }
+
+    pub(super) fn shown(&self) -> impl Iterator<Item = &Toast> {
+        self.toasts.shown_newest_first()
     }
 
     pub(super) fn notes(&self) -> impl Iterator<Item = &Note> {

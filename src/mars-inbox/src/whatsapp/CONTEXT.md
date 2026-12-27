@@ -193,8 +193,9 @@ chat is still on screen. A new connection starts not online, whatever the last o
 - An offer older than 45 s when it reaches us has already rung out on the phone: it is
   dropped (the phone has its missed call). Nobody rings longer than a minute; if the caller's
   hang-up never arrives, the ring ends as missed.
-- A second caller while a call is on gets "busy" (the offer is rejected), as on the phone. Do
-  Not Disturb is the shell's: the `dnd` flag in its notifications state file. No ringing then.
+- A second caller while a call is on gets "busy" (the offer is rejected), as on the phone.
+  Whether a call rings and shows its card is core's to say; we only tell it the chat is muted
+  (`Call.silent`).
 - A reject with a reason ("busy", "enc") is one of their devices that can't take it (a linked
   one without calls, one already in a call); their other devices ring on. A reject with none
   is a decline. A terminate before we answered is the caller giving up; after, it is the end

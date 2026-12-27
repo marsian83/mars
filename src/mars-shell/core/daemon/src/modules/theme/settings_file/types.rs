@@ -7,6 +7,7 @@ use thiserror::Error;
 use toml_edit::TomlError;
 
 use super::game_mode::GameModeSetting;
+use super::notifications::{LockedNotes, NotificationsSetting};
 use super::text_size::TextSize;
 
 #[derive(Debug, Error)]
@@ -330,7 +331,7 @@ pub struct IdleSetting {
 pub struct LockScreenSetting {
     pub message: Option<String>,
     pub music: Option<bool>,
-    pub notifications: Option<bool>,
+    pub notifications: LockedNotes,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -406,6 +407,7 @@ pub struct Settings {
     pub clock: ClockSetting,
     pub idle: IdleSetting,
     pub lock_screen: LockScreenSetting,
+    pub notifications: NotificationsSetting,
     pub battery: BatterySetting,
     pub nightlight: NightlightSetting,
     pub fingerprint: FingerprintSetting,

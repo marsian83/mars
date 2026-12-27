@@ -324,7 +324,8 @@ class Daemon:
         found = words.fix_for(self.last, r.stdout) if self.last and r.returncode == 0 else None
         if not found:
             log("nothing to learn from the selection")
-            subprocess.Popen(["notify-send", "-a", "Dictation", "-i", "audio-input-microphone",
+            subprocess.Popen(["notify-send", "-a", "Dictation", "-h", "boolean:x-mars-own:true",
+                              "-i", "audio-input-microphone",
                               "Nothing to learn", "Select the word you fixed in your last dictation, "
                               "then press Ctrl+Alt+Copilot"], env=insert.ENV)
             return
@@ -354,7 +355,8 @@ class Daemon:
         OSD can't take a click, so a notification does."""
         if indicator.learned(heard, meant):
             return
-        r = subprocess.run(["notify-send", "-a", "Dictation", "-i", "audio-input-microphone",
+        r = subprocess.run(["notify-send", "-a", "Dictation", "-h", "boolean:x-mars-own:true",
+                            "-i", "audio-input-microphone",
                             "--action=undo=Undo", "--wait", "Learned a word",
                             f"“{heard}” is written “{meant}” from now on"],
                            capture_output=True, text=True, env=insert.ENV)

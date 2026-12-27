@@ -1,4 +1,3 @@
-use std::fmt;
 use std::fmt::Write as _;
 use std::str::FromStr;
 
@@ -9,6 +8,7 @@ use crate::modules::theme::settings_file::{
     Entry, NIGHTLIGHT_FROM, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_TO, NIGHTLIGHT_WARMTH,
     NightlightSetting,
 };
+use crate::util::wall_time::WallTime;
 
 const FILE_HEAD: &str =
     "# Written by mars-core from settings.toml [nightlight] (Settings > Arrangement).\n";
@@ -54,45 +54,11 @@ impl FromStr for Schedule {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct WallTime {
-    hour: u8,
-    minute: u8,
-}
-
-impl WallTime {
-    const EVENING: WallTime = WallTime {
-        hour: 21,
-        minute: 0,
-    };
-    const MORNING: WallTime = WallTime { hour: 7, minute: 0 };
-}
-
-impl FromStr for WallTime {
-    type Err = ();
-
-    fn from_str(text: &str) -> Result<WallTime, ()> {
-        let (hour, minute) = text.split_once(':').ok_or(())?;
-        let two_digits = |part: &str| {
-            (part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit()))
-                .then(|| part.parse::<u8>().ok())
-                .flatten()
-        };
-        let (Some(hour), Some(minute)) = (two_digits(hour), two_digits(minute)) else {
-            return Err(());
-        };
-        if hour > 23 || minute > 59 {
-            return Err(());
-        }
-        Ok(WallTime { hour, minute })
-    }
-}
-
-impl fmt::Display for WallTime {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:02}:{:02}", self.hour, self.minute)
-    }
-}
+const EVENING: WallTime = WallTime {
+    hour: 21,
+    minute: 0,
+};
+const MORNING: WallTime = WallTime { hour: 7, minute: 0 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Kelvin(u16);
@@ -173,8 +139,8 @@ impl NightSetting {
                 .as_deref()
                 .and_then(|name| name.parse().ok())
                 .unwrap_or(Schedule::Custom),
-            from: time(saved.from.as_deref(), WallTime::EVENING),
-            to: time(saved.to.as_deref(), WallTime::MORNING),
+            from: time(saved.from.as_deref(), EVENING),
+            to: time(saved.to.as_deref(), MORNING),
             warmth: saved.warmth.and_then(Kelvin::of).unwrap_or(Kelvin::DEFAULT),
             place: Place::of(saved),
         }
