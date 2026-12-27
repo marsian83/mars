@@ -11,9 +11,13 @@ TipWindow {
     property Component demo: null
     property var choice: null
     property bool opened: false
+    readonly property rect around: opened ? Tip.boxAround(explained) : Qt.rect(0, 0, 0, 0)
 
     function dismiss(): void {
         opened = false
+    }
+    function insideItsWindow(left: real, furthestLeft: real): real {
+        return furthestLeft > 0 ? Math.max(0, Math.min(left, furthestLeft)) - left : 0
     }
 
     onWantedChanged: {
@@ -26,8 +30,8 @@ TipWindow {
     }
 
     owner: explained
-    anchorRect: opened ? Tip.boxAround(explained) : Qt.rect(0, 0, 0, 0)
-    shift: 0
+    anchorRect: around
+    shift: Math.round(insideItsWindow(around.x + around.width / 2 - width / 2, explained.Window.width - width))
     shown: opened && ownerShown
     width: Math.ceil(card.width)
     height: Math.ceil(card.height)
@@ -36,7 +40,7 @@ TipWindow {
         target: explainer.opened ? explainer.explained.Window.window : null
         function onAfterAnimating(): void {
             const now = Tip.boxAround(explainer.explained)
-            if (now.x !== explainer.anchorRect.x || now.y !== explainer.anchorRect.y)
+            if (now.x !== explainer.around.x || now.y !== explainer.around.y)
                 explainer.dismiss()
         }
     }

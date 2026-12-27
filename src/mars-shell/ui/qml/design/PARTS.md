@@ -321,7 +321,8 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
 - `InfoMark` is the ⓘ beside a row's title (`titleTrail`): after `explainerHoverMs` of hover or
   on keyboard focus it opens the explainer under it, a `TipWindow` (input passes through, so
   nothing in it can be pressed) with `heading`, `text` and an optional `demo`, loaded only while
-  open. Escape or leaving the ⓘ closes it. The card is `ExplainerCard`, and `Segmented.preview`
+  open. Escape or leaving the ⓘ closes it. The card is `ExplainerCard`: it keeps itself inside its window's
+  width, as Hyprland doesn't slide a popup it flips above its anchor. `Segmented.preview`
   opens the same one for the choice under the pointer: `preview` is a demo with a `choice` property,
   the heading the choice's name and the text its `says`. It keeps the last choice shown, so crossing
   the gap between two buttons doesn't close it.
