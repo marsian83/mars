@@ -320,8 +320,9 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
 - `SettingsRow.leadSize` widens a lead and the row with it, `leadTall` makes room for one taller than
   it is wide; `nestedInset` is where `nested` rows
   start, for rows opened under a wider lead.
-- `GameCover` (pictures) is a game's tall cover, or a controller while there is none; `GameHero` a big
-  one with its name, a line and a button.
+- `GameCover` (pictures) is a game's tall cover, or a controller while there is none.
+- `SettingsHero` is the thing a page or group is about: its picture (whatever is put inside), its name,
+  a line of `words`, and `trail` at the end. Play's running game and an app's page use it.
 - `ConfirmDialog.tell` says something with one button (`cancelText`) and asks nothing.
 - `RadioDot`: a pick-one mark, a ring whose accent centre springs in while `chosen`; `RoundCheck`
   is its many-at-once counterpart. `RoundCheck.partly` (some of what it stands for is chosen) draws a

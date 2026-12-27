@@ -22,11 +22,15 @@ SettingsSubpage {
         width: parent.width
         active: subpage.visible && subpage.app.id !== ""
         sourceComponent: Column {
-            AppHero {
+            SettingsHero {
                 name: subpage.app.name
-                icon: subpage.app.icon ?? ""
-                about: subpage.facts.aboutWords(subpage.app)
-                actions: [
+                words: subpage.facts.aboutWords(subpage.app)
+                AppIcon {
+                    readonly property int pictureSize: 72
+                    size: pictureSize
+                    names: [subpage.app.icon ?? ""]
+                }
+                trail: [
                     ProgressButton {
                         id: removeButton
                         objectName: "apps.remove"

@@ -27,10 +27,14 @@ Column {
 
     Header { text: "Playing now" }
     SettingsGroup {
-        GameHero {
+        SettingsHero {
             name: now.playing.name ?? ""
             words: now.openWords()
-            picture: now.facts.coverOf(now.game)
+            GameCover {
+                readonly property int coverWidth: 52
+                wide: coverWidth
+                picture: now.facts.coverOf(now.game)
+            }
             trail: [
                 Button {
                     visible: !now.restarting && now.playing.window === true

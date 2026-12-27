@@ -6,28 +6,29 @@ Item {
 
     required property string name
     required property string words
-    required property url picture
+    default property alias picture: pictureBox.data
     property alias trail: trailBox.data
-    readonly property int coverWidth: 52
     readonly property int room: 14
 
     width: parent ? parent.width : implicitWidth
-    implicitHeight: cover.implicitHeight + 2 * room
+    implicitHeight: Math.max(pictureBox.height, wordsColumn.height) + 2 * room
 
-    GameCover {
-        id: cover
+    Item {
+        id: pictureBox
         x: Tokens.pad
-        y: hero.room
-        wide: hero.coverWidth
-        picture: hero.picture
+        width: childrenRect.width
+        height: childrenRect.height
+        anchors.verticalCenter: parent.verticalCenter
     }
     Column {
-        x: cover.x + cover.width + Tokens.pad
+        id: wordsColumn
+        x: pictureBox.x + pictureBox.width + Tokens.pad
         width: trailBox.x - x - Tokens.gap
         anchors.verticalCenter: parent.verticalCenter
         Txt {
             id: title
             width: parent.width
+            horizontalAlignment: Text.AlignLeft
             role: "title"
             wrapMode: Text.Wrap
             maximumLineCount: 2
@@ -37,8 +38,9 @@ Item {
         }
         Txt {
             width: parent.width
+            horizontalAlignment: Text.AlignLeft
             role: "sub"
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
             text: hero.words
         }
     }
