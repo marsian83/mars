@@ -193,6 +193,14 @@ fn write_down(record: &Path, places: Vec<SetAside>) -> bool {
 
 impl Taken {
     #[must_use]
+    pub(super) fn everything() -> Taken {
+        Taken {
+            removed: 1,
+            ..Taken::default()
+        }
+    }
+
+    #[must_use]
     pub(super) fn took_everything(&self) -> bool {
         self.removed > 0
             && self.passed_over == 0

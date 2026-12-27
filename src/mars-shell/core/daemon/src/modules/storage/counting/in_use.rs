@@ -9,6 +9,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use super::app_downloads::PACMAN;
+
 const LOOKS_WITHIN: Duration = Duration::from_secs(10);
 const PYTHON_FOLDER: &[u8] = b"VIRTUAL_ENV=";
 const REMOVED: &str = " (deleted)";
@@ -24,6 +26,7 @@ pub(in super::super) struct Running {
     held: BTreeSet<PathBuf>,
     has_containers: bool,
     has_a_game: bool,
+    has_pacman: bool,
 }
 
 fn cut(name: &str) -> &str {
@@ -114,6 +117,7 @@ impl Running {
         };
         let name = String::from_utf8_lossy(&name).trim_end().to_string();
         self.has_containers |= CONTAINERS.iter().any(|program| cut(program) == name);
+        self.has_pacman |= name == PACMAN;
         if !fs::metadata(process).is_ok_and(|entry| entry.uid() == user) {
             return;
         }
@@ -188,6 +192,11 @@ impl Running {
     #[must_use]
     pub(in super::super) fn has_a_game(&self) -> bool {
         self.has_a_game
+    }
+
+    #[must_use]
+    pub(super) fn has_pacman(&self) -> bool {
+        self.has_pacman
     }
 }
 

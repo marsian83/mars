@@ -13,7 +13,7 @@ QtObject {
         kept_back: "Kept free by the disk"
     })
     readonly property var subs: ({
-        app_downloads: "Mars downloads them again if it needs to",
+        app_downloads: "Old versions, and apps you removed",
         shaders: "Steam makes them again, so games may load slower once",
         browser_caches: "Sites load slower once",
         compiler_cache: "Builds take longer once",
@@ -40,6 +40,7 @@ QtObject {
     readonly property var partNames: ({ start_up: "Start-up", windows: "Windows", mars: "Mars", other: "Other", unused: "Unused" })
     readonly property string nothingToFree: "Shared with things that stay, so removing it frees nothing"
     readonly property int mostNamed: 2
+    readonly property int mostAskedAbout: 40
     readonly property int hoursOfADay: 24
 
     function title(row: var): string {
@@ -78,6 +79,8 @@ QtObject {
     function whyKept(row: var): string {
         const kept = Format.bytes(row.bytes - row.safe_bytes)
         const users = Array.from(row.used_by)
+        if (row.id === "app_downloads")
+            return `Another ${kept} stays, so you can go back after a bad update`
         if (users.length === 0)
             return `Another ${kept} is shared with things that stay`
         const names = Format.names(users, users.length)
@@ -85,8 +88,13 @@ QtObject {
             return `${names} may be in use and ${users.length === 1 ? "keeps" : "keep"} another ${kept}`
         return `${names} ${users.length === 1 ? "is open and keeps" : "are open and keep"} another ${kept}`
     }
+    function whyNothing(row: var): string {
+        return row.id === "app_downloads" ? "Mars keeps these in case an update goes wrong" : nothingToFree
+    }
     function inUse(row: var): string {
         const users = Array.from(row.used_by)
+        if (row.id === "app_downloads")
+            return users.includes("repair") ? whyFailed("needs_repair") : users.includes("locked") ? "Software installs are locked. If nothing is being installed, repair the system in the Store." : "Software is being installed right now"
         if (row.id === "compiler_cache")
             return "A build is using it right now"
         if (row.id === "old_builds")
@@ -94,18 +102,24 @@ QtObject {
         return users.length === 0 ? "" : `${Format.names(users, users.length)} ${users.length === 1 ? "is" : "are"} using it right now`
     }
     function askHeading(row: var): string {
-        return `Remove the builds of ${Format.count(row.items - row.used_by.length, "project", "projects")}?`
+        return `Remove the builds of ${Format.count(row.asked_names.length, "project", "projects")}?`
     }
     function askWhy(row: var): string {
-        const users = Array.from(row.used_by)
-        const names = Array.from(row.names).filter(name => !users.includes(name))
-        const others = row.items - users.length - names.length
-        const named = names.length === 0 ? "" : `${names.join(", ")}${others > 0 ? ` and ${Format.count(others, "other", "others")}` : ""}. `
-        return `${named}Mars can’t tell here whether you still run a program from them. They can be built again.`
+        const names = Array.from(row.asked_names).slice(0, mostAskedAbout)
+        const others = row.asked_names.length - names.length
+        return `${names.join(", ")}${others > 0 ? ` and ${Format.count(others, "other", "others")}` : ""}. Mars can’t tell here whether you still run a program from them. They can be built again.`
+    }
+    function whyFailed(why: string): string {
+        switch (why) {
+        case "busy": return "Software is being installed right now. Try again when it’s done."
+        case "needs_repair": return "An install or update was cut off and may still need them. Repair the system in the Store first."
+        case "not_trusted": return "Other programs can change their folder, so Mars leaves them alone"
+        }
+        return "Couldn’t remove it. Try again."
     }
     function whatStayed(job: var): string {
         if (job?.state === "failed")
-            return "Couldn’t remove it. Try again."
+            return whyFailed(job.why)
         if (job?.state !== "stayed")
             return ""
         const others = job.of_others > 0 ? `${Format.count(job.of_others, "file belongs", "files belong")} to someone else and ${job.of_others === 1 ? "is" : "are"} still there` : ""

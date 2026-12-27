@@ -5,7 +5,8 @@
 <!-- The Store's root helper (/usr/lib/mars/root/store-helper VERB ...), one action per verb: pkexec picks
      the action whose argv1 is the verb. One password covers the next few minutes, except for
      install-built and update-built, which run AUR builds as root, install-starting, which starts services, and
-     remove, replace and update-removing, which take software out: they ask every time. -->
+     remove, replace and update-removing, which take software out, and clear-downloads, which
+     nobody does twice in a row: they ask every time. -->
 <policyconfig>
   <action id="com.marslinux.store.install">
     <description>Install software</description>
@@ -105,5 +106,16 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mars/root/store-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">repair</annotate>
+  </action>
+  <action id="com.marslinux.store.clear-downloads">
+    <description>Remove app downloads</description>
+    <message>Removing app downloads needs an administrator's password.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mars/root/store-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">clear-downloads</annotate>
   </action>
 </policyconfig>

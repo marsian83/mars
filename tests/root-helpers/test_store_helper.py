@@ -1244,7 +1244,7 @@ class DownloadProgress(StoreCase):
 
 
 class SweepCache(StoreCase):
-    def test_keeps_the_installed_and_two_newest_and_deletes_the_rest_with_signatures(self):
+    def test_keeps_the_installed_the_one_before_it_and_two_newest_and_deletes_the_rest_with_signatures(self):
         rig = self.rig(outputs={("pacman", "-Q"): "alice 3-1\n"})
         order = {"1-1": 1, "2-1": 2, "3-1": 3, "4-1": 4, "5-1": 5}
         rig.helper.vercmp = lambda a, b: (order[a] > order[b]) - (order[a] < order[b])
@@ -1255,11 +1255,19 @@ class SweepCache(StoreCase):
         freed = rig.helper.sweep_cache(job)
         left = sorted(p.name for p in rig.cache.iterdir())
         self.assertEqual(left, sorted(f"alice-{v}-x86_64.pkg.tar.zst{s}"
-                                      for v in ("3-1", "4-1", "5-1") for s in ("", ".sig")))
-        self.assertEqual(freed, 22)
+                                      for v in ("2-1", "3-1", "4-1", "5-1") for s in ("", ".sig")))
+        self.assertEqual(freed, 11)
+
+    def test_nothing_goes_when_pacman_doesnt_say_what_is_installed(self):
+        for answer in ("", Completed("", 1), Completed("bob 1-1\n", 1), Completed("bob 1-1\n", -9)):
+            rig = self.rig(outputs={("pacman", "-Q"): answer})
+            package = rig.cache / "alice-1-1-any.pkg.tar.zst"
+            package.write_bytes(b"x")
+            self.assertEqual(rig.helper.sweep_cache(rig.helper.Job()), 0)
+            self.assertTrue(package.exists())
 
     def test_symlinks_and_folders_in_the_cache_are_never_followed_or_removed(self):
-        rig = self.rig(outputs={("pacman", "-Q"): ""})
+        rig = self.rig(outputs={("pacman", "-Q"): "alice 1-1\n"})
         outside = rig.root.path / "outside"
         outside.write_text("precious\n")
         (rig.cache / "bob-1-1-any.pkg.tar.zst").symlink_to(outside)
@@ -1273,7 +1281,7 @@ class SweepCache(StoreCase):
         self.assertTrue((folder / "inner").exists())
 
     def test_files_that_only_start_like_a_package_are_left_alone(self):
-        rig = self.rig(outputs={("pacman", "-Q"): ""})
+        rig = self.rig(outputs={("pacman", "-Q"): "alice 1-1\n"})
         (rig.cache / "bob-0-1-any.pkg.tar.zst").write_bytes(b"b" * 4)
         for name in ("bob-1-1-any.pkg.tar.zst.part", "bob-1-1-any.pkg.tar.zst~", "bob-1-1-any.pkg.tar.zst.sig.old"):
             (rig.cache / name).write_bytes(b"k")
@@ -1282,7 +1290,7 @@ class SweepCache(StoreCase):
             "bob-1-1-any.pkg.tar.zst.part", "bob-1-1-any.pkg.tar.zst.sig.old", "bob-1-1-any.pkg.tar.zst~"])
 
     def test_signature_symlinks_are_removed_as_links_and_counted_at_their_own_size(self):
-        rig = self.rig(outputs={("pacman", "-Q"): ""})
+        rig = self.rig(outputs={("pacman", "-Q"): "alice 1-1\n"})
         outside = rig.root.path / "outside.sig"
         outside.write_bytes(b"s" * 5000)
         (rig.cache / "bob-1-1-any.pkg.tar.zst").write_bytes(b"b" * 10)
@@ -1297,6 +1305,195 @@ class SweepCache(StoreCase):
     def test_only_absolute_cache_dirs_are_used(self):
         rig = self.rig(outputs={("pacman-conf", "CacheDir"): "relative/cache\n/abs/cache\n"})
         self.assertEqual(rig.helper.Job().caches, ["/abs/cache"])
+
+
+class ClearDownloads(StoreCase):
+    """The Rust twin of the rule, counting/app_downloads.rs, is tested with the same dave."""
+
+    HERE = "alice 2-1\nbob 1-1\ncharlie 2-1\ndave 9-1\n"
+
+    def rig(self, here=HERE, **kwargs):
+        rig = super().rig(outputs={("pacman", "-Q"): here}, **kwargs)
+        rig.helper.DOWNLOADS = rig.cache
+        rig.helper.DOWNLOADS_TOP = rig.root.path
+        rig.helper.DOWNLOADS_OWNER = os.getuid()
+        rig.helper.vercmp = lambda a, b: (key(a) > key(b)) - (key(a) < key(b))
+        os.chmod(rig.root.path, 0o755)
+        os.chmod(rig.cache, 0o755)
+        return rig
+
+    def package(self, rig, name):
+        path = rig.cache / f"{name}-x86_64.pkg.tar.zst"
+        path.write_bytes(b"x" * 5000)
+        return path
+
+    def clear(self, rig):
+        return rig.helper.main(["clear-downloads"])
+
+    def left(self, rig):
+        return sorted(p.name.removesuffix("-x86_64.pkg.tar.zst") for p in rig.cache.iterdir())
+
+    def refused(self, rig, code):
+        self.assertEqual(self.clear(rig), 1)
+        self.assertEqual(rig.said[-1]["failed"]["code"], code)
+        self.assertTrue(rig.said[-1]["failed"]["unchanged"])
+
+    def test_the_way_back_stays_and_the_rest_goes_with_its_signature(self):
+        rig = self.rig()
+        for name in ("alice-1-1", "alice-2-1", "bob-1-1", "bob-2-1", "bob-3-1", "bob-4-1", "charlie-0-1",
+                     "charlie-1-1", "charlie-2-1", "dave-7-1", "dave-8-1", "dave-9-1", "dave-10-1", "dave-1:1-1",
+                     "erin-1-1"):
+            self.package(rig, name)
+        (rig.cache / "charlie-0-1-x86_64.pkg.tar.zst.sig").write_bytes(b"s")
+        self.assertEqual(self.clear(rig), 0)
+        self.assertEqual(self.left(rig), ["alice-1-1", "alice-2-1", "bob-1-1", "bob-3-1", "bob-4-1",
+                                          "charlie-1-1", "charlie-2-1", "dave-10-1", "dave-1:1-1", "dave-8-1",
+                                          "dave-9-1"])
+        self.assertEqual(rig.said, [{"started": True}, {"done": {"freed": 20001}}])
+        self.assertEqual((rig.execs, rig.pacman_calls()), ([], []))
+        self.assertFalse(rig.helper.JOB.exists())
+
+    def test_a_download_no_update_installed_takes_no_place_of_the_way_back(self):
+        rig = self.rig(here="alice 3-1\n")
+        for version in ("1-1", "2-1", "3-1", "4-1"):
+            self.package(rig, f"alice-{version}")
+        self.assertEqual(self.clear(rig), 0)
+        self.assertEqual(self.left(rig), ["alice-2-1", "alice-3-1", "alice-4-1"])
+
+    def test_nothing_goes_when_pacman_cant_say_what_is_installed(self):
+        for answer in (Completed("", 1), Completed("alice 2-1\n", 1)):
+            with self.subTest(answer.stdout):
+                rig = self.rig(here=answer)
+                self.package(rig, "erin-1-1")
+                self.refused(rig, "pacman_failed")
+                self.assertEqual(self.left(rig), ["erin-1-1"])
+
+    def test_nobody_but_root_clears(self):
+        rig = self.rig()
+        self.package(rig, "erin-1-1")
+        rig.euid = 1000
+        self.assertEqual(self.clear(rig), 2)
+        self.assertEqual((rig.said, self.left(rig)), ([], ["erin-1-1"]))
+
+    def test_a_lock_is_held_while_somebody_has_it_open(self):
+        rig = self.rig()
+        rig.helper.DB_LOCK.touch()
+        self.assertFalse(rig.helper.lock_held(rig.helper.DB_LOCK))
+        with open(rig.helper.DB_LOCK):
+            self.assertTrue(rig.helper.lock_held(rig.helper.DB_LOCK))
+
+    def test_nothing_goes_while_pacman_runs_and_a_lock_nobody_holds_needs_repair(self):
+        for held, code in ((True, "busy"), (False, "needs_repair")):
+            with self.subTest(code):
+                rig = self.rig()
+                self.package(rig, "erin-1-1")
+                rig.helper.DB_LOCK.touch()
+                rig.helper.lock_held = lambda lock: held
+                self.refused(rig, code)
+                self.assertEqual(self.left(rig), ["erin-1-1"])
+
+    def test_nothing_goes_while_a_store_job_runs(self):
+        rig = self.rig()
+        self.package(rig, "erin-1-1")
+        rig.helper.STATE.mkdir()
+        rig.helper.JOB.write_text("kept\n")
+        rig.helper.RUN.mkdir()
+        with open(rig.helper.JOB_LOCK, "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.refused(rig, "busy")
+        self.assertEqual(self.left(rig), ["erin-1-1"])
+
+    def test_a_pacman_that_starts_partway_stops_it(self):
+        rig = self.rig()
+        for name in ("erin-1-1", "frank-1-1"):
+            self.package(rig, name)
+        rig.helper.DB_LOCK = PresentFrom(2, rig.helper.DB_LOCK)
+        self.assertEqual(self.clear(rig), 1)
+        self.assertEqual(rig.said[-1]["failed"]["code"], "busy")
+        self.assertFalse(rig.said[-1]["failed"]["unchanged"])
+        self.assertEqual(len(self.left(rig)), 1)
+
+    def test_what_repair_may_install_from_stays_and_the_jobs_record_with_it(self):
+        for name in ("JOB", "CUT_OFF"):
+            with self.subTest(name):
+                rig = self.rig()
+                self.package(rig, "erin-1-1")
+                rig.helper.STATE.mkdir()
+                note = getattr(rig.helper, name)
+                note.write_text("kept\n")
+                rig.helper.DB_LOCK.touch()
+                rig.helper.lock_held = lambda lock: True
+                self.refused(rig, "needs_repair")
+                self.assertEqual(self.left(rig), ["erin-1-1"])
+                self.assertEqual(note.read_text(), "kept\n")
+
+    def test_links_folders_pipes_and_other_names_stay(self):
+        rig = self.rig()
+        outside = rig.root.path / "outside"
+        outside.write_text("precious\n")
+        (rig.cache / "dave-2-1-any.pkg.tar.zst").symlink_to(outside)
+        (rig.cache / "erin-2-1-any.pkg.tar.zst").mkdir()
+        (rig.cache / "erin-2-1-any.pkg.tar.zst/dave-2-1-any.pkg.tar.zst").write_text("x")
+        os.mkfifo(rig.cache / "frank-3-1-any.pkg.tar.zst")
+        for name in ("dave-2-1-any.pkg.tar.zst.part", "dave-2-1-any.pkg.tar.zst~", "dave.txt",
+                     "dave-2-1-any.pkg.tar.zst\n"):
+            (rig.cache / name).write_text("x")
+        before = sorted(rig.cache.rglob("*"))
+        self.assertEqual(self.clear(rig), 0)
+        self.assertEqual(sorted(rig.cache.rglob("*")), before)
+        self.assertEqual(outside.read_text(), "precious\n")
+
+    def test_a_folder_others_can_write_to_or_that_is_a_link_is_left_alone(self):
+        for spoil in ("open", "above", "link", "owner"):
+            with self.subTest(spoil):
+                rig = self.rig()
+                self.package(rig, "erin-1-1")
+                if spoil == "open":
+                    os.chmod(rig.cache, 0o777)
+                elif spoil == "above":
+                    os.chmod(rig.root.path, 0o775)
+                elif spoil == "link":
+                    link = rig.root.path / "link"
+                    link.symlink_to(rig.cache)
+                    rig.helper.DOWNLOADS = link
+                else:
+                    rig.helper.DOWNLOADS_OWNER = os.getuid() + 1
+                self.refused(rig, "not_trusted")
+                self.assertEqual(self.left(rig), ["erin-1-1"])
+
+    def test_a_missing_folder_is_nothing_to_do(self):
+        rig = self.rig()
+        rig.cache.rmdir()
+        self.assertEqual(self.clear(rig), 0)
+        self.assertEqual(rig.said[-1], {"done": {"freed": 0}})
+
+    def test_it_takes_no_argument_whatever_it_is(self):
+        rig = self.rig()
+        self.package(rig, "erin-1-1")
+        for given in ("erin", "/", "../../etc", "--", "-r", "", "--dbpath=/tmp"):
+            with self.subTest(given):
+                self.assertIsNone(rig.helper.parse(["clear-downloads", given]))
+                self.assertEqual(rig.helper.main(["clear-downloads", given]), 2)
+        self.assertEqual(self.left(rig), ["erin-1-1"])
+
+
+def key(version):
+    epoch, _, rest = version.rpartition(":")
+    return int(epoch or 0), [int(n) for n in rest.split("-")]
+
+
+class PresentFrom:
+    """A path that is there from the Nth look on."""
+
+    def __init__(self, look, path):
+        self.look, self.path = look, path
+
+    def exists(self):
+        self.look -= 1
+        return self.look < 0
+
+    def __fspath__(self):
+        return str(self.path)
 
 
 LIB = "1" * 40
@@ -1333,6 +1530,8 @@ class World(FakeSubprocess):
     def query(self, args):
         if args == ["-Qq"]:
             return "".join(f"{n}\n" for n in sorted(self.installed))
+        if args == ["-Q"]:
+            return "".join(f"{n} {self.versions.get(n, '1-1')}\n" for n in sorted(self.installed))
         if args[:2] == ["-Q", "--"]:
             return "".join(f"{n} {self.versions[n]}\n" for n in args[2:])
         if args == ["-Qdtq"]:

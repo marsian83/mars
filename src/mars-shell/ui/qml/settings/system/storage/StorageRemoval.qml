@@ -36,7 +36,7 @@ QtObject {
         if (key === "trash")
             forever.askToEmptyTrash(trashed, emptyTrash)
         else if (row.asks_first)
-            confirm.ask(words.askHeading(row), words.askWhy(row), "Remove", () => start(key, { confirmed: true }))
+            confirm.ask(words.askHeading(row), words.askWhy(row), "Remove", () => start(key, { confirmed: row.asked_about }))
         else
             start(key, {})
     }

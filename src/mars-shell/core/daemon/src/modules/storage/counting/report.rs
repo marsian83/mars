@@ -1,4 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +13,6 @@ use crate::util::disk_space::DiskSpace;
 const MOST_ITEMS: usize = 8;
 const MOST_ITEMS_TO_LOOK_AT: usize = 100;
 const MOST_NAMES: usize = 3;
-const MOST_BUILDS_TO_NAME: usize = 40;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in super::super) struct Space {
@@ -64,6 +65,47 @@ impl Count {
     pub(in super::super) fn asks_first(&self, row: Row) -> bool {
         let mut rows = self.rows.iter();
         rows.any(|counted| counted.id == row.id() && counted.asks_first)
+    }
+
+    #[must_use]
+    pub(in super::super) fn has_something_safe(&self, row: Row) -> bool {
+        let mut rows = self.rows.iter();
+        rows.any(|counted| counted.id == row.id() && counted.safe_bytes > 0)
+    }
+
+    #[must_use]
+    pub(in super::super) fn asked_about(&self, row: Row) -> String {
+        let folders = self.removable.get(row.id()).into_iter().flatten();
+        let mut folders: Vec<_> = folders
+            .map(|seen| (&seen.folder, seen.item.inode))
+            .collect();
+        folders.sort();
+        let mut hasher = DefaultHasher::new();
+        folders.hash(&mut hasher);
+        format!("{:016x}", hasher.finish())
+    }
+
+    #[must_use]
+    pub(in super::super) fn asked_names(&self, row: Row, home: &Path) -> Vec<String> {
+        let seen = self.removable.get(row.id()).into_iter().flatten();
+        let projects: BTreeSet<&Path> = seen.filter_map(Removable::project).collect();
+        let in_use = self.rows.iter().filter(|counted| counted.id == row.id());
+        let in_use = in_use.flat_map(|counted| counted.used_by.iter().cloned());
+        let mut taken: Vec<String> = in_use.collect();
+        taken.extend(projects.iter().map(|project| short_name(project)));
+        let names = projects.iter().map(|project| {
+            let name = short_name(project);
+            if taken.iter().filter(|other| **other == name).count() == 1 {
+                return name;
+            }
+            project.strip_prefix(home).map_or_else(
+                |_| project.display().to_string(),
+                |inside| format!("~/{}", inside.display()),
+            )
+        });
+        let mut names: Vec<String> = names.collect();
+        names.sort();
+        names
     }
 
     pub(in super::super) fn is_rid_of(&mut self, row: Row, space: Option<DiskSpace>) {
@@ -201,6 +243,11 @@ impl Report {
     }
 }
 
+fn short_name(project: &Path) -> String {
+    let name = project.file_name().unwrap_or(project.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
 #[must_use]
 pub(super) fn item_id(row: Row, item: &str) -> String {
     match row {
@@ -211,7 +258,6 @@ pub(super) fn item_id(row: Row, item: &str) -> String {
 
 fn biggest(row: Row, items: impl Iterator<Item = Item>) -> Vec<Item> {
     let most = match row {
-        Row::OldBuilds => MOST_BUILDS_TO_NAME,
         _ if row.kind() == Kind::Look => MOST_ITEMS_TO_LOOK_AT,
         _ => MOST_ITEMS,
     };
@@ -228,14 +274,11 @@ fn is_one_of_its_things(item: &Item) -> bool {
 fn names(row: Row, biggest: &[Item]) -> Vec<String> {
     let says_them = matches!(
         row,
-        Row::ProjectDownloads | Row::CodingTools | Row::AiModels | Row::OldBuilds
+        Row::ProjectDownloads | Row::CodingTools | Row::AiModels
     );
     let names = biggest.iter().filter(|_| says_them);
     names
-        .take(match row {
-            Row::OldBuilds => MOST_BUILDS_TO_NAME,
-            _ => MOST_NAMES,
-        })
+        .take(MOST_NAMES)
         .map(|item| item.name.clone())
         .collect()
 }

@@ -15,6 +15,7 @@ use crate::util::jobs::StopFlag;
 use crate::util::shared_walk::{Root as WalkRoot, SharedWalk};
 use crate::util::steam::installed::Manifest;
 
+mod app_downloads;
 mod counter;
 mod finding;
 mod fitted;
@@ -61,8 +62,6 @@ const MOST_THREADS: usize = 4;
 const BUSY_PERCENT: f64 = 20.0;
 const PRESSURE: &str = "proc/pressure/cpu";
 const PACMAN_DB: &str = "var/lib/pacman";
-const PACMAN_LOCK: &str = "var/lib/pacman/db.lck";
-const PACMAN: &str = "pacman";
 const LOCKED: [(&str, &str); 2] = [("var/lib/docker", "Docker"), (".snapshots", "undo points")];
 const LISTED_BY_A_CHECKOUT: &str = "mars/store/part-of-mars";
 const ONLY_KNOWN_AT_THE_END: [Row; 5] = [
@@ -96,6 +95,7 @@ struct Counting<'run> {
 struct Found {
     builds: Vec<(Build, Verdict)>,
     loose: Vec<LooseFile>,
+    app_downloads: Option<u64>,
 }
 
 pub(super) fn counted(stop: &StopFlag, tell: impl FnMut(Count)) {
@@ -193,6 +193,7 @@ impl Counting<'_> {
         let found = Found {
             builds,
             loose: self.counter.loose_files(),
+            app_downloads: Some(app_downloads::to_spare(&self.layout.root)),
         };
         let mut count = self.report(running.as_ref(), &found, true);
         count.removable = self.removable(&found);
@@ -209,7 +210,9 @@ impl Counting<'_> {
                 row.or_default().extend(seen);
             }
         }
-        let builds = found.builds.iter().filter_map(|(build, _)| {
+        let old = found.builds.iter();
+        let old = old.filter(|(_, verdict)| *verdict == Verdict::Old);
+        let builds = old.filter_map(|(build, _)| {
             let project = build.project.folder.path();
             Removable::seen(&build.folder.path(), Some(project))
         });
@@ -263,7 +266,7 @@ impl Counting<'_> {
             }
         }
         self.add_facts(&mut report);
-        self.add_places(&mut report, running);
+        self.add_places(&mut report, running, found);
         self.add_games(&mut report);
         add_builds(&mut report, found, never_notes_reads);
         add_loose_files(&mut report, found);
@@ -312,7 +315,7 @@ impl Counting<'_> {
             .collect()
     }
 
-    fn add_places(&self, report: &mut Report, running: Option<&Running>) {
+    fn add_places(&self, report: &mut Report, running: Option<&Running>, found: &Found) {
         let parts: BTreeMap<_, _> = self
             .plan
             .parts
@@ -325,9 +328,17 @@ impl Counting<'_> {
             let in_use =
                 slot.row.is_safe() && part.is_some_and(|part| self.is_in_use(part, running));
             let may_go = slot.row.is_safe() && !in_use && part.is_some();
-            report.add(slot.row, bytes, if may_go { slot.bytes() } else { 0 });
+            let most = if slot.row == Row::AppDownloads {
+                found.app_downloads.unwrap_or(0)
+            } else {
+                u64::MAX
+            };
+            let safe = if may_go { slot.bytes().min(most) } else { 0 };
+            report.add(slot.row, bytes, safe);
             if in_use && bytes > 0 {
-                report.is_used_by(slot.row, slot.item.as_deref().unwrap_or(PACMAN));
+                let holder = app_downloads::held_by(&self.layout.root, running);
+                let holder = holder.unwrap_or(app_downloads::PACMAN);
+                report.is_used_by(slot.row, slot.item.as_deref().unwrap_or(holder));
             }
             let is_a_game = slot.row == Row::Games;
             if let Some(item) = slot.item.as_deref().filter(|_| !is_a_game) {
@@ -351,7 +362,7 @@ impl Counting<'_> {
     fn is_in_use(&self, part: &Part, running: Option<&Running>) -> bool {
         match part.slot.row {
             Row::Trash => false,
-            Row::AppDownloads => self.layout.root.join(PACMAN_LOCK).exists(),
+            Row::AppDownloads => app_downloads::held_by(&self.layout.root, running).is_some(),
             _ => running.is_none_or(|running| {
                 running.one_of(part.programs)
                     || part.folders.iter().any(|folder| running.holds(folder))

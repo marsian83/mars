@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """The Store's root half: mars-store runs it through pkexec, and the verb picks the polkit action.
+Only clear-downloads is run by mars-core, for Settings > Storage.
 
   store-helper install PKG...   sync, download, then install from the repos
   store-helper install-starting PKG... [--start UNIT...] [--join GROUP...] [--system-first]
@@ -24,6 +25,7 @@
   store-helper repair           finish a half-done job: a stale lock, a replace cut off, the
                                 upgrade, what an update cut off left unfinished, then packages
                                 with files missing
+  store-helper clear-downloads  delete the downloaded packages nothing goes back to (DOWNLOADS)
   store-helper install-built BASE@COMMIT/PKG[,PKG]... [--repo PKG...] --target PKG...
                              [--start UNIT...] [--join GROUP...] [--system-first]
                                 the upgrade (and cache trim) if --system-first, the repo PKGs as
@@ -61,6 +63,17 @@ a daemon can weaken the machine, so install-starting has a polkit action of its 
 time: install's kept password never starts anything. remove takes nothing from the caller for
 this: it finds the units and groups of the PKGs itself, stops and disables those enabled before
 the transaction (enabled again if it fails) and takes the person out of those groups after it.
+
+DOWNLOADS: clear-downloads takes nothing from the caller. In pacman's own cache folder, and only
+where it and the folders above it are root's alone, it does what every update ends with (swept):
+of each installed package the version in use, the one before it and the two newest stay, so there is
+a way back after a bad update, also while a newer one is downloaded but not installed. The rest
+goes. While another job or pacman runs, or while a cut-off one still needs finishing (JOB, CUT_OFF, a
+lock nobody holds: repair installs from these files), nothing goes, and a pacman that starts
+meanwhile stops it. "Installed" is what this machine's pacman says: a folder other machines install
+from too loses what only they use, here as after every update. It changes no package, so it needs no
+scope, holds off no sleep, writes no JOB and can't be canceled; it does hold JOB_LOCK. done says
+{"freed": BYTES}.
 
 A build runs as a throwaway user in a unit of its own (BUILD_UNIT) that sees no home, writes
 only its cache folder and reaches the internet but no local address except the DNS servers: it clones the AUR repo of BASE, checks out COMMIT and runs makepkg, with
@@ -208,7 +221,7 @@ import time
 from pathlib import Path
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-from mars_files import Untrusted, read, written  # noqa: E402
+from mars_files import Untrusted, read, trusted, written  # noqa: E402
 
 SELF = "/usr/lib/mars/root/store-helper"
 SCOPE = "mars-store-job"
@@ -245,6 +258,10 @@ UNDO = Path("/usr/lib/mars-undo/mars-undo")
 HW = "/usr/lib/mars/root/hw"
 HW_PACKAGE = re.compile(r"mars-hw-[a-z0-9]+(?:-[a-z0-9]+)*")
 CUT_OFF = Path("/var/lib/mars-boot/cut-off")
+DOWNLOADS = Path("/var/cache/pacman/pkg")
+DOWNLOADS_TOP = Path("/")
+DOWNLOADS_OWNER = 0
+CLEAR_DOWNLOADS = "clear-downloads"
 HELD = Path("/var/lib/mars-boot/held")
 REPO_PACKAGES = ("mars-keyring", "mars-mirrorlist", "mars-snapshot")
 # What remove never takes: the mars package, whose dependencies are the desktop (pacman itself
@@ -299,6 +316,8 @@ MESSAGES = {
     "pacman_failed": "Something went wrong.",
 }
 CANCELED_AFTER_UPDATES = "Canceled. What was updated before that stays updated."
+NEEDS_REPAIR = "An install or update was cut off and may still need these downloads. Repair the system in the Store first."
+NOT_ROOTS_ALONE = "Mars leaves these downloads alone, as other programs can change their folder."
 REPLACE_CUT_OFF = "A replace was cut off before it finished. Repair the system first, then try again."
 BUILD_SCRIPT = """set -e
 cd "$CACHE_DIRECTORY"
@@ -658,9 +677,32 @@ def vercmp(a: str, b: str) -> int:
 
 
 def sweep_cache(job: Job) -> int:
-    installed = dict(line.split()[:2] for line in query(["-Q"]).splitlines() if len(line.split()) >= 2)
+    return swept(job.caches)[0]
+
+
+def versions_installed() -> dict[str, str]:
+    """Empty when pacman didn't get to the end of its list: a package missing from it would lose all
+    its files."""
+    done = subprocess.run(["pacman", "-Q"], stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, errors="replace")
+    if done.returncode != 0:
+        return {}
+    return dict(line.split()[:2] for line in done.stdout.splitlines() if len(line.split()) >= 2)
+
+
+def way_back(versions: list[str], installed: str) -> set[str]:
+    newest = sorted(versions, key=functools.cmp_to_key(vercmp), reverse=True)
+    before = next((v for v in newest if vercmp(v, installed) < 0), installed)
+    return {*newest[:KEEP], installed, before}
+
+
+def swept(caches: list[str]) -> tuple[int, str | None]:
+    """The bytes freed, and the code of what stopped it before the end."""
+    installed = versions_installed()
+    if not installed:
+        return 0, "pacman_failed"
     groups: dict[str, dict[str, list[str]]] = {}
-    for d in job.caches:
+    for d in caches:
         try:
             entries = list(os.scandir(d))
         except OSError:
@@ -670,12 +712,11 @@ def sweep_cache(job: Job) -> int:
                 groups.setdefault(m[1], {}).setdefault(m[2], []).append(e.path)
     freed = 0
     for name, versions in groups.items():
-        keep = set()
+        if DB_LOCK.exists():
+            return freed, "busy"
         if name in installed and len(versions) <= KEEP:
             continue
-        if name in installed:
-            newest = sorted(versions, key=functools.cmp_to_key(vercmp), reverse=True)
-            keep = set(newest[:KEEP]) | {installed[name]}
+        keep = way_back(list(versions), installed[name]) if name in installed else set()
         for version, paths in versions.items():
             if version in keep:
                 continue
@@ -687,7 +728,7 @@ def sweep_cache(job: Job) -> int:
                         freed += st.st_size
                     except OSError:
                         pass
-    return freed
+    return freed, None
 
 
 def points_at(fd: os.DirEntry, target: str) -> bool:
@@ -1361,9 +1402,40 @@ def repair(job: Job, call: Call) -> dict:
     return {}
 
 
+def clear_downloads() -> int:
+    RUN.mkdir(mode=0o755, exist_ok=True)
+    if not job_locked():
+        return not_cleared("busy", MESSAGES["busy"])
+    if JOB.exists() or CUT_OFF.exists():
+        return not_cleared("needs_repair", NEEDS_REPAIR)
+    if DB_LOCK.exists():
+        if lock_held(DB_LOCK):
+            return not_cleared("busy", MESSAGES["busy"])
+        return not_cleared("needs_repair", NEEDS_REPAIR)
+    try:
+        trusted(DOWNLOADS, DOWNLOADS_TOP, DOWNLOADS_OWNER)
+    except Untrusted as e:
+        say(log=f"store-helper: {e}")
+        return not_cleared("not_trusted", NOT_ROOTS_ALONE)
+    except FileNotFoundError:
+        say(done={"freed": 0})
+        return 0
+    freed, stopped = swept([str(DOWNLOADS)])
+    if stopped:
+        return not_cleared(stopped, MESSAGES[stopped], unchanged=freed == 0)
+    say(done={"freed": freed})
+    return 0
+
+
+def not_cleared(code: str, msg: str, unchanged: bool = True) -> int:
+    say(failed={"code": code, "msg": msg, "unchanged": unchanged})
+    return 1
+
+
 VERBS = {"install": (install, 1), "install-starting": (install_starting, 1), "remove": (remove, 1), "update": (update, 0),
          "update-removing": (update_removing, 1), "repair": (repair, 0),
-         "install-built": (install_built, 0), "update-built": (update_built, 0), "replace": (replace, 1)}
+         "install-built": (install_built, 0), "update-built": (update_built, 0), "replace": (replace, 1),
+         CLEAR_DOWNLOADS: (clear_downloads, 0)}
 
 
 def parse(args: list[str]) -> Call | None:
@@ -1412,7 +1484,7 @@ def parse(args: list[str]) -> Call | None:
             return None
     total = len(names) + len(targets) + len(start) + len(join) + sum(
         1 + len(packages) for _, _, packages in builds)
-    if verb == "repair" and names:
+    if verb in ("repair", CLEAR_DOWNLOADS) and names:
         return None
     if len(names) < VERBS[verb][1] or total > MAX_NAMES or not all(NAME.fullmatch(n) for n in names):
         return None
@@ -1551,6 +1623,10 @@ def main(args: list[str]) -> int:
     if parsed is None:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
+    if parsed.verb == CLEAR_DOWNLOADS:
+        leave_terminal()
+        say(started=True)
+        return clear_downloads()
     if in_scope():
         leave_terminal()
         return run_job(parsed)

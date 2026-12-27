@@ -1,3 +1,4 @@
+mod app_downloads;
 mod counting;
 mod disks;
 mod drive;

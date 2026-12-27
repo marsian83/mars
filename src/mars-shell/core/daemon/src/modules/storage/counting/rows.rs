@@ -103,6 +103,11 @@ impl Row {
     }
 
     #[must_use]
+    pub(in super::super) fn is_removed_by_root(self) -> bool {
+        self == Row::AppDownloads
+    }
+
+    #[must_use]
     pub(in super::super) fn named(id: &str) -> Option<Row> {
         let row = ROWS.iter().find(|(_, known, _)| *known == id);
         row.map(|(row, _, _)| *row)

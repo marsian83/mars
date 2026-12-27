@@ -56,7 +56,7 @@ is a link is left out, so what it points to stays where it really is. A test hol
   through the whole folder reads everything, also what no program needs to run (`.md`, `.o` and the like): reads up to such a search say
   nothing. A search also hides an earlier run, so the build is kept for eight days after one: a program run every week has shown itself
   again by then. A disk mounted with `noatime`, as Mars's own installer does it, notes nothing. The next rule is then all there is, so Remove asks
-  first and names every project (`asks_first`), and core refuses without that yes. It goes by the disk each build is on. The count itself reads only the tag
+  first and names every project that would lose its build (`asked_names`, made from the very list the removal gets; two of one name show their path). The yes carries what was asked about (`asked_about`), and core refuses it once that changed. What the question left out as in use is never handed to the removal. It goes by the disk each build is on. The count itself reads only the tag
   file, which is left out
 - nothing starts a program from the project (`relied_on.rs`). A program you built and use every day changes no file, so its age says
   nothing. Commands, services, app entries, shell settings, Jupyter kernels, the settings of a few editors and assistants, git, ssh and linked node packages are searched for the project's path; a link counts
@@ -64,7 +64,7 @@ is a link is left out, so what it points to stays where it really is. A test hol
   crontab can't be read and isn't
 - everything in the project and the build could be read, and nothing in the build belongs to somebody else: what is left after root's files
   stayed would look like a whole build to its tool
-- no program of the user works in the project, has a file of it open, runs from it or has its `.venv` switched on (`VIRTUAL_ENV`), and no container runs if the project has files for one
+- no program of the user works in the project, has a file of it open, runs from it or was started with its `.venv` switched on (`VIRTUAL_ENV`; the shell that switched it on doesn't show it itself), and no container runs if the project has files for one
 
 **No git is started** (`repository.rs`). The settings of a repository can name commands, and a project somebody unpacked is a stranger's. Git's list
 of files is read here instead, versions 2 to 4, with every length checked. A split or sparse list, SHA-256, settings that may move the
@@ -182,6 +182,14 @@ inode and birth time: btrfs can give the disk another device number after a rest
 rig, a dev core) refuses to remove anything, as it reads the real home.
 
 The page takes the row away at once only when everything went (`took_everything`), else it waits for the new count.
+
+**App downloads** (`app_downloads.rs`, `counting/app_downloads.rs`) are root's. `pkexec store-helper clear-downloads` removes them, with nothing from us in the
+call: the helper works out by itself what can go (DOWNLOADS in its text), and the count uses the same rule to say how much that is. It is what every update ends with:
+of an installed package the version in use, the one before it and the two newest stay, as they are the way back after a bad update, and the rest goes. "The one before it" matters when an update downloaded a newer version and then failed. "A repository still offers it" is
+no reason to delete one: the lists are as old as the last update, and the next update may be the bad one. Nothing goes while a job of the Store (seen by its
+scope) or pacman runs, or while a cut-off one waits for its repair, which installs from these files. A lock without a pacman is either held by
+a program with another name or left by a cut-off one. Only root can tell, so the page says both (`locked`). The two rules must change
+together: `to_spare` here, `swept` there. Waiting for the password doesn't hold up a count.
 
 Counting stops while something is removed, and starts again after. The Trash is emptied by `fileops`; `TrashNews` then asks for new numbers.
 

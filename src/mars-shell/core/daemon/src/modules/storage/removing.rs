@@ -3,7 +3,9 @@ use std::future;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::task::JoinHandle;
 
+use super::app_downloads::{self, Outcome, Why};
 use super::counting::{Removable, Row};
 use super::taking::{Asked, Taken};
 use crate::module::Ctx;
@@ -18,7 +20,7 @@ enum State {
     Removing,
     CountedAgain,
     Stayed { of_others: u64, failed: u64 },
-    Failed,
+    Failed(Why),
 }
 
 struct Job {
@@ -30,17 +32,42 @@ struct Job {
 pub(super) struct Ended {
     pub(super) row: Row,
     pub(super) taken: Option<Taken>,
+    pub(super) is_as_it_was: bool,
+}
+
+struct AtWork {
+    row: Row,
+    call: Call,
 }
 
 pub(super) struct Removing {
     ctx: Ctx,
     jobs: VecDeque<Job>,
-    running: Option<Call>,
+    running: Option<AtWork>,
+    asking_root: Option<JoinHandle<Outcome>>,
 }
 
 impl State {
+    fn after(taken: &Taken) -> State {
+        if taken.left.is_nothing() {
+            return State::CountedAgain;
+        }
+        State::Stayed {
+            of_others: taken.left.of_others,
+            failed: taken.left.failed,
+        }
+    }
+
     fn is_over(self) -> bool {
         !matches!(self, State::Waiting | State::Removing)
+    }
+}
+
+impl Drop for Removing {
+    fn drop(&mut self) {
+        if let Some(asking) = &self.asking_root {
+            asking.abort();
+        }
     }
 }
 
@@ -53,7 +80,9 @@ impl Job {
             State::Stayed { of_others, failed } => {
                 json!({"id": id, "state": "stayed", "of_others": of_others, "failed": failed})
             }
-            State::Failed => json!({"id": id, "state": "failed"}),
+            State::Failed(why) => {
+                json!({"id": id, "state": "failed", "why": why.as_str()})
+            }
         }
     }
 }
@@ -65,12 +94,17 @@ impl Removing {
             ctx,
             jobs: VecDeque::new(),
             running: None,
+            asking_root: None,
         }
     }
 
     #[must_use]
     pub(super) fn is_busy(&self) -> bool {
-        self.jobs.iter().any(|job| !job.state.is_over())
+        let ours = self
+            .jobs
+            .iter()
+            .filter(|job| job.row.is_removed_by_storage());
+        ours.into_iter().any(|job| !job.state.is_over())
     }
 
     pub(super) fn add(&mut self, row: Row, seen: Vec<Removable>) {
@@ -82,11 +116,13 @@ impl Removing {
             return;
         }
         self.jobs.retain(|job| job.row != row);
-        self.jobs.push_back(Job {
-            row,
-            seen,
-            state: State::Waiting,
-        });
+        let state = if row.is_removed_by_root() {
+            self.asking_root = Some(tokio::spawn(app_downloads::cleared()));
+            State::Removing
+        } else {
+            State::Waiting
+        };
+        self.jobs.push_back(Job { row, seen, state });
         self.start_the_next();
         self.publish();
     }
@@ -100,40 +136,43 @@ impl Removing {
     }
 
     pub(super) async fn next(&mut self) -> Ended {
-        let reply = match self.running.as_mut() {
-            Some(call) => call.next().await,
-            None => future::pending().await,
-        };
-        let taken = match reply {
-            Reply::Done(taken) => serde_json::from_value::<Taken>(taken).ok(),
-            Reply::Failed(failure) => {
-                log::warn!("storage: removing failed: {}", failure.msg);
-                None
+        tokio::select! {
+            ended = next_of_ours(self.running.as_mut()) => {
+                self.running = None;
+                let state = ended.taken.as_ref().map_or(State::Failed(Why::Unknown), State::after);
+                self.ended(ended, Some(state))
             }
-            Reply::Note(_) | Reply::Gone => None,
-        };
-        self.running = None;
-        self.ended(taken)
+            outcome = next_of_root(self.asking_root.as_mut()) => {
+                self.asking_root = None;
+                let state = match outcome {
+                    Outcome::Cleared { .. } => Some(State::CountedAgain),
+                    Outcome::NotAllowed => None,
+                    Outcome::Refused(why) => Some(State::Failed(why)),
+                };
+                let freed_some = matches!(outcome, Outcome::Cleared { freed } if freed > 0);
+                let taken = freed_some.then(Taken::everything);
+                let ended = Ended {
+                    row: Row::AppDownloads,
+                    taken,
+                    is_as_it_was: outcome == Outcome::NotAllowed,
+                };
+                self.ended(ended, state)
+            }
+        }
     }
 
-    fn ended(&mut self, taken: Option<Taken>) -> Ended {
-        let job = self.jobs.iter_mut();
-        let mut job = job.filter(|job| job.state == State::Removing);
-        let job = job
-            .next()
-            .expect("a helper runs only for a row being removed");
-        job.state = match &taken {
-            Some(taken) if taken.left.is_nothing() => State::CountedAgain,
-            Some(taken) => State::Stayed {
-                of_others: taken.left.of_others,
-                failed: taken.left.failed,
-            },
-            None => State::Failed,
-        };
-        let row = job.row;
+    fn ended(&mut self, ended: Ended, state: Option<State>) -> Ended {
+        match state {
+            Some(state) => {
+                for job in self.jobs.iter_mut().filter(|job| job.row == ended.row) {
+                    job.state = state;
+                }
+            }
+            None => self.jobs.retain(|job| job.row != ended.row),
+        }
         self.start_the_next();
         self.publish();
-        Ended { row, taken }
+        ended
     }
 
     fn start_the_next(&mut self) {
@@ -151,11 +190,11 @@ impl Removing {
             match started {
                 Ok(call) => {
                     job.state = State::Removing;
-                    self.running = Some(call);
+                    self.running = Some(AtWork { row: job.row, call });
                 }
                 Err(error) => {
                     log::warn!("storage: removing didn't start: {error}");
-                    job.state = State::Failed;
+                    job.state = State::Failed(Why::Unknown);
                 }
             }
         }
@@ -173,4 +212,30 @@ impl Removing {
         let jobs = self.jobs.iter().map(Job::on_the_wire).collect();
         self.ctx.list(REMOVING, jobs);
     }
+}
+
+async fn next_of_ours(running: Option<&mut AtWork>) -> Ended {
+    let Some(AtWork { row, call }) = running else {
+        return future::pending().await;
+    };
+    let taken = match call.next().await {
+        Reply::Done(taken) => serde_json::from_value::<Taken>(taken).ok(),
+        Reply::Failed(failure) => {
+            log::warn!("storage: removing failed: {}", failure.msg);
+            None
+        }
+        Reply::Note(_) | Reply::Gone => None,
+    };
+    Ended {
+        row: *row,
+        taken,
+        is_as_it_was: false,
+    }
+}
+
+async fn next_of_root(asking: Option<&mut JoinHandle<Outcome>>) -> Outcome {
+    let Some(asking) = asking else {
+        return future::pending().await;
+    };
+    asking.await.unwrap_or(Outcome::Refused(Why::Unknown))
 }

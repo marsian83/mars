@@ -38,6 +38,11 @@ impl Removable {
             project,
         })
     }
+
+    #[must_use]
+    pub(super) fn project(&self) -> Option<&Path> {
+        self.project.as_deref()
+    }
 }
 
 #[derive(Clone, Debug)]

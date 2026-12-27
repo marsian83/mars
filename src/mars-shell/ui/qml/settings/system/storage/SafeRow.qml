@@ -21,7 +21,7 @@ SettingsRow {
     objectName: "storage." + key
     size: "tall"
     title: words.title(told)
-    sub: stayed !== "" ? stayed : allInUse ? words.inUse(told) : nothingToFree ? words.nothingToFree : partKept ? words.whyKept(told) : more !== "" ? more : words.sub(told)
+    sub: stayed !== "" ? stayed : allInUse ? words.inUse(told) : nothingToFree ? words.whyNothing(told) : partKept ? words.whyKept(told) : more !== "" ? more : words.sub(told)
     subError: stayed !== ""
     subLines: 2
     subNum: true
@@ -43,7 +43,7 @@ SettingsRow {
             objectName: row.objectName + ".remove"
             width: pillWidth
             squared: true
-            label: row.key === "trash" ? "Empty…" : "Remove"
+            label: row.key === "trash" ? "Empty…" : row.told.asks_first ? "Remove…" : "Remove"
             spoken: row.key === "trash" ? "Empty the Trash" : `Remove ${row.title}`
             busy: row.removal.busy(row.key)
             blocked: row.counted && !row.facts.disk?.counting ? "" : "Still counting"

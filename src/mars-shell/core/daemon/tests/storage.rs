@@ -370,6 +370,129 @@ fn a_row_is_removed_and_leaves_the_page() {
     });
 }
 
+const DOWNLOADED: &str = "var/cache/pacman/pkg/alice-2-1-any.pkg.tar.zst";
+
+fn with_a_download(name: &str, pkexec: &str) -> World {
+    let world = World::new(name);
+    let download = world.root.join(DOWNLOADED);
+    fs::create_dir_all(download.parent().unwrap()).unwrap();
+    fs::write(&download, vec![b'x'; 5_000_000]).unwrap();
+    fs::create_dir_all(world.root.join("var/lib/pacman/local/bob-1-1")).unwrap();
+    fs::create_dir_all(world.root.join("bin")).unwrap();
+    logging_script(&world.root.join("bin"), "pkexec", pkexec);
+    world
+}
+
+fn safe_downloads(rows: &Value) -> Option<u64> {
+    let mut rows = rows.as_array().into_iter().flatten();
+    rows.find(|row| row["id"] == "app_downloads")?["safe_bytes"].as_u64()
+}
+
+#[test]
+fn app_downloads_go_by_the_root_helper_alone() {
+    let world = with_a_download("app-downloads", "");
+    let download = world.root.join(DOWNLOADED);
+    let answers = format!(
+        "rm {}\necho '{{\"started\": true}}'\necho '{{\"done\": {{\"freed\": 5}}}}'",
+        download.display()
+    );
+    logging_script(&world.root.join("bin"), "pkexec", &answers);
+    let core = world.core();
+    let seen = counted(&core);
+    assert!(safe_downloads(&seen[1]).is_some_and(|bytes| bytes >= 5_000_000));
+    let mut client = core.client(Role::Ui);
+    client
+        .sub(&["storage.disk", "storage.rows"])
+        .unwrap()
+        .unwrap();
+    let asked = json!({"row": "app_downloads", "path": "/etc"});
+    eventually(A_COUNT_ENDS_WITHIN, || {
+        client
+            .call("storage.remove", asked.clone())
+            .unwrap()
+            .is_ok()
+    });
+    eventually(A_COUNT_ENDS_WITHIN, || !download.exists());
+    eventually(A_COUNT_ENDS_WITHIN, || {
+        safe_downloads(&snap(&core.socket(), "storage.rows")).is_none()
+    });
+    assert_eq!(
+        common::calls(&world.root.join("bin"))
+            .iter()
+            .filter(|call| call.starts_with("pkexec"))
+            .collect::<Vec<_>>(),
+        ["pkexec /usr/lib/mars/root/store-helper clear-downloads"]
+    );
+}
+
+#[test]
+fn a_password_nobody_types_leaves_the_row_and_says_nothing_and_a_refusal_says_why() {
+    let world = with_a_download("app-downloads-refused", "exit 126");
+    let core = world.core();
+    let mut client = core.client(Role::Ui);
+    let topics = ["storage.disk", "storage.rows", "storage.removing"];
+    client.sub(&topics).unwrap().unwrap();
+    let asked = json!({"row": "app_downloads"});
+    let mut ask = || {
+        eventually(A_COUNT_ENDS_WITHIN, || {
+            client
+                .call("storage.remove", asked.clone())
+                .unwrap()
+                .is_ok()
+        });
+    };
+    ask();
+    eventually(SHOWN_WITHIN, || {
+        snap(&core.socket(), "storage.removing") == json!([])
+    });
+    let busy = "echo '{\"failed\": {\"code\": \"busy\"}}'\nexit 1";
+    logging_script(&world.root.join("bin"), "pkexec", busy);
+    ask();
+    eventually(SHOWN_WITHIN, || {
+        snap(&core.socket(), "storage.removing")
+            == json!([{"id": "app_downloads", "state": "failed", "why": "busy"}])
+    });
+    assert!(world.root.join(DOWNLOADED).exists());
+}
+
+#[test]
+fn a_password_window_that_stays_open_holds_up_no_count() {
+    let world = with_a_download("app-downloads-waiting", "");
+    let answered = world.root.join("answered");
+    let waits = format!(
+        "while [ -d {} ] && [ ! -e {} ]; do sleep 0.1; done\nexit 126",
+        world.root.display(),
+        answered.display()
+    );
+    logging_script(&world.root.join("bin"), "pkexec", &waits);
+    let core = world.core();
+    counted(&core);
+    let mut client = core.client(Role::Ui);
+    let topics = ["storage.disk", "storage.rows", "storage.removing"];
+    client.sub(&topics).unwrap().unwrap();
+    let asked = json!({"row": "app_downloads"});
+    eventually(A_COUNT_ENDS_WITHIN, || {
+        client
+            .call("storage.remove", asked.clone())
+            .unwrap()
+            .is_ok()
+    });
+    client.unsub(&topics).unwrap();
+    client.sub(&topics).unwrap().unwrap();
+    eventually(A_COUNT_ENDS_WITHIN, || {
+        safe_downloads(&snap(&core.socket(), "storage.rows")).is_some()
+            && snap(&core.socket(), "storage.disk")["counting"] == false
+    });
+    assert_eq!(
+        snap(&core.socket(), "storage.removing"),
+        json!([{"id": "app_downloads", "state": "removing"}])
+    );
+    fs::write(answered, "").unwrap();
+    eventually(SHOWN_WITHIN, || {
+        snap(&core.socket(), "storage.removing") == json!([])
+    });
+}
+
 #[test]
 fn a_core_that_only_observes_removes_nothing() {
     let world = World::new("observes");

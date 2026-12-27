@@ -143,7 +143,7 @@ fn a_folder_that_only_looks_like_a_build_is_kept() {
 }
 
 #[test]
-fn builds_on_a_disk_that_never_notes_reads_are_all_named_and_asked_about() {
+fn builds_on_a_disk_that_never_notes_reads_are_asked_about() {
     let world = World::new("asks");
     let layout = world.layout();
     for number in 0..10 {
@@ -166,6 +166,7 @@ fn builds_on_a_disk_that_never_notes_reads_are_all_named_and_asked_about() {
     let found = Found {
         builds: builds.collect(),
         loose: counter.loose_files(),
+        app_downloads: None,
     };
     for never_notes in [true, false] {
         let mut report = Report::default();
@@ -177,8 +178,34 @@ fn builds_on_a_disk_that_never_notes_reads_are_all_named_and_asked_about() {
         };
         let count = report.finished(space, true);
         assert_eq!(count.asks_first(Row::OldBuilds), never_notes);
-        assert_eq!(row(&count, Row::OldBuilds).names.len(), 10);
+        assert_eq!(row(&count, Row::OldBuilds).items, 10);
     }
+}
+
+#[test]
+fn the_question_names_exactly_the_projects_whose_builds_would_go() {
+    let world = World::new("asked-names");
+    for number in 0..10 {
+        world.project(&format!("dev/tool-{number}"), 40);
+    }
+    world.project("old/app", 40);
+    world.project("older/app", 40);
+    world.project("work/app", 0);
+    world.text("work/app/Dockerfile", "FROM scratch");
+    world.aged("work/app", 40);
+    world.project("only", 40);
+    world.runs("containerd-shim", None);
+    let mut count = world.counted();
+    let names = |count: &Count| count.asked_names(Row::OldBuilds, &world.home);
+    let mut expected: Vec<String> = (0..10).map(|number| format!("tool-{number}")).collect();
+    expected.extend(["only", "~/old/app", "~/older/app"].map(String::from));
+    expected.sort();
+    assert_eq!(names(&count), expected);
+    assert_eq!(count.removable[Row::OldBuilds.id()].len(), expected.len());
+    let builds = count.removable.get_mut(Row::OldBuilds.id()).unwrap();
+    builds.retain(|build| !build.folder.starts_with(world.home.join("older")));
+    assert!(names(&count).contains(&"~/old/app".to_string()));
+    assert_eq!(row(&count, Row::OldBuilds).used_by, ["app"]);
 }
 
 #[test]
@@ -214,6 +241,7 @@ fn a_build_in_a_project_somebody_works_in_is_in_use() {
     let old = row(&last, Row::OldBuilds);
     assert_eq!((megabytes(old.bytes), old.safe_bytes), (3, 0));
     assert_eq!(old.used_by, ["work"]);
+    assert_eq!(last.removable[Row::OldBuilds.id()], []);
 }
 
 #[test]

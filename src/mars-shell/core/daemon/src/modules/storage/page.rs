@@ -75,16 +75,20 @@ impl Page {
     pub(super) fn removes(&mut self, args: &Value) -> Result<Value, CmdError> {
         self.ctx.acting()?;
         let id = args::filled_text(args, "row")?;
-        let row = Row::named(id).filter(|row| row.is_removed_by_storage());
+        let row =
+            Row::named(id).filter(|row| row.is_removed_by_storage() || row.is_removed_by_root());
         let row = row.ok_or_else(|| CmdError::bad_request(format!("{id} isn't removed here")))?;
         let whole = self.shown.as_ref().filter(|shown| shown.count.is_done);
-        let seen = whole.and_then(|shown| shown.count.removable.get(id));
-        let seen = seen.ok_or_else(|| CmdError::unavailable("Still counting".to_string()))?;
-        if whole.is_some_and(|shown| lacks_a_yes(&shown.count, row, args)) {
-            let words = format!("{id} goes only after a question ({CONFIRMED})");
-            return Err(CmdError::bad_request(words));
+        let whole = whole.ok_or_else(|| CmdError::unavailable("Still counting".to_string()))?;
+        if !whole.count.has_something_safe(row) {
+            return Err(CmdError::unavailable("Nothing to remove here".to_string()));
         }
-        self.removing.add(row, seen.clone());
+        if lacks_a_yes(&whole.count, row, args) {
+            let words = "This changed while the question was open. Try again.";
+            return Err(CmdError::unavailable(words.to_string()));
+        }
+        let seen = whole.count.removable.get(id).cloned().unwrap_or_default();
+        self.removing.add(row, seen);
         if self.removing.is_busy() {
             self.stop_counting();
         }
@@ -164,11 +168,19 @@ impl Page {
         self.shown.as_ref().is_some_and(|shown| shown.count.is_done)
     }
 
-    fn took(&mut self, Ended { row, taken }: Ended) {
+    fn took(&mut self, ended: Ended) {
+        let Ended {
+            row,
+            taken,
+            is_as_it_was,
+        } = ended;
         let is_clean = taken.is_some_and(|taken| taken.took_everything());
         if let Some(shown) = self.shown.as_mut().filter(|_| is_clean) {
             shown.count.is_rid_of(row, DiskSpace::of(&xdg::home()).ok());
             self.publish();
+        }
+        if self.is_open && is_as_it_was {
+            return;
         }
         if self.is_open {
             self.count_quietly();
@@ -274,8 +286,8 @@ impl Page {
 }
 
 fn lacks_a_yes(count: &Count, row: Row, args: &Value) -> bool {
-    let is_confirmed = args.get(CONFIRMED).and_then(Value::as_bool) == Some(true);
-    count.asks_first(row) && !is_confirmed
+    let agreed = args.get(CONFIRMED).and_then(Value::as_str);
+    count.asks_first(row) && agreed != Some(count.asked_about(row).as_str())
 }
 
 async fn next_reply(counting: Option<&mut Call>) -> Reply {
@@ -332,7 +344,9 @@ fn on_the_wire(count: &Count, row: Row, kind: Kind, before: Option<u64>) -> Opti
             "items": counted.items,
             "names": counted.names,
             "asks_first": counted.asks_first,
-            "removable": row.is_removed_by_storage(),
+            "asked_about": counted.asks_first.then(|| count.asked_about(row)),
+            "asked_names": counted.asks_first.then(|| count.asked_names(row, &xdg::home())),
+            "removable": row.is_removed_by_storage() || row.is_removed_by_root(),
         })
     })
 }
@@ -341,6 +355,7 @@ fn on_the_wire(count: &Count, row: Row, kind: Kind, before: Option<u64>) -> Opti
 mod tests {
     use std::collections::BTreeMap;
 
+    use super::super::counting::Removable;
     use super::*;
 
     const GB: u64 = 1_000_000_000;
@@ -366,13 +381,20 @@ mod tests {
         assert!(!lacks_a_yes(&count, Row::Shaders, &json!({})));
         for no in [
             json!({}),
-            json!({"confirmed": false}),
+            json!({"confirmed": true}),
             json!({"confirmed": "yes"}),
         ] {
             assert!(lacks_a_yes(&count, Row::OldBuilds, &no), "{no}");
         }
-        let yes = json!({"confirmed": true});
+        let yes = json!({"confirmed": count.asked_about(Row::OldBuilds)});
         assert!(!lacks_a_yes(&count, Row::OldBuilds, &yes));
+        for folder in [std::env::temp_dir(), "/".into()] {
+            let yes = json!({"confirmed": count.asked_about(Row::OldBuilds)});
+            let another = Removable::seen(&folder, None).unwrap();
+            let builds = Row::OldBuilds.id().to_string();
+            count.removable.insert(builds, vec![another]);
+            assert!(lacks_a_yes(&count, Row::OldBuilds, &yes), "{folder:?}");
+        }
     }
 
     #[test]

@@ -1887,21 +1887,22 @@ safe: modules/storage/CONTEXT.md.
   [[ID, bytes]]}|null}`, bytes and seconds. `used` is total - free. `safe_bytes` is what removing all safe rows would free now, or less when `may_free_less` (btrfs).
   `{counting: true}` alone before the first numbers, `{failed: true}` when the count couldn't be made. `grew` only after a count, when the disk filled by a lot since an earlier one.
 - List `storage.rows [{id, kind: "safe"|"look"|"big"|"rest", bytes, safe_bytes, known: "now"|"before"|"not_yet", used_by: [s],
-  items: n, names: [s], asks_first: bool, removable: bool, folder?: path}]`, only rows of 1 MB or more (what is smaller is in `rest`), the biggest of each kind first (safe rows by `safe_bytes`), `not_yet` last. `names`: the 3 biggest
-  things of `project_downloads`, `coding_tools` and `ai_models`, all of `old_builds` (40 at most), and what is known to be in `rest`. `folder` is what Files opens. The rows come before the `storage.disk` they belong to. When all are `now` their `bytes` add up to `used`. `before`: the last count's
+  items: n, names: [s], asks_first: bool, asked_about: s|null, asked_names: [s]|null, removable: bool, folder?: path}]`, only rows of 1 MB or more (what is smaller is in `rest`), the biggest of each kind first (safe rows by `safe_bytes`), `not_yet` last. `names`: the 3 biggest
+  things of `project_downloads`, `coding_tools` and `ai_models`, and what is known to be in `rest`. `folder` is what Files opens. The rows come before the `storage.disk` they belong to. When all are `now` their `bytes` add up to `used`. `before`: the last count's
   number, until this count has its own. While `counting`, `safe_bytes` doesn't know yet which files programs have open: act on it only after. `safe_bytes` is less than `bytes` where a program uses a part (`used_by`), or
-  files are shared with something that stays. `removable`: `storage.remove` takes the row. `asks_first`: only with `confirmed`, as the disk doesn't note when files are read, so nobody knows whether an old build is still run.
+  files are shared with something that stays. `removable`: `storage.remove` takes the row. `asks_first`: only with `confirmed: asked_about`, as the disk doesn't note when files are read, so nobody knows whether an old build is still run. `asked_names`: every project that would lose its build, a name that isn't the only one of its kind as `~/PATH`.
 - State `storage.drive {parts: [{kind: "start_up"|"windows"|"mars"|"other"|"unused", bytes}], health: {state: "good"|"may_be_failing"|"failing",
   worn?: percent, errors?: n}|null}`: the drive home is on, read each time somebody starts to follow it. `parts` only when Windows is on that drive too.
   `health` null when the drive says nothing about it.
 - List `storage.inside/ID [{id, name, bytes, at?: s, path?, on_another_drive?: b}]`: the 8 biggest things of a row, by size; for `look` rows up to 100. `at` is when a
   game was last played or a file last changed. `on_another_drive`: a game that isn't in the row's sum.
-- `storage.remove {row, confirmed?: true}` *acts* → `{}`: removes what is safe in that row, for `old_builds`, `project_downloads`, `shaders`, `browser_caches`
+- `storage.remove {row, confirmed?: asked_about}` *acts* → `{}`: removes what is safe in that row, for `old_builds`, `project_downloads`, `shaders`, `browser_caches`
   and `compiler_cache`. Only folders the last whole count saw, and only if the rule still holds now. No path is taken from the caller.
-  `bad_request`: another row (the Trash goes through `fileops.purge`). `unavailable`: no whole count yet. Rows asked for meanwhile wait their turn, and the
-  work goes on when the page closes.
-- List `storage.removing [{id: ID, state: "waiting"|"removing"|"stayed"|"failed", of_others?: n, failed?: n}]`: `removing` until the numbers are new.
-  `stayed`: that many files belong to someone else or couldn't be removed. `stayed` and `failed` go when the page closes or the row is removed again.
+  `bad_request`: another row (the Trash goes through `fileops.purge`). `unavailable`: no whole count yet, nothing safe in the row, or `confirmed` isn't what the row's `asked_about` says now: it stands for the folders the question was about. Rows asked for meanwhile wait their turn, and the
+  work goes on when the page closes. `app_downloads` too, by the Store's root helper: polkit asks for the password, and it doesn't wait in the row of
+  the others or hold up a count. A password nobody typed just ends it.
+- List `storage.removing [{id: ID, state: "waiting"|"removing"|"stayed"|"failed", of_others?: n, failed?: n, why?: "busy"|"needs_repair"|"not_trusted"|"unknown"}]`: `removing` until the numbers are new.
+  `stayed`: that many files belong to someone else or couldn't be removed. `why` comes with `failed`: software is being installed, a job of the Store or an update was cut off, or others can change the downloads' folder. `stayed` and `failed` go when the page closes or the row is removed again.
 
 The warnings. The rules are in modules/storage/CONTEXT.md. In short: a disk nearly full (`notify.post`, key
 `storage-full:ID`; withdrawn once there is clear room again or the disk is gone) and
