@@ -95,7 +95,8 @@ them. The surface is listed in README.md; this file holds what the types don't s
   decides whether it counts as "asked" (opened by you); stopping it ends it for all.
 - `Bus::start` takes the name with replacement allowed: one daemon per service, a new one
   takes the name and the one that had it exits (a unit starting while a hand-started one
-  runs, a restart that overlaps).
+  runs, a restart that overlaps). It listens for losing the name before it asks for it, or
+  a name taken at once would leave two daemons on one account.
 - `Inbox::list_replies` asks the store for one more than `limit`: that says whether older
   replies are held; if not, the page reaches the first reply and the parent goes first.
 - `Inbox::react` sends an empty emoji when the store already holds that emoji (ignoring the

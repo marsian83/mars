@@ -137,10 +137,6 @@ impl Runner {
         self.follow_the_desktop().await;
         self.center_shown = shown_rx.borrow().contains(CENTER_SURFACE);
         self.center.set_panel_open(self.center_shown);
-        let mut name_lost = zbus::fdo::DBusProxy::new(&self.bus.conn)
-            .await?
-            .receive_name_lost()
-            .await?;
         self.list_the_chosen();
         self.publish();
         self.set_alarm()?;
@@ -174,7 +170,7 @@ impl Runner {
                     self.follow_the_desktop().await;
                 }
                 Some(hooked) = self.hook_answers.recv() => self.hook_answered(hooked).await,
-                Some(signal) = name_lost.next() => self.name_lost(&signal),
+                Some(signal) = self.bus.name_lost.next() => self.name_lost(&signal),
                 () = self.writer.one_is_written() => continue,
             }
             let wall = self.wall_time();

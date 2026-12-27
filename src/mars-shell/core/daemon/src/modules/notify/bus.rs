@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use tokio::sync::{mpsc, oneshot};
-use zbus::fdo::RequestNameFlags;
+use zbus::fdo::{DBusProxy, NameLostStream, RequestNameFlags};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedValue, Value};
 
@@ -128,6 +128,7 @@ pub(super) struct Bus {
     pub conn: zbus::Connection,
     pub calls: mpsc::UnboundedReceiver<Request>,
     pub name: &'static str,
+    pub name_lost: NameLostStream,
     pub owned: bool,
 }
 
@@ -151,6 +152,7 @@ pub(super) async fn start(serving: Serving) -> zbus::Result<Bus> {
     } else {
         (DEV_NAME, RequestNameFlags::DoNotQueue.into())
     };
+    let name_lost = DBusProxy::new(&conn).await?.receive_name_lost().await?;
     let reply = conn.request_name_with_flags(name, flags).await;
     let owned = matches!(
         reply,
@@ -163,6 +165,7 @@ pub(super) async fn start(serving: Serving) -> zbus::Result<Bus> {
         conn,
         calls,
         name,
+        name_lost,
         owned,
     })
 }

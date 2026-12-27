@@ -65,11 +65,11 @@ impl Bus {
         let flags = RequestNameFlags::AllowReplacement
             | RequestNameFlags::ReplaceExisting
             | RequestNameFlags::DoNotQueue;
+        let dbus = fdo::DBusProxy::new(&connection).await?;
+        let mut lost = dbus.receive_name_lost().await?;
         connection
             .request_name_with_flags(name.as_str(), flags)
             .await?;
-        let dbus = fdo::DBusProxy::new(&connection).await?;
-        let mut lost = dbus.receive_name_lost().await?;
         tokio::spawn(async move {
             while let Some(signal) = lost.next().await {
                 if signal.args().is_ok_and(|args| args.name.as_str() == name) {

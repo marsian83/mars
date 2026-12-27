@@ -32,7 +32,8 @@ is what lets `tests.rs` drive the timing with made-up instants. The same goes fo
     compositor locked, and whose they are, newest first, each once. Never what they say, and none
     in a quiet time. A replaced
     note counts once, one its app closes stops counting, and unlocking starts over.
-  - `server` is `starting`, `owned` or `lost` (another server took the name).
+  - `server` is `starting`, `owned` or `lost` (another server took the name, listened for from
+    before core asks for it).
 - `notify.apps`: who sent something in the last 7 days or has a choice, busiest first: `{id, name,
   icon, count, level, until, sound, stays, in_quiet}`. Made only while someone follows it, and never
   emptied when they leave: until its first publish it is `ready: false`, which is how the page knows
