@@ -236,6 +236,9 @@ active focus in a window that never gets the keyboard.
 
 ## Process (main.cpp)
 
+- `QSG_RHI_DISABLE_DISK_CACHE`: Qt's own pipeline cache is off. `~QQuickWindow` writes it with an
+  fdatasync while the GUI thread waits, so on a busy disk each panel that closed froze the shell for
+  up to 2 s. The driver keeps its own shader cache; opening is no slower without Qt's.
 - One ui per profile: an flock'd `ui.pid` in core's directory; the lock goes with the process, so
   no stale file keeps a new one out. `--app settings` is the Settings window as a process of its
   own (core starts it, `--socket` its own): its lock is `settings.pid` beside the socket, it loads
