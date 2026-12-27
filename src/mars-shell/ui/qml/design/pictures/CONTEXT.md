@@ -41,7 +41,7 @@
   starts; another subject's picture is there at once. An `intro` (AVIF) plays in place of the
   still. Qt ignores AVIF's play-once count and would loop it, so it is stopped on its last frame, and
   it stays there: the still is the same frame, but swapping to it shows a change in sharpness. The
-  decoder goes when the picture is off screen and no longer asked for. Reduced motion: no intro.
+  decoder goes when the picture is off screen and no longer asked for. Reduce motion: no intro.
   With `replays` the intro plays each time the picture comes on screen, from the first frame, and off
   screen only the still is held; an intro that arrives while the still is showing waits for the next
   time.

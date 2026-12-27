@@ -22,6 +22,7 @@ step() {
 step "context file sizes" tools/contextsize.sh
 step "no comments" python3 -I tools/nocomments.py
 step "settings index" python3 -I tools/settingsindex.py
+step "motion rules" python3 -I tools/motionrules.py
 step "vpn helper" python3 -I tools/vpnhelpercheck.py
 step "dev only" python3 -I tools/devonlycheck.py
 step "extension ui" bash -c 'python3 -I -m unittest discover -q -s tools -p extensioncheck_test.py && python3 -I tools/extensioncheck.py'

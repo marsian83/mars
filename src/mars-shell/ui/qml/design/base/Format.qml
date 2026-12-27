@@ -400,4 +400,10 @@ QtObject {
         const did = entry.camera ? "Used your camera" : entry.microphone ? "Used your microphone" : entry.picture ? "Took a picture of your screen" : "Used your screen"
         return `${did}${inBrowser(entry)} · ${since(entry.at * 1000)}`
     }
+
+    function wallpaperStays(wallpaper: var): string {
+        if (Tokens.reducedMotion)
+            return "Reduce motion keeps the wallpaper still"
+        return Tokens.depthMapUrl(wallpaper).toString() === "" ? "This wallpaper has no depth to move" : ""
+    }
 }

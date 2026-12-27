@@ -254,18 +254,22 @@ Where feels.json's `means` and a rule here disagree, `means` wins and this file 
 - Text on glass stays at full role strength; never fade text below `tertiaryAlpha` to look
   quiet.
 
-## 10. Reduced motion
+## 10. Reduce motion
 
-One switch, `Tokens.reducedMotion`, read only by design components, never checked in a panel
-(`qml/design/CONTEXT.md`, "Reduced motion"):
-- Arrivals and leaves become `FADE` only (no scale, no lift, no fly home).
-- Slides (`Pages`, `SlideStack`, `Reveal`) become crossfades; `Grow` still glides (it prevents a
-  jump) but without overshoot.
-- Overshooting feels (`SNAP`, `POP`, `WOBBLE`, `STRETCH`, `ENTER`, `UNFOLD`, `ARRIVE`) drop to
-  their damping-1 cousins; stagger collapses to all at once.
-- What the finger does stays 1:1. Spinners keep turning (they are status). The `Marquee` stops
-  and elides.
-- Never "no feedback": press fills, tints and fades stay.
+One switch, `Tokens.reducedMotion`, read only by design components, never in a panel
+(`qml/design/CONTEXT.md`, "Reduce motion"). `tools/check` fails on a panel that reads it, and on a raw
+animation or an endless loop in a file that never asks it (a second one in a file that does is yours
+to see, as is a panel's repeating `Timer`).
+- Arrivals and leaves become `FADE` only (no scale, no lift, no fly home). So do slides (`Pages`,
+  `SlideStack`), room opening (`Reveal`, `Grow`) and what covers the screen (`CoverPose`).
+- Every other `Spring` is at its place on the next frame. Mark one `essential` when it isn't
+  movement (progress, a tint, an opacity on another feel) or when something hides or destroys
+  itself as it ends. A forgotten mark shows as a cut, never as movement.
+- What the finger does stays 1:1; let go, nothing passes its place.
+- Loops that say something is happening go on (spinners, progress, the caret); those that decorate
+  stop (`OnScreen.decorates`). The `Marquee` stops and elides.
+- Never "no feedback": press fills, tints and fades stay, and where the movement was the message a
+  still mark says it (`Shake`'s red edge).
 
 ## 11. Worst-case content
 
@@ -313,4 +317,4 @@ Before calling a ui change done:
 12. Press, hover, focus, disabled and pending states all present and from tokens.
 13. Text through `Txt` roles, colours through `Theme`, sizes and spaces through `Tokens`.
 14. Worst case tried: long, unbreakable, empty, one, thousands, non-Latin, emoji, missing.
-15. Reduced motion handled in the design component, not the panel.
+15. Reduce motion handled in the design component, not the panel.

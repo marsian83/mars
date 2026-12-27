@@ -43,7 +43,7 @@ the Settings preview shows the same card. `following` gates the topics only an o
 - Whether the lyrics are open is the pref `media.lyrics_open` (`ui.pref.set`). They show only while the song has lyrics.
 - The button at the transport's left turns the music wallpaper on and off
   (`media.music_wallpaper`, core's media CONTEXT.md). It works only when the wallpaper has a depth
-  map and motion isn't reduced, as the wallpaper moves only then. Turning it on shows the power
+  map and Reduce motion is off, as the wallpaper moves only then. Turning it on shows the power
   note under the transport (about the battery when `power.battery.present`, about power use otherwise) (`InlineConfirm`) until "Don't show again" sets the pref
   `media.music_wallpaper_note_hidden`.
 - `media.now.hidden` is a source a browser plays beyond what its player describes:

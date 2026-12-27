@@ -121,7 +121,7 @@ qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/setti
 `CommandDemo` plays a command in a small terminal: types `sample.command` a letter at a time, then
 shows `prints` (lines of tinted spans) and a new prompt. It takes the room of the finished text from
 the start, so nothing below it moves, plays once each time it is shown, and is finished at once
-under reduced motion.
+with Reduce motion on.
 `ShortcutDemo.inputs: false` drops the keys and touchpad and lets the stage fill the demo's box (an explainer's demo is one: `binding: ({ combos: [], demo: "shake" })`)
 (the Welcome's key pages): the scene lays out at that size, so a wide box is a wide desktop.
 `DemoStage` loads the wallpaper only while on screen (`OnScreen.shown`): pages hold many demos.
@@ -206,7 +206,7 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
   accent copies of the outline grow `lookRingReach` px past its longer side and fade, one every
   `lookRingGapMs`, each over `lookRingMs`. A fixed loop nobody touches, so it runs on Animators
   (render thread) with an ease-out on the scale, only while shown and on screen; it fades out
-  through `Fade` when the look ends instead of stopping mid-ring. Reduced motion: one still ring
+  through `Fade` when the look ends instead of stopping mid-ring. Reduce motion: one still ring
   halfway out.
 - `TurningGlyph`: a glyph turning once per `spinMs` (the `Spinner`'s turn) while `turning`; it
   finishes its turn when stopped, so it always comes to rest upright. It draws with QtRendering while it
@@ -440,7 +440,7 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
   that hover and press don't change. `lit` (the key's character typed) never sinks: keys are
   typed hundreds of times, so only the fill shows it.
 - The press sinks on `PRESS` (Nudge) only while the pointer or finger is still on the key:
-  sliding off lifts it and a release there does nothing. Reduced motion keeps the fill, not the
+  sliding off lifts it and a release there does nothing. Reduce motion keeps the fill, not the
   sink.
 - `held` is a long press, only on a key with a Second function, after the platform's
   press-and-hold time (the same as every other `TapHandler` long press here); then no
@@ -521,7 +521,7 @@ Made for Settings > Activity; any page showing levels or a table of rows can opt
 - `Planet` is the Welcome's globe: a shader over the whole card, the dome rising from below
   (`planetDomeShare` of the width as its radius). The two maps load only while `live` (and
   while it fades out), from the folder the owner gives. It turns westward once per
-  `planetTurnMs` on a `UniformAnimator`, only while on screen and not under reduced motion.
+  `planetTurnMs` on a `UniformAnimator`, only while on screen and Reduce motion is off.
   A drag on the dome turns it 1:1 (the angle is the drag over the radius); letting go carries the
   hand's speed of the last `planetSpeedMs`, capped at `planetFastestTurn`, and `COAST` slows it
   to rest. `turn` (the animator's) and `spin` (the hand's) add up in the shader, so neither

@@ -36,7 +36,7 @@ Glass {
             anchors.fill: parent
             folder: Catalog.dataFolder + "welcome/"
             live: card.hello
-            turning: !Host.softwareRendering && !Tokens.reducedMotion
+            turning: !Host.softwareRendering
         }
     ]
 

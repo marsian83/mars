@@ -118,13 +118,13 @@ plain scroll pans a zoomed picture and otherwise passes on).
 
 `Expand` fills the content area (the sidebar is outside it and never moves) and opens an
 `ExpandPage` out of a source item on one Spring `at` (0 the source, 1 open): FIT out, LEAVE
-back, FADE as a crossfade under reduced motion. Every look is a function of `at`, so `open()`
+back, FADE as a crossfade with Reduce motion on. Every look is a function of `at`, so `open()`
 or `stepBack()` mid-move turns it with its speed. The caller calls `prepare(item, parts, corner)`
 on press (the page is made then, laid out at full size, hidden) and `open()` on release; the
 motion starts on the frame after, so rects are measured once layouts are polished. A press that
 never opens is dropped by `stepBack()`, which is also what Escape and the page's Back call.
 With no source item (the page was asked for from outside the window, or its row has gone since) it
-crossfades, as under reduced motion (`fades`).
+crossfades, as with Reduce motion on (`fades`).
 - The page is one layer the size of the area, drawn through `expand.frag`: only the box,
   corner, the page's shift (from the source's y and `sideShare` of its x) and the ghost's size
   and opacity change per frame, all of them uniforms, so the layer is drawn once per move and
@@ -148,7 +148,7 @@ crossfades, as under reduced motion (`fades`).
   ghost, its page item in the page.
 - A page part's companion (the caption under the Store's button) doesn't fly and would be
   crossed by the flying part: the page holds it back until it has landed (`AppPage.rested`
-  into `AppHeader.landed`) and fades it in on `FADE`; under reduced motion it just shows.
+  into `AppHeader.landed`) and fades it in on `FADE`; with Reduce motion on it just shows.
 - The ghost is the source grabbed once (`live: false`) without its flying parts, a second
   texture of the same shader, scaled uniformly to the box's width, so the mask rounds it too;
   gone by `ghostGoneAt`. The view behind fades out by `behindGoneAt`; no blur, no scrim.
@@ -217,7 +217,7 @@ zooms 1 + 2.2 x |offset| per axis) and `back`, how far it has stepped back (0 th
 larger runs out of the shader's 32 layers and tears): above 0 near things spread out from the
 centre, as if the picture came toward you; below 0 they draw in, as if it fell away. A negative
 push reads past the picture's edges, where the shader mirrors it. `moves` is the one gate (a map whose verdict is `ready`,
-`Tokens.depthMapUrl`, and reduced motion off). At rest offset and back are exactly 0 (`plain`),
+`Tokens.depthMapUrl`, and Reduce motion off). At rest offset and back are exactly 0 (`plain`),
 or `Parallax.restDepth`, and nothing redraws.
 - Each picture decodes its own map (`depthMapSource`, set with its source). A picture swaps its
   map, and switches the depth effect on or off, only while its pose is `plain` (or the picture

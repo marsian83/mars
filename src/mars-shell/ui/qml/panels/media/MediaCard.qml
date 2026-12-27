@@ -20,8 +20,8 @@ Glass {
     readonly property string powerNoteText: batteryTopic.data.present === true
         ? "Just for fun: it keeps the screen busy, so your battery drains faster."
         : "Just for fun: it keeps the screen busy, so it uses more power."
-    readonly property bool wallpaperHasDepth: !Tokens.reducedMotion && Tokens.depthMapUrl(wallpaperTopic.data).toString() !== ""
-    readonly property bool canMoveWallpaper: wallpaperMoves || (wallpaperHasDepth && hasTrack && !hidden && now.status !== "Stopped")
+    readonly property string wallpaperStays: Format.wallpaperStays(wallpaperTopic.data)
+    readonly property bool canMoveWallpaper: wallpaperMoves || (wallpaperStays === "" && hasTrack && !hidden && now.status !== "Stopped")
     readonly property color accent: {
         const accents = now.accent ?? {}
         const picked = Theme.dark ? accents.dark : accents.light
@@ -157,7 +157,7 @@ Glass {
                 onActed: cmd => card.act(cmd)
                 canMoveWallpaper: card.canMoveWallpaper
                 wallpaperMoves: card.wallpaperMoves
-                wallpaperTip: card.wallpaperHasDepth || card.wallpaperMoves ? "Move the wallpaper to the music" : "This wallpaper has no depth to move"
+                wallpaperTip: card.wallpaperStays === "" || card.wallpaperMoves ? "Move the wallpaper to the music" : card.wallpaperStays
                 onLyricsToggled: card.toggleLyrics()
                 onWallpaperToggled: card.toggleWallpaper()
             }

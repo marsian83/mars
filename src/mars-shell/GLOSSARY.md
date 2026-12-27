@@ -323,9 +323,10 @@ Opening room in a layout on a glide, clipping what is inside as it does; one of 
 allowed to change size.
 _Avoid_: expand (a page opening out of an item), accordion
 
-**Reduced motion**:
-The one switch that takes the overshoot out of every feel and makes Presence only fade.
-_Avoid_: no animations, accessibility mode
+**Reduce motion**:
+The one switch under which nothing travels, bounces or loops for show: things fade or are simply
+there. What tells of progress or work goes on.
+_Avoid_: reduced motion, no animations, accessibility mode
 
 ## Store
 

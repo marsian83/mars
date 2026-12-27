@@ -109,12 +109,14 @@ in Settings (Sharp, Default, Rounder; INTERFACE 3.1v).
   corners stay under it by their ratio; capsules and hand-set radii are never held.
 - A SettingsRow's fill rounds only its group's outer corners, so the rows between stay square.
 
-## Reduced motion
+## Reduce motion
 
 `Tokens.reducedMotion` is the one switch, read only by design components; it is `Motion.reduced`,
-set from core (src/motion/CONTEXT.md, "Reduce motion"). `Tokens.springy(feel)` gives an overshooting feel's
-damping-1 version while it is on. Presence, Menu, Pages, SlideStack,
-Reveal and Grow then only fade, Marquee stops and elides, the rest start at full size or jump.
+set from core (src/motion/CONTEXT.md, "Reduce motion": what a spring does then, and `essential`).
+`Tokens.springy(feel)` gives an overshooting feel's damping-1 version while it is on.
+Presence, Menu, Pages, SlideStack, Reveal and Grow then only fade, a cover fades in place
+(`CoverPose`), loops that decorate stop, Marquee stops and elides, the rest start at full size or
+jump. `tools/motionrules.py` (in tools/check) finds what goes around it.
 
 ## Motion decisions
 
