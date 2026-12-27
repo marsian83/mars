@@ -18,6 +18,8 @@ use super::places::Places;
 use crate::util::desktop::{AppIndex, Entry};
 use crate::util::inotify::{Event, Happened};
 
+mod apps;
+
 const GENERATOR: &str = "/usr/lib/systemd/user-generators/systemd-xdg-autostart-generator";
 const STARTED_UNITS: &str = "xdg-desktop-autostart.target.wants";
 const CONDITION: &str = "ExecCondition=";

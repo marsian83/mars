@@ -29,6 +29,7 @@ const DESKTOP_ID: &str = "com.marslinux.settings.desktop";
 const LOCK_FILE: &str = "settings.pid";
 const EVENTS: &str = "settings.events";
 const PAGE: &str = "settings.page";
+const PLACES_ON_A_PAGE: [&str; 2] = ["row", "app"];
 const RAISE: &str = "settings.raise";
 const CLOSE: &str = "settings.close";
 const RESULTS_SHOWN: usize = 30;
@@ -128,7 +129,7 @@ impl Window {
         };
         match wanted {
             Wanted::Open => self.name_page(ctx, &cmd.args),
-            Wanted::Toggle => forget_row(ctx),
+            Wanted::Toggle => forget_place(ctx),
             Wanted::Close => {}
         }
         if self.watched.is_none() {
@@ -163,8 +164,10 @@ impl Window {
         self.opens += 1;
         let page = args.get("page").and_then(Value::as_str).unwrap_or_default();
         let mut named = json!({ "page": page, "opens": self.opens });
-        if let Some(row) = args.get("row").and_then(Value::as_str) {
-            named["row"] = json!(row);
+        for place in PLACES_ON_A_PAGE {
+            if let Some(asked) = args.get(place).and_then(Value::as_str) {
+                named[place] = json!(asked);
+            }
         }
         ctx.hub.set_state(PAGE, named);
     }
@@ -201,17 +204,14 @@ fn query_words(query: &str) -> Vec<String> {
         .collect()
 }
 
-fn forget_row(ctx: &Ctx) {
-    let Some(mut named) = ctx.hub.get(PAGE) else {
+fn forget_place(ctx: &Ctx) {
+    let Some(mut named) = ctx.hub.published(PAGE) else {
         return;
     };
-    if named
-        .as_object_mut()
-        .and_then(|named| named.remove("row"))
-        .is_some()
-    {
-        ctx.hub.set_state(PAGE, named);
+    if let Some(fields) = named.as_object_mut() {
+        fields.retain(|field, _| !PLACES_ON_A_PAGE.contains(&field.as_str()));
     }
+    ctx.hub.set_state(PAGE, named);
 }
 
 fn search_results(index: &SettingsIndex, words: &[String], hub: &Hub) -> Vec<Value> {

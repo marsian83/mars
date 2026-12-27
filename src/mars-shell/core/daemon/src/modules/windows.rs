@@ -28,7 +28,7 @@ use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util::desktop;
 use glass::Look;
 use glass_presets::GlassPresets;
-use named_app::NamedApp;
+use named_app::SolidApps;
 use panel_look::{PanelLook, WindowsGlass};
 use plain_choices::{CARRIES, SPACINGS, SWITCHES};
 use shake::SHAKE;
@@ -68,7 +68,9 @@ impl Module for Windows {
                     )
                 })
                 .await?;
-            let mut plugin_changes = ctx.hub.follow(&[plugins::TOPIC]);
+            let mut changes = ctx
+                .hub
+                .follow(&[plugins::TOPIC, desktop::INSTALLED_APPS_TOPIC]);
             let mut windows = Choices {
                 files,
                 in_effect: settings.windows_in_effect(),
@@ -86,7 +88,13 @@ impl Module for Windows {
             loop {
                 tokio::select! {
                     cmd = ctx.cmd() => windows.answer(&ctx, cmd).await,
-                    _ = plugin_changes.changed_topics() => windows.plugins_changed(&ctx).await,
+                    changed = changes.changed_topics() => {
+                        if changed.contains(plugins::TOPIC) {
+                            windows.plugins_changed(&ctx).await;
+                        } else {
+                            windows.publish(&ctx).await;
+                        }
+                    }
                 }
             }
         })
@@ -193,12 +201,15 @@ impl Choices {
         if self.plugins.is_none() {
             return;
         }
-        let (carry_seconds, inner, outer, shake_is_off, solid_apps) = tokio::join!(
+        let (carry_seconds, inner, outer, shake_is_off, solid) = tokio::join!(
             options::carry_seconds(),
             options::inner_gap(),
             options::outer_gap(),
             shake::is_off(),
-            self.solid_apps()
+            SolidApps::named(
+                glass::solid_apps_in_effect(&self.chosen, &self.shipped_solid_apps),
+                self.shipped_solid_apps.clone()
+            )
         );
         let bend_installed = self.bend_installed();
         let presets = &self.glass_presets;
@@ -230,25 +241,14 @@ impl Choices {
                 .published(&self.in_effect, presets, bend_installed),
             "transparency_reduced": self.transparency_is_reduced,
             "lens_draws": self.lens_draws(),
-            "solid_apps": solid_apps,
+            "solid_apps": solid.chosen,
+            "solid_shipped": solid.shipped,
         });
         if self.transparency_is_reduced {
             state["own_glass"] =
                 Look::in_effect(&self.chosen, presets).shown(presets, bend_installed);
         }
         ctx.state(TOPIC, state);
-    }
-
-    async fn solid_apps(&self) -> Vec<NamedApp> {
-        let classes = glass::solid_apps_in_effect(&self.chosen, &self.shipped_solid_apps);
-        tokio::task::spawn_blocking(move || {
-            named_app::named_apps(&classes, &desktop::installed_apps())
-        })
-        .await
-        .unwrap_or_else(|error| {
-            log::warn!("naming the always-solid apps: {error}");
-            Vec::new()
-        })
     }
 
     async fn open_apps(&self) -> Result<Value, CmdError> {

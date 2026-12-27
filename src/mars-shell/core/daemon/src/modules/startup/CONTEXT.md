@@ -1,7 +1,7 @@
 # startup: Open at login
 
-Interface: INTERFACE.md 3.1o2. Settings > Apps' "Open at login" group follows the topic
-`startup.entries`. Only while it is followed, `entries_watch.rs` watches each autostart folder
+Interface: INTERFACE.md 3.1o2. Settings > Apps' "Open at login" page and each app's page follow
+the topic `startup.entries`. Only while it is followed, `entries_watch.rs` watches each autostart folder
 and its parent (a folder made later), and a change (dot files aside: they are temporaries)
 lists again after 150 ms of quiet; a write of our own lists at once. The generator's
 environment (below) costs a few processes, so `mod.rs` keeps the `Places` it gives: worked out
@@ -55,6 +55,12 @@ works it out when nothing is kept and hands it back to the loop.
   share one more after it, and a set that changes nothing doesn't reload. A change still shows at the next login, never at once. A unit's exit result says
   nothing about the start (the unit lives as long as the app and `mars-app` leaves its cgroup),
   so the list shows no "didn't open" state.
+- `startup.set_app` is one app's switch: all its entries under one lock, so a second flip never
+  meets a half-done first. An entry is an app's by file name, by its link, or by its command
+  (`AppIndex::started_by`): the program goes by a name of the app, or it is the app's `Exec` program
+  and the command holds every plain word of that `Exec`, or a lone app started through `env` would
+  own each entry that is. The entries are read again when `apps.installed` changes: a package puts
+  its login entry down before its launcher.
 
 `tests.rs` runs the real generator on the same fixtures in a tempdir and compares the names it
 starts (conditions run with `XDG_CURRENT_DESKTOP=Hyprland`) with `starts_at_login`; it is

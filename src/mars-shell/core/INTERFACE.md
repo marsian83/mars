@@ -558,13 +558,14 @@ Glyphs are sent as Nerd Font code points.
   Recolouring runs in the child `mars-recolour`. Exact shapes: modules/theme/CONTEXT.md, "Wire shapes".
 - `settings.open|close|toggle {}` and the front door's `open|close|toggle settings`: core starts
   `mars-ui --app settings` (it says hello as `ctl`) or sends it `settings.raise` /
-  `settings.close` on the `settings.events` channel. `settings.open {page?, row?}` names a page key
+  `settings.close` on the `settings.events` channel. `settings.open {page?, row?, app?}` names a page key
   (`"activity"`, `"game"`, ...) and a row's title as shown: core sets the state topic
-  `settings.page {page, row?, opens}` (`opens` counts them from 1,
+  `settings.page {page, row?, app?, opens}` (`opens` counts them from 1,
   again from 1 after a core restart: the window tells a restart by `Core.session`) before
   it starts or raises the window, and the window shows that page (an unknown key changes
   nothing; no `page` leaves the window where it was or on its first page), scrolls the row
-  into view and flashes it once (a title not on the page only opens the page).
+  into view and flashes it once (a title not on the page only opens the page). `app`, a desktop id, is for the `apps` page:
+  that app's own page opens, and `row` is one of its rows.
 - `settings.search {query}` → `{results: [{page, page_name, title, score}]}`, reading, best
   first, at most 30: the rows and pages of `ui/qml/settings/index.json` matched by the
   launcher's text matching (typos forgiven in titles). A page's own result has `title` equal
@@ -1053,7 +1054,7 @@ Glyphs are sent as Nerd Font code points.
   {focused, others, ground, others_ground, blur, darken, bend, rim}}}, panel_glass: {choice: s,
   ground: n, darken: n, bend: n, rim: b, blur: n, least_ground: n, presets: {solid, frosted,
   clear: {ground, darken, bend, rim}}}, transparency_reduced: b, own_glass?, lens_draws: b, solid_apps: [{class: s, name: s, icon:
-  s}]}`.
+  s, app: s|null}], solid_shipped: [the same]}`.
   `ground`/`others_ground`: the ground the shell's own windows draw at that opacity (the panel
   formula above); `least_ground`: the floor; `panel_glass.blur`: the blur the compositor puts
   behind panels and the bar (the windows', or Frosted's while they have none). `bend_installed`: `hypr.plugins` lists
@@ -1061,7 +1062,8 @@ Glyphs are sent as Nerd Font code points.
   `panel_glass` read as Solid whatever `[windows]` holds; `own_glass`, there only then, has the numbers of `glass` as they were chosen. `lens_draws`: the plugin's lens is drawing (its status says `drawing`: its hooks are
   in), so it lights the rims; false while it falls back to Hyprland's plain blur. `presets`: the numbers each preset choice
   writes (the UI draws its samples from them). A `solid_apps` row is named as `apps` names a
-  window class: `name` the desktop entry's (else the class), `icon` its icon name ("" when none).
+  window class: `name` the desktop entry's (else the class), `icon` its icon name ("" when none), `app` its
+  desktop id (null when none), looked up again when `apps.installed` changes. `solid_shipped`: Mars's own list, whatever was chosen: classes known without a window.
   `shake` is the mars-shake plugin's pointer that grows when shaken
   (src/hypr/plugins/mars-shake); its choice is not in settings.toml but the file
   `$XDG_STATE_HOME/mars/shake-off` (present = off), which mars-shake.lua and the `mars-shake`
@@ -1087,7 +1089,7 @@ Glyphs are sent as Nerd Font code points.
   at most 32, else `bad_request`. A refused `eval` is `failed` with Hyprland's answer, the file already
   written. Acting. The pixel sizes of each spacing and the seconds of each carry live only in
   that Lua file, which also runs at every config load, so a reload or login keeps the choices.
-- Command `windows.open_apps {}` → `{apps: [{class, name, icon}]}`: the apps of Hyprland's open
+- Command `windows.open_apps {}` → `{apps: [{class, name, icon, app}]}`: the apps of Hyprland's open
   windows (`clients`), each class once, not those already in `solid_apps`, sorted by name; named
   as `solid_apps` rows are. `failed` when Hyprland can't be asked. Asked on each "Add app…"
   click, not a topic: Settings is a `ctl` client, so no `ui.shown` says when the page shows.
@@ -1860,10 +1862,12 @@ time; changes during one share the next); the change takes effect at the next lo
 nothing starts or stops now.
 
 `entry = {id, name, icon: s|null, on: b, origin: "system"|"app"|"you", installed: b,
-removable: b}`. `id` is the file name (`discord.desktop`). `origin`: `you` added it here, `system`
+removable: b, app: s|null}`. `id` is the file name (`discord.desktop`). `origin`: `you` added it here, `system`
 a config dir (`/etc/xdg/autostart`) has it, `app` the app wrote it. `installed` false: its
 program is gone, or for a `you` entry its desktop id is (user folder only; such an entry is off).
-`removable`: `you` or not installed. A user file over a system entry is `installed` when either
+`removable`: `you` or not installed. `app`: the installed app's desktop id, by the entry's file name
+(or its link's target), else by the program it runs when the entry's command has every plain word of
+the app's own too (so `env` or `xdg-open` alone names nobody); one app can have several entries. A user file over a system entry is `installed` when either
 would run.
 
 - Topic `startup.entries` (state, Settings > Apps): `{entries: [entry]}` by name: entries that
@@ -1880,6 +1884,10 @@ would run.
   not listed is `not_found`, and so is a user file gone before the write (nothing is written);
   on for a not-installed entry `refused`. A linked user file becomes a file of its own (the link's
   target is never written).
+- `startup.set_app {app, on: b}` *acts* → `{}`: whether an app starts at login, however many entries
+  it has. Off switches off each one that is on; on does nothing while one is on, else switches on the
+  one named as the app (or any installed one), else adds one as `startup.add` does. Asked for
+  what is already so, it writes nothing.
 - `startup.add {app}` *acts* → `{id}`: writes `$XDG_CONFIG_HOME/autostart/APP` that starts the
   app through `mars-app --login APP`. Not an installed, shown app → `not_found`; a file of that
   name already there → `already`.
@@ -3454,12 +3462,13 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   `hl.plugin.mars_float.minimized()` and the option on connect, on `configreloaded` and when
   `windows` or `hypr.plugins` changes. No plugin: nothing floats, nothing is minimized.
 - State `dock {shown: b, apps: [{id, name, icon, pinned: b, windows: [{address, title,
-  minimized: b, focused: b, stable_id, w: f, h: f}]}]}`. `shown`: the focused monitor's active
+  minimized: b, focused: b, stable_id, w: f, h: f}]}], pinned: [id]}`. `shown`: the focused monitor's active
   workspace floats. `apps`: the pinned ones in settings.toml's order (those installed), then the
   others with a window on that workspace, in the order they arrived there. `id` is the desktop
   id without `.desktop` (a window no entry claims: its class, `name` the class, `icon` ""; a
   Proton game with no shortcut: its class, `name` and `icon` (a path) from Steam's library);
-  `icon` the entry's Icon. `windows`: that app's mapped windows on the workspace, minimized ones
+  `icon` the entry's Icon. `pinned`: the kept apps in
+  settings.toml's order, installed or not, told also while not `shown`, by the same `id`. `windows`: that app's mapped windows on the workspace, minimized ones
   included, oldest first (the shell's file picker only while minimized); `w`/`h` their size in layout px. While not `shown` the apps stay as
   last published.
 - Pins: settings.toml `[dock] pinned = [id]`; absent is `["com.marslinux.files", "zen",

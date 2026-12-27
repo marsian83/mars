@@ -4,6 +4,7 @@ use thiserror::Error;
 
 use super::app_index::{BINARY_PACKAGE_SUFFIX, identity_key, last_dotted_part, program_name};
 use crate::util::exec_line::{self, EntryFields, ExecError};
+use crate::util::shell_words::shell_argv;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
@@ -87,6 +88,16 @@ impl Entry {
         exec_line::command_lines(exec, fields, files).map_err(|reason| StartError::Exec {
             entry: self.id.clone(),
             reason,
+        })
+    }
+
+    #[must_use]
+    pub(super) fn is_started_by(&self, command: &[String]) -> bool {
+        shell_argv(&self.exec).is_some_and(|own| {
+            own.iter()
+                .skip(1)
+                .filter(|word| !word.starts_with(['-', '%', '@']))
+                .all(|word| command.contains(word))
         })
     }
 

@@ -1,3 +1,3 @@
-use mars_core_kit::{args, mailbox, module, util};
+use mars_core_kit::{args, hub, mailbox, module, util};
 
 pub mod modules;

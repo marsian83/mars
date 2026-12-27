@@ -100,6 +100,23 @@ impl AppIndex {
 
     #[must_use]
     pub fn entry_for(&self, identifier: &str) -> Option<&Entry> {
+        self.entry_by(identifier, |name| {
+            self.named(name)
+                .or_else(|| self.programs.get(name).copied())
+                .or_else(|| self.steam_games.get(game::app_id_of_class(name)?).copied())
+        })
+    }
+
+    #[must_use]
+    pub fn started_by(&self, command: &[String]) -> Option<&Entry> {
+        let program = command.first()?.rsplit('/').next()?;
+        self.entry_by(program, |name| self.named(name)).or_else(|| {
+            self.entry_for(program)
+                .filter(|app| app.is_started_by(command))
+        })
+    }
+
+    fn entry_by(&self, identifier: &str, found: impl Fn(&str) -> Option<usize>) -> Option<&Entry> {
         let key = identity_key(identifier);
         if key.is_empty() {
             return None;
@@ -107,7 +124,7 @@ impl AppIndex {
         let without_bin = key.strip_suffix(BINARY_PACKAGE_SUFFIX).unwrap_or(&key);
         [key.as_str(), without_bin]
             .into_iter()
-            .find_map(|name| self.named(name))
+            .find_map(found)
             .map(|at| &self.entries[at])
     }
 
@@ -117,8 +134,6 @@ impl AppIndex {
             .or_else(|| self.window_classes.get(name))
             .or_else(|| self.short_names.get(name))
             .or_else(|| self.ids.get(last_dotted_part(name)))
-            .or_else(|| self.programs.get(name))
-            .or_else(|| self.steam_games.get(game::app_id_of_class(name)?))
             .copied()
     }
 }

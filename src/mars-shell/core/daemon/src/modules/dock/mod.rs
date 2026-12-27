@@ -17,7 +17,7 @@ use std::mem;
 use std::time::Instant;
 
 use mars_core_proto::Kind;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::time;
 
@@ -265,8 +265,11 @@ impl Row {
     }
 
     fn publish(&mut self, ctx: &Ctx) {
-        if self.published.keep_if_new(self.shown, &self.apps) {
-            ctx.state(TOPIC, json!({"shown": self.shown, "apps": self.apps}));
+        if let Some(dock) = self
+            .published
+            .new_state(self.shown, &self.apps, self.pins.as_slice())
+        {
+            ctx.state(TOPIC, dock);
         }
     }
 

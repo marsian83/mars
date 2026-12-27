@@ -21,7 +21,8 @@ refusing glass changes would leave the published numbers with nothing to stand o
 window-choices.lua reads the file beside itself (mars-settings.lua's reader, given the path) only
 for a missing key, since Hyprland loads before core at login. The Lua owns what each number does
 to Hyprland. App names and icons for classes (`solid_apps`, `windows.open_apps`)
-come from `desktop::installed_apps().app_for`, as Activity's do. Without a saved `solid_apps`,
+come from `desktop::installed_apps()` (named_app.rs), as Activity's do, and are looked up again when
+`apps.installed` changes, as an app installed since names a class that had no name. Without a saved `solid_apps`,
 the list is Mars's own, in `hypr/.config/hypr/solid-apps` (installed as
 `$MARS_PREFIX/share/mars/hypr/solid-apps`): window-choices.lua reads it beside itself and core
 reads it once at start, so the two never disagree and an update's new list reaches everyone who

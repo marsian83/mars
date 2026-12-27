@@ -22,12 +22,12 @@ use tokio::task::{JoinError, JoinHandle};
 use tokio::time::Instant;
 
 use crate::args;
+use crate::hub::Hub;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::desktop;
-use crate::util::sleep_until;
 use crate::util::user_manager::UserManager;
-use crate::util::xdg;
+use crate::util::{finished, sleep_until, xdg};
 use entries_watch::{EntriesWatch, QUIET};
 use places::Places;
 
@@ -146,7 +146,7 @@ fn took_read(
     let moved = if let Some(watch) = watch.as_mut() {
         watch.follow(&read.places)
     } else {
-        *watch = start_watching(&read.places);
+        *watch = start_watching(&read.places, &ctx.hub);
         watch.is_some()
     };
     ctx.state(ENTRIES, read.entries);
@@ -224,8 +224,8 @@ fn read_entries(known: Option<Arc<Places>>, generation: u64) -> Result<Read, Cmd
     })
 }
 
-fn start_watching(places: &Places) -> Option<EntriesWatch> {
-    EntriesWatch::start(places)
+fn start_watching(places: &Places, hub: &Hub) -> Option<EntriesWatch> {
+    EntriesWatch::start(places, hub)
         .inspect_err(|error| log::warn!("startup: watching the autostart folders: {error}"))
         .ok()
 }
@@ -233,13 +233,6 @@ fn start_watching(places: &Places) -> Option<EntriesWatch> {
 async fn next_change(watch: Option<&mut EntriesWatch>) -> io::Result<()> {
     match watch {
         Some(watch) => watch.changed().await,
-        None => future::pending().await,
-    }
-}
-
-async fn finished<T>(task: Option<&mut JoinHandle<T>>) -> Result<T, JoinError> {
-    match task {
-        Some(task) => task.await,
         None => future::pending().await,
     }
 }
@@ -258,6 +251,7 @@ async fn regenerate() {
 enum Verb {
     Apps,
     Set,
+    SetApp,
     Add,
     Remove,
 }
@@ -267,6 +261,7 @@ impl Verb {
         match verb {
             "startup.apps" => Some(Verb::Apps),
             "startup.set" => Some(Verb::Set),
+            "startup.set_app" => Some(Verb::SetApp),
             "startup.add" => Some(Verb::Add),
             "startup.remove" => Some(Verb::Remove),
             _ => None,
@@ -274,7 +269,7 @@ impl Verb {
     }
 
     fn acts(self) -> bool {
-        matches!(self, Verb::Set | Verb::Add | Verb::Remove)
+        matches!(self, Verb::Set | Verb::SetApp | Verb::Add | Verb::Remove)
     }
 }
 
@@ -338,18 +333,27 @@ fn answered_holding(
     answered
 }
 
+fn on_asked(request: &Value) -> Result<bool, CmdError> {
+    request
+        .get("on")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| CmdError::bad_request("on: true or false".into()))
+}
+
 fn answer(verb: Verb, request: &Value, known: Option<Arc<Places>>) -> Result<Answered, CmdError> {
     let (places, fresh) = places_now(known)?;
     let apps = desktop::installed_apps();
     let (value, changed) = match verb {
         Verb::Apps => (commands::apps(&places, &apps), false),
         Verb::Set => {
-            let on = request
-                .get("on")
-                .and_then(Value::as_bool)
-                .ok_or_else(|| CmdError::bad_request("on: true or false".into()))?;
             let id = args::filled_text(request, "id")?;
-            (json!({}), commands::set(&places, &apps, id, on)?)
+            let changed = commands::set(&places, &apps, id, on_asked(request)?)?;
+            (json!({}), changed)
+        }
+        Verb::SetApp => {
+            let app = args::filled_text(request, "app")?;
+            let changed = commands::set_app(&places, &apps, app, on_asked(request)?)?;
+            (json!({}), changed)
         }
         Verb::Add => (
             commands::add(&places, &apps, args::filled_text(request, "app")?)?,

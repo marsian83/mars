@@ -73,13 +73,26 @@ fn opening_settings_on_a_row_names_the_row() {
 }
 
 #[test]
-fn a_toggle_forgets_the_row_so_no_later_window_reveals_it() {
+fn opening_settings_on_an_app_names_the_app() {
+    let (core, bin) = core_with_a_stand_in_window("app", STAYS_OPEN);
+    let mut client = core.client(Role::Ctl);
+    let asked = json!({"page": "apps", "app": "pad.desktop", "row": "Open at login"});
+    client.call("settings.open", asked).unwrap().unwrap();
+    assert_eq!(
+        snap(&core.socket(), "settings.page"),
+        json!({"page": "apps", "app": "pad.desktop", "row": "Open at login", "opens": 1})
+    );
+    common::remove_dir_if_present(&bin);
+}
+
+#[test]
+fn a_toggle_forgets_the_place_so_no_later_window_reveals_it() {
     let (core, bin) = core_with_a_stand_in_window("toggle", STAYS_OPEN);
     let mut client = core.client(Role::Ctl);
     client
         .call(
             "settings.open",
-            json!({"page": "windows", "row": "Throw windows"}),
+            json!({"page": "windows", "row": "Throw windows", "app": "pad.desktop"}),
         )
         .unwrap()
         .unwrap();

@@ -1,11 +1,12 @@
 use serde_json::{Value, json};
 
-use super::autostart_file::AutostartFile;
+use super::autostart_file::{AutostartFile, EXEC};
 use super::found::Found;
 use super::places::Places;
 use super::would_start::{Start, would_start, would_start_shown};
 use crate::util::desktop;
-use crate::util::desktop::AppIndex;
+use crate::util::desktop::{AppIndex, Entry};
+use crate::util::shell_words::shell_argv;
 
 const NAME: &str = "Name";
 const ICON: &str = "Icon";
@@ -108,7 +109,25 @@ impl Listed<'_> {
     }
 
     #[must_use]
-    pub(super) fn to_json(&self, places: &Places) -> Value {
+    pub(super) fn app<'index>(
+        &self,
+        places: &Places,
+        apps: &'index AppIndex,
+    ) -> Option<&'index Entry> {
+        let by_name = self
+            .found
+            .desktop_ids()
+            .iter()
+            .find_map(|id| apps.entry(id));
+        by_name.or_else(|| {
+            let command = shell_argv(self.body.field(EXEC)?)?;
+            apps.started_by(&command)
+                .filter(|app| app.should_show(&places.desktops))
+        })
+    }
+
+    #[must_use]
+    pub(super) fn to_json(&self, places: &Places, apps: &AppIndex) -> Value {
         let icon = desktop::localized(&self.body.fields, ICON, &places.languages)
             .filter(|icon| !icon.is_empty())
             .map(|icon| desktop::icon_string(&icon));
@@ -120,6 +139,7 @@ impl Listed<'_> {
             "origin": self.origin.as_str(),
             "installed": self.installed,
             "removable": self.removable(),
+            "app": self.app(places, apps).map(|app| app.id.as_str()),
         })
     }
 }

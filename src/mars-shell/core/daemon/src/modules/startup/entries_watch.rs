@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::places::Places;
+use crate::hub::{Follower, Hub};
+use crate::util::desktop::INSTALLED_APPS_TOPIC;
 use crate::util::inotify::{self, Event, Happened, Inotify};
 
 const AUTOSTART: &str = "autostart";
@@ -10,15 +12,17 @@ pub(super) const QUIET: Duration = Duration::from_millis(150);
 
 pub(super) struct EntriesWatch {
     inotify: Inotify,
+    installed_apps: Follower,
     folders: Vec<PathBuf>,
     folder_watches: Vec<i32>,
     parent_watches: Vec<i32>,
 }
 
 impl EntriesWatch {
-    pub(super) fn start(places: &Places) -> io::Result<EntriesWatch> {
+    pub(super) fn start(places: &Places, hub: &Hub) -> io::Result<EntriesWatch> {
         let mut watch = EntriesWatch {
             inotify: Inotify::new()?,
+            installed_apps: hub.follow(&[INSTALLED_APPS_TOPIC]),
             folders: autostart_folders(places),
             folder_watches: Vec::new(),
             parent_watches: Vec::new(),
@@ -60,7 +64,10 @@ impl EntriesWatch {
 
     pub(super) async fn changed(&mut self) -> io::Result<()> {
         loop {
-            let events = self.inotify.events().await?;
+            let events = tokio::select! {
+                events = self.inotify.events() => events?,
+                _ = self.installed_apps.changed_topics() => return Ok(()),
+            };
             let change = Change::of(&events, &self.folder_watches, &self.parent_watches);
             if change.folders {
                 self.rewatch();

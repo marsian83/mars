@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use super::autostart_file::AutostartFile;
 use super::places::Places;
 
-pub(super) const DESKTOP_SUFFIX: &str = ".desktop";
+const DESKTOP_SUFFIX: &str = ".desktop";
 const SKIPPED_NAMES: [&str; 3] = ["lost+found", "aquota.user", "aquota.group"];
 const BACKUP_EXTENSIONS: [&str; 17] = [
     "rpmnew",
@@ -43,6 +43,19 @@ impl Found {
     #[must_use]
     pub(super) fn unit_stem(&self) -> &str {
         unit_stem(&self.name)
+    }
+
+    #[must_use]
+    pub(super) fn desktop_ids(&self) -> Vec<String> {
+        let mut ids = vec![format!("{}{DESKTOP_SUFFIX}", self.unit_stem())];
+        let linked_to = self
+            .user
+            .iter()
+            .chain(&self.system)
+            .filter_map(|file| fs::canonicalize(&file.path).ok())
+            .filter_map(|target| Some(target.file_name()?.to_string_lossy().into_owned()));
+        ids.extend(linked_to);
+        ids
     }
 }
 

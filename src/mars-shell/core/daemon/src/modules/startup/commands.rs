@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::added_entry::added_entry_text;
 use super::autostart_file::{ENTRY_GROUP, HIDDEN};
-use super::found::{DESKTOP_SUFFIX, Found, found};
+use super::found::{Found, found};
 use super::listed::{Listed, listed};
 use super::places::Places;
 use crate::mailbox::CmdError;
@@ -30,7 +30,10 @@ pub(super) fn list(places: &Places, apps: &AppIndex) -> Value {
         .filter_map(|item| listed(item, places, apps))
         .collect();
     entries.sort_by_cached_key(|entry| entry.name(places).to_lowercase());
-    let entries: Vec<Value> = entries.iter().map(|entry| entry.to_json(places)).collect();
+    let entries: Vec<Value> = entries
+        .iter()
+        .map(|entry| entry.to_json(places, apps))
+        .collect();
     json!({"entries": entries})
 }
 
@@ -40,7 +43,7 @@ pub(super) fn apps(places: &Places, apps: &AppIndex) -> Value {
     let taken: HashSet<String> = found
         .iter()
         .filter(|item| item.user.is_some() || listed(item, places, apps).is_some())
-        .flat_map(desktop_ids)
+        .flat_map(Found::desktop_ids)
         .collect();
     let mut offered: Vec<&Entry> = apps
         .entries()
@@ -55,18 +58,6 @@ pub(super) fn apps(places: &Places, apps: &AppIndex) -> Value {
         .map(|app| json!({"id": app.id, "name": app.name, "icon": app.icon}))
         .collect();
     json!({"apps": offered})
-}
-
-fn desktop_ids(item: &Found) -> Vec<String> {
-    let mut ids = vec![format!("{}{DESKTOP_SUFFIX}", item.unit_stem())];
-    let linked_to = item
-        .user
-        .iter()
-        .chain(&item.system)
-        .filter_map(|file| fs::canonicalize(&file.path).ok())
-        .filter_map(|target| Some(target.file_name()?.to_string_lossy().into_owned()));
-    ids.extend(linked_to);
-    ids
 }
 
 pub(super) fn set(places: &Places, apps: &AppIndex, id: &str, on: bool) -> Result<bool, CmdError> {
@@ -90,6 +81,39 @@ pub(super) fn set(places: &Places, apps: &AppIndex, id: &str, on: bool) -> Resul
         None => write_off_stub(&places.user.join(id))?,
     }
     Ok(true)
+}
+
+pub(super) fn set_app(
+    places: &Places,
+    apps: &AppIndex,
+    app_id: &str,
+    on: bool,
+) -> Result<bool, CmdError> {
+    let found = found(places);
+    let entries: Vec<Listed<'_>> = found
+        .iter()
+        .filter_map(|item| listed(item, places, apps))
+        .filter(|entry| entry.app(places, apps).is_some_and(|app| app.id == app_id))
+        .collect();
+    if !on {
+        let mut changed = false;
+        for entry in entries.iter().filter(|entry| entry.on) {
+            changed |= set(places, apps, &entry.found.name, false)?;
+        }
+        return Ok(changed);
+    }
+    if entries.iter().any(|entry| entry.on) {
+        return Ok(false);
+    }
+    let named = entries.iter().find(|entry| entry.found.name == app_id);
+    let to_switch_on = named
+        .filter(|entry| entry.installed)
+        .or_else(|| entries.iter().find(|entry| entry.installed))
+        .or(named);
+    match to_switch_on {
+        Some(entry) => set(places, apps, &entry.found.name, true),
+        None => add(places, apps, app_id).map(|_| true),
+    }
 }
 
 pub(super) fn add(places: &Places, apps: &AppIndex, app_id: &str) -> Result<Value, CmdError> {
