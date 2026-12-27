@@ -28,6 +28,7 @@ FocusScope {
     property alias aside: asideBox.data
     property alias subpages: stack.pageItems
     readonly property ScrollBox scroller: list
+    readonly property string wantedRow: revealState.title
     readonly property Item pin: pinBox
     readonly property real pinLine: edges.fade
     readonly property real contentWidth: Math.min(width - 2 * Tokens.settingsPaneX, Tokens.settingsContentMax)

@@ -47,3 +47,8 @@ What a control or page asked core, what is out, and what came back. Nothing here
   showed) allows the next loss to ask again. Without that reset a picture lost twice in a
   session was never fetched again; without the once, a broken file would loop. An item with
   several files calls `loaded()` only when every one has loaded (`PointerCard.allDrawn`).
+
+## `KeptTopic`
+
+A `Topic` followed while `followed`, whose last answer stays (`keptData`, `keptList`, `known`) when it
+is let go. For a page that comes back: it draws what it had at once and changes only what moved.

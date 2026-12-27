@@ -98,8 +98,8 @@ Item {
     property int valueMaxChars: 22
     readonly property real averageCharWidth: 0.6
     property Item groupItem: row
-    readonly property bool first: groupItem.Positioner.isFirstItem
-    readonly property bool last: groupItem.Positioner.isLastItem
+    property bool first: groupItem.Positioner.isFirstItem
+    property bool last: groupItem.Positioner.isLastItem
     readonly property bool pickable: pickOptions !== null && pickMenu !== null
     readonly property string shownValue: value !== "" || !pickable ? value
         : pickOptions.find(option => option !== null && option[1] === pickChosen)?.[0] ?? ""

@@ -229,6 +229,7 @@ QtObject {
     readonly property int warmAfterMs: 1500
 
     readonly property int leadIcon: 24
+    readonly property int appRowIcon: 36
     readonly property int rowPad: 16
 
     readonly property size pickerMin: Qt.size(720, 440)

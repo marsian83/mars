@@ -1046,13 +1046,18 @@ The app a file's type opens with on a double click. A downloaded program or `.de
 has none, so it never runs from a double click.
 _Avoid_: handler (the code's module), preferred app, association
 
+**Came with other apps**:
+An app nobody asked for: its package was installed because another one needs it. It waits in the
+closed row at the end of Settings > Apps until it is used (default app, open at login, in the dock).
+_Avoid_: dependency, system app, hidden app
+
 **Always open with**:
 Opening a file with another app and keeping that app as the default for its type.
 _Avoid_: remember, set as default (the Settings and Properties verb)
 
 **Role**:
-A row under "Default apps" on Settings > Apps (browser, terminal, text, images...) whose default
-app covers a whole set of file types at once.
+A row of Default apps in Settings > Apps (web pages, terminal, text files, images...) whose
+default app covers a whole set of file types at once.
 _Avoid_: category (that is the Store's), kind
 
 **Show in folder**:

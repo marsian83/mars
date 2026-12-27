@@ -17,17 +17,6 @@ The Look & Feel and Desktop pages, apart from Theme (`../CONTEXT.md`). What ever
   site. A site row keeps its own switch while Websites is off, so turning Websites back on
   restores each site as it was. The rows are made by index, so a topic update during a toggle
   doesn't remake the switch.
-- Open at login (`OpenAtLoginGroup`, core `startup`, INTERFACE 3.1o2) follows the topic
-  `startup.entries`, so an app that adds itself shows while the page is open, and so does each
-  of the page's own changes; it never asks for the list itself. Rows by index; a row's
-  switch and Remove are its own `runFor` thing. Remove shows only for core's `removable`. Its
-  dialog (`AddStartupAppDialog`) lists `startup.apps` fresh on each open and calls core itself,
-  showing a failure in its own line. Mars's own daemons are not listed here: "Mars services"
-  opens Activity (`settings.open`), which switches them.
-- An extension is switched in two places, Settings > Extensions and Activity (its row there is a
-  feature with glyph `extensions`, which `ActivityFormat.glyphOf` names `Tokens.glyphExtensions`
-  as it does every feature glyph). Both end in core's `ext.switch` and show the `ext` topic's
-  `on`, so neither page keeps its own copy (system/CONTEXT.md, "Extensions").
 
 ## Terminal
 

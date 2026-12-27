@@ -4,29 +4,27 @@ import QtQuick
 SettingsPage {
     id: page
 
+    readonly property bool seen: OnScreen.shown
     readonly property var browser: appsTopic.data.browser ?? ({})
     readonly property bool hasBrowser: !!browser.installed
     readonly property bool followsTheme: !!browser.follow_theme
     readonly property bool translucent: !!browser.translucent
     readonly property bool sitesOn: !!browser.sites?.on
     readonly property var sites: browser.sites?.list ?? []
-    readonly property var roleNames: ({ browser: "Web browser", mail: "Mail", files: "Files", terminal: "Terminal",
-        text: "Text editor", images: "Images", video: "Video", music: "Music", pdf: "PDF" })
-    readonly property var roleKinds: ({ browser: "web pages", text: "text files", images: "images", video: "videos",
-        music: "audio files" })
     readonly property var iconColors: [{ key: "original", name: "Original" }, { key: "tinted", name: "Tinted" }]
     readonly property HeldPick iconColor: HeldPick { inEffect: appsTopic.data.icon_color ?? "original" }
-    readonly property var namedRoles: (defaultsTopic.data.roles ?? []).filter(known => roleNames[known.role] !== undefined)
 
     function setBrowser(change: var, then: var): void {
         run("apps.browser", change, then)
     }
-    function setRole(role: string, app: string, done: var): void {
-        runFor(`default.${role}`, "handlers.set_role", { role: role, app: app }, done)
-    }
 
+    onVisibleChanged: if (!visible) list.showAll()
+    onWantedRowChanged: if (wantedRow !== "") list.showAll()
+
+    AppsFacts { id: facts; followed: page.seen }
     Topic { id: appsTopic; name: "apps" }
-    Topic { id: defaultsTopic; name: "handlers.defaults" }
+    AppsChanges { id: changes; host: page }
+    RowAccordion { id: accordion; box: page.scroller }
     aside: Menu { id: menu }
 
     SettingsGroup {
@@ -54,23 +52,25 @@ SettingsPage {
             }
         }
     }
-    Header { text: "Default apps"; first: !appsTopic.ready; visible: page.namedRoles.length > 0 }
+    Gap { visible: appsTopic.ready }
     SettingsGroup {
-        visible: page.namedRoles.length > 0
-        Repeater {
-            model: page.namedRoles.length
-            DefaultAppRow {
-                id: roleRow
-                required property int index
-                role: page.namedRoles[index] ?? ({ role: "" })
-                title: page.roleNames[role.role] ?? ""
-                kind: page.roleKinds[role.role] ?? "files"
-                pickMenu: menu
-                act: (app, done) => page.setRole(roleRow.role.role, app, done)
-            }
+        SettingsRow {
+            objectName: "apps.defaults"
+            title: "Default apps"
+            sub: "What opens web pages, files and folders"
+            chevron: true
+            clickable: true
+            onClicked: page.enter(defaultsPage.name)
+        }
+        SettingsRow {
+            objectName: "apps.at_login"
+            title: "Open at login"
+            value: !facts.loginKnown ? "" : facts.startCount === 0 ? "None" : Format.count(facts.startCount, "app", "apps")
+            chevron: true
+            clickable: true
+            onClicked: page.enter(loginPage.name)
         }
     }
-    OpenAtLoginGroup { host: page }
     Header { text: "Browsers"; visible: page.hasBrowser }
     SettingsGroup {
         visible: page.hasBrowser
@@ -124,4 +124,33 @@ SettingsPage {
             }
         }
     }
+    Gap {}
+    AppList {
+        id: list
+        facts: facts
+        box: page.scroller
+    }
+    Gap { visible: others.visible }
+    SettingsGroup {
+        id: others
+        visible: !list.searching && facts.cameWithOthers.length > 0
+        CameWithOthers {
+            apps: facts.cameWithOthers
+            accordion: accordion
+        }
+    }
+
+    subpages: [
+        DefaultAppsPage {
+            id: defaultsPage
+            facts: facts
+            changes: changes
+            menu: menu
+        },
+        LoginPage {
+            id: loginPage
+            facts: facts
+            changes: changes
+        }
+    ]
 }

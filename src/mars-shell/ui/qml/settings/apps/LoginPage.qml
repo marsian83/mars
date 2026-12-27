@@ -1,37 +1,30 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-Column {
-    id: group
+SettingsSubpage {
+    id: login
 
-    required property SettingsPage host
-    readonly property var entries: entriesTopic.data.entries ?? []
+    required property AppsFacts facts
+    required property AppsChanges changes
 
-    function setOn(id: string, on: bool, done: var): void {
-        host.runFor(`startup.${id}`, "startup.set", { id: id, on: on }, done)
-    }
-    function remove(id: string): void {
-        host.runFor(`startup.${id}`, "startup.remove", { id: id }, null)
-    }
+    name: "login"
+    title: "Open at login"
 
-    width: parent ? parent.width : implicitWidth
-
-    Topic { id: entriesTopic; name: "startup.entries" }
     Item {
         AddStartupAppDialog { id: addDialog }
     }
-    Header { text: "Open at login" }
-    PageNote { text: "Changes apply at your next login." }
+    PageNote { text: "Changes start at your next login." }
     Gap {}
     SettingsGroup {
         Repeater {
-            model: group.entries.length
+            model: login.facts.entries.length
             SettingsRow {
                 id: entryRow
                 required property int index
-                readonly property var entry: group.entries[index] ?? ({ id: "", name: "", on: false, installed: true, removable: false })
+                readonly property var entry: login.facts.entries[index] ?? ({ id: "", name: "", on: false, installed: true, removable: false })
                 title: entry.name
                 lead: Tokens.glyphApps
+                leadSize: Tokens.appRowIcon
                 iconNames: entry.icon ? [entry.icon] : null
                 sub: entry.installed ? "" : "Not installed"
                 trail: Component {
@@ -42,24 +35,24 @@ Column {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "Remove"
                             filled: true
-                            onClicked: group.remove(entryRow.entry.id)
+                            onClicked: login.changes.removeEntry(entryRow.entry.id)
                         }
                         Switch {
                             visible: entryRow.entry.installed
                             anchors.verticalCenter: parent.verticalCenter
                             checked: entryRow.entry.on
-                            act: (on, done) => group.setOn(entryRow.entry.id, on, done)
+                            act: (on, done) => login.changes.setEntry(entryRow.entry.id, on, done)
                         }
                     }
                 }
             }
         }
         SettingsRow {
-            title: "Apps that open when you log in."
+            title: login.facts.entries.length > 0 || !login.facts.loginKnown ? "Open another app" : "No apps open at login"
             titleColor: Theme.alpha(Theme.fg, Tokens.secondaryAlpha)
             trail: Component {
                 Button {
-                    text: "Add app…"
+                    text: "Add App…"
                     filled: true
                     onClicked: addDialog.begin()
                 }
@@ -74,7 +67,7 @@ Column {
             lead: Tokens.glyphActivity
             chevron: true
             clickable: true
-            onClicked: group.host.run("settings.open", { page: "activity" }, null)
+            onClicked: login.changes.openPage("activity", "")
         }
     }
 }

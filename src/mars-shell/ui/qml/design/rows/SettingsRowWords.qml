@@ -29,6 +29,7 @@ Column {
         Txt {
             id: titleText
             width: texts.titleTrail !== null ? Math.min(implicitWidth, parent.width - titleTrailSlot.width - Tokens.chatMarkGap) : parent.width
+            horizontalAlignment: Text.AlignLeft
             text: texts.title
             elide: texts.titleLines > 1 ? Text.ElideRight : texts.titleElide
             wrapMode: texts.titleLines > 1 ? Text.Wrap : Text.NoWrap
@@ -66,6 +67,7 @@ Column {
         Txt {
             id: subText
             width: subTrailRoom.visible ? Math.min(implicitWidth, parent.width - x - subTrailRoom.width) : parent.width - x
+            horizontalAlignment: Text.AlignLeft
             text: texts.sub
             elide: Text.ElideRight
             maximumLineCount: texts.subLines

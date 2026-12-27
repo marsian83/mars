@@ -310,7 +310,13 @@ QtObject {
         const others = Math.max(count, people.length) - shown.length
         if (others > 0)
             return `${shown.join(", ")} and ${others} ${others === 1 ? "other" : "others"}`
-        return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`
+        return listed(shown)
+    }
+    function listed(words: list<string>): string {
+        return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`
+    }
+    function plain(text: string): string {
+        return text.normalize("NFD").replace(/[\u0300-\u036f’']/g, "").toLowerCase().trim()
     }
     function personName(person: var): string {
         return (person?.full_name || person?.name) ?? ""

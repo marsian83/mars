@@ -40,16 +40,6 @@ Facts the code can't show:
   session it came from (`Core.session`, new with each core) and forgotten with it. Not
   `Topic.ready`: it only drops after the link has been down a second, and a core restart can be
   quicker.
-- Apps' "Default apps" follows the `handlers.defaults` topic, so a default an app sets for
-  itself shows while the page is open, with no notice (owner's choice); rows in core's order, the page only names the roles it
-  knows, made by index so a republish doesn't remake a row mid-pick. A pick holds in a
-  `HeldPick` until the topic has it; each role's failure is its own `runFor` thing. The pick
-  menu shows each app's icon (SettingsRow pick options' fourth item). A role's app shows even
-  when it isn't among the choices (a chosen terminal that is NoDisplay); one with `installed: false` reads "Not installed"; no
-  app and no choices is "None installed", disabled. A role whose other types open elsewhere (`elsewhere`) says
-  "Some images open in X" (one app) or "… in other apps", and its menu ends with "Use X for all
-  images": `handlers.set_role` with the current app, held (a second `HeldPick`, on "`elsewhere`
-  is empty") until the topic shows no other app or the call fails, so the line never flashes back.
 - A section with `needs` (a state topic, as in its first index.json entry) is in the sidebar
   only while that topic's `listed` is true (`needsMet`) or it is the page shown. The sidebar
   makes a row for every section and hides the unlisted ones (`listed`), so a section coming or
@@ -195,7 +185,11 @@ Facts the code can't show:
 
 ## Look & Feel and Desktop pages
 
-Apps, Terminal, Windows, Bar & Panels, Sounds, Fonts and Pointer: their notes are in `look/CONTEXT.md`.
+Terminal, Windows, Bar & Panels, Sounds, Fonts and Pointer: their notes are in `look/CONTEXT.md`.
+
+## Apps
+
+Its notes are in `apps/CONTEXT.md`.
 
 ## Notifications
 

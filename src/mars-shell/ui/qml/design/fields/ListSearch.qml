@@ -4,6 +4,7 @@ import QtQuick
 Field {
     id: field
 
+    property bool stepsWhenEmpty: false
     signal stepped(int step)
 
     kind: "search"
@@ -17,7 +18,7 @@ Field {
         if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
             return
         const step = ListKeys.step(event)
-        if (step !== 0 && field.text !== "") {
+        if (step !== 0 && (field.text !== "" || field.stepsWhenEmpty)) {
             field.stepped(step)
             event.accepted = true
         }

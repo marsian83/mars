@@ -14,18 +14,15 @@ Column {
     readonly property int recent: 5
     readonly property int atOnce: 40
     readonly property bool many: facts.games.length >= manyFrom
-    readonly property string sought: plain(search.text)
+    readonly property string sought: Format.plain(search.text)
     readonly property var others: facts.games.filter(game => game.id !== facts.playing?.id)
-    readonly property var found: all && many ? others.filter(game => plain(game.name).includes(sought))
+    readonly property var found: all && many ? others.filter(game => Format.plain(game.name).includes(sought))
                                : many ? others.filter((game, index) => index < recent || game.id === accordion.opened) : others
-    readonly property bool soughtIsPlaying: facts.playing !== null && plain(facts.playing.name).includes(sought)
+    readonly property bool soughtIsPlaying: facts.playing !== null && Format.plain(facts.playing.name).includes(sought)
 
     width: parent ? parent.width : implicitWidth
     onSoughtChanged: most = atOnce
 
-    function plain(text: string): string {
-        return text.normalize("NFD").replace(/[\u0300-\u036f’']/g, "").toLowerCase().trim()
-    }
     function showMore(): void {
         if (most < found.length)
             most += atOnce
