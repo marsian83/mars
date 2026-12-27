@@ -30,6 +30,7 @@ SettingsRow {
     Component.onCompleted: seen = near
 
     title: words !== "" ? words : family
+    foundAs: family
     titleRole: "specimen"
     face: shownFace === "" ? Tokens.fontText : shownFace
     value: words !== "" ? family : note

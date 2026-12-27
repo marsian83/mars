@@ -18,9 +18,9 @@ Item {
     readonly property Item flashArea: flashBox
     RoundedBox {
         id: flashBox
-        y: label.y
+        y: label.y - header.below
         width: header.width
-        height: header.rowHeight
+        height: header.rowHeight + 2 * header.below
         radius: Tokens.control
         color: "transparent"
     }

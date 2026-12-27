@@ -107,6 +107,7 @@ AppWindow {
     }
 
     function landKeys(): void {
+        revealWantedRow()
         shownPage?.landKeys()
     }
 
@@ -342,6 +343,12 @@ AppWindow {
                         target: section.page
                         property: "saveBarShown"
                         value: app.trying
+                        when: section.page !== null
+                    }
+                    Binding {
+                        target: section.page
+                        property: "fadedIn"
+                        value: section.opacity === 1
                         when: section.page !== null
                     }
                     Loader {

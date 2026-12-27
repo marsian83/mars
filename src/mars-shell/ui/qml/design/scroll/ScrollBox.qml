@@ -13,6 +13,7 @@ Elastic {
     default property alias rows: column.data
     readonly property real contentHeight: column.implicitHeight
     readonly property real indicatorRoom: indicator.room
+    readonly property bool gliding: glide.running
     readonly property real viewTop: scroller.contentY
     readonly property real viewBottom: scroller.contentY + scroller.height
 

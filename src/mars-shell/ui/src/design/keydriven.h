@@ -24,6 +24,7 @@ public:
 Q_SIGNALS:
     void windowChanged();
     void onChanged();
+    void steered();
     void tabbed(QQuickItem *from, int step);
 
 protected:

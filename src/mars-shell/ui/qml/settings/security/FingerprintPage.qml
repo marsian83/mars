@@ -20,6 +20,10 @@ SettingsPage {
     readonly property Menu menu: pageMenu
     readonly property DriverChanges drivers: driverChanges
     readonly property string driverDevice: fingerprint.usb ? `usb:${fingerprint.usb}` : ""
+    readonly property string driverRow: {
+        const reader = drivers.deviceOf(driverDevice)
+        return (reader?.card ? reader.heading : reader?.name) ?? ""
+    }
     readonly property var driverChoices: drivers.deviceOf(driverDevice)?.choices ?? []
     readonly property var driverOffer: driverChoices.find(choice => choice.action === "install") ?? null
     property bool removingAll: false

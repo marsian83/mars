@@ -46,7 +46,7 @@ UnfoldingRow {
                 value: row.fontName
                 chevron: true
                 clickable: true
-                onClicked: row.page.run("settings.open", { page: "fonts", row: "Text" }, null)
+                onClicked: row.page.run("settings.open", { page: "fonts", row: row.fontName !== "" ? row.fontName : "Text" }, null)
             }
             PointerSizeRow {
                 nested: true

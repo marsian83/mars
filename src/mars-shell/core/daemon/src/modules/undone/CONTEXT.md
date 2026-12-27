@@ -31,6 +31,6 @@ posts one ordinary notification through `notify.post` (app "Software Update"), a
   and its notice has no held-packages line. `not-undone`: the computer started without undoing (a
   cut before the one-shot, the main entry picked by hand, an image the firmware refused), so
   nothing is held. Both open Settings > About at the Update History row
-  (`settings.open {page: about, row: "Update History"}`, through `undone.history_answered`).
+  (`settings.open {page: about, row: "Update History…"}`, through `undone.history_answered`).
   Every kind is shown once per `kept`, so a `not-undone` notice, which keeps no snapshot, still
   carries a `kept` that names that one attempt.

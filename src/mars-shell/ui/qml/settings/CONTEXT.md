@@ -48,6 +48,9 @@ Facts the code can't show:
   `after` and rows are left (a machine set up before the Welcome is `finished` and shows none).
   It is not a page: it asks core `welcome.open`, which opens the Welcome's one page in the shell.
 - `settings.page` may carry `app`, a desktop id, for the Apps page alone: that app's own page opens.
+- A link to another page names the row it means (`{ page, row }`), unless it means the whole page:
+  the page then opens at its top, with no flash. `tools/settingsindex.py` checks each row written
+  out in a `settings.open`, here and in core, against that page's titles (not one a variable holds).
 - `settings.page` may carry `row`, a row's or header's title as shown (`SettingsPage.reveal`).
   Each tick after layout it looks for the first visible item with that title; found, it scrolls
   there and flashes it once, then keeps it in view while the content's height still changes
@@ -55,8 +58,8 @@ Facts the code can't show:
   height holds (hidden or conditional row), it scrolls to the nearest visible group holding a
   hidden one, else the page top, and stops. A row in a closed fold isn't there to find, so the row that unfolds names the
   titles it `holds`, and the first such row on the page is unfolded, one a search (`tools/settingsindex.py` checks that the
-  titles exist, and that a title found only in a fold is held). A scroll, wheel or click, or the page hiding, stops
-  it. The sidebar's search (`ListSearch`; Ctrl+F) asks `settings.search`
+  titles exist, and that a title found only in a fold is held). A scroll, wheel, click or a key that steers, or the page
+  hiding, stops it. The sidebar's search (`ListSearch`; Ctrl+F) asks `settings.search`
   on each key (`NewestCall`) and lists the results in place of the sections; Enter opens the
   selected one, opening its `row` (null for a page's own result). Arrows and Ctrl+J/K/N/P move;
   Tab leaves the field. Every row and header title a page shows must

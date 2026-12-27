@@ -36,7 +36,7 @@ SettingsPage {
             return null
         if (browserRows.includes(rowTitle))
             return browserPage(rowTitle)
-        return [defaultsPage, loginPage].find(subpage => page.itemTitled(subpage.column, rowTitle) !== null) ?? null
+        return [defaultsPage, loginPage].find(subpage => page.holdsRow(subpage.column, rowTitle)) ?? null
     }
     function browserPage(rowTitle: string): SettingsSubpage {
         const browsers = facts.themedBrowsers()

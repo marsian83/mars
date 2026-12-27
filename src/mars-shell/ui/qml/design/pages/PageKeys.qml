@@ -49,6 +49,17 @@ KeyDriven {
         if (ListKeys.holds(shown, next))
             next.forceActiveFocus(Qt.TabFocusReason)
     }
+    function landAt(item: Item, shown: Page): void {
+        const next = ListKeys.stopIn(item) ?? item.nextItemInFocusChain(true)
+        if (ListKeys.holds(shown, next))
+            moveTo(PickLists.pastPicks(item, next, 1, shown), 1)
+        else
+            land(shown, false)
+    }
+    function landIfNowhere(): void {
+        if (areNowhere(stack.currentPage))
+            land(stack.currentPage, false)
+    }
     function areNowhere(shown: Page): bool {
         const item = focused()
         const isOnlyScope = item as FocusScope !== null || item as Loader !== null

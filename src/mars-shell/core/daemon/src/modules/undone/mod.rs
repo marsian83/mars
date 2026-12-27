@@ -26,7 +26,7 @@ const HISTORY_ANSWERED: &str = "undone.history_answered";
 const OPEN_ACTION: &str = "default";
 const STORE_PAGE: &str = "installed";
 const SETTINGS_PAGE: &str = "about";
-const HISTORY_ROW: &str = "Update History";
+const HISTORY_ROW: &str = "Update History…";
 
 pub struct UndoneNotice;
 

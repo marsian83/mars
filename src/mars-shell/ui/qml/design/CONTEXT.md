@@ -367,14 +367,14 @@ or dialog, or, that hidden by then, to the nearest scope still showing: with not
   own title), `trail` for the controls on the right, `inset` (`Tokens.rowInset`, 0 where the
   content has its own 16 px padding, as in Power). `Footer` has the same `inset`, and
   `tone: "danger"` for the red line; no caller sets its colour.
-- `RowFlash` is the one "here it is" mark: an accent wash that eases in on `stateMs`, holds
-  `flashHoldMs` and eases out. A `SettingsPage` has one, moved into
-  the found item's `flashArea` (a `SettingsRow`'s fill shape, a `Header`'s line) by
-  `SettingsPage.reveal(title)`, which waits for the row while the page fills (up to
-  `revealWaitMs`, then the nearest shown group or the top), follows it until the height holds
-  still, and stops at a press, wheel or focus move in the page. `ListSearch` is a search Field over a list: Escape clears it
-  first (then passes on); arrows and Ctrl+J/K/N/P become `stepped` while something is typed,
-  and Tab leaves the field.
+- `RowFlash` is the one "here it is" mark, an accent wash over a `flashArea` (a `SettingsRow`'s fill, a
+  `Header`'s line), held `flashHoldMs` from when it is fully drawn and `settled` (page faded in, list
+  still: a busy machine draws those late). A `SettingsPage` has one, in its `RowReveal`
+  (`reveal(title)`): it waits for the row, by its `foundAs`, while the page fills (`revealWaitMs`, then
+  the nearest shown group or the top) and follows it until the height holds still. Only the person's own
+  press, wheel or key (`KeyDriven.steered`) stops it. A page the keyboard opened lands on that row.
+- `ListSearch` is a search Field over a list: Escape clears it first (then passes on); arrows and
+  Ctrl+J/K/N/P become `stepped` while something is typed, and Tab leaves the field.
 - `EmptyState` is every "nothing here" and "unavailable": `text`, an optional `glyph` or
   `picture` (a Component), an optional `heading` over the text and
   `actions` (buttons) under it, `tone: "danger"` for failures (red text, an

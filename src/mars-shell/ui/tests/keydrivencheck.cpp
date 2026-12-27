@@ -60,6 +60,8 @@ int main(int argc, char **argv)
     KeyDriven driven;
     int changes = 0;
     QObject::connect(&driven, &KeyDriven::onChanged, [&changes] { ++changes; });
+    int steps = 0;
+    QObject::connect(&driven, &KeyDriven::steered, [&steps] { ++steps; });
 
     tab(window);
     expect("nothing is watched without a window", !driven.on());
@@ -68,11 +70,12 @@ int main(int argc, char **argv)
     tab(window);
     tab(window);
     expect("a key turns it on, once", driven.on() && changes == 1);
+    expect("each key that steers is told", steps == 2);
     click(window);
     expect("a press turns it off", !driven.on() && changes == 2);
     press(window, Qt::Key_A);
     press(window, Qt::Key_Escape);
-    expect("typing and Escape don't turn it on", !driven.on());
+    expect("typing and Escape don't turn it on", !driven.on() && steps == 2);
     press(window, Qt::Key_Down);
     expect("an arrow does", driven.on());
     click(window);
@@ -85,6 +88,7 @@ int main(int argc, char **argv)
     field.setFlag(QQuickItem::ItemAcceptsInputMethod);
     field.forceActiveFocus();
     expect("the field has focus", window.activeFocusItem() == &field);
+    expect("focus that moves by itself is no key", steps == 4);
     press(window, Qt::Key_Return);
     expect("not from a text field", !driven.on());
     tab(window);

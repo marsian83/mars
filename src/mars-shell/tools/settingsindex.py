@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 QML = ROOT / "ui" / "qml"
 SETTINGS = QML / "settings"
 SETTINGS_PARTS = QML / "design" / "parts" / "settings"
+CORE = ROOT / "core" / "daemon" / "src"
 APP = SETTINGS / "SettingsApp.qml"
 INDEX = SETTINGS / "index.json"
 ROW_ROOT = "SettingsRow"
@@ -34,6 +35,11 @@ TOKEN = re.compile(
 HOLDS = re.compile(r"\bholds\s*:([^\n]*)")
 TEXT = re.compile(r'"(?:[^"\\\n]|\\.)*"')
 FOLD = re.compile(r"\bdetail\s*:\s*Component\s*\{")
+LINK = re.compile(r'"settings\.open",\s*(?:args:\s*|json!\(\s*)?(\{[^{}]*\})')
+LINK_VALUE = r'(?:^|[{{,\s])"?{}"?:\s*(.*?)(?=,\s*"?\w+"?:|\s*\}}$)'
+COMPARED = re.compile(r'[!=]==?\s*"(?:[^"\\\n]|\\.)*"')
+LINK_CALL = re.compile(r'\bopenPage\(\s*"([^"]+)"\s*,([^()]*)\)')
+RUST_TEXT = re.compile(r'\bconst\s+(\w+)\s*:\s*&str\s*=\s*("(?:[^"\\\n]|\\.)*")\s*;')
 PROP = re.compile(r'(title|text)\s*:\s*"((?:[^"\\\n]|\\.)*)"')
 
 
@@ -150,6 +156,39 @@ def sections():
     ]
 
 
+def texts_of(name, link, named):
+    found = re.search(LINK_VALUE.format(name), link, re.DOTALL)
+    value = found.group(1).strip().rstrip(",") if found else ""
+    return [json.loads(text) for text in TEXT.findall(COMPARED.sub("", named.get(value, value)))]
+
+
+def links_in(text):
+    named = dict(RUST_TEXT.findall(text))
+    for link in LINK.findall(text):
+        for key in texts_of("page", link, named):
+            yield key, texts_of("row", link, named)
+    for key, row in LINK_CALL.findall(text):
+        yield key, [json.loads(title) for title in TEXT.findall(row)]
+
+
+def links_written_out(files):
+    core = {path: path.read_text() for path in CORE.rglob("*.rs")}
+    for path, text in [*files.items(), *core.items()]:
+        for key, titles in links_in(text):
+            for title in titles or [""]:
+                yield path.relative_to(ROOT), key, title
+
+
+def problems_with_links(files, titles_of_page):
+    problems = []
+    for path, key, title in links_written_out(files):
+        if key not in titles_of_page:
+            problems.append(f"{path}: a link opens no page {key!r}")
+        elif title and title not in titles_of_page[key]:
+            problems.append(f"{path}: a link opens {key} at {title!r}, a title that page doesn't have")
+    return problems
+
+
 def problems_with(index, pages):
     problems = []
     named = {key: name for key, name, _ in pages}
@@ -174,7 +213,9 @@ def problems_with(index, pages):
                 problems.append(f"index: {key}'s first entry must be the page, {named[key]!r}")
             continue
         listed[key].add(title)
+    titles_of_page = {}
     for key, name, titles, held, unheld in pages_with_titles(pages):
+        titles_of_page[key] = titles
         for title in sorted(held - titles):
             problems.append(f"index: {key} has a fold that holds {title!r}, a row of no such title")
         for title in sorted(unheld):
@@ -185,7 +226,7 @@ def problems_with(index, pages):
             problems.append(f"index: {key} has {title!r}, missing from the index")
         for title in sorted(listed[key] - titles):
             problems.append(f"index: {key} {title!r} is on no row or header of the page")
-    return problems
+    return problems + problems_with_links(qml_files(), titles_of_page)
 
 
 def pages_with_titles(pages):

@@ -37,6 +37,7 @@ Item {
     property Component trail: null
     property bool takesKeys: roomy
     property string spokenTitle: title
+    property string foundAs: title
     property string spokenTrail
     property int spokenRole: choice ? Accessible.RadioButton : pickable ? Accessible.ButtonMenu : Accessible.Button
     property bool spokenChosen: check

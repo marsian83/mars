@@ -42,8 +42,11 @@ bool KeyDriven::eventFilter(QObject *watched, QEvent *event)
     switch (event->type()) {
     case QEvent::KeyPress: {
         auto *press = static_cast<QKeyEvent *>(event);
-        if (steers(press->key()))
+        if (!m_delivering && steers(press->key())) {
             turn(true);
+            if (!press->isAutoRepeat())
+                Q_EMIT steered();
+        }
         if (m_delivering || (press->key() != Qt::Key_Tab && press->key() != Qt::Key_Backtab))
             break;
         deliverTab(watched, press);

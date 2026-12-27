@@ -119,7 +119,7 @@ Column {
             lead: Tokens.glyphChip
             chevron: true
             clickable: true
-            onClicked: list.owner.run("settings.open", { page: "drivers" }, null)
+            onClicked: list.owner.run("settings.open", { page: "drivers", row: list.owner.driverRow }, null)
         }
     }
 

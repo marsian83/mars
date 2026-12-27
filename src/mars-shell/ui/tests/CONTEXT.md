@@ -76,7 +76,7 @@ Checks and measurements.
 - `placehistorycheck.cpp`: what counts as a move, what Back returns to, the bound.
   `dragpointercheck.cpp`: a target that appears under a still drag is entered, a leave ends once.
   `keydrivencheck.cpp`: Tab, and arrows or Enter outside a text field, turn `KeyDriven` on, a
-  press or the wheel turns it off, only in its own window.
+  press or the wheel turns it off, only in its own window; `steered` tells each such key, not focus.
   Built as `rowchoicecheck`, each with only its own src/design file (and Qt6Quick for the last two,
   run with `QT_QPA_PLATFORM=offscreen`).
 - `iconcheck.cpp`: what the judge (src/design/appiconjudge.cpp) decides for drawn shapes, and the
@@ -100,6 +100,15 @@ Checks and measurements.
   stand-ins for core, the question and the sheets beside it. When the button turns (planning, the
   question open, agreed, cancelled, failed, a slow plan), that a second press asks nothing twice,
   and the question's words. A CMake project of its own, for the reason `savedlook` is one.
+
+## Row reveal
+
+- `rowreveal/rowrevealcheck.cpp` (run by `tools/check`): the real `SettingsPage`, `RowReveal`,
+  `RowFlash` and `PageKeys` with stand-ins for what they are laid out with. Which row flashes and for
+  how long (not before the page and its list are still), where the keyboard lands (a row there at
+  once, one that comes late, a heading, no such row; never away from where the person went), and
+  what stops the search: a key that steers, a click; not a letter, a held key, nor focus that moves
+  by itself. `arrive()` waits first: rows hidden and shown within one frame change no height.
 
 ## Measurements (rerun when the host, PanelSlot or a panel's model changes)
 

@@ -11,24 +11,24 @@ FocusScope {
     property bool titled: true
     property bool listShown: true
     property bool saveBarShown: false
+    property bool fadedIn: true
     property bool unreached: false
     readonly property bool online: internetTopic.data.online !== false
     readonly property bool byKeys: keys.on
     property bool landingOwed: false
     property int retries: 0
+    readonly property int revealWaitMs: 1500
     readonly property int firstRetryMs: 5000
     readonly property int longestRetryMs: 300000
     property real reach: 0
     property var lastSent: ({})
-    readonly property int revealWaitMs: 1500
-    readonly property int revealSteadyMs: Tokens.revealSteadyMs
     default property alias rows: content.data
     property alias head: headBox.data
     property alias titleTrail: titleTrailBox.data
     property alias aside: asideBox.data
     property alias subpages: stack.pageItems
     readonly property ScrollBox scroller: list
-    readonly property string wantedRow: revealState.title
+    readonly property string wantedRow: finder.title
     readonly property Item pin: pinBox
     readonly property real pinLine: edges.fade
     readonly property real contentWidth: Math.min(width - 2 * Tokens.settingsPaneX, Tokens.settingsContentMax)
@@ -69,145 +69,31 @@ FocusScope {
         return stack.stepBack()
     }
     function showMain(): void {
-        stopRevealing()
+        finder.stop()
         stack.startAt("main")
     }
     function landKeys(): void {
         landingOwed = !visible
-        if (visible)
+        if (!visible)
+            return
+        if (finder.running)
+            finder.landKeys()
+        else
             keys.land(stack.currentPage, false)
+    }
+    function holdsRow(column: Item, rowTitle: string): bool {
+        return finder.itemTitled(column, rowTitle) !== null
     }
     function subpageWith(rowTitle: string): SettingsSubpage {
         for (let at = 0; at < stack.pageItems.length; ++at) {
             const subpage = stack.pageItems[at] as SettingsSubpage
-            if (subpage && itemTitled(subpage.column, rowTitle) !== null)
+            if (subpage && holdsRow(subpage.column, rowTitle))
                 return subpage
         }
         return null
     }
     function reveal(rowTitle: string): void {
-        stopRevealing()
-        if (rowTitle === "")
-            return
-        showHolderOf(rowTitle)
-        revealState.title = rowTitle
-        revealTimer.interval = revealWaitMs
-        revealTimer.start()
-        lookForRow()
-    }
-    function showHolderOf(rowTitle: string): void {
-        const subpage = subpageWith(rowTitle)
-        if (subpage === null) {
-            stack.home()
-            return
-        }
-        revealState.column = subpage.column
-        revealState.scroller = subpage.scroller
-        stack.enter(subpage.name)
-    }
-    function stopRevealing(): void {
-        revealTimer.stop()
-        revealState.title = ""
-        revealState.unfoldedOne = false
-        revealState.following = null
-        revealState.column = content
-        revealState.scroller = list
-    }
-    function lookForRow(): void {
-        if (!visible)
-            return
-        const found = shownTitled(revealState.column, revealState.title) ?? unfolded(revealState.column, revealState.title)
-        if (found === null) {
-            flashInPlace(shownTitled(asideBox, revealState.title))
-            return
-        }
-        revealState.following = found
-        revealState.scroller.reveal(found, true)
-        flashOver(found)
-        revealTimer.interval = revealSteadyMs
-        revealTimer.restart()
-    }
-    function flashInPlace(item: Item): void {
-        if (item === null)
-            return
-        flashOver(item)
-        stopRevealing()
-    }
-    function followRow(): void {
-        if (!revealState.following.visible) {
-            stopRevealing()
-            return
-        }
-        revealState.scroller.reveal(revealState.following, true)
-        revealTimer.restart()
-    }
-    function revealTimedOut(): void {
-        if (revealState.following === null) {
-            const near = nearestShown(revealState.title)
-            if (near !== null)
-                revealState.scroller.reveal(near, true)
-            else
-                revealState.scroller.toTop()
-        }
-        stopRevealing()
-    }
-    function flashOver(item: Item): void {
-        flasher.parent = (item as SettingsRow)?.flashArea ?? (item as Header)?.flashArea
-        flasher.play()
-    }
-    function nearestShown(rowTitle: string): Item {
-        const hidden = itemTitled(revealState.column, rowTitle)
-        for (let at = hidden?.parent ?? null; at !== null && at !== revealState.column; at = at.parent) {
-            if (at.visible)
-                return at
-        }
-        return null
-    }
-    function itemTitled(item: Item, rowTitle: string): Item {
-        for (let at = 0; at < item.children.length; ++at) {
-            const child = item.children[at]
-            if ((child as SettingsRow)?.title === rowTitle || (child as Header)?.text === rowTitle)
-                return child
-            const inner = itemTitled(child, rowTitle)
-            if (inner !== null)
-                return inner
-        }
-        return null
-    }
-    function unfolded(item: Item, rowTitle: string): Item {
-        if (revealState.unfoldedOne)
-            return null
-        for (let at = 0; at < item.children.length; ++at) {
-            const child = item.children[at]
-            if (!child.visible)
-                continue
-            const row = child as SettingsRow
-            if (row?.holds.includes(rowTitle) && row.clickable && !row.expanded) {
-                revealState.unfoldedOne = true
-                row.clicked()
-                return shownTitled(row, rowTitle)
-            }
-            const inner = unfolded(child, rowTitle)
-            if (inner !== null)
-                return inner
-        }
-        return null
-    }
-    function shownTitled(item: Item, rowTitle: string): Item {
-        for (let at = 0; at < item.children.length; ++at) {
-            const child = item.children[at]
-            if (!child.visible)
-                continue
-            if ((child as SettingsRow)?.title === rowTitle || (child as Header)?.text === rowTitle)
-                return child
-            const row = child as SettingsRow
-            if (row !== null && row.detail !== null && !row.expanded)
-                continue
-            const inner = shownTitled(child, rowTitle)
-            if (inner !== null)
-                return inner
-        }
-        return null
+        finder.start(rowTitle)
     }
 
     Keys.onTabPressed: event => event.accepted = keys.goOn(1)
@@ -217,9 +103,7 @@ FocusScope {
         if (visible && landingOwed)
             landKeys()
         if (!visible)
-            stopRevealing()
-        else if (revealState.title !== "" && revealState.following === null)
-            lookForRow()
+            finder.leave()
     }
 
     onUnreachedChanged: if (!unreached) retries = 0
@@ -240,45 +124,6 @@ FocusScope {
     }
 
     PageKeys { id: keys; window: page.visible ? page.Window.window : null; stack: stack }
-    QtObject {
-        id: revealState
-        property string title
-        property bool unfoldedOne: false
-        property Item following: null
-        property Item column: content
-        property ScrollBox scroller: list
-    }
-    Timer {
-        id: revealTimer
-        onTriggered: page.revealTimedOut()
-    }
-    Connections {
-        target: revealState.column
-        enabled: revealTimer.running
-        function onImplicitHeightChanged(): void {
-            if (revealState.following === null)
-                page.lookForRow()
-            else
-                page.followRow()
-        }
-    }
-    Connections {
-        target: page.Window.window
-        enabled: revealTimer.running
-        function onActiveFocusItemChanged(): void {
-            if (page.activeFocus)
-                page.stopRevealing()
-        }
-    }
-    RowFlash {
-        id: flasher
-        readonly property RoundedBox shape: parent as RoundedBox
-        anchors.fill: parent
-        topLeftRadius: shape?.topLeftRadius ?? 0
-        topRightRadius: shape?.topRightRadius ?? 0
-        bottomLeftRadius: shape?.bottomLeftRadius ?? 0
-        bottomRightRadius: shape?.bottomRightRadius ?? 0
-    }
 
     Pages {
         id: stack
@@ -379,17 +224,14 @@ FocusScope {
         id: asideBox
         anchors.fill: parent
     }
-    MouseArea {
+    RowReveal {
+        id: finder
         anchors.fill: parent
-        enabled: revealTimer.running
-        acceptedButtons: Qt.AllButtons
-        onPressed: mouse => {
-            page.stopRevealing()
-            mouse.accepted = false
-        }
-        onWheel: wheel => {
-            page.stopRevealing()
-            wheel.accepted = false
-        }
+        page: page
+        keys: keys
+        stack: stack
+        mainColumn: content
+        mainScroller: list
+        aside: asideBox
     }
 }

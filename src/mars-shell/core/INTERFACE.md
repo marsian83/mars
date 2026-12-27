@@ -4826,7 +4826,7 @@ after `history.undo_to` or `history.cancel` finishes; nothing polls (modules/his
 - The `undone` notification (no topic) also tells of undos from this list: "3 updates were
   undone" / "The update was undone" / "The update was redone" (a redo names no held packages),
   or "Nothing was undone" when the computer started without undoing; a click opens Settings >
-  About at "Update History" (`undone.history_answered`).
+  About at "Update History…" (`undone.history_answered`).
 
 ### 3.25i `ext` (the installed extensions)
 Each installed extension's own topics and verbs, passed between clients and the extension's

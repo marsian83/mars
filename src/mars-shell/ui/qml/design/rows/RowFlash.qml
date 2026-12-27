@@ -5,10 +5,16 @@ RoundedBox {
     id: wash
 
     property real level: 0
+    property bool settled: true
 
     function play(): void {
+        hold.stop()
         level = Tokens.flashWash
-        hold.restart()
+        holdOnceShown()
+    }
+    function holdOnceShown(): void {
+        if (level === Tokens.flashWash && settled)
+            hold.restart()
     }
     function hide(): void {
         hold.stop()
@@ -16,6 +22,8 @@ RoundedBox {
     }
 
     visible: level > 0
+    onLevelChanged: holdOnceShown()
+    onSettledChanged: settled ? holdOnceShown() : hold.stop()
     onParentChanged: if (parent === null) hide()
     color: Theme.alpha(Theme.accent, level)
     Behavior on level { NumberAnimation { duration: Tokens.stateMs } }
