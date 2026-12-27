@@ -7,7 +7,7 @@ use super::settings_file::{
 };
 
 pub const TRIAL_FILE: &str = "trial-settings.toml";
-const SAVED_TABLES: [&str; 4] = ["theme", "wallpaper", "terminal", "pointer"];
+const SAVED_TABLES: [&str; 3] = ["theme", "wallpaper", "pointer"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

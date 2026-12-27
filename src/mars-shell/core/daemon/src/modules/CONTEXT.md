@@ -135,15 +135,9 @@ settings.toml and, while a trial is on, to the trial file too, so the apply that
 it), and a terminal's options belong beside the browser's. It reaches the applier as the
 wallpaper module does, with `theme.apply`.
 
-## terminal (terminal.rs, INTERFACE 3.1u)
+## terminal (terminal/, its own CONTEXT.md, INTERFACE 3.1u)
 
-The zsh prompt (`[terminal] prompt`) from the repo's `theme/prompts/prompts.json`, which
-`theme/prompts/record` records from real terminals; mars-theme renders the pick. Kept apart from
-`apps` because its list is a file core publishes whole for the Settings previews. A pick is
-tried in the theme's trial file (`try: true`; saved or dropped with the theme's) and reaches the
-applier with `theme.apply` as `apps` does; the `terminal` state follows the trial file. The recording is committed, so
-it holds stand-in names (`alice@laptop`); core swaps in this machine's on publishing, which keeps
-anyone's real names out of the repo while each machine's previews show its own.
+Each shell's prompt and the terminal's rows of Settings > Terminal.
 
 ## store (store/, its own CONTEXT.md, INTERFACE 3.1w)
 

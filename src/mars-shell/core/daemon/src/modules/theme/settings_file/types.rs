@@ -273,6 +273,18 @@ impl Default for FilesSetting {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TerminalSetting {
     pub prompt: Option<String>,
+    pub prompt_fish: Option<String>,
+    pub prompt_bash: Option<String>,
+    pub text_size: Option<String>,
+    pub cursor: Option<String>,
+    pub cursor_blink: Option<bool>,
+    pub suggest: Option<bool>,
+    pub colour: Option<bool>,
+    pub copy_on_select: Option<bool>,
+    pub right_click: Option<String>,
+    pub notify: Option<bool>,
+    pub notify_after: Option<i64>,
+    pub ask_before_closing: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

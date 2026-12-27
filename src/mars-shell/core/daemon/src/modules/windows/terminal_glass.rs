@@ -1,16 +1,13 @@
 use std::io;
 use std::path::PathBuf;
 
-use rustix::process::Signal;
-
 use super::glass::{self, Look};
 use super::glass_presets::GlassPresets;
+use crate::modules::theme::ghostty_file::ghostty_file_follows;
 use crate::modules::theme::rendering::theme_dir;
 use crate::modules::theme::settings_file::WindowsSetting;
-use crate::util;
 
 const TERMINAL_CLASS: &str = "com.mitchellh.ghostty";
-const TERMINAL_COMMAND: &str = "ghostty";
 const GHOSTTY_GLASS_FILE: &str = "ghostty-glass";
 const OPAQUE_PERCENT: i64 = 100;
 
@@ -54,19 +51,9 @@ pub(super) async fn ghostty_follows(
 ) -> io::Result<()> {
     let text = ghostty_glass_text(saved, shipped_solid_apps, presets);
     let file = ghostty_glass_file();
-    if tokio::fs::read_to_string(&file)
+    tokio::task::spawn_blocking(move || ghostty_file_follows(&file, Some(&text)))
         .await
-        .is_ok_and(|written| written == text)
-    {
-        return Ok(());
-    }
-    if let Some(folder) = file.parent() {
-        tokio::fs::create_dir_all(folder).await?;
-    }
-    tokio::fs::write(&file, text).await?;
-    tokio::task::spawn_blocking(|| util::signal_each_named(TERMINAL_COMMAND, Signal::USR2))
-        .await
-        .map_err(io::Error::other)
+        .map_err(io::Error::other)?
 }
 
 #[cfg(test)]

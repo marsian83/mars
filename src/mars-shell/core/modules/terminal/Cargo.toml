@@ -8,8 +8,10 @@ publish.workspace = true
 [dependencies]
 mars-core-kit.workspace = true
 mars-core-theme-settings.workspace = true
+mars-prefix.workspace = true
 log.workspace = true
 mars-core-proto.workspace = true
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

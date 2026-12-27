@@ -3112,22 +3112,39 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   `live` are set for a device without effects too.
 
 ### 3.1u `terminal`
-- The terminal's prompt: the Oh My Zsh theme new zsh shells load, one of the repo's
-  `theme/prompts/prompts.json` (found as the schemes are, theme/CONTEXT.md; the folder is
-  watched). Kept in settings.toml's `[terminal] prompt`; mars-theme renders it into
-  `~/.config/mars/theme/zsh`, which Mars's zshrc sources, so only shells started afterwards follow.
-- State `terminal.prompts`: the file, `{default, columns, prompts: [{id, last, lines}]}` (`lines`
-  are recorded terminal cells, `theme/prompts/record`), with the recorded user `alice` and host
-  `laptop` swapped for this machine's `$USER` and short hostname (cut to 16 characters with `…`;
-  a blank gap before a right-hand part of the line shrinks or grows to keep that part in place);
-  `{prompts: []}` when the file is missing or isn't that shape.
-- State `terminal {prompt}`: the id in effect, the file's `default` when none is set or the one
-  set is no longer listed; `{}` without a list.
-- Command `terminal.prompt {id, try?}` → `{}` once settings.toml has it and the state shows it;
-  with `try: true` it goes into the trial instead (3.1a: `settings.save` keeps it,
-  `settings.revert` drops it, and the state follows the trial file). No `id` → `bad_request`;
-  an id not listed → `not_found`, nothing written. Acting. A theme apply (coalesced,
-  theme/CONTEXT.md) runs behind it.
+- Settings > Terminal: each shell's prompt and the terminal's rows. Kept in settings.toml's
+  `[terminal]`, a key only for a row that was changed, and for Ghostty's rows only while the pick
+  isn't the person's own value anyway: `prompt` (zsh), `prompt_fish`,
+  `prompt_bash`, `text_size` (`small`|`default`|`large`|`larger`), `cursor` (`block`|`bar`|`underline`),
+  `cursor_blink`, `suggest`, `colour`, `copy_on_select`, `right_click` (`menu`|`paste`),
+  `notify`, `notify_after` (10|60|300 s), `ask_before_closing`.
+- The shell is the login shell in the user database (never `$SHELL`), read each time a topic
+  is followed. Both topics are made only while followed.
+- State `terminal.prompts {shell, listed, default, columns, prompts: [{id, last, lines}], own?}`:
+  `shell` the program's name; `listed` false for a shell without a list (then `default` is `""`,
+  `columns` 0, `prompts` empty). zsh, fish and bash read the repo's `theme/prompts/prompts.json`,
+  `fish.json` and `bash.json` (the folder is watched); a missing or malformed file is an empty
+  list and a log line. In `lines` (recorded terminal cells, `theme/prompts/record`) the recorded
+  user `alice` and host `laptop` are swapped for this machine's `$USER` and short hostname (cut
+  to 16 characters with `…`; a blank gap before a right-hand part of the line shrinks or grows
+  to keep that part in place). `own {file, by: "prompt"|"prompt_command"}` is there when the
+  person's start-up files set a prompt of their own.
+- State `terminal {shell, prompt, text_size, cursor, cursor_blink, suggest, colour,
+  copy_on_select, right_click, notify, notify_after, ask_before_closing}`: what is in effect.
+  `prompt` is the shell's pick, else its list's `default`, `""` without a list. `text_size` is
+  `small`|`default`|`large`|`larger`|`other`, `cursor` `block`|`bar`|`underline`|`other`,
+  `right_click` `menu`|`paste`|`other`, `notify_after` any number of seconds. What was not chosen
+  here is the person's own Ghostty's (`ghostty +show-config` without our file), Mars's defaults
+  when Ghostty can't be asked. Asking takes up to a second, so the state first has the last values
+  known, then the new ones.
+- Command `terminal.prompt {id}` → `{}`: picks for the login shell, saved at once (a running
+  trial gets it too). No `id` → `bad_request`; an id the shell's list doesn't have →
+  `not_found`, nothing written; a fish file in the way that Mars didn't write → `failed`, naming
+  it. Acting.
+- Command `terminal.set {KEY: value, ...}` → `{}`: any of the keys from `text_size` to
+  `ask_before_closing`. No key, an unknown one or a wrong
+  value → `bad_request`, nothing written; a fish file in the way → `failed`. `suggest` and `colour` start a theme apply (mars-theme
+  writes them into `~/.config/mars/theme/zsh`). Acting.
 
 ### 3.1v `corners`
 - The corner radii of the shell and of Hyprland's windows, in px: the repo's

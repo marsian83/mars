@@ -50,7 +50,8 @@ pub fn users_shell() -> Option<String> {
 
 #[must_use]
 pub fn login_shell(uid: u32) -> Option<String> {
-    login_shell_in(&fs::read_to_string(PASSWD).ok()?, uid).map(String::from)
+    let passwd = fs::read_to_string(super::system_root().join(PASSWD_UNDER_ROOT)).ok()?;
+    login_shell_in(&passwd, uid).map(String::from)
 }
 
 #[must_use]

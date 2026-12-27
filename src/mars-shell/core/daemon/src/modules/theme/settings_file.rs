@@ -41,7 +41,10 @@ pub use keys::{
     PANEL_DARKEN, PANEL_EDGE, PANEL_GLASS, PANEL_GROUND, PANEL_RIM, PERFORMANCE_ON_BATTERY,
     POINTER, POINTER_COLOUR, POINTER_FILL, POINTER_OUTLINE, POINTER_SIZE, POINTER_THEME, PRESS,
     PROMPT, RENDER_SCALE, SCROLLING_FOCUS, SITES, SOLID_APPS, SOUND_PICKS, SOUNDS, SPACING,
-    SYSTEM_VOLUME, TERMINAL, TEXT_FONT_TABLE, THROW, THROW_CARRY, TILING_NEW_WINDOW, TRANSLUCENT,
+    SYSTEM_VOLUME, TERMINAL, TERMINAL_ASK_BEFORE_CLOSING, TERMINAL_COLOUR, TERMINAL_COPY_ON_SELECT,
+    TERMINAL_CURSOR, TERMINAL_CURSOR_BLINK, TERMINAL_NOTIFY, TERMINAL_NOTIFY_AFTER,
+    TERMINAL_PROMPT_BASH, TERMINAL_PROMPT_FISH, TERMINAL_RIGHT_CLICK, TERMINAL_SUGGEST,
+    TERMINAL_TEXT_SIZE, TEXT_FONT_TABLE, THROW, THROW_CARRY, TILING_NEW_WINDOW, TRANSLUCENT,
     UPSCALE, WHILE_SHARING, WINDOWS, YOURS,
 };
 pub use notifications::{LockedNotes, NotificationsSetting};
@@ -51,8 +54,8 @@ pub use types::{
     AccessibilitySetting, BarSetting, BatterySetting, BrowserSetting, CameraChoice, CameraSetting,
     ClockSetting, CornersSetting, DEFAULT_STRENGTH, EFFECT_PERCENTS, FingerprintSetting,
     FontChoice, FontsSetting, IconColor, IdleSetting, IdleTimes, InputSetting, LockScreenSetting,
-    NightlightSetting, PointerSetting, Settings, SettingsError, SoundsSetting, ThemeChoice,
-    WallpaperEffects, WallpaperSetting, WindowsSetting, YourPicture,
+    NightlightSetting, PointerSetting, Settings, SettingsError, SoundsSetting, TerminalSetting,
+    ThemeChoice, WallpaperEffects, WallpaperSetting, WindowsSetting, YourPicture,
 };
 
 #[cfg(test)]

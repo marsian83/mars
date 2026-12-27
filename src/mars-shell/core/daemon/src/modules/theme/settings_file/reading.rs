@@ -24,7 +24,10 @@ use super::keys::{
     NIGHTLIGHT_TO, NIGHTLIGHT_WARMTH, NOTIFICATIONS, NOTIFICATIONS_VOLUME, PANEL_BEND,
     PANEL_DARKEN, PANEL_EDGE, PANEL_GLASS, PANEL_GROUND, PANEL_RIM, POINTER, POINTER_COLOUR,
     POINTER_FILL, POINTER_OUTLINE, POINTER_SIZE, POINTER_THEME, PRESS, PROMPT, SCROLLING_FOCUS,
-    SITE, SITES, SOLID_APPS, SOUNDS, SPACING, SYSTEM_VOLUME, TERMINAL, TEXT_FONT, THEME, THROW,
+    SITE, SITES, SOLID_APPS, SOUNDS, SPACING, SYSTEM_VOLUME, TERMINAL, TERMINAL_ASK_BEFORE_CLOSING,
+    TERMINAL_COLOUR, TERMINAL_COPY_ON_SELECT, TERMINAL_CURSOR, TERMINAL_CURSOR_BLINK,
+    TERMINAL_NOTIFY, TERMINAL_NOTIFY_AFTER, TERMINAL_PROMPT_BASH, TERMINAL_PROMPT_FISH,
+    TERMINAL_RIGHT_CLICK, TERMINAL_SUGGEST, TERMINAL_TEXT_SIZE, TEXT_FONT, THEME, THROW,
     THROW_CARRY, TILING_NEW_WINDOW, TRANSLUCENT, WALLPAPER, WINDOWS,
 };
 use super::notifications::{locked_notes_in, notifications_in};
@@ -80,9 +83,7 @@ pub(super) fn settings_in(document: &DocumentMut) -> Settings {
             file_manager: flag_in(document.get(FILES).and_then(Item::as_table), FILE_MANAGER)
                 .unwrap_or(FilesSetting::default().file_manager),
         },
-        terminal: TerminalSetting {
-            prompt: text_in(document.get(TERMINAL).and_then(Item::as_table), PROMPT),
-        },
+        terminal: terminal_in(document.get(TERMINAL).and_then(Item::as_table)),
         corners: corners_in(document.get(CORNERS).and_then(Item::as_table)),
         pointer: pointer_in(document.get(POINTER).and_then(Item::as_table)),
         bar: bar_in(document.get(BAR).and_then(Item::as_table)),
@@ -152,6 +153,24 @@ fn wallpaper_in(table: Option<&Table>) -> WallpaperSetting {
 fn effect_in(table: Option<&Table>, key: &str) -> Option<i64> {
     integer_in(table, key)
         .map(|percent| percent.clamp(*EFFECT_PERCENTS.start(), *EFFECT_PERCENTS.end()))
+}
+
+fn terminal_in(table: Option<&Table>) -> TerminalSetting {
+    TerminalSetting {
+        prompt: text_in(table, PROMPT),
+        prompt_fish: text_in(table, TERMINAL_PROMPT_FISH),
+        prompt_bash: text_in(table, TERMINAL_PROMPT_BASH),
+        text_size: text_in(table, TERMINAL_TEXT_SIZE),
+        cursor: text_in(table, TERMINAL_CURSOR),
+        cursor_blink: flag_in(table, TERMINAL_CURSOR_BLINK),
+        suggest: flag_in(table, TERMINAL_SUGGEST),
+        colour: flag_in(table, TERMINAL_COLOUR),
+        copy_on_select: flag_in(table, TERMINAL_COPY_ON_SELECT),
+        right_click: text_in(table, TERMINAL_RIGHT_CLICK),
+        notify: flag_in(table, TERMINAL_NOTIFY),
+        notify_after: integer_in(table, TERMINAL_NOTIFY_AFTER),
+        ask_before_closing: flag_in(table, TERMINAL_ASK_BEFORE_CLOSING),
+    }
 }
 
 fn apps_in(table: Option<&Table>) -> AppsSetting {

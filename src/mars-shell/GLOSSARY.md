@@ -1407,7 +1407,8 @@ _Avoid_: mix, mashup
 ## Theme and terminal
 
 **Prompt** (terminal):
-The look of the terminal's command line, picked on Settings > Terminal, tried like a scheme.
+The look of the terminal's command line, picked on Settings > Terminal. Each shell keeps its own
+pick.
 _Avoid_: PS1, ZSH_THEME (the code's key), prompt theme; core's **Prompt**
 
 **Typed command**:

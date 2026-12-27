@@ -9,6 +9,7 @@ pub mod link;
 pub mod mpris;
 pub mod power;
 pub mod screens;
+pub mod terminal;
 pub mod timedate;
 pub mod user_manager;
 pub mod wayland;

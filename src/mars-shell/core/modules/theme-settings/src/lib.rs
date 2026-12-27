@@ -5,6 +5,7 @@ pub mod modules {
     pub mod theme {
         pub mod choice;
         pub mod colors;
+        pub mod ghostty_file;
         pub mod reduced_transparency;
         pub mod rendering;
         pub mod schemes;

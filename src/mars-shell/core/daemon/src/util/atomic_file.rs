@@ -105,6 +105,17 @@ pub fn written_if_changed(path: &Path, text: &str) -> io::Result<bool> {
     renamed.map(|()| true)
 }
 
+pub fn placed(path: &Path, text: Option<&str>) -> io::Result<bool> {
+    let Some(text) = text else {
+        if fs::symlink_metadata(path).is_err() {
+            return Ok(false);
+        }
+        super::remove_if_present(path)?;
+        return Ok(true);
+    };
+    written_if_changed(path, text)
+}
+
 #[cfg(test)]
 mod tests {
     use std::env;
