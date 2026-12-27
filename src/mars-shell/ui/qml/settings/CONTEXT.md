@@ -47,6 +47,7 @@ Facts the code can't show:
 - "Finish setting up" with its count sits above the sections while the `welcome` state's stage is
   `after` and rows are left (a machine set up before the Welcome is `finished` and shows none).
   It is not a page: it asks core `welcome.open`, which opens the Welcome's one page in the shell.
+- `settings.page` may carry `app`, a desktop id, for the Apps page alone: that app's own page opens.
 - `settings.page` may carry `row`, a row's or header's title as shown (`SettingsPage.reveal`).
   Each tick after layout it looks for the first visible item with that title; found, it scrolls
   there and flashes it once, then keeps it in view while the content's height still changes
@@ -60,7 +61,8 @@ Facts the code can't show:
   selected one, opening its `row` (null for a page's own result). Arrows and Ctrl+J/K/N/P move;
   Tab leaves the field. Every row and header title a page shows must
   be in `index.json` (core's search and the launcher read it; `tools/settingsindex.py` checks
-  it): a new row means a new entry, with the words people would type for it.
+  it): a new row means a new entry, with the words people would type for it (the rows every
+  app's page has are left out: they need an app first).
 - Shortcuts lists `hypr.bindings` (hypr/CONTEXT.md, "Bindings"), read once when the page is made.
   Search filters by every word in the description or the key names; every row stays made and only
   hides, so typing never remakes the list. Escape clears a search first.

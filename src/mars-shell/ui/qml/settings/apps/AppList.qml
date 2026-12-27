@@ -9,7 +9,15 @@ Column {
     readonly property string sought: Format.plain(search.text)
     readonly property bool searching: sought !== ""
     readonly property var apps: searching ? facts.matching(sought) : facts.own
+    signal picked(var app)
 
+    function pick(index: int): void {
+        const app = apps[index]
+        if (!app)
+            return
+        rows.cursor = index
+        picked(app)
+    }
     function showAll(): void {
         search.clear()
     }
@@ -29,6 +37,7 @@ Column {
         width: parent.width
         stepsWhenEmpty: true
         placeholder: "Search your apps"
+        onAccepted: if (list.searching) list.pick(0)
         onStepped: step => {
             if (step > 0)
                 list.toFirstRow()
@@ -56,6 +65,7 @@ Column {
                 const app = list.apps[cursor] ?? list.facts.nobody
                 return [app.name, list.facts.lineOf(app), list.facts.sizeOf(app)].filter(words => words !== "").join(", ")
             }
+            onActivated: index => list.pick(index)
             onLeftAtTop: search.focusField()
             delegate: SettingsRow {
                 id: row
@@ -77,6 +87,9 @@ Column {
                 leadTall: sample.bodyHeight - 2 * leadRoom
                 value: list.facts.sizeOf(app)
                 valueNum: true
+                chevron: true
+                clickable: true
+                onClicked: list.pick(at)
             }
         }
     }

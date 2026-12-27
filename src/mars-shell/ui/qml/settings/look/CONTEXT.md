@@ -6,17 +6,6 @@ The Look & Feel and Desktop pages, apart from Theme (`../CONTEXT.md`). What ever
 
 - Theme apps is here, not on Theme: everything on Theme is tried and then saved, and this
   switch saves at once (`apps.theme_apps`). The browsers and terminals don't go by it.
-- The browser switches sit under "Browsers": they theme the Firefox family (Zen, Firefox,
-  LibreWolf, Floorp, Waterfox), whichever is the default; Chrome and its kin follow only GTK.
-- A switch saves and applies at once (`apps.browser`), as Sounds' picks do; no trial, no Save bar.
-  The switch holds the flip until the topic has it (`HeldPick`).
-- Translucent is Zen's alone (the others' windows stay solid), and its words say the window
-  changes fully only at Zen's next start: Zen makes its see-through window when it starts; its
-  colours follow at once.
-- Websites and its per-site rows come from core's list (`apps.browser.sites`); the page names no
-  site. A site row keeps its own switch while Websites is off, so turning Websites back on
-  restores each site as it was. The rows are made by index, so a topic update during a toggle
-  doesn't remake the switch.
 
 ## Terminal
 

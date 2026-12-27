@@ -8,13 +8,16 @@ Column {
     required property bool known
     required property Menu menu
     required property var act
+    required property string wanted
     property bool all: false
+    readonly property bool wantedIsFolded: list.findIndex(sender => sender.name === wanted) >= shortList
     readonly property int shortList: 5
     readonly property int most: list.reduce((most, sender) => Math.max(most, sender.count), 0)
     readonly property SenderChoices choices: SenderChoices { list: senders.list; act: senders.act }
 
     width: parent ? parent.width : implicitWidth
     visible: known
+    onWantedIsFoldedChanged: if (wantedIsFolded) all = true
 
     Header { visible: senders.list.length > 0; text: "Notifications this week" }
     Header { visible: senders.list.length === 0; text: "Apps" }

@@ -14,6 +14,7 @@ Item {
     readonly property var installed: known ? installedTopic.keptList : []
     readonly property var roles: (defaultsTopic.keptData.roles ?? []).filter(role => facts.roleNames[role.role] !== undefined)
     readonly property var entries: loginTopic.keptData.entries ?? []
+    readonly property bool dockShown: dockTopic.keptData.shown === true
     readonly property string pinnedNames: (dockTopic.keptData.pinned ?? []).join("\n")
     readonly property var pinned: pinnedNames.split("\n")
     readonly property var roleNames: ({ browser: "Web pages", mail: "Mail", files: "Folders", terminal: "Terminal",
@@ -22,6 +23,7 @@ Item {
         music: "audio files" })
     readonly property var nobody: ({ id: "", name: "", icon: null, came: "asked", mars: false, package: null, version: null,
         bytes: null, shares: [], removable: false, terminal: false, themed_browser: null, from: "hand" })
+    readonly property string ownPrefix: "com.marslinux."
     readonly property int startCount: entries.filter(entry => entry.on && entry.installed).length
 
     readonly property var rolesOf: {
@@ -50,6 +52,9 @@ Item {
         return times
     }
 
+    function appWith(id: string): var {
+        return installed.find(app => app.id === id) ?? null
+    }
     function matching(sought: string): var {
         return listed.filter(app => Format.plain(app.name).includes(sought))
     }
@@ -65,12 +70,21 @@ Item {
     function isUsed(app: var): bool {
         return rolesOf[app.id] !== undefined || startsAtLogin(app) || isInDock(app)
     }
+    function isOwn(app: var): bool {
+        return app.id.startsWith(ownPrefix)
+    }
+    function rolesFor(app: var): var {
+        return roles.filter(role => role.app?.id === app.id || (role.choices ?? []).some(choice => choice.id === app.id))
+    }
     function elsewhereWords(role: var): string {
         const others = role.elsewhere ?? []
         if (others.length === 0 || !role.app)
             return ""
         const kind = kindsOf[role.role] ?? "files"
         return others.length === 1 ? `Some ${kind} open in ${others[0].app.name}` : `Some ${kind} open in other apps`
+    }
+    function themedBrowsers(): var {
+        return installed.filter(app => app.themed_browser)
     }
     function sourceOf(app: var): string {
         return app.from === "package" ? `From ${app.package}` : app.from === "flatpak" ? "From Flatpak" : "Added by hand"
@@ -91,6 +105,17 @@ Item {
     }
     function sizeOf(app: var): string {
         return app.bytes > 0 && app.shares.length === 0 ? Format.bytes(app.bytes) : ""
+    }
+    function aboutWords(app: var): string {
+        const others = Array.from(app.shares)
+        const together = others.length > 0 ? ` with ${Format.names(others, others.length)}` : ""
+        const size = app.bytes > 0 ? Format.bytes(app.bytes) + together : ""
+        const facts = [app.version ? `Version ${app.version}` : "", size].filter(words => words !== "").join(", ")
+        if (app.mars)
+            return [facts, "Comes with Mars"].filter(words => words !== "").join(". ")
+        if (app.from === "flatpak")
+            return "Installed with Flatpak. Remove it there."
+        return app.from === "hand" ? "Added by hand. Delete its files to remove it." : facts
     }
 
     Timer {

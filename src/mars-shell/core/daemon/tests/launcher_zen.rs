@@ -402,7 +402,7 @@ fn pages_rank_below_apps(ui: &mut Client, results: &mut Results) {
         )),
         "apps and settings stay above pages: {rows:?}"
     );
-    assert!(rows.contains(&seen("Browsers", "", "Settings › Apps")));
+    assert!(rows.contains(&seen("Colours", "", "Settings › Apps")));
     assert!(
         rows[1..rows.len() - 1]
             .iter()
@@ -551,7 +551,7 @@ fn an_unreadable_history_gives_no_pages() {
     assert_eq!(rows_seen(&shown), [seen("example", "Search Google", "Web")]);
     let rows = rows_seen(&typed(&mut ui, &mut results, 2, "firefox"));
     assert_eq!(rows.first(), Some(&seen("Firefox", "", "Application")));
-    assert!(rows.contains(&seen("Browsers", "", "Settings › Apps")));
+    assert!(rows.contains(&seen("Colours", "", "Settings › Apps")));
     assert!(
         rows.iter()
             .all(|(_, _, caption)| caption != "History" && caption != "Bookmark"),

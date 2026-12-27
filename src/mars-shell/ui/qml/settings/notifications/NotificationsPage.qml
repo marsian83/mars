@@ -18,6 +18,7 @@ SettingsPage {
     }
     Senders {
         list: sendersTopic.list
+        wanted: page.wantedRow
         known: sendersTopic.ready
         menu: menu
         act: (change, done) => page.run("notify.app", change, done)

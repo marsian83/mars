@@ -1,0 +1,74 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+
+SettingsSubpage {
+    id: subpage
+
+    required property AppsFacts facts
+    required property AppsChanges changes
+    required property AppRemoval removal
+    required property SolidWindows solid
+    required property bool followed
+    required property string appId
+    property var app: facts.nobody
+    readonly property var found: facts.appWith(appId)
+
+    name: "app"
+    title: app.name
+    onFoundChanged: if (found !== null) app = found
+    onAppIdChanged: scroller.toTop()
+
+    Loader {
+        width: parent.width
+        active: subpage.visible && subpage.app.id !== ""
+        sourceComponent: Column {
+            AppHero {
+                name: subpage.app.name
+                icon: subpage.app.icon ?? ""
+                about: subpage.facts.aboutWords(subpage.app)
+                actions: [
+                    ProgressButton {
+                        id: removeButton
+                        objectName: "apps.remove"
+                        visible: subpage.app.removable
+                        squared: true
+                        label: "Remove…"
+                        busy: subpage.removal.working
+                        blocked: subpage.removal.blocked
+                        progress: subpage.removal.progress
+                        cancellable: subpage.removal.cancellable
+                        onClicked: subpage.removal.ask(removeButton)
+                        onCancelled: subpage.removal.cancel()
+                    },
+                    Button {
+                        objectName: "apps.open"
+                        text: "Open"
+                        filled: true
+                        onClicked: subpage.changes.open(subpage.app)
+                    }
+                ]
+            }
+            AppDefaults {
+                id: defaults
+                facts: subpage.facts
+                changes: subpage.changes
+                app: subpage.app
+            }
+            BrowserColours {
+                id: colours
+                facts: subpage.facts
+                changes: subpage.changes
+                app: subpage.app
+                followed: subpage.followed
+            }
+            AppChoices {
+                facts: subpage.facts
+                changes: subpage.changes
+                solid: subpage.solid
+                app: subpage.app
+                alone: !defaults.visible && !colours.visible
+                followed: subpage.followed
+            }
+        }
+    }
+}

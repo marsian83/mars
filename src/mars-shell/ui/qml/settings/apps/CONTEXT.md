@@ -1,13 +1,14 @@
 # qml/settings/apps
 
-The Apps page: the list of apps, Default apps and Open at login.
+The Apps page: the list of apps, one page for the app that is open, Default apps and Open at login.
 What every page shares is in `../CONTEXT.md`; where the list comes from, `modules/apps/CONTEXT.md`.
 
 ## Where things are kept
 
 - Nothing is kept here. `AppsFacts` joins four topics by desktop id (`apps.installed`,
   `handlers.defaults`, `startup.entries`, `dock`) and says in words what an app does; `AppsChanges`
-  sends every change to the module that owns it.
+  sends every change to the module that owns it. Notifications, Windows' Always solid list and the
+  dock show the same setting, so a change made there moves the switch here.
 - All four are `KeptTopic`s: followed while the page is on screen, drawn from the last answer when it
   comes back. Nothing is listed until all four have answered, or apps would change rows; one
   that can't be read (core only logs it) holds the list up for `othersWaitMs`, no longer.
@@ -21,6 +22,32 @@ What every page shares is in `../CONTEXT.md`; where the list comes from, `module
   rows are as tall as one with a second line, which is why a hidden sample row is there to measure.
 - Search looks at names only, without accents or case, also in what came with other apps. It is
   empty again when the page is left, and when a row is looked for: a search hides some.
+
+## An app's page
+
+- One `OneAppPage`, given an app; its rows exist only while it shows. It keeps the last app it had, so
+  the page still has its name while it slides away after a removal.
+- Always solid goes by window class and the page by app. A class is taken only from core (the list
+  in effect, Mars's own list, open windows), never guessed from the launcher; without one the row
+  asks to open the app, or says that the list is full (core keeps 32). A class stays known while Settings is open, or switching Off with the
+  window closed would take the switch away. A terminal app has no such row: its window is the
+  terminal's.
+- Colours is for the browsers Mars themes (`themed_browser`). It is one setting for all of them, so
+  a line names the others. Translucent is Zen's alone. A site keeps its own switch while Websites is
+  off, so turning Websites back on restores each as it was.
+- Opening on an app that isn't in the list shows the list and waits a moment (`revealWaitMs`): core
+  first sends the list of last time, and the app may have been installed since.
+- Notifications leads to the app's row there, so it is a link only once core lists the app.
+
+## Removing (`AppRemoval`)
+
+- The plan comes first and the question is made from it: every app that goes, and what it frees.
+  After "Remove" it is planned again; the same packages run, another list is asked about again.
+  While the password prompt is open packages can still change, and the root helper works the list
+  out for itself then.
+- Leaving the page takes the question back. Once agreed to it goes on, as in the Store, unless the
+  second plan has another list: then there is nobody to ask, and nothing is removed.
+- The page leaves when the app is gone from core's list, whoever removed it.
 
 ## Default apps
 
@@ -36,3 +63,4 @@ What every page shares is in `../CONTEXT.md`; where the list comes from, `module
 - It lists what core lists, so an app that adds itself shows while the page is open. Remove shows
   only for core's `removable`. The dialog lists `startup.apps` fresh on each open and shows a
   failure in its own line. Mars's own daemons are in Activity ("Mars services").
+- On an app's page the switch is one call (`startup.set_app`), whatever entries the app has.

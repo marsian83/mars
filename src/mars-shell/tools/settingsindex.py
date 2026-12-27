@@ -12,6 +12,7 @@ APP = SETTINGS / "SettingsApp.qml"
 INDEX = SETTINGS / "index.json"
 ROW_ROOT = "SettingsRow"
 HEADER = "Header"
+ROWS_OF_ONE_APP = {"AppChoices", "AppDefaults"}
 
 SECTION = re.compile(r'\{\s*key:\s*"([^"]+)",\s*name:\s*"([^"]+)"[^{}]*?page:\s*(\w+)\s*\}')
 PAGE_COMPONENT = re.compile(r"Component\s*\{\s*id:\s*(\w+)\s*;?\s*([A-Z]\w*)\s*\{")
@@ -136,7 +137,7 @@ def titles_of(types, files, by_type, rows, headers):
             seen.add(path)
             titles |= titles_in(files[path], rows, headers)
             held |= held_titles_in(files[path])
-            waiting.extend(USED_TYPE.findall(files[path]))
+            waiting.extend(used for used in USED_TYPE.findall(files[path]) if used not in ROWS_OF_ONE_APP)
     return titles, held, seen
 
 

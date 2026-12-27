@@ -23,6 +23,7 @@ AppWindow {
     property real pageOpens: 0
     property string pageSession: ""
     property string wantedRow: ""
+    property string wantedApp: ""
     readonly property bool trying: themeTopic.data.trying === true
     readonly property var sections: [
         { key: "theme", name: "Theme", glyph: Tokens.glyphPalette, heading: "Look & Feel", page: themePage },
@@ -79,15 +80,20 @@ AppWindow {
     function revert(): void {
         shownPage.run("settings.revert", {}, null)
     }
-    function show(key: string, rowTitle: string): void {
+    function show(key: string, rowTitle: string, appId: string): void {
         open(key)
         wantedRow = rowTitle
+        wantedApp = appId
         Qt.callLater(app.revealWantedRow)
     }
     function revealWantedRow(): void {
-        if (shownPage && wantedRow !== "")
+        const apps = shownPage as AppsPage
+        if (apps && wantedApp !== "")
+            apps.showApp(wantedApp, wantedRow)
+        else if (shownPage && wantedRow !== "")
             shownPage.reveal(wantedRow)
         wantedRow = ""
+        wantedApp = ""
     }
     function open(key: string): void {
         if (key === current)
@@ -118,7 +124,7 @@ AppWindow {
             app.pageSession = Core.session
             const key = data.page ?? ""
             if (app.sections.some(section => section.key === key))
-                app.show(key, data.row ?? "")
+                app.show(key, data.row ?? "", data.app ?? "")
         }
     }
     Topic {
@@ -304,7 +310,7 @@ AppWindow {
             schemeName: app.scheme ? app.scheme.name : ""
             lively: app.active
             onPicked: key => app.open(key)
-            onPickedRow: (key, rowTitle) => app.show(key, rowTitle)
+            onPickedRow: (key, rowTitle) => app.show(key, rowTitle, "")
         }
 
         Item {

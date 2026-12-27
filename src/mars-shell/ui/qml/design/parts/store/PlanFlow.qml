@@ -11,8 +11,10 @@ Item {
     property var plan: null
     property list<string> jobTitles
     property list<string> jobApps
+    property string jobKind
     property bool ownsEveryJob: jobTitles.length === 0
     property string changedWords
+    property var confirms: null
     property string handledJob
     property string startedJob
     property bool dismissing: false
@@ -42,6 +44,8 @@ Item {
     signal ourJobEnded(ended: var, problem: string, notice: string)
 
     function jobIsNamed(): bool {
+        if (jobKind !== "" && job.kind !== jobKind)
+            return false
         const apps = job.apps ?? []
         return apps.length === 0 ? jobTitles.includes(job.title ?? "") : apps.some(app => jobApps.includes(app))
     }
@@ -98,7 +102,13 @@ Item {
     function planned(): void {
         if (plan.endsHolds)
             askPastHolds()
+        else if (confirms !== null)
+            confirms(plan, asked)
         else
+            showPlanned()
+    }
+    function goOn(asking: int): void {
+        if (asking === asked)
             showPlanned()
     }
     function askPastHolds(): void {
