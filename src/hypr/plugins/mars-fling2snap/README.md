@@ -9,7 +9,7 @@ How it behaves:
 - **Which drags.** Any move of a floating window: SUPER + left drag, an app's own title
   bar, a tab pulled off a group bar. Resizes, tiled windows (also a tiled window dragged
   out), fullscreen windows and windows on a workspace with a fullscreen window are left
-  alone.
+  alone. A maximized window doesn't count: the windows over it lift and throw.
 - **Resizes stop at the screen.** Resizing a floating window, by an edge or a key, stops each
   edge at the screen's usable area (inside the bar and the outer gaps). An edge already past
   it stays where it was.

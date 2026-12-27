@@ -42,8 +42,8 @@ default to the system's `THROW` feel (0.36 / 0.88), compiled in from `feels.json
 3. After the original: only `MBIND_MOVE`, only if `self->target()` is still the target
    and not `draggingTiled()` (with `drag_threshold` 0 a tiled window floats inside
    `dragBegin` and re-tiles at the end, so it is never lifted), only `throwable()` windows
-   (floating, not fullscreen, no fullscreen on the workspace, not grouped, has a space and
-   a monitor). `hold()`: start pointer samples, `liftBegin`.
+   (floating, not fullscreen or maximized, no fullscreen window on the workspace, though a
+   maximized one is fine, not grouped, has a space and a monitor). `hold()`: start pointer samples, `liftBegin`.
 4. `dragEnd` hook, before the original: read `target()`, `mode()`, `draggingTiled()` (the
    original resets them), compute the release velocity at `Clock::now()`, stop sampling.
    A drag that was not a move of the held window, or that pulled a tiled window out,

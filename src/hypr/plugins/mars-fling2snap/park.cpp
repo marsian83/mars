@@ -103,7 +103,8 @@ namespace mars_fling2snap {
     }
 
     bool throwable(const PHLWINDOW& w) {
-        return plainFloating(w) && w->m_workspace && !w->m_monitor.expired() && !Fullscreen::controller()->hasFullscreen(w->m_workspace);
+        return plainFloating(w) && w->m_workspace && !w->m_monitor.expired() &&
+            Fullscreen::controller()->getFullscreenModes(w->m_workspace).internal != Fullscreen::FSMODE_FULLSCREEN;
     }
 
     SRect allowedArea(const PHLWINDOW& w) {
