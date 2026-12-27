@@ -2,7 +2,7 @@
 -- there with that one frame scaled to the box (a band of one flat colour is narrowed or
 -- widened instead, where there is one).
 -- Plugin source + how to remove it: src/hypr/plugins/mars-resize/README.md
-hl.plugin.load(mars_plugin_dir .. "mars-resize.so")
+mars_load_plugin("mars-resize")
 
 -- Hyprland loads plugins after the config runs, then runs it again: its options only
 -- exist on that second pass.

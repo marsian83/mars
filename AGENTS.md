@@ -21,9 +21,10 @@ Every machine that runs this repo gets each change by **`git pull` + SUPER+SHIFT
 - **Built things** (Hyprland plugins, C helpers) → build them from `setup.sh`, and
   gitignore the outputs. A Hyprland plugin is `src/hypr/plugins/mars-<name>/` with a Makefile whose
   `install` puts `mars-<name>.so` in `$(DESTDIR)$(PREFIX)/lib/mars/plugins` (PREFIX `/usr`
-  unless given; the Lua loads it from `mars_plugin_dir`): `mars-hypr-plugins` finds and builds
-  it into the dev prefix, for setup.sh and again after every Hyprland update. Its code lives in
-  `namespace mars_<name>` (plugins share one process with default visibility), split into
+  unless given; its `mars-<name>.lua` loads it with `mars_load_plugin`, never `hl.plugin.load`):
+  `mars-hypr-plugins` finds and builds it into the dev prefix, for setup.sh and again after every
+  Hyprland update. Its code lives in `namespace mars_<name>` (plugins share one process with
+  default visibility), split into
   `common.hpp`, one `.hpp`/`.cpp` pair per part and a `main.cpp` with the hooks and
   `PLUGIN_*`; shared globals are `inline` in their header, and of a named type (an unnamed
   struct gives each `.cpp` its own copy). Code several plugins share lives header-only in

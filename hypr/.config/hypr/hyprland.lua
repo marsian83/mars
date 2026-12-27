@@ -52,6 +52,20 @@ local function source_users(name)
     end
 end
 
+-- Asks Hyprland for one of Mars's plugins, only when it is built. Hyprland tries a plugin once, when
+-- the settings first ask for it: asked for before its file is there (an update brings the settings
+-- before setup.sh builds the plugin), it stays away through every later reload.
+function mars_load_plugin(name)
+    local path = mars_plugin_dir .. name .. ".so"
+    local built = io.open(path, "r")
+    if not built then
+        return false
+    end
+    built:close()
+    hl.plugin.load(path)
+    return true
+end
+
 -- auto-HDR off
 source("hdr")
 -- the machine's screens: Settings > Arrangement writes it; without one, each screen at its

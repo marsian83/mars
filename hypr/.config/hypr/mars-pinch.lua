@@ -1,12 +1,8 @@
 -- mars-pinch: pinch four or five fingers in and the desktop shrinks into the workspace overview.
 -- Plugin source: src/hypr/plugins/mars-pinch/README.md
-local plugin = mars_plugin_dir .. "mars-pinch.so"
-local built = io.open(plugin, "r")
-if not built then
+if not mars_load_plugin("mars-pinch") then
     return
 end
-built:close()
-hl.plugin.load(plugin)
 
 -- Hyprland loads plugins after the config runs, then runs it again: its options only
 -- exist on that second pass.
