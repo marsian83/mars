@@ -6,6 +6,7 @@ use super::RepoChanges;
 use super::change::Change;
 use crate::aur::AurPlan;
 use crate::aur::BuildTime;
+use crate::aur::vaur::Filter;
 use crate::pacman::PackageDbs;
 
 const REPO_SOURCE: &str = "repo";
@@ -120,28 +121,24 @@ impl Reason {
 }
 
 impl AurParts {
-    pub(super) fn of(plan: &AurPlan) -> AurParts {
-        let builds = plan
-            .builds
-            .iter()
-            .map(|build| {
-                json!({
-                    "package": build.package,
-                    "base": build.base,
-                    "maintainer": build.maintainer,
-                    "commit": build.commit,
-                    "builds": build.time != BuildTime::ReadyMade,
-                    "minutes": build.time.minutes(),
-                })
-            })
-            .collect();
-        let first_time = plan
-            .builds
-            .iter()
-            .filter(|build| build.first_time)
-            .map(|build| json!({"package": build.package, "maintainer": build.maintainer}))
-            .collect();
-        AurParts { builds, first_time }
+    pub(super) fn of(plan: &AurPlan, filter: Filter) -> AurParts {
+        let mut parts = Self::default();
+        for build in &plan.builds {
+            let mut entry = json!({"package": build.package, "maintainer": build.maintainer});
+            if filter == Filter::Vaur {
+                entry["vaur_match"] = json!(true);
+                entry["commit"] = json!(build.commit);
+            }
+            if build.first_time {
+                parts.first_time.push(entry.clone());
+            }
+            entry["base"] = json!(build.base);
+            entry["commit"] = json!(build.commit);
+            entry["builds"] = json!(build.time != BuildTime::ReadyMade);
+            entry["minutes"] = json!(build.time.minutes());
+            parts.builds.push(entry);
+        }
+        parts
     }
 }
 

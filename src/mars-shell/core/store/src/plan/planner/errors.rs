@@ -12,6 +12,7 @@ use crate::aur;
 use crate::aur::AurPlanError;
 use crate::aur::PinError;
 use crate::aur::RpcError;
+use crate::aur::vaur::VerificationError;
 use crate::pacman::PackageDbs;
 use crate::pacman::PackageDbsError;
 
@@ -43,6 +44,8 @@ pub(crate) enum PlanError {
     Space(rustix::io::Errno),
     #[error(transparent)]
     Aur(#[from] AurPlanError),
+    #[error(transparent)]
+    Vaur(#[from] VerificationError),
     #[error(transparent)]
     Blocked(Blocked),
     #[error("linking pacman's database: {0}")]
@@ -117,7 +120,9 @@ impl PlanError {
     pub(crate) fn code(&self) -> &'static str {
         match self {
             PlanError::Sync(SyncError::Offline)
-            | PlanError::Aur(AurPlanError::Rpc(RpcError::Offline(_))) => "unreachable",
+            | PlanError::Aur(AurPlanError::Rpc(RpcError::Offline(_)))
+            | PlanError::Vaur(VerificationError::Unavailable) => "unreachable",
+            PlanError::Vaur(_) => "vaur_mismatch",
             PlanError::Sync(_) | PlanError::Aur(AurPlanError::Pin(PinError::Clone { .. })) => {
                 "download_failed"
             }
@@ -139,6 +144,7 @@ impl PlanError {
     #[must_use]
     pub(crate) fn message(&self) -> String {
         match self {
+            PlanError::Vaur(error) => error.to_string(),
             PlanError::Sync(SyncError::Offline) => {
                 "Couldn't reach the package servers. Check your internet connection, then try again."
                     .to_string()

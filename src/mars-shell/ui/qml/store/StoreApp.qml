@@ -11,6 +11,8 @@ AppWindow {
     onClosed: Qt.quit()
 
     property string place: "today"
+    property bool vaur: false
+    property int searchGeneration: 0
     readonly property string query: side.query
     readonly property var categories: categoriesTopic.data.items ?? []
     readonly property var shownCategory: categories.find(category => `category:${category.id}` === place) ?? null
@@ -25,7 +27,12 @@ AppWindow {
     property string pageSession: ""
     property var firmwareResult: null
 
-    onQueryChanged: expand.leave()
+    onQueryChanged: {
+        expand.leave()
+        if (vaur && query === "")
+            Core.send("store.query", { gen: 0, text: "" })
+    }
+    onVaurChanged: if (query !== "") expand.leave()
 
     function go(chosen: string): void {
         const samePage = chosen === place && query === ""
@@ -73,8 +80,11 @@ AppWindow {
         pages.forceActiveFocus()
         const pairList = pages.item as AppPairList
         const installed = pages.item as InstalledPage
+        const search = pages.item as SearchPage
         pairList?.moveCursor(0)
         installed?.moveCursor(0)
+        if (search)
+            search.moveCursor(search.cursor)
     }
     function noteFirmwareResult(): void {
         const result = installedTopic.data.firmware?.last_result ?? null
@@ -177,6 +187,7 @@ AppWindow {
     PlanFlow {
         id: planFlow
         seeing: app.active
+        vaur: app.vaur
     }
 
     Shortcut { sequence: "Ctrl+1"; onActivated: app.go("today") }
@@ -239,6 +250,8 @@ AppWindow {
         id: searchPage
         SearchPage {
             query: app.query
+            vaur: app.vaur
+            nextGeneration: () => ++app.searchGeneration
             onAimed: (source, parts, corner, id) => app.aim(source, parts, corner, id)
             onPicked: (source, parts, corner, id) => app.pick(source, parts, corner, id)
             onInstallAsked: id => app.planAsked("install", id)
@@ -266,6 +279,8 @@ AppWindow {
             width: Tokens.storeSide
             height: parent.height
             current: app.place
+            vaur: app.vaur
+            onVaurToggled: on => app.vaur = on
             categories: app.categories
             updatesWaiting: (installedTopic.data.updates?.count ?? 0) + (installedTopic.data.firmware?.count ?? 0)
             onPicked: chosen => app.go(chosen)

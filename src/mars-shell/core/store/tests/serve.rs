@@ -1,5 +1,8 @@
 #![expect(clippy::unwrap_used, reason = "a test stops at the first failed step")]
 
+#[path = "serve/vaur.rs"]
+mod vaur;
+
 use std::env;
 use std::fs;
 use std::fs::File;
@@ -270,12 +273,16 @@ impl Store {
         let pacman = cache.join("pacman");
         fs::create_dir_all(pacman.join("local")).unwrap();
         packages(&pacman);
+        Store::launched(&cache, &[("PATH", Path::new(path))])
+    }
+
+    fn launched(cache: &Path, env: &[(&str, &Path)]) -> Store {
         let mut child = Command::new(env!("CARGO_BIN_EXE_mars-store"))
             .arg("serve")
-            .env("PATH", path)
-            .env("XDG_CACHE_HOME", &cache)
-            .env("XDG_STATE_HOME", &cache)
-            .env("MARS_STORE_PACMAN_DB", &pacman)
+            .envs(env.iter().copied())
+            .env("XDG_CACHE_HOME", cache)
+            .env("XDG_STATE_HOME", cache)
+            .env("MARS_STORE_PACMAN_DB", cache.join("pacman"))
             .env("MARS_STORE_HELD", cache.join("held"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

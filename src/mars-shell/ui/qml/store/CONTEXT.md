@@ -95,14 +95,18 @@ module, as Settings is. Words: `src/mars-shell/GLOSSARY.md`, "Store". Topics and
   (apps and `pkg:` rows alike). A pick crossfades the pane (two `Fade` slots); the default pick
   (the first result, while typing) swaps in place. When the window is too narrow for the pane
   (`storePaneLeast`), the pane hides and picks go out as `picked` for Expand, as rows elsewhere.
-- `store.results` is one state for every query: the page takes an answer only when its `gen`
-  and `text` are the last it sent, so a page never shows an older page's results or a stale
+- `store.results` is one state for every query. The window owns the generation across pages.
+  The page accepts only the last `gen`, `text` and VAUR flag it sent, so it never shows an older page's results or a stale
   query's; until then the previous answer stays drawn. With `packages_first` the packages lead
   under "Packages" and the apps follow under "Apps"; otherwise apps lead and the packages sit
   under "Other packages".
   The result list's model is the entry count, not the arrays: a ListView given a new array
   rebuilds every row and jumps to the top, and the same answer comes again each time icons land.
   Only a new `gen` puts the cursor and the list back at the top.
+- The VAUR filter starts off on each launch. Switching it clears the old rows immediately.
+  Repo results stay visible during a check and on failure, with a retry on failure. Clearing
+  the field cancels a check even as the search page goes away. Down from the field focuses
+  the current result. The version label says only what search knows.
 
 - A row, card or app page whose app has `extension: true` (core decides: the package is
   `mars-ext-*`) wears `ExtensionMark`, an "Extension" `StatusPill`, before its summary (the
@@ -181,6 +185,9 @@ module, as Settings is. Words: `src/mars-shell/GLOSSARY.md`, "Store". Topics and
   sheet stays open, spinning, until `store.run` answers, so a refusal (`busy`, ...) lands in it.
 - Each ask bumps a counter; a reply to an older ask, or one after the sheet was dismissed, is
   dropped.
+- The Store passes the VAUR choice on install asks from every page, including Install Anyway.
+  Update all and other callers keep their usual behavior. Only a plan can claim a build file
+  match. The script sheet refuses to show a different commit if the AUR clone changed.
 - Settings > Drivers uses the same flow through `askWith` (another verb that answers a plan,
   `drivers.plan`), with `follows` holding `store.job` while the page needs it and `dropped` when a
   sheet is dismissed (settings/devices/CONTEXT.md).

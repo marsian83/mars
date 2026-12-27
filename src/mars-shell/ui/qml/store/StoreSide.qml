@@ -7,7 +7,8 @@ Item {
     required property string current
     required property var categories
     required property int updatesWaiting
-    readonly property string query: search.text
+    required property bool vaur
+    readonly property string query: search.text.trim() === "" ? "" : search.text
     readonly property var fixedPlaces: [
         { place: "today", name: "Today", glyph: Tokens.glyphToday, waiting: 0, category: false },
         { place: "installed", name: "Installed", glyph: Tokens.glyphInstalled, waiting: updatesWaiting, category: false },
@@ -16,6 +17,7 @@ Item {
     readonly property var entries: fixedPlaces.concat(categories.map(category => ({ place: `category:${category.id}`, name: category.name, glyph: category.glyph, waiting: 0, category: true })))
     signal picked(string place)
     signal stepAsked()
+    signal vaurToggled(bool on)
 
     function typeIntoSearch(letter: string): void {
         search.setText(search.text + letter)
@@ -24,6 +26,7 @@ Item {
     function clearSearch(): void { search.clear() }
 
     Column {
+        id: tools
         x: Tokens.pad
         y: Tokens.pad
         width: side.width - 2 * Tokens.pad
@@ -41,6 +44,45 @@ Item {
             }
         }
         Gap { wide: false }
+        Group {
+            width: tools.width
+            SettingsRow {
+                id: filterRow
+                readonly property string details: "This filter resets when the Store closes. It sends AUR package names to VAUR. AUR results must match a version VAUR lists as reviewed. "
+                                                  + "Installation requires an exact match for every AUR build file, including those for dependencies. "
+                                                  + "A match doesn't guarantee safety. Read the build scripts before installing."
+                title: "VAUR filter"
+                titleLines: 2
+                sub: "AUR search and installs"
+                size: "tall"
+                tip: StorePlanning.id !== "" ? "Wait for the current install plan to finish." : ""
+                titleTrail: Component {
+                    InfoMark {
+                        heading: filterRow.title
+                        text: filterRow.details
+                    }
+                }
+                trail: Component {
+                    Switch {
+                        enabled: StorePlanning.id === ""
+                        activeFocusOnTab: true
+                        Accessible.name: filterRow.title
+                        Accessible.description: filterRow.details
+                        checked: side.vaur
+                        onToggled: on => side.vaurToggled(on)
+                    }
+                }
+            }
+        }
+        Gap { wide: false }
+    }
+
+    ScrollBox {
+        x: tools.x
+        y: tools.y + tools.height
+        width: tools.width
+        height: Math.max(0, side.height - y - Tokens.pad)
+
         Repeater {
             model: side.entries
             Column {

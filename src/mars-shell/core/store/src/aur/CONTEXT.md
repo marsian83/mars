@@ -17,7 +17,7 @@ The AUR's live data: app pages, variants, clones, what waits and what changed.
   fixes; a `Joins` fix may name a repo package (an older major such as `fltk1.3`, labelled with
   the app's name and storecat's `version_suffix`: "FLUID 1.3"). Install picks repo > `-bin` > source build, never `-git`; an installed variant is shown
   instead of the pick.
-- Clones: `$XDG_CACHE_HOME/mars/store/aur/<pkgbase>`, `git clone --depth 5000` as the user with
+- Clones: `$XDG_CACHE_HOME/mars/store/aur/<pkgbase>`, `git clone --no-checkout --depth 5000` as the user with
   hooks off and https only, nothing in it is ever run. A clone younger than 10 minutes is
   reused, so the plan, `store.script` and the helper's `COMMIT` agree. `.<pkgbase>.lock` beside it
   is held (flock) shared while a `Pinned` lives and alone while it is cloned again: the plan and AUR
@@ -56,7 +56,32 @@ The AUR's live data: app pages, variants, clones, what waits and what changed.
   - Trees and files are read from git's objects, never from the work tree (a link could point
     anywhere), and shown text has control, bidi and invisible characters written out.
   - Not seen: new sources behind the same address with new checksums, which every update has.
+
+- The plan reads `.SRCINFO` and the script sheet reads ordinary files directly from Git
+  objects at the pinned commit. A dirty checkout or Git replacement ref in an older cache
+  must never change what the user reviews.
 - Build minutes (contract §4, PROPOSED): `$XDG_STATE_HOME/mars/store/aur-build-times`
   (`PACKAGE SECONDS` per line, last line wins) replaces the rule once the jobs slice writes it.
   `aur-installed` (one name per line, also the jobs slice's) keeps a package out of `first_aur`
   after its first install.
+
+## VAUR filter
+
+- The local catalog ranks a bounded set of candidates. A filtered search sends **package
+  names** from those results to the AUR and VAUR v5 info endpoints after a 300 ms pause.
+  A new query cancels the lookup. An AUR result needs the same name, package base and
+  version in both replies and a nonempty reviewer in VAUR's `ReviewedBy`. This is a version
+  match only. Repo results don't depend on either service.
+- Install planning checks the versions again, this time against the actual AUR builds,
+  including dependencies and split packages. VAUR can give the same files a different
+  commit id when it republishes them. Compare the **root Git tree** of the pinned AUR
+  commit with the root tree advertised by VAUR for each package base. This covers patches,
+  install scripts, modes and file names as well as the PKGBUILD.
+- VAUR serves static Git data at `https://vaur.butterfly.so/BASE.git`. The Store reads
+  `refs/heads/master` from `info/refs` and the corresponding loose commit object over
+  HTTPS. It checks the object's size, type and Git id before reading its tree. Missing
+  or ambiguous refs, a packed-only object or a timeout prevent a filtered plan. The
+  whole VAUR check has a 30 second budget. No code from VAUR runs.
+- This trusts the review service's account of its own work. The check covers the files
+  committed to the AUR, leaving the contents of downloads and build outputs outside it.
+  The original AUR commit stays pinned through the usual review and install flow.
