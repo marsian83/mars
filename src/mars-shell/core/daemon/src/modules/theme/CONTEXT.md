@@ -25,6 +25,11 @@ comments included (toml_edit, not a re-serialised map). A write takes an flock o
 lock), so the theme and wallpaper modules never lose each other's table. A file that doesn't
 parse is never overwritten: the command fails and says where.
 
+Hyprland's Lua reads it too, line by line (`hypr/mars-settings.lua`): switches, decimal and hexadecimal
+numbers and texts on one line, in any quotes, with or without a comment behind. Octal and binary numbers,
+infinity, dates, lists, inline tables, texts over several lines and names with a dot, a dash or in quotes
+read there as not set, so a setting Hyprland reads is none of those. `tests/hypr-settings/run`.
+
 ## Schemes
 
 One file per scheme in `$MARS_PREFIX/share/mars/theme/schemes/` (the repo's `theme/`,
