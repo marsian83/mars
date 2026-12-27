@@ -95,6 +95,8 @@ source("looknfeel")
 source("motion")
 
 source("windows")
+-- video players that float over everything, in the video's shape
+source("picture-in-picture")
 
 source("autostart")
 

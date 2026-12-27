@@ -107,19 +107,6 @@ hl.window_rule({ match = { class = "^com\\.marslinux\\.calculator$" }, float = t
 -- Viewer: one window per folder, shaped to the picture or page it opened on.
 hl.window_rule({ match = { class = "^com\\.marslinux\\.viewer(\\.next-dev)?$" }, float = true, center = true })
 
--- Picture-in-picture overlays
-hl.window_rule({ match = { title = "(Picture.?in.?[Pp]icture)" }, tag = "+pip" })
-hl.window_rule({
-    match = { tag = "pip" },
-    float = true,
-    pin = true,
-    size = { 600, 320 },
-    keep_aspect_ratio = true,
-    no_anim = true,
-    opacity = "1 override 1 override",
-    move = { "monitor_w-window_w-40", "monitor_h*0.04" },
-})
-
 -- Float Steam
 hl.window_rule({ match = { class = "steam" }, float = true })
 hl.window_rule({ match = { class = "steam", title = "Steam" }, center = true, size = { 1100, 700 } })
