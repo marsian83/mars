@@ -46,6 +46,7 @@ ListView {
         }
     }
     onTowardNextChanged: if (at >= 0) middle.jump(at + towardNext)
+    onModelChanged: place()
     onWidthChanged: place()
     onOriginXChanged: place()
 
