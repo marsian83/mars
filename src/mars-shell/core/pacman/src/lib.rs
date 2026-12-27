@@ -1,6 +1,8 @@
+pub mod desc;
 mod desc_archive;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;
+mod own_packages;
 mod relation;
 mod repos;
 mod sync_db;
@@ -9,6 +11,7 @@ mod zstd_frames;
 
 pub use desc_archive::DamagedArchive;
 pub use desc_archive::for_each_desc;
+pub use own_packages::OwnPackages;
 pub use relation::Bound;
 pub use relation::Relation;
 pub use repos::Ignored;

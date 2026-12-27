@@ -26,7 +26,7 @@ impl Live {
     fn read(db_folder: &Path, own_lists: &Path) -> Result<Live, PackageDbsError> {
         Ok(Live {
             packages: PackageDbs::read_with_newest_lists(db_folder, &[db_folder, own_lists])?,
-            part_of_mars: PartOfMars::read(),
+            part_of_mars: PartOfMars::read(db_folder),
             restart: RestartRule::of_running_kernel(),
         })
     }

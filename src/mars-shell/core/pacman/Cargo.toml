@@ -11,6 +11,7 @@ test-fixtures = []
 [dependencies]
 flate2.workspace = true
 liblzma.workspace = true
+log.workspace = true
 ruzstd.workspace = true
 thiserror.workspace = true
 

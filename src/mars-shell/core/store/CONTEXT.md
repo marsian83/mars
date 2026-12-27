@@ -164,10 +164,16 @@ core.
 
 ## Part of Mars
 
-- `$XDG_STATE_HOME/mars/store/part-of-mars` is written by `setup.sh` from `packages.txt`
-  (`NAME` or `NAME optional` per line), so mars-store needs no path to the dotfiles repo.
-- `/var/lib/mars-store/removed` is written by the root helper when the Store removes an
-  optional Mars app; `setup.sh` and `apply.sh` skip those. A removed app is no longer shown as
+- The list is read by `mars_pacman::OwnPackages`. On a machine installed from packages it is what the installed `mars`
+  package names: `%DEPENDS%` is needed, `%OPTDEPENDS%` may go. Without that package (a checkout), or when its entry can't be read, it is
+  `$XDG_STATE_HOME/mars/store/part-of-mars`, which `setup.sh` writes from `packages.txt` (`NAME` or `NAME optional` per line).
+  A machine with both follows the package.
+- Always needed, whatever the list says: `store-helper`'s `KEPT` (a test compares the two, so the page never offers what the helper
+  refuses after the password) and `mars-hw-*`, which the next update would install again.
+- An app's page says "Part of Mars" of what must stay, and offers Remove for the rest, Mars's optional apps too.
+- A graphics maker's packages (`gpu-*:` lines) are optional in the `mars` package, and needed in a checkout's file.
+- `/var/lib/mars-store/removed` is written by the root helper with every package the Store
+  removes (`MARS_STORE_REMOVED` names another in tests); `setup.sh` and `apply.sh` skip those. A removed app is no longer shown as
   part of Mars.
 - Removable = installed and (not listed, or listed `optional`).
 - Restart needed (`restart_rule.rs`) is the contract's proposed list; the running kernel's

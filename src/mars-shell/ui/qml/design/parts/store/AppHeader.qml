@@ -109,7 +109,7 @@ Item {
 
             Txt {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: header.installed && header.app.part_of_mars === true
+                visible: header.installed && header.app.part_of_mars === true && header.app.removable !== true
                 role: "sub"
                 color: Theme.alpha(header.ink, Tokens.secondaryAlpha)
                 text: "Part of Mars"
@@ -117,7 +117,7 @@ Item {
             Button {
                 id: remove
                 anchors.verticalCenter: parent.verticalCenter
-                visible: header.installed && header.app.removable === true && header.app.part_of_mars !== true && !confirm.asking
+                visible: header.installed && header.app.removable === true && !confirm.asking
                 filled: true
                 ink: header.ink
                 text: "Remove"

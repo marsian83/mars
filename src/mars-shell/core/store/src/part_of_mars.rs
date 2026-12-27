@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::collections::HashSet;
 use std::env;
 use std::fs;
@@ -6,64 +5,54 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
+use mars_pacman::OwnPackages;
+
 const LISTED_FILE: &str = "mars/store/part-of-mars";
 const REMOVED_FILE: &str = "/var/lib/mars-store/removed";
-const OPTIONAL_MARK: &str = "optional";
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Listing {
-    Kept,
-    Optional,
-}
+const REMOVED_FILE_OVERRIDE: &str = "MARS_STORE_REMOVED";
 
 #[derive(Default)]
 pub(crate) struct PartOfMars {
-    listed: HashMap<String, Listing>,
+    own: OwnPackages,
     removed: HashSet<String>,
 }
 
 impl PartOfMars {
     #[must_use]
-    pub(crate) fn read() -> PartOfMars {
+    pub(crate) fn read(pacman_db: &Path) -> PartOfMars {
         let state_home = env::var_os("XDG_STATE_HOME")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .unwrap_or_else(|| {
                 PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/state")
             });
-        PartOfMars::parsed(
-            &text_or_empty(&state_home.join(LISTED_FILE)),
-            &text_or_empty(Path::new(REMOVED_FILE)),
+        PartOfMars::of(
+            OwnPackages::read(pacman_db, &state_home.join(LISTED_FILE)),
+            &text_or_empty(&removed_file()),
         )
     }
 
-    fn parsed(listed: &str, removed: &str) -> PartOfMars {
-        let listed = listed
-            .lines()
-            .filter_map(|line| {
-                let mut words = line.split_whitespace();
-                let name = words.next()?;
-                let listing = if words.next() == Some(OPTIONAL_MARK) {
-                    Listing::Optional
-                } else {
-                    Listing::Kept
-                };
-                Some((name.to_string(), listing))
-            })
-            .collect();
-        let removed = removed.split_whitespace().map(String::from).collect();
-        PartOfMars { listed, removed }
+    fn of(own: OwnPackages, removed: &str) -> PartOfMars {
+        PartOfMars {
+            own,
+            removed: removed.split_whitespace().map(String::from).collect(),
+        }
     }
 
     #[must_use]
     pub(crate) fn includes(&self, package: &str) -> bool {
-        self.listed.contains_key(package) && !self.removed.contains(package)
+        (self.own.is_needed(package) || self.own.is_optional(package))
+            && !self.removed.contains(package)
     }
 
     #[must_use]
     pub(crate) fn lets_remove(&self, package: &str) -> bool {
-        self.listed.get(package) != Some(&Listing::Kept)
+        !self.own.is_needed(package)
     }
+}
+
+fn removed_file() -> PathBuf {
+    env::var_os(REMOVED_FILE_OVERRIDE).map_or_else(|| PathBuf::from(REMOVED_FILE), PathBuf::from)
 }
 
 fn text_or_empty(path: &Path) -> String {
@@ -83,10 +72,8 @@ mod tests {
 
     #[test]
     fn optional_and_unlisted_packages_may_go_and_removed_ones_leave_mars() {
-        let mars = PartOfMars::parsed(
-            "hyprland\nmpv optional\nzen-browser-bin optional\n",
-            "mpv\n",
-        );
+        let own = OwnPackages::listed("hyprland\nmpv optional\nzen-browser-bin optional\n");
+        let mars = PartOfMars::of(own, "mpv\n");
         assert!(mars.includes("hyprland"));
         assert!(mars.includes("zen-browser-bin"));
         assert!(!mars.includes("mpv"));

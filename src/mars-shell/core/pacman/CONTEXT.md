@@ -26,6 +26,9 @@ Its users are the drivers module and the Store.
   is no bytes at all (`DamagedArchive::Empty`: an empty repo is still a tar of end blocks). The
   caller's error type takes `DamagedArchive` by `From`, so a reader with its own failures (the
   Store's desc fields) stops on them too.
+- `desc::sections(desc)`: the `%KEY%` parts of a desc text, local or sync, in their order.
+- `OwnPackages::read(pacman_db, list)`: what Mars is made of, `needed` and `optional`: from the installed `mars` package, else from
+  the list a checkout wrote. Names only, without versions.
 - `versions_in(db, wanted)`: name -> version of the wanted packages in one sync db
   (`SYNC_FOLDER/REPO.db`, `db_file`), through `for_each_desc`. A repo never synced is
   `is_missing_file`. Every byte of the db is read; callers keep the result while the files'

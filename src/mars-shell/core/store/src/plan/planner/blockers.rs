@@ -14,6 +14,7 @@ use super::super::pacman_print::Printed;
 use super::super::pacman_print::Transaction;
 use super::PlanError;
 use super::change::Change;
+use crate::live;
 use crate::pacman::PackageDbs;
 use crate::part_of_mars::PartOfMars;
 
@@ -45,7 +46,7 @@ impl Blockers {
         dbs: &PackageDbs,
         db_path: &Path,
     ) -> Result<(Vec<Printed>, Blockers), PlanError> {
-        let mars = PartOfMars::read();
+        let mars = PartOfMars::read(&live::pacman_db_folder());
         let mut blockers = Blockers::default();
         let mut found = needs.clone();
         loop {
@@ -125,7 +126,7 @@ pub(super) fn explained(needs: BrokenNeeds, change: &Change, dbs: &PackageDbs) -
     {
         return PlanError::Pacman(PrintError::Breaks(needs));
     }
-    let mars = PartOfMars::read();
+    let mars = PartOfMars::read(&live::pacman_db_folder());
     let advice = if !needs.all().all(|need| may_go(need, dbs, &mars)) {
         Advice::Wait
     } else if matches!(change, Change::UpdateAll) {

@@ -119,6 +119,7 @@ impl Machine {
             .env("XDG_STATE_HOME", self.folder.join("cache"))
             .env("MARS_STORE_PACMAN_DB", self.folder.join("pacman"))
             .env("MARS_STORE_HELD", self.folder.join("held"))
+            .env("MARS_STORE_REMOVED", self.folder.join("removed"))
             .env("MARS_STORE_BUILT", self.folder.join("built"))
             .stdin(Stdio::null())
             .output()

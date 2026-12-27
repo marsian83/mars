@@ -268,6 +268,7 @@ impl Store {
             .env("XDG_STATE_HOME", &cache)
             .env("MARS_STORE_PACMAN_DB", &pacman)
             .env("MARS_STORE_HELD", folder.join("held"))
+            .env("MARS_STORE_REMOVED", folder.join("removed"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

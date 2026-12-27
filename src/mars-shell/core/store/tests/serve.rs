@@ -277,6 +277,7 @@ impl Store {
             .env("XDG_STATE_HOME", &cache)
             .env("MARS_STORE_PACMAN_DB", &pacman)
             .env("MARS_STORE_HELD", cache.join("held"))
+            .env("MARS_STORE_REMOVED", cache.join("removed"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -508,6 +509,47 @@ fn installed_lists_app_updates_as_rows_and_folds_system_packages() {
             {"id": "mesa", "name": "mesa", "from": "25.2.0-1", "to": "25.2.1-1"},
         ])
     );
+    store.finished();
+}
+
+#[test]
+fn a_machine_installed_from_packages_knows_what_is_part_of_mars() {
+    const DESKTOP: &str = "%NAME%\nmars\n\n%VERSION%\n2026.12.24.3-1\n\n\
+        %DEPENDS%\nmesa>=25\nacl\n\n%OPTDEPENDS%\nfirefox: the web browser\n\n";
+    let test = "part-of-mars";
+    let mut store = Store::started_with(test, |pacman| {
+        write_packages(pacman);
+        for (folder, desc) in [
+            ("mars-2026.12.24.3-1", DESKTOP),
+            (
+                "linux-zen-7.3.8-1",
+                "%NAME%\nlinux-zen\n\n%VERSION%\n7.3.8-1\n\n",
+            ),
+        ] {
+            let entry = pacman.join("local").join(folder);
+            fs::create_dir_all(&entry).unwrap();
+            fs::write(entry.join("desc"), desc).unwrap();
+        }
+    });
+    let list = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
+    assert!(!list.join("mars/store/part-of-mars").exists());
+    store.call(1, "follow", &json!({}));
+    for (id, removable, part_of_mars) in [
+        ("pkg:mesa", false, true),
+        ("pkg:mars", false, true),
+        ("pkg:linux-zen", false, true),
+        ("org.mozilla.firefox", true, true),
+        ("pkg:localsend-bin", true, false),
+    ] {
+        let topic = format!("store.app/{id}");
+        store.call(2, "open", &json!({"topic": topic, "args": [id]}));
+        let page = store.pushed(&topic, |page| page["installed"].is_object());
+        assert_eq!(
+            (&page["removable"], &page["part_of_mars"]),
+            (&json!(removable), &json!(part_of_mars)),
+            "{id}"
+        );
+    }
     store.finished();
 }
 
