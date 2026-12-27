@@ -10,11 +10,17 @@ start finishes what was cut short. It lies in the person's own state folder for 
 keys are theirs either way. No note and the switch off means dconf isn't asked at all.
 
 The apps are told beside the commands, always the latest choice, so a slow dconf holds up no reply and
-no later set. One that refuses is a line in the journal and not a failed set: the switch and the shell
-are changed by then, and so are apps that ask the portal. Apps that read the keys get theirs at
+no later set. One that refuses is a line in the journal and not a failed set: the switch, the shell and
+Hyprland are changed by then, and so are apps that ask the portal. Apps that read the keys get theirs at
 the next set or core's next start. `told` in the note is true only while both keys are ours: putting them
 back starts by making it false, so an "on" after an "off" that stopped halfway tells the apps again.
 dconf gives up on its service after 25 s, but the service still does what it was asked once it wakes. So
 there is no shorter limit here, and while `told` is false both keys are written even if they read right:
-the last write is the last choice. A start that can't read settings.toml says off and leaves the apps
-as they are.
+the last write is the last choice. A start that can't read settings.toml says off and leaves Hyprland and
+the apps as they are.
+
+Hyprland and its plugins read the choice themselves, in `hypr/motion.lua`
+(`tests/hypr-motion/run`); core only has that file run again. A start does it too while the switch is
+on or the apps' note is still there: a change was cut short, or nothing changes. If Hyprland can't be
+reached the verb answers `failed`, the choice stays saved, and asking again or the next login or reload
+follows it.

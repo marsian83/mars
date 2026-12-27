@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::process;
 use std::time::Duration;
 
+use common::hyprland::{Hyprland, done_or_unheard};
 use common::{Core, calls, logging_script, snap};
 use mars_core_proto::Role;
 use serde_json::json;
@@ -37,6 +38,7 @@ eval "$change""#;
 
 struct Person {
     folder: PathBuf,
+    hyprland: Hyprland,
 }
 
 impl Person {
@@ -48,7 +50,11 @@ impl Person {
         fs::create_dir_all(home.join("config/mars")).unwrap();
         fs::create_dir_all(home.join("state/mars")).unwrap();
         logging_script(&home.join("bin"), "dconf", DCONF);
-        Person { folder: home }
+        let hyprland = Hyprland::answering_ok(&home.join("run"));
+        Person {
+            folder: home,
+            hyprland,
+        }
     }
 
     fn has(&self, key: &str, value: &str) {
@@ -107,16 +113,20 @@ impl Person {
         Core::start_with(
             &[&["--modules", "accessibility"], more].concat(),
             &[
-                ("PATH", path.as_str()),
-                (
-                    "XDG_CONFIG_HOME",
-                    self.folder.join("config").to_str().unwrap(),
-                ),
-                (
-                    "XDG_STATE_HOME",
-                    self.folder.join("state").to_str().unwrap(),
-                ),
-            ],
+                &[
+                    ("PATH", path.as_str()),
+                    (
+                        "XDG_CONFIG_HOME",
+                        self.folder.join("config").to_str().unwrap(),
+                    ),
+                    (
+                        "XDG_STATE_HOME",
+                        self.folder.join("state").to_str().unwrap(),
+                    ),
+                ][..],
+                &self.hyprland.env(),
+            ]
+            .concat(),
         )
     }
 }
@@ -128,10 +138,11 @@ impl Drop for Person {
 }
 
 fn set(core: &Core, reduce_motion: bool) {
-    core.client(Role::Ctl)
+    let answer = core
+        .client(Role::Ctl)
         .call("accessibility.set", json!({"reduce_motion": reduce_motion}))
-        .unwrap()
         .unwrap();
+    done_or_unheard(answer);
 }
 
 fn text(value: &str) -> String {
@@ -366,6 +377,7 @@ fn a_start_with_a_file_that_cannot_be_read_leaves_the_apps_as_they_are() {
     let mut core = person.core(&[]);
     person.on(&core);
     let changes = person.changes_asked();
+    assert_eq!(person.hyprland.heard(1).len(), 1);
     person.saved_as("[accessibility]\nreduce_motion = true\n[windows\n");
     core.restart();
     started(&core);
@@ -375,6 +387,7 @@ fn a_start_with_a_file_that_cannot_be_read_leaves_the_apps_as_they_are() {
         .unwrap()
         .unwrap_err();
     assert_eq!(failed.code, "failed");
+    assert_eq!(person.hyprland.asked().len(), 1);
     person.saved_as("[accessibility]\nreduce_motion = true\n");
     set(&core, true);
     person.off(&core);
@@ -396,5 +409,6 @@ fn a_core_that_only_watches_tells_no_app() {
         snap(&core.socket(), "accessibility"),
         json!({"reduce_motion": true})
     );
+    assert_eq!(person.hyprland.asked(), Vec::<String>::new());
     assert_eq!(person.asked_of_dconf(), Vec::<String>::new());
 }

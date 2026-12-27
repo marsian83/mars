@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use common::hyprland::{Hyprland, done_or_unheard};
 use common::{Bus, BusKind, Core, SHORT_WAIT, eventually, snap};
 use futures_util::StreamExt;
 use mars_core_proto::Role;
@@ -70,13 +71,18 @@ impl Served {
         let bus = Bus::start(BusKind::Session);
         let config = config_dir(name);
         fs::write(config.join("mars/settings.toml"), settings).unwrap();
+        let hyprland = Hyprland::answering_ok(&config.join("run"));
         let core = Core::start_with(
             &["--modules", "portal,accessibility", "--allow", "portal"],
             &[
-                ("DBUS_SESSION_BUS_ADDRESS", bus.address.as_str()),
-                ("XDG_CONFIG_HOME", config.to_str().unwrap()),
-                ("PATH", no_dconf_dir(&config).to_str().unwrap()),
-            ],
+                &[
+                    ("DBUS_SESSION_BUS_ADDRESS", bus.address.as_str()),
+                    ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+                    ("PATH", no_dconf_dir(&config).to_str().unwrap()),
+                ][..],
+                &hyprland.env(),
+            ]
+            .concat(),
         );
         eventually(SHORT_WAIT, || {
             snap(&core.socket(), "portal")["owned"] == true
@@ -207,10 +213,8 @@ fn turning_reduce_motion_on_and_off_tells_apps_once_each_and_reads_answer_it() {
         (true, None),
         (false, Some(0)),
     ] {
-        client
-            .call("accessibility.set", json!({"reduce_motion": reduce_motion}))
-            .unwrap()
-            .unwrap();
+        let answer = client.call("accessibility.set", json!({"reduce_motion": reduce_motion}));
+        done_or_unheard(answer.unwrap());
         assert_eq!(served.next_value(&mut signals), value);
         assert_eq!(served.next_value(&mut signals), None);
         assert_eq!(served.read(), u32::from(reduce_motion));

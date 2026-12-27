@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::process;
 
 use common::Core;
+use common::hyprland::{Hyprland, done_or_unheard};
 use common::snap;
 use mars_core_proto::Role;
 use mars_core_proto::client::Client;
@@ -20,10 +21,12 @@ use serde_json::json;
 
 const TOPIC: &str = "accessibility";
 const SET: &str = "accessibility.set";
+const MOTION_RUNS_AGAIN: &str = "eval mars_run_again([[motion.lua]])";
 const SPACED_BY_HAND: &str = "# mine\n[windows]\nspacing   =   \"roomy\"\n";
 
 struct Home {
     folder: PathBuf,
+    hyprland: Hyprland,
 }
 
 impl Home {
@@ -32,7 +35,8 @@ impl Home {
         let folder = env::temp_dir().join(folder);
         common::remove_dir_if_present(&folder);
         fs::create_dir_all(folder.join("mars")).unwrap();
-        Home { folder }
+        let hyprland = Hyprland::answering_ok(&folder.join("run"));
+        Home { folder, hyprland }
     }
 
     fn with_settings(name: &str, settings: &str) -> Home {
@@ -50,9 +54,10 @@ impl Home {
     }
 
     fn core(&self) -> Core {
+        let config = [("XDG_CONFIG_HOME", self.folder.to_str().unwrap())];
         Core::start_with(
             &["--modules", TOPIC],
-            &[("XDG_CONFIG_HOME", self.folder.to_str().unwrap())],
+            &[&config[..], &self.hyprland.env()].concat(),
         )
     }
 }
@@ -68,9 +73,8 @@ fn reduced(socket: &Path) -> Value {
 }
 
 fn set(page: &mut Client, reduce_motion: bool) {
-    page.call(SET, json!({"reduce_motion": reduce_motion}))
-        .unwrap()
-        .unwrap();
+    let answer = page.call(SET, json!({"reduce_motion": reduce_motion}));
+    done_or_unheard(answer.unwrap());
 }
 
 #[test]
@@ -182,4 +186,52 @@ fn a_file_that_cannot_be_read_does_not_pass_for_off() {
         .unwrap_err();
     assert_eq!(failed.code, "failed");
     assert_eq!(home.settings().as_deref(), Some(broken));
+}
+
+#[test]
+fn hyprland_runs_the_motion_file_again_for_each_set_and_at_a_start_only_while_on() {
+    let home = Home::new("hyprland");
+    let mut core = home.core();
+    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    assert_eq!(home.hyprland.asked(), Vec::<String>::new());
+    let mut page = core.client(Role::Ctl);
+    set(&mut page, true);
+    assert_eq!(home.hyprland.heard(1).len(), 1);
+    core.restart();
+    let mut page = core.client(Role::Ctl);
+    set(&mut page, false);
+    assert_eq!(home.hyprland.heard(3), [MOTION_RUNS_AGAIN; 3]);
+}
+
+#[test]
+fn a_set_hyprland_refused_reaches_it_when_asked_again() {
+    let home = Home::new("refused-once");
+    let core = home.core();
+    let mut page = core.client(Role::Ctl);
+    home.hyprland.answers("error: busy");
+    let failed = page
+        .call(SET, json!({"reduce_motion": true}))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(failed.code, "failed");
+    home.hyprland.answers("ok");
+    set(&mut page, true);
+    assert_eq!(home.hyprland.heard(2), [MOTION_RUNS_AGAIN; 2]);
+}
+
+#[test]
+fn a_choice_hyprland_did_not_hear_is_kept_and_said_to_have_failed() {
+    let home = Home::new("no-hyprland");
+    let core = Core::start_with(
+        &["--modules", TOPIC],
+        &[("XDG_CONFIG_HOME", home.folder.to_str().unwrap())],
+    );
+    let mut page = core.client(Role::Ctl);
+    let failed = page
+        .call(SET, json!({"reduce_motion": true}))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(failed.code, "failed");
+    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": true}));
+    assert!(home.settings().unwrap().contains("reduce_motion = true"));
 }

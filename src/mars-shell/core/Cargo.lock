@@ -1241,6 +1241,7 @@ name = "mars-core-accessibility"
 version = "0.1.0"
 dependencies = [
  "log",
+ "mars-core-hypr-socket",
  "mars-core-kit",
  "mars-core-proto",
  "mars-core-theme-settings",

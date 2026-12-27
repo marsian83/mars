@@ -1081,6 +1081,9 @@ Glyphs are sent as Nerd Font code points.
 - Command `accessibility.set {reduce_motion: b}` writes it and publishes it before the reply. Asking
   for what is already so writes nothing. Anything but true or false is `bad_request`; a file that
   can't be read or written is `failed`, and the switch stays as it was. Acting.
+- Hyprland runs `hypr/.config/hypr/motion.lua` again after every set, for its animations and the
+  plugins' `reduced_motion`. When it can't be reached the answer is `failed` and the choice is
+  kept: asking again, or Hyprland's next start or reload, reads it.
 - Apps are told through the portal (3.1b) and two dconf keys, `enable-animations` and the
   accessibility `reduced-motion`; the keys follow the reply, which doesn't wait for them. A person's
   own values come back when it goes off; what they changed while it was on stays.

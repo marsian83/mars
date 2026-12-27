@@ -18,7 +18,7 @@ local config_home = os.getenv("XDG_CONFIG_HOME") or ""
 if config_home == "" then
     config_home = os.getenv("HOME") .. "/.config"
 end
-local user_dir = config_home .. "/hypr/"
+mars_user_dir = config_home .. "/hypr/"
 -- A machine set up before the prefix loads these through ~/.local/share/mars/config/hypr (a link
 -- into its checkout), or, older still, through links in ~/.config/hypr to each file of the
 -- checkout, until setup.sh and mars-first-login move it: plugins and helpers where it has them.
@@ -26,9 +26,9 @@ local user_dir = config_home .. "/hypr/"
 if mars_hypr_dir == os.getenv("HOME") .. "/.local/share/mars/config/hypr/" then
     mars_plugin_dir = os.getenv("HOME") .. "/.local/share/mars/plugins/"
     mars_libexec_dir = mars_hypr_dir .. "../../../mars/.local/share/mars/libexec/"
-elseif mars_hypr_dir == user_dir then
+elseif mars_hypr_dir == mars_user_dir then
     mars_plugin_dir = os.getenv("HOME") .. "/.local/share/mars/plugins/"
-    mars_libexec_dir = '"$(dirname "$(readlink -f \'' .. user_dir .. 'hyprland.lua\')")"/../../../mars/.local/share/mars/libexec/'
+    mars_libexec_dir = '"$(dirname "$(readlink -f \'' .. mars_user_dir .. 'hyprland.lua\')")"/../../../mars/.local/share/mars/libexec/'
 end
 local errors = {}
 
@@ -45,10 +45,10 @@ end
 
 -- a file of the user's, if there is one
 local function source_users(name)
-    local file = io.open(user_dir .. name .. ".lua")
+    local file = io.open(mars_user_dir .. name .. ".lua")
     if file then
         file:close()
-        run(user_dir .. name)
+        run(mars_user_dir .. name)
     end
 end
 
@@ -67,6 +67,7 @@ source("bindings")
 
 source("envs")
 source("looknfeel")
+source("motion")
 
 source("windows")
 
@@ -129,6 +130,14 @@ source_users("user")
 -- would be added a second time.
 function mars_run_again(file)
     dofile(mars_hypr_dir .. file)
+end
+
+-- Reduce motion wins over a person's own animations, wherever they set them: in user.lua, or below
+-- the line that loads this file. So what it changes goes on once more when everything has loaded.
+if mars_motion_reduced then
+    hl.on("config.reloaded", function()
+        mars_run_again("motion.lua")
+    end)
 end
 
 if #errors > 0 then

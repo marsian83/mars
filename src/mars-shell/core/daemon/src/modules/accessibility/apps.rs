@@ -76,6 +76,10 @@ impl Apps {
         }
     }
 
+    pub(super) async fn are_told(&self) -> bool {
+        matches!(tokio::fs::try_exists(&self.note).await, Ok(true))
+    }
+
     pub(super) fn follow(&self, chosen: AccessibilitySetting) {
         self.chosen.send_replace(Some(chosen));
     }

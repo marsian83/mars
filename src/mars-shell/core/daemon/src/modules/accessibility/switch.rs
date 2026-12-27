@@ -1,15 +1,18 @@
 use mars_core_proto::Kind;
 use serde_json::{Value, json};
+use std::io;
 use tokio::task::JoinError;
 
 use super::apps::Apps;
 use super::saving;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
+use crate::modules::hypr::socket;
 use crate::modules::theme::settings_file::{ACCESSIBILITY_REDUCE_MOTION, AccessibilitySetting};
 use crate::modules::theme::trial::SettingsFiles;
 
 const TOPIC: &str = "accessibility";
+const MOTION_FILE: &str = "motion.lua";
 
 pub(super) struct Switch<'run> {
     ctx: &'run Ctx,
@@ -35,7 +38,7 @@ impl<'run> Switch<'run> {
             Ok(chosen) => {
                 switch.publish(chosen);
                 if ctx.acting().is_ok() {
-                    switch.apps.follow(chosen);
+                    switch.finish_what_was_cut_short(chosen).await;
                 }
             }
             Err(error) => {
@@ -53,8 +56,9 @@ impl<'run> Switch<'run> {
         self.ctx
             .hub
             .tell("portal", "portal.reduce_motion", json!({}));
+        let hyprland = hyprland_reads_it().await;
         self.apps.follow(chosen);
-        Ok(())
+        hyprland.map_err(|error| CmdError::new("failed", error.to_string()))
     }
 
     fn publish(&self, chosen: AccessibilitySetting) {
@@ -63,6 +67,19 @@ impl<'run> Switch<'run> {
             json!({ ACCESSIBILITY_REDUCE_MOTION: chosen.reduce_motion }),
         );
     }
+
+    async fn finish_what_was_cut_short(&self, chosen: AccessibilitySetting) {
+        if (chosen.reduce_motion || self.apps.are_told().await)
+            && let Err(error) = hyprland_reads_it().await
+        {
+            log::warn!("accessibility: telling Hyprland: {error}");
+        }
+        self.apps.follow(chosen);
+    }
+}
+
+async fn hyprland_reads_it() -> io::Result<()> {
+    socket::config_file_runs_again(MOTION_FILE).await
 }
 
 fn asked(args: &Value) -> Result<AccessibilitySetting, CmdError> {
