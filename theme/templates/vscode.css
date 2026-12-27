@@ -10,6 +10,12 @@
     to { opacity: 1; }
 }
 
+@keyframes float {
+    from { transform: translateY(0); }
+    50% { transform: translateY(-16px); }
+    to { transform: translateY(0); }
+}
+
 /* ── Editor ───────────────────────────────────────────────────────────── */
 
 .editor-container .editor-instance {
@@ -194,7 +200,7 @@
     opacity: 0 !important;
 }
 
-/* ── Empty editor: the Mars mark ─────────────────────────────────────── */
+/* ── Empty editor: the floating Mars mark ────────────────────────────── */
 
 .editor-group-watermark {
     max-width: none !important;
@@ -215,6 +221,11 @@
     max-width: 60% !important;
     max-height: 50% !important;
     opacity: 22%;
+    animation: float 5s ease-in-out infinite;
+}
+
+.monaco-reduce-motion .letterpress {
+    animation: none;
 }
 
 /* ── Motion: things arrive on mars-shell's springs ───────────────────────
