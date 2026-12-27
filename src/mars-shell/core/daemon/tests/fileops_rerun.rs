@@ -10,8 +10,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::LONG_WAIT;
 use common::files::{Tree, Watcher};
+use common::{LONG_WAIT, snap};
 use mars_core_proto::Role;
 use serde_json::{Value, json};
 
@@ -66,9 +66,14 @@ fn retried(watcher: &mut Watcher, job: &str, before: &Value, troubled: bool) -> 
     ended_after(watcher, job, troubled, &before["ended"])
 }
 
+fn has_read_its_journals(core: &common::Core) {
+    assert!(snap(&core.socket(), JOBS).is_array());
+}
+
 fn rig(name: &str) -> (Tree, common::Core) {
     let tree = Tree::new(name);
     let core = tree.core_with_modules("fileops", &[], &[]);
+    has_read_its_journals(&core);
     (tree, core)
 }
 
