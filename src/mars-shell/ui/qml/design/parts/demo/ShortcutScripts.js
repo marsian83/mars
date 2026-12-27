@@ -228,8 +228,8 @@ const scripts = {
     "media-play": toggled("play", "pause", "play"),
     "sleep": { scene: scene(two), taps: [[null, { dark: true }]] },
     "lock": { scene: scene(two), taps: [[null, { locked: true }]] },
-    "shake": { scene: scene(two, { pointer: [0.5, 0.4] }), steps: () => shaking(9) },
-    "press-in": { scene: scene(two, { pointer: [0.5, 0.8] }), steps: () => pressing([[0, [0.18, 0.3]], [1, [0.6, 0.3]]]) },
+    "shake": { scene: scene(two, { pointer: [0.5, 0.4] }), still: { grow: 1 }, steps: () => shaking(9) },
+    "press-in": { scene: scene(two, { pointer: [0.5, 0.8] }), still: also(at(0, { dented: true }), { pointer: [0.18, 0.3], pressed: true }), steps: () => pressing([[0, [0.18, 0.3]], [1, [0.6, 0.3]]]) },
     "swipe-workspace": gestured(scene(spread), [swipe(3, [0.72, 0.5], [0.28, 0.5], { ws: 1, focus: 2 }), swipe(3, [0.28, 0.5], [0.72, 0.5], { ws: 0, focus: 0 })]),
     "swipe-fullscreen": gestured(scene(two), [swipe(3, [0.5, 0.75], [0.5, 0.25], also(at(0, { tile: "fullscreen" }), { cover: true }))]),
     "pinch-zoom": gestured(scene(two, { pointer: [0.3, 0.3] }), [swipe(2, [0.5, 0.5, 0.08], [0.5, 0.5, 0.3], { zoom: 2 }), swipe(2, [0.5, 0.5, 0.3], [0.5, 0.5, 0.08], { zoom: 1 })]),
@@ -279,6 +279,20 @@ function merged(current, patch) {
     if (patch.windows)
         next.windows = current.windows.map((window, index) => Object.assign({}, window, patch.windows[index] ?? {}))
     return next
+}
+
+function stillScene(chosen, mods, key) {
+    const begun = start(chosen)
+    if (chosen.still)
+        return merged(begun, chosen.still)
+    const played = steps(chosen, mods, key)
+    const lingers = played.findIndex(step => step.wait === beat.linger)
+    const scenes = [begun]
+    played.slice(0, lingers < 0 ? played.length : lingers).filter(step => step.set)
+          .forEach(step => scenes.push(merged(scenes[scenes.length - 1], step.set)))
+    const changed = scenes.filter(scene => JSON.stringify(scene) !== JSON.stringify(begun))
+    const last = scenes[scenes.length - 1]
+    return changed.includes(last) ? last : changed[0] ?? begun
 }
 
 function said(chosen, caps) {

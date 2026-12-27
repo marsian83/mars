@@ -93,7 +93,8 @@ An empty `chatId` shows nothing and follows no topic.
   of it is in sight held on its first frame otherwise; and in the viewer
   while shown. The neighbours either side in the viewer start no decoder. A real `.gif` file
   (`MessageMedia.animatedFile`, the one test the bubble and the viewer share) plays through
-  `AnimatedImage` the same way.
+  `AnimatedImage` the same way. With Reduce motion on nothing plays in the bubble by itself: a click
+  opens a GIF in the viewer, where it plays, and a sticker, which has no viewer, plays in place.
 - `ViewerPicture` maps a message onto the shared `ZoomablePicture` (its still as the file, a `.gif`
   file as animated) and adds the looping clip. The strip is the shared `MediaStrip`, given each
   message's still (`MessageMedia.stillOf`).

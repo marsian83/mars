@@ -89,7 +89,7 @@ CoffeeCup::CoffeeCup(QQuickItem *parent) : QQuickPaintedItem(parent), m_screen(n
         m_pose = (m_pose + 1) % kSteamPoses;
         update();
     });
-    connect(m_screen, &OnScreen::shownChanged, this, &CoffeeCup::followScreen);
+    connect(m_screen, &OnScreen::decoratesChanged, this, &CoffeeCup::followScreen);
     measure();
 }
 
@@ -101,13 +101,16 @@ void CoffeeCup::measure()
 
 void CoffeeCup::followScreen()
 {
-    if (m_steaming && m_screen->shown()) {
+    if (m_steaming && m_screen->decorates()) {
         if (!m_step.isActive())
             m_step.start();
         return;
     }
     m_step.stop();
+    const bool bent = m_pose != 0;
     m_pose = 0;
+    if (bent && m_screen->shown())
+        update();
 }
 
 void CoffeeCup::setColor(const QColor &c)

@@ -268,7 +268,7 @@ Their notes are in `devices/CONTEXT.md` (Arrangement's also holds the Night Ligh
 
 ## Its parts in qml/design
 
-`FlowTile` (`flow.frag`, only while its window is active and on screen, stepped 30 times a second
+`FlowTile` (`flow.frag`, only while its window is active and it `OnScreen.decorates`, stepped 30 times a second
 and timed from the clock: every step draws the whole window again, here and in the compositor, and
 one for every frame of a 120 Hz screen cost nearly three times the processor time. It is a `Timer`
 because a `FrameTicker` with an interval changes the picture inside a frame, and Qt then draws a
@@ -305,7 +305,8 @@ disabled. `savedScene` is the "Saved" side, clipped at the divider. `WallpaperPi
   lay nothing out. Their border is a `RingEdge`, so a see-through window doesn't tint with it, and
   their ground a `RoundedLayer`, so ground, border and shadow have the shell's corner.
 - Each loop the scene fades and is made again (a Loader), so every spring starts from rest; the
-  wallpaper (the applied file at the stage's pixel size) stays. It plays only while mapped; an open
+  wallpaper (the applied file at the stage's pixel size) stays. With Reduce motion on it stands still at
+  its script's `still` scene, else at the one it lingers on. It plays only while mapped; an open
   demo cost ~1.5 MB of the Settings process, back within 2.5 s of closing (3 runs).
 - `ThrowDemo` (Settings > Windows, Throw windows' ⓘ) is not a shortcut script: its window is let go of with a
   speed and comes to rest where `Throw.rest` says, which is mars-fling2snap's own rule compiled in
@@ -315,7 +316,8 @@ disabled. `savedScene` is the "Saved" side, clipped at the divider. `WallpaperPi
   carry stops short of every mark, the middle one parks at each, and the farthest turns the last
   edge into a corner. Each throw starts in a fresh window (Loader) behind the veil; the window
   moves on `THROW` seeded with the throw's speed (`DemoWindow.fling`) and grows by `demoLift`
-  while held, as the plugin lifts it. With Reduce motion on neither passes its place.
+  while held, as the plugin lifts it. With Reduce motion on nothing
+  is thrown: the window is shown where the throw ends.
 
 ## Lock & Sleep, Fingerprint, Users, Firewall, Secure Boot
 

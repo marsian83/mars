@@ -6,7 +6,6 @@ Item {
 
     property real radius: Tokens.control
     readonly property real band: 0.08
-    readonly property bool mapped: OnScreen.shown
 
     clip: true
 
@@ -17,6 +16,7 @@ Item {
     }
     Rectangle {
         id: sweep
+        visible: !Tokens.reducedMotion
         width: shimmer.width
         height: shimmer.height
         gradient: Gradient {
@@ -30,7 +30,7 @@ Item {
             to: shimmer.width
             duration: Tokens.shimmerMs
             loops: Animation.Infinite
-            running: shimmer.mapped
+            running: shimmer.OnScreen.decorates
         }
     }
 }

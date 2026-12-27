@@ -179,6 +179,7 @@ crossfades, as under reduced motion (`fades`).
 
 ## Fades and marks
 
+- The camera's shutter flash (`viewfinderFlashAlpha`) is softer with Reduce motion on.
 - `Fade` is opacity on a `FADE` spring (~150 ms to 98 %, no overshoot), not a fixed ease: it
   sits beside spring cards (the picker's browser under its `FIT` card), keeps its speed when
   reversed, and starts at its `current` state. Dims of the same thing (DeviceHead's out of

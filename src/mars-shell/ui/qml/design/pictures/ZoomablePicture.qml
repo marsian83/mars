@@ -10,6 +10,7 @@ Zoomable {
     property alias nearby: picture.nearby
     property alias shared: picture.shared
     property alias marksMissing: picture.marksMissing
+    property alias waitsForClick: picture.waitsForClick
     property alias drawsPicture: picture.visible
     readonly property alias loading: picture.loading
     readonly property alias pictureFitted: picture.painted

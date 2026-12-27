@@ -42,7 +42,7 @@ Item {
         clock = 0
     }
 
-    Spring { id: rate; feel: Feels.drift; target: backdrop.flowing ? 1 : 0 }
+    Spring { id: rate; feel: Feels.drift; target: backdrop.flowing && !Tokens.reducedMotion ? 1 : 0 }
     Spring {
         id: firstAlpha
         essential: true

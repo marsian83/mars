@@ -6,14 +6,15 @@ Part of the design system notes; the index is CONTEXT.md.
 
 The numbers sit in each file.
 - `MusicWave`: five bands eased on `Feels.voice` (attack 0.025 s, release 0.22 s), lifted by a power of 0.65, drawn by
-  `hills.frag` on the played part only; the frame ticker runs only while a band is up.
+  `hills.frag` on the played part only; the frame ticker runs only while a band is up. Flat with
+  Reduce motion on.
 - `LyricLine` / `SungWord`: while a line is being sung each word is its own layer (only then)
   whose shader wipes the light across it; the line's `lit` spring jumps to 1 when it starts and
   glides to 0 after, so the words come back down. Words keep the spaces they had: NetEase splits
   some words without one.
 - `CoverWash` / `CoverBackdrop`: the cover washed once into two small textures that four copies
   turn and drift over the card; the clock runs at `rate`, which eases to 0 on `DRIFT` when the
-  music stops, and then nothing ticks. The copies are drawn together at a quarter size and blurred
+  music stops and is 0 with Reduce motion on, and then nothing ticks. The copies are drawn together at a quarter size and blurred
   there (`BlurredCopy`, sigma 15). Without that blur their
   own shapes show as blotches. They run on the frame clock.
 - `BlurredCopy` (the one blur; `ScreenBlur` is one under a dim): the item rendered into a texture
@@ -24,7 +25,8 @@ The numbers sit in each file.
 
 The numbers sit in each file.
 `MessageBubble` takes `roomy` for a mail's full-width card, with `hovered` tinting a folded one.
-`MediaShot` is a picture's place (`PicturePlace` sizes it, `AlbumGrid` lays out an album).
+`MediaShot` is a picture's place (`PicturePlace` sizes it, `AlbumGrid` lays out an album). With Reduce
+motion on a moving one waits for a click (`waitsForClick`); a GIF's badge says it moves.
 - `BlurredCover` (surfaces) sits over a copy of what it covers (`behind`) blurred at an eighth
   of its size and darkened (SHRINK 8, DIM 0.72), which hides the original (the window is
   see-through: it would show sharp), and brings its content in with it. Inbox's viewer, the

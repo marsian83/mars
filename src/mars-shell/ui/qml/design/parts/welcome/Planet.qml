@@ -9,7 +9,7 @@ ShaderEffect {
     required property string folder
     readonly property bool ready: albedoMap.status === Image.Ready && reliefMap.status === Image.Ready
     readonly property bool loads: live || shown.value > 0
-    readonly property bool turns: live && turning && ready && OnScreen.shown && !Tokens.reducedMotion
+    readonly property bool turns: live && turning && ready && OnScreen.decorates
     readonly property real domeRadius: width * Tokens.planetDomeShare
     readonly property real coastSeconds: Feels.coast.x / (2 * Math.PI)
     readonly property real fullTurn: 2 * Math.PI

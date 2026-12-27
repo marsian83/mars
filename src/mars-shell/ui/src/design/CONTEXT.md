@@ -120,7 +120,7 @@ beside it (a thin stroked cup looked out of place in the bar); the coffee fills 
 battery level, with no charging mark (a bolt beside the cup is noise). `size` is the pixels of the 24-unit square: the bar's glyphs at 12 px fill about
 13. `steaming` adds two wavy wisps and the room they take above the cup. The
 steam steps through four poses, a bend climbing a quarter wave each 333 ms, and nothing runs
-between steps. The steps run only while `steaming` and `OnScreen.shown`: a still cup in the bar (no wake-ups while the screen rests), steam only in the
+between steps. The steps run only while `steaming` and `OnScreen.decorates`: a still cup in the bar (no wake-ups while the screen rests), steam only in the
 Power panel.
 
 ## Theme changes blend
@@ -164,7 +164,9 @@ fwupd starts) flipped it for a moment, and a page whose topics follow it (Driver
 Extensions, Game) let go of its data and sat blank while core read it all again. A hidden
 workspace stays unexposed, so it still drops after the hold (its loops tick 2 s more, unseen);
 an item or window hidden drops at once. Loops
-(spinners, shimmer, the marquee, the lens wash, the shortcut demo, animated pictures) run on it.
+(spinners, progress, animated pictures) run on it, and those that only decorate (steam, shimmer, the
+lens wash, the moving backdrops, the shortcut demo) on `OnScreen.decorates`: shown, and Reduce motion
+off.
 One-shot motion that picks animate-or-jump keeps the plain `visible` check: a window isn't
 exposed until its first configure, and a late frame callback would make it jump.
 

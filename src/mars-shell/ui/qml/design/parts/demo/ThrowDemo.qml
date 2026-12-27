@@ -7,6 +7,7 @@ Item {
     required property real carry
 
     readonly property bool playing: OnScreen.shown
+    readonly property bool still: Tokens.reducedMotion
     readonly property rect area: Qt.rect(Tokens.demoGapsOut, Tokens.demoBarHeight + Tokens.demoGapsOut,
         width - 2 * Tokens.demoGapsOut, height - Tokens.demoBarHeight - 2 * Tokens.demoGapsOut)
     readonly property real widthShare: 0.36
@@ -57,12 +58,15 @@ Item {
         pull.stop()
         pulled = 0
         grabbedAt = spot(flings[throwIndex].from)
-        rest = grabbedAt
+        rest = still ? landing(grabbedAt) : grabbedAt
         pointerAt = grabbed(rest)
         scenery.active = false
         scenery.active = true
         veil.target = 1
-        schedule()
+        if (still)
+            clock.stop()
+        else
+            schedule()
     }
     function schedule(): void {
         clock.interval = ending ? Tokens.demoVeilMs : beats[beat].wait
@@ -93,17 +97,20 @@ Item {
     function scaled(r: rect): rect {
         return Qt.rect(r.x * lifeSize, r.y * lifeSize, r.width * lifeSize, r.height * lifeSize)
     }
-    function letGo(): void {
-        const from = Qt.point(rest.x, rest.y)
+    function landing(from: point): point {
         const onScreen = hand.rest(scaled(Qt.rect(from.x, from.y, windowSize.width, windowSize.height)),
             Qt.point(flickSpeed.x * lifeSize, flickSpeed.y * lifeSize), scaled(area))
-        const landing = Qt.point(onScreen.x / lifeSize, onScreen.y / lifeSize)
-        const along = Qt.point(landing.x - from.x, landing.y - from.y)
+        return Qt.point(onScreen.x / lifeSize, onScreen.y / lifeSize)
+    }
+    function letGo(): void {
+        const from = Qt.point(rest.x, rest.y)
+        const end = landing(from)
+        const along = Qt.point(end.x - from.x, end.y - from.y)
         const distance = Math.hypot(along.x, along.y)
         const speed = Math.hypot(flickSpeed.x, flickSpeed.y)
         const thrown = scenery.item as DemoWindow
         held = false
-        rest = landing
+        rest = end
         pointerAt = Qt.point(pointerAt.x + flickSpeed.x / speed * followPx, pointerAt.y + flickSpeed.y / speed * followPx)
         if (distance < 1)
             return
@@ -113,9 +120,14 @@ Item {
     }
 
     onPlayingChanged: playing ? begin() : clock.stop()
+    onStillChanged: if (playing) begin()
     onCarryChanged: {
         if (!playing || ending)
             return
+        if (still) {
+            begin()
+            return
+        }
         fadeTo(throwIndex)
         schedule()
     }

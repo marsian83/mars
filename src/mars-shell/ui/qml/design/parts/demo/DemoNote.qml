@@ -78,7 +78,7 @@ Appear {
                         thick: note.dotSize
                         color: Theme.accent
                         SequentialAnimation on scale {
-                            running: note.visible && note.listening
+                            running: note.visible && note.listening && !Tokens.reducedMotion
                             loops: Animation.Infinite
                             PauseAnimation { duration: voiceDot.index * Tokens.stateMs }
                             ScaleAnimator { target: voiceDot; from: 1; to: note.listenFrom; duration: Tokens.revealMs }

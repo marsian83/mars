@@ -15,6 +15,7 @@ OnScreen::OnScreen(QQuickItem *item) : QObject(item), m_item(item)
     connect(&m_unexposedHold, &QTimer::timeout, this, &OnScreen::holdEnded);
     connect(item, &QQuickItem::windowChanged, this, &OnScreen::follow);
     connect(item, &QQuickItem::visibleChanged, this, &OnScreen::check);
+    connect(Motion::instance(), &Motion::reducedChanged, this, &OnScreen::decoratesChanged);
     follow();
 }
 
@@ -75,4 +76,5 @@ void OnScreen::show(bool shown)
         return;
     m_shown = shown;
     Q_EMIT shownChanged();
+    Q_EMIT decoratesChanged();
 }

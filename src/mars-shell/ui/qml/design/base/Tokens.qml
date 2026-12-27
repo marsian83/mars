@@ -484,7 +484,7 @@ QtObject {
     readonly property int shutterStop: 24
     readonly property int shutterSideGap: 24
     readonly property real shutterStopFrom: 0.5
-    readonly property real viewfinderFlashAlpha: 0.8
+    readonly property real viewfinderFlashAlpha: reducedMotion ? 0.3 : 0.8
     readonly property real viewfinderAspect: 16 / 9
     readonly property int resizeGrip: 18
     readonly property int paneEdge: 8

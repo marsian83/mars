@@ -14,6 +14,7 @@ Item {
     readonly property real stagger: 0.14
     readonly property real up: 0.17
     readonly property real markSize: 30
+    readonly property real restingAlpha: 0.4
     readonly property real line: 3.25
     property bool hopping: true
     property bool ok: true
@@ -46,9 +47,9 @@ Item {
 
     readonly property bool finished: !hopping
 
-    Spring { id: h0; feel: Tokens.springy(Feels.pop) }
-    Spring { id: h1; feel: Tokens.springy(Feels.pop) }
-    Spring { id: h2; feel: Tokens.springy(Feels.pop) }
+    Spring { id: h0; essential: true; feel: Tokens.springy(Feels.pop) }
+    Spring { id: h1; essential: true; feel: Tokens.springy(Feels.pop) }
+    Spring { id: h2; essential: true; feel: Tokens.springy(Feels.pop) }
     Spring { id: spread; feel: Feels.glide; target: 1 }
     Spring { id: mark; essential: true; feel: Feels.glide; target: 0; onValueChanged: canvas.requestPaint() }
     Spring { id: pop; feel: Tokens.springy(Feels.pop); target: 1 }
@@ -86,15 +87,17 @@ Item {
         delegate: RoundedBox {
             required property int index
             readonly property Spring s: index === 0 ? h0 : index === 1 ? h1 : h2
-            readonly property real lift: -s.value / loader.hop
+            readonly property real turn: -s.value / loader.hop
+            readonly property real lift: Tokens.reducedMotion ? 0 : turn
+            readonly property real glow: Tokens.reducedMotion && loader.hopping ? loader.restingAlpha + (1 - loader.restingAlpha) * turn : 1
             readonly property real r: loader.dot * (1 + 0.12 * lift) * (0.6 + 0.4 * loader.dotsAlpha)
             visible: loader.dotsAlpha > 0
             x: loader.cx + (index - 1) * loader.spacing * spread.value - r
-            y: loader.cy + s.value - r
+            y: loader.cy + (Tokens.reducedMotion ? 0 : s.value) - r
             width: 2 * r
             height: 2 * r
             radius: r
-            color: Theme.alpha(loader.ink, loader.dotsAlpha)
+            color: Theme.alpha(loader.ink, loader.dotsAlpha * glow)
         }
     }
 

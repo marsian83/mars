@@ -11,6 +11,8 @@ Item {
     property bool shared: false
     property real depth: 1
     property bool plays: true
+    property bool waitsForClick: Tokens.reducedMotion
+    property bool started: false
     property bool marksMissing: true
     property Image front: null
     readonly property bool wholeFile: file.image === true && (large || !file.thumb)
@@ -66,7 +68,10 @@ Item {
            .forEach(slot => slot.source = "")
     }
 
-    onSourceChanged: bringForward()
+    onSourceChanged: {
+        started = false
+        bringForward()
+    }
     onNearbyChanged: keepAhead()
     onShownChanged: keepAhead()
 
@@ -110,7 +115,16 @@ Item {
             asynchronous: true
             cache: false
             fillMode: Image.PreserveAspectFit
-            playing: picture.plays && picture.OnScreen.shown
+            readonly property bool waits: picture.waitsForClick && !picture.started
+            playing: picture.plays && picture.OnScreen.shown && !waits
+            MediaMark {
+                visible: parent.waits && picture.enabled
+                anchors.centerIn: parent
+            }
+            TapHandler {
+                enabled: picture.waitsForClick
+                onTapped: picture.started = !picture.started
+            }
         }
     }
     Glyph {

@@ -9,7 +9,8 @@
   asks for at its size); `?modified=` on the source makes a changed file a new key. No glyph
   while a picture is loading, only when there is none or it failed (`marksMissing` false: none
   at all). A `large` one with `animated` plays an `AnimatedImage` (made only then) while it is
-  on screen and `plays`.
+  on screen and `plays`. With Reduce motion on it waits for a click first (`waitsForClick`); in a
+  viewer it doesn't, since opening it was the click.
 - Decoding ahead: every `Image` decode in the UI runs on Qt's one pixmap reader thread, one at a
   time, newest first, and the unused-pixmap cache keeps only 2 MB, so a 30 MP photo takes
   0.3-0.5 s each time it is asked for. A `large` one keeps three decode slots and, once its

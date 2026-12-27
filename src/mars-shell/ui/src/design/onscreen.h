@@ -7,6 +7,8 @@
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
+#include "motion.h"
+
 class OnScreen : public QObject
 {
     Q_OBJECT
@@ -14,14 +16,17 @@ class OnScreen : public QObject
     QML_UNCREATABLE("OnScreen is an attached property")
     QML_ATTACHED(OnScreen)
     Q_PROPERTY(bool shown READ shown NOTIFY shownChanged)
+    Q_PROPERTY(bool decorates READ decorates NOTIFY decoratesChanged)
 public:
     explicit OnScreen(QQuickItem *item);
     static OnScreen *qmlAttachedProperties(QObject *object);
 
     bool shown() const { return m_shown; }
+    bool decorates() const { return m_shown && !Motion::reduced(); }
 
 Q_SIGNALS:
     void shownChanged();
+    void decoratesChanged();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;

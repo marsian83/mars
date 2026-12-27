@@ -76,7 +76,7 @@ ShaderEffect {
     Timer {
         interval: Tokens.flowStepMs
         repeat: true
-        running: tile.running && tile.OnScreen.shown
+        running: tile.running && tile.OnScreen.decorates
         onRunningChanged: {
             if (running)
                 tile._began = Clock.monotonic() - tile.time

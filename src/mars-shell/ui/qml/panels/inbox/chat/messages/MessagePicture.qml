@@ -21,7 +21,7 @@ MediaShot {
     sticker: media.sticker
     playMark: media.film && !gif
     moving: moves && chatView.moving && chatView.halfInSight(picture, chatView.sight)
-    badge: gif ? (moving ? "" : "GIF") : media.film ? videoBadge : ""
+    badge: gif ? (plays ? "" : "GIF") : media.film ? videoBadge : ""
     progress: message.progress ?? -1
     clickable: !media.sticker
     onClicked: chatView.view(message.id)

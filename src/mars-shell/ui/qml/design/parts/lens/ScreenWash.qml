@@ -6,7 +6,6 @@ ShaderEffect {
 
     property real strength: 1
     property real time: Shell.now()
-    readonly property bool mapped: OnScreen.shown
     property color green: Theme.green
     property color teal: Theme.teal
     property color deep: Theme.accentDim
@@ -20,7 +19,7 @@ ShaderEffect {
     fragmentShader: "qrc:/shaders/wash.frag.qsb"
 
     FrameTicker {
-        running: wash.mapped
+        running: wash.OnScreen.decorates
         interval: wash.driftEveryMs
         onTick: wash.time = Shell.now()
     }

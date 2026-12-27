@@ -19,6 +19,7 @@ ZoomablePicture {
     file: ({ path: media.still, thumb: media.thumb, image: true, animated: media.animatedFile })
     live: false
     shared: true
+    waitsForClick: false
     drawsPicture: !clipFeed.showing && !(media.film && playing)
     fitted: clipFeed.showing ? clipFitted : pictureFitted
 

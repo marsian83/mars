@@ -23,7 +23,7 @@ Item {
     property real time: 0
 
     function heard(band: int): real {
-        return active && levels.length === bands ? Math.pow(Tokens.unit(levels[band]), quietLift) : 0
+        return active && !Tokens.reducedMotion && levels.length === bands ? Math.pow(Tokens.unit(levels[band]), quietLift) : 0
     }
     function shade(step: int): color {
         const s = shadeSteps[step]

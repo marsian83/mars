@@ -16,6 +16,7 @@ Item {
     readonly property int mods: gesture ? keyCaps.length : Math.max(0, caps.length - 1)
     readonly property var script: Scripts.script(binding.demo ?? "")
     readonly property bool playing: OnScreen.shown
+    readonly property bool still: Tokens.reducedMotion
 
     property var scene: Scripts.start(script)
     property var steps: []
@@ -28,8 +29,9 @@ Item {
     implicitHeight: Tokens.demoHeight + 2 * Tokens.pad
 
     function begin(): void {
-        scene = Scripts.start(script)
-        steps = Scripts.steps(script, mods, caps[caps.length - 1] ?? "")
+        const key = caps[caps.length - 1] ?? ""
+        scene = still ? Scripts.stillScene(script, mods, key) : Scripts.start(script)
+        steps = Scripts.steps(script, mods, key)
         next = 0
         down = keyCaps.map(() => false)
         pressedText = steps.find(step => step.key)?.key ?? ""
@@ -39,7 +41,10 @@ Item {
         scenery.active = false
         scenery.active = true
         veil.target = 1
-        schedule()
+        if (still)
+            clock.stop()
+        else
+            schedule()
     }
     function schedule(): void {
         clock.interval = next < steps.length ? steps[next].wait : Tokens.demoVeilMs
@@ -78,6 +83,7 @@ Item {
     }
 
     onPlayingChanged: playing ? begin() : clock.stop()
+    onStillChanged: if (playing) begin()
     Component.onCompleted: if (playing) begin()
 
     Timer { id: clock; onTriggered: demo.advance() }

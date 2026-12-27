@@ -41,6 +41,7 @@ Item {
             gutter: shown.gutter
             file: Object.assign({}, shown.row, { image: true, animated: shown.animated })
             live: shown.live
+            waitsForClick: false
         }
     }
     Component {

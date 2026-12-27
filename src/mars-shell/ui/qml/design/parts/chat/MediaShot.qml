@@ -19,6 +19,9 @@ Item {
     property bool clickable: true
     property bool moving: false
     property bool animatedFile: false
+    property bool started: false
+    readonly property bool waitsForClick: Tokens.reducedMotion && !started
+    readonly property bool plays: moving && !waitsForClick
     signal clicked()
     signal stopAsked()
 
@@ -33,6 +36,8 @@ Item {
     readonly property real badgeAlpha: 0.5
     readonly property real moreText: 26
     readonly property bool shown: full.status === Image.Ready
+
+    onMovingChanged: if (!moving) started = false
 
     RoundedBox {
         anchors.fill: parent
@@ -59,7 +64,7 @@ Item {
         visible: shot.sticker
         source: shot.source !== "" && shot.sticker ? "file://" + shot.source : ""
         fillMode: Image.PreserveAspectFit
-        playing: shot.moving && visible
+        playing: shot.plays && visible
         asynchronous: true
         smooth: true
     }
@@ -68,13 +73,13 @@ Item {
         visible: !shot.sticker && shot.source !== ""
         source: visible ? "file://" + shot.source : ""
         animated: shot.animatedFile
-        playing: shot.moving
+        playing: shot.plays
     }
     VideoFeed {
         anchors.fill: parent
         visible: shot.loopFile !== ""
         source: shot.loopFile
-        paused: !shot.moving
+        paused: !shot.plays
         fill: true
         radius: shot.corner
     }
@@ -116,12 +121,18 @@ Item {
         }
     }
     HoverHandler {
-        enabled: shot.clickable
+        enabled: shot.clickable || startsSticker.enabled
         cursorShape: Qt.PointingHandCursor
     }
     TapHandler {
         enabled: shot.clickable
         gesturePolicy: TapHandler.ReleaseWithinBounds
         onTapped: shot.clicked()
+    }
+    TapHandler {
+        id: startsSticker
+        enabled: shot.sticker && shot.moving && Tokens.reducedMotion
+        gesturePolicy: TapHandler.ReleaseWithinBounds
+        onTapped: shot.started = !shot.started
     }
 }

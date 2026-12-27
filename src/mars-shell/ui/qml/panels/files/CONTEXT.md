@@ -175,7 +175,8 @@ Contract: `core/INTERFACE.md` section 3.1l `files`. The picker window itself is 
   (pinch, Ctrl with the wheel or two fingers, double-click, keys) and decodes at
   `viewerDeepest` only once zoomed; a click on it doesn't close Quick Look (`keepsOpenOnClick`),
   so a double-click or a pan can't. Animated GIF/WebP/PNG
-  (`details.animated`) play through `AnimatedImage` while on screen (`OnScreen.shown`).
+  (`details.animated`) play through `AnimatedImage` while on screen (`OnScreen.shown`), after a
+  click with Reduce motion on.
 - A photo's EXIF (`details.photo`) adds Taken, Camera, Lens and Exposure to the pane's
   Information and to Properties, both from `Format.photoFacts`, so the two never differ.
 - `FileLook.shown` is the file whose contents are drawn, `file` the one asked for; they differ until
