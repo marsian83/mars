@@ -13,7 +13,12 @@ Popover {
     property var groups: []
     property var afterGone: null
     readonly property bool shortcutsShown: barTopic.data.shortcuts ?? true
-    readonly property var surfaces: [toasts]
+    readonly property var surfaces: [toasts, toasts.menu]
+    property string menuFor
+    readonly property NoteChoices choices: NoteChoices {
+        onChosen: (app, change) => Core.call("notify.app", Object.assign({ key: app }, change), center.logged("app"))
+        onSettingsAsked: center.closeThen(() => Launch.call("settings.open", { page: "notifications" }, center.logged("settings")))
+    }
 
     function regroup(): void {
         const by = {}
@@ -55,6 +60,10 @@ Popover {
     }
 
     function closeThen(act: var): void {
+        if (!inUse) {
+            act()
+            return
+        }
         afterGone = act
         close()
     }
@@ -86,6 +95,15 @@ Popover {
     }
     Component.onCompleted: regroup()
 
+    QuietTold {
+        id: quietTold
+        notify: state.data
+    }
+    Menu {
+        id: noteMenu
+        parent: center.contentItem
+        onClosed: center.menuFor = ""
+    }
     ReplyDrafts { id: replyDrafts }
     Toasts {
         id: toasts
@@ -120,6 +138,18 @@ Popover {
             }
         }
 
+        QuietNow {
+            told: quietTold
+            onLiftAsked: Core.call("notify.lift", {}, center.logged("lift"))
+        }
+        QuietLine {
+            objectName: "notifications.missed"
+            x: Tokens.rowInset
+            width: parent.width - 2 * x
+            shown: quietTold.missedWords !== ""
+            glyph: Tokens.glyphMoon
+            text: quietTold.missedWords
+        }
         PauseAsk {
             width: parent.width
             following: center.inUse
@@ -162,6 +192,11 @@ Popover {
                             onCopyCode: center.copyCode(modelData)
                             onDismiss: center.dismiss(modelData)
                             onReplied: text => center.reply(modelData, text)
+                            choosing: center.menuFor === modelData.id
+                            onChoicesAsked: button => {
+                                center.menuFor = modelData.id
+                                noteMenu.popup(button, button.width / 2, button.height, center.choices.rowsFor(modelData), center.choices.headingFor(modelData))
+                            }
                         }
                     }
                 }

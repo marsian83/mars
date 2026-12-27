@@ -16,9 +16,10 @@ doesn't split it.
 `lock_screen` is followed always, so the message is there on the first frame. Each thing has its
 own place, so none pushes another out: your message at the top edge; under the clock what keeps
 the computer awake (the first reason and "+2 more"; Stay Awake comes first) and then the
-notification count, where a long reason is cut and the count never is; the field's place, with
-failures under it; music at the bottom; camera and microphone top right. The count is never who
-or what, and hides under Do Not Disturb.
+notifications, where a long reason is cut and they never are; the field's place, with
+failures under it; music at the bottom; camera and microphone top right. The notifications are
+nothing, how many, or the icons of up to five apps and how many, as `lock_screen.notifications` says;
+never who or what, and nothing at all in a quiet time (`notify`'s `quiet`).
 
 ## Other people
 

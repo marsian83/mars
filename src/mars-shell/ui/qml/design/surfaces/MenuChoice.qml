@@ -15,6 +15,7 @@ Item {
     readonly property bool ticks: entry.owner.choices.some(c => c !== null && c.slice(2).indexOf("current") >= 0)
     readonly property bool checkable: entry.owner._checkable(modelData)
     readonly property bool movable: styles.indexOf("movable") >= 0
+    readonly property bool heading: styles.indexOf("heading") >= 0
     readonly property bool example: styles.indexOf("example") >= 0
     readonly property int place: movable ? entry.owner.choices.slice(0, index).filter(c => c !== null && c.indexOf("movable") >= 2).length : -1
     readonly property var keys: parts ? name[4] ?? [] : []
@@ -25,10 +26,10 @@ Item {
                                                     + Tokens.controlGap + ends.implicitWidth + ends.anchors.rightMargin
 
     height: line ? entry.owner.lineHeight : entry.owner.rowHeight
-    Accessible.role: entry.line ? Accessible.Separator : Accessible.MenuItem
+    Accessible.role: entry.line ? Accessible.Separator : entry.heading ? Accessible.StaticText : Accessible.MenuItem
     Accessible.name: label.text
-    Accessible.checkable: entry.ticks
-    Accessible.checked: entry.styles.indexOf("current") >= 0
+    Accessible.checkable: entry.ticks || entry.checkable
+    Accessible.checked: entry.styles.indexOf("current") >= 0 || entry.styles.indexOf("checked") >= 0
     Accessible.onPressAction: entry.owner.chooseAt(entry.index)
     transform: Reordered { order: entry.owner.arrangement; index: entry.place }
 
@@ -48,7 +49,7 @@ Item {
     }
     RoundedBox {
         id: hoverFill
-        visible: !entry.line && !entry.focused
+        visible: !entry.line && !entry.heading && !entry.focused
         anchors.fill: parent
         Concentric.minimum: Tokens.small
         color: Theme.alpha(Theme.fg, hover.hovered && entry.owner.arrangement.from < 0 ? Tokens.selected : 0)
@@ -109,7 +110,9 @@ Item {
                 height: parent.height
                 elide: Text.ElideRight
                 text: entry.parts ? entry.name[1] : (entry.name ?? "")
-                color: entry.styles.indexOf("danger") >= 0 ? Theme.red
+                role: entry.heading ? "header" : ""
+                color: entry.heading ? Theme.alpha(Theme.fg, Tokens.secondaryAlpha)
+                     : entry.styles.indexOf("danger") >= 0 ? Theme.red
                      : entry.styles.indexOf("disabled") >= 0 ? Theme.alpha(Theme.fg, Tokens.tertiaryAlpha) : Theme.fg
             }
             Item {
@@ -168,7 +171,7 @@ Item {
                 }
             }
         }
-        HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+        HoverHandler { id: hover; enabled: !entry.heading; cursorShape: Qt.PointingHandCursor }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: entry.owner.chooseAt(entry.index) }
     }
 }

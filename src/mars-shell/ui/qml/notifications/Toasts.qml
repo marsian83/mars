@@ -13,7 +13,7 @@ LayerSurface {
     required property Topic history
     required property var handlers
     required property ReplyDrafts drafts
-    readonly property bool writing: core.list.some(r => r.id in drafts.texts)
+    readonly property bool writing: core.list.some(r => r.id in drafts.texts && (r.summary === undefined || !!r.reply))
     readonly property bool atEnd: barTopic.data.logo === "right"
 
     readonly property int cardWidth: Tokens.toastWidth
@@ -26,6 +26,8 @@ LayerSurface {
 
     property var cache: ({})
     property bool held: false
+    property string menuFor
+    readonly property alias menu: menuLayer
 
     onWritingChanged: {
         holdNow()
@@ -55,6 +57,8 @@ LayerSurface {
             if (!it.leaving && want.indexOf(it.tid) < 0)
                 items.setProperty(i, "leaving", true)
         }
+        if (told.othersSee)
+            dropWords()
         for (let k = want.length - 1; k >= 0; --k) {
             let have = false
             for (let i = 0; i < items.count; ++i)
@@ -95,6 +99,16 @@ LayerSurface {
         }
     }
 
+    function dropWords(): void {
+        for (let i = items.count - 1; i >= 0; --i) {
+            const { tid, leaving } = items.get(i)
+            const at = history.rows ? history.rows.indexOf(tid) : -1
+            const shown = cache[tid]
+            if (leaving && shown && (shown.transient || (at >= 0 && history.rows.get(at).summary === shown.summary)))
+                drop(tid)
+        }
+    }
+
     function region(): void {
         const places = []
         for (let i = 0; i < stack.children.length; ++i) {
@@ -105,7 +119,13 @@ LayerSurface {
         setInputItems(places)
     }
 
-    function holdNow(): void { hold(anyHovered() || writing) }
+    function holdNow(): void { hold(anyHovered() || writing || menuLayer.isOpen) }
+    function offerChoices(note: var, button: Item): void {
+        const at = button.mapToItem(null, 0, 0, button.width, button.height)
+        const left = atEnd ? screenSize.width - width : 0
+        menuFor = note.id
+        menuLayer.under(Qt.rect(left + at.x, marginTop + at.y, at.width, at.height), handlers.choices.rowsFor(note), handlers.choices.headingFor(note))
+    }
     function hold(on: bool): void {
         if (on === held)
             return
@@ -115,6 +135,8 @@ LayerSurface {
 
     Topic { id: core; name: "notify.toasts" }
     Topic { id: barTopic; name: "bar" }
+    Topic { id: notifyTopic; name: "notify" }
+    QuietTold { id: told; notify: notifyTopic.data }
     Connections {
         target: core
         function onListChanged() { toasts.sync() }
@@ -124,6 +146,16 @@ LayerSurface {
         function onListChanged() { toasts.remember() }
     }
     ListModel { id: items }
+    MenuLayer {
+        id: menuLayer
+        name: "toast-menu"
+        output: toasts.screenName
+        onIsOpenChanged: {
+            if (!isOpen)
+                toasts.menuFor = ""
+            toasts.holdNow()
+        }
+    }
 
     Column {
         id: stack
@@ -183,6 +215,8 @@ LayerSurface {
                             onCopyCode: toasts.handlers.copyCode(note)
                             onDismiss: toasts.handlers.dismiss(note)
                             onReplied: text => toasts.handlers.reply(note, text)
+                            choosing: toasts.menuFor === slot.tid
+                            onChoicesAsked: button => toasts.offerChoices(note, button)
                             onHoveredChanged: toasts.holdNow()
                             onHeightChanged: Qt.callLater(toasts.region)
                         }

@@ -10,13 +10,17 @@ QtObject {
         for (const name in main.panels) {
             const p = main.panels[name]
             if (p && p.contentItem)
-                out.push(p.contentItem)
+                out.push(whole(p))
             if (p && p.surfaces)
                 for (const s of p.surfaces)
                     if (s && s.contentItem)
-                        out.push(s.contentItem)
+                        out.push(whole(s))
         }
         return out
+    }
+
+    function whole(surface: var): Item {
+        return surface.window?.contentItem ?? surface.contentItem
     }
 
     function search(item: Item, name: string): Item {

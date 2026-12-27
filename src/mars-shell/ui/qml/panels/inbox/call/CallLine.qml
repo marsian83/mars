@@ -20,8 +20,9 @@ QtObject {
     readonly property bool ended: call.state === "ended"
     readonly property string text: [stateWords(), call.state === "active" && call.muted ? "muted" : "", cameraNote?.line ?? "", phone && !ended ? (call.note ?? "") : ""].filter(part => part !== "").join(" · ")
 
-    function inCall(): int {
-        return 1 + (call.people ?? []).filter(person => person[2] === "connected").length
+    function inCall(): string {
+        const others = (call.people ?? []).filter(person => person[2] === "connected").length
+        return call.people ? `${1 + others} in the call` : ""
     }
     function stateWords(): string {
         if (call.state === "ringing")
@@ -37,6 +38,6 @@ QtObject {
         const elapsed = Format.clock(now - (call.since ?? now))
         if (phone)
             return [call.ending ? "Hanging up…" : call.taking ? "Bringing the call here…" : (call.status ?? kind), number, place, elapsed].filter(part => part !== "").join(" · ")
-        return group ? `${kind} · ${inCall()} in the call · ${elapsed}` : `${kind} · ${elapsed}`
+        return [kind, group ? inCall() : "", elapsed].filter(part => part !== "").join(" · ")
     }
 }

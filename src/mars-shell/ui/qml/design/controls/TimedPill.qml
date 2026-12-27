@@ -48,7 +48,7 @@ Row {
         objectName: timed.name
         visible: !timed.choosing
         glyph: timed.glyph
-        text: timed.on && timed.until > 0 ? "Until " + Format.timeOfDay(new Date(timed.until * 1000)) : timed.text
+        text: timed.on && timed.until > 0 ? "Until " + Format.until(timed.until) : timed.text
         active: timed.on
         tip: timed.on ? timed.onTip : ""
         onClicked: {

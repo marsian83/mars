@@ -132,6 +132,10 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
 - `AppPickList` is the app picker of Settings' add dialogs: search, list, and one line for
   "none" or a failure (`failure`, the owner's too). `load(verb)` asks core afresh and drops an
   earlier load's late answer.
+- `PickButton` is a value with chevrons that opens a menu under it (`opened()`, then `offer(menu,
+  rows)`): a row's own pick when one row holds several (the night's days and times, an app's level). A
+  `ColumnPick` is one in a table's column. `CountBar` is a short bar with its number, its length the
+  share of `most`.
 - `GlyphChoices` picks one glyph of core's list (`{key, glyph, name}`, the name as tooltip) as
   a wrapping row of `Swatch`es with a `glyph`: the chosen one rings in the accent, a pick holds
   through a HeldPick on `chosen` with `act` as PillRow's and Segmented's. Disabled, it fades by opacity alone: a
@@ -242,7 +246,8 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
   `diameter` sizes the disc and the glyph with it.
 - `Format` (singleton) is where text for a time comes from: `clock` (m:ss, h:mm:ss from an hour),
   `duration` ("30 min", "2 h 5 min", "7 days"), `ago`, `day` (Today / Tomorrow / Yesterday, else
-  "ddd d MMM"), `timeOfDay`, `dateTime`, `longDate` ("3 December", the year only when
+  "ddd d MMM"), `timeOfDay`, `until` (a time, with "tomorrow" or
+  its day once it is over 24 hours away), `dateTime`, `longDate` ("3 December", the year only when
   it isn't this one) and `longDateTime` ("3 December, 14:20"). The day and the month swap
   ("December 3") when the topic's `month_first` says so: take `datePattern` and its siblings, never
   a pattern of your own. Time of day is 24-hour unless the `region` topic's
@@ -558,6 +563,13 @@ row, where the steps aren't, never the red failure words, so pending still reads
 finish with its Restart. A refusal only the reply
 carries (another session acting, one already running, no answer) and a restart that didn't
 start show the reply until the state moves.
+
+## Saying it is quiet (parts/notify)
+
+- `QuietTold` puts the `notify` topic's quiet time into words: `why` (the first hold that isn't Do Not
+  Disturb, which has its own switch in both places), `waitingWords`, `missedWords`.
+- `QuietNow` is that as a row with "Turn Off for Now". It keeps its last words while it folds away. The
+  owner sends the command (`liftAsked`).
 
 ## Asking to restart (parts/session)
 

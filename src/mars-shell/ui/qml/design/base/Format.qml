@@ -206,6 +206,23 @@ QtObject {
     function timeOfDay(when: date): string {
         return Qt.formatTime(when, timePattern)
     }
+    function until(seconds: real): string {
+        const when = new Date(seconds * 1000)
+        if (when - Date.now() <= dayMs)
+            return timeOfDay(when)
+        return daysBack(when) === -1 ? `tomorrow, ${timeOfDay(when)}` : dateTime(when)
+    }
+    function wallTime(text: string): string {
+        const [hour, minute] = text.split(":").map(Number)
+        return timeOfDay(new Date(2000, 0, 1, hour, minute))
+    }
+    function halfHours(chosen: string, otherEnd: string): var {
+        const offered = Array.from({ length: 48 }, (_, half) => `${two(Math.floor(half / 2))}:${half % 2 ? "30" : "00"}`)
+            .filter(time => time !== otherEnd)
+        if (chosen && !offered.includes(chosen))
+            offered.push(chosen)
+        return offered.sort().map(time => [wallTime(time), time])
+    }
     function wallClock(minute: real, offset: int): var {
         const wall = new Date((minute + offset) * minuteMs)
         return { date: new Date(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate(), noon),

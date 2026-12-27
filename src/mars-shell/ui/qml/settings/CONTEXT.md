@@ -195,6 +195,23 @@ Facts the code can't show:
 
 Apps, Terminal, Windows, Bar & Panels, Sounds, Fonts and Pointer: their notes are in `look/CONTEXT.md`.
 
+## Notifications
+
+Its parts are in `notifications/`. Core decides everything (notify/CONTEXT.md); the page shows the
+topics and sends choices.
+
+- `Senders`: this week's apps, busiest first, five and then all. Nothing is drawn until `notify.apps` is
+  `ready`, so "No notifications yet" never flashes by. An app's menu has the level, for how
+  long, and three switches that flip with the menu open. The menu is `SenderChoices`', not the row's: a
+  note that arrives while it is open sorts and rebuilds the rows, and the choice must still reach the
+  app it was opened for. What was picked shows until the topic has it.
+- `QuietTimes`: Do Not Disturb with its "For how long", the night (`NightRow`: its days and times beside
+  the switch, under it when the text is large or the page narrow) and the three "While you" switches.
+  Two of them are other pages' settings shown again (`gamemode.set`, `arrangement.choose`), as is the
+  lock screen's (`idle.set`, `security/LockShowsRow`): one setting, two places, both follow the topic.
+- The last day of the night can't be taken away: its switch flips back.
+- At the top, `QuietNow` says why it is quiet when it isn't the user's own Do Not Disturb.
+
 ## Activity
 
 Its notes are in `system/activity/CONTEXT.md`.

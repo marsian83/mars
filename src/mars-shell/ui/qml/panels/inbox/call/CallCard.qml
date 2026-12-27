@@ -10,7 +10,7 @@ LayerSurface {
     exclusiveZone: Tokens.overlaysBar
 
     readonly property var call: callTopic.data
-    readonly property bool up: !!call.on
+    readonly property bool up: !!call.on && !call.quiet
     readonly property bool ringing: call.state === "ringing"
     readonly property bool active: call.state === "active"
     readonly property bool ended: call.state === "ended"

@@ -33,6 +33,7 @@ AppWindow {
         { key: "terminal", name: "Terminal", glyph: Tokens.glyphPrompt, heading: "Look & Feel", page: terminalPage },
         { key: "windows", name: "Windows", glyph: Tokens.glyphWindows, heading: "Desktop", page: windowsPage },
         { key: "bar", name: "Bar & Panels", glyph: Tokens.glyphBar, heading: "Desktop", page: barPage },
+        { key: "notifications", name: "Notifications", glyph: Tokens.glyphBell, heading: "Desktop", page: notificationsPage },
         { key: "shortcuts", name: "Shortcuts", glyph: Tokens.glyphKeyboard, heading: "Desktop", page: shortcutsPage },
         { key: "arrangement", name: "Arrangement", glyph: Tokens.glyphArrangement, heading: "Devices", page: arrangementPage },
         { key: "camera", name: "Camera", glyph: Tokens.glyphCamera, heading: "Devices", page: cameraPage },
@@ -234,6 +235,11 @@ AppWindow {
     Component {
         id: usersPage
         UsersPage {}
+    }
+
+    Component {
+        id: notificationsPage
+        NotificationsPage {}
     }
 
     Component {

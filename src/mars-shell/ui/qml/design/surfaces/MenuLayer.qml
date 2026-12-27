@@ -13,14 +13,23 @@ Popover {
     hangs: false
 
     function over(place: rect, choices: var, heading: string): void {
+        openAt(place)
+        menu.over(asker, choices, heading)
+        if (!menu.open)
+            close()
+    }
+    function under(place: rect, choices: var, heading: string): void {
+        openAt(place)
+        menu.under(asker, choices, heading)
+        if (!menu.open)
+            close()
+    }
+    function openAt(place: rect): void {
         open([])
         asker.x = place.x
         asker.y = place.y
         asker.width = place.width
         asker.height = place.height
-        menu.over(asker, choices, heading)
-        if (!menu.open)
-            close()
     }
 
     onClosing: if (menu.open) menu.dismiss()

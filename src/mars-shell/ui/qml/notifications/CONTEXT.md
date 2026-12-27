@@ -1,8 +1,8 @@
 # qml/notifications
 
 - Core keeps the history, which notes are toasts and for how long (`notify.toasts`: at most 3,
-  their timers, held while the pointer is over a card, none while the center shows, Do Not
-  Disturb). The ui draws and sends `notify.invoke|dismiss|clear|clear_group|copy_code|dnd|hold`.
+  their timers, held while the pointer is over a card, none while the center shows or in a quiet
+  time). The ui draws and sends `notify.invoke|dismiss|clear|clear_group|copy_code|dnd|hold`.
 - A note's body is sanitised markup (b, i, u, a href) with `\n` line breaks, drawn as `<br>`
   (StyledText runs a `\n` into the line); a link opens through `spawn.cmd` with
   `xdg-open`. A card shows at most 3 actions plus a Copy button when core found a code.
@@ -38,6 +38,14 @@
   `where: center` (followed while the center is in use). Each workspace starts on Pause (the
   user asked for quiet); "Not now" is the other pill, the toast's words, since "Leave"
   beside a workspace's name reads as leaving it. Done answers them all at once.
+
+- A card's dots open its app's choices (`NoteChoices`: quiet for 1 hour, 8 hours or always, off, the
+  settings page), shown on hover beside the close button. Mars's own notes have no `key`, so no dots.
+  In the center it is the panel's one `Menu`; a toast's layer has no room and no keyboard for a menu, so
+  its own is a `MenuLayer` under the button, and the toasts are held while it is open.
+- Under the header: `QuietNow` while something other than Do Not Disturb keeps it quiet, and the one line
+  for what came meanwhile (`notify`'s `missed`), which core clears as the center closes.
+- While others see the screen a toast's row has no words to draw: core sends it stripped.
 
 - The center ends with a row of shortcuts (`Shortcuts`): night light, screenshot, recording,
   clipboard history and Settings, for people who don't know the keys. The `bar` topic's

@@ -31,7 +31,8 @@ never changes how it is used. New parts go in the folder whose first line fits t
 - `parts/<surface>/`: the parts only one big surface draws (media, chat, call, voice, lock,
   lens, overview, devices, settings, demo, store, welcome); PARTS.md has their notes, `parts/fingerprint/`
   (Settings, lock, administrator prompt) its own CONTEXT.md. `parts/dictation/` is shared by
-  the Dictation window and the Welcome's row, `parts/secureboot/` by Settings > Secure Boot and
+  the Dictation window and the Welcome's row, `parts/notify/` by the Notifications panel
+  and Settings > Notifications, `parts/secureboot/` by Settings > Secure Boot and
   the Welcome's row (PARTS.md). A part a second surface
   starts using moves up to the shared folder it fits.
 

@@ -20,8 +20,8 @@ Column {
     SettingsGroup {
         ChoiceSwitch {
             key: "hold_notifications"
-            title: "Hold notifications"
-            sub: "You can read them later. Critical ones still show."
+            title: "Quiet notifications while you play"
+            sub: "You’ll find them in Notifications later"
         }
         ChoiceSwitch {
             key: "mute_clicks"

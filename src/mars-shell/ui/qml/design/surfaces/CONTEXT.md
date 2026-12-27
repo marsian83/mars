@@ -140,8 +140,8 @@ differs from the drawn card.
 
 ## Menu
 
-`MenuLayer` is the menu for an item on a surface with no room for it (the dock): a Popover over
-the whole output holding a `Menu`, opened over a rect given in the output's coordinates and
+`MenuLayer` is the menu for an item on a surface with no room for it (the dock, a toast): a Popover over
+the whole output holding a `Menu`, opened `over` or `under` a rect given in the output's coordinates and
 closed with the menu, so it takes the keys and closes on a press outside like any other menu.
 
 While it fades after a choice, or after `leave()` from its `overChoices` (a field's Enter), it
@@ -151,6 +151,8 @@ then ends it at once and goes on to what the choice focused (Reply, then typing 
 Enter, Escape and Space, so Enter held down after a choice doesn't send. Its rows go by index: a
 model would turn the choices into variants and drop their calls. A press outside only closes it
 (a grab would eat that click). A "checked"/"unchecked" row flips in place and the menu stays.
+A "heading" row is words between choices: the keys pass over it and it can't be chosen. Each opening
+starts with no row in focus.
 TextZoom.factor lives on the QQuickWindow, so it ends when an AppWindow closes; Txt and ReadText
 zoom their `size` (a Txt never sets `font.pixelSize`). A submenu's list may be a function, made
 when it opens (a checklist from a topic that may still be on its way). `keyed(label, keys)` is

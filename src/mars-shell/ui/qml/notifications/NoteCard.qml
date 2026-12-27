@@ -15,9 +15,13 @@ Swipe {
     signal copyCode()
     signal replied(string text)
     signal dismiss()
+    signal choicesAsked(Item button)
 
     readonly property bool critical: !!note && !!note.critical
     readonly property bool hovered: hover.hovered
+    property bool choosing: false
+    readonly property bool handled: hovered || choosing || more.activeFocus
+    readonly property bool hasChoices: !!note && !!note.key
 
     ways: glass ? [edgeWay] : [-1, 1]
     collapse: !glass
@@ -115,18 +119,33 @@ Swipe {
                         role: "caption"
                         num: true
                         text: card.note ? Format.since(card.note.ts) : ""
-                        opacity: hover.hovered ? 0 : 1
+                        opacity: card.handled ? 0 : 1
                         Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
                     }
                     Button {
+                        id: more
+                        objectName: "note.more"
+                        kind: "icon"
+                        glyph: Tokens.glyphMore
+                        tip: card.note ? `More for ${card.note.app}` : ""
+                        anchors.right: close.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: card.hasChoices
+                        opacity: card.handled ? 1 : 0
+                        enabled: !card.going
+                        Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
+                        onClicked: card.choicesAsked(more)
+                    }
+                    Button {
+                        id: close
                         objectName: "note.close"
                         kind: "icon"
                         glyph: Tokens.glyphClose
                         anchors.right: parent.right
                         anchors.rightMargin: -6
                         anchors.verticalCenter: parent.verticalCenter
-                        opacity: hover.hovered ? 1 : 0
-                        enabled: hover.hovered
+                        opacity: card.handled ? 1 : 0
+                        enabled: card.handled
                         Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
                         onClicked: card.dismiss()
                     }

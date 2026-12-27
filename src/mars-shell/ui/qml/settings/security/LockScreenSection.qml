@@ -9,6 +9,7 @@ Column {
     required property Menu menu
     readonly property var choices: idle.lock_screen ?? ({})
     readonly property int sampleCount: 3
+    readonly property list<string> sampleApps: ["com.marslinux.inbox", "com.marslinux.store"]
     readonly property int messageMost: 60
 
     function set(change: var, then: var): void {
@@ -21,7 +22,8 @@ Column {
     LockNotes {
         id: sample
         ownText: messageRow.text.trim()
-        notifications: section.choices.notifications ? section.sampleCount : 0
+        notifications: shows.chosen === "none" ? 0 : section.sampleCount
+        apps: shows.chosen === "apps" ? section.sampleApps : []
     }
 
     SettingsGroup {
@@ -49,12 +51,12 @@ Column {
             values: section.choices
             act: section.set
         }
-        SwitchRow {
-            key: "notifications"
-            title: "Show how many notifications came"
-            sub: "Only the number, since you locked"
-            values: section.choices
-            act: section.set
+        LockShowsRow {
+            id: shows
+            title: "Notifications"
+            sub: "Since you locked, and never what they say"
+            idle: section.idle
+            act: (shows, done) => section.set({ notifications: shows }, done)
         }
     }
     Gap {}

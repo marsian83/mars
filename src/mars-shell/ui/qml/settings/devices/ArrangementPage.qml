@@ -156,7 +156,7 @@ SettingsPage {
                     }
                 }
                 SettingsRow {
-                    title: "Silence notifications while mirroring"
+                    title: "Quiet notifications while mirroring"
                     trail: Component {
                         Switch {
                             checked: !!page.choices.quiet_while_mirroring

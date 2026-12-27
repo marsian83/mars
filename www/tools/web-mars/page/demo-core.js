@@ -154,6 +154,11 @@
       games: GAMES.map(([id, name, linux]) => ({ id, name, last_played: null, cover: null, linux_build: linux, set_up: true, pinned: null, own: null })),
     } });
 
+    const AS_USUAL = { level: 'show', until: null, sound: true, stays: false, in_quiet: false };
+    const WEEK = [['org.telegram.desktop', 'Telegram', 41], ['zen.desktop', 'Zen Browser', 23], ['com.marslinux.inbox.desktop', 'Inbox', 12]];
+    topics.set('notify', { seq: 1, ready: true, data: { ...topics.get('notify')?.data, while_sharing: true, night: { on: false, days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], from: '22:00', to: '07:00' }, quiet: null, missed: null } });
+    topics.set('notify.apps', { seq: 1, ready: true, data: WEEK.map(([id, name, count]) => ({ id, name, icon: id.replace('.desktop', ''), count, ...AS_USUAL })) });
+
     function kindOf(name) {
       const family = name.split('/')[0];
       return kinds.get(name) ?? kinds.get(family + '/*') ?? kinds.get(family) ?? 'state';
@@ -246,12 +251,45 @@
       for (const name of subscribed) if (name.startsWith(prefix)) publish(name, make(name));
     }
 
+    const inSeconds = (seconds) => (seconds ? Math.floor(Date.now() / 1000) + seconds : null);
+    function nextMorning() {
+      const morning = new Date();
+      if (morning.getHours() >= 8) morning.setDate(morning.getDate() + 1);
+      return Math.floor(morning.setHours(8, 0, 0, 0) / 1000);
+    }
+
+    function countNote(key, name) {
+      const apps = topic('notify.apps').data;
+      const known = apps.find((app) => app.id === key) ?? { id: key, name, icon: '', count: 0, ...AS_USUAL };
+      const counted = { ...known, count: known.count + 1 };
+      publish('notify.apps', [counted, ...apps.filter((app) => app.id !== key)].sort((a, b) => b.count - a.count));
+      return known;
+    }
+
+    function chooseForApp({ key, for_s: seconds, ...change }) {
+      const until = 'level' in change ? { until: inSeconds(seconds) } : {};
+      publish('notify.apps', topic('notify.apps').data.map((app) => (app.id === key ? { ...app, ...change, ...until } : app)));
+      return {};
+    }
+
+    function chooseQuietTimes({ while_sharing: sharing, ...night }) {
+      update('notify', (all) => ({
+        ...all,
+        while_sharing: sharing ?? all.while_sharing,
+        night: { on: night.night ?? all.night.on, days: night.night_days ?? all.night.days, from: night.night_from ?? all.night.from, to: night.night_to ?? all.night.to },
+      }));
+      return {};
+    }
+
     function notify(app, summary, body, glyph = '') {
+      const key = `name:${app.toLowerCase()}`;
+      const choice = countNote(key, app);
+      if (choice.level === 'off') return;
       notifyId += 1;
-      const row = { id: notifyId, app, group: app, icons: [], picture: null, summary, body, actions: [], default: false,
+      const row = { id: notifyId, app, group: app, key, icons: [], picture: null, summary, body, actions: [], default: false,
                     urgency: 1, critical: false, code: null, resident: false, ts: Date.now(), glyph };
       publish('notify.list', [row, ...(topic('notify.list').data ?? [])].slice(0, 50));
-      if (topic('notify').data.dnd) return;
+      if (choice.level === 'quiet' || (topic('notify').data.dnd && !choice.in_quiet)) return;
       publish('notify.toasts', [{ id: notifyId }, ...(topic('notify.toasts').data ?? [])].slice(0, 3));
       const id = notifyId;
       setTimeout(() => publish('notify.toasts', (topic('notify.toasts').data ?? []).filter((t) => t.id !== id)), 6000);
@@ -1113,7 +1151,17 @@
       'notify.dismiss_all': () => { publish('notify.list', []); publish('notify.toasts', []); return {}; },
       'notify.clear': () => { publish('notify.list', []); publish('notify.toasts', []); return {}; },
       'notify.clear_group': ({ group }) => { publish('notify.list', (topic('notify.list').data ?? []).filter((n) => n.group !== group)); return {}; },
-      'notify.dnd': ({ on }) => { const d = topic('notify').data; publish('notify', { ...d, dnd: on === 'toggle' || on === undefined ? !d.dnd : on }); return {}; },
+      'notify.dnd': ({ on, for_s: seconds, until }) => {
+        update('notify', (all) => {
+          const dnd = on === 'toggle' || on === undefined ? !all.dnd : on;
+          return { ...all, dnd, dnd_until: !dnd ? null : until === 'morning' ? nextMorning() : inSeconds(seconds), dnd_for: dnd ? until ?? seconds ?? null : null };
+        });
+        return {};
+      },
+      'arrangement.choose': (choices) => { update('arrangement', (all) => ({ ...all, choices: { ...all?.choices, ...choices } })); return {}; },
+      'notify.app': chooseForApp,
+      'notify.choose': chooseQuietTimes,
+      'notify.lift': () => ({}),
       'notify.hold': () => ({}),
       'audio.set': (change) => { setAudio(change); return {}; },
       'audio.toggle_mute': ({ kind }) => {

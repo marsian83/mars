@@ -34,6 +34,7 @@ Item {
     readonly property int pictureSize: 16
     readonly property real detailGap: 12
     readonly property real exampleMost: 180
+    readonly property real headingMost: 360
 
     function keyed(label: string, keys: list<string>): var {
         return ["", label, "", "", keys]
@@ -86,6 +87,7 @@ Item {
         choices = list
         heading = head ?? ""
         column.toTop()
+        column.focusIndex = -1
         at = p
         limit.stop()
         leaving = false
@@ -126,6 +128,9 @@ Item {
         settle(false)
     }
 
+    function _said(choice: var): bool {
+        return choice === null || choice.indexOf("heading") >= 2
+    }
     function _checkable(choice: var): bool {
         return choice !== null && (choice.indexOf("checked") >= 2 || choice.indexOf("unchecked") >= 2)
     }
@@ -155,7 +160,7 @@ Item {
 
     function chooseAt(index: int): void {
         const choice = choices[index]
-        if (leaving || choice.indexOf("disabled") >= 2)
+        if (leaving || _said(choice) || choice.indexOf("disabled") >= 2)
             return
         const call = choice[1]
         if (_checkable(choice)) {
@@ -232,9 +237,10 @@ Item {
 
         FocusScope {
             id: card
+            objectName: "menu.card"
             readonly property real widestChoice: Array.from({ length: entries.count }, (_, i) => entries.itemAt(i)?.naturalWidth ?? 0)
                                                       .reduce((widest, choice) => Math.max(widest, choice), 0)
-            readonly property real widestPart: Math.max(overPart.active ? overPart.implicitWidth : 0, menu.heading !== "" ? headingText.implicitWidth : 0,
+            readonly property real widestPart: Math.max(overPart.active ? overPart.implicitWidth : 0, menu.heading !== "" ? Math.min(headingText.implicitWidth, menu.headingMost) : 0,
                                                         underPart.active ? underPart.implicitWidth : 0)
             readonly property real w: Math.min(Math.max(menu.minWidth, widestPart, widestChoice) + 2 * Tokens.menuPad,
                                                overlay.width - 2 * margin)
@@ -302,10 +308,10 @@ Item {
                 maxHeight: Math.max(menu.rowHeight, (card.down ? card.roomBelow : card.roomAbove) - 2 * Tokens.menuPad)
                 property int focusIndex: -1
                 function move(d: int): void {
-                    let i = focusIndex
+                    let i = focusIndex < 0 && d < 0 ? menu.choices.length : focusIndex
                     for (let n = 0; n < menu.choices.length; ++n) {
                         i = (i + d + menu.choices.length) % menu.choices.length
-                        if (menu.choices[i] !== null) {
+                        if (!menu._said(menu.choices[i])) {
                             focusIndex = i
                             const shown = entries.itemAt(i)
                             intoView(shown.y, shown.y + shown.height, false)
@@ -329,6 +335,8 @@ Item {
                     topPadding: menu.headingPadY
                     bottomPadding: menu.headingPadY
                     text: menu.heading
+                    width: Math.min(implicitWidth, column.width)
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     size: Tokens.secondary
                     font.weight: Font.DemiBold
                     color: Theme.alpha(Theme.fg, Tokens.secondaryAlpha)
