@@ -1,4 +1,4 @@
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use tokio::task;
 
 use super::watcher::Watcher;
@@ -37,13 +37,10 @@ impl Watcher {
         self.ctx.state("wifi", main);
         self.ctx.list("wifi.networks", rows);
         self.ctx.list("wifi.saved", view::saved(&s));
-        let info = if self.info_for == s.connected {
-            self.info.clone()
-        } else {
-            Map::new()
-        };
-        self.ctx
-            .state("wifi.link", view::link(&s, self.diag.as_ref(), &info));
+        self.ctx.state(
+            "wifi.link",
+            view::link(&s, self.diag.as_ref(), &self.addresses.values),
+        );
         let on = self.hotspot_on();
         self.ctx.state(
             "wifi.bar",

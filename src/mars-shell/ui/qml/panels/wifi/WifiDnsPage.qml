@@ -8,6 +8,7 @@ WifiAddressPage {
     verb: "wifi.configure_dns"
     saved: panel.netSettings.dns ?? ({})
     readonly property int most: saved.max ?? 0
+    readonly property bool canAdd: most > 0 && servers.length < most
     property var servers: []
     readonly property string typed: adder.editing ? adder.field.text.trim() : ""
     readonly property var wanted: typed !== "" && refusal(typed) === "" ? servers.concat([typed]) : servers
@@ -78,7 +79,7 @@ WifiAddressPage {
         SettingsRow {
             id: addRow
             objectName: "wifi.dns.add"
-            visible: page.servers.length < page.most
+            visible: page.canAdd
             title: "Add Server"
             titleColor: Theme.accent
             clickable: !editing
@@ -89,7 +90,7 @@ WifiAddressPage {
     InlineEdit {
         id: adder
         row: addRow
-        staysOpen: page.servers.length < page.most
+        staysOpen: page.canAdd
         commit: text => page.add(text)
         onFailed: why => page.message = why
         onEdited: page.edit()

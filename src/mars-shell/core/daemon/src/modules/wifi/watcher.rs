@@ -10,6 +10,7 @@ use tokio::time::{self, Instant};
 use super::actions::{Acting, Finished};
 use super::agent::{AGENT_PATH, Agent, AgentRequest};
 use super::doorbell::{self, Doorbell};
+use super::host_addresses::LinkAddresses;
 use super::panel::{LinkRefresh, Panel};
 use super::settings::{self, SettingsPages};
 use super::signal::{SIGNAL_AGENT_PATH, SignalLevels};
@@ -32,10 +33,7 @@ pub(super) struct Watcher {
     pub(super) objs: Option<Objects>,
     pub(super) signals: BTreeMap<String, f64>,
     pub(super) diag: Option<Map<String, Value>>,
-    pub(super) info: Map<String, Value>,
-    pub(super) info_for: Option<String>,
-    pub(super) info_read_at: Option<Instant>,
-    pub(super) info_settles_by: Option<Instant>,
+    pub(super) addresses: LinkAddresses,
     pub(super) http: Arc<dyn Http>,
     pub(super) portal: Option<bool>,
     pub(super) portal_for: Option<String>,
@@ -91,10 +89,7 @@ impl Watcher {
             objs: None,
             signals: BTreeMap::new(),
             diag: None,
-            info: Map::new(),
-            info_for: None,
-            info_read_at: None,
-            info_settles_by: None,
+            addresses: LinkAddresses::default(),
             http: Arc::from(http::from_env()),
             portal: None,
             portal_for: None,
@@ -136,9 +131,9 @@ impl Watcher {
             tokio::select! {
                 update = self.updates.recv() => {
                     let Some(objects) = update else { anyhow::bail!("the system bus went away") };
-                    self.iwd_changed(objects).await;
-                    if self.panel != Panel::Hidden {
-                        link_at.get_or_insert_with(Instant::now);
+                    let new_link = self.iwd_changed(objects).await;
+                    if self.panel != Panel::Hidden && (new_link || link_at.is_none()) {
+                        link_at = Some(Instant::now());
                     }
                 }
                 events = inotify.events() => {
@@ -190,7 +185,7 @@ impl Watcher {
         self.publish().await;
     }
 
-    pub(super) async fn iwd_changed(&mut self, objects: Option<Objects>) {
+    async fn iwd_changed(&mut self, objects: Option<Objects>) -> bool {
         let iwd_came = self.objs.is_none() && objects.is_some();
         self.objs = objects;
         self.read_saved_again();
@@ -198,19 +193,24 @@ impl Watcher {
             self.register_agent();
             self.signal.forget_registration();
         }
-        self.after_change().await;
+        self.after_change().await
     }
 
     pub(super) async fn panel_changed(&mut self, panel: Panel) -> LinkRefresh {
-        let was_hidden = self.panel == Panel::Hidden;
+        let before = self.panel;
         self.panel = panel;
         if panel == Panel::Hidden {
             self.cancel_ask();
             self.publish().await;
             return LinkRefresh::Stop;
         }
-        if !was_hidden {
+        let opened_details = panel == Panel::Details && before != Panel::Details;
+        if before != Panel::Hidden && !opened_details {
             return LinkRefresh::Keep;
+        }
+        self.addresses.refresh();
+        if before != Panel::Hidden {
+            return LinkRefresh::Now;
         }
         self.levels_asked = false;
         self.after_change().await;
@@ -241,9 +241,15 @@ impl Watcher {
         cmd.reply.err(refusal);
     }
 
-    pub(super) async fn after_change(&mut self) {
+    async fn after_change(&mut self) -> bool {
         let s = view::read(self.objs.as_ref(), &self.signals);
         let scan_finished = self.was_scanning && !s.scanning;
+        let new_link = self.addresses.follow(&s, Instant::now());
+        if new_link {
+            self.diag = None;
+            self.portal = None;
+            self.portal_for = None;
+        }
         if self.panel != Panel::Hidden {
             let offline = view::OFFLINE.contains(&s.state.as_str());
             let opening = !self.levels_asked && !offline;
@@ -259,5 +265,6 @@ impl Watcher {
         self.seek(&s, scan_finished);
         self.follow_signal_of(&s);
         self.publish().await;
+        new_link
     }
 }

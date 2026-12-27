@@ -233,6 +233,8 @@ FocusScope {
     function letGo(paths: list<string>): void { history.unrecorded(() => choice.letGo(paths)) }
     function showChosen(paths: list<string>): void {
         returningTo = null
+        clearSearch()
+        focusList()
         revealing = paths[0]
         chosen = paths
         revealListed()

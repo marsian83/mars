@@ -14,7 +14,7 @@ QtObject {
 
     function driveOf(path: string): string {
         let best = ""
-        for (const drive of drives) {
+        for (const drive of drives ?? []) {
             const top = drive.path ?? ""
             if (top.length > best.length && Shell.pathWithin(path, top))
                 best = top

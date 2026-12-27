@@ -20,7 +20,11 @@ online, so nothing locks for want of a signal. The Store, Drivers and Depth use 
   `StationDiagnostic.GetDiagnostics` (the joined network's numbers) every 6 s, every 2 s while
   `wifi.details` shows. An empty diagnostics answer counts as none.
 - The joined network's addresses come from `ip -j addr`, `ip -j route` and
-  `resolvectl dns IFNAME`, once per connection. resolvectl may print a server as `IP#name` or
+  `resolvectl dns IFNAME`. A join can precede DHCP, so each link tick reads them until one
+  read lands after the first 20 seconds. Opening the panel or its details refreshes them,
+  and while open the next tick after 30 seconds checks for a changed lease. No extra timer
+  runs. Leaving the joined state clears the addresses even with the panel closed, since iwd
+  can reuse the network path on reconnect. resolvectl may print a server as `IP#name` or
   with a `%ifname` scope; `live.servers` drops both so the DNS page can send them back, the
   shown `dns` line keeps them.
 - The hotspot: `/run/mars-hotspot/state.json` (`MARS_HOTSPOT_STATE` in tests) through inotify on

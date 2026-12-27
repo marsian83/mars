@@ -15,11 +15,14 @@ posts one ordinary notification through `notify.post` (app "Software Update"), a
   sees the notice and does not watch it.
 - Boot order: `after` may write the file after core started, so the module reads it at start and
   again on every change of that one file (`StateFileWatch`, inotify on the folder and its
-  parent: no polling, no timer).
+  parent). If notify is starting, restarting, busy or drops the reply, the notice is read
+  again after 5 seconds. A new notice takes precedence. There is no timer after acceptance
+  or when the session has no notify module.
 - Once: root's folder can't be written by the user, so what was shown is kept in
   `$XDG_STATE_HOME/mars/undone-seen`, the notice's `kept` (`@undone-DATE`, unique per undo). It
-  is written after the post, so a core that died between the two shows the notice again rather
-  than never. A later undo has another `kept` and shows again.
+  is written only once `notify.post` answers successfully. A queued command can still be
+  refused or lost. The same key on a retry replaces a live note if only the answer was lost.
+  A later undo has another `kept` and shows again.
 - A dev or test core that may not act only logs what it would post and remembers nothing.
 - The notification is normal urgency: it toasts for the usual time and stays in the center. Its
   only action is the default one (a click on it, no button): `store.open {page: installed}`,
