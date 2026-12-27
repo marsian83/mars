@@ -1,5 +1,6 @@
 // mars-press: the presses going on, their animation and where a window is drawn.
 #include "press.hpp"
+#include "mars_hypr/motion.hpp"
 
 #include "dent.hpp"
 
@@ -84,6 +85,8 @@ namespace mars_press {
     } // namespace
 
     void startPress(const PHLWINDOW& w, const Vector2D& mouse) {
+        if (mars_hypr::reducedMotion())
+            return;
         const CBox BOX = drawnBox(w);
         if (BOX.w < 1 || BOX.h < 1)
             return;

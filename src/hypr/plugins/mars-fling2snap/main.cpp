@@ -6,6 +6,7 @@
 #include "spring.hpp"
 #include "track.hpp"
 #include "mars_hypr/hooks.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
 
 namespace mars_fling2snap {
@@ -301,6 +302,7 @@ namespace mars_fling2snap {
         cfg.lift       = makeShared<CFloatValue>("plugin:mars_fling2snap:lift", "scale of a held window", 1.02F, SFloatValueOptions{.min = 1.F, .max = 1.2F});
         for (const auto& v : std::initializer_list<SP<IValue>>{cfg.enabled, cfg.response, cfg.damping, cfg.carry, cfg.throwSpeed, cfg.overshoot, cfg.corner, cfg.side, cfg.lift})
             HyprlandAPI::addConfigValueV2(PHANDLE, v);
+        mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_fling2snap:reduced_motion");
     }
 
 }

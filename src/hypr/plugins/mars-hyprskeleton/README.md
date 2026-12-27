@@ -80,7 +80,7 @@ answers `true`, or `false, why`. Only `token` is required.
 | `class` | the app id the window will have; places the card by the window rules. Nil: a tiled slot |
 | `scope` | the launch's systemd scope; a window whose process is in it is claimed too |
 | `show_after_ms` | wait this long before the card shows; the window claimed first shows none |
-| `from` | `"x,y,w,h"` in global logical coordinates (the dock icon that was clicked): the card grows out of it into its box, fading in, instead of scaling up in place |
+| `from` | `"x,y,w,h"` in global logical coordinates (the dock icon that was clicked): the card grows out of it into its box, fading in, instead of scaling up in place. With `plugin:mars_hyprskeleton:reduced_motion`, which `hypr/motion.lua` sets while Reduce motion is on, every card only fades in and out at its place |
 
 - `claim_next(token, class_regex)`: the next window whose class matches takes the card.
 - `set_caption(token, text)`: a line under the icon; `""` clears it.

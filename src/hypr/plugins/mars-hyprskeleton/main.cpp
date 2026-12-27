@@ -8,6 +8,7 @@
 #include "reserve.hpp"
 #include "scroll.hpp"
 #include "mars_hypr/hooks.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
 
 namespace mars_hyprskeleton {
@@ -20,6 +21,7 @@ void registerConfig() {
     cfg.font          = makeShared<CStringValue>("plugin:mars_hyprskeleton:font", "caption and letter font", "system-ui");
     for (const auto& v : std::initializer_list<SP<IValue>>{cfg.bg, cfg.fg, cfg.glassAlpha, cfg.font})
         HyprlandAPI::addConfigValueV2(PHANDLE, v);
+    mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_hyprskeleton:reduced_motion");
 }
 
 }

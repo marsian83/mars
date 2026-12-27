@@ -9,6 +9,7 @@
 #include "motion.hpp"
 #include "places.hpp"
 #include "windows.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
 
 #include <lua.hpp>
@@ -129,6 +130,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     cfg.workspaces = makeShared<Config::Values::CStringValue>("plugin:mars_float:workspaces",
                                                               "workspaces whose windows float: empty for none, * for every one, else a comma list of workspace names", "");
     HyprlandAPI::addConfigValueV2(PHANDLE, cfg.workspaces);
+    mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_float:reduced_motion");
     addLua("minimize", luaMinimize);
     addLua("minimized", luaMinimized);
     addLua("targets", luaTargets);

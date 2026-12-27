@@ -4,6 +4,7 @@
 #include "hooks.hpp"
 #include "pointer.hpp"
 #include "reserve.hpp"
+#include "mars_hypr/motion.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -57,7 +58,7 @@ void moveCard(SCard& c, const CBox& to) {
         return;
     const auto NOW = Time::steadyNow();
     damageCard(c);
-    if (!c.box.empty()) {
+    if (!c.box.empty() && !mars_hypr::reducedMotion()) {
         c.boxFrom = shownBox(c, NOW);
         c.boxAt   = NOW;
     }
@@ -86,10 +87,16 @@ void endSlide(SCard& c) {
 }
 
 void growFrom(SCard& c, const CBox& from) {
+    if (mars_hypr::reducedMotion())
+        return;
     c.grows       = true;
     c.boxFrom     = from;
     c.boxAt       = c.bornAt;
     c.contentFrom = std::clamp(std::min(from.w, from.h) / ICON_PX, 0.2, 1.0);
+}
+
+double smallScale() {
+    return mars_hypr::reducedMotion() ? 1 : FROM_SCALE;
 }
 
 SPresence arrival(const SCard& c, double t) {
@@ -99,7 +106,7 @@ SPresence arrival(const SCard& c, double t) {
         const double K = t >= glideMs() ? 1 : spring(FEEL_FIT, t);
         return {.box = {}, .scale = 1, .alpha = A, .content = c.contentFrom + (1 - c.contentFrom) * K};
     }
-    const double S = t >= ARRIVE_MS ? 1 : FROM_SCALE + (1 - FROM_SCALE) * spring(FEEL_ENTER, t);
+    const double S = t >= ARRIVE_MS ? 1 : smallScale() + (1 - smallScale()) * spring(FEEL_ENTER, t);
     return {.box = {}, .scale = S, .alpha = A, .content = S};
 }
 
@@ -108,7 +115,7 @@ SPresence presence(const SCard& c, const Time::steady_tp& now) {
     if (c.leaveAt) {
         const double OUT = sinceMs(*c.leaveAt, now);
         const auto   P0  = arrival(c, sinceMs(c.bornAt, *c.leaveAt));
-        p.scale          = P0.scale + (FROM_SCALE - P0.scale) * spring(FEEL_LEAVE, OUT);
+        p.scale          = P0.scale + (smallScale() - P0.scale) * spring(FEEL_LEAVE, OUT);
         p.alpha          = OUT > LEAVE_LIMIT_MS ? 0 : P0.alpha * (1 - std::clamp(spring(FEEL_FADE, OUT), 0.0, 1.0));
         p.content        = P0.content * p.scale / P0.scale;
     }

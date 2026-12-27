@@ -110,6 +110,7 @@ Set by `window-choices.lua` from Settings > Windows (the loader is
 | Option | Default | |
 |---|---|---|
 | `workspaces` | `""` | which workspaces float: empty for none, `*` for every one but special workspaces, else a comma list of workspace names (`1,3,web`) |
+| `reduced_motion` | `false` | a window fades where it is when it is minimized or comes back, without shrinking or moving; `hypr/motion.lua` sets it while Reduce motion is on |
 
 ## When something goes wrong
 

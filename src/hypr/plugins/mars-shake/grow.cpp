@@ -1,6 +1,7 @@
 // The size of the cursor over time: a spring that grows it while the pointer shakes and brings it back when the shaking stops.
 #include "grow.hpp"
 #include "look.hpp"
+#include "mars_hypr/motion.hpp"
 
 #include <numbers>
 
@@ -69,6 +70,10 @@ namespace mars_shake {
     void step(Clock::time_point now) {
         const double MS = std::clamp(msBetween(g.stepped, now), 0.0, LONGEST_STEP_MS);
         g.stepped       = now;
+        if (mars_hypr::reducedMotion()) {
+            g.scale    = g.target;
+            g.velocity = 0;
+        }
         if (MS <= 0 || atRest())
             return;
 

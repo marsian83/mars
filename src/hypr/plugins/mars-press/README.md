@@ -49,6 +49,8 @@ Edit `hypr/.config/hypr/mars-press.lua`, or try values live:
     hyprctl eval 'hl.config({ plugin = { mars_press = { touch = false } } })'     # clicks only, not taps
     hyprctl eval 'hl.config({ plugin = { mars_press = { enabled = false } } })'   # off until the next reload
 
+`reduced_motion` turns the dent off while Reduce motion is on; `hypr/motion.lua` sets it.
+
 Debugging: `debug_hold = 0.8` freezes the effect at 80% strength, and
 `hyprctl eval 'hl.plugin.mars_press.poke()'` presses the window under the cursor.
 

@@ -3,6 +3,7 @@
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "springs.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/reach.hpp"
 #include "mars_hypr/icon_rect.hpp"
 #include "mars_hypr/spring.hpp"
@@ -272,6 +273,8 @@ namespace mars_float {
         }
 
         SPose poseOf(const SMotion& m, const SEnd& end) {
+            if (mars_hypr::reducedMotion())
+                return {};
             return {.scale = 1 + (end.scale - 1) * m.progress, .travel = std::clamp(m.progress, 0.0, 1.0)};
         }
 

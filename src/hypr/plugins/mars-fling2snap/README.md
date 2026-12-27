@@ -75,6 +75,7 @@ windows.
 | `corner` | `0.15` | share of each edge's ends that sends a throw to the corner |
 | `side` | `0.25` | top and bottom stops at `side`, 0.5 and 1 − `side` of the width |
 | `lift` | `1.02` | scale while held |
+| `reduced_motion` | `false` | a held window isn't lifted; `hypr/motion.lua` sets it while Reduce motion is on. A throw then lands at once, as windows' own animations are off |
 
 ## When something goes wrong
 

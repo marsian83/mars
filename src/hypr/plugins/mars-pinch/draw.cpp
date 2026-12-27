@@ -4,6 +4,7 @@
 #include "spaces.hpp"
 #include "state.hpp"
 #include "mars_hypr/frame_copy.hpp"
+#include "mars_hypr/motion.hpp"
 
 namespace mars_pinch {
 
@@ -19,6 +20,7 @@ namespace mars_pinch {
             UP<SEventLoopDoLaterLock> unsubscribe;
             SP<Render::IFramebuffer>  snapshot;
             bool                      snapshotFresh = false;
+            bool                      leftToShell   = false;
         };
 
         constexpr double UNZOOMED     = 0.001;
@@ -106,6 +108,9 @@ namespace mars_pinch {
                 return;
             }
 
+            if (g.leftToShell)
+                return;
+
             const int64_t NOW  = pinch::nowNs();
             const double  Z    = pinch::zoomAt(g_data, NOW);
             const double  GRIP = pinch::gripAt(g_data, NOW);
@@ -175,6 +180,7 @@ namespace mars_pinch {
         g.monitor       = mon;
         g.active        = true;
         g.snapshotFresh = false;
+        g.leftToShell   = mars_hypr::reducedMotion();
         g.unsubscribe.reset();
         if (!g.pre)
             g.pre = Event::bus()->m_events.render.pre.listen([](PHLMONITOR m) {

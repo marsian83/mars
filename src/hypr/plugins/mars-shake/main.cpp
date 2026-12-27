@@ -4,6 +4,7 @@
 #include "grow.hpp"
 #include "look.hpp"
 #include "mars_hypr/hooks.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
 
 namespace mars_shake {
@@ -92,6 +93,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     cfg.hold           = makeShared<CFloatValue>("plugin:mars_shake:hold", "seconds the cursor stays big after the shaking stops", 0.7F, SFloatValueOptions{.min = 0.F, .max = 5.F});
     for (const auto& v : std::initializer_list<SP<IValue>>{cfg.enabled, cfg.skipFullscreen, cfg.maxScale, cfg.hold})
         HyprlandAPI::addConfigValueV2(PHANDLE, v);
+    mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_shake:reduced_motion");
 
     g_renderHook = mars_hypr::hookOrThrow(PHANDLE, "mars-shake", "renderSoftwareCursorsFor", "Pointer::CPointerManager::renderSoftwareCursorsFor(", rc<void*>(&onRenderSoftwareCursors));
 

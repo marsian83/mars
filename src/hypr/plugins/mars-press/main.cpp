@@ -22,6 +22,7 @@
 #include "input.hpp"
 #include "press.hpp"
 #include "shader.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
 
 using namespace mars_press;
@@ -49,6 +50,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     cfg.debugHold      = makeShared<CFloatValue>("plugin:mars_press:debug_hold", "non-zero freezes the effect at this strength", 0.F, SFloatValueOptions{.min = 0.F, .max = 1.F});
     for (const auto& v : std::initializer_list<SP<IValue>>{cfg.enabled, cfg.rightClick, cfg.touch, cfg.skipFullscreen, cfg.dent, cfg.radius, cfg.shade, cfg.speed, cfg.debugHold})
         HyprlandAPI::addConfigValueV2(PHANDLE, v);
+    mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_press:reduced_motion");
 
     // `hyprctl eval 'hl.plugin.mars_press.poke()'`: press the window under the cursor, as if clicked
     HyprlandAPI::addLuaFunction(PHANDLE, "mars_press", "poke", [](lua_State*) -> int {

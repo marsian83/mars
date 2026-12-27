@@ -4,6 +4,7 @@
 #include "gesture.hpp"
 #include "state.hpp"
 #include "mars_hypr/hooks.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
 
 namespace mars_pinch {
@@ -35,6 +36,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     cfg.dim     = makeShared<CColorValue>("plugin:mars_pinch:dim", "the backdrop's colour over the blurred desktop, the theme's background", 0x8C1E1E2E);
     for (const auto& v : std::initializer_list<SP<IValue>>{cfg.enabled, cfg.reach, cfg.dim})
         HyprlandAPI::addConfigValueV2(PHANDLE, v);
+    mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_pinch:reduced_motion");
 
     g_mirrorHook = mars_hypr::hookOrThrow(PHANDLE, PLUGIN_NAME, "saveBufferForMirror", "Render::GL::CHyprOpenGLImpl::saveBufferForMirror(", rc<void*>(&onSaveBufferForMirror));
 

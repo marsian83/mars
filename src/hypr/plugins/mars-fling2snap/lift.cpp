@@ -1,5 +1,6 @@
 // mars-fling2snap: the lift, a held window drawn slightly larger about the grab point with a soft shadow under it.
 #include "lift.hpp"
+#include "mars_hypr/motion.hpp"
 
 #include <hyprland/src/config/shared/complex/ComplexDataTypes.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
@@ -484,7 +485,7 @@ namespace mars_fling2snap {
     }
 
     void liftBegin(const PHLWINDOW& w, const Vector2D& grabGlobal) {
-        if (!w)
+        if (!w || mars_hypr::reducedMotion())
             return;
         const CBox MAIN = drawnMainBox(w);
         if (MAIN.w < 1 || MAIN.h < 1)

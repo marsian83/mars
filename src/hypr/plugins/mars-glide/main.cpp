@@ -10,6 +10,7 @@
 #include <hyprland/src/pointer/PointerController.hpp>
 #include <hyprland/src/pointer/PointerManager.hpp>
 #include "mars_hypr/hooks.hpp"
+#include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
 
 #include <algorithm>
@@ -82,7 +83,7 @@ void step() {
 void onWarpTo(const Pointer::CPointerController* self, const Vector2D& pos, bool force) {
     const auto ORIGINAL = reinterpret_cast<WarpTo>(g_warpHook->m_original);
 
-    if (force || !g_enabled->value() || g_duration->value() < 1.F || g_pInputManager->isLocked()) {
+    if (force || mars_hypr::reducedMotion() || !g_enabled->value() || g_duration->value() < 1.F || g_pInputManager->isLocked()) {
         land();
         ORIGINAL(self, pos, force);
         return;
@@ -140,6 +141,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_duration = makeShared<CFloatValue>("plugin:mars_glide:duration", "glide length in ms", 90.F, SFloatValueOptions{.min = 0.F, .max = 1000.F});
     HyprlandAPI::addConfigValueV2(PHANDLE, g_enabled);
     HyprlandAPI::addConfigValueV2(PHANDLE, g_duration);
+    mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_glide:reduced_motion");
 
     g_timer = makeShared<CEventLoopTimer>(std::nullopt, [](SP<CEventLoopTimer>, void*) { step(); }, nullptr);
 

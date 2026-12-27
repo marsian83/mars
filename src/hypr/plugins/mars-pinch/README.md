@@ -69,6 +69,7 @@ shrinking desktop. Unused in SDR (10-bit SDR included).
 | `enabled` | `true` | `mars-pinch on`/`off` sets it and remembers it |
 | `reach` | `0.45` | how far the pinch scale falls for the whole zoom, `mars-pinch reach N` |
 | `dim` | theme background at 55% | the colour over the blurred desktop around the card |
+| `reduced_motion` | `false` | draws neither the card nor the backdrop. The events, the number and the times stay, and the shell fades the overview in by them; `hypr/motion.lua` sets it while Reduce motion is on |
 
 The options are read when a pinch starts, so `hyprctl eval` changes apply to the next one.
 
