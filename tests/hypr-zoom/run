@@ -1,0 +1,5 @@
+#!/bin/sh
+# tests/hypr-zoom/run: which keys hypr/bindings/zoom.lua binds while they are off, on and off again,
+# against a stand-in that only remembers it. No Hyprland needed. MARS_HYPR_DIR points it at another copy.
+cd "$(dirname "$0")" || exit 1
+MARS_HYPR_DIR=${MARS_HYPR_DIR:-$(cd ../../hypr/.config/hypr && pwd)} exec lua test_zoom.lua

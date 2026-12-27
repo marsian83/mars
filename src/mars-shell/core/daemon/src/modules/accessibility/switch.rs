@@ -4,15 +4,19 @@ use std::io;
 use tokio::task::JoinError;
 
 use super::apps::Apps;
+use super::change::Change;
 use super::saving;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::modules::hypr::socket;
-use crate::modules::theme::settings_file::{ACCESSIBILITY_REDUCE_MOTION, AccessibilitySetting};
+use crate::modules::theme::settings_file::{
+    ACCESSIBILITY_REDUCE_MOTION, ACCESSIBILITY_ZOOM_KEYS, AccessibilitySetting,
+};
 use crate::modules::theme::trial::SettingsFiles;
 
 const TOPIC: &str = "accessibility";
 const MOTION_FILE: &str = "motion.lua";
+const ZOOM_KEYS_FILE: &str = "bindings/zoom.lua";
 
 pub(super) struct Switch<'run> {
     ctx: &'run Ctx,
@@ -51,44 +55,41 @@ impl<'run> Switch<'run> {
 
     pub(super) async fn set(&self, args: &Value) -> Result<(), CmdError> {
         self.ctx.acting()?;
-        let chosen = saving::saved(&self.files, asked(args)?).await?;
+        let change = Change::asked(args)?;
+        let chosen = saving::saved(&self.files, change).await?;
         self.publish(chosen);
+        let hyprland = match change {
+            Change::ReduceMotion(_) => self.motion_follows(chosen).await,
+            Change::ZoomKeys(_) => socket::config_file_runs_again(ZOOM_KEYS_FILE).await,
+        };
+        hyprland.map_err(|error| CmdError::new("failed", error.to_string()))
+    }
+
+    async fn motion_follows(&self, chosen: AccessibilitySetting) -> io::Result<()> {
         self.ctx
             .hub
             .tell("portal", "portal.reduce_motion", json!({}));
-        let hyprland = hyprland_reads_it().await;
+        let hyprland = socket::config_file_runs_again(MOTION_FILE).await;
         self.apps.follow(chosen);
-        hyprland.map_err(|error| CmdError::new("failed", error.to_string()))
+        hyprland
     }
 
     fn publish(&self, chosen: AccessibilitySetting) {
         self.ctx.state(
             TOPIC,
-            json!({ ACCESSIBILITY_REDUCE_MOTION: chosen.reduce_motion }),
+            json!({
+                ACCESSIBILITY_REDUCE_MOTION: chosen.reduce_motion,
+                ACCESSIBILITY_ZOOM_KEYS: chosen.zoom_keys,
+            }),
         );
     }
 
     async fn finish_what_was_cut_short(&self, chosen: AccessibilitySetting) {
         if (chosen.reduce_motion || self.apps.are_told().await)
-            && let Err(error) = hyprland_reads_it().await
+            && let Err(error) = socket::config_file_runs_again(MOTION_FILE).await
         {
             log::warn!("accessibility: telling Hyprland: {error}");
         }
         self.apps.follow(chosen);
-    }
-}
-
-async fn hyprland_reads_it() -> io::Result<()> {
-    socket::config_file_runs_again(MOTION_FILE).await
-}
-
-fn asked(args: &Value) -> Result<AccessibilitySetting, CmdError> {
-    match args.get(ACCESSIBILITY_REDUCE_MOTION) {
-        Some(Value::Bool(reduce_motion)) => Ok(AccessibilitySetting {
-            reduce_motion: *reduce_motion,
-        }),
-        _ => Err(CmdError::bad_request(format!(
-            "{ACCESSIBILITY_REDUCE_MOTION}: true or false"
-        ))),
     }
 }

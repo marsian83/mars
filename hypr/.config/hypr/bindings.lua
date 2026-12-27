@@ -56,6 +56,7 @@ source("bindings/media")
 source("bindings/tiling")
 source("bindings/utilities")
 source("bindings/dictate")
+source("bindings/zoom")
 source("bindings/gestures")
 
 -- last: the user's own shortcuts, then what went wrong with the user's changes, to the error bar

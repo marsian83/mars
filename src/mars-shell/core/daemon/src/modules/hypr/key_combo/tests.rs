@@ -17,6 +17,13 @@ fn digit_row_named_by_position() {
 }
 
 #[test]
+fn number_pad_keys_say_that_they_are_the_pad_s() {
+    assert_eq!(combo(68, "", 86).shown(), "Super+Ctrl+Num +");
+    assert_eq!(combo(68, "", 82).key, "Num -");
+    assert_eq!(combo(68, "", 90).key, "Num 0");
+}
+
+#[test]
 fn a_labelled_key_hides_the_modifiers_it_sends() {
     let window = combo(73, "", 201);
     assert_eq!(window.config, "SUPER+ALT+SHIFT+code:201");

@@ -1,0 +1,52 @@
+use serde_json::Value;
+
+use crate::mailbox::CmdError;
+use crate::modules::theme::settings_file::{
+    ACCESSIBILITY_REDUCE_MOTION, ACCESSIBILITY_ZOOM_KEYS, AccessibilitySetting, Entry,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Change {
+    ReduceMotion(bool),
+    ZoomKeys(bool),
+}
+
+impl Change {
+    pub(super) fn asked(args: &Value) -> Result<Change, CmdError> {
+        let refused = || {
+            CmdError::bad_request(format!(
+                "one of {ACCESSIBILITY_REDUCE_MOTION} and {ACCESSIBILITY_ZOOM_KEYS}: true or false"
+            ))
+        };
+        let mut asked = args.as_object().ok_or_else(refused)?.iter();
+        let (Some((key, Value::Bool(on))), None) = (asked.next(), asked.next()) else {
+            return Err(refused());
+        };
+        match key.as_str() {
+            ACCESSIBILITY_REDUCE_MOTION => Ok(Change::ReduceMotion(*on)),
+            ACCESSIBILITY_ZOOM_KEYS => Ok(Change::ZoomKeys(*on)),
+            _ => Err(refused()),
+        }
+    }
+
+    pub(super) fn applied_to(self, before: AccessibilitySetting) -> AccessibilitySetting {
+        match self {
+            Change::ReduceMotion(reduce_motion) => AccessibilitySetting {
+                reduce_motion,
+                ..before
+            },
+            Change::ZoomKeys(zoom_keys) => AccessibilitySetting {
+                zoom_keys,
+                ..before
+            },
+        }
+    }
+
+    pub(super) fn entry(self) -> (&'static str, Entry) {
+        let (key, on) = match self {
+            Change::ReduceMotion(on) => (ACCESSIBILITY_REDUCE_MOTION, on),
+            Change::ZoomKeys(on) => (ACCESSIBILITY_ZOOM_KEYS, on),
+        };
+        (key, if on { Entry::Flag(true) } else { Entry::Absent })
+    }
+}

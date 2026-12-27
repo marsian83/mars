@@ -100,6 +100,8 @@ current card, follow the fingers and settle by these functions.
   (`__cxa_begin_catch@CXXABI_1.3` for `"begin"`), so every later match carries the previous
   symbol's demangled name. mars-swipe's `CWorkspaceSwipeGesture::begin(` was "not found" that way,
   and a hook could have landed on a neighbouring overload.
+- Code for one Hyprland version only: `KEEPS_OLD_PLACE` in mars-zoom's `zoom.cpp` (0.57). It asks `GIT_TAG`, so it is off
+  by itself in the next version; take it out once Mars needs that one.
 
 - `SReach`'s explicit instantiation must sit at global scope or in `mars_hypr`: GCC refuses an
   explicit instantiation in a namespace that does not enclose the template's. Each one goes in one

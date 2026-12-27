@@ -21,6 +21,7 @@ use serde_json::json;
 const TOPIC: &str = "accessibility";
 const SET: &str = "accessibility.set";
 const MOTION_RUNS_AGAIN: &str = "eval mars_run_again([[motion.lua]])";
+const ZOOM_KEYS_RUN_AGAIN: &str = "eval mars_run_again([[bindings/zoom.lua]])";
 const SPACED_BY_HAND: &str = "# mine\n[windows]\nspacing   =   \"roomy\"\n";
 
 struct Home {
@@ -68,7 +69,7 @@ impl Drop for Home {
 }
 
 fn reduced(socket: &Path) -> Value {
-    snap(socket, TOPIC)
+    snap(socket, TOPIC)["reduce_motion"].take()
 }
 
 fn set(page: &mut Client, reduce_motion: bool) {
@@ -80,7 +81,7 @@ fn set(page: &mut Client, reduce_motion: bool) {
 fn off_is_the_default_and_a_start_writes_no_file() {
     let home = Home::new("default");
     let core = home.core();
-    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    assert_eq!(reduced(&core.socket()), json!(false));
     assert_eq!(home.settings(), None);
 }
 
@@ -95,11 +96,7 @@ fn anything_but_true_in_the_file_reads_as_off_and_the_file_stays_as_it_is() {
     ] {
         let home = Home::with_settings(name, settings);
         let core = home.core();
-        assert_eq!(
-            reduced(&core.socket()),
-            json!({"reduce_motion": false}),
-            "{name}"
-        );
+        assert_eq!(reduced(&core.socket()), json!(false), "{name}");
         assert_eq!(home.settings().as_deref(), Some(settings), "{name}");
     }
 }
@@ -110,15 +107,15 @@ fn on_is_published_kept_across_a_restart_and_off_takes_the_key_away() {
     let mut core = home.core();
     let mut page = core.client(Role::Ctl);
     set(&mut page, true);
-    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": true}));
+    assert_eq!(reduced(&core.socket()), json!(true));
     let on = home.settings().unwrap();
     assert!(on.starts_with(SPACED_BY_HAND), "{on}");
     assert!(on.contains("[accessibility]\nreduce_motion = true"), "{on}");
     core.restart();
-    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": true}));
+    assert_eq!(reduced(&core.socket()), json!(true));
     let mut page = core.client(Role::Ctl);
     set(&mut page, false);
-    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    assert_eq!(reduced(&core.socket()), json!(false));
     let off = home.settings().unwrap();
     assert!(off.starts_with(SPACED_BY_HAND), "{off}");
     assert!(!off.contains("reduce_motion"), "{off}");
@@ -148,13 +145,16 @@ fn a_change_that_names_no_true_or_false_is_refused_and_changes_nothing() {
         json!({"reduce_motion": "on"}),
         json!({"reduce_motion": 1}),
         json!({"reduce_motion": null}),
+        json!({"zoom_keys": "on"}),
+        json!({"reduce_motion": true, "zoom_keys": true}),
+        json!({"loud": true}),
     ] {
         let refused = page.call(SET, wrong).unwrap().unwrap_err();
         assert_eq!(refused.code, "bad_request");
     }
     let unknown = page.call("accessibility.toggle", json!({})).unwrap();
     assert_eq!(unknown.unwrap_err().code, "unknown");
-    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    assert_eq!(reduced(&core.socket()), json!(false));
     assert_eq!(home.settings().as_deref(), Some(SPACED_BY_HAND));
 }
 
@@ -169,7 +169,7 @@ fn a_file_that_cannot_be_read_is_left_alone_and_the_switch_stays_off() {
         .unwrap()
         .unwrap_err();
     assert_eq!(failed.code, "failed");
-    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    assert_eq!(reduced(&core.socket()), json!(false));
     assert_eq!(home.settings().as_deref(), Some(broken));
 }
 
@@ -191,7 +191,7 @@ fn a_file_that_cannot_be_read_does_not_pass_for_off() {
 fn hyprland_runs_the_motion_file_again_for_each_set_and_at_a_start_only_while_on() {
     let home = Home::new("hyprland");
     let mut core = home.core();
-    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": false}));
+    assert_eq!(reduced(&core.socket()), json!(false));
     assert_eq!(home.hyprland.asked(), Vec::<String>::new());
     let mut page = core.client(Role::Ctl);
     set(&mut page, true);
@@ -226,11 +226,39 @@ fn a_choice_hyprland_did_not_hear_is_kept_and_said_to_have_failed() {
         &[("XDG_CONFIG_HOME", home.folder.to_str().unwrap())],
     );
     let mut page = core.client(Role::Ctl);
-    let failed = page
-        .call(SET, json!({"reduce_motion": true}))
-        .unwrap()
-        .unwrap_err();
-    assert_eq!(failed.code, "failed");
-    assert_eq!(reduced(&core.socket()), json!({"reduce_motion": true}));
-    assert!(home.settings().unwrap().contains("reduce_motion = true"));
+    for key in ["reduce_motion", "zoom_keys"] {
+        let failed = page.call(SET, json!({ (key): true })).unwrap().unwrap_err();
+        assert_eq!(failed.code, "failed", "{key}");
+        assert_eq!(snap(&core.socket(), TOPIC)[key], true);
+        let kept = home.settings().unwrap();
+        assert!(kept.contains(&format!("{key} = true")), "{kept}");
+    }
+}
+
+#[test]
+fn the_zoom_keys_are_a_choice_of_their_own_and_only_their_file_runs_again() {
+    let home = Home::with_settings("zoom", "[accessibility]\nreduce_motion = true\n");
+    let mut core = home.core();
+    assert_eq!(home.hyprland.heard(1), [MOTION_RUNS_AGAIN]);
+    let mut page = core.client(Role::Ctl);
+    done_or_unheard(page.call(SET, json!({"zoom_keys": true})).unwrap());
+    let both = json!({"reduce_motion": true, "zoom_keys": true});
+    assert_eq!(snap(&core.socket(), TOPIC), both);
+    assert_eq!(
+        home.hyprland.heard(2),
+        [MOTION_RUNS_AGAIN, ZOOM_KEYS_RUN_AGAIN]
+    );
+    core.restart();
+    assert_eq!(snap(&core.socket(), TOPIC), both);
+    let mut page = core.client(Role::Ctl);
+    done_or_unheard(page.call(SET, json!({"zoom_keys": false})).unwrap());
+    assert_eq!(
+        home.hyprland.heard(4)[2..],
+        [MOTION_RUNS_AGAIN, ZOOM_KEYS_RUN_AGAIN],
+        "a start leaves the keys to Hyprland, which read the file itself"
+    );
+    assert_eq!(
+        home.settings().unwrap(),
+        "[accessibility]\nreduce_motion = true\n"
+    );
 }

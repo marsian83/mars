@@ -1,0 +1,100 @@
+#!/bin/bash
+# mars-zoom's rig test (make rig-test builds the plugin first): a private headless Hyprland
+# (../../shared/rig) with two screens of different scales. A wallpaper whose colour says which spot
+# of the screen it is (rig/spot.py) tells what a zoomed screen shows.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+RIG=$HERE/../../shared/rig/rig
+export RIG_RT=${RIG_RT:-/tmp/mars-zoom-rig-$(id -u)}
+export RIG_ANIM=0
+export RIG_WALLPAPER=$RIG_RT/wallpaper.png
+SHOT=$RIG_RT/shot.png
+ANSWER=$RIG_RT/answer
+failures=0
+
+h() {
+  local out
+  out=$("$RIG" h eval "$1")
+  [ "$out" = ok ] || echo "eval: $out" >&2
+}
+verdict() {
+  if [ "$2" = "$3" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: got '$2', wanted '$3'"
+    failures=$((failures + 1))
+  fi
+}
+drawn() { sleep 0.3; } # Hyprland remembers a level once it drew it
+zoom() { # WAY LEVEL WHAT
+  sleep 0.1 # mars-zoom takes a step the same way every 90 ms
+  h "local f = io.open('$ANSWER', 'w') f:write(string.format('%.2f', hl.plugin.mars_zoom.zoom('$1') or 1)) f:close()"
+  verdict "$3" "$(cat "$ANSWER")" "$2"
+}
+at() { echo "a $1 $2" | "$RIG" pointer; }
+corner() { # SCREEN WANTED WHAT: the spot at its top left corner of 1920x1080
+  sleep 0.3
+  "$RIG" shot "$SHOT" "$1"
+  verdict "$3" "$(python3 -I "$HERE/spot.py" corner "$SHOT" $2)" "$2"
+}
+
+mkdir -p -m 700 "$RIG_RT"
+python3 -I "$HERE/spot.py" wallpaper "$RIG_WALLPAPER"
+"$RIG" start mars-zoom >/dev/null || exit 1
+trap '"$RIG" stop' EXIT
+"$RIG" h output create headless HEADLESS-2 >/dev/null
+h 'hl.monitor({ output = "HEADLESS-2", mode = "1920x1080@60", position = "1920x0", scale = "2" })'
+sleep 1
+
+at 960 540
+zoom out 1.00 "out at 1x stays"
+zoom in 1.25 "the first step"
+corner HEADLESS-1 "192 108" "the pointer's spot stays under it"
+zoom in 1.56 "the second step"
+corner HEADLESS-2 "0 0" "the other screen stays as it is"
+verdict "the option is still at 1x, as after a pinch" "$("$RIG" h getoption cursor:zoom_factor | sed -n 's/^float: //p')" 1.000000
+h 'hl.config({ cursor = { zoom_factor = 3 } })'
+zoom in 3.75 "in goes on from where the screen is"
+h 'hl.config({ cursor = { zoom_factor = 1 } })'
+
+at 2400 270
+zoom in 1.25 "the screen with twice the scale"
+corner HEADLESS-1 "0 0" "the first screen stays as it is then"
+corner HEADLESS-2 "192 108" "the pointer's spot stays under it at twice the scale"
+at 960 540
+zoom in 1.25 "each screen has its own level"
+h 'hl.plugin.mars_zoom.zoom("off")'
+corner HEADLESS-1 "0 0" "off: the screen with the pointer"
+at 2400 270
+corner HEADLESS-2 "0 0" "off: the other screen"
+
+at 200 150
+zoom in 1.25 "near the top left"
+drawn
+h 'hl.plugin.mars_zoom.zoom("off")'
+sleep 0.3
+at 1600 900
+zoom in 1.25 "the same level near the bottom right"
+corner HEADLESS-1 "320 180" "the new place, not the old one"
+h 'hl.plugin.mars_zoom.zoom("off")'
+
+at 200 150
+zoom in 1.25 "a zoom on the first screen, back to 1x"
+drawn
+h 'hl.plugin.mars_zoom.zoom("off")'
+sleep 0.3
+at 2400 270
+zoom in 1.25 "then one on the other screen, back to 1x"
+drawn
+h 'hl.plugin.mars_zoom.zoom("off")'
+sleep 0.3
+at 1600 900
+zoom in 1.25 "and the first screen again somewhere else"
+corner HEADLESS-1 "320 180" "the new place there, whatever the other screen did"
+h 'hl.plugin.mars_zoom.zoom("off")'
+
+[ "$("$RIG" h eval 'hl.plugin.mars_zoom.zoom("sideways")')" != ok ]
+verdict "another word is an error" $? 0
+
+[ "$failures" = 0 ] && echo "all ok" || echo "$failures failed"
+exit "$failures"

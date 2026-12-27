@@ -1,7 +1,14 @@
 # accessibility (INTERFACE 3.1i1)
 
-Reduce motion, one switch for the shell, Hyprland, the plugins and apps. This module owns the
-choice; what reduced means is each part's own business.
+The switches of settings.toml's `[accessibility]`. Reduce motion is one switch for the shell, Hyprland,
+the plugins and apps: this module owns the choice, and what reduced means is each part's own business.
+
+The zoom keys are bound by Hyprland alone (`hypr/bindings/zoom.lua`, `tests/hypr-zoom/run`; the steps are
+mars-zoom's), so core only keeps the choice and has that file run again. Nothing is done at a start:
+Hyprland read the file itself. A core stopped between writing the choice and telling Hyprland leaves the
+keys as they were until Hyprland reloads or the switch is set again.
+
+## Reduce motion
 
 apps.rs sets the two dconf keys apps read. The person's own values, "never set" included, go into
 `$XDG_STATE_HOME/mars/apps-before-reduce-motion.json` before either key is touched, and only a value the

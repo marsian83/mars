@@ -391,6 +391,7 @@ pub struct InputSetting {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AccessibilitySetting {
     pub reduce_motion: bool,
+    pub zoom_keys: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

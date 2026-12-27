@@ -74,6 +74,7 @@ const GESTURE: &str = "gesture:";
 const DIGIT_ROW_KEYCODES: std::ops::RangeInclusive<i64> = 10..=19;
 const MINUS_KEYCODE: i64 = 20;
 const EQUALS_KEYCODE: i64 = 21;
+const NUMBER_PAD_KEYS: [(i64, &str); 3] = [(82, "Num -"), (86, "Num +"), (90, "Num 0")];
 static XF86_PARTS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[A-Z][a-z]*|\d+").expect("a constant pattern"));
 
@@ -331,6 +332,9 @@ fn key_name(key: &str) -> String {
             MINUS_KEYCODE => return "-".into(),
             EQUALS_KEYCODE => return "=".into(),
             _ => {}
+        }
+        if let Some((_, name)) = NUMBER_PAD_KEYS.iter().find(|(pad, _)| *pad == code) {
+            return (*name).into();
         }
     }
     if let Some((_, name)) = KEY_NAMES.iter().find(|(n, _)| *n == lowered) {

@@ -268,8 +268,8 @@ fn a_dconf_that_never_answers_holds_up_no_set_and_is_asked_again_at_the_next_sta
     for reduce_motion in [false, true] {
         set(&core, reduce_motion);
         assert_eq!(
-            snap(&core.socket(), "accessibility"),
-            json!({"reduce_motion": reduce_motion})
+            snap(&core.socket(), "accessibility")["reduce_motion"],
+            reduce_motion
         );
     }
     assert_eq!(person.asked_of_dconf().len(), 1);
@@ -404,10 +404,7 @@ fn a_core_that_only_watches_tells_no_app() {
         .unwrap()
         .unwrap_err();
     assert_eq!(refused.code, "denied");
-    assert_eq!(
-        snap(&core.socket(), "accessibility"),
-        json!({"reduce_motion": true})
-    );
+    assert_eq!(snap(&core.socket(), "accessibility")["reduce_motion"], true);
     assert_eq!(person.hyprland.asked(), Vec::<String>::new());
     assert_eq!(person.asked_of_dconf(), Vec::<String>::new());
 }

@@ -233,6 +233,9 @@ const scripts = {
     "swipe-workspace": gestured(scene(spread), [swipe(3, [0.72, 0.5], [0.28, 0.5], { ws: 1, focus: 2 }), swipe(3, [0.28, 0.5], [0.72, 0.5], { ws: 0, focus: 0 })]),
     "swipe-fullscreen": gestured(scene(two), [swipe(3, [0.5, 0.75], [0.5, 0.25], also(at(0, { tile: "fullscreen" }), { cover: true }))]),
     "pinch-zoom": gestured(scene(two, { pointer: [0.3, 0.3] }), [swipe(2, [0.5, 0.5, 0.08], [0.5, 0.5, 0.3], { zoom: 2 }), swipe(2, [0.5, 0.5, 0.3], [0.5, 0.5, 0.08], { zoom: 1 })]),
+    "zoom-in": { scene: scene(two, { pointer: [0.3, 0.3] }), taps: [[null, { zoom: 1.4 }], [null, { zoom: 2 }]] },
+    "zoom-out": { scene: scene(two, { pointer: [0.3, 0.3], zoom: 2 }), taps: [[null, { zoom: 1.4 }], [null, { zoom: 1 }]] },
+    "zoom-off": { scene: scene(two, { pointer: [0.3, 0.3], zoom: 2 }), taps: [[null, { zoom: 1 }]] },
     "swipe-overview": gestured(scene(spread), [swipe(4, [0.5, 0.75], [0.5, 0.25], { overview: true }), swipe(4, [0.5, 0.25], [0.5, 0.75], { overview: false })]),
     "pinch-overview": gestured(scene(spread), [swipe(4, [0.5, 0.5, 0.3], [0.5, 0.5, 0.08], { overview: true }), swipe(4, [0.5, 0.5, 0.08], [0.5, 0.5, 0.3], { overview: false })]),
     "swipe-screenshot": gestured(scene(two), [swipe(3, [0.5, 0.25], [0.5, 0.75], { flash: true }), [{ wait: beat.tap, set: { flash: false, thumb: "picture" } }]])

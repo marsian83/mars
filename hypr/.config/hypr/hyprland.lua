@@ -105,6 +105,8 @@ source("mars-capture")
 source("mars-clicks")
 -- text Hyprland draws itself follows the fonts when they change (src/hypr/plugins/mars-fonts)
 source("mars-fonts")
+-- the zoom keys go on from where the screen is (src/hypr/plugins/mars-zoom)
+source("mars-zoom")
 
 -------------------
 --- PERMISSIONS ---

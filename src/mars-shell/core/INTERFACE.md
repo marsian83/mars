@@ -1075,15 +1075,19 @@ Glyphs are sent as Nerd Font code points.
   click, not a topic: Settings is a `ctl` client, so no `ui.shown` says when the page shows.
 
 ### 3.1i1 `accessibility`
-- State `accessibility {reduce_motion: b}`: Reduce motion, kept as `reduce_motion = true` in
+- State `accessibility {reduce_motion: b, zoom_keys: b}`: Reduce motion, and Super + Ctrl with Plus,
+  Minus and 0 zooming the screen. Each is kept as `true` under its own name in
   settings.toml's `[accessibility]` and absent when off. Off unless the file says `true`: a missing
   file, another value or a file that can't be read are all off.
-- Command `accessibility.set {reduce_motion: b}` writes it and publishes it before the reply. Asking
-  for what is already so writes nothing. Anything but true or false is `bad_request`; a file that
+- Command `accessibility.set {KEY: b}`, one key at a time, writes it and publishes it before the reply.
+  Asking for what is already so writes nothing. Anything but true or false is `bad_request`; a file that
   can't be read or written is `failed`, and the switch stays as it was. Acting.
-- Hyprland runs `hypr/.config/hypr/motion.lua` again after every set, for its animations and the
-  plugins' `reduced_motion`. When it can't be reached the answer is `failed` and the choice is
-  kept: asking again, or Hyprland's next start or reload, reads it.
+- `zoom_keys`: Hyprland runs `hypr/.config/hypr/bindings/zoom.lua` again, which binds the keys or gives
+  them back to the apps. Turned off while a screen is zoomed, it goes back to its normal size.
+- `reduce_motion`: Hyprland runs `hypr/.config/hypr/motion.lua` again after every set, for its
+  animations and the plugins' `reduced_motion`.
+- When Hyprland can't be reached the answer to either is `failed` and the choice is kept: asking
+  again, or Hyprland's next start or reload, reads it.
 - Apps are told through the portal (3.1b) and two dconf keys, `enable-animations` and the
   accessibility `reduced-motion`; the keys follow the reply, which doesn't wait for them. A person's
   own values come back when it goes off; what they changed while it was on stays.

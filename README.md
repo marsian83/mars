@@ -76,6 +76,7 @@ This is the short list. Use Mars for a day and you'll keep running into small th
 | `mars-clicks` | Tells the shell that a key or button was pressed, never which key, for typing and click sounds |
 | `mars-shake` · `mars-glide` | Shake to find the pointer, and the pointer glides when focus moves it |
 | `mars-fonts` | Text Hyprland draws itself follows the fonts when they change, instead of turning into boxes |
+| `mars-zoom` | Keys that zoom the screen go on from where it is, a pinch included |
 
 **Services and system parts** (`src/`)
 

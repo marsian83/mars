@@ -37,7 +37,7 @@ Item {
         pressedText = steps.find(step => step.key)?.key ?? ""
         touch = { n: parseInt(caps[fingersAt] ?? "0") || 0, x: 0.5, y: 0.5, spread: 0, down: false }
         ending = false
-        zooming.jump(1)
+        zooming.jump(scene.zoom)
         scenery.active = false
         scenery.active = true
         veil.target = 1

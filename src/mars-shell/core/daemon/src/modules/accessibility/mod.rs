@@ -1,4 +1,5 @@
 mod apps;
+mod change;
 mod saving;
 mod switch;
 
