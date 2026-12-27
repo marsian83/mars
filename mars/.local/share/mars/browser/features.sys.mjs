@@ -14,10 +14,14 @@
 
 const FILES = {
   picture_in_picture: "picture-in-picture.sys.mjs",
+  automatic_picture_in_picture: "automatic-picture-in-picture.sys.mjs",
   pull_to_reload: "pull-to-reload.sys.mjs",
   scroll_to_top: "scroll-to-top.sys.mjs",
   send_to_device: "send-to-device.sys.mjs",
 };
+
+// one that runs only with another, which is before it in FILES
+const NEEDS = { automatic_picture_in_picture: "picture_in_picture" };
 
 // the undo steps of each feature that runs, none for one that failed
 const started = new Map();
@@ -56,11 +60,13 @@ function takeBack(name) {
   }
 }
 
+const isWanted = choice => choice !== false && choice !== "none";
+
 export function applyFeatureChoices(file) {
   const choices = choicesIn(file);
   for (const name of Object.keys(FILES)) {
     const choice = choices[name] ?? true;
-    const wanted = choice !== false && choice !== "none";
+    const wanted = isWanted(choice) && (!NEEDS[name] || features.has(NEEDS[name]));
     if (wanted && !started.has(name)) {
       start(name, choice);
     } else if (wanted) {

@@ -610,7 +610,8 @@ Glyphs are sent as Nerd Font code points.
   app's colours: table `[apps]`, key `follow_theme` (the Theme apps switch; browsers and terminals
   don't go by it). The browser (the Firefox family): table `[browser]`, keys `follow_theme`, `translucent` and `sites`, and table
   `[browser.site]`, one key per site id, and `[browser.feature]`, one per feature id;
-  all true when absent. There too `scroll_to_top`: `"bottom_center"`, `"top_center"`, `false` for
+  all true when absent (`automatic_picture_in_picture` does nothing while `picture_in_picture` is off).
+  There too `scroll_to_top`: `"bottom_center"`, `"top_center"`, `false` for
   none, or absent for the bottom right.
 - App icons in the shell: `[apps] icon_color`, `"tinted"` or absent (the Icon colour setting;
   only the ui reads it, mars-theme doesn't).

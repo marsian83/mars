@@ -37,6 +37,8 @@ What every page shares is in `../CONTEXT.md`; where the list comes from, `module
   off, so turning Websites back on restores each as it was.
 - In Zen (`BrowserFeatures`) switches what Mars adds to Zen (`share/mars/browser`). Core lists the
   features by id; the words are here, so a new one needs its words too.
+  Automatic picture-in-picture needs Picture-in-picture, in the browser too (`features.sys.mjs`), so
+  its switch is off and faded while that one is off; its own choice is kept.
   Scroll to top is a place rather than a switch, so core sends it beside the list.
   Without Zen a search for its rows stays on the list.
 - Opening on an app that isn't in the list shows the list and waits a moment (`revealWaitMs`): core

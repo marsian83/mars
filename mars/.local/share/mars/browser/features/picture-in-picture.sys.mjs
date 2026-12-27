@@ -1,4 +1,4 @@
-// Picture-in-picture: six faults of the browser's own player.
+// Picture-in-picture: seven faults of the browser's own player.
 //
 //  - A video that hasn't loaded has no size yet, and the browser works out the player's from it:
 //    0 / 0. With a player's size remembered from before that gives a window thousands of pixels
@@ -13,6 +13,8 @@
 //    it. The page's part (picture-in-picture-page.sys.mjs) finds that picture, and it is over the
 //    video until it plays.
 //  - It doesn't know a shortcut someone chose for picture-in-picture themselves.
+//  - One that opens by itself takes the keyboard from the tab someone went to: Hyprland focuses a
+//    new window, whatever the browser asks for.
 
 import { inEveryPage } from "resource://mars/pages.sys.mjs";
 import { UnixSocket, runtimeFile } from "resource://mars/unix-socket.sys.mjs";
@@ -21,6 +23,9 @@ const { PictureInPicture } = ChromeUtils.importESModule(
   "moz-src:///toolkit/components/pictureinpicture/PictureInPicture.sys.mjs"
 );
 
+const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+
+const ANSWER_MS = 300;
 const USUAL_SIZE = { videoWidth: 1280, videoHeight: 720 };
 const LEFT_FOR_MS = 600;
 const PLAYER = "chrome://global/content/pictureinpicture/player.xhtml";
@@ -157,6 +162,22 @@ function followShape(player, video) {
   );
 }
 
+// Answered before the player opens, which has the keyboard or not from its first moment. Without
+// an answer it opens all the same.
+function openNextWithoutKeyboard() {
+  const { promise, resolve } = Promise.withResolvers();
+  if (HYPRLAND) {
+    const asking = new UnixSocket(runtimeFile("hypr", HYPRLAND, ".socket.sock"), {
+      closed: resolve,
+    });
+    asking.send("eval mars_picture_in_picture_without_keyboard()");
+    setTimeout(() => asking.close(), ANSWER_MS);
+  } else {
+    resolve();
+  }
+  return promise;
+}
+
 function closePanels(document) {
   // someone is using the player with the keyboard
   if (document.getElementById("controls").hasAttribute("keying")) {
@@ -210,6 +231,9 @@ const replacements = {
   },
 
   async openPipWindow(window, video) {
+    if (video.autoFocus === false) {
+      await openNextWithoutKeyboard();
+    }
     const player = await originals.openPipWindow.call(this, window, video);
     const { videoWidth, videoHeight } = hasSize(video) ? video : USUAL_SIZE;
     shapes.set(player, videoWidth / videoHeight);

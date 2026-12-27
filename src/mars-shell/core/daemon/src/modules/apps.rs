@@ -39,7 +39,12 @@ const BROWSER_SWITCHES: [&str; 3] = [FOLLOW_THEME, TRANSLUCENT, SITES];
 const SITE: &str = "site";
 const FEATURE: &str = "feature";
 const FEATURES_BROWSER: &str = "zen-browser";
-const BROWSER_FEATURE_IDS: [&str; 3] = ["picture_in_picture", "pull_to_reload", "send_to_device"];
+const BROWSER_FEATURE_IDS: [&str; 4] = [
+    "picture_in_picture",
+    "automatic_picture_in_picture",
+    "pull_to_reload",
+    "send_to_device",
+];
 const SITES_FOLDER: &str = "browser-sites";
 const SITE_EXTENSION: &str = "css";
 

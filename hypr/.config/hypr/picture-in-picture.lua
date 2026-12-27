@@ -30,6 +30,13 @@ hl.window_rule({
     animation = "popin 70%",
     opacity = "1 override 1 override",
 })
+-- For the browser, just before it opens a player by itself, as its tab is left: that one leaves
+-- the keyboard to what someone went to. It holds for the next player and no longer.
+local without_keyboard = hl.window_rule({ match = { tag = "pip" }, no_initial_focus = true })
+without_keyboard:set_enabled(false)
+function mars_picture_in_picture_without_keyboard()
+    without_keyboard:set_enabled(true)
+end
 -- a player is pinned, and a pinned window's own full screen button does nothing without this
 hl.config({ binds = { allow_pin_fullscreen = true } })
 
@@ -146,7 +153,11 @@ local function in_full(window)
 end
 
 hl.on("window.open", function(window)
-    local screen = is_player(window) and screen_of(window)
+    if not is_player(window) then
+        return
+    end
+    without_keyboard:set_enabled(false)
+    local screen = screen_of(window)
     if screen then
         local place = kept_place()
         if place.gap_x > BY_THE_EDGE * screen.width then

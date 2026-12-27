@@ -12,9 +12,12 @@ Column {
     readonly property var features: appsTopic.data.browser?.features?.list ?? []
     readonly property var words: ({
         picture_in_picture: { title: "Picture-in-picture", sub: "Players take the video's shape and stay out of its way" },
+        automatic_picture_in_picture: { title: "Automatic picture-in-picture", sub: "A playing video follows you to other tabs" },
         send_to_device: { title: "Send to device", sub: "Right-click to send links, images and text to your phone" },
         pull_to_reload: { title: "Pull to reload", sub: "Pull down at the top of a page" }
     })
+
+    readonly property bool hasPlayers: features.find(feature => feature.id === "picture_in_picture")?.on ?? true
 
     readonly property HeldPick topButton: HeldPick { inEffect: appsTopic.data.browser?.features?.scroll_to_top ?? "bottom_right" }
 
@@ -40,11 +43,12 @@ Column {
                 required property int index
                 readonly property var feature: added.features[index] ?? ({ id: "", on: false })
                 readonly property var words: added.words[feature.id] ?? ({ title: "", sub: "" })
+                enabled: feature.id !== "automatic_picture_in_picture" || added.hasPlayers
                 title: words.title
                 sub: words.sub
                 trail: Component {
                     Switch {
-                        checked: featureRow.feature.on
+                        checked: featureRow.feature.on && featureRow.enabled
                         act: (on, done) => added.changes.setBrowser({ feature: { id: featureRow.feature.id, on: on } }, done)
                     }
                 }
