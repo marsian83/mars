@@ -54,7 +54,7 @@ about to trigger and dropped when the cursor is back to normal; a drawn side is 
 | Option | Default | |
 |---|---|---|
 | `enabled` | `true` | `mars-shake on`/`off`/`toggle` sets it and remembers it |
-| `skip_fullscreen` | `true` | never grow over a fullscreen window |
+| `skip_fullscreen` | `true` | never grow over a fullscreen window; over a maximized one it does |
 | `max_scale` | `4` | the largest it grows, times its size |
 | `hold` | `0.7` | seconds it stays big after the shaking stops |
 | `reduced_motion` | `false` | the cursor takes each new size at once; `hypr/motion.lua` sets it while Reduce motion is on |

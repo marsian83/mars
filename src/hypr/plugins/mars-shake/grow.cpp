@@ -64,7 +64,7 @@ namespace mars_shake {
         if (g_pInputManager->isConstrained() || g_pInputManager->isLocked() || g_pInputManager->hasHeldButtons())
             return false;
         const auto WINDOW = Desktop::focusState()->window();
-        return !(cfg.skipFullscreen->value() && WINDOW && Fullscreen::controller()->isFullscreen(WINDOW));
+        return !(cfg.skipFullscreen->value() && WINDOW && Fullscreen::controller()->isFullscreen(WINDOW, Fullscreen::FSMODE_FULLSCREEN));
     }
 
     void step(Clock::time_point now) {
