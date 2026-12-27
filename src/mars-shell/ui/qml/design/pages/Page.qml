@@ -14,8 +14,8 @@ Item {
     readonly property bool barShown: title !== "" && !(pages && pages.folded)
     readonly property Page shownPage: nested ? barPageOf(nested.currentPage) : page
     readonly property Page leavingShown: nested && nested.leavingPage ? barPageOf(nested.leavingPage) : null
-    readonly property real arrivedShare: nested && nested.currentPage ? nested.shownShare(nested.currentPage.x) : 1
-    readonly property real leavingShare: leavingShown ? nested.shownShare(nested.leavingPage.x) : 0
+    readonly property real arrivedShare: nested && nested.currentPage ? nested.shownShare(nested.currentPage) : 1
+    readonly property real leavingShare: leavingShown ? nested.shownShare(nested.leavingPage) : 0
     property Component trail: null
     property real navTop: 0
     property real navInset: 0

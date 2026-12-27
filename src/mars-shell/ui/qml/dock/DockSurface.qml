@@ -18,7 +18,7 @@ LayerSurface {
     output: Shell.focusedOutput
     keyboard: LayerSurface.KeyboardNone
     exclusiveZone: wanted ? Tokens.dockSlab + Tokens.dockEdge : 0
-    shown: wanted || drop.value < implicitHeight - 0.5
+    shown: wanted || edge.shown
     implicitHeight: Tokens.shadowRoom[1] + Tokens.dockSlab + Tokens.dockEdge
 
     function act(verb: string, args: var): void {
@@ -35,7 +35,7 @@ LayerSurface {
     }
 
     function reportSlots(): void {
-        const icons = wanted && monitor && !drop.running ? slab.iconsAtRest() : null
+        const icons = wanted && monitor && !edge.moving ? slab.iconsAtRest() : null
         if (!icons)
             return
         const rects = {}
@@ -119,13 +119,6 @@ LayerSurface {
 
     Topic { id: monitors; name: surface.wanted ? "hypr.monitors" : "" }
 
-    Spring {
-        id: drop
-        feel: surface.raised ? Feels.enter : Feels.leave
-        target: surface.raised ? 0 : surface.implicitHeight
-        onRunningChanged: if (!running) Qt.callLater(surface.reportSlots)
-    }
-
     Connections {
         target: Core
 
@@ -176,7 +169,13 @@ LayerSurface {
         objectName: "dock.slab"
         x: Math.round((surface.width - width) / 2)
         y: surface.height - Tokens.dockEdge - height
-        transform: Translate { y: drop.value }
+        transform: EdgeRise {
+            id: edge
+            raised: surface.raised
+            depth: surface.implicitHeight
+            onMovingChanged: if (!moving) Qt.callLater(surface.reportSlots)
+        }
+        opacity: edge.opacity
         apps: surface.apps
         drag: dockDrag
         pointedApp: surface.raised && !dockDrag.active ? pointer.pointedApp : ""

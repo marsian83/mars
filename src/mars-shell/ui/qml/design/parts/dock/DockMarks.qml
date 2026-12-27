@@ -24,7 +24,10 @@ Row {
             border.width: window.minimized ? Tokens.dockMarkRing : 0
             border.color: tone
             Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
-            Behavior on width { NumberAnimation { duration: Tokens.stateMs } }
+            Behavior on width {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.stateMs }
+            }
         }
     }
 }

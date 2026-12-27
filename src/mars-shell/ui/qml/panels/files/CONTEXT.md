@@ -281,7 +281,8 @@ Contract: `core/INTERFACE.md` section 3.1l `files`. The picker window itself is 
   is the window's size, so a hand resize never makes it chase),
   and the browser, laid out at full size from the first frame, fades in under it. The name
   field sits above everything that changes, so it never moves; the Folder row is the box's last
-  line, so fading it out moves nothing.
+  line, so fading it out moves nothing. With Reduce motion the card has its new size at once, so the
+  browser comes and goes at once too (`resizesCard`), or it would fade outside the small card.
 - One footer for every mode, at the drawn card's bottom edge: in save mode it rides the card's
   springs. Its questions (Shift+Delete's delete forever, save's replace) go through its
   `InlineConfirm` (`footer.confirm`), which swaps in for its buttons; Escape answers Cancel

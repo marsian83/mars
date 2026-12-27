@@ -66,7 +66,6 @@ Reveal {
         id: slide
         feel: Feels.glide
         target: slot.shift
-        onTargetChanged: if (Tokens.reducedMotion) jump(target)
     }
 
     Item {

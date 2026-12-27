@@ -4,7 +4,9 @@ import QtQuick
 Item {
     id: fade
     required property bool current
-    opacity: alpha.value
+    property bool resizesCard: false
+    readonly property bool cuts: resizesCard && Tokens.reducedMotion
+    opacity: cuts ? Number(current) : alpha.value
     visible: opacity > 0
     enabled: current
 

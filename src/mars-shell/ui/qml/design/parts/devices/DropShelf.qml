@@ -45,9 +45,10 @@ Item {
     readonly property rect fullRect: Qt.rect(leftFor(fullWidth), cardTop, fullWidth, fullHeight)
     readonly property rect iconRect: Qt.rect(iconWidth > 0 ? iconLeft : centreX, Tokens.barTop, iconWidth, Tokens.barHeight)
     readonly property real opened: open.value
-    readonly property real openShare: Tokens.unit(opened)
-    readonly property real cardWidth: seedWidth + (fullWidth - seedWidth) * opened
-    readonly property real cardHeight: seedHeight + (fullHeight - seedHeight) * opened
+    readonly property real unfolded: Tokens.reducedMotion ? 1 : opened
+    readonly property real openShare: Tokens.unit(unfolded)
+    readonly property real cardWidth: seedWidth + (fullWidth - seedWidth) * unfolded
+    readonly property real cardHeight: seedHeight + (fullHeight - seedHeight) * unfolded
     property bool summoned: false
     readonly property bool wanted: summoned || holdsDrag
     readonly property bool takesHot: live && opened > hotFrom && !presence.leaving
@@ -103,7 +104,7 @@ Item {
 
     Spring {
         id: open
-        feel: open.target > open.value ? Feels.unfold : Feels.leave
+        feel: Tokens.reducedMotion ? Feels.fade : open.target > open.value ? Feels.unfold : Feels.leave
         target: shelf.phase === "after" ? (shelf.wanted ? 1 : 0) : shelf.phase === "leaving" ? shelf.leftOpen : 1
     }
     Timer { id: hold; interval: shelf.holdMs; onTriggered: shelf.phase = "after" }
@@ -144,7 +145,7 @@ Item {
                     padding: Tokens.pad
                     spacing: shelf.tileGap
                     transformOrigin: Item.Top
-                    scale: shelf.foldedScale + (1 - shelf.foldedScale) * Math.min(shelf.opened, shelf.overOpen)
+                    scale: shelf.foldedScale + (1 - shelf.foldedScale) * Math.min(shelf.unfolded, shelf.overOpen)
                     opacity: shelf.smoothstep(0.4, 0.92, shelf.opened)
                     visible: opacity > 0
 

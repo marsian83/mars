@@ -38,9 +38,6 @@ LayerSurface {
     function aim(): void {
         if (drag.vanishing) {
             fade.target = 0
-        } else if (Tokens.reducedMotion) {
-            across.jump(drag.landingAt.x)
-            along.jump(drag.landingAt.y)
         } else {
             across.target = drag.landingAt.x
             along.target = drag.landingAt.y

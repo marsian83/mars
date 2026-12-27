@@ -7,7 +7,7 @@ Item {
     required property bool current
     default property alias content: holder.data
     readonly property real sigma: 12
-    readonly property real away: 0.97
+    readonly property real away: Tokens.reducedMotion ? 1 : 0.97
     readonly property bool moving: shown.value > 0.001 && shown.value < 0.999
 
     visible: shown.value > 0.001

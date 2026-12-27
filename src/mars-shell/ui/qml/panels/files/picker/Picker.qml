@@ -262,6 +262,7 @@ AppWindow {
             Fade {
                 id: shownBrowser
                 current: picker.grown
+                resizesCard: true
                 y: picker.saving ? (picker.saveBox?.headHeight ?? 0) : 0
                 width: content.width
                 height: content.height - y - pickerFooter.height

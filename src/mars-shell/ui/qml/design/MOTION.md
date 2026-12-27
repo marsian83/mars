@@ -183,6 +183,8 @@ crossfades, as under reduced motion (`fades`).
   sits beside spring cards (the picker's browser under its `FIT` card), keeps its speed when
   reversed, and starts at its `current` state. Dims of the same thing (DeviceHead's out of
   reach, WallpaperTile's arrival) use the same feel.
+  `resizesCard` marks one whose card changes size with it: Reduce motion gives the card its new size at
+  once, so such a `Fade` cuts, or the old content would show outside the card while it fades.
 - `RoundCheck.springs` false sets the mark at once. The file browser binds it to `tapping`, so
   only a tap pops a check; a key-driven range is selection moving (DESIGN-RULES: keyboard moves
   instantly).

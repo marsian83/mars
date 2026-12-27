@@ -48,8 +48,10 @@ Item {
             return find(page.backTo).backName
         return folded ? host.backName : mainName
     }
-    function shownShare(x: real): real {
-        return Tokens.unit(1 - Math.abs(x) / Tokens.pageShift)
+    function shownShare(page: Page): real {
+        if (!Tokens.reducedMotion)
+            return Tokens.unit(1 - Math.abs(page.x) / Tokens.pageShift)
+        return page.name === current ? _inShown + (1 - _inShown) * _slide : _outShown * (1 - _slide)
     }
 
     property string _from: ""
@@ -58,6 +60,9 @@ Item {
     property real _inFrom: 0
     property real _outFrom: 0
     property real _outLift: 0
+    property real _inShown: 0
+    property real _outShown: 1
+    readonly property real _shift: Tokens.reducedMotion ? 0 : Tokens.pageShift
 
     function _onScreen(name: string): bool {
         return name === current || name === _from
@@ -110,7 +115,11 @@ Item {
         const incoming = find(name)
         const outgoing = currentPage
         _dir = forward ? 1 : -1
-        _inFrom = incoming && _onScreen(name) ? incoming.x : _dir * Tokens.pageShift
+        _inFrom = incoming && _onScreen(name) ? incoming.x : _dir * _shift
+        const inShown = incoming && _onScreen(name) ? incoming.opacity : 0
+        const outShown = outgoing ? outgoing.opacity : 1
+        _inShown = inShown
+        _outShown = outShown
         _outFrom = outgoing ? outgoing.x : 0
         const passing = _from
         _from = current
@@ -118,10 +127,6 @@ Item {
         _turnScroll(outgoing, incoming, forward)
         if (passing !== "" && passing !== name)
             pageLeft(passing)
-        if (Tokens.reducedMotion) {
-            _jump(name)
-            return
-        }
         slide.restart()
     }
     function _jump(name: string): void {
@@ -177,13 +182,13 @@ Item {
             property Binding placed: Binding {
                 target: entry.page; property: "x"
                 value: entry.page.name === pages.current ? pages._inFrom * (1 - pages._slide)
-                     : entry.page.name === pages._from ? pages._outFrom + (-pages._dir * Tokens.pageShift - pages._outFrom) * pages._slide : 0
+                     : entry.page.name === pages._from ? pages._outFrom + (-pages._dir * pages._shift - pages._outFrom) * pages._slide : 0
             }
             property Binding lifted: Binding {
                 target: entry.page; property: "y"
                 value: entry.page.name === pages._from ? pages._outLift : 0
             }
-            property Binding faded: Binding { target: entry.page; property: "opacity"; value: pages.shownShare(entry.page.x) }
+            property Binding faded: Binding { target: entry.page; property: "opacity"; value: pages.shownShare(entry.page) }
             property Binding sized: Binding { target: entry.page; property: "width"; value: pages.width }
             property Binding owner: Binding { target: entry.page; property: "pages"; value: pages }
         }

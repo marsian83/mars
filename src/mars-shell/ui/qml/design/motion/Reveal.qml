@@ -13,16 +13,19 @@ Item {
     readonly property bool revealed: open && share >= 1
     property real share: open ? 1 : 0
 
+    function roomOf(natural: real): real {
+        return Math.round(natural * (Tokens.reducedMotion ? Math.ceil(share) : share))
+    }
+
     Behavior on share {
-        enabled: !Tokens.reducedMotion
         NumberAnimation { id: sliding; duration: Tokens.slideMs; easing.type: Easing.OutCubic }
     }
     property CardFollows follows: CardFollows { item: reveal; moving: sliding.running }
 
     readonly property real childWidth: holder.childrenRect.width
     readonly property real childHeight: holder.childrenRect.height
-    implicitWidth: vertical ? childWidth : Math.round(childWidth * share)
-    implicitHeight: vertical ? Math.round(childHeight * share) : childHeight
+    implicitWidth: vertical ? childWidth : roomOf(childWidth)
+    implicitHeight: vertical ? roomOf(childHeight) : childHeight
     width: implicitWidth
     height: implicitHeight
     visible: keepRoom || open || share > 0
@@ -34,10 +37,6 @@ Item {
         y: reveal.vertical ? reveal.height - reveal.childHeight : 0
         width: reveal.childWidth
         height: reveal.vertical ? reveal.childHeight : parent.height
-        opacity: Tokens.reducedMotion && !reveal.open ? 0 : 1
-        Behavior on opacity {
-            enabled: Tokens.reducedMotion
-            NumberAnimation { duration: Tokens.slideMs; easing.type: Easing.OutCubic }
-        }
+        opacity: Tokens.reducedMotion ? reveal.share : 1
     }
 }

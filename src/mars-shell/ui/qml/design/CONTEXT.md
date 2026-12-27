@@ -113,8 +113,8 @@ in Settings (Sharp, Default, Rounder; INTERFACE 3.1v).
 
 `Tokens.reducedMotion` is the one switch, read only by design components; it is `Motion.reduced`,
 set from core (src/motion/CONTEXT.md, "Reduce motion"). `Tokens.springy(feel)` gives an overshooting feel's
-damping-1 version while it is on. Presence and Menu then only fade, Pages and SlideStack jump,
-Marquee stops and elides, the rest start at full size or jump.
+damping-1 version while it is on. Presence, Menu, Pages, SlideStack,
+Reveal and Grow then only fade, Marquee stops and elides, the rest start at full size or jump.
 
 ## Motion decisions
 
@@ -470,7 +470,7 @@ the keys, under the row's middle.
   behind it shows as a flicker, and a password being typed in a row is lost). A list topic's
   `list`, or a `filter` of it, does the same. `KeyOrder.follow(keys)` keeps one row per key, moving,
   adding and removing only what changed; delegates look their data up by `key`.
-  `ReflowColumn` is a Column whose rows glide to new places and fade in (`slideMs`). Its move
+  `ReflowColumn` is a Column whose rows glide to new places (Reduce motion: are there at once) and fade in (`slideMs`). Its move
   also fades to 1: a move starting while a row still fades in cancels the fade, and the row
   would stay at whatever opacity it had.
 - `PresetRow` is the one way to pick, make and change named presets (Camera, Sound): one row and
