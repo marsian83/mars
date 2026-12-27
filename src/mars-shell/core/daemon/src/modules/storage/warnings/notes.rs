@@ -9,6 +9,7 @@ use crate::util::xdg;
 
 pub(super) const ABOUT_A_DISK: &str = "storage-full:";
 pub(super) const ABOUT_A_DRIVE: &str = "storage-failing:";
+const WHAT_TO_DO: &str = "Copy what you can't lose to another drive or online.";
 const APP: &str = "Storage";
 const ICON: &str = "drive-harddisk";
 const NORMAL: u8 = 1;
@@ -101,14 +102,25 @@ pub(super) fn nearly_full(disk: &Disk, space: DiskSpace) -> Value {
 }
 
 #[must_use]
-pub(super) fn failing(drive: &Drive) -> Value {
+pub(super) fn failing(drive: &Drive, is_sure: bool) -> Value {
     let name = if drive.name.is_empty() {
         "A drive in this computer"
     } else {
         &drive.name
     };
-    json!({"app": APP, "summary": "A drive is failing. Back up your files now",
-           "body": format!("{name} may stop working at any time. Copy what you can't lose to another drive or online."),
+    let (summary, body) = if is_sure {
+        (
+            "A drive is failing. Back up your files now",
+            format!("{name} may stop working at any time. {WHAT_TO_DO}"),
+        )
+    } else {
+        (
+            "A drive may be failing. Back up your files now",
+            format!("{name} has new damaged spots, so some files may not open. {WHAT_TO_DO}"),
+        )
+    };
+    json!({"app": APP, "summary": summary,
+           "body": body,
            "icon": ICON, "urgency": CRITICAL, "key": format!("{ABOUT_A_DRIVE}{}", drive.id),
            "actions": [[CLICK, "Open Files"]], "closed_to": NOTE_CLOSED})
 }
@@ -154,6 +166,32 @@ mod tests {
             note(Holds::Neither, "/mnt/Films", CRITICAL_BELOW)["said_to_others"].clone();
         assert_eq!(to_others["summary"], "A disk is almost full");
         assert!(!to_others.to_string().contains("Films"));
+    }
+
+    #[test]
+    fn a_drive_that_only_may_be_failing_is_not_said_to_be_failing() {
+        let drive = Drive {
+            name: "Maker Disk".to_string(),
+            ..Drive::default()
+        };
+        let sure = failing(&drive, true);
+        assert_eq!(
+            sure["summary"],
+            "A drive is failing. Back up your files now"
+        );
+        assert_eq!(
+            sure["body"],
+            "Maker Disk may stop working at any time. Copy what you can't lose to another drive or online."
+        );
+        let perhaps = failing(&drive, false);
+        assert_eq!(
+            perhaps["summary"],
+            "A drive may be failing. Back up your files now"
+        );
+        assert_eq!(
+            perhaps["body"],
+            "Maker Disk has new damaged spots, so some files may not open. Copy what you can't lose to another drive or online."
+        );
     }
 
     #[test]

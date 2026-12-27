@@ -40,6 +40,13 @@ pub(super) enum Trouble {
     MoreErrors,
 }
 
+impl Trouble {
+    #[must_use]
+    pub(super) fn is_sure(self) -> bool {
+        self != Trouble::MoreErrors
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct DriveMemory {

@@ -23,6 +23,7 @@ pub(super) enum Verdict {
 pub(super) struct Look {
     pub(super) verdict: Verdict,
     pub(super) remembered: DriveMemory,
+    pub(super) is_sure: bool,
 }
 
 fn troubles(drive: &Drive, before: &DriveMemory) -> Vec<Trouble> {
@@ -44,6 +45,7 @@ fn troubles(drive: &Drive, before: &DriveMemory) -> Vec<Trouble> {
 pub(super) fn look(drive: &Drive, before: &DriveMemory, now: SystemTime) -> Look {
     let now = Moment::of(now);
     let troubles = troubles(drive, before);
+    let is_sure = troubles.iter().any(|trouble| trouble.is_sure());
     let a_new_one = troubles
         .iter()
         .any(|trouble| !before.told.contains(trouble));
@@ -65,6 +67,7 @@ pub(super) fn look(drive: &Drive, before: &DriveMemory, now: SystemTime) -> Look
     };
     Look {
         verdict,
+        is_sure: is_sure || remembered.told.iter().any(|told| told.is_sure()),
         remembered,
     }
 }
@@ -141,5 +144,23 @@ mod tests {
         };
         let worse = look(&worse, &first.remembered, day(101));
         assert_eq!(worse.verdict, Verdict::Warn);
+    }
+
+    #[test]
+    fn a_drive_that_once_said_it_is_failing_is_never_said_to_be_only_perhaps() {
+        let before = look(&with_errors(1), &DriveMemory::default(), day(1)).remembered;
+        let more_errors = look(&with_errors(2), &before, day(2));
+        assert_eq!(more_errors.verdict, Verdict::Warn);
+        assert!(!more_errors.is_sure);
+        let says_so = Drive {
+            says_it_is_failing: true,
+            ..with_errors(2)
+        };
+        let says_so = look(&says_so, &more_errors.remembered, day(3));
+        assert_eq!(says_so.verdict, Verdict::Warn);
+        assert!(says_so.is_sure);
+        let unread = look(&Drive::default(), &says_so.remembered, day(4));
+        assert_eq!(unread.verdict, Verdict::StillTrue);
+        assert!(unread.is_sure);
     }
 }

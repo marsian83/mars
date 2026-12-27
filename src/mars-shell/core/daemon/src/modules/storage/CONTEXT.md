@@ -33,8 +33,10 @@ health has 10 s, connecting included. What can't be read is logged once, by its 
   Trash is on home's disk and frees nothing there), the disk itself in Files for any other.
 
 **Failing** (`smart.rs` reads, `failing.rs` decides)
-- One of: the drive's own critical warning (NVMe) or failing verdict (SATA), spare room at or under its limit, more unreadable places
+- One of: the drive's own critical warning (NVMe) or failing verdict (SATA), spare room at or under its limit, more bad places
   than at the last look. Errors it had when first seen only set the count.
+- More bad places alone say "may be failing"; the other two say "is failing", and keep saying it while the drive is remembered. A SATA drive
+  counts places it replaced in time too, so the note doesn't claim that something couldn't be read.
 - Never for heat, wear or hours. NVMe lists heat among its critical warnings; it is left out, as a hot laptop is not a failing drive.
 - A spare limit of 0 or 100, or 100 % spare left, is a drive that fills the field in wrong: it says nothing.
 - A SATA drive's bad places are -1 when unknown, and can go down when it repairs them.

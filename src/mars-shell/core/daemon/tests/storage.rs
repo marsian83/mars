@@ -234,7 +234,7 @@ fn dismiss_the_only_note(core: &Core) {
 const NOTHING: [&str; 0] = [];
 const COMPUTER_FULL: &str = "Your computer is almost full";
 const FILMS_FULL: &str = "Films is almost full";
-const FAILING: &str = "A drive is failing. Back up your files now";
+const MAY_BE_FAILING: &str = "A drive may be failing. Back up your files now";
 
 #[test]
 fn a_filling_disk_is_told_of_once_and_its_note_goes_when_there_is_room() {
@@ -364,12 +364,15 @@ fn a_drive_whose_errors_rise_is_told_of_and_old_errors_are_not() {
     let mut core = world.core();
     assert_eq!(notes_after_a_look(&core), NOTHING);
     world.errors.store(8, Ordering::Relaxed);
-    assert_eq!(notes_after_a_look(&core), [FAILING]);
+    assert_eq!(notes_after_a_look(&core), [MAY_BE_FAILING]);
     let list = snap(&core.socket(), "notify.list");
     let body = list[0]["body"].as_str().unwrap_or_default();
-    assert!(body.starts_with("Maker Disk may stop working"), "{body}");
+    assert!(
+        body.starts_with("Maker Disk has new damaged spots"),
+        "{body}"
+    );
     core.restart();
-    assert_eq!(notes_after_a_look(&core), [FAILING]);
+    assert_eq!(notes_after_a_look(&core), [MAY_BE_FAILING]);
     assert_eq!(popped_up(&core), 0);
     dismiss_the_only_note(&core);
     core.restart();

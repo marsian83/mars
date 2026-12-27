@@ -187,9 +187,9 @@ impl Warnings {
             let look = failing::look(drive, remembered, now);
             let is_kept = match look.verdict {
                 failing::Verdict::Nothing => true,
-                failing::Verdict::Warn => self.post(notes::failing(drive)),
+                failing::Verdict::Warn => self.post(notes::failing(drive, look.is_sure)),
                 failing::Verdict::StillTrue => {
-                    self.put_back_once(notes::failing(drive));
+                    self.put_back_once(notes::failing(drive, look.is_sure));
                     true
                 }
             };

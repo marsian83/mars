@@ -1880,7 +1880,7 @@ Settings > Drivers; the `at`s said are kept in `$XDG_STATE_HOME/mars/drivers-wen
 
 No topic yet. The rules are in modules/storage/CONTEXT.md. In short: a disk nearly full (`notify.post`, key
 `storage-full:ID`; withdrawn once there is clear room again or the disk is gone) and
-a drive that is failing (critical, key `storage-failing:ID`). `storage.note_closed {key, answer?}` (`closed_to`) is
+a drive that is failing, or may be (critical, key `storage-failing:ID`). `storage.note_closed {key, answer?}` (`closed_to`) is
 notify's alone; with an `answer` it opens where that disk gets room, or the files of a failing drive. It has no timer: it looks when `power` says core is awake anyway (`util/beat.rs`), at most once a
 minute for space and every 6 hours for health. `storage.look` looks at both now. What was said is kept in
 `$XDG_STATE_HOME/mars/storage-warnings.json`.
