@@ -386,7 +386,8 @@ or dialog, or, that hidden by then, to the nearest scope still showing: with not
 - Every panel with `Pages` navigates the same way. `enter(name)` goes one page deeper and records
   the page it came from as that page's `backTo`; `stepBack()` (Escape and the Back button) returns
   there, false on "main"; `home()` goes to main; `startAt(name)` is what a panel does when it opens
-  (`backTo` is main). Pages only go deeper, so a page never sits twice on the way back. Each page
+  (`backTo` is main). Entering a page that is already on the way
+  back goes back to it, so none sits there twice. Each page
   keeps its own `backTo`, so the Back label of a page sliding out doesn't change mid-slide. The
   label is the `backName` of the page Back returns to (its `title` unless set, as Sound's "Input"),
   or the panel's `mainName` for main. A panel handles its own first steps (a pairing ask, a search

@@ -71,8 +71,17 @@ Item {
     function enter(name: string): void {
         if (name === current)
             return
-        find(name).backTo = current
-        _go(name, true)
+        const deeper = !isOnTheWayBack(name)
+        if (deeper)
+            find(name).backTo = current
+        _go(name, deeper)
+    }
+    function isOnTheWayBack(name: string): bool {
+        for (let page = currentPage; page && page.name !== "main"; page = find(page.backTo)) {
+            if (page.name === name)
+                return true
+        }
+        return name === "main"
     }
     function stepBack(): bool {
         if (currentPage && currentPage.nested && currentPage.nested.stepBack())
