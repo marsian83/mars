@@ -1,0 +1,226 @@
+#!/bin/bash
+# Alt+Tab (hypr/.config/hypr/switcher.lua) in a private headless Hyprland (src/hypr/plugins/shared/rig)
+# with the scripted keyboard of mars-copilot's rig test, so every case is real key events. Checks the
+# focused window and the events the shell is told. Takes under a minute; no root, no windows on your
+# desktop.
+#   tests/switcher/run [mars-float.so]    with it, minimized windows are checked too
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+RIG=$ROOT/src/hypr/plugins/shared/rig/rig
+COPILOT=$ROOT/src/hypr/plugins/mars-copilot
+# a socket path holds 107 characters, so this stays short
+export RIG_RT=${RIG_RT:-/tmp/mars-alttab-$(id -u)}
+FLOAT=${1:-$ROOT/src/hypr/plugins/mars-float/mars-float.so}
+ALT=56 ; ALTGR=100 ; SHIFT=42 ; TAB=15 ; ESC=1 ; LEFT=105 ; RIGHT=106 ; ENTER=28 ; F=33
+failures=0
+
+h() {
+  local out
+  out=$("$RIG" h eval "$1")
+  [ "$out" = ok ] || { echo "FAIL eval: $out"; failures=$((failures + 1)); }
+}
+# "56+ 15+ 15-": keys down and up, in one go
+keys() {
+  local code="local k = hl.plugin.mars_copilot_rig.key" key
+  for key in "$@"; do
+    case $key in
+      *+) code+=" k(${key%+}, true, 1000)" ;;
+      *-) code+=" k(${key%-}, false, 1000)" ;;
+    esac
+  done
+  h "$code"
+}
+tab() { keys $TAB+ $TAB-; }
+focused() { "$RIG" h -j activewindow | jq -r '.class // "none"'; }
+submap() { "$RIG" h submap | tr -d '\n'; }
+told() { grep -ao 'mars-switch .*' "$RIG_RT/s2.log" | sed "s/^mars-switch //" | sed -E "$(names)" | tr '\n' ';' | sed 's/;$//'; }
+names() { "$RIG" h -j clients | jq -r '.[] | "s/\(.address)/\(.class)/g"'; }
+forget() { : > "$RIG_RT/s2.log"; }
+check() {
+  if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', wanted '$3'"; failures=$((failures + 1)); fi
+}
+focus() { h "hl.dispatch(hl.dsp.focus({ window = \"class:$1\" }))"; }
+# c was used last, then b, then a
+in_order() { focus a; focus b; focus c; forget; }
+
+KEYBOARD=$COPILOT/rig/fake-keyboard.so
+[ "$KEYBOARD" -nt "$COPILOT/rig/fake_keyboard.cpp" ] || make -s -C "$COPILOT" rig/fake-keyboard.so || exit 1
+# the rig loads the rig.lua beside a plugin with its settings, so a reload loads these again too
+LOADED=$(mktemp -d)
+trap 'rm -r "$LOADED"' EXIT
+cp "$KEYBOARD" "$LOADED/"
+cat > "$LOADED/rig.lua" <<LUA
+mars_hypr_dir = "$ROOT/hypr/.config/hypr/"
+-- hyprland.lua does this (tests/hypr-reload)
+hl.dispatch(hl.dsp.submap("reset"))
+for _, name in ipairs({ "shortcuts", "switcher", "bindings/tiling" }) do dofile(mars_hypr_dir .. name .. ".lua") end
+hl.config({ input = { repeat_delay = 200, repeat_rate = 50 } })
+LUA
+plugins=("$LOADED/fake-keyboard.so")
+[ -f "$FLOAT" ] && plugins+=("$FLOAT")
+"$RIG" start "${plugins[@]}" > /dev/null || exit 1
+trap '"$RIG" stop; rm -r "$LOADED"' EXIT
+check "the settings load" "$("$RIG" h configerrors | tr -d '\n')" ""
+
+keys $ALT+; tab; keys $ALT-
+check "no windows: nothing happens" "$(focused) $(submap)" "none default"
+for class in a b c; do "$RIG" client $class > /dev/null; sleep 0.4; done
+in_order
+
+keys $ALT+ $TAB+ $TAB- $ALT-
+check "a tap goes to the window before" "$(focused) $(submap)" "b default"
+keys $ALT+ $TAB+ $TAB- $ALT-
+check "a second tap comes back" "$(focused)" "c"
+check "a tap tells the shell nothing" "$(told)" ""
+
+in_order
+keys $ALT+; tab
+sleep 0.25
+check "held, the shell is told the windows, last used first" "$(told)" "show 1 c b a"
+check "held, the focus stays" "$(focused)" "c"
+tab
+keys $ALT-
+sleep 0.1
+check "letting go picks" "$(focused) $(told)" "a show 1 c b a;at 2;end picked"
+
+in_order
+keys $ALT+; tab; tab; tab; tab
+keys $ALT-
+sleep 0.1
+check "presses go round" "$(focused) $(told)" "b show 1 c b a;at 2;at 0;at 1;end picked"
+
+in_order
+keys $ALT+ $SHIFT+; tab; keys $SHIFT-; sleep 0.2; keys $ALT-
+sleep 0.1
+check "with Shift it starts from the far end, and Shift let go picks nothing" "$(focused) $(told)" "a show 2 c b a;end picked"
+
+in_order
+keys $ALT+; tab; tab; keys $LEFT+ $LEFT- $LEFT+ $LEFT- $RIGHT+ $RIGHT-; keys $ALT-
+sleep 0.1
+check "the arrows step" "$(focused) $(told)" "b show 1 c b a;at 2;at 1;at 0;at 1;end picked"
+
+in_order
+keys $ALT+; tab; sleep 0.2; keys $ESC+ $ESC- $ALT-
+sleep 0.1
+check "Escape leaves everything" "$(focused) $(submap) $(told)" "c default show 1 c b a;end cancelled"
+
+in_order
+keys $ALT+; tab; sleep 0.2; keys $ENTER+ $ENTER-
+sleep 0.1
+check "Enter picks with Alt still down" "$(focused) $(submap) $(told)" "b default show 1 c b a;end picked"
+keys $ALT-
+
+in_order
+keys $ALT+ $TAB+; sleep 1.2; keys $TAB- $ALT-
+sleep 0.1
+check "a held Tab goes on and stops at the last" "$(focused) $(told)" "a show 1 c b a;at 2;end picked"
+
+in_order
+h 'hl.plugin.mars_copilot_rig.clear()'
+keys $ALT+; tab; keys $F+ $F- $ALT-
+check "other keys do nothing" "$(focused) $(submap)" "b default"
+
+# the keys Hyprland handed on to the window, by code
+handed_on() { h 'hl.plugin.mars_copilot_rig.clear() hl.plugin.mars_copilot_rig.seat() hl.plugin.mars_copilot_rig.seen()'; grep -o 'seat=[0-9,]*' "$RIG_RT/mars-copilot-rig.seen"; }
+keys $F+; before=$(handed_on); keys $F-
+keys $ALT+; tab; keys $F+; during=$(handed_on); keys $F- $ALT-
+check "nothing typed while it is open reaches the window" "$before $during" "seat=33 seat=56"
+
+in_order
+keys $ALT+; tab; tab; keys $SHIFT+; tab; keys $SHIFT-; keys $ALT-
+sleep 0.1
+check "Shift pressed while it is open turns Tab round" "$(focused) $(told)" "b show 1 c b a;at 2;at 1;end picked"
+
+in_order
+keys $ALT+; tab; sleep 0.2
+h "for _, w in ipairs(hl.get_windows({ class = 'a' })) do mars_switch_point(w.address) end"
+h "for _, w in ipairs(hl.get_windows({ class = 'c' })) do mars_switch_point(w.address) end"
+h "for _, w in ipairs(hl.get_windows({ class = 'a' })) do mars_switch_pick(w.address) end"
+sleep 0.1
+check "the pointer points and picks" "$(focused) $(submap) $(told)" "a default show 1 c b a;at 2;at 0;end picked"
+keys $ALT-
+
+in_order
+keys $ALT+; tab; sleep 0.2
+h 'hl.plugin.mars_copilot_rig.drop(1)'
+sleep 1.3
+check "a keyboard unplugged while it is open gives the keys back" "$(focused) $(submap) $(told)" "c default show 1 c b a;end cancelled"
+h 'hl.plugin.mars_copilot_rig.make(1)'
+
+hover() { "$RIG" h -j getoption input:follow_mouse_threshold | jq -r '.float | floor'; }
+in_order
+keys $ALT+; tab; sleep 0.2
+held=$(hover)
+keys $ALT-
+sleep 1.7
+check "the pointer focuses nothing while it shows, and does again after" "$held $(hover)" "1000000 0"
+keys $ALT+; tab; sleep 0.2
+"$RIG" h reload > /dev/null
+sleep 0.3
+check "a reload gives the pointer back too" "$(hover)" "0"
+keys $ALT-
+
+in_order
+h 'hl.dispatch(hl.dsp.window.fullscreen({ mode = "fullscreen" }))'
+sleep 0.2
+forget
+keys $ALT+; tab; sleep 0.2; tab; keys $ALT-
+sleep 0.2
+check "from a fullscreen window, the ones under it are listed and can be picked" "$(focused) $(told)" "a show 1 c b a;at 2;end picked"
+h 'for _, w in ipairs(hl.get_windows()) do if w.fullscreen ~= 0 then hl.dispatch(hl.dsp.window.fullscreen_state({ window = "address:" .. w.address, internal = 0, client = 0 })) end end'
+sleep 0.2
+
+in_order
+h 'mars_run_binding("ALT+tab")'
+check "run without a key held it is a tap" "$(focused) $(submap) $(told)" "b default "
+
+# a layer closing blurs only behind what is less see-through than the shade over the screen
+TOKENS=$ROOT/src/mars-shell/ui/qml/design/base/Tokens.qml
+token() { grep -oP "real $1: \K[0-9.]+" "$TOKENS"; }
+limit() { grep -oP "(?<=mars-switcher-$1\"\] = )[0-9.]+|(?<=\[$1\] = )[0-9.]+" "$ROOT/hypr/.config/hypr/switcher.lua"; }
+above() { awk -v a="$1" -v b="$2" 'BEGIN { print (a > b && a - b < 0.02) ? "just above" : a " and " b }'; }
+check "each design's limit is just above its shade" \
+  "$(above "$(limit DOCK_LAYER)" "$(token switcherShade)"), $(above "$(limit pictures)" "$(token switcherShade)"), $(above "$(limit orbit)" "$(token switcherOrbitShade)")" \
+  "just above, just above, just above"
+
+"$RIG" client d > /dev/null; sleep 0.4
+focus c; focus d; forget
+keys $ALT+; tab; sleep 0.2
+h "hl.dispatch(hl.dsp.window.close({ window = 'class:c' }))"
+sleep 0.4
+keys $ALT-
+sleep 0.1
+check "a window closed while it is open leaves the list" "$(focused)" "b"
+check "and the shell is told the list again" "$(told | grep -o 'show' | wc -l)" "2"
+
+h 'hl.dispatch(hl.dsp.focus({ workspace = 2 }))'
+"$RIG" client e > /dev/null; sleep 0.4; forget
+keys $ALT+; tab; sleep 0.2; keys $ALT-; sleep 0.1
+check "only this workspace's windows" "$(focused) $(told)" "e show 0 e;end picked"
+keys $ALT+; tab; h 'hl.dispatch(hl.dsp.focus({ workspace = 1 }))'
+check "another workspace closes it" "$(submap)" "default"
+keys $ALT-
+
+if [ -f "$FLOAT" ]; then
+  h 'hl.config({ plugin = { mars_float = { workspaces = "*" } } })'
+  h 'for _, w in ipairs(hl.get_windows({ workspace = 1 })) do hl.dispatch(hl.dsp.window.float({ window = "address:" .. w.address, action = "on" })) end'
+  sleep 0.3
+  focus a; focus d; focus b
+  h 'hl.plugin.mars_float.minimize()'
+  sleep 0.6; focus d; focus a; forget
+  keys $ALT+; tab; sleep 0.2
+  check "a minimized window comes last" "$(told)" "show 1 a d b"
+  tab; keys $ALT-
+  sleep 0.6
+  check "picked, it comes back" "$(focused) $("$RIG" h -j clients | jq -r '.[] | select(.class == "b") | .hidden')" "b false"
+  h 'hl.dispatch(hl.dsp.window.fullscreen({ mode = "fullscreen" }))'
+  sleep 0.3
+  keys $ALT+; tab; keys $ALT-; sleep 0.3
+  over=$(focused)
+  keys $ALT+; tab; keys $ALT-; sleep 0.3
+  check "back on a fullscreen window, the one left goes under it" \
+    "$over $(focused) $("$RIG" h -j clients | jq -r ".[] | select(.class == \"$over\") | .allowedOverFullscreen")" "$over b false"
+fi
+
+[ "$failures" = 0 ] && echo "all good" || { echo "$failures failed"; exit 1; }

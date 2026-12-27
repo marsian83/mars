@@ -8,4 +8,5 @@ pub mod modules {
     use mars_core_windows::modules::windows;
 
     pub mod dock;
+    pub mod switcher;
 }

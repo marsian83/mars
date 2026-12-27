@@ -70,15 +70,11 @@ for _, d in ipairs(directions) do
         { id = "window.swap/" .. d.dir, description = "Swap window " .. d.dir, demo = "swap" })
 end
 
--- Cycle like ms windwos, revealing the window on top
-hl.bind("ALT + TAB", function()
-    hl.dispatch(dsp.window.cycle_next())
-    hl.dispatch(dsp.window.alter_zorder({ mode = "top" }))
-end, { id = "window.cycle-next", description = "Cycle to next window", demo = "cycle" })
-hl.bind("ALT + SHIFT + TAB", function()
-    hl.dispatch(dsp.window.cycle_next({ next = false }))
-    hl.dispatch(dsp.window.alter_zorder({ mode = "top" }))
-end, { id = "window.cycle-previous", description = "Cycle to prev window", demo = "cycle" })
+-- switcher.lua has what they do; it hears them while it is open, and a held Tab goes on
+hl.bind("ALT + TAB", function() mars_switch_step(1) end,
+    { id = "window.cycle-next", description = "Switch windows", demo = "cycle", repeating = true, submap_universal = true })
+hl.bind("ALT + SHIFT + TAB", function() mars_switch_step(-1) end,
+    { id = "window.cycle-previous", description = "Switch windows, backwards", demo = "cycle", repeating = true, submap_universal = true })
 
 -- Resize windows (code:20 is the - key, code:21 the = key); with Alt a little
 local function resize(id, keys, desc, x, y)

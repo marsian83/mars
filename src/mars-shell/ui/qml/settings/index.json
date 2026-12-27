@@ -49,6 +49,8 @@
   {"page": "windows", "title": "Just one window", "words": ["one solid window", "solid window shortcut"]},
   {"page": "windows", "title": "Spacing", "words": ["gaps", "window gaps", "margins"]},
   {"page": "windows", "title": "Focus follows the pointer", "words": ["focus follows mouse", "hover focus", "sloppy focus"]},
+  {"page": "windows", "title": "Switching between them", "words": ["window switcher"]},
+  {"page": "windows", "title": "Switch with Alt + Tab", "words": ["alt tab", "window switcher", "app switcher", "task switcher", "switch windows"]},
   {"page": "windows", "title": "Throw windows", "words": ["fling windows", "flick windows", "toss windows"]},
   {"page": "windows", "title": "Distance", "words": ["throw distance", "fling distance", "how far a throw carries"]},
   {"page": "windows", "title": "Corners", "words": ["rounded corners", "corner radius", "square corners", "sharp corners", "rounding"]},

@@ -1260,6 +1260,26 @@ _Avoid_: ghost, floating icon
 The room the others make in the dock's row where a dragged icon would land.
 _Avoid_: hole, slot (that is an icon's place in the row)
 
+## Window switcher
+
+**Window switcher**:
+What Alt+Tab shows while Alt is held: the windows of this workspace, last used first, one of them
+picked.
+_Avoid_: task switcher, cycler, Alt+Tab panel
+
+**Picked window**:
+The one the switcher goes to when Alt is let go.
+_Avoid_: selected, focused (nothing is focused until then)
+
+**Still**:
+A small copy of one frame of a window, shown in the switcher for every window but the picked one.
+_Avoid_: thumbnail, screenshot
+
+**Dock**, **Orbit**, **Pictures**:
+The switcher's three designs: the windows in a dock with the picked one above it, the picked one in
+the middle with the others circling it, or all of them side by side.
+_Avoid_: style names of other systems, themes
+
 ## Bar panels
 
 **Privacy indicator**:

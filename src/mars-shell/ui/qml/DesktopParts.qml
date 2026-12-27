@@ -22,6 +22,14 @@ QtObject {
                 output: modelData
             }
         },
+        PanelSlot { id: switcherSlot; name: "switcher"; Switcher { dock: dockPart } },
+        Topic {
+            name: Core.catalog.indexOf("switcher") >= 0 ? "switcher" : ""
+            onChanged: {
+                if (data.open || switcherSlot.isOpen)
+                    switcherSlot.send(data)
+            }
+        },
         PanelSlot { name: "emoji"; warm: true; keepsWindow: true; Emoji {} },
         FlashScreens {},
         PanelSlot { name: "privacy"; Privacy {} },

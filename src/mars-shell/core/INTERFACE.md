@@ -1022,7 +1022,8 @@ Glyphs are sent as Nerd Font code points.
   `tiling_new_window` ("after" or "before": right or below, left or above; else "after"),
   `scrolling_focus` ("fit" or "centre": the focused column fully in view or centred; else "fit")
   and `floating_snap` (true when absent: a dragged floating window snaps to edges, in Floating
-  only), plus the Glass keys below. Floating is Hyprland's dwindle with every window floated by
+  only), `switcher` ("dock", "orbit" or "pictures": how Alt+Tab shows the windows, 3.1y3; else
+  "dock"), plus the Glass keys below. Floating is Hyprland's dwindle with every window floated by
   a window rule, placed by the mars-float plugin (src/hypr/plugins/mars-float). `press` is the mars-press Hyprland plugin's dent where a window is clicked or tapped
   (src/hypr/plugins/mars-press); `throw` is the mars-fling2snap plugin's glide of a floating
   window let go quickly, which stays where it is thrown at an edge
@@ -1047,7 +1048,7 @@ Glyphs are sent as Nerd Font code points.
   edge the mars-glass plugin draws on panels, so a thin panel face shows as much rim and bend
   as a Clear window's face lets through (100 × (100 - 78) / max(100 - ground, 100 - 78), rounded).
 - State `windows {press: {on: b, installed: b}, throw: {on: b, installed: b, carry: s,
-  carry_seconds: n?}, shake: {on: b, installed: b}, focus_follows_pointer: b, layout: {choice: s,
+  carry_seconds: n?}, shake: {on: b, installed: b}, focus_follows_pointer: b, switcher: s, layout: {choice: s,
   tiling_new_window: s, scrolling_focus: s, floating_snap: b, float_installed: b}, spacing: {choice:
   s, inner: n?, outer: n?}, glass: {choice: s, focused: n, others: n, blur: n, darken: n, bend: n,
   ground: n, others_ground: n, rim: b, bend_installed: b, presets: {solid, frosted, clear:
@@ -1073,7 +1074,7 @@ Glyphs are sent as Nerd Font code points.
   `inner`/`outer`: Hyprland's `general:gaps_in`/`gaps_out` in px (null when they can't be
   asked). All are asked each time the state is published.
 - Command `windows.set {press?: b, throw?: b, shake?: b, focus_follows_pointer?: b, spacing?: s,
-  throw_carry?: s, layout?: s, tiling_new_window?: s, scrolling_focus?: s, floating_snap?: b, glass?: s, glass_focused?: n, glass_others?: n, glass_blur?: n, glass_darken?:
+  throw_carry?: s, layout?: s, tiling_new_window?: s, scrolling_focus?: s, floating_snap?: b, switcher?: s, glass?: s, glass_focused?: n, glass_others?: n, glass_blur?: n, glass_darken?:
   n, glass_bend?: n, glass_rim?: b, solid_apps?: [s], panel_glass?: s, panel_ground?: n,
   panel_darken?: n, panel_bend?: n, panel_rim?: b}` → `{}` once settings.toml has them and Hyprland has run
   `hypr/.config/hypr/window-choices.lua` again (`eval dofile`). `shake` writes or removes
@@ -3530,6 +3531,20 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   minimizing: `hl.plugin.mars_float.targets(TEXT)`, one line `0xADDR x,y,w,h` per window on the
   shown workspace whose app has a rect, sent only when that text changes (and again after the
   plugin reloads); "" once when the dock hides. No `targets` in the plugin: nothing is sent.
+
+### 3.1y3 `switcher`
+- What Alt+Tab shows while its modifier is held. `hypr/.config/hypr/switcher.lua` has the windows,
+  the keys and the focus; core hears it on socket2 (`custom>>mars-switch show PLACE ADDRESS...`,
+  `at PLACE`, `end picked|cancelled`; places from 0) and adds what the ui draws.
+- State `switcher {open: b, picked: b, style: s, selected: ADDRESS, windows: [{address, title,
+  minimized: b, focused: b, stable_id, w: f, h: f, app, name, icon}]}`. `windows`: this
+  workspace's, last used first, minimized ones last; `app`, `name` and `icon` as in `dock`'s apps
+  (`app` is its `id`). `style` is `windows`' `switcher` choice when it opened. Closed, the windows
+  and `selected` stay as they were, and `picked` says whether one was chosen. A quick tap is never
+  shown, so nothing is published for it.
+- Commands, acting, each -> `{}`: `switcher.point {address}` (selects it), `switcher.pick
+  {address}` (goes to it), `switcher.cancel`. An address not listed is `not_found`, a missing one
+  `bad_request`, Hyprland refusing `failed`. After it closed they do nothing.
 
 ### 3.10 `display`
 - Owns: backlight (the connected built-in panel's, see the module's CONTEXT.md; writes through logind

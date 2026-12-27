@@ -6,6 +6,7 @@ QtObject {
 
     property var standIn: null
     property bool tucked: false
+    property bool covered: false
     readonly property Topic topic: Topic { name: Core.catalog.indexOf("dock") >= 0 ? "dock" : "" }
     readonly property var state: standIn ?? topic.data
     readonly property bool floating: !!dock.state.shown
@@ -13,12 +14,17 @@ QtObject {
     property bool made: false
     readonly property DockSurface surface: placed.object as DockSurface
     readonly property var surfaces: surface?.surfaces ?? []
+    readonly property real slabWidth: shown ? surface?.slabWidth ?? 0 : 0
 
     onFloatingChanged: {
         if (floating)
             made = true
         else
             Qt.callLater(letGo)
+    }
+
+    function iconCentres(): var {
+        return shown ? surface?.iconCentres() ?? ({}) : ({})
     }
 
     function letGo(): void {
@@ -49,6 +55,7 @@ QtObject {
         delegate: DockSurface {
             apps: dock.state.apps ?? []
             wanted: dock.shown
+            covered: dock.covered
         }
     }
 }

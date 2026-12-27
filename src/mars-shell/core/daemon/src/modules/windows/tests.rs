@@ -71,3 +71,17 @@ fn a_change_names_a_layout_or_its_options() {
         assert_eq!(entries(&wrong).unwrap_err().code, "bad_request", "{wrong}");
     }
 }
+
+#[test]
+fn a_change_names_one_of_the_switchers_and_the_dock_is_the_one_without_a_choice() {
+    for switcher in ["dock", "orbit", "pictures"] {
+        let asked = entries(&json!({"switcher": switcher})).unwrap();
+        assert_eq!(asked, [(SWITCHER, Entry::Text(switcher.into()))]);
+    }
+    assert_eq!(
+        entries(&json!({"switcher": "icons"})).unwrap_err().code,
+        "bad_request"
+    );
+    assert_eq!(SWITCHERS.in_effect(None), "dock");
+    assert_eq!(SWITCHERS.in_effect(Some("list")), "dock");
+}

@@ -1,6 +1,6 @@
 [package]
 name = "mars-core-dock"
-description = "mars-core's dock module"
+description = "mars-core's dock and switcher modules"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

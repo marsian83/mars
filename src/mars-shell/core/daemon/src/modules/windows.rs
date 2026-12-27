@@ -22,7 +22,7 @@ use crate::modules::theme;
 use crate::modules::theme::settings_file::{
     GLASS, GLASS_BEND, GLASS_BLUR, GLASS_DARKEN, GLASS_FOCUSED, GLASS_OTHERS, GLASS_RIM, LAYOUT,
     PANEL_BEND, PANEL_DARKEN, PANEL_GLASS, PANEL_GROUND, PANEL_RIM, SCROLLING_FOCUS, SOLID_APPS,
-    SPACING, Settings, THROW_CARRY, TILING_NEW_WINDOW, Update, WINDOWS, WindowsSetting,
+    SPACING, SWITCHER, Settings, THROW_CARRY, TILING_NEW_WINDOW, Update, WINDOWS, WindowsSetting,
 };
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util::desktop;
@@ -30,10 +30,12 @@ use glass::Look;
 use glass_presets::GlassPresets;
 use named_app::SolidApps;
 use panel_look::{PanelLook, WindowsGlass};
+pub use plain_choices::SWITCHERS;
 use plain_choices::{CARRIES, SPACINGS, SWITCHES};
 use shake::SHAKE;
 
 pub const TOPIC: &str = "windows";
+pub const SWITCHER_CHOICE: &str = "switcher";
 pub const MODULE: &str = "windows";
 pub const HYPRLAND_RELOADED: &str = "windows.hyprland_reloaded";
 const CLIENTS_QUERY: &str = "clients";
@@ -229,6 +231,7 @@ impl Choices {
                 "installed": self.has(plugins::SHAKE),
             },
             "focus_follows_pointer": self.chosen.focus_follows_pointer,
+            SWITCHER_CHOICE: SWITCHERS.in_effect(self.chosen.switcher.as_deref()),
             "layout": layout::published(&self.chosen, self.has(plugins::FLOAT)),
             "spacing": {
                 "choice": SPACINGS.in_effect(self.chosen.spacing.as_deref()),
@@ -291,7 +294,7 @@ impl Choices {
         if entries.is_empty() && shake.is_none() {
             return Err(CmdError::bad_request(format!(
                 "{}, {SHAKE}, {SPACING}, {THROW_CARRY}, {LAYOUT}, {TILING_NEW_WINDOW}, \
-                 {SCROLLING_FOCUS}, {GLASS}, {GLASS_FOCUSED}, {GLASS_OTHERS}, {GLASS_BLUR}, \
+                 {SCROLLING_FOCUS}, {SWITCHER}, {GLASS}, {GLASS_FOCUSED}, {GLASS_OTHERS}, {GLASS_BLUR}, \
                  {GLASS_DARKEN}, {GLASS_BEND}, {GLASS_RIM}, {SOLID_APPS}, \
                  {PANEL_GLASS}, {PANEL_GROUND}, {PANEL_DARKEN}, {PANEL_BEND} or \
                  {PANEL_RIM}",

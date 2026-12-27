@@ -70,7 +70,11 @@ async fn request_within(text: &str, limit: Duration) -> io::Result<Vec<u8>> {
 }
 
 pub async fn query(what: &str) -> io::Result<Value> {
-    let answer = request(&json_request(what)).await?;
+    query_within(what, QUERY_TIMEOUT).await
+}
+
+pub async fn query_within(what: &str, limit: Duration) -> io::Result<Value> {
+    let answer = request_within(&json_request(what), limit).await?;
     parse_answer(what, &answer)
 }
 

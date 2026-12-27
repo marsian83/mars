@@ -805,6 +805,44 @@ QtObject {
     readonly property int dockTitleGap: 6
     readonly property real dockMinimizedAlpha: 0.5
     readonly property int dockLiveFps: 15
+    readonly property int switcherLiveFps: 30
+    readonly property int switcherStillPx: 640
+    readonly property int switcherStillsAtOnce: 3
+    readonly property int switcherStillWaitMs: 300
+    readonly property int switcherRestMs: 120
+    readonly property int switcherPointerPx: 2
+    readonly property real switcherShade: 0.45
+    readonly property real switcherOrbitShade: 0.82
+    readonly property int switcherPitch: 72
+    readonly property int switcherIconRoom: 8
+    readonly property real switcherPickedScale: 1.24
+    readonly property int switcherLean: 4
+    readonly property real switcherWaitingAlpha: 0.5
+    readonly property real switcherMinimizedAlpha: 0.28
+    readonly property size switcherPreviewShare: Qt.size(0.41, 0.42)
+    readonly property int switcherPreviewLeast: 260
+    readonly property int switcherPreviewRise: 28
+    readonly property real switcherPictureCorner: 14
+    readonly property size switcherOrbitShare: Qt.size(0.417, 0.375)
+    readonly property size switcherCentreShare: Qt.size(0.44, 0.45)
+    readonly property size switcherMoonShare: Qt.size(0.11, 0.125)
+    readonly property real switcherOrbitMiddle: 0.458
+    readonly property real switcherOrbitTitle: 0.71
+    readonly property real switcherOrbitDepth: 0.16
+    readonly property real switcherMoonsFull: 0.7
+    readonly property real switcherOrbitLine: 1.5
+    readonly property real switcherOrbitLineAlpha: 0.2
+    readonly property real switcherMoonShade: 0.28
+    readonly property real switcherMinimizedShade: 0.62
+    readonly property real switcherMoonIconBelow: 0.35
+    readonly property int switcherTileHeight: 210
+    readonly property int switcherTileLeast: 140
+    readonly property int switcherTileShrinkPx: 4
+    readonly property real switcherTileNarrow: 0.95
+    readonly property real switcherTileWide: 1.5
+    readonly property real switcherPanelShare: 0.86
+    readonly property int switcherTitleIcon: 32
+    readonly property int switcherTileIcon: 20
     readonly property real lockTravelMm: 36
     readonly property int lockHandOverMs: 30000
     readonly property real lockFlickMmS: 100

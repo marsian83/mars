@@ -75,13 +75,21 @@ fn minimized_event(data: &str) -> Option<DockEvent> {
 }
 
 pub(super) async fn watch(events: UnboundedSender<DockEvent>) {
+    follow(events, DockEvent::Connected, event_of).await;
+}
+
+pub(crate) async fn follow<Heard: Clone>(
+    events: UnboundedSender<Heard>,
+    connected: Heard,
+    heard: fn(&str) -> Option<Heard>,
+) {
     loop {
         if let Ok(stream) = socket::events().await {
-            send_if_listening(&events, DockEvent::Connected);
+            send_if_listening(&events, connected.clone());
             let mut reader = BufReader::new(stream);
             let mut line = Vec::new();
             while matches!(read_line(&mut reader, &mut line).await, Ok(true)) {
-                if let Some(event) = event_of(&String::from_utf8_lossy(&line)) {
+                if let Some(event) = heard(&String::from_utf8_lossy(&line)) {
                     send_if_listening(&events, event);
                 }
                 line.clear();

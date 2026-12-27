@@ -66,6 +66,12 @@ function mars_load_plugin(name)
     return true
 end
 
+-- Hyprland keeps a submap across a reload, but not that Alt+Tab was open: here and not in switcher.lua,
+-- so the keys come back even when that file doesn't load
+if hl.get_current_submap() == "mars-switcher" then
+    hl.dispatch(hl.dsp.submap("reset"))
+end
+
 -- auto-HDR off
 source("hdr")
 -- the machine's screens: Settings > Arrangement writes it; without one, each screen at its
@@ -77,6 +83,8 @@ source("input-feel")
 source("copilot-key")
 -- before the bindings: lets the launcher find a binding by what it does, and run it
 source("shortcuts")
+-- Alt+Tab's windows, before the bindings that step through them
+source("switcher")
 source("bindings")
 
 source("envs")

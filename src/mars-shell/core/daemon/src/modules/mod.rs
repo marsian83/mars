@@ -21,6 +21,7 @@ use mars_core_depth::modules::depth;
 use mars_core_dictate::modules::dictate;
 use mars_core_display::modules::display;
 use mars_core_dock::modules::dock;
+use mars_core_dock::modules::switcher;
 use mars_core_drivers::modules::drivers;
 use mars_core_emoji::modules::emoji;
 use mars_core_explorer::modules::explorer;
@@ -202,7 +203,12 @@ fn surface_modules(hooks: &Hooks) -> Vec<Arc<dyn Module>> {
     let bar = bar::Bar {
         extension_items: extensions.bar_items(),
     };
-    vec![Arc::new(extensions), Arc::new(bar), Arc::new(dock::Dock)]
+    vec![
+        Arc::new(extensions),
+        Arc::new(bar),
+        Arc::new(dock::Dock),
+        Arc::new(switcher::Switcher),
+    ]
 }
 
 fn machine_modules() -> Vec<Arc<dyn Module>> {

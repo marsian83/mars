@@ -3,10 +3,9 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use super::desk::DeskWindow;
+use super::named::{Named, desktop_file};
 use super::steam_games::SteamGames;
-use crate::util::desktop::{AppIndex, Entry};
-
-const DESKTOP_SUFFIX: &str = ".desktop";
+use crate::util::desktop::AppIndex;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(super) struct DockApp {
@@ -17,64 +16,16 @@ pub(super) struct DockApp {
     pub windows: Vec<DeskWindow>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Named {
-    id: String,
-    name: String,
-    icon: String,
-}
-
-impl Named {
-    fn of_entry(entry: &Entry) -> Named {
-        Named {
-            id: entry
-                .id
-                .strip_suffix(DESKTOP_SUFFIX)
-                .unwrap_or(&entry.id)
-                .to_string(),
-            name: entry.name.clone(),
-            icon: entry.icon.clone().unwrap_or_default(),
-        }
-    }
-
-    fn of_class(class: &str, apps: &AppIndex, steam_games: &SteamGames) -> Named {
-        apps.entry_for(class)
-            .map(Named::of_entry)
-            .or_else(|| Named::of_steam_game(class, steam_games))
-            .unwrap_or_else(|| Named::unlisted(class))
-    }
-
-    fn of_steam_game(class: &str, steam_games: &SteamGames) -> Option<Named> {
-        let game = steam_games.of_class(class)?;
-        Some(Named {
-            id: class.to_string(),
-            name: game.name.clone(),
-            icon: game.icon.clone().unwrap_or_default(),
-        })
-    }
-
-    fn unlisted(class: &str) -> Named {
-        Named {
-            id: class.to_string(),
-            name: class.to_string(),
-            icon: String::new(),
-        }
-    }
-
-    fn into_app(self, pinned: bool) -> DockApp {
+impl DockApp {
+    fn of(named: Named, pinned: bool) -> DockApp {
         DockApp {
-            id: self.id,
-            name: self.name,
-            icon: self.icon,
+            id: named.id,
+            name: named.name,
+            icon: named.icon,
             pinned,
             windows: Vec::new(),
         }
     }
-}
-
-#[must_use]
-pub(super) fn desktop_file(app: &str) -> String {
-    format!("{app}{DESKTOP_SUFFIX}")
 }
 
 #[derive(Debug, Default)]
@@ -120,14 +71,14 @@ pub(super) fn lineup(desk: Desk<'_>, arrivals: &mut Arrivals) -> Vec<DockApp> {
         .pins
         .iter()
         .filter_map(|pin| desk.apps.entry(&desktop_file(pin)))
-        .map(|entry| Named::of_entry(entry).into_app(true))
+        .map(|entry| DockApp::of(Named::of_entry(entry), true))
         .collect();
     for seen in arrivals.follow(desk.workspace, &here) {
         if desk.pins.contains(seen) {
             continue;
         }
         if let Some(owner) = owners.iter().find(|owner| owner.id == *seen) {
-            row.push(owner.clone().into_app(false));
+            row.push(DockApp::of(owner.clone(), false));
         }
     }
     for (window, owner) in desk.windows.into_iter().zip(&owners) {
@@ -141,6 +92,7 @@ pub(super) fn lineup(desk: Desk<'_>, arrivals: &mut Arrivals) -> Vec<DockApp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util::desktop::Entry;
     use crate::util::steam::game::Game;
 
     fn entry(id: &str, name: &str, wm_class: Option<&str>) -> Entry {

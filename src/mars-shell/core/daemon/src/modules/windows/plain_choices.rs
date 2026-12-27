@@ -3,7 +3,7 @@ use serde_json::Value;
 use crate::mailbox::CmdError;
 use crate::modules::theme::choice::Choice;
 use crate::modules::theme::settings_file::{
-    Entry, FLOATING_SNAP, FOCUS_FOLLOWS_POINTER, PRESS, SPACING, THROW, THROW_CARRY,
+    Entry, FLOATING_SNAP, FOCUS_FOLLOWS_POINTER, PRESS, SPACING, SWITCHER, THROW, THROW_CARRY,
 };
 
 pub(super) const SWITCHES: [&str; 4] = [PRESS, THROW, FOCUS_FOLLOWS_POINTER, FLOATING_SNAP];
@@ -17,6 +17,11 @@ pub(super) const CARRIES: Choice = Choice {
     names: &["short", "medium", "far"],
     default: "medium",
 };
+pub const SWITCHERS: Choice = Choice {
+    key: SWITCHER,
+    names: &["dock", "orbit", "pictures"],
+    default: "dock",
+};
 
 pub(super) fn entries(args: &Value) -> Result<Vec<(&'static str, Entry)>, CmdError> {
     let mut entries = Vec::new();
@@ -27,7 +32,7 @@ pub(super) fn entries(args: &Value) -> Result<Vec<(&'static str, Entry)>, CmdErr
             Some(_) => return Err(CmdError::bad_request(format!("{key}: true or false"))),
         }
     }
-    let choices = [SPACINGS, CARRIES]
+    let choices = [SPACINGS, CARRIES, SWITCHERS]
         .into_iter()
         .chain(super::layout::CHOICES);
     for choice in choices {

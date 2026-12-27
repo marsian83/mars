@@ -6,7 +6,7 @@ use crate::util::steam::game::{self, Game};
 use crate::util::steam::installed;
 
 #[derive(Debug, Default)]
-pub(super) struct SteamGames {
+pub(crate) struct SteamGames {
     looked_up_by_class: HashMap<String, Option<Game>>,
 }
 
@@ -16,7 +16,7 @@ impl SteamGames {
         self.looked_up_by_class.get(class)?.as_ref()
     }
 
-    pub(super) async fn look_up_new(&mut self, windows: &[DeskWindow], apps: &AppIndex) {
+    pub(crate) async fn look_up_new(&mut self, windows: &[DeskWindow], apps: &AppIndex) {
         self.forget_incomplete_without_a_window(windows);
         for class in self.unknown_classes(windows, apps) {
             let looked_up = class.clone();

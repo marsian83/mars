@@ -28,6 +28,11 @@ SettingsPage {
         clear: "Like glass: sharp behind, darker, lit at the edges.",
         custom: "Set each part yourself."
     })
+    readonly property var switcherSentences: ({
+        dock: "Your windows line up in a dock, with the picked one above it.",
+        orbit: "The picked window sits in the middle and the others circle it.",
+        pictures: "Every window side by side."
+    })
     readonly property var presetLook: glassPick.shown === "custom" ? glass : glass.presets?.[glassPick.shown] ?? glass
     readonly property var scene: ({
         layout: layoutPick.shown,
@@ -89,6 +94,7 @@ SettingsPage {
     HeldPick { id: columnPick; inEffect: page.layout.scrolling_focus ?? "" }
     HeldPick { id: spacingPick; inEffect: page.spacing }
     HeldPick { id: glassPick; inEffect: page.glassChoice }
+    HeldPick { id: switcherPick; inEffect: windowsTopic.data.switcher ?? "" }
     HeldPick { id: cornersPick; inEffect: Tokens.corners.level ?? "default" }
 
     Topic { id: windowsTopic; name: "windows" }
@@ -265,6 +271,22 @@ SettingsPage {
                 }
             }
             onClicked: page.enter("solid")
+        }
+    }
+
+    Header { text: "Switching between them" }
+    SettingsGroup {
+        SettingsRow {
+            title: "Switch with Alt + Tab"
+            sub: page.switcherSentences[switcherPick.shown] ?? ""
+            trail: Component {
+                Segmented {
+                    objectName: "settings.switcher"
+                    choices: [{ key: "dock", name: "Dock" }, { key: "orbit", name: "Orbit" }, { key: "pictures", name: "Pictures" }]
+                    chosen: switcherPick.shown
+                    onPicked: key => page.choose(switcherPick, "switcher", key)
+                }
+            }
         }
     }
 

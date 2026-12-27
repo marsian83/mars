@@ -620,3 +620,14 @@ own box. `removing` dims it to `dockRemovingAlpha` while it is dragged off to be
 removed. `DockEdgeLight` is the light on the slab's edge by the pointed
 icon. `DockPicture` is one window in the popup: a live picture (or the app icon while there is
 no frame), the accent ring for the focused window, the close button on hover, and the title.
+
+## The window switcher's parts (parts/switcher)
+
+`WindowPicture` is one window: live while its capture has frames, else its `WindowStill` (a small
+copy of one frame, `taken` once it holds one), else a card with the app's icon. `WindowTitle` is the
+app's icon and the window's title, with "Minimized" where it applies. `SwitcherIcon` is an app's icon
+in the Dock design: the picked one swells from its foot and its neighbours lean away; `resting` is
+how it stands in the dock. `OrbitedWindow` flies on the ellipse `OrbitRing` draws, or sits in its
+middle when picked. `PictureTile` is a picture over its title in the Pictures design.
+`SwitcherShade` dims the screen behind.
+How they are put together: qml/switcher/CONTEXT.md.

@@ -66,6 +66,7 @@ pub const SPACING: &str = "spacing";
 pub const LAYOUT: &str = "layout";
 pub const TILING_NEW_WINDOW: &str = "tiling_new_window";
 pub const SCROLLING_FOCUS: &str = "scrolling_focus";
+pub const SWITCHER: &str = "switcher";
 pub const FLOATING_SNAP: &str = "floating_snap";
 pub const GLASS: &str = "glass";
 pub const GLASS_FOCUSED: &str = "glass_focused";

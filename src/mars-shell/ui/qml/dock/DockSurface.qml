@@ -6,6 +6,8 @@ LayerSurface {
 
     required property var apps
     required property bool wanted
+    property bool covered: false
+    readonly property real slabWidth: slab.width
     readonly property var surfaces: [surface, popup, menu, lift]
     readonly property var monitor: monitors.list.find(row => row.id === surface.screenName) ?? null
     property string sentSlots: ""
@@ -27,6 +29,13 @@ LayerSurface {
 
     function appOf(id: string): var {
         return apps.find(app => app.id === id) ?? null
+    }
+
+    function iconCentres(): var {
+        const centres = {}
+        for (const app of apps)
+            centres[app.id] = slab.x + slab.centreOf(app.id)
+        return centres
     }
 
     function rectOnOutput(item: Item): rect {
@@ -167,6 +176,7 @@ LayerSurface {
     DockSlab {
         id: slab
         objectName: "dock.slab"
+        visible: !surface.covered
         x: Math.round((surface.width - width) / 2)
         y: surface.height - Tokens.dockEdge - height
         transform: EdgeRise {

@@ -91,7 +91,7 @@ file(GLOB MARS_QML RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS
      qml/*.qml qml/design/*/*.qml qml/design/parts/*/*.qml qml/design/parts/*/*.js qml/bar/*.qml qml/dev/*.qml
      qml/osd/*.qml qml/sound/*.qml qml/notifications/*.qml qml/calendar/*.qml qml/bluetooth/*.qml
      qml/emoji/*.qml qml/launcher/*.qml qml/power/*.qml qml/lock/*.qml qml/panels/*/*.qml
-     qml/panels/*/*/*.qml qml/panels/*/*/*/*.qml qml/clipboard/*.qml qml/session/*.qml qml/polkit/*.qml qml/tripwire/*.qml qml/openwith/*.qml qml/lens/*.qml qml/overview/*.qml qml/dock/*.qml qml/settings/*.qml qml/settings/*/*.qml qml/settings/*/*/*.qml qml/setup/*.qml qml/store/*.qml qml/welcome/*.qml qml/wallpaper/*.qml qml/calculator/*.qml qml/viewer/*.qml qml/installer/*.qml qml/share/*.qml)
+     qml/panels/*/*/*.qml qml/panels/*/*/*/*.qml qml/clipboard/*.qml qml/session/*.qml qml/polkit/*.qml qml/tripwire/*.qml qml/openwith/*.qml qml/lens/*.qml qml/overview/*.qml qml/dock/*.qml qml/switcher/*.qml qml/settings/*.qml qml/settings/*/*.qml qml/settings/*/*/*.qml qml/setup/*.qml qml/store/*.qml qml/welcome/*.qml qml/wallpaper/*.qml qml/calculator/*.qml qml/viewer/*.qml qml/installer/*.qml qml/share/*.qml)
 if(EMSCRIPTEN)
     file(GLOB MARS_BROWSER_QML RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS qml/browser/*.qml)
     list(APPEND MARS_QML ${MARS_BROWSER_QML})
@@ -175,6 +175,7 @@ set(MARS_UI_SHARED_SOURCES
     src/design/cornermath.h src/design/cornermath.cpp
     src/design/concentric.h src/design/concentric.cpp
     src/design/pilllimit.h src/design/pilllimit.cpp
+    src/design/tilerows.h src/design/tilerows.cpp
     src/design/roundedbox.h src/design/roundedbox.cpp
     src/design/roundedboxborder.h src/design/roundedboxborder.cpp
     src/design/roundedboxmaterial.h src/design/roundedboxmaterial.cpp
@@ -336,6 +337,7 @@ qt_add_shaders(mars-ui "shaders"
         shaders/roundedbox.vert
         shaders/roundedbox.frag
         shaders/ring.frag
+        shaders/orbit.frag
         shaders/edgelight.frag
         shaders/blur.frag
         shaders/recolour.frag

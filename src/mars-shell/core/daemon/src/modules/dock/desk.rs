@@ -30,7 +30,7 @@ impl Workspace {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub(super) struct DeskWindow {
+pub(crate) struct DeskWindow {
     pub address: String,
     pub title: String,
     pub minimized: bool,
@@ -51,16 +51,28 @@ impl DeskWindow {
     }
 
     fn of_client(client: &Value) -> Option<DeskWindow> {
+        let window = DeskWindow::read(client)?;
+        let mapped = py::flag(client.get("mapped"), true);
+        let back_tab = window.minimized && in_a_group(client);
+        (mapped && !back_tab && !window.class.is_empty()).then_some(window)
+    }
+
+    #[must_use]
+    pub(crate) fn at(clients: &Value, address: &str) -> Option<DeskWindow> {
+        clients
+            .as_array()?
+            .iter()
+            .find(|client| client.get("address").and_then(Value::as_str) == Some(address))
+            .and_then(DeskWindow::read)
+    }
+
+    fn read(client: &Value) -> Option<DeskWindow> {
         let address = client.get("address")?.as_str()?;
         let class = client
             .get("class")
             .and_then(Value::as_str)
-            .filter(|class| !class.is_empty())?;
-        let mapped = py::flag(client.get("mapped"), true);
+            .unwrap_or_default();
         let minimized = py::flag(client.get("hidden"), false);
-        if !mapped || (minimized && in_a_group(client)) {
-            return None;
-        }
         let focus_order = client
             .get("focusHistoryID")
             .and_then(Value::as_i64)

@@ -16,6 +16,8 @@ show or what a click does to a window; it only draws and asks.
   compositor centres the new size before the client draws it, so the old picture shows shifted
   for a frame. The width costs nothing that matters: frames are drawn only while the slab moves,
   the blur region is the slab's, and presses outside it pass through.
+- `covered` hides the slab but not its surface while the window switcher draws the dock in its place
+  (qml/switcher/CONTEXT.md): the exclusive zone stays, so no window moves.
 - The window popup and the right-click menu are `Popover`s of their own, mapped only while open,
   so the popup's live pictures never redraw or re-blur the slab. The popup (`dock-popup`) is
   `floating` with no keyboard, full width and `dockRoomAbove` above the dock, reaching down over
