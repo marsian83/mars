@@ -29,7 +29,7 @@ namespace mars_press {
             if (!W || !W->m_isMapped || W->isHidden())
 #endif
                 return;
-            if (cfg.skipFullscreen->value() && Fullscreen::controller()->isFullscreen(W))
+            if (cfg.skipFullscreen->value() && Fullscreen::controller()->isFullscreen(W, Fullscreen::FSMODE_FULLSCREEN))
                 return;
 
             startPress(W, pos);

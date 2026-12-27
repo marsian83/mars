@@ -30,6 +30,7 @@ the whole screen while active, which darkens everything by about 4%.
 The compositor can't tell a button from empty space, so every left/right click on a
 window does it. Clicks while SUPER is held (moving or resizing windows) and clicks on
 fullscreen windows (games, videos) are skipped; set `skip_fullscreen = false` to dent those too.
+Maximized windows do dent.
 
 ## Turning it off
 

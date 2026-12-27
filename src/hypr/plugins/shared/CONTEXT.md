@@ -103,6 +103,10 @@ current card, follow the fingers and settle by these functions.
 - Code for one Hyprland version only: `KEEPS_OLD_PLACE` in mars-zoom's `zoom.cpp` (0.57). It asks `GIT_TAG`, so it is off
   by itself in the next version; take it out once Mars needs that one.
 
+- Hyprland counts a maximized window as fullscreen: `isFullscreen(w)` without a mode and `hasFullscreen(ws)` are true for
+  both, and one maximized window makes the second true for every window on its workspace. People work in maximized
+  windows all day, so to leave games and videos alone ask for `FSMODE_FULLSCREEN`:
+  `isFullscreen(w, FSMODE_FULLSCREEN)`, `getFullscreenModes(ws).internal == FSMODE_FULLSCREEN`.
 - `SReach`'s explicit instantiation must sit at global scope or in `mars_hypr`: GCC refuses an
   explicit instantiation in a namespace that does not enclose the template's. Each one goes in one
   `.cpp`; `spring.hpp` holds one for `m_fSpringVelocity`, so a plugin includes it from one `.cpp`
