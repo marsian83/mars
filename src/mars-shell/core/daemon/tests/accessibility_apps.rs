@@ -5,7 +5,6 @@
 
 pub mod common;
 
-use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process;
@@ -44,7 +43,7 @@ struct Person {
 impl Person {
     fn new(name: &str) -> Person {
         let folder = format!("mars-core-accessibility-apps-{}-{name}", process::id());
-        let home = env::temp_dir().join(folder);
+        let home = common::scratch().join(folder);
         common::remove_dir_if_present(&home);
         fs::create_dir_all(home.join("bin/dconf-values")).unwrap();
         fs::create_dir_all(home.join("config/mars")).unwrap();

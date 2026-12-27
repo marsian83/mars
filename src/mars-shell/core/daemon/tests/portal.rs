@@ -27,7 +27,7 @@ const QUIET: Duration = Duration::from_millis(300);
 type AllSettings = HashMap<String, HashMap<String, OwnedValue>>;
 
 fn config_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("mars-core-portal-{}-{name}", std::process::id()));
+    let dir = common::scratch().join(format!("mars-core-portal-{}-{name}", std::process::id()));
     common::remove_dir_if_present(&dir);
     fs::create_dir_all(dir.join("mars/theme")).unwrap();
     fs::write(

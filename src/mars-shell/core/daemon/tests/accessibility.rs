@@ -5,7 +5,6 @@
 
 pub mod common;
 
-use std::env;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -32,7 +31,7 @@ struct Home {
 impl Home {
     fn new(name: &str) -> Home {
         let folder = format!("mars-core-accessibility-{}-{name}", process::id());
-        let folder = env::temp_dir().join(folder);
+        let folder = common::scratch().join(folder);
         common::remove_dir_if_present(&folder);
         fs::create_dir_all(folder.join("mars")).unwrap();
         let hyprland = Hyprland::answering_ok(&folder.join("run"));

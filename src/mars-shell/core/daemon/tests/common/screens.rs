@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 use std::io::ErrorKind;
 use std::io::Read;
@@ -23,12 +22,12 @@ use serde_json::json;
 
 use mars_core_proto::client::Client;
 
-use super::Bus;
 use super::BusKind;
 use super::Core;
 use super::eventually;
 use super::remove_dir_if_present;
 use super::snap;
+use super::{Bus, scratch};
 
 pub const SOON: Duration = Duration::from_secs(5);
 pub const PANEL: &str = "Samsung Display Corp. 0x4189";
@@ -262,7 +261,7 @@ fn shown_as_ruled(shown: &mut Value, value_of: &dyn Fn(&str) -> Option<String>) 
 impl Screens {
     #[must_use]
     pub fn new(name: &str, connected: &str) -> Screens {
-        let root = env::temp_dir().join(format!("mars-core-screens-{}-{name}", process::id()));
+        let root = scratch().join(format!("mars-core-screens-{}-{name}", process::id()));
         remove_dir_if_present(&root);
         let hypr = root.join("run/hypr").join(SIGNATURE);
         fs::create_dir_all(&hypr).unwrap();

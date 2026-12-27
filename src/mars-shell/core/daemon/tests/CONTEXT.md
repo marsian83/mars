@@ -8,6 +8,10 @@ data (`/usr/share/mars`), and a test that needs some builds a prefix holding jus
 is an empty folder too, with the session's `XDG_*_HOME`
 removed (they would win over `HOME`), unless the test passes its own: a test core acts, so on the user's folders it
 would change their files. `XDG_RUNTIME_DIR` is still the session's unless the test passes one.
+`common::scratch()` is where that folder goes: `/dev/shm`, or the temp directory without one. Core waits for
+the disk at every save, seconds on a busy one, and a test that waits 2 or 5 s would fail for it. A test that
+waits for a save makes its own home there too. One about files, trash or drives keeps it on the disk:
+`/dev/shm` is another drive.
 
 ## Conventions every test file follows
 

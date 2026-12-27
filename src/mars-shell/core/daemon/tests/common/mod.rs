@@ -50,6 +50,7 @@ const NO_DISPLAY: &str = "mars-core-test-no-display";
 const NO_GH_ACCOUNT: &str = "gh-signed-out";
 const EMPTY_PREFIX: &str = "empty-prefix";
 const OWN_HOME: &str = "home";
+const IN_MEMORY: &str = "/dev/shm";
 const USER_FOLDERS: [&str; 4] = [
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
@@ -74,7 +75,7 @@ impl Core {
 
     #[must_use]
     pub fn start_with(args: &[&str], env: &[(&str, &str)]) -> Core {
-        let dir = env::temp_dir().join(format!(
+        let dir = scratch().join(format!(
             "mars-core-test-{}-{}",
             process::id(),
             NEXT_CORE_NUMBER.fetch_add(1, Ordering::Relaxed)
@@ -223,6 +224,16 @@ pub fn until(client: &mut Client, within: Duration, mut wanted: impl FnMut(&Msg)
 }
 
 #[track_caller]
+#[must_use]
+pub fn scratch() -> PathBuf {
+    let in_memory = Path::new(IN_MEMORY);
+    if in_memory.is_dir() {
+        in_memory.to_path_buf()
+    } else {
+        env::temp_dir()
+    }
+}
+
 pub fn eventually(within: Duration, mut holds: impl FnMut() -> bool) {
     let deadline = Instant::now() + within;
     while !holds() {
@@ -294,7 +305,7 @@ impl Bus {
     pub fn start(kind: BusKind) -> Bus {
         static NEXT_BUS: AtomicU32 = AtomicU32::new(0);
         let number = NEXT_BUS.fetch_add(1, Ordering::Relaxed);
-        let dir = env::temp_dir().join(format!("mars-core-bus-{}-{number}", process::id()));
+        let dir = scratch().join(format!("mars-core-bus-{}-{number}", process::id()));
         remove_dir_if_present(&dir);
         let services = dir.join(BUS_SERVICES);
         fs::create_dir_all(&services).unwrap();

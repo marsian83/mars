@@ -80,8 +80,7 @@ struct Home {
 
 impl Home {
     fn new(name: &str) -> Home {
-        let root =
-            std::env::temp_dir().join(format!("mars-core-theme-{}-{name}", std::process::id()));
+        let root = common::scratch().join(format!("mars-core-theme-{}-{name}", std::process::id()));
         common::remove_dir_if_present(&root);
         for folder in [
             "prefix/share/mars/theme/schemes",
