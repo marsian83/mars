@@ -65,6 +65,7 @@ members = [
     "modules/setup",
     "modules/sounds",
     "modules/startup",
+    "modules/storage",
     "modules/store",
     "modules/terminal",
     "modules/test",
@@ -176,6 +177,7 @@ mars-core-share = { path = "modules/share" }
 mars-core-setup = { path = "modules/setup" }
 mars-core-sounds = { path = "modules/sounds" }
 mars-core-startup = { path = "modules/startup" }
+mars-core-storage = { path = "modules/storage" }
 mars-core-store = { path = "modules/store" }
 mars-core-terminal = { path = "modules/terminal" }
 mars-core-test = { path = "modules/test" }

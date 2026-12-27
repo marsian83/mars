@@ -1,0 +1,181 @@
+use serde_json::{Value, json};
+
+use super::super::NOTE_CLOSED;
+use super::super::disks::{Disk, Holds};
+use super::failing::Drive;
+use crate::util::byte_words::byte_words;
+use crate::util::disk_space::DiskSpace;
+use crate::util::xdg;
+
+pub(super) const ABOUT_A_DISK: &str = "storage-full:";
+pub(super) const ABOUT_A_DRIVE: &str = "storage-failing:";
+const APP: &str = "Storage";
+const ICON: &str = "drive-harddisk";
+const NORMAL: u8 = 1;
+const CRITICAL: u8 = 2;
+const CRITICAL_BELOW: u64 = 1_000_000_000;
+const CLICK: &str = "default";
+
+struct Words {
+    summary: String,
+    consequence: &'static str,
+    advice: &'static str,
+    click: &'static str,
+}
+
+fn words(disk: &Disk) -> Words {
+    const EMPTY_THE_TRASH: &str = " Emptying the Trash is a good start.";
+    const OPEN_TRASH: &str = "Open Trash";
+    match disk.holds {
+        Holds::SystemAndHome => Words {
+            summary: "Your computer is almost full".to_string(),
+            consequence: "Without room, updates fail and apps can't save your work.",
+            advice: EMPTY_THE_TRASH,
+            click: OPEN_TRASH,
+        },
+        Holds::System => Words {
+            summary: "The system disk is almost full".to_string(),
+            consequence: "Without room, updates and new apps can't be installed.",
+            advice: " Removing apps you don't use is a good start.",
+            click: "Open Store",
+        },
+        Holds::Home => Words {
+            summary: "The disk with your files is almost full".to_string(),
+            consequence: "Without room, apps can't save your work.",
+            advice: EMPTY_THE_TRASH,
+            click: OPEN_TRASH,
+        },
+        Holds::Neither => {
+            let name = disk.top.file_name().unwrap_or(disk.top.as_os_str());
+            Words {
+                summary: format!("{} is almost full", name.to_string_lossy()),
+                consequence: "Without room, nothing new can be saved there.",
+                advice: "",
+                click: "Open Files",
+            }
+        }
+    }
+}
+
+#[must_use]
+pub(super) fn where_a_click_goes(key: &str, disks: &[Disk]) -> (&'static str, &'static str, Value) {
+    if key.starts_with(ABOUT_A_DRIVE) {
+        let home = xdg::home();
+        return (
+            "explorer",
+            "explorer.show",
+            json!({"folders": [home.to_string_lossy()]}),
+        );
+    }
+    let id = key.strip_prefix(ABOUT_A_DISK).unwrap_or_default();
+    where_room_is_made(disks.iter().find(|disk| disk.id == id))
+}
+
+fn where_room_is_made(disk: Option<&Disk>) -> (&'static str, &'static str, Value) {
+    let folder = match disk.map(|disk| disk.holds) {
+        Some(Holds::System) => return ("store", "store.open", json!({"page": "installed"})),
+        Some(Holds::Neither) => disk.map(|disk| disk.top.to_string_lossy()),
+        Some(Holds::SystemAndHome | Holds::Home) | None => None,
+    };
+    let folder = folder.unwrap_or("trash:".into());
+    ("explorer", "explorer.show", json!({"folders": [folder]}))
+}
+
+#[must_use]
+pub(super) fn nearly_full(disk: &Disk, space: DiskSpace) -> Value {
+    let free = byte_words(space.free);
+    let words = words(disk);
+    let urgency = if space.free < CRITICAL_BELOW {
+        CRITICAL
+    } else {
+        NORMAL
+    };
+    let body = format!("{free} is left. {}{}", words.consequence, words.advice);
+    let mut note = json!({"app": APP, "summary": words.summary, "body": body, "icon": ICON,
+                          "urgency": urgency, "key": format!("{ABOUT_A_DISK}{}", disk.id),
+                          "actions": [[CLICK, words.click]], "closed_to": NOTE_CLOSED});
+    if disk.holds == Holds::Neither {
+        note["said_to_others"] = json!({"summary": "A disk is almost full", "body": body});
+    }
+    note
+}
+
+#[must_use]
+pub(super) fn failing(drive: &Drive) -> Value {
+    let name = if drive.name.is_empty() {
+        "A drive in this computer"
+    } else {
+        &drive.name
+    };
+    json!({"app": APP, "summary": "A drive is failing. Back up your files now",
+           "body": format!("{name} may stop working at any time. Copy what you can't lose to another drive or online."),
+           "icon": ICON, "urgency": CRITICAL, "key": format!("{ABOUT_A_DRIVE}{}", drive.id),
+           "actions": [[CLICK, "Open Files"]], "closed_to": NOTE_CLOSED})
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn disk(holds: Holds, top: &str) -> Disk {
+        Disk {
+            id: "an-id".to_string(),
+            source: "/dev/sda1".to_string(),
+            top: PathBuf::from(top),
+            holds,
+        }
+    }
+
+    fn note(holds: Holds, top: &str, free: u64) -> Value {
+        let space = DiskSpace {
+            total: 100_000_000_000,
+            free,
+        };
+        nearly_full(&disk(holds, top), space)
+    }
+
+    #[test]
+    fn the_disk_that_is_full_is_named_but_not_to_others() {
+        for (holds, top, summary) in [
+            (Holds::SystemAndHome, "/", "Your computer is almost full"),
+            (Holds::System, "/", "The system disk is almost full"),
+            (
+                Holds::Home,
+                "/home",
+                "The disk with your files is almost full",
+            ),
+            (Holds::Neither, "/mnt/Films", "Films is almost full"),
+        ] {
+            assert_eq!(note(holds, top, CRITICAL_BELOW)["summary"], summary);
+        }
+        let to_others =
+            note(Holds::Neither, "/mnt/Films", CRITICAL_BELOW)["said_to_others"].clone();
+        assert_eq!(to_others["summary"], "A disk is almost full");
+        assert!(!to_others.to_string().contains("Films"));
+    }
+
+    #[test]
+    fn under_a_gigabyte_it_shows_in_quiet_times() {
+        let urgency = |free| note(Holds::SystemAndHome, "/", free)["urgency"].clone();
+        assert_eq!(urgency(CRITICAL_BELOW), NORMAL);
+        assert_eq!(urgency(CRITICAL_BELOW - 1), CRITICAL);
+    }
+
+    #[test]
+    fn a_click_goes_where_this_disk_gets_room() {
+        let clicked = |holds, top| {
+            let key = note(holds, top, CRITICAL_BELOW)["key"].clone();
+            where_a_click_goes(key.as_str().unwrap_or_default(), &[disk(holds, top)])
+        };
+        let folder_for = |holds, top| clicked(holds, top).2["folders"][0].clone();
+        assert_eq!(folder_for(Holds::SystemAndHome, "/"), "trash:");
+        assert_eq!(folder_for(Holds::Home, "/home"), "trash:");
+        assert_eq!(folder_for(Holds::Neither, "/mnt/Films"), "/mnt/Films");
+        assert_eq!(clicked(Holds::System, "/").0, "store");
+        assert_eq!(where_room_is_made(None).2["folders"][0], "trash:");
+        let (_, _, files) = where_a_click_goes("storage-failing:a-drive", &[]);
+        assert_ne!(files["folders"][0], "trash:");
+    }
+}

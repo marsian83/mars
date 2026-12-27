@@ -281,6 +281,8 @@ impl BusKind {
     }
 }
 
+pub const BUS_SERVICES: &str = "services";
+
 pub struct Bus {
     pub dir: PathBuf,
     pub address: String,
@@ -294,17 +296,19 @@ impl Bus {
         let number = NEXT_BUS.fetch_add(1, Ordering::Relaxed);
         let dir = env::temp_dir().join(format!("mars-core-bus-{}-{number}", process::id()));
         remove_dir_if_present(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let services = dir.join(BUS_SERVICES);
+        fs::create_dir_all(&services).unwrap();
         let socket = dir.join("bus");
         let conf = dir.join("bus.conf");
         fs::write(
             &conf,
             format!(
-                r#"<busconfig><type>{}</type><listen>unix:path={}</listen><auth>EXTERNAL</auth>
+                r#"<busconfig><type>{}</type><listen>unix:path={}</listen><auth>EXTERNAL</auth><servicedir>{}</servicedir>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy>
 </busconfig>"#,
                 kind.name(),
-                socket.display()
+                socket.display(),
+                services.display()
             ),
         )
         .unwrap();

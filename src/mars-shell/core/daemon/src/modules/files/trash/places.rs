@@ -5,8 +5,9 @@ use std::sync::OnceLock;
 
 use super::super::super::fileops::mounts::{self, MountKind};
 use super::folders::{DriveTrashes, home_trash, own_drive_trash_name};
-use super::mount_list::{Mount, mount_of, mounts, real_entry, real_folder};
+use super::mount_list::{real_entry, real_folder};
 use super::{MOUNT_TABLE, SHARED_TRASH};
+use crate::util::mount_table::{Mount, mount_of, mounts};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TrashPlace {

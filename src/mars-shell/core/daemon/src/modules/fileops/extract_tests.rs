@@ -233,6 +233,7 @@ fn a_top_folder_extracted_where_no_trash_can_be_had_is_undone_by_deleting_what_i
     let network_share = Mount {
         top: into.clone(),
         file_system: "fuse.sshfs".to_owned(),
+        source: String::new(),
         super_options: String::new(),
         read_only: false,
     };

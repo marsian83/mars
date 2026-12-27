@@ -189,6 +189,7 @@ mod tests {
         Mount {
             top: PathBuf::from(top),
             file_system: file_system.into(),
+            source: String::new(),
             super_options: String::new(),
             read_only: false,
         }

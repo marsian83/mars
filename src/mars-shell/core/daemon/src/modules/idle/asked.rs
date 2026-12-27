@@ -86,7 +86,7 @@ fn chosen_battery_levels(hub: &Hub, core_dir: &Path) -> Levels {
     battery_levels(hub.get(TOPIC).as_ref()).unwrap_or_else(|| saved_battery_levels(core_dir))
 }
 
-async fn starting_battery_levels(ctx: &Ctx) -> Levels {
+pub async fn battery_levels_now(ctx: &Ctx) -> Levels {
     let (hub, dir) = (ctx.hub.clone(), ctx.opts.dir.clone());
     tokio::task::spawn_blocking(move || chosen_battery_levels(&hub, &dir))
         .await
@@ -113,7 +113,7 @@ pub struct ChosenLevel<T> {
 impl<T: Copy + PartialEq> ChosenLevel<T> {
     pub async fn follow(ctx: &Ctx, of: fn(Levels) -> T) -> ChosenLevel<T> {
         let topic = ctx.hub.follow(&[TOPIC]);
-        let now = of(starting_battery_levels(ctx).await);
+        let now = of(battery_levels_now(ctx).await);
         ChosenLevel {
             topic,
             hub: ctx.hub.clone(),

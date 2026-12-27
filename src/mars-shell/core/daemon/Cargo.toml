@@ -68,6 +68,7 @@ mars-core-share.workspace = true
 mars-core-setup.workspace = true
 mars-core-sounds.workspace = true
 mars-core-startup.workspace = true
+mars-core-storage.workspace = true
 mars-core-store.workspace = true
 mars-core-terminal.workspace = true
 mars-core-test.workspace = true

@@ -29,7 +29,7 @@ use machine::Machine;
 use shut_lid::SHUT_LIDS;
 use steps::{StepSets, Steps, Supplies};
 
-pub use asked::{ChosenLevel, ShutLids, power_button, shut_lids, warn_at};
+pub use asked::{ChosenLevel, ShutLids, battery_levels_now, power_button, shut_lids, warn_at};
 pub use power_button::PowerButton;
 pub use shut_lid::ShutAlone;
 pub use steps::PoweredBy;

@@ -513,6 +513,7 @@ fn a_replace_trusts_a_fresh_mount_table_over_the_jobs_cached_one_before_deleting
     let gone_network_mount = Mount {
         top: clash.scratch.0.clone(),
         file_system: "fuse.sshfs".to_owned(),
+        source: String::new(),
         super_options: String::new(),
         read_only: false,
     };

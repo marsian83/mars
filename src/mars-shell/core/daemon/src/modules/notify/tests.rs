@@ -563,6 +563,7 @@ pub(super) fn vpn_post(summary: &str) -> Post<'_> {
         key: Some("vpn"),
         transient: false,
         silent: false,
+        no_toast: false,
         actions: &[],
         answer_to: None,
         closed_to: None,

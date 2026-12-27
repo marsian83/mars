@@ -1875,6 +1875,15 @@ each pacman transaction and after device changes settle; ids of posts notify ans
 `session_failed`), core says so once per `off` (critical, key `mars-drivers-back`, a click opens
 Settings > Drivers; the `at`s said are kept in `$XDG_STATE_HOME/mars/drivers-went-back`).
 
+### 3.1o4a `storage` (the two warnings about disks)
+
+No topic yet. The rules are in modules/storage/CONTEXT.md. In short: a disk nearly full (`notify.post`, key
+`storage-full:ID`; withdrawn once there is clear room again or the disk is gone) and
+a drive that is failing (critical, key `storage-failing:ID`). `storage.note_closed {key, answer?}` (`closed_to`) is
+notify's alone; with an `answer` it opens where that disk gets room, or the files of a failing drive. It has no timer: it looks when `power` says core is awake anyway (`util/beat.rs`), at most once a
+minute for space and every 6 hours for health. `storage.look` looks at both now. What was said is kept in
+`$XDG_STATE_HOME/mars/storage-warnings.json`.
+
 ### 3.1o4 `fingerprint` (Settings > Fingerprint, the lock screen's touch)
 
 One owner for the reader (fprintd): adding, removing, names, both switches and the lock screen's
@@ -2677,7 +2686,7 @@ placeholder. Nothing runs while the list is empty.
   test core with `--allow notify`; otherwise `org.mars.DevNotifications`. Dismiss, clear, invoke,
   DND and copy_code act on the name served.
 - **As built:** `notify.post {app, summary, body, icon, urgency, key, transient,
-  suppress_sound, actions: [[key, label]], answer_to, closed_to, shows_in_quiet, said_to_others:
+  suppress_sound, no_toast (only into the panel, no pop-up and no sound), actions: [[key, label]], answer_to, closed_to, shows_in_quiet, said_to_others:
   {summary, body}?}`: `answer_to` (a verb,
   from a module only) is told `{id, key}` when one of the note's actions is invoked, `closed_to` (the
   same) `{key, answer: key?}` once when the note is gone, whatever took it away (`key` the post's own,

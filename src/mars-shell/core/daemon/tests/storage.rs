@@ -1,0 +1,445 @@
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test stops at the first value it didn't expect, at the line that met it"
+)]
+#![expect(
+    clippy::unused_self,
+    clippy::used_underscore_binding,
+    reason = "zbus's interface macro fixes what the fakes' methods take"
+)]
+
+pub mod common;
+
+use std::collections::HashMap;
+use std::env;
+use std::fs;
+use std::fs::Permissions;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::PathBuf;
+use std::process;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use common::{Bus, BusKind, Core, eventually, logging_script, snap, until};
+use mars_core_proto::{FromCore, Role};
+use rustix::process::{Pid, Signal, kill_process};
+use serde_json::json;
+use tokio::runtime::Runtime;
+use zbus::Connection;
+use zbus::zvariant::OwnedValue;
+
+const GB: u64 = 1_000_000_000;
+const ROOT_DISK: &str = "/dev/mars-test-root";
+const FILMS_DISK: &str = "/dev/mars-test-films";
+const DRIVE_ID: &str = "Maker-Disk-1";
+const SHOWN_WITHIN: Duration = Duration::from_secs(10);
+const A_LOOK_ENDS_WITHIN: Duration = Duration::from_secs(40);
+const TWO_BEATS: Duration = Duration::from_secs(65);
+
+struct About;
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.Drive")]
+impl About {
+    #[zbus(property)]
+    fn id(&self) -> String {
+        DRIVE_ID.into()
+    }
+    #[zbus(property)]
+    fn vendor(&self) -> String {
+        String::new()
+    }
+    #[zbus(property)]
+    fn model(&self) -> String {
+        "Maker Disk".into()
+    }
+}
+
+struct Controller {
+    errors: Arc<AtomicU64>,
+}
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.NVMe.Controller")]
+impl Controller {
+    #[zbus(property)]
+    fn smart_updated(&self) -> u64 {
+        1
+    }
+    #[zbus(property)]
+    fn smart_critical_warning(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn smart_get_attributes(
+        &self,
+        _options: HashMap<String, OwnedValue>,
+    ) -> HashMap<String, OwnedValue> {
+        HashMap::from([
+            ("avail_spare".to_string(), OwnedValue::from(100_u8)),
+            ("spare_thresh".to_string(), OwnedValue::from(5_u8)),
+            (
+                "media_errors".to_string(),
+                OwnedValue::from(self.errors.load(Ordering::Relaxed)),
+            ),
+        ])
+    }
+}
+
+async fn serve(address: &str, errors: Arc<AtomicU64>) -> Connection {
+    let path = "/org/freedesktop/UDisks2/drives/Maker_Disk";
+    let connection = zbus::connection::Builder::address(address)
+        .unwrap()
+        .serve_at("/org/freedesktop/UDisks2", zbus::fdo::ObjectManager)
+        .unwrap()
+        .serve_at(path, About)
+        .unwrap()
+        .serve_at(path, Controller { errors })
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    connection
+        .request_name("org.freedesktop.UDisks2")
+        .await
+        .unwrap();
+    connection
+}
+
+struct World {
+    root: PathBuf,
+    system: Bus,
+    session: Bus,
+    errors: Arc<AtomicU64>,
+    runtime: Runtime,
+    udisks: Option<Connection>,
+}
+
+impl World {
+    fn new(name: &str) -> World {
+        let root = env::temp_dir().join(format!("mars-storage-{name}-{}", process::id()));
+        common::remove_dir_if_present(&root);
+        fs::create_dir_all(root.join("proc/self")).unwrap();
+        let drive = root.join("sys/devices/pci0/nvme/nvme0/nvme0n1");
+        fs::create_dir_all(&drive).unwrap();
+        fs::create_dir_all(root.join("sys/class/block")).unwrap();
+        symlink(&drive, root.join("sys/class/block/nvme0n1")).unwrap();
+        let world = World {
+            root,
+            system: Bus::start(BusKind::System),
+            session: Bus::start(BusKind::Session),
+            errors: Arc::new(AtomicU64::new(7)),
+            runtime: Runtime::new().unwrap(),
+            udisks: None,
+        };
+        world.mounted(&[("/", ROOT_DISK), ("/mnt/Films", FILMS_DISK)]);
+        world.left(100 * GB, 100 * GB);
+        world
+    }
+
+    fn with_udisks(name: &str) -> World {
+        let mut world = World::new(name);
+        let errors = Arc::clone(&world.errors);
+        world.udisks = Some(world.runtime.block_on(serve(&world.system.address, errors)));
+        world
+    }
+
+    fn mounted(&self, mounts: &[(&str, &str)]) {
+        let lines: Vec<String> = mounts
+            .iter()
+            .map(|(top, source)| format!("36 35 0:32 / {top} rw - ext4 {source} rw\n"))
+            .collect();
+        fs::write(self.root.join("proc/self/mountinfo"), lines.concat()).unwrap();
+    }
+
+    fn left(&self, root: u64, films: u64) {
+        let total = 500 * GB;
+        let text = format!("{ROOT_DISK} {total} {root}\n{FILMS_DISK} {total} {films}\n");
+        fs::write(self.root.join("space"), text).unwrap();
+    }
+
+    fn window_pid(&self) -> Option<Pid> {
+        let pid = fs::read_to_string(self.root.join("window-pid")).ok()?;
+        Pid::from_raw(pid.trim().parse().ok()?)
+    }
+
+    fn core_with(&self, modules: &str) -> Core {
+        let programs = self.root.join("bin");
+        let pid = self.root.join("window-pid");
+        let window = format!("echo $$ > {}\nexec sleep 60", pid.display());
+        fs::create_dir_all(&programs).unwrap();
+        logging_script(&programs, "mars-ui", &window);
+        let path = format!("{}:/usr/bin:/bin", programs.display());
+        Core::start_with(
+            &["--modules", modules],
+            &[
+                ("DBUS_SYSTEM_BUS_ADDRESS", &self.system.address),
+                ("DBUS_SESSION_BUS_ADDRESS", &self.session.address),
+                ("MARS_SYSROOT", self.root.to_str().unwrap()),
+                (
+                    "MARS_STORAGE_SPACE",
+                    self.root.join("space").to_str().unwrap(),
+                ),
+                ("MARS_STORAGE_SETTLED", "1"),
+                ("PATH", &path),
+            ],
+        )
+    }
+
+    fn core(&self) -> Core {
+        self.core_with("storage,notify")
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        if let Some(window) = self.window_pid() {
+            kill_process(window, Signal::TERM).ok();
+        }
+        common::remove_dir_if_present(&self.root);
+    }
+}
+
+fn notes(core: &Core) -> Vec<String> {
+    let list = snap(&core.socket(), "notify.list");
+    let rows = list.as_array().cloned().unwrap_or_default();
+    rows.iter()
+        .filter_map(|row| row["summary"].as_str().map(String::from))
+        .collect()
+}
+
+fn notes_after_a_look(core: &Core) -> Vec<String> {
+    let mut client = core.client(Role::Ctl);
+    client.call("storage.look", json!({})).unwrap().unwrap();
+    let after_what_it_told = client.call("notify.nothing_by_this_name", json!({}));
+    assert!(after_what_it_told.unwrap().is_err());
+    notes(core)
+}
+
+fn popped_up(core: &Core) -> usize {
+    let toasts = snap(&core.socket(), "notify.toasts");
+    toasts.as_array().map_or(0, Vec::len)
+}
+
+fn dismiss_the_only_note(core: &Core) {
+    let id = snap(&core.socket(), "notify.list")[0]["id"].clone();
+    let mut client = core.client(Role::Ui);
+    client
+        .call("notify.dismiss", json!({"id": id}))
+        .unwrap()
+        .unwrap();
+    let mut client = core.client(Role::Ctl);
+    let after_it_was_heard = client.call("storage.nothing_by_this_name", json!({}));
+    assert!(after_it_was_heard.unwrap().is_err());
+}
+
+const NOTHING: [&str; 0] = [];
+const COMPUTER_FULL: &str = "Your computer is almost full";
+const FILMS_FULL: &str = "Films is almost full";
+const FAILING: &str = "A drive is failing. Back up your files now";
+
+#[test]
+fn a_filling_disk_is_told_of_once_and_its_note_goes_when_there_is_room() {
+    let world = World::new("full");
+    let core = world.core();
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+    world.left(100 * GB, 8 * GB);
+    assert_eq!(notes_after_a_look(&core), [FILMS_FULL]);
+    dismiss_the_only_note(&core);
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+    world.left(9 * GB, 8 * GB);
+    assert_eq!(notes_after_a_look(&core), [COMPUTER_FULL]);
+    world.left(100 * GB, 4 * GB);
+    assert_eq!(notes_after_a_look(&core), [FILMS_FULL]);
+}
+
+#[test]
+fn a_note_nobody_dismissed_goes_back_into_the_panel_when_core_restarts() {
+    let world = World::new("restarts");
+    world.left(8 * GB, 100 * GB);
+    let mut core = world.core();
+    assert_eq!(notes_after_a_look(&core), [COMPUTER_FULL]);
+    assert_eq!(popped_up(&core), 1);
+    for _ in 0..2 {
+        core.restart();
+        assert_eq!(notes_after_a_look(&core), [COMPUTER_FULL]);
+        assert_eq!(notes_after_a_look(&core), [COMPUTER_FULL], "once");
+        assert_eq!(popped_up(&core), 0);
+    }
+    dismiss_the_only_note(&core);
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+    core.restart();
+    assert_eq!(notes_after_a_look(&core), NOTHING, "it was dismissed");
+    world.left(4 * GB, 100 * GB);
+    assert_eq!(notes_after_a_look(&core), [COMPUTER_FULL]);
+    assert_eq!(popped_up(&core), 1);
+}
+
+#[test]
+fn a_note_that_is_no_longer_true_stays_away_when_core_restarts() {
+    let world = World::new("eased");
+    world.left(8 * GB, 100 * GB);
+    let mut core = world.core();
+    assert_eq!(notes_after_a_look(&core), [COMPUTER_FULL]);
+    core.stop();
+    world.left(100 * GB, 100 * GB);
+    core.restart();
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+}
+
+#[test]
+fn a_click_on_a_note_opens_that_disk_and_counts_as_dismissed() {
+    let world = World::new("clicks");
+    world.left(8 * GB, 8 * GB);
+    let core = world.core_with("storage,notify,explorer");
+    let mut window = core.client(Role::Ctl);
+    window.sub(&["explorer.events"]).unwrap().unwrap();
+    assert_eq!(notes_after_a_look(&core).len(), 2);
+    for (summary, folder) in [(FILMS_FULL, "/mnt/Films"), (COMPUTER_FULL, "trash:")] {
+        let list = snap(&core.socket(), "notify.list");
+        let mut rows = list.as_array().unwrap().iter();
+        let note = rows.find(|note| note["summary"] == summary).unwrap();
+        let mut client = core.client(Role::Ui);
+        client
+            .call("notify.invoke", json!({"id": note["id"], "key": "default"}))
+            .unwrap()
+            .unwrap();
+        eventually(SHOWN_WITHIN, || world.window_pid().is_some());
+        window.call("explorer.ready", json!({})).unwrap().unwrap();
+        until(
+            &mut window,
+            SHOWN_WITHIN,
+            |msg| matches!(msg, FromCore::Ev { ev, data, .. } if ev == "explorer.show" && data["folders"] == json!([folder])),
+        );
+    }
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+}
+
+#[test]
+fn a_disk_that_was_told_of_can_be_taken_away_and_come_back() {
+    let world = World::new("unmounted");
+    world.left(100 * GB, 8 * GB);
+    let core = world.core();
+    assert_eq!(notes_after_a_look(&core), [FILMS_FULL]);
+    world.mounted(&[("/", ROOT_DISK)]);
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+    world.mounted(&[("/", ROOT_DISK), ("/mnt/Films", FILMS_DISK)]);
+    assert_eq!(notes_after_a_look(&core), NOTHING, "told already");
+}
+
+#[test]
+fn a_disk_that_cannot_be_read_is_logged_once_and_keeps_its_note() {
+    let world = World::new("unreadable");
+    world.left(100 * GB, 8 * GB);
+    let core = world.core();
+    assert_eq!(notes_after_a_look(&core), [FILMS_FULL]);
+    let only_the_root = format!("{ROOT_DISK} {} {}\n", 500 * GB, 100 * GB);
+    fs::write(world.root.join("space"), only_the_root).unwrap();
+    for _ in 0..3 {
+        assert_eq!(notes_after_a_look(&core), [FILMS_FULL]);
+    }
+    let log = core.log();
+    assert_eq!(log.matches("can't be read").count(), 1, "{log}");
+    assert!(!log.contains("Films"), "{log}");
+}
+
+#[test]
+fn what_could_not_be_saved_is_saved_at_a_later_look() {
+    let world = World::new("unsaved");
+    world.left(8 * GB, 100 * GB);
+    let core = world.core();
+    let folder = core.dir.join("state/mars");
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&folder, Permissions::from_mode(0o555)).unwrap();
+    assert_eq!(notes_after_a_look(&core), [COMPUTER_FULL]);
+    fs::set_permissions(&folder, Permissions::from_mode(0o755)).unwrap();
+    let file = folder.join("storage-warnings.json");
+    assert!(!file.exists());
+    assert_eq!(notes_after_a_look(&core), [COMPUTER_FULL]);
+    let kept = fs::metadata(&file).unwrap();
+    assert_eq!(kept.permissions().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn a_drive_whose_errors_rise_is_told_of_and_old_errors_are_not() {
+    let world = World::with_udisks("failing");
+    let mut core = world.core();
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+    world.errors.store(8, Ordering::Relaxed);
+    assert_eq!(notes_after_a_look(&core), [FAILING]);
+    let list = snap(&core.socket(), "notify.list");
+    let body = list[0]["body"].as_str().unwrap_or_default();
+    assert!(body.starts_with("Maker Disk may stop working"), "{body}");
+    core.restart();
+    assert_eq!(notes_after_a_look(&core), [FAILING]);
+    assert_eq!(popped_up(&core), 0);
+    dismiss_the_only_note(&core);
+    core.restart();
+    assert_eq!(notes_after_a_look(&core), NOTHING, "it was dismissed");
+    assert!(!core.log().contains(DRIVE_ID), "{}", core.log());
+}
+
+#[test]
+fn udisks_is_started_once_a_day_and_never_for_a_machine_without_drives() {
+    let world = World::new("starting");
+    let starts = world.root.join("starts");
+    let script = world.root.join("fake-udisksd");
+    fs::write(
+        &script,
+        format!("#!/bin/sh\necho started >> {}\nexit 1\n", starts.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&script, Permissions::from_mode(0o755)).unwrap();
+    let service = format!(
+        "[D-BUS Service]\nName=org.freedesktop.UDisks2\nExec={}\nUser=root\n",
+        script.display()
+    );
+    let services = world.system.dir.join(common::BUS_SERVICES);
+    fs::write(services.join("org.freedesktop.UDisks2.service"), service).unwrap();
+    let started = || {
+        fs::read_to_string(&starts)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+
+    let block = world.root.join("sys/class/block/nvme0n1");
+    let hidden = world.root.join("nvme0n1");
+    fs::rename(&block, &hidden).unwrap();
+    let mut core = world.core();
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+    assert_eq!(started(), 0, "no drive to ask about");
+    fs::rename(&hidden, &block).unwrap();
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+    assert_eq!(started(), 1, "{}", core.log());
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+    let no_word = core.log().matches("no word on the drives").count();
+    assert_eq!(no_word, 1, "{}", core.log());
+    core.restart();
+    assert_eq!(notes_after_a_look(&core), NOTHING);
+    assert_eq!(started(), 1, "tried today already");
+}
+
+#[test]
+fn a_udisks_that_never_answers_is_given_up_on() {
+    let world = World::new("silent");
+    let never_polled_again = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let errors = Arc::clone(&world.errors);
+    let _silent = never_polled_again.block_on(serve(&world.system.address, errors));
+    let core = world.core();
+    let mut client = core.client(Role::Ctl);
+    let asked = Instant::now();
+    client.call("storage.look", json!({})).unwrap().unwrap();
+    assert!(asked.elapsed() < A_LOOK_ENDS_WITHIN);
+    assert!(core.log().contains("no answer within"), "{}", core.log());
+    assert!(!core.log().contains("panicked"), "{}", core.log());
+}
+
+#[test]
+fn power_waking_core_is_enough_for_a_warning() {
+    let world = World::new("beat");
+    world.left(8 * GB, 100 * GB);
+    let core = world.core_with("storage,notify,power");
+    eventually(TWO_BEATS, || notes(&core) == [COMPUTER_FULL]);
+}

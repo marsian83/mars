@@ -23,6 +23,7 @@ use super::watch::{PerformanceFlag, Woke};
 use crate::hub::Hub;
 use crate::module::Ctx;
 use crate::modules::idle;
+use crate::util::beat::Beat;
 use crate::util::behind::is_behind;
 use crate::util::charge::Levels;
 use crate::util::state_file_watch::StateFileWatch;
@@ -61,10 +62,11 @@ pub(super) struct Watcher {
     levels: Levels,
     holds: Holds,
     kept: KeptHolds,
+    beat: Beat,
 }
 
 impl Watcher {
-    pub(super) fn new(ctx: Ctx, kept: KeptHolds) -> Watcher {
+    pub(super) fn new(ctx: Ctx, kept: KeptHolds, beat: Beat) -> Watcher {
         let sys = Arc::new(Sys::from_env(ctx.opts.dir.clone()));
         Watcher {
             ctx,
@@ -79,6 +81,7 @@ impl Watcher {
             levels: Levels::default(),
             holds: kept.taken(),
             kept,
+            beat,
         }
     }
 
@@ -109,7 +112,7 @@ impl Watcher {
                     r?;
                     let woke = Woke { power_supply_event: true, ..Woke::default() };
                     turned(&mut background, woke).await?;
-                    self.read(Reader::Bar).await;
+                    self.read_now_and_then().await;
                     next = Some(Instant::now() + REREAD_AFTER_PLUG);
                 }
                 () = sleep_until(background.as_ref().map(Background::due)) => {
@@ -117,7 +120,7 @@ impl Watcher {
                 }
                 event = next_boost(&mut background) => boosted(&mut background, event).await,
                 () = sleep_until(next) => {
-                    self.read(Reader::Bar).await;
+                    self.read_now_and_then().await;
                     next = Some(Instant::now() + BAR_READ_EVERY);
                 }
                 () = sleep_until(panel_at) => {
@@ -141,6 +144,11 @@ impl Watcher {
                 cmd = self.ctx.cmd() => self.command(cmd).await,
             }
         }
+    }
+
+    async fn read_now_and_then(&mut self) {
+        self.read(Reader::Bar).await;
+        self.beat.awake_anyway();
     }
 
     async fn follow_chosen_levels(&mut self) -> idle::ChosenLevel<Levels> {

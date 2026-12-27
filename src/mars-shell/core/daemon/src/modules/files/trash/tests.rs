@@ -1,7 +1,7 @@
 use super::folders::{Parents, drive_trash, private_dir};
-use super::mount_list::mount_of;
 use super::recording::{info_text, trash_name};
 use super::*;
+use crate::util::mount_table::mount_of;
 
 const TABLE: &str = "\
 22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw

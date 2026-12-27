@@ -184,6 +184,7 @@ impl Runner {
             key: args::lenient_text(args, "key"),
             transient: bool_arg(args, "transient").unwrap_or(false),
             silent: bool_arg(args, "suppress_sound").unwrap_or(false),
+            no_toast: bool_arg(args, "no_toast").unwrap_or(false),
             actions: &actions,
             answer_to: args::lenient_text(args, "answer_to").filter(|_| from_a_module),
             closed_to: args::lenient_text(args, "closed_to").filter(|_| from_a_module),

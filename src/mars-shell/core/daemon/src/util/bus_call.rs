@@ -110,6 +110,16 @@ impl Call<'_> {
             password: PasswordAsk::Allowed,
         }
     }
+
+    #[must_use]
+    pub fn never_starting(method: &str, within: Duration) -> Call<'_> {
+        Call {
+            method,
+            within,
+            start: ServiceStart::Never,
+            password: PasswordAsk::Never,
+        }
+    }
 }
 
 pub async fn answered<B, R>(
@@ -145,13 +155,13 @@ pub async fn call<B>(
 where
     B: serde::Serialize + DynamicType,
 {
-    let call = Call {
-        method,
-        within,
-        start: ServiceStart::Never,
-        password: PasswordAsk::Never,
-    };
-    answered(connection, target, &call, body).await
+    answered(
+        connection,
+        target,
+        &Call::never_starting(method, within),
+        body,
+    )
+    .await
 }
 
 pub async fn call_starting_service<B>(

@@ -86,6 +86,7 @@ pub(super) struct Post<'a> {
     pub key: Option<&'a str>,
     pub transient: bool,
     pub silent: bool,
+    pub no_toast: bool,
     pub actions: &'a [(String, String)],
     pub answer_to: Option<&'a str>,
     pub closed_to: Option<&'a str>,
@@ -292,7 +293,7 @@ impl Center {
             picture_file: None,
             code: None,
             posted_epoch_s,
-            no_toast: false,
+            no_toast: post.no_toast,
             reply: None,
             reply_error: None,
             sound: if post.silent {

@@ -67,7 +67,7 @@ hibernates, and what the lock screen shows.
   lid choice decides.
 - Battery levels live in `[battery]`, not `[idle]`, and publish only where `charge::has_battery`
   (read once at start), with `choices` (`charge::WARN_AT_CHOICES`, `SAVER_BELOW_CHOICES`), the
-  lists Settings offers. `starting_battery_levels` reads the topic, else settings.toml by the
+  lists Settings offers. `battery_levels_now` reads the topic, else settings.toml by the
   same rule, off the runtime. `ChosenLevel` follows
   them for power (all levels: watch, bar `low`) and for the `low` of Bluetooth and link device
   rows (`warn_at` only): a start read, then `changed()` yields a level only when it differs, so

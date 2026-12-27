@@ -19,6 +19,7 @@ mod watcher;
 use mars_core_proto::Kind;
 
 use crate::module::{BoxFuture, Ctx, Module};
+use crate::util::beat::Beat;
 #[cfg(test)]
 use reading::{Want, read_all};
 #[cfg(test)]
@@ -27,8 +28,20 @@ use watcher::Watcher;
 
 const PANEL: &str = "power";
 
-#[derive(Default)]
-pub struct Power(holds::KeptHolds);
+pub struct Power {
+    kept: holds::KeptHolds,
+    beat: Beat,
+}
+
+impl Power {
+    #[must_use]
+    pub fn new(beat: Beat) -> Power {
+        Power {
+            kept: holds::KeptHolds::default(),
+            beat,
+        }
+    }
+}
 
 impl Module for Power {
     fn id(&self) -> &'static str {
@@ -49,7 +62,7 @@ impl Module for Power {
     }
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
-        let kept = self.0.clone();
-        Box::pin(async move { Watcher::new(ctx, kept).run().await })
+        let (kept, beat) = (self.kept.clone(), self.beat.clone());
+        Box::pin(async move { Watcher::new(ctx, kept, beat).run().await })
     }
 }

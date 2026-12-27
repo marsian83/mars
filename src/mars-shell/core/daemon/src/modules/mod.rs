@@ -62,6 +62,7 @@ use mars_core_setup::modules::setup;
 use mars_core_share::modules::share;
 use mars_core_sounds::modules::sounds;
 use mars_core_startup::modules::startup;
+use mars_core_storage::modules::storage;
 use mars_core_store::modules::store;
 use mars_core_terminal::modules::terminal;
 use mars_core_test::modules::test;
@@ -80,6 +81,7 @@ use mars_core_windows::modules::windows;
 use crate::hooks::Hooks;
 use crate::options::{Options, Profile};
 use crate::util::arrivals::ArrivalBoard;
+use crate::util::beat::Beat;
 use crate::util::trash_news::TrashNews;
 use files::archive::unlocked::Unlocked;
 use files::renaming::ShownPlans;
@@ -116,7 +118,6 @@ fn every_module(hooks: &Hooks) -> Vec<Arc<dyn Module>> {
         Arc::new(launcher::Launcher),
         Arc::new(lens::Lens),
         Arc::new(media::Media),
-        Arc::new(power::Power::default()),
         Arc::new(record::Record),
         Arc::new(capture::Capture),
         Arc::new(setup::Setup),
@@ -152,12 +153,21 @@ fn every_module(hooks: &Hooks) -> Vec<Arc<dyn Module>> {
         Arc::new(accessibility::Accessibility),
         Arc::new(input::Input),
     ];
+    modules.extend(modules_that_share_a_beat());
     modules.extend(session_modules());
     modules.extend(prompt_modules());
     modules.extend(surface_modules(hooks));
     modules.extend(machine_modules());
     modules.extend(file_modules());
     modules
+}
+
+fn modules_that_share_a_beat() -> Vec<Arc<dyn Module>> {
+    let beat = Beat::default();
+    vec![
+        Arc::new(power::Power::new(beat.clone())),
+        Arc::new(storage::Storage::new(beat)),
+    ]
 }
 
 fn session_modules() -> Vec<Arc<dyn Module>> {
