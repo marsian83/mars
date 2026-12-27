@@ -60,6 +60,10 @@ exec 9>"$lock"
 flock -x 9
 echo $$ > "$lock"
 sleep 3"#;
+const MARS_THEME_WAITING: &str = r#"for _ in $(seq 500); do
+  [ -e "${0%/*}/looked" ] && exit
+  sleep 0.02
+done"#;
 const TREES: &str = include_str!("fixtures/wallpaper_trees.json");
 const TREES_URL: &str = "https://api.github.com/repos/dharmx/walls/git/trees/HEAD?recursive=1";
 const PICTURE_URL: &str =
@@ -265,6 +269,7 @@ fn choosing_a_scheme_writes_settings_and_runs_mars_theme() {
         "[sound]\nlimit = 1.5\n",
     )
     .unwrap();
+    logging_script(&home.path("bin"), "mars-theme", MARS_THEME_WAITING);
     let core = home.core("theme");
     let mut client = core.client(Role::Ctl);
     let done = client
@@ -288,6 +293,7 @@ fn choosing_a_scheme_writes_settings_and_runs_mars_theme() {
         palette[8], "#A3BE8C",
         "the chosen accent takes the accent's place"
     );
+    fs::write(home.path("bin/looked"), "").unwrap();
     eventually(SHORT_WAIT, || home.calls_of("mars-theme") == 1);
     let cleared = client.call("theme.set", json!({"accent": ""})).unwrap();
     assert_eq!(cleared.unwrap(), json!({}));
