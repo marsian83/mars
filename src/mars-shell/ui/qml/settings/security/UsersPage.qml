@@ -9,6 +9,10 @@ SettingsPage {
     readonly property var me: users.me ?? null
     readonly property var others: users.others ?? []
     readonly property bool amAdmin: me?.admin ?? false
+    readonly property var signingIn: (me ? [me] : []).concat(others).filter(person => person.signs_in)
+    readonly property bool severalSignIn: signingIn.length > 1
+    readonly property HeldPick firstPick: HeldPick { inEffect: page.users.first ?? page.lastUsed }
+    readonly property int lastUsed: -1
     property int pictureRound: 0
     readonly property string myPicture: !me || me.picture === "" ? "" : pictureRound > 0 ? `${me.picture}?${pictureRound}` : me.picture
 
@@ -45,6 +49,7 @@ SettingsPage {
         ChangePasswordDialog { id: passwordDialog },
         AddAccountDialog { id: addDialog },
         SetPasswordDialog { id: setPasswordDialog },
+        Menu { id: menu },
         RemoveAccountDialog {
             id: removeDialog
             onConfirmed: (uid, deletesFiles) => page.run("users.remove", { uid: uid, delete_files: deletesFiles }, null)
@@ -62,7 +67,7 @@ SettingsPage {
         visible: page.me !== null
         AccountHero {
             id: hero
-            name: page.me ? page.me.full_name || page.me.name : ""
+            name: Format.personName(page.me)
             about: [page.me?.full_name ? page.me.name : "", page.amAdmin ? "Administrator" : ""].filter(part => part !== "").join(" · ")
             picture: page.myPicture
             choosing: pictureChoice.running
@@ -104,6 +109,20 @@ SettingsPage {
             clickable: true
             focusable: true
             onClicked: addDialog.ask()
+        }
+    }
+    Header { text: "Signing in"; visible: page.severalSignIn }
+    SettingsGroup {
+        visible: page.severalSignIn
+        SettingsRow {
+            objectName: "users.first"
+            title: "When the computer starts, show"
+            sub: page.amAdmin ? "Everyone can still be picked on the lock screen" : "Only an administrator can change this"
+            enabled: page.amAdmin
+            pickMenu: menu
+            pickOptions: [["Whoever used it last", page.lastUsed]].concat(page.signingIn.map(person => [Format.personName(person), person.uid]))
+            pickChosen: page.firstPick.shown
+            onPickMade: picked => page.firstPick.choose(picked, (asked, done) => page.run("users.set_first", { uid: asked === page.lastUsed ? null : asked }, done))
         }
     }
 }

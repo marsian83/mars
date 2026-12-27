@@ -29,6 +29,8 @@ The Security pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the 
   removing yourself or the last administrator, and the banner shows why.
 - The page reads top down: your own card (`AccountHero`: a click on the picture or the name changes
   it), then everyone else, whose row opens on what an administrator can do to them (`OtherAccountRow`).
+- "When the computer starts, show" is there only with two or more people who can sign in, and is an
+  administrator's (`users.set_first`).
 - Removing asks what becomes of their files, and keeps them unless told otherwise.
 - The password dialogs (Change password, Set a new password, Add someone) call core themselves and show a failure in
   their own line, not the page banner: the banner sits behind the dialog's scrim, and a wrong

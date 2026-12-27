@@ -194,6 +194,8 @@
   {"page": "users", "title": "Administrator", "words": ["admin", "sudo", "wheel"]},
   {"page": "users", "title": "Set a new password…", "words": ["reset password", "forgot password"]},
   {"page": "users", "title": "Add someone…", "words": ["add user", "new user", "new account", "create account"]},
+  {"page": "users", "title": "Signing in", "words": ["sign in", "log in", "startup"]},
+  {"page": "users", "title": "When the computer starts, show", "words": ["startup user", "default user", "login screen", "switch user", "who signs in"]},
   {"page": "firewall", "title": "Firewall", "words": ["ufw", "security", "incoming connections", "ports", "network protection"]},
   {"page": "firewall", "title": "This network", "words": ["trusted network", "public network", "trust wifi", "home network"]},
   {"page": "firewall", "title": "Other networks", "words": ["trusted networks", "public networks", "saved networks"]},

@@ -8,7 +8,7 @@ SettingsRow {
     required property var person
     required property bool canManage
     required property RowAccordion accordion
-    readonly property string shownName: (person.full_name || person.name) ?? ""
+    readonly property string shownName: Format.personName(person)
     readonly property bool admin: person.admin ?? false
     readonly property int weekDays: 7
     readonly property string lastSignIn: person.last_sign_in ? `Last signed in ${daySaid(new Date(person.last_sign_in * 1000))}` : "No recent sign-in"
