@@ -121,15 +121,20 @@ impl PackageDbs {
     }
 
     #[must_use]
+    pub(crate) fn checks_aur(&self, name: &str) -> bool {
+        self.installed(name).is_some_and(|installed| {
+            self.available(name).is_none()
+                && (self.held.names(name) || !self.ignored.covers(name, installed.groups.lines()))
+        })
+    }
+
+    #[must_use]
     pub(crate) fn takes_from_aur(&self, name: &str, offered_version: &str) -> bool {
-        let is_newer = self.installed(name).is_some_and(|installed| {
-            vercmp(offered_version, installed.version) == Ordering::Greater
-        });
-        let is_ignored = !self.held.names(name) && self.ignored.covers(name, []);
-        is_newer
-            && !is_ignored
-            && self.is_foreign(name)
+        self.checks_aur(name)
             && !self.held.holds_back(name, offered_version)
+            && self.installed(name).is_some_and(|installed| {
+                vercmp(offered_version, installed.version) == Ordering::Greater
+            })
     }
 
     #[must_use]
@@ -288,6 +293,22 @@ mod tests {
         assert!(dbs.is_foreign("localsend-bin"));
         assert!(!dbs.is_foreign("firefox"));
         assert!(!dbs.is_foreign("not-installed"));
+    }
+
+    #[test]
+    fn ignored_foreign_packages_are_left_out_before_the_aur_query() {
+        let mut dbs = package_dbs("ignored-aur-names");
+        let offer = ["localsend-bin".to_string()];
+        assert!(crate::installed::still_waits(&offer, "1.18.0-1", &dbs));
+        assert!(dbs.checks_aur("localsend-bin"));
+        assert!(!dbs.checks_aur("firefox"));
+        dbs.ignored = Ignored::of(&["localsend-*"], &[]);
+        assert!(!dbs.checks_aur("localsend-bin"));
+        assert!(!crate::installed::still_waits(&offer, "1.18.0-1", &dbs));
+        dbs.ignored = Ignored::of(&[], &["local-tools"]);
+        assert!(!dbs.checks_aur("localsend-bin"));
+        assert!(!crate::installed::still_waits(&offer, "1.18.0-1", &dbs));
+        assert!(!dbs.takes_from_aur("localsend-bin", "1.18.0-1"));
     }
 
     #[test]

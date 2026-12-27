@@ -39,6 +39,7 @@ const JOB: &str = "store.job";
 const CHECK_AUR_TIMEOUT: Duration = Duration::from_mins(5);
 const RUN: &str = "run";
 const CANCEL: &str = "cancel";
+const PLAN_TIMEOUT: Duration = Duration::from_mins(3);
 const ACTING_VERBS: [&str; 2] = [RUN, CANCEL];
 const CLIENT_OPS: [&str; 11] = [
     "catalog",
@@ -88,6 +89,7 @@ impl Module for Store {
     fn timeout(&self, verb: &str) -> Option<Duration> {
         Some(match verb {
             "store.check_aur" => CHECK_AUR_TIMEOUT,
+            "store.plan" | "store.choose_aur" => PLAN_TIMEOUT,
             _ => DEFAULT_COMMAND_TIMEOUT,
         })
     }
@@ -122,7 +124,7 @@ impl Module for Store {
                 tokio::select! {
                     ended = window_ended(&mut store.window), if store.window.is_some() => {
                         log::info!("store ended: {ended}");
-                        store.window = None;
+                        store.window_gone(&ctx);
                         store.keep_backend_while_wanted(&ctx);
                     }
                     changed = store.job_follow.changed() => {
@@ -180,9 +182,16 @@ async fn backend_ended(backend: &mut Option<Backend>) -> String {
 }
 
 impl Process {
+    fn window_gone(&mut self, ctx: &Ctx) {
+        self.window = None;
+        if let Some(backend) = &self.backend {
+            backend.cancel_search(ctx);
+        }
+    }
+
     fn window_running(&mut self, ctx: &Ctx) -> bool {
         if self.window.as_mut().is_some_and(|window| !window.alive()) {
-            self.window = None;
+            self.window_gone(ctx);
         }
         if self.window.is_none() {
             self.window = Watched::adopted(&watched::lock_path(ctx, LOCK_FILE));

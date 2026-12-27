@@ -28,6 +28,8 @@ WindowDialog {
     readonly property bool reposCurrent: kind === "update_all" && plan !== null
                                          && !packages.some(piece => piece.source !== "aur" && piece.reason === "update")
     readonly property bool nothingToDo: reposCurrent && chosenAur.length === 0
+    readonly property bool selectionPlanned: plan !== null && chosenAur.length === plan.aurChosen.length
+                                              && chosenAur.every(base => plan.aurChosen.includes(base))
     readonly property bool canContinue: plan !== null && plan.enoughSpace
 
     function present(): void {
@@ -69,6 +71,7 @@ WindowDialog {
     }
     function fail(asked: string, words: string): void {
         kind = asked
+        plan = null
         loading = false
         running = false
         problem = words
@@ -161,6 +164,13 @@ WindowDialog {
                 role: "sub"
                 wrapMode: Text.Wrap
                 text: sheet.summary()
+            }
+            Txt {
+                width: parent.width
+                visible: sheet.plan?.vaurMatched === true && sheet.selectionPlanned
+                role: "sub"
+                wrapMode: Text.Wrap
+                text: "All AUR build files exactly match VAUR’s reviewed copies."
             }
             Txt {
                 width: parent.width

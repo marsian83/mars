@@ -23,6 +23,7 @@ use crate::aur;
 use crate::aur::AurPlan;
 use crate::aur::AurPlanError;
 use crate::aur::AurRecord;
+use crate::aur::vaur::Filter;
 use crate::pacman::PackageDbs;
 use crate::pacman::last_full_upgrade;
 use crate::pacman::shown_version;
@@ -79,7 +80,7 @@ struct Ask {
 }
 
 enum Question {
-    Plan(Box<Change>),
+    Plan(Box<Change>, Filter),
     ChooseAur(AurChoice),
 }
 
@@ -114,8 +115,8 @@ impl Planner {
         Planner { asks }
     }
 
-    pub(crate) fn plan(&self, call: u64, change: Change) {
-        self.ask(call, Question::Plan(Box::new(change)));
+    pub(crate) fn plan(&self, call: u64, change: Change, filter: Filter) {
+        self.ask(call, Question::Plan(Box::new(change), filter));
     }
 
     pub(crate) fn choose_aur(&self, call: u64, choice: AurChoice) {
@@ -138,7 +139,7 @@ fn plan_until_dropped(asked: &Receiver<Ask>, planned: &impl Fn(Planned)) {
     let mut waiting = VecDeque::new();
     while let Some(Ask { call, question }) = next_ask(asked, &mut waiting) {
         let (plan, offer) = match question {
-            Question::Plan(change) => (planning.plan(&change), None),
+            Question::Plan(change, filter) => (planning.plan(&change, filter), None),
             Question::ChooseAur(_) if waiting.iter().any(Ask::is_choice) => {
                 (Err(ChoiceError::Superseded.into()), None)
             }
@@ -163,7 +164,7 @@ impl Ask {
 }
 
 impl Planning {
-    fn plan(&mut self, change: &Change) -> Result<Value, PlanError> {
+    fn plan(&mut self, change: &Change, filter: Filter) -> Result<Value, PlanError> {
         if change.removes() {
             self.sync.linked_to_local()?;
         } else {
@@ -173,7 +174,7 @@ impl Planning {
         let changes = self
             .repo_changes(change, &dbs)
             .map_err(|error| error.explained(change, &dbs))?;
-        self.described(change, &changes, &dbs)
+        self.described(change, &changes, &dbs, filter)
     }
 
     fn plan_with_aur(&mut self, choice: &AurChoice) -> Result<Value, PlanError> {
@@ -181,7 +182,7 @@ impl Planning {
         let changes = self
             .update_all_building(choice.builds.clone())
             .map_err(|error| error.explained(&Change::UpdateAll, &dbs))?;
-        let mut plan = self.described(&Change::UpdateAll, &changes, &dbs)?;
+        let mut plan = self.described(&Change::UpdateAll, &changes, &dbs, choice.filter)?;
         choice.put_into(&mut plan);
         Ok(plan)
     }
@@ -191,7 +192,9 @@ impl Planning {
         change: &Change,
         changes: &RepoChanges,
         dbs: &PackageDbs,
+        filter: Filter,
     ) -> Result<Value, PlanError> {
+        filter.check(&changes.aur)?;
         let mut rows: Vec<PackageRow> = changes
             .printed
             .iter()
@@ -216,10 +219,11 @@ impl Planning {
                 checked: true,
             }
         };
-        let aur = AurParts::of(&changes.aur);
+        let aur = AurParts::of(&changes.aur, filter);
         let services = Services::planned(change, &rows);
         Ok(json!({
             "kind": change.kind_name(),
+            "vaur": filter == Filter::Vaur,
             "ends_holds": change.ends_holds(),
             "held": changes.holds_ended(change),
             "title": change.title(),

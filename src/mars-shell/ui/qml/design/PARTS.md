@@ -364,7 +364,8 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
   each name) let a smaller card drop to name and button. An `AppRow` narrower than
   `storeRowLeast` puts its button on a line of its own under the name, so the name keeps two
   lines; a row with no `state` yet (only `id` and `name`) is still coming: faded words and a
-  `Spinner` where the button goes, turning while the Store is online. Rows and cards emit `aimed(source, parts, corner, id)` on press (the page is made
+  `Spinner` where the button goes, turning while the Store is online and the catalog hasn't
+  failed. Rows and cards emit `aimed(source, parts, corner, id)` on press (the page is made
   then, for `Expand.prepare`; `parts` is icon, name, summary, button, the order `AppHeader.parts`
   keeps), `picked(...)` on release or Enter (card corner for cards, the
   row tint's concentric corner for rows) and `installAsked(id)`; Open and Cancel they do themselves.

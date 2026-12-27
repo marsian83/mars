@@ -24,10 +24,11 @@ core/daemon/src/modules/welcome/CONTEXT.md). Facts the code can't show:
   app, since all of its Arch components claim the one package and so none keeps it, and a bare
   `pkg:` page has no icon. A page that answers `gone` (a catalog built before the link) is left
   out of its card.
-- Core fetches the catalog only while the Store window runs, and a fresh machine has none: the
-  page asks `store.catalog` once while the backend is up and the catalog isn't, else its rows
-  would wait for ever. Until a row's page is ready the card shows it coming (an `AppRow` with only
-  `id` and `name`).
+- A fresh machine has no catalog and the Store window may never open. Welcome asks for the
+  first download when the backend is ready and the catalog is missing. Once a download
+  fails, the backend handles retries and `CatalogStatus` offers Try again, so a failure
+  doesn't immediately trigger another request. A row waiting for its page has only `id` and
+  `name`.
 - The fingerprint row follows `fingerprint` while its page shows and, while the window is open,
   for as long as an add runs: core cancels an add once nobody follows. It asks for no name: at
   `naming` it saves the print under its default name (`Enrolment.finishByDefault`, as Settings'

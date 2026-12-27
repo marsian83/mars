@@ -28,7 +28,7 @@ const NETWORK: &str = "network";
 const FIRMWARE: &str = "firmware";
 const WATCH_FIRMWARE: &str = "watch_firmware";
 const WATCH_AUR: &str = "watch_aur";
-const KNOWN_CODES: [&str; 20] = [
+const KNOWN_CODES: [&str; 21] = [
     "auth_refused",
     "stale",
     "skipped",
@@ -46,6 +46,7 @@ const KNOWN_CODES: [&str; 20] = [
     "not_found",
     "unavailable",
     UNREACHABLE,
+    "vaur_mismatch",
     "unknown",
     "canceled",
     "failed",
@@ -127,6 +128,10 @@ impl Backend {
 
     pub(super) fn close_family(&self, ctx: &Ctx, topic: &str) {
         self.sent(ctx, "close", json!({ "topic": topic }));
+    }
+
+    pub(super) fn cancel_search(&self, ctx: &Ctx) {
+        self.sent(ctx, "query", json!({ "gen": 0, "text": "" }));
     }
 
     pub(super) fn ask(&self, ctx: &Ctx, op: &str, cmd: Cmd) {

@@ -75,6 +75,14 @@ while [ $# -gt 0 ]; do
 done
 case "$url" in
 *.db) cp "$FIXTURES/list.db" "$into" && printf 200 ;;
+https://vaur.butterfly.so/rpc/v5/info*)
+    echo "$url" >> "$FIXTURES/vaur-asked"
+    cat "$FIXTURES/vaur.json" && printf 200 ;;
+https://vaur.butterfly.so/tidechart.git/info/refs)
+    git -C "$FIXTURES/tidechart.git" rev-parse HEAD | sed 's/$/ refs\/heads\/master/' | tr ' ' '\t'
+    printf 200 ;;
+https://vaur.butterfly.so/tidechart.git/objects/*)
+    cat "$FIXTURES/tidechart.git/.git/objects/${url#*/objects/}" && printf 200 ;;
 */rpc/v5/info*)
     echo asked >> "$FIXTURES/info-asked"
     while [ -e "$FIXTURES/aur-slow" ]; do sleep 0.05; done
@@ -424,6 +432,42 @@ fn update_all_builds_only_the_aur_updates_that_were_chosen() {
     let none = store.plan(5, "choose_aur", &choice(&chosen, &[]));
     assert_eq!(none["aur"], json!([]));
     assert_eq!(none["packages"], plan["packages"]);
+    store.finished();
+}
+
+#[test]
+fn update_all_keeps_the_vaur_filter_across_revisions_and_checks_only_chosen_builds() {
+    let mut store = Store::started("filtered");
+    let reviews = store.fixtures.join("vaur.json");
+    let calls = store.fixtures.join("vaur-asked");
+    let original = store.plan(1, "plan", &json!({"kind": "update_all", "vaur": true}));
+    let plan = store.plan(2, "check_aur", &json!({"plan": original["id"]}));
+    assert_eq!(plan["vaur"], true);
+    assert!(!calls.exists());
+
+    let mut review = aur_record("tidechart", "0.9.3-1");
+    review["ReviewedBy"] = json!(["alice"]);
+    fs::write(
+        &reviews,
+        json!({"type":"multiinfo","results":[review]}).to_string(),
+    )
+    .unwrap();
+    let accepted = store.plan(3, "choose_aur", &choice(&plan, &["tidechart"]));
+    assert_eq!(accepted["aur"][0]["vaur_match"], true);
+    assert_eq!(accepted["aur_chosen"], json!(["tidechart"]));
+    assert!(!fs::read_to_string(&calls).unwrap().contains("notekeep"));
+
+    let mut unreviewed = choice(&accepted, &["notekeep-bin"]);
+    unreviewed["vaur"] = json!(false);
+    let refused = store.failure(4, "choose_aur", &unreviewed);
+    assert_eq!(refused["code"], "vaur_mismatch");
+    fs::remove_file(reviews).unwrap();
+    let refused = store.failure(5, "choose_aur", &choice(&plan, &["tidechart"]));
+    assert_eq!(refused["code"], "unreachable");
+    let repos = store.plan(6, "choose_aur", &choice(&accepted, &[]));
+    assert_eq!(repos["aur"], json!([]));
+    assert_eq!(repos["packages"], plan["packages"]);
+    assert_eq!(repos["vaur"], true);
     store.finished();
 }
 

@@ -7,6 +7,7 @@ mod repository;
 mod rpc;
 mod srcinfo;
 mod updates;
+pub(crate) mod vaur;
 
 pub(crate) use builds::AurPlan;
 pub(crate) use builds::AurPlanError;

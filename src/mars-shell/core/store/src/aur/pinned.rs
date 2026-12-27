@@ -5,6 +5,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Stdio;
+use std::str;
 use std::time::Duration;
 
 use thiserror::Error;
@@ -32,6 +33,8 @@ pub(super) const GIT_SETTINGS: [&str; 10] = [
 const FRESH_FOR: Duration = Duration::from_mins(10);
 pub(super) const MOST_FILE_BYTES: u64 = 256 * 1024;
 pub(super) const MOST_FILES: usize = 40;
+const MOST_TREE_BYTES: u64 = 1024 * 1024;
+const MOST_SOURCE_INFO_BYTES: u64 = 1024 * 1024;
 const COMMIT_LENGTH: usize = 40;
 const LONGEST_NAME: usize = 128;
 const NAME_MARKS: &[u8] = b"@._+";
@@ -45,7 +48,6 @@ const LOCK_SUFFIX: &str = ".lock";
 pub(crate) struct Pinned {
     pub(crate) commit: String,
     repository: Repository,
-    folder: PathBuf,
     _kept_while_read: File,
 }
 
@@ -53,6 +55,12 @@ pub(crate) struct Pinned {
 pub(crate) struct ScriptFile {
     pub(crate) name: String,
     pub(crate) text: String,
+}
+
+struct Blob<'a> {
+    name: &'a str,
+    id: &'a str,
+    size: u64,
 }
 
 #[derive(Debug, Error)]
@@ -120,7 +128,6 @@ impl Pinned {
         Ok(Pinned {
             commit: head_commit(&repository)?,
             repository,
-            folder,
             _kept_while_read: lock,
         })
     }
@@ -130,36 +137,92 @@ impl Pinned {
     }
 
     pub(crate) fn source_info(&self) -> io::Result<String> {
-        self.repository
-            .source_info(&self.commit)
-            .map_err(io::Error::other)
+        let tree = self.tree(&[SOURCE_INFO])?;
+        let info = blobs(&tree)
+            .find(|blob| blob.name == SOURCE_INFO && blob.size <= MOST_SOURCE_INFO_BYTES)
+            .ok_or_else(|| {
+                io::Error::other("missing or oversized .SRCINFO in the pinned commit")
+            })?;
+        String::from_utf8(self.read(&info)?)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
     pub(crate) fn script(&self) -> io::Result<Vec<ScriptFile>> {
+        let tree = self.tree(&[])?;
+        let mut entries: Vec<_> = blobs(&tree)
+            .filter(|blob| blob.size <= MOST_FILE_BYTES)
+            .collect();
+        entries.sort_unstable_by_key(|blob| (file_rank(blob.name), blob.name));
+        entries.truncate(MOST_FILES);
         let mut files = Vec::new();
-        for entry in fs::read_dir(&self.folder)? {
-            let entry = entry?;
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
-            if !entry.file_type()?.is_file() || entry.metadata()?.len() > MOST_FILE_BYTES {
-                continue;
-            }
-            let Ok(text) = String::from_utf8(fs::read(entry.path())?) else {
+        for entry in entries {
+            let Ok(text) = String::from_utf8(self.read(&entry)?) else {
                 continue;
             };
             if !text.contains('\0') {
-                files.push(ScriptFile { name, text });
+                files.push(ScriptFile {
+                    name: entry.name.to_owned(),
+                    text,
+                });
             }
         }
-        files.sort_by(|left, right| {
-            file_rank(&left.name)
-                .cmp(&file_rank(&right.name))
-                .then_with(|| left.name.cmp(&right.name))
-        });
-        files.truncate(MOST_FILES);
         Ok(files)
     }
+
+    fn tree(&self, paths: &[&str]) -> io::Result<Vec<u8>> {
+        let mut git = self.repository.piped();
+        git.args(["ls-tree", "-z", "-l", &self.commit, "--"])
+            .args(paths);
+        bounded_output(&mut git, MOST_TREE_BYTES)
+    }
+
+    fn read(&self, blob: &Blob<'_>) -> io::Result<Vec<u8>> {
+        let mut git = self.repository.piped();
+        git.args(["cat-file", "blob", blob.id]);
+        let bytes = bounded_output(&mut git, blob.size)?;
+        if bytes.len() as u64 != blob.size {
+            return Err(io::Error::other("incomplete blob in the pinned commit"));
+        }
+        Ok(bytes)
+    }
+}
+
+fn blobs(tree: &[u8]) -> impl Iterator<Item = Blob<'_>> {
+    tree.split(|&byte| byte == 0).filter_map(|line| {
+        let (header, name) = str::from_utf8(line).ok()?.split_once('\t')?;
+        let mut fields = header.split_ascii_whitespace();
+        if !matches!(fields.next()?, "100644" | "100755") || fields.next()? != "blob" {
+            return None;
+        }
+        let id = fields.next().filter(|id| is_object_id(id))?;
+        let size = fields.next()?.parse().ok()?;
+        Some(Blob { name, id, size })
+    })
+}
+
+fn bounded_output(git: &mut Command, limit: u64) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+
+    let mut child = git.spawn()?;
+    let mut bytes = Vec::new();
+    let stdout = child
+        .stdout
+        .take()
+        .expect("local Git always pipes its output");
+    let read = stdout.take(limit + 1).read_to_end(&mut bytes);
+    let status = child.wait()?;
+    if read? as u64 > limit || !status.success() {
+        return Err(io::Error::other(
+            "couldn't read the pinned Git object within the size limit",
+        ));
+    }
+    Ok(bytes)
+}
+
+pub(super) fn clone_folder(base: &str) -> PathBuf {
+    user_folder("XDG_CACHE_HOME", ".cache")
+        .join(CLONES_FOLDER)
+        .join(base)
 }
 
 #[must_use]
@@ -204,7 +267,13 @@ fn cloned_into(base: &str, clones: &Path, folder: &Path) -> Result<(), PinError>
     let output = Command::new(GIT)
         .args(GIT_SETTINGS)
         .args(["clone", "--depth", HISTORY_DEPTH])
-        .args(["--single-branch", "--no-tags", "--quiet", "--"])
+        .args([
+            "--single-branch",
+            "--no-tags",
+            "--no-checkout",
+            "--quiet",
+            "--",
+        ])
         .arg(format!("{AUR_GIT_URL}/{base}.git"))
         .arg(&part)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -234,14 +303,14 @@ fn head_commit(repository: &Repository) -> Result<String, PinError> {
         RepositoryError::Start(error) => not_started(error),
         other => PinError::BadCommit(other.to_string()),
     })?;
-    if is_commit(&commit) {
+    if is_object_id(&commit) {
         Ok(commit)
     } else {
         Err(PinError::BadCommit(commit))
     }
 }
 
-fn is_commit(name: &str) -> bool {
+pub(super) fn is_object_id(name: &str) -> bool {
     name.len() == COMMIT_LENGTH
         && name
             .bytes()

@@ -3073,8 +3073,8 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   file, or one that doesn't read, is `count` 0. Settings > Drivers shows it as "Firmware updates
   are ready in the Store" ("A firmware update is ready in the Store" for one).
 - State `store {backend: starting|ready|failed, online, catalog: {ready, built,
-  refreshing, unreached}, other_pm, half_done, news_blocking}`. `refreshing` while a newer catalog
-  downloads: an app `gone` from the old one may be in it. `unreached` while the last download got
+  refreshing, unreached, failed}, other_pm, half_done, news_blocking}`. `refreshing` while a newer catalog
+  downloads. `failed` allows manual retry even for a rejected download. An app `gone` from the old one may be in it. `unreached` while the last download got
   no answer from the Store's server and is tried again. `online` is false only while networkd says
   offline (core tells the backend with the op `network {online}`, no client's to send). Core sets `{backend: starting}` when it starts the backend and
   `{backend: failed}` (nothing else) when it can't start or stops while the window runs; the
@@ -3088,9 +3088,12 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   catalog's apps whose package is one, and any `mars-ext-*` a repo offers or that is installed),
   as rows by name (an app's row when the catalog has one, else its `pkg:` row; `[]` when none).
 - List family `store.category/*` (arg `ID` or `ID/CHIP`): rows by popularity.
-- `store.query {gen, text}` → `{}`; state `store.results {gen, text, apps: [row] (≤60),
+- `store.query {gen, text, vaur?: bool}` → `{}`. State `store.results {gen, text, apps: [row] (≤60),
   packages: [row] (≤60), packages_first, more}`. `packages_first` is true when a package's
   name matches better than any app does, and the page then shows the packages above the apps.
+  An empty text cancels a search. With `vaur: true`, results echo that flag and keep repo
+  rows while `vaur_pending: true` or `vaur_error: s`. Only AUR rows whose name, base and
+  version match a VAUR review appear, marked `vaur_match: true`.
 - State family `store.app/*` (arg app id or `pkg:NAME`): `{ready, id, name, summary, icon,
   brand, kind: rich|bare, package, source, extension, button: {label, subtitle, disabled: s|null},
   installed: {version, size}|null, removable, part_of_mars, description: [s], shots: [{url, w,
@@ -3102,7 +3105,11 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   the page rests; `canceled` when its `store.app/*` page closes first, `unreachable` when its server didn't answer);
   `store.script {package}` → `{commit, files: [{name, text}]}`;
   `store.news_read {id}` → `{}`; `store.plan {kind: install|install_anyway|remove|update_all|repair,
-  id?}` → `{plan}` (may take seconds). `install_anyway` ("Install Anyway" on a skipped app) is a
+  id?, vaur?: bool}` → `{plan}` (may take seconds). For installs and Update all with `vaur: true`, each
+  `aur` and `first_aur` entry carries `vaur_match: true` and the AUR `commit` whose build
+  files matched VAUR. A missing review or different tree fails with `vaur_mismatch`.
+  An unavailable check fails with `unreachable`. Neither failure returns a plan.
+  `install_anyway` ("Install Anyway" on a skipped app) is a
   `system_first` install whose plan says `ends_holds: true` (every other plan `false`) and
   `held: {version, also: [{name, version}]}` (else null): `version` the one it installs, `also`
   the other skipped packages it needs, named as targets too, versions as people see them. Its job
@@ -3138,7 +3145,8 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
 - `store.choose_aur {plan, bases: [s]}` → `{plan}` (not acting): the same `update_all` plan under a
   new id, now with exactly those updates: `aur_chosen` names them, their builds are in `aur`, their
   rows and what they need in `packages`, the sizes, `restart` and `first_aur` worked out again. The
-  plan it was made from stays as it was shown. `bases: []` takes them all out. A base the plan
+  plan it was made from stays as it was shown. A plan with `vaur: true` keeps that flag
+  across revisions. Every chosen build needs the same review as an install. `bases: []` takes them all out. A base the plan
   doesn't offer, one without a base it `needs`, a plan still `aur_checking` or of another kind →
   `bad_request`; a plan no longer kept → `not_found`; overtaken by a newer choice → `canceled`.
 - State `store.installed {count, updates: {count, apps, aur, system, bytes, restart}, held: {apps,
