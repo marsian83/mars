@@ -10,12 +10,6 @@
     to { opacity: 1; }
 }
 
-@keyframes float {
-    from { transform: translateY(0); }
-    50% { transform: translateY(-16px); }
-    to { transform: translateY(0); }
-}
-
 /* ── Editor ───────────────────────────────────────────────────────────── */
 
 .editor-container .editor-instance {
@@ -200,7 +194,7 @@
     opacity: 0 !important;
 }
 
-/* ── Empty editor: the floating Mars mark ────────────────────────────── */
+/* ── Empty editor: the Mars mark ─────────────────────────────────────── */
 
 .editor-group-watermark {
     max-width: none !important;
@@ -221,24 +215,6 @@
     max-width: 60% !important;
     max-height: 50% !important;
     opacity: 22%;
-    animation: float 5s ease-in-out infinite;
-}
-
-/* ── Chat welcome text ────────────────────────────────────────────────── */
-
-.chat-welcome-view-title,
-.chat-welcome-view-message {
-    font-size: 0 !important;
-}
-
-.chat-welcome-view-title::after {
-    content: "Offload your tasks to a dumb, idiotic, stupid fucking AI!";
-    font-size: 18px;
-}
-
-.chat-welcome-view-message::after {
-    content: "Really!? Are you sure?";
-    font-size: 13px;
 }
 
 /* ── Motion: things arrive on mars-shell's springs ───────────────────────
