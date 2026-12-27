@@ -214,7 +214,7 @@ LayerSurface {
     Timer { id: checkTimer; interval: voicePill.checkAfterMs; onTriggered: if (voicePill.mode === "done") check.target = 1 }
 
     FrameTicker {
-        running: voicePill.shown
+        running: voicePill.shown && (voiceBars.drawn || glow.lit)
         onTick: dt => {
             voicePill.clock += dt
             if (voicePill.listening.indexOf(voicePill.mode) >= 0)
@@ -245,6 +245,7 @@ LayerSurface {
             height: voicePill.height
 
             VoiceGlow {
+                id: glow
                 anchors.fill: parent
                 mode: voicePill.mode
                 clock: voicePill.clock

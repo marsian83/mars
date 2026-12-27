@@ -18,7 +18,9 @@ Glow {
                                    : mode === "done" ? v * (1 - 0.7 * Tokens.unit(checkAmount))
                                    : Tokens.unit(glowAmount) * (restLevel + (1 - restLevel) * v)
 
-    visible: strength >= 0.01
+    readonly property bool lit: strength >= 0.01
+
+    visible: lit
     layers: [at(Theme.accent, -5, 4, 0.9, 0), at(Theme.purple, 5, 4, 0.7, 2.1), at(Theme.teal, 0, 5, 1.3, 4.2)]
 
     function at(c: color, dx: real, drift: real, speed: real, phase: real): var {

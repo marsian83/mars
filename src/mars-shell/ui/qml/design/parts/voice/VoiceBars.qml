@@ -20,6 +20,7 @@ Item {
     readonly property real breathPeriod: 2.4
     readonly property real slotSeconds: 0.065
     readonly property int staleSlots: 2
+    readonly property bool drawn: alpha > 0.01
     property real scroll: 0
     property var slots: ({})
     property var list: []
@@ -83,7 +84,7 @@ Item {
             height: modelData.h
             radius: bars.barWidth / 2
             color: Theme.alpha(modelData.c, modelData.a)
-            visible: bars.alpha > 0.01
+            visible: bars.drawn
         }
     }
 }
