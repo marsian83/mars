@@ -101,6 +101,7 @@ lines "packaged layout" "$(
   share/wireplumber/wireplumber.conf.d/50-mars-camera.conf \
   share/wireplumber/scripts/mars/bt-switch-on-connect.lua share/uwsm/env-hyprland.d/50-mars \
   share/mars/zsh/zshrc share/mars/zsh/setup.zsh share/mars/zsh/aliases.zsh share/mars/zsh/user-zshrc \
+  share/mars/bash/prompt.bash share/mars/bash/ghostty-prompt.conf \
   share/mars/ghostty/config share/mars/foot/foot.ini share/mars/btop/btop.conf \
   share/mars/vscode/settings.json share/mars/vscode/code-flags.conf \
   share/mars/electron/electron-flags.conf

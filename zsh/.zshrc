@@ -34,7 +34,8 @@ plugins=(git zoxide fzf-tab zsh-syntax-highlighting zsh-autosuggestions)
 fpath+=${ZSH_CUSTOM:-${ZSH:-~/.oh-my-zsh}/custom}/plugins/zsh-completions/src
 
 # mars-theme's zsh file: the prompt theme picked in Settings > Terminal (ZSH_THEME, so before
-# Oh My Zsh) and the suggestion colour; read again before a prompt once the theme changes it
+# Oh My Zsh), the suggestion colour, and whether you get suggestions and coloured commands; read
+# again before a prompt once the theme changes it
 zmodload -F zsh/stat b:zstat
 _mars_theme_zsh() {
   local file=${XDG_CONFIG_HOME:-$HOME/.config}/mars/theme/zsh mtime
@@ -44,8 +45,25 @@ _mars_theme_zsh() {
   source $file
 }
 _mars_theme_zsh
+# The two switches, made before a prompt so they come after your own lines. Back on puts back what
+# was there, and leaves alone what you switched off yourself
+_mars_typing_switches() {
+  if [[ $MARS_ZSH_SUGGEST != off ]]; then
+    [[ -n $_mars_suggest_off ]] && unset _mars_suggest_off _ZSH_AUTOSUGGEST_DISABLED
+  elif (( ! ${+_ZSH_AUTOSUGGEST_DISABLED} )); then
+    typeset -g _mars_suggest_off=1 _ZSH_AUTOSUGGEST_DISABLED
+  fi
+  if [[ $MARS_ZSH_COLOUR == off ]]; then
+    [[ $ZSH_HIGHLIGHT_MAXLENGTH != 0 ]] &&
+      typeset -g _mars_colour_off=1 _mars_maxlength=$ZSH_HIGHLIGHT_MAXLENGTH ZSH_HIGHLIGHT_MAXLENGTH=0
+  elif [[ -n $_mars_colour_off ]]; then
+    unset _mars_colour_off ZSH_HIGHLIGHT_MAXLENGTH
+    [[ -n $_mars_maxlength ]] && typeset -g ZSH_HIGHLIGHT_MAXLENGTH=$_mars_maxlength
+  fi
+}
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _mars_theme_zsh
+add-zsh-hook precmd _mars_typing_switches
 
 # Oh My Zsh is cloned into home (setup.sh, or mars-first-login on an installed system) and may
 # not be there yet: a shell without it still completes

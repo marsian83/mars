@@ -4,6 +4,10 @@ config-file = ?~/.config/mars/theme/ghostty
 # the background's opacity: written by mars-core from Settings > Windows > Glass (Hyprland
 # fades only an unfocused window)
 config-file = ?~/.config/mars/theme/ghostty-glass
+# text size, cursor, clicks and notices, a line only for what was chosen, and bash's prompt:
+# written by mars-core from Settings > Terminal
+config-file = ?~/.config/mars/theme/ghostty-terminal
+config-file = ?~/.config/mars/theme/ghostty-bash
 # mars-theme and mars-core reload the config (SIGUSR2) when they change these: no toast saying so
 app-notifications = no-config-reload
 

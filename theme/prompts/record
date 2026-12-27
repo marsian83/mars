@@ -1,306 +1,104 @@
 #!/usr/bin/env python3
-"""Record the prompt previews Settings > Terminal shows (prompts.json beside this file).
+"""Record the prompt previews Settings > Terminal shows (prompts.json, fish.json and bash.json here).
 
-Each Oh My Zsh theme in PICKS runs in a real zsh, with this repo's .zshrc, inside a hidden
-tmux of COLUMNS columns, in a made-up repo (please-work) with a stand-in home, as user alice
-on host laptop. The same commands are typed for every theme, and what the terminal shows is
-kept as text runs whose colours are palette slots (0-15), "suggestion" or null (the
-terminal's own), so Settings can paint them in whichever scheme is chosen. A character the terminal draws from another font
-keeps the name of the font Ghostty took it from (BUILT_IN is the one Ghostty carries inside
-itself; Settings carries the same glyphs, ui/fonts/PromptSymbols-*.ttf), and colour emoji are
-marked as such. When a theme needs a BUILT_IN glyph the subsets lack, this stops; make them
-again from JetBrains Mono's release (github.com/JetBrains/JetBrainsMono), every glyph listed:
-  pyftsubset JetBrainsMono-Regular.ttf --text='⏎✗➜❯ ' --layout-features='' --no-hinting \
+Each prompt in shells.py runs in its real shell inside a hidden tmux, in a made-up repo with a
+stand-in home, as user alice on host laptop. The same commands are typed for every prompt, and
+what the terminal shows is kept as text runs whose colours are palette slots (0-15),
+"suggestion" or null (the terminal's own), so Settings can paint them in whichever scheme is
+chosen. A run's marks: b bold, i italic, u underlined, e colour emoji, t typed by the person,
+s the suggested rest, c the cursor (it stands right after what was typed). A character the
+terminal draws from another font keeps the name of the font Ghostty took it from (BUILT_IN is the
+one Ghostty carries inside itself; Settings carries the same glyphs, ui/fonts/PromptSymbols-*.ttf).
+When a prompt needs a BUILT_IN glyph the subsets lack, this stops; make them again from JetBrains
+Mono's release (github.com/JetBrains/JetBrainsMono), every glyph listed:
+  pyftsubset JetBrainsMono-Regular.ttf --text='⏎✗➜❮❯↪ ' --layout-features='' --no-hinting \
     --output-file=src/mars-shell/ui/fonts/PromptSymbols-Regular.ttf     (and Bold)
 
-Run it again after Oh My Zsh changes a theme in PICKS, or to change PICKS. It needs zsh,
-tmux, git, Oh My Zsh with this repo's plugins, and Ghostty (for the fonts it falls back to).
+Run it again after a shell or Oh My Zsh changes a prompt, or to change the picks. It needs tmux,
+git, bubblewrap, Ghostty (for the fonts it falls back to), and for each shell recorded: bash; zsh
+and Oh My Zsh with this repo's plugins; fish (FISH=PATH names one that isn't installed).
 
 Each prompt's "last" is the line its final prompt starts on (the one a list row shows).
 
-  theme/prompts/record              record every theme in PICKS
-  theme/prompts/record ys gnzh      record only these, keeping the others as they were
+  theme/prompts/record                  record every prompt
+  theme/prompts/record fish             record one shell's
+  theme/prompts/record zsh/ys bash/arrow    record only these, keeping the others as they were
 """
 
-import getpass
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
-import time
-import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent.parent
-sys.path.insert(0, str(REPO / "src/mars-shell/tools"))
-import repogit
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE.parent.parent / "src/mars-shell/tools"))
+import screen
+from shells import SHELLS, opened
 
-OUT = HERE / "prompts.json"
-DEFAULT = "robbyrussell"
-PICKS = [
-    "robbyrussell", "afowler", "agnoster", "arrow", "bira", "clean", "cypher", "daveverwer",
-    "dstufft", "evan", "fishy", "fwalch", "gallifrey", "garyblessington", "gentoo",
-    "geoffgarside", "gianu", "gnzh", "gozilla", "jaischeema", "jreese", "kafeitu", "kardan",
-    "kennethreitz", "kolo", "lambda", "lukerandall", "macovsky", "mgutz", "michelebologna",
-    "miloshadzic", "minimal", "mrtazz", "oldgallois", "philips", "pygmalion", "refined",
-    "risto", "sammy", "simple", "sorin", "strug", "suvash", "terminalparty", "theunraveler",
-    "wezm", "ys", "zhann",
-]
-COLUMNS = 68
-ROWS = 24
-FOLDER = "please-work"
-TYPED = [("cd src", True), ("ls", True), ("grep TODO main.rs", True), ("git sta", False)]
-HISTORY = ["git status"]
-SUGGESTION_MARK = (1, 2, 3)
-USER = "alice"
-BUILT_IN = "JetBrains Mono"
-SYMBOLS = REPO / "src/mars-shell/ui/fonts/PromptSymbols"
-HOST = "laptop"
-SETTLE = 1.0
-STEP = 0.1
-AT_ONCE = 8
-SGR = re.compile(r"\x1b\[([0-9;:]*)m")
+AT_ONCE = 6
 
 
-def demo_home(root: Path) -> Path:
-    home = root / "home"
-    repo = home / FOLDER
-    (repo / "src").mkdir(parents=True)
-    (home / ".oh-my-zsh").symlink_to(Path.home() / ".oh-my-zsh")
-    (repo / "Cargo.toml").write_text('[package]\nname = "please-work"\nversion = "0.1.0"\n')
-    (repo / "README.md").write_text("# please work\n")
-    (repo / "src" / "main.rs").write_text('fn main() {\n    println!("it works");\n}\n')
-    repogit.git(repo, "init", "-q", "-b", "main")
-    repogit.git(repo, "add", ".")
-    alice = ["-c", "user.name=Alice", "-c", "user.email=alice@example.com", "-c", "commit.gpgsign=false"]
-    repogit.git(repo, *alice, "commit", "-q", "-m", "first")
-    (repo / "notes.txt").write_text("try again tomorrow\n")
-    (home / ".zsh_history").write_text("".join(f": 1700000000:0;{line}\n" for line in HISTORY))
-    (home / ".zshrc").write_text((REPO / "zsh" / ".zshrc").read_text())
-    return home
+def asked_for(wanted: list[str]) -> list[tuple[str, str]]:
+    every = [(name, pick) for name, shell in SHELLS.items() for pick in shell.picks]
+    chosen = [(name, pick) for name, pick in every if not wanted or name in wanted or f"{name}/{pick}" in wanted]
+    known = set(SHELLS) | {f"{name}/{pick}" for name, pick in every}
+    if unknown := [name for name in wanted if name not in known]:
+        raise SystemExit(f"no such prompt: {' '.join(unknown)}")
+    return chosen
 
 
-def theme_config(root: Path, theme: str) -> Path:
-    config = root / f"config-{theme}"
-    zsh = config / "mars" / "theme" / "zsh"
-    zsh.parent.mkdir(parents=True)
-    mark = "#" + "".join(f"{part:02X}" for part in SUGGESTION_MARK)
-    zsh.write_text(f"HOST={HOST}\nZSH_THEME={theme}\nZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg={mark}'\n")
-    return config
-
-
-def screen_of(root: Path, home: Path, theme: str) -> tuple[str, tuple[int, int]]:
-    tmux = ["tmux", "-L", f"prompts-{os.getpid()}-{theme}", "-f", "/dev/null"]
-    env = {
-        "HOME": str(home), "XDG_CONFIG_HOME": str(theme_config(root, theme)),
-        "TERM": "xterm-256color", "GIT_PAGER": "cat", "LANG": os.environ.get("LANG", "C.UTF-8"),
-        "PATH": os.environ["PATH"], "TERM_PROGRAM": "",
-    }
-    shell = "env -i " + " ".join(f"{k}='{v}'" for k, v in env.items()) + " zsh -i"
-    subprocess.run([*tmux, "new-session", "-d", "-x", str(COLUMNS), "-y", str(ROWS),
-                    "-c", str(home / FOLDER), shell], check=True)
+def recorded(root: Path, shell: str, prompt: str):
+    root = root / f"{shell}-{prompt}"
+    command, folder = opened(shell, prompt, root)
+    shown = screen.typed_into(f"{os.getpid()}-{shell}-{prompt}", command, folder)
     try:
-        def shown() -> str:
-            return subprocess.run([*tmux, "capture-pane", "-e", "-p", "-t", "0"],
-                                  capture_output=True, text=True, check=True).stdout
-
-        def settled() -> str:
-            last, since = shown(), time.monotonic()
-            while time.monotonic() - since < SETTLE:
-                time.sleep(STEP)
-                now = shown()
-                if now != last:
-                    last, since = now, time.monotonic()
-            return last
-
-        settled()
-        for text, enter in TYPED:
-            subprocess.run([*tmux, "send-keys", "-t", "0", "-l", text], check=True)
-            if enter:
-                subprocess.run([*tmux, "send-keys", "-t", "0", "Enter"], check=True)
-            settled()
-        screen = settled()
-        place = subprocess.run([*tmux, "display", "-p", "-t", "0", "#{cursor_x} #{cursor_y}"],
-                               capture_output=True, text=True, check=True).stdout.split()
-        return screen, (int(place[0]), int(place[1]))
-    finally:
-        subprocess.run([*tmux, "kill-server"], check=False)
+        return screen.marked(screen.cells_of(shown))
+    except IndexError:
+        raise SystemExit(f"{shell}/{prompt}: what was typed isn't on the screen\n{shown}") from None
 
 
-class Pen:
-    def __init__(self) -> None:
-        self.reset()
-
-    def reset(self) -> None:
-        self.fg = self.bg = None
-        self.bold = self.italic = self.underline = False
-
-    def apply(self, codes: str) -> None:
-        parts = [int(p or 0) for p in re.split(r"[;:]", codes or "0")]
-        while parts:
-            code = parts.pop(0)
-            if code in (38, 48):
-                kind = parts.pop(0)
-                colour = parts.pop(0) if kind == 5 else tuple(parts[:3])
-                if kind == 2:
-                    del parts[:3]
-                    if colour != SUGGESTION_MARK:
-                        raise SystemExit(f"a fixed colour {colour}: not a palette theme")
-                    colour = "suggestion"
-                elif colour > 15:
-                    raise SystemExit(f"256-colour {colour}: not a palette theme")
-                setattr(self, "fg" if code == 38 else "bg", colour)
-            elif code == 0:
-                self.reset()
-            elif code in (1, 3, 4):
-                setattr(self, {1: "bold", 3: "italic", 4: "underline"}[code], True)
-            elif code in (22, 23, 24):
-                setattr(self, {22: "bold", 23: "italic", 24: "underline"}[code], False)
-            elif code == 39:
-                self.fg = None
-            elif code == 49:
-                self.bg = None
-            elif 30 <= code <= 37 or 90 <= code <= 97:
-                self.fg = code - 30 if code < 90 else code - 82
-            elif 40 <= code <= 47 or 100 <= code <= 107:
-                self.bg = code - 40 if code < 100 else code - 92
-            else:
-                raise SystemExit(f"unhandled SGR {code}")
-
-    def style(self) -> str:
-        return "".join(mark for mark, on in
-                       (("b", self.bold), ("i", self.italic), ("u", self.underline)) if on)
+def terminal_faces() -> tuple[str, str]:
+    code = subprocess.run(["ghostty", "+show-face", "--cp=0x41"], capture_output=True, text=True).stdout
+    emoji = subprocess.run(["fc-match", "--format", "%{family[0]}", "emoji"],
+                           capture_output=True, text=True, check=True).stdout
+    return re.search(r"face “([^”]+)”", code)[1].split(" Regular")[0], emoji
 
 
-def cells_of(screen: str) -> list[list[tuple[str, object, object, str]]]:
-    pen = Pen()
-    rows = []
-    for line in screen.split("\n"):
-        cells = []
-        for index, piece in enumerate(SGR.split(line)):
-            if index % 2:
-                pen.apply(piece)
-            else:
-                piece = piece.replace(getpass.getuser(), USER)
-                cells.extend((ch, pen.fg, pen.bg, pen.style()) for ch in piece)
-        rows.append(cells)
-    return rows
-
-
-def faces_of(characters: set[str]) -> dict[str, str]:
-    faces = {}
-    for ch in sorted(characters):
-        said = subprocess.run(["ghostty", "+show-face", f"--cp=0x{ord(ch):x}"],
-                              capture_output=True, text=True).stdout
-        found = re.search(r"found in face “([^”]+)”", said)
-        if found:
-            faces[ch] = found[1].replace("\x00", "")
-    return faces
-
-
-def face_of(ch: str, faces: dict[str, str], code_face: str, emoji_face: str) -> tuple[str, str | None]:
-    face = faces.get(ch)
-    if face is None or face.startswith(code_face):
-        return "", None
-    if face.startswith(BUILT_IN):
-        return "", BUILT_IN
-    if face.startswith(emoji_face):
-        return "e", None
-    return "", face
-
-
-def width_of(ch: str) -> int:
-    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
-
-
-def runs_of(rows, cursor, faces, code_face, emoji_face):
-    lines = []
-    for y, cells in enumerate(rows):
-        runs = []
-        column = 0
-        for ch, fg, bg, style in cells:
-            mark, face = face_of(ch, faces, code_face, emoji_face)
-            at_cursor = (column, y) == cursor
-            column += width_of(ch)
-            run = [ch, fg, bg, style + mark + ("c" if at_cursor else "")] + ([face] if face else [])
-            joins = runs and runs[-1][1:] == run[1:] and "c" not in run[3]
-            if joins:
-                runs[-1][0] += ch
-            else:
-                runs.append(run)
-        if cursor == (column, y):
-            runs.append([" ", None, None, "c"])
-        lines.append(runs)
-    while lines and all(r[0].strip() == "" and r[2] is None and "c" not in r[3] for r in lines[-1]):
-        lines.pop()
-    while lines and all(r[0].strip() == "" and r[2] is None for r in lines[0]):
-        lines.pop(0)
-    return lines
-
-
-def built_in_characters(prompts) -> set[str]:
-    return {ch for prompt in prompts for line in prompt["lines"] for run in line
-            if run[4:] == [BUILT_IN] for ch in run[0]}
-
-
-def shipped_symbols() -> set[str]:
-    from fontTools.ttLib import TTFont
-    return set.intersection(*({chr(c) for c in TTFont(SYMBOLS.parent / f"{SYMBOLS.name}-{weight}.ttf").getBestCmap()}
-                              for weight in ("Regular", "Bold")))
-
-
-def last_prompt(lines) -> int:
-    texts = ["".join(run[0] for run in line) for line in lines]
-    typed_last = TYPED[-2][0]
-    after = max(i for i, text in enumerate(texts) if typed_last in text) + 1
-    while not texts[after].strip():
-        after += 1
-    return after
-
-
-def recorded(root: Path, home: Path, theme: str):
-    screen, cursor = screen_of(root, home, theme)
-    return theme, cells_of(screen), cursor
+def merged(shell: str, new: dict[str, dict]) -> dict:
+    kind = SHELLS[shell]
+    file = HERE / kind.file
+    kept = {p["id"]: p for p in json.loads(file.read_text())["prompts"]} if file.exists() else {}
+    kept |= new
+    if missing := [pick for pick in kind.picks if pick not in kept]:
+        raise SystemExit(f"never recorded for {shell}: {' '.join(missing)}")
+    return {"default": kind.default, "columns": screen.COLUMNS, "prompts": [kept[pick] for pick in kind.picks]}
 
 
 def main() -> None:
-    wanted = sys.argv[1:] or PICKS
-    unknown = [t for t in wanted if t not in PICKS]
-    if unknown:
-        raise SystemExit(f"not in PICKS: {' '.join(unknown)}")
-    kept = {p["id"]: p for p in json.loads(OUT.read_text())["prompts"]} if OUT.exists() else {}
-    code_face = subprocess.run(["ghostty", "+show-face", "--cp=0x41"], capture_output=True,
-                               text=True).stdout
-    code_face = re.search(r"face “([^”]+)”", code_face)[1].split(" Regular")[0]
-    emoji_face = subprocess.run(["fc-match", "--format", "%{family[0]}", "emoji"],
-                                capture_output=True, text=True, check=True).stdout
-    with tempfile.TemporaryDirectory(prefix="prompts-") as tmp:
-        root = Path(tmp)
-        home = demo_home(root)
+    chosen = asked_for(sys.argv[1:])
+    faces = terminal_faces()
+    with tempfile.TemporaryDirectory(prefix="prompts-", ignore_cleanup_errors=True) as tmp:
         with ThreadPoolExecutor(AT_ONCE) as pool:
-            screens = list(pool.map(lambda t: recorded(root, home, t), wanted))
-    characters = {ch for _, rows, _ in screens for row in rows for ch, *_ in row if ord(ch) > 127}
-    faces = faces_of(characters)
-    for theme, rows, cursor in screens:
-        lines = runs_of(rows, cursor, faces, code_face, emoji_face)
-        kept[theme] = {"id": theme, "lines": lines, "last": last_prompt(lines)}
-    missing = [t for t in PICKS if t not in kept]
-    if missing:
-        raise SystemExit(f"never recorded: {' '.join(missing)}")
-    prompts = [kept[t] for t in PICKS]
-    missing_glyphs = built_in_characters(prompts) - shipped_symbols()
-    if missing_glyphs:
-        raise SystemExit(f"{SYMBOLS} lack {''.join(sorted(missing_glyphs))}: make them again")
-    OUT.write_text(json.dumps({"default": DEFAULT, "columns": COLUMNS, "prompts": prompts},
-                              ensure_ascii=False, separators=(",", ":")) + "\n")
-    print(f"{OUT}: {len(prompts)} prompts")
+            screens = list(pool.map(lambda job: recorded(Path(tmp), *job), chosen))
+    fallback = screen.faces_of({ch for rows in screens for row in rows for ch, *_ in row if ord(ch) > 127})
+    new = {}
+    for (shell, prompt), rows in zip(chosen, screens):
+        lines = screen.runs_of(rows, fallback, *faces)
+        new.setdefault(shell, {})[prompt] = {"id": prompt, "lines": lines, "last": screen.last_prompt(lines)}
+    files = {shell: merged(shell, prompts) for shell, prompts in new.items()}
+    needed = screen.built_in_characters(p for file in files.values() for p in file["prompts"])
+    if lacking := needed - screen.shipped_symbols():
+        raise SystemExit(f"{screen.SYMBOLS} lack {''.join(sorted(lacking))}: make them again")
+    for shell, file in files.items():
+        out = HERE / SHELLS[shell].file
+        out.write_text(json.dumps(file, ensure_ascii=False, separators=(",", ":")) + "\n")
+        print(f"{out}: {len(new[shell])} recorded, {len(file['prompts'])} in all")
 
 
 if __name__ == "__main__":
-    shutil.which("tmux") or sys.exit("needs tmux")
     main()

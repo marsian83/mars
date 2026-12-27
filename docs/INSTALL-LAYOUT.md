@@ -27,6 +27,7 @@ Mars's programs and files through it (shell `${MARS_PREFIX:-/usr}`, Lua `mars_pr
 | `share/pipewire/`, `share/wireplumber/` | PipeWire and WirePlumber settings and scripts | `mars/.config`, `mars/.local/share/wireplumber` |
 | `share/uwsm/env-hyprland.d/50-mars` | the session's environment: `MARS_PREFIX`, PATH, toolkit settings. uwsm sources `uwsm/env-DESKTOP.d/*` from every XDG data and config folder, `/usr/share` first and `~/.config` last, so the person's own env files win | `uwsm/.config/uwsm/env.in` |
 | `share/mars/zsh/` | `zshrc` (loads `setup.zsh`, the shell's setup and Oh My Zsh, then `aliases.zsh`) and `user-zshrc`, the `~/.zshrc` mars-first-login makes | `zsh/` |
+| `share/mars/bash/` | `prompt.bash`, the bash prompts picked in Settings > Terminal, and `ghostty-prompt.conf`, which has Ghostty's bash load it | `bash/` |
 | `share/mars/{ghostty,foot}/` | the terminals' settings, which the account's config loads | `ghostty/.config/ghostty`, `foot/.config/foot` |
 | `share/mars/{btop,vscode,electron}/` | btop's, VS Code's and the flags files' defaults, copied into home once | `btop`, `vscode`, `electron` |
 | `SYSCONFDIR/xdg/gtk-{3,4}.0/settings.ini` | GTK's settings, under the person's own | `gtk/.config` |

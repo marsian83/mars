@@ -9,7 +9,7 @@ app's color file. The choice is per machine, in ~/.config/mars/settings.toml ([t
 accent; [wallpaper] file, else the scheme's default_wallpaper where the system ships it; [fonts] size; [fonts.text] and [fonts.code] id, family; [apps] follow_theme;
 [browser] follow_theme, translucent, sites; [browser.site] <site>;
 [accessibility] reduce_transparency;
-[terminal] prompt; [corners] each radius, level, websites),
+[terminal] prompt, suggest, colour; [corners] each radius, level, websites),
 written by the Settings app (or MARS_THEME_SETTINGS, the file of a choice the Settings app is
 trying before it is saved).
 
@@ -39,6 +39,7 @@ Template placeholders (in theme/templates/*):
   {{font_code}}   the chosen coding family (default GeistMono Nerd Font)
   {{zsh_prompt}}  the chosen Oh My Zsh theme, one of theme/prompts/prompts.json (an unknown
                   one, say dropped from that list, gives its default)
+  {{zsh_suggest}} on or off: [terminal] suggest; {{zsh_colour}} likewise for colour
   {{ENTER.ease}}  a mars-shell motion feel (ENTER, LEAVE, FADE...: ui/feels.json) as a
                   CSS linear() easing that traces its spring, overshoot included
   {{ENTER.ms}}    how long that spring takes to settle, with its unit (412ms)
@@ -257,6 +258,11 @@ def text_scale(settings: dict) -> float | None:
     return text_stop(fonts["size"]) or 1.0
 
 
+def zsh_switch(settings: dict, key: str) -> str:
+    """One of [terminal]'s zsh switches, on until it is turned off."""
+    return "off" if settings.get("terminal", {}).get(key) is False else "on"
+
+
 def zsh_prompt(settings: dict) -> str:
     offered = json.loads((THEME_SRC / "prompts/prompts.json").read_text())
     picked = settings.get("terminal", {}).get("prompt")
@@ -323,6 +329,8 @@ def chosen() -> dict:
         "text_scale": text_scale(settings),
         "qt_text_size": f"{QT_TEXT_SIZE * (text_scale(settings) or 1.0):g}",
         "zsh_prompt": zsh_prompt(settings),
+        "zsh_suggest": zsh_switch(settings, "suggest"),
+        "zsh_colour": zsh_switch(settings, "colour"),
         "corners": corners(settings),
         "sharp_websites": sharp_websites(settings),
         "base": base,
@@ -424,7 +432,8 @@ def spring_easing(response: float, damping: float, samples: int = 40) -> tuple[s
 def render(text: str, colors: dict[str, Color], name: str) -> str:
     feels = None
     choice = chosen()
-    named = {key: choice[key] for key in ("font_text", "font_code", "qt_text_size", "zsh_prompt")} | choice["corners"]
+    named_keys = ("font_text", "font_code", "qt_text_size", "zsh_prompt", "zsh_suggest", "zsh_colour")
+    named = {key: choice[key] for key in named_keys} | choice["corners"]
 
     def sub(m: re.Match) -> str:
         nonlocal feels

@@ -317,6 +317,8 @@ lay_out() {
   place zsh/.zshrc "$P/share/mars/zsh/setup.zsh"
   place zsh/.oh-my-zsh/custom/aliases.zsh "$P/share/mars/zsh/aliases.zsh"
   place zsh/user-zshrc "$P/share/mars/zsh/user-zshrc"
+  place bash/prompt.bash "$P/share/mars/bash/prompt.bash"
+  place bash/ghostty-prompt.conf "$P/share/mars/bash/ghostty-prompt.conf"
   place ghostty/.config/ghostty/config "$P/share/mars/ghostty/config"
   place foot/.config/foot/foot.ini "$P/share/mars/foot/foot.ini"
   place btop/.config/btop/btop.conf "$P/share/mars/btop/btop.conf"

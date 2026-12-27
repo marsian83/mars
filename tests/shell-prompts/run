@@ -1,0 +1,4 @@
+#!/bin/sh
+# tests/shell-prompts/run [unittest args]: the prompts Settings > Terminal offers, in real shells on a
+# made-up home. fish's are skipped without fish; FISH=PATH names one that isn't installed.
+cd "$(dirname "$0")" && exec python3 -I -B -m unittest discover -s . -p 'test_*.py' "$@"
