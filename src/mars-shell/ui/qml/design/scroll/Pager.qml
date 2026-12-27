@@ -35,6 +35,7 @@ Item {
     property real raw: 0
     property var samples: []
     property bool holding: false
+    property bool handLed: false
     property bool carrying: false
     property int switched: 0
     property string stroke: ""
@@ -77,6 +78,7 @@ Item {
     function hold(): void {
         offset.stop()
         holding = true
+        handLed = true
         switched = 0
         raw = offset.value * page
         samples = []
@@ -114,6 +116,7 @@ Item {
     function turn(by: int): void {
         if (holding)
             return
+        handLed = false
         let target = Math.max(-furthest, Math.min(furthest, (offset.running ? offset.target : 0) - by))
         while (target !== 0 && !beside(-Math.round(target)))
             target -= Math.sign(target)
@@ -190,6 +193,7 @@ Item {
 
     Spring {
         id: offset
+        essential: pager.handLed
         feel: Feels.page
         onValueChanged: pager.switchIfOver()
     }

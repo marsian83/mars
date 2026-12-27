@@ -80,6 +80,7 @@ Item {
 
     Spring {
         id: blend
+        essential: true
         feel: Tokens.wallpaperFeel
         onValueChanged: if (picture.fading && value >= 1) picture.swap()
     }

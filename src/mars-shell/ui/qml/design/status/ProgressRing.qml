@@ -18,7 +18,7 @@ Item {
 
     onCarryingChanged: if (carrying) fill.jump(Tokens.unit(progress))
 
-    Spring { id: fill; feel: Feels.glide; target: ring.carrying && !ring.finished ? Tokens.unit(ring.progress) : 1 }
+    Spring { id: fill; essential: true; feel: Feels.glide; target: ring.carrying && !ring.finished ? Tokens.unit(ring.progress) : 1 }
     Spring { id: drawn; feel: Feels.fade; target: ring.carrying && !ring.landed ? 1 : 0 }
     Spring { id: ticked; feel: Tokens.springy(Feels.snap); target: ring.landed ? 1 : 0 }
 

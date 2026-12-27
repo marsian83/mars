@@ -23,6 +23,7 @@ Item {
     Spring { id: at; feel: Feels.glide }
     Spring {
         id: glow
+        essential: true
         feel: Feels.glide
         target: edge.lit ? Tokens.dockEdgeLightAlpha : 0
     }

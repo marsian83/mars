@@ -22,7 +22,7 @@ Item {
         fill.jump(Tokens.unit(level))
     }
 
-    Spring { id: fill; feel: Feels.glide; target: Tokens.unit(ring.level) }
+    Spring { id: fill; essential: true; feel: Feels.glide; target: Tokens.unit(ring.level) }
 
     Arc {
         anchors.fill: parent

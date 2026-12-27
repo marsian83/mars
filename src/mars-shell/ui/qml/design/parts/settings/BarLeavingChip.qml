@@ -9,15 +9,16 @@ Item {
     required property point from
     required property point to
     readonly property real progress: exit.value
+    readonly property real travelled: Tokens.reducedMotion ? 0 : progress
 
     signal gone()
 
-    x: from.x + (to.x - from.x) * progress - width / 2
-    y: from.y + (to.y - from.y) * progress - height / 2
+    x: from.x + (to.x - from.x) * travelled - width / 2
+    y: from.y + (to.y - from.y) * travelled - height / 2
     width: chip.width
     height: chip.height
     opacity: 1 - progress
-    scale: 1 - (1 - Tokens.chipSmallest) * progress
+    scale: 1 - (1 - Tokens.chipSmallest) * travelled
 
     BarTrayChip {
         id: chip
@@ -27,6 +28,7 @@ Item {
     }
     Spring {
         id: exit
+        essential: true
         feel: Feels.leave
         Component.onCompleted: target = 1
         onSettled: leaving.gone()

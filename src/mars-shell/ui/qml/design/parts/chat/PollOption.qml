@@ -29,7 +29,7 @@ Item {
     onShareChanged: bar.target = share
     Component.onCompleted: bar.jump(share)
 
-    Spring { id: bar; feel: Feels.glide }
+    Spring { id: bar; essential: true; feel: Feels.glide }
 
     Tint {
         x: -option.padSide

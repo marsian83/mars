@@ -56,6 +56,7 @@ LayerSurface {
                     stretch.jump(0)
                 pushDir = s.push
                 stretch.speed += Tokens.osdStretchKick
+                content.pushedPastEnd()
             }
         }
         if (appearing) {
@@ -202,16 +203,17 @@ LayerSurface {
                 stretch.jump(0)
             pushDir = dir
             stretch.speed += Tokens.osdStretchKick * Math.min(1, Math.abs(dy))
+            content.pushedPastEnd()
         }
         setBar(Math.min(1, Math.max(0, value)))
         keep()
         return true
     }
 
-    Spring { id: bar; feel: Feels.glide }
-    Spring { id: stretch; feel: Feels.stretch }
-    Spring { id: mute; feel: Feels.glide }
-    Spring { id: fade; feel: Feels.glide; target: 1; value: 1 }
+    Spring { id: bar; essential: true; feel: Feels.glide }
+    Spring { id: stretch; essential: true; feel: Feels.stretch }
+    Spring { id: mute; essential: true; feel: Feels.glide }
+    Spring { id: fade; essential: true; feel: Feels.glide; target: 1; value: 1 }
     Spring { id: slash; feel: Feels.snap }
     Spring { id: pop; feel: Feels.pop }
     Spring { id: wobble; feel: Feels.wobble }
@@ -255,6 +257,7 @@ LayerSurface {
                 y: Math.round(osd.roomTop + (Tokens.osdHeight - height) / 2)
 
                 OsdContent {
+                    id: content
                     width: pill.width - 2
                     height: pill.height - 2
                     status: osd.st

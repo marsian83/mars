@@ -211,6 +211,7 @@ private:
     MARS_FEEL(reveal, "REVEAL")
     MARS_FEEL(thrown, "THROW")
     MARS_FEEL(slide, "SLIDE")
+    MARS_FEEL(rigid, "RIGID")
     MARS_FEEL(coast, "COAST")
     MARS_FEEL(breath, "BREATH")
 #undef MARS_FEEL

@@ -3,6 +3,7 @@
 #include <QQuickWindow>
 #include <algorithm>
 
+#include "motion.h"
 #include "springmath.h"
 
 using namespace Qt::StringLiterals;
@@ -153,7 +154,9 @@ void BarFaces::place(const std::vector<QRectF> &islands, qreal width, qreal heig
 
 bool BarFaces::advance(double dt)
 {
-    if (m_gliding)
+    if (m_gliding && Motion::reduced())
+        land();
+    else if (m_gliding)
         glideFaces(dt);
     const double groundBefore = m_ground.value;
     const bool fading =

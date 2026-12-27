@@ -253,6 +253,7 @@ turns islands on is placed against the boxes that shape lays out, never the ones
   on FADE; a new `glass` (the material's opacity being dragged) takes effect at once, as the
   panels' does. A move of the islands at rest (an item opening) is taken at once; during a
   glide it becomes the glide's new target.
+- With Reduce motion on a shape is in place on the next frame, and the ground still fades.
 
 ## App icons
 

@@ -21,7 +21,7 @@ Row {
     onPlayingChanged: art.setScale(playing ? 1 : Tokens.mediaArtPaused, true, Feels.glide)
     Component.onCompleted: settle()
 
-    Spring { id: lifted; feel: Feels.glide; target: header.playing ? 1 : 0 }
+    Spring { id: lifted; essential: true; feel: Feels.glide; target: header.playing ? 1 : 0 }
 
     Nudge {
         id: art

@@ -36,7 +36,7 @@ Item {
     readonly property real baselineAt: pad + digitHeight
     readonly property real melt: Math.sin(Math.PI * Math.min(1, Math.max(0, morph.value)))
     readonly property int cells: 5
-    readonly property real leadShift: lead.value * cellWidth
+    readonly property real leadShift: (Tokens.reducedMotion ? lead.target : lead.value) * cellWidth
 
     implicitWidth: Math.ceil(glyphs.width - leadShift)
     implicitHeight: glyphs.height
@@ -71,6 +71,7 @@ Item {
 
     Spring {
         id: morph
+        essential: true
         feel: Feels.melt
         value: 1
         target: 1
@@ -78,6 +79,7 @@ Item {
     }
     Spring {
         id: lead
+        essential: true
         feel: Feels.melt
         target: glassClock.cells - glassClock.time.length
     }

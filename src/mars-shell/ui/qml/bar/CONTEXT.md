@@ -123,6 +123,9 @@ registering panel anchors.
   neighbour holds the pill on that slot.
   When the fingers lift it goes to the active row of `hypr.bar`, never to where the swipe was
   heading.
+- With Reduce motion on the pill stays where it is and a second one fades in on the slot the swipe
+  heads for, as the page's progress says (`MarkHandover`). Let go, it finishes on `RIGID`, with the
+  windows. The active slot's width changes only once the workspace has.
 - The file jobs icon (`FileJobsModule`) exists only while `fileops.summary` counts a job or one is
   asking: a `RingedGlyph` with the overall fraction, orange while a job waits for an answer. Its
   panel is `panels/fileops/FileJobs`, which follows `fileops.jobs` only while in use.

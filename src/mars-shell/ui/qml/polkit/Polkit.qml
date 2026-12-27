@@ -254,9 +254,10 @@ Sheet {
     }
     onKeyPressed: event => key(event)
 
-    Shake { id: shake }
+    Shake { id: shake; around: sheet.face; corner: sheet.radius }
 
     Glass {
+        id: sheet
         transform: Translate { x: shake.offset }
 
         Column {

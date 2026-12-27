@@ -31,7 +31,7 @@ Item {
     height: pillHeight
     opacity: Tokens.unit(alpha)
 
-    Spring { id: hover; feel: Feels.glide }
+    Spring { id: hover; essential: true; feel: Feels.glide }
 
     TextMetrics { id: textMetrics; font: messageText.font; text: row.message ? row.message.text : "" }
     TextMetrics { id: chipMetrics; font: messageText.font; text: row.hasChip ? row.message.chip : "" }

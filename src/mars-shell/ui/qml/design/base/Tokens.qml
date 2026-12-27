@@ -1538,7 +1538,6 @@ QtObject {
         const share = Math.min(Math.abs(shown) / reach, mostShare)
         return Math.sign(shown) * (1 / (1 - share) - 1) * reach / elasticResist
     }
-
     function springy(feel: point): point {
         return reducedMotion ? Qt.point(feel.x, Math.max(feel.y, noOvershoot)) : feel
     }

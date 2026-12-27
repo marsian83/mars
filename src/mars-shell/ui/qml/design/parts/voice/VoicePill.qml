@@ -54,14 +54,14 @@ LayerSurface {
     Spring { id: width_; feel: Tokens.springy(Feels.enter); Component.onCompleted: jump(voicePill.wListen) }
     Envelope { id: voice; feel: Feels.syllable }
     Envelope { id: aura; feel: Feels.aura }
-    Spring { id: armed; feel: Feels.glide }
-    Spring { id: work; feel: Feels.glide }
+    Spring { id: armed; essential: true; feel: Feels.glide }
+    Spring { id: work; essential: true; feel: Feels.glide }
     Spring { id: stop; feel: Feels.glide }
     Spring { id: caption; feel: Feels.glide }
-    Spring { id: barsAlpha; feel: Feels.glide; Component.onCompleted: jump(1) }
-    Spring { id: textA; feel: Feels.glide }
+    Spring { id: barsAlpha; essential: true; feel: Feels.glide; Component.onCompleted: jump(1) }
+    Spring { id: textA; essential: true; feel: Feels.glide }
     Spring { id: check; feel: Tokens.springy(Feels.snap) }
-    Spring { id: glowS; feel: Feels.glide }
+    Spring { id: glowS; essential: true; feel: Feels.glide }
     Spring { id: shake; feel: Tokens.springy(Feels.wobble) }
     Spring { id: textW; feel: Tokens.springy(Feels.enter) }
     Spring { id: textX; feel: Feels.track }

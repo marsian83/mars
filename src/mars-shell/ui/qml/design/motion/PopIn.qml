@@ -21,9 +21,6 @@ QtObject {
         _queue = nudges
         _timer.stop()
         _growNext()
-        if (Tokens.reducedMotion)
-            while (_queue.length)
-                _growNext()
         if (_queue.length)
             _timer.start()
     }

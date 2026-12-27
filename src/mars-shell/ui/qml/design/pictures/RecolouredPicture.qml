@@ -51,11 +51,13 @@ Item {
     }
     Spring {
         id: darkening
+        essential: true
         feel: Tokens.wallpaperFeel
         target: picture.darken
     }
     Spring {
         id: blurring
+        essential: true
         feel: Tokens.wallpaperFeel
         target: picture.blur
     }

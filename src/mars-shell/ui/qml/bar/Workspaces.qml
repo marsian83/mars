@@ -70,6 +70,8 @@ Item {
         onRightChanged: strip.frame++
     }
 
+    MarkHandover { id: handover }
+
     function slotWidth(s: var, settled: bool): real {
         const sp = widenings[s.id]
         const wide = sp ? (settled ? sp.target : sp.value) : 0
@@ -137,8 +139,11 @@ Item {
         widenings = springs
         const resized = JSON.stringify(rows.map(labelled)) !== before
         list = fresh
+        const left = active
         const moved = act !== active
         active = act
+        if (moved && following && handover.fades)
+            handover.passed(left, act)
         if (moved)
             following = null
         if (following) {
@@ -184,6 +189,10 @@ Item {
             amount = 0
         }
         following = { toward: toward, amount: amount }
+        if (handover.fades) {
+            fadeToward(toward, amount)
+            return
+        }
         for (const s of list) {
             const sp = widenings[s.id]
             sp.feel = Feels.track
@@ -202,12 +211,25 @@ Item {
         if (!following)
             return
         following = null
+        handover.letGo()
+        markActive()
+    }
+
+    function markActive(): void {
         for (const s of list) {
             const sp = widenings[s.id]
             sp.feel = Feels.glide
             sp.target = s.id === active ? 1 : 0
         }
         aim(false)
+    }
+
+    function fadeToward(toward: string, amount: real): void {
+        markActive()
+        if (toward === active)
+            handover.letGo()
+        else
+            handover.follow(toward, amount)
     }
 
     Connections {
@@ -282,17 +304,37 @@ Item {
         }
     }
 
-    ShaderEffect {
-        anchors.fill: parent
-        visible: strip.active !== "" && strip.placed
+    component Mark: ShaderEffect {
+        property real leftEdge: 0
+        property real rightEdge: 0
         PixelSnap.active: visible
         property variant source: labelMask
-        property vector4d pill: Qt.vector4d(strip.cx + edges.left, Tokens.workspaceMargin,
-                                            strip.cx + edges.right, strip.height - Tokens.workspaceMargin)
+        property vector4d pill: Qt.vector4d(strip.cx + leftEdge, Tokens.workspaceMargin,
+                                            strip.cx + rightEdge, strip.height - Tokens.workspaceMargin)
         property size size: Qt.size(width, height)
         property color fill: Theme.fg
         property color ink: Theme.bg
         fragmentShader: "qrc:/shaders/pill.frag.qsb"
+    }
+
+    Mark {
+        anchors.fill: parent
+        visible: strip.active !== "" && strip.placed
+        opacity: 1 - handover.otherShare
+        leftEdge: edges.left
+        rightEdge: edges.right
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: handover.otherShare > 0
+        sourceComponent: Mark {
+            readonly property var slot: { strip.frame; return strip.rectOf(handover.other, false) }
+            visible: slot !== null
+            opacity: handover.otherShare
+            leftEdge: slot ? slot.x0 : 0
+            rightEdge: slot ? slot.x1 : 0
+        }
     }
 
     MouseArea {

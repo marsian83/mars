@@ -68,8 +68,8 @@ Item {
             Scale {
                 origin.x: nudge.width / 2
                 origin.y: nudge.height / 2
-                xScale: size.value
-                yScale: size.value
+                xScale: Tokens.reducedMotion ? 1 : size.value
+                yScale: Tokens.reducedMotion ? 1 : size.value
             },
             Rotation {
                 origin.x: nudge.width / 2

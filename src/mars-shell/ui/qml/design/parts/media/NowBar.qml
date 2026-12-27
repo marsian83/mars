@@ -16,7 +16,8 @@ Item {
     readonly property bool hasTrack: (now.title ?? "") !== "" && (now.status === "Playing" || now.status === "Paused")
     readonly property bool playing: now.status === "Playing"
     readonly property real length: now.length ?? 0
-    readonly property real t: open.value
+    readonly property real t: Tokens.reducedMotion ? Math.round(Tokens.unit(open.value)) : open.value
+    readonly property real passing: Tokens.reducedMotion ? Math.abs(2 * Tokens.unit(open.value) - 1) : 1
     readonly property real opened: Tokens.unit(t)
     readonly property real flipped: Tokens.unit(flip.value)
 
@@ -105,12 +106,13 @@ Item {
         flip.jump(0)
     }
 
-    Spring { id: open; feel: Tokens.springy(Feels.enter) }
-    Spring { id: flip; feel: Feels.glide }
+    Spring { id: open; essential: true; feel: Tokens.springy(Feels.enter) }
+    Spring { id: flip; essential: true; feel: Feels.glide }
 
     Item {
         anchors.fill: parent
         visible: bar.hasTrack
+        opacity: bar.passing
 
         MouseArea {
             anchors.fill: parent

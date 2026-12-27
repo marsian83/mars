@@ -17,6 +17,8 @@ Item {
     readonly property bool number: level && !!status.number
     readonly property real muteShare: Math.min(1, Math.max(0, muteValue))
 
+    function pushedPastEnd(): void { levelBar.pushedPastEnd() }
+
     opacity: Math.min(1, Math.max(0, fadeValue))
 
     OsdIcon {
@@ -32,6 +34,7 @@ Item {
         rotation: content.wobbleValue * 180 / Math.PI
     }
     LevelBar {
+        id: levelBar
         visible: content.level
         x: Tokens.osdBarStart
         width: content.width - (content.number ? Tokens.osdBarEnd : Tokens.osdTextEnd) - Tokens.osdBarStart

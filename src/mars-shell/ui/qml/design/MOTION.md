@@ -53,6 +53,8 @@ fling caught by the next scroll adds to the next one (velocity accumulation, 0.3
   `onMovementStarted` hears touchpad scrolls (which never move the Flickable on their own).
 - When a stroke ends, Qt rounds contentY to a whole pixel, so a coast stops only for an outside
   move of a pixel or more.
+- With Reduce motion on a coast slows four times as fast (e^(-8t)) and stops at an end without a
+  bounce.
 - Every later touchpad event is Elastic's, a zero one too: QtWayland rounds a slow stroke's delta
   to a pixelDelta of 0 but keeps its angleDelta, and Flickable reads that as a mouse wheel and
   starts a flick of its own, which moved the list under the fingers and cut the coast dead.
@@ -188,7 +190,8 @@ crossfades, as under reduced motion (`fades`).
 ## Shake and Settle
 
 - `Shake.kick` is the wobble's start speed: a card uses `shakeKick`, a line of text `shakeKickText`
-  (the card's kick throws a one-line input too far). Under reduced motion it has no overshoot.
+  (the card's kick throws a one-line input too far). With Reduce motion on
+  nothing shakes: a red edge comes and goes on what was refused (`around`, with its `corner`). The lock names none: its line says it.
 - `Settle` is a result landing in place: `play()` drops it `drop` px and dims it, then it rises on
   `GLIDE` and fades in on `FADE`; `rises: false` is a fade in from nothing (a Keypad's new keys).
 

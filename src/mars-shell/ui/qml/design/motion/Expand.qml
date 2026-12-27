@@ -170,6 +170,7 @@ Item {
 
     Spring {
         id: travel
+        essential: true
         feel: Feels.fit
         onSettled: expand.landed()
     }

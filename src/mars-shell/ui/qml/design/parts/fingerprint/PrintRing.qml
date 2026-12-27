@@ -63,16 +63,16 @@ Item {
     }
     Component.onCompleted: litLevel.jump(litShare)
 
-    Spring { id: litLevel; feel: Feels.glide }
+    Spring { id: litLevel; essential: true; feel: Feels.glide }
     Spring { id: litFade; feel: Feels.fade; target: ring.failed ? 0 : 1 }
     Spring { id: kick; feel: Tokens.springy(Feels.pop); target: 1 }
-    Spring { id: gone; feel: ring.complete ? Feels.leave : Feels.fade; target: ring.complete ? 1 : 0 }
+    Spring { id: gone; essential: true; feel: ring.complete ? Feels.leave : Feels.fade; target: ring.complete ? 1 : 0 }
     Spring { id: fullRing; feel: Feels.fade; target: ring.complete ? 1 : 0 }
     Spring { id: check; feel: Tokens.springy(Feels.pop); target: Tokens.printCheckFrom }
     Spring { id: checkAlpha; feel: Feels.fade; target: ring.complete ? 1 : 0 }
     Spring { id: sink; feel: Feels.press; target: ring.reading && !ring.complete ? Tokens.markReadingScale : 1 }
     Spring { id: ridges; feel: Feels.fade; target: ring.reading && !ring.complete ? Tokens.markRestAlpha : Tokens.ridgeAlpha }
-    Shake { id: shake }
+    Shake { id: shake; around: face; corner: ring.size / 2 }
 
     Item {
         id: face

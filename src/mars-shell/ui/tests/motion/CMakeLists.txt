@@ -13,7 +13,9 @@ qt_add_executable(mars-motion-check motioncheck.cpp
     ${motion}/motion.h ${motion}/motion.cpp
     ${motion}/spring.h ${motion}/spring.cpp
     ${motion}/frameclock.cpp ${motion}/frameticker.cpp ${motion}/feels.cpp
-    ${motion}/springmath.cpp)
+    ${motion}/springmath.cpp
+    ${ui}/src/design/coast.h ${ui}/src/design/coast.cpp
+    ${ui}/src/design/barfaces.h ${ui}/src/design/barfaces.cpp)
 set_source_files_properties(Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(mars-motion-check
     URI Mars
@@ -22,6 +24,6 @@ qt_add_qml_module(mars-motion-check
     QML_FILES Tokens.qml
 )
 qt_add_resources(mars-motion-check "feels" PREFIX "/" BASE ${ui} FILES ${ui}/feels.json)
-target_include_directories(mars-motion-check PRIVATE ${ui}/src ${motion})
+target_include_directories(mars-motion-check PRIVATE ${ui}/src ${motion} ${ui}/src/design)
 target_compile_definitions(mars-motion-check PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(mars-motion-check PRIVATE Qt6::Core Qt6::Qml Qt6::Quick Qt6::Test)

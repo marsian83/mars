@@ -15,6 +15,7 @@ Item {
 
     Spring {
         id: lift
+        essential: true
         feel: Feels.drift
         onValueChanged: if (value >= rise.distance - 0.5 && target === rise.distance) rise.risen()
     }
@@ -23,7 +24,7 @@ Item {
     Item {
         id: holder
         readonly property real way: Math.min(1, lift.value / rise.distance)
-        y: -lift.value
+        y: Tokens.reducedMotion ? 0 : -lift.value
         opacity: way < rise.fadesFrom ? 1 : Math.max(0, (1 - way) / (1 - rise.fadesFrom))
     }
 }

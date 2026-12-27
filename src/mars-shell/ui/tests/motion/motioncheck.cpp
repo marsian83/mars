@@ -1,11 +1,13 @@
-#include <QQuickItem>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTest>
 #include <algorithm>
 #include <memory>
 
+#include "design/barfaces.h"
+#include "design/coast.h"
 #include "motion/motion.h"
 #include "motion/spring.h"
 
@@ -208,6 +210,39 @@ private Q_SLOTS:
         runToTheEnd(*spring);
         QCOMPARE(spring->value(), 1);
         QCOMPARE(settled.count(), 1);
+    }
+
+    void aCoastGoesAQuarterAsFar()
+    {
+        const auto shareOfSpeed = [this](bool reduced) {
+            Motion::instance()->setReduced(reduced);
+            Coast coast(m_window->contentItem());
+            coast.follow(kFarAway);
+            QTest::qSleep(5);
+            coast.release(0);
+            return coast.rest() / coast.speed();
+        };
+        const double off = shareOfSpeed(false);
+        QCOMPARE(shareOfSpeed(true), off / 4);
+    }
+
+    void theBarTakesItsShapeAtOnceAndItsGroundFades()
+    {
+        Motion::instance()->setReduced(true);
+        BarFaces bar(m_window->contentItem());
+        const std::vector<QRectF> islands{QRectF(0, 0, 100, 30), QRectF(300, 0, 100, 30)};
+        bar.setCorner(12);
+        bar.setInset(8);
+        bar.setSolid(false);
+        bar.setGlass(0.4);
+        bar.setShape(QStringLiteral("full"));
+        bar.place(islands, 400, 30);
+        bar.setShape(QStringLiteral("floating"));
+        bar.setSolid(true);
+        bar.place(islands, 400, 30);
+        bar.advance(kFrame);
+        QCOMPARE(bar.data(bar.index(0), bar.roleNames().key("shownX")).toDouble(), 8);
+        QVERIFY(bar.ground() > 0.4 && bar.ground() < 1);
     }
 
     void theWindowsOwnFramesLandIt()

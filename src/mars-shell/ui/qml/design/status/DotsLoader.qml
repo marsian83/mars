@@ -50,7 +50,7 @@ Item {
     Spring { id: h1; feel: Tokens.springy(Feels.pop) }
     Spring { id: h2; feel: Tokens.springy(Feels.pop) }
     Spring { id: spread; feel: Feels.glide; target: 1 }
-    Spring { id: mark; feel: Feels.glide; target: 0; onValueChanged: canvas.requestPaint() }
+    Spring { id: mark; essential: true; feel: Feels.glide; target: 0; onValueChanged: canvas.requestPaint() }
     Spring { id: pop; feel: Tokens.springy(Feels.pop); target: 1 }
 
     FrameTicker {

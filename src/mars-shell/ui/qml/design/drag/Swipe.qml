@@ -114,6 +114,7 @@ Item {
 
     Spring {
         id: slide
+        essential: true
         feel: Tokens.springy(Feels.stretch)
         onValueChanged: {
             if (swipe.going && Math.abs(value) >= swipe.width && running) {

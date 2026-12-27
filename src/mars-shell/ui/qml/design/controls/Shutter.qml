@@ -23,7 +23,7 @@ Nudge {
     implicitWidth: Tokens.shutter
     implicitHeight: Tokens.shutter
 
-    Spring { id: stopping; feel: Feels.snap; target: shutter.recording ? 1 : 0 }
+    Spring { id: stopping; essential: true; feel: Feels.snap; target: shutter.recording ? 1 : 0 }
 
     RoundedBox {
         anchors.fill: parent

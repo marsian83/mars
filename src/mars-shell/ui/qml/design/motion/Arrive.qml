@@ -14,7 +14,7 @@ Item {
     readonly property real share: room.target > 0 ? Math.max(0, room.value / room.target) : 0
 
     implicitWidth: holder.childrenRect.width
-    implicitHeight: arrived ? natural : Math.max(0, Math.round(room.value))
+    implicitHeight: arrived || Tokens.reducedMotion ? natural : Math.max(0, Math.round(room.value))
     enabled: arrived
 
     onNaturalChanged: if (!arrived) room.target = natural
@@ -22,7 +22,7 @@ Item {
 
     Spring {
         id: room
-        feel: Tokens.springy(Feels.arrive)
+        feel: Tokens.reducedMotion ? Feels.fade : Tokens.springy(Feels.arrive)
         onSettled: arrive.arrived = true
     }
     property CardFollows follows: CardFollows { item: arrive; moving: room.running }

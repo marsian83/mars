@@ -144,7 +144,7 @@ Item {
         offset.target = 0
     }
 
-    Spring { id: offset; feel: Feels.glide }
+    Spring { id: offset; essential: true; feel: Feels.glide }
     Timer { id: silence; interval: elastic.letGoMs; onTriggered: elastic.lift() }
     Coast {
         id: coast

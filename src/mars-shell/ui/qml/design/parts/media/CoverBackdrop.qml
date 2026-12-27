@@ -45,11 +45,13 @@ Item {
     Spring { id: rate; feel: Feels.drift; target: backdrop.flowing ? 1 : 0 }
     Spring {
         id: firstAlpha
+        essential: true
         feel: Feels.drift
         onSettled: if (backdrop.frontIsFirst && value >= 1) secondAlpha.jump(0)
     }
     Spring {
         id: secondAlpha
+        essential: true
         feel: Feels.drift
         onSettled: if (!backdrop.frontIsFirst && value >= 1) firstAlpha.jump(0)
     }

@@ -11,7 +11,7 @@ Item {
     property bool faded: false
     property bool inert: false
     property bool pops: false
-    readonly property real arrival: pops ? Tokens.chipSmallest + (1 - Tokens.chipSmallest) * Math.max(0, pop.value) : 1
+    readonly property real arrival: pops && !Tokens.reducedMotion ? Tokens.chipSmallest + (1 - Tokens.chipSmallest) * Math.max(0, pop.value) : 1
     readonly property bool hovered: hand.containsMouse
     readonly property bool dragging: hand.pressed
 
@@ -36,6 +36,7 @@ Item {
     Spring { id: lift; feel: Feels.press; target: tile.lifted ? 1 : 0 }
     Spring {
         id: pop
+        essential: true
         feel: Tokens.springy(Feels.arrive)
         Component.onCompleted: if (tile.pops) target = 1
         onSettled: if (tile.pops) tile.popped()

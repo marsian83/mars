@@ -12,7 +12,7 @@ Column {
 
     spacing: barGap
 
-    Spring { id: fill; feel: Feels.glide; target: Tokens.unit(share.level) }
+    Spring { id: fill; essential: true; feel: Feels.glide; target: Tokens.unit(share.level) }
 
     Item {
         width: share.width

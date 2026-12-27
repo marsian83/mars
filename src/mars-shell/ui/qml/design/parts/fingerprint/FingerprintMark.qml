@@ -35,7 +35,7 @@ Item {
     Spring { id: alpha; feel: Feels.fade; target: mark.restingAlpha }
     Spring { id: grow; feel: mark.scaleFeel; target: mark.restingScale }
     Spring { id: pop; feel: Tokens.springy(Feels.pop); target: 1 }
-    Shake { id: shake }
+    Shake { id: shake; around: mark; corner: mark.size / 2 }
 
     FingerprintPrint {
         id: drawing

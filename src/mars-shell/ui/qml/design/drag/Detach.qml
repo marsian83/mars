@@ -21,7 +21,7 @@ QtObject {
     property point dockedOrigin
     property point glideAlong
     readonly property real dockedTop: Tokens.barReach + Tokens.gap
-    readonly property point glideFeel: Tokens.springy(Feels.thrown)
+    readonly property point glideFeel: Tokens.reducedMotion ? Feels.rigid : Feels.thrown
 
     function begin(sx: real, sy: real): void {
         catchGlide()
@@ -192,6 +192,7 @@ QtObject {
 
         Spring {
             id: glide
+            essential: true
             feel: detach.glideFeel
             onValueChanged: {
                 if (!detach.floating || detach.dragging)

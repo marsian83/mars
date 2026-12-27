@@ -25,7 +25,7 @@ Item {
     Spring { id: across; feel: Feels.glide; target: pane.place.width }
     Spring { id: down; feel: Feels.glide; target: pane.place.height }
     Spring { id: rounding; feel: Feels.glide; target: pane.corner }
-    Spring { id: groundSpring; feel: Feels.glide; target: pane.groundTarget }
+    Spring { id: groundSpring; essential: true; feel: Feels.glide; target: pane.groundTarget }
     Spring { id: appear; feel: Feels.fade; target: pane.shown ? 1 : 0 }
 
     GlassPane {

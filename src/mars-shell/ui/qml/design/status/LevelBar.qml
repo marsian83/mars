@@ -8,12 +8,34 @@ Item {
     property int steps: 0
     property real fillAlpha: 1
     property color color: Theme.fg
+    property Flash lit: null
     implicitHeight: thick
+
+    function pushedPastEnd(): void {
+        if (!Tokens.reducedMotion)
+            return
+        if (lit)
+            lit.again()
+        else
+            lit = lightMaker.createObject(bar) as Flash
+    }
 
     readonly property real _gap: 4
     readonly property int _n: Math.max(1, steps)
     readonly property real _seg: steps > 0 ? (width - _gap * (steps - 1)) / steps : width
     readonly property real _v: Math.min(1, Math.max(0, value))
+
+    Component {
+        id: lightMaker
+        Flash {
+            anchors.verticalCenter: parent.verticalCenter
+            width: bar.width
+            height: bar.thick
+            radius: height / 2
+            color: Theme.accent
+            holdMs: 0
+        }
+    }
 
     Repeater {
         model: bar._n

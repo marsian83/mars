@@ -41,6 +41,7 @@ Item {
     }
     Spring {
         id: light
+        essential: true
         feel: Feels.glide
         target: dockIcon.removing ? Tokens.dockRemovingAlpha : dockIcon.otherPointed ? Tokens.dockUnpointedAlpha : 1
     }

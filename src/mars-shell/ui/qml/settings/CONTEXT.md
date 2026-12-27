@@ -315,7 +315,7 @@ disabled. `savedScene` is the "Saved" side, clipped at the divider. `WallpaperPi
   carry stops short of every mark, the middle one parks at each, and the farthest turns the last
   edge into a corner. Each throw starts in a fresh window (Loader) behind the veil; the window
   moves on `THROW` seeded with the throw's speed (`DemoWindow.fling`) and grows by `demoLift`
-  while held, as the plugin lifts it. Reduced motion takes the overshoot out of both.
+  while held, as the plugin lifts it. With Reduce motion on neither passes its place.
 
 ## Lock & Sleep, Fingerprint, Users, Firewall, Secure Boot
 

@@ -12,5 +12,5 @@ LevelBar {
 
     Component.onCompleted: fill.jump(Tokens.unit(progress))
 
-    Spring { id: fill; feel: Feels.glide; target: Tokens.unit(line.progress) }
+    Spring { id: fill; essential: true; feel: Feels.glide; target: Tokens.unit(line.progress) }
 }

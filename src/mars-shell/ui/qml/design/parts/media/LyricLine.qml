@@ -32,11 +32,12 @@ Item {
 
     Spring {
         id: alphaSpring
+        essential: true
         feel: Feels.glide
         target: line.current ? 1 : line.past ? line.pastAlpha : line.upcomingAlpha
         Component.onCompleted: jump(target)
     }
-    Spring { id: litSpring; feel: Feels.glide; target: 0 }
+    Spring { id: litSpring; essential: true; feel: Feels.glide; target: 0 }
 
     TextMetrics { id: space; font: line.lyricFont; text: " " }
 

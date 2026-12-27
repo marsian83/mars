@@ -16,7 +16,7 @@ Item {
     readonly property real leading: startsAt + spacing * share * Math.min(1, itemsBefore)
     readonly property real trailing: leading + share * across.value
 
-    x: leading - (1 - share) * across.value / 2
+    x: leading - (Tokens.reducedMotion ? 0 : (1 - share) * across.value / 2)
     width: natural
     height: holder.childrenRect.height
     transformOrigin: Item.TopLeft

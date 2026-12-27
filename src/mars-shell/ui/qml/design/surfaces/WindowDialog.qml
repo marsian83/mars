@@ -81,7 +81,7 @@ FocusScope {
         }
     }
 
-    Shake { id: shaker }
+    Shake { id: shaker; around: glass.face; corner: glass.radius }
 
     Presence {
         id: presence

@@ -51,7 +51,7 @@ FocusScope {
         matrixResult.settle()
     }
 
-    Shake { id: shake; kick: Tokens.shakeKickText }
+    Shake { id: shake; kick: Tokens.shakeKickText; around: line; corner: Tokens.small }
 
     ShortNumber {
         id: shortLead

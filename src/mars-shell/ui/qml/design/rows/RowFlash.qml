@@ -7,8 +7,6 @@ RoundedBox {
     property real level: 0
 
     function play(): void {
-        if (Tokens.reducedMotion)
-            return
         level = Tokens.flashWash
         hold.restart()
     }

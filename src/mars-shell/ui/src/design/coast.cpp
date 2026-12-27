@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <cmath>
 
+#include "motion.h"
+
 namespace {
 
 constexpr double kContentPerFingerPixel = 2.5;
 constexpr double kFrictionPerSecond = 2.0;
+constexpr double kReducedFrictionPerSecond = 8.0;
 constexpr double kRestSpeedPixelsPerSecond = 0.1;
 constexpr double kSpeedWindowSeconds = 0.150;
 constexpr double kBoostFloor = 0.33;
@@ -46,6 +49,7 @@ void Coast::release(double from)
     m_from = m_value = from;
     m_launchSpeed = m_speed = launch;
     m_elapsed = 0;
+    m_friction = Motion::reduced() ? kReducedFrictionPerSecond : kFrictionPerSecond;
     QQuickWindow *window = windowOf(this);
     if (!window || !window->isVisible()) {
         finish();
@@ -61,7 +65,7 @@ void Coast::release(double from)
 
 double Coast::rest() const
 {
-    return m_from + m_launchSpeed / kFrictionPerSecond;
+    return m_from + m_launchSpeed / m_friction;
 }
 
 void Coast::shift(double by)
@@ -123,8 +127,8 @@ double Coast::boosted(double speed) const
 bool Coast::advance(double dt)
 {
     m_elapsed += dt;
-    const double left = std::exp(-kFrictionPerSecond * m_elapsed);
-    m_value = m_from + m_launchSpeed / kFrictionPerSecond * (1 - left);
+    const double left = std::exp(-m_friction * m_elapsed);
+    m_value = m_from + m_launchSpeed / m_friction * (1 - left);
     m_speed = m_launchSpeed * left;
     Q_EMIT valueChanged();
     if (!m_running)

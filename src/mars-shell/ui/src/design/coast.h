@@ -49,7 +49,7 @@ private:
     void halt(double keptSpeed);
 
     std::vector<Stroke> m_strokes;
-    double m_from = 0, m_launchSpeed = 0, m_elapsed = 0;
+    double m_from = 0, m_launchSpeed = 0, m_elapsed = 0, m_friction = 0;
     double m_value = 0, m_speed = 0, m_caughtSpeed = 0;
     bool m_running = false;
     QPointer<FrameClock> m_clock;
