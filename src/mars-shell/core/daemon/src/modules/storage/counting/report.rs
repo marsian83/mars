@@ -3,9 +3,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::fitted::Fit;
-use super::rows::Row;
+use super::games::{SAVES, STEAM};
+use super::rows::{Kind, Row};
 
 const MOST_ITEMS: usize = 8;
+const MOST_ITEMS_TO_LOOK_AT: usize = 100;
+const MOST_NAMES: usize = 3;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in super::super) struct Space {
@@ -22,6 +25,7 @@ pub(in super::super) struct RowCount {
     pub(in super::super) safe_bytes: u64,
     pub(in super::super) used_by: Vec<String>,
     pub(in super::super) items: usize,
+    pub(in super::super) names: Vec<String>,
     pub(in super::super) is_counted: bool,
 }
 
@@ -43,6 +47,7 @@ pub(in super::super) struct Count {
     pub(in super::super) space: Space,
     pub(in super::super) rows: Vec<RowCount>,
     pub(in super::super) inside: BTreeMap<String, Vec<Item>>,
+    pub(in super::super) folders: BTreeMap<String, String>,
     pub(in super::super) is_done: bool,
     pub(in super::super) may_free_less: bool,
 }
@@ -118,22 +123,31 @@ impl Report {
         let mut inside = BTreeMap::new();
         for (row, sums) in self.rows {
             let fitted = |bytes| fit.fitted(row, bytes);
+            let items = sums
+                .items
+                .values()
+                .filter(|item| is_one_of_its_things(item));
+            let items = items.count();
+            let biggest = biggest(
+                row,
+                sums.items.into_values().map(|item| Item {
+                    bytes: if item.on_another_drive {
+                        item.bytes
+                    } else {
+                        fitted(item.bytes)
+                    },
+                    ..item
+                }),
+            );
             rows.push(RowCount {
                 id: row.id().to_string(),
                 bytes: fitted(sums.bytes),
                 safe_bytes: fitted(sums.safe),
                 used_by: sums.used_by,
-                items: sums.items.len(),
+                items,
+                names: names(row, &biggest),
                 is_counted: sums.is_counted || is_done,
             });
-            let biggest = biggest(sums.items.into_values().map(|item| Item {
-                bytes: if item.on_another_drive {
-                    item.bytes
-                } else {
-                    fitted(item.bytes)
-                },
-                ..item
-            }));
             if !biggest.is_empty() {
                 inside.insert(row.id().to_string(), biggest);
             }
@@ -149,7 +163,7 @@ impl Report {
             rows,
             inside,
             is_done,
-            may_free_less: false,
+            ..Count::default()
         }
     }
 }
@@ -162,11 +176,32 @@ pub(super) fn item_id(row: Row, item: &str) -> String {
     }
 }
 
-fn biggest(items: impl Iterator<Item = Item>) -> Vec<Item> {
+fn biggest(row: Row, items: impl Iterator<Item = Item>) -> Vec<Item> {
+    let most = if row.kind() == Kind::Look {
+        MOST_ITEMS_TO_LOOK_AT
+    } else {
+        MOST_ITEMS
+    };
     let mut items: Vec<Item> = items.filter(|item| item.bytes > 0).collect();
     items.sort_by(|one, other| other.bytes.cmp(&one.bytes).then(one.id.cmp(&other.id)));
-    items.truncate(MOST_ITEMS);
+    items.truncate(most);
     items
+}
+
+fn is_one_of_its_things(item: &Item) -> bool {
+    item.bytes > 0 && !item.on_another_drive && ![SAVES, STEAM].contains(&item.id.as_str())
+}
+
+fn names(row: Row, biggest: &[Item]) -> Vec<String> {
+    let says_them = matches!(
+        row,
+        Row::ProjectDownloads | Row::CodingTools | Row::AiModels
+    );
+    let names = biggest.iter().filter(|_| says_them);
+    names
+        .take(MOST_NAMES)
+        .map(|item| item.name.clone())
+        .collect()
 }
 
 #[cfg(test)]

@@ -24,7 +24,7 @@ pub(super) fn old_builds(
     if builds.is_empty() {
         return Vec::new();
     }
-    let relied_on = ReliedOn::read(layout);
+    let relied_on = ReliedOn::read(layout, disk);
     builds.retain(|build| !relied_on.some_program_is_in(&build.project.folder.path()));
     let asked: Vec<_> = builds
         .iter()

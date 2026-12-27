@@ -12,6 +12,17 @@ use super::slots::Slot;
 
 pub(super) const UNTOUCHED_SECONDS: i64 = 30 * 24 * 60 * 60;
 const TAG_FILE: &CStr = c"CACHEDIR.TAG";
+const A_SEARCH_TAKES: i64 = 60 * 60;
+const A_WEEKLY_PROGRAM_RAN_AGAIN: i64 = 8 * 24 * 60 * 60;
+const NEVER_READ_TO_RUN: [&[u8]; 7] = [
+    b".md",
+    b".mdx",
+    b".o",
+    b".pyi",
+    b".rlib",
+    b".rmeta",
+    b".timestamp",
+];
 const TAG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 const NODE_LOCKS: [&CStr; 6] = [
     c"package-lock.json",
@@ -206,12 +217,33 @@ fn holds_the_tag(folder: BorrowedFd<'_>) -> bool {
 #[derive(Debug, Default)]
 pub(super) struct Contents {
     changed: AtomicI64,
+    read: AtomicI64,
+    searched: AtomicI64,
     may_hold_work: AtomicBool,
 }
 
 impl Contents {
     pub(super) fn touched(&self, at: i64) {
         self.changed.fetch_max(at, Ordering::Relaxed);
+    }
+
+    pub(super) fn was_read(&self, name: &CStr, at: i64) {
+        let is_for_people_or_compilers = NEVER_READ_TO_RUN
+            .iter()
+            .any(|end| name.to_bytes().ends_with(end));
+        if is_for_people_or_compilers {
+            self.searched.fetch_max(at, Ordering::Relaxed);
+        } else if name != TAG_FILE {
+            self.read.fetch_max(at, Ordering::Relaxed);
+        }
+    }
+
+    fn may_have_been_run_lately(&self, now: i64) -> bool {
+        let read = self.read.load(Ordering::Relaxed);
+        let searched = self.searched.load(Ordering::Relaxed);
+        let was_read_by_more_than_a_search = read > searched + A_SEARCH_TAKES;
+        let a_search_hides_it = now - searched < A_WEEKLY_PROGRAM_RAN_AGAIN;
+        now - read <= UNTOUCHED_SECONDS && (was_read_by_more_than_a_search || a_search_hides_it)
     }
 
     pub(super) fn may_hold_work(&self) {
@@ -221,6 +253,7 @@ impl Contents {
     #[must_use]
     pub(super) fn are_only_old_output(&self, now: i64) -> bool {
         !self.may_hold_work.load(Ordering::Relaxed)
+            && !self.may_have_been_run_lately(now)
             && now - self.changed.load(Ordering::Relaxed) > UNTOUCHED_SECONDS
     }
 }
@@ -231,4 +264,28 @@ pub(super) struct Build {
     pub(super) project: Arc<Project>,
     pub(super) contents: Arc<Contents>,
     pub(super) slot: Arc<Slot>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: i64 = 24 * 60 * 60;
+
+    #[test]
+    fn a_program_that_was_run_keeps_its_build_and_a_search_does_not() {
+        let old_after = |reads: &[(&CStr, i64)]| {
+            let contents = Contents::default();
+            for (name, days_ago) in reads {
+                contents.was_read(name, (1000 - days_ago) * DAY);
+            }
+            contents.are_only_old_output(1000 * DAY)
+        };
+        assert!(old_after(&[(c"app", 31), (c"notes.md", 31)]));
+        assert!(!old_after(&[(c"app", 26)]));
+        assert!(old_after(&[(c"app", 9), (c"notes.md", 9)]));
+        assert!(!old_after(&[(c"app", 3), (c"notes.md", 20)]));
+        assert!(!old_after(&[(c"app", 7), (c"notes.md", 7)]));
+        assert!(old_after(&[(TAG_FILE, 0)]));
+    }
 }

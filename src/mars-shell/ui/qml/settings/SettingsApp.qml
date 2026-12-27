@@ -47,6 +47,7 @@ AppWindow {
         { key: "firewall", name: "Firewall", glyph: Tokens.glyphFirewall, heading: "Security", page: firewallPage },
         { key: "secureboot", name: "Secure Boot", glyph: Tokens.glyphSecureBoot, heading: "Security", needs: "secureboot", page: secureBootPage },
         { key: "activity", name: "Activity", glyph: Tokens.glyphActivity, heading: "System", page: activityPage },
+        { key: "storage", name: "Storage", glyph: Tokens.glyphStorage, heading: "System", page: storagePage },
         { key: "region", name: "Date & Language", glyph: Tokens.glyphEarth, heading: "System", page: regionPage },
         { key: "extensions", name: "Extensions", glyph: Tokens.glyphExtensions, heading: "System", page: extensionsPage },
         { key: "game", name: "Play", glyph: Tokens.glyphGame, heading: "System", page: gamePage },
@@ -211,6 +212,11 @@ AppWindow {
     Component {
         id: activityPage
         ActivityPage {}
+    }
+
+    Component {
+        id: storagePage
+        StoragePage {}
     }
 
     Component {

@@ -42,6 +42,14 @@ fn file() -> PathBuf {
     xdg::state().join(FILE)
 }
 
+fn with_builds_in_projects(rows: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
+    let mut rows = rows.clone();
+    if let Some(builds) = rows.remove(Row::OldBuilds.id()) {
+        *rows.entry(Row::Projects.id().to_string()).or_default() += builds;
+    }
+    rows
+}
+
 impl LastCounts {
     #[must_use]
     pub(super) fn read() -> LastCounts {
@@ -88,12 +96,12 @@ impl LastCounts {
         let then = before
             .iter()
             .find(|then| now.used.saturating_sub(then.used) >= big)?;
-        let mut rows: Vec<(String, u64)> = now
-            .rows
+        let before_that = with_builds_in_projects(&then.rows);
+        let mut rows: Vec<(String, u64)> = with_builds_in_projects(&now.rows)
             .iter()
             .filter(|(id, _)| *id != Row::Rest.id())
             .filter_map(|(id, bytes)| {
-                let grown = bytes.saturating_sub(then.rows.get(id).copied().unwrap_or_default());
+                let grown = bytes.saturating_sub(before_that.get(id).copied().unwrap_or_default());
                 (grown >= SMALLEST_GROWTH).then(|| (id.clone(), grown))
             })
             .collect();
@@ -140,6 +148,37 @@ mod tests {
         let growth = more.growth(1000 * GB).unwrap();
         assert_eq!((growth.bytes, growth.since), (8 * GB, 2 * DAY));
         assert_eq!(growth.rows, [("videos".to_string(), 8 * GB)]);
+    }
+
+    #[test]
+    fn builds_that_became_old_are_no_growth() {
+        let saved = |at: i64, used: u64, rows: [(Row, u64); 3]| Saved {
+            at,
+            used: used * GB,
+            rows: rows
+                .map(|(row, size)| (row.id().to_string(), size * GB))
+                .into(),
+        };
+        let counts = LastCounts {
+            newest_first: vec![
+                saved(
+                    DAY,
+                    106,
+                    [(Row::Projects, 10), (Row::OldBuilds, 42), (Row::Videos, 6)],
+                ),
+                saved(
+                    0,
+                    100,
+                    [(Row::Projects, 50), (Row::OldBuilds, 0), (Row::Videos, 2)],
+                ),
+            ],
+        };
+        let rows = counts.growth(500 * GB).unwrap().rows;
+        let grown = [(Row::Videos, 4), (Row::Projects, 2)];
+        assert_eq!(
+            rows,
+            grown.map(|(row, size)| (row.id().to_string(), size * GB))
+        );
     }
 
     #[test]

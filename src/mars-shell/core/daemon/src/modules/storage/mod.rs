@@ -1,5 +1,6 @@
 mod counting;
 mod disks;
+mod drive;
 mod last_counts;
 mod page;
 mod private_file;
@@ -19,6 +20,7 @@ use warnings::Warnings;
 
 const TOPIC_OPEN: &str = "topic.open";
 const TOPIC_CLOSE: &str = "topic.close";
+const COUNT: &str = "storage.count";
 const LOOK: &str = "storage.look";
 const NOTE_CLOSED: &str = "storage.note_closed";
 
@@ -41,6 +43,7 @@ impl Module for Storage {
     fn topics(&self) -> Vec<(String, Kind)> {
         vec![
             (page::DISK.to_string(), Kind::State),
+            (drive::DRIVE.to_string(), Kind::State),
             (page::ROW_LIST.to_string(), Kind::List),
             (format!("{}/*", page::INSIDE), Kind::List),
         ]
@@ -55,14 +58,25 @@ impl Module for Storage {
         Box::pin(async move {
             let mut warnings = Warnings::remembered(ctx.clone()).await?;
             let mut page = Page::new(ctx.clone());
-            let mut followed = ctx
-                .hub
-                .subscribed(page::DISK)
-                .expect("the module declares its topic before it runs");
+            let watched = |topic| {
+                let followed = ctx.hub.subscribed(topic);
+                followed.expect("the module declares its topics before it runs")
+            };
+            let mut followed = watched(page::DISK);
+            let mut drive_followed = watched(drive::DRIVE);
+            drive_followed.mark_changed();
             loop {
                 page.is_followed(*followed.borrow_and_update());
                 tokio::select! {
                     changed = followed.changed() => changed?,
+                    changed = drive_followed.changed() => {
+                        changed?;
+                        if *drive_followed.borrow_and_update() {
+                            let told = drive::told(&warnings);
+                            let told = page.keeps_up_during(&mut followed, told).await?;
+                            ctx.state(drive::DRIVE, told);
+                        }
+                    }
                     () = page.next() => {}
                     () = beats.next() => {
                         page.keeps_up_during(&mut followed, warnings.look_if_due()).await?;
@@ -71,6 +85,10 @@ impl Module for Storage {
                         TOPIC_OPEN | TOPIC_CLOSE => {
                             let topic = args::lenient_text(&cmd.args, "topic").unwrap_or_default();
                             page.row_is_open(topic, cmd.verb == TOPIC_OPEN);
+                        }
+                        COUNT => {
+                            page.count_again();
+                            cmd.reply.ok(json!({}));
                         }
                         _ => {
                             let answered = answer(&ctx, &mut warnings, cmd);
@@ -88,7 +106,7 @@ pub fn helps_with(op: &str) -> bool {
     op == page::COUNT_OP
 }
 
-pub fn count_for_core(request: Request) {
+pub fn count_for_core(request: &Request) {
     telling::count(request);
 }
 

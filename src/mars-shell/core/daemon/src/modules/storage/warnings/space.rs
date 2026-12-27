@@ -21,7 +21,7 @@ pub(super) struct SpaceLook {
 }
 
 #[must_use]
-pub(super) fn this_machine() -> Machine {
+pub(in super::super) fn this_machine() -> Machine {
     Machine {
         root: system_root(),
         home: xdg::home(),

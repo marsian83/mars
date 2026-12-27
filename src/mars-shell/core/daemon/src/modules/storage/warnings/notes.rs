@@ -11,6 +11,7 @@ pub(super) const ABOUT_A_DISK: &str = "storage-full:";
 pub(super) const ABOUT_A_DRIVE: &str = "storage-failing:";
 const WHAT_TO_DO: &str = "Copy what you can't lose to another drive or online.";
 const APP: &str = "Storage";
+const SETTINGS_PAGE: &str = "storage";
 const ICON: &str = "drive-harddisk";
 const NORMAL: u8 = 1;
 const CRITICAL: u8 = 2;
@@ -25,14 +26,14 @@ struct Words {
 }
 
 fn words(disk: &Disk) -> Words {
-    const EMPTY_THE_TRASH: &str = " Emptying the Trash is a good start.";
-    const OPEN_TRASH: &str = "Open Trash";
+    const LOOK_IN_STORAGE: &str = " Storage shows what is safe to remove.";
+    const OPEN_STORAGE: &str = "Open Storage";
     match disk.holds {
         Holds::SystemAndHome => Words {
             summary: "Your computer is almost full".to_string(),
             consequence: "Without room, updates fail and apps can't save your work.",
-            advice: EMPTY_THE_TRASH,
-            click: OPEN_TRASH,
+            advice: LOOK_IN_STORAGE,
+            click: OPEN_STORAGE,
         },
         Holds::System => Words {
             summary: "The system disk is almost full".to_string(),
@@ -43,8 +44,8 @@ fn words(disk: &Disk) -> Words {
         Holds::Home => Words {
             summary: "The disk with your files is almost full".to_string(),
             consequence: "Without room, apps can't save your work.",
-            advice: EMPTY_THE_TRASH,
-            click: OPEN_TRASH,
+            advice: LOOK_IN_STORAGE,
+            click: OPEN_STORAGE,
         },
         Holds::Neither => {
             let name = disk.top.file_name().unwrap_or(disk.top.as_os_str());
@@ -73,13 +74,16 @@ pub(super) fn where_a_click_goes(key: &str, disks: &[Disk]) -> (&'static str, &'
 }
 
 fn where_room_is_made(disk: Option<&Disk>) -> (&'static str, &'static str, Value) {
-    let folder = match disk.map(|disk| disk.holds) {
-        Some(Holds::System) => return ("store", "store.open", json!({"page": "installed"})),
-        Some(Holds::Neither) => disk.map(|disk| disk.top.to_string_lossy()),
-        Some(Holds::SystemAndHome | Holds::Home) | None => None,
-    };
-    let folder = folder.unwrap_or("trash:".into());
-    ("explorer", "explorer.show", json!({"folders": [folder]}))
+    match disk {
+        Some(disk) if disk.holds == Holds::System => {
+            ("store", "store.open", json!({"page": "installed"}))
+        }
+        Some(disk) if disk.holds == Holds::Neither => {
+            let folder = disk.top.to_string_lossy();
+            ("explorer", "explorer.show", json!({"folders": [folder]}))
+        }
+        _ => ("settings", "settings.open", json!({"page": SETTINGS_PAGE})),
+    }
 }
 
 #[must_use]
@@ -207,13 +211,20 @@ mod tests {
             let key = note(holds, top, CRITICAL_BELOW)["key"].clone();
             where_a_click_goes(key.as_str().unwrap_or_default(), &[disk(holds, top)])
         };
-        let folder_for = |holds, top| clicked(holds, top).2["folders"][0].clone();
-        assert_eq!(folder_for(Holds::SystemAndHome, "/"), "trash:");
-        assert_eq!(folder_for(Holds::Home, "/home"), "trash:");
-        assert_eq!(folder_for(Holds::Neither, "/mnt/Films"), "/mnt/Films");
+        let films = clicked(Holds::Neither, "/mnt/Films").2;
+        assert_eq!(films, json!({"folders": ["/mnt/Films"]}));
         assert_eq!(clicked(Holds::System, "/").0, "store");
-        assert_eq!(where_room_is_made(None).2["folders"][0], "trash:");
-        let (_, _, files) = where_a_click_goes("storage-failing:a-drive", &[]);
-        assert_ne!(files["folders"][0], "trash:");
+        for with_home in [
+            clicked(Holds::SystemAndHome, "/"),
+            clicked(Holds::Home, "/home"),
+            where_room_is_made(None),
+        ] {
+            assert_eq!(with_home.1, "settings.open");
+            assert_eq!(with_home.2, json!({"page": "storage"}));
+        }
+        assert_eq!(
+            where_a_click_goes("storage-failing:a-drive", &[]).1,
+            "explorer.show"
+        );
     }
 }

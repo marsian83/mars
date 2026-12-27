@@ -159,7 +159,7 @@ async fn wait_for_signal() {
 
 fn help(request: util::helper_child::Request) {
     if mars_core_storage::modules::storage::helps_with(&request.op) {
-        mars_core_storage::modules::storage::count_for_core(request);
+        mars_core_storage::modules::storage::count_for_core(&request);
     } else {
         mars_core_files::modules::helper_ops::run(request);
     }

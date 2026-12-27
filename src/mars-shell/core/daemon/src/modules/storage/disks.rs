@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::io;
@@ -11,6 +11,7 @@ use crate::util::sysfs;
 const SPACE_FILE_VAR: &str = "MARS_STORAGE_SPACE";
 const MOUNT_TABLE: &str = "proc/self/mountinfo";
 pub(super) const BLOCK_DEVICES: &str = "sys/class/block";
+const MANY_DRIVES_IN_ONE: &str = "sys/fs/btrfs";
 const FILE_SYSTEM_IDS: &str = "dev/disk/by-uuid";
 const DEVICE_FOLDER: &str = "/dev/";
 const START_UP_FOLDERS: [&str; 2] = ["/boot", "/efi"];
@@ -74,6 +75,32 @@ impl Machine {
                     part.starts_with("nvme") || is_numbered(&part, "ata")
                 })
             })
+    }
+
+    pub(super) fn partitions_under(&self, folder: &Path) -> io::Result<BTreeSet<String>> {
+        let table = mounts(fs::read(self.root.join(MOUNT_TABLE))?);
+        let mut partitions = BTreeSet::new();
+        if let Some(mount) = mount_of(&table, folder) {
+            for device in self.devices_with(device_name(source_of(mount))) {
+                let block = self.root.join(BLOCK_DEVICES).join(device);
+                add_what_it_lies_on(&block, MOST_LAYERS, &mut partitions);
+            }
+        }
+        Ok(partitions)
+    }
+
+    fn devices_with(&self, device: String) -> Vec<String> {
+        let groups = sysfs::sorted_entries(&self.root.join(MANY_DRIVES_IN_ONE));
+        let mut groups = groups.iter().map(|group| {
+            let devices = sysfs::sorted_entries(&group.join("devices"));
+            let names = devices.iter().filter_map(|device| device.file_name());
+            names
+                .map(|name| name.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        });
+        groups
+            .find(|devices| devices.contains(&device))
+            .unwrap_or_else(|| vec![device])
     }
 
     fn file_system_ids(&self) -> BTreeMap<String, String> {
@@ -146,6 +173,17 @@ fn is_a_fixed_block(block: &Path, layers: usize) -> bool {
             .iter()
             .any(|part| part.to_string_lossy().starts_with("usb"));
     !comes_out
+}
+
+fn add_what_it_lies_on(block: &Path, layers: usize, partitions: &mut BTreeSet<String>) {
+    let under = sysfs::sorted_entries(&block.join("slaves"));
+    if under.is_empty() || layers == 0 {
+        let name = block.file_name().unwrap_or_default().to_string_lossy();
+        partitions.insert(name.into_owned());
+    }
+    for slave in under.iter().filter(|_| layers > 0) {
+        add_what_it_lies_on(slave, layers - 1, partitions);
+    }
 }
 
 fn source_of(mount: &Mount) -> &str {

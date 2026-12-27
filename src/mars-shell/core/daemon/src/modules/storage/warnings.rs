@@ -7,6 +7,7 @@ mod space;
 mod starting;
 
 pub(super) use nearly_full::is_low;
+pub(super) use space::this_machine;
 
 use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime};
@@ -22,6 +23,7 @@ use crate::modules::idle;
 use crate::util::bus_call::CallError;
 use crate::util::disk_space::DiskSpace;
 use failing::Drive;
+pub(super) use failing::Health;
 use memory::{DiskMemory, Memory, Moment};
 use notes::{ABOUT_A_DISK, ABOUT_A_DRIVE};
 use smart::Reach;
@@ -112,6 +114,18 @@ impl Warnings {
         self.remember(memory).await
     }
 
+    pub(super) async fn health_of(&self, partitions: &BTreeSet<String>) -> Option<Health> {
+        let drives = smart::read(Reach::IfRunning).await.unwrap_or_default();
+        let holding = drives
+            .iter()
+            .filter(|drive| !drive.blocks.is_disjoint(partitions));
+        let remembered = holding.map(|drive| {
+            let before = self.memory.drives.get(&drive.id);
+            (drive, before.cloned().unwrap_or_default())
+        });
+        failing::worst(remembered, SystemTime::now())
+    }
+
     async fn look_at_space(&mut self) -> anyhow::Result<()> {
         self.space_due = Instant::now() + SPACE_EVERY;
         let Some(spaces) = self.space.now().await? else {
@@ -166,7 +180,7 @@ impl Warnings {
         let mut read = smart::read(Reach::IfRunning).await;
         let mut started_at = None;
         if read.as_ref().is_err_and(smart::is_not_running) {
-            let machine = space::this_machine();
+            let machine = this_machine();
             let has_a_drive =
                 task::spawn_blocking(move || machine.has_a_drive_that_tells_its_health());
             if !has_a_drive.await? {

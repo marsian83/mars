@@ -5,7 +5,7 @@ use std::os::fd::BorrowedFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rustix::fs::Stat;
+use rustix::fs::{FileType, Stat};
 
 use super::loose::{Loose, LooseFile};
 use super::owners::{Owner, Owners, Spot};
@@ -13,7 +13,7 @@ use super::projects::{Beside, Build, BuildKind, Contents, Project, Trail, is_rea
 use super::rows::{ROWS, Row};
 use super::slots::{LinkedFiles, Slot, bytes_on_disk};
 use crate::util::shared_walk::FolderCounter;
-use crate::util::tree_walk::is_folder;
+use crate::util::tree_walk::{file_type, is_folder};
 
 const SNAPSHOTS: &CStr = c".snapshots";
 const GIT_FOLDER: &CStr = c".git";
@@ -286,6 +286,11 @@ impl FolderCounter for Counter<'_> {
             return (!is_elsewhere).then(|| self.mark(&mark.slot, spot, stat, inside));
         }
         touch(mark, stat.st_mtime);
+        if let Inside::Build(contents) = &mark.inside
+            && file_type(stat) == FileType::RegularFile
+        {
+            contents.was_read(name, stat.st_atime);
+        }
         if stat.st_nlink > 1 {
             self.linked.seen(stat, &mark.slot);
         } else if !self.is_put_with_loose_files(mark, name, stat) {

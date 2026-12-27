@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -5,8 +6,9 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::counting::{Kind, ROWS, Row, RowCount};
-use super::telling::Told;
+use super::counting::{Count, Kind, ROWS, Row, RowCount};
+use super::last_counts::Saved;
+use super::telling::{KNOWN_FREE, Told};
 use super::warnings::is_low;
 use crate::module::Ctx;
 use crate::util::disk_space::DiskSpace;
@@ -17,6 +19,7 @@ pub(super) const DISK: &str = "storage.disk";
 pub(super) const ROW_LIST: &str = "storage.rows";
 pub(super) const INSIDE: &str = "storage.inside";
 pub(super) const COUNT_OP: &str = "storage.count";
+const SMALLEST_SHOWN: u64 = 1_000_000;
 const FRESH_FOR: Duration = Duration::from_mins(2);
 
 pub(super) struct Page {
@@ -47,20 +50,29 @@ impl Page {
         }
     }
 
+    pub(super) fn count_again(&mut self) {
+        self.stop_counting();
+        self.forget();
+        if self.is_open {
+            self.start_counting(None);
+        }
+    }
+
     pub(super) fn is_followed(&mut self, is_open: bool) {
         if is_open == self.is_open {
             return;
         }
         self.is_open = is_open;
-        if !is_open {
-            self.stop_counting();
-            if self.fresh_until.is_none() {
-                self.forget();
-            }
-        } else if self.fresh_until.is_some() {
+        self.stop_counting();
+        self.fresh_until = None;
+        if is_open {
             self.publish();
+            let free = self.shown.as_ref().map(|shown| shown.count.space.free);
+            self.start_counting(free);
+        } else if self.shows_a_whole_count() {
+            self.fresh_until = Some(Instant::now() + FRESH_FOR);
         } else {
-            self.start_counting();
+            self.forget();
         }
     }
 
@@ -81,18 +93,15 @@ impl Page {
         let reply = tokio::select! {
             reply = next_reply(self.counting.as_mut()) => reply,
             () = sleep_until(self.fresh_until) => {
-                self.is_no_longer_fresh();
+                self.fresh_until = None;
+                self.forget();
                 return;
             }
         };
         match reply {
             Reply::Note(count) => self.counted(count),
-            Reply::Done(_) => {
-                self.counting = None;
-                self.fresh_until = Some(Instant::now() + FRESH_FOR);
-            }
             Reply::Failed(failure) => self.gave_up(&failure.msg),
-            Reply::Gone => self.gave_up("its helper stopped"),
+            Reply::Done(_) | Reply::Gone => self.gave_up("its helper stopped"),
         }
     }
 
@@ -111,9 +120,13 @@ impl Page {
         }
     }
 
-    fn start_counting(&mut self) {
+    fn shows_a_whole_count(&self) -> bool {
+        self.shown.as_ref().is_some_and(|shown| shown.count.is_done)
+    }
+
+    fn start_counting(&mut self, known_free: Option<u64>) {
         let started = Helper::spawn(Program::Core, Duration::ZERO)
-            .and_then(|helper| helper.call(COUNT_OP, json!({})));
+            .and_then(|helper| helper.call(COUNT_OP, json!({KNOWN_FREE: known_free})));
         match started {
             Ok(call) => self.counting = Some(call),
             Err(error) => self.gave_up(&error.to_string()),
@@ -128,15 +141,9 @@ impl Page {
 
     fn gave_up(&mut self, why: &str) {
         log::warn!("storage: the count ended early: {why}");
-        self.counting = None;
+        self.stop_counting();
+        self.forget();
         self.ctx.state(DISK, json!({"failed": true}));
-    }
-
-    fn is_no_longer_fresh(&mut self) {
-        self.fresh_until = None;
-        if !self.is_open {
-            self.forget();
-        }
     }
 
     fn forget(&mut self) {
@@ -146,7 +153,8 @@ impl Page {
     }
 
     fn counted(&mut self, told: Value) {
-        match serde_json::from_value(told) {
+        match serde_json::from_value::<Told>(told) {
+            Ok(told) if !told.count.is_done && self.shows_a_whole_count() => {}
             Ok(told) => {
                 self.shown = Some(told);
                 self.publish();
@@ -164,15 +172,12 @@ impl Page {
         else {
             return;
         };
-        let rows = ROWS.iter().filter_map(|(row, id, kind)| {
-            let counted = count.rows.iter().find(|counted| counted.id == *id);
-            let before = before
-                .as_ref()
-                .and_then(|before| before.rows.get(*id))
-                .copied();
-            on_the_wire(*row, *kind, counted, before)
-        });
-        self.ctx.list(ROW_LIST, rows.collect());
+        let rows = rows_on_the_wire(count, before.as_ref());
+        let safe: u64 = rows
+            .iter()
+            .filter_map(|row| row["safe_bytes"].as_u64())
+            .sum();
+        self.ctx.list(ROW_LIST, rows);
         self.publish_inside();
         let space = &count.space;
         let low = is_low(DiskSpace {
@@ -188,7 +193,7 @@ impl Page {
                 "low": low,
                 "counting": !count.is_done,
                 "counted_at": before.as_ref().map(|before| before.at),
-                "safe_bytes": count.rows.iter().map(|row| row.safe_bytes).sum::<u64>(),
+                "safe_bytes": safe,
                 "may_free_less": count.may_free_less,
                 "grew": growth,
             }),
@@ -215,13 +220,36 @@ async fn next_reply(counting: Option<&mut Call>) -> Reply {
     }
 }
 
-fn on_the_wire(
-    row: Row,
-    kind: Kind,
-    counted: Option<&RowCount>,
-    before: Option<u64>,
-) -> Option<Value> {
+fn rows_on_the_wire(count: &Count, before: Option<&Saved>) -> Vec<Value> {
+    let mut too_small = 0;
+    let shown = ROWS.iter().filter_map(|(row, id, kind)| {
+        let before = before.and_then(|before| before.rows.get(*id)).copied();
+        let mut wire = on_the_wire(count, *row, *kind, before)?;
+        let bytes = wire["bytes"].as_u64().unwrap_or_default();
+        if *row == Row::Rest {
+            wire["bytes"] = json!(bytes + too_small);
+        } else if bytes < SMALLEST_SHOWN && wire["known"] != "not_yet" {
+            too_small += bytes;
+            return None;
+        }
+        let size = if *kind == Kind::Safe && wire["known"] == "now" {
+            wire["safe_bytes"].as_u64()
+        } else {
+            wire["bytes"].as_u64()
+        };
+        wire["folder"] = json!(count.folders.get(*id));
+        let is_unknown = wire["known"] == "not_yet";
+        let place = (is_unknown, Reverse(size.filter(|_| !is_unknown)));
+        Some((place, wire))
+    });
+    let mut shown: Vec<_> = shown.collect();
+    shown.sort_by_key(|(place, _)| *place);
+    shown.into_iter().map(|(_, wire)| wire).collect()
+}
+
+fn on_the_wire(count: &Count, row: Row, kind: Kind, before: Option<u64>) -> Option<Value> {
     let none = RowCount::default();
+    let counted = count.rows.iter().find(|counted| counted.id == row.id());
     let counted = counted.unwrap_or(&none);
     let (bytes, known) = match before {
         _ if counted.is_counted => (counted.bytes, "now"),
@@ -237,6 +265,63 @@ fn on_the_wire(
             "known": known,
             "used_by": counted.used_by,
             "items": counted.items,
+            "names": counted.names,
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    const GB: u64 = 1_000_000_000;
+
+    fn counted(row: Row, bytes: u64, safe_bytes: u64, is_counted: bool) -> RowCount {
+        RowCount {
+            id: row.id().to_string(),
+            bytes: bytes * GB,
+            safe_bytes: safe_bytes * GB,
+            is_counted,
+            ..RowCount::default()
+        }
+    }
+
+    #[test]
+    fn the_biggest_come_first_and_what_nobody_knows_yet_stays_last() {
+        let count = Count {
+            rows: vec![
+                counted(Row::Trash, 2, 2, true),
+                counted(Row::BrowserCaches, 9, 1, true),
+                counted(Row::Shaders, 3, 3, true),
+                counted(Row::Games, 50, 0, false),
+                counted(Row::Apps, 20, 0, false),
+                counted(Row::Videos, 5, 0, true),
+            ],
+            folders: BTreeMap::from([("videos".to_string(), "/home/alice/Films".to_string())]),
+            ..Count::default()
+        };
+        let before = Saved {
+            at: 1,
+            used: 90 * GB,
+            rows: BTreeMap::from([("projects".to_string(), 7 * GB)]),
+        };
+        let rows = rows_on_the_wire(&count, Some(&before));
+        let ids: Vec<&str> = rows.iter().filter_map(|row| row["id"].as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "projects",
+                "videos",
+                "shaders",
+                "trash",
+                "browser_caches",
+                "games",
+                "apps"
+            ]
+        );
+        assert_eq!(rows[1]["folder"], "/home/alice/Films");
+        assert_eq!(rows[0]["folder"], Value::Null);
+    }
 }

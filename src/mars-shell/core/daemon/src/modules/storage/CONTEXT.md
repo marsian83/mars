@@ -8,6 +8,9 @@ What fills the disk (Settings > Storage), and the two warnings about it. Nothing
 background slice, so apps and games come first, it can't hold core's loop up, and its memory is gone with it. Core (`page.rs`) only
 passes on what it says, four times a second.
 
+**Kept true while it is open.** The helper stays until the page closes. It looks at the free space every 5 s and counts again once 200 MB
+moved, after a rest of ten times what the last count took (2 minutes at most). Core shows such a count only when it is whole, so the numbers never step back.
+
 **One walk, one owner.** `places.rs` is a table: a folder, the row it belongs to, the programs that use it. `owners.rs` makes a tree of
 it, and each file belongs to the nearest folder of the table above it. A folder named twice belongs to the line that comes first. So no
 two rows count the same file, and a folder is read once. `util/shared_walk.rs` is the walk: several threads, one shared list of
@@ -44,8 +47,14 @@ is a link is left out, so what it points to stays where it really is. A test hol
 - no repository above it, the nearest or any other, tracks something in it
 - nothing in the project or in the build changed for 30 days, nor the list, HEAD or log of the project's repositories. A repository inside
   another is part of the outer project. One above the project (a home kept in git) is only asked what it tracks
+- none of its programs was read for 30 days, so nobody ran one, however it is started. The disk notes that itself (`atime`). A search
+  through the whole folder reads everything, also what no program needs to run (`.md`, `.o` and the like): reads up to such a search say
+  nothing. A search also hides an earlier run, so the build is kept for eight days after one: a program run every week has shown itself
+  again by then. On a disk mounted with `noatime` nothing is noted, and the next rule is all there is. The count itself reads only the tag
+  file, which is left out
 - nothing starts a program from the project (`relied_on.rs`). A program you built and use every day changes no file, so its age says
-  nothing. Commands, services, app entries, shell settings and linked node packages are searched for the project's path. A user's
+  nothing. Commands, services, app entries, shell settings and linked node packages are searched for the project's path; a link counts
+  with where it leads and with the text it leads to, as settings are often links into a folder of dotfiles. A user's
   crontab can't be read and isn't
 - everything in the project and the build could be read
 - no program of the user works in the project, has a file of it open or runs from it, and no container runs if the project has files for one
@@ -57,8 +66,13 @@ files elsewhere, or anything that isn't a plain file: can't say, so kept. Each l
 **Nothing far away is touched** (`SameDisk::real_path`). Links are followed one step at a time and each step is looked up in the mount table first, so a
 link to a network drive that is gone can't hold the count up.
 
+**Downloads that projects link into** (`projects_link_into`) are no downloads but the packages themselves: pnpm's `store/VERSION/links` (every global
+tool since pnpm 11, projects when asked), Bun's `install/cache/links`, uv with `link-mode = "symlink"` in its settings. The whole folder is then
+a coding tool and never safe. A setting made in one project's own file isn't seen for uv.
+
 **In use** (`in_use.rs`). A program goes by its name in `/proc`, the first word of it (npm puts its arguments there) and its file (node calls itself
-MainThread). At the end of a count also by what it has open, mapped or works in. Only this user's programs count, as the
+MainThread); for node and Python the script they run counts as well, as pnpm shows only as node. At the end of a count also by what it
+has open, mapped, was started with (a full path in its command line) or works in. Only this user's programs count, as the
 folders of others can't be seen. If `/proc` can't be read, everything is in use.
 
 ## What grew
@@ -66,6 +80,18 @@ folders of others can't be seen. If `/proc` can't be read, everything is in use.
 `last_counts.rs` keeps the newest count and one for each age (an hour, a day, a week, a month, three months) in
 `$XDG_STATE_HOME/mars/storage-count.json`: ids of rows and sizes, no name of a folder or a game. Growth is told from 2 % of the disk or 5 GB,
 whichever is less, but never under 1 GB, for the shortest time that explains it.
+
+## The drive
+
+`drive.rs` reads it when the page opens, not while it is open. From a mount it follows the layers below (LUKS, LVM, RAID) down to the partitions home is on.
+
+**Its parts** are told only when Windows is on the same drive: that is when people ask where the rest of their disk went. A partition with
+NTFS alone says nothing, as people keep files on those; it takes one that only Windows makes (reserved, recovery, BitLocker). What a partition is
+for comes from udev's records (`/run/udev/data`), which need no rights: its type first, then its file system. A partition the system
+or home is on is Mars, swap too. Several of a kind are one, and a gigabyte or more in no partition is unused. Home on two drives: no parts. btrfs names all its drives in `/sys/fs/btrfs`.
+
+**Its health** is what udisks says now, judged with what the warnings remember, so the page and the notes never disagree. The page doesn't start udisks and
+saves nothing. Of several drives the worst is told.
 
 ## Warnings
 
@@ -94,8 +120,8 @@ health has 10 s, connecting included. What can't be read is logged once, by its 
 - Under 1 GB the note is critical: it shows in quiet times and stays. A disk's own name is not said on a shared screen.
 - The free space is what a person can use (`f_bavail`), without what ext4 keeps for root.
 - When its disk is unmounted the note goes and counts as dismissed, so mounting it again says nothing.
-- A click goes where that disk gets room: the Trash when home is on it, the Store's installed apps for a system disk of its own (the
-  Trash is on home's disk and frees nothing there), the disk itself in Files for any other.
+- A click goes where that disk gets room: Settings > Storage when home is on it, the Store's installed apps for a system disk of its own (the
+  page is about home's disk and frees nothing there), the disk itself in Files for any other.
 
 **Failing** (`smart.rs` reads, `failing.rs` decides)
 - One of: the drive's own critical warning (NVMe) or failing verdict (SATA), spare room at or under its limit, more bad places

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -15,6 +15,7 @@ const UDISKS_ROOT: &str = "/org/freedesktop/UDisks2";
 const DRIVE: &str = "org.freedesktop.UDisks2.Drive";
 const ATA: &str = "org.freedesktop.UDisks2.Drive.Ata";
 const NVME: &str = "org.freedesktop.UDisks2.NVMe.Controller";
+const BLOCK: &str = "org.freedesktop.UDisks2.Block";
 const READ_WITHIN: Duration = Duration::from_secs(10);
 const ONE_DRIVE_WITHIN: Duration = Duration::from_secs(3);
 const NOT_RUNNING: [&str; 2] = ["ServiceUnknown", "NameHasNoOwner"];
@@ -75,9 +76,20 @@ async fn drives(connection: &Connection) -> Result<Vec<Drive>, CallError> {
         } else {
             None
         };
-        drives.extend(drive.map(|drive| (path.clone(), drive)));
+        let blocks = blocks_of(&objects, path);
+        drives.extend(drive.map(|drive| (path.clone(), Drive { blocks, ..drive })));
     }
     Ok(told_apart(drives))
+}
+
+fn blocks_of(objects: &BTreeMap<String, Interfaces>, drive: &str) -> BTreeSet<String> {
+    let blocks = objects.iter().filter(|(_, interfaces)| {
+        let block = interfaces.get(BLOCK);
+        block.and_then(|block| block.get("Drive")?.as_str()) == Some(drive)
+    });
+    blocks
+        .filter_map(|(path, _)| Some(path.rsplit_once('/')?.1.to_string()))
+        .collect()
 }
 
 fn told_apart(drives: Vec<(String, Drive)>) -> Vec<Drive> {
@@ -170,6 +182,7 @@ fn nvme_drive(
         says_it_is_failing,
         out_of_spare,
         errors: details.get("media_errors").copied(),
+        worn: details.get("percent_used").copied(),
         ..named(interfaces)?
     })
 }

@@ -6,6 +6,10 @@ use crate::util::xdg;
 
 const PACMAN_DOWNLOADS: &str = "var/cache/pacman/pkg";
 const EVERY_PROFILE: &str = "Profile *";
+const LINKED_PACKAGES: &str = "links";
+const UV_DOWNLOADS: &str = "uv";
+const UV_SETTINGS: &str = "uv/uv.toml";
+const LINKED_BY_UV: &str = "symlink";
 
 pub(super) type Programs = &'static [&'static str];
 
@@ -20,11 +24,16 @@ enum Base {
 
 const NOBODY: Programs = &[];
 const RUST: Programs = &["cargo", "rustc", "rust-analyzer"];
-const NODE: Programs = &["npm", "npx", "pnpm", "yarn", "bun"];
-const PYTHON: Programs = &["pip", "pip3", "uv", "poetry", "pipx"];
+const NPM: Programs = &["npm", "npx"];
+const YARN: Programs = &["yarn", "yarnpkg"];
+const PNPM: Programs = &["pnpm", "pnpx"];
+const BUN: Programs = &["bun", "bunx"];
+const PIP: Programs = &["pip", "pip3", "pipx", "poetry"];
+const UV: Programs = &["uv", "uvx"];
 const GO: Programs = &["go", "gopls"];
 const JAVA: Programs = &["java", "gradle"];
-const AUR: Programs = &["yay", "paru", "makepkg"];
+const YAY: Programs = &["yay", "makepkg"];
+const PARU: Programs = &["paru", "makepkg"];
 const COMPILERS: Programs = &["sccache", "ccache", "rustc", "cargo", "cc1", "cc1plus"];
 
 type Line = (Base, &'static str, Row, Option<&'static str>, Programs);
@@ -36,44 +45,38 @@ const PLACES: [Line; 45] = [
         ".npm/_cacache",
         Row::ProjectDownloads,
         Some("npm"),
-        NODE,
+        NPM,
     ),
     (
         Base::Cache,
         "yarn",
         Row::ProjectDownloads,
         Some("Yarn"),
-        NODE,
+        YARN,
     ),
     (
         Base::Cache,
         "pnpm",
         Row::ProjectDownloads,
         Some("pnpm"),
-        NODE,
+        PNPM,
     ),
     (
         Base::Data,
         "pnpm/store",
         Row::ProjectDownloads,
         Some("pnpm"),
-        NODE,
+        PNPM,
     ),
     (
         Base::Home,
         ".bun/install/cache",
         Row::ProjectDownloads,
         Some("Bun"),
-        NODE,
+        BUN,
     ),
-    (
-        Base::Cache,
-        "pip",
-        Row::ProjectDownloads,
-        Some("pip"),
-        PYTHON,
-    ),
-    (Base::Cache, "uv", Row::ProjectDownloads, Some("uv"), PYTHON),
+    (Base::Cache, "pip", Row::ProjectDownloads, Some("pip"), PIP),
+    (Base::Cache, "uv", Row::ProjectDownloads, Some("uv"), UV),
     (
         Base::Home,
         "go/pkg/mod",
@@ -102,13 +105,13 @@ const PLACES: [Line; 45] = [
         Some("Gradle"),
         JAVA,
     ),
-    (Base::Cache, "yay", Row::ProjectDownloads, Some("yay"), AUR),
+    (Base::Cache, "yay", Row::ProjectDownloads, Some("yay"), YAY),
     (
         Base::Cache,
         "paru",
         Row::ProjectDownloads,
         Some("paru"),
-        AUR,
+        PARU,
     ),
     (
         Base::Cache,
@@ -421,7 +424,10 @@ impl Layout {
         let mut places: Vec<Place> = PLACES
             .iter()
             .map(|(base, path, row, item, programs)| {
-                Place::new(self.base(*base).join(path), *row, *item).used_by(programs)
+                let path = self.base(*base).join(path);
+                let is_needed = *row == Row::ProjectDownloads && self.projects_link_into(&path);
+                let row = if is_needed { Row::CodingTools } else { *row };
+                Place::new(path, row, *item).used_by(programs)
             })
             .collect();
         places.extend(BROWSERS.iter().flat_map(|browser| self.browser(browser)));
@@ -430,8 +436,7 @@ impl Layout {
                 Row::Downloads => Look::ForProjectsAndLooseFiles,
                 _ => Look::ForProjects,
             };
-            let is_a_folder_of_its_own = *path != self.home && path.starts_with(&self.home);
-            is_a_folder_of_its_own
+            self.is_a_folder_of_its_own(path)
                 .then(|| Place::new(path.clone(), *row, None).looked_through(look))
         }));
         places.extend(self.mars_folders());
@@ -448,6 +453,32 @@ impl Layout {
             Place::new(disk_top.join(format!(".Trash-{user}")), Row::Trash, None),
             Place::new(self.root.join(PACMAN_DOWNLOADS), Row::AppDownloads, None),
         ]
+    }
+
+    #[must_use]
+    pub(super) fn folders_to_open(&self) -> Vec<(Row, &Path)> {
+        let named = self.user_folders.iter();
+        let named = named.map(|(row, path)| (*row, path.as_path()));
+        named
+            .filter(|(_, path)| self.is_a_folder_of_its_own(path))
+            .chain([(Row::Files, self.home.as_path())])
+            .collect()
+    }
+
+    fn projects_link_into(&self, downloads: &Path) -> bool {
+        if downloads == self.cache.join(UV_DOWNLOADS) {
+            let settings = fs::read_to_string(self.config.join(UV_SETTINGS));
+            return settings.is_ok_and(|settings| settings.contains(LINKED_BY_UV));
+        }
+        let versions = folders_in(downloads).into_iter().map(|(_, path)| path);
+        [downloads.to_path_buf()]
+            .into_iter()
+            .chain(versions)
+            .any(|folder| folder.join(LINKED_PACKAGES).exists())
+    }
+
+    fn is_a_folder_of_its_own(&self, path: &Path) -> bool {
+        path != self.home && path.starts_with(&self.home)
     }
 
     fn browser(&self, browser: &'static Browser) -> Vec<Place> {
@@ -615,6 +646,31 @@ mod tests {
             );
         }
         assert!(safe.iter().all(|folder| folder.starts_with(&home)));
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn downloads_that_projects_link_into_are_never_safe() {
+        let home = std::env::temp_dir().join(format!("mars-linked-{}", std::process::id()));
+        let row_of = |folder: &str| {
+            let places = layout(&home).places();
+            let path = home.join(folder);
+            let place = places.into_iter().find(|place| place.path == path);
+            place.unwrap().row
+        };
+        for (downloads, linked) in [
+            (".local/share/pnpm/store", "v11/links/@"),
+            (".bun/install/cache", "links"),
+        ] {
+            fs::create_dir_all(home.join(downloads).join("v11/files")).unwrap();
+            assert_eq!(row_of(downloads), Row::ProjectDownloads);
+            fs::create_dir_all(home.join(downloads).join(linked)).unwrap();
+            assert_eq!(row_of(downloads), Row::CodingTools);
+        }
+        assert_eq!(row_of(".cache/uv"), Row::ProjectDownloads);
+        fs::create_dir_all(home.join(".config/uv")).unwrap();
+        fs::write(home.join(".config/uv/uv.toml"), "link-mode = \"symlink\"").unwrap();
+        assert_eq!(row_of(".cache/uv"), Row::CodingTools);
         fs::remove_dir_all(&home).unwrap();
     }
 

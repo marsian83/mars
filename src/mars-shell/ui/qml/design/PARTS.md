@@ -495,6 +495,10 @@ Made for Settings > Activity; any page showing levels or a table of rows can opt
   target width and clipped by the gliding part, so it repaints only when the target, size or
   colours change; it rounds its own ends, so a hatched last part keeps the bar's corners.
 - `ShareBar`: a label, its percent and an accent `LevelBar` gliding on `GLIDE`.
+- `SpaceBar`: how full a disk is, with the part that can go marked at the end of what is used; `low`
+  turns it red. `SpaceHero` puts the free space above it and one line under it, whose square
+  (`keyed`) has the marked part's colour. `DriveSplit` is a drive's partitions side by side by size,
+  each wide enough for its name; `used` fills a part from the left.
 - `ProgressLine`: the thin accent bar of something still arriving, a `LevelBar` that glides on
   `GLIDE` and starts where it is when made. `RingButton`: a small tappable `ProgressRing`,
   gone with the ring at progress -1.

@@ -1,4 +1,7 @@
+use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime};
+
+use serde::Serialize;
 
 use super::memory::{DriveMemory, Moment, Trouble};
 
@@ -11,6 +14,25 @@ pub(super) struct Drive {
     pub(super) says_it_is_failing: bool,
     pub(super) out_of_spare: bool,
     pub(super) errors: Option<u64>,
+    pub(super) worn: Option<u64>,
+    pub(super) blocks: BTreeSet<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum State {
+    Good,
+    MayBeFailing,
+    Failing,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(in super::super) struct Health {
+    state: State,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    worn: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    errors: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +94,26 @@ pub(super) fn look(drive: &Drive, before: &DriveMemory, now: SystemTime) -> Look
     }
 }
 
+#[must_use]
+pub(super) fn worst<'drives>(
+    drives: impl Iterator<Item = (&'drives Drive, DriveMemory)>,
+    now: SystemTime,
+) -> Option<Health> {
+    let healths = drives.map(|(drive, before)| {
+        let look = look(drive, &before, now);
+        Health {
+            state: match (look.is_sure, look.remembered.told.is_empty()) {
+                (true, _) => State::Failing,
+                (false, true) => State::Good,
+                (false, false) => State::MayBeFailing,
+            },
+            worn: drive.worn,
+            errors: drive.errors,
+        }
+    });
+    healths.max_by_key(|health| (health.state, health.worn))
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::UNIX_EPOCH;
@@ -101,6 +143,32 @@ mod tests {
         assert_eq!(more_the_next_day.verdict, Verdict::StillTrue);
         let more_a_week_on = look(&with_errors(51), &more_the_next_day.remembered, day(11));
         assert_eq!(more_a_week_on.verdict, Verdict::Warn);
+    }
+
+    #[test]
+    fn the_page_says_what_the_notes_said_and_the_worst_of_several_drives() {
+        let known = look(&with_errors(40), &DriveMemory::default(), day(1)).remembered;
+        let state = |drives: &[(Drive, DriveMemory)]| {
+            let drives = drives.iter().map(|(drive, before)| (drive, before.clone()));
+            worst(drives, day(2)).map(|health| health.state)
+        };
+        let old_errors = (with_errors(40), known.clone());
+        let new_errors = (with_errors(41), known);
+        let says_so = Drive {
+            says_it_is_failing: true,
+            ..Drive::default()
+        };
+        assert_eq!(state(&[]), None);
+        assert_eq!(state(std::slice::from_ref(&old_errors)), Some(State::Good));
+        assert_eq!(
+            state(&[new_errors.clone(), old_errors.clone()]),
+            Some(State::MayBeFailing)
+        );
+        let told = look(&says_so, &DriveMemory::default(), day(1)).remembered;
+        assert_eq!(
+            state(&[old_errors, new_errors, (Drive::default(), told)]),
+            Some(State::Failing)
+        );
     }
 
     #[test]

@@ -1,24 +1,30 @@
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Read;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use super::places::Layout;
+use super::plan::SameDisk;
 
 const LARGEST_TEXT: u64 = 1_000_000;
 const MOST_FILES: usize = 20_000;
-const IN_HOME: [&str; 10] = [
+const IN_HOME: [&str; 15] = [
     ".local/bin",
     "bin",
     ".cargo/bin",
     ".config/systemd/user",
     ".config/autostart",
     ".config/hypr",
+    ".config/fish/functions",
+    ".config/fish/conf.d",
     ".local/share/applications",
     ".local/lib/node_modules",
     ".npm-global/lib/node_modules",
     ".npm-packages/lib/node_modules",
+    ".bun/install/global/node_modules",
+    ".config/yarn/link",
+    ".config/yarn/global/node_modules",
 ];
 const OF_THE_SYSTEM: [&str; 4] = [
     "etc/systemd/system",
@@ -26,12 +32,16 @@ const OF_THE_SYSTEM: [&str; 4] = [
     "usr/local/lib/node_modules",
     "usr/lib/node_modules",
 ];
-const NODE_VERSIONS: &str = ".nvm/versions/node";
-const NODE_MODULES: &str = "lib/node_modules";
-const READ_BY_SHELLS: [&str; 8] = [
+const IN_EACH_VERSION: [(&str, &str); 3] = [
+    (".nvm/versions/node", "lib/node_modules"),
+    (".config/nvm/versions/node", "lib/node_modules"),
+    (".local/share/pnpm/global", "node_modules"),
+];
+const READ_BY_SHELLS: [&str; 9] = [
     ".profile",
     ".bashrc",
     ".bash_profile",
+    ".bash_aliases",
     ".zshrc",
     ".zshenv",
     ".zprofile",
@@ -40,6 +50,12 @@ const READ_BY_SHELLS: [&str; 8] = [
 ];
 const WRITTEN_SPACES: [&[u8]; 2] = [b"\\x20", b"\\ "];
 const FOLDERS_OF_UNITS: [&str; 2] = [".wants", ".d"];
+const PACKAGES_OF_ONE_MAKER: &[u8] = b"@";
+
+struct Search<'run> {
+    disk: &'run SameDisk,
+    texts: Vec<Vec<u8>>,
+}
 
 pub(super) struct ReliedOn {
     home: PathBuf,
@@ -48,24 +64,33 @@ pub(super) struct ReliedOn {
 
 impl ReliedOn {
     #[must_use]
-    pub(super) fn read(layout: &Layout) -> ReliedOn {
-        let mut relied_on = ReliedOn {
-            home: layout.home.clone(),
+    pub(super) fn read(layout: &Layout, disk: &SameDisk) -> ReliedOn {
+        let mut search = Search {
+            disk,
             texts: Vec::new(),
         };
         for file in READ_BY_SHELLS {
-            relied_on.look_at(&layout.home.join(file));
+            search.look_at(&layout.home.join(file));
         }
-        let nodes = entries(&layout.home.join(NODE_VERSIONS));
+        let of_each_version = IN_EACH_VERSION.iter().flat_map(|(versions, modules)| {
+            let versions = search.entries(&layout.home.join(versions));
+            versions
+                .into_iter()
+                .map(move |version| version.join(modules))
+        });
+        let of_each_version: Vec<PathBuf> = of_each_version.collect();
         let folders = IN_HOME
             .iter()
             .map(|folder| layout.home.join(folder))
             .chain(OF_THE_SYSTEM.iter().map(|folder| layout.root.join(folder)))
-            .chain(nodes.map(|version| version.join(NODE_MODULES)));
+            .chain(of_each_version);
         for folder in folders {
-            relied_on.look_through(&folder);
+            search.look_through(&folder);
         }
-        relied_on
+        ReliedOn {
+            home: layout.home.clone(),
+            texts: search.texts,
+        }
     }
 
     #[must_use]
@@ -81,14 +106,13 @@ impl ReliedOn {
                 .iter()
                 .any(|text| is_named_in(text, name, begins_at_a_folder))
     }
+}
 
+impl Search<'_> {
     fn look_through(&mut self, folder: &Path) {
-        for entry in entries(folder) {
-            let holds_units = entry
-                .file_name()
-                .is_some_and(|name| ends_with_one_of(name, &FOLDERS_OF_UNITS));
-            if holds_units {
-                for inner in entries(&entry) {
+        for entry in self.entries(folder) {
+            if entry.file_name().is_some_and(holds_more_of_the_same) {
+                for inner in self.entries(&entry) {
                     self.look_at(&inner);
                 }
             } else {
@@ -99,21 +123,31 @@ impl ReliedOn {
 
     fn look_at(&mut self, path: &Path) {
         if let Ok(target) = fs::read_link(path) {
-            self.texts.push(target.into_os_string().into_vec());
-        } else if let Some(text) = text_of(path) {
-            self.texts.push(text);
+            self.texts.push(target.as_os_str().as_bytes().to_vec());
         }
+        let Some(real) = self.disk.real_path(path) else {
+            return;
+        };
+        self.texts.extend(text_of(&real));
+        if real != path {
+            self.texts.push(real.as_os_str().as_bytes().to_vec());
+        }
+    }
+
+    fn entries(&self, folder: &Path) -> Vec<PathBuf> {
+        let folder = self.disk.real_path(folder);
+        let entries = folder.and_then(|folder| fs::read_dir(folder).ok());
+        let entries = entries.into_iter().flatten().flatten();
+        entries.map(|entry| entry.path()).take(MOST_FILES).collect()
     }
 }
 
-fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    entries.map(|entry| entry.path()).take(MOST_FILES)
-}
-
-fn ends_with_one_of(name: &OsStr, ends: &[&str]) -> bool {
+fn holds_more_of_the_same(name: &OsStr) -> bool {
     let name = name.as_bytes();
-    ends.iter().any(|end| name.ends_with(end.as_bytes()))
+    name.starts_with(PACKAGES_OF_ONE_MAKER)
+        || FOLDERS_OF_UNITS
+            .iter()
+            .any(|end| name.ends_with(end.as_bytes()))
 }
 
 fn text_of(path: &Path) -> Option<Vec<u8>> {

@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -8,6 +10,7 @@ const REMOVED: &str = " (deleted)";
 const LONGEST_NAME: usize = 15;
 const GAME_KEEPER: &str = "reaper";
 const GAME_LAUNCH_WORD: &[u8] = b"SteamLaunch";
+const RUN_SCRIPTS: [&str; 2] = ["node", "python"];
 const CONTAINERS: [&str; 4] = ["containerd-shim", "conmon", "crun", "runc"];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,6 +30,18 @@ fn launched_a_game(process: &Path) -> bool {
         line.split(|&byte| byte == 0)
             .any(|word| word == GAME_LAUNCH_WORD)
     })
+}
+
+fn script_of(program: &str, process: &Path) -> Option<String> {
+    if !RUN_SCRIPTS.iter().any(|runner| program.starts_with(runner)) {
+        return None;
+    }
+    let line = fs::read(process.join("cmdline")).ok()?;
+    let mut words = line.split(|&byte| byte == 0).skip(1);
+    let script = words.find(|word| !word.is_empty() && !word.starts_with(b"-"))?;
+    let script = String::from_utf8_lossy(script);
+    let name = Path::new(script.as_ref()).file_stem()?;
+    Some(cut(&name.to_string_lossy()).to_string())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,8 +100,10 @@ impl Running {
             .ok()
             .map(|exe| without_the_mark(&exe.to_string_lossy()));
         let file_name = program.as_deref().and_then(Path::file_name);
-        self.own_programs
-            .extend(file_name.map(|name| cut(&name.to_string_lossy()).to_string()));
+        if let Some(file_name) = file_name.map(OsStr::to_string_lossy) {
+            self.own_programs.extend(script_of(&file_name, process));
+            self.own_programs.insert(cut(&file_name).to_string());
+        }
         self.own_programs
             .extend(name.split_whitespace().next().map(str::to_string));
         self.own_programs.insert(name);
@@ -98,6 +115,13 @@ impl Running {
 
     fn look_at_files(&mut self, process: &Path) {
         self.held.extend(fs::read_link(process.join("cwd")));
+        let line = fs::read(process.join("cmdline")).unwrap_or_default();
+        let words = line.split(|&byte| byte == 0);
+        self.held.extend(
+            words
+                .filter(|word| word.starts_with(b"/"))
+                .map(|word| PathBuf::from(OsStr::from_bytes(word))),
+        );
         let map = fs::read(process.join("maps")).unwrap_or_default();
         self.held
             .extend(files_of_a_map(&String::from_utf8_lossy(&map)));
@@ -179,11 +203,15 @@ mod tests {
             fs::write(process.join("comm"), format!("{title}\n")).unwrap();
             std::os::unix::fs::symlink(program, process.join("exe")).unwrap();
         }
+        let line = "node\0--no-warnings\0/opt/pnpm/bin/pnpm.cjs\0install\0";
+        fs::write(root.join("proc/12/cmdline"), line).unwrap();
         let running = Running::now(&root).unwrap();
-        for program in ["node", "npm", "runner"] {
+        for program in ["node", "pnpm", "npm", "runner"] {
             assert!(running.one_of(&[program]), "{program}");
         }
-        assert!(!running.one_of(&["tool"]));
+        assert!(!running.one_of(&["tool", "install"]));
+        let running = Running::with_their_files(&root).unwrap();
+        assert!(running.holds(Path::new("/opt/pnpm")));
         fs::remove_dir_all(&root).unwrap();
     }
 

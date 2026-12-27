@@ -66,3 +66,13 @@ About and Play are in `../CONTEXT.md`, About's Update History below.
 - "Get Extensions" (beside the page title, there with or without extensions) is
   `store.open {page: "extensions"}`, See in Store `store.open {page: "app:pkg:mars-ext-ID"}`, and the
   Open buttons `ext.open`.
+
+- Storage (`StoragePage`, core `storage`, INTERFACE 3.1o4a) follows its topics only while shown, as core counts exactly as long as
+  `storage.disk` is followed. It keeps the last numbers it had, so a window that comes back shows them until new ones arrive.
+  - Core decides which rows there are, what is safe and in which order they come. The page has the words (`StorageWords`)
+    and nothing else: an id it doesn't know shows as written.
+  - A number from the last count is fainter, one that isn't there yet says "Counting…". The line under the bar explains it.
+  - A safe row says the size that can go. What a program uses is in the line under the title. A row that is all in use says so and
+    keeps its size.
+  - `storage.inside/ID` is followed for an open row and for the rows under Worth a look, whose dates and paths come from it.
+  - Rows open in place where core has something to list, or go to Files (›) where core gave a folder.

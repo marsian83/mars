@@ -58,6 +58,7 @@ const PRESSURE: &str = "proc/pressure/cpu";
 const PACMAN_DB: &str = "var/lib/pacman";
 const PACMAN_LOCK: &str = "var/lib/pacman/db.lck";
 const PACMAN: &str = "pacman";
+const LOCKED: [(&str, &str); 2] = [("var/lib/docker", "Docker"), (".snapshots", "undo points")];
 const LISTED_BY_A_CHECKOUT: &str = "mars/store/part-of-mars";
 const ONLY_KNOWN_AT_THE_END: [Row; 5] = [
     Row::OldBuilds,
@@ -74,6 +75,8 @@ struct Facts {
     swap: SwapFiles,
     app_items: Vec<Item>,
     names: BTreeMap<String, String>,
+    folders: BTreeMap<String, String>,
+    locked: Vec<String>,
     now: i64,
 }
 
@@ -112,6 +115,8 @@ fn count(layout: &Layout, threads: usize, stop: &StopFlag, mut tell: impl FnMut(
         games,
         swap: swap::swap_files(&layout.root),
         names: names_of_apps(&plan, &index),
+        folders: folders_to_open(layout, &disk),
+        locked: locked_folders(layout, &disk),
         now: seconds_now(),
         disk,
     };
@@ -226,10 +231,14 @@ impl Counting<'_> {
                 report.is_counted(row);
             }
         }
-        Count {
-            may_free_less: self.facts.disk.holds_subvolumes(),
-            ..report.finished(self.space(), is_done)
+        let mut count = report.finished(self.space(), is_done);
+        count.may_free_less = self.facts.disk.holds_subvolumes();
+        count.folders.clone_from(&self.facts.folders);
+        let rest = count.rows.iter_mut().find(|row| row.id == Row::Rest.id());
+        if let Some(rest) = rest {
+            rest.names.clone_from(&self.facts.locked);
         }
+        count
     }
 
     fn add_facts(&self, report: &mut Report) {
@@ -358,6 +367,25 @@ impl Counting<'_> {
         let known = self.facts.names.get(identifier);
         known.map_or_else(|| identifier.to_string(), String::clone)
     }
+}
+
+fn folders_to_open(layout: &Layout, disk: &SameDisk) -> BTreeMap<String, String> {
+    let mut folders = BTreeMap::new();
+    for (row, folder) in layout.folders_to_open() {
+        if disk.real_path(folder).is_some() {
+            let shown = folder.to_string_lossy().into_owned();
+            folders.entry(row.id().to_string()).or_insert(shown);
+        }
+    }
+    folders
+}
+
+fn locked_folders(layout: &Layout, disk: &SameDisk) -> Vec<String> {
+    let here = LOCKED.iter().filter(|(folder, _)| {
+        let folder = layout.root.join(folder);
+        folder.is_dir() && disk.has(&folder)
+    });
+    here.map(|(_, name)| (*name).to_string()).collect()
 }
 
 fn app_items(packages: &Installed, index: &AppIndex) -> Vec<Item> {

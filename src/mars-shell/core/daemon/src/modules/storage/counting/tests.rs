@@ -116,7 +116,8 @@ fn aged(path: &Path, at: SystemTime) {
             aged(&entry.unwrap().path(), at);
         }
     }
-    fs::File::open(path).unwrap().set_modified(at).unwrap();
+    let times = fs::FileTimes::new().set_modified(at).set_accessed(at);
+    fs::File::open(path).unwrap().set_times(times).unwrap();
 }
 
 fn row(count: &Count, row: Row) -> &RowCount {
@@ -309,6 +310,59 @@ fn a_build_that_a_command_or_a_service_runs_is_kept() {
     let old = &count.inside[Row::OldBuilds.id()];
     let names: Vec<_> = old.iter().map(|item| item.name.as_str()).collect();
     assert_eq!(names, ["tools"]);
+}
+
+#[test]
+fn a_build_that_is_run_through_linked_settings_is_kept() {
+    let world = World::new("linked-settings");
+    for project in ["dev/bot", "dev/fish", "dev/scoped", "dev/moved", "dev/site"] {
+        world.project(project, 40);
+    }
+    world.text(
+        "dotfiles/bot.service",
+        "ExecStart=%h/dev/bot/target/debug/app\n",
+    );
+    world.text("dotfiles/bin/serve", "exec ~/dev/fish/target/debug/app\n");
+    for folder in [
+        ".config/systemd/user",
+        ".config/fish",
+        ".npm-global/lib/node_modules/@alice",
+        ".local/bin",
+    ] {
+        fs::create_dir_all(world.home.join(folder)).unwrap();
+    }
+    for (target, link) in [
+        ("dotfiles/bot.service", ".config/systemd/user/bot.service"),
+        ("dotfiles/bin", ".config/fish/functions"),
+        ("dev/scoped", ".npm-global/lib/node_modules/@alice/scoped"),
+        ("dev/moved", "tools"),
+        ("tools/target/debug/app", ".local/bin/moved"),
+    ] {
+        symlink(world.home.join(target), world.home.join(link)).unwrap();
+    }
+    let count = world.counted();
+    let old = &count.inside[Row::OldBuilds.id()];
+    let names: Vec<_> = old.iter().map(|item| item.name.as_str()).collect();
+    assert_eq!(names, ["site"]);
+}
+
+#[test]
+fn a_build_somebody_read_lately_is_kept_and_counting_is_no_reading() {
+    let world = World::new("read-lately");
+    world.project("run-by-a-timer", 40);
+    world.project("forgotten", 40);
+    let program = world.home.join("run-by-a-timer/target/debug/app");
+    let yesterday = fs::FileTimes::new().set_accessed(SystemTime::now() - DAY);
+    fs::File::open(program)
+        .unwrap()
+        .set_times(yesterday)
+        .unwrap();
+    for _ in 0..2 {
+        let count = world.counted();
+        let old = &count.inside[Row::OldBuilds.id()];
+        let names: Vec<_> = old.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, ["forgotten"]);
+    }
 }
 
 #[test]
@@ -583,4 +637,24 @@ fn a_folder_that_changes_while_it_is_read_ends_the_count_all_the_same() {
     });
     let at_least = u64::try_from(FILES / 2).unwrap() * 4096;
     assert!(row(&count, Row::Files).bytes >= at_least);
+}
+
+#[test]
+fn a_row_says_what_is_in_it_and_which_folder_opens() {
+    let world = World::new("names");
+    world.file("Android/sdk", 5);
+    world.file(".rustup/toolchain", 3);
+    world.file(".nvm/node", 2);
+    world.file(".bun/bin/bun", 1);
+    world.file("Videos/film", 1);
+    fs::create_dir_all(world.home.join(".root/var/lib/docker")).unwrap();
+    let count = world.counted();
+    let tools = row(&count, Row::CodingTools);
+    assert_eq!(tools.names, ["Android", "Rust", "Node"]);
+    assert_eq!(tools.items, 4);
+    assert_eq!(row(&count, Row::Rest).names, ["Docker"]);
+    let folder = |row: Row| count.folders.get(row.id()).map(PathBuf::from);
+    assert_eq!(folder(Row::Videos), Some(world.home.join("Videos")));
+    assert_eq!(folder(Row::Files), Some(world.home.clone()));
+    assert_eq!(folder(Row::Downloads), None);
 }

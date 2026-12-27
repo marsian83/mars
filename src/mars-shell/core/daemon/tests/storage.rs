@@ -22,18 +22,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{Bus, BusKind, Core, eventually, logging_script, snap, until};
+use mars_core_proto::client::Client;
 use mars_core_proto::mirror::Mirror;
 use mars_core_proto::{FromCore, Role};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use zbus::Connection;
-use zbus::zvariant::OwnedValue;
+use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 const GB: u64 = 1_000_000_000;
 const ROOT_DISK: &str = "/dev/mars-test-root";
 const FILMS_DISK: &str = "/dev/mars-test-films";
 const DRIVE_ID: &str = "Maker-Disk-1";
+const DRIVE_PATH: &str = "/org/freedesktop/UDisks2/drives/Maker_Disk";
 const SHOWN_WITHIN: Duration = Duration::from_secs(10);
 const A_LOOK_ENDS_WITHIN: Duration = Duration::from_secs(40);
 const A_COUNT_ENDS_WITHIN: Duration = Duration::from_secs(30);
@@ -54,6 +56,16 @@ impl About {
     #[zbus(property)]
     fn model(&self) -> String {
         "Maker Disk".into()
+    }
+}
+
+struct Partition;
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.Block")]
+impl Partition {
+    #[zbus(property)]
+    fn drive(&self) -> OwnedObjectPath {
+        OwnedObjectPath::try_from(DRIVE_PATH).unwrap()
     }
 }
 
@@ -78,6 +90,7 @@ impl Controller {
         HashMap::from([
             ("avail_spare".to_string(), OwnedValue::from(100_u8)),
             ("spare_thresh".to_string(), OwnedValue::from(5_u8)),
+            ("percent_used".to_string(), OwnedValue::from(3_u8)),
             (
                 "media_errors".to_string(),
                 OwnedValue::from(self.errors.load(Ordering::Relaxed)),
@@ -87,14 +100,18 @@ impl Controller {
 }
 
 async fn serve(address: &str, errors: Arc<AtomicU64>) -> Connection {
-    let path = "/org/freedesktop/UDisks2/drives/Maker_Disk";
     let connection = zbus::connection::Builder::address(address)
         .unwrap()
         .serve_at("/org/freedesktop/UDisks2", zbus::fdo::ObjectManager)
         .unwrap()
-        .serve_at(path, About)
+        .serve_at(DRIVE_PATH, About)
         .unwrap()
-        .serve_at(path, Controller { errors })
+        .serve_at(DRIVE_PATH, Controller { errors })
+        .unwrap()
+        .serve_at(
+            "/org/freedesktop/UDisks2/block_devices/nvme0n1p2",
+            Partition,
+        )
         .unwrap()
         .build()
         .await
@@ -158,15 +175,17 @@ impl World {
         fs::write(self.root.join("space"), text).unwrap();
     }
 
-    fn window_pid(&self) -> Option<Pid> {
-        let pid = fs::read_to_string(self.root.join("window-pid")).ok()?;
-        Pid::from_raw(pid.trim().parse().ok()?)
+    fn window_pids(&self) -> Vec<Pid> {
+        let pids = fs::read_to_string(self.root.join("window-pids")).unwrap_or_default();
+        pids.lines()
+            .filter_map(|pid| Pid::from_raw(pid.parse().ok()?))
+            .collect()
     }
 
     fn core_with(&self, modules: &str) -> Core {
         let programs = self.root.join("bin");
-        let pid = self.root.join("window-pid");
-        let window = format!("echo $$ > {}\nexec sleep 60", pid.display());
+        let pids = self.root.join("window-pids");
+        let window = format!("echo $$ >> {}\nexec sleep 60", pids.display());
         fs::create_dir_all(&programs).unwrap();
         logging_script(&programs, "mars-ui", &window);
         let path = format!("{}:/usr/bin:/bin", programs.display());
@@ -193,7 +212,7 @@ impl World {
 
 impl Drop for World {
     fn drop(&mut self) {
-        if let Some(window) = self.window_pid() {
+        for window in self.window_pids() {
             kill_process(window, Signal::TERM).ok();
         }
         common::remove_dir_if_present(&self.root);
@@ -303,6 +322,71 @@ fn a_page_that_closes_ends_its_count() {
     eventually(SHOWN_WITHIN, || helpers() == 0);
 }
 
+fn health(core: &Core) -> Value {
+    let mut client = core.client(Role::Ui);
+    client.sub(&["storage.drive"]).unwrap().unwrap();
+    let mut mirror = Mirror::new();
+    let _told = until(&mut client, SHOWN_WITHIN, |message| {
+        mirror.apply(message).unwrap();
+        mirror
+            .get("storage.drive")
+            .is_some_and(|drive| drive["health"].is_object())
+    });
+    mirror.get("storage.drive").cloned().unwrap()["health"].take()
+}
+
+#[test]
+fn the_page_says_how_homes_drive_is() {
+    let world = World::with_udisks("health");
+    world.mounted(&[("/", "/dev/nvme0n1p2")]);
+    let core = world.core();
+    let good = json!({"state": "good", "worn": 3, "errors": 7});
+    assert_eq!(health(&core), good);
+    let mut client = core.client(Role::Ctl);
+    client.call("storage.look", json!({})).unwrap().unwrap();
+    world.errors.store(8, Ordering::Relaxed);
+    eventually(SHOWN_WITHIN, || health(&core)["state"] == "may_be_failing");
+}
+
+#[test]
+fn an_open_page_counts_again_when_the_disk_fills_and_when_asked_after_a_failure() {
+    let world = World::new("again");
+    let core = world.core();
+    let mut client = core.client(Role::Ui);
+    client
+        .sub(&["storage.disk", "storage.rows"])
+        .unwrap()
+        .unwrap();
+    let mut mirror = Mirror::new();
+    let mut shows = |client: &mut Client, wanted: &dyn Fn(&Value, &Value) -> bool| {
+        until(client, A_COUNT_ENDS_WITHIN, |message| {
+            mirror.apply(message).unwrap();
+            let topics = ["storage.disk", "storage.rows"].map(|topic| mirror.get(topic));
+            let [Some(disk), Some(rows)] = topics else {
+                return false;
+            };
+            wanted(disk, rows)
+        });
+    };
+    shows(&mut client, &|disk, _| disk["counting"] == false);
+    let film = core.dir.join("cache/zen/film");
+    fs::create_dir_all(film.parent().unwrap()).unwrap();
+    let file = fs::File::create(&film).unwrap();
+    rustix::fs::fallocate(&file, rustix::fs::FallocateFlags::empty(), 0, 300_000_000).unwrap();
+    shows(&mut client, &|_, rows| {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == "browser_caches" && row["bytes"].as_u64() >= Some(300_000_000))
+    });
+    let helper = fs::read_to_string(format!("/proc/{0}/task/{0}/children", core.pid())).unwrap();
+    let helper = Pid::from_raw(helper.trim().parse().unwrap()).unwrap();
+    kill_process(helper, Signal::KILL).unwrap();
+    shows(&mut client, &|disk, _| disk["failed"] == true);
+    client.call("storage.count", json!({})).unwrap().unwrap();
+    shows(&mut client, &|disk, _| disk["counting"] == false);
+}
+
 const NOTHING: [&str; 0] = [];
 const COMPUTER_FULL: &str = "Your computer is almost full";
 const FILMS_FULL: &str = "Films is almost full";
@@ -361,11 +445,11 @@ fn a_note_that_is_no_longer_true_stays_away_when_core_restarts() {
 fn a_click_on_a_note_opens_that_disk_and_counts_as_dismissed() {
     let world = World::new("clicks");
     world.left(8 * GB, 8 * GB);
-    let core = world.core_with("storage,notify,explorer");
+    let core = world.core_with("storage,notify,explorer,settings");
     let mut window = core.client(Role::Ctl);
     window.sub(&["explorer.events"]).unwrap().unwrap();
     assert_eq!(notes_after_a_look(&core).len(), 2);
-    for (summary, folder) in [(FILMS_FULL, "/mnt/Films"), (COMPUTER_FULL, "trash:")] {
+    let click = |summary: &str| {
         let list = snap(&core.socket(), "notify.list");
         let mut rows = list.as_array().unwrap().iter();
         let note = rows.find(|note| note["summary"] == summary).unwrap();
@@ -374,14 +458,18 @@ fn a_click_on_a_note_opens_that_disk_and_counts_as_dismissed() {
             .call("notify.invoke", json!({"id": note["id"], "key": "default"}))
             .unwrap()
             .unwrap();
-        eventually(SHOWN_WITHIN, || world.window_pid().is_some());
-        window.call("explorer.ready", json!({})).unwrap().unwrap();
-        until(
-            &mut window,
-            SHOWN_WITHIN,
-            |msg| matches!(msg, FromCore::Ev { ev, data, .. } if ev == "explorer.show" && data["folders"] == json!([folder])),
-        );
-    }
+    };
+    click(FILMS_FULL);
+    eventually(SHOWN_WITHIN, || world.window_pids().len() == 1);
+    window.call("explorer.ready", json!({})).unwrap().unwrap();
+    until(
+        &mut window,
+        SHOWN_WITHIN,
+        |msg| matches!(msg, FromCore::Ev { ev, data, .. } if ev == "explorer.show" && data["folders"] == json!(["/mnt/Films"])),
+    );
+    click(COMPUTER_FULL);
+    eventually(SHOWN_WITHIN, || world.window_pids().len() == 2);
+    assert_eq!(snap(&core.socket(), "settings.page")["page"], "storage");
     assert_eq!(notes_after_a_look(&core), NOTHING);
 }
 
