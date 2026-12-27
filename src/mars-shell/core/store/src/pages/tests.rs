@@ -5,7 +5,12 @@ use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
+use mars_store_catalog::App;
+use mars_store_catalog::AppEntry;
+use mars_store_catalog::Categories;
 use mars_store_catalog::Contents;
+use mars_store_catalog::Link;
+use mars_store_catalog::Popularity;
 use mars_store_catalog::Today;
 
 use super::*;
@@ -19,9 +24,13 @@ const WEATHER_DESC: &str =
 static CATALOGS_MADE: AtomicU32 = AtomicU32::new(0);
 
 fn empty_catalog() -> Catalog {
+    catalog_of(Vec::new())
+}
+
+fn catalog_of(apps: Vec<AppEntry<'_>>) -> Catalog {
     let contents = Contents {
         built: SystemTime::now(),
-        apps: Vec::new(),
+        apps,
         today: Today::default(),
         aur: Vec::new(),
         popularity: Vec::new(),
@@ -57,6 +66,48 @@ fn a_package_from_mars_repo_says_mars_and_is_listed_as_an_extension() {
     assert_eq!(extensions[0]["id"], "pkg:mars-ext-weather");
     assert_eq!(extensions[0]["extension"], true);
     assert_eq!(extensions[0]["state"], "available");
+}
+
+#[test]
+fn a_package_of_an_app_shows_the_page_of_that_app_installed_or_not() {
+    let notes = App {
+        id: "org.example.Notekeep",
+        name: "Notekeep",
+        summary: "Notes",
+        package: "notekeep",
+        icon: None,
+        popularity: Popularity::default(),
+        categories: Categories::default(),
+        source: Source::Repo,
+        link: Link::Id,
+        kind: Kind::Rich,
+        full_page: true,
+        brand: None,
+    };
+    let catalog = catalog_of(vec![AppEntry {
+        app: notes,
+        search: "notekeep",
+        details: Details::default(),
+    }]);
+    let desc = "%NAME%\nnotekeep\n\n%VERSION%\n1.0-1\n\n";
+    let icons = CachedIcons::scanned(&env::temp_dir().join("mars-store-pages-no-icons"));
+    for installed in [true, false] {
+        let folder = [("notekeep-1.0-1", desc)];
+        let live = Live {
+            packages: PackageDbs::of_descs(if installed { &folder } else { &[] }, &folder),
+            ..Live::default()
+        };
+        let pages = Pages {
+            catalog: &catalog,
+            live: &live,
+            icons: &icons,
+            online: true,
+            aur: None,
+        };
+        let page = pages.app_page("pkg:notekeep").unwrap();
+        assert_eq!(page["name"], "Notekeep", "installed: {installed}");
+        assert_eq!(page["id"], "org.example.Notekeep");
+    }
 }
 
 #[test]

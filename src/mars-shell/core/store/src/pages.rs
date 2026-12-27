@@ -95,6 +95,18 @@ struct Head<'a> {
     source: Source,
 }
 
+pub(crate) fn app_shown_for(catalog: &Catalog, id: &str) -> Result<Option<AppIndex>, CatalogError> {
+    let Some(package) = id.strip_prefix(PACKAGE_ID_PREFIX) else {
+        return catalog.find_app(id);
+    };
+    for index in catalog.app_indexes() {
+        if catalog.app(index)?.package == package {
+            return Ok(Some(index));
+        }
+    }
+    Ok(None)
+}
+
 impl Pages<'_> {
     pub(crate) fn categories(&self) -> Result<Value, CatalogError> {
         let mut items = Vec::new();
@@ -157,7 +169,8 @@ impl Pages<'_> {
     }
 
     pub(crate) fn app_page(&self, id: &str) -> Result<Value, CatalogError> {
-        match self.head_of(id)? {
+        let app = app_shown_for(self.catalog, id)?.map(|index| self.catalog.app(index));
+        match self.head_of(app.transpose()?.map_or(id, |app| app.id))? {
             Some((head, details)) => self.page(&head, &details),
             None => Ok(json!({"ready": true, "id": id, "gone": true})),
         }

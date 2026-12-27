@@ -379,6 +379,18 @@ fn an_aur_page_that_failed_offline_is_looked_up_again_when_the_network_returns()
 }
 
 #[test]
+fn a_page_opened_by_an_apps_package_is_the_apps_and_looks_for_its_other_versions() {
+    let page = "store.app/pkg:firefox";
+    let mut store = Store::started_unreached("app-by-package");
+    store.call(1, "follow", &json!({}));
+    store.call(2, "open", &json!({"topic": page, "args": ["pkg:firefox"]}));
+    let shown = store.pushed(page, |shown| shown["live"] == "failed");
+    assert_eq!(shown["id"], "org.mozilla.firefox");
+    assert_eq!(shown["kind"], "rich");
+    store.finished();
+}
+
+#[test]
 fn the_catalog_fills_the_front_page_and_sidebar() {
     let mut store = Store::started("front-page");
     store.call(1, "follow", &json!({}));

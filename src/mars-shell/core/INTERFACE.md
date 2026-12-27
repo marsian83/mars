@@ -3222,7 +3222,8 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
 - `store.query {gen, text}` → `{}`; state `store.results {gen, text, apps: [row] (≤60),
   packages: [row] (≤60), packages_first, more}`. `packages_first` is true when a package's
   name matches better than any app does, and the page then shows the packages above the apps.
-- State family `store.app/*` (arg app id or `pkg:NAME`): `{ready, id, name, summary, icon,
+- State family `store.app/*` (arg app id or `pkg:NAME`, which shows the catalog's app when it
+  has one with that package): `{ready, id, name, summary, icon,
   brand, kind: rich|bare, package, source, extension, button: {label, subtitle, disabled: s|null},
   installed: {version, size}|null, removable, part_of_mars, description: [s], shots: [{url, w,
   h, blurhash}], releases: [{version, date, text}], variants: [{package, label, source,

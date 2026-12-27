@@ -56,6 +56,7 @@ use crate::pages;
 use crate::pages::InstallPick;
 use crate::pages::PACKAGE_ID_PREFIX;
 use crate::pages::Pages;
+use crate::pages::app_shown_for;
 use crate::plan;
 use crate::plan::AurChoice;
 use crate::plan::AurOffer;
@@ -675,18 +676,20 @@ impl Server {
     }
 
     fn want_aur(&mut self, id: &str) {
-        let package = match id.strip_prefix(PACKAGE_ID_PREFIX) {
-            Some(package) => {
+        let app_package = self.catalog.as_deref().and_then(|catalog| {
+            let index = app_shown_for(catalog, id).ok()??;
+            Some(catalog.app(index).ok()?.package.to_string())
+        });
+        let package = match (app_package, id.strip_prefix(PACKAGE_ID_PREFIX)) {
+            (Some(package), _) => Some(package),
+            (None, Some(package)) => {
                 let in_repo = self
                     .live
                     .as_ref()
                     .is_some_and(|live| live.packages.available(package).is_some());
                 (!in_repo).then(|| package.to_string())
             }
-            None => self.catalog.as_deref().and_then(|catalog| {
-                let index = catalog.find_app(id).ok()??;
-                Some(catalog.app(index).ok()?.package.to_string())
-            }),
+            (None, None) => None,
         };
         if let Some(package) = package {
             self.aur_lookups().want(&package);
@@ -1119,7 +1122,7 @@ impl Server {
         self.families.iter().find_map(|(name, family_args)| {
             let (family, _) = topic::split(name)?;
             let id = family_args.first().filter(|_| family == APP_FAMILY)?;
-            let index = catalog.find_app(id).ok()??;
+            let index = app_shown_for(catalog, id).ok()??;
             let details = catalog.details(index).ok()?;
             let shows = details.screenshots.iter().any(|shot| shot.url == url);
             shows.then(|| name.clone())
