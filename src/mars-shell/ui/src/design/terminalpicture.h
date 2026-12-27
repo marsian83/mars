@@ -20,6 +20,10 @@ class TerminalPicture : public QQuickItem
     Q_PROPERTY(QString emojiFont READ emojiFont WRITE setEmojiFont NOTIFY emojiFontChanged)
     Q_PROPERTY(double inset READ inset WRITE setInset NOTIFY insetChanged)
     Q_PROPERTY(double pixelSize READ pixelSize WRITE setPixelSize NOTIFY pixelSizeChanged)
+    Q_PROPERTY(QString cursorShape READ cursorShape WRITE setCursorShape NOTIFY cursorShapeChanged)
+    Q_PROPERTY(bool cursorLit READ cursorLit WRITE setCursorLit NOTIFY cursorLitChanged)
+    Q_PROPERTY(bool suggestions READ suggestions WRITE setSuggestions NOTIFY suggestionsChanged)
+    Q_PROPERTY(bool colours READ colours WRITE setColours NOTIFY coloursChanged)
 public:
     explicit TerminalPicture(QQuickItem *parent = nullptr);
 
@@ -37,6 +41,14 @@ public:
     void setInset(double inset);
     double pixelSize() const { return m_pixelSize; }
     void setPixelSize(double pixels);
+    QString cursorShape() const { return m_cursorShape; }
+    void setCursorShape(const QString &shape);
+    bool cursorLit() const { return m_cursorLit; }
+    void setCursorLit(bool lit);
+    bool suggestions() const { return m_suggestions; }
+    void setSuggestions(bool shown);
+    bool colours() const { return m_colours; }
+    void setColours(bool shown);
 
 Q_SIGNALS:
     void linesChanged();
@@ -46,6 +58,10 @@ Q_SIGNALS:
     void emojiFontChanged();
     void insetChanged();
     void pixelSizeChanged();
+    void cursorShapeChanged();
+    void cursorLitChanged();
+    void suggestionsChanged();
+    void coloursChanged();
 
 protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
@@ -64,6 +80,8 @@ private:
         QString ground;
         QFont font;
         bool cursor = false;
+        bool typed = false;
+        bool suggested = false;
         Drawn drawn = Drawn::AsRun;
     };
 
@@ -74,6 +92,7 @@ private:
         int gap = 0;
     };
 
+    void repaint();
     void layOut();
     Row rowFrom(const QVariantList &line, const QRawFont &code) const;
     int rightShift(const Row &row) const;
@@ -81,6 +100,9 @@ private:
     QFont cellFont(const QString &family) const;
     Run runFrom(const QVariantList &recorded, int column, const QRawFont &code) const;
     void addRun(QSGNode *root, const Run &run, int row, int shift) const;
+    void addCells(QSGNode *root, const Run &run, const QRectF &cells, const QColor &ink) const;
+    void addFill(QSGNode *root, const QRectF &area, const QString &role) const;
+    QRectF cursorMark(const QRectF &cells) const;
     void addText(QSGNode *root, const QString &text, const QFont &font, const QColor &ink,
                  QPointF baselineStart) const;
 
@@ -91,6 +113,11 @@ private:
     QString m_emojiFont;
     double m_inset = 0;
     double m_pixelSize;
+    QString m_cursorShape;
+    bool m_cursorLit = true;
+    bool m_stale = true;
+    bool m_suggestions = true;
+    bool m_colours = true;
     std::vector<Row> m_rows;
     double m_cellWidth = 1;
     double m_cellHeight = 1;

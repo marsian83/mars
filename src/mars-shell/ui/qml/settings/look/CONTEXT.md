@@ -10,28 +10,33 @@ The Look & Feel and Desktop pages, apart from most of Theme (`../CONTEXT.md`). W
 
 ## Terminal
 
-- A prompt row is tried as a scheme is (`terminal.prompt` with `try: true`), so the Save bar
-  shows and Cancel or closing puts the saved one back; mars-theme writes the pick where
-  Mars's zshrc reads it, so only terminals opened afterwards show it. The Save bar, Save and Cancel
-  are SettingsApp's (`theme.trying`, any page), sent through the page in view so a failure
-  shows in its banner. One prompt is tried at a time: a pick while one is out is ignored.
-- The preview is the page's `head`, so it stays put while the list scrolls, as Theme's does.
-- Laid out as Fonts is: rows of name + sample. A row shows only the theme's final prompt (from
-  the prompt's `last` line); the whole recorded session shows once, in the preview above the
-  list, for the pick. The preview is a fixed `promptPreviewRows` tall and shows a recording's
-  last rows, as a terminal scrolls, so picking never moves the list (reserving the tallest
-  recording's 13 rows left most themes floating in empty space). The pick is the chosen ring
-  around its row's preview (`CardFace`, as every `ChoiceCard` shows its own), not the
-  row tick: next to a picture the tick read as detached from it. Both draw at a fixed text size (`promptPreviewPixels`, `promptRowPixels`), not
-  fitted to the width, so they read like the terminal itself.
-- The previews are `theme/prompts/prompts.json`, recorded from real terminals by
-  `theme/prompts/record`; the page draws whatever it lists. A cell's colours are palette slots
-  (`terminal_0`..`15`, `terminal_fg`/`bg`/`cursor`/`suggestion` in colors.css), painted with
-  the live theme, so a tried scheme shows in them too.
-- `TerminalPicture` draws the cells on a grid of the coding font's cell, so runs in other fonts can't drift. A run with a recorded `face` uses the coding font when it
-  has every glyph and that face otherwise: Ghostty's own fallback, where `JetBrains Mono` is
-  the font built into Ghostty, shipped here as `ui/fonts/PromptSymbols-*.ttf` (only those
-  glyphs). A colour emoji takes two cells; the recordings hold no other wide characters.
+- A prompt is saved on click (`terminal.prompt`), with no trial: only terminals opened afterwards
+  take it, so a trial would show nothing.
+- The list is the login shell's (`terminal.prompts.shell`). While you type has both rows with zsh,
+  Suggest as you type alone with fish (it always colours), and neither with bash.
+- Text size, cursor, copying, the command notices and bash's prompts work only in Ghostty. When the
+  default terminal (`handlers.defaults`, role `terminal`) is another, they are hidden and the
+  preview draws Ghostty's defaults; with bash the prompt list and preview go too.
+- `TerminalPreview` sits in the page's `aside` over room the `head` keeps, so it stays put while
+  the Prompt subpage slides under it (`SettingsSubpage.headRoom`). Its height is fixed, so nothing
+  below moves with the text size or a recording's length: it shows the last rows, as a terminal
+  scrolls, fewer at a larger size.
+- Ghostty's rows change open windows too (it reads its config again on a signal), zsh's switches from
+  the next prompt on. A prompt and fish's suggestions are for new terminals, and the page says so.
+- The list waits for all three topics (`known`), so no row shows and then goes.
+- Choices show in the preview at once (a `HeldPick` per key), before core answers.
+- A prompt row shows only the final prompt (from the prompt's `last` line). The pick is the chosen
+  ring around its row's preview (`CardFace`, as every `ChoiceCard` shows its own), not the row
+  tick: next to a picture the tick read as detached from it.
+- The previews are `theme/prompts/`, recorded from real terminals; the page draws whatever they
+  list. A cell's colours are palette slots (`terminal_0`..`15`, `terminal_fg`/`bg`/`cursor`/
+  `suggestion` in colors.css), painted with the live theme. Marks `t` (typed) and `s` (suggested)
+  let the picture drop colouring or suggestions without a second recording.
+- `TerminalPicture` draws the cells on a grid of the coding font's cell, so runs in other fonts
+  can't drift. A run with a recorded `face` uses the coding font when it has every glyph and that
+  face otherwise: Ghostty's own fallback, where `JetBrains Mono` is the font built into Ghostty,
+  shipped here as `ui/fonts/PromptSymbols-*.ttf` (only those glyphs). A colour emoji takes two
+  cells; the recordings hold no other wide characters.
 
 ## Windows
 

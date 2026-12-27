@@ -8,6 +8,9 @@ SettingsRow {
     property int columns: 0
     property bool chosen: false
     property bool applying: false
+    property string cursorShape: "block"
+    property bool suggestions: true
+    property bool colours: true
 
     clickable: true
     spokenRole: Accessible.RadioButton
@@ -28,6 +31,9 @@ SettingsRow {
                 emojiFont: Tokens.fontEmoji
                 inset: Tokens.promptInset
                 pixelSize: Tokens.promptRowPixels
+                cursorShape: row.cursorShape
+                suggestions: row.suggestions
+                colours: row.colours
             }
         }
     }

@@ -14,14 +14,21 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+struct PictureNode final : QSGNode
+{
+    QSGNode *cursor = nullptr;
+};
 
 constexpr double kDefaultPixels = 13;
 constexpr int kWideCells = 2;
+constexpr double kCursorMarkPixels = 2;
 constexpr qsizetype kText = 0, kInk = 1, kGround = 2, kStyle = 3, kFace = 4;
 const QString kRolePrefix = u"terminal_"_s;
 const QString kOwnInk = u"terminal_fg"_s;
 const QString kCursor = u"terminal_cursor"_s;
 const QString kCursorText = u"terminal_cursor_text"_s;
+const QString kBlock = u"block"_s;
+const QString kUnderline = u"underline"_s;
 
 bool loadSymbolFaces()
 {
@@ -74,12 +81,13 @@ bool covers(const QRawFont &font, const QString &text)
 TerminalPicture::TerminalPicture(QQuickItem *parent)
     : QQuickItem(parent)
     , m_pixelSize(kDefaultPixels)
+    , m_cursorShape(kBlock)
 {
     static const bool symbolFacesLoaded = loadSymbolFaces();
     Q_UNUSED(symbolFacesLoaded);
     setFlag(ItemHasContents);
     setClip(true);
-    connect(Theme::instance(), &Theme::changed, this, [this] { update(); });
+    connect(Theme::instance(), &Theme::changed, this, [this] { repaint(); });
 }
 
 void TerminalPicture::setLines(const QVariantList &lines)
@@ -133,7 +141,7 @@ void TerminalPicture::setInset(double inset)
         return;
     m_inset = inset;
     fitHeight();
-    update();
+    repaint();
     Q_EMIT insetChanged();
 }
 
@@ -144,6 +152,42 @@ void TerminalPicture::setPixelSize(double pixels)
     m_pixelSize = pixels;
     layOut();
     Q_EMIT pixelSizeChanged();
+}
+
+void TerminalPicture::setCursorShape(const QString &shape)
+{
+    if (shape == m_cursorShape)
+        return;
+    m_cursorShape = shape;
+    repaint();
+    Q_EMIT cursorShapeChanged();
+}
+
+void TerminalPicture::setCursorLit(bool lit)
+{
+    if (lit == m_cursorLit)
+        return;
+    m_cursorLit = lit;
+    update();
+    Q_EMIT cursorLitChanged();
+}
+
+void TerminalPicture::setSuggestions(bool shown)
+{
+    if (shown == m_suggestions)
+        return;
+    m_suggestions = shown;
+    repaint();
+    Q_EMIT suggestionsChanged();
+}
+
+void TerminalPicture::setColours(bool shown)
+{
+    if (shown == m_colours)
+        return;
+    m_colours = shown;
+    repaint();
+    Q_EMIT coloursChanged();
 }
 
 QFont TerminalPicture::cellFont(const QString &family) const
@@ -171,6 +215,8 @@ TerminalPicture::Run TerminalPicture::runFrom(const QVariantList &recorded, int 
         run.ink = kOwnInk;
     run.ground = roleOf(recorded.value(kGround));
     run.cursor = style.contains(u'c');
+    run.typed = style.contains(u't');
+    run.suggested = style.contains(u's');
     QString family = m_codeFont;
     if (emoji)
         family = m_emojiFont;
@@ -233,7 +279,7 @@ void TerminalPicture::layOut()
     for (const QVariant &line : std::as_const(m_lines))
         m_rows.push_back(rowFrom(line.toList(), code));
     fitHeight();
-    update();
+    repaint();
 }
 
 int TerminalPicture::rightShift(const Row &row) const
@@ -264,53 +310,94 @@ void TerminalPicture::addText(QSGNode *root, const QString &text, const QFont &f
     root->appendChildNode(node);
 }
 
-void TerminalPicture::addRun(QSGNode *root, const Run &run, int row, int shift) const
+void TerminalPicture::addFill(QSGNode *root, const QRectF &area, const QString &role) const
 {
-    const Theme *theme = Theme::instance();
-    const QRectF cells(m_inset + (run.column + shift) * m_cellWidth, m_inset + row * m_cellHeight,
-                       run.cells * m_cellWidth, m_cellHeight);
-    const QString ground = run.cursor ? kCursor : run.ground;
-    if (!ground.isEmpty()) {
-        QSGRectangleNode *fill = window()->createRectangleNode();
-        fill->setRect(cells);
-        fill->setColor(theme->color(ground));
-        root->appendChildNode(fill);
-    }
-    const QColor ink = theme->color(run.cursor ? kCursorText : run.ink);
+    QSGRectangleNode *fill = window()->createRectangleNode();
+    fill->setRect(area);
+    fill->setColor(Theme::instance()->color(role));
+    root->appendChildNode(fill);
+}
+
+QRectF TerminalPicture::cursorMark(const QRectF &cells) const
+{
+    if (m_cursorShape == kUnderline)
+        return QRectF(cells.x(), cells.bottom() - kCursorMarkPixels, cells.width(),
+                      kCursorMarkPixels);
+    return QRectF(cells.x(), cells.y(), kCursorMarkPixels, cells.height());
+}
+
+void TerminalPicture::addCells(QSGNode *root, const Run &run, const QRectF &cells,
+                               const QColor &ink) const
+{
+    QFont font = run.font;
+    if (run.typed && !m_colours)
+        font.setUnderline(false);
     const double baseline = cells.y() + m_baseline;
     if (run.drawn == Drawn::AsRun) {
-        addText(root, run.text, run.font, ink, QPointF(cells.x(), baseline));
+        addText(root, run.text, font, ink, QPointF(cells.x(), baseline));
         return;
     }
-    const QFontMetricsF metrics(run.font);
+    const QFontMetricsF metrics(font);
     double left = cells.x();
     const double room = run.cellWidth * m_cellWidth;
     for (const char32_t codePoint : run.text.toUcs4()) {
         const QString glyph = QString::fromUcs4(&codePoint, 1);
-        addText(root, glyph, run.font, ink,
+        addText(root, glyph, font, ink,
                 QPointF(left + (room - metrics.horizontalAdvance(glyph)) / 2, baseline));
         left += room;
     }
 }
 
+void TerminalPicture::addRun(QSGNode *root, const Run &run, int row, int shift) const
+{
+    const QRectF cells(m_inset + (run.column + shift) * m_cellWidth, m_inset + row * m_cellHeight,
+                       run.cells * m_cellWidth, m_cellHeight);
+    const bool cursor = run.cursor && m_cursorLit;
+    const bool block = cursor && m_cursorShape == kBlock;
+    const QString ground = block ? kCursor : run.ground;
+    if (!ground.isEmpty())
+        addFill(root, cells, ground);
+    if (!run.suggested || m_suggestions) {
+        QString role = run.typed && !m_colours ? kOwnInk : run.ink;
+        if (block)
+            role = kCursorText;
+        addCells(root, run, cells, Theme::instance()->color(role));
+    }
+    if (cursor && !block)
+        addFill(root, cursorMark(cells), kCursor);
+}
+
 QSGNode *TerminalPicture::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
 {
-    delete oldNode;
-    auto *root = new QSGNode;
+    const bool all = !oldNode || m_stale;
+    if (all)
+        delete oldNode;
+    auto *picture = all ? new PictureNode : static_cast<PictureNode *>(oldNode);
+    delete picture->cursor;
+    picture->cursor = new QSGNode;
     for (std::size_t index = 0; index < m_rows.size(); ++index) {
         const Row &row = m_rows[index];
         const int shift = rightShift(row);
         for (const Run &run : row.runs) {
             const bool right = row.rightFrom >= 0 && run.column >= row.rightFrom;
-            addRun(root, run, int(index), right ? shift : 0);
+            if (all || run.cursor)
+                addRun(run.cursor ? picture->cursor : picture, run, int(index), right ? shift : 0);
         }
     }
-    return root;
+    picture->appendChildNode(picture->cursor);
+    m_stale = false;
+    return picture;
+}
+
+void TerminalPicture::repaint()
+{
+    m_stale = true;
+    update();
 }
 
 void TerminalPicture::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry)
 {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
     if (newGeometry.width() != oldGeometry.width())
-        update();
+        repaint();
 }

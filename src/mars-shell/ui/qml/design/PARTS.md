@@ -116,8 +116,13 @@ caption never moves the row.
 
 ## Settings parts
 
-The Settings-only parts (`FlowTile`, `ScreenPreview`, `Desk*`, shortcut demos, `PromptRow`):
-qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/settings/devices/CONTEXT.md.
+The Settings-only parts (`FlowTile`, `ScreenPreview`, `Desk*`, shortcut demos, `PromptRow`,
+`TerminalPreview`): qml/settings/CONTEXT.md; the arrangement's `ScreenStage`/`ScreenTile`: qml/settings/devices/CONTEXT.md.
+`TerminalPicture` (C++) draws recorded terminal lines. `cursorShape` (`block`, `bar`,
+`underline`) and `cursorLit` set the cursor, `suggestions: false` leaves out the letters marked
+`s`, and `colours: false` draws those marked `t` in the terminal's own ink without underline.
+`TerminalPreview` is it on the terminal's ground at a fixed height, sized by `textSize`, its
+cursor blinking while `blinking` (never with Reduce motion).
 `CommandDemo` plays a command in a small terminal: types `sample.command` a letter at a time, then
 shows `prints` (lines of tinted spans) and a new prompt. It takes the room of the finished text from
 the start, so nothing below it moves, plays once each time it is shown, and is finished at once

@@ -20,6 +20,7 @@ CHANGES = {
     "bar.set": {"shape": "floating"},
     "fonts.size": {"factor": 1.15},
     "terminal.prompt": {"id": "robbyrussell"},
+    "terminal.set": {"cursor": "bar"},
     "handlers.set_default": {"mime": "text/plain", "app": "reader.desktop"},
 }
 HYPRLAND_CHANGES = {"windows.set": {"spacing": "roomy"}, "input.set": {"repeat_rate": 41}}
@@ -128,6 +129,7 @@ class SettingsTest(unittest.TestCase):
         self.assertIn("reader.desktop", (config / "mimeapps.list").read_text())
         self.assertTrue((config / "dconf/user").exists())
         self.assertTrue((config / "mars/theme/colors.css").exists(), ran.stderr)
+        self.assertIn("cursor-style = bar", (config / "mars/theme/ghostty-terminal").read_text())
 
 
 if __name__ == "__main__":

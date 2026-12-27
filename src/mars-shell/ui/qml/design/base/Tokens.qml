@@ -947,9 +947,15 @@ QtObject {
     readonly property int flowStepMs: 33
     readonly property int schemeCardWidth: 128
     readonly property int promptInset: 10
-    readonly property int promptPreviewPixels: 13
     readonly property int promptRowPixels: 12
-    readonly property int promptPreviewRows: 8
+    readonly property int terminalPreviewHeight: 168
+    readonly property var terminalPreviewText: ({
+        "small": { pixels: 11, rows: 9 },
+        "default": { pixels: 13, rows: 8 },
+        "large": { pixels: 15, rows: 7 },
+        "larger": { pixels: 17, rows: 6 }
+    })
+    readonly property int terminalBlinkMs: 600
     readonly property int chosenRing: 2
     readonly property int chosenRingGap: 3
     readonly property int swatch: 26

@@ -135,7 +135,7 @@
       browser: [['app.zen_browser.zen', 'Zen', '9714ef9ee8aeb15c32daa2306e2d63dc'], ['org.mozilla.firefox', 'Firefox', '3a70a2f07946c206b8cc2ad4adfc1ee1'], ['com.brave.Browser', 'Brave', '3633fac6cd327d8e6fd44eda627dc225']],
       mail: [['org.mozilla.thunderbird', 'Thunderbird', 'bd7c5eb04257fccdc3d30b80cb94a8cd'], ['org.gnome.Geary', 'Geary', 'aa74f430fc5f65578865cf9bf0fc0d8b']],
       files: [['org.gnome.Nautilus', 'Files', '59a376fcae5472b67bf7f9feff9154f4']],
-      terminal: [['com.mitchellh.ghostty', 'Ghostty', 'cfe91f7abf4a4f7c3aad7865073640d8'], ['kitty', 'kitty', '0b091f9d457e1d1591e526b5d5afef97'], ['org.wezfurlong.wezterm', 'WezTerm', '2f584e812c7e529d760021b67a93af7e']],
+      terminal: [['com.mitchellh.ghostty.desktop', 'Ghostty', 'cfe91f7abf4a4f7c3aad7865073640d8'], ['kitty', 'kitty', '0b091f9d457e1d1591e526b5d5afef97'], ['org.wezfurlong.wezterm', 'WezTerm', '2f584e812c7e529d760021b67a93af7e']],
       text: [['dev.zed.Zed', 'Zed', '2eddf49a3272da76b80d33d361ddd55e'], ['org.gnome.TextEditor', 'Text Editor', '7889d06f7c6b1e86d8c4dec70e788f4b'], ['com.visualstudio.code', 'Visual Studio Code', '687b82c02441503307a40439b204dae0']],
       images: [['org.gnome.Loupe', 'Image Viewer', '6fb65b426108a366095fec0e2bdf2de9'], ['org.gnome.Shotwell', 'Shotwell', 'f797047d17736a2801a3fe7fabddf961']],
       video: [['io.mpv.Mpv', 'mpv', '72a6e6bbe1dd9e4fe9d9baf4a42a8250'], ['org.videolan.VLC', 'VLC', '4302661e2c753d6be5a1c6931b985669'], ['io.github.celluloid_player.Celluloid', 'Celluloid', '23f8f986e4c643b295770c3843fd4f76']],
@@ -144,6 +144,11 @@
     };
     const roleChoices = (role) => ROLE_APPS[role].map(([id, name, icon]) => ({ id, name, icon: `/demo/store/icons/${icon}.png` }));
     topics.set('handlers.defaults', { seq: 1, ready: true, data: { roles: Object.keys(ROLE_APPS).map((role) => ({ role, app: roleChoices(role)[0], choices: roleChoices(role), elsewhere: [] })) } });
+
+    const TERMINAL = { shell: 'zsh', text_size: 'default', cursor: 'block', cursor_blink: false, suggest: true, colour: true,
+      copy_on_select: false, right_click: 'menu', notify: true, notify_after: 10, ask_before_closing: false };
+    topics.set('terminal', { seq: 1, ready: true, data: { ...TERMINAL, ...topics.get('terminal')?.data } });
+    topics.set('terminal.prompts', { seq: 1, ready: true, data: { shell: 'zsh', listed: true, own: null, ...topics.get('terminal.prompts')?.data } });
 
     const PICTURE = { upscale: 'off', latest_dlss: false, frame_limit: 0, overlay: 'off', graphics_chip: 'dedicated' };
     const GAMES = [['80', 'Harbour', false], ['70', 'Paper Boats', true], ['60', 'Moon Orchard', false]];
@@ -313,7 +318,6 @@
         wallpaper: bare(topic('wallpaper').data),
         original: { ...wallOriginal },
         pointer: clone(topic('pointer').data.in_effect),
-        terminal: topic('terminal').data.prompt,
       };
     }
 
@@ -876,7 +880,6 @@
         publish('theme', { ...was.theme, trying: false });
         publish('wallpaper', was.wallpaper);
         update('pointer', (p) => ({ ...p, in_effect: was.pointer }));
-        publish('terminal', { prompt: was.terminal });
         showPointer();
         return {};
       },
@@ -947,13 +950,12 @@
         return {};
       },
       'pointer.preview': ({ size }) => { hooks.cursorSize?.(size); return {}; },
-      'terminal.prompt': ({ id, try: tried }) => {
+      'terminal.prompt': ({ id }) => {
         if (!(topic('terminal.prompts').data.prompts ?? []).some((p) => p.id === id)) throw fail('not_found', 'no such prompt');
-        if (tried) beginTrial();
-        publish('terminal', { prompt: id });
-        if (tried) publishTrying();
+        publish('terminal', { prompt: id }, true);
         return {};
       },
+      'terminal.set': (args) => { publish('terminal', args, true); return {}; },
       'windows.set': (args) => { update('windows', (w) => windowsChange(w, args)); applyGaps(); return {}; },
       'windows.open_apps': () => ({ apps: [{ class: 'firefox', name: 'Firefox', icon: '' }, { class: 'com.mitchellh.ghostty', name: 'Ghostty', icon: '' }] }),
       'bar.set': (args) => {
