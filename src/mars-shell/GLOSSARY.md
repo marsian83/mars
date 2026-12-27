@@ -256,8 +256,8 @@ _Avoid_: rounded rectangle, smooth corners, circular corners
 The squircle every app's icon is drawn in, filled by the icon itself or by a color behind it.
 _Avoid_: icon background, icon plate, icon mask
 
-**Icon color**:
-The Settings > Apps pick for app icons: Original (their own colors) or Tinted (the accent's).
+**Icon colour**:
+The Settings > Theme pick for app icons: Original (their own colors) or Tinted (the accent's).
 _Avoid_: icon theme, monochrome icons, icon style
 
 **Tinted icons**:

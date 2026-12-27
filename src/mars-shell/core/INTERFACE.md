@@ -610,7 +610,7 @@ Glyphs are sent as Nerd Font code points.
   app's colours: table `[apps]`, key `follow_theme` (the Theme apps switch; browsers and terminals
   don't go by it). The browser (the Firefox family): table `[browser]`, keys `follow_theme`, `translucent` and `sites`, and table
   `[browser.site]`, one key per site id; all true when absent.
-- App icons in the shell: `[apps] icon_color`, `"tinted"` or absent (the Icon color setting;
+- App icons in the shell: `[apps] icon_color`, `"tinted"` or absent (the Icon colour setting;
   only the ui reads it, mars-theme doesn't).
 - State `apps {theme_apps: b, icon_color: "original"|"tinted", tinted_icons: s, browser: {installed: b, zen_installed: b, follow_theme: b, translucent: b, sites: {on: b, list:
   [{id, name, on: b}]}}}`. `installed`: one of `zen-browser`, `firefox`, `librewolf`, `floorp` or `waterfox` is on PATH,

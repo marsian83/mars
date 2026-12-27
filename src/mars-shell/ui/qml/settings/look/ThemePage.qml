@@ -86,6 +86,8 @@ SettingsPage {
         onPicked: role => page.tryAccent(role)
     }
 
+    AppLookGroup { host: page }
+
     Header { text: "Wallpaper"; above: Tokens.groupGap }
     SettingsGroup {
         SettingsRow {

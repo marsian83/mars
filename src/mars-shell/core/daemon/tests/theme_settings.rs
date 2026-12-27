@@ -415,7 +415,7 @@ fn trying_core(home: &Home, window_seconds: &str) -> Core {
         "mars-ui",
         &format!("sleep {window_seconds}"),
     );
-    let core = home.core("theme,wallpaper,settings");
+    let core = home.core("theme,wallpaper,settings,apps");
     let mut client = core.client(Role::Ctl);
     client
         .call("theme.set", json!({"scheme": "mars"}))
@@ -2409,6 +2409,73 @@ fn the_theme_apps_switch_writes_its_table_and_applies() {
     eventually(LONG_WAIT, || {
         last_applied_browser(&home).as_deref() == Some("true")
     });
+}
+
+const LOOK_RECORDING_MARS_THEME: &str = r#"sed -n 's/^\(scheme\|follow_theme\) = "*\([a-z]*\)"*$/\2/p' "$MARS_THEME_SETTINGS" | tr '\n' ' ' >> "$(dirname "$0")/looks"
+echo >> "$(dirname "$0")/looks""#;
+
+fn last_look(home: &Home) -> String {
+    fs::read_to_string(home.path("bin/looks"))
+        .unwrap_or_default()
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+fn a_choice_for_apps_during_a_trial(name: &str, ending: &str, scheme_after: &str) {
+    let home = Home::new(name);
+    let core = trying_core(&home, "30");
+    logging_script(&home.path("bin"), "mars-theme", LOOK_RECORDING_MARS_THEME);
+    let socket = core.socket();
+    let mut client = core.client(Role::Ctl);
+    let mut told = |verb: &str, args: Value| {
+        client.call(verb, args).unwrap().unwrap();
+    };
+    told("theme.try", json!({"scheme": "arctic"}));
+    eventually(LONG_WAIT, || last_look(&home) == "arctic");
+
+    told("apps.theme_apps", json!({"on": false}));
+    told("apps.icon_color", json!({"color": "tinted"}));
+    assert_eq!(scheme_and_trying(&socket), (json!("arctic"), json!(true)));
+    eventually(LONG_WAIT, || last_look(&home) == "arctic false");
+    let during = home.settings();
+    assert!(
+        during.contains("scheme = \"mars\"") && during.contains("follow_theme = false"),
+        "{during}"
+    );
+
+    told(ending, json!({}));
+    assert_eq!(
+        scheme_and_trying(&socket),
+        (json!(scheme_after), json!(false))
+    );
+    eventually(LONG_WAIT, || {
+        last_look(&home) == format!("{scheme_after} false")
+    });
+    let shown = snap(&socket, "apps");
+    assert_eq!(
+        (shown["theme_apps"].clone(), shown["icon_color"].clone()),
+        (json!(false), json!("tinted"))
+    );
+    let after = home.settings();
+    assert!(
+        after.contains(&format!("scheme = \"{scheme_after}\""))
+            && after.contains("follow_theme = false")
+            && after.contains("icon_color = \"tinted\""),
+        "{after}"
+    );
+}
+
+#[test]
+fn putting_a_tried_theme_back_keeps_what_was_chosen_for_apps_meanwhile() {
+    a_choice_for_apps_during_a_trial("try-apps-revert", "settings.revert", "mars");
+}
+
+#[test]
+fn saving_a_tried_theme_keeps_what_was_chosen_for_apps_meanwhile() {
+    a_choice_for_apps_during_a_trial("try-apps-save", "settings.save", "arctic");
 }
 
 #[test]

@@ -7,8 +7,6 @@ SettingsPage {
     readonly property bool seen: OnScreen.shown
     readonly property list<string> mainRows: ["Default apps", "Open at login", "Came with other apps"]
     readonly property list<string> browserRows: ["Colours", "Follow theme", "Translucent", "Websites"]
-    readonly property var iconColors: [{ key: "original", name: "Original" }, { key: "tinted", name: "Tinted" }]
-    readonly property HeldPick iconColor: HeldPick { inEffect: appsTopic.data.icon_color ?? "original" }
     property string openedId
     property string waitingApp
     property string waitingRow
@@ -91,7 +89,6 @@ SettingsPage {
         running: page.waiting && facts.known
         onTriggered: page.stopWaiting()
     }
-    Topic { id: appsTopic; name: "apps" }
     AppsChanges { id: changes; host: page; facts: facts }
     RowAccordion { id: accordion; box: page.scroller }
     aside: [
@@ -114,32 +111,6 @@ SettingsPage {
     ]
 
     PageNote { visible: removal.notice !== ""; text: removal.notice }
-    SettingsGroup {
-        visible: appsTopic.ready
-        SettingsRow {
-            title: "Theme apps"
-            sub: "Use the theme's colours in other apps"
-            trail: Component {
-                Switch {
-                    checked: !!appsTopic.data.theme_apps
-                    act: (on, done) => page.run("apps.theme_apps", { on: on }, done)
-                }
-            }
-        }
-        SettingsRow {
-            title: "Icon color"
-            sub: "Tinted app icons match the theme, downloaded from GitHub"
-            trail: Component {
-                Segmented {
-                    objectName: "settings.apps.icon_color"
-                    choices: page.iconColors
-                    chosen: page.iconColor.shown
-                    onPicked: key => page.iconColor.choose(key, (color, done) => page.run("apps.icon_color", { color: color }, done))
-                }
-            }
-        }
-    }
-    Gap { visible: appsTopic.ready }
     SettingsGroup {
         SettingsRow {
             objectName: "apps.defaults"

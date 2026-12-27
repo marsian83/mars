@@ -218,7 +218,12 @@ impl SettingsIndex {
                     .map(|score| Match { link, score })
             })
             .collect();
-        found.sort_by(|a, b| b.score.total_cmp(&a.score));
+        found.sort_by(|a, b| {
+            let is_a_row = |found: &Match| found.link.row().is_some();
+            b.score
+                .total_cmp(&a.score)
+                .then_with(|| is_a_row(a).cmp(&is_a_row(b)))
+        });
         found
     }
 }
@@ -284,6 +289,29 @@ mod tests {
             titles(&index(), "windows", Typos::Refused),
             vec!["Windows", "Focus follows pointer"]
         );
+    }
+
+    #[test]
+    fn a_page_comes_before_a_row_of_another_page_with_the_same_title() {
+        let index = SettingsIndex::from_listed(vec![
+            listed("theme", "Theme", &[]),
+            listed("theme", "Apps", &[]),
+            listed("apps", "Apps", &[]),
+        ]);
+        let found = index.matches(&words("apps"), Typos::Refused, Titles::All, |_| true);
+        let pages: Vec<&str> = found.iter().map(|found| found.link.page.as_str()).collect();
+        assert_eq!(pages, ["apps", "theme"]);
+    }
+
+    #[test]
+    fn typing_the_name_of_a_page_leads_to_that_page() {
+        let shipped = include_str!("../../../../../ui/qml/settings/index.json");
+        let index = SettingsIndex::parse(shipped).unwrap();
+        for page in index.links.iter().filter(|link| link.row().is_none()) {
+            let query = words(&page.title.to_lowercase());
+            let found = index.matches(&query, Typos::Forgiven, Titles::All, |_| true);
+            assert_eq!(found[0].link.page, page.page, "{}", page.title);
+        }
     }
 
     #[test]

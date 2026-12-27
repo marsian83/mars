@@ -1,11 +1,12 @@
 # qml/settings/look
 
-The Look & Feel and Desktop pages, apart from Theme (`../CONTEXT.md`). What every page shares is in `../CONTEXT.md`.
+The Look & Feel and Desktop pages, apart from most of Theme (`../CONTEXT.md`). What every page shares is in `../CONTEXT.md`.
 
-## Apps
+## Theme apps and Icon colour
 
-- Theme apps is here, not on Theme: everything on Theme is tried and then saved, and this
-  switch saves at once (`apps.theme_apps`). The browsers and terminals don't go by it.
+- On Theme, but not tried: everything else on that page waits for Save, these two save at once
+  (`apps.theme_apps`, `apps.icon_color`) and Cancel leaves them. A trial that is on goes on.
+- The browsers and terminals don't go by Theme apps.
 
 ## Terminal
 
