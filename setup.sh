@@ -5,6 +5,10 @@ if [ "$EUID" -eq 0 ]; then
   echo "setup.sh: run it as your user, without sudo (it asks for sudo itself when needed)" >&2
   exit 1
 fi
+# With GIT_DIR set (git sets it in some hooks, a person may export it) every git below, and in what
+# this starts, would work on that repository: `git clean` deletes files there
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 # A machine run from this checkout runs Mars from a dev prefix (docs/INSTALL-LAYOUT.md): this
 # checkout's files and scripts linked there, its programs what the builds below install there
 export MARS_PREFIX=$HOME/.local/share/mars/dev

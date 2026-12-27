@@ -25,6 +25,10 @@ if [ "$EUID" -eq 0 ]; then
   echo "mars-update: run it as your user, without sudo" >&2
   exit 1
 fi
+# With GIT_DIR set (git sets it in some hooks, a person may export it) git would take that
+# repository for Mars's: pull it, and run its setup.sh
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 # From a checkout this script is a link into the repo, wherever the repo was cloned; installed
 # from packages it is a plain file and there is no repo
 repo=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel 2>/dev/null)

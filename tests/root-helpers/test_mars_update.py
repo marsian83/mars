@@ -427,5 +427,94 @@ class MarsUpdate(unittest.TestCase):
         self.assertIn(["mars-refresh"], rig.calls())
 
 
+class ItsRepository(unittest.TestCase):
+    """Which repository it pulls and whose setup.sh runs, also with GIT_DIR naming another one."""
+
+    def setUp(self):
+        self.rig = UpdateRig()
+        self.addCleanup(self.rig.close)
+        self.base = self.rig.root.path
+        (self.rig.tools / "git").symlink_to(shutil.which("git", path="/usr/bin:/bin"))
+        self.identity = {
+            "PATH": "/usr/bin:/bin", "HOME": str(self.base / "home"), "GIT_CONFIG_NOSYSTEM": "1",
+            **{f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+               for what, value in (("NAME", "Alice"), ("EMAIL", "alice@example.org"))}}
+        self.published = self.repository("published")
+        self.other = self.repository("other")
+        self.git(self.other, "clone", "-q", str(self.other), str(self.base / "named"))
+        self.named = self.base / "named"
+        self.commit(self.other, "newer")
+        (self.named / "own work").write_text("not committed")
+
+    def git(self, folder, *args):
+        return subprocess.run(["git", "-C", str(folder), *args], env=self.identity, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, folder, name):
+        (folder / name).write_text(name)
+        self.git(folder, "add", "-A")
+        self.git(folder, "commit", "-qm", name)
+
+    def repository(self, name):
+        folder = self.base / name
+        (folder / "bin").mkdir(parents=True)
+        self.git(folder, "init", "-q", "-b", "dev")
+        shutil.copy(self.rig.script, folder / "bin/mars-update")
+        setup = folder / "setup.sh"
+        setup.write_text(f'#!{BASH}\necho "$(cd "${{0%/*}}" && pwd -P)" >>{self.rig.order}\n')
+        setup.chmod(0o755)
+        self.commit(folder, "first")
+        return folder
+
+    def update(self, environment):
+        env = self.rig.env()
+        self.rig.env = lambda: {**env, **environment}
+        result = self.rig.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.rig.env = lambda: env
+
+    def environments(self):
+        named = {"GIT_DIR": f"{self.named}/.git"}
+        return {}, named, {**named, "GIT_WORK_TREE": str(self.named), "GIT_INDEX_FILE": f"{self.named}/.git/index"}
+
+    def named_is_untouched(self):
+        self.assertEqual(self.git(self.named, "log", "--format=%s"), "first")
+        self.assertEqual(self.git(self.named, "status", "--short"), '?? "own work"')
+
+    def pulls_and_sets_up(self, checkout):
+        self.rig.script.unlink()
+        self.rig.script.symlink_to(checkout / "bin/mars-update")
+        for turn, environment in enumerate(self.environments()):
+            with self.subTest(names=sorted(environment)):
+                self.commit(self.published, f"change {turn}")
+                self.rig.order.unlink(missing_ok=True)
+                self.update(environment)
+                self.assertEqual(self.git(checkout, "log", "-1", "--format=%s"), f"change {turn}")
+                self.assertEqual(self.git(checkout, "status", "--short"), "")
+                self.assertEqual(self.rig.happened(), [str(checkout.resolve())])
+                self.named_is_untouched()
+        self.assertNotIn(["mars-refresh"], self.rig.calls())
+
+    def test_a_checkout_it_is_linked_into(self):
+        checkout = self.base / "some/where/else"
+        self.git(self.base, "clone", "-q", str(self.published), str(checkout))
+        self.pulls_and_sets_up(checkout)
+
+    def test_a_linked_worktree(self):
+        checkout, desk = self.base / "checkout", self.base / "desk"
+        self.git(self.base, "clone", "-q", str(self.published), str(checkout))
+        self.git(checkout, "worktree", "add", "-q", "-b", "desk", "--track", str(desk), "origin/dev")
+        self.pulls_and_sets_up(desk)
+
+    def test_installed_from_packages_it_pulls_nothing(self):
+        for environment in self.environments():
+            with self.subTest(names=sorted(environment)):
+                self.rig.log.unlink(missing_ok=True)
+                self.update(environment)
+                self.assertEqual(self.rig.happened(), [])
+                self.assertIn(["mars-refresh"], self.rig.calls())
+                self.named_is_untouched()
+
+
 if __name__ == "__main__":
     unittest.main()
