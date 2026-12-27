@@ -5,6 +5,7 @@
 #include "pad.hpp"
 #include "report.hpp"
 #include "rise.hpp"
+#include "scroll.hpp"
 #include "spring.hpp"
 #include "strip.hpp"
 #include "touch.hpp"
@@ -71,6 +72,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     riseStart();
     touchStart();
+    scrollStart();
 
     return {"mars-swipe", "workspace swipes follow the fingers and settle with a spring", "marsian", "0.1"};
 }
@@ -83,6 +85,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     reportOver();
     riseStop();
     touchStop();
+    scrollStop();
     closePad();
     releaseTracked();
 }

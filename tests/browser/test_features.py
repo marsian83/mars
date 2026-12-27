@@ -560,7 +560,12 @@ class ScrollToTop(unittest.TestCase):
 
 
 class PullToReload(unittest.TestCase):
-    CHIP = ".mars-pull-to-reload:not([leaving])"
+    GAP = ".mars-pull-gap"
+    # how far down the page is, in the window's pixels
+    DOWN = """
+        const { selectedBrowser: page } = gBrowser;
+        return page.getBoundingClientRect().y - page.closest(".browserStack").getBoundingClientRect().y;
+    """
 
     def show(self, body=LONG):
         browser.open(desktop.page("pull.html", body))
@@ -571,11 +576,175 @@ class PullToReload(unittest.TestCase):
         time.sleep(RELOADS)
         return not browser.page("return Cu.waiveXrays(window).before === true;")
 
-    def test_a_long_pull_reloads_with_the_fingers_still_down(self):
+    def rested(self):
+        """How far down the page is once the fingers have stopped."""
+        eventually(lambda: over_page(self.GAP), "the page is pulled")
+        seen = []
+        while len(seen) < 6 or len(set(seen[-6:])) > 1:
+            seen.append(browser.browser(self.DOWN))
+            time.sleep(0.05)
+        return seen[-1]
+
+    def closed(self):
+        eventually(lambda: not over_page(self.GAP) and browser.browser(self.DOWN) == 0, "the page is back in place")
+
+    def test_letting_go_of_a_long_pull_reloads(self):
         self.show()
-        with desktop.fingers_down(TOUCHPAD_PULL.removesuffix("1") + "0"):
-            self.assertTrue(self.reloaded())
-        eventually(lambda: not over_page(self.CHIP), "the arrow left")
+        with desktop.fingers_down("f -60 400 40 0"):
+            self.assertGreater(self.rested(), 96)
+            self.assertTrue(over_page(self.GAP + "[far-enough]"))
+            desktop.shot("pulled")
+            self.assertFalse(self.reloaded(), "not while the fingers are down")
+        self.assertTrue(self.reloaded())
+        self.closed()
+
+    def test_the_page_follows_the_fingers_and_waits_with_them(self):
+        self.show()
+        with desktop.fingers_down("f -20 300 30 0"):
+            pulled = self.rested()
+            self.assertTrue(20 < pulled < 96, pulled)
+            time.sleep(1.5)
+            self.assertEqual(browser.browser(self.DOWN), pulled, "a pause isn't the end of it")
+        self.closed()
+        self.assertFalse(self.reloaded())
+
+    def test_a_pull_in_goes_is_one_pull(self):
+        self.show()
+        desktop.pointer("f -15 300 30 0", "s 600", "f -15 300 30 0", "s 600", "f -15 300 30 1")
+        self.assertTrue(self.reloaded())
+
+    def test_going_back_up_closes_it_and_doesnt_scroll(self):
+        self.show()
+        desktop.pointer("f -60 300 30 0", "s 200", "f 55 300 30 0", "s 200", "f -1 50 5 1")
+        self.assertFalse(self.reloaded())
+        self.closed()
+        self.assertEqual(browser.page("return window.scrollY;"), 0)
+        desktop.pointer("f 60 300 30 1")
+        eventually(lambda: browser.page("return window.scrollY;") > 100, "the page scrolls again")
+
+    def test_one_that_fell_short_can_be_caught_on_its_way_back(self):
+        self.show()
+        desktop.pointer("f -20 300 30 1", "s 150", "f -40 400 40 1")
+        self.assertTrue(self.reloaded())
+        self.closed()
+
+    def test_one_caught_far_down_and_taken_back_doesnt_reload(self):
+        self.show()
+        # far, but a flick: it goes back, and is caught on its way
+        desktop.pointer("f -100 150 15 1", "s 130", "f -4 60 6 0", "s 300", "f 80 300 30 1")
+        self.assertFalse(self.reloaded())
+        self.closed()
+
+    def test_a_rest_on_the_first_pull_of_all_is_a_rest(self):
+        fresh = Desktop()
+        self.addCleanup(fresh.close)
+        fresh.browser.open(fresh.page("first.html", LONG))
+        fresh.browser.page("Cu.waiveXrays(window).before = true;")
+        time.sleep(RESTED)
+        with fresh.fingers_down("f -60 400 40 0"):
+            time.sleep(2.5)
+            self.assertTrue(fresh.browser.page("return Cu.waiveXrays(window).before === true;"))
+        time.sleep(RELOADS)
+        self.assertFalse(fresh.browser.page("return Cu.waiveXrays(window).before === true;"))
+
+    def test_editors_that_write_the_text_themselves_are_asked_about(self):
+        writes = "e.preventDefault(); this.append(e.data ?? '')"
+        hidden = "<textarea id=field autocomplete=off style='{}' oninput=\"this.value = ''\"></textarea>"
+        for name, editor in {
+            "takes the text": f'<div id=field contenteditable onbeforeinput="{writes}"></div>',
+            "takes the keys": "<div id=field contenteditable onkeydown='event.preventDefault(); this.append(event.key)'></div>",
+            "types in a tiny field": hidden.format("position:absolute;top:80px;width:1px;height:1px"),
+            "types off the page": hidden.format("position:absolute;top:80px;left:-9999px"),
+            "types unseen": f"<div style='opacity:0'>{hidden.format('')}</div>",
+            "types in a cut off field": f"<div style='overflow:hidden;width:3px;height:0'>{hidden.format('width:500px')}</div>",
+            "is no search": "<input id=field role=combobox name=research_topic autocomplete=off>",
+            "is a text by a search": "<div role=search><textarea id=field autocomplete=off></textarea></div>",
+        }.items():
+            with self.subTest(name):
+                self.show(LONG + editor.replace("e.", "event.") if "beforeinput" in editor else LONG + editor)
+                browser.page("document.getElementById('field').focus({ preventScroll: true });")
+                browser.type("hello")
+                time.sleep(RESTED)
+                desktop.pointer(TOUCHPAD_PULL)
+                self.assertIn("What you typed here may be lost", eventually(browser.question, "it asked"))
+                browser.call("WebDriver:DismissAlert")
+                self.closed()
+
+    def test_nothing_to_lose_isnt_asked_about(self):
+        for name, field, words in (
+            ("a search", "<input id=field role=combobox aria-label='Search the site' autocomplete=off>", "hello"),
+            ("sent", "<textarea id=field autocomplete=off></textarea>", "hello"),
+            ("a key that writes nothing", "<div id=field tabindex=0>not a field</div>", "h"),
+        ):
+            with self.subTest(name):
+                self.show(LONG + field)
+                browser.page("document.getElementById('field').focus({ preventScroll: true });")
+                browser.type(words)
+                if name == "sent":
+                    browser.page("document.getElementById('field').value = '';")
+                time.sleep(RESTED)
+                desktop.pointer(TOUCHPAD_PULL)
+                self.assertTrue(self.reloaded())
+                self.closed()
+
+    def test_a_busy_pages_flick_doesnt_wait_for_another_lift(self):
+        self.show()
+        busy = "const until = performance.now() + 900; setTimeout(() => { while (performance.now() < until); }, 0);"
+        browser.page(f"Cu.waiveXrays(window).eval({json.dumps(busy)});")
+        desktop.pointer("f -300 120 12 1")
+        time.sleep(1.5)
+        # a scroll of its own, whose end is no word about the flick
+        desktop.pointer("f 1 100 5 1")
+        self.assertFalse(self.reloaded())
+        self.closed()
+
+    def test_switched_off_while_it_reloads_it_is_put_back(self):
+        choices = desktop.home / ".config/mars/theme/browser-features.json"
+        choices.parent.mkdir(parents=True, exist_ok=True)
+
+        def choose(words):
+            choices.write_text(json.dumps(words))
+            browser.browser(APPLY_CHOICES, str(choices))
+
+        self.addCleanup(choose, {})
+        self.show()
+        desktop.server.waits = 2
+        self.addCleanup(setattr, desktop.server, "waits", 0)
+        desktop.pointer(TOUCHPAD_PULL)
+        eventually(lambda: over_page(self.GAP + "[turning]"), "it is reloading")
+        choose({"pull_to_reload": False})
+        self.assertFalse(over_page(self.GAP))
+        self.assertEqual(browser.browser(self.DOWN), 0)
+        time.sleep(3)
+        self.assertEqual(browser.browser("return gBrowser.selectedBrowser.style.translate;"), "")
+
+    def test_a_tap_leaves_the_page_scrolling(self):
+        self.show()
+        browser.press("touch", 0, (500, 300))
+        time.sleep(0.3)
+        self.assertEqual(browser.page("return window.getComputedStyle(document.body).overflowY;"), "visible")
+
+    def test_a_page_whose_body_has_the_scroll(self):
+        for style in ("html,body{height:100%}body{overflow:auto}", "body{overflow-x:hidden}", "html{overflow-y:scroll}"):
+            with self.subTest(style):
+                self.show(f"<style>{style}</style><div style='height:9000px'>long</div>")
+                desktop.pointer("f -60 300 30 0", "s 200", "f 55 300 30 0", "s 200", "f -1 50 5 1")
+                self.closed()
+                top = "return Math.max(window.scrollY, document.body.scrollTop);"
+                self.assertEqual(browser.page(top), 0)
+                desktop.pointer("f 60 300 30 1")
+                eventually(lambda: browser.page(top) > 100, "the page scrolls again")
+
+    def test_a_question_answered_no_puts_the_page_back(self):
+        self.show(LONG + "<input id=field autocomplete=off>")
+        browser.page("document.getElementById('field').focus();")
+        browser.type("hello")
+        time.sleep(RESTED)
+        desktop.pointer(TOUCHPAD_PULL)
+        eventually(browser.question, "it asked")
+        browser.call("WebDriver:DismissAlert")
+        self.closed()
+        self.assertFalse(self.reloaded())
 
     def test_fingers_that_go_on_reload_it_once(self):
         address = desktop.page("counted.html", LONG + "<script>sessionStorage.n = 1 + Number(sessionStorage.n ?? 0);</script>")
@@ -584,26 +753,13 @@ class PullToReload(unittest.TestCase):
         desktop.pointer("f -1500 3000 300 1")
         time.sleep(RELOADS)
         self.assertEqual(browser.page("return window.sessionStorage.n;"), "2")
-        eventually(lambda: not over_page(".mars-pull-to-reload"), "the arrow left")
-
-    def test_fingers_that_rest_and_go_on_reload_it_once(self):
-        count = "<script>sessionStorage.n = 1 + Number(sessionStorage.n ?? 0);</script>"
-        self.addCleanup(setattr, desktop.server, "waits", 0)
-        for name, waits in (("fast", 0), ("slow", 2)):
-            with self.subTest(name):
-                browser.open(desktop.page(f"rests-{name}.html", LONG + count))
-                time.sleep(RESTED)
-                desktop.server.waits = waits
-                desktop.pointer("f -300 500 50 0", "s 450", "f -300 500 50 0", "s 450", "f -300 500 50 0", "s 450",
-                    "f -300 500 50 1")  # fmt: skip
-                time.sleep(2 + RELOADS)
-                desktop.server.waits = 0
-                self.assertEqual(browser.page("return window.sessionStorage.n;"), "2")
+        self.closed()
 
     def test_the_page_can_be_pulled_again_after_it(self):
         self.show()
         desktop.pointer(TOUCHPAD_PULL)
         self.assertTrue(self.reloaded())
+        self.closed()
         time.sleep(RESTED)
         browser.page("Cu.waiveXrays(window).before = true;")
         desktop.pointer(TOUCHPAD_PULL)
@@ -643,27 +799,13 @@ class PullToReload(unittest.TestCase):
                 browser.call("WebDriver:DismissAlert")
                 self.assertFalse(self.reloaded())
 
-    def test_the_arrow_comes_with_the_page_and_goes_back_with_it(self):
-        self.show()
-        with desktop.fingers_down("f -50 400 40 0", "f -1 1200 60 0"):
-            time.sleep(0.8)
-            pulled = browser.browser(
-                "return Number(gBrowser.selectedBrowser.closest('.browserStack')"
-                ".querySelector(arguments[0])?.style.getPropertyValue('--pulled'));",
-                self.CHIP,
-            )
-            desktop.shot("pull-on-the-way")
-        self.assertTrue(0.5 < pulled < 1, pulled)
-        self.assertFalse(self.reloaded())
-        eventually(lambda: not over_page(".mars-pull-to-reload"), "the arrow left")
-
     def test_a_short_pull_or_one_taken_back_doesnt(self):
-        for pull in (["f -30 200 20 1"], ["f -50 300 30 0", "f 100 300 30 1"]):
+        for pull in (["f -20 300 20 1"], ["f -60 300 30 0", "f 100 300 30 1"]):
             with self.subTest(pull):
                 self.show()
                 desktop.pointer(*pull)
                 self.assertFalse(self.reloaded())
-                eventually(lambda: not over_page(self.CHIP), "the arrow left")
+                eventually(lambda: not over_page(self.GAP), "the arrow left")
 
     def test_scrolling_up_to_the_top_never_does(self):
         self.show()
@@ -677,7 +819,7 @@ class PullToReload(unittest.TestCase):
         self.show()
         desktop.pointer("w -15")
         self.assertFalse(self.reloaded())
-        self.assertFalse(over_page(self.CHIP))
+        self.assertFalse(over_page(self.GAP))
 
     def test_a_page_that_scrolls_itself_keeps_its_scroll(self):
         list_inside = "<div id=list style='height:900px;overflow:auto{}'><div style='height:5000px'>rows</div></div>"
@@ -693,28 +835,6 @@ class PullToReload(unittest.TestCase):
                 self.show(body)
                 desktop.pointer(TOUCHPAD_PULL)
                 self.assertFalse(self.reloaded())
-
-    def test_a_pull_that_fell_short_can_be_tried_again_at_once(self):
-        self.show()
-        desktop.pointer("f -30 200 20 1", "s 250", TOUCHPAD_PULL)
-        self.assertTrue(self.reloaded())
-
-    def test_a_pause_on_the_way_isnt_the_end_of_it(self):
-        self.show()
-        pulled = """
-            const chips = [...gBrowser.selectedBrowser.closest(".browserStack").querySelectorAll(".mars-pull-to-reload")];
-            return chips.map(chip => [Number(chip.style.getPropertyValue("--pulled")), chip.hasAttribute("still")]);
-        """
-        with desktop.fingers_down("f -30 400 40 0"):
-            time.sleep(1.5)
-            ((resting, still),) = browser.browser(pulled)
-            self.assertTrue(still)
-            self.assertTrue(0.2 < resting < 1, resting)
-        # lifted, it is over once the page is back
-        eventually(lambda: not browser.browser(pulled), "the arrow left")
-        self.assertFalse(self.reloaded())
-        desktop.pointer("f -30 300 30 0", "s 600", "f -30 300 30 0", "s 600", "f -30 300 30 1")
-        self.assertTrue(self.reloaded(), "a pull in three goes is one pull")
 
     def test_a_flick_and_a_touch_are_no_pull(self):
         for strokes in (
@@ -755,7 +875,7 @@ class PullToReload(unittest.TestCase):
                 desktop.shot("pull-asks")
                 browser.call("WebDriver:DismissAlert")
                 self.assertFalse(self.reloaded())
-                eventually(lambda: not over_page(self.CHIP), "the arrow left")
+                eventually(lambda: not over_page(self.GAP), "the arrow left")
 
     def test_a_page_too_short_to_scroll(self):
         self.show("<h1>A short page</h1>")

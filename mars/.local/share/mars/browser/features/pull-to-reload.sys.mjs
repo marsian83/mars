@@ -1,34 +1,27 @@
 // Pull to reload: scroll up with two fingers (or drag down on a touchscreen) from the top of a
-// page. An arrow comes down with the page as the browser stretches it, and at the end of its way
-// the page reloads. The page's part (pull-to-reload-page.sys.mjs) decides what is a pull; this
-// draws it and reloads.
+// page. The page comes down with the fingers (pulled-page.sys.mjs), and letting go far enough
+// reloads it. The page's part (pull-to-reload-page.sys.mjs) decides what is a pull.
+//
+// The browser doesn't learn when fingers leave a touchpad. Hyprland does, and Mars's mars-swipe
+// plugin says so on its event socket, which is followed while a page is pulled and no longer.
 
-import { inEveryPage, leavePage, putOverPage } from "resource://mars/pages.sys.mjs";
-import { drawOverPages } from "resource://mars/windows.sys.mjs";
+import { inEveryPage } from "resource://mars/pages.sys.mjs";
+import { UnixSocket, runtimeFile } from "resource://mars/unix-socket.sys.mjs";
+import { inEveryWindow, styleOverPage } from "resource://mars/windows.sys.mjs";
+import { PulledPage } from "resource://mars/features/pulled-page.sys.mjs";
 
-const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+const { clearTimeout, setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
 
-const CHIP_CLASS = "mars-pull-to-reload";
-const SVG = "http://www.w3.org/2000/svg";
-const ARROW = "M13 8a5 5 0 1 1-1.6-3.7L13 5.8M13 2.6v3.2H9.8";
-
+const HYPRLAND = Services.env.get("HYPRLAND_INSTANCE_SIGNATURE");
+const LIFTED = "marsscroll>>lifted";
+// a flick doesn't last this long, and nobody rests so soon in one
+const LEAST_MS = 250;
+const FLICK_OVER_MS = 250;
+// longer than anyone rests with a page pulled down
+const MOST_REST_MS = 8000;
+const FARTHEST_PX = 10_000;
 // a frame that doesn't say in this time whether it has typed text counts as having some
 const ANSWER_MS = 500;
-// the arrow turns no longer than this for a page that is slow, or isn't reloading after all: the
-// site or the browser may ask first, and be told no
-const TURNS_MS = 8000;
-
-function chipIn(document) {
-  const chip = document.createElement("div");
-  chip.className = CHIP_CLASS;
-  const drawing = document.createElementNS(SVG, "svg");
-  drawing.setAttribute("viewBox", "0 0 16 16");
-  const arrow = document.createElementNS(SVG, "path");
-  arrow.setAttribute("d", ARROW);
-  drawing.append(arrow);
-  chip.append(drawing);
-  return chip;
-}
 
 async function agreedToReload(browsingContext) {
   const { prompt } = Services;
@@ -48,123 +41,166 @@ async function agreedToReload(browsingContext) {
   return answer.get("buttonNumClicked") === 0;
 }
 
-// When a tab was reloaded by a pull, and last heard of that movement since: the fingers may go on
-// while the new page is there, and it can't know that their pull is over.
-const reloadedAt = new WeakMap();
-const SAME_MOVE_MS = 1500;
-
-const after = (ms, value) => new Promise(resolve => setTimeout(resolve, ms, value));
+// deaf: the socket is gone, and nobody would say when the fingers are lifted
+function whenLifted({ lifted, deaf }) {
+  let unfinished = "";
+  return new UnixSocket(runtimeFile("hypr", HYPRLAND, ".socket2.sock"), {
+    heard(text) {
+      const lines = (unfinished + text).split("\n");
+      unfinished = lines.pop();
+      if (lines.includes(LIFTED)) {
+        lifted();
+      }
+    },
+    closed: deaf,
+  });
+}
 
 export class MarsPullToReloadParent extends JSWindowActorParent {
-  #chip = null;
-  // the tab, once this page's pull has reloaded it
-  #reloaded = null;
-  #isAsking = false;
+  #page = null;
+  // the page numbers its pulls: what it said of one before it heard that it was over comes late
+  #number = 0;
+  #over = 0;
+  // by the fingers' own clock: a busy page tells of them late, and all at once or far apart
+  #beganAt = 0;
+  #movedAt = 0;
+  #lift = null;
+  #waiting = 0;
+  #isGone = false;
 
   receiveMessage({ name, data }) {
-    // only the page itself pulls; the frames in it are here for their typed text
+    // only the page itself is pulled; the frames in it are here for their typed text
     if (this.browsingContext !== this.browsingContext.top) {
       return;
     }
-    if ((name === "Pulled" || name === "Reload") && this.#isSpent()) {
-      this.sendAsyncMessage("Spent");
-      return;
-    }
-    if (name === "Pulled") {
-      this.#show(Math.min(Math.max(Number(data) || 0, 0), 1));
-    } else if (name === "Still") {
-      this.#chip?.toggleAttribute("still", true);
-    } else if (name === "LetGo") {
-      this.#hide();
-    } else if (name === "Reload") {
-      this.#reload();
+    const number = Number(data?.number) || 0;
+    if (name === "Left") {
+      this.#drop();
+    } else if (number <= this.#over) {
+      this.sendAsyncMessage("Over", number);
+    } else if (name === "Pulled") {
+      const distance = Math.min(Math.max(Number(data.distance) || 0, 0), FARTHEST_PX);
+      this.#pull(number, distance, Number(data.at) || 0, Boolean(data.isTouch));
+    } else if (name === "Lifted" && number === this.#number) {
+      this.#letGo().catch(console.error);
+    } else if (name === "Cancelled" && number === this.#number) {
+      this.#end()?.close();
     }
   }
 
   didDestroy() {
-    // a slow site takes its time to answer, and the fingers may still go on when it does
-    if (this.#reloaded) {
-      reloadedAt.set(this.#reloaded, ChromeUtils.now());
-    }
-    this.#hide();
+    this.#isGone = true;
+    this.#drop();
   }
 
   hasText() {
-    return Promise.race([this.sendQuery("HasText"), after(ANSWER_MS, true)]);
+    const { promise, resolve } = Promise.withResolvers();
+    setTimeout(resolve, ANSWER_MS, true);
+    // a frame that is gone has nothing to lose, and one that fails may have
+    this.sendQuery("HasText").then(resolve, () => resolve(!this.#isGone));
+    return promise;
   }
 
-  #isSpent() {
-    if (this.#reloaded) {
-      return true;
-    }
-    const browser = this.browsingContext.embedderElement;
-    const now = ChromeUtils.now();
-    if (now - (reloadedAt.get(browser) ?? -Infinity) > SAME_MOVE_MS) {
-      return false;
-    }
-    reloadedAt.set(browser, now);
-    return true;
-  }
-
-  #show(share) {
-    if (!this.#chip?.isConnected) {
-      const document = this.browsingContext.embedderElement?.ownerDocument;
-      const chip = document && chipIn(document);
-      if (!chip || !putOverPage(this, chip)) {
+  #pull(number, distance, at, isTouch) {
+    if (!this.#page || number !== this.#number) {
+      const browser = this.browsingContext.embedderElement;
+      this.#number = number;
+      const canTell = isTouch || HYPRLAND;
+      this.#page = browser && canTell ? PulledPage.begin(browser) : null;
+      if (!this.#page) {
+        this.#end();
         return;
       }
-      this.#chip = chip;
+      this.#beganAt = at;
+      if (!isTouch) {
+        this.#lift = whenLifted({
+          lifted: () => this.#letGo().catch(console.error),
+          deaf: () => this.#lift && this.#end()?.close(),
+        });
+      }
     }
-    this.#chip.style.setProperty("--pulled", share);
-    this.#chip.toggleAttribute("still", false);
+    this.#movedAt = at;
+    this.#page.pull(distance);
+    this.#wait(isTouch);
+  }
+
+  // The word that the fingers were lifted can be missed: a flick is over before anyone listens,
+  // and a touch ends unheard when the page takes away what was touched. Then the page goes back,
+  // as only letting go reloads.
+  #wait(isTouch) {
+    clearTimeout(this.#waiting);
+    const isFlick = !isTouch && this.#movedAt - this.#beganAt < LEAST_MS;
+    this.#waiting = setTimeout(
+      () => this.#end()?.close(),
+      isFlick ? FLICK_OVER_MS : MOST_REST_MS
+    );
+  }
+
+  #end() {
+    const page = this.#page;
+    this.#forget();
+    this.sendAsyncMessage("Over", this.#number);
+    return page;
+  }
+
+  async #letGo() {
+    if (!this.#page) {
+      return;
+    }
+    const isPull = this.#page.isFarEnough && this.#movedAt - this.#beganAt >= LEAST_MS;
+    const page = this.#end();
+    page.letGo();
+    if (isPull && (await this.#mayReload())) {
+      page.reload();
+    } else {
+      page.close();
+    }
+  }
+
+  async #mayReload() {
+    const context = this.browsingContext;
+    const document = this.manager;
+    if (await this.#anyFrameHasText(context)) {
+      // the question goes away with the page it is about
+      const agreed = await agreedToReload(context).catch(() => false);
+      return agreed && document.isCurrentGlobal;
+    }
+    return document.isCurrentGlobal;
+  }
+
+  // The page is gone in the middle of a pull.
+  #drop() {
+    this.#page?.remove();
+    this.#forget();
+  }
+
+  #forget() {
+    this.#page = null;
+    this.#over = this.#number;
+    clearTimeout(this.#waiting);
+    // closing it says that it is closed
+    const lift = this.#lift;
+    this.#lift = null;
+    lift?.close();
   }
 
   // Only the frames someone has typed in or scrolled have this actor, so asking wakes none.
-  async #anyFrameHasText() {
-    const answers = this.browsingContext
+  async #anyFrameHasText(context) {
+    const answers = context
       .getAllBrowsingContextsInSubtree()
       .map(frame => frame.currentWindowGlobal?.getExistingActor("MarsPullToReload")?.hasText());
-    const settled = await Promise.allSettled(answers);
-    return settled.some(({ value }) => value === true);
-  }
-
-  async #reload() {
-    this.#show(1);
-    if (this.#isAsking) {
-      return;
-    }
-    const context = this.browsingContext;
-    this.#isAsking = true;
-    const agreed = !(await this.#anyFrameHasText()) || (await agreedToReload(context));
-    this.#isAsking = false;
-    if (!agreed) {
-      this.#hide();
-      return;
-    }
-    const chip = this.#chip;
-    chip?.toggleAttribute("reloading", true);
-    if (context.embedderElement) {
-      this.#reloaded = context.embedderElement;
-      reloadedAt.set(this.#reloaded, ChromeUtils.now());
-      this.#reloaded.reload();
-    }
-    await after(TURNS_MS);
-    this.#reloaded = null;
-    if (chip && chip === this.#chip) {
-      this.#hide();
-    }
-  }
-
-  #hide() {
-    if (this.#chip) {
-      leavePage(this.#chip);
-      this.#chip = null;
-    }
+    return (await Promise.all(answers)).includes(true);
   }
 }
 
 export function start(undo) {
-  undo(drawOverPages(CHIP_CLASS));
+  undo(
+    inEveryWindow(styleOverPage, window => {
+      for (const { linkedBrowser } of window.gBrowser.tabs) {
+        PulledPage.of(linkedBrowser)?.remove();
+      }
+    })
+  );
   undo(
     inEveryPage(
       "PullToReload",
@@ -172,12 +208,15 @@ export function start(undo) {
       [
         "wheel",
         "scroll",
-        "scrollend",
         "touchstart",
         "touchmove",
         "touchend",
         "touchcancel",
+        // all that tells of typing: an editor may take any of them and write the text itself
         "input",
+        "beforeinput",
+        "paste",
+        "keydown",
         "pagehide",
       ],
       { allFrames: true }

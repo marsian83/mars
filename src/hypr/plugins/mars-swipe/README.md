@@ -86,6 +86,10 @@ What changes compared to plain Hyprland:
 - **Tells the shell when the touchpad is touched.** `marstouch>>down` comes at the first contact
   after a pause, and then once a second while the touchpad stays in use. mars-core lifts the
   processor's speed hint on it. Both also with `enabled = false`.
+- **Tells when a two-finger scroll is let go.** `marsscroll>>lifted` comes when the fingers leave
+  the touchpad, and not while they rest. An app only sees that the scrolling stopped. Zen's pull
+  to reload goes by it (`share/mars/browser/features/pull-to-reload.sys.mjs`). Also with
+  `enabled = false`.
 
 Keyboard switches, the touchscreen edge swipe and everything else keep Hyprland's own
 animation. The spring is Hyprland's own (`spring:mars_swipe`): the plugin only gives the

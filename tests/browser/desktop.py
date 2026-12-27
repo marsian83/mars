@@ -163,7 +163,9 @@ class Desktop:
 
     def _start_screen(self) -> None:
         self.state.parent.mkdir(parents=True)
-        self.rig("start")
+        # it tells when fingers leave the touchpad
+        subprocess.run(["make", "-s", "-C", REPO / "src/hypr/plugins/mars-swipe"], check=True, capture_output=True)
+        self.rig("start", "mars-swipe")
         rules = self.folder / "player.lua"
         rules.write_text(f"local os = {{ getenv = function() return nil end }}\n{PLAYER_LUA.read_text()}"
                          .replace('os.getenv("HOME")', json.dumps(str(self.home))))

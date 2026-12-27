@@ -40,7 +40,7 @@ export function inEveryWindow(added, removed) {
 // however many features draw.
 const styled = new WeakSet();
 
-function style(window) {
+export function styleOverPage(window) {
   if (!styled.has(window)) {
     styled.add(window);
     window.windowUtils.loadSheetUsingURIString(
@@ -52,7 +52,7 @@ function style(window) {
 
 // For a feature that draws elements of a class over pages. Gives back what removes them all.
 export function drawOverPages(className) {
-  return inEveryWindow(style, window => {
+  return inEveryWindow(styleOverPage, window => {
     for (const element of window.document.querySelectorAll(`.${className}`)) {
       element.remove();
     }

@@ -1,18 +1,10 @@
-// The page's part of pull to reload (pull-to-reload.sys.mjs): what counts as a pull.
-//
-// The browser stretches a page that is pulled past its top. How far is worked out here the way it
-// does it (Axis::OverscrollBy in gfx/layers/apz/src/Axis.cpp; it tells nobody), so the arrow
-// moves with the page as one thing. Once the page is stretched far enough it reloads, the fingers
-// still down: nothing says at once when they are lifted off a touchpad. When they stop, they may
-// be resting or gone, so the arrow fades where it is: it is back where it was with the next
-// movement, and the pull is over once the page has sprung back (scrollend, about 0.6 s after the
-// fingers left and never while they rest).
+// The page's part of pull to reload (pull-to-reload.sys.mjs): what counts as a pull, and how far
+// the fingers have gone.
 //
 // So that nobody reloads by accident:
 //  - the page is at its top when the fingers start. Scrolling up to the top and on is no pull,
 //    and neither are the flicks that follow one another on the way there
-//  - it takes a long pull, straight down, that ends in a stroke longer than a flick lasts: flicks
-//    that follow one another don't add up to a pull. Going back undoes it
+//  - it goes straight down, and going back undoes it
 //  - a page that handles its own scrolling keeps it: one that takes the event, says so with
 //    overscroll-behavior or touch-action (a drawing, a map), or has something scrolled of its own
 //    under the fingers
@@ -24,41 +16,53 @@
 const NEW_MOVE_AFTER_MS = 120;
 // flicks on the way to the top follow one another faster than this
 const FLICKS_APART_MS = 350;
-const LEAST_MS = 250;
-// longer than fingers rest on the way
-const NEW_START_MS = 1500;
-// how far the page is stretched when it reloads
-const WHOLE_PX = 26;
-// how far a pull that is still too short in time gets
-const NOT_YET = 0.95;
-// the browser's own: a sixteenth of the movement, less the further it is, at most 8 px at once
-const RESISTANCE = 16;
-const MOST_AT_ONCE = 8;
-// the fingers have stopped
-const STILL_MS = 150;
-// and nothing more came: a page that wasn't stretched has nothing to spring back from
-const GIVE_UP_MS = 5000;
-// a finger on a screen moves a page 1:1, fingers on a touchpad several times as far
-const TOUCH_GAIN = 3;
+// movement the page hears of this late is over, or nearly
+const STALE_MS = 250;
 const STRAIGHT = 2.5;
 const LEAST_ACROSS_PX = 120;
+// going back up while pulled closes the page, and must not scroll it as well. Where the root
+// leaves its overflow alone, body's is the page's, and taking it over at the root would make a
+// scroller of body
+const HOLD_ROOT = "data:text/css,:root{overflow-y:hidden!important}";
+const HOLD_BODY = "data:text/css,:root>body{overflow-y:hidden!important}";
 // the values of touch-action that leave dragging down to the browser
 const DRAGS_DOWN = /auto|manipulation|pan-y|pan-down/;
-const SEARCH = "[type=search], [role=searchbox], [role=combobox], [role=search] *, search *";
+const SEARCH_PLACE = "[role=search], search";
+const SEARCH_WORD = /(^|[^a-z])search([^a-z]|$)/i;
+// an editor that draws its text itself types through a field nobody sees, and empties it
+const UNSEEN_PX = 12;
+
+const TYPING = ["input", "beforeinput", "paste", "keydown"];
+const PLAIN_FIELDS = "textarea, input";
+
+// What is typed to search is no loss. A longer text is never a search, whatever is around it, but
+// for the box of the search sites themselves.
+function isSearch(field) {
+  if (field.matches("[type=search], [role=searchbox]")) {
+    return true;
+  }
+  if (!field.matches("input, textarea[name=q]")) {
+    return false;
+  }
+  const words = ["name", "aria-label", "placeholder"].map(name => field.getAttribute(name) ?? "");
+  return (
+    field.closest(SEARCH_PLACE) !== null ||
+    (field.matches("[role=combobox]") && words.some(word => SEARCH_WORD.test(word)))
+  );
+}
 
 export class MarsPullToReloadChild extends JSWindowActorChild {
   #pull = null;
   // the last scrolling that was no pull
   #scrolledAt = -Infinity;
   #movedAt = -Infinity;
+  // where a finger that may pull is on the screen
   #touchedAt = null;
-  #still = 0;
-  // the movement under way has reloaded the page already
-  #isSpent = false;
+  #pulls = 0;
   #typedIn = new Set();
 
   handleEvent(event) {
-    if (event.type === "input") {
+    if (TYPING.includes(event.type)) {
       this.#typed(event);
       return;
     }
@@ -70,14 +74,8 @@ export class MarsPullToReloadChild extends JSWindowActorChild {
         this.#wheeled(event);
         break;
       case "scroll":
-        if (event.target === this.document) {
+        if (event.target === this.document && !this.#pull) {
           this.#scrolledAt = event.timeStamp;
-        }
-        break;
-      case "scrollend":
-        if (event.target === this.document && this.#touchedAt === null) {
-          this.#isSpent = false;
-          this.#cancel();
         }
         break;
       case "touchstart":
@@ -86,59 +84,51 @@ export class MarsPullToReloadChild extends JSWindowActorChild {
       case "touchmove":
         this.#dragged(event);
         break;
-      case "pagehide":
-        // it may be kept to go back to, and its arrow must not stay for the next page
-        this.#end();
-        this.sendAsyncMessage("LetGo");
+      case "touchend":
+        this.#touchedAt = null;
+        this.#lift();
         break;
-      default:
+      case "touchcancel":
         this.#touchedAt = null;
         this.#cancel();
+        break;
+      case "pagehide":
+        this.#end();
+        this.sendAsyncMessage("Left");
+        break;
     }
   }
 
-  receiveMessage({ name }) {
+  receiveMessage({ name, data: number }) {
     if (name === "HasText") {
       return this.#hasText();
     }
-    // Spent: these fingers have reloaded the page, here or before this one came, and may rest
-    // and go on. It counts until they are lifted
-    this.#isSpent = true;
-    this.#cancel();
+    // Over: the fingers were lifted, or the page is reloading already
+    if (this.#pull?.number === number) {
+      this.#end();
+    }
     return undefined;
   }
 
   didDestroy() {
-    this.contentWindow?.clearTimeout(this.#still);
+    this.#end();
   }
 
   #wheeled(event) {
     const { timeStamp: now } = event;
     const isNew = now - this.#movedAt > NEW_MOVE_AFTER_MS;
-    this.#isSpent &&= now - this.#movedAt < NEW_START_MS;
     this.#movedAt = now;
     if (event.deltaMode !== event.DOM_DELTA_PIXEL || event.defaultPrevented) {
       this.#cancel();
       return;
     }
-    if (!this.#pull && !this.#isSpent && isNew && event.deltaY < 0 && this.#mayPull(event)) {
-      this.#begin(now);
+    if (!this.#pull && isNew && event.deltaY < 0 && this.#mayPull(event)) {
+      this.#begin();
     }
-    if (!this.#pull) {
-      this.#scrolledAt = now;
-      return;
-    }
-    if (isNew) {
-      this.#pull.from = now;
-    }
-    this.#moved(now, -event.deltaY, event.deltaX);
     if (this.#pull) {
-      const { contentWindow: page } = this;
-      page.clearTimeout(this.#still);
-      this.#still = page.setTimeout(() => {
-        this.sendAsyncMessage("Still");
-        this.#still = page.setTimeout(() => this.#cancel(), GIVE_UP_MS);
-      }, STILL_MS);
+      this.#moved(now, -event.deltaY, event.deltaX);
+    } else {
+      this.#scrolledAt = now;
     }
   }
 
@@ -148,74 +138,85 @@ export class MarsPullToReloadChild extends JSWindowActorChild {
     if (event.touches.length === 1 && this.#mayPull(event) && !this.#isDrawnOn(event)) {
       const [{ screenX: x, screenY: y }] = event.touches;
       this.#touchedAt = { x, y };
-      this.#begin(event.timeStamp);
     }
   }
 
   #dragged(event) {
-    if (!this.#pull || this.#touchedAt === null) {
-      return;
-    }
-    if (event.touches.length !== 1 || event.defaultPrevented) {
-      this.#cancel();
+    if (this.#touchedAt === null) {
       return;
     }
     const [{ screenX: x, screenY: y }] = event.touches;
-    this.#moved(
-      event.timeStamp,
-      (y - this.#touchedAt.y) * TOUCH_GAIN,
-      (x - this.#touchedAt.x) * TOUCH_GAIN
-    );
-    this.#touchedAt = { x, y };
-  }
-
-  #begin(now) {
-    this.#pull = { from: now, down: 0, across: 0, stretched: 0 };
-  }
-
-  #moved(now, down, across) {
-    const pull = this.#pull;
-    const { devicePixelRatio: scale, innerHeight } = this.contentWindow;
-    pull.down += down;
-    pull.across += across;
-    // in the pixels of the screen, as the browser counts
-    pull.stretched +=
-      down < 0
-        ? down * scale
-        : Math.min(
-            (down * scale * (1 - pull.stretched / (innerHeight * scale))) / RESISTANCE,
-            MOST_AT_ONCE
-          );
-    const isAskew = Math.abs(pull.across) > Math.max(LEAST_ACROSS_PX, pull.down / STRAIGHT);
-    if (pull.stretched <= 0 || isAskew) {
+    const [down, across] = [y - this.#touchedAt.y, x - this.#touchedAt.x];
+    const isOther = event.touches.length !== 1 || event.defaultPrevented;
+    // a tap doesn't move, and up is ordinary scrolling
+    if (isOther || (!this.#pull && down < 0)) {
+      this.#touchedAt = null;
       this.#cancel();
       return;
     }
-    const share = pull.stretched / scale / WHOLE_PX;
-    if (share >= 1 && now - pull.from >= LEAST_MS) {
-      this.#end();
-      this.sendAsyncMessage("Reload");
-      return;
+    if (!this.#pull && down > 0) {
+      this.#begin();
     }
-    this.sendAsyncMessage("Pulled", Math.min(share, NOT_YET));
+    if (this.#pull) {
+      this.#moved(event.timeStamp, down, across);
+      this.#touchedAt = { x, y };
+    }
   }
 
+  #begin() {
+    const { contentWindow: page, document } = this;
+    const { overflowY } = page.getComputedStyle(document.documentElement);
+    const sheet = overflowY === "visible" && document.body ? HOLD_BODY : HOLD_ROOT;
+    this.#pull = { number: ++this.#pulls, down: 0, across: 0, sheet };
+    page.windowUtils.loadSheetUsingURIString(sheet, page.windowUtils.USER_SHEET);
+  }
+
+  #moved(at, down, across) {
+    const pull = this.#pull;
+    pull.down += down;
+    pull.across += across;
+    const isAskew = Math.abs(pull.across) > Math.max(LEAST_ACROSS_PX, pull.down / STRAIGHT);
+    if (pull.down <= 0 || isAskew) {
+      this.#cancel();
+      return;
+    }
+    this.sendAsyncMessage("Pulled", {
+      number: pull.number,
+      distance: pull.down,
+      at,
+      isTouch: this.#touchedAt !== null,
+    });
+  }
+
+  #lift() {
+    if (this.#pull) {
+      this.sendAsyncMessage("Lifted", { number: this.#pull.number });
+      this.#end();
+    }
+  }
+
+  // Back at the top, or no pull after all
   #cancel() {
     if (this.#pull) {
+      this.sendAsyncMessage("Cancelled", { number: this.#pull.number });
       this.#end();
-      this.sendAsyncMessage("LetGo");
     }
   }
 
   #end() {
+    const { sheet } = this.#pull ?? {};
+    const utils = this.contentWindow?.windowUtils;
     this.#pull = null;
-    this.contentWindow?.clearTimeout(this.#still);
+    if (sheet && utils) {
+      utils.removeSheetUsingURIString(sheet, utils.USER_SHEET);
+    }
   }
 
   #mayPull(event) {
     const { contentWindow: page, document } = this;
     if (
       page.scrollY > 0 ||
+      page.performance.now() - event.timeStamp > STALE_MS ||
       event.timeStamp - this.#scrolledAt < FLICKS_APART_MS ||
       event.defaultPrevented ||
       event.ctrlKey ||
@@ -265,10 +266,11 @@ export class MarsPullToReloadChild extends JSWindowActorChild {
     return false;
   }
 
-  // What someone typed, wherever on the page it is, and not what the site filled in. A search
-  // is no loss.
-  #typed({ isTrusted, composedTarget: field }) {
-    if (!isTrusted || field.matches?.(SEARCH)) {
+  // Where someone typed, wherever on the page it is, and not what the site filled in
+  #typed({ type, isTrusted, composedTarget: target, key, ctrlKey, altKey, metaKey }) {
+    const isWord = type !== "keydown" || (key.length === 1 && !ctrlKey && !altKey && !metaKey);
+    const field = target.nodeType === target.ELEMENT_NODE ? target : target.parentElement;
+    if (!isTrusted || !isWord || !field || !this.#isWritable(field) || isSearch(field)) {
       return;
     }
     for (const earlier of this.#typedIn) {
@@ -283,11 +285,42 @@ export class MarsPullToReloadChild extends JSWindowActorChild {
     this.#typedIn.add(field);
   }
 
+  #isWritable(field) {
+    return (
+      field.isContentEditable ||
+      field.ownerDocument.designMode === "on" ||
+      field.matches(PLAIN_FIELDS)
+    );
+  }
+
   #hasText() {
     return [...this.#typedIn].some(field => {
-      const isPage = field.isContentEditable || field.ownerDocument.designMode === "on";
-      const text = isPage ? field.textContent : field.value;
-      return field.isConnected && Boolean(text?.trim());
+      const text = field.matches(PLAIN_FIELDS) ? field.value : field.textContent;
+      return field.isConnected && (Boolean(text?.trim()) || this.#isUnseen(field));
     });
+  }
+
+  // Too small to read, see-through, off the page, or in something that cuts it down to nothing
+  #isUnseen(field) {
+    if (!field.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+      return true;
+    }
+    const { contentWindow: page } = this;
+    const { left, right, bottom, width, height } = field.getBoundingClientRect();
+    const isOffPage =
+      right + page.scrollX <= 0 ||
+      bottom + page.scrollY <= 0 ||
+      left + page.scrollX >= page.document.documentElement.scrollWidth;
+    return (
+      isOffPage ||
+      width < UNSEEN_PX ||
+      height < UNSEEN_PX ||
+      this.#someAbove(field.flattenedTreeParentNode, (node, style) => {
+        const box = node.getBoundingClientRect();
+        return (
+          style.overflowX !== "visible" && (box.width < UNSEEN_PX || box.height < UNSEEN_PX)
+        );
+      })
+    );
   }
 }
