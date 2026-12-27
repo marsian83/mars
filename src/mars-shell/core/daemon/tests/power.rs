@@ -151,21 +151,24 @@ fn picks_a_mode_and_remembers_it_for_its_power_source(c: &mut Client, root: &Pat
         "the battery's mode stays"
     );
     assert_eq!(saved_state(state)["charger_profile"], "low-power");
+}
+
+#[test]
+fn a_mode_picked_on_battery_is_the_batterys_and_balanced_rests_lower() {
+    let (_scratch, root, state) = world("on-battery");
+    with_energy_preferences(&root);
     fs::write(root.join(ADAPTER_ONLINE), "0\n").unwrap();
+    let core = start(&root, &state, &[]);
+    after_power_caught_up(&core);
+    let mut c = core.client(Role::Ctl);
     c.call("power.mode", json!({"name": "balanced"}))
         .unwrap()
         .unwrap();
+    assert_eq!(saved_state(&state)["profile"], "balanced");
     assert_eq!(
-        saved_state(state)["profile"],
-        "balanced",
-        "on battery: remembered"
+        fs::read_to_string(energy_preference(&root, "cpu0")).unwrap(),
+        "balance_power"
     );
-    assert_eq!(
-        fs::read_to_string(energy_preference(root, "cpu0")).unwrap(),
-        "balance_power",
-        "on battery: balanced rests lower"
-    );
-    fs::write(root.join(ADAPTER_ONLINE), "1\n").unwrap();
 }
 
 fn sets_the_limit_and_one_full_charge(c: &mut Client, core: &Core, root: &Path, state: &Path) {
